@@ -2,8 +2,11 @@
 
 #include <cmath>
 
+#include "core/animation.h"
 #include "overview/style.h"
 #include "scene/glass_panel.h"
+#include "scene/grow_motion.h"
+#include "scene/selection_lens.h"
 #include "wlr.h"
 
 #include <array>
@@ -18,6 +21,8 @@
 #include <vector>
 #include <wlr/util/box.h>
 
+typedef struct _cairo cairo_t;
+
 struct wlr_buffer;
 struct wlr_scene_border;
 struct wlr_scene_buffer;
@@ -31,6 +36,7 @@ namespace andromeda::ov {
     std::string_view name;
     std::string_view arrangement;
     wlr_box card{}; // layout coordinates, as drawn this frame
+    int radius = 0; // the card's corner, as drawn this frame
     CardKind kind = CardKind::Thumb;
     bool shown = false;
     bool empty = false;   // holds no window: the card reads "No windows"
@@ -89,7 +95,7 @@ namespace andromeda::ov {
     float filterAlpha = 0.0F; // the filter field's own fade: 0 with no filter typed
     wlr_box output{}; // layout coordinates
     wlr_box usable{}; // layout coordinates
-    double scale = 1; // device-pixel scale text renders at
+    double scale = 1; // the output's scale (rasterScale), which text and symbols are drawn at
     double ui = 1;    // the shell's ui_scale: every chrome size and font is in logical px times this
     const Placement* placement = nullptr;
     std::optional<ChromePlusCard> plusCard; // Deck only
@@ -106,10 +112,16 @@ namespace andromeda::ov {
     std::optional<std::string_view> renaming; // the shown workspace's name being typed (F2), drawn as a text field
   };
 
+  // The corner of the new-workspace target, and the logical size of the app icon in a title capsule.
+  [[nodiscard]] int plusRadius(double ui);
+  [[nodiscard]] int titleIconSize(double ui);
+
   // The overview's labels and targets on one output: workspace names, the filter
   // field, the new-workspace target and the window title capsules. Text renders once
   // per change of text or scale; every frame after that only moves and fades nodes. The nodes live under `parent`
   // and are freed by its scene-tree teardown, never by this class.
+  // What the pointer brings and takes away moves on its own springs between updates: titles and close buttons fade
+  // (rulebook P3), menus Grow and Return (P10).
   class Chrome {
   public:
     explicit Chrome(wlr_scene_tree* parent);
@@ -118,6 +130,9 @@ namespace andromeda::ov {
     Chrome& operator=(const Chrome&) = delete;
 
     void update(const ChromeFrame& frame);
+    // Advances the chrome's own springs and draws what moved; returns whether more frames are needed.
+    bool tick(double nowMsec);
+    [[nodiscard]] bool animating() const;
     // Keeps the chrome above cards created after it.
     void raise();
     // The window whose close button holds the layout point, as drawn by the last update; null when none does.
@@ -158,6 +173,22 @@ namespace andromeda::ov {
       float alpha = -1.0F;
       bool used = false;
     };
+    // A window's title capsule, or one face of its close button, with what tick() needs to draw it again.
+    struct Title {
+      Label label;
+      AnimatedValue level;
+      int x = 0;
+      int y = 0;
+      float alpha = 0.0F; // the overview's own opacity, times `level`
+    };
+    struct CloseButton {
+      Label idle;
+      Label hot; // under the pointer: danger, white mark; it crosses over `idle`
+      AnimatedValue level;
+      AnimatedValue heat;
+      wlr_box box{};
+      float alpha = 0.0F;
+    };
     struct LabelStyle {
       std::string_view font;
       int padX = 0;
@@ -175,11 +206,85 @@ namespace andromeda::ov {
       wlr_scene_rect* fill = nullptr;
       wlr_scene_border* ring = nullptr;
       wlr_box box{};
+      int radius = 0;
+      int ringWidth = 0;
+      std::array<float, 4> fillColor{};
+      std::array<float, 4> ringColor{};
       float alpha = -1.0F;
     };
+    // Which menu a panel shows: the arrangement menu of workspace `x`, or the window menu opened at (x, y).
+    struct MenuId {
+      bool window = false;
+      int x = 0;
+      int y = 0;
+      bool operator==(const MenuId&) const = default;
+    };
+    struct MenuItem {
+      std::string markup;
+      int art = -1; // the row of the arrangement drawings beside the text; -1: none
+      bool danger = false; // a destructive action: a red symbol before the text
+    };
+    struct MenuContent {
+      MenuId id;
+      wlr_box box{};     // layout coordinates
+      double anchorX = 0; // the point it grows from
+      double anchorY = 0;
+      int hovered = -1;
+      int itemHeight = 0;
+      std::string header; // markup; empty: none
+      std::vector<MenuItem> items{};
+      bool symbols = false; // some row has a symbol: every text leaves room for one
+    };
+    // One menu on its own glass. Its parts are kept at rest, relative to the box, and drawn through `grow`, so the
+    // last content Returns after its owner closed it.
+    struct MenuPanel {
+      struct Text {
+        Label label;
+        int x = 0;
+        int y = 0;
+      };
+      struct Block {
+        wlr_scene_rect* rect = nullptr;
+        wlr_box box{};
+        float alpha = 0.0F;
+      };
+      struct Symbol {
+        wlr_scene_buffer* node = nullptr;
+        wlr_box box{};
+      };
+      MenuId id;
+      wlr_scene_tree* tree = nullptr;
+      std::unique_ptr<GlassPanel> glass;
+      std::unique_ptr<SelectionLens> lens;
+      GrowMotion grow;
+      AnimatedValue lensLevel;
+      wlr_box box{};
+      std::vector<Text> texts;
+      size_t textCount = 0;
+      std::vector<Block> blocks;
+      size_t blockCount = 0;
+      std::vector<Symbol> symbols;
+      size_t symbolCount = 0;
+      std::vector<wlr_box> rows; // layout coordinates
+    };
 
-    void setLabel(Label& label, const std::string& markup, const LabelStyle& style, double scale);
+    // `parent` null: the chrome's own tree.
+    void setLabel(
+        Label& label, const std::string& markup, const LabelStyle& style, double scale, wlr_scene_tree* parent = nullptr
+    );
     void placeLabel(Label& label, int x, int y, float alpha);
+    void drawTitle(Title& title);
+    void drawClose(CloseButton& button);
+    void updateCloseButtons(const ChromeFrame& frame);
+    void updateMenus(const ChromeFrame& frame);
+    [[nodiscard]] std::optional<MenuContent> arrangementMenu(const ChromeFrame& frame) const;
+    [[nodiscard]] std::optional<MenuContent> windowMenu(const ChromeFrame& frame) const;
+    // The panel that shows `id` already, else a free one.
+    [[nodiscard]] MenuPanel& panelFor(const MenuId& id);
+    void fillMenu(MenuPanel& panel, const MenuContent& content, double scale);
+    void drawMenu(MenuPanel& panel);
+    [[nodiscard]] int rowAt(bool window, double lx, double ly) const;
+    [[nodiscard]] bool menuHolds(bool window, double lx, double ly) const;
     void ensureFrame(Frame& frame);
     void placeFrame(
         Frame& frame, const wlr_box& box, int radius, int ringWidth, const std::array<float, 4>& fill,
@@ -194,9 +299,15 @@ namespace andromeda::ov {
     double m_ui = 1; // ChromeFrame::ui of the last update
     // A design size in logical px at the current ui_scale.
     [[nodiscard]] int u(double px) const { return static_cast<int>(std::lround(px * m_ui)); }
-    wlr_buffer* m_searchIcon = nullptr; // filter field glyph, drawn at m_searchIconPx in m_searchIconColor
-    int m_searchIconPx = 0;
-    std::array<float, 4> m_searchIconColor{};
+    // A drawn symbol, kept until its size or colour changes.
+    struct Icon {
+      wlr_buffer* buffer = nullptr;
+      int px = 0;
+      std::array<float, 4> color{};
+      void fit(void (*draw)(cairo_t*), int newPx, const std::array<float, 4>& newColor);
+    };
+    Icon m_searchIcon; // filter field glyph
+    Icon m_dangerIcon; // before a destructive menu row
     Label m_noMatch;
     std::vector<Label> m_empties; // one per workspace card
     std::vector<std::unique_ptr<GlassPanel>> m_emptyGlass; // the island glass under each m_empties capsule
@@ -213,25 +324,14 @@ namespace andromeda::ov {
     Label m_plusGlyph;
     Label m_plusName;
     std::optional<wlr_box> m_plusBox; // where the + target is hit, as drawn by the last update
-    Frame m_current;                  // ink ring around the shown workspace's thumb, row or tile
-    std::unordered_map<const void*, Label> m_titles;
-    Label m_close;
-    Label m_closeHot; // the same button under the pointer: red, white mark
-    const void* m_closeKey = nullptr;
+    Frame m_current; // ink ring around the shown workspace's thumb, row or tile
+    std::unordered_map<const void*, Title> m_titles;
+    std::unordered_map<const void*, CloseButton> m_closeButtons; // the hovered card's, and those fading out
+    const void* m_closeKey = nullptr; // the window whose button takes a click
     wlr_box m_closeBox{};
     std::vector<std::pair<size_t, wlr_box>> m_chips; // workspace index, chip box
-    Frame m_menu;
-    Frame m_menuHover;
-    Label m_menuHead;
-    std::array<Label, kMenuRows> m_menuLabels;
-    std::array<std::array<Frame, 4>, kMenuRows> m_menuArt; // each row's drawing, up to four blocks
-    std::array<wlr_box, kMenuRows> m_menuRowBoxes{};
-    std::optional<wlr_box> m_menuBox;
-    Frame m_windowMenu;
-    Frame m_windowMenuHover;
-    std::vector<Label> m_windowMenuLabels;
-    std::vector<wlr_box> m_windowMenuRows;
-    std::optional<wlr_box> m_windowMenuBox;
+    std::array<MenuPanel, 2> m_menuPanels; // one opens while the other Returns
+    MenuPanel* m_openMenu = nullptr;
     bool m_plusInteractive = false;
     std::optional<wlr_box> m_nameBox; // the shown workspace's name
     Frame m_nameRing; // accent ring around that name while it is renamed

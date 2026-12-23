@@ -1,10 +1,13 @@
 #pragma once
 
 #include "core/latest_request.h"
+#include "core/timer_manager.h"
+#include "ui/popup_return.h"
 #include "ui/shadow_style.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
 #include "ui/controls/context_menu.h"
+#include "ui/controls/menu_aim.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/popup_chrome.h"
 #include "platform/popup.h"
@@ -16,6 +19,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 class Node;
@@ -58,7 +62,8 @@ struct ContextMenuPopupRequest {
   // callers retain the previous last-input-serial behavior.
   std::optional<std::uint32_t> inputSerial = std::nullopt;
   std::optional<ContextMenuPopupPlacement> placement = std::nullopt;
-  // Grow from the anchor (P10). False when a menu bar switches menus while tracking: they swap at once, as on macOS.
+  // Grow from the anchor (P10). False when a menu bar switches menus while tracking: they swap at once, as on macOS,
+  // so the menu before this one does not return either.
   bool grow = true;
   std::function<void()> onFirstPresent;
 };
@@ -86,7 +91,16 @@ public:
     return {.x = x - 1, .y = y - 1, .width = 1, .height = 1};
   }
 
+  // The menu of an item on a bar or dock at screen edge `edge` ("top", "bottom", "left", "right"): beside the item,
+  // away from the edge, centred on it.
+  [[nodiscard]] static ContextMenuPopupPlacement edgePlacement(std::string_view edge, std::int32_t gap) noexcept;
+  // `item` stretched to its bar's `thickness`, so the gap of edgePlacement counts from the bar and not from the icon.
+  [[nodiscard]] static PopupAnchorRect
+  acrossBar(PopupAnchorRect item, std::string_view edge, std::int32_t thickness) noexcept;
+
   void open(ContextMenuPopupRequest request);
+  // The menu is closed when this returns: its grab and input are gone, and only a picture of it is on its way out
+  // (popup_return).
   void close();
   [[nodiscard]] bool isOpen() const noexcept;
 
@@ -97,6 +111,10 @@ public:
   using SubmenuReady = std::function<void(std::vector<ContextMenuControlEntry>)>;
   using SubmenuLoader = std::function<void(std::int32_t, SubmenuReady)>;
   void setSubmenuLoader(SubmenuLoader load, std::function<void(std::int32_t)> closed);
+  // New rows for an open menu, or for the open submenu of row `parentId` at any depth. The highlight and an open
+  // submenu follow their row by id; a submenu whose row is gone closes.
+  void updateEntries(std::vector<ContextMenuControlEntry> entries);
+  void updateSubmenu(std::int32_t parentId, std::vector<ContextMenuControlEntry> entries);
   void setShadowConfig(const ShadowStyle& shadow);
 
   bool onPointerEvent(const PointerEvent& event);
@@ -110,6 +128,9 @@ public:
   // Route a keyboard event to the currently-open context menu, if any. A grab
   // popup is modal, so while one is open it swallows keys (returns true).
   static bool dispatchKeyboardEvent(const KeyboardEvent& event);
+  // Every open menu lays out again: a new font, theme or graphics context.
+  static void relayoutOpen();
+  [[nodiscard]] static bool anyOpen() noexcept { return !s_openMenus.empty(); }
 
 private:
   friend class ContextMenuPopupTestAccess;
@@ -126,12 +147,12 @@ private:
   std::size_t m_highlightedIndex = ContextMenuControl::kNoHighlight;
   Surface* m_pointerParentSurface = nullptr;
   bool m_pointerInside = false;
-  bool m_closing = false; // fading out after an activation: input is ignored
+  bool m_closing = false; // an item was picked: input is ignored until the chain closes on the next loop turn
   bool m_dismissRequested = false;
   bool m_compositorDismissed = false;
   RequestEpoch m_openEpoch;
 
-  // The item picked on the root menu, run when its fade ends or the owner closes the menu first.
+  // The item picked on the root menu, run on the next loop turn, right after the chain closed.
   struct PendingActivation {
     ContextMenuPopup* source = nullptr;
     std::weak_ptr<bool> sourceAlive;
@@ -143,7 +164,18 @@ private:
   std::optional<PendingActivation> m_pendingActivation;
 
   [[nodiscard]] ContextMenuPopup* rootMenu() noexcept;
-  void closeChain();
+  // Return: P10. Cut: gone in one frame, for a swap or the end of the owner.
+  enum class Exit : std::uint8_t { Return, Cut };
+  void closeMenu(Exit exit);
+  void closeChain(Exit exit);
+  void updatePlace();
+  // The card that fits `entries`, and the corner it grows from.
+  void measureCard(const std::vector<ContextMenuControlEntry>& entries);
+  // The anchor corner of the card: Grow starts there and Return goes back to it.
+  void growFrom(popup_chrome::Attachment attachment);
+  // m_popupConfig with the card's size and shadow taken in.
+  [[nodiscard]] PopupSurfaceConfig placedConfig() const;
+  [[nodiscard]] PopupAnchorRect submenuAnchor(std::size_t index) const;
 
   void restoreParentKeyboardInteractivity();
   // Opens the children of row `index` in a nested grab popup beside the row; closes any other submenu first.
@@ -151,12 +183,16 @@ private:
   [[nodiscard]] bool canOpenSubmenu(std::size_t index) const;
   void showSubmenu(std::size_t index, bool fromKeyboard, const std::vector<ContextMenuControlEntry>& children);
   void openSubmenu(std::size_t index, bool fromKeyboard = false);
-  void closeSubmenu();
+  void closeSubmenu(Exit exit = Exit::Return);
+  // True while the pointer crosses other rows on its way to the open submenu: those rows do not react yet.
+  [[nodiscard]] bool holdForSubmenu(menu_aim::Point p);
+  void releaseHold();
+  // The submenu follows the highlighted row once the pointer has rested on it.
+  void followHover();
+  void settleHover();
   void ensureHighlightedVisible();
   void requestVisualUpdate();
   void deferActivation(ContextMenuControlEntry entry);
-  void fadeOut(std::function<void()> then);
-  // Grab popups close at once: during a fade the grab would keep the keys and block a second grabbing popup.
   void deferClose(bool compositorDismissal = false);
   void applyTransform();
 
@@ -180,10 +216,24 @@ private:
   Surface* m_keyboardParent = nullptr;
 
   std::vector<ContextMenuControlEntry> m_entries;
+  // What the chain hangs from (the root menu's parent for every submenu) and this menu's surface relative to it.
+  popup_return::Place m_place;
+  popup_chrome::Geometry m_chrome;
+  popup_chrome::Attachment m_attachment;
+  PopupSurfaceConfig m_popupConfig;
+  struct Sizing {
+    float width = 0.0F;
+    float minWidth = 0.0F;
+    float maxWidth = 0.0F;
+    std::size_t maxVisible = 0;
+    float textScale = 1.0F;
+  };
+  Sizing m_sizing;
   float m_contentScale = 1.0F;
   float m_contentX = 0.0F;
   float m_contentY = 0.0F;
   float m_contentWidth = 0.0F;
+  float m_contentHeight = 0.0F;
   OutputId m_output = OutputId::None;
   SubmenuLoader m_loadSubmenu;
   std::function<void(std::int32_t)> m_submenuClosed;
@@ -191,9 +241,14 @@ private:
   std::unique_ptr<ContextMenuPopup> m_child;
   std::size_t m_childIndex = static_cast<std::size_t>(-1);
   ContextMenuPopup* m_parentMenu = nullptr;
+  Timer m_hoverRest;
+  std::size_t m_hoverRestIndex = static_cast<std::size_t>(-1);
+  bool m_holding = false;
+  menu_aim::Point m_aimFrom;
+  menu_aim::Point m_held;
+  float m_aimNearest = 0.0F;
   bool m_shellLayer = false;
   popup_chrome::CardGlass m_cardGlass;
-  PaletteTone m_tone = PaletteTone::Scheme;
 
   // Open menus, oldest first; the last one receives keys. A stack, not one slot: when an independent menu opened over
   // another closes, keys go back to the one still open below it.

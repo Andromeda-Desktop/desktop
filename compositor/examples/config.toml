@@ -108,7 +108,7 @@ radius = 3
 # and set cursor = "trail" in [effects].
 # For audio-reactive borders, include /usr/share/andromeda/effects/border/audio/effect.toml
 # and set border = "audio" in [effects].
-# Enable Noctalia's Andromeda audio provider in its shell settings, or supply an
+# Enable the Andromeda audio provider in the shell settings, or supply an
 # external effect-audio v2 producer with 64 spectrum bands. Andromeda does not capture audio.
 # Pools accept matching presets defined/included separately. This one-member
 # example uses the bundled pulse preset; add other border names to choose.
@@ -341,13 +341,13 @@ default_extent_fraction = 0.5
 blur = true
 
 [[window_rule]]
-match.app_id = "^dev.noctalia.Noctalia$"
+match.app_id = "^dev.andromeda.Settings$"
 # Settings is an app window: a 1020 px column when scrolling, 1020 x 900 when it floats.
 default_scrolling_extent_px = 1020
 default_floating_size_px = { width = 1020, height = 900 }
 
 [[window_rule]]
-match.app_id = "^dev.noctalia.AndromedaSharePicker$"
+match.app_id = "^dev.andromeda.SharePicker$"
 default_floating = true
 default_floating_size_px = { width = 800, height = 600 }
 
@@ -429,7 +429,7 @@ default_pinned = true
 # Shell glass blurs the live content behind it, windows included; blur_optimized
 # = true makes a layer use the cached wallpaper blur instead.
 [[layer_rule]]
-match.namespace = "^noctalia-(bar-[^\"]+|notification|dock|panel|attached-panel|osd|desktop-widget-[^\"]*)$"
+match.namespace = "^andromeda-(bar-[^\"]+|notification|dock|panel|attached-panel|osd|desktop-widget-[^\"]*)$"
 blur = true
 blur_ignore_alpha = 0.5
 blur_popups = true

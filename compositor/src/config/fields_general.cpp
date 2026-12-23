@@ -117,10 +117,11 @@ namespace andromeda {
           ),
       };
       static const registry::Fields<A::Blur> blur{
-          boolean("enabled", &A::Blur::enabled),          boolean("optimized", &A::Blur::optimized),
-          integer("passes", 0, 8, &A::Blur::passes),      integer("radius", 0, 100, &A::Blur::radius),
-          real("noise", 0.0, 1.0, &A::Blur::noise),       real("brightness", 0.0, 2.0, &A::Blur::brightness),
-          real("contrast", 0.0, 2.0, &A::Blur::contrast), real("saturation", 0.0, 2.0, &A::Blur::saturation),
+          boolean("enabled", &A::Blur::enabled),
+          boolean("optimized", &A::Blur::optimized),
+          integer("passes", 0, 8, &A::Blur::passes),
+          integer("radius", 0, 100, &A::Blur::radius),
+          real("saturation", 0.0, 2.0, &A::Blur::saturation),
       };
       static const registry::Fields<A::Shadow> shadow{
           boolean("enabled", &A::Shadow::enabled),
@@ -191,21 +192,12 @@ namespace andromeda {
               }
           ),
           registry::color("accent", &A::accent),
-          real("glass", 0.0, 1.0, &A::glass),
-          real("frost", 0.0, 1.0, &A::frost),
-          real("liquid", 0.0, 1.0, &A::liquid),
-          registry::choice(
-              "glass_style", &A::glassStyle,
-              {
-                  {.name = "frosted", .value = GlassStyle::Frosted},
-                  {.name = "liquid", .value = GlassStyle::Liquid},
-                  {.name = "clear", .value = GlassStyle::Clear},
-                  {.name = "tinted", .value = GlassStyle::Tinted},
-              }
-          ),
+          real("glass_tint", 0.0, 1.0, &A::glassTint),
+          real("glass_blur", 0.0, 1.0, &A::glassBlur),
+          real("glass_lens", 0.0, 1.0, &A::glassLens),
           boolean("edge_reflection", &A::edgeReflection),
-          real("liquid_tint", 0.0, 1.0, &A::liquidTint),
-          real("liquid_blur", 0.0, 1.0, &A::liquidBlur),
+          real("window_glass_tint", 0.0, 1.0, &A::windowGlassTint),
+          real("window_glass_blur", 0.0, 1.0, &A::windowGlassBlur),
           boolean("reduce_transparency", &A::reduceTransparency),
           boolean("increase_contrast", &A::increaseContrast),
           boolean("pure_black", &A::pureBlack),

@@ -107,6 +107,7 @@ namespace greeter::config {
     readString("clock_ink_to", lockscreen.clockInkTo);
     readUnit("blur_intensity", lockscreen.blurIntensity);
     readUnit("tint_intensity", lockscreen.tintIntensity);
+    readBool("logo", lockscreen.logo);
     readBool("greeting", lockscreen.greeting);
     readString("greeting_text", lockscreen.greetingText);
     readString("greeting_font", lockscreen.greetingFont);

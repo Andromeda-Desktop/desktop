@@ -2,6 +2,7 @@
 
 #include "config/config.h"
 #include "protocols/async_file_writer.h"
+#include "protocols/toml.h"
 
 #include <filesystem>
 #include <optional>
@@ -44,20 +45,23 @@ namespace andromeda {
   // is a system default. It is loaded after config.toml and its includes.
   [[nodiscard]] std::filesystem::path managedSettingsFile(const std::filesystem::path& configRoot);
 
-  // Sets or removes `key` in the generated settings `file`.
+  // Sets or removes `key` in the generated settings `file`. `running` is the config in effect: a write of a glass slider
+  // saves what it shows for the sliders that replace the file's old glass keys.
   void saveManagedSetting(
-      const std::filesystem::path& file, std::string_view key, const ManagedSettingValue& value, WriteDone done = {}
+      const std::filesystem::path& file, std::string_view key, const ManagedSettingValue& value, const Config& running,
+      WriteDone done = {}
   );
 
   // Sets or removes every key, in order, in one rewrite of `file`.
   void saveManagedSettings(
       const std::filesystem::path& file, const std::vector<std::pair<std::string, ManagedSettingValue>>& values,
-      WriteDone done = {}
+      const Config& running, WriteDone done = {}
   );
 
   // Same edit on a TOML document, for tests.
-  [[nodiscard]] std::string
-  editManagedSetting(std::string_view existing, std::string_view key, const ManagedSettingValue& value);
+  [[nodiscard]] std::string editManagedSetting(
+      std::string_view existing, std::string_view key, const ManagedSettingValue& value, const Config& running
+  );
 
   // Binds `chord` to `action` in the settings file's [keybinds], or removes the entry when `action` is empty so
   // config.toml or the built-in set applies again. kUnboundAction ("none") unbinds the chord.
@@ -94,6 +98,10 @@ namespace andromeda {
   // Layer values that sit above the settings file, as TOML merged over it on every config load. Never persisted.
   void setManagedRuntimeOverlay(std::span<const std::pair<std::string, ManagedSettingValue>> values);
   [[nodiscard]] const std::string& managedRuntimeOverlay();
+
+  // Replaces the removed glass keys of `root`'s [appearance] with the sliders that look the same; a slider the table
+  // already sets wins. Drops the removed blur keys, which have no replacement.
+  void convertOldGlass(toml::table& root);
 
   // True when the TOML document `root` sets `key`.
   [[nodiscard]] bool documentSetsKey(std::string_view root, std::string_view key);

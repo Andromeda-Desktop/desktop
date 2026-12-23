@@ -519,13 +519,25 @@ namespace andromeda {
     return nullptr;
   }
 
+  bool Overview::inDeckCard(const View* view) const {
+    return std::ranges::any_of(m_outputs, [view](const auto& state) {
+      return std::ranges::any_of(state->cards, [view](const auto& card) { return card->view == view && card->inDeck; });
+    });
+  }
+
   bool Overview::presentsLive(const View* view) const {
     if (!m_active || view->presentationSuppressed()) {
       return false;
     }
-    return std::ranges::any_of(m_outputs, [view](const auto& state) {
-      return std::ranges::any_of(state->cards, [view](const auto& card) {
-        return card->view == view && !card->deckGated;
+    // Only a sampled buffer passes frame callbacks on, so a card past the edge or fully covered shows nothing.
+    // The Deck shows a window through its desktop's stored picture, made once the desktop is in reach.
+    const auto drawn = [](const auto& entry) {
+      return entry->buffer != nullptr && entry->buffer->primary_output != nullptr;
+    };
+    return std::ranges::any_of(m_outputs, [&](const auto& state) {
+      const bool deck = state->placedStyle == ov::Style::Deck;
+      return std::ranges::any_of(state->cards, [&](const auto& card) {
+        return card->view == view && (deck ? !card->deckGated : std::ranges::any_of(card->surfaces, drawn));
       });
     });
   }

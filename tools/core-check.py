@@ -56,9 +56,13 @@ RULES = {
                        r"\bwlr_output_schedule_frame\(", ("compositor/src/output/",)),
     "output-at": ("output under a point via Server::outputAt (C11)", ("compositor/src/",), CPP,
                   r"\bwlr_output_layout_output_at\(", ("compositor/src/server/server_outputs.cpp",)),
-    "glass-raw": ("island glass via glass_surface.h (sendIslandGlass, islandGlassTint, applyIslandTone) and "
-                  "Style::islandGlass (C6)", ("shell/src/",), CPP,
+    "glass-raw": ("shell glass goes through glass_surface.h and WaylandSurface::setGlassCards "
+                  "(C6)", ("shell/src/",), CPP,
                   r"\bsetGlassMaterial\(|\bsetPaletteTone\(|\bglassMaterial\(", ()),
+    "glass-measure": ("the compositor measures behind role glass and sends the ink; only the bare bar, which has no "
+                      "glass, reads the backdrop (C6)", ("shell/src/", "libdesk-ui/src/", "apps/"), CPP,
+                      r"\bcompactTone\(|\badaptDensity\(|[.>]setBackdropProbe(?:Rect)?\(|[.>]setOnLuminance\(",
+                      ("shell/src/shell/bar/bar_instance_state.cpp",)),
     "dsk-create": ("one dsk_surface_v1 per wl_surface: WaylandSurface::dsk() (a second is a protocol error)",
                    CPP_DIRS, CPP, r"make_unique<DskSurfaceClient>|\bnew DskSurfaceClient\b",
                    ("libdesk-ui/src/wayland/surface.cpp",)),

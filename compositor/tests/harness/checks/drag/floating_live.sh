@@ -37,16 +37,22 @@ title_bar_wait_box floating-live 480x300+173+109
 "$ANDROMEDA" settle > /dev/null
 "$ANDROMEDA" clock-freeze > /dev/null
 # Empty title bar space starts a modifier-free move. Observe two positions while the button remains held.
-pointer_hold 1280 720 move 300 95 press 272 move 600 275 -- move 650 300 mark moved hold release 272
+pointer_hold 1280 720 move 300 95 press 272 move 600 275 -- move 650 300 mark moved hold move 700 340 mark after hold release 272
 title_bar_wait_box floating-live 480x300+473+289
+"$ANDROMEDA" clock-advance 500 > /dev/null
 grim "$ANDROMEDA_RUNTIME_DIR/held.png"
 read -r red green blue < <("$ANDROMEDA_PIXEL_PROBE" "$ANDROMEDA_RUNTIME_DIR/held.png" pixel 480 275)
 ((red >= 60 && red <= 70 && green < 10 && blue < 10)) || { echo "floating drag opacity changed: $red $green $blue"; exit 1; }
 pointer_step moved
 title_bar_wait_box floating-live 480x300+523+314
-# Maximize while the drag is held, then restore after release. The normal box must be the latest held position.
+# Maximize while the drag is held: the window leaves the hand, so a later motion does not carry it off. The normal box
+# is the latest held position.
 "$ANDROMEDA" msg window-toggle-maximize > /dev/null
 "$ANDROMEDA" clock-advance 3000 > /dev/null
+title_bar_wait_box floating-live 1264x676+8+36
+pointer_step after
+"$ANDROMEDA" clock-advance 100 > /dev/null
+title_bar_wait_box floating-live 1264x676+8+36
 pointer_release
 title_bar_wait_box floating-live 1264x676+8+36
 "$ANDROMEDA" msg window-toggle-maximize > /dev/null
@@ -60,6 +66,7 @@ title_bar_wait_box floating-live 480x300+523+314
 title_bar_wait_box floating-live 480x300+523+314
 pointer_hold 1280 720 move 650 300 press 272 move 750 350 -- release 272
 title_bar_wait_box floating-live 480x300+623+364
+"$ANDROMEDA" clock-advance 500 > /dev/null
 grim "$ANDROMEDA_RUNTIME_DIR/tiled-layout-held.png"
 read -r red green blue < <("$ANDROMEDA_PIXEL_PROBE" "$ANDROMEDA_RUNTIME_DIR/tiled-layout-held.png" pixel 630 350)
 ((red >= 60 && red <= 70 && green < 10 && blue < 10)) || { echo "scrolling drag opacity changed: $red $green $blue"; exit 1; }

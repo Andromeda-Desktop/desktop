@@ -7,6 +7,7 @@
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/upower/upower_service.h"
 #include "i18n/i18n.h"
+#include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_selection_style.h"
 #include "system/activity_monitor.h"
@@ -131,6 +132,12 @@ namespace settings {
       if (id == "power.shallow_sleep") {
         return i18n::tr("settings.power.rule-shallow-sleep");
       }
+      if (id == "power.sleep_stuck") {
+        return i18n::tr("settings.power.rule-sleep-stuck");
+      }
+      if (id == "power.sleep_unfinished") {
+        return i18n::tr("settings.power.rule-sleep-unfinished");
+      }
       return i18n::tr("settings.power.rule-other");
     }
 
@@ -168,7 +175,7 @@ namespace settings {
           .fontSize = Style::fontSizeBody * scale, .color = colorSpecFromRole(ColorRole::Label2),
       }));
       if (ctx.openDetail) {
-        r->addChild(iconButton("chevron-right", i18n::tr("settings.power.app-rules"), scale, [open = ctx.openDetail] {
+        r->addChild(chevronButton(i18n::tr("settings.power.app-rules"), scale, [open = ctx.openDetail] {
           open("app-rules:" + i18n::tr("settings.power.app-rules"));
         }));
       }
@@ -230,6 +237,7 @@ namespace settings {
         }));
         card->addChild(std::move(r));
       }
+      addSettingsRowSeparators(*card, scale);
     }
 
     Flex* addEnergySaving(Flex& content, PowerProfilesService& profiles, SystemHealthService* health, float scale) {
@@ -420,6 +428,7 @@ namespace settings {
         }
         card->addChild(std::move(r));
       }
+      addSettingsRowSeparators(*card, scale);
     }
 
     // Labels for logind Handle* values; a value set outside Settings keeps its raw name.
@@ -547,6 +556,7 @@ namespace settings {
       }
       addHandleRow(*card, config, "settings.power.power-key", "power-key", state.powerKey, true, scale);
       addScheduleRow(*card, config, scale);
+      addSettingsRowSeparators(*card, scale);
     }
 
     std::string gib(std::uint64_t bytes) { return std::format("{:.0f} GB", static_cast<double>(bytes) / (1ULL << 30)); }
@@ -570,6 +580,7 @@ namespace settings {
                      [](const std::string& v) { return i18n::tr("settings.power.delay." + v); }, state.hibernateDelay,
                      scale);
       }
+      addSettingsRowSeparators(*card, scale);
     }
 
     // Each check names what blocks hibernation on this machine; swap below RAM size gets a fix (andromeda-power-config).
@@ -611,6 +622,7 @@ namespace settings {
       if (state.lockdown) {
         addValueRow(*card, i18n::tr("settings.power.check-lockdown"), i18n::tr("settings.power.check-lockdown-on"),
                     scale);
+        addSettingsRowSeparators(*card, scale);
         return;
       }
       // Guided setup: numbered steps, each with its status or the one button that does it.
@@ -657,6 +669,7 @@ namespace settings {
       if (!checksPass) {
         addValueRow(*card, stepTitle(i18n::tr("settings.power.trial-start")), i18n::tr("settings.power.trial-wait"),
                     scale);
+        addSettingsRowSeparators(*card, scale);
         return;
       }
       auto trialRow = row(scale);
@@ -670,6 +683,7 @@ namespace settings {
                                        [&config] { config.startTrial(); }));
       }
       card->addChild(std::move(trialRow));
+      addSettingsRowSeparators(*card, scale);
     }
 
     void addBatteryCard(Flex& content, UPowerService& upower, const UPowerDeviceInfo& battery, float scale) {
@@ -705,6 +719,7 @@ namespace settings {
       if (battery.chargeCycles >= 0) {
         addValueRow(*card, i18n::tr("settings.power.cycle-count"), std::to_string(battery.chargeCycles), scale);
       }
+      addSettingsRowSeparators(*card, scale);
     }
 
     // History for the open range; UPower keeps it, so a fetch per range and 5 min is enough.
@@ -1538,17 +1553,18 @@ namespace settings {
             .color = colorSpecFromRole(ColorRole::Label1),
         }));
         if (ctx.openActivity) {
-          r->addChild(iconButton("chevron-right", id.name, scale, [open = ctx.openActivity, key = app->key] { open(key); }));
+          r->addChild(chevronButton(id.name, scale, [open = ctx.openActivity, key = app->key] { open(key); }));
         }
         card->addChild(std::move(r));
       }
       auto all = row(scale);
       all->addChild(title(i18n::tr("settings.power.all-apps"), scale));
       if (ctx.openActivity) {
-        all->addChild(iconButton("chevron-right", i18n::tr("settings.power.all-apps"), scale,
+        all->addChild(chevronButton(i18n::tr("settings.power.all-apps"), scale,
                                  [open = ctx.openActivity] { open(""); }));
       }
       card->addChild(std::move(all));
+      addSettingsRowSeparators(*card, scale);
     }
 
   } // namespace
@@ -1603,6 +1619,9 @@ namespace settings {
       Flex* card = addEnergySaving(addHeader(content, i18n::tr("settings.power.energy-saving"), nullptr, scale), *ctx.profiles, ctx.health, scale);
       if (card != nullptr && ctx.health != nullptr) {
         addAppRulesRow(*card, *ctx.health, ctx);
+      }
+      if (card != nullptr) {
+        addSettingsRowSeparators(*card, scale);
       }
     }
     if (ctx.health != nullptr) {

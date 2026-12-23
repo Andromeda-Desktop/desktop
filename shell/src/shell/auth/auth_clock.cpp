@@ -3,6 +3,7 @@
 #include "core/files/resource_paths.h"
 #include "render/text/font_registry.h"
 #include "shell/auth/greeting_style.h"
+#include "shell/auth/lock_ink.h"
 #include "time/time_format.h"
 
 #include <ctime>
@@ -30,6 +31,14 @@ std::string lockFontFamily(std::string_view file, std::string_view family) {
 
 std::string clockFontFamily(const ClockStyle& clock) { return lockFontFamily(clock.file, clock.family); }
 
+void fillAuthLogo(AuthColumn::State& state, const AuthLogoOptions& options) {
+  state.logo = options.enabled;
+  state.logoPlay = options.play;
+  state.logoPeeks = options.peeks;
+  state.logoMotion = options.motion;
+  state.logoWaiting = options.waiting;
+}
+
 void fillAuthGreeting(AuthColumn::State& state, const AuthGreetingOptions& options) {
   state.greetingText = options.enabled ? greetingTextClean(options.text) : std::string{};
   if (state.greetingText.empty()) {
@@ -56,11 +65,6 @@ void fillAuthGreeting(AuthColumn::State& state, const AuthGreetingOptions& optio
   state.greetingWaiting = options.waiting;
 }
 
-namespace {
-  // accent_text on the dark lock backdrop (auth_column.cpp kAccentText).
-  constexpr std::uint32_t kAccentTextInk = 0x8C85FFFFU;
-} // namespace
-
 void fillAuthClock(
     AuthColumn::State& state, const AuthClockOptions& options, std::uint32_t gradientFrom, std::uint32_t gradientTo
 ) {
@@ -79,7 +83,7 @@ void fillAuthClock(
     state.clockGradientTo = gradientTo;
   }
   if (options.color == "accent") {
-    state.clockInk = kAccentTextInk;
+    state.clockInk = Tokens::schemeDark.accentText;
   } else if (options.color == "wallpaper") {
     state.clockInk = gradientFrom;
   }

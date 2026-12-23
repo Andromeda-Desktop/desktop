@@ -63,6 +63,16 @@ public:
     markPaintDirty();
   }
 
+  // The texture holds premultiplied alpha (an offscreen frame): drawn as it is, without tint, scrim or border.
+  [[nodiscard]] bool premultiplied() const noexcept { return m_premultiplied; }
+  void setPremultiplied(bool premultiplied) {
+    if (m_premultiplied == premultiplied) {
+      return;
+    }
+    m_premultiplied = premultiplied;
+    markPaintDirty();
+  }
+
   // Samples only this texture sub-rect (u, v, width, height in 0..1), e.g. the part of a full-screen image a panel covers.
   void setUvRect(const std::array<float, 4>& uvRect) {
     if (m_uvRect == uvRect) {
@@ -118,6 +128,7 @@ private:
   Color m_tint = {1.0F, 1.0F, 1.0F, 1.0F};
   bool m_monochromeTint = false;
   bool m_alphaMaskTint = false;
+  bool m_premultiplied = false;
   float m_radius = 0.0F;
   std::array<float, 4> m_uvRect{0.0F, 0.0F, 1.0F, 1.0F};
   Color m_borderColor = {0.0F, 0.0F, 0.0F, 0.0F};

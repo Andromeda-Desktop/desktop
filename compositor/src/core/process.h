@@ -39,7 +39,10 @@ namespace andromeda {
   // Start a shell command without racing the global child reaper; its output goes to stderr. Returns the read end of a
   // completion pipe (-1 when the fork failed): it yields 'x' when the command succeeded, else EOF without a byte.
   [[nodiscard]] int startShellCommand(const std::string& command);
-  // Reads the completion pipe of startShellCommand once it is readable and closes it.
+  // Runs `work` in a forked child that keeps none of this process's descriptors, so a child that a driver blocks holds
+  // nothing back. `work` does only async-signal-safe work. Returns the read end of a completion pipe, as startShellCommand.
+  [[nodiscard]] int startChildCheck(const std::function<bool()>& work);
+  // Reads the completion pipe of startShellCommand or startChildCheck once it is readable and closes it.
   [[nodiscard]] bool shellCommandSucceeded(int completionFd);
 
   // Send READY=1 from the compositor process. An empty socket path is a no-op.

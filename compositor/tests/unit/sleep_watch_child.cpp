@@ -1,5 +1,6 @@
 // SleepWatch on the system bus that DBUS_SYSTEM_BUS_ADDRESS names, driven by tests/sleep_watch_bus.py: prints
-// "sleeping 0|1" and "late" for its callbacks, and calls ready() for each "ready" line on stdin.
+// "sleeping 0|1", "late", "darken", "settled", "stalled" and "resumed" for its callbacks, and takes stdin lines: "ready"
+// calls ready(), "lit" keeps the outputs powered, "off" powers them off, calls outputSettled() and prints "told".
 #include "server/sleep_watch.h"
 
 #include <cstdio>
@@ -9,6 +10,7 @@
 
 namespace {
   bool running = true;
+  bool dark = true;
 
   int onStdin(int fd, uint32_t /*mask*/, void* data) {
     char buffer[64];
@@ -17,8 +19,20 @@ namespace {
       running = false;
       return 0;
     }
-    if (memmem(buffer, static_cast<size_t>(n), "ready", 5) != nullptr) {
-      static_cast<andromeda::SleepWatch*>(data)->ready();
+    auto* watch = static_cast<andromeda::SleepWatch*>(data);
+    const auto told = [&](const char* word) {
+      return memmem(buffer, static_cast<size_t>(n), word, std::strlen(word)) != nullptr;
+    };
+    if (told("lit")) {
+      dark = false;
+    }
+    if (told("ready")) {
+      watch->ready();
+    }
+    if (told("off")) {
+      dark = true;
+      watch->outputSettled();
+      std::printf("told\n");
     }
     return 0;
   }
@@ -30,7 +44,8 @@ int main() {
   {
     andromeda::SleepWatch watch(
         loop, [](bool sleeping) { std::printf("sleeping %d\n", sleeping ? 1 : 0); }, [] { std::printf("late\n"); },
-        [] {}
+        [] { std::printf("darken\n"); }, [] { return dark; }, [] { std::printf("settled\n"); },
+        [] { std::printf("stalled\n"); }, [] { std::printf("resumed\n"); }
     );
     wl_event_loop_add_fd(loop, STDIN_FILENO, WL_EVENT_READABLE, onStdin, &watch);
     while (running) {

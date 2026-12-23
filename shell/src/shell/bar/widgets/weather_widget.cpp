@@ -15,6 +15,7 @@
 #include <cmath>
 #include <format>
 #include <memory>
+#include <utility>
 
 namespace {
 
@@ -27,9 +28,11 @@ namespace {
 
 } // namespace
 
-WeatherWidget::WeatherWidget(WeatherService* weather, wl_output* /*output*/, Options options)
+WeatherWidget::WeatherWidget(
+    WeatherService* weather, wl_output* /*output*/, Options options, std::string timeFormat
+)
     : m_weather(weather), m_maxWidth(static_cast<float>(options.maxWidth)), m_showCondition(options.showCondition),
-      m_showTemperature(options.showTemperature) {}
+      m_showTemperature(options.showTemperature), m_timeFormat(std::move(timeFormat)) {}
 
 void WeatherWidget::create() {
   auto area = ui::inputArea({});
@@ -208,10 +211,10 @@ void WeatherWidget::sync(Renderer& renderer) {
   if (!snapshot.forecastDays.empty()) {
     const auto& today = snapshot.forecastDays.front();
     if (!today.sunriseIso.empty()) {
-      rows.push_back({i18n::tr("bar.widgets.weather.tooltip.sunrise"), formatIsoTime(today.sunriseIso, "%H:%M")});
+      rows.push_back({i18n::tr("bar.widgets.weather.tooltip.sunrise"), formatIsoTime(today.sunriseIso, m_timeFormat.c_str())});
     }
     if (!today.sunsetIso.empty()) {
-      rows.push_back({i18n::tr("bar.widgets.weather.tooltip.sunset"), formatIsoTime(today.sunsetIso, "%H:%M")});
+      rows.push_back({i18n::tr("bar.widgets.weather.tooltip.sunset"), formatIsoTime(today.sunsetIso, m_timeFormat.c_str())});
     }
   }
 

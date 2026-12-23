@@ -51,6 +51,8 @@ public:
   // Show or hide the filename caption. The grid shortens its cells by
   // captionHeight() while hidden, so the thumbnail keeps the same size.
   void setShowName(bool showName);
+  // The favourite star; hidden where the tile only picks a picture.
+  void setShowStar(bool showStar);
 
   void setSelected(bool selected);
   void setCurrent(bool current);
@@ -110,6 +112,7 @@ private:
   bool m_current = false;
   bool m_hoveredVisual = false;
   bool m_showName = true;
+  bool m_showStar = true;
   bool m_favorited = false;
   bool m_starHoveredVisual = false;
   std::optional<ThemeMode> m_themeModeBadge;

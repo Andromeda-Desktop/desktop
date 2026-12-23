@@ -22,6 +22,7 @@
 #include "andromedafx/render/backdrop_probe.h"
 #include "andromedafx/types/fx/blur_data.h"
 #include "andromedafx/types/fx/clipped_region.h"
+#include "andromedafx/types/fx/glass.h"
 #include "andromedafx/types/linked_node.h"
 
 #include <pixman.h>
@@ -177,8 +178,6 @@ struct wlr_scene {
     bool highlight_transparent_region;
 
     struct blur_data blur_data;
-    // Refracting glass (liquid > 0): {saturation gain, dim}, see fx_render_texture_options.vibrancy.
-    float glass_vibrancy[2];
     // Bumped on every node update; keys the optimized blur's consumer cache.
     uint64_t update_serial;
     struct wl_list blur_sources; // optimized_blur_source.link
@@ -189,6 +188,8 @@ struct wlr_scene {
     int update_batch_depth;
     pixman_region32_t batch_update;
     pixman_region32_t batch_damage;
+    // The part of batch_damage that lies under live glass.
+    pixman_region32_t batch_backdrop_damage;
 
     // Painted where no node covers the output. A rect matching it exactly
     // is dropped from the render list instead of drawn.
@@ -284,9 +285,9 @@ struct wlr_scene_blur {
   float full_strength; // the strength a fade scales toward, 0 = not fading; see wlr_scene_blur_set_full_strength
   float alpha;
   float ignore_alpha;
+  struct fx_glass glass; // role glass; on, it replaces liquid, rim, lens and tint_mix
   float liquid; // liquid glass strength, 0 to 1
   float rim; // specular rim only, 0 to 1: no refraction and no lighter blur (frosted sheets)
-  bool soft_rim; // dsk_surface_v1 soft_rim: one wide edge reflection, no hairline and no rim shade
   float lens; // sharp backdrop through the rim band, 0 to 1
   float tint_mix[4]; // backdrop pre-mix toward rgb by a (glass density)
   struct wlr_box liquid_box; // node-local; empty = the node box and corners
@@ -448,6 +449,7 @@ struct wlr_scene_buffer {
   bool has_content_region;
   // Premultiplied colour drawn over the buffer in its own pass (wlr_scene_buffer_set_tint).
   float tint[4];
+  struct wlr_fbox exact_box; // node-local (wlr_scene_buffer_set_exact_box); width 0 = the whole node
 
   struct fx_corner_radii corners;
   /**
@@ -592,6 +594,9 @@ struct wlr_scene_output {
     const void* overlay_candidate;
     uint32_t overlay_candidate_seq;
     uint8_t overlay_candidate_still;
+    // The damage that can change what a live blur reads: only this grows by the blur's reach. Damage counts as such
+    // unless its node is known to lie above every live blur near it.
+    struct wlr_damage_ring backdrop_damage_ring;
     // Damage history of the overlay swapchain. The overlay draws the entries under it only inside its clip, so the
     // buffer content damage of those entries goes to under_damage_ring and counts only inside the clip.
     struct wlr_damage_ring overlay_damage_ring;
@@ -735,9 +740,6 @@ void wlr_scene_set_blur_data(
     struct wlr_scene* scene, int num_passes, int radius, float noise, float brightness, float contrast, float saturation
 );
 
-// Sets the vibrancy every refracting glass node (liquid > 0) draws with: saturation gain and dim, 0 = none.
-void wlr_scene_set_glass_vibrancy(struct wlr_scene* scene, float saturation_gain, float dim);
-
 // Sets the global blur num_passes parameter
 void wlr_scene_set_blur_num_passes(struct wlr_scene* scene, int num_passes);
 
@@ -846,9 +848,8 @@ struct wlr_scene_surface* wlr_scene_surface_create(struct wlr_scene_tree* parent
 
 /**
  * Set a compositor opacity multiplier in [0, 1] for scene surfaces under node.
- * The closest multiplier on the node or its ancestors takes precedence. An
- * explicit 1 overrides outer multipliers. It is combined with committed client
- * alpha before updating each scene surface's buffer.
+ * The multipliers of the node and its ancestors and the committed client alpha
+ * multiply into the opacity of each scene surface's buffer.
  *
  * Changed multipliers refresh existing surfaces, including disabled nodes.
  * New surfaces inherit the multiplier when created. Plain scene buffers are
@@ -1114,6 +1115,12 @@ struct wlr_scene_buffer* wlr_scene_blur_get_transparency_mask_source(struct wlr_
 void wlr_scene_blur_set_alpha(struct wlr_scene_blur* blur, float alpha);
 
 /**
+ * Draws the node as role glass. The dark line on its edge lies half outside the shape: a node that shows it is larger
+ * than its liquid shape by a pixel on each side.
+ */
+void wlr_scene_blur_set_glass(struct wlr_scene_blur* blur, const struct fx_glass* glass);
+
+/**
  * Sets the liquid glass strength, 0 to 1: refraction at the rim and a soft specular rim.
  */
 void wlr_scene_blur_set_liquid(struct wlr_scene_blur* blur, float liquid);
@@ -1122,11 +1129,6 @@ void wlr_scene_blur_set_liquid(struct wlr_scene_blur* blur, float liquid);
  * Sets the specular rim alone, 0 to 1, for shapes that stay frosted. The drawn rim is the larger of rim and liquid.
  */
 void wlr_scene_blur_set_rim(struct wlr_scene_blur* blur, float rim);
-/**
- * Sets the soft rim (dsk_surface_v1 soft_rim): one wide edge reflection from a broader light, with no hairline and no
- * rim shade. The shape and its coverage do not change.
- */
-void wlr_scene_blur_set_soft_rim(struct wlr_scene_blur* blur, bool soft);
 
 /**
  * Sets the lens strength, 0 to 1: the sharp backdrop, displaced, shows through the rim band. Costs a backdrop copy.
@@ -1336,6 +1338,13 @@ void wlr_scene_buffer_set_over_black(struct wlr_scene_buffer* scene_buffer, bool
  * kept.
  */
 void wlr_scene_buffer_set_tint(struct wlr_scene_buffer* scene_buffer, const float color[4]);
+
+/**
+ * Draws the buffer into `box` (node-local logical px), its edges rounded to device pixels instead of to the logical
+ * pixels a node is placed on. The node's own box stays the damaged area and has to hold `box`. NULL draws the whole
+ * node.
+ */
+void wlr_scene_buffer_set_exact_box(struct wlr_scene_buffer* scene_buffer, const struct wlr_fbox* box);
 
 /**
  * Set the source rectangle describing the region of the buffer which will be

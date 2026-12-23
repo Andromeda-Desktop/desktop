@@ -1,0 +1,42 @@
+#pragma once
+
+#include "render/animation/animation_manager.h"
+#include "render/animation/motion_service.h"
+#include "render/scene/node.h"
+#include "ui/style.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <functional>
+#include <utility>
+
+// How far the mark of a checkbox or radio button is in, on snap (rulebook 7.5). `owner` holds this object.
+class CheckMotion {
+public:
+  // `apply` paints the state on every step.
+  void set(Node& owner, bool on, std::function<void()> apply) {
+    const float target = on ? 1.0F : 0.0F;
+    if (owner.animationManager() == nullptr) {
+      m_shown = target;
+      apply();
+      return;
+    }
+    m_id = owner.animationManager()->drive(
+        m_id, m_shown, target, Style::spring(Tokens::springSnap),
+        [this, apply = std::move(apply)](float shown) {
+          m_shown = shown;
+          apply();
+        },
+        [this] { m_id = 0; }, &owner, 0.0F, Unit::Scale
+    );
+    owner.markPaintDirty();
+  }
+
+  [[nodiscard]] float opacity() const noexcept { return std::clamp(m_shown, 0.0F, 1.0F); }
+  // Rulebook 7.8: reduced motion keeps the fade and drops the growth.
+  [[nodiscard]] float scale() const noexcept { return MotionService::instance().reduced() ? 1.0F : std::max(m_shown, 0.0F); }
+
+private:
+  float m_shown = 0.0F;
+  std::uint32_t m_id = 0;
+};

@@ -668,6 +668,7 @@ namespace settings {
         ));
         card->addChild(std::move(add));
       }
+      addSettingsRowSeparators(*card, scale);
     }
     if (browsing && draft->adding) {
       addAddForm(*pane, ctx, rows);

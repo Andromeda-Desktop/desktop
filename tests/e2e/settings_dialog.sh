@@ -20,7 +20,7 @@ for modal in export alert; do
       "$NOCTALIA" msg settings-open about > /dev/null; shot "$ANDROMEDA_SETTINGS_TEST_MODAL-$mode"
       cmp -s "$OUT/before-$ANDROMEDA_SETTINGS_TEST_MODAL-$mode.png" "$OUT/$ANDROMEDA_SETTINGS_TEST_MODAL-$mode.png" \
         && { echo "FAIL: no $ANDROMEDA_SETTINGS_TEST_MODAL modal in $mode" >&2; exit 1; }
-      settings_id() { "$ANDROMEDA" windows --json | jq -r ".[] | select(.app_id == \"dev.noctalia.Noctalia\") | .id"; }
+      settings_id() { "$ANDROMEDA" windows --json | jq -r ".[] | select(.app_id == \"dev.andromeda.Settings\") | .id"; }
       held=$(settings_id)
       "$NOCTALIA" msg settings-toggle > /dev/null
       settle_shell

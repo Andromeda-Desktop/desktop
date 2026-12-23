@@ -1,12 +1,16 @@
 #pragma once
 
+#include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "shell/control_center/control_center_services.h"
 #include "shell/control_center/detail/detail_pages.h"
 #include "shell/control_center/detail/wifi_scan_page.h"
+#include "shell/control_center/page_strip.h"
 #include "shell/control_center/sheet/calendar_page.h"
 #include "shell/control_center/sheet/sheet_page.h"
+#include "shell/motion_presence.h"
 #include "shell/panel/panel.h"
+#include "shell/panel/panel_manager.h"
 #include "ui/controls/scroll_view.h"
 
 #include <array>
@@ -15,7 +19,6 @@
 #include <memory>
 #include <optional>
 #include <string_view>
-#include <variant>
 #include <vector>
 
 class BluetoothAgent;
@@ -80,6 +83,7 @@ public:
   void onClose() override;
   // The quick page draws each card as its own glass; other pages sit on the sheet.
   [[nodiscard]] bool usesGlassPieces() const override { return m_activeTab == TabId::Quick; }
+  [[nodiscard]] glass::Role glassRole() const override { return glass::Role::Module; }
   // Glass pieces sit at the panel edge (mockup: 8 px from the bar and the screen edge); the sheet pads its pages.
   [[nodiscard]] bool padsContent() const noexcept override { return m_activeTab != TabId::Quick; }
   // Detail pages sit 8 from the sheet edge (mockup flow.css .detail .dc); the sheet keeps the 12-padded width.
@@ -160,21 +164,24 @@ private:
   // Sheet detail pages (rulebook 9.16): reached from the quick sheet, opened by context.
   [[nodiscard]] static constexpr bool isDetailTab(TabId tab) noexcept { return tab >= TabId::DetailWifi; }
   void selectTab(TabId tab, bool animated = false, bool preserveDetailBack = false);
+  // Adds the page's scene, hidden, when it has none yet.
+  void buildPage(TabId tab);
+  // The next page without a scene that one press from the page on show can open.
+  [[nodiscard]] std::optional<TabId> likelyPage() const;
+  // Builds the likely pages one per turn of the loop once nothing moves.
+  void buildLikelyPages();
   // The page the header back button returns to from `tab`.
   [[nodiscard]] TabId backTarget(TabId tab) const noexcept;
   void updateHeaderSubtitle(TabId tab);
   void scrollFocusedInputIntoView(InputArea* area) override;
   void scheduleMprisRefreshFor(TabId tab);
   void updateTabChrome(TabId tab);
+  void updateHeader(TabId tab);
   void applyTabContainerVisibility(TabId activeTab);
   void layoutTabContainers(float bodyWidth, float bodyHeight);
   void resetTabContainerTransforms();
   void startTabTransition(TabId from, TabId to);
-  void startFaceTransition(TabId from, TabId to);
-  void startIncomingFace();
-  void settleFaceTransition();
   void finishTabTransition();
-  void stopTabTransition();
   void applyTabTransitionLayout();
   [[nodiscard]] int visibleTabOrdinal(TabId tab) const;
   [[nodiscard]] bool isTabFeatureAvailable(TabId tab) const;
@@ -184,7 +191,9 @@ private:
   // Page instances (long-lived, survive panel open/close cycles)
   std::array<std::unique_ptr<SheetPage>, kTabCount> m_tabs;
 
-  // Panel UI structure (rebuilt each create(), nulled in onClose())
+  Timer m_buildTimer;
+
+  // Panel UI structure (rebuilt each create(), nulled in onClose()); a page has a container once it was built.
   Flex* m_rootLayout = nullptr;
   Flex* m_content = nullptr;
   InputArea* m_contentDismissArea = nullptr;
@@ -201,55 +210,41 @@ private:
   std::array<Flex*, kTabCount> m_tabContainers{};
   std::array<Flex*, kTabCount> m_tabHeaderActions{};
   TabId m_activeTab = TabId::Quick;
-  // §7.4: the tile title flies into the detail header; the overlay carries it while the real title waits.
-  struct TitleIdle {};
-  // The overlay sits on the tile title until the header has its place after the next layout.
-  struct TitleWaiting {
-    Label* overlay = nullptr;
-    float fromX = 0.0F;
-    float fromY = 0.0F;
-    float fromSize = 0.0F;
-    float fromLine = 0.0F;
-    int waitedFrames = 0;
+  // A tile and its detail page are two faces of one shape (rulebook 7.4 Morph), which PanelManager::hopSheet moves. Both
+  // stay laid out where they belong; layout only follows the active one, so the other keeps the place it had.
+  struct DetailHop {
+    TabId page = TabId::Quick;
+    std::string_view tileKey; // the page whose tile the shape belongs to
+    MotionPresence pageFace;
+    MotionPresence tiles;     // the quick sheet
+    MotionPresence tileFace;  // the content of the shape's own tile
+    std::array<float, 2> quickAt{}; // rest places, in the scene
+    std::array<float, 2> headerAt{};
+    std::array<float, 2> pageAt{};
+    Label* title = nullptr; // flies between the tile's title and the header's, which it hides
   };
-  struct TitleFlying {
-    Label* overlay = nullptr;
-    AnimationManager::Id animation = 0;
-  };
-  std::variant<TitleIdle, TitleWaiting, TitleFlying> m_titleMove;
-  void beginTitleMove(Label& source);
-  void runTitleMove();
-  void endTitleMove();
+  std::optional<DetailHop> m_hop;
+  // Starts, turns or retargets the hop to (`open`) or from the detail page; false: the pages switch at once.
+  bool hopDetail(TabId page, bool open);
+  void dressHop();
+  void placeHop(const SheetHop::Frame& frame);
+  void layoutHopTitle(Renderer& renderer);
+  void placeHopTitle(float grown);
+  void endHop();
+  // The tile a hop belonged to and its title show at full strength again.
+  void restHopTile(std::string_view key);
+  void restContainer(Flex& container);
   ConfigService* m_config = nullptr;
   MprisService* m_mpris = nullptr;
   NotificationManager* m_notificationManager = nullptr;
   DependencyService* m_dependencies = nullptr;
   bool m_mprisRefreshScheduled = false;
   std::chrono::steady_clock::time_point m_lastMprisRefreshAt;
-  struct TabTransition {
-    TabId outgoing = TabId::Quick;
-    int direction = 1;
-    // Quick to a detail page or back: parallax (P12 deeper level) instead of a side-by-side slide.
-    bool deeper = false;
-    float progress = 0.0F;
-    AnimationManager::Id animation = 0;
-    // Rulebook 7.4 Morph: the outgoing face fades out and shrinks at once (progress); the incoming face fades in and
-    // grows after face_gate of the sheet clip's travel (inProgress).
-    bool faces = false;
-    float inProgress = 0.0F;
-    AnimationManager::Id gate = 0;
-    AnimationManager::Id incoming = 0;
-  };
-  // Set while the outgoing and the active tab body move; stopTabTransition is the only way back to unset.
-  std::optional<TabTransition> m_tabTransition;
+  PageStrip<TabId> m_strip; // the pages that slide
+  // The strip joins Quick and a detail page: parallax (P12 deeper level) instead of a side-by-side slide.
+  bool m_stripDeeper = false;
   bool m_firstOpenAfterCreate = false;
   std::optional<CalendarPage::Navigation> m_calendarNavigationAtRetarget;
   bool m_openedOnDetail = false;
-  // Back from a detail page: the sheet collapses into its tile before the quick page shows (proto closeDetail).
-  enum class DetailExit : std::uint8_t { None, Collapsing };
-  DetailExit m_detailExit = DetailExit::None;
-  TabId m_detailExitFrom = TabId::Quick;
-  bool beginDetailExit(TabId from);
-  void finishDetailExit(const Node* tile);
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };

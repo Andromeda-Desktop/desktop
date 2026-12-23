@@ -1,7 +1,6 @@
 #include "ui/controls/color_picker.h"
 
 #include "core/text_clipboard.h"
-#include "core/input/cursor_shape.h"
 #include "i18n/i18n.h"
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
@@ -229,7 +228,6 @@ InputArea* ColorPicker::addPickArea(const std::function<void(const InputArea::Po
   auto area = std::make_unique<InputArea>();
   area->setParticipatesInLayout(false);
   area->setZIndex(10);
-  area->setCursorShape(CursorShape::Pointer);
   InputArea* raw = area.get();
   area->setOnPress([this, pick](const InputArea::PointerData& data) {
     if (data.button != BTN_LEFT) {
@@ -398,7 +396,6 @@ void ColorPicker::rebuildSwatches() {
   m_swatchBoxes.clear();
   for (std::size_t i = 0; i < m_swatches.size(); ++i) {
     auto area = std::make_unique<InputArea>();
-    area->setCursorShape(CursorShape::Pointer);
     area->setEnabled(m_enabled);
     area->setOnClick([this, i](const InputArea::PointerData& /*data*/) {
       if (i >= m_swatches.size()) {
@@ -442,7 +439,12 @@ void ColorPicker::setEnabled(bool enabled) {
     field->setEnabled(enabled);
   }
   m_copyButton->setEnabled(enabled);
-  setOpacity(enabled ? 1.0F : 0.55F);
+  // The fields, the select and the button dim themselves.
+  for (Node* part : std::initializer_list<Node*>{
+           m_svImage, m_svThumb, m_hueImage, m_hueThumb, m_alphaImage, m_alphaThumb, m_currentSwatch, m_swatchRow
+       }) {
+    part->setOpacity(Style::enabledOpacity(enabled));
+  }
 }
 
 void ColorPicker::setFormat(Format format) {

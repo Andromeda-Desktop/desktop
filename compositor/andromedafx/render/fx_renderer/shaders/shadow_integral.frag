@@ -32,6 +32,11 @@ float roundedBoxShadow(vec2 lower, vec2 upper, vec2 point, float sigma, float co
   vec2 halfSize = (upper - lower) * 0.5;
   point -= center;
 
+  // Beside a straight edge the samples below all see the same row: their weights sum to this constant.
+  if (halfSize.y - corner_radius - abs(point.y) >= 3.0 * sigma) {
+    return 0.99863125 * roundedBoxShadowX(point.x, 0.0, sigma, 0.0, halfSize);
+  }
+
   // The signal is only non-zero in a limited range, so don't waste samples
   float low = point.y - halfSize.y;
   float high = point.y + halfSize.y;

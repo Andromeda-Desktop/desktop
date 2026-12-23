@@ -1144,7 +1144,7 @@ void DesktopWidgetsEditor::rebuildScene(OverlaySurface& surface) {
                       ui::label({
                           .text = i18n::tr(m_profile.titleKey),
                           .fontSize = Style::fontSizeBody,
-                          .fontWeight = FontWeight::Bold,
+                          .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
                       }),
                       std::move(toolbarHandleArea)
                   ),
@@ -1298,7 +1298,7 @@ void DesktopWidgetsEditor::rebuildScene(OverlaySurface& surface) {
                   ui::button({
                       .text = i18n::tr("desktop-widgets.editor.actions.done"),
                       .controlHeight = Style::controlHeight,
-                      .variant = ButtonVariant::Secondary,
+                      .variant = ButtonVariant::Primary,
                       .onClick = [this] { requestExit(); },
                   })
               );

@@ -10,6 +10,7 @@
 
 class Flex;
 class Label;
+class Node;
 class Renderer;
 
 // Base of every control-center page: the quick sheet, its sheet pages and its detail pages.
@@ -28,6 +29,9 @@ public:
 
   // The label that becomes the header title of the detail page `detailKey` (rulebook 7.4); null for none.
   [[nodiscard]] virtual Label* sharedTitleFor(std::string_view detailKey) { (void)detailKey; return nullptr; }
+
+  // The glass piece on show that the detail page `detailKey` grows from (rulebook 7.4); null for none.
+  [[nodiscard]] virtual Node* pieceFor(std::string_view detailKey) { (void)detailKey; return nullptr; }
 
   // The header title while this tab is active; empty keeps the title from the tab table.
   [[nodiscard]] virtual std::string headerTitle() const { return {}; }

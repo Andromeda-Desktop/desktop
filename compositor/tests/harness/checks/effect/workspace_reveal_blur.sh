@@ -20,9 +20,6 @@ enabled = true
 optimized = false
 passes = 3
 radius = 12
-noise = 0.0
-brightness = 1.0
-contrast = 1.0
 saturation = 1.0
 [[window_rule]]
 match.title = "^blur-"

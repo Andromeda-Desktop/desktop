@@ -140,7 +140,7 @@ void LockEditor::open() {
   m_wallScroll = 0;
 
   auto config = LayerSurfaceConfig{
-      .nameSpace = "noctalia-lock-editor",
+      .nameSpace = "andromeda-lock-editor",
       .layer = LayerShellLayer::Overlay,
       .anchor = LayerShellAnchor::Top | LayerShellAnchor::Bottom | LayerShellAnchor::Left | LayerShellAnchor::Right,
       .width = 0,
@@ -359,6 +359,7 @@ void LockEditor::layoutScene(float width, float height) {
   fillAuthClock(state, lockClockOptions(preview, m_clock.hour24), gradientFrom, gradientTo);
   // The greeting plays once when the editor opens (the scene and its column are built on open).
   fillAuthGreeting(state, lockGreetingOptions(preview, 1));
+  fillAuthLogo(state, lockLogoOptions(preview, 0));
   AuthPlacementInput input{
       .layout = authLayoutFromName(LockEditorBar::kLayoutNames[static_cast<std::size_t>(m_draft.layout)]),
       .sw = width,
@@ -367,6 +368,7 @@ void LockEditor::layoutScene(float width, float height) {
       // Minimal hides its chrome until the pointer moves; the preview always shows it.
       .pointerMoved = true,
       .greeting = !ryoku && !state.greetingText.empty(),
+      .logo = !ryoku && state.logo,
   };
   input.clockSize = clockSizeFor(preview.clockSize);
   input.clockFill = clockFillsSpace(preview.clockSize);

@@ -40,14 +40,26 @@ namespace {
     return {};
   }
 
-  // The rescan runs on the SharedWorker: true once its list replaced the one at `version`.
-  bool waitForRescan(DirectoryWatcher& dirs, std::uint64_t version) {
-    pollfd pfd{.fd = dirs.fd(), .events = POLLIN, .revents = 0};
-    if (poll(&pfd, 1, 2000) <= 0) {
-      return false;
+  // One write sends several events and each may rescan on the SharedWorker, the first ones before the content is there.
+  bool waitForName(DirectoryWatcher& dirs, std::string_view id, std::string_view name) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (nameOf(desktopEntries(), id) != name) {
+      const auto left =
+          std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+      if (left.count() <= 0) {
+        return false;
+      }
+      pollfd fds[] = {
+          {.fd = dirs.fd(), .events = POLLIN, .revents = 0},
+          {.fd = DeferredCall::wakeFd(), .events = POLLIN, .revents = 0},
+      };
+      poll(fds, 2, static_cast<int>(left.count()));
+      if (fds[0].revents != 0) {
+        dirs.processEvents();
+      }
+      (void)runDeferredOnce(std::chrono::milliseconds(0));
     }
-    dirs.processEvents();
-    return runDeferredUntil([version] { return desktopEntriesVersion() > version; });
+    return true;
   }
 
 } // namespace
@@ -62,6 +74,9 @@ int main() {
   writeEntry(applications / "symlink-probe-plain.desktop", "Plain Probe");
   writeEntry(applications / "nested/symlink-probe-nested.desktop", "Nested Probe");
   writeEntry(elsewhere / "symlink-probe-linked.desktop", "Linked Probe");
+  writeEntry(applications / "dev.noctalia.Noctalia.desktop", "Settings");
+  writeEntry(applications / "dev.andromeda.Settings.desktop", "Settings");
+  writeEntry(applications / "dev.noctalia.Noctalia.Annotator.desktop", "Annotator");
 
   fs::create_directory_symlink(elsewhere, applications / "linked");
   fs::create_directory_symlink(elsewhere, applications / "linked-again");
@@ -76,27 +91,32 @@ int main() {
   TEST_CHECK(countId(entries, "symlink-probe-plain") == 1);
   TEST_CHECK(countId(entries, "symlink-probe-nested") == 1);
   TEST_CHECK(countId(entries, "symlink-probe-linked") == 1);
+  // A renamed entry gives way to its new name, and stays while that one is not installed.
+  TEST_CHECK(countId(entries, "dev.andromeda.Settings") == 1);
+  TEST_CHECK(countId(entries, "dev.noctalia.Noctalia") == 0);
+  // The scan always reads /usr/share, where an installed desktop has the new name.
+  const std::size_t installed = countId(entries, "dev.andromeda.Annotator");
+  TEST_CHECK(countId(entries, "dev.noctalia.Noctalia.Annotator") + installed == 1);
 
   DirectoryWatcher dirs;
   std::optional<DesktopEntryWatch> watch(std::in_place, dirs);
   const auto initialVersion = desktopEntriesVersion();
 
   writeEntry(elsewhere / "symlink-probe-added.desktop", "Added Probe");
-  TEST_CHECK(waitForRescan(dirs, initialVersion));
+  TEST_CHECK(waitForName(dirs, "symlink-probe-added", "Added Probe"));
   const auto addedVersion = desktopEntriesVersion();
   TEST_CHECK(addedVersion > initialVersion);
   TEST_CHECK(countId(desktopEntries(), "symlink-probe-added") == 1);
 
   writeEntry(elsewhere / "deeper/symlink-probe-deeper.desktop", "Deeper Probe");
-  TEST_CHECK(waitForRescan(dirs, addedVersion));
+  TEST_CHECK(waitForName(dirs, "symlink-probe-deeper", "Deeper Probe"));
   const auto deeperVersion = desktopEntriesVersion();
   TEST_CHECK(deeperVersion > addedVersion);
   TEST_CHECK(countId(desktopEntries(), "symlink-probe-deeper") == 1);
 
   writeEntry(elsewhere / "deeper/symlink-probe-deeper.desktop", "Renamed Probe");
-  TEST_CHECK(waitForRescan(dirs, deeperVersion));
+  TEST_CHECK(waitForName(dirs, "symlink-probe-deeper", "Renamed Probe"));
   TEST_CHECK(desktopEntriesVersion() > deeperVersion);
-  TEST_CHECK(nameOf(desktopEntries(), "symlink-probe-deeper") == "Renamed Probe");
 
   std::error_code ec;
   watch.reset();

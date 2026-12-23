@@ -1,6 +1,7 @@
 #include "shell/auth/auth_column.h"
 
 #include "shell/auth/clock_style.h"
+#include "shell/auth/lock_ink.h"
 
 #include "render/core/color.h"
 #include "render/core/render_styles.h"
@@ -23,25 +24,6 @@
 
 namespace {
   constexpr float kInitialFontSize = 26.0F;
-
-  // The lock screen is always the dark scheme over the wallpaper (rulebook 9.15): white text, dark glass.
-  constexpr Color kLabel1 = rgba(1.0F, 1.0F, 1.0F, 0.96F);
-  constexpr Color kLabel2 = rgba(1.0F, 1.0F, 1.0F, 0.70F);
-  constexpr Color kLabel3 = rgba(1.0F, 1.0F, 1.0F, 0.46F);
-  constexpr Color kDanger = rgba(1.0F, 107.0F / 255.0F, 94.0F / 255.0F, 1.0F);
-  constexpr Color kRegular = rgba(28.0F / 255.0F, 28.0F / 255.0F, 32.0F / 255.0F, 0.40F);
-  constexpr Color kThick = rgba(32.0F / 255.0F, 32.0F / 255.0F, 36.0F / 255.0F, 0.56F);
-  constexpr Color kStroke = rgba(1.0F, 1.0F, 1.0F, 0.14F);
-  // fill_1 (dark): the capsule inside the Glance sheet.
-  constexpr Color kFill1 = rgba(1.0F, 1.0F, 1.0F, 15.0F / 255.0F);
-  constexpr Color kAccent = rgba(97.0F / 255.0F, 89.0F / 255.0F, 245.0F / 255.0F, 1.0F);
-  // accent_text (dark): #8c85ff.
-  constexpr Color kAccentText = rgba(140.0F / 255.0F, 133.0F / 255.0F, 1.0F, 1.0F);
-  constexpr Color kTextShadow = rgba(0.0F, 0.0F, 0.0F, 0.30F);
-  constexpr Color kAvatarFrom = rgba(140.0F / 255.0F, 133.0F / 255.0F, 1.0F, 1.0F);
-  constexpr Color kAvatarTo = rgba(1.0F, 95.0F / 255.0F, 162.0F / 255.0F, 1.0F);
-  // success (dark): #3fb950.
-  constexpr Color kSuccess = rgba(63.0F / 255.0F, 185.0F / 255.0F, 80.0F / 255.0F, 1.0F);
 
   // Unlock glyphs (rulebook 9.15): symbol 16 in a 24 slot, 4 between slots.
   constexpr float kMethodSlot = 24.0F;
@@ -71,7 +53,7 @@ namespace {
     auto label = std::make_unique<Label>();
     label->setFontWeight(weight);
     if (shadow) {
-      label->setShadow(kTextShadow, 0.0F, 1.0F);
+      label->setShadow(lock_ink::textShadow(), 0.0F, 1.0F);
     }
     return static_cast<Label*>(parent.addChild(std::move(label)));
   }
@@ -139,6 +121,9 @@ void AuthColumn::build(Node& root, AnimationManager& animations) {
   m_flip.build(*m_glanceGroup, animations);
   m_greeting.build(*m_glanceGroup, animations);
   m_greetingPlayed = 0;
+  m_logo.build(*m_glanceGroup, animations);
+  m_logoPlayed = 0;
+  m_greetingAfterLogo = false;
   m_glanceHint = addLabel(*m_glanceGroup, FontWeight::Medium, true);
 
   m_columnGroup = addGroup(*m_group);
@@ -278,6 +263,7 @@ void AuthColumn::layout(Renderer& renderer, float sw, float sh, float scale) {
            .sh = sh,
            .scale = scale,
            .greeting = !m_state.greetingText.empty(),
+           .logo = m_state.logo,
            .reasonCard = !m_state.reasonTitle.empty()}
       ),
       sw, scale
@@ -308,8 +294,8 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
   const bool inSheet = !place.sheet.empty();
   m_capsule->setStyle(
       RoundedRectStyle{
-          .fill = inSheet ? kFill1 : kRegular, // concept C: the capsule is regular glass (40 %)
-          .border = inSheet ? Color{} : kStroke,
+          .fill = inSheet ? lock_ink::fill1() : lock_ink::glass(), // concept C: the capsule is regular glass (40 %)
+          .border = inSheet ? Color{} : lock_ink::edge(),
           .radius = capH * 0.5F,
           .borderWidth = inSheet ? 0.0F : 0.5F * s,
       }
@@ -317,7 +303,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
 
   const bool typing = m_state.passwordLength > 0;
   m_field->setFontSize((typing ? Tokens::typeTitle3.size : Tokens::typeBody.size) * s);
-  m_field->setColor(typing ? kLabel1 : kLabel3);
+  m_field->setColor(typing ? lock_ink::ink1() : lock_ink::ink3());
   m_field->setText(typing ? dots(m_state.passwordLength) : m_state.placeholder);
   // The end holds the go button, or one 24 slot per unlock glyph, 4 apart.
   const int methodCount = m_state.trailing == Trailing::Methods
@@ -342,11 +328,11 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
   m_go->setPosition(goX, goY);
   m_go->setSize(goSize, goSize);
   if (go) {
-    m_go->setStyle(RoundedRectStyle{.fill = kAccent, .radius = goSize * 0.5F});
+    m_go->setStyle(RoundedRectStyle{.fill = lock_ink::accent(), .radius = goSize * 0.5F});
     m_go->setOpacity(m_state.trailing == Trailing::Checking ? 0.5F : 1.0F);
     m_goGlyph->setGlyph("arrow-right");
     m_goGlyph->setGlyphSize(12.0F * s);
-    m_goGlyph->setColor(rgba(1.0F, 1.0F, 1.0F, 1.0F));
+    m_goGlyph->setColor(lock_ink::onAccent());
     m_goGlyph->measure(renderer);
     m_goGlyph->setPosition(
         snap(goX + (goSize - m_goGlyph->width()) * 0.5F), snap(goY + (goSize - m_goGlyph->height()) * 0.5F)
@@ -361,7 +347,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
   m_avatar->setVisible(single);
   m_name->setFontSize(Tokens::typeTitle3.size * s);
   m_name->setLineHeight(Tokens::typeTitle3.line * s);
-  m_name->setColor(kLabel1);
+  m_name->setColor(lock_ink::ink1());
   m_name->setText(m_state.user);
   m_name->setMaxWidth(320.0F * s);
   m_name->setEllipsize(TextEllipsize::End);
@@ -376,11 +362,11 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
   m_avatar->setSize(avatar, avatar);
   m_avatar->setStyle(
       RoundedRectStyle{
-          .fill = kAvatarFrom,
+          .fill = lock_ink::avatarFrom(),
           .fillMode = FillMode::LinearGradient,
           .gradientDirection = GradientDirection::Horizontal,
-          .gradientStops = {GradientStop{0.0F, kAvatarFrom}, GradientStop{1.0F, kAvatarTo}, GradientStop{1.0F, kAvatarTo},
-                            GradientStop{1.0F, kAvatarTo}},
+          .gradientStops = {GradientStop{0.0F, lock_ink::avatarFrom()}, GradientStop{1.0F, lock_ink::avatarTo()}, GradientStop{1.0F, lock_ink::avatarTo()},
+                            GradientStop{1.0F, lock_ink::avatarTo()}},
           .radius = avatar * 0.5F,
       }
   );
@@ -403,7 +389,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
   m_avatarImage->setSize(avatar, avatar);
   m_avatarImage->setRadius(avatar * 0.5F);
   m_initial->setFontSize(kInitialFontSize * s);
-  m_initial->setColor(rgba(1.0F, 1.0F, 1.0F, 1.0F));
+  m_initial->setColor(lock_ink::onAccent());
   m_initial->setText(initialOf(m_state.user));
   m_initial->measure(renderer);
   m_initial->setPosition(
@@ -419,7 +405,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
   if (!m_state.hint.empty()) {
     m_hint->setFontSize(Tokens::typeFootnote.size * s);
     m_hint->setLineHeight(footLine);
-    m_hint->setColor(m_state.hintError ? kDanger : kLabel2);
+    m_hint->setColor(m_state.hintError ? lock_ink::dangerText() : lock_ink::ink2());
     m_hint->setText(m_state.hint);
     m_hint->setMaxWidth(320.0F * s);
     m_hint->setMaxLines(2);
@@ -433,7 +419,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
   if (!m_state.ownerMessage.empty()) {
     m_owner->setFontSize(Tokens::typeFootnote.size * s);
     m_owner->setLineHeight(footLine);
-    m_owner->setColor(kLabel2);
+    m_owner->setColor(lock_ink::ink2());
     m_owner->setText(m_state.ownerMessage);
     m_owner->setMaxWidth(320.0F * s);
     m_owner->setMaxLines(2);
@@ -461,17 +447,17 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
     const float cardY = snap(avatarY - 32.0F * s - cardH);
     m_card->setPosition(cardX, cardY);
     m_card->setSize(cardW, cardH);
-    m_card->setStyle(RoundedRectStyle{.fill = kThick, .border = kStroke, .radius = Style::scaledRadius(Tokens::radiusR24, s), .borderWidth = 0.5F * s});
+    m_card->setStyle(RoundedRectStyle{.fill = lock_ink::glassThick(), .border = lock_ink::edge(), .radius = Style::scaledRadius(Tokens::radiusR24, s), .borderWidth = 0.5F * s});
     m_cardGlyph->setGlyph("device-mobile");
     m_cardGlyph->setGlyphSize(24.0F * s);
-    m_cardGlyph->setColor(kLabel1);
+    m_cardGlyph->setColor(lock_ink::ink1());
     m_cardGlyph->measure(renderer);
     m_cardGlyph->setPosition(cardX + pad, snap(cardY + (cardH - m_cardGlyph->height()) * 0.5F));
     const float textX = cardX + pad + 24.0F * s + 12.0F * s;
     const float textW = cardX + cardW - pad - textX;
     m_cardTitle->setFontSize(Tokens::typeTitle3.size * s);
     m_cardTitle->setLineHeight(titleLine);
-    m_cardTitle->setColor(kLabel1);
+    m_cardTitle->setColor(lock_ink::ink1());
     m_cardTitle->setText(m_state.reasonTitle);
     m_cardTitle->setMaxWidth(textW);
     m_cardTitle->setEllipsize(TextEllipsize::End);
@@ -479,7 +465,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
     m_cardTitle->setPosition(textX, cardY + pad);
     m_cardBody->setFontSize(Tokens::typeFootnote.size * s);
     m_cardBody->setLineHeight(footLine);
-    m_cardBody->setColor(kLabel2);
+    m_cardBody->setColor(lock_ink::ink2());
     m_cardBody->setText(m_state.reasonBody);
     m_cardBody->setMaxWidth(textW);
     m_cardBody->setEllipsize(TextEllipsize::End);
@@ -507,13 +493,13 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
       }
       glyph->setGlyph(name);
       glyph->setGlyphSize(16.0F * s);
-      glyph->setColor(kLabel1);
+      glyph->setColor(lock_ink::ink1());
       glyph->measure(renderer);
     }
     for (Label* label : {m_batteryText, m_layoutText}) {
       label->setFontSize(Tokens::typeHeadline.size * s);
       label->setLineHeight(Tokens::typeHeadline.line * s);
-      label->setColor(kLabel1);
+      label->setColor(lock_ink::ink1());
       label->setText(label == m_batteryText ? st.batteryText : st.layoutLabel);
       label->measure(renderer);
     }
@@ -540,7 +526,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
       const float islandY = snap(8.0F * s);
       m_island->setPosition(islandX, islandY);
       m_island->setSize(islandW, islandH);
-      m_island->setStyle(RoundedRectStyle{.fill = kRegular, .border = kStroke, .radius = islandH * 0.5F, .borderWidth = 0.5F * s});
+      m_island->setStyle(RoundedRectStyle{.fill = lock_ink::glass(), .border = lock_ink::edge(), .radius = islandH * 0.5F, .borderWidth = 0.5F * s});
       float x = islandX + 8.0F * s;
       for (const Part& part : parts) {
         if (!part.show) {
@@ -580,7 +566,9 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
     label->measure(renderer);
   };
   m_clockAccent->setVisible(false);
-  Color ink = m_state.clockNeon ? kAccentText : m_state.clockInk != 0 ? rgbaHex(m_state.clockInk) : kLabel1;
+  Color ink = m_state.clockNeon ? lock_ink::accentText()
+      : m_state.clockInk != 0   ? rgbaHex(m_state.clockInk)
+                                : lock_ink::ink1();
   if (m_state.clockTint) {
     ink = withAlpha(ink, ink.a * 0.55F);
   }
@@ -593,7 +581,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
     const float diameter = snap(heroLine * static_cast<float>(place.clockLines));
     if (m_state.orbit) {
       m_analog.layoutOrbit(
-          lineX(diameter), snap(clockY), diameter, m_state.analogHour, m_state.analogMinute, ink, kAccentText
+          lineX(diameter), snap(clockY), diameter, m_state.analogHour, m_state.analogMinute, ink, lock_ink::accentText()
       );
     } else {
       m_analog.layout(lineX(diameter), snap(clockY), diameter, m_state.analogHour, m_state.analogMinute, ink);
@@ -612,7 +600,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
     const float rowH = heroLine * static_cast<float>(place.clockLines) / static_cast<float>(rowsText.size());
     for (Label* label : {m_gridDim[r], m_gridLit[r]}) {
       label->setFontFamily(m_state.clockFamily);
-      label->setFontWeight(label == m_gridLit[r] ? FontWeight::Bold : FontWeight::Medium);
+      label->setFontWeight(label == m_gridLit[r] ? FontWeight::SemiBold : FontWeight::Medium);
       label->setFontSize(rowH * 0.62F);
       label->setLineHeight(rowH);
       label->setTracking(0.6F);
@@ -657,8 +645,10 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
     if ((m_state.clockTwoTone || m_state.clockSplit) && colon != std::string::npos) {
       styleLine(label, lines[i].substr(0, colon + 1), ink, m_state.clockStroke);
       // Split draws the minutes as outlines in the same ink; two-tone fills them in accent.
-      styleLine(m_clockAccent, lines[i].substr(colon + 1), m_state.clockSplit ? ink : kAccentText,
-                m_state.clockSplit ? 0.025F : m_state.clockStroke);
+      styleLine(
+          m_clockAccent, lines[i].substr(colon + 1), m_state.clockSplit ? ink : lock_ink::accentText(),
+          m_state.clockSplit ? 0.025F : m_state.clockStroke
+      );
       m_clockAccent->setVisible(true);
       const float x = lineX(label->width() + m_clockAccent->width());
       label->setPosition(x, snap(y + (heroLine - label->height()) * 0.5F));
@@ -671,7 +661,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
     label->setPosition(lineX(label->width()), lineY);
     if (m_state.clockNeon) {
       // The glow: a wide faint accent outline under the line.
-      styleLine(m_clockGlow[i], lines[i], withAlpha(kAccentText, 0.16F), 0.07F);
+      styleLine(m_clockGlow[i], lines[i], withAlpha(lock_ink::accentText(), 0.16F), 0.07F);
       m_clockGlow[i]->setPosition(lineX(m_clockGlow[i]->width()), lineY);
     } else if (m_state.clockGhost) {
       // DSEG digits share one width, so "8" in every digit place lights every segment under the time.
@@ -715,14 +705,23 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
   if (seconds) {
     Label* first = m_clockLines[0];
     m_clockSeconds->setFontSize(heroLine * 20.0F / 64.0F);
-    m_clockSeconds->setColor(kLabel2);
+    m_clockSeconds->setColor(lock_ink::ink2());
     m_clockSeconds->setText(m_state.liveSeconds);
     m_clockSeconds->measure(renderer);
     // Top-aligned superscript; the line keeps its centre, so the seconds hang off the right edge.
     m_clockSeconds->setPosition(snap(first->x() + first->width() + 4.0F * s), snap(first->y() + 8.0F * s));
   }
+  // The logo and the greeting: when both play, the greeting's turn comes as the A draws itself.
+  const bool playLogo =
+      std::exchange(m_logoPlayed, m_state.logoPlay) != m_state.logoPlay && m_state.logo && !place.logo.empty();
+  const bool playGreeting = std::exchange(m_greetingPlayed, m_state.greetingPlay) != m_state.greetingPlay
+      && !place.greeting.empty()
+      && !m_state.greetingText.empty();
+  m_greetingAfterLogo = m_greetingAfterLogo || (playLogo && playGreeting);
+  m_logo.setWaiting(m_state.logoWaiting);
+  m_logo.layout(renderer, m_state.logo ? place.logo : AuthRect{}, place.outputH);
   // Greeting: the clock's ink, centred like the clock or starting where it starts.
-  m_greeting.setWaiting(m_state.greetingWaiting);
+  m_greeting.setWaiting(m_state.greetingWaiting || m_greetingAfterLogo);
   m_greeting.layout(
       renderer, place.greeting,
       {.text = m_state.greetingText,
@@ -734,20 +733,23 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
        .animation = m_state.greetingAnimation,
        .fade = m_state.greetingFade,
        .centred = place.clockCentred,
-       .ink = m_state.clockInk != 0 ? rgbaHex(m_state.clockInk) : kLabel1,
-       .accent = kAccentText}
+       .ink = m_state.clockInk != 0 ? rgbaHex(m_state.clockInk) : lock_ink::ink1(),
+       .accent = lock_ink::accentText()}
   );
-  if (m_state.greetingPlay != m_greetingPlayed) {
-    m_greetingPlayed = m_state.greetingPlay;
-    if (!place.greeting.empty() && !m_state.greetingText.empty()) {
-      m_greeting.play(m_state.greetingMotion);
-    }
+  if (playLogo) {
+    m_logo.play(m_state.logoPeeks, m_state.logoMotion, [this] {
+      if (std::exchange(m_greetingAfterLogo, false)) {
+        m_greeting.play(m_state.greetingMotion);
+      }
+    });
+  } else if (playGreeting) {
+    m_greeting.play(m_state.greetingMotion);
   }
 
   const float dateLine = Tokens::typeTitle3.line * s;
   m_date->setFontSize(Tokens::typeTitle3.size * s);
   m_date->setLineHeight(dateLine);
-  m_date->setColor(place.dateSecondary ? kLabel2 : kLabel1);
+  m_date->setColor(place.dateSecondary ? lock_ink::ink2() : lock_ink::ink1());
   m_date->setText(m_state.date);
   m_date->measure(renderer);
   m_date->setPosition(lineX(m_date->width()), snap(place.date.y + (dateLine - m_date->height()) * 0.5F));
@@ -757,7 +759,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
   if (inSheet && !m_state.glanceHint.empty()) {
     m_glanceHint->setFontSize(Tokens::typeFootnote.size * s);
     m_glanceHint->setLineHeight(footLine);
-    m_glanceHint->setColor(kLabel2);
+    m_glanceHint->setColor(lock_ink::ink2());
     m_glanceHint->setText(m_state.glanceHint);
     m_glanceHint->measure(renderer);
     m_glanceHint->setPosition(snap(sw * 0.5F - m_glanceHint->width() * 0.5F), place.glanceHintY);
@@ -852,14 +854,17 @@ void AuthColumn::applySheet() {
   m_columnGroup->setTransformOrigin(sheet.x + sheet.w * 0.5F, sheet.y + sheet.h * 0.5F);
   m_columnGroup->setScale(k);
   const float s = sheet.w / 360.0F;
-  m_sheet->setStyle(RoundedRectStyle{.fill = kThick, .border = kStroke, .radius = Style::scaledRadius(Tokens::radiusR28, s), .borderWidth = 0.5F * s});
+  m_sheet->setStyle(RoundedRectStyle{.fill = lock_ink::glassThick(), .border = lock_ink::edge(), .radius = Style::scaledRadius(Tokens::radiusR28, s), .borderWidth = 0.5F * s});
   m_columnGroup->setOpacity(t);
   m_columnGroup->setVisible(t > 0.0F);
   m_glanceGroup->setOpacity(1.0F - 0.6F * t);
   m_glanceHint->setOpacity(1.0F - t);
 }
 
-void AuthColumn::finishGreeting() { m_greeting.finish(); }
+void AuthColumn::finishIntro() {
+  m_logo.finish();
+  m_greeting.finish();
+}
 
 void AuthColumn::playRejected() {
   if (m_animations == nullptr) {
@@ -920,7 +925,7 @@ void AuthColumn::layoutAccounts(Renderer& renderer, float cx, float bottom, floa
     Label& name = *m_accounts[i].name;
     name.setFontSize(Tokens::typeHeadline.size * s);
     name.setLineHeight(nameLine);
-    name.setColor(kLabel1);
+    name.setColor(lock_ink::ink1());
     name.setText(m_state.accounts[i].name);
     name.setMaxWidth(maxName);
     name.setEllipsize(TextEllipsize::End);
@@ -956,11 +961,11 @@ void AuthColumn::layoutAccounts(Renderer& renderer, float cx, float bottom, floa
     item.avatar->setSize(avatar, avatar);
     item.avatar->setStyle(
         RoundedRectStyle{
-            .fill = kAvatarFrom,
+            .fill = lock_ink::avatarFrom(),
             .fillMode = FillMode::LinearGradient,
             .gradientDirection = GradientDirection::Horizontal,
-            .gradientStops = {GradientStop{0.0F, kAvatarFrom}, GradientStop{1.0F, kAvatarTo},
-                              GradientStop{1.0F, kAvatarTo}, GradientStop{1.0F, kAvatarTo}},
+            .gradientStops = {GradientStop{0.0F, lock_ink::avatarFrom()}, GradientStop{1.0F, lock_ink::avatarTo()},
+                              GradientStop{1.0F, lock_ink::avatarTo()}, GradientStop{1.0F, lock_ink::avatarTo()}},
             .radius = avatar * 0.5F,
         }
     );
@@ -985,7 +990,7 @@ void AuthColumn::layoutAccounts(Renderer& renderer, float cx, float bottom, floa
     item.image->setOpacity(opacity);
     item.initial->setVisible(!picture);
     item.initial->setFontSize(kInitialFontSize * Tokens::componentLockRowAvatar / Tokens::componentLockAvatar * s);
-    item.initial->setColor(rgba(1.0F, 1.0F, 1.0F, 1.0F));
+    item.initial->setColor(lock_ink::onAccent());
     item.initial->setText(initialOf(account.name));
     item.initial->measure(renderer);
     item.initial->setPosition(
@@ -1065,11 +1070,11 @@ void AuthColumn::layoutMethods(Renderer& renderer, float goX, float capH, float 
     method.boxY = std::round((slot - method.boxH) * 0.5F);
     method.base->setPosition(method.boxX, method.boxY);
     if (method.overlay != nullptr) {
-      method.overlay->setColor(kAccentText);
+      method.overlay->setColor(lock_ink::accentText());
     }
     if (method.line != nullptr) {
       const float lineH = std::max(1.0F, std::round(1.5F * s));
-      method.line->setStyle(RoundedRectStyle{.fill = kAccentText, .radius = lineH * 0.5F});
+      method.line->setStyle(RoundedRectStyle{.fill = lock_ink::accentText(), .radius = lineH * 0.5F});
       method.line->setSize(method.boxW, lineH);
     }
     if (method.loop == 0) {
@@ -1095,13 +1100,13 @@ void AuthColumn::layoutMethods(Renderer& renderer, float goX, float capH, float 
 void AuthColumn::applyMethodLook(std::size_t index) {
   MethodGlyph& method = m_methods[index];
   const bool face = index == 0;
-  Color color = kLabel2;
+  Color color = lock_ink::ink2();
   if (method.missing) {
-    color = kDanger;
+    color = lock_ink::danger();
   } else if (method.activity == BiometricActivity::Match) {
-    color = kSuccess;
+    color = lock_ink::success();
   } else if (method.activity == BiometricActivity::Active) {
-    color = kLabel1;
+    color = lock_ink::ink1();
   }
   method.base->setGlyph(face ? (method.missing ? "face-id-error" : "face-id") : "fingerprint");
   method.base->setColor(color);

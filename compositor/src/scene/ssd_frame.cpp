@@ -51,24 +51,32 @@ namespace andromeda {
     return !g_hoverFading.empty();
   }
 
-  void TitleBarMotion::scheduleFrames() {
+  bool TitleBarMotion::shows(const Output& output, const SsdFrame& frame) const {
+    const wlr_box bar = frame.barBox();
+    // A bar that has left every screen still has to end its fade, so any output may tick it.
+    return output.overlaps(bar)
+        || std::ranges::none_of(m_server.outputs(), [&bar](const auto& other) { return other->overlaps(bar); });
+  }
+
+  void TitleBarMotion::scheduleFrames(const SsdFrame& frame) {
     for (const auto& output : m_server.outputs()) {
-      output->requestFrame();
+      if (shows(*output, frame)) {
+        output->requestFrame();
+      }
     }
   }
 
   bool TitleBarMotion::hasActiveAnimations() const { return !g_hoverFading.empty(); }
 
-  // Frames do not know their output, so every output keeps drawing while a fade (about 150 ms) runs.
-  bool TitleBarMotion::animatesOn(const Output* output) const { return output != nullptr && hasActiveAnimations(); }
+  bool TitleBarMotion::animatesOn(const Output* output) const {
+    return output != nullptr
+        && std::ranges::any_of(g_hoverFading, [&](const SsdFrame* frame) { return shows(*output, *frame); });
+  }
 
   namespace {
     bool rejectInput(wlr_scene_buffer*, double*, double*) { return false; }
 
-    std::array<float, 4> rgba(std::uint32_t value) {
-      const auto channel = [value](int shift) { return static_cast<float>((value >> shift) & 0xFFU) / 255.0F; };
-      return {channel(24), channel(16), channel(8), channel(0)};
-    }
+    std::array<float, 4> rgba(std::uint32_t value) { return tokenColor(value); }
 
     bool lightScheme() { return config().appearance.scheme == ColorScheme::Light; }
     const auto& scheme() { return lightScheme() ? Tokens::schemeLight : Tokens::schemeDark; }
@@ -88,16 +96,23 @@ namespace andromeda {
       };
     }
 
-    // A button glyph drawn into `px` device pixels: Windows lines fill the box, macOS marks sit inside the light.
-    wlr_buffer* glyphBuffer(TitleBarButton button, bool mac, int px, const std::array<float, 4>& color, double scale) {
+    // Empty logical px around a Windows mark in its buffer: the pixel the scene may cut falls in them.
+    constexpr int kGlyphMargin = 1;
+
+    // A button glyph in `px` device pixels square. Windows marks are `mark` device pixels and fill their box; macOS marks
+    // sit inside the light, which is the whole buffer.
+    wlr_buffer* glyphBuffer(
+        TitleBarButton button, bool mac, int px, int mark, const std::array<float, 4>& color, double lineScale
+    ) {
       cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, px, px);
       cairo_t* cr = cairo_create(surface);
       cairo_set_source_rgba(cr, color[0], color[1], color[2], color[3]);
-      const double line = std::max(1.0, std::round(scale));
+      const double line = std::max(1.0, std::round(lineScale));
       cairo_set_line_width(cr, line);
-      const double lo = mac ? px * 0.3 : line / 2.0;
-      const double hi = px - lo;
-      const double mid = std::floor(px / 2.0) + (static_cast<int>(line) % 2 == 1 ? 0.5 : 0.0);
+      cairo_translate(cr, (px - mark) / 2, (px - mark) / 2);
+      const double lo = mac ? mark * 0.3 : line / 2.0;
+      const double hi = mark - lo;
+      const double mid = std::floor(mark / 2.0) + (static_cast<int>(line) % 2 == 1 ? 0.5 : 0.0);
       switch (button) {
       case TitleBarButton::Minimize:
         cairo_move_to(cr, lo, mid);
@@ -168,11 +183,17 @@ namespace andromeda {
     m_geometry = geometry;
     redraw();
   }
-  void SsdFrame::setFocused(bool focused) {
-    if (m_focused == focused)
+  void SsdFrame::setFocusLevel(float level) {
+    level = std::clamp(level, 0.0F, 1.0F);
+    if (m_focusLevel == level)
       return;
-    m_focused = focused;
-    redraw();
+    const bool crossed = InkLabel::crosses(m_focusLevel);
+    m_focusLevel = level;
+    if (crossed && InkLabel::crosses(level)) {
+      updateColors();
+    } else {
+      redraw();
+    }
   }
   void SsdFrame::setAlpha(float alpha) { setAlphas(alpha, alpha); }
   void SsdFrame::setAlphas(float chromeAlpha, float blurAlpha) {
@@ -224,7 +245,7 @@ namespace andromeda {
       const auto& spring = target > 0.0 ? Tokens::springFadeOut : Tokens::springFade;
       m_hoverLevel.settleSpring(target, motionSpring(spring));
       startHoverFade(this);
-      g_titleBarMotion->scheduleFrames();
+      g_titleBarMotion->scheduleFrames(*this);
     } else {
       m_hoverLevel.snap(target);
       if (target == 0.0) {
@@ -232,6 +253,12 @@ namespace andromeda {
       }
     }
     updateColors();
+  }
+
+  wlr_box SsdFrame::barBox() const {
+    wlr_box box{.x = 0, .y = 0, .width = m_background->width, .height = m_background->height};
+    wlr_scene_node_coords(&m_background->node, &box.x, &box.y);
+    return box;
   }
 
   bool SsdFrame::tickHover(double nowMsec) {
@@ -262,7 +289,7 @@ namespace andromeda {
 
   void SsdFrame::updateBlur() {
     const Palette tones = palette();
-    const float backgroundAlpha = (m_focused ? tones.background : tones.backgroundUnfocused)[3];
+    const float backgroundAlpha = std::lerp(tones.backgroundUnfocused[3], tones.background[3], m_focusLevel);
     // The title bar has its own transparency, independent of the client's opaque region or alpha mask.
     const bool enabled = m_tree->node.enabled
         && m_blurOptions.enabled.value_or(false)
@@ -296,8 +323,7 @@ namespace andromeda {
     const Palette tones = palette();
     const auto& tokens = scheme();
     float color[4];
-    const auto& background = m_focused ? tones.background : tones.backgroundUnfocused;
-    premultiplied(color, background, m_alpha);
+    premultiplied(color, mixedColor(tones.backgroundUnfocused, tones.background, m_focusLevel), m_alpha);
     wlr_scene_rect_set_color(m_background, color);
     premultiplied(color, rgba(tokens.separator), m_alpha);
     wlr_scene_rect_set_color(m_separator, color);
@@ -314,9 +340,7 @@ namespace andromeda {
       }
       // Lights at full strength; an inactive window shows all three in fill_3.
       const float alpha = enabled ? 1.0F : 0.35F;
-      if (!m_focused) {
-        value = rgba(tokens.fill3);
-      }
+      value = mixedColor(rgba(tokens.fill3), value, m_focusLevel);
       if (enabled && m_pressed == part) {
         for (size_t i = 0; i < 3; ++i)
           value[i] *= 0.8F;
@@ -338,7 +362,7 @@ namespace andromeda {
     );
 
     // Glyphs: Windows always (label_1, white on the close fill); lights only while the group is hovered.
-    const double scale = std::max(1.0, std::ceil(static_cast<double>(m_geometry.scale)));
+    const double scale = m_geometry.scale;
     constexpr std::array kButtons{TitleBarButton::Minimize, TitleBarButton::Maximize, TitleBarButton::Close};
     constexpr std::array kParts{SsdFramePart::Minimize, SsdFramePart::Maximize, SsdFramePart::Close};
     for (size_t i = 0; i < kButtons.size(); ++i) {
@@ -348,7 +372,7 @@ namespace andromeda {
       }
       const auto& box = m_parts.button(kButtons[i]);
       const bool shown = box.has_value() && m_geometry.titleBarHeight > 0
-          && (style == TitleBarStyle::Windows || (m_focused && buttonHovered));
+          && (style == TitleBarStyle::Windows || (m_focusLevel > 0.0F && buttonHovered));
       wlr_scene_node_set_enabled(&glyph->node, shown);
       if (!shown) {
         continue;
@@ -361,20 +385,26 @@ namespace andromeda {
           ? std::array<float, 4>{1, 1, 1, 1}
                                                                                     : rgba(tokens.label1);
       // Redrawn only when its look changes; fades only change the node's opacity.
-      const int px = static_cast<int>(std::lround(box->width * scale));
-      const GlyphKey key{.px = px, .mac = lights, .ink = ink, .scale = scale};
+      const int margin = lights ? 0 : kGlyphMargin;
+      const wlr_box around{
+          box->x - margin, box->y - m_geometry.titleBarHeight - margin, box->width + 2 * margin, box->height + 2 * margin
+      };
+      const int px = rasterPixels(around.width, scale);
+      const int mark = lights ? px : static_cast<int>(std::lround(box->width * scale));
+      const double lineScale = scale * config().appearance.uiScale;
+      const GlyphKey key{.px = px, .mark = mark, .mac = lights, .ink = ink, .lineScale = lineScale};
       if (m_glyphKeys[static_cast<size_t>(kButtons[i])] != key) {
         m_glyphKeys[static_cast<size_t>(kButtons[i])] = key;
-        wlr_buffer* buffer = glyphBuffer(kButtons[i], lights, px, ink, scale);
+        wlr_buffer* buffer = glyphBuffer(kButtons[i], lights, px, mark, ink, lineScale);
         wlr_scene_buffer_set_buffer(glyph, buffer);
         if (buffer != nullptr) {
           wlr_buffer_drop(buffer);
         }
       }
       // Light glyphs come in with the hover wash; Windows glyphs always show.
-      wlr_scene_buffer_set_opacity(glyph, lights ? m_alpha * level : m_alpha);
-      wlr_scene_buffer_set_dest_size(glyph, std::max(1, zoomed(box->width)), std::max(1, zoomed(box->height)));
-      wlr_scene_node_set_position(&glyph->node, zoomed(box->x), zoomed(box->y - m_geometry.titleBarHeight));
+      wlr_scene_buffer_set_opacity(glyph, lights ? m_alpha * level * m_focusLevel : m_alpha);
+      wlr_scene_buffer_set_dest_size(glyph, std::max(1, zoomed(around.width)), std::max(1, zoomed(around.height)));
+      wlr_scene_node_set_position(&glyph->node, zoomed(around.x), zoomed(around.y));
     }
 
     const auto hoveredCell = [&]() -> std::optional<wlr_box> {
@@ -411,8 +441,7 @@ namespace andromeda {
       premultiplied(color, rgba(m_shownHover == SsdFramePart::Close ? tokens.danger : tokens.fill2), m_alpha * level);
       wlr_scene_rect_set_color(m_hoverCell, color);
     }
-    if (m_label != nullptr)
-      wlr_scene_buffer_set_opacity(m_label, m_alpha);
+    m_label.setLevel(m_focusLevel, m_alpha);
     updateBlur();
   }
 
@@ -437,7 +466,8 @@ namespace andromeda {
       );
       rect->accepts_input = !m_preview;
     };
-    const int band = g.borderInset + kSsdResizeBand;
+    const double ui = config().appearance.uiScale;
+    const int band = g.borderInset + static_cast<int>(std::lround(kSsdResizeBand * ui));
     const std::array<wlr_box, 4> grips{{
         {-band, -h - band, g.contentWidth + 2 * band, band},
         {-band, g.contentHeight, g.contentWidth + 2 * band, band},
@@ -457,7 +487,7 @@ namespace andromeda {
     const int radius = nestedRadius(g.cornerRadius, g.borderInset);
     wlr_scene_rect_set_corner_radii(m_background, corner_radii_new(zoomed(radius), zoomed(radius), 0, 0));
     const auto& style = config().appearance.titleBar;
-    m_parts = titleBarLayout(g.contentWidth, h, style.buttonPosition, m_buttons, style.style);
+    m_parts = titleBarLayout(g.contentWidth, h, style.buttonPosition, m_buttons, style.style, ui);
     const TitleBarLayout& parts = m_parts;
     const auto drawButton = [&](wlr_scene_rect* button, const std::optional<wlr_box>& slot) {
       if (!slot) {
@@ -467,7 +497,8 @@ namespace andromeda {
       wlr_box box = *slot;
       box.y -= h;
       place(button, box);
-      const int buttonRadius = style.buttonCornerRadius >= 0 ? style.buttonCornerRadius : g.cornerRadius;
+      const int buttonRadius =
+          style.buttonCornerRadius >= 0 ? scaledChrome(style.buttonCornerRadius) : g.cornerRadius;
       wlr_scene_rect_set_corner_radius(button, std::min(zoomed(box.width) / 2, zoomed(buttonRadius)));
       wlr_scene_node_set_enabled(&button->node, box.x >= 0 && box.x + box.width <= g.contentWidth);
     };
@@ -475,30 +506,15 @@ namespace andromeda {
     drawButton(m_maximize, parts.button(TitleBarButton::Maximize));
     drawButton(m_minimize, parts.button(TitleBarButton::Minimize));
     const Palette tones = palette();
-    const TabLabel* label = m_labels->label({
-        .text = m_title,
-        .color = m_focused ? tones.text : tones.textUnfocused,
-        .font = style.font,
-        .maxWidth = parts.title.width,
-        .scale = std::max(1.0, std::ceil(static_cast<double>(g.scale))),
-    });
-    if (label == nullptr) {
-      if (m_label != nullptr) {
-        wlr_scene_node_destroy(&m_label->node);
-        m_label = nullptr;
-        m_labelImage.reset();
-      }
-    } else {
-      if (m_label == nullptr) {
-        m_label = wlr_scene_buffer_create(m_tree, nullptr);
-        m_label->point_accepts_input = rejectInput;
-        wlr_scene_node_place_above(&m_label->node, &m_background->node);
-      }
-      m_labelImage.show(m_label, label->buffer);
-      wlr_scene_buffer_set_dest_size(m_label, std::max(1, zoomed(label->width)), std::max(1, zoomed(label->height)));
-      const int labelX = parts.centredTitle ? parts.title.x + std::max(0, (parts.title.width - label->width) / 2)
+    const TabLabelRequest title{
+        .text = m_title, .font = style.font, .maxWidth = parts.title.width, .scale = g.scale, .fontScale = ui
+    };
+    if (m_label.show(m_tree, *m_labels, title, tones.textUnfocused, tones.text, m_focusLevel)) {
+      const int labelX = parts.centredTitle ? parts.title.x + std::max(0, (parts.title.width - m_label.width()) / 2)
                                             : parts.title.x;
-      wlr_scene_node_set_position(&m_label->node, zoomed(labelX), zoomed(-h + (h - label->height) / 2));
+      m_label.place(
+          zoomed(labelX), zoomed(-h + (h - m_label.height()) / 2), zoomed(m_label.width()), zoomed(m_label.height())
+      );
     }
     updateColors();
   }
@@ -524,7 +540,8 @@ namespace andromeda {
       return {};
     return ssdFramePointAt(
         m_geometry.contentWidth, m_geometry.contentHeight, m_geometry.titleBarHeight, m_geometry.borderInset,
-        m_resizable, config().appearance.titleBar.buttonPosition, m_buttons, x, y, config().appearance.titleBar.style
+        m_resizable, config().appearance.titleBar.buttonPosition, m_buttons, x, y, config().appearance.titleBar.style,
+        config().appearance.uiScale
     );
   }
 
@@ -533,7 +550,7 @@ namespace andromeda {
       return;
     auto* tree = parent;
     m_blur.copyInto(tree);
-    for (const auto* source : {m_background, m_separator, m_close, m_maximize, m_minimize}) {
+    for (const auto* source : {m_background, m_separator, m_hoverCell, m_close, m_maximize, m_minimize}) {
       if (!source->node.enabled)
         continue;
       auto* copy = wlr_scene_rect_create(tree, source->width, source->height, source->color);
@@ -541,12 +558,21 @@ namespace andromeda {
       wlr_scene_rect_set_corner_radii(copy, source->corners);
       wlr_scene_node_set_position(&copy->node, m_tree->node.x + source->node.x, m_tree->node.y + source->node.y);
     }
-    if (m_label != nullptr && m_label->buffer != nullptr) {
-      auto* copy = wlr_scene_buffer_create(tree, m_label->buffer);
+    const auto copyBuffer = [&](const wlr_scene_buffer* source) {
+      if (source == nullptr || source->buffer == nullptr || !source->node.enabled) {
+        return;
+      }
+      auto* copy = wlr_scene_buffer_create(tree, source->buffer);
       copy->point_accepts_input = rejectInput;
-      wlr_scene_buffer_set_dest_size(copy, m_label->dst_width, m_label->dst_height);
-      wlr_scene_buffer_set_opacity(copy, m_label->opacity);
-      wlr_scene_node_set_position(&copy->node, m_tree->node.x + m_label->node.x, m_tree->node.y + m_label->node.y);
+      wlr_scene_buffer_set_dest_size(copy, source->dst_width, source->dst_height);
+      wlr_scene_buffer_set_opacity(copy, source->opacity);
+      wlr_scene_node_set_position(&copy->node, m_tree->node.x + source->node.x, m_tree->node.y + source->node.y);
+    };
+    for (const auto* label : m_label.nodes()) {
+      copyBuffer(label);
+    }
+    for (const auto* glyph : m_glyphs) {
+      copyBuffer(glyph);
     }
   }
   std::unique_ptr<ViewChromeAttachment> SsdFrame::makePreview(wlr_scene_tree* parent) const {
@@ -562,7 +588,7 @@ namespace andromeda {
       frame->setMaximizeEnabled(m_maximizeEnabled);
       frame->setButtons(m_buttons);
       frame->setMaximized(m_maximized);
-      frame->setFocused(m_focused);
+      frame->setFocusLevel(m_focusLevel);
       frame->setBlurOptions(m_blurOptions);
       frame->reloadConfig();
     }

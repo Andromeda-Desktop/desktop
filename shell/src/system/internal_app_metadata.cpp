@@ -10,10 +10,11 @@ namespace internal_apps {
 
     constexpr InternalAppDefinition kInternalApps[] = {
         {
-            .appId = "dev.noctalia.Noctalia",
+            .appId = "dev.andromeda.Settings",
             .windowTitle = "Settings",
             .displayName = "Settings",
-            .iconAssetPath = "dev.noctalia.Settings.svg",
+            .iconAssetPath = "dev.andromeda.Settings.svg",
+            .exec = "andromeda-shell msg settings-open",
         },
     };
 
@@ -53,6 +54,7 @@ namespace internal_apps {
     return AppMetadata{
         .displayName = std::string(app.displayName),
         .iconPath = paths::assetPath(app.iconAssetPath).string(),
+        .exec = std::string(app.exec),
     };
   }
 
@@ -78,6 +80,9 @@ namespace internal_apps {
     }
     if (entry.icon.empty()) {
       entry.icon = meta->iconPath;
+    }
+    if (entry.exec.empty() && !entry.dbusActivatable) {
+      entry.exec = meta->exec;
     }
     if (entry.name == entry.id) {
       entry.name = meta->displayName;

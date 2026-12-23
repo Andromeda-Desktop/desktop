@@ -3,6 +3,7 @@
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "i18n/i18n.h"
+#include "shell/settings/settings_page_rows.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"
@@ -67,45 +68,10 @@ namespace settings {
       return std::ranges::contains(cfg.bars, name, &BarConfig::name);
     }
 
-    // Management is an action banner, not a settings group: no collapsible card, Secondary tint, and the
-    // same horizontal inset the registry page sections give their group cards.
-    Flex* makeSection(Flex& content, std::string_view title, float scale) {
-      Flex* banner = nullptr;
-      auto wrapper = ui::column(
-          {
-              .align = FlexAlign::Stretch,
-              .configure = [scale](Flex& container) { container.setPadding(0.0F, Style::spaceLg * scale); },
-          },
-          ui::column(
-              {
-                  .out = &banner,
-                  .align = FlexAlign::Stretch,
-                  .gap = Style::spaceSm * scale,
-                  .configure =
-                      [scale](Flex& container) {
-                        container.setPadding(Style::spaceSm * scale, Style::spaceMd * scale);
-                        container.setRadius(Style::scaledRadiusMd(scale));
-                        container.setFill(colorSpecFromRole(ColorRole::Fill1));
-                        container.setBorder(colorSpecFromRole(ColorRole::Accent), Style::borderWidth);
-                      },
-              },
-              ui::row(
-                  {.align = FlexAlign::Center, .gap = Style::spaceXs * scale},
-                  ui::glyph({
-                      .glyph = "settings",
-                      .glyphSize = Style::fontSizeBody * scale,
-                      .color = colorSpecFromRole(ColorRole::Label1),
-                  }),
-                  makeLabel(
-                      title, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label1),
-                      FontWeight::Bold
-                  )
-              )
-          )
-      );
-
-      content.addChild(std::move(wrapper));
-      return banner;
+    // One row in its own card: the name of the bar or display, then what the caller adds.
+    Flex* makeSection(Flex& content, const std::string& name, float scale) {
+      Flex* card = page_rows::addCard(content, scale);
+      return static_cast<Flex*>(card->addChild(page_rows::labelRow({}, name, scale)));
     }
 
     // One bar, many displays: pick which display's settings the page edits instead of listing each override in the
@@ -159,7 +125,7 @@ namespace settings {
         const std::string match = ctx.selectedMonitorOverride->match;
         const bool renaming =
             ctx.renamingMonitorOverrideBarName == barName && ctx.renamingMonitorOverrideMatch == match;
-        auto* management = makeSection(content, i18n::tr("settings.entities.monitor-override.management"), ctx.scale);
+        auto* management = makeSection(content, match, ctx.scale);
 
         if (renaming) {
           Input* inputPtr = nullptr;
@@ -237,7 +203,6 @@ namespace settings {
                       .align = FlexAlign::Center,
                       .gap = Style::spaceXs * ctx.scale,
                   },
-                  ui::spacer(),
                   makeManagementButton(
                       i18n::tr("settings.entities.monitor-override.rename"), ButtonVariant::Ghost, ctx.scale,
                       [&renamingMonitorOverrideBarName = ctx.renamingMonitorOverrideBarName,
@@ -279,7 +244,7 @@ namespace settings {
       const std::string tableName = ctx.selectedDockMonitorOverride->tableName;
       const std::string match = ctx.selectedDockMonitorOverride->match;
       const bool renaming = ctx.renamingDockMonitorOverride == tableName;
-      auto* management = makeSection(content, i18n::tr("settings.entities.monitor-override.management"), ctx.scale);
+      auto* management = makeSection(content, match, ctx.scale);
 
       if (renaming) {
         Input* inputPtr = nullptr;
@@ -346,7 +311,7 @@ namespace settings {
 
       management->addChild(
           ui::row(
-              {.align = FlexAlign::Center, .gap = Style::spaceXs * ctx.scale}, ui::spacer(),
+              {.align = FlexAlign::Center, .gap = Style::spaceXs * ctx.scale},
               makeManagementButton(
                   i18n::tr("settings.entities.monitor-override.rename"), ButtonVariant::Ghost, ctx.scale,
                   [&renamingDockMonitorOverride = ctx.renamingDockMonitorOverride, tableName,
@@ -377,7 +342,8 @@ namespace settings {
           && ctx.selectedSection == "bar"
           && ctx.selectedBar != nullptr
           && ctx.selectedMonitorOverride == nullptr
-          && ctx.configService != nullptr) {
+          && ctx.configService != nullptr
+          && ctx.config.bars.size() > 1) {
         const std::string barName = ctx.selectedBar->name;
         const bool overrideOnly = ctx.configService->isOverrideOnlyBar(barName);
         const bool canMoveUp = ctx.configService->canMoveBarOverride(barName, -1);
@@ -387,7 +353,7 @@ namespace settings {
         }
 
         const bool renaming = overrideOnly && ctx.renamingBarName == barName;
-        auto* management = makeSection(content, i18n::tr("settings.entities.bar.management"), ctx.scale);
+        auto* management = makeSection(content, barName, ctx.scale);
 
         if (renaming) {
           Input* inputPtr = nullptr;
@@ -449,8 +415,6 @@ namespace settings {
               .align = FlexAlign::Center,
               .gap = Style::spaceXs * ctx.scale,
           });
-          actionRow->addChild(ui::spacer());
-
           if (canMoveUp || canMoveDown) {
             actionRow->addChild(makeManagementButton(
                 i18n::tr("settings.entities.bar.move-up"), ButtonVariant::Ghost, ctx.scale,

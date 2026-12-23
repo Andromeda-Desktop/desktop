@@ -1,3 +1,4 @@
+#include "shell/chrome_windows.h"
 #include "shell/dock/dock.h"
 
 #include "compositors/compositor_platform.h"
@@ -94,7 +95,6 @@ namespace {
   ) {
     desktop_entry_launch::LaunchOptions options{
         .runAsSystemdService = config.config().shell.launchAppsAsSystemdServices,
-        .customCommand = config.config().shell.launchAppsCustomCommand,
         .dbusActivatable = entry.dbusActivatable,
         .dbusAppId = entry.id,
     };
@@ -111,8 +111,6 @@ namespace {
         }
     );
   }
-
-  [[nodiscard]] bool dockPointerHideAllowed(const DockConfig& cfg, const shell::dock::DockInstance& instance) noexcept;
 
   // File drags over the dock reveal and magnify it like the pointer; a drop on an app that takes files opens them.
   void attachDropTarget(
@@ -134,7 +132,7 @@ namespace {
     };
     // An auto-hidden dock keeps an edge strip for input: a drag there shows it, as the pointer does.
     const auto reveal = [inst](const std::vector<std::string>&) {
-      if (dockPointerHideAllowed(inst->config, *inst) && !inst->visibility.aside() && inst->sceneRoot != nullptr
+      if (!shell::chromeReservesEdge(inst->config.hide) && !inst->visibility.aside() && inst->sceneRoot != nullptr
           && inst->surface != nullptr) {
         shell::dock::animateDockHide(*inst, 1.0F);
         // The full surface takes the drag, as on a pointer enter: the strip alone would lose it on the way up.
@@ -145,11 +143,13 @@ namespace {
       }
       return true;
     };
-    const auto settle = [inst] {
+    const auto settle = [inst, &platform, &config] {
       inst->hoverPointerValid = false;
       shell::dock::clearHoverZoom(*inst, inst->snapshot);
       // A pointer still on the dock after the drop gets its enter from the compositor, which shows the dock again.
-      if (dockPointerHideAllowed(inst->config, *inst)) {
+      if (!shell::chromeReservesEdge(inst->config.hide)
+          && !shell::dock::dockShouldShow(*inst, platform, config.config().shell.shadow, false)) {
+        inst->shown = false;
         shell::dock::startHideFadeOut(*inst);
         kLog.debug("dock hides after a drag");
       }
@@ -224,8 +224,8 @@ namespace {
 
     for (const auto& bar : config.bars) {
       std::string item = std::format(
-          "{}\x1F{}\x1F{}\x1F{}\x1F{}\x1F{}\x1F{}\x1F{}\x1F{}\x1F{}", bar.name, bar.position, bar.enabled, bar.autoHide,
-          bar.reserveSpace, bar.layer, bar.thickness, bar.marginEnds, bar.marginEdge, bar.shadow
+          "{}\x1F{}\x1F{}\x1F{}\x1F{}\x1F{}\x1F{}\x1F{}", bar.name, bar.position, bar.enabled,
+          shell::chromeReservesEdge(bar.hide), bar.thickness, bar.marginEnds, bar.marginEdge, bar.shadow
       );
 
       item.push_back('\x1e');
@@ -233,9 +233,10 @@ namespace {
         item += override.match;
         item.push_back('\x1F');
         appendOptionalStackPart(item, override.enabled);
-        appendOptionalStackPart(item, override.autoHide);
-        appendOptionalStackPart(item, override.reserveSpace);
-        appendOptionalStackPart(item, override.layer);
+        appendOptionalStackPart(
+            item,
+            override.hide.has_value() ? std::optional<bool>(shell::chromeReservesEdge(*override.hide)) : std::nullopt
+        );
         appendOptionalStackPart(item, override.thickness);
         appendOptionalStackPart(item, override.marginEnds);
         appendOptionalStackPart(item, override.marginEdge);
@@ -340,13 +341,6 @@ namespace {
     return nullptr;
   }
 
-  [[nodiscard]] bool dockPointerHideAllowed(const DockConfig& cfg, const shell::dock::DockInstance& instance) noexcept {
-    if (cfg.smartAutoHide) {
-      return !instance.smartAutoHidePinnedVisible;
-    }
-    return cfg.autoHide;
-  }
-
   [[nodiscard]] const DockMonitorOverride*
   matchingDockMonitorOverride(const DockConfig& cfg, const WaylandOutput& output) {
     const auto it = std::ranges::find_if(cfg.monitorOverrides, [&output](const DockMonitorOverride& override) {
@@ -377,6 +371,47 @@ namespace {
       }
     }
     return cfg.pinned;
+  }
+
+  // The icon of `area` as drawn, not its cell: a magnified icon reaches past the cell toward the screen.
+  [[nodiscard]] PopupAnchorRect iconRect(const InputArea& area) {
+    const auto px = [](float value) { return static_cast<std::int32_t>(std::lround(value)); };
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::absolutePosition(&area, x, y);
+    const TooltipAnchorInsets inset = area.tooltipAnchorInsets();
+    return {
+        .x = px(x + inset.left),
+        .y = px(y + inset.top),
+        .width = px(area.width() - inset.left - inset.right),
+        .height = px(area.height() - inset.top - inset.bottom),
+    };
+  }
+
+  // Along the dock the menu centres on its icon; across, it clears the dock and an icon that reaches out of it.
+  [[nodiscard]] shell::dock::DockMenuPlace menuPlace(const shell::dock::DockInstance& instance, const InputArea* area) {
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::absolutePosition(instance.panel, x, y);
+    const auto panelX = static_cast<std::int32_t>(std::lround(x));
+    const auto panelY = static_cast<std::int32_t>(std::lround(y));
+    const auto panelW = static_cast<std::int32_t>(std::lround(instance.panel->width()));
+    const auto panelH = static_cast<std::int32_t>(std::lround(instance.panel->height()));
+    PopupAnchorRect rect{.x = panelX, .y = panelY, .width = panelW, .height = panelH};
+    if (area != nullptr) {
+      rect = iconRect(*area);
+      const auto cover = [](std::int32_t& start, std::int32_t& extent, std::int32_t from, std::int32_t size) {
+        const std::int32_t end = std::max(start + extent, from + size);
+        start = std::min(start, from);
+        extent = end - start;
+      };
+      if (instance.config.position == DockEdge::Left || instance.config.position == DockEdge::Right) {
+        cover(rect.x, rect.width, panelX, panelW);
+      } else {
+        cover(rect.y, rect.height, panelY, panelH);
+      }
+    }
+    return {.anchor = rect, .edge = shell::dock::dockEdgeKey(instance.config.position)};
   }
 
 } // namespace
@@ -488,8 +523,10 @@ void Dock::reload() {
         instance->config.iconSize = fittedIconSize;
         shell::dock::applyPanelPalette(*instance, instance->config);
         shell::dock::applyDockCompositorBlur(*instance, instance->config);
-        // A kept dock resolves its icons and item visuals again: a reload also follows icon theme changes.
+        // A kept dock resolves its icons and item visuals again: a reload also follows icon theme changes. The model
+        // first, so a new pin order is in the same rebuild and the icons glide once.
         if (instance->sceneRoot != nullptr) {
+          (void)syncInstanceModel(*instance);
           rebuildItems(*instance);
         }
         if (instance->surface != nullptr) {
@@ -779,9 +816,10 @@ bool Dock::onPointerEvent(const PointerEvent& event) {
     }
     updateHoverZoomPointer(*m_hoveredInstance, static_cast<float>(event.sx), static_cast<float>(event.sy));
     // Auto-hide: show the dock when the pointer enters.
-    if (dockPointerHideAllowed(m_hoveredInstance->config, *m_hoveredInstance)
+    if (!shell::chromeReservesEdge(m_hoveredInstance->config.hide)
         && !m_hoveredInstance->visibility.aside()
         && m_hoveredInstance->sceneRoot != nullptr) {
+      m_hoveredInstance->shown = true;
       shell::dock::animateDockHide(*m_hoveredInstance, 1.0F);
       // Restore full input region (full surface so shadow-margin edges don't
       // cause an immediate Leave when triggered from the edge of the strip).
@@ -803,8 +841,16 @@ bool Dock::onPointerEvent(const PointerEvent& event) {
       m_hoveredInstance->pointerInside = false;
       m_hoveredInstance->inputDispatcher.pointerLeave();
 
-      if (dockPointerHideAllowed(m_hoveredInstance->config, *m_hoveredInstance) && m_popupOwnerInstance == nullptr) {
-        shell::dock::startHideFadeOut(*m_hoveredInstance);
+      if (!shell::chromeReservesEdge(m_hoveredInstance->config.hide) && !m_hoveredInstance->visibility.aside()
+          && m_config != nullptr && m_platform != nullptr) {
+        const bool shown = shell::dock::dockShouldShow(
+            *m_hoveredInstance, *m_platform, m_config->config().shell.shadow,
+            m_popupOwnerInstance == m_hoveredInstance
+        );
+        m_hoveredInstance->shown = shown;
+        if (!shown) {
+          shell::dock::startHideFadeOut(*m_hoveredInstance);
+        }
       }
       m_hoveredInstance = nullptr;
     }
@@ -885,8 +931,7 @@ bool Dock::onPointerEvent(const PointerEvent& event) {
       && m_hoveredInstance->sceneRoot != nullptr
       && (m_hoveredInstance->sceneRoot->paintDirty() || m_hoveredInstance->sceneRoot->layoutDirty())) {
     // Hover zoom resizes the pill and viewport itself; a rebuild would reset that zoom mid-hover and shake the dock.
-    const bool zooming = m_hoveredInstance->hoverPointerValid || m_hoveredInstance->hoverAmount > 0.0F;
-    const bool zoomOnly = zooming && !m_hoveredInstance->drag.active();
+    const bool zoomOnly = shell::dock::hoverZoomRunning(*m_hoveredInstance);
     if (m_hoveredInstance->sceneRoot->layoutDirty() && !zoomOnly) {
       m_hoveredInstance->surface->requestLayout();
     } else {
@@ -1015,7 +1060,7 @@ void Dock::reevaluateSmartAutoHide() {
       shell::dock::setOverviewSteppedAside(*instance, overviewAside);
     }
     // Stepping back in animates only a fixed dock; an auto-hide dock the pointer had shown returns to that.
-    if (releasedRest.has_value() && !overviewAside && (instance->config.autoHide || instance->config.smartAutoHide)
+    if (releasedRest.has_value() && !overviewAside && !shell::chromeReservesEdge(instance->config.hide)
         && *releasedRest > 0.0F) {
       shell::dock::animateDockHide(*instance, *releasedRest);
     }
@@ -1023,11 +1068,11 @@ void Dock::reevaluateSmartAutoHide() {
       continue;
     }
     const auto& cfg = instance->config;
-    if (!cfg.smartAutoHide) {
+    if (shell::chromeReservesEdge(cfg.hide)) {
       continue;
     }
 
-    // Stale pointerInside blocks hide (and can leave smart-hide stuck after grabs / focus
+    // Stale pointerInside blocks hide (and can leave hiding stuck after grabs / focus
     // changes). Resync from the compositor before deciding.
     const wl_surface* surface = instance->surface->wlSurface();
     const bool pointerOnDock =
@@ -1048,19 +1093,19 @@ void Dock::reevaluateSmartAutoHide() {
       m_hoveredInstance = instance;
     }
 
-    const bool wantsPinned = shell::dock::smartAutoHideWantsPinnedVisible(*m_platform, instance->output);
-    const bool pinnedChanged = wantsPinned != instance->smartAutoHidePinnedVisible;
-    instance->smartAutoHidePinnedVisible = wantsPinned;
+    const bool shown = shell::dock::dockShouldShow(
+        *instance, *m_platform, m_config->config().shell.shadow, m_popupOwnerInstance == instance
+    );
+    const bool changed = shown != instance->shown;
+    instance->shown = shown;
 
-    bool needsRedraw = pinnedChanged;
-    if (wantsPinned) {
-      if (instance->hideOpacity < 1.0F || pinnedChanged) {
+    bool needsRedraw = changed;
+    if (shown) {
+      if (instance->hideOpacity < 1.0F || changed) {
         shell::dock::revealAutoHideDock(*instance);
         needsRedraw = true;
       }
-    } else if (
-        !instance->pointerInside && m_popupOwnerInstance == nullptr && (instance->hideOpacity > 0.0F || pinnedChanged)
-    ) {
+    } else if (instance->hideOpacity > 0.0F || changed) {
       shell::dock::startHideFadeOut(*instance);
       needsRedraw = true;
     }
@@ -1130,11 +1175,8 @@ void Dock::createInstance(const WaylandOutput& output) {
     const auto& motion = MotionService::instance();
     const ChromeArrivalPlan plan =
         chromeArrivalPlan(ChromeRole::Dock, motion.enabled(), motion.reduced(), motion.speed());
-    // A dock that starts hidden has no resting pose to arrive at; a smart auto-hide dock over an empty workspace rests
-    // shown.
-    const bool restsHidden = cfg.smartAutoHide
-        ? !shell::dock::smartAutoHideWantsPinnedVisible(*m_platform, instance->output)
-        : cfg.autoHide;
+    // A dock that starts hidden has no resting pose to arrive at.
+    const bool restsHidden = !shell::dock::dockShouldShow(*instance, *m_platform, shadowConfig, false);
     instance->transitionArrival = m_arrivalsEnabled && plan.animate && !restsHidden;
   }
 
@@ -1442,7 +1484,7 @@ void Dock::rebuildItems(shell::dock::DockInstance& instance) {
                 PanelManager::instance().togglePanel(context == "apps" ? "launcher" : "shelf", request);
               },
           .openTrash = [this](shell::dock::DockInstance& inst) { openTrash(inst); },
-          .openTrashMenu = [this](shell::dock::DockInstance& inst) { openTrashMenu(inst); },
+          .openDockMenu = [this](shell::dock::DockInstance& inst, bool onTrash) { openDockMenu(inst, onTrash); },
           .openItemMenu = [this](
                               shell::dock::DockInstance& inst, const shell::dock::DockItemAction& action
                           ) { openItemMenu(inst, action); },
@@ -1599,32 +1641,43 @@ void Dock::endDrag(shell::dock::DockInstance& instance, bool commit) {
   }
 
   const auto& cfg = instance.config;
-  if (wasActive) {
-    shell::dock::clearDragVisuals(instance, cfg);
+  if (!wasActive) {
+    return;
   }
-
-  if (!commit || !wasActive || sourceIndex == targetIndex || sourceIndex >= cfg.pinned.size()) {
-    if (instance.surface != nullptr) {
-      instance.surface->requestRedraw();
-    }
+  std::size_t insertAt = std::min(targetIndex, cfg.pinned.size());
+  if (insertAt > sourceIndex) {
+    --insertAt;
+  }
+  const bool reordered = commit && sourceIndex < cfg.pinned.size() && insertAt != sourceIndex;
+  const float pitch = static_cast<float>(cfg.iconSize + shell::dock::dockItemSpacing(cfg));
+  const float landing =
+      reordered ? (static_cast<float>(insertAt) - static_cast<float>(sourceIndex)) * pitch : 0.0F;
+  shell::dock::releaseDragVisuals(instance, cfg, sourceIndex, landing, reordered);
+  if (instance.surface != nullptr) {
+    instance.surface->requestRedraw();
+  }
+  if (!reordered) {
     return;
   }
 
   std::vector<std::string> pinnedList = cfg.pinned;
-  std::size_t insertAt = std::min(targetIndex, pinnedList.size());
   std::string moved = std::move(pinnedList[sourceIndex]);
   pinnedList.erase(pinnedList.begin() + static_cast<std::ptrdiff_t>(sourceIndex));
-  if (insertAt > sourceIndex) {
-    --insertAt;
-  }
   pinnedList.insert(pinnedList.begin() + static_cast<std::ptrdiff_t>(insertAt), std::move(moved));
-  ConfigService* config = m_config;
   auto path = dockPinnedOverridePath(instance);
-  DeferredCall::callLater([config, path = std::move(path), pinnedList = std::move(pinnedList)] mutable {
-    if (config != nullptr) {
-      (void)config->setOverride(path, std::move(pinnedList));
-    }
-  });
+  DeferredCall::callLaterIfAlive(
+      m_alive,
+      [this, dropped = &instance, sourceIndex, path = std::move(path), pinnedList = std::move(pinnedList)] mutable {
+        if (m_config == nullptr || m_config->setOverride(path, std::move(pinnedList))) {
+          return;
+        }
+        // The new order was not saved, so no rebuild follows: the icons go home.
+        const auto it = std::ranges::find(m_instances, dropped, [](const auto& owned) { return owned.get(); });
+        if (it != m_instances.end()) {
+          shell::dock::releaseDragVisuals(**it, (*it)->config, sourceIndex, 0.0F, false);
+        }
+      }
+  );
 }
 
 void Dock::finishPreviewHandoff() {
@@ -1673,11 +1726,16 @@ void Dock::closeItemMenu() {
 
   if (owner->pointerInside
       || m_config == nullptr
+      || m_platform == nullptr
       || owner->hideOpacity <= 0.0F
-      || !dockPointerHideAllowed(owner->config, *owner)) {
+      || shell::chromeReservesEdge(owner->config.hide)) {
     return;
   }
-  shell::dock::startHideFadeOut(*owner);
+  const bool shown = shell::dock::dockShouldShow(*owner, *m_platform, m_config->config().shell.shadow, false);
+  owner->shown = shown;
+  if (!shown) {
+    shell::dock::startHideFadeOut(*owner);
+  }
 }
 
 bool Dock::launchOriginCurrent(const shell::dock::LaunchObservation& launch) const {
@@ -1866,6 +1924,7 @@ void Dock::activateOrLaunchItem(shell::dock::DockInstance& instance, const shell
         options.attempt = launch.attempt;
         if (!desktop_entry_launch::launchEntry(entry, options)) {
           launch.attempt->stage = Attempt::Stage::NotSent;
+          tryFulfillPendingLaunchFocus();
         }
       });
 }
@@ -1935,9 +1994,13 @@ void Dock::openItemMenu(shell::dock::DockInstance& instance, const shell::dock::
       .onFirstPresent = [this] { finishPreviewHandoff(); },
   };
 
+  const auto& models = instance.snapshot.items;
+  const auto model = std::ranges::find(models, action.idLower, &shell::dock::DockItemModel::idLower);
+  const auto index = static_cast<std::size_t>(model - models.begin());
+  const InputArea* area = index < instance.items.size() ? instance.items[index].area : nullptr;
   m_itemMenu = shell::dock::createItemMenu(
-      *m_platform, *m_config, *m_renderContext, instance.surface.get(), instance.output, instance.config, action.entry, windows,
-      callbacks
+      *m_platform, *m_config, *m_renderContext, instance.surface.get(), instance.output, menuPlace(instance, area),
+      instance.config, action.entry, windows, callbacks
   );
   if (m_itemMenu == nullptr) {
     closeItemMenu();
@@ -1982,7 +2045,7 @@ void Dock::onTrashChanged() {
   }
 }
 
-void Dock::openTrashMenu(shell::dock::DockInstance& instance) {
+void Dock::openDockMenu(shell::dock::DockInstance& instance, bool onTrash) {
   assertDockInitialized(m_platform, m_config, m_renderContext);
   closeItemMenu();
   if (!m_platform->hasXdgShell()) {
@@ -1993,21 +2056,24 @@ void Dock::openTrashMenu(shell::dock::DockInstance& instance) {
   std::vector<std::string> showTrashPath = instance.trashOverridden && !instance.monitorOverrideTable.empty()
       ? std::vector<std::string>{"dock", "monitor", instance.monitorOverrideTable, "show_trash"}
       : std::vector<std::string>{"dock", "show_trash"};
-  const shell::dock::DockTrashMenuCallbacks callbacks{
-      .openTrash =
-          [this, output = instance.output] {
-            for (auto& inst : m_instances) {
-              if (inst->output == output) {
-                openTrash(*inst);
-                return;
-              }
-            }
-          },
-      .hideTrash = [this, path = std::move(showTrashPath)] { (void)m_config->setOverride(path, false); },
+  shell::dock::DockOwnMenuCallbacks callbacks{
+      .openSettings = [] { PanelManager::instance().openSettingsWindow("dock", true); },
       .closeMenu = [this] { closeItemMenu(); },
   };
-  m_itemMenu = shell::dock::createTrashMenu(
-      *m_platform, *m_config, *m_renderContext, instance.surface.get(), instance.output, instance.config, callbacks
+  if (onTrash) {
+    callbacks.openTrash = [this, output = instance.output] {
+      for (auto& inst : m_instances) {
+        if (inst->output == output) {
+          openTrash(*inst);
+          return;
+        }
+      }
+    };
+    callbacks.hideTrash = [this, path = std::move(showTrashPath)] { (void)m_config->setOverride(path, false); };
+  }
+  m_itemMenu = shell::dock::createDockMenu(
+      *m_platform, *m_config, *m_renderContext, instance.surface.get(), instance.output,
+      menuPlace(instance, onTrash ? instance.trash.area : instance.launcherArea), callbacks
   );
   if (m_itemMenu == nullptr) {
     m_popupOwnerInstance = nullptr;
@@ -2064,13 +2130,25 @@ void Dock::registerIpc(IpcService& ipc) {
       const auto active = std::ranges::find_if(workspaces, [](const Workspace& w) { return w.active; });
       const auto unminimized = m_platform->hasUnminimizedToplevels(inst->output);
       const WaylandOutput* wlOut = m_platform->findOutputByWl(inst->output);
+      const auto restRect = shell::dock::dockRestPanelRect(*inst, m_config->config().shell.shadow);
+      const bool covered = shell::chromeCovered(restRect, shell::chromeWindowRects(*m_platform, inst->output));
+      const bool overview =
+          m_platform->hasOverviewState() && m_platform->isOverviewOpen() && !m_platform->overviewStepsChromeAside();
+      const bool wantsShown = shell::chromeShown(
+          inst->config.hide,
+          shell::ChromeHidingFacts{
+              .covered = covered,
+              .pointerInside = inst->pointerInside,
+              .held = m_popupOwnerInstance == inst.get(),
+              .overview = overview,
+          }
+      );
       out += std::format(
-          "{} smart={} pointerInside={} pinnedVisible={} wantsPinned={} hasWindows={} hideOpacity={:.2f} mode={} "
-          "aside={} overviewOpen={} unminimized={} active={}\n",
-          wlOut != nullptr ? wlOut->connectorName : std::string("?"), inst->config.smartAutoHide, inst->pointerInside,
-          inst->smartAutoHidePinnedVisible, shell::dock::smartAutoHideWantsPinnedVisible(*m_platform, inst->output),
-          shell::dock::activeWorkspaceHasWindows(*m_platform, inst->output), inst->hideOpacity,
-          static_cast<int>(inst->visibility.mode()), inst->visibility.aside(),
+          "{} hide={} covered={} shown={} wantsShown={} pointerInside={} held={} overview={} hideOpacity={:.2f} "
+          "mode={} aside={} overviewOpen={} unminimized={} active={}\n",
+          wlOut != nullptr ? wlOut->connectorName : std::string("?"), enumToKey(kChromeHidings, inst->config.hide),
+          covered, inst->shown, wantsShown, inst->pointerInside, m_popupOwnerInstance == inst.get(), overview,
+          inst->hideOpacity, static_cast<int>(inst->visibility.mode()), inst->visibility.aside(),
           m_platform->hasOverviewState() && m_platform->isOverviewOpen(),
           unminimized.has_value() ? (*unminimized ? "yes" : "no") : "unknown",
           active == workspaces.end() ? std::string("none")
@@ -2183,11 +2261,6 @@ void Dock::updateItemPreview(shell::dock::DockInstance& dock, const std::string&
     });
   }
   TooltipManager::instance().onHoverChange(nullptr, nullptr, OutputId::None);
-  const InputArea& area = *instance->items[index].area;
-  float x = 0.0F;
-  float y = 0.0F;
-  Node::absolutePosition(&area, x, y);
-  const TooltipAnchorInsets inset = area.tooltipAnchorInsets();
   constexpr int kIcon = 16;
   const auto describe = [this, models](const std::string& appId) {
     const std::string lower = StringUtils::toLower(appId);
@@ -2201,33 +2274,15 @@ void Dock::updateItemPreview(shell::dock::DockInstance& dock, const std::string&
         {.path = m_iconResolver.resolve(owner->entry.icon, kIcon)}, owner->entry.name.empty() ? appId : owner->entry.name
     };
   };
-  const char* edge = "bottom";
-  switch (instance->config.position) {
-  case DockEdge::Top:
-    edge = "top";
-    break;
-  case DockEdge::Left:
-    edge = "left";
-    break;
-  case DockEdge::Right:
-    edge = "right";
-    break;
-  default:
-    break;
-  }
   m_preview->open({
       .parent = layerSurface,
       .output = instance->output,
-      // The magnified icon, not its cell: a grown icon reaches past the cell toward the screen.
-      .anchor = {.x = static_cast<std::int32_t>(std::lround(x + inset.left)),
-                 .y = static_cast<std::int32_t>(std::lround(y + inset.top)),
-                 .width = static_cast<std::int32_t>(std::lround(area.width() - inset.left - inset.right)),
-                 .height = static_cast<std::int32_t>(std::lround(area.height() - inset.top - inset.bottom))},
-      .barPosition = edge,
+      .anchor = iconRect(*instance->items[index].area),
+      .barPosition = std::string(shell::dock::dockEdgeKey(instance->config.position)),
       .key = idLower,
       .windows = std::move(windows),
       .icon = {.path = m_iconResolver.resolve(model->entry.icon, kIcon)},
       .describeApp = describe,
-      .contentScale = 1.0F,
+      .contentScale = std::max(0.1F, m_config->config().accessibility.uiScale),
   });
 }

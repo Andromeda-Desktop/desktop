@@ -7,6 +7,7 @@
 #include "util/tracked.h"
 #include "view/snap.h"
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -51,8 +52,11 @@ namespace andromeda {
     enum class DragTarget : uint8_t { Tiled, Floating, Pinned };
     struct MoveGrab {
       View* view = nullptr;
+      // From the window's origin to the pointer, at the size the window rests at.
       double offsetX = 0;
       double offsetY = 0;
+      // The drag gave the window another size, so the grip follows the size on screen until that one is reached.
+      bool resized = false;
       DragTarget target = DragTarget::Tiled;
       // Floating workspace moves commit each pointer position instead of holding a layout slot until release.
       bool floatingLayout = false;
@@ -101,6 +105,9 @@ namespace andromeda {
       Workspace* workspace = nullptr;
       double startX = 0;
       double startY = 0;
+      // Where the pointer was at the last applied step: a restarted session goes on from there.
+      double appliedX = 0;
+      double appliedY = 0;
       uint32_t edges = 0;
       std::unique_ptr<ResizeGrab> session;
       // The session addresses columns and rows by index, so it holds only while the layout keeps this arrangement.
@@ -178,6 +185,10 @@ namespace andromeda {
     // True while `view` is under an interactive move and spans outputs
     // unclipped. Layout code must not re-clip it during the drag.
     [[nodiscard]] bool isDraggingView(const View* view) const;
+    // Presents the dragged window after its size on screen changed, with the pointer's grip on it unchanged.
+    void followGrabbedSize();
+    // Moves or resizes the grabbed window to the pointer's newest position: call it before a frame or any use of the grab.
+    void flushGrabMotion();
     // True while an interactive move will drop its window back into the tiled
     // layout, so layout-directed input (wheel scrolling, insert hints) applies
     // to the drag.
@@ -359,8 +370,16 @@ namespace andromeda {
     void setSceneRefocus(SceneRefocus next);
     static void onSceneRefocusIdle(void* data);
     void applySceneRefocus();
+    void deferGrabMotion();
     void processMove();
     void presentGrabbedViewSpanning();
+    // The pointer's offset in the window at the size on screen.
+    [[nodiscard]] static std::array<double, 2> shownGrip(const MoveGrab& grab);
+    // Where that grip puts the window, and where a drop leaves it once its size has settled.
+    [[nodiscard]] std::array<int, 2> grabbedOrigin(const MoveGrab& grab) const;
+    [[nodiscard]] std::array<int, 2> dropOrigin(const MoveGrab& grab) const;
+    // The window is about to take this size; the grip stays over the same fraction of it.
+    void resizeGrip(MoveGrab& grab, int width, int height);
     // Take the window out of the layout and into the drag presentation, once
     // the pointer has committed to the drag.
     void beginDrag(MoveGrab& grab);
@@ -443,7 +462,8 @@ namespace andromeda {
     void updateDataDragEdgeScroll();
     void cancelDataDragEdgeScroll();
     static int onDataDragEdgeScrollTimer(void* data);
-    int handleDataDragEdgeScrollTimer();
+    // Moves the strip on by one frame; false once the scroll has ended.
+    bool tickDataDragEdgeScroll(double nowMsec);
     void setActiveConstraint(wlr_pointer_constraint_v1* constraint);
     void updateConstraintForSurface(wlr_surface* surface);
     [[nodiscard]] bool constraintSurfaceActive() const;
@@ -483,6 +503,25 @@ namespace andromeda {
       AnimatedValue m_strength{1.0};
     };
 
+    // The strip's edge scroll during a drag runs on the frame clock, so it is even at any refresh rate.
+    class EdgeScroll final : public Animatable {
+    public:
+      explicit EdgeScroll(Cursor& cursor);
+      ~EdgeScroll() override;
+      EdgeScroll(const EdgeScroll&) = delete;
+      EdgeScroll& operator=(const EdgeScroll&) = delete;
+
+      [[nodiscard]] AnimationPhase animationPhase() const override { return AnimationPhase::Views; }
+      bool tickAnimations(double nowMsec) override {
+        return hasActiveAnimations() && m_cursor.tickDataDragEdgeScroll(nowMsec);
+      }
+      [[nodiscard]] bool hasActiveAnimations() const override;
+      [[nodiscard]] bool animatesOn(const Output* output) const override;
+
+    private:
+      Cursor& m_cursor;
+    };
+
     Server* m_server = nullptr;
     wlr_cursor* m_cursor = nullptr;
     wlr_xcursor_manager* m_xcursorManager = nullptr;
@@ -499,6 +538,7 @@ namespace andromeda {
 
     bool m_toplevelDrag = false;
     GrabState m_grab;
+    bool m_grabMotionPending = false;
     // Physical button that owns the current interactive pointer operation.
     uint32_t m_grabButton = 0;
     // Origin of the client-delivered press, tied to the implicit grab's serial so delayed move requests share its slop.
@@ -627,9 +667,11 @@ namespace andromeda {
     bool m_flyoutFromHover = false;
     wl_event_source* m_dataDragEdgeScrollTimer = nullptr;
     Workspace* m_dataDragEdgeScrollWorkspace = nullptr;
-    double m_dataDragEdgeScrollSpeed = 0;
-    uint32_t m_dataDragEdgeScrollLastMsec = 0;
-    bool m_dataDragEdgeScrollPending = false;
+    Output* m_dataDragEdgeScrollOutput = nullptr;
+    double m_dataDragEdgeScrollSpeed = 0; // px per second
+    // The frame clock at the last step, ms; empty before the first.
+    std::optional<double> m_dataDragEdgeScrollLastMsec;
+    bool m_dataDragEdgeScrollPending = false; // waits out the configured delay
     bool m_hotCornerPending = false;
     bool m_hotCornerTriggered = false;
     size_t m_hotCornerIndex = 4;
@@ -654,6 +696,7 @@ namespace andromeda {
     Listener m_clientCursorClientCommit;
     Listener m_clientCursorCommit;
     GlassGlint m_glassGlint{*this};
+    EdgeScroll m_edgeScroll{*this};
   };
 
 } // namespace andromeda

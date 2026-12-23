@@ -53,7 +53,12 @@ pub async fn run(conn: Connection, watches: &'static [Watch]) -> io::Result<()> 
     #[allow(deprecated)]
     let fd = AsyncFd::new(fd)?;
     let mut buf = [MaybeUninit::<u8>::uninit(); 4096];
-    let mut changed: Option<Instant> = None;
+    // No usable saved result (a first start, or a package changed while the service was not running): check once.
+    let checked = match conn.object_server().interface::<_, Update>(service::PATH).await {
+        Ok(iface) => iface.get().await.checked(),
+        Err(_) => true,
+    };
+    let mut changed: Option<Instant> = (!checked).then(Instant::now);
     loop {
         let wait = changed.map(|at| (at + SETTLE).saturating_duration_since(Instant::now()));
         let ready = match wait {

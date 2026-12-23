@@ -9,7 +9,8 @@
 namespace shelf {
   class Store {
   public:
-    using Notice = std::function<void(std::string, std::function<void()>)>;
+    // On the main thread: what happened, the file it is about (Unpinned only) and what Undo does, if it can be undone.
+    using Notice = std::function<void(Reason, std::string name, std::function<void()> undo)>;
     Store(Notice notice, std::function<void()> changed);
     ~Store();
     void start(DirectoryWatcher& dirs);

@@ -458,15 +458,21 @@ namespace andromeda {
   }
 
   // AnimatedColor
+  namespace {
+    std::array<double, 4> labChannels(const std::array<float, 4>& color) {
+      const OkLab lab = srgbToOkLab(color);
+      return {lab.lightness, lab.a, lab.b, color[3]};
+    }
+  } // namespace
+
   void AnimatedColor::snap(const std::array<float, 4>& color) {
     m_from = color;
     m_target = color;
     m_current = color;
-    m_fromOkLab = srgbToOkLab(color);
-    m_targetOkLab = m_fromOkLab;
-    m_progress = 1.0;
-    m_startMsec = 0;
-    m_animating = false;
+    const std::array<double, 4> channels = labChannels(color);
+    for (std::size_t i = 0; i < m_channels.size(); ++i) {
+      m_channels[i].snap(channels[i]);
+    }
   }
 
   void AnimatedColor::snap(float r, float g, float b, float a) { snap(std::array<float, 4>{r, g, b, a}); }
@@ -476,19 +482,19 @@ namespace andromeda {
   }
 
   void AnimatedColor::retarget(const std::array<float, 4>& to, int durationMs, const AnimationCurve& curve) {
-    const AnimationTransition transition = beginAnimationTransition();
-    m_transitionId = transition.id;
-    m_shaderSeed = transition.seed;
     m_from = m_current;
     m_target = to;
-    m_fromOkLab = srgbToOkLab(m_from);
-    m_targetOkLab = srgbToOkLab(m_target);
-    m_durationMsec = curve.easing == Easing::Spring ? static_cast<uint64_t>(springDurationMs(curve.spring))
-                                                    : static_cast<uint64_t>(std::max(1, durationMs));
-    m_curve = curve;
-    m_startMsec = 0;
-    m_progress = 0.0;
-    m_animating = true;
+    const std::array<double, 4> channels = labChannels(to);
+    const auto travel = [&](std::size_t i) { return std::abs(channels[i] - m_channels[i].current()); };
+    m_lead = 0;
+    for (std::size_t i = 0; i < m_channels.size(); ++i) {
+      if (travel(i) > travel(m_lead)) {
+        m_lead = i;
+      }
+    }
+    for (std::size_t i = 0; i < m_channels.size(); ++i) {
+      m_channels[i].retarget(channels[i], durationMs, curve);
+    }
   }
 
   void AnimatedColor::retarget(const std::array<float, 4>& to, int durationMs, std::string_view curveName) {
@@ -515,31 +521,25 @@ namespace andromeda {
     retarget(to, 0, c);
   }
 
-  double AnimatedColor::progress() const { return m_progress; }
+  bool AnimatedColor::animating() const {
+    return std::ranges::any_of(m_channels, [](const AnimatedValue& channel) { return channel.animating(); });
+  }
+
+  double AnimatedColor::travelled() const {
+    const double distance = lead().target() - lead().from();
+    return distance != 0.0 ? (lead().current() - lead().from()) / distance : evaluateCurve(curve(), progress());
+  }
 
   bool AnimatedColor::tick(double nowMsec) {
-    if (!m_animating) {
+    bool moved = false;
+    for (AnimatedValue& channel : m_channels) {
+      moved = channel.tick(nowMsec) || moved;
+    }
+    if (!moved) {
       return false;
     }
-    if (m_startMsec == 0) {
-      m_startMsec = nowMsec - AnimatedValue::firstStep();
-    }
-
-    const double elapsed = std::max(0.0, nowMsec - m_startMsec);
-    const double linear = std::clamp(elapsed / static_cast<double>(m_durationMsec), 0.0, 1.0);
-    m_progress = linear;
-
-    if (linear >= 1.0) {
-      m_current = m_target;
-      m_animating = false;
-      return true;
-    }
-
-    const auto eased = static_cast<float>(applyEasing(m_curve, linear));
-    const OkLab interpolated = interpolateOkLab(m_fromOkLab, m_targetOkLab, eased);
-    const float alpha = std::lerp(m_from[3], m_target[3], eased);
-    m_current = okLabToSrgb(interpolated, alpha);
-
+    const auto at = [this](std::size_t channel) { return static_cast<float>(m_channels[channel].current()); };
+    m_current = animating() ? okLabToSrgb({.lightness = at(0), .a = at(1), .b = at(2)}, at(3)) : m_target;
     return true;
   }
 

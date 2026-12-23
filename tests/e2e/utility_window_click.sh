@@ -55,7 +55,7 @@ with_noctalia '
 
   # No geometry query exists for the sheet: the offset comes from a screenshot of the quick page. The settings button
   # is the footer icon second from the right.
-  app=dev.noctalia.Noctalia
+  app=dev.andromeda.Settings
   hide "settings-open about"
   cc_click 291 -20
   raised "the Control Center settings button"
@@ -80,6 +80,7 @@ with_noctalia '
   sleep 0.4
   grim "$OUT/desktop-menu.png"
   wtype -k End
+  wtype -k Up
   wtype -k Return
   raised "the desktop menu pick"
 '

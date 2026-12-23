@@ -1234,7 +1234,7 @@ namespace andromeda {
       const wlr_fbox view = output->zoomView();
       outputs.push_back({
           {"name", output->wlr()->name},
-          {"factor", output->zoom()},
+          {"factor", output->shownZoom()},
           {"view", {{"x", view.x}, {"y", view.y}, {"width", view.width}, {"height", view.height}}},
       });
     }

@@ -1,3 +1,4 @@
+#include "protocols/greeter_state.h"
 #include "protocols/xdg_dirs.h"
 #include "system/system_font.h"
 #include "time/time_format.h"
@@ -81,7 +82,6 @@ namespace {
   constexpr std::string_view kCapabilityArgument = "--supports";
   constexpr std::string_view kSecureSyncCapability = "secure-sync-v1";
   constexpr std::string_view kGreeterTomlFileName = "greeter.toml";
-  constexpr std::string_view kDefaultGreeterStateDir = "/var/lib/noctalia-greeter";
   constexpr std::string_view kGreeterStateDirEnv = "ANDROMEDA_GREETER_STATE_DIR";
   constexpr std::string_view kStagedOutputLayoutFileName = "output_layout";
   constexpr std::string_view kStagedOutputTransformsFileName = "output_transforms";
@@ -228,15 +228,15 @@ namespace {
   }
 
   [[nodiscard]] std::filesystem::path selectedGreeterStateDirectory() {
-    const char* stateDir = std::getenv(kGreeterStateDirEnv.data());
-    if (stateDir != nullptr && stateDir[0] != '\0') {
+    const char* stateDir = greeter_state::directoryOverride();
+    if (stateDir != nullptr) {
       return std::filesystem::path(stateDir).lexically_normal();
     }
-    return std::filesystem::path(kDefaultGreeterStateDir);
+    return std::filesystem::path(greeter_state::directory());
   }
 
   [[nodiscard]] bool isDefaultGreeterStateDirectory(const std::filesystem::path& stateDirectory) {
-    return stateDirectory == std::filesystem::path(kDefaultGreeterStateDir).lexically_normal();
+    return stateDirectory == std::filesystem::path(greeter_state::directory());
   }
 
   [[nodiscard]] std::filesystem::path greeterTomlPath() {
@@ -595,7 +595,7 @@ namespace {
       return {};
     }
 
-    auto staging = runtimeDirectory / "noctalia-greeter-sync";
+    auto staging = runtimeDirectory / greeter_state::stagingName();
     std::filesystem::remove_all(staging, ec);
     if (ec) {
       kLog.warn("failed to clear greeter sync staging directory '{}': {}", staging.string(), ec.message());
@@ -772,6 +772,7 @@ namespace {
     }
     lockscreen.insert_or_assign("blur_intensity", static_cast<double>(ls.blurIntensity));
     lockscreen.insert_or_assign("tint_intensity", static_cast<double>(ls.tintIntensity));
+    lockscreen.insert_or_assign("logo", ls.logo);
     // The greeter validates these too; the text goes as the lock screen draws it (one line, 24 characters).
     lockscreen.insert_or_assign("greeting", ls.greeting);
     // A text past the greeter's byte limit (many combining marks) goes empty, so the rest of the table still applies.
@@ -797,7 +798,7 @@ namespace {
 
     return writePrivateFile(
         staging / kStagedSyncTomlFileName,
-        "# noctalia-greeter staged sync.toml (merged into live sync.toml by apply-appearance)\n\n" + formatToml(root)
+        "# andromeda-greeter staged sync.toml (merged into live sync.toml by apply-appearance)\n\n" + formatToml(root)
     );
   }
 
@@ -1205,7 +1206,7 @@ namespace {
     }
     const GreeterSyncMode mode = result.mode = chooseSyncMode(protocol);
     const std::filesystem::path& stateDirectory = result.stateDirectory = mode == GreeterSyncMode::Constrained
-        ? std::filesystem::path(kDefaultGreeterStateDir)
+        ? std::filesystem::path(greeter_state::directory())
         : selectedGreeterStateDirectory();
     if (!stateDirectory.is_absolute()) {
       kLog.warn("greeter state directory must be absolute for authenticated legacy sync");
@@ -1456,7 +1457,7 @@ namespace greeter {
             return "error: usage: greeter-sync\n";
           }
           if (!appearanceSyncAvailable(config.config().shell.greeterSync)) {
-            return "error: noctalia greeter is not installed\n";
+            return "error: andromeda greeter is not installed\n";
           }
           if (!sessionOwnsDisplays(platform)) {
             return std::string{kNeedsPhysicalSessionError};

@@ -8,6 +8,7 @@
 #include "xdg-shell-client-protocol.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 static_assert(static_cast<std::uint32_t>(PopupAnchor::BottomRight) == XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT);
@@ -67,6 +68,9 @@ PopupSurface::~PopupSurface() {
 }
 
 void PopupSurface::wireGrab() {
+  if (m_config.inert) {
+    return;
+  }
   // When a focus_grab host is active, xdg_popup_grab conflicts with it on
   // Hyprland (the compositor sends popup_done shortly after the focus_grab
   // commit, tearing this popup down). Enroll with the host instead so its
@@ -104,6 +108,10 @@ bool PopupSurface::initialize(const PopupParent& parent, PopupSurfaceConfig conf
   if (waylandParent == nullptr) {
     kLog.warn("popup skipped: parent is not a Wayland surface");
     return false;
+  }
+  if (config.inert) {
+    // The compositor's scale for this surface arrives after the first frame, which shows at once.
+    setPreferredScaleNumerator(static_cast<std::uint32_t>(std::lround(waylandParent->effectiveBufferScale() * 120.0F)));
   }
   wl_output* output = m_connection.wlOutput(parent.output);
   if (auto* layer = waylandParent->layerSurface(); layer != nullptr) {
@@ -169,15 +177,11 @@ bool PopupSurface::initialize(zwlr_layer_surface_v1* parentLayerSurface, wl_outp
 
   wireGrab();
 
-  commitNative();
-  // Flush before the roundtrip to ensure any pending destroy messages from a previous
-  // popup are delivered to the compositor before we ask it to configure the new one.
-  wl_display_flush(m_connection.display());
   // The roundtrip pumps the event queue, which can re-enter input dispatch and destroy
   // this popup mid-init (e.g. the owning menu closes on the same press that opened it).
   // Hold a liveness token so we never touch freed `this` once the roundtrip returns.
   auto alive = m_alive;
-  const int roundtripResult = wl_display_roundtrip(m_connection.display());
+  const int roundtripResult = commitAndAwaitConfigure();
   if (!*alive) {
     return false;
   }
@@ -194,6 +198,34 @@ bool PopupSurface::initialize(zwlr_layer_surface_v1* parentLayerSurface, wl_outp
 
   setRunning(true);
   return true;
+}
+
+int PopupSurface::commitAndAwaitConfigure() {
+  wl_display* display = m_connection.display();
+  if (!m_config.inert) {
+    commitNative();
+    // Flush before the roundtrip to ensure any pending destroy messages from a previous
+    // popup are delivered to the compositor before we ask it to configure the new one.
+    wl_display_flush(display);
+    return wl_display_roundtrip(display);
+  }
+  wl_event_queue* queue = wl_display_create_queue(display);
+  if (queue == nullptr) {
+    return -1;
+  }
+  auto* const surface = reinterpret_cast<wl_proxy*>(m_xdgSurface);
+  auto* const popup = reinterpret_cast<wl_proxy*>(m_popup);
+  wl_proxy_set_queue(surface, queue);
+  wl_proxy_set_queue(popup, queue);
+  commitNative();
+  int result = wl_display_roundtrip_queue(display, queue);
+  if (result >= 0) {
+    result = wl_display_dispatch_queue_pending(display, queue);
+  }
+  wl_proxy_set_queue(surface, nullptr);
+  wl_proxy_set_queue(popup, nullptr);
+  wl_event_queue_destroy(queue);
+  return result;
 }
 
 void PopupSurface::setDismissedCallback(std::function<void()> callback) { m_dismissedCallback = std::move(callback); }
@@ -402,13 +434,11 @@ bool PopupSurface::initializeAsChild(xdg_surface* parentXdgSurface, wl_output* o
 
   wireGrab();
 
-  commitNative();
-  wl_display_flush(m_connection.display());
   // The roundtrip pumps the event queue, which can re-enter input dispatch and destroy
   // this popup mid-init (e.g. the owning menu closes on the same press that opened it).
   // Hold a liveness token so we never touch freed `this` once the roundtrip returns.
   auto alive = m_alive;
-  const int roundtripResult = wl_display_roundtrip(m_connection.display());
+  const int roundtripResult = commitAndAwaitConfigure();
   if (!*alive) {
     return false;
   }

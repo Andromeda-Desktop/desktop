@@ -86,6 +86,7 @@ namespace {
     config.forceReload();
     expect(config.getWallpaperPath("DP-9") == "/tmp/dp9.png", "per-monitor path did not survive a reload");
     expect(config.getWallpaperPath("DP-8") == "/tmp/picked.png", "unconfigured monitor did not fall back to default");
+    expect(waitFileWritten(root / "state" / "andromeda" / "shell" / "overrides.toml"), "overrides.toml write did not finish");
 
     ::unsetenv("ANDROMEDA_CONFIG_HOME");
     ::unsetenv("ANDROMEDA_STATE_HOME");

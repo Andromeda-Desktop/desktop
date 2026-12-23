@@ -120,10 +120,17 @@ public:
 
   void setSize(float width, float height) override;
   void setFrameSize(float width, float height);
+  // Draws and clips the flex at this size while its children keep their layout; the next layout sets the size again.
+  void showFrameSize(float width, float height);
+  // With setFillPaddingRing: draws the ring at these insets; the padding of the layout stays.
+  void showPaddingRing(const RectInsets& insets);
   // A node over the whole flex, outside layout, at z index 1 above the children (a click area for a pressable row);
   // a child control that must stay pressable sets a higher z index.
   void setCover(std::unique_ptr<Node> cover);
   [[nodiscard]] bool hasCover() const noexcept { return m_cover != nullptr; }
+  // The fill and the cover reach this far past the left and right edges, so a pressable row's hover fill has room
+  // around text that sits on the card's inset.
+  void setRowOutset(float outset);
 
 protected:
   void doLayout(Renderer& renderer) override;
@@ -144,6 +151,7 @@ public:
 private:
   void setExplicitSize(bool width, bool height);
   void ensureBackground();
+  void placeBackgroundAndCover();
   void applyPaddingRing();
   void applyPalette();
   void applyElevation();
@@ -152,6 +160,7 @@ private:
   RectNode* m_background = nullptr;
   std::optional<Radii> m_paddingRing;
   Node* m_cover = nullptr;
+  float m_rowOutset = 0.0F;
   const Tokens::Elevation* m_elevation = nullptr;
   float m_elevationScale = 1.0F;
   std::array<RectNode*, 2> m_shadows{};

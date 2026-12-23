@@ -1,15 +1,46 @@
 #pragma once
 
+#include "design_tokens.h"
 #include "motion/desk_motion.h"
 #include "shell/live_activity/island_morph.h"
+#include "shell/motion_presence.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
+
+// The presence of each of N faces of one shape: `shown` arrives from face_gate of the travel, every other face leaves.
+template <std::size_t N> class FacePresence {
+public:
+  explicit FacePresence(std::size_t shown) { m_faces[shown] = MotionPresence(1.0F); }
+
+  void begin() noexcept {
+    for (MotionPresence& face : m_faces) {
+      face.begin();
+    }
+  }
+
+  void travel(std::size_t shown, float t) noexcept {
+    for (std::size_t i = 0; i < N; ++i) {
+      if (i == shown) {
+        m_faces[i].enter(t, Tokens::motionFaceGate);
+      } else {
+        m_faces[i].leave(t);
+      }
+    }
+  }
+
+  [[nodiscard]] float operator[](std::size_t face) const noexcept { return m_faces[face].value(); }
+
+private:
+  std::array<MotionPresence, N> m_faces{};
+};
 
 // IslandMorph and the mirror of the compositor's clip springs (x, y, w, h, radius) and the face fade, on the clock and
 // drivers of a Host:
 //   std::uint32_t nowMs();       monotonic milliseconds
+//   double speed();              the animation speed setting, which the compositor's clip springs follow too
 //   Driver startDriver();        a capped timer: step() each tick, driverDone(id) when it ends on its own
 //   void cancel(Driver);         stops a driver at once (not from inside its own tick); zero is a no-op
 //   void reapSoon();             calls reap() on a later turn
@@ -112,12 +143,12 @@ public:
     const double shapeSec = secondsSince(now, m_startMs);
     bool done = true;
     for (auto& spring : m_shape) {
-      spring.step(shapeSec - m_shapeSec);
+      spring.step((shapeSec - m_shapeSec) * host.speed());
       done = done && spring.settled();
     }
     m_shapeSec = shapeSec;
     const double fadeSec = secondsSince(now, m_fadeStartMs);
-    m_fade.step(fadeSec - m_fadeSec);
+    m_fade.step((fadeSec - m_fadeSec) * host.speed());
     m_fadeSec = fadeSec;
     if (done && m_fade.settled()) {
       cancelLater(host, m_morph.apply(typename Morph::Settle{}).cancel);

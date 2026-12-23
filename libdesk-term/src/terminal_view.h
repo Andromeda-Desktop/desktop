@@ -23,6 +23,7 @@
 #include "design_tokens.h"
 #include "ui/text_input_client.h"
 #include "ui/controls/multi_click.h"
+#include "ui/controls/wheel_gain.h"
 #include "ui/tooltip_content.h"
 
 #include <array>
@@ -278,7 +279,7 @@ namespace term {
     void setScrollPx(float px);
     void animateScroll(float target, const Tokens::Spring& spring, float velocity, bool spatial);
     void settleScroll();
-    [[nodiscard]] float fingerVelocity() const;
+    void stopScrollAnimation();
     // Sends the event to the program when it tracks the mouse; false when it does not.
     bool reportMouse(GhosttyMouseAction action, GhosttyMouseButton button, float localX, float localY,
                      std::uint32_t mods);
@@ -356,20 +357,17 @@ namespace term {
     float m_pointerX = 0.0F; // last pointer position, local px: wheel reports need one
     float m_pointerY = 0.0F;
     float m_wheelRemainder = 0.0F;
+    WheelGain m_wheelGain; // the scrollback only: a program that takes the wheel counts its notches itself
     float m_reportPx = 0.0F; // finger travel not yet sent as wheel reports
-    // Rest: the view sits on a whole row and follows ghostty. Finger: a touchpad tracks 1:1. Settling: a spring
-    // (wheel notch or fling) runs toward m_scrollTarget, a whole row.
-    enum class ScrollMotion : std::uint8_t { Rest, Finger, Settling };
-    struct ScrollSample {
-      std::uint32_t time; // ms
-      float px;
-    };
+    // Rest: the view sits on a whole row and follows ghostty. Finger: a touchpad tracks 1:1. Gliding: it slows down
+    // freely after a release. Settling: a spring runs toward m_scrollTarget, a whole row.
+    enum class ScrollMotion : std::uint8_t { Rest, Finger, Gliding, Settling };
     ScrollMotion m_scrollMotion = ScrollMotion::Rest;
     float m_scrollPx = 0.0F;
     float m_scrollTarget = 0.0F;
     std::uint64_t m_viewRow = 0; // the viewport row ghostty was last scrolled to
     AnimationManager::Id m_scrollAnim = 0;
-    std::vector<ScrollSample> m_scrollSamples; // finger positions of the last 100 ms (rulebook 7.7)
+    desk::motion::VelocityTracker m_fingerSpeed;
     MultiClick m_clicks;
     std::string m_wordCopy; // a double-clicked word waiting for copy-on-select until no triple click can follow
     Timer m_wordCopyTimer;
