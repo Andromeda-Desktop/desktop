@@ -1551,10 +1551,14 @@ void SystemMonitorService::samplingLoop() {
       });
     }
     if (!wanted()) {
-      m_running = false;
       wakeLock.unlock();
+      // Closing a driver session can block, and start() joins this thread on the main thread once m_running clears.
       releaseGpuReaders();
-      return;
+      wakeLock.lock();
+      if (!wanted()) {
+        m_running = false;
+        return;
+      }
     }
   }
 }
