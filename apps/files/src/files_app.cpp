@@ -519,7 +519,7 @@ void FilesApp::closePicker(std::uint64_t id) {
 }
 
 void FilesApp::pickFiles(std::string title, std::string acceptLabel,
-                         std::function<void(std::vector<fs::path>)> done, bool directory) {
+                         std::function<void(std::vector<fs::path>)> done, bool directory, fs::path start) {
   const std::uint64_t id = m_nextLocalPick++;
   m_localPicks.emplace(id, std::move(done));
   PickerPortal::Request request;
@@ -527,6 +527,7 @@ void FilesApp::pickFiles(std::string title, std::string acceptLabel,
   request.acceptLabel = std::move(acceptLabel);
   request.multiple = !directory;
   request.directory = directory;
+  request.currentFolder = std::move(start);
   openPicker(id, request);
 }
 
@@ -1099,6 +1100,7 @@ void FilesApp::addCommands() {
   };
   const auto always = [](const FilesWindow&) { return true; };
   const auto selection = [](const FilesWindow& w) { return w.hasSelection(); };
+  const auto canSend = [](const FilesWindow& w) { return w.hasSelection() && !w.isPicker() && !w.inTrash() && !w.inAdmin(); };
   const auto conflict = [](const FilesWindow& w) { return w.hasConflict(); };
   const Spec specs[] = {
       {"go.back", i18n::tr("files.commands.go-back"), "Go", chord(XKB_KEY_Left, KeyMod::Alt), [](const FilesWindow& w) { return w.canBack(); },
@@ -1171,6 +1173,12 @@ void FilesApp::addCommands() {
       {"file.new-folder", i18n::tr("files.commands.file-new-folder"), "File", chord(XKB_KEY_N, KeyMod::Ctrl | KeyMod::Shift),
        [](const FilesWindow& w) { return w.isPicker() ? w.canCreatePickerFolder() : w.canAddHere(); },
        [](FilesWindow& w) { w.newFolder(); }},
+      {"file.new-file", i18n::tr("files.commands.file-new-file"), "File", std::nullopt,
+       [](const FilesWindow& w) { return !w.isPicker() && w.inFolder(); }, [](FilesWindow& w) { w.newEmptyFile(); }},
+      {"file.duplicate", i18n::tr("files.commands.file-duplicate"), "File", chord(XKB_KEY_D, KeyMod::Ctrl | KeyMod::Shift), canSend,
+       [](FilesWindow& w) { w.duplicateSelection(); }},
+      {"file.copy-to", i18n::tr("files.commands.file-copy-to"), "File", std::nullopt, canSend, [](FilesWindow& w) { w.sendToFolder(false); }},
+      {"file.move-to", i18n::tr("files.commands.file-move-to"), "File", std::nullopt, canSend, [](FilesWindow& w) { w.sendToFolder(true); }},
       {"edit.find", i18n::tr("files.commands.edit-find"), "Edit", chord(XKB_KEY_f, KeyMod::Ctrl), [](const FilesWindow&) { return true; },
        [](FilesWindow& w) { w.focusSearch(); }},
       {"go.connect", i18n::tr("files.commands.go-connect"), "Go", chord(XKB_KEY_k, KeyMod::Ctrl), [](const FilesWindow&) { return true; },

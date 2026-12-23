@@ -91,7 +91,8 @@ public:
   bool pickerAnswered(std::uint64_t id, const PickerPortal::Answer& answer);
   // An Open picker window of this app (not the portal): done gets the chosen files, empty when cancelled.
   void pickFiles(std::string title, std::string acceptLabel,
-                 std::function<void(std::vector<std::filesystem::path>)> done, bool directory = false);
+                 std::function<void(std::vector<std::filesystem::path>)> done, bool directory = false,
+                 std::filesystem::path start = {}); // start: the folder it opens at; empty = the usual one
   // A pane's typed search below `folder` (empty = This PC); it replaces that pane's one before.
   void search(const void* pane, const std::filesystem::path& folder, const std::string& text, std::string_view kind);
 

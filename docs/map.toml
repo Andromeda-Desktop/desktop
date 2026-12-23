@@ -1178,6 +1178,14 @@ test = "tests/e2e/files_path.sh"
 build = "shell"
 
 [[feature]]
+name = "apps: Files everyday actions"
+keywords = ["copy to", "move to", "duplicate", "new empty file", "paste picture"]
+module = "shell"
+entry = ["apps/files/src/files_window.cpp", "apps/files/src/files_app.cpp"]
+test = "tests/e2e/files_more_actions.sh"
+build = "shell"
+
+[[feature]]
 name = "apps: Files search"
 keywords = ["search in files", "this folder", "this level", "text inside", "filter files"]
 module = "shell"

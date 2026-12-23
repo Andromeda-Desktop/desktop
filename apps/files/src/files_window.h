@@ -219,6 +219,9 @@ public:
   // New › Document templates (~/Templates) and making a file from one, then renaming it.
   [[nodiscard]] static std::vector<std::filesystem::path> templates();
   void newFromTemplate(const std::filesystem::path& file);
+  void newEmptyFile();
+  void duplicateSelection();        // a copy of each selected item next to it
+  void sendToFolder(bool move);     // Copy To / Move To: asks for the folder, then starts the job
   // Share › (mockup §4): each paired Link phone, Email…; the selection goes.
   [[nodiscard]] std::vector<LinkShare::Device> shareDevices() const;
   void shareTo(const std::string& deviceId);
@@ -334,6 +337,9 @@ private:
   void drop(const FileBrowser::DropTarget& target, const std::string& uriList, std::uint32_t action,
             DropReceipt done);
   void dropData(const std::filesystem::path& folder, const std::string& mime, const std::string& data, DropReceipt done);
+  // Writes data another app gave, by drop or paste, to a new file in the folder, then opens it in rename.
+  void saveData(const std::filesystem::path& folder, const std::string& mime, const std::string& data, bool pasted,
+                std::function<void(bool)> done);
 
   FilesApp& m_app;
   std::string m_tagShown; // the tag whose listing shows, re-listed when the index walks again

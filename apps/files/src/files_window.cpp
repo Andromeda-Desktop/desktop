@@ -245,6 +245,11 @@ namespace {
   constexpr std::string_view kOpenInCommand = "open-in:"; // + FilesWindow::OpenIn
   constexpr std::size_t kTagEntryBase = 1000; // menu entry ids of the Tags submenu rows
 
+  // The picture types a drop or a paste saves, the one that loses nothing first, with the new file's ending.
+  constexpr std::array kPictures{std::pair<std::string_view, std::string_view>{"image/png", ".png"},
+                                 std::pair<std::string_view, std::string_view>{"image/webp", ".webp"},
+                                 std::pair<std::string_view, std::string_view>{"image/jpeg", ".jpg"}};
+
   // A template's menu symbol by its file kind.
   std::string templateGlyph(const fs::path& file) {
     gboolean uncertain = FALSE;
@@ -1019,10 +1024,16 @@ void FilesWindow::renameSelection() {
 
 void FilesWindow::dropData(const fs::path& folder, const std::string& mime, const std::string& data, DropReceipt done) {
   if (!done.take()) return;
+  saveData(folder, mime, data, false, [done = std::move(done)](bool ok) { done(ok); });
+}
+
+void FilesWindow::saveData(const fs::path& folder, const std::string& mime, const std::string& data, bool pasted,
+                           std::function<void(bool)> done) {
   // Raw data from another app becomes a new file with a free name, then opens in rename (FILES-UX §2.3).
-  const bool image = mime == "image/png";
-  const std::string stem = i18n::tr(image ? "files.drop.image" : "files.drop.text");
-  const std::string ext = image ? ".png" : ".txt";
+  const auto picture = std::ranges::find(kPictures, mime, &std::pair<std::string_view, std::string_view>::first);
+  const bool image = picture != kPictures.end();
+  const std::string stem = i18n::tr(!image ? "files.drop.text" : pasted ? "files.drop.pasted-image" : "files.drop.image");
+  const std::string ext(image ? picture->second : ".txt");
   // The name probe and the write block under disk load: they run on the file-op thread.
   auto name = std::make_shared<std::string>();
   andromeda::runFileOpAsync(
@@ -1043,16 +1054,18 @@ void FilesWindow::dropData(const fs::path& folder, const std::string& mime, cons
         }
         return false;
       },
-      [this, alive = std::weak_ptr<bool>(m_alive), folder, image, name, done = std::move(done)](bool ok) {
-        done(ok);
+      [this, alive = std::weak_ptr<bool>(m_alive), folder, image, pasted, name, done = std::move(done)](bool ok) {
+        if (done) {
+          done(ok);
+        }
         if (alive.expired()) {
           return;
         }
         if (!ok) {
-          showToast(i18n::tr(image ? "files.drop.save-failed-image" : "files.drop.save-failed-text"), false);
+          showToast(i18n::tr(!image ? "files.drop.save-failed-text" : pasted ? "files.drop.paste-failed-image" : "files.drop.save-failed-image"), false);
           return;
         }
-        kLog.debug("dropped data {}", (folder / *name).string());
+        kLog.debug("{} data {}", pasted ? "pasted" : "dropped", (folder / *name).string());
         if (folder == location()) {
           m_browser->renameWhenListed(*name);
         }
@@ -1121,6 +1134,26 @@ void FilesWindow::newFromTemplate(const fs::path& file) {
     return;
   }
   kLog.debug("new from template {}", name);
+  m_browser->renameWhenListed(name);
+}
+
+void FilesWindow::newEmptyFile() {
+  if (!inFolder()) {
+    return;
+  }
+  std::string name = i18n::tr("files.window.new-file");
+  std::error_code ec;
+  for (int n = 2; fs::exists(fs::symlink_status(location() / name, ec)); ++n) {
+    name = i18n::tr("files.window.new-file-numbered", "n", n);
+  }
+  // "x": a file that took the name since is never emptied.
+  FILE* out = std::fopen((location() / name).c_str(), "wbxe");
+  if (out == nullptr) {
+    showToast(i18n::tr("files.window.create-failed", "name", name, "error", std::generic_category().message(errno)), false);
+    return;
+  }
+  (void)std::fclose(out);
+  kLog.debug("new file {}", name);
   m_browser->renameWhenListed(name);
 }
 
@@ -2530,6 +2563,9 @@ void FilesWindow::showItemMenu(std::size_t index, float sceneX, float sceneY, Ap
     add("file.extract-here");
     add("edit.copy", {}, "copy");
     add("edit.cut", {}, "scissors");
+    add("file.duplicate");
+    add("file.copy-to", {}, "folder-plus");
+    add("file.move-to", {}, "folder-share");
     add("edit.copy-location");
     add("file.make-link", {}, "link");
     separator();
@@ -2853,6 +2889,12 @@ void FilesWindow::showBackgroundMenu(float sceneX, float sceneY) {
     // New Document ›: the ~/Templates files; none = the submenu says why in one disabled row (the long reason
     // on the row itself would set the menu width).
     ContextMenuControlEntry doc{.label = i18n::tr("files.menu.new-document"), .hasSubmenu = true, .glyph = "file-plus"};
+    if (const AppCommand* empty = commands.find("file.new-file"); empty != nullptr && empty->enabled()) {
+      ids.emplace_back("file.new-file");
+      doc.children.push_back({.id = static_cast<std::int32_t>(ids.size()), .label = i18n::tr("files.menu.empty-file"),
+                              .shortcut = empty->shortcut ? menuShortcut(*empty->shortcut) : std::string(), .glyph = "file"});
+      doc.children.push_back({.separator = true});
+    }
     if (templateFiles.empty()) {
       doc.children.push_back({.label = i18n::tr("files.menu.no-templates"), .enabled = false});
     }
@@ -3112,6 +3154,43 @@ void FilesWindow::sendToOtherPane(bool move) {
   } else {
     startJob("copy", sources.size(), [&](FileOpsClient& ops, auto done) { ops.copy(sources, target, done); });
   }
+}
+
+void FilesWindow::duplicateSelection() {
+  // The daemon names a copy into the item's own folder "x (copy)". Search results lie in several folders: a job each.
+  std::map<fs::path, std::vector<fs::path>> byFolder;
+  for (const fs::path& path : selectedPaths()) {
+    byFolder[path.parent_path()].push_back(path);
+  }
+  for (const auto& [folder, sources] : byFolder) {
+    startJob("copy", sources.size(), [&](FileOpsClient& ops, auto done) { ops.copy(sources, folder, done); });
+  }
+}
+
+void FilesWindow::sendToFolder(bool move) {
+  const std::vector<fs::path> sources = selectedPaths();
+  if (sources.empty()) {
+    return;
+  }
+  const std::string title = sources.size() == 1
+      ? i18n::tr(move ? "files.picker.move-one-to" : "files.picker.copy-one-to", "name", sources.front().filename().string())
+      : i18n::trp(move ? "files.picker.move-many-to" : "files.picker.copy-many-to", static_cast<long>(sources.size()));
+  kLog.debug("{} to: ask for a folder", move ? "move" : "copy");
+  m_app.pickFiles(
+      title, i18n::tr(move ? "files.picker.move-here" : "files.picker.copy-here"),
+      [this, move, sources, alive = std::weak_ptr<bool>(m_alive)](std::vector<fs::path> picked) {
+        if (alive.expired() || picked.empty()) {
+          return;
+        }
+        startJob(move ? "move" : "copy", sources.size(), [&](FileOpsClient& ops, auto done) {
+          if (move) {
+            ops.move(sources, picked.front(), done);
+          } else {
+            ops.copy(sources, picked.front(), done);
+          }
+        });
+      },
+      true, sources.front().parent_path());
 }
 
 void FilesWindow::syncCompare() {
@@ -5050,6 +5129,22 @@ void FilesWindow::paste() {
   // Files another app copied come from the system clipboard; our own copy stays in m_app.clipboard().
   DragAndDrop* dnd = m_app.loop().wayland().dragAndDrop();
   if (dnd != nullptr && !dnd->ownsSelection() && !dnd->selectionTypes().empty()) {
+    const auto offered = dnd->selectionTypes();
+    const bool files = std::ranges::contains(offered, "x-special/gnome-copied-files") || std::ranges::contains(offered, uri::kUriListMime);
+    if (!files && inFolder()) { // a copied picture, such as a screenshot
+      std::vector<std::string> pictures;
+      for (const auto& [mime, ext] : kPictures) {
+        pictures.emplace_back(mime);
+      }
+      if (std::ranges::any_of(pictures, [&](const std::string& mime) { return std::ranges::contains(offered, mime); })) {
+        dnd->readSelection(pictures, [this, folder = location(), alive = std::weak_ptr<bool>(m_alive)](const std::string& mime, std::string bytes) {
+          if (!alive.expired() && !bytes.empty()) {
+            saveData(folder, mime, bytes, true, {});
+          }
+        });
+        return;
+      }
+    }
     dnd->readSelection({"x-special/gnome-copied-files", uri::kUriListMime},
                        [this, alive = std::weak_ptr<bool>(m_alive)](const std::string& mime, std::string bytes) {
                          if (alive.expired() || mime.empty()) {
