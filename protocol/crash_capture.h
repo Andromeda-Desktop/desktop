@@ -4,7 +4,8 @@
 // lines and a fatal-signal handler. The handler writes <XDG_STATE_HOME>/andromeda/crashes/<component>-<UTC time>-<pid>.txt
 // (format read by `andromeda debug crashes`), prints its path to stderr, and re-raises so systemd-coredump still gets
 // the core. Header-only: each binary or dlopen module that includes it owns one ring and one handler.
-// Frames are raw `module+offset`; symbolization happens later, never in the handler.
+// Frames are raw `module+offset`, and each module comes with the build ID of the file that ran, which may be another one
+// by the time somebody reads the report; symbolization happens later, never in the handler (tools/trace-report.py).
 
 #include "xdg_dirs.h"
 #include <atomic>
@@ -15,6 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <elf.h>
 #include <execinfo.h>
 #include <fcntl.h>
 #include <filesystem>
@@ -54,6 +56,8 @@ namespace andromeda::crash {
     // Handler scratch: static, not on the alternate stack.
     inline char gModules[kMaxFrames][kModulePathBytes];
     inline std::uintptr_t gOffsets[kMaxFrames];
+    // Where the start of the frame's module is mapped, 0 when unknown.
+    inline std::uintptr_t gBases[kMaxFrames];
     inline constexpr int kSignals[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
 
     inline void copyString(char* dst, std::size_t size, std::string_view src) noexcept {
@@ -256,6 +260,7 @@ namespace andromeda::crash {
         if (addr >= start && addr < stop && gModules[i][0] == '\0') {
           copyString(gModules[i], kModulePathBytes, std::string_view(p, pathLength));
           gOffsets[i] = sameModule ? addr - base : addr - start + offset;
+          gBases[i] = sameModule ? base : 0;
         }
       }
     }
@@ -264,6 +269,7 @@ namespace andromeda::crash {
       for (int i = 0; i < count; ++i) {
         gModules[i][0] = '\0';
         gOffsets[i] = 0;
+        gBases[i] = 0;
       }
       const int fd = ::open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
       if (fd < 0) {
@@ -293,6 +299,62 @@ namespace andromeda::crash {
         }
       }
       ::close(fd);
+    }
+
+    // Writes "<module> <build ID>" for each module of the last resolveModules(). Through /proc/self/mem: a page that
+    // cannot be read is an error there, not a second fault.
+    inline void putBuildIds(Out& out, int count) noexcept {
+      const int mem = ::open("/proc/self/mem", O_RDONLY | O_CLOEXEC);
+      if (mem < 0) {
+        return;
+      }
+      const auto readAt = [mem](std::uintptr_t address, void* to, std::size_t size) {
+        return ::pread(mem, to, size, static_cast<off_t>(address)) == static_cast<ssize_t>(size);
+      };
+      for (int i = 0; i < count; ++i) {
+        bool seen = gBases[i] == 0;
+        for (int j = 0; j < i && !seen; ++j) {
+          seen = gBases[j] == gBases[i];
+        }
+        Elf64_Ehdr header;
+        if (seen || !readAt(gBases[i], &header, sizeof(header)) || std::memcmp(header.e_ident, ELFMAG, SELFMAG) != 0
+            || header.e_ident[EI_CLASS] != ELFCLASS64) {
+          continue;
+        }
+        bool found = false;
+        for (int p = 0; p < header.e_phnum && !found; ++p) {
+          Elf64_Phdr segment;
+          const std::uintptr_t entry = header.e_phoff + static_cast<std::uintptr_t>(p) * sizeof(segment);
+          if (!readAt(gBases[i] + entry, &segment, sizeof(segment))) {
+            break;
+          }
+          // The notes lie in the first mapping of the file, where address and file offset agree.
+          for (std::uintptr_t at = segment.p_offset; segment.p_type == PT_NOTE && !found;) {
+            Elf64_Nhdr note;
+            char name[4];
+            unsigned char id[64];
+            if (at + sizeof(note) > segment.p_offset + segment.p_filesz
+                || !readAt(gBases[i] + at, &note, sizeof(note))) {
+              break;
+            }
+            const std::uintptr_t content = at + sizeof(note) + ((note.n_namesz + 3U) & ~3U);
+            if (note.n_type == NT_GNU_BUILD_ID && note.n_namesz == sizeof(name) && note.n_descsz <= sizeof(id)
+                && readAt(gBases[i] + at + sizeof(note), name, sizeof(name)) && std::memcmp(name, ELF_NOTE_GNU, 4) == 0
+                && readAt(gBases[i] + content, id, note.n_descsz)) {
+              out.str(gModules[i]);
+              out.put(" ", 1);
+              for (std::uint32_t b = 0; b < note.n_descsz; ++b) {
+                out.put(&"0123456789abcdef"[id[b] >> 4], 1);
+                out.put(&"0123456789abcdef"[id[b] & 0xF], 1);
+              }
+              out.put("\n", 1);
+              found = true;
+            }
+            at = content + ((note.n_descsz + 3U) & ~3U);
+          }
+        }
+      }
+      ::close(mem);
     }
 
     inline void resetAndRaise(int sig) noexcept {
@@ -390,6 +452,8 @@ namespace andromeda::crash {
           }
           out.str("\n");
         }
+        out.str("modules:\n");
+        putBuildIds(out, count);
         out.str("log:\n");
         const std::uint64_t next = gNext.load(std::memory_order_acquire);
         for (std::uint64_t index = next > kRingLines ? next - kRingLines : 0; index < next; ++index) {
