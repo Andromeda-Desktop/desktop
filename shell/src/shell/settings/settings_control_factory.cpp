@@ -1137,10 +1137,6 @@ namespace {
       }
       return formatSliderValue(v, integerValue) + (valueSuffix.empty() ? std::string{} : " " + valueSuffix);
     };
-    auto valueLabel = makeLabel(valueText(sliderValue), Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2));
-    Label* valueLabelPtr = valueLabel.get();
-    valueLabel->setMinWidth(Tokens::sizeControlXl * scale);
-    valueLabel->setTextAlign(TextAlign::End);
 
     Slider* sliderPtr = nullptr;
     auto slider = ui::slider({
@@ -1154,9 +1150,7 @@ namespace {
         .controlHeight = Tokens::componentRangeHit * scale,
         .width = sliderWidth,
         .height = Tokens::componentRangeHit * scale,
-        .onValueChanged = [valueLabelPtr, valueText](double next) { valueLabelPtr->setText(valueText(next)); },
     });
-    valueLabelPtr->setText(valueText(sliderPtr->value()));
 
     // Helper: commit either via single setOverride or as an atomic batch when linkedCommit
     // returns extra overrides (cross-field constraints).
@@ -1232,6 +1226,12 @@ namespace {
     if (labelled) {
       wrap->addChild(endLabel(ends.second, letters));
     } else {
+      auto valueLabel = makeLabel(
+          valueText(sliderPtr->value()), Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2)
+      );
+      valueLabel->setMinWidth(Tokens::sizeControlXl * scale);
+      valueLabel->setTextAlign(TextAlign::End);
+      sliderPtr->setOnValueChanged([label = valueLabel.get(), valueText](double next) { label->setText(valueText(next)); });
       wrap->addChild(std::move(valueLabel));
     }
     return wrap;
