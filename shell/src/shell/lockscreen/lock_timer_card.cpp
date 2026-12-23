@@ -43,6 +43,7 @@ namespace {
   Label* addLabel(Node& parent, FontWeight weight) {
     auto label = std::make_unique<Label>();
     label->setFontWeight(weight);
+    label->setMaxLines(1);
     label->setEllipsize(TextEllipsize::End);
     return static_cast<Label*>(parent.addChild(std::move(label)));
   }

@@ -160,8 +160,13 @@ int main() {
     card.setState(state);
     draw("2-hidden-name");
     TEST_CHECK((texts(root) == std::vector<std::string>{"6:12", "10 minutes, 2 more"}));
-    state.more = 0;
+    // A name longer than the card ends in dots on its one line.
     state.showName = true;
+    state.timer->name = "Bread and cake for lunch";
+    card.setState(state);
+    TEST_CHECK(centred(draw("5-long"), {left + 12.0F + 32.0F + 8.0F, kBottom - 55.0F, 120.0F, 54.0F}, ringMiddle));
+    state.timer->name = "Tea";
+    state.more = 0;
     state.timer->state = countdown::State::Paused;
     state.timer->left = 6min + 12s;
     card.setState(state);

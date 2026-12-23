@@ -13,7 +13,7 @@ boot_headless 1
 export ANDROMEDA_LOG_LEVEL=debug
 with_noctalia '
   KEYS='"$KEYS"'
-  WAIT_S=15
+  WAIT_S=25
   fail() { echo "FAIL: $*" >&2; exit 1; }
   msg() { "$NOCTALIA" msg "$@" 2>&1 || true; }
   step() { printf "%s\n" "$*" >> "$OUT/steps.txt"; }
@@ -32,11 +32,12 @@ with_noctalia '
     wait_for "$1: verify-match did not unlock" unlocked
   }
   # The two buttons of the card at 1280 x 720, scale 1, Centered (card bottom 32 above the avatar).
-  press_stop() { "$KEYS" 1280 720 move 546 340 click 272 > /dev/null; }
-  press_more() { "$KEYS" 1280 720 move 734 340 click 272 > /dev/null; }
+  # The pause: the pointer is new to the lock surface, which has to bind it before a press can arrive.
+  press_stop() { "$KEYS" 1280 720 move 546 340 pause 1000 click 272 > /dev/null; }
+  press_more() { "$KEYS" 1280 720 move 734 340 pause 1000 click 272 > /dev/null; }
   # Counting on the lock screen, then ended, then both answers. $1 = the shots'"'"' prefix.
   answers() {
-    msg timer-start 8s Tea > /dev/null
+    msg timer-start 15s Tea > /dev/null
     lock
     sleep 2 # real time: the enter transition ends (the surface takes no input before) and the card paints
     is "Tea:running" || fail "$1: it is not counting: $(state)"
@@ -65,9 +66,10 @@ with_noctalia '
 
   answers ""
   # The other layouts, with the name shown.
-  msg config-set lockscreen.notification_content shown > /dev/null
+  set_lock() { "$NOCTALIA" msg config-set "lockscreen.$1" "\"$2\"" > /dev/null || fail "config-set $1 $2"; }
+  set_lock notification_content shown
   for layout in split glance minimal centered; do
-    msg config-set lockscreen.layout "$layout" > /dev/null
+    set_lock layout "$layout"
     msg timer-start 5s Bread > /dev/null
     settle_shell; sleep 1; grim "$OUT/$layout-counting.png"
     wait_for "$layout: it did not end" is "Bread:done"
