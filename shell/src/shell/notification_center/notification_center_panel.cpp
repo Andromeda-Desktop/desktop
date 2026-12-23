@@ -648,13 +648,6 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
   return card;
 }
 
-void NotificationCenterPanel::fadeInSwapped(std::uint32_t id, Node& part) {
-  if (id == m_swappedId) {
-    m_swappedId = 0;
-    fadeInReplyPart(part, m_animations);
-  }
-}
-
 void NotificationCenterPanel::addHeading(Flex& list, std::string text) {
   const float scale = contentScale();
   auto label = ui::label({.text = std::move(text), .fontSize = Tokens::typeFootnote.size * scale,
@@ -826,6 +819,13 @@ bool NotificationCenterPanel::handleGlobalKey(std::uint32_t sym, std::uint32_t m
     return true;
   default:
     return false;
+  }
+}
+
+void NotificationCenterPanel::fadeInSwapped(std::uint32_t id, Node& part) {
+  if (id == m_swappedId) {
+    m_swappedId = 0;
+    fadeInReplyPart(part, m_animations);
   }
 }
 

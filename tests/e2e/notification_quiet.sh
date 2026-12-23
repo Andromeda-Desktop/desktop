@@ -29,6 +29,9 @@ with_noctalia '
     click "$((${AT%,*} + ${at% *}))" "$((${AT#*,} + ${at#* }))" 272
   }
 
+  # A pointer that stays: the shell binds one after it appears, so a click from a client of its own can come first and be lost.
+  "$POINTER" 1280 720 pause 300000 > /dev/null 2>&1 &
+  poll_for 5 grep -q "pointer: bound" "$OUT/noctalia.log" || fail "the shell did not bind the held pointer"
   notify-send -t 0 -a Messages "Alpha arrived" "the first message"
   poll_for 5 says alpha || fail "the banner did not show"
   sleep 0.4
