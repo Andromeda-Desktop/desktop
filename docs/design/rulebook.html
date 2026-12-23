@@ -734,7 +734,7 @@ display optical size carries its own tight spacing, so tracking is 0 (adding bot
 </table>
 <ul>
 <li>Three weights only: 400, 500, 600. 300 only at 48 px and up (hero): Apple HIG avoids Light weights at small sizes.
-  No 700.</li>
+  700 only for the names on control center tiles, with 600 for their status text: the clearest glass (user, 2026-12-23).</li>
 <li><strong>No text below 11 px</strong> at text size M (HIG minimums: macOS 10 pt, iOS 11 pt). Size S may reach 10 px.</li>
 <li><strong>On glass, +100 weight</strong> for body and footnote (400 -&gt; 500): text over blur needs the extra stem. The solid
   fallback keeps the same weight, so text never reflows when glass turns solid.</li>
@@ -987,24 +987,24 @@ readable on its first frame and on both halves of a split backdrop. The values l
 <tr>
 <td>menu</td>
 <td>menus, popovers, tray</td>
-<td>the scheme</td>
-<td>.07 to .50</td>
+<td>chosen as it opens</td>
+<td>.07 to .50; .37 on white</td>
 <td>.50 to .98</td>
 <td>3.6</td>
 </tr>
 <tr>
 <td>panel</td>
-<td>launcher, clipboard, switcher, sheets, plugin panels</td>
-<td>the scheme</td>
-<td>.07 to .49</td>
+<td>launcher, clipboard, Shelf, switcher, sheets, plugin panels</td>
+<td>chosen as it opens</td>
+<td>.07 to .49; .36 on white</td>
 <td>.52 to .98</td>
 <td>4.4</td>
 </tr>
 <tr>
 <td>notice</td>
 <td>notifications, banners, toasts</td>
-<td>the scheme</td>
-<td>.09 to .42</td>
+<td>chosen as it opens</td>
+<td>.09 to .42; .34 on white</td>
 <td>.60 to .98</td>
 <td>5.7</td>
 </tr>
@@ -1018,12 +1018,18 @@ readable on its first frame and on both halves of a split backdrop. The values l
 </tr>
 </tbody>
 </table>
-<p>The ink of bar and dock turns black when four fifths of the surface is over something brighter than .74, and white again below .62.
-Edge light sits on the top and bottom edge (user, 2026-12-22). The compositor draws glass, edge light, blur and shadow; the client
-draws content only. Cards inside a panel are <code>fill_1</code>, never glass on glass.</p>
+<p>The ink of bar and dock turns black when four fifths of the surface is over something brighter than .74, and white again below .62.</p>
+<p>Menus, panels and notices choose once, as they open, and keep it until they close (user, 2026-12-23). They are dark glass with
+white ink. In the light scheme they are light glass with dark ink only when four fifths of what lies behind is brighter than .74.
+A submenu follows its menu. Frosted glass and Reduce transparency follow the scheme. Where nearly everything behind is bright,
+their dark glass ends at the lower "on white" value of the table. A module keeps its one range.</p>
+<p>Edge light sits on the top and bottom edge (user, 2026-12-22). On dark glass it shines nearly white over any backdrop, and the
+glass gets clearer toward its edge. Nothing blurs or dims the desktop behind the control center (user, 2026-12-23).
+The compositor draws glass, edge light, blur and shadow; the client draws content only. Cards inside a panel are <code>fill_1</code>, never glass on glass.</p>
 <p>Windows, Settings and glass inside app windows keep the window recipe (solid, or thick glass for a sidebar).</p>
 <h3 id="ch-5-5-3-readable-glass">5.3 Readable glass</h3>
-<p>The range of a role is its legibility: no probe, no density step and no delay. Secondary text on glass is white at 88 % or ink at
+<p>The range of a role is its legibility, whatever moves behind it. The look at opening never delays a surface: an answer later
+than 50 ms is dropped. Secondary text on glass is white at 88 % or ink at
 84 %. Measured worst case for label_1 over nine backdrops in both schemes: tip 12.8:1, notice 5.3:1, panel 4.1:1, menu 4.0:1,
 bar 3.6:1, module 3.2:1, dock 2.9:1 (dots and badges only).</p>
 <p>Settings: Tint moves every range toward a frosted end, so it never makes text harder to read; Blur, Lens and Edge light follow
@@ -1948,7 +1954,7 @@ row says so.</p>
 </tr>
 <tr>
 <td>page dots</td>
-<td>a 16 high row, g 8 after the last card; dot 6 circle label_3, current 16 x 6 capsule label_1, g 6</td>
+<td>a 16 high row, g 8 after the last card; dot 6 circle label_3, current 16 x 6 capsule label_1, g 6; dots on the bare desktop have a 1 px dark ring (shadow 50 %)</td>
 </tr>
 <tr>
 <td>layout</td>
@@ -2657,12 +2663,27 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <tr>
 <td>too many fingerprint misses</td>
 <td>placeholder; fingerprint off until the next lock</td>
-<td>danger_text "Too many fingerprint attempts. Enter your password to unlock."</td>
+<td>danger_text "Too many fingerprint attempts. Enter your password to unlock.", whenever no other error shows, until the next lock; typing hides it</td>
+</tr>
+<tr>
+<td>too many face misses, camera unusable</td>
+<td>placeholder; face glyph gone until the next lock</td>
+<td>danger_text "Face unlock off (too many attempts). Use your password" or "Face unlock is unavailable", as for fingerprint; both off: "Too many face and fingerprint attempts. Enter your password to unlock."</td>
+</tr>
+<tr>
+<td>reader in use by another app</td>
+<td>placeholder; no fingerprint glyph</td>
+<td>danger_text "Another app is using the fingerprint reader. Enter your password."</td>
 </tr>
 <tr>
 <td>reader stopped (disconnected, overheated)</td>
 <td>placeholder, fingerprint symbol</td>
-<td>as fingerprint ready; the reader is tried again quietly</td>
+<td>once: as fingerprint ready, tried again quietly; twice or more in a row: "Fingerprint reader paused. Type your password or try again in a minute."</td>
+</tr>
+<tr>
+<td>account locked (PAM notice on a refused password)</td>
+<td>as wrong password</td>
+<td>danger_text with PAM's notice, kept while typing until the next attempt</td>
 </tr>
 <tr>
 <td>typing</td>
@@ -3239,6 +3260,7 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <code>design_lint_baseline.txt</code> (the M5 lint). The 11-02 migration audit: .agent/archive/deviations-audit-2026-11-02.md.</p>
 <ul>
 <li>Shelf count uses the accent rather than dock danger red: it counts parked files, not unread alerts.</li>
+<li>Compact Shelf files (9.7 thumbnail grid): the ring marks the card the arrow keys stand on, without a check badge; a click opens the file, so nothing stays selected. The newest file is one large card (component.shelf.lead_*).</li>
 </ul>
 <h3 id="ch-D-files-v2-2026-11-07">Files v2 (2026-11-07)</h3>
 <ul>
