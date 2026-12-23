@@ -53,7 +53,7 @@ def main():
     report=g.graph_report(m,a.scratch_root)
     actual=g.hexdigest(g.canonical_json(report))
     print("REVIEW_RECHECK_SHA256",actual,flush=True)
-    must(report.get("v2_helper")==g.V2_HEAD,"build requires V3 reviewed graph provenance")
+    must(report.get("v3_helper")==g.V3_HEAD,"build requires V4 reviewed graph provenance")
     must(report["status"]=="REVIEW_READY_NOT_APPROVED" and report["error_count"]==0,
          "unknown graph command/path remains; stop and return to reviewer")
     must(actual==a.approved_review_sha256,"reviewed graph/control files/source/tool hashes changed")
@@ -112,7 +112,8 @@ def main():
     must(m.baseline_state()==baseline,"baseline artifacts or metadata changed after Stage A")
     m.source_state(src)
     for tree in (src,m.BASE_SOURCE):
-        must(not m.git(tree,"status","--porcelain","--untracked-files=no","--","protocol"),"shared protocol tracked inputs changed")
+        must(not m.git(tree,"status","--porcelain","--untracked-files=no","--","protocol","motion"),"shared protocol/motion tracked inputs changed")
+    must(g.check_jemalloc()==report["named_jemalloc_dependency"],"named reviewed jemalloc dependency changed during Stage A")
     must(g.canonical_json(m.aliases(src))==g.canonical_json(g.read_json(meta/"aliases.json")),
          "source aliases changed after Stage A")
     artifacts={}

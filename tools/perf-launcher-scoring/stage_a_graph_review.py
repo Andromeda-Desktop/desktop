@@ -18,6 +18,20 @@ import sys
 STAGE0_HEAD="bfc1afb27bf217c8c0aa9aa7b3622fa59431a030"
 V1_HEAD="1adf5bc703f8793e0de0e98dc8982eebb22e6cf3"
 V2_HEAD="cdb339275c90c2ba0444c1f18fc32004705ea82a"
+V3_HEAD="b082295aa8592a26bddf5b3201d0e5f56ee829a4"
+V3_BLOBS={"stage_a_graph_review.py":"49c7dde3252d2d26f0dbfd7d842f3cdfa988c087",
+          "stage_a_build.py":"99050c179fca92f7fd6033b53bc4727838c22aaa"}
+MOTION_CPP="motion/desk_motion.cpp"
+MOTION_BLOB="9a5e73648e33b2c72176eb04c7152a7921872404"
+JEMALLOC_MACRO='-DNOCTALIA_JEMALLOC_PATH="/usr/lib/libjemalloc.so.2"'
+JEMALLOC_USE="-DNOCTALIA_USE_JEMALLOC=1"
+JEMALLOC_LINK="/usr/lib/libjemalloc.so.2"
+MOTION_ALIAS_BLOB="6dcfe9747ce824101ec249aac5cdaae06122d94c"
+MOTION_SHA256="809533c2deaa6f2de4b16f684e6b13f74b0f045778bc08efebb6d89532b5ba62"
+# Run209 independently verified the configured named host dependency only.
+JEMALLOC_PIN=("/usr/lib/libjemalloc.so.2",957440,"a3ba8139eebaa5bec5ff2185d2688a8552e8014a397ef130af523be09b239909")
+BASE_COMPILE_SHA256="7217c4d3e1398a8520d0deb25a90694a108d7828e5342b44ec689793859f9787"
+CAND_COMPILE_SHA256="9e3a418d7bb32143da6b6f2d3de5cf179044568a18b71add81390aa1cdc02ffa"
 V2_BLOBS={"stage_a_graph_review.py":"c90a151e2748729c59079a09ca72c83771109501",
           "stage_a_build.py":"478199e16187e018992d7a811c6bf1d64c0c44e1"}
 V1_BLOBS={"stage_a_graph_review.py":"feb7120f6ca32655dd3d043a2e7d5de034c50913",
@@ -161,12 +175,20 @@ def helper_scope(m):
          {(b"M",REL+name) for name in FILES},"V2 original two-file diff changed")
     for name,blob in V2_BLOBS.items():
         must(m.one_line(m.git(root,"rev-parse",V2_HEAD+":"+REL+name))==blob,"V2 exact source blob mismatch")
-    must(m.one_line(m.git(root,"rev-list","--parents","-n","1",head)).split()==[head,V2_HEAD],
-         "V3 must be an exact single child of V2 harness")
-    d=m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",V2_HEAD,head).split(b"\0")
+    must(m.one_line(m.git(root,"rev-list","--parents","-n","1",V3_HEAD)).split()==[V3_HEAD,V2_HEAD],
+         "V3 not exact V2 child")
+    v3_diff=m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",V2_HEAD,V3_HEAD).split(b"\0")
+    must(v3_diff[-1:]==[b""] and len(v3_diff)==2*len(FILES)+1 and
+         {(v3_diff[i],v3_diff[i+1].decode("utf-8")) for i in range(0,len(v3_diff)-1,2)}==
+         {(b"M",REL+name) for name in FILES},"V3 original two-file diff changed")
+    for name,blob in V3_BLOBS.items():
+        must(m.one_line(m.git(root,"rev-parse",V3_HEAD+":"+REL+name))==blob,"V3 exact source blob mismatch")
+    must(m.one_line(m.git(root,"rev-list","--parents","-n","1",head)).split()==[head,V3_HEAD],
+         "V4 must be an exact single child of V3 harness")
+    d=m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",V3_HEAD,head).split(b"\0")
     must(d[-1:]==[b""] and len(d)==2*len(FILES)+1,"unexpected child diff")
     found={(d[i],d[i+1].decode("utf-8")) for i in range(0,len(d)-1,2)}
-    must(found=={(b"M",REL+name) for name in FILES},"unexpected V3 harness child change")
+    must(found=={(b"M",REL+name) for name in FILES},"unexpected V4 harness child change")
     must(not m.git(root,"status","--porcelain","--untracked-files=no"),"helper checkout dirty")
     hashes={}
     for name in ("stage0.py",*FILES):
@@ -217,6 +239,35 @@ def verify_blob(m,src,p,expected=None):
     return blob
 
 
+def check_jemalloc():
+    # This named dependency is a compile-time macro string from pinned Meson
+    # pkg-config logic. Read/hash the exact ordinary system file, do not load it.
+    p=Path(JEMALLOC_LINK);q=p.resolve(strict=True);st=q.stat()
+    name,size,expected=JEMALLOC_PIN
+    must(str(q)==name and st.st_size==size and stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode&0o022,
+         "run209 named jemalloc dependency identity changed")
+    with q.open("rb") as f: elf=f.read(20)
+    must(elf[:6]==bytes.fromhex("7f454c460201") and int.from_bytes(elf[18:20],"little")==62,
+         "named library is not expected x86-64 ELF")
+    must(digest(q)==expected,"run209 named jemalloc dependency bytes changed")
+    return {"path":name,"bytes":size,"sha256":expected}
+
+
+def auth_macro_rows(build,expected_sha):
+    p=build/"compile_commands.json"
+    must(digest(p)==expected_sha,"run209 pinned compile database changed")
+    count=0
+    for row in read_json(p):
+        a=tuple(row["arguments"]) if "arguments" in row else tuple(shlex.split(row["command"],posix=True))
+        if "-o" not in a: continue
+        out=Path(a[a.index("-o")+1]);out=(out if out.is_absolute() else Path(row["directory"])/out).resolve(strict=False)
+        if not out.is_relative_to(build/"libnoctalia_auth_ui.a.p"): continue
+        must(a.count(JEMALLOC_MACRO)==1 and a.count(JEMALLOC_USE)==1,"run209 exact auth macro row changed")
+        count+=1
+    must(count==12,"run209 exact auth macro row count changed")
+    return count
+
+
 def graph_report(m,scratch):
     execution_env=enforce_clean_environment()
     # Before any git/Ninja/timeout/Meson invocation require ordinary local tools.
@@ -230,7 +281,7 @@ def graph_report(m,scratch):
     m.capacity(root.parent)
     m.source_state(src)
     for tree in (src,m.BASE_SOURCE):
-        must(not m.git(tree,"status","--porcelain","--untracked-files=no","--","protocol"),"shared protocol tracked inputs dirty")
+        must(not m.git(tree,"status","--porcelain","--untracked-files=no","--","protocol","motion"),"shared protocol tracked inputs dirty")
     current_alias=m.aliases(src)
     must(current_alias==m.aliases(m.BASE_SOURCE) and
          canonical_json(current_alias)==canonical_json(read_json(safe_file(meta/"aliases.json",meta))),
@@ -243,6 +294,17 @@ def graph_report(m,scratch):
         alias=src/"shell/subprojects/libdesk-ui/protocols"/rel
         must(alias.resolve(strict=True)==src/physical,"run200 canonical source alias changed: "+rel)
         verify_blob(m,src,src/physical,expected)
+    # Run209 exact directory symlink and canonical shared motion source.
+    alias=src/"libdesk-ui/src/motion"; alias_rel=alias.relative_to(src).as_posix()
+    must(alias.is_symlink() and alias.resolve(strict=True)==src/"motion" and alias_rel in current_alias and
+         current_alias[alias_rel][0]==MOTION_ALIAS_BLOB and current_alias[alias_rel][2]=="motion",
+         "run209 motion alias changed")
+    motion=(alias/"desk_motion.cpp").resolve(strict=True)
+    must(motion==src/MOTION_CPP,"run209 canonical motion source changed")
+    verify_blob(m,src,motion,MOTION_BLOB);must(digest(motion)==MOTION_SHA256,"run209 motion source bytes changed")
+    jemalloc=check_jemalloc()
+    auth_counts={"baseline":auth_macro_rows(m.BASE_BUILD,BASE_COMPILE_SHA256),
+                 "candidate":auth_macro_rows(b,CAND_COMPILE_SHA256)}
     receipt=read_json(safe_file(meta/"receipt.json",meta))
     must(receipt["status"]=="STAGE0_CONFIG_DRY_ONLY_OK" and receipt["candidate"]==CAND and
          receipt["harness"]==STAGE0_HEAD and receipt["baseline"]==BASE and receipt["scratch"]==str(root),
@@ -292,6 +354,8 @@ def graph_report(m,scratch):
     archive_members={}; external_paths=set(); custom=[]; errors=[]
     input_hashes={}; tool_hashes={}; source_hashes={}
     wrapper_counts=collections.Counter()
+    jemalloc_rows=set()
+    external_paths.add(jemalloc["path"])
     for name,(canonical,size,expected) in PINNED_COMPILER_TOOLS.items():
         p=Path("/usr/bin")/name; q=p.resolve(strict=True); st=q.stat()
         must(str(q)==canonical and st.st_size==size and stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode&0o022 and os.access(q,os.X_OK),
@@ -417,13 +481,22 @@ def graph_report(m,scratch):
             must(candidate.is_file(),"source compile input is not an existing file")
             if not any(candidate.is_relative_to(src/d) for d in m.SOURCE_DIRS):
                 rel=candidate.relative_to(src).as_posix()
-                expected=SHARED_PROTOCOL_CPP.get(rel)
-                must(expected is not None,"compile input outside exact known source/alias scope")
-                owner="libdesk-system" if candidate.name=="ipc_channel.cpp" else "libdesk-ui"
-                alias=src/owner/"protocols"/candidate.name
-                must(alias.is_symlink() and alias.resolve(strict=True)==candidate and alias.relative_to(src).as_posix() in current_alias,
-                     "canonical shared protocol translation unit not verified tracked alias")
-                verify_blob(m,src,candidate,expected);source_hashes[str(candidate)]=expected
+                if rel==MOTION_CPP:
+                    alias=src/"libdesk-ui/src/motion"
+                    must(alias.relative_to(src).as_posix() in current_alias and
+                         current_alias[alias.relative_to(src).as_posix()][0]==MOTION_ALIAS_BLOB and
+                         (alias/"desk_motion.cpp").resolve(strict=True)==candidate,
+                         "run209 exact motion translation unit alias not verified")
+                    verify_blob(m,src,candidate,MOTION_BLOB);must(digest(candidate)==MOTION_SHA256,"motion bytes changed")
+                    source_hashes[str(candidate)]=MOTION_BLOB
+                else:
+                    expected=SHARED_PROTOCOL_CPP.get(rel)
+                    must(expected is not None,"compile input outside exact known source/alias scope")
+                    owner="libdesk-system" if candidate.name=="ipc_channel.cpp" else "libdesk-ui"
+                    alias=src/owner/"protocols"/candidate.name
+                    must(alias.is_symlink() and alias.resolve(strict=True)==candidate and alias.relative_to(src).as_posix() in current_alias,
+                         "canonical shared protocol translation unit not verified tracked alias")
+                    verify_blob(m,src,candidate,expected);source_hashes[str(candidate)]=expected
             ordinary_sources.add(str(candidate))
         else: raise RuntimeError("compile input outside exact source and own build")
         must(str(output) not in ordinary_outputs,"duplicate compiler output")
@@ -442,8 +515,16 @@ def graph_report(m,scratch):
             elif v.startswith("-isystem") and v!="-isystem": read_path(v[len("-isystem"):],predicted=True)
             elif v.startswith("/") and i>0: read_path(v,predicted=True)
             elif v.startswith("-D") and '="/' in v:
-                p=to_path(v.split('="',1)[1].rstrip('"'))
-                must(p.is_relative_to(root),"absolute preprocessor path outside approved scratch")
+                if v==JEMALLOC_MACRO:
+                    # Only this exact string on the 12 auth UI compile rows,
+                    # matched in both locked baseline/candidate compile DBs.
+                    must(output.is_relative_to(b/"libnoctalia_auth_ui.a.p") and
+                         a.count(JEMALLOC_MACRO)==1 and a.count(JEMALLOC_USE)==1,
+                         "unexpected named jemalloc macro outside exact auth compile rows")
+                    jemalloc_rows.add(str(output))
+                else:
+                    p=to_path(v.split('="',1)[1].rstrip('"'))
+                    must(p.is_relative_to(root),"absolute preprocessor path outside approved scratch")
         return "compile"
 
     for no,line in enumerate(lines,1):
@@ -535,6 +616,8 @@ def graph_report(m,scratch):
         errors.append({"reason":"archive members do not uniquely and exactly equal all 323 Stage A compilation outputs"})
     if counts["compile"]!=sum(EXPECTED_MEMBER_COUNTS.values()) or sum(counts.values())!=EXPECTED_COUNT:
         errors.append({"reason":"Stage A classified compile or command counts differ from exact graph"})
+    if len(jemalloc_rows)!=auth_counts["candidate"] or not jemalloc_rows<=ordinary_outputs:
+        errors.append({"reason":"reviewed named jemalloc macro rows differ from exact 12 auth compilations"})
     if not generated_inputs<=generated_outputs:
         errors.append({"reason":"unknown generated inputs","paths":sorted(generated_inputs-generated_outputs)[:20]})
     if m.baseline_state()!=base_before:
@@ -548,12 +631,13 @@ def graph_report(m,scratch):
               *(meta/f for f in files)):
         controls[str(p)]=digest(p)
     report={"status":"HOLD_STAGE_A_GRAPH" if errors else "REVIEW_READY_NOT_APPROVED",
-            "candidate":CAND,"stage0":STAGE0_HEAD,"v1_helper":V1_HEAD,"v2_helper":V2_HEAD,"helper_head":head,"helper_hashes":helpers,
+            "candidate":CAND,"stage0":STAGE0_HEAD,"v1_helper":V1_HEAD,"v2_helper":V2_HEAD,"v3_helper":V3_HEAD,"helper_head":head,"helper_hashes":helpers,
             "scratch":str(root),"targets":targets,"command_count":len(lines),"counts":dict(counts),
             "commands_sha256":hexdigest(cmd_data),"dry_sha256":hexdigest(dry_data),
             "command_line_hashes_sha256":hexdigest(canonical_json(commands_hashes)),
             "control_hashes":controls,"baseline_hashes":base_before,"tools":tool_hashes,
             "generator_inputs":input_hashes,"generator_blobs":source_hashes,"external_paths":sorted(external_paths),
+            "named_jemalloc_dependency":jemalloc,"auth_macro_rows":auth_counts,"classified_jemalloc_auth_rows":len(jemalloc_rows),
             "ordinary_sources":len(ordinary_sources),"ordinary_outputs":len(ordinary_outputs),"verified_generated_c_inputs":len(generated_inputs),
             "ccache_disabled":os.environ.get("CCACHE_DISABLE")=="1","ccache_configpath":"/dev/null",
             "execution_env_sha256":hexdigest(canonical_json(execution_env)),"ccache_exact_driver_counts":dict(wrapper_counts),
