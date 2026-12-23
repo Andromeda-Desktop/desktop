@@ -10,7 +10,12 @@ export OUT POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 boot_headless 1
 
 with_noctalia '
-  fail() { echo "FAIL: $*" >&2; exit 1; }
+  # What the shell says and what the screen shows, so the job log tells a lost click from a page that did not open.
+  fail() {
+    echo "FAIL: $*" >&2
+    echo "panel $("$NOCTALIA" msg panel-state), rect $("$NOCTALIA" msg panel-rect), words: $(words | tr -s "\n" " " | cut -c 1-300)" >&2
+    exit 1
+  }
   on_page() { [[ $("$NOCTALIA" msg panel-state) == "control-center $1" ]]; }
   sheet_shown() { "$NOCTALIA" msg panel-state | grep -q "^control-center quick"; }
   settle() { stable_grim "$OUT/now.png"; }
@@ -39,6 +44,11 @@ with_noctalia '
     find_word "$1" || fail "\"$1\" left the page"
     click $at
   }
+
+  # A pointer and a keyboard that stay: the seat has them only while a client does, and the shell binds them after they
+  # appear, so a click from a client of its own can come first and be lost.
+  "$POINTER" 1280 720 mod none pause 300000 > /dev/null 2>&1 &
+  poll_for 5 grep -q "pointer: bound" "$OUT/noctalia.log" || fail "the shell did not bind the held pointer"
 
   "$NOCTALIA" msg panel-open control-center quick > /dev/null
   poll_for 5 sheet_shown || fail "the sheet did not open"
