@@ -62,9 +62,9 @@ pointer move "$start_x" "$start_y" mod logo press "$BTN_LEFT" \
 "$ANDROMEDA" settle
 
 windows=$("$ANDROMEDA" windows --json)
-source_x=$(jq -r '.[] | select(.title == "secondary-button-1") | .x' <<< "$windows")
-rightmost_other=$(jq -r '[.[] | select(.title != "secondary-button-1") | .x] | max' <<< "$windows")
-if (( source_x <= rightmost_other )); then
+# The edge drop lands after the last window on show, the third.
+order=$(jq -r 'sort_by(.x) | map(.title | ltrimstr("secondary-button-")) | join(" ")' <<< "$windows")
+if [[ $order != "2 3 1 4" ]]; then
   echo "secondary button interrupted the tiled move instead of leaving it for the initiating release: $windows"
   exit 1
 fi

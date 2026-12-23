@@ -9,6 +9,7 @@
 #include "system/app_identity.h"
 #include "system/default_apps.h"
 #include "system/desktop_entry_launch.h"
+#include "system/launch_files.h"
 #include "util/fuzzy_match.h"
 #include "util/string_utils.h"
 
@@ -393,6 +394,11 @@ std::optional<std::string> AppProvider::openAppId(const LauncherResult& result) 
 
 bool AppProvider::opensWindow(const LauncherResult& result) const {
   return !result.desktopEntryPath.empty() && !openAppId(result).has_value();
+}
+
+void AppProvider::selected(const LauncherResult& result) const {
+  const auto entry = std::ranges::find(m_entries, result.desktopEntryPath, &DesktopEntry::path);
+  launch_files::expect(entry != m_entries.end() && !openAppId(result) ? entry->id : std::string{});
 }
 
 bool AppProvider::activate(const LauncherResult& result) {

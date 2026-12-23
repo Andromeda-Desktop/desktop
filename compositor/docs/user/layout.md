@@ -125,7 +125,7 @@ default_extent_fraction = 0.4
 
 A workspace rule can override both global and output defaults. Reloading these settings affects new columns only.
 
-When focus moves to a hidden column, Andromeda scrolls just far enough to reveal it. Dragged windows show an insertion preview and can be dropped into a new or existing column.
+When focus moves to a hidden column, Andromeda scrolls just far enough to reveal it. Dragged windows show an insertion preview and can be dropped into a new or existing column. A drop at either edge of the screen opens a column beside the window on show there.
 
 During an application drag-and-drop operation, holding the pointer near either edge of the scrolling axis reveals offscreen columns after a short delay. The strip moves faster as the pointer approaches the edge, and stops when the pointer moves away or the drag ends. A window revealed beneath a stationary pointer becomes the active drop target, so the file or other payload can be dropped without extra pointer motion.
 
@@ -282,6 +282,8 @@ An independent floating window does not take focus by default when it opens over
 
 Parented dialogs stay above their parent and normally open centered over its visible area.
 
+A dialog whose parent is on a hidden workspace opens there and marks that workspace urgent; you stay on the workspace you are using. Switching to it focuses the dialog. `default_focused = true` in a [window rule](window-rules.md) brings the dialog up at once instead.
+
 A modal dialog is attached to its parent: one that says so through xdg-dialog-v1, or one another application parented through xdg-foreign, the way a portal file chooser is. It hangs on the parent's frame, centered over it and kept on screen, so it goes wherever the parent goes: another workspace or output, an unplugged output's refuge, the scratchpad, pinned, fullscreen, a scrolled or moved column, a drag, or an overview drop. In the overview it shows over its parent's card instead of on a card of its own.
 
 While it is attached, the dialog holds its parent's input: focusing or clicking the parent focuses the dialog, and the parent is shaded by `[animation.dialogs]` `dim` (see [Animation](animation.md#event-tables)). Actions aimed at the dialog that place a window, such as moving it to a workspace, floating, pinning, or the scratchpad, act on the parent; closing and killing still reach the dialog. A Mod-drag on the dialog drags the parent. Window rules that place a window (`default_workspace`, `default_output`, `default_scratchpad`, `default_pinned`, `default_position`, `default_floating`, and the size and maximize defaults) do not apply to an attached dialog.
@@ -307,7 +309,7 @@ Without a taskbar, `window-restore-minimized` restores the most recently minimiz
 
 ### Maximize and fullscreen
 
-`window-toggle-fullscreen` fills the complete output, ignoring struts and panel exclusive zones. A floating window keeps its normal size and position when moved through a tiled workspace while fullscreen and back to a floating workspace. Leaving fullscreen then restores that original floating box. Entering fullscreen during a resize still restores the requested size afterward.
+`window-toggle-fullscreen` fills the complete output, ignoring struts and panel exclusive zones. A floating window keeps its normal size and position when moved through a tiled workspace while fullscreen and back to a floating workspace. Leaving fullscreen then restores that original floating box. Entering fullscreen during a resize still restores the requested size afterward. A floating window that opened fullscreen has no such box: it leaves fullscreen at its window rule's size, or at two thirds of the usable area, centered.
 
 Visible floating windows above fullscreen require composition on that output. Once fullscreen covers them again, direct scanout can resume if the fullscreen buffer meets the other scanout requirements.
 
@@ -317,6 +319,6 @@ A maximized window stays maximized when you float it and then unfloat it. Pressi
 
 Unmaximizing while floating restores the remembered normal floating size and position. If the window has never floated, its restore size comes from its ordinary tile before maximization.
 
-`window-toggle-maximize-to-edges` removes layout struts, gaps, and borders while leaving panel exclusive zones visible. An enabled title bar stays at the top of that usable area and reserves its height above the content, keeping the restore button reachable. This applies to tiled and floating windows.
+`window-toggle-maximize-to-edges` removes layout struts, gaps, and borders while leaving panel exclusive zones visible. An enabled title bar stays at the top of that usable area and reserves its height above the content, keeping the restore button reachable. This applies to tiled and floating windows. In the dwindle and master layouts, a window that opens beside a tile maximized this way returns that tile to its place.
 
 With `client_maximize = "edges"`, a tiled window's own maximize button (or titlebar double-click) behaves like `window-toggle-maximize-to-edges` instead of `window-toggle-maximize`; floating windows keep the default behavior. The key affects only requests from the application: the `window-toggle-maximize` action still fills the column, so bind `window-toggle-maximize-to-edges` to get the edges from a keybind. Windows without their own maximize control, such as most terminals, never send that request. Unmaximizing runs that toggle in reverse: the edges are left first, and a window whose column is also at full width leaves the column on the next unmaximize. A maximize restored at open under `honor_restored_maximize` lands in the edges too. On a `default_maximize` window the edges sit above the rule's full-width column, so unmaximizing it takes two steps; without a client request the rule opens the column only.
