@@ -57,6 +57,8 @@ resume_command = "notify-send 'Idle' 'Back from idle'"
 
 Locking the session does not count as resumed activity. If monitors are already off when a later lock behavior runs, they stay off until activity resumes or the session unlocks. Behaviors whose timeout does not change keep their existing timers. A waiting behavior switches to `locked_timeout` when locking; a fade already underway finishes on its current schedule. A behavior that has already fired keeps its effect and switches timeout after activity resumes. Unlocking restores normal timeouts.
 
+The built-in screen-off behaviors use `locked_timeout = 30`: a locked session turns the screen off after 30 seconds without input, plus the fade. Behaviors you defined yourself keep their own value.
+
 For a fully custom power action, use the canonical IPC CLI as part of a shell command:
 
 ```toml
