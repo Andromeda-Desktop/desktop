@@ -11,7 +11,7 @@ _file=depth-anything-v2-small-q7.onnx
 source=("$_file::https://github.com/Andromeda-Desktop/desktop/releases/download/depth-model-v$pkgver/$_file"
   "LICENSE::https://www.apache.org/licenses/LICENSE-2.0.txt")
 noextract=("$_file")
-sha256sums=(8da98052a04013d6f272bbc34e779180b6a12cb3b9bd5d4b8fdab1f228af2beb
+sha256sums=(a340f0026adae727b2b11b397c7a29b0573ec8541c4f8698030de3e512790981
   cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30)
 
 package() {
