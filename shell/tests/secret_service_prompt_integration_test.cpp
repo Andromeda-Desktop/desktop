@@ -51,8 +51,11 @@ namespace {
                     return std::tuple{sdbus::Variant{std::string{}}, kSession};
                   }),
               sdbus::registerMethod("ReadAlias").implementedAs([](const std::string&) { return kCollection; }),
-              sdbus::registerMethod("SearchItems").implementedAs([this](const std::map<std::string, std::string>&) {
+              sdbus::registerMethod("SearchItems").implementedAs([this](const std::map<std::string, std::string>& query) {
                 std::scoped_lock lock(m_mutex);
+                if (!m_openItemSchema.empty()) {
+                  return std::tuple{query.at("xdg:schema") == m_openItemSchema ? Paths{kItem} : Paths{}, Paths{}};
+                }
                 return m_locked ? std::tuple{Paths{}, Paths{kItem}} : std::tuple{Paths{kItem}, Paths{}};
               }),
               sdbus::registerMethod("Unlock").implementedAs([this](const Paths& objects) {
@@ -82,7 +85,7 @@ namespace {
       m_item
           ->addVTable(sdbus::registerMethod("GetSecret").implementedAs([this](const sdbus::ObjectPath& session) {
             std::scoped_lock lock(m_mutex);
-            if (m_locked) {
+            if (m_locked && m_openItemSchema.empty()) {
               throw sdbus::Error(sdbus::Error::Name{"org.freedesktop.Secret.Error.IsLocked"}, "locked");
             }
             return Secret{
@@ -118,6 +121,13 @@ namespace {
       m_prompted = 0;
       m_dismissed = 0;
       m_storedAttributes.clear();
+      m_openItemSchema.clear();
+    }
+
+    // The item has this schema and lies in another, open keyring; the default one stays locked.
+    void moveItemToOpenKeyring(std::string schema) {
+      std::scoped_lock lock(m_mutex);
+      m_openItemSchema = std::move(schema);
     }
 
     std::string storedSchema() {
@@ -169,6 +179,7 @@ namespace {
     std::condition_variable m_changed;
     PromptReply m_reply = PromptReply::Accept;
     bool m_locked = true;
+    std::string m_openItemSchema;
     std::map<std::string, std::string> m_storedAttributes;
     std::unique_ptr<sdbus::IConnection> m_connection;
     std::unique_ptr<sdbus::IObject> m_service;
@@ -266,6 +277,20 @@ int main() {
     service.reset(PromptReply::Dismiss);
     security::SecretStore secrets;
     TEST_CHECK(store(secrets) == security::SecretStoreStatus::Cancelled);
+    TEST_CHECK(service.storedSchema().empty());
+  }
+
+  // A secret under its old name in an open keyring is read without asking to unlock the default one.
+  {
+    service.reset(PromptReply::Dismiss);
+    service.moveItemToOpenKeyring(security::oldSecretStoreAttributes(kId).schema);
+    security::SecretStore store;
+    Lookup lookup;
+    (void)startLookup(store, lookup);
+    TEST_CHECK(dispatchUntil(store, lookup.done));
+    TEST_CHECK(lookup.status == security::SecretStoreStatus::Success);
+    TEST_CHECK(lookup.value == kValue);
+    TEST_CHECK(service.prompted() == 0);
     TEST_CHECK(service.storedSchema().empty());
   }
   return 0;
