@@ -1003,6 +1003,23 @@ void SystemMonitorService::touchSampling() {
   start();
 }
 
+void SystemMonitorService::setSystemAsleep(bool asleep) {
+  {
+    std::scoped_lock wakeLock{m_wakeMutex};
+    if (m_systemAsleep == asleep) {
+      return;
+    }
+    m_systemAsleep = asleep;
+    m_wakeGeneration.fetch_add(1, std::memory_order_relaxed);
+  }
+  m_wakeCv.notify_one();
+  start();
+}
+
+bool SystemMonitorService::samplingWanted() const {
+  return !m_systemAsleep && (m_samplingRefs > 0 || std::chrono::steady_clock::now() < m_samplingLeaseEnd);
+}
+
 SystemStats SystemMonitorService::latest() const {
   std::scoped_lock lock{m_statsMutex};
   return m_latest;
@@ -1164,8 +1181,11 @@ std::vector<float> SystemMonitorService::diskHistory(const std::string& path, in
 }
 
 void SystemMonitorService::start() {
-  if (m_running.load()) {
-    return;
+  {
+    std::scoped_lock wakeLock{m_wakeMutex};
+    if (m_running.load() || !samplingWanted()) {
+      return;
+    }
   }
   if (m_thread.joinable()) {
     m_thread.join();
@@ -1531,8 +1551,7 @@ void SystemMonitorService::samplingLoop() {
 
     std::unique_lock wakeLock{m_wakeMutex};
     // A release can land during a sample or while parked on a long metric deadline.
-    const auto wanted = [this]() { return m_samplingRefs > 0 || Clock::now() < m_samplingLeaseEnd; };
-    if (wanted()) {
+    if (samplingWanted()) {
       if (m_samplingRefs == 0) {
         nextWake = std::min(nextWake, m_samplingLeaseEnd);
       }
@@ -1540,11 +1559,15 @@ void SystemMonitorService::samplingLoop() {
         return !m_running.load() || m_wakeGeneration.load() != wakeGeneration;
       });
     }
-    if (!wanted()) {
-      m_running = false;
+    if (!samplingWanted()) {
       wakeLock.unlock();
+      // Closing a driver session can block, and start() joins this thread on the main thread once m_running clears.
       releaseGpuReaders();
-      return;
+      wakeLock.lock();
+      if (!samplingWanted()) {
+        m_running = false;
+        return;
+      }
     }
   }
 }

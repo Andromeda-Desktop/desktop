@@ -1435,6 +1435,9 @@ void Application::onSessionSleep(bool sleeping) {
   // Idle grace overlay must not survive suspend; hide on both edges as a fallback when
   // fade-complete cleanup races with process freeze.
   m_idleGraceOverlay.hide();
+  if (m_systemMonitor != nullptr) {
+    m_systemMonitor->setSystemAsleep(sleeping);
+  }
   if (sleeping) {
     // Sleep-related locks must never offer passwordless unlock: revoke
     // before handling the transition so locks already pending or engaged

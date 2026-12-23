@@ -1571,6 +1571,20 @@ if build_tests
       timeout: test_name == 'render_occlusion' ? 240 : 30)
   endforeach
 
+  fake_nvml = shared_library('nvidia-ml',
+    sources: files('tests/system_monitor_sleep/fake_nvml.cpp'),
+    soversion: '1',
+    build_by_default: false,
+  )
+  fake_nvml_env = environment()
+  fake_nvml_env.prepend('LD_LIBRARY_PATH', meson.current_build_dir())
+  system_monitor_sleep_test_exe = executable('system_monitor_sleep_test',
+    sources: files('tests/system_monitor_sleep_test.cpp'),
+    dependencies: noctalia_core_dep,
+    override_options: ['b_ndebug=false'],
+  )
+  test('system_monitor_sleep', system_monitor_sleep_test_exe, depends: fake_nvml, env: fake_nvml_env, timeout: 30)
+
   askpass_client_test_exe = executable('askpass_client_test',
     sources: files('tests/askpass_client_test.cpp'),
     dependencies: noctalia_core_dep,

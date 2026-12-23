@@ -83,6 +83,9 @@ public:
   void releaseSampling();
   // Keeps sampling for 10 s, for readers with no lifetime to tie a reference to.
   void touchSampling();
+  // While the system sleeps nothing is sampled and no GPU driver session is open: user processes still run while the
+  // NVIDIA driver saves and restores its state (PM_SUSPEND_PREPARE, PM_POST_SUSPEND).
+  void setSystemAsleep(bool asleep);
   [[nodiscard]] SystemStats latest() const;
   [[nodiscard]] std::vector<SystemStats> history(int windowSize = kHistorySize) const;
   [[nodiscard]] std::chrono::steady_clock::duration historySampleInterval() const noexcept;
@@ -144,6 +147,8 @@ private:
   void start();
   void stop();
   void samplingLoop();
+  // Call with m_wakeMutex held.
+  [[nodiscard]] bool samplingWanted() const;
   void logDetectedSources();
   void releaseGpuReaders();
 
@@ -181,6 +186,7 @@ private:
   std::atomic<bool> m_running{false};
   int m_samplingRefs = 0;                                   // guarded by m_wakeMutex
   std::chrono::steady_clock::time_point m_samplingLeaseEnd; // guarded by m_wakeMutex
+  bool m_systemAsleep = false;                              // guarded by m_wakeMutex
   std::atomic<int> m_cpuTempRefs{0};
   std::atomic<int> m_cpuCoreRefs{0};
   std::atomic<int> m_gpuTempRefs{0};
