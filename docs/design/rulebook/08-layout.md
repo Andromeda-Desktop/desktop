@@ -1,8 +1,9 @@
 ## 8. Layout and composition
 
 - **Bar:** islands 32 high at the chrome gap (8) from the screen edge. Windows start at 8 + 32 + 8 = 48 from that edge.
-- **Islands:** left (app + workspaces), center (rest pill, morphs), right (status + clock). Each island is its own
-  glass capsule; no full-width bar.
+- **Islands:** left two (launcher + workspaces, then the app), center (rest pill, morphs), right (status). Each island
+  is its own glass capsule; no full-width bar. The app's island alone changes with the app and ends at 200; a longer
+  name is cut and its tooltip gives it whole (user, 2026-12-23).
 - **Sheets under islands:** 8 below the island, aligned to the island's outer edge (right sheet: right edges equal).
 - **Dock:** 8 from the bottom edge, centred. Windows end 8 above it when it is not set to hide.
 - **Tiling:** 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the

@@ -1440,6 +1440,7 @@ if build_tests
     'files_provider',
     'layout_measure_reuse',
     'location_service',
+    'island_dot_window',
     'live_motion',
     'pam_authenticator',
     'polkit_helper_turn',
