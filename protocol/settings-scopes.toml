@@ -12,6 +12,10 @@
 [version]
 compositor = 1
 
+# An <part>/action value starts a program when one of these is among its words.
+[action]
+program = ["exec", "spawn"]
+
 [compositor]
 "look" = [
   "animation.beziers.<name>",
