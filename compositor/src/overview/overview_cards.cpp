@@ -175,7 +175,14 @@ namespace andromeda {
     // passive buffer mirrors, then re-derive their overview crop and scale.
     syncCardSurfaces(card);
     self->layoutCard(*card, self->liveTargetView());
-    card->owner->output->requestFrame();
+    // A card the layout hides (a desktop beyond the deck's cards in view, a faded-out window) draws nothing to update.
+    if (card->tree->node.enabled) {
+      card->owner->output->requestFrame();
+      // A commit that only asks for a frame callback damages nothing, so the card's bake has to be told.
+      if (card->frameOutput != nullptr && !wl_list_empty(&entry->surface->current.frame_callback_list)) {
+        Output::requestFrameOn(card->frameOutput);
+      }
+    }
   }
 
   void Overview::onCardSurfaceDestroy(CardSurface* entry, void* /*data*/) {
@@ -194,10 +201,13 @@ namespace andromeda {
   void Overview::onCardBufferOutputSample(CardSurface* entry, void* data) {
     auto* event = static_cast<wlr_scene_output_sample_event*>(data);
     wlr_output* output = event->output->output;
-    if (event->direct_scanout) {
-      wlr_presentation_surface_scanned_out_on_output(entry->surface, output);
-    } else {
-      wlr_presentation_surface_textured_on_output(entry->surface, output);
+    // A baker is no output the client can be presented on.
+    if (output != entry->card->frameOutput) {
+      if (event->direct_scanout) {
+        wlr_presentation_surface_scanned_out_on_output(entry->surface, output);
+      } else {
+        wlr_presentation_surface_textured_on_output(entry->surface, output);
+      }
     }
     if (wlr_linux_drm_syncobj_surface_v1_state* sync = wlr_linux_drm_syncobj_v1_get_surface_state(entry->surface);
         sync != nullptr && event->release_timeline != nullptr) {
@@ -210,8 +220,12 @@ namespace andromeda {
   // A thumbnail redraws at half its output's frame rate, and cards of the two phases on alternate frames: a client's new
   // buffer (a full-size shm upload for a scrolling terminal) then costs one card's upload per frame, not every card's.
   void Overview::onCardBufferFrameDone(CardSurface* entry, void* data) {
+    if (entry->card->deckGated) {
+      return;
+    }
     auto* event = static_cast<wlr_scene_frame_done_event*>(data);
-    wlr_output* output = entry->card->owner->output->wlr();
+    const bool baked = entry->card->frameOutput != nullptr;
+    wlr_output* output = baked ? entry->card->frameOutput : entry->card->owner->output->wlr();
     if (event->output->output != output) {
       return;
     }
@@ -264,6 +278,8 @@ namespace andromeda {
     if (card->tree == nullptr) {
       return nullptr;
     }
+    // Hidden until the layout places it: shown at the tree's origin it would damage a window-sized rect there.
+    wlr_scene_node_set_enabled(&card->tree->node, false);
     card->surfaceTree = wlr_scene_tree_create(card->tree);
     if (card->surfaceTree == nullptr) {
       wlr_scene_node_destroy(&card->tree->node);
@@ -292,12 +308,30 @@ namespace andromeda {
       return;
     }
 
-    wlr_scene_tree* snapshot = wlr_scene_tree_create(m_tree);
+    // A Deck card's desktop is drawn by its bake, so its snapshot lives in the bake's tree, in the card's own
+    // coordinates: it fades there, and damages only that card.
+    DeckSlot* slot = nullptr;
+    if (card.frameOutput != nullptr) {
+      for (const auto& candidate : card.owner->deck) {
+        if (candidate->tree == card.tree->node.parent) {
+          slot = candidate.get();
+          break;
+        }
+      }
+      if (slot == nullptr) {
+        return;
+      }
+    }
+    wlr_scene_tree* snapshot = wlr_scene_tree_create(slot != nullptr ? slot->tree : m_tree);
     if (snapshot == nullptr) {
       return;
     }
     wlr_box outputBox{};
-    wlr_output_layout_get_box(m_server->outputLayout(), card.owner->output->wlr(), &outputBox);
+    if (slot != nullptr) {
+      outputBox = {0, 0, slot->region.width, slot->region.height};
+    } else {
+      wlr_output_layout_get_box(m_server->outputLayout(), card.owner->output->wlr(), &outputBox);
+    }
     if (outputBox.width > 0 && outputBox.height > 0) {
       wlr_scene_tree_set_clip(snapshot, &outputBox);
     }
@@ -382,7 +416,12 @@ namespace andromeda {
     // The frozen card owns its captured geometry and windows_out lifecycle. Retain an interrupted windows_in effect,
     // but do not carry the live card's windows_move effect into the close snapshot.
     wlr_scene_node_set_animation(&snapshot->node, static_cast<unsigned>(AnimationEvent::WindowsMove), nullptr, nullptr);
-    (void)m_server->animateCloseSnapshot(card.owner->output, snapshot, snapshot, std::move(borders), {});
+    const CloseSnapshotId id =
+        m_server->animateCloseSnapshot(card.owner->output, snapshot, snapshot, std::move(borders), {});
+    if (slot != nullptr && id != kInvalidCloseSnapshot) {
+      std::erase_if(slot->closing, [this](CloseSnapshotId each) { return !m_server->closeSnapshotAlive(each); });
+      slot->closing.push_back(id);
+    }
     card.owner->output->requestFrame();
   }
 
@@ -480,17 +519,25 @@ namespace andromeda {
     return nullptr;
   }
 
+  bool Overview::inDeckCard(const View* view) const {
+    return std::ranges::any_of(m_outputs, [view](const auto& state) {
+      return std::ranges::any_of(state->cards, [view](const auto& card) { return card->view == view && card->inDeck; });
+    });
+  }
+
   bool Overview::presentsLive(const View* view) const {
     if (!m_active || view->presentationSuppressed()) {
       return false;
     }
     // Only a sampled buffer passes frame callbacks on, so a card past the edge or fully covered shows nothing.
+    // The Deck shows a window through its desktop's stored picture, made once the desktop is in reach.
     const auto drawn = [](const auto& entry) {
       return entry->buffer != nullptr && entry->buffer->primary_output != nullptr;
     };
     return std::ranges::any_of(m_outputs, [&](const auto& state) {
+      const bool deck = state->placedStyle == ov::Style::Deck;
       return std::ranges::any_of(state->cards, [&](const auto& card) {
-        return card->view == view && std::ranges::any_of(card->surfaces, drawn);
+        return card->view == view && (deck ? !card->deckGated : std::ranges::any_of(card->surfaces, drawn));
       });
     });
   }

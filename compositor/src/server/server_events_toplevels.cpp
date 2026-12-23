@@ -720,8 +720,15 @@ namespace andromeda {
     watch->destroy.notify = onActivationTokenDestroy;
     wl_signal_add(&token->events.destroy, &watch->destroy);
     token->data = watch;
-    if (watch->inputBacked && token->app_id != nullptr && *token->app_id != '\0') {
-      watch->openTarget = token->app_id;
+    if (watch->inputBacked) {
+      const std::string_view target = token->app_id != nullptr ? token->app_id : "";
+      const View* source = token->surface != nullptr ? viewForSurface(*this, token->surface) : nullptr;
+      // Some toolkits put the requesting app's own id in the token: that names no target either.
+      if (target.empty() || (source != nullptr && source->appId() != nullptr && source->appId() == target)) {
+        watch->opensUnknown = true;
+      } else {
+        watch->openTarget = target;
+      }
       if (m_qos != nullptr) {
         m_qos->schedule();
       }
@@ -961,7 +968,7 @@ namespace andromeda {
     WorkspaceGroup* group = workspace != nullptr ? workspace->group() : nullptr;
     Server* server = watch->server;
     const std::string tokenName = watch->tokenName;
-    const bool opened = !watch->openTarget.empty();
+    const bool opened = watch->opensUnknown || !watch->openTarget.empty();
     if (const auto reply = watch->documentReply.lock(); reply && server != nullptr) {
       reply->publish(false, server->sessionActivityTicket());
     }

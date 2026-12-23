@@ -283,6 +283,9 @@ namespace andromeda {
       m_sessionLock->outputsChanged();
     }
     updateOutputManagerConfig();
+    if (!m_stopping) {
+      m_focus.refocusAfterUnplug();
+    }
     // Scratchpad and pinned views rehome without going through setWorkspace.
     refreshSurfaceScales();
     scheduleDisplayLayoutRestore();
@@ -1141,7 +1144,7 @@ namespace andromeda {
       refreshSurfaceScales();
     }
     if (restored > 0 || workspaceSelectionRestored) {
-      refocus();
+      m_focus.refocusAfterReplug();
     }
 
     // Refocus can reveal another scrolling lane. Reapply the snapshot anchor

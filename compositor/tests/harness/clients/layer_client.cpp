@@ -8,8 +8,10 @@
 // child-move LABEL X Y, margins LABEL TOP RIGHT BOTTOM LEFT, popup LABEL X, popup-fade LABEL SERIAL CURVE, and
 // dsk-launch-from LABEL X Y W H. Each
 // prints done after its frame callbacks arrive.
+// LAYER_IMAGE names a raw width x height BGRA file (magick ... bgra:file) that replaces the fill of every buffer.
 // LAYER_NAMESPACE sets the layer surface namespace. `token-on-click` behaves like the shell dock: each left press
-// requests an xdg-activation token with that press serial and no surface, and prints `token NAME`.
+// requests an xdg-activation token with that press serial and no surface, and prints `token NAME`. TOKEN_APP_ID is the
+// app id that token names.
 
 #include <wayland-client.h>
 
@@ -218,6 +220,14 @@ namespace {
       return buffer;
     }
     std::fill_n(static_cast<uint32_t*>(buffer.pixels), buffer.size / sizeof(uint32_t), state.fillColor);
+    if (const char* path = std::getenv("LAYER_IMAGE"); path != nullptr) {
+      if (FILE* file = std::fopen(path, "rb")) {
+        if (std::fread(buffer.pixels, 1, buffer.size, file) != buffer.size) {
+          std::println(stderr, "layer-client: LAYER_IMAGE '{}' is not a {}x{} bgra file", path, width, height);
+        }
+        std::fclose(file);
+      }
+    }
     wl_shm_pool* pool = wl_shm_create_pool(state.shm, fd, static_cast<int>(buffer.size));
     buffer.resource = wl_shm_pool_create_buffer(pool, 0, width, height, stride, WL_SHM_FORMAT_ARGB8888);
     wl_shm_pool_destroy(pool);
@@ -833,6 +843,9 @@ namespace {
       xdg_activation_token_v1* token = xdg_activation_v1_get_activation_token(state.activation);
       xdg_activation_token_v1_add_listener(token, &kTokenListener, nullptr);
       xdg_activation_token_v1_set_serial(token, serial, state.seat);
+      if (const char* target = std::getenv("TOKEN_APP_ID"); target != nullptr) {
+        xdg_activation_token_v1_set_app_id(token, target);
+      }
       xdg_activation_token_v1_commit(token);
     }
     if (state.popupOnClick

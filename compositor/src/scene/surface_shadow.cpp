@@ -179,15 +179,19 @@ namespace andromeda {
     setAlpha(m_alpha);
   }
 
+  std::array<float, 4> schemeShadowColor(ShadowOpacity opacity, std::optional<float> backdrop) {
+    const bool light = config().appearance.scheme == ColorScheme::Light;
+    const std::uint32_t rgba = light ? Tokens::schemeLight.shadow : Tokens::schemeDark.shadow;
+    const auto channel = [rgba](int shift) { return static_cast<float>((rgba >> shift) & 0xFFU) / 255.0F; };
+    const float scaled = backdrop ? std::lerp(opacity.dark, opacity.light, *backdrop) : (light ? opacity.light : opacity.dark);
+    return {channel(24), channel(16), channel(8), channel(0) * scaled};
+  }
+
   std::array<float, 4> SurfaceShadow::baseColor(ShadowOpacity opacity) const {
     if (!m_style.has_value()) {
       return config().colors.shadow;
     }
-    const bool light = config().appearance.scheme == ColorScheme::Light;
-    const std::uint32_t rgba = light ? Tokens::schemeLight.shadow : Tokens::schemeDark.shadow;
-    const auto channel = [rgba](int shift) { return static_cast<float>((rgba >> shift) & 0xFFU) / 255.0F; };
-    const float scaled = m_backdrop ? std::lerp(opacity.dark, opacity.light, *m_backdrop) : (light ? opacity.light : opacity.dark);
-    return {channel(24), channel(16), channel(8), channel(0) * scaled};
+    return schemeShadowColor(opacity, m_backdrop);
   }
 
   void SurfaceShadow::reset() {

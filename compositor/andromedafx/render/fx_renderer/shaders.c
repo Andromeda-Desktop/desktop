@@ -20,6 +20,8 @@
 #include "blur2_frag_src.h"
 #include "border_frag_src.h"
 #include "box_shadow_frag_src.h"
+#include "box_shadow_persp_frag_src.h"
+#include "common_persp_vert_src.h"
 #include "common_vert_src.h"
 #include "corner_alpha_frag_src.h"
 #include "glass_frag_src.h"
@@ -29,6 +31,7 @@
 #include "quad_grad_frag_src.h"
 #include "quad_grad_round_frag_src.h"
 #include "quad_round_frag_src.h"
+#include "shadow_integral_frag_src.h"
 #include "tex_frag_src.h"
 
 GLuint compile_shader(GLuint type, const GLchar* src) {
@@ -87,12 +90,12 @@ static uint64_t fnv1a(uint64_t h, const char* s) {
   return (h ^ 0xff) * 0x100000001b3ULL;
 }
 
-static bool program_cache_path(const GLchar* frag_src, char* path, size_t size) {
+static bool program_cache_path(const GLchar* vert_src, const GLchar* frag_src, char* path, size_t size) {
   if (!program_cache.load) {
     return false;
   }
   uint64_t h = 0xcbf29ce484222325ULL;
-  h = fnv1a(h, common_vert_src);
+  h = fnv1a(h, vert_src);
   h = fnv1a(h, frag_src);
   h = fnv1a(h, (const char*)glGetString(GL_RENDERER));
   h = fnv1a(h, (const char*)glGetString(GL_VERSION));
@@ -194,9 +197,9 @@ static void program_settle(_Atomic(enum program_state)* state, bool linked) {
   pthread_mutex_unlock(&settle_lock);
 }
 
-GLuint link_program(const GLchar* frag_src) {
+static GLuint link_program_with_vert(const GLchar* vert_src, const GLchar* frag_src) {
   char cache_path[PATH_MAX];
-  bool cached = program_cache_path(frag_src, cache_path, sizeof(cache_path));
+  bool cached = program_cache_path(vert_src, frag_src, cache_path, sizeof(cache_path));
   if (cached) {
     GLuint prog = program_cache_load(cache_path);
     if (prog) {
@@ -204,7 +207,7 @@ GLuint link_program(const GLchar* frag_src) {
     }
   }
 
-  GLuint vert = compile_shader(GL_VERTEX_SHADER, common_vert_src);
+  GLuint vert = compile_shader(GL_VERTEX_SHADER, vert_src);
   if (!vert) {
     goto error;
   }
@@ -243,6 +246,8 @@ GLuint link_program(const GLchar* frag_src) {
 error:
   return 0;
 }
+
+GLuint link_program(const GLchar* frag_src) { return link_program_with_vert(common_vert_src, frag_src); }
 
 bool check_gl_ext(const char* exts, const char* ext) {
   size_t extlen = strlen(ext);
@@ -444,23 +449,32 @@ static const char kFlaresDefine[] = "#define CORNER_FLARES\n";
 
 // `flares`: corners may be negative (concave flares, corner_alpha.frag CORNER_FLARES).
 static bool link_tex_program(
-    struct tex_shader* shader, enum fx_tex_shader_source source, bool effects, bool sample_clamp, bool flares
+    struct tex_shader* shader, enum fx_tex_shader_source source, bool effects, bool sample_clamp, bool flares,
+    enum fx_tex_perspective perspective
 ) {
+  const bool projected = perspective != FX_TEX_FLAT;
+  const bool card = perspective == FX_TEX_PERSPECTIVE_CARD;
+  if (projected) {
+    effects = false;
+    flares = false;
+  }
   GLchar frag_src_part[sizeof(tex_frag_src)];
   GLchar frag_src[sizeof(frag_src_part) + sizeof(kFlaresDefine) + sizeof(corner_alpha_frag_src) + 3];
-  snprintf(frag_src_part, sizeof(frag_src_part), tex_frag_src, source, effects, sample_clamp);
+  // The body of a card is a plain texture: only its vertices are projected.
+  snprintf(frag_src_part, sizeof(frag_src_part), tex_frag_src, source, effects, sample_clamp, card);
   snprintf(
       frag_src, sizeof(frag_src), "%s\n%s%s\n", frag_src_part, effects && flares ? kFlaresDefine : "",
-      effects ? corner_alpha_frag_src : ""
+      (effects || card) ? corner_alpha_frag_src : ""
   );
 
   GLuint prog;
-  shader->program = prog = link_program(frag_src);
+  shader->program = prog = link_program_with_vert(projected ? common_persp_vert_src : common_vert_src, frag_src);
   if (!shader->program) {
     return false;
   }
 
-  shader->proj = glGetUniformLocation(prog, "proj");
+  shader->proj = projected ? -1 : glGetUniformLocation(prog, "proj");
+  shader->mvp = projected ? glGetUniformLocation(prog, "mvp") : -1;
   shader->tex = glGetUniformLocation(prog, "tex");
   shader->alpha = glGetUniformLocation(prog, "alpha");
   shader->source_tf = glGetUniformLocation(prog, "source_tf");
@@ -477,6 +491,21 @@ static bool link_tex_program(
 
   shader->discard_transparent = glGetUniformLocation(prog, "discard_transparent");
   shader->sample_bounds = sample_clamp ? glGetUniformLocation(prog, "sample_bounds") : -1;
+
+  if (card) {
+    shader->persp.card_size = glGetUniformLocation(prog, "card_size");
+    shader->persp.radius.top_left = glGetUniformLocation(prog, "radius_top_left");
+    shader->persp.radius.top_right = glGetUniformLocation(prog, "radius_top_right");
+    shader->persp.radius.bottom_left = glGetUniformLocation(prog, "radius_bottom_left");
+    shader->persp.radius.bottom_right = glGetUniformLocation(prog, "radius_bottom_right");
+    shader->persp.border_width = glGetUniformLocation(prog, "border_width");
+    shader->persp.border_color = glGetUniformLocation(prog, "border_color");
+    shader->persp.halo_width = glGetUniformLocation(prog, "halo_width");
+    shader->persp.halo_color = glGetUniformLocation(prog, "halo_color");
+    shader->persp.hairline_width = glGetUniformLocation(prog, "hairline_width");
+    shader->persp.hairline_color = glGetUniformLocation(prog, "hairline_color");
+    return true;
+  }
 
   if (!effects) {
     return true;
@@ -538,8 +567,10 @@ bool link_output_program(struct output_shader* shader) {
 }
 
 bool link_box_shadow_program(struct box_shadow_shader* shader) {
-  GLchar shadow_src[sizeof(box_shadow_frag_src) + sizeof(corner_alpha_frag_src) + 1];
-  snprintf(shadow_src, sizeof(shadow_src), "%s\n%s", box_shadow_frag_src, corner_alpha_frag_src);
+  GLchar shadow_src[sizeof(shadow_integral_frag_src) + sizeof(box_shadow_frag_src) + sizeof(corner_alpha_frag_src) + 2];
+  snprintf(
+      shadow_src, sizeof(shadow_src), "%s\n%s\n%s", shadow_integral_frag_src, box_shadow_frag_src, corner_alpha_frag_src
+  );
 
   GLuint prog;
   shader->program = prog = link_program(shadow_src);
@@ -552,6 +583,7 @@ bool link_box_shadow_program(struct box_shadow_shader* shader) {
   shader->position = glGetUniformLocation(prog, "position");
   shader->size = glGetUniformLocation(prog, "size");
   shader->blur_sigma = glGetUniformLocation(prog, "blur_sigma");
+  shader->inset = glGetUniformLocation(prog, "inset");
   shader->corner_radius = glGetUniformLocation(prog, "corner_radius");
   shader->clip_position = glGetUniformLocation(prog, "clip_position");
   shader->clip_size = glGetUniformLocation(prog, "clip_size");
@@ -560,6 +592,31 @@ bool link_box_shadow_program(struct box_shadow_shader* shader) {
   shader->clip_radius.bottom_left = glGetUniformLocation(prog, "clip_radius_bottom_left");
   shader->clip_radius.bottom_right = glGetUniformLocation(prog, "clip_radius_bottom_right");
 
+  return true;
+}
+
+bool link_box_shadow_persp_program(struct box_shadow_persp_shader* shader) {
+  GLchar frag_src[sizeof(shadow_integral_frag_src) + sizeof(box_shadow_persp_frag_src) + 1];
+  snprintf(frag_src, sizeof(frag_src), "%s\n%s", shadow_integral_frag_src, box_shadow_persp_frag_src);
+
+  GLuint prog;
+  shader->program = prog = link_program_with_vert(common_persp_vert_src, frag_src);
+  if (!shader->program) {
+    return false;
+  }
+  shader->mvp = glGetUniformLocation(prog, "mvp");
+  shader->color = glGetUniformLocation(prog, "color");
+  shader->pos_attrib = glGetAttribLocation(prog, "pos");
+  shader->card_size = glGetUniformLocation(prog, "card_size");
+  shader->shadow_offset = glGetUniformLocation(prog, "shadow_offset");
+  shader->blur_sigma = glGetUniformLocation(prog, "blur_sigma");
+  shader->corner_radius = glGetUniformLocation(prog, "corner_radius");
+  shader->shadow_mask = glGetUniformLocation(prog, "shadow_mask");
+  shader->mask_scale = glGetUniformLocation(prog, "mask_scale");
+  shader->slice_half = glGetUniformLocation(prog, "slice_half");
+  shader->mask_reach = glGetUniformLocation(prog, "mask_reach");
+  shader->mask_extent = glGetUniformLocation(prog, "mask_extent");
+  shader->mask_buffer = glGetUniformLocation(prog, "mask_buffer");
   return true;
 }
 
@@ -751,10 +808,10 @@ bool ensure_glass_program(struct glass_shader* shader) {
 bool ensure_tex_program(struct tex_shader* shader) {
   struct tex_shader_variant* v = &shader->variant;
   if (program_claim(&v->state)) {
-    const bool linked = link_tex_program(shader, v->source, v->effects, v->sample_clamp, v->flares);
+    const bool linked = link_tex_program(shader, v->source, v->effects, v->sample_clamp, v->flares, v->perspective);
     if (!linked) {
-      wlr_log(WLR_ERROR, "Could not link tex shader (source %d effects %d clamp %d flares %d)", v->source, v->effects,
-          v->sample_clamp, v->flares);
+      wlr_log(WLR_ERROR, "Could not link tex shader (source %d effects %d clamp %d flares %d persp %d)", v->source,
+          v->effects, v->sample_clamp, v->flares, v->perspective);
     }
     program_settle(&v->state, linked);
   }

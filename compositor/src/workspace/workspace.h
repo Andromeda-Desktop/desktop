@@ -407,6 +407,8 @@ namespace andromeda {
         wlr_box to{};
         float direction = 1.0F;
         MotionAnchor anchor{};
+        // Opened in this motion, so its content rides on the edge it came in by.
+        bool slidingIn = false;
         double stripFrom = 0.0; // `from` along the strip, at scroll 0
       };
       // windows_move drives position and windows_resize size; the motion runs until both have settled. A timeline
