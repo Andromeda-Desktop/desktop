@@ -872,6 +872,7 @@ AuthDimSlots AuthColumn::dimSlots(float scale) const {
       .scale = std::max(0.1F, scale),
       .glassClock = m_clockGlassDrawn,
       .greeting = !m_state.greetingText.empty(),
+      .restHint = !m_state.hint.empty(),
       .ownerMessage = !m_state.ownerMessage.empty(),
       .reasonCard = !m_state.reasonTitle.empty(),
       .status = !st.batteryGlyph.empty() || !st.batteryText.empty() || !st.networkGlyph.empty()

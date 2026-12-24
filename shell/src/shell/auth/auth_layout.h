@@ -103,7 +103,7 @@ struct AuthDimSlots {
   // The clock's digits are drawn as glass: they need no dim, and the date takes the glass's ink.
   bool glassClock = false;
   bool greeting = false;
-  // The hint line holds text at rest (an unlock method's, or the greeter's session line). Unlocked it always counts.
+  // The hint line counts at rest: it holds text, or an unlock method's hint can show there. Unlocked it always counts.
   bool restHint = false;
   bool ownerMessage = false;
   // The reason card above the account.

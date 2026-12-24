@@ -2041,7 +2041,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   andromeda.column.layout(renderer, place, sw, scale);
   m_clockGlass.sync(m_connection, *this, renderer, andromeda.column, clockBackdrop(sw, sh));
   AuthDimSlots dimSlots = andromeda.column.dimSlots(scale);
-  dimSlots.restHint = m_authExtras.face || m_authExtras.fingerprint;
+  dimSlots.restHint = dimSlots.restHint || m_authExtras.face || m_authExtras.fingerprint;
   dimSlots.callCard = call.deviceId.empty() ? 0.0F : LockCallCard::kBlockHeight - Tokens::spaceP32;
   dimSlots.anywhere = m_widgetLayer->visible() && !m_widgetLayer->children().empty();
   updateBackdropDim(place, dimSlots, sw, sh);
@@ -2897,12 +2897,33 @@ LumaGrid LockSurface::wallpaperLuma(float sw, float sh) const {
 void LockSurface::updateBackdropDim(const AuthPlacement& place, AuthDimSlots slots, float sw, float sh) {
   const float dim = std::min(m_tintIntensity, 0.6F);
   const LumaGrid sharp = wallpaperLuma(sw, sh);
-  m_restDim = authBackdropDim(dim, place, slots, sharp, sw, sh);
+  setBackdropDim(m_restDim, authBackdropDim(dim, place, slots, sharp, sw, sh));
   // Unlocked, the copy shows once it is ready (applyBackdrop).
   const bool copy = m_restsSharp && m_blurredPath == m_shownWallpaperPath && !m_blurredLease.luma().empty();
   slots.unlocked = true;
-  m_unlockDim = authBackdropDim(dim, place, slots, copy ? m_blurredLease.luma() : sharp, sw, sh);
+  setBackdropDim(m_unlockDim, authBackdropDim(dim, place, slots, copy ? m_blurredLease.luma() : sharp, sw, sh));
+  m_dimShown = m_dimShown || (m_locked && !sharp.empty());
   applyBackdropDim();
+}
+
+void LockSurface::setBackdropDim(BackdropDim& dim, float wanted) {
+  if (wanted == dim.wanted) {
+    return;
+  }
+  dim.wanted = wanted;
+  if (!m_dimShown) {
+    dim.drawn = wanted;
+    return;
+  }
+  dim.glide = m_animations.drive(
+      dim.glide, dim.drawn, wanted, Style::spring(Tokens::springFade),
+      [this, &dim](float value) {
+        dim.drawn = value;
+        applyBackdropDim();
+      },
+      {}, this
+  );
+  requestRedraw();
 }
 
 void LockSurface::applyBackdropDim() {
@@ -2910,7 +2931,7 @@ void LockSurface::applyBackdropDim() {
   if (m_tintOverlay == nullptr || andromeda == nullptr) {
     return;
   }
-  const float dim = std::lerp(m_restDim, m_unlockDim, andromeda->column.unlockShown());
+  const float dim = std::lerp(m_restDim.drawn, m_unlockDim.drawn, andromeda->column.unlockShown());
   m_tintOverlay->setVisible(dim > 0.0F);
   m_tintOverlay->setStyle(RoundedRectStyle{.fill = rgba(0.0F, 0.0F, 0.0F, dim), .fillMode = FillMode::Solid});
 }

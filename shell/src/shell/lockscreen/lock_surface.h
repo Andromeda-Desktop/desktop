@@ -245,6 +245,13 @@ private:
   // Black at tint_intensity (rulebook 9.15), raised until the text of `place` reaches 4.5:1, at rest and unlocked.
   void updateBackdropDim(const AuthPlacement& place, AuthDimSlots slots, float sw, float sh);
   void applyBackdropDim();
+  // The black as drawn and the value it glides to.
+  struct BackdropDim {
+    float drawn = 0.0F;
+    float wanted = 0.0F;
+    AnimationManager::Id glide = 0;
+  };
+  void setBackdropDim(BackdropDim& dim, float wanted);
   // With blur on and a compositor that blurs (ext-background-effect-v1), the surface asks the compositor to blur the
   // cached wallpaper behind it, and draws none of its own where the blurred picture is to show.
   void syncBlurRegion(bool enabled, std::uint32_t width, std::uint32_t height);
@@ -392,8 +399,10 @@ private:
   float m_blurIntensity = 0.5F;
   float m_tintIntensity = Tokens::componentLockDim;
   // The black over the wallpaper at rest and unlocked; the overlay moves between them with the column.
-  float m_restDim = 0.0F;
-  float m_unlockDim = 0.0F;
+  BackdropDim m_restDim;
+  BackdropDim m_unlockDim;
+  // The locked screen has shown a dim made for its picture: later changes glide.
+  bool m_dimShown = false;
   float m_regularContentScale = 1.0F;
   bool m_blackout = false;
   bool m_enterTransitionRequested = false;

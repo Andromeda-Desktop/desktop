@@ -448,7 +448,7 @@ void LockEditor::layoutScene(float width, float height) {
   // As on the lock at rest, over the picture shown here.
   AuthDimSlots dimSlots = m_auth.dimSlots(scale);
   dimSlots.anywhere = preview.layout == "custom" && hasFreeWidgets();
-  dimSlots.restHint = m_lockScreen != nullptr && m_lockScreen->hasUnlockMethod();
+  dimSlots.restHint = dimSlots.restHint || (m_lockScreen != nullptr && m_lockScreen->hasUnlockMethod());
   Color colour;
   const bool plain =
       m_wall.picked.starts_with("color:") && tryParseHexColor(std::string_view(m_wall.picked).substr(6), colour);
