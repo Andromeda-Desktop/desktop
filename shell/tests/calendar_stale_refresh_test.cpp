@@ -1,3 +1,4 @@
+#include "async_file_wait.h"
 #include "calendar/calendar_service.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
@@ -154,6 +155,6 @@ int main() {
   std::filesystem::create_directories(root / "cache");
   expect(eventsAfterLateReply(root, true) == 0, "a reply after the calendar was disabled must not publish events");
 
-  std::filesystem::remove_all(root);
+  removeTestDir(root);
   return g_failures == 0 ? 0 : 1;
 }
