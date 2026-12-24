@@ -3,6 +3,8 @@
 # it while the session stays locked, with no password. The same with the lock delegated to `andromeda-shell lock`, which
 # reads the timers and answers them over org.andromeda.Shell1. Shots (counting, ended, more, process-counting,
 # process-ended, process-more, process-stopped, and counting and ended in the other layouts) and steps.txt go to $OUT (default ./artifacts/lock-timer).
+# Last, a session locked from the phone: the ended timer has the reason card's place, and the line under the password
+# field still says why the password is needed (reason-ended).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/lock-timer}
 source "$(dirname "$0")/lib.sh"
@@ -83,6 +85,20 @@ with_noctalia '
   wait_for "the shell does not delegate to the lock process" grep -q "delegates every lock" "$OUT/noctalia.log"
   answers process-
   grep -q "lock requested (user)" "$OUT/lock-process.log" || fail "the lock process did not take the lock"
+
+  # Negated: tesseract misreads light text on dark glass. The line under the field, below the card and the account.
+  line_says() {
+    grim -g "440,560 400x60" "$OUT/line.png"
+    magick "$OUT/line.png" -colorspace Gray -negate -resize 300% png:- | tesseract - - --psm 6 2> /dev/null |
+      tr -s "\n" " " | tee "$OUT/line.txt" | grep -qi "$1"
+  }
+  busctl --address="$DBUS_SESSION_BUS_ADDRESS" call org.andromeda.Shell1 /org/andromeda/Shell1 \
+    org.andromeda.Shell1 LockFromPhone > /dev/null || fail "LockFromPhone failed"
+  msg timer-start 1s Tea > /dev/null
+  wait_for "phone lock: it did not end" is "Tea:done"
+  wait_for "the ended timer hides why the password is needed: $(cat "$OUT/line.txt" 2> /dev/null)" line_says "locked from your phone"
+  grim "$OUT/reason-ended.png"
+  step "phone lock: the reason stays under the password field beside an ended timer"
 '
 cat "$OUT/steps.txt"
 echo "PASS; artifacts: $OUT"

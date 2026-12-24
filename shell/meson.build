@@ -1357,6 +1357,7 @@ if build_tests
     'countdown_service',
     'timer_card',
     'lock_timer_card',
+    'lock_reason_hint',
     'cpu_freq',
     'cpu_stat',
     'cpu_temp_sensor',

@@ -22,6 +22,7 @@
 #include "render/render_context.h"
 #include "render/scene/wallpaper_node.h"
 #include "render/text/font_registry.h"
+#include "shell/lockscreen/lock_reason_hint.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lockscreen_login_box.h"
 #include "shell/lockscreen/lockscreen_session_actions.h"
@@ -1977,7 +1978,8 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
       state.hint = i18n::tr("lockscreen.call.decline-pending");
     }
   }
-  // The user's timers. One that ended takes the reason card's place; one that counts leaves it. A call goes first.
+  // The user's timers. One that ended takes the reason card's place, and the reason moves to the line under the field;
+  // one that counts leaves it. A call goes first.
   LockTimerCard::State timer;
   if (visible && m_timers.list && call.deviceId.empty()) {
     if (const auto timers = m_timers.list(); !timers.empty()) {
@@ -1987,6 +1989,12 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
         timer.more = timers.size() - 1;
       }
       if (ended) {
+        state.hint = lock_prompt::hintWithReason(
+            state.hint, state.hintError, !m_password.empty(), state.reasonTitle, state.reasonBody,
+            [](std::string_view first, std::string_view second) {
+              return i18n::tr("lockscreen.reason-hint", "reason", first, "text", second);
+            }
+        );
         state.reasonTitle.clear();
         state.reasonBody.clear();
       }
