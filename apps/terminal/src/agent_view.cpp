@@ -82,6 +82,7 @@ namespace term {
       Node* jump = nullptr;
       Node* jumpShadow = nullptr; // e2 key shadow under the jump pill
       Node* slash = nullptr;
+      ScrollView* slashList = nullptr; // its rows, componentAgentActionRow high each
       Node* dock = nullptr;
       Node* fade = nullptr; // over the log's top edge, under the title band
       float scale = 1.0F;
@@ -121,9 +122,13 @@ namespace term {
         if (slash != nullptr && slash->visible()) {
           const float inset = Tokens::spaceP16 * scale;
           const float w = std::min(Tokens::componentAgentSlashWidth * scale, width() - 2.0F * inset);
+          const float bottom = dock->y() + inset - Tokens::componentPopoverOffset * scale;
+          const float pad = Tokens::spaceP4 * scale;
+          const float row = Tokens::componentAgentActionRow * scale;
+          const auto rows = static_cast<float>(std::min(static_cast<int>(slashList->content()->children().size()), Tokens::componentCommandPaletteRows));
+          slashList->setSize(w - 2.0F * pad, std::clamp(bottom - inset - 2.0F * pad, row, rows * row));
           const LayoutSize size = slash->measure(renderer, {.minWidth = w, .maxWidth = w});
-          float_(renderer, *slash, Style::rtl() ? width() - inset - w : inset,
-                 dock->y() + inset - Tokens::componentPopoverOffset * scale - size.height, w, size.height);
+          float_(renderer, *slash, Style::rtl() ? width() - inset - w : inset, bottom - size.height, w, size.height);
           slash->setTransformOrigin(Style::rtl() ? w : 0.0F, size.height);
         }
       }
@@ -1554,6 +1559,9 @@ namespace term {
     jump->setVisible(false);
     root->jump = root->addChild(std::move(jump));
     auto slash = ui::column({.out = &m_slash.card,.align = FlexAlign::Stretch, .padding = Tokens::spaceP4 * s});
+    slash->addChild(ui::scrollView({.out = &m_slashList, .contentScale = s, .viewportPaddingH = 0.0F, .viewportPaddingV = 0.0F}));
+    m_slashList->content()->setAlign(FlexAlign::Stretch);
+    root->slashList = m_slashList;
     slash->setParticipatesInLayout(false);
     slash->setVisible(false);
     root->slash = root->addChild(std::move(slash));
@@ -1575,6 +1583,7 @@ namespace term {
     m_composer = nullptr;
     m_jump = {};
     m_slash = {};
+    m_slashList = nullptr;
     if (m_log != nullptr && m_log->animationManager() != nullptr) {
       m_log->animationManager()->cancelForOwner(m_log);
     }
@@ -1740,8 +1749,9 @@ namespace term {
       return;
     }
     Flex* card = m_slash.card;
-    while (!card->children().empty()) {
-      card->removeChild(card->children().back().get());
+    Flex* rows = m_slashList->content();
+    while (!rows->children().empty()) {
+      rows->removeChild(rows->children().back().get());
     }
     const float s = m_scale;
     card->setFill(colorSpecFromRole(ColorRole::Popover));
@@ -1783,7 +1793,10 @@ namespace term {
                                .maxLines = 1,
                                .ellipsize = TextEllipsize::End,
                                .flexGrow = 1.0F}));
-      card->addChild(std::move(row));
+      const Node* added = rows->addChild(std::move(row));
+      if (i == m_slashSelected) {
+        m_slashList->requestScrollIntoView(added);
+      }
     }
     m_root->markLayoutDirty();
     showPopover(m_slash, true);
