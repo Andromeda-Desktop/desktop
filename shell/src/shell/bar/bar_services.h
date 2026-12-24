@@ -33,6 +33,9 @@ class GammaService;
 namespace noctalia::theme {
   class ThemeService;
 }
+namespace shell::dock {
+  struct TrashAccess;
+}
 namespace shelf {
   class Store;
 }
@@ -80,6 +83,8 @@ struct BarServices {
   AppMenuRegistrar* appMenuRegistrar = nullptr;
   // The Files Shelf's held files.
   shelf::Store* shelf = nullptr;
+  // The dock's Trash, for the bar that holds the dock.
+  const shell::dock::TrashAccess* trash = nullptr;
   // The code, download and file the user left a moment ago.
   LeftBehind* left = nullptr;
 };

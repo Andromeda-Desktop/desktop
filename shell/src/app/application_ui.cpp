@@ -1505,8 +1505,10 @@ void Application::initBarDockAndLayout() {
       .bus = m_bus.get(),
       .appMenuRegistrar = m_appMenuRegistrar.get(),
       .shelf = m_shelf != nullptr ? &m_shelf->store() : nullptr,
+      .trash = &m_dock.trashAccess(),
       .left = &m_leftBehind,
   });
+  m_dock.trashAccess().changed = [this] { m_bar.refresh(); };
   m_leftBehind.start(m_dirWatcher, m_notificationManager);
   if (m_shelf != nullptr) {
     m_shelf->setChangedCallback([this] { m_bar.refresh(); });

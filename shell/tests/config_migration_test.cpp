@@ -527,6 +527,25 @@ namespace {
     expect(!locked(rule(v27, "timeout = 180.0\n"), "screen-off", base).has_value(), "overrode config.toml's locked timeout");
   }
 
+  void checkDockPlaceMigration() {
+    const auto place = [](std::string_view text) {
+      toml::table root = toml::parse(text);
+      noctalia::config::schema::Diagnostics diag;
+      const auto stored = noctalia::config::storedConfigVersion(root, diag);
+      (void)noctalia::config::applyPendingConfigMigrations(root, toml::table{}, stored.value_or(0), diag);
+      expect(!diag.hasErrors(), "the dock place migration produced an error");
+      return root["dock"]["place"].value<std::string>();
+    };
+    const std::string_view bottom = "[bar.default]\nposition = \"bottom\"\n";
+    expect(place(std::format("config_version = 31\n{}", bottom)) == "edge", "a dock beside a bottom panel moved into it");
+    expect(place("config_version = 31\n[bar.default.monitor.side]\nposition = \"bottom\"\n") == "edge",
+           "a dock beside one display's bottom panel moved into it");
+    expect(!place("config_version = 31\n[bar.default]\nposition = \"top\"\n").has_value(), "a top panel wrote a place");
+    expect(!place(bottom).has_value(), "a new setup was migrated");
+    expect(!place(std::format("config_version = 32\n{}", bottom)).has_value(), "ran again on version 32");
+    expect(place(std::format("config_version = 31\n{}[dock]\nplace = \"panel\"\n", bottom)) == "panel", "a chosen place changed");
+  }
+
   void checkPluginSourcesMigration() {
     const auto migrate = [](std::string_view text, const toml::table& base) {
       toml::table root = toml::parse(text);
@@ -830,6 +849,7 @@ namespace {
 int main() {
   checkChromeHideMigration();
   checkPluginSourcesMigration();
+  checkDockPlaceMigration();
   checkLockedScreenOffMigration();
   checkHiddenCenterWidgetsMigration();
   checkRetiredLookKeysMigration();

@@ -3042,6 +3042,7 @@ namespace noctalia::config::schema {
       static const Schema<DockMonitorOverride> s = {
           field(&DockMonitorOverride::match, "match"),
           optionalBoolField(&DockMonitorOverride::enabled, "enabled"),
+          optionalEnumField(&DockMonitorOverride::place, "place", kDockPlaces),
           optionalEnumField(&DockMonitorOverride::position, "position", kDockEdges),
           optionalBoolField(&DockMonitorOverride::activeMonitorOnly, "active_monitor_only"),
           optionalIntField(&DockMonitorOverride::iconSize, "icon_size", kDockIconSizeRange),
@@ -3103,6 +3104,7 @@ namespace noctalia::config::schema {
             &DockConfig::enabled, "enabled",
             RowSpec{.section = "dock", .group = "general", .tags = "launcher apps"}
         ),
+        enumField(&DockConfig::place, "place", kDockPlaces),
         enumField(
             &DockConfig::position, "position", kDockEdges,
             RowSpec{

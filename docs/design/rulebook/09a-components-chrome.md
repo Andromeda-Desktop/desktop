@@ -61,3 +61,22 @@ itself grows, as elsewhere, and the live pills step back.
 | badge | h 16 capsule, min w 16, p 0 / 4, danger, caption 600 white, "99+" cap; overhangs the icon by 4 up and right |
 | tooltip | app name, 8 above the dock (§9.11) |
 
+**In the panel** (user, 2026-12-24). An islands bar along the bottom or the top can hold the dock as one of its pills, after
+the workspaces, where the app's name stands otherwise. By itself it does so only at the bottom, from the dock's default
+place, in a bar nobody rearranged; Settings (Dock, Position, In the Panel) does it anywhere. A dock that stood beside a
+bottom bar before this keeps its place.
+
+| Part | Spec |
+|---|---|
+| pill | h 32; icon 22 in a place of 32, no gap, 5 more at both ends: 10 before the first icon, between two and after the last |
+| app in use | lens 30 x 28 r 12 behind the icon |
+| open here | bar 8 x 2 label_1, 2 from the pill's edge, under the app in use too |
+| open on another workspace | dot 3 label_2 on the same line |
+| app progress | bar 22 x 2 on that line, in place of the mark |
+| badge | h 13, danger, 700 8, inside the place's top right corner |
+| order | an app keeps its place while it is there, whatever opens, closes or changes workspace; a new one comes last |
+| no more room | the pill ends 8 before the pills beside the clock, whose room is kept also while they say nothing. The rest wait behind "+N" (600 12), in the last place. It takes the lens while the app in use is behind it and a red dot 6 when one of them has something unread; no icon trades places |
+| "+N" card | role menu, 8 from the bar, over a bottom bar and under a top one; places of 72 x 80, at most 5 in a row: icon 40, name 12 under it, the same marks and badges. A press on the app opens it, the right button opens its menu |
+| Trash | a 16 symbol before the Shelf; accent while a file is held over it |
+| left out | size, magnification, hiding, launcher and stacks: the panel has its own |
+

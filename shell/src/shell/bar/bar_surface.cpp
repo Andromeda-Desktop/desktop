@@ -593,6 +593,40 @@ namespace {
     return !bar.islands && bar_fixed_start::applies(bar.startWidgets, bar.centerWidgets);
   }
 
+  // The dock's pill may grow up to the islands in the middle, whose room it leaves whole whether they speak or not; the
+  // apps past that wait behind its "+N".
+  void fitDockPill(BarInstance& instance, Renderer& renderer, float barAreaW, float barAreaH, float padding) {
+    const auto dockIn = [](const std::unique_ptr<Widget>& widget) {
+      auto* apps = dynamic_cast<TaskbarWidget*>(widget.get());
+      return apps != nullptr && apps->isDock() ? apps : nullptr;
+    };
+    const auto it = std::ranges::find_if(instance.startWidgets, [&](const auto& widget) { return dockIn(widget) != nullptr; });
+    if (it == instance.startWidgets.end()) {
+      return;
+    }
+    TaskbarWidget* dock = dockIn(*it);
+    const float scale = instance.barConfig.scale;
+    const float spacing = static_cast<float>(instance.barConfig.widgetSpacing);
+    const auto extent = [&](const std::vector<std::unique_ptr<Widget>>& widgets, const Widget* skip) {
+      float total = 0.0F;
+      const Widget* before = nullptr;
+      for (const auto& widget : widgets) {
+        if (widget->root() == nullptr || !widget->root()->visible()) {
+          continue;
+        }
+        total += widget.get() == skip ? 0.0F : widget->layoutBoundsNode()->width();
+        total += before != nullptr && !before->noGapAroundMe() && !widget->noGapAroundMe() ? spacing : 0.0F;
+        before = widget.get();
+      }
+      return total;
+    };
+    const float middle = std::max(Tokens::componentIslandCenterRestWidth * scale, extent(instance.centerWidgets, nullptr));
+    const float room = (barAreaW - middle) * 0.5F - Tokens::componentIslandGap * scale - padding
+        - extent(instance.startWidgets, dock);
+    dock->setStripRoom(std::max(1.0F, room - dock->endRoom()));
+    dock->layout(renderer, barAreaW, barAreaH);
+  }
+
   void layoutBarSections(
       BarInstance& instance, Renderer& renderer, float barAreaW, float barAreaH, float padding, bool isVertical
   ) {
@@ -724,6 +758,9 @@ namespace {
     collapseEdgeSpacers(instance.centerWidgets);
     collapseEdgeSpacers(instance.endWidgets);
     resolveIslandBreaks(instance, renderer, barAreaW, barAreaH);
+    if (!isVertical) {
+      fitDockPill(instance, renderer, barAreaW, barAreaH, padding);
+    }
 
     auto finalizeCapsules = [isVertical, capsuleCross, widgetHoverPadding = Style::barCapsuleInsetSymbol,
                              &renderer](std::vector<BarCapsuleRun>& runs) {

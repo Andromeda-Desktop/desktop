@@ -169,20 +169,27 @@ int main() {
     if (!oldShown || !write) {
       continue;
     }
-    if (!config.setOverride(path, write->value)) {
+    // A choice kept in more than one key writes them all, as the page does.
+    std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> writes{{path, write->value}};
+    if (const auto* select = std::get_if<SelectSetting>(&row->control); select != nullptr && select->groupedCommit) {
+      writes = select->groupedCommit(write->shown, path);
+    }
+    std::vector<std::vector<std::string>> written = row->linkedPaths;
+    written.push_back(path);
+    if (!std::ranges::all_of(writes, [&](const auto& one) { return config.setOverride(one.first, one.second); })) {
       ok = false;
       std::println(stderr, "{}: override rejected", joined(path));
       before = registryOf(config.config());
       continue;
     }
     const auto after = registryOf(config.config());
-    const SettingEntry* written = rowAt(after, path);
-    const auto shown = written != nullptr ? shownValue(written->control) : std::nullopt;
+    const SettingEntry* shownRow = rowAt(after, path);
+    const auto shown = shownRow != nullptr ? shownValue(shownRow->control) : std::nullopt;
     if (shown != write->shown) {
       ok = false;
       std::println(stderr, "{}: wrote {}, row shows {}", joined(path), write->shown, shown.value_or("<no row>"));
     }
-    config.clearOverrides({path}, nullptr);
+    config.clearOverrides(written, nullptr);
     before = registryOf(config.config());
     const SettingEntry* cleared = rowAt(before, path);
     const auto resetShown = cleared != nullptr ? shownValue(cleared->control) : std::nullopt;

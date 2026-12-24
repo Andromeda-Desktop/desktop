@@ -34,6 +34,7 @@ namespace noctalia::config {
     constexpr int kLivePlacesMigrationVersion = 29;
     constexpr int kToolsGroupMigrationVersion = 30;
     constexpr int kLiveCapsulesMigrationVersion = 31;
+    constexpr int kDockPlaceMigrationVersion = 32;
 
     // lockscreen.style (ryoku | classic) became lockscreen.theme (ryoku | andromeda). keepRyokuWhenUnset writes ryoku
     // when neither key is set, for installs from before the theme key.
@@ -343,6 +344,41 @@ namespace noctalia::config {
           end->insert(end->begin(), "live_capsules");
         }
       }
+    }
+
+    // A dock takes the panel's place at the bottom only in a setup made since: one that stands beside such a panel now was
+    // left there, and stays (user, 2026-12-24).
+    void migrateDockPlace(toml::table& root, const toml::table& base, schema::Diagnostics&) {
+      if (!root.contains(kConfigVersionKey) || root["dock"]["place"] || base["dock"]["place"]) {
+        return;
+      }
+      const auto atBottom = [](const toml::table* bars) {
+        if (bars == nullptr) {
+          return false;
+        }
+        return std::ranges::any_of(*bars, [](const auto& entry) {
+          const auto* bar = entry.second.as_table();
+          if (bar == nullptr) {
+            return false;
+          }
+          if ((*bar)["position"].template value<std::string_view>() == "bottom") {
+            return true;
+          }
+          const auto* monitors = (*bar)["monitor"].as_table();
+          return monitors != nullptr && std::ranges::any_of(*monitors, [](const auto& monitor) {
+                   const auto* table = monitor.second.as_table();
+                   return table != nullptr && (*table)["position"].template value<std::string_view>() == "bottom";
+                 });
+        });
+      };
+      if (!atBottom(root["bar"].as_table()) && !atBottom(base["bar"].as_table())) {
+        return;
+      }
+      auto* dock = root["dock"].as_table();
+      if (dock == nullptr) {
+        dock = root.insert_or_assign("dock", toml::table{}).first->second.as_table();
+      }
+      dock->insert_or_assign("place", "edge");
     }
 
     constexpr std::array<std::string_view, 5> kOldChromeHideKeys = {
@@ -956,6 +992,11 @@ namespace noctalia::config {
             .toVersion = kLiveCapsulesMigrationVersion,
             .summary = "bar: the macOS layout says what you left and what is ahead",
             .apply = migrateLiveCapsules,
+        },
+        {
+            .toVersion = kDockPlaceMigrationVersion,
+            .summary = "dock: a dock beside a panel at the bottom keeps its place",
+            .apply = migrateDockPlace,
         },
     };
     return migrations;

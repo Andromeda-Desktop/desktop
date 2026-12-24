@@ -293,14 +293,18 @@ namespace bar_detail {
       return spacer != nullptr && spacer->isIslandBreak() ? spacer : nullptr;
     }
 
-    // Two neighbouring islands of one lane sit islandGap apart: the break spans the gap and both facing insets.
-    float barIslandBreakExtent(const BarConfig& config, std::size_t lane, const SpacerWidget& spacer) {
+    // Two neighbouring islands of one lane sit islandGap apart: the break spans the gap and both facing insets. A whole
+    // island ends where its content does, so it has none.
+    float barIslandBreakExtent(
+        const BarConfig& config, std::size_t lane, const SpacerWidget& spacer, bool wholeBefore, bool wholeAfter
+    ) {
       if (spacer.keepsClockRoom()) {
         // Whole islands stand on both sides of the clock, islandGap from it.
         return std::round((Tokens::componentIslandCenterRestWidth + 2.0F * Tokens::componentIslandGap) * config.scale);
       }
       const IslandInsets inset = barIslandInsets(config, lane);
-      return std::round(Tokens::componentIslandGap * config.scale) + inset.end + inset.start;
+      return std::round(Tokens::componentIslandGap * config.scale) + (wholeBefore ? 0.0F : inset.end)
+          + (wholeAfter ? 0.0F : inset.start);
     }
 
   } // namespace
@@ -325,18 +329,21 @@ namespace bar_detail {
       std::vector<SpacerWidget*> breaks;
       // hasContent[k]: a visible widget sits between break k - 1 (or the lane start) and break k (or the lane end).
       std::vector<bool> hasContent(1, false);
+      std::vector<bool> whole(1, false);
       for (const auto& widget : widgets) {
         if (auto* spacer = islandBreakOf(widget); spacer != nullptr) {
           breaks.push_back(spacer);
           hasContent.push_back(false);
+          whole.push_back(false);
         } else if (dynamic_cast<SpacerWidget*>(widget.get()) == nullptr && widget->root() != nullptr
                    && widget->root()->visible()) {
           hasContent.back() = true;
+          whole.back() = whole.back() || widget->isWholeIsland();
         }
       }
       for (std::size_t k = 0; k < breaks.size(); ++k) {
         const bool active = instance.barConfig.islands && hasContent[k] && hasContent[k + 1];
-        const float extent = active ? barIslandBreakExtent(instance.barConfig, lane, *breaks[k]) : 0.0F;
+        const float extent = active ? barIslandBreakExtent(instance.barConfig, lane, *breaks[k], whole[k], whole[k + 1]) : 0.0F;
         if (breaks[k]->setBreakExtent(extent)) {
           breaks[k]->layout(renderer, areaW, areaH);
         }
