@@ -3,6 +3,9 @@
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
+#include "dbus/andromeda/software_update_service.h"
+#include "dbus/system_bus.h"
+#include "dbus/system_bus_poll_source.h"
 #include "i18n/i18n.h"
 #include "platform/input_events.h"
 #include "store_sidebar.h"
@@ -68,7 +71,12 @@ StoreWindow::StoreWindow() : DeskApp({.id = kAppId, .name = "App Store"}) {
   m_visits.push_back(std::make_unique<StoreVisit>());
 }
 
-StoreWindow::~StoreWindow() { destroyWindows(); }
+StoreWindow::~StoreWindow() {
+  destroyWindows();
+  if (m_systemSource != nullptr) {
+    loop().removeSource(m_systemSource.get());
+  }
+}
 
 void StoreWindow::startup() {
   if (bus() == nullptr) {
@@ -94,6 +102,9 @@ void StoreWindow::startup() {
       .rebuild = [this] { rebuild(); },
       .openLink = [this](const std::string& address) { openLink(address); },
       .remove = [this](const StoreApp& app) { askRemove(app); },
+      .goBack = [this](const StoreUpdated& app) { askGoBack(app); },
+      .system = [this] { return systemUpdates(); },
+      .openUpdateSettings = [this] { openUpdateSettings(); },
   });
 
   commands().add({.id = "go.back", .label = tr("command.back"), .group = "Go",
@@ -172,6 +183,11 @@ void StoreWindow::action(
     activate(activationToken);
     return;
   }
+  if (name == "updates") {
+    go({.page = Page::Updates});
+    activate(activationToken);
+    return;
+  }
   DeskApp::action(name, parameter, activationToken);
 }
 
@@ -189,6 +205,9 @@ void StoreWindow::go(StoreRoute route) {
     m_searchDelay.stop();
     m_typed.clear();
   }
+  if (visit().route.page == Page::Updates) {
+    m_data->tidyUpdates();
+  }
   // The visits ahead may still show until the rebuild: the pages on screen point into the current one only.
   m_visits.resize(m_at + 1);
   auto next = std::make_unique<StoreVisit>();
@@ -202,6 +221,9 @@ void StoreWindow::step(int by) {
   const auto to = static_cast<std::ptrdiff_t>(m_at) + by;
   if (to < 0 || to >= std::ssize(m_visits)) {
     return;
+  }
+  if (visit().route.page == Page::Updates) {
+    m_data->tidyUpdates();
   }
   m_at = static_cast<std::size_t>(to);
   m_searchDelay.stop();
@@ -285,6 +307,8 @@ std::string StoreWindow::section() {
     return "home";
   case Page::New:
     return "new";
+  case Page::Updates:
+    return "updates";
   case Page::Place:
   case Page::All:
     return "place:" + route.about;
@@ -312,10 +336,16 @@ std::unique_ptr<Node> StoreWindow::buildSidebar(float width) {
                          .group = entries.size() == 2 ? tr("sidebar.browse") : std::string()});
     }
   }
+  const std::size_t ready = m_data->updatesReady();
+  entries.push_back({.id = "updates", .symbol = "refresh", .name = tr("updates.title"),
+                     .count = ready > 0 ? grouped(static_cast<std::uint32_t>(ready)) : std::string(),
+                     .group = tr("sidebar.computer")});
   auto sidebar = std::make_unique<StoreSidebar>(
       m_window->uiScale(), width, std::move(entries), section(), [this](const std::string& id) {
-        go(id == "home" ? StoreRoute{} : id == "new" ? StoreRoute{.page = Page::New}
-                                                     : StoreRoute{.page = Page::Place, .about = id.substr(6)});
+        go(id == "home"      ? StoreRoute{}
+           : id == "new"     ? StoreRoute{.page = Page::New}
+           : id == "updates" ? StoreRoute{.page = Page::Updates}
+                             : StoreRoute{.page = Page::Place, .about = id.substr(6)});
       }
   );
   m_sidebar = sidebar.get();
@@ -373,4 +403,52 @@ void StoreWindow::askRemove(const StoreApp& app) {
        .scale = m_window->uiScale()},
       [] {}
   );
+}
+
+void StoreWindow::askGoBack(const StoreUpdated& app) {
+  const std::string before = app.before.empty() || app.before == app.app.version ? std::string() : app.before;
+  m_window->presentAlert(
+      {.title = before.empty() ? i18n::tr("store.updates.back-title-plain", "name", app.app.name)
+                               : i18n::tr("store.updates.back-title", "name", app.app.name, "version", before),
+       .body = tr("updates.back-body"),
+       .buttons = {{.text = tr("cancel"), .onClick = [this] { m_window->dismissSheet(); }},
+                   {.text = tr("updates.back"), .variant = ButtonVariant::Primary, .onClick = [this, id = app.app.id] {
+                      m_window->dismissSheet();
+                      m_data->goBack(id);
+                    }}},
+       .scale = m_window->uiScale()},
+      [] {}
+  );
+}
+
+SoftwareUpdateService* StoreWindow::systemUpdates() {
+  if (m_systemUpdates != nullptr) {
+    return m_systemUpdates.get();
+  }
+  try {
+    m_systemBus = std::make_unique<SystemBus>();
+    m_systemSource = std::make_unique<SystemBusPollSource>(*m_systemBus);
+    loop().addSource(m_systemSource.get());
+  } catch (const std::exception& e) {
+    // The list still shows; installing then stays with Settings.
+    kLog.warn("no system bus: {}", e.what());
+    m_systemBus.reset();
+  }
+  m_systemUpdates = std::make_unique<SoftwareUpdateService>(*bus(), m_systemBus.get());
+  m_systemUpdates->setChangeCallback([this] {
+    if (visit().route.page == Page::Updates) {
+      rebuild();
+    }
+  });
+  m_systemUpdates->refresh();
+  return m_systemUpdates.get();
+}
+
+void StoreWindow::openUpdateSettings() {
+  const gchar* argv[] = {"andromeda-shell", "msg", "settings-open", "software-update", nullptr};
+  GError* error = nullptr;
+  if (!g_spawn_async(nullptr, const_cast<gchar**>(argv), nullptr, G_SPAWN_SEARCH_PATH, nullptr, nullptr, nullptr, &error)) {
+    kLog.warn("open Settings: {}", error != nullptr ? error->message : "?");
+    g_clear_error(&error);
+  }
 }

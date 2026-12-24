@@ -123,14 +123,18 @@ void StoreParts::begin(Renderer& renderer, float scale) {
 }
 
 void StoreParts::refresh() {
-  for (const auto& [id, show] : m_watches) {
-    show(m_data.state(id));
+  for (const auto& show : m_watches) {
+    show();
   }
 }
 
 void StoreParts::watch(const std::string& id, std::function<void(const StoreData::State&)> show) {
-  show(m_data.state(id));
-  m_watches.emplace_back(id, std::move(show));
+  watch([this, id, show = std::move(show)] { show(m_data.state(id)); });
+}
+
+void StoreParts::watch(std::function<void()> show) {
+  show();
+  m_watches.push_back(std::move(show));
 }
 
 std::unique_ptr<Label> StoreParts::text(std::string value, float size, ColorRole role, int lines) const {

@@ -89,6 +89,9 @@ std::unique_ptr<Node> StorePages::build(StoreVisit& visit, float width, float he
   case Page::Search:
     search(*page, route.about, inner);
     break;
+  case Page::Updates:
+    updates(*page, inner);
+    break;
   }
   scroll->content()->addChild(std::move(page));
   return scroll;
@@ -387,6 +390,24 @@ std::unique_ptr<Flex> StorePages::appHeader(const StoreApp& app) {
     buttons->addChild(ui::button({.text = tr("remove"), .controlHeight = Tokens::sizeControlL * s,
                                   .radius = Tokens::sizeControlL * s / 2.0F, .onClick = [this, app] { m_actions.remove(app); },
                                   .configure = [](Button& b) { b.setTabStop(true); }}));
+  }
+  if (const StoreData::Update* fresh = data.update(app.id); fresh != nullptr && !fresh->done) {
+    // One that wants more is decided about where the page says what it wants.
+    auto update = ui::button({.text = tr("updates.update"), .controlHeight = Tokens::sizeControlL * s,
+                              .radius = Tokens::sizeControlL * s / 2.0F,
+                              .onClick = [this, &data, id = app.id, asks = !fresh->about.wants.empty()] {
+                                if (asks) {
+                                  m_actions.go({.page = Page::Updates});
+                                } else {
+                                  data.startUpdate(id);
+                                }
+                              },
+                              .configure = [](Button& b) { b.setTabStop(true); }});
+    m_parts.watch([&data, id = app.id, b = update.get()] {
+      const Kind kind = data.updateState(id).kind;
+      b->setVisible(kind == Kind::Available || kind == Kind::Failed);
+    });
+    buttons->addChild(std::move(update));
   }
   buttons->addChild(m_parts.installButton(app.id, true, size));
   act->addChild(std::move(buttons));

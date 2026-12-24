@@ -21,6 +21,8 @@ namespace {
   constexpr auto kOfferTimeout = std::chrono::seconds(60);
   // Screenshots are megabytes, and the service fetches them.
   constexpr auto kPictureTimeout = std::chrono::seconds(60);
+  // Every source answers with its whole list.
+  constexpr auto kUpdatesTimeout = std::chrono::seconds(120);
 
   using VariantMap = std::map<std::string, sdbus::Variant>;
   using JobRow = sdbus::Struct<std::uint32_t, std::string, std::string, std::string, std::uint64_t, std::uint64_t, std::string,
@@ -351,6 +353,62 @@ void StoreBusService::refuse(const std::string& id, const std::string& permissio
       failed(reasonOf(error->getName(), error->getMessage()));
     }
   }, id, permission, refuse);
+}
+
+void StoreBusService::updates(std::function<void(std::optional<StoreUpdates>, std::string)> done) {
+  ask<std::vector<VariantMap>, std::uint32_t, std::uint64_t>(
+      "Updates", kUpdatesTimeout,
+      [done](const auto& error, const std::vector<VariantMap>& rows, std::uint32_t parts, std::uint64_t bytes) {
+        if (error.has_value()) {
+          done(std::nullopt, reasonOf(error->getName(), error->getMessage()));
+          return;
+        }
+        using Lines = std::vector<std::string>;
+        StoreUpdates found{.sharedParts = parts, .sharedBytes = bytes};
+        for (const VariantMap& row : rows) {
+          found.apps.push_back({.app = appFrom(row), .here = field<std::string>(row, "here"),
+                                .downloadBytes = field<std::uint64_t>(row, "download"), .wants = field<Lines>(row, "wants"),
+                                .open = field<bool>(row, "open"), .kept = field<bool>(row, "kept"),
+                                .news = field<Lines>(row, "news")});
+        }
+        done(std::move(found), {});
+      }
+  );
+}
+
+void StoreBusService::updated(std::function<void(std::vector<StoreUpdated>)> done) {
+  ask<std::vector<VariantMap>>("Updated", kSearchTimeout, [done](const auto& /*error*/, const std::vector<VariantMap>& rows) {
+    std::vector<StoreUpdated> apps;
+    for (const VariantMap& row : rows) {
+      apps.push_back({.app = appFrom(row), .before = field<std::string>(row, "before"), .at = field<std::int64_t>(row, "at"),
+                      .news = field<std::vector<std::string>>(row, "news")});
+    }
+    done(std::move(apps));
+  });
+}
+
+void StoreBusService::enqueue(const char* method, const std::string& id, Failed failed) {
+  ask<std::uint32_t>(method, kSearchTimeout, [failed](const auto& error, std::uint32_t /*job*/) {
+    if (error.has_value()) {
+      failed(reasonOf(error->getName(), error->getMessage()));
+    }
+  }, id);
+}
+
+void StoreBusService::update(const std::string& id, Failed failed) { enqueue("Update", id, std::move(failed)); }
+
+void StoreBusService::goBack(const std::string& id, Failed failed) { enqueue("GoBack", id, std::move(failed)); }
+
+void StoreBusService::updateShared(Failed failed) {
+  ask<std::uint32_t>("UpdateShared", kSearchTimeout, [failed](const auto& error, std::uint32_t /*job*/) {
+    if (error.has_value()) {
+      failed(reasonOf(error->getName(), error->getMessage()));
+    }
+  });
+}
+
+void StoreBusService::keep(const std::string& id, bool keep, std::function<void()> done) {
+  ask<>("Keep", kUpdatesTimeout, [done](const auto& /*error*/) { done(); }, id, keep);
 }
 
 void StoreBusService::refresh() {

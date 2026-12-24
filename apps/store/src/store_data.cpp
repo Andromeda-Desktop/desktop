@@ -15,12 +15,16 @@ namespace {
 
 StoreData::StoreData(SessionBus& bus, Callbacks callbacks) : m_store(bus), m_callbacks(std::move(callbacks)) {
   m_store.setJobsCallback([this] { m_callbacks.jobs(); });
-  m_store.setInstalledCallback([this] { askInstalled(); });
+  m_store.setInstalledCallback([this] {
+    askInstalled();
+    askUpdates();
+  });
   m_store.setCatalogueCallback([this](const StoreCatalogue& catalogue) { setCatalogue(catalogue); });
   m_store.catalogue([this](const std::optional<StoreCatalogue>& catalogue) {
     setCatalogue(catalogue.value_or(StoreCatalogue{.state = "failed", .reason = "other"}));
   });
   askInstalled();
+  askUpdates();
 }
 
 void StoreData::setCatalogue(const StoreCatalogue& catalogue) {
@@ -40,6 +44,7 @@ void StoreData::setCatalogue(const StoreCatalogue& catalogue) {
   m_stockReason = catalogue.reason;
   if (fresh) {
     forget();
+    askUpdates();
   }
   m_callbacks.changed();
 }
@@ -314,6 +319,144 @@ void StoreData::remove(const std::string& id) {
 
 void StoreData::cancel(const std::string& id) {
   if (const State now = state(id); now.busy()) {
+    m_store.cancel(now.job);
+  }
+}
+
+const StoreData::Update* StoreData::update(const std::string& id) const {
+  const auto it = std::ranges::find(m_updates.apps, id, [](const Update& u) -> const std::string& { return u.about.app.id; });
+  return it != m_updates.apps.end() ? &*it : nullptr;
+}
+
+std::size_t StoreData::updatesReady() const {
+  const auto ready = std::ranges::count_if(m_updates.apps, [](const Update& u) { return !u.done && !u.about.kept; });
+  return static_cast<std::size_t>(ready) + (m_updates.sharedParts > 0 && !m_updates.sharedDone ? 1 : 0);
+}
+
+std::set<std::uint32_t> StoreData::endedJobs() const {
+  std::set<std::uint32_t> ended;
+  for (const StoreJob& job : m_store.jobs()) {
+    if (job.ended()) {
+      ended.insert(job.number);
+    }
+  }
+  return ended;
+}
+
+void StoreData::askUpdates() {
+  // Only the answer to the latest question counts.
+  const std::uint32_t look = ++m_updatesLook;
+  m_store.updates([this, look, ended = endedJobs()](std::optional<StoreUpdates> found, std::string reason) {
+    if (look != m_updatesLook) {
+      return;
+    }
+    m_updates.loading = false;
+    m_updates.reason = std::move(reason);
+    if (found.has_value()) {
+      setUpdates(std::move(*found));
+      m_settled = ended;
+    }
+    m_callbacks.changed();
+  });
+  m_store.updated([this](std::vector<StoreUpdated> apps) {
+    m_updates.lately = std::move(apps);
+    m_callbacks.changed();
+  });
+}
+
+void StoreData::setUpdates(StoreUpdates found) {
+  std::vector<Update> rows;
+  // What was on the list keeps its place, so nothing moves under the pointer.
+  for (Update& row : m_updates.apps) {
+    const auto still = std::ranges::find(found.apps, row.about.app.id, [](const StoreUpdate& u) { return u.app.id; });
+    if (still != found.apps.end()) {
+      rows.push_back({.about = std::move(*still)});
+      found.apps.erase(still);
+    } else if (row.done || updateState(row.about.app.id).kind == State::Kind::Installed) {
+      row.done = true;
+      rows.push_back(std::move(row));
+    }
+  }
+  std::ranges::sort(found.apps, {}, [](const StoreUpdate& u) { return u.app.name; });
+  for (StoreUpdate& fresh : found.apps) {
+    rows.push_back({.about = std::move(fresh)});
+  }
+  m_updates.apps = std::move(rows);
+  if (found.sharedParts > 0) {
+    m_updates.sharedParts = found.sharedParts;
+    m_updates.sharedBytes = found.sharedBytes;
+    m_updates.sharedDone = false;
+  } else if (m_updates.sharedParts > 0) {
+    // They came with their own update, or along with an app's.
+    m_updates.sharedDone = true;
+  }
+}
+
+void StoreData::tidyUpdates() {
+  std::erase_if(m_updates.apps, &Update::done);
+  if (m_updates.sharedDone) {
+    m_updates.sharedParts = 0;
+    m_updates.sharedDone = false;
+  }
+}
+
+StoreData::State StoreData::updateState(const std::string& id) const {
+  using Kind = State::Kind;
+  if (const auto refused = m_refusedUpdates.find(id); refused != m_refusedUpdates.end()) {
+    return {.kind = Kind::Failed, .reason = refused->second};
+  }
+  for (const StoreJob& job : m_store.jobs() | std::views::reverse) {
+    if (job.app != id || (job.kind != "update" && job.kind != "back" && job.kind != "shared")) {
+      continue;
+    }
+    if (!job.ended()) {
+      return {.kind = job.state == "waiting" ? Kind::Waiting : Kind::Installing, .done = job.bytesDone,
+              .total = job.bytesTotal, .job = job.number};
+    }
+    if (job.state == "failed") {
+      return {.kind = Kind::Failed, .reason = job.reason};
+    }
+    if (job.state == "done" && job.kind != "back" && !m_settled.contains(job.number)) {
+      return {.kind = Kind::Installed};
+    }
+    break;
+  }
+  return {};
+}
+
+void StoreData::startUpdate(const std::string& id) {
+  m_refusedUpdates.erase(id);
+  const auto failed = [this, id](std::string reason) {
+    m_refusedUpdates[id] = std::move(reason);
+    m_callbacks.jobs();
+  };
+  if (id.empty()) {
+    m_store.updateShared(failed);
+  } else {
+    m_store.update(id, failed);
+  }
+}
+
+void StoreData::goBack(const std::string& id) {
+  m_refusedUpdates.erase(id);
+  m_store.goBack(id, [this, id](std::string reason) {
+    m_refusedUpdates[id] = std::move(reason);
+    m_callbacks.jobs();
+  });
+}
+
+void StoreData::keep(const std::string& id, bool keep) {
+  // The row takes its new place at once; the next look says whether it holds.
+  const auto it = std::ranges::find(m_updates.apps, id, [](const Update& u) { return u.about.app.id; });
+  if (it != m_updates.apps.end()) {
+    it->about.kept = keep;
+    m_callbacks.changed();
+  }
+  m_store.keep(id, keep, [this] { askUpdates(); });
+}
+
+void StoreData::cancelUpdate(const std::string& id) {
+  if (const State now = updateState(id); now.busy()) {
     m_store.cancel(now.job);
   }
 }

@@ -139,8 +139,9 @@
     <!-- (state: empty | loading | ready | failed, number of apps, when Flathub's file was fetched in unix seconds,
          reason, message). failed keeps the last good apps. -->
     <property name="CatalogueState" type="(suxss)" access="read" />
-    <!-- Every job in line and the last 20 that ended, oldest first: (number, install | remove | update | back | shared, app id ("" for shared), waiting |
-         running | done | failed | cancelled, bytes done, bytes to download, reason, message). -->
+    <!-- Every job in line and the last 20 that ended, oldest first: (number, install | remove | update | back | shared,
+         app id, "" for shared, waiting | running | done | failed | cancelled, bytes done, bytes to download, reason,
+         message). -->
     <property name="Jobs" type="a(usssttss)" access="read" />
   </interface>
 </node>
