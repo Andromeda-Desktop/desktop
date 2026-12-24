@@ -3842,7 +3842,7 @@
       "dock-place": {
         "auto": "Automatic",
         "edge": "On Its Own",
-        "panel": "In the Panel"
+        "panel": "In the bar"
       },
       "edge": {
         "bottom": "Bottom",
