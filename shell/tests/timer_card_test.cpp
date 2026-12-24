@@ -231,5 +231,5 @@ int main() {
     card.setActive(false);
   }
   target.destroy();
-  std::filesystem::remove_all(root);
+  removeTestDir(root);
 }

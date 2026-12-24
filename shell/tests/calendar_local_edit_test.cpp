@@ -1,3 +1,4 @@
+#include "async_file_wait.h"
 #include "calendar/calendar_service.h"
 #include "calendar/local_events.h"
 #include "config/config_service.h"
@@ -212,6 +213,6 @@ int main() {
     );
     TEST_CHECK(service.snapshot().events.size() == 10);
   }
-  std::filesystem::remove_all(root);
+  removeTestDir(root);
   return 0;
 }
