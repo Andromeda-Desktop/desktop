@@ -59,7 +59,7 @@ namespace settings {
       appendRow(entries, lockscreenRows, key);
       entries.back().visibleWhen = visibleWhen;
     };
-    for (const auto* key : {"lock_before_suspend", "dnd", "grace_period_seconds"}) {
+    for (const auto* key : {"lock_before_suspend", "lock_after_screen_off", "dnd", "grace_period_seconds"}) {
       lockRow(key, lockscreenOn);
     }
     static constexpr std::array<double, 5> kGraceSeconds{0, 5, 15, 30, 60};

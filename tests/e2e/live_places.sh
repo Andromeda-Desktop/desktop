@@ -9,6 +9,7 @@ source "$(dirname "$0")/lib.sh"
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 
 boot_headless 1
+export ROOT
 cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<'CONFIG'
 
 [bar.default]
@@ -85,6 +86,13 @@ with_noctalia '
   expect "Music|12 left|player-play,Videos|3 left|player-play" "after the first job ended"
   settle_shell
   stable_grim -g "$row" "$OUT/two.png"
+
+  # Someone else sees the screen (this client holds a capture session, as a screen share does): no job is named.
+  "$ROOT/compositor/build-debug/tests/capture-client" > "$OUT/capture.log" 2>&1 &
+  capture=$!
+  expect "Paused job||player-play,Paused job||player-play" "while the screen is shared"
+  kill "$capture"
+  expect "Videos|3 left|player-play,Music|12 left|player-play" "after the share ended"
 
   # Light mode, for the picture.
   "$NOCTALIA" msg theme-mode-set light > /dev/null

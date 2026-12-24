@@ -79,7 +79,46 @@ with_noctalia '
 
   # A press on the pill ahead starts the Focus it offers, and the pill counts it down.
   "'"$POINTER"'" 1280 720 move 800 24 pause 200 click 272 > /dev/null
-  poll_for 5 pills_are "Photos||,Focus|25 min|player-stop" || fail "the press started no Focus: $(pills)"
+  poll_for 5 pills_are "Photos||,Work|25 min|player-stop" || fail "the press started no Focus: $(pills)"
   "$NOCTALIA" msg focus-status | grep -q "\"id\":\"work\"" || fail "the Focus is not on"
+
+  # Do Not Disturb is on: the pill says so, and a press shows its page instead of swapping it for another Focus.
+  "$NOCTALIA" msg notification-dnd-set on > /dev/null
+  "$NOCTALIA" msg focus-end > /dev/null
+  "$NOCTALIA" msg notification-dnd-set on > /dev/null
+  "'"$POINTER"'" 1280 720 move 900 300 > /dev/null
+  expect "Photos||,Do Not Disturb||" "Do Not Disturb is on"
+  "'"$POINTER"'" 1280 720 move 800 24 pause 200 click 272 > /dev/null
+  sleep 1
+  "$NOCTALIA" msg focus-status | grep -q "\"id\":\"dnd\"" || fail "a press swapped Do Not Disturb for a Focus"
+  "'"$POINTER"'" 1280 720 move 100 600 click 272 > /dev/null
+  "$NOCTALIA" msg focus-end > /dev/null
+  expect "Photos||,Focus|25 min|" "after Do Not Disturb ended"
+
+  # The app takes its code back once it was used: the pill lets it go too.
+  code=$(notify-send -p -t 0 -a Bank "Your sign-in code" "Your verification code is 193755")
+  expect "193755||,Focus|25 min|" "a second login code"
+  gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications \
+    --method org.freedesktop.Notifications.CloseNotification "$code" > /dev/null
+  expect "Photos||,Focus|25 min|" "after the app took its code back"
+
+  # Copied from its banner, it leaves the pill as well.
+  notify-send -t 0 -a Bank "Your sign-in code" "Your verification code is 640218" > /dev/null &
+  sleep 2
+  settle_shell
+  "'"$POINTER"'" 1280 720 move BANNERX BANNERY pause 200 click 272 > /dev/null
+  copied() { [[ $(wl-paste -n) == 640218 ]]; }
+  poll_for 5 copied || fail "the banner did not copy its code"
+  "'"$POINTER"'" 1280 720 move 900 300 > /dev/null
+  expect "Photos||,Focus|25 min|" "after the code was copied from its banner"
+
+  # Someone else sees the screen (this client holds a capture session, as a screen share does): no name, and no code.
+  notify-send -t 1000 -a Bank "Your sign-in code" "Your verification code is 775301" > /dev/null &
+  expect "775301||,Focus|25 min|" "a third login code"
+  "$ROOT/compositor/build-debug/tests/capture-client" > "$OUT/capture.log" 2>&1 &
+  capture=$!
+  expect "Download||,Focus|25 min|" "while the screen is shared"
+  kill "$capture"
+  expect "775301||,Focus|25 min|" "after the share ended"
 '
 echo "ok live_pills"

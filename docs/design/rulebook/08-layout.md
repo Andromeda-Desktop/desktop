@@ -6,12 +6,15 @@
   name is cut and its tooltip gives it whole (user, 2026-12-23).
 - **Tools (every layout):** what the user reaches for sits apart from the state of the system: tray apps, Shelf,
   clipboard, capture (user, 2026-12-23). The tray is first, so an app coming or going moves none of the others. The
-  Shelf says how many files it holds and takes files dropped on it; the clipboard shows a check for 1.5 s after a copy.
+  Shelf says how many files it holds and takes files dropped on it; the clipboard shows a check for 1.5 s after a copy,
+  and its tooltip gives the last text, not while the screen is shared. A bar whose user rearranged any lane gets no
+  tools: it stays as it is (user, 2026-12-24).
 - **Taskbar (Windows layout):** nothing on it moves or resizes because of what is open or running (user, 2026-12-23).
   Start keeps one place, set by the bar's width alone; apps are added after it. Left of Start are fixed places of
   160, 8 apart, 12 from the edge and 16 from Start: none below 1112, one from there, two from 1280, three from 1448,
   four from 1616.
   Search is a pill from 1800 up, a cell below that. Live content appears only inside those places.
+  A bar whose user put something else left of Start keeps its icons centred, as before (user, 2026-12-24).
 - **Live places:** at rest they say, in this order, what the user left (as beside the clock), the weather with its next
   change, the next event, and a Focus one press away; with fewer places the Focus stays out first, then a distant event,
   then the weather, while an event at hand or a running Focus goes before all (`live_rest_plan.h`). Each is a soft plate
@@ -20,13 +23,18 @@
   "+1". A call or a recording never waits: the least important job that shows makes room. Faces cross in place on fade / fade_out,
   the ring is accent, and the place under the pointer never changes. A bar with places shows no activity card, except
   for a ringing call.
+  While the screen is shared or recorded a place names nothing: "Phone call", "Paused job", "Event", and no tooltip
+  (user, 2026-12-24).
 - **Beside the clock (islands bar):** two pills as wide as the clock (160), 8 from it. Before it, what the user left: a
   login code (2 min), a finished download (5 min), the song, the last file, the weather. After it, what is ahead: what
   the user started (a copy, a transfer, a paused job), an event from 60 min before to 10 min in, rain within two hours,
-  a running Focus, then how long it stays free or dry, with a Focus of 25 min one press away (user, 2026-12-23). A pill
+  a running Focus, how long a meeting lasts, then how long it stays free or dry, with a Focus of 25 min one press away
+  (user, 2026-12-23). The offer never replaces a Focus or Do Not Disturb that is on: the pill names that one. A pill
   is never empty for show: with nothing true to say it is not drawn, and its room stays, so the clock never moves. The
   words change under the pointer to what a press does; only a running thing has a button. Names are left out while the
-  screen is shared or recorded. The clock keeps a call and a recording. A bar narrower than 1224 has the clock alone.
+  screen is shared or recorded, and a login code is not shown at all; it leaves the pill as soon as it is copied, wherever
+  that was (user, 2026-12-24). The clock keeps a call and a recording. A bar narrower than 1224 has the clock alone.
+  A bar whose user rearranged any lane gets neither the pills nor the tools: it stays as it is (user, 2026-12-24).
 - **Live capsules (macOS layout):** the same things in capsules of 160 x 24 before the tray, 8 apart: two from 1600 up,
   one from 1280, by the bar's width alone. One line, ends 12, everything round 20 with an inset of 2. The first says what
   the user left, the second what is ahead; one alone says what is about to happen, else what the user left.

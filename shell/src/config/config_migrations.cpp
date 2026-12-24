@@ -29,9 +29,11 @@ namespace noctalia::config {
     constexpr int kChromeHideMigrationVersion = 24;
     constexpr int kRetiredLookKeysMigrationVersion = 25;
     constexpr int kDesktopLayoutBarsMigrationVersion = 26;
-    constexpr int kLivePlacesMigrationVersion = 27;
-    constexpr int kToolsGroupMigrationVersion = 28;
-    constexpr int kLiveCapsulesMigrationVersion = 29;
+    constexpr int kPluginSourcesMigrationVersion = 27;
+    constexpr int kLockedScreenOffMigrationVersion = 28;
+    constexpr int kLivePlacesMigrationVersion = 29;
+    constexpr int kToolsGroupMigrationVersion = 30;
+    constexpr int kLiveCapsulesMigrationVersion = 31;
 
     // lockscreen.style (ryoku | classic) became lockscreen.theme (ryoku | andromeda). keepRyokuWhenUnset writes ryoku
     // when neither key is set, for installs from before the theme key.
@@ -188,7 +190,87 @@ namespace noctalia::config {
       }
     }
 
-    // The Windows layout's live places took over from its weather, which they show at rest. A lane the user changed stays.
+    // A setup with enabled plugins and no source of its own used the built-in ones: keep them as removable sources.
+    void migratePluginSources(toml::table& root, const toml::table& base, schema::Diagnostics&) {
+      if (!root.contains(kConfigVersionKey)) {
+        return;
+      }
+      const auto effectiveList = [&root, &base](std::string_view key) -> const toml::array* {
+        const toml::array* own = root["plugins"][key].as_array();
+        return own != nullptr ? own : base["plugins"][key].as_array();
+      };
+      const toml::array* enabled = effectiveList("enabled");
+      if (enabled != nullptr && !enabled->empty() && effectiveList("source") == nullptr) {
+        if (auto* plugins = root.insert("plugins", toml::table{}).first->second.as_table(); plugins != nullptr) {
+          toml::array sources;
+          for (const auto& [name, location] : {
+                   std::pair{"official", "https://github.com/noctalia-dev/official-plugins"},
+                   std::pair{"community", "https://github.com/noctalia-dev/community-plugins"},
+               }) {
+            sources.push_back(toml::table{{"name", name}, {"kind", "git"}, {"location", location}});
+          }
+          plugins->insert("source", std::move(sources));
+        }
+      }
+      if (auto* plugins = root["plugins"].as_table();
+          plugins != nullptr && (*plugins)["auto_update"].value<std::string_view>() == "official") {
+        plugins->insert_or_assign("auto_update", "none");
+      }
+    }
+
+    // Settings stores the idle rules as a whole, so the default that turns the screen off sooner on a locked session
+    // (defaultIdleBehaviors) reaches a saved built-in rule only here. A rule that already turns it off that soon, or
+    // never (0), stays as it is.
+    void migrateLockedScreenOff(toml::table& root, const toml::table& base, schema::Diagnostics&) {
+      constexpr double kLockedSeconds = 30.0;
+      auto* behaviors = root["idle"]["behavior"].as_table();
+      if (behaviors == nullptr || !root.contains(kConfigVersionKey)) {
+        return;
+      }
+      for (const std::string_view name : {"screen-off", "screen-off-ac"}) {
+        auto* rule = (*behaviors)[name].as_table();
+        const auto under = base["idle"]["behavior"][name];
+        if (rule == nullptr || rule->contains("locked_timeout") || under["locked_timeout"]) {
+          continue;
+        }
+        const auto action = (*rule)["action"].value<std::string>();
+        const auto timeout = (*rule)["timeout"].value<double>();
+        if ((action.has_value() ? action : under["action"].value<std::string>()) == "screen_off"
+            && (timeout.has_value() ? timeout : under["timeout"].value<double>()).value_or(0.0) > kLockedSeconds) {
+          rule->insert("locked_timeout", kLockedSeconds);
+        }
+      }
+    }
+
+    // The lanes the Windows and macOS layouts have saved so far. A bar the user rearranged in any lane is theirs and
+    // stays exactly as it is (user, 2026-12-24).
+    using Lane = std::vector<std::string_view>;
+    const std::array<Lane, 3> kWindowsCenters{{
+        {"start", "search_pill", "task_view", "windows_taskbar"},
+        {"start", "task_view", "windows_taskbar"},
+        {"start", "windows_taskbar"},
+    }};
+    const std::array<Lane, 2> kWindowsEnds{{
+        {"tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications",
+         "show_desktop"},
+        {"tray", "island_divider", "group:status", "island_divider", "windows_clock", "notifications", "show_desktop"},
+    }};
+
+    const Lane kStatusMembers{"status_network", "status_volume", "status_battery"};
+    const Lane kMacosStart{"brand", "macos_app"};
+    const Lane kMacosEnd{"tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"};
+
+    Lane savedLane(const toml::table& bar, std::string_view key) {
+      Lane lane;
+      if (const auto* list = bar[key].as_array(); list != nullptr) {
+        for (const toml::node& entry : *list) {
+          lane.push_back(entry.value<std::string_view>().value_or(""));
+        }
+      }
+      return lane;
+    }
+
+    // The Windows layout's live places took over from its weather, which they show at rest.
     void migrateLivePlaces(toml::table& root, const toml::table&, schema::Diagnostics&) {
       auto* bars = root["bar"].as_table();
       if (bars == nullptr) {
@@ -196,30 +278,20 @@ namespace noctalia::config {
       }
       for (auto&& [name, node] : *bars) {
         auto* bar = node.as_table();
-        if (bar == nullptr || !listContains(*bar, "center", "start") || !listContains(*bar, "center", "windows_taskbar")) {
-          continue;
-        }
-        if (const auto* start = (*bar)["start"].as_array();
-            start != nullptr && start->size() == 1 && listContains(*bar, "start", "weather")) {
+        if (bar != nullptr && savedLane(*bar, "start") == Lane{"weather"}
+            && std::ranges::contains(kWindowsCenters, savedLane(*bar, "center"))
+            && std::ranges::contains(kWindowsEnds, savedLane(*bar, "end"))) {
           bar->insert_or_assign("start", toml::array{"live_places"});
         }
       }
     }
 
-    // The Windows and macOS layouts gained a tools group (Shelf, clipboard, capture) after the tray. A lane the user
-    // changed stays.
+    // The Windows and macOS layouts gained a tools group (Shelf, clipboard, capture) after the tray.
     void migrateToolsGroup(toml::table& root, const toml::table&, schema::Diagnostics&) {
       auto* bars = root["bar"].as_table();
       if (bars == nullptr) {
         return;
       }
-      using Lane = std::vector<std::string_view>;
-      static const std::array<Lane, 3> kSaved{{
-          {"tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock",
-           "notifications", "show_desktop"},
-          {"tray", "island_divider", "group:status", "island_divider", "windows_clock", "notifications", "show_desktop"},
-          {"tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"},
-      }};
       for (auto&& [name, node] : *bars) {
         auto* bar = node.as_table();
         auto* end = bar != nullptr ? (*bar)["end"].as_array() : nullptr;
@@ -227,11 +299,13 @@ namespace noctalia::config {
         if (end == nullptr || groups == nullptr) {
           continue;
         }
-        Lane lane;
-        for (const toml::node& entry : *end) {
-          lane.push_back(entry.value<std::string_view>().value_or(""));
-        }
-        if (!std::ranges::contains(kSaved, lane)) {
+        const Lane start = savedLane(*bar, "start");
+        const Lane center = savedLane(*bar, "center");
+        const Lane saved = savedLane(*bar, "end");
+        const bool windows = start == Lane{"live_places"} && std::ranges::contains(kWindowsCenters, center)
+            && std::ranges::contains(kWindowsEnds, saved);
+        const bool macos = start == kMacosStart && center.empty() && saved == kMacosEnd;
+        if (!windows && !macos) {
           continue;
         }
         const auto isStatus = [](const toml::node& group) {
@@ -239,7 +313,7 @@ namespace noctalia::config {
           return table != nullptr && (*table)["id"].value<std::string_view>() == "status";
         };
         const auto status = std::ranges::find_if(*groups, isStatus);
-        if (status == groups->end()) {
+        if (status == groups->end() || savedLane(*status->as_table(), "members") != kStatusMembers) {
           continue;
         }
         // The status group's own look, so the two read as one row.
@@ -252,20 +326,20 @@ namespace noctalia::config {
       }
     }
 
-    // The macOS layout gained its live capsules before the tray. A lane the user changed stays.
+    // The macOS layout gained its live capsules before the tray.
     void migrateLiveCapsules(toml::table& root, const toml::table&, schema::Diagnostics&) {
       auto* bars = root["bar"].as_table();
       if (bars == nullptr) {
         return;
       }
-      static constexpr std::array<std::string_view, 7> kSaved{
+      static const Lane kSaved{
           "tray", "group:tools", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications",
       };
       for (auto&& [name, node] : *bars) {
         auto* bar = node.as_table();
-        auto* end = bar != nullptr ? (*bar)["end"].as_array() : nullptr;
-        const auto entry = [](const toml::node& item) { return item.value<std::string_view>().value_or(""); };
-        if (end != nullptr && std::ranges::equal(*end, kSaved, {}, entry)) {
+        if (bar != nullptr && savedLane(*bar, "start") == kMacosStart && savedLane(*bar, "center").empty()
+            && savedLane(*bar, "end") == kSaved) {
+          auto* end = (*bar)["end"].as_array();
           end->insert(end->begin(), "live_capsules");
         }
       }
@@ -857,6 +931,16 @@ namespace noctalia::config {
             .toVersion = kDesktopLayoutBarsMigrationVersion,
             .summary = "bar: the Windows and macOS layouts round their cells at 12",
             .apply = migrateDesktopLayoutBars,
+        },
+        {
+            .toVersion = kPluginSourcesMigrationVersion,
+            .summary = "plugins: the former built-in sources become the user's own where plugins are enabled",
+            .apply = migratePluginSources,
+        },
+        ConfigMigration{
+            .toVersion = kLockedScreenOffMigrationVersion,
+            .summary = "idle: the saved built-in screen-off rules turn the screen off after 30 s on a locked session",
+            .apply = migrateLockedScreenOff,
         },
         {
             .toVersion = kLivePlacesMigrationVersion,

@@ -69,7 +69,7 @@ namespace andromeda {
     return {at(0), at(1), std::max(1, at(2) - at(0)), std::max(1, at(3) - at(1))};
   }
 
-  void SelectionLens::draw(const wlr_box& box, int radius, float opacity) {
+  void SelectionLens::draw(const wlr_box& box, int radius, float opacity, bool light) {
     if (m_plate == nullptr || m_shadowTree == nullptr) {
       return;
     }
@@ -77,7 +77,6 @@ namespace andromeda {
       hide();
       return;
     }
-    const bool light = config().appearance.scheme == ColorScheme::Light;
     std::array<float, 4> color{};
     premultiplied(color.data(), tokenColor(light ? Tokens::schemeLight.lens : Tokens::schemeDark.lens), opacity);
     wlr_scene_node_set_enabled(&m_plate->node, true);

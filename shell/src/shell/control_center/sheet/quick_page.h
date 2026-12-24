@@ -182,7 +182,7 @@ private:
   ScrollView* m_pager = nullptr;
   std::vector<Flex*> m_pages; // page 1 first
   GridCells m_pageGridCells;
-  std::vector<Flex*> m_dots;
+  std::vector<Box*> m_dots;
   Flex* m_dotsRow = nullptr;
   float m_pageStep = 0.0F; // page width + the gap between pages
   std::size_t m_page = 0;

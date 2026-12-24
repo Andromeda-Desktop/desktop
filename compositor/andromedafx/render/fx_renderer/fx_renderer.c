@@ -726,6 +726,7 @@ static bool link_shaders(struct fx_renderer* renderer) {
       shader->variant.interior = part == GLASS_INTERIOR;
     }
   }
+  renderer->shaders.probe_cell.cell = true;
 
   return true;
 
@@ -912,6 +913,7 @@ error:
 static bool warm_tex(void* shader) { return ensure_tex_program(shader); }
 static bool warm_glass(void* shader) { return ensure_glass_program(shader); }
 static bool warm_composite(void* shader) { return ensure_blur2_composite_program(shader); }
+static bool warm_probe(void* shader) { return ensure_probe_program(shader); }
 
 bool fx_renderer_warm_programs(struct wlr_renderer* wlr_renderer, bool glass_programs) {
   if (!wlr_renderer_is_fx(wlr_renderer)) {
@@ -952,6 +954,10 @@ bool fx_renderer_warm_programs(struct wlr_renderer* wlr_renderer, bool glass_pro
   };
   for (size_t i = 0; glass_programs && i < sizeof(glass) / sizeof(glass[0]); ++i) {
     jobs[count++] = (struct program_job){warm_composite, glass[i]};
+  }
+  if (glass_programs) {
+    jobs[count++] = (struct program_job){warm_probe, &renderer->shaders.probe_point};
+    jobs[count++] = (struct program_job){warm_probe, &renderer->shaders.probe_cell};
   }
   assert(count <= sizeof(jobs) / sizeof(jobs[0]));
   renderer->warmup = program_warmup_start(renderer->egl, jobs, count);

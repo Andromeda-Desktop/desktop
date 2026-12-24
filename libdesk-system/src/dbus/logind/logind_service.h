@@ -31,6 +31,8 @@ public:
   void setLockCallback(SessionLockCallback callback);
   void setUnlockCallback(SessionLockCallback callback);
 
+  // Switched off while the session is locked, the integration stays until the unlock: loginctl can still unlock, and
+  // the locked hint is cleared.
   void setSessionLockIntegrationEnabled(bool enabled);
   void setSessionLockedHint(bool locked);
 
@@ -66,6 +68,8 @@ private:
   };
 
   void ensureSessionLockMonitor();
+  void syncSessionLockIntegration();
+  void sendSessionLockedHint(bool locked);
   void attachSessionProxy(const sdbus::ObjectPath& sessionPath);
   void acquireHold(InhibitHold& hold);
   void releaseHold(InhibitHold& hold);
@@ -73,7 +77,9 @@ private:
   SystemBus& m_bus;
   std::unique_ptr<sdbus::IProxy> m_managerProxy;
   std::unique_ptr<sdbus::IProxy> m_sessionProxy;
-  bool m_sessionLockIntegrationEnabled = false;
+  bool m_sessionLockIntegrationWanted = false;
+  bool m_sessionLocked = false;
+  bool m_sessionLockIntegrationEnabled = false; // wanted or locked
   bool m_sessionResolving = false;
   std::optional<bool> m_pendingLockedHint;
   std::shared_ptr<int> m_aliveToken = std::make_shared<int>(0);
