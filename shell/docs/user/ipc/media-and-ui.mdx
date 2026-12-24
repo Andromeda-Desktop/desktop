@@ -60,6 +60,19 @@ Supported JSON fields:
 | End or answer it     | <IpcCommand command="timer-stop 1" />        |                                                                                                    |
 | Show the timers      | <IpcCommand command="timer-status" />        | JSON: `id`, `name`, `state` (`running`, `paused` or `done`), `total` and `left` in seconds.        |
 
+## Alarms
+
+| Task                 | Command                                             | Notes                                                                                             |
+| -------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Set an alarm         | <IpcCommand command="alarm-set 6:30 mon-fri Work" /> | A time, then days such as `daily`, `mon-fri` or `sat,sun`, then a name. Without days it rings once. Prints the alarm's id. |
+| Turn it off or on    | <IpcCommand command="alarm-off 1" />                | `alarm-on` turns it on again.                                                                     |
+| Delete it            | <IpcCommand command="alarm-remove 1" />             |                                                                                                   |
+| Answer it            | <IpcCommand command="alarm-stop 1" />               | Ends a snooze too.                                                                                |
+| Snooze it            | <IpcCommand command="alarm-snooze 1" />             | While it rings.                                                                                   |
+| Show the alarms      | <IpcCommand command="alarm-status" />               | JSON: the settings, `state` (`waiting`, `ringing` or `snoozed`) and `next` in seconds since 1970. |
+
+An alarm rings only while the computer is on and awake. One that it slept through shows as missed.
+
 ## Clipboard
 
 | Action                  | Command                                        | Description                                                                                                                                                                                                                                   |

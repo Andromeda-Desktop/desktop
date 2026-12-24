@@ -354,12 +354,17 @@ void Application::initLockScreenAndSession() {
       .list = [this] { return m_countdownService.timers().sorted(); },
       .stop = [this](std::uint32_t id) { (void)m_countdownService.stop(id); },
       .addMinute = [this](std::uint32_t id) { (void)m_countdownService.add(id, std::chrono::minutes(1)); },
+      .alarms = [this] { return lockAlarms(m_alarmService); },
+      .stopAlarm = [this](std::uint32_t id) { (void)m_alarmService.stop(id); },
+      .snoozeAlarm = [this](std::uint32_t id) { (void)m_alarmService.snooze(id); },
   });
-  m_countdownService.addChangeCallback([this] {
+  const auto updateLock = [this] {
     if (m_lockScreen.isActive()) {
       m_lockScreen.requestUpdate();
     }
-  });
+  };
+  m_countdownService.addChangeCallback(updateLock);
+  m_alarmService.addChangeCallback(updateLock);
   m_lockScreen.setOpenPlayer([this](const std::string& busName, const std::string& desktopEntry) {
     if (MprisService* service = mpris(); service != nullptr) {
       media_player_open::openPlayer(
@@ -1486,6 +1491,7 @@ void Application::initNotificationAndOsd() {
   m_idleManager.setLiveIdleChangeCallback([this] {
     if (m_idleManager.liveIdleSeconds() == 0) {
       m_sleepAfterTimers.reset();
+      m_screenOnForAlarm = false;
       applyPresence(m_presenceWatch.activity());
     }
   });

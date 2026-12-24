@@ -332,13 +332,13 @@ void SoundPlayer::play(std::string_view name) {
   }
 }
 
-bool SoundPlayer::playAlert(const std::string& name) {
+bool SoundPlayer::playAlert(const std::string& name, float gain) {
   const auto buffer = themeSound(name);
   if (buffer == nullptr) {
     kLog.warn("alert sound \"{}\" is not in the theme", name);
     return false;
   }
-  playBuffer(name, buffer, 1.0F);
+  playBuffer(name, buffer, std::clamp(gain, 0.0F, 1.0F));
   return true;
 }
 

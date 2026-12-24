@@ -442,6 +442,15 @@ build = "shell"
 notes = "countdown.h has the rules without drawing or sound (countdown_test); the service saves, rings and notifies. core/timer_manager.h is the shell's own Timer, not this."
 
 [[feature]]
+name = "alarms"
+keywords = ["alarm", "alarm clock", "snooze", "wake up", "missed alarm"]
+module = "shell"
+entry = ["shell/src/alarm/alarm.h", "shell/src/alarm/alarm_service.cpp", "shell/src/dbus/andromeda/alarm_bus_service.cpp", "shell/src/shell/lockscreen/lock_timer_card.cpp"]
+test = "tests/e2e/alarm.sh"
+build = "shell"
+notes = "alarm.h has the rules without drawing, sound or clocks (alarm_test); the service saves, rings, notifies and says why one was missed. It does not wake a computer that sleeps."
+
+[[feature]]
 name = "launcher: commands"
 keywords = ["launcher commands", "volume 40", "typed value", "quick toggle", "wifi off", "snap left"]
 module = "shell"
@@ -1518,12 +1527,12 @@ notes = "Entry is a directory. Own meson tree (apps/store/meson.build). A window
 
 [[feature]]
 name = "apps: Time"
-keywords = ["time app", "world clocks", "time zone", "waking hours", "today", "agenda", "quick event", "meeting time", "week view", "month view", "event form"]
+keywords = ["time app", "world clocks", "time zone", "waking hours", "today", "agenda", "quick event", "meeting time", "week view", "month view", "event form", "alarms page"]
 module = "shell"
 entry = ["apps/time/src", "apps/time/meson.build", "shell/src/dbus/andromeda/calendar_bus_service.cpp"]
 test = "tests/e2e/time_window.sh"
 build = "shell"
-notes = "Entry is a directory. Own meson tree (apps/time/meson.build). A window over org.andromeda.Calendar1, which the shell serves; time_rules has the zones and waking hours, quick_event reads a typed line. Cities are in ~/.config/andromeda/time.toml."
+notes = "Entry is a directory. Own meson tree (apps/time/meson.build). A window over org.andromeda.Calendar1 and org.andromeda.Alarms1, which the shell serves; time_rules has the zones and waking hours, quick_event reads a typed line. Cities are in ~/.config/andromeda/time.toml."
 
 [[feature]]
 name = "apps: Text Editor"

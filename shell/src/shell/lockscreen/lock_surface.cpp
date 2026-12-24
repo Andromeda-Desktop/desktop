@@ -1155,11 +1155,13 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
       focusPasswordField();
       requestLayout();
     }
-    if (m_locked && pressed && m_timerCard.state().timer.has_value()) {
+    if (m_locked && pressed && m_timerCard.shown()) {
       const LockTimerCard::Hit hit = m_timerCard.hitTest(x, y);
-      const auto& answer = hit == LockTimerCard::Hit::Stop ? m_timers.stop : m_timers.addMinute;
+      const bool alarm = m_timerCard.state().alarm.has_value();
+      const auto& answer = hit == LockTimerCard::Hit::Stop ? (alarm ? m_timers.stopAlarm : m_timers.stop)
+                                                           : (alarm ? m_timers.snoozeAlarm : m_timers.addMinute);
       if (hit != LockTimerCard::Hit::None && answer) {
-        answer(m_timerCard.state().timer->id);
+        answer(alarm ? m_timerCard.state().alarm->id : m_timerCard.state().timer->id);
         focusPasswordField();
       }
     }
@@ -1981,10 +1983,14 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     }
     reasonToHint();
   }
-  // The user's timers. One that ended takes the reason card's place; one that counts leaves it. A call goes first.
+  // The user's alarms and timers. What rings takes the reason card's place, an alarm first; a timer that counts leaves it.
+  // A call goes before them.
   LockTimerCard::State timer;
   if (visible && m_timers.list && call.deviceId.empty()) {
-    if (const auto timers = m_timers.list(); !timers.empty()) {
+    if (const auto alarms = m_timers.alarms ? m_timers.alarms() : std::vector<LockAlarm>{}; !alarms.empty()) {
+      timer.alarm = alarms.front();
+      reasonToHint();
+    } else if (const auto timers = m_timers.list(); !timers.empty()) {
       const bool ended = timers.front().state == countdown::State::Done;
       if (ended || state.reasonTitle.empty()) {
         timer.timer = timers.front();

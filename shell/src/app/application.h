@@ -111,6 +111,7 @@
 #include "compositors/virtual_keyboard_service.h"
 #include "compositors/shell_wayland_connection.h"
 #include "countdown/countdown_service.h"
+#include "alarm/alarm_service.h"
 
 #include <atomic>
 #include <cstdint>
@@ -135,6 +136,7 @@ class KeyboardBacklightService;
 class DebugService;
 class LauncherEntryWatch;
 class SessionActivityWatch;
+class AlarmBusService;
 class AndromedaShellService;
 class CalendarBusService;
 class SystemHealthService;
@@ -292,6 +294,8 @@ private:
   [[nodiscard]] bool timerHoldsSleep() const;
   // Runs the idle sleep a timer held back, once nothing holds it and the computer is still idle.
   void sleepAfterTimers();
+  // Turns a dark screen on while an alarm rings, and off again if nobody came.
+  void lightScreenForAlarms();
   bool setOutputPower(bool on);
   // lockscreen.lock_after_screen_off.
   void syncScreenOffLock();
@@ -386,7 +390,9 @@ private:
   CalendarService m_calendarService;
   CalendarReminderMonitor m_calendarReminderMonitor{m_configService, m_notificationManager};
   CountdownService m_countdownService{m_configService, m_notificationManager};
+  AlarmService m_alarmService{m_configService, m_notificationManager};
   std::optional<IdleActionRequest> m_sleepAfterTimers;
+  bool m_screenOnForAlarm = false;
   std::unique_ptr<SessionBus> m_bus;
   std::unique_ptr<SessionActivityWatch> m_sessionActivity;
   // Set when the early session bus connection fails. Reported once i18n has been
@@ -417,6 +423,7 @@ private:
   std::unique_ptr<DebugService> m_debugService;
   std::unique_ptr<LauncherEntryWatch> m_launcherEntries;
   std::unique_ptr<AndromedaShellService> m_andromedaShellService;
+  std::unique_ptr<AlarmBusService> m_alarmBusService;
   std::unique_ptr<CalendarBusService> m_calendarBusService;
   std::unique_ptr<SystemHealthService> m_systemHealthService;
   std::unique_ptr<SoftwareUpdateService> m_softwareUpdateService;
