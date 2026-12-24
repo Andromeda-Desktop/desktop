@@ -1,6 +1,7 @@
 #include "shell/live_activity/left_behind.h"
 
 #include "core/blocking_pool.h"
+#include "dbus/mpris/mpris_service.h"
 #include "notification/notification.h"
 #include "notification/notification_manager.h"
 #include "notification/verification_code.h"
@@ -78,6 +79,18 @@ void LeftBehind::arrived(const Notification& notification) {
   m_code = Code{.notification = notification.id, .code = found->code, .from = notification.appName, .at = Clock::now()};
   m_codeEnd.start(center_pick::kCodeLife, [this] { codeUsed(); });
   m_changed();
+}
+
+void LeftBehind::setSong(const std::optional<MprisPlayerInfo>& player) {
+  const std::string key = player.has_value() && !player->title.empty() ? player->busName + player->title : std::string();
+  const bool same = !key.empty() && key == m_songKey;
+  m_songKey = key;
+  // A song first seen paused never played here: nothing the user left just now.
+  if (!same || player->playbackStatus == PlaybackStatus::Playing) {
+    m_songPaused.reset();
+  } else if (!m_songPaused.has_value() && player->playbackStatus == PlaybackStatus::Paused) {
+    m_songPaused = Clock::now();
+  }
 }
 
 void LeftBehind::codeGone(std::uint32_t notification) {

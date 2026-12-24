@@ -12,10 +12,12 @@
 #include <string>
 
 class NotificationManager;
+struct MprisPlayerInfo;
 struct Notification;
 
 // What the user left a moment ago, for the pill before the center clock (center_pick.h ranks it): the login code that
-// came in, the download that finished, the file they used last. All of it stays on this computer and in memory.
+// came in, the download that finished, the song they paused, the file they used last. All of it stays on this computer
+// and in memory.
 class LeftBehind {
 public:
   using Clock = std::chrono::system_clock;
@@ -39,6 +41,11 @@ public:
   [[nodiscard]] const std::optional<Code>& code() const noexcept { return m_code; }
   [[nodiscard]] const std::optional<File>& download() const noexcept { return m_download; }
   [[nodiscard]] const std::optional<File>& file() const noexcept { return m_file; }
+  // When the song that played here was paused; unset while it plays and for one that never played here.
+  [[nodiscard]] const std::optional<Clock::time_point>& songPaused() const noexcept { return m_songPaused; }
+
+  // The active player at every change of it; does not call `changed`.
+  void setSong(const std::optional<MprisPlayerInfo>& player);
 
   // The user took it: the pill makes room.
   void codeUsed();
@@ -59,6 +66,8 @@ private:
   std::optional<Code> m_code;
   std::optional<File> m_download;
   std::optional<File> m_file;
+  std::string m_songKey; // the player and track the pause time belongs to
+  std::optional<Clock::time_point> m_songPaused;
   FinishedDownloads m_downloads;
   Timer m_codeEnd;
   Timer m_downloadEnd;

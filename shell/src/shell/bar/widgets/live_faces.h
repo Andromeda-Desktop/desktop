@@ -19,7 +19,7 @@ class NotificationManager;
 class WeatherService;
 
 // What the live pills and places of every bar say while nothing the user started runs (center_pick.h ranks it), and what
-// a press on it does. One per widget: it remembers since when a song is paused.
+// a press on it does. One per widget.
 class LiveFaces {
 public:
   // One switch per kind; a kind that is off makes room for the next one.
@@ -91,8 +91,6 @@ private:
   std::function<void()> m_open;
   std::function<void()> m_act;
   bool m_pressing = false;
-  std::string m_songKey; // the player and track the pause time belongs to
-  std::optional<center_pick::Clock::time_point> m_paused;
   bool m_copied = false; // the code was just copied: the check stays a moment
   Timer m_copiedEnd;
   Timer m_minute;

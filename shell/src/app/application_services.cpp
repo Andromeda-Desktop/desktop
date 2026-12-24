@@ -2142,7 +2142,9 @@ void Application::applyFocusFilters() {
   m_liveAppearance.setFocusScheme(scheme);
   m_themeService.setModeOverride(scheme);
   m_wallpaper.setFocusPath(next.wallpaper.empty() ? "" : FileUtils::expandUserPath(next.wallpaper).string());
-  m_bar.setFocusBars(next.bars.empty() ? std::nullopt : std::optional(next.bars));
+  const auto focusBars = next.bars.empty() ? std::nullopt : std::optional(next.bars);
+  m_bar.setFocusBars(focusBars);
+  m_dock.setFocusBars(focusBars);
   m_notificationManager.setHideHeldBadges(next.hideBadges);
   m_dock.refresh();
 }
@@ -2544,7 +2546,9 @@ void Application::initSessionBusServices() {
     if (mpris() != nullptr) {
       mpris()->setChangeCallback([this, shouldRefreshControlCenter] {
         ipc_events::media(*mpris());
+        m_leftBehind.setSong(mpris()->activePlayer());
         m_bar.refresh();
+        m_panelManager.refreshPanel("live");
         m_liveActivity.refresh();
         m_desktopWidgetsController.requestUpdate();
         m_mediaOsd.onMprisChanged(*mpris());

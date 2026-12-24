@@ -553,7 +553,10 @@ private:
   ThumbnailService m_thumbnailService;
   WallpaperScanner m_wallpaperScanner;
   LiveActivities m_liveActivities; // before every surface that reads it
-  LeftBehind m_leftBehind{[this] { m_bar.refresh(); }};
+  LeftBehind m_leftBehind{[this] {
+    m_bar.refresh();
+    m_panelManager.refreshPanel("live");
+  }};
   Bar m_bar;
   Dock m_dock;
   shelf::ShelfPanel* m_shelf = nullptr; // owned by m_panelManager

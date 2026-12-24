@@ -204,19 +204,12 @@ std::optional<LivePlaceFace> LiveFaces::leftFace() {
     player.reset();
   }
   const bool playing = player.has_value() && player->playbackStatus == PlaybackStatus::Playing;
-  const std::string songKey = player.has_value() ? player->busName + player->title : std::string();
-  if (playing) {
-    m_paused.reset();
-    m_songKey = songKey;
-  } else if (songKey != m_songKey || songKey.empty()) {
-    m_paused.reset(); // paused before it ever played here: nothing the user left just now
-    m_songKey = songKey;
-  } else if (!m_paused.has_value() && player.has_value() && player->playbackStatus == PlaybackStatus::Paused) {
-    m_paused = now;
-  }
   std::optional<LivePlaceFace> weather = weatherFace();
-  center_pick::Left facts{.playing = playing, .paused = m_paused, .weather = weather.has_value()};
+  center_pick::Left facts{.playing = playing, .weather = weather.has_value()};
   if (left != nullptr) {
+    if (player.has_value()) {
+      facts.paused = left->songPaused();
+    }
     if (m_options.codes && left->code().has_value() && !watched) {
       facts.code = left->code()->at;
     }
