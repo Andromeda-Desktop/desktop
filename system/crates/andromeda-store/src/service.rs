@@ -519,6 +519,10 @@ impl Store {
         });
         let Some((all, here, open)) = found.await? else { return Ok(()) };
         for trial in all {
+            // A removal takes the app before its files; the trial is over when both are gone.
+            if lock(&self.0.queue).works_on(&trial.id) {
+                continue;
+            }
             if !here.contains(&trial.id) {
                 // Another program removed it.
                 self.end_trial(&trial.id, conn).await?;
