@@ -784,6 +784,7 @@ namespace andromeda {
     if (scheduledSize().width != geo.width || scheduledSize().height != geo.height) {
       // Once the latest compositor size request is committed, a floating
       // client owns its size. Direct assignment avoids an echo configure.
+      const ClientSize before = scheduledSize();
       adoptScheduledSize(geo.width, geo.height);
       const wlr_box usable = floatingUsableArea();
       if (placeNew) {
@@ -795,13 +796,28 @@ namespace andromeda {
           && !m_floating.restoredOrigin(usable)
           && transientParent() == nullptr) {
         placeInUsableArea();
-      } else if (openingSize) {
-        if (const auto clamped =
-                floatingClampTarget({layoutTargetX(), layoutTargetY()}, geo.width, geo.height, false)) {
+      } else {
+        const bool held = attached() || sizeGrabActive() || (cursor != nullptr && cursor->isDraggingView(this));
+        if (!anchor && !held && before.width > 0 && before.height > 0 && usable.width > 0 && usable.height > 0) {
+          const FloatingPoint origin{.x = layoutTargetX(), .y = layoutTargetY()};
+          const FloatingPoint kept = floatingOriginAfterGrowth(
+              origin, {before.width, before.height}, {geo.width, geo.height}, titleBarHeight(), usable
+          );
+          if (kept.x != origin.x || kept.y != origin.y) {
+            if (requested || openingSize || m_posX.animating() || m_posY.animating()) {
+              animateTo(kept.x, kept.y);
+            } else {
+              setPosition(kept.x, kept.y);
+            }
+            rememberFloatingPosition();
+          }
+        }
+        if (!openingSize) {
+          clampFloatingPosition();
+        } else if (const auto clamped =
+                       floatingClampTarget({layoutTargetX(), layoutTargetY()}, geo.width, geo.height, false)) {
           animateTo(clamped->x, clamped->y);
         }
-      } else {
-        clampFloatingPosition();
       }
     } else if (placeNew) {
       placeInUsableArea(m_initialRules.defaultPosition);
