@@ -332,8 +332,18 @@ impl Store {
         let (catalogue, query) = (self.catalogue(), query.to_owned());
         let limit = usize::try_from(limit.clamp(1, MAX_RESULTS)).unwrap_or(1);
         blocking(move || {
+            let describe = |app: &App| describe(app, catalogue::icon(catalogue.dir(), &app.id));
+            let (program, stand_ins) = catalogue.instead_of(&query).unwrap_or_default();
+            let mut apps: Vec<Dict> = Vec::new();
+            for app in stand_ins.iter().take(limit) {
+                let mut dict = describe(app);
+                put(&mut dict, "instead-of", program);
+                apps.push(dict);
+            }
             let found = catalogue.search(&query, limit);
-            Ok(found.into_iter().map(|app| describe(app, catalogue::icon(catalogue.dir(), &app.id))).collect())
+            let rest = limit - apps.len();
+            apps.extend(found.into_iter().filter(|a| stand_ins.iter().all(|s| s.id != a.id)).take(rest).map(describe));
+            Ok(apps)
         })
         .await
         .map_err(|e| failed(&e))

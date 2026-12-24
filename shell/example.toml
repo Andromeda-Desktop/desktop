@@ -58,6 +58,9 @@ global = true                           # also show calculator results in unpref
 [shell.launcher.providers.session]
 global = false                          # set true to include session actions in unprefixed search
 
+[shell.launcher.providers.store]
+global = true                           # apps from the app store that are not installed yet, in unprefixed search
+
 [shell.launcher.providers.wallpaper]
 
 [shell.launcher.providers.windows]

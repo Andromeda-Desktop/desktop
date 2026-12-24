@@ -6,6 +6,7 @@ mod data;
 mod flatpak;
 mod queue;
 mod service;
+mod stand_ins;
 
 use std::path::PathBuf;
 use std::time::Duration;

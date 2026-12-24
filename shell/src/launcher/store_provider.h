@@ -1,0 +1,103 @@
+#pragma once
+
+#include "core/timer_manager.h"
+#include "dbus/andromeda/store_service.h"
+#include "launcher/launcher_provider.h"
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+// Apps this computer does not have yet, from the app store: Enter installs one, its row shows how far it is, and the
+// installed app takes the row's place. A plain search lists only apps whose name was typed, or that do the work of a
+// program Linux has no version of; "/store" lists everything the store finds.
+class StoreProvider final : public LauncherProvider {
+public:
+  static constexpr std::string_view kId = "Store";
+  // A plain search asks from this many letters on, and shows this many apps.
+  static constexpr std::size_t kMinQuery = 3;
+  static constexpr std::size_t kPlainLimit = 3;
+  static constexpr std::uint32_t kStoreLimit = 50;
+
+  struct Hooks {
+    // True when the menu has this app ("org.gimp.GIMP").
+    std::function<bool(const std::string& id)> installed;
+    // True when the menu has an app of this name from somewhere else (Firefox from a package).
+    std::function<bool(const std::string& name)> named;
+    std::function<void(const std::string& id)> open;
+    // An install that search started ended while the launcher was closed; an empty reason says it worked.
+    std::function<void(const StoreApp& app, const std::string& reason)> ended;
+  };
+
+  StoreProvider(std::unique_ptr<StoreService> store, Hooks hooks);
+
+  [[nodiscard]] std::string_view defaultPrefix() const override { return "store"; }
+  [[nodiscard]] std::string_view id() const override { return kId; }
+  [[nodiscard]] std::string displayName() const override;
+  [[nodiscard]] std::string_view defaultGlyphName() const override { return "download"; }
+  [[nodiscard]] bool defaultIncludeInGlobalSearch() const override { return true; }
+  [[nodiscard]] std::optional<std::string> answeredQuery() const override { return m_answered; }
+  void setResultsChangedCallback(std::function<void()> callback) override { m_onResultsChanged = std::move(callback); }
+  void setControlChangedCallback(std::function<void(const std::string&)> callback) override {
+    m_onControlChanged = std::move(callback);
+  }
+
+  void onLauncherOpened() override;
+  void reset() override;
+
+  [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override;
+  [[nodiscard]] std::vector<LauncherResult> queryPrefixed(std::string_view text) const override;
+  void selected(const LauncherResult& result) const override;
+  [[nodiscard]] std::string previewText(const LauncherResult& result) const override;
+  [[nodiscard]] std::optional<LauncherControl> control(const LauncherResult& result) const override;
+
+  bool activate(const LauncherResult& result) override;
+  [[nodiscard]] std::vector<LauncherAction> actions(const LauncherResult& result) const override;
+  LauncherActionOutcome runAction(const LauncherResult& result, std::string_view actionId) override;
+
+  // What the store's reason for a failure means for the user.
+  [[nodiscard]] static std::string failureText(std::string_view reason);
+
+private:
+  void ask(std::string_view text) const;
+  [[nodiscard]] std::vector<LauncherResult> rows(std::string_view text, bool plain) const;
+  [[nodiscard]] LauncherResult row(const StoreApp& app) const;
+  // The app's install in line or running.
+  [[nodiscard]] const StoreJob* job(const std::string& id) const;
+  [[nodiscard]] const StoreApp* find(const std::string& id) const;
+  void onJobs();
+  void ended(const std::string& id, const std::string& reason);
+  // The menu reads the new app a moment after the store is done.
+  void waitForMenu();
+  void changed() const;
+
+  std::unique_ptr<StoreService> m_store;
+  Hooks m_hooks;
+  std::function<void()> m_onResultsChanged;
+  std::function<void(const std::string&)> m_onControlChanged;
+  bool m_open = false;
+  mutable bool m_asking = false;
+  mutable std::optional<std::string> m_requested;
+  mutable std::optional<std::string> m_answered;
+  mutable std::vector<StoreApp> m_apps;
+  // Installs this launcher asked for, until they end; the apps stay known after the search moved on.
+  struct Started {
+    StoreApp app;
+    // The newest job before this one: an older failure of the same app says nothing about it.
+    std::uint32_t after = 0;
+  };
+  std::unordered_map<std::string, Started> m_started;
+  // Installed a moment ago and not in the menu yet.
+  std::set<std::string> m_fresh;
+  // The reason an install failed, while the launcher stays open.
+  std::unordered_map<std::string, std::string> m_failed;
+  mutable std::unordered_map<std::string, std::optional<StoreOffer>> m_offers;
+  mutable Timer m_offerDelay;
+  Timer m_menuTimer;
+  int m_menuTries = 0;
+};

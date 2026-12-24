@@ -54,6 +54,7 @@ namespace settings {
         {.name = "emoji"},
         {.name = "panels"},
         {.name = "session"},
+        {.name = "store", .globalByDefault = true},
         {.name = "wallpaper"},
         {.name = "windows", .globalByDefault = true},
     });

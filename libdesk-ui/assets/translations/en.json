@@ -1571,6 +1571,39 @@
       "use-nickname": "Use “{name}”",
       "workspace": "Workspace {index}"
     },
+    "store": {
+      "access": {
+        "files": "Can reach all your files",
+        "folders": "Can reach some of your folders",
+        "home": "Can reach your home folder",
+        "none": "Reaches only files you pick",
+        "outside": "Can do anything you can"
+      },
+      "by": "{name}",
+      "by-verified": "{name}, verified",
+      "cancel": "Cancel Install",
+      "done-body": "Find it in search or in your apps.",
+      "done-title": "{name} is installed",
+      "download": "{size}, no password needed",
+      "failed": {
+        "denied": "The system did not allow it",
+        "gone": "Flathub no longer has this app",
+        "network": "No connection to Flathub",
+        "old": "Needs a newer Flatpak",
+        "other": "Couldn’t install",
+        "signature": "Stopped: not signed by Flathub",
+        "space": "Not enough space",
+        "timeout": "Flathub did not answer"
+      },
+      "failed-title": "Couldn’t install {name}",
+      "install": "Install",
+      "installed": "Installed",
+      "installing": "Installing",
+      "instead-of": "Instead of {name}",
+      "percent": "{percent}%",
+      "try-again": "Try Again",
+      "waiting": "Waiting"
+    },
     "scripts": {
       "copied": "{name}: copied",
       "edit": "Edit Script",
@@ -1755,6 +1788,9 @@
         "action-subtitle": "Run session action",
         "command-subtitle": "Run configured command",
         "title": "Session"
+      },
+      "store": {
+        "title": "App store"
       },
       "wallpaper": {
         "title": "Wallpaper"
@@ -4664,6 +4700,10 @@
         "launcher-global-session": {
           "description": "Lock, log out, restart and shut down show when you search",
           "label": "Power Menu Actions"
+        },
+        "launcher-global-store": {
+          "description": "Apps you can install show when you search their name",
+          "label": "App Store"
         },
         "launcher-global-wallpaper": {
           "description": "Wallpapers show next to apps when you search",
