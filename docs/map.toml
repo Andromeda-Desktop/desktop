@@ -368,6 +368,24 @@ build = "shell"
 notes = "quick_setting decides which rows change outside the window and what they write; Privacy and Security and Lock Screen never do. launcher_setting_rows_test drives the real sheet and config offscreen."
 
 [[feature]]
+name = "timers"
+keywords = ["timer", "countdown", "alarm", "10 min", "egg timer"]
+module = "shell"
+entry = ["shell/src/countdown/countdown.h", "shell/src/countdown/countdown_service.cpp", "shell/src/launcher/timer_provider.cpp", "shell/src/shell/calendar_panel/timer_card.cpp"]
+test = "tests/e2e/timer.sh"
+build = "shell"
+notes = "countdown.h has the rules without drawing or sound (countdown_test); the service saves, rings and notifies. core/timer_manager.h is the shell's own Timer, not this."
+
+[[feature]]
+name = "alarms"
+keywords = ["alarm", "alarm clock", "snooze", "wake up", "missed alarm"]
+module = "shell"
+entry = ["shell/src/alarm/alarm.h", "shell/src/alarm/alarm_service.cpp", "shell/src/dbus/andromeda/alarm_bus_service.cpp", "shell/src/shell/lockscreen/lock_timer_card.cpp"]
+test = "tests/e2e/alarm.sh"
+build = "shell"
+notes = "alarm.h has the rules without drawing, sound or clocks (alarm_test); the service saves, rings, notifies and says why one was missed. It does not wake a computer that sleeps."
+
+[[feature]]
 name = "launcher: commands"
 keywords = ["launcher commands", "volume 40", "typed value", "quick toggle", "wifi off", "snap left"]
 module = "shell"
@@ -487,9 +505,9 @@ build = "shell"
 
 [[feature]]
 name = "lock screen notices and phone row"
-keywords = ["lock notice", "lock notices", "lock phone", "lock call"]
+keywords = ["lock notice", "lock notices", "lock phone", "lock call", "lock timer"]
 module = "shell"
-entry = ["shell/src/dbus/andromeda/lock_notice_client.cpp", "shell/src/shell/lockscreen/lock_phone_row.cpp", "shell/src/shell/lockscreen/lock_call_card.cpp"]
+entry = ["shell/src/dbus/andromeda/lock_notice_client.cpp", "shell/src/shell/lockscreen/lock_phone_row.cpp", "shell/src/shell/lockscreen/lock_call_card.cpp", "shell/src/shell/lockscreen/lock_timer_card.cpp"]
 test = "tests/e2e/shell_lock_notices.sh"
 build = "shell"
 

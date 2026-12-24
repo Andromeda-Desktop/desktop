@@ -9,10 +9,11 @@ std::vector<LockNoticeGroup> groupUnseenNotices(const std::deque<NotificationHis
   std::vector<LockNoticeGroup> groups;
   std::vector<std::string> keys;
   for (const NotificationHistoryEntry& entry : history) {
-    if (entry.seen) {
+    const Notification& n = entry.notification;
+    // An ended timer has its own card there.
+    if (entry.seen || isShellAlarm(n)) {
       continue;
     }
-    const Notification& n = entry.notification;
     const std::string key = n.desktopEntry.value_or(n.appName);
     const auto it = std::ranges::find(keys, key);
     if (it == keys.end()) {

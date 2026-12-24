@@ -12,16 +12,25 @@
 
 class SessionBus;
 class CalculatorService;
+class AlarmService;
+class CountdownService;
+struct LockAlarm;
 class NotificationManager;
+
+// What the lock screen shows of the alarms that ring.
+[[nodiscard]] std::vector<LockAlarm> lockAlarms(const AlarmService& alarms);
 
 // org.andromeda.Shell1: what Andromeda Link's link-session needs from the shell. Do Not Disturb, read and set, with
 // PropertiesChanged; ScreenOff and ScreenOn(), with the read-only ScreenOff (every output off) and PropertiesChanged;
 // LockFromPhone(). For the `noctalia lock` process: LockNotices (read-only, the
-// unseen notification groups the lock screen shows, no content; lock_notice_wire.h), with PropertiesChanged.
+// unseen notification groups the lock screen shows, no content; lock_notice_wire.h) and LockTimers (the user's timers;
+// lock_timer_wire.h), with PropertiesChanged; StopTimer(id) and AddTimerMinute(id). LockAlarms (those that ring;
+// lock_alarm_wire.h), with PropertiesChanged; StopAlarm(id) and SnoozeAlarm(id).
 class AndromedaShellService {
 public:
   AndromedaShellService(
-      SessionBus& bus, NotificationManager& notifications, CalculatorService& calculator, std::function<bool(bool on)> setScreenPower,
+      SessionBus& bus, NotificationManager& notifications, CalculatorService& calculator,
+      CountdownService& timers, AlarmService& alarms, std::function<bool(bool on)> setScreenPower,
       std::function<bool()> screenIsOff, std::function<bool()> lockFromPhone
   );
   ~AndromedaShellService();

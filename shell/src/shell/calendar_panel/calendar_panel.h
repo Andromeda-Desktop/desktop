@@ -5,12 +5,12 @@
 
 #include <optional>
 
-// Concept C calendar (proto overlays.js renderCal): the month card and today's events as two glass pieces in a 320
+// Concept C calendar (proto overlays.js renderCal): the month card, today's events and the timers as glass pieces in a 320
 // column under the island; the clock and the island's date open it.
 class CalendarPanel final : public Panel {
 public:
-  CalendarPanel(ConfigService* config, CalendarService* calendar, CompositorPlatform* platform)
-      : m_page(config, calendar, nullptr, platform, CalendarPage::Layout::Pieces) {}
+  CalendarPanel(ConfigService* config, CalendarService* calendar, CompositorPlatform* platform, CountdownService* timers)
+      : m_page(config, calendar, nullptr, platform, CalendarPage::Layout::Pieces, timers) {}
 
   void create() override;
   [[nodiscard]] OutputPolicy outputPolicy() const override { return OutputPolicy::FollowTrigger; }

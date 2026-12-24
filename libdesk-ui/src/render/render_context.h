@@ -136,7 +136,7 @@ private:
   bool renderFadedChildren(
       float renderScale, const Node* node, const Mat3& parentTransform, const Mat3& worldTransform, float parentOpacity,
       bool ignoreNodeOpacity, bool parentPaintContained, float sw, float sh, float bw, float bh,
-      const DamageRect& childClip, float boundsTop, float boundsBottom
+      const DamageRect& childClip
   );
   // gridPhases: the TerminalGridPhase bits of a TerminalGrid node; other nodes ignore it.
   void drawNodeSelf(

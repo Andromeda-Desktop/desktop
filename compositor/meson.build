@@ -1177,6 +1177,7 @@ core_sources = files(
   'src/view/view_state.cpp',
   'src/view/popup.cpp',
   'src/layer/layer_surface.cpp',
+  'src/layer/opening_look.cpp',
   'src/layer/role_inks.cpp',
   'src/scene/glass_mask.cpp',
   'src/scene/surface_blur.cpp',

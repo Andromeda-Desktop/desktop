@@ -1,5 +1,7 @@
 #include "app/lock_app.h"
 
+#include "a11y/atspi_bridge.h"
+#include "a11y/atspi_poll_source.h"
 #include "app/application.h"
 #include "app/application_internal.h"
 #include "app/deferred_call_poll_source.h"
@@ -80,6 +82,9 @@ namespace {
 
   class LockApp {
   public:
+    // The bridge holds a proxy on the session bus and reads the lock surfaces.
+    ~LockApp() { AtspiBridge::instance().stop(); }
+
     int run() {
       std::signal(SIGTERM, onSignal);
       std::signal(SIGINT, onSignal);
@@ -139,6 +144,7 @@ namespace {
       m_lock.setPhoneServices(m_link.get());
       if (m_notices != nullptr) {
         m_lock.setNoticeProvider([this] { return m_notices->groups(); });
+        m_lock.setTimers(m_notices->timers());
       }
       initWidgets();
       initHooks();
@@ -214,6 +220,8 @@ namespace {
       try {
         m_sessionBus = std::make_unique<SessionBus>();
         m_sessionBusPoll = std::make_unique<SessionBusPollSource>(*m_sessionBus);
+        // Costs nothing until a screen reader runs; then it reads the lock screen as it reads the desktop.
+        AtspiBridge::instance().start(m_sessionBus->connection(), "andromeda-lock");
         m_mpris = std::make_unique<MprisService>(*m_sessionBus, false);
       } catch (const std::exception& e) {
         kLog.warn("session bus: {}", e.what());
@@ -273,7 +281,7 @@ namespace {
     // locked (never on the surfaces of a pending lock), and with widgets off the host still plays a video or shader
     // wallpaper. Only show() resets the helper restart cap, so a visible host is rebuilt, never shown again.
     void syncWidgets() {
-      if (!m_sessionLocked || !m_config.isLockScreenEnabled()) {
+      if (!m_sessionLocked) {
         m_widgetsTick.stop();
         m_widgetsHost.hide();
         m_widgetsShown = false;
@@ -429,7 +437,9 @@ namespace {
     }
 
     void refreshStatus() {
-      AuthColumn::Status status = authStatusFrom(m_upower.get(), m_network.get());
+      AuthColumn::Status status = authStatusFrom(
+          m_upower.get(), m_network.get(), m_config.config().battery.warningThreshold
+      );
       if (m_upower != nullptr && m_upower->state().isPresent) {
         const auto& battery = m_upower->state();
         if (battery.state == BatteryState::Charging) {
@@ -449,12 +459,12 @@ namespace {
 
     bool lock(const std::string& reason) {
       const bool relock = reason == "relock";
-      if (!relock && !m_config.isLockScreenEnabled()) {
+      if (!relock && !m_config.isLockScreenEnabled() && !m_lock.isLockHeldOrQueued()) {
         kLog.info("lock ({}) refused: the lock screen is off", reason);
         return false;
       }
-      // A phone or sleep lock also reaches a held or queued lock: it revokes grace (phone: also face and fingerprint).
-      const bool upgrade = reason == "phone" || reason == "sleep";
+      // These also reach a held or queued lock: they revoke grace (phone and lockdown: also face and fingerprint).
+      const bool upgrade = reason == "phone" || reason == "lockdown" || reason == "sleep";
       if (!upgrade && m_lock.isLockHeldOrQueued()) {
         return true;
       }
@@ -464,6 +474,9 @@ namespace {
       }
       if (reason == "phone") {
         return m_lock.lockFromPhone();
+      }
+      if (reason == "lockdown") {
+        return m_lock.lockDown();
       }
       if (reason == "sleep") {
         return m_lock.lockForSleep();
@@ -520,6 +533,7 @@ namespace {
       sources.push_back(&m_lockKeysPoll);
       sources.push_back(&m_pixelStreams);
       sources.push_back(&m_textures);
+      sources.push_back(&m_atspiPoll);
       return sources;
     }
 
@@ -569,6 +583,7 @@ namespace {
     EventStreamPollSource m_eventStreamPoll{m_platform};
     KeyboardLayoutPollSource m_keyboardLayoutPoll{m_platform};
     LockKeysPollSource m_lockKeysPoll{m_lockKeys};
+    AtspiPollSource m_atspiPoll;
 
     bool m_sessionLocked = false;
     bool m_widgetsShown = false;

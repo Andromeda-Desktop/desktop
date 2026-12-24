@@ -405,8 +405,9 @@ private:
     std::vector<std::pair<std::string, std::string>> actions;
     // The notification's own timeout, run while the banner shows; 0: it stays until acted on, closed or swiped away.
     std::int32_t timeoutMs = 0;
-    // Stays in front of normal banners, shows over a fullscreen window, draws the danger tile and its close button.
+    // Stays in front of normal banners, shows over a fullscreen window and always has its close button.
     bool critical = false;
+    bool danger = false; // draws the danger tile: a critical notification, not an alarm
     bool respectsDnd = true;
   };
 

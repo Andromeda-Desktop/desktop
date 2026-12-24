@@ -709,6 +709,7 @@ CalendarService::AccountStatus CalendarService::accountStatus(const CalendarConf
     status.action = AccountStatus::Action::Retry;
   } else if (
       google
+      && calendar::kGoogleSignInOffered
       && (status.failure == calendar::SyncFailure::Credentials
           || status.failure == calendar::SyncFailure::Authentication)
   ) {

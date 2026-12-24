@@ -137,6 +137,8 @@ wait_log "$m" "split view restored" 8 || fail "the split view did not come back"
 wait_log "$m" "location $A/beta\$" || fail "the right pane is not on beta"
 wait_log "$m" "geometry split " || fail "there is no divider"
 wait_log "$m" "split active pane right" || fail "the right pane is not the active one"
+# Files logs all of this before its window is on screen, and a key sent before that reaches no window.
+WAIT_S=8 wait_for "the Files window did not come back" win_mapped
 settle; shot 6-back
 tail -n +"$((m + 1))" "$LOG" | grep -q "geometry place Network" && fail "the hidden row came back"
 read -r nx _ <<< "$(at "place Recents")"

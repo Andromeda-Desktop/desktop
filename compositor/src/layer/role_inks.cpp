@@ -23,6 +23,11 @@ namespace andromeda {
     }
   } // namespace
 
+  bool opens(const RoleGlass& glass) {
+    return glass::choosesAtOpen(glass.becomes) || (glass::choosesAtOpen(glass.from) && glass.progress < 1.0F)
+        || (glass::choosesAtOpen(glass.to) && glass.progress > 0.0F);
+  }
+
   std::shared_ptr<SharedInk> InkGroups::join(const void* client, std::uint32_t id) {
     std::erase_if(m_groups, [](const auto& entry) { return entry.second.expired(); });
     auto& known = m_groups[{client, id}];
@@ -46,15 +51,58 @@ namespace andromeda {
     return it != m_members.end() ? &*it : nullptr;
   }
 
-  void RoleInks::sync(std::span<const Piece> pieces, bool lightScheme, InkGroups* groups, const void* client) {
-    if (m_light != lightScheme) {
-      const glass::Ink ink = lightScheme ? glass::Ink::Black : glass::Ink::White;
+  void RoleInks::decideOpening() {
+    std::optional<glass::Ink> ink = m_rules.open;
+    if (!ink && m_open.over) {
+      ink = glass::nextInk(glass::Ink::White, *m_open.over);
+    }
+    if (!ink || m_open.ink == ink) {
+      return;
+    }
+    if (m_open.ink) {
+      turn(m_open.shown, *ink);
+    } else {
+      m_open.shown.snap(position(*ink));
+    }
+    m_open.ink = ink;
+  }
+
+  void RoleInks::syncOpening() {
+    if (std::ranges::none_of(m_members, [](const Member& m) { return opens(m.piece.glass); })) {
+      m_open = {};
+      return;
+    }
+    m_open.comes =
+        std::ranges::any_of(m_members, [](const Member& m) { return glass::choosesAtOpen(m.piece.glass.becomes); });
+    decideOpening();
+  }
+
+  void RoleInks::choose(float bright) {
+    if (choosing()) {
+      m_open.over = bright;
+      decideOpening();
+    }
+  }
+
+  bool RoleInks::adopt(const RoleInks& parent) {
+    if (!choosing() || !parent.m_open.over) {
+      return false;
+    }
+    choose(*parent.m_open.over);
+    return true;
+  }
+
+  void RoleInks::sync(
+      std::span<const Piece> pieces, const InkRules& rules, InkGroups* groups, const void* client
+  ) {
+    if (m_light != rules.lightScheme) {
+      const glass::Ink ink = rules.lightScheme ? glass::Ink::Black : glass::Ink::White;
       if (m_light) {
         turn(m_scheme, ink);
       } else {
         m_scheme.snap(position(ink));
       }
-      m_light = lightScheme;
+      m_light = rules.lightScheme;
     }
     if (m_shared != groups) {
       // On another output the surface leaves the groups of the last one.
@@ -93,6 +141,8 @@ namespace andromeda {
       }
       return gone;
     });
+    m_rules = rules;
+    syncOpening();
   }
 
   void RoleInks::addPatch(std::uint64_t identity, float brightness, float area) {
@@ -196,12 +246,16 @@ namespace andromeda {
     }
     m_groups.clear();
     m_members.clear();
+    m_open = {};
     m_light.reset();
   }
 
   float RoleInks::shownOf(glass::Role role, const Group* group) const {
     if (glass::followsBackdrop(role)) {
       return group != nullptr ? static_cast<float>(group->ink->shown.current()) : 0.0F;
+    }
+    if (glass::choosesAtOpen(role)) {
+      return static_cast<float>(m_open.shown.current());
     }
     return glass::followsScheme(role) ? static_cast<float>(m_scheme.current()) : 0.0F;
   }
@@ -226,6 +280,11 @@ namespace andromeda {
       glass::Ink ink = glass::Ink::White;
       if (follows) {
         ink = owner != nullptr ? owner->ink->hold.ink() : ink;
+      } else if (glass::choosesAtOpen(role)) {
+        if (!m_open.ink) {
+          continue;
+        }
+        ink = *m_open.ink;
       } else if (glass::followsScheme(role) && m_light.value_or(false)) {
         ink = glass::Ink::Black;
       }
@@ -250,7 +309,8 @@ namespace andromeda {
   }
 
   bool RoleInks::tick(double nowMsec) {
-    bool moved = m_scheme.tick(nowMsec);
+    const bool opening = m_open.shown.tick(nowMsec);
+    bool moved = m_scheme.tick(nowMsec) || opening;
     for (Group& group : m_groups) {
       const bool ticked = group.ink->shown.tick(nowMsec);
       moved = moved || ticked || group.ticked != group.ink->shown.current();
@@ -260,7 +320,7 @@ namespace andromeda {
   }
 
   bool RoleInks::animating() const {
-    return m_scheme.animating() || std::ranges::any_of(m_groups, [](const Group& group) {
+    return m_scheme.animating() || m_open.shown.animating() || std::ranges::any_of(m_groups, [](const Group& group) {
       return group.ink->shown.animating() || group.ticked != group.ink->shown.current();
     });
   }

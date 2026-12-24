@@ -75,6 +75,7 @@
 #include "launcher/focus_provider.h"
 #include "launcher/wallpaper_provider.h"
 #include "launcher/menu_provider.h"
+#include "launcher/timer_provider.h"
 #include "launcher/window_provider.h"
 #include "net/url_open.h"
 #include "notification/notifications.h"
@@ -346,6 +347,21 @@ void Application::initLockScreenAndSession() {
   );
   m_lockScreen.setLoginBoxServices(&m_sessionActionRunner, mpris(), &m_weatherService, &m_httpClient);
   m_lockScreen.setNoticeProvider([this] { return groupUnseenNotices(m_notificationManager.history()); });
+  m_lockScreen.setTimers({
+      .list = [this] { return m_countdownService.timers().sorted(); },
+      .stop = [this](std::uint32_t id) { (void)m_countdownService.stop(id); },
+      .addMinute = [this](std::uint32_t id) { (void)m_countdownService.add(id, std::chrono::minutes(1)); },
+      .alarms = [this] { return lockAlarms(m_alarmService); },
+      .stopAlarm = [this](std::uint32_t id) { (void)m_alarmService.stop(id); },
+      .snoozeAlarm = [this](std::uint32_t id) { (void)m_alarmService.snooze(id); },
+  });
+  const auto updateLock = [this] {
+    if (m_lockScreen.isActive()) {
+      m_lockScreen.requestUpdate();
+    }
+  };
+  m_countdownService.addChangeCallback(updateLock);
+  m_alarmService.addChangeCallback(updateLock);
   m_lockScreen.setOpenPlayer([this](const std::string& busName, const std::string& desktopEntry) {
     if (MprisService* service = mpris(); service != nullptr) {
       media_player_open::openPlayer(
@@ -375,6 +391,7 @@ void Application::initLockScreenAndSession() {
         m_idleGraceOverlay.hide();
         m_lockscreenWidgetsController.onLockStateChanged();
         m_idleManager.setSessionLocked(true);
+        syncAppIdleInhibit();
         m_panelManager.endClosingPanels();
         if (m_shelf) m_shelf->lock(true);
         applyPresence(m_presenceWatch.setLocked(true));
@@ -392,8 +409,11 @@ void Application::initLockScreenAndSession() {
         m_idleGraceOverlay.hide();
         m_lockscreenWidgetsController.onLockStateChanged();
         m_idleManager.setSessionLocked(false);
+        syncAppIdleInhibit();
         if (m_shelf) m_shelf->lock(false);
         applyPresence(m_presenceWatch.setLocked(false));
+        m_screenOffLock.onUnlocked();
+        syncScreenOffLock();
         m_screenTimeService.setPaused(ScreenTimeService::Locked, false);
         m_hookManager.fire(HookKind::SessionUnlocked);
         syncLockScreenDoNotDisturb();
@@ -423,6 +443,8 @@ void Application::initLockScreenAndSession() {
     syncLockStreamPause();
     const bool screenOn = !m_compositorPlatform.allOutputsOff();
     applyPresence(m_presenceWatch.setScreenOn(screenOn));
+    m_screenOffLock.setScreenOn(screenOn);
+    syncScreenOffLock();
     if (m_andromedaShellService) {
       m_andromedaShellService->screenPowerChanged();
     }
@@ -959,6 +981,7 @@ void Application::initPanelManagerAndPanels() {
         }
     ));
     launcherPanel->addProvider(std::make_unique<FocusProvider>(&m_notificationManager));
+    launcherPanel->addProvider(std::make_unique<TimerProvider>(m_countdownService, m_configService));
     launcherPanel->addProvider(std::make_unique<MathProvider>(&m_clipboardService, m_calculator));
     launcherPanel->addProvider(std::make_unique<EmojiProvider>(&m_clipboardService, &m_configService));
     auto clipboard = std::make_unique<ClipboardProvider>(&m_clipboardService, m_bus.get());
@@ -1065,7 +1088,7 @@ void Application::initPanelManagerAndPanels() {
   // Keep keybinds saved before the shortcut used the registered panel id.
   m_panelManager.setPanelAlias("notifications", "notification-center", {});
   m_panelManager.registerPanel(
-      "calendar", std::make_unique<CalendarPanel>(&m_configService, &m_calendarService, &m_compositorPlatform)
+      "calendar", std::make_unique<CalendarPanel>(&m_configService, &m_calendarService, &m_compositorPlatform, &m_countdownService)
   );
   m_configService.addReloadCallback(
       [this] {
@@ -1391,6 +1414,7 @@ void Application::initNotificationAndOsd() {
   );
   m_idleManager.setLiveIdleChangeCallback([this] {
     if (m_idleManager.liveIdleSeconds() == 0) {
+      m_sleepAfterTimers.reset();
       applyPresence(m_presenceWatch.activity());
     }
   });
@@ -1689,6 +1713,7 @@ void Application::initWidgetControllersAndCallbacks() {
         m_renderContext.setTextScale(newTextScale);
         m_bar.reload();
         m_dock.requestLayout();
+        m_desktopIcons.sync(); // its grid follows the height of a name
         m_desktopWidgetsController.requestLayout();
         m_lockscreenWidgetsController.requestLayout();
         m_panelManager.requestLayout();
@@ -1963,11 +1988,13 @@ SoftwareUpdateService* Application::softwareUpdateService() {
 }
 
 // One app idle inhibit: D-Bus ScreenSaver locks and portal idle requests. The idle behaviors, plugin watches and the
-// compositor (through a Wayland inhibitor) all follow it.
+// compositor (through a Wayland inhibitor) all follow it. While the session is locked it does not count, as the
+// compositor ignores the apps' own Wayland inhibitors then; Caffeine still does.
 void Application::syncAppIdleInhibit() {
   const std::int64_t locks = (screenSaver() != nullptr ? screenSaver()->inhibitLocks() : 0)
       + (m_inhibitPortal != nullptr ? m_inhibitPortal->idleInhibitorCount() : 0);
   m_idleManager.setScreenSaverInhibitLocks(locks);
-  m_pluginIdleWatches.setScreenSaverInhibited(locks > 0 || m_idleInhibitor.enabled());
-  m_idleInhibitor.setAppInhibited(locks > 0);
+  const bool inhibited = locks > 0 && !m_idleManager.sessionLocked();
+  m_pluginIdleWatches.setScreenSaverInhibited(inhibited || m_idleInhibitor.enabled());
+  m_idleInhibitor.setAppInhibited(inhibited);
 }
