@@ -3195,7 +3195,9 @@ void PanelManager::syncGlassPieces(bool material) {
     Node::absolutePosition(&node, x, y);
     if (const std::optional<float> radius = node.glassPiece()) {
       const float w = node.width() * node.scaleX();
-      const float h = node.height() * node.scaleY();
+      // Content is laid out at the height the sheet will have; a piece that is the sheet has the height it has now.
+      const bool sheet = m_activePanel->pieceIsSheet() && m_contentNode != nullptr;
+      const float h = (sheet ? m_contentNode->height() : node.height()) * node.scaleY();
       const float scale = std::min(node.scaleX(), node.scaleY());
       const float l = std::max(x, x0);
       const float t = std::max(y, y0);
@@ -4058,11 +4060,15 @@ bool PanelManager::morphCardHeight(std::uint32_t target, float slide) {
   if (m_attachedToBar || m_dsk == nullptr || closing() || !MotionService::instance().enabled()) {
     return false;
   }
+  const bool pieceSheet = piecesActive() && !m_hop.has_value() && m_activePanel->pieceIsSheet();
+  if (pieceSheet && !m_morphClipRunning) {
+    return false; // the piece itself takes each height, so its rim and shadow go along
+  }
   if (m_contentFit.animation != 0) {
     m_animations->cancel(m_contentFit.animation);
     m_contentFit.animation = 0;
   }
-  if (piecesActive()) {
+  if (piecesActive() && !pieceSheet) {
     // No sheet shows an edge that could move, and the clip and shadow of the sheet before would cut and frame the pieces.
     m_cardClipRunning = false;
     restSheetClip();
