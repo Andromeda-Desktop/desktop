@@ -324,7 +324,7 @@ namespace alarms {
       };
       list.m_savedAt = time(root, "saved");
       list.m_nextId = root.value("next_id", 1U);
-      for (const auto& entry : root.at("alarms")) {
+      for (const auto& entry : root.at("alarms")) try {
         const Settings usual;
         Alarm alarm{Settings{
             .name = shortName(entry.value("name", std::string{})),
@@ -351,6 +351,8 @@ namespace alarms {
           list.m_nextId = std::max(list.m_nextId, alarm.id + 1);
           list.m_alarms.push_back(std::move(alarm));
         }
+      } catch (const nlohmann::json::exception& error) {
+        kLog.warn("one saved alarm is unreadable: {}", error.what()); // the others still ring
       }
     } catch (const nlohmann::json::exception& error) {
       kLog.warn("saved alarms are unreadable: {}", error.what());

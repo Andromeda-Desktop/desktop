@@ -202,6 +202,11 @@ namespace {
     TEST_CHECK(again.remove(off) && *again.add({.minute = 1}, home(kThursday, 9h)) > off);
     TEST_CHECK(List::restore("").sorted().empty() && List::restore("{broken").sorted().empty());
     TEST_CHECK(List::restore(R"({"alarms":[{"id":1,"minute":5000,"days":0,"on":true}]})").sorted().empty());
+    // One that cannot be read does not take the others with it.
+    TEST_CHECK(
+        List::restore(R"({"alarms":[{"id":1,"minute":"six"},{"id":2,"minute":390,"days":0,"on":true}]})").find(2)
+        != nullptr
+    );
   }
 
   void testTyped() {
