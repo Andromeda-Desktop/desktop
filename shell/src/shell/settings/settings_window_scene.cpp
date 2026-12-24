@@ -1176,6 +1176,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addWorkspacesContent(scale);
     }
     addProblemsContent(scale);
+    addChangesContent(scale);
     addSoftwareUpdateContent(scale);
   }
   const bool detailRows = std::ranges::contains(m_settingsRegistry, m_detail, &settings::SettingEntry::detail);
@@ -1504,6 +1505,21 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(
   if (m_sidebarMode == SidebarMode::Rail) {
     row->addChild(ui::row({.width = settings::metrics::kSearchFieldWidth * scale}, buildSearchField(scale)));
   }
+  row->addChild(
+      ui::button({
+          .glyph = "history",
+          .glyphSize = Style::fontSizeBody * scale,
+          .selected = m_selectedSection == "changes" && m_searchQuery.empty(),
+          .variant = ButtonVariant::Ghost,
+          .tooltip = i18n::tr("settings.changes.tooltip"),
+          .minWidth = Style::controlHeight * scale,
+          .minHeight = Style::controlHeight * scale,
+          .padding = Style::spaceXs * scale,
+          .radius = Style::scaledRadiusMd(scale),
+          .onClick = [this] { navigateTo("changes"); },
+          .configure = [](Button& button) { button.setTabStop(false); },
+      })
+  );
   row->addChild(
       ui::button({
           .out = &m_actionsMenuButton,

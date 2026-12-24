@@ -147,6 +147,7 @@ namespace settings {
         {"plugins", "settings.plugins.get", "extensions add-ons store install"},
         {"automation", {}, "rules hooks scripts"},
         {"automation", "settings.automation.add", "hook script event when"},
+        {"changes", {}, "undo history revert restore back"},
         {"problems", {}, "crash report logs"},
         {"users", {}, "account"},
         {"users", "settings.users.others", "account family guest"},
