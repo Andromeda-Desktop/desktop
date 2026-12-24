@@ -833,6 +833,14 @@ void LockSurface::setKeyboardIndicators(
   requestUpdate();
 }
 
+void LockSurface::setKeyNotice(std::string notice) {
+  if (m_keyNotice == notice) {
+    return;
+  }
+  m_keyNotice = std::move(notice);
+  requestUpdate();
+}
+
 void LockSurface::setOwnWallpaper(bool own) {
   if (m_ownWallpaper == own) {
     return;
@@ -1912,8 +1920,12 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     const bool ready = m_status.empty() || m_status == i18n::tr("lockscreen.ready");
     state.hint = !ready ? m_status : methodHint != nullptr && !typing ? i18n::tr(methodHint) : std::string{};
     state.hintError = m_error;
-    if (!m_error && typing && m_capsLock) {
+    const bool noticed = !m_keyNotice.empty();
+    if (!m_error && m_capsLock && (typing || noticed)) {
       state.hint = i18n::tr("lockscreen.caps-lock-on");
+    }
+    if (!m_error && noticed) {
+      state.hint = state.hint.empty() ? m_keyNotice : std::format("{} · {}", state.hint, m_keyNotice);
     }
     // The unlock glyphs show only the ways in that are set up: a laptop with a reader and no face sees fingerprint
     // alone.
@@ -2646,7 +2658,12 @@ std::string LockSurface::resolveStatusText(const lockscreen_login_box::LoginBoxS
   }
   if (m_capsLock && style.showCapsLock) {
     isError = true;
-    return i18n::tr("lockscreen.caps-lock-on");
+    const std::string capsLock = i18n::tr("lockscreen.caps-lock-on");
+    return m_keyNotice.empty() ? capsLock : std::format("{} · {}", capsLock, m_keyNotice);
+  }
+  if (!m_keyNotice.empty() && !m_authenticating) {
+    const bool ready = m_status.empty() || m_status == i18n::tr("lockscreen.ready");
+    return ready || !style.showUnlockHint ? m_keyNotice : std::format("{} · {}", m_status, m_keyNotice);
   }
   if (!style.showUnlockHint) {
     return {};

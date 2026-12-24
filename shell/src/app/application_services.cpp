@@ -1331,8 +1331,10 @@ void Application::initWaylandCallbacks() {
     }
   });
   m_wayland.setAccessibilityToggledCallback([this](std::uint32_t feature, bool enabled) {
-    // Nothing draws over the lock screen's password.
-    if (!m_lockScreen.isActive()) {
+    // Nothing draws over the lock screen's password: it tells of the gesture itself.
+    if (m_lockScreen.isActive()) {
+      m_lockScreen.onAccessibilityToggled(feature, enabled);
+    } else {
       showAccessibilityOsd(m_osdOverlay, feature, enabled, [this](const std::string& key, const std::string& value) {
         m_liveAppearance.set(key, value);
       });

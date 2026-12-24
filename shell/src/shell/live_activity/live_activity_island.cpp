@@ -378,7 +378,8 @@ bool LiveActivityIsland::coversAllOutputs() const {
 bool LiveActivityIsland::showOsd(const OsdContent& content) {
   // An OSD briefly takes the island over a live activity; the activity face returns when the OSD ends.
   if (everyIslandFullscreen()) {
-    return true;
+    // A key gesture is told also over fullscreen: the OSD overlay draws it above the window.
+    return content.kind != OsdKind::Accessibility;
   }
   if (!coversAllOutputs()) {
     return false;

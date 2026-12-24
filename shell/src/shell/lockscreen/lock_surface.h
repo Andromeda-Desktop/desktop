@@ -87,6 +87,8 @@ public:
   void setLockedState(bool locked);
   void setPromptState(std::string user, std::string_view password, std::string status, bool error, bool authenticating);
   void setKeyboardIndicators(bool capsLock, bool hasMultipleLayouts, bool layoutSwitchable, std::string layoutLabel);
+  // Told where the password hint is; empty for none.
+  void setKeyNotice(std::string notice);
   // Auth facts the Andromeda column shows beyond the status line.
   struct AuthExtras {
     bool passwordOnly = false;
@@ -387,6 +389,7 @@ private:
   bool m_error = false;
   bool m_authenticating = false;
   bool m_capsLock = false;
+  std::string m_keyNotice;
   bool m_hasMultipleLayouts = false;
   bool m_layoutSwitchable = false;
   std::string m_layoutLabel;

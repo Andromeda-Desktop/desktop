@@ -23,6 +23,7 @@
 #include "shell/keyboard_layout_label.h"
 #include "shell/lockscreen/lock_surface.h"
 #include "shell/lockscreen/lockscreen_session_actions.h"
+#include "shell/osd/accessibility_osd.h"
 #include "shell/session/session_action_runner.h"
 #include "shell/wallpaper/wallpaper_geometry.h"
 #include "ui/palette.h"
@@ -331,6 +332,7 @@ bool LockScreen::startLock(const LockLifecycle::Request& request) {
   m_password.clear();
   m_status = i18n::tr("lockscreen.waiting");
   m_statusKind = StatusKind::Info;
+  m_keyNotice.clear();
   syncInstances();
   if (m_instances.empty()) {
     // The compositor still answers this request; endLock() fires the abort hook then.
@@ -428,6 +430,7 @@ void LockScreen::endLock(LockLifecycle::Event event) {
   m_password.clear();
   m_status.clear();
   m_statusKind = StatusKind::Info;
+  m_keyNotice.clear();
   m_wayland->stopKeyRepeat();
   invalidateDesktopCaptures();
   m_activeTransition.reset();
@@ -1796,6 +1799,7 @@ void LockScreen::applyIndicatorsToSurface(LockSurface& surface) const {
     layoutLabel = formatKeyboardLayoutLabel(layoutName, KeyboardLayoutDisplayMode::Short);
   }
   surface.setKeyboardIndicators(capsLock, hasMultipleLayouts, switchable, std::move(layoutLabel));
+  surface.setKeyNotice(m_keyNotice);
 }
 
 void LockScreen::updateIndicatorsOnSurfaces() {
@@ -1817,6 +1821,14 @@ void LockScreen::onLockKeysChanged() {
   if (!isActive()) {
     return;
   }
+  updateIndicatorsOnSurfaces();
+}
+
+void LockScreen::onAccessibilityToggled(std::uint32_t feature, bool enabled) {
+  if (remote() || !isActive()) {
+    return;
+  }
+  m_keyNotice = accessibilityNotice(feature, enabled);
   updateIndicatorsOnSurfaces();
 }
 

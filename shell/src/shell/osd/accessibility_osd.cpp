@@ -38,13 +38,22 @@ namespace {
     return OsdContent{
         .kind = OsdKind::Accessibility,
         .icon = feature.icon,
-        .value = i18n::tr(enabled ? "osd.accessibility.on" : "osd.accessibility.off", "name", i18n::tr(feature.label)),
+        .value = accessibilityNotice(feature.bit, enabled),
         .showProgress = false,
         .inactive = !enabled,
     };
   }
 
 } // namespace
+
+std::string accessibilityNotice(std::uint32_t feature, bool enabled) {
+  for (const Feature& candidate : kFeatures) {
+    if (candidate.bit == feature) {
+      return i18n::tr(enabled ? "osd.accessibility.on" : "osd.accessibility.off", "name", i18n::tr(candidate.label));
+    }
+  }
+  return {};
+}
 
 void showAccessibilityOsd(
     OsdOverlay& overlay, std::uint32_t feature, bool enabled,

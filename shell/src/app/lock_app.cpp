@@ -411,6 +411,9 @@ namespace {
           m_lock.onKeyboardLayoutChanged();
         }
       });
+      m_wayland.setAccessibilityToggledCallback([this](std::uint32_t feature, bool enabled) {
+        m_lock.onAccessibilityToggled(feature, enabled);
+      });
       m_wayland.setOutputChangeCallback([this] {
         m_lock.onOutputChange();
         syncWidgets();
