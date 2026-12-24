@@ -15,8 +15,8 @@
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>
+#include <unordered_map>
 #include <utility>
-#include <wayland-client-core.h>
 
 namespace {
 
@@ -110,7 +110,6 @@ void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices
       }
     });
   }
-  // The work areas need the bar and dock surfaces, so the first layout waits for the main loop.
   scheduleRelayout();
 }
 
@@ -263,6 +262,7 @@ void DesktopWidgetsController::onOutputChange() {
   } else if (m_host != nullptr) {
     m_host->onOutputChange();
   }
+  requestWorkAreas();
   scheduleRelayout();
 }
 
@@ -513,11 +513,47 @@ void DesktopWidgetsController::scheduleRelayout() {
   });
 }
 
-std::vector<desktop_widgets::LayoutScreen> DesktopWidgetsController::layoutScreens() const {
-  std::optional<std::unordered_map<std::string, OutputWorkArea>> workAreas;
-  if (m_platform != nullptr) {
-    workAreas = m_platform->outputWorkAreas();
+void DesktopWidgetsController::requestWorkAreas() {
+  if (m_platform == nullptr || !m_platform->tracksOutputWorkAreas()) {
+    return;
   }
+  std::unordered_map<std::uint32_t, wl_output*> present;
+  for (const auto& output : m_wayland->outputs()) {
+    if (output.done && output.output != nullptr && output.hasUsableGeometry()) {
+      present.emplace(output.name, output.output);
+    }
+  }
+  const auto gone = [&present](std::uint32_t name) { return !present.contains(name); };
+  std::erase_if(m_askedOutputs, gone);
+  std::erase_if(m_answeredOutputs, gone);
+  for (const auto& [name, output] : present) {
+    if (!m_askedOutputs.insert(name).second) {
+      continue;
+    }
+    m_wayland->whenReservationsShown(output, [this, alive = std::weak_ptr<int>(m_alive), name] {
+      if (!alive.expired()) {
+        askWorkAreas(name);
+      }
+    });
+  }
+}
+
+void DesktopWidgetsController::askWorkAreas(std::uint32_t outputName) {
+  if (!m_askedOutputs.contains(outputName)) {
+    return;
+  }
+  m_platform->requestOutputWorkAreas([this, alive = std::weak_ptr<int>(m_alive), outputName] {
+    if (alive.expired() || !m_askedOutputs.contains(outputName)) {
+      return;
+    }
+    m_answeredOutputs.insert(outputName);
+    scheduleRelayout();
+  });
+}
+
+std::vector<desktop_widgets::LayoutScreen> DesktopWidgetsController::layoutScreens() const {
+  const bool tracked = m_platform != nullptr && m_platform->tracksOutputWorkAreas();
+  const auto workAreas = tracked ? m_platform->outputWorkAreas() : std::nullopt;
 
   std::vector<desktop_widgets::LayoutScreen> screens;
   for (const auto& output : m_wayland->outputs()) {
@@ -527,9 +563,12 @@ std::vector<desktop_widgets::LayoutScreen> DesktopWidgetsController::layoutScree
     const std::string key = desktop_widgets::outputKey(output);
     const float width = desktop_widgets::outputLogicalWidth(output);
     const float height = desktop_widgets::outputLogicalHeight(output);
-    // A compositor without work areas leaves the whole output usable.
     OutputWorkArea area{0, 0, static_cast<int>(width), static_cast<int>(height)};
-    if (workAreas) {
+    if (tracked) {
+      // Not known yet: nothing converts or shows here until the compositor has answered for this output.
+      if (!workAreas || !m_answeredOutputs.contains(output.name)) {
+        continue;
+      }
       const auto found = workAreas->find(key);
       if (found == workAreas->end()) {
         continue;
@@ -553,10 +592,6 @@ std::vector<desktop_widgets::LayoutScreen> DesktopWidgetsController::layoutScree
 void DesktopWidgetsController::relayout() {
   // The editor's changes belong to the screens it opened on; finishEdit schedules the next layout.
   if (!m_initialized || m_wayland == nullptr || isEditing()) {
-    return;
-  }
-  // A work area leaves out a bar or dock only once the compositor has seen its surface.
-  if (wl_display_roundtrip(m_wayland->display()) < 0) {
     return;
   }
   std::vector<desktop_widgets::LayoutScreen> screens = layoutScreens();

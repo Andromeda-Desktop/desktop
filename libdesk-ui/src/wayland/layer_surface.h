@@ -65,6 +65,10 @@ public:
   bool initialize(wl_output* output);
   [[nodiscard]] zwlr_layer_surface_v1* layerSurface() const noexcept override { return m_layerSurface; }
 
+  // True while it reserves screen space on `output` that the compositor may not have applied yet: that takes a mapped
+  // surface and then one more compositor frame.
+  [[nodiscard]] bool reservationPending(const wl_output* output) const noexcept;
+
   // Requests a new surface size from the compositor. The compositor will
   // respond with a configure event, which triggers the configure callback.
   void requestSize(std::uint32_t width, std::uint32_t height);
@@ -96,8 +100,15 @@ public:
 private:
   void applyInputRegion();
   void sendKeyboardInteractivity(LayerShellKeyboard before);
+  void onFrameCallbackDone() override;
+  [[nodiscard]] bool wantsFrameDone() const override { return reservationPending(m_output); }
 
   LayerSurfaceConfig m_config;
+  wl_output* m_output = nullptr;
+  // Frame callbacks answered since the first present: the second comes from a frame that began after the map, so
+  // the compositor has arranged for it.
+  static constexpr int kFramesToReserve = 2;
+  int m_framesShown = 0;
   bool m_keyboardLent = false;
   zwlr_layer_surface_v1* m_layerSurface = nullptr;
   std::function<void()> m_closedCallback;

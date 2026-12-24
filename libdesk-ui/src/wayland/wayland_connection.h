@@ -327,6 +327,10 @@ public:
   void notifySurfaceOutputLeave(wl_surface* surface, wl_output* output);
   void registerLayerSurface(const LayerSurface& layerSurface);
   void unregisterSurface(wl_surface* surface);
+  // Runs `done` from the main loop once no layer surface on `output` waits for its reservation to take effect
+  // (LayerSurface::reservationPending).
+  void whenReservationsShown(wl_output* output, std::function<void()> done);
+  void checkReservations();
   [[nodiscard]] zwlr_layer_surface_v1* layerSurfaceFor(wl_surface* surface) const noexcept;
   [[nodiscard]] const LayerSurface* layerSurfaceOwnerFor(wl_surface* surface) const noexcept;
   void notifyOutputReady(wl_output* output);
@@ -434,6 +438,8 @@ private:
   std::unordered_map<wl_surface*, wl_output*> m_surfaceOutputMap;
   std::unordered_map<wl_surface*, std::vector<wl_output*>> m_surfaceOutputs;
   std::unordered_map<wl_surface*, const LayerSurface*> m_layerSurfaceMap;
+  std::vector<std::pair<wl_output*, std::function<void()>>> m_reservationWaits;
+  std::shared_ptr<int> m_reservationAlive = std::make_shared<int>(0);
   wl_output* m_lastPointerOutput = nullptr;
   std::chrono::steady_clock::time_point m_lastPointerOutputAt;
   WaylandSeat::PointerEventCallback m_pointerEventCallback;

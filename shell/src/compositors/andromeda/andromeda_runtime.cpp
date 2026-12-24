@@ -30,6 +30,7 @@ namespace compositors::andromeda {
     // A request of its own: a compositor that predates workspace_slide rejects only this one.
     constexpr std::string_view kSlideStreamRequest = R"({"cmd":"subscribe","events":["workspace_slide"]})";
     constexpr std::string_view kSlideStreamUnknown = "unknown subscription event: workspace_slide";
+    constexpr std::string_view kSubscribeError = "unknown subscription event: ";
 
     [[nodiscard]] bool isSocketPath(const std::string& path) {
       struct stat st{};
@@ -236,6 +237,20 @@ namespace compositors::andromeda {
     }
   }
 
+  bool AndromedaRuntime::sendStreamCommand(std::string_view cmd, StreamReply done) {
+    if (m_eventSocketFd < 0) {
+      return false;
+    }
+    std::string line = nlohmann::json{{"cmd", cmd}}.dump();
+    line.push_back('\n');
+    if (!ipc::writeAll(m_eventSocketFd, line, std::chrono::steady_clock::now() + kRequestTimeout)) {
+      closeSocket(true);
+      return false;
+    }
+    m_waitingReplies.push_back(std::move(done));
+    return true;
+  }
+
   void AndromedaRuntime::connectIfNeeded() {
     ensureResolved();
     if (m_eventSocketFd >= 0 || m_socketPath.empty()) {
@@ -266,6 +281,9 @@ namespace compositors::andromeda {
       ::close(m_eventSocketFd);
       m_eventSocketFd = -1;
       notifyStreamReset();
+      for (const auto& done : std::exchange(m_waitingReplies, {})) {
+        done(std::nullopt);
+      }
     }
 
     if (scheduleReconnectFlag) {
@@ -326,7 +344,8 @@ namespace compositors::andromeda {
         line.pop_back();
       }
 
-      if (!line.empty() && !handleMessage(line)) {
+      // A handler's own command can find the stream broken and close it.
+      if (!line.empty() && (!handleMessage(line) || m_eventSocketFd < 0)) {
         m_readBuffer.clear();
         return;
       }
@@ -352,24 +371,35 @@ namespace compositors::andromeda {
       return true;
     }
 
-    if (const auto err = json.find("err"); err != json.end()) {
-      if (err->is_string() && err->get_ref<const std::string&>() == kSlideStreamUnknown) {
-        if (!std::exchange(m_slideStreamUnsupportedLogged, true)) {
-          kLog.info("compositor has no workspace_slide event; the bar's workspace capsule keeps its own springs");
-        }
-        return true;
+    if (const auto eventIt = json.find("event"); eventIt != json.end()) {
+      if (eventIt->is_string()) {
+        dispatchEvent(eventIt->get_ref<const std::string&>(), json.value("data", nlohmann::json()));
       }
+      return true;
+    }
+
+    const auto err = json.find("err");
+    const std::string_view errText = err != json.end() && err->is_string()
+        ? std::string_view(err->get_ref<const std::string&>())
+        : std::string_view{};
+    if (errText == kSlideStreamUnknown) {
+      if (!std::exchange(m_slideStreamUnsupportedLogged, true)) {
+        kLog.info("compositor has no workspace_slide event; the bar's workspace capsule keeps its own springs");
+      }
+      return true;
+    }
+    // A subscribe line answers with events or with its own error: any other line answers the oldest command.
+    if (!m_waitingReplies.empty() && !errText.starts_with(kSubscribeError)) {
+      const StreamReply done = std::move(m_waitingReplies.front());
+      m_waitingReplies.pop_front();
+      done(std::move(json));
+      return true;
+    }
+    if (err != json.end()) {
       kLog.warn("andromeda event stream returned an error, reconnecting");
       closeSocket(true);
       return false;
     }
-
-    const auto eventIt = json.find("event");
-    if (eventIt == json.end() || !eventIt->is_string()) {
-      return true;
-    }
-
-    dispatchEvent(eventIt->get_ref<const std::string&>(), json.value("data", nlohmann::json()));
     return true;
   }
 

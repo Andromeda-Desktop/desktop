@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <unordered_set>
 #include <vector>
 
 class CompositorPlatform;
@@ -85,6 +86,10 @@ private:
   void scheduleRelayout();
   void relayout();
   [[nodiscard]] std::vector<desktop_widgets::LayoutScreen> layoutScreens() const;
+  // Asks for the work areas of each added output, once the surfaces reserving space on it are shown. Runs after the
+  // bar and dock made theirs.
+  void requestWorkAreas();
+  void askWorkAreas(std::uint32_t outputName);
   // Puts the editor's changes into the layout.
   void applyEdits(std::vector<DesktopWidgetState>& widgets);
   void finishEdit(DesktopWidgetsEditorSnapshot result);
@@ -111,6 +116,9 @@ private:
   bool m_loaded = false;
   bool m_relayoutPending = false;
   float m_uiScale = 1.0F;
+  // Outputs (registry names) whose work area was asked for, and those it is in for: only these are laid out.
+  std::unordered_set<std::uint32_t> m_askedOutputs;
+  std::unordered_set<std::uint32_t> m_answeredOutputs;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   OutputWallpaperMaskMap m_wallpaperMasks;
   bool m_initialized = false;

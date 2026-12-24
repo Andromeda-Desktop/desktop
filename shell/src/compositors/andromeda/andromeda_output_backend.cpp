@@ -1,6 +1,7 @@
 #include "compositors/andromeda/andromeda_output_backend.h"
 
 #include "compositors/andromeda/andromeda_runtime.h"
+#include "core/log.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
@@ -11,6 +12,8 @@
 #include <utility>
 
 namespace {
+
+  constexpr Logger kLog("andromeda_output");
 
   [[nodiscard]] std::unordered_map<std::string, bool> parseOutputPowerStates(const nlohmann::json& data) {
     std::unordered_map<std::string, bool> states;
@@ -87,23 +90,58 @@ void AndromedaOutputBackend::setOutputPowerChangeCallback(std::function<void()> 
   m_outputPowerChangeCallback = std::move(callback);
 }
 
-std::unordered_map<std::string, OutputWorkArea> AndromedaOutputBackend::outputWorkAreas() const {
-  const auto outputs = m_runtime.commandResult("outputs");
-  return outputs ? parseOutputWorkAreas(*outputs) : std::unordered_map<std::string, OutputWorkArea>{};
+const std::optional<std::unordered_map<std::string, OutputWorkArea>>& AndromedaOutputBackend::outputWorkAreas() const {
+  return m_outputWorkAreas;
 }
 
 void AndromedaOutputBackend::setOutputWorkAreaChangeCallback(std::function<void()> callback) {
   m_outputWorkAreaChangeCallback = std::move(callback);
 }
 
+void AndromedaOutputBackend::requestOutputWorkAreas(std::function<void()> done) {
+  const bool sent = m_runtime.sendStreamCommand(
+      "outputs", [this, alive = std::weak_ptr<int>(m_alive), done](const std::optional<nlohmann::json>& reply) {
+        if (alive.expired()) {
+          return;
+        }
+        if (!reply || !reply->contains("ok") || !reply->at("ok").is_array()) {
+          keepUnanswered(done);
+          return;
+        }
+        storeOutputWorkAreas(parseOutputWorkAreas(reply->at("ok")));
+        done();
+      }
+  );
+  if (!sent) {
+    // No stream to lose: the next report is the first of a new one.
+    m_askOnNextReport = true;
+    keepUnanswered(std::move(done));
+  }
+}
+
+void AndromedaOutputBackend::keepUnanswered(std::function<void()> done) {
+  kLog.warn("no output work areas from the compositor; asking again on the next event stream");
+  m_unansweredRequests.push_back(std::move(done));
+}
+
+void AndromedaOutputBackend::storeOutputWorkAreas(std::unordered_map<std::string, OutputWorkArea> areas) {
+  if (areas != m_outputWorkAreas) {
+    m_outputWorkAreas = std::move(areas);
+    if (m_outputWorkAreaChangeCallback) {
+      m_outputWorkAreaChangeCallback();
+    }
+  }
+}
+
 void AndromedaOutputBackend::handleEvent(std::string_view event, const nlohmann::json& data) {
   if (event == "outputs") {
-    auto areas = parseOutputWorkAreas(data);
-    if (areas != m_outputWorkAreas) {
-      m_outputWorkAreas = std::move(areas);
-      if (m_outputWorkAreaChangeCallback) {
-        m_outputWorkAreaChangeCallback();
-      }
+    storeOutputWorkAreas(parseOutputWorkAreas(data));
+    if (std::exchange(m_askOnNextReport, false) && !m_unansweredRequests.empty()) {
+      requestOutputWorkAreas([waiting = std::exchange(m_unansweredRequests, {})] {
+        for (const auto& done : waiting) {
+          done();
+        }
+      });
     }
     auto states = parseOutputPowerStates(data);
     if (states != m_outputPowerStates) {
@@ -136,8 +174,7 @@ void AndromedaOutputBackend::handleEvent(std::string_view event, const nlohmann:
 
 void AndromedaOutputBackend::handleStreamReset() {
   m_focusedOutput.reset();
-  // The next snapshot reports them as a change.
-  m_outputWorkAreas.clear();
+  m_askOnNextReport = true;
   if (!m_outputPowerStates.empty()) {
     m_outputPowerStates.clear();
     if (m_outputPowerChangeCallback) {

@@ -1,3 +1,5 @@
+#include "compositors/andromeda/andromeda_event_handler.h"
+#include "compositors/andromeda/andromeda_output_backend.h"
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "compositors/andromeda/andromeda_workspace_backend.h"
 #include "test_check.h"
@@ -121,6 +123,87 @@ namespace {
     }
     return {{"event", "outputs"}, {"data", data}};
   }
+  struct Counter final : compositors::andromeda::AndromedaEventHandler {
+    explicit Counter(AndromedaRuntime& owner) : AndromedaEventHandler(owner, {"overview"}) {}
+    void handleEvent(std::string_view event, const nlohmann::json& data) override {
+      if (event == "overview") {
+        seen.push_back(data.value("n", 0));
+      }
+    }
+    std::vector<int> seen;
+  };
+
+  // Commands on the event stream: a reply is a line without `event`, and replies answer in the order asked.
+  void checkStreamCommands(Server& server, AndromedaRuntime& runtime) {
+    const Counter counter(runtime);
+    std::vector<std::string> replies;
+    const auto record = [&replies](const char* who) {
+      return [&replies, who](const std::optional<nlohmann::json>& reply) {
+        replies.push_back(std::string(who) + " " + (reply ? reply->dump() : "none"));
+      };
+    };
+    const auto event = [](int n) { return nlohmann::json{{"event", "overview"}, {"data", {{"n", n}}}}; };
+
+    // A reply between two events.
+    TEST_CHECK(runtime.sendStreamCommand("outputs", record("a")));
+    TEST_CHECK(nlohmann::json::parse(server.request()) == nlohmann::json({{"cmd", "outputs"}}));
+    server.send(runtime, event(1));
+    TEST_CHECK(replies.empty());
+    server.send(runtime, {{"ok", 1}});
+    server.send(runtime, event(2));
+    TEST_CHECK(replies == std::vector<std::string>({R"(a {"ok":1})"}));
+    TEST_CHECK(counter.seen == std::vector<int>({1, 2}));
+
+    // Two commands waiting are answered oldest first, and an error reply answers one without ending the stream.
+    replies.clear();
+    TEST_CHECK(runtime.sendStreamCommand("outputs", record("b")));
+    TEST_CHECK(runtime.sendStreamCommand("outputs", record("c")));
+    server.request();
+    server.request();
+    server.send(runtime, {{"err", "no"}});
+    server.send(runtime, {{"ok", 3}});
+    TEST_CHECK(replies == std::vector<std::string>({R"(b {"err":"no"})", R"(c {"ok":3})"}));
+    TEST_CHECK(runtime.pollFd() >= 0);
+
+    // A stream that ends drops the waiting command and tells its caller, once.
+    replies.clear();
+    TEST_CHECK(runtime.sendStreamCommand("outputs", record("d")));
+    server.closeClient();
+    runtime.dispatchPoll(POLLIN | POLLHUP);
+    TEST_CHECK(replies == std::vector<std::string>({"d none"}));
+    TEST_CHECK(!runtime.sendStreamCommand("outputs", record("e")) && replies.size() == 1);
+  }
+
+  // The work areas asked for on a stream that ends are asked for again on the next one.
+  void checkWorkAreaRetry(Server& server, AndromedaRuntime& runtime) {
+    const auto reconnect = [&] {
+      runtime.cleanup();
+      server.closeClient();
+      runtime.dispatchPoll(0);
+      server.accept();
+      server.request();
+      server.request();
+    };
+    reconnect();
+    AndromedaOutputBackend backend(runtime);
+    int answered = 0;
+    backend.requestOutputWorkAreas([&answered] { ++answered; });
+    TEST_CHECK(nlohmann::json::parse(server.request()).value("cmd", "") == "outputs");
+    reconnect();
+    TEST_CHECK(answered == 0);
+    server.send(runtime, outputs({"DP-1"}));
+    TEST_CHECK(nlohmann::json::parse(server.request()).value("cmd", "") == "outputs");
+    const nlohmann::json area = {
+        {"name", "DP-1"},
+        {"position", {{"x", 0}, {"y", 0}}},
+        {"usable_area", {{"x", 0}, {"y", 40}, {"width", 1280}, {"height", 608}}},
+    };
+    server.send(runtime, {{"ok", nlohmann::json::array({area})}});
+    TEST_CHECK(answered == 1);
+    const std::unordered_map<std::string, OutputWorkArea> expected{{"DP-1", {0, 40, 1280, 608}}};
+    TEST_CHECK(backend.outputWorkAreas() == expected);
+  }
+
 } // namespace
 
 int main() {
@@ -197,10 +280,10 @@ int main() {
 
   // A lost stream ends every slide.
   changes = 0;
-  server.closeClient();
-  runtime.dispatchPoll(POLLIN | POLLHUP);
+  checkStreamCommands(server, runtime);
   TEST_CHECK(!backend.workspaceSlide("HDMI-A-1").has_value());
   TEST_CHECK(changes == 1);
+  checkWorkAreaRetry(server, runtime);
 
   backend.setSlideChangeCallback({});
   return 0;
