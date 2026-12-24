@@ -241,7 +241,7 @@ void BatchRenameSheet::updatePreview() {
   for (std::size_t i = 0; i < std::min<std::size_t>(m_results.size(), 3); ++i) {
     first += std::format("{}{} -> {}", i > 0 ? " | " : "", m_items[i].name, m_results[i].name);
   }
-  kLog.debug("batch preview {}: {}", summary, first);
+  kLog.debug("batch preview {}: {}", summary, Private{first});
   if (m_ok != nullptr) {
     m_ok->setEnabled(problems == 0 && changed > 0);
   }

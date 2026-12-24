@@ -534,7 +534,7 @@ void LauncherPanel::runShownAction(std::size_t shown) {
     return;
   }
   const LauncherAction action = m_actions.shown[shown];
-  launcher_detail::kLog.debug("launcher picks {} for {} {}", action.id, m_actions.providerId, m_actions.resultId);
+  launcher_detail::kLog.debug("launcher picks {} for {} {}", action.id, m_actions.providerId, Private{m_actions.resultId});
   if (!action.children.empty()) {
     showActions(action.title, action.children);
     return;

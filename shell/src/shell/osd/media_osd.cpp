@@ -136,7 +136,7 @@ void MediaOsd::showPendingTrackOsd() {
     return;
   }
   it->second.trackSignature = pending.signature;
-  kLog.debug("media osd: announcing track name={} value={}", pending.busName, pending.content.value);
+  kLog.debug("media osd: announcing track name={} value={}", pending.busName, Private{pending.content.value});
   if (m_overlay != nullptr) {
     m_overlay->show(pending.content);
   }

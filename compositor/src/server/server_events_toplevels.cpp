@@ -394,7 +394,7 @@ namespace andromeda {
         token != nullptr && token->app_id != nullptr ? token->app_id : "", static_cast<const void*>(event->surface),
         surfaceClientPid(event->surface), target != nullptr && target->appId() != nullptr ? target->appId() : "",
         target != nullptr && target->mapped(), target != nullptr && target->onActiveWorkspace(), targetKeyboardFocused,
-        targetPointerFocused, targetWorkspace != nullptr ? targetWorkspace->name() : "",
+        targetPointerFocused, Private{targetWorkspace != nullptr ? targetWorkspace->name() : ""},
         targetWorkspace != nullptr && targetWorkspace->active(),
         targetWorkspace != nullptr && !targetWorkspace->active(), self->sessionLocked()
     );

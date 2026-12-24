@@ -299,7 +299,7 @@ void DesktopIcons::onDropTarget(float x, float y, std::uint32_t action, const st
     // new places.
     if (folder.has_value()) {
       const auto paths = selectedPaths();
-      kLog.debug("desktop drop {} {} items into {}", move ? "moves" : "copies", paths.size(), m_cells[*folder].info->name);
+      kLog.debug("desktop drop {} {} items into {}", move ? "moves" : "copies", paths.size(), Private{m_cells[*folder].info->name});
       transferIn(paths, pathOf(*m_cells[*folder].info), move, std::nullopt, false, done);
       resetDraggedCells();
     } else if (move) {
@@ -315,7 +315,7 @@ void DesktopIcons::onDropTarget(float x, float y, std::uint32_t action, const st
     return;
   }
   if (folder.has_value()) {
-    kLog.debug("desktop drop {} into {}", move ? "moves" : "copies", m_cells[*folder].info->name);
+    kLog.debug("desktop drop {} into {}", move ? "moves" : "copies", Private{m_cells[*folder].info->name});
     transferIn(urisToPaths(data), pathOf(*m_cells[*folder].info), move, std::nullopt, false, done);
   } else {
     const Slot slot = slotAt(x, y);
@@ -687,7 +687,7 @@ void DesktopIcons::createNew(bool folder, std::optional<std::pair<float, float>>
         }
         // As on Windows: the item appears where it was asked for, selected, with its name ready to type.
         const std::string name = path->filename().string();
-        kLog.debug("desktop new {}", name);
+        kLog.debug("desktop new {}", Private{name});
         if (at.has_value()) {
           placeAt(name, at->first, at->second);
         }
@@ -700,7 +700,7 @@ void DesktopIcons::createNew(bool folder, std::optional<std::pair<float, float>>
 }
 
 void DesktopIcons::addShortcut(const std::filesystem::path& desktopEntry) {
-  kLog.debug("desktop shortcut for {}", desktopEntry.filename().string());
+  kLog.debug("desktop shortcut for {}", Private{desktopEntry.filename().string()});
   transferIn({desktopEntry}, m_dir, false);
 }
 
@@ -1510,11 +1510,11 @@ void DesktopIcons::commitRename(const std::string& text) {
   if (!text.empty() && text != from && text.find('/') == std::string::npos && text != "." && text != "..") {
     std::error_code error;
     if (std::filesystem::exists(m_dir / text, error)) {
-      kLog.info("rename: {} already exists", text);
+      kLog.info("rename: {} already exists", Private{text});
     } else {
       std::filesystem::rename(m_dir / from, m_dir / text, error);
       if (error) {
-        kLog.warn("renaming {} failed: {}", from, error.message());
+        kLog.warn("renaming {} failed: {}", Private{from}, error.message());
       } else {
         if (const auto slot = m_slots.find(from); slot != m_slots.end()) {
           m_slots[text] = slot->second;
@@ -1622,7 +1622,7 @@ void DesktopIcons::onCellPress(std::size_t index, bool rightButton) {
   }
   const Cell& pressed = m_cells[index];
   const std::uint32_t mods = m_wayland->keyboardModifiers();
-  kLog.debug("desktop press {}", keyOf(pressed));
+  kLog.debug("desktop press {}", Private{keyOf(pressed)});
   m_onRelease = OnRelease::Nothing;
   if (rightButton) {
     if (!isSelected(pressed)) {

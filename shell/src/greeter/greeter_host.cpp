@@ -1169,7 +1169,7 @@ namespace {
         // A failed create_session leaves no session, so no password could ever be posted: open a new one after a
         // pause (greetd's worker can die with the user session: "unable to send message: ...").
         if (m_phase == Phase::Creating || m_phase == Phase::Dropping) {
-          kLog.error("greetd refused a session for '{}': {}", m_user, response.error.description);
+          kLog.error("greetd refused a session for '{}': {}", Private{m_user}, response.error.description);
           m_phase = Phase::Idle;
           ++m_failedSessions;
           m_sessionRetryAt = std::chrono::steady_clock::now() + kSessionRetryDelay;

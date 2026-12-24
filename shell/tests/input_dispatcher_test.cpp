@@ -1,12 +1,22 @@
+#include "core/log.h"
+#include "i18n/i18n_service.h"
+#include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <linux/input-event-codes.h>
 #include <memory>
 #include <print>
+#include <string>
+#include <string_view>
+#include <unistd.h>
+#include <vector>
 
 namespace {
 
@@ -27,6 +37,47 @@ namespace {
   bool press(InputDispatcher& dispatcher) {
     dispatcher.pointerEnter(10.0F, 10.0F, 1);
     return dispatcher.pointerButton(10.0F, 10.0F, BTN_LEFT, true, 0, 0, false);
+  }
+
+  std::vector<std::string> gLogged;
+
+  // A press leaves the control's English label when it is one of our own texts, and only its kind when it is not.
+  bool logsOnlyOwnLabels() {
+    const auto dir = std::filesystem::temp_directory_path() / ("input-dispatcher-" + std::to_string(::getpid()));
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / "en.json") << R"({"save": "Save", "one": "1"})";
+    std::ofstream(dir / "de.json") << R"({"save": "Speichern"})";
+    i18n::Service::instance().addDomain("press-test", dir);
+    i18n::Service::instance().init("de");
+    std::filesystem::remove_all(dir);
+    setLogLevel(LogLevel::Debug);
+    setLogSink([](LogLevel, const char* section, std::string_view message) {
+      if (section != nullptr && std::string_view(section) == "input") {
+        gLogged.emplace_back(message);
+      }
+    });
+    for (const char* name : {"Speichern", "Letter to Asha.odt", "1", ""}) {
+      Node root;
+      root.setSize(100.0F, 100.0F);
+      auto button = std::make_unique<Node>();
+      button->setSize(40.0F, 40.0F);
+      button->setAccessible({.role = AccessibleRole::Button, .name = name});
+      addArea(*root.addChild(std::move(button)));
+      InputDispatcher dispatcher;
+      dispatcher.setSceneRoot(&root);
+      (void)press(dispatcher);
+    }
+    flushLogs();
+    setLogSink(nullptr);
+    setLogLevel(LogLevel::Info);
+    // The log drops a line that repeats the one before it, so the three labels that are not ours leave one.
+    const std::vector<std::string> want = {"pressed the button \"Save\"", "pressed a button"};
+    if (gLogged != want) {
+      for (const std::string& line : gLogged) {
+        std::println(stderr, "  logged: {}", line);
+      }
+    }
+    return expect(gLogged == want, "a press logs a label that is not ours, or loses one that is");
   }
 
   struct TouchScrollScene {
@@ -510,5 +561,6 @@ int main() {
     ok = expect(down == 10.0 && across == 10.0, "the next gesture locks horizontally and keeps its held motion") && ok;
   }
 
+  ok = logsOnlyOwnLabels() && ok;
   return ok ? 0 : 1;
 }

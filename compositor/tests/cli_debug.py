@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory() as root:
         "#0 0x7f0000001000 /usr/lib/libc.so.6+0x1000\n"
         "#1 0x55d000002000 /nonexistent/andromeda+0x2a2b\n"
         "#2 0x55d000003000 /nonexistent/andromeda+0x3000\n"
-        "log:\n10:00:00.000 E [render] boom\n"
+        "log:\n09:59:00.000 I [files] opened /home/asha/Tax return.pdf\n10:00:00.000 E [render] boom\n"
     )
     (crashes / f"andromeda-shell-{basic(now - 600)}-200.txt").write_text(
         f"component: andromeda-shell\nversion: v0.9.0\npid: 200\nsignal: SIGABRT (6)\ntime: {iso(now - 600)}\n"
@@ -68,7 +68,8 @@ with tempfile.TemporaryDirectory() as root:
 
     (logs / "andromeda.log.1").write_text(log_line(now - 700000, "a line of last week"))
     (logs / "andromeda.log").write_text(
-        log_line(now - 7130, "a line before the power cut") + log_line(now - 600, "a line of this session"))
+        log_line(now - 7130, "a line before the power cut") + log_line(now - 900, "opened /home/asha/Tax return.pdf")
+        + log_line(now - 600, "a line of this session"))
 
     bin_dir = root / "bin"
     bin_dir.mkdir()
@@ -81,7 +82,7 @@ with tempfile.TemporaryDirectory() as root:
         {"__REALTIME_TIMESTAMP": str((now - 1200) * 1_000_000), "SYSLOG_IDENTIFIER": "andromeda", "PRIORITY": "6",
          "MESSAGE": "10:40:00.000 [\u001b[31mERR\u001b[0m] [\u001b[34mdrm\u001b[0m] page flip failed"},
         {"__REALTIME_TIMESTAMP": str((now - 1100) * 1_000_000), "SYSLOG_IDENTIFIER": "andromeda-shell",
-         "PRIORITY": "6", "MESSAGE": "10:41:00.000 [\u001b[33mWRN\u001b[0m] tray slow"},
+         "PRIORITY": "6", "MESSAGE": "10:41:00.000 [\u001b[33mWRN\u001b[0m] tray slow for /home/asha/Tax return.pdf"},
         {"__REALTIME_TIMESTAMP": str((now - 1000) * 1_000_000), "SYSLOG_IDENTIFIER": "andromeda-shell",
          "PRIORITY": "6", "MESSAGE": "10:42:00.000 [\u001b[32mINF\u001b[0m] ready"},
         {"__REALTIME_TIMESTAMP": str((now - 900) * 1_000_000), "SYSLOG_IDENTIFIER": "andromeda-system",
@@ -91,7 +92,8 @@ with tempfile.TemporaryDirectory() as root:
     (root / "journal.json").write_text("".join(json.dumps(entry) + "\n" for entry in journal))
     fakes = {
         "coredumpctl": f"cat '{root}/coredumps.json'",
-        "journalctl": f"echo \"$@\" >> '{root}/journalctl.args'; cat '{root}/journal.json'",
+        "journalctl": f"echo \"$@\" >> '{root}/journalctl.args'; case \"$*\" in *--list-boots*) echo ' 0 boot';; "
+                      f"*) cat '{root}/journal.json';; esac",
         "systemctl": 'case "$1" in --user) printf "andromeda.service loaded active running A\\n'
         'andromeda-shell.service loaded failed failed S\\n";; esac',
         "pacman": "exit 1",
@@ -150,12 +152,16 @@ with tempfile.TemporaryDirectory() as root:
         if not any(expected in line for line in lines):
             fail(f"report lacks '{expected}'", out.stdout)
     report = pathlib.Path(lines[-1].removeprefix("full report: ")).read_text()
-    for expected in ("== Summary ==", "tray slow", f"--- {crashes}/andromeda-{basic(now - 1800)}-100.txt\ncomponent: andromeda",
-                     "[render] boom", "== Services ==", "a line of this session"):
+    for expected in ("== Summary ==", "tray slow", f"--- andromeda-{basic(now - 1800)}-100.txt\ncomponent: andromeda",
+                     "#1 0x55d000002000 /nonexistent/andromeda+0x2a2b\n#2", "\nlog:\n09:59", "[render] boom", "== Services ==", "a line of this session"):
         if expected not in report:
             fail(f"the report file lacks '{expected}'", report)
     if "a line of last week" in report or "lost power" in report:
         fail("the report file holds more than its hour", report)
+
+    # A line of a service or of an older version that logged the path as it is.
+    if "Tax" in out.stdout + report:
+        fail("the report names a file of the user", report)
 
     # Of one moment, from before the last restart: that run's report and log lines, not the newest ones.
     saved = root / "out/report.txt"

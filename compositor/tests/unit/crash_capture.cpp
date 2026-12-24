@@ -103,6 +103,9 @@ namespace {
 ANDROMEDA_TEST(anAbortSaysWhy) {
   CHECK(reportOf([] { throw std::runtime_error("no such output:\nHDMI-A-1"); })
             .contains("\nmessage: uncaught std::runtime_error: no such output: HDMI-A-1\nbacktrace:\n"));
+  const std::string file = reportOf([] { throw std::runtime_error("cannot open file: /home/asha/Tax return.pdf"); });
+  CHECK(file.contains("\nmessage: uncaught std::runtime_error: cannot open file: …\n"));
+  CHECK(!file.contains("asha") && !file.contains("Tax"));
   CHECK(reportOf([] { throw 7; }).contains("\nmessage: uncaught int\n"));
   CHECK(reportOf([] { std::terminate(); }).contains("\nmessage: std::terminate() without an exception\n"));
   const std::string assertion = reportOf([] { __assert_fail("width > 0", "scene.cpp", 42, "resize"); });

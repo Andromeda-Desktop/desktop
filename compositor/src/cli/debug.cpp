@@ -1,5 +1,6 @@
 #include "cli/debug.h"
 
+#include "core/log.h"
 #include "core/process.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
@@ -529,16 +530,18 @@ namespace andromeda {
         LogEntry entry;
         const auto& message = record.value("MESSAGE", nlohmann::json());
         if (message.is_string()) {
-          entry.message = stripAnsi(message.get<std::string>());
+          entry.message = message.get<std::string>();
         } else if (message.is_array()) {
           std::string bytes;
           for (const auto& byte : message) {
             bytes += static_cast<char>(byte.is_number_integer() ? byte.get<int>() : '?');
           }
-          entry.message = stripAnsi(bytes);
+          entry.message = std::move(bytes);
         } else {
           continue;
         }
+        // Services outside this tree, and versions before this one, write paths as they are.
+        entry.message = withoutPrivatePaths(stripAnsi(entry.message));
         entry.usec = std::strtoll(record.value("__REALTIME_TIMESTAMP", "0").c_str(), nullptr, 10);
         entry.component = record.value("SYSLOG_IDENTIFIER", "?");
         const int priority = std::atoi(record.value("PRIORITY", "6").c_str());
@@ -734,7 +737,7 @@ namespace andromeda {
       }
       std::string text;
       for (const auto& line : lines) {
-        text += line + "\n";
+        text += withoutPrivatePaths(line) + "\n";
       }
       return text.empty() ? "no lines in this time\n" : text;
     }
@@ -742,6 +745,25 @@ namespace andromeda {
     std::string readText(const fs::path& path) {
       std::ifstream in(path, std::ios::binary);
       return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+
+    std::string cleanLines(std::string_view text) {
+      std::string clean;
+      for (std::size_t start = 0; start < text.size();) {
+        const std::size_t stop = std::min(text.find('\n', start), text.size());
+        clean += withoutPrivatePaths(text.substr(start, stop - start)) + "\n";
+        start = stop + 1;
+      }
+      return clean;
+    }
+
+    // Its message and log lines can come from a version that wrote paths as they are. The backtrace and the modules stay:
+    // tools/trace-report.py reads them.
+    std::string cleanCrashReport(std::string_view text) {
+      const std::size_t log = std::min(text.find("\nlog:\n"), text.size());
+      const std::size_t trace = std::min(text.find("\nbacktrace:\n"), log);
+      return cleanLines(text.substr(0, trace)) + std::string(text.substr(trace + (trace < text.size() ? 1 : 0), log - trace))
+          + cleanLines(text.substr(std::min(log + 1, text.size())));
     }
 
     struct Failure {
@@ -903,8 +925,8 @@ namespace andromeda {
       if (path.has_parent_path()) {
         fs::create_directories(path.parent_path(), ec);
       }
-      std::string text = std::format("Andromeda report, {}\nIt was sent to nobody. It holds log lines, which can name files, "
-                                     "apps and networks: read it before you share it.\n",
+      std::string text = std::format("Andromeda report, {}\nIt was sent to nobody. It holds log lines, which can name apps "
+                                     "and settings: read it before you share it.\n",
                                      localTime(now, "%Y-%m-%d %H:%M:%S %z"));
       const auto section = [&text](std::string_view title, std::string_view body) {
         text += std::format("\n== {} ==\n{}", title, body);
@@ -912,12 +934,12 @@ namespace andromeda {
           text += '\n';
         }
       };
-      section("Summary", summary);
+      section("Summary", cleanLines(summary));
       // tools/trace-report.py finds each report by its "--- " line.
       std::string crashText;
       for (std::size_t i = firstCrash; i < crashes.size(); ++i) {
         if (!crashes[i].file.empty()) {
-          crashText += std::format("--- {}\n{}\n", crashes[i].file, readText(crashes[i].file));
+          crashText += std::format("--- {}\n{}\n", fs::path(crashes[i].file).filename().string(), cleanCrashReport(readText(crashes[i].file)));
         }
       }
       section("Crash reports", crashText.empty() ? "none\n" : crashText);
@@ -928,7 +950,7 @@ namespace andromeda {
       }
       section("Warnings and errors of all services", journal ? journalText : "journalctl failed\n");
       section("Services", unitsRaw);
-      section("Settings check", validate ? validate->out : "validate did not run\n");
+      section("Settings check", validate ? cleanLines(validate->out) : "validate did not run\n");
       if (!writeFileReplacing(path, text)) {
         std::println("full report: not written ({})", path.string());
         return kExitFailed;

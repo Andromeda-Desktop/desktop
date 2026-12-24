@@ -185,7 +185,7 @@ void FaceAuthenticator::callAsync(const char* method, std::uint64_t attempt) {
                 if (e.has_value()) {
                   kLog.info("face unlock unavailable: {}", e->what());
                 } else if (!enrolled) {
-                  kLog.info("face unlock off: no face enrolled for {}", m_user);
+                  kLog.info("face unlock off: no face enrolled for {}", Private{m_user});
                 }
                 const bool wasAvailable = available();
                 run(m_machine.enrolledReply(attempt, !e.has_value() && enrolled));

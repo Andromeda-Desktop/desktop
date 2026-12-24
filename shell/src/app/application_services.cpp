@@ -1236,7 +1236,6 @@ void Application::initWaylandCallbacks() {
     m_windowSwitcher.onToplevelChange();
   });
   m_wayland.setShellActionCallback([this](const std::string& command, std::uint32_t grant) {
-    kLog.debug("shell action from compositor: {} grant={}", command, grant);
     const IpcService::InvocationScope scope(
         m_ipcService, grant != 0 ? std::optional(IpcInvocationContext{.actionGrant = grant}) : std::nullopt
     );
