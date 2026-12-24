@@ -9,6 +9,8 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, bail};
 
+use crate::web;
+
 const HOST: &str = "https://dl.flathub.org/";
 const TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_PICTURE: u64 = 12 * 1024 * 1024;
@@ -43,10 +45,8 @@ fn name(address: &str) -> String {
 
 fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-    AGENT.get_or_init(|| {
-        // No redirect leaves Flathub: the address it points to was never checked.
-        ureq::Agent::config_builder().timeout_global(Some(TIMEOUT)).max_redirects(0).build().into()
-    })
+    // No redirect leaves Flathub.
+    AGENT.get_or_init(|| web::agent(TIMEOUT, 0))
 }
 
 /// The file of the picture at `address`, fetched when it is not on disk yet. Blocking.

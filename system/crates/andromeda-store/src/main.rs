@@ -15,6 +15,7 @@ mod snap;
 mod stand_ins;
 mod trials;
 mod updates;
+mod web;
 
 use std::path::PathBuf;
 use std::time::Duration;
