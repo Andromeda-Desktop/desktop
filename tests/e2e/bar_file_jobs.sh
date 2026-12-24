@@ -59,7 +59,7 @@ with_noctalia '
   # A path as the byte array the daemon reads.
   path() { printf "["; printf "%s" "$1" | od -An -v -tx1 | tr -s " \n" "\n" | sed "/^$/d; s/^/byte 0x/" | paste -sd "," | tr -d "\n"; printf "]"; }
   # Prints the object path of the job.
-  copy() { gdbus call --session -d "$NAME" -o /org/andromeda/FileOps1 -m "$NAME.Copy" "[$(path "$H/from/plan.txt")]" "$(path "$H/to")" | grep -o "/org[^,)\x27]*"; }
+  copy() { gdbus call --session -d "$NAME" -o /org/andromeda/FileOps1 -m "$NAME.Copy" "[$(path "$H/from/plan.txt")]" "$(path "$H/to")" | grep -o "/org/[A-Za-z0-9_/]*"; }
   state_is() { gdbus call --session -d "$NAME" -o "$1" -m org.freedesktop.DBus.Properties.Get "$NAME.Job" State | grep -q "$2"; }
 
   job=$(copy)
