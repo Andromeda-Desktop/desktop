@@ -95,7 +95,13 @@ public:
     return it == m_appProgress.end() ? std::nullopt : std::optional{it->second};
   }
 
+  // Someone else sees the screen, or will: it is shared or recorded. What runs still shows, but no name does: not of a
+  // person, a file, a device or an event, in the tooltip neither.
+  void setWatched(bool watched) noexcept { m_watched = watched; }
+  [[nodiscard]] bool watched() const noexcept { return m_watched; }
+
 private:
   std::vector<LiveActivity> m_items;
   std::map<std::string, float> m_appProgress;
+  bool m_watched = false;
 };

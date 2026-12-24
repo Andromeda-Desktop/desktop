@@ -14,6 +14,7 @@ export POINTER FILEOPS
 export H=$RUNTIME/home
 
 boot_headless 1
+export ROOT
 mkdir -p "$H/from" "$H/to"
 echo new > "$H/from/plan.txt"
 echo old > "$H/to/plan.txt"
@@ -68,6 +69,12 @@ with_noctalia '
   expect "$asks" "a copy with a question"
   stable_grim -g "0,$area 1280x$((720 - area))" "$OUT/asks.png"
   state_is "$job" conflict || fail "the shell answered the question of another app"
+  # Someone else sees the screen (this client holds a capture session, as a screen share does): the file is not named.
+  "$ROOT/compositor/build-debug/tests/capture-client" > "$OUT/capture.log" 2>&1 &
+  capture=$!
+  expect "Asks you||close" "while the screen is shared"
+  kill "$capture"
+  expect "$asks" "after the share ended"
   # The round button: 34 from the end of the first place.
   "$POINTER" 1280 720 move 172 "$y" click 272 > /dev/null
   poll_for 5 state_is "$job" cancelled || fail "the button did not cancel the copy"

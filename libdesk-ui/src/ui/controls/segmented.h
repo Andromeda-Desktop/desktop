@@ -29,6 +29,7 @@ public:
 
   void setSelectedIndex(std::size_t index);
   [[nodiscard]] std::size_t selectedIndex() const noexcept { return m_selected; }
+  [[nodiscard]] const Button* segment(std::size_t index) const { return m_buttons.at(index); }
 
   void setFontSize(float size);
   void setScale(float scale);
@@ -50,9 +51,12 @@ public:
   void setSurfaceStroke(ColorRole role);
   // The selected segment's fill and label (default lens and label_1, with the lens edge).
   void setThumbRoles(ColorRole fill, ColorRole label);
+  // For a control on a glass surface: the selected segment is a clear pane with lit edges and no shadow.
+  void setGlassThumb(bool glass);
   [[nodiscard]] bool enabled() const noexcept { return m_enabled; }
 
-  // When true, each segment gets flexGrow 1 so the group fills the available width (e.g. full bar).
+  // When true, the segments fill the available width in equal parts. Where a label does not fit its part, each segment
+  // gets its own width and an equal part of what is left.
   void setEqualSegmentWidths(bool equalWidths);
 
   [[nodiscard]] InputArea* focusArea() const noexcept { return m_focusArea; }
@@ -76,6 +80,7 @@ private:
   // The widest a segment gets: its label at the selected weight. Keeps the widths when the selection moves.
   [[nodiscard]] float heldWidth(Renderer& renderer, Button& button) const;
   void holdWidths(Renderer& renderer);
+  void shareWidth(Renderer& renderer, float width);
   void settleLayout();
   void placeLens(bool animate);
   void restyleLens();

@@ -375,6 +375,7 @@ void Application::initLockScreenAndSession() {
         m_idleGraceOverlay.hide();
         m_lockscreenWidgetsController.onLockStateChanged();
         m_idleManager.setSessionLocked(true);
+        syncAppIdleInhibit();
         m_panelManager.endClosingPanels();
         if (m_shelf) m_shelf->lock(true);
         applyPresence(m_presenceWatch.setLocked(true));
@@ -392,8 +393,11 @@ void Application::initLockScreenAndSession() {
         m_idleGraceOverlay.hide();
         m_lockscreenWidgetsController.onLockStateChanged();
         m_idleManager.setSessionLocked(false);
+        syncAppIdleInhibit();
         if (m_shelf) m_shelf->lock(false);
         applyPresence(m_presenceWatch.setLocked(false));
+        m_screenOffLock.onUnlocked();
+        syncScreenOffLock();
         m_screenTimeService.setPaused(ScreenTimeService::Locked, false);
         m_hookManager.fire(HookKind::SessionUnlocked);
         syncLockScreenDoNotDisturb();
@@ -423,6 +427,8 @@ void Application::initLockScreenAndSession() {
     syncLockStreamPause();
     const bool screenOn = !m_compositorPlatform.allOutputsOff();
     applyPresence(m_presenceWatch.setScreenOn(screenOn));
+    m_screenOffLock.setScreenOn(screenOn);
+    syncScreenOffLock();
     if (m_andromedaShellService) {
       m_andromedaShellService->screenPowerChanged();
     }
@@ -1693,6 +1699,7 @@ void Application::initWidgetControllersAndCallbacks() {
         m_renderContext.setTextScale(newTextScale);
         m_bar.reload();
         m_dock.requestLayout();
+        m_desktopIcons.sync(); // its grid follows the height of a name
         m_desktopWidgetsController.requestLayout();
         m_lockscreenWidgetsController.requestLayout();
         m_panelManager.requestLayout();
@@ -1967,11 +1974,13 @@ SoftwareUpdateService* Application::softwareUpdateService() {
 }
 
 // One app idle inhibit: D-Bus ScreenSaver locks and portal idle requests. The idle behaviors, plugin watches and the
-// compositor (through a Wayland inhibitor) all follow it.
+// compositor (through a Wayland inhibitor) all follow it. While the session is locked it does not count, as the
+// compositor ignores the apps' own Wayland inhibitors then; Caffeine still does.
 void Application::syncAppIdleInhibit() {
   const std::int64_t locks = (screenSaver() != nullptr ? screenSaver()->inhibitLocks() : 0)
       + (m_inhibitPortal != nullptr ? m_inhibitPortal->idleInhibitorCount() : 0);
   m_idleManager.setScreenSaverInhibitLocks(locks);
-  m_pluginIdleWatches.setScreenSaverInhibited(locks > 0 || m_idleInhibitor.enabled());
-  m_idleInhibitor.setAppInhibited(locks > 0);
+  const bool inhibited = locks > 0 && !m_idleManager.sessionLocked();
+  m_pluginIdleWatches.setScreenSaverInhibited(inhibited || m_idleInhibitor.enabled());
+  m_idleInhibitor.setAppInhibited(inhibited);
 }

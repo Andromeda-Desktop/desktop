@@ -10,7 +10,6 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
-use netlink_sys::{Socket, SocketAddr, protocols::NETLINK_KOBJECT_UEVENT};
 
 use crate::crash::{iso_time, now_secs};
 
@@ -101,86 +100,40 @@ impl Recent {
     }
 }
 
-/// Device coredumps (GPU hangs and resets); the kernel frees each one about 5 minutes after it appears.
+/// Device coredumps (GPU hangs and resets). The kernel holds one per device and makes no other until it is freed, by a
+/// write or about 5 minutes after it appears.
 const DEVCOREDUMP_CLASS: &str = "/sys/class/devcoredump";
-/// A larger dump is left in sysfs: the daemon has a 64M memory cap and the store sits on `/var`.
+/// Of a larger dump the start is kept: it names the hang, the rest is GPU memory. The store sits on `/var`.
 pub const DUMP_MAX: u64 = 64 << 20;
 const HEAD_LINES: usize = 20;
 
-/// Saves the dumps already present, then one per kernel `add` uevent of subsystem devcoredump, on its own thread.
-pub fn watch_devcoredumps(store: PathBuf) {
-    let socket = (|| -> Result<Socket> {
-        let mut socket = Socket::new(NETLINK_KOBJECT_UEVENT).context("uevent socket")?;
-        socket.bind(&SocketAddr::new(0, 1)).context("uevent bind")?;
-        Ok(socket)
-    })();
-    let spawned = std::thread::Builder::new().name("devcoredump".into()).spawn(move || {
-        let scan = || {
-            if let Ok(entries) = std::fs::read_dir(DEVCOREDUMP_CLASS) {
-                for entry in entries.flatten() {
-                    if entry.file_name().to_string_lossy().starts_with("devcd") {
-                        save_logged(&entry.path(), &store);
-                    }
-                }
-            }
-        };
-        scan();
-        let socket = match socket {
-            Ok(socket) => socket,
-            Err(e) => return log::warn!("devcoredump: no uevents ({e:#}); dumps are not saved"),
-        };
-        loop {
-            match socket.recv_from_full() {
-                Ok((msg, from)) => {
-                    if from.port_number() == 0
-                        && let Some(name) = devcoredump_added(&msg)
-                    {
-                        save_logged(&Path::new(DEVCOREDUMP_CLASS).join(name), &store);
-                    }
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(e) if e.raw_os_error() == Some(rustix::io::Errno::NOBUFS.raw_os_error()) => {
-                    log::warn!("devcoredump: uevents dropped (receive buffer full); rescanning");
-                    scan();
-                }
-                Err(e) => return log::warn!("devcoredump: uevent socket: {e}; dumps are not saved"),
-            }
+/// udev's call for a new dump (`60-andromeda-devcoredump.rules`): saves it, then frees it, so that the next hang gets one
+/// too. The one owner of a new dump: two savers would race for it. It works while the daemon is down, too.
+pub fn save_and_free(name: &str, store: &Path) -> Result<()> {
+    let digits = name.strip_prefix("devcd").unwrap_or_default();
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        bail!("{name} is not a devcoredump");
+    }
+    let dev = Path::new(DEVCOREDUMP_CLASS).join(name);
+    save_devcoredump(&dev, store, now_secs(), DUMP_MAX)?;
+    std::fs::write(dev.join("data"), "1").context("free the dump")
+}
+
+/// At daemon start: saves a dump that udev could not, as one from before `/var` was mounted.
+pub fn save_left_devcoredumps(store: &Path) {
+    let Ok(entries) = std::fs::read_dir(DEVCOREDUMP_CLASS) else { return };
+    for entry in entries.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("devcd")) {
+        match save_devcoredump(&entry.path(), store, now_secs(), DUMP_MAX) {
+            Ok(Saved::Report(report)) => log::warn!("devcoredump: saved {}", report.display()),
+            Ok(Saved::Already) => {}
+            Err(e) => log::warn!("devcoredump: {}: {e:#}", entry.path().display()),
         }
-    });
-    if let Err(e) = spawned {
-        log::warn!("devcoredump: {e}");
     }
-}
-
-fn save_logged(dev: &Path, store: &Path) {
-    match save_devcoredump(dev, store, now_secs(), DUMP_MAX) {
-        Ok(Saved::Report(report)) => log::warn!("devcoredump: saved {}", report.display()),
-        Ok(Saved::TooLarge) => log::warn!("devcoredump: {} is over {DUMP_MAX} bytes; left in sysfs", dev.display()),
-        Ok(Saved::Already) => {}
-        Err(e) => log::warn!("devcoredump: {}: {e:#}", dev.display()),
-    }
-}
-
-/// The `devcdN` name of a kernel uevent that adds a devcoredump.
-fn devcoredump_added(msg: &[u8]) -> Option<&str> {
-    if !msg.starts_with(b"add@/devices/virtual/devcoredump/") {
-        return None;
-    }
-    let mut fields = msg.split(|&b| b == 0).filter_map(|f| std::str::from_utf8(f).ok());
-    let header = fields.next()?;
-    let fields: Vec<&str> = fields.collect();
-    if !header.starts_with("add@") || !fields.contains(&"ACTION=add") || !fields.contains(&"SUBSYSTEM=devcoredump") {
-        return None;
-    }
-    let name = header.rsplit('/').next()?;
-    let n = name.strip_prefix("devcd")?;
-    (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).then_some(name)
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Saved {
     Report(PathBuf),
-    TooLarge,
     /// An earlier daemon run saved it: the kernel keeps a dump until its timeout, across daemon restarts.
     Already,
 }
@@ -189,7 +142,7 @@ pub enum Saved {
 const ID_BYTES: u64 = 4096;
 
 /// Copies the dump of `dev` (a `devcdN` sysfs dir) to `<store>/devcoredump-<time>-<devcdN>.dump` and writes the
-/// `.txt` report that `andromeda debug crashes` lists. sysfs is read-only to the daemon: the kernel frees the dump.
+/// `.txt` report that `andromeda debug crashes` lists.
 pub fn save_devcoredump(dev: &Path, store: &Path, time: u64, max: u64) -> Result<Saved> {
     let name = dev.file_name().context("no devcd name")?.to_string_lossy().into_owned();
     let link_name = |p: PathBuf| std::fs::read_link(p).ok()?.file_name().map(|n| n.to_string_lossy().into_owned());
@@ -221,16 +174,12 @@ pub fn save_devcoredump(dev: &Path, store: &Path, time: u64, max: u64) -> Result
             .context("create dump")?;
         out.set_permissions(std::fs::Permissions::from_mode(0o600)).context("chmod dump")?;
         out.write_all(&id).context("write dump")?;
-        let rest = (max + 1).saturating_sub(id.len() as u64);
+        let rest = max.saturating_sub(id.len() as u64);
         Ok(id.len() as u64 + std::io::copy(&mut data.take(rest), &mut out).context("copy data")?)
     };
     let copied = copy().inspect_err(|_| {
         let _ = std::fs::remove_file(&dump);
     })?;
-    if copied > max {
-        std::fs::remove_file(&dump)?;
-        return Ok(Saved::TooLarge);
-    }
     let head: Vec<String> = std::io::BufReader::new(std::fs::File::open(&dump)?.take(16 << 10))
         .split(b'\n')
         .map_while(std::result::Result::ok)
@@ -244,7 +193,8 @@ pub fn save_devcoredump(dev: &Path, store: &Path, time: u64, max: u64) -> Result
     let _ = writeln!(report, "time: {}", iso_time(time, false));
     let _ = writeln!(report, "message: {}", head.iter().take(3).cloned().collect::<Vec<_>>().join(" | "));
     let _ = writeln!(report, "location: {device}");
-    let _ = writeln!(report, "dump: {} ({copied} bytes)", dump.display());
+    let cut = if copied >= max { "the first " } else { "" };
+    let _ = writeln!(report, "dump: {} ({cut}{copied} bytes)", dump.display());
     report.push_str("log:\n");
     for line in &head {
         let _ = writeln!(report, "{line}");
@@ -343,14 +293,24 @@ mod tests {
     }
 
     #[test]
-    fn a_devcoredump_over_the_cap_is_left_in_sysfs() {
+    fn a_devcoredump_over_the_cap_keeps_its_start() {
         let root = std::env::temp_dir().join(format!("devcd-big-{}", std::process::id()));
-        let dev = fake_devcd(&root, "0123456789");
+        let dump = format!("reason: Timedout job\n{}", "x".repeat(10_000));
+        let dev = fake_devcd(&root, &dump);
         let store = root.join("crashes");
-        assert_eq!(save_devcoredump(&dev, &store, 0, 9).unwrap(), Saved::TooLarge);
-        assert_eq!(std::fs::read_dir(&store).unwrap().count(), 0);
-        assert_eq!(std::fs::read_to_string(dev.join("data")).unwrap(), "0123456789");
+        let Saved::Report(report) = save_devcoredump(&dev, &store, 0, 5000).unwrap() else { panic!("not saved") };
+        assert_eq!(std::fs::read_to_string(report.with_extension("dump")).unwrap(), dump[..5000]);
+        let text = std::fs::read_to_string(&report).unwrap();
+        assert!(text.contains("(the first 5000 bytes)\n") && text.contains("reason: Timedout job"), "{text}");
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn only_a_devcoredump_name_is_saved_and_freed() {
+        for name in ["", "devcd", "devcd1/../x", "../devcd1", "sda"] {
+            let error = save_and_free(name, Path::new("/nonexistent")).unwrap_err();
+            assert!(error.to_string().contains("is not a devcoredump"), "{name}: {error}");
+        }
     }
 
     #[test]
@@ -385,16 +345,6 @@ mod tests {
         want.extend(stems[2..].iter().flat_map(|s| [format!("{s}.dump"), format!("{s}.txt")]));
         assert_eq!(left, want);
         std::fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn only_a_devcoredump_add_uevent_names_a_dump() {
-        let add = b"add@/devices/virtual/devcoredump/devcd1\0ACTION=add\0DEVPATH=/devices/virtual/devcoredump/devcd1\0SUBSYSTEM=devcoredump\0";
-        assert_eq!(devcoredump_added(add), Some("devcd1"));
-        let remove = b"remove@/devices/virtual/devcoredump/devcd1\0ACTION=remove\0SUBSYSTEM=devcoredump\0";
-        assert_eq!(devcoredump_added(remove), None);
-        let other = b"add@/devices/virtual/devcoredump/../x\0ACTION=add\0SUBSYSTEM=devcoredump\0";
-        assert_eq!(devcoredump_added(other), None);
     }
 
     #[test]

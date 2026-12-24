@@ -4,6 +4,7 @@
 #   - a file saved in the vault shows its name or content in the cipher folder,
 #   - Lock does not unmount the vault, or a wrong password unlocks it,
 #   - Unlock with the right password does not bring the file back,
+#   - the screen lock does not lock the vault, or cuts off an app that has a file in it open,
 #   - the guard does not take a sleep inhibitor, or does not lock the vault when the compositor reports sleep.
 # Needs gocryptfs and FUSE (/dev/fuse).
 set -euo pipefail
@@ -86,8 +87,26 @@ wait_for "Unlock did not mount the vault" is_mounted
 [[ $(cat "$MOUNT/plan.txt") == "secret plans" ]] || fail "the file did not come back after Unlock"
 echo "pass unlock"
 
-inhibitors() { [[ $(grep -c "INHIBIT sleep delay" "$OUT/logind.log") -ge 2 ]]; }
-wait_for "the guard took no sleep inhibitor after Unlock" inhibitors
+inhibitors() { [[ $(grep -c "INHIBIT sleep delay" "$OUT/logind.log") -ge $1 ]]; }
+wait_for "the guard took no sleep inhibitor after Unlock" inhibitors 2
+exec 8>> "$MOUNT/plan.txt"
+echo lock >&7
+wait_for "the guard did not see the screen lock" logged "stays open behind the lock screen"
+is_mounted || fail "the screen lock closed a vault in use"
+echo "more plans" >&8 || fail "the screen lock cut off an open file"
+exec 8>&-
+echo unlock >&7
+echo lock >&7
+wait_for "the screen lock did not lock the vault" not_mounted
+echo unlock >&7
+echo "pass lock with the screen"
+
+action vault.unlock "[<'$NAME'>]"
+run "$ANDROMEDA" settle > /dev/null
+action sheet.password "[<'$PASSWORD'>]"
+wait_for "Unlock did not mount the vault again" is_mounted
+grep -q "more plans" "$MOUNT/plan.txt" || fail "what was written behind the lock screen is gone"
+wait_for "the guard took no sleep inhibitor after the second Unlock" inhibitors 3
 echo sleep >&7
 wait_for "the guard did not lock the vault before sleep" not_mounted
 echo "pass lock before sleep"

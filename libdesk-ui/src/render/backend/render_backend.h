@@ -80,9 +80,7 @@ struct RenderImageDraw {
   std::array<float, 4> uvRect{0.0F, 0.0F, 1.0F, 1.0F};
   // The texture holds premultiplied alpha (a layer), drawn as it is: no tint, scrim or border.
   bool premultiplied = false;
-  // Vertical alpha ramp in local px: 0 above y0, rising to 1 at y1, 1 until y2, falling to 0 at y3. Off when y1 <= y0
-  // and y3 <= y2.
-  std::array<float, 4> fadeV{0.0F, 0.0F, 0.0F, 0.0F};
+  ImageFade fade{};
 };
 
 // An offscreen layer begun by RenderBackend::beginLayer: draws land in its bottom-left width x height pixels.
