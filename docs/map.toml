@@ -350,6 +350,15 @@ test = "shell/tests/launch_files_test.cpp"
 build = "shell"
 
 [[feature]]
+name = "launch: graphics card for an app"
+keywords = ["graphics card", "gpu", "discrete", "dgpu", "prime", "optimus", "DRI_PRIME", "fast card"]
+module = "shell"
+entry = ["libdesk-system/src/system/app_graphics.cpp", "libdesk-system/src/system/launch_context.cpp", "shell/src/system/desktop_entry_launch.cpp", "shell/src/shell/dock/dock_context_menu.cpp"]
+test = "tests/e2e/app_graphics.sh"
+build = "shell"
+notes = "desktop_entry_launch sets it for apps, launch_context for files opened with an app. ANDROMEDA_TEST_SYSFS points at a pretend computer's /sys; shell/tests/app_graphics_test.cpp builds several."
+
+[[feature]]
 name = "launcher: result actions"
 keywords = ["launcher actions", "ctrl k", "quick actions", "reveal", "force quit", "launcher preview"]
 module = "shell"

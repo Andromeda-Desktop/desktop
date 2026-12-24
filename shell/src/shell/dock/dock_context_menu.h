@@ -4,6 +4,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -35,6 +36,10 @@ namespace shell::dock {
     std::function<void(std::size_t windowIndex)> closeWindow;
     std::function<void(const DesktopAction&)> launchAction;
     std::function<void(bool pinned)> setEntryPinned;
+    // The graphics card rows, on a computer with two: whether the app always uses the fast one (empty hides them).
+    std::optional<bool> alwaysFastGraphics;
+    std::function<void()> openOnFastGraphics;
+    std::function<void(bool fast)> setAlwaysFastGraphics;
     std::function<void()> closeMenu;
     std::function<void()> onFirstPresent;
   };

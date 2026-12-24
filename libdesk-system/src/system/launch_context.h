@@ -17,8 +17,9 @@ namespace app_launch {
 
   // A GIO launch context that hands `activationToken` to the launched app, so its window comes to the front: as the
   // startup id GIO sends in a D-Bus activation and sets for a StartupNotify app, and in every spawned app's environment.
-  // An empty token gives a plain context.
-  [[nodiscard]] Context context(const std::string& activationToken);
+  // An empty token gives a plain context. With `app`, the process also starts on the graphics card chosen for that app
+  // (app_graphics.h).
+  [[nodiscard]] Context context(const std::string& activationToken, GAppInfo* app = nullptr);
 
   // Mints an activation token that names `appId` (empty: names no app).
   using Minter = std::function<std::string(const std::string& appId)>;

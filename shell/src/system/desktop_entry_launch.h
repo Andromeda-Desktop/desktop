@@ -60,6 +60,8 @@ namespace desktop_entry_launch {
     // Empty → Activate; otherwise ActivateAction(action_name, ...).
     std::string desktopActionId;
     std::shared_ptr<Attempt> attempt;
+    // Start on the fast graphics card this once. Otherwise the app's saved choice decides (system/app_graphics.h).
+    bool fastGraphics = false;
   };
 
   struct PrepareOptions {
@@ -76,6 +78,11 @@ namespace desktop_entry_launch {
 
   // Launches the configured MIME handler without passing a file or URI; its window activates with `activationToken`.
   [[nodiscard]] bool launchDefaultForMimeType(std::string_view mimeType, const std::string& activationToken);
+
+  // Whether the app always starts on the fast graphics card. Empty when there is nothing to choose: the computer has one
+  // card, or the entry runs in a terminal or only over D-Bus. Menus show their graphics card rows only with a value.
+  [[nodiscard]] std::optional<bool> startsOnFastGraphics(const DesktopEntry& entry);
+  void setStartsOnFastGraphics(const DesktopEntry& entry, bool fast);
 
   // True means queued or submitted. It never confirms that the target displayed a window.
   [[nodiscard]] bool launchEntry(const DesktopEntry& entry, const LaunchOptions& options = {});

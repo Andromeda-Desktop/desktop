@@ -1,6 +1,7 @@
 #include "launcher/launcher_actions.h"
 #include "shell/launcher/launcher_panel.h"
 #include "shell/launcher/launcher_panel_detail.h"
+#include "system/desktop_entry_launch.h"
 #include "ui/builders.h"
 #include "ui/controls/virtual_grid_view.h"
 #include "ui/controls/virtual_list_view.h"
@@ -10,6 +11,8 @@
 namespace {
 
   constexpr std::string_view kDesktopAction = "desktop:";
+  constexpr std::string_view kOpenFastGraphics = "open-fast-graphics";
+  constexpr std::string_view kAlwaysFastGraphics = "always-fast-graphics";
 
   const DesktopEntry* entryFor(const LauncherResult& result) {
     if (result.desktopEntryPath.empty()) {
@@ -59,7 +62,17 @@ std::vector<LauncherAction> LauncherPanel::actionsFor(std::size_t index) const {
                        .glyph = "device-desktop"});
       }
     }
-    if (m_quitApp && m_windowCounter && m_windowCounter(entry->path) > 0) {
+    const bool running = m_windowCounter && m_windowCounter(entry->path) > 0;
+    const auto alwaysFast = desktop_entry_launch::startsOnFastGraphics(*entry);
+    // An app that is already open stays on its card, so only the lasting choice shows then.
+    if (alwaysFast == false && !running) {
+      out.push_back({.id = std::string(kOpenFastGraphics), .title = i18n::tr("app-graphics.open-fast"), .glyph = "bolt"});
+    }
+    if (alwaysFast.has_value()) {
+      out.push_back({.id = std::string(kAlwaysFastGraphics), .title = i18n::tr("app-graphics.always-fast"),
+                     .glyph = "bolt", .checked = *alwaysFast});
+    }
+    if (m_quitApp && running) {
       out.push_back({.id = "quit", .title = i18n::tr("launcher.actions.quit"), .glyph = "x"});
       out.push_back({.id = "force-quit", .title = i18n::tr("launcher.actions.force-quit"), .glyph = "alert-triangle",
                      .danger = true, .askAgain = true});
@@ -104,6 +117,20 @@ LauncherActionOutcome LauncherPanel::runAppAction(const LauncherResult& result, 
     }
     finishActivation(**provider, target.id, (*provider)->supportsAutoPaste(), true);
     return LauncherActionOutcome::Stay; // finishActivation closed the launcher
+  }
+  if (actionId == kOpenFastGraphics) {
+    const auto provider = std::ranges::find(m_providers, kApplicationsProviderId, [](const auto& p) { return p->id(); });
+    if (provider == m_providers.end()) {
+      return LauncherActionOutcome::Ignored;
+    }
+    static_cast<AppProvider&>(**provider).launchEntry(*entry, nullptr, true);
+    finishActivation(**provider, result.id, false, true);
+    return LauncherActionOutcome::Stay; // finishActivation closed the launcher
+  }
+  if (actionId == kAlwaysFastGraphics) {
+    const bool always = desktop_entry_launch::startsOnFastGraphics(*entry).value_or(false);
+    desktop_entry_launch::setStartsOnFastGraphics(*entry, !always);
+    return LauncherActionOutcome::Refresh;
   }
   if (actionId == "add-to-desktop" && m_addToDesktop) {
     m_addToDesktop(entry->path);
@@ -252,6 +279,8 @@ bool LauncherPanel::openActionsMenu(std::size_t index, float anchorX, float anch
   std::vector<ContextMenuControlEntry> entries;
   for (std::size_t i = 0; i < actions.size(); ++i) {
     ContextMenuControlEntry entry = row(actions[i]);
+    entry.checkmark = actions[i].checked;
+    entry.toggleState = actions[i].checked ? 1 : -1;
     entry.shortcut = launcher_actions::keyText(actions, i);
     for (const LauncherAction& child : actions[i].children) {
       entry.children.push_back(row(child));

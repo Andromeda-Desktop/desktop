@@ -7425,6 +7425,10 @@
     "looking": "Looking for nearby devices…",
     "cancel": "Cancel"
   },
+  "app-graphics": {
+    "always-fast": "Always Use Fast Graphics Card",
+    "open-fast": "Open on Fast Graphics Card"
+  },
   "desktop-icons": {
     "new-folder": "New Folder",
     "sort-by": "Sort By",
