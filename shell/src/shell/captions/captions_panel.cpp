@@ -133,6 +133,7 @@ void CaptionsPanel::sync() {
   switch (m_captions.state()) {
   case LiveCaptions::State::Off:
   case LiveCaptions::State::NeedsLanguage:
+  case LiveCaptions::State::Waiting:
     close();
     return;
   case LiveCaptions::State::Starting:

@@ -39,6 +39,11 @@ void LiveCaptions::setLocked(bool locked) {
   apply();
 }
 
+void LiveCaptions::setDictating(bool dictating) {
+  m_dictating = dictating;
+  apply();
+}
+
 void LiveCaptions::dismiss() {
   if (m_state == State::NeedsLanguage) {
     enter(State::Off);
@@ -48,8 +53,14 @@ void LiveCaptions::dismiss() {
 void LiveCaptions::apply() {
   if (!m_wanted.on || m_locked) {
     // The offer to download stays until it is dismissed or captions are turned on again.
-    if (active()) {
+    if (active() || m_state == State::Waiting) {
       enter(State::Off);
+    }
+    return;
+  }
+  if (m_dictating && m_wanted.source == "microphone") {
+    if (m_state != State::Waiting) {
+      enter(State::Waiting);
     }
     return;
   }

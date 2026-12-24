@@ -16,7 +16,8 @@
 class LiveCaptions {
 public:
   using Clock = std::chrono::steady_clock;
-  enum class State : std::uint8_t { Off, Starting, Listening, NeedsLanguage };
+  // Waiting: wanted on the microphone, which voice typing has; nothing is listened to until it is done.
+  enum class State : std::uint8_t { Off, Starting, Listening, NeedsLanguage, Waiting };
   enum class Notice : std::uint8_t { Unavailable, NoSound, Failed };
 
   static constexpr std::chrono::milliseconds kTextInterval{250};
@@ -49,6 +50,8 @@ public:
   void sync(Wanted wanted);
   // A locked session is not listened to; captions go on after it.
   void setLocked(bool locked);
+  // Voice typing runs: say so before it listens, or its Listen ends this one.
+  void setDictating(bool dictating);
   // The offer to download a language was closed.
   void dismiss();
   void tick();
@@ -84,5 +87,6 @@ private:
   bool m_pending = false;
   bool m_faded = false;
   bool m_locked = false;
+  bool m_dictating = false;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };

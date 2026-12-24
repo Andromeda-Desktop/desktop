@@ -91,6 +91,7 @@ VoiceTyping::Hooks SpeechFeatures::typingHooks() {
         }
         // The microphone would hear the reading voice.
         m_reader.pause();
+        m_captions.setDictating(true);
         return true;
       },
       .preedit = [this](const std::string& text) { m_services.wayland.dictatePreedit(text); },
@@ -110,7 +111,11 @@ VoiceTyping::Hooks SpeechFeatures::typingHooks() {
           return;
         }
       },
-      .changed = [this] { refresh(); },
+      .changed = [this] {
+        const VoiceTyping::State state = m_typing.state();
+        m_captions.setDictating(state == VoiceTyping::State::Starting || state == VoiceTyping::State::Listening);
+        refresh();
+      },
       .levelChanged = [this] { m_services.levels(m_typing.levels()); },
       .now = [] { return VoiceTyping::Clock::now(); },
       .wake = waker(m_typingTimer, [this] { m_typing.tick(); }),
@@ -194,9 +199,10 @@ void SpeechFeatures::onConfigReload() {
 
 void SpeechFeatures::setLocked(bool locked) {
   m_locked = locked;
+  // Captions first: the end of a dictation must not start them again on a locked session.
+  m_captions.setLocked(locked);
   m_reader.setLocked(locked);
   m_typing.setLocked(locked);
-  m_captions.setLocked(locked);
   m_panel.sync();
 }
 

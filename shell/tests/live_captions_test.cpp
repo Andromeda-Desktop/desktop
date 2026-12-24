@@ -141,9 +141,47 @@ namespace {
     }
   }
 
+  void theMicrophoneIsLeftToADictation() {
+    {
+      Harness h;
+      h.on("microphone");
+      const std::uint32_t first = h.client.accept(h.client.listens.back());
+      SpeechClient::Session before = h.session();
+      h.captions.setDictating(true);
+      TEST_CHECK(h.captions.state() == State::Waiting);
+      TEST_CHECK(h.client.count("stop " + std::to_string(first)) == 1);
+      before.ended(SpeechClient::EndReason::Replaced);
+      h.on("microphone");
+      TEST_CHECK(h.captions.state() == State::Waiting);
+      TEST_CHECK(h.disabled == 0);
+      h.captions.setDictating(false);
+      TEST_CHECK(h.client.listens.size() == 2);
+      TEST_CHECK(h.client.listens.back().source == "microphone");
+    }
+    {
+      Harness h;
+      h.on("computer");
+      h.client.accept(h.client.listens.back());
+      h.captions.setDictating(true);
+      TEST_CHECK(h.captions.state() == State::Listening);
+      TEST_CHECK(h.client.sent.empty());
+    }
+    {
+      Harness h;
+      h.captions.setDictating(true);
+      h.on("microphone");
+      TEST_CHECK(h.captions.state() == State::Waiting);
+      TEST_CHECK(h.client.listens.empty());
+      h.captions.setDictating(false);
+      TEST_CHECK(h.captions.state() == State::Starting);
+      TEST_CHECK(h.client.listens.size() == 1);
+    }
+  }
+
 } // namespace
 
 int main() {
+  theMicrophoneIsLeftToADictation();
   showsTextFourTimesASecondAtMost();
   fadesInSilenceAndComesBack();
   anotherSourceAndTheLockScreenRestartIt();
