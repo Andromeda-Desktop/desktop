@@ -526,7 +526,7 @@ namespace {
     return ui::button({.out = out,
                        .text = named ? std::optional(std::move(text)) : std::nullopt,
                        .glyph = std::string(glyph),
-                       .fontSize = Style::fontSizeBody * s,
+                       .fontSize = named ? std::optional(Style::fontSizeBody * s) : std::nullopt,
                        .glyphSize = Tokens::sizeSymbol * s,
                        .variant = ButtonVariant::Ghost,
                        .tooltip = tip,
@@ -600,7 +600,8 @@ void PhotoEditor::buildSave() {
   colors.pressed = {.bg = role(ColorRole::OnAccent, 0.22F), .border = clearColorSpec(), .label = ink};
   colors.disabled = colors.normal;
   const auto part = [&](Button** out, std::optional<std::string> text, std::optional<std::string> glyph, const std::string& tip, float padding, std::function<void()> onClick) {
-    return ui::button({.out = out, .text = std::move(text), .glyph = std::move(glyph), .fontSize = Style::fontSizeBody * s,
+    const auto size = text ? std::optional(Style::fontSizeBody * s) : std::nullopt;
+    return ui::button({.out = out, .text = std::move(text), .glyph = std::move(glyph), .fontSize = size,
                        .glyphSize = Tokens::spaceP12 * s, .customPalette = colors, .tooltip = tip,
                        .minHeight = kCapsuleH * s, .maxHeight = kCapsuleH * s, .paddingV = 0.0F, .paddingH = padding,
                        .radius = kCapsuleH * s / 2.0F, .onClick = std::move(onClick)});
