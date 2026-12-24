@@ -9,6 +9,7 @@
 #include "platform/input_events.h"
 #include "render/animation/motion_service.h"
 #include "render/render_context.h"
+#include "shell/captions/captions_places.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
@@ -20,15 +21,12 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
-#include <sstream>
 #include <utility>
 #include <wayland-client.h>
 
 namespace {
   using Property = DskSurfaceClient::Property;
   using Curve = DskSurfaceClient::Curve;
-
-  constexpr std::string_view kStateOwner = "captions";
 
   CaptionsSize step(CaptionsSize size, int by) {
     const int next = std::clamp(
@@ -169,14 +167,9 @@ void CaptionsPanel::create(const WaylandOutput& output, const Shape& shape) {
   int bottom = static_cast<int>(std::lround(
       (shape.dock ? Tokens::componentCaptionsDockGap : Tokens::componentCaptionsEdge) * shape.scale
   ));
-  if (const auto stored = m_config.stateString(kStateOwner, m_outputName); stored.has_value()) {
-    std::istringstream in(*stored);
-    int x = 0;
-    int y = 0;
-    if (in >> x >> y) {
-      left = x;
-      bottom = y;
-    }
+  if (const auto stored = captions_places::read(storedPlaces(), m_outputName); stored.has_value()) {
+    left = stored->left;
+    bottom = stored->bottom;
   }
   m_left = m_wantLeft = m_shownLeft = std::clamp(left, 0, maxLeft);
   m_bottom = m_wantBottom = m_shownBottom = std::clamp(bottom, 0, maxBottom);
@@ -468,7 +461,14 @@ void CaptionsPanel::moveSynced(void* data, wl_callback* callback, std::uint32_t)
 }
 
 void CaptionsPanel::savePlace() {
-  m_config.setStateString(kStateOwner, m_outputName, std::format("{} {}", m_wantLeft, m_wantBottom));
+  m_config.setStateString(
+      captions_places::kStateOwner, captions_places::kStateKey,
+      captions_places::with(storedPlaces(), m_outputName, {.left = m_wantLeft, .bottom = m_wantBottom})
+  );
+}
+
+std::string CaptionsPanel::storedPlaces() const {
+  return m_config.stateString(captions_places::kStateOwner, captions_places::kStateKey).value_or(std::string());
 }
 
 bool CaptionsPanel::pointer(const PointerEvent& event) {

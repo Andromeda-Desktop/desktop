@@ -79,6 +79,7 @@ private:
   void fade(bool faded);
   void moveTo(int left, int bottom);
   void savePlace();
+  [[nodiscard]] std::string storedPlaces() const;
   static void moveSynced(void* data, wl_callback* callback, std::uint32_t);
 
   CompositorPlatform& m_platform;
