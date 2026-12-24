@@ -94,17 +94,52 @@
       <arg name="delete_data" type="b" direction="in" />
       <arg name="job" type="u" direction="out" />
     </method>
+    <!-- Asks the sources of the installed apps. apps: the keys of Search ("version" is the new one, "" when the
+         catalogue does not know the app) and here (s, the version installed), download (t), wants (as, permissions of
+         Offer that the version here does not have), open (b, it runs, so the new version comes with its next start),
+         kept (b, the user said no to this version), news (as, what changed). shared: how many of the parts that apps
+         share are old, and bytes to download for them. -->
+    <method name="Updates">
+      <arg name="apps" type="aa{sv}" direction="out" />
+      <arg name="shared" type="u" direction="out" />
+      <arg name="shared_download" type="t" direction="out" />
+    </method>
+    <!-- The apps that got another version in the last 30 days, the latest first, whichever program updated them: the
+         keys of Search ("version" is the one here) and before (s, the version before), at (x, unix seconds), news. -->
+    <method name="Updated">
+      <arg name="apps" type="aa{sv}" direction="out" />
+    </method>
+    <!-- Brings the newest version, also one the user said no to before. A system-wide app asks for the password. -->
+    <method name="Update">
+      <arg name="id" type="s" direction="in" />
+      <arg name="job" type="u" direction="out" />
+    </method>
+    <!-- Updates the parts that apps share. -->
+    <method name="UpdateShared">
+      <arg name="job" type="u" direction="out" />
+    </method>
+    <!-- Brings the version before of Updated. The app stays there, also for other update tools (flatpak mask), until
+         its source has a newer version than the one it came from. -->
+    <method name="GoBack">
+      <arg name="id" type="s" direction="in" />
+      <arg name="job" type="u" direction="out" />
+    </method>
+    <!-- Says no to the version that Updates offers, or takes the no back; other update tools leave it alone too. -->
+    <method name="Keep">
+      <arg name="id" type="s" direction="in" />
+      <arg name="keep" type="b" direction="in" />
+    </method>
     <!-- A waiting job leaves the line, the running one stops. -->
     <method name="Cancel">
       <arg name="job" type="u" direction="in" />
     </method>
     <method name="ClearEnded" />
-    <!-- An install or a removal ended: ask Installed again. -->
+    <!-- A job ended: ask Installed again. -->
     <signal name="InstalledChanged" />
     <!-- (state: empty | loading | ready | failed, number of apps, when Flathub's file was fetched in unix seconds,
          reason, message). failed keeps the last good apps. -->
     <property name="CatalogueState" type="(suxss)" access="read" />
-    <!-- Every job in line and the last 20 that ended, oldest first: (number, install | remove, app id, waiting |
+    <!-- Every job in line and the last 20 that ended, oldest first: (number, install | remove | update | back | shared, app id ("" for shared), waiting |
          running | done | failed | cancelled, bytes done, bytes to download, reason, message). -->
     <property name="Jobs" type="a(usssttss)" access="read" />
   </interface>

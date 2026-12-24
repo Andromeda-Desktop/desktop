@@ -68,7 +68,7 @@ def run(*args, env):
 
 
 def make_repository(tmp, env, shots):
-    """The files under tmp/www/repo; returns the public key and the arguments that sign."""
+    """The files under tmp/www/repo; returns the public key, the arguments that sign, and what publishes a version."""
     gpg = tmp / "gpg"
     gpg.mkdir(mode=0o700)
     run("gpg", "--homedir", gpg, "--batch", "--passphrase", "", "--quick-gen-key", "store@test", "ed25519", "sign",
@@ -78,8 +78,9 @@ def make_repository(tmp, env, shots):
     www, repo, sign = tmp / "www", tmp / "www/repo", [f"--gpg-sign={key}", f"--gpg-homedir={gpg}"]
     www.mkdir()
 
-    def export(name, metadata, payload, *flags):
+    def export(name, metadata, payload, *flags, version="1.2"):
         tree = tmp / "build" / name
+        shutil.rmtree(tree, ignore_errors=True)
         files = tree / ("usr" if name == RUNTIME else "files")
         files.mkdir(parents=True)
         (tree / "files").mkdir(exist_ok=True)  # build-export wants it, also for a runtime
@@ -99,16 +100,28 @@ def make_repository(tmp, env, shots):
                 f"<categories><category>Graphics</category><category>2DGraphics</category></categories>"
                 f"<screenshots><screenshot><image>{shots}/shot.png</image></screenshot><screenshot>"
                 f"<image>{shots}/fake.png</image></screenshot></screenshots>"
-                f'<releases><release version="1.2" timestamp="1700000000"/></releases><custom>{verified}</custom>'
+                f'<releases><release version="{version}" timestamp="1700000000"><description><p>News of {version}.</p>'
+                f"</description></release></releases><custom>{verified}</custom>"
                 f"</component></components>".encode()))
         run("flatpak", "build-export", "--disable-sandbox", *flags, *sign, repo, tree, "stable", env=env)
 
-    export(RUNTIME, f"[Runtime]\nname={RUNTIME}\nruntime={RUNTIME}/{ARCH}/stable\n", 100_000, "--runtime")
-    for name, (_, _, context, payload) in APPS.items():
-        export(name, f"[Application]\nname={name}\nruntime={RUNTIME}/{ARCH}/stable\ncommand=true\n{context}", payload)
-    run("flatpak", "build-update-repo", *sign, repo, env=env)
+    def publish(name, version="1.2", more=""):
+        if name == RUNTIME:
+            export(RUNTIME, f"[Runtime]\nname={RUNTIME}\nruntime={RUNTIME}/{ARCH}/stable\n", 100_000, "--runtime")
+            return
+        _, _, context, payload = APPS[name]
+        head = f"[Application]\nname={name}\nruntime={RUNTIME}/{ARCH}/stable\ncommand=true\n"
+        export(name, head + (context or "[Context]\n" * bool(more)) + more, payload, version=version)
+
+    for name in (RUNTIME, *APPS):
+        publish(name)
+
+    def finish():
+        run("flatpak", "build-update-repo", *sign, repo, env=env)
+
+    finish()
     public = subprocess.run(["gpg", "--homedir", gpg, "--export", key], capture_output=True, check=True).stdout
-    return base64.b64encode(public).decode(), sign
+    return base64.b64encode(public).decode(), sign, publish, finish
 
 
 def main():
@@ -120,7 +133,7 @@ def main():
     home = tmp / "home"
     home.mkdir()
     env = dict(os.environ, HOME=str(home), XDG_DATA_HOME=str(home / ".local/share"), XDG_CACHE_HOME=str(home / ".cache"),
-               FLATPAK_USER_DIR=str(home / "flatpak"), FLATPAK_SYSTEM_DIR=str(tmp / "system"), LC_ALL="C.UTF-8",
+               FLATPAK_USER_DIR=str(home / "flatpak"), FLATPAK_SYSTEM_DIR=str(tmp / "system"), XDG_STATE_HOME=str(tmp / "state"), LC_ALL="C.UTF-8",
                FLATPAK_CONFIG_DIR=str(tmp / "etc"), DBUS_SYSTEM_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"],
                no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
     www = tmp / "www"
@@ -133,7 +146,7 @@ def main():
 
     server = serve(0)
     base = f"http://127.0.0.1:{server.server_port}"
-    key, sign = make_repository(tmp, env, base)
+    key, sign, publish, finish = make_repository(tmp, env, base)
     (www / "shot.png").write_bytes(PNG)
     (www / "fake.png").write_text("<html>not a picture</html>")
     (www / "flathub.flatpakrepo").write_text(
@@ -259,6 +272,59 @@ def main():
         again = ended(call("Install", "(s)", "org.test.Paint"), "done")
         check("installing what is there is done at once", again[6] == "")
 
+        # New versions: Paint as before, Photos with a wish for more, the runtime by itself.
+        check("nothing newer, nothing to update", call("Updates") == ([], 0, 0) and call("Updated") == [])
+        time.sleep(1)  # Flatpak looks at the time of the list, in seconds
+        publish("org.test.Paint", "1.3")
+        publish("org.test.Photos", "2.0", "shared=network;\nfilesystems=home;\n")
+        publish(RUNTIME)
+        finish()
+        call("Refresh")
+        until("the new list", lambda: call("AppPage", "(s)", "org.test.Paint")["version"] == "1.3")
+
+        def updates():
+            return {row["id"]: row for row in call("Updates")[0]}
+
+        apps, parts, size = call("Updates")
+        paint, photos = ({row["id"]: row for row in apps}[f"org.test.{n}"] for n in ("Paint", "Photos"))
+        check("every app with a newer version is named", len(apps) == 2 and (paint["here"], paint["version"]) == ("1.2", "1.3")
+              and paint["news"] == ["News of 1.3."] and paint["download"] > 100_000 and not paint["open"])
+        check("an update says what it newly wants", paint["wants"] == [] and photos["wants"] == ["files:home", "network"])
+        check("shared parts are counted by themselves", parts == 1 and size > 50_000)
+        call("Keep", "(sb)", "org.test.Photos", True)
+        check("a version can be kept back", updates()["org.test.Photos"]["kept"] and not updates()["org.test.Paint"]["kept"])
+        run("flatpak", "update", "--user", "-y", "--noninteractive", "org.test.Photos", env=env)
+        check("also from Flatpak itself", installed()["org.test.Photos"][2] == "1.2")
+        done = ended(call("Update", "(s)", "org.test.Paint"), "done")
+        check("an update is counted in full", done[1] == "update" and done[4] == done[5] > 100_000)
+        check("the new version is here", installed()["org.test.Paint"][2] == "1.3" and "org.test.Paint" not in updates())
+        past = call("Updated")
+        check("the version before is remembered", [(a["id"], a["version"], a["before"]) for a in past]
+              == [("org.test.Paint", "1.3", "1.2")] and time.time() - past[0]["at"] < 60)
+        ended(call("GoBack", "(s)", "org.test.Paint"), "done")
+        check("the way back brings it", installed()["org.test.Paint"][2] == "1.2" and call("Updated") == [])
+        check("and it stays there", updates()["org.test.Paint"]["kept"])
+        run("flatpak", "update", "--user", "-y", "--noninteractive", env=env)
+        check("also when Flatpak updates the rest", {i: a[2] for i, a in installed().items()}
+              == {"org.test.Paint": "1.2", "org.test.Photos": "1.2"} and call("Updates")[1] == 0)
+        check("a second way back has nowhere to go", ended(call("GoBack", "(s)", "org.test.Paint"), "failed")[7])
+        time.sleep(1)
+        publish("org.test.Paint", "1.4")
+        publish(RUNTIME)
+        finish()
+        call("Refresh")
+        until("the next list", lambda: call("AppPage", "(s)", "org.test.Paint")["version"] == "1.4")
+        check("the version after the one kept back is offered", not updates()["org.test.Paint"]["kept"])
+        ended(call("UpdateShared"), "done")
+        check("shared parts update by themselves", call("Updates")[1:] == (0, 0) and len(updates()) == 2)
+        ended(call("Update", "(s)", "org.test.Photos"), "done")
+        check("asking for a version kept back brings it", installed()["org.test.Photos"][2] == "2.0")
+        run("flatpak", "mask", "--user", "--remove", f"app/org.test.Paint/{ARCH}/stable", env=env)
+        run("flatpak", "update", "--user", "-y", "--noninteractive", env=env)
+        check("an update by another program can be taken back too", [(a["id"], a["before"]) for a in call("Updated")][0]
+              == ("org.test.Paint", "1.2"))
+        call("Update", "(s)", "org.test.Huge", error="NotInstalled")
+
         server.slow = True
         huge = call("Install", "(s)", "org.test.Huge")
         behind = call("Install", "(s)", "org.test.Broken")
@@ -276,7 +342,10 @@ def main():
         kept = home / ".var/app/org.test.Photos/data"
         for folder in (data, kept):
             folder.mkdir(parents=True)
+        call("Keep", "(sb)", "org.test.Paint", False)
+        run("flatpak", "mask", "--user", "org.test.Paint", env=env)
         ended(call("Remove", "(sb)", "org.test.Paint", True), "done")
+        check("a removed app is not kept back when it comes again", "org.test.Paint" not in run("flatpak", "mask", "--user", env=env))
         runtime = home / f"flatpak/runtime/{RUNTIME}"
         check("a removal takes the app and its files", "org.test.Paint" not in installed() and not data.parent.exists())
         check("a runtime another app uses stays", runtime.exists())

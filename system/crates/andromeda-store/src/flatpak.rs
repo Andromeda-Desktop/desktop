@@ -215,6 +215,12 @@ pub fn overrides() -> Result<PathBuf> {
     Ok(dir.join("overrides"))
 }
 
+/// Where apps are installed: the user's own place first, then the system's.
+pub fn installations() -> Result<Vec<Installation>> {
+    let system = Installation::new_system(Cancellable::NONE).inspect_err(|e| log::warn!("system Flatpak apps: {e}"));
+    Ok([user()?].into_iter().chain(system.ok()).collect())
+}
+
 /// Fetches Flathub's current catalogue; only what changed is downloaded.
 pub fn refresh(cancel: &Cancellable) -> Result<()> {
     let installation = user()?;
@@ -237,9 +243,8 @@ pub type Installed = (String, String, String, String, String, u64);
 /// The apps on this computer, by name. An app installed twice is listed once: the user's copy is the one that starts.
 pub fn installed() -> Result<Vec<Installed>> {
     let mut apps: Vec<Installed> = Vec::new();
-    let system = Installation::new_system(Cancellable::NONE).inspect_err(|e| log::warn!("system Flatpak apps: {e}"));
-    for (scope, installation) in [("user", Some(user()?)), ("system", system.ok())] {
-        let Some(installation) = installation else { continue };
+    for installation in installations()? {
+        let scope = if installation.is_user() { "user" } else { "system" };
         for app in installation.list_installed_refs_by_kind(RefKind::App, Cancellable::NONE)? {
             let id = app.name().unwrap_or_default().to_string();
             if apps.iter().any(|a| a.0 == id) {
@@ -291,7 +296,7 @@ pub fn offer(reference: &str) -> Result<Offer> {
 /// "files:host", "files:home", "files:xdg-download", … with ":ro" for reading only; "network", "devices:all",
 /// "sockets:x11", "bus:session", "bus:system", and "talk:<name>" for a service that can reach out of the sandbox.
 /// What an app has to ask for (camera, a file through the file chooser) is not among them.
-fn permissions(metadata: &KeyFile) -> Vec<String> {
+pub fn permissions(metadata: &KeyFile) -> Vec<String> {
     /// Names that hand a sandboxed app the rest of the session.
     const WIDE: [&str; 3] = ["org.freedesktop.Flatpak", "org.freedesktop.systemd1", "ca.desrt.dconf"];
     let list = |key: &str| -> Vec<String> {
@@ -347,7 +352,7 @@ fn permissions(metadata: &KeyFile) -> Vec<String> {
 }
 
 /// Bytes done and bytes in all.
-type Progress = dyn Fn(u64, u64);
+pub type Progress = dyn Fn(u64, u64);
 
 /// Installs `reference` from Flathub for this user, with the runtime it needs unless the system already has it.
 pub fn install(reference: &str, cancel: &Cancellable, progress: impl Fn(u64, u64) + 'static) -> Result<()> {
@@ -362,11 +367,32 @@ pub fn install(reference: &str, cancel: &Cancellable, progress: impl Fn(u64, u64
     run(&transaction, cancel, Box::new(progress)).map_err(|e| named(&installation, e, cancel))
 }
 
+/// Brings `references` to their newest version, or the one of them to `commit`, with what they need.
+pub fn update(
+    installation: &Installation,
+    references: &[String],
+    commit: Option<&str>,
+    cancel: &Cancellable,
+    progress: Box<Progress>,
+) -> Result<()> {
+    if installation.is_user() {
+        user_flathub(installation)?;
+    }
+    let transaction = Transaction::for_installation(installation, Some(cancel))?;
+    transaction.add_default_dependency_sources();
+    for reference in references {
+        transaction.add_update(reference, &[], commit)?;
+    }
+    run(&transaction, cancel, progress).map_err(|e| named(installation, e, cancel))
+}
+
+pub fn not_installed(id: &str) -> glib::Error {
+    glib::Error::new(libflatpak::Error::NotInstalled, &format!("{id} is not installed"))
+}
+
 /// Removes the app `id` from where it is installed, with the runtimes only it used.
 pub fn remove(id: &str, cancel: &Cancellable) -> Result<()> {
-    let mut installations = vec![user()?];
-    installations.extend(Installation::new_system(Some(cancel)).ok());
-    for installation in installations {
+    for installation in installations()? {
         let Ok(app) = installation.current_installed_app(id, Some(cancel)) else { continue };
         let reference = app.format_ref().context("the app has no name")?;
         let unused = |installation: &Installation| -> Vec<String> {
@@ -387,7 +413,7 @@ pub fn remove(id: &str, cancel: &Cancellable) -> Result<()> {
         }
         return Ok(());
     }
-    Err(libflatpak::glib::Error::new(libflatpak::Error::NotInstalled, &format!("{id} is not installed")).into())
+    Err(not_installed(id).into())
 }
 
 fn remove_all(installation: &Installation, references: &[String], cancel: &Cancellable) -> Result<()> {

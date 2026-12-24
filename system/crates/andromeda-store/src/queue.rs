@@ -12,6 +12,11 @@ pub enum Kind {
     Remove {
         data: bool,
     },
+    Update,
+    /// To the version before.
+    Back,
+    /// The parts that apps share; its app id is empty.
+    Shared,
 }
 
 impl Kind {
@@ -19,6 +24,9 @@ impl Kind {
         match self {
             Self::Install => "install",
             Self::Remove { .. } => "remove",
+            Self::Update => "update",
+            Self::Back => "back",
+            Self::Shared => "shared",
         }
     }
 }
@@ -54,7 +62,7 @@ pub struct Job {
     pub number: u32,
     pub kind: Kind,
     pub app: String,
-    /// What Flatpak installs: "app/<id>/<arch>/<branch>". Empty for a removal.
+    /// What Flatpak installs: "app/<id>/<arch>/<branch>". Empty for every other job.
     pub reference: String,
     pub state: State,
     pub done: u64,

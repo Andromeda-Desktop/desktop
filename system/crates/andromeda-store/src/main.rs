@@ -10,6 +10,7 @@ mod queue;
 mod service;
 mod shelves;
 mod stand_ins;
+mod updates;
 
 use std::path::PathBuf;
 use std::time::Duration;
