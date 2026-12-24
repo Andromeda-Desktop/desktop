@@ -33,7 +33,7 @@ int main() {
 
   // Typed times.
   TEST_CHECK(reads("timer 10", 10min) && reads("Timer 10 Green tea", 10min, "Green tea"));
-  TEST_CHECK(reads("10 min", 10min) && reads("10min", 10min) && reads("10 minutes for tea", 10min, "tea"));
+  TEST_CHECK(reads("10 min", 10min) && reads("10min", 10min) && reads(" 10 minutes ", 10min));
   TEST_CHECK(reads("5 minute timer for the oven", 5min, "the oven") && reads("set a timer for 5 minutes", 5min));
   TEST_CHECK(reads("tea timer 10", 10min, "tea") && reads("timer pasta 12 min", 12min, "pasta"));
   TEST_CHECK(reads("1h 20", 80min) && reads("1h20", 80min) && reads("1h20m", 80min) && reads("1 hour 20 min", 80min));
@@ -44,7 +44,9 @@ int main() {
   TEST_CHECK(countdown::typed("minuteur 10", "Minuteur").has_value() && countdown::typed("timer 10", "Minuteur").has_value());
   // A number, a length, a sum and a time out of range are none.
   for (const auto* none : {"", "10", "5 m", "10 s", "1:30", "2 hours in minutes", "1 h + 20 min", "10 min * 3", "10x", "timer",
-                           "timer tea", "timer 0", "timer 25h", "timer 1:75", "minute 10", "ten min", "10 %"}) {
+                           "timer tea", "timer 0", "timer 25h", "timer 1:75", "minute 10", "ten min", "10 %",
+                           // A name needs the word, or a plain search would offer a timer.
+                           "10 min tea", "10 minutes for tea", "5 min walk", "1 hour photo", "30 sec to mars"}) {
     TEST_CHECK(noTime(none));
   }
   TEST_CHECK(countdown::asksForTimers(" Tim", "timer") && countdown::asksForTimers("timers", "timer"));

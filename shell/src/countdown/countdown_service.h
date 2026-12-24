@@ -25,11 +25,13 @@ public:
     // One round of the alarm sound.
     std::function<void()> ring;
     std::function<countdown::Clock()> clock = countdown::Clock::now;
+    // Something on screen can show a notification.
+    std::function<bool()> canPopUp = [] { return true; };
   };
 
   CountdownService(ConfigService& config, NotificationManager& notifications);
 
-  // Loads the saved timers; one that ended while the shell was away shows at once.
+  // Loads the saved timers; one that ended while the shell was away shows as soon as it can.
   void initialize(Hooks hooks);
   void onSystemResumed() { check(); }
   void registerIpc(IpcService& ipc);
@@ -54,6 +56,8 @@ public:
   void addChangeCallback(std::function<void()> callback) { m_changed.push_back(std::move(callback)); }
 
 private:
+  // One that ended before the shell went away and was not answered shows again, and rings on if it ended just now.
+  void comeBack();
   void check();
   void arm();
   void save();
@@ -74,5 +78,7 @@ private:
   Timer m_next;
   Timer m_ringAgain;
   Timer m_ringEnd;
+  Timer m_popUpWait;
+  int m_popUpTries = 0;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };

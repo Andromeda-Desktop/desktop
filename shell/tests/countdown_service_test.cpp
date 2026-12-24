@@ -4,6 +4,7 @@
 
 #include "config/config_service.h"
 #include "core/deferred_call.h"
+#include "core/timer_manager.h"
 #include "i18n/i18n_service.h"
 #include "launcher/timer_provider.h"
 #include "notification/notification_manager.h"
@@ -16,6 +17,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unistd.h>
 
 using namespace std::chrono_literals;
@@ -31,13 +33,25 @@ namespace {
   // One run of the shell. The clock and the count of rings outlive it.
   struct Shell {
     Shell(countdown::Clock& clock, int& rings) {
-      service.initialize({.ring = [&rings] { ++rings; }, .clock = [&clock] { return clock; }});
+      service.initialize(
+          {.ring = [&rings] { ++rings; }, .clock = [&clock] { return clock; }, .canPopUp = [this] { return island; }}
+      );
+    }
+    // The bar is up and the main loop runs.
+    void showIsland() {
+      island = true;
+      TEST_CHECK(notifications.all().empty());
+      for (int i = 0; i < 100 && notifications.all().empty(); ++i) {
+        std::this_thread::sleep_for(10ms);
+        TimerManager::instance().tick();
+      }
     }
     // The state file is on disk before the next run reads it.
     ~Shell() { TEST_CHECK(waitFileWritten(stateFile())); }
     static std::filesystem::path stateFile() {
       return std::filesystem::path(std::getenv("ANDROMEDA_STATE_HOME")) / "andromeda" / "shell" / "state.toml";
     }
+    bool island = false;
     ConfigService config;
     NotificationManager notifications;
     CountdownService service{config, notifications};
@@ -93,6 +107,18 @@ int main() {
     runDeferred();
     TEST_CHECK(shown.empty() && timers.timers().empty() && !timers.keepsAwake() && shell.notifications.history().empty());
 
+    // A notification rule that cuts its time takes only the pop-up: nobody answered, so it goes on ringing.
+    const auto rice = *timers.start(1min, "Rice");
+    pass(1min);
+    timers.onSystemResumed();
+    TEST_CHECK(shell.notifications.close(shown.front().id, CloseReason::Expired));
+    runDeferred();
+    TEST_CHECK(timers.timers().find(rice)->state == countdown::State::Done && timers.keepsAwake());
+    TEST_CHECK(timers.stop(rice));
+    runDeferred();
+    TEST_CHECK(shell.notifications.history().empty() && !timers.keepsAwake());
+    rings = 2;
+
     // Two at once: answering one leaves the other.
     (void)timers.start(1min, "A");
     (void)timers.start(1min, "B");
@@ -123,19 +149,43 @@ int main() {
     (void)timers.start(30min, "Dough");
   }
 
-  // The shell went away without a word and Bread ended meanwhile: it shows at once, says how late, and plays once.
+  // The shell went away without a word and Bread ended meanwhile: it shows, says how late, and plays once.
   rings = 0;
   pass(9min);
   {
     Shell shell(clock, rings);
     const auto& shown = shell.notifications.all();
+    TEST_CHECK(shell.service.timers().sorted().size() == 2 && rings == 0);
+    shell.showIsland();
     TEST_CHECK(shown.size() == 1 && shown.front().summary == "Bread is done");
     TEST_CHECK(shown.front().body.starts_with("5 minutes, ended at ") && shown.front().body.ends_with(", 4 minutes ago"));
     TEST_CHECK(rings == 1 && shell.service.timers().sorted().size() == 2);
   }
+  // The shell went away in the middle of the ring: it rings on.
+  {
+    int again = 0;
+    countdown::Clock then = clock;
+    {
+      Shell shell(then, again);
+      (void)shell.service.start(1min, "Egg");
+      then.boot += 1min + 5s;
+      then.wall += 1min + 5s;
+      shell.service.onSystemResumed();
+      TEST_CHECK(again == 1);
+    }
+    Shell shell(then, again);
+    shell.showIsland();
+    TEST_CHECK(again == 2 && shell.service.keepsAwake());
+    for (const auto& timer : shell.service.timers().sorted()) {
+      if (timer.name == "Egg") {
+        TEST_CHECK(shell.service.stop(timer.id));
+      }
+    }
+  }
   // Not answered: it comes back again, without a sound. The other one still counts.
   {
     Shell shell(clock, rings);
+    shell.showIsland();
     TEST_CHECK(shell.notifications.all().size() == 1 && rings == 1);
     const auto left = shell.service.timers().sorted();
     TEST_CHECK(left.back().name == "Dough" && countdown::left(left.back(), clock) == 21min);
