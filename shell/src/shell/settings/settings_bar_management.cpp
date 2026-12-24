@@ -74,16 +74,18 @@ namespace settings {
       return static_cast<Flex*>(card->addChild(page_rows::labelRow({}, name, scale)));
     }
 
-    // One bar, many displays: pick which display's settings the page edits instead of listing each override in the
-    // sidebar. Rows a display customises carry a "Monitor" badge; the rest show "Inherited".
-    void addDisplayPicker(Flex& content, SettingsBarManagementContext& ctx) {
-      if (!ctx.searchQuery.empty() || ctx.selectedSection != "bar" || ctx.selectedBar == nullptr) {
-        return;
-      }
+    struct DisplayChoice {
+      std::string label;
+      std::string key; // what selectMonitorOverride takes
+    };
+
+    // One bar or dock, many displays: pick which display's settings the page edits instead of listing each override
+    // in the sidebar. Rows a display customises carry a "Monitor" badge; the rest show "Inherited".
+    void addDisplayPicker(
+        Flex& content, SettingsBarManagementContext& ctx, std::vector<DisplayChoice> overrides,
+        std::string_view selected, std::function<void()> create
+    ) {
       const float scale = ctx.scale;
-      const std::string barName = ctx.selectedBar->name;
-      const std::string_view selected =
-          ctx.selectedMonitorOverride != nullptr ? std::string_view{ctx.selectedMonitorOverride->match} : "";
       auto row = ui::row({
           .align = FlexAlign::Center,
           .gap = Style::spaceSm * scale,
@@ -94,22 +96,49 @@ namespace settings {
           i18n::tr("settings.entities.monitor-override.picker"), Style::fontSizeBody * scale,
           colorSpecFromRole(ColorRole::Label2)
       ));
-      const auto addChoice = [&](std::string label, std::string match) {
-        const bool active = selected == match;
+      overrides.insert(overrides.begin(), {.label = i18n::tr("settings.entities.monitor-override.all-displays")});
+      for (auto& [label, key] : overrides) {
         row->addChild(makeManagementButton(
-            std::move(label), active ? ButtonVariant::Primary : ButtonVariant::Default, scale,
-            [select = ctx.selectMonitorOverride, match]() { select(match); }
+            std::move(label), selected == key ? ButtonVariant::Primary : ButtonVariant::Default, scale,
+            [select = ctx.selectMonitorOverride, key]() { select(key); }
         ));
-      };
-      addChoice(i18n::tr("settings.entities.monitor-override.all-displays"), {});
-      for (const auto& monitorOverride : ctx.selectedBar->monitorOverrides) {
-        addChoice(monitorOverride.match, monitorOverride.match);
       }
       row->addChild(makeManagementButton(
-          i18n::tr("settings.entities.monitor-override.new"), ButtonVariant::Ghost, scale,
-          [create = ctx.createMonitorOverride, barName]() { create(barName); }, "add"
+          i18n::tr("settings.entities.monitor-override.new"), ButtonVariant::Ghost, scale, std::move(create), "add"
       ));
       content.addChild(std::move(row));
+    }
+
+    void addBarDisplayPicker(Flex& content, SettingsBarManagementContext& ctx) {
+      if (!ctx.searchQuery.empty() || ctx.selectedSection != "bar" || ctx.selectedBar == nullptr) {
+        return;
+      }
+      std::vector<DisplayChoice> overrides;
+      for (const auto& override : ctx.selectedBar->monitorOverrides) {
+        overrides.push_back({.label = override.match, .key = override.match});
+      }
+      addDisplayPicker(
+          content, ctx, std::move(overrides),
+          ctx.selectedMonitorOverride != nullptr ? std::string_view{ctx.selectedMonitorOverride->match} : "",
+          [create = ctx.createMonitorOverride, barName = ctx.selectedBar->name] { create(barName); }
+      );
+    }
+
+    void addDockDisplayPicker(Flex& content, SettingsBarManagementContext& ctx) {
+      if (!ctx.searchQuery.empty()
+          || ctx.selectedSection != "desktop-dock"
+          || (!ctx.severalDisplays && ctx.config.dock.monitorOverrides.empty())) {
+        return;
+      }
+      std::vector<DisplayChoice> overrides;
+      for (const auto& override : ctx.config.dock.monitorOverrides) {
+        overrides.push_back({.label = override.match, .key = override.tableName});
+      }
+      addDisplayPicker(
+          content, ctx, std::move(overrides),
+          ctx.selectedDockMonitorOverride != nullptr ? std::string_view{ctx.selectedDockMonitorOverride->tableName} : "",
+          ctx.createDockMonitorOverride
+      );
     }
 
     void addMonitorManagement(Flex& content, SettingsBarManagementContext& ctx) {
@@ -458,7 +487,8 @@ namespace settings {
   } // namespace
 
   void addSettingsBarManagement(Flex& content, SettingsBarManagementContext ctx) {
-    addDisplayPicker(content, ctx);
+    addBarDisplayPicker(content, ctx);
+    addDockDisplayPicker(content, ctx);
     addDockMonitorManagement(content, ctx);
     addMonitorManagement(content, ctx);
     addBarManagement(content, ctx);

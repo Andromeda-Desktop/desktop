@@ -118,9 +118,24 @@ namespace settings {
 
     // Custom scheduling: explicit sunrise/sunset times for night light and theme auto mode.
     appendRow(entries, locationRows, "custom_schedule");
-    // Keep both required times editable before activation so the schedule can be valid when enabled.
+    // A schedule needs both times, so turning it on fills in a missing one.
+    std::get<ToggleSetting>(entries.back().control).groupedCommit = [location = cfg.location](bool on) {
+      std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> writes{
+          {{"location", "custom_schedule"}, on}
+      };
+      if (on && location.sunset.empty()) {
+        writes.push_back({{"location", "sunset"}, std::string("18:30")});
+      }
+      if (on && location.sunrise.empty()) {
+        writes.push_back({{"location", "sunrise"}, std::string("06:30")});
+      }
+      return writes;
+    };
+    const SettingVisibility customScheduleOn = [](const Config& c) { return c.location.customSchedule; };
     appendRow(entries, locationRows, "sunset");
+    entries.back().visibleWhen = customScheduleOn;
     appendRow(entries, locationRows, "sunrise");
+    entries.back().visibleWhen = customScheduleOn;
 
     // Weather: consumes the resolved location.
     auto weatherRows = generateSchemaEntries(noctalia::config::schema::weatherSchema(), cfg.weather, {"weather"});
@@ -197,7 +212,6 @@ namespace settings {
     appendRow(entries, calendarRows, "enabled");
     appendRow(entries, calendarRows, "dedupe_events");
     entries.back().visibleWhen = calendarOn;
-    entries.back().visibleWhen = [](const Config& c) { return c.calendar.enabled && c.calendar.dedupeEvents; };
     // Week numbers are a grid decoration, so they stay available when event syncing is off.
     auto calendarTabRows = generateSchemaEntries(
         noctalia::config::schema::calendarTabRowsSchema(), cfg.controlCenter.calendarTab, {"control_center", "calendar"}
@@ -278,6 +292,7 @@ namespace settings {
       auto& slider = std::get<SliderSetting>(entries.back().control);
       slider.minValue = std::max(slider.minValue, static_cast<double>(cfg.brightness.minimumBrightness));
       slider.value = std::max(slider.value, slider.minValue);
+      entries.back().visibleWhen = [](const Config& c) { return c.brightness.scheduled; };
     }
     auto bluetoothRows =
         generateSchemaEntries(noctalia::config::schema::bluetoothSchema(), cfg.bluetooth, {"bluetooth"});

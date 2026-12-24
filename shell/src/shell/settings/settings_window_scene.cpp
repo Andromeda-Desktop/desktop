@@ -1132,6 +1132,7 @@ void SettingsWindow::rebuildSettingsContent() {
           .deleteMonitorOverride = [this](
                                        std::string barName, std::string match
                                    ) { deleteMonitorOverride(std::move(barName), std::move(match)); },
+          .severalDisplays = availableOutputs().size() > 1,
           .selectMonitorOverride =
               [this](std::string match) {
                 m_selectedMonitorOverride = std::move(match);
@@ -1139,6 +1140,7 @@ void SettingsWindow::rebuildSettingsContent() {
                 requestSceneRebuild();
               },
           .createMonitorOverride = [this](std::string barName) { openMonitorOverrideCreateDialog(std::move(barName)); },
+          .createDockMonitorOverride = [this] { openMonitorOverrideCreateDialog(std::nullopt); },
           .renameDockMonitorOverride = [this](
                                            std::string oldTableName, std::string newMatch
                                        ) { renameDockMonitorOverride(std::move(oldTableName), std::move(newMatch)); },
