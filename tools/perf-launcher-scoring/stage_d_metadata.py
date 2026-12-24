@@ -13,6 +13,9 @@ V1_TREE="63d485dc049112527ed0a89a17e835de024de793"
 V1_META_BLOB="8260025150058e291591239b193f260121ae3c40"
 V1_BUILD_BLOB="175418e15e46a90759ce9a2e8c3f69f7ccaca4be"
 V1_BUILD_SHA="9894763a0f97ebbba49c543db12ee67bc74d16de94fad708617bf0afbcac8e1c"
+V2_HEAD="3bc8631648408356c8d1d6b5d21d0a0cffe14f1a"
+V2_TREE="e7cb8ea18c1d5f6baaf9b50ccbaf5970b99f3846"
+V2_META_BLOB="b776a2aebd225567c0c5bf4f2739196caebe57e0"
 REL="tools/perf-launcher-scoring/"
 NAME="stage_d_metadata.py"
 FILES=(NAME,"stage_d_build.py")
@@ -69,10 +72,16 @@ def scope(c,br,m):
     must(m.one_line(m.git(root,"rev-parse",V1_HEAD+":"+REL+FILES[0]))==V1_META_BLOB and
          m.one_line(m.git(root,"rev-parse",V1_HEAD+":"+REL+FILES[1]))==V1_BUILD_BLOB,
          "original D helper blobs changed")
-    must(m.one_line(m.git(root,"rev-list","--parents","-n","1",head)).split()==[head,V1_HEAD],
-         "not exact direct original D helper child")
-    must(m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",V1_HEAD,head)==
-         b"M\0"+(REL+NAME).encode()+b"\0","correction not exact sole metadata modification")
+    must(m.one_line(m.git(root,"rev-list","--parents","-n","1",V2_HEAD)).split()==[V2_HEAD,V1_HEAD] and
+         m.one_line(m.git(root,"rev-parse",V2_HEAD+"^{tree}"))==V2_TREE and
+         m.one_line(m.git(root,"rev-parse",V2_HEAD+":"+REL+NAME))==V2_META_BLOB,
+         "reviewed D V2 ancestry/blob changed")
+    must(m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",V1_HEAD,V2_HEAD)==
+         b"M\0"+(REL+NAME).encode()+b"\0","V2 correction not sole metadata modification")
+    must(m.one_line(m.git(root,"rev-list","--parents","-n","1",head)).split()==[head,V2_HEAD],
+         "not exact direct reviewed D V2 child")
+    must(m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",V2_HEAD,head)==
+         b"M\0"+(REL+NAME).encode()+b"\0","V3 correction not sole metadata modification")
     must(not m.git(root,"status","--porcelain","--untracked-files=no"),"dirty helper checkout")
     for name,expected in ((c.FILES[0],C_META_SHA),(c.FILES[1],C_BUILD_SHA)):
         p=root/(REL+name);must(p.resolve(strict=True)==p and p.is_file() and br.digest(p)==expected,"reviewed C helper changed")
@@ -255,7 +264,7 @@ def inspect_link(br,md,b,target,line,expected):
         if v in static:
             q=md.buildpath(b,v);must(q.is_relative_to(b) and q==b/v and (v in VENDORS or q.is_file()),"static link input escaped")
             seen.append(v)
-        elif v in ("-Wl,--start-group","-Wl,--end-group","-pthread","-Wl,--gc-sections","-Wl,--as-needed"):
+        elif v in ("-Wl,--start-group","-Wl,--end-group","-pthread","-Wl,--gc-sections","-Wl,--as-needed","-ldl","-lm"):
             flags.append(v)
         elif v.startswith("/usr/lib/") and re.fullmatch(r"/usr/lib/[-A-Za-z0-9_+.]+\.so(?:\.[0-9]+)*",v):
             q=Path(v).resolve(strict=True);st=q.stat()
@@ -266,6 +275,11 @@ def inspect_link(br,md,b,target,line,expected):
         else:raise RuntimeError("unreviewed link argument "+v)
     # Release-only project link flags are explicit in pinned shell/meson.build:49-59.
     must(flags.count("-Wl,--gc-sections")==1 and flags.count("-Wl,--as-needed")<=1,"release project link flags differ")
+    # Run227 exact 48-token link line has one standard dl and math input,
+    # with no custom search directory, sysroot, wrapper or response argument.
+    must(flags.count("-ldl")==flags.count("-lm")==1 and
+         all(a.index("-Wl,--start-group")<a.index(v)<a.index("-Wl,--end-group") for v in ("-ldl","-lm")),
+         "exact standard dl/math link inputs differ")
     must(set(seen)==static and len(seen)==len(static) and flags.count("-Wl,--start-group")==flags.count("-Wl,--end-group")==1 and
          a.index("-Wl,--start-group")<min(a.index(v) for v in seen)<max(a.index(v) for v in seen)<a.index("-Wl,--end-group"),
          "exact static link closure/group differs")
