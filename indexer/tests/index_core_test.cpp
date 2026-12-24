@@ -10,11 +10,13 @@
 #include <sqlite3.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -232,9 +234,88 @@ int main() {
     check(found(db, "letter", "letter-usb.txt") && !found(db, "letter", "letter-data.txt"), "a new drive replaces the old");
     check(homeFile && db.idOf((home / "letter-home.txt").string()) == homeFile, "the home folder's rows stay");
     fs::create_symlink(root / "Documents", root / "top/link");
-    const auto roots = searchRoots(home, root / "top");
+    const auto roots = searchRoots(home, root / "top").kept;
     check(roots.front() == home && std::ranges::count(roots, home) == 1, "home is the first root, once");
     check(std::ranges::none_of(roots, [](const fs::path& p) { return p.filename() == "link"; }), "a link is no root");
+  }
+
+  // The drives of a mount table: which are searched, and which come and go.
+  {
+    const fs::path top = root / "pc";
+    std::ofstream table(root / "mounts");
+    const auto mounted = [&](const char* source, const char* folder, const char* type) {
+      fs::create_directories(top / folder);
+      std::string field = (top / folder).string();
+      for (std::size_t at = 0; (at = field.find(' ', at)) != std::string::npos;) {
+        field.replace(at, 1, "\\040");
+      }
+      table << source << ' ' << field << ' ' << type << " rw 0 0\n";
+    };
+    mounted("/dev/sda2", "", "ext4");
+    mounted("/dev/sdb1", "run/media/ann/My Stick", "vfat");
+    mounted("/dev/sda3", "media/ann/Windows", "fuseblk");
+    mounted("/dev/sdc1", "mnt/data", "ext4");
+    mounted("/dev/sdd1", "media/backup", "ext4");
+    mounted("/dev/sda2", "mnt/snapshots", "btrfs"); // the drive of "/" again
+    mounted("/dev/sda1", "boot", "vfat");
+    mounted("server:/share", "mnt/share", "nfs4");
+    mounted("vault", "run/media/ann/vault", "fuse.gocryptfs");
+    mounted("/dev/loop0", "run/media/ann/image", "iso9660");
+    mounted("/dev/mapper/luks-1c", "run/media/ann/secret", "ext4");
+    table.close();
+    const SearchRoots drives = mountedDrives(top, root / "mounts");
+    const std::vector<fs::path> opened{top / "media/ann/Windows", top / "run/media/ann/My Stick"};
+    const std::vector<fs::path> kept{top / "media/backup", top / "mnt/data"};
+    check(drives.opened == opened, "drives opened from Files, and no vault, disk image or encrypted drive");
+    check(drives.kept == kept, "drives mounted for everyone, and no network share or second mount of a drive");
+  }
+
+  // A second system's partition: its users' files, not its programs.
+  {
+    const fs::path windows = root / "windows";
+    touch(windows / "Windows/System32/driver-win.txt");
+    touch(windows / "Program Files/app/readme-win.txt");
+    touch(windows / "Users/Ann/NTUSER.DAT");
+    touch(windows / "Users/Ann/AppData/Local/cache-win.txt");
+    touch(windows / "Users/Ann/Documents/letter-win.txt");
+    touch(windows / "$RECYCLE.BIN/S-1/deleted-win.txt");
+    const fs::path other = root / "other";
+    touch(other / "etc/fstab");
+    touch(other / "usr/bin/tool-win.txt");
+    touch(other / "home/ann/usr/notes-win.txt");
+    {
+      IndexDb bulk(root / "state/systems.db", true);
+      crawl(bulk, {windows, other});
+      bulk.finishBulk();
+    }
+    const IndexDb db(root / "state/systems.db");
+    check(found(db, "win", "letter-win.txt") && found(db, "win", "notes-win.txt"), "the files of its users are found");
+    check(!found(db, "win", "driver-win.txt") && !found(db, "win", "readme-win.txt") && !found(db, "win", "tool-win.txt"),
+          "its programs are not");
+    check(!found(db, "win", "cache-win.txt") && !found(db, "win", "deleted-win.txt"), "nor program data and deleted files");
+  }
+
+  // The content worker writes while a transaction that began with a read is open: the write in it is not lost.
+  {
+    touch(root / "both/one.txt");
+    {
+      IndexDb bulk(root / "state/both.db", true);
+      crawl(bulk, {root / "both"});
+      bulk.finishBulk();
+    }
+    IndexDb db(root / "state/both.db");
+    const auto folder = db.idOf((root / "both").string());
+    const auto file = db.idOf((root / "both/one.txt").string());
+    check(folder && file, "both rows are there");
+    db.begin();
+    check(db.children(*folder).size() == 1, "the transaction reads");
+    std::thread worker([&] { IndexDb(root / "state/both.db").storeContent(*file, 1, "text"); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    db.add(*folder, "two.txt", 1, 0, EntryType::File);
+    db.commit();
+    worker.join();
+    check(db.idOf((root / "both/two.txt").string()).has_value(), "a write after another connection's is kept");
+    check(db.hasContent((root / "both/one.txt").string()), "and so is the other's");
   }
 
   // The content worker pauses only for a discharging battery under the limit.

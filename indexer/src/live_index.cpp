@@ -1,5 +1,6 @@
 #include "live_index.h"
 
+#include "extract.h"
 #include "folder_reader.h"
 
 #include <sys/inotify.h>
@@ -26,6 +27,11 @@ namespace andromeda::index {
       return static_cast<std::int64_t>(std::time(nullptr)) * 1'000'000'000LL - LiveIndex::kRecentDays * kNanosPerDay;
     }
 
+    std::chrono::steady_clock::time_point deadline(std::chrono::milliseconds budget) {
+      return budget == std::chrono::milliseconds::max() ? std::chrono::steady_clock::time_point::max()
+                                                        : std::chrono::steady_clock::now() + budget;
+    }
+
     std::string join(const std::string& folder, const std::string& name) {
       return folder.ends_with('/') ? folder + name : folder + "/" + name;
     }
@@ -33,9 +39,56 @@ namespace andromeda::index {
 
   LiveIndex::LiveIndex(IndexDb& db, const std::vector<std::filesystem::path>& roots) : m_db(db) {
     for (const std::filesystem::path& root : roots) {
-      struct stat st {};
-      const bool read = stat(root.c_str(), &st) == 0;
-      m_roots.push_back({.path = root.string(), .device = read ? st.st_dev : 0});
+      addRoot(root, false);
+    }
+  }
+
+  void LiveIndex::addRoot(const std::filesystem::path& path, bool opened) {
+    struct stat st {};
+    const bool read = stat(path.c_str(), &st) == 0;
+    m_roots.push_back({.path = path.string(), .device = read ? st.st_dev : 0, .opened = opened});
+  }
+
+  void LiveIndex::setRoots(const SearchRoots& roots) {
+    // The kernel drops the watches of an unmounted drive: an opened drive whose root lost its watch was taken out, and
+    // the one there now may be another.
+    readEvents();
+    m_db.begin();
+    for (const Root& root : m_roots) {
+      const auto id = m_db.idOf(root.path);
+      if (std::ranges::contains(root.opened ? roots.opened : roots.kept, std::filesystem::path(root.path))
+          && (!root.opened || (id && m_watchOf.contains(*id)))) {
+        continue;
+      }
+      const std::string below = join(root.path, "");
+      const auto gone = [&](const std::string& path) { return path == root.path || path.starts_with(below); };
+      std::erase_if(m_dirty, [&](const auto& item) { return gone(item.second.path); });
+      std::erase_if(m_byWatch, [&](const auto& item) {
+        if (!gone(item.second.path)) {
+          return false;
+        }
+        inotify_rm_watch(m_fd, item.first);
+        m_watchOf.erase(item.second.id);
+        return true;
+      });
+      m_db.removeTree(root.path);
+    }
+    m_db.commit();
+    std::vector<std::filesystem::path> all = roots.kept;
+    all.insert(all.end(), roots.opened.begin(), roots.opened.end());
+    m_db.setRoots(all);
+    m_roots.clear();
+    for (const std::filesystem::path& root : roots.kept) {
+      addRoot(root, false);
+    }
+    for (const std::filesystem::path& root : roots.opened) {
+      addRoot(root, true);
+    }
+    for (const Root& root : m_roots) {
+      if (const auto id = m_db.idOf(root.path); id && !m_watchOf.contains(*id)) {
+        watch(*id, root.path);
+        markDirty(*id, root.path);
+      }
     }
   }
 
@@ -68,6 +121,8 @@ namespace andromeda::index {
       });
       if (top) {
         watch(folder.id, folder.path);
+        // Read once: which of its folders are skipped may have changed with this version.
+        markDirty(folder.id, folder.path);
       } else if (folder.mtime >= recentSince()) {
         recent.push_back(std::move(folder));
       }
@@ -80,7 +135,8 @@ namespace andromeda::index {
   }
 
   void LiveIndex::watch(std::int64_t id, const std::string& path) {
-    if (m_byWatch.size() >= kMaxWatches) {
+    if (m_byWatch.size() >= kMaxWatches
+        && std::ranges::none_of(m_roots, [&](const Root& root) { return root.path == path; })) {
       return;
     }
     const int wd = inotify_add_watch(m_fd, path.c_str(), kWatchMask);
@@ -113,7 +169,7 @@ namespace andromeda::index {
         const auto* event = reinterpret_cast<const inotify_event*>(buffer.data() + offset);
         offset += static_cast<ssize_t>(sizeof(inotify_event) + event->len);
         if ((event->mask & IN_Q_OVERFLOW) != 0) {
-          sweep();
+          markChanged();
           continue;
         }
         const auto it = m_byWatch.find(event->wd);
@@ -126,34 +182,44 @@ namespace andromeda::index {
           continue;
         }
         // A folder that moved or vanished is settled by rescanning its parent; its own events name it only.
-        if ((event->mask & (IN_DELETE_SELF | IN_MOVE_SELF)) == 0) {
-          m_dirty[it->second.id] = it->second.path;
+        if ((event->mask & (IN_DELETE_SELF | IN_MOVE_SELF | IN_UNMOUNT)) == 0) {
+          markDirty(it->second.id, it->second.path);
         }
       }
     }
   }
 
-  void LiveIndex::flush() {
+  void LiveIndex::markDirty(std::int64_t id, const std::string& path, bool added) {
+    const Root* root = rootOf(path);
+    m_dirty.try_emplace({root != nullptr && root->opened, id}, Dirty{.path = path, .added = added});
+  }
+
+  bool LiveIndex::flush(std::chrono::milliseconds budget) {
     if (m_dirty.empty()) {
-      return;
+      return true;
     }
-    auto dirty = std::move(m_dirty);
-    m_dirty.clear();
+    const auto until = deadline(budget);
     m_db.begin();
-    for (const auto& [id, path] : dirty) {
-      rescan(id, path);
-    }
+    do {
+      const auto next = m_dirty.extract(m_dirty.begin());
+      rescan(next.key().second, next.mapped());
+    } while (!m_dirty.empty() && std::chrono::steady_clock::now() < until);
     m_db.commit();
+    return m_dirty.empty();
   }
 
   void LiveIndex::sweep() {
+    markChanged();
+    flush();
+  }
+
+  void LiveIndex::markChanged() {
     // An overflow lost events in folders a running sweep already passed: compare every folder again.
     m_sweepFolders = {};
     m_sweep = SweepState::Idle;
     beginSweep();
     while (!sweepSlice(std::chrono::milliseconds::max())) {
     }
-    flush();
   }
 
   void LiveIndex::beginSweep() {
@@ -169,8 +235,7 @@ namespace andromeda::index {
     if (m_sweep == SweepState::Idle) {
       return true;
     }
-    const auto until = budget == std::chrono::milliseconds::max() ? std::chrono::steady_clock::time_point::max()
-                                                                   : std::chrono::steady_clock::now() + budget;
+    const auto until = deadline(budget);
     // The clock is read for each folder: on a busy disk one cold read can take longer than the budget.
     for (bool any = false; m_sweepNext < m_sweepFolders.size(); ++m_sweepNext, any = true) {
       if (any && std::chrono::steady_clock::now() >= until) {
@@ -179,7 +244,7 @@ namespace andromeda::index {
       const Folder& folder = m_sweepFolders[m_sweepNext];
       // A flush between slices may have removed this folder and handed its id to a new row: check it still is ours.
       if (mtimeOf(folder.path) != folder.mtime && m_db.idOf(folder.path) == folder.id) {
-        m_dirty[folder.id] = folder.path;
+        markDirty(folder.id, folder.path);
       }
     }
     m_sweepFolders = {};
@@ -187,9 +252,11 @@ namespace andromeda::index {
     return true;
   }
 
-  void LiveIndex::rescan(std::int64_t id, const std::string& path) {
+  void LiveIndex::rescan(std::int64_t id, const Dirty& folder) {
+    const std::string& path = folder.path;
     const Root* root = rootOf(path);
-    if (root == nullptr) {
+    // Its row may have gone with the folder above it since it was marked.
+    if (root == nullptr || m_db.idOf(path) != id) {
       return;
     }
     const bool isRoot = path == root->path;
@@ -229,10 +296,9 @@ namespace andromeda::index {
         const std::string childPath = join(path, entry.name);
         // Watched before it is read, so no change is lost; an unpacked tree of old folders keeps no watches.
         watch(childId, childPath);
-        rescan(childId, childPath);
-        if (entry.mtime < recentSince()) {
-          unwatch(childId);
-        }
+        markDirty(childId, childPath, true);
+      } else if (root->opened && extractable(entry.name)) {
+        m_db.keepNameOnly(childId);
       }
     }
     for (const auto& [name, child] : known) {
@@ -242,7 +308,11 @@ namespace andromeda::index {
       m_db.removeTree(child.id);
     }
     // The folder's own time is recorded after its rows match the disk, so sweep() sees it as settled.
-    m_db.update(id, mtimeOf(path), 0);
+    const std::int64_t mtime = mtimeOf(path);
+    m_db.update(id, mtime, 0);
+    if (folder.added && mtime < recentSince()) {
+      unwatch(id);
+    }
   }
 
 } // namespace andromeda::index
