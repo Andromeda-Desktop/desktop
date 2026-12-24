@@ -1889,7 +1889,7 @@
     "place-reboot": "Restart",
     "place-at": "At {time}",
     "place-when-done": "When done",
-    "place-after-update": "After the update",
+    "place-after-update": "After update",
     "weather-from": "{condition} from {time}",
     "weather-dry-from": "Dry from {time}",
     "weather-range": "{low}° to {high}°",
