@@ -881,7 +881,7 @@ void Application::initPanelManagerAndPanels() {
         .compositor = [this]() -> const SettingsControl* { return m_liveAppearance.settingsControl(); },
         .failed =
             [this](const std::string& title) {
-              m_toastOverlay.show(i18n::tr("launcher.commands.failed", "name", title));
+              m_toastOverlay.showProblem(i18n::tr("launcher.commands.failed", "name", title));
             },
     }));
     auto settingsProvider = std::make_unique<SettingsProvider>(m_panelManager, m_configService, SettingsProvider::Hooks{
@@ -919,7 +919,7 @@ void Application::initPanelManagerAndPanels() {
             },
         .failed =
             [this](const std::string& title) {
-              m_toastOverlay.show(i18n::tr("launcher.actions.setting-failed", "name", title));
+              m_toastOverlay.showProblem(i18n::tr("launcher.actions.setting-failed", "name", title));
             },
     });
     m_settingsProvider = settingsProvider.get();
@@ -991,7 +991,7 @@ void Application::initPanelManagerAndPanels() {
                 });
               });
               if (!started) {
-                m_toastOverlay.show(i18n::tr("launcher.actions.trash-failed", "name", name));
+                m_toastOverlay.showProblem(i18n::tr("launcher.actions.trash-failed", "name", name));
               }
             },
         .phones =
