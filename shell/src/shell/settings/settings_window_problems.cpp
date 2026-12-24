@@ -8,8 +8,7 @@
 #include <vector>
 
 void SettingsWindow::addProblemsContent(float scale) {
-  if (m_selectedSection != "problems") {
-    m_crashRecords.reset();
+  if (m_buildPart != "problems" || !m_detail.empty()) {
     return;
   }
   if (!m_crashRecords.has_value() && !m_crashRecordsLoading) {

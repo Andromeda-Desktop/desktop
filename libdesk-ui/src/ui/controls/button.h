@@ -53,6 +53,9 @@ public:
     ButtonStateColors pressed;
     ButtonStateColors disabled;
     std::optional<ButtonStateColors> selected;
+    // The row of a list the keyboard stands on; empty: the accent, which a
+    // row's own children don't follow.
+    std::optional<ButtonStateColors> keyboard = std::nullopt;
   };
 
   Button();

@@ -470,6 +470,43 @@ namespace settings {
                                 .color = colorSpecFromRole(ColorRole::Label2)}));
       content.addChild(std::move(note));
     }
+    void addSignInCard(Flex& content, const SettingsPrivacyContext& ctx) {
+      const float scale = ctx.scale;
+      Flex* card = page_rows::addCard(content, scale);
+      const std::string unavailable = i18n::tr("settings.privacy.not-available");
+      std::string face = unavailable;
+      if (ctx.facePresent) {
+        face = ctx.faces.empty()
+            ? i18n::tr("settings.privacy.not-set-up")
+            : countText(ctx.faces.size(), "settings.privacy.faces-one", "settings.privacy.faces-many");
+        if (!ctx.faces.empty() && (!ctx.faceUnlock || ctx.faceOnRequest)) {
+          face += " · " + i18n::tr(ctx.faceUnlock ? "settings.privacy.on-tap" : "common.states.off");
+        }
+      }
+      std::string finger = unavailable;
+      if (ctx.fingerPresent) {
+        finger = ctx.fingers.empty()
+            ? i18n::tr("settings.privacy.not-set-up")
+            : countText(ctx.fingers.size(), "settings.privacy.fingers-one", "settings.privacy.fingers-many");
+        if (!ctx.fingers.empty() && !ctx.fingerprintUnlock) {
+          finger += " · " + i18n::tr("common.states.off");
+        }
+      }
+      if (ctx.password != nullptr) {
+        const std::string passwordTitle = i18n::tr("settings.privacy.password");
+        addLinkRow(*card, "key", passwordTitle, {}, "privacy:" + passwordTitle + "\tpassword", true, ctx);
+      }
+      const std::string faceTitle = i18n::tr("settings.privacy.face-unlock");
+      const std::string fingerTitle = i18n::tr("settings.privacy.fingerprint");
+      addLinkRow(
+          *card, "face-id", faceTitle, std::move(face), "privacy:" + faceTitle + "\tface", ctx.biometricsKnown, ctx
+      );
+      addLinkRow(
+          *card, "fingerprint", fingerTitle, std::move(finger), "privacy:" + fingerTitle + "\tfinger",
+          ctx.biometricsKnown, ctx
+      );
+      addSettingsRowSeparators(*card, scale);
+    }
   } // namespace
 
   void addSettingsPrivacy(Flex& content, const SettingsPrivacyContext& ctx) {
@@ -499,36 +536,10 @@ namespace settings {
       return;
     }
 
-    Flex* card = addSection(content, i18n::tr("settings.privacy.sign-in"), nullptr, scale);
-    const std::string unavailable = i18n::tr("settings.privacy.not-available");
-    std::string face = unavailable;
-    if (ctx.facePresent) {
-      face = ctx.faces.empty() ? i18n::tr("settings.privacy.not-set-up")
-                               : countText(ctx.faces.size(), "settings.privacy.faces-one", "settings.privacy.faces-many");
-      if (!ctx.faces.empty() && (!ctx.faceUnlock || ctx.faceOnRequest)) {
-        face += " · " + i18n::tr(ctx.faceUnlock ? "settings.privacy.on-tap" : "common.states.off");
-      }
+    if (ctx.signIn) {
+      addSignInCard(content, ctx);
+      return;
     }
-    std::string finger = unavailable;
-    if (ctx.fingerPresent) {
-      finger = ctx.fingers.empty()
-                   ? i18n::tr("settings.privacy.not-set-up")
-                   : countText(ctx.fingers.size(), "settings.privacy.fingers-one", "settings.privacy.fingers-many");
-      if (!ctx.fingers.empty() && !ctx.fingerprintUnlock) {
-        finger += " · " + i18n::tr("common.states.off");
-      }
-    }
-    if (ctx.password != nullptr) {
-      const std::string passwordTitle = i18n::tr("settings.privacy.password");
-      addLinkRow(*card, "key", passwordTitle, {}, "privacy:" + passwordTitle + "\tpassword", true, ctx);
-    }
-    const std::string faceTitle = i18n::tr("settings.privacy.face-unlock");
-    const std::string fingerTitle = i18n::tr("settings.privacy.fingerprint");
-    addLinkRow(*card, "face-id", faceTitle, std::move(face), "privacy:" + faceTitle + "\tface", ctx.biometricsKnown,
-               ctx);
-    addLinkRow(*card, "fingerprint", fingerTitle, std::move(finger), "privacy:" + fingerTitle + "\tfinger",
-               ctx.biometricsKnown, ctx);
-    addSettingsRowSeparators(*card, scale);
 
     const bool shortcutsRow = ctx.shortcuts != nullptr && ctx.shortcuts->load == global_shortcuts::Load::Ready;
     const bool trustedRow = ctx.trustedApps != nullptr && ctx.trustedApps->load == TrustedAppsView::Load::Ready;

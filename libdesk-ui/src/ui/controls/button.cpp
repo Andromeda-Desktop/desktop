@@ -712,6 +712,8 @@ void Button::resolveVisualStateColors(Color& targetBg, Color& targetBorder, Colo
     take(m_palette.pressed);
   } else if (isSelected && m_palette.selected.has_value()) {
     take(*m_palette.selected);
+  } else if (keyboardNavFocus && m_palette.keyboard.has_value()) {
+    take(*m_palette.keyboard);
   } else if (keyboardNavFocus) {
     targetBg = resolveColorSpec(colorSpecFromRole(ColorRole::Accent), this);
     targetBorder = resolveColorSpec(clearColorSpec(), this);

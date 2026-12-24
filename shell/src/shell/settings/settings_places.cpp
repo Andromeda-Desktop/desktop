@@ -13,7 +13,7 @@ namespace settings {
 
     constexpr std::string_view kIdPrefix = "place:";
 
-    // Page order is the sidebar's; rows stand in the order their page draws them.
+    // Roughly the first screen's order; rows stand in the order their part draws them.
     constexpr auto kPlaces = std::to_array<SettingsPlace>({
         {"wifi", {}, "wifi wireless wlan internet"},
         {"wifi", "settings.wifi.known", "saved forget password join"},
@@ -110,9 +110,10 @@ namespace settings {
         {"default-apps", "settings.default-apps.music-player", "default audio songs"},
         {"default-apps", "settings.default-apps.pdf-viewer", "default documents"},
         {"privacy", {}, "permissions"},
-        {"privacy", "settings.privacy.password", "change login passcode"},
-        {"privacy", "settings.privacy.face-unlock", "camera login"},
-        {"privacy", "settings.privacy.fingerprint", "login touch id"},
+        {"sign-in", {}, "login security"},
+        {"sign-in", "settings.privacy.password", "change login passcode"},
+        {"sign-in", "settings.privacy.face-unlock", "camera login"},
+        {"sign-in", "settings.privacy.fingerprint", "login touch id"},
         {"privacy", "settings.privacy.app-access",
          "permissions camera location screenshots screen sharing remote control"},
         {"privacy", "settings.privacy.screen-input", "permissions remote record"},
@@ -155,8 +156,8 @@ namespace settings {
         {"users", "settings.users.login-screen", "greeter login manager"},
     });
 
-    int placeRank(const SettingsPlace& place, std::string_view title, std::string_view query) {
-      if (title == query || (place.label.empty() && place.page == query)) {
+    int placeRank(const SettingsPlace& place, std::string_view title, std::string_view page, std::string_view query) {
+      if (title == query || (place.label.empty() && (place.part == query || page == query))) {
         return 0;
       }
       if (title.starts_with(query) || (' ' + std::string(query) + ' ').contains(' ' + std::string(title) + ' ')) {
@@ -171,7 +172,7 @@ namespace settings {
 
   std::string settingsPlaceTitle(const SettingsPlace& place) {
     return i18n::tr(
-        place.label.empty() ? settingsPageLabelKey(*settingsPageFromId(place.page)) : std::string(place.label)
+        place.label.empty() ? settingsPartTitleKey(*settingsPartFromId(place.part)) : std::string(place.label)
     );
   }
 
@@ -184,8 +185,11 @@ namespace settings {
     for (const auto& place : kPlaces) {
       const std::string title = StringUtils::foldForSearch(settingsPlaceTitle(place));
       const std::string page =
-          StringUtils::foldForSearch(i18n::tr(settingsPageLabelKey(*settingsPageFromId(place.page))));
-      const std::string all = title + ' ' + page + ' ' + std::string(place.page) + ' ' + std::string(place.words);
+          StringUtils::foldForSearch(i18n::tr(settingsPageLabelKey(*settingsPageFromId(place.part))));
+      const std::string part =
+          StringUtils::foldForSearch(i18n::tr(settingsPartTitleKey(*settingsPartFromId(place.part))));
+      const std::string all =
+          title + ' ' + part + ' ' + page + ' ' + std::string(place.part) + ' ' + std::string(place.words);
       const bool matches =
           std::ranges::all_of(std::views::split(std::string_view(query), ' '), [&all](const auto& word) {
             return all.contains(std::string_view(word));
@@ -196,7 +200,7 @@ namespace settings {
                          return title.contains(std::string_view(word)) || place.words.contains(std::string_view(word));
                        });
       if (matches && own) {
-        hits.push_back({.place = &place, .rank = placeRank(place, title, query)});
+        hits.push_back({.place = &place, .rank = placeRank(place, title, page, query)});
       }
     }
     std::ranges::stable_sort(hits, {}, &PlaceHit::rank);
@@ -205,7 +209,7 @@ namespace settings {
 
   std::string settingsPlaceId(const SettingsPlace& place) {
     return std::string(kIdPrefix)
-        + std::string(place.page)
+        + std::string(place.part)
         + (place.label.empty() ? "" : "/" + std::string(place.label));
   }
 

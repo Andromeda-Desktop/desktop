@@ -77,7 +77,7 @@ namespace {
 } // namespace
 
 void SettingsWindow::addAutomationContent(float scale) {
-  if (m_selectedSection != "automation" || !m_detail.empty() || m_config == nullptr) {
+  if (m_buildPart != "automation" || !m_detail.empty() || m_config == nullptr) {
     return;
   }
   settings::addSettingsAutomation(
@@ -310,11 +310,7 @@ void SettingsWindow::openHookRuleEditor(std::optional<std::size_t> hookIndex, st
 }
 
 void SettingsWindow::addServicesContent(float scale) {
-  if (m_selectedSection != "services") {
-    m_servicesRequested = false;
-    return;
-  }
-  if (!m_detail.empty() || m_config == nullptr) {
+  if (m_buildPart != "services" || !m_detail.empty() || m_config == nullptr) {
     return;
   }
   if (!m_servicesRequested) {
@@ -327,7 +323,7 @@ void SettingsWindow::addServicesContent(float scale) {
       m_permissions->load(kBackgroundKind, [this](AppPermissions::Grants grants) {
         m_backgroundGrants = std::move(grants);
         m_backgroundLoaded = true;
-        if (isOpen() && m_selectedSection == "services") {
+        if (isOpen() && pageHasPart("services")) {
           requestContentRebuild();
         }
       });

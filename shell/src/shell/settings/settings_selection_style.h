@@ -1,99 +1,109 @@
 #pragma once
 
-#include <cstdint>
-
-#include <algorithm>
-#include <cmath>
-
 #include "ui/controls/button.h"
 #include "ui/palette.h"
 
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+
 namespace settings {
 
-  // Every size of the Settings frame (sidebar, rows, cards, page) in unscaled design units; layout code
+  // Every size of the Settings frame (first screen, rows, cards, page) in unscaled design units; layout code
   // multiplies by the ui scale. A restyle edits this header only.
   namespace metrics {
+    // The first screen: five columns, 40 apart while the window gives them that, then narrower columns without symbols,
+    // then one list (logical px of window width).
+    enum class HomeLayout : std::uint8_t { Columns, NarrowColumns, List };
+    inline constexpr float kHomeColumnsBreak = 1040.0F;
+    inline constexpr float kHomeListBreak = 860.0F;
+    inline constexpr const float& kHomeColumnGap = Tokens::spaceP40;
+    inline constexpr const float& kHomeColumnGapNarrow = Tokens::spaceP24;
+    inline constexpr const float& kHomeMargin = Tokens::spaceP32;
+    inline constexpr float kHomeMaxWidth = 1240.0F;
+    inline constexpr float kHomeListMaxWidth = 560.0F;
+    inline constexpr float kHomeRowHeight = 62.0F;
+    inline constexpr const float& kHomeRowPaddingH = Tokens::spaceP8;
+    inline constexpr const float& kHomeTitleGapAbove = Tokens::spaceP20;
+    inline constexpr const float& kHomeTitleGapBelow = Tokens::spaceP8;
+    // Every page's name beside the page box, while the window has room for both.
     inline constexpr float kSidebarWidth = 240.0F;
-    inline constexpr const float& kSidebarWideWidth = Tokens::componentSidebarWidthWide;
-    inline constexpr float kSidebarPaddingV = 8.0F;
-    inline constexpr float kSidebarPaddingH = 8.0F;
-    inline constexpr float kSidebarGap = 0.0F;
-    inline constexpr float kSidebarGroupGap = 16.0F;
-    inline constexpr float kSidebarRowHeight = 32.0F;
-    inline constexpr float kSidebarRowPaddingH = 8.0F;
-    inline constexpr float kSidebarRowGap = 8.0F;
-    inline constexpr float kSidebarTile = 16.0F; // rulebook 9.7: symbol 16, g 8, labels at 32
-    inline constexpr float kSidebarTileGlyph = 16.0F;
-    inline constexpr float kAccountAvatar = 24.0F;
-    inline constexpr float kNewBarInputWidth = 120.0F;
+    inline constexpr const float& kSidebarGroupGap = Tokens::spaceP12;
+    inline constexpr float kSidebarBreak = 800.0F;
+    // Below this window width a page's search field is only its symbol.
+    inline constexpr float kPageFieldBreak = 560.0F;
+    inline constexpr float kPageTitleBarHeight = 44.0F;
+    // A row of the sidebar, and of a list of places beside its content (the keys on Keyboard).
+    inline constexpr const float& kNavRowHeight = Tokens::sizeRowCompact;
+    inline constexpr const float& kNavRowPaddingH = Tokens::spaceP8;
+    inline constexpr const float& kNavRowGap = Tokens::spaceP8;
     inline constexpr float kSearchFieldHeight = 32.0F;
-    inline constexpr float kSearchFieldWidth = 200.0F;
+    inline constexpr float kSearchFieldWidth = 360.0F;
+    inline constexpr float kPageSearchFieldWidth = 220.0F;
     inline constexpr float kResultTile = 28.0F;
     inline constexpr float kEmptyStateMinHeight = 160.0F;
-    inline constexpr float kTitleBarHeight = 40.0F;
+    inline constexpr const float& kTitleBarHeight = Tokens::sizeRowTwo;
     inline constexpr const float& kPagePadding = Tokens::componentPagePadding;
     inline constexpr float kCardBorderWidth = 0.5F;
     inline constexpr float kCardFillOpacity = 0.4F;
     inline constexpr float kRowSeparatorThickness = 1.0F;
     // A page column follows the window up to kContentMaxWidth, so a row's control stays near its label. A window with
-    // room for two columns shows two; below that, pages that draw pictures or charts (settingsPageIsWide) grow on to
-    // kContentWideMaxWidth.
+    // room for two columns shows two; below that the one column grows on to kContentWideMaxWidth.
     inline constexpr const float& kContentMaxWidth = Tokens::componentPageColumnSettings;
     inline constexpr const float& kContentWideMaxWidth = Tokens::componentPageColumnWide;
     inline constexpr const float& kPageColumnGap = Tokens::spaceP24;
-    // Responsive sidebar (CLAUDE.md "grow then clamp"): full list, an icon rail under kRailBreak, a back-button stack
-    // under kStackBreak (logical px of window width). RailExpanded: the user opened the full list in a rail-wide window.
-    enum class SidebarMode : std::uint8_t { Full, RailExpanded, Rail, Stack };
-    inline constexpr float kRailBreak = 900.0F;
-    inline constexpr float kStackBreak = 600.0F;
-    inline constexpr float kRailWidth = kSidebarTile + 2.0F * kSidebarRowPaddingH + 2.0F * kSidebarPaddingH;
-    [[nodiscard]] inline SidebarMode sidebarModeFor(float windowWidth) {
-      return windowWidth >= kRailBreak ? SidebarMode::Full
-          : windowWidth >= kStackBreak ? SidebarMode::Rail
-                                       : SidebarMode::Stack;
+    [[nodiscard]] inline HomeLayout homeLayoutFor(float windowWidth) {
+      return windowWidth >= kHomeColumnsBreak ? HomeLayout::Columns
+          : windowWidth >= kHomeListBreak     ? HomeLayout::NarrowColumns
+                                              : HomeLayout::List;
     }
-    // The mode after a resize: the user's RailExpanded holds while the width still gives a rail.
-    [[nodiscard]] inline SidebarMode sidebarModeAfterResize(SidebarMode current, float windowWidth) {
-      const SidebarMode widthMode = sidebarModeFor(windowWidth);
-      return current == SidebarMode::RailExpanded && widthMode == SidebarMode::Rail ? current : widthMode;
+    // The first screen's columns together, between the window's margins.
+    [[nodiscard]] inline float homeWidthFor(float windowWidth) {
+      const float room = std::max(0.0F, windowWidth - 2.0F * kHomeMargin);
+      return std::min(room, homeLayoutFor(windowWidth) == HomeLayout::List ? kHomeListMaxWidth : kHomeMaxWidth);
     }
-    [[nodiscard]] inline bool sidebarShowsLabels(SidebarMode mode) {
-      return mode == SidebarMode::Full || mode == SidebarMode::RailExpanded;
+    // A window taller than the first screen gives it air instead of an empty foot: rows first, then the gaps around the
+    // pictures, each up to a limit.
+    struct HomeAir {
+      float row = 0.0F;
+      float gap = 0.0F;
+    };
+    [[nodiscard]] inline HomeAir homeAirFor(float room, float picture, std::size_t rows) {
+      const auto count = static_cast<float>(rows);
+      const float used = kPagePadding * 2.0F
+          + picture
+          + kHomeTitleGapAbove
+          + Tokens::typeTitle2.line
+          + kHomeTitleGapBelow
+          + count * kHomeRowHeight;
+      const float spare = std::max(0.0F, room - used);
+      const float row = std::min(std::floor(spare / count), 20.0F);
+      return {.row = row, .gap = std::min(std::floor((spare - row * count) / 3.0F), Tokens::spaceP16)};
     }
-    // How the window is divided, in logical px: spare width past the page's largest margin lies outside the sidebar and
-    // the page (inset, on each side), so the sidebar always stands beside its page.
+    // The room for a page's cards in its box, in logical px of window width.
+    [[nodiscard]] inline float pageRoomFor(float windowWidth, bool sidebar) {
+      const float beside = sidebar ? kSidebarWidth : Tokens::componentWindowCardGap;
+      return std::max(0.0F, windowWidth - beside - Tokens::componentWindowCardGap - 2.0F * kPagePadding);
+    }
+    // How a page divides that room.
     struct PageLayout {
       bool twoColumns = false;
-      float inset = 0.0F;
-      float sidebar = kSidebarWidth;
-      float sidebarRow = kSidebarRowHeight;
       float page = 0.0F;
       float column = 0.0F;
-      float paneCentre = 0.0F;
       bool operator==(const PageLayout&) const = default;
     };
-    [[nodiscard]] inline PageLayout pageLayoutFor(float windowWidth, float windowHeight, SidebarMode mode, bool widePage) {
+    [[nodiscard]] inline PageLayout pageLayoutFor(float room) {
       const auto onGrid = [](float width) { return std::floor(width / 8.0F) * 8.0F; };
-      const float padding = 2.0F * kPagePadding;
       PageLayout out;
-      out.twoColumns = mode == SidebarMode::Full
-          && windowWidth >= kSidebarWideWidth + padding + 2.0F * Tokens::componentPageColumnPairMin + kPageColumnGap;
-      out.sidebar = out.twoColumns         ? kSidebarWideWidth
-          : sidebarShowsLabels(mode)       ? kSidebarWidth
-          : mode == SidebarMode::Rail      ? kRailWidth
-                                           : 0.0F;
-      const float pane = std::max(0.0F, windowWidth - out.sidebar - padding);
+      out.twoColumns = room >= 2.0F * Tokens::componentPageColumnPairMin + kPageColumnGap;
       if (out.twoColumns) {
-        out.column = onGrid(std::min((pane - kPageColumnGap) * 0.5F, kContentMaxWidth));
+        out.column = onGrid(std::min((room - kPageColumnGap) * 0.5F, kContentMaxWidth));
         out.page = 2.0F * out.column + kPageColumnGap;
-        out.inset = std::max(0.0F, (pane + padding - out.page) * 0.5F - Tokens::componentPageMarginMax);
-        out.sidebarRow = windowHeight >= Tokens::componentSidebarTallFrom ? Tokens::componentSidebarRowTall
-                                                                          : kSidebarRowHeight;
       } else {
-        out.column = onGrid(std::min(pane, widePage ? kContentWideMaxWidth : kContentMaxWidth));
+        out.column = std::min(room, kContentWideMaxWidth);
         out.page = out.column;
       }
-      out.paneCentre = out.inset + out.sidebar + (windowWidth - 2.0F * out.inset - out.sidebar) * 0.5F;
       return out;
     }
     // The layout the current pages were built for; set by the Settings window before a build.
@@ -117,7 +127,7 @@ namespace settings {
     inline constexpr float kPickerRadius = 12.0F;
   } // namespace metrics
 
-  // The one place that decides how a selected item looks in Settings: the open sidebar page, the open bar row and
+  // The one place that decides how a selected item looks in Settings: the open bar row and
   // a search-result highlight. Switching the selection language is a change to this function only.
   struct SelectionStyle {
     ColorSpec rowFill;
@@ -151,8 +161,20 @@ namespace settings {
 
   // True while the Settings window draws as glass; grouped cards then become glass panes.
   inline bool g_glassWindow = false;
+  // True while the page stands in its box: grouped cards are then grey pieces on the box.
+  inline bool g_pageBox = false;
 
   [[nodiscard]] inline FrameColors frameColors() {
+    if (g_pageBox) {
+      return FrameColors{
+          .tileFill = clearColorSpec(),
+          .tileGlyph = colorSpecFromRole(ColorRole::Label2),
+          .cardFill = colorSpecFromRole(ColorRole::Fill1),
+          .cardBorder = clearColorSpec(),
+          .avatarFill = colorSpecFromRole(ColorRole::Accent),
+          .avatarInitial = colorSpecFromRole(ColorRole::OnAccent),
+      };
+    }
     if (g_glassWindow) {
       return FrameColors{
           .tileFill = clearColorSpec(),
@@ -179,6 +201,22 @@ namespace settings {
   [[nodiscard]] inline Button::ButtonPalette selectedRowPalette(const ColorSpec& fill, const ColorSpec& label) {
     const Button::ButtonStateColors state{.bg = fill, .border = clearColorSpec(), .label = label};
     return Button::ButtonPalette{.normal = state, .hover = state, .pressed = state, .disabled = state};
+  }
+
+  // A row that is clear until the keyboard stands on it: then it wears the sidebar's selection.
+  [[nodiscard]] inline Button::ButtonPalette rovingRowPalette() {
+    const auto state = [](const ColorSpec& fill) {
+      return Button::ButtonStateColors{
+          .bg = fill, .border = clearColorSpec(), .label = colorSpecFromRole(ColorRole::Label1)
+      };
+    };
+    return Button::ButtonPalette{
+        .normal = state(clearColorSpec()),
+        .hover = state(colorSpecFromRole(ColorRole::Fill1)),
+        .pressed = state(colorSpecFromRole(ColorRole::Fill2)),
+        .disabled = state(clearColorSpec()),
+        .keyboard = state(selectionStyle().rowFill),
+    };
   }
 
 } // namespace settings

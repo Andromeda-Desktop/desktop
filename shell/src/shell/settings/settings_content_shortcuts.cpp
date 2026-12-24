@@ -352,11 +352,12 @@ namespace settings {
           auto pick = ui::button({
               .contentAlign = ButtonContentAlign::Start,
               .variant = ButtonVariant::Ghost,
-              .customPalette = selected ? std::optional{selectedRowPalette(selectionStyle().rowFill, selectionStyle().rowLabel)}
-                                        : std::nullopt,
-              .minHeight = metrics::kSidebarRowHeight * scale,
-              .paddingH = metrics::kSidebarRowPaddingH * scale,
-              .gap = metrics::kSidebarRowGap * scale,
+              .customPalette = selected
+                  ? std::optional{selectedRowPalette(selectionStyle().rowFill, selectionStyle().rowLabel)}
+                  : std::nullopt,
+              .minHeight = metrics::kNavRowHeight * scale,
+              .paddingH = metrics::kNavRowPaddingH * scale,
+              .gap = metrics::kNavRowGap * scale,
               .radius = Style::scaledRadiusSm(scale),
               .width = formWidth,
               .onClick = [draft, choice, rebuild = ctx.requestRebuild]() {
@@ -436,26 +437,33 @@ namespace settings {
         auto item = ui::button({
             .contentAlign = ButtonContentAlign::Start,
             .variant = ButtonVariant::Ghost,
-            .customPalette = selected ? std::optional{selectedRowPalette(selectionStyle().rowFill, selectionStyle().rowLabel)}
-                                      : std::nullopt,
-            .minHeight = metrics::kSidebarRowHeight * scale,
-            .paddingH = metrics::kSidebarRowPaddingH * scale,
-            .gap = metrics::kSidebarRowGap * scale,
+            .customPalette = selected
+                ? std::optional{selectedRowPalette(selectionStyle().rowFill, selectionStyle().rowLabel)}
+                : std::nullopt,
+            .minHeight = metrics::kNavRowHeight * scale,
+            .paddingH = metrics::kNavRowPaddingH * scale,
+            .gap = metrics::kNavRowGap * scale,
             .radius = Style::scaledRadiusSm(scale),
             .width = kRailWidth * scale,
-            .onClick = [draft, id = std::string(category), cancel = ctx.cancelRecording, rebuild = ctx.requestRebuild]() {
+            .onClick = [draft, id = std::string(category), cancel = ctx.cancelRecording,
+                        rebuild = ctx.requestRebuild]() {
               cancel();
               *draft = ShortcutDraft{.category = id};
               rebuild();
             },
         });
-        item->addChild(ui::row(
-            {.align = FlexAlign::Center, .width = (kRailWidth - metrics::kSidebarRowPaddingH - metrics::kSidebarRowPaddingH) * scale},
-            makeLabel(i18n::tr("settings.shortcuts.groups." + std::string(category)), Style::fontSizeBody * scale,
-                      colorSpecFromRole(ColorRole::Label1)),
-            ui::spacer(),
-            makeLabel(std::to_string(count), Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label3))
-        ));
+        item->addChild(
+            ui::row(
+                {.align = FlexAlign::Center,
+                 .width = (kRailWidth - metrics::kNavRowPaddingH - metrics::kNavRowPaddingH) * scale},
+                makeLabel(
+                    i18n::tr("settings.shortcuts.groups." + std::string(category)), Style::fontSizeBody * scale,
+                    colorSpecFromRole(ColorRole::Label1)
+                ),
+                ui::spacer(),
+                makeLabel(std::to_string(count), Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label3))
+            )
+        );
         rail->addChild(std::move(item));
       }
       return rail;

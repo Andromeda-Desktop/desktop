@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Settings navigation after the regrouping (gaps 3.1-3.3, 3.7). Fails when:
+# Settings navigation: 22 pages made of parts. Fails when:
 #   - a config path is shown on two pages,
 #   - an entry lands in a section the sidebar never shows,
 #   - `settings-open <page>` (or `bar:<name>`) does not switch pages while Settings is already open (two pages
 #     paint identically),
-#   - an old section id (templates, osd, andromeda) no longer opens the page that absorbed it.
+#   - an old page or section id (mouse, printers, templates, osd) no longer opens the page that absorbed it.
 # Pages merged by the sidebar keep their old ids as aliases.
 # Writes the registry listing and one screenshot per page to $OUT (default ./artifacts/settings-navigation).
 set -euo pipefail
@@ -24,8 +24,8 @@ dupes=$(uniq -d "$OUT/paths.txt")
 sections=(appearance wallpaper text-scale motion dock panels launcher control-center notifications desktop overview
   windows services power security location calendar screenshot system shell hooks devices date-time layout window-style)
 # Sidebar pages that need no system service; each must paint differently.
-pages=(appearance wallpaper notifications desktop-dock launcher windows keyboard power privacy
-  screenshot services automation about wifi sound)
+pages=(appearance wallpaper desktop-dock lock-screen notifications launcher windows apps-tools power sound
+  keyboard-mouse wifi network phone-printers users-password privacy date-language updates-about)
 for section in $(cut -f1 "$OUT/registry.txt" | sort -u); do
   [[ $section == bar ]] && continue
   [[ " ${sections[*]} " == *" $section "* ]] || { echo "FAIL: entries in unlisted section $section" >&2; exit 1; }
@@ -35,14 +35,14 @@ done
 mkdir -p "$RUNTIME/home/.local/state/andromeda/shell"
 printf '[theme]\npure_black_dark = true\n' > "$RUNTIME/home/.local/state/andromeda/shell/settings.toml"
 
-aliases="templates:appearance osd:notifications andromeda:windows dock:desktop-dock panels:bar control-center:bar keybinds:keyboard security:privacy system:about hooks:automation"
+aliases="templates:appearance osd:notifications andromeda:windows dock:desktop-dock panels:bar control-center:bar keybinds:keyboard-mouse security:privacy system:updates-about hooks:apps-tools mouse:keyboard-mouse printers:phone-printers sign-in:users-password language:date-language"
 
 with_noctalia '
   shot() { "$NOCTALIA" msg settings-open "$1" > /dev/null; sleep 1.5; grim -g "0,40 1280x600" "$OUT/$2.png"; }  # real time: repaint; between the bar, whose clock ticks, and the dock, whose state varies
   shot wifi warmup  # the first page opened has no back history, so its back button paints differently
   for page in '"${pages[*]}"'; do shot "$page" "$page"; done
   shot bar:default bar
-  # The sidebar scrolls to the open page, so a page and its alias are both opened from Wi-Fi.
+  # The sidebar scrolls to the open page where it is cut, so a page and its alias are both opened from Wi-Fi.
   from_wifi() { "$NOCTALIA" msg settings-open wifi > /dev/null; sleep 0.5; shot "$@"; }
   for pair in '"$aliases"'; do
     target=${pair##*:}
@@ -61,8 +61,8 @@ repeated=$(for page in "${pages[@]}" bar; do md5sum < "$OUT/$page.png"; done | s
 [[ -s $OUT/search-hit.png && -s $OUT/search-none.png ]] || { echo "FAIL: no search screenshots" >&2; exit 1; }
 cmp -s "$OUT/search-hit.png" "$OUT/search-none.png" && { echo "FAIL: search for an existing setting found nothing" >&2; exit 1; }
 cmp -s "$OUT/search-hit.png" "$OUT/bar.png" && { echo "FAIL: search did not leave the page" >&2; exit 1; }
-# An alias may open its page scrolled to the absorbed section: compare the sidebar column (screen x 160..450), not the page.
-sidebar() { magick "$OUT/$1.png" -crop 290x600+160+0 +repage ppm:- | md5sum; }
+# An alias may open its page scrolled to the absorbed section: compare the sidebar column (240 wide), not the page.
+sidebar() { magick "$OUT/$1.png" -crop 232x600+160+0 +repage ppm:- | md5sum; }
 for pair in $aliases; do
   [[ $(sidebar "alias-${pair%%:*}") == $(sidebar "target-${pair##*:}") ]] \
     || { echo "FAIL: settings-open ${pair%%:*} did not open ${pair##*:}" >&2; exit 1; }

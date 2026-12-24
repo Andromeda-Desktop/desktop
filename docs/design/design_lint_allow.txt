@@ -111,3 +111,9 @@ S1 | shell/src/shell/live_activity/live_activity_island.cpp | kLaneArtRadius = |
 D1 | shell/src/shell/lockscreen/lock_surface.cpp | kLockTransitionDurationMs | the lock screen's shader transition runs for a fixed duration (animateTimer)
 S1 | shell/src/shell/settings/settings_content_wallpaper.cpp | kMinTileWidth = | Wallpaper page picture tiles: six across the 640 page
 S1 | shell/src/shell/settings/settings_control_factory.cpp | kMinPictureWidth = | picture tiles narrow to 92 before they wrap, so three stay side by side in a small window
+S1 | shell/src/shell/settings/settings_selection_style.h | kSidebarWidth = | Settings sidebar 240 (rulebook 9.2 sidebar)
+S1 | shell/src/shell/settings/settings_selection_style.h | kPageTitleBarHeight = | Settings page row in its box: sizeControlM plus 4 above and below, as the Store's
+S1 | shell/src/shell/settings/settings_selection_style.h | kPageSearchFieldWidth = | Settings search field beside a page's way back: fits "Search settings…" and its key
+S1 | shell/src/shell/settings/settings_content_dock.cpp | kStripHeight = | Dock page strip: the largest dock it draws (60) plus its padding and some wallpaper
+S1 | shell/src/shell/settings/settings_pieces.h | kChoiceWidth = | Settings choice picture 80 x 50: four stand side by side in half a page
+S1 | shell/src/shell/settings/settings_pieces.h | kChoiceHeight = | Settings choice picture 80 x 50, the shape of a screen

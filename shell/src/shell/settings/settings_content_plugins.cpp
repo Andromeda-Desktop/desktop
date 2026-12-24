@@ -383,7 +383,7 @@ namespace settings {
   }
 
   void addSettingsPlugins(Flex& content, SettingsPluginsContext ctx) {
-    if (ctx.selectedSection != "plugins") {
+    if (ctx.part != "plugins") {
       return;
     }
     using namespace page_rows;

@@ -109,6 +109,7 @@ namespace settings {
   class SettingsDialogPresenter;
   struct SettingsContentContext;
   struct SettingsPage;
+  struct SettingsPart;
 } // namespace settings
 
 // Standalone xdg-toplevel settings UI (same binary as the shell; shares RenderContext).
@@ -196,6 +197,8 @@ public:
     m_networkProvider = std::move(network);
     m_bluetoothProvider = std::move(bluetooth);
   }
+  // Wallpaper, focus or anything else the first screen names changed.
+  void onHomeValuesChanged();
   // Rebuilds an open Wi-Fi, Bluetooth or Network page; skipped while a password field is open.
   void onConnectivityChanged();
   void setAudioProvider(std::function<PipeWireService*()> audio) { m_audioProvider = std::move(audio); }
@@ -277,19 +280,45 @@ private:
   void prepareFrame(bool needsUpdate, bool needsLayout);
   void buildScene(std::uint32_t width, std::uint32_t height);
   void rebuildSettingsContent();
+  // Lets go of what only a part of another page needs: services, watches, half-typed passwords.
+  void releaseHiddenParts();
+  [[nodiscard]] bool pageHasPart(std::string_view part) const;
+  [[nodiscard]] bool partVisible(const settings::SettingsPart& part) const;
   [[nodiscard]] std::vector<settings::SelectOption> availableOutputs() const;
   void refreshSettingsRegistry(const Config& cfg);
   void syncSelectedBarState(const Config& cfg, const std::vector<std::string>& availableBars);
   [[nodiscard]] std::unique_ptr<Flex> buildSearchField(float scale);
-  [[nodiscard]] std::unique_ptr<Flex> buildHeaderRow(
-      float scale, const std::string& resetPageScope, std::vector<std::vector<std::string>> resetPagePaths
-  );
+  [[nodiscard]] std::unique_ptr<Flex> buildHeaderRow(float scale);
   [[nodiscard]] std::unique_ptr<Flex> buildStatusRow(float scale);
-  [[nodiscard]] std::unique_ptr<Flex> buildBody(
-      float scale, const Config& cfg, const std::vector<const settings::SettingsPage*>& pages,
-      const std::vector<std::string>& availableBars, const std::string& resetPageScope,
-      std::vector<std::vector<std::string>> resetPagePaths
-  );
+  [[nodiscard]] std::unique_ptr<Flex> buildBody(float scale);
+  // The first screen: every page with what it is set to now.
+  void addHomeContent(float scale);
+  [[nodiscard]] std::string homeValue(std::string_view page) const;
+  // The value the row at `path` shows, as text.
+  [[nodiscard]] std::string shownSetting(const std::vector<std::string>& path) const;
+  // The page stands in its box: neither the first screen nor a search started there.
+  [[nodiscard]] bool pageInBox() const;
+  [[nodiscard]] bool sidebarShown() const;
+  [[nodiscard]] std::string pageBadge(const settings::SettingsPage& page) const;
+  void scrollSidebarTo(const Node* node);
+  void addPageTitle(float scale);
+  void addDockContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
+  // The heading of a part on a page with several.
+  void addPartHeading(const settings::SettingsPart& part, float scale);
+  // The open page's name, or its detail's.
+  [[nodiscard]] std::string pageTitle() const;
+  [[nodiscard]] std::string resetPageScope() const;
+  // The page's last row: puts its settings back, after a second press.
+  void addResetPageRow(float scale);
+  [[nodiscard]] bool changedInThisWindow() const;
+  // From search to the page, from a detail to its page, from a page to the first screen.
+  void goBack();
+  // Shows the search field with the keyboard in it.
+  void openSearch(std::string text);
+  // Left and right between the columns of the first screen; false when none has the keyboard.
+  bool moveBetweenColumns(std::uint32_t sym);
+  void openNeighbourPage(int delta);
+  void scrollNodeToView(const Node& node);
   [[nodiscard]] std::vector<settings::SelectOption> batteryDeviceOptions() const;
   // Bindable IPC commands, for the bar widget gesture action picker.
   [[nodiscard]] std::vector<settings::GestureActionOption> gestureActionCatalog() const;
@@ -309,7 +338,7 @@ private:
       std::string page, std::string bar = {}, std::string highlight = {}, std::string monitor = {}
   );
   void navigateHistory(int delta);
-  // From a sub-page to the page it belongs to; false on a page of the sidebar.
+  // From a detail to its page; false on a page itself.
   bool navigateUp();
   void keepNavScroll();
   void openSearchResult(const settings::SettingEntry& entry);
@@ -393,9 +422,6 @@ private:
   void maybeOpenPendingEditor();
   void applyPendingContentScrollTarget(float margin);
   void scrollFocusedAreaIntoView(class InputArea* area);
-  void scrollSidebarNodeIntoView(const Node* node);
-  // The open page's row is on screen, as of the last layout.
-  [[nodiscard]] bool sidebarSelectionInView() const;
   void clearStatusMessage();
   void clearTransientSettingsState();
   void finishSettingsWrite(
@@ -499,20 +525,33 @@ private:
   std::unique_ptr<Node> m_sceneRoot;
   Flex* m_mainContainer = nullptr; // Outer Flex inside m_sceneRoot, sized to the window
   Box* m_panelBackground = nullptr;
-  // Settings window glass (CLAUDE.md): the sidebar shows the glass background; header and content stay solid.
-  bool m_glassSidebar = false;
+  // Settings window glass (CLAUDE.md): the whole window shows the glass background.
+  bool m_glassWindow = false;
   void applyBackgroundFill(Box& box) const;
-  Node* m_sidebarNode = nullptr;
-  const Node* m_sidebarSelected = nullptr;
-  // The page the sidebar last scrolled to; a rebuild of the same page keeps the user's own scroll position.
-  std::string m_sidebarScrolledPage;
   // Last blur region sent; nullopt = none.
-  std::optional<InputRect> m_sidebarBlurSent;
-  void syncSidebarBlur();
+  std::optional<InputRect> m_blurSent;
+  void syncBlur();
+  // The pages this computer has, in the order of the first screen.
+  std::vector<const settings::SettingsPage*> m_pages;
+  settings::metrics::HomeLayout m_homeLayout = settings::metrics::HomeLayout::Columns;
+  std::vector<RovingListNavHost*> m_homeColumns;
+  // The part of the page that is being drawn; empty between builds.
+  std::string_view m_buildPart;
+  // The sidebar's own button hides it for as long as the window is open.
+  bool m_sidebarHidden = false;
+  bool m_sidebarBuilt = false;
+  ScrollViewState m_sidebarScrollState;
+  ScrollView* m_sidebarScroll = nullptr;
+  const Node* m_sidebarSelected = nullptr;
+  // The registry's sections that this computer has.
+  std::vector<settings::SettingsSection> m_sections;
+  // What the last scene showed, so that only the way between the first screen and a page fades.
+  bool m_sceneWasHome = true;
+  // The search button was pressed: the field stays in the header until the way back.
+  bool m_searchOpen = false;
+  std::int64_t m_openedAt = 0; // seconds since the epoch
   Node* m_headerRow = nullptr;
   Button* m_actionsMenuButton = nullptr;
-  // The sidebar beside the page; its side padding keeps both together in a very wide window.
-  Flex* m_bodyRow = nullptr;
   settings::PageColumnsState m_pageColumns;
   settings::PageColumns* m_contentContainer = nullptr;
   // Puts metrics::livePageLayout() on the scene.
@@ -521,8 +560,6 @@ private:
   Flex* m_pageFooter = nullptr;
   Flex* m_groupJumpRow = nullptr;
   ScrollView* m_contentScrollView = nullptr;
-  ScrollView* m_sidebarScrollView = nullptr;
-  RovingListNavHost* m_sidebarNav = nullptr;
   std::unique_ptr<ContextMenuPopup> m_actionsMenuPopup;
   std::unique_ptr<settings::WidgetAddPopup> m_widgetAddPopup;
   std::unique_ptr<settings::ConfigExportDialogModal> m_configExportDialogModal;
@@ -541,7 +578,6 @@ private:
 
   std::uint32_t m_lastSceneWidth = 0;
   std::uint32_t m_lastSceneHeight = 0;
-  ScrollViewState m_sidebarScrollState;
   ScrollViewState m_contentScrollState;
   std::vector<settings::SettingEntry> m_settingsRegistry;
   // The rows without any change, while Your Changes shows them.
@@ -713,6 +749,7 @@ private:
   [[nodiscard]] std::unique_ptr<Node> appIcon(const DesktopEntry& entry, float size);
   // Leaving the page or closing the window: a running enroll releases the camera or reader, typed passwords go.
   void leavePrivacy();
+  void leaveSignIn();
   // Ends the Global Shortcuts page's edit and the compositor chord capture behind it.
   void leaveGlobalShortcuts();
   void ensureEnrollment();
@@ -734,11 +771,6 @@ private:
   bool m_pendingEncryptedStorageReset = false;
   std::function<void()> m_openDesktopWidgetEditor;
   std::function<void()> m_openLockscreenWidgetEditor;
-  bool m_sidebarMoreExpanded = false;
-  settings::metrics::SidebarMode m_sidebarMode = settings::metrics::SidebarMode::Full;
-  // Stack mode shows the page list or one page; a page pick shows the page, the back button the list.
-  bool m_stackShowsPage = false;
-  [[nodiscard]] bool stackShowsPage() const noexcept { return m_stackShowsPage || !m_searchQuery.empty(); }
   std::function<void()> m_openWallpaperPanel;
   std::function<void()> m_syncGreeterAppearance;
   std::function<std::string()> m_wallpaperAccent;

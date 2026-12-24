@@ -106,8 +106,9 @@ namespace settings {
     }
 
     std::string placeCaption(const SettingsPlace& place) {
-      const auto& page = *settingsPageFromId(place.page);
-      return i18n::tr(place.label.empty() ? settingsPageGroupLabelKey(page.group) : settingsPageLabelKey(page));
+      const auto& page = *settingsPageFromId(place.part);
+      const bool wholePage = place.label.empty() && place.part == page.id;
+      return i18n::tr(wholePage ? settingsPageGroupLabelKey(page.group) : settingsPageLabelKey(page));
     }
 
   } // namespace
@@ -166,7 +167,7 @@ namespace settings {
         body = addSettingsGroupCard(content, {}, scale);
       }
       if (const auto* place = std::get_if<PlaceHit>(&result)) {
-        const auto& page = *settingsPageFromId(place->place->page);
+        const auto& page = *settingsPageFromId(place->place->part);
         addResultRow(
             *body, page.glyph, settingsPlaceTitle(*place->place), placeCaption(*place->place), nullptr, scale,
             [open = ctx.openPlace, target = place->place] { open(*target); }

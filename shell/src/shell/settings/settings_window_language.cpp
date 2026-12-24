@@ -5,9 +5,7 @@
 #include "shell/settings/settings_window.h"
 
 void SettingsWindow::addLanguageContent(float scale) {
-  if (m_selectedSection != "language") {
-    m_localeService.reset();
-    m_xkbCatalog.reset();
+  if (m_buildPart != "language") {
     return;
   }
   if (m_localeService == nullptr && m_systemBus != nullptr) {
@@ -22,7 +20,7 @@ void SettingsWindow::addLanguageContent(float scale) {
         std::weak_ptr<void>(m_aliveGuard), [] { return settings::loadLocaleNames(); },
         [this](std::vector<std::pair<std::string, std::string>> names) {
           m_localeNames = std::move(names);
-          if (isOpen() && m_selectedSection == "language") {
+          if (isOpen() && pageHasPart("language")) {
             requestContentRebuild();
           }
         }

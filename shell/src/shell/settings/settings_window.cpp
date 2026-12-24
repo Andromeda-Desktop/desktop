@@ -1,57 +1,56 @@
 #include "shell/settings/settings_window.h"
-#include "shell/settings/printers_model.h"
 
 #include "auth/biometric_enrollment.h"
-#include "system/app_permissions.h"
-
-#include "shell/settings/font_family_catalog.h"
-#include "shell/settings/keybind_recorder.h"
-#include "shell/settings/settings_alert.h"
-
-#include "shell/settings/settings_pages.h"
-#include "shell/settings/settings_places.h"
-#include "shell/settings/settings_selection_style.h"
-
 #include "calendar/calendar_service.h"
 #include "compositors/compositor_platform.h"
+#include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "core/deferred_call.h"
-#include "core/shared_worker.h"
 #include "core/files/file_watcher.h"
 #include "core/input/key_modifiers.h"
 #include "core/input/key_symbols.h"
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
 #include "core/scoped_timer.h"
+#include "core/shared_worker.h"
 #include "core/ui_phase.h"
 #include "i18n/i18n.h"
+#include "keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h"
 #include "net/url_open.h"
 #include "render/core/async_texture_cache.h"
 #include "render/render_context.h"
 #include "scripting/plugin_registry.h"
+#include "shell/settings/font_family_catalog.h"
+#include "shell/settings/keybind_recorder.h"
+#include "shell/settings/printers_model.h"
+#include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_content_plugins.h"
 #include "shell/settings/settings_dialog_presenter.h"
+#include "shell/settings/settings_pages.h"
+#include "shell/settings/settings_places.h"
+#include "shell/settings/settings_selection_style.h"
 #include "shell/tooltip/tooltip_manager.h"
+#include "system/app_permissions.h"
 #include "system/dependency_service.h"
-#include "ui/dialogs/file_dialog.h"
 #include "ui/controls/box.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/input.h"
 #include "ui/controls/label.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/select_dropdown_popup.h"
+#include "ui/dialogs/file_dialog.h"
 #include "ui/palette.h"
 #include "ui/split_pane_focus.h"
 #include "ui/style.h"
 #include "util/clamp.h"
+#include "util/string_utils.h"
 #include "wayland/toplevel_surface.h"
-#include "compositors/shell_wayland_connection.h"
 
 #include <algorithm>
-#include <cstdlib>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <linux/input-event-codes.h>
 #include <numbers>
 #include <optional>
@@ -61,8 +60,6 @@
 #include <utility>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
-#include "keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h"
-
 namespace {
 
   constexpr Logger kLog("settings");
@@ -71,9 +68,10 @@ namespace {
   // the other follows phi. The fixed size is only used when output geometry is unknown.
   constexpr float kWindowOutputFraction = 0.66F;
   constexpr float kGoldenRatio = std::numbers::phi_v<float>;
-  constexpr float kWindowWidth = 1280.0F;
-  constexpr float kWindowHeight = 600.0F;
-  // Narrow windows collapse the sidebar to a rail, then to a back-button stack (settings_selection_style.h).
+  // The first screen shows whole at this size (metrics::HomeLayout has the narrower layouts).
+  constexpr float kWindowWidth = 1152.0F;
+  constexpr float kWindowHeight = 744.0F;
+  constexpr float kWindowRoom = 0.92F; // of the output
   constexpr float kWindowMinWidth = 360.0F;
   constexpr float kWindowMinHeight = 500.0F;
 
@@ -446,15 +444,28 @@ bool SettingsWindow::hasPendingInteraction() const {
   const bool creatingUser = m_detail.starts_with("users:")
       && (!m_newUser.fullName.empty() || !m_newUser.login.empty() || !m_newUser.password.empty()
           || !m_newUser.verify.empty() || m_newUser.admin);
-  return m_displayConfirmSecondsLeft > 0 || hasPendingDisplayEdits()
+  return m_displayConfirmSecondsLeft > 0
+      || hasPendingDisplayEdits()
       || (m_outputManagement != nullptr && m_outputManagement->busy())
-      || m_wifiJoin.isOpen() || m_modalHost.isOpen() || m_passwordDraft.busy
-      || !m_passwordDraft.current.empty() || !m_passwordDraft.next.empty() || !m_passwordDraft.verify.empty()
-      || creatingUser || m_newUser.busy || m_userDeleteBusy || (m_detail.starts_with("user:") && m_renaming)
-      || !m_renamingWidgetName.empty() || !m_creatingBarName.empty() || !m_renamingBarName.empty()
-      || !m_renamingMonitorOverrideBarName.empty() || !m_renamingDockMonitorOverride.empty() || !m_pendingGestureKey.empty()
-      || (settings::selectedPageShows(m_selectedSection, "shortcuts") && m_shortcutDraft.adding)
-      || !m_recordingShortcutRow.empty() || m_pendingEncryptedStorageReset
+      || m_wifiJoin.isOpen()
+      || m_modalHost.isOpen()
+      || m_passwordDraft.busy
+      || !m_passwordDraft.current.empty()
+      || !m_passwordDraft.next.empty()
+      || !m_passwordDraft.verify.empty()
+      || creatingUser
+      || m_newUser.busy
+      || m_userDeleteBusy
+      || (m_detail.starts_with("user:") && m_renaming)
+      || !m_renamingWidgetName.empty()
+      || !m_creatingBarName.empty()
+      || !m_renamingBarName.empty()
+      || !m_renamingMonitorOverrideBarName.empty()
+      || !m_renamingDockMonitorOverride.empty()
+      || !m_pendingGestureKey.empty()
+      || (pageHasPart("keyboard") && m_shortcutDraft.adding)
+      || !m_recordingShortcutRow.empty()
+      || m_pendingEncryptedStorageReset
       || (m_actionsMenuPopup != nullptr && m_actionsMenuPopup->isOpen())
       || (m_selectPopup != nullptr && m_selectPopup->isSelectDropdownOpen())
       || (m_widgetAddPopup != nullptr && m_widgetAddPopup->isOpen())
@@ -511,18 +522,16 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
     bar = context.substr(4);
   } else if (context.starts_with("search:")) {
     search = context.substr(7);
+  } else if (context == settings::kSettingsHome) {
+    page = context;
   } else if (!context.empty()) {
-    if (const auto* target = settings::settingsPageFromId(context)) {
-      page = target->id;
+    if (settings::settingsPageFromId(context) != nullptr) {
+      page = context;
     }
   }
   const bool navigate = openedEntry || !page.empty() || !search.empty();
   if (!page.empty()) {
     navigateTo(page, bar);
-    // A section id opens the page that holds it, scrolled to that section.
-    if (page != context && settings::settingsSectionFromId(context).has_value()) {
-      m_scrollSection = context;
-    }
   }
   if (!detail.empty()) {
     openDetail(std::move(detail));
@@ -618,12 +627,9 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
     const auto outputH = static_cast<float>(info->effectiveLogicalHeight());
     std::tie(minWidthF, minHeightF) = settingsWindowMinSize(outputW, outputH, scale);
     if (outputW >= outputH) {
-      desiredHeight = util::clampOrdered(outputH * kWindowOutputFraction, std::min(minHeightF, outputH), outputH);
-      // Open wide enough for the full sidebar when the output has room; short outputs give a rail-width golden rect.
-      const float fullSidebarWidth = settings::metrics::kRailBreak * scale;
-      desiredWidth = util::clampOrdered(
-          std::max(desiredHeight * kGoldenRatio, fullSidebarWidth), std::min(minWidthF, outputW), outputW
-      );
+      // The first screen shows whole at kWindowWidth by kWindowHeight; a smaller output leaves a margin around it.
+      desiredHeight = util::clampOrdered(kWindowHeight * scale, std::min(minHeightF, outputH), outputH * kWindowRoom);
+      desiredWidth = util::clampOrdered(kWindowWidth * scale, std::min(minWidthF, outputW), outputW * kWindowRoom);
     } else {
       desiredWidth = util::clampOrdered(outputW * kWindowOutputFraction, std::min(minWidthF, outputW), outputW);
       desiredHeight = util::clampOrdered(desiredWidth * kGoldenRatio, std::min(minHeightF, outputH), outputH);
@@ -641,6 +647,7 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
       .minHeight = minHeight,
       .title = i18n::tr("settings.window.native-title"),
       .appId = "dev.andromeda.Settings",
+      .contentCard = true,
   };
 
   if (!m_surface->initialize(output, cfg)) {
@@ -661,6 +668,7 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
   m_pointerInside = false;
   m_lastSceneWidth = 0;
   m_lastSceneHeight = 0;
+  m_openedAt = static_cast<std::int64_t>(std::time(nullptr));
 }
 
 void SettingsWindow::openToBarWidget(std::string barName, std::string widgetName) {
@@ -775,19 +783,15 @@ void SettingsWindow::destroyWindow() {
   m_displayConfirmLabel = nullptr;
   m_mainContainer = nullptr;
   m_headerRow = nullptr;
-  m_bodyRow = nullptr;
   m_contentContainer = nullptr;
   m_pageFooter = nullptr;
   m_groupJumpRow = nullptr;
   m_contentScrollView = nullptr;
-  m_sidebarScrollView = nullptr;
-  m_sidebarNav = nullptr;
+  m_homeColumns.clear();
   m_actionsMenuButton = nullptr;
   // Handlers test these to decide whether the UI exists; the scene they point into goes below.
   m_settingsSearchInput = nullptr;
   m_panelBackground = nullptr;
-  m_sidebarNode = nullptr;
-  m_sidebarSelected = nullptr;
   m_soundOutputSlider = nullptr;
   m_soundInputSlider = nullptr;
   m_soundProgramSliders.clear();
@@ -854,8 +858,11 @@ void SettingsWindow::destroyWindow() {
   m_pendingGestureKey.clear();
   m_pendingGestureVerb.clear();
   m_actionsExpandedFor.clear();
+  m_searchOpen = false;
+  m_sidebarHidden = false;
   m_sidebarScrollState = {};
-  m_sidebarScrolledPage.clear();
+  m_sceneWasHome = true;
+  m_openedAt = 0;
   m_contentScrollState = {};
   m_expandedSettingGroups.clear();
 
@@ -896,30 +903,30 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
   const bool firstBuild = m_sceneRoot == nullptr;
   const bool sizeChanged = !firstBuild && (m_lastSceneWidth != width || m_lastSceneHeight != height);
   const bool needRebuild = firstBuild || m_rebuildRequested;
-  // A resize or pages that load late move the open page's row; it stays on screen unless the user scrolled it away.
-  const bool keepSelectionInView = sidebarSelectionInView();
-
   const float scale = uiScale();
-  // The sidebar's shape changes only when the width crosses a break, so this rebuilds rarely.
-  if (const auto mode = settings::metrics::sidebarModeAfterResize(m_sidebarMode, static_cast<float>(width) / scale);
-      mode != m_sidebarMode) {
-    m_sidebarMode = mode;
+  const float logicalWidth = static_cast<float>(width) / scale;
+  // The first screen lays its columns out for a width, and the header drops what a narrow window has no room for.
+  if (const auto layout = settings::metrics::homeLayoutFor(logicalWidth); layout != m_homeLayout) {
+    m_homeLayout = layout;
     if (!firstBuild) {
       requestSceneRebuild();
     }
   }
+  // The sidebar gives way in a narrow window.
+  if (const bool shown = sidebarShown(); !firstBuild && shown != m_sidebarBuilt) {
+    requestSceneRebuild();
+  }
+  if (sizeChanged && m_selectedSection == settings::kSettingsHome) {
+    m_columnRebuildTimer.start(std::chrono::milliseconds(120), [this] { requestSceneRebuild(); });
+  }
   // The page follows the window at once (layout only); pages with art sized to the column (charts) rebuild once the
   // size rests, so a window animation causes no rebuild storm.
-  if (const auto layout = settings::metrics::pageLayoutFor(
-          static_cast<float>(width) / scale, static_cast<float>(height) / scale, m_sidebarMode,
-          settings::settingsPageIsWide(m_selectedSection)
-      );
+  if (const auto layout =
+          settings::metrics::pageLayoutFor(settings::metrics::pageRoomFor(logicalWidth, sidebarShown()));
       layout != settings::metrics::livePageLayout()) {
     const auto previous = std::exchange(settings::metrics::livePageLayout(), layout);
     applyPageLayout(scale);
-    if (!firstBuild && (previous.sidebar != layout.sidebar || previous.sidebarRow != layout.sidebarRow)) {
-      requestSceneRebuild();
-    } else if (sizeChanged && (previous.column != layout.column || previous.page != layout.page)) {
+    if (sizeChanged && previous.column != layout.column && m_selectedSection != settings::kSettingsHome) {
       m_columnRebuildTimer.start(std::chrono::milliseconds(200), [this] { requestContentRebuild(); });
     }
   }
@@ -953,9 +960,6 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
     UiPhaseScope layoutPhase(UiPhase::Layout);
     m_inputDispatcher.stashTabFocus();
     buildScene(width, height);
-    if (keepSelectionInView) {
-      scrollSidebarNodeIntoView(m_sidebarSelected);
-    }
     m_inputDispatcher.restoreStashedTabFocus();
     if (m_focusSearchOnRebuild) {
       if (m_settingsSearchInput != nullptr && m_settingsSearchInput->inputArea() != nullptr) {
@@ -1004,13 +1008,10 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
     logSettingsProfile("prepareFrame rebuildContent", phaseProfileWatch);
     phaseProfileWatch.reset();
     m_sceneRoot->layout(renderer);
-    syncSidebarBlur();
+    syncBlur();
     logSettingsProfile("prepareFrame layout", phaseProfileWatch);
     phaseProfileWatch.reset();
     applyPendingContentScrollTarget(Style::spaceMd * uiScale());
-    if (keepSelectionInView) {
-      scrollSidebarNodeIntoView(m_sidebarSelected);
-    }
     logSettingsProfile("prepareFrame scrollTarget", phaseProfileWatch);
     m_lastSceneWidth = width;
     m_lastSceneHeight = height;
@@ -1129,7 +1130,7 @@ void SettingsWindow::refreshPluginListIfNeeded() {
         }
         m_pluginList = std::move(plugins);
         m_pluginListDirty = false;
-        if (isOpen() && m_selectedSection == "plugins") {
+        if (isOpen() && pageHasPart("plugins")) {
           requestContentRebuild(
               /*refreshRegistry=*/false, /*refreshFilterRow=*/false, /*rebuildEditorSheet=*/m_pluginStoreSheetOpen
           );
@@ -1407,6 +1408,10 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
       requestRebuild();
       return;
     }
+    if (m_searchOpen || !m_searchQuery.empty()) {
+      goBack();
+      return;
+    }
     const InputArea* focused = m_inputDispatcher.focusedArea();
     if (m_searchQuery.empty() && (focused == nullptr || focused->textInputClient() == nullptr) && navigateUp()) {
       return;
@@ -1417,6 +1422,11 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
     navigateHistory((event.sym == XKB_KEY_Left) != Style::rtl() ? -1 : 1);
     return;
   }
+  if (event.pressed && !m_modalHost.isOpen() && event.modifiers == 0 && event.sym == XKB_KEY_F9 && pageInBox()) {
+    m_sidebarHidden = !m_sidebarHidden;
+    requestSceneRebuild();
+    return;
+  }
   if (event.pressed
       && !event.preedit
       && (event.modifiers & KeyMod::Ctrl) != 0
@@ -1424,8 +1434,7 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
     if (m_settingsSearchInput != nullptr && m_settingsSearchInput->inputArea() != nullptr) {
       m_inputDispatcher.setFocus(m_settingsSearchInput->inputArea());
     } else {
-      m_focusSearchOnRebuild = true;
-      requestSceneRebuild();
+      openSearch({});
     }
     if (m_surface != nullptr) {
       m_surface->requestRedraw();
@@ -1447,37 +1456,27 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
       return;
     }
   }
-  if (m_sidebarNav != nullptr
-      && m_sidebarScrollView != nullptr
-      && m_contentScrollView != nullptr
-      && m_contentScrollView->content() != nullptr) {
-    const SplitPaneFocusConfig panes{
-        .sidebarFocus = m_sidebarNav->focusArea(),
-        .sidebarRoot = m_sidebarScrollView,
-        .contentRoot = m_contentScrollView->content(),
-        .headerFocus = m_settingsSearchInput != nullptr ? m_settingsSearchInput->inputArea() : nullptr,
-    };
-    const SplitPaneFocusResult splitResult = handleSplitPaneFocusNavigation(
-        m_inputDispatcher, panes, event.sym, event.modifiers, event.pressed, event.preedit
-    );
-    if (splitResult == SplitPaneFocusResult::Consumed) {
-      if (m_sceneRoot != nullptr && m_surface != nullptr && (m_sceneRoot->paintDirty() || m_sceneRoot->layoutDirty())) {
-        if (m_sceneRoot->layoutDirty()) {
-          m_surface->requestLayout();
-        } else {
-          m_surface->requestRedraw();
-        }
-      }
-      return;
-    }
+  if (event.pressed && !event.preedit && event.modifiers == 0 && moveBetweenColumns(event.sym)) {
+    requestSceneInvalidation(m_sceneRoot.get(), m_surface.get());
+    return;
+  }
+  if (event.pressed
+      && !event.preedit
+      && (event.modifiers & KeyMod::Ctrl) != 0
+      && (event.sym == XKB_KEY_Tab || event.sym == XKB_KEY_ISO_Left_Tab)) {
+    openNeighbourPage((event.modifiers & KeyMod::Shift) != 0 ? -1 : 1);
+    return;
   }
   if (event.pressed
       && !event.preedit
       && m_inputDispatcher.focusedArea() == nullptr
-      && m_settingsSearchInput != nullptr
-      && m_settingsSearchInput->inputArea() != nullptr
       && (m_actionsMenuPopup == nullptr || !m_actionsMenuPopup->isOpen())
       && isSettingsSearchTypingKey(event)) {
+    if (m_settingsSearchInput == nullptr || m_settingsSearchInput->inputArea() == nullptr) {
+      // A page shows only the search button: the field opens with what was typed.
+      openSearch(event.sym == XKB_KEY_slash ? std::string{} : StringUtils::utf32ToUtf8(event.utf32));
+      return;
+    }
     m_inputDispatcher.setFocus(m_settingsSearchInput->inputArea());
     // "/" is the field's keycap hint: it only focuses, every other key also types.
     if (event.sym != XKB_KEY_slash || event.modifiers != 0) {
@@ -1543,7 +1542,7 @@ void SettingsWindow::onExternalOptionsChanged() { requestSceneRebuild(); }
 
 void SettingsWindow::onPluginsChanged() {
   markPluginListDirty();
-  if (isOpen() && m_selectedSection == "plugins") {
+  if (isOpen() && pageHasPart("plugins")) {
     // The plugin store's body shows install progress, so it needs the rebuild; any other
     // editor sheet would just lose its focus for an unrelated plugin event.
     requestContentRebuild(
@@ -1556,14 +1555,14 @@ void SettingsWindow::invalidatePluginSourceCache(const std::string& sourceName) 
   m_pluginFileCache.invalidateSource(sourceName);
 }
 
-void SettingsWindow::syncSidebarBlur() {
+void SettingsWindow::syncBlur() {
   if (m_surface == nullptr) {
     return;
   }
-  if (!m_glassSidebar || m_panelBackground == nullptr) {
-    if (m_sidebarBlurSent.has_value()) {
+  if (!m_glassWindow || m_panelBackground == nullptr) {
+    if (m_blurSent.has_value()) {
       m_surface->clearBlurRegion();
-      m_sidebarBlurSent.reset();
+      m_blurSent.reset();
     }
     return;
   }
@@ -1576,10 +1575,13 @@ void SettingsWindow::syncSidebarBlur() {
       .width = static_cast<int>(std::ceil(m_panelBackground->width())),
       .height = static_cast<int>(std::ceil(m_panelBackground->height())),
   };
-  if (m_sidebarBlurSent.has_value() && m_sidebarBlurSent->x == rect.x && m_sidebarBlurSent->y == rect.y
-      && m_sidebarBlurSent->width == rect.width && m_sidebarBlurSent->height == rect.height) {
+  if (m_blurSent.has_value()
+      && m_blurSent->x == rect.x
+      && m_blurSent->y == rect.y
+      && m_blurSent->width == rect.width
+      && m_blurSent->height == rect.height) {
     return;
   }
-  m_sidebarBlurSent = rect;
+  m_blurSent = rect;
   m_surface->setBlurRegion({rect});
 }

@@ -52,6 +52,8 @@ namespace settings {
 
   struct SettingsPrivacyContext {
     float scale = 1.0F;
+    // The sign-in part of Users and password; else the Privacy page.
+    bool signIn = false;
     // "privacy:<title>\t<kind>" (kind face, finger, password, access:<table>, global-shortcuts, trusted-apps or rename; rename's title is the face name), else empty.
     std::string detail;
     // False without a system bus: the Sign-in rows show "Not available" and open nothing.
@@ -103,8 +105,7 @@ namespace settings {
     std::function<void()> changePassword;
   };
 
-  // Privacy and Security page (direction A, .agent/DESIGN.md): Sign-in card, then the page's registry rows; or the
-  // Face Unlock or Fingerprint page.
+  // The sign-in card, or the Privacy page's app access card; or the page behind one of their rows.
   void addSettingsPrivacy(Flex& content, const SettingsPrivacyContext& ctx);
 
 } // namespace settings

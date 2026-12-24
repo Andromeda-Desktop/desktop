@@ -47,13 +47,7 @@ bool SettingsWindow::hasPendingDisplayEdits() const {
 }
 
 void SettingsWindow::addDisplaysContent(float scale) {
-  if (m_selectedSection != "displays") {
-    if (m_displayConfirmSecondsLeft == 0) {
-      m_outputManagement.reset();
-      m_mirrorControl.reset();
-      m_displayEdits.clear();
-      m_displayBaseline.clear();
-    }
+  if (m_buildPart != "displays") {
     return;
   }
   if (m_outputManagement == nullptr && m_wayland != nullptr) {

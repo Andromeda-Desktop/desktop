@@ -273,12 +273,10 @@ namespace settings {
     const std::string version = noctalia::build_info::displayVersion();
     clip += "Andromeda: " + version + "\n" + system + ": " + kernel + "\n";
     addInfoRow(*software, "info-circle", "Andromeda", version, scale);
-    addInfoRow(*software, "", system, kernel.empty() ? std::string{} : i18n::tr("settings.about.kernel-value", "version", kernel),
-               scale);
-    if (ctx.openSoftwareUpdate) {
-      addInfoRow(*software, "download", i18n::tr("settings.pages.software-update"), ctx.updateStatus, scale,
-                 ctx.openSoftwareUpdate);
-    }
+    addInfoRow(
+        *software, "", system,
+        kernel.empty() ? std::string{} : i18n::tr("settings.about.kernel-value", "version", kernel), scale
+    );
     addSettingsRowSeparators(*software, scale);
 
     auto actions = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .gap = Style::spaceSm * scale,

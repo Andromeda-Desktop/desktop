@@ -27,8 +27,7 @@ namespace {
 void SettingsWindow::addDateTimeContent(
     float scale, const std::function<settings::SettingsContentContext()>& contentContext
 ) {
-  if (m_selectedSection != "date-time") {
-    m_timeDateService.reset();
+  if (m_buildPart != "date-time") {
     return;
   }
   if (m_timeDateService == nullptr && m_systemBus != nullptr) {

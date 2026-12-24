@@ -7,13 +7,15 @@
 - **Dock:** 8 from the bottom edge, centred. Windows end 8 above it when it is not set to hide.
 - **Tiling:** 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the
   radius; fullscreen removes both.
-- **Window content:** page padding 24; content column max 640 for forms; beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.
-- **Settings pages** (user, 2026-12-23): one column of cards, max 720 (960 for a page of pictures or charts), until the
-  window gives two columns at least 480 each; then two columns, 24 apart, each max 720, read left then right. A picture
-  or display card leads across both. The sidebar beside two columns is 280 wide, with rows of 36 in a window at least
-  1240 high. The page never leaves its sidebar: side margins stop at 72, and the sidebar and the page centre as one
-  block in a wider window. The window title stands over the middle of the page. A card does not change column when a
-  row in it appears or folds.
+- **Window content:** page padding 24; content column max 640 for forms (a Settings page of pieces is not one); beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.
+- **Settings** (user, 2026-12-24: "the same design our all app uses", "not everything needs to be list"): the first
+  screen shows every page at once in five columns under a picture each; a taller window gives its rows and gaps more
+  air, never an empty foot. A page stands in one card r 16 inset 8 on the glass, beside a sidebar (w 240) that names
+  every page and never moves; the first screen leads to it with a plain fade. The page is at most 960 wide and starts one page
+  padding right of its card's edge. Its settings are pieces, not one list: a choice is a row of pictures (80 x 50), an
+  amount a slider, an on or off thing one small piece, two to four side by side, 16 apart; lists are for devices and
+  other things people add. The common settings come first, the rare ones further down the same page under More. Pages
+  still made of rows keep their cards: one column up to 720, two once the window gives each at least 480.
 - **Document apps** (Viewer, Terminal, Files) share one chrome: glass window, sidebar (w 240) on the glass, content
   in a card r 16 inset 8 under one 40 caption. The chrome above the content is one band; no title bar repeats the
   document name (user, 2026-11-16). Files keeps a second fixed band below it: the tab strip,

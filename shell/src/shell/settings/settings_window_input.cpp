@@ -28,7 +28,7 @@ void SettingsWindow::ensureCompositorSettings() {
       showTransientStatus(failure, true);
       return;
     }
-    // The first batch adds whole pages, so the sidebar rebuilds with the content.
+    // The first batch adds whole pages, so the page list rebuilds with the content.
     if (!std::exchange(m_compositorPagesShown, true)) {
       requestSceneRebuild();
       return;
@@ -52,9 +52,8 @@ void SettingsWindow::setCompositorSettings(const std::vector<std::pair<std::stri
 void SettingsWindow::addInputContent(
     float scale, const std::function<settings::SettingsContentContext()>& contentContext
 ) {
-  const bool pointer = m_selectedSection == "mouse";
-  if (!pointer && !settings::selectedPageShows(m_selectedSection, "input")) {
-    m_xkbCatalog.reset();
+  const bool pointer = m_buildPart == "mouse";
+  if (!pointer && m_buildPart != "keyboard") {
     return;
   }
   if (!m_xkbCatalog.has_value()) {
@@ -96,11 +95,7 @@ std::unique_ptr<Node> SettingsWindow::appIcon(const DesktopEntry& entry, float s
 }
 
 void SettingsWindow::addShortcutsContent(float scale) {
-  if (!settings::selectedPageShows(m_selectedSection, "shortcuts")) {
-    if (m_compositorSettings != nullptr && m_compositorSettings->capturing()) {
-      m_compositorSettings->cancelCapture();
-    }
-    m_recordingShortcutRow.clear();
+  if (m_buildPart != "keyboard") {
     return;
   }
   const auto entries = desktopEntriesSnapshot();

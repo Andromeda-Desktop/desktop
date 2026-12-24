@@ -1,19 +1,13 @@
-// Rows that depend on a switch: they show while it is on, and the switch itself never hides. The dock's display
-// picker shows when displays can differ.
+// Rows that depend on a switch: they show while it is on, and the switch itself never hides. The choice of
+// a display's own dock shows when displays can differ.
 
 #include "config/config_types.h"
 #include "i18n/i18n.h"
-#include "render/scene/input_area.h"
-#include "shell/settings/settings_bar_management.h"
+#include "shell/settings/settings_content_dock.h"
 #include "shell/settings/settings_registry.h"
-#include "ui/controls/button.h"
-#include "ui/controls/flex.h"
-#include "ui/controls/label.h"
 
 #include <algorithm>
 #include <cstdlib>
-#include <linux/input-event-codes.h>
-#include <memory>
 #include <print>
 #include <string>
 #include <string_view>
@@ -99,66 +93,16 @@ namespace {
     expect(toggle->groupedCommit(false).size() == 1, "turning it off writes nothing else");
   }
 
-  Button* buttonNamed(Node& root, std::string_view text) {
-    if (auto* button = dynamic_cast<Button*>(&root);
-        button != nullptr && button->label() != nullptr && button->label()->text() == text) {
-      return button;
-    }
-    for (const auto& child : root.children()) {
-      if (auto* found = buttonNamed(*child, text); found != nullptr) {
-        return found;
-      }
-    }
-    return nullptr;
-  }
-
-  void click(Button& button) {
-    button.inputArea()->setSize(80.0F, 32.0F); // no renderer here lays the row out
-    button.inputArea()->dispatchPress(1.0F, 1.0F, BTN_LEFT, true);
-    button.inputArea()->dispatchPress(1.0F, 1.0F, BTN_LEFT, false);
-  }
-
-  void testDockPicker() {
-    Config config;
-    std::string renaming[4];
-    std::string selected = "none";
-    bool created = false;
-    const auto page = [&](bool severalDisplays) {
-      auto content = std::make_unique<Flex>();
-      settings::addSettingsBarManagement(
-          *content,
-          settings::SettingsBarManagementContext{
-              .config = config,
-              .selectedSection = "desktop-dock",
-              .renamingBarName = renaming[0],
-              .renamingMonitorOverrideBarName = renaming[1],
-              .renamingMonitorOverrideMatch = renaming[2],
-              .renamingDockMonitorOverride = renaming[3],
-              .severalDisplays = severalDisplays,
-              .selectMonitorOverride = [&](std::string key) { selected = std::move(key); },
-              .createDockMonitorOverride = [&] { created = true; },
-          }
-      );
-      return content;
-    };
-    expect(page(false)->children().empty(), "one display needs no picker");
-
-    const auto several = page(true);
-    auto* add = buttonNamed(*several, "Customize for a display");
-    expect(add != nullptr, "several displays can get their own dock");
-    if (add != nullptr) {
-      click(*add);
-      expect(created, "the button opens the dialog");
-    }
-
-    config.dock.monitorOverrides.push_back({.tableName = "laptop", .match = "eDP-1"});
-    const auto kept = page(false);
-    auto* laptop = buttonNamed(*kept, "eDP-1");
-    expect(laptop != nullptr, "a display with its own dock stays reachable");
-    if (laptop != nullptr) {
-      click(*laptop);
-      expect(selected == "laptop", "picking it selects its settings");
-    }
+  void testDockScreens() {
+    DockConfig dock;
+    expect(settings::dockScreens(dock, 1).empty(), "one display needs no choice of dock");
+    expect(settings::dockScreens(dock, 2).size() == 1, "several displays can get their own dock");
+    dock.monitorOverrides.push_back({.tableName = "laptop", .match = "eDP-1"});
+    const auto kept = settings::dockScreens(dock, 1);
+    expect(
+        kept.size() == 2 && kept[0].table.empty() && kept[1].table == "laptop" && kept[1].label == "eDP-1",
+        "a display with its own dock stays reachable"
+    );
   }
 
 } // namespace
@@ -172,6 +116,6 @@ int main(int argc, char** argv) {
   testCalendar();
   testSchedules();
   testScheduleFillsTimes();
-  testDockPicker();
+  testDockScreens();
   return g_failures == 0 ? 0 : 1;
 }

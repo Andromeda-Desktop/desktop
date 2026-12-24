@@ -287,7 +287,7 @@ void SettingsWindow::loadAppAccess() {
                              .label = grant.app.empty() ? i18n::tr("settings.privacy.host-apps") : grant.app,
                              .allowed = grant.allowed});
       }
-      if (isOpen() && m_selectedSection == "privacy") {
+      if (isOpen() && pageHasPart("privacy")) {
         requestContentRebuild();
       }
     });
@@ -311,7 +311,7 @@ void SettingsWindow::ensureEnrollment() {
     const bool presenceChanged = std::exchange(m_biometricPresence, present) != present;
     if (presenceChanged) {
       requestContentRebuild(/*refreshRegistry=*/true, /*refreshFilterRow=*/true);
-    } else if (m_selectedSection == "privacy") {
+    } else if (pageHasPart("sign-in")) {
       requestContentRebuild();
     }
   });
@@ -399,6 +399,9 @@ void SettingsWindow::leavePrivacy() {
   // Runs on every rebuild of another page, so it must not request a rebuild itself.
   leaveGlobalShortcuts();
   m_trustedApps.load = settings::TrustedAppsView::Load::NotLoaded;
+}
+
+void SettingsWindow::leaveSignIn() {
   m_enrollAuth.cancel();
   if (m_enrollSheet != nullptr) {
     m_enrollSheet->close();
@@ -416,24 +419,28 @@ void SettingsWindow::leavePrivacy() {
 }
 
 void SettingsWindow::addPrivacyContent(float scale) {
-  if (m_selectedSection != "privacy") {
-    leavePrivacy();
+  // "sign-in" (password, face, fingerprint) and "privacy" (what apps may use) are parts of two pages.
+  const bool signIn = m_buildPart == "sign-in";
+  if ((!signIn && m_buildPart != "privacy") || (!m_detail.empty() && !m_detail.starts_with("privacy:"))) {
     return;
   }
-  if (m_permissions == nullptr && m_sessionBus != nullptr) {
-    m_permissions = std::make_unique<AppPermissions>(*m_sessionBus);
+  if (signIn) {
+    ensureEnrollment();
+  } else {
+    if (m_permissions == nullptr && m_sessionBus != nullptr) {
+      m_permissions = std::make_unique<AppPermissions>(*m_sessionBus);
+    }
+    // The Services page creates m_permissions too, without the access tables: their own state says whether they loaded.
+    if (m_permissions != nullptr && m_access.empty()) {
+      loadAppAccess();
+    }
+    if (m_globalShortcuts.load == gs::Load::Loading) {
+      (void)m_globalShortcuts.handle(gs::Loaded{.apps = fetchGlobalShortcuts()});
+    }
+    if (m_trustedApps.load == settings::TrustedAppsView::Load::NotLoaded) {
+      loadTrustedApps();
+    }
   }
-  // The Services page creates m_permissions too, without the access tables: their own state says whether they loaded.
-  if (m_permissions != nullptr && m_access.empty()) {
-    loadAppAccess();
-  }
-  if (m_globalShortcuts.load == gs::Load::Loading) {
-    (void)m_globalShortcuts.handle(gs::Loaded{.apps = fetchGlobalShortcuts()});
-  }
-  if (m_trustedApps.load == settings::TrustedAppsView::Load::NotLoaded) {
-    loadTrustedApps();
-  }
-  ensureEnrollment();
   const auto& lock = m_config->config().lockscreen;
   // A 250-byte root-readable file in /etc: no disk wait worth a worker.
   const std::optional<bool> faceAdmin = faceAdminState();
@@ -465,6 +472,7 @@ void SettingsWindow::addPrivacyContent(float scale) {
       *m_contentContainer,
       settings::SettingsPrivacyContext{
           .scale = scale,
+          .signIn = signIn,
           .detail = m_detail,
           .biometricsKnown = enroll != nullptr,
           .facePresent = enroll != nullptr && enroll->facePresent(),
@@ -539,6 +547,7 @@ void SettingsWindow::addPrivacyContent(float scale) {
               [this] {
                 m_privacyStatus.clear();
                 leavePrivacy();
+                leaveSignIn();
                 leaveDetail();
               },
           .setBool = [this](std::vector<std::string> path, bool value) { setSettingOverride(std::move(path), value); },
@@ -563,10 +572,9 @@ void SettingsWindow::addPrivacyContent(float scale) {
                     m_enrollAuth.begin()
                 );
               },
-          .removeFace =
-              [enroll, done, confirmRemove](std::string name) {
-                confirmRemove(name, [enroll, done, name] { enroll->removeFace(name, done); });
-              },
+          .removeFace = [enroll, done, confirmRemove](
+                            std::string name
+                        ) { confirmRemove(name, [enroll, done, name] { enroll->removeFace(name, done); }); },
           .renameFace =
               [this, enroll, done](std::string from, std::string to) {
                 enroll->renameFace(from, to, [this, done](bool ok) {
@@ -615,12 +623,11 @@ void SettingsWindow::addPrivacyContent(float scale) {
                 requestContentRebuild();
               },
           .appName = [](const std::string& app) { return appEntryName(app); },
-          .appIcon =
-              [this](const std::string& app, float size) -> std::unique_ptr<Node> {
-                const auto entries = desktopEntriesSnapshot();
-                const DesktopEntry* entry = findAppEntry(*entries, app);
-                return entry != nullptr ? appIcon(*entry, size) : nullptr;
-              },
+          .appIcon = [this](const std::string& app, float size) -> std::unique_ptr<Node> {
+            const auto entries = desktopEntriesSnapshot();
+            const DesktopEntry* entry = findAppEntry(*entries, app);
+            return entry != nullptr ? appIcon(*entry, size) : nullptr;
+          },
           .trustedApps = &m_trustedApps,
           .addTrustedApp = [this] { addTrustedApp(); },
           .removeTrustedApp = [this](std::string path) { removeTrustedApp(path); },

@@ -4,7 +4,7 @@
 #include "theme/theme_service.h"
 
 void SettingsWindow::addWallpaperContent(const std::function<settings::SettingsContentContext()>& contentContext) {
-  if (m_selectedSection != "wallpaper" || !m_detail.empty()) {
+  if (m_buildPart != "wallpaper" || !m_detail.empty()) {
     return;
   }
   m_wallpaperScanner.setOnComplete([this] { requestContentRebuild(); });

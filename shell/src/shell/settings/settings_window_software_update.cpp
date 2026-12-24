@@ -1,25 +1,23 @@
 #include "clipboard/clipboard_service.h"
 #include "core/log.h"
 #include "core/process/process.h"
-#include "protocols/async_file_writer.h"
-#include "util/file_utils.h"
-#include "i18n/i18n.h"
 #include "dbus/andromeda/software_update_service.h"
+#include "i18n/i18n.h"
+#include "protocols/async_file_writer.h"
 #include "shell/settings/settings_content_software_update.h"
 #include "shell/settings/settings_window.h"
+#include "util/file_utils.h"
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace {
   constexpr Logger kLog("software-update");
 } // namespace
-#include <vector>
 
 void SettingsWindow::addSoftwareUpdateContent(float scale) {
-  if (m_selectedSection != "software-update") {
-    m_softwareUpdateRead = false;
-    m_softwareUpdateDetails.clear();
+  if (m_buildPart != "software-update") {
     return;
   }
   SoftwareUpdateService* service = m_softwareUpdateProvider ? m_softwareUpdateProvider() : nullptr;
@@ -95,7 +93,8 @@ void SettingsWindow::addSoftwareUpdateContent(float scale) {
 }
 
 void SettingsWindow::onSoftwareUpdateChanged() {
-  if (isOpen() && m_selectedSection == "software-update" && m_searchQuery.empty()) {
+  onHomeValuesChanged();
+  if (isOpen() && pageHasPart("software-update") && m_searchQuery.empty()) {
     requestContentRebuild();
   }
 }

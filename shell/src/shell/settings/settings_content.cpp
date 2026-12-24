@@ -466,10 +466,11 @@ namespace settings {
 
     const auto entryOnOpenPage = [&](const SettingEntry& entry) -> bool {
       return entry.detail == ctx.detail
-          && settingEntryOnPage(entry, ctx.selectedSection, selectedBarName, selectedMonitorMatch)
-          && isEntryVisible(entry) && !settingEntryDrawnByPage(entry);
+          && settingEntryOnPart(entry, ctx.part, selectedBarName, selectedMonitorMatch)
+          && isEntryVisible(entry)
+          && !settingEntryDrawnByPage(entry);
     };
-    const auto* openPage = settingsPageFromId(ctx.selectedSection);
+    const auto* openPart = settingsPartFromId(ctx.part);
     // A card stands where its first listed row does and joins its rows from every section of the page.
     std::unordered_map<std::string_view, std::size_t> cardPlace;
     for (const auto& entry : registry) {
@@ -482,25 +483,21 @@ namespace settings {
       return cardPlace.contains(entry.group) ? entry.group : barSettingContentSectionKey(entry) + '\x1F' + entry.group;
     };
     // Coalesce entries by card so each one renders once even if its entries were declared non-contiguously in the
-    // registry. See coalesceByGroupKey(). Cards without a listed row follow in the page's section order.
+    // registry. See coalesceByGroupKey(). Cards without a listed row follow in the part's section order.
     auto entryOrder = coalesceByGroupKey(registry.size(), [&](std::size_t i) { return groupKeyOf(registry[i]); });
     std::ranges::stable_sort(entryOrder, {}, [&](std::size_t i) {
       const auto& entry = registry[i];
       if (const auto card = cardPlace.find(entry.group); card != cardPlace.end()) {
         return std::pair{card->second, settingRowPlace(entry)};
       }
-      const std::size_t section = openPage == nullptr
+      const std::size_t section = openPart == nullptr
           ? 0
-          : static_cast<std::size_t>(std::ranges::find(openPage->sections, entry.section) - openPage->sections.begin());
+          : static_cast<std::size_t>(std::ranges::find(openPart->sections, entry.section) - openPart->sections.begin());
       return std::pair{kUnplacedRow, section};
     });
     const auto groupCaption = [&](const SettingEntry& entry) {
       return entry.group.empty() || entry.group.front() == '~' ? std::string{} : groupLabel(entry.group);
     };
-
-    if (selectedPageShows(ctx.selectedSection, "dock")) {
-      content.addChild(makeDockPreview(ctx.config.dock, scale));
-    }
 
     for (const std::size_t entryIndex : entryOrder) {
       const auto& entry = registry[entryIndex];
@@ -588,7 +585,7 @@ namespace settings {
             ctx.setScrollTarget(target);
           }
           if (ctx.fadeHighlight) {
-            ctx.fadeHighlight(*target);
+            ctx.fadeHighlight(*target, clearColorSpec());
           }
         }
       }
@@ -601,11 +598,14 @@ namespace settings {
 
     // Pages with custom content (addSettingsPlugins and the window's add*Content) fill the rest of the page.
     const bool customPage = std::ranges::any_of(
-        std::array{"plugins", "displays", "input", "shortcuts", "date-time", "language", "default-apps", "devices",
-                   "hooks", "services"},
-        [&](std::string_view sectionId) { return selectedPageShows(ctx.selectedSection, sectionId); }
-    ) || settingsPageHasOwnContent(ctx.selectedSection);
-    const bool placeholderPage = openPage != nullptr && openPage->sections.empty();
+                                std::array{
+                                    "dock", "plugins", "displays", "input", "shortcuts", "date-time", "language",
+                                    "default-apps", "devices", "hooks", "services"
+                                },
+                                [&](std::string_view sectionId) { return settingsPartShows(ctx.part, sectionId); }
+                            )
+        || settingsPartHasOwnContent(ctx.part);
+    const bool placeholderPage = openPart != nullptr && openPart->sections.empty();
     if (visibleEntries == 0 && !customPage) {
       // Empty state (rulebook 9.13): symbol 48 label_3, title-3, one footnote line; no card.
       auto emptyState = ui::column({
@@ -615,13 +615,13 @@ namespace settings {
           .padding = Tokens::spaceP48 * scale,
           .fillWidth = true,
       });
-      emptyState->addChild(ui::glyph({
-          .glyph = std::string(
-              placeholderPage && !openPage->glyph.empty() ? openPage->glyph : "search"
-          ),
-          .glyphSize = 48.0F * scale,
-          .color = colorSpecFromRole(ColorRole::Label3),
-      }));
+      emptyState->addChild(
+          ui::glyph({
+              .glyph = std::string(placeholderPage ? settingsPageFromId(openPart->page)->glyph : "search"),
+              .glyphSize = 48.0F * scale,
+              .color = colorSpecFromRole(ColorRole::Label3),
+          })
+      );
       emptyState->addChild(makeLabel(
           i18n::tr(
               placeholderPage ? "settings.pages.empty-title" : "settings.window.no-results"

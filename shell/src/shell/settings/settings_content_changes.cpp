@@ -122,24 +122,6 @@ namespace settings {
       return formatSliderValue(value, integer) + (suffix.empty() ? std::string{} : " " + suffix);
     }
 
-    // What the row shows now, for a value the user never stored.
-    std::string shownText(const SettingEntry& entry) {
-      if (const auto* toggle = std::get_if<ToggleSetting>(&entry.control)) {
-        return onOff(toggle->checked);
-      }
-      if (const auto* slider = std::get_if<SliderSetting>(&entry.control)) {
-        return level(slider->value, slider->integerValue, slider->valueSuffix);
-      }
-      if (const auto* stepper = std::get_if<StepperSetting>(&entry.control)) {
-        return level(stepper->value, true, stepper->valueSuffix);
-      }
-      if (const auto* select = std::get_if<SelectSetting>(&entry.control)) {
-        const auto option = std::ranges::find(select->options, select->selectedValue, &SelectOption::value);
-        return option != select->options.end() ? option->label : std::string{};
-      }
-      return {};
-    }
-
     std::string valueText(const toml::node& value, const SettingEntry* entry) {
       const auto text = value.value_exact<std::string>();
       const auto flag = value.is_boolean() ? value.value<bool>()
@@ -205,7 +187,7 @@ namespace settings {
       if (value) {
         return valueText(*noctalia::config::storedNode(*value), entry);
       }
-      const std::string shown = byDefault != nullptr ? shownText(*byDefault) : std::string{};
+      const std::string shown = byDefault != nullptr ? settingShownText(*byDefault) : std::string{};
       return shown.empty() ? i18n::tr("settings.changes.default") : shown;
     }
 
@@ -300,6 +282,23 @@ namespace settings {
     }
 
   } // namespace
+
+  std::string settingShownText(const SettingEntry& entry) {
+    if (const auto* toggle = std::get_if<ToggleSetting>(&entry.control)) {
+      return onOff(toggle->checked);
+    }
+    if (const auto* slider = std::get_if<SliderSetting>(&entry.control)) {
+      return level(slider->value, slider->integerValue, slider->valueSuffix);
+    }
+    if (const auto* stepper = std::get_if<StepperSetting>(&entry.control)) {
+      return level(stepper->value, true, stepper->valueSuffix);
+    }
+    if (const auto* select = std::get_if<SelectSetting>(&entry.control)) {
+      const auto option = std::ranges::find(select->options, select->selectedValue, &SelectOption::value);
+      return option != select->options.end() ? option->label : std::string{};
+    }
+    return {};
+  }
 
   ChangeText describeChange(
       const ChangeRecord& record, std::span<const SettingEntry> registry, std::span<const SettingEntry> defaults

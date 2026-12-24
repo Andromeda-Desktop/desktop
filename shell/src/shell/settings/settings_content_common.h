@@ -58,7 +58,6 @@ namespace settings {
   // Its three colours, at 0, 0.6 and 1 across.
   [[nodiscard]] std::array<Color, 3> wallpaperIllustrationColors(bool light);
   // A live miniature of the dock on a wallpaper-like plane: edge, icon size and magnification follow `dock`.
-  [[nodiscard]] std::unique_ptr<Flex> makeDockPreview(const DockConfig& dock, float scale);
   // Hairline between the rows of a card body.
   void addSettingsRowSeparators(Flex& body, float scale);
   // A full-width chevron row that opens another view or a fold; `trailing` is a muted value or count.

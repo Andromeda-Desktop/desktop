@@ -2,7 +2,7 @@
 #include "shell/settings/settings_window.h"
 
 void SettingsWindow::addDevicesContent(float scale) {
-  if (m_selectedSection != "devices") {
+  if (m_buildPart != "devices") {
     return;
   }
   settings::addSettingsDevices(*m_contentContainer, scale);

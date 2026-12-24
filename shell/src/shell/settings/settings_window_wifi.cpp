@@ -1,46 +1,41 @@
-#include "shell/settings/settings_content_about.h"
 #include "clipboard/clipboard_service.h"
-#include "dbus/andromeda/software_update_service.h"
+#include "core/deferred_call.h"
+#include "core/process/process.h"
+#include "core/shared_worker.h"
+#include "dbus/accounts/accounts_service.h"
+#include "dbus/system_bus.h"
+#include "dbus/system_interactive_call.h"
+#include "i18n/i18n.h"
 #include "net/url_open.h"
+#include "pipewire/pipewire_service.h"
+#include "shell/settings/settings_alert.h"
+#include "shell/settings/settings_content_about.h"
+#include "shell/settings/settings_content_bluetooth.h"
+#include "shell/settings/settings_content_network.h"
+#include "shell/settings/settings_content_power.h"
+#include "shell/settings/settings_content_sound.h"
+#include "shell/settings/settings_content_users.h"
+#include "shell/settings/settings_content_wifi.h"
+#include "shell/settings/settings_content_workspaces.h"
 #include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_window.h"
+#include "system/display_manager.h"
 #include "ui/builders.h"
+#include "ui/controls/slider.h"
 #include "ui/style.h"
 #include "util/secure_wipe.h"
-#include "shell/settings/settings_content_bluetooth.h"
-#include "shell/settings/settings_alert.h"
-#include "core/deferred_call.h"
-#include "i18n/i18n.h"
-#include "core/shared_worker.h"
-#include "core/process/process.h"
-#include "dbus/system_interactive_call.h"
 
-#include "dbus/system_bus.h"
-
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <initializer_list>
+#include <map>
 #include <optional>
 #include <sdbus-c++/IProxy.h>
 #include <sdbus-c++/Types.h>
 #include <systemd/sd-bus.h>
-
-#include <algorithm>
-#include <chrono>
-#include <initializer_list>
 #include <utility>
 #include <vector>
-#include "shell/settings/settings_content_network.h"
-#include "shell/settings/settings_content_power.h"
-#include "shell/settings/settings_content_workspaces.h"
-#include "shell/settings/settings_content_sound.h"
-#include "shell/settings/settings_content_users.h"
-#include "shell/settings/settings_content_wifi.h"
-#include "dbus/accounts/accounts_service.h"
-#include "i18n/i18n.h"
-#include "pipewire/pipewire_service.h"
-#include "shell/settings/settings_window.h"
-#include "system/display_manager.h"
-#include "ui/controls/slider.h"
-
-#include <cstring>
-#include <map>
 
 namespace {
 
@@ -61,7 +56,7 @@ namespace {
 } // namespace
 
 void SettingsWindow::addWifiContent(float scale) {
-  if (m_selectedSection != "wifi") {
+  if (m_buildPart != "wifi") {
     return;
   }
   bool joinRowShown = false;
@@ -150,13 +145,14 @@ void SettingsWindow::onConnectivityChanged() {
   if (m_wifiJoin.isOpen()) {
     return;
   }
+  onHomeValuesChanged();
   if (m_selectedSection == "wifi" || m_selectedSection == "bluetooth" || m_selectedSection == "network") {
     requestContentRebuild();
   }
 }
 
 void SettingsWindow::addBluetoothContent(float scale) {
-  if (m_selectedSection != "bluetooth") {
+  if (m_buildPart != "bluetooth") {
     return;
   }
   settings::addSettingsBluetooth(
@@ -172,7 +168,7 @@ void SettingsWindow::addBluetoothContent(float scale) {
 }
 
 void SettingsWindow::addNetworkContent(float scale) {
-  if (m_selectedSection != "network") {
+  if (m_buildPart != "network") {
     return;
   }
   settings::addSettingsNetwork(
@@ -186,12 +182,7 @@ void SettingsWindow::addNetworkContent(float scale) {
 }
 
 void SettingsWindow::addSoundContent(float scale) {
-  m_soundOutputSlider = nullptr;
-  m_soundInputSlider = nullptr;
-  if (m_selectedSection != "sound") {
-    if (const auto next = settings::speakerTransition(m_speakerPhase, settings::SpeakerEvent::Close)) {
-      m_speakerPhase = *next;
-    }
+  if (m_buildPart != "sound") {
     return;
   }
   if (m_speakerPhase == settings::SpeakerPhase::Unloaded) {
@@ -316,6 +307,7 @@ void SettingsWindow::onSpeakerCommandDone(bool status, bool import, bool ok,
 }
 
 void SettingsWindow::onAudioChanged() {
+  onHomeValuesChanged();
   if (!isOpen() || m_selectedSection != "sound") {
     return;
   }
@@ -343,7 +335,7 @@ void SettingsWindow::onAudioChanged() {
 }
 
 void SettingsWindow::addUsersContent(float scale) {
-  if (m_selectedSection != "users") {
+  if (m_buildPart != "users" || (!m_detail.empty() && !m_detail.starts_with("user"))) {
     return;
   }
   const auto deleteUser = m_accounts == nullptr ? std::function<void(unsigned)>{} : [this](unsigned uid) {
@@ -485,7 +477,7 @@ void SettingsWindow::leaveDetail() {
 }
 
 void SettingsWindow::addPowerContent(float scale) {
-  if (m_selectedSection != "power" || (!m_detail.empty() && !m_detail.starts_with("app-rules:"))) {
+  if (m_buildPart != "power" || (!m_detail.empty() && !m_detail.starts_with("app-rules:"))) {
     return;
   }
   settings::addSettingsPower(
@@ -508,13 +500,14 @@ void SettingsWindow::addPowerContent(float scale) {
 }
 
 void SettingsWindow::onPowerChanged() {
+  onHomeValuesChanged();
   if (isOpen() && (m_selectedSection == "power" || m_selectedSection == "displays") && m_searchQuery.empty()) {
     requestContentRebuild();
   }
 }
 
 void SettingsWindow::addWorkspacesContent(float scale) {
-  if (m_selectedSection != "windows") {
+  if (m_buildPart != "windows") {
     return;
   }
   settings::addSettingsWorkspaces(
@@ -528,12 +521,7 @@ void SettingsWindow::addWorkspacesContent(float scale) {
 }
 
 void SettingsWindow::addAboutContent(float scale) {
-  if (m_selectedSection != "about") {
-    m_hostnameProxy.reset();
-    m_aboutRequested = false;
-    return;
-  }
-  if (!m_detail.empty()) {
+  if (m_buildPart != "about" || !m_detail.empty()) {
     return;
   }
   if (!m_aboutRequested) {
@@ -542,7 +530,7 @@ void SettingsWindow::addAboutContent(float scale) {
         std::weak_ptr<void>(m_aliveGuard), [] { return settings::readAboutHardware(); },
         [this](settings::AboutHardware hardware) {
           m_aboutFacts.hardware = std::move(hardware);
-          if (isOpen() && m_selectedSection == "about") {
+          if (isOpen() && pageHasPart("about")) {
             requestContentRebuild();
           }
         }
@@ -560,7 +548,7 @@ void SettingsWindow::addAboutContent(float scale) {
                 return;
               }
               m_aboutFacts.hostname = stringProperties(properties);
-              if (isOpen() && m_selectedSection == "about") {
+              if (isOpen() && pageHasPart("about")) {
                 requestContentRebuild();
               }
             });
@@ -610,14 +598,6 @@ void SettingsWindow::addAboutContent(float scale) {
         }
     );
   };
-  std::string updateStatus;
-  if (const SoftwareUpdateService* updates = m_softwareUpdateProvider ? m_softwareUpdateProvider() : nullptr;
-      updates != nullptr && updates->available() && !updates->checking()) {
-    const std::size_t count = updates->updates().size();
-    updateStatus = updates->restartNeeded() ? i18n::tr("settings.about.restart-needed")
-        : count == 0                         ? i18n::tr("settings.about.up-to-date")
-                                             : i18n::tr("settings.about.updates", "count", std::to_string(count));
-  }
   settings::addSettingsAbout(
       *m_contentContainer,
       settings::SettingsAboutContext{
@@ -625,8 +605,6 @@ void SettingsWindow::addAboutContent(float scale) {
           .facts = &m_aboutFacts,
           .renaming = m_renaming,
           .renameError = m_renameError,
-          .updateStatus = std::move(updateStatus),
-          .openSoftwareUpdate = [this] { navigateTo("software-update"); },
           .openRename =
               [this, rename](std::string current) {
                 if (m_editorSheetModal == nullptr) {

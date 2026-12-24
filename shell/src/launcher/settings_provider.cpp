@@ -80,7 +80,7 @@ namespace {
 
   // A row its page draws by hand: it opens in the window.
   LauncherResult placeResult(const settings::SettingsPlace& place, double score) {
-    const auto& page = *settings::settingsPageFromId(place.page);
+    const auto& page = *settings::settingsPageFromId(place.part);
     return {
         .id = settings::settingsPlaceId(place),
         .title = settings::settingsPlaceTitle(place),
@@ -111,7 +111,7 @@ std::vector<LauncherResult> launcher::settingsResults(
   std::vector<LauncherResult> results;
   const auto query = settings::normalizedSettingQuery(text);
   for (const auto& page : settings::settingsPages()) {
-    if (!page.inSidebar) {
+    if (!page.listed) {
       continue;
     }
     const std::string title = i18n::tr(settings::settingsPageLabelKey(page));
@@ -126,9 +126,12 @@ std::vector<LauncherResult> launcher::settingsResults(
     for (const auto& [place, rank] : settings::matchPlaces(text)) {
       if (!place->label.empty()) {
         results.push_back(placeResult(*place, rank == 0 ? 1600.0 : rank == 1 ? 1300.0 : 5.0 - rank));
-      } else if (!std::ranges::contains(results, place->page, &LauncherResult::id)
-                 && settings::settingsPageFromId(place->page)->inSidebar) {
-        results.push_back(pageResult(*settings::settingsPageFromId(place->page), 1.0));
+      } else if (
+          const auto& page = *settings::settingsPageFromId(place->part);
+          page.listed && !std::ranges::contains(results, page.id, &LauncherResult::id)
+      ) {
+        // A part of a page with several is found under its own name.
+        results.push_back(place->part == page.id ? pageResult(page, 1.0) : placeResult(*place, 1.0));
       }
     }
     for (const auto& hit : settings::matchSettings(registry, config, text)) {

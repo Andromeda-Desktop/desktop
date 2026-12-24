@@ -395,7 +395,7 @@ namespace settings {
         ctx.setScrollTarget(card);
       }
       if (ctx.fadeHighlight) {
-        ctx.fadeHighlight(*card);
+        ctx.fadeHighlight(*card, clearColorSpec());
       }
     }
   }

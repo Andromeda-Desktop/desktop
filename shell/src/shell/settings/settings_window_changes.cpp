@@ -24,8 +24,7 @@ namespace {
 } // namespace
 
 void SettingsWindow::addChangesContent(float scale) {
-  if (m_selectedSection != "changes" || m_config == nullptr) {
-    m_defaultsRegistry.clear();
+  if (m_buildPart != "changes" || m_config == nullptr) {
     return;
   }
   if (m_defaultsRegistry.empty()) {
