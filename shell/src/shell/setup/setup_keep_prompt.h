@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/files/directory_watcher.h"
 #include "core/timer_manager.h"
 #include "shell/panel/panel.h"
 #include "shell/setup/setup_client.h"
@@ -22,10 +23,11 @@ namespace setup {
       std::function<void()> refresh;
       std::function<bool()> isOpen;
       std::function<void(StepList)> kept; // with what now runs
-      std::function<void()> undone;
+      std::function<void(bool kept)> settled; // undone, or answered elsewhere: kept or undone
     };
 
-    explicit KeepPrompt(Host host);
+    KeepPrompt(DirectoryWatcher& dirs, Host host);
+    ~KeepPrompt();
     KeepPrompt(const KeepPrompt&) = delete;
     KeepPrompt& operator=(const KeepPrompt&) = delete;
 
@@ -45,15 +47,19 @@ namespace setup {
     void listed(const Result<std::vector<Entry>>& entries);
     void show(const Entry& entry);
     void hide();
+    void watch(const Entry& entry);
+    void unwatch();
     void tick();
     void retry();
     void answered(const Result<void>& result);
     [[nodiscard]] long secondsLeft() const;
 
+    DirectoryWatcher& m_dirs;
     Host m_host;
     Client m_client;
     std::filesystem::path m_link; // where `current` pointed at the last sync
     std::optional<Entry> m_entry; // the setup the dialog asks about
+    std::optional<DirectoryWatcher::WatchId> m_watch; // its folder: it can be answered elsewhere
     std::string m_error;
     bool m_busy = false;
     int m_tries = 0;
