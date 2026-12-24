@@ -187,7 +187,6 @@ package_andromeda-system-git() {
   install -Dm755 desktop/system/data/andromeda-sleep-stats "$pkgdir/usr/lib/systemd/system-sleep/andromeda-sleep-stats"
   install -Dm644 desktop/system/data/andromeda-system.sysctl "$pkgdir/usr/lib/sysctl.d/50-andromeda-system.conf"
   install -Dm644 desktop/system/data/60-andromeda-devcoredump.rules "$pkgdir/usr/lib/udev/rules.d/60-andromeda-devcoredump.rules"
-  install -Dm755 desktop/system/data/andromeda-devcoredump "$pkgdir/usr/lib/andromeda/andromeda-devcoredump"
   install -Dm644 desktop/system/data/org.andromeda.System1.conf "$pkgdir/usr/share/dbus-1/system.d/org.andromeda.System1.conf"
   install -Dm644 desktop/system/data/org.andromeda.System1.service \
     "$pkgdir/usr/share/dbus-1/system-services/org.andromeda.System1.service"
