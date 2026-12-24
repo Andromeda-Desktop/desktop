@@ -3204,9 +3204,7 @@ void FileBrowser::attachModel() {
     return;
   }
   m_model = FileModel::open(m_location, m_watcher);
-  m_modelView = std::make_unique<FileModelView>(m_model);
-  m_modelView->setSort(m_sort);
-  m_modelView->setShowHidden(m_options.showHidden);
+  m_modelView = std::make_unique<FileModelView>(m_model, m_sort, m_options.showHidden);
   m_modelView->setChangedCallback([this] { onModelChanged(); });
   m_modelView->setRowsPatchedCallback([this](std::span<const std::size_t> rows) { onRowsPatched(rows); });
   // A file still being written (a download, a recording) changes every batch: its preview decodes once it has been
@@ -5378,9 +5376,7 @@ void FileBrowser::setExpanded(std::size_t index, bool expanded) {
   if (expanded) {
     Expansion e;
     e.model = FileModel::open(m_location / name, m_watcher);
-    e.view = std::make_unique<FileModelView>(e.model);
-    e.view->setSort(m_sort);
-    e.view->setShowHidden(m_options.showHidden);
+    e.view = std::make_unique<FileModelView>(e.model, m_sort, m_options.showHidden);
     e.view->setChangedCallback([this] { refreshRows(); });
     m_expanded.emplace(name, std::move(e));
   } else {

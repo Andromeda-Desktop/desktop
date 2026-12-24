@@ -218,8 +218,9 @@ void DesktopIcons::open() {
     // A missing folder cannot be watched, and drops create it later; files put there would never show.
     std::error_code error;
     std::filesystem::create_directories(m_dir, error);
-    m_view = std::make_unique<FileModelView>(FileModel::open(m_dir, m_watcher));
-    m_view->setSort({.key = FileSortKey::Name, .foldersFirst = true});
+    m_view = std::make_unique<FileModelView>(
+        FileModel::open(m_dir, m_watcher), FileSort{.key = FileSortKey::Name, .foldersFirst = true}, false
+    );
     m_allStats = m_view->model().needAllStats(); // stacks pick the newest file; .desktop labels are cached by mtime
     m_view->setChangedCallback([this] {
       m_groupsStale = true;
