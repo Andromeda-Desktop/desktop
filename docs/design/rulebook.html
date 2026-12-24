@@ -1815,13 +1815,15 @@ row says so.</p>
 <li><strong>Dock:</strong> 8 from the bottom edge, centred. Windows end 8 above it when it is not set to hide.</li>
 <li><strong>Tiling:</strong> 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the
   radius; fullscreen removes both.</li>
-<li><strong>Window content:</strong> page padding 24; content column max 640 for forms; beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.</li>
-<li><strong>Settings pages</strong> (user, 2026-12-23): one column of cards, max 720 (960 for a page of pictures or charts), until the
-  window gives two columns at least 480 each; then two columns, 24 apart, each max 720, read left then right. A picture
-  or display card leads across both. The sidebar beside two columns is 280 wide, with rows of 36 in a window at least
-  1240 high. The page never leaves its sidebar: side margins stop at 72, and the sidebar and the page centre as one
-  block in a wider window. The window title stands over the middle of the page. A card does not change column when a
-  row in it appears or folds.</li>
+<li><strong>Window content:</strong> page padding 24; content column max 640 for forms (a Settings page of pieces is not one); beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.</li>
+<li><strong>Settings</strong> (user, 2026-12-24: "the same design our all app uses", "not everything needs to be list"): the first
+  screen shows every page at once in five columns under a picture each; a taller window gives its rows and gaps more
+  air, never an empty foot. A page stands in one card r 16 inset 8 on the glass, beside a sidebar (w 240) that names
+  every page and never moves; the first screen leads to it with a plain fade. The page is at most 960 wide and starts one page
+  padding right of its card's edge. Its settings are pieces, not one list: a choice is a row of pictures (80 x 50), an
+  amount a slider, an on or off thing one small piece, two to four side by side, 16 apart; lists are for devices and
+  other things people add. The common settings come first, the rare ones further down the same page under More. Pages
+  still made of rows keep their cards: one column up to 720, two once the window gives each at least 480.</li>
 <li><strong>Document apps</strong> (Viewer, Terminal, Files) share one chrome: glass window, sidebar (w 240) on the glass, content
   in a card r 16 inset 8 under one 40 caption. The chrome above the content is one band; no title bar repeats the
   document name (user, 2026-11-16). Files keeps a second fixed band below it: the tab strip,
@@ -2187,7 +2189,7 @@ matches the primary action. Values (fields, pop-ups) are rounded rectangles r 8.
 </tr>
 <tr>
 <td>sidebar</td>
-<td>w 240, p 8, thick glass or <code>sidebar</code>; rows h 32, r 8, p 0 / 8, symbol 16 g 8; a list whose items have a live status uses two-line rows h 48 (name body, status line footnote label_2, status first, trailing time footnote tabular; a row with no status line centres its name on the symbol; user, 2026-11-15); group header caption 600 label_2, 16 above, 4 below; selected row = accent tint (24 % dark, 32 % light) with label_1 content, the same in Settings and the control center; search field 32 at the top, 8 below it</td>
+<td>w 240, p 8, thick glass or <code>sidebar</code>; rows h 32, r 8, p 0 / 8, symbol 16 g 8; a list whose items have a live status uses two-line rows h 48 (name body, status line footnote label_2, status first, trailing time footnote tabular; a row with no status line centres its name on the symbol; user, 2026-11-15); group header caption 600 label_2, 16 above, 4 below, or only a gap of 12 where every name should show at once (Settings, user 2026-12-24); selected row = accent tint (24 % dark, 32 % light) with label_1 content, the same in Settings and the control center; search field 32 at the top, 8 below it</td>
 </tr>
 </tbody>
 </table>
@@ -2657,12 +2659,27 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <tr>
 <td>too many fingerprint misses</td>
 <td>placeholder; fingerprint off until the next lock</td>
-<td>danger_text "Too many fingerprint attempts. Enter your password to unlock."</td>
+<td>danger_text "Too many fingerprint attempts. Enter your password to unlock.", whenever no other error shows, until the next lock; typing hides it</td>
+</tr>
+<tr>
+<td>too many face misses, camera unusable</td>
+<td>placeholder; face glyph gone until the next lock</td>
+<td>danger_text "Face unlock off (too many attempts). Use your password" or "Face unlock is unavailable", as for fingerprint; both off: "Too many face and fingerprint attempts. Enter your password to unlock."</td>
+</tr>
+<tr>
+<td>reader in use by another app</td>
+<td>placeholder; no fingerprint glyph</td>
+<td>danger_text "Another app is using the fingerprint reader. Enter your password."</td>
 </tr>
 <tr>
 <td>reader stopped (disconnected, overheated)</td>
 <td>placeholder, fingerprint symbol</td>
-<td>as fingerprint ready; the reader is tried again quietly</td>
+<td>once: as fingerprint ready, tried again quietly; twice or more in a row: "Fingerprint reader paused. Type your password or try again in a minute."</td>
+</tr>
+<tr>
+<td>account locked (PAM notice on a refused password)</td>
+<td>as wrong password</td>
+<td>danger_text with PAM's notice, kept while typing until the next attempt</td>
 </tr>
 <tr>
 <td>typing</td>
@@ -2677,7 +2694,12 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <tr>
 <td>wrong password</td>
 <td>shakes 3 x 8 px on snap; text clears</td>
-<td>danger_text "Wrong password" (+ " — try again or touch the sensor" when a reader is present)</td>
+<td>danger_text "Wrong password" (+ " — try again or touch the sensor" when a reader is present); the third in one lock: "Wrong password. Forgot it? Another administrator of this computer can set a new one.", two lines</td>
+</tr>
+<tr>
+<td>more than the password (a one-time code, a PIN, a new password for an expired one)</td>
+<td>placeholder names it ("Verification code"); face and fingerprint rest</td>
+<td>label_2 with what the system said, or none</td>
 </tr>
 <tr>
 <td>fail delay</td>
@@ -2739,7 +2761,7 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <tbody>
 <tr>
 <td>status island</td>
-<td>§9.1 island at top 8, right 8: h 32, r 16, p 0 12 0 8, g 8; symbols 16; text headline; battery, network, keyboard layout; charging adds the bolt</td>
+<td>§9.1 island at top 8, right 8: h 32, r 16, p 0 12 0 8, g 8; symbols 16; text headline; battery, network, keyboard layout; charging adds the bolt; at the battery warning level without a charger the battery reads "Battery low · 8%" in danger_text, and Minimal shows the island at once</td>
 </tr>
 <tr>
 <td>session button</td>
@@ -3243,6 +3265,7 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <code>design_lint_baseline.txt</code> (the M5 lint). The 11-02 migration audit: .agent/archive/deviations-audit-2026-11-02.md.</p>
 <ul>
 <li>Shelf count uses the accent rather than dock danger red: it counts parked files, not unread alerts.</li>
+<li>Compact Shelf files (9.7 thumbnail grid): the ring marks the card the arrow keys stand on, without a check badge; a click opens the file, so nothing stays selected. The newest file is one large card (component.shelf.lead_*).</li>
 </ul>
 <h3 id="ch-D-files-v2-2026-11-07">Files v2 (2026-11-07)</h3>
 <ul>
