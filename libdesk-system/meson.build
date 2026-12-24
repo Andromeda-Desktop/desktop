@@ -79,6 +79,7 @@ _sources = files(
   'src/dbus/network/nm_vpn_secrets.cpp',
   'src/dbus/network/nm_vpn_settings.cpp',
   'src/dbus/network/nm_vpn_setup.cpp',
+  'src/dbus/network/vpn_keeper.cpp',
   'src/dbus/network/openvpn_config.cpp',
   'src/dbus/network/openvpn_import.cpp',
   'src/dbus/network/vpn_notes.cpp',

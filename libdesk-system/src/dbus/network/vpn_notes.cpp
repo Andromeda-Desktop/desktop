@@ -12,6 +12,9 @@ namespace vpn_notes {
 
   namespace {
 
+    constexpr auto kOnOpenWifi = "open-wifi";
+    constexpr auto kAlways = "always";
+
     std::filesystem::path fileOf(std::string_view uuid) {
       const std::filesystem::path directory = openvpn_import::storedDirectory(uuid);
       return directory.empty() ? directory : directory / "notes.json";
@@ -37,6 +40,11 @@ namespace vpn_notes {
           .visible = visible != root.end() && visible->is_boolean() && visible->get<bool>(),
       };
     }
+    if (const auto rule = root.find("turn-on"); rule != root.end() && rule->is_string()) {
+      notes.turnOn = *rule == kAlways ? VpnTurnOn::Always
+          : *rule == kOnOpenWifi      ? VpnTurnOn::OpenWifi
+                                      : VpnTurnOn::Never;
+    }
     return notes;
   }
 
@@ -54,6 +62,9 @@ namespace vpn_notes {
     if (notes.code.has_value()) {
       root["code"] = notes.code->question;
       root["code-visible"] = notes.code->visible;
+    }
+    if (notes.turnOn != VpnTurnOn::Never) {
+      root["turn-on"] = notes.turnOn == VpnTurnOn::Always ? kAlways : kOnOpenWifi;
     }
     return andromeda::writeFileReplacing(
         file, root.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), 0600, 0700

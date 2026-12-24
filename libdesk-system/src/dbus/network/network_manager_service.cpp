@@ -8,6 +8,7 @@
 #include "dbus/network/nm_profile.h"
 #include "dbus/network/nm_vpn_settings.h"
 #include "dbus/network/property_read.h"
+#include "dbus/network/vpn_notes.h"
 #include "dbus/system_bus.h"
 #include "i18n/i18n.h"
 #include "dbus/service_notice.h"
@@ -202,7 +203,7 @@ namespace {
 
   struct ActiveConnectionScan {
     std::set<std::string> activeProfilePaths;    // profiles activating or activated
-    std::set<std::string> activatedProfilePaths; // profiles fully activated only
+    std::map<std::string, std::string> activatedProfilePaths; // fully activated only: profile to active connection
     std::set<std::string> vpnActivePaths;        // active-connection object paths belonging to VPN profiles
     bool anyCellularActive = false;              // a gsm active connection is activating or activated
     int pending = 0;
@@ -253,7 +254,19 @@ struct NetworkManagerService::PendingAccessPointActivation {
   JoinAttempt attempt;
 };
 
-NetworkManagerService::NetworkManagerService(SystemBus& bus) : m_bus(bus) {
+NetworkManagerService::NetworkManagerService(SystemBus& bus)
+    : m_bus(bus), m_vpnKeeper(
+                      VpnKeeper::Hooks{
+                          .connect =
+                              [this](const std::string& path) {
+                                if (m_vpnActivation == nullptr || !m_vpnActivation->activate(path)) {
+                                  onVpnFailed(path, VpnFailureKind::Other);
+                                }
+                              },
+                          .dropped = [this](const std::string& path) { onVpnDropped(path); },
+                          .gaveUp = [this](const std::string& path, VpnFailureKind kind) { tellVpnFailed(path, kind); },
+                      }
+                  ) {
   m_lifetimeToken = std::make_shared<int>(0);
   // NetworkManager can start after the shell or restart mid-session. Follow its bus name instead of
   // fixing availability at construction, or a shell started while it is down never shows a network.
@@ -336,6 +349,21 @@ void NetworkManagerService::attach() {
                  .failed = [this](const std::string& path, VpnFailureKind kind) { onVpnFailed(path, kind); },
                  .answered =
                      [this] {
+                       m_emitOnNextRefresh = true;
+                       refresh();
+                     },
+                 .cameUp =
+                     [this](const std::string& path) {
+                       m_vpnFailures.erase(path);
+                       m_vpnKeeper.cameUp(path);
+                     },
+                 .ended =
+                     [this](const std::string& path, std::optional<VpnFailureKind> kind) {
+                       if (kind.has_value()) {
+                         m_vpnKeeper.ended(path);
+                       } else {
+                         m_vpnKeeper.userOff(path);
+                       }
                        m_emitOnNextRefresh = true;
                        refresh();
                      },
@@ -453,6 +481,9 @@ void NetworkManagerService::runRefresh(bool full) {
       }
       // Read at landing: a join started while the read was in flight has already cleared the old failure.
       next.joinFailure = m_joinFailure;
+      if (next.vpn != VpnState::Up && std::ranges::any_of(m_vpnConnections, &VpnConnectionInfo::dropped)) {
+        next.vpn = VpnState::Dropped;
+      }
       const bool apsChanged = pending->capturedAps != m_accessPoints;
       const bool vpnsChanged = pending->capturedVpns != m_vpnConnections;
       const bool savedChanged = pending->capturedSaved != m_savedSsids;
@@ -470,6 +501,7 @@ void NetworkManagerService::runRefresh(bool full) {
       m_emitOnNextRefresh = false;
       m_state = std::move(next);
       m_hasStateSnapshot = true;
+      m_vpnKeeper.setLink(vpnLink());
       if ((firstSnapshot
            || stateChanged
            || apsChanged
@@ -1126,10 +1158,41 @@ bool NetworkManagerService::activateVpnConnection(const VpnConnectionInfo& vpn) 
     return false;
   }
   m_vpnFailures.erase(vpn.path);
+  m_vpnKeeper.userOn(vpn.path);
   return m_vpnActivation->activate(vpn.path);
 }
 
 void NetworkManagerService::onVpnFailed(const std::string& profilePath, VpnFailureKind kind) {
+  if (!m_vpnKeeper.failed(profilePath, kind)) {
+    tellVpnFailed(profilePath, kind);
+  } else if (!m_vpnKeeper.dropped(profilePath) && kind != VpnFailureKind::NoSecret) {
+    m_vpnFailures[profilePath] = kind; // Only shown beside the VPN while the keeper goes on.
+  }
+  m_emitOnNextRefresh = true;
+  refresh();
+}
+
+VpnKeeper::Link NetworkManagerService::vpnLink() const {
+  VpnKeeper::Link link{.online = m_state.connected, .id = m_state.interfaceName + "\n" + m_state.ssid};
+  if (m_state.connected && m_state.kind == NetworkConnectivity::Wireless) {
+    const auto joined = std::ranges::find(m_accessPoints, m_state.ssid, &AccessPointInfo::ssid);
+    link.openWifi = joined != m_accessPoints.end() && !joined->secured;
+  }
+  return link;
+}
+
+void NetworkManagerService::onVpnDropped(const std::string& profilePath) {
+  if (const auto vpn = std::ranges::find(m_vpnConnections, profilePath, &VpnConnectionInfo::path);
+      vpn != m_vpnConnections.end()) {
+    service_notice::error(
+        i18n::tr("notifications.internal.network"),
+        i18n::tr("notifications.internal.vpn-dropped-title", "name", vpn->name),
+        i18n::tr("notifications.internal.vpn-dropped")
+    );
+  }
+}
+
+void NetworkManagerService::tellVpnFailed(const std::string& profilePath, VpnFailureKind kind) {
   const auto vpn = std::ranges::find(m_vpnConnections, profilePath, &VpnConnectionInfo::path);
   // NoSecret: the user closed the password prompt, so there is nothing to tell.
   if (vpn != m_vpnConnections.end() && kind != VpnFailureKind::NoSecret) {
@@ -1139,14 +1202,13 @@ void NetworkManagerService::onVpnFailed(const std::string& profilePath, VpnFailu
         i18n::tr("notifications.internal.vpn-connect-failed-title", "name", vpn->name), vpnFailureBody(kind)
     );
   }
-  m_emitOnNextRefresh = true;
-  refresh();
 }
 
 bool NetworkManagerService::deactivateVpnConnection(const VpnConnectionInfo& vpn) {
   if (vpn.path.empty()) {
     return false;
   }
+  m_vpnKeeper.userOff(vpn.path);
   return deactivateConnectionsByProfilePaths({vpn.path}, "vpn");
 }
 
@@ -2224,7 +2286,10 @@ void NetworkManagerService::refreshVpnAndActiveConnections(const std::function<v
             std::erase_if(vpnState->vpns, [path = m_vpnSetup->uncheckedProfile()](const VpnConnectionInfo& vpn) {
               return vpn.path == path;
             });
+            std::map<std::string, VpnTurnOn> rules;
             for (VpnConnectionInfo& vpn : vpnState->vpns) {
+              rules.emplace(vpn.path, vpn.turnOn);
+              vpn.dropped = !vpn.connected && m_vpnKeeper.dropped(vpn.path);
               if (vpn.active) {
                 m_vpnFailures.erase(vpn.path);
               } else if (const auto failure = m_vpnFailures.find(vpn.path); failure != m_vpnFailures.end()) {
@@ -2232,6 +2297,7 @@ void NetworkManagerService::refreshVpnAndActiveConnections(const std::function<v
               }
             }
             m_vpnConnections = std::move(vpnState->vpns);
+            m_vpnKeeper.setRules(std::move(rules));
             onComplete();
           };
 
@@ -2289,8 +2355,13 @@ void NetworkManagerService::refreshVpnAndActiveConnections(const std::function<v
                         if (activeState->activeProfilePaths.contains(vpn.path)) {
                           vpn.active = true;
                         }
-                        if (activeState->activatedProfilePaths.contains(vpn.path)) {
+                        if (const auto up = activeState->activatedProfilePaths.find(vpn.path);
+                            up != activeState->activatedProfilePaths.end()) {
+                          vpn.connected = true;
                           anyConnected = true;
+                          if (vpn.path != m_vpnSetup->uncheckedProfile()) {
+                            m_vpnActivation->follow(up->second, vpn.path);
+                          }
                         }
                       }
                       m_anyVpnConnected = anyConnected;
@@ -2358,7 +2429,7 @@ void NetworkManagerService::refreshVpnAndActiveConnections(const std::function<v
                                     if (activatingOrActivated) {
                                       activeState->activeProfilePaths.insert(profilePath);
                                       if (state == kNmActiveConnectionStateActivated) {
-                                        activeState->activatedProfilePaths.insert(profilePath);
+                                        activeState->activatedProfilePaths.emplace(profilePath, activePathStr);
                                       }
                                     }
                                   }
@@ -2395,6 +2466,8 @@ void NetworkManagerService::refreshVpnAndActiveConnections(const std::function<v
                             info.path = std::string(connectionPath);
                             info.name = nm_profile::stringOf(cfg, "connection", "id").value_or(info.path);
                             info.kind = *kind;
+                            const auto uuid = nm_profile::stringOf(cfg, "connection", "uuid");
+                            info.turnOn = vpn_notes::read(uuid.value_or("")).turnOn;
                             info.interfaceName = nm_profile::stringOf(cfg, "connection", "interface-name").value_or("");
                             vpnState->vpnPaths.insert(info.path);
                             vpnState->vpns.push_back(std::move(info));

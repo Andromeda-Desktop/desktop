@@ -414,6 +414,7 @@
         "technology": "Technology",
         "upload": "Upload",
         "vpn": "VPN",
+        "vpn-dropped": "Disconnected",
         "wifi": "Wi-Fi",
         "wired": "Wired",
         "yes": "Yes"
@@ -620,6 +621,8 @@
       "vpn": {
         "connected": "Connected",
         "connecting": "Connecting...",
+        "dropped": "Disconnected",
+        "failed": "Did not connect",
         "none": "No VPN yet",
         "none-body": "A VPN you add to the network settings shows here.",
         "settings": "Network Settings..."
@@ -2250,6 +2253,8 @@
       "vpn-connect-failed-rejected": "The VPN server refused the sign-in.",
       "vpn-connect-failed-server-not-found": "The VPN server's name does not exist.",
       "vpn-connect-failed-title": "{name} did not connect",
+      "vpn-dropped": "Connecting again. Until then, apps use your normal connection.",
+      "vpn-dropped-title": "{name} was disconnected",
       "network-disconnect-failed": "Could not disconnect from the network",
       "polkit-agent": "Polkit Agent",
       "polkit-no-session": "Polkit agent needs logind, elogind, or XDG_SESSION_ID. On seatd-only setups it cannot register for graphical prompts. Use terminal pkexec for greeter sync, or install elogind for in-session authentication.",

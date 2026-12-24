@@ -48,12 +48,18 @@ enum class VpnFailureKind : std::uint8_t {
   Other,
 };
 
+// When a VPN connects without being asked.
+enum class VpnTurnOn : std::uint8_t { Never, OpenWifi, Always };
+
 struct VpnConnectionInfo {
   std::string path; // Backend settings connection object path.
   std::string name;
   VpnKind kind = VpnKind::Other;
   std::string interfaceName; // WireGuard's; empty when the profile sets none.
-  bool active = false;
+  bool active = false; // Connected, or connecting
+  bool connected = false;
+  VpnTurnOn turnOn = VpnTurnOn::Never;
+  bool dropped = false; // It went away by itself.
   std::optional<VpnFailureKind> failure; // Why its last connect failed; unset once it is tried again.
 
   bool operator==(const VpnConnectionInfo&) const = default;
@@ -68,7 +74,8 @@ enum class NetworkConnectivity {
 };
 
 // Activating: NetworkManager has a VPN connection that is not up yet (no routes, or waiting for a secret).
-enum class VpnState : std::uint8_t { Off, Activating, Up };
+// Dropped: one went away by itself and is not back; no other is up.
+enum class VpnState : std::uint8_t { Off, Activating, Up, Dropped };
 
 // nm-dbus-interface.h NMActiveConnectionStateReason; nullopt when the user or a removed profile ended it.
 [[nodiscard]] constexpr std::optional<VpnFailureKind> vpnFailureKind(std::uint32_t activeReason) noexcept {

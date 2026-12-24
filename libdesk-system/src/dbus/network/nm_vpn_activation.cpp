@@ -132,6 +132,12 @@ void NmVpnActivation::tryUnsaved(const nm_profile::Settings& settings, TrialHook
   }
 }
 
+void NmVpnActivation::follow(const std::string& activePath, const std::string& profilePath) {
+  if (m_up.try_emplace(activePath, Up{.profilePath = profilePath}).second) {
+    m_hooks.cameUp(profilePath);
+  }
+}
+
 void NmVpnActivation::answered() {
   if (--m_unanswered == 0) {
     m_early.clear();
@@ -148,6 +154,18 @@ void NmVpnActivation::begin(const std::string& activePath, Attempt attempt) {
 }
 
 void NmVpnActivation::onStateChanged(const std::string& activePath, std::uint32_t state, std::uint32_t reason) {
+  if (const auto up = m_up.find(activePath); up != m_up.end() && state >= kDeactivating) {
+    if (reason > kReasonNone) {
+      up->second.reason = reason;
+    }
+    if (state == kDeactivated) {
+      const Up ended = std::move(up->second);
+      m_up.erase(up);
+      kLog.info("vpn ended path={} reason={}", ended.profilePath, ended.reason);
+      m_hooks.ended(ended.profilePath, vpnFailureKind(ended.reason));
+    }
+    return;
+  }
   const auto it = m_attempts.find(activePath);
   if (it == m_attempts.end()) {
     if ((state == kActivated || state == kDeactivated) && m_unanswered > 0) {
@@ -160,6 +178,8 @@ void NmVpnActivation::onStateChanged(const std::string& activePath, std::uint32_
     m_attempts.erase(it);
     if (attempt.ended) {
       attempt.ended(std::nullopt);
+    } else {
+      follow(activePath, attempt.profilePath);
     }
     return;
   }

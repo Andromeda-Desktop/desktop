@@ -22,6 +22,10 @@ public:
     std::function<void(const std::string& profilePath, VpnFailureKind kind)> failed;
     // NetworkManager took or refused the request.
     std::function<void()> answered;
+    // A saved VPN is connected, whoever connected it.
+    std::function<void(const std::string& profilePath)> cameUp;
+    // It is no longer; nullopt when the user turned it off.
+    std::function<void(const std::string& profilePath, std::optional<VpnFailureKind> kind)> ended;
   };
 
   NmVpnActivation(SystemBus& bus, Hooks hooks);
@@ -29,6 +33,9 @@ public:
 
   NmVpnActivation(const NmVpnActivation&) = delete;
   NmVpnActivation& operator=(const NmVpnActivation&) = delete;
+
+  // An active connection found connected, which this did not start.
+  void follow(const std::string& activePath, const std::string& profilePath);
 
   // False when the request could not be sent.
   bool activate(const std::string& profilePath);
@@ -62,6 +69,11 @@ private:
   Hooks m_hooks;
   sdbus::Slot m_stateChanged;
   std::map<std::string, Attempt> m_attempts; // by active connection path
+  struct Up {
+    std::string profilePath;
+    std::uint32_t reason = 0;
+  };
+  std::map<std::string, Up> m_up; // by active connection path
   // Connections that came up or ended while a request was still unanswered: the signal can come before the reply names
   // them.
   std::map<std::string, Early> m_early;

@@ -4,6 +4,7 @@
 #include "core/log.h"
 #include "dbus/network/nm_vpn_activation.h"
 #include "dbus/network/nm_vpn_settings.h"
+#include "dbus/network/vpn_notes.h"
 #include "dbus/network/wireguard_config.h"
 #include "dbus/system_bus.h"
 #include "protocols/bus_names.h"
@@ -405,6 +406,20 @@ void NmVpnSetup::change(const std::string& path, const VpnChange& change, Done d
         done(false);
       }
       return;
+    }
+    if (change.turnOn.has_value()) {
+      const std::string uuid = nm_profile::stringOf(*settings, "connection", "uuid").value_or("");
+      vpn_notes::Notes notes = vpn_notes::read(uuid);
+      notes.turnOn = *change.turnOn;
+      const bool written = vpn_notes::write(uuid, notes);
+      // The rule alone does not touch the profile.
+      if (!written || change == VpnChange{.turnOn = change.turnOn}) {
+        m_hooks.changed();
+        if (done) {
+          done(written);
+        }
+        return;
+      }
     }
     nm_vpn_settings::apply(change, *settings, secrets);
     write("UpdateConnection", path, *settings, [this, done](bool success) {

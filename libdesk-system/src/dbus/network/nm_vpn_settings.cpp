@@ -1,5 +1,7 @@
 #include "dbus/network/nm_vpn_settings.h"
 
+#include "dbus/network/vpn_notes.h"
+
 #include <algorithm>
 #include <arpa/inet.h>
 #include <array>
@@ -268,6 +270,7 @@ namespace nm_vpn_settings {
     out.path = path;
     out.kind = *kind;
     out.uuid = valueOf<std::string>(settings, "connection", "uuid").value_or("");
+    out.turnOn = vpn_notes::read(out.uuid).turnOn;
     out.name = valueOf<std::string>(settings, "connection", "id").value_or("");
     const auto permissions = valueOf<std::vector<std::string>>(settings, "connection", "permissions");
     out.ownedByUser = permissions.has_value()

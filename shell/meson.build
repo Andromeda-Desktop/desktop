@@ -1492,6 +1492,7 @@ if build_tests
     'network_qr',
     'nm_vpn_secrets',
     'vpn_files',
+    'vpn_keeper',
     'focus',
     'focus_triggers',
     'app_mutes',

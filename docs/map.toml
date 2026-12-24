@@ -682,6 +682,15 @@ build = "shell"
 notes = "vpn_read makes a VpnDraft from a file, text or a code: wireguard_config reads WireGuard, openvpn_config cleans an OpenVPN file for NetworkManager's importer, which runs in a process of its own (`andromeda-shell vpn-import`). NmVpnSetup connects a draft before it is saved."
 
 [[feature]]
+name = "vpn drops"
+keywords = ["vpn dropped", "vpn disconnected", "turn on by itself", "always-on vpn", "open wi-fi"]
+module = "libdesk"
+entry = ["libdesk-system/src/dbus/network/vpn_keeper.h", "libdesk-system/src/dbus/network/vpn_notes.h"]
+test = "shell/tests/vpn_keeper_test.cpp"
+build = "shell"
+notes = "VpnKeeper turns VPNs on by their rule and brings back one that ended without the user. The rule is in vpn_notes, a file beside the VPN's certificates, because netplan drops what is put into NetworkManager's own profile."
+
+[[feature]]
 name = "clipboard"
 keywords = ["clipboard", "copy paste", "clipboard history", "paste"]
 module = "shell"

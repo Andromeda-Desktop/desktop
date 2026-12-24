@@ -103,7 +103,7 @@ namespace {
     TEST_CHECK(askFor(profile, kVpnSetting, {}).fields.size() == 1);
     const std::filesystem::path home = std::filesystem::temp_directory_path() / "andromeda-vpn-secrets-test";
     ::setenv("XDG_DATA_HOME", home.c_str(), 1);
-    const vpn_notes::Notes notes{.code = vpn_notes::Code{.question = "Token?", .visible = true}};
+    const vpn_notes::Notes notes{.code = vpn_notes::Code{.question = "Token?", .visible = true}, .turnOn = VpnTurnOn::Always};
     TEST_CHECK(vpn_notes::write(uuid, notes) && vpn_notes::read(uuid) == notes);
     TEST_CHECK(!vpn_notes::write("../elsewhere", notes) && vpn_notes::read("../elsewhere") == vpn_notes::Notes{});
     const Ask ask = askFor(profile, kVpnSetting, {});

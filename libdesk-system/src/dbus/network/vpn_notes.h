@@ -1,5 +1,7 @@
 #pragma once
 
+#include "dbus/network/network_types.h"
+
 #include <optional>
 #include <string>
 #include <string_view>
@@ -20,6 +22,7 @@ namespace vpn_notes {
 
   struct Notes {
     std::optional<Code> code;
+    VpnTurnOn turnOn = VpnTurnOn::Never;
 
     bool operator==(const Notes&) const = default;
   };

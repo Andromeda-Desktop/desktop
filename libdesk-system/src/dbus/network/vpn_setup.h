@@ -49,6 +49,7 @@ struct VpnDetails {
   bool asksSignIn = false;
   bool savesPassword = false;
   bool ownedByUser = false; // Saved for this user alone.
+  VpnTurnOn turnOn = VpnTurnOn::Never;
 };
 
 // What changes about a saved VPN; unset fields stay.
@@ -57,6 +58,9 @@ struct VpnChange {
   std::optional<bool> everything;
   std::optional<std::string> userName;
   std::optional<std::string> password; // Saved; empty: asked at each connect.
+  std::optional<VpnTurnOn> turnOn;
+
+  bool operator==(const VpnChange&) const = default;
 };
 
 enum class VpnCheckStep : std::uint8_t { FindingServer, Connecting, WaitingForAnswer, Connected };
