@@ -1671,6 +1671,13 @@ if build_tests
   )
   test('screencopy_connection_isolation', screencopy_connection_isolation_exe)
 
+  capture_session_test_exe = executable('capture_session_test',
+    sources: files('tests/capture_session_test.cpp', 'src/capture/capture_session.cpp'),
+    include_directories: include_directories('src'),
+    override_options: ['b_ndebug=false'],
+  )
+  test('capture_session', capture_session_test_exe)
+
   speaker_auto_mute_exe = executable('speaker_auto_mute_test',
     sources: files('tests/speaker_auto_mute_test.cpp', 'src/pipewire/speaker_auto_mute.cpp'),
     include_directories: include_directories('src'),
