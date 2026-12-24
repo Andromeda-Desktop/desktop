@@ -3,6 +3,7 @@
 unit_tests = [
   ['qos-policy', ['unit/qos_policy.cpp'], []],
   ['action-grants', ['unit/action_grants.cpp'], []],
+  ['action-trail', ['unit/action_trail.cpp'], []],
   ['settings-shortcut', ['unit/settings_shortcut.cpp'], []],
   ['qos-cpu-topology', ['unit/qos_cpu_topology.cpp'], []],
   ['qos-holds', ['unit/qos_holds.cpp'], []],
@@ -41,6 +42,8 @@ unit_tests = [
   ['scene-clip', ['unit/scene_clip.cpp'], [wayland_server_dep]],
   ['scene-batch', ['unit/scene_batch.cpp'], [wayland_server_dep]],
   ['crash-capture', ['unit/crash_capture.cpp'], [], ['-I' + meson.project_source_root()]],
+  ['run-record', ['unit/run_record.cpp'], [], ['-I' + meson.project_source_root()]],
+  ['stall-watch', ['unit/stall_watch.cpp'], [libsystemd_dep], ['-I' + meson.project_source_root()]],
   ['xwayland-outputs', ['unit/xwayland_outputs.cpp'], [andromeda_core_dep]],
   ['xwayland-xsettings', ['unit/xwayland_xsettings.cpp'], []],
   ['presentation', ['unit/presentation.cpp'], [andromeda_core_dep]],

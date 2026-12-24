@@ -3,9 +3,13 @@
 SendFiles(s device, a(hs) files) prints "SEND <device> <name>:<bytes> ..." and returns a transfer id.
 DeviceInfo gives battery 82, wifi and 88 of 256 GB free. RecentPhotos answers 3 photos (time now, now, a day ago)
 whose Thumbnail is a solid PNG; SavePhotoTo writes the photo into the folder and prints "SAVE <path> <folder>".
-FAKE_LINK_PHOTOS=denied answers RecentPhotos with .Refused("denied")."""
+FAKE_LINK_PHOTOS=denied answers RecentPhotos with .Refused("denied").
+A line "<device>|<state>|<number>|<name>|<app>" on stdin emits the Call signal (state: ringing, active, ended). With a
+sixth field "answer" the phone takes CallAction "answer": DeviceInfo call_answer is true until the next line.
+CallAction prints "CALL <device> <action>"."""
 import io
 import os
+import sys
 import time
 
 from gi.repository import Gio, GLib
@@ -16,6 +20,8 @@ XML = """<node><interface name="org.andromeda.Link1">
 <method name="RecentPhotos"><arg type="s" direction="in"/><arg type="q" direction="in"/><arg type="a(sst)" direction="out"/></method>
 <method name="Thumbnail"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="q" direction="in"/><arg type="ay" direction="out"/></method>
 <method name="SavePhotoTo"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="out"/></method>
+<method name="CallAction"><arg type="s" direction="in"/><arg type="s" direction="in"/></method>
+<signal name="Call"><arg type="s"/><arg type="s"/><arg type="s"/><arg type="s"/><arg type="s"/></signal>
 <property name="Devices" type="a(ssb)" access="read"/>
 <property name="DeviceInfo" type="a{sa{sv}}" access="read"/>
 </interface></node>"""
@@ -33,8 +39,21 @@ def image(path, size, fmt):
     return out.getvalue()
 
 
+ANSWER = [False]  # the ringing call takes "answer"
+
+
+def info():
+    return GLib.Variant("a{sa{sv}}", {"e2e-phone": {
+        "connected": GLib.Variant("b", True), "transport": GLib.Variant("s", "wifi"),
+        "battery": GLib.Variant("i", 82), "last_seen": GLib.Variant("x", NOW), "call_answer": GLib.Variant("b", ANSWER[0]),
+        "storage_free": GLib.Variant("t", 88 * 10**9), "storage_total": GLib.Variant("t", 256 * 10**9)}})
+
+
 def on_call(conn, sender, path, iface, method, params, invocation):
-    if method == "SendFiles":
+    if method == "CallAction":
+        print("CALL " + " ".join(params.unpack()), flush=True)
+        invocation.return_value(None)
+    elif method == "SendFiles":
         device, files = params.unpack()
         fds = invocation.get_message().get_unix_fd_list()
         parts = []
@@ -69,10 +88,7 @@ def on_call(conn, sender, path, iface, method, params, invocation):
 
 def on_get(conn, sender, path, iface, prop):
     if prop == "DeviceInfo":
-        return GLib.Variant("a{sa{sv}}", {"e2e-phone": {
-            "connected": GLib.Variant("b", True), "transport": GLib.Variant("s", "wifi"),
-            "battery": GLib.Variant("i", 82), "last_seen": GLib.Variant("x", NOW),
-            "storage_free": GLib.Variant("t", 88 * 10**9), "storage_total": GLib.Variant("t", 256 * 10**9)}})
+        return info()
     return GLib.Variant("a(ssb)", [("e2e-phone", "Pixel E2E", True)])
 
 
@@ -81,7 +97,22 @@ def on_bus(conn, name):
     conn.register_object("/org/andromeda/Link1", info, on_call, on_get, None)
 
 
+def on_line(source, condition, conn):
+    line = sys.stdin.readline()
+    if not line:
+        return False
+    fields = line.rstrip("\n").split("|")
+    answer = fields[5:] == ["answer"]
+    if answer != ANSWER[0]:
+        ANSWER[0] = answer
+        conn.emit_signal(None, "/org/andromeda/Link1", "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                         GLib.Variant("(sa{sv}as)", ("org.andromeda.Link1", {"DeviceInfo": info()}, [])))
+    conn.emit_signal(None, "/org/andromeda/Link1", "org.andromeda.Link1", "Call", GLib.Variant("(sssss)", tuple(fields[:5])))
+    return True
+
+
 def on_name(conn, name):
+    GLib.io_add_watch(sys.stdin, GLib.IO_IN | GLib.IO_HUP, on_line, conn)
     print("READY", flush=True)
 
 

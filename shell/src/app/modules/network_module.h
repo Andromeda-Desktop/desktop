@@ -18,6 +18,8 @@ public:
     // Runs once the service exists and its change callback is set.
     std::function<void(INetworkService&)> started;
     std::function<void(const NetworkState&, NetworkChangeOrigin)> changed;
+    // The secret agent has a new pending request, or its request ended.
+    std::function<void()> secretRequestChanged;
   };
 
   NetworkModule(SystemBus& bus, Hooks hooks);

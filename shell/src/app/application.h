@@ -65,6 +65,7 @@
 #include "shell/osd/media_osd.h"
 #include "shell/osd/osd_overlay.h"
 #include "shell/osd/toast_overlay.h"
+#include "shell/live_activity/left_behind.h"
 #include "shell/live_activity/live_activity_island.h"
 #include "shell/osd/privacy_osd.h"
 #include "shell/panel/panel_manager.h"
@@ -95,6 +96,7 @@
 #include "system/idle_dim.h"
 #include "system/location_service.h"
 #include "system/lock_keys_service.h"
+#include "system/app_opened.h"
 #include "system/screen_time_service.h"
 #include "system/weather_service.h"
 #include "theme/desktop_theme.h"
@@ -111,6 +113,7 @@
 #include "compositors/virtual_keyboard_service.h"
 #include "compositors/shell_wayland_connection.h"
 #include "countdown/countdown_service.h"
+#include "alarm/alarm_service.h"
 
 #include <atomic>
 #include <cstdint>
@@ -133,12 +136,16 @@ class BluetoothService;
 class BrightnessService;
 class KeyboardBacklightService;
 class DebugService;
+class LauncherEntryWatch;
 class SessionActivityWatch;
+class AlarmBusService;
 class AndromedaShellService;
+class CalendarBusService;
 class SystemHealthService;
 class SoftwareUpdateService;
 class SetupWizardPanel;
 class PolkitPanel;
+class VpnPromptPanel;
 class AmbientLightService;
 class EasyEffectsService;
 class INetworkService;
@@ -187,6 +194,7 @@ struct BluetoothState;
 struct NetworkState;
 struct PowerProfilesState;
 
+class LivePanel;
 namespace shelf { class ShelfPanel; }
 
 class Application {
@@ -277,6 +285,8 @@ private:
   // The one way to change what the authentication dialog shows.
   void handleAuthDialog(AuthDialogEvent event);
   void syncAuthPanel();
+  // Shows, refreshes or closes the VPN sign-in to match the network agent's pending request.
+  void syncVpnPrompt();
   void dropPolkitAgent();
   [[nodiscard]] bool likelySupportsInSessionPolkit() const noexcept;
   void syncClipboardService();
@@ -289,6 +299,8 @@ private:
   [[nodiscard]] bool timerHoldsSleep() const;
   // Runs the idle sleep a timer held back, once nothing holds it and the computer is still idle.
   void sleepAfterTimers();
+  // Turns a dark screen on while an alarm rings, and off again if nobody came.
+  void lightScreenForAlarms();
   bool setOutputPower(bool on);
   // lockscreen.lock_after_screen_off.
   void syncScreenOffLock();
@@ -383,7 +395,9 @@ private:
   CalendarService m_calendarService;
   CalendarReminderMonitor m_calendarReminderMonitor{m_configService, m_notificationManager};
   CountdownService m_countdownService{m_configService, m_notificationManager};
+  AlarmService m_alarmService{m_configService, m_notificationManager};
   std::optional<IdleActionRequest> m_sleepAfterTimers;
+  bool m_screenOnForAlarm = false;
   std::unique_ptr<SessionBus> m_bus;
   std::unique_ptr<SessionActivityWatch> m_sessionActivity;
   // Set when the early session bus connection fails. Reported once i18n has been
@@ -413,13 +427,17 @@ private:
   ActivityWindow m_activityWindow;
   WallpaperWindow m_wallpaperWindow;
   std::unique_ptr<DebugService> m_debugService;
+  std::unique_ptr<LauncherEntryWatch> m_launcherEntries;
   std::unique_ptr<AndromedaShellService> m_andromedaShellService;
+  std::unique_ptr<AlarmBusService> m_alarmBusService;
+  std::unique_ptr<CalendarBusService> m_calendarBusService;
   std::unique_ptr<SystemHealthService> m_systemHealthService;
   std::unique_ptr<SoftwareUpdateService> m_softwareUpdateService;
   // Owned by m_panelManager; told when m_softwareUpdateService changes.
   SetupWizardPanel* m_setupWizard = nullptr;
   // Owned by m_panelManager.
   PolkitPanel* m_polkitPanel = nullptr;
+  VpnPromptPanel* m_vpnPromptPanel = nullptr;
   SoftwareUpdateService* softwareUpdateService();
   // display.brightness_step: the brightness each display had before a rule dimmed it one step.
   std::map<std::string, float> m_dimmedFrom;
@@ -533,6 +551,7 @@ private:
   std::shared_ptr<SoundPlayer> m_soundPlayer;
 
   ScreenTimeService m_screenTimeService;
+  AppOpened m_appOpened;
 
   GlSharedContext m_glShared;
   // Pending m_glShared.initialize() on a worker thread; destroyed before m_glShared, so it waits for the worker.
@@ -547,9 +566,15 @@ private:
   PixelStreamService m_pixelStreamService;
   ThumbnailService m_thumbnailService;
   WallpaperScanner m_wallpaperScanner;
+  LiveActivities m_liveActivities; // before every surface that reads it
+  LeftBehind m_leftBehind{[this] {
+    m_bar.refresh();
+    m_panelManager.refreshPanel("live");
+  }};
   Bar m_bar;
   Dock m_dock;
   shelf::ShelfPanel* m_shelf = nullptr; // owned by m_panelManager
+  LivePanel* m_livePanel = nullptr; // the panel manager owns it
   DesktopWidgetsController m_desktopWidgetsController;
   DesktopIcons m_desktopIcons;
   LockScreen m_lockScreen;

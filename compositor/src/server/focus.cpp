@@ -96,7 +96,7 @@ namespace andromeda {
             group->active() != nullptr ? std::string_view(group->active()->name()) : std::string_view("<none>");
         kLog.debug(
             "workspace switch trigger=focus reason={} app_id='{}' output='{}' from='{}' to='{}'",
-            focusReasonName(reason), appId, outputName, current, workspace->name()
+            focusReasonName(reason), appId, outputName, Private{current}, Private{workspace->name()}
         );
         group->activate(workspace);
       }

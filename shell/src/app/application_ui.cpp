@@ -1,4 +1,5 @@
 #include "dbus/andromeda/software_update_service.h"
+#include "dbus/andromeda/store_service.h"
 #include "app/main_loop.h"
 #include "application.h"
 #include "shell/shelf/shelf_panel.h"
@@ -70,6 +71,7 @@
 #include "launcher/sticker_provider.h"
 #include "launcher/symbol_provider.h"
 #include "launcher/quicklink_provider.h"
+#include "launcher/store_provider.h"
 #include "launcher/script_provider.h"
 #include "launcher/web_search_provider.h"
 #include "launcher/focus_provider.h"
@@ -102,7 +104,9 @@
 #include "shell/notification_center/notification_center_panel.h"
 #include "shell/calendar_panel/calendar_panel.h"
 #include "shell/panel/plugin_panel.h"
+#include "shell/live_activity/live_panel.h"
 #include "shell/phone/phone_panel.h"
+#include "shell/network/vpn_prompt_panel.h"
 #include "shell/polkit/polkit_panel.h"
 #include "shell/session/session_ipc.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
@@ -351,12 +355,17 @@ void Application::initLockScreenAndSession() {
       .list = [this] { return m_countdownService.timers().sorted(); },
       .stop = [this](std::uint32_t id) { (void)m_countdownService.stop(id); },
       .addMinute = [this](std::uint32_t id) { (void)m_countdownService.add(id, std::chrono::minutes(1)); },
+      .alarms = [this] { return lockAlarms(m_alarmService); },
+      .stopAlarm = [this](std::uint32_t id) { (void)m_alarmService.stop(id); },
+      .snoozeAlarm = [this](std::uint32_t id) { (void)m_alarmService.snooze(id); },
   });
-  m_countdownService.addChangeCallback([this] {
+  const auto updateLock = [this] {
     if (m_lockScreen.isActive()) {
       m_lockScreen.requestUpdate();
     }
-  });
+  };
+  m_countdownService.addChangeCallback(updateLock);
+  m_alarmService.addChangeCallback(updateLock);
   m_lockScreen.setOpenPlayer([this](const std::string& busName, const std::string& desktopEntry) {
     if (MprisService* service = mpris(); service != nullptr) {
       media_player_open::openPlayer(
@@ -807,6 +816,20 @@ void Application::initPanelManagerAndPanels() {
   m_panelManager.setPanelAlias("session", "control-center", "session");
   m_panelManager.registerPanel("display-mode", std::make_unique<DisplayModePanel>(m_wayland));
   m_panelManager.registerPanel("test", std::make_unique<TestPanel>());
+  auto livePanel = std::make_unique<LivePanel>(
+      LiveFaces::Services{
+          .activities = &m_liveActivities,
+          .left = &m_leftBehind,
+          .mpris = mpris(),
+          .weather = &m_weatherService,
+          .calendar = &m_calendarService,
+          .notifications = &m_notificationManager,
+          .clipboard = &m_clipboardService,
+      },
+      m_configService, m_compositorPlatform
+  );
+  m_livePanel = livePanel.get();
+  m_panelManager.registerPanel("live", std::move(livePanel));
   m_panelManager.registerPanel("phone", std::make_unique<PhonePanel>(m_linkService.get()));
   const ControlCenterServices controlCenterServices{
       .notifications = &m_notificationManager,
@@ -855,7 +878,9 @@ void Application::initPanelManagerAndPanels() {
   {
     auto launcherPanel =
         std::make_unique<LauncherPanel>(&m_configService, m_accountsService.get(), &m_asyncTextureCache);
-    launcherPanel->addProvider(std::make_unique<AppProvider>(&m_configService, &m_compositorPlatform));
+    auto apps = std::make_unique<AppProvider>(&m_configService, &m_compositorPlatform);
+    AppProvider* const appProvider = apps.get();
+    launcherPanel->addProvider(std::move(apps));
     launcherPanel->addProvider(std::make_unique<WallpaperProvider>(&m_configService, &m_wayland, &m_themeService));
     launcherPanel->addProvider(std::make_unique<WindowProvider>(&m_compositorPlatform));
     launcherPanel->addProvider(
@@ -984,6 +1009,62 @@ void Application::initPanelManagerAndPanels() {
     launcherPanel->addProvider(std::move(clipboard));
     launcherPanel->addProvider(std::make_unique<StickerProvider>(&m_httpClient, &m_clipboardService));
     launcherPanel->addProvider(std::make_unique<SymbolProvider>(&m_clipboardService));
+    if (m_bus != nullptr) {
+      // Any entry with the app's id, also one from a package: then the app is here.
+      const auto entryOf = [](const std::string& id) -> const DesktopEntry* {
+        return StoreProvider::entryOf(windowDesktopEntries(), id);
+      };
+      const std::vector<std::string> answer{"shell", "launcher", "providers", "store", "global"};
+      launcherPanel->addProvider(std::make_unique<StoreProvider>(
+          std::make_unique<StoreBusService>(*m_bus),
+          StoreProvider::Hooks{
+              .allowed = [this]() -> std::optional<bool> {
+                const auto& providers = m_configService.config().shell.launcher.providers;
+                const auto it = std::ranges::find(providers, "store", &LauncherProviderConfig::name);
+                return it != providers.end() ? it->global : std::nullopt;
+              },
+              .allow = [this, answer](bool yes) { (void)m_configService.setOverride(answer, yes); },
+              .starts = [](const std::string& text) {
+                return std::ranges::any_of(desktopEntries(), [&text](const DesktopEntry& e) {
+                  return StoreProvider::startsWord(StringUtils::foldForSearch(e.name), text);
+                });
+              },
+              .installed = [entryOf](const std::string& id) { return entryOf(id) != nullptr; },
+              .named = [](const std::string& name) { return std::ranges::contains(desktopEntries(), name, &DesktopEntry::name); },
+              .open =
+                  [entryOf, appProvider](const std::string& id) {
+                    if (const DesktopEntry* entry = entryOf(id); entry != nullptr) {
+                      appProvider->launchEntry(*entry, nullptr);
+                    }
+                  },
+              .hasWindow = [entryOf] { return entryOf("dev.andromeda.AppStore") != nullptr; },
+              .show =
+                  [entryOf, appProvider](const std::string& id) {
+                    if (const DesktopEntry* store = entryOf("dev.andromeda.AppStore"); store != nullptr) {
+                      // Activate carries no address: the command line does, and hands it to a store that runs already.
+                      DesktopEntry page = *store;
+                      page.dbusActivatable = false;
+                      page.exec = "andromeda-app-store appstream:" + id;
+                      appProvider->launchEntry(page, nullptr);
+                    }
+                  },
+              .ended =
+                  [](const StoreApp& app, const std::string& reason) {
+                    if (reason.empty()) {
+                      notify::info(
+                          i18n::tr("launcher.providers.store.title"), i18n::tr("launcher.store.done-title", "name", app.name),
+                          i18n::tr("launcher.store.done-body")
+                      );
+                    } else {
+                      notify::error(
+                          i18n::tr("launcher.providers.store.title"),
+                          i18n::tr("launcher.store.failed-title", "name", app.name), StoreProvider::failureText(reason)
+                      );
+                    }
+                  },
+          }
+      ));
+    }
     auto files = std::make_unique<FilesProvider>(&m_clipboardService, m_bus.get());
     m_filesProvider = files.get();
     files->setHooks({
@@ -1119,6 +1200,7 @@ void Application::initPanelManagerAndPanels() {
     m_dock.scheduleSmartAutoHideReevaluation();
   });
   m_panelManager.setPanelOpenedCallback([this] {
+    syncLiveActivity(); // the card and the island take turns with a ringing call
     m_launcherAutoPasteTimer.stop(); // the copied text was for the window, not for the field that opens over it
     if (m_panelManager.isAttachedOpen()) {
       m_bar.revealAutoHideForAttachedPanel(
@@ -1133,6 +1215,7 @@ void Application::initPanelManagerAndPanels() {
     }
   });
   m_panelManager.setPanelClosedCallback([this] {
+    syncLiveActivity(); // the card and the island take turns with a ringing call
     m_bar.rearmTooltipForHoveredWidget();
     m_bar.updateHiding();
     // Widgets that stay visible while their panel is open re-evaluate on the next update.
@@ -1161,6 +1244,12 @@ void Application::initPanelManagerAndPanels() {
                                [this](AuthDialogEvent event) { handleAuthDialog(event); });
   m_polkitPanel = polkitPanel.get();
   m_panelManager.registerPanel("polkit", std::move(polkitPanel));
+  auto vpnPromptPanel = std::make_unique<VpnPromptPanel>(
+      [this] { return networkSecretAgent(); },
+      [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { syncVpnPrompt(); }); }
+  );
+  m_vpnPromptPanel = vpnPromptPanel.get();
+  m_panelManager.registerPanel(VpnPromptPanel::kPanelId, std::move(vpnPromptPanel));
   auto setupWizard = std::make_unique<SetupWizardPanel>(&m_configService, &m_wayland, m_linkService.get(),
                                                         m_systemBus.get(), [this] { return softwareUpdateService(); });
   m_setupWizard = setupWizard.get();
@@ -1275,6 +1364,7 @@ void Application::initNotificationAndOsd() {
   m_liveActivity.setClipboard(&m_clipboardService);
   m_liveActivity.setVisibilityCallback([this](wl_output* output, bool visible) { m_bar.setCenterIslandHidden(output, visible); });
   m_liveActivity.setSpaceProvider([this](wl_output* output) { return m_bar.centerIslandSpace(output); });
+  m_liveActivity.setCoverCallback([this](wl_output* output, bool covered) { m_bar.setCenterCovered(output, covered); });
   m_liveActivity.setTransitionPredicate([this](wl_output* output) { return m_bar.isTransitioning(output); });
   m_liveActivity.setRestSources(
       [this] { return pipewire(); }, [this] { return mpris(); }, &m_notificationManager,
@@ -1335,6 +1425,7 @@ void Application::initNotificationAndOsd() {
           },
   });
   (void)m_calendarService.addChangeCallback(m_liveActivity.refresher());
+  (void)m_calendarService.addChangeCallback([this] { m_bar.refresh(); });
   m_osdOverlay.setIsland(
       [this](const OsdContent& content) { return m_liveActivity.showOsd(content); },
       [this] { return m_liveActivity.osdVisible(); }
@@ -1409,6 +1500,7 @@ void Application::initNotificationAndOsd() {
   m_idleManager.setLiveIdleChangeCallback([this] {
     if (m_idleManager.liveIdleSeconds() == 0) {
       m_sleepAfterTimers.reset();
+      m_screenOnForAlarm = false;
       applyPresence(m_presenceWatch.activity());
     }
   });
@@ -1489,6 +1581,8 @@ void Application::initBarDockAndLayout() {
       .audioSpectrum = m_pipewireSpectrum.get(),
       .httpClient = &m_httpClient,
       .weather = &m_weatherService,
+      .calendar = &m_calendarService,
+      .liveActivities = &m_liveActivities,
       .renderContext = &m_renderContext,
       .nightLight = &m_gammaService,
       .theme = &m_themeService,
@@ -1502,7 +1596,15 @@ void Application::initBarDockAndLayout() {
       .scriptApi = &m_scriptApi,
       .bus = m_bus.get(),
       .appMenuRegistrar = m_appMenuRegistrar.get(),
+      .shelf = m_shelf != nullptr ? &m_shelf->store() : nullptr,
+      .trash = &m_dock.trashAccess(),
+      .left = &m_leftBehind,
   });
+  m_dock.trashAccess().changed = [this] { m_bar.refresh(); };
+  m_leftBehind.start(m_dirWatcher, m_notificationManager);
+  if (m_shelf != nullptr) {
+    m_shelf->setChangedCallback([this] { m_bar.refresh(); });
+  }
   if (m_appMenuRegistrar != nullptr) {
     m_appMenuRegistrar->setChangedCallback([this] { m_bar.refresh(); });
   }
@@ -1676,6 +1778,7 @@ void Application::initWidgetControllersAndCallbacks() {
                                         message);
     });
   }
+  m_dock.setLiveActivities(&m_liveActivities);
   m_dock.setFileOps(m_desktopIcons.fileOps(), &m_desktopIcons.watcher());
   m_configService.addReloadCallback([this] { m_desktopIcons.sync(); });
   m_desktopWidgetsController.setOnEnterEditCallback([this] { m_settingsWindow.closeForWidgetEditor(); });

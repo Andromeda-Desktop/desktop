@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Settings › Privacy and Security against mock_gaze.py on the test's private system bus: the Sign-in card shows the
+# Settings › Users and password against mock_gaze.py on the test's private system bus: the Sign-in card shows the
 # stored faces, the Face Unlock page lists them, and Remove (after the confirm alert) deletes one through gazed.
 # Screenshots in $OUT (default ./artifacts/settings-privacy).
 set -euo pipefail
@@ -17,16 +17,16 @@ BEFORE_NOCTALIA='
 ' with_noctalia '
   fail() { echo "FAIL: $*" >&2; exit 1; }
   click() { "$POINTER" 1280 720 move "$1" "$2" click 272 > /dev/null; sleep 1.5; }
-  "$NOCTALIA" msg settings-open privacy > /dev/null
+  "$NOCTALIA" msg settings-open sign-in > /dev/null
   wait_calls "^ListFaces" 1
   sleep 0.5
   grim "$OUT/privacy-main.png"
   # Positions on the 1280x720 headless output (screenshots in $OUT show them).
-  click 1042 254  # Face Unlock chevron (only the chevron opens the page; the window may open narrow)
+  click 1162 516  # Face Unlock chevron (only the chevron opens the page; the window may open narrow)
   grim "$OUT/privacy-face.png"
-  click 1011 311  # Remove on "With glasses"
+  click 1133 242  # Remove on "With glasses"
   grim "$OUT/privacy-remove-alert.png"
-  click 709 366    # alert Remove
+  click 710 366    # alert Remove
   wait_calls "^DeleteFace .* With glasses" 1
   wait_calls "^ListFaces" 2
   sleep 0.5
@@ -38,9 +38,9 @@ BEFORE_NOCTALIA='
   grim "$OUT/lock-screen-link.png"
   # The private bus has no fprintd: the Fingerprint page says to install it, not that there is no reader.
   "$NOCTALIA" msg settings-close > /dev/null
-  "$NOCTALIA" msg settings-open privacy > /dev/null
+  "$NOCTALIA" msg settings-open sign-in > /dev/null
   sleep 1
-  click 1042 295  # Fingerprint chevron, one row under Face Unlock
+  click 1162 557  # Fingerprint chevron, one row under Face Unlock
   grim "$OUT/privacy-finger.png"
 '
 echo PASS
