@@ -488,9 +488,9 @@ build = "shell"
 
 [[feature]]
 name = "lock screen notices and phone row"
-keywords = ["lock notice", "lock notices", "lock phone", "lock call"]
+keywords = ["lock notice", "lock notices", "lock phone", "lock call", "lock timer"]
 module = "shell"
-entry = ["shell/src/dbus/andromeda/lock_notice_client.cpp", "shell/src/shell/lockscreen/lock_phone_row.cpp", "shell/src/shell/lockscreen/lock_call_card.cpp"]
+entry = ["shell/src/dbus/andromeda/lock_notice_client.cpp", "shell/src/shell/lockscreen/lock_phone_row.cpp", "shell/src/shell/lockscreen/lock_call_card.cpp", "shell/src/shell/lockscreen/lock_timer_card.cpp"]
 test = "tests/e2e/shell_lock_notices.sh"
 build = "shell"
 

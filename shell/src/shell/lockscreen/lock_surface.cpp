@@ -23,6 +23,7 @@
 #include "render/scene/accessible.h"
 #include "render/scene/wallpaper_node.h"
 #include "render/text/font_registry.h"
+#include "shell/lockscreen/lock_reason_hint.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lockscreen_login_box.h"
 #include "shell/lockscreen/lockscreen_session_actions.h"
@@ -616,6 +617,7 @@ LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) :
     column.build(m_root, m_animations);
     m_cards.build(column.glanceLayer());
     m_callCard.build(m_root);
+    m_timerCard.build(m_root);
     m_chrome.build(m_root);
     m_alert.build(m_root);
     startAndromedaClock();
@@ -687,6 +689,11 @@ LockSurface::~LockSurface() {
 
 void LockSurface::setNoticeProvider(LockNoticeProvider notices) {
   m_notices = std::move(notices);
+  requestUpdate();
+}
+
+void LockSurface::setTimers(LockTimers timers) {
+  m_timers = std::move(timers);
   requestUpdate();
 }
 
@@ -1147,6 +1154,14 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
       }
       focusPasswordField();
       requestLayout();
+    }
+    if (m_locked && pressed && m_timerCard.state().timer.has_value()) {
+      const LockTimerCard::Hit hit = m_timerCard.hitTest(x, y);
+      const auto& answer = hit == LockTimerCard::Hit::Stop ? m_timers.stop : m_timers.addMinute;
+      if (hit != LockTimerCard::Hit::None && answer) {
+        answer(m_timerCard.state().timer->id);
+        focusPasswordField();
+      }
     }
     if (m_locked && pressed) {
       wakeGlance();
@@ -1975,6 +1990,33 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
       state.hint = i18n::tr("lockscreen.call.decline-pending");
     }
   }
+  // The user's timers. One that ended takes the reason card's place, and the reason moves to the line under the field;
+  // one that counts leaves it. A call goes first.
+  LockTimerCard::State timer;
+  if (visible && m_timers.list && call.deviceId.empty()) {
+    if (const auto timers = m_timers.list(); !timers.empty()) {
+      const bool ended = timers.front().state == countdown::State::Done;
+      if (ended || state.reasonTitle.empty()) {
+        timer.timer = timers.front();
+        timer.more = timers.size() - 1;
+      }
+      if (ended) {
+        state.hint = lock_prompt::hintWithReason(
+            state.hint, state.hintError, !m_password.empty(), state.reasonTitle, state.reasonBody,
+            [](std::string_view first, std::string_view second) {
+              return i18n::tr("lockscreen.reason-hint", "reason", first, "text", second);
+            }
+        );
+        state.reasonTitle.clear();
+        state.reasonBody.clear();
+      }
+    }
+    if (m_config != nullptr) {
+      timer.showName = m_config->config().lockscreen.notificationContent == "shown";
+      timer.timeFormat = m_config->config().shell.timeFormat;
+    }
+  }
+  m_timerCard.setState(std::move(timer));
   if (visible && !m_powerError.empty()) {
     state.hint = m_powerError;
     state.hintError = true;
@@ -1989,7 +2031,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
       .greeting = !state.greetingText.empty(),
       .logo = state.logo,
       .reasonCard = !state.reasonTitle.empty(),
-      .callBlock = call.deviceId.empty() ? 0.0F : LockCallCard::kBlockHeight,
+      .callBlock = call.deviceId.empty() ? m_timerCard.blockHeight() : LockCallCard::kBlockHeight,
   };
   if (m_config != nullptr) {
     input.clockSize = clockSizeFor(m_config->config().lockscreen.clockSize);
@@ -2004,6 +2046,13 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   m_cards.layout(renderer, place, scale);
   m_callCard.setState(std::move(call));
   m_callCard.layout(renderer, place.columnCx, place.cardBottom, scale);
+  const countdown::Clock now = countdown::Clock::now();
+  m_timerCard.layout(renderer, place.columnCx, place.cardBottom, scale, now);
+  if (const auto wait = m_timerCard.nextChange(now); wait.has_value()) {
+    m_timerSecond.start(*wait, [this] { requestLayout(); });
+  } else {
+    m_timerSecond.stop();
+  }
 
   AuthChrome::State chrome;
   if (const auto* menu = std::get_if<PowerMenu>(&m_power)) {

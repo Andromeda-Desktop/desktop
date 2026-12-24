@@ -347,6 +347,16 @@ void Application::initLockScreenAndSession() {
   );
   m_lockScreen.setLoginBoxServices(&m_sessionActionRunner, mpris(), &m_weatherService, &m_httpClient);
   m_lockScreen.setNoticeProvider([this] { return groupUnseenNotices(m_notificationManager.history()); });
+  m_lockScreen.setTimers({
+      .list = [this] { return m_countdownService.timers().sorted(); },
+      .stop = [this](std::uint32_t id) { (void)m_countdownService.stop(id); },
+      .addMinute = [this](std::uint32_t id) { (void)m_countdownService.add(id, std::chrono::minutes(1)); },
+  });
+  m_countdownService.addChangeCallback([this] {
+    if (m_lockScreen.isActive()) {
+      m_lockScreen.requestUpdate();
+    }
+  });
   m_lockScreen.setOpenPlayer([this](const std::string& busName, const std::string& desktopEntry) {
     if (MprisService* service = mpris(); service != nullptr) {
       media_player_open::openPlayer(

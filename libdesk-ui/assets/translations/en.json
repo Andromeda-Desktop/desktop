@@ -2020,6 +2020,7 @@
     "pam-error": "Can't check your password: {message}",
     "password-required": "Password required",
     "ready": "Type your password and press Enter.",
+    "reason-hint": "{reason}. {text}",
     "ryoku": {
       "checking": "Checking your key",
       "look": "Look ✦ or type your key",
@@ -7220,6 +7221,7 @@
   "timer": {
     "after-ended": "{first}, ended at {time}",
     "after-ends": "{first}, ends at {time}",
+    "after-more": "{first}, {count} more",
     "after-paused": "{first}, paused",
     "done": "Time’s up",
     "done-named": "{name} is done",
