@@ -13,6 +13,7 @@
 #include "core/input/key_symbols.h"
 #include "core/text_clipboard.h"
 #include "i18n/i18n.h"
+#include "notes/merge.h"
 #include "notes/note.h"
 #include "protocols/uri.h"
 #include "render/core/async_texture_cache.h"
@@ -1845,25 +1846,12 @@ namespace notes {
     if (body == old) {
       return;
     }
-    const std::size_t common = std::min(old.size(), body.size());
-    std::size_t first = 0;
-    while (first < common && old[first] == body[first]) {
-      ++first;
+    std::vector<desk::text::Document::Replacement> changes;
+    for (const desk::notes::Difference& place : desk::notes::differences(old, body)) {
+      changes.push_back({{place.start, place.end}, std::string(place.text)});
     }
-    while (first > 0 && !document.text().boundary(first)) {
-      --first;
-    }
-    std::size_t tail = 0;
-    while (tail < common - first && old[old.size() - tail - 1] == body[body.size() - tail - 1]) {
-      ++tail;
-    }
-    while (tail > 0 && !document.text().boundary(old.size() - tail)) {
-      --tail;
-    }
-
     // Every page of the note moves with the change by itself.
-    desk::text::Selection before = m_state->view != nullptr ? m_state->view->field().selection() : m_state->selection;
-    (void)document.replace({first, old.size() - tail}, std::string_view(body).substr(first, body.size() - first - tail), before);
+    (void)document.adopt(std::move(changes));
   }
 
   void Page::moved(std::filesystem::path folder) {

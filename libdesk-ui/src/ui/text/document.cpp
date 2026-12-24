@@ -19,6 +19,11 @@ namespace desk::text {
   namespace {
     constexpr std::size_t kBlock = 8192;
     constexpr std::size_t kHistory = 256;
+    // An outside change at more places than this is a rewrite: it counts as one place, from the first to the last.
+    constexpr std::size_t kPlaces = 128;
+    // Outside places, summed over the steps of undo and redo, that the history moves over before the older steps are let
+    // go. It bounds the time and the pieces of one outside change; up to 4 places keep every step.
+    constexpr std::size_t kCarry = 4 * kHistory;
 
     bool valid(std::string_view text) {
       return text.empty() || g_utf8_validate(text.data(), static_cast<gssize>(text.size()), nullptr);
@@ -31,10 +36,15 @@ namespace desk::text {
       return static_cast<std::size_t>(std::count_if(text.begin(), text.end(), lead));
     }
 
-    Root leaf(const std::shared_ptr<const std::string>& data, std::size_t offset, std::size_t bytes) {
+    Root leaf(const std::shared_ptr<const std::string>& data, std::size_t offset, std::size_t bytes, std::size_t breaks,
+              std::size_t characters) {
       if (!bytes) return {};
+      return std::make_shared<Piece>(Piece{{}, {}, data, offset, bytes, breaks, characters, 1});
+    }
+
+    Root leaf(const std::shared_ptr<const std::string>& data, std::size_t offset, std::size_t bytes) {
       const auto text = std::string_view(*data).substr(offset, bytes);
-      return std::make_shared<Piece>(Piece{{}, {}, data, offset, bytes, count(text, true), count(text, false), 1});
+      return leaf(data, offset, bytes, count(text, true), count(text, false));
     }
 
     int height(const Root& node) { return node ? node->height : 0; }
@@ -65,7 +75,7 @@ namespace desk::text {
       if (height(b) > height(a) + 1) return balance(join(a, b->left), b->right);
       if (a && b && a->source && b->source && a->bytes + b->bytes <= 512) {
         auto merged = std::make_shared<const std::string>(std::string(a->span()).append(b->span()));
-        return leaf(merged, 0, merged->size());
+        return leaf(merged, 0, merged->size(), a->breaks + b->breaks, a->characters + b->characters);
       }
       return pair(a, b);
     }
@@ -93,13 +103,26 @@ namespace desk::text {
     std::pair<Root, Root> split(const Root& p, std::size_t at) {
       if (!at) return {{}, p};
       if (at == p->bytes) return {p, {}};
-      if (p->source) return {leaf(p->source, p->start, at), leaf(p->source, p->start + at, p->bytes - at)};
+      if (p->source) {
+        // Only the shorter side is counted; the other has the rest.
+        const bool front = at <= p->bytes - at;
+        const auto part = front ? leaf(p->source, p->start, at) : leaf(p->source, p->start + at, p->bytes - at);
+        const auto rest = leaf(p->source, front ? p->start + at : p->start, p->bytes - part->bytes,
+                               p->breaks - part->breaks, p->characters - part->characters);
+        if (front) return {part, rest};
+        return {rest, part};
+      }
       if (at <= p->left->bytes) {
         auto [l, r] = split(p->left, at);
         return {l, join(r, p->right)};
       }
       auto [l, r] = split(p->right, at - p->left->bytes);
       return {join(p->left, l), r};
+    }
+
+    Root splice(const Root& text, std::size_t start, std::size_t end, const Root& with) {
+      auto [before, tail] = split(text, start);
+      return join(join(before, with), split(tail, end - start).second);
     }
 
     void append(const Root& p, std::size_t offset, std::size_t bytes, std::string& dest) {
@@ -187,12 +210,11 @@ namespace desk::text {
     const bool inserts = !n && !utf8.empty(), deletes = n && utf8.empty();
     if (merge == Merge::Typing && !inserts) merge = Merge::None;
     if (merge == Merge::Deleting && !deletes) merge = Merge::None;
-    auto [before, tail] = split(m_text.m_root, range.start());
-    auto after = split(tail, n).second;
-    auto next = join(join(before, build(std::string(utf8))), after);
+    auto next = splice(m_text.m_root, range.start(), range.end(), build(std::string(utf8)));
     const auto now = std::chrono::steady_clock::now();
     const bool backward = merge == Merge::Deleting && range.end() == m_tail;
-    const bool continues = merge != Merge::None && merge == m_merge && !m_undo.empty() && m_redo.empty() &&
+    const bool keyed = merge == Merge::Typing || merge == Merge::Deleting;
+    const bool continues = keyed && merge == m_merge && !m_undo.empty() && m_redo.empty() &&
         now - m_stamp <= std::chrono::seconds(1) &&
         (merge == Merge::Typing ? range.start() == m_tail : backward || range.start() == m_tail);
     m_last={{range,{range.start(),range.start()+utf8.size()}}};
@@ -252,11 +274,7 @@ namespace desk::text {
     if (same) return false;
     auto next=m_text.m_root;
     const auto replacement=build(std::string(utf8));
-    for (auto i=ranges.rbegin();i!=ranges.rend();++i) {
-      auto [before,tail]=split(next,i->start());
-      auto after=split(tail,i->end()-i->start()).second;
-      next=join(join(before,replacement),after);
-    }
+    for (auto i=ranges.rbegin();i!=ranges.rend();++i) next=splice(next,i->start(),i->end(),replacement);
     m_merge=Merge::None;
     m_joinable=false;
     m_undo.push_back({m_text,view,{}});
@@ -275,6 +293,109 @@ namespace desk::text {
     view=ranges.back();
     ++m_revision;
     m_observers.emit();
+    return true;
+  }
+
+  bool Document::adopt(std::vector<Replacement> changes) {
+    std::size_t last = 0;
+    for (const auto& [range, text] : changes) {
+      if (range.start() < last || !m_text.boundary(range.start()) || !m_text.boundary(range.end()) || !valid(text))
+        return false;
+      last = range.end();
+    }
+    std::erase_if(changes, [&](const Replacement& change) {
+      const auto n = change.range.end() - change.range.start();
+      return n == change.text.size() && m_text.read(change.range.start(), n) == change.text;
+    });
+    if (changes.empty()) return false;
+    if (changes.size() > kPlaces) {
+      const auto start = changes.front().range.start();
+      std::size_t at = start;
+      std::string joined;
+      for (const auto& [range, text] : changes) {
+        joined += m_text.read(at, range.start() - at);
+        joined += text;
+        at = range.end();
+      }
+      changes = {{{start, at}, std::move(joined)}};
+    }
+    std::vector<Place> places;
+    places.reserve(changes.size());
+    for (auto& [range, text] : changes) places.push_back({{range.start(), range.end()}, Snapshot(std::move(text))});
+    std::size_t room = kCarry;
+    carry(m_undo, places, &Change::after, &Change::before, room);
+    carry(m_redo, places, &Change::before, &Change::after, room);
+    auto next = m_text.m_root;
+    for (auto place = places.rbegin(); place != places.rend(); ++place)
+      next = splice(next, place->range.start(), place->range.end(), place->text.m_root);
+    m_last.clear();
+    std::size_t grown = 0; // modulo arithmetic: the text may also shrink
+    for (const auto& [range, text] : places) {
+      const auto start = range.start() + grown;
+      m_last.push_back({range, {start, start + text.size()}});
+      grown += text.size() - (range.end() - range.start());
+    }
+    m_text.m_root = std::move(next);
+    m_merge = Merge::None;
+    m_joinable = false;
+    ++m_revision;
+    m_observers.emit();
+    return true;
+  }
+
+  void Document::carry(std::deque<Entry>& history, std::vector<Place> places, Selection Change::*near,
+                       Selection Change::*far, std::size_t& room) {
+    std::size_t kept = 0;
+    for (auto step = history.rbegin(); step != history.rend(); ++step, ++kept) {
+      if (places.size() > room) break;
+      room -= places.size();
+      if (!carry(*step, places, near, far)) break;
+    }
+    history.erase(history.begin(), history.end() - static_cast<std::ptrdiff_t>(kept));
+  }
+
+  // Moves one step over the places and leaves them as the step's own text has them; false, with the step as it was, when
+  // one of them overlaps the step's edit.
+  bool Document::carry(Entry& step, std::vector<Place>& places, Selection Change::*near, Selection Change::*far) {
+    const auto length = [](Selection range) { return range.end() - range.start(); };
+    std::vector<Place> mapped;
+    std::vector<bool> ahead; // inserted in front of the step's edit, at its very start
+    std::vector<std::size_t> shifts; // how far each of the step's changes moves
+    std::size_t own = 0, outer = 0; // what the step's changes and the places before have grown by, modulo
+    for (const auto& [range, text] : places) {
+      for (; shifts.size() < step.changes.size(); shifts.push_back(outer)) {
+        const Change& change = step.changes[shifts.size()];
+        if ((change.*near).end() > range.start()) break;
+        own += length(change.*near) - length(change.*far);
+      }
+      bool first = false;
+      if (shifts.size() < step.changes.size()) {
+        const auto start = (step.changes[shifts.size()].*near).start();
+        if (range.end() > start) return false;
+        first = !length(range) && range.start() == start;
+      }
+      mapped.push_back({{range.start() - own, range.end() - own}, text});
+      ahead.push_back(first);
+      outer += text.size() - length(range);
+    }
+    shifts.resize(step.changes.size(), outer);
+    for (std::size_t i = 0; i < shifts.size(); ++i)
+      for (Selection* range : {&step.changes[i].before, &step.changes[i].after})
+        *range = {range->anchor + shifts[i], range->caret + shifts[i]};
+
+    const auto moved = [&](std::size_t at) {
+      std::size_t grown = 0;
+      for (std::size_t i = 0; i < mapped.size() && at >= mapped[i].range.start(); ++i) {
+        const auto& [range, text] = mapped[i];
+        if (at >= range.end() && (length(range) || at > range.start() || ahead[i])) grown += text.size() - length(range);
+        else if (at > range.start()) return range.start() + grown + text.size();
+      }
+      return at + grown;
+    };
+    step.view = {moved(step.view.anchor), moved(step.view.caret)};
+    for (auto place = mapped.rbegin(); place != mapped.rend(); ++place)
+      step.text.m_root = splice(step.text.m_root, place->range.start(), place->range.end(), place->text.m_root);
+    places = std::move(mapped);
     return true;
   }
 

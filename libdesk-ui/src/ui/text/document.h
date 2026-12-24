@@ -58,6 +58,16 @@ namespace desk::text {
     enum class Merge : std::uint8_t { None, Typing, Deleting, Join };
     bool replace(Selection range, std::string_view utf8, Selection& view, Merge merge = Merge::None);
     bool replaceMany(std::vector<Selection>& ranges, std::string_view utf8, Selection& view);
+    struct Replacement {
+      Selection range;
+      std::string text;
+    };
+    // Somebody else's change to the text, at sorted, disjoint ranges. It is no undo step: the history moves over it, so
+    // that undo and redo act on the user's own edits alone. A step whose edit it overlaps cannot be told apart from it
+    // and goes, with all behind it; a change at many places lets older steps go as well, which bounds its cost. Text
+    // touching a step's edit stays outside it; where the edit removed text, the outside text stands behind what comes
+    // back. False when no range changes or a range or text is not valid.
+    bool adopt(std::vector<Replacement> changes);
     // Project a second view's byte positions across exactly the last transaction (including undo).
     [[nodiscard]] Selection rebase(Selection previous) const;
     // Called after each transaction, while rebase() still speaks of it.
@@ -74,6 +84,15 @@ namespace desk::text {
       Selection view;
       std::vector<Change> changes;
     };
+    struct Place {
+      Selection range;
+      Snapshot text;
+    };
+    // `places` are in the text next to history.back(); `near` names each change's range in that text, `far` in the
+    // step's own. `room` is what is left to move, in places times steps.
+    static void carry(std::deque<Entry>& history, std::vector<Place> places, Selection Change::*near,
+                      Selection Change::*far, std::size_t& room);
+    static bool carry(Entry& step, std::vector<Place>& places, Selection Change::*near, Selection Change::*far);
     // The last transaction alone, old range to new range, even when it joined an earlier undo step.
     std::vector<Change> m_last;
     Merge m_merge = Merge::None;

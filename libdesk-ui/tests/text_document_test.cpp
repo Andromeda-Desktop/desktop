@@ -9,11 +9,16 @@
 #include "platform/input_events.h"
 #include "render/scene/input_area.h"
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
+#include <glib.h>
 #include <random>
+#include <set>
 
 using desk::text::Document;
 using desk::text::DocumentInput;
@@ -240,6 +245,562 @@ namespace {
     for (std::size_t i = 0; i < 3; ++i) check(forward.replace({1,2}, "", view, Merge::Deleting), "forward delete");
     check(forward.text().read() == "aef" && forward.undo(view) && forward.text().read() == "abcdef" &&
           !forward.undo(view), "one undo restores a run of forward deletes");
+  }
+
+  using Places = std::vector<Document::Replacement>;
+
+  bool outside(Document& doc, Places places) { return doc.adopt(std::move(places)); }
+
+  std::size_t boundaryIn(const std::string& text, std::mt19937& random) {
+    std::size_t at = random() % (text.size() + 1);
+    while (at < text.size() && (static_cast<unsigned char>(text[at]) & 0xc0U) == 0x80U) --at;
+    return at;
+  }
+
+  std::string somePiece(std::mt19937& random) {
+    static const char* const kPieces[] = {"", "a", "bc", "é", "\n", "@1 "};
+    return kPieces[random() % 6];
+  }
+
+  // Five runs of text kept apart by '#', which nobody types or removes: the user writes in runs 1 and 3, somebody else
+  // in 0, 2 and 4. So no outside change ever touches an own one, and the whole history has to survive every one.
+  struct Runs {
+    std::array<std::string, 5> run{"head\n", "first", " between ", "second", "tail"};
+    [[nodiscard]] std::string text() const { return run[0] + '#' + run[1] + '#' + run[2] + '#' + run[3] + '#' + run[4]; }
+    [[nodiscard]] std::size_t start(std::size_t index) const {
+      std::size_t at = 0;
+      for (std::size_t i = 0; i < index; ++i) at += run[i].size() + 1;
+      return at;
+    }
+  };
+  struct Cursor {
+    std::size_t run = 1, anchor = 0, caret = 0;
+  };
+  struct Step {
+    std::string one, three; // the own runs this step goes back to
+    Cursor view;
+    bool single = true;
+  };
+
+  void outsideApart() {
+    using Merge = Document::Merge;
+    std::mt19937 random(2512);
+    std::size_t carried = 0;
+    for (int round = 0; round < 1500; ++round) {
+      Runs model;
+      Document doc(model.text());
+      std::deque<Step> undo, redo;
+      Merge last = Merge::None;
+      bool joinable = false, foreign = false;
+      std::size_t tail = 0, run = 1, caret = 0;
+      Selection view{};
+      const auto at = [&](const Cursor& cursor) {
+        return Selection{model.start(cursor.run) + cursor.anchor, model.start(cursor.run) + cursor.caret};
+      };
+      const auto keep = [&](const Step& step) {
+        undo.push_back(step);
+        if (undo.size() > 256) undo.pop_front();
+        redo.clear();
+      };
+      const auto own = [&](std::size_t from, std::size_t to, const std::string& piece, Merge merge) {
+        const auto base = model.start(run);
+        const bool same = model.run[run].substr(from, to - from) == piece;
+        view = {base + from, base + to};
+        check(doc.replace({base + from, base + to}, piece, view, merge) == !same, "an own edit");
+        if (same) return;
+        if (merge == Merge::Typing && !(from == to && !piece.empty())) merge = Merge::None;
+        if (merge == Merge::Deleting && !(from != to && piece.empty())) merge = Merge::None;
+        const bool continues = (merge == Merge::Typing || merge == Merge::Deleting) && merge == last && !undo.empty() &&
+            redo.empty() && (base + from == tail || (merge == Merge::Deleting && base + to == tail));
+        const bool joins = merge == Merge::Join && joinable && !undo.empty() && redo.empty() && undo.back().single;
+        joinable = true;
+        const Step prior{model.run[1], model.run[3], {run, from, to}, true};
+        model.run[run].replace(from, to - from, piece);
+        if (joins) {
+          if (model.run[1] == undo.back().one && model.run[3] == undo.back().three) {
+            undo.pop_back();
+            joinable = false;
+          }
+        } else if (continues) {
+          if (merge == Merge::Typing) tail = base + from + piece.size();
+          else if (base + to == tail) tail = base + from;
+        } else {
+          keep(prior);
+          tail = merge == Merge::Typing ? base + from + piece.size() : base + from;
+        }
+        last = merge;
+        caret = from + piece.size();
+      };
+      const auto history = [&](bool forward) {
+        auto& source = forward ? redo : undo;
+        auto& target = forward ? undo : redo;
+        const Cursor passed{run, caret, caret};
+        view = at(passed);
+        const bool done = forward ? doc.redo(view) : doc.undo(view);
+        check(done == !source.empty(), "a step was lost or made up");
+        if (!done) return false;
+        const Step step = source.back();
+        source.pop_back();
+        target.push_back({model.run[1], model.run[3], passed, step.single});
+        model.run[1] = step.one;
+        model.run[3] = step.three;
+        check(doc.text().read() == model.text(), "a step takes back or brings back only what the user wrote");
+        check(view == at(step.view), "a step's selection moves with the text around it");
+        run = step.view.run;
+        caret = step.view.caret;
+        last = Merge::None;
+        joinable = false;
+        if (foreign) ++carried;
+        return true;
+      };
+      for (int step = 0; step < 60; ++step) {
+        caret = std::min(caret, model.run[run].size());
+        while (caret < model.run[run].size() && (static_cast<unsigned char>(model.run[run][caret]) & 0xc0U) == 0x80U)
+          --caret;
+        const auto kind = random() % 12;
+        const auto peerRun = random() % 5;
+        const auto peerAt = boundaryIn(model.run[peerRun], random);
+        const Selection peer{model.start(peerRun) + peerAt, model.start(peerRun) + peerAt};
+        const auto revision = doc.revision();
+        bool fromOutside = false;
+        switch (kind) {
+        case 0:
+        case 1: {
+          static const char* const kKeys[] = {"a", "é", "\n"};
+          own(caret, caret, kKeys[random() % 3], Merge::Typing);
+          break;
+        }
+        case 2:
+          if (caret) {
+            auto from = caret - 1;
+            while (from && (static_cast<unsigned char>(model.run[run][from]) & 0xc0U) == 0x80U) --from;
+            own(from, caret, "", Merge::Deleting);
+          }
+          break;
+        case 3:
+          if (caret < model.run[run].size()) {
+            auto to = caret + 1;
+            while (to < model.run[run].size() && (static_cast<unsigned char>(model.run[run][to]) & 0xc0U) == 0x80U) ++to;
+            own(caret, to, "", Merge::Deleting);
+          }
+          break;
+        case 4:
+        case 5: {
+          if (kind == 5 && joinable && redo.empty() && !undo.empty() && undo.back().single) run = undo.back().view.run;
+          const auto a = boundaryIn(model.run[run], random), b = boundaryIn(model.run[run], random);
+          own(std::min(a, b), std::max(a, b), somePiece(random), kind == 5 ? Merge::Join : Merge::None);
+          break;
+        }
+        case 6: {
+          const auto piece = somePiece(random);
+          std::array<std::size_t, 2> from{}, to{};
+          std::vector<Selection> ranges;
+          bool same = true;
+          for (std::size_t i = 0; i < 2; ++i) {
+            const auto r = 1 + 2 * i;
+            const auto a = boundaryIn(model.run[r], random), b = boundaryIn(model.run[r], random);
+            from[i] = std::min(a, b);
+            to[i] = std::max(a, b);
+            ranges.push_back({model.start(r) + from[i], model.start(r) + to[i]});
+            same = same && model.run[r].substr(from[i], to[i] - from[i]) == piece;
+          }
+          view = ranges.front();
+          const Step prior{model.run[1], model.run[3], {1, from[0], to[0]}, false};
+          check(doc.replaceMany(ranges, piece, view) == !same, "an own edit at two places");
+          if (!same) {
+            keep(prior);
+            for (std::size_t i = 0; i < 2; ++i) model.run[1 + 2 * i].replace(from[i], to[i] - from[i], piece);
+            last = Merge::None;
+            joinable = false;
+          }
+          break;
+        }
+        case 7:
+        case 8: {
+          fromOutside = true;
+          Places places;
+          auto next = model.run;
+          bool differs = false; // places that cancel each other out are a change too
+          for (const std::size_t r : {std::size_t{0}, std::size_t{2}, std::size_t{4}}) {
+            const auto count = random() % 3;
+            std::vector<std::size_t> cuts;
+            for (std::size_t i = 0; i < 2 * count; ++i) cuts.push_back(boundaryIn(model.run[r], random));
+            std::sort(cuts.begin(), cuts.end());
+            std::vector<std::string> pieces;
+            for (std::size_t i = 0; i < count; ++i) {
+              pieces.push_back(somePiece(random));
+              places.push_back({{model.start(r) + cuts[2 * i], model.start(r) + cuts[2 * i + 1]}, pieces.back()});
+              differs = differs || model.run[r].substr(cuts[2 * i], cuts[2 * i + 1] - cuts[2 * i]) != pieces.back();
+            }
+            for (std::size_t i = count; i > 0; --i)
+              next[r].replace(cuts[2 * i - 2], cuts[2 * i - 1] - cuts[2 * i - 2], pieces[i - 1]);
+          }
+          check(outside(doc, places) == differs, "an outside change");
+          model.run = next;
+          if (differs) {
+            last = Merge::None;
+            joinable = false;
+            foreign = true;
+          }
+          break;
+        }
+        case 9:
+          history(false);
+          break;
+        case 10:
+          history(true);
+          break;
+        default:
+          run = random() % 2 ? 1 : 3;
+          caret = boundaryIn(model.run[run], random);
+          break;
+        }
+        check(doc.text().read() == model.text(), "the document and the model differ");
+        const bool ownRun = peerRun % 2 == 1;
+        if (doc.revision() != revision && ownRun == fromOutside) {
+          const auto there = model.start(peerRun) + peerAt;
+          check(doc.rebase(peer) == Selection{there, there}, "a second view stays at its text");
+        }
+      }
+      const std::string end = doc.text().read();
+      std::size_t steps = 0;
+      while (history(false)) ++steps;
+      check(model.run[1] == "first" && model.run[3] == "second", "everything undone is the first own text");
+      for (; steps; --steps) check(history(true), "everything redone");
+      check(doc.text().read() == end, "redoing everything gives the text before the undos");
+    }
+    check(carried > 1000, "the run undid across outside changes");
+  }
+
+  // Every character is used once, so each one in the text says where it came from.
+  std::string utf8Of(const std::u32string& text) {
+    std::string out;
+    for (const char32_t c : text) {
+      char bytes[6];
+      out.append(bytes, static_cast<std::size_t>(g_unichar_to_utf8(c, bytes)));
+    }
+    return out;
+  }
+
+  struct Delta {
+    std::set<char32_t> in, out; // what the step put in and took out
+    bool single = true;
+    bool exposed = false; // an outside change came since it was pushed
+    std::u32string back;  // the text it returns to when none came
+  };
+
+  // Outside changes anywhere: they may cross what the user did, which drops history, but nothing of theirs may go and
+  // nothing they removed may return.
+  void outsideAnywhere() {
+    using Merge = Document::Merge;
+    std::mt19937 random(1225);
+    std::size_t carried = 0, dropped = 0;
+    for (int round = 0; round < 600; ++round) {
+      char32_t fresh = 0x4e00; // every character is three bytes
+      const auto some = [&](std::size_t count) {
+        std::u32string out;
+        for (std::size_t i = 0; i < count; ++i) out += fresh++;
+        return out;
+      };
+      std::u32string text = some(12);
+      Document doc(utf8Of(text));
+      std::set<char32_t> visible(text.begin(), text.end()), dead;
+      std::set<std::pair<char32_t, char32_t>> before; // pairs seen in this order
+      std::deque<Delta> undo, redo;
+      Merge last = Merge::None;
+      bool joinable = false;
+      std::size_t tail = 0, caret = 0;
+      Selection view{};
+      const auto read = [&] {
+        const std::string bytes = doc.text().read();
+        std::u32string out;
+        for (const char* p = bytes.data(); p < bytes.data() + bytes.size(); p = g_utf8_next_char(p))
+          out += g_utf8_get_char(p);
+        return out;
+      };
+      const auto keep = [&](Delta step) {
+        undo.push_back(std::move(step));
+        if (undo.size() > 256) undo.pop_front();
+        redo.clear();
+      };
+      const auto own = [&](std::size_t from, std::size_t to, std::size_t count, Merge merge) {
+        if (from == to && !count) return;
+        const auto added = some(count);
+        const auto removed = text.substr(from, to - from);
+        view = {3 * from, 3 * to};
+        check(doc.replace(view, utf8Of(added), view, merge), "an own edit");
+        if (merge == Merge::Typing && !(from == to && count)) merge = Merge::None;
+        if (merge == Merge::Deleting && !(from != to && !count)) merge = Merge::None;
+        const bool continues = (merge == Merge::Typing || merge == Merge::Deleting) && merge == last && !undo.empty() &&
+            redo.empty() && (3 * from == tail || (merge == Merge::Deleting && 3 * to == tail));
+        const bool joins = merge == Merge::Join && joinable && !undo.empty() && redo.empty() && undo.back().single;
+        joinable = true;
+        for (const char32_t c : removed) visible.erase(c);
+        visible.insert(added.begin(), added.end());
+        if (joins || continues) {
+          auto& step = undo.back();
+          for (const char32_t c : removed)
+            if (!step.in.erase(c)) step.out.insert(c);
+          step.in.insert(added.begin(), added.end());
+          if (joins && step.in.empty() && step.out.empty()) {
+            undo.pop_back();
+            joinable = false;
+          }
+          if (continues && merge == Merge::Typing) tail = 3 * (from + count);
+          else if (continues && 3 * to == tail) tail = 3 * from;
+        } else {
+          keep({{added.begin(), added.end()}, {removed.begin(), removed.end()}, true, false, text});
+          tail = merge == Merge::Typing ? 3 * (from + count) : 3 * from;
+        }
+        last = merge;
+        caret = from + count;
+      };
+      const auto history = [&](bool forward) {
+        auto& source = forward ? redo : undo;
+        auto& target = forward ? undo : redo;
+        const bool done = forward ? doc.redo(view) : doc.undo(view);
+        if (!done) {
+          if (!source.empty()) {
+            check(source.back().exposed, "a step went without an outside change");
+            source.clear();
+            ++dropped;
+          }
+          return false;
+        }
+        check(!source.empty(), "a step was made up");
+        const Delta step = source.back();
+        source.pop_back();
+        // Redo replays the step's own direction; undo runs it backwards.
+        for (const char32_t c : forward ? step.out : step.in) visible.erase(c);
+        const auto& back = forward ? step.in : step.out;
+        visible.insert(back.begin(), back.end());
+        target.push_back({step.in, step.out, step.single, false, text});
+        if (step.exposed) ++carried;
+        else check(read() == step.back, "with no outside change a step returns to the very text");
+        last = Merge::None;
+        joinable = false;
+        return true;
+      };
+      const auto verify = [&] {
+        text = read();
+        const std::set<char32_t> now(text.begin(), text.end());
+        check(now.size() == text.size(), "a character stands twice");
+        for (const char32_t c : now) check(!dead.contains(c), "a character removed outside came back");
+        check(now == visible, "a step removed or brought back a character that is not its own");
+        for (std::size_t i = 0; i < text.size(); ++i)
+          for (std::size_t j = i + 1; j < text.size(); ++j) {
+            check(!before.contains({text[j], text[i]}), "two characters changed places");
+            before.insert({text[i], text[j]});
+          }
+      };
+      for (int step = 0; step < 50; ++step) {
+        caret = std::min(caret, text.size());
+        const auto pick = [&] { return static_cast<std::size_t>(random() % (text.size() + 1)); };
+        const auto kind = random() % 11;
+        switch (kind) {
+        case 0:
+        case 1:
+          own(caret, caret, 1, Merge::Typing);
+          break;
+        case 2:
+          if (caret) own(caret - 1, caret, 0, Merge::Deleting);
+          break;
+        case 3: {
+          const auto from = pick();
+          own(from, std::min(text.size(), from + random() % 4), random() % 3, Merge::None);
+          break;
+        }
+        case 4: {
+          const auto from = random() % 2 ? caret : pick();
+          own(from, std::min(text.size(), from + random() % 3), random() % 3, Merge::Join);
+          break;
+        }
+        case 5: {
+          std::array<std::size_t, 4> cuts{pick(), pick(), pick(), pick()};
+          std::sort(cuts.begin(), cuts.end());
+          if (cuts[0] == cuts[1] && cuts[2] == cuts[3]) break;
+          std::vector<Selection> ranges{{3 * cuts[0], 3 * cuts[1]}, {3 * cuts[2], 3 * cuts[3]}};
+          view = ranges.front();
+          Delta delta{{}, {}, false, false, text};
+          for (std::size_t i = 0; i < 4; i += 2)
+            for (std::size_t at = cuts[i]; at < cuts[i + 1]; ++at) delta.out.insert(text[at]);
+          check(doc.replaceMany(ranges, "", view), "two deletions");
+          for (const char32_t c : delta.out) visible.erase(c);
+          keep(std::move(delta));
+          last = Merge::None;
+          joinable = false;
+          break;
+        }
+        case 6:
+        case 7: {
+          const auto count = 1 + random() % 3;
+          std::vector<std::size_t> cuts;
+          for (std::size_t i = 0; i < 2 * count; ++i) cuts.push_back(pick());
+          std::sort(cuts.begin(), cuts.end());
+          Places places;
+          std::set<char32_t> gone, come;
+          for (std::size_t i = 0; i < count; ++i) {
+            const auto from = cuts[2 * i];
+            const auto to = std::min(cuts[2 * i + 1], from + random() % 4);
+            const auto added = some(random() % 3);
+            places.push_back({{3 * from, 3 * to}, utf8Of(added)});
+            for (std::size_t at = from; at < to; ++at) gone.insert(text[at]);
+            come.insert(added.begin(), added.end());
+          }
+          if (gone.empty() && come.empty()) break;
+          const auto peerAt = text.empty() ? 0 : random() % text.size();
+          const std::u32string was = text;
+          check(outside(doc, places), "an outside change");
+          for (const char32_t c : gone) {
+            visible.erase(c);
+            dead.insert(c);
+          }
+          visible.insert(come.begin(), come.end());
+          for (auto* stack : {&undo, &redo})
+            for (auto& entry : *stack) entry.exposed = true;
+          last = Merge::None;
+          joinable = false;
+          if (!was.empty() && !gone.contains(was[peerAt])) {
+            const auto now = read();
+            const auto rebased = doc.rebase({3 * peerAt, 3 * peerAt}).caret;
+            std::size_t low = 0;
+            for (std::size_t i = peerAt; i > 0; --i)
+              if (!gone.contains(was[i - 1])) {
+                low = 3 * (now.find(was[i - 1]) + 1);
+                break;
+              }
+            check(rebased >= low && rebased <= 3 * now.find(was[peerAt]), "a second view stays between its neighbours");
+          }
+          break;
+        }
+        case 8:
+          history(false);
+          break;
+        case 9:
+          history(true);
+          break;
+        default:
+          caret = pick();
+          break;
+        }
+        verify();
+      }
+      const std::u32string end = text;
+      std::size_t steps = 0;
+      while (history(false)) {
+        verify();
+        ++steps;
+      }
+      for (; steps; --steps) {
+        check(history(true), "everything redone");
+        verify();
+      }
+      check(text == end, "redoing everything gives the text before the undos");
+    }
+    check(carried > 1000 && dropped > 100, "the run both carried and dropped history");
+  }
+
+  void outsideCases() {
+    using Merge = Document::Merge;
+    const auto read = [](const Document& doc) { return doc.text().read(); };
+    {
+      Document doc("x");
+      Selection view{1, 1};
+      check(doc.replace(view, "abc", view) && outside(doc, {{{4, 4}, "\nY"}}), "a line captured behind the typing");
+      check(doc.undo(view) && read(doc) == "x\nY" && view == Selection{1, 1} && !doc.undo(view),
+            "undo takes back the typing and leaves the captured line");
+      check(doc.redo(view) && read(doc) == "xabc\nY", "redo brings the typing back in front of it");
+    }
+    {
+      Document doc("abcd");
+      Selection view{1, 3};
+      check(doc.replace(view, "", view) && outside(doc, {{{1, 1}, "Z"}}) && read(doc) == "aZd", "at a deletion");
+      check(doc.undo(view) && read(doc) == "abcZd" && view == Selection{1, 3},
+            "where text was deleted, the outside text stays behind what comes back");
+      check(doc.redo(view) && read(doc) == "aZd", "and the deletion is redone");
+    }
+    {
+      Document doc("ab");
+      Selection view{1, 1};
+      check(doc.replace(view, "q", view) && outside(doc, {{{1, 1}, "Z"}}) && read(doc) == "aZqb", "in front of typing");
+      check(doc.undo(view) && read(doc) == "aZb" && view == Selection{2, 2},
+            "text in front of the typing stays in front, and the caret behind it");
+    }
+    {
+      Document doc("one two three");
+      Selection view{};
+      check(doc.replace({0, 0}, "A ", view) && doc.replace({6, 6}, "B ", view) && doc.replace({17, 17}, " C", view),
+            "three steps");
+      check(outside(doc, {{{6, 7}, "x"}}), "the middle one is written over");
+      check(doc.undo(view) && read(doc) == "A one x two three" && !doc.undo(view),
+            "the newer step stays; the one written over and those behind it go");
+      check(doc.redo(view) && read(doc) == "A one x two three C", "the newer step redoes");
+    }
+    {
+      Document doc("aa bb cc");
+      Selection view{};
+      std::vector<Selection> ranges{{0, 2}, {6, 8}};
+      check(doc.replaceMany(ranges, "x", view) && outside(doc, {{{2, 4}, "middle"}}) && read(doc) == "x middle x",
+            "between the two places of one step");
+      check(doc.undo(view) && read(doc) == "aa middle cc" && doc.redo(view) && read(doc) == "x middle x",
+            "both places move on their own");
+    }
+    {
+      Document doc("note");
+      Selection view{};
+      check(doc.replace({4, 4}, " one", view) && doc.undo(view) && outside(doc, {{{0, 0}, "> "}}) && doc.redo(view) &&
+                read(doc) == "> note one",
+            "a redo moves with an outside change");
+      Document cut("keep drop");
+      check(cut.replace({4, 9}, "", view) && cut.undo(view) && outside(cut, {{{5, 9}, "that"}}) && !cut.redo(view) &&
+                read(cut) == "keep that",
+            "a redo that would delete outside text is gone");
+    }
+    {
+      Document doc;
+      Selection view{};
+      check(doc.replace({0, 0}, "a", view, Merge::Typing) && outside(doc, {{{1, 1}, "Z"}}) &&
+                doc.replace({1, 1}, "b", view, Merge::Typing) && doc.undo(view) && read(doc) == "aZ" &&
+                doc.undo(view) && read(doc) == "Z",
+            "an outside change ends the typing run");
+      Document joined("n");
+      check(joined.replace({1, 1}, " 9", view) && outside(joined, {{{3, 3}, "!"}}) &&
+                joined.replace({1, 3}, " 10", view, Merge::Join) && joined.undo(view) && read(joined) == "n 9!",
+            "nothing joins a step across an outside change");
+      Document back("note");
+      check(back.replace({0, 0}, ">", view) && back.replace({5, 5}, " @1", view) &&
+                back.replace({5, 8}, "", view, Merge::Join) && back.replace({5, 5}, " @2", view, Merge::Join) &&
+                back.undo(view) && read(back) == ">note" && back.undo(view) && read(back) == "note",
+            "a join after a step that came to nothing is a step of its own");
+    }
+    {
+      Document doc("hé");
+      const auto revision = doc.revision();
+      check(!outside(doc, {}) && !outside(doc, {{{0, 1}, "h"}}) && doc.revision() == revision,
+            "the same text is no change");
+      Document peer("one two three");
+      check(outside(peer, {{{0, 0}, "> "}, {{8, 13}, "3"}}) && read(peer) == "> one two 3" &&
+                peer.rebase({4, 7}) == Selection{6, 9},
+            "a second view stays at its text between two places");
+    }
+    {
+      // One line captured, a few places and a rewrite of thousands, all far behind 256 steps of typing.
+      std::string lines;
+      for (int i = 0; i < 5000; ++i) lines += "a\n";
+      Selection view{};
+      for (const std::size_t count : {std::size_t{1}, std::size_t{16}, std::size_t{5000}}) {
+        Document doc(lines);
+        for (int i = 0; i < 256; ++i) check(doc.replace({0, 0}, "x", view), "a step");
+        Places places;
+        for (std::size_t i = 0; i < count; ++i) places.push_back({{256 + 2 * i + 1, 256 + 2 * i + 1}, "\r"});
+        check(outside(doc, places), "outside");
+        const std::string now = doc.text().read();
+        std::size_t undone = 0;
+        while (doc.undo(view)) ++undone;
+        check(now.substr(undone) == doc.text().read(), "undo takes back typing alone, whatever the change outside was");
+        check(count > 1 || undone == 256, "one line from outside keeps every step");
+      }
+    }
   }
 
   void typingInput() {
@@ -509,6 +1070,9 @@ int main() {
   acrossPages();
   splitPositions();
   joinedSteps();
+  outsideCases();
+  outsideApart();
+  outsideAnywhere();
   typingRuns();
   typingInput();
   editFilter();

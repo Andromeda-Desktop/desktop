@@ -73,7 +73,9 @@ namespace notes {
     // Each page keeps its own caret, selection and scroll. edited() comes only from the page the user typed in. Ends
     // with show() on this page; other keeps the document.
     void share(const Page& other);
-    void adopt(std::string body); // same note, new text from a merge: keeps caret, selection, scroll and undo where possible
+    // Same note, new text from outside or from a merge: no undo step (Document::adopt). Caret, selection, scroll and a
+    // composition stay with their text.
+    void adopt(std::string body);
     // The shown note now lies in `folder`; its targets resolve there.
     void moved(std::filesystem::path folder);
     // How many bytes the body may take.

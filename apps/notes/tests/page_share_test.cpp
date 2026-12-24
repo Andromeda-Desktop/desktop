@@ -1,5 +1,8 @@
 // Two pages on one note: random edits through each, and the cases around sharing it.
 #include "core/input/key_modifiers.h"
+#include "library.h"
+#include "notes/store.h"
+#include "open_note.h"
 #include "page.h"
 #include "page_marks.h"
 #include "render/scene/input_area.h"
@@ -8,6 +11,10 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <linux/input-event-codes.h>
 #include <random>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -41,6 +48,7 @@ namespace {
 
   struct Side {
     int edited = 0;
+    std::function<void()> tell; // what the window does with an edit
     std::vector<std::function<void(notes::Copied)>> copying;
     notes::Files waiting;
     std::unique_ptr<notes::Page> page;
@@ -50,7 +58,13 @@ namespace {
       page = std::make_unique<notes::Page>(
           "/notes",
           notes::PageEvents{
-              .edited = [this] { ++edited; },
+              .edited =
+                  [this] {
+                    ++edited;
+                    if (tell) {
+                      tell();
+                    }
+                  },
               .openLink = {},
               .copy = [this](std::vector<desk::notes::Attachment>, std::function<void(notes::Copied)> done) {
                 copying.push_back(std::move(done));
@@ -219,7 +233,9 @@ namespace {
     a.page->adopt("text from a, merged");
     b.page->adopt("text from a, merged");
     b.key(XKB_KEY_z, KeyMod::Ctrl);
-    check(a.page->body() == "text from a", "a merge is one step");
+    check(a.page->body() == "text, merged", "a merge is no step: undo takes back what was typed before it");
+    a.key(XKB_KEY_y, KeyMod::Ctrl);
+    check(b.page->body() == "text from a, merged", "and redo brings that back");
     agree(a, b);
 
     g_case = "not UTF-8";
@@ -228,6 +244,80 @@ namespace {
     b.field().reveal({0, 0});
     b.type("x");
     check(a.page->body() == "broken \xff", "and neither writes into it");
+  }
+
+  // A line written into the file while the note is open: read back, merged into the page, and still in the file after
+  // Ctrl+Z and the save that follows.
+  void outsideLineStays() {
+    g_case = "outside line and undo";
+    std::string pattern = (std::filesystem::temp_directory_path() / "page-share-XXXXXX").string();
+    check(mkdtemp(pattern.data()) != nullptr, "a folder for the note");
+    const std::filesystem::path folder = pattern;
+    const std::filesystem::path file = folder / "Plan.md";
+    std::ofstream(file) << "# Plan\n\nfirst\n";
+    const auto slurp = [&file] {
+      std::ifstream in(file, std::ios::binary);
+      return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    };
+
+    desk::notes::Store store(folder, [](const std::filesystem::path&, std::string_view) { return false; });
+    Side one;
+    notes::OpenNotes open([&one](notes::View) { return one.page->body(); }, folder);
+    std::deque<notes::Job> waiting;
+    std::vector<notes::SessionId> timers;
+    const std::function<void(notes::Jobs)> run = [&](notes::Jobs jobs) {
+      for (notes::Job& job : jobs) {
+        waiting.push_back(std::move(job));
+      }
+    };
+    // Every job asked for so far, and every timer they set.
+    const auto settle = [&] {
+      while (!waiting.empty() || !timers.empty()) {
+        if (waiting.empty()) {
+          const notes::SessionId id = timers.back();
+          timers.pop_back();
+          run(open.timer(id));
+          continue;
+        }
+        notes::Job job = std::move(waiting.front());
+        waiting.pop_front();
+        if (const auto* timer = std::get_if<notes::TimerJob>(&job)) {
+          timers.push_back(timer->id);
+        } else if (auto* adopt = std::get_if<notes::AdoptJob>(&job)) {
+          one.page->adopt(std::move(adopt->body));
+        } else if (const auto* load = std::get_if<notes::ReadJob>(&job)) {
+          const auto read = store.load(load->path);
+          check(read.has_value(), "the note is read");
+          run(open.read(load->id, read->text));
+        } else if (const auto* save = std::get_if<notes::SaveJob>(&job)) {
+          const auto saved = notes::saveNote(store, save->path, save->base, save->next);
+          check(saved.has_value(), "the note is written");
+          run(open.saved(save->id, saved->text));
+        }
+      }
+    };
+
+    const auto loaded = store.load("Plan.md");
+    check(loaded.has_value(), "the note is there");
+    run(open.show("Plan.md", loaded->text, true));
+    one.page->show(open.shownBody(), folder, true, 1);
+    one.tell = [&] { run(open.edited()); };
+    one.page->toEnd();
+    one.type("typed\n");
+    settle();
+    check(slurp().find("typed") != std::string::npos, "the typing is saved");
+
+    std::ofstream(file, std::ios::app) << "- captured\n";
+    run(open.changed("Plan.md"));
+    settle();
+    check(one.page->body().find("- captured") != std::string::npos, "the page shows the captured line");
+
+    one.key(XKB_KEY_z, KeyMod::Ctrl);
+    settle();
+    const std::string written = slurp();
+    std::filesystem::remove_all(folder);
+    check(written.find("typed") == std::string::npos, "undo took back the typing");
+    check(written.find("- captured\n") != std::string::npos, "and the file still has the captured line");
   }
 
   void showAndClose() {
@@ -484,6 +574,7 @@ int main() {
   marksStay();
   carets();
   history();
+  outsideLineStays();
   showAndClose();
   lateFiles();
   revealing();
