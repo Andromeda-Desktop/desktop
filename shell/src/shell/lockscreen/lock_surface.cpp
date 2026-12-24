@@ -16,6 +16,7 @@
 #include "dbus/mpris/mpris_service.h"
 #include "ext-session-lock-v1-client-protocol.h"
 #include "i18n/i18n.h"
+#include "i18n/i18n_service.h"
 #include "render/backend/render_backend.h"
 #include "render/core/render_styles.h"
 #include "render/core/shared_texture_cache.h"
@@ -49,6 +50,7 @@
 #include <cmath>
 #include <ctime>
 #include <format>
+#include <linux/input-event-codes.h>
 #include <memory>
 #include <string_view>
 #include <tuple>
@@ -618,6 +620,7 @@ LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) :
     m_callCard.build(m_root);
     m_chrome.build(m_root);
     m_alert.build(m_root);
+    attachKeyboard();
     startAndromedaClock();
   }
   requestUpdate();
@@ -1042,6 +1045,7 @@ void LockSurface::setBlackout(bool blackout) {
   invalidateSleepFrame();
   m_blackout = blackout;
   if (m_blackout) {
+    m_keyboard.setOpen(false);
     setPower(PowerIdle{});
     m_inputDispatcher.setFocus(nullptr);
     cancelTransitionAnimation();
@@ -1092,9 +1096,11 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
     m_inputDispatcher.pointerEnter(static_cast<float>(event.sx), static_cast<float>(event.sy), event.serial);
     break;
   case PointerEvent::Type::Leave:
+    m_keyboard.release(OskModel::kMouse);
     m_inputDispatcher.pointerLeave();
     break;
   case PointerEvent::Type::Motion:
+    m_keyboard.move(OskModel::kMouse, static_cast<float>(event.sx), static_cast<float>(event.sy));
     m_inputDispatcher.pointerMotion(static_cast<float>(event.sx), static_cast<float>(event.sy), event.serial);
     if (!m_pointerMoved) {
       m_pointerMoved = true;
@@ -1130,6 +1136,23 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
       break;
     }
     auto* andromeda = std::get_if<AndromedaScene>(&m_scene);
+    if (!pressed) {
+      m_keyboard.release(OskModel::kMouse);
+    } else if (event.button == BTN_LEFT && keyboardPress(OskModel::kMouse, x, y)) {
+      break;
+    }
+    // A finger on the password field needs something to type with; a mouse has a keyboard next to it.
+    if (m_locked
+        && pressed
+        && event.touch
+        && andromeda != nullptr
+        && m_config != nullptr
+        && m_config->config().onScreenKeyboard.enabled
+        && m_config->config().onScreenKeyboard.openOnTouch
+        && andromeda->column.capsule().contains(x, y)
+        && !andromeda->column.faceHit(x, y)) {
+      m_keyboard.setOpen(true);
+    }
     if (m_locked && pressed && andromeda != nullptr && handleChromePress(x, y)) {
       requestLayout();
       break;
@@ -1977,6 +2000,9 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
       .reasonCard = !state.reasonTitle.empty(),
       .callBlock = call.deviceId.empty() ? 0.0F : LockCallCard::kBlockHeight,
   };
+  configureKeyboard();
+  const float keyboardTop = visible ? m_keyboard.top(sw, sh, scale) : 0.0F;
+  input.keyboardTop = keyboardTop;
   if (m_config != nullptr) {
     input.clockSize = clockSizeFor(m_config->config().lockscreen.clockSize);
     input.clockFill = clockFillsSpace(m_config->config().lockscreen.clockSize);
@@ -1992,6 +2018,8 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   m_callCard.layout(renderer, place.columnCx, place.cardBottom, scale);
 
   AuthChrome::State chrome;
+  chrome.keyboard = m_config == nullptr || m_config->config().onScreenKeyboard.enabled;
+  chrome.keyboardOpen = m_keyboard.open();
   if (const auto* menu = std::get_if<PowerMenu>(&m_power)) {
     chrome.menu = AuthChrome::Menu::Power;
     chrome.items = {
@@ -2026,7 +2054,8 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   m_alert.setState(std::move(alert));
   m_alert.layout(renderer, sw, sh, scale);
   m_chrome.setState(std::move(chrome));
-  m_chrome.layout(renderer, sw, sh, scale);
+  m_chrome.layout(renderer, sw, sh, scale, keyboardTop, m_keyboard.width(sw, sh, scale));
+  m_keyboard.layout(renderer, sw, sh, scale);
   if (shake) {
     andromeda.column.playRejected();
   }
@@ -2083,6 +2112,78 @@ void LockSurface::runPower(int index, bool skipInhibitors) {
   }
 }
 
+void LockSurface::attachKeyboard() {
+  m_keyboard.attach(
+      m_root, m_animations,
+      {
+          .key =
+              [this](const KeyboardEvent& event) {
+                if (m_onScreenKey) {
+                  m_onScreenKey(event);
+                }
+              },
+          .changed = [this] { requestLayout(); },
+          .seatKeymap = [this] { return m_connection.keymapText(); },
+          .layouts = [] { return oskLayoutsFor(i18n::Service::instance().language()); },
+      }
+  );
+}
+
+void LockSurface::configureKeyboard() {
+  const OnScreenKeyboardConfig& config =
+      m_config != nullptr ? m_config->config().onScreenKeyboard : OnScreenKeyboardConfig{};
+  m_keyboard.configure(oskDesignFromName(config.design), oskLookFromName(config.look), OskPlace::Lock);
+  if (!config.enabled || !m_locked) {
+    m_keyboard.setOpen(false);
+  }
+}
+
+bool LockSurface::keyboardPress(OskModel::Contact contact, float x, float y) {
+  if (!m_locked
+      || m_blackout
+      || m_alert.shown()
+      || m_chrome.hitTest(x, y).target != AuthChrome::Target::None
+      || !m_keyboard.press(contact, x, y)) {
+    return false;
+  }
+  finishIntro();
+  wakeGlance();
+  setPower(PowerIdle{});
+  scheduleKeyboardRepeat();
+  return true;
+}
+
+void LockSurface::scheduleKeyboardRepeat() {
+  const auto next = m_keyboard.repeatAt();
+  if (!next.has_value()) {
+    m_keyboardRepeat.stop();
+    return;
+  }
+  const auto wait = std::chrono::ceil<std::chrono::milliseconds>(*next - OskOverlay::Clock::now());
+  m_keyboardRepeat.start(std::max(wait, std::chrono::milliseconds(1)), [this] {
+    m_keyboard.tick();
+    scheduleKeyboardRepeat();
+  });
+}
+
+bool LockSurface::onTouchEvent(const TouchEvent& event) {
+  const auto x = static_cast<float>(event.sx);
+  const auto y = static_cast<float>(event.sy);
+  switch (event.phase) {
+  case TouchEvent::Phase::Down:
+    return keyboardPress(event.id, x, y);
+  case TouchEvent::Phase::Motion:
+    m_keyboard.move(event.id, x, y);
+    break;
+  case TouchEvent::Phase::Up:
+  case TouchEvent::Phase::Cancel:
+    m_keyboard.release(event.id);
+    scheduleKeyboardRepeat();
+    break;
+  }
+  return true;
+}
+
 bool LockSurface::handleChromePress(float x, float y) {
   const AuthChrome::Hit hit = m_chrome.hitTest(x, y);
   switch (hit.target) {
@@ -2098,6 +2199,11 @@ bool LockSurface::handleChromePress(float x, float y) {
     return true;
   }
   case AuthChrome::Target::Menu:
+    return true;
+  case AuthChrome::Target::Keyboard:
+    setPower(PowerIdle{});
+    m_keyboard.toggle();
+    focusPasswordField();
     return true;
   case AuthChrome::Target::Session:
   case AuthChrome::Target::Users:

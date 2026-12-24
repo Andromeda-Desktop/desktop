@@ -403,6 +403,9 @@ namespace {
           m_lock.onPointerEvent(event);
         }
       });
+      m_wayland.setTouchEventCallback([this](const TouchEvent& event) {
+        return m_lock.isActive() && m_lock.onTouchEvent(event);
+      });
       m_wayland.setKeyboardEventCallback([this](const KeyboardEvent& event) {
         if (m_lock.isActive()) {
           m_lock.onKeyboardEvent(event);

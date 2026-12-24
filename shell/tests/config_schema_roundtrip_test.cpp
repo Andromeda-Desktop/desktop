@@ -449,6 +449,7 @@ location = "https://example.invalid/bad"
     c.theme.shellMode = ShellThemeMode::Auto;
     c.accessibility.uiScale = 1.25F;
     c.accessibility.highContrast = true;
+    c.onScreenKeyboard = {.enabled = false, .design = "pocket", .look = "clear", .openOnTouch = false};
 
     c.hotCorners.enabled = true;
     c.hotCorners.topLeft = {.action = "launcher", .command = ""};

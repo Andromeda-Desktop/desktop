@@ -753,6 +753,7 @@ void ConfigService::fireReloadCallbacks() {
     add(m_lastChange.widgets, "widgets");
     add(m_lastChange.desktopWidgets, "desktopWidgets");
     add(m_lastChange.hotCorners, "hotCorners");
+    add(m_lastChange.onScreenKeyboard, "onScreenKeyboard");
     add(m_lastChange.lockscreenWidgets, "lockscreenWidgets");
     add(m_lastChange.wallpaper, "wallpaper");
     add(m_lastChange.lockscreen, "lockscreen");
@@ -1140,9 +1141,11 @@ BarConfig ConfigService::resolveForOutput(const BarConfig& base, const WaylandOu
     const BarConfig defaults;
     const std::vector<std::string> previousDefaultEnd = {"tray", "island_network", "island_bluetooth", "island_battery",
                                                          "notifications", "island_divider", "control_center_button"};
-    const std::vector<std::string> defaultEnd = {"tray", "island_break", "island_network", "island_bluetooth",
-                                                 "island_volume", "island_battery", "notifications", "island_divider",
-                                                 "control_center_button"};
+    // The on-screen keyboard's button shows only on a computer with a touch screen.
+    const std::vector<std::string> defaultEnd = {
+        "tray",           "island_break",  "island_network",     "island_bluetooth", "island_volume",
+        "island_battery", "notifications", "on_screen_keyboard", "island_divider",   "control_center_button"
+    };
     if (resolved.endWidgets == previousDefaultEnd) {
       resolved.endWidgets = defaultEnd;
     }

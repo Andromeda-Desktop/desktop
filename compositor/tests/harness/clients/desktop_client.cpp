@@ -20,12 +20,13 @@
 //   desktop-client keybind-set CHORD ACTION  exit 1 and print the reason if the compositor rejects it
 //   desktop-client shell-events              bind dsk_shell_v1 as the shell does and print "ready", then
 //                                            "action COMMAND", "bell APP_ID", "text-input-state enabled=E purpose=P hint=H
-//                                            rect=X,Y,W,H", "relock", "recovered" and "restarted" per event until killed. Stdin lines
+//                                            rect=X,Y,W,H", "text-input-tapped" (version 14), "relock", "recovered" and "restarted" per event until killed. Stdin lines
 //                                            send requests: "insert TEXT" (a backslash and n sends a newline), "key KEYSYM STATE" (decimal), "activity PID
 //                                            FLAGS", and "mark LABEL" prints "mark LABEL" after the compositor handled
 //                                            every earlier request. DESKTOP_CLIENT_SHELL_VERSION=2 binds version 2.
 //                                            With version 7: "freeze SERIAL" (prints "frozen SERIAL"), "thaw SERIAL".
 //                                            With version 13: "peek WINDOW_ID" and "end-peek".
+//                                            With version 14: "follow-text-input 0|1".
 //                                            With version 6: "sleep-ready". With version 5: "shortcuts-open APP", "shortcut-add ID DESCRIPTION TRIGGER"
 //                                            ("-" for no trigger), "shortcuts-bind" and "shortcuts-close" drive one global
 //                                            shortcuts session, which prints "shortcut ID TRIGGER CONFLICT", "shortcuts-done",
@@ -207,6 +208,7 @@ namespace {
       .settings_shortcut = nullptr,
       .activity_shortcut = nullptr,
       .wallpaper_shortcut = nullptr,
+      .text_input_tapped = [](void*, dsk_shell_v1*) { printLine("text-input-tapped"); },
   };
 
   uint32_t gSettingsVersion = 2;
@@ -367,6 +369,8 @@ int main(int argc, char** argv) {
           dsk_shell_v1_peek(state.shell, line.c_str() + 5);
         } else if (text == "end-peek") {
           dsk_shell_v1_end_peek(state.shell);
+        } else if (text.starts_with("follow-text-input ")) {
+          dsk_shell_v1_follow_text_input(state.shell, text.ends_with('1') ? 1 : 0);
         } else if (text == "shortcuts-bind" && shortcuts != nullptr) {
           dsk_global_shortcuts_session_v1_bind(shortcuts);
         } else if (text == "shortcuts-close" && shortcuts != nullptr) {

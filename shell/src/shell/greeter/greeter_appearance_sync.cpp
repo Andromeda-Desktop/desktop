@@ -285,6 +285,7 @@ namespace {
     ShellConfig shell;
     WallpaperConfig wallpaper;
     LockscreenConfig lockscreen;
+    OnScreenKeyboardConfig onScreenKeyboard;
     Palette palette;
     bool pureBlack = false;
     std::string language; // the loaded catalog; shell.lang is empty when the language follows the session
@@ -793,6 +794,9 @@ namespace {
     );
     lockscreen.insert_or_assign("greeting_after", oneOf(ls.greetingAfter, {"stay", "fade"}, "stay"));
     lockscreen.insert_or_assign("greeting_on_startup", ls.greetingOnStartup);
+    lockscreen.insert_or_assign("keyboard", config.onScreenKeyboard.enabled);
+    lockscreen.insert_or_assign("keyboard_design", oneOf(config.onScreenKeyboard.design, {"deck", "pocket"}, "deck"));
+    lockscreen.insert_or_assign("keyboard_look", oneOf(config.onScreenKeyboard.look, {"backlit", "clear"}, "backlit"));
     lockscreen.insert_or_assign("language", config.language);
     root.insert("lockscreen", std::move(lockscreen));
 
@@ -1167,6 +1171,7 @@ namespace {
         .shell = c.shell,
         .wallpaper = c.wallpaper,
         .lockscreen = c.lockscreen,
+        .onScreenKeyboard = c.onScreenKeyboard,
         .palette = ::palette,
         .pureBlack = c.theme.pureBlackDark,
         .language = std::string(i18n::Service::instance().language()),

@@ -46,6 +46,8 @@ namespace andromeda {
     void setLockKeys(bool capsLock, bool numLock, bool scrollLock);
     // Rect is in output coordinates. Shells that bound version 3 get the state on bind and on every change.
     void setTextInputState(bool enabled, uint32_t purpose, uint32_t hint, int x, int y, int width, int height);
+    // Reaches only shells that bound version 14.
+    void sendTextInputTapped();
     // Both reach only shells that bound version 3. sendRecovered does nothing unless sendRelock came before it.
     void sendRelock();
     // The previous compositor crashed: the next shell to bind gets `restarted` once.
@@ -95,6 +97,7 @@ namespace andromeda {
     static void handlePresentWallpaper(wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface);
     static void handlePeek(wl_client* client, wl_resource* resource, const char* identifier);
     static void handleEndPeek(wl_client* client, wl_resource* resource);
+    static void handleFollowTextInput(wl_client* client, wl_resource* resource, uint32_t follow);
     static void handleResourceDestroyed(wl_resource* resource);
     struct UtilityRegistration {
       wl_resource* owner = nullptr;
@@ -126,6 +129,8 @@ namespace andromeda {
     // The windows dsk_shell_v1 peek shows alone, and the shell that asked; a Ref nulls itself when its window unmaps.
     std::vector<Ref<View>> m_peeked;
     wl_resource* m_peekOwner = nullptr;
+    // The shell whose on-screen keyboard is open.
+    wl_resource* m_textInputFollower = nullptr;
     struct TextInputState {
       bool enabled = false;
       uint32_t purpose = 0;
