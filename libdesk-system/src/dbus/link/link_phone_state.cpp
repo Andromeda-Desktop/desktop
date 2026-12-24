@@ -34,6 +34,10 @@ void LinkPhoneState::applyPhoneProperties(const std::map<std::string, sdbus::Var
         devices.push_back({.id = device.get<0>(), .name = device.get<1>(), .connected = device.get<2>()});
       }
       m_devices = std::move(devices);
+      // A call can come in before the phone's name does.
+      if (m_call.has_value()) {
+        m_call->device = callDevice(m_call->deviceId, m_call->app);
+      }
     } catch (const sdbus::Error& e) {
       kLog.warn("malformed Devices: {}", e.what());
     }
@@ -89,7 +93,8 @@ void LinkPhoneState::applyCall(
     m_call = LinkCallStatus{
         .deviceId = deviceId,
         .caller = who,
-        .device = app.empty() ? deviceName(deviceId) : app + " · " + deviceName(deviceId),
+        .app = app,
+        .device = callDevice(deviceId, app),
         .ringing = state == "ringing",
         .since = state == "ringing" ? std::nullopt
             : wasActive             ? m_call->since
@@ -98,6 +103,10 @@ void LinkPhoneState::applyCall(
   } else if (m_call.has_value() && m_call->deviceId == deviceId) {
     m_call.reset();
   }
+}
+
+std::string LinkPhoneState::callDevice(const std::string& deviceId, const std::string& app) const {
+  return app.empty() ? deviceName(deviceId) : app + " · " + deviceName(deviceId);
 }
 
 std::string LinkPhoneState::deviceName(const std::string& deviceId) const {

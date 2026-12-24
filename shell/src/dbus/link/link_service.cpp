@@ -234,7 +234,11 @@ void LinkService::refresh() {
 }
 
 void LinkService::apply(const std::map<std::string, sdbus::Variant>& properties) {
+  const std::string callDevice = m_call.has_value() ? m_call->device : std::string();
   applyPhoneProperties(properties);
+  if (m_call.has_value() && m_call->device != callDevice && m_activityCallback) {
+    m_activityCallback();
+  }
   if (properties.contains("Devices")) {
     for (const LinkDevice& device : m_devices) {
       if (device.connected) {
