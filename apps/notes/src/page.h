@@ -51,6 +51,10 @@ namespace notes {
     // Another note: new undo history, scroll to top. `folder`: the note's own, where relative targets resolve. `note`
     // names it in change(): one id per note for as long as the window runs.
     void show(std::string body, std::filesystem::path folder, bool editable, std::uint64_t note);
+    // The note `other` shows, as one document with it: a change in either is in both at once, with one undo history.
+    // Each page keeps its own caret, selection and scroll. edited() comes only from the page the user typed in. Ends
+    // with show() on this page; other keeps the document.
+    void share(const Page& other);
     void adopt(std::string body); // same note, new text from a merge: keeps caret, selection, scroll and undo where possible
     // The shown note now lies in `folder`; its targets resolve there.
     void moved(std::filesystem::path folder);
@@ -64,6 +68,10 @@ namespace notes {
     [[nodiscard]] bool takesFiles(float sceneX, float sceneY) const;
     // Where files dropped there go; empty when takesFiles() is false.
     [[nodiscard]] Files filesAt(float sceneX, float sceneY);
+    // Files are dragged over that point: the caret shows where they would go, and none when takesFiles() is false.
+    void dragAt(float sceneX, float sceneY);
+    // The drag left, was dropped or was cancelled.
+    void dragEnded();
 
   private:
     std::shared_ptr<PageState> m_state;

@@ -61,16 +61,24 @@ namespace notes::marks {
     TextSpan title;   // `#`
     TextSpan section; // `##` and deeper
     float listLine = 0.0F;
-    float pictureLine = 0.0F;
+    float pictureHeight = 0.0F;
     float pictureWidth = 0.0F;
+    float pictureGap = 0.0F;    // between rows of pictures, and above one directly under text
+    float beforePicture = 0.0F; // below a section heading
+    float afterPicture = 0.0F;  // between pictures and the line after them
     float indent = 0.0F;   // a check or bullet mark, and each nesting step
     float chipGap = 0.0F;  // between the words and a time at the line's end
     float afterTitle = 0.0F;
     float beforeSection = 0.0F;
     float afterSection = 0.0F;
+    // In place of the two above where a list line is the neighbour: its row is taller than its words.
+    float afterList = 0.0F;
+    float beforeList = 0.0F;
     std::uint32_t doneInk = 0;
     std::uint32_t linkInk = 0;
     std::function<float(const When&)> chipWidth;
+    // How high a line's pictures are drawn, at most pictureHeight; that when empty.
+    std::function<float(const Line&)> pictureRow;
   };
 
   [[nodiscard]] TextSpans spans(const std::vector<Line>& lines, const Look& look);
@@ -94,6 +102,11 @@ namespace notes::marks {
   [[nodiscard]] std::optional<Edit> backspace(std::string_view page, const std::vector<Line>& lines, Cursor at);
   [[nodiscard]] std::optional<Edit> del(std::string_view page, const std::vector<Line>& lines, Cursor at);
 
+  // What a change of the whole note (`size` bytes starting with `head`, `first` to `last` replaced by `inserted`)
+  // becomes: the first words of an empty note are its title, and a title emptied again leaves the note empty.
+  [[nodiscard]] std::optional<Edit>
+  titled(std::string_view head, std::size_t size, std::size_t first, std::size_t last, std::string_view inserted);
+
   // The tools. Each changes only the lines the selection touches; nullopt when it does not apply.
   [[nodiscard]] std::optional<Edit> toggleDone(std::string_view page, const std::vector<Line>& lines, std::size_t line, Cursor at);
   [[nodiscard]] std::optional<Edit> toggleKey(std::string_view page, const std::vector<Line>& lines, std::size_t line, Cursor at);
@@ -112,7 +125,8 @@ namespace notes::marks {
   [[nodiscard]] Attached attached(const std::filesystem::path& file, const std::filesystem::path& folder);
 
   // What files added at byte `column` of the line `content` make of it: links go there, pictures on lines after it,
-  // three to a line; an empty line takes the first of them itself.
+  // three to a line; an empty line takes the first of them itself. Into a line that ends a code block (`code`) nothing
+  // is written: everything goes on lines after it.
   struct Dropped {
     std::string content; // the line's new text
     std::vector<std::string> after;
@@ -120,6 +134,7 @@ namespace notes::marks {
     std::size_t inserted = 0; // the bytes put into a line that was not empty
   };
 
-  [[nodiscard]] Dropped dropped(std::string_view content, std::size_t column, std::span<const Attached> files);
+  [[nodiscard]] Dropped
+  dropped(std::string_view content, std::size_t column, std::span<const Attached> files, bool code = false);
 
 } // namespace notes::marks

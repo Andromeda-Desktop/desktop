@@ -52,7 +52,8 @@ struct TextSpan {
   float lineHeight = 0.0F; // 0 keeps the line's own
   std::uint32_t ink = 0;   // 0xRRGGBBAA, its alpha times the draw colour's; 0 = the draw colour
   // For the paragraph that holds `first`: the gap above it and how far its continuation rows start in. Sizes, line
-  // heights and gaps follow the Text Size setting; `hang` and `conceal` do not.
+  // heights and gaps follow the Text Size setting; `hang` and `conceal` do not. An empty last line holds no byte: its
+  // gap comes from a last span with `first` and `last` at the text's end.
   float above = 0.0F;
   float hang = 0.0F;
   // >= 0: the range draws as one blank this wide (0 hides it) and no caret stops inside it.

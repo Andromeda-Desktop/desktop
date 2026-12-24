@@ -71,13 +71,18 @@ namespace {
     out.section.size = 17;
     out.section.lineHeight = 24;
     out.listLine = 36;
-    out.pictureLine = 144;
+    out.pictureHeight = 136;
+    out.pictureGap = 8;
+    out.beforePicture = 12;
+    out.afterPicture = 20;
     out.pictureWidth = 640;
     out.indent = 28;
     out.chipGap = 12;
     out.afterTitle = 16;
     out.beforeSection = 20;
     out.afterSection = 8;
+    out.afterList = 18;
+    out.beforeList = 6;
     out.doneInk = 0x112233ffU;
     out.linkInk = 0x445566ffU;
     out.chipWidth = [](const When&) { return 40.0F; };
@@ -117,6 +122,10 @@ namespace {
     for (std::size_t i = 1; i < all.size(); ++i) {
       const TextSpan& span = all[i];
       check(span.first >= all[i - 1].first || i == 1, "spans out of order");
+      if (span.first == span.last) {
+        check(span.first == page.size() && page.ends_with('\n') && span.above > 0.0F && i + 1 == all.size(), "span of nothing");
+        continue;
+      }
       check(span.first < span.last && span.last <= page.size(), "span outside the text");
       check((static_cast<unsigned char>(page[span.first]) & 0xC0U) != 0x80U, "span starts inside a character");
       check(span.last == page.size() || (static_cast<unsigned char>(page[span.last]) & 0xC0U) != 0x80U,
@@ -345,10 +354,32 @@ namespace {
     check(at("- [ ] task", 0) == "- [ ] [f](f.pdf) task", "a link stays after the check mark");
     check(at("![x](x.png)", 3) == "![x](x.png)", "a picture line takes no link");
 
+    const auto after = dropped("```", 3, files, true);
+    const std::vector<std::string> below{"[f](f.pdf)", "![a](a.png) ![b](b.png) ![c](c.png)", "![d](d.png)"};
+    check(after.content == "```" && after.after == below, "nothing is written into a code block's last line");
+
+    const auto first = titled("", 0, 0, 0, "W");
+    check(first && first->text == "# W" && first->caret == 3, "the first character of a new note starts its title");
+    for (const std::string_view own : {"#", "-", "## Part", "- [ ] milk", "1. milk", "![](a.png)", "\n"}) {
+      check(!titled("", 0, 0, 0, own), "a new note keeps a mark of its own");
+    }
+    check(titled("", 0, 0, 0, "#garden") && titled("", 0, 0, 0, "-5 outside"), "words that only look like a mark");
+    const auto emptied = titled("# ", 3, 2, 3, "");
+    check(emptied && emptied->first == 0 && emptied->last == 3 && emptied->text.empty(), "an emptied title leaves nothing");
+    check(!titled("# ", 4, 3, 4, "") && !titled("# ", 3, 2, 3, "b"), "a changed title stays a title");
+
     const auto named = attached(".files/a b [1].png", "Work");
     check(named.name == "a b (1).png" && named.target == "../.files/a%20b%20%5B1%5D.png" && named.picture, "a file's name and path");
     const auto beside = attached("Work/plan.pdf", "Work");
     check(beside.target == "plan.pdf" && !beside.picture && attached(".files/x.SVG", "").picture, "a file beside the note");
+
+    g_case = "gaps";
+    const auto lastGap = [](std::string_view page) {
+      const TextSpan last = spans(parsed(page), look()).back();
+      return last.first == page.size() && last.last == page.size() ? last.above : 0.0F;
+    };
+    check(lastGap("# T\n") == 16.0F && lastGap("## S\n") == 8.0F, "the empty line after a heading stands where its text will");
+    check(lastGap("# T\n\n") == 0.0F && lastGap("text\n") == 0.0F, "the empty line after a blank line or a paragraph has no gap");
   }
 
 } // namespace

@@ -64,6 +64,12 @@ namespace notes {
     );
   }
 
+  bool offersPicture(const std::vector<std::string>& types) {
+    return std::ranges::any_of(types, [](const std::string& offered) {
+      return std::ranges::contains(kPictureTypes, offered, &std::pair<std::string_view, std::string_view>::first);
+    });
+  }
+
   PageDrop::PageDrop(Display& display, AppWindow& window, Page& page) : m_display(display), m_window(window), m_page(page) {}
 
   PageDrop::~PageDrop() {
@@ -81,10 +87,14 @@ namespace notes {
         *surface, {uri::kUriListMime},
         {
             .enter = [](const std::vector<std::string>& mimes) { return std::ranges::contains(mimes, uri::kUriListMime); },
-            .motion = [this](float x, float y) -> std::uint32_t { return m_page.takesFiles(x, y) ? DropCopy : DropNone; },
-            .leave = [] {},
+            .motion = [this](float x, float y) -> std::uint32_t {
+              m_page.dragAt(x, y);
+              return m_page.takesFiles(x, y) ? DropCopy : DropNone;
+            },
+            .leave = [this] { m_page.dragEnded(); },
             .drop =
                 [this](float x, float y, std::uint32_t, const std::string&, const std::string& data, DropTarget::Done done) {
+                  m_page.dragEnded();
                   std::vector<std::filesystem::path> paths;
                   for (const std::string& item : uri::parseUriList(data)) {
                     if (auto path = uri::pathFromFileUri(item)) {

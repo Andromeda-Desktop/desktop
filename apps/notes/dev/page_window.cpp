@@ -2,7 +2,7 @@
 // argv[1] is a Markdown file below NOTES_DEV_ROOT (its folder when unset). NOTES_DEV_SCALE, _DARK, _WIDTH, _READONLY,
 // _ROOM; _OUT gets the body after each edit, _LOG the links opened and files copied; _PICK stands in for the chooser;
 // _DRAG (paths, `:` between) starts a drag when the strip above the title is pressed; _SWITCH is shown before a copy
-// is answered.
+// is answered; _TWO opens a second window whose page shares the first one's note.
 #include "app/app_window.h"
 #include "app/desk_app.h"
 #include "app/file_chooser.h"
@@ -53,7 +53,7 @@ namespace {
     explicit PageApp(std::filesystem::path file)
         : DeskApp({.id = "dev.andromeda.NotesPageDev", .name = "Notes page"}), m_file(std::move(file)),
           m_root(env("NOTES_DEV_ROOT") != nullptr ? std::filesystem::path(env("NOTES_DEV_ROOT")) : m_file.parent_path()),
-          m_page(m_root, events()) {}
+          m_page(m_root, events(m_page, "a")), m_second(m_root, events(m_second, "b")) {}
 
   protected:
     AppWindow& createWindow() override {
@@ -90,6 +90,20 @@ namespace {
         }
         return node;
       });
+      if (env("NOTES_DEV_TWO") != nullptr) {
+        m_second.setScale(scale);
+        m_second.share(m_page);
+        AppWindow& other = addWindow(
+            {.width = static_cast<std::uint32_t>(width * scale), .height = static_cast<std::uint32_t>(804 * scale)}
+        );
+        m_secondDrop = std::make_unique<notes::PageDrop>(loop().display(), other, m_second);
+        other.setContentBuilder([this](Renderer& /*renderer*/, float width, float height) {
+          auto node = m_second.build(width, height);
+          m_secondDrop->follow();
+          return node;
+        });
+        log(other.open() ? "second window" : "second window failed");
+      }
       return window;
     }
 
@@ -108,11 +122,12 @@ namespace {
       log(started ? "drag started" : "drag not started");
     }
 
-    notes::PageEvents events() {
+    notes::PageEvents events(notes::Page& page, const char* name) {
       return {
-          .edited = [this] {
+          .edited = [&page, name] {
+            log(std::string("edited ") + name);
             if (const char* out = env("NOTES_DEV_OUT")) {
-              std::ofstream(out, std::ios::trunc) << m_page.body();
+              std::ofstream(out, std::ios::trunc) << page.body();
             }
           },
           .openLink = [](const std::string& uri) { log("open " + uri); },
@@ -172,7 +187,9 @@ namespace {
     AppWindow* m_window = nullptr;
     std::unique_ptr<desk::FileChooser> m_chooser;
     notes::Page m_page;
+    notes::Page m_second;
     std::unique_ptr<notes::PageDrop> m_drop;
+    std::unique_ptr<notes::PageDrop> m_secondDrop;
   };
 
 } // namespace

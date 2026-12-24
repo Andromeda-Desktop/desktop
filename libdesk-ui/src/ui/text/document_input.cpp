@@ -79,6 +79,53 @@ namespace desk::text {
 
   bool DocumentInput::current() const { return m_loaded == m_document->revision(); }
 
+  void DocumentInput::follow() {
+    m_follows = m_document->observe([this] {
+      if (!m_writing) followChange();
+    });
+  }
+
+  void DocumentInput::followChange() {
+    const auto& text = m_document->text();
+    // The page, its rows and the selection still speak of the old text.
+    std::optional<std::pair<std::size_t, float>> row;
+    if (const auto shown = visibleRows()) row.emplace(m_start + shown->first, shown->y);
+    else if (const auto kept = keptRow()) row.emplace(m_start + kept->first, kept->second);
+    std::optional<TextInputEdit> preedit;
+    if (composing()) preedit = composition();
+    const auto view = m_document->rebase(selection());
+    const auto bounds = m_document->rebase({m_start, pageEnd()});
+    const auto top = row ? m_document->rebase({row->first, row->first}).caret : bounds.anchor;
+    m_matches.clear();
+
+    const auto lineStart = [&](std::size_t at) {
+      const auto start = text.lineStart(text.lineAt(at));
+      return at - start > kPageBytes / 2 ? at : start;
+    };
+    auto start = m_start ? lineStart(bounds.anchor) : 0;
+    auto end = std::max(start, bounds.caret);
+    // What was put into the page may be far more than a page.
+    if (end - start > 2 * kPageBytes || text.lineAt(end) - text.lineAt(start) > 2 * kPageLines) {
+      start = lineStart(top);
+      end = std::min(text.lineStart(text.lineAt(top) + kPageLines), start + kPageBytes);
+      while (!text.boundary(end)) --end;
+    }
+    loadPage(start, end, view);
+    if (row) {
+      stopScroll();
+      keepRow(std::clamp(top, start, end) - start, row->second);
+    }
+    if (preedit) {
+      if (m_away) reveal(view);
+      Input::textInputApplyEdit(*preedit);
+    }
+  }
+
+  void DocumentInput::setDropCaret(std::optional<std::size_t> byte) {
+    if (byte && (*byte < m_start || *byte > pageEnd())) byte.reset();
+    showDropCaret(byte ? std::optional(*byte - m_start) : std::nullopt);
+  }
+
   void DocumentInput::reveal(Selection view,std::optional<Viewport> restore) {
     const auto& text = m_document->text();
     if (!text.boundary(view.caret)) view.caret = text.size();
@@ -185,7 +232,7 @@ namespace desk::text {
     m_matches.clear();
     if (!fits(last - first, edit.text.size())) return false;
     const auto end = pageEnd() - (last - first) + edit.text.size();
-    if (!m_document->replace(edit.range, edit.text, view)) return false;
+    if (!write([&] { return m_document->replace(edit.range, edit.text, view); })) return false;
     // The same page again: a caret elsewhere stays away and the view does not move to it.
     loadPage(m_start, end, edit.after);
     if (m_changed) m_changed();
@@ -352,7 +399,7 @@ namespace desk::text {
       const bool edited=next.size()>=left+tail && next.starts_with(std::string_view(m_page).substr(0,left)) &&
           next.ends_with(std::string_view(m_page).substr(right)) &&
           fits(m_before.end()-m_before.start(),next.size()-left-tail) &&
-          m_document->replace(m_before,next.substr(left,next.size()-left-tail),m_before);
+          write([&] { return m_document->replace(m_before,next.substr(left,next.size()-left-tail),m_before); });
       reveal(m_before);
       if (edited && m_changed) m_changed();
       return;
@@ -373,7 +420,7 @@ namespace desk::text {
       if (next.size()>=a+tail && next.starts_with(std::string_view(m_page).substr(0,a)) &&
           next.ends_with(std::string_view(m_page).substr(b)) &&
           fits(m_matches.size()*(b-a),m_matches.size()*(next.size()-a-tail)) &&
-          m_document->replaceMany(m_matches,next.substr(a,next.size()-a-tail),m_before)) {
+          write([&] { return m_document->replaceMany(m_matches,next.substr(a,next.size()-a-tail),m_before); })) {
         reveal(m_before);
         if (m_changed) m_changed();
         return;
@@ -392,7 +439,16 @@ namespace desk::text {
         ? Document::Merge::Typing
         : inserted.empty() && text.characterAt(range.end()) - text.characterAt(range.start()) == 1
         ? Document::Merge::Deleting : Document::Merge::None;
-    if (!fits(range.end() - range.start(), inserted.size()) || !m_document->replace(range, inserted, m_before, merge)) {
+    if (const auto other = m_rewrite ? m_rewrite(text, range, inserted) : std::nullopt) {
+      const bool made = fits(other->range.end() - other->range.start(), other->text.size()) &&
+          write([&] { return m_document->replace(other->range, other->text, m_before, merge); });
+      reveal(made ? other->after : m_before);
+      m_before = selection();
+      if (made && m_changed) m_changed();
+      return;
+    }
+    if (!fits(range.end() - range.start(), inserted.size()) ||
+        !write([&] { return m_document->replace(range, inserted, m_before, merge); })) {
       if (m_page != next) reveal(m_before);
       return;
     }
@@ -408,7 +464,7 @@ namespace desk::text {
     m_matches.clear();
     textInputResetPreedit();
     auto current = selection();
-    if (!(redo ? m_document->redo(current) : m_document->undo(current))) return false;
+    if (!write([&] { return redo ? m_document->redo(current) : m_document->undo(current); })) return false;
     reveal(current);
     if (m_changed) m_changed();
     return true;

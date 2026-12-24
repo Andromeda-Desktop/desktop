@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/signal.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
@@ -57,6 +59,10 @@ namespace desk::text {
     bool replaceMany(std::vector<Selection>& ranges, std::string_view utf8, Selection& view);
     // Project a second view's byte positions across exactly the last transaction (including undo).
     [[nodiscard]] Selection rebase(Selection previous) const;
+    // Called after each transaction, while rebase() still speaks of it.
+    [[nodiscard]] Signal<>::ScopedConnection observe(std::function<void()> changed) {
+      return m_observers.connect(std::move(changed));
+    }
     bool undo(Selection& view);
     bool redo(Selection& view);
 
@@ -77,5 +83,6 @@ namespace desk::text {
     Snapshot m_text;
     std::deque<Entry> m_undo, m_redo;
     std::uint64_t m_revision = 0;
+    Signal<> m_observers;
   };
 }

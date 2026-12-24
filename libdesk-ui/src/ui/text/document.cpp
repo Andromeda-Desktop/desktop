@@ -218,6 +218,7 @@ namespace desk::text {
     const auto end = range.start() + utf8.size();
     view = {end, end};
     ++m_revision;
+    m_observers.emit();
     return true;
   }
 
@@ -254,6 +255,7 @@ namespace desk::text {
     m_last=m_undo.back().changes;
     view=ranges.back();
     ++m_revision;
+    m_observers.emit();
     return true;
   }
 
@@ -268,6 +270,7 @@ namespace desk::text {
     view = source.back().view;
     source.pop_back();
     ++m_revision;
+    m_observers.emit();
     return true;
   }
 

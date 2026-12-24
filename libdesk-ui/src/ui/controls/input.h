@@ -192,6 +192,12 @@ protected:
   [[nodiscard]] std::optional<VisibleRows> visibleRows() const;
   // The next layout puts the row with `byte` at `y` of the scroll space.
   void keepRow(std::size_t byte, float y);
+  // The byte and y that wait for that layout.
+  [[nodiscard]] std::optional<std::pair<std::size_t, float>> keptRow() const { return m_keptRow; }
+  // The running composition as the edit that starts it again in a value set anew.
+  [[nodiscard]] TextInputEdit composition() const;
+  // The caret stands at `byte`, lit and whether focused or not, while something is dragged over the field.
+  void showDropCaret(std::optional<std::size_t> byte);
   // The user takes the view elsewhere: ends a running scroll. Returns the y of the viewport's top in the scroll space.
   float stopScroll();
   // How much laid out text lies above and below the viewport; negative below when it does not fill it.
@@ -252,6 +258,7 @@ private:
   bool m_followCaret=false;
   std::optional<float> m_restoreScroll;
   std::optional<std::pair<std::size_t, float>> m_keptRow; // byte, y in the scroll space
+  std::optional<std::size_t> m_dropCaret;
   void publishPrimary();
   void pastePrimaryAt(std::size_t offset);
   enum class EditCoalesceKind : std::uint8_t {
