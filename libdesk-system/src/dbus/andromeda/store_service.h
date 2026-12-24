@@ -280,6 +280,11 @@ public:
   // `accepted`: the permissions of updates() that the person said yes to; a version that wants more does not come.
   void update(const std::string& id, const std::vector<std::string>& accepted, Failed failed);
   void updateShared(Failed failed);
+  // Several apps, each with what update() calls `accepted`, and with `shared` what apps share. `done` runs once when the
+  // last of them ended, with the first failure (its reason and the tool's own message) or nothing.
+  using Accepted = std::pair<std::string, std::vector<std::string>>;
+  void updateAll(const std::vector<Accepted>& apps, bool shared,
+                 std::function<void(std::string reason, std::string message)> done);
   // To the version before the last update.
   void goBack(const std::string& id, Failed failed);
   // Says no to the version that updates() offers, or takes the no back.
@@ -298,8 +303,21 @@ public:
   void setInstalledCallback(std::function<void()> callback) { m_onInstalled = std::move(callback); }
 
 private:
+  // What one updateAll waits for.
+  struct Batch {
+    // Calls that did not give their job's number yet.
+    std::size_t unanswered = 0;
+    std::vector<std::uint32_t> jobs;
+    std::string reason;
+    std::string message;
+    std::function<void(std::string, std::string)> done;
+
+    void failed(const std::string& why, const std::string& text);
+  };
+
   void loadJobs();
   void setJobs(std::vector<StoreJob> jobs);
+  void settleBatches();
   // A method that puts a job for `id` in line.
   void enqueue(const char* method, const std::string& id, Failed failed);
   // Calls `method`; `done` gets its answer, or the error and empty values. Nothing runs once this object is gone.
@@ -309,6 +327,7 @@ private:
   std::unique_ptr<sdbus::IProxy> m_proxy;
   NameOwnerWatch m_owner;
   std::vector<StoreJob> m_jobs;
+  std::vector<std::shared_ptr<Batch>> m_batches;
   std::function<void()> m_onJobs;
   std::function<void()> m_onInstalled;
   std::function<void(const StoreCatalogue&)> m_onCatalogue;

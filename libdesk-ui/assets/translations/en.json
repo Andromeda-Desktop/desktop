@@ -7108,6 +7108,12 @@
       "snapshots-off": "Not set up",
       "updating": "Updating…",
       "apps-failed": "Apps were not updated",
+      "apps-ask": {
+        "title": "Apps that want more access",
+        "wants": "The new version also wants: {what}",
+        "allow": "Allow and Update",
+        "note": "Each keeps the version you have until you allow the new one."
+      },
       "details": "Details",
       "problem": {
         "service": {
@@ -7721,6 +7727,45 @@
       "update-ready": "Version {version} is ready.",
       "update-restart": "Restart to Update",
       "zoom": "Zoom"
+    },
+    "app-access": {
+      "files-all": "All your files",
+      "files-all-read": "All your files, to read",
+      "files-home": "Your home folder",
+      "files-home-read": "Your home folder, to read",
+      "other-settings": "Settings of other apps",
+      "internet": "Internet",
+      "devices": "Camera, microphone, all devices",
+      "microphone": "Microphone, and playing sound",
+      "input": "Game controllers",
+      "usb": "USB devices",
+      "machines": "Virtual machines",
+      "bluetooth": "Bluetooth",
+      "passwords": "Your saved passwords",
+      "people": "Your accounts, contacts and calendar",
+      "some-apps": "Some of your other apps",
+      "windows": "Keys typed in older apps",
+      "apps": "Your other apps",
+      "system": "System services",
+      "outside": "Can start programs outside its sandbox",
+      "keys": "Your sign-in keys",
+      "printers": "Printers",
+      "full": "Everything that you can",
+      "snap": "What Snap lets it",
+      "and-more": "{first} and {count} more",
+      "folder": {
+        "documents": "Documents",
+        "downloads": "Downloads",
+        "music": "Music",
+        "pictures": "Pictures",
+        "videos": "Videos",
+        "desktop": "Desktop",
+        "public": "Public",
+        "templates": "Templates",
+        "drives": "Other drives",
+        "network": "Network drives",
+        "system": "System files"
+      }
     },
     "shortcuts": {
       "done": "Done",

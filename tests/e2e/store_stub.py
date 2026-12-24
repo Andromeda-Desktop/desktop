@@ -2,7 +2,8 @@
 """org.andromeda.Store1 on the test's own bus, with a small catalogue and no Flathub. An install stops at 62 % until the
 file DIR/go appears, then puts the app's desktop file into DIR/applications. Calls that change something go to DIR/calls,
 one a line; with a file DIR/stays a removal fails. Icons and screenshots are drawn here unless a folder has them. With a
-file DIR/updates some installed apps have newer versions: one of them wants more, one fails, and two were updated lately.
+file DIR/updates some installed apps have newer versions, or the ones it names: one of them wants more, one fails, and two
+were updated lately.
 With DIR/many there are more apps on the computer, and with DIR/undo-seconds a removal waits that long, not as long as
 the store asks. DIR/places holds the distribution's name: its packages have every app but VLC, and snaps are set up,
 which have GIMP, Krita and VLC. An install from there waits for the "password", the file DIR/password.
@@ -198,6 +199,8 @@ class Store(dbus.service.Object):
         if (folder / "updates").exists():
             self.here = [*self.here, *(i for i in (*UPDATES, *LATELY) if i not in self.here)]
             self.updates, self.lately, self.parts = dict(UPDATES), dict(LATELY), 3
+            if ids := (folder / "updates").read_text().split():
+                self.updates = {i: UPDATES[i] for i in ids}
 
         if (folder / "many").exists():
             self.here = [*self.here, *(i for i in MANY if i not in self.here)]

@@ -20,6 +20,8 @@ namespace settings {
     std::function<void()> retry;
     // Accept and Update: "yes" to the questions of a NeedsChoice result.
     std::function<void()> accept;
+    // "Yes" to what the newer version of one app wants.
+    std::function<void(const std::string& id)> allowApp;
     std::function<void(bool enable)> scheduleTonight;
     std::function<void()> restart;
     std::function<void(const std::string& url)> openLink;

@@ -1,4 +1,5 @@
 // The page of updates (StorePages): every app by itself, so one that fails or asks for more never stops the rest.
+#include "dbus/andromeda/app_access.h"
 #include "dbus/andromeda/software_update_service.h"
 #include "i18n/i18n.h"
 #include "store_pages.h"
@@ -136,7 +137,7 @@ std::unique_ptr<Flex> StorePages::appUpdate(const StoreUpdate& update, bool done
   const std::string news = firstOf(update.news);
   const bool same = update.app.version.empty() || update.app.version == update.here;
   const bool asks = !update.wants.empty() && !done;
-  std::string text = asks ? i18n::tr("store.updates.wants", "what", store_words::accessLine(update.wants))
+  std::string text = asks ? i18n::tr("store.updates.wants", "what", app_access::line(update.wants))
       : update.kept       ? i18n::tr("store.updates.kept", "version", update.here)
       : update.open       ? tr("open")
       : same              ? tr("same-version")

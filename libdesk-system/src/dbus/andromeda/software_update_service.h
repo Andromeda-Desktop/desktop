@@ -13,6 +13,7 @@
 #include <vector>
 
 class SessionBus;
+class StoreBusService;
 class SystemBus;
 
 namespace sdbus {
@@ -56,6 +57,16 @@ struct SoftwareUpdateHistoryEntry {
 struct SoftwareUpdateError {
   std::string name;
   std::string message;
+};
+
+// An app whose newer version wants permissions that the one here does not have: it waits for the user's yes.
+struct SoftwareUpdateAsk {
+  std::string id;
+  std::string name;
+  // In the words of StoreOffer::permissions.
+  std::vector<std::string> wants;
+  // The user said yes, and the new version is on its way.
+  bool allowed = false;
 };
 
 // Client of org.andromeda.Update1 (session: what is available, Arch news) and org.andromeda.UpdateHelper1 (system:
@@ -109,7 +120,8 @@ public:
   [[nodiscard]] bool canInstall() const noexcept { return m_helper != nullptr; }
   // Marks news up to the newest unread item as read, in the session service and in the helper (polkit).
   void markNewsRead();
-  // System (helper, root) and Apps (flatpak, as the user) together. While a run goes on, a request waits for it.
+  // System (helper, root) and Apps (the store, as the user) together. While a run goes on, a request waits for it. An app
+  // whose newer version wants more than the one here is left out and stands in appsAsking().
   void upgrade();
   // The system alone, for a page that updates apps one by one.
   void upgradeSystem();
@@ -128,8 +140,11 @@ public:
   // `waiting` runs when the wait starts. One pending action: a later call replaces it. Does not start the helper.
   void afterSystemUpdate(std::function<void(bool waited)> then, std::function<void()> waiting);
   [[nodiscard]] bool appsUpdating() const noexcept { return m_appsUpdating; }
-  // The last line flatpak printed when its update failed; empty after a success.
-  [[nodiscard]] const std::string& appsError() const noexcept { return m_appsError; }
+  // Why apps were not updated: the store's reason (StoreJob::reason) as the name, empty after a success.
+  [[nodiscard]] const SoftwareUpdateError& appsFailure() const noexcept { return m_appsFailure; }
+  [[nodiscard]] const std::vector<SoftwareUpdateAsk>& appsAsking() const noexcept { return m_appsAsking; }
+  // The user's yes to what one of appsAsking() wants: updates that app.
+  void allowApp(const std::string& id);
   // Tonight's 02:00 run (on AC, all sessions locked): the user authenticates now; false cancels.
   void scheduleTonight(bool enable);
   [[nodiscard]] bool tonight() const noexcept { return m_tonight; }
@@ -181,10 +196,13 @@ private:
   std::function<void(bool)> m_updateWaiter;
   Timer m_updateWaitCap;
   void releaseWaiters();
+  std::unique_ptr<StoreBusService> m_store;
   bool m_appsUpdating = false;
   bool m_lastAndromeda = false;
-  std::string m_appsError;
+  SoftwareUpdateError m_appsFailure;
+  std::vector<SoftwareUpdateAsk> m_appsAsking;
 
   void upgradeApps();
+  void appsEnded(std::string reason, std::string message);
   void startHelper(std::optional<UpdateRequest> request);
 };

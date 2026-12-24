@@ -1,5 +1,6 @@
 #include "shell/settings/settings_content_software_update.h"
 
+#include "dbus/andromeda/app_access.h"
 #include "dbus/andromeda/software_update_service.h"
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
@@ -181,6 +182,30 @@ namespace settings {
       card->addChild(std::move(top));
     }
 
+    // Apps whose newer version wants more than the one here: each waits for its own yes.
+    void addAppsAsking(Flex& content, float scale, const SoftwareUpdateService& service,
+                       const SoftwareUpdateActions& actions) {
+      if (service.appsAsking().empty()) {
+        return;
+      }
+      Flex* card = rows::addSection(content, i18n::tr("settings.update.apps-ask.title"), nullptr, scale);
+      for (const SoftwareUpdateAsk& ask : service.appsAsking()) {
+        Flex* r = rows::addTwoLineRow(
+            *card, "shield", ask.name,
+            i18n::tr("settings.update.apps-ask.wants", "what", app_access::line(ask.wants)), scale
+        );
+        if (ask.allowed) {
+          r->addChild(rows::valueText(i18n::tr("settings.update.updating"), scale));
+          r->addChild(ui::spinner({.spinnerSize = Tokens::sizeSymbolInline * scale, .spinning = true}));
+        } else {
+          r->addChild(rows::plainButton(i18n::tr("settings.update.apps-ask.allow"), ButtonVariant::Default, scale,
+                                        [allow = actions.allowApp, id = ask.id] { allow(id); }));
+        }
+      }
+      addSettingsRowSeparators(*card, scale);
+      rows::addFootnote(*card, i18n::tr("settings.update.apps-ask.note"), scale);
+    }
+
     void addHero(Flex& content, float scale, const SoftwareUpdateService& service, std::string_view shown,
                  const SoftwareUpdateActions& actions) {
       // Update Now installs the System, Andromeda and Apps updates.
@@ -343,12 +368,13 @@ namespace settings {
         }
         addSettingsRowSeparators(*card, scale);
       }
-      if (!service.appsError().empty()) {
+      addAppsAsking(content, scale, service, actions);
+      if (const SoftwareUpdateError& error = service.appsFailure(); !error.name.empty()) {
         Flex* card = rows::addCard(content, scale);
-        const UpdateProblemText text = updateProblemText(updateProblem({}, service.appsError()));
+        const UpdateProblemText text = updateProblemText(updateProblem(error.name, error.message));
         (void)rows::addTwoLineRow(*card, "alert-triangle", i18n::tr("settings.update.apps-failed"),
                                   i18n::tr(text.body), scale);
-        addDetails(*card, scale, "apps", service.appsError(), shown, actions);
+        addDetails(*card, scale, "apps", error.message, shown, actions);
       }
     }
 

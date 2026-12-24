@@ -47,6 +47,7 @@ void SettingsWindow::addSoftwareUpdateContent(float scale) {
           .upgradeAndromeda = [service] { service->upgradeAndromeda(); },
           .retry = [service] { service->retry(); },
           .accept = [service] { service->acceptAndUpgrade(); },
+          .allowApp = [service](const std::string& id) { service->allowApp(id); },
           .scheduleTonight = [service](bool enable) { service->scheduleTonight(enable); },
           .restart = [this] {
             if (m_restartSession) {
