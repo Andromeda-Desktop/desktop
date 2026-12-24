@@ -102,11 +102,12 @@ namespace {
 
 NotesService::NotesService(std::filesystem::path folder) : m_folder(std::move(folder)) {}
 
-NotesService::~NotesService() { stop(); }
+NotesService::~NotesService() { halt(); }
 
 void NotesService::addChangeCallback(Changed callback) { m_callbacks.push_back(std::move(callback)); }
 
 void NotesService::start() {
+  ++m_users;
   if (running() || !m_wake.valid()) {
     return;
   }
@@ -115,6 +116,12 @@ void NotesService::start() {
 }
 
 void NotesService::stop() {
+  if (m_users > 0 && --m_users == 0) {
+    halt();
+  }
+}
+
+void NotesService::halt() {
   if (!running()) {
     return;
   }
@@ -153,6 +160,32 @@ void NotesService::keyPoints(
   ask<std::vector<desk::notes::KeyPoint>>(
       [note = std::move(note)](desk::notes::Index& index, desk::notes::Store&) { return index.keyPoints(note); },
       std::move(reply)
+  );
+}
+
+void NotesService::captureTargets(
+    std::chrono::year_month_day day, std::function<void(desk::notes::CaptureTargets)> reply
+) {
+  ask<desk::notes::CaptureTargets>(
+      [day](desk::notes::Index& index, desk::notes::Store&) { return index.captureTargets(day); }, std::move(reply)
+  );
+}
+
+void NotesService::capture(desk::notes::Capture what, std::function<void(Captured)> reply) {
+  start();
+  if (!running()) {
+    stop();
+    reply(std::unexpected(desk::notes::Failure::Io));
+    return;
+  }
+  ask<Captured>(
+      [what = std::move(what)](desk::notes::Index& index, desk::notes::Store& store) {
+        return desk::notes::capture(index, store, what);
+      },
+      [this, reply = std::move(reply)](Captured written) {
+        reply(std::move(written));
+        stop();
+      }
   );
 }
 

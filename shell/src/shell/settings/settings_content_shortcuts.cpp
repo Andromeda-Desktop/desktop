@@ -105,7 +105,7 @@ namespace settings {
             {"notification-center", "Notifications"},
             {"session", "Power Menu"},        {"wallpaper", "Wallpaper"},
             {"shelf", "Files Shelf"},
-            {"display-mode", "Display Mode"},
+            {"display-mode", "Display Mode"}, {"quick-capture", "Quick Capture"},
         };
         const std::string panel = firstWord(rest);
         if (panel == "launcher" && rest.find("/emo") != std::string_view::npos) {

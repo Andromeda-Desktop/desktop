@@ -451,7 +451,19 @@ size_small = 96.0    # Hotspot: the code beside the network name
 padding_small = 12.0
 gap_small = 16.0     # code to text
 
-[component.scan]  # Join with QR (Control Center detail page): the camera view and the card over it; fixed colours, like a viewfinder
+[component.quick_capture]  # §9.17 capture: a note line typed from anywhere (Super+J)
+width = 640.0
+top = 96.0           # from the top of the output
+inset = 24.0         # text, info row and footer from the sides
+text_top = 28.0
+text_lines = 8       # then the text scrolls
+info_gap = 20.0      # text to info row, info row to rule
+footer = 64.0        # rule to the bottom edge
+chip_height = 32.0
+chip_max = 200.0
+mark_inset = 4.0     # the tint past the time phrase
+
+[component.scan] # Join with QR (Control Center detail page): the camera view and the card over it; fixed colours, like a viewfinder
 camera_height = 256.0
 camera_top = "#3a4350ff"    # the view before the first frame, top
 camera_bottom = "#1d232bff" # ... and bottom

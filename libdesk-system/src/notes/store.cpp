@@ -460,6 +460,34 @@ namespace desk::notes {
       return note.addLine(before, edit.content) ? std::expected<void, Failure>() : std::unexpected(Failure::Refused);
     }
 
+    // Where the check list the note ends with takes one more line; its end when it ends with something else.
+    std::size_t checkListEnd(const Note& note) {
+      const std::vector<Line>& lines = note.lines();
+      const auto blank = [](const Line& line) { return line.content.find_first_not_of(" \t") == std::string::npos; };
+      std::size_t end = lines.size();
+      while (end > 0 && blank(lines[end - 1])) {
+        --end;
+      }
+      std::size_t at = end;
+      // The indented lines under an item belong to it.
+      while (at > 0 && lines[at - 1].kind == LineKind::Text && !blank(lines[at - 1])
+             && (lines[at - 1].content.front() == ' ' || lines[at - 1].content.front() == '\t')) {
+        --at;
+      }
+      return at > 0 && lines[at - 1].kind == LineKind::Check ? end : lines.size();
+    }
+
+    std::expected<void, Failure> applyEdit(Note& note, const AppendLines& edit) {
+      for (const std::string& line : edit.lines) {
+        const Note one = Note::parse(line);
+        const bool check = !one.lines().empty() && one.lines().front().kind == LineKind::Check;
+        if (!note.addLine(check ? checkListEnd(note) : note.lines().size(), line)) {
+          return std::unexpected(Failure::Refused);
+        }
+      }
+      return {};
+    }
+
     std::expected<void, Failure> applyEdit(Note& note, const RetimeLine& edit) {
       const auto at = findLine(note, edit.line);
       if (!at) {

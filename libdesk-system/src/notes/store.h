@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 // The one reader and writer of the Notes folder: `<folder>/[<notebook>/]<title>.md`, deleted notes under
 // `<folder>/.deleted`. Every function blocks on the disk, so call it on a worker thread; the constructor touches
@@ -67,7 +68,12 @@ namespace desk::notes {
     When when;
   };
 
-  using LineEdit = std::variant<CheckLine, ChangeLine, AddLine, RetimeLine>;
+  // Each line at the end of the note; a check line joins the check list the note ends with.
+  struct AppendLines {
+    std::vector<std::string> lines;
+  };
+
+  using LineEdit = std::variant<CheckLine, ChangeLine, AddLine, RetimeLine, AppendLines>;
 
   // The file name, without `.md`, for a title.
   [[nodiscard]] std::string safeFileName(std::string_view title);

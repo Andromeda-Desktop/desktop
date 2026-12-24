@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <format>
 #include <fstream>
 #include <glib.h>
 #include <memory>
@@ -20,7 +21,7 @@ namespace desk::notes {
 
     constexpr std::string_view kMagic = "ANDNOTES";
     // Bumped when the entry layout or what an entry holds changes.
-    constexpr std::uint32_t kVersion = 2;
+    constexpr std::uint32_t kVersion = 3;
     constexpr std::size_t kHeaderSize = 8 + 4 + 8 + 8;
     constexpr std::size_t kMaxPreviewBytes = 200;
     constexpr std::size_t kBatch = 200;
@@ -29,9 +30,9 @@ namespace desk::notes {
       return path.starts_with(kDeletedFolder) && path.substr(kDeletedFolder.size()).starts_with('/');
     }
 
-    // Title, id, paper and notebook.
-    std::array<std::string_view, 4> namesOf(std::string_view names) {
-      std::array<std::string_view, 4> out;
+    // Title, id, paper, notebook and day.
+    std::array<std::string_view, 5> namesOf(std::string_view names) {
+      std::array<std::string_view, 5> out;
       for (std::string_view& field : out) {
         const std::size_t end = std::min(names.find('\0'), names.size());
         field = names.substr(0, end);
@@ -222,7 +223,13 @@ namespace desk::notes {
       }
     }
     const std::string title = utf8(note.title(path.stem().string()));
-    for (std::string name : {title, utf8(note.field("id").value_or("")), utf8(note.field("desktop").value_or("")), notebook}) {
+    std::string day = utf8(note.field("day").value_or(""));
+    if (!day.empty()) {
+      // A note that does not say when it was made counts as the newest.
+      day += " " + utf8(note.field("created").value_or("~"));
+    }
+    for (std::string name :
+         {title, utf8(note.field("id").value_or("")), utf8(note.field("desktop").value_or("")), notebook, day}) {
       std::erase(name, '\0');
       entry.names += name;
       entry.names += '\0';
@@ -274,7 +281,7 @@ namespace desk::notes {
   }
 
   Row Index::rowOf(const std::string& path, const Entry& entry) {
-    const auto [title, id, paper, notebook] = namesOf(entry.names);
+    const auto [title, id, paper, notebook, day] = namesOf(entry.names);
     Row row;
     row.path = path;
     row.notebook = notebook;
@@ -567,6 +574,37 @@ namespace desk::notes {
       // A note the index has not seen appeared after the one that holds the id.
       return !indexed || rank(holder.first, holder.second) < rank(self, title);
     });
+  }
+
+  CaptureTargets Index::captureTargets(std::chrono::year_month_day day) const {
+    const std::string wanted = std::format("{:%F} ", day);
+    const Item* last = nullptr;
+    const Item* today = nullptr;
+    // The older by what it says, then the shorter file name, which a copy's is not.
+    const auto age = [](const Item& item) {
+      const std::filesystem::path file(item.first);
+      return std::tuple(namesOf(item.second.names)[4], file.filename().string().size(), std::string_view(item.first));
+    };
+    const std::scoped_lock lock(m_mutex);
+    for (const Item& item : m_entries) {
+      if (inDeleted(item.first) || !item.second.editable) {
+        continue;
+      }
+      if (last == nullptr || std::tie(last->second.stamp.modified, last->first)
+                                 < std::tie(item.second.stamp.modified, item.first)) {
+        last = &item;
+      }
+      if (namesOf(item.second.names)[4].starts_with(wanted) && (today == nullptr || age(item) < age(*today))) {
+        today = &item;
+      }
+    }
+    const auto named = [](const Item* item) -> std::optional<NoteName> {
+      if (item == nullptr) {
+        return std::nullopt;
+      }
+      return NoteName{item->first, std::string(namesOf(item->second.names)[0])};
+    };
+    return {named(last), named(today)};
   }
 
   bool Index::save() const {

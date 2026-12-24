@@ -34,7 +34,9 @@ The packaged starting configuration ([`examples/config.toml`](https://github.com
 | Mod+Q                  | Close the focused window                    |
 | Mod+Escape             | Quit (asks for confirmation)                |
 | Mod+F1                 | Cycle window focus                          |
-| Mod+H/J/K/L or arrows  | Focus adjacent window                       |
+| Mod+arrows, Mod+H/K    | Focus adjacent window (H left, K up)        |
+| Mod+J                  | Quick capture: a note line from anywhere    |
+| Mod+L                  | Lock the screen                             |
 | Mod+Shift+arrows       | Move column left/right or window up/down    |
 | Mod+Comma              | Consume left                                |
 | Mod+Shift+Period       | Consume right                               |

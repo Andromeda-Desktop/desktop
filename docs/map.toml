@@ -583,6 +583,14 @@ test = "tests/e2e/launcher_clipboard_image.sh"
 build = "shell"
 
 [[feature]]
+name = "notes: quick capture"
+keywords = ["quick capture", "capture panel", "jot", "note", "super+j", "time phrase", "day note"]
+module = "shell"
+entry = ["shell/src/shell/quick_capture/quick_capture_panel.cpp", "libdesk-system/src/notes/capture.cpp", "libdesk-system/src/notes/phrase.cpp"]
+test = "shell/tests/notes_capture_test.cpp"
+build = "shell"
+
+[[feature]]
 name = "wallpaper"
 keywords = ["wallpaper", "background image", "desktop background", "shuffle"]
 module = "shell"

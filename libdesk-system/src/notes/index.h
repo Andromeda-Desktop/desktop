@@ -50,6 +50,17 @@ namespace desk::notes {
     bool operator==(const KeyPoint&) const = default;
   };
 
+  struct NoteName {
+    std::filesystem::path path;
+    std::string title;
+  };
+
+  // Where quick capture can write, besides a new note.
+  struct CaptureTargets {
+    std::optional<NoteName> last;  // the note last written in
+    std::optional<NoteName> today; // the note of that day, the older of two
+  };
+
   // A line's day and time as written: local wall time.
   using LocalTime = std::chrono::local_time<std::chrono::minutes>;
 
@@ -108,6 +119,7 @@ namespace desk::notes {
     search(std::string_view query, const std::atomic<bool>& cancel) const;
     // Store::CopyCheck: another note holds `id` and is the original.
     [[nodiscard]] bool isCopy(const std::filesystem::path& note, std::string_view id) const;
+    [[nodiscard]] CaptureTargets captureTargets(std::chrono::year_month_day day) const;
 
   private:
     struct Words {
@@ -120,7 +132,7 @@ namespace desk::notes {
 
     struct Entry {
       FileStamp stamp;
-      // Title, id, paper and notebook, each ended by a NUL: one block for the four.
+      // Title, id, paper, notebook and, of a day's note, `<day> <created>`, each ended by a NUL: one block for all.
       std::string names;
       std::uint32_t keyPoints = 0;
       std::uint32_t keyPointsDone = 0;

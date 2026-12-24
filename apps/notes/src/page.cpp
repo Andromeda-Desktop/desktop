@@ -48,16 +48,7 @@ namespace notes {
 
     Date today() { return when::dateAt(std::time(nullptr)); }
 
-    when::Clock clockOf(bool hour24) {
-      // Locales that write 24 hours have no words for the halves of a day.
-      const auto word = [](int hour, const char* otherwise) {
-        std::tm tm{};
-        tm.tm_hour = hour;
-        std::string out = formatStrftime("%p", tm);
-        return out.empty() ? std::string(otherwise) : out;
-      };
-      return {.hour24 = hour24, .am = word(0, "AM"), .pm = word(12, "PM")};
-    }
+    using when::clockOf;
 
     TextSpan typeSpan(const Tokens::Type& type, float scale) {
       TextSpan out;

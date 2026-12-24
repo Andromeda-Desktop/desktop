@@ -3887,6 +3887,38 @@ lid_open = "notify-send awake"
   CHECK(store.diagnostics().empty());
 }
 
+// The packaged shortcut takes the built-in Mod+J, and a user's own binding of those keys takes it back.
+ANDROMEDA_TEST(aUsersModJWinsOverThePackagedQuickCapture) {
+  ConfigStore& store = andromeda::configStore();
+  const auto shellCommandOfModJ = [&store]() -> std::string {
+    for (const auto& bind : store.config().keybinds) {
+      if (bind.useMod && bind.modifiers == 0 && bind.keysym == XKB_KEY_j) {
+        const auto* command = andromeda::payloadIf<andromeda::SpawnArg>(bind);
+        return command != nullptr ? command->command : "a window action";
+      }
+    }
+    return {};
+  };
+  store.setRootPath(ANDROMEDA_EXAMPLE_CONFIG, true);
+  CHECK(store.reload().success);
+  CHECK_EQ(shellCommandOfModJ(), "panel-toggle quick-capture");
+
+  const TempConfig file;
+  store.setRootPath(file.path(), true);
+  file.write(std::format(
+      "[include]\nfiles = [\"{}\"]\n[keybinds]\n\"Mod+J\" = \"spawn:my-jot\"\n", ANDROMEDA_EXAMPLE_CONFIG
+  ));
+  CHECK(store.reload().success);
+  CHECK_EQ(shellCommandOfModJ(), "my-jot");
+  CHECK_EQ(
+      std::ranges::count_if(
+          store.config().keybinds,
+          [](const auto& bind) { return bind.useMod && bind.modifiers == 0 && bind.keysym == XKB_KEY_j; }
+      ),
+      1
+  );
+}
+
 ANDROMEDA_TEST(packagedAnimationDefaultsMatchCompiledDefaults) {
   ConfigStore& store = andromeda::configStore();
   store.setRootPath(ANDROMEDA_EXAMPLE_CONFIG, true);

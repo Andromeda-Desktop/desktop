@@ -1,11 +1,14 @@
 #pragma once
 
 #include "core/sys/sys.h"
+#include "notes/capture.h"
 #include "notes/index.h"
 #include "notes/store.h"
 
 #include <atomic>
+#include <chrono>
 #include <deque>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -21,6 +24,7 @@ public:
   // After the first scan and after each change on disk, with the timed lines a note did not have before.
   using Changed = std::function<void(const std::vector<desk::notes::TimedLine>& appeared)>;
   using Job = std::function<void(desk::notes::Index&, desk::notes::Store&)>;
+  using Captured = std::expected<std::filesystem::path, desk::notes::Failure>;
 
   explicit NotesService(std::filesystem::path folder);
   ~NotesService();
@@ -28,7 +32,7 @@ public:
   NotesService& operator=(const NotesService&) = delete;
 
   void addChangeCallback(Changed callback);
-  // Reading starts here; nothing before it.
+  // Reading starts with the first start(), nothing before it, and ends with the stop() of the last user.
   void start();
   void stop();
   [[nodiscard]] bool running() const { return m_thread.joinable(); }
@@ -47,6 +51,10 @@ public:
 
   void rows(std::function<void(std::vector<desk::notes::Row>)> reply);
   void keyPoints(std::filesystem::path note, std::function<void(std::vector<desk::notes::KeyPoint>)> reply);
+  // Where quick capture can write on `day`, once the first read of the notes is done.
+  void captureTargets(std::chrono::year_month_day day, std::function<void(desk::notes::CaptureTargets)> reply);
+  // Writes a capture and answers with the note written; the worker runs until it has.
+  void capture(desk::notes::Capture what, std::function<void(Captured)> reply);
 
 private:
   struct Task {
@@ -56,8 +64,10 @@ private:
 
   void work();
   void post(std::function<void()> fn);
+  void halt();
 
   std::filesystem::path m_folder;
+  int m_users = 0;
   std::vector<Changed> m_callbacks;
   std::thread m_thread;
   std::atomic<bool> m_stop{false};

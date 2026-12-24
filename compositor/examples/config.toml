@@ -167,6 +167,8 @@ numlock_toggle = true
 "Mod+F10" = { action = "shell:app-menu", repeat = false }
 "Mod+Period" = { action = "shell:panel-toggle shelf", repeat = false }
 "Mod+Alt+Period" = { action = "shell:panel-toggle launcher /emo", repeat = false }
+# Quick capture (jot): a note line from anywhere. It takes the place of the built-in Mod+J; Mod+Down moves focus down.
+"Mod+J" = { action = "shell:panel-toggle quick-capture", repeat = false }
 "Mod+V" = { action = "shell:panel-toggle clipboard", repeat = false }
 "Mod+A" = { action = "shell:panel-toggle control-center", repeat = false }
 "Mod+N" = { action = "shell:panel-toggle notification-center", repeat = false }

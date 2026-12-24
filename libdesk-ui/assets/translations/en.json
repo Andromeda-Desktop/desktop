@@ -2209,6 +2209,31 @@
       "power-saver": "Power Saver"
     }
   },
+  "quick-capture": {
+    "placeholder": "Write a note",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "when": "{day}, {time}",
+    "reminds": "Notes will remind you",
+    "new-note": "New note",
+    "key-point": "Key point",
+    "day-title": "%-d %B %Y",
+    "failed-missing": "That note is gone.",
+    "failed-refused": "That note cannot be changed.",
+    "failed-busy": "Another program keeps changing that note.",
+    "failed-io": "Could not write to the Notes folder.",
+    "words": {
+      "today": "today",
+      "tomorrow": "tomorrow",
+      "at": "at",
+      "on": "on",
+      "in": "in",
+      "minutes": "minute|minutes|min|mins",
+      "hours": "hour|hours|hr|hrs",
+      "days": "day|days",
+      "weeks": "week|weeks"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Custom",
