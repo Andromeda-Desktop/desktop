@@ -102,7 +102,9 @@ AppChooserPortal::AppChooserPortal(SessionBus& bus, Handlers handlers) : m_bus(b
                         auto pending = std::make_unique<Pending>();
                         pending->result = std::move(result);
                         const std::uint64_t id = track(handle, std::move(pending));
-                        kLog.info("access from {}: {}", r.appId.empty() ? "?" : r.appId, r.title);
+                        kLog.info("access from {}: {}",
+                                  r.appId.empty() ? "?" : r.appId,
+                                  Private{r.title});
                         if (m_handlers.access) {
                           m_handlers.access(id, r);
                         }

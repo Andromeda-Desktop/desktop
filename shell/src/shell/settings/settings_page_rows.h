@@ -40,9 +40,10 @@ namespace settings::page_rows {
                   std::function<void()> onOpen = {});
   void addSwitchRow(Flex& card, std::string_view glyph, std::string label, bool on, float scale,
                     std::function<void(bool)> onChange);
-  // Two lines (title, label_2 subtitle) at the 56 row height; returns the row for trailing controls.
+  // Two lines (title, label_2 subtitle) at the 56 row height; returns the row for trailing controls. With
+  // `subtitleLines` 0 the subtitle wraps and the row grows.
   [[nodiscard]] Flex* addTwoLineRow(Flex& card, std::string_view glyph, std::string title, std::string subtitle,
-                                    float scale);
+                                    float scale, int subtitleLines = 1);
   // Accent text row ("Add Rule…") aligned with the titles of rows that have a symbol.
   Flex* addActionRow(
       Flex& card, std::string text, bool indent, float scale, std::function<void()> onClick,

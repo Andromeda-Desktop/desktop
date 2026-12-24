@@ -9,6 +9,8 @@ INDEX=${INDEX:-$ROOT/indexer/build/andromeda-index}
 boot_headless 1
 
 home=$RUNTIME/home
+# Without an answer, search also has a row that asks about Flathub.
+printf '\n[shell.launcher.providers.store]\nglobal = false\n' >> "$home/.config/andromeda/shell/config.toml"
 mkdir -p "$home/Documents"
 for i in $(seq -w 1 12); do
   printf 'kiwi %s\n' "$i" > "$home/Documents/kiwi-report-$i.txt"

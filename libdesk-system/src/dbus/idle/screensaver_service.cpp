@@ -228,7 +228,7 @@ void ScreenSaverService::applyLogindBlockInhibited(bool idleBlocked) {
 std::uint32_t ScreenSaverService::onInhibit(std::string app, std::string reason, const char* sender) {
   onInhibitDelta(1);
   kLog.debug(
-      "screensaver inhibit from {} ({}): {} (locks={})", app, sender != nullptr ? sender : "?", reason, m_inhibitLocks
+      "screensaver inhibit from {} ({}): {} (locks={})", app, sender != nullptr ? sender : "?", Private{reason}, m_inhibitLocks
   );
 
   const auto cookie = m_nextCookieId++;
@@ -255,7 +255,7 @@ void ScreenSaverService::onUninhibit(std::uint32_t cookie, const char* sender) {
   onInhibitDelta(-1);
   kLog.debug(
       "screensaver uninhibit from {} ({}): {} (locks={})", released.app, sender != nullptr ? sender : "?",
-      released.reason, m_inhibitLocks
+      Private{released.reason}, m_inhibitLocks
   );
 }
 
