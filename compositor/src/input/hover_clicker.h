@@ -47,6 +47,8 @@ namespace andromeda {
     void togglePause();
     // The panel's surface; a rest on it clicks also while paused. Null, or its end, takes the panel away.
     void setPanel(wlr_surface* surface);
+    // The client that named the panel is gone, and its pause and choice with it.
+    void shellGone();
 
   private:
     static int onTimer(void* data);

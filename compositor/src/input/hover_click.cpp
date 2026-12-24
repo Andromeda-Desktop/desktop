@@ -204,7 +204,13 @@ namespace andromeda {
     return out;
   }
 
-  HoverClick::Buttons HoverClick::panelGone() {
+  void HoverClick::panelGone() {
+    // The same end of a count as a warp: the pointer now rests on what was under the panel.
+    warped(m_x, m_y);
+    m_onPanel = false;
+  }
+
+  HoverClick::Buttons HoverClick::shellGone() {
     Buttons out;
     disarm(out);
     m_onPanel = false;

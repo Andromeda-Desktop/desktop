@@ -102,7 +102,13 @@ namespace andromeda {
     m_panelDestroy.disconnect();
     m_panelUnmap.disconnect();
     m_panel = nullptr;
-    run(m_hover.panelGone());
+    m_hover.panelGone();
+    run({});
+  }
+
+  void HoverClicker::shellGone() {
+    forgetPanel();
+    run(m_hover.shellGone());
   }
 
   bool HoverClicker::onPanel() const {

@@ -157,6 +157,8 @@ namespace andromeda {
     // The windows dsk_shell_v1 peek shows alone, and the shell that asked; a Ref nulls itself when its window unmaps.
     std::vector<Ref<View>> m_peeked;
     wl_resource* m_peekOwner = nullptr;
+    // The shell that named the hover to click panel.
+    wl_resource* m_hoverPanelOwner = nullptr;
     struct TextInputState {
       bool enabled = false;
       uint32_t purpose = 0;

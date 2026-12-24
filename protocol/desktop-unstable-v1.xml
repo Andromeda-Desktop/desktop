@@ -679,9 +679,11 @@
     <request name="set_hover_click_panel" since="14">
       <description summary="name the hover to click panel">
         A rest on this surface is a left click whatever is chosen, also while
-        paused, and uses up no choice. When the surface unmaps or is destroyed,
-        or with a null surface, the action is left again, not sticky and not
-        paused, and a running drag is let go.
+        paused, and uses up no choice. A count that runs ends when the surface
+        unmaps or is destroyed, or with a null surface; pause, choice and a
+        drag stay for the next panel. When the client that named the panel goes,
+        the action is left again, not sticky and not paused, and a drag is let
+        go.
       </description>
       <arg name="surface" type="object" interface="wl_surface" allow-null="true"/>
     </request>
@@ -695,7 +697,8 @@
       <description summary="what the screen magnifier wants to hear of">
         Sent on bind and on every change. While a bit is set, the shell reports
         that rectangle of the focused window, as accessibility gives it. Both
-        are clear while zoom is off and while the session is locked.
+        are clear while zoom is off. They stay set while the session is locked,
+        and a rectangle sent then is ignored.
       </description>
       <arg name="sources" type="uint" enum="zoom_source"/>
     </event>

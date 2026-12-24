@@ -212,7 +212,7 @@ ANDROMEDA_TEST(aDragIsLetGoWhenItCannotEndByItself) {
       [](Bench& b) { return b.hover.configure(false, static_cast<int>(kDelay)); },
       [](Bench& b) { return b.hover.setLocked(true); },
       [](Bench& b) { return b.hover.reset(); },
-      [](Bench& b) { return b.hover.panelGone(); },
+      [](Bench& b) { return b.hover.shellGone(); },
       [](Bench& b) { return b.hover.togglePause(); },
       [](Bench& b) { return b.hover.choose(HoverChoice::Left); },
       [](Bench& b) { return b.hover.hold(HoverHold::Button, true, ++b.now); },
@@ -225,6 +225,36 @@ ANDROMEDA_TEST(aDragIsLetGoWhenItCannotEndByItself) {
     bench.send(end(bench));
     CHECK_EQ(bench.take(), std::string("L- "));
   }
+}
+
+ANDROMEDA_TEST(aPanelThatGoesEndsItsCountAndKeepsThePauseAndTheChoice) {
+  Bench bench;
+  bench.send(bench.hover.choose(HoverChoice::Right));
+  bench.move(100, 100);
+  bench.wait(600, true);
+  bench.hover.panelGone();
+  bench.wait(10 * kDelay);
+  bench.move(105, 100);
+  bench.wait(10 * kDelay);
+  CHECK(bench.take().empty());
+  bench.rest(200, 100);
+  CHECK_EQ(bench.take(), std::string("R+ R- "));
+
+  bench.send(bench.hover.choose(HoverChoice::Right));
+  bench.send(bench.hover.togglePause());
+  bench.hover.panelGone();
+  CHECK(bench.hover.paused());
+  CHECK(bench.hover.choice() == HoverChoice::Right);
+
+  bench.send(bench.hover.choose(HoverChoice::Drag));
+  bench.rest(300, 100);
+  bench.move(400, 100);
+  bench.wait(600, true);
+  bench.hover.panelGone();
+  bench.wait(10 * kDelay);
+  CHECK_EQ(bench.take(), std::string("L+ "));
+  bench.rest(500, 100);
+  CHECK_EQ(bench.take(), std::string("L- "));
 }
 
 ANDROMEDA_TEST(theRingShowsFromThirtyPercentAndSteps) {
@@ -366,7 +396,7 @@ ANDROMEDA_TEST(randomUseNeverClicksWithoutARestOrLeavesAButtonDown) {
           ended(bench.hover.reset());
           holds = 0;
         } else {
-          ended(bench.hover.panelGone());
+          ended(bench.hover.shellGone());
         }
         spend();
         break;

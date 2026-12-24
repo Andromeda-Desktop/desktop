@@ -56,5 +56,12 @@ await_state 1 3 0 1 "paused again"
 pointer_step paused_window
 still_nothing "a rest off the panel while paused"
 shell hover-panel-close
-await_state 1 0 0 0 "the panel gone"
+shell "hover-pick 4"
+await_state 1 3 0 0 "the choice and the pause outlast the panel"
+shell "hover-pick 4"
+await_state 1 3 0 1 "paused once more"
+# A shell that goes takes its choice and pause along; the next one hears that on bind.
+kill %?shell-events
+DESKTOP_CLIENT_SHELL_VERSION=14 "$DESKTOP" shell-events < /dev/null > "$SHELL_LOG" 2>&1 &
+await_state 1 0 0 0 "the shell gone"
 echo "a kept choice repeats, the hand and the pause stop the count, and the panel still takes a rest"

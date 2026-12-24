@@ -56,7 +56,10 @@ namespace andromeda {
     [[nodiscard]] Buttons choose(HoverChoice choice);
     [[nodiscard]] Buttons togglePause();
     [[nodiscard]] Buttons setLocked(bool locked);
-    [[nodiscard]] Buttons panelGone();
+    // The panel's surface is gone: a running count ends; pause, choice and drag stay for the next panel.
+    void panelGone();
+    // The shell that named the panel is gone.
+    [[nodiscard]] Buttons shellGone();
     // A device or the seat is gone: the holds end elsewhere.
     [[nodiscard]] Buttons reset();
 

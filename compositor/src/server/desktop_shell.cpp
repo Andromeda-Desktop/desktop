@@ -109,6 +109,12 @@ namespace andromeda {
       if (self->m_peekOwner == resource) {
         self->endPeek();
       }
+      if (self->m_hoverPanelOwner == resource) {
+        self->m_hoverPanelOwner = nullptr;
+        if (HoverClicker* hover = self->m_server.hoverClicker(); hover != nullptr) {
+          hover->shellGone();
+        }
+      }
       if (std::erase_if(self->m_appActivity, [resource](const auto& entry) { return entry.second.owner == resource; })
           != 0) {
         self->m_server.scheduleQos();
@@ -297,8 +303,11 @@ namespace andromeda {
 
   void DesktopShell::handleSetHoverClickPanel(wl_client* /*client*/, wl_resource* resource, wl_resource* surface) {
     DesktopShell* self = shellFrom(resource);
-    HoverClicker* hover = self != nullptr ? self->m_server.hoverClicker() : nullptr;
-    if (hover != nullptr) {
+    if (self == nullptr) {
+      return;
+    }
+    self->m_hoverPanelOwner = resource;
+    if (HoverClicker* hover = self->m_server.hoverClicker(); hover != nullptr) {
       hover->setPanel(surface != nullptr ? wlr_surface_from_resource(surface) : nullptr);
     }
   }
