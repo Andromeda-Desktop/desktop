@@ -99,6 +99,8 @@ ANDROMEDA_TEST(everyBinaryGetsItsGrant) {
       {bin + "/andromeda-link-session", Grant::Link, Grant::None},
       {"/usr/bin/grim", Grant::User, Grant::None},
       {"/usr/bin/fcitx5", Grant::InputMethod, Grant::None},
+      {"/usr/lib/ibus/ibus-wayland", Grant::InputMethod, Grant::None},
+      {"/usr/libexec/ibus-wayland", Grant::InputMethod, Grant::None},
       {"/usr/local/bin/fcitx5", Grant::None, Grant::None},
       {"/opt/fcitx5", Grant::User, Grant::None},
       {"/src/build/tests/global-client", Grant::Test, Grant::Greeter},

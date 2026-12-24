@@ -116,6 +116,13 @@ namespace andromeda {
     return (kindsOf(grant) & kClipboard) != 0 || (!appGroup.empty() && appGroup == focusedAppGroup);
   }
 
+  namespace {
+    // The installed input methods: fcitx5, and IBus where Arch and where other distributions put it.
+    constexpr std::array<std::string_view, 3> kInputMethods{
+        "/usr/bin/fcitx5", "/usr/lib/ibus/ibus-wayland", "/usr/libexec/ibus-wayland"
+    };
+  } // namespace
+
   Grant grantFor(const TrustInputs& in) {
     if (in.exe.empty()) {
       return Grant::None;
@@ -145,7 +152,7 @@ namespace andromeda {
     if (listed(in.exe, in.userBinaries)) {
       return Grant::User;
     }
-    return in.exe == "/usr/bin/fcitx5" ? Grant::InputMethod : Grant::None;
+    return std::ranges::contains(kInputMethods, in.exe) ? Grant::InputMethod : Grant::None;
   }
 
   std::string_view stripDeleted(std::string_view exe) {
