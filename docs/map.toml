@@ -673,6 +673,15 @@ build = "shell"
 notes = "NetworkManager asks the secret agent; nm_vpn_secrets.cpp says which fields. NmVpnActivation follows a connect to its end and names the reason of a failure."
 
 [[feature]]
+name = "vpn files"
+keywords = ["vpn import", "wireguard config", "conf", "ovpn", "openvpn import", "check vpn"]
+module = "libdesk"
+entry = ["libdesk-system/src/dbus/network/vpn_read.h", "libdesk-system/src/dbus/network/vpn_setup.h"]
+test = "shell/tests/vpn_files_test.cpp"
+build = "shell"
+notes = "vpn_read makes a VpnDraft from a file, text or a code: wireguard_config reads WireGuard, openvpn_config cleans an OpenVPN file for NetworkManager's importer, which runs in a process of its own (`andromeda-shell vpn-import`). NmVpnSetup connects a draft before it is saved."
+
+[[feature]]
 name = "clipboard"
 keywords = ["clipboard", "copy paste", "clipboard history", "paste"]
 module = "shell"

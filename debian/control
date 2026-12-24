@@ -42,7 +42,7 @@ Description: xdg-desktop-portal backend for Andromeda
 Package: andromeda-system
 Architecture: amd64
 Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, dbus, polkitd, pkexec, upower, power-profiles-daemon
-Suggests: network-manager, flatpak, fwupd, snapper
+Suggests: network-manager, network-manager-openvpn, flatpak, fwupd, snapper
 Description: Andromeda system services
  org.andromeda.System1, Software Update (apt, snaps, Flatpak, firmware) and file operations.
 

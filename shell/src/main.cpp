@@ -1,4 +1,5 @@
 #include "core/sys/sys.h"
+#include "dbus/network/openvpn_import.h"
 #include "greeter/greeter_host.h"
 #include "time/time_locale.h"
 
@@ -123,6 +124,10 @@ int main(int argc, char* argv[]) {
       std::println(stderr, "greeter: could not initialize LC_TIME; check that the locale is installed");
     }
     return runGreeterHost(argc, argv);
+  }
+  // NetworkManager's importer, in a process of its own (libdesk-system dbus/network/openvpn_import.h).
+  if (argc == 3 && std::strcmp(argv[1], "vpn-import") == 0) {
+    return openvpn_import::helperMain(argv[2]);
   }
   const ShellMain shell = loadShell();
   return shell != nullptr ? shell(argc, argv) : 1;

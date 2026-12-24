@@ -4,6 +4,7 @@
 #include "core/timer_manager.h"
 #include "dbus/network/inetwork_service.h"
 #include "dbus/network/nm_vpn_activation.h"
+#include "dbus/network/nm_vpn_setup.h"
 #include "dbus/name_owner_watch.h"
 
 #include <chrono>
@@ -75,6 +76,7 @@ public:
   // aborts a connection that is stuck activating.
   bool activateVpnConnection(const VpnConnectionInfo& vpn) override;
   bool deactivateVpnConnection(const VpnConnectionInfo& vpn) override;
+  [[nodiscard]] VpnSetup* vpnSetup() noexcept override { return m_vpnSetup.get(); }
   [[nodiscard]] bool canActivateWiredConnection() const noexcept override;
   bool activateWiredConnection() override;
   bool deactivateWiredConnection() override;
@@ -202,6 +204,7 @@ private:
   NameOwnerWatch m_nmOwner;
   std::unique_ptr<sdbus::IProxy> m_nm;
   std::unique_ptr<NmVpnActivation> m_vpnActivation; // Set while m_nm is.
+  std::unique_ptr<NmVpnSetup> m_vpnSetup; // Set while m_vpnActivation is.
   std::unique_ptr<sdbus::IProxy> m_system1Network; // NetworkManager writes go through org.andromeda.System1.
   std::unique_ptr<sdbus::IProxy> m_activeConnection;
   std::unique_ptr<sdbus::IProxy> m_activeDevice;
@@ -217,6 +220,7 @@ private:
   RequestEpoch m_joinFailureEpoch;
   std::vector<AccessPointInfo> m_accessPoints;
   std::vector<VpnConnectionInfo> m_vpnConnections;
+  std::map<std::string, VpnFailureKind> m_vpnFailures; // by profile path
   std::vector<std::string> m_savedSsids;
   std::vector<std::string> m_savedWiredConnectionPaths;
   std::vector<std::string> m_savedCellularConnectionPaths;

@@ -1,7 +1,11 @@
 #include "dbus/network/network_types.h"
 #include "dbus/network/nm_vpn_secrets.h"
+#include "dbus/network/openvpn_import.h"
+#include "dbus/network/vpn_notes.h"
 #include "tests/test_check.h"
 
+#include <cstdlib>
+#include <filesystem>
 #include <map>
 #include <string>
 #include <vector>
@@ -79,7 +83,7 @@ namespace {
     TEST_CHECK(keys(askFor({}, kWireguardSetting, {})) == (Keys{"private-key"}));
     TEST_CHECK(keys(askFor({}, kWireguardSetting, {"peers.QUJD.preshared-key"})) == (Keys{"preshared-key"}));
 
-    auto settings = reply(kWireguardSetting, ask.fields, {"key", "shared"});
+    auto settings = reply(kWireguardSetting, ask, {"key", "shared"});
     TEST_CHECK(settings["wireguard"]["private-key"].get<std::string>() == "key");
     auto peers = settings["wireguard"]["peers"].get<std::vector<std::map<std::string, sdbus::Variant>>>();
     TEST_CHECK(peers.size() == 1 && peers[0]["public-key"].get<std::string>() == "QUJD");
@@ -88,8 +92,28 @@ namespace {
 
   void testVpnReply() {
     const Ask ask = askFor(vpn({{"connection-type", "password"}}), kVpnSetting, {});
-    auto settings = reply(kVpnSetting, ask.fields, {"secret"});
+    auto settings = reply(kVpnSetting, ask, {"secret"});
     TEST_CHECK((settings["vpn"]["secrets"].get<Data>() == Data{{"password", "secret"}}));
+  }
+
+  void testStaticCode() {
+    auto profile = vpn({{"connection-type", "password"}, {"username", "me"}});
+    const std::string uuid = "53835520-3f38-4014-8c4e-8067497bc447";
+    profile["connection"]["uuid"] = sdbus::Variant{uuid};
+    TEST_CHECK(askFor(profile, kVpnSetting, {}).fields.size() == 1);
+    const std::filesystem::path home = std::filesystem::temp_directory_path() / "andromeda-vpn-secrets-test";
+    ::setenv("XDG_DATA_HOME", home.c_str(), 1);
+    const vpn_notes::Notes notes{.code = vpn_notes::Code{.question = "Token?", .visible = true}};
+    TEST_CHECK(vpn_notes::write(uuid, notes) && vpn_notes::read(uuid) == notes);
+    TEST_CHECK(!vpn_notes::write("../elsewhere", notes) && vpn_notes::read("../elsewhere") == vpn_notes::Notes{});
+    const Ask ask = askFor(profile, kVpnSetting, {});
+    TEST_CHECK(ask.fields.size() == 2 && ask.fields[1].kind == FieldKind::Code && ask.fields[1].visible);
+    TEST_CHECK(ask.message == "Token?");
+    auto settings = reply(kVpnSetting, ask, {"pass", "123456"});
+    TEST_CHECK((settings["vpn"]["secrets"].get<Data>() == Data{{"password", "SCRV1:cGFzcw==:MTIzNDU2"}}));
+    openvpn_import::removeStored(uuid);
+    TEST_CHECK(vpn_notes::read(uuid) == vpn_notes::Notes{});
+    std::filesystem::remove_all(home);
   }
 
   void testFailureKinds() {
@@ -107,6 +131,7 @@ int main() {
   testDataWithoutHints();
   testWireguard();
   testVpnReply();
+  testStaticCode();
   testFailureKinds();
   return 0;
 }

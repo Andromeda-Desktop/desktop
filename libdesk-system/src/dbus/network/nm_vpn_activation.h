@@ -1,11 +1,13 @@
 #pragma once
 
 #include "dbus/network/network_types.h"
+#include "dbus/network/nm_profile.h"
 
 #include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <sdbus-c++/Types.h>
 #include <string>
 
@@ -31,22 +33,38 @@ public:
   // False when the request could not be sent.
   bool activate(const std::string& profilePath);
 
+  struct TrialHooks {
+    // NetworkManager holds the unsaved profile at this path.
+    std::function<void(const std::string& profilePath)> added;
+    // Connected (nullopt), or why not; runs once.
+    std::function<void(std::optional<VpnFailureKind>)> ended;
+  };
+  // Connects a profile that NetworkManager keeps in memory only. `hooks` is told instead of Hooks::failed.
+  void tryUnsaved(const nm_profile::Settings& settings, TrialHooks hooks);
+
 private:
   struct Attempt {
     std::string profilePath;
     std::uint32_t reason = 0;
+    std::function<void(std::optional<VpnFailureKind>)> ended = nullptr; // A trial's; empty for a saved profile.
+  };
+  struct Early {
+    std::uint32_t state = 0;
+    std::uint32_t reason = 0;
   };
 
   void onStateChanged(const std::string& activePath, std::uint32_t state, std::uint32_t reason);
-  void begin(const std::string& activePath, const std::string& profilePath);
-  void fail(const std::string& profilePath, std::uint32_t reason);
+  void begin(const std::string& activePath, Attempt attempt);
+  void answered();
+  void fail(const Attempt& attempt);
 
   SystemBus& m_bus;
   Hooks m_hooks;
   sdbus::Slot m_stateChanged;
   std::map<std::string, Attempt> m_attempts; // by active connection path
-  // Connections that ended while a request was still unanswered: the signal can come before the reply names them.
-  std::map<std::string, std::uint32_t> m_endedEarly;
+  // Connections that came up or ended while a request was still unanswered: the signal can come before the reply names
+  // them.
+  std::map<std::string, Early> m_early;
   int m_unanswered = 0;
   std::shared_ptr<int> m_alive;
 };

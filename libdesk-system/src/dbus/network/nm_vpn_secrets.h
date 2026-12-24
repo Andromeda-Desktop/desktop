@@ -37,6 +37,8 @@ namespace nm_vpn_secrets {
     std::string message;
     // The server refused the password it got; NetworkManager asks for another one.
     bool again = false;
+    // The last field is a code that goes to the server inside the password (OpenVPN's static challenge).
+    bool codeInPassword = false;
 
     bool operator==(const Ask&) const = default;
   };
@@ -46,8 +48,8 @@ namespace nm_vpn_secrets {
   [[nodiscard]] Ask
   askFor(const nm_profile::Settings& connection, const std::string& settingName, const std::vector<std::string>& hints);
 
-  // `values` in the order of `fields`.
+  // `values` in the order of `ask.fields`.
   [[nodiscard]] nm_profile::Settings
-  reply(const std::string& settingName, const std::vector<Field>& fields, const std::vector<std::string>& values);
+  reply(const std::string& settingName, const Ask& ask, const std::vector<std::string>& values);
 
 } // namespace nm_vpn_secrets

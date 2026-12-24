@@ -152,7 +152,7 @@ struct NetworkSecretAgent::Impl {
   void submitPending(std::vector<std::string>& values) {
     std::optional<Prompt> prompt = takePending();
     if (prompt.has_value()) {
-      prompt->result.returnResults(nm_vpn_secrets::reply(prompt->settingName, prompt->request.ask.fields, values));
+      prompt->result.returnResults(nm_vpn_secrets::reply(prompt->settingName, prompt->request.ask, values));
     }
     for (std::string& value : values) {
       util::secureWipe(value);

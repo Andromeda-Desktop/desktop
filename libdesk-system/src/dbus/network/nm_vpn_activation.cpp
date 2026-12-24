@@ -79,17 +79,14 @@ bool NmVpnActivation::activate(const std::string& profilePath) {
           if (alive.expired()) {
             return;
           }
-          --m_unanswered;
           if (err.has_value()) {
             kLog.warn("vpn activation refused path={}: {}", profilePath, std::string(err->getName()));
             m_hooks.failed(profilePath, refusedKind(*err));
           } else {
             kLog.info("activating vpn path={} active={}", profilePath, std::string(activePath));
-            begin(activePath, profilePath);
+            begin(activePath, Attempt{.profilePath = profilePath});
           }
-          if (m_unanswered == 0) {
-            m_endedEarly.clear();
-          }
+          answered();
           m_hooks.answered();
         });
     ++m_unanswered;
@@ -100,24 +97,70 @@ bool NmVpnActivation::activate(const std::string& profilePath) {
   }
 }
 
-void NmVpnActivation::begin(const std::string& activePath, const std::string& profilePath) {
-  if (const auto ended = m_endedEarly.find(activePath); ended != m_endedEarly.end()) {
-    fail(profilePath, ended->second);
-    return;
+void NmVpnActivation::tryUnsaved(const nm_profile::Settings& settings, TrialHooks hooks) {
+  using Options = std::map<std::string, sdbus::Variant>;
+  try {
+    auto nm = std::shared_ptr<sdbus::IProxy>(sdbus::createProxy(m_bus.connection(), kNmBusName, kNmPath));
+    nm->callMethodAsync("AddAndActivateConnection2")
+        .onInterface(kNmInterface)
+        .withArguments(
+            settings, sdbus::ObjectPath{"/"}, sdbus::ObjectPath{"/"},
+            Options{{"persist", sdbus::Variant{std::string("memory")}}}
+        )
+        .uponReplyInvoke([this, nm, alive = std::weak_ptr<int>(m_alive), hooks](
+                             std::optional<sdbus::Error> err, const sdbus::ObjectPath& profilePath,
+                             const sdbus::ObjectPath& activePath, const Options& /*result*/
+                         ) {
+          if (alive.expired()) {
+            return;
+          }
+          if (err.has_value()) {
+            kLog.warn("vpn trial refused: {}", std::string(err->getName()));
+            answered();
+            hooks.ended(refusedKind(*err));
+            return;
+          }
+          kLog.info("trying vpn path={} active={}", std::string(profilePath), std::string(activePath));
+          hooks.added(profilePath);
+          begin(activePath, Attempt{.profilePath = profilePath, .ended = hooks.ended});
+          answered();
+        });
+    ++m_unanswered;
+  } catch (const sdbus::Error& e) {
+    kLog.warn("vpn trial not sent: {}", e.what());
+    hooks.ended(VpnFailureKind::Other);
   }
-  m_attempts.insert_or_assign(activePath, Attempt{.profilePath = profilePath});
+}
+
+void NmVpnActivation::answered() {
+  if (--m_unanswered == 0) {
+    m_early.clear();
+  }
+}
+
+void NmVpnActivation::begin(const std::string& activePath, Attempt attempt) {
+  const auto early = m_early.find(activePath);
+  m_attempts.insert_or_assign(activePath, std::move(attempt));
+  if (early != m_early.end()) {
+    const Early change = early->second;
+    onStateChanged(activePath, change.state, change.reason);
+  }
 }
 
 void NmVpnActivation::onStateChanged(const std::string& activePath, std::uint32_t state, std::uint32_t reason) {
   const auto it = m_attempts.find(activePath);
   if (it == m_attempts.end()) {
-    if (state == kDeactivated && m_unanswered > 0) {
-      m_endedEarly.insert_or_assign(activePath, reason);
+    if ((state == kActivated || state == kDeactivated) && m_unanswered > 0) {
+      m_early.insert_or_assign(activePath, Early{.state = state, .reason = reason});
     }
     return;
   }
   if (state == kActivated) {
+    const Attempt attempt = std::move(it->second);
     m_attempts.erase(it);
+    if (attempt.ended) {
+      attempt.ended(std::nullopt);
+    }
     return;
   }
   if (state < kDeactivating) {
@@ -129,13 +172,18 @@ void NmVpnActivation::onStateChanged(const std::string& activePath, std::uint32_
   if (state == kDeactivated) {
     const Attempt attempt = std::move(it->second);
     m_attempts.erase(it);
-    fail(attempt.profilePath, attempt.reason);
+    fail(attempt);
   }
 }
 
-void NmVpnActivation::fail(const std::string& profilePath, std::uint32_t reason) {
-  if (const auto kind = vpnFailureKind(reason)) {
-    kLog.warn("vpn did not connect path={} reason={}", profilePath, reason);
-    m_hooks.failed(profilePath, *kind);
+void NmVpnActivation::fail(const Attempt& attempt) {
+  const auto kind = vpnFailureKind(attempt.reason);
+  if (kind.has_value()) {
+    kLog.warn("vpn did not connect path={} reason={}", attempt.profilePath, attempt.reason);
+  }
+  if (attempt.ended) {
+    attempt.ended(kind.value_or(VpnFailureKind::Other));
+  } else if (kind.has_value()) {
+    m_hooks.failed(attempt.profilePath, *kind);
   }
 }

@@ -2248,6 +2248,7 @@
       "vpn-connect-failed-program-missing": "The program for this kind of VPN is not installed.",
       "vpn-connect-failed-program-stopped": "The VPN's program stopped before it connected. The VPN's settings may be wrong.",
       "vpn-connect-failed-rejected": "The VPN server refused the sign-in.",
+      "vpn-connect-failed-server-not-found": "The VPN server's name does not exist.",
       "vpn-connect-failed-title": "{name} did not connect",
       "network-disconnect-failed": "Could not disconnect from the network",
       "polkit-agent": "Polkit Agent",

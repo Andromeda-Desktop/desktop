@@ -1,5 +1,8 @@
 #include "dbus/network/nm_vpn_secrets.h"
 
+#include "dbus/network/vpn_notes.h"
+#include "dbus/network/openvpn_config.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <map>
@@ -22,6 +25,8 @@ namespace nm_vpn_secrets {
     constexpr std::string_view kPeerHint = "peers.";
     constexpr std::string_view kPresharedKeyHint = ".preshared-key";
     constexpr std::size_t kMaxMessageBytes = 240;
+    // Not a secret of the plugin: reply() folds it into the password.
+    constexpr auto kStaticCodeKey = "static-code";
 
     StringMap vpnData(const nm_profile::Settings& connection) {
       const auto setting = connection.find(kVpnSetting);
@@ -155,17 +160,31 @@ namespace nm_vpn_secrets {
   Ask askFor(
       const nm_profile::Settings& connection, const std::string& settingName, const std::vector<std::string>& hints
   ) {
-    return settingName == kWireguardSetting ? askWireguard(hints) : askVpn(connection, hints);
+    if (settingName == kWireguardSetting) {
+      return askWireguard(hints);
+    }
+    Ask ask = askVpn(connection, hints);
+    const auto code = vpn_notes::read(nm_profile::stringOf(connection, "connection", "uuid").value_or("")).code;
+    if (code.has_value() && std::ranges::contains(ask.fields, FieldKind::Password, &Field::kind)) {
+      ask.fields.push_back({.kind = FieldKind::Code, .key = kStaticCodeKey, .visible = code->visible});
+      ask.message = plainMessage(code->question);
+      ask.codeInPassword = true;
+    }
+    return ask;
   }
 
-  nm_profile::Settings
-  reply(const std::string& settingName, const std::vector<Field>& fields, const std::vector<std::string>& values) {
+  nm_profile::Settings reply(const std::string& settingName, const Ask& ask, const std::vector<std::string>& values) {
+    const std::vector<Field>& fields = ask.fields;
     nm_profile::Settings out;
     auto& setting = out[settingName];
     if (settingName == kVpnSetting) {
       StringMap secrets;
       for (std::size_t i = 0; i < fields.size() && i < values.size(); ++i) {
         secrets.emplace(fields[i].key, values[i]);
+      }
+      if (ask.codeInPassword && !fields.empty()) {
+        const auto code = secrets.extract(fields.back().key);
+        secrets["password"] = openvpn_config::passwordWithCode(secrets["password"], code ? code.mapped() : "");
       }
       setting["secrets"] = sdbus::Variant{std::move(secrets)};
       return out;
