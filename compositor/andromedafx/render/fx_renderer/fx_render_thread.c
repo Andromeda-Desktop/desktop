@@ -293,9 +293,13 @@ static int trim_slots(void* data) {
   }
   const int64_t now = get_current_time_msec();
   const bool slots = fx_renderer_trim_shm_slots(thread->renderer, now, FX_SHM_SLOT_IDLE_MS);
+  fx_renderer_share_backdrops(thread->renderer);
   const bool imports = fx_renderer_trim_client_imports(thread->renderer, now, FX_CLIENT_IMPORT_IDLE_MS);
+  const bool frame_buffers = fx_renderer_trim_frame_buffers(thread->renderer, now, FX_FRAME_BUFFER_IDLE_MS);
   if (slots || imports) {
     wl_event_source_timer_update(thread->slot_trim, FX_SHM_SLOT_IDLE_MS);
+  } else if (frame_buffers) {
+    wl_event_source_timer_update(thread->slot_trim, FX_FRAME_BUFFER_IDLE_MS);
   }
   return 0;
 }

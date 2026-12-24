@@ -3603,6 +3603,18 @@ void wlr_scene_optimized_blur_mark_dirty(struct wlr_scene_optimized_blur* blur_n
   scene_node_update(&blur_node->node, NULL);
 }
 
+bool wlr_scene_optimized_blur_settle(struct wlr_scene_optimized_blur* blur_node) {
+  if (!blur_node->node.enabled
+      || blur_node->dirty
+      || !pixman_region32_not_empty(&blur_node->pending)
+      || !pixman_region32_not_empty(optimized_blur_consumers(blur_node))) {
+    return false;
+  }
+  blur_node->pending_age = OPTIMIZED_BLUR_PENDING_FRAMES;
+  wlr_scene_optimized_blur_mark_dirty(blur_node);
+  return true;
+}
+
 void wlr_scene_optimized_blur_mark_dirty_box(struct wlr_scene_optimized_blur* blur_node, const struct wlr_box* box) {
   int x, y;
   if (!blur_node->node.enabled || blur_node->dirty || !wlr_scene_node_coords(&blur_node->node, &x, &y)) {

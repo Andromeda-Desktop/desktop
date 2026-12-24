@@ -1272,6 +1272,13 @@ void wlr_scene_optimized_blur_mark_dirty(struct wlr_scene_optimized_blur* blur_n
 void wlr_scene_optimized_blur_mark_dirty_box(struct wlr_scene_optimized_blur* blur_node, const struct wlr_box* box);
 
 /**
+ * Asks for one frame that renders what still waits in pending. Call it when the output is still: the work then
+ * happens outside any animation, and a finished cache lets the renderer drop its copy of the wallpaper. Returns
+ * false when nothing waits or no blur node samples the cache.
+ */
+bool wlr_scene_optimized_blur_settle(struct wlr_scene_optimized_blur* blur_node);
+
+/**
  * The cache draws source and the nodes under it: from now on the scene marks the cache itself where such a node is
  * created, moved, resized, shown, hidden, reparented or destroyed (its previous and its new box). The registration
  * ends when source or the blur node is destroyed.

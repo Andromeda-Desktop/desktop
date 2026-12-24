@@ -631,6 +631,7 @@ bool link_blur1_program(struct blur_shader* shader) {
   shader->radius = glGetUniformLocation(prog, "radius");
   shader->halfpixel = glGetUniformLocation(prog, "halfpixel");
   shader->sample_bounds = glGetUniformLocation(prog, "sample_bounds");
+  shader->level_scale = glGetUniformLocation(prog, "level_scale");
 
   return true;
 }
@@ -661,6 +662,7 @@ static bool link_blur2_variant(
   shader->base.radius = glGetUniformLocation(prog, "radius");
   shader->base.halfpixel = glGetUniformLocation(prog, "halfpixel");
   shader->base.sample_bounds = glGetUniformLocation(prog, "sample_bounds");
+  shader->base.level_scale = glGetUniformLocation(prog, "level_scale");
   shader->base.single_tap = glGetUniformLocation(prog, "single_tap");
 
   shader->linear = glGetUniformLocation(prog, "linear");
@@ -757,6 +759,7 @@ static bool link_glass_program(struct glass_shader* shader) {
   shader->radius = glGetUniformLocation(prog, "radius");
   shader->halfpixel = glGetUniformLocation(prog, "halfpixel");
   shader->sample_bounds = glGetUniformLocation(prog, "sample_bounds");
+  shader->level_scale = glGetUniformLocation(prog, "level_scale");
   shader->single_tap = glGetUniformLocation(prog, "single_tap");
   shader->source_tex = glGetUniformLocation(prog, "source_tex");
   shader->source_mix = glGetUniformLocation(prog, "source_mix");

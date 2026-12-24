@@ -468,6 +468,12 @@ static bool fx_texture_update_from_buffer(
 }
 
 void fx_texture_destroy(struct fx_texture* texture) {
+  struct fx_offscreen_buffers* fbos;
+  wl_list_for_each(fbos, &texture->fx_renderer->offscreen_buffers, link) {
+    if (fbos->optimized_source_copy == texture) {
+      fbos->optimized_source_copy = NULL;
+    }
+  }
   wl_list_remove(&texture->link);
   if (texture->pending_upload != NULL) {
     wl_list_remove(&texture->pending_link);

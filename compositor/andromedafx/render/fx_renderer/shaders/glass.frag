@@ -24,6 +24,8 @@ uniform float alpha;
 uniform float radius;
 uniform vec2 halfpixel;
 uniform vec4 sample_bounds;
+// From the target's coordinates to those of the same point in `tex`.
+uniform vec2 level_scale;
 // The level is smooth enough to be read once per pixel (blur_reads_once).
 uniform bool single_tap;
 #else
@@ -255,7 +257,7 @@ float glass_hairline(float d, float up) {
 vec4 sample_texel(vec2 uv) { return texture2D(tex, clamp(uv, sample_bounds.xy, sample_bounds.zw)); }
 
 vec4 backdrop(vec2 texcoord) {
-  vec2 uv = texcoord / 2.0;
+  vec2 uv = texcoord * level_scale;
   if (single_tap) {
     return sample_texel(uv);
   }

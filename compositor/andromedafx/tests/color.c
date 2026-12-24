@@ -2089,7 +2089,7 @@ static bool test_sdr10_blur_buffer_format(struct fixture* fixture) {
   if (ok) {
     const float opacity = 1.0f;
     struct blur_data blur_data = {
-        .num_passes = 1,
+        .num_passes = 2,
         .radius = 1.0f,
         .brightness = 1.0f,
         .contrast = 1.0f,
@@ -2782,9 +2782,9 @@ static uint32_t prime_optimized_blur_cache(struct fixture* fixture, float backdr
     ok = check(fx_render_pass_add_optimized_blur(fx_pass, &blur_options), "populate optimized-blur cache");
     if (ok) {
       struct fx_offscreen_buffers* fbos = fx_pass->fx_offscreen_buffers;
-      ok = check(fbos != NULL && fbos->optimized_blur_buffer != NULL, "optimized-blur cache exists");
+      ok = check(fbos != NULL && fbos->optimized_no_blur_buffer != NULL, "optimized-blur cache exists");
       if (ok) {
-        cache_format = fbos->optimized_blur_buffer->drm_format;
+        cache_format = fbos->optimized_no_blur_buffer->drm_format;
       }
     }
   }
@@ -3174,8 +3174,6 @@ static bool test_optimized_blur_sdr_curve(struct fixture* fixture) {
   struct fx_offscreen_buffers* fbos = fx_offscreen_buffers_try_get(fixture->output);
   ok = check(
            fbos != NULL
-               && fbos->optimized_blur_buffer != NULL
-               && fbos->optimized_blur_buffer->drm_format == DRM_FORMAT_ABGR16161616F
                && fbos->optimized_no_blur_buffer != NULL
                && fbos->optimized_no_blur_buffer->drm_format == DRM_FORMAT_ABGR16161616F,
            "sRGB transform caches FP16 optimized blur"
@@ -3226,8 +3224,8 @@ static bool test_optimized_blur_encoded_cache(struct fixture* fixture) {
       render_cached_blur_frame(fixture, target, 0, true, &stale), "render optimized blur without a color transform"
   );
   struct fx_offscreen_buffers* fbos = fx_offscreen_buffers_try_get(fixture->output);
-  ok = check(fbos != NULL && fbos->optimized_blur_buffer != NULL, "encoded optimized-blur cache exists") && ok;
-  if (!ok || fbos->optimized_blur_buffer->drm_format != DRM_FORMAT_ABGR16161616F) {
+  ok = check(fbos != NULL && fbos->optimized_no_blur_buffer != NULL, "encoded optimized-blur cache exists") && ok;
+  if (!ok || fbos->optimized_no_blur_buffer->drm_format != DRM_FORMAT_ABGR16161616F) {
     if (ok) {
       // Without half-float linear filtering the cache is 8-bit and its format
       // alone keeps it from a linear-light pass.
@@ -3318,6 +3316,100 @@ static bool test_optimized_blur_copy_failure(struct fixture* fixture) {
   return ok;
 }
 
+// Renders the optimized blur's source: `texture` over the whole output, and a green rect over `green` pixels of its
+// top.
+static bool render_optimized_source(struct fixture* fixture, struct wlr_texture* texture, int green) {
+  struct wlr_buffer* target = create_output_buffer(fixture, DRM_FORMAT_XBGR8888, TEST_WIDTH, TEST_HEIGHT);
+  struct wlr_render_pass* pass =
+      target != NULL ? wlr_renderer_begin_buffer_pass(fixture->renderer, target, NULL) : NULL;
+  if (!check(pass != NULL, "begin the backdrop pass")) {
+    wlr_buffer_drop(target);
+    return false;
+  }
+  struct fx_gles_render_pass* fx_pass = fx_get_render_pass(pass);
+  struct wlr_box box = {.width = TEST_WIDTH, .height = TEST_HEIGHT};
+  struct blur_data blur_data = {
+      .num_passes = 1, .radius = 1.0f, .brightness = 1.0f, .contrast = 1.0f, .saturation = 1.0f
+  };
+  struct fx_render_blur_pass_options blur_options = {
+      .tex_options = {.base = {.dst_box = box, .blend_mode = WLR_RENDER_BLEND_MODE_NONE}, .clip_box = &box},
+      .blur_data = &blur_data,
+      .blur_strength = 1.0f,
+  };
+  bool ok = check(fx_render_pass_init_offscreen_buffers(pass, fixture->output), "init offscreen buffers");
+  blur_options.current_buffer = ok ? fx_render_pass_begin_optimized_source(fx_pass) : NULL;
+  ok = ok && check(blur_options.current_buffer != NULL, "bind the backdrop");
+  if (ok) {
+    wlr_render_pass_add_texture(
+        pass,
+        &(struct wlr_render_texture_options){
+            .texture = texture,
+            .dst_box = box,
+            .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+        }
+    );
+    if (green > 0) {
+      wlr_render_pass_add_rect(
+          pass,
+          &(struct wlr_render_rect_options){
+              .box = {.width = TEST_WIDTH, .height = green},
+              .color = {.g = 1.0f, .a = 1.0f},
+              .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+          }
+      );
+    }
+    fx_render_pass_end_optimized_source(fx_pass);
+    ok = check(fx_render_pass_add_optimized_blur(fx_pass, &blur_options), "store the backdrop");
+  }
+  ok = check(wlr_render_pass_submit(pass), "submit the backdrop pass") && ok;
+  wlr_buffer_drop(target);
+  return ok;
+}
+
+// A wallpaper that the backdrop holds pixel for pixel gives its client buffer back and samples the backdrop. When the
+// backdrop changes, the wallpaper keeps its own pixels. One that something covers shares nothing.
+static bool test_optimized_blur_shared_source(struct fixture* fixture) {
+  struct fx_renderer* renderer = fx_get_renderer(fixture->renderer);
+  struct wlr_buffer* client = create_output_buffer(fixture, DRM_FORMAT_XBGR8888, TEST_WIDTH, TEST_HEIGHT);
+  struct wlr_buffer* output = create_output_buffer(fixture, DRM_FORMAT_ABGR8888, TEST_WIDTH, TEST_HEIGHT);
+  if (!check(client != NULL && output != NULL, "allocate buffers") || !check(fill_red(fixture, client), "fill")) {
+    return false;
+  }
+  struct wlr_texture* wallpaper = wlr_texture_from_buffer(fixture->renderer, client);
+  if (!check(wallpaper != NULL, "import the wallpaper")) {
+    return false;
+  }
+  bool ok = render_optimized_source(fixture, wallpaper, 1);
+  fx_renderer_share_backdrops(renderer);
+  ok = check(client->n_locks == 1, "a covered wallpaper keeps its client buffer") && ok;
+
+  ok = render_optimized_source(fixture, wallpaper, 0) && ok;
+  fx_renderer_share_backdrops(renderer);
+  ok = check(client->n_locks == 0, "a still wallpaper releases its client buffer") && ok;
+  uint8_t pixels[TEST_WIDTH * TEST_HEIGHT * 4] = {0};
+  const uint8_t red[4] = {255, 0, 0, 255};
+  const uint8_t green[4] = {0, 255, 0, 255};
+  ok = draw_texture(fixture, wallpaper, output, pixels)
+      && check(codes_close(pixels, red, 1), "the wallpaper draws its pixels from the backdrop")
+      && ok;
+
+  ok = render_optimized_source(fixture, wallpaper, 1) && ok;
+  ok = draw_texture(fixture, wallpaper, output, pixels)
+      && check(codes_close(pixels, red, 1), "the wallpaper keeps its pixels when the backdrop changes")
+      && ok;
+  const struct fx_offscreen_buffers* fbos = fx_offscreen_buffers_try_get(fixture->output);
+  ok = check(
+           read_buffer(fixture, fbos->optimized_no_blur_buffer->buffer, DRM_FORMAT_ABGR8888, TEST_WIDTH * 4, pixels)
+               && codes_close(pixels, green, 1),
+           "the backdrop holds the change"
+       )
+      && ok;
+  wlr_texture_destroy(wallpaper);
+  wlr_buffer_drop(client);
+  wlr_buffer_drop(output);
+  return ok;
+}
+
 // A stale-format optimized-blur cache must not be reused after the output's
 // render format changes. The offscreen effect buffers are output-local, so a
 // cache primed while the output was 8-bit SDR can survive into a 10-bit pass
@@ -3347,8 +3439,7 @@ static bool test_optimized_blur_format_cache(struct fixture* fixture) {
   }
 
   struct fx_offscreen_buffers* primed = fx_offscreen_buffers_try_get(fixture->output);
-  if (!check(primed != NULL && primed->output.effects_buffer_swapped == NULL,
-             "one-level SDR8 cache fill does not allocate a second full-size scratch image")) {
+  if (!check(primed != NULL && primed->output.effects_buffer == NULL, "a cache fill allocates no scratch image")) {
     return false;
   }
 
@@ -3395,8 +3486,8 @@ static bool test_optimized_blur_format_cache(struct fixture* fixture) {
     struct fx_offscreen_buffers* fbos = fx_pass->fx_offscreen_buffers;
     ok = check(
              fbos != NULL
-                 && fbos->optimized_blur_buffer != NULL
-                 && fbos->optimized_blur_buffer->drm_format == DRM_FORMAT_XBGR8888,
+                 && fbos->optimized_no_blur_buffer != NULL
+                 && fbos->optimized_no_blur_buffer->drm_format == DRM_FORMAT_XBGR8888,
              "consumer sees the stale 8-bit optimized-blur cache"
          )
         && ok;
@@ -3676,6 +3767,8 @@ int main(int argc, char* argv[]) {
     ok = test_optimized_blur_size_change(&fixture);
   } else if (strcmp(argv[1], "optimized-blur-copy-failure") == 0) {
     ok = test_optimized_blur_copy_failure(&fixture);
+  } else if (strcmp(argv[1], "optimized-blur-shared-source") == 0) {
+    ok = test_optimized_blur_shared_source(&fixture);
   } else if (strcmp(argv[1], "gamma22-to-srgb") == 0) {
     ok = test_gamma22_to_srgb(&fixture);
   } else if (strcmp(argv[1], "pq-roundtrip") == 0) {
