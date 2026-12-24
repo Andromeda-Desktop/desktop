@@ -4225,7 +4225,8 @@ void LiveActivityIsland::openQuietMenu(Instance& inst, float x, float y) {
   });
   m_quietMenu->open(ContextMenuPopupRequest{
       .entries = quiet_menu::entries(*m_notifications, m_banner->app),
-      .minMenuWidth = Tokens::componentMenuFixedWidth,
+      .minMenuWidth = Tokens::componentMenuFixedWidth * inst.scale,
+      .contentScale = inst.scale,
       .anchor = ContextMenuPopup::pointerAnchor(static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)),
       .parent = PopupParent{.surface = inst.surface.get(), .output = m_wayland->outputId(inst.output)},
       .pointerParentSurface = inst.surface.get(),

@@ -19,6 +19,7 @@
 #include <cmath>
 
 #include <linux/input-event-codes.h>
+#include <xkbcommon/xkbcommon.h>
 
 
 bool LauncherPanel::handleGlobalKey(std::uint32_t sym, std::uint32_t modifiers, bool pressed, bool preedit) {
@@ -28,6 +29,13 @@ bool LauncherPanel::handleGlobalKey(std::uint32_t sym, std::uint32_t modifiers, 
   }
   if (preedit) {
     return false;
+  }
+  auto& dispatcher = PanelManager::instance().inputDispatcher();
+  if (dispatcher.focusedArea() == nullptr && m_ui.input != nullptr) { // a press on bare glass took it
+    dispatcher.setFocus(m_ui.input->inputArea());
+    if (isPlainPrintableKey(xkb_keysym_to_utf32(sym), modifiers, preedit)) {
+      return false; // the field types it: Space is also the key that opens
+    }
   }
   if (m_actions.open) {
     return handleActionsKey(sym, modifiers);
@@ -44,7 +52,6 @@ bool LauncherPanel::handleGlobalKey(std::uint32_t sym, std::uint32_t modifiers, 
     return true;
   }
 
-  auto& dispatcher = PanelManager::instance().inputDispatcher();
   InputArea* const focused = dispatcher.focusedArea();
   if (focused != nullptr) {
     const bool onInput = (m_ui.input != nullptr && focused == m_ui.input->inputArea());
@@ -103,6 +110,7 @@ bool LauncherPanel::openMenu(
           .entries = std::move(entries),
           .minMenuWidth = minMenuWidth,
           .maxMenuWidth = Style::menuAutoMaxWidth * scale,
+          .contentScale = scale,
           .maxVisible = 12,
           .anchor =
               PopupAnchorRect{
