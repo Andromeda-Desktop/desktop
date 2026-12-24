@@ -14,6 +14,9 @@ class Node;
 
 namespace settings {
 
+  class SettingsControlFactory;
+  struct SettingEntry;
+
   // The Password page's fields; they live in the window so a rebuild keeps the typed text.
   struct PasswordDraft {
     std::string current;
@@ -54,6 +57,9 @@ namespace settings {
     float scale = 1.0F;
     // The sign-in part of Users and password; else the Privacy page.
     bool signIn = false;
+    // The part's rows, those that show now.
+    std::vector<const SettingEntry*> rows;
+    SettingsControlFactory* factory = nullptr;
     // "privacy:<title>\t<kind>" (kind face, finger, password, access:<table>, global-shortcuts, trusted-apps or rename; rename's title is the face name), else empty.
     std::string detail;
     // False without a system bus: the Sign-in rows show "Not available" and open nothing.
@@ -105,7 +111,7 @@ namespace settings {
     std::function<void()> changePassword;
   };
 
-  // The sign-in card, or the Privacy page's app access card; or the page behind one of their rows.
+  // The ways to sign in, or the Privacy page's app access card; or the page behind one of their rows.
   void addSettingsPrivacy(Flex& content, const SettingsPrivacyContext& ctx);
 
 } // namespace settings

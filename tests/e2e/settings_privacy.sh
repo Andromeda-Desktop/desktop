@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Settings › Users and password against mock_gaze.py on the test's private system bus: the Sign-in card shows the
-# stored faces, the Face Unlock page lists them, and Remove (after the confirm alert) deletes one through gazed.
+# stored faces, the Face unlock page lists them, and Remove (after the confirm alert) deletes one through gazed.
 # Screenshots in $OUT (default ./artifacts/settings-privacy).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/settings-privacy}
@@ -22,9 +22,9 @@ BEFORE_NOCTALIA='
   sleep 0.5
   grim "$OUT/privacy-main.png"
   # Positions on the 1280x720 headless output (screenshots in $OUT show them).
-  click 1162 516  # Face Unlock chevron (only the chevron opens the page; the window may open narrow)
+  click 869 483   # Face unlock chevron (only the chevron opens the page; the window may open narrow)
   grim "$OUT/privacy-face.png"
-  click 1133 242  # Remove on "With glasses"
+  click 1133 228  # Remove on "With glasses"
   grim "$OUT/privacy-remove-alert.png"
   click 710 366    # alert Remove
   wait_calls "^DeleteFace .* With glasses" 1
@@ -40,7 +40,7 @@ BEFORE_NOCTALIA='
   "$NOCTALIA" msg settings-close > /dev/null
   "$NOCTALIA" msg settings-open sign-in > /dev/null
   sleep 1
-  click 1162 557  # Fingerprint chevron, one row under Face Unlock
+  click 1160 483  # Fingerprint chevron, beside Face unlock
   grim "$OUT/privacy-finger.png"
 '
 echo PASS

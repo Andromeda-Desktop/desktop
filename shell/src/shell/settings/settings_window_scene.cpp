@@ -1410,8 +1410,8 @@ void SettingsWindow::rebuildSettingsContent() {
       addNetworkContent(scale);
       addPrintersContent(scale);
       addSoundContent(scale, content);
-      addUsersContent(scale);
-      addPrivacyContent(scale);
+      addUsersContent(scale, content);
+      addPrivacyContent(scale, content);
       addPowerContent(scale, content);
       addWallpaperContent(content);
       addAboutContent(scale);

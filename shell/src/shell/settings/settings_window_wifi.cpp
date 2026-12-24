@@ -1,4 +1,5 @@
 #include "clipboard/clipboard_service.h"
+#include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/process/process.h"
 #include "core/shared_worker.h"
@@ -8,6 +9,7 @@
 #include "i18n/i18n.h"
 #include "net/url_open.h"
 #include "pipewire/pipewire_service.h"
+#include "shell/profile/avatar_path.h"
 #include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_content_about.h"
 #include "shell/settings/settings_content_bluetooth.h"
@@ -340,7 +342,9 @@ void SettingsWindow::onAudioChanged() {
   }
 }
 
-void SettingsWindow::addUsersContent(float scale) {
+void SettingsWindow::addUsersContent(
+    float scale, const std::function<settings::SettingsContentContext()>& contentContext
+) {
   if (m_buildPart != "users" || (!m_detail.empty() && !m_detail.starts_with("user"))) {
     return;
   }
@@ -363,10 +367,15 @@ void SettingsWindow::addUsersContent(float scale) {
   for (auto& dm : display_manager::installed()) {
     loginScreens.emplace_back(std::move(dm.unit), std::move(dm.name));
   }
+  settings::SettingsControlFactory factory(contentContext());
   settings::addSettingsUsers(
       *m_contentContainer,
       settings::SettingsUsersContext{
           .scale = scale,
+          .rows = shownRows(),
+          .factory = &factory,
+          .renderer = &m_surface->renderTarget().renderer(),
+          .avatar = m_config != nullptr ? shell::avatarDisplayPath(m_accounts, m_config->config()) : std::string{},
           .detail = m_detail,
           .draft = m_accounts != nullptr ? &m_newUser : nullptr,
           // A create in flight keeps its draft: the reply writes to it, and a second create must wait.
@@ -393,43 +402,49 @@ void SettingsWindow::addUsersContent(float scale) {
                 );
               },
           .deleteUser = deleteUser,
-          .openDetail = [this](std::string detail) {
-            if (!m_newUser.busy) {
-              clearNewUser();
-            }
-            if (!m_userDeleteBusy) {
-              m_userDeleteError.clear();
-            }
-            openDetail(std::move(detail));
-          },
+          .openDetail =
+              [this](std::string detail) {
+                if (!m_newUser.busy) {
+                  clearNewUser();
+                }
+                if (!m_userDeleteBusy) {
+                  m_userDeleteError.clear();
+                }
+                openDetail(std::move(detail));
+              },
           .create = [this] { createNewUser(); },
-          .back = [this] {
-            if (!m_newUser.busy) {
-              clearNewUser();
-            }
-            leaveDetail();
-          },
+          .back =
+              [this] {
+                if (!m_newUser.busy) {
+                  clearNewUser();
+                }
+                leaveDetail();
+              },
           .rebuild = [this] { requestContentRebuild(); },
           .loginScreens = loginScreens,
           .activeLoginScreen = display_manager::activeUnit(),
           .loginScreenStatus = m_loginScreenStatus,
           .loginScreenError = m_loginScreenError,
-          .switchLoginScreen = [this](std::string unit) {
-            m_loginScreenStatus = i18n::tr("settings.users.login-screen-switching");
-            m_loginScreenError = false;
-            requestContentRebuild();
-            display_manager::switchTo(m_systemBus, unit, [this, alive = std::weak_ptr<void>(m_aliveGuard)](bool ok, bool denied, std::string error) {
-              if (alive.expired()) {
-                return;
-              }
-              m_loginScreenError = !ok;
-              m_loginScreenStatus = ok ? i18n::tr("settings.users.login-screen-next-start")
-                                       : (denied ? i18n::tr("settings.users.login-screen-denied") : error);
-              if (isOpen()) {
+          .switchLoginScreen =
+              [this](std::string unit) {
+                m_loginScreenStatus = i18n::tr("settings.users.login-screen-switching");
+                m_loginScreenError = false;
                 requestContentRebuild();
-              }
-            });
-          },
+                display_manager::switchTo(
+                    m_systemBus, unit,
+                    [this, alive = std::weak_ptr<void>(m_aliveGuard)](bool ok, bool denied, std::string error) {
+                      if (alive.expired()) {
+                        return;
+                      }
+                      m_loginScreenError = !ok;
+                      m_loginScreenStatus = ok ? i18n::tr("settings.users.login-screen-next-start")
+                                               : (denied ? i18n::tr("settings.users.login-screen-denied") : error);
+                      if (isOpen()) {
+                        requestContentRebuild();
+                      }
+                    }
+                );
+              },
       }
   );
 }

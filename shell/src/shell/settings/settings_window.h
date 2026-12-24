@@ -418,8 +418,8 @@ private:
   void startSpeakerCommand(std::vector<std::string> args);
   void onSpeakerCommandDone(bool status, bool import, bool ok, std::optional<settings::SpeakerStatus> parsed,
                             const std::string& err);
-  void addUsersContent(float scale);
-  void addPrivacyContent(float scale);
+  void addUsersContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
+  void addPrivacyContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   // Asks polkit (org.andromeda.biometrics.manage) before a fingerprint change; `then` runs only when allowed.
   // With `enrollTicket` (from m_enrollAuth) the answer, allowed or denied, is dropped once the ticket is stale.
   void authorizeBiometrics(

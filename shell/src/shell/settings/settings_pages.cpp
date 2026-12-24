@@ -457,7 +457,9 @@ namespace settings {
          "shell.automount_drives", "shell.screenshot.copy_to_clipboard", "shell.screenshot.save_to_file",
          "shell.screenshot.directory", "shell.screenshot.filename_pattern", "shell.screenshot.format",
          "shell.screenshot.annotate", "shell.screenshot.pipe_to_command", "shell.screenshot.pipe_command",
-         "shell.screenshot.show_cursor", "shell.screenshot.freeze_screen", "shell.screenshot.remember_last_region"}
+         "shell.screenshot.show_cursor", "shell.screenshot.freeze_screen", "shell.screenshot.remember_last_region",
+         // The Users and password page's.
+         "shell.avatar_path", "shell.password_style"}
     );
 
     const RowRule* rowRule(const SettingEntry& entry) {

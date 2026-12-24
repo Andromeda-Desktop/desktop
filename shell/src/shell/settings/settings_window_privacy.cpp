@@ -1,34 +1,33 @@
 #include "auth/biometric_enrollment.h"
 #include "auth/password_changer.h"
+#include "compositors/andromeda/andromeda_runtime.h"
+#include "compositors/compositor_platform.h"
+#include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/process/process.h"
 #include "core/shared_worker.h"
-#include "config/config_service.h"
 #include "dbus/system_interactive_call.h"
 #include "i18n/i18n.h"
 #include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_content_privacy.h"
+#include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_window.h"
-#include "compositors/andromeda/andromeda_runtime.h"
-#include "compositors/compositor_platform.h"
 #include "system/app_permissions.h"
 #include "system/desktop_entry.h"
 #include "ui/dialogs/file_dialog.h"
-
-#include <nlohmann/json.hpp>
 #include "util/parse_number.h"
-
-#include <systemd/sd-bus.h>
-#include <pwd.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <fstream>
+#include <nlohmann/json.hpp>
 #include <optional>
+#include <pwd.h>
 #include <sstream>
 #include <string_view>
+#include <systemd/sd-bus.h>
+#include <unistd.h>
 #include <vector>
 
 namespace gs = settings::global_shortcuts;
@@ -418,7 +417,9 @@ void SettingsWindow::leaveSignIn() {
   }
 }
 
-void SettingsWindow::addPrivacyContent(float scale) {
+void SettingsWindow::addPrivacyContent(
+    float scale, const std::function<settings::SettingsContentContext()>& contentContext
+) {
   // "sign-in" (password, face, fingerprint) and "privacy" (what apps may use) are parts of two pages.
   const bool signIn = m_buildPart == "sign-in";
   if ((!signIn && m_buildPart != "privacy") || (!m_detail.empty() && !m_detail.starts_with("privacy:"))) {
@@ -468,11 +469,14 @@ void SettingsWindow::addPrivacyContent(float scale) {
         }
     );
   };
+  settings::SettingsControlFactory factory(contentContext());
   settings::addSettingsPrivacy(
       *m_contentContainer,
       settings::SettingsPrivacyContext{
           .scale = scale,
           .signIn = signIn,
+          .rows = shownRows(),
+          .factory = &factory,
           .detail = m_detail,
           .biometricsKnown = enroll != nullptr,
           .facePresent = enroll != nullptr && enroll->facePresent(),
