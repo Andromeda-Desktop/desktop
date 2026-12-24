@@ -44,7 +44,7 @@ makedepends=(git python meson ninja wayland-protocols xorg-xwayland poppler-glib
   wlroots0.20 wayland libinput libei libxkbcommon libdrm pixman mesa cairo pango lcms2 jemalloc tomlplusplus
   curl fontconfig freetype2 glib2 harfbuzz libglvnd libical libjxl libpipewire libqalculate librsvg
   libsndfile libsodium libwebp libwireplumber libxml2 md4c pam polkit qrencode sdbus-cpp xdg-desktop-portal gtk4 cargo protobuf
-  gstreamer gst-plugins-base-libs sqlite mpv ffmpeg zig tree-sitter)
+  gstreamer gst-plugins-base-libs sqlite mpv ffmpeg zig tree-sitter flatpak)
 url=https://github.com/Andromeda-Desktop/desktop
 # `just package` and the release workflow build a local checkout; anyone else builds the published repository.
 # greetd base for andromeda-greetd; our patches are in desktop/session/greetd/patches.
@@ -177,9 +177,9 @@ package_andromeda-greetd() {
 package_andromeda-system-git() {
   pkgdesc='Andromeda system daemon: one API (org.andromeda.System1) for power, battery, thermal, memory, storage and network'
   # NetworkManager connection sharing (the hotspot) starts dnsmasq for DHCP and DNS.
-  depends=(dbus polkit upower power-profiles-daemon pacman-contrib fakeroot dnsmasq)
+  depends=(dbus polkit upower power-profiles-daemon pacman-contrib fakeroot dnsmasq flatpak)
   backup=(etc/UPower/UPower.conf.d/50-andromeda.conf)
-  optdepends=('networkmanager: network state' 'flatpak: Flatpak updates' 'fwupd: firmware updates')
+  optdepends=('networkmanager: network state' 'fwupd: firmware updates')
   install=andromeda-system.install
   install -Dm755 desktop/system/target/release/andromeda-system "$pkgdir/usr/lib/andromeda/andromeda-system"
   # Started on demand by D-Bus activation from the shell or the greeter.
@@ -205,6 +205,12 @@ package_andromeda-system-git() {
     "$pkgdir/usr/lib/systemd/user/andromeda-fileops.service"
   install -Dm644 desktop/system/data/org.andromeda.FileOps1.xml \
     "$pkgdir/usr/share/dbus-1/interfaces/org.andromeda.FileOps1.xml"
+  install -Dm755 desktop/system/target/release/andromeda-store "$pkgdir/usr/lib/andromeda/andromeda-store"
+  install -Dm644 desktop/system/data/org.andromeda.Store1.service \
+    "$pkgdir/usr/share/dbus-1/services/org.andromeda.Store1.service"
+  install -Dm644 desktop/system/data/andromeda-store.service "$pkgdir/usr/lib/systemd/user/andromeda-store.service"
+  install -Dm644 desktop/system/data/org.andromeda.Store1.xml \
+    "$pkgdir/usr/share/dbus-1/interfaces/org.andromeda.Store1.xml"
   install -Dm755 desktop/system/target/release/andromeda-sound "$pkgdir/usr/bin/andromeda-sound"
   install -Dm755 desktop/system/target/release/libandromeda_dsp.so "$pkgdir/usr/lib/ladspa/andromeda-dsp.so"
   install -Dm755 desktop/system/target/release/andromeda-update "$pkgdir/usr/lib/andromeda/andromeda-update"
