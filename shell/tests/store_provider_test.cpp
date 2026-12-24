@@ -3,6 +3,7 @@
 #include "i18n/i18n_service.h"
 #include "launcher/store_provider.h"
 #include "tests/test_check.h"
+#include "util/string_utils.h"
 
 #include <algorithm>
 #include <chrono>
@@ -35,6 +36,14 @@ namespace {
     void cancel(std::uint32_t job) override { cancelled.push_back(job); }
     const std::vector<StoreJob>& jobs() const override { return list; }
     void setJobsCallback(std::function<void()> callback) override { onJobs = std::move(callback); }
+    StoreCatalogue state{.state = "ready", .apps = 9};
+    int starts = 0;
+    std::function<void(const StoreCatalogue&)> onCatalogue;
+    void catalogue(std::function<void(std::optional<StoreCatalogue>)> done) override {
+      ++starts;
+      done(state);
+    }
+    void setCatalogueCallback(std::function<void(const StoreCatalogue&)> callback) override { onCatalogue = std::move(callback); }
 
     void setJobs(std::vector<StoreJob> jobs) {
       list = std::move(jobs);
@@ -57,6 +66,7 @@ namespace {
     FakeStore* store = nullptr;
     std::set<std::string> menu;
     std::set<std::string> names;
+    std::optional<bool> allowed;
     std::vector<std::string> opened;
     std::vector<std::string> shown;
     bool window = false;
@@ -65,12 +75,19 @@ namespace {
     std::vector<std::string> controls;
     std::unique_ptr<StoreProvider> provider;
 
-    Fixture() {
+    explicit Fixture(std::optional<bool> answer = true) : allowed(answer) {
       auto fake = std::make_unique<FakeStore>();
       store = fake.get();
       provider = std::make_unique<StoreProvider>(
           std::move(fake),
           StoreProvider::Hooks{
+              .allowed = [this] { return allowed; },
+              .allow = [this](bool yes) { allowed = yes; },
+              .starts = [this](const std::string& text) {
+                return std::ranges::any_of(names, [&](const std::string& name) {
+                  return StoreProvider::startsWord(StringUtils::foldForSearch(name), text);
+                });
+              },
               .installed = [this](const std::string& id) { return menu.contains(id); },
               .named = [this](const std::string& name) { return names.contains(name); },
               .open = [this](const std::string& id) { opened.push_back(id); },
@@ -82,7 +99,6 @@ namespace {
       provider->setResultsChangedCallback([this] { ++refreshes; });
       provider->setControlChangedCallback([this](const std::string& id) { controls.push_back(id); });
       provider->onLauncherOpened();
-      store->searches.clear();
     }
 
     // Asks, answers and asks again, as the launcher does.
@@ -101,6 +117,14 @@ namespace {
       return ask();
     }
   };
+
+  void testIds() {
+    std::vector<DesktopEntry> menu(2);
+    menu[0].id = "org.telegram.desktop"; // from org.telegram.desktop.desktop
+    menu[1].id = "org.kde.krita";
+    TEST_CHECK(StoreProvider::entryOf(menu, "org.telegram.desktop") == menu.data());
+    TEST_CHECK(StoreProvider::entryOf(menu, "org.kde.krita") == &menu[1] && StoreProvider::entryOf(menu, "org.telegram") == nullptr);
+  }
 
   void testRows() {
     Fixture f;
@@ -137,6 +161,46 @@ namespace {
       many.push_back(named("org.x.P" + std::to_string(i), "Player " + std::to_string(i)));
     }
     TEST_CHECK(f.search("play", many).size() == StoreProvider::kPlainLimit && f.search("play ", many, false).size() == 9);
+  }
+
+  // Before the user said yes nothing starts the store, which would fetch Flathub's list.
+  void testQuestion() {
+    Fixture f(std::nullopt);
+    TEST_CHECK(f.store->starts == 0);
+    f.names.insert("Mozilla Firefox");
+    for (const char* text : {"kr", "12*9", "~/x", "firef", "./krita"}) {
+      TEST_CHECK(f.provider->query(text).empty() && f.provider->answeredQuery() == text);
+    }
+    auto rows = f.provider->query("krita");
+    TEST_CHECK(rows.size() == 1 && rows[0].title == "Look for new apps on Flathub?" && rows[0].score < 0.0);
+    TEST_CHECK(f.provider->queryPrefixed("firefox").size() == 1); // "/store" asks for any text
+    rows[0].providerId = std::string(StoreProvider::kId);
+    f.provider->selected(rows[0]);
+    TEST_CHECK(f.provider->actions(rows[0]).size() == 2);
+    TEST_CHECK(f.store->starts == 0 && f.store->searches.empty() && f.store->offers.empty());
+
+    // Yes: the list comes for the first time, then the apps take the question's place.
+    f.store->state = {.state = "loading"};
+    // Enter only lists the answers: the row can be the first one of a search meant for the web.
+    TEST_CHECK(rows[0].control->kind == LauncherControl::Kind::Choice && !f.provider->activate(rows[0]) && !f.allowed.has_value());
+    TEST_CHECK(f.provider->runAction(rows[0], f.provider->actions(rows[0])[0].id) == LauncherActionOutcome::Refresh);
+    TEST_CHECK(f.allowed == true && f.store->starts == 1);
+    (void)f.provider->query("krita");
+    f.store->searches.back().second({});
+    TEST_CHECK(f.provider->query("krita").at(0).title == "Flathub's list of apps isn't here yet");
+    f.store->onCatalogue({.state = "failed", .reason = "network"});
+    TEST_CHECK(f.provider->query("krita").at(0).subtitle == "No connection to Flathub");
+    f.store->onCatalogue({.state = "ready", .apps = 9});
+    TEST_CHECK(f.search("krita", {kKrita}).at(0).title == "Krita");
+
+    // No: search is silent and stays away from Flathub, also the next time; "/store" can still change it.
+    Fixture no(std::nullopt);
+    TEST_CHECK(no.provider->runAction(no.provider->query("krita").at(0), "never") == LauncherActionOutcome::Refresh);
+    TEST_CHECK(no.allowed == false && no.provider->query("krita").empty());
+    no.provider->reset();
+    no.provider->onLauncherOpened();
+    TEST_CHECK(no.provider->query("photoshop").empty() && no.provider->queryPrefixed("krita").size() == 1);
+    TEST_CHECK(no.store->starts == 0 && no.store->searches.empty());
   }
 
   void testLateAnswers() {
@@ -236,7 +300,24 @@ namespace {
     TEST_CHECK(f.store->offers == std::vector<std::string>{"org.kde.krita"});
     f.store->offered(StoreOffer{.downloadBytes = 142'000'000, .installedBytes = 0, .permissions = {"files:host", "network"}});
     TEST_CHECK(f.provider->previewText(krita)
-               == "Krita Foundation, verified\n142 MB, no password needed\nCan reach all your files");
+               == "Krita Foundation, verified\n142 MB, no password needed\nReaches all your files");
+    const auto reach = [](std::vector<std::string> permissions) {
+      Fixture g;
+      const LauncherResult app = g.search("krita", {kKrita}).at(0);
+      g.provider->selected(app);
+      std::this_thread::sleep_for(std::chrono::milliseconds(300));
+      TimerManager::instance().tick();
+      g.store->offered(StoreOffer{.permissions = std::move(permissions)});
+      const std::string text = g.provider->previewText(app);
+      return text.substr(text.rfind('\n') + 1);
+    };
+    TEST_CHECK(reach({"network"}) == "Reaches only what you pick");
+    TEST_CHECK(reach({"files:home:ro", "network", "sockets:pulseaudio", "talk:org.freedesktop.secrets"})
+               == "Reaches your home folder, your saved passwords, the microphone");
+    TEST_CHECK(reach({"files:xdg-download", "devices:all", "sockets:pulseaudio"})
+               == "Reaches some of your folders, the camera, the microphone");
+    TEST_CHECK(reach({"files:xdg-run/pipewire-0"}) == "Reaches the microphone");
+    TEST_CHECK(reach({"talk:org.freedesktop.*"}) == "Can do anything you can");
     TEST_CHECK(StoreService::reasonOf("org.andromeda.Store1.Error.Failed", "network: no route") == "network");
     TEST_CHECK(StoreService::reasonOf("org.andromeda.Store1.Error.UnknownApp", "x") == "gone");
     TEST_CHECK(StoreService::reasonOf("org.freedesktop.DBus.Error.NoReply", "a: b") == "other");
@@ -247,6 +328,8 @@ namespace {
 int main() {
   i18n::Service::instance().init("en");
   testRows();
+  testIds();
+  testQuestion();
   testLateAnswers();
   testInstall();
   testWindow();

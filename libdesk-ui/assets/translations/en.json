@@ -1573,11 +1573,15 @@
     },
     "store": {
       "access": {
-        "files": "Can reach all your files",
-        "folders": "Can reach some of your folders",
-        "home": "Can reach your home folder",
-        "none": "Reaches only files you pick",
-        "outside": "Can do anything you can"
+        "camera": "the camera, the microphone",
+        "files": "all your files",
+        "folders": "some of your folders",
+        "home": "your home folder",
+        "microphone": "the microphone",
+        "none": "Reaches only what you pick",
+        "outside": "Can do anything you can",
+        "passwords": "your saved passwords",
+        "reaches": "Reaches {list}"
       },
       "by": "{name}",
       "by-verified": "{name}, verified",
@@ -1601,7 +1605,17 @@
       "installed": "Installed",
       "installing": "Installing",
       "instead-of": "Instead of {name}",
+      "loading": {
+        "note": "This takes a moment the first time",
+        "title": "Flathub's list of apps isn't here yet"
+      },
       "percent": "{percent}%",
+      "question": {
+        "no": "Don't Ask Again",
+        "note": "Gets its list of apps. What you type stays here",
+        "title": "Look for new apps on Flathub?",
+        "yes": "Look on Flathub"
+      },
       "try-again": "Try Again",
       "waiting": "Waiting"
     },
@@ -4703,7 +4717,7 @@
           "label": "Power Menu Actions"
         },
         "launcher-global-store": {
-          "description": "Apps you can install show when you search their name",
+          "description": "Search also finds apps to install from Flathub. Off, search never contacts it",
           "label": "App Store"
         },
         "launcher-global-wallpaper": {

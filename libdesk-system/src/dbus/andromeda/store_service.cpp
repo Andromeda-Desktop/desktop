@@ -179,7 +179,7 @@ void StoreBusService::offer(const std::string& id, std::function<void(std::optio
         .withTimeout(kOfferTimeout)
         .withArguments(id)
         .uponReplyInvoke([alive, done](std::optional<sdbus::Error> error, std::uint64_t download, std::uint64_t installed,
-                                       const std::vector<std::string>& permissions) {
+                                       std::uint64_t shared, const std::vector<std::string>& permissions) {
           if (alive.expired()) {
             return;
           }
@@ -188,10 +188,40 @@ void StoreBusService::offer(const std::string& id, std::function<void(std::optio
             done(std::nullopt);
             return;
           }
-          done(StoreOffer{.downloadBytes = download, .installedBytes = installed, .permissions = permissions});
+          done(StoreOffer{.downloadBytes = download, .installedBytes = installed, .sharedBytes = shared,
+                          .permissions = permissions});
         });
   } catch (const sdbus::Error& e) {
     kLog.debug("store offer: {}", e.what());
+    done(std::nullopt);
+  }
+}
+
+void StoreBusService::catalogue(std::function<void(std::optional<StoreCatalogue>)> done) {
+  const std::weak_ptr<int> alive = m_alive;
+  try {
+    m_proxy->callMethodAsync("Get")
+        .onInterface(kPropertiesInterface)
+        .withTimeout(kSearchTimeout)
+        .withArguments(std::string(kName), std::string("CatalogueState"))
+        .uponReplyInvoke([alive, done](std::optional<sdbus::Error> error, const sdbus::Variant& value) {
+          if (alive.expired()) {
+            return;
+          }
+          if (error.has_value()) {
+            kLog.warn("store catalogue: {}", error->what());
+            done(std::nullopt);
+            return;
+          }
+          try {
+            done(catalogueFrom(value));
+          } catch (const sdbus::Error& e) {
+            kLog.warn("store catalogue: {}", e.what());
+            done(std::nullopt);
+          }
+        });
+  } catch (const sdbus::Error& e) {
+    kLog.warn("store catalogue: {}", e.what());
     done(std::nullopt);
   }
 }
@@ -357,23 +387,3 @@ void StoreBusService::refresh() {
   ask<>("Refresh", kSearchTimeout, [](const auto& /*error*/) {});
 }
 
-void StoreBusService::catalogue(std::function<void(std::optional<StoreCatalogue>)> done) {
-  const std::weak_ptr<int> alive = m_alive;
-  try {
-    m_proxy->callMethodAsync("Get")
-        .onInterface(kPropertiesInterface)
-        .withArguments(std::string(kName), std::string("CatalogueState"))
-        .uponReplyInvoke([alive, done](std::optional<sdbus::Error> error, const sdbus::Variant& value) {
-          if (alive.expired()) {
-            return;
-          }
-          if (error.has_value()) {
-            kLog.warn("the store does not answer: {}", error->what());
-          }
-          done(error.has_value() ? std::nullopt : std::optional(catalogueFrom(value)));
-        });
-  } catch (const sdbus::Error& e) {
-    kLog.warn("the store does not answer: {}", e.what());
-    done(std::nullopt);
-  }
-}

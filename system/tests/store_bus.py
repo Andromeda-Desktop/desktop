@@ -22,7 +22,8 @@ NAME, PATH = "org.andromeda.Store1", "/org/andromeda/Store1"
 ARCH = subprocess.run(["flatpak", "--default-arch"], capture_output=True, text=True, check=True).stdout.strip()
 RUNTIME = "org.test.Platform"
 PNG = b"\x89PNG\r\n\x1a\n" + bytes(64)
-CONTEXT = "[Context]\nshared=network;ipc;\nsockets=wayland;\nfilesystems=xdg-pictures:ro;home;\n"
+CONTEXT = ("[Context]\nshared=network;ipc;\nsockets=x11;wayland;fallback-x11;pulseaudio;\nfilesystems=xdg-pictures:ro;home;\n"
+           "[Session Bus Policy]\norg.freedesktop.secrets=talk\n")
 # id: (name, summary, metadata, bytes of payload)
 APPS = {
     "org.test.Paint": ("Paint", "Draw and paint pictures", CONTEXT, 200_000),
@@ -205,10 +206,13 @@ def main():
         paint = call("AppPage", "(s)", "org.test.Paint")
         check("an app page comes from the disk", paint["description"] == ["About Paint."] and paint["verified"]
               and paint["version"] == "1.2" and paint["source"] == "flathub" and not found[0]["verified"])
-        download, on_disk, permissions = call("Offer", "(s)", "org.test.Paint")
-        check("the offer names size and permissions", download > 100_000 and on_disk > 100_000
-              and permissions == ["files:home", "files:xdg-pictures:ro", "network"])
-        check("no permissions reads as fully sandboxed", call("Offer", "(s)", "org.test.Photos")[2] == [])
+        download, on_disk, shared, permissions = call("Offer", "(s)", "org.test.Paint")
+        check("the offer counts the runtime an app needs", download > 300_000 and on_disk > 300_000
+              and 100_000 < shared < 200_000)
+        check("the offer names the microphone and the saved passwords, and no X11 where Wayland is", permissions == [
+            "files:home", "files:xdg-pictures:ro", "network", "sockets:pulseaudio", "talk:org.freedesktop.secrets"])
+        check("no permissions reads as fully sandboxed", call("Offer", "(s)", "org.test.Photos")[3] == [])
+        check("asking for an offer installs nothing", not installed())
 
         check("every app stands in one place", dict(call("Places"))["create"] == len(APPS)
               and sum(n for _, n in call("Places")) == len(APPS))
@@ -236,12 +240,14 @@ def main():
         first, broken, last = (call("Install", "(s)", f"org.test.{n}") for n in ("Paint", "Broken", "Photos"))
         check("asking twice is one job", call("Install", "(s)", "org.test.Photos") == last)
         done = ended(first, "done")
-        check("the download is counted in full", done[4] == done[5] > 200_000)
+        check("the download is counted in full, as the offer said", done[4] == done[5] == download)
         lost = ended(broken, "failed")
         check("a failure says why", lost[6] in ("network", "gone", "other") and lost[7])
         ended(last, "done")
         apps = installed()
         check("a failed app never stops the next one", set(apps) == {"org.test.Paint", "org.test.Photos"})
+        more = call("Offer", "(s)", "org.test.Huge")
+        check("a runtime that is here is not counted again", more[0] > 6_000_000 and more[2] == 0)
         check("installs belong to the user", apps["org.test.Paint"][1:5] == ("Paint", "1.2", "user", "flathub"))
         check("the launcher gets a desktop file",
               (home / "flatpak/exports/share/applications/org.test.Paint.desktop").exists())
