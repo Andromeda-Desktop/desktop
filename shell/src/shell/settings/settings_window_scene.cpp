@@ -14,6 +14,7 @@
 #include "core/scoped_timer.h"
 #include "core/ui_phase.h"
 #include "dbus/logind/power_config_service.h"
+#include "dbus/network/inetwork_service.h"
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/upower/upower_service.h"
 #include "i18n/i18n.h"
@@ -1034,6 +1035,35 @@ void SettingsWindow::releaseHiddenParts() {
   }
 }
 
+std::optional<SettingsWindow::PageSwitch> SettingsWindow::pageSwitch() {
+  if (m_selectedSection == "wifi") {
+    INetworkService* network = m_networkProvider ? m_networkProvider() : nullptr;
+    if (network == nullptr || !network->available()) {
+      return std::nullopt;
+    }
+    return PageSwitch{
+        .name = i18n::tr("settings.window.on"),
+        .on = network->state().wirelessEnabled,
+        .set = [network](bool on) { network->setWirelessEnabled(on); },
+    };
+  }
+  for (const auto& entry : m_settingsRegistry) {
+    const std::string key = settings::settingRowKey(entry);
+    const bool lock = m_selectedSection == "lock-screen" && key == "lockscreen.enabled";
+    if ((lock
+         || (m_selectedSection == "desktop-dock" && key == "dock.enabled")
+         || (m_selectedSection == "bar" && key == "bar.enabled"))
+        && settings::settingEntryOnPage(entry, m_selectedSection, m_selectedBarName, m_selectedMonitorOverride)) {
+      return PageSwitch{
+          .name = i18n::tr(lock ? "settings.window.on" : "settings.window.shown"),
+          .on = std::get<settings::ToggleSetting>(entry.control).checked,
+          .set = [this, path = entry.path](bool on) { setSettingOverride(path, on); },
+      };
+    }
+  }
+  return std::nullopt;
+}
+
 void SettingsWindow::addPageTitle(float scale) {
   auto row = ui::row({
       .align = FlexAlign::Center,
@@ -1044,27 +1074,12 @@ void SettingsWindow::addPageTitle(float scale) {
   row->addChild(makeLabel(
       pageTitle(), Tokens::typeTitle1.size * scale, colorSpecFromRole(ColorRole::Label1), FontWeight::SemiBold
   ));
-  // The switch of a page that is one thing stands beside its name.
-  const auto shown = std::ranges::find_if(m_settingsRegistry, [this](const settings::SettingEntry& entry) {
-    const std::string key = settings::settingRowKey(entry);
-    return ((m_selectedSection == "desktop-dock" && key == "dock.enabled")
-            || (m_selectedSection == "bar" && key == "bar.enabled")
-            || (m_selectedSection == "lock-screen" && key == "lockscreen.enabled"))
-        && settings::settingEntryOnPage(entry, m_selectedSection, m_selectedBarName, m_selectedMonitorOverride);
-  });
-  if (shown != m_settingsRegistry.end() && m_detail.empty()) {
+  if (const auto shown = pageSwitch(); shown.has_value() && m_detail.empty()) {
     row->addChild(ui::spacer());
-    row->addChild(makeLabel(
-        i18n::tr(m_selectedSection == "lock-screen" ? "settings.lock-page.on" : "settings.window.shown"),
-        Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label2), FontWeight::Medium
-    ));
     row->addChild(
-        ui::toggle({
-            .checked = std::get<settings::ToggleSetting>(shown->control).checked,
-            .scale = scale,
-            .onChange = [this, path = shown->path](bool on) { setSettingOverride(path, on); },
-        })
+        makeLabel(shown->name, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label2), FontWeight::Medium)
     );
+    row->addChild(ui::toggle({.checked = shown->on, .scale = scale, .onChange = shown->set}));
   }
   m_contentContainer->addChild(std::move(row));
   m_contentContainer->spanLast();

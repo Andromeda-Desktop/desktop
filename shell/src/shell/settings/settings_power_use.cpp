@@ -43,28 +43,6 @@ namespace settings::power_use {
     return seconds <= 0 ? i18n::trp("time.units.minute", 0) : formatDuration(std::chrono::seconds{seconds});
   }
 
-  std::unique_ptr<Flex> figure(std::string value, std::string caption, float scale) {
-    auto column = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP2 * scale, .flexGrow = 1.0F});
-    column->addChild(
-        ui::label({
-            .text = std::move(value),
-            .fontSize = Style::fontSizeBody * scale,
-            .fontWeight = FontWeight::SemiBold,
-            .color = colorSpecFromRole(ColorRole::Label1),
-            .maxLines = 1,
-        })
-    );
-    column->addChild(
-        ui::label({
-            .text = std::move(caption),
-            .fontSize = Style::fontSizeCaption * scale,
-            .color = colorSpecFromRole(ColorRole::Label2),
-            .maxLines = 1,
-        })
-    );
-    return column;
-  }
-
   namespace {
 
     constexpr float kLevelHeight = 112.0F;
@@ -687,10 +665,10 @@ namespace settings::power_use {
         return rate > 0.0 ? hoursMinutes(static_cast<std::int64_t>(percent / rate * 3600.0)) : std::string("–");
       };
       auto figures = pieces::quarters(scale);
-      figures->addChild(figure(perHour(sot.screenOnDrainPerHour), text("sot-drain-on"), scale));
-      figures->addChild(figure(perHour(sot.screenOffDrainPerHour), text("sot-drain-off"), scale));
-      figures->addChild(figure(lasting(state.percentage), text("sot-est-left"), scale));
-      figures->addChild(figure(lasting(100.0), text("sot-est-full"), scale));
+      figures->addChild(pieces::figure(perHour(sot.screenOnDrainPerHour), text("sot-drain-on"), scale));
+      figures->addChild(pieces::figure(perHour(sot.screenOffDrainPerHour), text("sot-drain-off"), scale));
+      figures->addChild(pieces::figure(lasting(state.percentage), text("sot-est-left"), scale));
+      figures->addChild(pieces::figure(lasting(100.0), text("sot-est-full"), scale));
       body->addChild(std::move(figures));
       add(std::move(body));
     }

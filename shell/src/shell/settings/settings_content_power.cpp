@@ -665,10 +665,10 @@ namespace settings {
       body->addChild(ui::spacer());
       auto figures = ui::row({.align = FlexAlign::Start, .gap = Tokens::spaceP16 * scale, .fillWidth = true});
       if (std::string full = power_use::lastFullCharge(); !full.empty()) {
-        figures->addChild(power_use::figure(std::move(full), i18n::tr("settings.power.last-full-charge"), scale));
+        figures->addChild(pieces::figure(std::move(full), i18n::tr("settings.power.last-full-charge"), scale));
       }
       if (std::string draw = power_use::averageDraw(); !draw.empty()) {
-        figures->addChild(power_use::figure(std::move(draw), i18n::tr("settings.power.average-draw"), scale));
+        figures->addChild(pieces::figure(std::move(draw), i18n::tr("settings.power.average-draw"), scale));
       }
       if (!figures->children().empty()) {
         body->addChild(std::move(figures));

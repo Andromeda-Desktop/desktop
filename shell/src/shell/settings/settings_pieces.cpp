@@ -209,6 +209,28 @@ namespace settings::pieces {
     return row;
   }
 
+  std::unique_ptr<Flex> figure(std::string value, std::string caption, float scale) {
+    auto column = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP2 * scale, .flexGrow = 1.0F});
+    column->addChild(
+        ui::label({
+            .text = std::move(value),
+            .fontSize = Style::fontSizeBody * scale,
+            .fontWeight = FontWeight::SemiBold,
+            .color = colorSpecFromRole(ColorRole::Label1),
+            .maxLines = 1,
+        })
+    );
+    column->addChild(
+        ui::label({
+            .text = std::move(caption),
+            .fontSize = Style::fontSizeCaption * scale,
+            .color = colorSpecFromRole(ColorRole::Label2),
+            .maxLines = 1,
+        })
+    );
+    return column;
+  }
+
   std::unique_ptr<Flex>
   app(std::unique_ptr<Node> icon, std::string label, std::unique_ptr<Node> action, std::unique_ptr<Node> control,
       float scale) {

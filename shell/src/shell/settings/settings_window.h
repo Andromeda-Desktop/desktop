@@ -302,6 +302,13 @@ private:
   [[nodiscard]] bool sidebarShown() const;
   [[nodiscard]] std::string pageBadge(const settings::SettingsPage& page) const;
   void scrollSidebarTo(const Node* node);
+  // The switch of a page that is one thing, which stands beside its name.
+  struct PageSwitch {
+    std::string name;
+    bool on = false;
+    std::function<void(bool)> set;
+  };
+  [[nodiscard]] std::optional<PageSwitch> pageSwitch();
   void addPageTitle(float scale);
   void addLockContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addBarContent(

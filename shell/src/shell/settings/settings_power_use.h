@@ -21,8 +21,6 @@ namespace settings::power_use {
   [[nodiscard]] std::string averageDraw();
 
   [[nodiscard]] std::string hoursMinutes(std::int64_t seconds);
-  // A value over what it is.
-  [[nodiscard]] std::unique_ptr<Flex> figure(std::string value, std::string caption, float scale);
 
   // Last 24 hours or 10 days, for the heading over the charts.
   [[nodiscard]] std::unique_ptr<Node> rangePicker(const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery);
