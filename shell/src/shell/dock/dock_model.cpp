@@ -83,11 +83,8 @@ namespace shell::dock {
       if (entry.closeReason == CloseReason::Dismissed || entry.closeReason == CloseReason::ClosedByCall) {
         return false;
       }
-      std::string id = StringUtils::toLower(*entry.notification.desktopEntry);
-      if (id.ends_with(".desktop")) {
-        id.resize(id.size() - 8);
-      }
-      return id == idLower || (!wmClassLower.empty() && id == wmClassLower);
+      const std::string id = StringUtils::toLower(*entry.notification.desktopEntry);
+      return namesDesktopEntry(id, idLower) || (!wmClassLower.empty() && namesDesktopEntry(id, wmClassLower));
     }));
   }
 

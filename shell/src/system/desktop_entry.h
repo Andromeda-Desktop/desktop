@@ -29,12 +29,12 @@ enum class DesktopEntryOrigin : std::uint8_t {
   AppImage,
 };
 
-// App id hint for a launch token: the desktop id without ".desktop".
-[[nodiscard]] inline std::string desktopEntryAppId(std::string_view id) {
-  if (id.ends_with(".desktop")) {
-    id.remove_suffix(8);
-  }
-  return std::string(id);
+// `given`, a name some program gives an app, means the entry `id` (DesktopEntry::id, the file's name without ".desktop").
+// Programs may write the whole file name, and an id can end in ".desktop" by itself ("org.telegram.desktop").
+[[nodiscard]] inline bool namesDesktopEntry(std::string_view given, std::string_view id) {
+  constexpr std::string_view kSuffix = ".desktop";
+  return given == id
+      || (given.size() == id.size() + kSuffix.size() && given.starts_with(id) && given.ends_with(kSuffix));
 }
 
 struct DesktopEntry {

@@ -550,7 +550,7 @@ bool TaskbarWidget::openWithFiles(const DesktopEntry& entry, const std::string& 
   };
   m_platform.prepareAppLaunchOnOutput(m_output);
   if (m_platform.hasXdgActivation()) {
-    m_platform.requestActivationTokenAsync(nullptr, desktopEntryAppId(entry.id), std::move(launch));
+    m_platform.requestActivationTokenAsync(nullptr, entry.id, std::move(launch));
   } else {
     launch({});
   }

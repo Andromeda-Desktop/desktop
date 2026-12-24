@@ -105,7 +105,7 @@ namespace {
     }
     // No layer-shell surface — binding it can misplace first launches on Hyprland.
     platform.requestActivationTokenAsync(
-        nullptr, desktopEntryAppId(entry.id),
+        nullptr, entry.id,
         [options = std::move(options), launch = std::move(launch)](std::string token) mutable {
           options.activationToken = std::move(token);
           launch(std::move(options));
@@ -1852,7 +1852,7 @@ void Dock::activateOrLaunchItem(shell::dock::DockInstance& instance, const shell
       .serial = m_platform->wayland().activationSerial(),
       .workspace = activeWorkspaceId(*m_platform, instance.output),
       .initialFocus = m_platform->focusedCompositorWindowId(),
-      .expectWindow = desktopEntryAppId(action.entry.id) == "dev.andromeda.Files",
+      .expectWindow = action.entry.id == "dev.andromeda.Files",
       .exact = m_platform->hasExactWindowIdentity(),
       .localOnly = shell::dock::dockFilterOutput(instance.config, instance.output) != nullptr,
   };

@@ -1,4 +1,5 @@
 #include "notification/notification_manager.h"
+#include "shell/dock/dock_model.h"
 #include "tests/test_check.h"
 
 #include <cstdint>
@@ -149,4 +150,14 @@ int main() {
   TEST_CHECK(!withdrawManager.hasUnreadNotificationHistory());
   TEST_CHECK(withdrawStateChanges == 4);
   return 0;
+
+  // The dock counts what is unread for an app by its id, also for one that ends in ".desktop" by itself.
+  NotificationManager dockManager;
+  for (const char* entry : {"org.telegram.desktop", "org.telegram.desktop.desktop", "krita.desktop"}) {
+    dockManager.addOrReplace(
+        NotificationRequest{.appName = "chat", .summary = entry, .timeout = 0, .desktopEntry = std::string(entry)}
+    );
+  }
+  TEST_CHECK(shell::dock::unreadCount(dockManager, "org.telegram.desktop", "") == 2);
+  TEST_CHECK(shell::dock::unreadCount(dockManager, "krita", "") == 1);
 }

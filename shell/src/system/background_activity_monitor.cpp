@@ -351,9 +351,7 @@ std::vector<BackgroundActivityMonitor::Finding> BackgroundActivityMonitor::evalu
       continue;
     }
     const auto autostartEntry = std::ranges::find(autostart, unit->name, &AutostartEntry::unitName);
-    const auto desktop = std::ranges::find_if(entries, [&row](const DesktopEntry& e) {
-      return !row.appId.empty() && desktopEntryAppId(e.id) == row.appId;
-    });
+    const auto desktop = row.appId.empty() ? entries.end() : std::ranges::find(entries, row.appId, &DesktopEntry::id);
     if (desktop != entries.end() && !desktop->name.empty()) {
       finding.name = desktop->name;
     } else if (autostartEntry != autostart.end() && !autostartEntry->name.empty()) {

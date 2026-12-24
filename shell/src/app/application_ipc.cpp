@@ -919,19 +919,17 @@ void Application::initIpc() {
       }
     };
     if (m_compositorPlatform.hasXdgActivation()) {
-      m_compositorPlatform.requestActivationTokenAsync(source, desktopEntryAppId(entry.id), std::move(launch));
+      m_compositorPlatform.requestActivationTokenAsync(source, entry.id, std::move(launch));
     } else {
       launch({});
     }
   };
 
   m_ipcService.bind(noctalia::cli::msg::appLaunch, [launchApp, ipcLaunchGrant](const std::string& args) -> std::string {
-    std::string id = StringUtils::trim(args);
-    if (id.ends_with(".desktop")) {
-      id.resize(id.size() - std::string_view(".desktop").size());
-    }
+    const std::string id = StringUtils::trim(args);
     const auto& entries = desktopEntries();
-    const auto entry = std::ranges::find(entries, id, &DesktopEntry::id);
+    const auto entry =
+        std::ranges::find_if(entries, [&id](const DesktopEntry& installed) { return namesDesktopEntry(id, installed.id); });
     if (entry == entries.end()) {
       return "error: no desktop entry '" + id + "'\n";
     }
