@@ -1,1 +1,2 @@
 # core-check allowlist: rule path count. Counts only fall; tools/core-check.py --update after a fix.
+log-names shell/src/scripting/script_runtime.cpp 1

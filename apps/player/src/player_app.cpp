@@ -1123,7 +1123,7 @@ void PlayerWindow::playAlbum(const std::string& title, const std::string& artist
 void PlayerWindow::playPlaylist(const std::string& name, std::size_t start) {
   const MusicPlaylist* list = m_app.m_library != nullptr ? m_app.m_library->findPlaylist(name) : nullptr;
   if (list == nullptr || list->entries.empty()) {
-    kLog.warn("no playlist {}", name);
+    kLog.warn("no playlist {}", Private{name});
     return;
   }
   std::vector<std::string> paths;

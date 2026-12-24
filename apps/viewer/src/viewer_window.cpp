@@ -1281,7 +1281,7 @@ namespace viewer {
             showCurrentHit();
           }
           if (m_model.searchDone()) {
-            kLog.info("search \"{}\" {}", m_searchText, countText());
+            kLog.info("search \"{}\" {}", Private{m_searchText}, countText());
           }
           scanNext();
           refreshMarks();

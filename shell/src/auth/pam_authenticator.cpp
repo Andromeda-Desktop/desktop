@@ -313,7 +313,7 @@ namespace {
         .appdata_ptr = &convData,
     };
 
-    kLog.debug("authenticating user='{}' service='{}'", user, service);
+    kLog.debug("authenticating user='{}' service='{}'", Private{user}, service);
 
     PamHandle pamh;
     const std::string serviceName(service);
@@ -347,7 +347,7 @@ namespace {
       pamh.lastRc = credRc;
       if (credRc != PAM_SUCCESS) {
         kLog.warn(
-            "credential refresh failed for user='{}' rc={} ({})", user, credRc, pam().pam_strerror(pamh.h, credRc)
+            "credential refresh failed for user='{}' rc={} ({})", Private{user}, credRc, pam().pam_strerror(pamh.h, credRc)
         );
       }
     }
@@ -355,11 +355,11 @@ namespace {
     passwordCopy.clear();
 
     if (rc == PAM_SUCCESS) {
-      kLog.debug("authentication succeeded for user='{}'", user);
+      kLog.debug("authentication succeeded for user='{}'", Private{user});
       return PamAuthenticator::Result{.success = true, .message = {}};
     }
 
-    kLog.warn("authentication failed for user='{}' rc={} ({})", user, rc, errStr);
+    kLog.warn("authentication failed for user='{}' rc={} ({})", Private{user}, rc, errStr);
     const bool rejected = rc == PAM_AUTH_ERR || rc == PAM_MAXTRIES;
     return PamAuthenticator::Result{
         .success = false,

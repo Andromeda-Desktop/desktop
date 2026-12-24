@@ -160,7 +160,7 @@ void IwdService::subscribeObject(const std::string& path, const ObjectInterfaces
         });
     m_objectProxies.emplace(path, std::move(proxy));
   } catch (const sdbus::Error& e) {
-    kLog.debug("failed to subscribe IWD object {}: {}", path, e.what());
+    kLog.debug("failed to subscribe IWD object {}: {}", Private{path}, e.what());
   }
 }
 
@@ -400,19 +400,19 @@ void IwdService::finishRefresh() {
 void IwdService::callOnObject(const std::string& path, const char* interface, const char* method) {
   const auto proxy = m_objectProxies.find(path);
   if (proxy == m_objectProxies.end()) {
-    kLog.debug("{} skipped: no proxy for IWD object {}", method, path);
+    kLog.debug("{} skipped: no proxy for IWD object {}", method, Private{path});
     return;
   }
   try {
     proxy->second->callMethodAsync(method).onInterface(interface).uponReplyInvoke(
         [path, method = std::string(method)](std::optional<sdbus::Error> error) {
           if (error) {
-            kLog.debug("{} failed on {}: {}", method, path, error->what());
+            kLog.debug("{} failed on {}: {}", method, Private{path}, error->what());
           }
         }
     );
   } catch (const sdbus::Error& e) {
-    kLog.debug("{} failed on {}: {}", method, path, e.what());
+    kLog.debug("{} failed on {}: {}", method, Private{path}, e.what());
   }
 }
 

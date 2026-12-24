@@ -299,7 +299,7 @@ namespace andromeda {
     }
     Keyboard* keyboard = self->m_server.syntheticKeyboard();
     if (keyboard == nullptr) {
-      kLog.debug("key {:#x} dropped: no keyboard", keysym);
+      kLog.debug("key dropped: no keyboard");
       return;
     }
     if (state == WL_KEYBOARD_KEY_STATE_RELEASED) {
@@ -316,7 +316,7 @@ namespace andromeda {
     if (const std::optional<uint32_t> keycode = keyboard->injectKeysym(keysym, state, false)) {
       self->m_pressedKeys[keysym] = *keycode;
     } else {
-      kLog.debug("key {:#x} dropped: no key for it or the keyboard is captured", keysym);
+      kLog.debug("key dropped: no key for it or the keyboard is captured");
     }
   }
 
@@ -366,7 +366,7 @@ namespace andromeda {
       const std::optional<uint32_t> keycode =
           sym == XKB_KEY_NoSymbol ? std::nullopt : keyboard->injectKeysym(sym, WL_KEYBOARD_KEY_STATE_PRESSED, true);
       if (!keycode) {
-        kLog.debug("insert_text dropped U+{:04X}: not in the keymap", static_cast<uint32_t>(codepoint));
+        kLog.debug("insert_text dropped a character: not in the keymap");
         continue;
       }
       keyboard->injectKeycode(*keycode, WL_KEYBOARD_KEY_STATE_RELEASED);

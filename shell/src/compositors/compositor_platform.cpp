@@ -75,7 +75,7 @@ namespace {
   void logSessionExitContext(compositors::CompositorKind compositor) {
     kLog.info(
         "logout requested: compositor={} env_hint=\"{}\" xdg_session_id={} user={}", compositors::name(compositor),
-        compositors::envHint(), valueOrUnset(std::getenv("XDG_SESSION_ID")), valueOrUnset(std::getenv("USER"))
+        compositors::envHint(), valueOrUnset(std::getenv("XDG_SESSION_ID")), Private{valueOrUnset(std::getenv("USER"))}
     );
   }
 
