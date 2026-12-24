@@ -870,6 +870,7 @@ void NotificationCenterPanel::copyCode(std::uint32_t id) {
   if (auto code = notificationVerificationCode(*notification);
       code.has_value() && m_clipboard->copySecretText(std::move(code->code))) {
     m_copiedId = id;
+    m_notifications->codeCopied(id);
     requestRebuild();
   }
 }

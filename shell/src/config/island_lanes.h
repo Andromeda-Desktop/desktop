@@ -19,6 +19,10 @@ namespace island_lanes {
   inline const Lane kEnd{"tray", "shelf", "clipboard", "screenshot", "island_break", "island_network", "island_bluetooth",
                          "island_volume", "island_battery", "notifications", "control_center_button"};
 
+  // Beside the clock: what the user left, the clock (the center island, not the bar's own), what is ahead. For a bar along
+  // the top or the bottom.
+  inline const Lane kCenter{"live_left", "clock_room", "live_ahead"};
+
   // Until 2026-12-23: the app before the workspaces, and a hairline before the control center.
   inline const Lane kStartBefore{"launcher_button", "island_app", "island_divider", "island_workspaces"};
   inline const Lane kEndBefore{"tray", "island_break", "island_network", "island_bluetooth", "island_volume",
@@ -29,14 +33,20 @@ namespace island_lanes {
   [[nodiscard]] inline bool shipped(const BarConfig& bar) {
     const BarConfig unset;
     return std::ranges::contains(std::array{unset.startWidgets, kStart, kStartBefore}, bar.startWidgets)
-        && bar.centerWidgets == unset.centerWidgets
+        && (bar.centerWidgets == unset.centerWidgets || bar.centerWidgets == kCenter)
         && std::ranges::contains(std::array{unset.endWidgets, kEnd, kEndBefore, kEndFirst}, bar.endWidgets);
   }
 
   inline void apply(BarConfig& bar) {
     if (shipped(bar)) {
+      if (bar.startWidgets == kStart && bar.endWidgets == kEnd && bar.centerWidgets.empty()) {
+        return; // the newest lanes written down with nothing beside the clock: the user took the pills out
+      }
       bar.startWidgets = kStart;
       bar.endWidgets = kEnd;
+      if (bar.position == "top" || bar.position == "bottom") {
+        bar.centerWidgets = kCenter;
+      }
     } else if (bar.endWidgets == kEndFirst) {
       bar.endWidgets = kEndBefore; // volume has stood with the status symbols since before the tools came
     }

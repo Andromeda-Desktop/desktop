@@ -78,6 +78,8 @@ public:
   // Runs per output with true when its island shows and false when it is gone, so the bar can hide that center section.
   void setVisibilityCallback(VisibilityCallback callback);
   void setSpaceProvider(SpaceProvider provider);
+  // Runs when the island of an output opens over the bar row beside it, and when it is back at rest.
+  void setCoverCallback(std::function<void(wl_output*, bool covered)> callback) { m_cover = std::move(callback); }
   // True while a look change is moving the bars on this output: an island surface created or dropped then fades
   // and scales instead of appearing or vanishing. Unset, every island surface appears and vanishes at once.
   using TransitionPredicate = std::function<bool(wl_output*)>;
@@ -566,6 +568,7 @@ private:
   RenderContext* m_renderContext = nullptr;
   VisibilityCallback m_visibilityCallback;
   SpaceProvider m_spaceProvider;
+  std::function<void(wl_output*, bool)> m_cover;
   std::function<PipeWireService*()> m_pipewire;
   PrivacyActions m_privacyActions;
   std::function<MprisService*()> m_mpris;

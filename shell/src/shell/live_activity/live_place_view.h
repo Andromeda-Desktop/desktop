@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -23,7 +25,8 @@ struct LivePlaceFace {
   std::string key; // what it is about: a new key crosses the two faces, the same key updates in place
   std::string glyph;
   std::string title;
-  std::string subtitle;
+  std::string subtitle;    // in a pill: the value behind the title ("Free till" 16:00), never cut
+  std::string hoverTitle;  // a pill under the pointer: what a press does
   Tone tone = Tone::Quiet;
   std::optional<float> progress; // 0..1
   std::string actionGlyph;       // empty: no button
@@ -46,7 +49,10 @@ public:
     std::function<void()> redraw;
   };
 
-  LivePlaceView(float contentScale, Callbacks callbacks);
+  // Place: two lines in a tall cell of a full-width bar. Pill: one line in an island of its own.
+  enum class Form : std::uint8_t { Place, Pill };
+
+  LivePlaceView(float contentScale, Callbacks callbacks, Form form = Form::Place);
 
   // The node the owner places; the view must outlive it.
   [[nodiscard]] std::unique_ptr<Node> takeRoot();
@@ -62,6 +68,7 @@ private:
   struct Side {
     Node* root = nullptr;
     Box* track = nullptr;
+    Box* disc = nullptr; // a pill's round lead, the button's mirror image
     CountdownRing* ring = nullptr;
     Glyph* glyph = nullptr;
     Label* title = nullptr;
@@ -76,8 +83,10 @@ private:
   void fade(Side& side, float to);
   void setHovered(bool hovered);
   void layoutSide(Renderer& renderer, Side& side, float width);
+  void layoutPill(Renderer& renderer, Side& side, float width);
 
   float m_scale = 1.0F;
+  Form m_form = Form::Place;
   Callbacks m_callbacks;
   AnimationManager* m_animations = nullptr;
   std::unique_ptr<Node> m_owned;

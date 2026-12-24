@@ -65,6 +65,7 @@
 #include "shell/osd/media_osd.h"
 #include "shell/osd/osd_overlay.h"
 #include "shell/osd/toast_overlay.h"
+#include "shell/live_activity/left_behind.h"
 #include "shell/live_activity/live_activity_island.h"
 #include "shell/osd/privacy_osd.h"
 #include "shell/panel/panel_manager.h"
@@ -545,6 +546,7 @@ private:
   ThumbnailService m_thumbnailService;
   WallpaperScanner m_wallpaperScanner;
   LiveActivities m_liveActivities; // before every surface that reads it
+  LeftBehind m_leftBehind{[this] { m_bar.refresh(); }};
   Bar m_bar;
   Dock m_dock;
   shelf::ShelfPanel* m_shelf = nullptr; // owned by m_panelManager

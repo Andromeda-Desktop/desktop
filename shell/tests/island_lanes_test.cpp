@@ -19,16 +19,25 @@ int main() {
   // Never saved, and saved as it was before the tools came.
   for (const auto& own : {bar(unset.startWidgets, {}, unset.endWidgets), bar(kStartBefore, {}, kEndBefore),
                           bar(kStart, {}, kEndFirst)}) {
-    TEST_CHECK(own.startWidgets == kStart && own.endWidgets == kEnd);
+    TEST_CHECK(own.startWidgets == kStart && own.centerWidgets == kCenter && own.endWidgets == kEnd);
   }
+
+  // The pills taken out of the newest bar do not come back.
+  TEST_CHECK(bar(kStart, {}, kEnd).centerWidgets.empty());
 
   // One lane rearranged: neither that one nor the others change.
   const Lane mine{"launcher_button", "media", "island_app"};
   const auto start = bar(mine, {}, kEndBefore);
-  TEST_CHECK(start.startWidgets == mine && start.endWidgets == kEndBefore);
+  TEST_CHECK(start.startWidgets == mine && start.centerWidgets.empty() && start.endWidgets == kEndBefore);
   const auto center = bar(kStartBefore, {"media"}, kEndBefore);
   TEST_CHECK(center.startWidgets == kStartBefore && center.centerWidgets == Lane{"media"} && center.endWidgets == kEndBefore);
   const auto end = bar(kStartBefore, {}, {"notifications", "tray"});
-  TEST_CHECK(end.startWidgets == kStartBefore && end.endWidgets == (Lane{"notifications", "tray"}));
+  TEST_CHECK(end.startWidgets == kStartBefore && end.centerWidgets.empty() && end.endWidgets == (Lane{"notifications", "tray"}));
+
+  // A bar along a side has no room for pills beside its clock.
+  BarConfig side;
+  side.position = "left";
+  apply(side);
+  TEST_CHECK(side.centerWidgets.empty() && side.endWidgets == kEnd);
   return 0;
 }

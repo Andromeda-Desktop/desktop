@@ -1843,6 +1843,32 @@
       "power": "Power"
     }
   },
+  "live-pill": {
+    "busy-till": "Busy till",
+    "clear-till": "Clear till",
+    "copied": "Copied",
+    "copy-code": "Copy the code",
+    "download": "Download",
+    "dry": "No rain today",
+    "dry-till": "Dry till",
+    "event": "Event",
+    "file": "Last file",
+    "focus": "Focus",
+    "free-till": "Free till",
+    "join": "Join",
+    "minutes": "{minutes} min",
+    "now": "now",
+    "open": "Open",
+    "open-again": "Open again",
+    "show-day": "Show the day",
+    "show-focus": "Show Focus",
+    "show-weather": "Show weather",
+    "song": "Song",
+    "start-focus": "Start Focus",
+    "start-focus-tip": "Focus for {minutes} minutes",
+    "till": "{condition} till",
+    "wet-all-day": "Rain all day"
+  },
   "live-activity": {
     "call": "Phone call",
     "call-ringing": "Incoming call",
@@ -6502,6 +6528,30 @@
         "show-condition": {
           "label": "Show Condition"
         },
+        "show-codes": {
+          "description": "A login code that arrives waits here for two minutes",
+          "label": "Login Codes"
+        },
+        "show-downloads": {
+          "description": "A finished download stays here for five minutes",
+          "label": "Downloads"
+        },
+        "show-events": {
+          "description": "Your next event, and how long you are free",
+          "label": "Events"
+        },
+        "show-files": {
+          "description": "The file you used last",
+          "label": "Last File"
+        },
+        "show-song": {
+          "description": "What plays, with its pause button",
+          "label": "Music"
+        },
+        "show-weather": {
+          "description": "The weather, and rain on the way",
+          "label": "Weather"
+        },
         "show-count": {
           "label": "Show Unread Count"
         },
@@ -6571,6 +6621,8 @@
         "control-center": "Control Center",
         "keyboard-layout": "Keyboard Layout",
         "launcher": "Launcher",
+        "live-ahead": "What's Ahead",
+        "live-left": "What You Left",
         "live-places": "Live Places",
         "lock-keys": "Lock Keys",
         "media": "Media",

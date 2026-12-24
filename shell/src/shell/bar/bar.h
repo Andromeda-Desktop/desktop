@@ -85,6 +85,7 @@ public:
   void refresh();
   void requestLayout();
   // Hides the center section of the islands bar on `output` while the center island takes its place.
+  void setCenterCovered(wl_output* output, bool covered);
   void setCenterIslandHidden(wl_output* output, bool hidden);
   // Nullopt unless this output has a top or bottom islands bar that has been laid out.
   [[nodiscard]] std::optional<CenterIslandSpace> centerIslandSpace(wl_output* output) const;

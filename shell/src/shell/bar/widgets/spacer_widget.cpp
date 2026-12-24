@@ -9,7 +9,8 @@
 #include <cmath>
 
 SpacerWidget::SpacerWidget(bool verticalBar, Options options)
-    : m_fixedLength(static_cast<float>(options.length)), m_lead(options.lead), m_islandBreak(options.islandBreak), m_drawLine(options.line),
+    : m_fixedLength(static_cast<float>(options.length)), m_lead(options.lead),
+      m_islandBreak(options.islandBreak || options.clockRoom), m_clockRoom(options.clockRoom), m_drawLine(options.line),
       m_verticalBar(verticalBar) {}
 
 void SpacerWidget::create() {

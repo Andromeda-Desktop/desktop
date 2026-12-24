@@ -28,6 +28,8 @@
 #include "shell/bar/widgets/keyboard_layout_widget_definition.h"
 #include "shell/bar/widgets/launcher_widget.h"
 #include "shell/bar/widgets/launcher_widget_definition.h"
+#include "shell/bar/widgets/live_pill_widget.h"
+#include "shell/bar/widgets/live_pill_widget_definition.h"
 #include "shell/bar/widgets/live_places_widget.h"
 #include "shell/bar/widgets/lock_keys_widget.h"
 #include "shell/bar/widgets/lock_keys_widget_definition.h"
@@ -106,7 +108,7 @@ WidgetFactory::WidgetFactory(const BarServices& services)
       m_link(services.link), m_brightness(services.brightness), m_lockKeys(services.lockKeys),
       m_clipboard(services.clipboard), m_fileWatcher(services.fileWatcher), m_screenshots(services.screenshots),
       m_renderContext(services.renderContext), m_scriptApi(services.scriptApi), m_bus(services.bus),
-      m_appMenuRegistrar(services.appMenuRegistrar), m_shelf(services.shelf) {
+      m_appMenuRegistrar(services.appMenuRegistrar), m_shelf(services.shelf), m_left(services.left) {
   scripting::PluginRegistry::instance().ensureScanned();
 }
 
@@ -143,6 +145,23 @@ std::unique_ptr<Widget> WidgetFactory::create(
     const std::string& barName;
     float widgetSpacing;
     bool verticalBar;
+  };
+
+  static constexpr auto createLivePill = [](const WidgetFactory& f, const BuiltinWidgetContext& context, LivePillWidget::Side side) {
+    const auto& definition = side == LivePillWidget::Side::Left ? liveLeftWidgetDefinition() : liveAheadWidgetDefinition();
+    return createWidget<LivePillWidget>(
+        context.contentScale, side,
+        LivePillWidget::Services{
+            .activities = f.m_liveActivities,
+            .left = f.m_left,
+            .mpris = f.m_mpris,
+            .weather = f.m_weather,
+            .calendar = f.m_calendar,
+            .notifications = f.m_notifications,
+            .clipboard = f.m_clipboard,
+        },
+        f.m_configService, context.output, definition.resolve(context.config, context.settingContext)
+    );
   };
 
   // A clock without its own format follows the Date & Time settings. One with its own format and
@@ -253,6 +272,11 @@ std::unique_ptr<Widget> WidgetFactory::create(
                 context.contentScale, context.verticalBar, SpacerWidget::Options{.length = 0, .islandBreak = true}
             );
           }},
+      {"clock_room", [](const WidgetFactory&, const BuiltinWidgetContext& context) {
+            return createWidget<SpacerWidget>(
+                context.contentScale, context.verticalBar, SpacerWidget::Options{.length = 0, .clockRoom = true}
+            );
+          }},
       {"island_divider", [](const WidgetFactory&, const BuiltinWidgetContext& context) {
             return createWidget<SpacerWidget>(
                 context.contentScale, context.verticalBar,
@@ -342,6 +366,12 @@ std::unique_ptr<Widget> WidgetFactory::create(
                 context.contentScale, f.m_platform, target,
                 launcherWidgetDefinition().resolve(context.config, context.settingContext)
             );
+          }},
+      {"live_ahead", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
+            return createLivePill(f, context, LivePillWidget::Side::Ahead);
+          }},
+      {"live_left", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
+            return createLivePill(f, context, LivePillWidget::Side::Left);
           }},
       {"live_places", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             return createWidget<LivePlacesWidget>(

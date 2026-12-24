@@ -34,6 +34,7 @@ class SystemMonitorService;
 class UPowerService;
 class WeatherService;
 struct wl_output;
+class LeftBehind;
 namespace shelf {
   class Store;
 }
@@ -98,4 +99,5 @@ private:
   SessionBus* m_bus = nullptr;
   AppMenuRegistrar* m_appMenuRegistrar = nullptr;
   shelf::Store* m_shelf = nullptr;
+  LeftBehind* m_left = nullptr;
 };

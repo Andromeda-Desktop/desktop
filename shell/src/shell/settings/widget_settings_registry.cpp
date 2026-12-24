@@ -15,6 +15,7 @@
 #include "shell/bar/widgets/control_center_widget_definition.h"
 #include "shell/bar/widgets/keyboard_layout_widget_definition.h"
 #include "shell/bar/widgets/launcher_widget_definition.h"
+#include "shell/bar/widgets/live_pill_widget_definition.h"
 #include "shell/bar/widgets/lock_keys_widget_definition.h"
 #include "shell/bar/widgets/media_widget_definition.h"
 #include "shell/bar/widgets/network_widget_definition.h"
@@ -135,6 +136,8 @@ namespace settings {
         projectWidgetDefinition<controlCenterWidgetDefinition>(),
         projectWidgetDefinition<keyboardLayoutWidgetDefinition>(),
         projectWidgetDefinition<launcherWidgetDefinition>(),
+        projectWidgetDefinition<liveAheadWidgetDefinition>(),
+        projectWidgetDefinition<liveLeftWidgetDefinition>(),
         projectWidgetDefinition<lockKeysWidgetDefinition>(),
         projectWidgetDefinition<mediaWidgetDefinition>(),
         projectWidgetDefinition<networkWidgetDefinition>(),
@@ -215,6 +218,13 @@ namespace settings {
         {"keyboard_layout", "show_label"},
         {"keyboard_layout", "hide_when_single_layout"},
         {"launcher", "glyph"},
+        {"live_ahead", "show_events"},
+        {"live_ahead", "show_weather"},
+        {"live_left", "show_files"},
+        {"live_left", "show_downloads"},
+        {"live_left", "show_song"},
+        {"live_left", "show_codes"},
+        {"live_left", "show_weather"},
         {"lock_keys", "display"},
         {"lock_keys", "show_caps_lock"},
         {"lock_keys", "show_num_lock"},
@@ -279,6 +289,8 @@ namespace settings {
         {.type = "clipboard", .labelKey = "settings.widgets.types.clipboard", .glyph = "clipboard"},
         {.type = "keyboard_layout", .labelKey = "settings.widgets.types.keyboard-layout", .glyph = "keyboard"},
         {.type = "launcher", .labelKey = "settings.widgets.types.launcher", .glyph = "search"},
+        {.type = "live_ahead", .labelKey = "settings.widgets.types.live-ahead", .glyph = "calendar-event"},
+        {.type = "live_left", .labelKey = "settings.widgets.types.live-left", .glyph = "history"},
         {.type = "live_places", .labelKey = "settings.widgets.types.live-places", .glyph = "activity"},
         {.type = "lock_keys", .labelKey = "settings.widgets.types.lock-keys", .glyph = "lock"},
         {.type = "media", .labelKey = "settings.widgets.types.media", .glyph = "disc"},

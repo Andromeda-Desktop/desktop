@@ -21,6 +21,16 @@
   for a ringing call.
   While the screen is shared or recorded a place names nothing: "Phone call", "Paused job", "Event", and no tooltip
   (user, 2026-12-24).
+- **Beside the clock (islands bar):** two pills as wide as the clock (160), 8 from it. Before it, what the user left: a
+  login code (2 min), a finished download (5 min), the song, the last file, the weather. After it, what is ahead: what
+  the user started (a copy, a transfer, a paused job), an event from 60 min before to 10 min in, rain within two hours,
+  a running Focus, how long a meeting lasts, then how long it stays free or dry, with a Focus of 25 min one press away
+  (user, 2026-12-23). The offer never replaces a Focus or Do Not Disturb that is on: the pill names that one. A pill
+  is never empty for show: with nothing true to say it is not drawn, and its room stays, so the clock never moves. The
+  words change under the pointer to what a press does; only a running thing has a button. Names are left out while the
+  screen is shared or recorded, and a login code is not shown at all; it leaves the pill as soon as it is copied, wherever
+  that was (user, 2026-12-24). The clock keeps a call and a recording. A bar narrower than 1224 has the clock alone.
+  A bar whose user rearranged any lane gets neither the pills nor the tools: it stays as it is (user, 2026-12-24).
 - **Sheets under islands:** 8 below the island, aligned to the island's outer edge (right sheet: right edges equal).
 - **Dock:** 8 from the bottom edge, centred. Windows end 8 above it when it is not set to hide.
 - **Tiling:** 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the

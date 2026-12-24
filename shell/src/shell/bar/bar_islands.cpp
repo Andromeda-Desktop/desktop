@@ -294,7 +294,11 @@ namespace bar_detail {
     }
 
     // Two neighbouring islands of one lane sit islandGap apart: the break spans the gap and both facing insets.
-    float barIslandBreakExtent(const BarConfig& config, std::size_t lane) {
+    float barIslandBreakExtent(const BarConfig& config, std::size_t lane, const SpacerWidget& spacer) {
+      if (spacer.keepsClockRoom()) {
+        // Whole islands stand on both sides of the clock, islandGap from it.
+        return std::round((Tokens::componentIslandCenterRestWidth + 2.0F * Tokens::componentIslandGap) * config.scale);
+      }
       const IslandInsets inset = barIslandInsets(config, lane);
       return std::round(Tokens::componentIslandGap * config.scale) + inset.end + inset.start;
     }
@@ -332,7 +336,7 @@ namespace bar_detail {
       }
       for (std::size_t k = 0; k < breaks.size(); ++k) {
         const bool active = instance.barConfig.islands && hasContent[k] && hasContent[k + 1];
-        const float extent = active ? barIslandBreakExtent(instance.barConfig, lane) : 0.0F;
+        const float extent = active ? barIslandBreakExtent(instance.barConfig, lane, *breaks[k]) : 0.0F;
         if (breaks[k]->setBreakExtent(extent)) {
           breaks[k]->layout(renderer, areaW, areaH);
         }
@@ -483,7 +487,13 @@ namespace bar_detail {
           island = extra.island;
           shadow = extra.shadow;
         }
-        place(island, shadow, shown && segmentEnd - segmentStart > 0.5F, segmentStart, segmentEnd, inset);
+        const Widget* whole = segments[j].first < widgets.size() && widgets[segments[j].first]->isWholeIsland()
+            ? widgets[segments[j].first].get()
+            : nullptr;
+        place(
+            island, shadow, shown && segmentEnd - segmentStart > 0.5F && (whole == nullptr || !whole->vacant()),
+            segmentStart, segmentEnd, whole != nullptr ? IslandInsets{} : inset
+        );
         segmentStart = nextStart;
       }
     }
