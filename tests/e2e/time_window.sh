@@ -25,8 +25,8 @@ printf '\n[output.HEADLESS-1]\nmode = "2880x1800@60"\nscale = 2\n' >> "$RUNTIME/
 
 export TIME H
 with_noctalia '
-  WAIT_S=5
-  fail() { echo "FAIL: $*" >&2; exit 1; }
+  WAIT_S=10
+  fail() { echo "FAIL: $*" >&2; events >&2 || true; exit 1; }
   shot() { sleep 0.7; settle_shell; grim "$OUT/$1.png"; }
   day=$(date +%F)
   next=$(date -d "+1 day" +%F)
@@ -51,19 +51,20 @@ with_noctalia '
   "$NOCTALIA" msg calendar-add "{\"title\": \"Dinner\", \"start\": \"${next}T19:30\"}" > /dev/null
   wait_for "a new event did not arrive" grep -q "3 events" "$OUT/time.log"
 
-  wtype -M ctrl -k n -m ctrl; wtype "Lunch with Priya tomorrow 1pm"
+  # One keyboard for the whole line, given time to load its keymap: a new one can lose its first key (app_reconnect.sh).
+  wtype -s 200 -M ctrl -k n -m ctrl -s 300 -d 10 "Lunch with Priya tomorrow 1pm"
   shot typed-light
-  wtype -k Return
+  wtype -s 200 -k Return
   wait_for "the typed event is not in the calendar" shown "any(.title == \"Lunch with Priya\" and .start == \"${next}T13:00\")"
-  wtype -M ctrl -k z -m ctrl
+  wtype -s 200 -M ctrl -k z -m ctrl
   wait_for "undo left the typed event" shown "all(.title != \"Lunch with Priya\")"
 
-  wtype -M ctrl -k 2 -m ctrl
+  wtype -s 200 -M ctrl -k 2 -m ctrl
   shot world-light
   "$NOCTALIA" msg theme-mode-set dark > /dev/null
   wait_for "Time did not follow the dark scheme" grep -q "scheme dark" "$OUT/time.log"
   shot world-dark
-  wtype -M ctrl -k 1 -m ctrl
+  wtype -s 200 -M ctrl -k 1 -m ctrl
   shot today-dark
 
   kill -0 "$app" || fail "Time ended by itself"
