@@ -23,7 +23,10 @@ pub const PATH: &str = "/org/andromeda/UpdateHelper1";
 #[derive(Clone)]
 pub struct Helper {
     pub state_dir: PathBuf,
+    /// A change of the system runs; one at a time.
     pub running: Arc<AtomicBool>,
+    /// The one that runs is of a single app (apps.rs), not an update.
+    pub app: Arc<AtomicBool>,
     /// Seconds since start of the last method call, for the idle exit.
     pub last_call: Arc<std::sync::atomic::AtomicU64>,
     pub started: std::time::Instant,
@@ -34,7 +37,7 @@ pub struct Helper {
     default_service = "org.freedesktop.login1",
     default_path = "/org/freedesktop/login1"
 )]
-trait Login {
+pub trait Login {
     fn inhibit(&self, what: &str, who: &str, why: &str, mode: &str) -> zbus::Result<zbus::OwnedFd>;
     fn list_sessions(&self) -> zbus::Result<Vec<(String, u32, String, String, zbus::OwnedObjectPath)>>;
 }
@@ -166,10 +169,20 @@ impl zbus::DBusError for CallError {
 }
 
 async fn authorize(conn: &Connection, header: &Header<'_>, action: &str) -> Result<(), CallError> {
+    authorize_for(conn, header, action, &HashMap::new()).await
+}
+
+/// With details for polkit: "polkit.message" takes the place of the action's own message.
+pub async fn authorize_for(
+    conn: &Connection,
+    header: &Header<'_>,
+    action: &str,
+    details: &HashMap<&str, &str>,
+) -> Result<(), CallError> {
     let subject = Subject::new_for_message_header(header).map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
     let authority = AuthorityProxy::new(conn).await.map_err(zbus::fdo::Error::from)?;
     let result = authority
-        .check_authorization(&subject, action, &HashMap::new(), CheckAuthorizationFlags::ALLOW_USER_INTERACTION, "")
+        .check_authorization(&subject, action, details, CheckAuthorizationFlags::ALLOW_USER_INTERACTION, "")
         .await
         .map_err(zbus::fdo::Error::from)?;
     verdict(result.is_authorized, &result.details, action)
@@ -303,7 +316,7 @@ impl Helper {
         }
     }
 
-    fn touch(&self) {
+    pub fn touch(&self) {
         self.last_call.store(self.started.elapsed().as_secs(), Ordering::Relaxed);
     }
 
@@ -352,7 +365,7 @@ impl Helper {
 impl Helper {
     #[zbus(property)]
     fn running(&self) -> bool {
-        self.running.load(Ordering::Relaxed)
+        self.running.load(Ordering::Relaxed) && !self.app.load(Ordering::Relaxed)
     }
 
     /// Starts a full system upgrade (`dry_run`: list what it would do, from the current databases, change nothing).

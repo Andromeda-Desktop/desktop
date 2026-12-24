@@ -211,6 +211,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "andromeda-packages"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "flate2",
+ "log",
+ "quick-xml",
+ "tempfile",
+]
+
+[[package]]
 name = "andromeda-rt"
 version = "0.1.0"
 dependencies = [
@@ -306,6 +317,7 @@ version = "0.1.0"
 dependencies = [
  "alpm",
  "alpm-utils",
+ "andromeda-packages",
  "andromeda-rt",
  "andromeda-update",
  "anyhow",
