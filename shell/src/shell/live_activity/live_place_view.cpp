@@ -446,8 +446,15 @@ void LivePlaceView::layoutPill(Renderer& renderer, Side& side, float width) {
   // The value stays whole; the words in front of it give way.
   side.subtitle->setMaxWidth(std::max(1.0F, to - from - symbol - more));
   side.subtitle->measure(renderer);
-  const float value = side.subtitle->text().empty() ? 0.0F : side.subtitle->width() + kPillValueGap * m_scale;
-  side.title->setMaxWidth(std::max(1.0F, to - from - symbol - value - more));
+  float value = side.subtitle->text().empty() ? 0.0F : side.subtitle->width() + kPillValueGap * m_scale;
+  const float room = std::max(1.0F, to - from - symbol - value - more);
+  side.title->setMaxWidth(width);
+  side.title->measure(renderer);
+  if (more > 0.0F && value > 0.0F && side.title->width() > room) {
+    side.title->setText(std::string()); // beside a count the symbol and the value say it; two letters of a name do not
+    value = side.subtitle->width();
+  }
+  side.title->setMaxWidth(room);
   side.title->measure(renderer);
   const float group = symbol + side.title->width() + value + more;
   float x = std::round((from + to - group) * 0.5F);
