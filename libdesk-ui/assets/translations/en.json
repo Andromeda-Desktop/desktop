@@ -1584,6 +1584,7 @@
         "home": "your home folder",
         "microphone": "the microphone",
         "none": "Reaches only what you pick",
+        "other": "other parts of your computer",
         "outside": "Can do anything you can",
         "passwords": "your saved passwords",
         "reaches": "Reaches {list}"

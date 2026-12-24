@@ -1,6 +1,7 @@
 #include "launcher/store_provider.h"
 
 #include "core/log.h"
+#include "dbus/andromeda/store_reach.h"
 #include "i18n/i18n.h"
 #include "ui/files/file_format.h"
 #include "util/string_utils.h"
@@ -48,43 +49,54 @@ namespace {
     return std::string(text);
   }
 
-  // `word` allows talking to the service `name`, by its name or by a pattern like "org.freedesktop.*".
-  bool talksTo(std::string_view word, std::string_view name) {
-    constexpr std::string_view kTalk = "talk:";
-    if (!word.starts_with(kTalk)) {
-      return false;
-    }
-    word.remove_prefix(kTalk.size());
-    return word == name || (word.ends_with(".*") && name.starts_with(word.substr(0, word.size() - 1)));
-  }
-
   // What an app reaches of the user's without asking, in one sentence.
   std::string accessText(const std::vector<std::string>& permissions) {
-    const auto has = [&](std::string_view word) {
-      return std::ranges::any_of(permissions, [&](std::string_view p) { return p == word || p == std::string(word) + ":ro"; });
-    };
-    const auto talks = [&](std::string_view name) {
-      return std::ranges::any_of(permissions, [&](std::string_view p) { return talksTo(p, name); });
-    };
-    if (talks("org.freedesktop.Flatpak") || talks("org.freedesktop.systemd1") || has("bus:session")) {
+    using store_reach::Kind;
+    std::vector<Kind> kinds;
+    kinds.reserve(permissions.size());
+    for (const std::string& permission : permissions) {
+      kinds.push_back(store_reach::classify(permission).kind);
+    }
+    const auto has = [&](Kind kind) { return std::ranges::contains(kinds, kind); };
+    if (has(Kind::Full) || has(Kind::Outside) || has(Kind::Session)) {
       return i18n::tr("launcher.store.access.outside");
     }
     std::vector<std::string_view> reach;
-    if (has("files:host")) {
+    if (has(Kind::AllFiles)) {
       reach.emplace_back("files");
-    } else if (has("files:home") || has("files:~")) {
+    } else if (has(Kind::HomeFiles)) {
       reach.emplace_back("home");
-    } else if (std::ranges::any_of(permissions, [](std::string_view p) { return p.starts_with("files:") && !p.contains("pipewire"); })) {
+    } else if (has(Kind::Folder)) {
       reach.emplace_back("folders");
     }
-    if (talks("org.freedesktop.secrets")) {
+    if (has(Kind::Passwords)) {
       reach.emplace_back("passwords");
     }
     // Every device means the camera and the sound card; the way to play sound is also the way to record it.
-    if (has("devices:all")) {
+    if (has(Kind::Devices)) {
       reach.emplace_back("camera");
-    } else if (has("sockets:pulseaudio") || has("files:xdg-run/pipewire-0")) {
+    } else if (has(Kind::Microphone)) {
       reach.emplace_back("microphone");
+    }
+    const auto named = [](Kind kind) {
+      switch (kind) {
+      case Kind::AllFiles:
+      case Kind::HomeFiles:
+      case Kind::Folder:
+      case Kind::Passwords:
+      case Kind::Devices:
+      case Kind::Microphone:
+      // These three give nothing of the user's away.
+      case Kind::Internet:
+      case Kind::Windows:
+      case Kind::Printers:
+        return true;
+      default:
+        return false;
+      }
+    };
+    if (!std::ranges::all_of(kinds, named)) {
+      reach.emplace_back("other");
     }
     if (reach.empty()) {
       return i18n::tr("launcher.store.access.none");

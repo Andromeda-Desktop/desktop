@@ -318,6 +318,14 @@ namespace {
                == "Reaches some of your folders, the camera, the microphone");
     TEST_CHECK(reach({"files:xdg-run/pipewire-0"}) == "Reaches the microphone");
     TEST_CHECK(reach({"talk:org.freedesktop.*"}) == "Can do anything you can");
+    TEST_CHECK(reach({"full"}) == "Can do anything you can" && reach({"bus:session"}) == "Can do anything you can");
+    for (const char* word : {"sockets:ssh-auth", "system:org.freedesktop.UDisks2", "bus:system", "devices:input",
+                             "features:bluetooth", "snap", "someday:x"}) {
+      TEST_CHECK(reach({word}) == "Reaches other parts of your computer");
+    }
+    TEST_CHECK(reach({"talk:org.kde.kwalletd5"}) == "Reaches your saved passwords");
+    TEST_CHECK(reach({"talk:org.gnome.keyring", "devices:input", "sockets:x11", "sockets:cups", "network"})
+               == "Reaches your saved passwords, other parts of your computer");
     TEST_CHECK(StoreService::reasonOf("org.andromeda.Store1.Error.Failed", "network: no route") == "network");
     TEST_CHECK(StoreService::reasonOf("org.andromeda.Store1.Error.UnknownApp", "x") == "gone");
     TEST_CHECK(StoreService::reasonOf("org.freedesktop.DBus.Error.NoReply", "a: b") == "other");

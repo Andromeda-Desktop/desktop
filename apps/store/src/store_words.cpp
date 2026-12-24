@@ -1,67 +1,46 @@
 #include "store_words.h"
 
+#include "dbus/andromeda/store_reach.h"
 #include "i18n/i18n.h"
 
 #include <algorithm>
-#include <cmath>
 #include <array>
-#include <initializer_list>
+#include <cmath>
 #include <utility>
 
 namespace {
 
   std::string tr(std::string_view key) { return i18n::tr("store." + std::string(key)); }
 
-  // The folders Flatpak names by their purpose, and a key for each.
-  constexpr std::array kFolders{
-      std::pair{"xdg-documents", "documents"}, std::pair{"xdg-download", "downloads"}, std::pair{"xdg-music", "music"},
-      std::pair{"xdg-pictures", "pictures"},   std::pair{"xdg-videos", "videos"},      std::pair{"xdg-desktop", "desktop"},
-      std::pair{"xdg-public-share", "public"}, std::pair{"xdg-templates", "templates"},
-  };
-
-  // `place` is `of` or lies in it.
-  bool in(std::string_view place, std::string_view of) {
-    return place.starts_with(of) && (place.size() == of.size() || place[of.size()] == '/');
-  }
-
-  bool inAny(std::string_view place, std::initializer_list<std::string_view> of) {
-    return std::ranges::any_of(of, [place](std::string_view folder) { return in(place, folder); });
-  }
-
-  // "xdg-pictures", "xdg-music/Podcasts", "~/Games", "/mnt": a folder's name for people. Settings and caches of other
-  // programs have none: they say nothing to anyone and make long lists.
-  std::string folderName(std::string_view place) {
-    for (const auto& [word, key] : kFolders) {
-      if (place == word) {
-        return tr("folder." + std::string(key));
-      }
-      if (in(place, word)) {
-        return std::string(place.substr(place.rfind('/') + 1));
-      }
-    }
-    if (inAny(place, {"/media", "/run/media", "/mnt"})) {
+  std::string folderName(const store_reach::Reach& reach) {
+    using store_reach::Folder;
+    switch (reach.folder) {
+    case Folder::Named:
+      break;
+    case Folder::Documents:
+      return tr("folder.documents");
+    case Folder::Downloads:
+      return tr("folder.downloads");
+    case Folder::Music:
+      return tr("folder.music");
+    case Folder::Pictures:
+      return tr("folder.pictures");
+    case Folder::Videos:
+      return tr("folder.videos");
+    case Folder::Desktop:
+      return tr("folder.desktop");
+    case Folder::Public:
+      return tr("folder.public");
+    case Folder::Templates:
+      return tr("folder.templates");
+    case Folder::Drives:
       return tr("folder.drives");
-    }
-    if (in(place, "xdg-run/gvfs") || in(place, "xdg-run/gvfsd")) {
+    case Folder::Network:
       return tr("folder.network");
-    }
-    if (inAny(place, {"host-os", "host-etc", "host-root", "/etc", "/usr", "/opt", "/var", "/run", "/tmp", "/sys", "/proc", "/dev"})) {
+    case Folder::System:
       return tr("folder.system");
     }
-    if (place.starts_with("~/.") || place.starts_with("home/.") || place.starts_with("xdg-")) {
-      return {};
-    }
-    return std::string(place.starts_with("home/") ? place.substr(5) : place);
-  }
-
-  // `word` allows the service `name` of a bus, by its name or by a pattern like "org.freedesktop.*".
-  bool covers(std::string_view word, std::string_view name) {
-    return word == name || (word.ends_with(".*") && name.starts_with(word.substr(0, word.size() - 1)));
-  }
-
-  // `word` names a service of the family `of` ("org.kde.kwalletd6" of "org.kde.kwalletd"), or allows them all.
-  bool reaches(std::string_view word, std::initializer_list<std::string_view> of) {
-    return std::ranges::any_of(of, [word](std::string_view name) { return word.starts_with(name) || covers(word, name); });
+    return std::string(reach.name);
   }
 
 } // namespace
@@ -93,84 +72,71 @@ namespace store_words {
     Access printers{.glyph = "printer", .label = tr("access.printers")};
 
     std::vector<std::string> names;
-    const auto folder = [&](const std::string& name) -> Access& {
-      if (!std::ranges::contains(names, name)) {
-        folders.label += (names.empty() ? "" : ", ") + name;
-        names.push_back(name);
-      }
-      return folders;
-    };
-    const auto files = [&](std::string_view place, bool readOnly) -> Access& {
-      if (place == "host") {
-        everything.label = tr(readOnly ? "access.files-all-read" : "access.files-all");
-        return everything;
-      }
-      if (place == "home" || place == "~") {
-        home.label = tr(readOnly ? "access.files-home-read" : "access.files-home");
-        return home;
-      }
-      // PipeWire itself records what it plays, and every microphone.
-      if (in(place, "xdg-run/pipewire-0") || in(place, "xdg-run/pulse")) {
-        return microphone;
-      }
-      if (inAny(place, {"xdg-run/keyring", "xdg-data/keyrings", "~/.local/share/keyrings"})) {
-        return passwords;
-      }
-      if (inAny(place, {"~/.ssh", "~/.gnupg", "xdg-run/gnupg", "xdg-run/gcr"})) {
-        return keys;
-      }
-      // Who writes here decides what runs outside: containers, services, and what the sandbox itself allows.
-      if (inAny(place, {"xdg-run/docker.sock", "xdg-run/podman", "/run/docker.sock", "/var/run/docker.sock", "xdg-run/systemd"}) ||
-          (!readOnly && inAny(place, {"xdg-data/flatpak", "~/.local/share/flatpak", "xdg-config/autostart", "~/.config/autostart",
-                                      "xdg-config/systemd", "~/.config/systemd", "~/.bashrc", "~/.profile", "~/.zshrc"})) ||
-          (!readOnly && (place == "xdg-data" || place == "xdg-config" || place == "~/.local" || place == "~/.config" ||
-                         place == "~/.local/share"))) {
+    const auto row = [&](const store_reach::Reach& reach) -> Access& {
+      using store_reach::Kind;
+      switch (reach.kind) {
+      case Kind::Full:
+        return full;
+      case Kind::Snap:
+        return snap;
+      case Kind::Outside:
         return outside;
+      case Kind::AllFiles:
+        everything.label = tr(reach.readOnly ? "access.files-all-read" : "access.files-all");
+        return everything;
+      case Kind::HomeFiles:
+        home.label = tr(reach.readOnly ? "access.files-home-read" : "access.files-home");
+        return home;
+      case Kind::Folder:
+        if (const std::string name = folderName(reach); !std::ranges::contains(names, name)) {
+          folders.label += (names.empty() ? "" : ", ") + name;
+          names.push_back(name);
+        }
+        return folders;
+      case Kind::Session:
+        return session;
+      case Kind::Passwords:
+        return passwords;
+      case Kind::Keys:
+        return keys;
+      case Kind::Devices:
+        return devices;
+      case Kind::Microphone:
+        return microphone;
+      case Kind::Bluetooth:
+        return bluetooth;
+      case Kind::Usb:
+        return usb;
+      case Kind::GameInput:
+        return input;
+      case Kind::Internet:
+        return internet;
+      case Kind::People:
+        return people;
+      case Kind::Settings:
+        return settings;
+      case Kind::OtherApps:
+        break;
+      case Kind::Windows:
+        return screen;
+      case Kind::System:
+        return computer;
+      case Kind::Machines:
+        return machines;
+      case Kind::Printers:
+        return printers;
       }
-      if (const std::string name = folderName(place); !name.empty()) {
-        return folder(name);
-      }
-      return in(place, "xdg-run") && !in(place, "xdg-run/dconf") ? others : settings;
-    };
-    const auto device = [&](std::string_view name) -> Access& {
-      return name == "input" ? input : name == "usb" ? usb : name == "kvm" ? machines : name == "shm" ? others : devices;
-    };
-    const auto socket = [&](std::string_view name) -> Access& {
-      return name == "pulseaudio" ? microphone : name == "x11" ? screen : name == "cups" ? printers : keys;
-    };
-    const auto service = [&](std::string_view name) -> Access& {
-      return reaches(name, {"org.freedesktop.Flatpak", "org.freedesktop.systemd1", "org.freedesktop.impl.portal", "org.andromeda."})
-          ? outside
-          : reaches(name, {"org.freedesktop.secrets", "org.kde.kwalletd", "org.gnome.keyring"}) ? passwords
-          : reaches(name, {"org.gnome.evolution.dataserver", "org.gnome.OnlineAccounts", "org.freedesktop.Akonadi"}) ? people
-          : reaches(name, {"ca.desrt.dconf"}) ? settings
-          : reaches(name, {"org.gtk.vfs"}) ? folder(tr("folder.network"))
-                                           : others;
+      return others;
     };
     for (const std::string& permission : permissions) {
-      const bool readOnly = permission.ends_with(":ro");
-      const std::string word = readOnly ? permission.substr(0, permission.size() - 3) : permission;
-      const std::size_t colon = word.find(':');
-      const std::string_view kind = std::string_view(word).substr(0, colon);
-      const std::string_view rest = colon != std::string::npos ? std::string_view(word).substr(colon + 1) : std::string_view();
-      Access& row = kind == "files"   ? files(rest, readOnly)
-          : kind == "full"            ? full
-          : kind == "snap"            ? snap
-          : kind == "network"         ? internet
-          : kind == "devices"         ? device(rest)
-          : kind == "sockets"         ? socket(rest)
-          : kind == "features"        ? bluetooth
-          : kind == "bus"             ? (rest == "session" ? session : computer)
-          : kind == "system"          ? (reaches(rest, {"org.bluez"}) ? bluetooth : computer)
-          : kind == "talk"            ? service(rest)
-                                      : others; // a word this window does not know yet still shows
-      row.words.push_back(word);
+      const store_reach::Reach reach = store_reach::classify(permission);
+      row(reach).words.emplace_back(reach.word);
     }
     std::vector<Access> rows;
-    for (Access* row : {&full, &snap, &outside, &everything, &home, &session, &passwords, &keys, &folders, &devices, &microphone, &bluetooth,
-                        &usb, &input, &internet, &people, &settings, &others, &screen, &computer, &machines, &printers}) {
-      if (!row->words.empty()) {
-        rows.push_back(std::move(*row));
+    for (Access* each : {&full, &snap, &outside, &everything, &home, &session, &passwords, &keys, &folders, &devices, &microphone, &bluetooth,
+                         &usb, &input, &internet, &people, &settings, &others, &screen, &computer, &machines, &printers}) {
+      if (!each->words.empty()) {
+        rows.push_back(std::move(*each));
       }
     }
     return rows;
@@ -292,7 +258,7 @@ namespace store_words {
 
   std::string failure(std::string_view reason, std::string_view source) {
     constexpr std::array kKnown{"network", "timeout", "space",        "signature", "denied", "gone",
-                                "old",     "busy",    "update-first", "conflict",  "needed"};
+                                "old",     "busy",    "update-first", "conflict",  "needed", "permissions"};
     // These sentences name Flathub.
     constexpr std::array kFlathub{"network", "timeout", "signature", "gone"};
     const bool elsewhere = !source.empty() && source != "flathub" && std::ranges::contains(kFlathub, reason);

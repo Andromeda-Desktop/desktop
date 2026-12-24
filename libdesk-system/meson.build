@@ -60,6 +60,7 @@ _sources = files(
   'src/dbus/andromeda/system_health_service.cpp',
   'src/dbus/andromeda/session_outdated.cpp',
   'src/dbus/andromeda/software_update_service.cpp',
+  'src/dbus/andromeda/store_reach.cpp',
   'src/dbus/andromeda/store_service.cpp',
   'src/dbus/mpris/mpris_service.cpp',
   'src/dbus/link/link_lock_client.cpp',
