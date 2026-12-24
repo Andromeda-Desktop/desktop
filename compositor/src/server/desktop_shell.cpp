@@ -7,6 +7,7 @@
 #include "input/text_input.h"
 #include "output/output.h"
 #include "overview/overview.h"
+#include "protocols/action_trail.h"
 #include "server/global_shortcut_service.h"
 #include "server/server.h"
 #include "view/view.h"
@@ -16,6 +17,7 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <string>
 #include <utility>
 #include <wayland-server-protocol.h>
@@ -146,10 +148,20 @@ namespace andromeda {
       }
     }
     const std::string line(command);
+    const std::string name = trail::commandName(command);
+    const bool logged = m_actionRepeats.pass(name, trail::kHeldKey);
     for (wl_resource* resource : m_resources) {
+      // The shell logs the same id with what it does.
+      std::uint32_t id = 0;
       if (source != KeybindSource::Program
           && wl_resource_get_version(resource) >= DSK_SHELL_V1_USER_ACTION_SINCE_VERSION) {
-        dsk_shell_v1_send_user_action(resource, line.c_str(), m_grants.issue(resource, monotonicMs()));
+        id = m_grants.issue(resource, monotonicMs());
+      }
+      if (logged) {
+        kLog.info("to the shell: {}{}", name, id != 0 ? std::format(" id={}", id) : "");
+      }
+      if (id != 0) {
+        dsk_shell_v1_send_user_action(resource, line.c_str(), id);
       } else {
         dsk_shell_v1_send_action(resource, line.c_str());
       }
@@ -299,7 +311,7 @@ namespace andromeda {
     }
     Keyboard* keyboard = self->m_server.syntheticKeyboard();
     if (keyboard == nullptr) {
-      kLog.debug("key {:#x} dropped: no keyboard", keysym);
+      kLog.debug("key dropped: no keyboard");
       return;
     }
     if (state == WL_KEYBOARD_KEY_STATE_RELEASED) {
@@ -316,7 +328,7 @@ namespace andromeda {
     if (const std::optional<uint32_t> keycode = keyboard->injectKeysym(keysym, state, false)) {
       self->m_pressedKeys[keysym] = *keycode;
     } else {
-      kLog.debug("key {:#x} dropped: no key for it or the keyboard is captured", keysym);
+      kLog.debug("key dropped: no key for it or the keyboard is captured");
     }
   }
 
@@ -366,7 +378,7 @@ namespace andromeda {
       const std::optional<uint32_t> keycode =
           sym == XKB_KEY_NoSymbol ? std::nullopt : keyboard->injectKeysym(sym, WL_KEYBOARD_KEY_STATE_PRESSED, true);
       if (!keycode) {
-        kLog.debug("insert_text dropped U+{:04X}: not in the keymap", static_cast<uint32_t>(codepoint));
+        kLog.debug("insert_text dropped a character: not in the keymap");
         continue;
       }
       keyboard->injectKeycode(*keycode, WL_KEYBOARD_KEY_STATE_RELEASED);

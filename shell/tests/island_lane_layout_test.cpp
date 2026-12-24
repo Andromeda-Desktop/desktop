@@ -51,10 +51,10 @@ namespace {
     for (const bool right : {false, true}) {
       const island_lane::Box pill{92.0F, 20.0F, 30.0F, 40.0F};
       const auto card = island_lane::card(pill, 180.0F, 60.0F, 80.0F, right);
-      TEST_CHECK(island_lane::hoverBridge(pill, pill, right).w == 0.0F);
+      TEST_CHECK(island_lane::hoverBridge(pill, pill, right ? island_lane::Opens::Left : island_lane::Opens::Right).w == 0.0F);
       const float x = right ? pill.x - 60.0F - 3.0F : pill.x + pill.w + 3.0F;
       const island_lane::Box moving{x, 32.0F, 60.0F, 12.0F};
-      const auto partial = island_lane::hoverBridge(pill, moving, right);
+      const auto partial = island_lane::hoverBridge(pill, moving, right ? island_lane::Opens::Left : island_lane::Opens::Right);
       TEST_CHECK(partial.w == 3.0F && partial.y == 32.0F && partial.h == 12.0F);
       for (const float scale : {1.0F, 1.25F, 1.5F}) {
         const auto a = island_lane::inputPixels(pill, scale);
@@ -64,7 +64,23 @@ namespace {
         TEST_CHECK(right ? b.x + b.w == g.x && g.x + g.w == a.x
                          : a.x + a.w == g.x && g.x + g.w == b.x);
       }
-      TEST_CHECK(island_lane::hoverBridge(pill, card, right).w == island_lane::kCardGap);
+      TEST_CHECK(island_lane::hoverBridge(pill, card, right ? island_lane::Opens::Left : island_lane::Opens::Right).w == island_lane::kCardGap);
+    }
+  }
+
+  void testCardOpensUnderTheClockAndKeepsTheHover() {
+    // The clock pill of a bar row: 160 wide, the card 336. Nothing of the row is covered, and the way down to the card
+    // stays inside.
+    const island_lane::Box pill{100.0F, 10.0F, 160.0F, 32.0F};
+    for (const bool above : {false, true}) {
+      const auto card = island_lane::dropCard(pill, 336.0F, 64.0F, above);
+      TEST_CHECK(card.x + card.w * 0.5F == pill.x + pill.w * 0.5F);
+      TEST_CHECK(above ? card.y + card.h == pill.y - 8.0F : card.y == pill.y + pill.h + 8.0F);
+      const auto opens = above ? island_lane::Opens::Above : island_lane::Opens::Below;
+      const auto bridge = island_lane::hoverBridge(pill, card, opens);
+      TEST_CHECK(bridge.w == pill.w && bridge.h == 8.0F);
+      TEST_CHECK(above ? bridge.y + bridge.h == pill.y : bridge.y == pill.y + pill.h);
+      TEST_CHECK(island_lane::hoverBridge(pill, pill, opens).h == 0.0F);
     }
   }
 
@@ -80,23 +96,24 @@ namespace {
       const island_lane::Box pill{92.0F, 20.0F, 30.0F, 40.0F};
       const auto card = island_lane::card(pill, 180.0F, 60.0F, 80.0F, right);
       const island_lane::Box growing{right ? card.x + 50.0F : card.x, card.y, 10.0F, 20.0F};
-      const auto boxes = island_lane::inputBoxes(growing, card, pill, true, right);
+      const auto opens = right ? island_lane::Opens::Left : island_lane::Opens::Right;
+      const auto boxes = island_lane::inputBoxes(growing, card, pill, true, opens);
       TEST_CHECK(covers(boxes, card.x + card.w * 0.5F, card.y + card.h * 0.9F));
       TEST_CHECK(covers(boxes, right ? pill.x - 1.0F : pill.x + pill.w + 1.0F, pill.y + 1.0F));
-      TEST_CHECK(island_lane::inputBoxes(growing, card, pill, false, right).size() == 1);
+      TEST_CHECK(island_lane::inputBoxes(growing, card, pill, false, opens).size() == 1);
     }
     // A collapse whose spring overshoots below the resting pill keeps the pill under the pointer.
     const island_lane::Box rest{100.0F, 4.0F, 120.0F, 32.0F};
     const island_lane::Box overshoot{104.0F, 5.0F, 112.0F, 30.0F};
-    TEST_CHECK(covers(island_lane::inputBoxes(overshoot, rest, std::nullopt, false, false), 101.0F, 35.0F));
-    TEST_CHECK(island_lane::inputBoxes(rest, rest, std::nullopt, false, false).size() == 1);
+    TEST_CHECK(covers(island_lane::inputBoxes(overshoot, rest, std::nullopt, false, island_lane::Opens::Right), 101.0F, 35.0F));
+    TEST_CHECK(island_lane::inputBoxes(rest, rest, std::nullopt, false, island_lane::Opens::Right).size() == 1);
   }
 
   void testGapJoinsPillAndCard() {
     for (const bool right : {false, true}) {
       const auto pill = island_lane::pill(410.0F, 280.0F, 10.0F, 32.0F, 62.0F, right);
       const auto card = island_lane::card(pill, 280.0F, 360.0F, 136.0F, right);
-      const auto gap = island_lane::gap(pill, right);
+      const auto gap = island_lane::gap(pill, right ? island_lane::Opens::Left : island_lane::Opens::Right);
       const float pillEdge = right ? pill.x : pill.x + pill.w;
       const float cardEdge = right ? card.x + card.w : card.x;
       TEST_CHECK(std::min(gap.x, gap.x + gap.w) == std::min(pillEdge, cardEdge));
@@ -114,6 +131,7 @@ int main() {
   testCardGrowsSidewaysTopEdgesEqual();
   testGapJoinsPillAndCard();
   testHoverBridgeOnlySpansVisibleGapAndRows();
+  testCardOpensUnderTheClockAndKeepsTheHover();
   testInputCoversTheTargetWhileMoving();
   return 0;
 }

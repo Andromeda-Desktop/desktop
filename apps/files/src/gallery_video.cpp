@@ -56,7 +56,7 @@ void GalleryVideo::start(const std::filesystem::path& video, bool sound, bool so
       return;
     }
     if (reply.msg.op != preview::op::InfoReply || (reply.msg.e & kFlagVideo) == 0) {
-      kLog.warn("{}: no video stream", name);
+      kLog.warn("{}: no video stream", Private{name});
       DeferredCall::callLaterIfAlive(m_alive, [this, generation] {
         if (generation == m_generation) {
           stop();
@@ -71,29 +71,41 @@ void GalleryVideo::start(const std::filesystem::path& video, bool sound, bool so
     m_video = std::make_unique<preview::VideoView>(
         m_wayland, *m_helper,
         preview::VideoView::Callbacks{
-            .firstFrame = [name](std::uint32_t w, std::uint32_t h) { kLog.debug("gallery video {} {}x{}", name, w, h); },
-            .failed = [this, generation, video, sound, software, name](bool unsupported) {
-              kLog.warn("{}: video failed{}", name, unsupported && !software ? ", trying software frames" : "");
-              // Runs inside the helper's callback: restart or stop after it returns.
-              DeferredCall::callLaterIfAlive(m_alive, [this, generation, video, sound, software, unsupported] {
-                if (generation != m_generation) {
-                  return;
-                }
-                if (unsupported && !software) {
-                  start(video, sound, true);
-                  return;
-                }
-                stop();
-                if (m_callbacks.ended) {
-                  m_callbacks.ended();
-                }
-              });
-            },
-            .moved = [this] {
-              if (m_callbacks.redraw) {
-                m_callbacks.redraw();
-              }
-            },
+            .firstFrame =
+                [name](std::uint32_t w, std::uint32_t h) {
+                  kLog.debug("gallery video {} {}x{}", Private{name}, w, h);
+                },
+            .failed =
+                [this, generation, video, sound, software,
+                 name](bool unsupported) {
+                  kLog.warn("{}: video failed{}", Private{name},
+                            unsupported && !software
+                                ? ", trying software frames"
+                                : "");
+                  // Runs inside the helper's callback: restart or stop after it
+                  // returns.
+                  DeferredCall::callLaterIfAlive(
+                      m_alive,
+                      [this, generation, video, sound, software, unsupported] {
+                        if (generation != m_generation) {
+                          return;
+                        }
+                        if (unsupported && !software) {
+                          start(video, sound, true);
+                          return;
+                        }
+                        stop();
+                        if (m_callbacks.ended) {
+                          m_callbacks.ended();
+                        }
+                      });
+                },
+            .moved =
+                [this] {
+                  if (m_callbacks.redraw) {
+                    m_callbacks.redraw();
+                  }
+                },
         });
     m_video->setVideoSize(reply.msg.b, reply.msg.c);
     // Audio first: the helper starts on the first request, and audio decoded before OP_AUDIO is dropped.

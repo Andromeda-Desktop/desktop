@@ -158,11 +158,12 @@ namespace noctalia::config {
     dropUnmoved(m_records.back());
     if (m_records.back().changes.empty()) {
       m_records.pop_back();
+      m_lastMs = 0; // the record before it is an older change: nothing joins it
     }
     trim(nowMs);
   }
 
-  std::vector<SettingChange> ChangeJournal::undo(std::size_t index) {
+  std::vector<SettingChange> ChangeJournal::undo(std::size_t index, const Stored& stored) {
     if (index >= m_records.size()) {
       return {};
     }
@@ -188,6 +189,11 @@ namespace noctalia::config {
     std::erase_if(m_records, [](const ChangeRecord& record) { return record.changes.empty(); });
     // The next change is a new one, however soon it comes.
     m_lastMs = 0;
+    for (auto& change : taken.changes) {
+      if (auto now = stored ? stored(change.path) : std::nullopt) {
+        change.after = *std::move(now);
+      }
+    }
     std::vector<SettingChange> writes = taken.changes;
     for (auto& change : writes) {
       std::swap(change.before, change.after);
