@@ -76,8 +76,9 @@ namespace andromeda {
     // The inks the role glass on this output shares across surfaces.
     [[nodiscard]] InkGroups& inkGroups() { return m_inkGroups; }
     enum class FrameSample : std::uint8_t { Started, Busy, None };
-    // Measures the layout `box` in the last committed frame with `probe`, which fx_backdrop_probe_poll then reads. Busy:
-    // the render thread holds the GL context, ask again. None: no frame that reads as brightness.
+    // Measures the layout `box` in the last committed frame with `probe`, which fx_backdrop_probe_poll then reads.
+    // Busy: the render thread holds the GL context or the frame's buffer lacks a window there, ask again. None: no
+    // frame that reads as brightness.
     [[nodiscard]] FrameSample sampleLastFrame(fx_backdrop_probe* probe, const wlr_box& box) const;
     // Polls every backdrop sample of this output again in `ms`, or sooner when something asked for that.
     void pollBackdropsIn(int ms);
@@ -328,8 +329,9 @@ namespace andromeda {
     void pollBackdrops();
     static int onEffectFrameTimer(void* data);
     static int onDirectScanoutTimer(void* data);
-    // Finishes the stored backdrop once this output has shown no new frame for kBackdropSettleQuiet.
-    static int onBackdropSettleTimer(void* data);
+    // Once this output has shown no new frame for kSettleQuiet: finishes the stored backdrop, and takes a window that
+    // stopped changing off its own plane.
+    static int onSettleTimer(void* data);
 
     void handleFrame();
     // Commits the frame handleFrame built, once the render thread ran its GPU submits (`submitted` false when one
@@ -561,9 +563,9 @@ namespace andromeda {
     wlr_buffer* m_blackFrame = nullptr;
     wl_event_source* m_effectFrameTimer = nullptr;
     wl_event_source* m_directScanoutTimer = nullptr;
-    static constexpr std::chrono::milliseconds kBackdropSettleQuiet{2000};
-    wl_event_source* m_backdropSettleTimer = nullptr;
-    bool m_backdropSettleArmed = false;
+    static constexpr std::chrono::milliseconds kSettleQuiet{2000};
+    wl_event_source* m_settleTimer = nullptr;
+    bool m_settleArmed = false;
     std::chrono::steady_clock::time_point m_lastCommit{};
     // Login cross (output/held_frame.h): the greeter's frame until the shell's wallpaper commits (+300 ms for the bar)
     // or 3 s pass.
