@@ -951,6 +951,7 @@ _noctalia_source_paths = [
   'src/compositors/andromeda/andromeda_output_backend.cpp',
   'src/compositors/mirror_control.cpp',
   'src/compositors/output_management.cpp',
+  'src/compositors/rotation_lock.cpp',
   'src/compositors/settings_control.cpp',
   'src/compositors/shell_wayland_connection.cpp',
   'src/compositors/wayland_toplevels.cpp',

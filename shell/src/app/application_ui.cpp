@@ -831,6 +831,7 @@ void Application::initPanelManagerAndPanels() {
       .nightLight = &m_gammaService,
       .theme = &m_themeService,
       .idleInhibitor = &m_idleInhibitor,
+      .rotationLock = &m_rotationLock,
       .dependencies = &m_dependencyService,
       .platform = &m_compositorPlatform,
       .ipc = &m_ipcService,

@@ -172,8 +172,8 @@ namespace andromeda {
       // clients keep mapping input with the stale scale.
       refreshSurfaceScales();
     }
-    // A changed lid_close or enable policy takes effect now, not at the next lid event.
-    if (effects.outputState || effects.lidHold) {
+    // A changed lid_close, enable or auto_rotate policy takes effect now, not at the next lid or sensor event.
+    if (effects.outputState || effects.lidHold || effects.autoRotate) {
       scheduleLidHoldReconcile();
     }
     if (effects.tearingPolicy) {
@@ -877,6 +877,7 @@ namespace andromeda {
       }
     }
     wl_list_remove(&watch->destroy.link);
+    server->scheduleTabletUse();
     std::erase_if(server->m_pointers, [watch](const std::unique_ptr<PointerDevice>& pointer) {
       return pointer.get() == watch;
     });

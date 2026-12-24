@@ -29,6 +29,8 @@ namespace andromeda {
     void propertiesChanged();
     // Resends one output's properties after its refresh cap state changed.
     void outputPropertiesChanged(const Output& output);
+    // Saves one display property and reloads the configuration with it; the reason when it is refused.
+    std::optional<std::string> saveProperty(std::string_view target, std::string_view key, std::string_view value);
 
   private:
     // The scanner also declares a wl_interface variable of this name, so the struct needs its elaborated form.

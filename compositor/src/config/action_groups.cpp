@@ -199,6 +199,7 @@ namespace andromeda {
     case A::OutputDisable:
     case A::OutputEnable:
     case A::OutputToggle:
+    case A::RotationLockToggle:
     case A::OutputSdrWhite:
     case A::SessionQuit:
     case A::Submap:

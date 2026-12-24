@@ -103,6 +103,23 @@ namespace andromeda {
               "lid_close", &O::lidClose,
               {{.name = "disable", .value = LidClose::Disable}, {.name = "keep", .value = LidClose::Keep}}
           ),
+          registry::choice(
+              "auto_rotate", &O::autoRotate,
+              {{.name = "tablet", .value = AutoRotate::Tablet},
+               {.name = "always", .value = AutoRotate::Always},
+               {.name = "never", .value = AutoRotate::Never}}
+          ),
+          registry::choice(
+              "rotation_lock", &O::rotationLock,
+              {{.name = "normal", .value = 0},
+               {.name = "90", .value = 1},
+               {.name = "180", .value = 2},
+               {.name = "270", .value = 3},
+               {.name = "flipped", .value = 4},
+               {.name = "flipped-90", .value = 5},
+               {.name = "flipped-180", .value = 6},
+               {.name = "flipped-270", .value = 7}}
+          ),
           custom<O>(
               "workspaces", KeyDescription("int_or_string_array").withValues({"dynamic"}).withRange(1, kMaxWorkspaces),
               [](const toml::node& node, const std::string& path, O& target, registry::ReadContext&) {

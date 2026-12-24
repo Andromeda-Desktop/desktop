@@ -51,6 +51,8 @@ Andromeda first uses the first remaining enabled output in its internal output o
 | `cyclic_workspaces`                        | bool                              | `false`      | Wrap a workspace step around the ends of the inventory.                                         |
 | `workspace_axis`                           | string                            | `"vertical"` | Workspace arrangement axis.                                                                     |
 | `lid_close`                                | string                            | `"keep"`     | Built-in panels: `"disable"` takes the panel off the desktop while the lid is closed, `"keep"` leaves it on. |
+| `auto_rotate`                              | string                            | `"tablet"`   | Built-in panels: turn with the computer while it is used as a `"tablet"`, `"always"` or `"never"`. |
+| `rotation_lock`                            | string                            | unset        | Built-in panels: hold a panel that would turn by itself at this `transform`.                    |
 | `layout.scrolling.default_extent_fraction` | float                             | inherited    | Initial scrolling-column extent on this output, 0.1 to 4.0.                                     |
 | `screen_effect`                            | string                            | inherited    | Replace `effects.screen` with a screen preset or pool, or `"off"` to disable it on this output. |
 
@@ -116,6 +118,24 @@ Omit `position` to place outputs automatically from left to right. Explicitly po
 ### Transform values
 
 Accepted values are `normal`, `90`, `180`, `270`, `flipped`, `flipped-90`, `flipped-180`, and `flipped-270`.
+
+### Turn with the computer
+
+A built-in panel (`eDP`, `LVDS` or `DSI`) of a computer with an orientation sensor turns so that the picture stays upright. Touch and a pen on that panel turn with it, and displays placed right of or below it stay next to it. On a computer without such a sensor nothing changes.
+
+`auto_rotate` accepts:
+
+| Value      | Behavior                                                                                                              |
+| ---------- | --------------------------------------------------------------------------------------------------------------------- |
+| `"tablet"` | Turn while the computer is used as a tablet: folded back, or, without a switch that reports it, a touchscreen with no mouse or touchpad. |
+| `"always"` | Turn in laptop use too.                                                                                               |
+| `"never"`  | Keep the transform set for the panel.                                                                                 |
+
+A turn is not saved: back in laptop use the panel shows the transform you set. A transform you apply by hand while it is turned holds until the computer turns again.
+
+`rotation-lock-toggle` holds the panel as it is and lets it turn again. The bundled configuration binds it to the rotation lock key (`XF86RotationLockToggle`) that some of these computers have. The lock is saved as `rotation_lock`.
+
+The sensor is read only while the panel can turn and is lit. With two built-in panels on the desktop neither turns, because nothing says which one the sensor belongs to.
 
 ### Direct scanout
 

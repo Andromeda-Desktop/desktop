@@ -77,6 +77,7 @@ namespace andromeda {
     bool lidHold = false;
     // Loads a profile and redraws; the output state stays.
     bool colorProfile = false;
+    bool autoRotate = false;
     // Per-frame async presentation policy. This is separate from outputState
     // so a policy reload does not reapply modes, HDR, VRR, focus, or scale.
     bool tearingPolicy = false;
@@ -101,6 +102,7 @@ namespace andromeda {
       return outputState
           || lidHold
           || colorProfile
+          || autoRotate
           || tearingPolicy
           || directScanoutPolicy
           || workspaceInventory

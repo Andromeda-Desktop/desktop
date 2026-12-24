@@ -74,6 +74,7 @@ struct ControlCenterServices {
   GammaService* nightLight = nullptr;
   noctalia::theme::ThemeService* theme = nullptr;
   IdleInhibitor* idleInhibitor = nullptr;
+  RotationLock* rotationLock = nullptr;
   DependencyService* dependencies = nullptr;
   CompositorPlatform* platform = nullptr;
   IpcService* ipc = nullptr;
@@ -102,6 +103,7 @@ struct ControlCenterServices {
         .theme = theme,
         .notifications = notifications,
         .idleInhibitor = idleInhibitor,
+        .rotationLock = rotationLock,
         .audio = audio,
         .powerProfiles = powerProfiles,
         .mpris = mpris,

@@ -16,6 +16,7 @@ class LinkService;
 class NotificationManager;
 class PipeWireService;
 class PowerProfilesService;
+class RotationLock;
 class WeatherService;
 class HttpClient;
 class ClipboardService;
@@ -37,6 +38,7 @@ struct ShortcutServices {
   noctalia::theme::ThemeService* theme = nullptr;
   NotificationManager* notifications = nullptr;
   IdleInhibitor* idleInhibitor = nullptr;
+  RotationLock* rotationLock = nullptr;
   PipeWireService* audio = nullptr;
   PowerProfilesService* powerProfiles = nullptr;
   MprisService* mpris = nullptr;

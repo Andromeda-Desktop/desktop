@@ -181,6 +181,17 @@ namespace andromeda {
     // Powered off now, by DPMS, the lid or sleep.
     [[nodiscard]] bool dpmsOff() const { return m_dpmsOff || m_lidDark || m_sleepDark; }
     [[nodiscard]] bool lidDark() const { return m_lidDark; }
+    // The transform the display's user set. While the panel is turned with the computer (output/auto_rotate.h) the
+    // output shows another one, which is never saved.
+    [[nodiscard]] wl_output_transform chosenTransform() const {
+      return m_turn ? m_chosenTransform : m_output->transform;
+    }
+    [[nodiscard]] bool turned() const { return m_turn.has_value(); }
+    // Records a committed turn away from `chosen`, or its end (nullopt).
+    void setTurn(std::optional<wl_output_transform> turn, wl_output_transform chosen);
+    // How far a turned panel beside it moved this output from the place its user gave it.
+    [[nodiscard]] std::array<int, 2> turnShift() const { return m_turnShift; }
+    void setTurnShift(std::array<int, 2> shift) { m_turnShift = shift; }
     [[nodiscard]] bool configuredEnabled() const;
     [[nodiscard]] bool desktopEnabled() const { return m_desktopEnabled; }
     // A configured-state run is queued or waits for its render-thread submit.
@@ -559,6 +570,9 @@ namespace andromeda {
     uint64_t m_lastPresentSeq = 0;
     uint64_t m_lastPresentHandledNs = 0;
     bool m_appliedConfiguredScale = false;
+    std::optional<wl_output_transform> m_turn;
+    wl_output_transform m_chosenTransform = WL_OUTPUT_TRANSFORM_NORMAL;
+    std::array<int, 2> m_turnShift{};
     wl_event_source* m_frameRetryTimer = nullptr;
     bool m_frameRetryArmed = false;
     wl_event_source* m_backdropTimer = nullptr;

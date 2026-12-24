@@ -55,6 +55,14 @@ test = "tests/e2e/output_apply.cpp"
 build = "compositor"
 
 [[feature]]
+name = "output: turn the screen with the computer"
+keywords = ["rotate", "rotation", "auto rotate", "rotation lock", "orientation", "accelerometer", "tablet mode", "2-in-1", "convertible"]
+module = "compositor"
+entry = ["compositor/src/output/auto_rotate.cpp", "compositor/src/input/orientation_watch.cpp", "compositor/src/server/server_events_outputs.cpp", "system/crates/andromeda-system/src/orientation.rs", "shell/src/compositors/rotation_lock.cpp"]
+test = "compositor/tests/harness/checks/output/auto_rotate.sh"
+build = "compositor"
+
+[[feature]]
 name = "output: DRM backend policy"
 keywords = ["drm policy", "backend", "kms", "scanout policy"]
 module = "compositor"

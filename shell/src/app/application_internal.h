@@ -83,6 +83,16 @@ inline OsdContent caffeineOsdContent(bool enabled) {
   };
 }
 
+inline OsdContent rotationLockOsdContent(bool locked) {
+  return OsdContent{
+      .kind = OsdKind::RotationLock,
+      .icon = "rotate-rectangle",
+      .value = i18n::tr(locked ? "osd.rotation-lock.on" : "osd.rotation-lock.off"),
+      .showProgress = false,
+      .inactive = !locked,
+  };
+}
+
 inline OsdContent nightLightOsdContent(const GammaService& service) {
   std::string icon;
   std::string value;

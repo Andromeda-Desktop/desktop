@@ -10,6 +10,7 @@ using andromeda::ConfigEffects;
 using andromeda::ContentType;
 using andromeda::Keybind;
 using andromeda::LayerRule;
+using andromeda::AutoRotate;
 using andromeda::LidClose;
 using andromeda::ModifierKey;
 using andromeda::OutputRule;
@@ -488,6 +489,23 @@ ANDROMEDA_TEST(colorProfileOnlyLoadsTheProfile) {
   CHECK(!effects.outputState);
   CHECK(ConfigEffects::between(after, before).colorProfile);
   CHECK(!ConfigEffects::between(after, after).colorProfile);
+}
+
+ANDROMEDA_TEST(autoRotateAndItsLockOnlyReconcileTheTurn) {
+  Config before;
+  OutputRule panel;
+  panel.name = "eDP-1";
+  before.outputs.push_back(panel);
+  Config after = before;
+  after.outputs.front().autoRotate = AutoRotate::Always;
+  CHECK(ConfigEffects::between(before, after).autoRotate);
+  CHECK(!ConfigEffects::between(before, after).outputState);
+
+  after = before;
+  after.outputs.front().rotationLock = 1;
+  CHECK(ConfigEffects::between(before, after).autoRotate);
+  CHECK(!ConfigEffects::between(before, after).outputState);
+  CHECK(!ConfigEffects::between(before, before).autoRotate);
 }
 
 ANDROMEDA_TEST(layoutGapDoesNotReapplyOutputState) {

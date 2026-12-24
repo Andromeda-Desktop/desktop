@@ -1,4 +1,5 @@
 // Control center toggle tiles show their service's state; a click on an enabled tile changes that service.
+#include "compositors/rotation_lock.h"
 #include "core/timer_manager.h"
 #include "i18n/i18n_service.h"
 #include "idle/idle_inhibitor.h"
@@ -143,6 +144,44 @@ int main() {
       "lid_keep_awake", ShortcutServices{.idleInhibitor = &inhibitor}, [&inhibitor] { return inhibitor.lidKeepAwake(); },
       [&inhibitor](bool on) { inhibitor.setLidKeepAwake(on); }
   );
+
+  // The rotation lock follows what the compositor reports for the screen that turns, and asks it to change.
+  {
+    std::string panel = "eDP-1";
+    std::string mode = "tablet";
+    std::string held;
+    RotationLock lock;
+    TEST_CHECK(!lock.available());
+    lock.setOutputs({
+        .connectorWith = [&panel](std::string_view key) { return key == "rotation" ? panel : std::string(); },
+        .property = [&mode, &held](const std::string& connector, std::string_view key) -> std::string {
+          TEST_CHECK(connector == "eDP-1");
+          return key == "auto_rotate" ? mode : key == "rotation_lock" ? held : "";
+        },
+        .setProperty = [&held](const std::string& connector, const std::string& key, const std::string& value) {
+          TEST_CHECK(connector == "eDP-1" && key == "rotation_lock");
+          held = value == "current" ? "90" : value;
+        },
+    });
+    std::vector<bool> shown;
+    lock.setChangeCallback([&shown](bool locked) { shown.push_back(locked); });
+    checkToggleTile(
+        "rotation_lock", ShortcutServices{.rotationLock = &lock}, [&held] { return !held.empty(); },
+        [&held](bool on) { held = on ? "90" : ""; }
+    );
+    // The lock found at start is not news; a later change is, once.
+    TEST_CHECK(lock.refresh() && lock.available() && lock.locked() && shown.empty());
+    held.clear();
+    TEST_CHECK(lock.refresh() && !lock.refresh() && shown == std::vector{false});
+    // Never turning, or no sensor: no control.
+    mode = "never";
+    TEST_CHECK(lock.refresh() && !lock.available() && shown.size() == 1);
+    mode = "tablet";
+    panel.clear();
+    TEST_CHECK(!lock.available());
+    TEST_CHECK(!ShortcutRegistry::create("rotation_lock", ShortcutServices{.rotationLock = &lock})->enabled());
+    TEST_CHECK(!ShortcutRegistry::create("rotation_lock", ShortcutServices{})->enabled());
+  }
 
   // Caffeine with an end: the label says when, a plain switch drops the end, and it turns itself off.
   {

@@ -20,6 +20,7 @@
 #include "lock/session_lock.h"
 #include "output/display_store.h"
 #include "output/identity.h"
+#include "output/auto_rotate.h"
 #include "output/lid_hold.h"
 #include "output/mirror.h"
 #include "output/output.h"
@@ -47,6 +48,7 @@
 #include <array>
 #include <chrono>
 #include <fstream>
+#include <linux/input.h>
 #include <memory>
 #include <optional>
 #include <span>
@@ -369,6 +371,18 @@ namespace andromeda {
         }
       }
       return ambiguous ? nullptr : builtin;
+    }
+
+    // libinput gives a calibration matrix only to a tablet one draws on directly; a display tablet plugged in over USB
+    // is another screen.
+    bool penOnPanel(wlr_input_device& device) {
+      if (wlr_input_device_is_libinput(&device) == 0) {
+        return false;
+      }
+      libinput_device* handle = wlr_libinput_get_device_handle(&device);
+      return handle != nullptr
+          && libinput_device_config_calibration_has_matrix(handle) != 0
+          && libinput_device_get_id_bustype(handle) != BUS_USB;
     }
   } // namespace
 
@@ -860,6 +874,7 @@ namespace andromeda {
     applyPointerConfig(device);
     m_cursor->attachInputDevice(device);
     m_pointers.push_back(std::move(pointer));
+    scheduleTabletUse();
   }
 
   void Server::addTouch(wlr_input_device* device) {
@@ -872,6 +887,7 @@ namespace andromeda {
     applyTouchConfig(*touch);
     m_touchDevices.push_back(std::move(touch));
     remapTouches();
+    scheduleTabletUse();
     kLog.info("input: added touch device '{}'", deviceName(device));
   }
 
@@ -883,6 +899,7 @@ namespace andromeda {
     std::erase_if(server->m_touchDevices, [watch](const std::unique_ptr<TouchDevice>& entry) {
       return entry.get() == watch;
     });
+    server->scheduleTabletUse();
     server->updateSeatCapabilities();
   }
 
@@ -897,6 +914,12 @@ namespace andromeda {
         // to confirm it. Its queued initial ON event, when present, is handled
         // before the event loop reaches the reconciliation idle callback.
         entry->lidSource = m_lidState.addSource(LidState::Open);
+      }
+      // Off until its queued initial event says otherwise, as for the lid.
+      if (libinput_device* handle = wlr_libinput_get_device_handle(device);
+          handle != nullptr && libinput_device_switch_has_switch(handle, LIBINPUT_SWITCH_TABLET_MODE) == 1) {
+        entry->tabletMode = false;
+        scheduleTabletUse();
       }
     }
     entry->destroy.notify = onSwitchDestroy;
@@ -923,12 +946,18 @@ namespace andromeda {
     std::erase_if(server->m_switchDevices, [watch](const std::unique_ptr<SwitchDevice>& entry) {
       return entry.get() == watch;
     });
+    server->scheduleTabletUse();
   }
 
   void Server::onSwitchToggle(wl_listener* listener, void* data) {
     SwitchDevice* watch;
     watch = wl_container_of(listener, watch, toggle);
     const auto* event = static_cast<wlr_switch_toggle_event*>(data);
+    if (event->switch_type == WLR_SWITCH_TYPE_TABLET_MODE) {
+      watch->tabletMode = event->switch_state == WLR_SWITCH_STATE_ON;
+      watch->server->scheduleTabletUse();
+      return;
+    }
     if (event->switch_type != WLR_SWITCH_TYPE_LID) {
       return;
     }
@@ -1032,6 +1061,16 @@ namespace andromeda {
     if (const auto source = std::exchange(m_testLidSource, std::nullopt)) {
       lidSourceRemoved(*source, /*suspended=*/true);
     }
+  }
+
+  void Server::setTabletForTest(bool tablet) {
+    m_testTablet = tablet;
+    onTabletUseTimer(this);
+  }
+
+  void Server::setPanelEdgeForTest(PanelEdgeUp edge) {
+    m_testPanelEdge = edge;
+    scheduleLidHoldReconcile();
   }
 
   void Server::setLidForTest(LidState state) {
@@ -1201,6 +1240,12 @@ namespace andromeda {
       if (wlr_box_empty(&region) && output == nullptr && !cfg.mapToOutput.empty()) {
         if (Output* out = outputFromName(cfg.mapToOutput)) {
           output = out->wlr();
+        }
+      }
+      // A pen on the laptop's own panel follows that panel, so it turns with it.
+      if (wlr_box_empty(&region) && output == nullptr && cfg.mapToOutput.empty() && penOnPanel(*tablet->device)) {
+        if (Output* panel = defaultTouchOutput(outputs(), nullptr); panel != nullptr && panel->onDesktop()) {
+          output = panel->wlr();
         }
       }
       wlr_cursor_map_input_to_region(m_cursor->wlr(), tablet->device, &region);

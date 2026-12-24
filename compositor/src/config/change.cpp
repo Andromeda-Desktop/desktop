@@ -66,6 +66,13 @@ namespace andromeda {
       return (before != nullptr ? *before : defaults).colorProfile == (after != nullptr ? *after : defaults).colorProfile;
     }
 
+    bool sameOutputAutoRotate(const OutputRule* before, const OutputRule* after) {
+      static const OutputRule defaults;
+      const OutputRule& lhs = before != nullptr ? *before : defaults;
+      const OutputRule& rhs = after != nullptr ? *after : defaults;
+      return lhs.autoRotate == rhs.autoRotate && lhs.rotationLock == rhs.rotationLock;
+    }
+
     bool sameOutputTearingPolicy(const OutputRule* before, const OutputRule* after) {
       static const OutputRule defaults;
       const OutputRule& lhs = before != nullptr ? *before : defaults;
@@ -286,6 +293,7 @@ namespace andromeda {
         .outputState = outputState,
         .lidHold = outputNamesChanged || outputProjectionChanged(before, after, sameOutputLidClose),
         .colorProfile = outputNamesChanged || outputProjectionChanged(before, after, sameOutputColorProfile),
+        .autoRotate = outputNamesChanged || outputProjectionChanged(before, after, sameOutputAutoRotate),
         .tearingPolicy = tearingPolicy,
         .directScanoutPolicy = directScanoutPolicy,
         .workspaceInventory = workspaceInventory,
@@ -320,6 +328,7 @@ namespace andromeda {
         .outputState = true,
         .lidHold = true,
         .colorProfile = true,
+        .autoRotate = true,
         .tearingPolicy = true,
         .directScanoutPolicy = true,
         .workspaceInventory = true,
@@ -440,6 +449,7 @@ namespace andromeda {
     add(outputState, "output state");
     add(lidHold, "lid hold");
     add(colorProfile, "color profile");
+    add(autoRotate, "auto rotation");
     add(tearingPolicy, "tearing policy");
     add(directScanoutPolicy, "direct scanout policy");
     add(workspaceInventory, "workspace inventory");
