@@ -391,7 +391,6 @@ std::unique_ptr<Node> TimePages::month(
   auto scroll = ui::scrollView(
       {.state = &m_monthScroll,
        .contentScale = s,
-       .scrollbarAutoHide = true,
        .viewportPaddingH = 0.0F,
        .viewportPaddingV = 0.0F,
        .flexGrow = 1.0F}
