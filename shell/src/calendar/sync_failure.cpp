@@ -1,5 +1,6 @@
 #include "calendar/sync_failure.h"
 
+#include "calendar/google_oauth.h"
 #include "net/http_client.h"
 
 namespace calendar {
@@ -26,7 +27,8 @@ namespace calendar {
 
   std::string_view syncFailureMessageKey(SyncFailure failure, bool google) {
     if (google && (failure == SyncFailure::Authentication || failure == SyncFailure::Credentials)) {
-      return "calendar.sync.failure.google-authorization";
+      return kGoogleSignInOffered ? "calendar.sync.failure.google-authorization"
+                                  : "calendar.sync.failure.google-unavailable";
     }
     switch (failure) {
     case SyncFailure::None:

@@ -59,7 +59,11 @@ public:
   // A flat pane: one fill, no edge, no shadow (the workspace capsule). Takes effect at attach() or restyle().
   void setFlat(std::optional<ColorSpec> fill) { m_flatFill = std::move(fill); }
 
-  // For a pane that outlives a scale, theme or setFlat change.
+  // A clear pane on a glass surface: light along its top and, fainter, its bottom edge, and no shadow, which would show
+  // through it. Takes effect at attach() or restyle().
+  void setGlass(bool glass) { m_glass = glass; }
+
+  // For a pane that outlives a scale, theme, setFlat or setGlass change.
   void restyle(float scale) {
     m_scale = scale;
     applyStyle();
@@ -213,6 +217,8 @@ private:
     if (m_flatFill.has_value()) {
       m_lens->setFill(*m_flatFill);
       m_lens->setBorder(clearColorSpec(), 0.0F);
+    } else if (m_glass) {
+      m_glassHeight = 0.0F;
     } else {
       m_lens->setBorder(colorSpecFromRole(ColorRole::LensEdge), 0.5F * m_scale);
       m_lens->setFill(colorSpecFromRole(ColorRole::Lens));
@@ -220,6 +226,33 @@ private:
     m_shadow->setFill(colorSpecFromRole(
         ColorRole::Shadow, isResolvedLightTheme() ? Tokens::elevationE1.keyLight : Tokens::elevationE1.keyDark
     ));
+  }
+
+  // The edge light is a gradient over the pane's height, so it thins out where a round end turns away from it.
+  void lightEdges(float height) {
+    if (height == m_glassHeight || height <= 0.0F) {
+      return;
+    }
+    m_glassHeight = height;
+    const Color fill = resolveColorSpec(colorSpecFromRole(ColorRole::Lens), m_lens);
+    const Color light = resolveColorSpec(colorSpecFromRole(ColorRole::LensEdge), m_lens);
+    const auto lit = [&](float amount) {
+      const float over = light.a * amount;
+      const float alpha = over + fill.a * (1.0F - over);
+      const auto mix = [&](float top, float under) {
+        return alpha > 0.0F ? (top * over + under * fill.a * (1.0F - over)) / alpha : 0.0F;
+      };
+      return rgba(mix(light.r, fill.r), mix(light.g, fill.g), mix(light.b, fill.b), alpha);
+    };
+    const float line = std::min(0.5F, 1.5F * m_scale / height);
+    m_lens->setStyle(RoundedRectStyle{
+        .fill = fill,
+        .fillMode = FillMode::LinearGradient,
+        .gradientDirection = GradientDirection::Vertical,
+        .gradientStops = {GradientStop{0.0F, lit(1.0F)}, GradientStop{line, fill}, GradientStop{1.0F - line, fill},
+                          GradientStop{1.0F, lit(0.5F)}},
+        .radius = m_radius,
+    });
   }
 
   void cancel() {
@@ -258,10 +291,13 @@ private:
     const float y = m_vertical ? m_start : m_cross;
     const float r = std::min(m_radius, std::min(w, h) * 0.5F);
     m_lens->setVisible(true);
+    if (m_glass && !m_flatFill.has_value()) {
+      lightEdges(h);
+    }
     m_lens->setRadius(r);
     m_lens->setPosition(x, y);
     m_lens->setFrameSize(w, h);
-    m_shadow->setVisible(!m_flatFill.has_value());
+    m_shadow->setVisible(!m_glass && !m_flatFill.has_value());
     m_shadow->setRadius(r);
     m_shadow->setPosition(x, y + Tokens::elevationE1.keyY * m_scale);
     m_shadow->setFrameSize(w, h);
@@ -269,6 +305,8 @@ private:
 
   AnimationManager* m_animations = nullptr;
   std::optional<ColorSpec> m_flatFill;
+  bool m_glass = false;
+  float m_glassHeight = 0.0F; // the height the edge light is drawn for; 0 = draw it anew
   Box* m_lens = nullptr;
   Box* m_shadow = nullptr;
   bool m_vertical = false;

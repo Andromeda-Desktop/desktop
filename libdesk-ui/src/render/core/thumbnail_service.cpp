@@ -176,6 +176,11 @@ TextureHandle ThumbnailService::peek(const std::string& path, int targetPx) cons
   return it->second.handle;
 }
 
+bool ThumbnailService::pending(const std::string& path, int targetPx) const {
+  const auto it = m_entries.find(RequestKey{.path = path, .targetPx = targetPx});
+  return it != m_entries.end() && it->second.handle.id == 0 && !it->second.failed;
+}
+
 void ThumbnailService::reload(const std::string& path) {
   for (auto& [key, entry] : m_entries) {
     if (key.path == path && entry.refCount > 0) {
