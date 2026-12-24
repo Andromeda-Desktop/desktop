@@ -6615,7 +6615,7 @@
         "plugins": "Plugin HTTP requests will not work. Git sources can still update.",
         "title": "Offline Mode"
       },
-      "reset-page": "Reset page to defaults",
+      "reset-page": "Reset Page to Defaults",
       "reset-page-confirm": "Reset every setting on this page",
       "search-placeholder": "Search settings…",
       "search-results": "Search results",
