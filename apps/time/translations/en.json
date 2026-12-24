@@ -198,7 +198,7 @@
     "no-snooze": "No snooze",
     "rings-in": "Rings in {length}",
     "rings-on": "Rings on {day}",
-    "no-time": "That's no time",
+    "no-time": "Type a time, like 6:30",
     "added": "{name} set for {time}.",
     "failed-set": "The alarm wasn't saved",
     "failed-set-hint": "The shell didn't take it. Try again."
