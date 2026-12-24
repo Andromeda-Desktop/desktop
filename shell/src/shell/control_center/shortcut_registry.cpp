@@ -612,6 +612,9 @@ namespace {
       if (m_svc->state().vpn == VpnState::Activating) {
         return i18n::tr("control-center.detail.vpn.connecting");
       }
+      if (m_svc->state().vpn == VpnState::Dropped) {
+        return i18n::tr("control-center.detail.vpn.dropped");
+      }
       std::string first;
       int more = 0;
       for (const VpnConnectionInfo& vpn : m_svc->vpnConnections()) {
@@ -627,7 +630,9 @@ namespace {
     bool enabled() const override { return m_svc != nullptr && !m_svc->vpnConnections().empty(); }
     bool active() const override {
       return m_svc != nullptr
-          && (m_svc->state().vpn != VpnState::Off || std::ranges::any_of(m_svc->vpnConnections(), &VpnConnectionInfo::active));
+          && (m_svc->state().vpn == VpnState::Up
+              || m_svc->state().vpn == VpnState::Activating
+              || std::ranges::any_of(m_svc->vpnConnections(), &VpnConnectionInfo::active));
     }
     void onClick() override {
       if (!enabled()) {

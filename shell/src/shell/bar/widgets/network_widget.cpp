@@ -343,6 +343,8 @@ void NetworkWidget::syncState(Renderer& renderer) {
   const ColorSpec ink = widgetIconColorOr(colorSpecFromRole(ColorRole::Label1));
   const ColorSpec dimInk = widgetIconColorOr(colorSpecFromRole(ColorRole::Label3));
   const bool vpnUp = s.vpn == VpnState::Up;
+  const bool vpnDropped = s.vpn == VpnState::Dropped;
+  const ColorSpec vpnInk = vpnUp ? ink : vpnDropped ? colorSpecFromRole(ColorRole::DangerText) : dimInk;
   const char* vpnGlyph = vpnUp ? network_display::vpnGlyph() : network_display::vpnActivatingGlyph();
   if (m_vpnGlyph != nullptr) {
     const bool showVpn = m_vpnStatusMode == VpnStatusMode::Both && s.vpn != VpnState::Off;
@@ -350,7 +352,7 @@ void NetworkWidget::syncState(Renderer& renderer) {
     if (showVpn) {
       m_vpnGlyph->setGlyph(vpnGlyph);
       m_vpnGlyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
-      m_vpnGlyph->setColor(vpnUp ? ink : dimInk);
+      m_vpnGlyph->setColor(vpnInk);
       m_vpnGlyph->measure(renderer);
     }
   }
@@ -374,7 +376,8 @@ void NetworkWidget::syncState(Renderer& renderer) {
     m_glyph->setGlyph(look.glyph);
   }
   m_glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
-  m_glyph->setColor(look.dim ? dimInk : ink);
+  const bool showsDropped = look.dim && vpnDropped && m_vpnStatusMode == VpnStatusMode::Replace;
+  m_glyph->setColor(showsDropped ? vpnInk : look.dim ? dimInk : ink);
   m_glyph->measure(renderer);
   m_underGlyph->setVisible(look.under != nullptr && !showSpinner);
   if (look.under != nullptr) {
@@ -525,6 +528,10 @@ std::vector<TooltipRow> NetworkWidget::buildTooltipRows() const {
       rows.push_back(
           {i18n::tr("bar.widgets.network.vpn"), vpnLabel.empty() ? i18n::tr("bar.widgets.network.active") : vpnLabel}
       );
+    }
+
+    if (s.vpn == VpnState::Dropped) {
+      rows.push_back({i18n::tr("bar.widgets.network.vpn"), i18n::tr("bar.widgets.network.vpn-dropped")});
     }
 
     if (s.kind == NetworkConnectivity::Wireless) {

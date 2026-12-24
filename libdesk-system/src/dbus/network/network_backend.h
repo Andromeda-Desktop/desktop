@@ -51,9 +51,8 @@ public:
     return current().joinHiddenNetwork(ssid, security, psk);
   }
   bool activateVpnConnection(const VpnConnectionInfo& vpn) override { return current().activateVpnConnection(vpn); }
-  bool deactivateVpnConnection(const VpnConnectionInfo& vpn) override {
-    return current().deactivateVpnConnection(vpn);
-  }
+  bool deactivateVpnConnection(const VpnConnectionInfo& vpn) override { return current().deactivateVpnConnection(vpn); }
+  [[nodiscard]] VpnSetup* vpnSetup() noexcept override { return current().vpnSetup(); }
   [[nodiscard]] bool canActivateWiredConnection() const noexcept override {
     return current().canActivateWiredConnection();
   }

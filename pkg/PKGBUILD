@@ -179,7 +179,8 @@ package_andromeda-system-git() {
   # NetworkManager connection sharing (the hotspot) starts dnsmasq for DHCP and DNS.
   depends=(dbus polkit upower power-profiles-daemon pacman-contrib fakeroot dnsmasq)
   backup=(etc/UPower/UPower.conf.d/50-andromeda.conf)
-  optdepends=('networkmanager: network state' 'flatpak: Flatpak updates' 'fwupd: firmware updates')
+  optdepends=('networkmanager: network state' 'networkmanager-vpn-plugin-openvpn: OpenVPN files' 'flatpak: Flatpak updates'
+    'fwupd: firmware updates')
   install=andromeda-system.install
   install -Dm755 desktop/system/target/release/andromeda-system "$pkgdir/usr/lib/andromeda/andromeda-system"
   # Started on demand by D-Bus activation from the shell or the greeter.

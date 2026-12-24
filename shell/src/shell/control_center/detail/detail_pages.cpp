@@ -3205,9 +3205,10 @@ namespace control_center {
     if (m_network == nullptr) {
       return "none";
     }
-    std::string key = std::format("{}|{}", static_cast<int>(m_network->state().vpn), m_pending);
+    std::string key;
     for (const VpnConnectionInfo& vpn : m_network->vpnConnections()) {
-      key += std::format("|{}:{}", vpn.name, vpn.active);
+      key += std::format("|{}:{}{}{}", vpn.name, vpn.active, vpn.connected, vpn.dropped);
+      key += vpn.failure.has_value() ? static_cast<char>('a' + static_cast<int>(*vpn.failure)) : '-';
     }
     return key;
   }
@@ -3217,25 +3218,22 @@ namespace control_center {
       addEmpty("shield", tr("control-center.detail.vpn.none"), tr("control-center.detail.vpn.none-body"));
       return;
     }
-    const bool activating = m_network->state().vpn == VpnState::Activating;
     Flex* card = addGroup();
     for (const VpnConnectionInfo& vpn : m_network->vpnConnections()) {
-      if (vpn.name == m_pending && vpn.active && !activating) {
-        m_pending.clear();
-      }
       DetailRow row;
-      row.glyph = vpn.active ? "shield-check" : "shield";
+      row.glyph = vpn.connected ? "shield-check" : "shield";
       row.title = vpn.name;
-      row.secondary = vpn.name == m_pending && activating ? tr("control-center.detail.vpn.connecting")
-          : vpn.active                                    ? tr("control-center.detail.vpn.connected")
-                                                          : std::string{};
+      row.secondary = vpn.connected ? tr("control-center.detail.vpn.connected")
+          : vpn.active              ? tr("control-center.detail.vpn.connecting")
+          : vpn.dropped             ? tr("control-center.detail.vpn.dropped")
+          : vpn.failure.has_value() ? tr("control-center.detail.vpn.failed")
+                                    : std::string{};
       row.toggle = vpn.active;
       row.onToggle = [this, vpn](bool on) {
         if (!on) {
           (void)m_network->deactivateVpnConnection(vpn);
           return;
         }
-        m_pending = vpn.name;
         // The one-press control turns this one on next time.
         if (m_config != nullptr) {
           (void)m_config->setStateString("control_center", "last_vpn", vpn.name);

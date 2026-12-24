@@ -513,7 +513,6 @@ namespace control_center {
 
     INetworkService* m_network = nullptr;
     ConfigService* m_config = nullptr;
-    std::string m_pending; // the VPN switched on here that is not up yet
   };
 
   // Caffeine: for how long the screen stays on, and whether a closed lid sleeps.
