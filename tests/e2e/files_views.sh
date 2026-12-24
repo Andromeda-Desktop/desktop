@@ -57,7 +57,7 @@ win_mapped() { w=$(win); [[ -n $w && $(jq .w <<< "$w") -gt 0 ]]; }
 WAIT_S=5 wait_for "the Files window did not map" win_mapped
 WX=$(jq .x <<< "$w")
 WY=$(jq .y <<< "$w")
-run "$ANDROMEDA" settle > /dev/null
+settle
 
 LOG=$OUT/files.log
 mark() { wc -l < "$OUT/files.log"; }
@@ -92,7 +92,7 @@ wait_log "$m" "cursor Alpha " || fail "type-ahead did not reach Alpha in the lis
 m=$(mark); keys tap 106                          # Right: expand
 wait_log "$m" "expand Alpha" || fail "Right did not expand Alpha"
 wait_log "$m" "expanded rows" || fail "Alpha's items did not join the list"
-run "$ANDROMEDA" settle > /dev/null
+settle
 poll_for 2 grep -qE "geometry item Beta " "$OUT/files.log" || true
 alpha_y=$(grep -E "geometry item Alpha " "$OUT/files.log" | tail -n 1 | awk '{print $NF}')
 beta_y=$(grep -E "geometry item Beta " "$OUT/files.log" | tail -n 1 | awk '{print $NF}')
@@ -100,11 +100,11 @@ beta_y=$(grep -E "geometry item Beta " "$OUT/files.log" | tail -n 1 | awk '{prin
 shot 2a-list-expanded
 m=$(mark); keys tap 105                          # Left: collapse
 wait_log "$m" "collapse Alpha" || fail "Left did not collapse Alpha"
-run "$ANDROMEDA" settle > /dev/null
+settle
 m=$(mark); run "$POINTER" 1280 720 move $(at "disclosure Alpha") click 272 > /dev/null   # the triangle expands
 wait_log "$m" "expand Alpha" || fail "a press on Alpha's disclosure triangle did not expand it"
 grep -q "cursor Alpha/" < <(tail -n +"$((m + 1))" "$OUT/files.log") && fail "the triangle press selected a row"
-run "$ANDROMEDA" settle > /dev/null
+settle
 m=$(mark); run "$POINTER" 1280 720 move $(at "disclosure Alpha") click 272 > /dev/null   # and collapses
 wait_log "$m" "collapse Alpha" || fail "a second press on the triangle did not collapse Alpha"
 sleep 1.1                                        # the type-ahead buffer resets
@@ -149,13 +149,13 @@ m=$(mark); keys mod control tap 15 mod none      # Ctrl+Tab: wraps to the first 
 wait_log "$m" "tab select 1 of 2" || fail "Ctrl+Tab did not switch to the first tab"
 m=$(mark); keys mod control+shift tap 15 mod none # Ctrl+Shift+Tab: back to the second
 wait_log "$m" "tab select 2 of 2" || fail "Ctrl+Shift+Tab did not switch back to the second tab"
-run "$ANDROMEDA" settle > /dev/null
+settle
 m=$(mark); run "$POINTER" 1280 720 move $(at "tab-add") click 272 > /dev/null            # "+" opens a third tab
 wait_log "$m" "tab new 3 of 3" || fail "the + button did not open a third tab"
-run "$ANDROMEDA" settle > /dev/null
+settle
 m=$(mark); run "$POINTER" 1280 720 move $(at "tab 0") click 272 > /dev/null              # a press selects a tab
 wait_log "$m" "tab select 1 of 3" || fail "a press on the first tab did not select it"
-run "$ANDROMEDA" settle > /dev/null
+settle
 m=$(mark); run "$POINTER" 1280 720 move $(at "tab-close 2") click 272 > /dev/null        # its x closes the third
 wait_log "$m" "tab close, now [0-9] of 2" || fail "the close button did not close the third tab"
 
@@ -214,17 +214,17 @@ poll_for 2 test -s "$OUT/terminal-cwd" || true
 # FB4 context menu (mockup §4): a right click on Beta selects it and opens the menu with no highlight; Down three times and Enter runs Get Info (the row after Open and Open In).
 m=$(mark); keys mod control tap 2 mod none       # Ctrl+1: icons
 wait_log "$m" "view icons" || fail "Ctrl+1 did not switch to icons"
-run "$ANDROMEDA" settle > /dev/null
+settle
 m=$(mark); run "$POINTER" 1280 720 move $(at "item Beta") click 273 > /dev/null
 wait_log "$m" "selected 1 of " || fail "the right click did not select Beta"
-run "$ANDROMEDA" settle > /dev/null
+settle
 shot 3e-menu
 m=$(mark); keys tap 108 tap 108 tap 108 tap 28  # Down, Down, Down, Enter
 wait_log "$m" "menu file.info" || fail "Down, Down, Down, Enter in the menu did not run Get Info"
-run "$ANDROMEDA" settle > /dev/null
+settle
 shot 3f-info
 keys tap 1                                       # Esc closes Get Info
-run "$ANDROMEDA" settle > /dev/null
+settle
 
 # This PC (mockup section 0): the sidebar place shows the folders and drives.
 m=$(mark); run "$POINTER" 1280 720 move $(at "place This PC") click 272 > /dev/null
@@ -245,7 +245,7 @@ wait_log "$m" "geometry view " || fail "no geometry for the view after going to 
 # Left of the middle: a short message ("Starred ...") may still be there, and a click closes it.
 read -r vx vy <<< "$(at view)"
 m=$(mark); run "$POINTER" 1280 720 move $((vx - 200)) "$vy" click 273 > /dev/null
-run "$ANDROMEDA" settle > /dev/null
+settle
 shot 5-background-menu
 m=$(mark); keys tap 108 tap 108 tap 108 tap 28   # no highlight: Down to New Folder, New Document ›, Paste; Enter
 wait_log "$m" "menu edit.paste" || fail "Down x3 + Enter in the background menu did not run Paste"
