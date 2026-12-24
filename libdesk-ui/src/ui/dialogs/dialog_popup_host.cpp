@@ -256,6 +256,7 @@ void DialogPopupHost::resizePopup(PopupSurfaceConfig config) {
       Style::popupShadowsEnabled()
   );
   popup_chrome::applyToConfig(config, m_chrome);
+  m_inputDispatcher.surfaceMoved();
   m_surface->repositionAnchor(config, false);
   m_surface->resize(config.width, config.height, true);
   popup_chrome::setContentInputRegion(*m_surface, m_chrome);

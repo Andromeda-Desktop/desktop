@@ -68,6 +68,8 @@ public:
   void pointerEnter(float x, float y, std::uint32_t serial);
   void pointerLeave();
   void pointerMotion(float x, float y, std::uint32_t serial);
+  // The surface moved or resized under the pointer: the next position is measured anew, not pointer use.
+  void surfaceMoved() noexcept { m_surfaceMoved = true; }
   void syncPointerHover();
   void forgetHover(InputArea* area);
   // Returns true if the event was consumed by a scene widget
@@ -172,6 +174,7 @@ private:
   float m_lastPointerX = 0.0F;
   float m_lastPointerY = 0.0F;
   bool m_hasPointerPosition = false;
+  bool m_surfaceMoved = false;
   bool m_cancelingPointerCapture = false;
   std::shared_ptr<void> m_lifetime = std::make_shared<int>(0);
 };

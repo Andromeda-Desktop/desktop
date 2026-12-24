@@ -510,5 +510,22 @@ int main() {
     ok = expect(down == 10.0 && across == 10.0, "the next gesture locks horizontally and keeps its held motion") && ok;
   }
 
+  {
+    InputDispatcher dispatcher;
+    auto root = std::make_unique<Node>();
+    root->setSize(100.0F, 100.0F);
+    addArea(*root)->setFocusable(true);
+    dispatcher.setSceneRoot(root.get());
+    dispatcher.pointerEnter(10.0F, 10.0F, 1);
+    ok = expect(dispatcher.cycleTabFocus(false) && InputDispatcher::focusVisible(), "Tab shows the focus ring") && ok;
+
+    dispatcher.surfaceMoved();
+    dispatcher.pointerMotion(10.0F, 34.0F, 2);
+    ok = expect(InputDispatcher::focusVisible(), "a surface that grows under a resting pointer keeps the focus ring") && ok;
+    dispatcher.pointerMotion(11.0F, 34.0F, 3);
+    ok = expect(!InputDispatcher::focusVisible(), "the pointer moving after that hides the focus ring") && ok;
+    dispatcher.setSceneRoot(nullptr);
+  }
+
   return ok ? 0 : 1;
 }
