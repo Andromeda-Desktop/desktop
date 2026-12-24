@@ -1304,21 +1304,10 @@ bool Application::setOutputPower(bool on) {
   return result->has_value() ? **result : true;
 }
 
-void Application::sleepAfterTimers() {
-  if (!m_sleepAfterTimers.has_value() || m_countdownService.keepsAwake()) {
-    return;
-  }
-  const IdleActionRequest action = *std::exchange(m_sleepAfterTimers, std::nullopt);
-  // Whoever is back at the computer cleared it already (the live idle callback); an app may hold it awake by now.
-  if (m_idleManager.liveIdleSeconds() > 0) {
-    (void)runIdleAction(action);
-  }
-}
-
 bool Application::runIdleAction(const IdleActionRequest& action) {
   const bool sleeps = action.kind == IdleActionKind::Suspend || action.kind == IdleActionKind::LockAndSuspend
       || action.kind == IdleActionKind::Hibernate;
-  if (sleeps && m_countdownService.keepsAwake()) {
+  if (sleeps && timerHoldsSleep()) {
     // A computer asleep cannot ring: the sleep waits for the timer, the lock does not.
     kLog.info("idle sleep waits for a timer");
     m_sleepAfterTimers = action;
@@ -1365,4 +1354,20 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
     return true;
   }
   return false;
+}
+
+bool Application::timerHoldsSleep() const {
+  return m_countdownService.keepsAwake()
+      && (upower() == nullptr || !runsOnLowBattery(m_configService.config().battery, upower()->state()));
+}
+
+void Application::sleepAfterTimers() {
+  if (!m_sleepAfterTimers.has_value() || timerHoldsSleep()) {
+    return;
+  }
+  const IdleActionRequest action = *std::exchange(m_sleepAfterTimers, std::nullopt);
+  // Whoever is back at the computer cleared it already (the live idle callback); an app may hold it awake by now.
+  if (m_idleManager.liveIdleSeconds() > 0) {
+    (void)runIdleAction(action);
+  }
 }

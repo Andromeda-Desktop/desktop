@@ -282,7 +282,9 @@ private:
   void refreshWallpaperAccent(bool forSettingsRow = false);
   bool runShellCommandBlocking(const std::string& command);
   bool runIdleAction(const IdleActionRequest& action);
-  // Runs the idle sleep a timer held back, once none counts or rings and the computer is still idle.
+  // A timer keeps the computer from its idle sleep, but not down to an empty battery.
+  [[nodiscard]] bool timerHoldsSleep() const;
+  // Runs the idle sleep a timer held back, once nothing holds it and the computer is still idle.
   void sleepAfterTimers();
   bool setOutputPower(bool on);
   // Lock helper slots stop under the power-saver profile and on outputs that are off.

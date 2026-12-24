@@ -91,8 +91,8 @@ namespace countdown {
     std::string name;
     bool named = false; // the text has the word "timer"
   };
-  // `word` is "timer" in the user's language; the English word always works. Without the word only a time with a unit
-  // counts, so "10" and "5 m" stay a number and a length.
+  // `word` is "timer" in the user's language; the English word always works. Without the word only a bare time with a
+  // unit counts: "10" and "5 m" stay a number and a length, and "10 min tea" a search.
   [[nodiscard]] std::optional<Typed> typed(std::string_view text, std::string_view word);
   // The text is the word or its start ("tim"): the user wants the timers there are, or a usual one.
   [[nodiscard]] bool asksForTimers(std::string_view text, std::string_view word);

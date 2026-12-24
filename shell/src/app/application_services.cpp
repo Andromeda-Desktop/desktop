@@ -1661,6 +1661,7 @@ void Application::initSystemBusServices() {
                   onUpowerStateChangedForHooks();
                   applyPowerSourceProfile();
                   m_batteryWarningMonitor.evaluate(m_configService.config().battery, *upower(), m_notificationManager);
+                  sleepAfterTimers();
                   if (bluetooth() != nullptr) {
                     bluetooth()->refreshBatteryFromUPower();
                   }
@@ -1677,6 +1678,7 @@ void Application::initSystemBusServices() {
                   m_profileAppliedOnBattery.reset();
                   applyPowerSourceProfile();
                   m_batteryWarningMonitor.evaluate(m_configService.config().battery, *upower(), m_notificationManager);
+                  sleepAfterTimers();
                   m_bar.refresh();
                 },
         }
@@ -2560,11 +2562,15 @@ void Application::initSessionBusServices() {
       "calendar-reminders"
   );
 
-  m_countdownService.initialize({.ring = [this] {
-    if (m_soundPlayer != nullptr) {
-      m_soundPlayer->playAlert(std::string(SoundPlayer::kEventAlarm));
-    }
-  }});
+  m_countdownService.initialize({
+      .ring =
+          [this] {
+            if (m_soundPlayer != nullptr) {
+              m_soundPlayer->playAlert(std::string(SoundPlayer::kEventAlarm));
+            }
+          },
+      .canPopUp = [this] { return !m_liveActivity.surfaces().empty(); },
+  });
   m_countdownService.addChangeCallback([this] { sleepAfterTimers(); });
 
   // LocationService is the single source of "where am I": push its resolved coordinates to the

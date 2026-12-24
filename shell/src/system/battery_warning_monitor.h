@@ -9,12 +9,15 @@
 class NotificationManager;
 class UPowerService;
 struct UPowerDeviceInfo;
+struct UPowerState;
 
 [[nodiscard]] int batteryWarningThresholdForDevice(
     const BatteryConfig& config, const UPowerDeviceInfo& device, const UPowerDeviceInfo* systemBattery = nullptr
 );
 [[nodiscard]] int
 batteryWarningThresholdForSelector(const BatteryConfig& config, const UPowerService* upower, std::string_view selector);
+// This computer runs on a battery down to its warning level (the default one while warnings are off).
+[[nodiscard]] bool runsOnLowBattery(const BatteryConfig& config, const UPowerState& battery);
 
 class BatteryWarningMonitor {
 public:
