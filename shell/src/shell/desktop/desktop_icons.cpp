@@ -12,10 +12,13 @@
 #include "net/url_open.h"
 #include "protocols/async_file_writer.h"
 #include "render/render_context.h"
+#include "render/render_target.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "shell/desktop/desktop_file_ops.h"
+#include "shell/desktop/desktop_icon_name.h"
 #include "shell/panel/panel_manager.h"
+#include "shell/tooltip/tooltip_manager.h"
 #include "system/default_apps.h"
 #include "system/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
@@ -59,8 +62,8 @@ namespace {
 
   constexpr Logger kLog("desktop-icons");
 
-  // DESIGN.md "Desktop icons" at interface scale 1: 96 x 104 cells 16 from the usable-area edge; icon on a 72 plate
-  // (r 8) with the name 4 below, 2 lines (all lines while selected) in a 92 wide pill (r 4).
+  // DESIGN.md "Desktop icons" at interface scale 1: 96 wide cells 16 from the usable-area edge; icon on a 72 plate
+  // (r 8) with the name 4 below, 2 lines in a 92 wide pill (r 4). The cell is as high as the two lines need.
   constexpr float kDragSlop = 8.0F; // rulebook 7.7
   constexpr float kDraggedOpacity = 0.5F;
   constexpr auto kDoubleClick = std::chrono::milliseconds(400);
@@ -175,6 +178,9 @@ void DesktopIcons::initialize(WaylandConnection& wayland, ConfigService& config,
   const char* desktop = g_get_user_special_dir(G_USER_DIRECTORY_DESKTOP);
   m_dir = desktop != nullptr ? std::filesystem::path(desktop) : std::filesystem::path(g_get_home_dir()) / "Desktop";
   m_input.setCursorShapeCallback([](std::uint32_t, CursorShape) {});
+  m_input.setHoverChangeCallback([this](InputArea* /*old*/, InputArea* next) {
+    TooltipManager::instance().onHoverChange(next, m_surface.get(), m_wayland->outputId(m_output));
+  });
   sync();
 }
 
@@ -880,6 +886,9 @@ void DesktopIcons::close() {
   if (DragAndDrop* dnd = m_surface != nullptr ? m_wayland->dragAndDrop() : nullptr) {
     dnd->clearTarget(m_surface->wlSurface());
   }
+  if (m_surface != nullptr) {
+    TooltipManager::instance().forceDestroy(); // its popup must go before the surface it belongs to
+  }
   m_input.setSceneRoot(nullptr);
   // The scene first: its images unload their textures through the surface's renderer.
   if (m_surface != nullptr) {
@@ -914,7 +923,7 @@ float DesktopIcons::slotX(int column) const {
 float DesktopIcons::slotY(int row) const { return static_cast<float>(m_margin + row * m_cellH); }
 
 void DesktopIcons::rebuildCells() {
-  // The 64 grid is 96 x 104 cells with a 72 plate; other icon sizes keep its gaps.
+  // The 64 grid has a 72 plate in 96 wide cells; other icon sizes keep its gaps.
   m_scale = std::max(0.1F, m_config->config().accessibility.uiScale);
   const auto px = [this](float logical) { return static_cast<int>(std::lround(logical * m_scale)); };
   const auto icon = static_cast<float>(m_config->config().desktopIcons.iconSize);
@@ -922,9 +931,12 @@ void DesktopIcons::rebuildCells() {
   m_margin = px(Tokens::spaceP16);
   m_nameGap = px(Tokens::spaceP4);
   m_plate = px(icon + 8.0F);
-  m_cellH = px(icon + 40.0F);
   m_cellW = px(std::max(96.0F, icon + 24.0F));
   m_nameW = m_cellW - m_nameGap;
+  // Two lines of the interface font at the text size in use, so a name never reaches the icon below it.
+  ScaledRenderer renderer(*m_renderContext, 1.0F);
+  m_nameH = static_cast<int>(std::ceil(desktop_icon_name::twoLineHeight(renderer, m_scale)));
+  m_cellH = m_plate + m_nameGap + m_nameH + px(Tokens::spaceP2);
   m_cells.clear();
   if (m_view == nullptr || m_surface == nullptr || m_surface->height() == 0) {
     return;
@@ -978,18 +990,40 @@ void DesktopIcons::rebuildCells() {
 
 void DesktopIcons::placeSaved(int rows, int columns) {
   std::set<std::pair<int, int>> taken;
+  std::vector<std::shared_ptr<const FileInfo>> below;
   std::vector<std::shared_ptr<const FileInfo>> unplaced;
   // Saved places first; the rest fill free places column by column from the corner (more than fit go on inward).
   // A freely placed icon draws at its own point, so it keeps its nearest cell even when a grid icon holds it.
   const bool free = freePlacement();
+  const auto onScreen = [&](const std::pair<float, float>& point) {
+    return point.first * m_scale + static_cast<float>(m_cellW) * 0.5F < static_cast<float>(m_surface->width())
+        && point.second * m_scale + static_cast<float>(m_plate) * 0.5F < static_cast<float>(m_surface->height());
+  };
   for (const auto& info : m_view->rows()) {
     const auto saved = m_slots.find(info->name);
     const bool fits = saved != m_slots.end() && saved->second.column < columns && saved->second.row < rows;
-    if (fits && free && m_freeAt.contains(info->name)) {
+    // Its own point decides for a freely placed icon: the row saved with it counts cells of the height used back then.
+    const auto point = m_freeAt.find(info->name);
+    if (free && saved != m_slots.end() && point != m_freeAt.end() && onScreen(point->second)) {
       taken.insert({saved->second.column, saved->second.row});
       m_cells.push_back({.info = info, .slot = saved->second});
     } else if (fits && taken.insert({saved->second.column, saved->second.row}).second) {
       m_cells.push_back({.info = info, .slot = saved->second});
+    } else if (saved != m_slots.end() && saved->second.column < columns && saved->second.row >= rows) {
+      below.push_back(info);
+    } else {
+      unplaced.push_back(info);
+    }
+  }
+  // A saved row under the last one (a lower screen, or higher cells than when it was saved) stays in its column.
+  for (const auto& info : below) {
+    const int column = m_slots.find(info->name)->second.column;
+    int row = rows - 1;
+    while (row >= 0 && !taken.insert({column, row}).second) {
+      --row;
+    }
+    if (row >= 0) {
+      m_cells.push_back({.info = info, .slot = {.column = column, .row = row}});
     } else {
       unplaced.push_back(info);
     }
@@ -1395,24 +1429,28 @@ void DesktopIcons::build() {
       area->addChild(std::move(icon));
       m_drawsFileIcons = true;
     }
-    // Names: white with a soft shadow on any wallpaper; the accent pill and every line while selected.
+    // Names: white with a soft shadow on any wallpaper; the accent pill while selected. Selected or not, a name stays
+    // inside its cell; a longer one is cut in the middle, so its end and extension show, and the tooltip has all of it.
+    const std::string fullName = cell.stack ? stackName(*cell.stack) : labelFor(*cell.info);
     auto name = ui::label({
-        .text = cell.stack ? stackName(*cell.stack) : labelFor(*cell.info),
+        .text = fullName,
         .fontSize = Style::fontSizeCaption * m_scale,
         .fontWeight = FontWeight::Medium,
         .color = fixedColorSpec(Color{1.0F, 1.0F, 1.0F, 0.92F}),
         .maxWidth = static_cast<float>(m_nameW - 2 * m_nameGap),
-        .maxLines = on ? 4 : 2,
+        .maxLines = cell.stack ? 1 : 2, // a stack's item count takes the second line
         .textAlign = TextAlign::Center,
-        .ellipsize = TextEllipsize::End,
+        .ellipsize = TextEllipsize::Middle,
         .participatesInLayout = false,
     });
     name->setShadow(Color{0.0F, 0.0F, 0.0F, 0.6F}, 0.0F, 1.0F);
-    name->measure(renderer);
+    desktop_icon_name::fit(*name, renderer, static_cast<float>(m_nameH));
+    if (name->ellipsized() && m_renaming != cell.info->name) {
+      area->setTooltip(fullName);
+    }
     const float nameW = name->width() + 2 * m_nameGap;
     const float nameX = std::round((m_cellW - nameW) * 0.5F);
     const float nameY = m_plate + m_nameGap;
-    m_cells[i].drawnBottom = nameY + name->height();
     if (on) {
       area->addChild(ui::box({
           .fill = colorSpecFromRole(ColorRole::Accent, 0.24F),
@@ -1434,7 +1472,6 @@ void DesktopIcons::build() {
       count->setShadow(Color{0.0F, 0.0F, 0.0F, 0.6F}, 0.0F, 1.0F);
       count->measure(renderer);
       count->setPosition(std::round((static_cast<float>(m_cellW) - count->width()) * 0.5F), nameY + name->height());
-      m_cells[i].drawnBottom += count->height();
       area->addChild(std::move(count));
     }
     if (m_renaming == cell.info->name && !cell.stack) {
@@ -1563,7 +1600,7 @@ void DesktopIcons::syncContentRegion() {
   if (m_dsk == nullptr) {
     return;
   }
-  // Labels and plate shadows may reach a little past a cell's input area.
+  // Label and plate shadows may reach a little past a cell's input area.
   constexpr float kPad = 12.0F;
   std::optional<std::vector<std::array<int, 4>>> rects;
   if (!m_dragging && !m_systemDrag) {
@@ -1575,7 +1612,7 @@ void DesktopIcons::syncContentRegion() {
     };
     for (const Cell& cell : m_cells) {
       if (cell.area != nullptr) {
-        add(cell.area->x(), cell.area->y(), cell.area->width(), std::max(cell.area->height(), cell.drawnBottom));
+        add(cell.area->x(), cell.area->y(), cell.area->width(), cell.area->height());
       }
     }
     if (m_banding) {

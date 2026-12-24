@@ -30,6 +30,7 @@ Breaks: noctalia-desktop
 Conflicts: noctalia-desktop
 Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, hicolor-icon-theme, git, curl, gstreamer1.0-plugins-base,
  gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-pipewire, andromeda-system
+Recommends: va-driver-all | va-driver
 Suggests: ddcutil, fprintd, libpam-fprintd
 Description: Andromeda desktop shell
 

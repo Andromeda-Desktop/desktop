@@ -58,6 +58,9 @@ struct Accessible {
   bool expanded = false;
   bool expandable = false;
   bool disabled = false;
+  // Transparent only because something else draws what it stands for (the lock screen's password field): it counts as
+  // showing.
+  bool drawnElsewhere = false;
   // Runs the default action (press, toggle, activate). Empty = no action.
   std::string actionName;
   // Text content of an editable or read-only text object; caretOffset counts characters.

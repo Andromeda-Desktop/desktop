@@ -116,7 +116,7 @@ namespace {
 
   void startGuard(const fs::path& mount) {
     const std::string self = sys::executablePath();
-    const char* argv[] = {self.c_str(), "--vault-guard", mount.c_str(), nullptr};
+    const char* argv[] = {self.c_str(), "--mount-guard", mount.c_str(), nullptr};
     GError* error = nullptr;
     if (!g_spawn_async(nullptr, const_cast<gchar**>(argv), nullptr, static_cast<GSpawnFlags>(G_SPAWN_STDOUT_TO_DEV_NULL),
                        nullptr, nullptr, nullptr, &error)) {

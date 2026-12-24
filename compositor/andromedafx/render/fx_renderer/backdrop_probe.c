@@ -1,5 +1,6 @@
 #include "render/fx_renderer/backdrop_probe.h"
 #include "render/egl.h"
+#include "render/fx_renderer/fx_render_thread.h"
 #include "render/fx_renderer/fx_renderer.h"
 #include "render/fx_renderer/shaders.h"
 #include <EGL/egl.h>
@@ -71,13 +72,22 @@ static const GLchar probe_frag_src[] = "precision mediump float;\n"
                                        "varying vec2 uv;\n"
                                        "void main() { gl_FragColor = vec4(texture2D(tex, uv).rgb, 1.0); }\n";
 
-static struct {
-  GLuint program;
-  GLint pos;
-  GLint src;
-  GLint tex;
-  struct fx_renderer* renderer;
-} probe_shader;
+// The mean of an 8x8 grid over the probe pixel's cell, for a source no blur has averaged yet.
+static const GLchar probe_cell_frag_src[] = "precision highp float;\n"
+                                            "uniform sampler2D tex;\n"
+                                            "uniform vec4 src;\n"
+                                            "varying vec2 uv;\n"
+                                            "void main() {\n"
+                                            "  vec2 cell = src.zw / vec2(4.0, 2.0);\n"
+                                            "  vec3 sum = vec3(0.0);\n"
+                                            "  for (int y = 0; y < 8; y++) {\n"
+                                            "    for (int x = 0; x < 8; x++) {\n"
+                                            "      vec2 at = (vec2(float(x), float(y)) + 0.5) / 8.0 - 0.5;\n"
+                                            "      sum += texture2D(tex, uv + at * cell).rgb;\n"
+                                            "    }\n"
+                                            "  }\n"
+                                            "  gl_FragColor = vec4(sum / 64.0, 1.0);\n"
+                                            "}\n";
 
 static struct {
   struct fx_renderer* renderer;
@@ -87,14 +97,9 @@ static struct {
   int count;
 } batch;
 
-static bool ensure_program(struct fx_renderer* renderer) {
-  if (probe_shader.renderer == renderer && probe_shader.program != 0) {
-    return true;
-  }
-  probe_shader.program = 0;
-  probe_shader.renderer = NULL;
+static bool link_probe_program(struct probe_shader* shader) {
   GLuint vert = compile_shader(GL_VERTEX_SHADER, probe_vert_src);
-  GLuint frag = vert != 0 ? compile_shader(GL_FRAGMENT_SHADER, probe_frag_src) : 0;
+  GLuint frag = vert != 0 ? compile_shader(GL_FRAGMENT_SHADER, shader->cell ? probe_cell_frag_src : probe_frag_src) : 0;
   if (frag == 0) {
     glDeleteShader(vert);
     return false;
@@ -112,12 +117,18 @@ static bool ensure_program(struct fx_renderer* renderer) {
     glDeleteProgram(program);
     return false;
   }
-  probe_shader.program = program;
-  probe_shader.pos = glGetAttribLocation(program, "pos");
-  probe_shader.src = glGetUniformLocation(program, "src");
-  probe_shader.tex = glGetUniformLocation(program, "tex");
-  probe_shader.renderer = renderer;
+  shader->program = program;
+  shader->pos = glGetAttribLocation(program, "pos");
+  shader->src = glGetUniformLocation(program, "src");
+  shader->tex = glGetUniformLocation(program, "tex");
   return true;
+}
+
+bool ensure_probe_program(struct probe_shader* shader) {
+  if (program_claim(&shader->state)) {
+    program_settle(&shader->state, link_probe_program(shader));
+  }
+  return shader->state == PROGRAM_READY;
 }
 
 static bool ensure_atlas(struct fx_renderer* renderer) {
@@ -264,15 +275,16 @@ bool fx_backdrop_probes_queued(const struct fx_renderer* renderer) {
   return batch.count > 0 && batch.queued[0]->renderer == renderer;
 }
 
-void fx_backdrop_probes_flush(
-    struct fx_renderer* renderer, GLuint texture, GLenum target, int texture_width, int texture_height
+static void flush_batch(
+    struct fx_renderer* renderer, GLuint texture, GLenum target, int texture_width, int texture_height,
+    struct probe_shader* shader
 ) {
   if (!fx_backdrop_probes_queued(renderer)) {
     return;
   }
   struct probe_readback* readback = NULL;
-  if (texture != 0 && target == GL_TEXTURE_2D && texture_width > 0 && texture_height > 0 && ensure_program(renderer)
-      && ensure_atlas(renderer)) {
+  if (texture != 0 && target == GL_TEXTURE_2D && texture_width > 0 && texture_height > 0
+      && ensure_probe_program(shader) && ensure_atlas(renderer)) {
     readback = calloc(1, sizeof(*readback));
   }
   if (readback == NULL) {
@@ -291,14 +303,18 @@ void fx_backdrop_probes_flush(
   glBindFramebuffer(GL_FRAMEBUFFER, batch.framebuffer);
   glDisable(GL_SCISSOR_TEST);
   glDisable(GL_BLEND);
-  glUseProgram(probe_shader.program);
+  glUseProgram(shader->program);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, texture);
-  glUniform1i(probe_shader.tex, 0);
+  if (shader->cell) {
+    // The default mipmap filter leaves an imported frame incomplete; every texture draw sets its own filter.
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  }
+  glUniform1i(shader->tex, 0);
   static const GLfloat quad[] = {0, 0, 1, 0, 0, 1, 1, 1};
   glBindBuffer(GL_ARRAY_BUFFER, 0);
-  glVertexAttribPointer(probe_shader.pos, 2, GL_FLOAT, GL_FALSE, 0, quad);
-  glEnableVertexAttribArray(probe_shader.pos);
+  glVertexAttribPointer(shader->pos, 2, GL_FLOAT, GL_FALSE, 0, quad);
+  glEnableVertexAttribArray(shader->pos);
   const int64_t now = monotonic_ns();
   for (int i = 0; i < batch.count; i++) {
     struct fx_backdrop_probe* probe = batch.queued[i];
@@ -307,7 +323,7 @@ void fx_backdrop_probes_flush(
     // Each probe pixel center samples one point of a 4x2 grid over the box; the grid is symmetric in y, so the
     // texture's row order does not move it.
     glUniform4f(
-        probe_shader.src, (float)box->x / (float)texture_width, (float)box->y / (float)texture_height,
+        shader->src, (float)box->x / (float)texture_width, (float)box->y / (float)texture_height,
         (float)box->width / (float)texture_width, (float)box->height / (float)texture_height
     );
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -319,7 +335,7 @@ void fx_backdrop_probes_flush(
     probe->stale = false;
     probe->sampled_source = probe->queued_source;
   }
-  glDisableVertexAttribArray(probe_shader.pos);
+  glDisableVertexAttribArray(shader->pos);
   // The pass submit fences this copy with the draws, so poll maps the buffer only once the GPU finished it.
   const GLsizeiptr bytes = (GLsizeiptr)batch.count * kProbeWidth * kProbeHeight * 4;
   glGenBuffers(1, &readback->pack_buffer);
@@ -336,6 +352,50 @@ void fx_backdrop_probes_flush(
     glEnable(GL_SCISSOR_TEST);
   }
   glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+}
+
+void fx_backdrop_probes_flush(
+    struct fx_renderer* renderer, GLuint texture, GLenum target, int texture_width, int texture_height
+) {
+  flush_batch(renderer, texture, target, texture_width, texture_height, &renderer->shaders.probe_point);
+}
+
+bool fx_backdrop_probe_sample(
+    struct fx_backdrop_probe* probe, struct wlr_texture* wlr_texture, const struct wlr_box* box
+) {
+  struct wlr_box clipped;
+  if (probe == NULL || probe->renderer == NULL || probe->state != PROBE_IDLE || wlr_texture == NULL
+      || !wlr_box_intersection(
+          &clipped, box, &(struct wlr_box){.width = (int)wlr_texture->width, .height = (int)wlr_texture->height}
+      )) {
+    return false;
+  }
+  struct fx_renderer* renderer = probe->renderer;
+  struct wlr_egl_context saved;
+  if (!fx_renderer_context_home(&renderer->wlr_renderer) || !wlr_egl_make_current(renderer->egl, &saved)) {
+    return false;
+  }
+  const struct fx_texture* texture = fx_get_texture(wlr_texture);
+  // Probes left queued by a pass that never ended its shared run sampled another source: they capture later.
+  flush_batch(renderer, 0, 0, 0, 0, &renderer->shaders.probe_point);
+  if (fx_backdrop_probe_queue(probe, &clipped, false)) {
+    flush_batch(
+        renderer, texture->tex, texture->target, (int)wlr_texture->width, (int)wlr_texture->height,
+        &renderer->shaders.probe_cell
+    );
+  }
+  const bool drawn = probe->state == PROBE_AWAITING_FENCE;
+  if (drawn && renderer->render_thread == NULL) {
+    fx_backdrop_probes_fence(renderer);
+    glFlush();
+  }
+  wlr_egl_restore_context(&saved);
+  if (drawn && renderer->render_thread != NULL) {
+    fx_render_thread_queue(renderer->render_thread, &(struct fx_submit_op){.kind = FX_SUBMIT_PROBE_FENCE});
+    fx_render_thread_queue(renderer->render_thread, &(struct fx_submit_op){.kind = FX_SUBMIT_FLUSH});
+    fx_render_thread_kick_later(renderer->render_thread);
+  }
+  return drawn;
 }
 
 void fx_backdrop_probe_capture(
@@ -459,11 +519,6 @@ void fx_backdrop_probes_release(struct fx_renderer* renderer) {
     wl_list_remove(&probe->link);
     wl_list_init(&probe->link);
     probe->renderer = NULL;
-  }
-  if (probe_shader.renderer == renderer) {
-    glDeleteProgram(probe_shader.program);
-    probe_shader.program = 0;
-    probe_shader.renderer = NULL;
   }
   if (batch.renderer == renderer) {
     glDeleteFramebuffers(1, &batch.framebuffer);

@@ -67,10 +67,13 @@ m=$(mark); action file.new-file
 wait_log "$m" "new file New File$" || fail "New Empty File made nothing"
 [[ -f "$SRC/New File" && ! -s "$SRC/New File" ]] || fail "New File is not an empty file"
 wait_log "$m" "geometry item New File" || fail "New File is not in the list"
+wait_log "$m" "rename New File$" || fail "New File is not ready to rename"
 settle; shot 1-new-file
 keys tap 1                                       # Escape keeps the name
 m=$(mark); action file.new-file
 wait_log "$m" "new file New File 2$" || fail "a second New Empty File did not take the next name"
+# The field opens after the file is listed and selects it: an Escape or a selection before that is lost.
+wait_log "$m" "rename New File 2$" || fail "New File 2 is not ready to rename"
 settle; keys tap 1
 echo "PASS new empty file"
 

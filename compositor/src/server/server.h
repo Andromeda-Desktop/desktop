@@ -414,6 +414,8 @@ namespace andromeda {
     ConnectorHdrState& connectorHdrState() { return m_connectorHdrState; }
     [[nodiscard]] bool sessionLocked() const { return locked(m_activity); }
     [[nodiscard]] ActivationContext activationContext() const { return {m_activationLockEpoch.ticket().id, !sessionLocked()}; }
+    // A lock client was granted the lock and the desktop still shows: key presses belong to nobody.
+    [[nodiscard]] bool lockPending() const;
     [[nodiscard]] SessionActivity activity() const { return m_activity; }
     // Proof from a prior lock/sleep/session transition cannot be revived by returning to Active.
     [[nodiscard]] LatestRequest::Ticket sessionActivityTicket() const { return m_sessionActivityEpoch.ticket(); }

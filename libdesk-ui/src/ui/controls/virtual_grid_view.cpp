@@ -696,10 +696,38 @@ void VirtualGridView::setSections(std::vector<std::size_t> starts, float headerH
   markLayoutDirty();
 }
 
+void VirtualGridView::setLead(float height) {
+  height = std::max(0.0F, height);
+  if (height == m_leadHeight) {
+    return;
+  }
+  m_leadHeight = height;
+  m_rowCount = layoutSections(m_layoutColumns);
+  std::ranges::fill(m_headerBound, std::nullopt);
+  std::ranges::fill(m_slotBoundIndex, std::nullopt);
+  markLayoutDirty();
+}
+
+void VirtualGridView::setEndRoom(float height) {
+  m_endRoom = std::max(0.0F, height);
+  markLayoutDirty();
+}
+
+LayoutSize VirtualGridView::cellSize(std::size_t index) const noexcept {
+  return index == 0 && hasLead() ? LayoutSize{m_virtualWidth, m_leadHeight} : LayoutSize{m_cellWidth, m_cellHeightResolved};
+}
+
+float VirtualGridView::leadShift() const noexcept {
+  return hasLead() ? m_leadHeight - m_cellHeightResolved - m_sectionHeaderH : 0.0F;
+}
+
 std::size_t VirtualGridView::layoutSections(std::size_t columns) {
   columns = std::max<std::size_t>(1, columns);
   // Only non-empty sections count: starts past the items (the adapter shrank before new sections came) or repeated.
   m_sectionStarts.assign(1, 0);
+  if (hasLead() && m_itemCount > 1) {
+    m_sectionStarts.push_back(1);
+  }
   for (const std::size_t start : m_sectionWanted) {
     if (start > m_sectionStarts.back() && start < m_itemCount) {
       m_sectionStarts.push_back(start);
@@ -726,13 +754,17 @@ std::size_t VirtualGridView::sectionOfRow(std::size_t row) const noexcept {
 
 float VirtualGridView::sectionTop(std::size_t section) const noexcept {
   const float stride = m_cellHeightResolved + m_rowGap;
-  return static_cast<float>(m_sectionFirstRow[section]) * stride + static_cast<float>(section) * m_sectionHeaderH;
+  return static_cast<float>(m_sectionFirstRow[section]) * stride + static_cast<float>(section) * m_sectionHeaderH
+      + (section > 0 ? leadShift() : 0.0F);
 }
 
 float VirtualGridView::rowTop(std::size_t row) const noexcept {
+  if (row == 0 && hasLead()) {
+    return 0.0F;
+  }
   const std::size_t k = sectionOfRow(row);
   const float stride = m_cellHeightResolved + m_rowGap;
-  return static_cast<float>(row) * stride + static_cast<float>(k + 1) * m_sectionHeaderH;
+  return static_cast<float>(row) * stride + static_cast<float>(k + 1) * m_sectionHeaderH + leadShift();
 }
 
 std::size_t VirtualGridView::rowAtY(float y) const noexcept {
@@ -924,7 +956,7 @@ void VirtualGridView::cellOrigin(std::size_t index, float& x, float& y) const no
   }
   if (m_pageRows == 0) {
     const auto [row, col] = rowColOf(index);
-    x = static_cast<float>(visualCol(col)) * (m_cellWidth + m_columnGap);
+    x = index == 0 && hasLead() ? 0.0F : static_cast<float>(visualCol(col)) * (m_cellWidth + m_columnGap);
     y = rowTop(row);
     return;
   }
@@ -996,7 +1028,8 @@ std::vector<std::size_t> VirtualGridView::indicesInRect(float x0, float y0, floa
       float x = 0.0F;
       float y = 0.0F;
       cellOrigin(index, x, y);
-      if (x < right && x + m_cellWidth > left && y < bottom && y + m_cellHeightResolved > top) {
+      const LayoutSize cell = cellSize(index);
+      if (x < right && x + cell.width > left && y < bottom && y + cell.height > top) {
         out.push_back(index);
       }
     }
@@ -1118,7 +1151,8 @@ void VirtualGridView::doLayout(Renderer& renderer) {
         ? 0.0F
         : (static_cast<float>(metrics.rowCount) * metrics.cellH + static_cast<float>(metrics.rowCount - 1) * m_rowGap);
     if (m_pageRows == 0 && metrics.rowCount > 0) {
-      metrics.virtualHeight += static_cast<float>(m_sectionStarts.size()) * m_sectionHeaderH;
+      metrics.virtualHeight += static_cast<float>(m_sectionStarts.size()) * m_sectionHeaderH + m_endRoom
+          + (hasLead() ? m_leadHeight - metrics.cellH - m_sectionHeaderH : 0.0F);
     }
     return metrics;
   };
@@ -1127,7 +1161,9 @@ void VirtualGridView::doLayout(Renderer& renderer) {
   const bool strip = m_strip;
   float viewportW = innerW;
   GridMetrics metrics = resolveMetrics(viewportW);
-  if (!paged && !strip && (m_scroll->reservesScrollbarGutter() || metrics.virtualHeight > viewportH + 0.5F)) {
+  if (!paged && !strip
+      && (m_scroll->reservesScrollbarGutter()
+          || (m_scroll->scrollbarVisible() && metrics.virtualHeight > viewportH + 0.5F))) {
     viewportW = std::max(0.0F, innerW - scrollbarGutter);
     metrics = resolveMetrics(viewportW);
   }
@@ -1218,7 +1254,7 @@ void VirtualGridView::doLayout(Renderer& renderer) {
       const std::size_t section = sectionOfRow(row);
       // The first row of a section brings its header along.
       const float top = row == m_sectionFirstRow[section] ? sectionTop(section) : this->rowTop(row);
-      const float rowBottom = this->rowTop(row) + cellH;
+      const float rowBottom = this->rowTop(row) + cellSize(m_pendingScrollIndex).height + m_endRoom;
       const float rowTop = top;
       const float visibleTop = m_scroll->scrollOffset();
       const float visibleBottom = visibleTop + viewportH;
@@ -1380,8 +1416,9 @@ void VirtualGridView::doLayout(Renderer& renderer) {
         float x = 0.0F;
         float y = 0.0F;
         cellOrigin(logicalIndex, x, y);
+        const LayoutSize cell = cellSize(logicalIndex);
         tile->setPosition(x, y);
-        tile->setSize(cellW, cellH);
+        tile->setSize(cell.width, cell.height);
 
         InputArea* tooltipArea = m_poolTooltipAreas[slot];
         if (tooltipArea->hovered() && (tooltipArea->x() != x || tooltipArea->y() != y ||
@@ -1389,7 +1426,7 @@ void VirtualGridView::doLayout(Renderer& renderer) {
           forgetItemHover(tooltipArea);
         }
         tooltipArea->setPosition(x, y);
-        tooltipArea->setFrameSize(cellW, cellH);
+        tooltipArea->setFrameSize(cell.width, cell.height);
         tooltipArea->setVisible(true);
         const bool selected = m_selectedIndex.has_value() && *m_selectedIndex == logicalIndex;
         const bool hovered = m_hoveredIndex.has_value() && *m_hoveredIndex == logicalIndex;
@@ -1460,7 +1497,7 @@ void VirtualGridView::doLayout(Renderer& renderer) {
   // Section headers over the visible rows, one pooled node each.
   std::size_t headersUsed = 0;
   if (!paged && !strip && m_sectionHeaderH > 0.0F && visibleRowCount > 0) {
-    for (std::size_t k = sectionOfRow(firstRow); k <= sectionOfRow(lastRow); ++k) {
+    for (std::size_t k = std::max<std::size_t>(sectionOfRow(firstRow), hasLead() ? 1 : 0); k <= sectionOfRow(lastRow); ++k) {
       if (headersUsed == m_headerPool.size()) {
         auto header = m_adapter->createSectionHeader();
         if (header == nullptr) {
@@ -1601,7 +1638,8 @@ void VirtualGridView::onPointerMotion(float localX, float localY) {
     float cellLocalX = 0.0F;
     float cellLocalY = 0.0F;
     cellLocalAt(localX, localY, *idx, cellLocalX, cellLocalY);
-    if (m_adapter->overlayHitTest(*idx, cellLocalX, cellLocalY, m_cellWidth, m_cellHeightResolved)) {
+    const LayoutSize cell = cellSize(*idx);
+    if (m_adapter->overlayHitTest(*idx, cellLocalX, cellLocalY, cell.width, cell.height)) {
       overlayIdx = idx;
     }
   }
@@ -1680,7 +1718,8 @@ void VirtualGridView::onPointerPress(float localX, float localY) {
   float cellLocalX = 0.0F;
   float cellLocalY = 0.0F;
   cellLocalAt(localX, localY, *idx, cellLocalX, cellLocalY);
-  if (m_adapter->onPointerPress(*idx, cellLocalX, cellLocalY, m_cellWidth, m_cellHeightResolved)) {
+  const LayoutSize cell = cellSize(*idx);
+  if (m_adapter->onPointerPress(*idx, cellLocalX, cellLocalY, cell.width, cell.height)) {
     m_swipePress = false;
     m_adapterPointerCapture = true;
     m_pressLocalX = localX;
@@ -1778,8 +1817,9 @@ bool VirtualGridView::absoluteAnchorForIndex(std::size_t index, float& outX, flo
   float wx = 0.0F;
   float wy = 0.0F;
   Node::absolutePosition(m_inputArea, wx, wy);
-  outX = wx + x + m_cellWidth * 0.5F;
-  outY = wy + y + m_cellHeightResolved * 0.5F;
+  const LayoutSize cell = cellSize(index);
+  outX = wx + x + cell.width * 0.5F;
+  outY = wy + y + cell.height * 0.5F;
   return true;
 }
 
@@ -1802,6 +1842,9 @@ std::optional<std::size_t> VirtualGridView::indexAt(float localX, float localY) 
   const float rowStride = m_cellHeightResolved + m_rowGap;
   if (localX < 0.0F || localY < 0.0F || colStride <= 0.0F || rowStride <= 0.0F) {
     return std::nullopt;
+  }
+  if (hasLead() && localY <= m_leadHeight) {
+    return localX <= m_virtualWidth ? std::optional<std::size_t>(0) : std::nullopt;
   }
   std::size_t pageRowBase = 0;
   if (m_pageRows > 0 && m_pageStride > 0.0F) {
