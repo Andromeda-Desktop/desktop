@@ -156,7 +156,7 @@ namespace {
     SecretStoreBackendResult
     erase(const security::SecretStoreAttributes& attributes, security::SecretStoreCancellation&) override {
       std::scoped_lock lock(m_mutex);
-      ++m_eraseCount;
+      m_eraseCount += attributes.schema == security::SecretStoreSchemaName ? 1 : 0;
       m_values.erase(keyFor(attributes));
       return {
           .status = SecretStoreStatus::Success,

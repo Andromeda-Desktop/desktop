@@ -3,7 +3,7 @@
 # Copy this file to ~/.config/andromeda/config.toml. Most changes apply when the
 # file is saved. Check edits with `andromeda config validate`.
 #
-# Complete reference: https://docs.noctalia.dev/andromeda/
+# Complete reference: https://github.com/Andromeda-Desktop/desktop/blob/main/compositor/docs/user/index.md
 #
 # Commented settings below are examples, not built-in defaults.
 
@@ -11,7 +11,7 @@
 # Includes
 
 # Optional split configuration
-# https://docs.noctalia.dev/andromeda/configuration/#include
+# https://github.com/Andromeda-Desktop/desktop/blob/main/compositor/docs/user/configuration.md#include
 [include]
 files = []
 
@@ -21,7 +21,7 @@ files = []
 # ==============================================================================
 # General
 # Optional session examples. XWayland support is enabled by default.
-# https://docs.noctalia.dev/andromeda/configuration/#general
+# https://github.com/Andromeda-Desktop/desktop/blob/main/compositor/docs/user/configuration.md#general
 #
 [general]
 # autostart = ["andromeda-shell", "kitty"]
@@ -43,7 +43,7 @@ files = []
 # Remove the laptop panel from the desktop while the lid is closed, then
 # restore it when the lid opens. Replace eDP-1 with the name from
 # `andromeda outputs`.
-# https://docs.noctalia.dev/andromeda/configuration/#events
+# https://github.com/Andromeda-Desktop/desktop/blob/main/compositor/docs/user/configuration.md#events
 #
 # [events]
 # lid_close = "andromeda msg output-disable:eDP-1"
@@ -54,7 +54,7 @@ files = []
 # By default, the first target-changing action during an active share asks for
 # confirmation. Disable that protection only if immediate keybind changes are
 # preferred.
-# https://docs.noctalia.dev/andromeda/configuration/#screencast
+# https://github.com/Andromeda-Desktop/desktop/blob/main/compositor/docs/user/configuration.md#screencast
 #
 # [screencast]
 # disable_dynamic_confirmation = true
@@ -62,7 +62,7 @@ files = []
 # ==============================================================================
 # Outputs
 # Outputs are machine-specific. Run `andromeda outputs` to find names and modes.
-# https://docs.noctalia.dev/andromeda/outputs/
+# https://github.com/Andromeda-Desktop/desktop/blob/main/compositor/docs/user/outputs.md
 #
 # [output.DP-1]
 # mode = "2560x1440@144"
@@ -75,7 +75,7 @@ files = []
 # ==============================================================================
 # Appearance
 # Blur uses a smaller radius than the built-in default.
-# https://docs.noctalia.dev/andromeda/appearance/
+# https://github.com/Andromeda-Desktop/desktop/blob/main/compositor/docs/user/appearance.md
 #
 [appearance.blur]
 radius = 3
@@ -100,7 +100,7 @@ radius = 3
 # Every effect is off until a preset is selected; border and window effects
 # scale with overview zoom. Include a bundled preset (adjust /usr for the
 # package prefix), then select it by name.
-# https://docs.noctalia.dev/andromeda/effects/
+# https://github.com/Andromeda-Desktop/desktop/blob/main/compositor/docs/user/effects.md
 #
 # [include]
 # files = ["/usr/share/andromeda/effects/border/pulse/effect.toml"]
@@ -129,7 +129,7 @@ radius = 3
 # ==============================================================================
 # Input
 # Enable NumLock for the first physical keyboard; later devices inherit current locks.
-# https://docs.noctalia.dev/andromeda/input/
+# https://github.com/Andromeda-Desktop/desktop/blob/main/compositor/docs/user/input.md
 #
 # [input]
 # window_snapping = false # Drop dragged floating windows where released instead of snapping to edges or corners.
@@ -153,8 +153,8 @@ numlock_toggle = true
 # Keybinds
 # Defining this table replaces the built-in bind set, so every active bind that
 # should remain available is listed here.
-# Syntax: https://docs.noctalia.dev/andromeda/keybinds/
-# Actions: https://docs.noctalia.dev/andromeda/actions/
+# Syntax: https://github.com/Andromeda-Desktop/desktop/blob/main/compositor/docs/user/keybinds.md
+# Actions: https://github.com/Andromeda-Desktop/desktop/blob/main/compositor/docs/user/actions.md
 [keybinds]
 
 # Applications and session
@@ -294,7 +294,7 @@ numlock_toggle = true
 # New scrolling-layout windows start at half the output width. Without this
 # setting, each application chooses its starting width. Stacked columns retain
 # their most recently focused row when focus leaves and later returns.
-# https://docs.noctalia.dev/andromeda/layout/
+# https://github.com/Andromeda-Desktop/desktop/blob/main/compositor/docs/user/layout.md
 [layout]
 # mode = "scrolling" # "scrolling", "dwindle", "master", or "floating".
 extent_presets = [0.333, 0.5, 0.667]
@@ -332,7 +332,7 @@ default_extent_fraction = 0.5
 # ==============================================================================
 # Window rules
 # Rules combine in order, with later values overriding earlier ones.
-# https://docs.noctalia.dev/andromeda/window-rules/
+# https://github.com/Andromeda-Desktop/desktop/blob/main/compositor/docs/user/window-rules.md
 
 # Blur windows over the cached wallpaper blur. Set blur_optimized = false to
 # include overlapping windows behind them, at a GPU cost on every frame that
@@ -425,7 +425,7 @@ default_pinned = true
 
 # ==============================================================================
 # Layer rules
-# https://docs.noctalia.dev/andromeda/layer-rules/
+# https://github.com/Andromeda-Desktop/desktop/blob/main/compositor/docs/user/layer-rules.md
 # Shell glass blurs the live content behind it, windows included; blur_optimized
 # = true makes a layer use the cached wallpaper blur instead.
 [[layer_rule]]
@@ -438,8 +438,8 @@ blur_popups = true
 # Overview
 # Built-in overview and animation values are used. The top-left hot corner opens
 # the overview after a short delay.
-# Overview: https://docs.noctalia.dev/andromeda/workspaces-overview/
-# Animation: https://docs.noctalia.dev/andromeda/animation/
+# Overview: https://github.com/Andromeda-Desktop/desktop/blob/main/compositor/docs/user/workspaces-overview.md
+# Animation: https://github.com/Andromeda-Desktop/desktop/blob/main/compositor/docs/user/animation.md
 [hot_corners.top_left]
 enabled = true
 delay_ms = 500

@@ -22,6 +22,10 @@ namespace {
   // Use these for semantic shell states and stable Noctalia-facing names.
   // clang-format off
 const std::unordered_map<std::string, std::string_view> kAliases = {
+    // The logo's names in settings saved by older versions
+    {"noctalia", "andromeda-logo"},
+    {"andromeda", "andromeda-logo"},
+
     // General
     {"close", "x"},
     {"add", "plus"},
@@ -181,8 +185,8 @@ const std::unordered_map<std::string, std::string_view> kAliases = {
     return glyphAt(static_cast<std::size_t>(it - entries.begin()));
   }
 
-  // An alias resolves to its Tabler target; any other name is a Tabler name itself.
-  [[nodiscard]] std::string_view tablerName(std::string_view name) {
+  // An alias resolves to its target, a Tabler name or one of our own symbols; any other name is that name itself.
+  [[nodiscard]] std::string_view targetName(std::string_view name) {
     const auto alias = kAliases.find(std::string(name));
     return alias != kAliases.end() ? alias->second : name;
   }
@@ -195,19 +199,20 @@ const std::unordered_map<std::string, std::string_view> kAliases = {
 } // namespace
 
 bool GlyphRegistry::contains(std::string_view name) {
+  const std::string_view target = targetName(name);
   return parseCodepointLiteral(name).has_value()
-      || findOwnSymbol(name).has_value()
-      || findTabler(tablerName(name)).has_value();
+      || findOwnSymbol(target).has_value()
+      || findTabler(target).has_value();
 }
 
 char32_t GlyphRegistry::lookup(std::string_view name) {
   if (auto codepoint = parseCodepointLiteral(name)) {
     return *codepoint;
   }
-  if (auto codepoint = findOwnSymbol(name)) {
+  const std::string_view target = targetName(name);
+  if (auto codepoint = findOwnSymbol(target)) {
     return *codepoint;
   }
-  const std::string_view target = tablerName(name);
   if (const auto glyph = findTabler(target)) {
     return glyph->codepoint;
   }
@@ -228,7 +233,7 @@ std::optional<GlyphRegistry::TablerGlyph> GlyphRegistry::findTablerGlyph(std::st
 }
 
 std::optional<std::string_view> GlyphRegistry::categoryFor(std::string_view name) {
-  if (const auto glyph = findTabler(tablerName(name))) {
+  if (const auto glyph = findTabler(targetName(name))) {
     return glyph->category;
   }
   return std::nullopt;

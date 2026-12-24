@@ -1,13 +1,16 @@
 #include "auth/pam_authenticator.h"
 
+#include "auth/fingerprint_hold.h"
 #include "core/lazy_library.h"
 #include "core/log.h"
 #include "core/process/process.h"
 #include "i18n/i18n.h"
-#include "security/secure_buffer.h"
+#include "util/secure_wipe.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <cerrno>
 #include <chrono>
 #include <csignal>
@@ -23,6 +26,7 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 // clang-format off
@@ -39,9 +43,12 @@ namespace {
   constexpr std::size_t kMaxPasswordBytes = 64 * 1024;
 
   struct PamConversationData {
-    const char* password = nullptr;
+    std::string_view password;
     bool passwordSent = false;
+    // Answers every prompt but the password's; empty = none can be answered.
+    PamAuthenticator::Ask ask;
     std::string notice;
+    bool noticeError = false;
   };
 
   struct PamHandle {
@@ -59,6 +66,25 @@ namespace {
     }
   };
 
+  void freeReplies(pam_response* replies, int count) {
+    for (int i = 0; i < count; ++i) {
+      if (replies[i].resp != nullptr) {
+        util::secureWipe(replies[i].resp, std::strlen(replies[i].resp));
+        std::free(replies[i].resp);
+      }
+    }
+    std::free(replies);
+  }
+
+  // PAM frees the copy.
+  [[nodiscard]] char* pamReply(std::string_view text) {
+    auto* copy = static_cast<char*>(std::calloc(text.size() + 1, 1));
+    if (copy != nullptr) {
+      std::ranges::copy(text, copy);
+    }
+    return copy;
+  }
+
   int pamConversation(int numMsg, const pam_message** msg, pam_response** response, void* appdataPtr) {
     if (numMsg <= 0 || msg == nullptr || response == nullptr || appdataPtr == nullptr) {
       return PAM_CONV_ERR;
@@ -69,57 +95,54 @@ namespace {
     if (replies == nullptr) {
       return PAM_BUF_ERR;
     }
+    const auto fail = [replies, numMsg](int code) {
+      freeReplies(replies, numMsg);
+      return code;
+    };
 
     for (int i = 0; i < numMsg; ++i) {
       if (msg[i] == nullptr) {
-        std::free(replies);
-        return PAM_CONV_ERR;
+        return fail(PAM_CONV_ERR);
       }
+      const std::string_view text = msg[i]->msg != nullptr ? msg[i]->msg : "";
 
       switch (msg[i]->msg_style) {
       case PAM_PROMPT_ECHO_OFF:
-        if (data->passwordSent) {
-          for (int j = 0; j < i; ++j) {
-            if (replies[j].resp != nullptr) {
-              std::free(replies[j].resp);
-            }
-          }
-          std::free(replies);
-          return PAM_CONV_ERR;
+        if (!data->passwordSent && !PamAuthenticator::asksForCode(text)) {
+          replies[i].resp = pamReply(data->password);
+          data->passwordSent = true;
+          break;
         }
-        replies[i].resp = ::strdup(data->password != nullptr ? data->password : "");
-        data->passwordSent = true;
+        [[fallthrough]];
+      case PAM_PROMPT_ECHO_ON: {
+        if (!data->ask) {
+          return fail(PAM_CONV_ERR);
+        }
+        const auto answer = data->ask(
+            {.text = StringUtils::truncateUtf8(std::string(text), kMaxPamMessageBytes),
+             .notice = std::exchange(data->notice, {}),
+             .noticeError = std::exchange(data->noticeError, false)}
+        );
+        if (!answer.has_value()) {
+          return fail(PAM_CONV_ERR);
+        }
+        replies[i].resp = pamReply(answer->text());
         break;
-      case PAM_PROMPT_ECHO_ON:
-        replies[i].resp = ::strdup("");
-        break;
+      }
       case PAM_ERROR_MSG:
       case PAM_TEXT_INFO:
-        replies[i].resp = nullptr;
-        if (msg[i]->msg != nullptr && data->notice.size() < kMaxPamMessageBytes) {
-          data->notice.append(data->notice.empty() ? "" : " ").append(msg[i]->msg);
+        if (!text.empty() && data->notice.size() < kMaxPamMessageBytes) {
+          data->notice.append(data->notice.empty() ? "" : " ").append(text);
           data->notice = StringUtils::truncateUtf8(data->notice, kMaxPamMessageBytes);
+          data->noticeError = data->noticeError || msg[i]->msg_style == PAM_ERROR_MSG;
         }
-        break;
+        continue;
       default:
-        for (int j = 0; j <= i; ++j) {
-          if (replies[j].resp != nullptr) {
-            std::free(replies[j].resp);
-          }
-        }
-        std::free(replies);
-        return PAM_CONV_ERR;
+        return fail(PAM_CONV_ERR);
       }
 
-      if ((msg[i]->msg_style == PAM_PROMPT_ECHO_OFF || msg[i]->msg_style == PAM_PROMPT_ECHO_ON)
-          && replies[i].resp == nullptr) {
-        for (int j = 0; j <= i; ++j) {
-          if (replies[j].resp != nullptr) {
-            std::free(replies[j].resp);
-          }
-        }
-        std::free(replies);
-        return PAM_BUF_ERR;
+      if (replies[i].resp == nullptr) {
+        return fail(PAM_BUF_ERR);
       }
     }
 
@@ -240,20 +263,52 @@ namespace {
     return sent;
   }
 
+  // What the helper writes first in each message to the shell.
+  enum class Reply : std::uint8_t { Error, Accepted, Rejected, Prompt, Expired };
+
+  [[nodiscard]] bool writeText(int fd, std::string_view text) {
+    const auto len = static_cast<std::uint32_t>(std::min(text.size(), kMaxPamMessageBytes));
+    return writeAll(fd, &len, sizeof(len)) && (len == 0 || writeAll(fd, text.data(), len));
+  }
+
+  [[nodiscard]] bool readText(int fd, std::string& text) {
+    std::uint32_t len = 0;
+    if (!readAll(fd, &len, sizeof(len)) || len > kMaxPamMessageBytes) {
+      return false;
+    }
+    text.resize(len);
+    return len == 0 || readAll(fd, text.data(), len);
+  }
+
   [[nodiscard]] bool writeResult(int fd, const PamAuthenticator::Result& result) {
-    // 0 = error, 1 = success, 2 = rejected.
-    const std::uint8_t success = result.success ? 1 : (result.rejected ? 2 : 0);
-    if (!writeAll(fd, &success, sizeof(success))) {
-      return false;
+    const Reply reply = result.success ? Reply::Accepted
+        : result.rejected              ? Reply::Rejected
+        : result.expired               ? Reply::Expired
+                                       : Reply::Error;
+    return writeAll(fd, &reply, sizeof(reply)) && writeText(fd, result.message);
+  }
+
+  [[nodiscard]] std::optional<security::SecureBuffer> readSecret(int fd) {
+    std::uint32_t len = 0;
+    if (!readAll(fd, &len, sizeof(len)) || len > kMaxPasswordBytes) {
+      return std::nullopt;
     }
-    const std::uint32_t len = static_cast<std::uint32_t>(std::min(result.message.size(), kMaxPamMessageBytes));
-    if (!writeAll(fd, &len, sizeof(len))) {
-      return false;
+    security::SecureBuffer secret(static_cast<std::size_t>(len));
+    if (len > 0 && !readAll(fd, secret.bytes().data(), len)) {
+      return std::nullopt;
     }
-    if (len > 0 && !writeAll(fd, result.message.data(), len)) {
-      return false;
+    return secret;
+  }
+
+  // The helper's side of a prompt: the question goes to the shell, the answer comes back as the password did.
+  [[nodiscard]] std::optional<security::SecureBuffer> askShell(const PamAuthenticator::Prompt& prompt) {
+    const Reply reply = Reply::Prompt;
+    const std::uint8_t error = prompt.noticeError ? 1 : 0;
+    if (!writeAll(STDOUT_FILENO, &reply, sizeof(reply)) || !writeAll(STDOUT_FILENO, &error, sizeof(error))
+        || !writeText(STDOUT_FILENO, prompt.notice) || !writeText(STDOUT_FILENO, prompt.text)) {
+      return std::nullopt;
     }
-    return true;
+    return readSecret(STDIN_FILENO);
   }
 
   // Waits until fd is readable or the deadline passes.
@@ -274,28 +329,47 @@ namespace {
     }
   }
 
-  [[nodiscard]] bool readResult(int fd, PamAuthenticator::Result& result) {
-    std::uint8_t success = 0;
-    if (!readAll(fd, &success, sizeof(success)) || success > 2) {
+  // Reads the helper's next message; `prompt` is set when it is a question, else `result` is.
+  [[nodiscard]] bool
+  readReply(int fd, PamAuthenticator::Result& result, std::optional<PamAuthenticator::Prompt>& prompt) {
+    Reply reply{};
+    prompt.reset();
+    if (!readAll(fd, &reply, sizeof(reply)) || reply > Reply::Expired) {
       return false;
     }
-    std::uint32_t len = 0;
-    if (!readAll(fd, &len, sizeof(len))) {
-      return false;
-    }
-    if (len > kMaxPamMessageBytes) {
-      return false;
-    }
-    result.success = success == 1;
-    result.rejected = success == 2;
-    result.message.clear();
-    if (len > 0) {
-      result.message.resize(len);
-      if (!readAll(fd, result.message.data(), len)) {
+    if (reply == Reply::Prompt) {
+      std::uint8_t error = 0;
+      prompt.emplace();
+      if (!readAll(fd, &error, sizeof(error)) || !readText(fd, prompt->notice) || !readText(fd, prompt->text)) {
         return false;
       }
+      prompt->noticeError = error != 0;
+      return true;
     }
-    return true;
+    result.success = reply == Reply::Accepted;
+    result.rejected = reply == Reply::Rejected;
+    result.expired = reply == Reply::Expired;
+    return readText(fd, result.message);
+  }
+
+  // Debian's common-auth cannot count failures, so its lock stack has a second service that records one with
+  // pam_faillock (session/pam.d/debian). Without that file the stack itself counts, as Arch's system-auth does.
+  void recordRejection(const std::string& service, const std::string& user) {
+    const std::string failedService = service + "-failed";
+    if (::access(("/etc/pam.d/" + failedService).c_str(), F_OK) != 0) {
+      return;
+    }
+    PamConversationData convData;
+    const pam_conv conv = {.conv = &pamConversation, .appdata_ptr = &convData};
+    PamHandle pamh;
+    pamh.lastRc = pam().pam_start(failedService.c_str(), user.c_str(), &conv, &pamh.h);
+    if (pamh.lastRc != PAM_SUCCESS || pamh.h == nullptr) {
+      kLog.error("cannot record the wrong password: pam_start '{}' rc={}", failedService, pamh.lastRc);
+      return;
+    }
+    // Always a failure: the service ends in pam_deny.
+    pamh.lastRc = pam().pam_authenticate(pamh.h, 0);
+    kLog.debug("recorded a wrong password through '{}'", failedService);
   }
 
   [[nodiscard]] PamAuthenticator::Result authenticateDirect(std::string_view password, std::string_view service) {
@@ -304,10 +378,7 @@ namespace {
       return PamAuthenticator::Result{.success = false, .message = i18n::tr("auth.pam.user-unavailable")};
     }
 
-    // NUL-terminated for the conversation: the last byte stays zero.
-    security::SecureBuffer passwordCopy(password.size() + 1);
-    std::ranges::copy(password, passwordCopy.bytes().begin());
-    PamConversationData convData{.password = reinterpret_cast<const char*>(passwordCopy.bytes().data())};
+    PamConversationData convData{.password = password, .ask = &askShell};
     pam_conv conv = {
         .conv = &pamConversation,
         .appdata_ptr = &convData,
@@ -325,7 +396,11 @@ namespace {
       return PamAuthenticator::Result{.success = false, .message = i18n::tr("auth.pam.start-failed")};
     }
 
-    int rc = pam().pam_authenticate(pamh.h, 0);
+    int rc = PAM_SUCCESS;
+    {
+      const FingerprintHold hold(serviceName);
+      rc = pam().pam_authenticate(pamh.h, 0);
+    }
     kLog.debug("pam_authenticate rc={} ({})", rc, pam().pam_strerror(pamh.h, rc));
     if (rc == PAM_SUCCESS) {
       // An unprivileged locker can't read /etc/shadow for the account stack, so
@@ -352,8 +427,6 @@ namespace {
       }
     }
 
-    passwordCopy.clear();
-
     if (rc == PAM_SUCCESS) {
       kLog.debug("authentication succeeded for user='{}'", Private{user});
       return PamAuthenticator::Result{.success = true, .message = {}};
@@ -361,10 +434,15 @@ namespace {
 
     kLog.warn("authentication failed for user='{}' rc={} ({})", Private{user}, rc, errStr);
     const bool rejected = rc == PAM_AUTH_ERR || rc == PAM_MAXTRIES;
+    if (rejected) {
+      recordRejection(serviceName, user);
+    }
     return PamAuthenticator::Result{
         .success = false,
         .rejected = rejected,
         .message = !convData.notice.empty() ? convData.notice : (rejected ? std::string{} : errStr),
+        // pam_authenticate never returns it: the password itself passed.
+        .expired = rc == PAM_NEW_AUTHTOK_REQD,
     };
   }
 
@@ -372,7 +450,7 @@ namespace {
 
 PamAuthenticator::Result PamAuthenticator::authenticateCurrentUser(
     std::string_view password, std::string_view service, std::string_view language, std::string_view startFailureMessage,
-    std::chrono::milliseconds timeout
+    std::chrono::milliseconds timeout, const Ask& ask
 ) const {
   // Re-exec before invoking PAM so the helper cannot inherit locked library
   // state from the shell's other threads.
@@ -412,17 +490,33 @@ PamAuthenticator::Result PamAuthenticator::authenticateCurrentUser(
   closeFd(inPipe[0]);
   closeFd(outPipe[1]);
 
-  const bool sentOk = sendPassword(inPipe[1], password);
-  closeFd(inPipe[1]);
-
   Result result;
-  // The helper writes its whole result at the end, so the first byte is the answer.
-  const bool answered = sentOk && readableBefore(outPipe[0], std::chrono::steady_clock::now() + timeout);
-  if (sentOk && !answered) {
-    kLog.warn("pam helper gave no answer within {} ms; stopping it", timeout.count());
+  bool sentOk = sendPassword(inPipe[1], password);
+  bool readOk = false;
+  bool cancelled = false;
+  while (sentOk && !readOk && !cancelled) {
+    // The helper writes a whole message at once, so its first byte is the answer.
+    if (!readableBefore(outPipe[0], std::chrono::steady_clock::now() + timeout)) {
+      kLog.warn("pam helper gave no answer within {} ms; stopping it", timeout.count());
+      break;
+    }
+    std::optional<Prompt> prompt;
+    if (!readReply(outPipe[0], result, prompt)) {
+      break;
+    }
+    if (!prompt.has_value()) {
+      readOk = true;
+      break;
+    }
+    kLog.debug("the stack asks: '{}'", prompt->text);
+    const auto answer = ask ? ask(*prompt) : std::nullopt;
+    cancelled = !answer.has_value();
+    sentOk = cancelled || sendPassword(inPipe[1], answer->text());
+  }
+  if (!readOk) {
     (void)::kill(pid, SIGKILL);
   }
-  const bool readOk = answered && readResult(outPipe[0], result);
+  closeFd(inPipe[1]);
   closeFd(outPipe[0]);
 
   int status = 0;
@@ -430,6 +524,11 @@ PamAuthenticator::Result PamAuthenticator::authenticateCurrentUser(
   do {
     waitResult = ::waitpid(pid, &status, 0);
   } while (waitResult < 0 && errno == EINTR);
+
+  if (cancelled) {
+    kLog.info("the user left a prompt of the stack unanswered");
+    return Result{.message = {}, .cancelled = true};
+  }
 
   const bool exited = waitResult == pid && WIFEXITED(status);
   const int exitCode = exited ? WEXITSTATUS(status) : -1;
@@ -457,22 +556,31 @@ int PamAuthenticator::runHelperMode(int argc, char* argv[]) {
     return 2;
   }
 
-  std::uint32_t len = 0;
-  if (!readAll(STDIN_FILENO, &len, sizeof(len)) || len > kMaxPasswordBytes) {
-    return 2;
-  }
-  security::SecureBuffer password(static_cast<std::size_t>(len));
-  if (len > 0 && !readAll(STDIN_FILENO, password.bytes().data(), len)) {
+  auto password = readSecret(STDIN_FILENO);
+  if (!password.has_value()) {
     return 2;
   }
 
-  Result result = authenticateDirect(password.text(), service);
-  password.clear();
+  Result result = authenticateDirect(password->text(), service);
+  password->clear();
 
   if (!writeResult(STDOUT_FILENO, result)) {
     return 2;
   }
   return result.success ? 0 : 1;
+}
+
+bool PamAuthenticator::asksForCode(std::string_view prompt) {
+  std::string text(prompt);
+  std::ranges::transform(text, text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  // pam_google_authenticator's forward_pass takes the password and the code in one answer.
+  if (text.contains("password &")) {
+    return false;
+  }
+  return std::ranges::any_of(
+      std::array{"verification code", "one-time", "passcode", "otp"},
+      [&text](const char* word) { return text.contains(word); }
+  );
 }
 
 std::string PamAuthenticator::currentUsername() {

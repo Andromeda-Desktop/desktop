@@ -1859,6 +1859,19 @@ void WindowSwitcher::ensureSurface() {
       .defaultWidth = static_cast<std::uint32_t>(output->effectiveLogicalWidth()),
       .defaultHeight = static_cast<std::uint32_t>(output->effectiveLogicalHeight()),
   };
+  const auto screenWidth = static_cast<float>(output->effectiveLogicalWidth());
+  const auto screenHeight = static_cast<float>(output->effectiveLogicalHeight());
+  const WindowSwitcherStyleLayout layout = computeSwitcherLayout(
+      screenWidth, screenHeight, inst->uiLayoutScale, m_windows.size(), m_selectedIndex,
+      m_config != nullptr ? m_config->config().shell.windowSwitcher : ShellConfig::WindowSwitcherConfig{}
+  );
+  // positionPanel centres it.
+  config.opening = OpeningGlass{
+      .role = glass::Role::Panel,
+      .rect = {static_cast<int>((screenWidth - layout.panelWidth) * 0.5F),
+               static_cast<int>((screenHeight - layout.panelHeight) * 0.5F), static_cast<int>(layout.panelWidth),
+               static_cast<int>(layout.panelHeight)},
+  };
 
   auto* instPtr = inst.get();
 
