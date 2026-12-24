@@ -715,6 +715,87 @@
       <arg name="width" type="int"/>
       <arg name="height" type="int"/>
     </request>
+
+    <enum name="dictation" since="14">
+      <entry name="off" value="0" summary="no dictation runs"/>
+      <entry name="ready" value="1" summary="the focused text field takes the words"/>
+      <entry name="no_field" value="2" summary="no text field has focus"/>
+      <entry name="protected" value="3" summary="the focused field is a password or PIN field"/>
+      <entry name="composing" value="4" summary="the input method shows a preedit, so dictation waits"/>
+      <entry name="keys_only" value="5" summary="the app has no text input: only final words arrive, as key presses"/>
+    </enum>
+
+    <event name="dictation_state" since="14">
+      <description summary="where dictated words go">
+        Sent after dictate_start and on every change until off. off ends the
+        dictation: after dictate_end, when the user pressed Escape (the key is
+        consumed), and when the session locks or loses its seat. Words sent in
+        any state but ready and keys_only are dropped.
+      </description>
+      <arg name="state" type="uint" enum="dictation"/>
+    </event>
+
+    <request name="dictate_start" since="14">
+      <description summary="send spoken words to the focused text field">
+        Works beside an input method, which keeps its seat. Answered with a
+        dictation_state event. When the focus moves, committed text stays, the
+        preedit is removed and the dictation goes on in the new field.
+      </description>
+    </request>
+
+    <request name="dictate_preedit" since="14">
+      <description summary="the words that may still change">
+        Replaces the preedit of the dictation; an empty text removes it. At
+        most 4000 bytes of UTF-8.
+      </description>
+      <arg name="text" type="string"/>
+    </request>
+
+    <request name="dictate_commit" since="14">
+      <description summary="words that are final">
+        Removes the preedit and inserts the text. At most 4000 bytes of UTF-8.
+      </description>
+      <arg name="text" type="string"/>
+    </request>
+
+    <request name="dictate_end" since="14">
+      <description summary="stop the dictation">
+        Removes the preedit. Answered with dictation_state off.
+      </description>
+    </request>
+
+    <event name="large_text" since="14">
+      <description summary="the user wants the text under the pointer shown large">
+        Sent while the large text keys are held and the pointer rests, once for
+        each place it rests. Never sent while the session is locked, over a
+        password field or over a secure surface. The shell answers each event
+        with large_text_answer.
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="pid" type="uint" summary="process of the client under the pointer"/>
+      <arg name="title" type="string" summary="title of its window, empty for a layer surface"/>
+      <arg name="x" type="int" summary="pointer in the window geometry's coordinates"/>
+      <arg name="y" type="int" summary="pointer in the window geometry's coordinates"/>
+      <arg name="output" type="string" summary="name of the output"/>
+      <arg name="output_x" type="int" summary="pointer in the output's logical coordinates"/>
+      <arg name="output_y" type="int" summary="pointer in the output's logical coordinates"/>
+    </event>
+
+    <event name="large_text_end" since="14">
+      <description summary="the large text goes away">
+        A key was released or another key or button was pressed.
+      </description>
+    </event>
+
+    <request name="large_text_answer" since="14">
+      <description summary="whether the shell shows the text">
+        With shown 0, and when no answer came within 100 ms, the compositor
+        magnifies the picture around the pointer instead. An answer to an older
+        serial is ignored.
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="shown" type="uint" summary="1 when the shell shows the text"/>
+    </request>
   </interface>
 
   <interface name="dsk_global_shortcuts_session_v1" version="1">

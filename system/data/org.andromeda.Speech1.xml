@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- andromeda-speech on the session bus, path /org/andromeda/Speech1: text to speech and speech to text, offline.
+     Only Andromeda's own programs may call it (error org.andromeda.Speech1.Error.NotAllowed). Every signal but
+     ModelChanged goes to the caller that owns the id only: what is read or heard is private. A caller that leaves the bus
+     ends its ids. Offsets are bytes of the UTF-8 text. -->
+<node>
+  <interface name="org.andromeda.Speech1">
+    <!-- Reads the text aloud. A new Speak ends the one that runs, with reason "replaced". voice: a model name of kind
+         "voice", empty for the default. rate: 0.5 to 3.0. Errors: NoModel, TooLong (over 100000 characters). -->
+    <method name="Speak">
+      <arg name="text" type="s" direction="in" />
+      <arg name="voice" type="s" direction="in" />
+      <arg name="rate" type="d" direction="in" />
+      <arg name="id" type="u" direction="out" />
+    </method>
+    <method name="Pause">
+      <arg name="id" type="u" direction="in" />
+    </method>
+    <method name="Resume">
+      <arg name="id" type="u" direction="in" />
+    </method>
+    <!-- Negative goes back. One sentence back from the middle of a sentence is its start. -->
+    <method name="Skip">
+      <arg name="id" type="u" direction="in" />
+      <arg name="sentences" type="i" direction="in" />
+    </method>
+    <!-- From the next chunk on, without a gap. -->
+    <method name="SetRate">
+      <arg name="id" type="u" direction="in" />
+      <arg name="rate" type="d" direction="in" />
+    </method>
+    <!-- Hears speech. source: "computer" (what the computer plays, without our own reading voice) or "microphone".
+         language: a tag like "en", empty for the user's. Errors: NoModel, NoSource. -->
+    <method name="Listen">
+      <arg name="source" type="s" direction="in" />
+      <arg name="language" type="s" direction="in" />
+      <arg name="id" type="u" direction="out" />
+    </method>
+    <!-- Ends a Speak or a Listen. An id that has ended is no error. -->
+    <method name="Stop">
+      <arg name="id" type="u" direction="in" />
+    </method>
+    <!-- (name, kind, language, title, licence, size in bytes, state, bytes loaded). kind: "voice" or "listen".
+         state: "absent", "loading", "ready" or "broken" (its checksum is wrong). -->
+    <method name="Models">
+      <arg name="models" type="a(ssssstst)" direction="out" />
+    </method>
+    <!-- Returns once the download has started; ModelChanged tells the rest. -->
+    <method name="Download">
+      <arg name="name" type="s" direction="in" />
+    </method>
+    <!-- Ends a download that runs; else deletes the model's file. -->
+    <method name="Remove">
+      <arg name="name" type="s" direction="in" />
+    </method>
+    <!-- The sentence that is read now. -->
+    <signal name="Sentence">
+      <arg name="id" type="u" />
+      <arg name="start" type="u" />
+      <arg name="end" type="u" />
+    </signal>
+    <signal name="Word">
+      <arg name="id" type="u" />
+      <arg name="start" type="u" />
+      <arg name="end" type="u" />
+    </signal>
+    <!-- final: the text comes after everything final before it and never changes; the running end is empty again.
+         Not final: the text replaces the running end. At most 10 a second. -->
+    <signal name="Heard">
+      <arg name="id" type="u" />
+      <arg name="text" type="s" />
+      <arg name="final" type="b" />
+    </signal>
+    <!-- Loudness of the source, 0.0 to 1.0, at most 10 a second and only when it changed. -->
+    <signal name="Level">
+      <arg name="id" type="u" />
+      <arg name="level" type="d" />
+    </signal>
+    <!-- The last signal of an id. reason: "done", "stopped", "replaced", "no-source" (the device went away) or
+         "failed". -->
+    <signal name="Ended">
+      <arg name="id" type="u" />
+      <arg name="reason" type="s" />
+    </signal>
+    <!-- reason: empty, or why a download ended without the model: "offline", "no-space", "checksum" or "failed". -->
+    <signal name="ModelChanged">
+      <arg name="name" type="s" />
+      <arg name="state" type="s" />
+      <arg name="loaded" type="t" />
+      <arg name="reason" type="s" />
+    </signal>
+  </interface>
+</node>
