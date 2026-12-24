@@ -2,7 +2,7 @@
 # The app store's window end to end, over a stand-in for the store's service (store_stub.py), in the real shell at
 # scale 2. Home, a comparison, a place and an app's page draw in light and dark; an address opens its app in the window
 # that runs; a switch takes a permission away; Install shows how far it is and turns into Open, which starts the app;
-# Remove asks first; typing finds apps, and Escape goes back. Shots and logs go to $OUT.
+# Remove asks first and says when it fails; typing finds apps, and Escape goes back. Shots and logs go to $OUT.
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/store-window}
 E2E_DIR=$(cd "$(dirname "$0")" && pwd)
@@ -36,6 +36,12 @@ with_noctalia '
     read -r x y w <<< "$(window | jq -r "[.x, .y, .w] | map(floor) | @tsv")"
     "$POINTER" 1440 900 move $((x + ($1 < 0 ? w : 0) + $1)) $((y + $2)) click 272 > /dev/null
   }
+  # A click beside the middle of the window, where a question opens.
+  middle() {
+    local x y w h
+    read -r x y w h <<< "$(window | jq -r "[.x, .y, .w, .h] | map(floor) | @tsv")"
+    "$POINTER" 1440 900 move $((x + w / 2 + $1)) $((y + h / 2 + $2)) click 272 > /dev/null
+  }
   called() { grep -qx "$1" "$STUB/calls" 2> /dev/null; }
   shot() { sleep 0.7; settle_shell; grim "$OUT/$1.png"; }
   "$ANDROMEDA" msg config-reload > /dev/null
@@ -66,7 +72,11 @@ with_noctalia '
   click -244 84
   shot remove-light
   called "Remove org.gimp.GIMP False" && fail "Remove did not ask"
-  wtype -k Escape; sleep 0.5
+  # One that fails says why the app is still here.
+  touch "$STUB/stays"
+  middle 68 42 # Remove, in the question
+  wait_for "Remove did not reach the store" called "Remove org.gimp.GIMP False"
+  shot stays-light
 
   # Search, from any page.
   wtype -M ctrl -k f -m ctrl; wtype photoshop

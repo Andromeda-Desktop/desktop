@@ -19,8 +19,8 @@ int main() {
   assert(rows[0].wide && rows[0].words == std::vector<std::string>{"talk:org.freedesktop.Flatpak"});
   assert(rows[1].wide && rows[1].words == std::vector<std::string>{"files:host"} && rows[1].label == "All your files, to read");
   assert(rows[2].label == "Pictures, Podcasts" && rows[2].words.size() == 2 && !rows[2].wide);
-  assert(rows[3].words == std::vector<std::string>{"files:xdg-config/gtk-3.0"});
-  assert(rows[4].label == "Internet" && !rows[4].wide);
+  assert(rows[4].words == std::vector<std::string>{"files:xdg-config/gtk-3.0"});
+  assert(rows[3].label == "Internet" && !rows[3].wide);
   assert(accessLine({"network"}) == "Internet" && accessLine({}).empty());
   assert(accessLine({"network", "files:home", "devices:all"}) == "Your home folder and 2 more");
   // The way to play sound is the way to record it: an app that has it never asks for the microphone.
@@ -33,7 +33,7 @@ int main() {
   };
   assert(labels({"sockets:pulseaudio"}) == "Microphone, and playing sound");
   assert(access({"files:xdg-run/pipewire-0", "sockets:pulseaudio"}).at(0).words.size() == 2);
-  assert(labels({"devices:all"}) == "Camera, microphone and every other device" && labels({"devices:input"}) == "Game controllers");
+  assert(labels({"devices:all"}) == "Camera, microphone, all devices" && labels({"devices:input"}) == "Game controllers");
   assert(labels({"talk:org.freedesktop.secrets", "sockets:ssh-auth", "files:~/.ssh:ro"}) == "Your saved passwords; Your sign-in keys");
   assert(labels({"features:bluetooth", "system:org.bluez", "system:org.freedesktop.UDisks2"}) == "Bluetooth; System services");
   assert(labels({"files:/media", "files:/mnt:ro", "files:host-etc", "talk:org.gtk.vfs.*", "files:~/Games"}) ==
