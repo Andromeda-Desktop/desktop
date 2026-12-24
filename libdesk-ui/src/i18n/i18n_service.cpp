@@ -4,6 +4,7 @@
 #include "core/log.h"
 #include "i18n/language_tag.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <string>
@@ -135,6 +136,20 @@ namespace i18n {
       return it->second;
     }
     return {};
+  }
+
+  std::string_view Service::englishOf(std::string_view text) const {
+    // One character is not a word: a keypad or a keyboard on the screen must leave nothing of what is typed on it.
+    if (std::ranges::count_if(text, [](char c) { return (c & 0xC0) != 0x80; }) < 2) {
+      return {};
+    }
+    const auto holds = [text](const auto& entry) { return entry.second == text; };
+    if (const auto it = std::ranges::find_if(m_active, holds); it != m_active.end()) {
+      const auto english = m_fallback.find(it->first);
+      return english != m_fallback.end() ? std::string_view(english->second) : std::string_view(it->first);
+    }
+    const auto it = std::ranges::find_if(m_fallback, holds);
+    return it != m_fallback.end() ? std::string_view(it->second) : std::string_view{};
   }
 
 } // namespace i18n

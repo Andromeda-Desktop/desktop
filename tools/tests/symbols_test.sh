@@ -40,6 +40,28 @@ refused lost "has no debug packages"
 refused mixed "usr/bin/andromeda has no debug file"
 refused bare "its debug file has no functions or lines"
 
+# A unit without a program has no debug files; one that lost them still stops.
+mkdir -p power/pkg power/p/usr/share && echo x > power/p/usr/share/a
+tar -C power/p -c usr | zstd -q > "power/pkg/andromeda-power-git-1:1-1-any.pkg.tar.zst"
+"$TOOLS/symbols-pack.sh" power-v2026.1.1 power/pkg power/out > pack.log 2>&1 || fail "a unit without a program: $(cat pack.log)"
+[[ -d power/out && -z $(ls power/out) ]] || fail "a unit without a program has a tar: $(ls power/out)"
+
+# A unit release keeps its debs with their debug packages, on Debian and on Ubuntu, and nothing of the other units.
+mkdir debs
+touch debs/andromeda-shell_1_amd64.deb debs/andromeda-shell-dbgsym_1_amd64.deb debs/andromeda-shell-dbgsym_1_amd64.ddeb \
+  debs/andromeda-power_1_all.deb debs/andromeda-greeter-dbgsym_1_amd64.deb debs/andromeda-greeter-dbgsym_1_amd64.ddeb
+"$TOOLS/deb-only.sh" debs andromeda-shell andromeda-extra
+kept=$(cd debs && printf '%s\n' * | LC_ALL=C sort | tr '\n' ' ')
+[[ $kept == "andromeda-shell-dbgsym_1_amd64.ddeb andromeda-shell-dbgsym_1_amd64.deb andromeda-shell_1_amd64.deb " ]] || fail "kept: $kept"
+
+# A unit without a PAM file, such as power, builds alone; the others get Debian's stacks.
+mkdir -p stage/power/usr/bin stage/shell/etc/pam.d
+"$TOOLS/deb-pam.sh" stage || fail "a unit without PAM files stopped the build"
+printf 'auth include system-local-login\nsession include system-login\nauth required pam_unix.so\n' > stage/shell/etc/pam.d/lock
+"$TOOLS/deb-pam.sh" stage
+[[ $(cat stage/shell/etc/pam.d/lock) == $'@include common-auth\n@include common-session\nauth required pam_unix.so' ]] ||
+  fail "$(cat stage/shell/etc/pam.d/lock)"
+
 id=$(readelf -n good/p/usr/bin/andromeda | sed -n 's/.*Build ID: //p')
 report() { # MODULES
   printf 'component: andromeda\nversion: v2026.1.1 (gabc)\npid: 1\nsignal: SIGSEGV (11)\nbacktrace:\n'

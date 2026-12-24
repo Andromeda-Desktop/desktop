@@ -114,9 +114,7 @@ docker run --rm --network host --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT:/o" -v 
   ccache --show-stats --verbose | tee /o/ccache-stats.log
   [ "$built" = 0 ] || exit 11
   # A unit release: the other debs are empty.
-  if [ -n "$ONLY_DEBS" ]; then
-    for deb in /o/*.deb; do name=$(basename "$deb"); case " $ONLY_DEBS " in *" ${name%%_*} "*) ;; *) rm "$deb" ;; esac; done
-  fi
+  [ -z "$ONLY_DEBS" ] || tools/deb-only.sh /o $ONLY_DEBS || exit 11
   # andromeda-link comes from the Link release, not this source; install every other package. An app build installs
   # only its release unit: the other debs are empty. What the unit needs from the core (andromeda-preview) comes from
   # the published apt repo of this base.
