@@ -112,7 +112,6 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
   { meson compile -C compositor/build-debug andromeda harness-clients && cd compositor &&
       bash tests/harness/check.sh ./build-debug/andromeda gesture title_bar_menu ipc_state; } > /src/e2e-logs/harness.log 2>&1 ||
     { echo "FAIL harness"; tail -n 60 /src/e2e-logs/harness.log; echo harness >> /src/e2e-failed.txt; }
-  cp -r /src/artifacts /src/e2e-logs/ 2> /dev/null
   [ -z "${unit:-}" ] || exit 11
   [ ! -s /src/e2e-failed.txt ] || exit 12
 ' || status=$?
@@ -128,7 +127,8 @@ if [[ $status == 1[12] ]]; then
 fi
 case $status in
   0) echo "PASS: unit suites and E2E" ;;
-  10) echo "FAIL build: $(tail -n 3 "$OUT/src/build.log")" ;;
+  10) grep -aE -A6 "(error|fatal error|undefined reference|ERROR)[: ]" "$OUT/src/build.log" | head -n 150 | cut -c 1-300
+    echo "FAIL build: $(tail -n 3 "$OUT/src/build.log")" ;;
   11) echo "FAIL unit suites: $OUT/src/unit.log; E2E failures: $(tr '\n' ' ' < "$OUT/src/e2e-failed.txt")" ;;
   12) echo "FAIL E2E: $(tr '\n' ' ' < "$OUT/src/e2e-failed.txt") (logs: $OUT/src/e2e-logs/)" ;;
   *) echo "FAIL: container exit $status" ;;
