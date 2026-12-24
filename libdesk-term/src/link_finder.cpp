@@ -355,4 +355,85 @@ namespace term {
     return std::nullopt;
   }
 
+  std::vector<RowLink> findLinks(std::span<const LinkRow> rows, const std::string& cwd) {
+    // findLink joins words over at most this many lines on each side; it reads no further here, or a full screen of
+    // words would each read the whole screen.
+    constexpr int kLines = static_cast<int>(kMaxWords) - 1;
+    const int count = static_cast<int>(rows.size());
+    const auto wraps = [&](int row) { return row >= 0 && row < count && rows[static_cast<std::size_t>(row)].wraps; };
+    std::vector<RowLink> links;
+    const auto covered = [&](int row, int col) {
+      for (const RowLink& link : links) {
+        for (const RowSpan& span : link.spans) {
+          if (span.row == row && col >= span.start && col < span.end) {
+            return span.end;
+          }
+        }
+      }
+      return -1;
+    };
+    for (int row = 0; row < count; ++row) {
+      int top = row;
+      int bottom = row;
+      for (int line = 0; top > 0 && (wraps(top - 1) || line < kLines); --top) {
+        line += wraps(top - 1) ? 0 : 1;
+      }
+      for (int line = 0; bottom + 1 < count && (wraps(bottom) || line < kLines); ++bottom) {
+        line += wraps(bottom) ? 0 : 1;
+      }
+      const auto near = rows.subspan(static_cast<std::size_t>(top), static_cast<std::size_t>(bottom - top + 1));
+      const std::span<const char32_t> cells = rows[static_cast<std::size_t>(row)].cells;
+      const int columns = static_cast<int>(cells.size());
+      for (int col = 0; col < columns;) {
+        if (separator(cells[static_cast<std::size_t>(col)])) {
+          ++col;
+          continue;
+        }
+        int end = col + 1;
+        while (end < columns && !separator(cells[static_cast<std::size_t>(end)])) {
+          ++end;
+        }
+        if (const int after = covered(row, col); after >= 0) {
+          col = after;
+          continue;
+        }
+        const std::u32string_view word(cells.data() + col, static_cast<std::size_t>(end - col));
+        // Before a URL inside a word ("url=https://...") the word is no link yet.
+        const bool url = word.contains(U"://");
+        std::optional<RowLink> link = findLink(near, row - top, col, cwd);
+        if (!link) {
+          col = url ? col + 1 : end;
+          continue;
+        }
+        for (RowSpan& span : link->spans) {
+          span.row += top;
+        }
+        const RowSpan& last = link->spans.back();
+        const bool named = url || link->spans.size() > 1 || word.contains(U'/') || word.contains(U':') || word.contains(U'#');
+        const bool letters = std::ranges::any_of(word, [](char32_t c) { return c > 0x7F || std::isalnum(static_cast<int>(c)) != 0; });
+        const int next = last.row == row ? last.end : end;
+        if (named && letters) {
+          links.push_back(std::move(*link));
+        }
+        col = std::max(col + 1, next);
+      }
+    }
+    return links;
+  }
+
+  std::vector<std::string> linkLetters(std::size_t count) {
+    static constexpr std::string_view kLetters = "ASDFGHJKLQWERTYUIOPZXCVBNM";
+    std::vector<std::string> out;
+    const bool pairs = count > kLetters.size();
+    count = std::min(count, kLetters.size() * kLetters.size());
+    for (std::size_t i = 0; i < count; ++i) {
+      std::string& name = out.emplace_back();
+      if (pairs) {
+        name += kLetters[i / kLetters.size()];
+      }
+      name += kLetters[i % kLetters.size()];
+    }
+    return out;
+  }
+
 } // namespace term

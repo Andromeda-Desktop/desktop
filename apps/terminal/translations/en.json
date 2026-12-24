@@ -103,6 +103,9 @@
   },
   "view": {
     "sized-for-phone": "Sized for phone",
+    "links-open": "Type a letter to open",
+    "links-copy": "Shift to copy",
+    "links-none": "No links on screen",
     "stopped-out-of-memory": "Stopped: the system ran out of memory",
     "stopped-processes": "{count} process",
     "stopped-processes-plural": "{count} processes"
@@ -160,6 +163,7 @@
     "open-link": "Open Link",
     "quick-look": "Quick Look",
     "copy-link": "Copy Link",
+    "open-links": "Open Link by Letter",
     "copy": "Copy",
     "paste": "Paste",
     "select-all": "Select All",

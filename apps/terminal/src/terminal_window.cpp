@@ -1468,6 +1468,7 @@ namespace term {
                                               entry(Action::SplitLeft, i18n::tr("terminal.menu.split-left"), roomy), entry(Action::SplitUp, i18n::tr("terminal.menu.split-up"), roomy),
                                               entry(Action::RotateSplit, i18n::tr("terminal.menu.rotate-split"), split != nullptr),
                                               {.separator = true}, entry(Action::Find, i18n::tr("terminal.find.title")),
+                                              entry(Action::OpenLinks, i18n::tr("terminal.menu.open-links")),
                                               entry(Action::ClearScrollback, i18n::tr("terminal.menu.clear-scrollback")),
                                               entry(Action::ResetTerminal, i18n::tr("terminal.menu.reset")), {.separator = true},
                                               entry(Action::Preferences, i18n::tr("terminal.menu.preferences"))}) {
