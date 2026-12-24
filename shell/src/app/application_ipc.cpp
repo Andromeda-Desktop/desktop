@@ -1036,6 +1036,7 @@ void Application::initIpc() {
     m_quickShareService->registerIpc(m_ipcService);
   }
   m_locationService.registerIpc(m_ipcService);
+  m_countdownService.registerIpc(m_ipcService);
   if (bluetooth() != nullptr) {
     registerBluetoothIpc(m_ipcService, *bluetooth(), [this](bool enabled) {
       m_osdOverlay.show(bluetoothOsdContent(enabled));
@@ -1286,7 +1287,12 @@ bool Application::setOutputPower(bool on) {
   m_compositorPlatform.setOutputPowerOffPending(!on);
   if (on) {
     m_lockScreen.markOutputsWoke();
-    return m_compositorPlatform.setOutputPower(true);
+    const bool success = m_compositorPlatform.setOutputPower(true);
+    if (success) {
+      m_screenOffLock.setScreenOn(true);
+      syncScreenOffLock();
+    }
+    return success;
   }
   const auto result = std::make_shared<std::optional<bool>>();
   m_lockScreen.prepareForOutputPowerOff([this, request, result](bool ready) {
@@ -1298,12 +1304,42 @@ bool Application::setOutputPower(bool on) {
       kLog.warn("failed to turn outputs off after preparing the lock frame");
     }
     m_compositorPlatform.setOutputPowerOffPending(false);
+    if (success) {
+      // Compositors without power events: the shell's own request is all it learns.
+      m_screenOffLock.setScreenOn(false);
+      syncScreenOffLock();
+    }
     *result = success;
   });
   return result->has_value() ? **result : true;
 }
 
+void Application::syncScreenOffLock() {
+  if (!m_screenOffLock.waiting()) {
+    m_screenOffLockTimer.stop();
+    return;
+  }
+  if (m_screenOffLockTimer.active()) {
+    return;
+  }
+  m_screenOffLockTimer.start(ScreenOffLock::kDelay, [this] {
+    m_screenOffLock.onDelayElapsed();
+    if (m_configService.shouldLockAfterScreenOff() && !m_lockScreen.isLockHeldOrQueued()) {
+      kLog.info("screens off: locking the session");
+      (void)m_sessionActionRunner.lock();
+    }
+  });
+}
+
 bool Application::runIdleAction(const IdleActionRequest& action) {
+  const bool sleeps = action.kind == IdleActionKind::Suspend || action.kind == IdleActionKind::LockAndSuspend
+      || action.kind == IdleActionKind::Hibernate;
+  if (sleeps && timerHoldsSleep()) {
+    // A computer asleep cannot ring: the sleep waits for the timer, the lock does not.
+    kLog.info("idle sleep waits for a timer");
+    m_sleepAfterTimers = action;
+    return action.kind != IdleActionKind::LockAndSuspend || runIdleAction({.kind = IdleActionKind::Lock, .command = {}});
+  }
   switch (action.kind) {
   case IdleActionKind::None:
     return true;
@@ -1345,4 +1381,20 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
     return true;
   }
   return false;
+}
+
+bool Application::timerHoldsSleep() const {
+  return m_countdownService.keepsAwake()
+      && (upower() == nullptr || !runsOnLowBattery(m_configService.config().battery, upower()->state()));
+}
+
+void Application::sleepAfterTimers() {
+  if (!m_sleepAfterTimers.has_value() || timerHoldsSleep()) {
+    return;
+  }
+  const IdleActionRequest action = *std::exchange(m_sleepAfterTimers, std::nullopt);
+  // Whoever is back at the computer cleared it already (the live idle callback); an app may hold it awake by now.
+  if (m_idleManager.liveIdleSeconds() > 0) {
+    (void)runIdleAction(action);
+  }
 }

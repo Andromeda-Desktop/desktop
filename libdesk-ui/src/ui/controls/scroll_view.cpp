@@ -205,7 +205,17 @@ void ScrollView::dragMove(float position) {
   m_scroll.fingerMove(std::exchange(m_lastDragPosition, position) - position);
 }
 
-void ScrollView::setPaging(float step) { m_scroll.setPageStep(step); }
+void ScrollView::setPaging(float step, float room) {
+  m_scroll.setPageStep(step);
+  if (m_pageRoom == room) {
+    return;
+  }
+  m_pageRoom = room;
+  for (Node* clip : {static_cast<Node*>(this), static_cast<Node*>(m_viewportArea)}) {
+    clip->setClipOutset(room, room, room, room);
+  }
+  applyScrollOffset();
+}
 
 void ScrollView::scrollToPage(std::size_t page) {
   m_pointerScroll = false;
@@ -611,12 +621,15 @@ void ScrollView::applyScrollOffset() {
       m_content->setPosition(viewportPaddingLeft() + gutter, m_viewportPaddingV - shown);
     }
   }
-  if (m_viewportArea != nullptr) {
-    const bool vertical = m_orientation == ScrollOrientation::Vertical && m_edgeFade > 0.0F;
+  if (m_viewportArea != nullptr && m_orientation == ScrollOrientation::Vertical) {
     m_viewportArea->setEdgeFade(
-        vertical ? std::min(m_edgeFade, scrollOffset()) : 0.0F,
-        vertical ? std::min(m_edgeFade, maxScrollOffset() - scrollOffset()) : 0.0F
+        std::min(m_edgeFade, scrollOffset()), std::min(m_edgeFade, maxScrollOffset() - scrollOffset())
     );
+  } else if (m_viewportArea != nullptr) {
+    const float step = m_scroll.pageStep();
+    const float page = step > 0.0F ? std::clamp(std::round(scrollPosition() / step) * step, 0.0F, maxScrollOffset()) : 0.0F;
+    const float fade = step > 0.0F ? std::min(m_pageRoom, std::abs(scrollPosition() - page)) : 0.0F;
+    m_viewportArea->setEdgeFade(fade, fade, true);
   }
   if (m_scrollbar != nullptr && m_scrollbarShown) {
     const float viewportExtent = m_orientation == ScrollOrientation::Horizontal ? m_viewportWidth : m_viewportHeight;

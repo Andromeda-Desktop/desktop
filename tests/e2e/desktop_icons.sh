@@ -40,7 +40,7 @@ with_noctalia '
   right=$(( $(jq -r ".x + .width" <<< "$area") ))
   top=$(jq -r .y <<< "$area")
   x=$(( right - 16 - 48 ))
-  y=$(( top + 16 + 104 + 30 ))
+  y=$(( top + 16 + 112 + 30 ))
   "'"$POINTER"'" 1280 720 move "$x" "$y" click 272 > /dev/null
   "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null
   grim "$OUT/selected.png"

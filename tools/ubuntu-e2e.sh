@@ -42,7 +42,7 @@ gpu=(-e WLR_RENDERER_FORCE_SOFTWARE=1)
 [[ -e /dev/dri/renderD128 ]] && gpu=(--device /dev/dri --group-add "$(stat -c %g /dev/dri/renderD128)")
 # quickshare and link_mirror unshare a user and net namespace; the default seccomp profile refuses it.
 docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${gpu[@]}" -e HOME=/tmp --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT/src:/src" -w /src \
-  -e NOCTALIA -e SCRIPTS="$scripts" -e PORTAL=/usr/libexec/xdg-desktop-portal "$IMAGE" bash -c '
+  -e USER="$(id -un)" -e NOCTALIA -e SCRIPTS="$scripts" -e PORTAL=/usr/libexec/xdg-desktop-portal "$IMAGE" bash -c '
   set -o pipefail
   # A setup that failed halfway leaves a dir without build.ninja; remove it and set up again.
   { [ -f compositor/build-debug/build.ninja ] || { rm -rf compositor/build-debug &&

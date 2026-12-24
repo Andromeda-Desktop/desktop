@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <numeric>
 #include <utility>
 
 namespace {
@@ -223,6 +224,11 @@ void Segmented::setThumbRoles(ColorRole fill, ColorRole label) {
   restyleLens();
 }
 
+void Segmented::setGlassThumb(bool glass) {
+  m_lens->setGlass(glass);
+  restyleLens();
+}
+
 void Segmented::setEnabled(bool enabled) {
   if (m_enabled == enabled) {
     return;
@@ -380,6 +386,27 @@ void Segmented::holdWidths(Renderer& renderer) {
   }
 }
 
+void Segmented::shareWidth(Renderer& renderer, float width) {
+  const float room = width - paddingLeft() - paddingRight();
+  if (!m_equalSegmentWidths || m_buttons.empty() || room <= 0.0F) {
+    return;
+  }
+  std::vector<float> held;
+  held.reserve(m_buttons.size());
+  for (Button* btn : m_buttons) {
+    held.push_back(btn != nullptr ? heldWidth(renderer, *btn) : 0.0F);
+  }
+  const float count = static_cast<float>(held.size());
+  const float total = std::accumulate(held.begin(), held.end(), 0.0F);
+  const bool equal = std::ranges::max(held) <= room / count;
+  const float spare = std::max(0.0F, room - total) / count;
+  for (std::size_t i = 0; i < m_buttons.size(); ++i) {
+    if (m_buttons[i] != nullptr) {
+      m_buttons[i]->setFlexGrow(equal ? 1.0F : held[i] + spare);
+    }
+  }
+}
+
 void Segmented::placeLens(bool animate) {
   if (m_selected >= m_buttons.size() || m_buttons[m_selected] == nullptr) {
     m_lens->hide();
@@ -419,6 +446,7 @@ void Segmented::applyOuterStyle() {
 
 void Segmented::doLayout(Renderer& renderer) {
   holdWidths(renderer);
+  shareWidth(renderer, width());
   Flex::doLayout(renderer);
   settleLayout();
 }
@@ -440,6 +468,7 @@ LayoutSize Segmented::doMeasure(Renderer& renderer, const LayoutConstraints& con
 
 void Segmented::doArrange(Renderer& renderer, const LayoutRect& rect) {
   holdWidths(renderer);
+  shareWidth(renderer, rect.width);
   Flex::doArrange(renderer, rect);
   settleLayout();
 }
