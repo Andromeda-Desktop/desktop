@@ -52,6 +52,7 @@ show_running = false
 pinned = ["painter"]
 CONFIG
 
+export ANDROMEDA_LOG_LEVEL=debug DESK_DOCK_GEOMETRY=1
 with_noctalia '
   WAIT_S=5
   fail() { echo "FAIL: $*"; exit 1; }
@@ -61,7 +62,16 @@ with_noctalia '
   area=$("$ANDROMEDA" outputs --json | jq -c ".[0].usable_area")
   icon_x=$(( $(jq -r ".x + .width" <<< "$area") - 16 - 48 ))
   icon_y=$(( $(jq -r .y <<< "$area") + 16 + 40 ))
-  dock_y=$(( 720 - 36 ))
+  # dock BUTTON: that button on Painter in the dock, where the dock last drew it.
+  dock() {
+    local at x y w h ox oy
+    at=$(grep -E "dock item painter " "$OUT/noctalia.log" | tail -n 1 | awk "{print \$(NF-3), \$(NF-2), \$(NF-1), \$NF}")
+    [[ -n $at ]] || fail "the dock did not draw Painter"
+    read -r x y w h <<< "$at"
+    read -r ox oy <<< "$("$ANDROMEDA" layers --json | jq -r "[.[] | select(.namespace == \"andromeda-dock\" and .mapped)][0] | \"\(.x) \(.y)\"")"
+    echo "dock at $ox $oy, Painter at $at"
+    point move $(( ox + x + w / 2 )) $(( oy + y + h / 2 )) click "$1"
+  }
 
   open_launcher painter
   wtype -k Return
@@ -76,7 +86,7 @@ with_noctalia '
     wtype -M ctrl -k k -m ctrl; settle_shell
     stable_grim "$OUT/launcher-$mode.png"
     "$NOCTALIA" msg panel-close > /dev/null; settle_shell
-    point move 640 "$dock_y" click 273
+    dock 273
     stable_grim "$OUT/dock-$mode.png"
     point tap 1
     point move "$icon_x" "$icon_y" click 273
@@ -100,10 +110,10 @@ with_noctalia '
   wtype -k Return
   wait_for "Always Use Fast Graphics Card was not saved" grep -q "^Fast=painter;" "$CHOICES"
   "$NOCTALIA" msg panel-close > /dev/null; settle_shell
-  point move 640 "$dock_y" click 272
+  dock 272
   wait_for "the dock did not start it on the fast card" got "card:pci-0000_03_00_0"
   rm "$RECEIVED"
-  point move 640 "$dock_y" click 273
+  dock 273
   stable_grim "$OUT/dock-always-light.png"
   point tap 1
 
@@ -113,7 +123,7 @@ with_noctalia '
   wtype -M ctrl -k k -m ctrl; settle_shell
   stable_grim "$OUT/launcher-one-card.png"
   "$NOCTALIA" msg panel-close > /dev/null; settle_shell
-  point move 640 "$dock_y" click 272
+  dock 272
   wait_for "the dock did not start it on the only card" got "card:"
 '
 echo "PASS; artifacts: $OUT"
