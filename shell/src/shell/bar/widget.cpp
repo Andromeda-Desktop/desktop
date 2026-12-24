@@ -5,10 +5,12 @@
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
+#include "render/text/glyph_registry.h"
 #include "shell/bar/widget_action_dispatcher.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "ui/builders.h"
 #include "ui/controls/context_menu_popup.h"
+#include "ui/controls/glyph.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 
@@ -161,9 +163,47 @@ void Widget::syncOuterFromRoot() noexcept {
   if (outer == nullptr || m_innerRoot == nullptr) {
     return;
   }
-  outer->setSize(m_innerRoot->width(), m_innerRoot->height());
+  // A widget that is more than its symbol now (a label came) keeps its whole width.
+  const float box = m_innerRoot->width();
+  const bool trimmed = m_drawn.size > 0.0F && box > 0.0F && box <= bar_symbol_margin::kWidestBox * m_contentScale + 0.5F;
+  const auto blank = trimmed
+      ? bar_symbol_margin::blank(box, m_drawn, m_renderScale)
+      : bar_symbol_margin::Blank{};
+  outer->setSize(box - blank.left - blank.right, m_innerRoot->height());
+  if (m_symbol.has_value()) {
+    m_innerRoot->setPosition(-blank.left, m_innerRoot->y());
+  }
   outer->setVisible(m_innerRoot->visible());
   outer->setParticipatesInLayout(m_innerRoot->participatesInLayout());
+}
+
+namespace {
+  // The first symbol drawn under `node`.
+  const Glyph* shownGlyph(const Node* node) {
+    if (node == nullptr || !node->visible()) {
+      return nullptr;
+    }
+    if (const auto* glyph = dynamic_cast<const Glyph*>(node); glyph != nullptr) {
+      return glyph;
+    }
+    for (const auto& child : node->children()) {
+      if (const Glyph* glyph = shownGlyph(child.get()); glyph != nullptr) {
+        return glyph;
+      }
+    }
+    return nullptr;
+  }
+} // namespace
+
+void Widget::measureSymbol(Renderer& renderer) {
+  if (!m_symbol.has_value()) {
+    return;
+  }
+  if (const Glyph* shown = shownGlyph(m_innerRoot); shown != nullptr) {
+    const char32_t symbol = m_symbol->empty() ? shown->codepoint() : GlyphRegistry::lookup(*m_symbol);
+    m_drawn = bar_symbol_margin::drawn(renderer, symbol, shown->fontSize());
+    m_renderScale = renderer.renderScale();
+  }
 }
 
 void Widget::setAnimationManager(AnimationManager* mgr) noexcept { m_animations = mgr; }

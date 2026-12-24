@@ -6,10 +6,10 @@ Notation: h height, r radius, p padding (vertical / horizontal), g gap. "R5" etc
 
 | Part | Spec |
 |---|---|
-| island | h 32, capsule, bar glass (§5.2), E2; both ends 14 (`island.end_inset`), items 12 apart (`island.symbol_gap`) |
+| island | h 32, capsule, bar glass (§5.2), E2; both ends 16 (`island.end_inset`), items 12 apart (`island.symbol_gap`), a symbol and its own word 8. All three count from what is drawn, not from a symbol's square: a Bluetooth rune fills half of it, the wireless fan nearly all. A symbol's place follows its usual state, so a change of state moves nothing; its hit area keeps the whole square and half of each gap (user, 2026-12-23) |
 | left islands | launcher 16 and the workspace track in the first; app icon 16, g 8 (R4), app name headline in the second, at most 200 wide with its ends |
 | workspace track | dots: 7 round, gap 5; the current workspace is a 20 x 7 capsule in label_1, others label_3 (user, 2026-11-02; replaces the lens cells); at most seven show, the current one in the middle, and an end dot is 4 while more follow |
-| right island | status symbols 16; clock headline, tabular; groups split by a hairline |
+| right island | status symbols 16, in one even row with no hairline; clock headline, tabular |
 | ends | the left island starts with a launcher button; the right island ends with a Control Center button; a status symbol (Wi-Fi, Bluetooth) opens its own detail page (user, 2026-11-18) |
 | center rest | up to 280 x 32 capsule, p 8, g 8, width hugs content; date state: at least 160 wide, date (footnote 500) centred; media state: no minimum width, art 20 circle at the leading edge inset 6 (R5: (32 - 20) / 2), song title (footnote, label_1, one line, ellipsis; it shrinks first when the pill reaches 280), waveform, then the time alone (the date's style, the user's 12/24 h format; a vertical bar's lane shows no time); then divider 1 x 12 separator, privacy dots 6 (camera success, mic warning), unread count caption after a bell symbol (label_2, gap 4: a bare number reads as a workspace); a change between states runs P7a (7.6); tap: the privacy dots open the privacy card (9.2), a resting status's glyph (warning) opens its sender's page, anywhere else opens the calendar |
 

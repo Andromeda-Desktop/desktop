@@ -1,4 +1,5 @@
 #include "shell/bar/widgets/active_window_widget.h"
+
 #include "config/app_icon_settings.h"
 
 #include "compositors/compositor_platform.h"
@@ -7,6 +8,7 @@
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
+#include "shell/bar/bar_symbol_margin.h"
 #include "system/app_identity.h"
 #include "system/desktop_entry.h"
 #include "system/internal_app_metadata.h"
@@ -138,7 +140,12 @@ void ActiveWindowWidget::doLayout(Renderer& renderer, float containerWidth, floa
     if (m_chevron != nullptr) {
       m_chevron->setColor(widgetForegroundOr(colorSpecFromRole(ColorRole::Label1)));
       m_chevron->measure(renderer);
-      tail = m_chevron->width() + Style::spaceXs * m_contentScale;
+      // The pill ends its inset after the drawn arrow, not after the arrow's box.
+      const auto blank = bar_symbol_margin::blank(
+          m_chevron->width(), bar_symbol_margin::drawn(renderer, m_chevron->codepoint(), m_chevron->fontSize()),
+          renderer.renderScale()
+      );
+      tail = m_chevron->width() - blank.right + Style::spaceXs * m_contentScale;
       m_chevron->setVisible(showTitle && maxLength > iconSize + m_iconGap + 2.0F * tail);
       if (!m_chevron->visible()) {
         tail = 0.0F;

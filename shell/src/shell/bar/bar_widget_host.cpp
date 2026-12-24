@@ -17,6 +17,7 @@
 #include "render/scene/input_area.h"
 #include "shell/bar/bar_corner_shape.h"
 #include "shell/bar/bar_reserved_zone.h"
+#include "shell/bar/bar_symbol_margin.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/bar/widgets/plugin_widget.h"
@@ -298,6 +299,11 @@ void Bar::populateWidgets(BarInstance& instance) {
         wcPtr != nullptr ? wcPtr->type : baseName, wcPtr, &instance.barConfig.actions,
         std::format("bar.{}", instance.barConfig.name), &m_actionDispatcher
     );
+    if (instance.barConfig.position == "top" || instance.barConfig.position == "bottom") {
+      if (const auto symbol = bar_symbol_margin::symbolOf(widgetType); symbol.has_value()) {
+        widget->setSymbol(*symbol);
+      }
+    }
     widget->setBarCapsuleSpec(groupSpec != nullptr ? *groupSpec : options.capsule);
     if (options.color.has_value()) {
       widget->setWidgetForeground(options.color);
