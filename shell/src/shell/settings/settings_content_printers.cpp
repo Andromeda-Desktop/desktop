@@ -91,7 +91,7 @@ namespace settings {
         }));
       }
       const ColorRole role = error != nullptr ? ColorRole::DangerText
-          : p != nullptr && p->state == PrinterState::NeedsAttention ? ColorRole::Warning
+          : p != nullptr && p->state == PrinterState::NeedsAttention ? ColorRole::WarningText
                                                                       : ColorRole::Label2;
       line->addChild(ui::label({.text = error != nullptr ? *error : status,
                                 .fontSize = Tokens::typeFootnote.size * scale, .color = colorSpecFromRole(role),

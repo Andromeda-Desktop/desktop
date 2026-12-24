@@ -119,7 +119,7 @@ public:
   [[nodiscard]] ColorRole markInk() const noexcept {
     const PaletteTone tone = paletteTone();
     const bool light = tone == PaletteTone::Dark || (tone == PaletteTone::Scheme && !isLightPalette());
-    return light ? ColorRole::Warning : ColorRole::Label1;
+    return light ? ColorRole::WarningText : ColorRole::Label1;
   }
   void setOnInk(std::function<void()> changed) { m_onInk = std::move(changed); }
 
@@ -141,7 +141,10 @@ public:
     for (Underlay& rect : rects) {
       rect.x -= inset;
       rect.width += inset * 2.0F;
-      rect.fill = colorSpecFromRole(ColorRole::Warning, 0.16F);
+      rect.fill = colorSpecFromRole(
+          ColorRole::Warning,
+          isResolvedLightTheme() ? Tokens::componentNoteDueTintLight : Tokens::componentNoteDueTintDark
+      );
       rect.radius = Style::scaledRadius(Tokens::radiusR8, m_scale);
     }
     setUnderlays(std::move(rects));
@@ -151,7 +154,7 @@ protected:
   Decoration decorate(std::string_view text) override {
     const ColorRole mark = markInk();
     // Zero keeps the field's own ink.
-    const Look look{text.size(), m_range, mark == ColorRole::Warning ? packed(colorForRole(mark, this)) : 0U};
+    const Look look{text.size(), m_range, mark == ColorRole::WarningText ? packed(colorForRole(mark, this)) : 0U};
     if (look != m_look) {
       m_look = look;
       auto spans = std::make_shared<TextSpans>();
@@ -255,14 +258,14 @@ void QuickCapturePanel::create() {
       .out = &m_clockGlyph,
       .glyph = "clock",
       .glyphSize = Tokens::sizeSymbolInline * s,
-      .color = colorSpecFromRole(ColorRole::Warning),
+      .color = colorSpecFromRole(ColorRole::WarningText),
       .visible = false,
   }));
   info->addChild(ui::label({
       .out = &m_when,
       .fontSize = Tokens::typeHeadline.size * s,
       .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
-      .color = colorSpecFromRole(ColorRole::Warning),
+      .color = colorSpecFromRole(ColorRole::WarningText),
       .maxLines = 1,
       .visible = false,
   }));
@@ -436,7 +439,7 @@ void QuickCapturePanel::applyInk() {
     m_when->setColor(colorSpecFromRole(mark));
   }
   // Secondary ink is too faint at this size where the glass has dark ink.
-  const ColorRole quiet = mark == ColorRole::Warning ? ColorRole::Label2 : ColorRole::Label1;
+  const ColorRole quiet = mark == ColorRole::WarningText ? ColorRole::Label2 : ColorRole::Label1;
   for (Label* hint : m_hints) {
     hint->setColor(colorSpecFromRole(quiet));
   }
@@ -649,7 +652,7 @@ void QuickCapturePanel::save() {
   if (m_saving) {
     return;
   }
-  if (blank(m_text)) {
+  if (desk::notes::captureLines(m_text, std::nullopt).empty()) {
     PanelManager::instance().close();
     return;
   }

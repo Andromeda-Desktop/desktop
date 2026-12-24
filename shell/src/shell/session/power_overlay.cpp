@@ -1238,7 +1238,7 @@ void PowerOverlay::syncBlockerList(Renderer& renderer) {
                    .fontWeight = static_cast<FontWeight>(Style::glassWeight(Tokens::typeHeadline.weight)),
                    .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}),
         ui::label({.text = entry.detail, .fontSize = Tokens::typeFootnote.size * s,
-                   .color = colorSpecFromRole(entry.stuck ? ColorRole::Warning : ColorRole::Label2), .maxLines = 1})
+                   .color = colorSpecFromRole(entry.stuck ? ColorRole::WarningText : ColorRole::Label2), .maxLines = 1})
     ));
     if (entry.hasWindow) {
       auto act = alertButton(
