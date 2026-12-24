@@ -22,4 +22,11 @@ namespace lock_prompt {
     return join(title, hint.empty() ? body : hint);
   }
 
+  // Something else takes the reason card's place in `state` (an AuthColumn::State): the card goes, its reason stays.
+  template <typename State> void moveReasonToHint(State& state, bool typing, const Join& join) {
+    state.hint = hintWithReason(state.hint, state.hintError, typing, state.reasonTitle, state.reasonBody, join);
+    state.reasonTitle.clear();
+    state.reasonBody.clear();
+  }
+
 } // namespace lock_prompt

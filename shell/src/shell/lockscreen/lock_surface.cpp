@@ -1958,7 +1958,13 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     fillLockWidgetData(cards, m_config->config().lockscreen, m_weather, m_statusIsland);
   }
   m_cards.setData(std::move(cards));
-  // A ringing phone call (rulebook 9.15 call card); it takes the reason card's place above the account.
+  // What takes the reason card's place above the account leaves the reason on the line under the field.
+  const auto reasonToHint = [this, &state] {
+    lock_prompt::moveReasonToHint(state, !m_password.empty(), [](std::string_view first, std::string_view second) {
+      return i18n::tr("lockscreen.reason-hint", "reason", first, "text", second);
+    });
+  };
+  // A ringing phone call (rulebook 9.15 call card); it takes the reason card's place.
   LockCallCard::State call;
   if (visible && m_link != nullptr) {
     if (const auto active = m_link->activeCall(); active.has_value() && active->ringing) {
@@ -1972,14 +1978,12 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   if (call.deviceId.empty()) {
     m_declinePending.clear();
   } else {
-    state.reasonTitle.clear();
-    state.reasonBody.clear();
     if (call.declinePending && !state.hintError && m_powerError.empty()) {
       state.hint = i18n::tr("lockscreen.call.decline-pending");
     }
+    reasonToHint();
   }
-  // The user's timers. One that ended takes the reason card's place, and the reason moves to the line under the field;
-  // one that counts leaves it. A call goes first.
+  // The user's timers. One that ended takes the reason card's place; one that counts leaves it. A call goes first.
   LockTimerCard::State timer;
   if (visible && m_timers.list && call.deviceId.empty()) {
     if (const auto timers = m_timers.list(); !timers.empty()) {
@@ -1989,14 +1993,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
         timer.more = timers.size() - 1;
       }
       if (ended) {
-        state.hint = lock_prompt::hintWithReason(
-            state.hint, state.hintError, !m_password.empty(), state.reasonTitle, state.reasonBody,
-            [](std::string_view first, std::string_view second) {
-              return i18n::tr("lockscreen.reason-hint", "reason", first, "text", second);
-            }
-        );
-        state.reasonTitle.clear();
-        state.reasonBody.clear();
+        reasonToHint();
       }
     }
     if (m_config != nullptr) {

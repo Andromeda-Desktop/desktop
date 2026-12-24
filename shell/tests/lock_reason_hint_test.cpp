@@ -1,4 +1,4 @@
-// What the line under the lock screen's password field says while an ended timer has the reason card's place.
+// What the line under the lock screen's password field says while a call or an ended timer has the reason card's place.
 #include "i18n/i18n.h"
 #include "i18n/i18n_service.h"
 #include "shell/lockscreen/lock_reason_hint.h"
@@ -25,4 +25,19 @@ int main() {
   // No reason, no change.
   TEST_CHECK(line("", false, false, false).empty());
   TEST_CHECK(line("Look at the camera", false, false, false) == "Look at the camera");
+
+  // The card goes and its reason stays, also when Decline was pressed.
+  struct State {
+    std::string hint;
+    bool hintError = false;
+    std::string reasonTitle = "Locked from your phone";
+    std::string reasonBody = "Face unlock is off";
+  };
+  State ringing;
+  lock_prompt::moveReasonToHint(ringing, false, join);
+  TEST_CHECK(ringing.hint == "Locked from your phone. Face unlock is off");
+  TEST_CHECK(ringing.reasonTitle.empty() && ringing.reasonBody.empty());
+  State declined{.hint = i18n::tr("lockscreen.call.decline-pending")};
+  lock_prompt::moveReasonToHint(declined, false, join);
+  TEST_CHECK(declined.hint == "Locked from your phone. Type your password to decline the call");
 }
