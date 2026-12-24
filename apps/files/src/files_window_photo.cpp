@@ -54,14 +54,13 @@ void FilesWindow::showPhotoProblem(photo_save::Problem problem, const fs::path& 
 }
 
 // The editor opens at once on the picture the Gallery already shows; its controls wake up when the photo is read.
-void FilesWindow::editPhoto(const fs::path& photo) {
+void FilesWindow::editPhoto(const fs::path& photo, std::shared_ptr<const PhotoEditor::Session> left) {
   if (!photo_save::editable(photo) || m_browser->photoEdit() != nullptr) {
     return;
   }
   const Session session = std::make_shared<PhotoEditor::Session>();
   session->path = photo;
-  FileBrowser* browser = m_browser;
-  if (!browser->editPhoto(session)) {
+  if (!m_browser->editPhoto(session)) {
     return;
   }
   struct Read {
@@ -75,7 +74,7 @@ void FilesWindow::editPhoto(const fs::path& photo) {
     }
     auto preview = photo_edit::preview(opened->photo.rgba.data(), opened->size(), PhotoEditor::kPreviewPx);
     return {.photo = std::make_shared<const photo_save::Opened>(std::move(*opened)), .preview = std::move(preview)};
-  }, [this, session, photo](Read& read) {
+  }, [this, session, photo, left = std::move(left)](Read& read) {
     if (!read.photo) {
       if (m_browser->photoEdit() == session) {
         m_browser->endPhotoEdit();
@@ -88,6 +87,11 @@ void FilesWindow::editPhoto(const fs::path& photo) {
     session->preview = std::move(read.preview);
     session->opened = opened.recipe;
     session->now = {.recipe = opened.recipe, .framed = opened.recipe};
+    if (left != nullptr && left->opened == opened.recipe && left->size.width == session->size.width && left->size.height == session->size.height) {
+      session->now = left->now;
+      session->undo = left->undo;
+      session->redo = left->redo;
+    }
     session->goes = opened.place == photo_save::Place::Here     ? PhotoEditor::Goes::Here
                     : opened.place == photo_save::Place::Beside ? PhotoEditor::Goes::Beside
                                                                 : PhotoEditor::Goes::Pictures;
@@ -114,10 +118,18 @@ void FilesWindow::photoEditAsks(FileBrowser& browser, const Session& session, Ph
   if (!session->ready || !session->changed()) {
     return;
   }
-  // Nothing asks "are you sure": leaving is one press, and so is coming back with every step still there.
-  showActionToast(i18n::tr("files.photo.not-saved", "name", session->path.filename().string()), i18n::tr("files.window.undo"), [this, session] {
-    m_browser->showInGallery(session->path.filename().string());
-    DeferredCall::callLaterIfAlive(m_alive, [this, session] { (void)m_browser->editPhoto(session); });
+  // Nothing asks "are you sure": leaving is one press, and so is coming back with every step still there. The message
+  // keeps the steps, not the pixels: those are read again.
+  const auto left = std::make_shared<PhotoEditor::Session>();
+  left->path = session->path;
+  left->size = session->size;
+  left->opened = session->opened;
+  left->now = session->now;
+  left->undo = session->undo;
+  left->redo = session->redo;
+  showActionToast(i18n::tr("files.photo.not-saved", "name", left->path.filename().string()), i18n::tr("files.window.undo"), [this, left] {
+    m_browser->showInGallery(left->path.filename().string());
+    DeferredCall::callLaterIfAlive(m_alive, [this, left] { editPhoto(left->path, left); });
   });
 }
 

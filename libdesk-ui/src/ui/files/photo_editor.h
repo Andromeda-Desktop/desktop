@@ -113,7 +113,6 @@ private:
   void once(const std::function<Step(Step)>& edit);
   void undo();
   void redo();
-  void straighten(float degrees);
   void turn();
   void mirror();
   void automatic();
@@ -131,6 +130,7 @@ private:
   [[nodiscard]] photo_edit::Recipe framedAt(const Step& step, float degrees) const;
   [[nodiscard]] photo_edit::Grip gripAt(float x, float y, bool& on) const;
   void paint(Renderer& renderer);
+  void paintStrips(Renderer& renderer);
   void layoutStage(Renderer& renderer);
   void layoutBars(Renderer& renderer);
 
@@ -142,6 +142,7 @@ private:
   // The photo as it is on screen, one texture under both pictures.
   photo_edit::Picture m_turned; // the preview after its turns and mirror
   std::optional<std::pair<int, bool>> m_turnedFor;
+  std::pair<int, int> m_slice; // the size of one light of the strips, buffer px
   std::vector<std::uint8_t> m_lit;
   TextureHandle m_texture{};
   photo_edit::Recipe m_paintedFor;

@@ -887,15 +887,20 @@ bool PhotoEditor::onKey(const KeyboardEvent& event) {
     return false;
   }
   const std::uint32_t mods = event.modifiers & (KeyMod::Ctrl | KeyMod::Shift | KeyMod::Alt);
-  // Space or Enter on a button that the keyboard reached belongs to that button, its release too.
-  const std::array<Button*, 9> buttons{m_cancel, m_auto, m_turn, m_mirror, m_shape, m_beforeButton, m_reset, m_save, m_saveMore};
-  const bool onButton = std::ranges::any_of(buttons, [](const Button* b) { return b->inputArea() != nullptr && b->inputArea()->focused(); });
-  if (onButton && KeySymbol::isEnterOrSpace(event.sym)) {
-    if (m_beforeButton->inputArea()->focused()) {
-      before(event.pressed);
+  // Space or Enter on a button that the keyboard reached belongs to that button. It is pressed from here: past this
+  // point the keys are the folder's, where Enter opens the photo.
+  if (KeySymbol::isEnterOrSpace(event.sym)) {
+    for (Button* b : {m_cancel, m_auto, m_turn, m_mirror, m_shape, m_beforeButton, m_reset, m_save, m_saveMore}) {
+      if (b->inputArea() == nullptr || !b->inputArea()->focused()) {
+        continue;
+      }
+      if (b == m_beforeButton) {
+        before(event.pressed);
+      } else if (event.pressed && !event.repeat && b->enabled()) {
+        (void)b->inputArea()->activate();
+      }
       return true;
     }
-    return false;
   }
   if (!event.pressed || event.preedit) {
     return false;
@@ -1047,19 +1052,7 @@ void PhotoEditor::paint(Renderer& renderer) {
     const Recipe only{.turns = want.turns, .mirror = want.mirror};
     m_turned = photo_edit::render(at.preview.rgba.data(), {.width = at.preview.width, .height = at.preview.height}, only);
     m_turnedFor = turned;
-    // The strips show the middle of the photo, one slice as wide as it stands on screen.
-    const float cell = m_dials[1]->width() * renderer.renderScale() / kSlices;
-    const int h = std::max(1, static_cast<int>(std::lround(kDialBody * m_scale * renderer.renderScale())));
-    const int w = std::max(1, static_cast<int>(std::lround(cell > 1.0F ? cell : static_cast<float>(h))));
-    Recipe middle;
-    const float shape = static_cast<float>(w) / static_cast<float>(h);
-    const float photo = static_cast<float>(m_turned.width) / static_cast<float>(std::max(1, m_turned.height));
-    (photo > shape ? middle.cw : middle.ch) = photo > shape ? shape / photo : photo / shape;
-    const auto part = photo_edit::render(m_turned.rgba.data(), {.width = m_turned.width, .height = m_turned.height}, middle);
-    const auto slice = photo_edit::shrunk(part.rgba.data(), {.width = part.width, .height = part.height}, w, h);
-    for (std::size_t i = 1; i < m_dials.size(); ++i) {
-      m_dials[i]->setSlices(renderer, slice);
-    }
+    m_slice = {};
   }
   const std::uint8_t* pixels = m_turned.rgba.data();
   if (!want.lightUntouched()) {
@@ -1075,6 +1068,25 @@ void PhotoEditor::paint(Renderer& renderer) {
     m_paintedFor = want;
     m_outside->setExternalTexture(renderer, m_texture);
     m_inside->setExternalTexture(renderer, m_texture);
+  }
+}
+
+// The strips show the middle of the photo, one light as wide as it stands on screen.
+void PhotoEditor::paintStrips(Renderer& renderer) {
+  const int w = std::max(1, static_cast<int>(std::lround(m_dials[1]->width() * renderer.renderScale() / kSlices)));
+  const int h = std::max(1, static_cast<int>(std::lround(kDialBody * m_scale * renderer.renderScale())));
+  if (m_slice == std::pair{w, h} || m_turned.rgba.empty()) {
+    return;
+  }
+  m_slice = {w, h};
+  Recipe middle;
+  const float shape = static_cast<float>(w) / static_cast<float>(h);
+  const float photo = static_cast<float>(m_turned.width) / static_cast<float>(std::max(1, m_turned.height));
+  (photo > shape ? middle.cw : middle.ch) = photo > shape ? shape / photo : photo / shape;
+  const auto part = photo_edit::render(m_turned.rgba.data(), {.width = m_turned.width, .height = m_turned.height}, middle);
+  const auto slice = photo_edit::shrunk(part.rgba.data(), {.width = part.width, .height = part.height}, w, h);
+  for (std::size_t i = 1; i < m_dials.size(); ++i) {
+    m_dials[i]->setSlices(renderer, slice);
   }
 }
 
@@ -1102,6 +1114,7 @@ void PhotoEditor::layoutStage(Renderer& renderer) {
     return;
   }
   paint(renderer);
+  paintStrips(renderer);
 
   const Recipe& r = m_session->now.recipe;
   const auto turned = photo_edit::turnedSize(m_session->size, r.turns);

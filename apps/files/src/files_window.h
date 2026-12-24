@@ -255,7 +255,8 @@ public:
   void presentOpenWith(std::vector<std::filesystem::path> paths, bool alwaysUse);
   void galleryAction(std::string_view action, float sceneX, float sceneY); // the Gallery actions capsule
   // Photo edits in the Gallery (files_window_photo.cpp).
-  void editPhoto(const std::filesystem::path& photo);
+  // `left`: an edit people left unsaved, to go on with.
+  void editPhoto(const std::filesystem::path& photo, std::shared_ptr<const PhotoEditor::Session> left = nullptr);
   void photoEditAsks(FileBrowser& browser, const std::shared_ptr<PhotoEditor::Session>& session, PhotoEditor::Ask ask);
   void savePhoto(FileBrowser& browser, const std::shared_ptr<PhotoEditor::Session>& session, bool copy);
   void photoToOriginal(const std::filesystem::path& photo);

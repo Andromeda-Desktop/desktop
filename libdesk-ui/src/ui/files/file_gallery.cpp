@@ -540,6 +540,9 @@ void FileGallery::showRoom(float room, float below) {
                   static_cast<Node*>(m_ambientOld)}) {
     n->setTranslation(middle, half);
   }
+  if (m_editor != nullptr) {
+    m_editor->setTranslation(middle, half);
+  }
   const float wide = width() > 0.0F ? (width() + out) / width() : 1.0F;
   const float tall = height() > 0.0F ? (height() + deeper) / height() : 1.0F;
   m_ambient->setScale(wide, tall);
