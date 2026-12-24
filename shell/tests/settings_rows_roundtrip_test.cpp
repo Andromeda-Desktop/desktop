@@ -1,6 +1,7 @@
 // Every settings row built from the config schema shows what the Settings window writes to its path,
 // and shows its old value again after the override is cleared. The test writes through ConfigService,
 // as the window does, and reads each row back from a rebuilt registry.
+#include "async_file_wait.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "shell/settings/settings_registry.h"
@@ -200,6 +201,6 @@ int main() {
     ++checked;
   }
   std::println("checked {} of {} schema rows", checked, paths.size());
-  std::filesystem::remove_all(root);
+  removeAfterWrites(root);
   return ok && checked > 0 ? 0 : 1;
 }

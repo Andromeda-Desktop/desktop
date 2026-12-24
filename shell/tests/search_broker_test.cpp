@@ -185,6 +185,6 @@ int main() {
   // The overview prefix names no provider: the panel shows the overview.
   TEST_CHECK(broker.search({.text = "/"}).providerOverview);
 
-  std::filesystem::remove_all(state);
+  removeAfterWrites(state);
   return 0;
 }

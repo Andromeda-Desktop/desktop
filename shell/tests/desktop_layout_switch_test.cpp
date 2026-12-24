@@ -397,7 +397,7 @@ int main() {
     }
   }
 
-  std::filesystem::remove_all(root);
+  removeAfterWrites(root);
   if (g_failures == 0) {
     std::println("desktop_layout_switch: ok");
   }
