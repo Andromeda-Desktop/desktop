@@ -135,6 +135,11 @@ if [[ $(grep -c "^keyboard-key code=$KEY_A state=pressed" "$(window_log keys)") 
   exit 1
 fi
 
+# Another window of the same kind is a new target: the state is sent again.
+keys_states=$(grep -c '^dictation-state 5$' "$SHELL_LOG")
+open_window more-keys
+await_lines "$SHELL_LOG" "dictation-state 5" $((keys_states + 1))
+
 "$ANDROMEDA_LOCK_CLIENT" < "$LOCK_FIFO" > "$LOCK_LOG" 2>&1 &
 lock_pid=$!
 exec {lock_fd}> "$LOCK_FIFO"

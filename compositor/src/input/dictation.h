@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,7 +14,7 @@ namespace andromeda {
   // What the focused window offers the words.
   struct DictationTarget {
     uintptr_t field = 0;    // the enabled text input of the focused surface, 0 without one
-    bool surface = false;   // a surface has the keyboard
+    uintptr_t surface = 0;  // has the keyboard, 0 when none does
     bool textInput = false; // its client has a text input
     bool secret = false;    // the field is a password or PIN field
     bool composing = false; // the input method shows a preedit in it
@@ -48,16 +49,28 @@ namespace andromeda {
     [[nodiscard]] bool running() const { return m_state != DictationState::Off; }
     // The preedit `field` shows, empty for any other field.
     [[nodiscard]] const std::string& preeditOf(uintptr_t field) const;
+    // Whether the shell has to hear the state: it changed, the words got another target, or it just started.
+    [[nodiscard]] bool announce();
 
   private:
+    // Where the words go, as the shell tells targets apart; all 0 while they go nowhere.
+    struct Heard {
+      DictationState state = DictationState::Off;
+      uintptr_t field = 0;
+      uintptr_t surface = 0;
+      bool operator==(const Heard&) const = default;
+    };
+
     // The one place the state changes.
-    void enter(DictationState state, uintptr_t field, Edits& out);
+    void enter(DictationState state, const DictationTarget& target, Edits& out);
     void removePreedit(Edits& out);
 
     DictationState m_state = DictationState::Off;
     uintptr_t m_field = 0;  // takes the words while Ready
     uintptr_t m_holder = 0; // shows m_preedit
     std::string m_preedit;
+    Heard m_now;
+    std::optional<Heard> m_heard;
   };
 
 } // namespace andromeda

@@ -20,7 +20,7 @@ namespace {
   constexpr uintptr_t kNotes = 1;
   constexpr uintptr_t kOther = 2;
 
-  DictationTarget field(uintptr_t id) { return {.field = id, .surface = true, .textInput = true}; }
+  DictationTarget field(uintptr_t id) { return {.field = id, .surface = id, .textInput = true}; }
 
   // The text fields of the windows as their apps would show them.
   struct Fields {
@@ -66,6 +66,47 @@ ANDROMEDA_TEST(committedTextStaysAndThePreeditLeavesWithTheFocus) {
   CHECK_EQ(fields.preedit[kNotes], std::string());
 }
 
+ANDROMEDA_TEST(theShellHearsOfEveryNewTargetOnce) {
+  Dictation dictation;
+  Fields fields;
+  fields.apply(dictation.start(field(kNotes)));
+  CHECK(dictation.announce());
+  fields.apply(dictation.retarget(field(kNotes)));
+  CHECK(!dictation.announce());
+
+  // Another field in the same state, the old preedit already removed.
+  fields.apply(dictation.preedit("wor"));
+  fields.apply(dictation.retarget(field(kOther)));
+  CHECK_EQ(fields.preedit[kNotes], std::string());
+  CHECK(dictation.state() == DictationState::Ready);
+  CHECK(dictation.announce());
+  CHECK(!dictation.announce());
+
+  // One text input moves with its client to another window.
+  DictationTarget moved = field(kOther);
+  moved.surface = kNotes;
+  fields.apply(dictation.retarget(moved));
+  CHECK(dictation.announce());
+
+  // Windows without text input take keys; windows that take nothing are all the same.
+  const auto window = [](uintptr_t surface, bool textInput) {
+    return DictationTarget{.surface = surface, .textInput = textInput};
+  };
+  fields.apply(dictation.retarget(window(kNotes, false)));
+  CHECK(dictation.announce());
+  fields.apply(dictation.retarget(window(kOther, false)));
+  CHECK(dictation.state() == DictationState::KeysOnly);
+  CHECK(dictation.announce());
+  fields.apply(dictation.retarget(window(kNotes, true)));
+  CHECK(dictation.announce());
+  fields.apply(dictation.retarget(window(kOther, true)));
+  CHECK(!dictation.announce());
+
+  // A second start is answered by the same state.
+  fields.apply(dictation.start(window(kOther, true)));
+  CHECK(dictation.announce());
+}
+
 ANDROMEDA_TEST(aPasswordFieldIsSentNothing) {
   Dictation dictation;
   Fields fields;
@@ -98,7 +139,7 @@ ANDROMEDA_TEST(wordsWaitWhileTheInputMethodComposes) {
 ANDROMEDA_TEST(onlyFinalWordsReachAnAppWithoutTextInput) {
   Dictation dictation;
   Fields fields;
-  fields.apply(dictation.start({.field = 0, .surface = true, .textInput = false}));
+  fields.apply(dictation.start({.field = 0, .surface = kNotes, .textInput = false}));
   CHECK(dictation.state() == DictationState::KeysOnly);
   fields.apply(dictation.preedit("hal"));
   fields.apply(dictation.commit("hello"));
@@ -128,7 +169,7 @@ ANDROMEDA_TEST(noRandomOrderLeavesAPreeditBehindOrWritesAPassword) {
           shown[edit.field].clear();
           break;
         case DictationEdit::Kind::Type:
-          safe = safe && target.surface && !target.textInput && target.field == 0;
+          safe = safe && target.surface != 0 && !target.textInput && target.field == 0;
           break;
         }
       }
@@ -158,7 +199,7 @@ ANDROMEDA_TEST(noRandomOrderLeavesAPreeditBehindOrWritesAPassword) {
         }
         const uintptr_t next = random() % 4;
         const uint32_t kind = random() % 4;
-        target = {.field = next, .surface = kind != 0, .textInput = kind != 1};
+        target = {.field = next, .surface = kind != 0 ? next + 1 : 0, .textInput = kind != 1};
         if (next == 0 || kind < 2) {
           target.field = 0;
         }

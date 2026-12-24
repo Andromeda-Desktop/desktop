@@ -20,22 +20,31 @@ namespace andromeda {
   Dictation::Edits Dictation::start(const DictationTarget& target) {
     Edits out;
     removePreedit(out);
-    enter(stateFor(target), target.field, out);
+    m_heard.reset();
+    enter(stateFor(target), target, out);
     return out;
   }
 
   Dictation::Edits Dictation::end() {
     Edits out;
-    enter(DictationState::Off, 0, out);
+    enter(DictationState::Off, {}, out);
     return out;
   }
 
   Dictation::Edits Dictation::retarget(const DictationTarget& target) {
     Edits out;
     if (running()) {
-      enter(stateFor(target), target.field, out);
+      enter(stateFor(target), target, out);
     }
     return out;
+  }
+
+  bool Dictation::announce() {
+    if (m_heard == m_now) {
+      return false;
+    }
+    m_heard = m_now;
+    return true;
   }
 
   Dictation::Edits Dictation::leave(uintptr_t field) {
@@ -101,7 +110,8 @@ namespace andromeda {
     return field != 0 && field == m_holder ? m_preedit : none;
   }
 
-  void Dictation::enter(DictationState state, uintptr_t field, Edits& out) {
+  void Dictation::enter(DictationState state, const DictationTarget& target, Edits& out) {
+    const uintptr_t field = target.field;
     if (m_holder != 0 && !(state == DictationState::Ready && field == m_holder)) {
       if (state == DictationState::Composing && field == m_holder) {
         // The input method's preedit has replaced it: removing ours would remove that one.
@@ -113,6 +123,9 @@ namespace andromeda {
     }
     m_state = state;
     m_field = state == DictationState::Ready ? field : 0;
+    // One text input serves all of a client's windows, so the surface is part of which field it is.
+    const bool goes = state != DictationState::Off && state != DictationState::NoField;
+    m_now = {.state = state, .field = goes ? field : 0, .surface = goes ? target.surface : 0};
   }
 
   void Dictation::removePreedit(Edits& out) {

@@ -729,10 +729,14 @@
 
     <event name="dictation_state" since="14">
       <description summary="where dictated words go">
-        Sent after dictate_start and on every change until off. off ends the
-        dictation: after dictate_end, when the user pressed Escape (the key is
-        consumed), and when the session locks or loses its seat. Words sent in
-        any state but ready and keys_only are dropped.
+        Sent after dictate_start and on every change until off. Also sent with
+        an unchanged state when the words get another target (another field, or
+        another window without text input): the old field's preedit is removed
+        by then and nothing has reached the new one, so half-said words of the
+        old one can be dropped. off ends the dictation: after dictate_end, when
+        the user pressed Escape (the key is consumed), and when the session
+        locks or loses its seat. Words sent in any state but ready and
+        keys_only are dropped.
       </description>
       <arg name="state" type="uint" enum="dictation"/>
     </event>

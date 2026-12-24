@@ -172,9 +172,7 @@ namespace andromeda {
       bool operator==(const HoverClickState&) const = default;
     } m_hoverClick;
     uint32_t m_zoomFollow = 0; // dsk_shell_v1 zoom_source bits
-    // The shell that started the dictation, and the state it heard last.
-    wl_resource* m_dictationOwner = nullptr;
-    DictationState m_sentDictation = DictationState::Off;
+    wl_resource* m_dictationOwner = nullptr; // the shell that started the dictation
     bool m_relocked = false;
     bool m_restartPending = false;
     // The shell that sent the freeze_frame not yet answered; nullptr when none waits.

@@ -559,8 +559,6 @@ namespace andromeda {
       dsk_shell_v1_send_dictation_state(self->m_dictationOwner, DSK_SHELL_V1_DICTATION_OFF);
     }
     self->m_dictationOwner = resource;
-    // Every start is answered, also by the state the shell heard before.
-    self->m_sentDictation = DictationState::Off;
     self->m_server.inputMethodRelay()->startDictation();
   }
 
@@ -591,11 +589,10 @@ namespace andromeda {
   }
 
   void DesktopShell::setDictationState(DictationState state) {
-    if (m_dictationOwner == nullptr || state == m_sentDictation) {
+    if (m_dictationOwner == nullptr) {
       return;
     }
     dsk_shell_v1_send_dictation_state(m_dictationOwner, static_cast<uint32_t>(state));
-    m_sentDictation = state;
     if (state == DictationState::Off) {
       m_dictationOwner = nullptr;
     }

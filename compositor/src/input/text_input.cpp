@@ -409,7 +409,7 @@ namespace andromeda {
     if (m_focusedSurface == nullptr) {
       return target;
     }
-    target.surface = true;
+    target.surface = reinterpret_cast<uintptr_t>(m_focusedSurface);
     const wl_client* client = wl_resource_get_client(m_focusedSurface->resource);
     target.textInput = std::ranges::any_of(m_textInputs, [client](const std::unique_ptr<TextInput>& entry) {
       return wl_resource_get_client(entry->input->resource) == client;
@@ -476,7 +476,7 @@ namespace andromeda {
   }
 
   void InputMethodRelay::publishDictation() {
-    if (DesktopShell* shell = m_server->desktopShell()) {
+    if (DesktopShell* shell = m_server->desktopShell(); shell != nullptr && m_dictation.announce()) {
       shell->setDictationState(m_dictation.state());
     }
   }
