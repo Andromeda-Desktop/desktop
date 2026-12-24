@@ -765,6 +765,7 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_registry_system.cpp',
   'src/shell/settings/settings_sidebar.cpp',
   'src/shell/settings/settings_pages.cpp',
+  'src/shell/settings/settings_places.cpp',
   'src/shell/settings/settings_search.cpp',
   'src/shell/settings/quick_setting.cpp',
   'src/shell/settings/settings_window_navigation.cpp',
@@ -1575,6 +1576,7 @@ if build_tests
     'settings_displays',
     'settings_page_columns',
     'settings_pages',
+    'settings_search',
     'settings_choices',
     'settings_duration_choices',
     'settings_update_problem',
@@ -1640,7 +1642,7 @@ if build_tests
       override_options: ['b_ndebug=false'],
     )
     test_args = []
-    if test_name == 'desktop_entry_localization' or test_name == 'emoji_provider' or test_name == 'launcher_settings'
+    if test_name == 'desktop_entry_localization' or test_name == 'emoji_provider' or test_name == 'launcher_settings' or test_name == 'settings_search'
       test_args = [_assets_dir]
     elif test_name == 'theme_package'
       test_args = [meson.project_source_root() / 'protocols' / 'theme-vocabulary.toml']

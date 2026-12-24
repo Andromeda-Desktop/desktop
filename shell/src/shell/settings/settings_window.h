@@ -313,6 +313,11 @@ private:
   bool navigateUp();
   void keepNavScroll();
   void openSearchResult(const settings::SettingEntry& entry);
+  void openPlace(const settings::SettingsPlace& place);
+  // Enter in the search field: the first result's page.
+  void openFirstSearchResult();
+  // Marks and scrolls to the hand-drawn row that m_highlightKey names, once its page has drawn it.
+  void highlightPlace(const settings::SettingsContentContext& ctx);
   void requestSceneRebuild();
   void requestResetPageConfirmation();
   // Sends a compositor-owned path to the compositor's settings manager; false for a shell path. Empty clears it.

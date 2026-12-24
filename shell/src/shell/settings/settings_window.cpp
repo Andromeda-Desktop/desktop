@@ -9,6 +9,7 @@
 #include "shell/settings/settings_alert.h"
 
 #include "shell/settings/settings_pages.h"
+#include "shell/settings/settings_places.h"
 #include "shell/settings/settings_selection_style.h"
 
 #include "calendar/calendar_service.h"
@@ -481,7 +482,7 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
   }
   TooltipManager::instance().forceDestroy();
 
-  // Context forms: "bar:<name>", "search:<query>", "<page or legacy section id>".
+  // Context forms: "bar:<name>", "search:<query>", "place:<page>/<label key>", "<page or legacy section id>".
   std::string page;
   std::string bar;
   std::string search;
@@ -498,6 +499,9 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
       openSearchResult(*hit);
       openedEntry = true;
     }
+  } else if (const auto* place = settings::settingsPlaceFromId(context); place != nullptr) {
+    openPlace(*place);
+    openedEntry = true;
   } else if (context.starts_with("printer:")) {
     // "printer:<queue>" from a print notification opens that queue's details.
     page = "printers";

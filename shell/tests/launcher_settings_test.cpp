@@ -39,6 +39,12 @@ int main(int argc, char** argv) {
   const auto displays = std::ranges::find(display, "displays", &LauncherResult::id);
   TEST_CHECK(displays != display.end() && displays->score > 0.0);
 
+  // A row a page draws by hand has no registry entry; the launcher lists it and opens it in the window.
+  const auto resolution = launcher::settingsResults(registry, config, "resolution");
+  const auto drawn = std::ranges::max_element(resolution, {}, &LauncherResult::score);
+  TEST_CHECK(drawn != resolution.end() && drawn->id == "place:displays/settings.displays.resolution");
+  TEST_CHECK(!drawn->control.has_value());
+
   // Each kind writes what the Settings window writes.
   const auto magnification = entryOf(registry, "dock.magnification");
   TEST_CHECK(quickSetting(magnification)->kind == QuickSetting::Kind::Switch);
