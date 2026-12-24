@@ -50,6 +50,7 @@ if is_wayland
     'src/app/app_services_linux.cpp',
     'src/app/app_updater_none.cpp',
     'src/app/appearance.cpp',
+    'src/app/session_monitor.cpp',
     'src/app/file_chooser.cpp',
     'src/app/single_instance.cpp',
     'src/app/document_open_bus.cpp',

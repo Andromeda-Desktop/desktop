@@ -11,15 +11,40 @@
 
 #include <algorithm>
 #include <system_error>
+#include <unordered_set>
 #include <utility>
 
 namespace notes {
 
   using desk::notes::Document;
   using desk::notes::Failure;
+  using desk::notes::Row;
 
   namespace {
     constexpr Logger kLog("notes");
+
+    void eachNote(const Catalogue& catalogue, const auto& visit) {
+      std::ranges::for_each(catalogue.rows, visit);
+      std::ranges::for_each(catalogue.deleted, visit);
+    }
+
+    // Where the file `was` lists lies now. A move keeps the file and the id in it; a new file can take a freed inode,
+    // so a note without an id must also be unchanged. One that went into the deleted notes was deleted, not moved.
+    const Row* movedTo(const Row& was, const Catalogue& now) {
+      const auto same = [&](const Row& row) {
+        return row.device == was.device && row.inode == was.inode && row.id == was.id
+            && (!was.id.empty() || row.modified == was.modified);
+      };
+      if (const auto found = std::ranges::find_if(now.rows, same); found != now.rows.end()) {
+        return &*found;
+      }
+      if (*was.path.begin() == desk::notes::kDeletedFolder) {
+        if (const auto found = std::ranges::find_if(now.deleted, same); found != now.deleted.end()) {
+          return &*found;
+        }
+      }
+      return nullptr;
+    }
   } // namespace
 
   bool noteGone(const std::filesystem::path& folder, const std::filesystem::path& note) {
@@ -199,9 +224,81 @@ namespace notes {
     }
     std::ranges::sort(catalogue->notebooks, {}, [](const std::string& name) { return StringUtils::foldForSearch(name); });
     catalogue->points = m_index.keyPoints();
-    post([this, catalogue = std::shared_ptr<const Catalogue>(std::move(catalogue))] {
+
+    ++m_publishes;
+    std::unordered_set<std::string_view> present;
+    present.reserve(catalogue->rows.size() + catalogue->deleted.size());
+    eachNote(*catalogue, [&](const Row& row) { present.insert(row.path.native()); });
+    if (m_listed != nullptr) {
+      eachNote(*m_listed, [&](const Row& row) {
+        if (!present.contains(row.path.native())) {
+          m_missed.try_emplace(row.path, Missed{row, m_publishes});
+        }
+      });
+    }
+    m_listed = catalogue;
+
+    std::vector<std::pair<std::filesystem::path, std::filesystem::path>> moved;
+    std::vector<std::filesystem::path> changed;
+    std::uint64_t confirm = 0;
+    for (auto it = m_missed.begin(); it != m_missed.end();) {
+      if (present.contains(it->first.native())) {
+        changed.push_back(it->first);
+      } else if (const Row* now = movedTo(it->second.row, *catalogue)) {
+        moved.emplace_back(it->first, now->path);
+      } else if (it->second.since <= m_confirmed && !catalogue->scanning) {
+        changed.push_back(it->first);
+      } else {
+        if (it->second.since > m_confirmed) {
+          confirm = m_publishes;
+        }
+        ++it;
+        continue;
+      }
+      it = m_missed.erase(it);
+    }
+
+    post([this, catalogue = std::shared_ptr<const Catalogue>(std::move(catalogue)), moved = std::move(moved),
+          changed = std::move(changed), confirm] {
+      for (const auto& [from, to] : moved) {
+        m_events.fileRenamed(from, to);
+        m_events.fileChanged(to);
+      }
+      for (const std::filesystem::path& note : changed) {
+        m_events.fileChanged(note);
+      }
       watch(catalogue->folders);
       m_events.catalogue(catalogue);
+      if (confirm != 0) {
+        // The other half of a move can arrive with this one; it queues its work before this.
+        queue([this, confirm] {
+          m_confirmed = confirm;
+          m_catalogueDue = true;
+        });
+      }
+    });
+  }
+
+  bool Library::listed(const std::filesystem::path& note) const {
+    bool found = false;
+    if (m_listed != nullptr) {
+      eachNote(*m_listed, [&](const Row& row) { found = found || row.path == note; });
+    }
+    return found;
+  }
+
+  // What arrived in a folder before its watch did: no event will tell.
+  void Library::catchUp(const std::filesystem::path& folder) {
+    queue([this, folder] {
+      const auto open = desk::notes::Folder::open(m_folder, folder, false);
+      if (!open) {
+        return;
+      }
+      for (const desk::notes::FolderEntry& entry : open->entries()) {
+        if (!entry.folder && desk::notes::isNoteName(entry.name)) {
+          reindex(folder / entry.name);
+        }
+      }
     });
   }
 
@@ -372,8 +469,15 @@ namespace notes {
   }
 
   void Library::touched(const std::filesystem::path& note) {
-    queue([this, note] { reindex(note); });
-    m_events.fileChanged(note);
+    queue([this, note] {
+      reindex(note);
+      // A listed note that is gone may have moved: the next catalogues tell which.
+      if (noteGone(m_folder, note) && (m_missed.contains(note) || listed(note))) {
+        m_catalogueDue = true;
+        return;
+      }
+      post([this, note] { m_events.fileChanged(note); });
+    });
   }
 
   void Library::reportRename(const std::filesystem::path& from, const std::filesystem::path& to) {
@@ -413,12 +517,16 @@ namespace notes {
       );
       if (id >= 0) {
         m_watches.emplace(folder, id);
+        if (m_watched) {
+          catchUp(folder);
+        }
       }
     };
     add({});
     for (const std::filesystem::path& folder : folders) {
       add(folder);
     }
+    m_watched = m_watched || !folders.empty();
   }
 
   void Library::onEvent(const std::filesystem::path& folder, DirectoryWatcher::Event event, const std::string& name,

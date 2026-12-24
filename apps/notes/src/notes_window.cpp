@@ -115,7 +115,7 @@ namespace notes {
   }
 
   bool NotesWindow::takesPicture(const Input& input) const {
-    return m_hub.notes().shownEditable() && inside(&input, m_pageNode) && clipboardHasPicture(m_display);
+    return m_hub.notes().shownEditable() && inside(&input, m_pageNode) && offersPicture(m_display.clipboardTypes());
   }
 
   bool NotesWindow::typingInPage() { return inside(m_window.input().focusedArea(), m_pageNode); }

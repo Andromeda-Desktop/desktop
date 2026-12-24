@@ -1,11 +1,9 @@
 #pragma once
 
-#include "platform/display.h"
 #include "render/scene/node.h"
 #include "ui/builders.h"
 #include "ui/style.h"
 
-#include <algorithm>
 #include <functional>
 #include <memory>
 #include <string>
@@ -34,12 +32,6 @@ namespace notes {
       }
     }
     return false;
-  }
-
-  // The clipboard holds a picture: a field of the page offers Paste for it.
-  [[nodiscard]] inline bool clipboardHasPicture(Display& display) {
-    return std::ranges::any_of(display.clipboardTypes(),
-                               [](const std::string& type) { return type.starts_with("image/"); });
   }
 
 } // namespace notes

@@ -2,6 +2,8 @@
 
 Window rules apply settings to matching applications. Every matching rule contributes its values; when two set the same field, the later rule wins.
 
+Built-in rules apply before yours, so your rule wins. Notes' "On top" window (app id `dev.andromeda.Notes`, tag `on-top`) opens pinned; `default_pinned = false` turns that off.
+
 ```toml
 [[window_rule]]
 match.app_id = "^firefox$"

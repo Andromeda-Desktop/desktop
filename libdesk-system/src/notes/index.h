@@ -32,6 +32,8 @@ namespace desk::notes {
     std::size_t keyPoints = 0;
     std::size_t keyPointsDone = 0;
     bool editable = true;
+    std::uint64_t device = 0; // with `inode` the file itself, which a move keeps
+    std::uint64_t inode = 0;
     bool operator==(const Row&) const = default;
   };
 

@@ -19,7 +19,7 @@ namespace desk::notes {
 
     constexpr std::string_view kMagic = "ANDNOTES";
     // Bumped when the entry layout or what an entry holds changes.
-    constexpr std::uint32_t kVersion = 1;
+    constexpr std::uint32_t kVersion = 2;
     constexpr std::size_t kHeaderSize = 8 + 4 + 8 + 8;
     constexpr std::size_t kMaxPreviewBytes = 200;
     constexpr std::size_t kBatch = 200;
@@ -189,6 +189,8 @@ namespace desk::notes {
     row.title = utf8(note.title(stem));
     row.modified = std::chrono::sys_time<std::chrono::nanoseconds>(std::chrono::nanoseconds(data.stamp.modified));
     row.editable = note.editable();
+    row.device = data.stamp.device;
+    row.inode = data.stamp.inode;
 
     bool titleSeen = false;
     for (std::size_t i = 0; i < note.lines().size(); ++i) {
@@ -268,6 +270,8 @@ namespace desk::notes {
         const auto known = m_entries.find(path);
         if (known == m_entries.end() || known->second.stamp != stamp) {
           stale.push_back(path);
+        } else {
+          known->second.stamp.device = known->second.row.device = stamp.device;
         }
       }
       changed = std::erase_if(m_entries, [&](const auto& entry) { return !present.contains(entry.first); }) > 0;
@@ -318,6 +322,7 @@ namespace desk::notes {
       const std::scoped_lock lock(m_mutex);
       const auto known = m_entries.find(path);
       if (stamp && known != m_entries.end() && known->second.stamp == *stamp) {
+        known->second.stamp.device = known->second.row.device = stamp->device;
         return false;
       }
     }
@@ -444,6 +449,7 @@ namespace desk::notes {
         out.number(static_cast<std::uint64_t>(entry.stamp.changed));
         out.number(entry.stamp.size);
         out.number(entry.stamp.inode);
+        out.number(entry.stamp.device);
         for (const std::string* field : {&row.notebook, &row.id, &row.title, &row.preview, &row.picture, &row.paper}) {
           out.text(*field);
         }
@@ -514,6 +520,9 @@ namespace desk::notes {
       entry.stamp.changed = static_cast<std::int64_t>(in.number());
       entry.stamp.size = in.number();
       entry.stamp.inode = in.number();
+      entry.stamp.device = in.number();
+      row.inode = entry.stamp.inode;
+      row.device = entry.stamp.device;
       row.modified = std::chrono::sys_time<std::chrono::nanoseconds>(std::chrono::nanoseconds(entry.stamp.modified));
       for (std::string* field : {&row.notebook, &row.id, &row.title, &row.preview, &row.picture, &row.paper}) {
         *field = in.text();

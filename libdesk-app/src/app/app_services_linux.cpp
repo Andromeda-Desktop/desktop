@@ -4,6 +4,7 @@
 #include "a11y/atspi_poll_source.h"
 #include "app/app_loop.h"
 #include "app/appearance.h"
+#include "app/session_monitor.h"
 #include "app/single_instance.h"
 #include "core/log.h"
 #include "core/files/directory_watcher.h"
@@ -61,6 +62,7 @@ namespace {
       m_busSource = std::make_unique<SessionBusPollSource>(*m_bus);
       loop.addSource(m_busSource.get());
       m_appearance = std::make_unique<Appearance>(*m_bus, m_callbacks.appearanceChanged);
+      m_session = std::make_unique<SessionMonitor>(*m_bus);
       // Screen readers (Orca) see the app's windows: AppWindow surfaces add their scene roots.
       AtspiBridge::instance().start(m_bus->connection(), m_name);
       m_atspi = std::make_unique<AtspiPollSource>();
@@ -94,6 +96,7 @@ namespace {
       if (m_appearance != nullptr) m_appearance->setScheme(scheme);
     }
     [[nodiscard]] SessionBus* bus() override { return m_bus.get(); }
+    [[nodiscard]] bool sessionEnding() const override { return m_session != nullptr && m_session->ending(); }
 
     void showInFolder(const std::vector<std::string>& paths) override {
       if (m_bus == nullptr) return;
@@ -157,6 +160,7 @@ namespace {
     std::unique_ptr<sdbus::IProxy> m_fileManager;
     std::map<std::string, std::unique_ptr<sdbus::IProxy>> m_openTargets;
     std::unique_ptr<Appearance> m_appearance; // after the bus: it uses it
+    std::unique_ptr<SessionMonitor> m_session;
     std::unique_ptr<AtspiPollSource> m_atspi;
     DirectoryWatcher m_dirs;
     std::unique_ptr<IconThemePollSource> m_iconTheme; // after m_dirs: it unwatches on destruction

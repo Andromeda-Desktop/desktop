@@ -138,10 +138,15 @@ namespace notes {
 
   void NoteHub::failed(const char* key) {
     for (const View view : kViews) {
-      if (host(view) != nullptr) {
-        host(view)->failed(key);
+      if (Host* at = drawn(view)) {
+        at->failed(key);
       }
     }
+  }
+
+  NoteHub::Host* NoteHub::drawn(View view) const {
+    Host* at = host(view);
+    return at != nullptr && at->window().isOpen() ? at : nullptr;
   }
 
   void NoteHub::apply(Jobs jobs) {
@@ -238,8 +243,8 @@ namespace notes {
   void NoteHub::settled() {
     followRooms();
     for (const View view : kViews) {
-      if (host(view) != nullptr) {
-        host(view)->settled();
+      if (Host* at = drawn(view)) {
+        at->settled();
       }
     }
     if (!m_closing) {

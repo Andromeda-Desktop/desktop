@@ -626,6 +626,22 @@ ANDROMEDA_TEST(terminalsNeverThrottleUnlessAUserRuleSaysOtherwise) {
   CHECK(resolve("foot") == andromeda::qos::Rule::Normal);
 }
 
+ANDROMEDA_TEST(notesOnTopWindowOpensPinnedUnlessAUserRuleSaysOtherwise) {
+  Config config;
+  const auto pinned = [&config](const char* appId, std::optional<std::string_view> tag) {
+    return andromeda::resolveWindowRules(config, appId, std::nullopt, tag, ContentType::None, {}, 0)
+        .defaultPinned.value_or(false);
+  };
+  CHECK(pinned("dev.andromeda.Notes", "on-top"));
+  CHECK(!pinned("dev.andromeda.Notes", std::nullopt));
+  CHECK(!pinned("org.example.Notes", "on-top"));
+  WindowRule off;
+  off.appIdPatterns.add("^dev.andromeda.Notes$");
+  off.defaultPinned = false;
+  config.windowRules.push_back(std::move(off));
+  CHECK(!pinned("dev.andromeda.Notes", "on-top"));
+}
+
 ANDROMEDA_TEST(shellRulesWrittenWithTheOldNamesStillApply) {
   Config config;
   LayerRule bar;

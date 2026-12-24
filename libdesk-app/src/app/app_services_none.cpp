@@ -24,6 +24,7 @@ namespace {
       setPalette(tokenPalette(light));
     }
     [[nodiscard]] SessionBus* bus() override { return nullptr; }
+    [[nodiscard]] bool sessionEnding() const override { return false; }
     void showInFolder(const std::vector<std::string>& paths) override { showInFinder(paths); }
     void openWith(const std::string& appId, const std::string& uri) override { openUriWith(appId, uri); }
   };

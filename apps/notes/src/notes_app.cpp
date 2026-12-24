@@ -39,10 +39,11 @@ namespace notes {
         Library::Events{.catalogue =
                             [this](std::shared_ptr<const Catalogue> catalogue) {
                               m_catalogue = std::move(catalogue);
-                              if (m_view != nullptr) {
+                              // The last reads of a lost compositor's session reach windows with no nodes.
+                              if (m_view != nullptr && m_view->window().isOpen()) {
                                 m_view->setCatalogue(m_catalogue);
                               }
-                              if (m_pin != nullptr) {
+                              if (m_pin != nullptr && m_pin->window().isOpen()) {
                                 m_pin->setCatalogue(m_catalogue);
                               }
                             },
@@ -54,7 +55,7 @@ namespace notes {
                             },
                         .fileRenamed =
                             [this](const std::filesystem::path& from, const std::filesystem::path& to) {
-                              if (m_view != nullptr) {
+                              if (m_view != nullptr && m_view->window().isOpen()) {
                                 m_view->fileRenamed(from, to);
                               }
                               if (m_hub != nullptr) {
@@ -152,6 +153,7 @@ namespace notes {
     if (m_pin == nullptr) {
       AppWindow& window = addWindow({.appId = info().id,
                                      .title = info().name,
+                                     .tag = "on-top", // the compositor's built-in rule pins it
                                      .stateKey = "on-top",
                                      .width = kPinWidth,
                                      .height = kPinHeight,
@@ -194,8 +196,8 @@ namespace notes {
 
   void NotesApp::windowClosed(AppWindow& window) {
     if (m_pin != nullptr && &window == &m_pin->window()) {
-      // Closed by its user, not by the end of the process.
-      if (!m_exiting) {
+      // Closed by its user, not by a logout or the end of the process.
+      if (!m_exiting && !sessionEnding()) {
         rememberPinned({});
       }
       m_pin.reset();

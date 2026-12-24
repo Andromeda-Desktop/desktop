@@ -247,6 +247,12 @@ namespace {
       } else if (const auto* beside = std::get_if<notes::BesideJob>(&reply.job)) {
         reply.document = fault || broken ? std::unexpected(broken ? Failure::Io : faulty)
                                          : store.create(beside->notebook, beside->text);
+        // A copy of a note whose targets were left as they are keeps them so, under an id of its own.
+        if (const auto id = idOf(beside->text); id && asWritten.contains(*id) && reply.document) {
+          if (const auto copy = idOf(reply.document->text)) {
+            asWritten.insert(*copy);
+          }
+        }
       } else if (const auto* discard = std::get_if<notes::DiscardJob>(&reply.job)) {
         reply.discarded = fault ? std::unexpected(faulty) : store.discardEmpty(discard->path, discard->made);
       } else if (const auto* load = std::get_if<notes::ReadJob>(&reply.job)) {
@@ -453,8 +459,20 @@ namespace {
       edit(view);
     }
 
+    // The notes the window can offer: a note just made is listed only after its reply.
+    std::vector<fs::path> listed(bool withDeleted) const {
+      std::vector<fs::path> found = files(withDeleted);
+      std::erase_if(found, [this](const fs::path& path) {
+        return std::ranges::any_of(replies, [&](const Reply& reply) {
+          const bool made = reply.making || std::holds_alternative<notes::BesideJob>(reply.job);
+          return made && reply.document && reply.document->path == path;
+        });
+      });
+      return found;
+    }
+
     void pick() {
-      const std::vector<fs::path> all = files(true);
+      const std::vector<fs::path> all = listed(true);
       if (all.empty()) {
         return;
       }
@@ -474,7 +492,7 @@ namespace {
         leave(View::Pinned);
         return;
       }
-      std::vector<fs::path> all = files(false);
+      std::vector<fs::path> all = listed(false);
       if (notes.shownPath() != nullptr && roll(2) == 0) {
         all = {*notes.shownPath()};
       }
@@ -516,7 +534,16 @@ namespace {
         }
         std::ofstream(root / path, std::ios::binary) << repaired;
       } else if (kind == 3) {
-        const fs::path to = path.parent_path() / ("moved" + std::to_string(++counter) + ".md");
+        // A rename, or another program's move to another notebook: the library reports both as renames.
+        const fs::path folder = roll(2) == 0 ? path.parent_path() : fs::path(roll(3) == 0 ? "" : roll(2) == 0 ? "one" : "two");
+        const fs::path to = folder / ("moved" + std::to_string(++counter) + ".md");
+        if (folder != path.parent_path()) {
+          // Its relative targets are left as they are: no one rewrites them for another program's move.
+          if (const auto id = idOf(text)) {
+            asWritten.insert(*id);
+          }
+          fs::create_directories(root / folder);
+        }
         fs::rename(root / path, root / to);
         events.push_back({.path = path, .to = to});
         return;

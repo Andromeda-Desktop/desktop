@@ -8,6 +8,7 @@
 #include "xdg-decoration-unstable-v1-client-protocol.h"
 #include "xdg-foreign-unstable-v2-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
+#include "xdg-toplevel-tag-v1-client-protocol.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -125,6 +126,9 @@ bool ToplevelSurface::initialize(wl_output* output, const ToplevelSurfaceConfig&
   xdg_toplevel_set_title(m_toplevel, config.title.empty() ? "Andromeda" : validUtf8(config.title).c_str());
   setAccessibleTitle(config.title);
   xdg_toplevel_set_app_id(m_toplevel, config.appId != nullptr ? config.appId : "dev.andromeda.Settings");
+  if (auto* manager = m_connection.toplevelTagManager(); manager != nullptr && !config.tag.empty()) {
+    xdg_toplevel_tag_manager_v1_set_toplevel_tag(manager, m_toplevel, config.tag.c_str());
+  }
   m_minWidth = config.minWidth;
   m_minHeight = config.minHeight;
   if (config.minWidth > 0 || config.minHeight > 0) {

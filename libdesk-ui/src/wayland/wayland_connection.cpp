@@ -36,6 +36,7 @@
 #include "xdg-foreign-unstable-v2-client-protocol.h"
 #include "xdg-output-unstable-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
+#include "xdg-toplevel-tag-v1-client-protocol.h"
 
 #include <algorithm>
 #include <array>
@@ -1702,6 +1703,13 @@ void WaylandConnection::bindGlobal(
     return;
   }
 
+  if (interfaceName == xdg_toplevel_tag_manager_v1_interface.name) {
+    m_toplevelTagManager = static_cast<xdg_toplevel_tag_manager_v1*>(
+        wl_registry_bind(registry, name, &xdg_toplevel_tag_manager_v1_interface, 1)
+    );
+    return;
+  }
+
   if (interfaceName == xdg_activation_v1_interface.name) {
     const auto bindVersion = std::min(version, kXdgActivationVersion);
     m_xdgActivation =
@@ -1912,6 +1920,10 @@ void WaylandConnection::cleanup() {
   if (m_systemBell != nullptr) {
     xdg_system_bell_v1_destroy(m_systemBell);
     m_systemBell = nullptr;
+  }
+  if (m_toplevelTagManager != nullptr) {
+    xdg_toplevel_tag_manager_v1_destroy(m_toplevelTagManager);
+    m_toplevelTagManager = nullptr;
   }
 
   if (m_idleNotifier != nullptr) {

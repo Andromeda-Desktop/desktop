@@ -44,7 +44,11 @@ namespace desk::notes {
     std::int64_t changed = 0;
     std::uint64_t size = 0;
     std::uint64_t inode = 0;
-    bool operator==(const FileStamp&) const = default;
+    std::uint64_t device = 0;
+    // The device number can change across mounts, so it tells no version from another.
+    bool operator==(const FileStamp& other) const {
+      return modified == other.modified && changed == other.changed && size == other.size && inode == other.inode;
+    }
   };
 
   struct FileData {

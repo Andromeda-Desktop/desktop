@@ -19,6 +19,7 @@ struct ToplevelSurfaceConfig {
   std::uint32_t maxHeight = 0;
   std::string title = "Andromeda";
   const char* appId = "dev.andromeda.Settings";
+  std::string tag; // one window of its app, for window rules; empty: none
   bool maximized = false; // asked before the first commit, so the first configure is already maximized
   // Transparent band around the window, outside its window geometry, for client-side resize (the GTK way).
   // Only while the window is free: maximized and fullscreen windows have none.

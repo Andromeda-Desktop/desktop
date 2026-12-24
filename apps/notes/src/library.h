@@ -107,6 +107,8 @@ namespace notes {
     void startScan();
     void wantCatalogue();
     void publish();
+    [[nodiscard]] bool listed(const std::filesystem::path& note) const;
+    void catchUp(const std::filesystem::path& folder);
     void reindex(const std::filesystem::path& note);
     template <typename T> void answer(Reply<T> reply, std::expected<T, desk::notes::Failure> result);
     void touched(const std::filesystem::path& note);
@@ -122,6 +124,7 @@ namespace notes {
     desk::notes::Store m_store;
     DirectoryWatcher m_watcher;
     std::map<std::filesystem::path, DirectoryWatcher::WatchId> m_watches;
+    bool m_watched = false; // the folders of a first catalogue have their watches
 
     std::mutex m_mutex;
     std::condition_variable m_wake;
@@ -131,8 +134,18 @@ namespace notes {
     bool m_busy = false;
     bool m_stopping = false;
 
+    // A note of a catalogue that is no longer at its path: moved, or gone.
+    struct Missed {
+      desk::notes::Row row;
+      std::uint64_t since = 0; // the publish that missed it first
+    };
+
     // Worker only.
     bool m_catalogueDue = false;
+    std::shared_ptr<const Catalogue> m_listed; // the last published
+    std::map<std::filesystem::path, Missed> m_missed;
+    std::uint64_t m_publishes = 0;
+    std::uint64_t m_confirmed = 0; // the events that came with the publishes up to this one are all read
 
     std::atomic<bool> m_scanning{true};
     std::atomic<bool> m_scanQueued{false};

@@ -65,6 +65,7 @@ public:
   struct Config {
     std::string appId;
     std::string title;
+    std::string tag; // names this window among its app's, for compositor window rules; empty: none
     std::string stateKey = "main";
     std::uint32_t width = 960; // logical px before ui scale, used when no state is saved
     std::uint32_t height = 640;

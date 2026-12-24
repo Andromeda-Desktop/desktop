@@ -4,12 +4,15 @@
 #include "unsaved.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <string>
+#include <thread>
 #include <variant>
 #include <vector>
 
@@ -38,11 +41,12 @@ namespace {
     fs::path root;
     std::string page;
     notes::OpenNotes notes{[this](notes::View) { return page; }, root};
+    std::shared_ptr<const notes::Catalogue> catalogue;
     notes::Library library;
 
     explicit Window(const fs::path& folder)
         : root(folder), library(folder, folder.string() + ".index", folder.string() + ".unsaved",
-                                {.catalogue = [](const auto&) {},
+                                {.catalogue = [this](auto now) { catalogue = std::move(now); },
                                  .fileChanged = [this](const fs::path& note) { apply(notes.changed(note)); },
                                  .fileRenamed = [this](const fs::path& from, const fs::path& to) {
                                    apply(notes.renamed(from, to));
@@ -68,6 +72,12 @@ namespace {
         library.watcher().processEvents();
         library.finish();
       }
+    }
+
+    // Whether the window can offer the note.
+    [[nodiscard]] bool lists(const fs::path& note) const {
+      return catalogue != nullptr
+          && std::ranges::any_of(catalogue->rows, [&](const auto& row) { return row.path == note; });
     }
 
     void show(const fs::path& note) {
@@ -206,6 +216,55 @@ namespace {
     check(!fs::exists(folder / "c.md"), "the old name came back");
   }
 
+  // Pumps until `done`, for what a rescan thread or a late half of a move brings.
+  bool pumpUntil(Window& window, const std::function<bool()>& done) {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!done()) {
+      if (std::chrono::steady_clock::now() > until) {
+        return false;
+      }
+      window.pump();
+      std::this_thread::yield();
+    }
+    return true;
+  }
+
+  // Another program (Files, a sync) moves the shown note: it is followed, and only a removal shows as gone.
+  void moves(const fs::path& base) {
+    const fs::path folder = base / "moves";
+    fs::create_directories(folder / "work");
+    put(folder / "a.md", "---\nid: one\n---\n# note1\n");
+    put(folder / "plain.md", "# note2\n");
+    Window window(folder);
+    check(pumpUntil(window, [&] { return window.lists("a.md") && window.lists("plain.md"); }), "the notes are not listed");
+    const auto at = [&](const fs::path& note) {
+      return window.notes.shownPath() != nullptr && *window.notes.shownPath() == note && !window.notes.shownGone()
+          && window.lists(note);
+    };
+    const auto follows = [&](const fs::path& from, const fs::path& to, const std::string& what) {
+      fs::create_directories((folder / to).parent_path());
+      fs::rename(folder / from, folder / to);
+      check(pumpUntil(window, [&] { return at(to); }), what + " was not followed");
+      window.type("typed after " + what);
+      check(slurp(folder / to).find("typed after " + what) != std::string::npos, what + ": the line missed the note");
+      check(!fs::exists(folder / from), what + ": the old place came back");
+    };
+
+    window.show("a.md");
+    window.pump();
+    follows("a.md", "work/a.md", "a move to another notebook");
+    follows("work/a.md", "fresh/a.md", "a move to a new notebook");
+    fs::rename(folder / "fresh", folder / "renamed");
+    check(pumpUntil(window, [&] { return at("renamed/a.md"); }), "a renamed notebook was not followed");
+
+    window.show("plain.md");
+    window.pump();
+    follows("plain.md", "work/plain.md", "a move of a note without an id");
+
+    fs::remove(folder / "work" / "plain.md");
+    check(pumpUntil(window, [&] { return window.notes.shownGone(); }), "a removed note does not show as gone");
+  }
+
 } // namespace
 
 int main() {
@@ -215,6 +274,7 @@ int main() {
     return 1;
   }
   renames(made);
+  moves(made);
   unsaved(made);
   copies(made);
   fs::remove_all(made);

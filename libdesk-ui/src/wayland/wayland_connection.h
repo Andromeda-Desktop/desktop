@@ -47,6 +47,7 @@ struct zxdg_exporter_v2;
 struct zxdg_importer_v2;
 struct xdg_activation_v1;
 struct xdg_system_bell_v1;
+struct xdg_toplevel_tag_manager_v1;
 struct zxdg_decoration_manager_v1;
 struct zwp_text_input_manager_v3;
 struct hyprland_focus_grab_manager_v1;
@@ -254,6 +255,7 @@ public:
   [[nodiscard]] zwlr_layer_shell_v1* layerShell() const noexcept;
   [[nodiscard]] xdg_wm_base* xdgWmBase() const noexcept;
   [[nodiscard]] zxdg_decoration_manager_v1* decorationManager() const noexcept { return m_decorationManager; }
+  [[nodiscard]] xdg_toplevel_tag_manager_v1* toplevelTagManager() const noexcept { return m_toplevelTagManager; }
   [[nodiscard]] ext_idle_notifier_v1* idleNotifier() const noexcept;
   /// Inhibitor-aware idle notification (`get_idle_notification`); honors `zwp_idle_inhibitor_v1`.
   [[nodiscard]] ext_idle_notification_v1* createIdleNotification(std::uint32_t timeoutMs) const;
@@ -400,6 +402,7 @@ private:
   mutable wayland::ActivationRequests m_tokenRequests;
   xdg_system_bell_v1* m_systemBell = nullptr;
   zxdg_decoration_manager_v1* m_decorationManager = nullptr;
+  xdg_toplevel_tag_manager_v1* m_toplevelTagManager = nullptr;
   ext_idle_notifier_v1* m_idleNotifier = nullptr;
   zwp_idle_inhibit_manager_v1* m_idleInhibitManager = nullptr;
   zwp_keyboard_shortcuts_inhibit_manager_v1* m_shortcutsInhibitManager = nullptr;

@@ -84,6 +84,8 @@ namespace notes {
     };
 
     [[nodiscard]] Host* host(View view) const { return m_hosts[static_cast<std::size_t>(view)]; }
+    // Null also for a window whose surface went with the compositor: its nodes went with it.
+    [[nodiscard]] Host* drawn(View view) const;
     [[nodiscard]] Seen& seen(View view) { return m_seen[static_cast<std::size_t>(view)]; }
     // The view's page takes what the view shows now; `anew`: with a document of its own, another's note or not.
     void present(View view, bool anew = false);

@@ -728,6 +728,7 @@ bool AppWindow::open() {
       .maxHeight = fixed ? minH : 0,
       .title = m_config.title,
       .appId = m_config.appId.c_str(),
+      .tag = m_config.tag,
       .maximized = maximized,
       .resizeMargin = static_cast<std::uint32_t>(std::lround(kResizeBand * m_uiScale)),
       .parentWindow = m_config.parentWindow,

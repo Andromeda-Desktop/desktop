@@ -5,6 +5,7 @@
 #include "i18n/i18n.h"
 #include "notes/note.h"
 #include "notes/store.h"
+#include "platform/display.h"
 #include "platform/input_events.h"
 #include "window_parts.h"
 
@@ -55,7 +56,7 @@ namespace notes {
     });
     m_window.setPasteElse([this](const Input& input) {
       return m_hub.notes().shownEditable(View::Pinned) && inside(&input, m_pageNode)
-          && clipboardHasPicture(m_display);
+          && offersPicture(m_display.clipboardTypes());
     });
     m_window.setCloseGuard([this] { return m_hub.mayClose(View::Pinned); });
     m_window.setActiveCallback([this](bool active) {
