@@ -2024,6 +2024,9 @@
     "hint-face-fingerprint": "Or press Enter for Face Unlock, or touch the sensor",
     "hint-face-request": "Or press Enter for Face Unlock",
     "hint-fingerprint": "Touch the sensor or type your password",
+    "hint-lock-down": "Locked down. Enter your password to unlock.",
+    "hint-password-age": "Your password is needed every 3 days. Enter it to unlock.",
+    "hint-password-attempts": "Too many attempts. Enter your password to unlock.",
     "hint-fingerprint-busy": "Another app is using the fingerprint reader. Enter your password.",
     "hint-fingerprint-paused": "Fingerprint reader paused. Type your password or try again in a minute.",
     "pam-error": "Can't check your password: {message}",
@@ -2040,12 +2043,6 @@
     "wrong-password-forgotten": "Wrong password. Forgot it? Another administrator of this computer can set a new one.",
     "wrong-password-or-sensor": "Wrong password — try again or touch the sensor",
     "waiting": "Waiting for lock confirmation…",
-    "password-reason": {
-      "age": "Password needed after 3 days",
-      "attempts": "Too many attempts",
-      "body": "Face and fingerprint unlock are off until you type your password",
-      "lock-down": "Locked down"
-    },
     "phone-lock": {
       "body": "Face unlock is off until you type your password",
       "title": "Locked from your phone"
