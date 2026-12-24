@@ -317,6 +317,7 @@ namespace andromeda {
     void raiseScreenCorners();
     // Brings the screen corners in line with [screen_corners] and the output layout.
     void syncScreenCorners();
+    [[nodiscard]] ScreenCorners* screenCorners() const { return m_screenCorners.get(); }
     [[nodiscard]] wlr_scene_tree* shellLayerTree(uint32_t layer) const;
     [[nodiscard]] wlr_output_layout* outputLayout() const { return m_outputLayout; }
     [[nodiscard]] wlr_scene_output_layout* sceneLayout() const { return m_sceneLayout; }

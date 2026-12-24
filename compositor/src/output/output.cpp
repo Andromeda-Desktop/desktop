@@ -31,6 +31,7 @@
 #include "scene/fps_overlay.h"
 #include "scene/node.h"
 #include "scene/quit_confirm.h"
+#include "scene/screen_corners.h"
 #include "server/color_manager.h"
 #include "server/desktop_output_manager.h"
 #include "server/dsk_surface.h"
@@ -3170,6 +3171,12 @@ namespace andromeda {
 
     if (m_workspaceGroup != nullptr) {
       m_workspaceGroup->refreshReveal();
+    }
+
+    if (ScreenCorners* corners = m_server->screenCorners(); corners != nullptr && config().screenCorners.enabled) {
+      // Over a fullscreen window the corners would keep its buffer off direct scanout.
+      const bool overviewActive = m_server->overview() != nullptr && m_server->overview()->active();
+      corners->setShown(m_output, m_server->sessionLocked() || overviewActive || fullscreenViewShowing() == nullptr);
     }
 
     // A direct-scanned fullscreen client may stop submitting as soon as it loses focus. On VRR outputs that can leave

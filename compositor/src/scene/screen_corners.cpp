@@ -128,6 +128,13 @@ namespace andromeda {
     m_entries = std::move(kept);
   }
 
+  void ScreenCorners::setShown(const wlr_output* output, bool shown) {
+    const auto entry = std::ranges::find(m_entries, output, [](const Entry& e) { return e.placement.output; });
+    if (entry != m_entries.end()) {
+      wlr_scene_node_set_enabled(&entry->tree->node, shown);
+    }
+  }
+
   void ScreenCorners::build(Entry& entry, const Placement& placement) {
     const bool sameBuffers = entry.tree != nullptr
         && entry.placement.logicalSize == placement.logicalSize

@@ -8,7 +8,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 # A linked worktree has its own build-f7, so its queue, lock and last-ok record stay apart from the main tree's.
 wt=
-[ "$(git rev-parse --absolute-git-dir)" = "$(git rev-parse --path-format=absolute --git-common-dir)" ] || wt=-$(basename "$PWD")
+[ "$(git rev-parse --absolute-git-dir)" = "$(git rev-parse --path-format=absolute --git-common-dir)" ] || wt=-$(basename "$(git rev-parse --absolute-git-dir)")
 state=${F7_STATE:-/tmp/f7-build$wt}
 mkdir -p "$state"
 # The bash-guard hook reads this file and blocks any other ninja in this dir.

@@ -567,8 +567,8 @@ struct wlr_scene_output {
     // Holds a covering client buffer with alpha (a maximized video) between the primary and the overlay plane.
     struct wlr_output_layer* overlay_video_layer;
     struct wlr_swapchain* overlay_swapchain;
-    // Points into the committed state, bottom to top: [0] the video layer, [1] the overlay layer. The overlay buffer
-    // stays locked until the next frame is built.
+    // Points into the committed state, bottom to top: [0] the video layer, [1] the overlay layer. Both buffers stay
+    // locked until the next frame is built.
     struct wlr_output_layer_state overlay_layer_states[2];
     // The overlay buffer the last committed layer state shows: locked, so the swapchain never renders into it on screen.
     struct wlr_buffer* overlay_shown_buffer;
