@@ -27,6 +27,9 @@ class Flex;
 class InputArea;
 class Label;
 class LiveActivities;
+class DockMorePopup;
+class Surface;
+class NotificationManager;
 class ProgressBar;
 class TaskbarPreview;
 class WindowMenuWidget;
@@ -108,6 +111,9 @@ struct TaskbarWidgetOptions {
   bool windowPreviews = false;
   // One button per app: it marks the app focused when any of its windows is.
   TaskbarCombine combineApps = TaskbarCombine::Never;
+  // The dock as a pill of its own in an islands bar (dock_panel.h): one place per app that never moves, a mark for an app
+  // open here or on another workspace, its unread count, and "+N" for the apps without room.
+  bool dock = false;
 };
 
 struct TaskbarWidgetContext {
@@ -115,7 +121,11 @@ struct TaskbarWidgetContext {
   std::string barName;
   // Config key for [widget.<name>] overrides.
   std::string widgetName;
-  const LiveActivities* activities = nullptr; // the progress under an app's icon
+  const LiveActivities* activities = nullptr;
+  // Where the pinned apps are saved; empty: this widget's own `pinned`.
+  std::vector<std::string> pinnedPath = {};
+  // The unread counts on a dock's icons.
+  const NotificationManager* notifications = nullptr; // the progress under an app's icon
 };
 
 class TaskbarWidget : public Widget {
@@ -129,6 +139,19 @@ public:
   void create() override;
   [[nodiscard]] bool onPointerEvent(const PointerEvent& event) override;
   [[nodiscard]] bool wantsBarHoverHighlight() const noexcept override { return false; }
+  [[nodiscard]] bool isDock() const noexcept { return m_configOptions.dock; }
+  [[nodiscard]] bool isWholeIsland() const noexcept override { return isDock(); }
+  [[nodiscard]] bool noGapAroundMe() const noexcept override { return isDock(); }
+  // For the dock-apps message: a line for each place, "app|state|unread|x,y".
+  [[nodiscard]] std::string describeDock() const;
+  // What a dock's pill adds to its places, both ends together.
+  [[nodiscard]] float endRoom() const noexcept;
+  // Files are held over the app at the bar's (x, y), or over none.
+  void showDropOn(std::optional<std::pair<float, float>> at);
+  [[nodiscard]] bool vacant() const noexcept override { return isDock() && m_tasks.empty(); }
+  // The app a file held at the bar's (x, y) would open with, and what a drop there does.
+  [[nodiscard]] std::optional<DesktopEntry> appTakingFilesAt(float x, float y) const;
+  bool openWithFiles(const DesktopEntry& entry, const std::string& uriList);
   // Steps through whatever this taskbar shows: workspace groups when grouping, else tasks.
   void cycleAdjacent(int direction);
   // Width the flat strip may take on a horizontal bar before the rest of the bar overlaps; infinity is unbounded.
@@ -163,6 +186,9 @@ private:
     std::string desktopEntryId;
     std::uint64_t workspaceOrder = std::numeric_limits<std::uint64_t>::max();
     std::size_t instanceCount = 1;
+    // A window of it is on a workspace that shows now.
+    bool here = true;
+    std::size_t unread = 0;
     bool active = false;
     // Pinned flat-strip slot (empty when not running). Ignored while group_by_workspace is on.
     bool pinned = false;
@@ -209,6 +235,10 @@ private:
     Box* minimizeIndicator = nullptr;
     // Running-bar mode: how far the app's work is, in place of the running bar.
     ProgressBar* progress = nullptr;
+    Box* hoverBox = nullptr;
+    // A dock's unread count.
+    Box* badge = nullptr;
+    Label* badgeLabel = nullptr;
   };
 
   // Gesture state for drag-to-reorder of pinned tiles in the flat strip. Holds no obligation to
@@ -263,6 +293,11 @@ private:
   // Running-bar mode (board desktop-layouts.html section 1): 6 x 4 label_3 bar, focused 16 x 4 accent on a fill_1 cell.
   // The progress under each icon, from what runs now.
   void syncProgress();
+  // A dock's tiles after the model changed: nothing in them moves.
+  void syncDockTiles(Renderer& renderer);
+  void markWorkspacesShown(std::vector<TaskModel>& tasks, const std::vector<WorkspaceModel>& workspaces) const;
+  void keepDockOrder(std::vector<TaskModel>& tasks) const;
+  void openHiddenApps(InputArea& area);
   void styleRunningBar(Box& bar, Box* cell, bool active, float tileSize) const;
   void activateAdjacentWorkspace(int direction);
   void activateAdjacentTask(int direction);
@@ -399,6 +434,20 @@ private:
   std::unordered_map<std::string, std::string> m_appIconsByLower;
   std::unique_ptr<ContextMenuPopup> m_contextMenuPopup;
   std::unique_ptr<TaskbarPreview> m_preview;
+  std::vector<std::string> m_pinnedPath;
+  const NotificationManager* m_notifications = nullptr;
+  // A dock's "+N": the apps without room, and its marks for the app in use and for unread ones.
+  struct MoreTile {
+    InputArea* area = nullptr;
+    Box* lens = nullptr;
+    Box* dot = nullptr;
+    std::vector<std::size_t> hidden;
+  };
+  MoreTile m_more;
+  std::string m_dockSays; // the marks as drawn
+  std::unique_ptr<DockMorePopup> m_morePopup;
+  // The bar's surface while a menu opens from the card of hidden apps, which has the pointer then.
+  Surface* m_menuParent = nullptr;
   Timer m_previewOpenTimer;
   Timer m_previewCloseTimer;
   std::vector<zwlr_foreign_toplevel_handle_v1*> m_contextMenuHandles;

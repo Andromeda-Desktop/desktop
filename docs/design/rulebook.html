@@ -1852,7 +1852,7 @@ row says so.</p>
   the capsule below 1280. Nothing live floats over windows in its stead, except a ringing call, and that not while the
   card is open. A side bar has no pills: its clock shows what runs.</li>
 <li><strong>Sheets under islands:</strong> 8 below the island, aligned to the island's outer edge (right sheet: right edges equal).</li>
-<li><strong>Dock:</strong> 8 from the bottom edge, centred. Windows end 8 above it when it is not set to hide.</li>
+<li><strong>Dock:</strong> 8 from the bottom edge, centred, or a pill of the panel (§9.4). Windows end 8 above it when it is not set to hide.</li>
 <li><strong>Tiling:</strong> 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the
   radius; fullscreen removes both.</li>
 <li><strong>File jobs in a bar:</strong> a copy or move shows from whichever app started it. When it waits for an answer, its place names
@@ -2055,6 +2055,64 @@ itself grows, as elsewhere, and the live pills step back.</p>
 <tr>
 <td>tooltip</td>
 <td>app name, 8 above the dock (§9.11)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>In the panel</strong> (user, 2026-12-24). An islands bar along the bottom or the top can hold the dock as one of its pills, after
+the workspaces, where the app's name stands otherwise. By itself it does so only at the bottom, from the dock's default
+place, in a bar nobody rearranged; Settings (Dock, Position, In the Panel) does it anywhere. A dock that stood beside a
+bottom bar before this keeps its place.</p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Spec</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>pill</td>
+<td>h 32; icon 22 in a place of 32, no gap, 5 more at both ends: 10 before the first icon, between two and after the last</td>
+</tr>
+<tr>
+<td>app in use</td>
+<td>lens 30 x 28 r 12 behind the icon</td>
+</tr>
+<tr>
+<td>open here</td>
+<td>bar 8 x 2 label_1, 2 from the pill's edge, under the app in use too</td>
+</tr>
+<tr>
+<td>open on another workspace</td>
+<td>dot 3 label_2 on the same line</td>
+</tr>
+<tr>
+<td>app progress</td>
+<td>bar 22 x 2 on that line, in place of the mark</td>
+</tr>
+<tr>
+<td>badge</td>
+<td>h 13, danger, 700 8, inside the place's top right corner</td>
+</tr>
+<tr>
+<td>order</td>
+<td>an app keeps its place while it is there, whatever opens, closes or changes workspace; a new one comes last</td>
+</tr>
+<tr>
+<td>no more room</td>
+<td>the pill ends 8 before the pills beside the clock, whose room is kept also while they say nothing. The rest wait behind "+N" (600 12), in the last place. It takes the lens while the app in use is behind it and a red dot 6 when one of them has something unread; no icon trades places</td>
+</tr>
+<tr>
+<td>"+N" card</td>
+<td>role menu, 8 from the bar, over a bottom bar and under a top one; places of 72 x 80, at most 5 in a row: icon 40, name 12 under it, the same marks and badges. A press on the app opens it, the right button opens its menu</td>
+</tr>
+<tr>
+<td>Trash</td>
+<td>a 16 symbol before the Shelf; accent while a file is held over it</td>
+</tr>
+<tr>
+<td>left out</td>
+<td>size, magnification, hiding, launcher and stacks: the panel has its own</td>
 </tr>
 </tbody>
 </table>

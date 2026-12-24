@@ -413,6 +413,9 @@
         "reload-failed": "Script reload failed",
         "reloaded": "Reloaded script"
       },
+      "dock": {
+        "more": "{count} more apps"
+      },
       "taskbar": {
         "overflow": "{count} more windows"
       },
@@ -3560,6 +3563,11 @@
         "none": "None",
         "start": "Start"
       },
+      "dock-place": {
+        "auto": "Automatic",
+        "edge": "On Its Own",
+        "panel": "In the Panel"
+      },
       "edge": {
         "bottom": "Bottom",
         "left": "Left",
@@ -4226,7 +4234,7 @@
           "description": "Inner padding at the ends of the icon row (before the first and after the last icon)"
         },
         "position": {
-          "description": "Which screen edge the dock sits on"
+          "description": "In the panel among its pills, or on an edge of the screen of its own"
         },
         "shadow": {
           "description": "Cast the global surface shadow from the dock"

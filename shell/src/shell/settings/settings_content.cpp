@@ -682,7 +682,7 @@ namespace settings {
     };
 
     if (selectedPageShows(ctx.selectedSection, "dock")) {
-      content.addChild(makeDockPreview(ctx.config.dock, scale));
+      content.addChild(makeDockPreview(ctx.config.dock, ctx.config.bars, scale));
     }
 
     for (const std::size_t entryIndex : entryOrder) {

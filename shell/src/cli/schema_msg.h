@@ -737,6 +737,9 @@ namespace noctalia::cli {
     inline constexpr Command livePlacesStatus{
         "live-places", "Print the taskbar's live places, one per line: title, subtitle and its button, or -", {}, {}, {}, {}, {}, false
     };
+    inline constexpr Command dockAppsStatus{
+        "dock-apps", "Print the apps of a dock in the panel, one per line: app, state, unread count and middle, then its \"+N\" and the Trash; or none", {}, {}, {}, {}, {}, false
+    };
     inline constexpr Command liveCardStatus{
         "live-card", "Print the rows of the open card of live things: title, subtitle, second button and button, or none", {}, {}, {}, {}, {}, false
     };
@@ -1255,6 +1258,7 @@ namespace noctalia::cli {
       msg::liveActivityAction,
       msg::liveActivityStatus,
       msg::livePlacesStatus,
+      msg::dockAppsStatus,
       msg::liveCardStatus,
       msg::quickShareVisible,
       msg::locationStatus,

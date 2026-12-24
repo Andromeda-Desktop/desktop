@@ -19,6 +19,7 @@
 #include "shell/dock/dock_geometry.h"
 #include "shell/dock/dock_instance.h"
 #include "shell/dock/dock_items.h"
+#include "shell/dock/dock_in_panel.h"
 #include "shell/dock/dock_model.h"
 #include "shell/dock/dock_preview.h"
 #include "shell/dock/pinned_apps.h"
@@ -444,7 +445,8 @@ bool Dock::initialize(
         const auto& newShadow = m_config->config().shell.shadow;
         const auto newBarLayerStack = barLayerStackSignature(m_config->config());
         const float newUiScale = m_config->config().accessibility.uiScale;
-        if (newCfg == m_lastDockConfig && newShadow == m_lastShadow && newBarLayerStack == m_lastBarLayerStack &&
+        const bool moved = outputsInPanel() != m_lastInPanel;
+        if (!moved && newCfg == m_lastDockConfig && newShadow == m_lastShadow && newBarLayerStack == m_lastBarLayerStack &&
             newUiScale == m_lastUiScale && m_config->config().shell.cornerRadiusScale == m_lastCornerRadiusScale) {
           return;
         }
@@ -471,6 +473,7 @@ bool Dock::initialize(
   m_lastDockConfig = cfg;
   m_lastShadow = m_config->config().shell.shadow;
   m_lastBarLayerStack = barLayerStackSignature(m_config->config());
+  m_lastInPanel = outputsInPanel();
   m_lastUiScale = m_config->config().accessibility.uiScale;
   m_lastCornerRadiusScale = m_config->config().shell.cornerRadiusScale;
 
@@ -491,6 +494,7 @@ void Dock::reload() {
   m_lastDockConfig = cfg;
   m_lastShadow = m_config->config().shell.shadow;
   m_lastBarLayerStack = barLayerStack;
+  m_lastInPanel = outputsInPanel();
   m_lastUiScale = uiScale;
   m_lastCornerRadiusScale = m_config->config().shell.cornerRadiusScale;
 
@@ -850,6 +854,7 @@ bool Dock::onPointerEvent(const PointerEvent& event) {
         m_hoveredInstance->shown = shown;
         if (!shown) {
           shell::dock::startHideFadeOut(*m_hoveredInstance);
+          kLog.debug("dock hides after the pointer");
         }
       }
       m_hoveredInstance = nullptr;
@@ -981,8 +986,19 @@ void Dock::syncInstances() {
       createInstance(output);
     }
   }
+  m_lastInPanel = outputsInPanel();
   if (m_visibilityChanged) m_visibilityChanged();
   scheduleSmartAutoHideReevaluation();
+}
+
+std::vector<std::string> Dock::outputsInPanel() const {
+  std::vector<std::string> out;
+  for (const auto& output : m_platform->outputs()) {
+    if (output.done && shell::dock::panelHolding(m_config->config(), output)) {
+      out.push_back(output.connectorName);
+    }
+  }
+  return out;
 }
 
 bool Dock::outputAllowed(const WaylandOutput& output) const {
@@ -991,7 +1007,7 @@ bool Dock::outputAllowed(const WaylandOutput& output) const {
   }
   const DockConfig cfg =
       ConfigService::resolveForOutput(m_config->config().dock, output, m_config->config().accessibility.uiScale);
-  if (!cfg.enabled) {
+  if (!cfg.enabled || shell::dock::panelHolding(m_config->config(), output)) {
     return false;
   }
   const bool hasStaticContent = !cfg.pinned.empty() || shell::dock::dockLauncherButtonCount(cfg) > 0;
@@ -1484,7 +1500,7 @@ void Dock::rebuildItems(shell::dock::DockInstance& instance) {
                 }
                 PanelManager::instance().togglePanel(context == "apps" ? "launcher" : "shelf", request);
               },
-          .openTrash = [this](shell::dock::DockInstance& inst) { openTrash(inst); },
+          .openTrash = [this](shell::dock::DockInstance& inst) { openTrash(inst.output); },
           .openDockMenu = [this](shell::dock::DockInstance& inst, bool onTrash) { openDockMenu(inst, onTrash); },
           .openItemMenu = [this](
                               shell::dock::DockInstance& inst, const shell::dock::DockItemAction& action
@@ -2021,13 +2037,23 @@ namespace {
 
 void Dock::setFileOps(DesktopFileOps* ops, DirectoryWatcher* watcher) {
   m_fileOps = ops;
+  m_trashAccess.open = nullptr;
+  m_trashAccess.put = nullptr;
+  if (ops != nullptr) {
+    m_trashAccess.open = [this](wl_output* output) { openTrash(output); };
+    m_trashAccess.put = [this](const auto& paths, DropTarget::Done done) {
+      if (m_fileOps == nullptr || !m_fileOps->trash(paths, done)) {
+        done(false);
+      }
+    };
+  }
   if (ops != nullptr && watcher != nullptr) {
     // A watch needs the folder; the Trash spec lets any client create it, owner-only.
     const std::filesystem::path files = trashFilesDir();
     std::error_code ec;
     std::filesystem::create_directories(files, ec);
     std::filesystem::permissions(files.parent_path(), std::filesystem::perms::owner_all, ec);
-    m_trashFull = trashHasFiles();
+    m_trashFull = m_trashAccess.full = trashHasFiles();
     watcher->watch(files, [this](DirectoryWatcher::Event, const std::string&, const std::string&) { onTrashChanged(); });
   }
   if (!m_instances.empty()) {
@@ -2040,7 +2066,10 @@ void Dock::onTrashChanged() {
   if (full == m_trashFull) {
     return;
   }
-  m_trashFull = full;
+  m_trashFull = m_trashAccess.full = full;
+  if (m_trashAccess.changed) {
+    m_trashAccess.changed();
+  }
   for (auto& inst : m_instances) {
     inst->trashFull = full;
     shell::dock::applyTrashIcon(*inst);
@@ -2063,14 +2092,7 @@ void Dock::openDockMenu(shell::dock::DockInstance& instance, bool onTrash) {
       .closeMenu = [this] { closeItemMenu(); },
   };
   if (onTrash) {
-    callbacks.openTrash = [this, output = instance.output] {
-      for (auto& inst : m_instances) {
-        if (inst->output == output) {
-          openTrash(*inst);
-          return;
-        }
-      }
-    };
+    callbacks.openTrash = [this, output = instance.output] { openTrash(output); };
     callbacks.hideTrash = [this, path = std::move(showTrashPath)] { (void)m_config->setOverride(path, false); };
   }
   m_itemMenu = shell::dock::createDockMenu(
@@ -2082,7 +2104,7 @@ void Dock::openDockMenu(shell::dock::DockInstance& instance, bool onTrash) {
   }
 }
 
-void Dock::openTrash(shell::dock::DockInstance& instance) {
+void Dock::openTrash(wl_output* output) {
   const auto& entries = desktopEntries();
   const auto entry = std::ranges::find(entries, std::string("dev.andromeda.Files"), &DesktopEntry::id);
   if (entry == entries.end()) {
@@ -2092,7 +2114,7 @@ void Dock::openTrash(shell::dock::DockInstance& instance) {
   if (action == entry->actions.end()) {
     return;
   }
-  m_platform->prepareAppLaunchOnOutput(instance.output);
+  m_platform->prepareAppLaunchOnOutput(output);
   launchWithDockToken(
       *m_platform, *m_config, *entry,
       [action = *action, id = entry->id, dir = entry->workingDir, terminal = entry->terminal](auto options) {

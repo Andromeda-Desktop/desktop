@@ -44,7 +44,7 @@
   the capsule below 1280. Nothing live floats over windows in its stead, except a ringing call, and that not while the
   card is open. A side bar has no pills: its clock shows what runs.
 - **Sheets under islands:** 8 below the island, aligned to the island's outer edge (right sheet: right edges equal).
-- **Dock:** 8 from the bottom edge, centred. Windows end 8 above it when it is not set to hide.
+- **Dock:** 8 from the bottom edge, centred, or a pill of the panel (§9.4). Windows end 8 above it when it is not set to hide.
 - **Tiling:** 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the
   radius; fullscreen removes both.
 - **File jobs in a bar:** a copy or move shows from whichever app started it. When it waits for an answer, its place names

@@ -8,9 +8,13 @@
 #include "i18n/i18n.h"
 #include "render/core/color.h"
 #include "render/core/renderer.h"
+#include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
+#include "shell/dock/dock_drop.h"
+#include "shell/dock/dock_model.h"
 #include "shell/dock/pinned_apps.h"
 #include "shell/live_activity/live_activity.h"
+#include "shell/bar/widgets/dock_more_popup.h"
 #include "shell/bar/widgets/taskbar_preview.h"
 #include "shell/bar/widgets/window_menu_widget.h"
 #include "shell/panel/panel_manager.h"
@@ -22,6 +26,7 @@
 #include "ui/app_icon_colorization.h"
 #include "ui/builders.h"
 #include "ui/controls/context_menu.h"
+#include "ui/controls/count_badge.h"
 #include "ui/controls/context_menu_popup.h"
 #include "ui/controls/progress_bar.h"
 #include "ui/palette.h"
@@ -37,6 +42,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <format>
 #include <functional>
 #include <linux/input-event-codes.h>
 #include <memory>
@@ -61,6 +67,29 @@ namespace {
       }
     }
   };
+
+  // The dock's pill (rulebook 9.4): a 22 icon in the middle of a 32 place, 5 more at the pill's ends, so 10 stand before
+  // the first icon, between two and after the last. The marks are 2 high, on the line between the icon and the edge.
+  constexpr float kDockEnds = 5.0F;
+  constexpr float kDockMark = 2.0F;
+  constexpr float kDockOpenMark = 8.0F;
+  constexpr float kDockBadge = 13.0F;
+  constexpr float kDockBadgeText = 8.0F;
+  constexpr float kDockMoreDot = 6.0F;
+
+  // The pane behind the app in use, and the lighter one under the pointer.
+  struct DockLens {
+    float x = 0.0F;
+    float y = 0.0F;
+    float width = 0.0F;
+    float height = 0.0F;
+    float radius = 0.0F;
+  };
+  [[nodiscard]] DockLens dockLens(float width, float height, float scale) {
+    const float side = std::round(scale);
+    const float top = std::round(2.0F * scale);
+    return {side, top, width - 2.0F * side, height - 2.0F * top, std::round(Tokens::radiusR12 * scale)};
+  }
 
   constexpr auto kDragHoldDelay = std::chrono::milliseconds(300);
   // Lifts the dragged tile above the rest of the strip while it follows the pointer.
@@ -264,7 +293,11 @@ TaskbarWidget::TaskbarWidget(
       m_windowTitleMaxWidth(static_cast<float>(m_configOptions.windowTitleMaxWidth)),
       m_taskbarMaxWidth(static_cast<float>(m_configOptions.taskbarMaxWidth)),
       m_barPosition(std::move(context.barPosition)), m_barName(std::move(context.barName)),
-      m_widgetName(std::move(context.widgetName)) {
+      m_widgetName(std::move(context.widgetName)), m_pinnedPath(std::move(context.pinnedPath)),
+      m_notifications(context.notifications) {
+  if (m_pinnedPath.empty() && !m_widgetName.empty()) {
+    m_pinnedPath = {"widget", m_widgetName, "pinned"};
+  }
   syncWorkspaceGroupingCapability();
   buildDesktopIconIndex();
 }
@@ -340,7 +373,7 @@ void TaskbarWidget::syncProgress() {
     changed = true;
     tile.progress->setVisible(progress.has_value());
     tile.progress->setProgress(progress.value_or(0.0F));
-    if (tile.activeIndicator != nullptr) {
+    if (tile.activeIndicator != nullptr && !isDock()) {
       tile.activeIndicator->setVisible(!progress.has_value());
     }
     // A pinned app that is not open is faded, but not while its work runs.
@@ -351,6 +384,244 @@ void TaskbarWidget::syncProgress() {
   if (changed) {
     requestRedraw();
   }
+}
+
+// Marks, count and pane follow the model in place: a tile keeps its size and its spot whatever it says.
+void TaskbarWidget::syncDockTiles(Renderer& renderer) {
+  std::string says;
+  for (const TaskModel& task : m_tasks) {
+    says += std::format("{}{}{}{},", task.active, task.here, task.running, task.unread);
+  }
+  for (const TaskTile& tile : m_taskTiles) {
+    says += tile.progress != nullptr && tile.progress->visible() ? '%' : '.';
+  }
+  if (says == m_dockSays) {
+    return;
+  }
+  m_dockSays = std::move(says);
+  const auto place = [this](Box& mark, float tile, float width, float height) {
+    mark.setSize(width, height);
+    mark.setRadius(height * 0.5F);
+    mark.setPosition(
+        std::round((tile - width) * 0.5F), tile - std::round(Tokens::spaceP2 * m_contentScale) - std::round((kDockMark * m_contentScale + height) * 0.5F)
+    );
+  };
+  for (const TaskTile& tile : m_taskTiles) {
+    if (tile.taskIndex >= m_tasks.size() || tile.area == nullptr) {
+      continue;
+    }
+    const TaskModel& task = m_tasks[tile.taskIndex];
+    if (tile.activeCell != nullptr) {
+      tile.activeCell->setVisible(task.active);
+    }
+    if (tile.activeIndicator != nullptr) {
+      // The progress line stands on the mark's place.
+      const bool working = tile.progress != nullptr && tile.progress->visible();
+      tile.activeIndicator->setVisible(task.running && !working);
+      const float mark = std::round(kDockMark * m_contentScale);
+      if (task.here) {
+        tile.activeIndicator->setFill(colorSpecFromRole(ColorRole::Label1));
+        place(*tile.activeIndicator, tile.area->height(), std::round(kDockOpenMark * m_contentScale), mark);
+      } else {
+        const float dot = std::round((kDockMark + 1.0F) * m_contentScale);
+        tile.activeIndicator->setFill(colorSpecFromRole(ColorRole::Label2));
+        place(*tile.activeIndicator, tile.area->height(), dot, dot);
+      }
+    }
+    if (tile.badge != nullptr && tile.badgeLabel != nullptr) {
+      tile.badge->setVisible(task.unread > 0);
+      if (task.unread > 0) {
+        const float height = std::round(kDockBadge * m_contentScale);
+        const float width = count_badge::layout(renderer, *tile.badge, *tile.badgeLabel, task.unread, height, 0.75F * m_contentScale);
+        tile.badge->setPosition(tile.area->width() - width, std::round(m_contentScale));
+      }
+    }
+  }
+  const auto anyHidden = [this](auto test) {
+    return std::ranges::any_of(m_more.hidden, [&](std::size_t i) { return i < m_tasks.size() && test(m_tasks[i]); });
+  };
+  if (m_more.lens != nullptr) {
+    m_more.lens->setVisible(anyHidden([](const TaskModel& task) { return task.active; }));
+  }
+  if (m_more.dot != nullptr) {
+    m_more.dot->setVisible(anyHidden([](const TaskModel& task) { return task.unread > 0; }));
+  }
+  requestRedraw();
+}
+
+void TaskbarWidget::markWorkspacesShown(
+    std::vector<TaskModel>& tasks, const std::vector<WorkspaceModel>& workspaces
+) const {
+  for (TaskModel& task : tasks) {
+    const auto on = std::ranges::find_if(workspaces, [&](const WorkspaceModel& ws) { return taskInWorkspaceGroup(task, ws); });
+    task.here = on == workspaces.end() || on->workspace.active;
+  }
+}
+
+// An app stays where it opened: another of its windows closing, or a move to another workspace, changes nothing.
+void TaskbarWidget::keepDockOrder(std::vector<TaskModel>& tasks) const {
+  const auto spot = [this](const TaskModel& task) {
+    const auto it = std::ranges::find_if(m_tasks, [&](const TaskModel& before) {
+      return task.idLower.empty() ? before.handleKey == task.handleKey : before.idLower == task.idLower;
+    });
+    return it - m_tasks.begin(); // a new one comes last
+  };
+  std::ranges::stable_sort(tasks, {}, spot);
+  for (std::size_t i = 0; i < tasks.size(); ++i) {
+    tasks[i].order = i;
+    tasks[i].workspaceOrder = 0;
+  }
+}
+
+std::string TaskbarWidget::describeDock() const {
+  std::string out;
+  const auto line = [&out](std::string_view name, std::string_view state, std::size_t unread, const Node& node) {
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::absolutePosition(&node, x, y);
+    out += std::format("{}|{}|{}|{:.0f},{:.0f}\n", name, state, unread, x + node.width() * 0.5F, y + node.height() * 0.5F);
+  };
+  const auto stateOf = [](const TaskModel& task) {
+    return !task.running ? "closed" : task.active ? "active" : task.here ? "open" : "elsewhere";
+  };
+  for (const TaskTile& tile : m_taskTiles) {
+    if (tile.taskIndex < m_tasks.size() && tile.area != nullptr) {
+      const TaskModel& task = m_tasks[tile.taskIndex];
+      line(task.idLower, stateOf(task), task.unread, *tile.area);
+    }
+  }
+  if (m_more.area != nullptr) {
+    const bool active = m_more.lens != nullptr && m_more.lens->visible();
+    const bool unread = m_more.dot != nullptr && m_more.dot->visible();
+    line(std::format("+{}", m_more.hidden.size()), active ? "active" : "open", unread ? 1 : 0, *m_more.area);
+  }
+  return out;
+}
+
+float TaskbarWidget::endRoom() const noexcept { return isDock() ? 2.0F * std::round(kDockEnds * m_contentScale) : 0.0F; }
+
+void TaskbarWidget::showDropOn(std::optional<std::pair<float, float>> at) {
+  bool changed = false;
+  for (const TaskTile& tile : m_taskTiles) {
+    if (tile.hoverBox == nullptr || tile.area == nullptr) {
+      continue;
+    }
+    float left = 0.0F;
+    float top = 0.0F;
+    Node::absolutePosition(tile.area, left, top);
+    const bool over = at.has_value() && at->first >= left && at->first < left + tile.area->width();
+    if (over != tile.hoverBox->visible()) {
+      tile.hoverBox->setFill(colorSpecFromRole(ColorRole::Fill2));
+      tile.hoverBox->setVisible(over);
+      changed = true;
+    }
+  }
+  if (changed) {
+    requestRedraw();
+  }
+}
+
+std::optional<DesktopEntry> TaskbarWidget::appTakingFilesAt(float x, float y) const {
+  for (const TaskTile& tile : m_taskTiles) {
+    if (tile.area == nullptr || tile.taskIndex >= m_tasks.size()) {
+      continue;
+    }
+    float left = 0.0F;
+    float top = 0.0F;
+    Node::absolutePosition(tile.area, left, top);
+    if (x >= left && x < left + tile.area->width() && y >= top && y < top + tile.area->height()) {
+      auto entry = desktopEntryForTask(m_tasks[tile.taskIndex]);
+      return entry.has_value() && shell::dock::takesFiles(*entry) ? std::move(entry) : std::nullopt;
+    }
+  }
+  return std::nullopt;
+}
+
+bool TaskbarWidget::openWithFiles(const DesktopEntry& entry, const std::string& uriList) {
+  auto lines = shell::dock::execLines(entry.exec, uriList);
+  if (lines.empty()) {
+    return false;
+  }
+  auto launch = [entry, lines = std::move(lines),
+                 systemd = m_configService.config().shell.launchAppsAsSystemdServices](std::string token) {
+    desktop_entry_launch::LaunchOptions options{.runAsSystemdService = systemd, .dbusAppId = entry.id};
+    options.activationToken = std::move(token);
+    (void)shell::dock::launchDropExecs(entry, lines, std::move(options));
+  };
+  m_platform.prepareAppLaunchOnOutput(m_output);
+  if (m_platform.hasXdgActivation()) {
+    m_platform.requestActivationTokenAsync(nullptr, desktopEntryAppId(entry.id), std::move(launch));
+  } else {
+    launch({});
+  }
+  return true;
+}
+
+void TaskbarWidget::openHiddenApps(InputArea& area) {
+  auto* renderContext = PanelManager::instance().renderContext();
+  wl_surface* const origin = m_platform.lastPointerSurface();
+  auto* layerSurface = m_platform.layerSurfaceFor(origin);
+  if (renderContext == nullptr || layerSurface == nullptr) {
+    return;
+  }
+  if (m_morePopup == nullptr) {
+    m_morePopup = std::make_unique<DockMorePopup>(m_platform, m_configService, *renderContext);
+  }
+  DockMorePopup::Request request{
+      .parent = layerSurface,
+      .output = m_output,
+      .anchor = popupAnchor(area, m_barPosition),
+      .barPosition = m_barPosition,
+      .contentScale = m_contentScale,
+  };
+  for (const std::size_t index : m_more.hidden) {
+    if (index >= m_tasks.size()) {
+      continue;
+    }
+    const TaskModel& task = m_tasks[index];
+    request.apps.push_back({
+        .icon = task.icon,
+        .name = task.displayName.empty() ? displayTitle(task) : task.displayName,
+        .active = task.active,
+        .open = task.running,
+        .here = task.here,
+        .unread = task.unread,
+    });
+  }
+  // The strip can be built again while the card is open: an app is found by what it is, not by its place.
+  const auto find = [this](std::string_view id, std::uintptr_t handle) -> const TaskModel* {
+    const auto it = std::ranges::find_if(m_tasks, [&](const TaskModel& task) {
+      return id.empty() ? task.handleKey == handle : task.idLower == id;
+    });
+    return it != m_tasks.end() ? &*it : nullptr;
+  };
+  std::vector<std::pair<std::string, std::uintptr_t>> ids;
+  for (const std::size_t index : m_more.hidden) {
+    if (index < m_tasks.size()) {
+      ids.emplace_back(m_tasks[index].idLower, m_tasks[index].handleKey);
+    }
+  }
+  request.onPress = [this, find, ids = std::move(ids), origin, parent = m_platform.wayland().pointerSurface()](std::size_t i, bool menu) {
+    const TaskModel* task = i < ids.size() ? find(ids[i].first, ids[i].second) : nullptr;
+    if (task == nullptr) {
+      return;
+    }
+    if (menu) {
+      if (m_more.area != nullptr) {
+        m_menuParent = parent;
+        openTaskContextMenu(*task, *m_more.area);
+        m_menuParent = nullptr;
+      }
+    } else {
+      activateOrLaunchPinned(*task, true, origin);
+    }
+  };
+  // The card stands where a window's picture does.
+  m_previewOpenTimer.stop();
+  if (m_preview != nullptr) {
+    m_preview->close();
+  }
+  m_morePopup->open(std::move(request));
 }
 
 void TaskbarWidget::hoverTaskPreview(TaskRef ref, InputArea& area, bool entered) {
@@ -381,6 +652,11 @@ void TaskbarWidget::openTaskPreview(TaskRef ref, PopupAnchorRect anchor) {
   const TaskModel* task = resolveTask(m_tasks, ref, m_taskVersion);
   auto* renderContext = PanelManager::instance().renderContext();
   if (task == nullptr || !task->running || renderContext == nullptr) {
+    return;
+  }
+  // An open menu stands where the picture would: its icon is entered again once the menu is up.
+  if ((m_contextMenuPopup != nullptr && m_contextMenuPopup->isOpen())
+      || (m_appMenu != nullptr && m_appMenu->holdsAnchor())) {
     return;
   }
   const std::string key = task->appId + "|" + task->idLower + "|" + (m_groupByWorkspace ? task->workspaceKey : "");
@@ -628,10 +904,10 @@ void TaskbarWidget::endDrag(bool commit) {
   // `write` goes), and always after this event finishes dispatching.
   m_dragParked = true;
   auto write = std::make_shared<PinnedWrite>();
-  write->run = [this, alive = std::weak_ptr<void>(m_aliveGuard), config = &m_configService, widgetName = m_widgetName,
+  write->run = [this, alive = std::weak_ptr<void>(m_aliveGuard), config = &m_configService, path = m_pinnedPath,
                 reordered, pinned = std::exchange(m_pendingPinned, {})] mutable {
     if (reordered) {
-      (void)config->setOverride({"widget", widgetName, "pinned"}, std::move(pinned));
+      (void)config->setOverride(path, std::move(pinned));
     }
     if (alive.expired()) {
       return;
@@ -850,8 +1126,8 @@ void TaskbarWidget::setEntryPinned(const DesktopEntry& entry, bool pinned) {
   }
 
   ConfigService* config = &m_configService;
-  DeferredCall::callLater([config, widgetName = m_widgetName, pinnedList = std::move(pinnedList)] mutable {
-    (void)config->setOverride({"widget", widgetName, "pinned"}, std::move(pinnedList));
+  DeferredCall::callLater([config, path = m_pinnedPath, pinnedList = std::move(pinnedList)] mutable {
+    (void)config->setOverride(path, std::move(pinnedList));
   });
 }
 
@@ -1012,7 +1288,9 @@ void TaskbarWidget::applyPinnedMerge(std::vector<TaskModel>& tasks) {
     tile.desktopEntryId = entry.id;
     tile.instanceCount = 0;
     tile.minimizedCount = 0;
+    tile.here = false;
     for (const std::size_t index : matching) {
+      tile.here = tile.here || tasks[index].here;
       tile.instanceCount += tasks[index].instanceCount;
       tile.minimizedCount += tasks[index].minimizedCount;
     }
@@ -1099,6 +1377,7 @@ void TaskbarWidget::combineAppTasks(std::vector<TaskModel>& tasks) {
         TaskModel& representative = combined[it->second];
         const auto count = representative.instanceCount + task.instanceCount;
         const auto minimized = representative.minimizedCount + task.minimizedCount;
+        const bool here = representative.here || task.here;
         if (task.active && !representative.active) {
           const auto handleKey = representative.handleKey;
           const auto order = representative.order;
@@ -1109,6 +1388,7 @@ void TaskbarWidget::combineAppTasks(std::vector<TaskModel>& tasks) {
           representative.workspaceOrder = workspaceOrder;
         }
         representative.instanceCount = count;
+        representative.here = here;
         representative.minimizedCount = minimized;
         continue;
       }
@@ -1131,7 +1411,7 @@ void TaskbarWidget::setAppMenu(std::unique_ptr<WindowMenuWidget> menu) {
 }
 
 bool TaskbarWidget::toggleAppMenu() {
-  if (m_menuTile == nullptr || m_drag.active || m_dragParked) {
+  if (m_appMenu == nullptr || (m_menuTile == nullptr && !isDock()) || m_drag.active || m_dragParked) {
     return false;
   }
   m_previewOpenTimer.stop();
@@ -1228,7 +1508,25 @@ void TaskbarWidget::doLayout(Renderer& renderer, float containerWidth, float con
   }
   applyDragLayout();
   m_root->layout(renderer);
-  if (m_appMenu) {
+  if (m_appMenu && isDock()) {
+    // No arrow in the pill: the menu opens from the app's icon, or from "+N" while the app is behind that.
+    auto* target = m_appMenu->outerNode();
+    const InputArea* from = m_more.area;
+    for (const TaskTile& tile : m_taskTiles) {
+      if (tile.taskIndex < m_tasks.size() && m_tasks[tile.taskIndex].active) {
+        from = tile.area;
+      }
+    }
+    target->setVisible(from != nullptr);
+    target->setOpacity(0.0F);
+    target->setHitTestVisible(false);
+    if (from != nullptr) {
+      target->setPosition(
+          std::round(m_root->x() + m_taskStrip->x() + from->x() + (from->width() - target->width()) * 0.5F),
+          std::round((m_root->height() - target->height()) * 0.5F)
+      );
+    }
+  } else if (m_appMenu) {
     auto* target = m_appMenu->outerNode();
     target->setVisible(showArrow);
     if (showArrow) {
@@ -1241,6 +1539,10 @@ void TaskbarWidget::doLayout(Renderer& renderer, float containerWidth, float con
   }
   if (Node* container = root(); container != nullptr && container != m_root) {
     container->setFrameSize(m_root->width(), m_root->height());
+    if (isDock()) {
+      container->setVisible(!m_tasks.empty());
+      container->setParticipatesInLayout(!m_tasks.empty());
+    }
   }
 }
 
@@ -1258,6 +1560,9 @@ void TaskbarWidget::doUpdate(Renderer& renderer) {
   }
   updateModels();
   syncProgress();
+  if (isDock() && !m_rebuildPending) {
+    syncDockTiles(renderer);
+  }
   if (m_focusedOutputOnly) {
     // Focus moving between two other outputs changes which workspace is styled as focused.
     wl_output* focusedOutput = m_platform.preferredInteractiveOutput();
@@ -1286,9 +1591,14 @@ void TaskbarWidget::rebuild(Renderer& renderer) {
   m_dragSpacer = nullptr;
   m_leavingSpacers.clear();
   m_dragParked = false;
+  m_more = {};
+  m_dockSays.clear();
   clearChildren(m_taskStrip);
   buildTaskButtons(renderer);
   syncProgress();
+  if (isDock()) {
+    syncDockTiles(renderer);
+  }
 }
 
 void TaskbarWidget::clearChildren(Flex* flex) const {
@@ -1361,11 +1671,17 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
   auto attachHover = [this](InputArea& area, float width, float height, std::function<void(bool)> onHover = nullptr) {
     // Running-bar mode (board 1) lights its cells with fill_2, as the buttons beside them.
     const bool cells = m_configOptions.runningBar;
+    const DockLens lens = dockLens(width, height, m_contentScale);
     auto hoverBox = ui::box({
-        .radius = resolvedBarCapsuleRadius(width, height),
-        .width = width,
-        .height = height,
-        .configure = [](Box& box) { box.setZIndex(-1); },
+        .radius = isDock() ? lens.radius : resolvedBarCapsuleRadius(width, height),
+        .width = isDock() ? lens.width : width,
+        .height = isDock() ? lens.height : height,
+        .configure = [&](Box& box) {
+          box.setZIndex(-1);
+          if (isDock()) {
+            box.setPosition(lens.x, lens.y);
+          }
+        },
     });
     hoverBox->setHitTestVisible(false);
     hoverBox->setVisible(false);
@@ -1437,6 +1753,9 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
     }
   }
   const bool boundedStrip = !m_groupByWorkspace && !m_vertical;
+  if (isDock()) {
+    activeTask.reset(); // the last place is not given away: an icon keeps its own
+  }
   const TaskbarFit fit = fitTaskbarTiles(
       m_tasks.size(), boundedStrip ? m_stripRoom : std::numeric_limits<float>::infinity(), tilePitch, tileGap, activeTask,
       boundedStrip && m_appMenu && m_appMenu->root()->visible() ? m_appMenu->width() : 0.0F
@@ -1589,7 +1908,7 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
           return;
         }
 
-        if (current->pinned) {
+        if (current->pinned || isDock()) {
           if (data.button == BTN_MIDDLE) {
             if (current->running) {
               closeTaskModel(*current);
@@ -1712,7 +2031,7 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
         .radius = markerHeight * 0.5F,
         .width = markerWidth,
         .height = markerHeight,
-        .visible = windowCount > 0 && minimizedCount == windowCount,
+        .visible = !isDock() && windowCount > 0 && minimizedCount == windowCount,
         .participatesInLayout = false,
     });
     Box* minimizeIndicatorPtr = minimizeIndicator.get();
@@ -1747,7 +2066,9 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
 
     area->addChild(std::move(content));
 
-    if (badgeCount > 1 && !m_groupByWorkspace) {
+    if (badgeCount > 1 && isDock()) {
+      // Its windows show when the pointer rests on it.
+    } else if (badgeCount > 1 && !m_groupByWorkspace) {
       // Stacked plate (board desktop-layouts v2, Windows taskbar): a fill_3 card behind the icon, offset 3 right and
       // 1 up on a 24 px icon.
       const float unit = iconSize / 24.0F;
@@ -1790,18 +2111,26 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
     Box* indicatorPtr = nullptr;
     Box* activeCellPtr = nullptr;
     if (m_configOptions.runningBar && task.running) {
-      auto cell = ui::box({.fill = colorSpecFromRole(ColorRole::Fill1), .radius = Style::spaceSm * m_contentScale,
-                           .width = tileSize, .height = tileSize});
+      const DockLens lens = dockLens(tileSize, tileSize, m_contentScale);
+      auto cell = ui::box({.fill = colorSpecFromRole(isDock() ? ColorRole::Lens : ColorRole::Fill1),
+                           .radius = isDock() ? lens.radius : Style::spaceSm * m_contentScale,
+                           .width = isDock() ? lens.width : tileSize, .height = isDock() ? lens.height : tileSize});
+      if (isDock()) {
+        cell->setPosition(lens.x, lens.y);
+      }
       cell->setHitTestVisible(false);
       cell->setZIndex(-2);
       activeCellPtr = static_cast<Box*>(area->addChild(std::move(cell)));
       indicatorPtr = static_cast<Box*>(area->addChild(ui::box({})));
-      styleRunningBar(*indicatorPtr, activeCellPtr, task.active, tileSize);
+      indicatorPtr->setHitTestVisible(false);
+      if (!isDock()) {
+        styleRunningBar(*indicatorPtr, activeCellPtr, task.active, tileSize);
+      }
     }
     ProgressBar* progressPtr = nullptr;
     if (m_configOptions.runningBar && m_activities != nullptr) {
       // As wide as the icon, on the line of the running bar; a pinned app shows it too while its work runs elsewhere.
-      const float h = std::round(Style::spaceXs * m_contentScale);
+      const float h = std::round((isDock() ? kDockMark : Style::spaceXs) * m_contentScale);
       auto bar = std::make_unique<ProgressBar>();
       bar->setSize(iconSize, h);
       bar->setRadius(h * 0.5F);
@@ -1811,6 +2140,20 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
       bar->setHitTestVisible(false);
       bar->setVisible(false);
       progressPtr = static_cast<ProgressBar*>(area->addChild(std::move(bar)));
+    }
+    Box* badgePtr = nullptr;
+    Label* badgeLabelPtr = nullptr;
+    if (isDock()) {
+      auto badge = ui::box({.out = &badgePtr, .fill = colorSpecFromRole(ColorRole::Danger), .visible = false});
+      badge->setHitTestVisible(false);
+      badge->setZIndex(1);
+      badge->addChild(ui::label({
+          .out = &badgeLabelPtr,
+          .fontSize = kDockBadgeText * m_contentScale,
+          .fontWeight = FontWeight::Bold,
+          .color = fixedColorSpec(Color{.r = 1.0F, .g = 1.0F, .b = 1.0F}),
+      }));
+      area->addChild(std::move(badge));
     }
     if (m_showActiveIndicator && !m_configOptions.runningBar) {
       const float d = std::max(4.0F, std::round(Style::baseGlyphSize * 0.32F * m_contentScale));
@@ -1872,11 +2215,14 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
         .activeCell = activeCellPtr,
         .minimizeIndicator = minimizeIndicatorPtr,
         .progress = progressPtr,
+        .badge = badgePtr,
+        .badgeLabel = badgeLabelPtr,
     });
     InputArea* hoverArea = area.get();
     Box* hoverBox = attachHover(*area, tileWidthWithTitle, tileSize, [this, taskRef, hoverArea](bool entered) {
       hoverTaskPreview(taskRef, *hoverArea, entered);
     });
+    m_taskTiles.back().hoverBox = hoverBox;
     if (m_configOptions.runningBar) {
       *pressBox = hoverBox;
     }
@@ -2323,7 +2669,8 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
     std::erase_if(m_groupedAppCycleCursor, [&](const auto& item) { return !cycleKeysThisFrame.contains(item.first); });
     return;
   }
-  m_taskStrip->setPadding(0.0F, 0.0F, 0.0F, 0.0F);
+  const float ends = isDock() ? std::round(kDockEnds * m_contentScale) : 0.0F;
+  m_taskStrip->setPadding(0.0F, ends, 0.0F, ends);
   m_taskStrip->setGap(tileGap);
   const bool fitInputsChanged = m_tilePitchMain != tilePitch || m_tileGap != tileGap;
   m_tilePitchMain = tilePitch;
@@ -2354,8 +2701,37 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
     overflow->setFrameSize(tileSize, tileSize);
     overflow->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT}));
     InputArea* overflowPtr = overflow.get();
+    if (isDock()) {
+      m_more.area = overflowPtr;
+      for (const TaskRef& ref : hidden) {
+        m_more.hidden.push_back(ref.index);
+      }
+      const DockLens lens = dockLens(tileSize, tileSize, m_contentScale);
+      overflow->addChild(ui::box({
+          .out = &m_more.lens, .fill = colorSpecFromRole(ColorRole::Lens), .radius = lens.radius, .width = lens.width,
+          .height = lens.height, .visible = false,
+          .configure = [&lens](Box& box) {
+            box.setPosition(lens.x, lens.y);
+            box.setHitTestVisible(false);
+            box.setZIndex(-2);
+          },
+      }));
+      const float dot = std::round(kDockMoreDot * m_contentScale);
+      overflow->addChild(ui::box({
+          .out = &m_more.dot, .fill = colorSpecFromRole(ColorRole::Danger), .radius = dot * 0.5F, .width = dot, .height = dot,
+          .visible = false,
+          .configure = [this, tileSize, dot](Box& box) {
+            const float inset = std::round(3.0F * m_contentScale);
+            box.setPosition(tileSize - dot - inset, inset);
+            box.setHitTestVisible(false);
+            box.setZIndex(1);
+          },
+      }));
+    }
     overflow->setOnClick([this, overflowPtr, hidden = std::move(hidden)](const InputArea::PointerData& data) {
-      if (data.button == BTN_LEFT) {
+      if (data.button == BTN_LEFT && isDock()) {
+        openHiddenApps(*overflowPtr);
+      } else if (data.button == BTN_LEFT) {
         openOverflowMenu(*overflowPtr, hidden);
       }
     });
@@ -2363,17 +2739,34 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
         FlexDirection::Horizontal,
         {.align = FlexAlign::Center, .justify = FlexJustify::Center, .width = tileSize, .height = tileSize}
     );
-    auto glyph = ui::glyph({
-        .glyph = "dots",
-        .glyphSize = std::round(iconSize * 20.0F / 24.0F),
-        .color = colorSpecFromRole(ColorRole::Label2),
-    });
-    glyph->measure(renderer);
-    content->addChild(std::move(glyph));
+    if (isDock()) {
+      auto count = ui::label({
+          .text = "+" + std::to_string(hiddenCount),
+          .fontSize = Style::fontSizeCaption * fontScale(),
+          .fontWeight = FontWeight::SemiBold,
+          .fontFamily = fontFamily,
+          .color = widgetForegroundOr(colorSpecFromRole(ColorRole::Label1)),
+      });
+      count->measure(renderer);
+      content->addChild(std::move(count));
+    } else {
+      auto glyph = ui::glyph({
+          .glyph = "dots",
+          .glyphSize = std::round(iconSize * 20.0F / 24.0F),
+          .color = colorSpecFromRole(ColorRole::Label2),
+      });
+      glyph->measure(renderer);
+      content->addChild(std::move(glyph));
+    }
     overflow->addChild(std::move(content));
-    overflow->setTooltipProvider([hiddenCount] -> TooltipContent {
-      return TooltipContent{i18n::tr("bar.widgets.taskbar.overflow", "count", std::to_string(hiddenCount))};
-    });
+    if (isDock()) {
+      // Its number says it, and a tooltip would lie over the card it opens.
+      overflow->accessibleState().name = i18n::tr("bar.widgets.dock.more", "count", std::to_string(hiddenCount));
+    } else {
+      overflow->setTooltipProvider([hiddenCount] -> TooltipContent {
+        return TooltipContent{i18n::tr("bar.widgets.taskbar.overflow", "count", std::to_string(hiddenCount))};
+      });
+    }
     attachHover(*overflow, tileSize, tileSize);
     m_taskStrip->addChild(std::move(overflow));
   }
@@ -3320,15 +3713,29 @@ void TaskbarWidget::updateModels(bool combineWhenFull) {
     m_visibleTaskWindows = std::move(visible);
   }
 
+  if (isDock()) {
+    markWorkspacesShown(nextTasks, nextWorkspaces);
+  }
   if (!m_groupByWorkspace) {
     nextWorkspaces.clear();
     m_allWorkspaces.clear();
     if (combine) {
       combineAppTasks(nextTasks);
     }
-    sortTasks(nextTasks, true);
+    sortTasks(nextTasks, !isDock());
+    if (isDock()) {
+      keepDockOrder(nextTasks);
+    }
     applyPinnedMerge(nextTasks);
     dropUnpinnedTasks(nextTasks, m_configOptions.showRunning);
+    if (isDock() && m_notifications != nullptr) {
+      for (TaskModel& task : nextTasks) {
+        task.unread = shell::dock::unreadCount(
+            *m_notifications, task.desktopEntryId.empty() ? task.idLower : toLower(task.desktopEntryId),
+            task.startupWmClassLower
+        );
+      }
+    }
     if (m_configOptions.combineApps == TaskbarCombine::WhenFull && !combineWhenFull && !m_vertical
         && fitTaskbarTiles(nextTasks.size(), m_stripRoom, m_tilePitchMain, m_tileGap, std::nullopt).overflow) {
       updateModels(true);
@@ -3338,7 +3745,7 @@ void TaskbarWidget::updateModels(bool combineWhenFull) {
 
   const ModelComparison comparison =
       compareModels(m_groupByWorkspace, m_tasks, m_workspaces, nextTasks, nextWorkspaces);
-  const bool movesActive = m_stripFolded || (m_appMenu && m_appMenu->root() && m_appMenu->root()->visible());
+  const bool movesActive = (m_stripFolded && !isDock()) || (m_appMenu && m_appMenu->root() && m_appMenu->root()->visible());
   if (comparison.layoutEqual && !(movesActive && comparison.activesChanged)) {
     m_tasks = std::move(nextTasks);
     m_workspaces = std::move(nextWorkspaces);
@@ -3357,7 +3764,7 @@ void TaskbarWidget::updateModels(bool combineWhenFull) {
         if ((comparison.titlesChanged || comparison.minimizeStatesChanged) && tile.area != nullptr) {
           tile.area->requestTooltipRefresh();
         }
-        if (comparison.minimizeStatesChanged && tile.minimizeIndicator != nullptr) {
+        if (comparison.minimizeStatesChanged && tile.minimizeIndicator != nullptr && !isDock()) {
           tile.minimizeIndicator->setVisible(allWindowsMinimized(task));
         }
         if (comparison.activesChanged) {
@@ -3367,6 +3774,9 @@ void TaskbarWidget::updateModels(bool combineWhenFull) {
               opacity *= m_pinnedOpacity;
             }
             tile.area->setOpacity(opacity);
+          }
+          if (isDock()) {
+            continue; // syncDockTiles
           }
           if (tile.activeIndicator != nullptr && m_configOptions.runningBar) {
             styleRunningBar(*tile.activeIndicator, tile.activeCell, task.active, tile.activeIndicator->parent() != nullptr ? tile.activeIndicator->parent()->width() : 0.0F);
@@ -3410,6 +3820,15 @@ bool TaskbarWidget::onPointerEvent(const PointerEvent& event) {
       m_preview->close();
     }
   }
+  if (m_morePopup != nullptr && m_morePopup->isOpen()) {
+    if (m_morePopup->onPointerEvent(event)) {
+      return true;
+    }
+    if (event.type == PointerEvent::Type::Button && event.pressed) {
+      m_morePopup->close();
+      return true;
+    }
+  }
   if (m_contextMenuPopup == nullptr || !m_contextMenuPopup->isOpen()) {
     return false;
   }
@@ -3427,9 +3846,15 @@ void TaskbarWidget::openTaskContextMenu(const TaskModel& task, InputArea& area, 
     return;
   }
 
-  Surface* pointerSurface = m_platform.wayland().pointerSurface();
+  Surface* pointerSurface = m_menuParent != nullptr ? m_menuParent : m_platform.wayland().pointerSurface();
   if (m_platform.layerSurfaceFor(WaylandSurface::wlOf(pointerSurface)) == nullptr) {
     return;
+  }
+
+  // The menu stands where a window's picture does.
+  m_previewOpenTimer.stop();
+  if (m_preview != nullptr) {
+    m_preview->close();
   }
 
   const auto windows = windowsForTask(task);
@@ -3529,9 +3954,13 @@ void TaskbarWidget::openTaskContextMenu(const TaskModel& task, InputArea& area, 
   };
   std::unordered_map<std::int32_t, MinimizeMenuAction> minimizeActions;
 
-  // IDs 0..N-1 => desktop actions, -1 => close single, -2 => close all, -4 => pin toggle.
+  // IDs 0..N-1 => desktop actions, -1 => close single, -2 => close all, -4 => pin toggle, -5 => the app's own menus,
+  // -6 => the dock's settings.
   std::vector<ContextMenuControlEntry> entries;
-  entries.reserve(entryActions.size() + 5);
+  entries.reserve(entryActions.size() + 8);
+  if (isDock() && task.active && m_appMenu != nullptr && m_appMenu->root() != nullptr && m_appMenu->root()->visible()) {
+    entries.push_back(ContextMenuControlEntry{.id = -5, .label = i18n::tr("settings.widgets.types.window-menu")});
+  }
   if (pinAvailable) {
     entries.push_back(
         ContextMenuControlEntry{
@@ -3596,6 +4025,13 @@ void TaskbarWidget::openTaskContextMenu(const TaskModel& task, InputArea& area, 
     }
   }
 
+  if (isDock()) {
+    if (!entries.empty()) {
+      entries.push_back(ContextMenuControlEntry{.id = -3, .enabled = false, .separator = true});
+    }
+    entries.push_back(ContextMenuControlEntry{.id = -6, .label = i18n::tr("dock.settings")});
+  }
+
   if (entries.empty()) {
     return;
   }
@@ -3614,6 +4050,19 @@ void TaskbarWidget::openTaskContextMenu(const TaskModel& task, InputArea& area, 
           (void)m_platform.minimizeToplevelInfo(action->second.window);
         }
       }
+      return;
+    }
+    if (entry.id == -5) {
+      // After this menu is gone: both open from the same icon.
+      DeferredCall::callLater([this, alive = std::weak_ptr<void>(m_aliveGuard)] {
+        if (!alive.expired()) {
+          (void)toggleAppMenu();
+        }
+      });
+      return;
+    }
+    if (entry.id == -6) {
+      DeferredCall::callLater([] { PanelManager::instance().openSettingsWindow("dock", true); });
       return;
     }
     if (entry.id == -4) {
@@ -3699,7 +4148,8 @@ void TaskbarWidget::openMenuBelowTile(InputArea& area, std::vector<ContextMenuCo
       .maxMenuWidth = Style::menuAutoMaxWidth * m_contentScale,
       .maxVisible = 12,
       .parent = PopupParent{
-          .surface = m_platform.wayland().pointerSurface(), .output = m_platform.wayland().outputId(m_output)
+          .surface = m_menuParent != nullptr ? m_menuParent : m_platform.wayland().pointerSurface(),
+          .output = m_platform.wayland().outputId(m_output)
       },
   };
   placeMenu(request, area, m_barPosition);

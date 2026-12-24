@@ -4,6 +4,7 @@
 
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "config/dock_panel.h"
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_selection_style.h"
@@ -226,7 +227,7 @@ namespace settings {
     );
   }
 
-  std::unique_ptr<Flex> makeDockPreview(const DockConfig& dock, float scale) {
+  namespace {
     constexpr float kPreviewHeight = 120.0F;
     constexpr float kPreviewInset = 12.0F;
     struct App {
@@ -234,6 +235,80 @@ namespace settings {
       std::size_t windows;
     };
     constexpr std::array<App, 4> kApps{{{0x3D6CF0, 2}, {0xF0603D, 1}, {0x5147E5, 0}, {0xE8A23C, 1}}};
+
+    // The dock as a pill of the panel: launcher, apps, clock and symbols on one line.
+    std::unique_ptr<Flex> makeDockInPanelPreview(const DockConfig& dock, bool atTop, float scale) {
+      constexpr float kPill = 24.0F;
+      constexpr float kPillIcon = 16.0F;
+      constexpr float kPillSymbol = 12.0F;
+      const auto pill = [&](float gap) {
+        return ui::row({
+            .align = FlexAlign::Center,
+            .justify = FlexJustify::Center,
+            .gap = gap * scale,
+            .paddingH = Style::spaceSm * scale,
+            .fill = colorSpecFromRole(ColorRole::SolidThin),
+            .radius = kPill * 0.5F * scale,
+            .height = kPill * scale,
+        });
+      };
+      const auto symbol = [&](Flex& into, std::string_view name) {
+        into.addChild(ui::glyph({
+            .glyph = std::string(name),
+            .glyphSize = kPillSymbol * scale,
+            .color = colorSpecFromRole(ColorRole::Label1),
+        }));
+      };
+      auto apps = pill(Style::spaceSm);
+      for (const App& app : kApps) {
+        apps->addChild(ui::box({
+            .fill = fixedColorSpec(rgbHex(app.color)),
+            .radius = kPillIcon * 0.24F * scale,
+            .width = kPillIcon * scale,
+            .height = kPillIcon * scale,
+        }));
+      }
+      auto launcher = pill(0.0F);
+      symbol(*launcher, "grain");
+      auto clock = pill(0.0F);
+      clock->addChild(ui::label({
+          .text = "09:41",
+          .fontSize = Style::fontSizeCaption * scale,
+          .fontWeight = FontWeight::SemiBold,
+          .color = colorSpecFromRole(ColorRole::Label1),
+      }));
+      auto tools = pill(Style::spaceSm);
+      if (dock.showTrash) {
+        symbol(*tools, "trash");
+      }
+      symbol(*tools, "stack-2");
+      symbol(*tools, "volume-high");
+      symbol(*tools, "bell");
+      auto line = ui::row({.align = FlexAlign::Center, .gap = Style::spaceXs * scale, .fillWidth = true});
+      line->addChild(std::move(launcher));
+      line->addChild(std::move(apps));
+      line->addChild(ui::spacer());
+      line->addChild(std::move(clock));
+      line->addChild(ui::spacer());
+      line->addChild(std::move(tools));
+      auto plane = ui::column({
+          .align = FlexAlign::Stretch,
+          .justify = atTop ? FlexJustify::Start : FlexJustify::End,
+          .padding = kPreviewInset * scale,
+          .radius = Style::scaledRadiusMd(scale),
+          .minHeight = kPreviewHeight * scale,
+          .fillWidth = true,
+      });
+      applyWallpaperIllustration(*plane);
+      plane->addChild(std::move(line));
+      return plane;
+    }
+  } // namespace
+
+  std::unique_ptr<Flex> makeDockPreview(const DockConfig& dock, const std::vector<BarConfig>& bars, float scale) {
+    if (const BarConfig* bar = dock_panel::barShowing(dock, bars); bar != nullptr) {
+      return makeDockInPanelPreview(dock, bar->position == "top", scale);
+    }
     constexpr std::size_t kHoveredApp = 1;
     const bool vertical = dock.position == DockEdge::Left || dock.position == DockEdge::Right;
     const bool atEnd = dock.position == DockEdge::Bottom || dock.position == DockEdge::Right;

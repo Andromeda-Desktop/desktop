@@ -280,6 +280,7 @@ private:
   // Snapshot of the config fields the bar depends on. Used to skip reloads
   // triggered by unrelated config changes (theme, weather, idle, etc.).
   std::vector<BarConfig> m_lastBars;
+  DockConfig m_lastDock;
   std::unordered_map<std::string, WidgetConfig> m_lastWidgets;
   ShellConfig::ShadowConfig m_lastShadow;
   std::pair<std::string, std::string> m_lastClockFormats; // shell time and date format: clocks without their own

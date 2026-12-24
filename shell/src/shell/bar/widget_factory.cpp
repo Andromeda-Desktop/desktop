@@ -52,6 +52,7 @@
 #include "shell/bar/widgets/settings_widget.h"
 #include "shell/bar/widgets/settings_widget_definition.h"
 #include "shell/bar/widgets/shelf_widget.h"
+#include "shell/bar/widgets/dock_trash_widget.h"
 #include "shell/bar/widgets/shelf_widget_definition.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/show_desktop_widget_definition.h"
@@ -94,6 +95,39 @@ namespace {
     return widget;
   }
 
+  // The dock's pill: icons of 22 in places of 32.
+  constexpr float kDockIcon = 22.0F;
+  constexpr std::int32_t kDockCell = 32;
+
+  // The dock as set for one display, and where a change made in its pill is saved.
+  struct DockHere {
+    DockConfig config;
+    std::string table; // the display's own table, if it has one
+    bool pinnedHere = false;
+    bool trashHere = false;
+
+    [[nodiscard]] std::vector<std::string> path(const char* key, bool own) const {
+      return own ? std::vector<std::string>{"dock", "monitor", table, key} : std::vector<std::string>{"dock", key};
+    }
+  };
+
+  DockHere dockHere(const Config& config, const WaylandOutput* output) {
+    DockHere here{.config = config.dock};
+    if (output == nullptr) {
+      return here;
+    }
+    here.config = ConfigService::resolveForOutput(config.dock, *output, config.accessibility.uiScale);
+    for (const auto& override : config.dock.monitorOverrides) {
+      if (!override.tableName.empty() && outputMatchesSelector(override.match, *output)) {
+        here.table = override.tableName;
+        here.pinnedHere = override.pinned.has_value();
+        here.trashHere = override.showTrash.has_value();
+        break;
+      }
+    }
+    return here;
+  }
+
 } // namespace
 
 WidgetFactory::WidgetFactory(const BarServices& services)
@@ -108,7 +142,7 @@ WidgetFactory::WidgetFactory(const BarServices& services)
       m_link(services.link), m_brightness(services.brightness), m_lockKeys(services.lockKeys),
       m_clipboard(services.clipboard), m_fileWatcher(services.fileWatcher), m_screenshots(services.screenshots),
       m_renderContext(services.renderContext), m_scriptApi(services.scriptApi), m_bus(services.bus),
-      m_appMenuRegistrar(services.appMenuRegistrar), m_shelf(services.shelf), m_left(services.left) {
+      m_appMenuRegistrar(services.appMenuRegistrar), m_shelf(services.shelf), m_trash(services.trash), m_left(services.left) {
   scripting::PluginRegistry::instance().ensureScanned();
 }
 
@@ -231,6 +265,42 @@ std::unique_ptr<Widget> WidgetFactory::create(
             return createWidget<WindowMenuWidget>(
                 context.contentScale, context.output, f.m_configService, f.m_platform, *f.m_renderContext,
                 context.barPosition, f.m_bus, f.m_appMenuRegistrar
+            );
+          }},
+      {"dock_apps", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
+            const DockHere dock = dockHere(f.m_config, f.m_platform.findOutputByWl(context.output));
+            TaskbarWidgetOptions options;
+            options.showAllOutputs = !dock.config.activeMonitorOnly;
+            options.showRunning = dock.config.showRunning;
+            options.pinned = dock.config.pinned;
+            options.pinnedOpacity = 1.0F;
+            options.combineApps = TaskbarCombine::Always;
+            options.iconScale = kDockIcon / Style::baseGlyphSize;
+            options.cellSize = kDockCell;
+            options.itemSpacing = 0;
+            options.runningBar = true;
+            options.windowPreviews = true;
+            options.dock = true;
+            return createWidget<TaskbarWidget>(
+                context.contentScale, f.m_platform, f.m_configService, context.output, std::move(options),
+                TaskbarWidgetContext{
+                    .barPosition = context.barPosition,
+                    .barName = context.barName,
+                    .widgetName = context.name,
+                    .activities = f.m_liveActivities,
+                    .pinnedPath = dock.path("pinned", dock.pinnedHere),
+                    .notifications = f.m_notifications,
+                }
+            );
+          }},
+      {"dock_trash", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
+            if (f.m_trash == nullptr || f.m_renderContext == nullptr) {
+              return std::unique_ptr<Widget>{};
+            }
+            const DockHere dock = dockHere(f.m_config, f.m_platform.findOutputByWl(context.output));
+            return createWidget<DockTrashWidget>(
+                context.contentScale, f.m_platform, f.m_configService, *f.m_renderContext, context.output, *f.m_trash,
+                context.barPosition, dock.path("show_trash", dock.trashHere)
             );
           }},
       {"island_battery", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {

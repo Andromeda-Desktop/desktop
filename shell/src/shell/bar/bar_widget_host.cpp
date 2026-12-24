@@ -343,7 +343,7 @@ void Bar::populateWidgets(BarInstance& instance) {
   createWidgets(instance.barConfig.endWidgets, instance.endWidgets);
 
   const auto& bar = instance.barConfig;
-  if (!bar.islands && (bar.position == "top" || bar.position == "bottom") && instance.surface && m_renderContext
+  if ((bar.position == "top" || bar.position == "bottom") && instance.surface && m_renderContext
       && m_services) {
     const auto makeArrow = [&](const Widget& owner, bool task) {
       auto menu = std::make_unique<WindowMenuWidget>(
@@ -356,14 +356,21 @@ void Bar::populateWidgets(BarInstance& instance) {
       return menu;
     };
     const BarConfig defaults;
-    if (bar.startWidgets == defaults.startWidgets && bar.centerWidgets == defaults.centerWidgets
+    if (!bar.islands && bar.startWidgets == defaults.startWidgets && bar.centerWidgets == defaults.centerWidgets
         && bar.endWidgets == defaults.endWidgets && !instance.startWidgets.empty()
         && instance.startWidgets.front()->configName() == "active_window") {
       auto menu = makeArrow(*instance.startWidgets.front(), false);
       instance.startWidgets.insert(instance.startWidgets.begin() + 1, std::move(menu));
     }
+    for (const auto& widget : instance.startWidgets) {
+      if (auto* tasks = dynamic_cast<TaskbarWidget*>(widget.get()); tasks && tasks->isDock()) {
+        tasks->setAppMenu(makeArrow(*tasks, true));
+        break;
+      }
+    }
     for (const auto& widget : instance.centerWidgets) {
-      if (auto* tasks = dynamic_cast<TaskbarWidget*>(widget.get()); tasks && tasks->configName() == "windows_taskbar") {
+      if (auto* tasks = dynamic_cast<TaskbarWidget*>(widget.get());
+          !bar.islands && tasks && tasks->configName() == "windows_taskbar") {
         tasks->setAppMenu(makeArrow(*tasks, true));
         break;
       }
