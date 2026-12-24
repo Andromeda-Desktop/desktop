@@ -110,6 +110,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DISTRO: ${{ matrix.base == 'testing' && 'debian' || 'ubuntu' }}
         run: |
+          shopt -s nullglob
           tools/symbols-pack.sh "$TAG" "$HOME/.cache/andromeda-ubuntu/deb-${{ matrix.base }}" symbols "$DISTRO"
           tools/release-publish.sh "$TAG" - "$DEB_VERSION" symbols/*
       - name: Repository

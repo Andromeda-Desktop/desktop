@@ -3,7 +3,8 @@
 tools/symbols-pack.sh: same build ID, with functions and lines. Without that, a crash report from the release can never
 be traced to a line (tools/trace-report.py).
   tools/symbols-check.py TAR DIR        DIR holds *.pkg.tar.zst or *.deb
-Exit 1 lists every file that lacks one. A package that is not built here (Link, xwayland-satellite) is left out."""
+  tools/symbols-check.py --no-programs DIR
+Exit 1 lists every file that lacks one, or with --no-programs, each program or library in DIR. A package that is not built here (Link, xwayland-satellite) is left out."""
 
 import pathlib
 import shutil
@@ -19,6 +20,10 @@ def main():
     archive, directory = sys.argv[1], pathlib.Path(sys.argv[2])
     packages = [p for p in sorted([*directory.glob("*.pkg.tar.zst"), *directory.glob("*.deb")])
                 if not p.name.startswith(NOT_OURS) and "-dbgsym_" not in p.name and "-debug-" not in p.name]
+    if archive == "--no-programs":
+        programs = [f"{package.name}: {name}" for package in packages for name, _ in members(package)]
+        print("\n".join(programs) or f"symbols: {len(packages)} packages without a program: no debug files to keep")
+        return 1 if programs or not packages else 0
     debug = {}
     work = pathlib.Path(archive).with_suffix(".check")
     work.mkdir()
