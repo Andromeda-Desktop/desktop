@@ -1678,6 +1678,13 @@ if build_tests
   )
   test('capture_session', capture_session_test_exe)
 
+  png_encoder_test_exe = executable('png_encoder_test',
+    sources: files('tests/png_encoder_test.cpp'),
+    dependencies: desk_ui_dep,
+    override_options: ['b_ndebug=false'],
+  )
+  test('png_encoder', png_encoder_test_exe)
+
   speaker_auto_mute_exe = executable('speaker_auto_mute_test',
     sources: files('tests/speaker_auto_mute_test.cpp', 'src/pipewire/speaker_auto_mute.cpp'),
     include_directories: include_directories('src'),
