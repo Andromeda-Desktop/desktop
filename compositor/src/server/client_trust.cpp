@@ -20,10 +20,12 @@ namespace andromeda {
       kCapture = 1U << 4,
       kScreencopy = 1U << 5,
       kClipboard = 1U << 6, // data-control always allowed, rule CB1 (a); no hidden global
-      kInjectInput = 1U << 7,
-      kInputCapture = 1U << 8,
-      kOutputControl = 1U << 9,
-      kRemoteInput = 1U << 10, // RemoteDesktop sessions; the compositor asks the user for each app
+      kVirtualKeyboard = 1U << 7,
+      kVirtualPointer = 1U << 8,
+      kInputCapture = 1U << 9,
+      kOutputControl = 1U << 10,
+      kRemoteInput = 1U << 11, // RemoteDesktop sessions; the compositor asks the user for each app
+      kInputMethod = 1U << 12, // its keyboard grab reads every key
     };
 
     struct Privileged {
@@ -31,7 +33,7 @@ namespace andromeda {
       uint16_t kind;
     };
 
-    constexpr std::array<Privileged, 19> kPrivileged{{
+    constexpr std::array<Privileged, 20> kPrivileged{{
         {"dsk_shell_v1", kShell},
         {"dsk_settings_manager_v1", kShell},
         {"ext_session_lock_manager_v1", kLock},
@@ -43,8 +45,9 @@ namespace andromeda {
         {"andromeda_toplevel_thumbnail_manager_v1", kCapture},
         {"zwlr_screencopy_manager_v1", kScreencopy},
         {"zwlr_export_dmabuf_manager_v1", kScreencopy},
-        {"zwp_virtual_keyboard_manager_v1", kInjectInput},
-        {"zwlr_virtual_pointer_manager_v1", kInjectInput},
+        {"zwp_input_method_manager_v2", kInputMethod},
+        {"zwp_virtual_keyboard_manager_v1", kVirtualKeyboard},
+        {"zwlr_virtual_pointer_manager_v1", kVirtualPointer},
         {"andromeda_input_capture_manager_v1", kInputCapture},
         {"andromeda_remote_input_manager_v1", kRemoteInput},
         {"dsk_output_manager_v1", kOutputControl},
@@ -53,7 +56,7 @@ namespace andromeda {
         {"zwlr_output_power_manager_v1", kOutputControl},
     }};
 
-    constexpr uint16_t kAll = (1U << 11) - 1;
+    constexpr uint16_t kAll = (1U << 13) - 1;
 
     constexpr uint16_t kindsOf(Grant grant) {
       switch (grant) {
@@ -66,7 +69,11 @@ namespace andromeda {
         case Grant::Portal:
           return kWindowList | kCapture | kRemoteInput | kClipboard;
         // Link syncs the clipboard with the phone and lets the phone drive the pointer and keyboard.
-        case Grant::Link: return kClipboard | kInjectInput;
+        case Grant::Link:
+          return kClipboard | kVirtualKeyboard | kVirtualPointer;
+        // It grabs the keyboard and hands the keys it does not use back through a virtual keyboard.
+        case Grant::InputMethod:
+          return kInputMethod | kVirtualKeyboard;
         // A tool the user granted: everything but the shell's own protocols.
         case Grant::User: return kAll & ~(kShell | kLock);
         case Grant::None: return 0;
@@ -134,7 +141,11 @@ namespace andromeda {
     if (in.exe == bin + "/andromeda-link-session") {
       return Grant::Link;
     }
-    return listed(in.exe, in.userBinaries) ? Grant::User : Grant::None;
+    // The user's own grant holds more, so it wins.
+    if (listed(in.exe, in.userBinaries)) {
+      return Grant::User;
+    }
+    return in.exe == "/usr/bin/fcitx5" ? Grant::InputMethod : Grant::None;
   }
 
   std::string_view stripDeleted(std::string_view exe) {

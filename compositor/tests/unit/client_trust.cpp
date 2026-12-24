@@ -10,13 +10,27 @@ using namespace andromeda;
 
 namespace {
 
-  constexpr std::array<std::string_view, 19> kPrivilegedNames{
-      "dsk_shell_v1", "dsk_settings_manager_v1", "ext_session_lock_manager_v1", "zwlr_foreign_toplevel_manager_v1",
-      "ext_foreign_toplevel_list_v1", "zwlr_screencopy_manager_v1", "ext_image_copy_capture_manager_v1",
-      "ext_output_image_capture_source_manager_v1", "ext_foreign_toplevel_image_capture_source_manager_v1",
-      "andromeda_toplevel_thumbnail_manager_v1", "zwp_virtual_keyboard_manager_v1",
-      "zwlr_virtual_pointer_manager_v1", "andromeda_input_capture_manager_v1", "andromeda_remote_input_manager_v1", "dsk_output_manager_v1",
-      "zwlr_output_manager_v1", "zwlr_gamma_control_manager_v1", "zwlr_output_power_manager_v1", "zwlr_export_dmabuf_manager_v1",
+  constexpr std::array<std::string_view, 20> kPrivilegedNames{
+      "dsk_shell_v1",
+      "dsk_settings_manager_v1",
+      "ext_session_lock_manager_v1",
+      "zwlr_foreign_toplevel_manager_v1",
+      "ext_foreign_toplevel_list_v1",
+      "zwlr_screencopy_manager_v1",
+      "ext_image_copy_capture_manager_v1",
+      "ext_output_image_capture_source_manager_v1",
+      "ext_foreign_toplevel_image_capture_source_manager_v1",
+      "andromeda_toplevel_thumbnail_manager_v1",
+      "zwp_virtual_keyboard_manager_v1",
+      "zwlr_virtual_pointer_manager_v1",
+      "andromeda_input_capture_manager_v1",
+      "andromeda_remote_input_manager_v1",
+      "dsk_output_manager_v1",
+      "zwlr_output_manager_v1",
+      "zwlr_gamma_control_manager_v1",
+      "zwlr_output_power_manager_v1",
+      "zwlr_export_dmabuf_manager_v1",
+      "zwp_input_method_manager_v2",
   };
   // The data-control managers are shown to every client; dataControlAllowed decides each request.
   constexpr std::array<std::string_view, 7> kOrdinaryNames{
@@ -42,6 +56,8 @@ namespace {
              "andromeda_toplevel_thumbnail_manager_v1", "andromeda_remote_input_manager_v1"}
         );
       case Grant::Link: return in(name, {"zwp_virtual_keyboard_manager_v1", "zwlr_virtual_pointer_manager_v1"});
+      case Grant::InputMethod:
+        return in(name, {"zwp_input_method_manager_v2", "zwp_virtual_keyboard_manager_v1"});
       case Grant::User: return !shellOnly;
       case Grant::None: return false;
     }
@@ -52,8 +68,9 @@ namespace {
 
 // Every grant against every global: a privileged global shows iff the design table lists it; others always show.
 ANDROMEDA_TEST(everyGrantSeesExactlyItsPrivilegedGlobals) {
-  for (const Grant grant : {Grant::None, Grant::Shell, Grant::Greeter, Grant::Portal, Grant::Link, Grant::User,
-                            Grant::Test}) {
+  for (const Grant grant :
+       {Grant::None, Grant::Shell, Grant::Greeter, Grant::Portal, Grant::Link, Grant::InputMethod, Grant::User,
+        Grant::Test}) {
     for (const std::string_view name : kPrivilegedNames) {
       CHECK(privilegedGlobal(name));
       CHECK(grantAllows(grant, name) == expected(grant, name));
@@ -69,7 +86,7 @@ ANDROMEDA_TEST(everyGrantSeesExactlyItsPrivilegedGlobals) {
 // and test binaries; a trusted build of the shell is the shell; an unreadable identity or an unknown binary gets nothing.
 ANDROMEDA_TEST(everyBinaryGetsItsGrant) {
   const std::string bin(kBinDir);
-  const std::vector<std::string> user{"/usr/bin/grim"};
+  const std::vector<std::string> user{"/usr/bin/grim", "/opt/fcitx5"};
   const std::vector<std::string> test{"/src/build/tests/", "/usr/bin/wtype"};
   struct Case {
     std::string exe;
@@ -81,6 +98,9 @@ ANDROMEDA_TEST(everyBinaryGetsItsGrant) {
       {std::string(kLibexecDir) + "/xdg-desktop-portal-andromeda", Grant::Portal, Grant::None},
       {bin + "/andromeda-link-session", Grant::Link, Grant::None},
       {"/usr/bin/grim", Grant::User, Grant::None},
+      {"/usr/bin/fcitx5", Grant::InputMethod, Grant::None},
+      {"/usr/local/bin/fcitx5", Grant::None, Grant::None},
+      {"/opt/fcitx5", Grant::User, Grant::None},
       {"/src/build/tests/global-client", Grant::Test, Grant::Greeter},
       {"/src/build/tests/andromeda-shell", Grant::Shell, Grant::Greeter},
       {"/usr/bin/wtype", Grant::Test, Grant::Greeter},
@@ -108,13 +128,18 @@ ANDROMEDA_TEST(dataControlFollowsGrantOrFocusedAppGroup) {
     CHECK(dataControlAllowed(grant, "", ""));
     CHECK(dataControlAllowed(grant, "dev.other.App", "dev.andromeda.Terminal"));
   }
-  for (const Grant grant : {Grant::None, Grant::Greeter}) {
+  for (const Grant grant : {Grant::None, Grant::Greeter, Grant::InputMethod}) {
     CHECK(dataControlAllowed(grant, "dev.andromeda.Terminal", "dev.andromeda.Terminal"));
     CHECK(!dataControlAllowed(grant, "dev.other.App", "dev.andromeda.Terminal"));
     CHECK(!dataControlAllowed(grant, "dev.andromeda.Terminal", ""));
     CHECK(!dataControlAllowed(grant, "", "dev.andromeda.Terminal"));
     CHECK(!dataControlAllowed(grant, "", ""));
   }
+}
+
+ANDROMEDA_TEST(aUserGrantOfTheInstalledInputMethodWins) {
+  const std::vector<std::string> user{"/usr/bin/fcitx5"};
+  CHECK(grantFor({.exe = "/usr/bin/fcitx5", .userBinaries = user, .testBinaries = {}}) == Grant::User);
 }
 
 ANDROMEDA_TEST(deletedBinaryKeepsItsPath) {

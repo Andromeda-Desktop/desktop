@@ -2,7 +2,8 @@
 // grab only while text input is active, with either a transient or persistent owned keyboard. A separate harness
 // virtual keyboard drives physical modifiers through the grab. Surrounding text and content type are printed when a
 // done event applies them. The scripted mode grabs no keyboard; it reads "preedit TEXT", "commit TEXT" and "clear"
-// lines from stdin and sends them to the focused text input.
+// lines from stdin and sends them to the focused text input. The listen-only mode binds the input-method manager alone
+// and prints each key its grab receives.
 
 #include "input-method-unstable-v2-client-protocol.h"
 #include "virtual-keyboard-unstable-v1-client-protocol.h"
@@ -31,6 +32,7 @@ namespace {
     zwp_input_method_keyboard_grab_v2* grab = nullptr;
     bool activationLifecycle = false;
     bool scripted = false;
+    bool listenOnly = false;
     uint32_t doneCount = 0; // the serial zwp_input_method_v2.commit must echo
     bool persistentKeyboard = false;
     bool pendingActivate = false;
@@ -176,6 +178,10 @@ namespace {
     if (state.ownedKeyboard != nullptr) {
       zwp_virtual_keyboard_v1_key(state.ownedKeyboard, time, key, keyState);
     }
+    if (state.listenOnly) {
+      std::println("key code={} state={}", key, keyState);
+      std::fflush(stdout);
+    }
   }
   void grabModifiers(
       void* data, zwp_input_method_keyboard_grab_v2*, uint32_t, uint32_t depressed, uint32_t latched, uint32_t locked,
@@ -197,7 +203,7 @@ namespace {
   };
 
   void createKeyboardGrab(State& state) {
-    if (state.ownedKeyboard == nullptr) {
+    if (state.ownedKeyboard == nullptr && !state.listenOnly) {
       state.ownedKeyboard = zwp_virtual_keyboard_manager_v1_create_virtual_keyboard(state.keyboardManager, state.seat);
     }
     state.grab = zwp_input_method_v2_grab_keyboard(state.inputMethod);
@@ -213,8 +219,11 @@ int main(int argc, char** argv) {
       && (std::strcmp(argv[1], "activation-lifecycle") == 0
           || std::strcmp(argv[1], "persistent-activation-lifecycle") == 0);
   const bool scripted = argc == 2 && std::strcmp(argv[1], "scripted") == 0;
-  if (argc > 2 || (argc == 2 && !lifecycle && !scripted)) {
-    std::println(stderr, "usage: {} [activation-lifecycle|persistent-activation-lifecycle|scripted]", argv[0]);
+  const bool listenOnly = argc == 2 && std::strcmp(argv[1], "listen-only") == 0;
+  if (argc > 2 || (argc == 2 && !lifecycle && !scripted && !listenOnly)) {
+    std::println(
+        stderr, "usage: {} [activation-lifecycle|persistent-activation-lifecycle|scripted|listen-only]", argv[0]
+    );
     return EXIT_FAILURE;
   }
   wl_display* display = wl_display_connect(nullptr);
@@ -227,12 +236,15 @@ int main(int argc, char** argv) {
   state.display = display;
   state.activationLifecycle = lifecycle;
   state.scripted = scripted;
+  state.listenOnly = listenOnly;
   state.persistentKeyboard = argc == 2 && std::strcmp(argv[1], "persistent-activation-lifecycle") == 0;
   wl_registry* registry = wl_display_get_registry(display);
   wl_registry_add_listener(registry, &kRegistryListener, &state);
   wl_display_roundtrip(display);
 
-  if (state.seat == nullptr || state.inputMethodManager == nullptr || state.keyboardManager == nullptr) {
+  if (state.seat == nullptr
+      || state.inputMethodManager == nullptr
+      || (state.keyboardManager == nullptr && !state.listenOnly)) {
     std::println(stderr, "input-method-client: compositor is missing a required Wayland global");
     return EXIT_FAILURE;
   }
