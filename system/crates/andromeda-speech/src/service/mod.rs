@@ -568,7 +568,7 @@ impl Speech {
     async fn models(
         &self,
         #[zbus(header)] header: Header<'_>,
-    ) -> Result<Vec<(String, String, String, String, String, u64, String, u64)>, Error> {
+    ) -> Result<Vec<(String, String, String, String, String, String, u64, String, u64)>, Error> {
         self.caller(&header).await?;
         Ok(self
             .0
@@ -582,6 +582,7 @@ impl Speech {
                     model.language.clone(),
                     model.title.clone(),
                     model.licence.clone(),
+                    model.author.clone(),
                     model.size(),
                     state.into(),
                     loaded,

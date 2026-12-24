@@ -54,7 +54,8 @@ namespace {
   }
 
   using WireModel = sdbus::Struct<
-      std::string, std::string, std::string, std::string, std::string, std::uint64_t, std::string, std::uint64_t>;
+      std::string, std::string, std::string, std::string, std::string, std::string, std::uint64_t, std::string,
+      std::uint64_t>;
 
 } // namespace
 
@@ -320,9 +321,10 @@ void DbusSpeechClient::models(Models done) {
                   .languages = StringUtils::splitWhitespace(std::get<2>(m)),
                   .title = std::get<3>(m),
                   .licence = std::get<4>(m),
-                  .size = std::get<5>(m),
-                  .state = std::get<6>(m),
-                  .loaded = std::get<7>(m),
+                  .author = std::get<5>(m),
+                  .size = std::get<6>(m),
+                  .state = std::get<7>(m),
+                  .loaded = std::get<8>(m),
               });
             }
             done(std::move(models));

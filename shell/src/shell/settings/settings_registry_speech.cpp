@@ -69,9 +69,10 @@ namespace settings::registry_detail {
               }
             },
         };
+        // CC BY asks for the credit where the model is offered; the caption wraps to its own lines.
         ctx.entries.push_back(makeEntry(
-            section, group, model.title, modelDetail(*speech, model), {}, std::move(button),
-            "speech download " + StringUtils::join(model.languages, " ")
+            section, group, model.title, modelDetail(*speech, model) + "\n" + model.licence + " · " + model.author, {},
+            std::move(button), "speech download " + StringUtils::join(model.languages, " ")
         ));
       }
     }

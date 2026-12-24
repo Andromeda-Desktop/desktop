@@ -20,7 +20,7 @@ const PATH: &str = "/org/andromeda/Speech1";
 /// Longer than any signal takes, on a busy machine too.
 const PATIENCE: Duration = Duration::from_secs(30);
 
-type Models = Vec<(String, String, String, String, String, u64, String, u64)>;
+type Models = Vec<(String, String, String, String, String, String, u64, String, u64)>;
 
 #[derive(Debug, PartialEq)]
 enum Signal {
@@ -82,7 +82,7 @@ fn sha(content: &[u8]) -> String {
 fn entry(name: &str, kind: &str, files: &[(&str, u64, String, String)]) -> String {
     let language = if kind == "listen" { "en fr" } else { "en" };
     let mut entry = format!(
-        "[[model]]\nname='{name}'\nkind='{kind}'\nlanguage='{language}'\ntitle='{name}'\nlicence='test'\nauthor='test'\n"
+        "[[model]]\nname='{name}'\nkind='{kind}'\nlanguage='{language}'\ntitle='{name}'\nlicence='test'\nauthor='someone'\n"
     );
     for (file, size, sha, url) in files {
         writeln!(entry, "[[model.file]]\nfile='{file}'\nsize={size}\nsha256='{sha}'\nurl='{url}'").unwrap();
@@ -500,7 +500,7 @@ async fn a_model_is_downloaded_listed_and_removed() {
     let state = async |caller: &Caller, name: &str| {
         let models: Models = caller.call("Models", &()).await.unwrap();
         let model = models.into_iter().find(|m| m.0 == name).unwrap();
-        (model.6, model.7)
+        (model.7, model.8)
     };
     let changed = |name: &str, state: &str, loaded, reason: &str| {
         Signal::ModelChanged(name.into(), state.into(), loaded, reason.into())
@@ -545,7 +545,8 @@ async fn what_cannot_be_done_is_an_error_with_its_name() {
     std::fs::write(file, b"VOICE").unwrap();
     assert_eq!(speak("text", "", 1.0).await, "org.andromeda.Speech1.Error.NoModel");
     let models: Models = caller.call("Models", &()).await.unwrap();
-    assert_eq!((models[0].0.as_str(), models[0].6.as_str()), ("voice", "broken"));
+    assert_eq!((models[0].0.as_str(), models[0].7.as_str()), ("voice", "broken"));
+    assert_eq!((models[0].4.as_str(), models[0].5.as_str()), ("test", "someone"));
 }
 
 #[tokio::test]

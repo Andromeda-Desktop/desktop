@@ -17,7 +17,8 @@ namespace {
 
   SpeechClient::Model model(const char* name, const char* kind, const char* title, const char* state) {
     return {
-        .name = name, .kind = kind, .languages = {"en"},.title = title, .licence = "CC BY 4.0", .size = 97'000'000,
+        .name = name, .kind = kind, .languages = {"en"},.title = title, .licence = "CC BY 4.0",
+        .author = "NVIDIA", .size = 97'000'000,
         .state = state, .loaded = 0
     };
   }
@@ -86,6 +87,8 @@ namespace {
     press(rowOn(rows, "live-captions", "More languages"));
     press(rowOn(rows, "voice-typing", "English"));
     TEST_CHECK(h.client.count("download more") == 1 && h.client.count("remove en") == 1);
+    const auto* offered = rowOn(rows, "read-aloud", "Emma");
+    TEST_CHECK(offered != nullptr && offered->subtitle.ends_with("\nCC BY 4.0 · NVIDIA"));
   }
 
   void voiceTypingOffersEveryLanguageOfTheReadyModelsOnce() {

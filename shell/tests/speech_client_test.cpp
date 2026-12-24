@@ -89,10 +89,10 @@ int main() {
           ),
           sdbus::registerMethod("Models").implementedAs([] {
             using Wire = sdbus::Struct<
-                std::string, std::string, std::string, std::string, std::string, std::uint64_t, std::string,
-                std::uint64_t>;
+                std::string, std::string, std::string, std::string, std::string, std::string, std::uint64_t,
+                std::string, std::uint64_t>;
             return std::vector<Wire>{Wire{
-                "multi", "listen", "de en  fr", "More languages", "CC BY 4.0", std::uint64_t{453}, "ready",
+                "multi", "listen", "de en  fr", "More languages", "CC BY 4.0", "NVIDIA", std::uint64_t{453}, "ready",
                 std::uint64_t{0}
             }};
           }),
@@ -102,14 +102,15 @@ int main() {
       .forInterface(kInterface);
   service->enterEventLoopAsync();
 
-  std::optional<std::vector<std::string>> languages;
+  std::optional<SpeechClient::Model> listed;
   client.models([&](auto answer) {
     if (answer.has_value() && answer->size() == 1) {
-      languages = answer->front().languages;
+      listed = answer->front();
     }
   });
-  TEST_CHECK(pumpUntil(*bus, [&] { return languages.has_value() && !client.connected(); }));
-  TEST_CHECK((*languages == std::vector<std::string>{"de", "en", "fr"}));
+  TEST_CHECK(pumpUntil(*bus, [&] { return listed.has_value() && !client.connected(); }));
+  TEST_CHECK((listed->languages == std::vector<std::string>{"de", "en", "fr"}));
+  TEST_CHECK(listed->author == "NVIDIA" && listed->size == 453 && listed->state == "ready");
 
   Seen noVoice;
   client.speak("Hello.", "none", 1.0, noVoice.session(), noVoice.started());

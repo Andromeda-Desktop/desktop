@@ -29,6 +29,7 @@ public:
     std::vector<std::string> languages; // tags like "en"
     std::string title;
     std::string licence;
+    std::string author; // whom the licence asks to credit
     std::uint64_t size = 0;
     std::string state; // "absent", "loading", "ready" or "broken"
     std::uint64_t loaded = 0;
