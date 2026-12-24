@@ -12,6 +12,7 @@
 #include "shell/settings/settings_modal_host.h"
 #include "shell/settings/settings_window.h"
 #include "shell/setup/setup_folder.h"
+#include "shell/setup/setup_steps.h"
 #include "time/time_format.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -35,14 +36,63 @@ namespace settings {
     // The body of the import sheet with a five-part file, so that the answer does not change the sheet's size.
     constexpr float kImportBodyHeight = 392.0F;
 
-    constexpr std::array<setup::Part, 7> kExportParts{
-        setup::Part::Look,  setup::Part::Desktop, setup::Part::Input,   setup::Part::App,
-        setup::Part::Files, setup::Part::Machine, setup::Part::Command,
+    constexpr std::array<setup::Part, 9> kExportParts{
+        setup::Part::Look,  setup::Part::Desktop, setup::Part::Input,  setup::Part::App,     setup::Part::Apps,
+        setup::Part::Files, setup::Part::System,  setup::Part::Machine, setup::Part::Command,
     };
-    constexpr std::array<setup::Part, 6> kImportParts{
-        setup::Part::Look, setup::Part::Desktop, setup::Part::Input,
-        setup::Part::App,  setup::Part::Files,   setup::Part::Machine,
+    constexpr std::array<setup::Part, 8> kImportParts{
+        setup::Part::Look, setup::Part::Desktop, setup::Part::Input,  setup::Part::App,
+        setup::Part::Apps, setup::Part::Files,   setup::Part::System, setup::Part::Machine,
     };
+
+    // How many of `names` this computer lacks.
+    std::size_t missingOf(const std::vector<setup::AppName>& names) {
+      return static_cast<std::size_t>(std::ranges::count(names, true, &setup::AppName::missing));
+    }
+
+    // "6 to install": what an import installs, and past that what is left to the user.
+    std::string appsValue(const setup::Apps& apps) {
+      const bool pacman = setup::hasPacman();
+      const std::size_t packaged = missingOf(apps.repo) + missingOf(apps.tools);
+      const std::size_t installs = missingOf(apps.flatpak) + (pacman ? packaged : 0);
+      const std::size_t yours = missingOf(apps.aur) + (pacman ? 0 : packaged);
+      if (installs > 0) {
+        return i18n::tr("settings.setup.apps.to-install", "count", installs);
+      }
+      return yours > 0 ? i18n::tr("settings.setup.apps.yourself", "count", yours)
+                       : i18n::tr("settings.setup.apps.installed");
+    }
+
+    // The missing apps by source, then those that are here.
+    std::vector<settings::SetupNameList> appLists(const setup::Apps& apps) {
+      const bool pacman = setup::hasPacman();
+      std::vector<settings::SetupNameList> out;
+      std::vector<std::string> here;
+      std::vector<std::string> yours;
+      const auto group = [&](const std::vector<setup::AppName>& names, const char* title, bool installs) {
+        std::vector<std::string> missing;
+        for (const setup::AppName& app : names) {
+          (!app.missing ? here : installs ? missing : yours).push_back(setup::shownName(app.name));
+        }
+        if (!missing.empty()) {
+          out.push_back({.title = i18n::tr(title), .names = std::move(missing)});
+        }
+      };
+      group(apps.repo, "settings.setup.apps.repo", pacman);
+      group(apps.tools, "settings.setup.apps.tools", pacman);
+      group(apps.flatpak, "settings.setup.apps.flatpak", true);
+      group(apps.aur, "settings.setup.apps.aur", false);
+      if (!yours.empty()) {
+        out.push_back(
+            {.title = i18n::tr(pacman ? "settings.setup.apps.aur-yourself" : "settings.setup.apps.install-yourself"),
+             .names = std::move(yours)}
+        );
+      }
+      if (!here.empty()) {
+        out.push_back({.title = i18n::tr("settings.setup.apps.here"), .names = std::move(here)});
+      }
+      return out;
+    }
 
     template <typename... Handlers> struct Overloaded : Handlers... {
       using Handlers::operator()...;
@@ -132,6 +182,14 @@ namespace settings {
 
   void SetupController::rebuildSheet() { m_sheetModal.rebuildBody(); }
 
+  bool SetupController::installing() const { return m_host.steps != nullptr && m_host.steps->installing(); }
+
+  void SetupController::stepsChanged() {
+    if (m_sheet == Sheet::Import) {
+      rebuildSheet();
+    }
+  }
+
   void SetupController::addContent(Flex& content, float scale) {
     if (m_listStale) {
       m_listStale = false;
@@ -155,7 +213,13 @@ namespace settings {
         .previousError = m_listError,
         .onImport = [this] { chooseImportFile(); },
         .onExport = [this] { openExport(); },
-        .afterHero = [this, scale](Flex& page) { addFolderSection(page, scale); },
+        .afterHero =
+            [this, scale](Flex& page) {
+              if (m_host.steps != nullptr) {
+                addSetupSteps(page, scale, *m_host.steps);
+              }
+              addFolderSection(page, scale);
+            },
     };
     for (const setup::Entry& entry : m_entries) {
       view.previous.push_back({
@@ -194,24 +258,89 @@ namespace settings {
   }
 
   void SetupController::askRestore(const setup::Entry& entry) {
+    const auto busy = [this] {
+      alert(
+          i18n::tr("settings.setup.alerts.installing-title"), i18n::tr("settings.setup.alerts.installing-restore"),
+          {{i18n::tr("settings.setup.alerts.close"), {}}}
+      );
+    };
+    if (installing()) {
+      busy();
+      return;
+    }
     alert(
         i18n::tr("settings.setup.page.restore-title", "date", setup::dayText(entry.applied)), {},
         {{i18n::tr("common.actions.cancel"), {}},
-         {i18n::tr("settings.setup.page.restore"), [this, number = entry.number] {
-            m_client.restore(number, [this](setup::Result<void> result) {
-              if (!result.has_value()) {
-                const bool stopped = result.error().mayHaveChanged();
-                alert(
-                    i18n::tr(stopped ? "settings.setup.alerts.restore-stopped-title"
-                                     : "settings.setup.alerts.restore-failed-title"),
-                    stopped ? setup::stoppedText(result.error()) : setup::errorText(result.error()),
-                    {{i18n::tr("settings.setup.alerts.close"), {}}}
-                );
-              }
-              m_listStale = true;
-              m_host.rebuildPage();
-            });
+         {i18n::tr("settings.setup.page.restore"), [this, busy, number = entry.number] {
+            // The install may have started while the question stood.
+            if (installing()) {
+              DeferredCall::callLaterIfAlive(m_alive, busy);
+              return;
+            }
+            restore(number);
           }}}
+    );
+  }
+
+  void SetupController::restore(std::int64_t number) {
+    if (m_host.steps != nullptr) {
+      m_host.steps->hold();
+    }
+    m_client.restore(number, [this](setup::Result<setup::Restored> result) {
+      if (m_host.steps != nullptr) {
+        m_host.steps->release();
+      }
+      if (!result.has_value()) {
+        const bool stopped = result.error().mayHaveChanged();
+        alert(
+            i18n::tr(stopped ? "settings.setup.alerts.restore-stopped-title"
+                             : "settings.setup.alerts.restore-failed-title"),
+            stopped ? setup::stoppedText(result.error()) : setup::errorText(result.error()),
+            {{i18n::tr("settings.setup.alerts.close"), {}}}
+        );
+      } else {
+        restored(*result);
+      }
+      m_listStale = true;
+      m_host.rebuildPage();
+    });
+  }
+
+  void SetupController::restored(const setup::Restored& report) {
+    // A restore that changes something brings its steps with its keep; one that changes nothing may have skipped some.
+    if (m_host.steps != nullptr) {
+      m_host.steps->reread();
+    }
+    // The question to keep it stands on top now.
+    if (report.number.has_value()) {
+      m_restoreReport = report;
+      return;
+    }
+    reportRestore(report);
+  }
+
+  void SetupController::setupAnswered(bool kept) {
+    const std::optional<setup::Restored> report = std::exchange(m_restoreReport, std::nullopt);
+    if (kept && report.has_value()) {
+      reportRestore(*report);
+    }
+  }
+
+  void SetupController::reportRestore(const setup::Restored& report) {
+    std::string body;
+    if (report.skipped > 0) {
+      body = i18n::trp("settings.setup.alerts.restore-skipped", static_cast<long>(report.skipped));
+    }
+    if (!report.stays.empty()) {
+      body += (body.empty() ? "" : " ")
+          + i18n::tr("settings.setup.alerts.restore-stays", "names", setup::namesText(report.stays));
+    }
+    if (body.empty()) {
+      return;
+    }
+    alert(
+        i18n::tr("settings.setup.alerts.restored-title"), std::move(body),
+        {{i18n::tr("settings.setup.alerts.done"), {}}}
     );
   }
 
@@ -277,9 +406,12 @@ namespace settings {
   void SetupController::showView(View view, setup::Part part) {
     m_view = view;
     m_viewPart = part;
+    // What was said belongs to the view it was said on; an answer still to come says its own.
+    m_sheetModal.clearStatusMessage();
     m_sheetModal.resetScroll();
     m_sheetModal.setSheetTitle(
-        view == View::Changes        ? setup::partName(part)
+        view == View::Held && part == setup::Part::Apps && listsExportParts() ? i18n::tr("settings.setup.apps.list")
+            : view == View::Changes || view == View::Held ? setup::partName(part)
             : view == View::Commands ? setup::partName(setup::Part::Command)
             : view == View::Own      ? setup::partName(setup::Part::Files)
             : m_sheet == Sheet::Export ? i18n::tr("settings.setup.export.title")
@@ -309,6 +441,8 @@ namespace settings {
     case Sheet::Folder:
       if (m_view == View::Own) {
         populateOwnList(body);
+      } else if (m_view == View::Held) {
+        populateExportList(body, m_viewPart);
       } else if (m_sheet == Sheet::Folder) {
         populateFolder(body);
       } else {
@@ -543,6 +677,12 @@ namespace settings {
           row.onOpen = [this] { showView(View::Own, setup::Part::Files); };
         }
       }
+      if (part == setup::Part::Apps) {
+        row.name = i18n::tr("settings.setup.apps.list");
+      }
+      if ((part == setup::Part::Apps || part == setup::Part::System) && m_export.all.has_value()) {
+        row.onOpen = [this, part] { showView(View::Held, part); };
+      }
       rows.push_back(std::move(row));
     }
     addSetupParts(body, scale, std::move(rows));
@@ -583,6 +723,38 @@ namespace settings {
            rebuildSheet();
          }}
     );
+  }
+
+  void SetupController::populateExportList(Flex& body, setup::Part part) {
+    if (!m_export.all.has_value()) {
+      return;
+    }
+    const std::string_view owner = setup::partId(part);
+    std::vector<std::string> held;
+    if (const auto it = m_export.all->parts.find(part); it != m_export.all->parts.end()) {
+      for (const setup::Path& path : it->second.paths) {
+        held.push_back(setup::listedName(m_host.registry(), path.owner, path.path));
+      }
+    }
+    std::vector<std::string> left;
+    for (const setup::LeftOut& out : m_export.all->leftOut) {
+      if (out.owner == owner) {
+        left.push_back(
+            setup::listedName(m_host.registry(), out.owner, out.path) + ": " + setup::reasonText(out.reason)
+        );
+      }
+    }
+    const float scale = m_host.scale();
+    if (held.empty() && left.empty()) {
+      addSetupNote(body, scale, "info-circle", i18n::tr("settings.setup.values.none"), ColorRole::Label2);
+      return;
+    }
+    if (!held.empty()) {
+      addSetupNameLists(body, scale, {{.title = {}, .names = std::move(held)}});
+    }
+    for (std::string& line : left) {
+      addSetupNote(body, scale, "alert-triangle", std::move(line), ColorRole::Warning);
+    }
   }
 
   void SetupController::chooseExportFile() {
@@ -715,12 +887,22 @@ namespace settings {
   }
 
   void SetupController::applyImport() {
+    if (installing()) {
+      rebuildSheet();
+      return;
+    }
     const auto request = m_import.apply(m_source);
     if (!request.has_value()) {
       return;
     }
+    if (m_host.steps != nullptr) {
+      m_host.steps->hold();
+    }
     rebuildSheet();
     m_client.apply(*request, [this](setup::Result<void> result) {
+      if (m_host.steps != nullptr) {
+        m_host.steps->release();
+      }
       if (!m_import.applied(std::move(result))) {
         return;
       }
@@ -805,11 +987,26 @@ namespace settings {
       body.setMinHeight(0.0F);
       populateCommands(body, *ready);
       break;
+    case View::Held:
+      body.setMinHeight(0.0F);
+      populateApps(body, *ready);
+      break;
     case View::Own:
       body.setMinHeight(0.0F);
       populateOwnEntries(body, *ready);
       break;
     }
+  }
+
+  void SetupController::populateApps(Flex& body, const setup::Ready& ready) {
+    if (!ready.plan.apps.has_value()) {
+      return;
+    }
+    const float scale = m_host.scale();
+    if (ready.changes(setup::Part::Apps) > 0) {
+      addSetupNote(body, scale, "info-circle", i18n::tr("settings.setup.apps.updates-too"), ColorRole::Label2);
+    }
+    addSetupNameLists(body, scale, appLists(*ready.plan.apps));
   }
 
   void SetupController::populateOwnEntries(Flex& body, const setup::Ready& ready) {
@@ -907,6 +1104,21 @@ namespace settings {
       };
       if (changes > 0) {
         row.onOpen = [this, part] { showView(View::Changes, part); };
+      }
+      if (part == setup::Part::Apps && plan.apps.has_value()) {
+        row.value = appsValue(*plan.apps);
+        // Also when all of them are here: the list says which.
+        row.onOpen = [this] { showView(View::Held, setup::Part::Apps); };
+        if (changes == 0) {
+          row.onSwitch = {};
+        }
+      }
+      // A language or time zone is set by a service that asks for a password of its own.
+      const bool password = std::ranges::any_of(plan.changes, [](const setup::Change& change) {
+        return change.owner == "system" && (change.path == "language" || change.path == "timezone");
+      });
+      if (part == setup::Part::System && password) {
+        row.value = i18n::tr("settings.setup.import.needs-password");
       }
       rows.push_back(std::move(row));
     }
@@ -1044,7 +1256,7 @@ namespace settings {
       }
       const setup::Ready* ready = readyState();
       const bool applying = std::holds_alternative<setup::Applying>(m_import.state());
-      note = i18n::tr("settings.setup.import.undo-note");
+      note = i18n::tr(installing() ? "settings.setup.import.wait-for-apps" : "settings.setup.import.undo-note");
       buttons.push_back({
           .text = i18n::tr("common.actions.cancel"),
           .enabled = !applying,
@@ -1053,7 +1265,7 @@ namespace settings {
       buttons.push_back({
           .text = i18n::tr("settings.setup.import.action"),
           .primary = true,
-          .enabled = ready != nullptr && ready->canApply(),
+          .enabled = ready != nullptr && ready->canApply() && !installing(),
           .busy = applying || (ready != nullptr && ready->refreshing && m_busy),
           .onClick = [this] { applyImport(); },
           .out = &m_defaultButton,
@@ -1067,6 +1279,21 @@ namespace settings {
   }
 
 } // namespace settings
+
+void SettingsWindow::onSetupStepsChanged() {
+  if (showsSetupSteps()) {
+    requestContentRebuild();
+  }
+  if (m_setup != nullptr) {
+    m_setup->stepsChanged();
+  }
+}
+
+void SettingsWindow::onSetupAnswered(bool kept) {
+  if (m_setup != nullptr) {
+    m_setup->setupAnswered(kept);
+  }
+}
 
 void SettingsWindow::addSetupContent(float scale) {
   if (m_selectedSection != "your-setup") {
@@ -1103,6 +1330,7 @@ void SettingsWindow::addSetupContent(float scale) {
           return m_compositorSettings->actions();
         },
         .folder = m_setupFolder,
+        .steps = m_setupSteps,
     });
   }
   m_setup->addContent(*m_contentContainer, scale);

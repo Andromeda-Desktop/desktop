@@ -21,6 +21,8 @@ namespace setup {
       std::function<void()> close;
       std::function<void()> refresh;
       std::function<bool()> isOpen;
+      std::function<void(StepList)> kept; // with what now runs
+      std::function<void()> undone;
     };
 
     explicit KeepPrompt(Host host);

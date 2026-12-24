@@ -187,7 +187,7 @@ namespace {
                              "case \"$*\" in\n"
                              "*'--parts look '*) echo '{\"ok\":true,\"data\":{\"parts\":{},\"left_out\":[],"
                              "\"commands\":[],\"images\":0,\"bytes\":1}}' ;;\n"
-                             "keep*) echo '{\"ok\":true,\"data\":null}' ;;\n"
+                             "keep*) echo '{\"ok\":true,\"data\":{\"number\":1,\"steps\":[]}}' ;;\n"
                              "*) exec sleep 60 ;;\n"
                              "esac\n";
     std::filesystem::permissions(helper, std::filesystem::perms::owner_all);
@@ -200,12 +200,12 @@ namespace {
     pumpUntil([&] { return newer.has_value(); });
     TEST_CHECK(newer->has_value() && newer->value().bytes == 1 && !older);
 
-    std::optional<setup::Result<void>> first;
-    std::optional<setup::Result<void>> second;
+    std::optional<setup::Result<setup::StepList>> first;
+    std::optional<setup::Result<setup::StepList>> second;
     client.keep([&](auto answer) { first = std::move(answer); });
     client.keep([&](auto answer) { second = std::move(answer); });
     pumpUntil([&] { return first.has_value() && second.has_value(); });
-    TEST_CHECK(first->has_value() && code(*second) == "busy" && !older);
+    TEST_CHECK(first->has_value() && first->value().number == 1 && code(*second) == "busy" && !older);
   }
 
   void aMissingHelperIsAnError(const std::filesystem::path& folder) {

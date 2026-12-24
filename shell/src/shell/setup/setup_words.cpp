@@ -7,8 +7,10 @@
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/lockscreen/lockscreen_login_box.h"
 #include "shell/settings/settings_content_common.h"
+#include "shell/settings/settings_content_language.h"
 #include "shell/settings/settings_content_shortcuts.h"
 #include "shell/settings/settings_pages.h"
+#include "shell/settings/update_problem.h"
 #include "time/time_format.h"
 #include "ui/files/file_format.h"
 #include "util/string_utils.h"
@@ -21,6 +23,7 @@
 #include <filesystem>
 #include <format>
 #include <map>
+#include <ranges>
 #include <set>
 
 namespace setup {
@@ -206,7 +209,13 @@ namespace setup {
       std::string_view path;
       const char* key;
     };
-    constexpr std::array<NamedSetting, 12> kNamedSettings{{
+    constexpr std::array<NamedSetting, 18> kNamedSettings{{
+        {"system", "language", "settings.setup.names.language"},
+        {"system", "timezone", "settings.setup.names.timezone"},
+        {"apps", "repo", "settings.setup.apps.repo"},
+        {"apps", "tools", "settings.setup.apps.tools"},
+        {"apps", "aur", "settings.setup.apps.aur"},
+        {"apps", "flatpak", "settings.setup.apps.flatpak"},
         {"shell", "lockscreen_widgets.widget_order", "settings.setup.names.lock-order"},
         {"shell", "lockscreen_widgets.grid.visible", "settings.setup.names.lock-grid-shown"},
         {"shell", "lockscreen_widgets.grid.cell_size", "settings.setup.names.lock-grid-cell"},
@@ -514,6 +523,10 @@ namespace setup {
         return {.text = i18n::tr(named.key), .known = true};
       }
     }
+    // An app's name is its path.
+    if (owner == "apps") {
+      return {.text = shownName(path), .known = true};
+    }
     return {.text = readableName(owner, path)};
   }
 
@@ -565,6 +578,9 @@ namespace setup {
         }
         if (key == "output" && value.is_string()) {
           return ValueText{.text = displayName(value.get<std::string>()), .dot = {}};
+        }
+        if (change->owner == "system" && change->path == "language" && value.is_string()) {
+          return ValueText{.text = settings::localeName(value.get<std::string>()), .dot = {}};
         }
         if (order && value.is_array()) {
           return ValueText{.text = countText("settings.setup.export.widgets", value.size()), .dot = {}};
@@ -659,6 +675,8 @@ namespace setup {
       return "folder";
     case Part::Machine:
       return "device-laptop";
+    case Part::Apps:
+      return "apps";
     case Part::System:
       return "world";
     case Part::Command:
@@ -683,11 +701,32 @@ namespace setup {
 
     const auto found = preview.parts.find(part);
     if (found == preview.parts.end() || (found->second.settings == 0 && found->second.files == 0)) {
-      return i18n::tr("settings.setup.export.nothing");
+      return i18n::tr(
+          part == Part::Apps || part == Part::System ? "settings.setup.values.none" : "settings.setup.export.nothing"
+      );
     }
     const ExportPart& held = found->second;
     std::vector<std::string> words;
     switch (part) {
+    case Part::Apps:
+      words.push_back(countText("settings.setup.export.apps", held.settings));
+      break;
+    case Part::System: {
+      std::size_t others = 0;
+      for (const Path& path : held.paths) {
+        if (path.owner == "system" && path.path == "language") {
+          words.push_back(i18n::tr("settings.setup.export.language"));
+        } else if (path.owner == "system" && path.path == "timezone") {
+          words.push_back(i18n::tr("settings.setup.export.timezone"));
+        } else {
+          ++others;
+        }
+      }
+      if (others > 0) {
+        words.push_back(countText("settings.setup.export.settings", others));
+      }
+      break;
+    }
     case Part::Look:
       words.push_back(i18n::tr("settings.setup.export.theme"));
       if (preview.images > 0) {
@@ -738,7 +777,6 @@ namespace setup {
     }
     // Your own files have their own row, from the list of what you added.
     case Part::Files:
-    case Part::System:
     case Part::Command:
       break;
     }
@@ -889,6 +927,170 @@ namespace setup {
 
   std::string keepTitle(const Entry& entry) {
     return i18n::tr(entry.restored.has_value() ? "settings.setup.keep.restored-title" : "settings.setup.keep.title");
+  }
+
+  std::string namesText(const std::vector<std::string>& names) {
+    constexpr std::size_t kShown = 10;
+    std::vector<std::string> quoted;
+    for (const std::string& name : names | std::views::take(kShown)) {
+      quoted.push_back("“" + shownName(name) + "”");
+    }
+    if (names.size() > kShown) {
+      quoted.push_back(i18n::trp("settings.setup.steps.more", static_cast<long>(names.size() - kShown)));
+    }
+    std::string out;
+    for (std::size_t i = 0; i < quoted.size(); ++i) {
+      if (i == 0) {
+        out = quoted[i];
+      } else if (i + 1 == quoted.size()) {
+        out = i18n::tr("settings.setup.keep.and", "list", out, "last", quoted[i]);
+      } else {
+        out += ", " + quoted[i];
+      }
+    }
+    return out;
+  }
+
+  StepsText stepsText(const StepsModel& model, bool pacman) {
+    const std::vector<Step>& steps = model.list().steps;
+    const Step* current = model.current();
+    const auto value = [](const Step& step) {
+      return step.id == StepId::Language ? settings::localeName(step.now) : shownName(step.now);
+    };
+    const auto appsOf = [](const Step& step) { return static_cast<long>(step.names.size()); };
+    if (model.state() == RunnerState::Idle) {
+      const bool skipped = std::ranges::contains(steps, StepPhase::Skipped, &Step::phase);
+      return {
+          .title = i18n::tr("settings.setup.steps.finished"),
+          .body = i18n::tr(skipped ? "settings.setup.steps.finished-skipped" : "settings.setup.steps.finished-body"),
+      };
+    }
+    if (current == nullptr) {
+      return {};
+    }
+    switch (model.state()) {
+    case RunnerState::Idle:
+      break;
+    case RunnerState::Offered: {
+      long apps = 0;
+      std::vector<std::string> lines;
+      for (const Step& step : steps) {
+        if (!step.open()) {
+          continue;
+        }
+        if (step.id == StepId::Packages || step.id == StepId::Flatpak) {
+          apps += appsOf(step);
+        } else if (step.id == StepId::Language) {
+          lines.push_back(i18n::tr("settings.setup.steps.language", "name", value(step)));
+        } else if (step.id == StepId::Timezone) {
+          lines.push_back(i18n::tr("settings.setup.steps.timezone", "name", value(step)));
+        }
+      }
+      std::string body;
+      for (const std::string& line : lines) {
+        body += (body.empty() ? "" : " · ") + line;
+      }
+      return {
+          .title = apps > 0 ? i18n::trp("settings.setup.steps.not-installed", apps)
+                            : i18n::tr("settings.setup.steps.unfinished"),
+          .body = std::move(body),
+      };
+    }
+    case RunnerState::Marking:
+    case RunnerState::Working:
+    case RunnerState::Recording:
+      if (current->id == StepId::Language) {
+        return {.title = i18n::tr("settings.setup.steps.setting-language"), .body = value(*current)};
+      }
+      if (current->id == StepId::Timezone) {
+        return {.title = i18n::tr("settings.setup.steps.setting-timezone"), .body = value(*current)};
+      }
+      if (current->id == StepId::ByHand) {
+        return {};
+      }
+      return {.title = i18n::trp("settings.setup.steps.installing", appsOf(*current)), .body = {}};
+    case RunnerState::Asking:
+      return {.title = i18n::tr("settings.setup.steps.asks"), .body = {}};
+    case RunnerState::Failed: {
+      const char* title = current->id == StepId::Language ? "settings.setup.steps.language-failed"
+          : current->id == StepId::Timezone               ? "settings.setup.steps.timezone-failed"
+                                                          : "settings.setup.steps.apps-failed";
+      if (const auto& error = model.helperError()) {
+        return {.title = i18n::tr(title), .body = errorText(*error)};
+      }
+      const auto problem = [](settings::UpdateProblem known) {
+        const settings::UpdateProblemText text = settings::updateProblemText(known);
+        return i18n::tr(text.title) + ". " + i18n::tr(text.body);
+      };
+      std::string body;
+      switch (stepProblem(current->message)) {
+      case StepProblem::NoInternet:
+        body = problem(settings::UpdateProblem::NoInternet);
+        break;
+      case StepProblem::Server:
+        body = problem(settings::UpdateProblem::ServerUnreachable);
+        break;
+      case StepProblem::DiskFull:
+        body = problem(settings::UpdateProblem::DiskFull);
+        break;
+      case StepProblem::Busy:
+        body = problem(settings::UpdateProblem::Busy);
+        break;
+      case StepProblem::SignIn:
+        body = problem(settings::UpdateProblem::SignInCancelled);
+        break;
+      case StepProblem::Signature:
+        body = problem(settings::UpdateProblem::BadSignature);
+        break;
+      case StepProblem::Service:
+        body = current->id == StepId::Packages ? problem(settings::UpdateProblem::ServiceUnavailable)
+                                               : i18n::tr("settings.setup.steps.no-service");
+        break;
+      case StepProblem::News:
+        body = i18n::tr("settings.setup.steps.news");
+        break;
+      case StepProblem::NotFound: {
+        std::vector<std::string> names;
+        std::string_view rest = std::string_view(current->message).substr(kNotFoundMessage.size());
+        while (!rest.empty()) {
+          const std::size_t comma = rest.find(", ");
+          names.emplace_back(rest.substr(0, comma));
+          rest.remove_prefix(comma == std::string_view::npos ? rest.size() : comma + 2);
+        }
+        return {
+            .title = i18n::tr("settings.setup.steps.some-failed"),
+            .body = i18n::tr("settings.setup.steps.not-found", "names", namesText(names)),
+        };
+      }
+      case StepProblem::Stopped:
+        body = i18n::tr("settings.setup.steps.stopped");
+        break;
+      case StepProblem::NotAvailable:
+        body = i18n::tr(
+            current->id == StepId::Language      ? "settings.setup.steps.no-language"
+                : current->id == StepId::Flatpak ? "settings.setup.steps.no-flatpak"
+                                                 : "settings.setup.steps.no-install"
+        );
+        break;
+      case StepProblem::Other:
+        body = i18n::tr("settings.setup.steps.failed");
+        break;
+      }
+      return {.title = i18n::tr(title), .body = std::move(body)};
+    }
+    case RunnerState::ByHand: {
+      const bool ready = std::ranges::all_of(steps, [](const Step& step) {
+        return step.id == StepId::ByHand || step.phase == StepPhase::Done;
+      });
+      const char* key = pacman ? (ready ? "settings.setup.steps.by-hand-aur-ready" : "settings.setup.steps.by-hand-aur")
+                               : (ready ? "settings.setup.steps.by-hand-ready" : "settings.setup.steps.by-hand");
+      return {
+          .title = i18n::trp("settings.setup.steps.need-you", appsOf(*current)),
+          .body = i18n::trp(key, appsOf(*current), "names", namesText(current->names)),
+      };
+    }
+    }
+    return {};
   }
 
   std::string keepText(const Entry& entry, long seconds) {

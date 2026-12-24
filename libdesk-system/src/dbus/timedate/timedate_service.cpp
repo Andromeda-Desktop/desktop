@@ -3,6 +3,7 @@
 #include "core/log.h"
 #include "dbus/system_bus.h"
 
+#include <chrono>
 #include <map>
 #include <optional>
 #include <sdbus-c++/sdbus-c++.h>
@@ -90,15 +91,20 @@ void TimeDateService::refreshProperties() {
   m_timeUsec = getPropertyOr<std::int64_t>(*m_proxy, "TimeUSec", 0);
 }
 
-void TimeDateService::setTimezone(const std::string& zone) {
+void TimeDateService::setTimezone(const std::string& zone, std::function<void(const std::string&)> done) {
   if (m_proxy == nullptr) {
+    if (done) {
+      done("org.freedesktop.DBus.Error.ServiceUnknown: no timedate1");
+    }
     return;
   }
   m_lastError.clear();
   m_proxy->callMethodAsync("SetTimezone")
       .onInterface(kInterface)
       .withArguments(zone, true)
-      .uponReplyInvoke([this](std::optional<sdbus::Error> error) {
+      // The reply comes after the polkit prompt.
+      .withTimeout(std::chrono::minutes(5))
+      .uponReplyInvoke([this, done = std::move(done)](std::optional<sdbus::Error> error) {
         if (error.has_value()) {
           m_lastError = std::string(error->what());
           kLog.warn("SetTimezone failed: {}", error->what());
@@ -107,6 +113,9 @@ void TimeDateService::setTimezone(const std::string& zone) {
         }
         if (m_onChange) {
           m_onChange();
+        }
+        if (done) {
+          done(error.has_value() ? std::string(error->getName()) + ": " + error->getMessage() : std::string());
         }
       });
 }

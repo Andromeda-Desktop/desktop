@@ -21,6 +21,7 @@ namespace settings {
 
 namespace setup {
   class Folder;
+  class Steps;
 }
 
 // The first start's "Bring your setup": the import sheet of Settings > Your Setup, shown over the wizard.
@@ -34,6 +35,7 @@ public:
     // An import switched the setup.
     std::function<void()> switched;
     setup::Folder* folder = nullptr;
+    setup::Steps* steps = nullptr;
   };
 
   explicit SetupWizardImport(Host host);
@@ -55,6 +57,7 @@ public:
   void update(Renderer& renderer);
   // The scene is about to go.
   void close();
+  void stepsChanged();
   [[nodiscard]] bool sheetOpen() const;
   // Escape while the sheet is open.
   void escape(std::uint32_t sym, std::uint32_t modifiers);

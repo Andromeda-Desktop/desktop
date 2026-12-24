@@ -6,8 +6,19 @@
 namespace setup {
   namespace {
 
-    // Parts tied to this computer and commands start off.
-    constexpr auto kOnAtFirst = {Part::Look, Part::Desktop, Part::Input, Part::App};
+    // Parts tied to this computer, what needs a password of its own and commands start off.
+    constexpr auto kOnAtFirst = {Part::Look, Part::Desktop, Part::Input, Part::App, Part::Apps};
+
+    std::size_t missing(const Plan& plan) {
+      if (!plan.apps.has_value()) {
+        return 0;
+      }
+      std::size_t out = 0;
+      for (const auto* list : {&plan.apps->repo, &plan.apps->tools, &plan.apps->aur, &plan.apps->flatpak}) {
+        out += static_cast<std::size_t>(std::ranges::count(*list, true, &AppName::missing));
+      }
+      return out;
+    }
 
     bool offers(const Ready& ready, const std::string& key) {
       const auto it = std::ranges::find(ready.plan.commands, key, &Command::key);
@@ -22,6 +33,10 @@ namespace setup {
   Part listOf(const Command& command) { return command.own.has_value() ? Part::Files : Part::Command; }
 
   std::size_t Ready::changes(Part part) const {
+    // Apps are no setting: what an import changes is what is not installed yet.
+    if (part == Part::Apps) {
+      return missing(plan);
+    }
     const auto it = plan.parts.find(part);
     return it == plan.parts.end() ? 0 : it->second.changes;
   }
@@ -67,7 +82,7 @@ namespace setup {
       ready->plan = std::move(*plan);
       ready->refreshing = false;
       std::erase_if(ready->commands, [ready](const std::string& key) { return !offers(*ready, key); });
-    } else if (plan->changes.empty()) {
+    } else if (plan->changes.empty() && missing(*plan) == 0) {
       m_state = Same{};
     } else {
       m_state = Ready{.plan = std::move(*plan), .parts = kOnAtFirst, .commands = {}};

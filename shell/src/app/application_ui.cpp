@@ -99,6 +99,7 @@
 #include "shell/polkit/polkit_panel.h"
 #include "shell/setup/setup_folder.h"
 #include "shell/setup/setup_keep_prompt.h"
+#include "shell/setup/setup_steps.h"
 #include "shell/session/session_ipc.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
 #include "shell/test/test_panel.h"
@@ -978,6 +979,16 @@ void Application::initPanelManagerAndPanels() {
       .close = [this] { m_panelManager.closePanelById("setup-keep"); },
       .refresh = [this] { m_panelManager.refreshPanel("setup-keep"); },
       .isOpen = [this] { return m_panelManager.isOpenPanel("setup-keep"); },
+      .kept =
+          [this](setup::StepList steps) {
+            m_setupSteps->kept(std::move(steps));
+            m_settingsWindow.onSetupAnswered(true);
+          },
+      .undone =
+          [this] {
+            m_setupSteps->reread();
+            m_settingsWindow.onSetupAnswered(false);
+          },
   });
   m_panelManager.registerPanel("setup-keep", m_setupKeep->makePanel());
   auto setupWizard = std::make_unique<SetupWizardPanel>(&m_configService, &m_wayland, m_linkService.get(),
@@ -1370,6 +1381,29 @@ void Application::initBarDockAndLayout() {
   m_settingsWindow.setSetupFolder(*m_setupFolder);
   m_setupWizard->setSetupFolder(*m_setupFolder);
   m_configService.addReloadCallback([this] { m_setupFolder->settingsChanged(); });
+  m_setupSteps = std::make_unique<setup::Steps>(
+      setup::Steps::Host{
+          .updates = [this] { return softwareUpdateService(); },
+          .bus = m_systemBus.get(),
+          .shown =
+              [this] {
+                return m_settingsWindow.showsSetupSteps()
+                    || (m_setupWizard != nullptr && m_setupWizard->showsSetupSteps());
+              },
+          .changed =
+              [this] {
+                m_settingsWindow.onSetupStepsChanged();
+                if (m_setupWizard != nullptr) {
+                  m_setupWizard->onSetupStepsChanged();
+                }
+              },
+          .copy = [this](const std::string& text) { (void)m_clipboardService.copyText(text); },
+      },
+      m_notificationManager
+  );
+  m_settingsWindow.setSetupSteps(*m_setupSteps);
+  m_setupWizard->setSetupSteps(*m_setupSteps);
+  m_setupSteps->start();
   DeferredCall::callLaterIfAlive(m_alive, [this] { m_setupKeep->sync(); });
   m_configService.addReloadCallback([this] {
     if (m_configService.lastChange().shell) {
@@ -1792,6 +1826,9 @@ SoftwareUpdateService* Application::softwareUpdateService() {
         m_sessionGuard.onUpdateChanged();
         if (m_setupWizard != nullptr) {
           m_setupWizard->onSoftwareUpdateChanged();
+        }
+        if (m_setupSteps != nullptr) {
+          m_setupSteps->updatesChanged();
         }
       });
     } catch (const std::exception& e) {

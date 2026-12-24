@@ -138,6 +138,7 @@ class PolkitPanel;
 namespace setup {
   class Folder;
   class KeepPrompt;
+  class Steps;
 }
 class AmbientLightService;
 class EasyEffectsService;
@@ -549,6 +550,8 @@ private:
   // Before m_panelManager: its "Keep this setup?" panel holds a reference to it.
   std::unique_ptr<setup::KeepPrompt> m_setupKeep;
   std::unique_ptr<setup::Folder> m_setupFolder;
+  // Before m_panelManager: the first start shows its state.
+  std::unique_ptr<setup::Steps> m_setupSteps;
   PanelManager m_panelManager;
   // Owned by m_panelManager; kept raw so plugin launcher providers can be re-applied.
   LauncherPanel* m_launcherPanel = nullptr;

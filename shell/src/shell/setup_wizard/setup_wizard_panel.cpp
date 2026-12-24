@@ -20,6 +20,7 @@
 #include "render/scene/countdown_ring_node.h"
 #include "shell/desktop_layout/desktop_layout.h"
 #include "shell/panel/panel_manager.h"
+#include "shell/settings/settings_content_setup.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/setup_wizard/setup_wizard_import.h"
@@ -301,6 +302,7 @@ void SetupWizardPanel::create() {
               }
             },
         .folder = m_setupFolder,
+        .steps = m_setupSteps,
     });
   }
   m_import->opened();
@@ -1173,6 +1175,8 @@ std::unique_ptr<Flex> SetupWizardPanel::buildDone(float scale) {
   page->addChild(ui::node({.height = Tokens::spaceP24 * scale}));
 
   auto column = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP16 * scale, .width = kHeroTextWidth * scale});
+  column->addChild(ui::column({.out = &m_stepsBox, .align = FlexAlign::Stretch}));
+  syncSteps();
   auto tips = makeCard(scale);
   {
     auto row = makeListRow(scale);
@@ -1199,6 +1203,30 @@ std::unique_ptr<Flex> SetupWizardPanel::buildDone(float scale) {
   column->addChild(std::move(tips));
   page->addChild(std::move(column));
   return page;
+}
+
+void SetupWizardPanel::syncSteps() {
+  if (m_stepsBox == nullptr) {
+    return;
+  }
+  while (!m_stepsBox->children().empty()) {
+    m_stepsBox->removeChild(m_stepsBox->children().back().get());
+  }
+  if (m_setupSteps != nullptr) {
+    settings::addSetupSteps(*m_stepsBox, contentScale(), *m_setupSteps);
+  }
+  m_stepsBox->setVisible(!m_stepsBox->children().empty());
+}
+
+void SetupWizardPanel::onSetupStepsChanged() {
+  if (m_root == nullptr) {
+    return;
+  }
+  syncSteps();
+  if (m_import != nullptr) {
+    m_import->stepsChanged();
+  }
+  refreshUi();
 }
 
 bool SetupWizardPanel::pageShown(int page) const {
@@ -2008,6 +2036,7 @@ void SetupWizardPanel::onClose() {
   }
   m_root = nullptr;
   m_frame = nullptr;
+  m_stepsBox = nullptr;
   if (m_awaitingAuth) {
     return; // closed by the polkit panel, not by the user: not finished, and its services stay bound
   }

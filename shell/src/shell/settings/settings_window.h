@@ -107,6 +107,7 @@ namespace noctalia::theme {
 
 namespace setup {
   class Folder;
+  class Steps;
 }
 
 namespace settings {
@@ -196,6 +197,14 @@ public:
   void setCalendarService(CalendarService* service);
   void setSystemBus(SystemBus* bus) { m_systemBus = bus; }
   void setSetupFolder(setup::Folder& folder) { m_setupFolder = &folder; }
+  void setSetupSteps(setup::Steps& steps) { m_setupSteps = &steps; }
+  // Your Setup is what the window shows.
+  [[nodiscard]] bool showsSetupSteps() const noexcept {
+    return isOpen() && m_selectedSection == "your-setup" && m_searchQuery.empty();
+  }
+  void onSetupStepsChanged();
+  // The question whether the applied setup stays has been answered.
+  void onSetupAnswered(bool kept);
   void setSessionBus(SessionBus* bus) { m_sessionBus = bus; }
   // Services start after Settings exists, so the pages ask for them when they build.
   void setConnectivityProviders(std::function<INetworkService*()> network, std::function<BluetoothService*()> bluetooth) {
@@ -590,6 +599,7 @@ private:
   std::optional<xkb::Catalog> m_xkbCatalog;
   SystemBus* m_systemBus = nullptr;
   setup::Folder* m_setupFolder = nullptr;
+  setup::Steps* m_setupSteps = nullptr;
   SessionBus* m_sessionBus = nullptr;
   // Exists only while the Date & Time section is showing.
   std::unique_ptr<TimeDateService> m_timeDateService;

@@ -159,6 +159,10 @@ namespace setup {
       return;
     }
     if (current->state != State::Switched) {
+      // Undone by its timer, or answered elsewhere, while the question stood.
+      if (m_entry.has_value()) {
+        m_host.undone();
+      }
       hide();
       return;
     }
@@ -233,7 +237,14 @@ namespace setup {
       return;
     }
     m_busy = true;
-    m_client.keep([this](Result<void> result) { answered(result); });
+    m_client.keep([this](Result<StepList> result) {
+      if (result.has_value()) {
+        m_host.kept(std::move(*result));
+        answered({});
+      } else {
+        answered(std::unexpected(result.error()));
+      }
+    });
   }
 
   void KeepPrompt::undo() {
@@ -241,7 +252,12 @@ namespace setup {
       return;
     }
     m_busy = true;
-    m_client.undo([this](Result<void> result) { answered(result); });
+    m_client.undo([this](Result<void> result) {
+      if (result.has_value()) {
+        m_host.undone();
+      }
+      answered(result);
+    });
   }
 
   void KeepPrompt::answered(const Result<void>& result) {

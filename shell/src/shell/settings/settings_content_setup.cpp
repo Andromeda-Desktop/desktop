@@ -1,14 +1,20 @@
 #include "shell/settings/settings_content_setup.h"
 
+#include "core/deferred_call.h"
+#include "core/process/process.h"
+#include "dbus/andromeda/software_update_service.h"
 #include "design_tokens.h"
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
+#include "shell/settings/settings_content_software_update.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_selection_style.h"
+#include "shell/setup/setup_steps.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/label.h"
+#include "ui/controls/progress_bar.h"
 #include "ui/controls/segmented.h"
 #include "ui/controls/spinner.h"
 #include "ui/controls/toggle.h"
@@ -324,17 +330,170 @@ namespace settings {
   void addSetupParts(Flex& body, float scale, std::vector<SetupPartRow> rows) {
     Flex& card = dialogCard(body, scale);
     for (SetupPartRow& part : rows) {
-      auto row = page_rows::labelRow(setup::partGlyph(part.part), setup::partName(part.part), scale);
+      const std::string name = part.name.empty() ? setup::partName(part.part) : part.name;
+      auto row = page_rows::labelRow(setup::partGlyph(part.part), name, scale);
       row->addChild(page_rows::valueText(std::move(part.value), scale));
       if (part.onOpen) {
-        row->addChild(page_rows::chevronButton(setup::partName(part.part), scale, std::move(part.onOpen)));
+        row->addChild(page_rows::chevronButton(name, scale, std::move(part.onOpen)));
       }
-      row->addChild(ui::toggle(
-          {.checked = part.on, .enabled = part.enabled, .scale = scale, .onChange = std::move(part.onSwitch)}
-      ));
+      if (part.onSwitch) {
+        row->addChild(ui::toggle(
+            {.checked = part.on, .enabled = part.enabled, .scale = scale, .onChange = std::move(part.onSwitch)}
+        ));
+      }
       card.addChild(std::move(row));
     }
     addSettingsRowSeparators(card, scale);
+  }
+
+  void addSetupNameLists(Flex& body, float scale, const std::vector<SetupNameList>& lists) {
+    // One label shows at most this many names, so that none falls past its line limit.
+    constexpr std::size_t kNamesPerLabel = 50;
+    for (const SetupNameList& list : lists) {
+      if (!list.title.empty()) {
+        body.addChild(line(list.title, Tokens::typeFootnote, ColorRole::Label2, scale, FontWeight::SemiBold));
+      }
+      Flex& card = dialogCard(body, scale);
+      auto block = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * scale});
+      block->setPadding(Tokens::spaceP8 * scale, Tokens::spaceP12 * scale);
+      for (std::size_t at = 0; at < list.names.size(); at += kNamesPerLabel) {
+        std::string text;
+        for (std::size_t i = at; i < std::min(at + kNamesPerLabel, list.names.size()); ++i) {
+          text += (text.empty() ? "" : ", ") + list.names[i];
+        }
+        block->addChild(ui::label({
+            .text = std::move(text),
+            .fontSize = Tokens::typeFootnote.size * scale,
+            .color = colorSpecFromRole(ColorRole::Label1),
+            .maxLines = 0,
+        }));
+      }
+      card.addChild(std::move(block));
+    }
+  }
+
+  void addSetupSteps(Flex& content, float scale, setup::Steps& steps) {
+    const setup::StepsModel& model = steps.model();
+    const setup::RunnerState state = model.state();
+    const setup::Step* current = model.current();
+    if (state == setup::RunnerState::Idle || current == nullptr) {
+      return;
+    }
+    SoftwareUpdateService* updates =
+        current->id == setup::StepId::Packages ? steps.updates() : nullptr;
+    const setup::StepsText text = setup::stepsText(model, setup::hasPacman());
+
+    if (updates != nullptr && state == setup::RunnerState::Failed
+        && setup::stepProblem(current->message) == setup::StepProblem::News) {
+      addUpdateNews(
+          content, scale, *updates,
+          {.check = {},
+           .markNewsRead = [updates] { updates->markNewsRead(); },
+           .upgrade = {},
+           .upgradeAndromeda = {},
+           .retry = {},
+           .accept = {},
+           .scheduleTonight = {},
+           .restart = {},
+           .openLink =
+               [](const std::string& url) { (void)process::runAsync(std::vector<std::string>{"xdg-open", url}); },
+           .openDetail = {},
+           .copy = {},
+           .setCheckDaily = {},
+           .toggleDetails = {}}
+      );
+    }
+
+    Flex* card = page_rows::addCard(content, scale);
+    auto block = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale});
+    block->setPadding(Tokens::spaceP8 * scale, Tokens::spaceP4 * scale);
+    const auto paragraph = [scale](std::string words, ColorRole color) {
+      return ui::label({
+          .text = std::move(words),
+          .fontSize = Tokens::typeBody.size * scale,
+          .color = colorSpecFromRole(color),
+          .maxLines = 0,
+      });
+    };
+    block->addChild(line(text.title, Tokens::typeTitle2, ColorRole::Label1, scale, FontWeight::SemiBold));
+    if (!text.body.empty()) {
+      block->addChild(paragraph(text.body, ColorRole::Label2));
+    }
+
+    const bool working = state == setup::RunnerState::Marking || state == setup::RunnerState::Working
+        || state == setup::RunnerState::Recording;
+    if (working) {
+      std::string status;
+      std::optional<float> fraction;
+      if (updates != nullptr) {
+        status = updates->stage().empty()
+            ? i18n::tr("settings.update.preparing")
+            : i18n::tr("settings.update.stage." + updates->stage()) + " " + setup::printable(updates->stagePackage());
+        fraction = static_cast<float>(updates->percent()) / 100.0F;
+      } else if (current->id == setup::StepId::Flatpak && steps.appsDone() < current->names.size()) {
+        const std::size_t done = steps.appsDone();
+        status = i18n::tr(
+            "settings.setup.steps.app-of", "index", std::to_string(done + 1), "total",
+            std::to_string(current->names.size()), "name", setup::shownName(current->names[done])
+        );
+        fraction = static_cast<float>(done) / static_cast<float>(current->names.size());
+      }
+      if (!status.empty()) {
+        block->addChild(paragraph(std::move(status), ColorRole::Label2));
+      }
+      if (fraction.has_value()) {
+        auto bar = std::make_unique<ProgressBar>();
+        bar->setProgress(*fraction);
+        bar->setSize(0.0F, Tokens::spaceP4 * scale);
+        block->addChild(std::move(bar));
+      }
+    }
+    if (state == setup::RunnerState::Asking && updates != nullptr) {
+      for (const std::string& question : updates->questions()) {
+        block->addChild(paragraph(setup::printable(question), ColorRole::Label1));
+      }
+    }
+
+    auto buttons = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .gap = Tokens::spaceP8 * scale});
+    bool any = false;
+    // Deferred: the rebuild destroys the button whose click is still dispatching.
+    const auto add = [&](const char* key, bool primary, void (setup::Steps::*action)()) {
+      buttons->addChild(capsule(i18n::tr(key), primary, Tokens::sizeControlM, scale, [&steps, action] {
+        DeferredCall::callLater([&steps, action] { (steps.*action)(); });
+      }));
+      any = true;
+    };
+    switch (state) {
+    case setup::RunnerState::Offered:
+      add("settings.setup.steps.skip", false, &setup::Steps::skip);
+      add("settings.setup.steps.continue", true, &setup::Steps::resume);
+      break;
+    case setup::RunnerState::Working:
+      if (current->id == setup::StepId::Flatpak) {
+        add("common.actions.cancel", false, &setup::Steps::cancel);
+      }
+      break;
+    case setup::RunnerState::Asking:
+      add("settings.setup.steps.skip", false, &setup::Steps::skip);
+      add("settings.setup.steps.accept", true, &setup::Steps::accept);
+      break;
+    case setup::RunnerState::Failed:
+      add("settings.setup.steps.skip", false, &setup::Steps::skip);
+      add("settings.setup.alerts.try-again", true, &setup::Steps::resume);
+      break;
+    case setup::RunnerState::ByHand:
+      add("settings.setup.steps.copy", false, &setup::Steps::copyNames);
+      add("settings.setup.alerts.done", true, &setup::Steps::skip);
+      break;
+    case setup::RunnerState::Idle:
+    case setup::RunnerState::Marking:
+    case setup::RunnerState::Recording:
+      break;
+    }
+    if (any) {
+      block->addChild(std::move(buttons));
+    }
+    card->addChild(std::move(block));
   }
 
   void addSetupNote(Flex& body, float scale, std::string_view glyph, std::string text, ColorRole glyphRole) {

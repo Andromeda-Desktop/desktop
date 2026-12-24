@@ -3,6 +3,7 @@
 #include "compositors/settings_control.h"
 #include "shell/settings/settings_registry.h"
 #include "shell/setup/setup_client.h"
+#include "shell/setup/setup_steps_model.h"
 #include "ui/palette.h"
 
 #include <cstddef>
@@ -106,5 +107,15 @@ namespace setup {
   [[nodiscard]] std::string keepTitle(const Entry& entry);
   // What the keep prompt says; a timed setup counts `seconds` down and names what may need undoing.
   [[nodiscard]] std::string keepText(const Entry& entry, long seconds);
+
+  // “a”, “b” and “c”; past ten the rest is counted.
+  [[nodiscard]] std::string namesText(const std::vector<std::string>& names);
+
+  struct StepsText {
+    std::string title;
+    std::string body; // may be empty
+  };
+  // What the steps card and its notification say. `pacman`: names to install by hand on such a system are of the AUR.
+  [[nodiscard]] StepsText stepsText(const StepsModel& model, bool pacman);
 
 } // namespace setup

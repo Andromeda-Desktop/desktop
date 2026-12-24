@@ -35,20 +35,6 @@ namespace settings {
       return {};
     }
 
-    // "English (United States)" from glibc's LC_IDENTIFICATION; the locale id when it is not installed.
-    std::string localeName(const std::string& id) {
-      std::string name = id;
-      if (locale_t loc = newlocale(LC_IDENTIFICATION_MASK, id.c_str(), nullptr); loc != nullptr) {
-        const std::string language = nl_langinfo_l(_NL_IDENTIFICATION_LANGUAGE, loc);
-        const std::string territory = nl_langinfo_l(_NL_IDENTIFICATION_TERRITORY, loc);
-        if (!language.empty()) {
-          name = territory.empty() ? language : language + " (" + territory + ")";
-        }
-        freelocale(loc);
-      }
-      return name;
-    }
-
     // "Sun 8 Nov 2026 · 22:08 · 1,234.56 · Rs 1,234" in the region's formats.
     std::string formatPreview(const std::string& region) {
       locale_t loc = newlocale(LC_TIME_MASK | LC_NUMERIC_MASK | LC_MONETARY_MASK, region.c_str(), nullptr);
@@ -88,6 +74,19 @@ namespace settings {
 
   } // namespace
 
+  std::string localeName(const std::string& id) {
+    std::string name = id;
+    if (locale_t loc = newlocale(LC_IDENTIFICATION_MASK, id.c_str(), nullptr); loc != nullptr) {
+      const std::string language = nl_langinfo_l(_NL_IDENTIFICATION_LANGUAGE, loc);
+      const std::string territory = nl_langinfo_l(_NL_IDENTIFICATION_TERRITORY, loc);
+      if (!language.empty()) {
+        name = territory.empty() ? language : language + " (" + territory + ")";
+      }
+      freelocale(loc);
+    }
+    return name;
+  }
+
   std::vector<std::pair<std::string, std::string>> loadLocaleNames() {
     std::vector<std::pair<std::string, std::string>> out;
     for (auto& id : LocaleService::supportedLocales()) {
@@ -126,13 +125,7 @@ namespace settings {
     auto langRow = labelRow("", i18n::tr("settings.language.language"), scale);
     langRow->addChild(select(labels, indexOf(lang), scale,
                              [set = ctx.setLocale, all = locale.locale(), langs](std::size_t index) {
-                               std::vector<std::string> next{"LANG=" + langs[index]};
-                               for (const auto& a : all) {
-                                 if (!a.starts_with("LANG=")) {
-                                   next.push_back(a);
-                                 }
-                               }
-                               set(std::move(next));
+                               set(LocaleService::withLanguage(all, langs[index]));
                              }));
     card->addChild(std::move(langRow));
     auto regionRow = labelRow("", i18n::tr("settings.language.region"), scale);

@@ -24,6 +24,7 @@ class Renderer;
 
 namespace setup {
   class Folder;
+  class Steps;
 }
 
 namespace settings {
@@ -46,6 +47,7 @@ namespace settings {
       std::function<std::string()> wallpaper;
       std::function<std::span<const CompositorAction>()> actions; // the compositor's own, for their names
       setup::Folder* folder = nullptr;                            // the kept folder; null: none is shown or taken
+      setup::Steps* steps = nullptr;                              // what runs after a setup is kept
     };
 
     explicit SetupController(Host host);
@@ -59,6 +61,10 @@ namespace settings {
     // The setups on disk may have changed.
     void setupsChanged();
     void rebuildSheet();
+    // What runs after a setup was kept has changed: an import waits while apps are installed.
+    void stepsChanged();
+    // The applied setup was kept, or undone.
+    void setupAnswered(bool kept);
     // Asks for a setup file, or for a setup folder, and opens the import sheet for it.
     void chooseImportFile(bool folder = false);
 
@@ -76,11 +82,11 @@ namespace settings {
       bool changingOwn = false;
     };
     enum class Sheet : std::uint8_t { None, Export, Import, Folder };
-    enum class View : std::uint8_t { Parts, Changes, Commands, Own };
+    enum class View : std::uint8_t { Parts, Changes, Commands, Own, Held };
 
     // What a new export or folder starts with.
-    static constexpr std::array<setup::Part, 4> kStartParts{
-        setup::Part::Look, setup::Part::Desktop, setup::Part::Input, setup::Part::App
+    static constexpr std::array<setup::Part, 5> kStartParts{
+        setup::Part::Look, setup::Part::Desktop, setup::Part::Input, setup::Part::App, setup::Part::Apps
     };
 
     // The Folder section, its sheet and its questions (settings_window_setup_folder.cpp).
@@ -105,6 +111,8 @@ namespace settings {
     void chooseOwnFiles(bool folder);
     void changeOwnFiles(const std::function<void(setup::Client::Done<void>)>& change);
     void populateOwnList(Flex& body);
+    // What an export takes of the apps or of the system, and what of it cannot be read.
+    void populateExportList(Flex& body, setup::Part part);
     void populateOwnEntries(Flex& body, const setup::Ready& ready);
     void chooseExportFile();
     void writeExport(const std::filesystem::path& target);
@@ -113,6 +121,10 @@ namespace settings {
     void importPreviewed();
     void applyImport();
     void askRestore(const setup::Entry& entry);
+    void restore(std::int64_t number);
+    void restored(const setup::Restored& report);
+    void reportRestore(const setup::Restored& report);
+    [[nodiscard]] bool installing() const;
 
     // The sheet lists what an export takes: the export's and the kept folder's.
     [[nodiscard]] bool listsExportParts() const noexcept {
@@ -130,6 +142,7 @@ namespace settings {
     void populateImport(Flex& body);
     void populateReady(Flex& body, const setup::Ready& ready);
     void populateCommands(Flex& body, const setup::Ready& ready);
+    void populateApps(Flex& body, const setup::Ready& ready);
     [[nodiscard]] const setup::Ready* readyState() const;
 
     // The last button is the default one; `dismissed` runs when the alert closes without a button.
@@ -146,6 +159,7 @@ namespace settings {
     std::vector<setup::Entry> m_entries;
     std::string m_listError; // why there is no list
     bool m_listStale = true;
+    std::optional<setup::Restored> m_restoreReport; // said once the restored setup is kept
 
     Export m_export;
     setup::ImportModel m_import;

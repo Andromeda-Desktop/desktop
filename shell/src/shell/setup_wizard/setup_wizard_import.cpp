@@ -51,8 +51,11 @@ SetupWizardImport::SetupWizardImport(Host host) : m_host(std::move(host)) {
         return compositor->actions();
       },
       .folder = m_host.folder,
+      .steps = m_host.steps,
   });
 }
+
+void SetupWizardImport::stepsChanged() { m_controller->stepsChanged(); }
 
 SetupWizardImport::~SetupWizardImport() = default;
 

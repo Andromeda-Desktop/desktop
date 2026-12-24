@@ -15,6 +15,10 @@ class Flex;
 class Node;
 class Renderer;
 
+namespace setup {
+  class Steps;
+}
+
 // Nodes of the Your Setup page, its export sheet and its import sheet (mockup setup-file.html, screens 1 to 5).
 namespace settings {
 
@@ -79,13 +83,24 @@ namespace settings {
     std::function<void(bool)> onSwitch;
   };
 
+  // The card of the steps that run after a setup is kept; nothing when none is open.
+  void addSetupSteps(Flex& content, float scale, setup::Steps& steps);
+
+  // Names under a heading, in one card each.
+  struct SetupNameList {
+    std::string title; // may be empty
+    std::vector<std::string> names;
+  };
+  void addSetupNameLists(Flex& body, float scale, const std::vector<SetupNameList>& lists);
+
   struct SetupPartRow {
     setup::Part part = setup::Part::Look;
+    std::string name = {}; // empty: the part's own
     std::string value;
     bool on = false;
     bool enabled = true;
-    std::function<void(bool)> onSwitch;
-    std::function<void()> onOpen; // empty: no chevron
+    std::function<void(bool)> onSwitch; // empty: no switch
+    std::function<void()> onOpen;       // empty: no chevron
   };
 
   // A grouped card inside one of the page's dialogs.

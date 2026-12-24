@@ -40,6 +40,7 @@ namespace sdbus {
 
 namespace setup {
   class Folder;
+  class Steps;
 }
 
 class SetupWizardPanel : public Panel {
@@ -64,6 +65,10 @@ public:
   static bool isFirstRun(const ConfigService& config);
   // The folder an import of it takes over; it outlives the wizard.
   void setSetupFolder(setup::Folder& folder) { m_setupFolder = &folder; }
+  // What runs after an imported setup is kept; the last page shows it.
+  void setSetupSteps(setup::Steps& steps) { m_setupSteps = &steps; }
+  [[nodiscard]] bool showsSetupSteps() const noexcept { return m_root != nullptr && m_step == kPageCount - 1; }
+  void onSetupStepsChanged();
   // The update client changed (a check started or finished).
   void onSoftwareUpdateChanged();
 
@@ -168,6 +173,10 @@ private:
   Node* m_frame = nullptr;
   std::unique_ptr<SetupWizardImport> m_import;
   setup::Folder* m_setupFolder = nullptr;
+  setup::Steps* m_setupSteps = nullptr;
+  // The last page's place for the steps card.
+  Flex* m_stepsBox = nullptr;
+  void syncSteps();
   Image* m_logo = nullptr;
   int m_step = 0;
   bool m_preview = false;

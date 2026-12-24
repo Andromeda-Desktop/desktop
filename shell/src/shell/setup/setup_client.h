@@ -25,7 +25,7 @@
 namespace setup {
 
   // The parts of a setup file, in the order the sheets list them.
-  enum class Part : std::uint8_t { Look, Desktop, Input, App, Files, Machine, System, Command };
+  enum class Part : std::uint8_t { Look, Desktop, Input, App, Apps, Files, Machine, System, Command };
   [[nodiscard]] std::string_view partId(Part part);
   [[nodiscard]] std::optional<Part> partFromId(std::string_view id);
 
@@ -57,6 +57,52 @@ namespace setup {
     std::optional<std::int64_t> deadline; // only a timed setup
     std::optional<std::int64_t> restored; // a restore: when the setup it went back to was applied
     std::vector<std::string> because;     // why it is timed: "display", "input", "machine", "scale"
+    bool pending = false;                 // it has steps that are not over
+  };
+
+  // What an import does outside the settings files, one step of each kind at most, in the order they run.
+  enum class StepId : std::uint8_t { Language, Timezone, Packages, Flatpak, ByHand };
+  [[nodiscard]] std::string_view stepName(StepId id);
+  enum class StepPhase : std::uint8_t { Waiting, Running, Done, Failed, Skipped };
+  [[nodiscard]] std::string_view phaseName(StepPhase phase);
+
+  struct Step {
+    StepId id = StepId::Language;
+    StepPhase phase = StepPhase::Waiting;
+    std::string old; // language and time zone; empty: nothing was set
+    std::string now;
+    std::vector<std::string> names; // packages, Flatpak apps and those to install by hand
+    std::string message;            // why a failed one failed
+    [[nodiscard]] bool open() const {
+      return phase == StepPhase::Waiting || phase == StepPhase::Running || phase == StepPhase::Failed;
+    }
+    bool operator==(const Step&) const = default;
+  };
+
+  struct StepList {
+    std::int64_t number = 0;
+    std::vector<Step> steps;
+    bool operator==(const StepList&) const = default;
+  };
+
+  // What a restore answers beside doing it.
+  struct Restored {
+    std::optional<std::int64_t> number; // empty: nothing to change
+    std::vector<std::string> stays;     // apps installed since, which stay
+    std::size_t skipped = 0;            // steps that no longer run
+  };
+
+  // An app a setup lists, and whether this computer lacks it.
+  struct AppName {
+    std::string name;
+    bool missing = false;
+  };
+
+  struct Apps {
+    std::vector<AppName> repo;
+    std::vector<AppName> tools;
+    std::vector<AppName> aur;
+    std::vector<AppName> flatpak;
   };
 
   // One of the files an entry of your own files writes.
@@ -145,6 +191,7 @@ namespace setup {
     std::vector<LeftOut> leftOut;
     std::vector<Path> notApplied;
     std::map<std::string, std::string> pictures; // "shell:wallpaper.default" -> file name
+    std::optional<Apps> apps;                    // only of a file with the apps part
   };
 
   // What `folder status` asks the shell to watch.
@@ -174,6 +221,8 @@ namespace setup {
   [[nodiscard]] Result<ExportPreview> parseExportPreview(const process::RunResult& run);
   [[nodiscard]] Result<Plan> parsePlan(const process::RunResult& run);
   [[nodiscard]] Result<OwnList> parseOwnList(const process::RunResult& run);
+  [[nodiscard]] Result<StepList> parseSteps(const process::RunResult& run);
+  [[nodiscard]] Result<Restored> parseRestore(const process::RunResult& run);
   // For the calls of which only success matters.
   [[nodiscard]] Result<void> parseDone(const process::RunResult& run);
 
@@ -216,9 +265,13 @@ namespace setup {
         Done<void> done
     );
     void apply(const ApplyRequest& request, Done<void> done);
-    void keep(Done<void> done);
+    // Answers with the steps that now wait to run.
+    void keep(Done<StepList> done);
     void undo(Done<void> done);
-    void restore(std::int64_t number, Done<void> done);
+    void restore(std::int64_t number, Done<Restored> done);
+    // Every step of setup `number`; setup::Steps is the one caller of this and of step().
+    void steps(std::int64_t number, Done<StepList> done);
+    void step(std::int64_t number, StepId id, StepPhase phase, const std::string& message, Done<StepList> done);
     void addOwnFiles(const std::filesystem::path& path, Done<void> done);
     void removeOwnFiles(const std::string& path, Done<void> done);
 
@@ -243,6 +296,8 @@ namespace setup {
       Keep,
       Undo,
       Restore,
+      Steps,
+      Step,
       Own,
       FolderStatus,
       FolderSet,

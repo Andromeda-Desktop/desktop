@@ -16,9 +16,11 @@ namespace setup {
     using Json = nlohmann::json;
     using std::chrono::seconds;
 
-    constexpr std::array<std::string_view, 8> kPartIds{
-        "look", "desktop", "input", "app", "files", "machine", "system", "command"
+    constexpr std::array<std::string_view, 9> kPartIds{
+        "look", "desktop", "input", "app", "apps", "files", "machine", "system", "command"
     };
+    constexpr std::array<std::string_view, 5> kStepIds{"language", "timezone", "packages", "flatpak", "by_hand"};
+    constexpr std::array<std::string_view, 5> kPhases{"waiting", "running", "done", "failed", "skipped"};
     constexpr std::array<std::string_view, 4> kReasonsForTimer{"display", "input", "machine", "scale"};
 
     Error ours(std::string code) {
@@ -135,6 +137,22 @@ namespace setup {
       return command;
     }
 
+    template <typename E, std::size_t N> E named(const std::array<std::string_view, N>& names, const std::string& name) {
+      const auto* it = std::ranges::find(names, name);
+      if (it == names.end()) {
+        throw std::runtime_error("unknown name");
+      }
+      return static_cast<E>(it - names.begin());
+    }
+
+    std::vector<AppName> readApps(const Json& list) {
+      std::vector<AppName> out;
+      for (const Json& item : list) {
+        out.push_back({.name = text(item, "name"), .missing = item.at("missing").get<bool>()});
+      }
+      return out;
+    }
+
     std::string joined(const std::vector<Part>& parts) {
       std::string out;
       for (const Part part : parts) {
@@ -146,6 +164,8 @@ namespace setup {
   } // namespace
 
   std::string_view partId(Part part) { return kPartIds[std::to_underlying(part)]; }
+  std::string_view stepName(StepId id) { return kStepIds[std::to_underlying(id)]; }
+  std::string_view phaseName(StepPhase phase) { return kPhases[std::to_underlying(phase)]; }
 
   std::optional<Part> partFromId(std::string_view id) {
     const auto* it = std::ranges::find(kPartIds, id);
@@ -161,6 +181,8 @@ namespace setup {
             .name = text(item, "name"),
             .applied = item.at("applied").get<std::int64_t>(),
             .current = item.at("current").get<bool>(),
+            // The key is there only when steps are not over.
+            .pending = item.value("pending", false),
         };
         const std::string state = text(item, "state");
         if (state == "switched") {
@@ -245,6 +267,15 @@ namespace setup {
         plan.notApplied.push_back({.owner = text(item, "owner"), .path = text(item, "path")});
       }
       plan.pictures = data.at("pictures").get<std::map<std::string, std::string>>();
+      if (data.contains("apps")) {
+        const Json& apps = data.at("apps");
+        plan.apps = Apps{
+            .repo = readApps(apps.at("repo")),
+            .tools = readApps(apps.at("tools")),
+            .aur = readApps(apps.at("aur")),
+            .flatpak = readApps(apps.at("flatpak")),
+        };
+      }
       return plan;
     });
   }
@@ -264,6 +295,40 @@ namespace setup {
       out.leftOut = readLeftOut(data.at("left_out"));
       out.bytes = data.at("bytes").get<std::uint64_t>();
       out.limit = data.at("limit").get<std::uint64_t>();
+      return out;
+    });
+  }
+
+  Result<StepList> parseSteps(const process::RunResult& run) {
+    return parsed<StepList>(run, [](const Json& data) {
+      StepList out{.number = data.at("number").get<std::int64_t>(), .steps = {}};
+      for (const Json& item : data.at("steps")) {
+        Step step{
+            .id = named<StepId>(kStepIds, text(item, "id")),
+            .phase = named<StepPhase>(kPhases, text(item, "state")),
+        };
+        if (step.id == StepId::Language || step.id == StepId::Timezone) {
+          step.old = item.at("old").is_null() ? std::string{} : text(item, "old");
+          step.now = text(item, "new");
+        } else {
+          step.names = item.at("names").get<std::vector<std::string>>();
+        }
+        step.message = item.value("message", std::string{});
+        out.steps.push_back(std::move(step));
+      }
+      return out;
+    });
+  }
+
+  Result<Restored> parseRestore(const process::RunResult& run) {
+    return parsed<Restored>(run, [](const Json& data) {
+      Restored out;
+      if (!data.at("number").is_null()) {
+        out.number = data.at("number").get<std::int64_t>();
+      }
+      // Each of the two is there only when it says something.
+      out.stays = data.value("stays", std::vector<std::string>{});
+      out.skipped = data.value("skipped", std::size_t{0});
       return out;
     });
   }
@@ -413,12 +478,33 @@ namespace setup {
     act(Kind::Apply, std::move(args), seconds(120), std::move(done));
   }
 
-  void Client::keep(Done<void> done) { act(Kind::Keep, {"keep"}, seconds(30), std::move(done)); }
+  void Client::keep(Done<StepList> done) {
+    act<StepList>(Kind::Keep, {"keep"}, seconds(30), &parseSteps, std::move(done));
+  }
 
   void Client::undo(Done<void> done) { act(Kind::Undo, {"undo"}, seconds(30), std::move(done)); }
 
-  void Client::restore(std::int64_t number, Done<void> done) {
-    act(Kind::Restore, {"restore", std::to_string(number)}, seconds(60), std::move(done));
+  void Client::restore(std::int64_t number, Done<Restored> done) {
+    act<Restored>(
+        Kind::Restore, {"restore", std::to_string(number)}, seconds(60), &parseRestore, std::move(done)
+    );
+  }
+
+  void Client::steps(std::int64_t number, Done<StepList> done) {
+    query<StepList>(Kind::Steps, {"steps", std::to_string(number)}, seconds(30), &parseSteps, std::move(done));
+  }
+
+  void Client::step(
+      std::int64_t number, StepId id, StepPhase phase, const std::string& message, Done<StepList> done
+  ) {
+    std::vector<std::string> args{
+        "step", std::to_string(number), std::string(stepName(id)), std::string(phaseName(phase))
+    };
+    if (phase == StepPhase::Failed) {
+      args.emplace_back("--message");
+      args.push_back(message);
+    }
+    act<StepList>(Kind::Step, std::move(args), seconds(30), &parseSteps, std::move(done));
   }
 
   template <typename T>
