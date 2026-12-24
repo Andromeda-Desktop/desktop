@@ -26,6 +26,13 @@ struct fx_target_buffers {
   struct fx_framebuffer* animation_backdrop;
 };
 
+/** A buffer fx_renderer_trim_frame_buffers dropped. */
+struct fx_trimmed_buffer {
+  struct fx_framebuffer** slot;
+  int width, height;
+  uint32_t format;
+};
+
 /**
  * Per-output renderer framebuffers. Each buffer is allocated on first use and
  * kept until it is no longer needed, no frame used it for a while
@@ -35,6 +42,10 @@ struct fx_offscreen_buffers {
   struct wl_list link; // fx_renderer.offscreen_buffers
   struct wlr_addon addon;
   struct wlr_output* screen; // the output the addon belongs to
+  // What the idle trim dropped, for fx_renderer_restore_frame_buffer: 4 buffers per target set and the saved pixels.
+  struct fx_trimmed_buffer trimmed[9];
+  size_t trimmed_len;
+  bool trimmed_screen_buffer;
   struct fx_renderer* renderer;
   // Allocator of the output the buffers belong to
   struct wlr_allocator* allocator;
