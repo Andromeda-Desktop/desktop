@@ -507,14 +507,19 @@ pub fn install(reference: &str, cancel: &Cancellable, progress: impl Fn(u64, u64
         Err(e) if e.matches(libflatpak::Error::AlreadyInstalled) => return Ok(()),
         other => other?,
     }
-    run(&transaction, cancel, Box::new(progress)).map_err(|e| named(&installation, e, cancel))
+    run(&transaction, cancel, None, Box::new(progress)).map_err(|e| named(&installation, e, cancel))
 }
 
-/// Brings `references` to their newest version, or the one of them to `commit`, with what they need.
+/// From the permission words of an app here and of the version that comes: those nobody said yes to.
+pub type Beyond = dyn Fn(&[String], &[String]) -> Vec<String>;
+
+/// Brings `references` to their newest version, or the one of them to `commit`, with what they need. With `beyond`, an
+/// app's version that wants more fails as "permissions" before anything is fetched.
 pub fn update(
     installation: &Installation,
     references: &[String],
     commit: Option<&str>,
+    beyond: Option<Box<Beyond>>,
     cancel: &Cancellable,
     progress: Box<Progress>,
 ) -> Result<()> {
@@ -526,7 +531,20 @@ pub fn update(
     for reference in references {
         transaction.add_update(reference, &[], commit)?;
     }
-    run(&transaction, cancel, progress).map_err(|e| named(installation, e, cancel))
+    run(&transaction, cancel, beyond, progress).map_err(|e| named(installation, e, cancel))
+}
+
+/// Why the operation must not run, from the app's metadata it replaces and the one it brings.
+fn refusal(operation: &TransactionOperation, beyond: &Beyond) -> Option<Failure> {
+    let name = String::from(operation.get_ref().unwrap_or_default());
+    if !name.starts_with("app/") || operation.operation_type() == TransactionOperationType::Uninstall {
+        return None;
+    }
+    let (Some(old), Some(new)) = (operation.old_metadata(), operation.metadata()) else {
+        return Some(Failure { reason: "other", message: format!("{name} has no metadata") });
+    };
+    let wants = beyond(&permissions(&old), &permissions(&new));
+    (!wants.is_empty()).then(|| Failure { reason: "permissions", message: format!("{name} wants {wants:?} too") })
 }
 
 pub fn not_installed(id: &str) -> glib::Error {
@@ -545,7 +563,7 @@ pub fn remove(id: &str, cancel: &Cancellable) -> Result<()> {
         let before = unused(&installation);
         let transaction = Transaction::for_installation(&installation, Some(cancel))?;
         transaction.add_uninstall(&reference)?;
-        run(&transaction, cancel, Box::new(|_, _| {}))?;
+        run(&transaction, cancel, None, Box::new(|_, _| {}))?;
         installation.drop_caches(Some(cancel))?;
         // What was unused before is not this app's: another program may count on it.
         let left: Vec<String> = unused(&installation).into_iter().filter(|r| !before.contains(r)).collect();
@@ -564,17 +582,29 @@ fn remove_all(installation: &Installation, references: &[String], cancel: &Cance
     for reference in references {
         transaction.add_uninstall(reference)?;
     }
-    run(&transaction, cancel, Box::new(|_, _| {}))
+    run(&transaction, cancel, None, Box::new(|_, _| {}))
 }
 
-fn run(transaction: &Transaction, cancel: &Cancellable, progress: Box<Progress>) -> Result<()> {
+fn run(
+    transaction: &Transaction,
+    cancel: &Cancellable,
+    beyond: Option<Box<Beyond>>,
+    progress: Box<Progress>,
+) -> Result<()> {
     let progress: Rc<Progress> = progress.into();
     let total = Rc::new(Cell::new(0u64));
     let finished = Rc::new(Cell::new(0u64));
+    let failure: Rc<Cell<Option<Failure>>> = Rc::default();
     transaction.connect_ready({
-        let (total, progress) = (total.clone(), progress.clone());
+        let (total, progress, failure) = (total.clone(), progress.clone(), failure.clone());
         move |transaction| {
             let sizes = transaction.operations();
+            if let Some(beyond) = &beyond
+                && let Some(refused) = sizes.iter().find_map(|operation| refusal(operation, beyond))
+            {
+                failure.set(Some(refused));
+                return false;
+            }
             total.set(sizes.iter().map(download_size).sum());
             progress(0, total.get());
             true
@@ -595,7 +625,6 @@ fn run(transaction: &Transaction, cancel: &Cancellable, progress: Box<Progress>)
             });
         }
     });
-    let failure: Rc<Cell<Option<Failure>>> = Rc::default();
     transaction.connect_operation_error({
         let failure = failure.clone();
         move |_, operation, error, details| {

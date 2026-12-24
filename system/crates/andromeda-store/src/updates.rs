@@ -94,6 +94,9 @@ impl Notes {
     /// noticed, so it can be taken back as well.
     fn look(&self, here: &[(String, String, String)], now: i64) {
         for (id, commit, version) in here {
+            if !self.notes.has_key(id, "since").unwrap_or(false) {
+                self.notes.set_int64(id, "since", now);
+            }
             let last = self.get(id, "commit");
             if last == *commit {
                 continue;
@@ -102,9 +105,6 @@ impl Notes {
                 self.notes.set_string(id, "before", &last);
                 self.notes.set_string(id, "before-version", &self.get(id, "version"));
                 self.notes.set_int64(id, "at", now);
-            }
-            if last.is_empty() {
-                self.notes.set_int64(id, "since", now);
             }
             self.notes.set_string(id, "commit", commit);
             self.notes.set_string(id, "version", version);
@@ -191,6 +191,13 @@ fn around(place: &str) -> Vec<&str> {
         out.extend(["home", "~", "host"]);
     }
     out
+}
+
+/// What a new version wants beyond the words `old`, without what the person took from the app.
+fn wanted(old: &[String], new: &[String], refused: &[String]) -> Vec<String> {
+    let mut wanted = wants(old, new);
+    wanted.retain(|w| !refused.iter().any(|r| r == w.strip_suffix(":ro").unwrap_or(w)));
+    wanted
 }
 
 fn words(metadata: &Bytes) -> Result<Vec<String>> {
@@ -330,8 +337,7 @@ pub fn find(notes: &Path, now: i64) -> Result<Found> {
             let old = words(&app.load_metadata(Cancellable::NONE)?)?;
             let new = newer.metadata().map(|m| words(&m)).transpose()?.unwrap_or_default();
             let refused = access::refused(&overrides, &id).unwrap_or_default();
-            let mut wants = wants(&old, &new);
-            wants.retain(|w| !refused.iter().any(|r| r == w.strip_suffix(":ro").unwrap_or(w)));
+            let wants = wanted(&old, &new, &refused);
             // Kept from one version, the app is offered the next one. A mask of somebody else holds for all of them.
             let from = notes.get(&id, "kept-from");
             let kept = is_masked(&patterns, app) && (from.is_empty() || newer.commit().is_some_and(|c| c == from));
@@ -377,14 +383,34 @@ fn old_parts(installation: &Installation, remotes: &mut Remotes) -> Result<Vec<(
     Ok(out)
 }
 
-/// Brings the newest version of an app, also of one that was kept back.
-pub fn update(id: &str, notes: &Path, cancel: &Cancellable, progress: Box<Progress>) -> Result<()> {
+/// Puts the patterns that held an app back, each as it was written.
+fn put_back(installation: &Installation, held: &[String]) -> Result<()> {
+    let mut patterns = masked(installation);
+    patterns.extend_from_slice(held);
+    patterns.sort();
+    patterns.dedup();
+    installation.set_config_sync(MASKED, &patterns.join(";"), Cancellable::NONE).context("flatpak mask")
+}
+
+/// Brings the newest version of an app, also of one that was kept back. It fails before anything is fetched when that
+/// version wants more than the one here and the words `accepted` cover.
+pub fn update(
+    id: &str,
+    notes: &Path,
+    accepted: &[String],
+    cancel: &Cancellable,
+    progress: Box<Progress>,
+) -> Result<()> {
     let (installation, app) = here(id)?;
-    let held = is_masked(&masked(&installation), &app);
+    let (name, whole) = (name_of(&app), full(&app));
+    let held: Vec<String> = masked(&installation).into_iter().filter(|p| *p == name || *p == whole).collect();
+    let refused = access::refused(&flatpak::overrides()?, id).unwrap_or_default();
+    let accepted = accepted.to_vec();
+    let beyond = move |old: &[String], new: &[String]| wanted(&[old, &accepted].concat(), new, &refused);
     mask(&installation, &app, false)?;
-    let done = flatpak::update(&installation, &[full(&app)], None, cancel, progress);
-    if done.is_err() && held {
-        mask(&installation, &app, true)?;
+    let done = flatpak::update(&installation, &[whole], None, Some(Box::new(beyond)), cancel, progress);
+    if done.is_err() && !held.is_empty() {
+        put_back(&installation, &held)?;
     }
     done?;
     let notes = Notes::open(notes);
@@ -398,7 +424,7 @@ pub fn update_shared(cancel: &Cancellable, progress: impl Fn(u64, u64) + Clone +
         let parts = old_parts(&installation, &mut Remotes::new(&installation))?;
         if !parts.is_empty() {
             let names: Vec<String> = parts.into_iter().map(|(name, _)| name).collect();
-            flatpak::update(&installation, &names, None, cancel, Box::new(progress.clone()))?;
+            flatpak::update(&installation, &names, None, None, cancel, Box::new(progress.clone()))?;
         }
     }
     Ok(())
@@ -412,7 +438,7 @@ pub fn go_back(id: &str, notes: &Path, cancel: &Cancellable, progress: Box<Progr
     if before.is_empty() {
         bail!("no version before this one is known");
     }
-    flatpak::update(&installation, &[full(&app)], Some(&before), cancel, progress)?;
+    flatpak::update(&installation, &[full(&app)], Some(&before), None, cancel, progress)?;
     let (_, now) = here(id)?;
     mask(&installation, &now, true)?;
     // Opened again: another call may have looked meanwhile.
@@ -537,6 +563,30 @@ mod tests {
 
     fn here(commit: &str, version: &str) -> Vec<(String, String, String)> {
         vec![("org.a.A".to_owned(), commit.to_owned(), version.to_owned())]
+    }
+
+    #[test]
+    fn an_update_reaches_only_as_far_as_was_accepted() {
+        let new = list(&["files:host", "network", "devices:all"]);
+        let beyond = |accepted: &[&str], refused: &[&str]| {
+            wanted(&[list(&["network"]), list(accepted)].concat(), &new, &list(refused))
+        };
+        assert_eq!(beyond(&[], &[]), ["files:host", "devices:all"]);
+        assert!(beyond(&["files:host", "devices:all"], &[]).is_empty());
+        assert_eq!(beyond(&["files:host:ro", "devices:all"], &[]), ["files:host"], "writing was not accepted");
+        assert_eq!(beyond(&["files:host"], &[]), ["devices:all"]);
+        assert!(beyond(&["devices:all"], &["files:host"]).is_empty(), "taken from it, so nothing to ask");
+    }
+
+    #[test]
+    fn an_app_without_a_first_day_gets_one() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let notes = Notes::open(&tmp.path().join("updates"));
+        notes.went_back("org.a.A", "c1", "1.0");
+        notes.look(&here("c1", "1.0"), 100);
+        notes.look(&here("c1", "1.0"), 200);
+        assert_eq!(notes.notes.int64("org.a.A", "since")?, 100);
+        Ok(())
     }
 
     #[test]

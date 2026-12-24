@@ -63,8 +63,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 out.write(chunk)
             except (BrokenPipeError, ConnectionResetError):
                 return
-            if self.server.slow:
-                time.sleep(0.05)
+            time.sleep(0.05 * self.server.slow)
 
     def log_message(self, *_):
         pass
@@ -412,7 +411,7 @@ def main():
         check("a version can be kept back", updates()["org.test.Photos"]["kept"] and not updates()["org.test.Paint"]["kept"])
         run("flatpak", "update", "--user", "-y", "--noninteractive", "org.test.Photos", env=env)
         check("also from Flatpak itself", installed()["org.test.Photos"][2] == "1.2")
-        done = ended(call("Update", "(s)", "org.test.Paint"), "done")
+        done = ended(call("Update", "(sas)", "org.test.Paint", []), "done")
         check("an update is counted in full", done[1] == "update" and done[4] == done[5] > 100_000)
         check("the new version is here", installed()["org.test.Paint"][2] == "1.3" and "org.test.Paint" not in updates())
         past = call("Updated")
@@ -434,13 +433,22 @@ def main():
         check("the version after the one kept back is offered", not updates()["org.test.Paint"]["kept"])
         ended(call("UpdateShared"), "done")
         check("shared parts update by themselves", call("Updates")[1:] == (0, 0) and len(updates()) == 2)
-        ended(call("Update", "(s)", "org.test.Photos"), "done")
+        def masks():
+            return run("flatpak", "mask", "--user", env=env)
+
+        before = masks()
+        for allowed in ([], ["network"]):
+            refused = ended(call("Update", "(sas)", "org.test.Photos", allowed), "failed")
+            check("a version that wants more than was allowed does not come",
+                  refused[6] == "permissions" and installed()["org.test.Photos"][2] == "1.2")
+        check("and it stays kept back as it was", masks() == before and updates()["org.test.Photos"]["kept"])
+        ended(call("Update", "(sas)", "org.test.Photos", updates()["org.test.Photos"]["wants"]), "done")
         check("asking for a version kept back brings it", installed()["org.test.Photos"][2] == "2.0")
         run("flatpak", "mask", "--user", "--remove", f"app/org.test.Paint/{ARCH}/stable", env=env)
         run("flatpak", "update", "--user", "-y", "--noninteractive", env=env)
         check("an update by another program can be taken back too", [(a["id"], a["before"]) for a in call("Updated")][0]
               == ("org.test.Paint", "1.2"))
-        call("Update", "(s)", "org.test.Huge", error="NotInstalled")
+        call("Update", "(sas)", "org.test.Huge", [], error="NotInstalled")
 
         server.slow = True
         huge = call("Install", "(s)", "org.test.Huge")
@@ -531,7 +539,10 @@ def main():
         helper = subprocess.Popen([sys.executable, str(ROOT / "tests/mock_notices.py"), str(calls), str(press)],
                                   stdout=subprocess.PIPE, text=True)
         helper.stdout.readline()
-        daemon = subprocess.Popen([BIN], env=env | {"ANDROMEDA_STORE_TRIAL": "4,2"}, stderr=log.open("a"))
+        # A runtime folder of its own, where the test says which apps run.
+        (tmp / "run").mkdir(mode=0o700)
+        daemon = subprocess.Popen([BIN], env=env | {"ANDROMEDA_STORE_TRIAL": "4,2", "XDG_RUNTIME_DIR": str(tmp / "run")},
+                                  stderr=log.open("a"))
         until("the name", owned)
         paint, photos = (home / f".var/app/org.test.{app}/config/kept" for app in ("Paint", "Photos"))
 
@@ -567,6 +578,42 @@ def main():
         until("nobody tries anything", lambda: not trials.exists())
         check("files of the trial go with it", not photos.parent.parent.exists())
         check("what is gone cannot be kept", call("KeepTried", "(s)", "org.test.Photos") is False)
+
+        def behind_a_download():
+            """Tries Photos, with a long download in line when its day ends: (the download, the removal that waits)."""
+            shown = sum(row[0] == "Notify" for row in notices())
+            ended(call("TryOut", "(s)", "org.test.Photos"), "done")
+            own(photos)
+            until("the notice", lambda: sum(row[0] == "Notify" for row in notices()) > shown)
+            server.slow = 4
+            huge = call("Install", "(s)", "org.test.Huge")
+            removal = until("its removal waits in line", lambda: next(
+                (j for j in prop("Jobs") if j[1] == "remove" and j[3] == "waiting"), None))
+            return huge, removal[0]
+
+        def stop_download(number):
+            call("Cancel", "(u)", number)
+            ended(number, "cancelled")
+            server.slow = False
+
+        huge, removal = behind_a_download()
+        check("a trial can be kept while its removal waits", call("KeepTried", "(s)", "org.test.Photos") is True)
+        ended(removal, "cancelled")
+        stop_download(huge)
+        check("then the app and its files stay", "org.test.Photos" in installed() and photos.exists() and not trials.exists())
+        ended(call("Remove", "(sb)", "org.test.Photos", True), "done")
+
+        huge, removal = behind_a_download()
+        running = tmp / "run/.flatpak/4711"
+        running.mkdir(parents=True)
+        (running / "info").write_text("[Application]\nname=org.test.Photos\n")
+        (running / "pid").write_text(str(os.getpid()))
+        stop_download(huge)
+        ended(removal, "cancelled")
+        check("an app that is open when its turn comes stays", "org.test.Photos" in installed() and photos.exists()
+              and trials.exists())
+        shutil.rmtree(running)
+        until("it goes once it is closed", lambda: not installed() and not trials.exists())
         helper.kill()
 
         # What others make of an app. Both services are the stand-in above.
@@ -619,7 +666,10 @@ def main():
               and Opinions.asked.pop()[0] == "/odrs/ratings/org.test.Photos")
 
         call("WriteReview", "(susss)", "org.test.Paint", 4, "Nice", "Long enough to be one.", "A", error="Failed")
+        left = state / "trials"
+        left.write_text("[org.test.Paint]\nends=1\nfresh=true\n")
         ended(call("Install", "(s)", "org.test.Paint"), "done")
+        until("an install for good ends an old trial of the app", lambda: not left.exists())
         for stars, title, text, name in ((0, "Nice", "Long enough to be one.", "A"), (6, "Nice", "Long enough to be one.", "A"),
                                          (4, "N", "Long enough to be one.", "A"), (4, "Nice", "Short", "A"),
                                          (4, "Nice", "Long enough to be one.", " ")):

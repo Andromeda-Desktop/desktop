@@ -70,6 +70,14 @@ void StoreData::forget() {
   m_pages.clear();
   m_offers.clear();
   m_sources.clear();
+  forgetFailures();
+}
+
+void StoreData::forgetFailures() {
+  std::erase_if(m_offers, [](const auto& offer) { return offer.second.answered && !offer.second.value.has_value(); });
+  std::erase_if(m_pictures, [](const auto& picture) {
+    return picture.second.answered && picture.second.value.value_or(std::string()).empty();
+  });
 }
 
 void StoreData::retry() {
@@ -759,7 +767,7 @@ void StoreData::setUpdates(StoreUpdates found) {
 }
 
 void StoreData::tidyUpdates() {
-  std::erase_if(m_updates.apps, &Update::done);
+  std::erase_if(m_updates.apps, [](const Update& update) { return update.done; });
   if (m_updates.sharedDone) {
     m_updates.sharedParts = 0;
     m_updates.sharedDone = false;
@@ -779,6 +787,10 @@ StoreData::State StoreData::updateState(const std::string& id) const {
       return {.kind = job.state == "waiting" ? Kind::Waiting : Kind::Installing, .done = job.bytesDone,
               .total = job.bytesTotal, .job = job.number};
     }
+    // It wants more than was allowed: once the list was looked at again, the row asks about that.
+    if (job.state == "failed" && job.reason == "permissions" && m_settled.contains(job.number)) {
+      break;
+    }
     if (job.state == "failed") {
       return {.kind = Kind::Failed, .reason = job.reason};
     }
@@ -790,8 +802,9 @@ StoreData::State StoreData::updateState(const std::string& id) const {
   return {};
 }
 
-void StoreData::startUpdate(const std::string& id) {
+void StoreData::startUpdate(const std::string& id, const std::vector<std::string>& accepted) {
   m_refusedUpdates.erase(id);
+  m_accepted[id] = accepted;
   const auto failed = [this, id](std::string reason) {
     m_refusedUpdates[id] = std::move(reason);
     m_callbacks.jobs();
@@ -799,7 +812,7 @@ void StoreData::startUpdate(const std::string& id) {
   if (id.empty()) {
     m_store.updateShared(failed);
   } else {
-    m_store.update(id, failed);
+    m_store.update(id, accepted, failed);
   }
 }
 

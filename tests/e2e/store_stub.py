@@ -522,9 +522,9 @@ class Store(dbus.service.Object):
                           news=dbus.Array([news], signature="s")) for app, (new, old, news, days) in self.lately.items()]
         return dbus.Array(rows, signature="a{sv}")
 
-    @dbus.service.method(NAME, in_signature="s", out_signature="u")
-    def Update(self, app):
-        self.note(f"Update {app}")
+    @dbus.service.method(NAME, in_signature="sas", out_signature="u")
+    def Update(self, app, accepted):
+        self.note(" ".join(["Update", app, *accepted]))
 
         def arrived():
             old, new, news, *_ = self.updates.pop(app)

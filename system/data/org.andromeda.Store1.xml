@@ -4,7 +4,8 @@
      Errors: org.andromeda.Store1.Error.UnknownApp (not in the catalogue), .NotInstalled, .Failed ("reason: message").
      Reasons, also of a failed job: network, timeout, space, signature, denied, gone, old (a newer Flatpak is needed),
      busy (the system is changed by something else), update-first (the package needs a newer system), conflict (it would
-     remove or replace something), needed (other software needs it), other. -->
+     remove or replace something), needed (other software needs it), permissions (a new version wants more than the user
+     said yes to), other. -->
 <node>
   <interface name="org.andromeda.Store1">
     <!-- Returns at once; CatalogueState tells the rest. The service does this by itself once a day while it is used,
@@ -136,7 +137,8 @@
       <arg name="id" type="s" direction="in" />
       <arg name="job" type="u" direction="out" />
     </method>
-    <!-- An app that was tried stays for good. was: somebody was trying it. -->
+    <!-- An app that was tried stays for good, also when its removal waits in line. was: somebody was trying it, and the
+         app is still here. -->
     <method name="KeepTried">
       <arg name="id" type="s" direction="in" />
       <arg name="was" type="b" direction="out" />
@@ -198,9 +200,12 @@
     <method name="Updated">
       <arg name="apps" type="aa{sv}" direction="out" />
     </method>
-    <!-- Brings the newest version, also one the user said no to before. A system-wide app asks for the password. -->
+    <!-- Brings the newest version, also one the user said no to before. A system-wide app asks for the password.
+         accepted: the wants of Updates that the user said yes to, empty when there were none. When the newest version
+         wants more than those, the job fails with the reason "permissions" and nothing is fetched. -->
     <method name="Update">
       <arg name="id" type="s" direction="in" />
+      <arg name="accepted" type="as" direction="in" />
       <arg name="job" type="u" direction="out" />
     </method>
     <!-- Updates the parts that apps share. -->

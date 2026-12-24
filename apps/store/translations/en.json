@@ -203,6 +203,7 @@
     "update-first": "The system needs its updates first.",
     "conflict": "It would replace something that is here, so nothing was changed.",
     "needed": "Other software needs it.",
+    "permissions": "It wants more than you allowed.",
     "elsewhere-network": "The download didn't work. Check the internet.",
     "elsewhere-timeout": "The download took too long.",
     "elsewhere-signature": "The signature doesn't match, so nothing was installed.",

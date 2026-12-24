@@ -235,6 +235,7 @@ void StoreWindow::go(StoreRoute route) {
   next->route = std::move(route);
   m_visits.push_back(std::move(next));
   ++m_at;
+  m_data->forgetFailures();
   rebuild();
 }
 
@@ -249,6 +250,7 @@ void StoreWindow::step(int by) {
   m_at = static_cast<std::size_t>(to);
   m_searchDelay.stop();
   m_typed = visit().route.page == Page::Search ? visit().route.about : std::string();
+  m_data->forgetFailures();
   rebuild();
 }
 
@@ -441,18 +443,23 @@ void StoreWindow::remove(const std::vector<std::string>& ids, bool ownFiles) {
   if (first == nullptr) {
     return;
   }
-  const std::string end = ownFiles ? "too" : "stay";
-  const std::string text = ids.size() == 1 ? i18n::tr("store.yours.removed-one-" + end, "name", first->app.name)
-                                           : i18n::trp("store.yours.removed-" + end, static_cast<long>(ids.size()));
-  // The others ask for the password first, and then they are gone.
-  const bool undo = std::ranges::any_of(ids, [this](const std::string& id) {
-    const StoreInstalled* app = m_data->installed(id);
-    return app != nullptr && app->source == "flathub";
-  });
-  m_data->remove(ids, ownFiles);
-  if (!undo) {
+  // Only Flathub's wait for Undo, and only their files go with them; the others ask for the password first.
+  std::vector<const StoreInstalled*> held;
+  for (const std::string& id : ids) {
+    if (const StoreInstalled* app = m_data->installed(id); app != nullptr && app->source == "flathub") {
+      held.push_back(app);
+    }
+  }
+  if (held.empty()) {
+    m_data->remove(ids, ownFiles);
     return;
   }
+  const std::string end = ownFiles ? "too" : "stay";
+  const std::size_t count = ownFiles ? held.size() : ids.size();
+  const std::string& name = (ownFiles ? held.front() : first)->app.name;
+  const std::string text = count == 1 ? i18n::tr("store.yours.removed-one-" + end, "name", name)
+                                      : i18n::trp("store.yours.removed-" + end, static_cast<long>(count));
+  m_data->remove(ids, ownFiles);
   // The service waits as long as the button is here.
   showToast(text, [this] { m_data->undoRemove(); }, StoreData::kUndo);
 }

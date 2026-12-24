@@ -55,8 +55,8 @@ public:
   // nullptr while the answer is on its way; a known failure is an empty optional.
   [[nodiscard]] const std::optional<StorePage>* page(const std::string& id);
   [[nodiscard]] const std::optional<StoreOffer>* offer(const std::string& id);
-  // Forgets an offer that Flathub did not answer, so that the next look asks again.
-  void askOfferAgain(const std::string& id) { m_offers.erase(id); }
+  // Drops the offers and pictures that got no answer, so that the next look asks again; for when a page opens.
+  void forgetFailures();
   // The places an app can come from, the store's pick first; empty until they are known.
   [[nodiscard]] const std::vector<StoreSource>& sources(const std::string& id);
   // The place an install would use, or the one the installed app came from. It has no facts of a snap that nobody asked for.
@@ -158,7 +158,10 @@ public:
   void tidyUpdates();
   // Where the last update of an app is, or the way back; "" for what apps share. Installed: it just ended well.
   [[nodiscard]] State updateState(const std::string& id) const;
-  void startUpdate(const std::string& id);
+  // `accepted`: what the update's row says it wants, when the person allows that.
+  void startUpdate(const std::string& id, const std::vector<std::string>& accepted = {});
+  // Again with what was allowed the last time, never with what the row has learnt since.
+  void retryUpdate(const std::string& id) { startUpdate(id, m_accepted[id]); }
   void cancelUpdate(const std::string& id);
   void goBack(const std::string& id);
   void keep(const std::string& id, bool keep);
@@ -215,6 +218,7 @@ private:
   std::map<std::string, std::string> m_refusedRemovals;
   Updates m_updates;
   std::map<std::string, std::string> m_refusedUpdates;
+  std::map<std::string, std::vector<std::string>> m_accepted;
   // Jobs that ended before the last look at the updates: the list tells more about them.
   std::set<std::uint32_t> m_settled;
   std::uint32_t m_updatesLook = 0;

@@ -90,6 +90,10 @@ pub struct Job {
     /// What the source calls the app: "app/<id>/<arch>/<branch>" for an install from Flathub, the name of a snap.
     /// Empty where the id is enough.
     pub reference: String,
+    /// The permission words the person said yes to; an update brings nothing that reaches further.
+    pub accepted: Vec<String>,
+    /// A removal that the end of a trial asked for, not a person: it looks again before anything goes.
+    pub trial: bool,
     pub state: State,
     /// It waits until then even when nothing else runs, so that it can be taken back.
     pub after: Option<Instant>,
@@ -137,8 +141,10 @@ impl Queue {
     }
 
     pub fn add_from(&mut self, source: Source, kind: Kind, app: &str, reference: &str) -> u32 {
-        if let Some(last) = self.jobs.iter().rev().find(|j| j.app == app && !j.state.ended()) {
+        if let Some(last) = self.jobs.iter_mut().rev().find(|j| j.app == app && !j.state.ended()) {
             if last.kind == kind && last.source == source {
+                // A person asks for it now, also where the end of a trial had.
+                last.trial = false;
                 return last.number;
             }
             if last.state == State::Waiting {
@@ -153,12 +159,54 @@ impl Queue {
             source,
             app: app.to_owned(),
             reference: reference.to_owned(),
+            accepted: Vec::new(),
+            trial: false,
             state: State::Waiting,
             after: None,
             done: 0,
             total: 0,
         });
         self.last
+    }
+
+    /// What the person said yes to for a job that waits; the last wish counts.
+    pub fn accept(&mut self, number: u32, words: Vec<String>) {
+        if let Some(job) = self.jobs.iter_mut().find(|j| j.number == number && j.state == State::Waiting) {
+            job.accepted = words;
+        }
+    }
+
+    /// Puts the removal at the end of a trial in line. `None` while a removal or an install of the app is in line: a
+    /// trial never takes the place of what a person asked for.
+    pub fn add_trial_removal(&mut self, app: &str, data: bool) -> Option<u32> {
+        let asked = |j: &Job| j.app == app && !j.state.ended() && matches!(j.kind, Kind::Remove { .. } | Kind::Install);
+        if self.jobs.iter().any(asked) {
+            return None;
+        }
+        let number = self.add(Kind::Remove { data }, app, "");
+        if let Some(job) = self.jobs.iter_mut().find(|j| j.number == number) {
+            job.trial = true;
+        }
+        Some(number)
+    }
+
+    /// The app stays: the removal of its trial that still waits is dropped.
+    pub fn drop_trial_removal(&mut self, app: &str) {
+        let waits = |j: &&Job| j.trial && j.app == app && j.state == State::Waiting;
+        let numbers: Vec<u32> = self.jobs.iter().filter(waits).map(|j| j.number).collect();
+        for number in numbers {
+            self.end(number, State::Cancelled);
+        }
+    }
+
+    /// Whether the running removal goes ahead: a person's always, a trial's only while `due`. Otherwise it ends here,
+    /// cancelled, so that a person who asks next gets a job of their own.
+    pub fn proceed(&mut self, number: u32, due: bool) -> bool {
+        let goes = due || !self.jobs.iter().any(|j| j.number == number && j.trial);
+        if !goes {
+            self.end(number, State::Cancelled);
+        }
+        goes
     }
 
     /// Lets a job that waits start no sooner than in `wait`. Once it is due it stays so.
@@ -291,6 +339,38 @@ mod tests {
         let soon = queue.add(Kind::Remove { data: false }, "org.a.A", "");
         queue.hold(soon, Duration::ZERO);
         assert_eq!(queue.start().map(|j| j.number), Some(soon));
+    }
+
+    #[test]
+    fn a_trial_never_takes_the_place_of_a_person_and_looks_again_before_it_goes() {
+        let mut queue = Queue::default();
+        let other = queue.add(Kind::Install, "org.z.Z", "r");
+        queue.start();
+        let kept = queue.add_trial_removal("org.a.A", true).unwrap();
+        assert_eq!(queue.add_trial_removal("org.a.A", true), None, "it is in line");
+        queue.drop_trial_removal("org.a.A");
+        assert_eq!(states(&queue), [(other, "running"), (kept, "cancelled")], "kept while it waited");
+
+        let mine = queue.add(Kind::Remove { data: false }, "org.a.A", "");
+        assert_eq!(queue.add_trial_removal("org.a.A", true), None, "what the person asked for stays as asked");
+        queue.drop_trial_removal("org.a.A");
+        queue.end(other, State::Done);
+        assert_eq!(queue.start().map(|j| j.number), Some(mine));
+        assert!(queue.proceed(mine, false), "a person's removal never looks at the trial");
+        queue.end(mine, State::Done);
+
+        let open = queue.add_trial_removal("org.b.B", true).unwrap();
+        queue.start();
+        assert!(!queue.proceed(open, false));
+        assert_ne!(queue.add(Kind::Remove { data: true }, "org.b.B", ""), open, "it ended where it looked");
+        queue.drop_trial_removal("org.b.B");
+        let asked = queue.start().unwrap().number;
+        queue.end(asked, State::Done);
+
+        let both = queue.add_trial_removal("org.c.C", true).unwrap();
+        queue.start();
+        assert_eq!(queue.add(Kind::Remove { data: true }, "org.c.C", ""), both);
+        assert!(queue.proceed(both, false), "the person asked while it ran");
     }
 
     #[test]

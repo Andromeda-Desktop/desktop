@@ -135,21 +135,20 @@ std::unique_ptr<Flex> StorePages::appUpdate(const StoreUpdate& update, bool done
   const std::string& id = update.app.id;
   const std::string news = firstOf(update.news);
   const bool same = update.app.version.empty() || update.app.version == update.here;
-  std::string text = update.kept          ? i18n::tr("store.updates.kept", "version", update.here)
-      : !update.wants.empty() && !done    ? i18n::tr("store.updates.wants", "what", store_words::accessLine(update.wants))
-      : update.open                       ? tr("open")
-      : same                              ? tr("same-version")
-      : !news.empty()                     ? news
-                                          : i18n::tr("store.updates.from", "version", update.here);
+  const bool asks = !update.wants.empty() && !done;
+  std::string text = asks ? i18n::tr("store.updates.wants", "what", store_words::accessLine(update.wants))
+      : update.kept       ? i18n::tr("store.updates.kept", "version", update.here)
+      : update.open       ? tr("open")
+      : same              ? tr("same-version")
+      : !news.empty()     ? news
+                          : i18n::tr("store.updates.from", "version", update.here);
   std::vector<std::unique_ptr<Node>> buttons;
-  const auto start = [&data, id] { data.startUpdate(id); };
+  const auto start = [&data, id, accepted = update.wants] { data.startUpdate(id, accepted); };
   if (!update.kept && !update.wants.empty()) {
     buttons.push_back(smallButton(update.here.empty() || same ? tr("keep-plain") : i18n::tr("store.updates.keep", "version", update.here),
                                   [&data, id] { data.keep(id, true); }));
-    buttons.push_back(smallButton(tr("allow"), start));
-  } else {
-    buttons.push_back(smallButton(tr("update"), start));
   }
+  buttons.push_back(smallButton(update.wants.empty() ? tr("update") : tr("allow"), start));
   auto art = ui::column({.align = FlexAlign::Stretch, .onClick = [this, id] { m_parts.actions().show(id); }});
   art->addChild(m_parts.icon(update.app, Tokens::sizeControlL));
   return updateRow({.art = std::move(art),
@@ -158,9 +157,9 @@ std::unique_ptr<Flex> StorePages::appUpdate(const StoreUpdate& update, bool done
                     .size = update.downloadBytes > 0 ? formatFileSize(update.downloadBytes) : std::string(),
                     .buttons = std::move(buttons),
                     .state = [&data, id] { return data.updateState(id); },
-                    .again = start,
+                    .again = [&data, id] { data.retryUpdate(id); },
                     .cancel = [&data, id] { data.cancelUpdate(id); },
-                    .warns = !update.kept && !update.wants.empty(),
+                    .warns = asks,
                     .done = done});
 }
 

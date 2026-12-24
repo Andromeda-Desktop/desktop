@@ -277,7 +277,8 @@ public:
   void updates(std::function<void(std::optional<StoreUpdates>, std::string reason)> done);
   // The last 30 days, the latest first.
   void updated(std::function<void(std::vector<StoreUpdated>)> done);
-  void update(const std::string& id, Failed failed);
+  // `accepted`: the permissions of updates() that the person said yes to; a version that wants more does not come.
+  void update(const std::string& id, const std::vector<std::string>& accepted, Failed failed);
   void updateShared(Failed failed);
   // To the version before the last update.
   void goBack(const std::string& id, Failed failed);

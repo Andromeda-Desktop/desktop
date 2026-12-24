@@ -581,7 +581,13 @@ void StoreBusService::together(const std::vector<std::string>& ids, std::functio
   );
 }
 
-void StoreBusService::update(const std::string& id, Failed failed) { enqueue("Update", id, std::move(failed)); }
+void StoreBusService::update(const std::string& id, const std::vector<std::string>& accepted, Failed failed) {
+  ask<std::uint32_t>("Update", kSearchTimeout, [failed](const auto& error, std::uint32_t /*job*/) {
+    if (error.has_value()) {
+      failed(reasonOf(error->getName(), error->getMessage()));
+    }
+  }, id, accepted);
+}
 
 void StoreBusService::goBack(const std::string& id, Failed failed) { enqueue("GoBack", id, std::move(failed)); }
 

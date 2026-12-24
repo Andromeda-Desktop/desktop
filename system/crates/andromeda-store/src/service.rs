@@ -2,7 +2,7 @@
 //! computer, and one line of installs and removals that every window shows. Closing a window stops nothing.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -82,6 +82,10 @@ struct Shared {
     told: Mutex<HashMap<String, Told>>,
     /// A trial began or ended.
     trials_moved: Notify,
+    /// Held while an app's override file is changed.
+    overrides: Mutex<()>,
+    /// Held while the file of the trials changes, and while a trial's removal looks and removes. Taken before `queue`.
+    trials: Mutex<()>,
 }
 
 /// An app of the catalogue that is on this computer, but not from Flathub.
@@ -114,6 +118,18 @@ pub struct Store(Arc<Shared>);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// `access::refuse`, one at a time: each reads the app's whole file and writes it back.
+fn change_access(
+    writing: &Mutex<()>,
+    overrides: &Path,
+    id: &str,
+    permission: &str,
+    refuse: bool,
+) -> anyhow::Result<()> {
+    let _one = lock(writing);
+    access::refuse(overrides, id, permission, refuse)
 }
 
 fn now() -> i64 {
@@ -175,6 +191,8 @@ impl Store {
             trying: Mutex::default(),
             told: Mutex::default(),
             trials_moved: Notify::new(),
+            overrides: Mutex::default(),
+            trials: Mutex::default(),
         }))
     }
 
@@ -360,11 +378,19 @@ impl Store {
     }
 
     /// Puts a job for an app that is here in line.
-    async fn change(&self, kind: Kind, id: &str, conn: &Connection) -> Result<u32, Error> {
+    async fn change(&self, kind: Kind, id: &str, accepted: Vec<String>, conn: &Connection) -> Result<u32, Error> {
         if !valid_id(id) || !self.installed().await?.iter().any(|app| app.0 == id) {
             return Err(Error::NotInstalled(format!("{id} is not installed")));
         }
-        let number = self.enqueue(kind, id, "");
+        self.used();
+        let number = {
+            // One lock for both: the job must not start without the words.
+            let mut queue = lock(&self.0.queue);
+            let number = queue.add(kind, id, "");
+            queue.accept(number, accepted);
+            number
+        };
+        self.0.added.notify_one();
         self.emit_jobs(conn).await;
         Ok(number)
     }
@@ -401,7 +427,11 @@ impl Store {
                 continue;
             };
             self.emit_jobs(&conn).await;
-            let state = self.run(&conn, &job, cancel).await;
+            let Some(state) = self.run(&conn, &job, cancel).await else {
+                // A trial's removal that was not due any more: the trials stay as they are, for another look.
+                self.emit_jobs(&conn).await;
+                continue;
+            };
             log::info!("{} {}: {}", job.kind.name(), job.app, state.name());
             let done = state == State::Done;
             lock(&self.0.queue).end(job.number, state);
@@ -421,11 +451,19 @@ impl Store {
             (Kind::Install, Some(fresh)) if done => {
                 let day = i64::try_from(self.0.terms.day.as_secs()).unwrap_or(i64::MAX);
                 let trial = Trial { id: job.app.clone(), ends: now().saturating_add(day), fresh };
-                let answer = blocking(move || Trials::open(&Trials::file()?).begin(&trial)).await;
+                let this = self.clone();
+                let answer = blocking(move || {
+                    let _trials = lock(&this.0.trials);
+                    Trials::open(&Trials::file()?).begin(&trial)
+                })
+                .await;
                 trials::arm(conn, true).await;
                 answer
             }
-            (Kind::Remove { .. }, _) if done => self.end_trial(&job.app, conn).await.map(|_| ()),
+            // Gone, or installed for good: a record of an earlier trial must not take it later.
+            (Kind::Install, None) | (Kind::Remove { .. }, _) if done => {
+                self.end_trial(&job.app, false, conn).await.map(|_| ())
+            }
             // It could not go: another notice, and an hour later another try.
             (Kind::Remove { .. }, _) => {
                 self.take_down(&job.app, conn).await;
@@ -437,12 +475,19 @@ impl Store {
         self.0.trials_moved.notify_one();
     }
 
-    /// The app is no trial any more, because it stays or because it is gone. False when it was none.
-    async fn end_trial(&self, id: &str, conn: &Connection) -> anyhow::Result<bool> {
-        let app = id.to_owned();
+    /// The app is no trial any more, because it stays (`kept`) or because it is gone. False when it was none, and when
+    /// there is nothing left to keep.
+    async fn end_trial(&self, id: &str, kept: bool, conn: &Connection) -> anyhow::Result<bool> {
+        let (this, app) = (self.clone(), id.to_owned());
         let (was, left) = blocking(move || {
+            // A removal of the trial that runs has either not looked yet, or the app is gone once this is held.
+            let _trials = lock(&this.0.trials);
+            let gone = kept && !flatpak::installed()?.iter().any(|here| here.0 == app);
+            if kept {
+                lock(&this.0.queue).drop_trial_removal(&app);
+            }
             let trials = Trials::open(&Trials::file()?);
-            Ok((trials.end(&app)?, trials.all().len()))
+            Ok((!gone && trials.end(&app)?, trials.all().len()))
         })
         .await?;
         self.take_down(id, conn).await;
@@ -501,7 +546,8 @@ impl Store {
     }
 
     async fn keep_trial(&self, id: &str, conn: &Connection) -> anyhow::Result<bool> {
-        let was = self.end_trial(id, conn).await?;
+        let was = self.end_trial(id, true, conn).await?;
+        self.emit_jobs(conn).await;
         if let Some(iface) = Self::iface(conn).await {
             Self::installed_changed(iface.signal_emitter()).await.logged("emit installed_changed");
         }
@@ -521,7 +567,7 @@ impl Store {
         for trial in all {
             if !here.contains(&trial.id) {
                 // Another program removed it.
-                self.end_trial(&trial.id, conn).await?;
+                self.end_trial(&trial.id, false, conn).await?;
                 continue;
             }
             let told = lock(&self.0.told).get(&trial.id).copied();
@@ -538,15 +584,41 @@ impl Store {
                 }
                 Step::End if open.contains(&trial.id) => {}
                 Step::End => {
-                    self.enqueue(Kind::Remove { data: trial.fresh }, &trial.id, "");
-                    self.emit_jobs(conn).await;
+                    let added = lock(&self.0.queue).add_trial_removal(&trial.id, trial.fresh).is_some();
+                    if added {
+                        self.used();
+                        self.0.added.notify_one();
+                        self.emit_jobs(conn).await;
+                    }
                 }
             }
         }
         Ok(())
     }
 
-    async fn run(&self, conn: &Connection, job: &Job, cancel: Cancellable) -> State {
+    /// Removes a Flathub app. A trial's removal looks first, while nothing can end the trial: false when it is not due
+    /// any more, and then nothing is touched. Blocking.
+    fn remove_app(&self, job: &Job, data: bool, cancel: &Cancellable) -> anyhow::Result<bool> {
+        let _trials = job.trial.then(|| lock(&self.0.trials));
+        if job.trial {
+            let tried = Trials::open(&Trials::file()?).all().iter().any(|trial| trial.id == job.app);
+            let due = tried && !trials::open_apps().contains(&job.app);
+            if !lock(&self.0.queue).proceed(job.number, due) {
+                return Ok(false);
+            }
+        }
+        flatpak::remove(&job.app, cancel)?;
+        if let Err(e) = updates::forget(&job.app) {
+            log::warn!("{}: {e:#}", job.app);
+        }
+        if data {
+            data::delete(&self.0.app_data, &job.app)?;
+        }
+        Ok(true)
+    }
+
+    /// How the job ended; `None` for a trial's removal that was not due any more, which the queue has ended.
+    async fn run(&self, conn: &Connection, job: &Job, cancel: Cancellable) -> Option<State> {
         let moved = Arc::new(AtomicBool::new(false));
         let progress = {
             let (this, number, moved) = (self.clone(), job.number, moved.clone());
@@ -556,9 +628,9 @@ impl Store {
                 }
             }
         };
-        let mut work: Pin<Box<dyn Future<Output = State> + Send>> = if job.source == Source::System {
+        let mut work: Pin<Box<dyn Future<Output = Option<State>> + Send>> = if job.source == Source::System {
             let (id, install) = (job.app.clone(), job.kind == Kind::Install);
-            Box::pin(async move { packages::change(&id, install, progress).await })
+            Box::pin(async move { Some(packages::change(&id, install, progress).await) })
         } else {
             let name = format!("{} {}", job.kind.name(), job.app);
             let (this, job, stop) = (self.clone(), job.clone(), cancel.clone());
@@ -568,29 +640,27 @@ impl Store {
                     let name = job.reference.strip_suffix(CLASSIC);
                     let sandboxed = name.is_none();
                     let snap = Snap { name: name.unwrap_or(&job.reference).to_owned(), sandboxed, ..Snap::default() };
-                    return snap::change(&snap, job.kind == Kind::Install, &cancel, progress);
+                    return snap::change(&snap, job.kind == Kind::Install, &cancel, progress).map(|()| true);
                 }
-                match job.kind {
+                let done = match job.kind {
                     Kind::Install => flatpak::install(&job.reference, &cancel, progress),
-                    Kind::Update => updates::update(&job.app, &updates::Notes::file()?, &cancel, Box::new(progress)),
+                    Kind::Update => {
+                        let notes = updates::Notes::file()?;
+                        updates::update(&job.app, &notes, &job.accepted, &cancel, Box::new(progress))
+                    }
                     Kind::Back => updates::go_back(&job.app, &updates::Notes::file()?, &cancel, Box::new(progress)),
                     Kind::Shared => updates::update_shared(&cancel, progress),
-                    Kind::Remove { data } => {
-                        flatpak::remove(&job.app, &cancel)?;
-                        if let Err(e) = updates::forget(&job.app) {
-                            log::warn!("{}: {e:#}", job.app);
-                        }
-                        if data { data::delete(&this.0.app_data, &job.app) } else { Ok(()) }
-                    }
-                }
+                    Kind::Remove { data } => return this.remove_app(&job, data, &cancel),
+                };
+                done.map(|()| true)
             });
             Box::pin(async move {
                 match done.await {
-                    Ok(()) => State::Done,
-                    Err(e) if cancel.is_cancelled() || e.is::<snap::Dismissed>() => State::Cancelled,
+                    Ok(went) => went.then_some(State::Done),
+                    Err(e) if cancel.is_cancelled() || e.is::<snap::Dismissed>() => Some(State::Cancelled),
                     Err(e) => {
                         log::warn!("{name}: {e:#}");
-                        State::Failed(flatpak::reason(&e), format!("{e:#}"))
+                        Some(State::Failed(flatpak::reason(&e), format!("{e:#}")))
                     }
                 }
             })
@@ -825,8 +895,8 @@ impl Store {
     /// Takes one permission from an app, or gives it back. It counts from the app's next start.
     async fn refuse(&self, id: &str, permission: &str, refuse: bool) -> Result<(), Error> {
         self.used();
-        let (id, permission) = (id.to_owned(), permission.to_owned());
-        let change = move || access::refuse(&flatpak::overrides()?, &id, &permission, refuse);
+        let (this, id, permission) = (self.clone(), id.to_owned(), permission.to_owned());
+        let change = move || change_access(&this.0.overrides, &flatpak::overrides()?, &id, &permission, refuse);
         blocking(change).await.map_err(|e| failed(&e))
     }
 
@@ -1081,9 +1151,16 @@ impl Store {
         .map_err(|e| failed(&e))
     }
 
-    /// Puts an update in line. A version that was kept back comes too: asking for it is the yes.
-    async fn update(&self, id: &str, #[zbus(connection)] conn: &Connection) -> Result<u32, Error> {
-        self.change(Kind::Update, id, conn).await
+    /// Puts an update in line. A version that was kept back comes too: asking for it is the yes. `accepted`: the `wants`
+    /// of `Updates` that the person said yes to; a version that wants more than those fails with "permissions" and
+    /// nothing of it is fetched.
+    async fn update(
+        &self,
+        id: &str,
+        accepted: Vec<String>,
+        #[zbus(connection)] conn: &Connection,
+    ) -> Result<u32, Error> {
+        self.change(Kind::Update, id, accepted, conn).await
     }
 
     /// Puts the update of what apps share in line; its job has no app id.
@@ -1096,7 +1173,7 @@ impl Store {
     /// Puts the way back to the version before in line. The app then stays there until its source has a newer version
     /// than the one it came from, also for other update tools.
     async fn go_back(&self, id: &str, #[zbus(connection)] conn: &Connection) -> Result<u32, Error> {
-        self.change(Kind::Back, id, conn).await
+        self.change(Kind::Back, id, Vec::new(), conn).await
     }
 
     /// Says no to the version `Updates` offers of an app, or takes the no back.
@@ -1187,5 +1264,35 @@ impl Store {
     async fn clear_ended(&self, #[zbus(connection)] conn: &Connection) {
         lock(&self.0.queue).clear();
         self.emit_jobs(conn).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refusals_made_at_once_all_stay() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let writing = Mutex::default();
+        let words = [
+            "devices:all",
+            "files:home",
+            "network",
+            "sockets:pulseaudio",
+            "sockets:x11",
+            "talk:org.freedesktop.secrets",
+        ];
+        for round in 0..50 {
+            let id = format!("org.a.A{round}");
+            std::thread::scope(|scope| {
+                let calls = words.map(|word| scope.spawn(|| change_access(&writing, tmp.path(), &id, word, true)));
+                calls.into_iter().try_for_each(|call| call.join().expect("no panic"))
+            })?;
+            let mut taken = access::refused(tmp.path(), &id)?;
+            taken.sort();
+            assert_eq!(taken, words, "round {round}");
+        }
+        Ok(())
     }
 }
