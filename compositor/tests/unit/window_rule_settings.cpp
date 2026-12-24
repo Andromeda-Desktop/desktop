@@ -113,7 +113,7 @@ ANDROMEDA_TEST(anAppsRuleComesBackAsItWasSet) {
   files.save("org.example.Chat", {{"floating", false}});
   entries = files.entries();
   CHECK_EQ(entries.size(), 2U);
-  CHECK(entries[1].settings == WindowRuleSettings{{"floating", false}});
+  CHECK((entries[1].settings == WindowRuleSettings{{"floating", false}}));
   files.save("org.example.Chat", {});
   files.save("Notes (beta)", {});
   CHECK(files.entries().empty());
@@ -140,7 +140,7 @@ ANDROMEDA_TEST(rulesByHandAreListedAndStay) {
   const std::vector<WindowRuleEntry> entries = files.entries();
   CHECK_EQ(entries.size(), 4U);
   CHECK(entries[0].apps == std::vector<std::string>{"org.example.Chat"});
-  CHECK(entries[0].settings == WindowRuleSettings{{"floating", true}});
+  CHECK((entries[0].settings == WindowRuleSettings{{"floating", true}}));
   CHECK_EQ(entries[0].file, files.root().string());
   CHECK_EQ(entries[0].line, 1);
   CHECK(entries[1].apps == (std::vector<std::string>{"mpv", "celluloid"}));
@@ -149,7 +149,7 @@ ANDROMEDA_TEST(rulesByHandAreListedAndStay) {
   CHECK(entries[2].apps.empty());
   CHECK_EQ(entries[2].pattern, std::string("^steam_app_.*$"));
   // The app's rule from Settings comes last, so it wins.
-  CHECK(entries[3].file.empty() && entries[3].settings == WindowRuleSettings{{"workspace", int64_t{2}}});
+  CHECK((entries[3].file.empty() && entries[3].settings == WindowRuleSettings{{"workspace", int64_t{2}}}));
 
   files.save("org.example.Chat", {});
   CHECK_EQ(files.entries().size(), 3U);
@@ -162,7 +162,7 @@ ANDROMEDA_TEST(theCpuRulesOfAnAppStayApart) {
   files.save("org.example.Chat", {{"floating", true}});
   std::vector<WindowRuleEntry> entries = files.entries();
   CHECK_EQ(entries.size(), 1U);
-  CHECK(entries[0].settings == WindowRuleSettings{{"floating", true}});
+  CHECK((entries[0].settings == WindowRuleSettings{{"floating", true}}));
   files.save("org.example.Chat", {});
   CHECK(files.entries().empty());
   CHECK_EQ(andromeda::documentAppQos(andromeda::readGeneratedFile(files.settings())).size(), 1U);
