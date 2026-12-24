@@ -3,6 +3,7 @@
 #include "cli/update.h"
 #include "config/config.h"
 #include "config/config_diag.h"
+#include "config/keybind_parse.h"
 #include "config/overrides.h"
 #include "config/schema.h"
 #include "core/build_info.h"
@@ -121,12 +122,20 @@ namespace {
       return EXIT_FAILURE;
     }
     const andromeda::ConfigStore& store = andromeda::configStore();
+    toml::table effective = store.effective();
+    if (toml::table* binds = effective["keybinds"].as_table()) {
+      toml::table spelled;
+      for (auto& [chord, bind] : *binds) {
+        spelled.insert_or_assign(andromeda::canonicalChord(chord.str()), std::move(bind));
+      }
+      *binds = std::move(spelled);
+    }
     std::ostringstream out;
     if (full) {
-      const nlohmann::json document = andromeda::configoverrides::activeDocument(store.effective(), store.config());
+      const nlohmann::json document = andromeda::configoverrides::activeDocument(effective, store.config());
       out << andromeda::configoverrides::toToml(document);
     } else {
-      out << store.effective();
+      out << effective;
     }
     std::println("{}", out.str());
     return EXIT_SUCCESS;
@@ -190,12 +199,18 @@ namespace {
     row("config validate [-c <config>]", "check the config file");
     row("config schema [--json]", "count or describe every config key");
     row("config export [merged|full]", "print the settings as one TOML file; full adds the defaults");
+    row("config chords <chord>...", "print each shortcut as config export spells it");
 
     heading("One file with your whole setup");
     row("setup export [FILE]", "save look, desktop, shortcuts and app settings");
     row("setup show FILE", "what a setup file holds");
     row("setup diff FILE", "what differs from this desktop");
     row("setup check FILE", "exit nonzero when this desktop differs");
+    row("setup apply FILE", "use the setup in this file");
+    row("setup keep", "keep the setup that was just applied");
+    row("setup undo", "go back to the settings before it");
+    row("setup list", "the setups applied before");
+    row("setup restore N", "go back to the settings before setup N");
 
     if (std::ranges::any_of(andromeda::ipcCommands(), [](const auto& spec) {
           return spec.group == andromeda::IpcCommandGroup::Harness;
@@ -317,6 +332,12 @@ int main(int argc, char** argv) {
           return help ? EXIT_SUCCESS : EXIT_FAILURE;
         }
         return exportConfig(mode == "full");
+      }
+      if (argc >= 4 && std::strcmp(argv[2], "chords") == 0) {
+        for (int i = 3; i < argc; ++i) {
+          std::println("{}", andromeda::canonicalChord(argv[i]));
+        }
+        return EXIT_SUCCESS;
       }
       if (argc >= 3) {
         const auto* spec = andromeda::findIpcCommand(std::format("config-{}", argv[2]));

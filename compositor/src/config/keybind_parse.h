@@ -428,6 +428,9 @@ namespace andromeda {
   [[nodiscard]] std::string formatChord(const Keybind& bind);
   [[nodiscard]] std::string formatAction(const Keybind& bind);
 
+  // `chord` as formatChord spells it. A text that is no chord or has no such form stays as it is.
+  [[nodiscard]] std::string canonicalChord(std::string_view chord);
+
   // Parse an action such as "window-close", "spawn:foot", "window-set-primary-extent:0.5", or
   // "workspace-switch:2/DP-1", writing the action and its payload into `output` without touching the trigger fields.
   // Numeric workspace selectors are positions; surround a name with double quotes when the name itself contains only

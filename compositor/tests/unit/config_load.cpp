@@ -5492,6 +5492,21 @@ ANDROMEDA_TEST(displayChangesAfterAnImportWinOverTheSetup) {
   CHECK_EQ(store.config().layout.gap, 21);
 }
 
+ANDROMEDA_TEST(aSetupDropsAShortcutInEverySpelling) {
+  const TempConfigTree tree;
+  const ScopedEnvironment configHome("XDG_CONFIG_HOME", tree.path("user").string());
+  const ScopedEnvironment stateHome("XDG_STATE_HOME", tree.path("state").string());
+  tree.write(
+      "user/andromeda/config.toml",
+      "[keybinds]\n\"mod+shift+y\" = \"window-close\"\n\"Mod+u\" = \"window-close\"\n"
+  );
+  tree.write("state/andromeda/setups/current/compositor.toml", "drop = [[\"keybinds\", \"Mod+Shift+Y\"]]\n");
+  ConfigStore& store = andromeda::configStore();
+  store.load(nullptr);
+  const toml::table* binds = store.effective()["keybinds"].as_table();
+  CHECK(binds != nullptr && binds->size() == 1 && binds->contains("Mod+u"));
+}
+
 // `config export full` written to a file loads as the configuration it came from.
 ANDROMEDA_TEST(exportedDocumentLoadsAsTheSameConfig) {
   namespace overrides = andromeda::configoverrides;

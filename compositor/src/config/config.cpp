@@ -77,28 +77,32 @@ namespace andromeda {
       return fields;
     }
 
+    // The [keybinds] keys of `document` that are the same chord as `chord` in another spelling.
+    std::vector<std::string> respellings(const toml::table& document, std::string_view chord) {
+      std::vector<std::string> found;
+      const auto* binds = document["keybinds"].as_table();
+      Keybind wanted;
+      if (binds == nullptr || !parseChord(chord, wanted)) {
+        return found;
+      }
+      for (const auto& [key, value] : *binds) {
+        Keybind bind;
+        if (key.str() != chord && parseChord(key.str(), bind) && sameChord(bind, wanted)) {
+          found.emplace_back(key.str());
+        }
+      }
+      return found;
+    }
+
     // A settings chord replaces the config.toml chord it parses equal to, whatever its spelling ("Mod+t" over "Mod+T").
     void dropKeybindsRespelledBy(toml::table& merged, const toml::table& settings) {
-      auto* base = merged["keybinds"].as_table();
       const auto* overrides = settings["keybinds"].as_table();
-      if (base == nullptr || overrides == nullptr) {
+      if (overrides == nullptr) {
         return;
       }
-      for (const auto& [overrideKey, overrideValue] : *overrides) {
-        Keybind overrideChord;
-        if (!parseChord(overrideKey.str(), overrideChord)) {
-          continue;
-        }
-        std::vector<std::string> respelled;
-        for (const auto& [baseKey, baseValue] : *base) {
-          Keybind baseChord;
-          if (baseKey.str() != overrideKey.str() && parseChord(baseKey.str(), baseChord) &&
-              sameChord(baseChord, overrideChord)) {
-            respelled.emplace_back(baseKey.str());
-          }
-        }
-        for (const auto& key : respelled) {
-          base->erase(key);
+      for (const auto& [chord, value] : *overrides) {
+        for (const std::string& key : respellings(merged, chord.str())) {
+          merged["keybinds"].as_table()->erase(key);
         }
       }
     }
@@ -192,6 +196,11 @@ namespace andromeda {
         toml::table layer = toml::parse_file(file.string());
         std::set<std::string> displays;
         for (const setup_layer::Path& path : setup_layer::droppedPaths(layer)) {
+          if (path.size() == 2 && path[0] == "keybinds") {
+            for (std::string& key : respellings(result.merged, path[1])) {
+              setup_layer::drop(result.merged, {path[0], std::move(key)});
+            }
+          }
           setup_layer::drop(result.merged, path);
           if (path.size() > 1 && path[0] == "output") {
             displays.insert(path[1]);
