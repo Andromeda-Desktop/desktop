@@ -202,7 +202,7 @@ namespace notes {
       }
     }
     m_footer->setText(text);
-    m_footer->setColor(colorSpecFromRole(warning ? ColorRole::Warning : ColorRole::Label2));
+    m_footer->setColor(colorSpecFromRole(warning ? ColorRole::WarningText : ColorRole::Label2));
     m_window.invalidate();
   }
 

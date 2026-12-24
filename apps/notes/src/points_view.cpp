@@ -139,7 +139,7 @@ namespace notes {
     auto head = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
     head->setPadding(0.0F, Tokens::spaceP12 * s, 0.0F, Tokens::spaceP24 * s);
     m_title = adopt(*head, text(Tokens::typeTitle2, s, ColorRole::Label1, FontWeight::SemiBold));
-    m_warning = adopt(*head, text(Tokens::typeFootnote, s, ColorRole::Warning, FontWeight::Normal));
+    m_warning = adopt(*head, text(Tokens::typeFootnote, s, ColorRole::WarningText, FontWeight::Normal));
     m_warning->setFlexGrow(1.0F);
     m_head = adopt(*root, std::move(head));
 

@@ -35,7 +35,7 @@ namespace notes {
     label.setFontSize(Tokens::typeFootnote.size * scale);
     label.setFontWeight(FontWeight::SemiBold);
     label.setFontFeatures("tnum");
-    label.setColor(colorSpecFromRole(due ? ColorRole::Warning : ColorRole::Label2));
+    label.setColor(colorSpecFromRole(due ? ColorRole::WarningText : ColorRole::Label2));
     (void)label.setText(text);
     label.measure(renderer);
   }

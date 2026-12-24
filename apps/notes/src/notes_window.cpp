@@ -774,7 +774,7 @@ namespace notes {
       }
     }
     m_state->setText(state);
-    m_state->setColor(colorSpecFromRole(warning ? ColorRole::Warning : ColorRole::Label3));
+    m_state->setColor(colorSpecFromRole(warning ? ColorRole::WarningText : ColorRole::Label3));
     m_restore->setVisible(deleted);
     m_pin->setVisible(shown != nullptr && !deleted);
     m_share->setVisible(shown != nullptr && !deleted);
