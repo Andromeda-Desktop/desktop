@@ -85,6 +85,7 @@ namespace andromeda {
     static void handleGetGlobalShortcutsSession(wl_client* client, wl_resource* resource, uint32_t id, const char* appId);
     static void handleSleepReady(wl_client* client, wl_resource* resource);
     static void handleFreezeFrame(wl_client* client, wl_resource* resource, uint32_t serial);
+    static void handleCaptureStill(wl_client* client, wl_resource* resource, uint32_t id, uint32_t pointer);
     static void handleThawFrame(wl_client* client, wl_resource* resource, uint32_t serial);
     static void handleNameToken(wl_client* client, wl_resource* resource, uint32_t grant, const char* token);
     static void handleRegisterSettings(wl_client* client, wl_resource* resource, wl_resource* surface);

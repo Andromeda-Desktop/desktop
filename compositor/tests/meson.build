@@ -16,6 +16,7 @@ unit_tests = [
   ['snap-assist-mode', ['unit/snap_assist_mode.cpp'], []],
   ['slide-mode', ['unit/slide_mode.cpp'], []],
   ['view-visibility', ['unit/view_visibility.cpp'], []],
+  ['screen-freeze-phase', ['unit/screen_freeze_phase.cpp'], []],
   ['deferred-activation', ['unit/deferred_activation.cpp'], []],
   ['presence', ['unit/presence.cpp'], []],
   ['client-trust', ['unit/client_trust.cpp'], []],
@@ -743,6 +744,19 @@ capture_client = executable(
   dependencies: [wayland_client_dep, libdrm_dep, dependency('gbm'), cairo_dep],
 )
 
+# Harness helper that takes dsk_still_v1 captures and writes their buffers as PNGs.
+still_client = executable(
+  'still-client',
+  [
+    'harness/clients/still_client.cpp',
+    desktop_client_h, desktop_server_c,
+    layer_shell_client_h, layer_shell_client_c,
+    xdg_shell_client_c,
+    linux_dmabuf_client_h, linux_dmabuf_client_c,
+  ],
+  dependencies: [wayland_client_dep, libdrm_dep, dependency('gbm'), cairo_dep],
+)
+
 # Uses real backend devices in an isolated compositor to verify physical consent.
 input_capture_compositor = executable(
   'input-capture-compositor',
@@ -767,6 +781,7 @@ harness_client_targets = [
   color_feedback_client,
   pixel_probe,
   capture_client,
+  still_client,
   pointer_client,
   pointer_modifiers_client,
   keyboard_keymap_client,

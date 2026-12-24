@@ -819,9 +819,26 @@ namespace andromeda {
     if (out == nullptr || m_scene == nullptr) {
       return;
     }
-    wlr_scene_node_reparent(&m_popupTree->node, out->layerPopupTree(layer));
-    wlr_scene_node_reparent(&m_scene->tree->node, out->layerTree(layer));
+    wlr_scene_node_reparent(&m_popupTree->node, m_liftTree != nullptr ? m_liftTree : out->layerPopupTree(layer));
+    wlr_scene_node_reparent(&m_scene->tree->node, m_liftTree != nullptr ? m_liftTree : out->layerTree(layer));
     m_server->raiseStatusSurfaces();
+  }
+
+  void LayerSurface::lift(wlr_scene_tree* tree) {
+    if (m_scene == nullptr) {
+      return;
+    }
+    m_liftTree = tree;
+    wlr_scene_node_reparent(&m_scene->tree->node, tree);
+    wlr_scene_node_reparent(&m_popupTree->node, tree);
+  }
+
+  void LayerSurface::lower() {
+    if (m_liftTree == nullptr) {
+      return;
+    }
+    m_liftTree = nullptr;
+    reparentToLayer(m_layerSurface->current.layer);
   }
 
   void LayerSurface::syncPopupTree() {

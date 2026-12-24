@@ -71,6 +71,10 @@ namespace andromeda {
     [[nodiscard]] bool statusSurface() const { return stacking() == Stacking::Status; }
     // Raises this surface to the top of its layer.
     void raise();
+    // A capture still draws its overlay over the held picture: the surface and its popups stay in `tree`, a tree at
+    // their output's origin, until lower().
+    void lift(wlr_scene_tree* tree);
+    void lower();
     [[nodiscard]] SurfaceBlurOptions blurOptions() const;
     [[nodiscard]] bool blurActive() const { return m_blur.active(); }
     // Reads a finished backdrop sample of the liquid blur and moves the density toward it. Returns the ms until it needs
@@ -153,6 +157,7 @@ namespace andromeda {
     wlr_layer_surface_v1* m_layerSurface = nullptr;
     wlr_scene_layer_surface_v1* m_scene = nullptr;
     wlr_scene_tree* m_popupTree = nullptr;
+    wlr_scene_tree* m_liftTree = nullptr;
     SurfaceBlur m_blur;
     GlassMask m_glassMask;
     // Blur nodes for the 2nd and later shapes of a client blur region (bar islands in one surface).

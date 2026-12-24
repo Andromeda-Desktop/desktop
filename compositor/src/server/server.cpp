@@ -61,6 +61,7 @@
 #include "server/desktop_output_manager.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
+#include "server/still_capture.h"
 #include "server/background_effect.h"
 #include "server/dsk_surface.h"
 #include "server/agent_session.h"
@@ -1255,6 +1256,7 @@ namespace andromeda {
     wlr_scene_node_set_enabled(&m_lockTree->node, false);
     m_heldFrameTree = wlr_scene_tree_create(&m_scene->tree);
     m_screenCornersTree = wlr_scene_tree_create(&m_scene->tree);
+    m_stillTree = wlr_scene_tree_create(&m_scene->tree);
     wlr_scene_node_lower_to_bottom(&m_backdrop->node);
     m_effects.syncLightLayer();
 
@@ -1412,6 +1414,7 @@ namespace andromeda {
     m_desktopOutputManager = std::make_unique<DesktopOutputManager>(*this);
     m_desktopSettingsManager = std::make_unique<DesktopSettingsManager>(*this);
     m_desktopShell = std::make_unique<DesktopShell>(*this);
+    m_stillCapture = std::make_unique<StillCapture>(*this);
     m_outputManagerApply.notify = onOutputManagerApply;
     wl_signal_add(&m_outputManager->events.apply, &m_outputManagerApply);
     wlr_output_power_manager_v1* outputPower = wlr_output_power_manager_v1_create(m_display);

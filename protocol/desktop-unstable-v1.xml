@@ -288,7 +288,7 @@
     </event>
   </interface>
 
-  <interface name="dsk_shell_v1" version="13">
+  <interface name="dsk_shell_v1" version="15">
     <description summary="compositor-to-shell events">
       Bound by the desktop shell. Keybinds that drive the shell arrive as
       action events on the connection the shell already holds, so no process
@@ -607,6 +607,135 @@
         no peek is shown.
       </description>
     </request>
+
+    <request name="capture_still" since="15">
+      <description summary="hold every screen still">
+        Each enabled, lit output holds the next frame it presents, and the
+        screens keep showing those frames until the new object is destroyed.
+        Mirroring outputs follow their source and are not listed. A still
+        asked for during a theme switch waits for its fade, and a
+        freeze_frame sent during a still is answered after it.
+      </description>
+      <arg name="id" type="new_id" interface="dsk_still_v1"/>
+      <arg name="pointer" type="uint" summary="1 to also send the pointer image"/>
+    </request>
+  </interface>
+
+  <interface name="dsk_still_v1" version="1">
+    <description summary="a picture of every screen, held on screen">
+      The events describe the held pictures and end with done. Each frame,
+      window and pointer event describes one buffer, whose planes are the
+      plane events sent since the previous such event, as
+      zwp_linux_buffer_params_v1 takes them.
+
+      While held, a screen shows its picture above everything but the
+      surfaces named by add_overlay and the pointer. Clients below go on
+      running and are shown again when the object is destroyed. Secure
+      surfaces (dsk_surface_v1.set_secure) are black in the frame buffers and
+      have no window event. After failed the screens are live again and no
+      other event follows.
+
+      A colour description is a pair of wp_color_manager_v1 primaries and
+      transfer_function values.
+    </description>
+
+    <enum name="error">
+      <entry name="invalid_overlay" value="0" summary="not a layer surface of this client"/>
+    </enum>
+
+    <enum name="failure">
+      <entry name="locked" value="0" summary="the session is locked"/>
+      <entry name="sleeping" value="1" summary="the system goes to sleep"/>
+      <entry name="screen_removed" value="2" summary="a held screen left the desktop"/>
+      <entry name="screen_changed" value="3" summary="mode, scale, transform or position of a held screen changed"/>
+      <entry name="capture" value="4" summary="a screen gave no picture"/>
+      <entry name="busy" value="5" summary="another still is being held"/>
+      <entry name="no_overlay" value="6" summary="no overlay was mapped within 2 s"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="show the live screens again"/>
+    </request>
+
+    <request name="add_overlay">
+      <description summary="draw this layer surface over the held picture">
+        The layer surface and its popups are drawn above the held picture of
+        its output, from done until the object is destroyed. It is not part of
+        any picture. Call it for one surface per output.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+
+    <event name="plane">
+      <description summary="one plane of the next buffer"/>
+      <arg name="fd" type="fd"/>
+      <arg name="plane_idx" type="uint"/>
+      <arg name="offset" type="uint"/>
+      <arg name="stride" type="uint"/>
+      <arg name="modifier_hi" type="uint"/>
+      <arg name="modifier_lo" type="uint"/>
+    </event>
+
+    <event name="frame">
+      <description summary="the picture of one screen">
+        The buffer holds the screen's own pixels, before the output transform
+        is undone. It has no pointer.
+      </description>
+      <arg name="output" type="string" summary="connector name"/>
+      <arg name="width" type="uint" summary="buffer pixels"/>
+      <arg name="height" type="uint" summary="buffer pixels"/>
+      <arg name="format" type="uint" summary="DRM fourcc"/>
+      <arg name="scale" type="uint" summary="output scale in 120ths"/>
+      <arg name="transform" type="uint" summary="wl_output.transform"/>
+      <arg name="primaries" type="uint" summary="wp_color_manager_v1.primaries"/>
+      <arg name="transfer_function" type="uint" summary="wp_color_manager_v1.transfer_function"/>
+      <arg name="sdr_white" type="uint" summary="nits of SDR white in an HDR buffer, else 0"/>
+    </event>
+
+    <event name="window">
+      <description summary="one window on screen">
+        The buffer is the window's own content and popups, upright, in sRGB,
+        whole also where another window covers it. The box is where that
+        buffer lies, in global logical coordinates.
+      </description>
+      <arg name="identifier" type="string" summary="ext_foreign_toplevel_handle_v1 identifier"/>
+      <arg name="title" type="string"/>
+      <arg name="app_id" type="string"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+      <arg name="corner_radius" type="uint" summary="logical px"/>
+      <arg name="stacking" type="uint" summary="0 is the lowest window"/>
+      <arg name="buffer_width" type="uint"/>
+      <arg name="buffer_height" type="uint"/>
+      <arg name="format" type="uint" summary="DRM fourcc"/>
+    </event>
+
+    <event name="pointer">
+      <description summary="the pointer, a layer of its own">
+        Sent when capture_still asked for it and a pointer shows on a held
+        screen. The buffer is the upright image in sRGB, premultiplied, at the
+        size it has on screen. x and y are the pointer's position in global
+        logical coordinates; the hotspot is in buffer pixels.
+      </description>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="hotspot_x" type="int"/>
+      <arg name="hotspot_y" type="int"/>
+      <arg name="width" type="uint"/>
+      <arg name="height" type="uint"/>
+      <arg name="format" type="uint" summary="DRM fourcc"/>
+    </event>
+
+    <event name="done">
+      <description summary="every screen is held"/>
+    </event>
+
+    <event name="failed">
+      <description summary="the still ended or could not start"/>
+      <arg name="reason" type="uint" enum="failure"/>
+    </event>
   </interface>
 
   <interface name="dsk_global_shortcuts_session_v1" version="1">

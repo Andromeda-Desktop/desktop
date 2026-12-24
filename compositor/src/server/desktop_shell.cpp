@@ -9,6 +9,7 @@
 #include "overview/overview.h"
 #include "server/global_shortcut_service.h"
 #include "server/server.h"
+#include "server/still_capture.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "workspace/workspace.h"
@@ -27,7 +28,7 @@ namespace andromeda {
   namespace {
 
     constexpr Logger kLog("desktop-shell");
-    constexpr uint32_t kVersion = 13;
+    constexpr uint32_t kVersion = 15;
     constexpr size_t kMaxAppActivity = 256;
 
     bool matchesUtilityRole(const View& view, UtilityShortcutRole role) {
@@ -395,7 +396,15 @@ namespace andromeda {
       .present_wallpaper = DesktopShell::handlePresentWallpaper,
       .peek = DesktopShell::handlePeek,
       .end_peek = DesktopShell::handleEndPeek,
+      .capture_still = DesktopShell::handleCaptureStill,
   };
+
+  void DesktopShell::handleCaptureStill(wl_client* client, wl_resource* resource, uint32_t id, uint32_t pointer) {
+    DesktopShell* self = shellFrom(resource);
+    if (self != nullptr && self->m_server.stillCapture() != nullptr) {
+      self->m_server.stillCapture()->create(client, id, pointer != 0);
+    }
+  }
 
   void DesktopShell::handlePeek(wl_client* /*client*/, wl_resource* resource, const char* identifier) {
     DesktopShell* self = shellFrom(resource);

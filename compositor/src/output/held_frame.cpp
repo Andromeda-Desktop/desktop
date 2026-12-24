@@ -1,6 +1,7 @@
 #include "output/held_frame.h"
 
 #include "config/config.h"
+#include "core/animation.h"
 #include "core/log.h"
 #include "wlr.h"
 
@@ -304,6 +305,12 @@ namespace andromeda {
   std::vector<ForeignPlane> foreignPlanes(wlr_output*) { return {}; }
   int disableForeignPlanes(wlr_output*, const std::vector<ForeignPlane>&) { return 0; }
 #endif
+
+  double crossStep(std::optional<double>& last, double nowMsec) {
+    const double step = last ? AnimatedValue::clockStep(nowMsec - *last) : AnimatedValue::firstStep();
+    last = nowMsec;
+    return step / 1000.0;
+  }
 
   std::unique_ptr<HeldFrame> HeldFrame::capture(wlr_output* output, wlr_scene_tree* parent) {
     wlr_buffer* buffer = exportCrtcFrame(output);
