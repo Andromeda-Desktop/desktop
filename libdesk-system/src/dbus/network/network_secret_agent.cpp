@@ -123,12 +123,19 @@ struct NetworkSecretAgent::Impl {
       return;
     }
 
-    SecretRequest request;
-    request.ssid = extractSsid(connection);
-    request.settingName = settingName;
-    kLog.info("GetSecrets prompt ssid=\"{}\" path={}", Private{request.ssid}, std::string(std::move(connectionPath)));
-
-    pending = Prompt{.result = std::move(result), .settingName = settingName};
+    SecretRequest request{
+        .id = ++lastRequest,
+        .name = nm_profile::stringOf(connection, "connection", "id").value_or(std::string{}),
+        .ask = nm_vpn_secrets::askFor(connection, settingName, hints),
+    };
+    // The name stays out of the log: it names the user's employer or provider.
+    kLog.info("asking for {} secret(s) of {} path={}", request.ask.fields.size(), settingName, connectionPath);
+    pending = Prompt{
+        .result = std::move(result),
+        .connectionPath = connectionPath,
+        .settingName = std::move(settingName),
+        .request = std::move(request),
+    };
     pendingDeadline.start(std::chrono::minutes(5), [this] { cancelPending("no answer in 5 minutes"); });
     requestCallback(&pending->request);
   }

@@ -190,6 +190,20 @@
     "stop": "Stop",
     "title": "Alarm"
   },
+  "vpn-prompt": {
+    "code": "Code",
+    "connect": "Connect",
+    "key-password": "Password of the VPN's key",
+    "message": "This VPN needs a password to connect.",
+    "message-again": "That password did not work. Type it again.",
+    "message-code": "The VPN server asks for a code.",
+    "password": "Password",
+    "preshared-key": "Preshared key",
+    "private-key": "Private key",
+    "proxy-password": "Proxy password",
+    "title": "Sign in to {name}",
+    "title-unnamed": "Sign in to VPN"
+  },
   "auth": {
     "askpass": {
       "requested-by": "Requested by {process} (pid {pid})",
