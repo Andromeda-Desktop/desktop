@@ -462,7 +462,7 @@ private:
   void foldedMenu(const Node* anchor); // the parts behind "…"
   void subfolderMenu(const std::filesystem::path& dir, const std::filesystem::path& child, const Node* anchor);
   void syncListHeader(); // the list header columns follow the stage width, as FileListRow does
-  void refreshViewButtons();
+  void refreshViewSwitch();
   void refreshTabs();
   [[nodiscard]] std::string tabTitle(std::size_t index) const;
   void setSearchFocused(bool focused);
@@ -583,7 +583,9 @@ private:
     std::vector<HistoryEntry> back;
     std::vector<HistoryEntry> forward;
     std::vector<std::string> selected;
+    std::uint64_t id = nextTabId(); // the same tab in the strip across changes
   };
+  [[nodiscard]] static std::uint64_t nextTabId();
   struct ClosedTab {
     Tab tab;
     std::size_t index = 0; // its place in the strip

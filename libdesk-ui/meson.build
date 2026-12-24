@@ -406,6 +406,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/files/batch_rename.cpp',
   'src/ui/files/file_columns.cpp',
   'src/ui/files/file_gallery.cpp',
+  'src/ui/files/tab_strip.cpp',
   'src/ui/files/this_pc.cpp',
   'src/ui/files/file_icon.cpp',
   'src/ui/files/type_ahead.cpp',

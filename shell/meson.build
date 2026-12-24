@@ -1565,6 +1565,7 @@ if build_tests
     'vdir_reader',
     'control_motion',
     'scroll_view_motion',
+    'tab_strip',
     'virtual_grid_view_gesture',
     'virtual_list_view',
     'wallpaper_scan_symlink',

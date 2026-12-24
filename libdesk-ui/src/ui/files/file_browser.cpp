@@ -34,6 +34,7 @@
 #include "ui/files/file_gallery.h"
 #include "ui/files/file_icon.h"
 #include "ui/files/path_fold.h"
+#include "ui/files/tab_strip.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "wayland/wayland_seat.h"
@@ -548,8 +549,7 @@ struct FileBrowser::Ui {
   Label* selCount = nullptr;
   Flex* selGrow = nullptr;
   Flex* actions = nullptr;
-  std::array<Button*, 4> viewButtons{};
-  std::array<Box*, 4> viewShadows{};
+  Segmented* views = nullptr;
   std::array<Box*, 4> galleryMarks{}; // the screen outline, then the three filmstrip dashes
   Flex* search = nullptr;
   Flex* tools = nullptr;        // view switch, host circles and sort: hidden in search mode
@@ -569,7 +569,7 @@ struct FileBrowser::Ui {
   std::vector<std::pair<Node*, fs::path>> chevrons;           // after a part in the header; for the geometry log
   Node* renameBox = nullptr;
   Node* columnsNode = nullptr;
-  Flex* tabStrip = nullptr;
+  TabStrip* tabStrip = nullptr;
   std::vector<Node*> tabs; // the strip's tabs in order
   Node* tabLine = nullptr; // where a dragged tab would land
   Flex* chips = nullptr; // search scope + kind chips (FILES-UI-SPEC §15)
@@ -979,64 +979,45 @@ std::unique_ptr<Node> FileBrowser::buildHeaderAccessory(bool keepFirstAction) {
   auto tools = ui::row({.out = &m_ui->tools, .align = FlexAlign::Center, .gap = gap});
   // Mockup .seg: 32 high r16 fill_1, padding 2, gap 2; items 36 x 28 r14; the current one = lens + 0.5 stroke.
   const float itemH = Tokens::componentFilesViewItemHeight * s;
-  auto views = ui::row({.align = FlexAlign::Center, .gap = Tokens::componentFilesViewPadding * s,
-                        .padding = Tokens::componentFilesViewPadding * s, .fill = colorSpecFromRole(ColorRole::Fill1),
-                        .radius = Tokens::sizeControlM * s / 2.0F, .height = Tokens::sizeControlM * s});
-  const std::array<std::pair<const char*, const char*>, 4> items{{{"layout-grid", "Icons (Ctrl+1)"},
-                                                                 {"list", "List (Ctrl+2)"},
-                                                                 {"columns-3", "Columns (Ctrl+3)"},
-                                                                 {"", "Gallery (Ctrl+4)"}}};
   const float itemW = Tokens::componentFilesViewItemWidth * s;
-  for (std::size_t i = 0; i < items.size(); ++i) {
-    // The current item's shadow (mockup .seg span.on: 0 1 2) is a soft box under the button.
-    auto slot = ui::row({.align = FlexAlign::Center, .width = itemW, .height = itemH});
-    auto shadow = ui::box({.out = &m_ui->viewShadows[i], .radius = itemH / 2.0F, .participatesInLayout = false});
-    shadow->setPosition(0.0F, s); // 1 px down
-    shadow->setSize(itemW, itemH);
-    shadow->setShadow(Tokens::spaceP2 * s, s);
-    slot->addChild(std::move(shadow));
-    slot->addChild(ui::button({
-        .out = &m_ui->viewButtons[i],
-        .glyph = *items[i].first != '\0' ? std::optional<std::string>(items[i].first) : std::nullopt,
-        .glyphSize = Tokens::sizeSymbol * s,
-        .controlHeight = itemH,
-        .variant = ButtonVariant::Ghost,
-        .tooltip = std::string(items[i].second),
-        .radius = itemH / 2.0F,
-        .width = itemW,
-        .height = itemH,
-        .onClick = [this, i] { setView(static_cast<View>(i)); },
-    }));
-    if (*items[i].first == '\0') {
-      // Mockup #gal: a screen with a filmstrip under it (no tabler glyph draws it); drawn over the button, centred in
-      // the slot, and presses go to the button below.
-      const float screenW = Tokens::sizeSymbolInline * s * 1.25F;
-      const float screenH = Tokens::spaceP8 * s;
-      const float dashW = Tokens::spaceP2 * s * 1.25F;
-      const float dashH = Tokens::spaceP2 * s * 0.75F;
-      const float dashGap = Tokens::spaceP2 * s * 1.5F;
-      const float x0 = std::round((itemW - screenW) / 2.0F);
-      const float y0 = std::round((itemH - screenH - Tokens::spaceP2 * s - dashH) / 2.0F);
-      const auto place = [&](std::size_t d, float x, float y, float w, float h, float r) {
-        auto box = ui::box({.out = &m_ui->galleryMarks[d], .radius = r, .participatesInLayout = false});
-        box->setHitTestVisible(false);
-        box->setPosition(x, y);
-        box->setSize(w, h);
-        slot->addChild(std::move(box));
-      };
-      place(0, x0, y0, screenW, screenH, Tokens::spaceP2 * s);
-      const float stripW = dashW * 3.0F + dashGap * 2.0F;
-      for (std::size_t d = 1; d < m_ui->galleryMarks.size(); ++d) {
-        place(d, std::round((itemW - stripW) / 2.0F) + static_cast<float>(d - 1) * (dashW + dashGap),
-              y0 + screenH + Tokens::spaceP2 * s, dashW, dashH, 0.0F);
-      }
-    }
-    views->addChild(std::move(slot));
-    Accessible& a = m_ui->viewButtons[i]->accessibleState();
-    a.role = AccessibleRole::Tab;
+  auto views = ui::segmented({
+      .out = &m_ui->views,
+      .options = std::vector<ui::SegmentedOption>{{.glyph = "layout-grid", .tooltip = "Icons (Ctrl+1)"},
+                                                  {.glyph = "list", .tooltip = "List (Ctrl+2)"},
+                                                  {.glyph = "columns-3", .tooltip = "Columns (Ctrl+3)"},
+                                                  {.tooltip = "Gallery (Ctrl+4)"}},
+      .selectedIndex = static_cast<std::size_t>(m_options.view),
+      .fontSize = Tokens::sizeSymbol,
+      .scale = s,
+      .height = Tokens::sizeControlM * s,
+      .onChange = [this](std::size_t i) { setView(static_cast<View>(i)); },
+      .configure = [s](Segmented& control) {
+        control.setGap(Tokens::componentFilesViewPadding * s);
+        control.setSegmentWidth(Tokens::componentFilesViewItemWidth);
+      },
+  });
+  // Mockup #gal: a screen with a filmstrip under it (no tabler glyph draws it), centred in its segment.
+  const float screenW = Tokens::sizeSymbolInline * s * 1.25F;
+  const float screenH = Tokens::spaceP8 * s;
+  const float dashW = Tokens::spaceP2 * s * 1.25F;
+  const float dashH = Tokens::spaceP2 * s * 0.75F;
+  const float dashGap = Tokens::spaceP2 * s * 1.5F;
+  const float x0 = std::round((itemW - screenW) / 2.0F);
+  const float y0 = std::round((itemH - screenH - Tokens::spaceP2 * s - dashH) / 2.0F);
+  const auto place = [&](std::size_t d, float x, float y, float w, float h, float r) {
+    auto box = ui::box({.out = &m_ui->galleryMarks[d], .radius = r});
+    box->setPosition(x, y);
+    box->setSize(w, h);
+    views->addMark(static_cast<std::size_t>(View::Gallery), std::move(box));
+  };
+  place(0, x0, y0, screenW, screenH, Tokens::spaceP2 * s);
+  const float stripW = dashW * 3.0F + dashGap * 2.0F;
+  for (std::size_t d = 1; d < m_ui->galleryMarks.size(); ++d) {
+    place(d, std::round((itemW - stripW) / 2.0F) + static_cast<float>(d - 1) * (dashW + dashGap),
+          y0 + screenH + Tokens::spaceP2 * s, dashW, dashH, 0.0F);
   }
   tools->addChild(std::move(views));
-  refreshViewButtons();
+  refreshViewSwitch();
   row->keepFirstAction = keepFirstAction;
   row->hostBegin = tools->children().size();
   if (m_host.headerButtons) {
@@ -1232,40 +1213,19 @@ void FileBrowser::closeSearch() {
   focusList();
 }
 
-void FileBrowser::refreshViewButtons() {
-  const float s = m_ui->scale;
-  for (std::size_t i = 0; i < m_ui->viewButtons.size(); ++i) {
-    Button* b = m_ui->viewButtons[i];
-    if (b == nullptr) {
-      continue;
-    }
-    const bool on = i == static_cast<std::size_t>(m_options.view);
-    const Button::ButtonStateColors off{.bg = clearColorSpec(), .border = clearColorSpec(),
-                                        .label = colorSpecFromRole(ColorRole::Label2)};
-    const Button::ButtonStateColors lens{.bg = colorSpecFromRole(ColorRole::Lens),
-                                         .border = colorSpecFromRole(ColorRole::LensEdge),
-                                         .label = colorSpecFromRole(ColorRole::Label1)};
-    Button::ButtonStateColors hover = off;
-    hover.label = colorSpecFromRole(ColorRole::Label1);
-    const auto& base = on ? lens : off;
-    b->setCustomPalette(Button::ButtonPalette{.borderWidth = on ? 0.5F * s : 0.0F, .normal = base,
-                                              .hover = on ? lens : hover, .pressed = base, .disabled = base});
-    b->accessibleState().selected = on;
-    if (i == static_cast<std::size_t>(View::Gallery)) {
-      const ColorSpec ink = colorSpecFromRole(on ? ColorRole::Label1 : ColorRole::Label2);
-      for (std::size_t d = 0; d < m_ui->galleryMarks.size(); ++d) {
-        if (Box* mark = m_ui->galleryMarks[d]; mark != nullptr) {
-          if (d == 0) {
-            mark->setFill(clearColorSpec());
-            mark->setBorder(ink, Style::focusRingWidth * s * 0.75F);
-          } else {
-            mark->setFill(ink);
-          }
-        }
-      }
-    }
-    if (Box* shadow = m_ui->viewShadows[i]; shadow != nullptr) {
-      shadow->setFill(on ? colorSpecFromRole(ColorRole::Shadow, isResolvedLightTheme() ? 0.12F : 0.30F) : clearColorSpec());
+void FileBrowser::refreshViewSwitch() {
+  if (m_ui->views == nullptr) {
+    return;
+  }
+  m_ui->views->setSelectedIndex(static_cast<std::size_t>(m_options.view));
+  const ColorSpec ink = colorSpecFromRole(m_options.view == View::Gallery ? ColorRole::Label1 : ColorRole::Label2);
+  for (std::size_t d = 0; d < m_ui->galleryMarks.size(); ++d) {
+    Box* mark = m_ui->galleryMarks[d];
+    if (d == 0) {
+      mark->setFill(clearColorSpec());
+      mark->setBorder(ink, Style::focusRingWidth * m_ui->scale * 0.75F);
+    } else {
+      mark->setFill(ink);
     }
   }
 }
@@ -1565,8 +1525,7 @@ void FileBrowser::releaseSidebar() {
 
 void FileBrowser::releaseChrome() {
   releaseSidebar();
-  m_ui->viewButtons = {};
-  m_ui->viewShadows = {};
+  m_ui->views = nullptr;
   m_ui->galleryMarks = {};
   m_ui->sortButton = nullptr;
   m_ui->search = nullptr;
@@ -1988,10 +1947,16 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
   m_ui->slideShown = 0.0F;
   m_ui->columnsFrom.reset();
   // Mockup .tabs: 40 high, padding 4 8, gap 4; shown with 2 or more tabs.
-  content->addChild(ui::row({.out = &m_ui->tabStrip, .align = FlexAlign::Center, .gap = Tokens::spaceP4 * s,
-                             .padding = Tokens::spaceP4 * s, .minHeight = Tokens::spaceP40 * s,
-                             .maxHeight = Tokens::spaceP40 * s, .visible = false}));
-  m_ui->tabStrip->setPadding(Tokens::spaceP4 * s, Tokens::spaceP8 * s);
+  auto tabStrip = std::make_unique<TabStrip>();
+  tabStrip->setDirection(FlexDirection::Horizontal);
+  tabStrip->setAlign(FlexAlign::Center);
+  tabStrip->setGap(Tokens::spaceP4 * s);
+  tabStrip->setPadding(Tokens::spaceP4 * s, Tokens::spaceP8 * s);
+  tabStrip->setMinHeight(Tokens::spaceP40 * s);
+  tabStrip->setMaxHeight(Tokens::spaceP40 * s);
+  tabStrip->setVisible(false);
+  m_ui->tabStrip = tabStrip.get();
+  content->addChild(std::move(tabStrip));
   // Mockup .findbar: 12 under the search field, 8 above the table header, gap 16; shown while the field has focus or
   // text. The header centres the field, so part of the 12 is already below it.
   const float underField = (Tokens::componentWindowHeader - Tokens::sizeControlM) / 2.0F;
@@ -2596,7 +2561,12 @@ FileBrowser::HistoryEntry FileBrowser::current() const { return {.path = m_locat
 
 FileBrowser::Tab FileBrowser::tabNow() const {
   return Tab{.entry = current(), .back = m_back, .forward = m_forward,
-             .selected = std::vector<std::string>(m_selected.begin(), m_selected.end())};
+             .selected = std::vector<std::string>(m_selected.begin(), m_selected.end()), .id = m_tabs[m_tab].id};
+}
+
+std::uint64_t FileBrowser::nextTabId() {
+  static std::uint64_t last = 0;
+  return ++last;
 }
 
 void FileBrowser::showTab(Tab tab) {
@@ -2745,7 +2715,7 @@ void FileBrowser::closeOtherTabs(std::size_t index) {
       rememberClosed(std::move(m_tabs[i]), i);
     }
   }
-  m_tabs.assign(1, Tab{});
+  m_tabs.assign(1, Tab{.id = m_tabs[m_tab].id});
   m_tab = 0;
   kLog.debug("tab close, now 1 of 1");
   tabsChanged();
@@ -2851,7 +2821,7 @@ std::string FileBrowser::tabTitle(std::size_t index) const {
 }
 
 void FileBrowser::refreshTabs() {
-  Flex* strip = m_ui->tabStrip;
+  TabStrip* strip = m_ui->tabStrip;
   if (strip == nullptr) {
     return;
   }
@@ -2861,14 +2831,13 @@ void FileBrowser::refreshTabs() {
   }
   m_ui->tabs.clear();
   m_ui->tabLine = nullptr;
-  while (!strip->children().empty()) {
-    (void)strip->removeChild(strip->children().back().get());
-  }
+  strip->begin(s);
   // The Gallery is full-bleed: there the strip shows only when there is a choice.
   const bool shown = m_tabs.size() >= 2 || (m_tabsAlways && m_options.view != View::Gallery);
   strip->setVisible(shown);
   strip->setParticipatesInLayout(shown);
   if (!shown) {
+    strip->forget();
     if (m_host.invalidate) {
       m_host.invalidate();
     }
@@ -2883,14 +2852,10 @@ void FileBrowser::refreshTabs() {
     tab->setGap(Tokens::spaceP8 * s);
     tab->setPadding(0.0F, Tokens::spaceP8 * s);
     tab->setRadius(Style::scaledRadius(Tokens::radiusR8, s));
-    tab->setFill(colorSpecFromRole(on ? ColorRole::Lens : ColorRole::Fill1));
-    if (on) {
-      tab->setBorder(colorSpecFromRole(ColorRole::LensEdge), 0.5F * s);
-    }
+    tab->setFill(on ? clearColorSpec() : colorSpecFromRole(ColorRole::Fill1));
     tab->setMinHeight(Tokens::sizeControlM * s);
     tab->setMaxHeight(Tokens::sizeControlM * s);
     tab->setFlexGrow(1.0F);
-    tab->setClipChildren(true);
     const ColorSpec ink = colorSpecFromRole(on ? ColorRole::Label1 : ColorRole::Label2);
     tab->addChild(ui::glyph({.glyph = std::string("folder"), .glyphSize = Tokens::sizeSymbolInline * s, .color = ink}));
     tab->addChild(ui::label({.text = tabTitle(i), .fontSize = Style::fontSizeCaption * s, .fontWeight = FontWeight::Medium,
@@ -2963,7 +2928,7 @@ void FileBrowser::refreshTabs() {
     tab->addChild(std::move(areaOwned));
     m_ui->tabs.push_back(tab.get());
     if (m_tabs.size() < 2) { // closing the last tab closes the window, which has its own button
-      strip->addChild(std::move(tab));
+      strip->addTab(m_tabs[i].id, std::move(tab), on);
       break;
     }
     Button* close = nullptr;
@@ -2986,7 +2951,7 @@ void FileBrowser::refreshTabs() {
             },
     }));
     close->setZIndex(1); // above the tab's input area
-    strip->addChild(std::move(tab));
+    strip->addTab(m_tabs[i].id, std::move(tab), on);
   }
   strip->addChild(ui::button({
       .glyph = std::string("plus"),
@@ -3007,6 +2972,7 @@ void FileBrowser::refreshTabs() {
                            .radius = Style::focusRingWidth * s / 2.0F, .width = Style::focusRingWidth * s,
                            .height = Tokens::sizeControlM * s, .visible = false, .participatesInLayout = false}));
   m_ui->tabLine = line;
+  strip->built();
   if (m_host.invalidate) {
     m_host.invalidate();
   }
@@ -3950,7 +3916,7 @@ void FileBrowser::refreshChrome() {
   syncGallery();
   Ui& ui = *m_ui;
   const float s = ui.scale;
-  refreshViewButtons();
+  refreshViewSwitch();
   const bool selecting = !m_selected.empty();
   updateStatDemand(selecting);
   if (ui.zoom != nullptr) {
@@ -5922,20 +5888,24 @@ void FileBrowser::logGeometry() {
       }
     }
   }
-  if (const Flex* strip = m_ui->tabStrip; strip != nullptr && strip->visible()) {
-    std::size_t t = 0;
-    for (const auto& child : strip->children()) {
-      if (dynamic_cast<const SidebarRow*>(child.get()) != nullptr) {
-        const auto [x, y] = centre(child.get());
-        out += std::format("tab {} {} {} {}\n", t, tabTitle(t), x, y);
-        for (const auto& part : child->children()) {
-          if (dynamic_cast<const Button*>(part.get()) != nullptr) {
-            const auto [cx, cy] = centre(part.get());
-            out += std::format("tab-close {} {} {}\n", t, cx, cy);
-          }
+  if (const TabStrip* strip = m_ui->tabStrip; strip != nullptr && strip->visible()) {
+    for (std::size_t t = 0; t < m_ui->tabs.size(); ++t) {
+      const Node* tab = m_ui->tabs[t];
+      const auto [left, right] = strip->restOf(tab); // a tab that still travels is logged where it ends up
+      const auto [x, y] = centre(tab);
+      out += std::format("tab {} {} {} {}\n", t, tabTitle(t),
+                         x + static_cast<int>((left + right) / 2.0F - tab->x() - tab->width() / 2.0F), y);
+      for (const auto& part : tab->children()) {
+        if (dynamic_cast<const Button*>(part.get()) != nullptr) {
+          const auto [cx, cy] = centre(part.get());
+          // A tab narrower than its content cuts the button off: its place comes from the end of the tab.
+          const float rest = right - Tokens::spaceP8 * m_ui->scale - part->width();
+          out += std::format("tab-close {} {} {}\n", t, cx + static_cast<int>(rest - tab->x() - part->x()), cy);
         }
-        ++t;
-      } else if (dynamic_cast<const Button*>(child.get()) != nullptr) {
+      }
+    }
+    for (const auto& child : strip->children()) {
+      if (dynamic_cast<const Button*>(child.get()) != nullptr) {
         const auto [x, y] = centre(child.get());
         out += std::format("tab-add {} {}\n", x, y);
       }
