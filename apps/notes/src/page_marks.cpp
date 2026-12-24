@@ -390,11 +390,18 @@ namespace notes::marks {
     const auto byte = [](std::size_t at) { return static_cast<std::uint32_t>(at); };
     for (std::size_t i = 0; i < lines.size(); ++i) {
       const Line& line = lines[i];
-      if (line.first == line.next) {
-        continue;
-      }
       const Line* before = i > 0 ? &lines[i - 1] : nullptr;
       const Line* after = i + 1 < lines.size() ? &lines[i + 1] : nullptr;
+      if (line.first == line.next) {
+        // The empty last line stands where its text will: as far below a heading as a paragraph.
+        if (before != nullptr && !before->blank && before->kind == LineKind::Heading) {
+          TextSpan gap;
+          gap.first = gap.last = byte(line.first);
+          gap.above = title(*before) ? look.afterTitle : look.afterSection;
+          out.push_back(gap);
+        }
+        continue;
+      }
       TextSpan type;
       if (line.kind == LineKind::Heading) {
         type = title(line) ? look.title : look.section;

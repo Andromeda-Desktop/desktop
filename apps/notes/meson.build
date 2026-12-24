@@ -17,6 +17,8 @@ _page = static_library('notes_page', 'src/page.cpp', 'src/page_files.cpp', 'src/
 
 test('page_marks', executable('page_marks_test', 'tests/page_marks_test.cpp', link_with: _page, dependencies: _desk_app,
   include_directories: include_directories('src'), cpp_args: _warnings), timeout: 120)
+test('page_share', executable('page_share_test', 'tests/page_share_test.cpp', link_with: _page, dependencies: _desk_app,
+  include_directories: include_directories('src'), cpp_args: _warnings), timeout: 300)
 
 # The notes storage tests of the shell, built here so that the shell need not be.
 foreach name : ['notes_model', 'notes_store']

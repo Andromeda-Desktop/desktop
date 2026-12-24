@@ -368,6 +368,42 @@ namespace {
     check(last && last->y > 250.0F, "text pulled past the end of the document returns to it");
   }
 
+  void followsAnotherField() {
+    std::string text;
+    for (int i = 0; i < 4000; ++i) text += "line " + std::to_string(i) + "\n";
+    ScrollBench reader(text, {Snapshot(text).lineStart(2000), Snapshot(text).lineStart(2000)});
+    DocumentInput writer(reader.doc, {0, 0});
+    reader.input.follow();
+    auto at = reader.input.selection().caret;
+    const auto y = [&] {
+      reader.input.layout(reader.renderer);
+      const auto stop = reader.input.visibleAt(at);
+      check(stop.has_value(), "the text a follower shows stays loaded");
+      return stop->y;
+    };
+    const float before = y();
+    const auto type = [&](const std::string& added) {
+      writer.textInputApplyEdit({.commitText = added, .hasCommitText = true});
+      at += added.size();
+      check(reader.input.current() && reader.input.selection() == Selection{at, at}, "a follower's caret moves with its text");
+      check(std::abs(y() - before) < 0.5F, "what a follower shows stays where it is");
+    };
+    type("new\nlines\nabove\n");
+    // Inside the follower's page, above what it shows.
+    const auto inside = reader.doc->text().lineStart(reader.doc->text().lineAt(at) - 30);
+    writer.reveal({inside, inside});
+    type("x\ny\n");
+    type(std::string(100000, 'p') + "\n");
+    check(reader.input.value().size() <= 16384, "a follower's page stays a page");
+
+    reader.input.textInputApplyEdit({.preeditText = "ni", .preeditCursorBegin = 2, .preeditCursorEnd = 2, .hasPreedit = true});
+    writer.textInputApplyEdit({.commitText = "more\n", .hasCommitText = true});
+    at += 5;
+    check(reader.input.composing() && reader.input.selection() == Selection{at, at}, "a follower keeps composing");
+    reader.input.textInputApplyEdit({.commitText = "!", .hasCommitText = true, .hasPreedit = true});
+    check(reader.doc->text().read(at, 7) == "!line 2", "and commits at its text");
+  }
+
   void large() {
     const std::string body(1000000, 'm');
     auto doc = std::make_shared<Document>(body);
@@ -436,4 +472,5 @@ int main() {
   typingInput();
   editFilter();
   scrolling();
+  followsAnotherField();
 }

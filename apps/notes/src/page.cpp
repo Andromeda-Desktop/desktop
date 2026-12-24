@@ -88,6 +88,7 @@ namespace notes {
     }
 
     constexpr const char* kFull = "notes.page.full";
+    constexpr const char* kFullFiles = "notes.page.full-files";
     constexpr const char* kNotCopied = "notes.page.copy-failed";
 
   } // namespace
@@ -109,23 +110,72 @@ namespace notes {
     std::size_t room = 0;
   };
 
+  struct PageState;
+
+  // The note on a page: every page that share()s it holds this one.
+  struct Note {
+    std::shared_ptr<desk::text::Document> document = std::make_shared<desk::text::Document>();
+    std::filesystem::path folder;
+    std::uint64_t id = 0;
+    bool editable = false;
+    std::size_t room = desk::notes::kMaxEditableBytes;
+    // The bytes show() gave when they are no UTF-8 text: the document holds a readable copy, read-only.
+    std::optional<std::string> raw;
+    std::vector<PageState*> pages; // that show it, of Page objects that are alive
+
+    // `body` as the note's text, in a new document with its own undo history.
+    void fill(std::string body, bool canEdit) {
+      raw.reset();
+      if (!g_utf8_validate(body.data(), static_cast<gssize>(body.size()), nullptr)) {
+        char* readable = g_utf8_make_valid(body.data(), static_cast<gssize>(body.size()));
+        raw = std::exchange(body, std::string(readable));
+        g_free(readable);
+        canEdit = false;
+      }
+      document = std::make_shared<desk::text::Document>(std::move(body));
+      editable = canEdit;
+    }
+  };
+
   struct PageState : std::enable_shared_from_this<PageState> {
     PageEvents events;
     std::filesystem::path root; // the Notes folder
-    std::shared_ptr<desk::text::Document> document = std::make_shared<desk::text::Document>();
-    std::filesystem::path folder;
-    std::uint64_t note = 0;
-    bool editable = false;
+    std::shared_ptr<Note> note;
     float scale = 1.0F;
-    std::size_t room = desk::notes::kMaxEditableBytes;
     // Where the last view stood, for the next one.
     desk::text::Selection selection;
     std::optional<desk::text::Viewport> viewport;
     bool focusWanted = false;
     PageView* view = nullptr;
-    // The bytes show() gave when they are no UTF-8 text: the document holds a readable copy, read-only.
-    std::optional<std::string> raw;
     const char* notice = nullptr; // the quiet line's words, until the next edit
+    Signal<>::ScopedConnection edits;
+
+    ~PageState() { leave(); }
+
+    void leave() {
+      if (note) {
+        std::erase(note->pages, this);
+      }
+    }
+
+    // This page shows `next`, from its start.
+    void open(std::shared_ptr<Note> next);
+    // The text changed, by this page or another.
+    void changed();
+
+    // The page a late file goes through: the one it was taken for while that shows the note, else another that does.
+    static std::shared_ptr<PageState>
+    holder(const std::weak_ptr<PageState>& asked, const std::weak_ptr<Note>& shown, std::uint64_t id) {
+      std::shared_ptr<PageState> page = asked.lock();
+      const bool alive = page && std::ranges::contains(page->note->pages, page.get());
+      if (alive && page->note->id == id) {
+        return page;
+      }
+      if (const auto kept = shown.lock(); kept && !kept->pages.empty()) {
+        return kept->pages.front()->shared_from_this();
+      }
+      return alive ? page : nullptr;
+    }
 
     // The file a relative or absolute target names, when it lies below the Notes folder.
     [[nodiscard]] std::optional<std::filesystem::path> fileOf(std::string_view target) const {
@@ -133,7 +183,7 @@ namespace notes {
       if (!path) {
         return std::nullopt;
       }
-      std::filesystem::path file = normal(folder / *path);
+      std::filesystem::path file = normal(note->folder / *path);
       const std::filesystem::path below = file.lexically_relative(root);
       if (below.empty() || below == "." || *below.begin() == "..") {
         return std::nullopt;
@@ -143,7 +193,7 @@ namespace notes {
 
     // The bytes of line `line` without its ending.
     [[nodiscard]] std::string lineText(std::size_t line) const {
-      const desk::text::Snapshot& text = document->text();
+      const desk::text::Snapshot& text = note->document->text();
       const std::size_t start = text.lineStart(line);
       const std::size_t next = line + 1 < text.lines() ? text.lineStart(line + 1) : text.size();
       std::string out = text.read(start, next - start);
@@ -155,7 +205,7 @@ namespace notes {
 
     // A file named inside a code block would be no link: a place in one moves to where the block ends, and after it.
     void leaveCode(Place& place) const {
-      const desk::text::Snapshot& text = document->text();
+      const desk::text::Snapshot& text = note->document->text();
       const std::string fence(marks::fenceAfter(text.read(0, text.lineStart(place.line)), {}));
       std::string open(marks::fenceAfter(lineText(place.line), fence));
       place.code = !fence.empty() || !open.empty();
@@ -168,24 +218,37 @@ namespace notes {
       }
     }
 
-    [[nodiscard]] Files filesFor(std::size_t byte) {
-      const desk::text::Snapshot& text = document->text();
+    [[nodiscard]] Place placeAt(std::size_t byte) const {
+      const desk::text::Snapshot& text = note->document->text();
       Place place;
-      place.note = note;
-      place.folder = folder;
+      place.note = note->id;
+      place.folder = note->folder;
       place.size = text.size();
-      place.room = room;
+      place.room = note->room;
       place.line = text.lineAt(std::min(byte, text.size()));
       place.column = byte - text.lineStart(place.line);
       leaveCode(place);
       place.content = lineText(place.line);
       place.column = std::min(place.column, place.content.size());
       place.end = place.content.empty() && place.line + 1 == text.lines();
-      return [state = weak_from_this(), place](std::vector<desk::notes::Attachment> files) {
-        if (const auto alive = state.lock()) {
-          alive->add(place, std::move(files));
+      return place;
+    }
+
+    [[nodiscard]] Files filesFor(std::size_t byte) {
+      return [state = weak_from_this(), shown = std::weak_ptr<Note>(note),
+              place = placeAt(byte)](std::vector<desk::notes::Attachment> files) {
+        if (const auto page = holder(state, shown, place.note)) {
+          page->add(place, shown, std::move(files));
         }
       };
+    }
+
+    // Where the link of a file dropped at `byte` would go.
+    [[nodiscard]] std::size_t landing(std::size_t byte) const {
+      const Place place = placeAt(byte);
+      const std::vector<marks::Attached> file{{.name = "f", .target = "f", .picture = false}};
+      const std::size_t column = placed(place, place.content, file).column;
+      return note->document->text().lineStart(place.line) + std::min(column, place.content.size());
     }
 
     // What the files make of the place's line, read as `content`.
@@ -218,23 +281,23 @@ namespace notes {
       }
       // A line break may follow a last picture.
       added += 2;
-      const bool shown = note == place.note && editable;
-      const std::size_t size = shown ? document->text().size() : place.size;
-      return size + added <= (shown ? room : place.room);
+      const bool shown = note->id == place.note && note->editable;
+      const std::size_t size = shown ? note->document->text().size() : place.size;
+      return size + added <= (shown ? note->room : place.room);
     }
 
-    void add(const Place& place, std::vector<desk::notes::Attachment> files) {
+    void add(const Place& place, const std::weak_ptr<Note>& shown, std::vector<desk::notes::Attachment> files) {
       if (files.empty() || !events.copy) {
         return;
       }
       // Nothing is copied that the note could not name afterwards.
       if (!fits(place, files)) {
-        say(kFull);
+        say(kFullFiles);
         return;
       }
-      events.copy(std::move(files), [state = weak_from_this(), place](const Copied& copied) {
-        if (const auto alive = state.lock()) {
-          alive->arrived(place, copied);
+      events.copy(std::move(files), [state = weak_from_this(), shown, place](const Copied& copied) {
+        if (const auto page = holder(state, shown, place.note)) {
+          page->arrived(place, copied);
         }
       });
     }
@@ -316,8 +379,7 @@ namespace notes {
       if (m_field != nullptr) {
         m_state->focusWanted = m_state->focusWanted || m_field->inputArea()->focused();
         (void)removeChild(m_field);
-        m_field = nullptr;
-      }
+        m_field = nullptr;      }
       if (m_tools != nullptr) {
         (void)removeChild(m_tools);
         m_tools = nullptr;
@@ -337,8 +399,9 @@ namespace notes {
       m_padding = -1.0F; // the new field has none yet
 
       const float s = m_state->scale;
-      auto field = std::make_unique<DocumentInput>(m_state->document, m_state->selection, !m_state->editable);
+      auto field = std::make_unique<DocumentInput>(m_state->note->document, m_state->selection, !m_state->note->editable);
       m_field = field.get();
+      m_field->follow();
       m_field->setFontSize(Tokens::typeReading.size * s);
       m_field->setSpans([this](std::string_view page, std::size_t first) { return spansFor(page, first); });
       setRoom();
@@ -376,7 +439,7 @@ namespace notes {
       addChild(std::move(field));
       // Again, now that the marks are known: the caret leaves a concealed one.
       m_field->reveal(m_state->selection, m_state->viewport);
-      if (m_state->editable) {
+      if (m_state->note->editable) {
         buildTools();
       }
       if (m_state->notice != nullptr) {
@@ -392,7 +455,7 @@ namespace notes {
 
     [[nodiscard]] DocumentInput& field() { return *m_field; }
 
-    void setRoom() { m_field->setByteLimit(m_state->room, [this] { showNotice(kFull); }); }
+    void setRoom() { m_field->setByteLimit(m_state->note->room, [this] { showNotice(kFull); }); }
 
     // Whether the times were read on an earlier day.
     [[nodiscard]] bool stale() const { return m_today != today(); }
@@ -453,6 +516,12 @@ namespace notes {
       return base + best;
     }
 
+    void dragAt(float sceneX, float sceneY) {
+      m_field->setDropCaret(
+          takes(sceneX, sceneY) ? std::optional(m_state->landing(byteAt(sceneX, sceneY))) : std::nullopt
+      );
+    }
+
     // Only where the page is what the scene shows: nothing of the window lies over it there.
     [[nodiscard]] bool takes(float sceneX, float sceneY) {
       Node* root = this;
@@ -463,7 +532,7 @@ namespace notes {
       while (hit != nullptr && hit != this) {
         hit = hit->parent();
       }
-      return m_state->editable && hit == this;
+      return m_state->note->editable && hit == this;
     }
 
   private:
@@ -472,7 +541,7 @@ namespace notes {
       const bool ctrl = (modifiers & KeyMod::Ctrl) != 0;
       const bool chord = (ctrl && (symbol == 'v' || symbol == 'V'))
           || (!ctrl && (modifiers & KeyMod::Shift) != 0 && KeySymbol::isInsert(symbol));
-      if (!chord || !m_state->editable || m_field->composing() || !m_state->events.pastePicture) {
+      if (!chord || !m_state->note->editable || m_field->composing() || !m_state->events.pastePicture) {
         return;
       }
       if (auto* clipboard = Input::textClipboard(); clipboard != nullptr && clipboard->clipboardText()) {
@@ -625,11 +694,11 @@ namespace notes {
     }
 
     std::shared_ptr<const TextSpans> spansFor(std::string_view page, std::size_t first) {
-      const auto revision = m_state->document->revision();
+      const auto revision = m_state->note->document->revision();
       if (m_spans && first == m_spanFirst && revision == m_spanRevision && page == m_spanText) {
         return m_spans;
       }
-      const desk::text::Snapshot& text = m_state->document->text();
+      const desk::text::Snapshot& text = m_state->note->document->text();
       const std::size_t start = text.lineStart(text.lineAt(first));
       std::string_view fence = marks::fenceAfter(text.read(0, start), {});
       fence = marks::fenceAfter(text.read(start, first - start), fence);
@@ -641,7 +710,7 @@ namespace notes {
       });
       TextSpans spans = marks::spans(m_lines, look());
       // An empty note stands ready for its title.
-      if (text.size() == 0 && m_state->editable) {
+      if (text.size() == 0 && m_state->note->editable) {
         spans.front() = typeSpan(Tokens::typeLarge, m_state->scale);
         spans.front().last = std::numeric_limits<std::uint32_t>::max();
       }
@@ -652,7 +721,7 @@ namespace notes {
     // The path a target of the loaded page names.
     [[nodiscard]] std::string picturePath(const marks::Range& target) const {
       const std::string_view written = std::string_view(m_spanText).substr(target.begin, target.end - target.begin);
-      return (m_state->folder / desk::notes::targetPath(written).value_or("")).string();
+      return (m_state->note->folder / desk::notes::targetPath(written).value_or("")).string();
     }
 
     // The room each of `count` pictures of a line has.
@@ -702,7 +771,7 @@ namespace notes {
     }
 
     std::optional<DocumentInput::Replacement> filter(const DocumentInput::EditKey& key, desk::text::Selection view) {
-      if (!m_state->editable) {
+      if (!m_state->note->editable) {
         return std::nullopt;
       }
       const std::size_t base = m_field->firstByte();
@@ -740,7 +809,7 @@ namespace notes {
 
     // An edit by a tool or a click; `make` sees the loaded page and the selection cut to it.
     template <typename Make> void act(Make make) {
-      if (!m_state->editable || m_field->composing()) {
+      if (!m_state->note->editable || m_field->composing()) {
         return;
       }
       const std::size_t base = m_field->firstByte();
@@ -1009,7 +1078,7 @@ namespace notes {
             Check& mark = check(checks++);
             mark.line = i;
             mark.area->setVisible(true);
-            mark.area->setEnabled(m_state->editable);
+            mark.area->setEnabled(m_state->note->editable);
             mark.area->setPosition(at->x + nest, centred(*at, size));
             mark.area->setFrameSize(size, size);
             mark.ring->setFrameSize(size, size);
@@ -1047,7 +1116,7 @@ namespace notes {
             mark.line = i;
             mark.key = line.key;
             mark.area->setVisible(true);
-            mark.area->setEnabled(m_state->editable);
+            mark.area->setEnabled(m_state->note->editable);
             mark.area->setPosition(textX - hit, at->y);
             mark.area->setFrameSize(hit, at->height);
             mark.bar->setPosition(hit - Tokens::componentNoteMarkMargin * s, std::round((at->height - barHeight) * 0.5F));
@@ -1055,7 +1124,7 @@ namespace notes {
             mark.bar->setRadius(Style::pillRadius(barWidth, barHeight));
             const auto last = rects(line.first, line.next).back();
             mark.row->setVisible(true);
-            mark.row->setEnabled(m_state->editable);
+            mark.row->setEnabled(m_state->note->editable);
             mark.row->setPosition(textX - hit, at->y);
             mark.row->setFrameSize(hit + m_column, last.y + last.height - at->y);
             // The words and a time after them: the tip stands to their right.
@@ -1067,7 +1136,7 @@ namespace notes {
             mark.words->setPosition(at->x - (textX - hit), 0.0F);
             mark.words->setFrameSize(right - at->x + Tokens::spaceP24 * s, at->height);
             const std::string tip =
-                line.key || !m_state->editable ? std::string() : i18n::tr("notes.page.make-key");
+                line.key || !m_state->note->editable ? std::string() : i18n::tr("notes.page.make-key");
             mark.area->setTooltip(tip);
             mark.row->setTooltip(tip);
             paint(mark);
@@ -1213,7 +1282,7 @@ namespace notes {
       const std::size_t base = m_field->firstByte();
       const std::size_t end = base + m_field->value().size();
       std::optional<TextCursorStop> stop;
-      if (m_state->editable && !m_field->composing() && end == m_state->document->text().size() && !m_lines.empty()
+      if (m_state->note->editable && !m_field->composing() && end == m_state->note->document->text().size() && !m_lines.empty()
           && m_lines.back().first == m_lines.back().next) {
         stop = m_field->visibleAt(end);
       }
@@ -1227,7 +1296,7 @@ namespace notes {
         m_hint = decoration(std::make_unique<Label>());
         m_hint->setColor(colorSpecFromRole(ColorRole::Label3));
       }
-      const bool blank = m_state->document->text().size() == 0;
+      const bool blank = m_state->note->document->text().size() == 0;
       const Tokens::Type& type = blank ? Tokens::typeLarge : Tokens::typeReading;
       (void)m_hint->setText(i18n::tr(blank ? "notes.page.title-placeholder" : "notes.page.placeholder"));
       m_hint->setFontWeight(static_cast<FontWeight>(type.weight));
@@ -1276,12 +1345,38 @@ namespace notes {
     }
   }
 
+  void PageState::open(std::shared_ptr<Note> next) {
+    leave();
+    note = std::move(next);
+    note->pages.push_back(this);
+    edits = note->document->observe([this] { changed(); });
+    selection = {};
+    viewport.reset();
+    notice = nullptr;
+    if (view != nullptr) {
+      view->reload();
+    }
+  }
+
+  void PageState::changed() {
+    if (view != nullptr) {
+      view->showNotice(nullptr); // the field moves with the text by itself
+      return;
+    }
+    notice = nullptr;
+    const desk::text::Document& document = *note->document;
+    selection = document.rebase(selection);
+    if (viewport) {
+      viewport->first = document.rebase({viewport->first, viewport->first}).caret;
+    }
+  }
+
   void PageState::arrived(const Place& place, const Copied& copied) {
     if (!copied) {
       say(kNotCopied);
       return;
     }
-    if (note == place.note && editable) {
+    if (note->id == place.note && note->editable) {
       insert(place, *copied);
     } else if (events.change) {
       events.change(place.note, [place, files = *copied, root = root](const std::filesystem::path& now) {
@@ -1291,6 +1386,7 @@ namespace notes {
   }
 
   void PageState::insert(const Place& place, const std::vector<std::filesystem::path>& files) {
+    const std::shared_ptr<desk::text::Document> document = note->document;
     const desk::text::Snapshot& text = document->text();
     // The line it was, wherever it stands now; else the one at its place.
     std::size_t line = std::min(place.line, text.lines() - 1);
@@ -1324,7 +1420,7 @@ namespace notes {
     const std::string content = lineText(line);
     const std::size_t start = text.lineStart(line);
     const std::size_t end = start + content.size();
-    const std::vector<marks::Attached> added = named(files, root, folder);
+    const std::vector<marks::Attached> added = named(files, root, note->folder);
     const marks::Dropped dropped = placed(now, content, added);
     const std::string_view eol = text.read(0, text.lines() > 1 ? text.lineStart(1) : 0).ends_with("\r\n") ? "\r\n" : "\n";
 
@@ -1339,8 +1435,8 @@ namespace notes {
       insertion += eol;
     }
     const std::size_t from = start + dropped.column;
-    if (text.size() - (end - from) + insertion.size() > room) {
-      say(kFull);
+    if (text.size() - (end - from) + insertion.size() > note->room) {
+      say(kFullFiles);
       return;
     }
 
@@ -1379,11 +1475,16 @@ namespace notes {
 
   Page::Page(std::filesystem::path notesFolder, PageEvents events) : m_state(std::make_shared<PageState>()) {
     m_state->root = normal(notesFolder);
-    m_state->folder = m_state->root;
     m_state->events = std::move(events);
+    auto note = std::make_shared<Note>();
+    note->folder = m_state->root;
+    m_state->open(std::move(note));
   }
 
-  Page::~Page() { m_state->events = {}; }
+  Page::~Page() {
+    m_state->events = {};
+    m_state->leave();
+  }
 
   std::unique_ptr<Node> Page::build(float width, float height) {
     // The last build's view may still be alive: it hands over where it stands.
@@ -1420,31 +1521,34 @@ namespace notes {
   }
 
   void Page::show(std::string body, std::filesystem::path folder, bool editable, std::uint64_t note) {
-    m_state->raw.reset();
-    m_state->notice = nullptr;
-    if (!g_utf8_validate(body.data(), static_cast<gssize>(body.size()), nullptr)) {
-      char* readable = g_utf8_make_valid(body.data(), static_cast<gssize>(body.size()));
-      m_state->raw = std::exchange(body, std::string(readable));
-      g_free(readable);
-      editable = false;
-    }
-    m_state->document = std::make_shared<desk::text::Document>(std::move(body));
-    m_state->folder = normal(folder);
-    m_state->note = note;
-    m_state->editable = editable;
-    m_state->selection = {};
-    m_state->viewport.reset();
-    if (m_state->view != nullptr) {
-      m_state->view->reload();
+    auto next = std::make_shared<Note>();
+    next->room = m_state->note->room;
+    next->folder = normal(folder);
+    next->id = note;
+    next->fill(std::move(body), editable);
+    m_state->open(std::move(next));
+  }
+
+  void Page::share(const Page& other) {
+    if (m_state->note != other.m_state->note) {
+      m_state->open(other.m_state->note);
     }
   }
 
   void Page::adopt(std::string body) {
-    if (m_state->raw || !g_utf8_validate(body.data(), static_cast<gssize>(body.size()), nullptr)) {
-      show(std::move(body), m_state->folder, m_state->editable, m_state->note);
+    Note& note = *m_state->note;
+    if (note.raw || !g_utf8_validate(body.data(), static_cast<gssize>(body.size()), nullptr)) {
+      if (note.raw == body) {
+        return;
+      }
+      // Nothing to merge into: every page of the note starts again with it.
+      note.fill(std::move(body), note.editable);
+      for (PageState* page : std::vector(note.pages)) {
+        page->open(m_state->note);
+      }
       return;
     }
-    desk::text::Document& document = *m_state->document;
+    desk::text::Document& document = *note.document;
     const std::string old = document.text().read();
     if (body == old) {
       return;
@@ -1465,34 +1569,26 @@ namespace notes {
       --tail;
     }
 
-    PageView* view = m_state->view;
-    const auto selection = view != nullptr ? view->field().selection() : m_state->selection;
-    std::optional<desk::text::Viewport> viewport = view != nullptr ? view->field().viewport() : m_state->viewport;
-    auto before = selection;
-    if (!document.replace({first, old.size() - tail}, std::string_view(body).substr(first, body.size() - first - tail), before)) {
-      return;
-    }
-    m_state->selection = document.rebase(selection);
-    if (viewport) {
-      viewport->first = document.rebase({viewport->first, viewport->first}).caret;
-    }
-    m_state->viewport = viewport;
-    if (view != nullptr) {
-      view->field().reveal(m_state->selection, viewport);
-    }
+    // Every page of the note moves with the change by itself.
+    desk::text::Selection before = m_state->view != nullptr ? m_state->view->field().selection() : m_state->selection;
+    (void)document.replace({first, old.size() - tail}, std::string_view(body).substr(first, body.size() - first - tail), before);
   }
 
   void Page::moved(std::filesystem::path folder) {
-    m_state->folder = normal(folder);
-    if (m_state->view != nullptr) {
-      m_state->view->reread();
+    m_state->note->folder = normal(folder);
+    for (const PageState* page : m_state->note->pages) {
+      if (page->view != nullptr) {
+        page->view->reread();
+      }
     }
   }
 
   void Page::setRoom(std::size_t bytes) {
-    m_state->room = bytes;
-    if (m_state->view != nullptr) {
-      m_state->view->setRoom();
+    m_state->note->room = bytes;
+    for (const PageState* page : m_state->note->pages) {
+      if (page->view != nullptr) {
+        page->view->setRoom();
+      }
     }
   }
 
@@ -1513,7 +1609,22 @@ namespace notes {
     return m_state->filesFor(m_state->view->byteAt(sceneX, sceneY));
   }
 
-  std::string Page::body() const { return m_state->raw ? *m_state->raw : m_state->document->text().read(); }
+  void Page::dragAt(float sceneX, float sceneY) {
+    if (PageView* view = m_state->view) {
+      view->dragAt(sceneX, sceneY);
+    }
+  }
+
+  void Page::dragEnded() {
+    if (PageView* view = m_state->view) {
+      view->field().setDropCaret(std::nullopt);
+    }
+  }
+
+  std::string Page::body() const {
+    const Note& note = *m_state->note;
+    return note.raw ? *note.raw : note.document->text().read();
+  }
 
   void Page::focus() {
     if (m_state->view != nullptr) {

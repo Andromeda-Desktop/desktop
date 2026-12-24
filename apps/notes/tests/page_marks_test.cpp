@@ -122,6 +122,10 @@ namespace {
     for (std::size_t i = 1; i < all.size(); ++i) {
       const TextSpan& span = all[i];
       check(span.first >= all[i - 1].first || i == 1, "spans out of order");
+      if (span.first == span.last) {
+        check(span.first == page.size() && page.ends_with('\n') && span.above > 0.0F && i + 1 == all.size(), "span of nothing");
+        continue;
+      }
       check(span.first < span.last && span.last <= page.size(), "span outside the text");
       check((static_cast<unsigned char>(page[span.first]) & 0xC0U) != 0x80U, "span starts inside a character");
       check(span.last == page.size() || (static_cast<unsigned char>(page[span.last]) & 0xC0U) != 0x80U,
@@ -368,6 +372,14 @@ namespace {
     check(named.name == "a b (1).png" && named.target == "../.files/a%20b%20%5B1%5D.png" && named.picture, "a file's name and path");
     const auto beside = attached("Work/plan.pdf", "Work");
     check(beside.target == "plan.pdf" && !beside.picture && attached(".files/x.SVG", "").picture, "a file beside the note");
+
+    g_case = "gaps";
+    const auto lastGap = [](std::string_view page) {
+      const TextSpan last = spans(parsed(page), look()).back();
+      return last.first == page.size() && last.last == page.size() ? last.above : 0.0F;
+    };
+    check(lastGap("# T\n") == 16.0F && lastGap("## S\n") == 8.0F, "the empty line after a heading stands where its text will");
+    check(lastGap("# T\n\n") == 0.0F && lastGap("text\n") == 0.0F, "the empty line after a blank line or a paragraph has no gap");
   }
 
 } // namespace

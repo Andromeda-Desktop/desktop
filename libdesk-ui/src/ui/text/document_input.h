@@ -22,6 +22,11 @@ namespace desk::text {
     [[nodiscard]] std::size_t firstByte() const { return m_start; }
     // False once the document changed outside this field: its text and offsets are old until the next reveal().
     [[nodiscard]] bool current() const;
+    // From now on a change made elsewhere reaches this field at once: what it shows stays where it is on screen, and
+    // its selection and a running composition move with their text.
+    void follow();
+    // The caret a drag over the field shows, at a document byte; nullopt, or a byte outside the loaded page, for none.
+    void setDropCaret(std::optional<std::size_t> byte);
     void setReadOnly(bool readOnly) { m_readOnly = readOnly; }
     void onEdit(std::function<void()> callback) { m_changed = std::move(callback); }
     void onCommand(std::function<bool(std::uint32_t, std::uint32_t)> callback) { m_command = std::move(callback); }
@@ -94,6 +99,16 @@ namespace desk::text {
     void pointerSelectionStarted() override { m_anchor.reset(); m_away.reset(); m_matches.clear(); m_before={}; }
     bool extendPastPage(bool forward) override;
     void returnToSelection();
+    void followChange();
+    // A transaction of this field's own: it places its text and selection itself.
+    template <typename Change> auto write(Change change) {
+      const bool outer = std::exchange(m_writing, true);
+      auto result = change();
+      m_writing = outer;
+      return result;
+    }
+    Signal<>::ScopedConnection m_follows;
+    bool m_writing = false;
     std::optional<std::size_t> m_anchor;
     std::optional<Selection> m_away;
     Markup m_markup;

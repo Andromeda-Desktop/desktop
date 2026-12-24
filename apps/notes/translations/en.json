@@ -3,6 +3,7 @@
     "placeholder": "Write, or drop a file here",
     "title-placeholder": "Title",
     "full": "A note holds 4 MB at most. That text was not added.",
+    "full-files": "A note holds 4 MB at most. Nothing was added.",
     "copy-failed": "A file could not be copied. Nothing was added.",
     "today": "Today",
     "make-key": "Make it a key point",
