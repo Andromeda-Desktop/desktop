@@ -1,3 +1,4 @@
+#include "system/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 
 #include <cstdio>
@@ -78,6 +79,15 @@ namespace {
 
 int main() {
   bool ok = true;
+
+  // An id can end in ".desktop" by itself, and a program may write the whole file name.
+  if (!namesDesktopEntry("org.telegram.desktop", "org.telegram.desktop")
+      || !namesDesktopEntry("org.telegram.desktop.desktop", "org.telegram.desktop")
+      || !namesDesktopEntry("krita.desktop", "krita") || namesDesktopEntry("org.telegram", "org.telegram.desktop")
+      || namesDesktopEntry("krita.desktop", "org.kde.krita") || namesDesktopEntry(".desktop", "krita")) {
+    std::println(stderr, "namesDesktopEntry tells apps apart wrongly");
+    ok = false;
+  }
 
   ok = expectArgs(
            desktop_entry_launch::prepareCommand("Telegram -- %U", false), {"Telegram", "--"},

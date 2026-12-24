@@ -190,6 +190,20 @@
     "stop": "Stop",
     "title": "Alarm"
   },
+  "vpn-prompt": {
+    "code": "Code",
+    "connect": "Connect",
+    "key-password": "Password of the VPN's key",
+    "message": "This VPN needs a password to connect.",
+    "message-again": "That password did not work. Type it again.",
+    "message-code": "The VPN server asks for a code.",
+    "password": "Password",
+    "preshared-key": "Preshared key",
+    "private-key": "Private key",
+    "proxy-password": "Proxy password",
+    "title": "Sign in to {name}",
+    "title-unnamed": "Sign in to VPN"
+  },
   "auth": {
     "askpass": {
       "requested-by": "Requested by {process} (pid {pid})",
@@ -434,6 +448,7 @@
         "technology": "Technology",
         "upload": "Upload",
         "vpn": "VPN",
+        "vpn-dropped": "Disconnected",
         "wifi": "Wi-Fi",
         "wired": "Wired",
         "yes": "Yes"
@@ -644,6 +659,8 @@
       "vpn": {
         "connected": "Connected",
         "connecting": "Connecting...",
+        "dropped": "Disconnected",
+        "failed": "Did not connect",
         "none": "No VPN yet",
         "none-body": "A VPN you add to the network settings shows here.",
         "settings": "Network Settings..."
@@ -2396,6 +2413,17 @@
       "network-connect-failed-title": "Could not connect to {ssid}",
       "network-connect-failed-untrusted-server": "The network's sign-in server could not be checked.",
       "network-wireless-failed": "Could not change Wi-Fi",
+      "vpn-connect-failed-address": "The address settings cannot be used on this computer. The VPN's file may be out of date.",
+      "vpn-connect-failed-no-answer": "The VPN server did not answer.",
+      "vpn-connect-failed-no-network": "This computer is not connected to a network.",
+      "vpn-connect-failed-not-allowed": "This VPN belongs to another account on this computer.",
+      "vpn-connect-failed-program-missing": "The program for this kind of VPN is not installed.",
+      "vpn-connect-failed-program-stopped": "The VPN's program stopped before it connected. The VPN's settings may be wrong.",
+      "vpn-connect-failed-rejected": "The VPN server refused the sign-in.",
+      "vpn-connect-failed-server-not-found": "The VPN server's name does not exist.",
+      "vpn-connect-failed-title": "{name} did not connect",
+      "vpn-dropped": "Connecting again. Until then, apps use your normal connection.",
+      "vpn-dropped-title": "{name} was disconnected",
       "network-disconnect-failed": "Could not disconnect from the network",
       "polkit-agent": "Polkit Agent",
       "polkit-no-session": "Polkit agent needs logind, elogind, or XDG_SESSION_ID. On seatd-only setups it cannot register for graphical prompts. Use terminal pkexec for greeter sync, or install elogind for in-session authentication.",
@@ -7131,6 +7159,12 @@
       "snapshots-off": "Not set up",
       "updating": "Updating…",
       "apps-failed": "Apps were not updated",
+      "apps-ask": {
+        "title": "Apps that want more access",
+        "wants": "The new version also wants: {what}",
+        "allow": "Allow and Update",
+        "note": "Each keeps the version you have until you allow the new one."
+      },
       "details": "Details",
       "problem": {
         "service": {
@@ -7746,6 +7780,45 @@
       "update-ready": "Version {version} is ready.",
       "update-restart": "Restart to Update",
       "zoom": "Zoom"
+    },
+    "app-access": {
+      "files-all": "All your files",
+      "files-all-read": "All your files, to read",
+      "files-home": "Your home folder",
+      "files-home-read": "Your home folder, to read",
+      "other-settings": "Settings of other apps",
+      "internet": "Internet",
+      "devices": "Camera, microphone, all devices",
+      "microphone": "Microphone, and playing sound",
+      "input": "Game controllers",
+      "usb": "USB devices",
+      "machines": "Virtual machines",
+      "bluetooth": "Bluetooth",
+      "passwords": "Your saved passwords",
+      "people": "Your accounts, contacts and calendar",
+      "some-apps": "Some of your other apps",
+      "windows": "Keys typed in older apps",
+      "apps": "Your other apps",
+      "system": "System services",
+      "outside": "Can start programs outside its sandbox",
+      "keys": "Your sign-in keys",
+      "printers": "Printers",
+      "full": "Everything that you can",
+      "snap": "What Snap lets it",
+      "and-more": "{first} and {count} more",
+      "folder": {
+        "documents": "Documents",
+        "downloads": "Downloads",
+        "music": "Music",
+        "pictures": "Pictures",
+        "videos": "Videos",
+        "desktop": "Desktop",
+        "public": "Public",
+        "templates": "Templates",
+        "drives": "Other drives",
+        "network": "Network drives",
+        "system": "System files"
+      }
     },
     "shortcuts": {
       "done": "Done",

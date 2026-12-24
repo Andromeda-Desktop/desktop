@@ -692,6 +692,7 @@ _noctalia_source_paths = [
   'src/shell/polkit/askpass_request.cpp',
   'src/shell/polkit/auth_dialog_state.cpp',
   'src/shell/polkit/polkit_panel.cpp',
+  'src/shell/network/vpn_prompt_panel.cpp',
   'src/shell/session/session_action_meta.cpp',
   'src/shell/session/session_action_runner.cpp',
   'src/shell/session/power_inhibitors.cpp',
@@ -1533,8 +1534,12 @@ if build_tests
     'network_display',
     'network_manager_security',
     'network_qr',
+    'nm_vpn_secrets',
+    'vpn_files',
+    'vpn_keeper',
     'focus',
     'focus_triggers',
+    'app_access',
     'app_mutes',
     'notification_center_panel',
     'notification_dnd',
@@ -1662,7 +1667,7 @@ if build_tests
       override_options: ['b_ndebug=false'],
     )
     test_args = []
-    if test_name == 'desktop_entry_localization' or test_name == 'emoji_provider' or test_name == 'launcher_settings' or test_name == 'settings_reachable_rows' or test_name == 'settings_search'
+    if test_name == 'app_access' or test_name == 'desktop_entry_localization' or test_name == 'emoji_provider' or test_name == 'launcher_settings' or test_name == 'settings_reachable_rows' or test_name == 'settings_search'
       test_args = [_assets_dir]
     elif test_name == 'theme_package'
       test_args = [meson.project_source_root() / 'protocols' / 'theme-vocabulary.toml']
@@ -1947,6 +1952,19 @@ if build_tests
         'sh', action_outcomes_exe.full_path(),
       ],
       depends: action_outcomes_exe,
+    )
+    app_updates_exe = executable('app_updates_test',
+      sources: files('tests/app_updates_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('app_updates', dbus_run_session,
+      args: [
+        '--', 'sh', '-c',
+        'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+        'sh', app_updates_exe.full_path(),
+      ],
+      depends: app_updates_exe,
     )
     standalone_wireless_exe = executable('standalone_wireless_integration_test',
       sources: files('tests/standalone_wireless_integration_test.cpp'),

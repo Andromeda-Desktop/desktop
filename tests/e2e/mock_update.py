@@ -36,7 +36,8 @@ def rows():
         ("system", "linux", "6.18.2.arch1-1", "6.18.3.arch1-1", dbus.UInt64(148_000_000)),
         ("system", "mesa", "1:26.1.1-1", "1:26.1.2-1", dbus.UInt64(31_000_000)),
         ("system", "firefox", "145.0-1", "145.0.1-1", dbus.UInt64(72_000_000)),
-        ("apps", "org.gimp.GIMP", "", "3.2.1", dbus.UInt64(32_000_000)),
+        ("apps", "org.blender.Blender", "", "5.1", dbus.UInt64(32_000_000)),
+        ("apps", "org.inkscape.Inkscape", "", "1.5", dbus.UInt64(122_000_000)),
         ("firmware", "System Firmware", "1.20", "1.21", dbus.UInt64(9_000_000)),
     ], signature="(sssst)")
 
