@@ -6850,6 +6850,7 @@
         "replace": "{count} replaces yours",
         "replace-plural": "{count} replace yours",
         "replaces-yours": "Replaces yours",
+        "replaces-it": "replaces yours",
         "new-file": "New file",
         "line-new": "{name}: new, {size}",
         "line-replaced": "{name}: replaces yours, {size}",
@@ -6865,6 +6866,7 @@
         "add-file-title": "Add file",
         "remove": "Remove from the list",
         "total": "{size} of {limit}",
+        "over-limit": "Your own files are larger than {limit}. To export, remove {names} from the list.",
         "warning": "These files can run programs when you sign in or open an app. Turn on only the ones you know.",
         "undo-note": "Undo brings your files back."
       },

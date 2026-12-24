@@ -25,8 +25,9 @@ namespace settings {
 
   } // namespace
 
+  void SettingsSheet::setScale(float scale) noexcept { m_scale = std::max(0.1F, scale); }
+
   void SettingsSheet::configure(SettingsSheetRequest request) {
-    m_scale = std::max(0.1F, request.scale);
     m_minWidth = request.minWidth;
     m_maxWidth = request.maxWidth;
     m_parentFraction = request.parentFraction;
@@ -67,7 +68,7 @@ namespace settings {
         .gap = (m_dialog ? Tokens::spaceP4 : Style::spaceSm) * m_scale,
         .minHeight = m_dialog ? std::optional(Tokens::componentDialogHeader * m_scale) : std::nullopt,
     });
-    auto leading = m_createLeadingAction ? m_createLeadingAction() : nullptr;
+    auto leading = m_createLeadingAction ? m_createLeadingAction(m_scale) : nullptr;
     if (m_dialog) {
       // With the header's gap the title starts 12 in, or the back button 4 in.
       header->addChild(ui::row({.width = leading != nullptr ? 0.0F : Tokens::spaceP8 * m_scale}));
@@ -86,7 +87,7 @@ namespace settings {
     header->addChild(ui::spacer());
 
     if (m_createHeaderAction) {
-      if (auto action = m_createHeaderAction()) {
+      if (auto action = m_createHeaderAction(m_scale)) {
         header->addChild(std::move(action));
       }
     }
@@ -168,7 +169,7 @@ namespace settings {
       m_body->setAlign(FlexAlign::Stretch);
       m_body->setGap((m_dialog ? Tokens::spaceP12 : Style::spaceMd) * m_scale);
       if (m_populateBody) {
-        m_populateBody(*m_body);
+        m_populateBody(*m_body, m_scale);
       }
       root->addChild(std::move(scroll));
     } else {
@@ -179,12 +180,12 @@ namespace settings {
           .flexGrow = 1.0F,
       });
       if (m_populateBody) {
-        m_populateBody(*m_body);
+        m_populateBody(*m_body, m_scale);
       }
       root->addChild(std::move(body));
     }
     if (m_createFooter) {
-      if (auto footer = m_createFooter()) {
+      if (auto footer = m_createFooter(m_scale)) {
         m_footer = root->addChild(std::move(footer));
       }
     }

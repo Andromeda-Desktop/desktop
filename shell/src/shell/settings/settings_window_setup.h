@@ -74,6 +74,8 @@ namespace settings {
     void previewExportSize();
     void listOwnFiles();
     void previewOwnFiles();
+    void showPreviewError(const setup::Error& error);
+    [[nodiscard]] std::string ownOverLimit() const;
     void chooseOwnFiles(bool folder);
     void changeOwnFiles(const std::function<void(setup::Client::Done<void>)>& change);
     void populateOwnList(Flex& body);

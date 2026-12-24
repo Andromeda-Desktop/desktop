@@ -303,6 +303,13 @@ namespace setup {
       return std::ranges::any_of(kKeys, [title](std::string_view key) { return i18n::tr(key) == title; });
     }
 
+    // The compositor's scheme and scales have no row of their own: they read as the shell's rows do.
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 3> kShellRowFor{{
+        {"appearance.scheme", "theme.mode"},
+        {"appearance.ui_scale", "accessibility.ui_scale"},
+        {"appearance.corner_scale", "shell.corner_radius_scale"},
+    }};
+
     // "~/.config/nvim" for an export's "files/home/.config/nvim"; empty for anything else.
     std::string ownPath(std::string_view owner, std::string_view path) {
       constexpr std::string_view kBelowHome = "files/home/";
@@ -437,9 +444,9 @@ namespace setup {
     }
     std::vector<ChangeRow> rows;
     for (auto& [change, name] : named) {
-      // The compositor's scheme has no row of its own: it takes the words of the Theme Mode row.
-      const settings::SettingEntry* options = change->owner == "compositor" && change->path == "appearance.scheme"
-          ? findEntry(registry, "shell", "theme.mode")
+      const auto* shellRow = std::ranges::find(kShellRowFor, change->path, &decltype(kShellRowFor)::value_type::first);
+      const settings::SettingEntry* options = change->owner == "compositor" && shellRow != kShellRowFor.end()
+          ? findEntry(registry, "shell", shellRow->second)
           : name.entry;
       const bool file = change->owner == "files";
       const bool shortcut = change->owner == "compositor" && change->path.starts_with("keybinds.");
@@ -675,6 +682,27 @@ namespace setup {
     return entry.folder ? countText("settings.setup.own.files", entry.files) + ", " + size : size;
   }
 
+  std::string ownOverLimit(const OwnList& list) {
+    if (list.bytes <= list.limit) {
+      return {};
+    }
+    std::vector<const OwnEntry*> largest;
+    for (const OwnEntry& entry : list.entries) {
+      largest.push_back(&entry);
+    }
+    std::ranges::stable_sort(largest, std::ranges::greater{}, &OwnEntry::bytes);
+    std::string names;
+    std::uint64_t left = list.bytes;
+    for (const OwnEntry* entry : largest) {
+      if (left <= list.limit) {
+        break;
+      }
+      names += (names.empty() ? "" : ", ") + printable(entry->path);
+      left -= std::min(left, entry->bytes);
+    }
+    return i18n::tr("settings.setup.own.over-limit", "limit", formatFileSize(list.limit), "names", names);
+  }
+
   std::string ownBroughtSummary(const std::vector<Command>& commands) {
     std::size_t folders = 0;
     std::size_t files = 0;
@@ -698,8 +726,10 @@ namespace setup {
     if (replaced == 0) {
       return countText("settings.setup.own.new-files", brings.files.size());
     }
+    // A folder with one file needs no second count.
     return countText("settings.setup.own.files", brings.files.size()) + ", "
-        + countText("settings.setup.own.replace", replaced);
+        + (brings.files.size() == 1 ? i18n::tr("settings.setup.own.replaces-it")
+                                    : countText("settings.setup.own.replace", replaced));
   }
 
   std::string ownFileLine(const OwnFile& file, std::string_view entry) {

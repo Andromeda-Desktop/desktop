@@ -248,7 +248,8 @@ void SettingsWindow::initialize(
         if (m_surface != nullptr) {
           m_surface->requestUpdateOnly();
         }
-      }
+      },
+      [this] { return uiScale(); }
   );
 }
 
@@ -893,11 +894,12 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
   // animations, freezing input response for ~150 ms.
   const bool firstBuild = m_sceneRoot == nullptr;
   const bool sizeChanged = !firstBuild && (m_lastSceneWidth != width || m_lastSceneHeight != height);
-  const bool needRebuild = firstBuild || m_rebuildRequested;
+  const float scale = uiScale();
+  // A change of ui_scale reaches every part of the window, the sidebar and open sheets too.
+  const bool needRebuild = firstBuild || m_rebuildRequested || scale != m_builtScale;
   // A resize or pages that load late move the open page's row; it stays on screen unless the user scrolled it away.
   const bool keepSelectionInView = sidebarSelectionInView();
 
-  const float scale = uiScale();
   // The sidebar's shape changes only when the width crosses a break, so this rebuilds rarely.
   if (const auto mode = settings::metrics::sidebarModeAfterResize(m_sidebarMode, static_cast<float>(width) / scale);
       mode != m_sidebarMode) {

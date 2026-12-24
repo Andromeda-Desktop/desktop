@@ -104,6 +104,8 @@ namespace {
         entry("Gaps", {"andromeda", "layout", "gaps"}, settings::StepperSetting{}),
         entry("Folder", {"shell", "screenshot_directory"}, settings::ToggleSetting{}),
         entry("Theme Mode", {"theme", "mode"}, settings::SelectSetting{.options = {{"dark", "Dark", {}}}}),
+        entry("UI Scale", {"accessibility", "ui_scale"}, settings::SliderSetting{1.0, 0.75, 1.5, 0.05, false}),
+        entry("Corner Radius", {"shell", "corner_radius_scale"}, settings::SliderSetting{1.0, 0.0, 2.0, 0.05, false}),
     };
     const std::vector<CompositorAction> actions{{.name = "close-window", .summary = "Close window"}};
     setup::Plan plan;
@@ -117,6 +119,9 @@ namespace {
          .now = "dark"},
         {.part = setup::Part::Desktop, .owner = "compositor", .path = "keybinds.Mod+Q", .old = "spawn:foot",
          .now = "close-window"},
+        {.part = setup::Part::Desktop, .owner = "compositor", .path = "appearance.ui_scale", .old = 1, .now = 1.25},
+        {.part = setup::Part::Desktop, .owner = "compositor", .path = "appearance.corner_scale", .old = 1.0,
+         .now = 1.4},
     };
     const auto rows = setup::changeRows(setup::Part::Desktop, plan, registry, actions);
     const auto row = [&rows](std::string_view name) -> const setup::ChangeRow& {
@@ -134,6 +139,9 @@ namespace {
     const setup::ChangeRow& shortcut = row("Shortcut Super+Q");
     // A command of one's own stays as it is written.
     TEST_CHECK(shortcut.now.text == "Close window" && shortcut.old.text == "spawn:foot");
+    const setup::ChangeRow& size = row(i18n::tr("settings.setup.names.window-size"));
+    TEST_CHECK(size.old.text == "100 %" && size.now.text == "125 %");
+    TEST_CHECK(row(i18n::tr("settings.setup.names.window-corners")).now.text == "140 %");
   }
 
   void commandsReadWithoutTheirSyntax() {
@@ -164,10 +172,23 @@ namespace {
     TEST_CHECK(setup::ownEntryDetail(list.entries[0]) == "38 files, 1.2 MB");
     TEST_CHECK(setup::ownEntryDetail(list.entries[1]) == "4.0 KB");
 
+    // Over the limit the largest rows are named, as many as bring the list back under it.
+    list.limit = 1'204'000;
+    TEST_CHECK(setup::ownOverLimit(list).empty());
+    list.limit = 1'000'000;
+    TEST_CHECK(
+        setup::ownOverLimit(list)
+        == "Your own files are larger than 1.0 MB. To export, remove ~/.config/nvim from the list."
+    );
+    list.limit = 3'000;
+    TEST_CHECK(setup::ownOverLimit(list).contains("remove ~/.config/nvim, ~/.bashrc from the list"));
+
     const setup::OwnBrings folder{.folder = true,
                                   .files = {{.path = "~/bin/a", .bytes = 1, .replaced = true},
                                             {.path = "~/bin/b", .bytes = 1, .replaced = false}}};
     TEST_CHECK(setup::ownBroughtDetail(folder) == "2 files, 1 replaces yours");
+    TEST_CHECK(setup::ownBroughtDetail({.folder = true, .files = {{.path = "~/bin/a", .replaced = true}}})
+               == "1 file, replaces yours");
     TEST_CHECK(setup::ownBroughtDetail({.folder = false, .files = {{.path = "~/.bashrc", .replaced = true}}})
                == "Replaces yours");
     TEST_CHECK(setup::ownFileLine(folder.files[0], "~/bin").starts_with("a: replaces yours"));

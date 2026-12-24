@@ -220,15 +220,13 @@ namespace settings {
     m_openEntries.clear();
     m_defaultButton = nullptr;
     m_sheetModal.resetScroll();
-    const float scale = m_host.scale();
     m_sheetModal.open({
         .sheetTitle = std::move(title),
         .removeAction = {},
-        .createLeadingAction = [this]() -> std::unique_ptr<Node> {
+        .createLeadingAction = [this](float s) -> std::unique_ptr<Node> {
           if (m_view == View::Parts) {
             return nullptr;
           }
-          const float s = m_host.scale();
           return ui::button({
               .glyph = Style::rtl() ? "chevron-right" : "chevron-left",
               .glyphSize = Tokens::sizeSymbol * s,
@@ -241,8 +239,7 @@ namespace settings {
           });
         },
         .createHeaderAction = {},
-        .populateSheetBody = [this](Flex& body) { populateBody(body); },
-        .scale = scale,
+        .populateSheetBody = [this](Flex& body, float /*scale*/) { populateBody(body); },
         .onCloseRequested = [this] {
           // An import that runs ends in the sheet.
           return m_sheet == Sheet::Import && std::holds_alternative<setup::Applying>(m_import.state());
@@ -250,7 +247,7 @@ namespace settings {
         .preDispatchKeyboard = {},
         .onClosed = [this] { sheetClosed(); },
         .dialog = true,
-        .createFooter = [this] { return buildFooter(); },
+        .createFooter = [this](float /*scale*/) { return buildFooter(); },
         .initialFocusArea = [this] {
           return m_defaultButton != nullptr ? m_defaultButton->inputArea() : nullptr;
         },
@@ -381,7 +378,7 @@ namespace settings {
       }
       if (!preview.has_value()) {
         m_export.ownPreview.reset();
-        m_sheetModal.setStatusMessage(setup::errorText(preview.error()), true);
+        showPreviewError(preview.error());
       } else {
         m_export.ownPreview = std::move(*preview);
       }
@@ -451,6 +448,9 @@ namespace settings {
       });
     }
     addSetupOwnList(body, scale, std::move(view));
+    if (std::string over = ownOverLimit(); !over.empty()) {
+      addSetupNote(body, scale, "alert-triangle", std::move(over), ColorRole::Warning);
+    }
     // The export reads the files and finds the secrets; the list alone knows the rest.
     setup::Stays stays =
         setup::ownStays(m_export.ownPreview.has_value() ? m_export.ownPreview->leftOut : m_export.own->leftOut);
@@ -480,12 +480,23 @@ namespace settings {
     m_client.previewExport(m_export.parts, [this](setup::Result<setup::ExportPreview> preview) {
       if (!preview.has_value()) {
         m_export.chosen.reset();
-        m_sheetModal.setStatusMessage(setup::errorText(preview.error()), true);
+        showPreviewError(preview.error());
       } else {
         m_export.chosen = std::move(*preview);
       }
       rebuildSheet();
     });
+  }
+
+  // A list over the limit says so in the sheet, with the rows to remove, and not in the banner as well.
+  void SetupController::showPreviewError(const setup::Error& error) {
+    if (error.code != "own-too-large") {
+      m_sheetModal.setStatusMessage(setup::errorText(error), true);
+    }
+  }
+
+  std::string SetupController::ownOverLimit() const {
+    return m_export.own.has_value() ? setup::ownOverLimit(*m_export.own) : std::string{};
   }
 
   void SetupController::populateExport(Flex& body) {
@@ -520,6 +531,9 @@ namespace settings {
       rows.push_back(std::move(row));
     }
     addSetupParts(body, scale, std::move(rows));
+    if (std::string over = ownOverLimit(); !over.empty() && m_export.parts.contains(setup::Part::Files)) {
+      addSetupNote(body, scale, "alert-triangle", std::move(over), ColorRole::Warning);
+    }
     addSetupNote(body, scale, "shield", i18n::tr("settings.setup.export.never"), ColorRole::Label2);
     if (!m_export.chosen.has_value()) {
       return;
@@ -975,7 +989,8 @@ namespace settings {
       buttons.push_back({
           .text = i18n::tr("settings.setup.export.action"),
           .primary = true,
-          .enabled = m_export.all.has_value() && !m_export.parts.empty(),
+          .enabled = m_export.all.has_value() && !m_export.parts.empty()
+              && (!m_export.parts.contains(setup::Part::Files) || ownOverLimit().empty()),
           .busy = m_export.writing || m_busy,
           .onClick = [this] { chooseExportFile(); },
           .out = &m_defaultButton,

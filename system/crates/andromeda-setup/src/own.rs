@@ -3,7 +3,7 @@
 use crate::disk::{Below, Disk, Kind};
 use crate::gather::{self, Dirs};
 use crate::switch::{PRIVATE, Setups};
-use crate::{Fail, LeftOut};
+use crate::{Fail, LeftOut, size};
 use anyhow::Result;
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -59,7 +59,7 @@ const STORES: [&str; 6] = ["kdbx", "p12", "pfx", "jks", "keystore", "key"];
 /// Private keys by the start of their name; a `.pub` is the public half.
 const KEYS: [&str; 4] = ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"];
 /// What all of them may hold together.
-pub const LIMIT: u64 = 50 << 20;
+pub const LIMIT: u64 = 50_000_000;
 /// Where they are in a setup.
 pub const PREFIX: &str = "files/home/";
 /// The list's file in the setups folder.
@@ -142,9 +142,14 @@ pub fn below_home(dirs: &Dirs, cwd: &Path, text: &str) -> Option<String> {
     below.and_then(Path::to_str).map(str::to_owned)
 }
 
+/// "53 MB; 50 MB at most"; a size that rounds to the limit's own words is "more than 50 MB".
+fn over_limit(bytes: u64) -> String {
+    let (held, limit) = (size(bytes), size(LIMIT));
+    if held == limit { format!("more than {limit}") } else { format!("{held}; {limit} at most") }
+}
+
 pub fn too_large(bytes: u64) -> anyhow::Error {
-    let size = |bytes: u64| format!("{}.{} MB", bytes >> 20, ((bytes % (1 << 20)) * 10) >> 20);
-    let message = format!("Your own files hold {}; {} at most.", size(bytes), size(LIMIT));
+    let message = format!("Your own files hold {}.", over_limit(bytes));
     Fail::new("own-too-large", message, "Remove some of them from the list.").into()
 }
 
@@ -213,7 +218,12 @@ impl Setups<'_> {
         }
         let mut list: BTreeSet<String> = read(self.disk, &self.root)?.into_iter().collect();
         list.insert(relative);
-        self.write_list(&list.into_iter().collect::<Vec<_>>())
+        let found = gather::own(self.disk, self.dirs, list.into_iter().collect(), None, false)?;
+        if found.bytes > LIMIT {
+            let message = format!("With {shown} your own files would hold {}.", over_limit(found.bytes));
+            return Err(refuse("own-too-large", message, "Choose something smaller or remove files from the list."));
+        }
+        self.write_list(&found.entries)
     }
 
     pub fn own_remove(&self, cwd: &Path, text: &str) -> Result<()> {

@@ -66,6 +66,8 @@ namespace settings {
     void detachGrid() noexcept;
 
     void populateBody(Flex& body, Renderer& renderer);
+    // Takes effect at the next populateBody.
+    void setScale(float scale) noexcept { m_callbacks.scale = scale; }
 
 
     void onFileReady(const std::string& pluginId, const std::string& filename, const std::string& path);

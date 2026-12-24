@@ -401,6 +401,7 @@ namespace settings {
   }
 
   void PluginStoreContent::populateBody(Flex& body, Renderer& renderer) {
+    detachGrid();
     const auto detailKey = isDetailView() && *m_detailIndex < m_filteredIndices.size()
         ? std::optional<std::string>(m_catalog[m_filteredIndices[*m_detailIndex]].key())
         : std::nullopt;

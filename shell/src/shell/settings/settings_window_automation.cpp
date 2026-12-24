@@ -202,7 +202,6 @@ void SettingsWindow::openHookRuleEditor(std::optional<std::size_t> hookIndex, st
 
   // A Test result shows only on the sheet that started it.
   auto sheetOpen = std::make_shared<bool>(true);
-  const float scale = uiScale();
   std::vector<std::string> events;
   for (std::size_t i = 0; i < std::size(kHookKinds); ++i) {
     events.push_back(settings::automationEventText(i));
@@ -221,7 +220,7 @@ void SettingsWindow::openHookRuleEditor(std::optional<std::size_t> hookIndex, st
       })
                               : std::function<void()>{},
       .populateSheetBody =
-          [this, draft, save, scale, events = std::move(events), editing, sheetOpen](Flex& body) {
+          [this, draft, save, events = std::move(events), editing, sheetOpen](Flex& body, float scale) {
             using namespace settings::page_rows;
             const auto field = [&](std::string label, std::unique_ptr<Node> control) {
               auto r = row(scale);
@@ -302,9 +301,8 @@ void SettingsWindow::openHookRuleEditor(std::optional<std::size_t> hookIndex, st
                                           ButtonVariant::Primary, scale, save));
             body.addChild(std::move(actions));
           },
-      .scale = scale,
-      .minWidth = 440.0F * scale,
-      .maxWidth = 520.0F * scale,
+      .minWidth = 440.0F,
+      .maxWidth = 520.0F,
       .onClosed = [sheetOpen] { *sheetOpen = false; },
   });
 }

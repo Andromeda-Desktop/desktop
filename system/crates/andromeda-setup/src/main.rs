@@ -11,7 +11,7 @@ use andromeda_setup::host::{Host, RETURN_AFTER, System};
 use andromeda_setup::plan::{self, Mode, command_units};
 use andromeda_setup::scopes::Scopes;
 use andromeda_setup::switch::{Apply, Parts, Report, Setups, Undone};
-use andromeda_setup::{DEFAULT_NAME, Fail, LeftOut, Part, Reason, own};
+use andromeda_setup::{DEFAULT_NAME, Fail, LeftOut, Part, Reason, own, size};
 use anyhow::{Context, Result};
 use serde_json::{Value as Json, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -374,7 +374,7 @@ fn export(request: &Export) -> Result<Reply> {
     };
     let mut text = vec![format!("{saved} {}", target.display())];
     text.extend(count_lines(&counts));
-    text.push(format!("Pictures: {images}. Size: {bytes} bytes."));
+    text.push(format!("Pictures: {images}. Size: {}.", size(bytes)));
     text.extend(left_out_lines(&left));
     text.extend(edited.iter().map(|name| format!("{replaced}: {name}")));
     let mut data = json!({
@@ -607,7 +607,7 @@ fn own_files(setups: &Setups<'_>, request: &OwnFiles) -> Result<Reply> {
     let mut text: Vec<String> = listing
         .entries
         .iter()
-        .map(|entry| format!("{} ({} files, {} bytes)", entry.path, entry.files, entry.bytes))
+        .map(|entry| format!("{} ({} files, {})", entry.path, entry.files, size(entry.bytes)))
         .collect();
     text.extend(left_out_lines(&listing.left_out));
     Ok(Reply::new(serde_json::to_value(&listing)?, text))

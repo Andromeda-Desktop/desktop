@@ -115,6 +115,28 @@ impl Reason {
     }
 }
 
+/// A size for people, counted in thousands as the desktop counts: `53 MB`, `1.5 KB`, `36 bytes`.
+pub fn size(bytes: u64) -> String {
+    if bytes < 1000 {
+        return format!("{bytes} byte{}", if bytes == 1 { "" } else { "s" });
+    }
+    let (mut step, mut unit) = (1000, "KB");
+    for next in ["MB", "GB", "TB"] {
+        if bytes / step < 1000 {
+            break;
+        }
+        (step, unit) = (step * 1000, next);
+    }
+    if bytes >= 10 * step {
+        return format!("{} {unit}", bytes.saturating_add(step / 2) / step);
+    }
+    let tenths = (bytes + step / 20) / (step / 10);
+    match tenths % 10 {
+        0 => format!("{} {unit}", tenths / 10),
+        part => format!("{}.{part} {unit}", tenths / 10),
+    }
+}
+
 /// Seconds since the epoch as `2026-12-23T22:00:00Z`.
 pub fn utc(seconds: u64) -> String {
     let (days, time) = (seconds / 86_400, seconds % 86_400);

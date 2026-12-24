@@ -635,7 +635,6 @@ void SettingsWindow::addAboutContent(float scale) {
                 } else if (m_editorSheetModal->isOpen()) {
                   m_editorSheetModal->close();
                 }
-                const float sheetScale = uiScale();
                 auto draft = std::make_shared<std::string>(current);
                 const auto submit = [this, rename, draft, current] {
                   if (!draft->empty() && *draft != current) {
@@ -646,7 +645,7 @@ void SettingsWindow::addAboutContent(float scale) {
                 m_editorSheetModal->open(settings::SettingsSheetRequest{
                     .sheetTitle = i18n::tr("settings.about.rename-title"),
                     .populateSheetBody =
-                        [this, draft, submit, sheetScale](Flex& body) {
+                        [this, draft, submit](Flex& body, float sheetScale) {
                           body.addChild(ui::input({
                               .value = *draft,
                               .fontSize = Style::fontSizeBody * sheetScale,
@@ -672,9 +671,8 @@ void SettingsWindow::addAboutContent(float scale) {
                           ));
                           body.addChild(std::move(actions));
                         },
-                    .scale = sheetScale,
-                    .minWidth = 360.0F * sheetScale,
-                    .maxWidth = 420.0F * sheetScale,
+                    .minWidth = 360.0F,
+                    .maxWidth = 420.0F,
                 });
               },
           .openLegal = [] { (void)net::openInBrowser("file:///usr/share/licenses"); },

@@ -85,6 +85,8 @@ namespace setup {
   // Your own files: "51 files, 3.3 MB" for the list, or that nothing is added.
   [[nodiscard]] std::string ownSummary(const OwnList& list);
   [[nodiscard]] std::string ownEntryDetail(const OwnEntry& entry);
+  // The rows to remove from a list that holds more than a setup carries; empty when it fits.
+  [[nodiscard]] std::string ownOverLimit(const OwnList& list);
   // "2 folders, 1 file": what a setup brings.
   [[nodiscard]] std::string ownBroughtSummary(const std::vector<Command>& commands);
   // "38 files, 6 replace yours".

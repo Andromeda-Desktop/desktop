@@ -108,6 +108,13 @@ namespace settings {
         m_content = m_contentHost->addChild(m_request.build());
       }
 
+      void refresh() {
+        if (m_request.refresh && m_request.refresh(m_request)) {
+          m_panel->setRadius(m_radius());
+          rebuildContent();
+        }
+      }
+
       void updateContent(Renderer& renderer) {
         if (m_request.update) {
           m_request.update(renderer);
@@ -220,6 +227,7 @@ namespace settings {
 
   struct SettingsModalHost::Impl {
     std::function<void()> onPush;
+    std::function<float()> scale;
     struct Entry {
       ModalId id = 0;
       ModalEntryNode* node = nullptr;
@@ -264,8 +272,10 @@ namespace settings {
   SettingsModalHost::~SettingsModalHost() = default;
 
   void SettingsModalHost::initialize(
-      InputDispatcher& inputDispatcher, std::function<void()> requestLayout, std::function<void()> requestUpdateOnly
+      InputDispatcher& inputDispatcher, std::function<void()> requestLayout, std::function<void()> requestUpdateOnly,
+      std::function<float()> scale
   ) {
+    m_impl->scale = std::move(scale);
     m_impl->input = &inputDispatcher;
     m_impl->requestLayout = std::move(requestLayout);
     m_impl->requestUpdateOnly = std::move(requestUpdateOnly);
@@ -287,6 +297,9 @@ namespace settings {
     m_impl->stackRoot->setSize(width, height);
     m_impl->refreshFocusExclusion();
     if (!m_impl->entries.empty()) {
+      for (const auto& entry : m_impl->entries) {
+        entry.node->refresh();
+      }
       m_impl->stackRoot->layout(renderer);
       if (m_impl->input != nullptr) {
         auto initialFocus = m_impl->entries.back().node->initialFocusCallback();
@@ -308,6 +321,8 @@ namespace settings {
       m_impl->stackRoot->setSize(width, height);
     }
   }
+
+  float SettingsModalHost::scale() const { return m_impl->scale(); }
 
   void SettingsModalHost::setOnPush(std::function<void()> onPush) { m_impl->onPush = std::move(onPush); }
 

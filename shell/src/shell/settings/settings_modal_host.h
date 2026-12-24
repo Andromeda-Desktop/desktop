@@ -36,6 +36,8 @@ namespace settings {
     float radius = Tokens::componentDialogRadius; // unscaled
     float windowMargin = 24.0F;
     float scale = 1.0F;
+    // Runs when the stack joins a rebuilt scene. True: the request was changed and its content is built again.
+    std::function<bool(SettingsModalRequest&)> refresh;
   };
 
   // Owns an in-scene stack of modal dialogs above the Settings content. The stack uses the
@@ -51,8 +53,11 @@ namespace settings {
     SettingsModalHost& operator=(const SettingsModalHost&) = delete;
 
     void initialize(
-        InputDispatcher& inputDispatcher, std::function<void()> requestLayout, std::function<void()> requestUpdateOnly
+        InputDispatcher& inputDispatcher, std::function<void()> requestLayout, std::function<void()> requestUpdateOnly,
+        std::function<float()> scale
     );
+    // The ui scale a modal is built at now.
+    [[nodiscard]] float scale() const;
     void attach(Node& sceneRoot, Node* settingsContent, Renderer& renderer, float width, float height);
     void detach();
     void resize(float width, float height);

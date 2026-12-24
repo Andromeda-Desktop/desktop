@@ -29,12 +29,9 @@ namespace settings {
       close();
     }
     m_sheet.configure(std::move(request));
-    const float scale = m_sheet.scale();
-    // Rulebook 9.10.
-    const float padding = (m_sheet.dialog() ? Tokens::componentDialogPadding : Tokens::spaceP24) * scale;
+    m_sheet.setScale(m_host->scale());
     const std::weak_ptr<void> aliveGuard = m_aliveGuard;
-    m_modalId = m_host->push(
-        SettingsModalRequest{
+    SettingsModalRequest modal{
             .build =
                 [this, aliveGuard] {
                   return m_sheet.build(
@@ -51,7 +48,8 @@ namespace settings {
                   );
                 },
             .measure =
-                [this, padding](Renderer& renderer, const SettingsModalLayoutSpace& space) {
+                [this](Renderer& renderer, const SettingsModalLayoutSpace& space) {
+                  const float padding = contentPadding();
                   const float minPanelWidth = m_sheet.minWidth() * m_sheet.scale();
                   const float widest = m_sheet.dialog() ? Tokens::componentDialogWidth : m_sheet.maxWidth();
                   const float maxPanelWidth =
@@ -89,15 +87,33 @@ namespace settings {
                     m_sheet.clear();
                   }
                 },
-            .contentPadding = padding,
-            .windowMargin = 24.0F * scale,
-            .scale = scale,
-        }
-    );
+            .refresh =
+                [this, aliveGuard](SettingsModalRequest& shown) {
+                  if (aliveGuard.expired() || m_host->scale() == m_sheet.scale()) {
+                    return false;
+                  }
+                  m_sheet.setScale(m_host->scale());
+                  applyScale(shown);
+                  return true;
+                },
+    };
+    applyScale(modal);
+    m_modalId = m_host->push(std::move(modal));
     m_open = m_modalId.has_value();
     if (!m_open) {
       m_sheet.clear();
     }
+  }
+
+  // Rulebook 9.10.
+  float SettingsSheetModal::contentPadding() const {
+    return (m_sheet.dialog() ? Tokens::componentDialogPadding : Tokens::spaceP24) * m_sheet.scale();
+  }
+
+  void SettingsSheetModal::applyScale(SettingsModalRequest& modal) const {
+    modal.contentPadding = contentPadding();
+    modal.windowMargin = 24.0F * m_sheet.scale();
+    modal.scale = m_sheet.scale();
   }
 
   void SettingsSheetModal::close() {

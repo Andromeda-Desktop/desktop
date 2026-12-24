@@ -247,7 +247,7 @@ fn your_own_files_are_listed_with_what_stays_behind() {
     assert_eq!(refused(&desktop, &["own-files", "add", "~/nothing"], 5), "not-found");
 
     let list = data(&desktop, &["own-files", "list"]);
-    assert_eq!(list["limit"], 50 * 1024 * 1024);
+    assert_eq!(list["limit"], 50_000_000);
     assert_eq!(list["entries"][0]["path"], "~/notes.txt");
     assert_eq!(list["entries"][1]["path"], "~/tools");
     assert_eq!((list["entries"][1]["folder"].clone(), list["entries"][1]["files"].clone()), (json!(true), json!(4)));
@@ -317,8 +317,27 @@ fn own_files_over_the_limit_refuse_the_part_and_not_the_list() {
     let file = desktop.path("big.andromeda-setup");
     let file = file.to_str().unwrap();
     assert_eq!(refused(&desktop, &["export", "--parts", "files", file], 1), "own-too-large");
-    assert!(data(&desktop, &["own-files", "list"])["bytes"].as_u64().unwrap() > 50 << 20);
+    assert!(data(&desktop, &["own-files", "list"])["bytes"].as_u64().unwrap() > 50_000_000);
     data(&desktop, &["export", file]);
+}
+
+#[test]
+fn a_path_that_would_pass_the_limit_is_not_added() {
+    let desktop = with_own_files();
+    let before = data(&desktop, &["own-files", "list"]);
+    let room = 50_000_000 - before["bytes"].as_u64().unwrap();
+    let big = std::fs::File::create(desktop.path("home/big")).unwrap();
+    let refusal = |bytes: u64| {
+        big.set_len(bytes).unwrap();
+        let answer = answer(&desktop, &["own-files", "add", "~/big"], None, 1);
+        assert_eq!(answer["error"]["code"], "own-too-large", "{answer}");
+        answer["error"]["message"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(refusal(room + 1), "With ~/big your own files would hold more than 50 MB.");
+    assert_eq!(refusal(53_000_000), "With ~/big your own files would hold 53 MB; 50 MB at most.");
+    assert_eq!(data(&desktop, &["own-files", "list"]), before);
+    big.set_len(room).unwrap();
+    assert_eq!(data(&desktop, &["own-files", "add", "~/big"])["bytes"], 50_000_000);
 }
 
 #[test]
