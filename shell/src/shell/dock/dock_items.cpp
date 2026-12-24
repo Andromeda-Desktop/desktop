@@ -1,7 +1,9 @@
 #include "core/files/resource_paths.h"
 #include "shell/dock/dock_items.h"
 
+#include "shell/live_activity/live_activity.h"
 #include "ui/controls/count_badge.h"
+#include "ui/controls/progress_bar.h"
 #include "config/app_icon_settings.h"
 
 #include "config/config_service.h"
@@ -800,6 +802,25 @@ namespace shell::dock {
         );
       }
 
+      if (cfg.runningBar && !cfg.showDots) {
+        // On the line of the running dot, half as long as the icon.
+        const float thick = std::round(kRunningDot * cfg.scale);
+        const float length = std::round(iSize * 0.5F);
+        const float offset = std::round(kRunningDotOffset * cfg.scale);
+        const bool atStart = edge == DockEdge::Top || edge == DockEdge::Left;
+        const float outer = atStart ? -(offset + thick) : cellMain + offset;
+        const float centered = std::round((cellMain - length) * 0.5F);
+        auto bar = std::make_unique<ProgressBar>();
+        bar->setOrientation(vert ? ProgressBarOrientation::Vertical : ProgressBarOrientation::Horizontal);
+        bar->setSize(vert ? thick : length, vert ? length : thick);
+        bar->setRadius(thick * 0.5F);
+        bar->setPosition(vert ? outer : centered, vert ? centered : outer);
+        bar->setParticipatesInLayout(false);
+        bar->setHitTestVisible(false);
+        bar->setVisible(false);
+        item.progress = static_cast<ProgressBar*>(areaNode->addChild(std::move(bar)));
+      }
+
       {
         const float bd = std::max(kBadgeMinSize, iSize * kBadgeSizeRatio);
 
@@ -1065,8 +1086,13 @@ namespace shell::dock {
           setDockTooltipText(*item.area, item.tooltipText);
         }
       }
+      const auto progress = deps.activities != nullptr ? deps.activities->progressOf(model.idLower) : std::nullopt;
+      if (item.progress != nullptr) {
+        item.progress->setVisible(progress.has_value());
+        item.progress->setProgress(progress.value_or(0.0F));
+      }
       if (item.runningIndicator != nullptr) {
-        const bool runningNow = model.running && !model.active;
+        const bool runningNow = model.running && !model.active && !progress.has_value();
         item.runningIndicator->setVisible(runningNow || item.runningScale > 0.001F);
         if (runningNow != item.runningShown) {
           item.runningShown = runningNow;

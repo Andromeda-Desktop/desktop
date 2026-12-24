@@ -5,6 +5,7 @@
 #include "compositors/compositor_platform.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
+#include "config/dock_panel.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/engine.h"
 #include "core/deferred_call.h"
@@ -1074,7 +1075,8 @@ void SettingsWindow::addDockContent(
   const Config& cfg = m_config->config();
   settings::SettingsDockContext ctx{.scale = scale, .rows = {}, .dock = cfg.dock};
   for (const auto& entry : m_settingsRegistry) {
-    if (settings::settingEntryOnPart(entry, m_buildPart, {}, m_selectedMonitorOverride)) {
+    if (settings::settingEntryOnPart(entry, m_buildPart, {}, m_selectedMonitorOverride)
+        && (!entry.visibleWhen || entry.visibleWhen(cfg))) {
       ctx.rows.push_back(&entry);
     }
   }
@@ -1082,6 +1084,13 @@ void SettingsWindow::addDockContent(
       override != nullptr) {
     ctx.dock = resolveDockMonitorOverride(cfg.dock, *override);
   }
+  const BarConfig* panel = dock_panel::barShowing(ctx.dock, cfg.bars);
+  ctx.inPanel = panel != nullptr;
+  if (panel == nullptr) {
+    const auto it = std::ranges::find_if(cfg.bars, dock_panel::canHold);
+    panel = it != cfg.bars.end() ? &*it : nullptr;
+  }
+  ctx.panelAtTop = panel != nullptr && panel->position == "top";
   settings::SettingsControlFactory factory(contentContext());
   ctx.factory = &factory;
   ctx.renderer = &m_surface->renderTarget().renderer();

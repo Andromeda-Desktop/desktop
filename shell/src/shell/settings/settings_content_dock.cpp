@@ -65,13 +65,8 @@ namespace settings {
       });
     }
 
-    // The dock itself: the pinned apps, this window as the open one, and what else stands in it.
-    std::unique_ptr<Flex> dockStrip(const SettingsDockContext& ctx, float scale) {
-      const DockConfig& dock = ctx.dock;
-      const float icon = std::min(static_cast<float>(dock.iconSize) * kStripShrink, 60.0F) * scale;
-      const float padding = Tokens::spaceP8 * scale;
-      const float mark = Tokens::spaceP4 * scale;
-
+    // Some of the desktop, as wide as the page.
+    std::unique_ptr<Backdrop> desktopStrip(const SettingsDockContext& ctx, float scale) {
       auto strip = std::make_unique<Backdrop>();
       strip->setDirection(FlexDirection::Horizontal);
       strip->setAlign(FlexAlign::Center);
@@ -92,6 +87,70 @@ namespace settings {
           strip->setImage(std::move(image));
         }
       }
+      return strip;
+    }
+
+    // The panel with the dock in it: the apps on one line with the clock and the symbols.
+    std::unique_ptr<Flex> panelStrip(const SettingsDockContext& ctx, float scale) {
+      const float height = Tokens::sizeControlS * scale;
+      const auto pill = [&] {
+        return ui::row({
+            .align = FlexAlign::Center,
+            .gap = Tokens::spaceP8 * scale,
+            .paddingH = Tokens::spaceP8 * scale,
+            .fill = fixedColorSpec(picture::glassColor()),
+            .radius = height * 0.5F,
+            .height = height,
+        });
+      };
+      const auto symbol = [&](Flex& into, std::string_view glyph) {
+        into.addChild(
+            ui::glyph({
+                .glyph = std::string(glyph),
+                .glyphSize = Tokens::sizeSymbolInline * scale,
+                .color = colorSpecFromRole(ColorRole::Label1),
+            })
+        );
+      };
+      auto launcher = pill();
+      symbol(*launcher, "grain");
+      auto apps = pill();
+      const auto entries = desktopEntriesSnapshot();
+      constexpr std::size_t kMostApps = 8;
+      for (std::size_t i = 0; i < std::min(ctx.dock.pinned.size(), kMostApps); ++i) {
+        const std::string& id = ctx.dock.pinned[i];
+        const auto entry = std::ranges::find_if(*entries, [&id](const DesktopEntry& e) {
+          return e.id == id || e.id == id + ".desktop";
+        });
+        const float icon = Tokens::spaceP20 * scale;
+        auto picture = entry != entries->end() && ctx.appIcon ? ctx.appIcon(*entry, icon) : nullptr;
+        apps->addChild(picture != nullptr ? std::move(picture) : spareIcon(icon));
+      }
+      auto tools = pill();
+      if (ctx.dock.showTrash) {
+        symbol(*tools, "trash");
+      }
+      symbol(*tools, "volume-high");
+      symbol(*tools, "bell");
+      auto strip = desktopStrip(ctx, scale);
+      strip->setAlign(ctx.panelAtTop ? FlexAlign::Start : FlexAlign::End);
+      strip->setPadding(Tokens::spaceP12 * scale);
+      strip->setGap(Tokens::spaceP8 * scale);
+      strip->addChild(std::move(launcher));
+      strip->addChild(std::move(apps));
+      strip->addChild(ui::spacer());
+      strip->addChild(std::move(tools));
+      return strip;
+    }
+
+    // The dock itself: the pinned apps, this window as the open one, and what else stands in it.
+    std::unique_ptr<Flex> dockStrip(const SettingsDockContext& ctx, float scale) {
+      const DockConfig& dock = ctx.dock;
+      const float icon = std::min(static_cast<float>(dock.iconSize) * kStripShrink, 60.0F) * scale;
+      const float padding = Tokens::spaceP8 * scale;
+      const float mark = Tokens::spaceP4 * scale;
+
+      auto strip = desktopStrip(ctx, scale);
 
       auto pill = ui::row({
           .align = FlexAlign::Center,
@@ -204,7 +263,13 @@ namespace settings {
     constexpr Place kDockBelow{21.0F, 40.0F, 38.0F, 6.0F};
 
     std::unique_ptr<Node> placePicture(const SettingsDockContext& ctx, const std::string& edge, float width) {
-      return miniature(ctx, width, [edge] {
+      return miniature(ctx, width, [edge, top = ctx.panelAtTop] {
+        if (edge == "panel") {
+          const float y = top ? 4.0F : 40.0F;
+          return picture::rect({5, y, 7, 6}, 3.0F, bright(0.5F))
+              + picture::rect({14, y, 28, 6}, 3.0F, bright())
+              + picture::rect({62, y, 13, 6}, 3.0F, bright(0.5F));
+        }
         const Place dock = edge == "left" ? Place{4.0F, 12.0F, 6.0F, 26.0F}
             : edge == "right"             ? Place{70.0F, 12.0F, 6.0F, 26.0F}
             : edge == "top"               ? Place{21.0F, 4.0F, 38.0F, 6.0F}
@@ -361,12 +426,12 @@ namespace settings {
       }
     };
 
-    content.addChild(dockStrip(ctx, scale));
+    content.addChild(ctx.inPanel ? panelStrip(ctx, scale) : dockStrip(ctx, scale));
 
     auto choices = pieces::pairs(scale);
     if (const auto* row = rowOf(ctx, "dock.position"); row != nullptr) {
       add(*choices,
-          pieces::titled(text("place"), pictureRow(ctx, *row, placePicture, {"left", "bottom", "right", "top"}), scale),
+          pieces::titled(text("place"), pictureRow(ctx, *row, placePicture, {"panel", "left", "bottom", "right", "top"}), scale),
           {row});
     }
     if (const auto* row = rowOf(ctx, "dock.hide"); row != nullptr) {
