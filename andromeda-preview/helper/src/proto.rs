@@ -31,6 +31,7 @@ pub const OP_ANNOT_ADD: u32 = 8;
 /// b = annotation id. Reply `OP_ANNOT_REPLY`.
 pub const OP_ANNOT_REMOVE: u32 = 9;
 /// fd = a file open for writing: the document with its annotations goes there. Reply `OP_SAVED`.
+/// a = 1: annotations hidden with `OP_ANNOT_SHOW` leave the document for good first.
 pub const OP_SAVE: u32 = 10;
 /// fd = the write end of a pipe: interleaved F32LE PCM goes there until the end of the stream. Reply `OP_AUDIO_REPLY`.
 pub const OP_AUDIO: u32 = 11;
@@ -47,6 +48,12 @@ pub const OP_LINKS: u32 = 16;
 pub const OP_OUTLINE: u32 = 17;
 /// a = `PAPER_*`: pages and tiles drawn from here on show on that paper. No reply.
 pub const OP_PAPER: u32 = 19;
+/// a = page index: the marks a person made there, the ones already in the file included. Reply `OP_MARKS_REPLY`.
+pub const OP_MARKS: u32 = 20;
+/// b = annotation id, c = 1 to show it or 0 to hide it. Reply `OP_ANNOT_REPLY`.
+pub const OP_ANNOT_SHOW: u32 = 21;
+/// b = annotation id, c = 0xRRGGBB. Reply `OP_ANNOT_REPLY`.
+pub const OP_ANNOT_COLOR: u32 = 22;
 pub const PAPER_WHITE: u32 = 0;
 pub const PAPER_CREAM: u32 = 1;
 pub const PAPER_DARK: u32 = 2;
@@ -87,6 +94,9 @@ pub const OP_LINKS_REPLY: u32 = 0x8d;
 /// b = entry count; fd (when b > 0) = per entry in reading order u32 depth (0 = top), u32 target page index
 /// (`u32::MAX` for none), u32 title byte length; then the UTF-8 titles in order.
 pub const OP_OUTLINE_REPLY: u32 = 0x8e;
+/// a = page, b = marks; the fd (b > 0) holds b records, bottom mark first: 4 f32 in points (origin top left), then
+/// u32 annotation id, u32 `ANNOT_*` kind and u32 0xRRGGBB.
+pub const OP_MARKS_REPLY: u32 = 0x90;
 /// a = ERR_*.
 pub const OP_ERROR: u32 = 0xff;
 

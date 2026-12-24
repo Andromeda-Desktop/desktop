@@ -85,6 +85,18 @@
     "draw": "Draw",
     "sign": "Sign"
   },
+  "marks": {
+    "color": "Color",
+    "yellow": "Yellow",
+    "green": "Green",
+    "blue": "Blue",
+    "pink": "Pink",
+    "orange": "Orange",
+    "remove": "Remove Mark",
+    "remove-highlight": "Remove Highlight",
+    "remove-note": "Remove Note",
+    "remove-drawing": "Remove Drawing"
+  },
   "note": {
     "hint": "Return adds · Esc cancels"
   },

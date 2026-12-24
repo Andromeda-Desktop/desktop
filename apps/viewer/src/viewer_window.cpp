@@ -317,6 +317,7 @@ namespace viewer {
     dropHelper();
     m_edits.clear();
     m_undone.clear();
+    m_readding = 0;
     m_stamp.reset();
     m_savedDepth = 0;
     m_pendingNote.reset();
@@ -426,6 +427,7 @@ namespace viewer {
       m_pages.assign(m_model.pageCount(), {});
       m_thumbs.assign(m_model.pageCount(), {});
       m_links.assign(m_model.pageCount(), {});
+      m_marks.assign(m_model.pageCount(), {});
       m_outline.clear();
       m_mode = Mode::Pdf;
       restoreViewState();
@@ -918,6 +920,31 @@ namespace viewer {
     return nullptr;
   }
 
+  void ViewerWindow::requestMarks(std::size_t page) {
+    if (page >= m_marks.size() || !m_marks[page].stale || m_marks[page].asked) {
+      return;
+    }
+    m_marks[page].stale = false;
+    m_marks[page].asked = true;
+    m_helper->request({.op = preview::op::Marks, .a = static_cast<std::uint32_t>(page)},
+                      [this, page, generation = m_generation](const preview::HelperReply& reply) {
+                        if (generation != m_generation || page >= m_marks.size()) {
+                          return;
+                        }
+                        PageMarks& out = m_marks[page];
+                        out.asked = false;
+                        out.marks = reply.msg.op == preview::op::MarksReply && reply.data != nullptr
+                            ? readMarks(reply.data->bytes(), reply.msg.b)
+                            : std::vector<Mark>{};
+                        kLog.debug("page {} has {} marks", page + 1, out.marks.size());
+                        requestMarks(page); // when an edit came meanwhile
+                      });
+  }
+
+  const Mark* ViewerWindow::markAt(std::size_t page, float x, float y) const {
+    return page < m_marks.size() ? viewer::markAt(m_marks[page].marks, x, y) : nullptr;
+  }
+
   void ViewerWindow::follow(const Link& link) {
     if (const auto* page = std::get_if<std::size_t>(&link.target)) {
       goToPage(*page);
@@ -971,6 +998,7 @@ namespace viewer {
         return;
       }
       requestLinks(i);
+      requestMarks(i);
       const RectF box = m_model.pageBox(i);
       // Past kBaseWidth the whole page stays at that width and tiles carry the detail in view.
       const auto width = std::min(kBaseWidth, static_cast<std::uint32_t>(std::lround((box.x1 - box.x0) * scale)));
@@ -1560,12 +1588,74 @@ namespace viewer {
 
   void ViewerWindow::highlightSelection() {
     if (m_selection && !m_selection->rects.empty()) {
-      addAnnotation(m_selection->page, preview::kAnnotHighlight, 0xffd400, annot::highlightBody(m_selection->rects));
+      addAnnotation(m_selection->page, preview::kAnnotHighlight, highlighter().rgb, annot::highlightBody(m_selection->rects));
     }
     m_selection.reset();
   }
 
-  void ViewerWindow::pageMenu(float x, float y) {
+  const HighlightColor& ViewerWindow::highlighter() const {
+    return highlightColor(m_state.get<std::string>("/viewer/highlighter", std::string(kHighlightColors.front().name)));
+  }
+
+  void ViewerWindow::setHighlighter(const HighlightColor& color) {
+    m_state.set("/viewer/highlighter", std::string(color.name));
+    syncHighlighters();
+  }
+
+  namespace {
+    // Menu ids past the menus' own rows.
+    constexpr std::int32_t kHighlightEntries = 100; // a colour for the selection
+    constexpr std::int32_t kMarkEntries = 200;      // a colour for the mark
+    constexpr std::int32_t kRemoveMark = 300;
+
+    ContextMenuControlEntry colorRow(std::int32_t first, std::uint32_t current) {
+      ContextMenuControlEntry row{.label = i18n::tr("viewer.marks.color")};
+      for (std::size_t i = 0; i < kHighlightColors.size(); ++i) {
+        const std::uint32_t rgb = kHighlightColors[i].rgb;
+        row.dots.push_back({.id = first + static_cast<std::int32_t>(i), .color = fixedColorSpec(rgbHex(rgb)),
+                            .selected = rgb == current});
+      }
+      return row;
+    }
+
+    // The colour a row's dot stands for; null for another id.
+    const HighlightColor* pickedColor(std::int32_t id, std::int32_t first) {
+      const auto at = static_cast<std::size_t>(id - first);
+      return id >= first && at < kHighlightColors.size() ? &kHighlightColors[at] : nullptr;
+    }
+  } // namespace
+
+  void ViewerWindow::addMarkEntries(std::vector<ContextMenuControlEntry>& entries, const Mark& mark) const {
+    const char* remove = "viewer.marks.remove";
+    switch (mark.kind) {
+    case preview::kAnnotHighlight:
+      entries.push_back(colorRow(kMarkEntries, mark.rgb));
+      remove = "viewer.marks.remove-highlight";
+      break;
+    case preview::kAnnotNote: remove = "viewer.marks.remove-note"; break;
+    case preview::kAnnotInk: remove = "viewer.marks.remove-drawing"; break;
+    default: break;
+    }
+    entries.push_back({.id = kRemoveMark, .label = i18n::tr(remove)});
+  }
+
+  bool ViewerWindow::pickMarkEntry(std::int32_t id, std::size_t page, const Mark& mark) {
+    if (id == kRemoveMark) {
+      changeMark({.id = mark.id, .page = page, .kind = mark.kind, .change = Edit::Change::Remove});
+      return true;
+    }
+    const HighlightColor* color = pickedColor(id, kMarkEntries);
+    if (color == nullptr) {
+      return false;
+    }
+    setHighlighter(*color);
+    if (color->rgb != mark.rgb) {
+      changeMark({.id = mark.id, .page = page, .kind = mark.kind, .rgb = color->rgb, .change = Edit::Change::Color, .was = mark.rgb});
+    }
+    return true;
+  }
+
+  void ViewerWindow::pageMenu(std::size_t page, const annot::Point& at, float x, float y) {
     enum : std::int32_t { kSelectAll = 1, kCopy, kHighlight, kFind, kPrint };
     std::vector<ContextMenuControlEntry> entries;
     const auto add = [&](std::int32_t id, const char* command, std::string label = {}) {
@@ -1575,6 +1665,12 @@ namespace viewer {
       }
     };
     std::string query;
+    std::optional<Mark> mark;
+    if (const Mark* found = markAt(page, at.x, at.y)) {
+      mark = *found;
+      addMarkEntries(entries, *mark);
+      entries.push_back({.separator = true});
+    }
     if (m_selection && !m_selection->text.empty()) {
       query = capQuery(snippetAround(m_selection->text, ""));
       std::string label = query;
@@ -1584,6 +1680,9 @@ namespace viewer {
       }
       add(kCopy, "edit.copy");
       entries.push_back({.id = kHighlight, .label = i18n::tr("viewer.tools.highlight"), .enabled = !m_selection->rects.empty()});
+      if (!mark && !m_selection->rects.empty()) {
+        entries.push_back(colorRow(kHighlightEntries, highlighter().rgb));
+      }
       add(kFind, "edit.find", i18n::tr("viewer.commands.search-for", "text", label));
     } else {
       add(kSelectAll, "edit.select-all");
@@ -1591,8 +1690,14 @@ namespace viewer {
         add(kPrint, "file.print");
       }
     }
-    m_window.openContextMenu(std::move(entries), x, y, [this, alive = std::weak_ptr<bool>(m_alive), query](std::int32_t id) {
-      if (alive.expired()) {
+    m_window.openContextMenu(std::move(entries), x, y, [this, alive = std::weak_ptr<bool>(m_alive), query, page, mark,
+                                                generation = m_generation](std::int32_t id) {
+      if (alive.expired() || generation != m_generation || (mark && pickMarkEntry(id, page, *mark))) {
+        return;
+      }
+      if (const HighlightColor* color = pickedColor(id, kHighlightEntries)) {
+        setHighlighter(*color);
+        highlightSelection();
         return;
       }
       switch (id) {
@@ -2017,6 +2122,8 @@ namespace viewer {
     m_findButton = nullptr;
     m_toolSwitch = nullptr;
     m_toolButton = nullptr;
+    m_highlighters = nullptr;
+    m_highlighterRings = {};
   }
 
   void ViewerWindow::forgetSidebar() {
@@ -2238,7 +2345,11 @@ namespace viewer {
     const float reserve = 12.0F * Style::fontSizeCaption * 0.6F * s;
     const float buttons = 2.0F * Tokens::sizeControlS * s;
     const float extras = (1.0F + (m_printButton != nullptr ? 1.0F : 0.0F) + (m_viewButton != nullptr ? 1.0F : 0.0F)) * (Tokens::sizeControlM + Tokens::spaceP8) * s;
+    // The highlighter's colours take their room first: they are what the tool in hand needs.
+    const bool highlights = m_highlighters != nullptr && m_tool == Tool::Highlight;
+    const float colors = (static_cast<float>(kHighlightColors.size()) * Tokens::sizeControlS + Tokens::spaceP8) * s;
     const float full = caption.measure(renderer, {}).width + (m_zoomOut->visible() ? 0.0F : buttons)
+        + (highlights && !m_highlighters->visible() ? colors : 0.0F)
         + (m_shareButton->visible() ? 0.0F : extras);
     const float budget = available - reserve;
     m_zoomOut->setVisible(full <= budget);
@@ -2248,6 +2359,10 @@ namespace viewer {
       if (button != nullptr) {
         button->setVisible(m_shareButton->visible());
       }
+    }
+    if (m_highlighters != nullptr) {
+      // A pane too narrow even without the other buttons: the colours stay in the menu of a highlight.
+      m_highlighters->setVisible(highlights && full - buttons - extras <= budget);
     }
   }
 
@@ -2374,10 +2489,19 @@ namespace viewer {
         float x = 0.0F;
         float y = 0.0F;
         Node::absolutePosition(tool, x, y);
+        entries.push_back(colorRow(kHighlightEntries, highlighter().rgb));
         m_window.openContextMenu(std::move(entries), x, y + tool->height(),
-                                 [this](std::int32_t id) { setTool(static_cast<Tool>(id)); }, AppWindow::ContextMenuOrigin::Button);
+                                 [this](std::int32_t id) {
+                                   if (const HighlightColor* color = pickedColor(id, kHighlightEntries)) {
+                                     setHighlighter(*color);
+                                     setTool(Tool::Highlight);
+                                   } else {
+                                     setTool(static_cast<Tool>(id));
+                                   }
+                                 }, AppWindow::ContextMenuOrigin::Button);
       });
     } else {
+      bar->addChild(buildHighlighters());
       std::vector<ui::SegmentedOption> options;
       for (const auto& [glyph, tip] : kTools) {
         options.push_back({.glyph = glyph, .tooltip = i18n::tr(tip)});
@@ -2408,6 +2532,43 @@ namespace viewer {
                               .height = Tokens::sizeControlM * s, .onClick = [this] { focusSearch(); }}));
     syncFindButton();
     return bar;
+  }
+
+  std::unique_ptr<Node> ViewerWindow::buildHighlighters() {
+    const float s = m_window.uiScale();
+    const float cell = Tokens::sizeControlS * s;
+    const float side = 14.0F * s;
+    const float ringSide = side + 6.0F * s;
+    auto row = ui::row({.align = FlexAlign::Center});
+    for (std::size_t i = 0; i < kHighlightColors.size(); ++i) {
+      const HighlightColor& color = kHighlightColors[i];
+      auto button = ui::button({.variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.marks." + std::string(color.name)),
+                                .radius = cell / 2.0F, .width = cell, .height = cell,
+                                .onClick = [this, i] { setHighlighter(kHighlightColors[i]); }});
+      const auto place = [&](std::unique_ptr<Node> node, float size) {
+        node->setParticipatesInLayout(false);
+        node->setPosition((cell - size) / 2.0F, (cell - size) / 2.0F);
+        return button->addChild(std::move(node));
+      };
+      m_highlighterRings[i] = place(ui::box({.border = colorSpecFromRole(ColorRole::Label1), .borderWidth = 1.5F * s,
+                                             .radius = ringSide / 2.0F, .width = ringSide, .height = ringSide}), ringSide);
+      place(ui::box({.fill = fixedColorSpec(rgbHex(color.rgb)), .radius = side / 2.0F, .width = side, .height = side}), side);
+      row->addChild(std::move(button));
+    }
+    row->setVisible(m_tool == Tool::Highlight);
+    m_highlighters = row.get();
+    syncHighlighters();
+    return row;
+  }
+
+  void ViewerWindow::syncHighlighters() {
+    const HighlightColor& now = highlighter();
+    for (std::size_t i = 0; i < m_highlighterRings.size(); ++i) {
+      if (m_highlighterRings[i] != nullptr) {
+        m_highlighterRings[i]->setVisible(kHighlightColors[i].name == now.name);
+      }
+    }
+    m_window.invalidate();
   }
 
   void ViewerWindow::syncFindButton() {
@@ -2521,9 +2682,9 @@ namespace viewer {
       const float h = box.y1 - box.y0;
       auto sheet = ui::inputArea({.cursorShape = ::CursorShape::Text, .width = w, .height = h});
       sheet->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_MIDDLE, BTN_RIGHT}));
-      sheet->setOnClick([this](const InputArea::PointerData& d) {
+      sheet->setOnClick([this, i, zoom](const InputArea::PointerData& d) {
         if (d.button == BTN_RIGHT) {
-          pageMenu(d.sceneX, d.sceneY);
+          pageMenu(i, {d.localX / zoom, d.localY / zoom}, d.sceneX, d.sceneY);
         }
       });
       InputArea* sheetArea = sheet.get();
@@ -3008,6 +3169,9 @@ namespace viewer {
       m_toolButton->setGlyph(kTools[index].first);
       m_toolButton->setTooltip(i18n::tr(kTools[index].second));
     }
+    if (m_highlighters != nullptr) {
+      m_highlighters->setVisible(tool == Tool::Highlight); // the next layout checks the room
+    }
     if (m_selection) {
       const std::size_t page = m_selection->page;
       m_selection.reset();
@@ -3037,14 +3201,32 @@ namespace viewer {
       } else if (m_selecting) {
         m_selecting = false;
         // A click with no drag on a link follows it.
-        const Link* link = m_tool == Tool::Select && m_selection && m_lastClick.count == 1 &&
-                                   std::abs(x - m_selection->x0) <= 2.0F && std::abs(y - m_selection->y0) <= 2.0F
-                               ? linkAt(page, m_selection->x0, m_selection->y0)
-                               : nullptr;
+        const bool clicked = m_selection && m_lastClick.count == 1 && std::abs(x - m_selection->x0) <= 2.0F &&
+                             std::abs(y - m_selection->y0) <= 2.0F;
+        const Link* link = m_tool == Tool::Select && clicked ? linkAt(page, m_selection->x0, m_selection->y0) : nullptr;
         if (link != nullptr) {
           m_selection.reset();
           fillMarks(page);
           follow(*link);
+          return;
+        }
+        // A click with the highlighter on a highlight offers its colours and its removal.
+        if (const Mark* mark = m_tool == Tool::Highlight && clicked ? markAt(page, x, y) : nullptr;
+            mark != nullptr && mark->kind == preview::kAnnotHighlight && page < m_markLayers.size() && m_markLayers[page] != nullptr) {
+          m_selection.reset();
+          fillMarks(page);
+          std::vector<ContextMenuControlEntry> entries;
+          addMarkEntries(entries, *mark);
+          float menuX = 0.0F;
+          float menuY = 0.0F;
+          Node::mapToScene(m_markLayers[page], x * m_model.zoom(), y * m_model.zoom(), menuX, menuY);
+          m_window.openContextMenu(std::move(entries), menuX, menuY,
+                                   [this, alive = std::weak_ptr<bool>(m_alive), page, mark = *mark,
+                                    generation = m_generation](std::int32_t id) {
+                                     if (!alive.expired() && generation == m_generation) {
+                                       pickMarkEntry(id, page, mark);
+                                     }
+                                   });
           return;
         }
         m_highlightOnSelect = m_tool == Tool::Highlight;
@@ -3197,6 +3379,7 @@ namespace viewer {
     const int fd = annot::sealedMemfd(edit.body);
     if (fd < 0) {
       kLog.warn("cannot pass the annotation to the helper");
+      m_readding = 0;
       return;
     }
     m_helper->request(
@@ -3207,12 +3390,27 @@ namespace viewer {
           }
           if (reply.msg.op != preview::op::AnnotReply) {
             kLog.warn("annotation {} on page {} refused", kind, page + 1);
+            if (edit.id != 0 && edit.id == m_readding) {
+              m_readding = 0;
+              std::erase_if(m_undone, [&](const Edit& later) { return later.id == edit.id; });
+            }
             if (std::erase_if(m_pendingInk, [&](const PendingInk& ink) { return ink.page == page && !ink.shownAfter; })
                 > 0) {
               fillMarks(page);
               m_window.invalidate();
             }
             return;
+          }
+          // What a redo adds again has a new id; the steps still to redo follow it.
+          if (edit.id != 0 && !replaces) {
+            for (Edit& later : m_undone) {
+              if (later.id == edit.id) {
+                later.id = reply.msg.b;
+              }
+            }
+            if (m_readding == edit.id) {
+              m_readding = 0;
+            }
           }
           edit.id = reply.msg.b;
           if (kind == preview::kAnnotStamp) {
@@ -3238,6 +3436,9 @@ namespace viewer {
   }
 
   void ViewerWindow::rerenderPage(std::size_t page) {
+    if (page < m_marks.size()) {
+      m_marks[page].stale = true;
+    }
     if (page < m_pages.size()) {
       m_pages[page].requestedWidth = 0;
       m_thumbs[page].requestedWidth = 0;
@@ -3251,8 +3452,52 @@ namespace viewer {
     requestVisiblePages();
   }
 
+  void ViewerWindow::changeMark(Edit edit) {
+    if (!m_helper) {
+      return;
+    }
+    if (m_stamp && m_stamp->id == edit.id) {
+      const std::size_t page = m_stamp->page;
+      m_stamp.reset();
+      fillMarks(page);
+    }
+    sendChange(edit, true);
+    m_undone.clear();
+    m_edits.push_back(std::move(edit));
+    updateTitle();
+  }
+
+  void ViewerWindow::sendChange(const Edit& edit, bool forward) {
+    preview::HelperMsg msg{.op = preview::op::AnnotShow, .b = edit.id, .c = forward ? 0U : 1U};
+    if (edit.change == Edit::Change::Color) {
+      msg.op = preview::op::AnnotColor;
+      msg.c = forward ? edit.rgb : edit.was;
+    }
+    m_helper->request(msg, [this, op = msg.op, generation = m_generation](const preview::HelperReply& reply) {
+      if (generation != m_generation) {
+        return;
+      }
+      if (reply.msg.op != preview::op::AnnotReply) {
+        kLog.warn("a change to a mark was refused");
+        return;
+      }
+      kLog.info("page {}: mark {} {}", reply.msg.a + 1, reply.msg.b, op == preview::op::AnnotColor ? "has another colour" : "shown or hidden");
+      rerenderPage(reply.msg.a);
+    });
+  }
+
   void ViewerWindow::undo() {
     if (m_edits.empty() || m_saving || !m_helper) {
+      return;
+    }
+    if (m_edits.back().change != Edit::Change::Add) {
+      sendChange(m_edits.back(), false);
+      m_undone.push_back(std::move(m_edits.back()));
+      m_edits.pop_back();
+      if (m_savedDepth > m_edits.size()) {
+        m_savedDepth.reset();
+      }
+      updateTitle();
       return;
     }
     const std::uint32_t id = m_edits.back().id;
@@ -3278,9 +3523,19 @@ namespace viewer {
     if (m_undone.empty() || m_saving || !m_helper) {
       return;
     }
+    if (m_readding != 0 && m_undone.back().id == m_readding) {
+      return; // its mark is on the way back and has no id yet
+    }
     Edit edit = std::move(m_undone.back());
     m_undone.pop_back();
-    sendAnnotation(std::move(edit));
+    if (edit.change == Edit::Change::Add) {
+      m_readding = edit.id;
+      sendAnnotation(std::move(edit));
+      return;
+    }
+    sendChange(edit, true);
+    m_edits.push_back(std::move(edit));
+    updateTitle();
   }
 
   namespace {
@@ -3330,7 +3585,7 @@ namespace viewer {
     auto temp = std::make_shared<SaveTemp>(fcntl(fd, F_DUPFD_CLOEXEC, 0), tmp);
     m_saving = true;
     m_helper->request(
-        {.op = preview::op::Save}, fd,
+        {.op = preview::op::Save, .a = 1}, fd,
         [this, temp, target, depth = m_edits.size(), then = std::move(then), generation = m_generation](const preview::HelperReply& reply) {
           const bool saved = reply.msg.op == preview::op::Saved;
           // fsync and rename block for 100s of ms under disk load: they run on the file-op thread.
@@ -3363,12 +3618,17 @@ namespace viewer {
                   return;
                 }
                 m_saving = false;
+                // The helper dropped the marks taken away before the save, whether or not the file was written.
+                const std::size_t left = forgetRemoved(m_edits, depth);
                 if (!ok) {
+                  if (left != depth) {
+                    m_savedDepth.reset();
+                  }
                   kLog.warn("saving {} failed", m_path.string());
                   return;
                 }
                 m_identity = FileId::read(m_path);
-                m_savedDepth = depth;
+                m_savedDepth = left;
                 kLog.info("saved {}", m_path.string());
                 updateTitle();
                 if (then && !unsaved()) {
