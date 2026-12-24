@@ -107,6 +107,13 @@ namespace andromeda {
 
     std::string text(const std::optional<Keybind>& action) { return action ? formatAction(*action) : ""; }
 
+    // In GestureUse order. The overview follows fingers that move up and down or pinch, never sideways.
+    constexpr std::array<std::string_view, 6> kGestureUses = {"auto",     "workspaces", "windows",
+                                                              "overview", "actions",    "none"};
+    constexpr std::array<std::string_view, 5> kSidewaysUses = {"auto", "workspaces", "windows", "actions", "none"};
+    constexpr std::array<std::string_view, 4> kPinchUses = {"auto", "overview", "actions", "none"};
+    std::string text(GestureUse use) { return std::string(kGestureUses[static_cast<size_t>(use)]); }
+
     std::string text(WindowDragToggle toggle) { return std::string(kDragToggle[static_cast<size_t>(toggle)]); }
     std::string text(TrackLayout track) { return track == TrackLayout::Global ? "global" : "window"; }
     std::string text(ColorScheme scheme) { return std::string(kScheme[static_cast<size_t>(scheme)]); }
@@ -494,6 +501,26 @@ namespace andromeda {
         Spec{"hot_corners.bottom_right.enabled", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.hotCorners.corners[3].enabled); }},
         Spec{"hot_corners.bottom_right.delay_ms", Kind::Int, 0, 10000, {}, [](const Config& c) { return text(c.hotCorners.corners[3].delayMs); }},
         Spec{"hot_corners.bottom_right.action", Kind::Action, 0, 0, {}, [](const Config& c) { return text(c.hotCorners.corners[3].action); }},
+        Spec{"gestures.three_horizontal.use", Kind::Choice, 0, 0, kSidewaysUses, [](const Config& c) { return text(c.gestures.threeHorizontal.use); }},
+        Spec{"gestures.three_horizontal.left", Kind::Action, 0, 0, {}, [](const Config& c) { return text(c.gestures.threeHorizontal.actions[0]); }},
+        Spec{"gestures.three_horizontal.right", Kind::Action, 0, 0, {}, [](const Config& c) { return text(c.gestures.threeHorizontal.actions[1]); }},
+        Spec{"gestures.three_horizontal.repeat", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.gestures.threeHorizontal.repeat); }},
+        Spec{"gestures.three_vertical.use", Kind::Choice, 0, 0, kGestureUses, [](const Config& c) { return text(c.gestures.threeVertical.use); }},
+        Spec{"gestures.three_vertical.up", Kind::Action, 0, 0, {}, [](const Config& c) { return text(c.gestures.threeVertical.actions[0]); }},
+        Spec{"gestures.three_vertical.down", Kind::Action, 0, 0, {}, [](const Config& c) { return text(c.gestures.threeVertical.actions[1]); }},
+        Spec{"gestures.three_vertical.repeat", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.gestures.threeVertical.repeat); }},
+        Spec{"gestures.four_horizontal.use", Kind::Choice, 0, 0, kSidewaysUses, [](const Config& c) { return text(c.gestures.fourHorizontal.use); }},
+        Spec{"gestures.four_horizontal.left", Kind::Action, 0, 0, {}, [](const Config& c) { return text(c.gestures.fourHorizontal.actions[0]); }},
+        Spec{"gestures.four_horizontal.right", Kind::Action, 0, 0, {}, [](const Config& c) { return text(c.gestures.fourHorizontal.actions[1]); }},
+        Spec{"gestures.four_horizontal.repeat", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.gestures.fourHorizontal.repeat); }},
+        Spec{"gestures.four_vertical.use", Kind::Choice, 0, 0, kGestureUses, [](const Config& c) { return text(c.gestures.fourVertical.use); }},
+        Spec{"gestures.four_vertical.up", Kind::Action, 0, 0, {}, [](const Config& c) { return text(c.gestures.fourVertical.actions[0]); }},
+        Spec{"gestures.four_vertical.down", Kind::Action, 0, 0, {}, [](const Config& c) { return text(c.gestures.fourVertical.actions[1]); }},
+        Spec{"gestures.four_vertical.repeat", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.gestures.fourVertical.repeat); }},
+        Spec{"gestures.four_pinch.use", Kind::Choice, 0, 0, kPinchUses, [](const Config& c) { return text(c.gestures.fourPinch.use); }},
+        Spec{"gestures.four_pinch.in", Kind::Action, 0, 0, {}, [](const Config& c) { return text(c.gestures.fourPinch.actions[0]); }},
+        Spec{"gestures.four_pinch.out", Kind::Action, 0, 0, {}, [](const Config& c) { return text(c.gestures.fourPinch.actions[1]); }},
+        Spec{"gestures.four_pinch.repeat", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.gestures.fourPinch.repeat); }},
         Spec{"general.mod_key", Kind::Choice, 0, 0, kModKeys, [](const Config& c) { return text(c.general.modKey); }},
         Spec{"power.on_battery", Kind::Bool, 0, 0, {}, [](const Config&) { return std::string("false"); }, true},
     };

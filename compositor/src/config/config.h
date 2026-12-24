@@ -271,6 +271,16 @@ namespace andromeda {
     LeftMiddleRight,
   };
 
+  // What a three- or four-finger touchpad gesture does.
+  enum class GestureUse : uint8_t {
+    Auto,       // the built-in use of that gesture
+    Workspaces, // switches workspaces, following the fingers
+    Windows,    // scrolls the strip of windows, or steps through the window switcher where there is none
+    Overview,   // opens and closes the overview, following the fingers
+    Actions,    // runs an action for each way
+    None,       // nothing; with nothing on the other axis either, applications get the gesture
+  };
+
   enum class DragLock : uint8_t {
     Off,
     Timeout,
@@ -1102,6 +1112,25 @@ namespace andromeda {
       std::array<HotCorner, 4> corners;
       bool operator==(const HotCorners&) const = default;
     } hotCorners;
+
+    struct Gesture {
+      GestureUse use = GestureUse::Auto;
+      // For GestureUse::Actions: left and right, up and down, or in and out.
+      std::array<std::optional<Keybind>, 2> actions;
+      // Run the action again for each further step the fingers go.
+      bool repeat = false;
+      bool operator==(const Gesture&) const = default;
+    };
+
+    // Touchpad gestures of three and four fingers.
+    struct Gestures {
+      Gesture threeHorizontal;
+      Gesture threeVertical;
+      Gesture fourHorizontal;
+      Gesture fourVertical;
+      Gesture fourPinch;
+      bool operator==(const Gestures&) const = default;
+    } gestures;
 
     // Black rounded corners drawn over every output, above all surfaces.
     struct ScreenCorners {
