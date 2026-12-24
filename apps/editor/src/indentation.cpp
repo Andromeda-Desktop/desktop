@@ -1,5 +1,6 @@
 #include "indentation.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <map>
@@ -77,6 +78,11 @@ namespace editor {
       return std::nullopt;
     }
     return IndentRule{IndentStyle::Spaces, best};
+  }
+
+  std::string indentText(const ResolvedIndent& indent) {
+    return indent.style == IndentStyle::Tabs ? std::string("\t")
+                                             : std::string(static_cast<std::size_t>(std::max(indent.width, 1)), ' ');
   }
 
   ResolvedIndent resolveIndent(const EditorSettings& settings, std::string_view language,

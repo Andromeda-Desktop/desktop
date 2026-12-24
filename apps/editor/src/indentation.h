@@ -4,6 +4,7 @@
 #include "settings.h"
 
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace editor {
@@ -20,6 +21,8 @@ namespace editor {
     Source source = Source::Default;
     bool operator==(const ResolvedIndent&) const = default;
   };
+  // One level: what Tab writes.
+  [[nodiscard]] std::string indentText(const ResolvedIndent& indent);
 
   // Chain: the pick for this document > .editorconfig (when settings.editorconfig and it sets indent_style or
   // indent_size) > the file's own indentation (when settings.matchFile) > the language's rule > the settings default.

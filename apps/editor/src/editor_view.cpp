@@ -1015,10 +1015,10 @@ namespace editor {
     });
     m_panes[secondary ? 1 : 0].spacer=group->addChild(ui::node({}));
     field->onCommand([this,t,input](auto k,auto mods){
-      if (k==XKB_KEY_Tab && !mods && !t->readOnly && !input->composing()) {
-        const auto indent=t->indent.style==IndentStyle::Tabs ? std::string("\t")
-                                                             : std::string(static_cast<std::size_t>(t->indent.width),' ');
-        input->textInputApplyEdit({.commitText=indent,.hasCommitText=true});
+      if (KeySymbol::isTab(k) && (!mods || mods==KeyMod::Shift) && !t->readOnly && !input->composing()) {
+        if (mods) changeLines(LineEdit::Outdent);
+        else if (severalLines(t->buffer->text(),input->selection())) changeLines(LineEdit::Indent);
+        else input->textInputApplyEdit({.commitText=indentText(t->indent),.hasCommitText=true});
         return true;
       }
       return commands().handleKey(k,mods);
