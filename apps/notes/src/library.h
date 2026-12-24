@@ -27,7 +27,7 @@ namespace notes {
     std::vector<desk::notes::Row> rows;    // newest first
     std::vector<desk::notes::Row> deleted; // newest first
     std::vector<std::string> notebooks;    // by name
-    std::vector<desk::notes::KeyPoint> points; // by note as in `rows`, then by line
+    std::vector<desk::notes::ListedLine> lines; // by note as in `rows`, then by line
     std::vector<std::filesystem::path> folders; // those that can hold notes, "" is the Notes folder
     bool readable = true;
     bool scanning = true; // the first look at the files still runs

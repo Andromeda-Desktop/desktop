@@ -32,8 +32,8 @@ namespace notes {
   class PointsView {
   public:
     struct Actions {
-      std::function<void(const Card&, const desk::notes::KeyPoint&)> toggle;
-      std::function<void(const Card&, const desk::notes::KeyPoint&)> open;
+      std::function<void(const Card&, const desk::notes::ListedLine&)> toggle;
+      std::function<void(const Card&, const desk::notes::ListedLine&)> open;
       std::function<void(const std::string& words)> add;
       std::function<void(const Node* anchor)> chooseNote;
       // The filter or the empty state changed what there is to show.

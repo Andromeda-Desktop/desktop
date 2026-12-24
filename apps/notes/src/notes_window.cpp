@@ -63,8 +63,8 @@ namespace notes {
         m_keepOnTop(std::move(keepOnTop)),
         m_page(hub.library().folder(), hub.events(View::Main)), m_drop(display, window, m_page),
         m_points(window.input(),
-                 {.toggle = [this](const Card& card, const desk::notes::KeyPoint& point) { toggle(card, point); },
-                  .open = [this](const Card& card, const desk::notes::KeyPoint& point) { openPoint(card, point); },
+                 {.toggle = [this](const Card& card, const desk::notes::ListedLine& point) { toggle(card, point); },
+                  .open = [this](const Card& card, const desk::notes::ListedLine& point) { openPoint(card, point); },
                   .add = [this](const std::string& words) { addPoint(words); },
                   .chooseNote = [this](const Node* anchor) { chooseNote(anchor); },
                   .filter =
@@ -647,12 +647,12 @@ namespace notes {
     m_window.invalidate();
   }
 
-  void NotesWindow::toggle(const Card& card, const desk::notes::KeyPoint& point) {
+  void NotesWindow::toggle(const Card& card, const desk::notes::ListedLine& point) {
     m_failure.clear();
     m_hub.edit(card.path, card.noteId, {desk::notes::CheckLine{{point.content, point.index}, !point.done}});
   }
 
-  void NotesWindow::openPoint(const Card& card, const desk::notes::KeyPoint& point) {
+  void NotesWindow::openPoint(const Card& card, const desk::notes::ListedLine& point) {
     // Copies: the cards are built again below.
     const std::filesystem::path note = card.path;
     const desk::notes::LineRef line{point.content, point.index};

@@ -12,30 +12,30 @@ namespace notes {
 
   namespace {
 
-    using desk::notes::KeyPoint;
+    using desk::notes::ListedLine;
 
-    bool takes(PointFilter filter, const KeyPoint& point, std::chrono::year_month_day today) {
+    bool takes(PointFilter filter, const ListedLine& point, std::chrono::year_month_day today) {
       switch (filter) {
       case PointFilter::Open:
-        return !point.done;
+        return point.key && !point.done;
       case PointFilter::Due:
-        return !point.done && point.when.has_value();
+        return point.key && !point.done && point.when.has_value();
       case PointFilter::Done:
-        return point.done;
+        return point.key && point.done;
       case PointFilter::Today:
-        return !point.done && point.when && point.when->date <= today;
+        return dueToday(point, today);
       }
       return false;
     }
 
     // A point with a day and no time is due at the end of it.
-    std::pair<std::chrono::sys_days, std::chrono::minutes> dueAt(const KeyPoint& point) {
+    std::pair<std::chrono::sys_days, std::chrono::minutes> dueAt(const ListedLine& point) {
       return {std::chrono::sys_days(point.when->date), point.when->time.value_or(std::chrono::hours(24))};
     }
 
     std::pair<std::chrono::sys_days, std::chrono::minutes> soonest(const Card& card) {
       auto first = std::pair{std::chrono::sys_days::max(), std::chrono::minutes::max()};
-      for (const KeyPoint* point : card.points) {
+      for (const ListedLine* point : card.points) {
         if (point->when) {
           first = std::min(first, dueAt(*point));
         }
@@ -75,7 +75,7 @@ namespace notes {
 
     std::vector<Card> cards;
     std::unordered_map<std::string_view, std::size_t> at;
-    for (const KeyPoint& point : catalogue.points) {
+    for (const ListedLine& point : catalogue.lines) {
       if (!takes(filter, point, today) || (found != nullptr && !matched.contains(point.path.native()))) {
         continue;
       }
@@ -99,11 +99,11 @@ namespace notes {
   std::vector<Card>
   keepPlaces(const std::vector<Card>& shown, std::vector<Card> next, const Catalogue& catalogue) {
     const Rows rows = rowsByPath(catalogue.rows);
-    std::unordered_map<std::string_view, std::vector<const KeyPoint*>> current;
+    std::unordered_map<std::string_view, std::vector<const ListedLine*>> current;
     for (const Card& card : shown) {
       current.try_emplace(card.path.native());
     }
-    for (const KeyPoint& point : catalogue.points) {
+    for (const ListedLine& point : catalogue.lines) {
       if (const auto note = current.find(point.path.native()); note != current.end()) {
         note->second.push_back(&point);
       }
@@ -121,16 +121,16 @@ namespace notes {
       if (row == rows.end()) {
         continue;
       }
-      const std::vector<const KeyPoint*>& now = current[before.path.native()];
-      std::unordered_set<const KeyPoint*> keep;
-      for (const KeyPoint* old : before.points) {
+      const std::vector<const ListedLine*>& now = current[before.path.native()];
+      std::unordered_set<const ListedLine*> keep;
+      for (const ListedLine* old : before.points) {
         // A check changes the line, not its words: among equal words the nearest line is the same one.
-        const KeyPoint* match = nullptr;
-        for (const KeyPoint* point : now) {
-          const auto distance = [&](const KeyPoint* other) {
+        const ListedLine* match = nullptr;
+        for (const ListedLine* point : now) {
+          const auto distance = [&](const ListedLine* other) {
             return other->index > old->index ? other->index - old->index : old->index - other->index;
           };
-          if (point->text == old->text && !keep.contains(point)
+          if (point->text == old->text && point->key == old->key && !keep.contains(point)
               && (match == nullptr || distance(point) < distance(match))) {
             match = point;
           }
@@ -143,7 +143,7 @@ namespace notes {
         keep.insert(card->second->points.begin(), card->second->points.end());
       }
       Card card = cardOf(*row->second);
-      for (const KeyPoint* point : now) {
+      for (const ListedLine* point : now) {
         if (keep.contains(point)) {
           card.points.push_back(point);
         }
@@ -161,7 +161,7 @@ namespace notes {
     return out;
   }
 
-  ShownLine shownLine(const KeyPoint& point) {
+  ShownLine shownLine(const ListedLine& point) {
     // Every link shows its words alone; whether a target opens is the page's question, which reads the disk.
     const std::vector<marks::Line> lines = marks::parse(point.content, {}, false, [](std::string_view) { return true; });
     const std::string_view content = point.content;

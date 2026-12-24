@@ -11,8 +11,10 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -42,6 +44,7 @@ namespace {
     std::string page;
     notes::OpenNotes notes{[this](notes::View) { return page; }, root};
     std::shared_ptr<const notes::Catalogue> catalogue;
+    std::set<notes::SessionId> timers; // the save timers the app would run
     notes::Library library;
 
     explicit Window(const fs::path& folder)
@@ -62,6 +65,8 @@ namespace {
           });
         } else if (const auto* load = std::get_if<notes::ReadJob>(&job)) {
           library.read(load->path, [this, id = load->id](auto result) { apply(notes.read(id, std::move(result))); });
+        } else if (const auto* timer = std::get_if<notes::TimerJob>(&job)) {
+          timers.insert(timer->id);
         }
       }
     }
@@ -85,11 +90,26 @@ namespace {
       page = notes.shownBody();
     }
 
-    void type(const std::string& line) {
+    // Types a line and saves at once, as a window that loses focus does.
+    void typeAndFlush(const std::string& line) {
       page += line + "\n";
       apply(notes.edited());
       apply(notes.flush());
       pump();
+    }
+
+    // The debounce ends.
+    void elapse() {
+      for (const notes::SessionId id : std::exchange(timers, {})) {
+        apply(notes.timer(id));
+      }
+      pump();
+    }
+
+    // A note being read again at the flush is written only when the debounce ends.
+    void type(const std::string& line) {
+      typeAndFlush(line);
+      elapse();
     }
   };
 
@@ -229,6 +249,30 @@ namespace {
     return true;
   }
 
+  // A file event just before the typing has the note being read again: the words reach the file when the debounce
+  // ends, whether that is before or after the read returns.
+  void rereading(const fs::path& base) {
+    const fs::path folder = base / "rereading";
+    fs::create_directories(folder);
+    put(folder / "a.md", "# note1\n");
+    Window window(folder);
+    window.show("a.md");
+    window.pump();
+    const auto holds = [&](const std::string& line) { return slurp(folder / "a.md").find(line) != std::string::npos; };
+
+    window.apply(window.notes.changed("a.md"));
+    window.typeAndFlush("typed while it was read");
+    check(!holds("typed while it was read"), "the flush wrote during a re-read: the wait is no longer covered");
+    window.elapse();
+    check(holds("typed while it was read"), "words typed during a re-read never reached the note");
+
+    window.apply(window.notes.changed("a.md"));
+    window.page += "typed as the debounce ended\n";
+    window.apply(window.notes.edited());
+    window.elapse();
+    check(holds("typed as the debounce ended"), "words whose debounce ended during a re-read were lost");
+  }
+
   // Another program (Files, a sync) moves the shown note: it is followed, and only a removal shows as gone.
   void moves(const fs::path& base) {
     const fs::path folder = base / "moves";
@@ -326,6 +370,7 @@ int main() {
     return 1;
   }
   renames(made);
+  rereading(made);
   moves(made);
   restored(made);
   unsaved(made);

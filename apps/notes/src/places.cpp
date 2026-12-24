@@ -13,9 +13,9 @@ namespace notes {
   namespace {
     std::unordered_set<std::string> duePaths(const Catalogue& catalogue, std::chrono::year_month_day today) {
       std::unordered_set<std::string> due;
-      for (const desk::notes::KeyPoint& point : catalogue.points) {
-        if (!point.done && point.when && point.when->date <= today) {
-          due.insert(point.path.string());
+      for (const desk::notes::ListedLine& line : catalogue.lines) {
+        if (dueToday(line, today)) {
+          due.insert(line.path.string());
         }
       }
       return due;
@@ -36,6 +36,10 @@ namespace notes {
 
   std::chrono::year_month_day dayOf(std::chrono::system_clock::time_point time) { return dateOf(localTime(time)); }
 
+  bool dueToday(const desk::notes::ListedLine& line, std::chrono::year_month_day today) {
+    return !line.done && line.when && line.when->date <= today;
+  }
+
   Counts countPlaces(const Catalogue& catalogue, std::chrono::year_month_day today) {
     Counts counts;
     counts.all = catalogue.rows.size();
@@ -48,11 +52,9 @@ namespace notes {
         ++counts.notebooks[static_cast<std::size_t>(notebook - catalogue.notebooks.begin())];
       }
     }
-    for (const desk::notes::KeyPoint& point : catalogue.points) {
-      if (!point.done && point.when && point.when->date <= today) {
-        ++counts.today;
-      }
-    }
+    counts.today = static_cast<std::size_t>(std::ranges::count_if(
+        catalogue.lines, [&](const desk::notes::ListedLine& line) { return dueToday(line, today); }
+    ));
     return counts;
   }
 

@@ -463,7 +463,7 @@ namespace {
     Folder folder("index");
     spit(folder.root / "Work/a.md", "---\nid: 1\ndesktop: cream\n---\n# Website launch\n![hero](pics/a (1).png)\n"
                                     "Page ==opens== fast #key\n- [x] ship @2026-12-24 #key\n");
-    spit(folder.root / "b.md", "# Groceries\nRice, website notes, \xc3\x89" "COLE\n");
+    spit(folder.root / "b.md", "# Groceries\nRice, website notes, \xc3\x89" "COLE\ncall @2026-12-30 10:00\n");
     spit(folder.root / ".deleted/c.md", "---\ndeleted: \"2026-12-23T00:00:00Z Home\"\n---\n# Old website\n");
     spit(folder.root / "Work/deeper/d.md", "not listed\n");
     spit(folder.root / "Work/notes.txt", "not listed\n");
@@ -487,9 +487,16 @@ namespace {
     TEST_CHECK(rows[2].path == "latin.md" && !rows[2].editable && rows[2].title == "caf\xef\xbf\xbd");
     TEST_CHECK(index.deleted().size() == 1 && index.deleted()[0].notebook == "Home");
 
-    const auto points = index.keyPoints();
-    TEST_CHECK(points.size() == 2 && points[0].text == "Page opens fast" && !points[0].check);
-    TEST_CHECK(points[1].check && points[1].done && points[1].when && points[1].content.starts_with("- [x] ship"));
+    // The key points, and every other line with a day.
+    const auto lines = index.lines();
+    TEST_CHECK(lines.size() == 3 && lines[0].text == "Page opens fast" && lines[0].key && !lines[0].check);
+    TEST_CHECK(lines[1].check && lines[1].done && lines[1].when && lines[1].content.starts_with("- [x] ship"));
+    TEST_CHECK(lines[2].path == "b.md" && lines[2].title == "Groceries" && lines[2].text == "call" && !lines[2].key);
+    TEST_CHECK(index.keyPoints("Work/a.md") == std::vector<ListedLine>(lines.begin(), lines.begin() + 2));
+    TEST_CHECK(index.keyPoints("b.md").empty());
+    Index marks(folder.root, folder.base / "marks", Index::Holds::Marks);
+    marks.refresh(kGo);
+    TEST_CHECK(marks.lines().empty() && marks.keyPoints("Work/a.md") == index.keyPoints("Work/a.md"));
 
     const auto paths = [&](std::string_view query) {
       std::vector<std::string> out;
@@ -522,7 +529,7 @@ namespace {
     const fs::path cache = folder.base / "cache" / "index";
     TEST_CHECK(fs::status(cache).permissions() == (fs::perms::owner_read | fs::perms::owner_write));
     Index warm(folder.root, cache);
-    TEST_CHECK(warm.load() && warm.rows() == index.rows() && warm.keyPoints() == index.keyPoints());
+    TEST_CHECK(warm.load() && warm.rows() == index.rows() && warm.lines() == index.lines());
     TEST_CHECK(warm.deleted() == index.deleted() && !warm.refresh(kGo));
     TEST_CHECK(*warm.search("website", kGo) == *index.search("website", kGo));
 

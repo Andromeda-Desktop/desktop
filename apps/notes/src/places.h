@@ -23,7 +23,7 @@ namespace notes {
   };
 
   struct Counts {
-    std::size_t today = 0;     // open key points due today or earlier
+    std::size_t today = 0;     // the lines Today lists
     std::size_t keyPoints = 0; // open key points
     std::size_t onDesktop = 0;
     std::size_t all = 0;
@@ -32,6 +32,9 @@ namespace notes {
   };
 
   [[nodiscard]] std::chrono::year_month_day dayOf(std::chrono::system_clock::time_point time);
+
+  // What Today lists and counts: an open line with a day of today or earlier, a key point or not.
+  [[nodiscard]] bool dueToday(const desk::notes::ListedLine& line, std::chrono::year_month_day today);
 
   [[nodiscard]] Counts countPlaces(const Catalogue& catalogue, std::chrono::year_month_day today);
 

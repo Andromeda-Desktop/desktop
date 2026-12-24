@@ -46,7 +46,7 @@ public:
   }
 
   void rows(std::function<void(std::vector<desk::notes::Row>)> reply);
-  void keyPoints(std::filesystem::path note, std::function<void(std::vector<desk::notes::KeyPoint>)> reply);
+  void keyPoints(std::filesystem::path note, std::function<void(std::vector<desk::notes::ListedLine>)> reply);
 
 private:
   struct Task {

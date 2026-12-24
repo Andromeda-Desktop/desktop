@@ -238,7 +238,7 @@ namespace notes {
       }
     }
     std::ranges::sort(catalogue->notebooks, {}, [](const std::string& name) { return StringUtils::foldForSearch(name); });
-    catalogue->points = m_index.keyPoints();
+    catalogue->lines = m_index.lines();
 
     ++m_publishes;
     std::unordered_set<std::string_view> present;

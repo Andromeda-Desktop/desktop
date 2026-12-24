@@ -20,7 +20,7 @@
 
 namespace notes {
 
-  using desk::notes::KeyPoint;
+  using desk::notes::ListedLine;
 
   // Lays the cards out on every pass, as the scroll moves them.
   class PointsView::Surface final : public Node {
@@ -595,7 +595,7 @@ namespace notes {
     const float height = rowHeight(s, m_textScale);
     const float size = Tokens::componentCheckSize * s;
     const float textX = inset + Tokens::componentNoteIndent * s;
-    const KeyPoint& point = *card.points[index];
+    const ListedLine& point = *card.points[index];
     const auto centred = [height](float tall) { return std::round((height - tall) / 2.0F); };
 
     std::size_t position = index;
@@ -609,7 +609,7 @@ namespace notes {
     line.hot->setOpacity(cursor || line.row->hovered() ? 1.0F : 0.0F);
 
     line.check->setVisible(point.check);
-    line.bullet->setVisible(!point.check);
+    line.bullet->setVisible(!point.check && point.key);
     if (point.check) {
       line.check->setEnabled(card.editable);
       line.check->setPosition(inset, centred(size));
@@ -742,7 +742,7 @@ namespace notes {
       return false;
     }
     const Card held = m_cards[card];
-    const KeyPoint& point = *held.points[line];
+    const ListedLine& point = *held.points[line];
     if (KeySymbol::isEnter(sym)) {
       m_actions.open(held, point);
     } else if (point.check && held.editable) {

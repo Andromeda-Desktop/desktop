@@ -1,6 +1,7 @@
 // Cards from the index of a real folder.
 #include "key_points.h"
 #include "notes/index.h"
+#include "places.h"
 
 #include <algorithm>
 #include <atomic>
@@ -50,7 +51,7 @@ namespace {
       index.refresh(keep);
       notes::Catalogue out;
       out.rows = index.rows();
-      out.points = index.keyPoints();
+      out.lines = index.lines();
       return out;
     }
   };
@@ -60,7 +61,7 @@ namespace {
     std::string out;
     for (const Card& card : cards) {
       out += (out.empty() ? "" : "; ") + card.title + ":";
-      for (const desk::notes::KeyPoint* point : card.points) {
+      for (const desk::notes::ListedLine* point : card.points) {
         out += (point->done ? " +" : " -") + notes::shownLine(*point).text;
       }
     }
@@ -141,21 +142,49 @@ namespace {
     folder.put("A.md",
                "# A\n- [ ] send ==the final photos== to [Asha](Asha.md) @2026-12-24 #key\n## ==Heading== #key\n");
     const notes::Catalogue catalogue = folder.catalogue();
-    check(catalogue.points.size() == 2, "two points");
-    if (catalogue.points.size() != 2) {
+    check(catalogue.lines.size() == 2, "two points");
+    if (catalogue.lines.size() != 2) {
       return;
     }
-    const notes::ShownLine line = notes::shownLine(catalogue.points[0]);
+    const notes::ShownLine line = notes::shownLine(catalogue.lines[0]);
     check(line.text == "send the final photos to Asha", "marks are hidden, got '" + line.text + "'");
     check(line.highlights.size() == 1
               && line.text.substr(line.highlights[0].begin, line.highlights[0].end - line.highlights[0].begin)
                   == "the final photos",
           "the highlight follows the words");
-    check(notes::shownLine(catalogue.points[1]).text == "Heading", "a heading shows its words");
+    check(notes::shownLine(catalogue.lines[1]).text == "Heading", "a heading shows its words");
+  }
+
+  // Today lists and counts every open line with a day up to today; Key Points only the marked ones.
+  void dated(const fs::path& at) {
+    Folder folder(at);
+    folder.put("A.md",
+               "# A\n- [ ] plain @2026-12-24 10:00\ncall Asha @2026-12-23\n- [x] paid @2026-12-24\n"
+               "- [ ] later @2026-12-25\n- [ ] undated\n- [ ] marked @2026-12-24 #key\n");
+    const notes::Catalogue before = folder.catalogue();
+    const auto today = notes::keyCards(before, PointFilter::Today, kToday);
+    expect(today, "A: -plain -call Asha -marked", "today: key point or not");
+    check(notes::countPlaces(before, kToday).today == 3, "the sidebar counts the lines Today lists");
+    check(notes::countPlaces(before, kToday).keyPoints == 1, "Key Points counts the marked lines");
+    check(notes::notesIn(before, {.place = notes::Place::Today, .notebook = {}}, kToday).size() == 1,
+          "a note with only plain due lines is of Today");
+    expect(notes::keyCards(before, PointFilter::Open, kToday), "A: -marked", "key points: open");
+    expect(notes::keyCards(before, PointFilter::Due, kToday), "A: -marked", "key points: due");
+    expect(notes::keyCards(before, PointFilter::Done, kToday), "", "key points: done");
+    const auto key = notes::keyCards(before, PointFilter::Open, kToday);
+
+    folder.put("A.md",
+               "# A\n- [x] plain @2026-12-24 10:00\ncall Asha @2026-12-23\n- [x] paid @2026-12-24\n"
+               "- [ ] later @2026-12-25\n- [ ] undated\n- [ ] marked @2026-12-24\n");
+    const notes::Catalogue after = folder.catalogue();
+    expect(notes::keepPlaces(today, notes::keyCards(after, PointFilter::Today, kToday), after),
+           "A: +plain -call Asha -marked", "a ticked plain line stays under the pointer");
+    expect(notes::keepPlaces(key, notes::keyCards(after, PointFilter::Open, kToday), after), "",
+           "a line that lost its mark leaves Key Points");
   }
 
   void columns() {
-    const desk::notes::KeyPoint point;
+    const desk::notes::ListedLine point;
     const auto card = [&](std::size_t lines) {
       Card out;
       out.points.assign(lines, &point);
@@ -180,7 +209,7 @@ int main() {
   }
   const fs::path base = made;
   int number = 0;
-  for (const auto run : {filters, held, equalWords, shownWords}) {
+  for (const auto run : {filters, held, equalWords, shownWords, dated}) {
     const fs::path at = base / std::to_string(number++);
     fs::create_directories(at);
     run(at);

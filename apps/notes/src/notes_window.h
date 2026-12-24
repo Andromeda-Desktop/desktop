@@ -104,9 +104,9 @@ namespace notes {
     // What failed, or that a note cannot be written, over the cards.
     void showWarning();
     // Ticks or unticks a line in its note, open or not.
-    void toggle(const Card& card, const desk::notes::KeyPoint& point);
+    void toggle(const Card& card, const desk::notes::ListedLine& point);
     // The note of a card's line, on the page.
-    void openPoint(const Card& card, const desk::notes::KeyPoint& point);
+    void openPoint(const Card& card, const desk::notes::ListedLine& point);
     // The note in All Notes, at that line.
     void showAt(const std::filesystem::path& note, const desk::notes::LineRef& line);
     // What was open over the window, and the search, make way.

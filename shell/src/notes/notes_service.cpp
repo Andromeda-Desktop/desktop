@@ -148,9 +148,9 @@ void NotesService::rows(std::function<void(std::vector<desk::notes::Row>)> reply
 }
 
 void NotesService::keyPoints(
-    std::filesystem::path note, std::function<void(std::vector<desk::notes::KeyPoint>)> reply
+    std::filesystem::path note, std::function<void(std::vector<desk::notes::ListedLine>)> reply
 ) {
-  ask<std::vector<desk::notes::KeyPoint>>(
+  ask<std::vector<desk::notes::ListedLine>>(
       [note = std::move(note)](desk::notes::Index& index, desk::notes::Store&) { return index.keyPoints(note); },
       std::move(reply)
   );

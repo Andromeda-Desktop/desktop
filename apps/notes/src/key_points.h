@@ -12,10 +12,10 @@
 #include <string_view>
 #include <vector>
 
-// What Key Points and Today show: the key points of the catalogue as one card per note.
+// What Key Points and Today show: lines of the catalogue as one card per note.
 namespace notes {
 
-  // Today is Due up to today.
+  // Open, Due and Done take key points; Today takes every line due today, a key point or not.
   enum class PointFilter : std::uint8_t { Open, Due, Done, Today };
 
   // The points point into the catalogue the cards were made from.
@@ -25,7 +25,7 @@ namespace notes {
     std::string notebook;
     std::string noteId;
     bool editable = true;
-    std::vector<const desk::notes::KeyPoint*> points; // in the note's order
+    std::vector<const desk::notes::ListedLine*> points; // in the note's order
   };
 
   // Due and Today order the cards by their soonest point, the others by the note's last change. `found`: a search,
@@ -45,7 +45,7 @@ namespace notes {
     std::string text;
     std::vector<desk::notes::Range> highlights;
   };
-  [[nodiscard]] ShownLine shownLine(const desk::notes::KeyPoint& point);
+  [[nodiscard]] ShownLine shownLine(const desk::notes::ListedLine& point);
 
   struct CardPlace {
     std::size_t column = 0;
