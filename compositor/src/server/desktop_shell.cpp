@@ -31,6 +31,22 @@ namespace andromeda {
     constexpr Logger kLog("desktop-shell");
     constexpr uint32_t kVersion = 14;
     constexpr size_t kMaxAppActivity = 256;
+    constexpr size_t kMaxDictationBytes = 4000;
+
+    static_assert(static_cast<uint32_t>(DictationState::Off) == DSK_SHELL_V1_DICTATION_OFF);
+    static_assert(static_cast<uint32_t>(DictationState::Ready) == DSK_SHELL_V1_DICTATION_READY);
+    static_assert(static_cast<uint32_t>(DictationState::NoField) == DSK_SHELL_V1_DICTATION_NO_FIELD);
+    static_assert(static_cast<uint32_t>(DictationState::Protected) == DSK_SHELL_V1_DICTATION_PROTECTED);
+    static_assert(static_cast<uint32_t>(DictationState::Composing) == DSK_SHELL_V1_DICTATION_COMPOSING);
+    static_assert(static_cast<uint32_t>(DictationState::KeysOnly) == DSK_SHELL_V1_DICTATION_KEYS_ONLY);
+
+    bool dictationTextFits(const char* text) {
+      if (std::string_view(text).size() <= kMaxDictationBytes) {
+        return true;
+      }
+      kLog.warn("dictated text dropped: more than {} bytes", kMaxDictationBytes);
+      return false;
+    }
 
     bool matchesUtilityRole(const View& view, UtilityShortcutRole role) {
       if (role != UtilityShortcutRole::Wallpaper) {
@@ -108,6 +124,12 @@ namespace andromeda {
       }
       if (self->m_peekOwner == resource) {
         self->endPeek();
+      }
+      if (self->m_dictationOwner == resource) {
+        self->m_dictationOwner = nullptr;
+        if (InputMethodRelay* relay = self->m_server.inputMethodRelay(); relay != nullptr) {
+          relay->endDictation();
+        }
       }
       if (self->m_hoverPanelOwner == resource) {
         self->m_hoverPanelOwner = nullptr;
@@ -507,10 +529,14 @@ namespace andromeda {
       }
       return;
     }
-    if (self->m_server.inputMethodRelay()->commitText(text)) {
+    self->insertText(text);
+  }
+
+  void DesktopShell::insertText(std::string_view text) {
+    if (m_server.inputMethodRelay()->commitText(text)) {
       return;
     }
-    Keyboard* keyboard = self->m_server.syntheticKeyboard();
+    Keyboard* keyboard = m_server.syntheticKeyboard();
     if (keyboard == nullptr) {
       kLog.debug("insert_text dropped: no text input and no keyboard");
       return;
@@ -535,6 +561,61 @@ namespace andromeda {
         continue;
       }
       keyboard->injectKeycode(*keycode, WL_KEYBOARD_KEY_STATE_RELEASED);
+    }
+  }
+
+  void DesktopShell::handleDictateStart(wl_client* /*client*/, wl_resource* resource) {
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr) {
+      return;
+    }
+    if (self->m_server.sessionLocked() || !self->m_server.sessionActive()) {
+      dsk_shell_v1_send_dictation_state(resource, DSK_SHELL_V1_DICTATION_OFF);
+      return;
+    }
+    if (self->m_dictationOwner != nullptr && self->m_dictationOwner != resource) {
+      dsk_shell_v1_send_dictation_state(self->m_dictationOwner, DSK_SHELL_V1_DICTATION_OFF);
+    }
+    self->m_dictationOwner = resource;
+    // Every start is answered, also by the state the shell heard before.
+    self->m_sentDictation = DictationState::Off;
+    self->m_server.inputMethodRelay()->startDictation();
+  }
+
+  void DesktopShell::handleDictatePreedit(wl_client* /*client*/, wl_resource* resource, const char* text) {
+    DesktopShell* self = shellFrom(resource);
+    if (self != nullptr && self->m_dictationOwner == resource && dictationTextFits(text)) {
+      self->m_server.inputMethodRelay()->dictatePreedit(text);
+    }
+  }
+
+  void DesktopShell::handleDictateCommit(wl_client* /*client*/, wl_resource* resource, const char* text) {
+    DesktopShell* self = shellFrom(resource);
+    if (self != nullptr && self->m_dictationOwner == resource && dictationTextFits(text)) {
+      self->m_server.inputMethodRelay()->dictateCommit(text);
+    }
+  }
+
+  void DesktopShell::handleDictateEnd(wl_client* /*client*/, wl_resource* resource) {
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr) {
+      return;
+    }
+    if (self->m_dictationOwner == resource) {
+      self->m_server.inputMethodRelay()->endDictation();
+    } else {
+      dsk_shell_v1_send_dictation_state(resource, DSK_SHELL_V1_DICTATION_OFF);
+    }
+  }
+
+  void DesktopShell::setDictationState(DictationState state) {
+    if (m_dictationOwner == nullptr || state == m_sentDictation) {
+      return;
+    }
+    dsk_shell_v1_send_dictation_state(m_dictationOwner, static_cast<uint32_t>(state));
+    m_sentDictation = state;
+    if (state == DictationState::Off) {
+      m_dictationOwner = nullptr;
     }
   }
 
@@ -563,6 +644,11 @@ namespace andromeda {
       .pick_hover_click = DesktopShell::handlePickHoverClick,
       .set_hover_click_panel = DesktopShell::handleSetHoverClickPanel,
       .zoom_rect = DesktopShell::handleZoomRect,
+      .dictate_start = DesktopShell::handleDictateStart,
+      .dictate_preedit = DesktopShell::handleDictatePreedit,
+      .dictate_commit = DesktopShell::handleDictateCommit,
+      .dictate_end = DesktopShell::handleDictateEnd,
+      .large_text_answer = nullptr,
   };
 
   void DesktopShell::handlePeek(wl_client* /*client*/, wl_resource* resource, const char* identifier) {

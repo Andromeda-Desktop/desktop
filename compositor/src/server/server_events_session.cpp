@@ -256,6 +256,10 @@ namespace andromeda {
       m_hoverClicker->setLocked(locked(next));
     }
     if (!locked(from) && locked(next)) {
+      // While the field still has the focus, so its preedit goes with the dictation.
+      if (m_inputMethodRelay != nullptr) {
+        m_inputMethodRelay->endDictation();
+      }
       // Focus authority granted before lock may never become current on unlock.
       m_activationLockEpoch.advance();
       m_lockFocusOutput.clear();

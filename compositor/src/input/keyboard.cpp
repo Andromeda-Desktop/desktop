@@ -702,6 +702,15 @@ namespace andromeda {
           confirmationConsumed = true;
         }
       }
+      // Escape ends a dictation and goes no further; with Ctrl, Alt or Super it is a shortcut of its own.
+      if (InputMethodRelay* relay = m_server->inputMethodRelay(); !confirmationConsumed && relay->dictating()
+          && (modifiers & (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT | WLR_MODIFIER_LOGO)) == 0
+          && !relay->ownsKeyboard(m_keyboard)
+          && std::ranges::contains(std::span(syms, nsyms > 0 ? static_cast<size_t>(nsyms) : 0), XKB_KEY_Escape)) {
+        relay->endDictation();
+        handled = true;
+        confirmationConsumed = true;
+      }
       // A settings app recording a chord takes the press before any bind can fire on it.
       bool captured = false;
       if (!confirmationConsumed && !modifierOnly && nsyms > 0 && !m_server->sessionLocked()) {

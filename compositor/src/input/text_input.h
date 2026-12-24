@@ -1,5 +1,7 @@
 #pragma once
 
+#include "input/dictation.h"
+
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -38,8 +40,17 @@ namespace andromeda {
     void canonicalizeOwnedKeyboardKeymap(wlr_keyboard* keyboard) const;
     // Sends text to the active text input as a commit_string. False when no text input is active.
     bool commitText(std::string_view text);
-    // Enters or leaves the focused client's text inputs as the input method and the magnifier need them.
+    // Enters or leaves the focused client's text inputs as the input method, the magnifier and a dictation need them.
     void refreshTextInputFocus();
+
+    // Voice typing, beside the input method. Each state change reaches the shell.
+    void startDictation();
+    void endDictation();
+    void dictatePreedit(std::string_view text);
+    void dictateCommit(std::string_view text);
+    [[nodiscard]] bool dictating() const { return m_dictation.running(); }
+    // The focused window's text field is a password or PIN field.
+    [[nodiscard]] bool focusedFieldSecret() const;
 
   private:
     struct TextInput {
@@ -90,6 +101,12 @@ namespace andromeda {
     void handleKeyboardFocusChange(void* data);
     void updateTextInputFocus();
     void updateActiveTextInput();
+    // The enabled text input of the focused surface.
+    [[nodiscard]] wlr_text_input_v3* focusedField() const;
+    [[nodiscard]] DictationTarget dictationTarget() const;
+    void refreshDictation();
+    void send(const Dictation::Edits& edits);
+    void publishDictation();
     // Tells the magnifier where `input`'s caret is.
     void reportCaret(const wlr_text_input_v3& input);
     void sendStateToInputMethod();
@@ -106,6 +123,8 @@ namespace andromeda {
     wlr_input_method_v2* m_inputMethod = nullptr;
     wlr_surface* m_focusedSurface = nullptr;
     wlr_text_input_v3* m_activeTextInput = nullptr;
+    bool m_composing = false; // the input method shows a preedit
+    Dictation m_dictation;
     struct ReportedState {
       bool enabled = false;
       uint32_t purpose = 0;

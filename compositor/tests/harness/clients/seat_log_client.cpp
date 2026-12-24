@@ -11,7 +11,8 @@
 // REDRAW_CONTROL accepts a byte on stdin to commit another frame at the current size.
 // TEXT_INPUT_LATE_STATE (with ENABLE_TEXT_INPUT) sets surrounding text and content type in a
 // commit after the one that enables the text input, as Chromium does. TEXT_INPUT_CURSOR_RECT=x,y,w,h sets the cursor
-// rectangle in the enabling commit.
+// rectangle in the enabling commit, TEXT_INPUT_PURPOSE=N the content purpose. The preedit a done event leaves showing
+// is logged when it changes.
 
 #include "keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h"
 #include "pointer-constraints-unstable-v1-client-protocol.h"
@@ -87,6 +88,8 @@ namespace {
     std::optional<uint32_t> moveSerial;
     bool useTextInput = false;
     bool lateTextInputState = false;
+    std::string preedit;
+    std::string pendingPreedit;
     bool logModifiers = false;
     bool logPointerInput = false;
     // Surface-local pointer position from the latest enter or motion.
@@ -151,6 +154,11 @@ namespace {
       std::sscanf(rect, "%d,%d,%d,%d", &x, &y, &w, &h);
       zwp_text_input_v3_set_cursor_rectangle(textInput, x, y, w, h);
     }
+    if (const char* purpose = std::getenv("TEXT_INPUT_PURPOSE")) {
+      zwp_text_input_v3_set_content_type(
+          textInput, ZWP_TEXT_INPUT_V3_CONTENT_HINT_NONE, static_cast<uint32_t>(std::atoi(purpose))
+      );
+    }
     zwp_text_input_v3_commit(textInput);
     if (state.lateTextInputState) {
       zwp_text_input_v3_set_surrounding_text(textInput, "late text", 9, 9);
@@ -168,12 +176,22 @@ namespace {
     std::println("text-input-leave");
   }
 
-  void textInputPreeditString(void*, zwp_text_input_v3*, const char*, int32_t, int32_t) {}
+  void textInputPreeditString(void* data, zwp_text_input_v3*, const char* text, int32_t, int32_t) {
+    static_cast<State*>(data)->pendingPreedit = text != nullptr ? text : "";
+  }
   void textInputCommitString(void*, zwp_text_input_v3*, const char* text) {
     std::println("text-input-commit-string '{}'", text != nullptr ? text : "");
   }
   void textInputDeleteSurroundingText(void*, zwp_text_input_v3*, uint32_t, uint32_t) {}
-  void textInputDone(void*, zwp_text_input_v3*, uint32_t) {}
+  // A done without a preedit removes the one that shows.
+  void textInputDone(void* data, zwp_text_input_v3*, uint32_t) {
+    auto& state = *static_cast<State*>(data);
+    if (state.pendingPreedit != state.preedit) {
+      state.preedit = state.pendingPreedit;
+      std::println("text-input-preedit '{}'", state.preedit);
+    }
+    state.pendingPreedit.clear();
+  }
 
   constexpr zwp_text_input_v3_listener kTextInputListener = {
       .enter = textInputEnter,

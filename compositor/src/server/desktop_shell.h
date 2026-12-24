@@ -1,5 +1,6 @@
 #pragma once
 
+#include "input/dictation.h"
 #include "input/hover_click.h"
 #include "input/key_assist.h"
 #include "server/action_grants.h"
@@ -53,6 +54,10 @@ namespace andromeda {
     void setHoverClick(bool enabled, HoverChoice choice, bool sticky, bool paused);
     // What the screen magnifier wants the shell to report from accessibility.
     void setZoomFollow(bool caret, bool focus);
+    // Reaches the shell that started the dictation; off ends its ownership.
+    void setDictationState(DictationState state);
+    // Commits `text` to the active text input; without one, types it as key presses.
+    void insertText(std::string_view text);
     // Rect is in output coordinates. Shells that bound version 3 get the state on bind and on every change.
     void setTextInputState(bool enabled, uint32_t purpose, uint32_t hint, int x, int y, int width, int height);
     // Both reach only shells that bound version 3. sendRecovered does nothing unless sendRelock came before it.
@@ -109,6 +114,10 @@ namespace andromeda {
     static void handleZoomRect(
         wl_client* client, wl_resource* resource, uint32_t source, int32_t x, int32_t y, int32_t width, int32_t height
     );
+    static void handleDictateStart(wl_client* client, wl_resource* resource);
+    static void handleDictatePreedit(wl_client* client, wl_resource* resource, const char* text);
+    static void handleDictateCommit(wl_client* client, wl_resource* resource, const char* text);
+    static void handleDictateEnd(wl_client* client, wl_resource* resource);
     static void handleResourceDestroyed(wl_resource* resource);
     struct UtilityRegistration {
       wl_resource* owner = nullptr;
@@ -149,6 +158,9 @@ namespace andromeda {
       bool operator==(const HoverClickState&) const = default;
     } m_hoverClick;
     uint32_t m_zoomFollow = 0; // dsk_shell_v1 zoom_source bits
+    // The shell that started the dictation, and the state it heard last.
+    wl_resource* m_dictationOwner = nullptr;
+    DictationState m_sentDictation = DictationState::Off;
     bool m_relocked = false;
     bool m_restartPending = false;
     // The shell that sent the freeze_frame not yet answered; nullptr when none waits.

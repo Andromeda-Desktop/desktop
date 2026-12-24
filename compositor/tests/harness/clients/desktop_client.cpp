@@ -30,7 +30,11 @@
 //                                            version 13: "peek WINDOW_ID" and "end-peek". Version 14 prints
 //                                            "accessibility features=F latched=L locked=K", "accessibility-toggled
 //                                            feature=F enabled=E" and "hover-click enabled=E action=A sticky=S
-//                                            paused=P" and "zoom-follow sources=S". "hover-pick CHOICE" picks on the panel; "hover-panel" maps a
+//                                            paused=P" and "zoom-follow sources=S", "dictation-state S", "large-text
+//                                            serial=N title=T at=X,Y output=O at=X,Y" and "large-text-end".
+//                                            "dictate-start", "dictate-preedit TEXT", "dictate-commit TEXT",
+//                                            "dictate-end" and "large-text-answer SERIAL SHOWN" send those requests.
+//                                            "hover-pick CHOICE" picks on the panel; "hover-panel" maps a
 //                                            40x200 overlay at the middle of the right edge as that panel (prints
 //                                            "hover-panel"), "hover-panel-close" destroys it. With version 6:
 //                                            "sleep-ready". With version 5: "shortcuts-open APP", "shortcut-add ID
@@ -227,6 +231,24 @@ namespace {
     std::fflush(stdout);
   }
 
+  void onShellDictationState(void*, dsk_shell_v1*, uint32_t state) {
+    std::println("dictation-state {}", state);
+    std::fflush(stdout);
+  }
+
+  void onShellLargeText(
+      void*, dsk_shell_v1*, uint32_t serial, uint32_t, const char* title, int32_t x, int32_t y, const char* output,
+      int32_t outputX, int32_t outputY
+  ) {
+    std::println("large-text serial={} title={} at={},{} output={} at={},{}", serial, title, x, y, output, outputX, outputY);
+    std::fflush(stdout);
+  }
+
+  void onShellLargeTextEnd(void*, dsk_shell_v1*) {
+    std::println("large-text-end");
+    std::fflush(stdout);
+  }
+
   constexpr int kPanelWidth = 40;
   constexpr int kPanelHeight = 200;
 
@@ -329,6 +351,9 @@ namespace {
       .accessibility_toggled = onShellAccessibilityToggled,
       .hover_click_state = onShellHoverClickState,
       .zoom_follow = onShellZoomFollow,
+      .dictation_state = onShellDictationState,
+      .large_text = onShellLargeText,
+      .large_text_end = onShellLargeTextEnd,
   };
 
   uint32_t gSettingsVersion = 2;
@@ -496,6 +521,19 @@ int main(int argc, char** argv) {
           dsk_shell_v1_thaw_frame(state.shell, static_cast<uint32_t>(std::stoul(std::string(text.substr(5)))));
         } else if (text.starts_with("hover-pick ")) {
           dsk_shell_v1_pick_hover_click(state.shell, static_cast<uint32_t>(std::stoul(std::string(text.substr(11)))));
+        } else if (text == "dictate-start") {
+          dsk_shell_v1_dictate_start(state.shell);
+        } else if (text.starts_with("dictate-preedit ")) {
+          dsk_shell_v1_dictate_preedit(state.shell, line.c_str() + 16);
+        } else if (text.starts_with("dictate-commit ")) {
+          dsk_shell_v1_dictate_commit(state.shell, line.c_str() + 15);
+        } else if (text == "dictate-end") {
+          dsk_shell_v1_dictate_end(state.shell);
+        } else if (text.starts_with("large-text-answer ")) {
+          unsigned long serial = 0;
+          unsigned long shown = 0;
+          std::sscanf(line.c_str() + 18, "%lu %lu", &serial, &shown);
+          dsk_shell_v1_large_text_answer(state.shell, static_cast<uint32_t>(serial), static_cast<uint32_t>(shown));
         } else if (text == "hover-panel" && panel.surface == nullptr) {
           if (!openPanel(display, state, panel)) {
             std::println(stderr, "desktop-client: cannot map the hover panel");

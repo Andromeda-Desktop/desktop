@@ -59,6 +59,7 @@ unit_tests = [
   ['modifier-tap', ['unit/modifier_tap.cpp'], []],
   ['key-assist', ['unit/key_assist.cpp'], []],
   ['hover-click', ['unit/hover_click.cpp'], []],
+  ['dictation', ['unit/dictation.cpp'], []],
   ['zoom-view', ['unit/zoom_view.cpp'], []],
   ['key-pipeline', ['unit/key_pipeline.cpp'], []],
   ['keyboard-layout', ['unit/keyboard_layout.cpp'], []],

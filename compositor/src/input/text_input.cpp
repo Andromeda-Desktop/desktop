@@ -9,11 +9,15 @@
 #include "server/server.h"
 #include "wlr.h"
 
+#include <algorithm>
 #include <string>
+#include <wayland-protocols/text-input-unstable-v3-enum.h>
 
 namespace andromeda {
 
   namespace {
+    uintptr_t fieldId(const wlr_text_input_v3* input) { return reinterpret_cast<uintptr_t>(input); }
+
     void removeListener(wl_listener& listener) {
       if (listener.link.next == nullptr) {
         return;
@@ -114,6 +118,7 @@ namespace andromeda {
     textInput->relay->updateActiveTextInput();
     textInput->relay->reportCaret(*textInput->input);
     wlr_text_input_v3_send_done(textInput->input);
+    textInput->relay->refreshDictation();
   }
 
   void InputMethodRelay::onTextInputCommit(wl_listener* listener, void* /*data*/) {
@@ -125,6 +130,7 @@ namespace andromeda {
       textInput->relay->reportTextInputState();
     }
     textInput->relay->reportCaret(*textInput->input);
+    textInput->relay->refreshDictation();
   }
 
   void InputMethodRelay::onTextInputDisable(wl_listener* listener, void* /*data*/) {
@@ -132,6 +138,7 @@ namespace andromeda {
     textInput = wl_container_of(listener, textInput, disable);
     textInput->relay->updateActiveTextInput();
     textInput->relay->reportCaret(*textInput->input);
+    textInput->relay->refreshDictation();
   }
 
   void InputMethodRelay::onTextInputDestroy(wl_listener* listener, void* /*data*/) {
@@ -210,14 +217,18 @@ namespace andromeda {
     wl_signal_add(&input->events.destroy, &textInput->destroy);
     m_textInputs.push_back(std::move(textInput));
     updateTextInputFocus();
+    refreshDictation();
   }
 
   void InputMethodRelay::handleTextInputDestroy(TextInput* input) {
     if (input->input->focused_surface != nullptr) {
       m_server->magnifier().textCaret(input->input->focused_surface, nullptr);
     }
+    // The object goes, and its preedit with it.
+    static_cast<void>(m_dictation.leave(fieldId(input->input)));
     std::erase_if(m_textInputs, [input](const std::unique_ptr<TextInput>& entry) { return entry.get() == input; });
     updateActiveTextInput();
+    refreshDictation();
   }
 
   void InputMethodRelay::handleNewInputMethod(wlr_input_method_v2* inputMethod) {
@@ -239,8 +250,7 @@ namespace andromeda {
     wl_signal_add(&inputMethod->events.destroy, &m_inputMethodDestroy);
     m_inputMethodNewPopup.notify = onInputMethodNewPopup;
     wl_signal_add(&inputMethod->events.new_popup_surface, &m_inputMethodNewPopup);
-    updateTextInputFocus();
-    updateActiveTextInput();
+    refreshTextInputFocus();
   }
 
   void InputMethodRelay::handleInputMethodCommit() {
@@ -249,7 +259,13 @@ namespace andromeda {
     }
 
     const wlr_input_method_v2_state& current = m_inputMethod->current;
-    if (current.preedit.text != nullptr) {
+    m_composing = current.preedit.text != nullptr && current.preedit.text[0] != '\0';
+    // A done without a preedit removes the one the field shows, a dictation's too.
+    const std::string& dictated = m_dictation.preeditOf(fieldId(m_activeTextInput));
+    if (!m_composing && !dictated.empty()) {
+      const auto end = static_cast<int32_t>(dictated.size());
+      wlr_text_input_v3_send_preedit_string(m_activeTextInput, dictated.c_str(), end, end);
+    } else if (current.preedit.text != nullptr) {
       wlr_text_input_v3_send_preedit_string(
           m_activeTextInput, current.preedit.text, current.preedit.cursor_begin, current.preedit.cursor_end
       );
@@ -263,6 +279,7 @@ namespace andromeda {
       );
     }
     wlr_text_input_v3_send_done(m_activeTextInput);
+    refreshDictation();
   }
 
   void InputMethodRelay::handleInputMethodGrabKeyboard(wlr_input_method_keyboard_grab_v2* grab) {
@@ -296,9 +313,9 @@ namespace andromeda {
     removeListener(m_inputMethodNewPopup);
     removeListener(m_grabDestroy);
     m_inputMethod = nullptr;
+    m_composing = false;
     m_server->refreshKeyboardLeds();
-    updateTextInputFocus();
-    updateActiveTextInput();
+    refreshTextInputFocus();
   }
   void InputMethodRelay::handleInputMethodNewPopup(wlr_input_popup_surface_v2* popup) {
     auto entry = std::make_unique<Popup>();
@@ -322,13 +339,13 @@ namespace andromeda {
     auto* event = static_cast<wlr_seat_keyboard_focus_change_event*>(data);
     m_focusedSurface = event->new_surface;
     m_server->magnifier().textFocusChanged();
-    updateTextInputFocus();
-    updateActiveTextInput();
+    refreshTextInputFocus();
   }
 
   void InputMethodRelay::refreshTextInputFocus() {
     updateTextInputFocus();
     updateActiveTextInput();
+    refreshDictation();
   }
 
   void InputMethodRelay::reportCaret(const wlr_text_input_v3& input) {
@@ -341,8 +358,8 @@ namespace andromeda {
   }
 
   void InputMethodRelay::updateTextInputFocus() {
-    // Without an input method a text input still tells the magnifier where its caret is.
-    const bool wanted = m_inputMethod != nullptr || m_server->magnifier().followsCaret();
+    // Without an input method a text input still tells the magnifier where its caret is, and takes dictated words.
+    const bool wanted = m_inputMethod != nullptr || m_server->magnifier().followsCaret() || m_dictation.running();
     for (const std::unique_ptr<TextInput>& textInput : m_textInputs) {
       wlr_surface* target = nullptr;
       if (wanted
@@ -355,6 +372,7 @@ namespace andromeda {
       }
       if (textInput->input->focused_surface != nullptr) {
         m_server->magnifier().textCaret(textInput->input->focused_surface, nullptr);
+        send(m_dictation.leave(fieldId(textInput->input)));
         wlr_text_input_v3_send_leave(textInput->input);
       }
       if (target != nullptr) {
@@ -363,19 +381,107 @@ namespace andromeda {
     }
   }
 
-  void InputMethodRelay::updateActiveTextInput() {
-    wlr_text_input_v3* candidate = nullptr;
-    if (m_inputMethod != nullptr) {
-      for (const std::unique_ptr<TextInput>& textInput : m_textInputs) {
-        if (textInput->input->focused_surface != nullptr && textInput->input->current_enabled) {
-          candidate = textInput->input;
-          break;
-        }
+  wlr_text_input_v3* InputMethodRelay::focusedField() const {
+    for (const std::unique_ptr<TextInput>& textInput : m_textInputs) {
+      if (textInput->input->focused_surface != nullptr && textInput->input->current_enabled) {
+        return textInput->input;
       }
     }
+    return nullptr;
+  }
+
+  bool InputMethodRelay::focusedFieldSecret() const {
+    const wlr_text_input_v3* field = focusedField();
+    if (field == nullptr || (field->current.features & WLR_TEXT_INPUT_V3_FEATURE_CONTENT_TYPE) == 0) {
+      return false;
+    }
+    const uint32_t purpose = field->current.content_type.purpose;
+    return purpose == ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_PASSWORD || purpose == ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_PIN;
+  }
+
+  DictationTarget InputMethodRelay::dictationTarget() const {
+    DictationTarget target;
+    if (m_focusedSurface == nullptr) {
+      return target;
+    }
+    target.surface = true;
+    const wl_client* client = wl_resource_get_client(m_focusedSurface->resource);
+    target.textInput = std::ranges::any_of(m_textInputs, [client](const std::unique_ptr<TextInput>& entry) {
+      return wl_resource_get_client(entry->input->resource) == client;
+    });
+    if (const wlr_text_input_v3* field = focusedField()) {
+      target.field = fieldId(field);
+      target.secret = focusedFieldSecret();
+      target.composing = m_composing;
+    }
+    return target;
+  }
+
+  void InputMethodRelay::startDictation() {
+    send(m_dictation.start(dictationTarget()));
+    // Enters the text inputs when nothing else did, and tells the shell the state.
+    refreshTextInputFocus();
+  }
+
+  void InputMethodRelay::endDictation() {
+    if (!m_dictation.running()) {
+      return;
+    }
+    send(m_dictation.end());
+    publishDictation();
+    refreshTextInputFocus();
+  }
+
+  void InputMethodRelay::dictatePreedit(std::string_view text) { send(m_dictation.preedit(text)); }
+
+  void InputMethodRelay::dictateCommit(std::string_view text) { send(m_dictation.commit(text)); }
+
+  void InputMethodRelay::refreshDictation() {
+    if (!m_dictation.running()) {
+      return;
+    }
+    send(m_dictation.retarget(dictationTarget()));
+    publishDictation();
+  }
+
+  void InputMethodRelay::send(const Dictation::Edits& edits) {
+    for (const DictationEdit& edit : edits) {
+      if (edit.kind == DictationEdit::Kind::Type) {
+        if (DesktopShell* shell = m_server->desktopShell()) {
+          shell->insertText(edit.text);
+        }
+        continue;
+      }
+      const auto found = std::ranges::find_if(m_textInputs, [&edit](const std::unique_ptr<TextInput>& entry) {
+        return fieldId(entry->input) == edit.field;
+      });
+      // A surface that was destroyed took its field with it.
+      if (found == m_textInputs.end() || (*found)->input->focused_surface == nullptr) {
+        continue;
+      }
+      wlr_text_input_v3* input = (*found)->input;
+      if (edit.kind == DictationEdit::Kind::Commit) {
+        wlr_text_input_v3_send_commit_string(input, edit.text.c_str());
+      } else if (!edit.text.empty()) {
+        const auto end = static_cast<int32_t>(edit.text.size());
+        wlr_text_input_v3_send_preedit_string(input, edit.text.c_str(), end, end);
+      }
+      wlr_text_input_v3_send_done(input);
+    }
+  }
+
+  void InputMethodRelay::publishDictation() {
+    if (DesktopShell* shell = m_server->desktopShell()) {
+      shell->setDictationState(m_dictation.state());
+    }
+  }
+
+  void InputMethodRelay::updateActiveTextInput() {
+    wlr_text_input_v3* candidate = m_inputMethod != nullptr ? focusedField() : nullptr;
     if (candidate == m_activeTextInput) {
       return;
     }
+    m_composing = false;
 
     if (m_inputMethod != nullptr) {
       if (candidate != nullptr) {

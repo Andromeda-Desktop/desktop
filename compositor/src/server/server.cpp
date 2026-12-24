@@ -951,6 +951,9 @@ namespace andromeda {
       if (self->m_hoverClicker != nullptr) {
         self->m_hoverClicker->reset();
       }
+      if (self->m_inputMethodRelay != nullptr) {
+        self->m_inputMethodRelay->endDictation();
+      }
       self->forgetConsumedKeycodes();
       if (self->m_inputCapture != nullptr) {
         self->m_inputCapture->suspend();
