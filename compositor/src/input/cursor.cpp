@@ -2,6 +2,7 @@
 #include "server/focus_grab.h"
 #include "input/cursor.h"
 
+#include "input/assist_keyboard.h"
 #include "input/event_time.h"
 #include "input/cursor_internal.h"
 #include "input/gestures.h"
@@ -926,6 +927,10 @@ namespace andromeda {
 
   void Cursor::onButton(Cursor* self, void* data) {
     self->handleButton(data);
+    if (AssistKeyboard* assist = self->m_server->assistKeyboard(); assist != nullptr) {
+      const auto* event = static_cast<const wlr_pointer_button_event*>(data);
+      assist->pointerButton(event->pointer, event->button, event->state == WL_POINTER_BUTTON_STATE_PRESSED);
+    }
   }
 
   void Cursor::onAxis(Cursor* self, void* data) {

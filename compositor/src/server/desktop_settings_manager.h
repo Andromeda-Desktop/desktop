@@ -45,6 +45,8 @@ namespace andromeda {
     // instead of keybinds and clients.
     [[nodiscard]] bool capturingChord() const noexcept { return m_captureResource != nullptr; }
     void captureChord(uint32_t keysym, uint32_t modifiers);
+    // The compositor's own change of a setting, saved and announced like a client's.
+    void write(std::string_view key, std::string_view value);
 
   private:
     // The scanner also declares a wl_interface variable of this name, so the struct needs its elaborated form.

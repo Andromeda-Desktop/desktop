@@ -336,6 +336,17 @@ namespace andromeda {
           boolean("enabled", &In::Touch::enabled),
           text("map_to_output", &In::Touch::mapToOutput),
       };
+      static const Fields<KeyAssistSettings> accessibility{
+          boolean("sticky_keys", &KeyAssistSettings::stickyKeys),
+          boolean("sticky_keys_off_on_chord", &KeyAssistSettings::stickyKeysOffOnChord),
+          boolean("slow_keys", &KeyAssistSettings::slowKeys),
+          integer("slow_keys_delay", 100, 2000, &KeyAssistSettings::slowKeysDelayMs),
+          boolean("bounce_keys", &KeyAssistSettings::bounceKeys),
+          integer("bounce_keys_delay", 50, 1000, &KeyAssistSettings::bounceKeysDelayMs),
+          boolean("mouse_keys", &KeyAssistSettings::mouseKeys),
+          real("mouse_keys_speed", 0.1, 1.0, &KeyAssistSettings::mouseKeysSpeed),
+          boolean("accessibility_shortcuts", &KeyAssistSettings::accessibilityShortcuts),
+      };
       static const Fields<In::Cursor> cursor{
           text("theme", &In::Cursor::theme),
           integer("size", 1, 512, &In::Cursor::size),
@@ -445,6 +456,7 @@ namespace andromeda {
           table("mouse", &In::mouse, mouse),
           table("tablet", &In::tablet, tablet),
           table("touch", &In::touch, touch),
+          table("accessibility", &In::accessibility, accessibility),
           table("cursor", &In::cursor, cursor),
           table("drag_edge_scroll", &In::dragEdgeScroll, dragEdgeScroll),
           table("focus", &In::focus, focus),

@@ -109,6 +109,9 @@ namespace {
       .wallpaper_shortcut = [](void* data, dsk_shell_v1*, uint32_t serial) {
         static_cast<ShellWaylandConnection*>(data)->onWallpaperShortcut(serial);
       },
+      // Version 14 events: the shell binds 13, so the compositor sends neither.
+      .accessibility_state = nullptr,
+      .accessibility_toggled = nullptr,
   };
 
   template <typename T> T* bindAs(wl_registry* registry, std::uint32_t name, const wl_interface& iface, std::uint32_t version) {

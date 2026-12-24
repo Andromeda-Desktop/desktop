@@ -170,6 +170,7 @@ namespace andromeda {
   // SeatPress is the initial key press on a hardware keyboard, not repeats, gestures or virtual devices.
   enum class KeybindSource : uint8_t { Input, Program, SeatPress };
 
+  class AssistKeyboard;
   class Cursor;
   class EisInput;
   class InputCapture;
@@ -253,6 +254,8 @@ namespace andromeda {
     xkb_keymap* compileKeymap(const XkbNames& names);
     [[nodiscard]] EisInput* eisInput() const { return m_eisInput.get(); }
     [[nodiscard]] InputCapture* inputCapture() const { return m_inputCapture.get(); }
+    // Null while no accessibility setting needs to see keys.
+    [[nodiscard]] AssistKeyboard* assistKeyboard() const { return m_assistKeyboard.get(); }
     [[nodiscard]] bool physicalInputDevice(const wlr_input_device* device) const;
     [[nodiscard]] bool keyboardKeyConsumed(wlr_keyboard* keyboard, uint32_t keycode) const;
     [[nodiscard]] wlr_backend* backend() const { return m_backend; }
@@ -760,6 +763,7 @@ namespace andromeda {
     void invalidateUtilityShortcut();
     [[nodiscard]] Workspace* utilityShortcutTarget(View& view) const;
     void presentUtility(View& view, Workspace& target);
+    friend class AssistKeyboard;
     friend class EisInput;
     void requestInputEmulation(uint64_t id, std::string_view name);
     void cancelInputEmulation(uint64_t id);
@@ -946,6 +950,7 @@ namespace andromeda {
     void applyConfig(const ConfigEffects& effects);
     // Recompile every keyboard's keymap from the current config and system keymap.
     void applyKeyboardConfig();
+    void applyAssistConfig();
     // Re-read the system keymap on a worker when the config uses it; applies the keyboard config when it changed.
     void refreshSystemKeymapAsync();
     bool adoptSystemKeymap(XkbNames names);
@@ -1575,6 +1580,7 @@ namespace andromeda {
     std::vector<std::unique_ptr<TouchDevice>> m_touchDevices;
     std::vector<std::unique_ptr<PointerDevice>> m_pointers;
     std::vector<std::unique_ptr<Keyboard>> m_keyboards;
+    std::unique_ptr<AssistKeyboard> m_assistKeyboard; // destroyed by clearKeyboards()
     ManualShortcutsInhibit m_manualShortcutsInhibit;
     ViewRegistry m_registry;
     std::vector<std::unique_ptr<LayerSurface>> m_layerSurfaces;

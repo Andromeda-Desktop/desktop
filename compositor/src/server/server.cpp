@@ -26,6 +26,7 @@
 #include "core/main_loop_worker.h"
 #include "core/process.h"
 #include "core/tracy.h"
+#include "input/assist_keyboard.h"
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/gestures.h"
@@ -930,6 +931,10 @@ namespace andromeda {
       }
     }
     if (!self->m_session->active) {
+      // Before the forget below, so the releases it sends are still matched to their consumed presses.
+      if (self->m_assistKeyboard != nullptr) {
+        self->m_assistKeyboard->reset();
+      }
       self->forgetConsumedKeycodes();
       if (self->m_inputCapture != nullptr) {
         self->m_inputCapture->suspend();
@@ -1648,6 +1653,8 @@ namespace andromeda {
 
   void Server::clearKeyboards() {
     m_keyboards.clear();
+    // After the listeners above, so its keyboard finishes unheard.
+    m_assistKeyboard.reset();
 #ifdef ANDROMEDA_TEST_IPC
     m_seatKeyboardForTest.reset();
 #endif
@@ -2538,6 +2545,7 @@ namespace andromeda {
       break;
     }
 
+    applyAssistConfig();
     m_globalShortcutService = std::make_unique<GlobalShortcutService>(*this);
     m_inputCapture = std::make_unique<InputCapture>(*this);
     m_inputCapture->setAuthorize([this](

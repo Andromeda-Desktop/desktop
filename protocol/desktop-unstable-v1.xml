@@ -288,12 +288,13 @@
     </event>
   </interface>
 
-  <interface name="dsk_shell_v1" version="13">
+  <interface name="dsk_shell_v1" version="14">
     <description summary="compositor-to-shell events">
       Bound by the desktop shell. Keybinds that drive the shell arrive as
       action events on the connection the shell already holds, so no process
       is started per keypress. The compositor also reports the keyboard
-      lock-key state it owns, so the shell never polls LEDs.
+      lock-key state and the keyboard accessibility state it owns, so the
+      shell never polls them.
     </description>
 
     <request name="destroy" type="destructor"/>
@@ -607,6 +608,41 @@
         no peek is shown.
       </description>
     </request>
+
+    <enum name="accessibility_feature" bitfield="true" since="14">
+      <entry name="sticky_keys" value="1" summary="a modifier pressed alone stays down"/>
+      <entry name="slow_keys" value="2" summary="a key counts after it was held"/>
+      <entry name="bounce_keys" value="4" summary="a quick second press is dropped"/>
+      <entry name="mouse_keys" value="8" summary="the keypad moves the pointer"/>
+    </enum>
+
+    <enum name="accessibility_modifier" bitfield="true" since="14">
+      <entry name="shift" value="1" summary="Shift"/>
+      <entry name="control" value="2" summary="Ctrl"/>
+      <entry name="alt" value="4" summary="Alt"/>
+      <entry name="alt_gr" value="8" summary="AltGr"/>
+      <entry name="super" value="16" summary="Super"/>
+    </enum>
+
+    <event name="accessibility_state" since="14">
+      <description summary="which keyboard help is on and which modifiers stick">
+        Sent on bind and on every change. latched modifiers last for the next
+        key or pointer button; locked ones until their key is pressed again.
+      </description>
+      <arg name="features" type="uint" enum="accessibility_feature"/>
+      <arg name="latched" type="uint" enum="accessibility_modifier"/>
+      <arg name="locked" type="uint" enum="accessibility_modifier"/>
+    </event>
+
+    <event name="accessibility_toggled" since="14">
+      <description summary="a key gesture turned a feature on or off">
+        Sent once when the user turned a feature on or off from the keyboard,
+        so the shell can say so and offer to undo it. The compositor saves the
+        setting itself.
+      </description>
+      <arg name="feature" type="uint" enum="accessibility_feature"/>
+      <arg name="enabled" type="uint" summary="1 on, 0 off"/>
+    </event>
   </interface>
 
   <interface name="dsk_global_shortcuts_session_v1" version="1">

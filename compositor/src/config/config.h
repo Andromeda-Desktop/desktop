@@ -6,6 +6,7 @@
 #include "config/window_position.h"
 #include "core/animation.h"
 #include "design_tokens.h"
+#include "input/key_assist.h"
 #include "layout/layout.h"
 #include "qos/policy.h"
 #include "scene/ssd_frame_geometry.h"
@@ -1363,6 +1364,9 @@ namespace andromeda {
         std::string mapToOutput;
         bool operator==(const Touch&) const = default;
       } touch;
+
+      // Sticky, slow, bounce and mouse keys; input/key_assist.h owns the type.
+      KeyAssistSettings accessibility;
 
       struct Device {
         std::string name;

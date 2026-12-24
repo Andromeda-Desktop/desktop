@@ -227,6 +227,15 @@ namespace andromeda {
             "input.touchpad.enabled", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.touchpad.enabled); }
         },
         Spec{"input.touch.enabled", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.touch.enabled); }},
+        Spec{"input.accessibility.sticky_keys", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.stickyKeys); }},
+        Spec{"input.accessibility.sticky_keys_off_on_chord", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.stickyKeysOffOnChord); }},
+        Spec{"input.accessibility.slow_keys", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.slowKeys); }},
+        Spec{"input.accessibility.slow_keys_delay", Kind::Int, 100, 2000, {}, [](const Config& c) { return text(c.input.accessibility.slowKeysDelayMs); }},
+        Spec{"input.accessibility.bounce_keys", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.bounceKeys); }},
+        Spec{"input.accessibility.bounce_keys_delay", Kind::Int, 50, 1000, {}, [](const Config& c) { return text(c.input.accessibility.bounceKeysDelayMs); }},
+        Spec{"input.accessibility.mouse_keys", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.mouseKeys); }},
+        Spec{"input.accessibility.mouse_keys_speed", Kind::Real, 0.1, 1.0, {}, [](const Config& c) { return text(c.input.accessibility.mouseKeysSpeed); }},
+        Spec{"input.accessibility.accessibility_shortcuts", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.accessibilityShortcuts); }},
         Spec{
             "input.snap_layouts_hover", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.snapLayoutsHover); }
         },

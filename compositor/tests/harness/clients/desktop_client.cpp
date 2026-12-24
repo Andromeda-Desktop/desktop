@@ -26,6 +26,8 @@
 //                                            every earlier request. DESKTOP_CLIENT_SHELL_VERSION=2 binds version 2.
 //                                            With version 7: "freeze SERIAL" (prints "frozen SERIAL"), "thaw SERIAL".
 //                                            With version 13: "peek WINDOW_ID" and "end-peek".
+//                                            Version 14 prints "accessibility features=F latched=L locked=K" and
+//                                            "accessibility-toggled feature=F enabled=E".
 //                                            With version 6: "sleep-ready". With version 5: "shortcuts-open APP", "shortcut-add ID DESCRIPTION TRIGGER"
 //                                            ("-" for no trigger), "shortcuts-bind" and "shortcuts-close" drive one global
 //                                            shortcuts session, which prints "shortcut ID TRIGGER CONFLICT", "shortcuts-done",
@@ -189,6 +191,14 @@ namespace {
     std::println("frozen {}", serial);
     std::fflush(stdout);
   }
+  void onShellAccessibilityState(void*, dsk_shell_v1*, uint32_t features, uint32_t latched, uint32_t locked) {
+    std::println("accessibility features={} latched={} locked={}", features, latched, locked);
+    std::fflush(stdout);
+  }
+  void onShellAccessibilityToggled(void*, dsk_shell_v1*, uint32_t feature, uint32_t enabled) {
+    std::println("accessibility-toggled feature={} enabled={}", feature, enabled);
+    std::fflush(stdout);
+  }
 
   const dsk_shell_v1_listener kShell = {
       .action = onShellAction,
@@ -207,6 +217,8 @@ namespace {
       .settings_shortcut = nullptr,
       .activity_shortcut = nullptr,
       .wallpaper_shortcut = nullptr,
+      .accessibility_state = onShellAccessibilityState,
+      .accessibility_toggled = onShellAccessibilityToggled,
   };
 
   uint32_t gSettingsVersion = 2;

@@ -6,6 +6,7 @@
 #include "config/store.h"
 #include "core/log.h"
 #include "desktop-unstable-v1-protocol.h"
+#include "input/assist_keyboard.h"
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/gestures.h"
@@ -1519,6 +1520,8 @@ namespace andromeda {
       m_globalShortcutService->removeKeyboard(reinterpret_cast<uintptr_t>(keyboard));
     }
     wlr_seat* seat = m_seat->wlr();
+    const bool physical = !keyboard->virtualDevice() && !AssistKeyboard::owns(keyboard->wlr());
+    const auto source = reinterpret_cast<uintptr_t>(keyboard);
     const bool seatKeyboardRemoved = wlr_seat_get_keyboard(seat) == keyboard->wlr();
     const bool sourceRemoved = m_keyboardLayoutSource == keyboard;
     if (m_keyboardInputSource == keyboard) {
@@ -1555,6 +1558,10 @@ namespace andromeda {
       notifyKeyboardLayoutIpc();
     }
     updateSeatCapabilities();
+    // Last: it can take the accessibility keyboard away, which comes back through here.
+    if (physical && m_assistKeyboard != nullptr) {
+      m_assistKeyboard->sourceRemoved(source);
+    }
   }
 
 } // namespace andromeda

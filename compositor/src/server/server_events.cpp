@@ -5,6 +5,7 @@
 #include "core/log.h"
 #include "core/main_loop_worker.h"
 #include "desktop-unstable-v1-protocol.h"
+#include "input/assist_keyboard.h"
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/gestures.h"
@@ -116,6 +117,7 @@ namespace andromeda {
     }
     if (effects.input) {
       applyKeyboardConfig();
+      applyAssistConfig();
       for (const auto& pointer : m_pointers) {
         applyPointerConfig(pointer->device);
       }
@@ -300,6 +302,17 @@ namespace andromeda {
       syncKeyboardLayout(m_keyboardLayoutSource);
       notifyKeyboardLayoutIpc();
     }
+  }
+
+  void Server::applyAssistConfig() {
+    const KeyAssistSettings& settings = config().input.accessibility;
+    if (m_assistKeyboard == nullptr) {
+      if (!settings.filtering() && !settings.accessibilityShortcuts) {
+        return;
+      }
+      m_assistKeyboard = std::make_unique<AssistKeyboard>(*this);
+    }
+    m_assistKeyboard->configure(settings);
   }
 
   void Server::refreshSystemKeymapAsync() {

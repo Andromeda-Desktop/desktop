@@ -1,5 +1,6 @@
 #pragma once
 
+#include "input/key_assist.h"
 #include "server/action_grants.h"
 #include "server/utility_shortcut.h"
 #include "util/tracked.h"
@@ -44,6 +45,10 @@ namespace andromeda {
     // False when no bound shell speaks version 2.
     bool sendBell(std::string_view appId);
     void setLockKeys(bool capsLock, bool numLock, bool scrollLock);
+    // latched and locked are accessibility_modifier bits.
+    void setAccessibility(const KeyAssistSettings& settings, uint32_t latched, uint32_t locked);
+    // A key gesture turned a feature on or off.
+    void sendAccessibilityToggled(AssistFeature feature, bool enabled);
     // Rect is in output coordinates. Shells that bound version 3 get the state on bind and on every change.
     void setTextInputState(bool enabled, uint32_t purpose, uint32_t hint, int x, int y, int width, int height);
     // Both reach only shells that bound version 3. sendRecovered does nothing unless sendRelock came before it.
@@ -109,6 +114,7 @@ namespace andromeda {
 
     void sendLockKeys(wl_resource* resource) const;
     void sendTextInputState(wl_resource* resource) const;
+    void sendAccessibilityState(wl_resource* resource) const;
     // Fades every window out but the peeked ones and the dialogs attached to them; with none peeked, fades all back.
     void applyPeek();
 
@@ -118,6 +124,12 @@ namespace andromeda {
     bool m_capsLock = false;
     bool m_numLock = false;
     bool m_scrollLock = false;
+    struct AccessibilityState {
+      uint32_t features = 0;
+      uint32_t latched = 0;
+      uint32_t locked = 0;
+      bool operator==(const AccessibilityState&) const = default;
+    } m_accessibility;
     bool m_relocked = false;
     bool m_restartPending = false;
     // The shell that sent the freeze_frame not yet answered; nullptr when none waits.

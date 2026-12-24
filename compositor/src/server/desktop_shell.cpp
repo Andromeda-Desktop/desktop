@@ -27,7 +27,7 @@ namespace andromeda {
   namespace {
 
     constexpr Logger kLog("desktop-shell");
-    constexpr uint32_t kVersion = 13;
+    constexpr uint32_t kVersion = 14;
     constexpr size_t kMaxAppActivity = 256;
 
     bool matchesUtilityRole(const View& view, UtilityShortcutRole role) {
@@ -75,6 +75,7 @@ namespace andromeda {
     self->m_resources.push_back(resource);
     self->sendLockKeys(resource);
     self->sendTextInputState(resource);
+    self->sendAccessibilityState(resource);
     // A shell that binds after a restart into the lock (Server::enterRestartLock) still must start its lock screen.
     if (self->m_relocked && version >= DSK_SHELL_V1_RELOCK_SINCE_VERSION) {
       dsk_shell_v1_send_relock(resource);
@@ -178,6 +179,52 @@ namespace andromeda {
     m_scrollLock = scrollLock;
     for (wl_resource* resource : m_resources) {
       sendLockKeys(resource);
+    }
+  }
+
+  void DesktopShell::setAccessibility(const KeyAssistSettings& settings, uint32_t latched, uint32_t locked) {
+    const auto bit = [](bool on, dsk_shell_v1_accessibility_feature feature) {
+      return on ? static_cast<uint32_t>(feature) : 0U;
+    };
+    const AccessibilityState next{
+        .features = bit(settings.stickyKeys, DSK_SHELL_V1_ACCESSIBILITY_FEATURE_STICKY_KEYS)
+            | bit(settings.slowKeys, DSK_SHELL_V1_ACCESSIBILITY_FEATURE_SLOW_KEYS)
+            | bit(settings.bounceKeys, DSK_SHELL_V1_ACCESSIBILITY_FEATURE_BOUNCE_KEYS)
+            | bit(settings.mouseKeys, DSK_SHELL_V1_ACCESSIBILITY_FEATURE_MOUSE_KEYS),
+        .latched = latched,
+        .locked = locked,
+    };
+    if (next == m_accessibility) {
+      return;
+    }
+    m_accessibility = next;
+    for (wl_resource* resource : m_resources) {
+      sendAccessibilityState(resource);
+    }
+  }
+
+  void DesktopShell::sendAccessibilityState(wl_resource* resource) const {
+    if (wl_resource_get_version(resource) >= DSK_SHELL_V1_ACCESSIBILITY_STATE_SINCE_VERSION) {
+      dsk_shell_v1_send_accessibility_state(
+          resource, m_accessibility.features, m_accessibility.latched, m_accessibility.locked
+      );
+    }
+  }
+
+  void DesktopShell::sendAccessibilityToggled(AssistFeature feature, bool enabled) {
+    uint32_t bit = 0;
+    switch (feature) {
+    case AssistFeature::StickyKeys:
+      bit = DSK_SHELL_V1_ACCESSIBILITY_FEATURE_STICKY_KEYS;
+      break;
+    case AssistFeature::SlowKeys:
+      bit = DSK_SHELL_V1_ACCESSIBILITY_FEATURE_SLOW_KEYS;
+      break;
+    }
+    for (wl_resource* resource : m_resources) {
+      if (wl_resource_get_version(resource) >= DSK_SHELL_V1_ACCESSIBILITY_TOGGLED_SINCE_VERSION) {
+        dsk_shell_v1_send_accessibility_toggled(resource, bit, enabled ? 1 : 0);
+      }
     }
   }
 

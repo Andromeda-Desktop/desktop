@@ -1,0 +1,80 @@
+#pragma once
+
+#include "input/key_assist.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <vector>
+
+struct wl_event_source;
+struct wlr_keyboard;
+struct wlr_keyboard_key_event;
+struct wlr_pointer;
+
+namespace andromeda {
+
+  class Keyboard;
+  class Server;
+
+  // Joins KeyAssist to the compositor, which treats its keyboard and mouse-keys pointer as hardware.
+  class AssistKeyboard {
+  public:
+    explicit AssistKeyboard(Server& server);
+    ~AssistKeyboard();
+
+    AssistKeyboard(const AssistKeyboard&) = delete;
+    AssistKeyboard& operator=(const AssistKeyboard&) = delete;
+
+    // True for the compositor keyboard of this class, which is never filtered again.
+    [[nodiscard]] static bool owns(const wlr_keyboard* keyboard);
+
+    void configure(const KeyAssistSettings& settings);
+    // A physical keyboard's key. True when the filter takes it: wlroots then leaves that keyboard's xkb state alone.
+    [[nodiscard]] bool filter(Keyboard& source, wlr_keyboard_key_event& event);
+    // A button of any pointer. Call it after the button was delivered, so a client sees a latched modifier with it.
+    void pointerButton(const wlr_pointer* pointer, uint32_t button, bool pressed);
+    void sourceRemoved(uintptr_t source);
+    // The releases land elsewhere (another VT): let go of everything.
+    void reset();
+
+  private:
+    struct KeyboardDeleter {
+      void operator()(wlr_keyboard* keyboard) const;
+    };
+    struct PointerDeleter {
+      void operator()(wlr_pointer* pointer) const;
+    };
+
+    static int onTimer(void* data);
+
+    [[nodiscard]] AssistKey keyFor(const Keyboard& source, uint32_t code) const;
+    [[nodiscard]] Keyboard* keyboardFor(const wlr_keyboard* keyboard) const;
+    [[nodiscard]] bool hasPhysicalKeyboard() const;
+    [[nodiscard]] bool shortcutsBlocked() const;
+    // Performs the actions in order, also those an action of this run brings about.
+    void run(KeyAssistResult result);
+    void perform(const KeyAssistAction& action);
+    void sendKey(uint32_t code, bool pressed);
+    void createKeyboard();
+    wlr_pointer& pointer();
+    void sendButton(uint32_t button, bool pressed);
+    void toggle(const KeyAssistAction& action);
+    void publish();
+    void arm();
+    void retire();
+
+    Server& m_server;
+    KeyAssist m_assist;
+    std::unique_ptr<wlr_keyboard, KeyboardDeleter> m_keyboard;
+    std::unique_ptr<wlr_pointer, PointerDeleter> m_pointer;
+    wl_event_source* m_timer = nullptr; // made when a time is first waited for
+    std::optional<uint64_t> m_wake;
+    std::vector<KeyAssistAction> m_queue;
+    bool m_running = false;
+    uint32_t m_latched = 0; // as the shell last heard them
+    uint32_t m_locked = 0;
+  };
+
+} // namespace andromeda

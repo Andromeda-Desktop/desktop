@@ -50,6 +50,10 @@ namespace andromeda {
     // VT switch. Otherwise the stale entry swallows a later, unrelated release.
     // The releases land elsewhere (another VT, an inactive session): forget the pressed keys and end each held action.
     void forgetConsumedKeycodes();
+    // A key the accessibility filter took: this device's own press reaches no client, so a focus enter excludes it.
+    void withholdKey(uint32_t keycode, bool pressed);
+    // The accessibility keyboard types the keys of `source`, so it takes that keymap, layout and repeat.
+    void adoptKeymap(const Keyboard& source);
     void prepareInputCapture(bool ending);
     // Runs a key through the pipeline after the bindings stage, as dsk_shell_v1 key and insert_text need. The key is
     // the one in the current layout whose base level (insert_text) or lowest level (key) yields `keysym`; a key above
