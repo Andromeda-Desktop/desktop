@@ -55,13 +55,16 @@ struct StoreTask {
   std::vector<std::string> apps;
 };
 
+// An app on this computer; `app.version` is the one here.
 struct StoreInstalled {
-  std::string id;
-  std::string name;
-  std::string version;
+  StoreApp app;
   // Installed for this user, so without a password; else for everyone on the computer.
   bool mine = false;
   std::uint64_t bytes = 0;
+  // What it may touch now, in the words of StoreOffer, without what the user took from it.
+  std::vector<std::string> permissions;
+  // When the store first saw it here, in unix seconds.
+  std::int64_t since = 0;
 };
 
 // An installed app with a newer version; `app.version` is the new one.
@@ -185,8 +188,11 @@ public:
   // The file of a screenshot; empty when it could not be fetched.
   void picture(const std::string& address, std::function<void(std::string file)> done);
   void installed(std::function<void(std::optional<std::vector<StoreInstalled>>)> done);
-  // The app's own files stay.
-  void remove(const std::string& id, Failed failed);
+  // Removals that start in `wait`, also when this window is closed: until then cancel() takes them back. `ownFiles`: what
+  // the apps keep under ~/.var/app goes too, for good.
+  void removeSoon(const std::vector<std::string>& ids, bool ownFiles, std::chrono::seconds wait, Failed failed);
+  // Bytes that the apps' own files take, in the order of `ids`.
+  void ownFiles(const std::vector<std::string>& ids, std::function<void(std::vector<std::uint64_t>)> done);
   // What the user took from an app, in the words of StoreOffer without ":ro".
   void refused(const std::string& id, std::function<void(std::vector<std::string>)> done);
   void refuse(const std::string& id, const std::string& permission, bool refuse, Failed failed);

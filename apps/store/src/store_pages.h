@@ -7,7 +7,10 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 class Input;
 class Node;
@@ -15,9 +18,9 @@ class SoftwareUpdateService;
 
 // Where the window is: one page of the store and what it is about.
 struct StoreRoute {
-  enum class Page : std::uint8_t { Home, New, Place, All, Compare, App, Search, Updates };
+  enum class Page : std::uint8_t { Home, New, Place, All, Compare, App, Search, Updates, Yours, Listed };
   Page page = Page::Home;
-  // The place, the task, the app or the words that were typed.
+  // The place, the task, the app, the words that were typed or the file that was read.
   std::string about;
 
   bool operator==(const StoreRoute&) const = default;
@@ -29,6 +32,13 @@ struct StoreVisit {
   ScrollViewState scroll;
   std::size_t shot = 0;     // the screenshot of an app's page
   std::uint32_t rows = 60;  // of a long list
+  // Your apps: what is ticked, and how the table stands.
+  std::set<std::string> chosen;
+  bool unopened = false; // only the ones nobody opens
+  std::string sort = "name";
+  bool keepFiles = true;
+  // The apps of a file, by id and name.
+  std::vector<std::pair<std::string, std::string>> listed;
 };
 
 // The store's pages (docs: the pictures in the pull request). Each is built whole for the width it gets.
@@ -39,7 +49,9 @@ public:
     std::function<void(const std::string& text)> search; // the field changed
     std::function<void()> rebuild;                       // the visit changed
     std::function<void(const std::string& address)> openLink;
-    std::function<void(const StoreApp& app)> remove;     // asks first
+    std::function<void(const std::vector<std::string>& ids, bool ownFiles)> remove; // offers to undo it
+    std::function<void()> saveApps;                      // your apps as a file
+    std::function<void()> bringApps;                     // the apps of a file
     std::function<void(const StoreUpdated& app)> goBack; // asks first
     std::function<SoftwareUpdateService*()> system;      // the updates that are not apps; nullptr without a service
     std::function<void()> openUpdateSettings;
@@ -48,7 +60,7 @@ public:
   StorePages(StoreParts& parts, Actions actions) : m_parts(parts), m_actions(std::move(actions)) {}
 
   // `field` gets the search field of a page that has one of its own.
-  [[nodiscard]] std::unique_ptr<Node> build(StoreVisit& visit, float width, float height, Input** field);
+  [[nodiscard]] std::unique_ptr<Flex> build(StoreVisit& visit, float width, float height, Input** field);
 
 private:
   // `width`: of the page's content, inside its padding.
@@ -72,6 +84,10 @@ private:
   [[nodiscard]] std::unique_ptr<Flex> facts(const StorePage& page);
   [[nodiscard]] std::unique_ptr<Flex> fact(const std::string& glyph, ColorRole color, const std::string& text);
   [[nodiscard]] std::unique_ptr<Flex> pair(const std::string& name, const std::string& value);
+  void yours(Flex& page, StoreVisit& visit, float width);
+  void listed(Flex& page, const StoreVisit& visit, float width);
+  // What to do with the ticked apps, over the lower edge of the page.
+  [[nodiscard]] std::unique_ptr<Node> chosenBar(StoreVisit& visit, float width, float height);
   void updates(Flex& page, float width);
   // One thing that can be updated: what it is, what the new version brings, and at the end the buttons or how far it is.
   struct UpdateRow {
@@ -94,7 +110,7 @@ private:
   [[nodiscard]] std::unique_ptr<Node> smallButton(const std::string& text, std::function<void()> onClick, const char* glyph = nullptr);
   [[nodiscard]] std::unique_ptr<Node> symbol(const std::string& glyph, ColorRole color = ColorRole::Label1);
   [[nodiscard]] std::unique_ptr<Node> line() const;
-  [[nodiscard]] std::unique_ptr<Node> closed(const std::string& glyph, const std::string& title, const std::string& body,
+  [[nodiscard]] std::unique_ptr<Flex> closed(const std::string& glyph, const std::string& title, const std::string& body,
                                              bool again);
 
   StoreParts& m_parts;

@@ -2,6 +2,7 @@
 
 #include "dbus/andromeda/store_service.h"
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -17,6 +18,7 @@ public:
   struct Callbacks {
     std::function<void()> changed; // the pages show something new
     std::function<void()> jobs;    // only the state of installs moved on
+    std::function<void(const std::string& name, bool failed)> stayed; // a removal failed, or was taken back
   };
 
   StoreData(SessionBus& bus, Callbacks callbacks);
@@ -52,6 +54,8 @@ public:
   void askOfferAgain(const std::string& id) { m_offers.erase(id); }
   // The file of a screenshot; empty when it cannot be fetched.
   [[nodiscard]] const std::optional<std::string>* picture(const std::string& address);
+  // Everything the app can touch, or could if it was not taken from it; nullopt while nobody knows.
+  [[nodiscard]] std::optional<std::vector<std::string>> reach(const std::string& id);
   [[nodiscard]] const std::vector<std::string>& refused(const std::string& id);
   void refuse(const std::string& id, const std::vector<std::string>& words, bool refuse);
 
@@ -75,8 +79,30 @@ public:
   };
   [[nodiscard]] State state(const std::string& id) const;
   void install(const std::string& id);
-  void remove(const std::string& id);
+  // Gone from the lists at once; within kUndo they come back with undoRemove().
+  static constexpr std::chrono::seconds kUndo{10};
+  void remove(const std::vector<std::string>& ids, bool ownFiles);
+  void undoRemove();
+  // A removal of the app waits or runs, or it just ended and the list still has the app.
+  [[nodiscard]] bool leaving(const std::string& id) const;
   void cancel(const std::string& id);
+
+  // What the desktop knows about the use of apps, by the app's id.
+  struct Use {
+    // Local days counted from 1970 (AppOpenedLog).
+    std::map<std::string, std::int64_t> opened;
+    std::optional<std::int64_t> since; // the record's first day
+    // The part of the battery that each app used in the last seven days, 0 to 1, by the name of its window or its id in
+    // small letters; empty without a battery record.
+    std::map<std::string, double> battery;
+  };
+  [[nodiscard]] const Use& use() const noexcept { return m_use; }
+  void askUse();
+  [[nodiscard]] double batteryOf(const std::string& id) const;
+  // Bytes of the apps' own files; nullopt while they are counted.
+  [[nodiscard]] std::optional<std::uint64_t> ownFiles(const std::vector<std::string>& ids);
+  // Apps by id, for a list from a file; empty until they are known.
+  [[nodiscard]] const List& listed(const std::vector<std::string>& ids);
 
   // An update as the page lists it: one that is done stays in its place until the page is left.
   struct Update {
@@ -111,6 +137,7 @@ public:
 private:
   void forget();
   void askInstalled();
+  void jobsMoved();
   void setCatalogue(const StoreCatalogue& catalogue);
   void setUpdates(StoreUpdates found);
   [[nodiscard]] std::set<std::uint32_t> endedJobs() const;
@@ -138,6 +165,13 @@ private:
   std::vector<StoreInstalled> m_installed;
   // An install the service refused before it became a job.
   std::map<std::string, std::string> m_refusedInstalls;
+  // The last removal that can be taken back.
+  std::vector<std::string> m_removed;
+  // Apps that are on their way out, and the jobs that had ended when the installed ones were last asked for.
+  std::set<std::string> m_leaving;
+  std::set<std::uint32_t> m_listed;
+  Use m_use;
+  std::map<std::string, std::optional<std::uint64_t>> m_ownFiles;
   std::map<std::string, std::string> m_refusedRemovals;
   Updates m_updates;
   std::map<std::string, std::string> m_refusedUpdates;

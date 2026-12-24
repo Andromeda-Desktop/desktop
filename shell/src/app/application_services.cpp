@@ -1088,6 +1088,7 @@ void Application::initStyleThemeAndWayland() {
   m_wayland.setDisplayHooks({});
   m_compositorPlatform.initialize();
   m_screenTimeService.initialize(&m_compositorPlatform);
+  m_appOpened.initialize(&m_compositorPlatform);
   syncScreenTimeService();
   m_screenTimeService.setChangeCallback([this] {
     if (m_panelManager.isOpenPanel("control-center") && m_panelManager.isActivePanelContext("detail-screen-time")) {
@@ -1213,6 +1214,7 @@ void Application::initWaylandCallbacks() {
   }
   m_compositorPlatform.setToplevelChangeCallback([this] {
     m_screenTimeService.onFocusChange();
+    m_appOpened.onFocusChange();
     m_bar.scheduleHidingUpdate();
     m_dock.scheduleSmartAutoHideReevaluation();
     m_bar.refresh();

@@ -1,8 +1,16 @@
 #include "store_data.h"
 
 #include "dbus/session_bus.h"
+#include "desktop_file.h"
+#include "protocols/app_energy_log.h"
+#include "protocols/app_opened_log.h"
+#include "store_words.h"
+#include "util/string_utils.h"
 
 #include <algorithm>
+#include <ctime>
+#include <fstream>
+#include <iterator>
 #include <ranges>
 #include <utility>
 
@@ -14,7 +22,7 @@ namespace {
 } // namespace
 
 StoreData::StoreData(SessionBus& bus, Callbacks callbacks) : m_store(bus), m_callbacks(std::move(callbacks)) {
-  m_store.setJobsCallback([this] { m_callbacks.jobs(); });
+  m_store.setJobsCallback([this] { jobsMoved(); });
   m_store.setInstalledCallback([this] {
     askInstalled();
     askUpdates();
@@ -67,11 +75,13 @@ void StoreData::retry() {
 }
 
 void StoreData::askInstalled() {
-  m_store.installed([this](std::optional<std::vector<StoreInstalled>> apps) {
+  m_store.installed([this, ended = endedJobs()](std::optional<std::vector<StoreInstalled>> apps) mutable {
     if (!apps.has_value()) {
       return;
     }
     m_installed = std::move(*apps);
+    m_listed = std::move(ended);
+    std::erase_if(m_leaving, [this](const std::string& id) { return state(id).kind != State::Kind::Removing; });
     m_lists.erase("similar:");
     m_callbacks.changed();
   });
@@ -193,7 +203,7 @@ const StoreData::List& StoreData::similar(const std::string& id) {
     std::vector<std::string> ids;
     if (id.empty()) {
       for (const StoreInstalled& app : m_installed) {
-        ids.push_back(app.id);
+        ids.push_back(app.app.id);
       }
     } else {
       ids.push_back(id);
@@ -249,6 +259,22 @@ const std::optional<std::string>* StoreData::picture(const std::string& address)
   return it->second.answered ? &it->second.value : nullptr;
 }
 
+std::optional<std::vector<std::string>> StoreData::reach(const std::string& id) {
+  const StoreInstalled* app = installed(id);
+  if (app == nullptr || leaving(id)) {
+    const auto* offered = offer(id);
+    return offered != nullptr && offered->has_value() ? std::optional((*offered)->permissions) : std::nullopt;
+  }
+  // The version on this computer, not the newest one, with what was taken from it: its switch stays to give it back.
+  std::vector<std::string> words = app->permissions;
+  for (const std::string& word : refused(id)) {
+    if (!std::ranges::contains(words, word) && !std::ranges::contains(words, word + ":ro")) {
+      words.push_back(word);
+    }
+  }
+  return words;
+}
+
 const std::vector<std::string>& StoreData::refused(const std::string& id) {
   const auto [it, isNew] = m_refused.try_emplace(id);
   if (isNew) {
@@ -278,7 +304,7 @@ void StoreData::refuse(const std::string& id, const std::vector<std::string>& wo
 }
 
 const StoreInstalled* StoreData::installed(const std::string& id) const {
-  const auto it = std::ranges::find(m_installed, id, &StoreInstalled::id);
+  const auto it = std::ranges::find(m_installed, id, [](const StoreInstalled& a) -> const std::string& { return a.app.id; });
   return it != m_installed.end() ? &*it : nullptr;
 }
 
@@ -319,12 +345,141 @@ void StoreData::install(const std::string& id) {
   });
 }
 
-void StoreData::remove(const std::string& id) {
-  m_refusedRemovals.erase(id);
-  m_store.remove(id, [this, id](std::string reason) {
-    m_refusedRemovals[id] = std::move(reason);
+void StoreData::remove(const std::vector<std::string>& ids, bool ownFiles) {
+  m_removed = ids;
+  for (const std::string& id : ids) {
+    m_refusedRemovals.erase(id);
+  }
+  m_store.removeSoon(ids, ownFiles, kUndo, [this, ids](const std::string& reason) {
+    for (const std::string& id : ids) {
+      m_refusedRemovals[id] = reason;
+      if (const StoreInstalled* app = installed(id); app != nullptr) {
+        m_callbacks.stayed(app->app.name, true);
+      }
+    }
     askInstalled();
   });
+}
+
+void StoreData::undoRemove() {
+  for (const std::string& id : std::exchange(m_removed, {})) {
+    if (const State now = state(id); now.kind == State::Kind::Removing) {
+      m_store.cancel(now.job);
+    }
+  }
+}
+
+bool StoreData::leaving(const std::string& id) const { return m_leaving.contains(id); }
+
+void StoreData::jobsMoved() {
+  std::set<std::string> leaving;
+  std::set<std::string> seen;
+  std::vector<std::pair<std::string, bool>> stayed;
+  for (const StoreJob& job : m_store.jobs() | std::views::reverse) {
+    if (!seen.insert(job.app).second || job.kind != "remove") {
+      continue;
+    }
+    if (!job.ended() || (job.state == "done" && !m_listed.contains(job.number))) {
+      leaving.insert(job.app);
+    } else if (const StoreInstalled* app = installed(job.app); app != nullptr && m_leaving.contains(job.app)) {
+      stayed.emplace_back(app->app.name, job.state == "failed");
+    }
+  }
+  if (leaving == m_leaving) {
+    m_callbacks.jobs();
+    return;
+  }
+  m_leaving = std::move(leaving);
+  m_callbacks.changed();
+  for (const auto& [name, failed] : stayed) {
+    m_callbacks.stayed(name, failed);
+  }
+}
+
+void StoreData::askUse() {
+  // Two small text files; the battery's one holds ten days of hours.
+  const auto text = [](const std::string& path) {
+    std::ifstream in(path);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  m_use = {};
+  m_ownFiles.clear();
+  AppOpenedLog opened;
+  opened.parse(text(appOpenedPath()));
+  m_use.since = opened.since();
+  m_use.opened = opened.days();
+  AppEnergyLog energy;
+  energy.parse(text(appEnergyPath()));
+  constexpr std::int64_t kWeek = 7 * 24 * 3600;
+  const auto apps = energy.wattHours(std::time(nullptr), kWeek);
+  double all = 0.0;
+  for (const auto& [name, wattHours] : apps) {
+    all += wattHours;
+  }
+  if (all <= 0.0) {
+    return;
+  }
+  for (const auto& [name, wattHours] : apps) {
+    m_use.battery[StringUtils::toLower(store_words::appOfUnit(name))] += wattHours / all;
+  }
+}
+
+double StoreData::batteryOf(const std::string& id) const {
+  // A window can go by another name than its app; the app's desktop file knows it.
+  std::string window;
+  if (GDesktopAppInfo* file = desktopFile(id)) {
+    const char* name = g_desktop_app_info_get_startup_wm_class(file);
+    window = name != nullptr ? StringUtils::toLower(name) : std::string();
+    g_object_unref(file);
+  }
+  const std::string own = StringUtils::toLower(id);
+  double part = 0.0;
+  for (const std::string& name : {own, window == own ? std::string() : window}) {
+    if (const auto it = m_use.battery.find(name); !name.empty() && it != m_use.battery.end()) {
+      part += it->second;
+    }
+  }
+  return part;
+}
+
+std::optional<std::uint64_t> StoreData::ownFiles(const std::vector<std::string>& ids) {
+  std::vector<std::string> unknown;
+  std::uint64_t bytes = 0;
+  bool complete = true;
+  for (const std::string& id : ids) {
+    const auto [it, isNew] = m_ownFiles.try_emplace(id);
+    if (isNew) {
+      unknown.push_back(id);
+    }
+    complete = complete && it->second.has_value();
+    bytes += it->second.value_or(0);
+  }
+  if (!unknown.empty()) {
+    m_store.ownFiles(unknown, [this, unknown](const std::vector<std::uint64_t>& sizes) {
+      for (std::size_t i = 0; i < unknown.size(); ++i) {
+        m_ownFiles[unknown[i]] = i < sizes.size() ? sizes[i] : 0;
+      }
+      m_callbacks.changed();
+    });
+  }
+  return complete ? std::optional(bytes) : std::nullopt;
+}
+
+const StoreData::List& StoreData::listed(const std::vector<std::string>& ids) {
+  std::string key = "ids:";
+  for (const std::string& id : ids) {
+    key += id + " ";
+  }
+  const auto [it, isNew] = m_lists.try_emplace(key);
+  if (isNew) {
+    m_store.apps(ids, [this, key, generation = m_generation](std::vector<StoreApp> apps) {
+      if (generation == m_generation) {
+        m_lists[key] = {.total = static_cast<std::uint32_t>(apps.size()), .apps = std::move(apps), .loading = false};
+        m_callbacks.changed();
+      }
+    });
+  }
+  return it->second;
 }
 
 void StoreData::find(const std::string& id, std::function<void(const std::string& id)> done) {

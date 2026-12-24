@@ -31,6 +31,15 @@ namespace store_words {
   // with ".desktop" behind, which is also how some ids end ("org.telegram.desktop"): StoreData::find tells.
   [[nodiscard]] std::optional<std::string> appOf(std::string_view address);
 
+  // The app of a line of the battery record: a window's own name, or the unit a Flatpak app runs in
+  // ("app-flatpak-org.kde.krita-1234.scope").
+  [[nodiscard]] std::string appOfUnit(std::string_view name);
+
+  // A list of apps as a file for people: a line of what it is, then an app id and its name on each line.
+  [[nodiscard]] std::string appList(const std::string& about, const std::vector<std::pair<std::string, std::string>>& apps);
+  // The ids and names of such a file; anything that is no app id is left out.
+  [[nodiscard]] std::vector<std::pair<std::string, std::string>> readAppList(std::string_view text);
+
   // A failure's reason (StoreJob::reason) as a sentence.
   [[nodiscard]] std::string failure(std::string_view reason);
   // The same for a removal: the app is still there.

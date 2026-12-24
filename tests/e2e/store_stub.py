@@ -3,6 +3,8 @@
 file DIR/go appears, then puts the app's desktop file into DIR/applications. Calls that change something go to DIR/calls,
 one a line; with a file DIR/stays a removal fails. Icons and screenshots are drawn here unless a folder has them. With a
 file DIR/updates some installed apps have newer versions: one of them wants more, one fails, and two were updated lately.
+With DIR/many there are more apps on the computer, and with DIR/undo-seconds a removal waits that long, not as long as
+the store asks.
 
 Usage: store_stub.py DIR [ICONS [SHOTS]]    ICONS: <app id>.png or .svg; SHOTS: <app id>.jpg
 """
@@ -99,6 +101,9 @@ UPDATES = {
     "org.inkscape.Inkscape": ("1.4", "1.5", "Shapes snap to each other.", ["files:host"], False),
     "com.obsproject.Studio": ("32.0", "32.1", "Records two screens at once.", [], False),
 }
+MANY = ["org.blender.Blender", "org.mozilla.firefox", "org.inkscape.Inkscape", "org.libreoffice.LibreOffice",
+        "org.mozilla.Thunderbird", "net.supertuxkart.SuperTuxKart", "org.gnome.Mines", "org.freecad.FreeCAD",
+        "com.github.johnfactotum.Foliate", "io.lmms.LMMS"]
 FAILS = "com.obsproject.Studio"
 LATELY = {
     "org.kde.krita": ("5.3", "5.2", "Brushes follow the tilt of the pen.", 1),
@@ -160,6 +165,9 @@ class Store(dbus.service.Object):
         if (folder / "updates").exists():
             self.here = [*self.here, *(i for i in (*UPDATES, *LATELY) if i not in self.here)]
             self.updates, self.lately, self.parts = dict(UPDATES), dict(LATELY), 3
+
+        if (folder / "many").exists():
+            self.here = [*self.here, *(i for i in MANY if i not in self.here)]
 
     def note(self, line):
         with (folder / "calls").open("a") as calls:
@@ -249,6 +257,19 @@ class Store(dbus.service.Object):
         rows = [(i, APPS[i][0], "3.2.1", "user", "flathub", dbus.UInt64(APPS[i][4] * 2_400_000)) for i in self.here]
         return dbus.Array(rows, signature="(ssssst)")
 
+    @dbus.service.method(NAME, out_signature="aa{sv}")
+    def Yours(self):
+        # In the order of the names, as the real store.
+        since = dbus.Int64(int(time.time()) - 200 * DAY)
+        rows = [described(i, mine=dbus.Boolean(True), bytes=dbus.UInt64(APPS[i][4] * 2_400_000), since=since,
+                          permissions=dbus.Array([w for w in APPS[i][5] if w not in self.refused.get(i, set())], signature="s"))
+                for i in sorted(self.here, key=lambda i: APPS[i][0].lower())]
+        return dbus.Array(rows, signature="a{sv}")
+
+    @dbus.service.method(NAME, in_signature="as", out_signature="at")
+    def OwnFiles(self, ids):
+        return dbus.Array([dbus.UInt64(APPS[i][4] * 90_000) for i in ids], signature="t")
+
     @dbus.service.signal(NAME)
     def InstalledChanged(self):
         pass
@@ -263,16 +284,28 @@ class Store(dbus.service.Object):
         words = self.refused.setdefault(app, set())
         (words.add if refuse else words.discard)(word)
 
-    @dbus.service.method(NAME, in_signature="sb", out_signature="u")
-    def Remove(self, app, data):
-        self.note(f"Remove {app} {bool(data)}")
-        if (folder / "stays").exists():
-            self.jobs.append([len(self.jobs) + 1, app, "failed", 0, 0, "remove"])
+    @dbus.service.method(NAME, in_signature="asbu", out_signature="au")
+    def RemoveSoon(self, ids, data, seconds):
+        self.note(f"RemoveSoon {' '.join(ids)} {bool(data)} {seconds}")
+        wait = folder / "undo-seconds"
+        jobs = [[len(self.jobs) + 1 + n, str(app), "waiting", 0, 0, "remove"] for n, app in enumerate(ids)]
+        self.jobs.extend(jobs)
+        self.show()
+
+        def go():
+            for job in jobs:
+                if job[2] == "waiting" and (folder / "stays").exists():
+                    job[2] = "failed"
+                elif job[2] == "waiting":
+                    job[2] = "done"
+                    self.here.remove(job[1])
+                    self.note(f"Removed {job[1]}")
             self.show()
-            return dbus.UInt32(len(self.jobs))
-        self.here.remove(app)
-        self.InstalledChanged()
-        return dbus.UInt32(0)
+            self.InstalledChanged()
+            return False
+
+        GLib.timeout_add_seconds(int(wait.read_text()) if wait.exists() else int(seconds), go)
+        return dbus.Array([dbus.UInt32(job[0]) for job in jobs], signature="u")
 
     @dbus.service.method(NAME, in_signature="s", out_signature="tttas")
     def Offer(self, app):

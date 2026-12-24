@@ -1,11 +1,15 @@
 #pragma once
 
 #include "app/desk_app.h"
+#include "app/file_chooser.h"
+#include "app/window_toast.h"
 #include "core/timer_manager.h"
 #include "store_data.h"
 #include "store_pages.h"
 #include "store_parts.h"
 
+#include <chrono>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -40,7 +44,13 @@ private:
   void focusSearch();
   void rebuild();
   void launch(const std::string& id);
-  void askRemove(const StoreApp& app);
+  void remove(const std::vector<std::string>& ids, bool ownFiles);
+  void saveApps();
+  void bringApps();
+  // A short message over the page; `undo` puts a button of that name on it.
+  void showToast(const std::string& text, std::function<void()> undo = {}, std::chrono::seconds time = std::chrono::seconds(5));
+  void syncToast();
+  [[nodiscard]] desk::FileChooser& chooser();
   void askGoBack(const StoreUpdated& app);
   // The system's own updates, asked for when their page first shows.
   [[nodiscard]] SoftwareUpdateService* systemUpdates();
@@ -68,4 +78,7 @@ private:
   std::string m_typed;
   Timer m_searchDelay;
   bool m_wantsSearchFocus = false;
+  std::unique_ptr<WindowToast> m_toast;
+  Timer m_toastTimer;
+  std::unique_ptr<desk::FileChooser> m_chooser;
 };
