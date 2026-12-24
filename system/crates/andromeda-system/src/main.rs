@@ -23,6 +23,7 @@ mod memory;
 mod network;
 mod nm;
 mod nm_control;
+mod orientation;
 mod plugs;
 mod policy;
 mod polkit;
@@ -123,6 +124,7 @@ async fn serve(shutdown: andromeda_rt::Shutdown) -> Result<()> {
     tokio::spawn(storage::run(conn.clone()));
     tokio::spawn(thermal::run(conn.clone()));
     tokio::spawn(sensors::run(conn.clone()));
+    tokio::spawn(sensors::run_orientation(conn.clone()));
     let store = state.join("crashes");
     tokio::task::spawn_blocking(move || crashes::save_left_devcoredumps(&store));
     let _ = sd_notify::notify(&[sd_notify::NotifyState::Ready]);

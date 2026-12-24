@@ -16,6 +16,7 @@
 #include "capture/screenshot_service.h"
 #include "compositors/compositor_platform.h"
 #include "compositors/mirror_control.h"
+#include "compositors/rotation_lock.h"
 #include "compositors/workspace_alert_service.h"
 #include "config/config_service.h"
 #include "core/files/file_watcher.h"
@@ -469,6 +470,7 @@ private:
   enum class IdleDimSource : std::uint8_t { Idle, Presence };
   void applyIdleDim(IdleDimSource source, bool dim);
   IdleInhibitor m_idleInhibitor;
+  RotationLock m_rotationLock;
   IdleManager m_idleManager;
   PluginIdleWatches m_pluginIdleWatches;
   IdleGraceOverlay m_idleGraceOverlay;

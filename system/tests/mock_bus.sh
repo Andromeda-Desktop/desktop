@@ -38,6 +38,12 @@ start_mock
 # The fake nl80211 file (wifi.rs Fake): client wlan0, ifindex 3, card 0, station (2), up, on 2412 MHz.
 export ANDROMEDA_SYSTEM_FAKE_WIFI=$OUT/wifi
 echo 'wlan0 3 0 2 1 2412' >"$ANDROMEDA_SYSTEM_FAKE_WIFI"
+# An accelerometer (kernel iio) of a display that stands upright.
+export ANDROMEDA_SYSTEM_TEST_ROOT=$OUT/root
+ACCEL=$ANDROMEDA_SYSTEM_TEST_ROOT/sys/bus/iio/devices/iio:device0
+mkdir -p "$ACCEL"
+accel() { echo "$1" >"$ACCEL/in_accel_x_raw"; echo "$2" >"$ACCEL/in_accel_y_raw"; echo "$3" >"$ACCEL/in_accel_z_raw"; }
+accel 0 -1000 0
 STATE_DIRECTORY=$OUT ANDROMEDA_SYSTEM_TEST=1 "$BIN" >"$OUT/daemon.log" 2>&1 & PIDS+=($!)
 
 until_has 30 '"battery" true ""' get /org/andromeda/System1 Manager Areas
@@ -56,6 +62,21 @@ until_has 10 '(bbuuu) true false 75 80 3' get "$BAT" Battery ChargeLimit
 until_has 10 's "balanced"' get /org/andromeda/System1/Power Power Profile
 "${B[@]}" call org.andromeda.System1 /org/andromeda/System1 org.freedesktop.DBus.ObjectManager GetManagedObjects \
   | grep -q battery_BAT0 || fail "GetManagedObjects lacks the battery"
+
+# Orientation: unknown until a client claims it, follows the sensor, and ends with the client.
+SENSORS=/org/andromeda/System1/Sensors
+until_has 10 'b true' get "$SENSORS" Sensors HasOrientation
+until_has 10 'u 0' get "$SENSORS" Sensors Orientation
+python3 -c 'import sys, time, dbus
+dbus.bus.BusConnection(sys.argv[1]).get_object("org.andromeda.System1", sys.argv[2]).ClaimOrientation(
+    dbus_interface="org.andromeda.System1.Sensors")
+time.sleep(60)' "$DBUS_SYSTEM_BUS_ADDRESS" "$SENSORS" >"$OUT/orientation.out" 2>&1 & CLAIMER=$!
+PIDS+=("$CLAIMER")
+until_has 30 'u 1' get "$SENSORS" Sensors Orientation
+accel 1000 0 0
+until_has 30 'u 2' get "$SENSORS" Sensors Orientation
+kill "$CLAIMER"
+until_has 30 'u 0' get "$SENSORS" Sensors Orientation
 
 "${B[@]}" call org.freedesktop.UPower /org/freedesktop/UPower dsk.test.Power SetBattery du 15 2
 until_has 10 'd 15' get "$BAT" Battery Percent

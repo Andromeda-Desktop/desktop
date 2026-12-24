@@ -1206,10 +1206,25 @@ void Application::initWaylandCallbacks() {
     }
   });
   if (const auto [outputGlobal, outputVersion] = m_wayland.desktopOutputGlobal(); outputGlobal != 0) {
-    m_outputState = std::make_unique<MirrorControl>(m_wayland.registry(), outputGlobal, outputVersion, [this] {
-      syncFullscreenOutputs();
-      applyFocusTriggers();
+    m_outputState = std::make_unique<MirrorControl>(
+        m_wayland.registry(), outputGlobal, outputVersion, [this, shouldRefreshControlCenter] {
+          syncFullscreenOutputs();
+          applyFocusTriggers();
+          if (m_rotationLock.refresh() && shouldRefreshControlCenter()) {
+            m_panelManager.refresh();
+          }
+        }
+    );
+    m_rotationLock.setOutputs({
+        .connectorWith = [this](std::string_view key) { return m_outputState->connectorWith(key); },
+        .property = [this](const std::string& connector, std::string_view key) {
+          return m_outputState->property(connector, key);
+        },
+        .setProperty = [this](const std::string& connector, const std::string& key, const std::string& value) {
+          m_outputState->setProperty(connector, key, value);
+        },
     });
+    m_rotationLock.setChangeCallback([this](bool locked) { m_osdOverlay.show(rotationLockOsdContent(locked)); });
   }
   m_compositorPlatform.setToplevelChangeCallback([this] {
     m_screenTimeService.onFocusChange();

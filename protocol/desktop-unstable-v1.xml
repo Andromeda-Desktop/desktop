@@ -58,8 +58,11 @@
         [output] config keys: "vrr" (disabled, always, fullscreen), "hdr" (off,
         on, auto, fullscreen), "sdr_white" (80 to 1000), "tearing",
         "workspaces" (dynamic or a count from 1 to 64), "min_workspaces",
-        "cyclic_workspaces", "workspace_axis" (vertical, horizontal), and
-        "lid_close" (disable, keep; built-in panels only; default keep). An
+        "cyclic_workspaces", "workspace_axis" (vertical, horizontal),
+        "lid_close" (disable, keep; built-in panels only; default keep),
+        "auto_rotate" (tablet, always, never; built-in panels only; default
+        tablet), and "rotation_lock" (a transform name the panel is held at,
+        or "current" for the one it shows now; empty while it is free). An
         empty value removes the saved key. Saved in displays.toml under the
         display's descriptor. Answered by property events and done, or by
         failed.
@@ -88,7 +91,11 @@
         with "fullscreen". The read-only key "lid_hold" is "1" while this
         built-in panel is off the desktop only because a closed lid holds it
         (lid_close = disable), so opening the lid brings it back, else empty;
-        it is also sent when that changes.
+        it is also sent when that changes. The read-only key "rotation" is
+        empty for a display that cannot turn by itself (no orientation
+        sensor), "ready" for one that turns once the computer is used as
+        "auto_rotate" asks, and "on" while it turns with the computer or
+        "rotation_lock" holds it; it is also sent when that changes.
       </description>
       <arg name="target" type="string"/>
       <arg name="key" type="string"/>

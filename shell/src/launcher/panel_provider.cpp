@@ -40,6 +40,7 @@ PanelProvider::PanelProvider(PanelManager* panelManager, ControlCenterPanel* con
       {"nightlight", shortcuts.nightLight != nullptr},
       {"caffeine", shortcuts.idleInhibitor != nullptr},
       {"lid_keep_awake", shortcuts.idleInhibitor != nullptr},
+      {"rotation_lock", shortcuts.rotationLock != nullptr},
       {"mic_mute", shortcuts.audio != nullptr},
   };
   for (const auto& [id, present] : toggles) {

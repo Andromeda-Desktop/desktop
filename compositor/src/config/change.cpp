@@ -61,6 +61,13 @@ namespace andromeda {
       return (before != nullptr ? *before : defaults).lidClose == (after != nullptr ? *after : defaults).lidClose;
     }
 
+    bool sameOutputAutoRotate(const OutputRule* before, const OutputRule* after) {
+      static const OutputRule defaults;
+      const OutputRule& lhs = before != nullptr ? *before : defaults;
+      const OutputRule& rhs = after != nullptr ? *after : defaults;
+      return lhs.autoRotate == rhs.autoRotate && lhs.rotationLock == rhs.rotationLock;
+    }
+
     bool sameOutputTearingPolicy(const OutputRule* before, const OutputRule* after) {
       static const OutputRule defaults;
       const OutputRule& lhs = before != nullptr ? *before : defaults;
@@ -280,6 +287,7 @@ namespace andromeda {
     return {
         .outputState = outputState,
         .lidHold = outputNamesChanged || outputProjectionChanged(before, after, sameOutputLidClose),
+        .autoRotate = outputNamesChanged || outputProjectionChanged(before, after, sameOutputAutoRotate),
         .tearingPolicy = tearingPolicy,
         .directScanoutPolicy = directScanoutPolicy,
         .workspaceInventory = workspaceInventory,
@@ -313,6 +321,7 @@ namespace andromeda {
     return {
         .outputState = true,
         .lidHold = true,
+        .autoRotate = true,
         .tearingPolicy = true,
         .directScanoutPolicy = true,
         .workspaceInventory = true,
@@ -432,6 +441,7 @@ namespace andromeda {
     };
     add(outputState, "output state");
     add(lidHold, "lid hold");
+    add(autoRotate, "auto rotation");
     add(tearingPolicy, "tearing policy");
     add(directScanoutPolicy, "direct scanout policy");
     add(workspaceInventory, "workspace inventory");

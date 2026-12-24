@@ -10,6 +10,7 @@
 #include "overview/overview.h"
 #include "layer/layer_surface.h"
 #include "lock/session_lock.h"
+#include "output/auto_rotate.h"
 #include "output/identity.h"
 #include "output/mode_selection.h"
 #include "output/output.h"
@@ -1328,6 +1329,7 @@ namespace andromeda {
            {{"width", desktopEnabled ? layoutBox.width : 0}, {"height", desktopEnabled ? layoutBox.height : 0}}},
           {"usable_area", {{"x", usable.x}, {"y", usable.y}, {"width", usable.width}, {"height", usable.height}}},
           {"transform", transformName(wlrOutput->transform)},
+          {"turned", output->turned()},
           {"scale", wlrOutput->scale},
           {"adaptive_sync", std::move(adaptiveSync)},
           {"hdr_active", output->hdrActive()},
@@ -1897,6 +1899,22 @@ namespace andromeda {
     return nlohmann::json{{"ok", nullptr}};
   }
 
+  nlohmann::json IpcCommands::turnForTest(Server& server, std::string_view arg) {
+    if (arg == "tablet" || arg == "laptop") {
+      server.setTabletForTest(arg == "tablet");
+      return nlohmann::json{{"ok", nullptr}};
+    }
+    constexpr std::array<std::string_view, 5> kEdges = {"unknown", "top", "left", "bottom", "right"};
+    const auto edge = std::ranges::find(kEdges, arg);
+    if (edge == kEdges.end()) {
+      return nlohmann::json{
+          {"err", "expected tablet, laptop, or the edge that points up: unknown, top, left, bottom, right"}
+      };
+    }
+    server.setPanelEdgeForTest(static_cast<PanelEdgeUp>(edge - kEdges.begin()));
+    return nlohmann::json{{"ok", nullptr}};
+  }
+
   nlohmann::json IpcCommands::blurCompositeSplit(Server& server, std::string_view arg) {
     if (arg != "on" && arg != "off") {
       return nlohmann::json{{"err", "expected on or off"}};
@@ -2154,6 +2172,9 @@ namespace andromeda {
       {"lid-test", "<open|closed|gone|suspend|resume>",
        "set the lid as a lid switch would, remove it, or remove it in a session suspend and resume (harness only)", IpcCommandGroup::Harness, true,
        &IpcCommands::lidForTest, nullptr},
+      {"turn-test", "<tablet|laptop|unknown|top|left|bottom|right>",
+       "fold the computer or turn it, as its tablet switch and orientation sensor would (harness only)",
+       IpcCommandGroup::Harness, true, &IpcCommands::turnForTest, nullptr},
       {"blur-composite-split", "<on|off>",
        "composite backdrop blur through an effect buffer and wait until every output has drawn it (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::blurCompositeSplit, nullptr, 35},

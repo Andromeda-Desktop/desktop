@@ -215,6 +215,8 @@ int main(int argc, char** argv) {
 
   // OUTPUT_MANAGEMENT_SCALE applies that scale to OUTPUT.
   const char* scaleText = std::getenv("OUTPUT_MANAGEMENT_SCALE");
+  // OUTPUT_MANAGEMENT_TRANSFORM applies that wl_output_transform number to OUTPUT.
+  const char* transformText = std::getenv("OUTPUT_MANAGEMENT_TRANSFORM");
   // OUTPUT_MANAGEMENT_MODE="WIDTHxHEIGHT@MHZ" applies that custom mode to OUTPUT.
   int32_t customWidth = 0;
   int32_t customHeight = 0;
@@ -282,7 +284,10 @@ int main(int argc, char** argv) {
     const int32_t x = targetHead && argc == 6 ? requestedX : head.x;
     const int32_t y = targetHead && argc == 6 ? requestedY : head.y;
     zwlr_output_configuration_head_v1_set_position(configured, x, y);
-    zwlr_output_configuration_head_v1_set_transform(configured, head.transform);
+    const int32_t transform = targetHead && transformText != nullptr
+        ? static_cast<int32_t>(std::strtol(transformText, nullptr, 10))
+        : head.transform;
+    zwlr_output_configuration_head_v1_set_transform(configured, transform);
     const double scale = targetHead && scaleText != nullptr ? std::strtod(scaleText, nullptr) : head.scale;
     zwlr_output_configuration_head_v1_set_scale(configured, wl_fixed_from_double(scale));
     if (state.managerVersion >= 4 && head.adaptiveSync >= 0) {

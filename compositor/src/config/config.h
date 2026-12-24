@@ -7,6 +7,7 @@
 #include "core/animation.h"
 #include "design_tokens.h"
 #include "layout/layout.h"
+#include "output/auto_rotate.h"
 #include "qos/policy.h"
 #include "scene/ssd_frame_geometry.h"
 
@@ -372,6 +373,10 @@ namespace andromeda {
     WorkspaceAxis workspaceAxis = WorkspaceAxis::Vertical;
     // Built-in panels only. Disable takes the panel off the desktop while the lid is closed; nothing is saved.
     LidClose lidClose = LidClose::Keep;
+    // Built-in panels only. When the panel turns with the computer; the turn is never saved.
+    AutoRotate autoRotate = AutoRotate::Tablet;
+    // The wl_output_transform a turning panel is held at, or unset while it is free to turn.
+    std::optional<int> rotationLock;
     struct Layout {
       // Layout mode inherited by workspaces on this output.
       std::optional<LayoutMode> mode;

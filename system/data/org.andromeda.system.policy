@@ -76,6 +76,15 @@
       <allow_active>yes</allow_active>
     </defaults>
   </action>
+  <action id="org.andromeda.system.orientation">
+    <description>Follow how the display is held</description>
+    <message>Authentication is required to follow how the display is held</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
   <action id="org.andromeda.system.undo">
     <description>Undo an automatic system action</description>
     <message>Authentication is required to undo a system action</message>

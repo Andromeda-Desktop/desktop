@@ -14,6 +14,7 @@
 #include "input/modifier_tap.h"
 #include "input/shortcuts_inhibit.h"
 #include "input/surface_layouts.h"
+#include "output/auto_rotate.h"
 #include "output/connector_hdr_state.h"
 #include "output/enable_overrides.h"
 #include "scene/border_rect.h"
@@ -131,6 +132,7 @@ namespace andromeda {
   enum class ContentType;
   struct ConfigEffects;
   struct LidHoldOutput;
+  class OrientationWatch;
 
   enum class ScreenCastCommandKind : uint8_t {
     Clear,
@@ -376,6 +378,9 @@ namespace andromeda {
     // The lid switch goes away in a libinput suspend, then the session resumes without it.
     void suspendLidForTest();
     void resumeSessionForLidTest() { lidSessionResumed(); }
+    // Tablet use and the edge that points up, as the tablet switch and System1's sensor would report them.
+    void setTabletForTest(bool tablet);
+    void setPanelEdgeForTest(PanelEdgeUp edge);
     [[nodiscard]] bool injectPlaneCursor(std::string_view spec, std::string* error);
     // Presses or releases an evdev key on a seat keyboard, which takes the path of a physical device rather than a
     // virtual keyboard's. The first call attaches that keyboard.
@@ -641,6 +646,12 @@ namespace andromeda {
     [[nodiscard]] bool lidHoldsOff(const Output& output);
     // The panel is off only because of the hold, so opening the lid brings it back: what Settings shows as lid_hold.
     [[nodiscard]] bool lidHoldShown(const Output& output);
+    // What Settings shows as rotation: "" for a display that cannot turn by itself, "ready" for one that would, "on"
+    // while it turns with the computer or is locked against it.
+    [[nodiscard]] std::string_view rotationStatus(const Output& output) const;
+    // Holds the built-in panel at what it shows now, or lets it turn again. False with `error` set when no display
+    // turns by itself or the setting cannot be saved.
+    bool toggleRotationLock(std::string* error);
     // The published lid state as the hold reads it: open while no lid switch is left.
     [[nodiscard]] bool lidClosedForHold() const;
     // Recompute the mapping for every tablet: focused window, focused output, named output, or full layout. Called at
@@ -913,6 +924,8 @@ namespace andromeda {
       Server* server = nullptr;
       wlr_input_device* device = nullptr;
       std::optional<LidStateCoordinator::SourceId> lidSource;
+      // The tablet mode switch, unset on a device without one.
+      std::optional<bool> tabletMode;
       wl_listener destroy{};
       wl_listener toggle{};
     };
@@ -924,6 +937,19 @@ namespace andromeda {
     void scheduleLidHoldReconcile();
     static void onLidHoldReconcileIdle(void* data);
     void reconcileLidHold();
+    // A built-in panel that turns with the computer (output/auto_rotate.h). One panel only: with two, nothing says
+    // which one the sensor belongs to.
+    [[nodiscard]] Output* turningPanel() const;
+    [[nodiscard]] bool usedAsTablet() const;
+    // nullopt for a display that cannot turn by itself.
+    [[nodiscard]] std::optional<AutoRotateState> autoRotateState(const Output& panel) const;
+    // Reads usedAsTablet once the input devices settle.
+    void scheduleTabletUse();
+    static int onTabletUseTimer(void* data);
+    void reconcileAutoRotate();
+    // The turn that brings a display to its wanted transform; nullopt when every one has it.
+    [[nodiscard]] std::optional<OutputTurn> nextTurn() const;
+    void adoptOutputTurn(const OutputManagerApply& apply);
     // Tells the screen activity recorder whether any display is lit.
     void syncScreenActivity();
     void lidSourceRemoved(LidStateCoordinator::SourceId source, bool suspended);
@@ -967,12 +993,13 @@ namespace andromeda {
       std::vector<SavedOutput> outputs;
       std::vector<HeldOutputEnable> heldEnables;
     };
-    using QueuedOutputConfig = std::variant<wlr_output_configuration_v1*, QueuedOutputEnable, QueuedOutputLayout>;
+    using QueuedOutputConfig =
+        std::variant<wlr_output_configuration_v1*, QueuedOutputEnable, QueuedOutputLayout, OutputTurn>;
     // False when the configuration fails before its draw; the commit and the client's reply follow the draw's kick.
     bool applyOutputManagerConfig(QueuedOutputConfig config, bool testOnly);
     bool runOutputManagerConfig(
         wlr_output_configuration_v1* config, bool testOnly, OutputApplyOrigin origin,
-        std::vector<HeldOutputEnable> heldEnables
+        std::vector<HeldOutputEnable> heldEnables, std::optional<OutputTurn> turn
     );
     // The apply in flight: draws its current step once the GL context is home; false when the states fail to build.
     bool drawOutputApplyStep();
@@ -997,6 +1024,8 @@ namespace andromeda {
     [[nodiscard]] wlr_output_configuration_v1* outputConfigFrom(const QueuedOutputConfig& config) const;
     [[nodiscard]] static OutputApplyOrigin originOf(const QueuedOutputConfig& config);
     [[nodiscard]] static std::vector<HeldOutputEnable> heldEnablesOf(const QueuedOutputConfig& config);
+    [[nodiscard]] static std::optional<OutputTurn> turnOf(const QueuedOutputConfig& config);
+    [[nodiscard]] wlr_output_configuration_v1* turnConfig(const OutputTurn& turn) const;
     // The live state of every output, for the layout of the connected set; nullopt when two share a saved name.
     // A panel the lid holds off, or one in heldOff (held when the apply that just committed started, and left off by
     // it), is reported as its policy, so the hold never reaches a saved layout.
@@ -1482,7 +1511,17 @@ namespace andromeda {
     // The last lid switch went away while the session was active (not a libinput suspend): no lid holds a panel until
     // a lid switch comes back.
     bool m_lidSourcesLost = false;
+    std::unique_ptr<OrientationWatch> m_orientationWatch;
+    wl_event_source* m_tabletUseTimer = nullptr;
+    // usedAsTablet as of the last settled reading.
+    bool m_tabletUse = false;
+    // The edge that was up when the user picked a transform by hand.
+    std::optional<PanelEdgeUp> m_turnDismissed;
+    // rotationStatus of every output when dsk_output_manager_v1 last reported it.
+    std::vector<std::string> m_rotationReported;
 #ifdef ANDROMEDA_TEST_IPC
+    std::optional<bool> m_testTablet;
+    std::optional<PanelEdgeUp> m_testPanelEdge;
     std::optional<LidStateCoordinator::SourceId> m_testLidSource;
 #endif
     wl_event_source* m_displacedRestoreIdle = nullptr;

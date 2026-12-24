@@ -30,6 +30,8 @@ public:
 
   // Effective value of display property `key` ("hdr", "workspaces") on connector `target`; empty when unknown.
   [[nodiscard]] std::string property(const std::string& target, std::string_view key) const;
+  // First connector, by name, whose display property `key` is not empty; empty when none.
+  [[nodiscard]] std::string connectorWith(std::string_view key) const;
   // Empty value removes the saved property.
   void setProperty(const std::string& target, const std::string& key, const std::string& value);
 
