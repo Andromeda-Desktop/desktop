@@ -30,8 +30,9 @@ namespace {
   constexpr Logger kLog("surface");
   constexpr float kSlowSurfaceOperationDebugMs = 50.0F;
   constexpr float kSlowSurfaceOperationWarnMs = 1000.0F;
-  // A frame closer than this to the last presented one asks for a frame callback, which paces it to the output.
-  constexpr auto kFramePacingWindow = std::chrono::milliseconds(17);
+  // A frame closer than this to the last presented one asks for a frame callback, which paces it to the output. Longer
+  // than two refreshes at 60 Hz: neither jitter nor one late frame may end the pacing of a scroll.
+  constexpr auto kFramePacingWindow = std::chrono::milliseconds(40);
   // A quick switch between workspaces keeps the buffers.
   constexpr auto kSuspendedBufferLifetime = std::chrono::seconds(10);
   constexpr auto kDriverCacheLifetime = std::chrono::seconds(2);
