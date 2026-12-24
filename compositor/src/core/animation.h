@@ -28,15 +28,14 @@ namespace andromeda {
   using desk::motion::BezierCurve;
   using desk::motion::Easing;
   using desk::motion::evaluateCurve;
+  using desk::motion::kSpringEndLevel;
+  using desk::motion::kSpringEndPx;
   using desk::motion::MonotonicEasing;
   using desk::motion::solveCubicBezier;
   using desk::motion::solveSpringPhysics;
   using desk::motion::SpringConfig;
   using desk::motion::springDisplacementBound;
   using desk::motion::springDurationMs;
-
-  // Rulebook 7.1 rule 9: a spring that a client watches ends this close to its target, a quarter pixel at scale 2.
-  constexpr double kSpringEndPx = 0.125;
 
   // Registry for named animation curves (supporting custom named beziers and springs)
   class CurveRegistry {

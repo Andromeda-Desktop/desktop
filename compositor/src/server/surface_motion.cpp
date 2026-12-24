@@ -42,7 +42,7 @@ namespace andromeda {
       case Property::Rotation:
         return kSpringEndPx / 500.0; // the edge of a surface 1000 px wide
       default:
-        return 0.5 / 255.0; // half an 8-bit level
+        return kSpringEndLevel;
       }
     }
 
