@@ -34,6 +34,8 @@ public:
   enum class OutputPolicy { Shared, FollowTrigger, Hold };
   [[nodiscard]] virtual OutputPolicy outputPolicy() const { return OutputPolicy::Shared; }
   virtual void onOpen(std::string_view context) { (void)context; }
+  // The user or the shell dismissed it: it animates out, or comes back when it is opened again before onClose().
+  virtual void onCloseStarted() {}
   virtual void onClose() {}
   // Snapshot interaction state before a same-panel output continuation tears down its scene.
   virtual void beforeOutputRetarget() {}

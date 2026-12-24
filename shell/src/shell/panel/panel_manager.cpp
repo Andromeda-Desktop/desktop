@@ -1784,6 +1784,9 @@ void PanelManager::closePanel(bool animateClose) {
   }
 
   kLog.debug("panel manager: closing \"{}\"", m_activePanelId);
+  if (m_activePanel != nullptr) {
+    m_activePanel->onCloseStarted();
+  }
 
   // Drop the outside-click handlers as soon as close starts.
   // During the close animation we want clicks on apps to behave normally.
@@ -2425,6 +2428,8 @@ bool PanelManager::onPointerEvent(const PointerEvent& event) {
 }
 
 bool PanelManager::isOpen() const noexcept { return m_lifecycle.phase() != panel_lifecycle::Phase::Closed; }
+
+bool PanelManager::isClosing() const noexcept { return m_lifecycle.closing(); }
 
 bool PanelManager::isOpenPanel(std::string_view panelId) const noexcept {
   if (m_persistentHost.hasPanel(panelId)) {

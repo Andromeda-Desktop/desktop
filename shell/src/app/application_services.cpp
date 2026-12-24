@@ -547,7 +547,7 @@ void Application::handleAuthDialog(AuthDialogEvent event) {
 }
 
 void Application::syncAuthPanel() {
-  const bool open = m_panelManager.isOpenPanel("polkit");
+  const bool open = m_panelManager.isOpenPanel("polkit") && !m_panelManager.isClosing();
   if (m_authDialog.mode() == AuthDialogMode::Closed) {
     if (open) {
       m_panelManager.close();

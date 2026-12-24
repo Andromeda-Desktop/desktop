@@ -381,6 +381,8 @@ public:
 
   // From the surface initialize until it is destroyed, the close animation included.
   [[nodiscard]] bool isOpen() const noexcept;
+  // The open panel animates out; opening it again turns it around.
+  [[nodiscard]] bool isClosing() const noexcept;
   [[nodiscard]] bool isOpenPanel(std::string_view panelId) const noexcept;
   [[nodiscard]] bool targetsAnotherOutput(std::string_view panelId, wl_output* triggerOutput) const;
   [[nodiscard]] bool isPanelTransitionActive() const noexcept;
