@@ -227,6 +227,7 @@ namespace viewer {
     // Search hits, the selection, the stroke and the toolbar counts change in place, without a rebuild.
     void refreshMarks();
     void refreshLabels();
+    void revealThumb(std::size_t page);
     [[nodiscard]] TextureHandle pageTexture(Renderer& renderer, Page& page);
     void onScroll();
     void search(const std::string& query);
@@ -238,6 +239,8 @@ namespace viewer {
     void requestSelect();
     void rebuild(unsigned parts = kAllParts);
     [[nodiscard]] std::size_t currentPage() const;
+    // Where a running glide ends; otherwise currentPage().
+    [[nodiscard]] std::size_t targetPage() const;
     void onPagePress(std::size_t page, float x, float y, bool pressed, std::uint32_t time);
     void goToPage(std::size_t page);
     void onPageMotion(float x, float y);
