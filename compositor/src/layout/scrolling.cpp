@@ -452,6 +452,16 @@ namespace andromeda {
     return true;
   }
 
+  ScrollingLayout::ColumnSpan
+  ScrollingLayout::onlyColumnSpan(View* view, std::optional<double> widthFraction, int viewportPrimary) const {
+    Column column;
+    column.views.push_back(view);
+    column.widthFrac = widthFraction.value_or(m_config->scrolling.defaultExtentFraction.value_or(0.5));
+    const int width = columnWidthAtSlot(column, 0.0, viewportPrimary);
+    const bool centered = width < viewportPrimary && (m_config->scrolling.centerUnderfullStrip || alwaysCentersFocus());
+    return {.x = centered ? (viewportPrimary - width) / 2 : 0, .width = width};
+  }
+
   int ScrollingLayout::centeringOffset(int viewportPrimary) const {
     if (!m_config->scrolling.centerUnderfullStrip) {
       return 0;

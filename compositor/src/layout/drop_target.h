@@ -24,6 +24,8 @@ namespace andromeda {
     bool endpointGapsOutsideColumns = false;
     // The share of a scrolling column at each side that opens a new column beside it; between them a drop stacks.
     double columnSideShare = 0.2;
+    // The width applyDrop gives a new scrolling column; empty, a new column's own.
+    std::optional<DropColumnWidth> columnWidth;
   };
   // Captures the width owned by a single-view scrolling column before a drag
   // detaches it. Stacked views do not own their destination column width.
@@ -48,7 +50,7 @@ namespace andromeda {
   // reserves its viewport edges. A projected overview path can preserve the hint until after applying its own output
   // bounds and use only the scrolling strip's content-space targets.
   [[nodiscard]] DropTarget computeDropTarget(
-      Workspace& workspace, double worldX, double worldY, const View* excludedView, const DropTargetOptions& options
+      Workspace& workspace, double worldX, double worldY, View* dragged, const DropTargetOptions& options
   );
 
   // Inserts `view` at `drop` and focuses it. `columnWidth` restores a detached scrolling column when the drop opens a
