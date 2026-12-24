@@ -247,6 +247,9 @@ namespace {
 
     const auto all=findAll(text,needle,10,never);
     check(all.state==Found::Hit && all.ranges==std::vector<Selection>{one,two,three},"all matches in order");
+    check(ordinal(all.ranges,two)==2 && ordinal(all.ranges,{two.end(),two.start()})==2,"the selected match has its place");
+    check(ordinal(all.ranges,{second,second+5})==0 && ordinal(all.ranges,{0,0})==0 && ordinal({},one)==0,
+          "a selection that is no match has none");
     std::string many=filler(2U<<20);
     for (std::size_t i=1;i<=8;++i) many.replace(i*200'000,6,"needle");
     const auto limited=findAll(Snapshot(many),needle,5,never);

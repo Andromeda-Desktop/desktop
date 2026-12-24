@@ -123,4 +123,10 @@ namespace editor {
     all.state = state == Found::None && !all.ranges.empty() ? Found::Hit : state;
     return all;
   }
+
+  std::size_t ordinal(const std::vector<Selection>& ranges, Selection selected) {
+    const auto it = std::ranges::lower_bound(ranges, selected.start(), {}, &Selection::start);
+    return it != ranges.end() && it->start() == selected.start() && it->end() == selected.end()
+        ? static_cast<std::size_t>(it - ranges.begin()) + 1 : 0;
+  }
 }

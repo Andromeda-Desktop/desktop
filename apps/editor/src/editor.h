@@ -6,6 +6,7 @@
 #include "app/file_chooser.h"
 #include "core/files/directory_watcher.h"
 #include "lines.h"
+#include "search.h"
 #include "session.h"
 #include "text_style.h"
 #include "ui/text/document_input.h"
@@ -19,6 +20,7 @@
 class MarkdownView;
 class Button;
 class Flex;
+class Label;
 class ScrollView;
 class SelectionList;
 class StatusRow;
@@ -92,6 +94,18 @@ namespace editor {
     std::optional<std::size_t> lineTarget(const Tab& t) const;
     void find(bool reverse, bool replace = false, bool all = false);
     void changeLines(LineEdit edit);
+    // The find bar's text and switches as a pattern; nullopt when it is empty or no valid expression.
+    [[nodiscard]] std::optional<Pattern> pattern() const;
+    // Every match of the bar's text, marked in the panes and counted in the bar, a moment after the last change.
+    // `select`: also shows the first one from where the search began.
+    void markMatches(bool select);
+    void clearMarks();
+    // The buffer changed once: the marks move along until the new search is done.
+    void moveMarks();
+    void showCount();
+    // The find bar for `panel`, looking for the selected text when it is short and on one line.
+    void openFind(Panel panel);
+    [[nodiscard]] bool finding() const { return m_panel==Panel::Find || m_panel==Panel::Replace; }
     void layoutChip();
     // Places the chip at the focused pane's end; returns how much of that pane it covers from the right.
     float placeChip();
@@ -221,6 +235,7 @@ namespace editor {
     std::unique_ptr<desk::FileChooser> m_chooser;
     AppWindow* m_window = nullptr;
     Input* m_prompt = nullptr; // the find bar's field
+    Label* m_count = nullptr;  // and how many matches it has
     std::optional<PaletteOpen> m_palette;
     std::shared_ptr<int> m_scene; // lives as long as the content's scene
     float m_room = 0.0F;          // how much wider than its layout a sliding sidebar shows the content
@@ -274,6 +289,18 @@ namespace editor {
     float m_sideWidth = 0.0F;
     Tab m_built;
     std::shared_ptr<int> m_search;
+    struct Marks {
+      std::shared_ptr<desk::text::Document> buffer;
+      std::uint64_t revision = 0;
+      std::vector<Selection> ranges;
+      bool more = false; // the document holds more than were collected
+      Found state = Found::None;
+    };
+    std::optional<Marks> m_marks;
+    std::shared_ptr<int> m_marking; // the search under way
+    Timer m_markDelay;
+    std::string m_findText;       // what the find bar looked for last
+    std::size_t m_findOrigin = 0; // typing in it starts from here
     std::optional<std::size_t> m_linePreview;
     Panel m_panel = Panel::None;
     std::string m_query, m_replacement, m_filter, m_lastStatus;
