@@ -24,10 +24,10 @@ struct MusicAlbum;
 struct MusicTrack;
 
 struct LibraryPage {
-  enum class Kind : std::uint8_t { Albums, Artists, Songs, Playlists, Album, Artist, Playlist };
+  enum class Kind : std::uint8_t { Albums, Artists, Songs, Playlists, Album, Artist, Playlist, Search };
   Kind kind = Kind::Albums;
   // Names the item across a scan, which moves the indices. Album: the path of one of its tracks; Artist: the name;
-  // Playlist: its file.
+  // Playlist: its file; Search: what was typed.
   std::string key;
 };
 
@@ -89,7 +89,7 @@ private:
 
   struct Row {
     std::size_t track = kNoTrack; // index in the library's tracks
-    std::size_t target = 0;       // the album or playlist it opens
+    std::size_t target = 0;       // the album or playlist it opens; Search: the track's album, for its cover
     int number = 0;
     std::string name;             // shown when it is not a library track
     bool playing = false;
@@ -111,6 +111,7 @@ private:
   [[nodiscard]] ScrollView& scrollView() const;
   [[nodiscard]] float itemTop(std::size_t index) const;
   [[nodiscard]] float itemHeight() const;
+  [[nodiscard]] float rowHeight() const; // of the list
   void restoreCursor();
   void arrangeView(Renderer& renderer);
   void restoreAnchor(Renderer& renderer);
