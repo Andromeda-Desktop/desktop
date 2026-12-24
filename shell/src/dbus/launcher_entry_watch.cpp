@@ -41,16 +41,18 @@ void LauncherEntryWatch::onUpdate(sdbus::Message& message) {
   if (!m_senders.contains(sender)) {
     m_senders.emplace(
         sender,
-        NameOwnerWatch::changes(
+        // Reports the owner at start too: a sender can be gone before the watch is there.
+        NameOwnerWatch::name(
             m_bus.connection(), sender,
             [this, name = std::string(sender)](const std::string&, const std::string&, const std::string& newOwner) {
-              if (!newOwner.empty()) {
+              const auto it = m_senders.find(name);
+              if (!newOwner.empty() || it == m_senders.end()) {
                 return;
               }
               const bool shown = m_entries.drop(name);
               // Not from inside the watch's own callback.
-              DeferredCall::callLater([gone = std::make_shared<NameOwnerWatch>(std::move(m_senders.at(name)))] {});
-              m_senders.erase(name);
+              DeferredCall::callLater([gone = std::make_shared<NameOwnerWatch>(std::move(it->second))] {});
+              m_senders.erase(it);
               if (shown) {
                 m_changed();
               }
