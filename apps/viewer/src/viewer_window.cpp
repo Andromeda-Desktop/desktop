@@ -340,6 +340,7 @@ namespace viewer {
     m_jobs.clear();
     releaseJobs();
     m_pendingInk.clear();
+    m_comment.reset();
     dropPhoto();
     m_photoAhead.reset();
     m_selection.reset();
@@ -855,6 +856,7 @@ namespace viewer {
     m_drawing = false;
     m_stroke.clear();
     m_lastClick = {};
+    closeComment();
     for (std::size_t i = 0; i < m_pages.size(); ++i) {
       if (step(i) == 0) {
         continue;
@@ -2233,6 +2235,10 @@ namespace viewer {
       }
       return false;
     case XKB_KEY_Escape:
+      if (m_comment) {
+        closeComment();
+        return true;
+      }
       if (m_stamp) {
         const std::size_t page = m_stamp->page;
         m_stamp.reset();
@@ -2275,6 +2281,7 @@ namespace viewer {
       m_pendingNote->field = nullptr;
     }
     m_noteCard = nullptr;
+    m_commentCard = nullptr;
     m_unlockPane = nullptr;
     m_password = nullptr;
     m_window.animations().cancel(m_arrowFade);
@@ -2831,6 +2838,80 @@ namespace viewer {
     m_window.invalidate();
   }
 
+  void ViewerWindow::readComment(std::size_t page, const Mark& mark) {
+    if (!m_helper) {
+      return;
+    }
+    m_helper->request({.op = preview::op::AnnotText, .b = mark.id},
+                      [this, page, mark, generation = m_generation](const preview::HelperReply& reply) {
+                        if (generation != m_generation || reply.msg.op != preview::op::AnnotTextReply || reply.data == nullptr) {
+                          return;
+                        }
+                        const std::span<const std::uint8_t> bytes = reply.data->bytes();
+                        const std::size_t length = reply.msg.a;
+                        const auto now = std::ranges::find(m_marks[page].marks, mark.id, &Mark::id);
+                        if (length == 0 || length + reply.msg.b > bytes.size() || now == m_marks[page].marks.end()) {
+                          return;
+                        }
+                        const std::string all(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(length + reply.msg.b));
+                        closeComment();
+                        m_comment = Comment{.id = mark.id, .page = page, .area = now->area, .text = all.substr(0, length),
+                                            .author = all.substr(length)};
+                        kLog.info("page {}: mark {} says {} bytes", page + 1, mark.id, length);
+                        if (page < m_markLayers.size() && m_markLayers[page] != nullptr) {
+                          Node* sheet = m_markLayers[page]->parent();
+                          m_window.updateInPlace([&](Renderer& renderer) {
+                            sheet->addChild(buildComment(renderer, sheet->width(), sheet->height()));
+                          });
+                        }
+                      });
+  }
+
+  std::unique_ptr<Node> ViewerWindow::buildComment(Renderer& renderer, float pageWidth, float pageHeight) {
+    constexpr int kMostLines = 24;
+    const float s = m_window.uiScale();
+    const float zoom = m_model.zoom();
+    const float pad = Tokens::spaceP12 * s;
+    const float w = std::min(280.0F * s, pageWidth);
+    auto card = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP4 * s, .padding = pad,
+                            .fill = colorSpecFromRole(ColorRole::Popover),
+                            .radius = Style::scaledRadius(Tokens::radiusR12, s), .width = w});
+    card->setBorder(colorSpecFromRole(ColorRole::Stroke), 0.5F * s);
+    if (!m_comment->author.empty()) {
+      card->addChild(ui::label({.text = m_comment->author, .fontSize = Tokens::typeFootnote.size * s,
+                                .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label2),
+                                .maxWidth = w - 2.0F * pad, .maxLines = 1}));
+    }
+    card->addChild(ui::label({.text = m_comment->text, .fontSize = Tokens::typeBody.size * s,
+                              .color = colorSpecFromRole(ColorRole::Label1), .maxWidth = w - 2.0F * pad, .maxLines = kMostLines}));
+    card->setParticipatesInLayout(false);
+    // Beside a small mark, under a wide one.
+    const RectF& area = m_comment->area;
+    const float gap = Tokens::spaceP8 * s;
+    const bool beside = (area.x1 - area.x0) * zoom < w;
+    float x = beside ? area.x1 * zoom + gap : area.x0 * zoom;
+    if (beside && x + w > pageWidth) {
+      x = area.x0 * zoom - gap - w;
+    }
+    card->layout(renderer); // its text sets its height, and the page clips it
+    float y = beside ? area.y0 * zoom : area.y1 * zoom + gap;
+    if (!beside && y + card->height() > pageHeight) {
+      y = area.y0 * zoom - gap - card->height();
+    }
+    card->setPosition(std::clamp(x, 0.0F, std::max(0.0F, pageWidth - w)),
+                      std::clamp(y, 0.0F, std::max(0.0F, pageHeight - card->height())));
+    m_commentCard = card.get();
+    return card;
+  }
+
+  void ViewerWindow::closeComment() {
+    m_comment.reset();
+    if (m_commentCard != nullptr) {
+      (void)m_commentCard->parent()->removeChild(std::exchange(m_commentCard, nullptr));
+      m_window.invalidate();
+    }
+  }
+
   float ViewerWindow::pageAreaWidth() const { return m_areaWidth; }
 
   float ViewerWindow::pagesWidth(float paneWidth) const {
@@ -2895,6 +2976,9 @@ namespace viewer {
       if (m_pendingNote && m_pendingNote->page == i) {
         sheet->addChild(buildNoteField(i, m_pendingNote->at, w));
       }
+      if (m_comment && m_comment->page == i) {
+        sheet->addChild(buildComment(renderer, w, h));
+      }
       sheet->setOnPress([this, i, zoom, sheetArea](const InputArea::PointerData& d) {
         if (d.button == BTN_LEFT) {
           onPagePress(i, d.localX / zoom, d.localY / zoom, d.pressed, d.time);
@@ -2913,7 +2997,9 @@ namespace viewer {
           return;
         }
         const bool onLink = m_tool == Tool::Select && !m_selecting && linkAt(i, d.localX / zoom, d.localY / zoom) != nullptr;
-        sheetArea->setCursorShape(onLink ? ::CursorShape::Pointer : ::CursorShape::Text);
+        const Mark* mark = m_tool == Tool::Select && !m_selecting ? markAt(i, d.localX / zoom, d.localY / zoom) : nullptr;
+        const bool onNote = mark != nullptr && mark->kind == preview::kAnnotNote;
+        sheetArea->setCursorShape(onLink || onNote ? ::CursorShape::Pointer : ::CursorShape::Text);
         onPageMotion(d.localX / zoom, d.localY / zoom);
       });
       (spread != nullptr ? spread : column)->addChild(std::move(sheet));
@@ -3361,10 +3447,15 @@ namespace viewer {
       fillMarks(page);
     }
     endNote();
+    closeComment();
     m_window.invalidate();
   }
 
   void ViewerWindow::onPagePress(std::size_t page, float x, float y, bool pressed, std::uint32_t time) {
+    if (pressed) {
+      m_closedComment = m_comment ? m_comment->id : 0;
+      closeComment();
+    }
     if (m_stamp && stampPress(page, x, y, pressed)) {
       return;
     }
@@ -3392,6 +3483,11 @@ namespace viewer {
           fillMarks(page);
           follow(*link);
           return;
+        }
+        // A click on a note reads it, a second one puts it away.
+        if (const Mark* mark = m_tool == Tool::Select && clicked ? markAt(page, x, y) : nullptr;
+            mark != nullptr && std::exchange(m_closedComment, 0) != mark->id) {
+          readComment(page, *mark);
         }
         // A click with the highlighter on a highlight offers its colours and its removal.
         if (const Mark* mark = m_tool == Tool::Highlight && clicked ? markAt(page, x, y) : nullptr;
@@ -3625,6 +3721,9 @@ namespace viewer {
   }
 
   void ViewerWindow::rerenderPage(std::size_t page) {
+    if (m_comment && m_comment->page == page) {
+      closeComment(); // its mark may be gone
+    }
     if (page < m_marks.size()) {
       m_marks[page].stale = true;
     }
