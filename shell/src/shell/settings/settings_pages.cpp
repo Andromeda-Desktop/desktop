@@ -416,7 +416,13 @@ namespace settings {
          "andromeda.screen_corners.enabled",
          // The Sound page's.
          "audio.auto_switch_hdmi", "audio.enable_overdrive", "audio.enable_sounds", "audio.enable_volume_sounds",
-         "audio.enable_notification_sounds", "audio.enable_screenshot_sounds", "audio.sound_volume"}
+         "audio.enable_notification_sounds", "audio.enable_screenshot_sounds", "audio.sound_volume",
+         // The Wallpaper page's.
+         "wallpaper.enabled", "wallpaper.fill_mode", "wallpaper.fill_color", "wallpaper.transition",
+         "wallpaper.directory", "wallpaper.directory_light", "wallpaper.directory_dark",
+         "wallpaper.per_monitor_directories", "wallpaper.automation.enabled", "wallpaper.automation.interval_seconds",
+         "wallpaper.automation.order", "desktop_icons.enabled", "desktop_icons.icon_size", "desktop_icons.start_corner",
+         "desktop_icons.stacks", "desktop_icons.snap_to_grid", "desktop_widgets.enabled"}
     );
 
     const RowRule* rowRule(const SettingEntry& entry) {
@@ -491,6 +497,9 @@ namespace settings {
         entry.section == SettingsSection::Calendar && entry.group == "calendar-accounts" && entry.path.empty();
     return entry.section == SettingsSection::Hooks
         || calendarAccount
+        // The button of the widgets' editor.
+        || (entry.section == SettingsSection::Desktop && entry.path.empty())
+        || (entry.path.size() == 4 && entry.path[0] == "wallpaper" && entry.path[1] == "monitor")
         || std::ranges::contains(kHandDrawnRows, settingRowKey(entry));
   }
 
@@ -509,9 +518,10 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 14> kOwn{"appearance", "about",           "wifi",     "bluetooth", "network",
-                                                    "printers",   "sound",           "mouse",    "users",     "sign-in",
-                                                    "privacy",    "software-update", "problems", "changes"};
+    constexpr std::array<std::string_view, 15> kOwn{"appearance",      "wallpaper", "about",    "wifi",
+                                                    "bluetooth",       "network",   "printers", "sound",
+                                                    "mouse",           "users",     "sign-in",  "privacy",
+                                                    "software-update", "problems",  "changes"};
     return std::ranges::contains(kOwn, partId);
   }
 

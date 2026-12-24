@@ -303,13 +303,23 @@ namespace settings::pieces {
     return piece;
   }
 
-  std::unique_ptr<Flex> titled(std::string title, std::unique_ptr<Node> control, float scale, Room room) {
+  std::unique_ptr<Flex>
+  titled(std::string title, std::unique_ptr<Node> control, float scale, Room room, std::unique_ptr<Node> trailing) {
     const bool tight = room == Room::Tight;
     auto piece = plate(FlexDirection::Vertical, scale);
     piece->setAlign(FlexAlign::Stretch);
     piece->setGap((tight ? Tokens::spaceP4 : Tokens::spaceP12) * scale);
     piece->setPadding((tight ? Tokens::spaceP12 : Tokens::spaceP16) * scale, Tokens::spaceP16 * scale);
-    piece->addChild(name(std::move(title), FontWeight::SemiBold, scale));
+    if (trailing != nullptr) {
+      auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
+      auto label = name(std::move(title), FontWeight::SemiBold, scale);
+      label->setFlexGrow(1.0F);
+      line->addChild(std::move(label));
+      line->addChild(std::move(trailing));
+      piece->addChild(std::move(line));
+    } else {
+      piece->addChild(name(std::move(title), FontWeight::SemiBold, scale));
+    }
     piece->addChild(std::move(control));
     return piece;
   }

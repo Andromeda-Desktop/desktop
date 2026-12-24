@@ -49,9 +49,11 @@ namespace settings::pieces {
 
   // Tight for a lone slider, which brings its own room.
   enum class Room : std::uint8_t { Full, Tight };
-  // A name over its control.
-  [[nodiscard]] std::unique_ptr<Flex>
-  titled(std::string title, std::unique_ptr<Node> control, float scale, Room room = Room::Full);
+  // A name over its control; `trailing` at the end of the name's line.
+  [[nodiscard]] std::unique_ptr<Flex> titled(
+      std::string title, std::unique_ptr<Node> control, float scale, Room room = Room::Full,
+      std::unique_ptr<Node> trailing = nullptr
+  );
   // A name and its control in one line; `glyph` may be empty, and without a name the control takes the room.
   [[nodiscard]] std::unique_ptr<Flex>
   line(std::string_view glyph, std::string title, std::unique_ptr<Node> control, float scale);
