@@ -702,6 +702,13 @@ void LinkService::muteCall(const std::string& deviceId) {
       .uponReplyInvoke([](std::optional<sdbus::Error> error) { logFailure("CallAction", error); });
 }
 
+void LinkService::answerCall(const std::string& deviceId) {
+  m_link->callMethodAsync("CallAction")
+      .onInterface(kLinkInterface)
+      .withArguments(deviceId, std::string{"answer"})
+      .uponReplyInvoke([](std::optional<sdbus::Error> error) { logFailure("CallAction", error); });
+}
+
 void LinkService::onProgress(const std::string& transferId, std::uint64_t bytes, std::uint64_t total) {
   auto it = m_transfers.find(transferId);
   if (it == m_transfers.end()) {

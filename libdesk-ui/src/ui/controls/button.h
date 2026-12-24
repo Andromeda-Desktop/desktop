@@ -34,6 +34,7 @@ enum class ButtonVariant : std::uint8_t {
   Tab,
   TabActive,
   Tonal, // fill-3, no border: an off round icon (docs/design-system.md)
+  Good,  // success fill: answer a call
 };
 
 class Button : public Flex {

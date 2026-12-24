@@ -142,7 +142,7 @@ public:
   [[nodiscard]] std::string clockTime() const; // the time of day in the user's 12/24 h format
   // The clock calendar shows Bikram Sambat (control_center.calendar.nepali_calendar): the dates follow it.
   [[nodiscard]] bool nepaliCalendar() const;
-  bool pressActivityButton(bool secondary);
+  bool pressActivityButton(std::string_view button); // primary, secondary or third
   // The bar layout, the config, or the privacy state changed.
   void refresh();
   // A callable that refreshes while this island lives and does nothing after.
@@ -252,6 +252,7 @@ private:
     Label* subtitle = nullptr;
     ProgressBar* progress = nullptr;
     Button* action = nullptr;
+    Button* third = nullptr;
     Button* secondary = nullptr;
     Image* hoverArt = nullptr;
     Node* hoverArtPlaceholder = nullptr;

@@ -28,9 +28,14 @@ struct LiveActivity {
   std::string actionGlyph;
   std::function<void()> action;
   bool actionDestructive = false; // danger fill, for example decline
+  bool actionGood = false;        // success fill: answer
   // Shown before the main action, for example mute before decline.
   std::string secondaryGlyph;
   std::function<void()> secondaryAction;
+  bool secondaryDestructive = false;
+  // Before both, on the island's card alone: silence a call that can be answered.
+  std::string thirdGlyph;
+  std::function<void()> thirdAction;
   // A click on the island body; unset ignores it.
   std::function<void(wl_output*)> open;
   // Set for an answered call or a running recording: the island rests with the glyph and the elapsed time; hover shows

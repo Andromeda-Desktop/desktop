@@ -34,6 +34,8 @@ struct LivePlaceFace {
   std::optional<float> progress; // 0..1
   std::string actionGlyph;       // empty: no button
   bool actionDestructive = false;
+  bool actionGood = false; // answer a call
+  bool secondDestructive = false;
   std::string secondGlyph;       // a second button before it; only a row of the card has room for one
   std::size_t more = 0; // running things that wait for a place
   bool opens = false;   // a press on the face opens something

@@ -109,6 +109,7 @@ std::vector<LivePanel::Row> LivePanel::rows() {
       }
       Row row{.face = runningPlaceFace(item), .open = {}, .act = item.action, .second = item.secondaryAction};
       row.face.secondGlyph = item.secondaryAction ? item.secondaryGlyph : std::string();
+      row.face.secondDestructive = item.secondaryDestructive;
       if (item.open) {
         row.open = [this, open = item.open] { open(m_platform.preferredInteractiveOutput()); };
       }

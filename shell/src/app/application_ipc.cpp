@@ -520,10 +520,10 @@ void Application::initIpc() {
   });
   m_ipcService.bind(noctalia::cli::msg::liveActivityAction, [this](const std::string& args) -> std::string {
     const std::string button = StringUtils::trim(args);
-    if (button != "primary" && button != "secondary") {
-      return "error: live-activity-action takes primary or secondary\n";
+    if (button != "primary" && button != "secondary" && button != "third") {
+      return "error: live-activity-action takes primary, secondary or third\n";
     }
-    return m_liveActivity.pressActivityButton(button == "secondary") ? "ok\n" : "error: no such button\n";
+    return m_liveActivity.pressActivityButton(button) ? "ok\n" : "error: no such button\n";
   });
   m_ipcService.bind(
       noctalia::cli::msg::notificationReplyLatest, [this, latestWithAction](const std::string& args) -> std::string {

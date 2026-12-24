@@ -219,11 +219,16 @@ void LivePlaceView::fill(Side& side, const LivePlaceFace& face) {
   side.action->setVisible(!face.actionGlyph.empty() && !m_dot);
   if (!face.actionGlyph.empty()) {
     side.action->setGlyph(face.actionGlyph);
-    side.action->setVariant(face.actionDestructive ? ButtonVariant::Destructive : ButtonVariant::Tonal);
+    side.action->setVariant(
+        face.actionDestructive ? ButtonVariant::Destructive
+            : face.actionGood  ? ButtonVariant::Good
+                               : ButtonVariant::Tonal
+    );
   }
   side.second->setVisible(!face.secondGlyph.empty() && !m_dot);
   if (!face.secondGlyph.empty()) {
     side.second->setGlyph(face.secondGlyph);
+    side.second->setVariant(face.secondDestructive ? ButtonVariant::Destructive : ButtonVariant::Tonal);
   }
   for (Button* button : {side.action, side.second}) {
     button->setEnabled(true);
