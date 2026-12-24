@@ -436,6 +436,7 @@ _noctalia_source_paths = [
   'src/core/build_info.cpp',
   'src/core/shared_worker.cpp',
   'src/dbus/file_manager1.cpp',
+  'src/dbus/launcher_entry_watch.cpp',
   'src/dbus/mpris/mpris_art.cpp',
   'src/dbus/notification/notification_poll_source.cpp',
   'src/dbus/notification/notification_portal.cpp',
@@ -1444,6 +1445,7 @@ if build_tests
     'launcher_category_state',
     'launcher_panel_pick',
     'launcher_sheet',
+    'launcher_entries',
     'launcher_setting_rows',
     'window_provider',
     'command_provider',
@@ -1764,6 +1766,16 @@ if build_tests
       dbus_run_session,
       args: ['--', secret_collection_probe_integration_exe.full_path()],
       depends: secret_collection_probe_integration_exe,
+    )
+    desktop_file_ops_exe = executable('desktop_file_ops_test',
+      sources: files('tests/desktop_file_ops_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('desktop_file_ops', dbus_run_session,
+      args: ['--', desktop_file_ops_exe.full_path()],
+      depends: desktop_file_ops_exe,
+      timeout: 60,
     )
     dock_launch_bus_exe = executable('dock_launch_bus_test',
       sources: files('tests/dock_launch_bus_test.cpp'),

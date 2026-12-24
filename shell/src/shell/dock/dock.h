@@ -21,6 +21,7 @@
 struct wl_output;
 
 class DesktopFileOps;
+class LiveActivities;
 class DirectoryWatcher;
 
 class CompositorPlatform;
@@ -74,6 +75,7 @@ public:
   void shelfChanged();
   bool visibleOn(wl_output*) const;
   void setFileOps(DesktopFileOps* ops, DirectoryWatcher* watcher);
+  void setLiveActivities(const LiveActivities* activities) { m_activities = activities; }
 
 private:
   void pruneCachedToplevelHandles();
@@ -160,6 +162,7 @@ private:
   shelf::Store* m_shelf = nullptr;
   std::function<void()> m_visibilityChanged;
   DesktopFileOps* m_fileOps = nullptr;
+  const LiveActivities* m_activities = nullptr;
   bool m_trashFull = false;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };

@@ -56,6 +56,7 @@ itself grows, as elsewhere, and the live pills step back.
 | launcher, trash | glyph 38 (launcher grain), ink, its cell is 38 long on the main axis (gaps equal the gaps between app icons) and centred across the 48 row, no tile; a custom launcher image keeps the 48 cell |
 | focused app | lens 56 x 56 r 20 (R7: 24 - 4), behind the icon; no running dot (the lens says it) |
 | running | dot 4 label_2, centred in the bottom padding (2 below the icon), apps that are open but not focused |
+| app progress | bar 4 (§9.8) on the line of the running dot and in its place, half as long as the icon; the taskbar's is as wide as the icon and takes the running bar's line. It shows what the app reports for its icon (LauncherEntry) and the file jobs of Files, also under a pinned app that is not open; it leaves with the work or with the app, and moves nothing |
 | separator | 1 x 32 separator, centred vertically, g 8 each side |
 | badge | h 16 capsule, min w 16, p 0 / 4, danger, caption 600 white, "99+" cap; overhangs the icon by 4 up and right |
 | tooltip | app name, 8 above the dock (§9.11) |

@@ -18,7 +18,9 @@ class IconResolver;
 class Image;
 class InputArea;
 class Label;
+class LiveActivities;
 class Node;
+class ProgressBar;
 class RenderContext;
 enum class DockEdge : std::uint8_t;
 struct DockConfig;
@@ -32,6 +34,7 @@ namespace shell::dock {
     InputArea* area = nullptr;
     std::array<Box*, 3> dotIndicators{};
     Box* runningIndicator = nullptr;
+    ProgressBar* progress = nullptr; // in place of the running dot while the app's work runs
     Box* badge = nullptr;
     Label* badgeLabel = nullptr;
     std::string tooltipText;
@@ -76,6 +79,7 @@ namespace shell::dock {
     DockItemModelDependencies model;
     RenderContext& renderContext;
     IconResolver& iconResolver;
+    const LiveActivities* activities = nullptr;
   };
 
   struct DockItemCallbacks {

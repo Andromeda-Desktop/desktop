@@ -374,6 +374,22 @@ test = "tests/e2e/launcher_launch.sh"
 build = "shell"
 
 [[feature]]
+name = "progress under app icons"
+keywords = ["progress", "app icon", "dock", "taskbar", "launcher entry", "download progress"]
+module = "shell"
+entry = ["shell/src/dbus/launcher_entry_watch.cpp", "shell/src/shell/live_activity/launcher_entries.h", "shell/src/shell/live_activity/live_activity.h"]
+test = "tests/e2e/icon_progress.sh"
+build = "shell"
+
+[[feature]]
+name = "file jobs in the bar"
+keywords = ["file job", "copy progress", "live activity", "fileops", "name clash"]
+module = "shell"
+entry = ["shell/src/shell/desktop/desktop_file_ops.cpp", "shell/src/shell/live_activity/file_job_face.h"]
+test = "tests/e2e/bar_file_jobs.sh"
+build = "shell"
+
+[[feature]]
 name = "launch: preload an app's files"
 keywords = ["preload", "cold start", "slow launch", "launch files", "readahead"]
 module = "shell"
