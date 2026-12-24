@@ -76,6 +76,12 @@ sys.exit(max(abs(x - y) for x, y in zip(a, b)) <= 8)" "$OUT/idle-card.ppm" "$OUT
   shoot call
   row_kept call
   same idle call pill && fail "the clock does not show the running call"
+  # Someone else sees the screen (this client holds a capture session, as a screen share does): the call names nobody.
+  "$ROOT/compositor/build-debug/tests/capture-client" > "$OUT/capture.log" 2>&1 &
+  capture=$!
+  wait_for "a shared screen names the caller" activity "Phone call*"
+  kill "$capture"
+  wait_for "the caller did not come back after the share" activity "Maya Rai*"
 
   "$POINTER" 1280 720 move 640 24 pause 60 move 640 300 > /dev/null
   sleep 1
