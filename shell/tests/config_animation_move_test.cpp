@@ -4,6 +4,7 @@
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "protocols/async_file_writer.h"
+#include "tests/async_file_wait.h"
 
 #include <algorithm>
 #include <chrono>
@@ -94,7 +95,7 @@ namespace {
 int main() {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("noctalia-animation-move-" + std::to_string(::getpid()));
-  std::filesystem::remove_all(root);
+  removeTree(root);
   const std::filesystem::path configFile = root / "config" / "andromeda" / "shell" / "config.toml";
   const std::filesystem::path overridesFile = root / "state" / "andromeda" / "shell" / "overrides.toml";
   ::setenv("ANDROMEDA_CONFIG_HOME", (root / "config").c_str(), 1);
@@ -172,7 +173,7 @@ int main() {
     expect(!readFile(overridesFile).contains("screen_corners"), "screen corners with nothing to move stayed");
   }
 
-  std::filesystem::remove_all(root);
+  removeTree(root);
   if (g_failures != 0) {
     std::println(stderr, "config_animation_move: {} failure(s)", g_failures);
     return 1;

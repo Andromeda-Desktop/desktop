@@ -41,7 +41,7 @@ namespace {
   void resetState(const std::filesystem::path& root) {
     const std::filesystem::path state = FileUtils::stateDir();
     expect(waitFileWritten(state / "overrides.toml") && waitFileWritten(state / "state.toml"), "state writes landed");
-    std::filesystem::remove_all(root / "state");
+    removeTree(root / "state");
   }
 
   std::string join(const std::vector<std::string>& names) {
@@ -152,7 +152,7 @@ namespace {
 int main() {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("andromeda-desktop-layout-switch-" + std::to_string(::getpid()));
-  std::filesystem::remove_all(root);
+  removeTree(root);
   writeFile(root / "config" / "andromeda" / "shell" / "config.toml", "[bar.default]\n");
   ::setenv("ANDROMEDA_CONFIG_HOME", (root / "config").c_str(), 1);
   ::setenv("XDG_STATE_HOME", (root / "state").c_str(), 1);
@@ -372,7 +372,7 @@ int main() {
     }
   }
 
-  std::filesystem::remove_all(root);
+  removeTree(root);
   if (g_failures == 0) {
     std::println("desktop_layout_switch: ok");
   }
