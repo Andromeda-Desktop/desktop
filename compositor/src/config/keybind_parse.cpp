@@ -19,6 +19,7 @@ extern "C" {
 #include <cctype>
 #include <charconv>
 #include <cstddef>
+#include <cstdlib>
 #include <format>
 #include <iterator>
 #include <ranges>
@@ -1131,14 +1132,41 @@ namespace andromeda {
     return keybinds;
   }
 
-  bool sameChord(const Keybind& left, const Keybind& right) {
+  bool nestedSession() {
+    static const bool nested = std::getenv("WAYLAND_DISPLAY") != nullptr
+        || std::getenv("WAYLAND_SOCKET") != nullptr
+        || std::getenv("DISPLAY") != nullptr;
+    return nested;
+  }
+
+  uint32_t modMask(std::optional<ModifierKey> configured) {
+    if (!configured) {
+      return nestedSession() ? WLR_MODIFIER_ALT : WLR_MODIFIER_LOGO;
+    }
+    switch (*configured) {
+    case ModifierKey::Super:
+      return WLR_MODIFIER_LOGO;
+    case ModifierKey::Alt:
+      return WLR_MODIFIER_ALT;
+    case ModifierKey::Control:
+      return WLR_MODIFIER_CTRL;
+    case ModifierKey::Shift:
+      return WLR_MODIFIER_SHIFT;
+    }
+    return WLR_MODIFIER_LOGO;
+  }
+
+  bool sameChord(const Keybind& left, const Keybind& right, uint32_t mod) {
     return left.submap == right.submap
-        && left.modifiers == right.modifiers
-        && left.useMod == right.useMod
+        && (left.modifiers | (left.useMod ? mod : 0U)) == (right.modifiers | (right.useMod ? mod : 0U))
         && left.modifierOnly == right.modifierOnly
         && left.keysym == right.keysym
         && left.wheel == right.wheel
         && left.mouseButton == right.mouseButton;
+  }
+
+  bool sameSpelling(const Keybind& left, const Keybind& right) {
+    return left.useMod == right.useMod && left.modifiers == right.modifiers && sameChord(left, right, 0);
   }
 
   std::string formatChord(const Keybind& bind) {

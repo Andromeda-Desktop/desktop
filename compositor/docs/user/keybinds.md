@@ -64,6 +64,8 @@ Change the launcher and terminal commands under `[keybinds]` if you use another 
 
 Bare keys such as `XF86AudioMute` are also valid.
 
+Two spellings of the same keys are one chord across layers: where `Mod` is Super, your `"Super+J"` replaces a shipped, included or earlier `"Mod+J"`, and `"none"` removes it.
+
 A modifier can be bound by itself:
 
 ```toml
