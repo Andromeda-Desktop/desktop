@@ -8,7 +8,8 @@
 
 // Encrypted folders (mockup files-v2-live.html §17, Plasma Vaults idea): a gocryptfs cipher folder under the data
 // dir that mounts at ~/Vaults/<name> with its password. gocryptfs locks a vault after 10 min idle; a guard process
-// (andromeda-files --vault-guard) locks it before the system sleeps.
+// (andromeda-files --vault-guard) locks it when the screen locks, unless an app still uses it, and always before the
+// system sleeps.
 class Vaults {
 public:
   struct Vault {
@@ -34,9 +35,9 @@ public:
   void unlock(const Vault& vault, const std::string& password, Done done);
   void lock(const Vault& vault, Done done);
 
-  // The guard: locks the vault at mount when logind announces sleep, and ends when the vault is locked. Returns the
-  // exit code.
-  static int guard(const std::filesystem::path& mount);
+  // The guard: unmounts mount when logind announces sleep, and withScreen also when the screen locks (a vault in use
+  // stays open). Ends when it is unmounted. Returns the exit code.
+  static int guard(const std::filesystem::path& mount, bool withScreen);
 
 private:
   [[nodiscard]] bool save() const;

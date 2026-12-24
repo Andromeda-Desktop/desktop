@@ -619,6 +619,7 @@ private:
   // dsk v32: the compositor draws the glass of sheetRole() and names its ink.
   [[nodiscard]] bool roleGlass() const;
   [[nodiscard]] glass::Role sheetRole() const;
+  void takeSheetInk(glass::Ink ink, bool animate);
   void showSheetInk(bool animate = false);
   // True when the compositor draws this sheet's tint (dsk v9); the sheet then paints no material fill.
   [[nodiscard]] bool compositorTint() const;
