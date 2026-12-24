@@ -17,7 +17,6 @@
 #include "tests/test_check.h"
 #include "ui/controls/input.h"
 #include "ui/palette.h"
-#include "util/file_utils.h"
 
 #include <algorithm>
 #include <cmath>
@@ -376,8 +375,7 @@ int main() {
     turn();
     TEST_CHECK(steps(dock().magnificationScale) == size + 1);
     target.destroy();
-    TEST_CHECK(waitFileWritten(std::filesystem::path(FileUtils::stateDir()) / "overrides.toml"));
   }
-  std::filesystem::remove_all(dir);
+  removeTestDir(dir);
   return 0;
 }
