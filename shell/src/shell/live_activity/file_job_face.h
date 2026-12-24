@@ -30,7 +30,7 @@
       .subtitle = job.current,
       // A place has room for about ten letters beside its button.
       .placeTitle = i18n::tr(key(kStates[kind])),
-      .placeSubtitle = i18n::tr("live-activity.place-percent-of", "percent", percent, "count", std::to_string(items)),
+      .placeSubtitle = i18n::tr("live-activity.place-percent", "percent", percent),
       .progress = job.fraction,
   };
   if (items == 0) {
@@ -38,7 +38,9 @@
     face.placeSubtitle = face.title;
   } else if (items == 1 && !job.current.empty()) {
     face.placeTitle = job.current;
-    face.placeSubtitle = i18n::tr("live-activity.place-percent", "percent", percent);
+  } else if (items < 1000) { // a longer number would be cut, and a cut number is a wrong one
+    face.placeSubtitle =
+        i18n::tr("live-activity.place-percent-of", "percent", percent, "count", std::to_string(items));
   }
   if (job.state == State::Paused) {
     face.placeSubtitle = i18n::tr("live-activity.place-paused", "percent", percent);
