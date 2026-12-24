@@ -62,6 +62,9 @@ public:
   /// (explicit height or flex-grown) instead of forcing the single-line control
   /// height. Mutually exclusive with password mode.
   void setLines(Lines lines);
+  // Marks beside a multiline field (find hits) and the one the caret is on, as fractions of the text, 0 = start. The
+  // scrollbar stays in view while it has some.
+  void setScrollMarks(std::vector<float> marks, std::optional<float> current);
   /// setLines(Wrap) or setLines(Single).
   void setMultiline(bool enabled);
   void setInvalid(bool invalid);

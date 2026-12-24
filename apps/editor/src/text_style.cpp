@@ -17,6 +17,8 @@ namespace editor {
   namespace {
     constexpr float kCurrentLineAlpha = 0.08F;
     constexpr float kBracketAlpha = 0.3F;
+    constexpr float kFoundAlpha = 0.25F;
+    constexpr std::size_t kFoundBytes = 1024; // of one match, drawn row by row
     constexpr float kThemedGuideAlpha = 0.2F;
     constexpr float kThemedWhitespaceAlpha = 0.6F;
     constexpr float kAdvanceSample = 16.0F;
@@ -50,6 +52,40 @@ namespace editor {
     ColorSpec accentSpec(const TextStyle& style, float alpha) {
       return style.themed ? scaleAlpha(fixedColorSpec(style.palette.accent), alpha)
                           : colorSpecFromRole(ColorRole::Accent, alpha);
+    }
+
+    // The match `range` as boxes behind the text, one per row it is on.
+    void addFound(std::vector<Input::Underlay>& rects, const desk::text::DocumentInput& field, const Snapshot& text,
+                  Selection range, const TextStyle& style) {
+      const auto end = std::min(range.end(), range.start() + kFoundBytes);
+      std::optional<Input::Underlay> row;
+      float step = 0.0F; // the width of the last character
+      const auto flush = [&] {
+        if (row && row->width > 0.0F) rects.push_back(*row);
+        row.reset();
+      };
+      for (auto at = range.start(); at <= end; ++at) {
+        if (!text.boundary(at)) continue;
+        const auto stop = field.visibleAt(at);
+        if (!stop) {
+          flush();
+          continue;
+        }
+        if (row && row->y != stop->y) {
+          row->width += step; // the last character ends where its row does
+          flush();
+        }
+        if (!row) {
+          row = {.x = stop->x, .y = stop->y, .width = 0.0F, .height = stop->height, .fill = accentSpec(style, kFoundAlpha),
+                 .radius = Style::scaledRadius(Tokens::radiusR4, style.scale)};
+        }
+        const auto left = std::min(row->x, stop->x); // right-to-left text runs the other way
+        const auto width = std::max(row->x + row->width, stop->x) - left;
+        step = width - row->width;
+        row->width = width;
+        row->x = left;
+      }
+      flush();
     }
 
     ColorSpec guideSpec(const TextStyle& style) {
@@ -155,7 +191,8 @@ namespace editor {
     }
     return {std::move(node),
             [labels = std::move(labels), band, gutterWidth, height, style, settings, advance,
-             color](desk::text::DocumentInput& field, const desk::text::Document& document, Renderer& measure) {
+             color](desk::text::DocumentInput& field, const desk::text::Document& document,
+                    std::span<const Selection> found, Renderer& measure) {
               const auto& text = document.text();
               const auto first = text.lineAt(field.firstByte());
               const auto pageEnd = field.firstByte() + field.value().size();
@@ -213,6 +250,13 @@ namespace editor {
                                      .radius = Style::scaledRadius(Tokens::radiusR4, style.scale)});
                   }
                 }
+              }
+
+              auto match = std::ranges::lower_bound(found, field.firstByte(), {}, &Selection::end);
+              for (; match != found.end() && match->start() < pageEnd; ++match) {
+                // The current match shows as the selection.
+                if (match->start() != selection.start() || match->end() != selection.end())
+                  addFound(rects, field, text, *match, style);
               }
 
               if (settings.guide && origin && advance > 0.0F) {

@@ -2391,6 +2391,17 @@ Input::ScrollExtent Input::scrollExtent() const {
 
 void Input::scrollTo(float offset) { m_scrollY.jump(m_textTop + offset); }
 
+void Input::setScrollMarks(std::vector<float> marks, std::optional<float> current) {
+  if (m_scrollbar == nullptr) {
+    return;
+  }
+  if (m_scrollbar->autoHide() != marks.empty()) {
+    m_scrollbar->setAutoHide(marks.empty());
+  }
+  m_scrollbar->setMarks(std::move(marks));
+  m_scrollbar->setCurrentMark(current, colorSpecFromRole(ColorRole::TermFindRing));
+}
+
 void Input::updateScrollbar() {
   if (m_scrollbar == nullptr || m_textMetricsDirty) {
     return;
