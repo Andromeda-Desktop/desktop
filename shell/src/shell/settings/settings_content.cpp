@@ -55,29 +55,6 @@ namespace settings {
       return path.size() == 2 && path[0] == "dock" && path[1] == "launcher_icon";
     }
 
-    // The first shortcut bound to `action`, as its keys are printed; empty when none is.
-    std::string shortcutFor(const SettingsControl& compositor, std::string_view action) {
-      const auto bind = std::ranges::find(compositor.keybinds(), action, &CompositorKeybind::action);
-      if (bind == compositor.keybinds().end()) {
-        return {};
-      }
-      std::string mod = compositor.value("general.mod_key");
-      std::string shown;
-      for (const auto part : std::views::split(std::string_view(bind->chord), '+')) {
-        std::string key(part.begin(), part.end());
-        const std::string name = StringUtils::toLower(key);
-        if (name == "mod") {
-          key = mod.empty() ? "Super" : mod;
-        } else if (name == "equal") {
-          key = "=";
-        } else if (name == "minus") {
-          key = "−";
-        }
-        shown += shown.empty() ? key : "+" + key;
-      }
-      return shown;
-    }
-
     std::string zoomFootnote(const SettingsControl& compositor) {
       const std::string toggle = shortcutFor(compositor, "zoom-toggle");
       const std::string in = shortcutFor(compositor, "zoom-in");

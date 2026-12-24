@@ -5840,6 +5840,12 @@
           "label": "Large Text Under the Pointer",
           "description": "Hold Ctrl and Super to read the text under the pointer large"
         },
+        "input-accessibility-screen-reader": {
+          "label": "Screen Reader",
+          "description": "Orca speaks what is on the screen",
+          "description-key": "Orca speaks what is on the screen; {key} turns it on or off",
+          "description-missing": "The package “orca” is needed for the screen reader"
+        },
         "input-accessibility-zoom": {
           "label": "Use Zoom",
           "description": "Magnify the screen"

@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdint>
 #include <format>
+#include <ranges>
 #include <utility>
 
 namespace settings {
@@ -621,6 +622,28 @@ namespace settings {
   }
 
   std::optional<double> parseDoubleInput(std::string_view text) { return StringUtils::parseDotDecimal<double>(text); }
+
+  std::string shortcutFor(const SettingsControl& compositor, std::string_view action) {
+    const auto bind = std::ranges::find(compositor.keybinds(), action, &CompositorKeybind::action);
+    if (bind == compositor.keybinds().end()) {
+      return {};
+    }
+    std::string mod = compositor.value("general.mod_key");
+    std::string shown;
+    for (const auto part : std::views::split(std::string_view(bind->chord), '+')) {
+      std::string key(part.begin(), part.end());
+      const std::string name = StringUtils::toLower(key);
+      if (name == "mod") {
+        key = mod.empty() ? "Super" : mod;
+      } else if (name == "equal") {
+        key = "=";
+      } else if (name == "minus") {
+        key = "−";
+      }
+      shown += shown.empty() ? key : "+" + key;
+    }
+    return shown;
+  }
 
   std::vector<SelectOption> sessionActionKindOptions() {
     return {

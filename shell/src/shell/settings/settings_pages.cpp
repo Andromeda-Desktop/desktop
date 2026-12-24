@@ -402,6 +402,7 @@ namespace settings {
       std::string_view glyph;
     };
     constexpr auto kAccessibilityRows = std::to_array<ListRule>({
+        {"andromeda.input.accessibility.screen_reader", "vision", "speakerphone"},
         {"accessibility.zoom", "vision", "zoom-in"},
         {"andromeda.input.accessibility.large_text", "vision", "zoom-scan"},
         {"accessibility.read_aloud_page", "vision", "volume"},
