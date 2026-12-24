@@ -1280,6 +1280,10 @@ namespace andromeda {
       const wlr_box usable = desktopEnabled ? output->usableArea() : wlr_box{};
       const WorkspaceGroup* group = output->workspaceGroup();
       const Workspace* activeWorkspace = group != nullptr ? group->active() : nullptr;
+      nlohmann::json workspaceAxis = nullptr;
+      if (group != nullptr) {
+        workspaceAxis = group->workspaceAxis() == WorkspaceAxis::Horizontal ? "horizontal" : "vertical";
+      }
       // Unknown while the output is off: nothing is drawn to scan out.
       nlohmann::json directScanout = nullptr;
       if (desktopEnabled && !output->dpmsOff()) {
@@ -1323,6 +1327,7 @@ namespace andromeda {
           {"focused", output.get() == preferred},
           {"active_workspace", activeWorkspace != nullptr ? activeWorkspace->id() : ""},
           {"active_workspace_name", activeWorkspace != nullptr ? activeWorkspace->name() : ""},
+          {"workspace_axis", std::move(workspaceAxis)},
           {"position", {{"x", layoutBox.x}, {"y", layoutBox.y}}},
           {"logical_size",
            {{"width", desktopEnabled ? layoutBox.width : 0}, {"height", desktopEnabled ? layoutBox.height : 0}}},
