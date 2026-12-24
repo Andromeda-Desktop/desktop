@@ -186,7 +186,31 @@ namespace noctalia::config {
       }
     }
 
-    // The Windows layout's live places took over from its weather, which they show at rest. A lane the user changed stays.
+    // The lanes the Windows and macOS layouts have saved so far. A bar the user rearranged in any lane is theirs and
+    // stays exactly as it is (user, 2026-12-24).
+    using Lane = std::vector<std::string_view>;
+    const std::array<Lane, 3> kWindowsCenters{{
+        {"start", "search_pill", "task_view", "windows_taskbar"},
+        {"start", "task_view", "windows_taskbar"},
+        {"start", "windows_taskbar"},
+    }};
+    const std::array<Lane, 2> kWindowsEnds{{
+        {"tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications",
+         "show_desktop"},
+        {"tray", "island_divider", "group:status", "island_divider", "windows_clock", "notifications", "show_desktop"},
+    }};
+
+    Lane savedLane(const toml::table& bar, std::string_view key) {
+      Lane lane;
+      if (const auto* list = bar[key].as_array(); list != nullptr) {
+        for (const toml::node& entry : *list) {
+          lane.push_back(entry.value<std::string_view>().value_or(""));
+        }
+      }
+      return lane;
+    }
+
+    // The Windows layout's live places took over from its weather, which they show at rest.
     void migrateLivePlaces(toml::table& root, const toml::table&, schema::Diagnostics&) {
       auto* bars = root["bar"].as_table();
       if (bars == nullptr) {
@@ -194,11 +218,9 @@ namespace noctalia::config {
       }
       for (auto&& [name, node] : *bars) {
         auto* bar = node.as_table();
-        if (bar == nullptr || !listContains(*bar, "center", "start") || !listContains(*bar, "center", "windows_taskbar")) {
-          continue;
-        }
-        if (const auto* start = (*bar)["start"].as_array();
-            start != nullptr && start->size() == 1 && listContains(*bar, "start", "weather")) {
+        if (bar != nullptr && savedLane(*bar, "start") == Lane{"weather"}
+            && std::ranges::contains(kWindowsCenters, savedLane(*bar, "center"))
+            && std::ranges::contains(kWindowsEnds, savedLane(*bar, "end"))) {
           bar->insert_or_assign("start", toml::array{"live_places"});
         }
       }

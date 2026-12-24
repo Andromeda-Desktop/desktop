@@ -69,6 +69,12 @@ public:
     return nullptr;
   }
 
+  // Someone else sees the screen, or will: it is shared or recorded. What runs still shows, but no name does: not of a
+  // person, a file, a device or an event, in the tooltip neither.
+  void setWatched(bool watched) noexcept { m_watched = watched; }
+  [[nodiscard]] bool watched() const noexcept { return m_watched; }
+
 private:
   std::vector<LiveActivity> m_items;
+  bool m_watched = false;
 };
