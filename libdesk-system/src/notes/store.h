@@ -73,6 +73,9 @@ namespace desk::notes {
   // The edits of Store::edit, on a whole note's text that is held in memory.
   [[nodiscard]] std::expected<std::string, Failure> editText(std::string text, std::span<const LineEdit> edits);
 
+  // Whether `note`, a path from outside, can name a note inside the folder that is not deleted.
+  [[nodiscard]] bool isNotePath(const std::filesystem::path& note);
+
   // The file name, without `.md`, for a title.
   [[nodiscard]] std::string safeFileName(std::string_view title);
 

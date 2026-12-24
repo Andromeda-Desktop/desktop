@@ -38,10 +38,17 @@ namespace notes {
   // The main window: places, list and the open note, or the key points of every note.
   class NotesWindow final : public NoteHub::Host {
   public:
-    // `keepOnTop` opens the note in the small window; `hour24` is the desktop's clock, read at each build.
+    // `keepOnTop` opens the note in the small window; `hour24` is the desktop's clock and `reminds` its reminder
+    // setting, both read at each build.
     NotesWindow(AppWindow& window, Display& display, NoteHub& hub, LinkShare* link, std::function<bool()> hour24,
-                std::function<void()> rowsShown, std::function<void(const std::filesystem::path&)> keepOnTop);
+                std::function<bool()> reminds, std::function<void()> rowsShown,
+                std::function<void(const std::filesystem::path&)> keepOnTop);
     ~NotesWindow();
+
+    // Each from whatever the window shows: the note at that line, the Today place, or word that the note is gone.
+    void openAt(const std::filesystem::path& note, const desk::notes::LineRef& line);
+    void showToday();
+    void showMissing();
 
     void setCatalogue(std::shared_ptr<const Catalogue> catalogue);
     void fileRenamed(const std::filesystem::path& from, const std::filesystem::path& to);
@@ -100,6 +107,10 @@ namespace notes {
     void toggle(const Card& card, const desk::notes::KeyPoint& point);
     // The note of a card's line, on the page.
     void openPoint(const Card& card, const desk::notes::KeyPoint& point);
+    // The note in All Notes, at that line.
+    void showAt(const std::filesystem::path& note, const desk::notes::LineRef& line);
+    // What was open over the window, and the search, make way.
+    void makeWay();
     void addPoint(const std::string& words);
     void chooseNote(const Node* anchor);
     // The note a new key point goes to: the chosen one, else the one changed last; null when there is none.
@@ -143,6 +154,7 @@ namespace notes {
     Library& m_library;
     LinkShare* m_link;
     std::function<bool()> m_hour24;
+    std::function<bool()> m_reminds;
     std::function<void()> m_rowsShown;
     std::function<void(const std::filesystem::path&)> m_keepOnTop;
 

@@ -2,10 +2,12 @@
 
 #include "app/desk_app.h"
 #include "notes/index.h"
+#include "notes/store.h"
 
 #include <chrono>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -32,11 +34,20 @@ namespace notes {
     void shutdown() override;
     void activate(const std::string& activationToken) override;
     void open(const std::vector<std::string>& uris, const std::string& activationToken) override;
+    // A click on a reminder: "open-note" with the path in the Notes folder, the line's index and content; "today".
+    void action(const std::string& name, const std::vector<std::string>& parameter,
+                const std::string& activationToken) override;
     [[nodiscard]] AppWindow& createWindow() override;
     void windowClosed(AppWindow& window) override;
 
   private:
+    struct Asked {
+      std::filesystem::path note; // empty: the Today place
+      desk::notes::LineRef line;
+    };
+
     void addCommands();
+    void showAsked();
     void listShown();
     void keepOnTop(const std::filesystem::path& note);
     // The note the small window holds, for the next start; empty when the user closed it.
@@ -51,6 +62,7 @@ namespace notes {
     bool m_exiting = false;
     bool m_activated = false;
     desk::notes::Row m_restore; // the pinned note still to be shown; empty path: none
+    std::optional<Asked> m_asked; // still to be shown
     std::unique_ptr<LinkShare> m_linkShare;
     std::shared_ptr<const Catalogue> m_catalogue;
     std::unique_ptr<Library> m_library;

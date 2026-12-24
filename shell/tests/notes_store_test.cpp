@@ -381,6 +381,12 @@ namespace {
       TEST_CHECK(!store.remove(path));
       TEST_CHECK(!store.followTitle(path));
     }
+    // A path another program sends is judged by its name alone, before any file is looked at.
+    for (const char* path : {"../secret/s.md", "Work/../../secret/s.md", "/etc/x.md", "a/b/c.md", "Work/n.txt",
+                             ".deleted/n.md", ""}) {
+      TEST_CHECK(!isNotePath(path));
+    }
+    TEST_CHECK(isNotePath("n.md") && isNotePath("Work/n.md"));
     TEST_CHECK(store.create("Link", "# n\n").error() == Failure::Outside);
     TEST_CHECK(store.move("Work/n.md", "Link").error() == Failure::Outside);
     TEST_CHECK(!store.remove("Work/n.md"));

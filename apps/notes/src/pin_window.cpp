@@ -38,8 +38,9 @@ namespace notes {
   } // namespace
 
   PinWindow::PinWindow(AppWindow& window, Display& display, NoteHub& hub, std::function<bool()> hour24,
-                       std::function<void()> close)
-      : m_window(window), m_display(display), m_hub(hub), m_hour24(std::move(hour24)), m_close(std::move(close)),
+                       std::function<bool()> reminds, std::function<void()> close)
+      : m_window(window), m_display(display), m_hub(hub), m_hour24(std::move(hour24)), m_reminds(std::move(reminds)),
+        m_close(std::move(close)),
         m_page(hub.library().folder(), hub.events(View::Pinned)), m_drop(display, window, m_page) {
     m_page.setSmall(true);
     m_hub.attach(View::Pinned, *this);
@@ -142,6 +143,7 @@ namespace notes {
 
     m_page.setScale(s);
     m_page.setClock(m_hour24());
+    m_page.setReminds(m_reminds());
     m_pageNode = m_root->addChild(m_page.build(0.0F, 0.0F));
 
     auto footer = ui::label({.out = &m_footer,

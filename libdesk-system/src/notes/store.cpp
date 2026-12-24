@@ -495,6 +495,11 @@ namespace desk::notes {
 
   } // namespace
 
+  bool isNotePath(const std::filesystem::path& note) {
+    const auto target = resolve(note);
+    return target && !target->deleted;
+  }
+
   std::expected<std::string, Failure> editText(std::string text, std::span<const LineEdit> edits) {
     Note note = Note::parse(std::move(text));
     if (!note.editable()) {

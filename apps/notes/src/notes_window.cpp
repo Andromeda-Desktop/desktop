@@ -56,10 +56,11 @@ namespace notes {
   } // namespace
 
   NotesWindow::NotesWindow(AppWindow& window, Display& display, NoteHub& hub, LinkShare* link,
-                           std::function<bool()> hour24, std::function<void()> rowsShown,
+                           std::function<bool()> hour24, std::function<bool()> reminds, std::function<void()> rowsShown,
                            std::function<void(const std::filesystem::path&)> keepOnTop)
       : m_window(window), m_display(display), m_hub(hub), m_library(hub.library()), m_link(link),
-        m_hour24(std::move(hour24)), m_rowsShown(std::move(rowsShown)), m_keepOnTop(std::move(keepOnTop)),
+        m_hour24(std::move(hour24)), m_reminds(std::move(reminds)), m_rowsShown(std::move(rowsShown)),
+        m_keepOnTop(std::move(keepOnTop)),
         m_page(hub.library().folder(), hub.events(View::Main)), m_drop(display, window, m_page),
         m_points(window.input(),
                  {.toggle = [this](const Card& card, const desk::notes::KeyPoint& point) { toggle(card, point); },
@@ -303,8 +304,9 @@ namespace notes {
 
     auto area = ui::node({});
     m_page.setScale(s);
-    // A change of the desktop's clock rebuilds the window.
+    // A change of the desktop's clock or of its reminders rebuilds the window.
     m_page.setClock(m_hour24());
+    m_page.setReminds(m_reminds());
     m_pageNode = area->addChild(m_page.build(0.0F, 0.0F));
     m_empty = area->addChild(ui::column({.align = FlexAlign::Stretch}));
     area->setFlexGrow(1.0F);
@@ -654,6 +656,10 @@ namespace notes {
     // Copies: the cards are built again below.
     const std::filesystem::path note = card.path;
     const desk::notes::LineRef line{point.content, point.index};
+    showAt(note, line);
+  }
+
+  void NotesWindow::showAt(const std::filesystem::path& note, const desk::notes::LineRef& line) {
     // The list marks it, so choosing the place does not take the first one instead.
     m_shown = note;
     choose({});
@@ -661,6 +667,32 @@ namespace notes {
     if (const std::size_t at = m_list.indexOf(note); m_listView != nullptr && at < m_list.itemCount()) {
       m_listView->scrollToIndex(at);
     }
+  }
+
+  void NotesWindow::makeWay() {
+    m_hub.stayOpen();
+    m_window.closePopover();
+    closeFloatingSidebar();
+    search({});
+  }
+
+  void NotesWindow::openAt(const std::filesystem::path& note, const desk::notes::LineRef& line) {
+    makeWay();
+    showAt(note, line);
+  }
+
+  void NotesWindow::showToday() {
+    makeWay();
+    choose({.place = Place::Today, .notebook = {}});
+  }
+
+  void NotesWindow::showMissing() {
+    makeWay();
+    // All Notes chooses its row now, so that no later choice takes the line about the gone note down.
+    choose({});
+    m_pageInFront = true;
+    arrange();
+    failed("notes.failed.read");
   }
 
   void NotesWindow::addPoint(const std::string& words) {

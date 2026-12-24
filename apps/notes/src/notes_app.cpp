@@ -11,6 +11,7 @@
 #include "share/link_share.h"
 #include "unsaved.h"
 
+#include <charconv>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 namespace notes {
@@ -49,6 +50,7 @@ namespace notes {
                               if (m_pin != nullptr && m_pin->window().isOpen()) {
                                 m_pin->setCatalogue(m_catalogue);
                               }
+                              showAsked();
                             },
                         .fileChanged =
                             [this](const std::filesystem::path& note) {
@@ -130,7 +132,8 @@ namespace notes {
                                    .sidebarRail = false,
                                    .floatingSidebarInset = NotesWindow::captionHeight()});
     m_view = std::make_unique<NotesWindow>(window, loop().display(), *m_hub, m_linkShare.get(),
-                                           [this] { return hour24(); }, [this] { listShown(); },
+                                           [this] { return hour24(); }, [this] { return noteReminders(); },
+                                           [this] { listShown(); },
                                            [this](const std::filesystem::path& note) { keepOnTop(note); });
     if (m_catalogue != nullptr) {
       m_view->setCatalogue(m_catalogue);
@@ -153,6 +156,52 @@ namespace notes {
     }
     m_activated = true;
     restorePinned();
+  }
+
+  void NotesApp::action(const std::string& name, const std::vector<std::string>& parameter,
+                        const std::string& activationToken) {
+    Asked asked;
+    if (name == "open-note") {
+      bool whole = parameter.size() == 3 && desk::notes::isNotePath(parameter[0]);
+      if (whole) {
+        const std::string& index = parameter[1];
+        const auto [end, error] = std::from_chars(index.data(), index.data() + index.size(), asked.line.index);
+        whole = error == std::errc() && end == index.data() + index.size();
+      }
+      if (!whole) {
+        kLog.warn("open-note: ignored, its parameters name no line of a note");
+        if (windows().empty()) {
+          quitWhenIdle();
+        }
+        return;
+      }
+      asked.note = parameter[0];
+      asked.line.content = parameter[2];
+    } else if (name != "today") {
+      DeskApp::action(name, parameter, activationToken);
+      return;
+    }
+    m_asked = std::move(asked);
+    activate(activationToken);
+    showAsked();
+  }
+
+  // Today at once; a note once the files list it, or once the whole look at them did not.
+  void NotesApp::showAsked() {
+    if (!m_asked || m_view == nullptr || !m_view->window().isOpen()) {
+      return;
+    }
+    if (m_asked->note.empty()) {
+      m_view->showToday();
+    } else if (m_catalogue != nullptr
+               && std::ranges::contains(m_catalogue->rows, m_asked->note, &desk::notes::Row::path)) {
+      m_view->openAt(m_asked->note, m_asked->line);
+    } else if (m_catalogue != nullptr && !m_catalogue->scanning) {
+      m_view->showMissing();
+    } else {
+      return;
+    }
+    m_asked.reset();
   }
 
   void NotesApp::restorePinned() {
@@ -191,7 +240,7 @@ namespace notes {
                                      .material = AppWindow::Material::Glass,
                                      .header = false});
       m_pin = std::make_unique<PinWindow>(
-          window, loop().display(), *m_hub, [this] { return hour24(); },
+          window, loop().display(), *m_hub, [this] { return hour24(); }, [this] { return noteReminders(); },
           [this] {
             if (m_pin != nullptr) {
               closeWindow(m_pin->window());
@@ -245,6 +294,7 @@ namespace notes {
       m_pin.reset();
     } else if (m_view != nullptr && &window == &m_view->window()) {
       m_view.reset();
+      m_asked.reset();
     }
   }
 

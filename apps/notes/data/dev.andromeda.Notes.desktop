@@ -9,3 +9,8 @@ DBusActivatable=true
 StartupNotify=true
 Categories=Office;Utility;
 Keywords=notes;markdown;checklist;
+Actions=today;
+
+[Desktop Action today]
+Name=Today
+Exec=andromeda-notes --action=today

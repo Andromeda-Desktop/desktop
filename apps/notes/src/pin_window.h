@@ -21,9 +21,10 @@ namespace notes {
   // The small window kept on top: one page, without sidebar or list.
   class PinWindow final : public NoteHub::Host {
   public:
-    // `hour24` is the desktop's clock, read at each build; `close` closes this window as its user does.
+    // `hour24` is the desktop's clock and `reminds` its reminder setting, both read at each build; `close` closes
+    // this window as its user does.
     PinWindow(AppWindow& window, Display& display, NoteHub& hub, std::function<bool()> hour24,
-              std::function<void()> close);
+              std::function<bool()> reminds, std::function<void()> close);
     ~PinWindow();
     PinWindow(const PinWindow&) = delete;
     PinWindow& operator=(const PinWindow&) = delete;
@@ -50,6 +51,7 @@ namespace notes {
     Display& m_display;
     NoteHub& m_hub;
     std::function<bool()> m_hour24;
+    std::function<bool()> m_reminds;
     std::function<void()> m_close;
     std::function<void(const std::filesystem::path&)> m_moved;
     Page m_page;
