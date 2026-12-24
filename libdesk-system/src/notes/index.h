@@ -42,8 +42,6 @@ namespace desk::notes {
 
   // A line that Key Points or Today can list: a key point, or a line with a day.
   struct ListedLine {
-    std::filesystem::path path;
-    std::string title;
     std::size_t index = 0;  // of the line
     std::string content;    // of the line, for Store::edit
     std::string text;       // its words
@@ -63,6 +61,22 @@ namespace desk::notes {
   struct CaptureTargets {
     std::optional<NoteName> last;  // the note last written in
     std::optional<NoteName> today; // the note of that day, the older of two
+  };
+
+  // The listed lines of one note: its row, and where they are among the lines.
+  struct ListedNote {
+    std::size_t row = 0;
+    std::size_t first = 0;
+    std::size_t count = 0;
+    bool operator==(const ListedNote&) const = default;
+  };
+
+  // The notes outside Recently Deleted and their listed lines, as they were at one moment.
+  struct Listing {
+    std::vector<Row> rows;         // newest first
+    std::vector<ListedNote> notes; // those with listed lines, as in `rows`
+    std::vector<ListedLine> lines; // those of one note together, in its order
+    bool operator==(const Listing&) const = default;
   };
 
   // A line's day and time as written: local wall time.
@@ -110,8 +124,7 @@ namespace desk::notes {
     // Newest first.
     [[nodiscard]] std::vector<Row> rows() const;
     [[nodiscard]] std::vector<Row> deleted() const;
-    // Of the notes outside Recently Deleted, the newest note first.
-    [[nodiscard]] std::vector<ListedLine> lines() const;
+    [[nodiscard]] Listing listing() const;
     // The key points of one note; a Marks index reads it.
     [[nodiscard]] std::vector<ListedLine> keyPoints(const std::filesystem::path& note) const;
     // The open timed lines from `from` to `to`, both counted, by time.
@@ -132,7 +145,7 @@ namespace desk::notes {
       std::string picture;
       std::string foldedTitle;
       std::string foldedText;
-      std::vector<ListedLine> lines; // without path and title, which the entry has
+      std::vector<ListedLine> lines;
     };
 
     struct Entry {
@@ -150,7 +163,6 @@ namespace desk::notes {
 
     [[nodiscard]] static Entry makeEntry(const std::filesystem::path& path, const FileData& data, Holds holds);
     [[nodiscard]] static Row rowOf(const std::string& path, const Entry& entry);
-    static void addLines(const std::string& path, const Entry& entry, bool keyOnly, std::vector<ListedLine>& out);
     static void addAppeared(
         const std::string& path, const Entry& entry, const Entry* before, std::vector<TimedLine>& appeared
     );

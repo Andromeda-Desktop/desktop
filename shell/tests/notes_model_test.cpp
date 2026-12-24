@@ -943,13 +943,13 @@ namespace {
       rebuilt.refresh(m_never);
       check(m_index.rows() == rebuilt.rows(), "the rows differ from a rebuild");
       check(m_index.deleted() == rebuilt.deleted(), "the deleted rows differ from a rebuild");
-      check(m_index.lines() == rebuilt.lines(), "the listed lines differ from a rebuild");
+      check(m_index.listing() == rebuilt.listing(), "the listed lines differ from a rebuild");
       check(m_index.search("t1", m_never) == rebuilt.search("t1", m_never), "the search differs from a rebuild");
       if (pick(16) == 0) {
         check(m_index.save(), "cannot save the index");
         Index warm(m_root, m_base / "cache" / "index");
         check(warm.load(), "cannot load the index");
-        check(warm.rows() == rebuilt.rows() && warm.lines() == rebuilt.lines(), "the cache differs");
+        check(warm.rows() == rebuilt.rows() && warm.listing() == rebuilt.listing(), "the cache differs");
       }
     }
 

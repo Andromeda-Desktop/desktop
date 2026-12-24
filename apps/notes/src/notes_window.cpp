@@ -649,12 +649,12 @@ namespace notes {
 
   void NotesWindow::toggle(const Card& card, const desk::notes::ListedLine& point) {
     m_failure.clear();
-    m_hub.edit(card.path, card.noteId, {desk::notes::CheckLine{{point.content, point.index}, !point.done}});
+    m_hub.edit(card.note->path, card.note->id, {desk::notes::CheckLine{{point.content, point.index}, !point.done}});
   }
 
   void NotesWindow::openPoint(const Card& card, const desk::notes::ListedLine& point) {
     // Copies: the cards are built again below.
-    const std::filesystem::path note = card.path;
+    const std::filesystem::path note = card.note->path;
     const desk::notes::LineRef line{point.content, point.index};
     showAt(note, line);
   }

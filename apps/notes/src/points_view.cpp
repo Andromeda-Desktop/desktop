@@ -548,15 +548,15 @@ namespace notes {
     node.count->measure(renderer);
     node.count->setPosition(width - inset - node.count->width(),
                             Tokens::spaceP16 * s + (titleLine(m_textScale) * s - node.count->height()) / 2.0F);
-    const bool coloured = !card.notebook.empty();
+    const bool coloured = !card.note->notebook.empty();
     node.dot->setVisible(coloured);
     if (coloured) {
-      node.dot->setFill(fixedColorSpec(rgbHex(notebookColour(card.notebook))));
+      node.dot->setFill(fixedColorSpec(rgbHex(notebookColour(card.note->notebook))));
     }
     const float middle = Tokens::spaceP16 * s + titleLine(m_textScale) * s / 2.0F;
     node.dot->setPosition(inset, std::round(middle - dot / 2.0F));
     const float titleX = coloured ? inset + dot + Tokens::spaceP8 * s : inset;
-    node.title->setText(card.title);
+    node.title->setText(card.note->title);
     node.title->setMaxWidth(std::max(0.0F, width - titleX - inset - node.count->width() - Tokens::spaceP8 * s));
     node.title->measure(renderer);
     node.title->setPosition(titleX, std::round(middle - node.title->height() / 2.0F));
@@ -611,7 +611,7 @@ namespace notes {
     line.check->setVisible(point.check);
     line.bullet->setVisible(!point.check && point.key);
     if (point.check) {
-      line.check->setEnabled(card.editable);
+      line.check->setEnabled(card.note->editable);
       line.check->setPosition(inset, centred(size));
       line.check->setSize(size, size);
       paintCheck(renderer, *line.ring, *line.tick, point.done, s);
@@ -745,7 +745,7 @@ namespace notes {
     const ListedLine& point = *held.points[line];
     if (KeySymbol::isEnter(sym)) {
       m_actions.open(held, point);
-    } else if (point.check && held.editable) {
+    } else if (point.check && held.note->editable) {
       m_actions.toggle(held, point);
     }
     return true;

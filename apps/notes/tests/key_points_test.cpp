@@ -50,8 +50,7 @@ namespace {
     notes::Catalogue catalogue() {
       index.refresh(keep);
       notes::Catalogue out;
-      out.rows = index.rows();
-      out.lines = index.lines();
+      out.take(index.listing());
       return out;
     }
   };
@@ -60,7 +59,7 @@ namespace {
   std::string listed(const std::vector<Card>& cards) {
     std::string out;
     for (const Card& card : cards) {
-      out += (out.empty() ? "" : "; ") + card.title + ":";
+      out += (out.empty() ? "" : "; ") + card.note->title + ":";
       for (const desk::notes::ListedLine* point : card.points) {
         out += (point->done ? " +" : " -") + notes::shownLine(*point).text;
       }
@@ -96,7 +95,9 @@ namespace {
     expect(notes::keyCards(catalogue, PointFilter::Open, kToday, &nothing), "", "a search with no match");
 
     const auto cards = notes::keyCards(catalogue, PointFilter::Open, kToday);
-    check(cards.size() == 3 && cards[2].notebook == "Work" && cards[2].noteId == "Old", "a card names its note");
+    check(
+        cards.size() == 3 && cards[2].note->notebook == "Work" && cards[2].note->id == "Old", "a card names its note"
+    );
   }
 
   void held(const fs::path& at) {
