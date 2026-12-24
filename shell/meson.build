@@ -880,6 +880,7 @@ _noctalia_source_paths = [
   'src/capture/pointer_cursor_capture.cpp',
   'src/capture/toplevel_thumbnail_capture.cpp',
   'src/capture/screencopy_util.cpp',
+  'src/capture/still_request.cpp',
   'src/capture/screenshot_capture.cpp',
   'src/capture/screenshot_image.cpp',
   'src/capture/screen_recorder.cpp',

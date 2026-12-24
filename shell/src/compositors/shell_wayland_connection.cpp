@@ -31,7 +31,7 @@ namespace {
   constexpr std::uint32_t kExtSessionLockManagerVersion = 1;
   constexpr std::uint32_t kVirtualKeyboardManagerVersion = 1;
   constexpr std::uint32_t kGammaControlManagerVersion = 1;
-  constexpr std::uint32_t kDesktopShellVersion = 13;
+  constexpr std::uint32_t kDesktopShellVersion = 15;
   constexpr std::uint32_t kScreencopyManagerVersion = 3;
   constexpr std::uint32_t kImageCopyCaptureManagerVersion = 1;
   constexpr std::uint32_t kOutputImageCaptureSourceManagerVersion = 1;
@@ -379,6 +379,17 @@ void ShellWaylandConnection::thawFrame(std::uint32_t serial) {
   if (m_desktopShell != nullptr && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_THAW_FRAME_SINCE_VERSION) {
     dsk_shell_v1_thaw_frame(m_desktopShell, serial);
   }
+}
+
+std::unique_ptr<StillRequest> ShellWaylandConnection::captureStill(
+    capture_session::SessionId session, bool pointer, StillRequest::Callback onResult
+) {
+  if (m_desktopShell == nullptr || dsk_shell_v1_get_version(m_desktopShell) < DSK_SHELL_V1_CAPTURE_STILL_SINCE_VERSION) {
+    return nullptr;
+  }
+  return std::make_unique<StillRequest>(
+      dsk_shell_v1_capture_still(m_desktopShell, pointer ? 1U : 0U), session, std::move(onResult)
+  );
 }
 
 bool ShellWaylandConnection::peekWindow(const std::string& identifier) {

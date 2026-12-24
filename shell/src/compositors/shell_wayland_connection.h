@@ -1,5 +1,6 @@
 #pragma once
 
+#include "capture/still_request.h"
 #include "compositors/ext_foreign_toplevels.h"
 #include "compositors/wayland_toplevels.h"
 #include "dbus/portal/global_shortcuts_backend.h"
@@ -91,6 +92,11 @@ public:
   // older compositor.
   bool peekWindow(const std::string& identifier);
   void endPeek();
+  // dsk_shell_v1 version 15: holds every screen and hands over its picture, `pointer` with the cursor. Null on an older
+  // compositor.
+  std::unique_ptr<StillRequest> captureStill(
+      capture_session::SessionId session, bool pointer, StillRequest::Callback onResult
+  );
   void setFrameFrozenCallback(std::function<void(std::uint32_t serial)> callback);
   struct ShelfDrag {
     std::uint32_t id = 0;
