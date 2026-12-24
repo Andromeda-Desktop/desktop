@@ -209,6 +209,12 @@ fn modified(file: &Path) -> i64 {
     at.duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
+/// Where Flatpak keeps what the user changed about apps.
+pub fn overrides() -> Result<PathBuf> {
+    let dir = user()?.path().and_then(|p| p.path()).context("the user's Flatpak folder")?;
+    Ok(dir.join("overrides"))
+}
+
 /// Fetches Flathub's current catalogue; only what changed is downloaded.
 pub fn refresh(cancel: &Cancellable) -> Result<()> {
     let installation = user()?;

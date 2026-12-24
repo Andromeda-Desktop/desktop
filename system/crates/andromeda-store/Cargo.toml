@@ -14,12 +14,10 @@ flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 libflatpak = { version = "0.7", default-features = false, features = ["v1_11_1"] }
 log.workspace = true
 quick-xml = "0.41"
+tempfile = "3"
 tokio.workspace = true
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 zbus.workspace = true
-
-[dev-dependencies]
-tempfile = "3"
 
 [lints]
 workspace = true
