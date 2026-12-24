@@ -136,6 +136,7 @@ private:
   // Before a draw that is not queued.
   void startDirectDraw();
   void applyScissor(const std::optional<RenderScissor>& scissor);
+  [[nodiscard]] ClipSpace clipSpace(float surfaceWidth, float surfaceHeight) const;
   // m_scissor in surface pixels.
   [[nodiscard]] std::optional<DamageRect> cut(float surfaceWidth, float surfaceHeight) const;
   // Quads of 6 vertices (surface pixels, texture coordinates) from one texture.

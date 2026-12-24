@@ -972,6 +972,10 @@ void GlesRenderBackend::startDirectDraw() {
   applyScissor(m_scissor);
 }
 
+ClipSpace GlesRenderBackend::clipSpace(float surfaceWidth, float surfaceHeight) const {
+  return {surfaceWidth, surfaceHeight, static_cast<float>(m_viewportWidth), static_cast<float>(m_viewportHeight)};
+}
+
 std::optional<DamageRect> GlesRenderBackend::cut(float surfaceWidth, float surfaceHeight) const {
   if (!m_scissor) {
     return std::nullopt;
@@ -1077,7 +1081,8 @@ void GlesRenderBackend::queueRect(
       flushBatches();
     }
     RectProgram::appendBatched(
-        queue(DrawBatches::Kind::Rects, {}, area), surfaceWidth, surfaceHeight, width, height, style, transform
+        queue(DrawBatches::Kind::Rects, {}, area), clipSpace(surfaceWidth, surfaceHeight), width, height, style,
+        transform
     );
     if (alone) {
       flushFirst(1, m_scissor);
@@ -1132,8 +1137,8 @@ void GlesRenderBackend::queueRect(
     }
   }
   RectProgram::appendBatched(
-      queue(DrawBatches::Kind::Rects, {}, area), surfaceWidth, surfaceHeight, width, height, style, transform, without,
-      inside
+      queue(DrawBatches::Kind::Rects, {}, area), clipSpace(surfaceWidth, surfaceHeight), width, height, style,
+      transform, without, inside
   );
 }
 
@@ -1252,8 +1257,8 @@ void GlesRenderBackend::queueQuads(
         || positions[5] <= positions[1]) {
       flushBatches();
       QuadProgram::append(
-          queue(kind, texture, {.box = area, .hole = {}}), surfaceWidth, surfaceHeight, positions, texcoords, opacity,
-          tint
+          queue(kind, texture, {.box = area, .hole = {}}), clipSpace(surfaceWidth, surfaceHeight), positions, texcoords,
+          opacity, tint
       );
       flushFirst(1, m_scissor);
       return;
@@ -1287,7 +1292,8 @@ void GlesRenderBackend::queueQuads(
     texcoords = m_cutTexcoords;
   }
   QuadProgram::append(
-      queue(kind, texture, {.box = area, .hole = {}}), surfaceWidth, surfaceHeight, positions, texcoords, opacity, tint
+      queue(kind, texture, {.box = area, .hole = {}}), clipSpace(surfaceWidth, surfaceHeight), positions, texcoords,
+      opacity, tint
   );
 }
 

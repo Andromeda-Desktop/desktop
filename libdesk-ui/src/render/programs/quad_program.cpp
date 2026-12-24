@@ -67,8 +67,8 @@ void main() {
 } // namespace
 
 void QuadProgram::append(
-    std::vector<float>& out, float surfaceWidth, float surfaceHeight, std::span<const float> positions,
-    std::span<const float> texcoords, float opacity, const Color& tint
+    std::vector<float>& out, const ClipSpace& space, std::span<const float> positions, std::span<const float> texcoords,
+    float opacity, const Color& tint
 ) {
   const float a = tint.a * opacity;
   const float r = tint.r * a;
@@ -77,12 +77,10 @@ void QuadProgram::append(
   const std::size_t vertices = std::min(positions.size(), texcoords.size()) / 2;
   const std::size_t start = out.size();
   out.resize(start + vertices * kFloatsPerVertex);
-  const float sx = 2.0F / surfaceWidth;
-  const float sy = 2.0F / surfaceHeight;
   float* v = out.data() + start;
   for (std::size_t i = 0; i < vertices * 2; i += 2, v += kFloatsPerVertex) {
-    v[0] = positions[i] * sx - 1.0F;
-    v[1] = 1.0F - positions[i + 1] * sy;
+    v[0] = space.x(positions[i]);
+    v[1] = space.y(positions[i + 1]);
     v[2] = texcoords[i];
     v[3] = texcoords[i + 1];
     v[4] = r;
