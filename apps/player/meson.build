@@ -59,7 +59,7 @@ if is_macos
     link_args: ['-Wl,-rpath,@executable_path/../Frameworks'],
     install: true,
   )
-  install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'player')
+  install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'player', strip_directory: true)
 else
   _scanner = find_program('wayland-scanner')
   _inhibit_xml = dependency('wayland-protocols').get_variable('pkgdatadir') / 'unstable/idle-inhibit/idle-inhibit-unstable-v1.xml'
@@ -88,7 +88,7 @@ else
   )
 
   install_data('data/dev.andromeda.Player.desktop', install_dir: get_option('datadir') / 'applications')
-  install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'player')
+  install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'player', strip_directory: true)
   # DBusActivatable=true in the .desktop file: the bus starts the app by its id, then calls Activate or Open.
   configure_file(
     input: 'data/dev.andromeda.Player.service.in',
