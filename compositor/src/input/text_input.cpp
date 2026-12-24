@@ -418,6 +418,12 @@ namespace andromeda {
       target.field = fieldId(field);
       target.secret = focusedFieldSecret();
       target.composing = m_composing;
+      if ((field->current.features & WLR_TEXT_INPUT_V3_FEATURE_SURROUNDING_TEXT) != 0
+          && field->current.surrounding.text != nullptr) {
+        target.before = dictationBefore(
+            field->current.surrounding.text, field->current.surrounding.cursor, field->current.surrounding.anchor
+        );
+      }
     }
     return target;
   }

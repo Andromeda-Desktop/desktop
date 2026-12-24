@@ -147,6 +147,70 @@ ANDROMEDA_TEST(onlyFinalWordsReachAnAppWithoutTextInput) {
   CHECK(fields.preedit.empty());
 }
 
+ANDROMEDA_TEST(onlyTheFirstWordsOfATargetLoseTheirSpace) {
+  Dictation dictation;
+  Fields fields;
+  fields.apply(dictation.start(field(kNotes)));
+  fields.apply(dictation.preedit(" hel"));
+  CHECK_EQ(fields.preedit[kNotes], std::string("hel"));
+  fields.apply(dictation.commit(" hello"));
+  fields.apply(dictation.preedit(" wor"));
+  CHECK_EQ(fields.preedit[kNotes], std::string(" wor"));
+  fields.apply(dictation.commit(" world"));
+  CHECK_EQ(fields.committed, std::string("1:hello 1: world "));
+
+  // Another field, back again, and a second start.
+  fields.committed.clear();
+  fields.apply(dictation.retarget(field(kOther)));
+  fields.apply(dictation.commit(" one"));
+  fields.apply(dictation.retarget(field(kNotes)));
+  fields.apply(dictation.commit(" two"));
+  fields.apply(dictation.start(field(kNotes)));
+  fields.apply(dictation.commit(" three"));
+  CHECK_EQ(fields.committed, std::string("2:one 1:two 1:three "));
+
+  // Typed keys, window by window.
+  fields.apply(dictation.retarget({.surface = kNotes}));
+  fields.apply(dictation.commit(" ls"));
+  fields.apply(dictation.commit(" -a"));
+  CHECK_EQ(fields.typed, std::string("ls -a"));
+  fields.typed.clear();
+  fields.apply(dictation.retarget({.surface = kOther}));
+  fields.apply(dictation.commit(" pwd"));
+  CHECK_EQ(fields.typed, std::string("pwd"));
+}
+
+ANDROMEDA_TEST(aFieldThatShowsItsTextDecidesTheSpace) {
+  using andromeda::DictationBefore;
+  using andromeda::dictationBefore;
+  CHECK(dictationBefore("", 0, 0) == DictationBefore::Blank);
+  CHECK(dictationBefore("fifty", 5, 5) == DictationBefore::Text);
+  CHECK(dictationBefore("fifty ", 6, 6) == DictationBefore::Blank);
+  CHECK(dictationBefore("one\n", 4, 4) == DictationBefore::Blank);
+  CHECK(dictationBefore("one\u00a0", 5, 5) == DictationBefore::Blank);
+  // A selection counts from its start, whichever end holds the cursor.
+  CHECK(dictationBefore("hello world", 11, 6) == DictationBefore::Blank);
+  CHECK(dictationBefore("hello world", 3, 11) == DictationBefore::Text);
+  CHECK(dictationBefore("fifty", 99, 99) == DictationBefore::Text);
+
+  const auto run = [](DictationBefore before) {
+    Dictation dictation;
+    Fields fields;
+    DictationTarget target = field(kNotes);
+    target.before = before;
+    fields.apply(dictation.start(target));
+    fields.apply(dictation.preedit(" per"));
+    const std::string shown = fields.preedit[kNotes];
+    // Some apps count the preedit as text before the cursor; the words must not move.
+    target.before = DictationBefore::Text;
+    fields.apply(dictation.retarget(target));
+    fields.apply(dictation.commit(" percent"));
+    return std::pair{shown, fields.committed};
+  };
+  CHECK(run(DictationBefore::Text) == std::pair(std::string(" per"), std::string("1: percent ")));
+  CHECK(run(DictationBefore::Blank) == std::pair(std::string("per"), std::string("1:percent ")));
+}
+
 ANDROMEDA_TEST(noRandomOrderLeavesAPreeditBehindOrWritesAPassword) {
   std::mt19937 random(7);
   std::set<DictationState> seen;

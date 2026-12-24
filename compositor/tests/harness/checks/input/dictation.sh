@@ -155,8 +155,19 @@ wait "$lock_pid"
 open_window last ENABLE_TEXT_INPUT=1
 shell dictate-start
 await_state 1 "after the lock"
-shell "dictate-preedit bye"
-await_preedit last bye "before the shell goes"
+# The recognizer starts each text with a space (the second one here): the first words into a field that shows nothing
+# before the cursor lose it, later ones keep it, and words after other text keep it from the first.
+shell "dictate-preedit  bye"
+await_preedit last bye "the first words of a run"
+shell "dictate-commit  bye"
+await_lines "$(window_log last)" "text-input-commit-string 'bye'" 1
+shell "dictate-preedit  now"
+await_preedit last " now" "the words after them"
+ready=$(grep -c '^dictation-state 1$' "$SHELL_LOG")
+open_window written ENABLE_TEXT_INPUT=1 TEXT_INPUT_LATE_STATE=1
+await_lines "$SHELL_LOG" "dictation-state 1" $((ready + 1))
+shell "dictate-preedit  more"
+await_preedit written " more" "after the text before the cursor"
 kill "$shell_pid"
-await_preedit last "" "the shell went away"
+await_preedit written "" "the shell went away"
 echo "dictated words reach only the field that has the focus, and every end of a dictation leaves it clean"
