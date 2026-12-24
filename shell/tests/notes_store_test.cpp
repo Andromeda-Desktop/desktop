@@ -461,7 +461,7 @@ namespace {
 
   void checkIndex() {
     Folder folder("index");
-    spit(folder.root / "Work/a.md", "---\nid: 1\ndesktop: cream\n---\n# Website launch\n![hero](pics/a (1).png)\n"
+    spit(folder.root / "Work/a.md", "---\nid: 1\ndesktop: cream\n---\n# Website launch\n![hero](<pics/a (1).png> \"Hero\")\n"
                                     "Page ==opens== fast #key\n- [x] ship @2026-12-24 #key\n");
     spit(folder.root / "b.md", "# Groceries\nRice, website notes, \xc3\x89" "COLE\ncall @2026-12-30 10:00\n");
     spit(folder.root / ".deleted/c.md", "---\ndeleted: \"2026-12-23T00:00:00Z Home\"\n---\n# Old website\n");

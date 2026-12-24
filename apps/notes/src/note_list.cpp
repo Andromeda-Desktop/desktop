@@ -1,5 +1,6 @@
 #include "note_list.h"
 
+#include "notes/links.h"
 #include "places.h"
 #include "render/scene/accessible.h"
 #include "ui/builders.h"
@@ -14,15 +15,9 @@ namespace notes {
 
     // The picture a row shows: a local file, relative to the note's folder.
     std::string pictureFile(const std::filesystem::path& folder, const desk::notes::Row& row) {
-      std::string target = row.picture;
-      if (target.starts_with('<') && target.ends_with('>')) {
-        target = target.substr(1, target.size() - 2);
-      }
-      if (target.empty() || target.contains("://")) {
-        return {};
-      }
-      const std::filesystem::path file(target);
-      return file.is_absolute() ? target : (folder / row.path.parent_path() / file).string();
+      const auto file = desk::notes::targetPath(row.picture);
+      // An absolute target replaces the folder.
+      return file ? (folder / row.path.parent_path() / *file).string() : std::string();
     }
 
     class NoteItem final : public Node {

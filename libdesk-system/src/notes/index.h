@@ -29,7 +29,7 @@ namespace desk::notes {
     std::string id;
     std::string title;
     std::string preview;
-    std::string picture; // the target of the first `![](...)`, as written
+    std::string picture; // the target of the first `![](...)`, as written but without `<>` and title
     std::string paper;   // of its desktop card, empty when it has none
     std::chrono::sys_time<std::chrono::nanoseconds> modified;
     std::size_t keyPoints = 0;

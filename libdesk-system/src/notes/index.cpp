@@ -1,5 +1,6 @@
 #include "notes/index.h"
 
+#include "notes/links.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 #include "util/string_utils.h"
@@ -67,23 +68,17 @@ namespace desk::notes {
     }
 
     // The target of the first `![alt](target)` of a line, and where the whole mark is.
-    std::optional<std::pair<std::size_t, std::size_t>> findPicture(std::string_view content, std::string& target) {
-      for (std::size_t at = content.find("!["); at != std::string_view::npos; at = content.find("![", at + 1)) {
-        const std::size_t middle = content.find("](", at + 2);
-        if (middle == std::string_view::npos) {
-          break;
-        }
-        std::size_t end = middle + 2;
-        for (int depth = 0; end < content.size() && (content[end] != ')' || depth > 0); ++end) {
-          depth += content[end] == '(' ? 1 : content[end] == ')' ? -1 : 0;
-        }
-        if (end >= content.size()) {
-          break;
-        }
-        target = std::string(content.substr(middle + 2, end - middle - 2));
-        return std::pair{at, end + 1};
+    std::optional<Range> findPicture(std::string_view content, std::string& target) {
+      if (!content.contains("![")) {
+        return std::nullopt;
       }
-      return std::nullopt;
+      const std::vector<Link> found = links(content);
+      const auto picture = std::ranges::find(found, Link::Kind::Picture, &Link::kind);
+      if (picture == found.end()) {
+        return std::nullopt;
+      }
+      target = std::string(content.substr(picture->target.begin, picture->target.end - picture->target.begin));
+      return picture->whole;
     }
 
     // StringUtils::foldForSearch word by word: GLib composes in time quadratic in the length, and ASCII only needs
@@ -187,7 +182,7 @@ namespace desk::notes {
       *picture = utf8(std::move(target));
     }
     Line rest = line;
-    rest.content.erase(mark->first, mark->second - mark->first);
+    rest.content.erase(mark->begin, mark->end - mark->begin);
     rest.highlights.clear();
     return utf8(plainText(rest));
   }
