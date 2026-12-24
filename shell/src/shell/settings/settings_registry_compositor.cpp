@@ -17,6 +17,7 @@
 #include "shell/control_center/control_center_panel.h"
 #include "shell/control_center/shortcut_registry.h"
 #include "shell/settings/color_spec_picker.h"
+#include "shell/settings/settings_content_common.h"
 #include "shell/wallpaper/wallpaper_paths.h"
 #include "system/sysmon_threshold_profile.h"
 #include "theme/builtin_palettes.h"
@@ -173,7 +174,7 @@ namespace settings {
               PageLinkSetting{
                   .id = "accessibility.zoom",
                   .value = isOn("input.accessibility.zoom")
-                      ? tr("settings.accessibility.times", "value", std::format("{}", std::round(level * 100) / 100))
+                      ? formatSliderText(level, false, std::string(kTimesSuffix))
                       : tr("settings.accessibility.off"),
                   .open = [openPage] { openPage("accessibility-zoom", {}); },
               },
@@ -195,6 +196,7 @@ namespace settings {
         choice("input.accessibility.zoom_style", {"full", "lens"}, true, "zoom full screen lens");
         SliderSetting level(compositorNumber(compositor, "input.accessibility.zoom_level"), 1.25, 15.0, 0.25, false);
         level.stepRatio = 1.25; // the step of the zoom shortcuts
+        level.valueSuffix = kTimesSuffix;
         add(Zoom, "input.accessibility.zoom_level", std::move(level), "zoom level magnification");
         choice(
             "input.accessibility.zoom_pointer", {"centred", "edge", "proportional"}, false, "zoom follow pointer"

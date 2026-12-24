@@ -152,6 +152,9 @@ namespace settings {
     std::function<void(const std::string&)> onSelect;
   };
 
+  // The unit of a factor, such as the magnifier's level: "2×", also in a translation.
+  inline constexpr std::string_view kTimesSuffix = "×";
+
   struct SliderSetting {
     SliderSetting() = default;
     template <

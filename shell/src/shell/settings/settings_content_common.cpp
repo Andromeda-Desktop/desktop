@@ -604,6 +604,9 @@ namespace settings {
   }
 
   std::string formatSliderText(double value, bool integerValue, const std::string& suffix) {
+    if (suffix == kTimesSuffix) {
+      return i18n::tr("settings.accessibility.times", "value", std::format("{}", std::round(value * 100.0) / 100.0));
+    }
     // A fraction or factor without a unit reads as a percentage; the stored number is unchanged.
     if (!integerValue && suffix.empty()) {
       return std::format("{} %", std::llround(value * 100.0));
