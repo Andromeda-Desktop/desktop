@@ -5089,12 +5089,11 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
     struct fx_framebuffer* full = strength_blur(pass, &level, backdrop_still, NULL);
     const float fade = fx_options->blur_strength / fx_options->blur_full_strength;
     level.blur_strength = fx_options->blur_full_strength * 0.5f;
-    // A light blur leaves no pass at half strength (the sharp backdrop is that level): mix full with sharp then.
-    struct blur_data half_data = blur_data_apply_strength(fx_options->blur_data, level.blur_strength);
-    struct fx_framebuffer* half = full == NULL ? NULL
-        : is_scene_blur_enabled(&half_data)   ? strength_blur(pass, &level, true, full)
-                                              : NULL;
-    if (full != NULL && !is_scene_blur_enabled(&half_data)) {
+    // A light blur has no stored level at half strength (strength_blur): mix full with sharp then.
+    const struct blur_data half_data = blur_data_apply_strength(fx_options->blur_data, level.blur_strength);
+    const bool has_half = is_scene_blur_enabled(&half_data) && blur_reads_once(&half_data);
+    struct fx_framebuffer* half = full != NULL && has_half ? strength_blur(pass, &level, true, full) : NULL;
+    if (full != NULL && !has_half) {
       buffer_cached = full;
       fade_source = fbos->optimized_no_blur_buffer;
       fade_mix = 1.0f - fade;
