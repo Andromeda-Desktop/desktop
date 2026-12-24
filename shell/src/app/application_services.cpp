@@ -64,6 +64,7 @@
 #include "debug/debug_service.h"
 #include "i18n/i18n.h"
 #include "shell/desktop/desktop_file_ops.h"
+#include "shell/live_activity/file_job_face.h"
 #include "i18n/i18n_service.h"
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_events.h"
@@ -275,7 +276,7 @@ void Application::syncScheduledShutdown() {
   }
 }
 
-// Everything running, by priority: call, screen recording, paused jobs, shutdown, desktop file job, file transfer. The
+// Everything running, by priority: call, screen recording, paused jobs, shutdown, file jobs of every app, file transfer. The
 // center island shows the first; the live places of a bar show each.
 void Application::syncLiveActivity() {
   std::vector<LiveActivity> items;
@@ -397,30 +398,25 @@ void Application::syncLiveActivity() {
     });
   }
   if (const DesktopFileOps* ops = m_desktopIcons.fileOps(); ops != nullptr) {
-    if (const auto job = ops->progress(); job.has_value()) {
-      static constexpr std::array<const char*, 5> kTitles{"files-copy", "files-move", "files-trash", "files-delete",
-                                                          "files-undo"};
-      static constexpr std::array<const char*, 5> kPlaceStates{"place-copying", "place-moving", "place-trashing",
-                                                               "place-deleting", "place-undoing"};
-      items.push_back(LiveActivity{
-          .key = "files",
-          .glyph = job->kind == DesktopFileOps::Kind::Trash || job->kind == DesktopFileOps::Kind::Delete ? "trash" : "files",
-          .title = i18n::trp(std::string("live-activity.") + kTitles[static_cast<std::size_t>(job->kind)],
-                             static_cast<long>(job->items)),
-          .subtitle = job->current,
-          .placeTitle = i18n::trp("live-activity.place-items", static_cast<long>(job->items)),
-          .placeSubtitle = i18n::tr(
-              std::string("live-activity.") + kPlaceStates[static_cast<std::size_t>(job->kind)], "percent",
-              std::to_string(std::lround(std::clamp(job->fraction, 0.0F, 1.0F) * 100.0F))
-          ),
-          .progress = job->fraction,
-          .actionGlyph = "close",
-          .action = [this] {
-            if (DesktopFileOps* running = m_desktopIcons.fileOps(); running != nullptr) {
-              running->cancelProgress();
-            }
-          },
-      });
+    for (const DesktopFileOps::Progress& job : ops->progress()) {
+      LiveActivity activity = fileJobFace(job);
+      const bool paused = job.state == DesktopFileOps::State::Paused;
+      activity.actionGlyph = paused ? "player-play" : "close";
+      activity.action = [this, path = job.path, paused] {
+        if (DesktopFileOps* running = m_desktopIcons.fileOps(); running != nullptr) {
+          paused ? running->resume(path) : running->cancel(path);
+        }
+      };
+      // Files holds the job's details and its question; without a window of it, the folder the files go to.
+      activity.open = [this, destination = job.destination](wl_output*) {
+        static constexpr auto kFiles = "dev.andromeda.Files";
+        if (!m_compositorPlatform.windowsForApp(StringUtils::toLower(kFiles), StringUtils::toLower(kFiles)).empty()) {
+          m_compositorPlatform.activateToplevelForAppId(kFiles);
+        } else if (!destination.empty()) {
+          (void)net::openFile(destination.string());
+        }
+      };
+      items.push_back(std::move(activity));
     }
   }
   if (m_linkService != nullptr) {
