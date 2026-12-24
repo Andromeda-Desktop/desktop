@@ -1686,7 +1686,6 @@ std::unique_ptr<Flex> SettingsWindow::buildBody(
       .state = &m_contentScrollState,
       .contentScale = scale,
       .scrollbarVisible = true,
-      .scrollbarAutoHide = true,
       .viewportPaddingH = settings::metrics::kPagePadding * scale,
       .maxContentWidth = settings::metrics::livePageWidth() * scale,
       .contentAlign = ScrollView::ContentAlign::Centre,

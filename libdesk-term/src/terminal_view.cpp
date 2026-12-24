@@ -580,7 +580,6 @@ namespace term {
     auto bar = std::make_unique<Scrollbar>();
     m_scrollbar = bar.get();
     m_scrollState = {};
-    m_scrollbar->setAutoHide(true);
     m_scrollbar->setContentScale(uiScale);
     m_scrollbar->setOnScrollChanged([this](float offset) {
       const float cellH = m_grid->cellHeight();
@@ -601,7 +600,7 @@ namespace term {
     }
     m_grid->setSize(width, height);
     if (m_scrollbar != nullptr) {
-      const float thickness = m_scrollbar->reservedThickness();
+      const float thickness = m_scrollbar->restThickness();
       m_scrollbar->setPosition(width - thickness, 0.0F);
       m_scrollbar->setSize(thickness, height);
       const float cellH = m_grid->cellHeight();

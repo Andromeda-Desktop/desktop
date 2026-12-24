@@ -1089,14 +1089,13 @@ void VirtualGridView::doLayout(Renderer& renderer) {
   }
 
   // Step 1: estimate the canvas's virtual size so ScrollView can measure
-  // content height correctly. Match ScrollView's configured gutter behavior.
+  // content height correctly.
   const float ourW = std::max(0.0F, width());
   const float ourH = std::max(0.0F, height());
   const float padH = m_scroll->viewportPaddingLeft();
   const float padV = m_scroll->viewportPaddingV();
-  const float innerW = std::max(0.0F, ourW - padH - m_scroll->viewportPaddingRight());
+  const float viewportW = std::max(0.0F, ourW - padH - m_scroll->viewportPaddingRight());
   const float viewportH = std::max(0.0F, ourH - 2.0F * padV);
-  const float scrollbarGutter = m_scroll->scrollbarGutter();
 
   const bool glides = std::exchange(m_glides, false) && m_cellWidth > 0.0F;
   std::optional<Places> before;
@@ -1159,14 +1158,7 @@ void VirtualGridView::doLayout(Renderer& renderer) {
 
   const bool paged = m_pageRows > 0;
   const bool strip = m_strip;
-  float viewportW = innerW;
-  GridMetrics metrics = resolveMetrics(viewportW);
-  if (!paged && !strip
-      && (m_scroll->reservesScrollbarGutter()
-          || (m_scroll->scrollbarVisible() && metrics.virtualHeight > viewportH + 0.5F))) {
-    viewportW = std::max(0.0F, innerW - scrollbarGutter);
-    metrics = resolveMetrics(viewportW);
-  }
+  const GridMetrics metrics = resolveMetrics(viewportW);
 
   const float offsetBefore = m_scroll->scrollOffset();
   const bool scrollsToItem = m_pendingScrollToIndex;
@@ -1176,9 +1168,9 @@ void VirtualGridView::doLayout(Renderer& renderer) {
   const float cellH = metrics.cellH;
   const SlotLayoutInputs tileInputs = SlotLayoutInputs::of(renderer, cellW, cellH);
   const bool layoutAllTiles = tileInputs != m_tileLayoutInputs;
-  // A change that brings or drops the scrollbar changes the width alone; a glide starts from any earlier layout.
+  // A glide starts from any earlier layout.
   SlotLayoutInputs same = tileInputs;
-  same.width = m_tileLayoutInputs.width;
+  same.width = glides ? m_tileLayoutInputs.width : same.width;
   same.height = glides ? m_tileLayoutInputs.height : same.height;
   const bool reflows = (m_itemsChanged || glides) && !m_strip && m_pageRows == 0
       && (glides || columns == previousLayoutColumns) && same == m_tileLayoutInputs && m_itemCount <= kReflowMaxItems;
@@ -1558,13 +1550,7 @@ LayoutSize VirtualGridView::doMeasure(Renderer& /*renderer*/, const LayoutConstr
                                               : 0.0F;
   if (m_strip) {
     const float cellH = m_squareCells ? m_minCellWidth : m_cellHeight;
-    const auto items = m_adapter != nullptr ? m_adapter->itemCount() : std::size_t{0};
-    const auto itemsF = static_cast<float>(items);
-    const float stripW = items == 0 ? 0.0F : itemsF * m_minCellWidth + (itemsF - 1.0F) * m_columnGap;
-    const float availableW = std::max(0.0F, w - m_scroll->viewportPaddingLeft() - m_scroll->viewportPaddingRight());
-    const float bar = m_scroll->scrollbarVisible() && stripW > availableW + 0.5F ? m_scroll->scrollbarGutter() : 0.0F;
-    return LayoutSize{
-        .width = w, .height = std::max(cellH + m_scroll->viewportPaddingV() * 2.0F + bar, minHeight())};
+    return LayoutSize{.width = w, .height = std::max(cellH + m_scroll->viewportPaddingV() * 2.0F, minHeight())};
   }
   float h = constraints.hasExactHeight() ? constraints.maxHeight
       : constraints.hasMaxHeight         ? constraints.maxHeight

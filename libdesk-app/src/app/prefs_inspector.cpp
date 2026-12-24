@@ -572,7 +572,6 @@ std::unique_ptr<Node> PrefsInspector::buildColumn(float width, float height) {
   const float cardWidth = std::max(0.0F, width - padH * 2.0F);
   auto scroll = ui::scrollView({.state = &m_scroll,
                                 .contentScale = s,
-                                .scrollbarAutoHide = true,
                                 .viewportPaddingH = padH,
                                 .viewportPaddingV = Tokens::spaceP8 * s,
                                 .width = width,

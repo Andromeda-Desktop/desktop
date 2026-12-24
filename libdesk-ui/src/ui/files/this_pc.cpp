@@ -211,7 +211,7 @@ std::unique_ptr<Node> buildThisPc(float scale, ThisPcOptions options) {
   };
 
   ScrollView* scroll = nullptr;
-  auto root = ui::scrollView({.out = &scroll, .contentScale = s, .scrollbarAutoHide = true, .fillWidth = true,
+  auto root = ui::scrollView({.out = &scroll, .contentScale = s, .fillWidth = true,
                               .fillHeight = true, .flexGrow = 1.0F});
   Flex* content = scroll->content();
   content->setAlign(FlexAlign::Stretch);
@@ -262,7 +262,7 @@ std::unique_ptr<Node> buildPlaceSections(float scale, std::vector<PlaceSection> 
   const float s = scale;
   auto shared = std::make_shared<std::function<void(const ThisPcPlace&)>>(std::move(open));
   ScrollView* scroll = nullptr;
-  auto root = ui::scrollView({.out = &scroll, .contentScale = s, .scrollbarAutoHide = true, .fillWidth = true,
+  auto root = ui::scrollView({.out = &scroll, .contentScale = s, .fillWidth = true,
                               .fillHeight = true, .flexGrow = 1.0F});
   Flex* content = scroll->content();
   content->setAlign(FlexAlign::Stretch);

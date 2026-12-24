@@ -740,7 +740,7 @@ void AppWindow::openShortcuts(std::vector<ShortcutRow> extra) {
                                                 : static_cast<float>(m_surface->height()) - 2.0F * m_surface->margin() -
                                                       (Tokens::componentDialogHeader + 2.0F * Tokens::componentDialogPadding +
                                                        2.0F * Tokens::spaceP40) * s;
-        auto scroll = ui::scrollView({.state = scrolled.get(), .contentScale = s, .scrollbarAutoHide = true,
+        auto scroll = ui::scrollView({.state = scrolled.get(), .contentScale = s,
                                       .height = std::clamp(room, Tokens::sizeControlM * s, kListHeight * s)});
         scroll->content()->setGap(0.0F);
         scroll->content()->setAlign(FlexAlign::Stretch);

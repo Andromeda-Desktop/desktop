@@ -1089,7 +1089,6 @@ void PowerOverlay::buildBlockers(Node& root, float s) {
   auto list = ui::scrollView({
       .out = &m_blockerScroll,
       .contentScale = s,
-      .scrollbarAutoHide = true,
       .viewportPaddingH = 0.0F,
       .viewportPaddingV = Tokens::spaceP4 * s,
       .fill = colorSpecFromRole(ColorRole::Fill1),

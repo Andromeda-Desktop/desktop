@@ -404,10 +404,7 @@ void LauncherPanel::create() {
           .flexGrow = 1.0F,
           .visible = false,
           .participatesInLayout = false,
-          .configure = [pill = m_browserMode](VirtualListView& list) {
-            list.setFillWidth(true);
-            list.scrollView().setReserveScrollbarGutter(!pill);
-          },
+          .configure = [](VirtualListView& list) { list.setFillWidth(true); },
       })
   );
 

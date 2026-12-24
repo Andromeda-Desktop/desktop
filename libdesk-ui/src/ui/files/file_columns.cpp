@@ -255,7 +255,7 @@ std::unique_ptr<Node> FileColumns::build(float scale) {
     col->grid = nullptr;
   }
   auto scroll = ui::scrollView({.out = &m_scroll, .contentScale = scale, .orientation = ScrollOrientation::Horizontal,
-                                .scrollbarAutoHide = true, .viewportPaddingH = 0.0F, .viewportPaddingV = 0.0F,
+                                .viewportPaddingH = 0.0F, .viewportPaddingV = 0.0F,
                                 .flexGrow = 1.0F});
   m_row = scroll->content();
   m_row->setDirection(FlexDirection::Horizontal);
