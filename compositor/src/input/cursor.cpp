@@ -6,6 +6,7 @@
 #include "input/event_time.h"
 #include "input/cursor_internal.h"
 #include "input/gestures.h"
+#include "input/hover_clicker.h"
 #include "input/input_capture.h"
 #include "input/seat.h"
 #include "input/toplevel_drag.h"
@@ -291,6 +292,7 @@ namespace andromeda {
   }
 
   void Cursor::handleOutputLayoutChange() {
+    hoverWarped();
     m_server->effects().forgetPointerOutput();
     forwardEffectPointer();
   }
@@ -870,6 +872,7 @@ namespace andromeda {
     const double oldX = m_cursor->x;
     const double oldY = m_cursor->y;
     wlr_cursor_warp(m_cursor, nullptr, lx, ly);
+    hoverWarped();
     m_server->notifyIdleActivity();
     processMotion(monotonicMsec(), oldX, oldY, allowFocusChange);
     if (!allowFocusChange) {
@@ -926,10 +929,28 @@ namespace andromeda {
   }
 
   void Cursor::onButton(Cursor* self, void* data) {
+    const auto* event = static_cast<const wlr_pointer_button_event*>(data);
+    const uint32_t button = event->button;
+    const bool pressed = event->state == WL_POINTER_BUTTON_STATE_PRESSED;
+    // Before the button is delivered, so a drag of hover to click has let go when a real button arrives.
+    if (HoverClicker* hover = self->m_server->hoverClicker(); hover != nullptr) {
+      hover->button(event->pointer, button, pressed);
+    }
     self->handleButton(data);
     if (AssistKeyboard* assist = self->m_server->assistKeyboard(); assist != nullptr) {
-      const auto* event = static_cast<const wlr_pointer_button_event*>(data);
-      assist->pointerButton(event->pointer, event->button, event->state == WL_POINTER_BUTTON_STATE_PRESSED);
+      assist->pointerButton(button, pressed);
+    }
+  }
+
+  void Cursor::hoverMoved() {
+    if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
+      hover->pointerMoved();
+    }
+  }
+
+  void Cursor::hoverWarped() {
+    if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
+      hover->pointerWarped();
     }
   }
 
@@ -983,6 +1004,7 @@ namespace andromeda {
     const double oldX = m_cursor->x;
     const double oldY = m_cursor->y;
     wlr_cursor_move(m_cursor, &event->pointer->base, dx, dy);
+    hoverMoved();
     processMotion(event->time_msec, oldX, oldY);
   }
 
@@ -1025,6 +1047,7 @@ namespace andromeda {
     confineRuleDelta(&dx, &dy);
     promotePendingModRightResize(m_cursor->x + dx, m_cursor->y + dy);
     wlr_cursor_move(m_cursor, &event->pointer->base, dx, dy);
+    hoverMoved();
     processMotion(event->time_msec, oldX, oldY);
   }
 
@@ -2194,6 +2217,9 @@ namespace andromeda {
 
   void Cursor::onToolDestroy(TabletToolState* watch, void* /*data*/) {
     Cursor* cursor = watch->cursor;
+    if (HoverClicker* hover = cursor->m_server->hoverClicker(); hover != nullptr) {
+      hover->reset();
+    }
     std::erase_if(cursor->m_tools, [watch](const std::unique_ptr<TabletToolState>& entry) {
       return entry.get() == watch;
     });

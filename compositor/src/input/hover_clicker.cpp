@@ -1,0 +1,200 @@
+#include "input/hover_clicker.h"
+
+#include "config/config.h"
+#include "input/assist_pointer.h"
+#include "input/cursor.h"
+#include "input/event_time.h"
+#include "input/input_capture.h"
+#include "scene/hover_ring.h"
+#include "server/desktop_shell.h"
+#include "server/server.h"
+#include "wlr.h"
+
+#include <algorithm>
+
+namespace andromeda {
+
+  HoverClicker::HoverClicker(Server& server) : m_server(server) {
+    // What already holds the pointer when the feature is turned on.
+    pointerWarped();
+    (void)m_hover.setLocked(server.sessionLocked());
+    (void)m_hover.hold(HoverHold::PointerLock, server.cursor()->pointerLocked(), monotonicNowMsec());
+    const InputCapture* capture = server.inputCapture();
+    (void)m_hover.hold(
+        HoverHold::Capture, capture != nullptr && (capture->capabilities() & 2U) != 0, monotonicNowMsec()
+    );
+  }
+
+  HoverClicker::~HoverClicker() {
+    if (m_timer != nullptr) {
+      wl_event_source_remove(m_timer);
+    }
+  }
+
+  void HoverClicker::configure(int delayMs) { run(m_hover.configure(true, delayMs)); }
+
+  void HoverClicker::stop() { run(m_hover.configure(false, 0)); }
+
+  void HoverClicker::pointerMoved() {
+    if (m_hover.paused()) {
+      m_hover.setOnPanel(onPanel());
+    }
+    const wlr_cursor* cursor = m_server.cursor()->wlr();
+    m_hover.moved(cursor->x, cursor->y, monotonicNowMsec());
+    schedule();
+  }
+
+  void HoverClicker::pointerWarped() {
+    const wlr_cursor* cursor = m_server.cursor()->wlr();
+    m_hover.warped(cursor->x, cursor->y);
+    schedule();
+  }
+
+  void HoverClicker::button(const void* source, uint32_t code, bool pressed) {
+    if (m_sending) {
+      return;
+    }
+    if (pressed) {
+      m_buttons.emplace(source, code);
+    } else {
+      m_buttons.erase({source, code});
+    }
+    hold(HoverHold::Button, !m_buttons.empty());
+  }
+
+  void HoverClicker::touch(int32_t id, bool down) {
+    if (down) {
+      m_touches.insert(id);
+    } else {
+      m_touches.erase(id);
+    }
+    hold(HoverHold::Touch, !m_touches.empty());
+  }
+
+  void HoverClicker::hold(HoverHold hold, bool on) { run(m_hover.hold(hold, on, monotonicNowMsec())); }
+
+  void HoverClicker::setLocked(bool locked) { run(m_hover.setLocked(locked)); }
+
+  void HoverClicker::reset() {
+    m_buttons.clear();
+    m_touches.clear();
+    run(m_hover.reset());
+  }
+
+  void HoverClicker::choose(HoverChoice choice) { run(m_hover.choose(choice)); }
+
+  void HoverClicker::togglePause() { run(m_hover.togglePause()); }
+
+  void HoverClicker::setPanel(wlr_surface* surface) {
+    if (surface == m_panel) {
+      return;
+    }
+    if (surface == nullptr) {
+      forgetPanel();
+      return;
+    }
+    m_panel = surface;
+    m_panelDestroy.connect(&surface->events.destroy, [this](void*) { forgetPanel(); });
+    m_panelUnmap.connect(&surface->events.unmap, [this](void*) { forgetPanel(); });
+  }
+
+  void HoverClicker::forgetPanel() {
+    m_panelDestroy.disconnect();
+    m_panelUnmap.disconnect();
+    m_panel = nullptr;
+    run(m_hover.panelGone());
+  }
+
+  bool HoverClicker::onPanel() const {
+    if (m_panel == nullptr) {
+      return false;
+    }
+    const wlr_cursor* cursor = m_server.cursor()->wlr();
+    wlr_surface* surface = nullptr;
+    LayerSurface* layer = nullptr;
+    double sx = 0;
+    double sy = 0;
+    m_server.viewAt(cursor->x, cursor->y, &surface, &sx, &sy, &layer);
+    return surface != nullptr && wlr_surface_get_root_surface(surface) == m_panel;
+  }
+
+  void HoverClicker::run(const HoverClick::Buttons& buttons) {
+    for (const HoverButton& button : buttons) {
+      const bool sending = m_sending;
+      m_sending = true;
+      m_server.assistPointer().button(button.code, button.down);
+      m_sending = sending;
+    }
+    publish();
+    schedule();
+  }
+
+  void HoverClicker::publish() {
+    if (DesktopShell* shell = m_server.desktopShell(); shell != nullptr) {
+      shell->setHoverClick(m_hover.enabled(), m_hover.choice(), m_hover.sticky(), m_hover.paused());
+    }
+  }
+
+  int HoverClicker::onTimer(void* data) {
+    auto* self = static_cast<HoverClicker*>(data);
+    self->m_armed.reset();
+    const std::optional<HoverClick::Count> count = self->m_hover.count();
+    const uint64_t now = monotonicNowMsec();
+    if (count && now >= count->since + count->delay) {
+      self->run(self->m_hover.expired(now, self->onPanel()));
+    } else {
+      self->schedule();
+    }
+    return 0;
+  }
+
+  void HoverClicker::schedule() {
+    const std::optional<HoverClick::Count> count = m_hover.count();
+    const uint64_t now = monotonicNowMsec();
+    const uint64_t shows = count ? count->since + hoverRingStart(count->delay) : 0;
+    if (!count || now < shows) {
+      if (m_ring != nullptr) {
+        m_ring->hide();
+      }
+      if (count) {
+        arm(shows);
+      } else {
+        disarm();
+      }
+      return;
+    }
+    if (m_ring == nullptr) {
+      m_ring = std::make_unique<HoverRing>(m_server);
+    }
+    const bool steps = config().appearance.reduceMotion;
+    const wlr_cursor* cursor = m_server.cursor()->wlr();
+    m_ring->show(cursor->x, cursor->y, count->since, count->delay, steps);
+    const uint64_t deadline = count->since + count->delay;
+    arm(steps && now < deadline ? count->since + hoverRingNextStep(now - count->since, count->delay) : deadline);
+  }
+
+  // An earlier wake is left armed: it finds nothing due and arms the later one, so moving costs no timer updates.
+  void HoverClicker::arm(uint64_t wake) {
+    if (m_armed && *m_armed <= wake) {
+      return;
+    }
+    if (m_timer == nullptr) {
+      m_timer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server.display()), onTimer, this);
+      if (m_timer == nullptr) {
+        return;
+      }
+    }
+    m_armed = wake;
+    const uint64_t now = monotonicNowMsec();
+    // A delay of zero disarms the source.
+    wl_event_source_timer_update(m_timer, static_cast<int>(wake > now ? wake - now : 1));
+  }
+
+  void HoverClicker::disarm() {
+    if (m_armed) {
+      m_armed.reset();
+      wl_event_source_timer_update(m_timer, 0);
+    }
+  }
+
+} // namespace andromeda

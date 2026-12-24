@@ -1,6 +1,7 @@
 #include "dbus/andromeda/software_update_service.h"
 #include "app/main_loop.h"
 #include "application.h"
+#include "shell/hover_click/hover_click_panel.h"
 #include "shell/shelf/shelf_panel.h"
 #include "protocols/xdg_dirs.h"
 #include "shell/lockscreen/lock_client.h"
@@ -503,6 +504,8 @@ void Application::initInputDispatch() {
       return;
     }
     if (m_toastOverlay.onPointerEvent(event) || (m_shelf && m_shelf->pointer(event))) return;
+    if (m_hoverClickPanel && m_hoverClickPanel->pointer(event))
+      return;
     if (m_dock.onPopupPointerEvent(event)) {
       return;
     }
@@ -1079,6 +1082,10 @@ void Application::initNotificationAndOsd() {
   );
   m_osdOverlay.initialize(m_wayland, m_compositorPlatform, &m_configService, &m_renderContext);
   m_toastOverlay.initialize(m_wayland, m_compositorPlatform, &m_configService, &m_renderContext);
+  m_hoverClickPanel =
+      std::make_unique<HoverClickPanel>(m_compositorPlatform, m_wayland, m_configService, m_renderContext);
+  m_configService.addReloadCallback([this] { m_hoverClickPanel->sync(); }, "hover-click-panel");
+  m_wayland.setHoverClickCallback([this] { m_hoverClickPanel->sync(); });
   if (m_shelf) m_shelf->start(m_dirWatcher);
   m_liveActivity.initialize(m_wayland, &m_configService, &m_renderContext);
   m_liveActivity.setClipboard(&m_clipboardService);

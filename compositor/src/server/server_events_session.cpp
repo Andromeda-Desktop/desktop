@@ -10,6 +10,7 @@
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/gestures.h"
+#include "input/hover_clicker.h"
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
@@ -244,6 +245,10 @@ namespace andromeda {
     if (m_restartLockEscape != nullptr) {
       wl_event_source_remove(m_restartLockEscape);
       m_restartLockEscape = nullptr;
+    }
+    // Before the lock takes focus, so a drag's release reaches the client that got the press.
+    if (m_hoverClicker != nullptr && locked(from) != locked(next)) {
+      m_hoverClicker->setLocked(locked(next));
     }
     if (!locked(from) && locked(next)) {
       // Focus authority granted before lock may never become current on unlock.

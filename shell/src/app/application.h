@@ -166,6 +166,7 @@ class TrayService;
 class UPowerService;
 class UDisksService;
 class GlobalShortcutsPortal;
+class HoverClickPanel;
 class BackgroundPortal;
 class InhibitPortal;
 class ScreenRecorder;
@@ -575,6 +576,7 @@ private:
   PrivacyOsd m_privacyOsd;
   OsdOverlay m_osdOverlay;
   ToastOverlay m_toastOverlay;
+  std::unique_ptr<HoverClickPanel> m_hoverClickPanel;
   LiveActivityIsland m_liveActivity;
   int m_islandUnreadToken = -1;
   HotCorners m_hotCorners{this};

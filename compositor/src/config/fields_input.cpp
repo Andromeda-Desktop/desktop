@@ -346,6 +346,8 @@ namespace andromeda {
           boolean("mouse_keys", &KeyAssistSettings::mouseKeys),
           real("mouse_keys_speed", 0.1, 1.0, &KeyAssistSettings::mouseKeysSpeed),
           boolean("accessibility_shortcuts", &KeyAssistSettings::accessibilityShortcuts),
+          boolean("hover_click", &KeyAssistSettings::hoverClick),
+          integer("hover_click_delay", 400, 3000, &KeyAssistSettings::hoverClickDelayMs),
       };
       static const Fields<In::Cursor> cursor{
           text("theme", &In::Cursor::theme),

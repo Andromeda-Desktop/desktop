@@ -2329,6 +2329,13 @@
       "unreadable": "Couldn’t read this folder"
     }
   },
+  "hover-click": {
+    "left": "Left",
+    "right": "Right",
+    "double": "Double",
+    "drag": "Drag",
+    "pause": "Pause"
+  },
   "settings": {
     "app-picker": {
       "add": "Add App…",

@@ -573,6 +573,17 @@
   --component-dialog-auth-width: 360.0px;
   --component-dialog-auth-padding: 20.0px;
   --component-dialog-header: 40.0px;
+  --component-hover-ring-size: 48.0px;
+  --component-hover-ring-radius: 20.0px;
+  --component-hover-ring-stroke: 5.0px;
+  --component-hover-ring-track: rgba(20, 20, 24, 0.278);
+  --component-hover-panel-width: 88.0px;
+  --component-hover-panel-padding: 8.0px;
+  --component-hover-panel-radius: 20.0px;
+  --component-hover-panel-item-height: 64.0px;
+  --component-hover-panel-item-radius: 12.0px;
+  --component-hover-panel-gap: 4.0px;
+  --component-hover-panel-edge: 8.0px;
   --component-tooltip-height: 24.0px;
   --component-tooltip-radius: 8.0px;
   --component-tooltip-padding-x: 8.0px;

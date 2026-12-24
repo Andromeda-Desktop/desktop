@@ -92,6 +92,19 @@ public:
   bool peekWindow(const std::string& identifier);
   void endPeek();
   void setFrameFrozenCallback(std::function<void(std::uint32_t serial)> callback);
+  // dsk_shell_v1 version 14: hover to click. `action` is a dsk_shell_v1.hover_click_choice.
+  struct HoverClickState {
+    bool enabled = false;
+    std::uint32_t action = 0;
+    bool sticky = false;
+    bool paused = false;
+  };
+  // Runs at once when the compositor already said the feature is on.
+  void setHoverClickCallback(std::function<void()> callback);
+  [[nodiscard]] const HoverClickState& hoverClick() const noexcept { return m_hoverClick; }
+  void onHoverClickState(const HoverClickState& state);
+  void pickHoverClick(std::uint32_t choice);
+  void setHoverClickPanel(wl_surface* surface);
   struct ShelfDrag {
     std::uint32_t id = 0;
     std::string output;
@@ -214,6 +227,8 @@ private:
   std::function<void()> m_recoveredCallback;
   std::function<void(std::uint32_t serial)> m_frameFrozenCallback;
   std::function<void()> m_restartedCallback;
+  std::function<void()> m_hoverClickCallback;
+  HoverClickState m_hoverClick;
   bool m_relockPending = false;
   bool m_restartedPending = false;
   ChangeCallback m_compositorLockKeysCallback;

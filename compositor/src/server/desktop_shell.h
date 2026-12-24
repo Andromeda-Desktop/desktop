@@ -1,5 +1,6 @@
 #pragma once
 
+#include "input/hover_click.h"
 #include "input/key_assist.h"
 #include "server/action_grants.h"
 #include "server/utility_shortcut.h"
@@ -49,6 +50,7 @@ namespace andromeda {
     void setAccessibility(const KeyAssistSettings& settings, uint32_t latched, uint32_t locked);
     // A key gesture turned a feature on or off.
     void sendAccessibilityToggled(AssistFeature feature, bool enabled);
+    void setHoverClick(bool enabled, HoverChoice choice, bool sticky, bool paused);
     // Rect is in output coordinates. Shells that bound version 3 get the state on bind and on every change.
     void setTextInputState(bool enabled, uint32_t purpose, uint32_t hint, int x, int y, int width, int height);
     // Both reach only shells that bound version 3. sendRecovered does nothing unless sendRelock came before it.
@@ -100,6 +102,8 @@ namespace andromeda {
     static void handlePresentWallpaper(wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface);
     static void handlePeek(wl_client* client, wl_resource* resource, const char* identifier);
     static void handleEndPeek(wl_client* client, wl_resource* resource);
+    static void handlePickHoverClick(wl_client* client, wl_resource* resource, uint32_t choice);
+    static void handleSetHoverClickPanel(wl_client* client, wl_resource* resource, wl_resource* surface);
     static void handleResourceDestroyed(wl_resource* resource);
     struct UtilityRegistration {
       wl_resource* owner = nullptr;
@@ -115,6 +119,7 @@ namespace andromeda {
     void sendLockKeys(wl_resource* resource) const;
     void sendTextInputState(wl_resource* resource) const;
     void sendAccessibilityState(wl_resource* resource) const;
+    void sendHoverClickState(wl_resource* resource) const;
     // Fades every window out but the peeked ones and the dialogs attached to them; with none peeked, fades all back.
     void applyPeek();
 
@@ -130,6 +135,13 @@ namespace andromeda {
       uint32_t locked = 0;
       bool operator==(const AccessibilityState&) const = default;
     } m_accessibility;
+    struct HoverClickState {
+      bool enabled = false;
+      HoverChoice choice = HoverChoice::Left;
+      bool sticky = false;
+      bool paused = false;
+      bool operator==(const HoverClickState&) const = default;
+    } m_hoverClick;
     bool m_relocked = false;
     bool m_restartPending = false;
     // The shell that sent the freeze_frame not yet answered; nullptr when none waits.

@@ -6,9 +6,11 @@
 #include "core/main_loop_worker.h"
 #include "desktop-unstable-v1-protocol.h"
 #include "input/assist_keyboard.h"
+#include "input/assist_pointer.h"
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/gestures.h"
+#include "input/hover_clicker.h"
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
@@ -306,13 +308,36 @@ namespace andromeda {
 
   void Server::applyAssistConfig() {
     const KeyAssistSettings& settings = config().input.accessibility;
-    if (m_assistKeyboard == nullptr) {
-      if (!settings.filtering() && !settings.accessibilityShortcuts) {
-        return;
+    if (settings.hoverClick) {
+      if (m_hoverClicker == nullptr) {
+        m_hoverClicker = std::make_unique<HoverClicker>(*this);
       }
+      m_hoverClicker->configure(settings.hoverClickDelayMs);
+    } else if (m_hoverClicker != nullptr) {
+      m_hoverClicker->stop();
+      m_hoverClicker.reset();
+    }
+    if (m_assistKeyboard == nullptr && (settings.filtering() || settings.accessibilityShortcuts)) {
       m_assistKeyboard = std::make_unique<AssistKeyboard>(*this);
     }
-    m_assistKeyboard->configure(settings);
+    if (m_assistKeyboard != nullptr) {
+      m_assistKeyboard->configure(settings);
+    }
+    retireAssistPointer();
+  }
+
+  AssistPointer& Server::assistPointer() {
+    if (m_assistPointer == nullptr) {
+      m_assistPointer = std::make_unique<AssistPointer>(*this);
+    }
+    return *m_assistPointer;
+  }
+
+  void Server::retireAssistPointer() {
+    const KeyAssistSettings& settings = config().input.accessibility;
+    if (m_assistPointer != nullptr && !settings.mouseKeys && !settings.hoverClick) {
+      m_assistPointer->remove();
+    }
   }
 
   void Server::refreshSystemKeymapAsync() {
@@ -878,6 +903,10 @@ namespace andromeda {
     PointerDevice* watch;
     watch = wl_container_of(listener, watch, destroy);
     Server* server = watch->server;
+    // A pointer that leaves may take a held button with it.
+    if (server->m_hoverClicker != nullptr) {
+      server->m_hoverClicker->reset();
+    }
     if (server->m_inputCapture != nullptr) {
       server->m_inputCapture->forgetAbsoluteDevice(watch->device);
       if ((server->m_inputCapture->capabilities() & 2U) != 0) {

@@ -1,5 +1,3 @@
-#include "qos/controller.h"
-#include "qos/holds.h"
 #include "config/change.h"
 #include "config/config.h"
 #include "config/config_watcher.h"
@@ -10,6 +8,7 @@
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/gestures.h"
+#include "input/hover_clicker.h"
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
@@ -25,6 +24,8 @@
 #include "output/mirror.h"
 #include "output/output.h"
 #include "overview/overview.h"
+#include "qos/controller.h"
+#include "qos/holds.h"
 #include "scene/effect_registry.h"
 #include "scene/hint_rect.h"
 #include "scene/quit_confirm.h"
@@ -33,8 +34,8 @@
 #include "server/desktop_output_manager.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
-#include "server/ipc.h"
 #include "server/global_shortcut_service.h"
+#include "server/ipc.h"
 #include "server/server.h"
 #include "server/server_events_internal.h"
 #include "view/popup.h"
@@ -725,6 +726,9 @@ namespace andromeda {
     device = wl_container_of(listener, device, destroy);
     // wlr_cursor detaches the device itself when the pointer is destroyed.
     wl_list_remove(&device->destroy.link);
+    if (device->server->m_hoverClicker != nullptr) {
+      device->server->m_hoverClicker->reset();
+    }
     std::erase_if(device->server->m_virtualPointers, [device](const std::unique_ptr<VirtualPointerDevice>& ptr) {
       return ptr.get() == device;
     });
@@ -880,6 +884,9 @@ namespace andromeda {
     TouchDevice* watch;
     watch = wl_container_of(listener, watch, destroy);
     Server* server = watch->server;
+    if (server->m_hoverClicker != nullptr) {
+      server->m_hoverClicker->reset();
+    }
     wl_list_remove(&watch->destroy.link);
     std::erase_if(server->m_touchDevices, [watch](const std::unique_ptr<TouchDevice>& entry) {
       return entry.get() == watch;
@@ -1251,6 +1258,9 @@ namespace andromeda {
     watch = wl_container_of(listener, watch, destroy);
     Server* server = watch->server;
     wl_list_remove(&watch->destroy.link);
+    if (server->m_hoverClicker != nullptr) {
+      server->m_hoverClicker->reset();
+    }
     for (const auto& pad : server->m_tabletPads) {
       if (pad->tablet != watch) {
         continue;

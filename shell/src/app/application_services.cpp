@@ -55,6 +55,7 @@
 #include "dbus/appmenu/app_menu_registrar.h"
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/session_bus.h"
+#include "shell/hover_click/hover_click_panel.h"
 #include "shell/lockscreen/lock_client.h"
 #include "dbus/session_bus_poll_source.h"
 #include "dbus/system_bus.h"
@@ -1228,6 +1229,8 @@ void Application::reconcileOutputSurfaces() {
   m_windowSwitcher.onOutputChange();
   m_powerOverlay.onOutputChange();
   m_pluginLayerHost.onOutputChange();
+  if (m_hoverClickPanel)
+    m_hoverClickPanel->sync();
 }
 
 void Application::initWaylandCallbacks() {

@@ -27,9 +27,11 @@
 #include "core/process.h"
 #include "core/tracy.h"
 #include "input/assist_keyboard.h"
+#include "input/assist_pointer.h"
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/gestures.h"
+#include "input/hover_clicker.h"
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
@@ -870,6 +872,9 @@ namespace andromeda {
     const uint32_t capabilities = active ? m_inputCapture->capabilities() : m_inputCaptureCapabilities;
     m_inputCaptureCapabilities = active ? capabilities : 0;
     cancelModifierTap();
+    if (m_hoverClicker != nullptr) {
+      m_hoverClicker->hold(HoverHold::Capture, active && (capabilities & 2U) != 0);
+    }
     if (active && m_globalShortcutService != nullptr) {
       m_globalShortcutService->suspend();
     }
@@ -934,6 +939,9 @@ namespace andromeda {
       // Before the forget below, so the releases it sends are still matched to their consumed presses.
       if (self->m_assistKeyboard != nullptr) {
         self->m_assistKeyboard->reset();
+      }
+      if (self->m_hoverClicker != nullptr) {
+        self->m_hoverClicker->reset();
       }
       self->forgetConsumedKeycodes();
       if (self->m_inputCapture != nullptr) {
@@ -1652,9 +1660,11 @@ namespace andromeda {
   void Server::clearOutputs() { m_outputs.clear(); }
 
   void Server::clearKeyboards() {
+    m_hoverClicker.reset();
     m_keyboards.clear();
     // After the listeners above, so its keyboard finishes unheard.
     m_assistKeyboard.reset();
+    m_assistPointer.reset();
 #ifdef ANDROMEDA_TEST_IPC
     m_seatKeyboardForTest.reset();
 #endif

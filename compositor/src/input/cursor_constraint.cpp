@@ -1,5 +1,6 @@
 #include "config/store.h"
 #include "input/cursor.h"
+#include "input/hover_clicker.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "output/output.h"
@@ -30,6 +31,7 @@ namespace andromeda {
     warpToConstraintHint(m_activeConstraint);
     m_constraintDestroy.disconnect();
     m_activeConstraint = nullptr;
+    hoverPointerLock();
     // Cursor visibility belongs to the focused client and remains valid across
     // pointer-constraint transitions. Focus loss restores the theme cursor.
   }
@@ -48,12 +50,23 @@ namespace andromeda {
     }
 
     m_activeConstraint = constraint;
+    hoverPointerLock();
     if (constraint == nullptr) {
       return;
     }
 
     m_constraintDestroy.connect(&constraint->events.destroy, this, onConstraintDestroy);
     wlr_pointer_constraint_v1_send_activated(constraint);
+  }
+
+  bool Cursor::pointerLocked() const {
+    return m_activeConstraint != nullptr && m_activeConstraint->type == WLR_POINTER_CONSTRAINT_V1_LOCKED;
+  }
+
+  void Cursor::hoverPointerLock() {
+    if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
+      hover->hold(HoverHold::PointerLock, pointerLocked());
+    }
   }
 
   bool Cursor::constraintSurfaceActive() const {
@@ -175,6 +188,7 @@ namespace andromeda {
     double lx = m_cursor->x + ((constraint->current.cursor_hint.x - sx) / scale);
     double ly = m_cursor->y + ((constraint->current.cursor_hint.y - sy) / scale);
     wlr_cursor_warp(m_cursor, nullptr, lx, ly);
+    hoverWarped();
     forwardEffectPointer();
     // Keep wlroots' surface-local pointer state in sync with the layout
     // cursor, avoiding a synthetic jump on the next pointer rebase.

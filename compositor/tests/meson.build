@@ -58,6 +58,7 @@ unit_tests = [
   ['output-enable-overrides', ['unit/output_enable_overrides.cpp'], []],
   ['modifier-tap', ['unit/modifier_tap.cpp'], []],
   ['key-assist', ['unit/key_assist.cpp'], []],
+  ['hover-click', ['unit/hover_click.cpp'], []],
   ['key-pipeline', ['unit/key_pipeline.cpp'], []],
   ['keyboard-layout', ['unit/keyboard_layout.cpp'], []],
   [
@@ -709,7 +710,15 @@ output_power_client = executable(
 # Harness helper that drives dsk_output_manager_v1: prints mirror state and requests or clears mirrors.
 desktop_client = executable(
   'desktop-client',
-  ['harness/clients/desktop_client.cpp', desktop_client_h, desktop_server_c],
+  [
+    'harness/clients/desktop_client.cpp',
+    desktop_client_h,
+    desktop_server_c,
+    layer_shell_client_h,
+    layer_shell_client_c,
+    xdg_shell_client_h,
+    xdg_shell_client_c,
+  ],
   dependencies: [wayland_client_dep],
 )
 

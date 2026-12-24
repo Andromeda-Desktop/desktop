@@ -301,6 +301,7 @@
 
     <enum name="error">
       <entry name="invalid_key_state" value="0" summary="key state is not a wl_keyboard key_state value"/>
+      <entry name="invalid_hover_click_choice" value="1" summary="not a hover_click_choice value" since="14"/>
     </enum>
 
     <enum name="app_activity_flag" bitfield="true" since="3">
@@ -643,6 +644,47 @@
       <arg name="feature" type="uint" enum="accessibility_feature"/>
       <arg name="enabled" type="uint" summary="1 on, 0 off"/>
     </event>
+
+    <enum name="hover_click_choice" since="14">
+      <entry name="left" value="0" summary="a left click"/>
+      <entry name="right" value="1" summary="a right click"/>
+      <entry name="double" value="2" summary="two left clicks"/>
+      <entry name="drag" value="3" summary="one rest presses, the next lets go"/>
+      <entry name="pause" value="4" summary="no clicks but on the panel"/>
+    </enum>
+
+    <event name="hover_click_state" since="14">
+      <description summary="what the next rest of the pointer does">
+        Sent on bind and on every change. While enabled is 1 the shell shows
+        the panel. action is the click the next rest makes (never pause). It
+        goes back to left after one click unless sticky is 1. paused stops
+        every click outside the panel.
+      </description>
+      <arg name="enabled" type="uint" summary="1 while hover to click is on"/>
+      <arg name="action" type="uint" enum="hover_click_choice"/>
+      <arg name="sticky" type="uint" summary="1 when the action was chosen twice"/>
+      <arg name="paused" type="uint" summary="1 while paused"/>
+    </event>
+
+    <request name="pick_hover_click" since="14">
+      <description summary="choose on the hover to click panel">
+        left, right, double or drag choose the click and end a pause. The same
+        action other than left chosen again makes it stay. pause starts or ends
+        the pause. A running drag is let go. Ignored while hover to click is
+        off.
+      </description>
+      <arg name="choice" type="uint" enum="hover_click_choice"/>
+    </request>
+
+    <request name="set_hover_click_panel" since="14">
+      <description summary="name the hover to click panel">
+        A rest on this surface is a left click whatever is chosen, also while
+        paused, and uses up no choice. When the surface unmaps or is destroyed,
+        or with a null surface, the action is left again, not sticky and not
+        paused, and a running drag is let go.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface" allow-null="true"/>
+    </request>
   </interface>
 
   <interface name="dsk_global_shortcuts_session_v1" version="1">

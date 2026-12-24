@@ -2,6 +2,7 @@
 #include "input/cursor.h"
 #include "input/cursor_internal.h"
 
+#include "input/hover_clicker.h"
 #include "input/input_capture.h"
 #include "input/seat.h"
 // clang-format off
@@ -55,6 +56,7 @@ namespace andromeda {
       }
       wlr_cursor_warp_absolute(m_cursor, &event->tablet->base, state->x, state->y);
     }
+    hoverMoved();
     processTabletMotion(event->time_msec, oldX, oldY, state, event->tablet);
     if (state->emulating) {
       return;
@@ -96,6 +98,7 @@ namespace andromeda {
       const double oldY = m_cursor->y;
       m_server->remapTablets();
       wlr_cursor_warp_absolute(m_cursor, &event->tablet->base, event->x, event->y);
+      hoverMoved();
       processTabletMotion(event->time_msec, oldX, oldY, state, event->tablet);
       return;
     }
@@ -138,6 +141,9 @@ namespace andromeda {
     }
     TabletToolState* state = toolState(event->tool);
     const bool down = event->state == WLR_TABLET_TOOL_TIP_DOWN;
+    if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
+      hover->button(event->tool, BTN_TOUCH, down);
+    }
     if (state->emulating) {
       if (!down && !state->tipDown) {
         // The tip went down natively; the switch to emulation already ended that stroke.
@@ -189,6 +195,9 @@ namespace andromeda {
     }
     TabletToolState* state = toolState(event->tool);
     const bool pressed = event->state == WLR_BUTTON_PRESSED;
+    if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
+      hover->button(event->tool, event->button, pressed);
+    }
     if (!state->emulating) {
       wlr_tablet_v2_tablet_tool_notify_button(
           state->v2, event->button,

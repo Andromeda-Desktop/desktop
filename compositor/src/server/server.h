@@ -171,6 +171,8 @@ namespace andromeda {
   enum class KeybindSource : uint8_t { Input, Program, SeatPress };
 
   class AssistKeyboard;
+  class AssistPointer;
+  class HoverClicker;
   class Cursor;
   class EisInput;
   class InputCapture;
@@ -256,6 +258,9 @@ namespace andromeda {
     [[nodiscard]] InputCapture* inputCapture() const { return m_inputCapture.get(); }
     // Null while no accessibility setting needs to see keys.
     [[nodiscard]] AssistKeyboard* assistKeyboard() const { return m_assistKeyboard.get(); }
+    // Null while hover to click is off.
+    [[nodiscard]] HoverClicker* hoverClicker() const { return m_hoverClicker.get(); }
+    [[nodiscard]] AssistPointer& assistPointer();
     [[nodiscard]] bool physicalInputDevice(const wlr_input_device* device) const;
     [[nodiscard]] bool keyboardKeyConsumed(wlr_keyboard* keyboard, uint32_t keycode) const;
     [[nodiscard]] wlr_backend* backend() const { return m_backend; }
@@ -763,7 +768,10 @@ namespace andromeda {
     void invalidateUtilityShortcut();
     [[nodiscard]] Workspace* utilityShortcutTarget(View& view) const;
     void presentUtility(View& view, Workspace& target);
+    // Takes the assist pointer off the seat once neither mouse keys nor hover to click is on.
+    void retireAssistPointer();
     friend class AssistKeyboard;
+    friend class AssistPointer;
     friend class EisInput;
     void requestInputEmulation(uint64_t id, std::string_view name);
     void cancelInputEmulation(uint64_t id);
@@ -1581,6 +1589,8 @@ namespace andromeda {
     std::vector<std::unique_ptr<PointerDevice>> m_pointers;
     std::vector<std::unique_ptr<Keyboard>> m_keyboards;
     std::unique_ptr<AssistKeyboard> m_assistKeyboard; // destroyed by clearKeyboards()
+    std::unique_ptr<AssistPointer> m_assistPointer;   // destroyed by clearKeyboards()
+    std::unique_ptr<HoverClicker> m_hoverClicker;     // destroyed by clearKeyboards()
     ManualShortcutsInhibit m_manualShortcutsInhibit;
     ViewRegistry m_registry;
     std::vector<std::unique_ptr<LayerSurface>> m_layerSurfaces;

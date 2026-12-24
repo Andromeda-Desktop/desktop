@@ -236,6 +236,8 @@ namespace andromeda {
         Spec{"input.accessibility.mouse_keys", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.mouseKeys); }},
         Spec{"input.accessibility.mouse_keys_speed", Kind::Real, 0.1, 1.0, {}, [](const Config& c) { return text(c.input.accessibility.mouseKeysSpeed); }},
         Spec{"input.accessibility.accessibility_shortcuts", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.accessibilityShortcuts); }},
+        Spec{"input.accessibility.hover_click", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.hoverClick); }},
+        Spec{"input.accessibility.hover_click_delay", Kind::Int, 400, 3000, {}, [](const Config& c) { return text(c.input.accessibility.hoverClickDelayMs); }},
         Spec{
             "input.snap_layouts_hover", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.snapLayoutsHover); }
         },

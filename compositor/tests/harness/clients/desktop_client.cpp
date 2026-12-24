@@ -15,24 +15,35 @@
 //                                            print "applied GEN"; hold the connection until stdin closes
 //   desktop-client layer-hold LAYER KEY VALUE  set KEY in LAYER, print "ready", then hold the connection until killed
 //                                            (DESKTOP_CLIENT_SETTINGS_VERSION=1 binds the v1 protocol;
-//                                            DESKTOP_CLIENT_LAYER_REPEAT=1 sends the request again after a stdin line and prints "repeated")
+//                                            DESKTOP_CLIENT_LAYER_REPEAT=1 sends the request again after a stdin line
+//                                            and prints "repeated")
 //   desktop-client keybinds-state            print "CHORD=ACTION" per effective keybind, " customized" as above
 //   desktop-client keybind-set CHORD ACTION  exit 1 and print the reason if the compositor rejects it
 //   desktop-client shell-events              bind dsk_shell_v1 as the shell does and print "ready", then
-//                                            "action COMMAND", "bell APP_ID", "text-input-state enabled=E purpose=P hint=H
-//                                            rect=X,Y,W,H", "relock", "recovered" and "restarted" per event until killed. Stdin lines
-//                                            send requests: "insert TEXT" (a backslash and n sends a newline), "key KEYSYM STATE" (decimal), "activity PID
-//                                            FLAGS", and "mark LABEL" prints "mark LABEL" after the compositor handled
-//                                            every earlier request. DESKTOP_CLIENT_SHELL_VERSION=2 binds version 2.
-//                                            With version 7: "freeze SERIAL" (prints "frozen SERIAL"), "thaw SERIAL".
-//                                            With version 13: "peek WINDOW_ID" and "end-peek".
-//                                            Version 14 prints "accessibility features=F latched=L locked=K" and
-//                                            "accessibility-toggled feature=F enabled=E".
-//                                            With version 6: "sleep-ready". With version 5: "shortcuts-open APP", "shortcut-add ID DESCRIPTION TRIGGER"
-//                                            ("-" for no trigger), "shortcuts-bind" and "shortcuts-close" drive one global
-//                                            shortcuts session, which prints "shortcut ID TRIGGER CONFLICT", "shortcuts-done",
-//                                            "shortcuts-cancelled", "shortcuts-revoked", "activated ID" and "deactivated ID".
+//                                            "action COMMAND", "bell APP_ID", "text-input-state enabled=E purpose=P
+//                                            hint=H rect=X,Y,W,H", "relock", "recovered" and "restarted" per event
+//                                            until killed. Stdin lines send requests: "insert TEXT" (a backslash and n
+//                                            sends a newline), "key KEYSYM STATE" (decimal), "activity PID FLAGS", and
+//                                            "mark LABEL" prints "mark LABEL" after the compositor handled every
+//                                            earlier request. DESKTOP_CLIENT_SHELL_VERSION=2 binds version 2. With
+//                                            version 7: "freeze SERIAL" (prints "frozen SERIAL"), "thaw SERIAL". With
+//                                            version 13: "peek WINDOW_ID" and "end-peek". Version 14 prints
+//                                            "accessibility features=F latched=L locked=K", "accessibility-toggled
+//                                            feature=F enabled=E" and "hover-click enabled=E action=A sticky=S
+//                                            paused=P". "hover-pick CHOICE" picks on the panel; "hover-panel" maps a
+//                                            40x200 overlay at the middle of the right edge as that panel (prints
+//                                            "hover-panel"), "hover-panel-close" destroys it. With version 6:
+//                                            "sleep-ready". With version 5: "shortcuts-open APP", "shortcut-add ID
+//                                            DESCRIPTION TRIGGER"
+//                                            ("-" for no trigger), "shortcuts-bind" and "shortcuts-close" drive one
+//                                            global shortcuts session, which prints "shortcut ID TRIGGER CONFLICT",
+//                                            "shortcuts-done", "shortcuts-cancelled", "shortcuts-revoked", "activated
+//                                            ID" and "deactivated ID".
 #include "desktop-unstable-v1-client-protocol.h"
+
+#define namespace namespace_
+#include "wlr-layer-shell-unstable-v1-client-protocol.h"
+#undef namespace
 
 #include <algorithm>
 #include <cstdint>
@@ -45,6 +56,7 @@
 #include <print>
 #include <string>
 #include <string_view>
+#include <sys/mman.h>
 #include <unistd.h>
 #include <utility>
 #include <wayland-client.h>
@@ -55,6 +67,10 @@ namespace {
     dsk_output_manager_v1* manager = nullptr;
     dsk_settings_manager_v1* input = nullptr;
     dsk_shell_v1* shell = nullptr;
+    wl_compositor* compositor = nullptr;
+    wl_shm* shm = nullptr;
+    zwlr_layer_shell_v1* layerShell = nullptr;
+    wl_seat* seat = nullptr;
     bool inputDone = false;
     bool printDone = false;
     std::optional<uint32_t> applied;
@@ -200,6 +216,94 @@ namespace {
     std::fflush(stdout);
   }
 
+  void
+  onShellHoverClickState(void*, dsk_shell_v1*, uint32_t enabled, uint32_t action, uint32_t sticky, uint32_t paused) {
+    std::println("hover-click enabled={} action={} sticky={} paused={}", enabled, action, sticky, paused);
+    std::fflush(stdout);
+  }
+
+  constexpr int kPanelWidth = 40;
+  constexpr int kPanelHeight = 200;
+
+  struct HoverPanel {
+    wl_surface* surface = nullptr;
+    zwlr_layer_surface_v1* layer = nullptr;
+    wl_buffer* buffer = nullptr;
+  };
+
+  void onPanelConfigure(void* data, zwlr_layer_surface_v1* layer, uint32_t serial, uint32_t, uint32_t) {
+    auto* panel = static_cast<HoverPanel*>(data);
+    zwlr_layer_surface_v1_ack_configure(layer, serial);
+    wl_surface_attach(panel->surface, panel->buffer, 0, 0);
+    wl_surface_commit(panel->surface);
+  }
+  void onPanelClosed(void*, zwlr_layer_surface_v1*) {}
+  const zwlr_layer_surface_v1_listener kPanelListener = {.configure = onPanelConfigure, .closed = onPanelClosed};
+
+  void onPanelEnter(void*, wl_pointer*, uint32_t, wl_surface*, wl_fixed_t, wl_fixed_t) {}
+  void onPanelLeave(void*, wl_pointer*, uint32_t, wl_surface*) {}
+  void onPanelMotion(void*, wl_pointer*, uint32_t, wl_fixed_t, wl_fixed_t) {}
+  void onPanelButton(void*, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
+    std::println("panel-button code={} state={}", button, state);
+    std::fflush(stdout);
+  }
+  void onPanelAxis(void*, wl_pointer*, uint32_t, uint32_t, wl_fixed_t) {}
+  // Bound at seat version 1, which sends none of the later events.
+  constexpr wl_pointer_listener kPanelPointer = {
+      .enter = onPanelEnter,
+      .leave = onPanelLeave,
+      .motion = onPanelMotion,
+      .button = onPanelButton,
+      .axis = onPanelAxis,
+      .frame = nullptr,
+      .axis_source = nullptr,
+      .axis_stop = nullptr,
+      .axis_discrete = nullptr,
+      .axis_value120 = nullptr,
+      .axis_relative_direction = nullptr,
+#ifdef WL_POINTER_WARP_SINCE_VERSION
+      .warp = nullptr,
+#endif
+  };
+
+  bool openPanel(wl_display* display, const State& state, HoverPanel& panel) {
+    if (state.compositor == nullptr || state.shm == nullptr || state.layerShell == nullptr || state.seat == nullptr) {
+      return false;
+    }
+    constexpr int size = kPanelWidth * 4 * kPanelHeight;
+    const int fd = memfd_create("hover-panel", MFD_CLOEXEC);
+    if (fd < 0 || ftruncate(fd, size) != 0) {
+      return false;
+    }
+    wl_shm_pool* pool = wl_shm_create_pool(state.shm, fd, size);
+    panel.buffer =
+        wl_shm_pool_create_buffer(pool, 0, kPanelWidth, kPanelHeight, kPanelWidth * 4, WL_SHM_FORMAT_ARGB8888);
+    wl_shm_pool_destroy(pool);
+    close(fd);
+    wl_pointer_add_listener(wl_seat_get_pointer(state.seat), &kPanelPointer, nullptr);
+    panel.surface = wl_compositor_create_surface(state.compositor);
+    panel.layer = zwlr_layer_shell_v1_get_layer_surface(
+        state.layerShell, panel.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "hover-panel"
+    );
+    zwlr_layer_surface_v1_add_listener(panel.layer, &kPanelListener, &panel);
+    zwlr_layer_surface_v1_set_size(panel.layer, kPanelWidth, kPanelHeight);
+    zwlr_layer_surface_v1_set_anchor(panel.layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
+    zwlr_layer_surface_v1_set_exclusive_zone(panel.layer, -1);
+    wl_surface_commit(panel.surface);
+    wl_display_roundtrip(display);
+    dsk_shell_v1_set_hover_click_panel(state.shell, panel.surface);
+    wl_display_roundtrip(display);
+    return true;
+  }
+
+  void closePanel(wl_display* display, HoverPanel& panel) {
+    zwlr_layer_surface_v1_destroy(panel.layer);
+    wl_surface_destroy(panel.surface);
+    wl_buffer_destroy(panel.buffer);
+    panel = {};
+    wl_display_roundtrip(display);
+  }
+
   const dsk_shell_v1_listener kShell = {
       .action = onShellAction,
       .lock_keys = onShellLockKeys,
@@ -209,9 +313,8 @@ namespace {
       .recovered = onShellRecovered,
       .restarted = onShellRestarted,
       .frame_frozen = onShellFrameFrozen,
-      .user_action = [](void* data, dsk_shell_v1* shell, const char* command, uint32_t) {
-        onShellAction(data, shell, command);
-      },
+      .user_action = [](void* data, dsk_shell_v1* shell, const char* command,
+                        uint32_t) { onShellAction(data, shell, command); },
       .drag_location = nullptr,
       .drag_ended = nullptr,
       .settings_shortcut = nullptr,
@@ -219,6 +322,7 @@ namespace {
       .wallpaper_shortcut = nullptr,
       .accessibility_state = onShellAccessibilityState,
       .accessibility_toggled = onShellAccessibilityToggled,
+      .hover_click_state = onShellHoverClickState,
   };
 
   uint32_t gSettingsVersion = 2;
@@ -247,6 +351,16 @@ namespace {
           registry, name, &dsk_shell_v1_interface, std::min(version, wanted != nullptr ? static_cast<uint32_t>(std::atoi(wanted)) : 4U)
       ));
       dsk_shell_v1_add_listener(state->shell, &kShell, state);
+    } else if (std::strcmp(interface, wl_compositor_interface.name) == 0) {
+      static_cast<State*>(data)->compositor =
+          static_cast<wl_compositor*>(wl_registry_bind(registry, name, &wl_compositor_interface, 4));
+    } else if (std::strcmp(interface, wl_seat_interface.name) == 0) {
+      static_cast<State*>(data)->seat = static_cast<wl_seat*>(wl_registry_bind(registry, name, &wl_seat_interface, 1));
+    } else if (std::strcmp(interface, wl_shm_interface.name) == 0) {
+      static_cast<State*>(data)->shm = static_cast<wl_shm*>(wl_registry_bind(registry, name, &wl_shm_interface, 1));
+    } else if (std::strcmp(interface, zwlr_layer_shell_v1_interface.name) == 0) {
+      static_cast<State*>(data)->layerShell =
+          static_cast<zwlr_layer_shell_v1*>(wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface, 1));
     }
   }
   void globalRemove(void*, wl_registry*, uint32_t) {}
@@ -314,6 +428,7 @@ int main(int argc, char** argv) {
     bool stdinOpen = true;
     std::string pending;
     dsk_global_shortcuts_session_v1* shortcuts = nullptr;
+    HoverPanel panel;
     while (wl_display_flush(display) >= 0) {
       while (wl_display_prepare_read(display) != 0) {
         wl_display_dispatch_pending(display);
@@ -373,6 +488,17 @@ int main(int argc, char** argv) {
           dsk_shell_v1_freeze_frame(state.shell, static_cast<uint32_t>(std::stoul(std::string(text.substr(7)))));
         } else if (text.starts_with("thaw ")) {
           dsk_shell_v1_thaw_frame(state.shell, static_cast<uint32_t>(std::stoul(std::string(text.substr(5)))));
+        } else if (text.starts_with("hover-pick ")) {
+          dsk_shell_v1_pick_hover_click(state.shell, static_cast<uint32_t>(std::stoul(std::string(text.substr(11)))));
+        } else if (text == "hover-panel" && panel.surface == nullptr) {
+          if (!openPanel(display, state, panel)) {
+            std::println(stderr, "desktop-client: cannot map the hover panel");
+            return 1;
+          }
+          std::println("hover-panel");
+          std::fflush(stdout);
+        } else if (text == "hover-panel-close" && panel.surface != nullptr) {
+          closePanel(display, panel);
         } else if (text == "sleep-ready") {
           dsk_shell_v1_sleep_ready(state.shell);
         } else if (text.starts_with("peek ")) {

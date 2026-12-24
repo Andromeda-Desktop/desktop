@@ -19,6 +19,8 @@ namespace andromeda {
     bool mouseKeys = false;
     double mouseKeysSpeed = 0.5;
     bool accessibilityShortcuts = true;
+    bool hoverClick = false;
+    int hoverClickDelayMs = 1000;
 
     [[nodiscard]] bool filtering() const { return stickyKeys || slowKeys || bounceKeys || mouseKeys; }
     bool operator==(const KeyAssistSettings&) const = default;
@@ -78,6 +80,8 @@ namespace andromeda {
     [[nodiscard]] uint32_t locked() const;
     // No key or button is down on the filter's side and nothing is latched or locked.
     [[nodiscard]] bool idle() const;
+    // A mouse key moves the pointer or holds its button.
+    [[nodiscard]] bool pointing() const { return moving() || m_grip != Grip::Free; }
     // When to call expired() next.
     [[nodiscard]] std::optional<uint64_t> nextWake() const;
 

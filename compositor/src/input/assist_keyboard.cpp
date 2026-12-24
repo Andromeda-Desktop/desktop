@@ -1,5 +1,8 @@
 #include "input/assist_keyboard.h"
 
+#include "input/assist_pointer.h"
+#include "input/event_time.h"
+#include "input/hover_clicker.h"
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/seat.h"
@@ -10,33 +13,24 @@
 #include "wlr.h"
 
 #include <algorithm>
-#include <chrono>
 #include <linux/input-event-codes.h>
 #include <utility>
 
 extern "C" {
 #include <wlr/interfaces/wlr_keyboard.h>
-#include <wlr/interfaces/wlr_pointer.h>
 }
 
 namespace andromeda {
 
   namespace {
     constexpr wlr_keyboard_impl kKeyboardImpl{.name = "andromeda-accessibility", .led_update = nullptr};
-    constexpr wlr_pointer_impl kPointerImpl{.name = "andromeda-accessibility"};
     // An event older than this carries no usable time.
     constexpr uint32_t kMaxEventAgeMs = 10000;
 
-    uint64_t now() {
-      return static_cast<uint64_t>(
-          std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
-              .count()
-      );
-    }
-
-    // The event's 32-bit monotonic time on the clock of now(): a stalled loop keeps how long a key was held.
+    // The event's 32-bit monotonic time on the clock of monotonicNowMsec(): a stalled loop keeps how long a key was
+    // held.
     uint64_t eventTime(uint32_t timeMsec) {
-      const uint64_t current = now();
+      const uint64_t current = monotonicNowMsec();
       const uint32_t age = static_cast<uint32_t>(current) - timeMsec;
       return age <= kMaxEventAgeMs ? current - age : current;
     }
@@ -71,11 +65,6 @@ namespace andromeda {
   void AssistKeyboard::KeyboardDeleter::operator()(wlr_keyboard* keyboard) const {
     wlr_keyboard_finish(keyboard);
     delete keyboard;
-  }
-
-  void AssistKeyboard::PointerDeleter::operator()(wlr_pointer* pointer) const {
-    wlr_pointer_finish(pointer);
-    delete pointer;
   }
 
   bool AssistKeyboard::owns(const wlr_keyboard* keyboard) {
@@ -138,10 +127,10 @@ namespace andromeda {
     return taken;
   }
 
-  void AssistKeyboard::pointerButton(const wlr_pointer* pointer, uint32_t button, bool pressed) {
+  void AssistKeyboard::pointerButton(uint32_t button, bool pressed) {
     // The filter already counts the buttons it presses itself.
-    if (pointer != m_pointer.get()) {
-      run(m_assist.button(button, pressed, now()));
+    if (!m_clicking) {
+      run(m_assist.button(button, pressed, monotonicNowMsec()));
     }
   }
 
@@ -158,7 +147,7 @@ namespace andromeda {
   int AssistKeyboard::onTimer(void* data) {
     auto* self = static_cast<AssistKeyboard*>(data);
     self->m_wake.reset();
-    self->run(self->m_assist.expired(now()));
+    self->run(self->m_assist.expired(monotonicNowMsec()));
     return 0;
   }
 
@@ -188,6 +177,9 @@ namespace andromeda {
     }
     arm();
     retire();
+    if (HoverClicker* hover = m_server.hoverClicker(); hover != nullptr) {
+      hover->hold(HoverHold::MouseKey, m_assist.pointing());
+    }
   }
 
   void AssistKeyboard::perform(const KeyAssistAction& action) {
@@ -210,20 +202,9 @@ namespace andromeda {
     case KeyAssistAction::Kind::Release:
       sendKey(action.code, false);
       break;
-    case KeyAssistAction::Kind::Motion: {
-      wlr_pointer& device = pointer();
-      wlr_pointer_motion_event motion{
-          .pointer = &device,
-          .time_msec = static_cast<uint32_t>(now()),
-          .delta_x = action.dx,
-          .delta_y = action.dy,
-          .unaccel_dx = action.dx,
-          .unaccel_dy = action.dy,
-      };
-      wl_signal_emit_mutable(&device.events.motion, &motion);
-      wl_signal_emit_mutable(&device.events.frame, nullptr);
+    case KeyAssistAction::Kind::Motion:
+      m_server.assistPointer().move(action.dx, action.dy);
       break;
-    }
     case KeyAssistAction::Kind::ButtonDown:
       sendButton(action.code, true);
       break;
@@ -244,7 +225,7 @@ namespace andromeda {
       return;
     }
     wlr_keyboard_key_event event{
-        .time_msec = static_cast<uint32_t>(now()),
+        .time_msec = monotonicMsec(),
         .keycode = code,
         .update_state = true,
         .state = pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED,
@@ -276,27 +257,11 @@ namespace andromeda {
     m_server.updateSeatCapabilities();
   }
 
-  wlr_pointer& AssistKeyboard::pointer() {
-    if (m_pointer == nullptr) {
-      auto* device = new wlr_pointer{};
-      wlr_pointer_init(device, &kPointerImpl, "Andromeda mouse keys");
-      m_pointer.reset(device);
-      m_server.addPointer(&device->base);
-      m_server.updateSeatCapabilities();
-    }
-    return *m_pointer;
-  }
-
   void AssistKeyboard::sendButton(uint32_t button, bool pressed) {
-    wlr_pointer& device = pointer();
-    wlr_pointer_button_event event{
-        .pointer = &device,
-        .time_msec = static_cast<uint32_t>(now()),
-        .button = button,
-        .state = pressed ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED,
-    };
-    wlr_pointer_notify_button(&device, &event);
-    wl_signal_emit_mutable(&device.events.frame, nullptr);
+    const bool clicking = m_clicking;
+    m_clicking = true;
+    m_server.assistPointer().button(button, pressed);
+    m_clicking = clicking;
   }
 
   bool AssistKeyboard::shortcutsBlocked() const {
@@ -342,7 +307,7 @@ namespace andromeda {
     if (m_timer == nullptr) {
       return;
     }
-    const uint64_t current = now();
+    const uint64_t current = monotonicNowMsec();
     // A delay of zero disarms the source.
     wl_event_source_timer_update(
         m_timer, wake.has_value() ? static_cast<int>(*wake > current ? *wake - current : 1) : 0
@@ -350,10 +315,6 @@ namespace andromeda {
   }
 
   void AssistKeyboard::retire() {
-    if (!m_assist.settings().mouseKeys && m_pointer != nullptr) {
-      m_pointer.reset();
-      m_server.updateSeatCapabilities();
-    }
     if (m_keyboard != nullptr && !m_assist.settings().filtering() && m_assist.idle()) {
       m_keyboard.reset();
     }

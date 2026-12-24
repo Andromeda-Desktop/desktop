@@ -3,6 +3,7 @@
 #include "input/cursor_internal.h"
 
 #include "core/log.h"
+#include "input/hover_clicker.h"
 #include "input/input_capture.h"
 #include "input/seat.h"
 #include "overview/overview.h"
@@ -49,6 +50,9 @@ namespace andromeda {
     m_server->notifyInputActivity();
     m_server->cancelModifierTap();
     m_server->remapTouches();
+    if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
+      hover->touch(event->touch_id, true);
+    }
 
     double lx = 0;
     double ly = 0;
@@ -125,6 +129,9 @@ namespace andromeda {
   void Cursor::handleTouchUp(void* data) {
     auto* event = static_cast<wlr_touch_up_event*>(data);
     m_server->notifyIdleActivity();
+    if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
+      hover->touch(event->touch_id, false);
+    }
     touchUp(event->time_msec, event->touch_id);
   }
 
@@ -214,6 +221,9 @@ namespace andromeda {
   void Cursor::handleTouchCancel(void* data) {
     auto* event = static_cast<wlr_touch_cancel_event*>(data);
     m_server->notifyIdleActivity();
+    if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
+      hover->touch(event->touch_id, false);
+    }
     if (m_overviewTouch && m_overviewTouch->touchId == event->touch_id) {
       m_overviewTouch.reset();
       if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {

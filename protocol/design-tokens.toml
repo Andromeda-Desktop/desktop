@@ -861,6 +861,21 @@ auth_width = 360.0  # polkit dialog (concept C .o-dialog)
 auth_padding = 20.0
 header = 40.0
 
+[component.hover_ring]  # hover to click: the ring around the pointer fills while it rests
+size = 48.0
+radius = 20.0
+stroke = 5.0
+track = "#14141847"
+
+[component.hover_panel]  # hover to click: the choice of the next click, at the right screen edge
+width = 88.0
+padding = 8.0
+radius = 20.0
+item_height = 64.0
+item_radius = 12.0
+gap = 4.0
+edge = 8.0 # from the screen edge
+
 [component.tooltip]  # 9.11
 height = 24.0
 radius = 8.0

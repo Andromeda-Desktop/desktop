@@ -31,7 +31,7 @@ namespace {
   constexpr std::uint32_t kExtSessionLockManagerVersion = 1;
   constexpr std::uint32_t kVirtualKeyboardManagerVersion = 1;
   constexpr std::uint32_t kGammaControlManagerVersion = 1;
-  constexpr std::uint32_t kDesktopShellVersion = 13;
+  constexpr std::uint32_t kDesktopShellVersion = 14;
   constexpr std::uint32_t kScreencopyManagerVersion = 3;
   constexpr std::uint32_t kImageCopyCaptureManagerVersion = 1;
   constexpr std::uint32_t kOutputImageCaptureSourceManagerVersion = 1;
@@ -109,9 +109,15 @@ namespace {
       .wallpaper_shortcut = [](void* data, dsk_shell_v1*, uint32_t serial) {
         static_cast<ShellWaylandConnection*>(data)->onWallpaperShortcut(serial);
       },
-      // Version 14 events: the shell binds 13, so the compositor sends neither.
-      .accessibility_state = nullptr,
-      .accessibility_toggled = nullptr,
+      // Nothing in the shell reads the keyboard help yet.
+      .accessibility_state = [](void*, dsk_shell_v1*, uint32_t, uint32_t, uint32_t) {},
+      .accessibility_toggled = [](void*, dsk_shell_v1*, uint32_t, uint32_t) {},
+      .hover_click_state =
+          [](void* data, dsk_shell_v1*, uint32_t enabled, uint32_t action, uint32_t sticky, uint32_t paused) {
+            static_cast<ShellWaylandConnection*>(data)->onHoverClickState(
+                {.enabled = enabled != 0, .action = action, .sticky = sticky != 0, .paused = paused != 0}
+            );
+          },
   };
 
   template <typename T> T* bindAs(wl_registry* registry, std::uint32_t name, const wl_interface& iface, std::uint32_t version) {
@@ -395,6 +401,34 @@ bool ShellWaylandConnection::peekWindow(const std::string& identifier) {
 void ShellWaylandConnection::endPeek() {
   if (m_desktopShell != nullptr && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_END_PEEK_SINCE_VERSION) {
     dsk_shell_v1_end_peek(m_desktopShell);
+  }
+}
+
+void ShellWaylandConnection::setHoverClickCallback(std::function<void()> callback) {
+  m_hoverClickCallback = std::move(callback);
+  if (m_hoverClickCallback && m_hoverClick.enabled) {
+    m_hoverClickCallback();
+  }
+}
+
+void ShellWaylandConnection::onHoverClickState(const HoverClickState& state) {
+  m_hoverClick = state;
+  if (m_hoverClickCallback) {
+    m_hoverClickCallback();
+  }
+}
+
+void ShellWaylandConnection::pickHoverClick(std::uint32_t choice) {
+  if (m_desktopShell != nullptr
+      && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_PICK_HOVER_CLICK_SINCE_VERSION) {
+    dsk_shell_v1_pick_hover_click(m_desktopShell, choice);
+  }
+}
+
+void ShellWaylandConnection::setHoverClickPanel(wl_surface* surface) {
+  if (m_desktopShell != nullptr
+      && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_SET_HOVER_CLICK_PANEL_SINCE_VERSION) {
+    dsk_shell_v1_set_hover_click_panel(m_desktopShell, surface);
   }
 }
 

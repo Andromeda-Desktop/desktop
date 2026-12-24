@@ -1,0 +1,38 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+
+struct wlr_pointer;
+
+namespace andromeda {
+
+  class Server;
+
+  // The compositor's own pointer, which mouse keys and hover to click both use; the cursor treats it as hardware.
+  class AssistPointer {
+  public:
+    explicit AssistPointer(Server& server);
+    ~AssistPointer();
+
+    AssistPointer(const AssistPointer&) = delete;
+    AssistPointer& operator=(const AssistPointer&) = delete;
+
+    void move(double dx, double dy);
+    void button(uint32_t button, bool pressed);
+    // The device is made at the first move or button and leaves the seat here. Not from its own events: wlroots
+    // cannot finish a pointer that is emitting.
+    void remove();
+
+  private:
+    struct Deleter {
+      void operator()(wlr_pointer* pointer) const;
+    };
+
+    wlr_pointer& device();
+
+    Server& m_server;
+    std::unique_ptr<wlr_pointer, Deleter> m_pointer;
+  };
+
+} // namespace andromeda
