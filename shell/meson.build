@@ -1776,6 +1776,16 @@ if build_tests
       args: ['--', secret_collection_probe_integration_exe.full_path()],
       depends: secret_collection_probe_integration_exe,
     )
+    desktop_file_ops_exe = executable('desktop_file_ops_test',
+      sources: files('tests/desktop_file_ops_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('desktop_file_ops', dbus_run_session,
+      args: ['--', desktop_file_ops_exe.full_path()],
+      depends: desktop_file_ops_exe,
+      timeout: 60,
+    )
     dock_launch_bus_exe = executable('dock_launch_bus_test',
       sources: files('tests/dock_launch_bus_test.cpp'),
       dependencies: noctalia_core_dep,
