@@ -24,7 +24,7 @@ BEFORE_NOCTALIA='
   sleep 0.5
   grim "$OUT/andromeda-available-dark.png"
   # Position on the 1280x720 headless output (the screenshot shows it).
-  "$POINTER" 1280 720 move 993 366 click 272 > /dev/null   # Update Andromeda
+  "$POINTER" 1280 720 move 1112 393 click 272 > /dev/null   # Update Andromeda
   wait_calls "^UpgradeAndromeda" 1
   sleep 1
   grim "$OUT/andromeda-needs-system-dark.png"
