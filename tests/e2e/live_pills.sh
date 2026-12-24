@@ -90,7 +90,7 @@ with_noctalia '
 
   # A press on the pill ahead starts the Focus it offers, and the pill counts it down.
   "'"$POINTER"'" 1280 720 move 800 24 pause 200 click 272 > /dev/null
-  poll_for 5 pills_are "Photos||,Work|25 min|player-stop" || fail "the press started no Focus: $(pills)"
+  poll_for 5 pills_are "Photos||,Focus|25 min|player-stop" || fail "the press started no Focus: $(pills)"
   "$NOCTALIA" msg focus-status | grep -q "\"id\":\"work\"" || fail "the Focus is not on"
 
   # Do Not Disturb is on: the pill says so, and a press shows its page instead of swapping it for another Focus.
