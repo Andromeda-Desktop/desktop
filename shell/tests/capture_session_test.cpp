@@ -226,8 +226,7 @@ namespace {
       {"RecordStop", {"-", "-", "-", "-", "-", "Recording|StopRecording"}},
       {"ScreenRemoved",
        {"-", "Idle|ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-", "-"}},
-      {"ScreenLocked",
-       {"-", "Idle|ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-", "-"}},
+      {"ScreenLocked", {"-", "Idle|ReleaseStill", "Idle|CloseOverlay,ReleaseStill", "-", "-", "-"}},
       {"StillReady",
        {"Idle|ReleaseStill", "Selecting|ShowOverlay", "-", "-", "Delivering|ReleaseStill", "Recording|ReleaseStill"}},
       {"StillFailed",
@@ -667,13 +666,14 @@ namespace {
     void feed(const Event& event, bool mustBeIgnored) {
       const State before = m_state;
       const std::string what = std::string(name(before.phase)) + " x " + name(event);
-      if (const auto* cancel = std::get_if<Cancelled>(&event)) {
-        const bool picking =
-            std::holds_alternative<Stilling>(before.phase) || std::holds_alternative<Selecting>(before.phase);
-        if (picking && stillHolder(before.phase) == cancel->session) {
-          m_sessions[cancel->session].cancelled = true;
-          ++m_coverage.cancelled;
-        }
+      // A locked screen ends the unpicked session as its user cancelling it would.
+      const auto* cancel = std::get_if<Cancelled>(&event);
+      const bool locked = std::holds_alternative<ScreenLocked>(event);
+      const bool picking =
+          std::holds_alternative<Stilling>(before.phase) || std::holds_alternative<Selecting>(before.phase);
+      if (picking && (locked || (cancel != nullptr && stillHolder(before.phase) == cancel->session))) {
+        m_sessions[*stillHolder(before.phase)].cancelled = true;
+        ++m_coverage.cancelled;
       }
       if (std::holds_alternative<Print>(event) && std::holds_alternative<Recording>(before.phase)) {
         ++m_coverage.printOverRecording;
@@ -864,7 +864,6 @@ namespace {
       switch (*s.failure) {
       case Failure::Capture:
       case Failure::ScreenRemoved:
-      case Failure::ScreenLocked:
         check(!s.encoded && !m_offers.contains(id), "a capture failure after a picture" + which);
         break;
       case Failure::Encode:
@@ -915,7 +914,7 @@ namespace {
     g_where = "model coverage";
     check(coverage.phases.size() == kPhases, "a state was never reached");
     check(coverage.effects.size() == std::variant_size_v<Effect>, "an effect never happened");
-    check(coverage.failures.size() == 8, "a failure message never happened");
+    check(coverage.failures.size() == 7, "a failure message never happened");
     check(coverage.printOverRecording > 0 && coverage.earlierDeliveries > 0, "a parallel session never happened");
     check(coverage.cancelled > 0 && coverage.delivered > 0, "an outcome never happened");
   }

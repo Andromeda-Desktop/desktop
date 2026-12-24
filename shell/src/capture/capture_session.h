@@ -160,7 +160,6 @@ namespace capture_session {
   enum class Failure : std::uint8_t {
     Capture,
     ScreenRemoved,
-    ScreenLocked,
     Encode,
     NotCopied,
     // The clipboard has the picture; no file has it.

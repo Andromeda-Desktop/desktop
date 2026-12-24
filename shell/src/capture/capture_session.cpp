@@ -214,11 +214,8 @@ namespace capture_session {
       }
     }
 
-    void on(State& state, const ScreenLocked&, Effects& effects) {
-      if (const auto session = endUnpicked(state, std::nullopt, effects)) {
-        effects.emplace_back(TellUser{.session = *session, .failure = Failure::ScreenLocked, .reason = {}});
-      }
-    }
+    // Silent, as a cancel: the user locked the screen and waits for no picture.
+    void on(State& state, const ScreenLocked&, Effects& effects) { endUnpicked(state, std::nullopt, effects); }
 
     void on(State& state, const StillReady& event, Effects& effects) {
       const Phase phase = state.phase;
