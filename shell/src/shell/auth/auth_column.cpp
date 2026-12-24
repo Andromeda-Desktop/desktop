@@ -866,6 +866,20 @@ float AuthColumn::unlockShown() const noexcept {
 
 float AuthColumn::clockGlassOpacity() const noexcept { return m_glanceGroup->opacity(); }
 
+AuthDimSlots AuthColumn::dimSlots(float scale) const {
+  const Status& st = m_state.status;
+  return {
+      .scale = std::max(0.1F, scale),
+      .glassClock = m_clockGlassDrawn,
+      .greeting = !m_state.greetingText.empty(),
+      .ownerMessage = !m_state.ownerMessage.empty(),
+      .reasonCard = !m_state.reasonTitle.empty(),
+      .status = !st.batteryGlyph.empty() || !st.batteryText.empty() || !st.networkGlyph.empty()
+          || !st.layoutLabel.empty(),
+      .accounts = m_state.accounts.size(),
+  };
+}
+
 void AuthColumn::notifyUnlockShown() const {
   if (m_onUnlockShown) {
     m_onUnlockShown();

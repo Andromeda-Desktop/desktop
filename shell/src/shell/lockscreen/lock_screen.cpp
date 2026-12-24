@@ -1763,6 +1763,11 @@ void LockScreen::abortLockStart() {
 
 void LockScreen::clearInstances() { m_instances.clear(); }
 
+bool LockScreen::hasUnlockMethod() const {
+  return (m_face != nullptr && faceEnabled() && m_face->available())
+      || (m_fingerprint != nullptr && fingerprintEnabled() && m_fingerprint->available());
+}
+
 void LockScreen::updatePromptOnSurfaces() {
   const LockSurface::AuthExtras extras{
       .passwordOnly = passwordOnly(),

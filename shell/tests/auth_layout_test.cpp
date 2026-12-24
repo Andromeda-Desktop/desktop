@@ -1,11 +1,24 @@
 #include "tests/test_check.h"
 #include "shell/auth/auth_layout.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <span>
+#include <vector>
 
 namespace {
 
   bool near(float a, float b) { return std::abs(a - b) <= 4.0F; }
+
+  // WCAG contrast of `ink` over an sRGB grey.
+  float contrast(float grey, const Color& ink) {
+    const auto linear = [](float c) { return c <= 0.04045F ? c / 12.92F : std::pow((c + 0.055F) / 1.055F, 2.4F); };
+    const auto over = [&](float channel) { return linear(grey + (channel - grey) * ink.a); };
+    const float text = 0.2126F * over(ink.r) + 0.7152F * over(ink.g) + 0.0722F * over(ink.b) + 0.05F;
+    const float back = linear(grey) + 0.05F;
+    return std::max(text, back) / std::min(text, back);
+  }
 
   // Top of the account column (avatar), or of the reason card above it.
   float accountTop(const AuthPlacement& p, float s, bool reasonCard) {
@@ -138,6 +151,53 @@ int main() {
   {
     const AuthPlacement p = placeAuth({.sw = 1280, .sh = 800, .scale = 1});
     TEST_CHECK(p.greeting.empty());
+  }
+  // Dim: over any grey, light and dark ink hold 4.5:1 with no more black than that takes.
+  for (const Color& ink : {rgba(1, 1, 1, 0.96F), rgba(1, 1, 1, 0.7F), rgba(0.08F, 0.08F, 0.09F, 0.92F)}) {
+    for (int percent = 0; percent <= 100; ++percent) {
+      const float grey = static_cast<float>(percent) / 100.0F;
+      const AuthBackdropText text{.grey = grey, .ink = ink, .fill = {.a = 0.0F}};
+      const float dim = authBackdropDim(0.2F, std::span{&text, 1});
+      float least = 0.2F;
+      while (least < 0.85F && contrast(grey * (1.0F - least), ink) < 4.5F) {
+        least += 0.001F;
+      }
+      if (least < 0.85F) {
+        TEST_CHECK(contrast(grey * (1.0F - dim), ink) >= 4.49F);
+        TEST_CHECK(dim <= least + 0.01F);
+      } else {
+        // Dark ink on a dark place: no black helps it.
+        TEST_CHECK(dim == 0.2F);
+      }
+    }
+  }
+  {
+    const AuthPlacement p = placeAuth({.sw = 1920, .sh = 1080, .scale = 1});
+    // A dim grey picture with one white block, in cells of 15 px.
+    const auto screen = [](int left, int top, int right, int bottom) {
+      LumaGrid grid{.columns = 128, .rows = 72, .cells = std::vector<std::uint8_t>(128UL * 72UL, 60)};
+      for (int y = top; y < bottom; ++y) {
+        std::fill_n(grid.cells.begin() + y * 128 + left, right - left, std::uint8_t{242});
+      }
+      return grid;
+    };
+    const auto dim = [&](const LumaGrid& grid, bool glass) {
+      return authBackdropDim(0.2F, p, {.glassClock = glass, .status = true}, grid, 1920, 1080);
+    };
+    // Far from every text: the user's Dim and no more.
+    TEST_CHECK(dim(screen(0, 0, 32, 72), false) == 0.2F);
+    TEST_CHECK(dim(screen(96, 24, 128, 72), false) == 0.2F);
+    // Under the name.
+    TEST_CHECK(dim(screen(57, 49, 71, 52), false) > 0.5F);
+    // Under the date and clock: white digits need black, glass digits and their dark date do not.
+    TEST_CHECK(dim(screen(54, 15, 74, 24), false) > 0.5F);
+    TEST_CHECK(dim(screen(54, 15, 74, 24), true) == 0.2F);
+    // Under the hint line: it counts unlocked, and at rest only when it holds text.
+    TEST_CHECK(dim(screen(53, 56, 75, 59), false) == 0.2F);
+    for (const AuthDimSlots& slots : {AuthDimSlots{.unlocked = true}, AuthDimSlots{.restHint = true}}) {
+      TEST_CHECK(authBackdropDim(0.2F, p, slots, screen(53, 56, 75, 59), 1920, 1080) > 0.5F);
+    }
+    TEST_CHECK(authBackdropDim(0.2F, p, {}, LumaGrid{}, 1920, 1080) == 0.2F);
   }
   return 0;
 }

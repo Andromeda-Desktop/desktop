@@ -188,6 +188,8 @@ public:
   void setOnUnlockShown(std::function<void()> callback) { m_onUnlockShown = std::move(callback); }
   // The opacity of the clock's glass: it recedes with the glance layer.
   [[nodiscard]] float clockGlassOpacity() const noexcept;
+  // What the state shows, for the wallpaper's dim (authBackdropDim); ask after the clock glass is synced.
+  [[nodiscard]] AuthDimSlots dimSlots(float scale) const;
 
   [[nodiscard]] Rect capsule() const noexcept { return m_capsuleRect; }
   // The password field as drawn.

@@ -370,26 +370,8 @@ void LockEditor::layoutScene(float width, float height) {
   applyWallpaper();
 
   const TextureHandle shown = (m_showSharp ? m_sharpLease : m_wallpaperLease).texture();
-  // As on the lock: one dim for both pictures of a wallpaper that rests sharp.
-  float dim = authBackdropDim(
-      m_wall.dim,
-      m_restsSharp ? std::max(m_sharpLease.texture().brightLuminance, m_wallpaperLease.texture().brightLuminance)
-                   : m_wallpaperLease.texture().brightLuminance
-  );
-  if (shown.id == 0) {
-    dim = 1.0F;
-  }
   m_dim->setPosition(0.0F, 0.0F);
   m_dim->setSize(width, height);
-  Color colour;
-  if (m_wall.picked.starts_with("color:") && tryParseHexColor(std::string_view(m_wall.picked).substr(6), colour)) {
-    const float keep = 1.0F - m_wall.dim;
-    m_dim->setStyle(RoundedRectStyle{
-        .fill = rgba(colour.r * keep, colour.g * keep, colour.b * keep, 1.0F), .fillMode = FillMode::Solid
-    });
-  } else {
-    m_dim->setStyle(RoundedRectStyle{.fill = rgba(0.0F, 0.0F, 0.0F, dim), .fillMode = FillMode::Solid});
-  }
 
   const bool ryoku = m_draft.theme == 1;
   AuthColumn::State state;
@@ -463,6 +445,33 @@ void LockEditor::layoutScene(float width, float height) {
   // As on the lock: the clock is whole over a blurred picture.
   m_clockGlass.setWhole(*m_wayland, *m_surface, m_restsSharp && !m_showSharp && m_wall.blur > 0.0F);
   m_clockGlass.sync(*m_wayland, *m_surface, renderer, m_auth, backdrop);
+  // As on the lock at rest, over the picture shown here.
+  AuthDimSlots dimSlots = m_auth.dimSlots(scale);
+  dimSlots.anywhere = preview.layout == "custom" && hasFreeWidgets();
+  dimSlots.restHint = m_lockScreen != nullptr && m_lockScreen->hasUnlockMethod();
+  Color colour;
+  const bool plain =
+      m_wall.picked.starts_with("color:") && tryParseHexColor(std::string_view(m_wall.picked).substr(6), colour);
+  const LumaGrid luma = plain ? colorLumaGrid(colour)
+      : !m_showSharp          ? m_wallpaperLease.luma()
+                              : lumaGridOnScreen(
+                                    m_sharpLease.luma(), shown.width, shown.height,
+                                    {.width = static_cast<int>(width),
+                                     .height = static_cast<int>(height),
+                                     .fillMode = config.wallpaper.fillMode,
+                                     .fillColor = m_wallpaper->fillColor(),
+                                     .span = m_wallpaper->spanParams()}
+                                );
+  const float dim =
+      shown.id == 0 ? 1.0F : authBackdropDim(m_wall.dim, place, dimSlots, luma, width, height);
+  if (plain) {
+    const float keep = 1.0F - dim;
+    m_dim->setStyle(RoundedRectStyle{
+        .fill = rgba(colour.r * keep, colour.g * keep, colour.b * keep, 1.0F), .fillMode = FillMode::Solid
+    });
+  } else {
+    m_dim->setStyle(RoundedRectStyle{.fill = rgba(0.0F, 0.0F, 0.0F, dim), .fillMode = FillMode::Solid});
+  }
 
   m_themeNotice->setVisible(ryoku);
   if (ryoku) {

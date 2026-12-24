@@ -143,6 +143,8 @@ void rgbToHsl(const Color& rgb, float& h, float& s, float& l);
 [[nodiscard]] Color lerpHsvChromaWeighted(const Color& a, const Color& b, float t);
 // WCAG relative luminance of color, in [0,1].
 [[nodiscard]] float relativeLuminance(const Color& color);
+// The sRGB channel value of the grey that has this relative luminance.
+[[nodiscard]] float greyOfLuminance(float luminance);
 // Returns opaque black or white, whichever reads better on background.
 [[nodiscard]] Color readableTextColorForBackground(const Color& background);
 // Formats as "#RRGGBB" (alpha dropped).

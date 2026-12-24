@@ -6,6 +6,7 @@
 #include "protocols/xdg_dirs.h"
 #include "render/backend/render_backend.h"
 #include "render/core/box_blur.h"
+#include "render/core/color.h"
 #include "render/core/image_file_loader.h"
 #include "render/core/image_source_log.h"
 #include "render/core/texture_manager.h"
@@ -293,6 +294,44 @@ namespace {
   }
 } // namespace
 
+LumaGrid lumaGridOnScreen(const LumaGrid& picture, int imageWidth, int imageHeight, const SharedTextureScreen& screen) {
+  LumaGrid grid;
+  if (picture.empty() || screen.empty() || imageWidth <= 0 || imageHeight <= 0) {
+    return grid;
+  }
+  const int longSide = std::max(screen.width, screen.height);
+  const int side = std::min(longSide, kLumaGridSide);
+  grid.columns = std::max(1, screen.width * side / longSide);
+  grid.rows = std::max(1, screen.height * side / longSide);
+  grid.cells.reserve(static_cast<std::size_t>(grid.columns) * static_cast<std::size_t>(grid.rows));
+  const Color& fill = screen.fillColor;
+  const auto outside = static_cast<std::uint8_t>(std::lround(
+      greyOfLuminance(relativeLuminance(rgba(fill.r * fill.a, fill.g * fill.a, fill.b * fill.a))) * 255.0F
+  ));
+  const bool repeat = screen.fillMode == WallpaperFillMode::Repeat;
+  for (int y = 0; y < grid.rows; ++y) {
+    for (int x = 0; x < grid.columns; ++x) {
+      auto uv = wallpaper_shader::wallpaperUv(
+          {(static_cast<float>(x) + 0.5F) / static_cast<float>(grid.columns),
+           (static_cast<float>(y) + 0.5F) / static_cast<float>(grid.rows)},
+          static_cast<float>(screen.width), static_cast<float>(screen.height), static_cast<float>(imageWidth),
+          static_cast<float>(imageHeight), screen.fillMode, screen.span
+      );
+      if (repeat) {
+        uv = {uv.u - std::floor(uv.u), uv.v - std::floor(uv.v)};
+      }
+      if (uv.u < 0.0F || uv.u > 1.0F || uv.v < 0.0F || uv.v > 1.0F) {
+        grid.cells.push_back(outside);
+        continue;
+      }
+      const int column = std::min(static_cast<int>(uv.u * static_cast<float>(picture.columns)), picture.columns - 1);
+      const int row = std::min(static_cast<int>(uv.v * static_cast<float>(picture.rows)), picture.rows - 1);
+      grid.cells.push_back(picture.cells[static_cast<std::size_t>(row * picture.columns + column)]);
+    }
+  }
+  return grid;
+}
+
 // ── Lease ────────────────────────────────────────────────────────────────────
 
 SharedTextureCache::Lease::Lease(SharedTextureCache* cache, std::weak_ptr<void> lifetimeToken, std::uint64_t id)
@@ -322,6 +361,13 @@ TextureHandle SharedTextureCache::Lease::texture() const {
   const SharedTextureCache* cache = liveCache();
   const Entry* entry = cache != nullptr ? cache->findLeaseEntry(m_id) : nullptr;
   return entry != nullptr && entry->state == EntryState::Ready ? entry->handle : TextureHandle{};
+}
+
+const LumaGrid& SharedTextureCache::Lease::luma() const {
+  static const LumaGrid kNone;
+  const SharedTextureCache* cache = liveCache();
+  const Entry* entry = cache != nullptr ? cache->findLeaseEntry(m_id) : nullptr;
+  return entry != nullptr && entry->state == EntryState::Ready ? entry->luma : kNone;
 }
 
 bool SharedTextureCache::Lease::failed() const {
@@ -655,8 +701,8 @@ void SharedTextureCache::upload(const EntryKey& key, Entry& entry, const Decoded
   handle.sourceWidth = image.sourceWidth;
   handle.sourceHeight = image.sourceHeight;
   handle.opaque = image.opaque;
-  handle.brightLuminance = image.brightLuminance;
   entry.handle = handle;
+  entry.luma = image.luma;
   entry.state = EntryState::Ready;
   kLog.info(
       "uploaded {} ({}x{} from {}x{})", key.request.path, image.width, image.height, image.sourceWidth,
@@ -729,12 +775,12 @@ void SharedTextureCache::workerLoop(std::size_t slot) {
       if (!alphaMask && !image.request.screen.empty()) {
         composeBlurredScreen(image.pixels, image.width, image.height, image.request.screen);
         image.opaque = true;
-        image.brightLuminance = rgbaBrightLuminance(image.pixels);
+        image.luma = rgbaLumaGrid(image.pixels, image.width, image.height, true);
         return;
       }
       if (image.request.blur <= 0.0F) {
         if (!alphaMask) {
-          image.brightLuminance = rgbaBrightLuminance(image.pixels);
+          image.luma = rgbaLumaGrid(image.pixels, image.width, image.height);
         }
         return;
       }
@@ -745,7 +791,7 @@ void SharedTextureCache::workerLoop(std::size_t slot) {
       const float radius = image.request.blur * static_cast<float>(std::max(image.width, image.height));
       blurRgba(image.pixels, image.width, image.height, static_cast<int>(std::lround(radius)));
       if (!alphaMask) {
-        image.brightLuminance = rgbaBrightLuminance(image.pixels);
+        image.luma = rgbaLumaGrid(image.pixels, image.width, image.height);
       }
     };
 

@@ -17,9 +17,12 @@
 #include "render/core/image_encoder.h"
 #include "render/core/box_blur.h"
 #include "render/core/image_file_loader.h"
+#include "render/core/shared_texture_cache.h"
+#include "greeter/login_users.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/session/session_action_meta.h"
 #include "shell/auth/auth_layout.h"
+#include "shell/auth/clock_style.h"
 #include "shell/auth/greeting_style.h"
 #include "ui/palette.h"
 #include "util/file_utils.h"
@@ -35,6 +38,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <fcntl.h>
 #include <filesystem>
 #include <format>
@@ -303,6 +307,9 @@ namespace {
     std::string greeterSyncWallpaper;
     std::unordered_set<std::string> bakesInFlight;
     bool inSessionPolkit = false;
+    // Logical output sizes and accounts, as the greeter lays itself out over them.
+    std::vector<std::pair<int, int>> greeterScreens;
+    std::size_t greeterAccounts = 1;
   };
 
   // Fallback single wallpaper when no per-output map is usable.
@@ -345,24 +352,67 @@ namespace {
 
   [[nodiscard]] std::filesystem::path bakeCacheDir() { return std::filesystem::path(FileUtils::stateDir()) / "greeter-lock"; }
 
-  // Same image file and the same blur strength, blur and dim = the same key.
-  [[nodiscard]] std::string bakeKey(const std::filesystem::path& source, const LockscreenConfig& lock) {
+  // What one baked image takes: the blur and dim, and what the greeter's layout shows on which outputs.
+  struct BakeLook {
+    float blur = 0.0F;
+    float dim = 0.0F;
+    // sw and sh are each output's.
+    AuthPlacementInput input;
+    AuthDimSlots slots;
+    std::vector<std::pair<int, int>> screens;
+  };
+
+  [[nodiscard]] BakeLook bakeLook(const SyncSnapshot& snapshot) {
+    const LockscreenConfig& lock = snapshot.lockscreen;
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+    localtime_r(&now, &local);
+    const auto lines = clockLines(
+        clockStyleById(lock.clockStyle), local,
+        {.h24 = formatIs24Hour(snapshot.shell.timeFormat), .seconds = lock.clockSeconds}
+    );
+    const bool greeting = lock.greeting && !greetingTextClean(lock.greetingText).empty();
+    return {
+        .blur = lock.blurIntensity,
+        .dim = lock.tintIntensity,
+        .input =
+            {.layout = authLayoutFromName(lock.layout),
+             .scale = 1.0F,
+             .clockSize = clockSizeFor(lock.clockSize),
+             .clockLines = std::max<int>(1, static_cast<int>(lines.size())),
+             .clockFill = clockFillsSpace(lock.clockSize),
+             .greeting = greeting},
+        .slots =
+            {.glassClock = lock.clockMaterial == "glass",
+             .greeting = greeting,
+             .restHint = true,
+             .status = true,
+             .accounts = snapshot.greeterAccounts},
+        .screens = snapshot.greeterScreens,
+    };
+  }
+
+  // Same image file and the same look = the same key.
+  [[nodiscard]] std::string bakeKey(const std::filesystem::path& source, const BakeLook& look) {
     std::error_code ec;
     const auto size = std::filesystem::file_size(source, ec);
     const auto mtime = std::filesystem::last_write_time(source, ec).time_since_epoch().count();
-    const std::string id = std::format(
-        "{}|{}|{}|{:.3f}|{:.3f}|{:.3f}", source.string(), size, mtime, lock.blurIntensity, lock.tintIntensity,
-        kBakedBlur
+    std::string id = std::format(
+        "{}|{}|{}|{:.3f}|{:.3f}|{:.3f}|{}|{}|{}|{}|{}|{}|{}", source.string(), size, mtime, look.blur, look.dim,
+        kBakedBlur, static_cast<int>(look.input.layout), look.input.clockSize, look.input.clockFill,
+        look.input.clockLines, look.slots.greeting, look.slots.glassClock, look.slots.accounts
     );
+    for (const auto& [width, height] : look.screens) {
+      id += std::format("|{}x{}", width, height);
+    }
     return std::format("{:016x}", std::hash<std::string>{}(id));
   }
 
   // Worker thread: the Andromeda lock look (blur, then the 4.5:1 dim) as a JPEG at `destination`.
   [[nodiscard]] bool bakeLockWallpaper(
-      const std::filesystem::path& source, const std::filesystem::path& destination, float blurIntensity,
-      float tintIntensity
+      const std::filesystem::path& source, const std::filesystem::path& destination, const BakeLook& look
   ) {
-    const float blur = std::clamp(blurIntensity, 0.0F, 1.0F) * kBakedBlur;
+    const float blur = std::clamp(look.blur, 0.0F, 1.0F) * kBakedBlur;
     auto image = loadImageFile(source.string(), blur > 0.0F ? kBakedBlurMaxSide : 0);
     if (!image.has_value()) {
       kLog.warn("greeter sync: cannot decode '{}' to bake the lock look: {}", source.string(), image.error());
@@ -375,7 +425,23 @@ namespace {
     if (blur > 0.0F) {
       saturateRgba(image->rgba, Tokens::blurSaturation);
     }
-    const float dim = authBackdropDim(std::min(tintIntensity, 0.6F), rgbaBrightLuminance(image->rgba));
+    // One image for every output and both states: each raises the dim the one before asked. The unlocked state goes
+    // first, so the glass clock's tone at rest is picked from the final picture.
+    const LumaGrid picture = rgbaLumaGrid(image->rgba, image->width, image->height);
+    float dim = std::min(look.dim, 0.6F);
+    for (const auto& [width, height] : look.screens) {
+      const LumaGrid screen =
+          lumaGridOnScreen(picture, image->width, image->height, {.width = width, .height = height});
+      AuthPlacementInput input = look.input;
+      input.sw = static_cast<float>(width);
+      input.sh = static_cast<float>(height);
+      const AuthPlacement place = placeAuth(input);
+      AuthDimSlots slots = look.slots;
+      for (const bool unlocked : {true, false}) {
+        slots.unlocked = unlocked;
+        dim = authBackdropDim(dim, place, slots, screen, input.sw, input.sh);
+      }
+    }
     const float keep = 1.0F - std::clamp(dim, 0.0F, 1.0F);
     for (std::size_t i = 0; i < image->rgba.size(); i += 4) {
       for (std::size_t c = 0; c < 3; ++c) {
@@ -402,12 +468,12 @@ namespace {
     std::string key;
     std::filesystem::path source;
     std::filesystem::path baked;
-    float blur = 0.0F;
-    float tint = 0.0F;
+    BakeLook look;
   };
 
-  // Worker thread, one sync's staging: the cache keys in use and the bakes to start.
+  // Worker thread, one sync's staging: the look to bake, the cache keys in use and the bakes to start.
   struct BakeUse {
+    BakeLook look;
     std::unordered_set<std::string> keys;
     std::vector<PendingBake> pending;
   };
@@ -420,7 +486,7 @@ namespace {
       }
       SharedWorker::instance().post<bool>(
           g_bakeAlive,
-          [bake] { return bakeLockWallpaper(bake.source, bake.baked, bake.blur, bake.tint); },
+          [bake] { return bakeLockWallpaper(bake.source, bake.baked, bake.look); },
           [key = bake.key](bool ok) {
             g_bakesInFlight.erase(key);
             if (!ok) {
@@ -444,7 +510,7 @@ namespace {
     std::filesystem::path from = source;
     std::string installedName = stem + source.extension().string();
     if (lock.theme != "ryoku") {
-      const std::string key = bakeKey(source, lock);
+      const std::string key = bakeKey(source, bakes.look);
       bakes.keys.insert(key);
       const std::filesystem::path baked = bakeCacheDir() / (key + ".jpg");
       std::error_code ec;
@@ -452,9 +518,7 @@ namespace {
         from = baked;
         installedName = stem + ".jpg";
       } else {
-        bakes.pending.push_back(PendingBake{
-            key, source, baked, static_cast<float>(lock.blurIntensity), static_cast<float>(lock.tintIntensity)
-        });
+        bakes.pending.push_back(PendingBake{key, source, baked, bakes.look});
       }
     }
     std::error_code ec;
@@ -1178,7 +1242,21 @@ namespace {
         .greeterSyncWallpaper = configService.getGreeterSyncWallpaperPath(),
         .bakesInFlight = g_bakesInFlight,
         .inSessionPolkit = polkit_session::likelySupportsInSessionPolkitAgent(logindOnSystemBus),
+        .greeterScreens = {},
+        .greeterAccounts = listUsers().size(),
     };
+    if (platform != nullptr) {
+      for (const auto& output : platform->outputs()) {
+        const std::pair size{output.effectiveLogicalWidth(), output.effectiveLogicalHeight()};
+        if (size.first > 0 && size.second > 0 && std::ranges::find(s.greeterScreens, size) == s.greeterScreens.end()) {
+          s.greeterScreens.push_back(size);
+        }
+      }
+    }
+    // No output known: the greeter's default surface size.
+    if (s.greeterScreens.empty()) {
+      s.greeterScreens.emplace_back(1920, 1080);
+    }
     if (platform != nullptr) {
       logOutputLayoutForGreeter(*platform);
       s.outputLayout = buildGreeterOutputLayout(*platform);
@@ -1257,7 +1335,7 @@ namespace {
     std::string wallpaperPath;
     std::string installedWallpaperName;
     if (config.wallpaper.enabled) {
-      BakeUse bakes;
+      BakeUse bakes{.look = bakeLook(config), .keys = {}, .pending = {}};
       auto stagedOutputs = stageAllOutputWallpapers(staging, config, bakes);
       if (!stagedOutputs.has_value()) {
         result.bakes = std::move(bakes.pending);

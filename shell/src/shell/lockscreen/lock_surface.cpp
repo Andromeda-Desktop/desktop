@@ -1917,15 +1917,6 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   m_passwordField->setCaretShown(false);
   // Lock widgets show only in the Free layout ("custom"); the editor keeps them off the auth area.
   m_widgetLayer->setVisible(m_config != nullptr && m_config->config().lockscreen.layout == "custom");
-  // Dim = black at tint_intensity (rulebook 9.15), raised until white text on the image's bright areas reaches 4.5:1.
-  if (m_tintOverlay != nullptr) {
-    // One dim for both pictures of a wallpaper that rests sharp: it holds 4.5:1 on either.
-    const float bright =
-        std::max(m_wallpaperLease.texture().brightLuminance, m_blurredLease.texture().brightLuminance);
-    const float dim = authBackdropDim(std::min(m_tintIntensity, 0.6F), bright);
-    m_tintOverlay->setVisible(dim > 0.0F);
-    m_tintOverlay->setStyle(RoundedRectStyle{.fill = rgba(0.0F, 0.0F, 0.0F, dim), .fillMode = FillMode::Solid});
-  }
   if (m_authPanel != nullptr) {
     m_authPanel->setVisible(false);
   }
@@ -2049,6 +2040,11 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   andromeda.column.setState(std::move(state));
   andromeda.column.layout(renderer, place, sw, scale);
   m_clockGlass.sync(m_connection, *this, renderer, andromeda.column, clockBackdrop(sw, sh));
+  AuthDimSlots dimSlots = andromeda.column.dimSlots(scale);
+  dimSlots.restHint = m_authExtras.face || m_authExtras.fingerprint;
+  dimSlots.callCard = call.deviceId.empty() ? 0.0F : LockCallCard::kBlockHeight - Tokens::spaceP32;
+  dimSlots.anywhere = m_widgetLayer->visible() && !m_widgetLayer->children().empty();
+  updateBackdropDim(place, dimSlots, sw, sh);
   m_cards.layout(renderer, place, scale);
   m_callCard.setState(std::move(call));
   m_callCard.layout(renderer, place.columnCx, place.cardBottom, scale);
@@ -2879,6 +2875,44 @@ void LockSurface::applyBackdrop() {
   }
   m_wallpaper->setVisible(!compositorBlurs);
   m_backdrop->setVisible(!compositorBlurs && m_wallpaperFillColor.a > 0.0F);
+  applyBackdropDim();
+}
+
+LumaGrid LockSurface::wallpaperLuma(float sw, float sh) const {
+  Color colour;
+  if (parseColorWallpaperPath(m_wallpaperPath, colour)) {
+    return colorLumaGrid(colour);
+  }
+  const TextureHandle texture = m_wallpaperLease.texture();
+  return lumaGridOnScreen(
+      m_wallpaperLease.luma(), texture.width, texture.height,
+      {.width = static_cast<int>(sw),
+       .height = static_cast<int>(sh),
+       .fillMode = m_wallpaperFillMode,
+       .fillColor = m_wallpaperFillColor,
+       .span = m_wallpaperSpan}
+  );
+}
+
+void LockSurface::updateBackdropDim(const AuthPlacement& place, AuthDimSlots slots, float sw, float sh) {
+  const float dim = std::min(m_tintIntensity, 0.6F);
+  const LumaGrid sharp = wallpaperLuma(sw, sh);
+  m_restDim = authBackdropDim(dim, place, slots, sharp, sw, sh);
+  // Unlocked, the copy shows once it is ready (applyBackdrop).
+  const bool copy = m_restsSharp && m_blurredPath == m_shownWallpaperPath && !m_blurredLease.luma().empty();
+  slots.unlocked = true;
+  m_unlockDim = authBackdropDim(dim, place, slots, copy ? m_blurredLease.luma() : sharp, sw, sh);
+  applyBackdropDim();
+}
+
+void LockSurface::applyBackdropDim() {
+  const auto* andromeda = std::get_if<AndromedaScene>(&m_scene);
+  if (m_tintOverlay == nullptr || andromeda == nullptr) {
+    return;
+  }
+  const float dim = std::lerp(m_restDim, m_unlockDim, andromeda->column.unlockShown());
+  m_tintOverlay->setVisible(dim > 0.0F);
+  m_tintOverlay->setStyle(RoundedRectStyle{.fill = rgba(0.0F, 0.0F, 0.0F, dim), .fillMode = FillMode::Solid});
 }
 
 void LockSurface::releaseCaptureTextures() {

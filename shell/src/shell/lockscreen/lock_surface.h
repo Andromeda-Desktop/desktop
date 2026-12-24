@@ -240,6 +240,11 @@ private:
   void syncBlurredCopy();
   // Which pictures show under the dim, and whether the compositor blurs behind the surface.
   void applyBackdrop();
+  // The brightness of the sharp wallpaper as it lies on the output; empty = unknown.
+  [[nodiscard]] LumaGrid wallpaperLuma(float sw, float sh) const;
+  // Black at tint_intensity (rulebook 9.15), raised until the text of `place` reaches 4.5:1, at rest and unlocked.
+  void updateBackdropDim(const AuthPlacement& place, AuthDimSlots slots, float sw, float sh);
+  void applyBackdropDim();
   // With blur on and a compositor that blurs (ext-background-effect-v1), the surface asks the compositor to blur the
   // cached wallpaper behind it, and draws none of its own where the blurred picture is to show.
   void syncBlurRegion(bool enabled, std::uint32_t width, std::uint32_t height);
@@ -385,7 +390,10 @@ private:
   AnimationManager::Id m_transitionAnimation = 0;
   float m_transitionProgress = 1.0F;
   float m_blurIntensity = 0.5F;
-  float m_tintIntensity = 0.3F;
+  float m_tintIntensity = Tokens::componentLockDim;
+  // The black over the wallpaper at rest and unlocked; the overlay moves between them with the column.
+  float m_restDim = 0.0F;
+  float m_unlockDim = 0.0F;
   float m_regularContentScale = 1.0F;
   bool m_blackout = false;
   bool m_enterTransitionRequested = false;

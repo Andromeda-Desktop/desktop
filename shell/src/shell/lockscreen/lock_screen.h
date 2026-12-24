@@ -124,6 +124,8 @@ public:
     return {m_clockGradientFrom, m_clockGradientTo};
   }
   [[nodiscard]] std::string wallpaperPathForOutput(const std::string& connectorName) const;
+  // An enrolled face or finger can unlock: the lock then shows their hint line.
+  [[nodiscard]] bool hasUnlockMethod() const;
   // "video" or "shader" for a wallpaper the lock helper plays (by file extension), else empty.
   [[nodiscard]] static std::string liveWallpaperType(const std::string& path);
   // wallpaper_outputs value that shows the desktop wallpaper on that display, whatever lockscreen.wallpaper says.

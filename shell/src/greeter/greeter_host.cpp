@@ -17,6 +17,7 @@
 #include "dbus/upower/upower_service.h"
 #include "greeter/greetd_client.h"
 #include "greeter/lockscreen_sync.h"
+#include "greeter/login_users.h"
 #include "protocols/xdg_dirs.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
@@ -56,7 +57,6 @@
 #include <filesystem>
 #include <format>
 #include <linux/input-event-codes.h>
-#include <pwd.h>
 #include <fstream>
 #include <memory>
 #include <optional>
@@ -298,29 +298,6 @@ namespace {
       sessions.push_back(std::move(session));
     }
     return sessions;
-  }
-
-  struct UserEntry {
-    std::string login;
-    std::string display;
-  };
-
-  // Regular accounts: UID 1000-59999 with a login shell.
-  std::vector<UserEntry> listUsers() {
-    std::vector<UserEntry> users;
-    setpwent();
-    while (const passwd* pw = getpwent()) {
-      const std::string_view shell = pw->pw_shell != nullptr ? pw->pw_shell : "";
-      if (pw->pw_uid < 1000 || pw->pw_uid >= 60000 || shell.ends_with("nologin") || shell.ends_with("false")) {
-        continue;
-      }
-      std::string gecos = pw->pw_gecos != nullptr ? pw->pw_gecos : "";
-      gecos = gecos.substr(0, gecos.find(','));
-      users.push_back({pw->pw_name, gecos.empty() ? pw->pw_name : gecos});
-    }
-    endpwent();
-    std::ranges::sort(users, {}, &UserEntry::login);
-    return users;
   }
 
   std::size_t codepointCount(const std::string& text) {

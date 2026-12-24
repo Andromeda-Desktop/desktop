@@ -196,6 +196,12 @@ float relativeLuminance(const Color& color) {
       + 0.0722F * linearizedColorChannel(color.b);
 }
 
+float greyOfLuminance(float luminance) {
+  luminance = std::clamp(luminance, 0.0F, 1.0F);
+  return luminance <= 0.03928F / 12.92F ? luminance * 12.92F
+                                        : 1.055F * std::pow(luminance, 1.0F / 2.4F) - 0.055F;
+}
+
 Color readableTextColorForBackground(const Color& background) {
   return relativeLuminance(background) > 0.179F ? rgba(0.0F, 0.0F, 0.0F) : rgba(1.0F, 1.0F, 1.0F);
 }

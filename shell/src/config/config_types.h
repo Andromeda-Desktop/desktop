@@ -546,7 +546,7 @@ struct LockscreenConfig {
                                                    LockscreenTransition::Diamond, LockscreenTransition::Golden,
                                                    LockscreenTransition::Melt};
   float blurIntensity = 0.5F;
-  float tintIntensity = 0.3F;
+  float tintIntensity = Tokens::componentLockDim;
   std::string wallpaper;
   // Per display: connector name -> image path; wins over `wallpaper` on that display.
   std::unordered_map<std::string, std::string> wallpaperOutputs;

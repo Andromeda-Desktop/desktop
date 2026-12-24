@@ -1,5 +1,10 @@
 #pragma once
 
+#include "render/core/color.h"
+#include "render/core/image_file_loader.h"
+
+#include <cstddef>
+#include <span>
 #include <string_view>
 
 // Rulebook 9.15 layouts: where the clock block, the card slots, the auth column and the chrome go on one output.
@@ -8,10 +13,6 @@ enum class AuthLayout { Centered, Glance, Split, Minimal };
 
 // Unknown names = Centered (the default layout).
 [[nodiscard]] AuthLayout authLayoutFromName(std::string_view name) noexcept;
-
-// Black dim over the wallpaper (rulebook 9.15): `dim`, raised until white text on the image's bright areas
-// (brightLuminance, rgbaBrightLuminance; <= 0 = unknown) reaches 4.5:1, at most 0.85.
-[[nodiscard]] float authBackdropDim(float dim, float brightLuminance) noexcept;
 
 struct AuthRect {
   float x = 0.0F;
@@ -92,3 +93,45 @@ struct AuthPlacement {
 };
 
 [[nodiscard]] AuthPlacement placeAuth(const AuthPlacementInput& in) noexcept;
+
+// What shows of a placement, for its dim. The dim goes by these slots, not by their strings, so it holds still while a
+// text changes.
+struct AuthDimSlots {
+  float scale = 1.0F;
+  // The unlock state: Glance shows the sheet with the column, and its clock, date and cards recede.
+  bool unlocked = false;
+  // The clock's digits are drawn as glass: they need no dim, and the date takes the glass's ink.
+  bool glassClock = false;
+  bool greeting = false;
+  // The hint line holds text at rest (an unlock method's, or the greeter's session line). Unlocked it always counts.
+  bool restHint = false;
+  bool ownerMessage = false;
+  // The reason card above the account.
+  bool reasonCard = false;
+  // A ringing call's card: its height at scale 1, its bottom at AuthPlacement::cardBottom; 0 = none.
+  float callCard = 0.0F;
+  // The status island.
+  bool status = false;
+  // Greeter: two or more accounts show as a row of names.
+  std::size_t accounts = 1;
+  // Text may stand anywhere (the Free layout's widgets): the whole screen counts.
+  bool anywhere = false;
+};
+
+// A text over the dimmed wallpaper: the picture's sRGB grey behind it, its ink, and the fill between the two (alpha 0 =
+// none).
+struct AuthBackdropText {
+  float grey = 0.0F;
+  Color ink;
+  Color fill;
+};
+
+// The black over the wallpaper (rulebook 9.15): `dim`, raised only until every text holds 4.5:1, at most 0.85. No black
+// helps dark ink.
+[[nodiscard]] float authBackdropDim(float dim, std::span<const AuthBackdropText> texts) noexcept;
+
+// The same for the texts of `place` on an sw x sh output, over `screen`: the undimmed picture's grid over that output.
+// An empty grid (unknown picture) keeps `dim`.
+[[nodiscard]] float authBackdropDim(
+    float dim, const AuthPlacement& place, const AuthDimSlots& slots, const LumaGrid& screen, float sw, float sh
+);
