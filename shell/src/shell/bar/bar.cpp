@@ -545,9 +545,11 @@ namespace {
 
   // The bar's live places, while it has room for any.
   const LivePlacesWidget* livePlacesOf(const BarInstance& instance) {
-    for (const auto& widget : instance.startWidgets) {
-      if (const auto* live = dynamic_cast<const LivePlacesWidget*>(widget.get()); live != nullptr && live->places() > 0) {
-        return live;
+    for (const auto* lane : {&instance.startWidgets, &instance.endWidgets}) {
+      for (const auto& widget : *lane) {
+        if (const auto* live = dynamic_cast<const LivePlacesWidget*>(widget.get()); live != nullptr && live->places() > 0) {
+          return live;
+        }
       }
     }
     return nullptr;

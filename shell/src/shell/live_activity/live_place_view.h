@@ -26,6 +26,7 @@ struct LivePlaceFace {
   std::string glyph;
   std::string title;
   std::string subtitle;    // in a pill: the value behind the title ("Free till" 16:00), never cut
+  std::string detail;      // for a place with two lines: the second, when `subtitle` belongs to the first
   std::string hoverTitle;  // a pill under the pointer: what a press does
   Tone tone = Tone::Quiet;
   std::optional<float> progress; // 0..1
@@ -49,8 +50,9 @@ public:
     std::function<void()> redraw;
   };
 
-  // Place: two lines in a tall cell of a full-width bar. Pill: one line in an island of its own.
-  enum class Form : std::uint8_t { Place, Pill };
+  // Place: two lines in a tall cell of a full-width bar. Pill: one line in an island of its own. Capsule: a smaller pill
+  // with a soft fill, on a menu bar that has no islands.
+  enum class Form : std::uint8_t { Place, Pill, Capsule };
 
   LivePlaceView(float contentScale, Callbacks callbacks, Form form = Form::Place);
 
@@ -92,6 +94,7 @@ private:
   std::unique_ptr<Node> m_owned;
   InputArea* m_root = nullptr;
   Box* m_wash = nullptr;
+  Box* m_plate = nullptr;
   Side m_sides[2];
   int m_front = 0;
   std::optional<LivePlaceFace> m_face;

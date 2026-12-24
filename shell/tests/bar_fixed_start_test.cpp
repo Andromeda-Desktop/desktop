@@ -24,14 +24,14 @@ int main() {
   constexpr float kPill = 2.0F * 44.0F + 204.0F;      // search as a 200 pill
 
   expect(layout(1024, kCompact, 1).places == 0 && layout(1024, kCompact, 1).start == 12.0F, "1024: Start leads");
-  expect(layout(1280, kCompact, 1).places == 2 && layout(1280, kCompact, 1).start == 380.0F, "1280: two places");
+  expect(layout(1280, kCompact, 1).places == 2 && layout(1280, kCompact, 1).start == 356.0F, "1280: two places");
   expect(layout(1366, kCompact, 1).places == 2, "1366: two places");
-  expect(layout(1600, kCompact, 1).places == 3 && layout(1600, kCompact, 1).start == 564.0F, "1600: three places");
-  expect(layout(1920, kPill, 1).places == 4 && layout(1920, kPill, 1).start == 748.0F, "1920: four places");
+  expect(layout(1600, kCompact, 1).places == 3 && layout(1600, kCompact, 1).start == 524.0F, "1600: three places");
+  expect(layout(1920, kPill, 1).places == 4 && layout(1920, kPill, 1).start == 692.0F, "1920: four places");
   expect(layout(2560, kPill, 1).start == 958.0F, "2560: Start where eight apps are centred");
 
   // The interface size scales every part together.
-  expect(layout(3200, 2 * kCompact, 2).places == 3 && layout(3200, 2 * kCompact, 2).start == 1128.0F, "scale 2");
+  expect(layout(3200, 2 * kCompact, 2).places == 3 && layout(3200, 2 * kCompact, 2).start == 1048.0F, "scale 2");
 
   for (float width = 1024; width <= 5120; width += 1) {
     const float heads = compactSearch(width, 1) ? kCompact : kPill;

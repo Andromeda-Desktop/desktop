@@ -1,6 +1,7 @@
 #pragma once
 
 #include "shell/bar/widget.h"
+#include "shell/bar/widgets/live_faces.h"
 #include "shell/live_activity/live_place_view.h"
 #include "shell/live_activity/live_places.h"
 
@@ -10,21 +11,17 @@
 #include <string>
 #include <vector>
 
-class CalendarService;
-class ConfigService;
-class LiveActivities;
-class WeatherService;
 struct LiveActivity;
 struct wl_output;
 
-// The equal, fixed places before the Windows taskbar's Start (bar_fixed_start.h says how many fit). At rest the first
-// says the weather and the second the next event; a running thing takes a place and keeps it until it ends.
+// The equal, fixed places of a full-width bar: before the Windows taskbar's Start (bar_fixed_start.h says how many fit),
+// or as capsules before the status symbols of a macOS menu bar. At rest they say what the user left, the weather, the
+// next event and a Focus (live_rest_plan.h); a running thing takes a place and keeps it until it ends.
 class LivePlacesWidget : public Widget {
 public:
-  LivePlacesWidget(
-      const LiveActivities* activities, WeatherService* weather, CalendarService* calendar, ConfigService& config,
-      wl_output* output
-  );
+  enum class Look : std::uint8_t { Places, Capsules };
+
+  LivePlacesWidget(Look look, LiveFaces::Services services, ConfigService& config, wl_output* output);
   ~LivePlacesWidget() override;
 
   void create() override;
@@ -42,14 +39,18 @@ private:
   void doUpdate(Renderer& renderer) override;
   void sync();
   void layoutViews(Renderer& renderer);
-  [[nodiscard]] std::optional<LivePlaceFace> restFace(std::size_t place) const;
+  [[nodiscard]] float placeWidth() const noexcept;
+  [[nodiscard]] float gap() const noexcept;
+  [[nodiscard]] std::vector<LiveFaces::Shown> restFaces();
   [[nodiscard]] std::optional<LivePlaceFace> weatherFace() const;
   [[nodiscard]] std::optional<LivePlaceFace> eventFace() const;
-  [[nodiscard]] static LivePlaceFace liveFace(const LiveActivity& item);
+  [[nodiscard]] LivePlaceFace liveFace(const LiveActivity& item) const;
   [[nodiscard]] const LiveActivity* itemAt(std::size_t place) const;
   void open(std::size_t place);
   void act(std::size_t place);
+  [[nodiscard]] std::function<void()> restAction(std::size_t place, std::function<void()> LiveFaces::Shown::* action) const;
 
+  Look m_look;
   const LiveActivities* m_activities = nullptr;
   WeatherService* m_weather = nullptr;
   CalendarService* m_calendar = nullptr;
@@ -59,6 +60,8 @@ private:
   std::vector<std::unique_ptr<LivePlaceView>> m_views;
   std::vector<Node*> m_nodes;
   std::vector<std::optional<LivePlaceFace>> m_ended; // the last face of a thing that ended under the pointer
+  std::vector<LiveFaces::Shown> m_rest; // what the places say while nothing runs in them
   LivePlaces m_places;
+  LiveFaces m_faces;
   bool m_timed = false;
 };

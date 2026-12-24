@@ -138,7 +138,8 @@ namespace {
     noctalia::config::schema::Diagnostics diag;
     (void)noctalia::config::applyPendingConfigMigrations(saved, kNoBase, 29, diag);
     const auto& end = *saved["bar"]["macos"]["end"].as_array();
-    expect(end.size() == 7 && end[1].value<std::string>() == "group:tools", "a saved macOS bar got no tools group");
+    expect(end.size() == 8 && end[2].value<std::string>() == "group:tools", "a saved macOS bar got no tools group");
+    expect(end[0].value<std::string>() == "live_capsules", "a saved macOS bar got no live capsules");
     const auto& groups = *saved["bar"]["macos"]["capsule_group"].as_array();
     expect(
         groups.size() == 2 && (*groups[1].as_table())["id"].value<std::string>() == "tools"

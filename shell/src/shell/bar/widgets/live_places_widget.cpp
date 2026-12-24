@@ -6,8 +6,10 @@
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
 #include "shell/bar/bar_fixed_start.h"
+#include "shell/bar/widgets/live_running_face.h"
 #include "shell/live_activity/live_activity.h"
 #include "shell/live_activity/live_rest_faces.h"
+#include "shell/live_activity/live_rest_plan.h"
 #include "system/weather_service.h"
 #include "time/time_format.h"
 #include "ui/style.h"
@@ -21,8 +23,8 @@
 
 namespace {
 
-  constexpr std::size_t kWeatherPlace = 0;
-  constexpr std::size_t kEventPlace = 1;
+  // How many capsules a menu bar this wide has: its width alone sets it, so nothing comes or goes with the app's menus.
+  int menuBarPlaces(float width) { return width >= 1600.0F ? 2 : width >= 1280.0F ? 1 : 0; }
 
   // Whole local days from today to `when`.
   int daysFromToday(std::chrono::system_clock::time_point when) {
@@ -39,11 +41,16 @@ namespace {
 
 } // namespace
 
-LivePlacesWidget::LivePlacesWidget(
-    const LiveActivities* activities, WeatherService* weather, CalendarService* calendar, ConfigService& config,
-    wl_output* output
-)
-    : m_activities(activities), m_weather(weather), m_calendar(calendar), m_config(config), m_output(output) {}
+LivePlacesWidget::LivePlacesWidget(Look look, LiveFaces::Services services, ConfigService& config, wl_output* output)
+    : m_look(look), m_activities(services.activities), m_weather(services.weather), m_calendar(services.calendar),
+      m_config(config), m_output(output),
+      // The taskbar's weather has a place of its own.
+      m_faces(services, config, {.weather = look == Look::Capsules}, LiveFaces::Hooks{
+                                                                         .changed = [this] { requestUpdate(); },
+                                                                         .panel = [this](std::string_view panel, std::string_view page) {
+                                                                           requestPanelToggle(panel, page);
+                                                                         },
+                                                                     }) {}
 
 LivePlacesWidget::~LivePlacesWidget() = default;
 
@@ -74,12 +81,13 @@ void LivePlacesWidget::setPlaces(int places) {
             .action = [this, place] { act(place); },
             // What waited for the pointer to leave shows now.
             .hover = [this](bool inside) {
-              if (!inside) {
+              if (!inside || m_look == Look::Capsules) { // a capsule's words change to what a press does
                 requestUpdate();
               }
             },
             .redraw = [this] { requestRedraw(); },
-        }
+        },
+        m_look == Look::Capsules ? LivePlaceView::Form::Capsule : LivePlaceView::Form::Place
     ));
     m_views.back()->setAnimationManager(m_animations);
     m_nodes.push_back(m_row->addChild(m_views.back()->takeRoot()));
@@ -90,21 +98,33 @@ void LivePlacesWidget::setPlaces(int places) {
   sync();
 }
 
-void LivePlacesWidget::doLayout(Renderer& renderer, float /*containerWidth*/, float /*containerHeight*/) {
+float LivePlacesWidget::placeWidth() const noexcept {
+  return m_look == Look::Capsules ? Tokens::componentIslandCenterRestWidth : bar_fixed_start::kPlace;
+}
+
+float LivePlacesWidget::gap() const noexcept {
+  return m_look == Look::Capsules ? Tokens::spaceP8 : bar_fixed_start::kGap;
+}
+
+void LivePlacesWidget::doLayout(Renderer& renderer, float containerWidth, float /*containerHeight*/) {
   if (m_row == nullptr) {
     return;
   }
+  if (m_look == Look::Capsules) {
+    setPlaces(menuBarPlaces(containerWidth / std::max(0.1F, m_contentScale)));
+  }
   const auto count = static_cast<float>(m_views.size());
-  const float width = count > 0.0F ? (count * (bar_fixed_start::kPlace + bar_fixed_start::kGap) - bar_fixed_start::kGap) : 0.0F;
-  m_row->setSize(std::round(width * m_contentScale), count > 0.0F ? Tokens::sizeControlL * m_contentScale : 0.0F);
+  const float width = count > 0.0F ? count * (placeWidth() + gap()) - gap() : 0.0F;
+  const float height = m_look == Look::Capsules ? Tokens::sizeControlS : Tokens::sizeControlL;
+  m_row->setSize(std::round(width * m_contentScale), count > 0.0F ? height * m_contentScale : 0.0F);
   layoutViews(renderer);
 }
 
 void LivePlacesWidget::layoutViews(Renderer& renderer) {
-  const float step = (bar_fixed_start::kPlace + bar_fixed_start::kGap) * m_contentScale;
+  const float step = (placeWidth() + gap()) * m_contentScale;
   for (std::size_t i = 0; i < m_views.size(); ++i) {
     m_views[i]->layout(
-        renderer, std::round(static_cast<float>(i) * step), std::round(bar_fixed_start::kPlace * m_contentScale), m_row->height()
+        renderer, std::round(static_cast<float>(i) * step), std::round(placeWidth() * m_contentScale), m_row->height()
     );
   }
 }
@@ -119,25 +139,48 @@ void LivePlacesWidget::doUpdate(Renderer& renderer) {
 
 void LivePlacesWidget::sync() {
   std::vector<std::string> running;
+  std::size_t firm = 0; // a call and a recording come first in the list
   if (m_activities != nullptr) {
     for (const LiveActivity& item : m_activities->items()) {
       // A ringing call takes the whole width of its card, over everything; it moves in once it is answered.
       if (!item.overFullscreen) {
+        firm += item.since.has_value() && firm == running.size() ? 1 : 0;
         running.push_back(item.key);
       }
     }
   }
+  m_rest = restFaces();
   std::vector<std::optional<LivePlaceFace>> resting(m_views.size());
   std::vector<bool> rests(m_views.size());
   std::optional<std::size_t> held;
   for (std::size_t i = 0; i < m_views.size(); ++i) {
-    resting[i] = restFace(i);
+    if (i < m_rest.size()) {
+      resting[i] = m_rest[i].face;
+    }
     rests[i] = resting[i].has_value();
     if (m_views[i]->hovered()) {
       held = i;
     }
   }
-  (void)m_places.sync(running, rests, held);
+  (void)m_places.sync(running, rests, held, firm);
+
+  // What rests moves on to an empty place while a running thing has its own, the most useful first.
+  std::vector<std::size_t> pushed;
+  for (std::size_t i = 0; i < std::min(m_rest.size(), m_views.size()); ++i) {
+    if (!m_places.places()[i].key.empty()) {
+      pushed.push_back(i);
+    }
+  }
+  const std::size_t base = m_rest.size();
+  m_rest.resize(std::max(base, m_views.size()));
+  auto next = pushed.begin();
+  for (std::size_t i = base; i < m_views.size() && next != pushed.end(); ++i) {
+    if (m_places.places()[i].key.empty()) {
+      resting[i] = resting[*next];
+      m_rest[i] = m_rest[*next];
+      ++next;
+    }
+  }
 
   const auto countPlace = m_places.countPlace();
   m_timed = false;
@@ -176,7 +219,10 @@ const LiveActivity* LivePlacesWidget::itemAt(std::size_t place) const {
   return m_activities->find(m_places.places()[place].key);
 }
 
-LivePlaceFace LivePlacesWidget::liveFace(const LiveActivity& item) {
+LivePlaceFace LivePlacesWidget::liveFace(const LiveActivity& item) const {
+  if (m_look == Look::Capsules) {
+    return runningPillFace(item);
+  }
   LivePlaceFace face{
       .key = item.key,
       .glyph = item.glyph,
@@ -200,8 +246,54 @@ LivePlaceFace LivePlacesWidget::liveFace(const LiveActivity& item) {
   return face;
 }
 
-std::optional<LivePlaceFace> LivePlacesWidget::restFace(std::size_t place) const {
-  return place == kWeatherPlace ? weatherFace() : place == kEventPlace ? eventFace() : std::nullopt;
+std::vector<LiveFaces::Shown> LivePlacesWidget::restFaces() {
+  std::vector<LiveFaces::Shown> out;
+  if (m_views.empty()) {
+    return out;
+  }
+  auto left = m_faces.left();
+  if (m_look == Look::Capsules) {
+    auto ahead = m_faces.ahead();
+    // One capsule: what is about to happen, else what the user left.
+    if (left.has_value() && (m_views.size() > 1 || !ahead.has_value() || !ahead->pressing)) {
+      out.push_back(*std::move(left));
+    }
+    if (ahead.has_value() && out.size() < m_views.size()) {
+      out.push_back(*std::move(ahead));
+    }
+    return out;
+  }
+  auto weather = weatherFace();
+  auto event = eventFace();
+  auto focus = m_faces.focus();
+  const bool atHand = event.has_value() && center_pick::eventAtHand(m_calendar->snapshot().events, std::chrono::system_clock::now()) != nullptr;
+  const live_rest::Have have{
+      .left = left.has_value(), .weather = weather.has_value(), .event = event.has_value(), .eventAtHand = atHand,
+      .focusOn = focus.pressing,
+  };
+  // Two lines: the first takes the name with its value, the second the detail.
+  const auto twoLines = [](LiveFaces::Shown shown) {
+    LivePlaceFace& face = shown.face;
+    if (!face.subtitle.empty()) {
+      face.title += " " + face.subtitle;
+    }
+    face.subtitle = std::exchange(face.detail, {});
+    face.hoverTitle.clear();
+    return shown;
+  };
+  for (const live_rest::Rest rest : live_rest::plan(m_views.size(), have)) {
+    switch (rest) {
+    case live_rest::Rest::Left: out.push_back(twoLines(*std::move(left))); break;
+    case live_rest::Rest::Weather:
+      out.push_back({.face = *std::move(weather), .open = [this] { requestPanelToggle("control-center", "weather"); }, .act = {}});
+      break;
+    case live_rest::Rest::Event:
+      out.push_back({.face = *std::move(event), .open = [this] { requestPanelToggle("calendar"); }, .act = {}});
+      break;
+    case live_rest::Rest::Focus: out.push_back(twoLines(std::move(focus))); break;
+    }
+  }
+  return out;
 }
 
 std::optional<LivePlaceFace> LivePlacesWidget::weatherFace() const {
@@ -277,13 +369,9 @@ void LivePlacesWidget::open(std::size_t place) {
     }
     return;
   }
-  if (place >= m_places.places().size() || !m_places.places()[place].key.empty()) {
-    return;
-  }
-  if (place == kWeatherPlace) {
-    requestPanelToggle("control-center", "weather");
-  } else if (place == kEventPlace) {
-    requestPanelToggle("calendar");
+  if (const auto open = restAction(place, &LiveFaces::Shown::open); open) {
+    open();
+    requestUpdate();
   }
 }
 
@@ -292,7 +380,20 @@ void LivePlacesWidget::act(std::size_t place) {
     // A copy: the action can end the thing, which replaces the list this one is in.
     const auto action = item->action;
     action();
+    return;
   }
+  if (const auto act = restAction(place, &LiveFaces::Shown::act); act) {
+    act();
+    requestUpdate();
+  }
+}
+
+// What a press does on a place that rests; empty while a thing runs, or has just ended, in it.
+std::function<void()> LivePlacesWidget::restAction(std::size_t place, std::function<void()> LiveFaces::Shown::* action) const {
+  if (place >= m_places.places().size() || !m_places.places()[place].key.empty() || place >= m_rest.size()) {
+    return {};
+  }
+  return m_rest[place].*action;
 }
 
 std::string LivePlacesWidget::describe() const {

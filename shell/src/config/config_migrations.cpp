@@ -33,6 +33,7 @@ namespace noctalia::config {
     constexpr int kLockedScreenOffMigrationVersion = 28;
     constexpr int kLivePlacesMigrationVersion = 29;
     constexpr int kToolsGroupMigrationVersion = 30;
+    constexpr int kLiveCapsulesMigrationVersion = 31;
 
     // lockscreen.style (ryoku | classic) became lockscreen.theme (ryoku | andromeda). keepRyokuWhenUnset writes ryoku
     // when neither key is set, for installs from before the theme key.
@@ -322,6 +323,25 @@ namespace noctalia::config {
         tools.insert_or_assign("padding", 0);
         groups->push_back(std::move(tools));
         end->insert(end->begin() + 1, "group:tools");
+      }
+    }
+
+    // The macOS layout gained its live capsules before the tray.
+    void migrateLiveCapsules(toml::table& root, const toml::table&, schema::Diagnostics&) {
+      auto* bars = root["bar"].as_table();
+      if (bars == nullptr) {
+        return;
+      }
+      static const Lane kSaved{
+          "tray", "group:tools", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications",
+      };
+      for (auto&& [name, node] : *bars) {
+        auto* bar = node.as_table();
+        if (bar != nullptr && savedLane(*bar, "start") == kMacosStart && savedLane(*bar, "center").empty()
+            && savedLane(*bar, "end") == kSaved) {
+          auto* end = (*bar)["end"].as_array();
+          end->insert(end->begin(), "live_capsules");
+        }
       }
     }
 
@@ -931,6 +951,11 @@ namespace noctalia::config {
             .toVersion = kToolsGroupMigrationVersion,
             .summary = "bar: the Windows and macOS layouts gain the Shelf, clipboard and capture symbols",
             .apply = migrateToolsGroup,
+        },
+        {
+            .toVersion = kLiveCapsulesMigrationVersion,
+            .summary = "bar: the macOS layout says what you left and what is ahead",
+            .apply = migrateLiveCapsules,
         },
     };
     return migrations;

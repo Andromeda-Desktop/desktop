@@ -60,6 +60,20 @@ int main() {
     TEST_CHECK(keys(places) == Keys({"a", ""}));
   }
   {
+    // A call never waits behind a job; the least important one that shows makes room, unless the pointer is on it.
+    LivePlaces places;
+    (void)places.sync(Keys{"a", "b"}, {true, true}, kNoPointer);
+    TEST_CHECK(keys(places) == Keys({"b", "a"}));
+    (void)places.sync(Keys{"call", "a", "b"}, {true, true}, kNoPointer, 1);
+    TEST_CHECK(keys(places) == Keys({"call", "a"}) && places.waiting() == Keys{"b"});
+    LivePlaces one;
+    (void)one.sync(Keys{"a"}, {true}, kNoPointer);
+    (void)one.sync(Keys{"call", "a"}, {true}, 0U, 1);
+    TEST_CHECK(keys(one) == Keys{"a"} && one.waiting() == Keys{"call"});
+    (void)one.sync(Keys{"call", "a"}, {true}, kNoPointer, 1);
+    TEST_CHECK(keys(one) == Keys{"call"} && one.waiting() == Keys{"a"});
+  }
+  {
     // A narrower bar: the ones past its end move in or wait.
     LivePlaces places;
     (void)places.sync(Keys{"a", "b"}, rests, kNoPointer);

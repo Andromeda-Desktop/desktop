@@ -342,10 +342,10 @@ test = "tests/e2e/live_pills.sh"
 build = "shell"
 
 [[feature]]
-name = "live places (taskbar)"
-keywords = ["live places", "taskbar", "live activity", "weather", "next event"]
+name = "live places (taskbar and menu bar)"
+keywords = ["live places", "live capsules", "taskbar", "menu bar", "live activity", "weather", "next event", "last file", "song"]
 module = "shell"
-entry = ["shell/src/shell/bar/widgets/live_places_widget.cpp", "shell/src/shell/live_activity/live_places.h", "shell/src/shell/live_activity/live_place_view.cpp", "shell/src/shell/bar/bar_fixed_start.h"]
+entry = ["shell/src/shell/bar/widgets/live_places_widget.cpp", "shell/src/shell/bar/widgets/live_faces.cpp", "shell/src/shell/live_activity/live_places.h", "shell/src/shell/live_activity/live_rest_plan.h", "shell/src/shell/live_activity/live_place_view.cpp", "shell/src/shell/bar/bar_fixed_start.h"]
 test = "tests/e2e/live_places.sh"
 build = "shell"
 
