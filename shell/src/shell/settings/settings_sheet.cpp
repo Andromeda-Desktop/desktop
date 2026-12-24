@@ -171,6 +171,7 @@ namespace settings {
       if (m_populateBody) {
         m_populateBody(*m_body, m_scale);
       }
+      m_bodyMinHeight = m_body->minHeight();
       root->addChild(std::move(scroll));
     } else {
       auto body = ui::column({
@@ -182,6 +183,7 @@ namespace settings {
       if (m_populateBody) {
         m_populateBody(*m_body, m_scale);
       }
+      m_bodyMinHeight = m_body->minHeight();
       root->addChild(std::move(body));
     }
     if (m_createFooter) {
@@ -247,7 +249,7 @@ namespace settings {
     return m_initialFocusArea ? m_initialFocusArea() : nullptr;
   }
 
-  float SettingsSheet::naturalHeight(Renderer& renderer, float width) const {
+  float SettingsSheet::naturalHeight(Renderer& renderer, float width, float maxHeight) const {
     if (m_header == nullptr || m_body == nullptr) {
       return 1.0F;
     }
@@ -261,9 +263,11 @@ namespace settings {
     if (m_statusBanner != nullptr && m_statusBanner->visible()) {
       statusHeight = m_statusBanner->measure(renderer, constraints).height + gap;
     }
-    const float contentHeight = m_body->measure(renderer, constraints).height;
     const float footerHeight = m_footer != nullptr ? m_footer->measure(renderer, constraints).height + gap : 0.0F;
-    return 2.0F * padding + headerHeight + gap + statusHeight + contentHeight + footerHeight;
+    const float aroundBody = 2.0F * padding + headerHeight + gap + statusHeight + footerHeight;
+    // A body's minimum height keeps the sheet's size, never past the room the host gives: that would only scroll.
+    m_body->setMinHeight(std::min(m_bodyMinHeight, std::max(0.0F, maxHeight - aroundBody)));
+    return aroundBody + m_body->measure(renderer, constraints).height;
   }
 
   void SettingsSheet::arrange(Renderer& renderer, float width, float height) {

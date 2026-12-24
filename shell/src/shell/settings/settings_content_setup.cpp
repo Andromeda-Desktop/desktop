@@ -355,7 +355,7 @@ namespace settings {
       }
       Flex& card = dialogCard(body, scale);
       auto block = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * scale});
-      block->setPadding(Tokens::spaceP8 * scale, Tokens::spaceP12 * scale);
+      block->setPadding(Tokens::spaceP8 * scale, 0.0F);
       for (std::size_t at = 0; at < list.names.size(); at += kNamesPerLabel) {
         std::string text;
         for (std::size_t i = at; i < std::min(at + kNamesPerLabel, list.names.size()); ++i) {
@@ -372,7 +372,7 @@ namespace settings {
     }
   }
 
-  void addSetupSteps(Flex& content, float scale, setup::Steps& steps) {
+  void addSetupSteps(Flex& content, float scale, setup::Steps& steps, const std::function<void(Flex&)>& look) {
     const setup::StepsModel& model = steps.model();
     const setup::RunnerState state = model.state();
     const setup::Step* current = model.current();
@@ -385,7 +385,7 @@ namespace settings {
 
     if (updates != nullptr && state == setup::RunnerState::Failed
         && setup::stepProblem(current->message) == setup::StepProblem::News) {
-      addUpdateNews(
+      Flex* news = addUpdateNews(
           content, scale, *updates,
           {.check = {},
            .markNewsRead = [updates] { updates->markNewsRead(); },
@@ -402,9 +402,15 @@ namespace settings {
            .setCheckDaily = {},
            .toggleDetails = {}}
       );
+      if (news != nullptr && look) {
+        look(*news);
+      }
     }
 
     Flex* card = page_rows::addCard(content, scale);
+    if (look) {
+      look(*card);
+    }
     auto block = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale});
     block->setPadding(Tokens::spaceP8 * scale, Tokens::spaceP4 * scale);
     const auto paragraph = [scale](std::string words, ColorRole color) {

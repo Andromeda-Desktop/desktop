@@ -464,11 +464,11 @@ namespace settings {
 
   } // namespace
 
-  void addUpdateNews(
+  Flex* addUpdateNews(
       Flex& content, float scale, const SoftwareUpdateService& service, const SoftwareUpdateActions& actions
   ) {
     if (service.news().empty()) {
-      return;
+      return nullptr;
     }
     const auto& item = service.news().front();
     Flex* card = rows::addCard(content, scale);
@@ -486,6 +486,7 @@ namespace settings {
                                       actions.markNewsRead));
     }
     card->addChild(std::move(top));
+    return card;
   }
 
   void addSoftwareUpdate(

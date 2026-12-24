@@ -16,6 +16,10 @@ class SystemBus;
 class TimeDateService;
 struct SoftwareInstallEvent;
 
+namespace sdbus {
+  class IProxy;
+}
+
 namespace setup {
 
   // Where there is pacman, the names no step installs are of the AUR.
@@ -72,6 +76,7 @@ namespace setup {
     void installed(LatestRequest::Ticket ticket, const SoftwareInstallEvent& event);
     void installApps(LatestRequest::Ticket ticket);
     void end(LatestRequest::Ticket ticket, const std::string& error);
+    void record(LatestRequest::Ticket ticket, const std::string& error);
     void drop(StepId id);
     void notify();
 
@@ -81,6 +86,7 @@ namespace setup {
     StepsModel m_model;
     std::unique_ptr<LocaleService> m_locale;
     std::unique_ptr<TimeDateService> m_timedate;
+    std::unique_ptr<sdbus::IProxy> m_logind;
     std::size_t m_offset = 0; // of the package names, installed in runs of 500
     std::vector<std::string> m_notFound;
     std::size_t m_appsDone = 0;

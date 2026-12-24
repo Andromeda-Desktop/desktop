@@ -83,8 +83,9 @@ namespace settings {
     std::function<void(bool)> onSwitch;
   };
 
-  // The card of the steps that run after a setup is kept; nothing when none is open.
-  void addSetupSteps(Flex& content, float scale, setup::Steps& steps);
+  // The card of the steps that run after a setup is kept; nothing when none is open. `look` restyles each card for a
+  // host that is not a Settings page.
+  void addSetupSteps(Flex& content, float scale, setup::Steps& steps, const std::function<void(Flex&)>& look = {});
 
   // Names under a heading, in one card each.
   struct SetupNameList {

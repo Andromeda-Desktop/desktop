@@ -31,8 +31,8 @@ namespace settings {
     std::function<void(const std::string& failure)> toggleDetails;
   };
 
-  // The newest unread news, with Open and I Have Read This; nothing without news.
-  void addUpdateNews(
+  // The newest unread news, with Open and I Have Read This; nothing without news. The card it added, else null.
+  Flex* addUpdateNews(
       Flex& content, float scale, const SoftwareUpdateService& service, const SoftwareUpdateActions& actions
   );
 

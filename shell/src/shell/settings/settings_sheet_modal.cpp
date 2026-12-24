@@ -59,7 +59,7 @@ namespace settings {
                       ? std::min(Tokens::componentDialogWidth * m_sheet.scale(), maxPanelWidth)
                       : std::clamp(preferredPanelWidth, std::min(minPanelWidth, maxPanelWidth), maxPanelWidth);
                   const float contentWidth = std::max(1.0F, panelWidth - 2.0F * padding);
-                  float contentHeight = m_sheet.naturalHeight(renderer, contentWidth);
+                  float contentHeight = m_sheet.naturalHeight(renderer, contentWidth, space.maxContentHeight);
                   if (m_sheet.fillParentHeight()) {
                     contentHeight = std::max(contentHeight, space.maxContentHeight);
                   }

@@ -137,15 +137,16 @@ namespace {
     });
   }
 
+  void styleCard(Flex& card, float scale) {
+    card.setFill(colorSpecFromRole(ColorRole::GlassCard));
+    card.setRadius(Style::scaledRadius(Tokens::radiusR12, scale));
+    card.setBorder(colorSpecFromRole(ColorRole::GlassCardEdge), 0.5F * scale);
+  }
+
   std::unique_ptr<Flex> makeCard(float scale) {
-    return ui::column({
-        .align = FlexAlign::Stretch,
-        .padding = Tokens::spaceP4 * scale,
-        .fill = colorSpecFromRole(ColorRole::GlassCard),
-        .radius = Style::scaledRadius(Tokens::radiusR12, scale),
-        .border = colorSpecFromRole(ColorRole::GlassCardEdge),
-        .borderWidth = 0.5F * scale,
-    });
+    auto card = ui::column({.align = FlexAlign::Stretch, .padding = Tokens::spaceP4 * scale});
+    styleCard(*card, scale);
+    return card;
   }
 
   std::unique_ptr<Flex> makeListRow(float scale, float height = Tokens::sizeRow) {
@@ -1213,7 +1214,12 @@ void SetupWizardPanel::syncSteps() {
     m_stepsBox->removeChild(m_stepsBox->children().back().get());
   }
   if (m_setupSteps != nullptr) {
-    settings::addSetupSteps(*m_stepsBox, contentScale(), *m_setupSteps);
+    const float scale = contentScale();
+    settings::addSetupSteps(*m_stepsBox, scale, *m_setupSteps, [scale](Flex& card) {
+      styleCard(card, scale);
+      // The text starts where that of the tips card does.
+      card.setPadding(Tokens::spaceP4 * scale, Tokens::spaceP12 * scale);
+    });
   }
   m_stepsBox->setVisible(!m_stepsBox->children().empty());
 }

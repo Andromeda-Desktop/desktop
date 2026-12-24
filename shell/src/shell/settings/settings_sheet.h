@@ -69,7 +69,8 @@ namespace settings {
     [[nodiscard]] bool dialog() const noexcept { return m_dialog; }
     // The next build starts at the top of the body.
     void resetScroll() noexcept { m_scrollState = {}; }
-    [[nodiscard]] float naturalHeight(Renderer& renderer, float width) const;
+    // `maxHeight`: the most the host gives the sheet's content.
+    [[nodiscard]] float naturalHeight(Renderer& renderer, float width, float maxHeight) const;
     void arrange(Renderer& renderer, float width, float height);
 
     [[nodiscard]] float scale() const noexcept { return m_scale; }
@@ -110,6 +111,7 @@ namespace settings {
     Flex* m_root = nullptr;
     Flex* m_header = nullptr;
     Flex* m_body = nullptr;
+    float m_bodyMinHeight = 0.0F; // as populated
     ScrollView* m_scrollView = nullptr;
     ScrollViewState m_scrollState;
   };

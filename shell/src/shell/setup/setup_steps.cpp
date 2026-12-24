@@ -4,6 +4,7 @@
 #include "core/log.h"
 #include "dbus/andromeda/software_update_service.h"
 #include "dbus/locale/locale_service.h"
+#include "dbus/system_bus.h"
 #include "dbus/timedate/timedate_service.h"
 #include "i18n/i18n.h"
 #include "notification/notification_manager.h"
@@ -12,6 +13,8 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <sdbus-c++/IProxy.h>
+#include <sdbus-c++/Types.h>
 #include <utility>
 
 namespace setup {
@@ -254,6 +257,26 @@ namespace setup {
   }
 
   void Steps::end(LatestRequest::Ticket ticket, const std::string& error) {
+    if (error.empty() || m_host.bus == nullptr) {
+      record(ticket, error);
+      return;
+    }
+    // A restart stops the services before this shell: a step that fails then stays running and is offered again.
+    m_logind = sdbus::createProxy(
+        m_host.bus->connection(), sdbus::ServiceName{"org.freedesktop.login1"},
+        sdbus::ObjectPath{"/org/freedesktop/login1"}
+    );
+    m_logind->getPropertyAsync("PreparingForShutdown")
+        .onInterface("org.freedesktop.login1.Manager")
+        .uponReplyInvoke([this, alive = std::weak_ptr<void>(m_alive), ticket,
+                          error](std::optional<sdbus::Error> unread, const sdbus::Variant& shuttingDown) {
+          if (!alive.expired() && (unread.has_value() || !shuttingDown.get<bool>())) {
+            record(ticket, error);
+          }
+        });
+  }
+
+  void Steps::record(LatestRequest::Ticket ticket, const std::string& error) {
     if (!error.empty()) {
       kLog.warn("a setup step failed: {}", error);
       // The card shows the news that block the install.
