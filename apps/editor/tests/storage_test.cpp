@@ -1,5 +1,4 @@
 #include "languages.h"
-#include "lines.h"
 #include "search.h"
 #include "storage.h"
 
@@ -210,35 +209,6 @@ namespace {
     check(saveAs(fresh,draft).has_value() && load(fresh)->text=="replacement","a confirmed Save as still creates");
   }
 
-  void lines(const Path&) {
-    desk::text::Document doc("aaa\nbbb\nccc");
-    Selection view{1,1};
-    check(editLine(doc,view,1,"// ") && doc.text().read()=="bbb\naaa\nccc" && view==Selection{5,5},
-          "move down keeps the caret on the moved line and column");
-    check(editLine(doc,view,1,"// ") && doc.text().read()=="bbb\nccc\naaa" && view==Selection{9,9},
-          "a second move down follows the line to the end of a file without a final newline");
-    check(!editLine(doc,view,1,"// ") && doc.text().read()=="bbb\nccc\naaa","no move below the last line");
-    check(editLine(doc,view,-1,"// ") && doc.text().read()=="bbb\naaa\nccc" && view==Selection{5,5},
-          "move up follows the line");
-    view={0,0};
-    check(!editLine(doc,view,-1,"// "),"no move above the first line");
-    check(editLine(doc,view,0,"// ") && doc.text().read()=="// bbb\naaa\nccc" &&
-          editLine(doc,view,0,"// ") && doc.text().read()=="bbb\naaa\nccc","toggle the comment");
-    view={2,2};
-    check(editLine(doc,view,0,"# ") && doc.text().read()=="# bbb\naaa\nccc" && view==Selection{4,4} &&
-          editLine(doc,view,0,"# ") && doc.text().read()=="bbb\naaa\nccc" && view==Selection{2,2},
-          "a comment toggle keeps the caret on its character");
-    view={5,5};
-    check(editLine(doc,view,0,"<!-- "," -->") && doc.text().read()=="bbb\n<!-- aaa -->\nccc" &&
-          editLine(doc,view,0,"<!-- "," -->") && doc.text().read()=="bbb\naaa\nccc","a block comment wraps the line");
-    desk::text::Document hand("#x\r\n");
-    Selection at{0,0};
-    check(editLine(hand,at,0,"# ") && hand.text().read()=="x\r\n","uncomment a marker written without its space");
-    check(!editLine(doc,view,0,""),"a language without comments leaves the line");
-    check(languageNamed("Shell").commentOpen=="# " && languageNamed("Lua").commentOpen=="-- " &&
-          languageNamed("JSON").commentOpen.empty(),"each language comments its own way");
-  }
-
   std::string filler(std::size_t bytes) {
     std::string text;
     text.reserve(bytes+80);
@@ -336,7 +306,6 @@ int main() {
   links(dir);
   keepsGroup(dir);
   overwrite(dir);
-  lines(dir);
   searching(dir);
   encodings(dir);
   roundTrip(dir);

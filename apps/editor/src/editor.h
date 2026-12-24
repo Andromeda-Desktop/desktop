@@ -5,6 +5,7 @@
 #include "app/desk_app.h"
 #include "app/file_chooser.h"
 #include "core/files/directory_watcher.h"
+#include "lines.h"
 #include "session.h"
 #include "text_style.h"
 #include "ui/text/document_input.h"
@@ -90,7 +91,7 @@ namespace editor {
     void show(Panel panel, std::string query = {});
     std::optional<std::size_t> lineTarget(const Tab& t) const;
     void find(bool reverse, bool replace = false, bool all = false);
-    void changeLine(int direction);
+    void changeLines(LineEdit edit);
     void layoutChip();
     // Places the chip at the focused pane's end; returns how much of that pane it covers from the right.
     float placeChip();

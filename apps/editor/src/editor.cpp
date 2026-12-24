@@ -1,6 +1,5 @@
 #include "editor.h"
 #include "languages.h"
-#include "lines.h"
 #include "prefs_window.h"
 #include "search.h"
 #include "syntax.h"
@@ -490,9 +489,15 @@ namespace editor {
     add("edit.next-occurrence","next-occurrence","Edit",'d',ctrl,[this]{
       if (auto* input=focusedField()) input->selectNext();
     });
-    add("edit.comment","comment","Edit",XKB_KEY_slash,ctrl,[this]{ changeLine(0); });
-    add("edit.up","move-up","Edit",XKB_KEY_Up,KeyMod::Alt,[this]{ changeLine(-1); });
-    add("edit.down","move-down","Edit",XKB_KEY_Down,KeyMod::Alt,[this]{ changeLine(1); });
+    add("edit.comment","comment","Edit",XKB_KEY_slash,ctrl,[this]{ changeLines(LineEdit::Comment); });
+    add("edit.up","move-up","Edit",XKB_KEY_Up,KeyMod::Alt,[this]{ changeLines(LineEdit::MoveUp); });
+    add("edit.down","move-down","Edit",XKB_KEY_Down,KeyMod::Alt,[this]{ changeLines(LineEdit::MoveDown); });
+    add("edit.duplicate","duplicate-lines","Edit",'d',ctrl|shift,[this]{ changeLines(LineEdit::Duplicate); });
+    add("edit.delete-lines","delete-lines","Edit",'k',ctrl|shift,[this]{ changeLines(LineEdit::Delete); });
+    add("edit.join","join-lines","Edit",'j',ctrl,[this]{ changeLines(LineEdit::Join); });
+    add("edit.indent","indent-lines","Edit",XKB_KEY_bracketright,ctrl,[this]{ changeLines(LineEdit::Indent); });
+    add("edit.outdent","outdent-lines","Edit",XKB_KEY_bracketleft,ctrl,[this]{ changeLines(LineEdit::Outdent); });
+    add("edit.sort","sort-lines","Edit",0,0,[this]{ changeLines(LineEdit::Sort); });
     add("go.line","go-line","Go",'g',ctrl,[this]{ show(Panel::Quick,":"); });
     add("go.quick","quick-open","Go",'p',ctrl,[this]{ show(Panel::Quick); },false);
     add("go.commands","palette","Go",'p',ctrl|shift,[this]{ show(Panel::Commands); },false);
@@ -508,12 +513,13 @@ namespace editor {
     },false);
   }
 
-  void Editor::changeLine(int direction) {
+  void Editor::changeLines(LineEdit edit) {
     remember();
     auto t = m_session->active();
     if (!t || t->readOnly) return;
     const auto& language=languageNamed(t->language);
-    if (editLine(*t->buffer,t->activeView(),direction,language.commentOpen,language.commentClose)) {
+    const auto level=indentText(t->indent);
+    if (editLines(*t->buffer,t->activeView(),edit,{.open=language.commentOpen,.close=language.commentClose,.indent=level})) {
       t->activeViewport().reset();
       t->rebasePeer();
       m_session->edit(t);
