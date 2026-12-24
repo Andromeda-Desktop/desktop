@@ -1365,6 +1365,7 @@ if build_tests
     'dock_shelf_press',
     'dock_slide',
     'dock_state',
+    'first_start_state',
     'enterprise_cert_store',
     'enterprise_certificate',
     'enterprise_credentials',

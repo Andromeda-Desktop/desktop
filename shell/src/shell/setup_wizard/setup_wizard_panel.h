@@ -2,6 +2,7 @@
 
 #include "core/timer_manager.h"
 #include "shell/panel/panel.h"
+#include "shell/setup_wizard/first_start_state.h"
 
 #include <array>
 #include <chrono>
@@ -52,10 +53,16 @@ public:
   [[nodiscard]] bool hasDecoration() const override { return true; }
   [[nodiscard]] bool padsContent() const noexcept override { return false; }
   [[nodiscard]] LayerShellKeyboard keyboardMode() const override { return LayerShellKeyboard::OnDemand; }
+  // Opened again while it is stepping aside, onOpen must still run: the card is shown once more.
+  [[nodiscard]] bool isContextActive(std::string_view context) const override {
+    return context.empty() && m_firstStart != first_start::State::Aside;
+  }
 
   static bool isFirstRun(const ConfigService& config);
   // The update client changed (a check started or finished).
   void onSoftwareUpdateChanged();
+  // The Settings window closed, or did not open.
+  void onSettingsGone();
 
   static constexpr int kPageCount = 12;
 
@@ -121,6 +128,7 @@ private:
   void refreshUi();
   void chooseWallpaper();
   void commit();
+  void apply(first_start::Event event);
 
   void enterPage(int page);
   void leavePage(int page);
@@ -149,6 +157,7 @@ private:
   Flex* m_root = nullptr;
   Image* m_logo = nullptr;
   int m_step = 0;
+  first_start::State m_firstStart = first_start::State::Done;
   bool m_preview = false;
   std::array<Flex*, kPageCount> m_pages{};
   std::array<Flex*, kPageCount> m_dots{};

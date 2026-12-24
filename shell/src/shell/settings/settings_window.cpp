@@ -181,6 +181,7 @@ SettingsWindow::SettingsWindow() = default;
 
 SettingsWindow::~SettingsWindow() {
   setCalendarService(nullptr);
+  m_onClosed = nullptr;
   destroyWindow();
   KeybindRecorder::setRecordingObserver(nullptr);
 }
@@ -717,6 +718,9 @@ void SettingsWindow::reopenAfterWidgetEditor() {
     return;
   }
   open(std::exchange(m_reopenAfterWidgetEditorSection, {}));
+  if (!isOpen() && m_onClosed) {
+    m_onClosed();
+  }
 }
 
 void SettingsWindow::dismissOpenSelectDropdown() {
@@ -736,6 +740,7 @@ void SettingsWindow::openBrowserUrl(std::string url) {
 }
 
 void SettingsWindow::destroyWindow() {
+  const bool hadWindow = m_surface != nullptr;
   leavePrivacy();
   m_wifiJoin.close();
   closeSignIn();
@@ -859,6 +864,9 @@ void SettingsWindow::destroyWindow() {
   // zero-ref residents once the scene (and with it every Image) is gone.
   if (m_asyncTextures != nullptr) {
     DeferredCall::callLater([asyncTextures = m_asyncTextures] { asyncTextures->trimUnused(0); });
+  }
+  if (hadWindow && m_reopenAfterWidgetEditorSection.empty() && m_onClosed) {
+    m_onClosed();
   }
 }
 

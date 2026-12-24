@@ -979,6 +979,7 @@ void Application::initPanelManagerAndPanels() {
                                                         m_systemBus.get(), [this] { return softwareUpdateService(); });
   m_setupWizard = setupWizard.get();
   m_panelManager.registerPanel("setup-wizard", std::move(setupWizard));
+  m_settingsWindow.setOnClosed([this] { m_setupWizard->onSettingsGone(); });
 
   if (SetupWizardPanel::isFirstRun(m_configService)) {
     DeferredCall::callLater([] { PanelManager::instance().togglePanel("setup-wizard"); });

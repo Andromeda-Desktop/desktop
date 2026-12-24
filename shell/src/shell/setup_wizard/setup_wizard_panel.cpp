@@ -4,6 +4,7 @@
 #include "compositors/settings_control.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
+#include "core/deferred_call.h"
 #include "core/files/directory_scanner.h"
 #include "core/files/resource_paths.h"
 #include "core/input/cursor_shape.h"
@@ -389,6 +390,21 @@ std::unique_ptr<Flex> SetupWizardPanel::buildWelcome(float scale) {
   body->setMaxWidth(400.0F * scale);
   body->setMaxLines(2);
   page->addChild(std::move(body));
+  page->addChild(ui::node({.height = Tokens::spaceP24 * scale}));
+  const float buttonHeight = Tokens::sizeControlL * scale;
+  page->addChild(ui::button({
+      .text = i18n::tr("settings.navigation.sections.accessibility"),
+      .glyph = "accessible",
+      .fontSize = Style::fontSizeBody * scale,
+      .glyphSize = Tokens::sizeSymbolL * scale,
+      .variant = ButtonVariant::Secondary,
+      .minHeight = buttonHeight,
+      .paddingRight = Tokens::spaceP20 * scale,
+      .paddingLeft = Tokens::spaceP16 * scale,
+      .gap = Tokens::spaceP8 * scale,
+      .radius = Style::pillRadius(buttonHeight, buttonHeight),
+      .onClick = [this] { apply(first_start::Event::AccessibilityPressed); },
+  }));
   return page;
 }
 
@@ -1688,6 +1704,16 @@ bool SetupWizardPanel::handleGlobalKey(std::uint32_t sym, std::uint32_t modifier
     return true;
   }
   if ((sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) && modifiers == 0) {
+    // A control reached by Tab keeps its own Return; a text field's still moves on.
+    const InputArea* focused = PanelManager::instance().inputDispatcher().focusedArea();
+    bool usable = focused != nullptr && focused->enabled() && focused->textInputClient() == nullptr;
+    // Focus stays on a control whose page has since been hidden.
+    for (const Node* node = focused; usable && node != nullptr; node = node->parent()) {
+      usable = node->visible();
+    }
+    if (usable) {
+      return false;
+    }
     // A disabled Continue hands Enter to Set Up Later, so the keyboard never stalls on an optional page.
     const bool primaryOn = m_primaryButton != nullptr && m_primaryButton->enabled();
     const bool laterOn = m_laterButton != nullptr && m_laterButton->visible();
@@ -1700,14 +1726,47 @@ bool SetupWizardPanel::handleGlobalKey(std::uint32_t sym, std::uint32_t modifier
 }
 
 void SetupWizardPanel::commit() {
-  if (m_config != nullptr) {
-    m_config->markSetupWizardCompleted();
-  }
-  kLog.info("setup complete");
+  apply(first_start::Event::Finished);
   PanelManager::instance().close();
 }
 
+void SetupWizardPanel::apply(first_start::Event event) {
+  const auto [state, action] = first_start::transition(m_firstStart, event);
+  m_firstStart = state;
+  switch (action) {
+  case first_start::Action::None:
+    break;
+  case first_start::Action::OpenSettings:
+    kLog.info("aside for Settings");
+    PanelManager::instance().openSettingsWindow("accessibility", true);
+    if (!PanelManager::instance().settingsWindowOpen()) {
+      onSettingsGone();
+    }
+    break;
+  case first_start::Action::ShowCard:
+    kLog.info("back from Settings");
+    PanelManager::instance().openPanel("setup-wizard", PanelOpenRequest{});
+    break;
+  case first_start::Action::RecordFinished:
+    if (m_config != nullptr) {
+      m_config->markSetupWizardCompleted();
+    }
+    kLog.info("setup complete");
+    break;
+  }
+}
+
+void SetupWizardPanel::onSettingsGone() {
+  // Deferred: this runs inside the closing window's teardown or the button's own click.
+  DeferredCall::callLaterIfAlive(m_alive, [this] {
+    if (!PanelManager::instance().settingsWindowOpen()) {
+      apply(first_start::Event::SettingsGone);
+    }
+  });
+}
+
 void SetupWizardPanel::onOpen(std::string_view context) {
+  apply(first_start::Event::CardOpened);
   const auto colon = context.find(':');
   const std::string_view name = context.substr(0, colon);
   const std::string_view state = colon == std::string_view::npos ? std::string_view{} : context.substr(colon + 1);
@@ -1788,7 +1847,5 @@ void SetupWizardPanel::onClose() {
   m_timedate.reset();
   m_layoutSelect = nullptr;
   m_zoneSelect = nullptr;
-  if (m_config != nullptr) {
-    m_config->markSetupWizardCompleted();
-  }
+  apply(first_start::Event::CardClosed);
 }

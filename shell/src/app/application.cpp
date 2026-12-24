@@ -212,6 +212,10 @@ void Application::restoreShellHandoff() {
   if (std::filesystem::exists(runtimePath("andromeda/locked"), ec)) {
     return;
   }
+  // An unfinished first start opens on its own; another panel would take its place.
+  if (SetupWizardPanel::isFirstRun(m_configService)) {
+    return;
+  }
   const std::string panel = handoff.value("panel", "");
   const std::string context = handoff.value("context", "");
   kLog.info("reopening the panel '{}' open before the compositor restart", panel);

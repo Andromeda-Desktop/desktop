@@ -169,6 +169,8 @@ public:
     m_openLockscreenWidgetEditor = std::move(callback);
   }
   void setOpenWallpaperPanel(std::function<void()> callback) { m_openWallpaperPanel = std::move(callback); }
+  // The window is gone for good; a hand-off to the widget editor does not count.
+  void setOnClosed(std::function<void()> callback) { m_onClosed = std::move(callback); }
   // For the picture picker on the Wallpaper page.
   void setWallpaperSources(ThumbnailService* thumbnails, const noctalia::theme::ThemeService* theme) {
     m_thumbnails = thumbnails;
@@ -726,6 +728,7 @@ private:
   bool m_stackShowsPage = false;
   [[nodiscard]] bool stackShowsPage() const noexcept { return m_stackShowsPage || !m_searchQuery.empty(); }
   std::function<void()> m_openWallpaperPanel;
+  std::function<void()> m_onClosed;
   std::function<void()> m_syncGreeterAppearance;
   std::function<std::string()> m_wallpaperAccent;
   std::function<AccentChoices(bool light)> m_accentChoices;
