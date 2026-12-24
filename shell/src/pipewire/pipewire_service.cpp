@@ -2332,6 +2332,16 @@ void PipeWireService::setSourceVolume(std::uint32_t id, float volume) {
 void PipeWireService::setSourceMuted(std::uint32_t id, bool muted) { setNodeMuted(id, muted); }
 void PipeWireService::setDefaultSource(std::uint32_t id) { (void)requestDefaultDevice(id); }
 
+std::optional<bool> PipeWireService::monoAudio() const {
+  return m_wpMixer != nullptr ? m_wpMixer->monoAudio() : std::nullopt;
+}
+
+void PipeWireService::setMonoAudio(bool mono) {
+  if (m_wpMixer != nullptr) {
+    m_wpMixer->setMonoAudio(mono);
+  }
+}
+
 void PipeWireService::setProgramOutputVolume(std::uint32_t id, float volume) { setNodeVolume(id, volume); }
 void PipeWireService::setProgramOutputMuted(std::uint32_t id, bool muted) { setNodeMuted(id, muted); }
 

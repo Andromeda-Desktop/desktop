@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <pipewire/pipewire.h>
@@ -23,6 +24,7 @@ public:
   static constexpr std::string_view kEventPowerPlug = "power-plug";
   static constexpr std::string_view kEventPowerUnplug = "power-unplug";
   static constexpr std::string_view kEventScreenCapture = "screen-capture";
+  static constexpr std::string_view kEventBell = "bell";
 
   SoundPlayer();
   ~SoundPlayer();
@@ -36,6 +38,9 @@ public:
   // Plays at full volume whatever the UI-sound setting, for alerts that must be heard (a phone looking for this
   // desktop).
   void playAlert(const std::string& name);
+  // Runs for every bell or alert that is asked for, also one the sound settings keep silent: what shows it
+  // on screen does not depend on hearing it.
+  void setAlertCallback(std::function<void()> callback) { m_alert = std::move(callback); }
   void setTheme(std::string theme);
   void setShellSoundsEnabled(bool enabled);
   void setEventEnabled(std::string_view event, bool enabled);
@@ -87,6 +92,7 @@ private:
   pw_loop* m_loop = nullptr;
   spa_source* m_streamCloseTimer = nullptr;
   spa_source* m_startTimeoutTimer = nullptr;
+  std::function<void()> m_alert;
   float m_volume = 1.0F;
   std::string m_theme;
   bool m_shellSoundsEnabled = true;

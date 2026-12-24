@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/poll_source.h"
+#include "dbus/name_owner_watch.h"
 
 #include <cstdint>
 #include <functional>
@@ -40,10 +41,12 @@ private:
   };
 
   void start();
+  void disconnect();
   void stop();
   void enableAccessibility();
   void connect(const std::string& address);
   void listen();
+  void registerEvents();
   void onStateChanged(sdbus::Message message);
   void onCaretMoved(sdbus::Message message);
   void onWindow(sdbus::Message message);
@@ -60,7 +63,9 @@ private:
   // This listener turned org.a11y.Status IsEnabled on, so it turns it off again.
   bool m_enabledHere = false;
   std::unique_ptr<sdbus::IProxy> m_status;
+  NameOwnerWatch m_busWatch;
   std::unique_ptr<sdbus::IConnection> m_connection;
+  NameOwnerWatch m_registryWatch;
   std::unique_ptr<sdbus::IProxy> m_registry;
   std::vector<sdbus::Slot> m_matches;
   // One query per source in flight: a newer one replaces its proxy, which drops the older reply.

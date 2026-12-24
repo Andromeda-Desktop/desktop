@@ -595,7 +595,7 @@ namespace settings {
               return factory.makeSlider(
                   control.value, control.minValue, control.maxValue, control.step, entry.path, control.integerValue,
                   control.linkedCommit, control.valueSuffix, control.invertSlot, control.invertEnabled,
-                  control.showValue
+                  control.showValue, control.stepRatio
               );
             } else if constexpr (std::is_same_v<T, TextSetting>) {
               if (isDockLauncherIconPath(entry.path)) {

@@ -639,6 +639,7 @@ _noctalia_source_paths = [
   'src/shell/lockscreen/lock_surface.cpp',
   'src/shell/lockscreen/lockscreen_transition.cpp',
   'src/shell/osd/accessibility_osd.cpp',
+  'src/shell/osd/screen_flash.cpp',
   'src/shell/osd/audio_osd.cpp',
   'src/shell/osd/media_osd.cpp',
   'src/shell/osd/brightness_osd.cpp',
@@ -1531,6 +1532,7 @@ if build_tests
     'uri',
     'uri_codec',
     'vdir_reader',
+    'screen_flash_limit',
     'scroll_view_motion',
     'virtual_grid_view_gesture',
     'virtual_list_view',
@@ -1850,6 +1852,36 @@ if build_tests
         'sh', standalone_wireless_exe.full_path(),
       ],
       depends: standalone_wireless_exe,
+    )
+  endif
+
+  if (dbus_run_session.found() and find_program('pipewire', required: false).found()
+      and find_program('wireplumber', required: false).found())
+    wireplumber_mono_exe = executable('wireplumber_mono_test',
+      sources: files('tests/wireplumber_mono_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('wireplumber_mono', find_program('sh'),
+      args: [files('tests/private_pipewire.sh'), wireplumber_mono_exe.full_path()],
+      depends: wireplumber_mono_exe,
+      timeout: 90,
+    )
+  endif
+
+  if dbus_run_session.found()
+    accessibility_follow_exe = executable('accessibility_follow_test',
+      sources: files('tests/accessibility_follow_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    # The bus has no service directories, so no real accessibility bus is started.
+    test('accessibility_follow', dbus_run_session,
+      args: [
+        '--config-file=' + meson.project_source_root() / '..' / 'tests' / 'e2e' / 'private-bus.conf',
+        '--', accessibility_follow_exe.full_path(),
+      ],
+      depends: accessibility_follow_exe,
     )
   endif
 

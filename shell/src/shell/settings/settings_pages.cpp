@@ -376,6 +376,8 @@ namespace settings {
         {"andromeda.input.accessibility.zoom_pointer", "zoom-follow"},
         {"andromeda.input.accessibility.zoom_follow_caret", "zoom-follow"},
         {"andromeda.input.accessibility.zoom_follow_focus", "zoom-follow"},
+        {"accessibility.mono_audio", "hearing"},
+        {"accessibility.flash_screen_on_alerts", "hearing"},
     });
     // The Accessibility page in order. A row whose own page is another one shows there too.
     struct ListRule {
@@ -391,7 +393,9 @@ namespace settings {
         {"andromeda.appearance.reduce_transparency", "vision", "droplet"},
         {"andromeda.appearance.reduce_motion", "motion", "git-commit"},
         {"accessibility.pointer_size", "motion", "pointer"},
-        {"accessibility.keyboard_help", "motor-speech", "keyboard"},
+        {"accessibility.mono_audio", "hearing", "volume"},
+        {"accessibility.flash_screen_on_alerts", "hearing", "bolt"},
+        {"accessibility.keyboard_help","motor-speech", "keyboard"},
         {"accessibility.hover_to_click", "motor-speech", "focus-2"},
     });
     // Rows the Date and Time page draws in its own Formats and Calendar cards.

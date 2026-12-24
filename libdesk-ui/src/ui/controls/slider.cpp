@@ -19,6 +19,9 @@ namespace {
 
   constexpr double kValueEpsilon = 0.0001;
 
+  // A ratio step's product, as short as a settings file keeps it.
+  double thousandths(double value) { return std::round(value * 1000.0) / 1000.0; }
+
   RoundedRectStyle solidStyle(const Color& fill, float radius) {
     return RoundedRectStyle{
         .fill = fill,
@@ -122,13 +125,11 @@ Slider::Slider() {
     if (lines == 0.0) {
       return false;
     }
-    // Per-line step: use the slider's snap step, else 5% of range.
-    const double step = m_step > 0.0 ? m_step : (m_max - m_min) * 0.05;
-    if (step <= 0.0) {
+    if (m_max <= m_min) {
       return false;
     }
     // Wayland convention: positive axisLines = scroll down. Scroll up should increase.
-    setValue(m_value - lines * step);
+    setValue(stepped(m_value, -lines));
     if (m_onDragEnd) {
       m_onDragEnd();
     }
@@ -139,30 +140,26 @@ Slider::Slider() {
   area->setOnFocusLoss([this] { syncFocusRing(); });
   area->setOnFocusVisibleChange([this] { syncFocusRing(); });
   area->setOnKeyDown([this](const InputArea::KeyData& key) {
-    if (!key.pressed || !m_enabled) {
-      return;
-    }
-    const double step = m_step > 0.0 ? m_step : (m_max - m_min) * 0.05;
-    if (step <= 0.0) {
+    if (!key.pressed || !m_enabled || m_max <= m_min) {
       return;
     }
     if (KeybindMatcher::matches(KeybindAction::Left, key.sym, key.modifiers)) {
-      setValue(m_value + (Style::rtl() ? step : -step));
+      setValue(stepped(m_value, Style::rtl() ? 1.0 : -1.0));
       if (m_onDragEnd) {
         m_onDragEnd();
       }
     } else if (KeybindMatcher::matches(KeybindAction::Right, key.sym, key.modifiers)) {
-      setValue(m_value + (Style::rtl() ? -step : step));
+      setValue(stepped(m_value, Style::rtl() ? -1.0 : 1.0));
       if (m_onDragEnd) {
         m_onDragEnd();
       }
     } else if (KeySymbol::isPageDown(key.sym)) {
-      setValue(m_value - step * 10.0);
+      setValue(stepped(m_value, -10.0));
       if (m_onDragEnd) {
         m_onDragEnd();
       }
     } else if (KeySymbol::isPageUp(key.sym)) {
-      setValue(m_value + step * 10.0);
+      setValue(stepped(m_value, 10.0));
       if (m_onDragEnd) {
         m_onDragEnd();
       }
@@ -216,6 +213,31 @@ void Slider::setStep(double step) {
   if (valueChanged && m_onValueChanged) {
     m_onValueChanged(m_value);
   }
+}
+
+void Slider::setStepRatio(double ratio) {
+  m_stepRatio = ratio > 1.0 ? ratio : 0.0;
+  updateGeometry();
+  markPaintDirty();
+}
+
+double Slider::stepped(double from, double count) const noexcept {
+  if (m_stepRatio > 0.0) {
+    return thousandths(std::clamp(from * std::pow(m_stepRatio, count), m_min, m_max));
+  }
+  const double step = m_step > 0.0 ? m_step : (m_max - m_min) * 0.05;
+  return from + count * step;
+}
+
+double Slider::positionOf(double value) const noexcept {
+  if (m_max <= m_min) {
+    return 0.0;
+  }
+  const double clamped = std::clamp(value, m_min, m_max);
+  if (m_stepRatio > 0.0 && m_min > 0.0) {
+    return std::log(clamped / m_min) / std::log(m_max / m_min);
+  }
+  return (clamped - m_min) / (m_max - m_min);
 }
 
 void Slider::setValue(double value) {
@@ -314,7 +336,8 @@ LayoutSize Slider::doMeasure(Renderer& renderer, const LayoutConstraints& constr
 void Slider::doArrange(Renderer& renderer, const LayoutRect& rect) { arrangeByLayout(renderer, rect); }
 
 void Slider::updateGeometry() {
-  accessibleState().value = AccessibleValue{.current = m_value, .minimum = m_min, .maximum = m_max, .step = m_step};
+  const double step = m_stepRatio > 0.0 ? m_value * (m_stepRatio - 1.0) : m_step;
+  accessibleState().value = AccessibleValue{.current = m_value, .minimum = m_min, .maximum = m_max, .step = step};
   const float widthPx = width() > 0.0F ? width() : Style::sliderDefaultWidth;
   const float heightPx =
       m_filled ? m_controlHeightPx : std::max({m_thumbSizePx, m_trackHeight, m_controlHeightPx});
@@ -386,6 +409,12 @@ double Slider::valueAt(float x) const {
   }
   const double raw = static_cast<double>(std::clamp((x - start) / length, 0.0F, 1.0F));
   const double t = Style::rtl() ? 1.0 - raw : raw;
+  if (m_stepRatio > 0.0 && m_min > 0.0) {
+    const double count = std::round(t * std::log(m_max / m_min) / std::log(m_stepRatio));
+    const double step = stepped(m_min, count);
+    // The maximum is a stop of its own, past the last power.
+    return std::abs(1.0 - t) < std::abs(positionOf(step) - t) ? m_max : step;
+  }
   return m_min + t * (m_max - m_min);
 }
 
@@ -528,16 +557,11 @@ void Slider::applyVisualState() {
   updateSections();
 }
 
-float Slider::normalizedValue() const noexcept {
-  if (m_max <= m_min) {
-    return 0.0F;
-  }
-  return static_cast<float>(std::clamp((m_value - m_min) / (m_max - m_min), 0.0, 1.0));
-}
+float Slider::normalizedValue() const noexcept { return static_cast<float>(positionOf(m_value)); }
 
 double Slider::snapped(double value) const noexcept {
   const double clamped = std::clamp(value, m_min, m_max);
-  if (m_step <= 0.0 || m_max <= m_min) {
+  if (m_step <= 0.0 || m_stepRatio > 0.0 || m_max <= m_min) {
     return clamped;
   }
 

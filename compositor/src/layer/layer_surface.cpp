@@ -779,7 +779,7 @@ namespace andromeda {
       return Stacking::Normal;
     }
     const std::string name = currentLayerNamespace(ns);
-    if (name == "andromeda-screenshot-region") {
+    if (name == "andromeda-screenshot-region" || name == "andromeda-screen-flash") {
       return Stacking::Cover;
     }
     return name.starts_with("andromeda-bar-") || std::ranges::find(kStatus, name) != kStatus.end() ? Stacking::Status

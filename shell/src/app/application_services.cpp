@@ -1224,6 +1224,7 @@ void Application::reconcileOutputSurfaces() {
   m_lockScreen.onOutputChange();
   syncWallpaperDepth();
   m_idleGraceOverlay.onOutputChange();
+  m_screenFlash.onOutputChange();
   m_idleInhibitor.onOutputChange();
   m_screenshotService.onOutputChange();
   m_osdOverlay.onOutputChange();
@@ -1323,7 +1324,9 @@ void Application::initWaylandCallbacks() {
   m_wayland.setShellBellCallback([this](const std::string& appId) {
     kLog.debug("system bell from '{}'", appId);
     if (m_soundPlayer != nullptr) {
-      m_soundPlayer->play("bell");
+      m_soundPlayer->play(SoundPlayer::kEventBell);
+    } else {
+      flashOnAlert();
     }
   });
   m_wayland.setAccessibilityToggledCallback([this](std::uint32_t feature, bool enabled) {
@@ -1907,11 +1910,18 @@ void Application::startAudioServices() {
     m_wirePlumberMixer->setChangeCallback([svc = pipewire()](std::uint32_t id, float volume, bool muted) {
       svc->onMixerVolumeChanged(id, volume, muted);
     });
+    m_wirePlumberMixer->setMonoChangeCallback([this] { m_settingsWindow.onExternalOptionsChanged(); });
   } catch (const std::exception& e) {
     kLog.warn("pipewire disabled: {}", e.what());
     // The service keeps a raw pointer to the mixer, so it goes first.
     m_pipewireModule->stop();
     m_wirePlumberMixer.reset();
+  }
+}
+
+void Application::flashOnAlert() {
+  if (m_configService.config().accessibility.flashScreenOnAlerts) {
+    m_screenFlash.flash();
   }
 }
 
@@ -1987,6 +1997,7 @@ void Application::initBrightnessAndPipewire() {
         "andromeda-audio"
     );
     m_soundPlayer = std::make_shared<SoundPlayer>();
+    m_soundPlayer->setAlertCallback([this] { flashOnAlert(); });
 
     auto applySoundConfig = [this] {
       if (m_soundPlayer == nullptr) {

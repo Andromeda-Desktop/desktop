@@ -1180,6 +1180,7 @@ void Application::initNotificationAndOsd() {
       }
   );
   m_idleGraceOverlay.initialize(m_wayland, &m_renderContext);
+  m_screenFlash.initialize(m_wayland, &m_renderContext);
   m_pluginIdleWatches.initialize(m_wayland);
   m_wayland.setIdleCapabilitiesReadyCallback([this] {
     m_idleManager.reload(m_configService.config().idle);

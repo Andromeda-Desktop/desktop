@@ -19,6 +19,10 @@ public:
 
   void setRange(double minValue, double maxValue);
   void setStep(double step);
+  // Steps of equal ratio in place of equal size, for a range above zero: the track is logarithmic, a key press moves by
+  // `ratio` times, a drag lands on the minimum times a power of it, and a value set from outside stays as it is. 0 is
+  // linear.
+  void setStepRatio(double ratio);
   void setValue(double value);
   void setEnabled(bool enabled);
   void setTrackHeight(float height);
@@ -66,6 +70,10 @@ private:
   [[nodiscard]] float thumbInset(float trackWidth) const noexcept;
   [[nodiscard]] float valueX() const noexcept { return xAt(normalizedValue()); }
   [[nodiscard]] double valueAt(float x) const;
+  // The value `count` key steps above `from`.
+  [[nodiscard]] double stepped(double from, double count) const noexcept;
+  // Where `value` lies from the minimum (0) to the maximum (1).
+  [[nodiscard]] double positionOf(double value) const noexcept;
   void updateFromLocalX(float x);
   void preview(float x);
   void endPreview();
@@ -91,6 +99,7 @@ private:
   double m_min = 0.0;
   double m_max = 100.0;
   double m_step = 1.0;
+  double m_stepRatio = 0.0;
   double m_value = 50.0;
   bool m_enabled = true;
   bool m_wheelAdjustEnabled = false;

@@ -66,6 +66,7 @@
 #include "shell/osd/toast_overlay.h"
 #include "shell/live_activity/live_activity_island.h"
 #include "shell/osd/privacy_osd.h"
+#include "shell/osd/screen_flash.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/plugin_layer/plugin_layer_host.h"
 #include "shell/session/session_action_runner.h"
@@ -224,6 +225,8 @@ private:
   void initAuxServicesAndHooks();
   void initSystemBusServices();
   void startAudioServices();
+  // A bell or an alert sound: the screen flashes while Flash the Screen on Alerts is on.
+  void flashOnAlert();
   void initBrightnessAndPipewire();
   void initEarlySessionBusAndTray();
   void initSessionBusServices();
@@ -467,6 +470,7 @@ private:
   PluginIdleWatches m_pluginIdleWatches;
   IdleGraceOverlay m_idleGraceOverlay;
   LatestRequest m_idleGraceOverlayShow;
+  ScreenFlash m_screenFlash;
   HookManager m_hookManager;
   DependencyService m_dependencyService;
   GammaService m_gammaService;

@@ -874,6 +874,12 @@ radius = 8.0
 ring = 2.0
 ring_color = "#ffffffff"
 
+[component.screen_flash]  # flash on alerts: one soft grey pulse over the screen, seen on light and dark content alike
+color = "#808080ff"
+opacity = 0.45
+duration_ms = 260
+rise = 0.3  # of the duration goes into the fade in, the rest out
+
 [component.hover_panel]  # hover to click: the choice of the next click, at the right screen edge
 width = 88.0
 padding = 8.0

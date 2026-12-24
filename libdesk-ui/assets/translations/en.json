@@ -2740,7 +2740,9 @@
       "times": "{value}×",
       "zoom-footnote": "{toggle} turns Zoom on or off. {in} and {out} change the level.",
       "zoom-toggle-footnote": "{toggle} turns Zoom on or off.",
-      "zoom-level-footnote": "{in} and {out} change the level."
+      "zoom-level-footnote": "{in} and {out} change the level.",
+      "mono-audio": "Mono Audio",
+      "mono-audio-description": "Both sides play the same sound"
     },
     "account": {
       "caption": "Account"
@@ -3197,6 +3199,7 @@
         "window-glass": "Window Glass",
         "greeter": "Login Screen",
         "grouping": "Grouping",
+        "hearing": "Hearing",
         "history": "History",
         "home": "Home",
         "hot-corners": "Hot Corners",
@@ -3681,6 +3684,10 @@
     },
     "schema": {
       "accessibility": {
+        "flash-screen-on-alerts": {
+          "description": "A bell or an alert sound flashes the screen once",
+          "label": "Flash the Screen on Alerts"
+        },
         "high-contrast": {
           "description": "Text and borders stand out more from the background",
           "label": "High Contrast"

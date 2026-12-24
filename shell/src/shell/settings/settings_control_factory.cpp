@@ -1139,7 +1139,7 @@ namespace {
       double value, double minValue, double maxValue, double step, const std::vector<std::string>& path,
       bool integerValue,
       const std::function<std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>(double)>& linkedCommit,
-      std::string valueSuffix, SliderSetting::InvertSlot invertSlot, bool invertEnabled, bool showValue
+      std::string valueSuffix, SliderSetting::InvertSlot invertSlot, bool invertEnabled, bool showValue, double stepRatio
   ) {
     auto& ctx = m_ctx;
     const float scale = m_scale;
@@ -1177,6 +1177,7 @@ namespace {
         .minValue = minValue,
         .maxValue = maxValue,
         .step = step,
+        .stepRatio = stepRatio,
         .value = sliderValue,
         .trackHeight = Style::sliderTrackHeight * scale,
         .thumbSize = Style::sliderThumbSize * scale,

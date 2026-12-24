@@ -173,6 +173,8 @@ namespace settings {
     double minValue = 0.0;
     double maxValue = 1.0;
     double step = 0.01;
+    // Above 1: steps of equal ratio in place of `step` (Slider::setStepRatio).
+    double stepRatio = 0.0;
     bool integerValue = false;
     InvertSlot invertSlot = InvertSlot::None;
     bool invertEnabled = true; // only meaningful when invertSlot == Toggle
@@ -334,6 +336,9 @@ namespace settings {
     bool fingerprintAvailable = false;          // an fprintd reader is present
     bool lightSensorAvailable = false;          // System1 Sensors.HasLight
     bool presenceSensorAvailable = false;       // System1 Sensors.HasPresence
+    // Mono Audio is WirePlumber's own setting: empty while it is not there, no row without a way to set it.
+    std::optional<bool> monoAudio;
+    std::function<void(bool on)> setMonoAudio;
     std::vector<std::string> powerProfiles;     // power-profiles-daemon profiles; empty without the daemon
     std::string schedExtScheduler; // the running sched_ext scheduler; app priority (CPU weights) has no effect under it
     std::optional<std::size_t> backgroundActivityCount; // flagged background services at the last check; none = not checked

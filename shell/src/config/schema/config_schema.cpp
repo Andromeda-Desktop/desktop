@@ -3345,6 +3345,15 @@ namespace noctalia::config::schema {
                 .tags = "accessibility high contrast visually impaired",
             }
         ),
+        field(
+            &AccessibilityConfig::flashScreenOnAlerts, "flash_screen_on_alerts",
+            RowSpec{
+                .section = "accessibility",
+                .group = "accessibility",
+                .label = "accessibility.flash-screen-on-alerts",
+                .tags = "accessibility hearing deaf visual bell flash notification sound",
+            }
+        ),
     };
     return s;
   }

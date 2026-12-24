@@ -17,6 +17,7 @@
 #include "i18n/i18n.h"
 #include "ipc/ipc_service.h"
 #include "notification/notification_manager.h"
+#include "pipewire/pipewire_service.h"
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
@@ -731,6 +732,14 @@ settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
   env.fingerprintAvailable = m_enroll != nullptr && m_enroll->fingerPresent();
   env.lightSensorAvailable = m_sensors != nullptr && m_sensors->light();
   env.presenceSensorAvailable = m_sensors != nullptr && m_sensors->presence();
+  if (const PipeWireService* audio = m_audioProvider ? m_audioProvider() : nullptr) {
+    env.monoAudio = audio->monoAudio();
+    env.setMonoAudio = [provider = m_audioProvider](bool on) {
+      if (PipeWireService* service = provider()) {
+        service->setMonoAudio(on);
+      }
+    };
+  }
   if (const PowerProfilesService* profiles = m_powerProfilesProvider ? m_powerProfilesProvider() : nullptr) {
     env.powerProfiles = profiles->profiles();
   }

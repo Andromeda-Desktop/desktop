@@ -127,6 +127,9 @@ public:
   // WirePlumber mixer used for device volume/mute (keeps pavucontrol/pulse in sync). Writes made
   // before it finishes connecting are queued and flushed on activation.
   void setWirePlumberMixer(WirePlumberMixer* mixer) { m_wpMixer = mixer; }
+  // Mono Audio, held by WirePlumber (WirePlumberMixer::monoAudio): empty while it is not there.
+  [[nodiscard]] std::optional<bool> monoAudio() const;
+  void setMonoAudio(bool mono);
 
   // Poll integration
   [[nodiscard]] int fd() const noexcept;

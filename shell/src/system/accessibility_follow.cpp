@@ -40,13 +40,22 @@ void AccessibilityFollow::setSources(sdbus::IConnection& sessionBus, std::uint32
   }
   try {
     m_status = sdbus::createProxy(sessionBus, sdbus::ServiceName{"org.a11y.Bus"}, sdbus::ObjectPath{"/org/a11y/bus"});
-    start();
+    m_busWatch = NameOwnerWatch::name(
+        sessionBus, "org.a11y.Bus",
+        [this](const std::string& /*name*/, const std::string& oldOwner, const std::string& newOwner) {
+          disconnect();
+          // ("", "") is the report that nobody owns the name yet: asking starts the service.
+          if (!newOwner.empty() || oldOwner.empty()) {
+            start();
+          }
+        }
+    );
   } catch (const sdbus::Error& error) {
     kLog.warn("cannot follow the focus: {}", error.getMessage());
   }
 }
 
-void AccessibilityFollow::start() {
+void AccessibilityFollow::start() try {
   const std::uint64_t generation = m_generation;
   m_status->callMethodAsync("GetAll")
       .onInterface(kProperties)
@@ -82,6 +91,8 @@ void AccessibilityFollow::start() {
               connect(address);
             });
       });
+} catch (const sdbus::Error& error) {
+  kLog.warn("cannot follow the focus: {}", error.getMessage());
 }
 
 void AccessibilityFollow::enableAccessibility() {
@@ -92,8 +103,9 @@ void AccessibilityFollow::enableAccessibility() {
       .dontExpectReply();
 }
 
-void AccessibilityFollow::stop() {
+void AccessibilityFollow::disconnect() {
   ++m_generation;
+  m_registryWatch = {};
   m_matches.clear();
   m_focusQuery.reset();
   m_caretQuery.reset();
@@ -102,6 +114,11 @@ void AccessibilityFollow::stop() {
   m_connection.reset();
   m_focused = {};
   m_activeApp.clear();
+}
+
+void AccessibilityFollow::stop() {
+  m_busWatch = {};
+  disconnect();
   if (m_status != nullptr && std::exchange(m_enabledHere, false)) {
     try {
       m_status->callMethod("Set")
@@ -121,9 +138,7 @@ void AccessibilityFollow::connect(const std::string& address) {
     listen();
   } catch (const sdbus::Error& error) {
     kLog.warn("cannot follow the focus: {}", error.getMessage());
-    m_matches.clear();
-    m_registry.reset();
-    m_connection.reset();
+    disconnect();
   }
 }
 
@@ -143,10 +158,22 @@ void AccessibilityFollow::listen() {
   );
   match("type='signal',interface='org.a11y.atspi.Event.Window'", &AccessibilityFollow::onWindow);
 
-  // Applications send only the events some listener registered.
   m_registry = sdbus::createProxy(
       *m_connection, sdbus::ServiceName{"org.a11y.atspi.Registry"}, sdbus::ObjectPath{"/org/a11y/atspi/registry"}
   );
+  // A registry that starts again has forgotten its listeners.
+  m_registryWatch = NameOwnerWatch::name(
+      *m_connection, "org.a11y.atspi.Registry",
+      [this](const std::string& /*name*/, const std::string& oldOwner, const std::string& newOwner) {
+        if (!newOwner.empty() || oldOwner.empty()) {
+          registerEvents();
+        }
+      }
+  );
+}
+
+// Applications send only the events some listener registered.
+void AccessibilityFollow::registerEvents() try {
   for (const char* event :
        {"object:state-changed:focused", "object:text-caret-moved", "window:activate", "window:deactivate"}) {
     m_registry->callMethodAsync("RegisterEvent")
@@ -158,6 +185,8 @@ void AccessibilityFollow::listen() {
           }
         });
   }
+} catch (const sdbus::Error& error) {
+  kLog.warn("accessibility event registration failed: {}", error.getMessage());
 }
 
 void AccessibilityFollow::onStateChanged(sdbus::Message message) {
@@ -279,12 +308,7 @@ void AccessibilityFollow::dispatch(const std::vector<pollfd>& /*fds*/, std::size
     }
   } catch (const sdbus::Error& error) {
     kLog.warn("accessibility bus failed: {}", error.getMessage());
-    m_matches.clear();
-    m_focusQuery.reset();
-    m_caretQuery.reset();
-    m_stateQuery.reset();
-    m_registry.reset();
-    m_connection.reset();
+    disconnect();
   }
 }
 

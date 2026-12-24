@@ -137,6 +137,24 @@ namespace settings {
     if (env.compositorSettings == nullptr) {
       appendRow(entries, accessibilityRows, "high_contrast");
     }
+    if (env.setMonoAudio) {
+      entries.push_back(makeEntry(
+          SettingsSection::Accessibility, "accessibility", tr("settings.accessibility.mono-audio"),
+          tr("settings.accessibility.mono-audio-description"), {},
+          ToggleSetting{
+              .checked = env.monoAudio.value_or(false),
+              .enabled = env.monoAudio.has_value(),
+              .id = "accessibility.mono_audio",
+              .onChange =
+                  [set = env.setMonoAudio](bool on, std::function<void()> done) {
+                    set(on);
+                    done();
+                  },
+          },
+          "accessibility hearing deaf mono one ear stereo channels sound"
+      ));
+    }
+    appendRow(entries, accessibilityRows, "flash_screen_on_alerts");
     if (env.openPage) {
       entries.push_back(makeEntry(
           SettingsSection::Accessibility, {}, tr("settings.accessibility.text-size"), {}, {},

@@ -194,6 +194,7 @@ namespace settings {
         };
         choice("input.accessibility.zoom_style", {"full", "lens"}, true, "zoom full screen lens");
         SliderSetting level(compositorNumber(compositor, "input.accessibility.zoom_level"), 1.25, 15.0, 0.25, false);
+        level.stepRatio = 1.25; // the step of the zoom shortcuts
         add(Zoom, "input.accessibility.zoom_level", std::move(level), "zoom level magnification");
         choice(
             "input.accessibility.zoom_pointer", {"centred", "edge", "proportional"}, false, "zoom follow pointer"
