@@ -75,9 +75,19 @@ namespace {
       [bar.windows]
       start = ["weather"]
       center = ["start", "search_pill", "task_view", "windows_taskbar"]
+      end = ["tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications", "show_desktop"]
       [bar.edited]
       start = ["weather", "media"]
       center = ["start", "windows_taskbar"]
+      end = ["tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications", "show_desktop"]
+      [bar.edited_center]
+      start = ["weather"]
+      center = ["start", "media", "windows_taskbar"]
+      end = ["tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications", "show_desktop"]
+      [bar.edited_end]
+      start = ["weather"]
+      center = ["start", "windows_taskbar"]
+      end = ["tray", "windows_clock"]
       [bar.other]
       start = ["weather"]
       center = ["clock"]
@@ -89,6 +99,7 @@ namespace {
     };
     expect(first("windows") == "live_places", "a saved Windows layout kept its plain weather");
     expect(first("edited") == "weather", "a lane the user changed was rewritten");
+    expect(first("edited_center") == "weather" && first("edited_end") == "weather", "a bar the user rearranged was rewritten");
     expect(first("other") == "weather", "another bar's weather was rewritten");
   }
 

@@ -279,13 +279,15 @@ void Application::syncScheduledShutdown() {
 // center island shows the first; the live places of a bar show each.
 void Application::syncLiveActivity() {
   std::vector<LiveActivity> items;
+  const bool watched = m_notificationManager.screenShared() || (m_screenRecorder != nullptr && m_screenRecorder->active());
+  m_liveActivities.setWatched(watched);
   if (m_linkService != nullptr) {
     if (const auto call = m_linkService->activeCall(); call.has_value() && !(call->ringing && m_linkService->callHeld())) {
       LiveActivity activity{
           .key = "call",
           .glyph = "phone",
-          .title = call->caller,
-          .subtitle = call->ringing ? i18n::tr("live-activity.call-ringing") : call->device,
+          .title = watched ? i18n::tr("live-activity.call") : call->caller,
+          .subtitle = call->ringing ? i18n::tr("live-activity.call-ringing") : watched ? std::string() : call->device,
           .open = [this](wl_output* output) {
             m_panelManager.openPanel("control-center", PanelOpenRequest{.output = output, .context = "detail-phone"});
           },
@@ -329,8 +331,8 @@ void Application::syncLiveActivity() {
     LiveActivity activity{
         .key = std::format("notice-{}", notice.id),
         .glyph = "player-pause",
-        .title = notice.summary,
-        .subtitle = notice.body,
+        .title = watched ? i18n::tr("live-activity.paused-job") : notice.summary,
+        .subtitle = watched ? std::string() : notice.body,
         .open = [this](wl_output* output) {
           m_panelManager.openPanel("notification-center", PanelOpenRequest{.output = output});
         },
@@ -379,7 +381,7 @@ void Application::syncLiveActivity() {
                                                                  : m_softwareUpdateService->stagePackage();
     } else if (!m_sessionGuard.blockers().empty()) {
       const SessionGuard::Blocker& first = m_sessionGuard.blockers().front();
-      subtitle = first.who + " · " + first.why;
+      subtitle = watched ? std::string() : first.who + " · " + first.why;
     }
     items.push_back(LiveActivity{
         .key = "session",
@@ -407,7 +409,7 @@ void Application::syncLiveActivity() {
           .glyph = job->kind == DesktopFileOps::Kind::Trash || job->kind == DesktopFileOps::Kind::Delete ? "trash" : "files",
           .title = i18n::trp(std::string("live-activity.") + kTitles[static_cast<std::size_t>(job->kind)],
                              static_cast<long>(job->items)),
-          .subtitle = job->current,
+          .subtitle = watched ? std::string() : job->current,
           .placeTitle = i18n::trp("live-activity.place-items", static_cast<long>(job->items)),
           .placeSubtitle = i18n::tr(
               std::string("live-activity.") + kPlaceStates[static_cast<std::size_t>(job->kind)], "percent",
@@ -428,7 +430,7 @@ void Application::syncLiveActivity() {
       items.push_back(LiveActivity{
           .key = "transfer-" + transfer->transferId,
           .glyph = "device-mobile",
-          .title = transfer->title,
+          .title = watched ? i18n::tr("live-activity.transfer") : transfer->title,
           .subtitle = transfer->subtitle,
           .progress = transfer->progress,
           .actionGlyph = "close",
@@ -2059,7 +2061,10 @@ void Application::applyFocusTriggers() {
           && std::ranges::any_of(pipewire()->privacyState().captures, [](const PrivacyCapture& capture) {
                return capture.kind == PrivacyCaptureKind::Screen;
              });
-  m_notificationManager.setScreenShared(screencast);
+  if (m_notificationManager.screenShared() != screencast) {
+    m_notificationManager.setScreenShared(screencast);
+    syncLiveActivity(); // names go before anyone reads them
+  }
   m_focusTriggerTimer.stop();
   if (m_focusTriggers.empty() && !m_focusTriggerState.applied.has_value()) {
     return;
