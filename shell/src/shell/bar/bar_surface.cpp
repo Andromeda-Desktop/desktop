@@ -587,11 +587,9 @@ namespace bar_detail {
 
 namespace {
 
-  // The Windows taskbar row: Start leads the center section and the app strip follows it.
   bool startIsFixed(const BarInstance& instance) {
-    const auto& widgets = instance.centerWidgets;
-    return !instance.barConfig.islands && !widgets.empty() && widgets.front()->configName() == "start"
-        && std::ranges::any_of(widgets, [](const auto& widget) { return widget->configName() == "windows_taskbar"; });
+    const BarConfig& bar = instance.barConfig;
+    return !bar.islands && bar_fixed_start::applies(bar.startWidgets, bar.centerWidgets);
   }
 
   void layoutBarSections(
