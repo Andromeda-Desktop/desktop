@@ -24,10 +24,10 @@ struct MusicAlbum;
 struct MusicTrack;
 
 struct LibraryPage {
-  enum class Kind : std::uint8_t { Albums, Artists, Songs, Playlists, Album, Artist, Playlist };
+  enum class Kind : std::uint8_t { Albums, Artists, Songs, Playlists, Album, Artist, Playlist, Search };
   Kind kind = Kind::Albums;
   // Names the item across a scan, which moves the indices. Album: the path of one of its tracks; Artist: the name;
-  // Playlist: its file.
+  // Playlist: its file; Search: what was typed.
   std::string key;
 };
 
@@ -60,6 +60,11 @@ public:
     std::function<void(LibraryPage page)> open;
     std::function<void(std::size_t index)> play; // the track at this place of the page
     std::function<void()> shuffle;
+    // The menu of a song or of a playlist, for a secondary click at a scene position.
+    std::function<void(std::size_t index, float sceneX, float sceneY)> menu;
+    // The "+" of a song, and of an album's heading (no index): the playlists to put it in, under the button.
+    std::function<void(std::optional<std::size_t> index, const Node& button)> collect;
+    std::function<void(std::size_t index)> remove; // the Delete key on a song of a playlist
   };
 
   LibraryPane(const MusicLibrary& library, LibraryPage page, std::shared_ptr<LibraryPlace> place, Host host, float scale);
@@ -74,6 +79,11 @@ public:
   // The keyboard focus or its visibility changed.
   void syncFocus();
   [[nodiscard]] InputArea* focusArea() const noexcept { return m_focus; }
+  [[nodiscard]] const LibraryPage& page() const noexcept { return m_page; }
+  // The file of the song at this place of the page; null on a page without songs.
+  [[nodiscard]] const std::filesystem::path* songAt(std::size_t index) const;
+  // The playlist at this place of the Playlists page.
+  [[nodiscard]] std::optional<std::size_t> playlistAt(std::size_t index) const;
 
 protected:
   LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override;
@@ -89,12 +99,13 @@ private:
 
   struct Row {
     std::size_t track = kNoTrack; // index in the library's tracks
-    std::size_t target = 0;       // the album or playlist it opens
+    std::size_t target = 0;       // the album or playlist it opens; Search: the track's album, for its cover
     int number = 0;
     std::string name;             // shown when it is not a library track
     bool playing = false;
   };
 
+  [[nodiscard]] bool listsSongs() const;
   void buildRows();
   void buildList();
   void buildGrid();
@@ -111,6 +122,7 @@ private:
   [[nodiscard]] ScrollView& scrollView() const;
   [[nodiscard]] float itemTop(std::size_t index) const;
   [[nodiscard]] float itemHeight() const;
+  [[nodiscard]] float rowHeight() const; // of the list
   void restoreCursor();
   void arrangeView(Renderer& renderer);
   void restoreAnchor(Renderer& renderer);

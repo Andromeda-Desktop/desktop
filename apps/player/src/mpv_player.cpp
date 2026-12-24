@@ -778,6 +778,23 @@ void MpvPlayer::surround(const std::vector<std::string>& before, const std::vect
   }
 }
 
+void MpvPlayer::playNext(const std::vector<std::string>& paths) {
+  std::int64_t count = 0;
+  std::int64_t here = 0;
+  if (m_mpv == nullptr || m_lib->getProperty(m_mpv, "playlist-count", MPV_FORMAT_INT64, &count) < 0
+      || m_lib->getProperty(m_mpv, "playlist-pos", MPV_FORMAT_INT64, &here) < 0 || here < 0) {
+    return;
+  }
+  setAutoAdvance(true);
+  for (const std::string& path : paths) {
+    if (append(path)) {
+      const std::string from = std::to_string(count++);
+      const std::string to = std::to_string(++here);
+      command({"playlist-move", from.c_str(), to.c_str()});
+    }
+  }
+}
+
 // A file that stopped on its last frame left the player paused: the next one still plays.
 void MpvPlayer::leaveEnd() {
   if (m_state.eof) {

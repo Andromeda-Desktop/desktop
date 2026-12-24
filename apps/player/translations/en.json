@@ -5,6 +5,7 @@
     "player-volume-up": "Volume Up",
     "player-volume-down": "Volume Down",
     "player-back": "Back 10 Seconds",
+    "edit-find": "Search",
     "go-back": "Back",
     "go-forward": "Forward",
     "player-next": "Next",
@@ -17,6 +18,30 @@
   },
   "menu": {
     "playback": "Playback"
+  },
+  "search": {
+    "placeholder": "Search",
+    "title": "Search",
+    "found": "{count} found for “{query}”",
+    "found-plural": "{count} found for “{query}”",
+    "artist": "Artist, {count} album",
+    "artist-plural": "Artist, {count} albums",
+    "playlist": "Playlist, {count} song",
+    "playlist-plural": "Playlist, {count} songs",
+    "nothing": "Nothing found",
+    "nothing-hint": "No song, album, artist or playlist matches “{query}”"
+  },
+  "playlist": {
+    "new": "New Playlist",
+    "new-name": "New playlist",
+    "add-to": "Add to Playlist",
+    "remove": "Remove from Playlist",
+    "rename": "Rename",
+    "trash": "Move to Trash",
+    "play-next": "Play Next",
+    "go-album": "Go to Album",
+    "go-artist": "Go to Artist",
+    "empty-hint": "Press + on a song to put it here"
   },
   "library": {
     "now-playing": "Now Playing",
@@ -39,7 +64,7 @@
       "untagged-hint": "Songs without album details are in Songs",
       "songs": "No songs",
       "playlists": "No playlists",
-      "playlists-hint": "Playlists in Music/Playlists appear here"
+      "playlists-hint": "Press + on a song to start one"
     }
   },
   "pip": {

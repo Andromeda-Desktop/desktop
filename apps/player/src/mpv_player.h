@@ -133,6 +133,8 @@ public:
   void surround(const std::vector<std::string>& before, const std::vector<std::string>& after,
                 const std::function<double(const std::string&)>& start);
   void playAt(std::size_t index);
+  // Puts files behind the playing one, before the rest of the queue.
+  void playNext(const std::vector<std::string>& paths);
   // The playing file first, then the others in a random order; off brings the old order back.
   void setShuffled(bool shuffled);
   // Off: each file of the queue stops on its last frame, as the last one always does.

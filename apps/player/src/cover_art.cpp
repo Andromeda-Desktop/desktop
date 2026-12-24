@@ -10,7 +10,7 @@
 #include <cmath>
 #include <string>
 
-CoverArt::CoverArt(float scale) {
+CoverArt::CoverArt(float scale, bool round) : m_round(round) {
   const float radius = Style::scaledRadiusSm(scale);
   m_plate = static_cast<Box*>(addChild(ui::box({.fill = colorSpecFromRole(ColorRole::Fill1), .radius = radius})));
   m_glyph = static_cast<Glyph*>(
@@ -27,6 +27,10 @@ void CoverArt::show(Renderer& renderer, const std::filesystem::path& path, float
   m_path = path;
   m_size = size;
   m_glyph->setGlyphSize(std::round(size * 0.3F));
+  if (m_round) {
+    m_plate->setRadius(size / 2.0F);
+    m_image->setRadius(size / 2.0F);
+  }
   m_glyph->setVisible(path.empty());
   m_image->setVisible(!path.empty());
   if (path.empty()) {

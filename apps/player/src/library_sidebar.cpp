@@ -6,6 +6,9 @@
 #include "platform/input_events.h"
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
+#include "ui/builders.h"
+#include "ui/controls/button.h"
+#include "ui/controls/label.h"
 #include "ui/controls/selection_list.h"
 #include "ui/controls/status_row.h"
 #include "ui/style.h"
@@ -16,9 +19,9 @@
 #include <utility>
 
 LibrarySidebar::LibrarySidebar(
-    float scale, float width, std::vector<Entry> entries, int selected, std::function<void(int id)> onSelect
+    float scale, float width, std::vector<Entry> entries, Playlists playlists, int selected, std::function<void(int id)> onSelect
 )
-    : m_entries(std::move(entries)), m_selected(selected), m_onSelect(std::move(onSelect)) {
+    : m_scale(scale), m_entries(std::move(entries)), m_selected(selected), m_onSelect(std::move(onSelect)) {
   setDirection(FlexDirection::Vertical);
   setAlign(FlexAlign::Stretch);
   setPadding(Tokens::componentSidebarPadding * scale);
@@ -36,21 +39,56 @@ LibrarySidebar::LibrarySidebar(
 
   auto list = std::make_unique<SelectionList>(scale);
   list->setGap(Tokens::spaceP2 * scale);
-  const bool rail = width < Tokens::componentSidebarWidth * scale / 2.0F;
+  const bool rail = isRail(scale, width);
   for (const Entry& entry : m_entries) {
-    auto row = std::make_unique<StatusRow>(scale);
-    row->setOneLine(true);
-    row->setMinHeight(Tokens::componentSidebarRow * scale);
-    row->setPadding(0.0F, Tokens::componentSidebarRowInset * scale);
-    row->setRadius(Style::scaledRadius(Tokens::componentSidebarRowRadius, scale));
-    row->setRail(rail);
-    row->setOnClick([this, id = entry.id] { m_onSelect(id); });
-    m_rows.push_back(row.get());
-    list->addChild(std::move(row));
+    list->addChild(makeRow(entry, rail));
+  }
+  if (!rail) {
+    auto header = ui::row({.align = FlexAlign::Center, .minHeight = Tokens::sizeControlS * scale});
+    header->setPadding(Tokens::spaceP16 * scale, Tokens::spaceP4 * scale, Tokens::spaceP4 * scale,
+                       Tokens::componentSidebarRowInset * scale);
+    header->addChild(ui::label({.text = i18n::tr("player.library.playlists"), .fontSize = Tokens::typeCaption.size * scale,
+                                .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1,
+                                .flexGrow = 1.0F}));
+    const float side = Tokens::sizeControlS * scale;
+    header->addChild(ui::button({.glyph = std::string("plus"), .glyphSize = Tokens::sizeSymbolInline * scale,
+                                 .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("player.playlist.new"),
+                                 .radius = side / 2.0F, .width = side, .height = side, .onClick = std::move(playlists.create)}));
+    list->addChild(std::move(header));
+    for (Entry& entry : playlists.entries) {
+      auto row = makeRow(entry, false);
+      row->setOnSecondaryClick([menu = playlists.menu, id = entry.id](float x, float y) { menu(id, x, y); });
+      list->addChild(std::move(row));
+      m_entries.push_back(std::move(entry));
+    }
   }
   m_list = static_cast<SelectionList*>(addChild(std::move(list)));
   paintRows();
   m_list->setSelected(selectedRow(), false);
+}
+
+bool LibrarySidebar::isRail(float scale, float width) { return width < Tokens::componentSidebarWidth * scale / 2.0F; }
+
+std::unique_ptr<StatusRow> LibrarySidebar::makeRow(const Entry& entry, bool rail) {
+  auto row = std::make_unique<StatusRow>(m_scale);
+  row->setOneLine(true);
+  row->setMinHeight(Tokens::componentSidebarRow * m_scale);
+  row->setPadding(0.0F, Tokens::componentSidebarRowInset * m_scale);
+  row->setRadius(Style::scaledRadius(Tokens::componentSidebarRowRadius, m_scale));
+  row->setRail(rail);
+  row->setOnClick([this, id = entry.id] { m_onSelect(id); });
+  m_rows.push_back(row.get());
+  return row;
+}
+
+InputArea* LibrarySidebar::rename(int id, std::function<void(std::optional<std::string>)> done) {
+  const auto it = std::ranges::find(m_entries, id, &Entry::id);
+  if (it == m_entries.end()) {
+    return nullptr;
+  }
+  StatusRow* row = m_rows[static_cast<std::size_t>(it - m_entries.begin())];
+  row->beginRename(it->name, std::move(done));
+  return row->renameArea();
 }
 
 StatusRow* LibrarySidebar::selectedRow() const {
@@ -68,7 +106,8 @@ void LibrarySidebar::select(int id) {
 
 void LibrarySidebar::paintRows() {
   for (std::size_t i = 0; i < m_rows.size(); ++i) {
-    m_rows[i]->setData({.symbol = m_entries[i].symbol, .name = m_entries[i].name, .selected = m_entries[i].id == m_selected});
+    m_rows[i]->setData({.symbol = m_entries[i].symbol, .name = m_entries[i].name, .time = m_entries[i].detail,
+                        .selected = m_entries[i].id == m_selected});
   }
 }
 
