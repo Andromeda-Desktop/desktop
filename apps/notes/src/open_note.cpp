@@ -34,9 +34,26 @@ namespace notes {
     return at != m_sessions.end() ? &at->second : nullptr;
   }
 
-  const OpenNotes::Session* OpenNotes::shown() const {
-    const auto at = m_sessions.find(m_shown);
+  const OpenNotes::Session* OpenNotes::shown(View view) const {
+    const auto at = m_sessions.find(m_shown[static_cast<std::size_t>(view)]);
     return at != m_sessions.end() ? &at->second : nullptr;
+  }
+
+  std::optional<View> OpenNotes::viewOf(SessionId id) const {
+    for (const View view : kViews) {
+      if (id != 0 && m_shown[static_cast<std::size_t>(view)] == id) {
+        return view;
+      }
+    }
+    return std::nullopt;
+  }
+
+  void OpenNotes::unshow(SessionId id) {
+    for (SessionId& shown : m_shown) {
+      if (shown == id) {
+        shown = 0;
+      }
+    }
   }
 
   SessionId OpenNotes::idOf(const std::filesystem::path& path) const {
@@ -51,34 +68,38 @@ namespace notes {
 
   bool OpenNotes::holds(const std::filesystem::path& path) const { return idOf(path) != 0; }
 
-  const std::filesystem::path* OpenNotes::shownPath() const {
-    const Session* session = shown();
+  const std::filesystem::path* OpenNotes::shownPath(View view) const {
+    const Session* session = shown(view);
     return session != nullptr ? &session->path : nullptr;
   }
 
-  const std::string& OpenNotes::shownBody() const {
-    const Session* session = shown();
+  const std::string& OpenNotes::shownBody(View view) const {
+    const Session* session = shown(view);
     return session != nullptr ? session->body : kNoText;
   }
 
-  bool OpenNotes::shownEditable() const {
-    const Session* session = shown();
+  bool OpenNotes::shownEditable(View view) const {
+    const Session* session = shown(view);
     return session != nullptr && session->editable;
   }
 
-  const std::string& OpenNotes::shownFront() const {
-    const Session* session = shown();
+  const std::string& OpenNotes::shownFront(View view) const {
+    const Session* session = shown(view);
     return session != nullptr ? session->front : kNoText;
   }
 
-  bool OpenNotes::shownGone() const {
-    const Session* session = shown();
+  bool OpenNotes::shownGone(View view) const {
+    const Session* session = shown(view);
     return session != nullptr && std::holds_alternative<Gone>(session->state);
   }
 
-  bool OpenNotes::shownFresh() const {
-    const Session* session = shown();
+  bool OpenNotes::shownFresh(View view) const {
+    const Session* session = shown(view);
     return session != nullptr && session->fresh;
+  }
+
+  bool OpenNotes::failing() const {
+    return std::ranges::any_of(m_sessions, [](const auto& entry) { return entry.second.trouble == Trouble::NotSaved; });
   }
 
   std::optional<Failure> OpenNotes::stuck() const {
@@ -110,19 +131,19 @@ namespace notes {
       return;
     }
     m_sessions.erase(id);
-    if (m_shown == id) {
-      m_shown = 0;
-    }
+    unshow(id);
   }
 
-  Trouble OpenNotes::trouble() const {
-    const Session* session = shown();
+  Trouble OpenNotes::trouble(View view) const {
+    const Session* session = shown(view);
     return session != nullptr ? session->trouble : Trouble::None;
   }
 
   void OpenNotes::sync() {
-    if (Session* session = find(m_shown); session != nullptr && session->editable) {
-      session->body = m_page();
+    for (const View view : kViews) {
+      if (Session* session = find(shownIn(view)); session != nullptr && session->editable) {
+        session->body = m_page(view);
+      }
     }
   }
 
@@ -133,13 +154,14 @@ namespace notes {
     if (changed) {
       session.body = body;
     }
+    const std::optional<View> view = viewOf(id);
     if (session.editable != editable) {
       session.editable = editable;
-      if (id == m_shown) {
-        jobs.emplace_back(ReshowJob{});
+      if (view) {
+        jobs.emplace_back(ReshowJob{*view});
       }
-    } else if (changed && id == m_shown) {
-      jobs.emplace_back(AdoptJob{session.body});
+    } else if (changed && view) {
+      jobs.emplace_back(AdoptJob{session.body, *view});
     }
   }
 
@@ -191,7 +213,7 @@ namespace notes {
         || std::holds_alternative<Merging>(session->state) || std::holds_alternative<Moving>(session->state)) {
       return;
     }
-    const bool left = id != m_shown;
+    const bool left = !viewOf(id);
     if (std::holds_alternative<Dirty>(session->state)) {
       const bool urgent = left || m_closing || session->after.has_value();
       if (session->wait == Wait::None || (session->wait == Wait::Debounce && urgent)) {
@@ -239,18 +261,18 @@ namespace notes {
     }
   }
 
-  std::uint64_t OpenNotes::shownId() const {
-    const Session* session = shown();
+  std::uint64_t OpenNotes::shownId(View view) const {
+    const Session* session = shown(view);
     return session != nullptr ? session->page : 0;
   }
 
-  SessionId OpenNotes::hold() {
-    Session* session = find(m_shown);
+  SessionId OpenNotes::hold(View view) {
+    Session* session = find(shownIn(view));
     if (session == nullptr) {
       return 0;
     }
     ++session->held;
-    return m_shown;
+    return shownIn(view);
   }
 
   Jobs OpenNotes::release(SessionId id) {
@@ -309,27 +331,52 @@ namespace notes {
       return;
     }
     // Into the text held here: a write of the file alone would leave the two to be merged.
-    const auto changed =
-        desk::notes::editText(session->front + session->body, edits(m_folder / session->path.parent_path()));
-    if (!changed) {
+    if (!amend(holder, *session, edits, Wait::Debounce, jobs)) {
       jobs.emplace_back(DroppedJob{});
-      return;
     }
-    if (*changed == session->front + session->body) {
-      return;
+  }
+
+  bool OpenNotes::amend(SessionId id, Session& session, const LateEdits& edits, Wait wait, Jobs& jobs) {
+    const auto changed =
+        desk::notes::editText(session.front + session.body, edits(m_folder / session.path.parent_path()));
+    if (!changed) {
+      return false;
     }
-    ++session->revision;
-    session->fresh = false;
-    session->renaming = true;
-    if (std::holds_alternative<Clean>(session->state)) {
-      session->state = Dirty{};
+    if (*changed == session.front + session.body) {
+      return true;
     }
-    if (session->wait != Wait::Retry) {
-      session->wait = Wait::Debounce;
-      jobs.emplace_back(TimerJob{holder, kSaveDelay});
+    ++session.revision;
+    session.fresh = false;
+    session.renaming = true;
+    if (std::holds_alternative<Clean>(session.state)) {
+      session.state = Dirty{};
     }
-    put(holder, *session, *changed, session->editable, jobs);
-    settle(holder, jobs);
+    if (session.wait != Wait::Retry) {
+      session.wait = wait;
+      if (wait == Wait::Debounce) {
+        jobs.emplace_back(TimerJob{id, kSaveDelay});
+      }
+    }
+    put(id, session, *changed, session.editable, jobs);
+    settle(id, jobs);
+    return true;
+  }
+
+  Jobs OpenNotes::edit(const std::filesystem::path& path, const std::string& of, LateEdits edits) {
+    Jobs jobs;
+    sync();
+    const SessionId id = idOf(path);
+    Session* session = find(id);
+    if (session != nullptr && !of.empty() && noteId(session->front) != of) {
+      session = nullptr;
+    }
+    if (session == nullptr) {
+      jobs.emplace_back(EditJob{path, of, std::move(edits), true});
+    } else if (!session->editable || std::holds_alternative<Gone>(session->state)
+               || !amend(id, *session, edits, Wait::None, jobs)) {
+      jobs.emplace_back(DroppedJob{true});
+    }
+    return jobs;
   }
 
   void OpenNotes::releaseLate(Jobs& jobs) {
@@ -350,10 +397,10 @@ namespace notes {
     }
   }
 
-  Jobs OpenNotes::show(const std::filesystem::path& path, std::string text, bool editable, bool made) {
+  Jobs OpenNotes::show(const std::filesystem::path& path, std::string text, bool editable, bool made, View view) {
     Jobs jobs;
     sync();
-    const SessionId previous = m_shown;
+    const SessionId previous = shownIn(view);
     // A note just made has a name of its own: one still held under it has lost its file.
     SessionId id = made ? 0 : idOf(path);
     if (id == 0) {
@@ -375,9 +422,9 @@ namespace notes {
       m_places[session.page] = {path, front};
       m_sessions.emplace(id, std::move(session));
     }
-    m_shown = id;
+    shownIn(view) = id;
     m_closing = false;
-    if (previous != 0 && previous != id) {
+    if (previous != 0 && previous != id && !viewOf(previous)) {
       if (Session* left = find(previous); left != nullptr && left->trouble == Trouble::SavedBeside) {
         left->trouble = Trouble::None;
       }
@@ -391,25 +438,27 @@ namespace notes {
     return jobs;
   }
 
-  Jobs OpenNotes::hide() {
+  Jobs OpenNotes::hide(View view) {
     Jobs jobs;
     sync();
-    const SessionId previous = std::exchange(m_shown, 0);
+    const SessionId previous = std::exchange(shownIn(view), 0);
     settle(previous, jobs);
     return jobs;
   }
 
-  Jobs OpenNotes::edited() {
+  Jobs OpenNotes::edited(View view) {
     Jobs jobs;
-    Session* session = find(m_shown);
+    Session* session = find(shownIn(view));
     if (session == nullptr || !session->editable) {
       return jobs;
     }
+    // Typed in this page: its text is the note's, whatever another view still holds.
+    session->body = m_page(view);
     ++session->revision;
     session->fresh = false;
     session->renaming = true;
     session->wait = Wait::Debounce;
-    jobs.emplace_back(TimerJob{m_shown, kSaveDelay});
+    jobs.emplace_back(TimerJob{shownIn(view), kSaveDelay});
     if (std::holds_alternative<Clean>(session->state) || std::holds_alternative<Gone>(session->state)) {
       session->state = Dirty{};
     }
@@ -723,7 +772,7 @@ namespace notes {
       session->state = Gone{};
     }
     // The file differs from what was saved here: it is read again for the next write's base.
-    if (crossed && (id == m_shown || unsaved)) {
+    if (crossed && (viewOf(id) || unsaved)) {
       reread(id, *session, jobs);
     } else {
       settle(id, jobs);
@@ -746,9 +795,7 @@ namespace notes {
     if (gone && !unsaved) {
       forget(session->path);
       m_sessions.erase(id);
-      if (m_shown == id) {
-        m_shown = 0;
-      }
+      unshow(id);
       releaseLate(jobs);
       return jobs;
     }
@@ -774,9 +821,7 @@ namespace notes {
     }
     relocate(session->path, *result);
     m_sessions.erase(id);
-    if (m_shown == id) {
-      m_shown = 0;
-    }
+    unshow(id);
     releaseLate(jobs);
     return jobs;
   }

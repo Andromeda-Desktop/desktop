@@ -198,11 +198,7 @@ namespace notes {
       }
     }
     std::ranges::sort(catalogue->notebooks, {}, [](const std::string& name) { return StringUtils::foldForSearch(name); });
-    for (const desk::notes::KeyPoint& point : m_index.keyPoints()) {
-      if (!point.done && point.when) {
-        catalogue->due.push_back({point.path, point.when->date});
-      }
-    }
+    catalogue->points = m_index.keyPoints();
     post([this, catalogue = std::shared_ptr<const Catalogue>(std::move(catalogue))] {
       watch(catalogue->folders);
       m_events.catalogue(catalogue);

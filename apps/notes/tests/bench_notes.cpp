@@ -1,4 +1,5 @@
 // Times the index, the window's lists and search per key over 5 000 notes in 40 notebooks, one of them 1 MB.
+#include "key_points.h"
 #include "notes/index.h"
 #include "places.h"
 
@@ -30,7 +31,9 @@ namespace {
       text += words[(word * 7 + static_cast<std::size_t>(number)) % std::size(words)];
       text += word % 12 == 11 ? "\n" : " ";
     }
-    return text + "\n- [ ] call back 2026-12-24 #key\n";
+    // Four key points a note, 20 000 in all: open, due, highlighted and done.
+    return text + "\n- [ ] call back @2026-12-24 #key\n- [ ] send the ==final list== #key\n- order chairs #key\n"
+        + "- [x] book the hall @2026-12-12 #key\n";
   }
 
 } // namespace
@@ -71,11 +74,7 @@ int main() {
   notes::Catalogue catalogue;
   catalogue.rows = index.rows();
   catalogue.deleted = index.deleted();
-  for (const desk::notes::KeyPoint& point : index.keyPoints()) {
-    if (point.when) {
-      catalogue.due.push_back({point.path, std::chrono::year(2026) / 12 / 24});
-    }
-  }
+  catalogue.points = index.keyPoints();
   for (int notebook = 0; notebook < kNotebooks; ++notebook) {
     catalogue.notebooks.push_back("Book " + std::to_string(notebook));
   }
@@ -87,6 +86,19 @@ int main() {
   const auto listed = notes::notesIn(catalogue, {}, today);
   std::printf("counts and the list, on the UI thread: %.1f ms (%zu rows, %zu open key points)\n", since(start),
               listed.size(), counts.keyPoints);
+
+  for (const auto& [filter, name] : {std::pair{notes::PointFilter::Open, "Open"},
+                                     std::pair{notes::PointFilter::Due, "Due"},
+                                     std::pair{notes::PointFilter::Done, "Done"}}) {
+    start = std::chrono::steady_clock::now();
+    const auto cards = notes::keyCards(catalogue, filter, today);
+    const auto places = notes::placeCards(cards, 2, 52.0F, 36.0F, 16.0F, 16.0F);
+    std::printf("Key Points %s, on the UI thread: %.1f ms (%zu cards of %zu points)\n", name, since(start),
+                places.size(), catalogue.points.size());
+    start = std::chrono::steady_clock::now();
+    const auto held = notes::keepPlaces(cards, notes::keyCards(catalogue, filter, today), catalogue);
+    std::printf("  again, cards held in place: %.1f ms (%zu cards)\n", since(start), held.size());
+  }
 
   double worst = 0.0;
   for (const std::string query : {"harbour ledger", "note 4999", "zebra"}) {

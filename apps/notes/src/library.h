@@ -22,18 +22,12 @@
 
 namespace notes {
 
-  // An open key point with a date.
-  struct DuePoint {
-    std::filesystem::path path;
-    std::chrono::year_month_day date;
-  };
-
   // Everything the window lists, as the files were at one moment.
   struct Catalogue {
     std::vector<desk::notes::Row> rows;    // newest first
     std::vector<desk::notes::Row> deleted; // newest first
     std::vector<std::string> notebooks;    // by name
-    std::vector<DuePoint> due;
+    std::vector<desk::notes::KeyPoint> points; // by note as in `rows`, then by line
     std::vector<std::filesystem::path> folders; // those that can hold notes, "" is the Notes folder
     bool readable = true;
     bool scanning = true; // the first look at the files still runs

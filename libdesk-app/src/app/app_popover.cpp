@@ -408,6 +408,11 @@ void AppPopover::refresh() {
   requestLayout();
 }
 
+InputArea* AppPopover::initialFocusArea() {
+  auto* handler = dynamic_cast<KeyHandler*>(m_body);
+  return handler != nullptr ? handler->popoverFocus() : nullptr;
+}
+
 bool AppPopover::preDispatchKeyboard(const KeyboardEvent& event) {
   if (m_morphing && !m_incomingStarted) {
     return false; // the new face does not show yet: its keys wait, the popover's own (Escape) still act

@@ -36,7 +36,7 @@ public:
 
   void update(float viewportExtent, float contentExtent, float scrollOffset);
 
-  // Marks on the track (commands, find hits), as fractions of the content extent, 0 = start.
+  // Marks along the bar (commands, find hits), as fractions of the content extent, 0 = start.
   void setMarks(std::vector<float> marks);
   // One mark drawn over the others in `color` (the current find hit); nullopt removes it.
   void setCurrentMark(std::optional<float> mark, const ColorSpec& color);
@@ -68,10 +68,9 @@ private:
   void reveal();
   void driveReveal(float target);
 
-  RectNode* m_track = nullptr;
   RectNode* m_thumb = nullptr;
   std::vector<float> m_marks;
-  std::vector<RectNode*> m_markNodes; // drawn between the track and the thumb
+  std::vector<RectNode*> m_markNodes; // drawn below the thumb
   std::optional<float> m_currentMark;
   ColorSpec m_currentMarkColor;
   RectNode* m_currentMarkNode = nullptr; // above the other marks, below the thumb

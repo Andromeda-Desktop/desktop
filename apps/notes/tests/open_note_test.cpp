@@ -25,6 +25,7 @@ namespace fs = std::filesystem;
 using desk::notes::Failure;
 using notes::Jobs;
 using notes::OpenNotes;
+using notes::View;
 using notes::SessionId;
 
 namespace {
@@ -77,6 +78,8 @@ namespace {
     std::mt19937 random;
     std::string page;
     bool pageEditable = false;
+    std::string pinned; // the page of the window kept on top
+    bool pinnedEditable = false;
     OpenNotes notes;
     std::deque<Work> work;
     std::deque<Reply> replies;
@@ -99,7 +102,17 @@ namespace {
 
     World(const fs::path& folder, unsigned seed)
         : root(folder), store(folder, [](const fs::path&, std::string_view) { return false; }), random(seed),
-          notes([this] { return page; }, folder) {}
+          notes([this](View view) { return pageOf(view); }, folder) {}
+
+    std::string& pageOf(View view) { return view == View::Main ? page : pinned; }
+    bool& editableOf(View view) { return view == View::Main ? pageEditable : pinnedEditable; }
+    bool together() const { return notes.shownId(View::Main) != 0 && notes.shownId(View::Main) == notes.shownId(View::Pinned); }
+    // Two pages of one note are one document: a change in either is in both at once.
+    void mirror(View from) {
+      if (together()) {
+        pageOf(notes::otherView(from)) = pageOf(from);
+      }
+    }
 
     int roll(int below) { return std::uniform_int_distribution<int>(0, below - 1)(random); }
 
@@ -124,9 +137,15 @@ namespace {
         if (auto* timer = std::get_if<notes::TimerJob>(&job)) {
           timers.insert(timer->id);
         } else if (auto* adopt = std::get_if<notes::AdoptJob>(&job)) {
-          page = std::move(adopt->body);
-        } else if (std::holds_alternative<notes::ReshowJob>(job)) {
-          showInPage();
+          pageOf(adopt->view) = std::move(adopt->body);
+          mirror(adopt->view);
+        } else if (const auto* reshow = std::get_if<notes::ReshowJob>(&job)) {
+          pageOf(reshow->view) = notes.shownBody(reshow->view);
+          editableOf(reshow->view) = notes.shownEditable(reshow->view);
+          if (together()) {
+            mirror(reshow->view);
+            editableOf(notes::otherView(reshow->view)) = editableOf(reshow->view);
+          }
         } else if (std::holds_alternative<notes::BlockedJob>(job)) {
           ++blocked;
         } else if (std::holds_alternative<notes::DroppedJob>(job)) {
@@ -136,21 +155,30 @@ namespace {
           work.emplace_back(std::move(job));
         }
       }
-      if (notes.shownPath() == nullptr) {
-        page.clear();
-        pageEditable = false;
+      for (const View view : notes::kViews) {
+        if (notes.shownPath(view) == nullptr) {
+          pageOf(view).clear();
+          editableOf(view) = false;
+        }
       }
     }
 
-    void showInPage() {
-      page = notes.shownBody();
-      pageEditable = notes.shownEditable();
+    // A page that takes a note another page shows shares that page's document.
+    void showInPage(View view = View::Main) {
+      pageOf(view) = together() ? pageOf(notes::otherView(view)) : notes.shownBody(view);
+      editableOf(view) = notes.shownEditable(view);
     }
 
-    void open(const fs::path& path, std::string text, bool made) {
+    void open(const fs::path& path, std::string text, bool made, View view = View::Main) {
       const bool editable = *path.begin() != ".deleted" && desk::notes::editable(text);
-      Jobs jobs = notes.show(path, std::move(text), editable, made);
-      showInPage();
+      Jobs jobs = notes.show(path, std::move(text), editable, made, view);
+      showInPage(view);
+      apply(std::move(jobs));
+    }
+
+    void leave(View view) {
+      Jobs jobs = notes.hide(view);
+      showInPage(view);
       apply(std::move(jobs));
     }
 
@@ -290,10 +318,10 @@ namespace {
         apply(notes.removed(remove->id, std::move(reply.path)));
       } else if (const auto* restore = std::get_if<notes::RestoreJob>(&reply.job)) {
         // The window closes a restored note it shows.
-        if (notes.shownPath() != nullptr && *notes.shownPath() == restore->path) {
-          Jobs jobs = notes.hide();
-          showInPage();
-          apply(std::move(jobs));
+        for (const View view : notes::kViews) {
+          if (notes.shownPath(view) != nullptr && *notes.shownPath(view) == restore->path) {
+            leave(view);
+          }
         }
         apply(notes.moved(restore->id, std::move(reply.path)));
       } else if (const auto* edit = std::get_if<notes::EditJob>(&reply.job)) {
@@ -323,6 +351,26 @@ namespace {
       }
     }
 
+    // What Key Points asks of a note by its path: one more line for it.
+    void cardEdit() {
+      const std::vector<fs::path> all = files(false);
+      if (all.empty()) {
+        return;
+      }
+      const fs::path path = all[static_cast<std::size_t>(roll(static_cast<int>(all.size())))];
+      const std::string text = slurp(root / path);
+      const std::string owner = ownerOf(text);
+      if (owner.empty()) {
+        return;
+      }
+      const std::string line = "card" + std::to_string(++counter) + "@" + owner + ";";
+      apply(notes.edit(path, idOf(text).value_or(std::string()), [this, line](const fs::path&) {
+        lastLate = line;
+        typed.insert(line);
+        return std::vector<desk::notes::LineEdit>{desk::notes::AddLine{std::nullopt, line}};
+      }));
+    }
+
     void fire() {
       if (timers.empty()) {
         return;
@@ -348,33 +396,35 @@ namespace {
     }
 
     // The page takes input while it is editable, whatever the model thinks.
-    void edit() {
-      Jobs jobs = notes.edited();
+    void edit(View view = View::Main) {
+      mirror(view);
+      Jobs jobs = notes.edited(view);
       check(!notes.idle(), "an accepted edit was ignored");
       apply(std::move(jobs));
     }
 
-    void type() {
-      if (notes.shownPath() == nullptr || !pageEditable) {
+    void type(View view = View::Main) {
+      if (notes.shownPath(view) == nullptr || !editableOf(view)) {
         return;
       }
-      if (page.empty() && notes.shownFresh()) {
-        page = "# note" + std::to_string(++owners) + "\n";
+      std::string& text = pageOf(view);
+      if (text.empty() && notes.shownFresh(view)) {
+        text = "# note" + std::to_string(++owners) + "\n";
       }
-      const std::string owner = ownerOf(page);
+      const std::string owner = ownerOf(text);
       if (owner.empty()) {
         return;
       }
       const std::string line = "typed" + std::to_string(++counter) + "@" + owner + ";";
-      if (!page.empty() && page.back() != '\n') {
-        page += '\n';
+      if (!text.empty() && text.back() != '\n') {
+        text += '\n';
       }
-      page += line + "\n";
+      text += line + "\n";
       typed.insert(line);
-      edit();
-      handed.emplace_back(notes.shownId(), owner);
-      for (const notes::Unsaved& text : notes.unsaved()) {
-        if (const auto id = idOf(text.text); id && text.path == *notes.shownPath()) {
+      edit(view);
+      handed.emplace_back(notes.shownId(view), owner);
+      for (const notes::Unsaved& unsaved : notes.unsaved()) {
+        if (const auto id = idOf(unsaved.text); id && unsaved.path == *notes.shownPath(view)) {
           ids.emplace(*id, owner);
         }
       }
@@ -388,18 +438,19 @@ namespace {
       }
     }
 
-    void retitle() {
-      if (notes.shownPath() == nullptr || !pageEditable) {
+    void retitle(View view = View::Main) {
+      if (notes.shownPath(view) == nullptr || !editableOf(view)) {
         return;
       }
-      const std::string owner = ownerOf(page);
-      const std::size_t at = page.find("# note");
+      std::string& text = pageOf(view);
+      const std::string owner = ownerOf(text);
+      const std::size_t at = text.find("# note");
       if (owner.empty() || at == std::string::npos) {
         return;
       }
-      const std::size_t end = std::min(page.find('\n', at), page.size());
-      page.replace(at, end - at, "# " + owner + " v" + std::to_string(++counter));
-      edit();
+      const std::size_t end = std::min(text.find('\n', at), text.size());
+      text.replace(at, end - at, "# " + owner + " v" + std::to_string(++counter));
+      edit(view);
     }
 
     void pick() {
@@ -414,6 +465,29 @@ namespace {
         apply(std::move(jobs));
       } else {
         work.emplace_back(Open{path});
+      }
+    }
+
+    // The window on top takes the shown note, another one, or closes.
+    void pin() {
+      if (roll(3) == 0) {
+        leave(View::Pinned);
+        return;
+      }
+      std::vector<fs::path> all = files(false);
+      if (notes.shownPath() != nullptr && roll(2) == 0) {
+        all = {*notes.shownPath()};
+      }
+      if (all.empty()) {
+        return;
+      }
+      const fs::path path = all[static_cast<std::size_t>(roll(static_cast<int>(all.size())))];
+      if (notes.holds(path)) {
+        Jobs jobs = notes.show(path, {}, true, false, View::Pinned);
+        showInPage(View::Pinned);
+        apply(std::move(jobs));
+      } else if (const std::string text = slurp(root / path); !text.empty()) {
+        open(path, text, false, View::Pinned);
       }
     }
 
@@ -499,11 +573,14 @@ namespace {
     }
 
     void step() {
-      const int kind = roll(100);
-      if (kind < 22) {
-        type();
+      const int kind = roll(112);
+      const View view = roll(3) == 0 ? View::Pinned : View::Main;
+      if (kind >= 100) {
+        kind < 106 ? pin() : cardEdit();
+      } else if (kind < 22) {
+        type(view);
       } else if (kind < 25) {
-        retitle();
+        retitle(view);
       } else if (kind < 45) {
         run();
       } else if (kind < 65) {
@@ -527,9 +604,12 @@ namespace {
       } else {
         apply(notes.hide());
       }
-      if (notes.shownPath() != nullptr) {
-        check(pageEditable == notes.shownEditable(), "the page and the note differ on editability");
+      for (const View shown : notes::kViews) {
+        if (notes.shownPath(shown) != nullptr) {
+          check(editableOf(shown) == notes.shownEditable(shown), "a page and its note differ on editability");
+        }
       }
+      check(!together() || page == pinned, "two pages of one note differ");
     }
 
     // Stops the faults and lets every job, reply, event and timer happen.
@@ -998,6 +1078,62 @@ namespace {
     world.checkFiles("after the restore");
   }
 
+  // One note on the page and on top: either page types, the main window moves on, Key Points ticks a line.
+  void twoViews(const fs::path& base) {
+    g_seed = 0;
+    const fs::path folder = base / "two";
+    fs::create_directories(folder);
+    World world(folder, 0);
+    const fs::path path = openOne(world);
+    Jobs jobs = world.notes.show(path, {}, true, false, View::Pinned);
+    world.showInPage(View::Pinned);
+    world.apply(std::move(jobs));
+    check(world.together(), "one note is not shared by its two views");
+
+    world.pinned += "typed on top\n";
+    world.edit(View::Pinned);
+    world.page += "typed on the page\n";
+    world.edit(View::Main);
+    check(world.page == world.pinned, "the pages differ after both typed");
+
+    // The main window moves to a new note: the one on top stays open and is written after the pause, not discarded.
+    world.work.emplace_back(NewNote{});
+    step(world);
+    check(world.notes.shownPath(View::Pinned) != nullptr && !world.together(), "the note on top was lost");
+    world.pinned += "typed after the page moved on\n";
+    world.edit(View::Pinned);
+    world.drain();
+    const fs::path named = *world.notes.shownPath(View::Pinned);
+    for (const char* line : {"typed on top", "typed on the page", "typed after the page moved on"}) {
+      check(slurp(folder / named).find(line) != std::string::npos, std::string("not in the file: ") + line);
+    }
+
+    // A change from Key Points to the open note goes into its own text and is written without a pause.
+    const auto add = [](const std::string& line) {
+      return [line](const fs::path&) {
+        return std::vector<desk::notes::LineEdit>{desk::notes::AddLine{std::nullopt, line}};
+      };
+    };
+    const std::string id = World::idOf(slurp(folder / named)).value_or(std::string());
+    world.apply(world.notes.edit(named, id, add("from a card")));
+    check(world.pinned.find("from a card") != std::string::npos, "the open page did not follow the card");
+    check(std::ranges::any_of(world.work, [](const Work& work) {
+            const auto* job = std::get_if<notes::Job>(&work);
+            return job != nullptr && std::holds_alternative<notes::SaveJob>(*job);
+          }),
+          "a card's change waits to be written");
+    world.drain();
+    check(slurp(folder / named).find("from a card") != std::string::npos, "the card's change is not in the file");
+
+    // Closing on top leaves the note: nothing of it is held, and a change now goes to the file.
+    world.leave(View::Pinned);
+    world.drain();
+    check(!world.notes.holds(named), "a note no view shows is held");
+    world.apply(world.notes.edit(named, id, add("to the file")));
+    world.drain();
+    check(slurp(folder / named).find("to the file") != std::string::npos, "the change to a closed note was lost");
+  }
+
   void scenario(unsigned seed, const fs::path& base) {
     g_seed = seed;
     const fs::path folder = base / std::to_string(seed);
@@ -1014,7 +1150,9 @@ namespace {
     }
     check(world.drain(), "the queues never ran dry");
     check(world.notes.idle(), "a note never came to rest");
-    check(world.notes.held() <= 1, "a left note is still held");
+    const std::size_t shown = (world.notes.shownId(View::Main) != 0 ? 1U : 0U)
+        + (world.notes.shownId(View::Pinned) != 0 && !world.together() ? 1U : 0U);
+    check(world.notes.held() <= shown, "a left note is still held");
     world.checkFiles("at rest");
     checkTargets(world, "at rest");
 
@@ -1072,6 +1210,7 @@ int main() {
   readOfAnOldName(made);
   lateChanges(made);
   moveWhileTyping(made);
+  twoViews(made);
   for (unsigned seed = 1; seed <= 400 && g_failures < 20; ++seed) {
     scenario(seed, made);
   }

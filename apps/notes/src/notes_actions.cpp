@@ -2,7 +2,6 @@
 #include "notes_window.h"
 
 #include "app/app_window.h"
-#include "app/file_chooser.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
@@ -28,7 +27,7 @@ namespace notes {
 
   void NotesWindow::newNote() {
     // An empty one is still on the page: that is the new note.
-    if (!m_loading && m_notes.shownFresh()) {
+    if (!m_loading && !showsPoints() && m_hub.notes().shownFresh()) {
       m_pageInFront = true;
       arrange();
       m_window.input().setFocus(nullptr);
@@ -60,7 +59,7 @@ namespace notes {
   }
 
   void NotesWindow::deleteShown() {
-    if (m_notes.shownPath() == nullptr || m_loading) {
+    if (m_hub.notes().shownPath() == nullptr || m_loading) {
       return;
     }
     const std::filesystem::path note = m_shown;
@@ -136,7 +135,7 @@ namespace notes {
 
   void NotesWindow::runShare(const std::string& command, const std::filesystem::path& note) {
     // The read is queued behind the write, so the file that goes out holds what the page shows.
-    apply(m_notes.flush());
+    m_hub.apply(m_hub.notes().flush());
     m_library.read(note, guarded<Text>([this, command, note](Text text) {
                      if (!text) {
                        actionFailed("notes.failed.share");
@@ -164,17 +163,17 @@ namespace notes {
 
   void NotesWindow::moveNote(const std::filesystem::path& note, const std::string& notebook) {
     m_failure.clear();
-    apply(m_notes.move(note, notebook));
+    m_hub.apply(m_hub.notes().move(note, notebook));
   }
 
   void NotesWindow::deleteNote(const std::filesystem::path& note) {
     m_failure.clear();
-    apply(m_notes.remove(note));
+    m_hub.apply(m_hub.notes().remove(note));
   }
 
   void NotesWindow::restoreNote(const std::filesystem::path& note) {
     m_failure.clear();
-    apply(m_notes.restore(note));
+    m_hub.apply(m_hub.notes().restore(note));
   }
 
   void NotesWindow::confirmDeleteForever(const std::filesystem::path& note) {
@@ -259,107 +258,10 @@ namespace notes {
         [this] { m_window.dismissSheet(); });
   }
 
-  void NotesWindow::actionFailed(const char* key) {
+  void NotesWindow::failed(const char* key) {
     m_failure = i18n::tr(key);
     refreshPage();
-  }
-
-  void NotesWindow::askAboutUnsaved() {
-    const std::optional<Failure> why = m_copying ? std::nullopt : m_notes.stuck();
-    if (why.has_value() == m_asking) {
-      return;
-    }
-    m_asking = why.has_value();
-    if (!why) {
-      m_window.dismissSheet();
-      return;
-    }
-    const auto later = [this](void (NotesWindow::*answer)()) {
-      return [this, answer] { DeferredCall::callLaterIfAlive(m_alive, [this, answer] { (this->*answer)(); }); };
-    };
-    const auto discard = [this] {
-      DeferredCall::callLaterIfAlive(m_alive, [this] {
-        m_asking = false;
-        m_window.dismissSheet();
-        for (const Unsaved& text : m_notes.unsaved()) {
-          m_notes.drop(text.id, text.revision);
-        }
-        settled();
-      });
-    };
-    m_window.presentAlert(
-        {.title = i18n::tr("notes.unsaved.title"),
-         .body = i18n::tr(why == Failure::Refused ? "notes.unsaved.too-large" : "notes.unsaved.folder"),
-         .excerpt = {},
-         .buttons = {{.text = i18n::tr("notes.unsaved.keep"), .onClick = later(&NotesWindow::giveUpClose)},
-                     {.text = i18n::tr("notes.unsaved.copy"),
-                      .variant = ButtonVariant::Primary,
-                      .onClick = later(&NotesWindow::saveCopies)},
-                     {.text = i18n::tr("notes.unsaved.discard"),
-                      .variant = ButtonVariant::Destructive,
-                      .onClick = discard}},
-         .defaultIndex = 1},
-        [this] { giveUpClose(); });
-  }
-
-  void NotesWindow::giveUpClose() {
-    if (std::exchange(m_asking, false)) {
-      m_window.dismissSheet();
-    }
-    m_copying = false;
-    m_closing = false;
-    m_notes.keepOpen();
-    settled();
-  }
-
-  void NotesWindow::saveCopies() {
-    m_asking = false;
-    m_window.dismissSheet();
-    m_copying = true;
-    copyNext(m_notes.unsaved());
-  }
-
-  void NotesWindow::copyNext(std::vector<Unsaved> texts) {
-    if (texts.empty()) {
-      m_copying = false;
-      settled();
-      return;
-    }
-    const Unsaved text = std::move(texts.back());
-    texts.pop_back();
-    m_window.exportHandle([this, alive = std::weak_ptr<int>(m_alive), text, texts](const std::string& parent) {
-      if (alive.expired()) {
-        return;
-      }
-      m_chooser->saveFile(
-          parent, i18n::tr("notes.unsaved.choose"), text.path.filename().string(),
-          [this, alive, text, texts](std::optional<std::filesystem::path> file) {
-            if (alive.expired()) {
-              return;
-            }
-            if (!file) {
-              giveUpClose();
-              return;
-            }
-            // As it is now: more may have been typed while the dialog was up.
-            Unsaved now = text;
-            for (Unsaved& current : m_notes.unsaved()) {
-              if (current.id == text.id) {
-                now = std::move(current);
-              }
-            }
-            m_library.writeCopy(*file, now.path.parent_path(), now.text,
-                                guarded<Done>([this, now, texts](Done done) {
-                                  if (!done) {
-                                    giveUpClose();
-                                    actionFailed("notes.failed.copy");
-                                    return;
-                                  }
-                                  m_notes.drop(now.id, now.revision);
-                                  copyNext(texts);
-                                }));
-          });
-    });
+    showWarning();
   }
 
 } // namespace notes

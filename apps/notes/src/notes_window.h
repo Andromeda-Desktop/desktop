@@ -2,19 +2,18 @@
 
 #include "core/latest_request.h"
 #include "core/shown_timer.h"
-#include "core/timer_manager.h"
 #include "library.h"
+#include "note_hub.h"
 #include "note_list.h"
-#include "open_note.h"
 #include "page.h"
 #include "page_files.h"
 #include "places.h"
+#include "points_view.h"
 
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -29,27 +28,22 @@ class Input;
 class Label;
 class LinkShare;
 class Node;
-class SessionBus;
 class VirtualListView;
 struct KeyboardEvent;
-
-namespace desk {
-  class FileChooser;
-}
 
 namespace notes {
 
   class Sidebar;
 
-  // The one window: places, list and the open note.
-  class NotesWindow {
+  // The main window: places, list and the open note, or the key points of every note.
+  class NotesWindow final : public NoteHub::Host {
   public:
-    NotesWindow(AppWindow& window, Display& display, Library& library, LinkShare* link, SessionBus* bus,
-                std::function<void()> rowsShown);
+    // `keepOnTop` opens the note in the small window.
+    NotesWindow(AppWindow& window, Display& display, NoteHub& hub, LinkShare* link, std::function<void()> rowsShown,
+                std::function<void(const std::filesystem::path&)> keepOnTop);
     ~NotesWindow();
 
     void setCatalogue(std::shared_ptr<const Catalogue> catalogue);
-    void fileChanged(const std::filesystem::path& note);
     void fileRenamed(const std::filesystem::path& from, const std::filesystem::path& to);
     // Logical px of the row each column leads with.
     [[nodiscard]] static float captionHeight();
@@ -58,10 +52,12 @@ namespace notes {
     void focusSearch();
     // Moves it to Recently Deleted, or asks before deleting one that is there.
     void deleteShown();
-    [[nodiscard]] bool hasShown() const { return m_notes.shownPath() != nullptr; }
+    [[nodiscard]] bool hasShown() const { return m_hub.notes().shownPath() != nullptr; }
 
-    // The process ends: saves at once. Returns the texts no write took.
-    [[nodiscard]] std::vector<Unsaved> saveAll();
+    [[nodiscard]] Page& page() override { return m_page; }
+    [[nodiscard]] AppWindow& window() override { return m_window; }
+    void failed(const char* key) override;
+    void settled() override;
 
   private:
     // As tall as the window gives it: a docked sidebar is resized, not rebuilt.
@@ -89,18 +85,24 @@ namespace notes {
     // `front`: in one column the page comes forward.
     void select(const std::filesystem::path& note, bool front, bool focusPage);
     void open(const std::filesystem::path& note, std::string text, bool focusPage, bool made = false);
-    void showInPage();
     void closeNote();
 
-    [[nodiscard]] PageEvents pageEvents();
-    // Tells the page its note's folder, and the room its body has, when either has changed.
-    void followFolder();
-    void followRoom();
-    void openLink(const std::string& uri);
-    void pickPictures(Files files);
-    void keepFiles(std::vector<desk::notes::Attachment> files, std::function<void(Copied)> done);
-    // Holds the shown note until the last copy of the result is gone.
-    [[nodiscard]] std::shared_ptr<void> holdShown();
+    // Key Points and Today take the place of the list and the page.
+    [[nodiscard]] bool showsPoints() const {
+      return m_selection.place == Place::KeyPoints || m_selection.place == Place::Today;
+    }
+    void refreshPoints();
+    // What failed, or that a note cannot be written, over the cards.
+    void showWarning();
+    // Ticks or unticks a line in its note, open or not.
+    void toggle(const Card& card, const desk::notes::KeyPoint& point);
+    // The note of a card's line, on the page.
+    void openPoint(const Card& card, const desk::notes::KeyPoint& point);
+    void addPoint(const std::string& words);
+    void chooseNote(const Node* anchor);
+    // The note a new key point goes to: the chosen one, else the one changed last; null when there is none.
+    [[nodiscard]] const desk::notes::Row* target() const;
+
     [[nodiscard]] bool takesPicture(const Input& input) const;
     [[nodiscard]] bool typingInPage();
     void showList();
@@ -111,8 +113,6 @@ namespace notes {
     void moveSelection(int step);
     bool handleKey(const KeyboardEvent& event);
 
-    void apply(Jobs jobs);
-    void settled();
     template <typename T> std::function<void(T)> guarded(std::function<void(T)> callback) {
       return [alive = std::weak_ptr<int>(m_alive), callback = std::move(callback)](T value) {
         if (!alive.expired()) {
@@ -133,34 +133,22 @@ namespace notes {
     void confirmDeleteForever(const std::filesystem::path& note);
     // Asks for a name, makes the notebook and hands it its folder name.
     void askNotebook(std::function<void(const std::string&)> made);
-    void actionFailed(const char* key);
-
-    // Shows or takes down the question a close asks while a note cannot be written.
-    void askAboutUnsaved();
-    void saveCopies();
-    void copyNext(std::vector<Unsaved> texts);
-    void giveUpClose();
+    void actionFailed(const char* key) { failed(key); }
 
     AppWindow& m_window;
     Display& m_display;
+    NoteHub& m_hub;
     Library& m_library;
     LinkShare* m_link;
-    std::unique_ptr<desk::FileChooser> m_chooser;
     std::function<void()> m_rowsShown;
+    std::function<void(const std::filesystem::path&)> m_keepOnTop;
 
     Page m_page;
     PageDrop m_drop;
-    std::filesystem::path m_pageFolder; // as the page knows it
-    std::uint64_t m_pageNote = 0;
-    std::size_t m_roomFront = 0;
-    OpenNotes m_notes;
-    std::map<SessionId, Timer> m_timers;
+    PointsView m_points;
+    PointFilter m_filter = PointFilter::Open;
+    std::filesystem::path m_target; // chosen for new key points; empty: the note changed last
     ShownTimer m_midnight;
-    int m_copies = 0; // files on their way into a note
-    std::shared_ptr<void> m_picked; // the hold of the dialog whose files are being taken
-    bool m_closing = false;
-    bool m_asking = false;  // the question about unsaved text is up
-    bool m_copying = false; // the user is choosing where a copy goes
 
     std::shared_ptr<const Catalogue> m_catalogue = std::make_shared<Catalogue>();
     Selection m_selection;
@@ -201,8 +189,10 @@ namespace notes {
     Label* m_place = nullptr;
     Label* m_state = nullptr;
     Button* m_restore = nullptr;
+    Button* m_pin = nullptr;
     Button* m_share = nullptr;
     Button* m_more = nullptr;
+    Node* m_pointsNode = nullptr;
     Node* m_pageArea = nullptr;
     Node* m_pageNode = nullptr;
     Node* m_empty = nullptr; // the empty state's holder

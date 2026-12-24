@@ -41,9 +41,6 @@ namespace {
 Scrollbar::Scrollbar() {
   m_paletteConn = paletteChanged().connect([this] { applyPalette(); });
 
-  auto track = std::make_unique<RectNode>();
-  m_track = static_cast<RectNode*>(addChild(std::move(track)));
-
   auto thumb = std::make_unique<RectNode>();
   m_thumb = static_cast<RectNode*>(addChild(std::move(thumb)));
 
@@ -141,7 +138,6 @@ void Scrollbar::update(float viewportExtent, float contentExtent, float scrollOf
   m_maxScroll = maxScroll;
 
   m_shown = contentExtent > viewportExtent + 0.5F;
-  m_track->setVisible(m_shown);
   m_thumb->setVisible(m_shown);
   m_trackArea->setVisible(m_shown);
   m_thumbArea->setVisible(m_shown);
@@ -225,13 +221,9 @@ void Scrollbar::applyGeometry() {
 
   const float trackExtent = std::max(0.0F, m_viewportExtent - m_trackInset * 2.0F);
   if (m_orientation == ScrollOrientation::Horizontal) {
-    m_track->setPosition(m_trackInset, m_crossOffset);
-    m_track->setFrameSize(trackExtent, thick);
     m_trackArea->setPosition(m_trackInset, m_crossOffset);
     m_trackArea->setFrameSize(trackExtent, thick);
   } else {
-    m_track->setPosition(m_crossOffset, m_trackInset);
-    m_track->setFrameSize(thick, trackExtent);
     m_trackArea->setPosition(m_crossOffset, m_trackInset);
     m_trackArea->setFrameSize(thick, trackExtent);
   }
@@ -262,7 +254,7 @@ void Scrollbar::setMarks(std::vector<float> marks) {
   }
   m_marks = std::move(marks);
   while (m_markNodes.size() < m_marks.size()) {
-    m_markNodes.push_back(static_cast<RectNode*>(insertChildAt(1, std::make_unique<RectNode>())));
+    m_markNodes.push_back(static_cast<RectNode*>(insertChildAt(0, std::make_unique<RectNode>())));
   }
   while (m_markNodes.size() > m_marks.size()) {
     removeChild(m_markNodes.back());
@@ -282,7 +274,7 @@ void Scrollbar::setCurrentMark(std::optional<float> mark, const ColorSpec& color
   m_currentMark = mark;
   m_currentMarkColor = color;
   if (m_currentMarkNode == nullptr) {
-    m_currentMarkNode = static_cast<RectNode*>(insertChildAt(1 + m_markNodes.size(), std::make_unique<RectNode>()));
+    m_currentMarkNode = static_cast<RectNode*>(insertChildAt(m_markNodes.size(), std::make_unique<RectNode>()));
   }
   m_currentMarkNode->setVisible(m_shown && m_currentMark.has_value());
   applyGeometry();
@@ -353,9 +345,6 @@ void Scrollbar::applyExpansion(float expansion) {
 
 void Scrollbar::applyPalette() {
   const float radius = thickness() * 0.5F;
-  if (m_track != nullptr) {
-    m_track->setStyle(makeSolid(resolveColorSpec(scrollbarTrackColor(), this), radius));
-  }
   if (m_thumb != nullptr) {
     m_thumb->setStyle(makeSolid(resolveColorSpec(scrollbarThumbColor(), this), radius));
   }

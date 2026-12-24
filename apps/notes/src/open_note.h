@@ -3,6 +3,7 @@
 #include "notes/store.h"
 #include "page.h"
 
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -20,6 +21,11 @@
 namespace notes {
 
   using SessionId = std::uint64_t;
+
+  // The two places a note is read: the main window's page and the window kept on top.
+  enum class View : std::uint8_t { Main, Pinned };
+  inline constexpr View kViews[] = {View::Main, View::Pinned};
+  [[nodiscard]] constexpr View otherView(View view) { return view == View::Main ? View::Pinned : View::Main; }
 
   inline constexpr auto kSaveDelay = std::chrono::milliseconds(800);
   inline constexpr auto kFirstRetry = std::chrono::milliseconds(2000);
@@ -63,18 +69,22 @@ namespace notes {
     std::filesystem::path path;
     std::string noteId;
     LateEdits edits;
+    bool asked = false; // the user's own change from Key Points, not a copy that came late
   };
   // Replaces the session's earlier timer.
   struct TimerJob {
     SessionId id = 0;
     std::chrono::milliseconds delay{};
   };
-  // The shown note's text changed under the page.
+  // The shown note's text changed under the page: the page of `view`, which shares it with any other that shows it.
   struct AdoptJob {
     std::string body;
+    View view = View::Main;
   };
-  // The shown note became read-only, or editable again: show shownBody() anew.
-  struct ReshowJob {};
+  // The shown note became read-only, or editable again: show shownBody() anew in `view`, and share it from there.
+  struct ReshowJob {
+    View view = View::Main;
+  };
   // A new note left empty; it goes for good if its file still holds exactly `made`.
   struct DiscardJob {
     SessionId id = 0;
@@ -86,8 +96,10 @@ namespace notes {
   struct BlockedJob {
     Action action = Action::Move;
   };
-  // A late change that does not fit the text of its note.
-  struct DroppedJob {};
+  // A change that does not fit the text of its note.
+  struct DroppedJob {
+    bool asked = false; // as EditJob
+  };
   using Job = std::variant<SaveJob, BesideJob, ReadJob, FollowJob, MoveJob, RemoveJob, RestoreJob, EditJob, TimerJob,
                            AdoptJob, ReshowJob, DiscardJob, BlockedJob, DroppedJob>;
   using Jobs = std::vector<Job>;
@@ -111,18 +123,21 @@ namespace notes {
   // No I/O: run a call's jobs in order before the next call; reply through the call named after the job, with its id.
   class OpenNotes {
   public:
-    // The page's text; it is the truth for the shown note.
-    using PageBody = std::function<std::string()>;
+    // The text of a view's page; it is the truth for the note that view shows. Two views of one note share a page text.
+    using PageBody = std::function<std::string(View)>;
     // `folder`: the Notes folder.
     OpenNotes(PageBody page, std::filesystem::path folder);
 
     [[nodiscard]] bool holds(const std::filesystem::path& path) const;
-    // A held note keeps its own text and ignores `text`; the caller puts shownBody() into the page at once.
-    // `made`: the caller has just created it, so it is discarded if left before any text is typed.
-    [[nodiscard]] Jobs show(const std::filesystem::path& path, std::string text, bool editable, bool made = false);
-    [[nodiscard]] Jobs hide();
+    // A held note keeps its own text and ignores `text`; the caller puts shownBody() into the view's page at once.
+    // `made`: the caller has just created it, so it is discarded if left before any text is typed. A note is left when
+    // no view shows it.
+    [[nodiscard]] Jobs show(
+        const std::filesystem::path& path, std::string text, bool editable, bool made = false, View view = View::Main
+    );
+    [[nodiscard]] Jobs hide(View view = View::Main);
 
-    [[nodiscard]] Jobs edited();
+    [[nodiscard]] Jobs edited(View view = View::Main); // the user typed in the view's page
     [[nodiscard]] Jobs timer(SessionId id);
     // Saves at once: the window lost focus.
     [[nodiscard]] Jobs flush();
@@ -147,8 +162,11 @@ namespace notes {
 
     // A change for the note shown as `id` that arrived after the page left it. A note that is gone drops it.
     [[nodiscard]] Jobs change(std::uint64_t note, LateEdits edits);
+    // A change the user asks of a note by its path, shown or not. A note this holds takes it into its own text and is
+    // written at once; any other goes to the file.
+    [[nodiscard]] Jobs edit(const std::filesystem::path& path, const std::string& noteId, LateEdits edits);
     // Keeps the shown note from being discarded as empty until release() gets what this returns.
-    [[nodiscard]] SessionId hold();
+    [[nodiscard]] SessionId hold(View view = View::Main);
     [[nodiscard]] Jobs release(SessionId id);
 
     [[nodiscard]] Jobs saved(SessionId id, std::expected<std::string, desk::notes::Failure> result);
@@ -159,18 +177,20 @@ namespace notes {
     [[nodiscard]] Jobs removed(SessionId id, std::expected<std::filesystem::path, desk::notes::Failure> result);
     [[nodiscard]] Jobs discarded(SessionId id, std::expected<bool, desk::notes::Failure> result);
 
-    [[nodiscard]] const std::filesystem::path* shownPath() const;
+    [[nodiscard]] const std::filesystem::path* shownPath(View view = View::Main) const;
     // The shown note is one just made that no text has been typed into.
-    [[nodiscard]] bool shownFresh() const;
-    [[nodiscard]] const std::string& shownBody() const;
-    [[nodiscard]] bool shownEditable() const;
+    [[nodiscard]] bool shownFresh(View view = View::Main) const;
+    [[nodiscard]] const std::string& shownBody(View view = View::Main) const;
+    [[nodiscard]] bool shownEditable(View view = View::Main) const;
     // The shown note's front matter block.
-    [[nodiscard]] const std::string& shownFront() const;
+    [[nodiscard]] const std::string& shownFront(View view = View::Main) const;
     // What the page calls the shown note: one number per note, never reused; 0 when none is shown.
-    [[nodiscard]] std::uint64_t shownId() const;
+    [[nodiscard]] std::uint64_t shownId(View view = View::Main) const;
     // The shown note's file was deleted and nothing typed is left to write.
-    [[nodiscard]] bool shownGone() const;
-    [[nodiscard]] Trouble trouble() const;
+    [[nodiscard]] bool shownGone(View view = View::Main) const;
+    [[nodiscard]] Trouble trouble(View view = View::Main) const;
+    // Some note's text cannot be written.
+    [[nodiscard]] bool failing() const;
     [[nodiscard]] std::size_t held() const { return m_sessions.size(); }
 
   private:
@@ -224,8 +244,15 @@ namespace notes {
     };
 
     [[nodiscard]] Session* find(SessionId id);
-    [[nodiscard]] const Session* shown() const;
+    [[nodiscard]] const Session* shown(View view) const;
     [[nodiscard]] SessionId idOf(const std::filesystem::path& path) const;
+    // The first view that shows the session; none: it is left.
+    [[nodiscard]] std::optional<View> viewOf(SessionId id) const;
+    [[nodiscard]] SessionId& shownIn(View view) { return m_shown[static_cast<std::size_t>(view)]; }
+    // No view shows a session that is gone.
+    void unshow(SessionId id);
+    // Takes a change into the text held here, to be written after `wait`; false when it does not fit.
+    [[nodiscard]] bool amend(SessionId id, Session& session, const LateEdits& edits, Wait wait, Jobs& jobs);
     void sync();
     // Takes a whole note text into the session; the page follows when it is shown.
     void put(SessionId id, Session& session, const std::string& text, bool editable, Jobs& jobs);
@@ -254,7 +281,7 @@ namespace notes {
     std::map<SessionId, std::filesystem::path> m_loose;
     std::vector<std::pair<std::uint64_t, LateEdits>> m_late; // waiting for a note on the move
     std::map<SessionId, Session> m_sessions;
-    SessionId m_shown = 0;
+    std::array<SessionId, 2> m_shown{}; // by View
     SessionId m_next = 1;
     bool m_closing = false;
   };

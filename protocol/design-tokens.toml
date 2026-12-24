@@ -637,6 +637,7 @@ tools_bottom = 20.0
 tools_symbol = 16.0
 tools_target = 32.0
 tools_gap = 4.0
+filter_width = 264.0  # Open, Due and Done over Key Points
 
 [component.range]  # slider in windows
 track = 4.0

@@ -20,6 +20,7 @@
     "unreadable": "Can’t open your notes"
   },
   "failed": {
+    "change": "Couldn’t change the note",
     "copy": "Couldn’t save the copy",
     "create": "Couldn’t create the note",
     "delete": "Couldn’t delete the note",
@@ -61,6 +62,12 @@
     "tool-list": "List",
     "tool-picture": "Picture"
   },
+  "pin": {
+    "button": "Keep on top",
+    "close": "Close",
+    "saved": "Saved in {notebook}",
+    "title": "On top"
+  },
   "places": {
     "all": "All Notes",
     "deleted": "Recently Deleted",
@@ -68,6 +75,21 @@
     "notebooks": "Notebooks",
     "on-desktop": "On Desktop",
     "today": "Today"
+  },
+  "points": {
+    "add": "Add a key point",
+    "choose": "Choose the note",
+    "done": "Done",
+    "due": "Due",
+    "none-done": "Nothing ticked yet",
+    "none-due": "Nothing has a day",
+    "none-due-hint": "Type @{date} after a key point to give it one.",
+    "none-open": "No open key points",
+    "none-open-hint": "Mark a line of a note, or add one here.",
+    "none-today": "Nothing is due today",
+    "open": "Open",
+    "search-notes": "Find a note",
+    "show-all": "Show Key Points"
   },
   "search": {
     "placeholder": "Search notes"

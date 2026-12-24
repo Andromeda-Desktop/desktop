@@ -37,7 +37,7 @@ namespace {
   struct Window {
     fs::path root;
     std::string page;
-    notes::OpenNotes notes{[this] { return page; }, root};
+    notes::OpenNotes notes{[this](notes::View) { return page; }, root};
     notes::Library library;
 
     explicit Window(const fs::path& folder)

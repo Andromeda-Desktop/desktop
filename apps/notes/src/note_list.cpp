@@ -49,14 +49,16 @@ namespace notes {
           thumb->setSize(side, side);
           end -= side + pad;
         }
+        // The title and the time share a middle, on a line taller than their own.
+        const float head = (Tokens::typeHeadline.line + Tokens::spaceP4) * s;
         time->measure(renderer);
-        time->setPosition(end - time->width(), pad + (Tokens::typeHeadline.line - Tokens::typeFootnote.line) * s / 2.0F);
+        time->setPosition(end - time->width(), pad + (head - time->height()) / 2.0F);
         title->setMaxWidth(std::max(0.0F, end - time->width() - Tokens::spaceP8 * s - pad));
         title->measure(renderer);
-        title->setPosition(pad, pad);
+        title->setPosition(pad, pad + (head - title->height()) / 2.0F);
         preview->setMaxWidth(std::max(0.0F, end - pad));
         preview->measure(renderer);
-        preview->setPosition(pad, pad + (Tokens::typeHeadline.line + Tokens::spaceP8) * s);
+        preview->setPosition(pad, pad + head + Tokens::spaceP4 * s);
         Node::doLayout(renderer);
       }
     };

@@ -13,8 +13,8 @@ namespace notes {
   namespace {
     std::unordered_set<std::string> duePaths(const Catalogue& catalogue, std::chrono::year_month_day today) {
       std::unordered_set<std::string> due;
-      for (const DuePoint& point : catalogue.due) {
-        if (point.date <= today) {
+      for (const desk::notes::KeyPoint& point : catalogue.points) {
+        if (!point.done && point.when && point.when->date <= today) {
           due.insert(point.path.string());
         }
       }
@@ -48,9 +48,8 @@ namespace notes {
         ++counts.notebooks[static_cast<std::size_t>(notebook - catalogue.notebooks.begin())];
       }
     }
-    for (const DuePoint& point : catalogue.due) {
-      // Deleted notes keep their key points in the index.
-      if (point.date <= today && *point.path.begin() != desk::notes::kDeletedFolder) {
+    for (const desk::notes::KeyPoint& point : catalogue.points) {
+      if (!point.done && point.when && point.when->date <= today) {
         ++counts.today;
       }
     }
