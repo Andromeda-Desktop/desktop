@@ -120,7 +120,8 @@ case ${1:-} in
       rm -rf "$pkgdir/usr/share/licenses"
     done
     [[ -z ${ANDROMEDA_APP:-} ]] || exit 0
-    "$root/tools/deb-pam.sh" "$root/debian"
+    "$root/tools/deb-pam.sh" \
+      "$root"/debian/*/etc/pam.d/*
     # The pacman hook's apt equal is the dpkg trigger in debian/andromeda-system.triggers.
     [[ ! -d $root/debian/andromeda-system/usr/share/libalpm ]] || rm -r "$root/debian/andromeda-system/usr/share/libalpm"
     ;;

@@ -55,10 +55,11 @@ kept=$(cd debs && printf '%s\n' * | LC_ALL=C sort | tr '\n' ' ')
 [[ $kept == "andromeda-shell-dbgsym_1_amd64.ddeb andromeda-shell-dbgsym_1_amd64.deb andromeda-shell_1_amd64.deb " ]] || fail "kept: $kept"
 
 # A unit without a PAM file, such as power, builds alone; the others get Debian's stacks.
-mkdir -p stage/power/usr/bin stage/shell/etc/pam.d
-"$TOOLS/deb-pam.sh" stage || fail "a unit without PAM files stopped the build"
+mkdir -p stage/power/usr/bin
+"$TOOLS/deb-pam.sh" stage/*/etc/pam.d/* || fail "a unit without PAM files stopped the build"
+mkdir -p stage/shell/etc/pam.d
 printf 'auth include system-local-login\nsession include system-login\nauth required pam_unix.so\n' > stage/shell/etc/pam.d/lock
-"$TOOLS/deb-pam.sh" stage
+"$TOOLS/deb-pam.sh" stage/*/etc/pam.d/*
 [[ $(cat stage/shell/etc/pam.d/lock) == $'@include common-auth\n@include common-session\nauth required pam_unix.so' ]] ||
   fail "$(cat stage/shell/etc/pam.d/lock)"
 
