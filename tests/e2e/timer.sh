@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Timers end to end: "timer 3s tea" typed into search counts, ends with a notification that stays over a fullscreen
 # window until it is answered, and the timers are still there after the shell was killed: one that ended meanwhile shows
-# at once. Shots (typed, list, done, fullscreen, late) and noctalia.log go to $OUT (default ./artifacts/timer).
+# at once. Shots (typed, list, calendar, done, fullscreen, late) and noctalia.log go to $OUT (default ./artifacts/timer).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/timer}
 source "$(dirname "$0")/lib.sh"
@@ -36,6 +36,11 @@ with_noctalia '
   is "tea:running,focus:paused" || fail "pause: $(state)"
   open_launcher "timer"; grim "$OUT/list.png"
   "$NOCTALIA" msg panel-close > /dev/null
+  # The clock opens them too.
+  msg panel-open calendar > /dev/null
+  wait_for "the calendar did not open" eval "[[ \$(msg panel-state) == calendar && \$(msg panel-rect) != none ]]"
+  settle_shell; sleep 1; grim "$OUT/calendar.png"
+  msg panel-close > /dev/null
   msg timer-stop "$(id tea)" > /dev/null
   is "focus:paused" || fail "stop: $(state)"
   if msg timer-stop 999 | grep -q ok; then fail "stopped a timer that is not there"; fi
