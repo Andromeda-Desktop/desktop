@@ -94,7 +94,14 @@ namespace viewer {
     // Two pages side by side, or one; kept for the document.
     void setSpreads(bool spreads);
     void toggleSpreads() { setSpreads(!m_model.spreads()); }
-    // One page or two, and the paper, as pictures under the toolbar button.
+    // Turns a page, or all of them, by quarters clockwise to read them; kept for the document, not in the file.
+    void turnPage(std::size_t page, int quarters);
+    void turnPageLeft() { turnPage(currentPage(), -1); }
+    void turnPageRight() { turnPage(currentPage(), 1); }
+    void turnAll(int quarters);
+    void turnAllLeft() { turnAll(-1); }
+    void turnAllRight() { turnAll(1); }
+    // One page or two, the paper and the turns, as pictures under the toolbar button.
     void openPageView();
     [[nodiscard]] bool canPrint() const noexcept { return m_mode == Mode::Pdf; }
     // Opens the system print dialog with the pages as they show, unsaved annotations included.
@@ -302,11 +309,19 @@ namespace viewer {
       DocumentModel::Fit fit = DocumentModel::Fit::Width;
       float zoom = 1.0F;
       bool spreads = false;
+      PageTurns turns;
       bool operator==(const ViewState&) const = default;
     };
     void restoreViewState();
     void saveViewState();
     [[nodiscard]] std::unique_ptr<Node> buildPageView(float scale);
+    void setTurns(PageTurns turns);
+    // The helper knows the pages as the file has them. An area of a page there and as the page shows, in points.
+    [[nodiscard]] RectF fromFile(std::size_t page, const RectF& area) const;
+    [[nodiscard]] RectF toFile(std::size_t page, const RectF& area) const;
+    [[nodiscard]] annot::Point toFile(std::size_t page, annot::Point at) const;
+    // A page and its turn, for a render.
+    [[nodiscard]] std::uint32_t renderPage(std::size_t page) const;
     // Every page renders again on the paper the state holds, when it is not the one they are on.
     void followPaper();
     Paper m_paper = Paper::White; // what the helper draws on

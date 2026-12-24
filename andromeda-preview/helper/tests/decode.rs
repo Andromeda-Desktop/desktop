@@ -183,6 +183,28 @@ fn dark_paper_maps_the_page_and_keeps_its_photos() {
 }
 
 #[test]
+fn a_turned_page_renders_on_its_side_and_keeps_its_photos() {
+    let file = page_with_pictures();
+    let helper = Helper::start("pdf", file.path());
+    // A quarter clockwise: the black left edge is on top now, and the photo's middle at (65, 140) pt.
+    let turned = 1 << 30;
+    proto::send(helper.sock.as_fd(), &Msg::new(proto::OP_PAPER, proto::PAPER_DARK, 0, 0, 0), None).unwrap();
+    let draw = |msg: Msg, size: (u32, u32)| {
+        let (page, fd) = helper.ask(msg);
+        assert_eq!((page.op, page.a, page.b, page.c), (OP_PAGE, 0, size.0, size.1));
+        let (stride, pixels) = (page.d as usize, read_fd(fd.unwrap()));
+        move |x: usize, y: usize| pixels[y * stride + x * 4..][..3].to_vec()
+    };
+    let page = draw(Msg::new(OP_RENDER, turned, 200, 4096, 0), (200, 400));
+    assert_eq!(page(100, 40), [0xe2, 0xdc, 0xdc]);
+    assert_eq!(page(100, 160), [0x20, 0x1b, 0x1b]);
+    let photo = page(130, 280);
+    assert!(photo.iter().all(|c| (120..136).contains(c)), "{photo:?}");
+    let tile = draw(Msg { e: 40 << 16 | 30, ..Msg::new(proto::OP_RENDER_TILE, turned, 200, 120, 270) }, (40, 30));
+    assert_eq!(tile(10, 10), photo);
+}
+
+#[test]
 fn pdf_page_renders_at_the_asked_width() {
     let file = sample_pdf();
     let helper = Helper::start("pdf", file.path());

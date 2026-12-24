@@ -27,8 +27,9 @@ namespace preview {
 
   namespace op {
     inline constexpr std::uint32_t Info = 1;
+    // a = page, its two top bits the quarter turns clockwise (kTurnShift), b = width px, c = max height px.
     inline constexpr std::uint32_t Render = 2;
-    // a = page, b = whole page width px, c = x, d = y, e = w << 16 | h. Reply Page with the tile.
+    // a = page and turn as for Render, b = whole page width px, c = x, d = y, e = w << 16 | h. Reply Page with the tile.
     inline constexpr std::uint32_t RenderTile = 15;
     inline constexpr std::uint32_t Text = 3;
     inline constexpr std::uint32_t Card = 18;
@@ -105,6 +106,7 @@ namespace preview {
   inline constexpr std::uint32_t kSelectGlyph = 0;
   inline constexpr std::uint32_t kSelectWord = 1;
   inline constexpr std::uint32_t kSelectLine = 2;
+  inline constexpr std::uint32_t kTurnShift = 30;
   inline constexpr std::uint32_t kPaperWhite = 0;
   inline constexpr std::uint32_t kPaperCream = 1;
   inline constexpr std::uint32_t kPaperDark = 2;

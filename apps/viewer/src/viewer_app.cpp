@@ -85,6 +85,10 @@ namespace viewer {
     add("view.page-view", i18n::tr("viewer.commands.page-view"), "View", 0, 0, &ViewerWindow::openPageView);
     add("view.two-pages", i18n::tr("viewer.commands.two-pages"), "View", XKB_KEY_3, KeyMod::Ctrl, &ViewerWindow::toggleSpreads);
     add("view.dark-paper", i18n::tr("viewer.commands.dark-paper"), "View", XKB_KEY_d, KeyMod::Ctrl, &ViewerWindow::toggleDarkPaper);
+    add("view.turn-left", i18n::tr("viewer.commands.turn-left"), "View", XKB_KEY_l, KeyMod::Ctrl, &ViewerWindow::turnPageLeft);
+    add("view.turn-right", i18n::tr("viewer.commands.turn-right"), "View", XKB_KEY_r, KeyMod::Ctrl, &ViewerWindow::turnPageRight);
+    add("view.turn-all-left", i18n::tr("viewer.commands.turn-all-left"), "View", XKB_KEY_l, KeyMod::Ctrl | KeyMod::Shift, &ViewerWindow::turnAllLeft);
+    add("view.turn-all-right", i18n::tr("viewer.commands.turn-all-right"), "View", XKB_KEY_r, KeyMod::Ctrl | KeyMod::Shift, &ViewerWindow::turnAllRight);
     add("edit.undo", i18n::tr("viewer.commands.undo"), "Edit", XKB_KEY_z, KeyMod::Ctrl, &ViewerWindow::undo);
     add("edit.redo", i18n::tr("viewer.commands.redo"), "Edit", XKB_KEY_z, KeyMod::Ctrl | KeyMod::Shift, &ViewerWindow::redo);
     add("file.save", i18n::tr("viewer.commands.save"), "File", XKB_KEY_s, KeyMod::Ctrl, &ViewerWindow::save);

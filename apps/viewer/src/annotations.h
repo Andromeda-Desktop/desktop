@@ -35,6 +35,8 @@ namespace viewer::annot {
     std::uint32_t height = 0;
     std::vector<std::uint8_t> pixels; // premultiplied BGRA, stride width * 4
   };
+  // The picture turned by `quarters` clockwise (negative: back).
+  [[nodiscard]] Signature turned(const Signature& image, int quarters);
   [[nodiscard]] std::filesystem::path signaturePath();
   [[nodiscard]] std::optional<Signature> loadSignature();
   [[nodiscard]] Signature drawSignature(const std::vector<Stroke>& strokes, std::uint32_t width, std::uint32_t height);
