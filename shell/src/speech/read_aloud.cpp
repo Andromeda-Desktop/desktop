@@ -279,6 +279,22 @@ void ReadAloud::togglePause() {
   }
 }
 
+void ReadAloud::pause() {
+  switch (m_state) {
+  case State::Starting:
+  case State::Reading:
+    togglePause();
+    return;
+  case State::Selecting:
+    stop();
+    return;
+  case State::Idle:
+  case State::Paused:
+  case State::NeedsVoice:
+    return;
+  }
+}
+
 void ReadAloud::skip(std::int32_t sentences) {
   if (m_id != 0 && active(m_state)) {
     m_client.skip(m_id, sentences);

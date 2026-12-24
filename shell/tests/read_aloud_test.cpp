@@ -91,6 +91,22 @@ namespace {
                 }));
   }
 
+  void aPauseHoldsStillUntilResumed() {
+    Harness h;
+    const std::uint32_t id = h.start();
+    h.reader.pause();
+    h.reader.pause();
+    TEST_CHECK(h.reader.state() == ReadAloud::State::Paused && !h.ducked);
+    TEST_CHECK((h.client.sent == std::vector<std::string>{"pause " + std::to_string(id)}));
+
+    Harness early; // before the service answered
+    early.reader.toggle();
+    early.reader.pause();
+    const std::uint32_t late = early.client.accept(early.client.speaks.back());
+    TEST_CHECK(early.reader.state() == ReadAloud::State::Paused && !early.ducked);
+    TEST_CHECK(early.client.count("pause " + std::to_string(late)) == 1);
+  }
+
   void serviceMissingDiesOrReplaced() {
     {
       Harness h;
@@ -176,6 +192,7 @@ namespace {
 int main() {
   nothingSelected();
   readsPausesAndStops();
+  aPauseHoldsStillUntilResumed();
   serviceMissingDiesOrReplaced();
   noVoiceOffersOne();
   lockStops();

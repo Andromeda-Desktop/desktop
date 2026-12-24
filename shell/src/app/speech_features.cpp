@@ -85,7 +85,14 @@ ReadAloud::Hooks SpeechFeatures::readHooks() {
 
 VoiceTyping::Hooks SpeechFeatures::typingHooks() {
   return {
-      .start = [this] { return m_services.wayland.dictateStart(); },
+      .start = [this] {
+        if (!m_services.wayland.dictateStart()) {
+          return false;
+        }
+        // The microphone would hear the reading voice.
+        m_reader.pause();
+        return true;
+      },
       .preedit = [this](const std::string& text) { m_services.wayland.dictatePreedit(text); },
       .commit = [this](const std::string& text) { m_services.wayland.dictateCommit(text); },
       .end = [this] { m_services.wayland.dictateEnd(); },

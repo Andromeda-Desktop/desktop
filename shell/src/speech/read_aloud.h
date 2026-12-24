@@ -49,6 +49,8 @@ public:
   void toggle();
   void stop();
   void togglePause();
+  // Something else needs the quiet: what reads holds still until resumed; a read still fetching its text is dropped.
+  void pause();
   void skip(std::int32_t sentences);
   void setRate(double rate);
   // A locked session reads nothing.
