@@ -131,19 +131,27 @@ namespace {
 
   void testConfig() {
     ConfigService config;
-    const std::int64_t before = config.config().dock.iconSize;
+    const std::vector<std::string> trash{"dock", "show_trash"};
+    const bool before = config.config().dock.showTrash;
     expect(config.changeJournal().records().empty(), "a fresh start has no changes");
 
-    expect(config.setOverride(kSize, std::int64_t{before + 8}), "size writes");
+    expect(config.setOverride(trash, !before), "a setting writes");
     expect(config.changeJournal().records().size() == 1, "a write is a change");
-    expect(config.config().dock.iconSize == before + 8, "size applies");
+    expect(config.config().dock.showTrash != before, "the setting applies");
     auto compositor = config.undoChange(0);
     expect(compositor && compositor->empty(), "undo works, nothing for the compositor");
     expect(
-        config.config().dock.iconSize == before && !config.hasOverride(kSize), "undo clears a value that was not stored"
+        config.config().dock.showTrash == before && !config.hasOverride(trash),
+        "undo clears a value that was not stored"
     );
     expect(config.changeJournal().records().empty(), "undo is no change of its own");
-    expect(config.redoChange().has_value() && config.config().dock.iconSize == before + 8, "redo applies it again");
+    expect(config.redoChange().has_value() && config.config().dock.showTrash != before, "redo applies it again");
+
+    const std::size_t kept = config.changeJournal().records().size();
+    LockscreenWidgetsConfig layout = config.config().lockscreenWidgets;
+    layout.grid.cellSize += 4;
+    expect(config.setLockscreenWidgetsState(layout), "a widget layout writes");
+    expect(config.changeJournal().records().size() == kept, "a widget layout is no change of a setting");
 
     config.noteChanges(
         {change({std::string(ConfigService::kCompositorRoot), "layout.gaps"}, storedText("8"), storedText("16"))}
@@ -198,6 +206,15 @@ namespace {
     const auto text = settings::describeChange({.changes = {change(kSize, "", number(60))}}, registry, defaults);
     expect(text.title == "Icon size" && text.page == "desktop-dock", "a change has its row's name and page");
     expect(text.before == "48 px" && text.after == "60 px", "values read as the row shows them");
+
+    settings::SettingEntry hours;
+    hours.section = settings::SettingsSection::Shell;
+    hours.path = {"shell", "time_format"};
+    hours.control = settings::TextSetting{};
+    const std::vector clock{hours};
+    const auto time =
+        settings::describeChange({.changes = {change(hours.path, "", storedText("{:%I:%M %p}"))}}, clock, clock);
+    expect(time.before.find('%') == std::string::npos && time.after.ends_with('M'), "a clock format reads as a time");
 
     const auto tap = settings::describeChange(
         {.changes = {change({"andromeda", "input.touchpad.tap"}, storedText("true"), storedText("false"))}}, registry,

@@ -997,6 +997,8 @@ bool ConfigService::setDesktopWidgetsState(const DesktopWidgetsConfig& desktopWi
   if (deferWhileOverridesUnsettled([this, desktopWidgets] { setDesktopWidgetsState(desktopWidgets); })) {
     return true;
   }
+  // The widget editor has its own undo, and the shell seeds the layout itself.
+  const JournalPause pause(*this);
   if (m_overridesPath.empty()) {
     return false;
   }
@@ -1017,6 +1019,8 @@ bool ConfigService::setLockscreenWidgetsState(const LockscreenWidgetsConfig& loc
   if (deferWhileOverridesUnsettled([this, lockscreenWidgets] { setLockscreenWidgetsState(lockscreenWidgets); })) {
     return true;
   }
+  // The widget editor has its own undo, and the shell seeds the layout itself.
+  const JournalPause pause(*this);
   if (m_overridesPath.empty()) {
     return false;
   }

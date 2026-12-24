@@ -5,6 +5,7 @@
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pages.h"
+#include "time/time_format.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/palette.h"
@@ -182,8 +183,25 @@ namespace settings {
       return {}; // a list or a table says nothing in one line
     }
 
+    // The clock and date formats read as the time they write: "14:20", not "{:%H:%M}".
+    std::optional<std::string> formattedNow(const std::optional<toml::table>& stored, const SettingEntry* entry) {
+      static const ShellConfig kShell;
+      static const std::vector<std::string> kTime{"shell", "time_format"};
+      static const std::vector<std::string> kDate{"shell", "date_format"};
+      if (entry == nullptr || (entry->path != kTime && entry->path != kDate)) {
+        return std::nullopt;
+      }
+      const std::string& byDefault = entry->path == kTime ? kShell.timeFormat : kShell.dateFormat;
+      const std::string format =
+          stored ? noctalia::config::storedNode(*stored)->value_or(std::string(byDefault)) : byDefault;
+      return formatLocalTime(format.c_str());
+    }
+
     std::string changeSide(const std::string& stored, const SettingEntry* entry, const SettingEntry* byDefault) {
       const auto value = noctalia::config::parseStoredValue(stored);
+      if (auto now = formattedNow(value, entry)) {
+        return *std::move(now);
+      }
       if (value) {
         return valueText(*noctalia::config::storedNode(*value), entry);
       }
