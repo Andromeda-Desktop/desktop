@@ -39,6 +39,9 @@ namespace island_lanes {
 
   inline void apply(BarConfig& bar) {
     if (shipped(bar)) {
+      if (bar.startWidgets == kStart && bar.endWidgets == kEnd && bar.centerWidgets.empty()) {
+        return; // the newest lanes written down with nothing beside the clock: the user took the pills out
+      }
       bar.startWidgets = kStart;
       bar.endWidgets = kEnd;
       if (bar.position == "top" || bar.position == "bottom") {

@@ -22,6 +22,9 @@ int main() {
     TEST_CHECK(own.startWidgets == kStart && own.centerWidgets == kCenter && own.endWidgets == kEnd);
   }
 
+  // The pills taken out of the newest bar do not come back.
+  TEST_CHECK(bar(kStart, {}, kEnd).centerWidgets.empty());
+
   // One lane rearranged: neither that one nor the others change.
   const Lane mine{"launcher_button", "media", "island_app"};
   const auto start = bar(mine, {}, kEndBefore);
