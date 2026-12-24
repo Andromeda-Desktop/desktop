@@ -63,7 +63,7 @@ itself grows, as elsewhere, and the live pills step back.
 
 **In the panel** (user, 2026-12-24). An islands bar along the bottom or the top can hold the dock as one of its pills, after
 the workspaces, where the app's name stands otherwise. By itself it does so only at the bottom, from the dock's default
-place, in a bar nobody rearranged; Settings (Dock, Position, In the Panel) does it anywhere. A dock that stood beside a
+place, in a bar nobody rearranged; Settings (Dock, Place, In the bar) does it anywhere. A dock that stood beside a
 bottom bar before this keeps its place.
 
 | Part | Spec |
