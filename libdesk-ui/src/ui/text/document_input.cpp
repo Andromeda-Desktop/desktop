@@ -73,7 +73,7 @@ namespace desk::text {
     const auto caret = std::clamp(view.caret, start, end);
     if (caret != view.caret) m_away = view;
     else if (anchor != view.anchor) m_anchor = view.anchor;
-    selectRange(anchor - start, caret - start);
+    selectRange(caretStopAt(anchor - start), caretStopAt(caret - start));
     if (rows && top >= start && top <= end) keepRow(top - start, rows->y);
   }
 
@@ -166,7 +166,39 @@ namespace desk::text {
     keepRow(top - m_start, y);
   }
 
-  std::string DocumentInput::displayMarkup(std::string_view text) {
+  DocumentInput::Decoration DocumentInput::decorate(std::string_view text) {
+    return {markup(text), m_spans ? m_spans(text, m_start) : nullptr};
+  }
+
+  std::vector<DocumentInput::Underlay> DocumentInput::rects(std::size_t first, std::size_t last) const {
+    first = std::max(first, m_start);
+    last = std::min(last, pageEnd());
+    return first < last && value() == m_page ? rangeRects(first - m_start, last - m_start) : std::vector<Underlay>{};
+  }
+
+  bool DocumentInput::apply(const Replacement& edit) {
+    if (m_readOnly || composing() || m_loaded != m_document->revision()) return false;
+    const auto& text = m_document->text();
+    const auto first = edit.range.start(), last = edit.range.end();
+    if (first < m_start || last > pageEnd() || !text.boundary(first) || !text.boundary(last)) return false;
+    auto view = selection();
+    m_matches.clear();
+    if (!fits(last - first, edit.text.size())) return false;
+    const auto end = pageEnd() - (last - first) + edit.text.size();
+    if (!m_document->replace(edit.range, edit.text, view)) return false;
+    // The same page again: a caret elsewhere stays away and the view does not move to it.
+    loadPage(m_start, end, edit.after);
+    if (m_changed) m_changed();
+    return true;
+  }
+
+  bool DocumentInput::fits(std::size_t removed, std::size_t added) {
+    if (added <= removed || m_document->text().size() - removed + added <= m_limit) return true;
+    if (m_refused) m_refused();
+    return false;
+  }
+
+  std::string DocumentInput::markup(std::string_view text) const {
     if (text!=m_page || m_matches.size()<2) return m_markup ? m_markup(text) : std::string{};
     std::size_t offset=0;
     std::string result;
@@ -270,9 +302,9 @@ namespace desk::text {
     if (m_readOnly) return;
     if (!composing()) returnToSelection();
     if (!composing()) m_before = selection();
+    const bool typed = edit.commitText.size() == 1 && edit.commitText[0] >= 0x21 && edit.commitText[0] <= 0x7e;
     if (m_filter && edit.hasCommitText && !edit.hasDelete && !edit.hasPreedit && !edit.submit &&
-        edit.commitText.size() == 1 && edit.commitText[0] >= 0x21 && edit.commitText[0] <= 0x7e &&
-        filtered({EditKey::Kind::Text, edit.commitText})) return;
+        (m_spans ? !edit.commitText.empty() : typed) && filtered({EditKey::Kind::Text, edit.commitText})) return;
     Input::textInputApplyEdit(edit);
   }
 
@@ -286,6 +318,8 @@ namespace desk::text {
     if (!edit) return false;
     const auto first = edit->range.start(), last = edit->range.end();
     if (first < m_start || last > pageEnd || !text.boundary(first) || !text.boundary(last)) return false;
+    // Refused here too: the answer's caret belongs to text that would not be there.
+    if (!fits(last - first, edit->text.size())) return true;
     m_before = view;
     m_matches.clear();
     selectRange(first - m_start, last - m_start);
@@ -317,6 +351,7 @@ namespace desk::text {
       m_matches.clear();
       const bool edited=next.size()>=left+tail && next.starts_with(std::string_view(m_page).substr(0,left)) &&
           next.ends_with(std::string_view(m_page).substr(right)) &&
+          fits(m_before.end()-m_before.start(),next.size()-left-tail) &&
           m_document->replace(m_before,next.substr(left,next.size()-left-tail),m_before);
       reveal(m_before);
       if (edited && m_changed) m_changed();
@@ -337,6 +372,7 @@ namespace desk::text {
       const auto tail=m_page.size()-b;
       if (next.size()>=a+tail && next.starts_with(std::string_view(m_page).substr(0,a)) &&
           next.ends_with(std::string_view(m_page).substr(b)) &&
+          fits(m_matches.size()*(b-a),m_matches.size()*(next.size()-a-tail)) &&
           m_document->replaceMany(m_matches,next.substr(a,next.size()-a-tail),m_before)) {
         reveal(m_before);
         if (m_changed) m_changed();
@@ -356,7 +392,7 @@ namespace desk::text {
         ? Document::Merge::Typing
         : inserted.empty() && text.characterAt(range.end()) - text.characterAt(range.start()) == 1
         ? Document::Merge::Deleting : Document::Merge::None;
-    if (!m_document->replace(range, inserted, m_before, merge)) {
+    if (!fits(range.end() - range.start(), inserted.size()) || !m_document->replace(range, inserted, m_before, merge)) {
       if (m_page != next) reveal(m_before);
       return;
     }
@@ -417,7 +453,9 @@ namespace desk::text {
     if (m_filter && !m_readOnly && !composing() && (mods & (KeyMod::Ctrl | KeyMod::Alt | KeyMod::Super)) == 0) {
       if (KeySymbol::isEnter(sym)) return filtered({EditKey::Kind::Enter, {}});
       if (KeySymbol::isBackspace(sym)) return filtered({EditKey::Kind::Backspace, {}});
-      if (sym >= 0x21 && sym <= 0x7e) return filtered({EditKey::Kind::Text, std::string(1, static_cast<char>(sym))});
+      if (m_spans && KeySymbol::isDelete(sym) && !shift) return filtered({EditKey::Kind::Delete, {}});
+      if (sym >= (m_spans ? 0x20U : 0x21U) && sym <= 0x7e)
+        return filtered({EditKey::Kind::Text, std::string(1, static_cast<char>(sym))});
     }
     if (!m_readOnly) return false;
     return !(KeySymbol::isLeft(sym) || KeySymbol::isRight(sym) || KeySymbol::isUp(sym) || KeySymbol::isDown(sym)

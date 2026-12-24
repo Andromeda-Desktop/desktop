@@ -90,4 +90,10 @@ namespace desk::notes {
   // A visible `.md` file name.
   [[nodiscard]] bool isNoteName(std::string_view name);
 
+  // The errno of a filesystem that lacks a rename flag.
+  [[nodiscard]] bool withoutFlag(int error);
+
+  // Renames without replacing: 0, or the errno.
+  [[nodiscard]] int renameNew(const Folder& from, const std::string& name, const Folder& to, const std::string& target);
+
 } // namespace desk::notes

@@ -1,3 +1,4 @@
+#include "notes/attach.h"
 #include "notes/index.h"
 #include "notes/merge.h"
 #include "notes/note.h"
@@ -291,6 +292,76 @@ namespace {
     TEST_CHECK(folder.hidden().empty());
   }
 
+  void checkAttach() {
+    Folder folder("attach");
+    const fs::path& root = folder.root;
+    spit(folder.base / "from/a b.png", "one");
+    spit(folder.base / "from/other/a b.png", "two");
+    const auto from = [&](const char* name) { return Attachment{folder.base / "from" / name, {}, {}}; };
+
+    TEST_CHECK(attach(root, from("a b.png")) == fs::path(".files/a b.png"));
+    TEST_CHECK(slurp(root / ".files/a b.png") == "one");
+    // Equal bytes are used again; other bytes of the same name get a number.
+    TEST_CHECK(attach(root, from("a b.png")) == fs::path(".files/a b.png"));
+    TEST_CHECK(attach(root, from("other/a b.png")) == fs::path(".files/a b 2.png"));
+    TEST_CHECK(attach(root, from("other/a b.png")) == fs::path(".files/a b 2.png"));
+    TEST_CHECK(slurp(root / ".files/a b.png") == "one" && slurp(root / ".files/a b 2.png") == "two");
+    TEST_CHECK(attach(root, {{}, "Picture.png", "three"}) == fs::path(".files/Picture.png"));
+    TEST_CHECK(attach(root, {{}, "../../.hidden", "four"}) == fs::path(".files/hidden"));
+    const std::string big(700 * 1024, 'x');
+    spit(folder.base / "from/big.bin", big);
+    TEST_CHECK(attach(root, from("big.bin")) == fs::path(".files/big.bin") && slurp(root / ".files/big.bin") == big);
+    TEST_CHECK(attach(root, from("big.bin")) == fs::path(".files/big.bin"));
+
+    // A file inside the Notes folder stays where it is, also when it is reached from outside.
+    spit(root / "Work/in.pdf", "in");
+    TEST_CHECK(attach(root, {root / "Work/in.pdf", {}, {}}) == fs::path("Work/in.pdf"));
+    fs::create_symlink(root / "Work/in.pdf", folder.base / "from/link.pdf");
+    TEST_CHECK(attach(root, from("link.pdf")) == fs::path("Work/in.pdf"));
+
+    TEST_CHECK(attach(root, from("missing")).error() == Failure::Missing);
+    TEST_CHECK(attach(root, from("other")).error() == Failure::Refused);
+    TEST_CHECK(folder.hidden().empty());
+
+    // No symlink below the Notes folder is followed: not the files folder, not a name in it.
+    spit(folder.base / "secret/s", "secret");
+    fs::create_symlink(folder.base / "secret/s", root / ".files/new.txt");
+    spit(folder.base / "from/new.txt", "secret");
+    TEST_CHECK(attach(root, from("new.txt")) == fs::path(".files/new 2.txt"));
+    TEST_CHECK(slurp(folder.base / "secret/s") == "secret");
+    fs::remove_all(root / ".files");
+    fs::create_directory_symlink(folder.base / "secret", root / ".files");
+    TEST_CHECK(attach(root, from("a b.png")).error() == Failure::Outside);
+    TEST_CHECK(std::distance(fs::directory_iterator(folder.base / "secret"), fs::directory_iterator()) == 1);
+
+    // The files folder is no notebook.
+    TEST_CHECK(!folder.store.load(".files/new.md"));
+  }
+
+  void checkTargetsMove() {
+    Folder folder("targets");
+    Store& store = folder.store;
+    const std::string body = "![p](../.files/a%20b.png)\nsee [s](side.txt) and `[c](side.txt)` https://e.org/x\n";
+    const auto made = store.create("Work", "# N\n" + body);
+    TEST_CHECK(made && made->path == "Work/N.md");
+    const std::string first = made->text;
+
+    TEST_CHECK(store.move("Work/N.md", "Home") == fs::path("Home/N.md"));
+    TEST_CHECK(folder.text("Home/N.md").find("[s](../Work/side.txt) and `[c](side.txt)`") != std::string::npos);
+    TEST_CHECK(folder.text("Home/N.md").find("![p](../.files/a%20b.png)") != std::string::npos);
+    TEST_CHECK(store.move("Home/N.md", "") == fs::path("N.md"));
+    TEST_CHECK(folder.text("N.md").find("![p](.files/a%20b.png)") != std::string::npos);
+    TEST_CHECK(folder.text("N.md").find("[s](Work/side.txt)") != std::string::npos);
+    TEST_CHECK(store.move("N.md", "Work") == fs::path("Work/N.md"));
+    TEST_CHECK(folder.text("Work/N.md") == first);
+
+    const auto removed = store.remove("Work/N.md");
+    TEST_CHECK(removed == fs::path(".deleted/N.md"));
+    TEST_CHECK(folder.text(*removed).find("[s](../Work/side.txt)") != std::string::npos);
+    TEST_CHECK(store.restore(*removed) == fs::path("Work/N.md"));
+    TEST_CHECK(folder.text("Work/N.md") == first);
+  }
+
   void checkOutsideTheFolder() {
     Folder folder("outside");
     Store& store = folder.store;
@@ -473,6 +544,8 @@ int main() {
   checkMerge();
   checkNames();
   checkFiles();
+  checkAttach();
+  checkTargetsMove();
   checkOutsideTheFolder();
   checkWriters();
   checkCopies();

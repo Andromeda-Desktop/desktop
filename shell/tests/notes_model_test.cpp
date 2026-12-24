@@ -1,4 +1,5 @@
 #include "notes/index.h"
+#include "notes/links.h"
 #include "notes/note.h"
 #include "notes/store.h"
 #include "tests/test_check.h"
@@ -8,6 +9,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <glib.h>
 #include <map>
 #include <optional>
 #include <print>
@@ -969,9 +971,160 @@ namespace {
     std::size_t m_token = 0;
   };
 
+  // What a relative target names, from the folder `folder`, read without the code under test.
+  std::string resolved(std::string_view target, const fs::path& folder) {
+    const std::string path(target.substr(0, std::min(target.find_first_of("#?"), target.size())));
+    char* decoded = g_uri_unescape_string(path.c_str(), nullptr);
+    std::string out = (folder / (decoded != nullptr ? decoded : path.c_str())).lexically_normal().generic_string();
+    g_free(decoded);
+    // A folder is the same folder with a slash after it.
+    if (out.ends_with('/')) {
+      out.pop_back();
+    }
+    return out.empty() ? "." : out;
+  }
+
+  std::string escaped(const fs::path& path) {
+    std::string out;
+    for (const auto& part : path) {
+      char* one = g_uri_escape_string(part.c_str(), nullptr, FALSE);
+      out += (out.empty() ? "" : "/") + std::string(one);
+      g_free(one);
+    }
+    return out;
+  }
+
+  // Lines of random targets, written the shortest way, and the same text read back for each target.
+  void checkTargets() {
+    const std::vector<fs::path> folders = {"", "Work", "Home", "My Book", "Café", ".deleted", ".deleted/Work"};
+    const std::vector<std::string> names = {
+        ".files", "Work",  "Home", "My Book", "Café", ".deleted", "a b.png", "c(1).pdf", "d#e.md", "f%g.txt", "x.png"
+    };
+    std::mt19937_64 random(20261224);
+    const auto pick = [&](const auto& from) { return from[random() % from.size()]; };
+    for (int round = 0; round < 20000; ++round) {
+      g_step = round;
+      const fs::path from = pick(folders);
+      const fs::path to = pick(folders);
+      std::string text = "---\nid: [a](../x)\n---\n";
+      std::vector<std::string> kept; // lines that must stay byte for byte
+      std::vector<std::string> written;
+      for (std::size_t line = 1 + random() % 6; line > 0; --line) {
+        fs::path file = pick(names);
+        for (auto depth = random() % 3; depth > 0; --depth) {
+          file /= pick(names);
+        }
+        if (random() % 8 == 0) {
+          file = fs::path("..") / file;
+        }
+        const fs::path relative = file.lexically_relative(from.empty() ? fs::path(".") : from);
+        // `#`, `?` and `%` have their own meaning inside `<>` too.
+        const bool angled = random() % 6 == 0 && relative.generic_string().find_first_of("#%?") == std::string::npos;
+        const std::string target = angled ? relative.generic_string() : escaped(relative);
+        const bool dot = random() % 8 == 0;
+        const std::string whole = (dot ? "./" : "") + target + (random() % 8 == 0 ? "#part" : "");
+        const std::string bracketed = angled ? "<" + whole + ">" : whole;
+        switch (random() % 7) {
+        case 0:
+          written.push_back("see [a](" + bracketed + ") now");
+          break;
+        case 1:
+          written.push_back("![](" + bracketed + ") ![p](" + bracketed + " \"t\")");
+          break;
+        case 2:
+          written.push_back("- [ ] [b](" + bracketed + ") #key");
+          break;
+        case 3:
+          written.push_back("[id" + std::to_string(line) + "]: " + bracketed);
+          written.push_back("as [told][ID" + std::to_string(line) + "]");
+          break;
+        case 4:
+          written.push_back("`[a](" + bracketed + ")` and [w](https://e.org/x) [r](/abs/x) [f](#top) " + escaped(relative));
+          kept.push_back(written.back());
+          break;
+        case 5:
+          written.push_back("```");
+          written.push_back("[a](" + bracketed + ")");
+          kept.push_back(written.back());
+          written.push_back("```");
+          break;
+        default:
+          written.push_back("[TODO]: " + escaped(relative));
+          kept.push_back(written.back());
+          break;
+        }
+      }
+      const std::string eol = random() % 4 == 0 ? "\r\n" : "\n";
+      for (const std::string& line : written) {
+        text += line + eol;
+      }
+
+      const std::string after = rebaseTargets(text, from, to);
+      check(rebaseTargets(after, to, from) == text, "a move and the move back change bytes: " + text + "->" + after);
+      const Note old = Note::parse(text);
+      const Note now = Note::parse(after);
+      check(old.frontMatter() == now.frontMatter(), "front matter changed");
+      check(old.lines().size() == now.lines().size(), "lines changed");
+      for (std::size_t i = 0; i < old.lines().size(); ++i) {
+        const std::string& was = old.lines()[i].content;
+        const std::string& is = now.lines()[i].content;
+        if (std::ranges::contains(kept, was)) {
+          check(was == is, "a line that must stay changed: " + was + " -> " + is);
+          continue;
+        }
+        const auto before = links(was);
+        const auto moved = links(is);
+        check(before.size() == moved.size(), "a link was lost: " + was + " -> " + is);
+        for (std::size_t n = 0; n < before.size(); ++n) {
+          if (before[n].kind == Link::Kind::Address) {
+            continue;
+          }
+          const auto part = [](const std::string& line, Range range) { return line.substr(range.begin, range.end - range.begin); };
+          check(
+              resolved(part(was, before[n].target), from) == resolved(part(is, moved[n].target), to),
+              "a target names another file: " + was + " from " + from.string() + " -> " + is + " from " + to.string()
+          );
+        }
+      }
+    }
+  }
+
+  void checkLinks() {
+    const auto shown = [](std::string_view line) {
+      std::string out;
+      for (const Link& link : links(line)) {
+        out += "|" + std::string(line.substr(link.words.begin, link.words.end - link.words.begin)) + ">"
+            + std::string(line.substr(link.target.begin, link.target.end - link.target.begin));
+      }
+      return out;
+    };
+    check(shown("[a b](c%20d.pdf) and ![](<e f.png> \"g\")") == "|a b>c%20d.pdf|>e f.png", "inline links");
+    check(shown("[![i](p.png)](https://e.org/(x))") == "|![i](p.png)>https://e.org/(x)|i>p.png", "a picture in a link");
+    check(shown("`[a](b)` \\[c](d) [e](f g) [h] (i)").empty(), "code, escapes and broken links");
+    check(shown("see https://e.org/a_b?c=1. and (http://f.g/h) <mailto:x@y.z>")
+              == "|https://e.org/a_b?c=1>https://e.org/a_b?c=1|http://f.g/h>http://f.g/h|mailto:x@y.z>mailto:x@y.z",
+          "bare addresses");
+    check(shown("==https://e.org== xhttps://no http:// `http://no`") == "|https://e.org>https://e.org", "address edges");
+    check(shown("https://e.org/p[w](a) http://[::1]/")
+              == "|https://e.org/p>https://e.org/p|w>a|http://[::1]/>http://[::1]/",
+          "a link against an address");
+    check(shown("[t]: a/b.md 'x'") == "|t>a/b.md", "a definition");
+    check(webAddress("HTTPS://a") && !webAddress("javascript:x") && !webAddress("http:"), "web addresses");
+    check(targetPath("a%20b.png#x") == std::optional<fs::path>("a b.png"), "a path");
+    check(!targetPath("ftp://x") && !targetPath("#x") && !targetPath("file:///etc/passwd"), "not a path");
+    // A line of openings must not take the square of its length.
+    std::string openings;
+    for (int i = 0; i < 100000; ++i) {
+      openings += "[a](";
+    }
+    check(links(openings).empty(), "unclosed links");
+  }
+
 } // namespace
 
 int main() {
+  checkLinks();
+  checkTargets();
   const fs::path base = fs::path("/var/tmp/agent/notes-store-run") / ("model-" + std::to_string(getpid()));
   std::uint64_t first = 1;
   std::uint64_t last = 24;

@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,6 +41,28 @@ enum class FontWeight : int {
 // nothing extra. The marks are drawn over the text's own layout: advances, carets and wrapping never change.
 enum class ShowWhitespace : std::uint8_t { None, Trailing, All };
 
+// A range of a text drawn differently, in bytes of the text; the text itself keeps its bytes.
+struct TextSpan {
+  std::uint32_t first = 0;
+  std::uint32_t last = 0;
+  // Type of the range in logical px (times the text scale); size 0 keeps the text's size, weight and tracking.
+  float size = 0.0F;
+  FontWeight weight = FontWeight::Normal;
+  float tracking = 0.0F;   // em
+  float lineHeight = 0.0F; // 0 keeps the line's own
+  std::uint32_t ink = 0;   // 0xRRGGBBAA, its alpha times the draw colour's; 0 = the draw colour
+  // For the paragraph that holds `first`: the gap above it and how far its continuation rows start in. Sizes, line
+  // heights and gaps follow the Text Size setting; `hang` and `conceal` do not.
+  float above = 0.0F;
+  float hang = 0.0F;
+  // >= 0: the range draws as one blank this wide (0 hides it) and no caret stops inside it.
+  float conceal = -1.0F;
+  bool caretAfter = false; // a concealed range's one caret stop is `last`, not `first`
+
+  bool operator==(const TextSpan&) const = default;
+};
+using TextSpans = std::vector<TextSpan>;
+
 // Font selection for a run of text. An empty family means the renderer-global
 // family (shell.font_family). `features` is an OpenType feature list in Pango's
 // font-features syntax (e.g. "tnum"); empty applies the font defaults.
@@ -62,6 +85,8 @@ struct TextFont {
   ShowWhitespace showWhitespace = ShowWhitespace::None;
   // Ink of the whitespace marks, packed 0xRRGGBBAA like gradientFrom; 0 = the draw colour at 40% alpha.
   std::uint32_t whitespaceInk = 0;
+  // Ranges drawn differently, in order of `first`. Compared and cached by identity: a new list is a new text.
+  std::shared_ptr<const TextSpans> spans;
 
   bool operator==(const TextFont&) const = default;
 };
@@ -74,6 +99,7 @@ struct TextCursorStop {
   float x = 0.0F;
   float y = 0.0F;
   float height = 0.0F;
+  float caret = 0.0F; // height of the drawn caret, centred in `height`; 0 = all of it
 };
 
 struct TextCharSpan {

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdio>
 #include <dirent.h>
 #include <fcntl.h>
 #include <memory>
@@ -171,6 +172,26 @@ namespace desk::notes {
   }
 
   bool isNoteName(std::string_view name) { return name.size() > 3 && name.front() != '.' && name.ends_with(".md"); }
+
+  bool withoutFlag(int error) { return error == EINVAL || error == ENOSYS || error == EOPNOTSUPP; }
+
+  int renameNew(const Folder& from, const std::string& name, const Folder& to, const std::string& target) {
+    if (::renameat2(from.fd(), name.c_str(), to.fd(), target.c_str(), RENAME_NOREPLACE) == 0) {
+      return 0;
+    }
+    if (!withoutFlag(errno)) {
+      return errno;
+    }
+    // A filesystem without the flag: the folder lock still keeps our own writers apart.
+    struct stat info {};
+    if (::fstatat(to.fd(), target.c_str(), &info, AT_SYMLINK_NOFOLLOW) == 0) {
+      return EEXIST;
+    }
+    if (errno != ENOENT) {
+      return errno;
+    }
+    return ::renameat(from.fd(), name.c_str(), to.fd(), target.c_str()) == 0 ? 0 : errno;
+  }
 
   std::vector<std::filesystem::path> noteFolders(const std::filesystem::path& root) {
     std::vector<std::filesystem::path> found;

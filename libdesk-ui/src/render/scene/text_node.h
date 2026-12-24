@@ -191,6 +191,14 @@ public:
     markContentDirty();
   }
 
+  void setSpans(std::shared_ptr<const TextSpans> spans) {
+    if (m_font.spans == spans) {
+      return;
+    }
+    m_font.spans = std::move(spans);
+    markContentDirty();
+  }
+
   [[nodiscard]] TextAlign textAlign() const noexcept { return m_textAlign; }
 
   void setTextAlign(TextAlign align) {

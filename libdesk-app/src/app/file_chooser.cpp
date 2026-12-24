@@ -100,6 +100,16 @@ namespace desk {
     m_impl->request("OpenFile", parentWindow, title, {{"multiple", sdbus::Variant{true}}}, std::move(picked));
   }
 
+  void FileChooser::openImages(const std::string& parentWindow, const std::string& title, const std::string& filterName,
+                               std::function<void(std::vector<std::filesystem::path>)> picked) {
+    // The portal's filter: a name and (kind, pattern) pairs, kind 1 a MIME type.
+    using Pattern = sdbus::Struct<std::uint32_t, std::string>;
+    using Filter = sdbus::Struct<std::string, std::vector<Pattern>>;
+    const std::vector<Filter> images{Filter{filterName, std::vector<Pattern>{Pattern{std::uint32_t{1}, std::string("image/*")}}}};
+    m_impl->request("OpenFile", parentWindow, title,
+                    {{"multiple", sdbus::Variant{true}}, {"filters", sdbus::Variant{images}}}, std::move(picked));
+  }
+
   void FileChooser::saveFile(const std::string& parentWindow, const std::string& title, const std::string& currentName,
                              std::function<void(std::optional<std::filesystem::path>)> picked) {
     m_impl->request("SaveFile", parentWindow, title, {{"current_name", sdbus::Variant{currentName}}}, takeFront(std::move(picked)));

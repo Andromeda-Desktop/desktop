@@ -1,0 +1,17 @@
+{
+  "page": {
+    "placeholder": "Write, or drop a file here",
+    "full": "A note holds 4 MB at most. That text was not added.",
+    "copy-failed": "A file could not be copied. Nothing was added.",
+    "today": "Today",
+    "make-key": "Make it a key point",
+    "tool-key": "Key point",
+    "tool-check": "Check list",
+    "tool-list": "List",
+    "tool-picture": "Picture",
+    "tool-highlight": "Highlight",
+    "pictures-title": "Add Pictures",
+    "pictures-type": "Pictures",
+    "pasted-name": "Picture"
+  }
+}
