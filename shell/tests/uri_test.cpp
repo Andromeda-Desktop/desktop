@@ -114,7 +114,7 @@ int main() {
       const auto id = notification_dbus::ingestNotify(manager, "uri-test", 0, "", test.input, "", {}, hints, 0, {});
       expectedSnapshots.emplace(id, test.expected);
       ok = check(
-               runDeferredUntil([&] { return manager.all().back().imageData.has_value(); }),
+               runDeferredUntil([&] { return static_cast<bool>(manager.all().back().imageData); }),
                std::string("no notification snapshot decoded for ") + key + ": " + test.input
            )
           && ok;

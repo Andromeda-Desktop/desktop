@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -50,6 +51,27 @@ struct NotificationImageData {
   bool operator==(const NotificationImageData&) const = default;
 };
 
+// At ingestion, transfer mutable decoded bytes into one immutable image owner.
+// Live entries, history snapshots and UI consumers can share it without copying pixels.
+using NotificationImage = std::shared_ptr<const NotificationImageData>;
+
+[[nodiscard]] inline NotificationImage freezeNotificationImage(NotificationImageData&& image) {
+  return std::make_shared<const NotificationImageData>(std::move(image));
+}
+
+[[nodiscard]] inline NotificationImage freezeNotificationImage(std::optional<NotificationImageData>&& image) {
+  if (!image) {
+    return {};
+  }
+  return freezeNotificationImage(std::move(*image));
+}
+
+[[nodiscard]] inline bool sameNotificationImage(
+    const NotificationImage& existing, const std::optional<NotificationImageData>& incoming
+) {
+  return existing ? incoming.has_value() && *existing == *incoming : !incoming.has_value();
+}
+
 // Who may replace, close, list or invoke a notification. Host processes share one trust domain (same user);
 // a sandboxed app is its app id; a caller the bus cannot name is its connection only. Shell (in-process and the
 // portal) is never reachable from the fdo D-Bus API.
@@ -80,7 +102,7 @@ struct Notification {
   Urgency urgency;
   std::vector<std::string> actions; // pairs: [key, label, key, label, ...]
   std::optional<std::string> icon;
-  std::optional<NotificationImageData> imageData;
+  NotificationImage imageData;
   std::optional<std::string> category;
   std::optional<std::string> desktopEntry;
   // x-andromeda-settings-page hint: the default action opens this Settings page.

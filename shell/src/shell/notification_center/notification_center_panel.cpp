@@ -252,7 +252,7 @@ std::string NotificationCenterPanel::contentKey() const {
   std::string key;
   for (const NotificationHistoryEntry& entry : m_notifications->history()) {
     key += std::format(
-        "{}:{}:{}:{}:{:x};", entry.notification.id, nc::ageText(entry.notification), entry.notification.imageData.has_value(),
+        "{}:{}:{}:{}:{:x};", entry.notification.id, nc::ageText(entry.notification), static_cast<bool>(entry.notification.imageData),
         entry.notification.progress.has_value(), std::hash<std::string>{}(entry.notification.summary + "\n" + entry.notification.body)
     );
   }
@@ -479,8 +479,8 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
   slot.image = image.get();
   frame->addChild(ui::glyph({.out = &slot.fallback, .glyph = "bell", .glyphSize = Tokens::sizeSymbol * scale, .color = colorSpecFromRole(ColorRole::Label1)}));
   frame->addChild(std::move(image));
-  const bool picture = n.imageData.has_value() && isNotificationPicture(*n.imageData);
-  std::shared_ptr<const NotificationImageData> raw = n.imageData.has_value() ? std::make_shared<const NotificationImageData>(*n.imageData) : nullptr;
+  const bool picture = n.imageData && isNotificationPicture(*n.imageData);
+  NotificationImage raw = n.imageData;
   slot.icon = n.icon.value_or("");
   if (!picture) {
     slot.raw = raw;

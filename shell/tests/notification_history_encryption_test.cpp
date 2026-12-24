@@ -69,9 +69,9 @@ namespace {
                 .summary = "Bank",
                 .body = "Your code is 482913",
                 .imageData =
-                    NotificationImageData{
+                    freezeNotificationImage(NotificationImageData{
                         .width = 2, .height = 2, .rowStride = 8, .data = std::vector<std::uint8_t>(16, 128)
-                    },
+                    }),
             },
         .eventSerial = 9,
     }};
@@ -119,7 +119,7 @@ namespace {
     TEST_CHECK(loadNotificationHistoryFromFile(path, loaded, nextId, serial, key));
     TEST_CHECK(loaded.size() == 1);
     TEST_CHECK(loaded.front().notification.body == "Your code is 482913");
-    TEST_CHECK(!loaded.front().notification.imageData.has_value());
+    TEST_CHECK(!loaded.front().notification.imageData);
     TEST_CHECK(!fs::exists(dir / "history.json"));
     TEST_CHECK(contents(path) == ciphertext);
     write(asset, imageCiphertext);
@@ -200,7 +200,7 @@ namespace {
     );
     TEST_CHECK(loadNotificationHistoryFromFile(missing, loaded, nextId, serial, key));
     TEST_CHECK(loaded.size() == 1);
-    TEST_CHECK(!loaded.front().notification.imageData.has_value());
+    TEST_CHECK(!loaded.front().notification.imageData);
     TEST_CHECK(!fs::exists(dir / "missing.json"));
     TEST_CHECK(fs::exists(missing));
   }

@@ -400,7 +400,7 @@ private:
     std::string time;
     std::string icon;
     std::string desktopEntry;
-    std::optional<NotificationImageData> imageData;
+    NotificationImage imageData;
     // (key, label) of the notification's actions besides "default", at most 3: §9.2 action buttons.
     std::vector<std::pair<std::string, std::string>> actions;
     // The notification's own timeout, run while the banner shows; 0: it stays until acted on, closed or swiped away.

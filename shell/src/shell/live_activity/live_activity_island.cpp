@@ -411,7 +411,7 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
         .time = i18n::tr("control-center.detail.notifications.now"),
         .icon = n.icon.value_or(std::string{}),
         .desktopEntry = n.desktopEntry.value_or(std::string{}),
-        .imageData = n.hideContent ? std::nullopt : n.imageData,
+        .imageData = n.hideContent ? NotificationImage{} : n.imageData,
         .actions = std::move(actions),
         // A resident notice lives on as an island activity, so its banner leaves like a normal one.
         .timeoutMs = n.resident ? kDefaultNotificationTimeout : n.timeout,
@@ -2722,7 +2722,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   }
   if (fillBanner) {
     const BannerItem& b = *m_banner;
-    const std::string key = std::to_string(b.id) + "|" + b.icon + "|" + b.desktopEntry + (b.imageData.has_value() ? "|img" : "") +
+    const std::string key = std::to_string(b.id) + "|" + b.icon + "|" + b.desktopEntry + (b.imageData ? "|img" : "") +
         (b.critical ? "|critical" : "");
     if (inst.bannerIconKey != key) {
       inst.bannerCircle->setFill(colorSpecFromRole(b.critical ? ColorRole::Danger : ColorRole::Accent));
@@ -2740,7 +2740,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
       };
       const NotificationIconResult icon = loadNotificationIcon(
           *inst.bannerImage, renderer,
-          {.raw = b.imageData.has_value() ? &*b.imageData : nullptr, .icon = b.icon, .desktopEntry = b.desktopEntry},
+          {.raw = b.imageData.get(), .icon = b.icon, .desktopEntry = b.desktopEntry},
           &m_iconResolver, {.targetSize = static_cast<int>(kBannerGlyph)}, &remote
       );
       // A shell glyph is the symbol in the accent circle; else the bell.

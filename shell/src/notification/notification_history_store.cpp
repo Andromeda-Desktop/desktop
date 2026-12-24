@@ -480,7 +480,7 @@ namespace {
     } else {
       j["icon"] = nullptr;
     }
-    if (n.imageData.has_value()) {
+    if (n.imageData) {
       j["image_data"] = imageToJson(*n.imageData, jsonFilePath, n.id, key);
     } else {
       j["image_data"] = nullptr;
@@ -527,7 +527,7 @@ namespace {
       n.icon = j["icon"].get<std::string>();
     }
     if (j.contains("image_data") && j["image_data"].is_object()) {
-      n.imageData = imageFromJson(j["image_data"], jsonFilePath, key, legacy);
+      n.imageData = freezeNotificationImage(imageFromJson(j["image_data"], jsonFilePath, key, legacy));
     }
     if (j.contains("category") && !j["category"].is_null()) {
       n.category = j["category"].get<std::string>();

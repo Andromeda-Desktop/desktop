@@ -273,8 +273,9 @@ void NotificationManager::attachImage(uint32_t id, NotificationImageData image) 
   if (live == m_idToIndex.end() && entry == m_historyIndex.end()) {
     return;
   }
+  auto frozenImage = freezeNotificationImage(std::move(image));
   if (entry != m_historyIndex.end()) {
-    m_history[entry->second].notification.imageData = image;
+    m_history[entry->second].notification.imageData = frozenImage;
     m_history[entry->second].eventSerial = ++m_changeVersion;
     schedulePersistHistory();
   } else {
@@ -282,7 +283,7 @@ void NotificationManager::attachImage(uint32_t id, NotificationImageData image) 
   }
   if (live != m_idToIndex.end()) {
     Notification& n = m_notifications[live->second];
-    n.imageData = std::move(image);
+    n.imageData = std::move(frozenImage);
     for (auto& [token, cb] : m_eventCallbacks) {
       cb(n, NotificationEvent::Updated);
     }
@@ -442,7 +443,7 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
            || n.dndPolicy != dndPolicy
            || n.actions != actions
            || n.icon != icon
-           || n.imageData != imageData
+           || !sameNotificationImage(n.imageData, imageData)
            || n.category != category
            || n.desktopEntry != desktopEntry
            || n.group != group
@@ -465,7 +466,7 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
       n.urgency = urgency;
       n.actions = std::move(actions);
       n.icon = std::move(icon);
-      n.imageData = std::move(imageData);
+      n.imageData = freezeNotificationImage(std::move(imageData));
       m_imageDecodeIds.erase(n.id);
       n.category = std::move(category);
       n.desktopEntry = std::move(desktopEntry);
@@ -539,7 +540,7 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
           .urgency = urgency,
           .actions = std::move(actions),
           .icon = std::move(icon),
-          .imageData = std::move(imageData),
+          .imageData = freezeNotificationImage(std::move(imageData)),
           .category = std::move(category),
           .desktopEntry = std::move(desktopEntry),
           .settingsPage = std::move(settingsPage),

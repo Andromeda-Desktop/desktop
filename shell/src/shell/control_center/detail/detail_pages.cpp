@@ -2636,9 +2636,7 @@ namespace control_center {
       }
       const bool canReply = hasAction(n, "inline-reply");
       PhoneNotification shown{n.id, n.summary.empty() ? n.appName : n.summary, n.body, canReply, {}, {}};
-      if (n.imageData.has_value()) {
-        shown.image = std::make_shared<const NotificationImageData>(*n.imageData);
-      }
+      shown.image = n.imageData;
       if (n.icon.has_value()) {
         if (std::string icon = uri::normalizeFileUrl(*n.icon); !icon.empty()) {
           shown.icons.push_back(std::move(icon));

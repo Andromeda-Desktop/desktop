@@ -17,7 +17,7 @@ namespace {
 
   bool savesImageAsset(const std::filesystem::path& dir, const NotificationImageData& image) {
     std::deque<NotificationHistoryEntry> entries;
-    entries.push_back({.notification = {.origin = NotificationOrigin::External, .imageData = image}});
+    entries.push_back({.notification = {.origin = NotificationOrigin::External, .imageData = std::make_shared<const NotificationImageData>(image)}});
     const auto key = notificationHistoryTestKey();
     const auto path = dir / "history.enc";
     TEST_CHECK(saveNotificationHistoryToFile(path, entries, 2, 1, key));

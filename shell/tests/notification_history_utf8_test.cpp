@@ -30,7 +30,7 @@ namespace {
         .urgency = Urgency::Normal,
         .actions = {},
         .icon = std::nullopt,
-        .imageData = std::nullopt,
+        .imageData = nullptr,
         .category = std::nullopt,
         .desktopEntry = std::nullopt,
         .receivedTime = now,
