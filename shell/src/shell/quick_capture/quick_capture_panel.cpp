@@ -6,6 +6,7 @@
 #include "core/input/keybind_matcher.h"
 #include "i18n/i18n.h"
 #include "notes/notes_service.h"
+#include "render/animation/animation_manager.h"
 #include "render/core/color.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
@@ -93,6 +94,15 @@ namespace {
 
   bool blank(std::string_view text) { return text.find_first_not_of(" \t\r\n") == std::string_view::npos; }
 
+  void fadeIn(Node& node) {
+    if (AnimationManager* manager = node.animationManager()) {
+      node.setOpacity(0.0F);
+      manager->animateSpring(
+          0.0F, 1.0F, Style::spring(Tokens::springFade), [target = &node](float v) { target->setOpacity(v); }, {}, &node
+      );
+    }
+  }
+
   std::uint32_t packed(const Color& color) {
     const auto byte = [](float v) { return static_cast<std::uint32_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
     return (byte(color.r) << 24U) | (byte(color.g) << 16U) | (byte(color.b) << 8U) | byte(color.a);
@@ -100,10 +110,18 @@ namespace {
 
 } // namespace
 
-// The text of the capture: its lines at the title's type, the time phrase in amber on a tint.
+// The text of the capture: its lines at the title's type, the time phrase marked by an amber tint.
 class CaptureField final : public Input {
 public:
   explicit CaptureField(float scale) : m_scale(scale) {}
+
+  // Amber text reads only where the glass has light ink.
+  [[nodiscard]] ColorRole markInk() const noexcept {
+    const PaletteTone tone = paletteTone();
+    const bool light = tone == PaletteTone::Dark || (tone == PaletteTone::Scheme && !isLightPalette());
+    return light ? ColorRole::Warning : ColorRole::Label1;
+  }
+  void setOnInk(std::function<void()> changed) { m_onInk = std::move(changed); }
 
   void setPhrase(std::optional<desk::notes::Range> range) {
     m_range = range;
@@ -131,7 +149,9 @@ public:
 
 protected:
   Decoration decorate(std::string_view text) override {
-    const Look look{text.size(), m_range, packed(colorForRole(ColorRole::Warning, this))};
+    const ColorRole mark = markInk();
+    // Zero keeps the field's own ink.
+    const Look look{text.size(), m_range, mark == ColorRole::Warning ? packed(colorForRole(mark, this)) : 0U};
     if (look != m_look) {
       m_look = look;
       auto spans = std::make_shared<TextSpans>();
@@ -160,6 +180,14 @@ protected:
 
   void viewportChanged() override { tint(); }
 
+  void onPaletteToneChanged() override {
+    Input::onPaletteToneChanged();
+    refreshDecorations();
+    if (m_onInk) {
+      m_onInk();
+    }
+  }
+
 private:
   struct Look {
     std::size_t length = 0;
@@ -169,6 +197,7 @@ private:
   };
 
   float m_scale;
+  std::function<void()> m_onInk;
   std::optional<desk::notes::Range> m_range;
   Look m_look;
   std::shared_ptr<const TextSpans> m_spans;
@@ -214,10 +243,14 @@ void QuickCapturePanel::create() {
   field->setOnChange([this](const std::string& text) { onChanged(text); });
   field->setOnSubmit([this](const std::string&) { save(); });
   m_field = static_cast<CaptureField*>(root->addChild(std::move(field)));
+  m_field->setOnInk([this] { applyInk(); });
 
   auto info = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
   info->setPadding(std::max(0.0F, gap - Style::spaceSm), inset, gap, inset);
-  info->setMinHeight(std::max(0.0F, gap - Style::spaceSm) + textLine(Tokens::typeHeadline.line) + gap);
+  // One height whatever the row holds, so the card never moves under the text.
+  const float infoHeight = std::max(0.0F, gap - Style::spaceSm) + textLine(Tokens::typeHeadline.line) + gap;
+  info->setMinHeight(infoHeight);
+  info->setMaxHeight(infoHeight);
   info->addChild(ui::glyph({
       .out = &m_clockGlyph,
       .glyph = "clock",
@@ -250,6 +283,27 @@ void QuickCapturePanel::create() {
       .maxLines = 1,
       .visible = false,
   }));
+  info->addChild(ui::row({
+      .out = &m_hintRow,
+      .align = FlexAlign::Center,
+      .justify = FlexJustify::Center,
+      .gap = Tokens::spaceP32 * s,
+      .flexGrow = 1.0F,
+  }));
+  m_hints.clear();
+  for (const std::string_view key :
+       {"quick-capture.hint-tab", "quick-capture.hint-enter", "quick-capture.hint-newline"}) {
+    Label* hint = nullptr;
+    m_hintRow->addChild(ui::label({
+        .out = &hint,
+        .text = i18n::tr(key),
+        .fontSize = Tokens::typeCaption.size * s,
+        .fontWeight = static_cast<FontWeight>(Tokens::typeCaption.weight),
+        .color = colorSpecFromRole(ColorRole::Label2),
+        .maxLines = 1,
+    }));
+    m_hints.push_back(hint);
+  }
   root->addChild(std::move(info));
   root->addChild(ui::separator({.thickness = Style::borderWidth, .gradientEdges = false}));
 
@@ -320,6 +374,8 @@ void QuickCapturePanel::onClose() {
   m_when = nullptr;
   m_reminds = nullptr;
   m_error = nullptr;
+  m_hintRow = nullptr;
+  m_hints.clear();
   m_chipRow = nullptr;
   m_keyToggle = nullptr;
   clearReleasedRoot();
@@ -359,6 +415,7 @@ float QuickCapturePanel::fitField(Renderer& renderer, float width, float most) {
   m_field->setHorizontalPadding(
       Input::paddingForTextWidth(width, width - Tokens::componentQuickCaptureInset * 2.0F * contentScale())
   );
+  fitHints(renderer, width);
   const auto layoutAt = [&](float height) {
     m_field->setSize(width, height);
     m_root->setSize(width, preferredHeight());
@@ -370,6 +427,29 @@ float QuickCapturePanel::fitField(Renderer& renderer, float width, float most) {
     layoutAt(text + Style::spaceSm * 2.0F);
   }
   return text;
+}
+
+void QuickCapturePanel::applyInk() {
+  const ColorRole mark = m_field->markInk();
+  if (m_clockGlyph != nullptr && m_when != nullptr) {
+    m_clockGlyph->setColor(colorSpecFromRole(mark));
+    m_when->setColor(colorSpecFromRole(mark));
+  }
+  // Secondary ink is too faint at this size where the glass has dark ink.
+  const ColorRole quiet = mark == ColorRole::Warning ? ColorRole::Label2 : ColorRole::Label1;
+  for (Label* hint : m_hints) {
+    hint->setColor(colorSpecFromRole(quiet));
+  }
+}
+
+void QuickCapturePanel::fitHints(Renderer& renderer, float width) {
+  const float gap = Tokens::spaceP32 * contentScale();
+  float room = width - Tokens::componentQuickCaptureInset * 2.0F * contentScale() + gap;
+  for (Label* hint : m_hints) {
+    hint->measure(renderer);
+    room -= hint->width() + gap;
+    hint->setVisible(room >= 0.0F);
+  }
 }
 
 float QuickCapturePanel::measureContentHeight(Renderer& renderer, float contentWidth) {
@@ -445,12 +525,20 @@ void QuickCapturePanel::showInfo() {
     return;
   }
   const bool told = !m_failed && m_phrase.has_value();
+  const bool hinting = !m_failed && !m_phrase.has_value();
+  const bool timeComes = told && !m_when->visible();
+  const bool hintsCome = hinting && !m_hintRow->visible();
   m_error->setVisible(m_failed.has_value());
   if (m_failed) {
     m_error->setText(i18n::tr(failureKey(*m_failed)));
   }
+  m_hintRow->setVisible(hinting);
   m_clockGlyph->setVisible(told);
   m_when->setVisible(told);
+  applyInk();
+  if (hintsCome) {
+    fadeIn(*m_hintRow);
+  }
   const std::time_t now = std::time(nullptr);
   if (told) {
     const desk::notes::When& when = m_phrase->when;
@@ -461,6 +549,11 @@ void QuickCapturePanel::showInfo() {
     m_when->setText(text);
   }
   m_reminds->setVisible(told && m_config.config().notes.reminders && desk::notes::ahead(m_phrase->when, now));
+  if (timeComes) {
+    fadeIn(*m_clockGlyph);
+    fadeIn(*m_when);
+    fadeIn(*m_reminds);
+  }
 }
 
 void QuickCapturePanel::showChips() {

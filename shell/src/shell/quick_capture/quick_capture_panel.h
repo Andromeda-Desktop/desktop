@@ -51,6 +51,10 @@ private:
   [[nodiscard]] float textLine(float line) const;
   // Sizes the field to its text, at most `most` high; returns that height.
   float fitField(Renderer& renderer, float width, float most);
+  // Shows the hints that fit whole in `width`, from the left.
+  void fitHints(Renderer& renderer, float width);
+  // The time row and the hints in inks that read on the panel's glass.
+  void applyInk();
   void onChanged(const std::string& text);
   void readPhrase();
   void showInfo();
@@ -89,6 +93,8 @@ private:
   Label* m_when = nullptr;
   Label* m_reminds = nullptr;
   Label* m_error = nullptr;
+  Flex* m_hintRow = nullptr;
+  std::vector<Label*> m_hints;
   Flex* m_chipRow = nullptr;
   std::vector<Button*> m_chipButtons;
   Toggle* m_keyToggle = nullptr;

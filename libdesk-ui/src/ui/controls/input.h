@@ -173,6 +173,7 @@ protected:
   // The boxes of a range's rows on screen or not, in this field's coordinates, as visibleStop reports them.
   [[nodiscard]] std::vector<Underlay> rangeRects(std::size_t first, std::size_t last) const;
   virtual void viewportChanged() {}
+  void onPaletteToneChanged() override { applyVisualState(); }
   // After the user scrolled, and after a layout for which missingText() is true.
   virtual void scrolled() {}
   // The viewport reaches an end of the loaded text, and the document goes on there.
@@ -288,7 +289,6 @@ private:
   void applyVisualState();
   // The accent tint is drawn translucent; a scheme's selection colour is already mixed with its view colour.
   [[nodiscard]] float selectionOpacity() const noexcept { return m_selectionColor ? 1.0F : 0.3F; }
-  void onPaletteToneChanged() override { applyVisualState(); }
   void updateDisplayText();
   void requestCaretUpdate();
   void syncAccessibleText();

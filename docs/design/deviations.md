@@ -5,6 +5,7 @@ Each entry: a surface that differs from `docs/design/rulebook.md`, and why. Lite
 
 - 2026-11-27 launcher (§9.14): the pill and grow rows describe one growing surface; the live launcher and the 11-19 rule use separate pieces (field capsule, mode buttons, results panel). Update the table from the live launcher.
 - Shelf count uses the accent rather than dock danger red: it counts parked files, not unread alerts.
+- Quick capture (§9.17): the key hints stand inside the panel, in the row the found time takes, not under the panel as the mockup draws them: there they would stand on any window.
 
 ## Files v2 (2026-11-07)
 
