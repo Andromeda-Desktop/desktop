@@ -126,6 +126,18 @@ public:
   void setZoomFollowCallback(std::function<void(std::uint32_t sources)> callback);
   void onZoomFollow(std::uint32_t sources);
   void sendZoomRect(std::uint32_t source, std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height);
+  // dsk_shell_v1 version 14: words for the focused text field, at most 4000 bytes a request. The callback gets each
+  // dictation_state (a dsk_shell_v1.dictation value). dictateStart returns false on an older compositor.
+  void setDictationCallback(std::function<void(std::uint32_t state)> callback) { m_dictation = std::move(callback); }
+  void onDictationState(std::uint32_t state) {
+    if (m_dictation) {
+      m_dictation(state);
+    }
+  }
+  bool dictateStart();
+  void dictatePreedit(const std::string& text);
+  void dictateCommit(const std::string& text);
+  void dictateEnd();
   struct ShelfDrag {
     std::uint32_t id = 0;
     std::string output;
@@ -253,6 +265,7 @@ private:
   std::function<void()> m_stickyModifiersCallback;
   StickyModifiers m_stickyModifiers;
   std::function<void(std::uint32_t, bool)> m_accessibilityToggled;
+  std::function<void(std::uint32_t)> m_dictation;
   std::function<void(std::uint32_t)> m_zoomFollowCallback;
   std::uint32_t m_zoomFollow = 0;
   bool m_relockPending = false;

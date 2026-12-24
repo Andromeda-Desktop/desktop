@@ -34,6 +34,7 @@
 #include "shell/settings/settings_content_plugins.h"
 #include "shell/settings/settings_dialog_presenter.h"
 #include "shell/tooltip/tooltip_manager.h"
+#include "speech/speech_models.h"
 #include "system/dependency_service.h"
 #include "ui/dialogs/file_dialog.h"
 #include "ui/controls/box.h"
@@ -751,11 +752,20 @@ void SettingsWindow::openBrowserUrl(std::string url) {
   (void)net::openInBrowser(url, token);
 }
 
+void SettingsWindow::onSpeechModelsChanged() {
+  if (isOpen()) {
+    requestContentRebuild(true);
+  }
+}
+
 void SettingsWindow::destroyWindow() {
   const bool hadWindow = m_surface != nullptr;
   leavePrivacy();
   m_wifiJoin.close();
   closeSignIn();
+  if (SpeechModels* models = m_speechModels ? m_speechModels() : nullptr) {
+    models->setWatched(false);
+  }
   // The next open reads the update service again.
   m_softwareUpdateRead = false;
   if (const auto next = settings::speakerTransition(m_speakerPhase, settings::SpeakerEvent::Close)) {

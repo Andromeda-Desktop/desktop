@@ -8,6 +8,7 @@
 #include <system_error>
 #include <string>
 #include <fstream>
+#include "app/speech_features.h"
 #include "application.h"
 #include "ipc/ipc_events.h"
 #include "ipc/service_ipc.h"
@@ -142,6 +143,10 @@ void Application::initIpc() {
     ipc_events::setSink(&m_ipcService);
   } else {
     kLog.warn("IPC disabled: could not bind socket");
+  }
+
+  if (m_speech) {
+    m_speech->registerIpc(m_ipcService);
   }
 
   m_ipcService.setAskpassHandler([this](ipc::Peer& peer) {

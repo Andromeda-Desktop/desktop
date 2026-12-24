@@ -55,6 +55,7 @@
 #include "dbus/appmenu/app_menu_registrar.h"
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/session_bus.h"
+#include "app/speech_features.h"
 #include "shell/hover_click/hover_click_panel.h"
 #include "shell/osd/accessibility_osd.h"
 #include "shell/lockscreen/lock_client.h"
@@ -310,6 +311,12 @@ void Application::syncLiveActivity() {
         activity.actionDestructive = true;
         activity.since = call->since;
       }
+      m_liveActivity.setActivity(std::move(activity));
+      return;
+    }
+  }
+  if (m_speech) {
+    if (auto activity = m_speech->activity()) {
       m_liveActivity.setActivity(std::move(activity));
       return;
     }
@@ -1247,6 +1254,8 @@ void Application::reconcileOutputSurfaces() {
   m_pluginLayerHost.onOutputChange();
   if (m_hoverClickPanel)
     m_hoverClickPanel->sync();
+  if (m_speech)
+    m_speech->onOutputsChanged();
 }
 
 void Application::initWaylandCallbacks() {

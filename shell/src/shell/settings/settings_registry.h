@@ -21,6 +21,7 @@
 #include <vector>
 
 class SettingsControl;
+class SpeechModels;
 class SystemBus;
 
 namespace settings {
@@ -63,6 +64,9 @@ namespace settings {
     KeyboardHelp,
     HoverClick,
     Zoom,
+    ReadAloud,
+    LiveCaptions,
+    VoiceTyping,
   };
 
   enum class SettingsCategory : std::uint8_t {
@@ -344,6 +348,8 @@ namespace settings {
     // Mono Audio is WirePlumber's own setting: empty while it is not there, no row without a way to set it.
     std::optional<bool> monoAudio;
     std::function<void(bool on)> setMonoAudio;
+    // Voices and languages of the speech features; null without them, which leaves their rows out.
+    SpeechModels* speech = nullptr;
     std::vector<std::string> powerProfiles;     // power-profiles-daemon profiles; empty without the daemon
     std::string schedExtScheduler; // the running sched_ext scheduler; app priority (CPU weights) has no effect under it
     std::optional<std::size_t> backgroundActivityCount; // flagged background services at the last check; none = not checked

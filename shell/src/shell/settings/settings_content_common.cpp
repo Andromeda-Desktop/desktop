@@ -463,6 +463,9 @@ namespace settings {
     case SettingsSection::KeyboardHelp:
     case SettingsSection::HoverClick:
     case SettingsSection::Zoom:
+    case SettingsSection::ReadAloud:
+    case SettingsSection::LiveCaptions:
+    case SettingsSection::VoiceTyping:
       return false;
     }
     return false;
@@ -510,6 +513,9 @@ namespace settings {
     case SettingsSection::KeyboardHelp:
     case SettingsSection::HoverClick:
     case SettingsSection::Zoom:
+    case SettingsSection::ReadAloud:
+    case SettingsSection::LiveCaptions:
+    case SettingsSection::VoiceTyping:
       return {};
     }
     return {};

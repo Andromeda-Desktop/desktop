@@ -145,6 +145,8 @@ namespace settings {
       add(KeyboardHelp, "input.accessibility.mouse_keys_speed", std::move(speed), "mouse keys pointer speed");
       toggle(KeyboardHelp, "input.accessibility.accessibility_shortcuts", "shift gestures sticky slow keys shortcut");
 
+      toggle(Accessibility, "input.accessibility.large_text", "large text under the pointer magnify words low vision");
+
       if (toggle(HoverClick, "input.accessibility.hover_click", "hover to click dwell pointer")) {
         if (openPage) {
           entries.push_back(makeEntry(

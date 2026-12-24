@@ -91,6 +91,36 @@ namespace settings {
           : i18n::tr("settings.accessibility.zoom-footnote", "toggle", toggle, "in", in, "out", out);
     }
 
+    // Under the cards of the speech pages, with the shortcut as it is bound now.
+    std::string speechFootnote(const SettingEntry& entry, const SettingsControl* compositor) {
+      const auto withKey = [compositor](const char* action, const char* bound, const char* unbound) {
+        const std::string key = compositor != nullptr ? shortcutFor(*compositor, action) : std::string();
+        if (!key.empty()) {
+          return i18n::tr(bound, "key", key);
+        }
+        return unbound != nullptr ? i18n::tr(unbound) : std::string();
+      };
+      if (entry.group == "read-aloud") {
+        return withKey("shell:read-aloud", "settings.accessibility.read-footnote", nullptr);
+      }
+      if (entry.group == "captions") {
+        return withKey(
+            "shell:captions-toggle", "settings.accessibility.captions-footnote",
+            "settings.accessibility.captions-private-footnote"
+        );
+      }
+      if (entry.group == "voice-typing") {
+        return withKey(
+            "shell:dictate-toggle", "settings.accessibility.typing-footnote",
+            "settings.accessibility.typing-private-footnote"
+        );
+      }
+      if (entry.group == "speech-languages" || entry.group == "typing-languages") {
+        return i18n::tr("settings.accessibility.languages-footnote");
+      }
+      return {};
+    }
+
   } // namespace
 
   BarWidgetEditorContext makeBarWidgetEditorContext(SettingsControlFactory& factory) {
@@ -794,6 +824,8 @@ namespace settings {
           if (const std::string text = zoomFootnote(*ctx.compositorSettings); !text.empty()) {
             page_rows::addFootnote(*activeGroupBody, text, scale);
           }
+        } else if (const std::string text = speechFootnote(entry, ctx.compositorSettings); !text.empty()) {
+          page_rows::addFootnote(*activeGroupBody, text, scale);
         }
       }
       const std::size_t childrenBefore = activeGroupBody->children().size();

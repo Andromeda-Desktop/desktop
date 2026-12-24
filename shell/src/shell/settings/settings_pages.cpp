@@ -37,6 +37,9 @@ namespace settings {
     constexpr std::array<S, 1> kKeyboardHelp{S::KeyboardHelp};
     constexpr std::array<S, 1> kHoverClick{S::HoverClick};
     constexpr std::array<S, 1> kZoom{S::Zoom};
+    constexpr std::array<S, 1> kReadAloud{S::ReadAloud};
+    constexpr std::array<S, 1> kLiveCaptions{S::LiveCaptions};
+    constexpr std::array<S, 1> kVoiceTyping{S::VoiceTyping};
 
     constexpr PageGroup kConn = PageGroup::Connectivity;
     constexpr PageGroup kPers = PageGroup::Personalize;
@@ -46,7 +49,7 @@ namespace settings {
     constexpr PageGroup kMore = PageGroup::More;
 
     // IA order (.agent/mockups/settings-ia.html).
-    const std::array<SettingsPage, 35> kPages{{
+    const std::array<SettingsPage, 38> kPages{{
         {"wifi", kConn, "wifi", {}},
         {"bluetooth", kConn, "bluetooth", {}},
         {"network", kConn, "world", {}},
@@ -83,6 +86,9 @@ namespace settings {
         {"accessibility-keyboard", kSys, "keyboard", kKeyboardHelp, false, "accessibility"},
         {"hover-click", kSys, "focus-2", kHoverClick, false, "accessibility"},
         {"accessibility-zoom", kSys, "zoom-in", kZoom, false, "accessibility"},
+        {"read-aloud", kSys, "volume", kReadAloud, false, "accessibility"},
+        {"live-captions", kSys, "badge-cc", kLiveCaptions, false, "accessibility"},
+        {"voice-typing", kSys, "microphone", kVoiceTyping, false, "accessibility"},
     }};
 
     // Legacy section ids that no longer name a page of their own.
@@ -397,16 +403,20 @@ namespace settings {
     };
     constexpr auto kAccessibilityRows = std::to_array<ListRule>({
         {"accessibility.zoom", "vision", "zoom-in"},
+        {"andromeda.input.accessibility.large_text", "vision", "zoom-scan"},
+        {"accessibility.read_aloud_page", "vision", "volume"},
         {"accessibility.text_size", "vision", "text-size"},
         {"andromeda.appearance.increase_contrast", "vision", "contrast-2"},
         {"accessibility.high_contrast", "vision", "contrast-2"},
         {"andromeda.appearance.reduce_transparency", "vision", "droplet"},
         {"andromeda.appearance.reduce_motion", "motion", "git-commit"},
         {"accessibility.pointer_size", "motion", "pointer"},
+        {"accessibility.live_captions_page", "hearing", "badge-cc"},
         {"accessibility.mono_audio", "hearing", "volume"},
         {"accessibility.flash_screen_on_alerts", "hearing", "bolt"},
         {"accessibility.keyboard_help","motor-speech", "keyboard"},
         {"accessibility.hover_to_click", "motor-speech", "focus-2"},
+        {"accessibility.voice_typing_page", "motor-speech", "microphone"},
     });
     // Rows the Date and Time page draws in its own Formats and Calendar cards.
     constexpr auto kHandDrawnRows = std::to_array<std::string_view>(

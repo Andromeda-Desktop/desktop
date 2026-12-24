@@ -63,6 +63,7 @@ class BluetoothService;
 class PrintersModel;
 class MprisService;
 class PipeWireService;
+class SpeechModels;
 class Slider;
 class INetworkService;
 class AsyncTextureCache;
@@ -216,6 +217,9 @@ public:
   // Rebuilds an open Wi-Fi, Bluetooth or Network page; skipped while a password field is open.
   void onConnectivityChanged();
   void setAudioProvider(std::function<PipeWireService*()> audio) { m_audioProvider = std::move(audio); }
+  void setSpeechModels(std::function<SpeechModels*()> models) { m_speechModels = std::move(models); }
+  // Rebuilds an open page of the speech features.
+  void onSpeechModelsChanged();
   void setMprisProvider(std::function<MprisService*()> mpris) { m_mprisProvider = std::move(mpris); }
   void setPowerProfilesProvider(std::function<PowerProfilesService*()> profiles) {
     m_powerProfilesProvider = std::move(profiles);
@@ -647,6 +651,7 @@ private:
   std::unique_ptr<PrintersModel> m_printers;
   std::function<PipeWireService*()> m_audioProvider;
   std::function<MprisService*()> m_mprisProvider;
+  std::function<SpeechModels*()> m_speechModels;
   std::function<PowerProfilesService*()> m_powerProfilesProvider;
   std::function<PowerConfigService*()> m_powerConfigProvider;
   IdleInhibitor* m_idleInhibitor = nullptr;

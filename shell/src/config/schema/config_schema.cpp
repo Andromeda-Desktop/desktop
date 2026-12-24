@@ -3281,6 +3281,14 @@ namespace noctalia::config::schema {
                 .tags = "accessibility hearing deaf visual bell flash notification sound",
             }
         ),
+        field(&AccessibilityConfig::liveCaptions, "live_captions"),
+        enumField(&AccessibilityConfig::captionsSource, "captions_source", kCaptionsSources),
+        enumField(&AccessibilityConfig::captionsSize, "captions_size", kCaptionsSizes),
+        field(&AccessibilityConfig::captionsInScreenshots, "captions_in_screenshots"),
+        field(&AccessibilityConfig::captionsLanguage, "captions_language"),
+        field(&AccessibilityConfig::dictationLanguage, "dictation_language"),
+        field(&AccessibilityConfig::readVoice, "read_voice"),
+        field(&AccessibilityConfig::readRate, "read_rate", Range<float>{0.5F, 3.0F}),
     };
     return s;
   }

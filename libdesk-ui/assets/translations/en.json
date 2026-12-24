@@ -502,6 +502,18 @@
       "synced": "Synced {when}"
     }
   },
+  "captions": {
+    "listening": "Listening…",
+    "source": {
+      "computer": "Computer",
+      "microphone": "Microphone"
+    },
+    "size": {
+      "small": "Small",
+      "medium": "Medium",
+      "large": "Large"
+    }
+  },
   "clipboard": {
     "actions": {
       "clear-all": "Clear everything",
@@ -1896,7 +1908,30 @@
     "privacy-camera": "Camera",
     "privacy-microphone": "Microphone",
     "privacy-more": "{count} more apps",
-    "privacy-stop": "Stop"
+    "privacy-stop": "Stop",
+    "reading": "Reading aloud",
+    "reading-paused": "Paused",
+    "reading-starting": "Starting…",
+    "speed": "{value}×",
+    "listening": "Listening",
+    "listening-starting": "Starting…",
+    "listening-hint": "{language} · Escape stops",
+    "dictation-no-field": "No text field has focus",
+    "dictation-protected": "Not typed into a password field",
+    "dictation-composing": "Waiting for the input method",
+    "read-needs-voice": "Read Aloud needs a voice",
+    "captions-need-language": "Live Captions need a language",
+    "typing-needs-language": "Voice Typing needs a language",
+    "download-in-settings": "Download it in Settings"
+  },
+  "speech": {
+    "select-text": "Select some text first",
+    "unavailable": "Speech is not available",
+    "read-failed": "The text could not be read",
+    "no-microphone": "No microphone found",
+    "no-sound": "No sound to caption found",
+    "typing-failed": "Voice typing stopped",
+    "captions-failed": "Live captions stopped"
   },
   "location": {
     "errors": {
@@ -2933,7 +2968,37 @@
       "zoom-toggle-footnote": "{toggle} turns Zoom on or off.",
       "zoom-level-footnote": "{in} and {out} change the level.",
       "mono-audio": "Mono Audio",
-      "mono-audio-description": "Both sides play the same sound"
+      "mono-audio-description": "Both sides play the same sound",
+      "read-aloud": "Read Aloud",
+      "live-captions": "Live Captions",
+      "voice-typing": "Voice Typing",
+      "voice": "Voice",
+      "voice-default": "Default",
+      "speed": "Speed",
+      "use-captions": "Use Live Captions",
+      "listen-to": "Listen To",
+      "captions-text-size": "Text Size",
+      "captions-in-screenshots": "Show in Screenshots and Screen Sharing",
+      "language": "Language",
+      "language-automatic": "Automatic",
+      "megabytes": "{value} MB",
+      "installed": "{size}, installed",
+      "downloading": "Downloading, {value} %",
+      "damaged": "The file is damaged",
+      "failed": "The download failed ({size})",
+      "failed-offline": "No internet connection ({size})",
+      "failed-space": "Not enough space on the disk ({size})",
+      "download": "Download",
+      "download-again": "Download Again",
+      "cancel-download": "Cancel",
+      "remove": "Remove",
+      "try-again": "Try Again",
+      "read-footnote": "Select text in any app and press {key} to hear it. Press it again to stop.",
+      "captions-footnote": "{key} turns captions on or off. They are made on this computer and are never saved.",
+      "captions-private-footnote": "Captions are made on this computer and are never saved.",
+      "typing-footnote": "{key} starts and stops Voice Typing. It is done on this computer and nothing is saved.",
+      "typing-private-footnote": "Voice Typing is done on this computer and nothing is saved.",
+      "languages-footnote": "Downloaded once, then they work offline. Live Captions and Voice Typing use the same languages."
     },
     "account": {
       "caption": "Account"
@@ -3313,6 +3378,9 @@
       "accessibility-keyboard": "Keyboard",
       "accessibility-zoom": "Zoom",
       "hover-click": "Hover to Click",
+      "read-aloud": "Read Aloud",
+      "live-captions": "Live Captions",
+      "voice-typing": "Voice Typing",
       "appearance": "Appearance",
       "wallpaper": "Wallpaper",
       "lock-screen": "Lock Screen",
@@ -3420,6 +3488,12 @@
         "zoom": "Zoom",
         "zoom-follow": "Follow",
         "vision": "Vision",
+        "read-aloud": "Read Aloud",
+        "speech-voices": "Voices",
+        "captions": "Captions",
+        "speech-languages": "Languages",
+        "voice-typing": "Voice Typing",
+        "typing-languages": "Languages",
         "typing": "Typing",
         "pointer-keys": "Pointer",
         "navigation": "Navigation",
@@ -3510,6 +3584,9 @@
         "keyboard-help": "Keyboard",
         "zoom": "Zoom",
         "hover-click": "Hover to Click",
+        "read-aloud": "Read Aloud",
+        "live-captions": "Live Captions",
+        "voice-typing": "Voice Typing",
         "motion": "Motion",
         "windows": "Behavior",
         "window-style": "Window Style",
@@ -5749,6 +5826,10 @@
         "input-accessibility-hover-click-delay": {
           "label": "Delay",
           "description": "How long the pointer rests before it clicks"
+        },
+        "input-accessibility-large-text": {
+          "label": "Large Text Under the Pointer",
+          "description": "Hold Ctrl and Super to read the text under the pointer large"
         },
         "input-accessibility-zoom": {
           "label": "Use Zoom",

@@ -39,6 +39,14 @@ test = "compositor/tests/unit/zoom_view.cpp"
 build = "compositor"
 
 [[feature]]
+name = "accessibility: read aloud, live captions, voice typing"
+keywords = ["read aloud", "speech", "captions", "subtitles", "dictation", "voice typing", "tts"]
+module = "shell"
+entry = ["shell/src/app/speech_features.cpp", "shell/src/speech/read_aloud.cpp", "shell/src/speech/live_captions.cpp", "shell/src/speech/voice_typing.cpp", "shell/src/shell/captions/captions_panel.cpp"]
+test = "shell/tests/read_aloud_test.cpp"
+build = "shell"
+
+[[feature]]
 name = "input: gestures"
 keywords = ["gesture", "swipe", "pinch", "touchpad", "gestures"]
 module = "compositor"

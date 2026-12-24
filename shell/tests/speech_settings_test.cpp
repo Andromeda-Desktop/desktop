@@ -1,0 +1,108 @@
+// The speech pages of Settings: which rows there are and what their buttons ask of the speech service.
+#include "config/config_types.h"
+#include "fake_speech_client.h"
+#include "shell/settings/settings_pages.h"
+#include "shell/settings/settings_registry.h"
+#include "speech/speech_models.h"
+#include "test_check.h"
+
+#include <algorithm>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+namespace {
+  using namespace settings;
+
+  SpeechClient::Model model(const char* name, const char* kind, const char* title, const char* state) {
+    return {
+        .name = name, .kind = kind, .language = "en", .title = title, .licence = "CC BY 4.0", .size = 97'000'000,
+        .state = state, .loaded = 0
+    };
+  }
+
+  struct Harness {
+    FakeSpeechClient client;
+    SpeechModels models{client, [] {}};
+
+    Harness() {
+      client.listed = {
+          model("emma", "voice", "Emma", "ready"), model("en", "listen", "English", "ready"),
+          model("more", "listen", "More languages", "absent")
+      };
+    }
+    std::vector<SettingEntry> registry(bool speech = true) {
+      RegistryEnvironment env;
+      env.speech = speech ? &models : nullptr;
+      env.openPage = [](const std::string&, const std::string&) {};
+      return buildSettingsRegistry(Config{}, nullptr, nullptr, env);
+    }
+  };
+
+  const SettingEntry* rowOn(const std::vector<SettingEntry>& rows, std::string_view page, std::string_view title) {
+    for (const auto& row : rows) {
+      if (row.title == title && settingsPageForEntry(row).id == page) {
+        return &row;
+      }
+    }
+    return nullptr;
+  }
+
+  const PageLinkSetting* link(const std::vector<SettingEntry>& rows, std::string_view id) {
+    for (const auto& row : rows) {
+      if (const auto* found = std::get_if<PageLinkSetting>(&row.control); found != nullptr && found->id == id) {
+        return found;
+      }
+    }
+    return nullptr;
+  }
+
+  void press(const SettingEntry* row) {
+    TEST_CHECK(row != nullptr && std::holds_alternative<ButtonSetting>(row->control));
+    std::get<ButtonSetting>(row->control).action();
+  }
+
+  void theRowsFollowTheSpeechFeatures() {
+    Harness h;
+    h.models.setWatched(true);
+    const auto without = h.registry(false);
+    TEST_CHECK(link(without, "accessibility.read_aloud_page") == nullptr);
+    TEST_CHECK(rowOn(without, "live-captions", "English") == nullptr);
+
+    const auto rows = h.registry();
+    const auto* reading = link(rows, "accessibility.read_aloud_page");
+    TEST_CHECK(reading != nullptr && reading->value == "Emma");
+    TEST_CHECK(link(rows, "accessibility.live_captions_page") != nullptr);
+    TEST_CHECK(link(rows, "accessibility.voice_typing_page") != nullptr);
+    TEST_CHECK(rowOn(rows, "read-aloud", "Emma") != nullptr && rowOn(rows, "live-captions", "Emma") == nullptr);
+    TEST_CHECK(rowOn(rows, "live-captions", "English") != nullptr && rowOn(rows, "voice-typing", "English") != nullptr);
+  }
+
+  void aLanguageRowDownloadsOrRemoves() {
+    Harness h;
+    h.models.setWatched(true);
+    const auto rows = h.registry();
+    press(rowOn(rows, "live-captions", "More languages"));
+    press(rowOn(rows, "voice-typing", "English"));
+    TEST_CHECK(h.client.count("download more") == 1 && h.client.count("remove en") == 1);
+  }
+
+  void aMissingServiceCanBeAskedAgain() {
+    Harness h;
+    h.client.listed.reset();
+    h.models.setWatched(true);
+    const auto rows = h.registry();
+    TEST_CHECK(rowOn(rows, "live-captions", "English") == nullptr);
+    const std::size_t asked = h.client.asked;
+    press(rowOn(rows, "live-captions", "!!speech.unavailable!!"));
+    TEST_CHECK(h.client.asked == asked + 1);
+  }
+
+} // namespace
+
+int main() {
+  theRowsFollowTheSpeechFeatures();
+  aLanguageRowDownloadsOrRemoves();
+  aMissingServiceCanBeAskedAgain();
+}

@@ -57,8 +57,27 @@ struct FakeSpeechClient : SpeechClient {
   }
   void setRate(std::uint32_t id, double /*rate*/) override { sent.push_back("rate " + std::to_string(id)); }
   void stop(std::uint32_t id) override { sent.push_back("stop " + std::to_string(id)); }
-  void models(Models done) override { done(std::unexpected(Error::Unavailable)); }
-  void download(const std::string&, std::function<void(std::optional<Error>)> done) override { done(std::nullopt); }
-  void remove(const std::string&, std::function<void(std::optional<Error>)> done) override { done(std::nullopt); }
-  void setModelListener(ModelChanged) override {}
+  // Empty: the service is not there.
+  std::optional<std::vector<Model>> listed;
+  std::size_t asked = 0;
+  std::optional<Error> downloadError;
+  ModelChanged modelListener;
+
+  void models(Models done) override {
+    ++asked;
+    if (listed.has_value()) {
+      done(*listed);
+    } else {
+      done(std::unexpected(Error::Unavailable));
+    }
+  }
+  void download(const std::string& name, std::function<void(std::optional<Error>)> done) override {
+    sent.push_back("download " + name);
+    done(downloadError);
+  }
+  void remove(const std::string& name, std::function<void(std::optional<Error>)> done) override {
+    sent.push_back("remove " + name);
+    done(std::nullopt);
+  }
+  void setModelListener(ModelChanged listener) override { modelListener = std::move(listener); }
 };

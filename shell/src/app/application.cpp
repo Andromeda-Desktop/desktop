@@ -93,6 +93,7 @@
 #include "shell/clipboard/clipboard_paste.h"
 #include "shell/control_center/control_center_panel.h"
 #include "shell/greeter/greeter_appearance_sync.h"
+#include "app/speech_features.h"
 #include "shell/hover_click/hover_click_panel.h"
 #include "shell/launcher/launcher_panel.h"
 #include "shell/panel/plugin_panel.h"
@@ -336,6 +337,8 @@ Application::Application()
 Application::~Application() {
   ipc_events::setSink(nullptr);
   AtspiBridge::instance().stop();
+  // Gives lowered volumes back and drops the captions while PipeWire and the renderer live.
+  m_speech.reset();
   m_bar.setCenterIslandSpaceCallback({});
   m_liveActivity.setTransitionPredicate({});
   m_notificationManager.removeUnreadCountCallback(m_islandUnreadToken);

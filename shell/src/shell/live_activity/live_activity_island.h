@@ -84,6 +84,20 @@ struct LiveActivity {
   Compact compact = Compact::Call;
   // Shows over a fullscreen window: a ringing call.
   bool overFullscreen = false;
+  // Read aloud: a second row with the speed and the sentence controls.
+  struct Transport {
+    std::string speed;
+    std::vector<std::string> speeds;
+    std::size_t chosen = 0;
+    std::function<void(std::size_t)> pick;
+    bool paused = false;
+    std::function<void()> back;
+    std::function<void()> toggle;
+    std::function<void()> forward;
+  };
+  std::optional<Transport> transport;
+  // Voice typing: the last loudness values from 0 to 1, oldest first.
+  std::optional<std::array<float, 6>> levels;
 };
 
 // The center island of the top or bottom islands bar. At rest it is a pill in the bar row with the clock and the privacy
@@ -153,6 +167,8 @@ public:
   // Drops the banner and the queued banners; they stay in the notification history.
   void clearBanners();
   void setActivity(std::optional<LiveActivity> activity);
+  // New loudness for the activity that shows a level: moves its bars without another layout.
+  void setLevels(const std::array<float, 6>& levels);
   // Outputs that show a fullscreen window. There the island rests under the window and shows only a ringing call
   // (LiveActivity::overFullscreen), a critical banner or an accessibility OSD; banners and OSDs that no output can show
   // are dropped.
@@ -281,6 +297,14 @@ private:
     ProgressBar* progress = nullptr;
     Button* action = nullptr;
     Button* secondary = nullptr;
+    Flex* transport = nullptr;
+    Button* speed = nullptr;
+    Button* back = nullptr;
+    Button* pause = nullptr;
+    Button* forward = nullptr;
+    Flex* speedBalance = nullptr; // as wide as the speed, so the controls sit in the middle
+    Flex* meter = nullptr;
+    std::array<Box*, 6> meterBar{};
     Image* hoverArt = nullptr;
     Node* hoverArtPlaceholder = nullptr;
     Label* hoverTitle = nullptr;
@@ -638,6 +662,8 @@ private:
   Timer m_callTimer;
   IconResolver m_iconResolver;
   std::unique_ptr<ContextMenuPopup> m_quietMenu;
+  void openSpeedMenu(Instance& inst);
+  static void placeLevels(Instance& inst, const std::array<float, 6>& levels);
   std::function<bool(const std::string&)> m_openApp;
   int m_notificationToken = -1;
   // Ids the island showed as a banner: their later updates never raise a toast.

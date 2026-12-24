@@ -46,7 +46,7 @@ namespace settings {
 
   namespace {
 
-    constexpr std::array<SettingsSectionDescriptor, 37> kSettingsSections{{
+    constexpr std::array<SettingsSectionDescriptor, 40> kSettingsSections{{
         {SettingsSection::Appearance, SettingsCategory::Appearance, "appearance", "palette"},
         {SettingsSection::WindowStyle, SettingsCategory::Appearance, "window-style", "app-window"},
         {SettingsSection::Wallpaper, SettingsCategory::Appearance, "wallpaper", "paint"},
@@ -84,6 +84,9 @@ namespace settings {
         {SettingsSection::KeyboardHelp, SettingsCategory::System, "keyboard-help", "keyboard"},
         {SettingsSection::HoverClick, SettingsCategory::System, "hover-click", "focus-2"},
         {SettingsSection::Zoom, SettingsCategory::System, "zoom", "zoom-in"},
+        {SettingsSection::ReadAloud, SettingsCategory::System, "read-aloud", "volume"},
+        {SettingsSection::LiveCaptions, SettingsCategory::System, "live-captions", "badge-cc"},
+        {SettingsSection::VoiceTyping, SettingsCategory::System, "voice-typing", "microphone"},
     }};
 
     struct SettingsCategoryDescriptor {
@@ -116,7 +119,7 @@ namespace settings {
           return false;
         }
       }
-      return std::to_underlying(SettingsSection::Zoom) + 1 == kSettingsSections.size();
+      return std::to_underlying(SettingsSection::VoiceTyping) + 1 == kSettingsSections.size();
     }
     static_assert(sectionsInEnumOrder(), "kSettingsSections needs one row per SettingsSection, in enum order");
 
@@ -293,6 +296,7 @@ namespace settings {
     add_osd_settings(ctx);
     add_bar_settings(ctx);
     add_baroverrides_settings(ctx);
+    add_speech_settings(ctx);
 
     // Integrity guard: every override path must resolve to a real schema key, else
     // the entry silently reads/writes a dead override. Build-determined, so checked

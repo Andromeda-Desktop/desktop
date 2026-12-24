@@ -126,6 +126,9 @@ namespace {
       .zoom_follow = [](void* data, dsk_shell_v1*, uint32_t sources) {
         static_cast<ShellWaylandConnection*>(data)->onZoomFollow(sources);
       },
+      .dictation_state = [](void* data, dsk_shell_v1*, uint32_t state) {
+        static_cast<ShellWaylandConnection*>(data)->onDictationState(state);
+      },
   };
 
   template <typename T> T* bindAs(wl_registry* registry, std::uint32_t name, const wl_interface& iface, std::uint32_t version) {
@@ -482,6 +485,33 @@ void ShellWaylandConnection::sendZoomRect(
 ) {
   if (m_desktopShell != nullptr && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_ZOOM_RECT_SINCE_VERSION) {
     dsk_shell_v1_zoom_rect(m_desktopShell, source, x, y, width, height);
+  }
+}
+
+bool ShellWaylandConnection::dictateStart() {
+  if (m_desktopShell == nullptr || dsk_shell_v1_get_version(m_desktopShell) < DSK_SHELL_V1_DICTATE_START_SINCE_VERSION) {
+    return false;
+  }
+  dsk_shell_v1_dictate_start(m_desktopShell);
+  return true;
+}
+
+// Only a compositor that took dictate_start gets the other three.
+void ShellWaylandConnection::dictatePreedit(const std::string& text) {
+  if (m_desktopShell != nullptr && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_DICTATE_PREEDIT_SINCE_VERSION) {
+    dsk_shell_v1_dictate_preedit(m_desktopShell, text.c_str());
+  }
+}
+
+void ShellWaylandConnection::dictateCommit(const std::string& text) {
+  if (m_desktopShell != nullptr && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_DICTATE_COMMIT_SINCE_VERSION) {
+    dsk_shell_v1_dictate_commit(m_desktopShell, text.c_str());
+  }
+}
+
+void ShellWaylandConnection::dictateEnd() {
+  if (m_desktopShell != nullptr && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_DICTATE_END_SINCE_VERSION) {
+    dsk_shell_v1_dictate_end(m_desktopShell);
   }
 }
 

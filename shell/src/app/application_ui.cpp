@@ -1,5 +1,6 @@
 #include "dbus/andromeda/software_update_service.h"
 #include "app/main_loop.h"
+#include "app/speech_features.h"
 #include "application.h"
 #include "shell/hover_click/hover_click_panel.h"
 #include "shell/shelf/shelf_panel.h"
@@ -239,6 +240,7 @@ void Application::initUi() {
   initNotificationAndOsd();
   initBarDockAndLayout();
   initWidgetControllersAndCallbacks();
+  initSpeech();
   // Wiring is complete and outputs are enumerated; build every per-output layer
   // surface once in canonical order. initialize() above only wired dependencies.
   reconcileOutputSurfaces();
@@ -268,6 +270,7 @@ void Application::initUiRenderSurfacesAndSettings() {
   m_settingsWindow.setSessionBus(m_bus.get());
   m_settingsWindow.setConnectivityProviders([this] { return network(); }, [this] { return bluetooth(); });
   m_settingsWindow.setAudioProvider([this] { return pipewire(); });
+  m_settingsWindow.setSpeechModels([this] { return m_speech ? &m_speech->models() : nullptr; });
   m_settingsWindow.setMprisProvider([this] { return mpris(); });
   m_settingsWindow.setPowerProfilesProvider([this] { return powerProfiles(); });
   m_settingsWindow.setPowerConfigProvider([this] { return m_powerConfigService.get(); });
@@ -344,6 +347,34 @@ void Application::initUiRenderSurfacesAndSettings() {
   });
 }
 
+void Application::initSpeech() {
+  if (m_bus == nullptr) {
+    return;
+  }
+  m_speech = std::make_unique<SpeechFeatures>(SpeechFeatures::Services{
+      .bus = m_bus->connection(),
+      .wayland = m_wayland,
+      .platform = m_compositorPlatform,
+      .config = m_configService,
+      .renderContext = m_renderContext,
+      .clipboard = m_clipboardService,
+      .osd = m_osdOverlay,
+      .pipewire = [this] { return pipewire(); },
+      .activityChanged = [this] { syncLiveActivity(); },
+      .levels = [this](const auto& levels) { m_liveActivity.setLevels(levels); },
+      .dockReserves = [this](wl_output* output) {
+        const DockConfig& dock = m_configService.config().dock;
+        return dock.enabled && dock.position == DockEdge::Bottom && dock.hide == shell::ChromeHiding::Never
+            && m_dock.visibleOn(output);
+      },
+      .openSettings = [this](const std::string& page) { m_panelManager.openSettingsWindow(page, true); },
+      .modelsChanged = [this] { m_settingsWindow.onSpeechModelsChanged(); },
+  });
+  m_speech->setLocked(m_lockScreen.isActive());
+  m_speech->onConfigReload();
+  m_configService.addReloadCallback([this] { m_speech->onConfigReload(); }, "speech");
+}
+
 void Application::initLockScreenAndSession() {
   m_lockScreen.initialize(
       m_wayland, &m_renderContext, &m_configService, &m_sharedTextureCache, m_systemBus.get(), &m_compositorPlatform
@@ -384,6 +415,7 @@ void Application::initLockScreenAndSession() {
         if (m_shelf) m_shelf->lock(true);
         applyPresence(m_presenceWatch.setLocked(true));
         m_screenTimeService.setPaused(ScreenTimeService::Locked, true);
+        if (m_speech) m_speech->setLocked(true);
         m_hookManager.fire(HookKind::SessionLocked);
         syncLockScreenDoNotDisturb();
         if (m_logindService != nullptr) {
@@ -403,6 +435,7 @@ void Application::initLockScreenAndSession() {
         m_screenOffLock.onUnlocked();
         syncScreenOffLock();
         m_screenTimeService.setPaused(ScreenTimeService::Locked, false);
+        if (m_speech) m_speech->setLocked(false);
         m_hookManager.fire(HookKind::SessionUnlocked);
         syncLockScreenDoNotDisturb();
         notifyFailedUnlocks(m_lockScreen.takeRejectedWhileLocked());
@@ -521,6 +554,8 @@ void Application::initInputDispatch() {
     }
     if (m_toastOverlay.onPointerEvent(event) || (m_shelf && m_shelf->pointer(event))) return;
     if (m_hoverClickPanel && m_hoverClickPanel->pointer(event))
+      return;
+    if (m_speech && m_speech->pointer(event))
       return;
     if (m_dock.onPopupPointerEvent(event)) {
       return;

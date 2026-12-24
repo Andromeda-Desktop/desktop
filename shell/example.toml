@@ -8,6 +8,14 @@
 ui_scale              = 1.0
 high_contrast         = false
 flash_screen_on_alerts = false       # a bell or an alert sound flashes the screen once
+live_captions         = false        # text of what plays or what the microphone hears, at the bottom of the screen
+captions_source       = "computer"   # computer | microphone
+captions_size         = "medium"     # small | medium | large
+captions_in_screenshots = false      # captions also show in screenshots and shared screens
+captions_language     = ""           # empty = the user's language
+dictation_language    = ""           # voice typing; empty = the user's language
+read_voice            = ""           # read aloud; empty = a voice of the user's language
+read_rate             = 1.0          # 0.5 to 3.0
 
 [shell]
 corner_radius_scale   = 1.0          # 0 = square, 1 = default, 2 = extra rounded

@@ -133,6 +133,7 @@ class BrightnessService;
 class KeyboardBacklightService;
 class DebugService;
 class AccessibilityFollow;
+class SpeechFeatures;
 class SessionActivityWatch;
 class AndromedaShellService;
 class SystemHealthService;
@@ -277,6 +278,7 @@ private:
   [[nodiscard]] security::SecretServiceConsumers secretServiceConsumers();
   void scheduleNotificationShellRefresh();
   void syncLiveActivity();
+  void initSpeech();
   // logind's scheduled shutdown: an island live activity with Cancel, and banners at 5 and 1 minute (D3).
   void syncScheduledShutdown();
   Timer m_shutdownWarnTimer;
@@ -602,6 +604,8 @@ private:
   std::unique_ptr<HoverClickPanel> m_hoverClickPanel;
   LiveActivityIsland m_liveActivity;
   int m_islandUnreadToken = -1;
+  // Read aloud, live captions and voice typing; null without a session bus.
+  std::unique_ptr<SpeechFeatures> m_speech;
   HotCorners m_hotCorners{this};
   TrayMenu m_trayMenu;
   Wallpaper m_wallpaper;

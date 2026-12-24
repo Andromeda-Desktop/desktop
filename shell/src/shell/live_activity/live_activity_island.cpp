@@ -92,6 +92,26 @@ namespace {
     return {.normal = normal, .hover = active, .pressed = active, .disabled = normal};
   }
 
+  // A transport control that rests without a fill.
+  Button::ButtonPalette ghostPalette() {
+    Button::ButtonPalette palette = livePalette();
+    palette.normal.bg = clearColorSpec();
+    palette.disabled.bg = clearColorSpec();
+    return palette;
+  }
+
+  Button::ButtonPalette accentPalette() {
+    const Button::ButtonStateColors normal{
+        .bg = colorSpecFromRole(ColorRole::Accent), .border = clearColorSpec(), .label = colorSpecFromRole(ColorRole::OnAccent)
+    };
+    const Button::ButtonStateColors active{
+        .bg = colorSpecFromRole(ColorRole::Accent, 0.85F), .border = clearColorSpec(), .label = colorSpecFromRole(ColorRole::OnAccent)
+    };
+    return {.normal = normal, .hover = active, .pressed = active, .disabled = normal};
+  }
+
+  constexpr float kMeterHeight = 24.0F;
+  constexpr float kMeterBar = 3.0F;
   // The destructive states of rulebook 9.5. The mixed fills are plain colours: set it again after a palette change.
   Button::ButtonPalette destructivePalette(const Node* node) {
     constexpr float kStateMix = 0.08F;
@@ -341,6 +361,66 @@ void LiveActivityIsland::setActivity(std::optional<LiveActivity> activity) {
   Queue::Step step = m_queue.setActivity(bannerCovered());
   step.changed = true;
   apply(step);
+}
+
+void LiveActivityIsland::placeLevels(Instance& inst, const std::array<float, 6>& levels) {
+  if (inst.meter == nullptr) {
+    return;
+  }
+  for (std::size_t i = 0; i < inst.meterBar.size(); ++i) {
+    const float h = kMeterBar + std::clamp(levels[i], 0.0F, 1.0F) * (kMeterHeight - kMeterBar);
+    // Paint-only: a layout pass would rebuild the whole island content ten times a second.
+    inst.meterBar[i]->setFrameSize(kMeterBar, h);
+    inst.meterBar[i]->setPosition(static_cast<float>(i) * 2.0F * kMeterBar, std::round((kMeterHeight - h) * 0.5F));
+  }
+}
+
+void LiveActivityIsland::setLevels(const std::array<float, 6>& levels) {
+  if (!m_activity.has_value() || !m_activity->levels.has_value()) {
+    return;
+  }
+  m_activity->levels = levels;
+  m_shown.levels = levels;
+  for (auto& inst : m_instances) {
+    if (inst->surface != nullptr && inst->morph.shown() == Face::Live) {
+      placeLevels(*inst, levels);
+      inst->surface->requestRedraw();
+    }
+  }
+}
+
+void LiveActivityIsland::openSpeedMenu(Instance& inst) {
+  if (!m_activity.has_value() || !m_activity->transport.has_value() || inst.morph.shown() != Face::Live) {
+    return;
+  }
+  const LiveActivity::Transport& transport = *m_activity->transport;
+  std::vector<ContextMenuControlEntry> entries;
+  entries.reserve(transport.speeds.size());
+  for (std::size_t i = 0; i < transport.speeds.size(); ++i) {
+    entries.push_back({.id = static_cast<std::int32_t>(i), .label = transport.speeds[i], .radio = true,
+                       .toggleState = i == transport.chosen ? 1 : 0});
+  }
+  if (m_quietMenu == nullptr) {
+    m_quietMenu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
+  }
+  m_quietMenu->setShadowConfig(m_config->config().shell.shadow);
+  m_quietMenu->setOnActivate([this, pick = transport.pick](const ContextMenuControlEntry& entry) {
+    if (entry.id >= 0 && pick) {
+      pick(static_cast<std::size_t>(entry.id));
+    }
+  });
+  float x = 0.0F;
+  float y = 0.0F;
+  Node::absolutePosition(inst.speed, x, y);
+  m_quietMenu->open(ContextMenuPopupRequest{
+      .entries = std::move(entries),
+      .minMenuWidth = Tokens::componentMenuFixedWidth * inst.scale * 0.5F,
+      .contentScale = inst.scale,
+      .anchor = ContextMenuPopup::pointerAnchor(static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)),
+      .parent = PopupParent{.surface = inst.surface.get(), .output = m_wayland->outputId(inst.output)},
+      .pointerParentSurface = inst.surface.get(),
+      .placement = ContextMenuPopup::pointerPlacement(),
+  });
 }
 
 void LiveActivityIsland::setExtraSources(
@@ -1958,6 +2038,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
               .height = kProgressHeight,
           })
       ),
+      ui::row({.out = &inst.meter, .align = FlexAlign::Center, .gap = kMeterBar, .height = kMeterHeight}),
       ui::button({
           .out = &inst.secondary,
           .glyph = "bell-off",
@@ -1991,8 +2072,57 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   inst.subtitle->setLineHeight(Tokens::typeFootnote.line);
   inst.secondary->setCustomPalette(livePalette());
   inst.action->setCustomPalette(livePalette());
-  inst.faceNode[static_cast<std::size_t>(Face::Live)] = content.get();
-  tint->addChild(std::move(content));
+  for (Box*& bar : inst.meterBar) {
+    bar = static_cast<Box*>(inst.meter->addChild(ui::box({
+        .fill = colorSpecFromRole(ColorRole::Accent),
+        .radius = kMeterBar * 0.5F,
+        .width = kMeterBar,
+        .height = kMeterBar,
+    })));
+  }
+
+  const auto transportButton = [this](Button** out, std::string_view glyph, std::function<void()> LiveActivity::Transport::* press) {
+    return ui::button({
+        .out = out,
+        .glyph = std::string(glyph),
+        .glyphSize = Tokens::componentIslandIcon,
+        .radius = kButton * 0.5F,
+        .width = kButton,
+        .height = kButton,
+        .onClick = [this, press] {
+          if (m_activity.has_value() && m_activity->transport.has_value() && (*m_activity->transport).*press) {
+            ((*m_activity->transport).*press)();
+          }
+        },
+    });
+  };
+  auto face = ui::column(
+      {.align = FlexAlign::Stretch, .width = inst.width},
+      std::move(content),
+      ui::row(
+          {.out = &inst.transport, .align = FlexAlign::Center, .gap = kPadding, .paddingH = kPadding, .height = kButton},
+          ui::button({
+              .out = &inst.speed,
+              .text = std::string(),
+              .fontSize = Tokens::typeFootnote.size,
+              .radius = Tokens::spaceP12,
+              .height = Tokens::spaceP24,
+              .onClick = [this, instPtr = &inst] { openSpeedMenu(*instPtr); },
+          }),
+          ui::spacer(),
+          transportButton(&inst.back, "media-prev", &LiveActivity::Transport::back),
+          transportButton(&inst.pause, "media-pause", &LiveActivity::Transport::toggle),
+          transportButton(&inst.forward, "media-next", &LiveActivity::Transport::forward),
+          ui::spacer(),
+          ui::row({.out = &inst.speedBalance})
+      )
+  );
+  inst.speed->setCustomPalette(livePalette());
+  inst.back->setCustomPalette(ghostPalette());
+  inst.pause->setCustomPalette(accentPalette());
+  inst.forward->setCustomPalette(ghostPalette());
+  inst.faceNode[static_cast<std::size_t>(Face::Live)] = face.get();
+  tint->addChild(std::move(face));
 
   // Media hover face.
   const auto player = [this]() -> std::optional<MprisPlayerInfo> {
@@ -2608,11 +2738,27 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   if (!a.secondaryGlyph.empty()) {
     inst.secondary->setGlyph(a.secondaryGlyph);
   }
-  // The text takes what the icon, the bar, the buttons and their gaps leave.
+  inst.meter->setVisible(a.levels.has_value());
+  inst.meter->setParticipatesInLayout(a.levels.has_value());
+  if (a.levels.has_value()) {
+    placeLevels(inst, *a.levels);
+  }
+  inst.transport->setVisible(a.transport.has_value());
+  inst.transport->setParticipatesInLayout(a.transport.has_value());
+  if (a.transport.has_value()) {
+    inst.speed->setText(a.transport->speed);
+    inst.pause->setGlyph(a.transport->paused ? "media-play" : "media-pause");
+    inst.speed->layout(renderer);
+    inst.speedBalance->setMinWidth(inst.speed->width());
+  }
+  // The text takes what the icon, the bar, the buttons, the level and their gaps leave.
   const bool showBar = inst.progress->visible();
   const int buttons = (a.actionGlyph.empty() ? 0 : 1) + (a.secondaryGlyph.empty() ? 0 : 1);
+  const float meter = a.levels.has_value()
+      ? static_cast<float>(2 * inst.meterBar.size() - 1) * kMeterBar + Tokens::componentIslandGroupGap
+      : 0.0F;
   const float liveFixed = 2.0F * kPadding + kIcon + static_cast<float>(1 + buttons) * Tokens::componentIslandGroupGap
-      + static_cast<float>(buttons) * kButton;
+      + static_cast<float>(buttons) * kButton + meter;
   inst.title->setMaxWidth(std::max(0.0F, inst.liveWidth - liveFixed));
   inst.subtitle->setMaxWidth(std::max(0.0F, inst.liveWidth - liveFixed));
   inst.title->layout(renderer);
@@ -2624,7 +2770,9 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.subtitle->setMaxWidth(w - liveFixed);
     const float column = Tokens::typeHeadline.line + (inst.subtitle->visible() ? Tokens::typeFootnote.line : 0.0F)
         + (showBar ? 2.0F * kProgressHeight : 0.0F);
-    inst.faceHeight[static_cast<std::size_t>(Face::Live)] = ceil4(2.0F * kPadding + column);
+    // The controls are a second row under the first, which keeps its height.
+    inst.faceHeight[static_cast<std::size_t>(Face::Live)] =
+        a.transport.has_value() ? kHeight + kButton + kPadding : ceil4(2.0F * kPadding + column);
   }
 
   // Media hover face.

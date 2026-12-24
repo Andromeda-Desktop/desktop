@@ -761,6 +761,13 @@ namespace noctalia::cli {
                                      {},         kMsgOsdShowPositionals,    {}, false};
     inline constexpr Command osdToggle{"osd-toggle", "Toggle OSD popups", {}, {}, {}, {}, {}, false};
     inline constexpr Command osdUndo{"osd-undo", "Press Undo on the OSD that shows", {}, {}, {}, {}, {}, false};
+    inline constexpr Command readAloud{"read-aloud", "Read the selected text aloud, or stop", {}, {}, {}, {}, {}, false};
+    inline constexpr Command captionsToggle{
+        "captions-toggle", "Turn live captions on or off", {}, {}, {}, {}, {}, false
+    };
+    inline constexpr Command dictateToggle{
+        "dictate-toggle", "Start or stop voice typing into the focused text field", {}, {}, {}, {}, {}, false
+    };
     inline constexpr Command toastShow{"toast-show", "Show a short notice above the bottom edge", {}, {},
                                        {},           kMsgToastShowPositionals,                    {}, false};
     inline constexpr Command panelClose{
@@ -1268,6 +1275,9 @@ namespace noctalia::cli {
       msg::osdShow,
       msg::osdToggle,
       msg::osdUndo,
+      msg::readAloud,
+      msg::captionsToggle,
+      msg::dictateToggle,
       msg::toastShow,
       msg::panelClose,
       msg::panelOpen,

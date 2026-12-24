@@ -883,6 +883,22 @@ opacity = 0.45
 duration_ms = 260
 rise = 0.3  # of the duration goes into the fade in, the rest out
 
+[component.captions]  # live captions: the panel at the bottom centre
+width = 680.0
+radius = 20.0
+padding_x = 20.0
+padding_y = 16.0
+header = 24.0 # shows under the pointer, above the text
+edge = 48.0 # from the screen edge
+dock_gap = 8.0 # above a dock that keeps room
+weight = 500.0
+small = "= type.title2.size"
+small_line = "= type.title2.line"
+medium = "= type.title1.size"
+medium_line = 32.0
+large = "= type.large.size"
+large_line = "= type.large.line"
+
 [component.hover_panel]  # hover to click: the choice of the next click, at the right screen edge
 width = 88.0
 padding = 8.0
