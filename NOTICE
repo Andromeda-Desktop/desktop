@@ -14,5 +14,16 @@ Third-party code keeps its own license: compositor/andromedafx (MIT, from scenef
 (fzy MIT; wuffs Apache-2.0 OR MIT), shell/third_party (luau MIT; material_color_utilities
 Apache-2.0), and the LGPL-2.1-or-later interface files in portal/data/interfaces and compositor/protocols/kde-appmenu.xml.
 
+The speech models that andromeda-speech downloads keep their own licences (system/data/speech-models.toml).
+
+English listening model: NVIDIA stt_en_fastconformer_hybrid_large_streaming_multi, revision
+ae98143333690bd7ced4bc8ec16769bcb8918374 (https://huggingface.co/nvidia/stt_en_fastconformer_hybrid_large_streaming_multi),
+CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changed by Andromeda: only its CTC branch is exported to ONNX,
+at 480 ms look-ahead, with the weights quantized to 7 bits per channel.
+
+English (US) voice: the Piper voice en_US-ljspeech-medium by Bryce Beattie (https://brycebeattie.com/files/tts/), trained
+on the LJ Speech recordings by Linda Johnson and Keith Ito (https://keithito.com/LJ-Speech-Dataset/), public domain.
+Changed by Andromeda: the input of its waveform decoder is also an output, so that it speaks a sentence in pieces.
+
 Contributions are accepted under GPL-3.0-or-later. Sign off each commit (git commit -s) to certify the Developer
 Certificate of Origin: https://developercertificate.org

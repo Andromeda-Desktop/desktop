@@ -5,9 +5,9 @@
 name = "en-ljspeech"
 kind = "voice"
 language = "en"
-title = "LJ Speech (US English)"
+title = "English (US)"
 licence = "Public domain"
-author = "Bryce Beattie (voice model); Linda Johnson and Keith Ito (LJ Speech recordings)"
+author = "Bryce Beattie; recordings by Linda Johnson and Keith Ito"
 
 [[model.file]]
 file = "model.onnx"
@@ -25,9 +25,9 @@ url = "https://github.com/Andromeda-Desktop/desktop/releases/download/speech-mod
 name = "en-fastconformer"
 kind = "listen"
 language = "en"
-title = "English (FastConformer)"
-licence = "CC-BY-4.0"
-author = "NVIDIA (stt_en_fastconformer_hybrid_large_streaming_multi); exported and quantized by Andromeda"
+title = "English"
+licence = "CC BY 4.0"
+author = "NVIDIA (FastConformer), adapted by Andromeda"
 
 [[model.file]]
 file = "model.onnx"
