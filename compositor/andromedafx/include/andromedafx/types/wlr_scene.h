@@ -1581,6 +1581,13 @@ struct wlr_scene_output_state_options {
   // Render locks taken only to keep animated outputs off direct scanout. An overlay frame still renders every node
   // above the plane buffer, so these locks do not block it.
   int animation_render_locks;
+
+  /**
+   * Receives a copy of the composed frame as the display encodes it, without output effects and software cursors.
+   * Redraws the whole frame and keeps it off planes. Its size is that of the frame. `still_written` must be set.
+   */
+  struct wlr_buffer* still;
+  bool* still_written;
 };
 
 /**
