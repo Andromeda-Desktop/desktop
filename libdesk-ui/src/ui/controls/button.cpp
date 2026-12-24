@@ -892,7 +892,8 @@ void Button::doLayout(Renderer& renderer) {
     const bool hasAssignedWidth = assignedWidth > 0.0F;
     if (!hasAssignedWidth) {
       const float squareSize = std::max(width(), height());
-      setSizeFromLayout(squareSize, squareSize);
+      // A pinned height (setControlHeight) wins over the square.
+      setSizeFromLayout(squareSize, maxHeight() > 0.0F ? std::min(squareSize, maxHeight()) : squareSize);
     }
   }
 
