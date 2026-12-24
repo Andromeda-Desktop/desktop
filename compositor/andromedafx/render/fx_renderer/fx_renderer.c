@@ -130,10 +130,11 @@ static inline void free_shaders(struct fx_renderer* renderer) {
   glDeleteProgram(renderer->shaders.blur2_glass_composite_interior.blur.base.program);
   glDeleteProgram(renderer->shaders.blur2_with_effects_glass_composite_interior.blur.base.program);
   for (int source = GLASS_FINISHED; source <= GLASS_TONED; ++source) {
-    for (int part = GLASS_WHOLE; part <= GLASS_INTERIOR; ++part) {
+    for (int part = GLASS_WHOLE; part <= GLASS_MAPPED; ++part) {
       glDeleteProgram(renderer->shaders.glass[source][part].program);
     }
   }
+  glDeleteProgram(renderer->shaders.glass_outline.program);
   glDeleteProgram(renderer->effect_light_program);
   pop_fx_debug(renderer);
 }
@@ -726,13 +727,13 @@ static bool link_shaders(struct fx_renderer* renderer) {
   renderer->shaders.blur2_with_effects_glass_composite_interior.variant =
       (struct blur2_composite_variant){true, true, false, true, true};
   for (int source = GLASS_FINISHED; source <= GLASS_TONED; ++source) {
-    for (int part = GLASS_WHOLE; part <= GLASS_INTERIOR; ++part) {
+    for (int part = GLASS_WHOLE; part <= GLASS_MAPPED; ++part) {
       struct glass_shader* shader = &renderer->shaders.glass[source][part];
       shader->variant.source = (enum glass_source)source;
-      shader->variant.flares = part == GLASS_FLARED;
-      shader->variant.interior = part == GLASS_INTERIOR;
+      shader->variant.part = (enum glass_part)part;
     }
   }
+  renderer->shaders.glass_outline.variant.part = GLASS_OUTLINE;
   renderer->shaders.probe_cell.cell = true;
 
   return true;
@@ -947,9 +948,12 @@ bool fx_renderer_warm_programs(struct wlr_renderer* wlr_renderer, bool glass_pro
   }
   // The level sources first: the bar and the dock draw with them in the first frames.
   for (int source = GLASS_TONED; glass_programs && source >= GLASS_FINISHED; --source) {
-    for (int part = GLASS_WHOLE; part <= GLASS_INTERIOR; ++part) {
+    for (int part = GLASS_WHOLE; part <= GLASS_MAPPED; ++part) {
       jobs[count++] = (struct program_job){warm_glass, &renderer->shaders.glass[source][part]};
     }
+  }
+  if (glass_programs) {
+    jobs[count++] = (struct program_job){warm_glass, &renderer->shaders.glass_outline};
   }
   struct blur2_composite_shader* glass[] = {
       &renderer->shaders.blur2_glass_composite,

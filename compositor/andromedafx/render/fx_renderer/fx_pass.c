@@ -4739,6 +4739,122 @@ static enum glass_part glass_outline_part(const struct fx_render_texture_options
   return corners_flared(&options->corners) ? GLASS_FLARED : GLASS_WHOLE;
 }
 
+// Half floats step by 1/32 px at a bend of 32 px, which shows in a sharp backdrop.
+#define GLASS_OUTLINE_FORMAT DRM_FORMAT_ABGR16161616
+
+// No outline of `key` bends further, render px: `turn` in glass_bend (glass.frag) stays under tan(90 - asin(1 / 1.5)).
+static float glass_outline_reach(const struct fx_glass_outline_key* key) {
+  return (1.12f * key->bend + key->bezel + 1.0f) * key->scale;
+}
+
+// Draws the outline of `entry`'s key into its map.
+static bool glass_outline_fill(struct fx_gles_render_pass* pass, struct fx_glass_outline* entry) {
+  struct fx_renderer* renderer = pass->buffer->renderer;
+  const struct fx_glass_outline_key* key = &entry->key;
+  struct glass_shader* shader = &renderer->shaders.glass_outline;
+  if (!ensure_glass_program(shader)) {
+    return false;
+  }
+  const struct wlr_box local = {.width = 2 * key->width, .height = key->height};
+  bool failed = false;
+  fx_framebuffer_get_or_create_custom(
+      renderer, pass->fx_offscreen_buffers->allocator, (local.width + 63) & ~63, (local.height + 63) & ~63,
+      GLASS_OUTLINE_FORMAT, &entry->buffer, &failed
+  );
+  if (!failed) {
+    fx_framebuffer_bind(entry->buffer);
+    glViewport(0, 0, local.width, local.height);
+    setup_blending(WLR_RENDER_BLEND_MODE_NONE);
+    glUseProgram(shader->program);
+    glUniform1f(shader->scale, key->scale);
+    glUniform4f(shader->edge, key->bezel, key->bend, 0.0f, 0.0f);
+    glUniform2f(shader->line, key->line_width, key->side);
+    glUniform2f(shader->up, key->up[0], key->up[1]);
+    glUniform1i(shader->count, 1);
+    glUniform4fv(shader->shapes, 1, key->shape);
+    glUniform1fv(shader->radii, 1, &key->radius);
+    glUniform2f(shader->rotation, 1.0f, 0.0f);
+    glUniform1f(shader->outline_width, (float)key->width);
+    glUniform1f(shader->outline_reach, glass_outline_reach(key));
+    float projection[9];
+    matrix_projection(projection, local.width, local.height, WL_OUTPUT_TRANSFORM_FLIPPED_180);
+    set_proj_matrix(shader->proj, projection, &local);
+    set_tex_matrix(shader->tex_proj, WL_OUTPUT_TRANSFORM_NORMAL, &(struct wlr_fbox){.width = 1, .height = 1});
+    pixman_region32_t whole;
+    pixman_region32_init_rect(&whole, 0, 0, local.width, local.height);
+    render(&local, &whole, shader->pos_attrib);
+    pixman_region32_fini(&whole);
+    glViewport(0, 0, pass->buffer->buffer->width, pass->buffer->buffer->height);
+    entry->filled = true;
+  }
+  fx_framebuffer_bind(pass->buffer);
+  return entry->filled;
+}
+
+// A map of the outline of `shape` (render px) and in `box` what it covers, or NULL when the outline is drawn directly
+// this time (glass_outlines).
+static const struct fx_glass_outline*
+glass_outline_map(struct fx_gles_render_pass* pass, const struct fx_glass_outline_key* shape, struct wlr_box* box) {
+  struct fx_offscreen_buffers* fbos = pass->fx_offscreen_buffers;
+  const struct fx_renderer* renderer = pass->buffer->renderer;
+  if (fbos == NULL
+      || !renderer->exts.EXT_texture_norm16
+      || wlr_drm_format_set_get(wlr_egl_get_dmabuf_render_formats(renderer->egl), GLASS_OUTLINE_FORMAT) == NULL) {
+    return NULL;
+  }
+  struct fx_glass_outline_key key;
+  memset(&key, 0, sizeof(key)); // memcmp compares the padding too
+  key.radius = shape->radius;
+  key.scale = shape->scale;
+  key.bezel = shape->bezel;
+  key.bend = shape->bend;
+  key.side = shape->side;
+  key.line_width = shape->line_width;
+  key.up[0] = shape->up[0] + 0.0f; // -0 becomes 0
+  key.up[1] = shape->up[1] + 0.0f;
+  // The dark line fades below 1/1000 in 2.7 of its half widths.
+  const int reach = (int)ceilf((0.2f + 2.7f * key.line_width) * key.scale) + 1;
+  const float extent = fminf(
+      key.radius * (1.0f + 0.88f * (float)TOKEN_RADIUS_SMOOTHING), fminf(shape->shape[2], shape->shape[3]) * 0.5f
+  );
+  const int edge = reach + (int)ceilf(fmaxf(extent, fmaxf(key.bezel, 11.0f) * key.scale)) + 2;
+  int* const map_size[2] = {&key.width, &key.height};
+  int start[2], length[2];
+  for (int i = 0; i < 2; ++i) {
+    const float at = shape->shape[i], size = shape->shape[2 + i];
+    start[i] = (int)floorf(at) - reach;
+    length[i] = (int)ceilf(at + size) + reach - start[i];
+    *map_size[i] = length[i] < 2 * edge + 1 ? length[i] : 2 * edge + 1;
+    // Whole 1/1024 px, so a shape finds its map wherever on the output it lies.
+    key.shape[i] = roundf((at - (float)start[i]) * 1024.0f) / 1024.0f;
+    key.shape[2 + i] = roundf((size - (float)(length[i] - *map_size[i])) * 1024.0f) / 1024.0f;
+  }
+  *box = (struct wlr_box){start[0], start[1], length[0], length[1]};
+
+  const uint64_t frame = fbos->frame;
+  struct fx_glass_outline* entry = NULL;
+  struct fx_glass_outline* oldest = &fbos->glass_outlines[0];
+  for (size_t i = 0; i < sizeof(fbos->glass_outlines) / sizeof(fbos->glass_outlines[0]) && entry == NULL; i++) {
+    struct fx_glass_outline* e = &fbos->glass_outlines[i];
+    if (e->last_used != 0 && memcmp(&e->key, &key, sizeof(key)) == 0) {
+      entry = e;
+    } else if (e->last_used < oldest->last_used) {
+      oldest = e;
+    }
+  }
+  if (entry == NULL) {
+    if (oldest->last_used == 0 || frame - oldest->last_used > 2) {
+      oldest->key = key;
+      oldest->filled = false;
+      oldest->last_used = frame;
+    }
+    return NULL;
+  }
+  const bool repeated = frame != entry->last_used && frame - entry->last_used <= 2;
+  entry->last_used = frame;
+  return entry->filled || (repeated && glass_outline_fill(pass, entry)) ? entry : NULL;
+}
+
 // Draws role glass from `texture`: a blur to read once per pixel, or the half-resolution level of the blur `level` (its
 // last upsample happens in glass.frag).
 static void render_glass(
@@ -4848,6 +4964,47 @@ static void render_glass(
   const float line_width = fmaxf(0.36f, 0.56f / scale);
   const float hairline = (0.48f + (0.20f - 0.48f) * marked) * 0.36f / line_width * glass->rim;
   const bool upright = fx_options->glass_up[0] == 0.0f && fx_options->glass_up[1] == 0.0f;
+  const float up[2] = {fx_options->glass_up[0], upright ? 1.0f : fx_options->glass_up[1]};
+  const float rotation = own_shape ? fx_options->liquid_rotation : 0.0f;
+
+  const struct fx_glass_outline* outline = NULL;
+  struct wlr_texture* outline_texture = NULL;
+  struct wlr_box outline_box;
+  // One upright shape that only the outline clips.
+  if (own_shape
+      && fx_corner_fradii_is_empty(&quad_corners)
+      && merge_count == 0
+      && rotation == 0.0f
+      && wlr_box_empty(&cut_box)
+      && options->blend_mode == WLR_RENDER_BLEND_MODE_PREMULTIPLIED
+      && !renderer->whole_corner_textures_for_test
+      && pixman_region32_not_empty(&clip_region)
+      && ensure_glass_program(&shaders[GLASS_MAPPED])) {
+    outline = glass_outline_map(
+        pass,
+        &(struct fx_glass_outline_key){
+            .shape = {shapes[0], shapes[1], shapes[2], shapes[3]},
+            .radius = radii[0],
+            .scale = scale,
+            .bezel = bezel,
+            .bend = glass->bend,
+            .side = side,
+            .line_width = line_width,
+            .up = {up[0], up[1]},
+        },
+        &outline_box
+    );
+    outline_texture = outline != NULL ? fx_texture_from_buffer(&renderer->wlr_renderer, outline->buffer->buffer) : NULL;
+  }
+  if (outline_texture != NULL) {
+    whole = &shaders[GLASS_MAPPED];
+    pixman_region32_intersect_rect(
+        &clip_region, &clip_region, outline_box.x, outline_box.y, outline_box.width, outline_box.height
+    );
+    pixman_region32_intersect_rect(
+        &clip_region, &clip_region, clip_box->x, clip_box->y, clip_box->width, clip_box->height
+    );
+  }
 
   const struct {
     struct glass_shader* shader;
@@ -4890,13 +5047,12 @@ static void render_glass(
       glUniform1f(shader->scale, scale);
       glUniform4f(shader->edge, bezel, glass->bend, glass->rim, hairline);
       glUniform2f(shader->line, line_width, side);
-      glUniform2f(shader->up, fx_options->glass_up[0], upright ? 1.0f : fx_options->glass_up[1]);
+      glUniform2f(shader->up, up[0], up[1]);
       glUniform4fv(shader->light, 1, fx_options->light);
       glUniform1i(shader->count, merge_count > 0 ? merge_count : 1);
       glUniform4fv(shader->shapes, FX_LIQUID_MERGE_MAX, shapes);
       glUniform1fv(shader->radii, FX_LIQUID_MERGE_MAX, radii);
       glUniform1f(shader->merge, fmaxf(fx_options->merge.reach, 1e-3f));
-      const float rotation = own_shape ? fx_options->liquid_rotation : 0.0f;
       glUniform2f(shader->rotation, cosf(rotation), sinf(rotation));
       glUniform2f(shader->size, clip_box->width, clip_box->height);
       glUniform2f(shader->position, clip_box->x, clip_box->y);
@@ -4908,16 +5064,43 @@ static void render_glass(
       glUniform2f(shader->clip_size, cut_box.width, cut_box.height);
       glUniform2f(shader->clip_position, cut_box.x, cut_box.y);
       uniform_corner_radii_set(&shader->clip_corners, &cut_corners);
+      if (outline_texture != NULL) {
+        const struct fx_glass_outline_key* key = &outline->key;
+        const struct wlr_box* box = &outline_box;
+        glUniform2f(
+            shader->outline_texel, 1.0f / (float)outline->buffer->buffer->width,
+            1.0f / (float)outline->buffer->buffer->height
+        );
+        glUniform4f(
+            shader->outline_place, box->x, box->y, box->x + box->width - key->width, box->y + box->height - key->height
+        );
+        glUniform3f(shader->outline_size, key->width * 0.5f, key->height * 0.5f, key->width);
+        glUniform1f(shader->outline_reach, glass_outline_reach(key));
+        glUniform1i(shader->outline_map, 1);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, fx_get_texture(outline_texture)->tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glActiveTexture(GL_TEXTURE0);
+      }
     }
     set_proj_matrix(shader->proj, pass->projection_matrix, &dst_box);
     set_tex_matrix(shader->tex_proj, WL_OUTPUT_TRANSFORM_NORMAL, &(struct wlr_fbox){.width = 1, .height = 1});
     render(&dst_box, parts[part].region, shader->pos_attrib);
+    if (shader == whole && outline_texture != NULL) {
+      glActiveTexture(GL_TEXTURE1);
+      glBindTexture(GL_TEXTURE_2D, 0);
+      glActiveTexture(GL_TEXTURE0);
+    }
     if (source != NULL && reads == GLASS_FINISHED) {
       glActiveTexture(GL_TEXTURE2);
       glBindTexture(GL_TEXTURE_2D, 0);
       glActiveTexture(GL_TEXTURE0);
     }
     glBindTexture(texture->target, 0);
+  }
+  if (outline_texture != NULL) {
+    wlr_texture_destroy(outline_texture);
   }
   pixman_region32_fini(&interior);
   pixman_region32_fini(&clip_region);
@@ -5081,7 +5264,7 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
           && blur_composite_is_copy(pass, tex_options);
   // A blur no other node reads takes the glass's colours on its half-resolution level, a quarter of the pixels. The
   // probe reads the backdrop's own.
-  struct glass_shader(*glass_shaders)[3] = renderer->shaders.glass;
+  struct glass_shader(*glass_shaders)[4] = renderer->shaders.glass;
   const bool toned = fuse
       && !shared
       && !probe_due
