@@ -340,6 +340,31 @@ int main() {
     );
   }
 
+  // The config migrations leave a bar with a changed status group without the tools group and the live capsules: it is
+  // still its layout, and picks from it stay pure.
+  const std::vector<std::pair<std::string_view, std::vector<std::string>>> withoutTools{
+      {"windows",
+       {"tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock",
+        "notifications", "show_desktop"}},
+      {"macos", {"tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"}},
+  };
+  for (const auto& [from, end] : withoutTools) {
+    for (const std::string_view preset : presets) {
+      resetState(root);
+      ConfigService config;
+      std::map<std::string, std::string> compositor;
+      expect(config.setOverrides(own), "own bar writes");
+      pick(config, from, compositor);
+      expect(config.setOverrides({{{"bar", "default", "end"}, end}}), "row without tools");
+      pick(config, preset, compositor);
+      const std::string got = barState(config.config());
+      expect(
+          got == expected[std::string(preset)],
+          std::format("{} without tools > {}\n  got  {}\n  want {}", from, preset, got, expected[std::string(preset)])
+      );
+    }
+  }
+
   // Bars saved with the v1 rows still read as their preset: every pick from them clears the row like from v2.
   const std::vector<std::pair<std::string_view, desktop_layout::Write>> v1Rows{
       {"windows", {{"bar", "default", "start"}, std::vector<std::string>{}}},

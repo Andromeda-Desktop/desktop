@@ -222,16 +222,28 @@ namespace desktop_layout {
       return group;
     }
 
-    // task_view, search_pill and the Windows control_center_button are optional: Windows bars saved before the row
-    // gained them still match.
+    // Whether `lane` is the row's lane, with or without each of its optional widgets.
+    bool isLane(std::span<const std::string> lane, std::span<const std::string_view> row, std::span<const std::string_view> optional) {
+      auto at = lane.begin();
+      for (const std::string_view widget : row) {
+        if (at != lane.end() && *at == widget) {
+          ++at;
+        } else if (!std::ranges::contains(optional, widget)) {
+          return false;
+        }
+      }
+      return at == lane.end();
+    }
+
+    // The optional widgets are the ones a saved bar can lack: the row gained them later, and the config migrations add
+    // them only to a bar whose groups are unchanged.
     bool isRow(const BarConfig& bar, const BarRow& row) {
-      auto withoutTaskView = row.center
-          | std::views::filter([](std::string_view w) { return w != "task_view" && w != "search_pill"; });
-      auto withoutControlCenter = row.end | std::views::filter([](std::string_view w) { return w != "control_center_button"; });
+      static constexpr std::array<std::string_view, 2> kCenter{"task_view", "search_pill"};
+      static constexpr std::array<std::string_view, 2> kWindowsEnd{"group:tools", "control_center_button"};
+      static constexpr std::array<std::string_view, 2> kMacosEnd{"live_capsules", "group:tools"};
       return std::ranges::equal(bar.startWidgets, row.start)
-          && (std::ranges::equal(bar.centerWidgets, row.center) || std::ranges::equal(bar.centerWidgets, withoutTaskView))
-          && (std::ranges::equal(bar.endWidgets, row.end)
-              || (&row == rowFor("windows") && std::ranges::equal(bar.endWidgets, withoutControlCenter)));
+          && isLane(bar.centerWidgets, row.center, kCenter)
+          && isLane(bar.endWidgets, row.end, &row == rowFor("windows") ? kWindowsEnd : kMacosEnd);
     }
 
     // The preset row the bar is set up as (its v1 row counts), if any.
