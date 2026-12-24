@@ -23,6 +23,7 @@ LeftBehind::LeftBehind(std::function<void()> changed) : m_changed(std::move(chan
 LeftBehind::~LeftBehind() {
   if (m_notifications != nullptr) {
     m_notifications->removeEventCallback(m_notificationToken);
+    m_notifications->setCodeCopiedCallback({});
   }
   if (m_dirs != nullptr) {
     m_dirs->unwatch(m_recentWatch);
@@ -41,8 +42,8 @@ void LeftBehind::start(DirectoryWatcher& dirs, NotificationManager& notification
   // Copied from its banner or the notification center, or taken back by the app that sent it: the code is of no more use.
   // One the user only swept away may still have to be typed.
   notifications.setCodeCopiedCallback([this](std::uint32_t id) { codeGone(id); });
-  notifications.addCloseObserver([this](std::uint32_t id, CloseReason reason, const std::string&) {
-    if (reason == CloseReason::ClosedByCall) {
+  notifications.addCloseObserver([this, alive = std::weak_ptr(m_alive)](std::uint32_t id, CloseReason reason, const std::string&) {
+    if (!alive.expired() && reason == CloseReason::ClosedByCall) {
       codeGone(id);
     }
   });
