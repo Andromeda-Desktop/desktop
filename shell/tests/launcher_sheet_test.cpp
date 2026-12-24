@@ -218,7 +218,8 @@ int main() {
   panel.addProvider(std::make_unique<StoreProvider>(
       std::make_unique<TinyStore>(),
       StoreProvider::Hooks{.installed = [](const std::string&) { return false; },
-                           .named = [](const std::string&) { return false; }, .open = {}, .ended = {}}
+                           .named = [](const std::string&) { return false; }, .open = {},
+                           .hasWindow = [] { return false; }, .show = {}, .ended = {}}
   ));
 
   // Two paste modes; neither joins the search above, their prefix keeps them out.

@@ -989,6 +989,17 @@ void Application::initPanelManagerAndPanels() {
                       appProvider->launchEntry(*entry, nullptr);
                     }
                   },
+              .hasWindow = [entryOf] { return entryOf("dev.andromeda.AppStore") != nullptr; },
+              .show =
+                  [entryOf, appProvider](const std::string& id) {
+                    if (const DesktopEntry* store = entryOf("dev.andromeda.AppStore"); store != nullptr) {
+                      // Activate carries no address: the command line does, and hands it to a store that runs already.
+                      DesktopEntry page = *store;
+                      page.dbusActivatable = false;
+                      page.exec = "andromeda-app-store appstream:" + id;
+                      appProvider->launchEntry(page, nullptr);
+                    }
+                  },
               .ended =
                   [](const StoreApp& app, const std::string& reason) {
                     if (reason.empty()) {

@@ -30,6 +30,9 @@ public:
     // True when the menu has an app of this name from somewhere else (Firefox from a package).
     std::function<bool(const std::string& name)> named;
     std::function<void(const std::string& id)> open;
+    // Opens the app's page in the store's window; without one on this computer there is no such row.
+    std::function<bool()> hasWindow;
+    std::function<void(const std::string& id)> show;
     // An install that search started ended while the launcher was closed; an empty reason says it worked.
     std::function<void(const StoreApp& app, const std::string& reason)> ended;
   };
