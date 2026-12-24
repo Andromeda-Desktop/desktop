@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks that one app (files, terminal, player, viewer, calculator, editor) can release alone from commit REV: the newest libdesk that each
+# Checks that one app (files, terminal, player, viewer, calculator, editor, notes) can release alone from commit REV: the newest libdesk that each
 # repository serves must provide the libdesk ABI of REV (tools/libdesk-abi.sh). Prints nothing and exits 0 when all do;
 # else prints the first index that does not and exits 1.
 #   tools/app-release-gate.sh [REV]    (needs gh with read access to the repository's releases)

@@ -51,6 +51,7 @@ MODULES = {
     "player": (REPO / "apps" / "player" / "src", REPO / "apps" / "player" / "translations" / "en.json"),
     "editor": (REPO / "apps" / "editor" / "src", REPO / "apps" / "editor" / "translations" / "en.json"),
     "calculator": (REPO / "apps" / "calculator" / "src", REPO / "apps" / "calculator" / "translations" / "en.json"),
+    "notes": (REPO / "apps" / "notes" / "src", REPO / "apps" / "notes" / "translations" / "en.json"),
     "link": (REPO / "link" / "window" / "src", REPO / "link" / "window" / "translations" / "en.json"),
     "terminal": (REPO / "apps" / "terminal" / "src", REPO / "apps" / "terminal" / "translations" / "en.json"),
     "preview": (REPO / "andromeda-preview" / "src", REPO / "andromeda-preview" / "translations" / "en.json"),
