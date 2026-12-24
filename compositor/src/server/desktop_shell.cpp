@@ -7,6 +7,7 @@
 #include "input/text_input.h"
 #include "output/output.h"
 #include "overview/overview.h"
+#include "protocols/action_trail.h"
 #include "server/global_shortcut_service.h"
 #include "server/server.h"
 #include "view/view.h"
@@ -16,6 +17,7 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <string>
 #include <utility>
 #include <wayland-server-protocol.h>
@@ -146,10 +148,20 @@ namespace andromeda {
       }
     }
     const std::string line(command);
+    const std::string name = trail::commandName(command);
+    const bool logged = m_actionRepeats.pass(name, trail::kHeldKey);
     for (wl_resource* resource : m_resources) {
+      // The shell logs the same id with what it does.
+      std::uint32_t id = 0;
       if (source != KeybindSource::Program
           && wl_resource_get_version(resource) >= DSK_SHELL_V1_USER_ACTION_SINCE_VERSION) {
-        dsk_shell_v1_send_user_action(resource, line.c_str(), m_grants.issue(resource, monotonicMs()));
+        id = m_grants.issue(resource, monotonicMs());
+      }
+      if (logged) {
+        kLog.info("to the shell: {}{}", name, id != 0 ? std::format(" id={}", id) : "");
+      }
+      if (id != 0) {
+        dsk_shell_v1_send_user_action(resource, line.c_str(), id);
       } else {
         dsk_shell_v1_send_action(resource, line.c_str());
       }

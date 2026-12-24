@@ -51,6 +51,33 @@ bool accessibleRoleNeedsName(AccessibleRole role) noexcept {
   }
 }
 
+const char* accessibleRoleName(AccessibleRole role) noexcept {
+  switch (role) {
+  case AccessibleRole::ToggleButton:
+    return "switch";
+  case AccessibleRole::CheckBox:
+    return "check box";
+  case AccessibleRole::RadioButton:
+    return "radio button";
+  case AccessibleRole::Slider:
+    return "slider";
+  case AccessibleRole::SpinButton:
+    return "stepper";
+  case AccessibleRole::ListItem:
+    return "list item";
+  case AccessibleRole::TextField:
+    return "text field";
+  case AccessibleRole::MenuItem:
+    return "menu item";
+  case AccessibleRole::Tab:
+    return "tab";
+  case AccessibleRole::Button:
+    return "button";
+  default:
+    return "control";
+  }
+}
+
 namespace {
 
   bool exposed(const Node& node) {
