@@ -23,8 +23,8 @@ namespace desk::notes {
     std::optional<When> when;
   };
 
-  // The lines of the typed text, without the blank ones around it; `phrase` is taken out of its line unless nothing
-  // else is in it.
+  // The lines of the typed text, without the blank ones around it, a list mark with nothing behind it being blank too;
+  // `phrase` is taken out of its line unless nothing else is in it.
   [[nodiscard]] std::vector<CaptureLine> captureLines(std::string_view text, const std::optional<Phrase>& phrase);
 
   // The note of a day, which says `day: 2026-12-24` in its front matter.

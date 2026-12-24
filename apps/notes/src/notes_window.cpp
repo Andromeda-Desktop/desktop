@@ -246,8 +246,7 @@ namespace notes {
         {.out = &m_listView,
          .itemGap = Tokens::spaceP4 * s,
          .adapter = &m_list,
-         .flexGrow = 1.0F,
-         .configure = [](VirtualListView& list) { list.scrollView().setScrollbarAutoHide(true); }}));
+         .flexGrow = 1.0F}));
     column->addChild(std::move(body));
     plane->addChild(std::move(column));
     return plane;
@@ -697,7 +696,7 @@ namespace notes {
 
   void NotesWindow::addPoint(const std::string& words) {
     m_failure.clear();
-    const std::string line = "- [ ] " + words + " #key";
+    const std::string line = desk::notes::checkLine(words) + " #key";
     if (const desk::notes::Row* to = target(); to != nullptr) {
       m_hub.edit(to->path, to->id, {desk::notes::AddLine{std::nullopt, line}});
       return;

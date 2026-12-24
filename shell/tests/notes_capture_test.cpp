@@ -148,6 +148,30 @@ namespace {
     TEST_CHECK(write("a", "b", false) == "a\nb");
     TEST_CHECK(write("", "b", true) == "- [ ] b #key\n");
 
+    // A list mark that was typed is not doubled; a ticked line stays ticked.
+    for (const auto& [typed, check] : {std::pair{"- buy milk", "- [ ] buy milk"}, {"* buy milk", "- [ ] buy milk"},
+                                       {"- [ ] buy milk", "- [ ] buy milk"}, {"- [x] buy milk", "- [x] buy milk"},
+                                       {"-5 degrees", "- [ ] -5 degrees"}, {"1. buy milk", "- [ ] 1. buy milk"}}) {
+      const std::string words = typed;
+      TEST_CHECK(write("", words, true) == std::string(check) + " #key\n");
+      TEST_CHECK(write("", words, false) == words + "\n");
+    }
+    for (const auto& [typed, check] : {std::pair{"- buy milk tomorrow", "- [ ] buy milk"},
+                                       {"* buy milk tomorrow", "- [ ] buy milk"},
+                                       {"- [ ] buy milk tomorrow", "- [ ] buy milk"},
+                                       {"- [x] buy milk tomorrow", "- [x] buy milk"},
+                                       {"-5 degrees tomorrow", "- [ ] -5 degrees"},
+                                       {"1. buy milk tomorrow", "- [ ] 1. buy milk"}, {"- tomorrow", "- [ ] tomorrow"}}) {
+      const Phrase when = at(typed, "tomorrow", {kNext, {}});
+      TEST_CHECK(write("", typed, false, when) == std::string(check) + " @2026-12-25\n");
+      TEST_CHECK(write("", typed, true, when) == std::string(check) + " @2026-12-25 #key\n");
+    }
+    // A mark with nothing behind it is an empty line.
+    for (const std::string_view mark : {"-", "* ", "- [ ]", "- [x] "}) {
+      TEST_CHECK(captureLines(mark, std::nullopt).empty());
+    }
+    TEST_CHECK(write("", "a\n-\nb", true) == "- [ ] a #key\n- [ ] b #key\n\n");
+
     // A note that left since the panel opened.
     fs::remove(folder.root / "n.md");
     const auto gone = writer.write(fs::path("n.md"), "late");
@@ -170,6 +194,10 @@ namespace {
     TEST_CHECK(rows.size() == 2);
     const auto marked = writer.write(NewNote{}, "# Plan", false);
     TEST_CHECK(marked && body(folder.text(*marked)) == "# Plan\n");
+    for (const std::string_view listed : {"- Trip", "* Trip", "- [ ] Trip", "- [x] Trip"}) {
+      const auto trip = writer.write(NewNote{}, std::string(listed), false);
+      TEST_CHECK(trip && body(folder.text(*trip)) == "# Trip\n");
+    }
   }
 
   // An open note with words not yet saved keeps both.

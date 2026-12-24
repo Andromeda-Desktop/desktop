@@ -4,6 +4,7 @@
 #include "core/input/key_symbols.h"
 #include "i18n/i18n.h"
 #include "line_ink.h"
+#include "notes/note.h"
 #include "notes_window.h"
 #include "render/core/renderer.h"
 #include "render/scene/accessible.h"
@@ -159,7 +160,7 @@ namespace notes {
                        }})
     );
 
-    auto scroll = ui::scrollView({.contentScale = s, .scrollbarAutoHide = true});
+    auto scroll = ui::scrollView({.contentScale = s});
     scroll->setViewportPaddingH(0.0F);
     scroll->setViewportPaddingV(0.0F);
     scroll->setOnScrollChanged([this](float) { m_root->markLocalLayoutDirty(); });
@@ -196,7 +197,8 @@ namespace notes {
                    .onSubmit =
                        [this](const std::string& words) {
                          const std::string trimmed = StringUtils::trim(words);
-                         if (trimmed.empty()) {
+                         // Nothing but a list mark is nothing to add either.
+                         if (desk::notes::checkLine(trimmed).empty()) {
                            return;
                          }
                          m_addInput->setValue({});

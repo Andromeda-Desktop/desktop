@@ -74,7 +74,6 @@ namespace notes {
 
     auto scroll = ui::scrollView();
     scroll->setFlexGrow(1.0F);
-    scroll->setScrollbarAutoHide(true);
     scroll->setViewportPaddingH(0.0F);
     scroll->setViewportPaddingV(0.0F);
     scroll->content()->setAlign(FlexAlign::Stretch);

@@ -50,8 +50,13 @@ namespace desk::notes {
       if (line.words.empty()) {
         return std::string();
       }
+      const bool check = keyPoint || line.when;
+      const std::string content = check ? checkLine(line.words) : line.words;
+      if (content.empty()) {
+        return std::string();
+      }
       Note note = Note::parse("");
-      if (!note.addLine(0, keyPoint || line.when ? "- [ ] " + line.words : line.words)) {
+      if (!note.addLine(0, content)) {
         return std::nullopt;
       }
       if (line.when && !note.setWhen(0, line.when)) {
@@ -66,7 +71,8 @@ namespace desk::notes {
     // A new note's text: its front matter, its title line, and the lines under it.
     std::expected<std::string, Failure>
     newNote(Note note, const CaptureLine& title, const std::vector<std::string>& lines) {
-      std::string_view words = title.words;
+      const std::string check = checkLine(title.words);
+      std::string_view words = trimmed(std::string_view(check).substr(std::min(check.find(']') + 1, check.size())));
       while (!words.empty() && words.front() == '#') {
         words = trimmed(words.substr(1));
       }
@@ -98,7 +104,7 @@ namespace desk::notes {
         std::string rest = without(
             text.substr(begin, phrase->range.begin - begin), text.substr(phrase->range.end, end - phrase->range.end)
         );
-        if (!rest.empty()) {
+        if (!checkLine(rest).empty()) {
           line.words = std::move(rest);
         }
       }
@@ -106,7 +112,7 @@ namespace desk::notes {
       lines.push_back(std::move(line));
       begin = end + 1;
     }
-    const auto blank = [](const CaptureLine& line) { return trimmed(line.words).empty(); };
+    const auto blank = [](const CaptureLine& line) { return checkLine(line.words).empty(); };
     lines.erase(std::ranges::find_if_not(lines.rbegin(), lines.rend(), blank).base(), lines.end());
     lines.erase(lines.begin(), std::ranges::find_if_not(lines, blank));
     return lines;
