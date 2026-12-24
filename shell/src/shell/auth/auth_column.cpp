@@ -18,6 +18,7 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -165,10 +166,45 @@ void AuthColumn::build(Node& root, AnimationManager& animations) {
 
 void AuthColumn::setState(State state) { m_state = std::move(state); }
 
-GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const {
+GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const { return drawClockMask(renderer, 0, nullptr); }
+
+std::vector<GlassCoverage> AuthColumn::clockGlassFaces(Renderer& renderer) const {
+  std::vector<GlassCoverage> faces;
+  const bool counts = std::ranges::any_of(m_clockLines, [](const Label* label) {
+    return label->visible() && std::ranges::any_of(label->text(), [](char c) { return c >= '0' && c <= '9'; });
+  });
+  const GlassCoverage shown = counts ? clockGlassMask(renderer) : GlassCoverage{};
+  if (shown.alpha.empty()) {
+    return faces;
+  }
+  for (char digit = '0'; digit <= '9'; ++digit) {
+    faces.push_back(drawClockMask(renderer, digit, &shown));
+  }
+  return faces;
+}
+
+std::string AuthColumn::clockPlace() const {
+  std::string place = std::format(
+      "{} {} {} {} {} {}", static_cast<int>(m_place.layout), m_state.clockFamily, m_state.clockTracking,
+      m_state.clockStroke, m_state.clockStretch, m_state.clockSplit
+  );
+  if (!m_state.clockBreathes) {
+    place += std::format(" {} {}", m_state.clockWeight, m_state.clockVariations);
+  }
+  for (const Label* label : {m_clockLines[0], m_clockLines[1], m_clockLines[2], m_clockAccent}) {
+    if (!label->visible()) {
+      continue;
+    }
+    std::string text = label->text();
+    std::ranges::replace_if(text, [](char c) { return c >= '0' && c <= '9'; }, '0');
+    place += std::format("\n{} {} {}", label->fontSize(), label->y(), text);
+  }
+  return place;
+}
+
+GlassCoverage AuthColumn::drawClockMask(Renderer& renderer, char digit, const GlassCoverage* box) const {
   GlassCoverage mask;
-  // The glass has no fade: glass shows only while the glance clock is fully shown (sheet closed).
-  if (!m_state.clockGlass || !m_group->visible() || !m_glanceGroup->visible() || m_sheetOpen) {
+  if (!m_state.clockGlass || !m_group->visible() || !m_glanceGroup->visible()) {
     return mask;
   }
   struct Part {
@@ -191,7 +227,11 @@ GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const {
     if (!label->visible() || label->text().empty()) {
       continue;
     }
-    Part part{renderer.rasterizeTextAlpha(label->text(), label->fontSize(), label->font())};
+    std::string text = label->text();
+    if (digit != 0) {
+      std::ranges::replace_if(text, [](char c) { return c >= '0' && c <= '9'; }, digit);
+    }
+    Part part{renderer.rasterizeTextAlpha(text, label->fontSize(), label->font())};
     if (part.raster.alpha.empty()) {
       continue;
     }
@@ -236,15 +276,23 @@ GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const {
   mask.height = static_cast<int>(std::ceil(bottom)) + kGlassShapeMargin - mask.y;
   mask.pixelWidth = static_cast<int>(std::ceil(static_cast<float>(mask.width) * scale));
   mask.pixelHeight = static_cast<int>(std::ceil(static_cast<float>(mask.height) * scale));
+  // The glass is drawn over the surface: where an open sheet reaches the clock, the digits stay ink under the sheet.
+  const AuthRect& sheet = m_place.sheet;
+  if (box != nullptr) {
+    mask = {.pixelWidth = box->pixelWidth, .pixelHeight = box->pixelHeight, .x = box->x, .y = box->y,
+            .width = box->width, .height = box->height};
+  } else if (m_unlocking
+             && !sheet.empty()
+             && static_cast<float>(mask.x) < sheet.right()
+             && static_cast<float>(mask.x + mask.width) > sheet.x
+             && static_cast<float>(mask.y) < sheet.bottom()
+             && static_cast<float>(mask.y + mask.height) > sheet.y) {
+    return {};
+  }
   mask.alpha.assign(static_cast<std::size_t>(mask.pixelWidth) * static_cast<std::size_t>(mask.pixelHeight), 0);
   for (const Part& part : parts) {
     const int ox = static_cast<int>(std::lround((part.x - static_cast<float>(mask.x)) * scale));
     const int oy = static_cast<int>(std::lround((part.y - static_cast<float>(mask.y)) * scale));
-    for (const TextAlphaRaster::Columns& glyph : part.raster.glyphs) {
-      mask.glyphs.push_back(
-          {.left = ox + glyph.left, .top = oy, .right = ox + glyph.right, .bottom = oy + part.raster.height}
-      );
-    }
     for (int y = 0; y < part.raster.height; ++y) {
       const int ty = oy + y;
       if (ty < 0 || ty >= mask.pixelHeight) {
@@ -807,9 +855,31 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
   applySheet();
 }
 
-void AuthColumn::setSheetOpen(bool open, bool instant) {
-  m_sheetOpen = open;
-  const float target = open ? 1.0F : 0.0F;
+float AuthColumn::unlockShown() const noexcept {
+  if (MotionService::instance().reduced()) {
+    return m_unlocking && !m_accepted ? 1.0F : 0.0F;
+  }
+  const float shown = std::clamp(m_sheetT, 0.0F, 1.0F);
+  // The Return of an accepted login takes the column away by its opacity.
+  return m_accepted ? shown * m_columnGroup->opacity() : shown;
+}
+
+float AuthColumn::clockGlassOpacity() const noexcept { return m_glanceGroup->opacity(); }
+
+void AuthColumn::notifyUnlockShown() const {
+  if (m_onUnlockShown) {
+    m_onUnlockShown();
+  }
+}
+
+void AuthColumn::setUnlocking(bool unlocking, bool instant) {
+  // The Return of an accepted login runs on m_sheetAnim: replacing it would lose its `done`.
+  if (m_accepted) {
+    return;
+  }
+  m_unlocking = unlocking;
+  notifyUnlockShown();
+  const float target = unlocking ? 1.0F : 0.0F;
   if (instant || m_animations == nullptr) {
     if (m_animations != nullptr && m_sheetAnim != 0) {
       m_animations->cancel(m_sheetAnim);
@@ -821,8 +891,8 @@ void AuthColumn::setSheetOpen(bool open, bool instant) {
   }
   // Reduced motion: a plain fade (applySheet keeps the full size).
   const bool reduced = MotionService::instance().reduced();
-  const auto& spring = reduced ? (open ? Tokens::springFade : Tokens::springFadeOut)
-                               : (open ? Tokens::springOpen : Tokens::springClose);
+  const auto& spring = reduced ? (unlocking ? Tokens::springFade : Tokens::springFadeOut)
+                               : (unlocking ? Tokens::springOpen : Tokens::springClose);
   m_sheetAnim = m_animations->drive(
       m_sheetAnim, m_sheetT, target, Style::spring(spring),
       [this](float t) {
@@ -854,6 +924,7 @@ void AuthColumn::playAccepted(Node* alongside, std::function<void()> done) {
         if (alongside != nullptr) {
           alongside->setOpacity(opacity);
         }
+        notifyUnlockShown();
       },
       [this, done = std::move(done)] {
         m_sheetAnim = 0;
@@ -879,6 +950,7 @@ void AuthColumn::applySheet() {
     m_columnGroup->setOpacity(1.0F);
     m_columnGroup->setScale(1.0F);
     m_glanceGroup->setOpacity(1.0F);
+    notifyUnlockShown();
     return;
   }
   const float t = std::clamp(m_sheetT, 0.0F, 1.0F);
@@ -897,6 +969,7 @@ void AuthColumn::applySheet() {
   m_columnGroup->setVisible(t > 0.0F);
   m_glanceGroup->setOpacity(1.0F - 0.6F * t);
   m_glanceHint->setOpacity(1.0F - t);
+  notifyUnlockShown();
 }
 
 void AuthColumn::finishGreeting() { m_greeting.finish(); }
@@ -1044,7 +1117,7 @@ void AuthColumn::layoutAccounts(Renderer& renderer, float cx, float bottom, floa
 bool AuthColumn::accountRowShown() const { return !m_accounts.empty() && m_accounts.front().fill->visible(); }
 
 int AuthColumn::accountAt(float sceneX, float sceneY) const {
-  if (m_place.layout == AuthLayout::Glance && !m_sheetOpen) {
+  if (m_place.layout == AuthLayout::Glance && !m_unlocking) {
     return -1;
   }
   const std::size_t count = std::min(m_accounts.size(), m_state.accounts.size());
@@ -1054,6 +1127,10 @@ int AuthColumn::accountAt(float sceneX, float sceneY) const {
     }
   }
   return -1;
+}
+
+bool AuthColumn::capsuleHit(float sceneX, float sceneY) const {
+  return m_columnGroup->visible() && m_capsule->containsScenePoint(sceneX, sceneY);
 }
 
 bool AuthColumn::faceHit(float sceneX, float sceneY) const {

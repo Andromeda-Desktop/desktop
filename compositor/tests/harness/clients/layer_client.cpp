@@ -531,10 +531,11 @@ namespace {
         dsk_surface_v1_add_listener(state.dskSurface, &kDskSurfaceListener, nullptr);
       }
       dsk_surface_v1_set_secure(state.dskSurface, secure);
-    } else if (action == "dsk-glass-mask" || action == "dsk-glass-front") {
+    } else if (action == "dsk-glass-mask" || action == "dsk-glass-front" || action == "dsk-glass-opacity") {
       // dsk-glass-mask <label> <x> <y> <w> <h>: glass in the shape of that box inset by 4 px; a zero size removes it.
       // dsk-glass-front <label> <alpha>: a front over the left half of the mask's box; -1 removes it.
-      // Both need LAYER_DSK_VERSION=33.
+      // dsk-glass-opacity <label> <percent>.
+      // All need LAYER_DSK_VERSION=33.
       if (state.dskManager == nullptr) {
         state.failed = state.closed = true;
         return;
@@ -547,7 +548,11 @@ namespace {
         state.failed = state.closed = true;
         return;
       }
-      if (action == "dsk-glass-front") {
+      if (action == "dsk-glass-opacity") {
+        int percent = 100;
+        command >> percent;
+        dsk_surface_v1_set_glass_mask_opacity(state.dskSurface, wl_fixed_from_double(percent / 100.0));
+      } else if (action == "dsk-glass-front") {
         int alpha = 0;
         command >> alpha;
         wl_buffer* front = nullptr;

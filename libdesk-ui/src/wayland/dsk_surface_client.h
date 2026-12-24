@@ -145,6 +145,8 @@ public:
   // Version 33: what stands in front of the mask, `alpha` of width x height stretched over its rect; empty = nothing.
   // Kept until replaced or the mask is removed. Applies on the next commit, like the mask.
   bool setGlassMaskFront(wl_shm* shm, std::span<const std::uint8_t> alpha, int width, int height);
+  // Version 33: how much of the mask's glass shows, 0 to 1. Kept until replaced. Applies on the next commit.
+  bool setGlassMaskOpacity(float opacity);
   // dsk_surface_v1.glass_mask_ink (v33): the ink of text beside the mask, white until the first call.
   void setOnGlassMaskInk(std::function<void(glass::Ink ink, bool animate)> callback) {
     m_onGlassMaskInk = std::move(callback);

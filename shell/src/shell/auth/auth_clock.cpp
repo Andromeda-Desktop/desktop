@@ -74,6 +74,8 @@ void fillAuthClock(
     state.clockVariations += std::format("{}wdth={}", state.clockVariations.empty() ? "" : ",",
                                          clockBreathWidth(clock, local.tm_sec));
   }
+  state.clockBreathes = clockWeightFor(clock, options.axes, 0) != clockWeightFor(clock, options.axes, 59)
+      || (clock.breatheWidth && options.motion && options.axes.width <= 0);
   state.clockTint = options.material == "tint";
   state.clockGlass = options.material == "glass";
   state.clockStretch = clock.stretch;

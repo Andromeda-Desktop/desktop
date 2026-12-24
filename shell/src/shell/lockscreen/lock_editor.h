@@ -185,6 +185,11 @@ private:
   std::string m_wallpaperPath;
   bool m_ownWallpaper = false;
   SharedTextureCache::Lease m_wallpaperLease;
+  // The image unblurred: what the lock shows at rest.
+  SharedTextureCache::Lease m_sharpLease;
+  // The lock rests sharp, and the preview shows it so (not while the Blur setting is being changed).
+  bool m_restsSharp = false;
+  bool m_showSharp = false;
   // The same image blurred much more: frosted glass under the panels (the preview has no compositor blur).
   SharedTextureCache::Lease m_glassLease;
   // One glass image per panel background, inserted just under it in the panel's own group.

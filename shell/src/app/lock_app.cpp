@@ -137,6 +137,8 @@ namespace {
       m_lock.initialize(m_wayland, &m_renderContext, &m_config, &m_textures, m_systemBus.get(), &m_platform);
       m_lock.setLoginBoxServices(&m_sessionActions, m_mpris.get(), &m_weather, &m_http);
       m_lock.setPhoneServices(m_link.get());
+      // Nothing tells this process that a depth mask was made.
+      m_lock.setFileWatcher(&m_files);
       if (m_notices != nullptr) {
         m_lock.setNoticeProvider([this] { return m_notices->groups(); });
       }

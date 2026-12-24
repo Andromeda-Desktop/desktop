@@ -215,6 +215,7 @@ void LockEditor::close() {
   m_clockTimer.stop();
   m_animations.cancelAll();
   m_wallpaperLease.reset();
+  m_sharpLease.reset();
   // The live widgets go first, while the scene that holds their nodes (and their GL context) is still alive.
   if (m_renderContext != nullptr) {
     m_renderContext->makeCurrent(m_surface->renderTarget());
@@ -315,8 +316,16 @@ void LockEditor::applyWallpaper() {
     m_ownWallpaper = own;
     m_wallpaperBlur = m_wall.blur;
     m_wallpaperLease.reset();
+    m_sharpLease.reset();
     m_glassLease.reset();
     if (!path.empty()) {
+      m_sharpLease = m_textureCache->acquire(
+          SharedTextureRequest{
+              .path = path,
+              .coverage = wallpaperTextureCoverage(m_wayland->outputs(), m_outputName, wallpaperConfig.fillMode),
+          },
+          &m_renderContext->backend(), [this] { refresh(); }
+      );
       m_glassLease = m_textureCache->acquire(
           SharedTextureRequest{
               .path = path,
@@ -337,7 +346,14 @@ void LockEditor::applyWallpaper() {
       );
     }
   }
-  const TextureHandle texture = m_wallpaperLease.texture();
+  m_restsSharp = m_draft.theme != 1
+      && LockScreen::liveWallpaperType(m_wall.picked).empty()
+      && LockScreen::liveWallpaperType(path).empty();
+  const bool blurChanging = m_wall.open
+      && (m_wallDrag == LockEditorWallpaper::Target::Blur
+          || m_wall.focus.target == LockEditorWallpaper::Target::Blur);
+  m_showSharp = m_restsSharp && !blurChanging;
+  const TextureHandle texture = (m_showSharp ? m_sharpLease : m_wallpaperLease).texture();
   m_wallpaper->setVisible(texture.id != 0);
   if (texture.id != 0) {
     m_wallpaper->setTextures(
@@ -355,8 +371,14 @@ void LockEditor::layoutScene(float width, float height) {
   m_wallpaper->setSize(width, height);
   applyWallpaper();
 
-  float dim = authBackdropDim(m_wall.dim, m_wallpaperLease.texture().brightLuminance);
-  if (m_wallpaperLease.texture().id == 0) {
+  const TextureHandle shown = (m_showSharp ? m_sharpLease : m_wallpaperLease).texture();
+  // As on the lock: one dim for both pictures of a wallpaper that rests sharp.
+  float dim = authBackdropDim(
+      m_wall.dim,
+      m_restsSharp ? std::max(m_sharpLease.texture().brightLuminance, m_wallpaperLease.texture().brightLuminance)
+                   : m_wallpaperLease.texture().brightLuminance
+  );
+  if (shown.id == 0) {
     dim = 1.0F;
   }
   m_dim->setPosition(0.0F, 0.0F);
@@ -413,7 +435,7 @@ void LockEditor::layoutScene(float width, float height) {
   m_cards.fillPlacementInput(input);
   const AuthPlacement place = placeAuth(input);
   // Glance previews the glance layer: the auth sheet stays closed until a key, as on the lock.
-  m_auth.setSheetOpen(false, true);
+  m_auth.setUnlocking(false, true);
   m_auth.setState(std::move(state));
   m_auth.layout(renderer, place, width, scale);
   // Mock section 2: the account column sits at 55 % while editing; the editor never edits it.
@@ -422,11 +444,10 @@ void LockEditor::layoutScene(float width, float height) {
   }
   m_cards.layout(renderer, place, scale);
   m_auth.glanceLayer().setVisible(!ryoku);
-  // The same rule as the lock's: depth only over a still picture drawn sharp.
+  // The same rule as the lock's: depth over any still picture, sharp or blurred.
   ClockBackdrop backdrop;
   if (!ryoku
-      && m_wall.blur <= 0.0F
-      && m_wallpaperLease.texture().id != 0
+      && shown.id != 0
       && !m_wall.picked.starts_with("color:")
       && LockScreen::liveWallpaperType(m_wall.picked).empty()
       && LockScreen::liveWallpaperType(m_wallpaperPath).empty()
@@ -437,6 +458,8 @@ void LockEditor::layoutScene(float width, float height) {
     };
   }
   reportDepthWallpaper(preview.clockMaterial == "glass" ? backdrop.wallpaper : std::string{});
+  // As on the lock: the clock is whole over a blurred picture.
+  m_clockGlass.setWhole(*m_wayland, *m_surface, m_restsSharp && !m_showSharp && m_wall.blur > 0.0F);
   m_clockGlass.sync(*m_wayland, *m_surface, renderer, m_auth, backdrop);
 
   m_themeNotice->setVisible(ryoku);
@@ -1164,6 +1187,8 @@ bool LockEditor::onPointerEvent(const PointerEvent& event) {
       activateWallpaper({m_wallDrag, -1}, x);
     } else if (event.type == PointerEvent::Type::Button && !event.pressed && event.button == BTN_LEFT) {
       m_wallDrag = LockEditorWallpaper::Target::None;
+      // The preview goes back to the rest state.
+      refresh();
     }
     return true;
   }

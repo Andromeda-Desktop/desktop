@@ -729,6 +729,11 @@ void LockScreen::onKeyboardEvent(const KeyboardEvent& event) {
     m_status = i18n::tr("lockscreen.password-cleared");
     m_statusKind = StatusKind::Info;
     updatePromptOnSurfaces();
+    for (auto& instance : m_instances) {
+      if (instance.surface != nullptr) {
+        instance.surface->endUnlocking();
+      }
+    }
     return;
   }
 
@@ -1723,6 +1728,7 @@ void LockScreen::createInstance(const WaylandOutput& output) {
   surface->setLoginBoxServices(m_sessionActions, m_mpris, m_weather, m_httpClient);
   surface->setPhoneServices(m_link);
   surface->setNoticeProvider(m_notices);
+  surface->setFileWatcher(m_files);
   surface->setOpenPlayer(m_openPlayer);
   surface->setPromptState(m_user, m_password.text(), m_status, m_statusKind != StatusKind::Info, m_authenticating);
   applyIndicatorsToSurface(*surface);

@@ -1187,7 +1187,6 @@ void Application::syncWallpaperDepth() {
       && lock.clockMaterial == "glass"
       && clock != ClockLayout::Analog
       && clock != ClockLayout::Orbit
-      && lock.blurIntensity <= 0.0F
       && !Style::reduceTransparency()) {
     for (const auto& output : m_wayland.outputs()) {
       std::string path = m_lockScreen.wallpaperPathForOutput(output.connectorName);

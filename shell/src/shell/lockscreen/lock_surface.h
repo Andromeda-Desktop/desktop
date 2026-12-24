@@ -87,6 +87,10 @@ public:
   void setLockedState(bool locked);
   void setPromptState(std::string user, std::string_view password, std::string status, bool error, bool authenticating);
   void setKeyboardIndicators(bool capsLock, bool hasMultipleLayouts, bool layoutSwitchable, std::string layoutLabel);
+  // Escape: the layouts that always show the column drop the blur at once; Glance keeps its sheet until it is idle.
+  void endUnlocking();
+  // A depth mask that is not there yet is waited for on `files`.
+  void setFileWatcher(FileWatcher* files) { m_clockDepth.setFileWatcher(files); }
   // Auth facts the Andromeda column shows beyond the status line.
   struct AuthExtras {
     bool passwordOnly = false;
@@ -228,8 +232,11 @@ private:
   void invalidateSleepFrame();
   static void handleSleepFrameDone(void* data, wl_callback* callback, std::uint32_t callbackData);
   void applyWallpaperTexture();
-  // With blur on and a compositor that blurs (ext-background-effect-v1), the surface draws no wallpaper and asks the
-  // compositor to blur the cached wallpaper behind it.
+  void syncBlurredCopy();
+  // Which pictures show under the dim, and whether the compositor blurs behind the surface.
+  void applyBackdrop();
+  // With blur on and a compositor that blurs (ext-background-effect-v1), the surface asks the compositor to blur the
+  // cached wallpaper behind it, and draws none of its own where the blurred picture is to show.
   void syncBlurRegion(bool enabled, std::uint32_t width, std::uint32_t height);
   void releaseCaptureTextures();
   void layoutScene(std::uint32_t width, std::uint32_t height);
@@ -242,7 +249,12 @@ private:
       RyokuScene& ryoku, Renderer& renderer, float sw, float sh, const lockscreen_login_box::LoginBoxStyle& style
   );
   void layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer, float sw, float sh);
-  void wakeGlance();
+  [[nodiscard]] bool glanceLayout() const;
+  // Any input on the surface: Glance unlocks on it; an unlock that runs stays.
+  void noteInput();
+  // The column and the blur go in (rulebook 9.15), and out again after 10 s idle with an empty field.
+  void startUnlocking();
+  void restartUnlockIdle();
   // Pointer press on the session button or its menu; true when the chrome took the press.
   bool handleChromePress(float x, float y);
   // Runs power menu item `index`, or first asks with the inhibitor alert when another app blocks it.
@@ -329,6 +341,8 @@ private:
   ClockDepth m_clockDepth{WallpaperDepth::defaultCacheDir()};
   ClockGlassSync m_clockGlass{&m_clockDepth};
   bool m_liveWallpaper = false;
+  // The wallpaper is sharp until the user unlocks, then blurred along the column's motion (rulebook 9.15).
+  bool m_restsSharp = false;
   // Minimal layout: the island shows after the first pointer move of this lock.
   bool m_pointerMoved = false;
   // Times the greeting was asked to play; the auth column plays on each new value.
@@ -343,7 +357,8 @@ private:
   std::uint32_t m_clockGradientFrom = 0;
   std::uint32_t m_clockGradientTo = 0;
   Timer m_andromedaClock;
-  Timer m_glanceIdle;
+  // Runs only while the user unlocks.
+  Timer m_unlockIdle;
   // Clock style font file -> the family fontconfig registered it under.
   std::uint32_t m_configuredWidth = 0;
   std::uint32_t m_configuredHeight = 0;
@@ -353,6 +368,9 @@ private:
   SharedTextureCache* m_textureCache = nullptr;
   SharedTextureCache::Lease m_wallpaperLease;
   SharedTextureCache::Lease m_pendingWallpaperLease;
+  // An own image that rests sharp: its blurred copy, held before the column asks for it.
+  SharedTextureCache::Lease m_blurredLease;
+  SharedTextureRequest m_blurredRequest;
   TextureHandle m_transitionCaptureTexture{};
   std::optional<ScreencopyImage> m_desktopCapture;
   LockscreenTransitionKind m_transition = LockscreenTransitionKind::Fade;

@@ -521,9 +521,21 @@
         it. A null buffer: nothing is in front. Double-buffered like the mask,
         and kept until replaced or until the mask is removed, so it is sent
         again only when it or the rectangle changes. A front added to a mask
-        that is already shown fades in.
+        that is already shown fades in along spring.close, and one removed from
+        it fades out along spring.open: a client removes it while its own
+        content blurs what is behind, and both move together. Both at once with
+        animations off or reduced motion.
       </description>
       <arg name="buffer" type="object" interface="wl_buffer" allow-null="true"/>
+    </request>
+
+    <request name="set_glass_mask_opacity" since="33">
+      <description summary="how much of the glass mask shows">
+        Scales the glass of set_glass_mask, for a client that fades what it
+        draws as glass: 0 = none, 1 (the default) = all of it; values outside
+        are clamped. Double-buffered like the mask and kept until replaced.
+      </description>
+      <arg name="opacity" type="fixed"/>
     </request>
     <event name="glass_mask_ink" since="33">
       <description summary="the ink of text beside the glass mask">

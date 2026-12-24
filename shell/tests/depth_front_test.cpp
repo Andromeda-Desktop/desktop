@@ -1,4 +1,6 @@
 #include "core/deferred_call.h"
+#include "core/files/directory_watcher.h"
+#include "core/files/file_watcher.h"
 #include "render/core/image_encoder.h"
 #include "render/programs/wallpaper_sampling_glsl.h"
 #include "shell/auth/clock_depth.h"
@@ -7,12 +9,15 @@
 #include "test_check.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
+#include <optional>
 #include <poll.h>
 #include <string>
 #include <utility>
@@ -230,10 +235,90 @@ namespace {
     TEST_CHECK(any);
   }
 
+  struct Area {
+    int left = 0;
+    int top = 0;
+    int right = 0;
+    int bottom = 0;
+  };
+  constexpr int kFaceW = 40;
+  constexpr int kFaceH = 20;
+  // Two digits of 200 pixels each, and a mark of 4 between them.
+  constexpr Area kFirst{2, 0, 12, 20};
+  constexpr Area kSecond{22, 0, 32, 20};
+  constexpr Area kDot{16, 4, 18, 6};
+
+  void paint(std::vector<std::uint8_t>& plane, std::initializer_list<Area> areas, std::uint8_t value) {
+    for (const Area& area : areas) {
+      for (int y = area.top; y < area.bottom; ++y) {
+        for (int x = area.left; x < area.right; ++x) {
+          plane[static_cast<std::size_t>(y * kFaceW + x)] = value;
+        }
+      }
+    }
+  }
+
+  // A clock face with these parts inked.
+  GlassCoverage face(std::initializer_list<Area> parts) {
+    GlassCoverage out{.alpha = std::vector<std::uint8_t>(kFaceW * kFaceH, 0), .pixelWidth = kFaceW,
+                      .pixelHeight = kFaceH, .width = kFaceW, .height = kFaceH};
+    paint(out.alpha, parts, 255);
+    return out;
+  }
+
+  std::vector<std::uint8_t> over(std::initializer_list<Area> areas) {
+    std::vector<std::uint8_t> front(kFaceW * kFaceH, 0);
+    paint(front, areas, 255);
+    return front;
+  }
+
+  void theTimeStaysReadable() {
+    const std::array time{face({kFirst, kSecond, kDot})};
+    const auto readable = [&time](const std::vector<std::uint8_t>& front) { return depthFrontReadable(time, front); };
+    // Half of a digit may be hidden, and 35 % of the whole time (141 of 404 pixels).
+    TEST_CHECK(readable(over({{0, 10, 14, 20}})));
+    TEST_CHECK(!readable(over({{0, 9, 14, 20}})));
+    TEST_CHECK(readable(over({{0, 12, 14, 20}, {20, 14, 34, 20}})));
+    TEST_CHECK(!readable(over({{0, 12, 14, 20}, {20, 13, 34, 20}})));
+    // A soft rim counts by its strength.
+    for (const auto& [strength, stays] : {std::pair{127, true}, std::pair{128, false}}) {
+      auto front = over({{0, 11, 14, 20}});
+      paint(front, {{0, 9, 14, 11}}, static_cast<std::uint8_t>(strength));
+      TEST_CHECK(readable(front) == stays);
+    }
+    // Only what the time covers counts.
+    TEST_CHECK(readable(over({{33, 0, 40, 20}, {12, 0, 16, 20}})));
+    // A mark is a part of its own.
+    TEST_CHECK(!readable(over({kDot})));
+
+    // One part cut in two is depth; two parts, or three pieces, read as damage.
+    TEST_CHECK(readable(over({{0, 8, 14, 12}})));
+    TEST_CHECK(!readable(over({{0, 8, 34, 12}})));
+    TEST_CHECK(!readable(over({{0, 5, 14, 7}, {0, 12, 14, 14}})));
+    // A scrap of 4 pixels in 200 is not a piece.
+    TEST_CHECK(readable(over({{0, 1, 14, 3}, {6, 0, 14, 1}, {20, 8, 34, 10}})));
+
+    // The answer is for every time: each of these two cuts one digit, together two places.
+    const GlassCoverage one = face({kFirst, {22, 12, 32, 20}});
+    const GlassCoverage other = face({{2, 12, 12, 20}, kSecond});
+    const auto bar = over({{0, 8, 34, 10}});
+    TEST_CHECK(depthFrontReadable(std::array{one}, bar));
+    TEST_CHECK(depthFrontReadable(std::array{other}, bar));
+    TEST_CHECK(!depthFrontReadable(std::array{one, other}, bar));
+    TEST_CHECK(!depthFrontReadable({}, bar));
+    // Each face hides 30 %, but the time of one's first digit and the other's second hides 45 %.
+    const GlassCoverage tallFirst = face({kFirst, {22, 0, 32, 10}});
+    const GlassCoverage tallSecond = face({{2, 0, 12, 10}, kSecond});
+    const auto low = over({{0, 11, 34, 20}});
+    TEST_CHECK(depthFrontReadable(std::array{tallFirst}, low));
+    TEST_CHECK(depthFrontReadable(std::array{tallSecond}, low));
+    TEST_CHECK(!depthFrontReadable(std::array{tallFirst, tallSecond}, low));
+  }
+
   // A row of 100 fully covered pixels.
-  GlassCoverage row(std::vector<GlassGlyph> glyphs) {
+  GlassCoverage row() {
     return {.alpha = std::vector<std::uint8_t>(100, 255), .pixelWidth = 100, .pixelHeight = 1, .width = 100,
-            .height = 1, .glyphs = std::move(glyphs)};
+            .height = 1};
   }
 
   std::vector<std::uint8_t> hiding(int from, int count, std::uint8_t strength = 255) {
@@ -244,24 +329,66 @@ namespace {
     return front;
   }
 
-  void theTimeStaysReadable() {
-    TEST_CHECK(depthFrontReadable(row({}), hiding(0, 35)));
-    TEST_CHECK(!depthFrontReadable(row({}), hiding(0, 36)));
+  void aWashIsNoFront() {
+    // Nothing is covered, so only the look of the front counts.
+    GlassCoverage clock = row();
+    std::ranges::fill(clock.alpha, 0);
+    const auto readable = [&clock](const std::vector<std::uint8_t>& front) {
+      return depthFrontReadable(std::array{clock}, front);
+    };
+    TEST_CHECK(!readable(hiding(60, 20, 128)));
+    TEST_CHECK(readable(hiding(60, 20)));
 
-    const GlassCoverage digits = row({{0, 0, 10, 1}, {10, 0, 100, 1}});
-    TEST_CHECK(depthFrontReadable(digits, hiding(0, 5)));
-    TEST_CHECK(!depthFrontReadable(digits, hiding(0, 6)));
-    TEST_CHECK(depthFrontReadable(digits, hiding(0, 10, 127)));
-    TEST_CHECK(!depthFrontReadable(digits, hiding(0, 10, 128)));
-
-    // Only what the digits cover counts.
-    GlassCoverage sparse = row({{0, 0, 100, 1}});
-    for (std::size_t x = 0; x < 60; ++x) {
-      sparse.alpha[x] = 0;
+    // 43 solid pixels and a wash elsewhere: 7 of 50 is 14 %, 8 of 51 is more.
+    for (const auto& [wash, readable] : {std::pair{7, true}, std::pair{8, false}}) {
+      auto front = hiding(0, 43);
+      for (int x = 60; x < 60 + wash; ++x) {
+        front[static_cast<std::size_t>(x)] = 128;
+      }
+      TEST_CHECK(depthFrontReadable(std::array{clock}, front) == readable);
     }
-    TEST_CHECK(depthFrontReadable(sparse, hiding(0, 60)));
-    TEST_CHECK(depthFrontReadable(sparse, hiding(0, 74)));
-    TEST_CHECK(!depthFrontReadable(sparse, hiding(0, 75)));
+
+    // Four soft pixels after a solid run are a wash at one pixel per px, an edge's rim at two.
+    auto rimmed = hiding(0, 20);
+    for (std::size_t x = 20; x < 24; ++x) {
+      rimmed[x] = 128;
+    }
+    TEST_CHECK(!depthFrontReadable(std::array{clock}, rimmed));
+    clock.width = 50;
+    TEST_CHECK(depthFrontReadable(std::array{clock}, rimmed));
+  }
+
+  void specksAreFilled() {
+    // Dark ground on the left, a bright thing in front on the right; drawn one to one.
+    constexpr int kW = 64;
+    constexpr int kH = 48;
+    DepthMask of{.pixels = std::vector<std::uint8_t>(static_cast<std::size_t>(kW * kH) * 4), .width = kW, .height = kH,
+                 .sourceWidth = kW, .sourceHeight = kH};
+    const auto paint = [&of](int x, int y, bool thing) {
+      const auto at = static_cast<std::size_t>(y * kW + x) * 4;
+      of.pixels[at] = of.pixels[at + 1] = of.pixels[at + 2] = thing ? 200 : 40;
+      of.pixels[at + 3] = thing ? 255 : 0;
+    };
+    for (int y = 0; y < kH; ++y) {
+      for (int x = 0; x < kW; ++x) {
+        paint(x, y, x >= 32);
+      }
+    }
+    // One ground pixel inside the thing, one of the thing's out in the ground, and a slot too large to be noise.
+    paint(34, 10, false);
+    paint(29, 20, true);
+    for (int y = 30; y < 38; ++y) {
+      paint(34, y, false);
+      paint(35, y, false);
+    }
+    const DepthView one{.screenWidth = kW, .screenHeight = kH};
+    const DepthBox all{.x = 0, .y = 0, .width = kW, .height = kH, .pixelWidth = kW, .pixelHeight = kH};
+    const auto front = cropDepthFront(of, one, all);
+    TEST_CHECK(front.size() == static_cast<std::size_t>(kW * kH));
+    const auto pixel = [&front](int x, int y) { return front[static_cast<std::size_t>(y * kW + x)]; };
+    TEST_CHECK(pixel(34, 10) == 255);
+    TEST_CHECK(pixel(29, 20) == 0);
+    TEST_CHECK(pixel(34, 33) <= 25);
   }
 
   // Runs what the workers post until none does for a while.
@@ -299,6 +426,13 @@ namespace {
             .pixelHeight = kHigh, .width = width, .height = kHigh};
   }
 
+  // What `depth` shows over `coverage`, judged on it as the clock `place` shows every minute.
+  std::optional<std::vector<std::uint8_t>> shownBy(
+      ClockDepth& depth, const ClockBackdrop& backdrop, const GlassCoverage& coverage, const char* place = "clock"
+  ) {
+    return depth.front(backdrop, coverage, {.place = place, .draw = [coverage] { return std::vector{coverage}; }});
+  }
+
   void aLateResultIsDropped() {
     std::string pattern = (fs::temp_directory_path() / "depth-front-test-XXXXXX").string();
     TEST_CHECK(::mkdtemp(pattern.data()) != nullptr);
@@ -332,36 +466,68 @@ namespace {
       ClockDepth depth(cache);
       int ready = 0;
       depth.setOnReady([&ready] { ++ready; });
-      TEST_CHECK(!depth.front(first, clockOver(), true).has_value());
-      TEST_CHECK(!depth.front(second, clockOver(), true).has_value());
+      TEST_CHECK(!shownBy(depth, first, clockOver()).has_value());
+      TEST_CHECK(!shownBy(depth, second, clockOver()).has_value());
       settle();
       TEST_CHECK(ready == 1);
-      auto front = depth.front(second, clockOver(), false);
+      auto front = shownBy(depth, second, clockOver());
       TEST_CHECK(front.has_value() && front->size() == static_cast<std::size_t>(kWide * kHigh));
       TEST_CHECK((*front)[0] == 255 && (*front)[static_cast<std::size_t>(kWide - 1)] == 0);
 
       // Another box: the one asked for before it comes back is of no use either.
-      TEST_CHECK(!depth.front(second, clockOver(32), true).has_value());
-      TEST_CHECK(!depth.front(second, clockOver(), true).has_value());
+      TEST_CHECK(!shownBy(depth, second, clockOver(32)).has_value());
+      TEST_CHECK(!shownBy(depth, second, clockOver()).has_value());
       settle();
       TEST_CHECK(ready == 2);
-      TEST_CHECK(depth.front(second, clockOver(), false) == front);
+      TEST_CHECK(shownBy(depth, second, clockOver()) == front);
 
       // The glass goes and returns (the password card): the cut is still there.
-      TEST_CHECK(depth.front(second, GlassCoverage{}, true)->empty());
-      TEST_CHECK(depth.front(second, clockOver(), true) == front);
+      TEST_CHECK(shownBy(depth, second, GlassCoverage{})->empty());
+      TEST_CHECK(shownBy(depth, second, clockOver()) == front);
 
-      // No mask yet: nothing in front, and only a later time looks again.
-      TEST_CHECK(!depth.front(third, clockOver(), true).has_value());
+      // One answer for a place, so it does not change from second to second; another place is judged anew.
+      GlassCoverage hidden = clockOver(32);
+      for (std::size_t at = 0; at < hidden.alpha.size(); ++at) {
+        hidden.alpha[at] = at % 32 < 8 ? 255 : 0;
+      }
+      (void)shownBy(depth, second, hidden);
       settle();
-      TEST_CHECK(depth.front(third, clockOver(), false)->empty());
+      TEST_CHECK(shownBy(depth, second, hidden)->size() == hidden.alpha.size());
+      (void)shownBy(depth, second, hidden, "elsewhere");
+      settle();
+      TEST_CHECK(shownBy(depth, second, hidden, "elsewhere")->empty());
+
+      // No mask yet: nothing in front until the owner says one may be there.
+      TEST_CHECK(!shownBy(depth, third, clockOver()).has_value());
+      settle();
+      TEST_CHECK(shownBy(depth, third, clockOver())->empty());
       mask(third, topRows);
-      TEST_CHECK(depth.front(third, clockOver(), false)->empty());
       settle();
-      TEST_CHECK(depth.front(third, clockOver(), false)->empty());
-      TEST_CHECK(depth.front(third, clockOver(), true)->empty());
+      TEST_CHECK(shownBy(depth, third, clockOver())->empty());
+      depth.forget();
+      TEST_CHECK(shownBy(depth, third, clockOver())->empty());
       settle();
-      TEST_CHECK(depth.front(third, clockOver(), false)->size() == static_cast<std::size_t>(kWide * kHigh));
+      TEST_CHECK(shownBy(depth, third, clockOver())->size() == static_cast<std::size_t>(kWide * kHigh));
+    }
+    {
+      // A process that is told by nobody watches for the mask.
+      DirectoryWatcher directories;
+      FileWatcher files(directories);
+      ClockDepth depth(cache);
+      depth.setFileWatcher(&files);
+      int ready = 0;
+      depth.setOnReady([&ready] { ++ready; });
+      const ClockBackdrop late = wallpaper("late.png");
+      TEST_CHECK(!shownBy(depth, late, clockOver()).has_value());
+      settle();
+      TEST_CHECK(shownBy(depth, late, clockOver())->empty());
+      mask(late, topRows);
+      directories.processEvents();
+      settle();
+      TEST_CHECK(ready == 2);
+      (void)shownBy(depth, late, clockOver());
+      settle();
+      TEST_CHECK(shownBy(depth, late, clockOver())->size() == static_cast<std::size_t>(kWide * kHigh));
     }
     settle();
     fs::remove_all(root);
@@ -373,6 +539,8 @@ int main() {
   mappingMatchesTheShader();
   cropFollowsTheFillMode();
   theTimeStaysReadable();
+  aWashIsNoFront();
+  specksAreFilled();
   theEdgeFollowsThePicture();
   aLateResultIsDropped();
   return 0;

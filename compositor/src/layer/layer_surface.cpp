@@ -1578,6 +1578,10 @@ namespace andromeda {
         region, glassOcclusion.empty() ? nullptr : &glassOcclusion.front()
     );
     m_glassMask.update(m_scene->tree, m_layerSurface->surface, state);
+    // A removed front starts to fade without damage of its own.
+    if (Output* out = output(); m_glassMask.animating() && out != nullptr) {
+      out->requestFrame();
+    }
     pixman_region32_fini(&scaledRegion);
     pixman_region32_fini(&rest);
     if (m_shapeBlurs.size() + firstShapeBlur < shapes.size()) {

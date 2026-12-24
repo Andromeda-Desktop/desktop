@@ -1172,6 +1172,8 @@ void GlesRenderBackend::drawWallpaper(const WallpaperDrawParams& params) {
   flushBatches();
   gpuMark(GpuSplitTimer::kOtherDraw);
   m_wallpaperProgram.ensureInitialized(params.transition);
+  // A source may be see-through (a fade to a transparent colour); the output is premultiplied.
+  setBlendMode(RenderBlendMode::PremultipliedAlpha);
   m_wallpaperProgram.draw(params);
 }
 
