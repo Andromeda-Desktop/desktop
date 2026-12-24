@@ -7,6 +7,7 @@ mod common;
 
 use andromeda_setup::disk::Disk;
 use andromeda_setup::file;
+use andromeda_setup::folder::Wrote;
 use andromeda_setup::state::{self, State};
 use andromeda_setup::steps::{Event, Id};
 use andromeda_setup::switch::{Apply, Parts, Setups};
@@ -16,8 +17,9 @@ use common::desktop::{Desktop, HAND, Snapshot, export, options, own_setup, two_s
 use proptest::prelude::*;
 use serde_json::Value as Json;
 use std::cell::Cell;
+use std::collections::BTreeSet;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -91,6 +93,11 @@ const UNDO: Step = Step::Undo { keep_changes: false };
 const APPS_A: Step = Step::Apps { second: false };
 const APPS_B: Step = Step::Apps { second: true };
 const WORK: Step = Step::Work { fails: false };
+
+/// Whether a stored step would still run.
+fn open(step: &Json) -> bool {
+    step["state"] == "waiting" || step["state"].get("failed").is_some()
+}
 
 /// A setup that asks for a language, maybe a time zone, and one app.
 fn apps_setup(desktop: &Desktop, name: &str, system: &str, app: &str) -> PathBuf {
@@ -181,16 +188,25 @@ impl Model {
         self.desktop.read(&file).map_or_else(Vec::new, |text| serde_json::from_str(&text).unwrap())
     }
 
+    /// After a restore that changed nothing: no setup from `number` on still has a step that would run.
+    fn check_skipped(&self, number: u64) {
+        for newer in self.desktop.numbers().into_iter().filter(|&newer| newer >= number) {
+            if matches!(self.desktop.state_of(newer).as_deref(), Some("kept" | "switched")) {
+                let steps = self.stored_steps(newer);
+                assert!(!steps.iter().any(open), "restore {number} left setup {newer} {steps:?}");
+            }
+        }
+    }
+
     /// What holds of the steps after every recovery: a kept or waiting import of apps lists its packages, nothing
     /// runs before keep, and a kept setup has ended the older steps it makes stale.
     fn check_steps(&self, context: &str) {
-        let open = |step: &Json| step["state"] == "waiting" || step["state"].get("failed").is_some();
         let mut kept: Vec<(u64, Vec<Json>)> = Vec::new();
         for number in self.desktop.numbers() {
             let state = self.desktop.state_of(number).unwrap();
             let steps = self.stored_steps(number);
             if state != "kept" {
-                let started = steps.iter().any(|step| step["state"] != "waiting");
+                let started = steps.iter().any(|step| step["state"] != "waiting" && step["state"] != "skipped");
                 assert!(!started, "{context}: setup {number} is {state} and ran {steps:?}");
             }
             if state == "undone" {
@@ -234,7 +250,11 @@ impl Model {
             Step::Restore(pick) => {
                 let listed = setups.list()?;
                 let number = listed.get(usize::from(pick) % listed.len().max(1)).map_or(99, |s| s.number);
-                setups.restore(number).map(drop)
+                let report = setups.restore(number)?;
+                if report.number.is_none() {
+                    self.check_skipped(number);
+                }
+                Ok(())
             }
             Step::Recover => setups.recover(),
             Step::Fails { shell: _ } => {
@@ -652,6 +672,16 @@ fn steps_come_and_go_with_their_setup_at_every_operation() {
 }
 
 #[test]
+fn a_restore_with_nothing_to_set_back_at_every_operation() {
+    let model = Model::new();
+    for step in [APPS_A, Step::Keep] {
+        model.clean(step);
+    }
+    model.every_point(&[], Step::Restore(0), false);
+    assert!(model.stored_steps(1).iter().all(|step| step["state"] == "skipped"));
+}
+
+#[test]
 fn a_restore_of_a_step_that_ran_at_every_operation() {
     let model = Model::new();
     for step in [APPS_A, Step::Keep, WORK] {
@@ -740,22 +770,242 @@ fn a_change_from_outside_is_never_written_over() {
     assert_ne!(model.desktop.snapshot(), before);
 }
 
-#[test]
-fn an_import_of_the_kept_folder_is_taken_by_keep_and_never_by_undo() {
+/// A computer whose kept folder another one wrote; with `imported` the import of it waits, and with `changed`
+/// something else changed the folder again while it does.
+fn imported_folder(imported: bool, changed: bool) -> Model {
     let model = Model::new();
     model.clean(Step::FolderSet);
     model.clean(Step::Theirs(0));
     assert!(!model.outside().is_empty());
-    model.every_import_point(Step::ApplyFolder, false);
-    model.clean(Step::ApplyFolder);
-    assert!(model.is_waiting());
-    for step in [Step::Keep, UNDO, Step::Timer, APPLY_B] {
-        model.every_import_point(step, false);
+    if imported {
+        model.clean(Step::ApplyFolder);
+        assert!(model.is_waiting());
     }
-    // Something else changes the folder again while the import waits.
-    model.clean(Step::Theirs(1));
-    for step in [Step::Keep, UNDO, APPLY_B] {
-        model.every_import_point(step, true);
+    if changed {
+        model.clean(Step::Theirs(1));
+    }
+    model
+}
+
+#[test]
+fn an_import_of_the_kept_folder_is_taken_by_keep_and_never_by_undo() {
+    let mut cases = vec![(false, false, Step::ApplyFolder)];
+    cases.extend([Step::Keep, UNDO, Step::Timer, APPLY_B].map(|step| (true, false, step)));
+    cases.extend([Step::Keep, UNDO, APPLY_B].map(|step| (true, true, step)));
+    // A computer and a thread for each: one after the other they take longer than every other test together.
+    std::thread::scope(|scope| {
+        for (imported, changed, step) in cases {
+            scope.spawn(move || imported_folder(imported, changed).every_import_point(step, changed));
+        }
+    });
+}
+
+/// The apps of the two computers that keep one folder: three packages and a Flatpak app.
+const APPS: [&str; 4] = ["gimp", "ripgrep", "zed", "org.gnome.Maps"];
+const MAPS: &str = APPS[3];
+
+#[derive(Debug, Clone, Copy)]
+enum Shared {
+    Write,
+    Import {
+        apps: bool,
+    },
+    Keep,
+    Skip,
+    Run,
+    Install(u8),
+    Remove(u8),
+    /// What can be read from now on: the packages, and the Flatpak apps.
+    Reads {
+        packages: bool,
+        flatpak: bool,
+    },
+}
+
+/// One of the two computers.
+struct Computer {
+    desktop: Desktop,
+    installed: BTreeSet<&'static str>,
+    /// Every app that was ever installed here.
+    had: BTreeSet<&'static str>,
+    packages: bool,
+    flatpak: bool,
+}
+
+impl Computer {
+    fn new() -> Computer {
+        let desktop = Desktop::empty();
+        desktop.system("en_US.UTF-8", "Asia/Kolkata");
+        desktop.install("base", false);
+        let (installed, had) = (BTreeSet::new(), BTreeSet::new());
+        let computer = Computer { desktop, installed, had, packages: true, flatpak: true };
+        computer.tell();
+        computer
+    }
+
+    /// Puts what can be read into the fake `pacman` and `flatpak`.
+    fn tell(&self) {
+        let host = &self.desktop.host;
+        let every = ["base"].into_iter().chain(APPS).map(str::to_owned).collect();
+        host.sync.replace(self.packages.then_some(every));
+        let listed = self.installed.contains(MAPS).then(|| format!("{MAPS}\tflathub\n"));
+        *host.flatpaks.borrow_mut() = if self.flatpak { Ok(Some(listed.unwrap_or_default())) } else { Err(()) };
+    }
+
+    fn install(&mut self, name: &'static str) {
+        if self.installed.insert(name) {
+            if name != MAPS {
+                self.desktop.install(name, name != "ripgrep");
+            }
+            self.had.insert(name);
+            self.tell();
+        }
+    }
+
+    fn remove(&mut self, name: &'static str) {
+        if self.installed.remove(name) {
+            if name != MAPS {
+                self.desktop.remove(name);
+            }
+            self.tell();
+        }
+    }
+}
+
+/// The apps in any list of the folder.
+fn listed(folder: &Path) -> BTreeSet<String> {
+    let text = std::fs::read_to_string(folder.join("setup.toml")).unwrap();
+    let table: toml::Table = toml::from_str(&text).unwrap();
+    let lists = table.get("apps").and_then(toml::Value::as_table);
+    let names = lists.into_iter().flat_map(|lists| lists.iter().map(|(_, names)| names));
+    names.flat_map(|names| names.as_array().unwrap()).map(|name| name.as_str().unwrap().to_owned()).collect()
+}
+
+/// Writes the folder. No app leaves it that the writing computer did not remove.
+fn write_from(computer: &Computer, folder: &Path) -> Wrote {
+    let before = listed(folder);
+    let wrote = computer.desktop.setups(&Disk::default()).folder_write(false).unwrap();
+    let after = listed(folder);
+    for name in before.difference(&after) {
+        let removed = computer.had.contains(name.as_str()) && !computer.installed.contains(name.as_str());
+        let seen = if name == MAPS { computer.flatpak } else { computer.packages };
+        assert!(removed && seen, "{name} left the folder and was not removed here: {before:?} to {after:?}");
+    }
+    wrote
+}
+
+/// Imports the folder, which never changes it.
+fn import(computer: &Computer, folder: &Path, apps: bool) {
+    let before = listed(folder);
+    let parts = Part::DEFAULT.into_iter().chain(apps.then_some(Part::Apps)).collect();
+    let options = Apply { parts: Parts::Named(parts), ..Apply::default() };
+    let result = computer.desktop.setups(&Disk::default()).apply(folder, &options);
+    // Picked apps cannot be compared with a list that cannot be read, so then the import fails.
+    assert!(result.is_ok() || (apps && !(computer.packages && computer.flatpak)), "{result:?}");
+    assert_eq!(listed(folder), before);
+}
+
+fn keep(computer: &Computer) {
+    if let Err(error) = computer.desktop.setups(&Disk::default()).keep() {
+        assert_eq!(error.downcast_ref::<Fail>().map(|fail| fail.code), Some("not-switched"), "{error:#}");
+    }
+}
+
+/// Skips or runs the first step that is not over of the newest setup that has one.
+fn next_step(computer: &mut Computer, run: bool) {
+    let disk = Disk::default();
+    let setups = computer.desktop.setups(&disk);
+    let list = setups.list().unwrap();
+    let Some(setup) = list.iter().find(|setup| setup.state == State::Kept && setup.pending) else { return };
+    let number = setup.number;
+    let steps = serde_json::to_value(setups.steps(Some(number)).unwrap()).unwrap();
+    let still = |step: &&Json| matches!(step["state"].as_str(), Some("waiting" | "running" | "failed"));
+    let step = steps["steps"].as_array().unwrap().iter().find(still).unwrap();
+    let id = Id::from_name(step["id"].as_str().unwrap()).unwrap();
+    if !run {
+        setups.step(number, id, Event::Skip).unwrap();
+        return;
+    }
+    let names = step["names"].as_array().into_iter().flatten().filter_map(Json::as_str);
+    let names: Vec<&str> = APPS.into_iter().filter(|app| names.clone().any(|name| name == *app)).collect();
+    setups.step(number, id, Event::Run).unwrap();
+    setups.step(number, id, Event::Done).unwrap();
+    for name in names {
+        computer.install(name);
+    }
+}
+
+/// Two computers and one folder: every write is checked, and once both have taken what the other wrote, neither has
+/// anything left to write.
+fn two_computers_and_one_folder(history: &[(bool, Shared)]) {
+    let shared = tempfile::tempdir().unwrap();
+    let folder = shared.path().join("Setup");
+    let mut computers = [Computer::new(), Computer::new()];
+    for (computer, name) in [(0, "gimp"), (0, MAPS), (1, "zed")] {
+        computers[computer].install(name);
+    }
+    for computer in &computers {
+        computer.desktop.setups(&Disk::default()).folder_set(&folder, Part::EXPORT.into()).unwrap();
+    }
+    for &(second, event) in history {
+        let computer = &mut computers[usize::from(second)];
+        match event {
+            Shared::Write => drop(write_from(computer, &folder)),
+            Shared::Import { apps } => import(computer, &folder, apps),
+            Shared::Keep => keep(computer),
+            Shared::Skip => next_step(computer, false),
+            Shared::Run => next_step(computer, true),
+            Shared::Install(app) => computer.install(APPS[usize::from(app)]),
+            Shared::Remove(app) => computer.remove(APPS[usize::from(app)]),
+            Shared::Reads { packages, flatpak } => {
+                (computer.packages, computer.flatpak) = (packages, flatpak);
+                computer.tell();
+            }
+        }
+    }
+    for computer in &mut computers {
+        (computer.packages, computer.flatpak) = (true, true);
+        computer.tell();
+        keep(computer);
+    }
+    for _ in 0..4 {
+        let wrote = computers.each_ref().map(|computer| {
+            let wrote = write_from(computer, &folder);
+            if wrote != Wrote::Outside {
+                return wrote;
+            }
+            import(computer, &folder, false);
+            keep(computer);
+            write_from(computer, &folder)
+        });
+        if wrote == [Wrote::Same, Wrote::Same] {
+            return;
+        }
+    }
+    panic!("the two computers never stop writing");
+}
+
+fn shared() -> impl Strategy<Value = Shared> {
+    prop_oneof![
+        5 => Just(Shared::Write),
+        3 => any::<bool>().prop_map(|apps| Shared::Import { apps }),
+        2 => Just(Shared::Keep),
+        1 => Just(Shared::Skip),
+        1 => Just(Shared::Run),
+        2 => (0..4u8).prop_map(Shared::Install),
+        3 => (0..4u8).prop_map(Shared::Remove),
+        1 => (any::<bool>(), any::<bool>()).prop_map(|(packages, flatpak)| Shared::Reads { packages, flatpak }),
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 96, failure_persistence: None,..ProptestConfig::default() })]
+
+    #[test]
+    fn two_computers_on_one_folder_never_lose_an_app_and_come_to_rest(
+        history in prop::collection::vec((any::<bool>(), shared()), 1..20),
+    ) {
+        two_computers_and_one_folder(&history);
     }
 }
 

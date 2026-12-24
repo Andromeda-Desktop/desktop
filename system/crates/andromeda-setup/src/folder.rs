@@ -1,12 +1,14 @@
 //! The folder kept up to date: an export that is written again when the settings change, never over a change made
 //! from outside.
 
+use crate::apps::{Apps, Present};
 use crate::disk::Kind;
 use crate::file::{self, Head, Setup};
 use crate::filter::{self, Options};
 use crate::gather::{self, Pictures, Tree};
 use crate::plan::{self, LAYERS};
 use crate::state::State;
+use crate::steps::System;
 use crate::switch::{PRIVATE, Setups, refuse};
 use crate::{DEFAULT_NAME, Fail, Part, Reason, carry, own, utc};
 use anyhow::{Context, Result};
@@ -31,6 +33,21 @@ struct Record {
     writing: bool,
     /// The pictures the settings named at the last export, as paths below home.
     pictures: BTreeSet<String>,
+    /// The apps that were installed here when the folder was last written or an import of it was kept: one of these
+    /// that is gone now was removed here.
+    #[serde(default)]
+    apps: Apps,
+}
+
+/// One export of this desktop for the folder.
+struct Export {
+    setup: Setup,
+    /// The pictures the settings name, as paths below home.
+    pictures: BTreeSet<String>,
+    /// What is installed here, with the apps part.
+    present: Option<Present>,
+    /// The values of the system part that this computer could not give.
+    unread: BTreeSet<String>,
 }
 
 /// What an import of the kept folder read there.
@@ -99,7 +116,7 @@ fn refused(error: &anyhow::Error) -> bool {
 }
 
 fn problem(error: anyhow::Error) -> Problem {
-    let fail = error.downcast::<Fail>().unwrap_or_else(|e| Fail::new("failed", format!("{e:#}"), ""));
+    let fail = Fail::of(error);
     Problem { code: fail.code, message: fail.message, hint: fail.hint }
 }
 
@@ -144,7 +161,15 @@ impl Setups<'_> {
         let absent = record.last.into_keys().map(|name| (name, String::new()));
         record.last = only(absent.chain(imported.checksums).collect());
         record.writing = false;
+        self.note_installed(&mut record);
         self.write_record(&record)
+    }
+
+    /// The folder is ours as it stands: what is installed now is what it is compared with from here on.
+    fn note_installed(&self, record: &mut Record) {
+        if record.parts.contains(&Part::Apps) {
+            record.apps = gather::installed(self.host).base(&record.apps);
+        }
     }
 
     fn waiting(&self) -> Result<bool> {
@@ -175,33 +200,35 @@ impl Setups<'_> {
         Ok(changed)
     }
 
-    /// What an export of this desktop into the folder at `path` holds, and the pictures the settings name; `head` is
-    /// what stands there now.
-    fn build(&self, path: &Path, parts: &BTreeSet<Part>, head: Option<&Head>) -> Result<(Setup, BTreeSet<String>)> {
+    /// What an export of this desktop into the folder at `path` holds; `head` is what stands there now.
+    fn build(&self, path: &Path, parts: &BTreeSet<Part>, head: Option<&Head>) -> Result<Export> {
         let mut pictures = Pictures::new(&self.dirs.home);
         let private = |name: &str| filter::secret(name) || pictures.home().found_in(name);
         let name = head.map(|head| head.name.clone()).filter(|name| !private(name));
         let owners = self.host.owners(None)?;
         let mut inputs = gather::inputs(&owners, self.dirs, self.scopes, self.disk, parts, Some(path))?;
-        gather::outside(self.host, parts, &mut inputs)?;
+        let present = gather::outside(self.host, parts, &mut inputs)?;
+        let system = inputs.left_out.iter().filter(|item| item.owner == "system");
+        let unread = system.map(|item| item.path.clone()).collect();
         let options = Options {
             parts: parts.clone(),
             name: name.unwrap_or_else(|| DEFAULT_NAME.to_owned()),
             created: head.and_then(|head| head.created),
         };
         let setup = filter::build(self.scopes, &inputs, &options, &mut pictures).0;
-        let places = pictures.places().map(str::to_owned).collect();
-        Ok((setup, places))
+        let pictures = pictures.places().map(str::to_owned).collect();
+        Ok(Export { setup, pictures, present, unread })
     }
 
     /// The setup in the folder when a write has to look at it: it may hold parts this computer never kept there, or
-    /// a newer Andromeda made it. The inner error: the folder cannot be read as it stands.
-    fn theirs(&self, record: &Record, head: Option<&Head>, newer: bool) -> Result<Result<Option<Setup>>> {
+    /// a newer Andromeda made it, or `merges`: what it lists goes into what is written. The inner error: the folder
+    /// cannot be read as it stands.
+    fn theirs(&self, record: &Record, head: Option<&Head>, newer: bool, merges: bool) -> Result<Result<Option<Setup>>> {
         let document = BTreeSet::from([file::SETUP.to_owned()]);
         if file::folder_state(self.disk, &record.path, &document)?.values().all(String::is_empty) {
             return Ok(Ok(None));
         }
-        if !newer && head.is_some_and(|head| head.parts.is_subset(&record.had)) {
+        if !newer && !merges && head.is_some_and(|head| head.parts.is_subset(&record.had)) {
             return Ok(Ok(None));
         }
         match self.host.read(&record.path, record.writing) {
@@ -228,10 +255,12 @@ impl Setups<'_> {
     fn update(&self, mut record: Record, force: bool) -> Result<Wrote> {
         let stored = record.clone();
         let head = file::folder_head(self.disk, &record.path)?;
-        let (mut setup, pictures) = self.build(&record.path, &record.parts, head.as_ref())?;
+        let Export { mut setup, pictures, present, unread } = self.build(&record.path, &record.parts, head.as_ref())?;
         let ours = release(&setup.head.andromeda);
         let newer = head.as_ref().is_some_and(|head| release(&head.andromeda) > ours);
-        let theirs = match self.theirs(&record, head.as_ref(), newer)? {
+        let listed = head.as_ref().is_some_and(|head| head.parts.contains(&Part::Apps));
+        let merges = !unread.is_empty() || (present.is_some() && listed);
+        let theirs = match self.theirs(&record, head.as_ref(), newer, merges)? {
             Ok(theirs) => theirs,
             // Only `force` writes over a folder that cannot be read, and then without what it held.
             Err(_) if force => None,
@@ -244,6 +273,15 @@ impl Setups<'_> {
             }
             let dropped = &record.had - &record.parts;
             carry::carry(self.scopes, &mut setup, theirs, &record.parts, &dropped, &self.dirs.home)?;
+            let system = System::carried(&theirs.system);
+            setup.system.extend(system.into_iter().filter(|(key, _)| unread.contains(key)));
+        }
+        let mut base = Apps::default();
+        if let Some(present) = &present {
+            let listed = theirs.as_ref().map(|theirs| theirs.apps.clone()).unwrap_or_default();
+            setup.apps = present.merged(&listed, &record.apps, force);
+            gather::check_app_count(&setup.apps)?;
+            base = present.base(&record.apps);
         }
         record.pictures = pictures;
         let mut planned = file::checksums(&setup)?;
@@ -270,11 +308,14 @@ impl Setups<'_> {
                 })
                 .collect();
             record.writing = true;
+            // Until the write is done the folder may still list what either state knows of.
+            record.apps = record.apps.union(&base);
             self.write_record(&record)?;
             file::write_folder_on(self.disk, &setup, &record.path, true, &known)?;
         }
         record.last = only(planned);
         record.writing = false;
+        record.apps = base;
         // Taken out once: what stands there of these parts from now on is another computer's.
         record.had = record.parts.clone();
         if !same || record != stored {
@@ -317,7 +358,9 @@ impl Setups<'_> {
             Some(_) | None => parts.clone(),
         };
         let (last, pictures) = (BTreeMap::new(), BTreeSet::new());
-        let mut record = Record { path: path.to_owned(), parts, had, last, writing: false, pictures };
+        let apps = before.as_ref().filter(|_| same && parts.contains(&Part::Apps)).map(|before| before.apps.clone());
+        let apps = apps.unwrap_or_default();
+        let mut record = Record { path: path.to_owned(), parts, had, last, writing: false, pictures, apps };
         let ours = match before {
             Some(before) if same && self.changed(&before)?.is_empty() => Some(before),
             Some(_) | None => None,
@@ -331,11 +374,12 @@ impl Setups<'_> {
         }
         let outside = file::holds_setup(self.disk, path)?;
         if !outside {
-            let (mut setup, pictures) = self.build(path, &record.parts, None)?;
+            let Export { mut setup, pictures, present, .. } = self.build(path, &record.parts, None)?;
             setup.head.created = Some(self.created_now()?);
             file::write_folder_on(self.disk, &setup, path, false, &[])?;
             record.last = only(file::checksums(&setup)?);
             record.pictures = pictures;
+            record.apps = present.map(|present| present.base(&record.apps)).unwrap_or_default();
         }
         self.write_record(&record)?;
         Ok(outside)
@@ -361,6 +405,7 @@ impl Setups<'_> {
         }
         record.last = only(file::folder_state(self.disk, &record.path, &names)?);
         record.writing = false;
+        self.note_installed(&mut record);
         self.write_record(&record)
     }
 

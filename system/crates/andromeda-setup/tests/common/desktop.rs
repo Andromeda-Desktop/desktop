@@ -291,6 +291,11 @@ impl Desktop {
         self.host.sync.borrow_mut().get_or_insert_default().push(name.to_owned());
     }
 
+    /// Removes an installed package, which the sync databases still list.
+    pub fn remove(&self, name: &str) {
+        std::fs::remove_dir_all(self.path(&format!("root/var/lib/pacman/local/{name}-1"))).unwrap();
+    }
+
     /// Sets the language and time zone of this computer, which knows two of each.
     pub fn system(&self, language: &str, zone: &str) {
         self.write("root/usr/share/i18n/SUPPORTED", "en_US.UTF-8 UTF-8\nde_DE.UTF-8 UTF-8\n");

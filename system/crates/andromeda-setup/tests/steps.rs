@@ -363,7 +363,7 @@ fn a_damaged_or_unknown_list_is_an_error_and_stays() {
             steps::read(&disk, &folder, BOOT).map(drop),
             pending(&disk, &folder, BOOT).map(drop),
             change(&folder, Id::Packages, Event::Skip),
-            steps::skip(&disk, &folder, &Id::ALL, BOOT),
+            steps::skip(&disk, &folder, &Id::ALL, BOOT).map(drop),
         ];
         for error in errors {
             let error = error.expect_err(&case);
@@ -717,7 +717,7 @@ fn every_write_can_be_stopped_or_fail() {
 fn a_skip_can_be_stopped_or_fail_anywhere() {
     let dir = tempfile::tempdir().unwrap();
     let folder = part_way(dir.path());
-    at_every_operation(&[&folder], |disk| steps::skip(disk, &folder, &Id::ALL, BOOT));
+    at_every_operation(&[&folder], |disk| steps::skip(disk, &folder, &Id::ALL, BOOT).map(drop));
 }
 
 fn system_left_out(path: &str) -> LeftOut {

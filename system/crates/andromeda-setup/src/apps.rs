@@ -2,7 +2,7 @@
 
 use crate::{Fail, gather};
 use anyhow::{Context, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -14,7 +14,8 @@ pub const MAX_NAMES: usize = 2000;
 const MAX_PACKAGE_NAME: usize = 128;
 const FLATHUB: &str = "flathub";
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Apps {
     pub repo: BTreeSet<String>,
     pub tools: BTreeSet<String>,
@@ -45,6 +46,23 @@ impl Apps {
 
     pub fn is_empty(&self) -> bool {
         self.lists().iter().all(|(_, names)| names.is_empty())
+    }
+
+    /// Every name in any list.
+    pub fn names(&self) -> BTreeSet<&str> {
+        self.lists().into_iter().flat_map(|(_, names)| names).map(String::as_str).collect()
+    }
+
+    /// Both sets of lists, list by list.
+    #[must_use]
+    pub fn union(&self, other: &Apps) -> Apps {
+        let join = |a: &BTreeSet<String>, b: &BTreeSet<String>| a | b;
+        Apps {
+            repo: join(&self.repo, &other.repo),
+            tools: join(&self.tools, &other.tools),
+            aur: join(&self.aur, &other.aur),
+            flatpak: join(&self.flatpak, &other.flatpak),
+        }
     }
 
     /// The `[apps]` table of a setup file, without the lists that hold nothing.
@@ -117,6 +135,80 @@ pub struct Installed {
     pub apps: Apps,
     /// Installed names that a setup file cannot hold.
     pub unusable: BTreeSet<String>,
+}
+
+/// What a computer has, as far as it can be read.
+#[derive(Debug, Default)]
+pub struct Present {
+    /// The apps a setup can list; the lists of a kind that cannot be read are empty.
+    pub installed: Installed,
+    /// Every package here, however it got here; `None` when the package lists cannot be read.
+    pub packages: Option<BTreeSet<String>>,
+    /// Every Flatpak app here; `None` when `flatpak` does not say.
+    pub flatpaks: Option<BTreeSet<String>>,
+}
+
+/// One list of the kept folder after a write: our names, and those of `theirs` that stay. `listed`: our names of this
+/// kind, in whatever list.
+fn follow(
+    ours: &BTreeSet<String>,
+    theirs: &BTreeSet<String>,
+    was: &BTreeSet<&str>,
+    listed: &BTreeSet<&str>,
+    present: Option<&BTreeSet<String>>,
+    alone: bool,
+) -> BTreeSet<String> {
+    let Some(present) = present else { return theirs.clone() };
+    let stays = |name: &&String| {
+        !alone && !listed.contains(name.as_str()) && (!was.contains(name.as_str()) || present.contains(*name))
+    };
+    ours.iter().chain(theirs.iter().filter(stays)).cloned().collect()
+}
+
+impl Present {
+    /// The names of our package lists and of our Flatpak list.
+    fn listed(apps: &Apps) -> [BTreeSet<&str>; 2] {
+        let packages = [&apps.repo, &apps.tools, &apps.aur].into_iter().flatten().map(String::as_str).collect();
+        [packages, apps.flatpak.iter().map(String::as_str).collect()]
+    }
+
+    /// The lists of the kept folder after a write from here. `theirs` stands there now; `base` was here when this
+    /// computer last wrote or kept the folder. An app leaves it only when it is in `base` and is here no longer; a
+    /// list that cannot be read here stays as it is. `alone`: what only the folder lists goes too.
+    pub fn merged(&self, theirs: &Apps, base: &Apps, alone: bool) -> Apps {
+        let ours = &self.installed.apps;
+        let [packages, flatpak] = Self::listed(ours);
+        let [packages_were, flatpak_were] = Self::listed(base);
+        let package = |ours, theirs| follow(ours, theirs, &packages_were, &packages, self.packages.as_ref(), alone);
+        Apps {
+            repo: package(&ours.repo, &theirs.repo),
+            tools: package(&ours.tools, &theirs.tools),
+            aur: package(&ours.aur, &theirs.aur),
+            flatpak: follow(&ours.flatpak, &theirs.flatpak, &flatpak_were, &flatpak, self.flatpaks.as_ref(), alone),
+        }
+    }
+
+    /// What `base` becomes: the apps here, and those of before that are still here without counting as one. A list
+    /// that cannot be read keeps what it had.
+    pub fn base(&self, base: &Apps) -> Apps {
+        let ours = &self.installed.apps;
+        let [packages, flatpak] = Self::listed(ours);
+        let next = |ours: &BTreeSet<String>,
+                    base: &BTreeSet<String>,
+                    listed: &BTreeSet<&str>,
+                    present: Option<&BTreeSet<String>>| {
+            let Some(present) = present else { return base.clone() };
+            let still = base.iter().filter(|name| present.contains(*name) && !listed.contains(name.as_str()));
+            ours.iter().chain(still).cloned().collect()
+        };
+        let package = |ours, base| next(ours, base, &packages, self.packages.as_ref());
+        Apps {
+            repo: package(&ours.repo, &base.repo),
+            tools: package(&ours.tools, &base.tools),
+            aur: package(&ours.aur, &base.aur),
+            flatpak: next(&ours.flatpak, &base.flatpak, &flatpak, self.flatpaks.as_ref()),
+        }
+    }
 }
 
 /// The lines under `%name%` in a file of the pacman database.
@@ -214,6 +306,14 @@ impl Here {
     /// False where only the Flatpak apps can be read.
     pub fn arch(&self) -> bool {
         self.arch
+    }
+
+    pub fn packages(&self) -> BTreeSet<String> {
+        self.packages.keys().cloned().collect()
+    }
+
+    pub fn flatpak_ids(&self) -> BTreeSet<String> {
+        self.flatpaks.iter().map(|(id, _)| id.clone()).collect()
     }
 
     /// Andromeda, `base`, `base-devel` and everything they depend on.

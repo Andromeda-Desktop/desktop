@@ -91,6 +91,30 @@ fn setup_toml(desktop: &Desktop, folder: &str) -> String {
 }
 
 #[test]
+fn check_fails_for_a_missing_app_and_diff_names_what_is_only_here() {
+    let desktop = with_programs(Desktop::used());
+    let program = |name: &str, body: &str| {
+        let path = desktop.path("bin").join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    // Empty sync lists keep this computer's own packages out of the file and out of what is printed.
+    program("pacman", "");
+    program("flatpak", "printf 'org.example.Only\\tflathub\\n'");
+    let folder = desktop.path("apps");
+    let folder = folder.to_str().unwrap();
+    data(&desktop, &["export", "--parts", "apps", "--folder", folder]);
+    data(&desktop, &["check", folder]);
+
+    program("flatpak", "printf 'org.example.Other\\tflathub\\n'");
+    assert_eq!(refused(&desktop, &["check", folder], 1), "drift");
+    let shown = data(&desktop, &["diff", folder]);
+    let missing = json!({ "owner": "apps", "path": "org.example.Only", "file": "flatpak", "here": null });
+    assert_eq!(shown["parts"]["apps"], json!([missing]), "{shown}");
+    assert_eq!(shown["extra"], json!({ "repo": [], "tools": [], "aur": [], "flatpak": ["org.example.Other"] }));
+}
+
+#[test]
 fn a_setup_applied_elsewhere_exports_the_same() {
     let from = source();
     let file = exported(&from, "shared.andromeda-setup");

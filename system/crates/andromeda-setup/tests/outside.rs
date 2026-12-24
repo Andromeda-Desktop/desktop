@@ -6,10 +6,12 @@
 mod common;
 
 use andromeda_setup::Part;
+use andromeda_setup::compare::{self, compare};
 use andromeda_setup::disk::Disk;
 use andromeda_setup::filter::Inputs;
 use andromeda_setup::folder::Wrote;
 use andromeda_setup::gather;
+use andromeda_setup::host::Host;
 use andromeda_setup::steps::{Event, Id};
 use andromeda_setup::switch::{Apply, Parts, Report, Setups};
 use common::code;
@@ -218,6 +220,260 @@ fn a_restore_sets_back_what_ran_keeps_the_apps_and_ends_the_older_steps() {
     );
 }
 
+/// What a user does with a folder another computer wrote: choose it, import it, keep the import.
+fn take(desktop: &Desktop, folder: &std::path::Path, options: &Apply) {
+    let disk = Disk::default();
+    let setups = desktop.setups(&disk);
+    setups.folder_set(folder, Part::EXPORT.into()).unwrap();
+    if setups.apply(folder, options).unwrap().number.is_some() {
+        setups.keep().unwrap();
+    }
+}
+
+fn write(desktop: &Desktop, force: bool) -> Wrote {
+    desktop.setups(&Disk::default()).folder_write(force).unwrap()
+}
+
+/// The lists the folder holds: repo, tools, AUR and Flatpak.
+fn listed(folder: &std::path::Path) -> [Vec<String>; 4] {
+    let apps = held(folder).0;
+    ["repo", "tools", "aur", "flatpak"].map(|list| {
+        let names = apps.get(list).and_then(Value::as_array).into_iter().flatten();
+        names.map(|name| name.as_str().unwrap().to_owned()).collect()
+    })
+}
+
+fn names(lists: [&[&str]; 4]) -> [Vec<String>; 4] {
+    lists.map(|list| list.iter().map(ToString::to_string).collect())
+}
+
+/// The first computer's folder, taken by a second one that has `zed` and nothing of the first one's but gimp.
+fn shared() -> (Desktop, Desktop, PathBuf) {
+    let from = source();
+    let folder = exported(&from);
+    let to = computer("en_US.UTF-8", "Asia/Kolkata", &["gimp", "zed"], &[], &[]);
+    take(&to, &folder, &Apply::default());
+    (from, to, folder)
+}
+
+#[test]
+fn the_folder_keeps_the_apps_a_computer_never_had_and_drops_what_it_removes() {
+    let (_from, to, folder) = shared();
+    let all = names([&["gimp", "zed"], &["ripgrep"], &[], &["org.gnome.Maps"]]);
+    assert_eq!(write(&to, false), Wrote::Written);
+    assert_eq!(listed(&folder), all);
+    assert_eq!(write(&to, false), Wrote::Same);
+
+    to.install("ripgrep", false);
+    *to.host.flatpaks.borrow_mut() = Ok(Some(from_flathub(&["org.gnome.Maps"])));
+    assert_eq!(write(&to, false), Wrote::Same, "the folder lists them already");
+    to.remove("ripgrep");
+    *to.host.flatpaks.borrow_mut() = Ok(Some(String::new()));
+    // Choosing the same folder again writes it, and forgets nothing of what was here.
+    to.setups(&Disk::default()).folder_set(&folder, Part::EXPORT.into()).unwrap();
+    assert_eq!(listed(&folder), names([&["gimp", "zed"], &[], &[], &[]]));
+}
+
+#[test]
+fn an_app_removed_right_after_an_import_of_the_folder_leaves_it() {
+    let (_from, to, folder) = shared();
+    to.remove("gimp");
+    assert_eq!(write(&to, false), Wrote::Written);
+    assert_eq!(listed(&folder), names([&["zed"], &["ripgrep"], &[], &["org.gnome.Maps"]]));
+}
+
+#[test]
+fn a_package_is_listed_once_and_one_that_became_a_dependency_stays() {
+    let from = computer("en_US.UTF-8", "Asia/Kolkata", &["gimp", "zed"], &[], &[]);
+    from.host.sync.borrow_mut().as_mut().unwrap().retain(|name| name != "zed");
+    let folder = exported(&from);
+    assert_eq!(listed(&folder), names([&["gimp"], &[], &["zed"], &[]]));
+    let to = computer("en_US.UTF-8", "Asia/Kolkata", &["gimp", "zed"], &[], &[]);
+    take(&to, &folder, &Apply::default());
+    write(&to, false);
+    assert_eq!(listed(&folder), names([&["gimp", "zed"], &[], &[], &[]]));
+
+    // Now only another package's dependency, so no app of this computer, but still here.
+    to.write("root/var/lib/pacman/local/gimp-1/desc", "%NAME%\ngimp\n\n%REASON%\n1\n\n");
+    assert_eq!(write(&to, false), Wrote::Same);
+    write(&to, false);
+    assert_eq!(listed(&folder), names([&["gimp", "zed"], &[], &[], &[]]));
+    to.remove("gimp");
+    write(&to, false);
+    assert_eq!(listed(&folder), names([&["zed"], &[], &[], &[]]));
+}
+
+#[test]
+fn a_skipped_step_changes_nothing_and_keep_mine_writes_this_computers_apps_alone() {
+    let from = source();
+    let folder = exported(&from);
+    let to = computer("en_US.UTF-8", "Asia/Kolkata", &["zed"], &[], &[]);
+    take(&to, &folder, &outside());
+    let disk = Disk::default();
+    let setups = to.setups(&disk);
+    setups.step(1, Id::Packages, Event::Skip).unwrap();
+    write(&to, false);
+    assert_eq!(listed(&folder), names([&["gimp", "zed"], &["ripgrep"], &[], &["org.gnome.Maps"]]));
+    assert_eq!(write(&to, true), Wrote::Written);
+    assert_eq!(listed(&folder), names([&["zed"], &[], &[], &[]]));
+}
+
+#[test]
+fn a_list_that_cannot_be_read_stays_and_is_compared_again_once_it_can() {
+    let (_from, to, folder) = shared();
+    let maps = || Ok(Some(from_flathub(&["org.gnome.Maps"])));
+    to.install("ripgrep", false);
+    *to.host.flatpaks.borrow_mut() = maps();
+    write(&to, false);
+    let all = names([&["gimp", "zed"], &["ripgrep"], &[], &["org.gnome.Maps"]]);
+
+    // Both are removed while neither can be seen.
+    let sync = to.host.sync.replace(None);
+    *to.host.flatpaks.borrow_mut() = Err(());
+    to.remove("ripgrep");
+    assert_eq!(write(&to, false), Wrote::Same);
+    assert_eq!(listed(&folder), all);
+    write(&to, true);
+    assert_eq!(listed(&folder), all, "keep mine has no list of its own to write");
+
+    to.host.sync.replace(sync);
+    *to.host.flatpaks.borrow_mut() = Ok(Some(String::new()));
+    write(&to, false);
+    assert_eq!(listed(&folder), names([&["gimp", "zed"], &[], &[], &[]]));
+}
+
+#[test]
+fn a_language_or_zone_that_cannot_be_read_keeps_the_one_in_the_folder() {
+    let (_from, to, folder) = shared();
+    let theirs = json!({ "language": "de_DE.UTF-8", "timezone": "Europe/Berlin" });
+    assert_eq!(held(&folder).1, theirs);
+    let conf = to.path("root/etc/locale.conf");
+    std::fs::remove_file(&conf).unwrap();
+    std::fs::create_dir(&conf).unwrap();
+    let link = to.path("root/etc/localtime");
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink("/somewhere/else", link).unwrap();
+    assert_eq!(write(&to, false), Wrote::Written);
+    assert_eq!(held(&folder).1, theirs);
+}
+
+#[test]
+fn a_stopped_write_forgets_neither_an_install_nor_a_removal() {
+    let (_from, to, folder) = shared();
+    write(&to, false);
+    let start = to.dump();
+    let shipped = std::fs::read(folder.join("setup.toml")).unwrap();
+    let lock = std::fs::read(folder.join("setup.lock")).unwrap();
+    let again = || {
+        to.restore_dump(&start);
+        std::fs::write(folder.join("setup.toml"), &shipped).unwrap();
+        std::fs::write(folder.join("setup.lock"), &lock).unwrap();
+    };
+    // Stops a write before its k-th disk operation; false once it ran to its end.
+    let stopped = |k: usize| {
+        let at = std::cell::Cell::new(0);
+        let disk = Disk::with_hook(move |_, _| {
+            at.set(at.get() + 1);
+            if at.get() > k { Err(std::io::Error::other("power cut")) } else { Ok(()) }
+        });
+        to.setups(&disk).folder_write(false).is_err()
+    };
+    for (app, install) in [("htop", true), ("zed", false)] {
+        for k in 0.. {
+            again();
+            if install {
+                to.install(app, false);
+            } else {
+                to.remove(app);
+            }
+            let cut = stopped(k);
+            if install {
+                // Removed again before any write got to the end.
+                to.remove(app);
+            }
+            write(&to, false);
+            let apps = listed(&folder).concat();
+            assert!(!apps.contains(&app.to_owned()), "{app} stopped at {k}: {apps:?}");
+            let others = ["gimp", "ripgrep", "org.gnome.Maps"];
+            assert!(others.iter().all(|name| apps.contains(&(*name).to_owned())), "stopped at {k}: {apps:?}");
+            to.install("zed", true);
+            if !cut {
+                break;
+            }
+        }
+    }
+}
+
+#[test]
+fn a_restore_with_nothing_to_set_back_skips_the_steps_that_wait() {
+    let (from, to) = (source(), target());
+    let folder = exported(&from);
+    let disk = Disk::default();
+    let setups = to.setups(&disk);
+    let apps = Apply { parts: Parts::Named([Part::Apps].into()), ..Apply::default() };
+    setups.apply(&folder, &apps).unwrap();
+    setups.keep().unwrap();
+    setups.step(1, Id::Packages, Event::Run).unwrap();
+    setups.step(1, Id::Packages, Event::Fail("no network".into())).unwrap();
+
+    let report = setups.restore(1).unwrap();
+    assert_eq!((report.number, report.skipped), (None, 2));
+    assert_eq!(json_of(&report)["skipped"], 2);
+    assert_eq!(states(&setups, 1), pairs(&[("packages", "skipped"), ("flatpak", "skipped")]));
+    assert!(!setups.list().unwrap()[0].pending);
+    assert_eq!(json_of(&setups.restore(1).unwrap()).get("skipped"), None);
+
+    // A setup that still waits has its steps skipped the same way, so keeping it runs none.
+    assert_eq!(setups.apply(&folder, &apps).unwrap().number, Some(2));
+    assert_eq!(setups.restore(2).unwrap().skipped, 2);
+    assert_eq!(kept_steps(&setups), json!({ "number": 2, "steps": [] }));
+}
+
+#[test]
+fn a_restore_takes_no_step_back_from_a_setup_that_was_undone() {
+    let (from, to) = (source(), target());
+    let folder = exported(&from);
+    let disk = Disk::default();
+    let setups = to.setups(&disk);
+    setups.apply(&folder, &Apply { parts: Parts::Named([Part::Apps].into()), ..Apply::default() }).unwrap();
+    setups.keep().unwrap();
+    setups.apply(&folder, &Apply { parts: Parts::Named([Part::System].into()), ..Apply::default() }).unwrap();
+    setups.undo(false, None).unwrap();
+    // The user sets what the undone setup asked for by hand; that is not for a restore to take back.
+    to.system("de_DE.UTF-8", "Europe/Berlin");
+    let report = setups.restore(1).unwrap();
+    assert_eq!((report.number, report.changes.len()), (None, 0), "{report:?}");
+}
+
+#[test]
+fn check_counts_what_an_import_would_change_and_diff_adds_what_is_only_here() {
+    let (from, to) = (source(), target());
+    let folder = exported(&from);
+    let file = to.host.read(&folder, false).unwrap();
+    to.install("htop", false);
+    let against = |desktop: &Desktop, extra| {
+        let mut comparison = compare(&desktop.scopes, &file, &file);
+        compare::beyond(&desktop.host, &file, extra, &mut comparison).unwrap();
+        json_of(&comparison)
+    };
+    let missing = |name: &str, list: &str| json!({ "owner": "apps", "path": name, "file": list, "here": null });
+    let value =
+        |path: &str, file: &str, here: &str| json!({ "owner": "system", "path": path, "file": file, "here": here });
+
+    let checked = against(&to, false);
+    assert_eq!(checked["parts"]["apps"], json!([missing("ripgrep", "tools"), missing("org.gnome.Maps", "flatpak")]));
+    let language = value("language", "de_DE.UTF-8", "en_US.UTF-8");
+    let zone = value("timezone", "Europe/Berlin", "Asia/Kolkata");
+    assert_eq!(checked["parts"]["system"], json!([language, zone]));
+    assert_eq!(checked.get("extra"), None);
+    let shown = against(&to, true);
+    assert_eq!(shown["parts"], checked["parts"]);
+    assert_eq!(shown["extra"], json!({ "repo": [], "tools": ["htop"], "aur": [], "flatpak": [] }));
+
+    let same = against(&from, false);
+    assert_eq!((&same["parts"]["apps"], &same["parts"]["system"]), (&json!([]), &json!([])));
+}
+
 /// The apps and system of an export, and each name left out with its reason.
 type Listed = (Value, Table, Vec<(String, Value)>);
 
@@ -353,7 +609,7 @@ fn held(folder: &std::path::Path) -> (Value, Value) {
 }
 
 #[test]
-fn two_computers_on_one_folder_keep_each_others_apps_until_they_keep_that_part() {
+fn two_computers_on_one_folder_keep_each_others_apps_with_the_part_and_without_it() {
     let from = source();
     let folder = exported(&from);
     let theirs = held(&folder);
@@ -368,10 +624,8 @@ fn two_computers_on_one_folder_keep_each_others_apps_until_they_keep_that_part()
     assert_eq!(setups.folder_write(false).unwrap(), Wrote::Written);
     assert_eq!(held(&folder), theirs);
 
-    // With them, this computer's stand.
+    // With them, this computer's apps join the folder's, and its language and time zone stand.
     assert!(!setups.folder_set(&folder, Part::EXPORT.into()).unwrap());
-    assert_eq!(
-        held(&folder),
-        (json!({ "repo": ["zed"] }), json!({ "language": "en_US.UTF-8", "timezone": "Asia/Kolkata" }))
-    );
+    let apps = json!({ "repo": ["gimp", "zed"], "tools": ["ripgrep"], "flatpak": ["org.gnome.Maps"] });
+    assert_eq!(held(&folder), (apps, json!({ "language": "en_US.UTF-8", "timezone": "Asia/Kolkata" })));
 }

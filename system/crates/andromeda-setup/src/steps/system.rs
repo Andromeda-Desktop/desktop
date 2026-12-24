@@ -46,6 +46,12 @@ fn optional(path: &Path) -> Result<Option<String>> {
     }
 }
 
+/// The `LANG` set in `/etc/locale.conf`.
+fn language(root: &Path) -> Result<Option<String>> {
+    let conf = optional(&root.join("etc/locale.conf"))?.unwrap_or_default();
+    Ok(lang(&conf).map(str::to_owned))
+}
+
 /// The zone the link `/etc/localtime` leads to; empty when it leads elsewhere. A plain file names no zone.
 fn zone(root: &Path) -> Result<Option<String>> {
     let path = root.join("etc/localtime");
@@ -111,7 +117,26 @@ impl System {
 
     /// What is set on the computer below `root`; a value a setup cannot hold is left out.
     pub fn read(root: &Path) -> Result<(System, Vec<LeftOut>)> {
-        let conf = optional(&root.join("etc/locale.conf"))?.unwrap_or_default();
+        Ok(System::held(language(root)?, zone(root)?))
+    }
+
+    /// As `read`, for an export: a value that cannot be read is left out too and does not fail it.
+    pub fn listed(root: &Path) -> (System, Vec<LeftOut>) {
+        let mut unread = Vec::new();
+        let mut value = |read: Result<Option<String>>, path| {
+            read.unwrap_or_else(|_| {
+                unread.push(LeftOut { reason: Reason::Unreadable, ..left_out(path) });
+                None
+            })
+        };
+        let language = value(language(root), "language");
+        let timezone = value(zone(root), "timezone");
+        let (system, mut refused) = System::held(language, timezone);
+        refused.append(&mut unread);
+        (system, refused)
+    }
+
+    fn held(language: Option<String>, timezone: Option<String>) -> (System, Vec<LeftOut>) {
         let mut refused = Vec::new();
         let mut checked = |value: Option<String>, path, allowed: fn(&str) -> bool| {
             let value = value?;
@@ -121,9 +146,9 @@ impl System {
             refused.push(left_out(path));
             None
         };
-        let language = checked(lang(&conf).map(str::to_owned), "language", locale_name);
-        let timezone = checked(zone(root)?, "timezone", zone_name);
-        Ok((System { language, timezone }, refused))
+        let language = checked(language, "language", locale_name);
+        let timezone = checked(timezone, "timezone", zone_name);
+        (System { language, timezone }, refused)
     }
 
     /// The `[system]` table of a setup file.

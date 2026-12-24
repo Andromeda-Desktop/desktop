@@ -2,8 +2,8 @@
 
 use crate::disk::{Disk, Kind};
 use crate::file::{
-    Data, Found, MAX_CARRIED, MAX_CARRIED_FILE, MAX_ENTRIES, MAX_NAME, Trees, has_merge_marks, merge_marks, open_at,
-    open_dir, sorted,
+    Data, Found, MAX_CARRIED, MAX_CARRIED_FILE, MAX_ENTRIES, MAX_NAME, Setup, Trees, has_merge_marks, merge_marks,
+    open_at, open_dir, sorted,
 };
 use crate::filter::{Home, Inputs, RawFile};
 use crate::host::Host;
@@ -431,50 +431,99 @@ pub fn folders(disk: &Disk, dirs: &Dirs, roots: Vec<(Tree, PathBuf)>, limit: usi
     Ok(out)
 }
 
-/// The installed apps a setup can list; a list that cannot be read is left out and named in `left`.
-fn installed(host: &dyn Host, left: &mut Vec<LeftOut>) -> apps::Installed {
-    let mut unread = |paths: &[&str]| {
-        let entry = |path: &&str| LeftOut { owner: "apps".into(), path: (*path).into(), reason: Reason::Unreadable };
-        left.extend(paths.iter().map(entry));
-    };
+/// What is installed here, as far as it can be read.
+pub fn installed(host: &dyn Host) -> apps::Present {
     let flatpaks = host.flatpaks().ok().flatten();
-    if flatpaks.is_none() {
-        unread(&["flatpak"]);
-    }
-    let flatpaks = flatpaks.unwrap_or_default();
-    let listed = || -> Result<apps::Installed> {
-        let here = apps::Here::read(host.root(), &flatpaks)?;
+    let list = flatpaks.as_deref().unwrap_or_default();
+    let listed = || -> Result<(apps::Installed, BTreeSet<String>)> {
+        let here = apps::Here::read(host.root(), list)?;
         anyhow::ensure!(here.arch(), "there is no pacman");
         let sync = host.sync_names()?;
         // Without the sync databases every package would pass for one of the AUR.
         anyhow::ensure!(!sync.is_empty(), "the sync databases list nothing");
-        here.apps(&sync)
+        Ok((here.apps(&sync)?, here.packages()))
     };
-    listed().unwrap_or_else(|_| {
-        unread(&["repo", "tools", "aur"]);
-        let flatpaks = apps::Here::flatpaks(&flatpaks).apps(&HashSet::new()).unwrap_or_default();
-        apps::Installed { apps: flatpaks.apps, unusable: flatpaks.unusable }
-    })
+    let only = apps::Here::flatpaks(list);
+    let (installed, packages) = match listed() {
+        Ok((installed, packages)) => (installed, Some(packages)),
+        Err(_) => (only.apps(&HashSet::new()).unwrap_or_default(), None),
+    };
+    apps::Present { installed, packages, flatpaks: flatpaks.is_some().then(|| only.flatpak_ids()) }
+}
+
+/// What a setup asks for outside the settings files, and what this computer has of it: what an import reads.
+pub struct Asked {
+    /// Of the chosen parts, the values this computer knows.
+    pub wanted: steps::Wanted,
+    pub apps: apps::Here,
+    pub system: steps::System,
+    /// The values of the setup this computer does not know.
+    pub unknown: Vec<LeftOut>,
+}
+
+pub fn asked(host: &dyn Host, file: &Setup, chosen: steps::Chosen) -> Result<Asked> {
+    let root = host.root();
+    let (mut wanted, mut unknown) = (steps::Wanted::default(), Vec::new());
+    let mut system = steps::System::default();
+    if chosen.system && !file.system.is_empty() {
+        (wanted.system, unknown) = steps::System::from_table(&file.system, root)?;
+        system = steps::System::read(root)?.0;
+    }
+    let mut here = apps::Here::flatpaks("");
+    if chosen.apps && !file.apps.is_empty() {
+        wanted.apps.clone_from(&file.apps);
+        let flatpaks = if file.apps.flatpak.is_empty() { None } else { host.flatpaks()? };
+        here = apps::Here::read(root, &flatpaks.unwrap_or_default())?;
+    }
+    Ok(Asked { wanted, apps: here, system, unknown })
+}
+
+impl Asked {
+    /// The steps that bring this computer to the setup.
+    pub fn steps(&self, chosen: steps::Chosen) -> steps::Steps {
+        let here = steps::Computer { apps: &self.apps, system: self.system.clone() };
+        steps::plan(&self.wanted, &here, chosen)
+    }
+}
+
+/// A setup that lists more apps of one kind could not be read.
+pub fn check_app_count(apps: &apps::Apps) -> Result<()> {
+    if apps.lists().iter().any(|(_, names)| names.len() > apps::MAX_NAMES) {
+        let message = format!("A setup cannot list more than {} apps of one kind.", apps::MAX_NAMES);
+        return Err(Fail::new("too-many-apps", message, "Export without the apps part.").into());
+    }
+    Ok(())
 }
 
 /// Adds what an export of `parts` holds beside settings and files: the list of apps, the language and the time zone.
-pub fn outside(host: &dyn Host, parts: &BTreeSet<Part>, inputs: &mut Inputs) -> Result<()> {
+/// Returns what is installed here when `parts` asks for the apps.
+pub fn outside(host: &dyn Host, parts: &BTreeSet<Part>, inputs: &mut Inputs) -> Result<Option<apps::Present>> {
     if parts.contains(&Part::System) {
-        let (system, refused) = steps::System::read(host.root())?;
+        let (system, refused) = steps::System::listed(host.root());
         inputs.system = system.to_table();
         inputs.left_out.extend(refused);
     }
-    if parts.contains(&Part::Apps) {
-        let apps::Installed { apps, unusable: unusable_names } = installed(host, &mut inputs.left_out);
-        if apps.lists().iter().any(|(_, names)| names.len() > apps::MAX_NAMES) {
-            let message = format!("More than {} apps of one kind are installed.", apps::MAX_NAMES);
-            return Err(Fail::new("too-many-apps", message, "Export without the apps part.").into());
-        }
-        let unusable = |path| LeftOut { owner: "apps".into(), path, reason: Reason::Unusable };
-        inputs.left_out.extend(unusable_names.into_iter().map(unusable));
-        inputs.apps = apps;
+    if !parts.contains(&Part::Apps) {
+        return Ok(None);
     }
-    Ok(())
+    let present = installed(host);
+    let mut left = |path: &str, reason| {
+        inputs.left_out.push(LeftOut { owner: "apps".into(), path: path.into(), reason });
+    };
+    if present.flatpaks.is_none() {
+        left("flatpak", Reason::Unreadable);
+    }
+    if present.packages.is_none() {
+        for list in ["repo", "tools", "aur"] {
+            left(list, Reason::Unreadable);
+        }
+    }
+    for name in &present.installed.unusable {
+        left(name, Reason::Unusable);
+    }
+    check_app_count(&present.installed.apps)?;
+    inputs.apps.clone_from(&present.installed.apps);
+    Ok(Some(present))
 }
 
 /// Everything read from this desktop; `parts` picks which data files are opened. `target` is the setup being

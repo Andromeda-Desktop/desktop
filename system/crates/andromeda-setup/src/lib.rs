@@ -18,6 +18,7 @@ pub mod steps;
 pub mod switch;
 
 use serde::{Deserialize, Serialize};
+use std::io;
 
 pub const FORMAT: i64 = 1;
 /// The name of a setup that was not given one.
@@ -199,6 +200,22 @@ impl Fail {
 
     pub fn not_found(message: impl Into<String>) -> Fail {
         Fail { code: "not-found", message: message.into(), hint: "Check the path.", exit: 5 }
+    }
+
+    /// What a caller is told of `error`: its own refusal, a full disk, or that something failed.
+    pub fn of(error: anyhow::Error) -> Fail {
+        let full = |cause: &(dyn std::error::Error + 'static)| {
+            cause
+                .downcast_ref::<io::Error>()
+                .is_some_and(|e| matches!(e.kind(), io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded))
+        };
+        match error.downcast::<Fail>() {
+            Ok(fail) => fail,
+            Err(error) if error.chain().any(full) => {
+                Fail::new("no-space", "There is not enough free space.", "Free some space and try again.")
+            }
+            Err(error) => Fail::new("failed", format!("{error:#}"), ""),
+        }
     }
 }
 

@@ -1,7 +1,8 @@
 //! andromeda-setup: export a whole desktop setup to one file or folder, show, compare and check one, and apply one so
 //! that it can be undone.
 
-use andromeda_setup::compare::{Comparison, Count, compare, count, members};
+use andromeda_setup::apps::Apps;
+use andromeda_setup::compare::{Comparison, Count, beyond, compare, count, members};
 use andromeda_setup::disk::Disk;
 use andromeda_setup::file::{self, EXTENSION};
 use andromeda_setup::filter::{self, Options, build};
@@ -484,11 +485,18 @@ fn difference_lines(comparison: &Comparison) -> Vec<String> {
     let mut lines: Vec<String> = comparison
         .differences()
         .map(|(part, d)| {
+            if part == Part::Apps {
+                return format!("{}: {} is not installed here", part.title(), d.path);
+            }
             format!("{}: {} {}: file {}, here {}", part.title(), d.owner, d.path, side(&d.file), side(&d.here))
         })
         .collect();
     if lines.is_empty() {
         lines.push("This desktop matches the setup.".to_owned());
+    }
+    for (list, names) in comparison.extra.iter().flat_map(Apps::lists).filter(|(_, names)| !names.is_empty()) {
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        lines.push(format!("Installed here, not in the setup ({list}): {}", names.join(" ")));
     }
     if comparison.defaults > 0 {
         lines.push(format!("Differences from changed defaults: {}", comparison.defaults));
@@ -523,7 +531,8 @@ fn diff(path: &std::path::Path, check: bool) -> Result<Reply> {
         here.own.clone_from(&setup.head.own);
     }
     let (here, _) = build(&scopes, &here, &options, &mut pictures);
-    let comparison = compare(&scopes, &setup, &here);
+    let mut comparison = compare(&scopes, &setup, &here);
+    beyond(&System, &setup, !check, &mut comparison)?;
     let mut data = serde_json::to_value(&comparison)?;
     data["edited"] = json!(setup.edited);
     let mut text = difference_lines(&comparison);
@@ -533,7 +542,7 @@ fn diff(path: &std::path::Path, check: bool) -> Result<Reply> {
     if check && count > 0 {
         let named: Vec<String> =
             comparison.differences().take(20).map(|(_, d)| format!("{} {}", d.owner, d.path)).collect();
-        let message = format!("Settings that differ from the setup: {count} ({})", named.join(", "));
+        let message = format!("Differences from the setup: {count} ({})", named.join(", "));
         reply.fail = Some(Fail::new("drift", message, "andromeda-setup diff shows both values."));
     }
     Ok(reply)
@@ -577,6 +586,9 @@ fn report_lines(report: &Report, dry_run: bool) -> Vec<String> {
     if !report.stays.is_empty() {
         let names: Vec<&str> = report.stays.iter().map(String::as_str).collect();
         lines.push(format!("Apps that stay installed: {}", names.join(" ")));
+    }
+    if report.skipped > 0 {
+        lines.push(format!("Steps that no longer run: {}", report.skipped));
     }
     lines.extend(edited_lines(&report.edited));
     lines
@@ -763,10 +775,7 @@ fn print(json: bool, outcome: Result<Reply>) -> ExitCode {
     let mut stdout = io::stdout().lock();
     let (data, text, fail) = match outcome {
         Ok(reply) => (reply.data, reply.text, reply.fail),
-        Err(error) => {
-            let fail = error.downcast::<Fail>().unwrap_or_else(|e| Fail::new("failed", format!("{e:#}"), ""));
-            (Json::Null, Vec::new(), Some(fail))
-        }
+        Err(error) => (Json::Null, Vec::new(), Some(Fail::of(error))),
     };
     let code = fail.as_ref().map_or(0, |fail| fail.exit);
     let written = if json {

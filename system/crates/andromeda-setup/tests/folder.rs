@@ -5,18 +5,21 @@
 mod common;
 
 use andromeda_setup::disk::Disk;
-use andromeda_setup::file::Setup;
+use andromeda_setup::file::{self, Setup};
 use andromeda_setup::filter::build;
 use andromeda_setup::folder::Wrote;
 use andromeda_setup::gather::{self, Pictures};
 use andromeda_setup::plan::effective;
 use andromeda_setup::switch::{Apply, Parts};
 use andromeda_setup::{Fail, Part};
-use common::desktop::Desktop;
+use common::desktop::{Desktop, two_setups};
 use rustix::fs::inotify;
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::io;
 use std::mem::MaybeUninit;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 fn set(desktop: &Desktop, folder: &Path, parts: &[Part]) -> bool {
     let parts = parts.iter().copied().collect();
@@ -59,6 +62,59 @@ fn held(desktop: &Desktop, folder: &Path, parts: &[Part]) -> BTreeMap<String, St
         }
     }
     out
+}
+
+/// Refuses each disk operation of `run` once, with a full disk and with a full quota.
+fn fill_the_disk(desktop: &Desktop, what: &str, run: impl Fn(&Disk) -> anyhow::Result<()>) {
+    let start = desktop.dump();
+    let count = Rc::new(Cell::new(0));
+    let seen = Rc::clone(&count);
+    run(&Disk::with_hook(move |_, _| {
+        seen.set(seen.get() + 1);
+        Ok(())
+    }))
+    .unwrap();
+    let errors: [fn() -> io::Error; 2] = [|| io::ErrorKind::StorageFull.into(), || rustix::io::Errno::DQUOT.into()];
+    for error in errors {
+        let mut refused = 0;
+        for k in 0..count.get() {
+            desktop.restore_dump(&start);
+            let at = Cell::new(0);
+            let full = Disk::with_hook(move |_, _| {
+                at.set(at.get() + 1);
+                if at.get() == k + 1 { Err(error()) } else { Ok(()) }
+            });
+            // What is only cleared away afterwards may fail without failing the whole.
+            if let Err(failed) = run(&full) {
+                let fail = Fail::of(failed);
+                assert_eq!(fail.code, "no-space", "{what} at {k}: {}", fail.message);
+                refused += 1;
+            }
+        }
+        assert!(refused > 0, "{what}");
+    }
+    desktop.restore_dump(&start);
+}
+
+#[test]
+fn a_full_disk_says_no_space_in_every_write() {
+    let desktop = Desktop::used();
+    let (first, _) = two_setups(&desktop);
+    let folder = desktop.path("home/Setup");
+    fill_the_disk(&desktop, "apply", |disk| desktop.setups(disk).apply(&first, &Apply::default()).map(drop));
+    fill_the_disk(&desktop, "folder set", |disk| {
+        desktop.setups(disk).folder_set(&folder, Part::DEFAULT.into()).map(drop)
+    });
+    set(&desktop, &folder, &Part::DEFAULT);
+    desktop.write("home/.config/andromeda/terminal.toml", "[text]\nsize = 20\n");
+    fill_the_disk(&desktop, "folder write", |disk| desktop.setups(disk).folder_write(false).map(drop));
+    let setup = file::read_whole(file::open(&folder).unwrap(), &desktop.scopes).unwrap();
+    let export = desktop.path("home/export");
+    fill_the_disk(&desktop, "export", |disk| file::write_folder_on(disk, &setup, &export, true, &[]).map(drop));
+    // The single file is written without the double: a real full disk says the same.
+    let written = std::fs::write("/dev/full", "x").map_err(|e| anyhow::Error::from(e).context("cannot write"));
+    assert_eq!(Fail::of(written.unwrap_err()).code, "no-space");
+    assert_eq!(Fail::of(io::Error::from(io::ErrorKind::PermissionDenied).into()).code, "failed");
 }
 
 /// Parts the second computer of these tests does not keep.

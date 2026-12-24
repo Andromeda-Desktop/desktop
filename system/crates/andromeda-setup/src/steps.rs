@@ -381,19 +381,19 @@ pub fn transition(disk: &Disk, folder: &Path, id: Id, event: Event, boot: &str) 
     write(disk, folder, &steps)
 }
 
-/// Skips the steps of these kinds that wait or failed, for a setup that a newer one replaces.
-pub fn skip(disk: &Disk, folder: &Path, ids: &[Id], boot: &str) -> Result<()> {
+/// Skips the steps of these kinds that wait or failed, for a setup that a newer one replaces; returns how many.
+pub fn skip(disk: &Disk, folder: &Path, ids: &[Id], boot: &str) -> Result<usize> {
     let mut steps = read(disk, folder, boot)?;
-    let mut skipped = false;
+    let mut skipped = 0;
     let open = |step: &&mut Step| ids.contains(&step.id()) && TABLE.contains(&(step.state.phase(), Phase::Skipped));
     for step in steps.0.iter_mut().filter(open) {
         step.change(State::Skipped)?;
-        skipped = true;
+        skipped += 1;
     }
-    if skipped {
+    if skipped > 0 {
         write(disk, folder, &steps)?;
     }
-    Ok(())
+    Ok(skipped)
 }
 
 /// The steps of the setup in `folder` that are not over.

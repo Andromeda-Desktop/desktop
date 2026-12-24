@@ -1,8 +1,12 @@
 //! What differs between two setups, listed path by listed path, and what a setup holds per part.
 
-use crate::Part;
+use crate::apps::Apps;
 use crate::file::{Blob, Setup};
+use crate::host::Host;
 use crate::scopes::{Scopes, Seg, show_path};
+use crate::steps::{Chosen, What};
+use crate::{Part, apps, gather};
+use anyhow::Result;
 use serde::Serialize;
 use serde_json::Value as Json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,6 +25,9 @@ pub struct Comparison {
     pub parts: BTreeMap<Part, Vec<Difference>>,
     /// Paths that differ only because a shipped default changed.
     pub defaults: usize,
+    /// For information: the apps that are here and not in the file, which no import changes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extra: Option<Apps>,
 }
 
 impl Comparison {
@@ -107,6 +114,45 @@ pub fn json(value: &Value) -> Json {
     }
 }
 
+/// Adds what an import of `file` would change outside the settings files: the language and time zone it sets and
+/// the apps it lists that are not here. With `extra` also the apps that are here and not in the file.
+pub fn beyond(host: &dyn Host, file: &Setup, extra: bool, comparison: &mut Comparison) -> Result<()> {
+    let parts = &file.head.parts;
+    let chosen = Chosen { apps: parts.contains(&Part::Apps), system: parts.contains(&Part::System) };
+    let asked = gather::asked(host, file, chosen)?;
+    if let Some(list) = comparison.parts.get_mut(&Part::System) {
+        for step in asked.steps(Chosen { apps: false, ..chosen }).all() {
+            let (old, new) = match step.what() {
+                What::Language { old, new } | What::Timezone { old, new } => (old, new),
+                What::Packages { .. } | What::Flatpak { .. } | What::ByHand { .. } => continue,
+            };
+            let (owner, path) = ("system".to_owned(), step.id().name().to_owned());
+            let (file, here) = (Some(Json::from(new.clone())), old.clone().map(Json::from));
+            list.push(Difference { owner, path, file, here });
+        }
+    }
+    if let Some(list) = comparison.parts.get_mut(&Part::Apps) {
+        let missing = apps::missing(&asked.wanted.apps, &asked.apps);
+        for (kind, names) in missing.lists() {
+            list.extend(names.iter().map(|name| Difference {
+                owner: "apps".to_owned(),
+                path: name.clone(),
+                file: Some(Json::from(kind)),
+                here: None,
+            }));
+        }
+        if extra {
+            let mut here = gather::installed(host).installed.apps;
+            let named = file.apps.names();
+            for names in [&mut here.repo, &mut here.tools, &mut here.aur, &mut here.flatpak] {
+                names.retain(|name| !named.contains(name.as_str()));
+            }
+            comparison.extra = Some(here);
+        }
+    }
+    Ok(())
+}
+
 type Leaves<'a> = BTreeMap<Vec<Seg>, (Part, &'a Value)>;
 
 fn leaves<'a>(scopes: &Scopes, owner: &str, trees: &'a crate::file::Trees) -> Leaves<'a> {
@@ -116,7 +162,8 @@ fn leaves<'a>(scopes: &Scopes, owner: &str, trees: &'a crate::file::Trees) -> Le
 /// `file` against `here`, in the parts the file was made with. A side's value is its chosen one, else its effective one.
 pub fn compare(scopes: &Scopes, file: &Setup, here: &Setup) -> Comparison {
     let parts = &file.head.parts;
-    let mut result = Comparison { parts: parts.iter().map(|&part| (part, Vec::new())).collect(), defaults: 0 };
+    let parts = parts.iter().map(|&part| (part, Vec::new())).collect();
+    let mut result = Comparison { parts, defaults: 0, extra: None };
     let sides = [&file.trees, &file.lock, &here.trees, &here.lock];
     let owners: BTreeSet<&String> = sides.iter().flat_map(|trees| trees.keys()).collect();
     for owner in owners {

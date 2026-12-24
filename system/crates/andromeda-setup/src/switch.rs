@@ -16,7 +16,7 @@ use crate::plan::{
 };
 use crate::scopes::{Scopes, Seg, show_path};
 use crate::state::{self, State};
-use crate::steps::{self, Chosen, Computer, Event, Id, Steps, Wanted, What};
+use crate::steps::{self, Chosen, Event, Id, Steps, What};
 use crate::{Fail, LeftOut, Part, Reason, apps, own};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -169,6 +169,14 @@ pub struct Report {
     /// After a restore: the apps that steps installed since, which stay.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub stays: BTreeSet<String>,
+    /// After a restore that changes nothing: the waiting and failed steps it skipped.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub skipped: usize,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 pub type AppList = BTreeMap<&'static str, Vec<Named>>;
@@ -1105,22 +1113,10 @@ impl<'a> Setups<'a> {
     /// does not know, and with the apps part every app of the file.
     fn outside(&self, file: &Setup, parts: &BTreeSet<Part>) -> Result<(Steps, Vec<LeftOut>, Option<AppList>)> {
         let chosen = Chosen { apps: parts.contains(&Part::Apps), system: parts.contains(&Part::System) };
-        let root = self.host.root();
-        let (mut wanted, mut unknown) = (Wanted::default(), Vec::new());
-        let mut system = steps::System::default();
-        if chosen.system && !file.system.is_empty() {
-            (wanted.system, unknown) = steps::System::from_table(&file.system, root)?;
-            system = steps::System::read(root)?.0;
-        }
-        let mut here = apps::Here::flatpaks("");
-        if chosen.apps && !file.apps.is_empty() {
-            wanted.apps.clone_from(&file.apps);
-            let flatpaks = if file.apps.flatpak.is_empty() { None } else { self.host.flatpaks()? };
-            here = apps::Here::read(root, &flatpaks.unwrap_or_default())?;
-        }
+        let asked = gather::asked(self.host, file, chosen)?;
         let list = chosen.apps.then(|| {
-            let missing = apps::missing(&wanted.apps, &here);
-            let lists = wanted.apps.lists().into_iter().zip(missing.lists());
+            let missing = apps::missing(&asked.wanted.apps, &asked.apps);
+            let lists = asked.wanted.apps.lists().into_iter().zip(missing.lists());
             lists
                 .map(|((key, names), (_, absent))| {
                     let named = |name: &String| Named { name: name.clone(), missing: absent.contains(name) };
@@ -1128,8 +1124,7 @@ impl<'a> Setups<'a> {
                 })
                 .collect()
         });
-        let steps = steps::plan(&wanted, &Computer { apps: &here, system }, chosen);
-        Ok((steps, unknown, list))
+        Ok((asked.steps(chosen), asked.unknown, list))
     }
 
     /// Applies the setup at `path`.
@@ -1279,8 +1274,25 @@ impl<'a> Setups<'a> {
             })
         })?;
         report.stays = steps::stays(&later);
+        // Nothing else goes back, so what would still bring the computer to those setups is dropped here.
+        if report.number.is_none() {
+            report.skipped = self.skip_from(number)?;
+        }
         self.tidy();
         Ok(report)
+    }
+
+    /// Skips the waiting and failed steps of setup `number` and every newer one that is in use or was; returns how
+    /// many.
+    fn skip_from(&self, number: u64) -> Result<usize> {
+        let boot = self.host.boot_id()?;
+        let mut skipped = 0;
+        for newer in self.numbers()?.into_iter().filter(|&newer| newer >= number) {
+            if matches!(self.state(newer)?, Some(State::Kept | State::Switched)) {
+                skipped += steps::skip(self.disk, &self.folder(newer), &Id::ALL, &boot)?;
+            }
+        }
+        Ok(skipped)
     }
 
     fn step_list(&self, number: u64, pending: bool) -> Result<StepList> {
