@@ -4407,9 +4407,14 @@ void FileBrowser::syncGallery() {
   m_galleryCurrent = current;
   kLog.debug("gallery {} of {}", items.empty() ? 0 : current + 1, items.size());
   m_ui->gallery->setItems(std::move(items), current, std::move(info));
+  // The keys, menus and details pane act on the selection: it holds the photo in view.
+  if (!m_galleryItems.empty() &&
+      std::ranges::none_of(selectedPaths(), [this](const fs::path& p) { return p == m_galleryItems[m_galleryCurrent]; })) {
+    galleryStep(0);
+  }
 }
 
-// The Gallery shows the cursor photo, which need not be selected: its actions act on the selection, so select it.
+// A click may have cleared the selection while the photo stays in view: the actions select it again.
 void FileBrowser::galleryAction(std::string_view action, float sceneX, float sceneY) {
   if (!m_host.galleryAction || m_galleryItems.empty()) {
     return;
