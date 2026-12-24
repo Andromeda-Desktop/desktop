@@ -1741,7 +1741,8 @@
           "test": "Test Panel",
           "tray-drawer": "Tray Drawer",
           "wallpaper": "Wallpaper",
-          "display-mode": "Display mode"
+          "display-mode": "Display mode",
+          "live": "Everything live"
         },
         "title": "Panels"
       },

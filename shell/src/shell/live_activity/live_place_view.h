@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/controls/focus_ring.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -32,6 +34,7 @@ struct LivePlaceFace {
   std::optional<float> progress; // 0..1
   std::string actionGlyph;       // empty: no button
   bool actionDestructive = false;
+  std::string secondGlyph;       // a second button before it; only a row of the card has room for one
   std::size_t more = 0; // running things that wait for a place
   bool opens = false;   // a press on the face opens something
   std::string tooltip;
@@ -46,6 +49,7 @@ public:
   struct Callbacks {
     std::function<void()> open;
     std::function<void()> action;
+    std::function<void()> second;
     std::function<void(bool)> hover; // the pointer entered or left the place
     std::function<void()> redraw;
   };
@@ -62,6 +66,10 @@ public:
   // Shows `face`; none empties the place. Returns whether anything changed.
   bool show(std::optional<LivePlaceFace> face);
   void layout(Renderer& renderer, float x, float width, float height);
+  // In a card the keyboard reaches the row and its buttons.
+  void takeKeys();
+  [[nodiscard]] InputArea* focusArea() const noexcept { return m_root; }
+  [[nodiscard]] bool hasFocus() const noexcept; // the row or one of its buttons
   [[nodiscard]] bool hovered() const noexcept { return m_hovered; }
   [[nodiscard]] const std::optional<LivePlaceFace>& face() const noexcept { return m_face; }
 
@@ -77,9 +85,12 @@ private:
     Label* subtitle = nullptr;
     Label* more = nullptr;
     Button* action = nullptr;
+    Button* second = nullptr;
     float opacity = 0.0F;
   };
 
+  void syncRing();
+  [[nodiscard]] float radius() const noexcept;
   void build(Side& side);
   void fill(Side& side, const LivePlaceFace& face);
   void fade(Side& side, float to);
@@ -102,5 +113,7 @@ private:
   bool m_shownOnce = false;
   bool m_hovered = false;
   bool m_overAction = false;
+  bool m_keys = false;
+  FocusRing m_ring;
   bool m_overFace = false;
 };

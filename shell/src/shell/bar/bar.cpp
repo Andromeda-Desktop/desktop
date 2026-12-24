@@ -19,6 +19,7 @@
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/bar/widgets/launcher_widget.h"
+#include "shell/bar/widgets/clock_widget.h"
 #include "shell/bar/widgets/live_pill_widget.h"
 #include "shell/bar/widgets/live_places_widget.h"
 #include "shell/bar/widgets/plugin_widget.h"
@@ -1150,6 +1151,10 @@ void Bar::fillIslandSource(PanelOpenRequest& request, std::string_view panelId) 
     fillLauncherSource(request);
     return;
   }
+  if (panelId == "live") {
+    fillLiveSource(request);
+    return;
+  }
   if (panelId != "control-center" && panelId != "calendar" && !endSheet) {
     return;
   }
@@ -1212,6 +1217,29 @@ void Bar::fillIslandSource(PanelOpenRequest& request, std::string_view panelId) 
     request.sourceSurface = instance->surface->wlSurface();
     request.sourceRect = r;
     return;
+  }
+}
+
+// A key opens the card where the live things are: at the clock between its two pills, or at the places of a full bar.
+void Bar::fillLiveSource(PanelOpenRequest& request) const {
+  for (const auto& instance : m_instances) {
+    if (instance->output != request.output || instance->surface == nullptr) {
+      continue;
+    }
+    const Widget* source = nullptr;
+    for (const auto* lane : {&instance->startWidgets, &instance->centerWidgets, &instance->endWidgets}) {
+      for (const auto& owned : *lane) {
+        const auto* places = dynamic_cast<const LivePlacesWidget*>(owned.get());
+        const bool center = lane == &instance->centerWidgets && dynamic_cast<const ClockWidget*>(owned.get()) != nullptr;
+        if (source == nullptr && ((places != nullptr && places->places() > 0) || center) && widgetSourceRect(*instance, *owned)) {
+          source = owned.get();
+        }
+      }
+    }
+    if (source != nullptr) {
+      fillWidgetSource(request, *instance, m_platform, *widgetSourceRect(*instance, *source), inCenterLane(*instance, *source));
+      return;
+    }
   }
 }
 

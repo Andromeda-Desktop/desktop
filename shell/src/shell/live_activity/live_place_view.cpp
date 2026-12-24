@@ -5,6 +5,7 @@
 #include "render/scene/input_area.h"
 #include "ui/builders.h"
 #include "ui/controls/countdown_ring.h"
+#include "core/input/keybind_matcher.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 
@@ -72,7 +73,7 @@ LivePlaceView::LivePlaceView(float contentScale, Callbacks callbacks, Form form)
   m_root->addChild(ui::box({
       .out = &m_wash,
       .fill = colorSpecFromRole(ColorRole::Fill2),
-      .radius = (m_form == Form::Pill ? Tokens::radiusR16 : Tokens::radiusR12) * m_scale,
+      .radius = radius(),
       .opacity = 0.0F,
       .visible = false,
       .configure = [](Box& box) { box.setHitTestVisible(false); },
@@ -130,31 +131,36 @@ void LivePlaceView::build(Side& side) {
   line(side.more, Style::fontSizeCaption, FontWeight::SemiBold, ColorRole::Label2);
   side.subtitle->setFontFeatures("tnum"); // a running clock keeps its width
   side.title->setFontFeatures(pill ? "tnum" : "");
-  root->addChild(ui::button({
-      .out = &side.action,
-      .glyph = "close",
-      .glyphSize = kButtonGlyph * m_scale,
-      .variant = ButtonVariant::Tonal,
-      .minHeight = buttonSize * m_scale,
-      .radius = buttonSize * 0.5F * m_scale,
-      .width = buttonSize * m_scale,
-      .height = buttonSize * m_scale,
-      .onClick =
-          [this] {
-            if (m_callbacks.action) {
-              m_callbacks.action();
-            }
-          },
-  }));
-  side.action->setTabStop(false);
-  side.action->setOnEnter([this] {
-    m_overAction = true;
-    setHovered(true);
-  });
-  side.action->setOnLeave([this] {
-    m_overAction = false;
-    setHovered(m_overFace);
-  });
+  const auto button = [&](Button*& out, std::function<void()> Callbacks::* press) {
+    root->addChild(ui::button({
+        .out = &out,
+        .glyph = "close",
+        .glyphSize = kButtonGlyph * m_scale,
+        .variant = ButtonVariant::Tonal,
+        .minHeight = buttonSize * m_scale,
+        .radius = buttonSize * 0.5F * m_scale,
+        .width = buttonSize * m_scale,
+        .height = buttonSize * m_scale,
+        .onClick =
+            [this, press] {
+              if (m_callbacks.*press) {
+                (m_callbacks.*press)();
+              }
+            },
+    }));
+    out->setTabStop(false);
+    out->setOnEnter([this] {
+      m_overAction = true;
+      setHovered(true);
+    });
+    out->setOnLeave([this] {
+      m_overAction = false;
+      setHovered(m_overFace);
+    });
+  };
+  button(side.second, &Callbacks::second);
+  button(side.action, &Callbacks::action);
+  side.second->setVisible(false);
   side.root = m_root->addChild(std::move(root));
 }
 
@@ -172,7 +178,10 @@ bool LivePlaceView::show(std::optional<LivePlaceFace> face) {
   }
   if (crosses) {
     Side& old = m_sides[m_front];
-    old.action->setEnabled(false);
+    for (Button* button : {old.action, old.second}) {
+      button->setEnabled(false);
+      button->setTabStop(false);
+    }
     fade(old, 0.0F);
     m_front = 1 - m_front;
   }
@@ -212,7 +221,55 @@ void LivePlaceView::fill(Side& side, const LivePlaceFace& face) {
     side.action->setGlyph(face.actionGlyph);
     side.action->setVariant(face.actionDestructive ? ButtonVariant::Destructive : ButtonVariant::Tonal);
   }
-  side.action->setEnabled(true);
+  side.second->setVisible(!face.secondGlyph.empty());
+  if (!face.secondGlyph.empty()) {
+    side.second->setGlyph(face.secondGlyph);
+  }
+  for (Button* button : {side.action, side.second}) {
+    button->setEnabled(true);
+    button->setTabStop(m_keys);
+  }
+}
+
+void LivePlaceView::takeKeys() {
+  m_keys = true;
+  const auto ring = [this] {
+    syncRing();
+    if (m_callbacks.redraw) {
+      m_callbacks.redraw();
+    }
+  };
+  m_root->setFocusable(true);
+  m_root->setOnFocusGain(ring);
+  m_root->setOnFocusLoss(ring);
+  m_root->setOnFocusVisibleChange(ring);
+  // Enter opens the row; on a row that opens nothing it presses its button.
+  m_root->setOnKeyDown([this](const InputArea::KeyData& key) {
+    if (!key.pressed || !m_face.has_value() || !KeybindMatcher::matches(KeybindAction::Validate, key.sym, key.modifiers)) {
+      return;
+    }
+    if (const auto& press = m_face->opens ? m_callbacks.open : m_callbacks.action; press) {
+      press();
+    }
+  });
+}
+
+// Inside the row: the card clips what stands out of it.
+void LivePlaceView::syncRing() {
+  const float in = Style::focusRingGap + Style::focusRingWidth;
+  const FocusRing::Shape shape{
+      .x = in, .y = in, .width = m_root->width() - in - in, .height = m_root->height() - in - in, .radius = radius() - in
+  };
+  m_ring.sync(*m_root, FocusRing::wanted(m_root), shape);
+}
+
+float LivePlaceView::radius() const noexcept {
+  return (m_form == Form::Pill ? Tokens::radiusR16 : Tokens::radiusR12) * m_scale;
+}
+
+bool LivePlaceView::hasFocus() const noexcept {
+  const Side& front = m_sides[m_front];
+  return m_root->focused() || front.action->inputArea()->focused() || front.second->inputArea()->focused();
 }
 
 void LivePlaceView::fade(Side& side, float to) {
@@ -280,6 +337,9 @@ void LivePlaceView::layout(Renderer& renderer, float x, float width, float heigh
     m_plate->setSize(width, height);
     m_plate->setVisible(m_face.has_value());
   }
+  if (m_keys) {
+    syncRing();
+  }
   for (Side& side : m_sides) {
     side.root->setPosition(0.0F, 0.0F);
     side.root->setSize(width, height);
@@ -314,6 +374,13 @@ void LivePlaceView::layoutSide(Renderer& renderer, Side& side, float width) {
     side.action->layout(renderer);
     side.action->setPosition(width - button - kButtonInset * m_scale, std::round((height - button) * 0.5F));
     textEnd = side.action->x() - kTextGap * m_scale;
+  }
+  if (side.second->visible()) {
+    const float button = kButton * m_scale;
+    side.second->setSize(button, button);
+    side.second->layout(renderer);
+    side.second->setPosition(textEnd - button, std::round((height - button) * 0.5F));
+    textEnd = side.second->x() - kTextGap * m_scale;
   }
   float subtitleEnd = textEnd;
   if (side.more->visible()) {

@@ -80,6 +80,20 @@ std::optional<LiveFaces::Shown> LiveFaces::take(std::optional<LivePlaceFace> fac
   return Shown{.face = *std::move(face), .open = std::move(open), .act = std::move(act), .pressing = pressing};
 }
 
+LiveFaces::Shown LiveFaces::twoLines(Shown shown) {
+  LivePlaceFace& face = shown.face;
+  if (!face.subtitle.empty() && !face.actionGlyph.empty()) {
+    face.detail.clear(); // beside a button the name and its value take a line each
+  } else {
+    if (!face.subtitle.empty()) {
+      face.title += " " + face.subtitle;
+    }
+    face.subtitle = std::exchange(face.detail, {});
+  }
+  face.hoverTitle.clear();
+  return shown;
+}
+
 std::optional<LiveFaces::Shown> LiveFaces::left() { return take(leftFace()); }
 
 std::optional<LiveFaces::Shown> LiveFaces::ahead() { return take(aheadFace()); }

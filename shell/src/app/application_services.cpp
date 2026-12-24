@@ -443,6 +443,7 @@ void Application::syncLiveActivity() {
     first = items.front();
   }
   m_liveActivities.set(std::move(items));
+  m_panelManager.refreshPanel("live");
   m_liveActivity.setActivity(std::move(first));
   m_bar.refresh();
 }

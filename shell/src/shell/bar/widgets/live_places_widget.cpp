@@ -204,6 +204,14 @@ void LivePlacesWidget::sync() {
     }
     if (face.has_value() && countPlace == i) {
       face->more = m_places.waiting().size();
+      face->opens = true;
+    }
+    if (const LiveActivity* item = itemAt(i); item != nullptr && face.has_value()) {
+      // "On call, 12:04" and "40% of 412" have no room beside the count, and "On call, 1:12:04" has none at all.
+      std::string value = runningPillFace(*item).subtitle;
+      if (!value.empty() && (face->more > 0 || (item->since.has_value() && value.size() > std::string_view("12:04").size()))) {
+        face->subtitle = std::move(value);
+      }
     }
     changed = m_views[i]->show(std::move(face)) || changed;
   }
@@ -223,27 +231,7 @@ LivePlaceFace LivePlacesWidget::liveFace(const LiveActivity& item) const {
   if (m_look == Look::Capsules) {
     return runningPillFace(item);
   }
-  LivePlaceFace face{
-      .key = item.key,
-      .glyph = item.glyph,
-      .title = item.placeTitle.empty() ? item.title : item.placeTitle,
-      .subtitle = item.placeSubtitle.empty() ? item.subtitle : item.placeSubtitle,
-      .progress = item.progress,
-      .actionGlyph = item.action ? item.actionGlyph : std::string(),
-      .actionDestructive = item.actionDestructive,
-      .opens = static_cast<bool>(item.open),
-      .tooltip = item.subtitle.empty() ? item.title : item.title + "\n" + item.subtitle,
-  };
-  if (item.since.has_value()) {
-    const std::string elapsed = live_activity::elapsedText(*item.since);
-    if (item.compact == LiveActivity::Compact::Call) {
-      face.tone = LivePlaceFace::Tone::Good;
-      face.subtitle = i18n::tr("live-activity.on-call", "time", elapsed);
-    } else {
-      face.subtitle = elapsed;
-    }
-  }
-  return face;
+  return runningPlaceFace(item);
 }
 
 std::vector<LiveFaces::Shown> LivePlacesWidget::restFaces() {
@@ -271,26 +259,16 @@ std::vector<LiveFaces::Shown> LivePlacesWidget::restFaces() {
       .left = left.has_value(), .weather = weather.has_value(), .event = event.has_value(), .eventAtHand = atHand,
       .focusOn = focus.pressing,
   };
-  // Two lines: the first takes the name with its value, the second the detail.
-  const auto twoLines = [](LiveFaces::Shown shown) {
-    LivePlaceFace& face = shown.face;
-    if (!face.subtitle.empty()) {
-      face.title += " " + face.subtitle;
-    }
-    face.subtitle = std::exchange(face.detail, {});
-    face.hoverTitle.clear();
-    return shown;
-  };
   for (const live_rest::Rest rest : live_rest::plan(m_views.size(), have)) {
     switch (rest) {
-    case live_rest::Rest::Left: out.push_back(twoLines(*std::move(left))); break;
+    case live_rest::Rest::Left: out.push_back(LiveFaces::twoLines(*std::move(left))); break;
     case live_rest::Rest::Weather:
       out.push_back({.face = *std::move(weather), .open = [this] { requestPanelToggle("control-center", "weather"); }, .act = {}});
       break;
     case live_rest::Rest::Event:
       out.push_back({.face = *std::move(event), .open = [this] { requestPanelToggle("calendar"); }, .act = {}});
       break;
-    case live_rest::Rest::Focus: out.push_back(twoLines(std::move(focus))); break;
+    case live_rest::Rest::Focus: out.push_back(LiveFaces::twoLines(std::move(focus))); break;
     }
   }
   return out;
@@ -364,7 +342,9 @@ std::optional<LivePlaceFace> LivePlacesWidget::eventFace() const {
 
 void LivePlacesWidget::open(std::size_t place) {
   if (const LiveActivity* item = itemAt(place); item != nullptr) {
-    if (item->open) {
+    if (m_places.countPlace() == place) {
+      requestPanelToggle("live"); // the place that says "+1": all of them
+    } else if (item->open) {
       item->open(m_output);
     }
     return;

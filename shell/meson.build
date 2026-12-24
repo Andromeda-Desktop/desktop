@@ -671,6 +671,7 @@ _noctalia_source_paths = [
   'src/shell/live_activity/live_activity_island.cpp',
   'src/shell/live_activity/left_behind.cpp',
   'src/shell/live_activity/live_place_view.cpp',
+  'src/shell/live_activity/live_panel.cpp',
   'src/shell/hot_corners/hot_corners.cpp',
   'src/shell/panel/panel_click_shield.cpp',
   'src/shell/panel/panel_manager.cpp',
