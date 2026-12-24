@@ -11,7 +11,10 @@
 #include <vector>
 
 class Input;
+class SoftwareUpdateService;
 class StoreSidebar;
+class SystemBus;
+class SystemBusPollSource;
 
 // The app store: one window over the store's service.
 class StoreWindow final : public DeskApp {
@@ -38,6 +41,10 @@ private:
   void rebuild();
   void launch(const std::string& id);
   void askRemove(const StoreApp& app);
+  void askGoBack(const StoreUpdated& app);
+  // The system's own updates, asked for when their page first shows.
+  [[nodiscard]] SoftwareUpdateService* systemUpdates();
+  void openUpdateSettings();
   void openLink(const std::string& address);
   void showNote(const std::string& title, const std::string& body);
   [[nodiscard]] std::unique_ptr<Node> buildSearch();
@@ -46,6 +53,10 @@ private:
   [[nodiscard]] std::string section();
 
   std::unique_ptr<StoreData> m_data;
+  // In this order: the service goes before the bus it talks over.
+  std::unique_ptr<SystemBus> m_systemBus;
+  std::unique_ptr<SystemBusPollSource> m_systemSource;
+  std::unique_ptr<SoftwareUpdateService> m_systemUpdates;
   std::unique_ptr<StoreParts> m_parts;
   std::unique_ptr<StorePages> m_pages;
   // Behind and ahead of the page that shows; pages point into their own visit, so each stays where it is.

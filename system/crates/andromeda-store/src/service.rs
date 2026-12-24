@@ -21,7 +21,7 @@ use crate::catalogue::{self, App, Catalogue, valid_id};
 use crate::data;
 use crate::flatpak::{self, Installed};
 use crate::queue::{Cancel, Job, Kind, Queue, Row, State};
-use crate::{access, pictures, shelves};
+use crate::{access, pictures, shelves, updates};
 
 pub const PATH: &str = "/org/andromeda/Store1";
 /// Flathub publishes new versions all day; a catalogue this old is fetched again when something asks for the store.
@@ -108,6 +108,13 @@ fn describe(app: &App, icon: Option<PathBuf>) -> Dict {
     put(&mut dict, "source", flatpak::REMOTE);
     put(&mut dict, "icon", icon.map(|i| i.to_string_lossy().into_owned()).unwrap_or_default());
     dict
+}
+
+/// An installed app as the catalogue knows it. One that is not in it still has its id for a name.
+fn known(catalogue: &Catalogue, id: &str) -> Dict {
+    let icon = catalogue::icon(catalogue.dir(), id);
+    let own = || App { id: id.to_owned(), name: id.to_owned(), ..App::default() };
+    catalogue.get(id).map_or_else(|| describe(&own(), icon.clone()), |app| describe(app, icon.clone()))
 }
 
 impl Store {
@@ -216,6 +223,16 @@ impl Store {
         }
     }
 
+    /// Puts a job for an app that is here in line.
+    async fn change(&self, kind: Kind, id: &str, conn: &Connection) -> Result<u32, Error> {
+        if !valid_id(id) || !self.installed().await?.iter().any(|app| app.0 == id) {
+            return Err(Error::NotInstalled(format!("{id} is not installed")));
+        }
+        let number = self.enqueue(kind, id, "");
+        self.emit_jobs(conn).await;
+        Ok(number)
+    }
+
     fn enqueue(&self, kind: Kind, app: &str, reference: &str) -> u32 {
         self.used();
         let number = lock(&self.0.queue).add(kind, app, reference);
@@ -253,15 +270,27 @@ impl Store {
         let moved = Arc::new(AtomicBool::new(false));
         let work = {
             let (this, job, cancel, moved) = (self.clone(), job.clone(), cancel.clone(), moved.clone());
-            blocking(move || match job.kind {
-                Kind::Install => flatpak::install(&job.reference, &cancel, move |done, total| {
-                    if lock(&this.0.queue).progress(job.number, done, total) {
-                        moved.store(true, Ordering::Relaxed);
+            blocking(move || {
+                let progress = {
+                    let (this, number) = (this.clone(), job.number);
+                    move |done, total| {
+                        if lock(&this.0.queue).progress(number, done, total) {
+                            moved.store(true, Ordering::Relaxed);
+                        }
                     }
-                }),
-                Kind::Remove { data } => {
-                    flatpak::remove(&job.app, &cancel)?;
-                    if data { data::delete(&this.0.app_data, &job.app) } else { Ok(()) }
+                };
+                match job.kind {
+                    Kind::Install => flatpak::install(&job.reference, &cancel, progress),
+                    Kind::Update => updates::update(&job.app, &updates::Notes::file()?, &cancel, Box::new(progress)),
+                    Kind::Back => updates::go_back(&job.app, &updates::Notes::file()?, &cancel, Box::new(progress)),
+                    Kind::Shared => updates::update_shared(&cancel, progress),
+                    Kind::Remove { data } => {
+                        flatpak::remove(&job.app, &cancel)?;
+                        if let Err(e) = updates::forget(&job.app) {
+                            log::warn!("{}: {e:#}", job.app);
+                        }
+                        if data { data::delete(&this.0.app_data, &job.app) } else { Ok(()) }
+                    }
                 }
             })
         };
@@ -472,12 +501,81 @@ impl Store {
 
     /// Puts a removal in line. `delete_data`: also the app's own files (~/.var/app/<id>), for good.
     async fn remove(&self, id: &str, delete_data: bool, #[zbus(connection)] conn: &Connection) -> Result<u32, Error> {
-        if !valid_id(id) || !self.installed().await?.iter().any(|app| app.0 == id) {
-            return Err(Error::NotInstalled(format!("{id} is not installed")));
-        }
-        let number = self.enqueue(Kind::Remove { data: delete_data }, id, "");
+        self.change(Kind::Remove { data: delete_data }, id, conn).await
+    }
+
+    /// Asks the sources of the installed apps for newer versions: (the apps, how many parts that apps share are old,
+    /// bytes to download for those). An app has the keys of `Search`, with "version" the new one where the catalogue
+    /// knows it, and: here (the version installed), download, wants (permissions the version here does not have), open
+    /// (it runs), kept (the person said no to this version), news (what changed, paragraphs).
+    async fn updates(&self) -> Result<(Vec<Dict>, u32, u64), Error> {
+        let (catalogue, languages) = (self.catalogue(), self.0.languages.clone());
+        blocking(move || {
+            let found = updates::find(&updates::Notes::file()?, now())?;
+            let ids: Vec<&str> = found.apps.iter().map(|u| u.id.as_str()).collect();
+            let mut news = catalogue.news(&ids, &languages);
+            let mut apps: Vec<Dict> = Vec::new();
+            for update in found.apps {
+                let mut dict = known(&catalogue, &update.id);
+                put(&mut dict, "news", news.remove(&update.id).unwrap_or_default());
+                put(&mut dict, "here", update.version);
+                put(&mut dict, "download", update.download);
+                put(&mut dict, "wants", update.wants);
+                put(&mut dict, "open", update.open);
+                put(&mut dict, "kept", update.kept);
+                apps.push(dict);
+            }
+            Ok((apps, found.shared.0, found.shared.1))
+        })
+        .await
+        .map_err(|e| failed(&e))
+    }
+
+    /// The apps that got another version in the last 30 days, the latest first, also when another program updated them:
+    /// the keys of `Search`, with "version" the one here, and before (the version before), at (unix seconds), news.
+    async fn updated(&self) -> Result<Vec<Dict>, Error> {
+        let (catalogue, languages) = (self.catalogue(), self.0.languages.clone());
+        blocking(move || {
+            let past = updates::past(&updates::Notes::file()?, now())?;
+            let ids: Vec<&str> = past.iter().map(|p| p.id.as_str()).collect();
+            let mut news = catalogue.news(&ids, &languages);
+            let row = |past: updates::Past| {
+                let mut dict = known(&catalogue, &past.id);
+                put(&mut dict, "news", news.remove(&past.id).unwrap_or_default());
+                put(&mut dict, "version", past.version);
+                put(&mut dict, "before", past.before);
+                put(&mut dict, "at", past.at);
+                dict
+            };
+            Ok(past.into_iter().map(row).collect())
+        })
+        .await
+        .map_err(|e| failed(&e))
+    }
+
+    /// Puts an update in line. A version that was kept back comes too: asking for it is the yes.
+    async fn update(&self, id: &str, #[zbus(connection)] conn: &Connection) -> Result<u32, Error> {
+        self.change(Kind::Update, id, conn).await
+    }
+
+    /// Puts the update of what apps share in line; its job has no app id.
+    async fn update_shared(&self, #[zbus(connection)] conn: &Connection) -> u32 {
+        let number = self.enqueue(Kind::Shared, "", "");
         self.emit_jobs(conn).await;
-        Ok(number)
+        number
+    }
+
+    /// Puts the way back to the version before in line. The app then stays there until its source has a newer version
+    /// than the one it came from, also for other update tools.
+    async fn go_back(&self, id: &str, #[zbus(connection)] conn: &Connection) -> Result<u32, Error> {
+        self.change(Kind::Back, id, conn).await
+    }
+
+    /// Says no to the version `Updates` offers of an app, or takes the no back.
+    async fn keep(&self, id: &str, keep: bool) -> Result<(), Error> {
+        self.used();
+        let id = id.to_owned();
+        blocking(move || updates::keep(&id, &updates::Notes::file()?, keep)).await.map_err(|e| failed(&e))
     }
 
     /// Takes a waiting job out of the line or stops the running one. A job that ended stays as it is.

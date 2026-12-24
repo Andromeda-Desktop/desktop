@@ -36,6 +36,8 @@ public:
 
   // `show` runs now and at every refresh with the state of `id`.
   void watch(const std::string& id, std::function<void(const StoreData::State&)> show);
+  // The same for something that is not the state of one app.
+  void watch(std::function<void()> show);
 
   // Install, Open, or how far an install is; one width in every state. `primary`: the page's own, a capsule with the
   // size of the download once it is known.
@@ -81,5 +83,5 @@ private:
   Actions m_actions;
   Renderer* m_renderer = nullptr;
   float m_scale = 1.0F;
-  std::vector<std::pair<std::string, std::function<void(const StoreData::State&)>>> m_watches;
+  std::vector<std::function<void()>> m_watches;
 };

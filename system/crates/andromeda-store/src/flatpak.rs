@@ -216,6 +216,12 @@ pub fn overrides() -> Result<PathBuf> {
     Ok(dir.join("overrides"))
 }
 
+/// Where apps are installed: the user's own place first, then the system's.
+pub fn installations() -> Result<Vec<Installation>> {
+    let system = Installation::new_system(Cancellable::NONE).inspect_err(|e| log::warn!("system Flatpak apps: {e}"));
+    Ok([user()?].into_iter().chain(system.ok()).collect())
+}
+
 /// Fetches Flathub's current catalogue; only what changed is downloaded.
 pub fn refresh(cancel: &Cancellable) -> Result<()> {
     let installation = user()?;
@@ -238,9 +244,8 @@ pub type Installed = (String, String, String, String, String, u64);
 /// The apps on this computer, by name. An app installed twice is listed once: the user's copy is the one that starts.
 pub fn installed() -> Result<Vec<Installed>> {
     let mut apps: Vec<Installed> = Vec::new();
-    let system = Installation::new_system(Cancellable::NONE).inspect_err(|e| log::warn!("system Flatpak apps: {e}"));
-    for (scope, installation) in [("user", Some(user()?)), ("system", system.ok())] {
-        let Some(installation) = installation else { continue };
+    for installation in installations()? {
+        let scope = if installation.is_user() { "user" } else { "system" };
         for app in installation.list_installed_refs_by_kind(RefKind::App, Cancellable::NONE)? {
             let id = app.name().unwrap_or_default().to_string();
             if apps.iter().any(|a| a.0 == id) {
@@ -302,21 +307,37 @@ pub fn offer(reference: &str) -> Result<Offer> {
     })
 }
 
+/// One package that a transaction would bring.
 struct Step {
     reference: String,
     download: u64,
     installed: u64,
+    /// It is not here yet, in any version.
+    fresh: bool,
 }
 
-/// What an install of `reference` would fetch: Flatpak plans it, and stops before anything is fetched. `None` when the
-/// app is here.
+/// What an install of `reference` would fetch; `None` when the app is here.
 fn needed(installation: &Installation, reference: &str) -> Result<Option<Vec<Step>>> {
     let transaction = Transaction::for_installation(installation, Cancellable::NONE)?;
-    transaction.add_default_dependency_sources();
     match transaction.add_install(REMOTE, reference, &[]) {
         Err(e) if e.matches(libflatpak::Error::AlreadyInstalled) => return Ok(None),
         other => other?,
     }
+    plan(&transaction).map(Some)
+}
+
+/// Bytes that the update of an installed app downloads, with what its new version needs and is not here yet. Shared
+/// parts that are only old are not in it: they have an update of their own.
+pub fn update_size(installation: &Installation, reference: &str) -> Result<u64> {
+    let transaction = Transaction::for_installation(installation, Cancellable::NONE)?;
+    transaction.add_update(reference, &[], None)?;
+    let steps = plan(&transaction)?;
+    Ok(steps.iter().filter(|s| s.fresh || s.reference == reference).map(|s| s.download).sum())
+}
+
+/// Flatpak plans the transaction, and stops before anything is fetched.
+fn plan(transaction: &Transaction) -> Result<Vec<Step>> {
+    transaction.add_default_dependency_sources();
     let plan: Rc<Cell<Option<Vec<Step>>>> = Rc::default();
     transaction.connect_ready({
         let plan = plan.clone();
@@ -325,6 +346,7 @@ fn needed(installation: &Installation, reference: &str) -> Result<Option<Vec<Ste
                 download: download_size(&operation),
                 installed: if whole(&operation) { operation.installed_size() } else { 0 },
                 reference: operation.get_ref().unwrap_or_default().into(),
+                fresh: operation.operation_type() == TransactionOperationType::Install,
             });
             plan.set(Some(steps.collect()));
             false
@@ -332,9 +354,9 @@ fn needed(installation: &Installation, reference: &str) -> Result<Option<Vec<Ste
     });
     let answer = transaction.run(Cancellable::NONE);
     match (plan.take(), answer) {
-        (Some(steps), _) => Ok(Some(steps)),
+        (Some(steps), _) => Ok(steps),
         (None, Err(e)) => Err(e.into()),
-        (None, Ok(())) => bail!("Flatpak made no plan for {reference}"),
+        (None, Ok(())) => bail!("Flatpak made no plan"),
     }
 }
 
@@ -448,7 +470,7 @@ fn everyday(name: &str, own: &str) -> bool {
 }
 
 /// Bytes done and bytes in all.
-type Progress = dyn Fn(u64, u64);
+pub type Progress = dyn Fn(u64, u64);
 
 /// Installs `reference` from Flathub for this user, with the runtime it needs unless the system already has it.
 pub fn install(reference: &str, cancel: &Cancellable, progress: impl Fn(u64, u64) + 'static) -> Result<()> {
@@ -463,11 +485,32 @@ pub fn install(reference: &str, cancel: &Cancellable, progress: impl Fn(u64, u64
     run(&transaction, cancel, Box::new(progress)).map_err(|e| named(&installation, e, cancel))
 }
 
+/// Brings `references` to their newest version, or the one of them to `commit`, with what they need.
+pub fn update(
+    installation: &Installation,
+    references: &[String],
+    commit: Option<&str>,
+    cancel: &Cancellable,
+    progress: Box<Progress>,
+) -> Result<()> {
+    if installation.is_user() {
+        user_flathub(installation)?;
+    }
+    let transaction = Transaction::for_installation(installation, Some(cancel))?;
+    transaction.add_default_dependency_sources();
+    for reference in references {
+        transaction.add_update(reference, &[], commit)?;
+    }
+    run(&transaction, cancel, progress).map_err(|e| named(installation, e, cancel))
+}
+
+pub fn not_installed(id: &str) -> glib::Error {
+    glib::Error::new(libflatpak::Error::NotInstalled, &format!("{id} is not installed"))
+}
+
 /// Removes the app `id` from where it is installed, with the runtimes only it used.
 pub fn remove(id: &str, cancel: &Cancellable) -> Result<()> {
-    let mut installations = vec![user()?];
-    installations.extend(Installation::new_system(Some(cancel)).ok());
-    for installation in installations {
+    for installation in installations()? {
         let Ok(app) = installation.current_installed_app(id, Some(cancel)) else { continue };
         let reference = app.format_ref().context("the app has no name")?;
         let unused = |installation: &Installation| -> Vec<String> {
@@ -488,7 +531,7 @@ pub fn remove(id: &str, cancel: &Cancellable) -> Result<()> {
         }
         return Ok(());
     }
-    Err(libflatpak::glib::Error::new(libflatpak::Error::NotInstalled, &format!("{id} is not installed")).into())
+    Err(not_installed(id).into())
 }
 
 fn remove_all(installation: &Installation, references: &[String], cancel: &Cancellable) -> Result<()> {

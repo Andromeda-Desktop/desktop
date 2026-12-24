@@ -1,6 +1,7 @@
 //! Flathub's catalogue: the `AppStream` file Flatpak keeps on disk. Finding an app needs no network; only what the list
 //! and the search show stays in memory, the rest of one app is read from the file when its page opens.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -392,6 +393,29 @@ pub fn read_details(dir: &Path, id: &str, wanted: &[String]) -> Result<Details> 
         found.is_none()
     })?;
     found.with_context(|| format!("{id} is not in the catalogue"))
+}
+
+impl Catalogue {
+    /// What the newest version of each app changed, for the apps that say so. Blocking.
+    pub fn news(&self, ids: &[&str], wanted: &[String]) -> HashMap<String, Vec<String>> {
+        let mut news = HashMap::new();
+        if ids.is_empty() || self.dir().as_os_str().is_empty() {
+            return news;
+        }
+        let read = open(self.dir()).and_then(|xml| {
+            components(xml, |component, _| {
+                if let Some(app) = app(component, &[]).filter(|a| ids.contains(&a.id.as_str())) {
+                    let text = newest_release(component).map(|r| paragraphs(r, wanted)).unwrap_or_default();
+                    news.insert(app.id, text);
+                }
+                news.len() < ids.len()
+            })
+        });
+        if let Err(e) = read {
+            log::warn!("what is new: {e:#}");
+        }
+        news
+    }
 }
 
 /// The app's icon file, 128 px where there is one. Blocking.

@@ -78,10 +78,42 @@ public:
   void remove(const std::string& id);
   void cancel(const std::string& id);
 
+  // An update as the page lists it: one that is done stays in its place until the page is left.
+  struct Update {
+    StoreUpdate about;
+    bool done = false;
+  };
+  struct Updates {
+    // Nothing is known before the first answer.
+    bool loading = true;
+    // Why the last look failed; what is known from before stays.
+    std::string reason;
+    std::vector<Update> apps;
+    std::uint32_t sharedParts = 0;
+    std::uint64_t sharedBytes = 0;
+    bool sharedDone = false;
+    std::vector<StoreUpdated> lately;
+  };
+  [[nodiscard]] const Updates& updates() const noexcept { return m_updates; }
+  [[nodiscard]] const Update* update(const std::string& id) const;
+  // How many wait for the user.
+  [[nodiscard]] std::size_t updatesReady() const;
+  void askUpdates();
+  // Takes the ones that are done off the list.
+  void tidyUpdates();
+  // Where the last update of an app is, or the way back; "" for what apps share. Installed: it just ended well.
+  [[nodiscard]] State updateState(const std::string& id) const;
+  void startUpdate(const std::string& id);
+  void cancelUpdate(const std::string& id);
+  void goBack(const std::string& id);
+  void keep(const std::string& id, bool keep);
+
 private:
   void forget();
   void askInstalled();
   void setCatalogue(const StoreCatalogue& catalogue);
+  void setUpdates(StoreUpdates found);
+  [[nodiscard]] std::set<std::uint32_t> endedJobs() const;
 
   StoreBusService m_store;
   Callbacks m_callbacks;
@@ -107,4 +139,9 @@ private:
   // An install the service refused before it became a job.
   std::map<std::string, std::string> m_refusedInstalls;
   std::map<std::string, std::string> m_refusedRemovals;
+  Updates m_updates;
+  std::map<std::string, std::string> m_refusedUpdates;
+  // Jobs that ended before the last look at the updates: the list tells more about them.
+  std::set<std::uint32_t> m_settled;
+  std::uint32_t m_updatesLook = 0;
 };

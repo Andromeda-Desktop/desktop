@@ -64,6 +64,37 @@ struct StoreInstalled {
   std::uint64_t bytes = 0;
 };
 
+// An installed app with a newer version; `app.version` is the new one.
+struct StoreUpdate {
+  StoreApp app;
+  // The version on this computer.
+  std::string here;
+  std::uint64_t downloadBytes = 0;
+  // Permissions, in the words of StoreOffer, that the version here does not have.
+  std::vector<std::string> wants;
+  // It runs, so the new version comes with its next start.
+  bool open = false;
+  // The user said no to this version.
+  bool kept = false;
+  // What changed, in paragraphs.
+  std::vector<std::string> news;
+};
+
+struct StoreUpdates {
+  std::vector<StoreUpdate> apps;
+  // Runtimes and other parts that apps share: how many are old.
+  std::uint32_t sharedParts = 0;
+  std::uint64_t sharedBytes = 0;
+};
+
+// An app that got another version lately; `app.version` is the one here.
+struct StoreUpdated {
+  StoreApp app;
+  std::string before;
+  std::int64_t at = 0;
+  std::vector<std::string> news;
+};
+
 struct StoreCatalogue {
   // empty, loading, ready or failed (with the last good apps, when there were any).
   std::string state;
@@ -83,7 +114,7 @@ struct StoreOffer {
 
 struct StoreJob {
   std::uint32_t number = 0;
-  // install or remove.
+  // install, remove, update, back (to the version before) or shared (what apps share; `app` is empty).
   std::string kind;
   std::string app;
   // waiting, running, done, failed or cancelled.
@@ -159,6 +190,16 @@ public:
   // What the user took from an app, in the words of StoreOffer without ":ro".
   void refused(const std::string& id, std::function<void(std::vector<std::string>)> done);
   void refuse(const std::string& id, const std::string& permission, bool refuse, Failed failed);
+  // Asks the sources of every installed app; the reason of a failure comes without updates.
+  void updates(std::function<void(std::optional<StoreUpdates>, std::string reason)> done);
+  // The last 30 days, the latest first.
+  void updated(std::function<void(std::vector<StoreUpdated>)> done);
+  void update(const std::string& id, Failed failed);
+  void updateShared(Failed failed);
+  // To the version before the last update.
+  void goBack(const std::string& id, Failed failed);
+  // Says no to the version that updates() offers, or takes the no back.
+  void keep(const std::string& id, bool keep, std::function<void()> done);
   // Fetches Flathub's list again.
   void refresh();
   void setInstalledCallback(std::function<void()> callback) { m_onInstalled = std::move(callback); }
@@ -166,6 +207,8 @@ public:
 private:
   void loadJobs();
   void setJobs(std::vector<StoreJob> jobs);
+  // A method that puts a job for `id` in line.
+  void enqueue(const char* method, const std::string& id, Failed failed);
   // Calls `method`; `done` gets its answer, or the error and empty values. Nothing runs once this object is gone.
   template <typename... Out, typename Done, typename... In>
   void ask(const char* method, std::chrono::seconds timeout, Done done, const In&... args);

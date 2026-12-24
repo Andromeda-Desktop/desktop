@@ -11,10 +11,11 @@
 
 class Input;
 class Node;
+class SoftwareUpdateService;
 
 // Where the window is: one page of the store and what it is about.
 struct StoreRoute {
-  enum class Page : std::uint8_t { Home, New, Place, All, Compare, App, Search };
+  enum class Page : std::uint8_t { Home, New, Place, All, Compare, App, Search, Updates };
   Page page = Page::Home;
   // The place, the task, the app or the words that were typed.
   std::string about;
@@ -39,6 +40,9 @@ public:
     std::function<void()> rebuild;                       // the visit changed
     std::function<void(const std::string& address)> openLink;
     std::function<void(const StoreApp& app)> remove;     // asks first
+    std::function<void(const StoreUpdated& app)> goBack; // asks first
+    std::function<SoftwareUpdateService*()> system;      // the updates that are not apps; nullptr without a service
+    std::function<void()> openUpdateSettings;
   };
 
   StorePages(StoreParts& parts, Actions actions) : m_parts(parts), m_actions(std::move(actions)) {}
@@ -68,10 +72,33 @@ private:
   [[nodiscard]] std::unique_ptr<Flex> facts(const StorePage& page);
   [[nodiscard]] std::unique_ptr<Flex> fact(const std::string& glyph, ColorRole color, const std::string& text);
   [[nodiscard]] std::unique_ptr<Flex> pair(const std::string& name, const std::string& value);
+  void updates(Flex& page, float width);
+  // One thing that can be updated: what it is, what the new version brings, and at the end the buttons or how far it is.
+  struct UpdateRow {
+    std::unique_ptr<Node> art;
+    std::string name;
+    std::string text;
+    std::string size;
+    std::vector<std::unique_ptr<Node>> buttons;
+    std::function<StoreData::State()> state;
+    std::function<void()> again;
+    std::function<void()> cancel;
+    bool warns = false; // the text is something to decide about
+    bool done = false;
+    bool percent = false; // what runs counts in percent, not in bytes
+  };
+  [[nodiscard]] std::unique_ptr<Flex> updateRow(UpdateRow row);
+  [[nodiscard]] std::unique_ptr<Flex> appUpdate(const StoreUpdate& update, bool done);
+  [[nodiscard]] std::unique_ptr<Flex> systemUpdate();
+  [[nodiscard]] std::unique_ptr<Flex> lately(const StoreUpdated& app);
+  [[nodiscard]] std::unique_ptr<Node> smallButton(const std::string& text, std::function<void()> onClick, const char* glyph = nullptr);
+  [[nodiscard]] std::unique_ptr<Node> symbol(const std::string& glyph, ColorRole color = ColorRole::Label1);
   [[nodiscard]] std::unique_ptr<Node> line() const;
   [[nodiscard]] std::unique_ptr<Node> closed(const std::string& glyph, const std::string& title, const std::string& body,
                                              bool again);
 
   StoreParts& m_parts;
   Actions m_actions;
+  // The page of updates is too narrow for everything a row can say.
+  bool m_narrow = false;
 };

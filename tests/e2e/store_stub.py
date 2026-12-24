@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """org.andromeda.Store1 on the test's own bus, with a small catalogue and no Flathub. An install stops at 62 % until the
 file DIR/go appears, then puts the app's desktop file into DIR/applications. Calls that change something go to DIR/calls,
-one a line; with a file DIR/stays a removal fails. Icons and screenshots are drawn here unless a folder has them.
+one a line; with a file DIR/stays a removal fails. Icons and screenshots are drawn here unless a folder has them. With a
+file DIR/updates some installed apps have newer versions: one of them wants more, one fails, and two were updated lately.
 
 Usage: store_stub.py DIR [ICONS [SHOTS]]    ICONS: <app id>.png or .svg; SHOTS: <app id>.jpg
 """
@@ -91,6 +92,18 @@ TASKS = [
     ("play-a-quick-game", "play", ["net.supertuxkart.SuperTuxKart", "org.gnome.Mines", "org.gnome.Chess"]),
 ]
 COLOURS = ("4f46e5", "0f9d76", "d9480f", "c2255c", "1971c2", "5f3dc4", "2b8a3e", "e67700")
+# id: the version here, the new one, what changed, what it newly wants, whether it runs
+UPDATES = {
+    "org.blender.Blender": ("5.0", "5.1", "Renders hair twice as fast.", [], False),
+    "org.mozilla.firefox": ("147.0", "148.0", "Fixes 6 security problems.", [], True),
+    "org.inkscape.Inkscape": ("1.4", "1.5", "Shapes snap to each other.", ["files:host"], False),
+    "com.obsproject.Studio": ("32.0", "32.1", "Records two screens at once.", [], False),
+}
+FAILS = "com.obsproject.Studio"
+LATELY = {
+    "org.kde.krita": ("5.3", "5.2", "Brushes follow the tilt of the pen.", 1),
+    "org.libreoffice.LibreOffice": ("26.2", "25.8", "Opens Word files faster.", 4),
+}
 INSTEAD = {"photoshop": ("Photoshop", ["org.gimp.GIMP", "org.kde.krita", "org.darktable.Darktable"])}
 
 
@@ -137,6 +150,16 @@ class Store(dbus.service.Object):
     jobs = []
     here = ["org.kde.krita", "org.videolan.VLC"]
     refused = {}
+    updates = {}
+    lately = {}
+    kept = set()
+    parts = 0
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        if (folder / "updates").exists():
+            self.here = [*self.here, *(i for i in (*UPDATES, *LATELY) if i not in self.here)]
+            self.updates, self.lately, self.parts = dict(UPDATES), dict(LATELY), 3
 
     def note(self, line):
         with (folder / "calls").open("a") as calls:
@@ -147,7 +170,7 @@ class Store(dbus.service.Object):
 
     def rows(self):
         rows = [dbus.Struct((dbus.UInt32(n), kind, app, state, dbus.UInt64(done), dbus.UInt64(total),
-                             "denied" if state == "failed" else "", ""), signature="usssttss")
+                             "" if state != "failed" else "denied" if kind == "remove" else "network", ""), signature="usssttss")
                 for n, app, state, done, total, kind in self.jobs]
         return dbus.Array(rows, signature="(usssttss)", variant_level=1)
 
@@ -261,29 +284,92 @@ class Store(dbus.service.Object):
     @dbus.service.method(NAME, in_signature="s", out_signature="u")
     def Install(self, app):
         self.note(f"Install {app}")
-        total = APPS[app][4] * 1000 * 1000
-        job = [len(self.jobs) + 1, app, "running", 0, total, "install"]
+
+        def arrived():
+            (folder / "applications").mkdir(exist_ok=True)
+            (folder / "applications" / f"{app}.desktop").write_text(
+                f"[Desktop Entry]\nType=Application\nName={APPS[app][0]}\nExec=sh -c 'echo {app} >> {folder}/started'\n")
+            self.here.append(app)
+
+        return self.start("install", app, APPS[app][4] * 1000 * 1000, arrived)
+
+    def start(self, kind, app, total, arrived):
+        """One job at a time, as the real store: the next one waits until the last one ended."""
+        job = [len(self.jobs) + 1, app, "waiting", 0, total, kind]
         self.jobs.append(job)
         self.show()
 
         def step():
-            if job[2] != "running":
+            if job[2] == "waiting" and not any(j[2] == "running" for j in self.jobs):
+                job[2] = "running"
+            elif job[2] == "waiting":
+                return True
+            elif job[2] != "running":
                 return False
             stop = total if (folder / "go").exists() else total * 62 // 100
             job[3] = min(job[3] + total // 20, max(stop, job[3]))
-            if job[3] == total:
-                name = APPS[app][0]
-                (folder / "applications").mkdir(exist_ok=True)
-                (folder / "applications" / f"{app}.desktop").write_text(
-                    f"[Desktop Entry]\nType=Application\nName={name}\nExec=sh -c 'echo {app} >> {folder}/started'\n")
+            if kind == "update" and app == FAILS and job[3] > total // 3:
+                job[2] = "failed"
+            elif job[3] == total:
                 job[2] = "done"
-                self.here.append(app)
-                self.InstalledChanged()
+                arrived()
             self.show()
+            if job[2] != "running":
+                self.InstalledChanged()
             return True
 
         GLib.timeout_add(50, step)
         return dbus.UInt32(job[0])
+
+    @dbus.service.method(NAME, out_signature="aa{sv}ut")
+    def Updates(self):
+        rows = [described(app, version=new, here=old, download=dbus.UInt64(APPS[app][4] * 1000 * 1000),
+                          wants=dbus.Array(wants, signature="s"), open=dbus.Boolean(runs), kept=dbus.Boolean(app in self.kept),
+                          news=dbus.Array([news], signature="s"))
+                for app, (old, new, news, wants, runs) in self.updates.items()]
+        return dbus.Array(rows, signature="a{sv}"), dbus.UInt32(self.parts), dbus.UInt64(self.parts * 40_000_000)
+
+    @dbus.service.method(NAME, out_signature="aa{sv}")
+    def Updated(self):
+        rows = [described(app, version=new, before=old, at=dbus.Int64(int(time.time()) - days * DAY - 60),
+                          news=dbus.Array([news], signature="s")) for app, (new, old, news, days) in self.lately.items()]
+        return dbus.Array(rows, signature="a{sv}")
+
+    @dbus.service.method(NAME, in_signature="s", out_signature="u")
+    def Update(self, app):
+        self.note(f"Update {app}")
+
+        def arrived():
+            old, new, news, *_ = self.updates.pop(app)
+            self.lately = {app: (new, old, news, 0)} | self.lately
+            self.kept.discard(app)
+
+        return self.start("update", app, APPS[app][4] * 1000 * 1000, arrived)
+
+    @dbus.service.method(NAME, out_signature="u")
+    def UpdateShared(self):
+        self.note("UpdateShared")
+
+        def arrived():
+            self.parts = 0
+
+        return self.start("shared", "", 120_000_000, arrived)
+
+    @dbus.service.method(NAME, in_signature="s", out_signature="u")
+    def GoBack(self, app):
+        self.note(f"GoBack {app}")
+
+        def arrived():
+            new, old, news, _ = self.lately.pop(app)
+            self.updates[app] = (old, new, news, [], False)
+            self.kept.add(app)
+
+        return self.start("back", app, APPS[app][4] * 1000 * 1000, arrived)
+
+    @dbus.service.method(NAME, in_signature="sb")
+    def Keep(self, app, keep):
+        self.note(f"Keep {app} {bool(keep)}")
+        (self.kept.add if keep else self.kept.discard)(app)
 
     @dbus.service.method(NAME, in_signature="u", out_signature="")
     def Cancel(self, number):
