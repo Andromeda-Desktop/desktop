@@ -109,6 +109,10 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
     case $rc in 0) echo "pass $n" ;; 77) echo "skip $n" ;; *) echo "FAIL $n"; why "$n"; echo "$n" >> /src/e2e-failed.txt ;; esac
   done
   mkdir -p /src/e2e-logs && cp "$d"/*.log /src/e2e-logs/ 2> /dev/null
+  { meson compile -C compositor/build-debug andromeda harness-clients && cd compositor &&
+      bash tests/harness/check.sh ./build-debug/andromeda gesture title_bar_menu ipc_state; } > /src/e2e-logs/harness.log 2>&1 ||
+    { echo "FAIL harness"; tail -n 60 /src/e2e-logs/harness.log; echo harness >> /src/e2e-failed.txt; }
+  cp -r /src/artifacts /src/e2e-logs/ 2> /dev/null
   [ -z "${unit:-}" ] || exit 11
   [ ! -s /src/e2e-failed.txt ] || exit 12
 ' || status=$?
