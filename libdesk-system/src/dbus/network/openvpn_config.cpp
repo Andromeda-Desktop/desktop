@@ -30,6 +30,9 @@ namespace openvpn_config {
         "writepid",        "daemon",   "user",       "group",    "setenv", "management", "syslog",
     };
 
+    // Their last argument can name a file with a user name and password, which the proxy would get.
+    constexpr std::array<std::string_view, 2> kProxyOptions = {"http-proxy", "socks-proxy"};
+
     std::string_view withoutReturn(std::string_view line) {
       return line.ends_with('\r') ? line.substr(0, line.size() - 1) : line;
     }
@@ -101,6 +104,32 @@ namespace openvpn_config {
       const std::string_view name =
           end == std::string_view::npos ? std::string_view{} : line.substr(start + 1, end - start - 1);
       return name.starts_with('/') ? std::string_view{} : name;
+    }
+
+    // Whether text that is to stand inside a block could end the block or be read as an option: the importer splits
+    // blocks in its own way, and reads one that it does not know as plain lines.
+    bool carriesOptions(std::string_view content) {
+      for (Lines lines{.rest = content}; const auto line = lines.next();) {
+        const auto option = words(*line);
+        if (line->contains('\0')
+            || (!option.empty()
+                && (option.front().starts_with('<')
+                    || option.front() == "auth-user-pass"
+                    || option.front() == "pkcs12"
+                    || std::ranges::contains(kFileOptions, option.front())
+                    || std::ranges::contains(kProxyOptions, option.front())
+                    || std::ranges::contains(kCommandOptions, option.front())
+                    || std::ranges::contains(kDroppedOptions, option.front())))) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    bool isPlainWord(std::string_view word) {
+      return !word.empty() && std::ranges::all_of(word, [](unsigned char c) {
+        return std::isalnum(c) != 0 || c == '.' || c == ':' || c == '-' || c == '_' || c == '[' || c == ']';
+      });
     }
 
     void readUserPassword(std::string_view content, Config& config) {
@@ -198,13 +227,23 @@ namespace openvpn_config {
     if (text.starts_with("\xEF\xBB\xBF")) {
       text.remove_prefix(3);
     }
-    if (!looksLikeOpenVpn(text)) {
+    // The importer ends a line at a NUL, so what follows one would pass the checks below unseen.
+    if (text.contains('\0') || !looksLikeOpenVpn(text)) {
       return std::unexpected(Problem{.kind = ProblemKind::NotOpenVpn});
     }
     Config config;
     Seen seen;
+    std::size_t namedBytes = 0;
+    const auto readNamed = [&readFile, &namedBytes](const std::string& name) {
+      auto content = readFile(name);
+      namedBytes += content.has_value() ? content->size() : 0;
+      return content;
+    };
     Lines lines{.rest = text};
     while (const auto line = lines.next()) {
+      if (namedBytes > kMaxBytes) {
+        return std::unexpected(Problem{.kind = ProblemKind::TooLong});
+      }
       if (const std::string_view block = blockName(*line); !block.empty()) {
         const int openedAt = lines.number;
         const std::string close = "</" + std::string(block) + ">";
@@ -232,14 +271,17 @@ namespace openvpn_config {
               config.text.append(*innerLine).push_back('\n');
             }
           }
-        } else {
+        } else if (block == "pkcs12" || std::ranges::contains(kFileOptions, block)) {
+          if (carriesOptions(content)) {
+            return std::unexpected(Problem{.kind = ProblemKind::OpenBlock, .line = openedAt});
+          }
           config.text.append("<").append(block).append(">\n").append(content).append(close).push_back('\n');
         }
         continue;
       }
 
       const auto option = words(*line);
-      if (option.empty()) {
+      if (option.empty() || option.front().starts_with('<')) {
         continue;
       }
       const std::string& name = option.front();
@@ -250,19 +292,29 @@ namespace openvpn_config {
       if (std::ranges::contains(kDroppedOptions, name)) {
         continue;
       }
+      if (std::ranges::contains(kProxyOptions, name)) {
+        if (option.size() > 1 && isPlainWord(option[1])) {
+          config.text.append(name).append(" ").append(option[1]);
+          if (option.size() > 2 && isPlainWord(option[2])) {
+            config.text.append(" ").append(option[2]);
+          }
+          config.text.push_back('\n');
+        }
+        continue;
+      }
       readOption(option, config, seen);
       const bool namesFile = option.size() > 1 && option[1] != "[inline]" && !option[1].empty();
       if (namesFile && name == "auth-user-pass") {
         // Without the file the sign-in is asked for; many files name one that never left the server.
-        if (const auto content = readFile(option[1])) {
+        if (const auto content = readNamed(option[1])) {
           readUserPassword(*content, config);
         }
         config.text += "auth-user-pass\n";
         continue;
       }
       if (namesFile && (name == "pkcs12" || std::ranges::contains(kFileOptions, name))) {
-        auto content = readFile(option[1]);
-        if (!content.has_value()) {
+        auto content = readNamed(option[1]);
+        if (!content.has_value() || (name != "pkcs12" && carriesOptions(*content))) {
           return std::unexpected(Problem{.kind = ProblemKind::MissingFile, .line = lines.number, .file = option[1]});
         }
         if (name == "pkcs12") {
@@ -274,7 +326,7 @@ namespace openvpn_config {
           content->push_back('\n');
         }
         config.text.append("<").append(name).append(">\n").append(*content).append("</").append(name).append(">\n");
-        if ((name == "tls-auth" || name == "secret") && option.size() > 2) {
+        if ((name == "tls-auth" || name == "secret") && option.size() > 2 && isPlainWord(option[2])) {
           config.text.append("key-direction ").append(option[2]).push_back('\n');
         }
         continue;

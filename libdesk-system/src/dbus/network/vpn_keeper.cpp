@@ -27,6 +27,11 @@ void VpnKeeper::setRules(std::map<std::string, VpnTurnOn> rules) {
   }
 }
 
+void VpnKeeper::forgetAll() {
+  m_vpns.clear();
+  m_link = {};
+}
+
 void VpnKeeper::setLink(const Link& link) {
   if (link == m_link) {
     return;
@@ -38,7 +43,7 @@ void VpnKeeper::setLink(const Link& link) {
       vpn.retry.stop();
       vpn.trying = false;
       vpn.tell = false;
-  vpn.lost = false;
+      vpn.lost = false;
     }
     return;
   }

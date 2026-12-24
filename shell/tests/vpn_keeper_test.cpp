@@ -110,6 +110,21 @@ namespace {
     TEST_CHECK(log.connected.empty() && log.gaveUp.empty());
   }
 
+  // After a restart of NetworkManager a path can name another profile: a waiting try does not reach it.
+  void testRestart() {
+    Log log;
+    VpnKeeper keeper(hooks(log));
+    keeper.setRules({{"/a", VpnTurnOn::Never}});
+    keeper.setLink(kHome);
+    keeper.cameUp("/a");
+    keeper.ended("/a");
+    keeper.forgetAll();
+    keeper.setRules({{"/a", VpnTurnOn::Never}});
+    keeper.setLink(kHome);
+    run(2100ms);
+    TEST_CHECK(log.connected.empty() && log.dropped.empty() && !keeper.dropped("/a"));
+  }
+
 } // namespace
 
 int main() {
@@ -117,5 +132,6 @@ int main() {
   testOffline();
   testRules();
   testNotOurs();
+  testRestart();
   return 0;
 }

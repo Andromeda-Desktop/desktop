@@ -21,16 +21,45 @@ namespace vpn_read {
 
     std::optional<std::string> readSmallFile(const std::filesystem::path& path) {
       std::error_code error;
-      if (!std::filesystem::is_regular_file(path, error)
-          || std::filesystem::file_size(path, error) > kMaxFileBytes
-          || error) {
+      if (!std::filesystem::is_regular_file(path, error)) {
         return std::nullopt;
       }
       std::ifstream in(path, std::ios::binary);
       if (!in) {
         return std::nullopt;
       }
-      return std::string(std::istreambuf_iterator<char>(in), {});
+      // The size on disk says nothing for a file of /proc, so the reading itself stops at the limit.
+      std::string text(kMaxFileBytes + 1, '\0');
+      in.read(text.data(), static_cast<std::streamsize>(text.size()));
+      text.resize(static_cast<std::size_t>(in.gcount()));
+      if (in.bad() || text.size() > kMaxFileBytes) {
+        return std::nullopt;
+      }
+      return text;
+    }
+
+    // A file that a VPN file names. What it holds can go to the server, and the VPN file can come from anyone: only a
+    // file that lies beside it or below counts, never a hidden one, and links do not lead out.
+    std::optional<std::string> readNamedFile(const std::filesystem::path& directory, const std::string& name) {
+      if (directory.empty()) {
+        return std::nullopt;
+      }
+      std::error_code error;
+      const auto folder = std::filesystem::canonical(directory, error);
+      if (error) {
+        return std::nullopt;
+      }
+      const auto file = std::filesystem::canonical(folder / name, error);
+      if (error) {
+        return std::nullopt;
+      }
+      const auto inside = file.lexically_relative(folder);
+      if (inside.empty() || std::ranges::any_of(inside, [](const std::filesystem::path& part) {
+            return part.native().starts_with('.');
+          })) {
+        return std::nullopt;
+      }
+      return readSmallFile(file);
     }
 
     std::string newUuid() {
@@ -55,14 +84,9 @@ namespace vpn_read {
     void readOpenVpn(
         std::string_view text, const std::string& fileName, const std::filesystem::path& directory, const Done& done
     ) {
-      const auto config =
-          openvpn_config::parse(text, [&directory](const std::string& name) -> std::optional<std::string> {
-            const std::filesystem::path path(name);
-            if (path.is_relative() && directory.empty()) {
-              return std::nullopt;
-            }
-            return readSmallFile(directory / path);
-          });
+      const auto config = openvpn_config::parse(text, [&directory](const std::string& name) {
+        return readNamedFile(directory, name);
+      });
       if (!config.has_value()) {
         done(std::unexpected(Problem{.kind = Problem::Kind::OpenVpn, .openvpn = config.error()}));
         return;
