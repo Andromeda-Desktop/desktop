@@ -108,12 +108,13 @@ std::optional<LivePlaceFace> LiveFaces::focusOn() {
   if (on == nullptr) {
     return std::nullopt;
   }
+  const std::string name = watched() ? i18n::tr("live-pill.focus")
+      : on->id == "dnd"              ? i18n::tr("control-center.detail.focus.dnd")
+                                     : on->name;
   LivePlaceFace face{
       .key = "focus-on",
       .glyph = on->glyph.empty() ? "moon" : on->glyph,
-      .title = watched()       ? i18n::tr("live-pill.focus")
-          : on->id == "dnd" ? i18n::tr("control-center.detail.focus.dnd")
-                            : on->name,
+      .title = name,
       .detail = i18n::tr("live-pill.focus-muted"),
   };
   if (const auto until = m_services.notifications->focus().active()->untilEpochSec; until.has_value()) {
@@ -122,6 +123,9 @@ std::optional<LivePlaceFace> LiveFaces::focusOn() {
       m_services.notifications->endFocus();
       m_hooks.changed();
     };
+    // Beside the time and the button there is room for about five letters: the symbol and the tooltip say which one.
+    face.title = i18n::tr("live-pill.focus");
+    face.tooltip = name;
     face.subtitle = i18n::tr("live-pill.minutes", "minutes", std::to_string((*until - now + 59) / 60));
     face.actionGlyph = "player-stop";
   }

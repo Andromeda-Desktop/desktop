@@ -25,7 +25,17 @@ XBEL
 recent Plan.txt > "$H/.local/share/recently-used.xbel"
 recent Notes.txt > "$RUNTIME/next.xbel"
 export NEXT=$RUNTIME/next.xbel
-printf '\n[weather]\nenabled = false\n' >> "$H/.config/andromeda/shell/config.toml"
+export CAL=$RUNTIME/calendars/day
+mkdir -p "$CAL"
+event() { # FILE START END SUMMARY
+  at() { date -u -d "$1" +%Y%m%dT%H%M%SZ; }
+  printf 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//pills//EN\r\nBEGIN:VEVENT\r\nUID:%s@local\r\nDTSTAMP:%s\r\nDTSTART:%s\r\nDTEND:%s\r\nSUMMARY:%s\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n' \
+    "$1" "$(at now)" "$(at "$2")" "$(at "$3")" "$4" > "$CAL/$1.ics"
+}
+export -f event
+event past "2 days ago" "47 hours ago" Past
+printf '\n[weather]\nenabled = false\n\n[calendar]\nenabled = true\n\n[calendar.account.local]\ntype = "vdir"\npath = "%s"\n' \
+  "$RUNTIME/calendars" >> "$H/.config/andromeda/shell/config.toml"
 
 with_noctalia '
   export XDG_DATA_HOME=$H/.local/share
@@ -80,7 +90,7 @@ with_noctalia '
 
   # A press on the pill ahead starts the Focus it offers, and the pill counts it down.
   "'"$POINTER"'" 1280 720 move 800 24 pause 200 click 272 > /dev/null
-  poll_for 5 pills_are "Photos||,Work|25 min|player-stop" || fail "the press started no Focus: $(pills)"
+  poll_for 5 pills_are "Photos||,Focus|25 min|player-stop" || fail "the press started no Focus: $(pills)"
   "$NOCTALIA" msg focus-status | grep -q "\"id\":\"work\"" || fail "the Focus is not on"
 
   # Do Not Disturb is on: the pill says so, and a press shows its page instead of swapping it for another Focus.
@@ -107,7 +117,7 @@ with_noctalia '
   notify-send -t 0 -a Bank "Your sign-in code" "Your verification code is 640218" > /dev/null &
   sleep 2
   settle_shell
-  "'"$POINTER"'" 1280 720 move BANNERX BANNERY pause 200 click 272 > /dev/null
+  "'"$POINTER"'" 1280 720 move 640 139 pause 200 click 272 > /dev/null
   copied() { [[ $(wl-paste -n) == 640218 ]]; }
   poll_for 5 copied || fail "the banner did not copy its code"
   "'"$POINTER"'" 1280 720 move 900 300 > /dev/null
@@ -121,5 +131,11 @@ with_noctalia '
   expect "Download||,Focus|25 min|" "while the screen is shared"
   kill "$capture"
   expect "775301||,Focus|25 min|" "after the share ended"
+
+  # A meeting has gone on for a while and the next one is hours away: busy till it ends, not free till the next.
+  event later "3 hours" "4 hours" Later
+  event meeting "30 minutes ago" "30 minutes" Meeting
+  busy() { [[ $(pills) == *",Busy till|"* ]]; }
+  poll_for 12 busy || fail "a meeting that goes on does not make the user busy: $(pills)"
 '
 echo "ok live_pills"
