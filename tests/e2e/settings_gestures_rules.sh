@@ -87,7 +87,7 @@ BEFORE_NOCTALIA='
   "$NOCTALIA" msg settings-close > /dev/null
   foot --config=/dev/null --app-id=rule-foot sleep 600 > "$OUT/foot.log" 2>&1 &
   floats() { "$ANDROMEDA" windows --json | jq -e ".[] | select(.app_id == \"rule-foot\") | .floating and .width == 800" > /dev/null; }
-  wait_for "the next window does not follow the rule" floats
+  poll_for 5 floats || { echo "FAIL: the next window does not follow the rule: $("$ANDROMEDA" windows --json)" >&2; exit 1; }
   page window-rule:rule-foot
   press "Remove these rules"
   wait_for "the rule stayed" gone "rule-foot"
