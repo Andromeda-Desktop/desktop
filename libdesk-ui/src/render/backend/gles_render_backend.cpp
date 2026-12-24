@@ -180,8 +180,8 @@ void main() {
 
   class GlesSurfaceTarget final : public RenderSurfaceTarget {
   public:
-    GlesSurfaceTarget(EGLDisplay display, EGLConfig config, std::unique_ptr<NativeEglWindow> window)
-        : m_display(display), m_config(config), m_window(std::move(window)) {}
+    GlesSurfaceTarget(EGLDisplay display, EGLConfig config, bool stencil, std::unique_ptr<NativeEglWindow> window)
+        : m_display(display), m_config(config), m_stencil(stencil), m_window(std::move(window)) {}
     ~GlesSurfaceTarget() override { destroy(); }
 
     GlesSurfaceTarget(const GlesSurfaceTarget&) = delete;
@@ -239,10 +239,12 @@ void main() {
 
     [[nodiscard]] bool isReady() const noexcept override { return m_surface != EGL_NO_SURFACE; }
     [[nodiscard]] EGLSurface eglSurface() const noexcept { return m_surface; }
+    [[nodiscard]] bool hasStencil() const noexcept { return m_stencil; }
 
   private:
     EGLDisplay m_display = EGL_NO_DISPLAY;
     EGLConfig m_config = nullptr;
+    bool m_stencil = true;
     std::unique_ptr<NativeEglWindow> m_window;
     EGLSurface m_surface = EGL_NO_SURFACE;
     bool m_createFailureLogged = false;
@@ -321,6 +323,7 @@ void main() {
 void GlesRenderBackend::initialize(GlSharedContext& shared) {
   m_display = shared.display();
   m_config = shared.config();
+  m_configWithoutStencil = shared.configWithoutStencil();
 
   m_context = shared.createContext(shared.rootContext(), "render");
   if (m_context == EGL_NO_CONTEXT) {
@@ -401,6 +404,7 @@ bool GlesRenderBackend::makeCurrentNoSurface() {
 bool GlesRenderBackend::makeCurrent(RenderTarget& target) {
   flushBatches();
   if (auto* offscreen = glesOffscreenTarget(target); offscreen != nullptr) {
+    m_windowHasStencil = true;
     return offscreen->isReady() && makeCurrentNoSurface() && offscreen->bind();
   }
   // Before the first frame or after teardown the window has no EGL surface: nothing to bind, like a failed make-current.
@@ -408,6 +412,7 @@ bool GlesRenderBackend::makeCurrent(RenderTarget& target) {
     return false;
   }
   auto& surface = glesSurfaceTarget(target);
+  m_windowHasStencil = surface.hasStencil();
   if (eglGetCurrentContext() == m_context
       && eglGetCurrentSurface(EGL_DRAW) == surface.eglSurface()
       && eglGetCurrentSurface(EGL_READ) == surface.eglSurface()) {
@@ -699,8 +704,12 @@ void GlesRenderBackend::abandonAfterGraphicsReset() noexcept {
   m_maxTextureSize = 0;
 }
 
-std::unique_ptr<RenderSurfaceTarget> GlesRenderBackend::createSurfaceTarget(std::unique_ptr<NativeEglWindow> window) {
-  return std::make_unique<GlesSurfaceTarget>(m_display, m_config, std::move(window));
+std::unique_ptr<RenderSurfaceTarget>
+GlesRenderBackend::createSurfaceTarget(std::unique_ptr<NativeEglWindow> window, bool stencil) {
+  const bool withStencil = stencil || m_configWithoutStencil == nullptr;
+  return std::make_unique<GlesSurfaceTarget>(
+      m_display, withStencil ? m_config : m_configWithoutStencil, withStencil, std::move(window)
+  );
 }
 
 std::unique_ptr<RenderSurfaceTarget> GlesRenderBackend::createOffscreenTarget() {
@@ -961,6 +970,9 @@ void GlesRenderBackend::pushRoundedClip(
     float surfaceWidth, float surfaceHeight, float width, float height, const Radii& radii, const Mat3& transform,
     std::span<const RenderScissor> areas, int depth
 ) {
+  if (!m_windowHasStencil && !m_layerReturn && !std::exchange(m_missingStencilLogged, true)) {
+    kLog.error("a window set to draw no rounded clips draws one: its corners stay square");
+  }
   for (const auto& area : areas) {
     writeClipStencil(surfaceWidth, surfaceHeight, width, height, radii, transform, area, GL_INCR, depth - 1);
   }

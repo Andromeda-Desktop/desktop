@@ -238,6 +238,7 @@ void DesktopIcons::open() {
           .keyboard = LayerShellKeyboard::OnDemand,
       }
   );
+  m_surface->setRoundedClips(false);
   m_surface->setRenderContext(m_renderContext);
   m_surface->setAnimationManager(&m_animations);
   // Every layer map or unmap on the output re-sends a configure; one with the built size changes nothing, and a
