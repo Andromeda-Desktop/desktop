@@ -478,7 +478,7 @@ void FilesWindow::updatePickerFooter() {
   }
   const auto text = replacing ? i18n::tr("files.picker.replace") : pickerPrimaryLabel();
   if (m_pickerPrimary->label() == nullptr || m_pickerPrimary->label()->text() != text) {
-    kLog.debug("picker primary [{}]", text);
+    kLog.debug("picker primary [{}]", Private{text});
     m_pickerPrimary->setText(text);
   }
   m_pickerPrimary->setVariant(replacing ? ButtonVariant::Destructive : ButtonVariant::Primary);
