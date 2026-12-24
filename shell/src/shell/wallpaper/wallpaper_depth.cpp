@@ -3,6 +3,7 @@
 #include "core/blocking_pool.h"
 #include "core/files/directory_scanner.h"
 #include "core/log.h"
+#include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 #include "render/core/image_decoder.h"
 #include "render/core/image_file_loader.h"
@@ -12,7 +13,6 @@
 #include <chrono>
 #include <cstring>
 #include <format>
-#include <fstream>
 #include <ranges>
 #include <stb/stb_image_resize2.h>
 #include <stb/stb_image_write.h>
@@ -31,9 +31,7 @@ namespace {
   constexpr std::chrono::seconds kTimeout{30};
   constexpr std::string_view kPrefix = "wallpaper-depth-";
   constexpr std::string_view kSuffix = ".png";
-  constexpr std::string_view kTempSuffix = ".png.tmp";
   constexpr std::string_view kPictureSuffix = ".picture.png";
-  constexpr std::string_view kPictureTempSuffix = ".picture.png.tmp";
   constexpr std::size_t kHashDigits = 16;
   constexpr std::size_t kMaxGifProbeBytes = std::size_t{512} * 1024 * 1024;
 
@@ -71,16 +69,24 @@ namespace {
   void prune(const std::filesystem::path& dir, const std::filesystem::path& newest) {
     std::error_code ec;
     std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> masks;
+    std::vector<std::filesystem::path> pictures;
     for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
       const std::string name = it->path().filename().string();
       std::error_code fileError;
-      if (isOwnName(name, kTempSuffix) || isOwnName(name, kPictureTempSuffix)) {
-        std::filesystem::remove(it->path(), fileError);
+      if (isOwnName(name, kPictureSuffix)) {
+        pictures.push_back(it->path());
       } else if (isOwnName(name, kSuffix) && it->path() != newest) {
         const auto used = it->last_write_time(fileError);
         if (!fileError) {
           masks.emplace_back(used, it->path());
         }
+      }
+    }
+    // A picture without its mask: the shell ended between the two writes.
+    for (const auto& picture : pictures) {
+      const std::string name = picture.filename().string();
+      if (!std::filesystem::exists(maskFile(dir, name.substr(kPrefix.size(), kHashDigits)), ec)) {
+        std::filesystem::remove(picture, ec);
       }
     }
     std::ranges::sort(masks, std::greater{});
@@ -122,13 +128,6 @@ namespace {
   void appendPng(void* context, void* data, int size) {
     auto& out = *static_cast<std::string*>(context);
     out.append(static_cast<const char*>(data), static_cast<std::size_t>(size));
-  }
-
-  bool writeFile(const std::filesystem::path& file, const std::string& bytes) {
-    std::ofstream out(file, std::ios::binary | std::ios::trunc);
-    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    out.close();
-    return static_cast<bool>(out);
   }
 
 } // namespace
@@ -519,36 +518,15 @@ void WallpaperDepth::write(const std::string& path, const Cancel& cancel, const 
           written.error = "cannot encode the mask";
           return written;
         }
-        const auto file = maskFile(dir, key);
-        const auto pictureFile = pictureFileFor(file);
-        auto temporary = file;
-        temporary += ".tmp";
-        auto pictureTemporary = pictureFile;
-        pictureTemporary += ".tmp";
-        std::error_code ec;
-        const auto discard = [&temporary, &pictureTemporary, &ec] {
-          std::filesystem::remove(temporary, ec);
-          std::filesystem::remove(pictureTemporary, ec);
-        };
-        std::filesystem::create_directories(dir, ec);
-        if (!writeFile(pictureTemporary, picturePng) || !writeFile(temporary, png)) {
-          discard();
-          written.error = "cannot write the mask";
-          return written;
-        }
         if (fileKey(path) != key) {
-          discard();
           written.outcome = Written::Outcome::Changed;
           return written;
         }
+        const auto file = maskFile(dir, key);
         // The mask last: whoever finds it finds its picture.
-        std::filesystem::rename(pictureTemporary, pictureFile, ec);
-        if (!ec) {
-          std::filesystem::rename(temporary, file, ec);
-        }
-        if (ec) {
-          written.error = std::format("cannot write the mask: {}", ec.message());
-          discard();
+        if (!andromeda::writeFileReplacing(pictureFileFor(file), picturePng)
+            || !andromeda::writeFileReplacing(file, png)) {
+          written.error = "cannot write the mask";
           return written;
         }
         prune(dir, file);
