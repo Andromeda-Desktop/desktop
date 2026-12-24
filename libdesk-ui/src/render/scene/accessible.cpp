@@ -94,7 +94,9 @@ namespace {
   const InputArea* focusSource(const Node& node) { return inputSource(const_cast<Node&>(node)); }
 
   void collect(const Node& node, int parent, bool parentShowing, std::vector<AccessibleEntry>& out) {
-    const bool showing = parentShowing && node.visible() && node.opacity() > 0.0F;
+    const Accessible* record = node.accessible();
+    const bool showing = (parentShowing && node.visible() && node.opacity() > 0.0F)
+        || (node.visible() && record != nullptr && record->drawnElsewhere);
     int owner = parent;
     // An empty label says nothing: leave it out.
     if (const Accessible* accessible = node.accessible(); accessible != nullptr && accessible->role != AccessibleRole::None

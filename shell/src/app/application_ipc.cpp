@@ -1289,7 +1289,12 @@ bool Application::setOutputPower(bool on) {
   m_compositorPlatform.setOutputPowerOffPending(!on);
   if (on) {
     m_lockScreen.markOutputsWoke();
-    return m_compositorPlatform.setOutputPower(true);
+    const bool success = m_compositorPlatform.setOutputPower(true);
+    if (success) {
+      m_screenOffLock.setScreenOn(true);
+      syncScreenOffLock();
+    }
+    return success;
   }
   const auto result = std::make_shared<std::optional<bool>>();
   m_lockScreen.prepareForOutputPowerOff([this, request, result](bool ready) {
@@ -1301,9 +1306,31 @@ bool Application::setOutputPower(bool on) {
       kLog.warn("failed to turn outputs off after preparing the lock frame");
     }
     m_compositorPlatform.setOutputPowerOffPending(false);
+    if (success) {
+      // Compositors without power events: the shell's own request is all it learns.
+      m_screenOffLock.setScreenOn(false);
+      syncScreenOffLock();
+    }
     *result = success;
   });
   return result->has_value() ? **result : true;
+}
+
+void Application::syncScreenOffLock() {
+  if (!m_screenOffLock.waiting()) {
+    m_screenOffLockTimer.stop();
+    return;
+  }
+  if (m_screenOffLockTimer.active()) {
+    return;
+  }
+  m_screenOffLockTimer.start(ScreenOffLock::kDelay, [this] {
+    m_screenOffLock.onDelayElapsed();
+    if (m_configService.shouldLockAfterScreenOff() && !m_lockScreen.isLockHeldOrQueued()) {
+      kLog.info("screens off: locking the session");
+      (void)m_sessionActionRunner.lock();
+    }
+  });
 }
 
 bool Application::runIdleAction(const IdleActionRequest& action) {

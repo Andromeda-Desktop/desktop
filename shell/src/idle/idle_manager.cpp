@@ -84,7 +84,7 @@ void IdleManager::setCaffeine(bool on) {
 }
 
 void IdleManager::applyInhibitLocks() {
-  const std::int64_t next = m_appInhibitLocks + (m_caffeine ? 1 : 0);
+  const std::int64_t next = countedAppLocks() + (m_caffeine ? 1 : 0);
   if (inhibitLocks() == next) {
     return;
   }
@@ -163,6 +163,7 @@ void IdleManager::setSessionLocked(bool locked) {
     return;
   }
   m_sessionLocked = locked;
+  applyInhibitLocks();
   if (!locked) {
     recreateBehaviorNotifications();
     return;

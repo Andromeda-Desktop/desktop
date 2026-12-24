@@ -153,8 +153,12 @@ public:
   void setOnPresence(std::function<void(uint32_t presence)> callback) { m_onPresence = std::move(callback); }
   // dsk_surface_v1.backdrop_luminance (v21): the backdrop's mean luminance, 0 to 1, while the probe is on.
   void setOnLuminance(std::function<void(float luminance)> callback) { m_onLuminance = std::move(callback); }
-  // dsk_surface_v1.ink (v32) of the surface's own role glass; `animate` false on the first one: show it at once.
-  void setOnInk(std::function<void(glass::Ink ink, bool animate)> callback) { m_onInk = std::move(callback); }
+  // dsk_surface_v1.ink (v32) of the surface's own role glass; `animate` false on the first one: show it at once. An ink
+  // told before the callback was set runs it now.
+  void setOnInk(std::function<void(glass::Ink ink, bool animate)> callback);
+  // Protocol version 33, before the first commit: the glass this surface is about to show, so that its ink can arrive
+  // while the content is prepared. `rect` is surface-local. `goesOnFrom`: the surface whose glass it goes on showing.
+  void announceGlass(glass::Role role, const InputRect& rect, const DskSurfaceClient* goesOnFrom);
 
   [[nodiscard]] dsk_surface_v1* resource() const noexcept { return m_surface; }
   [[nodiscard]] wl_surface* surface() const noexcept { return m_wlSurface; }
@@ -201,6 +205,7 @@ private:
   std::function<void(uint32_t)> m_onPresence;
   std::function<void(float)> m_onLuminance;
   std::function<void(glass::Ink, bool)> m_onInk;
+  std::optional<glass::Ink> m_ink;
   std::unordered_map<uint32_t, DoneCallback> m_pending;
   std::unordered_map<uint32_t, StartedCallback> m_started;
 };

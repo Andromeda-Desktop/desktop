@@ -20,6 +20,7 @@
 #include "render/core/render_styles.h"
 #include "render/core/shared_texture_cache.h"
 #include "render/render_context.h"
+#include "render/scene/accessible.h"
 #include "render/scene/wallpaper_node.h"
 #include "render/text/font_registry.h"
 #include "shell/lockscreen/lock_screen.h"
@@ -55,6 +56,7 @@
 #include <wayland-client-core.h>
 
 namespace {
+  std::string translateKey(std::string_view key) { return i18n::tr(key); }
 
   constexpr Logger kLog("lockscreen");
 
@@ -749,6 +751,7 @@ bool LockSurface::initialize(ext_session_lock_v1* lock, wl_output* output, std::
     return false;
   }
 
+  setAccessibleTitle(i18n::tr("lockscreen.window-title"));
   setRunning(true);
   return true;
 }
@@ -1873,18 +1876,11 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     state.avatarPath = accountPicturePath(m_user, std::getenv("HOME") != nullptr ? std::getenv("HOME") : "");
     state.passwordLength = m_password.size();
     state.ownerMessage = lock.ownerMessage;
-    state.placeholder = i18n::tr("lockscreen.password-placeholder");
-    // Under the field: the other ways in that are set up (enrolled face, enrolled finger), else nothing.
-    const char* methodHint = m_authExtras.face && m_authExtras.fingerprint ? "lockscreen.hint-face-fingerprint"
-        : m_authExtras.face        ? (m_authExtras.faceOnRequest ? "lockscreen.hint-face-request" : "lockscreen.hint-face")
-        : m_authExtras.fingerprint ? "lockscreen.hint-fingerprint"
-                                   : nullptr;
-    const bool ready = m_status.empty() || m_status == i18n::tr("lockscreen.ready");
-    state.hint = !ready ? m_status : methodHint != nullptr && !typing ? i18n::tr(methodHint) : std::string{};
-    state.hintError = m_error;
-    if (!m_error && typing && m_capsLock) {
-      state.hint = i18n::tr("lockscreen.caps-lock-on");
-    }
+    state.placeholder = m_authExtras.prompt.empty() ? i18n::tr("lockscreen.password-placeholder") : m_authExtras.prompt;
+    // Under the field: a status, else a way in that is off for this lock, else the ways in that are set up.
+    const lock_prompt::Hint hint = lock_prompt::columnHint(promptInput(), translateKey);
+    state.hint = hint.text;
+    state.hintError = hint.error;
     // The unlock glyphs show only the ways in that are set up: a laptop with a reader and no face sees fingerprint
     // alone.
     state.face = {
@@ -1921,9 +1917,25 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     if (typing) {
       andromeda.column.finishIntro();
     }
-    if (m_authExtras.passwordOnly) {
+    switch (m_authExtras.passwordReason) {
+    case PasswordRequirement::Reason::None:
+      break;
+    case PasswordRequirement::Reason::Phone:
       state.reasonTitle = i18n::tr("lockscreen.phone-lock.title");
       state.reasonBody = i18n::tr("lockscreen.phone-lock.body");
+      break;
+    case PasswordRequirement::Reason::LockDown:
+      state.reasonTitle = i18n::tr("lockscreen.password-reason.lock-down");
+      state.reasonBody = i18n::tr("lockscreen.password-reason.body");
+      break;
+    case PasswordRequirement::Reason::Attempts:
+      state.reasonTitle = i18n::tr("lockscreen.password-reason.attempts");
+      state.reasonBody = i18n::tr("lockscreen.password-reason.body");
+      break;
+    case PasswordRequirement::Reason::Age:
+      state.reasonTitle = i18n::tr("lockscreen.password-reason.age");
+      state.reasonBody = i18n::tr("lockscreen.password-reason.body");
+      break;
     }
   }
   const bool shake = visible && m_error && m_authExtras.rejected && !andromeda.shownError;
@@ -1972,7 +1984,8 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
       .sw = sw,
       .sh = sh,
       .scale = scale,
-      .pointerMoved = m_pointerMoved,
+      // Minimal hides the island until the pointer moves; a low battery shows it at once.
+      .pointerMoved = m_pointerMoved || !m_statusIsland.batteryLow.empty(),
       .greeting = !state.greetingText.empty(),
       .logo = state.logo,
       .reasonCard = !state.reasonTitle.empty(),
@@ -2288,7 +2301,25 @@ void LockSurface::setAuthExtras(const AuthExtras& extras) {
   requestUpdate();
 }
 
+// What a screen reader hears: the field by the name of what it takes now, and the line under it as its description.
+void LockSurface::updateAccessibleField() {
+  std::string name =
+      m_authExtras.prompt.empty() ? i18n::tr("lockscreen.password-placeholder") : m_authExtras.prompt;
+  std::string description =
+      m_authenticating ? m_status : lock_prompt::columnHint(promptInput(), translateKey).text;
+  const Accessible* now = m_passwordField->accessible();
+  if (now != nullptr && now->drawnElsewhere && now->name == name && now->description == description) {
+    return;
+  }
+  Accessible& field = m_passwordField->accessibleState();
+  field.name = std::move(name);
+  field.description = std::move(description);
+  // Andromeda and Ryoku draw the password themselves over the transparent field.
+  field.drawnElsewhere = true;
+}
+
 void LockSurface::updateCopy() {
+  updateAccessibleField();
   m_passwordField->setValue(m_password.text());
   m_passwordField->setEnabled(!m_authenticating);
   if (m_passwordRevealButton != nullptr) {
@@ -2622,8 +2653,34 @@ bool LockSurface::isLoginBoxEnabled() const {
   return true;
 }
 
+lock_prompt::Input LockSurface::promptInput() const {
+  return {
+      .status = m_status,
+      .statusError = m_error,
+      .readyText = i18n::tr("lockscreen.ready"),
+      .prompting = !m_authExtras.prompt.empty(),
+      .typing = !m_password.empty(),
+      .authenticating = m_authenticating,
+      .capsLock = m_capsLock,
+      .face = m_authExtras.face,
+      .faceOnRequest = m_authExtras.faceOnRequest,
+      .fingerprint = m_authExtras.fingerprint,
+      .faceExhausted = m_authExtras.faceExhausted,
+      .faceUnavailable = m_authExtras.faceUnavailable,
+      .fingerprintLockedOut = m_authExtras.fingerprintLockedOut,
+      .fingerprintBusy = m_authExtras.fingerprintBusy,
+      .fingerprintPaused = m_authExtras.fingerprintPaused,
+      .accountNotice = m_authExtras.accountNotice,
+  };
+}
+
 std::string LockSurface::resolveStatusText(const lockscreen_login_box::LoginBoxStyle& style, bool& isError) const {
   isError = false;
+  // The Andromeda column shows the prompt in the field; here the line carries it.
+  if (!m_authExtras.prompt.empty() && !m_authenticating) {
+    isError = m_error;
+    return m_status.empty() ? m_authExtras.prompt : std::format("{} {}", m_status, m_authExtras.prompt);
+  }
   // Errors always show. Caps Lock has its own toggle. Everything else (idle hint,
   // authenticating, PAM prompts) is gated by showUnlockHint.
   if (m_error) {
@@ -2633,6 +2690,18 @@ std::string LockSurface::resolveStatusText(const lockscreen_login_box::LoginBoxS
   if (m_capsLock && style.showCapsLock) {
     isError = true;
     return i18n::tr("lockscreen.caps-lock-on");
+  }
+  // The system's notice on the last refused password stays, typing or not.
+  if (!m_authenticating && !m_error && !m_authExtras.accountNotice.empty()) {
+    isError = true;
+    return m_authExtras.accountNotice;
+  }
+  // A way in that is off until the next lock reads as an error: it shows with the hint hidden too.
+  if (!m_authenticating && !m_error && m_password.empty()) {
+    if (const lock_prompt::Hint off = lock_prompt::offHint(promptInput(), translateKey); !off.text.empty()) {
+      isError = true;
+      return off.text;
+    }
   }
   if (!style.showUnlockHint) {
     return {};

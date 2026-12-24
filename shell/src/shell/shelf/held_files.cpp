@@ -1,6 +1,7 @@
 #include "shell/shelf/held_files.h"
 
 #include "core/blocking_pool.h"
+#include "core/files/file_info.h"
 #include "net/uri.h"
 #include "platform/drop_target.h"
 #include "protocols/posix_publish_sync.h"
@@ -822,6 +823,7 @@ namespace shelf {
       const auto size = fs::file_size(path, ec);
       if (!ec) detail.bytes = size;
     }
+    if (auto info = statFile(path)) detail.info = std::make_shared<const FileInfo>(std::move(*info));
     return detail;
   }
 

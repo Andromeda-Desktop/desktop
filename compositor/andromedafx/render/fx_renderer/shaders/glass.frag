@@ -187,12 +187,29 @@ float glass_bend(float t) {
       * glass_state.y;
 }
 
-// The light line just inside the edge and the glow behind it, brightest where the edge faces up or down.
+// The tone untinted glass has where the face has the tone `y`: that of Apple's captures over the same backdrop
+// (.agent/glass-roles/design.md, 2). `y` itself for solid glass, which has no backdrop.
+float glass_untinted(float y) {
+  float span = glass_white.y - glass_white.x;
+  if (span < 0.01) {
+    return y;
+  }
+  return 0.798 - 0.674 * pow(clamp((glass_white.y - y) / span, 0.0, 1.0), 1.0 / glass_white.z);
+}
+
+// The light line just inside the edge and the glow behind it, brightest where the edge faces up or down. Under white ink
+// the line shows the backdrop as untinted glass does, so it shines however dark the face is, and the tint thins toward
+// the edge as the glass does, which gives the bezel its volume over a plain backdrop.
 vec3 glass_lit(vec3 c, float t, float up, float near) {
   float at = 0.26 - 0.17 * (1.0 - up);
-  float line = 0.172 * max(up, near) * glass_bell((t - at) / max(0.76, 0.5 / glass_scale));
+  float strength = glass_edge.z * glass_state.y;
+  float line = max(up, near) * glass_bell((t - at) / max(0.76, 0.5 / glass_scale));
   float glow = 0.105 * pow(up, 5.6) * exp(-max(t - at, 0.0) / 2.4);
-  return min(c + glass_edge.z * glass_state.y * (line + glow) * (1.6 - 0.82 * glass_luma(c)), 1.0);
+  float y = glass_luma(c);
+  float inner = max(1.0 - t / max(glass_edge.x, 1.0), 0.0);
+  float clear = max(line, 0.45 * mix(0.35, 1.0, up) * inner * inner) * strength * (1.0 - glass_state.x);
+  c *= 1.0 + max(glass_untinted(y) / max(y, 0.02) - 1.0, 0.0) * clear;
+  return min(c + strength * (0.172 * line + glow) * (1.6 - 0.82 * glass_luma(c)), 1.0);
 }
 
 // The dark line on the outline, strongest where the edge faces sideways; d is the logical distance outside the edge.

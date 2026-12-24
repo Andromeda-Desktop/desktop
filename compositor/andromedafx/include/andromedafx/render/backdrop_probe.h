@@ -3,7 +3,9 @@
 
 #include <stdbool.h>
 
+struct wlr_box;
 struct wlr_renderer;
+struct wlr_texture;
 
 /**
  * Measures the mean luminance of a blurred backdrop without stalling the GPU. A blur pass that carries a probe draws a
@@ -36,6 +38,13 @@ bool fx_backdrop_probe_stale(const struct fx_backdrop_probe* probe);
  * undrawn node never keeps redrawing.
  */
 bool fx_backdrop_probe_take_stale(struct fx_backdrop_probe* probe);
+
+/**
+ * Samples box (texture px, top-left origin, clipped to the texture) of a finished frame, outside any render pass; each
+ * sample is the mean of its cell, so text reads as the page around it. Submits at once and never blocks. False when the
+ * probe has a sample in flight, the render thread holds the context, or the texture cannot be read (YUV video).
+ */
+bool fx_backdrop_probe_sample(struct fx_backdrop_probe* probe, struct wlr_texture* texture, const struct wlr_box* box);
 
 /** True while a captured sample waits for its fence. */
 bool fx_backdrop_probe_pending(const struct fx_backdrop_probe* probe);
