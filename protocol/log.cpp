@@ -725,6 +725,19 @@ namespace {
     return rest.starts_with("//") || (plain && !rest.empty() && rest[0] != ' ') ? end + 1 - at : 0;
   }
 
+  // The length of the tag at the start of `text` that stands for hidden words, "<3f9a, 14 bytes>", or 0. A line that
+  // another process or an earlier call cleaned keeps its tags, so the same name still reads the same.
+  std::size_t tagLength(std::string_view text) {
+    constexpr std::string_view kEnd = " bytes>";
+    const std::size_t end = text.find(kEnd);
+    if (!text.starts_with('<') || end == std::string_view::npos || end < 8 || text.substr(5, 2) != ", "
+        || text.substr(1, 4).find_first_not_of("0123456789abcdef") != std::string_view::npos
+        || text.substr(7, end - 7).find_first_not_of("0123456789") != std::string_view::npos) {
+      return 0;
+    }
+    return end + kEnd.size();
+  }
+
 } // namespace
 
 std::string withoutPrivatePaths(std::string_view text) {
@@ -738,8 +751,10 @@ std::string withoutPrivatePaths(std::string_view text) {
   if (const std::size_t read = text.find(kLastRead); read != std::string_view::npos) {
     const std::size_t from = read + kLastRead.size();
     const std::size_t to = std::max(text.rfind('\''), from);
-    return withoutPrivatePaths(text.substr(0, read)) + std::string(kLastRead) + detail::privateText(text.substr(from, to - from))
-        + std::string(text.substr(to));
+    const std::string_view quoted = text.substr(from, to - from);
+    const bool hidden = !quoted.empty() && tagLength(quoted) == quoted.size();
+    return withoutPrivatePaths(text.substr(0, read)) + std::string(kLastRead)
+        + (hidden ? std::string(quoted) : detail::privateText(quoted)) + std::string(text.substr(to));
   }
   out.reserve(text.size());
   const auto startsWord = [text](std::size_t at) {
@@ -749,6 +764,11 @@ std::string withoutPrivatePaths(std::string_view text) {
             && !(text[at - 1] == ':' && text.substr(at).starts_with("//")));
   };
   for (std::size_t at = 0; at < text.size();) {
+    if (const std::size_t tag = tagLength(text.substr(at)); tag > 0) {
+      out += text.substr(at, tag);
+      at += tag;
+      continue;
+    }
     if (!startsWord(at)) {
       out += text[at++];
       continue;
@@ -759,6 +779,11 @@ std::string withoutPrivatePaths(std::string_view text) {
       const std::string_view address = text.substr(at, end - at);
       const std::string_view name = address.substr(0, scheme);
       const std::string_view rest = address.substr(scheme);
+      if (tagLength(text.substr(end)) > 0) {
+        out += address;
+        at = end;
+        continue;
+      }
       if (name == "file:" && rest.starts_with("///")) {
         const PathKind kind = pathKind(rest.substr(2));
         out += "file://";
@@ -781,7 +806,8 @@ std::string withoutPrivatePaths(std::string_view text) {
     // The kind depends on the start alone, so it does not matter where the path ends.
     const PathKind kind = pathKind(rest);
     out += kind.shown;
-    if (!kind.isPrivate) {
+    const std::size_t inside = std::min(rest.size(), kind.length + 1);
+    if (!kind.isPrivate || tagLength(rest.substr(inside)) > 0) {
       at += std::max<std::size_t>(kind.length, 1);
       if (kind.length == 0) {
         out += '/';

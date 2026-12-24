@@ -238,6 +238,13 @@ namespace {
     keeps("/org/bluez/hci0/dev_00", "/org/bluez/hci0/dev_00");
     keeps("/run/user/1000/andromeda.sock", "/run/user/1000/andromeda.sock");
     keeps("/dev/dri/card0 3/4 a / b data: 5 C: and/or", "/dev/dri/card0 3/4 a / b data: 5 C: and/or");
+    // `andromeda debug` cleans lines that are clean already.
+    for (const std::string_view text : {"open '/home/anna/Tax a.pdf' (try 2)", "/run/media/anna/USB/Tax.ods", "/home/bob/Tax",
+                                        "get https://drive.example/Tax now", "file:///home/anna/Tax.pdf", "mailto:anna@example.com",
+                                        "bad; last read: '\"Tax'"}) {
+      const std::string once = withoutPrivatePaths(text);
+      ok = expect(withoutPrivatePaths(once) == once, std::format("cleaned twice, \"{}\" reads \"{}\"", once, withoutPrivatePaths(once)).c_str()) && ok;
+    }
     ok = expect(detail::logLine("{:>6}|{:<4}|{}", "a/b", std::string("x:"), 7) == "   a/b|x:  |7", "a text argument lost its format") && ok;
     return ok;
   }
