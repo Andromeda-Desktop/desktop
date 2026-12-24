@@ -112,6 +112,29 @@ namespace {
     return err.getMessage();
   }
 
+  std::string vpnFailureBody(VpnFailureKind kind) {
+    switch (kind) {
+    case VpnFailureKind::Rejected:
+      return i18n::tr("notifications.internal.vpn-connect-failed-rejected");
+    case VpnFailureKind::NoAnswer:
+      return i18n::tr("notifications.internal.vpn-connect-failed-no-answer");
+    case VpnFailureKind::BadAddress:
+      return i18n::tr("notifications.internal.vpn-connect-failed-address");
+    case VpnFailureKind::ProgramMissing:
+      return i18n::tr("notifications.internal.vpn-connect-failed-program-missing");
+    case VpnFailureKind::ProgramStopped:
+      return i18n::tr("notifications.internal.vpn-connect-failed-program-stopped");
+    case VpnFailureKind::NoNetwork:
+      return i18n::tr("notifications.internal.vpn-connect-failed-no-network");
+    case VpnFailureKind::NotAllowed:
+      return i18n::tr("notifications.internal.vpn-connect-failed-not-allowed");
+    case VpnFailureKind::NoSecret:
+    case VpnFailureKind::Other:
+      break;
+    }
+    return i18n::tr("notifications.internal.network-connect-failed-generic");
+  }
+
   // Body for an activation that started and then failed on the device.
   std::string connectFailureBody(JoinFailureKind kind) {
     switch (kind) {
@@ -305,6 +328,17 @@ void NetworkManagerService::attach() {
         }
       });
 
+  m_vpnActivation = std::make_unique<NmVpnActivation>(
+      m_bus, NmVpnActivation::Hooks{
+                 .failed = [this](const std::string& path, VpnFailureKind kind) { onVpnFailed(path, kind); },
+                 .answered =
+                     [this] {
+                       m_emitOnNextRefresh = true;
+                       refresh();
+                     },
+             }
+  );
+
   requestRebind();
   requestScan();
 }
@@ -317,6 +351,7 @@ void NetworkManagerService::detach() {
   // one must not land in the new state: expire them together with every proxy and cached path.
   m_lifetimeToken = std::make_shared<int>(0);
   m_nm.reset();
+  m_vpnActivation.reset();
   m_activeConnection.reset();
   m_activeDevice.reset();
   m_activeAp.reset();
@@ -1070,39 +1105,20 @@ void NetworkManagerService::deleteUnsavedConnection(const std::string& connectio
 }
 
 bool NetworkManagerService::activateVpnConnection(const VpnConnectionInfo& vpn) {
-  if (!available()) {
-    return false;
+  return available() && !vpn.path.empty() && m_vpnActivation->activate(vpn.path);
+}
+
+void NetworkManagerService::onVpnFailed(const std::string& profilePath, VpnFailureKind kind) {
+  const auto vpn = std::ranges::find(m_vpnConnections, profilePath, &VpnConnectionInfo::path);
+  // NoSecret: the user closed the password prompt, so there is nothing to tell.
+  if (vpn != m_vpnConnections.end() && kind != VpnFailureKind::NoSecret) {
+    service_notice::error(
+        i18n::tr("notifications.internal.network"),
+        i18n::tr("notifications.internal.vpn-connect-failed-title", "name", vpn->name), vpnFailureBody(kind)
+    );
   }
-  if (vpn.path.empty()) {
-    return false;
-  }
-  try {
-    // Async: ActivateConnection can involve polkit/agent interactions, and a
-    // synchronous call can stall the main loop while authorization is pending.
-    const std::string vpnName = vpn.name;
-    const std::string vpnPath = vpn.path;
-    const std::weak_ptr<int> lifetimeToken = m_lifetimeToken;
-    m_nm->callMethodAsync("ActivateConnection")
-        .onInterface(kNmInterface)
-        .withArguments(sdbus::ObjectPath{vpnPath}, sdbus::ObjectPath{"/"}, sdbus::ObjectPath{"/"})
-        .uponReplyInvoke([this, lifetimeToken, vpnName,
-                          vpnPath](std::optional<sdbus::Error> err, sdbus::ObjectPath activePath) {
-          if (lifetimeToken.expired()) {
-            return;
-          }
-          if (err.has_value()) {
-            kLog.warn("ActivateConnection(vpn) failed name={} path={}: {}", vpnName, vpnPath, err->what());
-          } else {
-            kLog.info("activating vpn name={} active={}", vpnName, std::string(std::move(activePath)));
-          }
-          m_emitOnNextRefresh = true;
-          refresh();
-        });
-    return true;
-  } catch (const sdbus::Error& e) {
-    kLog.warn("ActivateConnection(vpn) failed name={} path={} err={}", vpn.name, vpn.path, e.what());
-    return false;
-  }
+  m_emitOnNextRefresh = true;
+  refresh();
 }
 
 bool NetworkManagerService::deactivateVpnConnection(const VpnConnectionInfo& vpn) {

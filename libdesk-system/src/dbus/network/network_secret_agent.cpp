@@ -3,8 +3,9 @@
 #include "core/log.h"
 #include "core/timer_manager.h"
 #include "dbus/caller.h"
-#include "dbus/system_bus.h"
 #include "dbus/name_owner_watch.h"
+#include "dbus/system_bus.h"
+#include "util/secure_wipe.h"
 
 #include <cstdint>
 #include <map>
@@ -23,7 +24,7 @@ namespace {
 
   constexpr Logger kLog("network");
 
-  using SecretsDict = std::map<std::string, std::map<std::string, sdbus::Variant>>;
+  using SecretsDict = nm_profile::Settings;
 
   // No well-known name on the system bus — NM tracks the agent by the sender's
   // unique name from Register, and claiming a name would need a dbus policy.
@@ -37,28 +38,13 @@ namespace {
 
   constexpr std::uint32_t kNmSecretAgentGetSecretsFlagAllowInteraction = 0x1;
 
-  constexpr auto kWirelessSettingName = "802-11-wireless";
+  constexpr std::uint32_t kNmSecretAgentCapabilityVpnHints = 0x1;
+
+  constexpr auto kNoSecretsError = "org.freedesktop.NetworkManager.SecretManager.NoSecrets";
+  constexpr auto kUserCanceledError = "org.freedesktop.NetworkManager.SecretManager.UserCanceled";
+
   constexpr auto kWirelessSecuritySettingName = "802-11-wireless-security";
   constexpr auto kEnterpriseSettingName = "802-1x";
-  constexpr auto kPskKey = "psk";
-  constexpr auto kEapPasswordKey = "password";
-
-  std::string extractSsid(const SecretsDict& connection) {
-    auto wifiIt = connection.find(kWirelessSettingName);
-    if (wifiIt == connection.end()) {
-      return {};
-    }
-    auto ssidIt = wifiIt->second.find("ssid");
-    if (ssidIt == wifiIt->second.end()) {
-      return {};
-    }
-    try {
-      const auto bytes = ssidIt->second.get<std::vector<std::uint8_t>>();
-      return std::string(bytes.begin(), bytes.end());
-    } catch (const sdbus::Error&) {
-      return {};
-    }
-  }
 
 } // namespace
 
@@ -73,9 +59,12 @@ struct NetworkSecretAgent::Impl {
   // The one GetSecrets the UI asks about; it ends by an answer, a cancel or the deadline, so NM never waits for good.
   struct Prompt {
     sdbus::Result<SecretsDict> result;
+    std::string connectionPath;
     std::string settingName;
+    SecretRequest request;
   };
   std::optional<Prompt> pending;
+  std::uint64_t lastRequest = 0;
   Timer pendingDeadline;
 
   explicit Impl(SystemBus& b) : bus(b) {}
@@ -84,9 +73,11 @@ struct NetworkSecretAgent::Impl {
     registered = false;
     try {
       agentManager = sdbus::createProxy(bus.connection(), kNmBusName, kAgentManagerObjectPath);
-      agentManager->callMethodAsync("Register")
+      // Only with VPN_HINTS on every agent does NetworkManager let a VPN's program ask while it connects: for a code,
+      // or again after a wrong password. Without it such a VPN just fails.
+      agentManager->callMethodAsync("RegisterWithCapabilities")
           .onInterface(kAgentManagerInterface)
-          .withArguments(std::string(kAgentIdentifier))
+          .withArguments(std::string(kAgentIdentifier), kNmSecretAgentCapabilityVpnHints)
           .uponReplyInvoke([this](std::optional<sdbus::Error> error) {
             registered = !error.has_value();
             if (error.has_value()) {
@@ -100,57 +91,53 @@ struct NetworkSecretAgent::Impl {
     }
   }
 
+  static void refuse(sdbus::Result<SecretsDict>& result, const char* error, std::string reason) {
+    kLog.debug("GetSecrets refused: {}", reason);
+    result.returnError(sdbus::Error{sdbus::Error::Name{error}, std::move(reason)});
+  }
+
   void onGetSecrets(
-      sdbus::Result<SecretsDict>&& result, const SecretsDict& connection, sdbus::ObjectPath connectionPath,
-      std::string settingName, const std::vector<std::string>& /*hints*/, std::uint32_t flags
+      sdbus::Result<SecretsDict>&& result, const SecretsDict& connection, const std::string& connectionPath,
+      std::string settingName, const std::vector<std::string>& hints, std::uint32_t flags
   ) {
     if ((flags & kNmSecretAgentGetSecretsFlagAllowInteraction) == 0U) {
-      kLog.debug("GetSecrets without ALLOW_INTERACTION -> NoSecrets");
-      result.returnError(
-          sdbus::Error{
-              sdbus::Error::Name{"org.freedesktop.NetworkManager.SecretManager.NoSecrets"},
-              "no interactive prompt permitted"
-          }
-      );
+      refuse(result, kNoSecretsError, "no interactive prompt permitted");
       return;
     }
-    // NM asks for the pre-shared key under "802-11-wireless-security" and for EAP
-    // credentials under "802-1x". Rejecting the latter is what leaves an
-    // enterprise profile unable to re-authenticate after its password changes.
-    if (settingName != kWirelessSecuritySettingName && settingName != kEnterpriseSettingName) {
-      kLog.debug("GetSecrets for unsupported setting \"{}\" -> NoSecrets", settingName);
-      result.returnError(
-          sdbus::Error{
-              sdbus::Error::Name{"org.freedesktop.NetworkManager.SecretManager.NoSecrets"}, "unsupported setting"
-          }
-      );
+    if (settingName == kWirelessSecuritySettingName || settingName == kEnterpriseSettingName) {
+      // The Wi-Fi pages ask before they join; failing fast shows their own "wrong password" row.
+      refuse(result, kUserCanceledError, "no prompt for Wi-Fi");
+      return;
+    }
+    if (settingName != nm_vpn_secrets::kVpnSetting && settingName != nm_vpn_secrets::kWireguardSetting) {
+      refuse(result, kNoSecretsError, "unsupported setting");
       return;
     }
     if (pending.has_value()) {
-      kLog.debug("GetSecrets while another is pending -> NoSecrets");
-      result.returnError(
-          sdbus::Error{
-              sdbus::Error::Name{"org.freedesktop.NetworkManager.SecretManager.NoSecrets"},
-              "another secret request is already pending"
-          }
-      );
+      refuse(result, kNoSecretsError, "another secret request is already pending");
+      return;
+    }
+    if (!requestCallback) {
+      // No UI available; fail fast so NM doesn't sit waiting.
+      refuse(result, kUserCanceledError, "no UI handler");
       return;
     }
 
-    SecretRequest request;
-    request.ssid = extractSsid(connection);
-    request.settingName = settingName;
-    kLog.info("GetSecrets prompt ssid=\"{}\" path={}", request.ssid, std::string(std::move(connectionPath)));
-
-    pending = Prompt{.result = std::move(result), .settingName = settingName};
+    SecretRequest request{
+        .id = ++lastRequest,
+        .name = nm_profile::stringOf(connection, "connection", "id").value_or(std::string{}),
+        .ask = nm_vpn_secrets::askFor(connection, settingName, hints),
+    };
+    // The name stays out of the log: it names the user's employer or provider.
+    kLog.info("asking for {} secret(s) of {} path={}", request.ask.fields.size(), settingName, connectionPath);
+    pending = Prompt{
+        .result = std::move(result),
+        .connectionPath = connectionPath,
+        .settingName = std::move(settingName),
+        .request = std::move(request),
+    };
     pendingDeadline.start(std::chrono::minutes(5), [this] { cancelPending("no answer in 5 minutes"); });
-
-    if (requestCallback) {
-      requestCallback(request);
-    } else {
-      // No UI available; fail fast so NM doesn't sit waiting.
-      cancelPending("no UI handler");
-    }
+    requestCallback(&pending->request);
   }
 
   void cancelPending(const std::string& reason) {
@@ -158,20 +145,27 @@ struct NetworkSecretAgent::Impl {
     if (!prompt.has_value()) {
       return;
     }
-    prompt->result.returnError(
-        sdbus::Error{sdbus::Error::Name{"org.freedesktop.NetworkManager.SecretManager.UserCanceled"}, reason}
-    );
+    prompt->result.returnError(sdbus::Error{sdbus::Error::Name{kUserCanceledError}, reason});
+    ended();
   }
 
-  void submitPending(const std::string& secret) {
+  void submitPending(std::vector<std::string>& values) {
     std::optional<Prompt> prompt = takePending();
-    if (!prompt.has_value()) {
-      return;
+    if (prompt.has_value()) {
+      prompt->result.returnResults(nm_vpn_secrets::reply(prompt->settingName, prompt->request.ask.fields, values));
     }
-    SecretsDict secrets;
-    const auto* key = prompt->settingName == kEnterpriseSettingName ? kEapPasswordKey : kPskKey;
-    secrets[prompt->settingName][key] = sdbus::Variant{secret};
-    prompt->result.returnResults(secrets);
+    for (std::string& value : values) {
+      util::secureWipe(value);
+    }
+    if (prompt.has_value()) {
+      ended();
+    }
+  }
+
+  void ended() {
+    if (requestCallback) {
+      requestCallback(nullptr);
+    }
   }
 
   std::optional<Prompt> takePending() {
@@ -195,14 +189,19 @@ NetworkSecretAgent::NetworkSecretAgent(SystemBus& bus) : m_impl(std::make_unique
                              ) {
                 requireNameOwner(m_impl->bus.connection(), kNmBusName);
                 m_impl->onGetSecrets(
-                    std::move(result), connection, std::move(connectionPath), std::move(settingName), hints, flags
+                    std::move(result), connection, std::string(std::move(connectionPath)), std::move(settingName),
+                    hints, flags
                 );
               }),
           sdbus::registerMethod("CancelGetSecrets")
               .withInputParamNames("connection_path", "setting_name")
-              .implementedAs([this](const sdbus::ObjectPath& /*connectionPath*/, const std::string& /*settingName*/) {
+              .implementedAs([this](const sdbus::ObjectPath& connectionPath, const std::string& settingName) {
                 requireNameOwner(m_impl->bus.connection(), kNmBusName);
-                m_impl->cancelPending("NM canceled");
+                if (m_impl->pending.has_value()
+                    && m_impl->pending->connectionPath == std::string(connectionPath)
+                    && m_impl->pending->settingName == settingName) {
+                  m_impl->cancelPending("NM canceled");
+                }
               }),
           sdbus::registerMethod("SaveSecrets")
               .withInputParamNames("connection", "connection_path")
@@ -234,6 +233,7 @@ NetworkSecretAgent::~NetworkSecretAgent() {
     return;
   }
   m_impl->nmOwner = {};
+  m_impl->requestCallback = nullptr;
   m_impl->cancelPending("agent shutting down");
   if (!m_impl->registered) {
     return;
@@ -252,18 +252,18 @@ void NetworkSecretAgent::setRequestCallback(RequestCallback callback) {
   }
 }
 
-void NetworkSecretAgent::submitSecret(const std::string& secret) {
+void NetworkSecretAgent::submit(std::vector<std::string> values) {
   if (m_impl != nullptr) {
-    m_impl->submitPending(secret);
+    m_impl->submitPending(values);
   }
 }
 
-void NetworkSecretAgent::cancelSecret() {
+void NetworkSecretAgent::cancel() {
   if (m_impl != nullptr) {
     m_impl->cancelPending("user canceled");
   }
 }
 
-bool NetworkSecretAgent::hasPendingRequest() const noexcept {
-  return m_impl != nullptr && m_impl->pending.has_value();
+const NetworkSecretAgent::SecretRequest* NetworkSecretAgent::pendingRequest() const noexcept {
+  return m_impl != nullptr && m_impl->pending.has_value() ? &m_impl->pending->request : nullptr;
 }

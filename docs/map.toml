@@ -664,6 +664,15 @@ build = "shell"
 notes = "The polkit backend is in system/crates/andromeda-system/src/polkit.rs."
 
 [[feature]]
+name = "vpn sign-in"
+keywords = ["vpn", "vpn password", "vpn code", "secret agent", "openvpn", "wireguard"]
+module = "shell"
+entry = ["shell/src/shell/network/vpn_prompt_panel.cpp", "libdesk-system/src/dbus/network/network_secret_agent.cpp", "libdesk-system/src/dbus/network/nm_vpn_activation.cpp"]
+test = "tests/e2e/vpn_sign_in.sh"
+build = "shell"
+notes = "NetworkManager asks the secret agent; nm_vpn_secrets.cpp says which fields. NmVpnActivation follows a connect to its end and names the reason of a failure."
+
+[[feature]]
 name = "clipboard"
 keywords = ["clipboard", "copy paste", "clipboard history", "paste"]
 module = "shell"

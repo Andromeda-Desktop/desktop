@@ -137,6 +137,7 @@ class SystemHealthService;
 class SoftwareUpdateService;
 class SetupWizardPanel;
 class PolkitPanel;
+class VpnPromptPanel;
 class AmbientLightService;
 class EasyEffectsService;
 class INetworkService;
@@ -275,6 +276,8 @@ private:
   // The one way to change what the authentication dialog shows.
   void handleAuthDialog(AuthDialogEvent event);
   void syncAuthPanel();
+  // Shows, refreshes or closes the VPN sign-in to match the network agent's pending request.
+  void syncVpnPrompt();
   void dropPolkitAgent();
   [[nodiscard]] bool likelySupportsInSessionPolkit() const noexcept;
   void syncClipboardService();
@@ -417,6 +420,7 @@ private:
   SetupWizardPanel* m_setupWizard = nullptr;
   // Owned by m_panelManager.
   PolkitPanel* m_polkitPanel = nullptr;
+  VpnPromptPanel* m_vpnPromptPanel = nullptr;
   SoftwareUpdateService* softwareUpdateService();
   // display.brightness_step: the brightness each display had before a rule dimmed it one step.
   std::map<std::string, float> m_dimmedFrom;

@@ -103,6 +103,7 @@
 #include "shell/calendar_panel/calendar_panel.h"
 #include "shell/panel/plugin_panel.h"
 #include "shell/phone/phone_panel.h"
+#include "shell/network/vpn_prompt_panel.h"
 #include "shell/polkit/polkit_panel.h"
 #include "shell/session/session_ipc.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
@@ -1162,6 +1163,12 @@ void Application::initPanelManagerAndPanels() {
                                [this](AuthDialogEvent event) { handleAuthDialog(event); });
   m_polkitPanel = polkitPanel.get();
   m_panelManager.registerPanel("polkit", std::move(polkitPanel));
+  auto vpnPromptPanel = std::make_unique<VpnPromptPanel>(
+      [this] { return networkSecretAgent(); },
+      [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { syncVpnPrompt(); }); }
+  );
+  m_vpnPromptPanel = vpnPromptPanel.get();
+  m_panelManager.registerPanel(VpnPromptPanel::kPanelId, std::move(vpnPromptPanel));
   auto setupWizard = std::make_unique<SetupWizardPanel>(&m_configService, &m_wayland, m_linkService.get(),
                                                         m_systemBus.get(), [this] { return softwareUpdateService(); });
   m_setupWizard = setupWizard.get();

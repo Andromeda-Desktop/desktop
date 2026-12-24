@@ -99,6 +99,7 @@
 #include "shell/greeter/greeter_appearance_sync.h"
 #include "shell/launcher/launcher_panel.h"
 #include "shell/panel/plugin_panel.h"
+#include "shell/network/vpn_prompt_panel.h"
 #include "shell/polkit/polkit_panel.h"
 #include "shell/session/session_ipc.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
@@ -551,11 +552,27 @@ void Application::syncAuthPanel() {
     if (open) {
       m_panelManager.close();
     }
+    syncVpnPrompt();
   } else if (!open) {
     wl_output* output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
     m_panelManager.openPanel("polkit", PanelOpenRequest{.output = output});
   } else {
     m_panelManager.refresh();
+  }
+}
+
+void Application::syncVpnPrompt() {
+  NetworkSecretAgent* agent = networkSecretAgent();
+  const auto* request = agent != nullptr ? agent->pendingRequest() : nullptr;
+  if (m_panelManager.isOpenPanel(VpnPromptPanel::kPanelId)) {
+    // A window asks for one request only. Its close comes back here and opens the next one.
+    if (request == nullptr || request->id != m_vpnPromptPanel->shownRequest()) {
+      m_panelManager.close();
+    }
+  } else if (request != nullptr && m_authDialog.mode() == AuthDialogMode::Closed) {
+    // An open administrator prompt goes first; syncAuthPanel comes back here when it closes.
+    wl_output* output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
+    m_panelManager.openPanel(VpnPromptPanel::kPanelId, PanelOpenRequest{.output = output});
   }
 }
 
@@ -1705,6 +1722,9 @@ void Application::initSystemBusServices() {
                     m_panelManager.refresh();
                   }
                 },
+            // Deferred: the agent calls from inside a bus method or from the prompt's own button.
+            .secretRequestChanged =
+                [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { syncVpnPrompt(); }); },
         }
     );
     auto refreshBluetoothUi = [this, shouldRefreshControlCenter] {

@@ -75,6 +75,8 @@ _sources = files(
   'src/dbus/network/wpa_supplicant_service.cpp',
   'src/dbus/network/nm_hotspot.cpp',
   'src/dbus/network/nm_profile.cpp',
+  'src/dbus/network/nm_vpn_activation.cpp',
+  'src/dbus/network/nm_vpn_secrets.cpp',
   'src/dbus/network/network_qr.cpp',
   'src/dbus/network/hotspot_clients.cpp',
   'src/dbus/bluetooth/bluetooth_agent.cpp',

@@ -51,6 +51,45 @@ enum class NetworkConnectivity {
 // Activating: NetworkManager has a VPN connection that is not up yet (no routes, or waiting for a secret).
 enum class VpnState : std::uint8_t { Off, Activating, Up };
 
+// Why a VPN did not connect.
+enum class VpnFailureKind : std::uint8_t {
+  Rejected,       // The server refused the user name, password or code.
+  NoSecret,       // The password was not typed.
+  NoAnswer,       // The server did not answer in time.
+  BadAddress,     // The server's or the profile's IP settings cannot be used.
+  ProgramMissing, // The NetworkManager plugin for this kind of VPN is not installed.
+  ProgramStopped, // The VPN's program did not start, or gave up.
+  NoNetwork,      // This computer is not connected to a network.
+  NotAllowed,     // NetworkManager does not let this user connect it.
+  Other,
+};
+
+// nm-dbus-interface.h NMActiveConnectionStateReason; nullopt when the user or a removed profile ended it.
+[[nodiscard]] constexpr std::optional<VpnFailureKind> vpnFailureKind(std::uint32_t activeReason) noexcept {
+  switch (activeReason) {
+  case 2:  // USER_DISCONNECTED
+  case 11: // CONNECTION_REMOVED
+    return std::nullopt;
+  case 3:  // DEVICE_DISCONNECTED
+  case 12: // DEPENDENCY_FAILED
+    return VpnFailureKind::NoNetwork;
+  case 4: // SERVICE_STOPPED
+  case 7: // SERVICE_START_TIMEOUT
+  case 8: // SERVICE_START_FAILED
+    return VpnFailureKind::ProgramStopped;
+  case 5: // IP_CONFIG_INVALID
+    return VpnFailureKind::BadAddress;
+  case 6: // CONNECT_TIMEOUT
+    return VpnFailureKind::NoAnswer;
+  case 9: // NO_SECRETS
+    return VpnFailureKind::NoSecret;
+  case 10: // LOGIN_FAILED
+    return VpnFailureKind::Rejected;
+  default:
+    return VpnFailureKind::Other;
+  }
+}
+
 // What the primary connection reaches: NetworkManager's Connectivity property (NMConnectivityState 0..4).
 enum class InternetReach : std::uint8_t { Unknown, None, Portal, Limited, Full };
 

@@ -176,6 +176,20 @@
     "user-system": "system",
     "user-you": "you"
   },
+  "vpn-prompt": {
+    "code": "Code",
+    "connect": "Connect",
+    "key-password": "Password of the VPN's key",
+    "message": "This VPN needs a password to connect.",
+    "message-again": "That password did not work. Type it again.",
+    "message-code": "The VPN server asks for a code.",
+    "password": "Password",
+    "preshared-key": "Preshared key",
+    "private-key": "Private key",
+    "proxy-password": "Proxy password",
+    "title": "Sign in to {name}",
+    "title-unnamed": "Sign in to VPN"
+  },
   "auth": {
     "askpass": {
       "requested-by": "Requested by {process} (pid {pid})",
@@ -2227,6 +2241,14 @@
       "network-connect-failed-title": "Could not connect to {ssid}",
       "network-connect-failed-untrusted-server": "The network's sign-in server could not be checked.",
       "network-wireless-failed": "Could not change Wi-Fi",
+      "vpn-connect-failed-address": "The address settings cannot be used on this computer. The VPN's file may be out of date.",
+      "vpn-connect-failed-no-answer": "The VPN server did not answer.",
+      "vpn-connect-failed-no-network": "This computer is not connected to a network.",
+      "vpn-connect-failed-not-allowed": "This VPN belongs to another account on this computer.",
+      "vpn-connect-failed-program-missing": "The program for this kind of VPN is not installed.",
+      "vpn-connect-failed-program-stopped": "The VPN's program stopped before it connected. The VPN's settings may be wrong.",
+      "vpn-connect-failed-rejected": "The VPN server refused the sign-in.",
+      "vpn-connect-failed-title": "{name} did not connect",
       "network-disconnect-failed": "Could not disconnect from the network",
       "polkit-agent": "Polkit Agent",
       "polkit-no-session": "Polkit agent needs logind, elogind, or XDG_SESSION_ID. On seatd-only setups it cannot register for graphical prompts. Use terminal pkexec for greeter sync, or install elogind for in-session authentication.",
