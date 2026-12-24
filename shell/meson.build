@@ -1498,6 +1498,7 @@ if build_tests
     'lock_hint_render',
     'offscreen_render',
     'galaxy_render',
+    'glyph_change_render',
     'render_occlusion',
     'lockscreen_session_actions',
     'legacy_home_move',
