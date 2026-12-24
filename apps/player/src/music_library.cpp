@@ -26,7 +26,13 @@ namespace fs = std::filesystem;
 
 namespace {
   constexpr Logger kLog("library");
-  constexpr int kCacheVersion = 2; // 2: hasArt
+  constexpr int kCacheVersion = 3; // 3: the length of files that do not state it
+
+  std::string owned(gchar* text) {
+    std::string out = text != nullptr ? text : "";
+    g_free(text);
+    return out;
+  }
 
   std::int64_t mtimeOf(const fs::path& path) {
     struct stat st {};
@@ -121,11 +127,14 @@ bool MusicLibrary::readTags(const fs::path& path, MusicTrack& out, const std::st
     }
     return nullptr;
   };
-  const auto text = [&](const char* key) { const char* v = get(key); return v != nullptr ? std::string(v) : std::string(); };
+  const auto text = [&](const char* key) {
+    const char* v = get(key);
+    return v != nullptr ? owned(g_utf8_make_valid(v, -1)) : std::string();
+  };
   out.path = path;
   out.title = text("title");
   if (out.title.empty()) {
-    out.title = path.stem().string();
+    out.title = owned(g_filename_display_name(path.stem().c_str()));
   }
   out.artist = text("artist");
   out.albumArtist = text("album_artist");
@@ -136,13 +145,24 @@ bool MusicLibrary::readTags(const fs::path& path, MusicTrack& out, const std::st
   for (unsigned i = 0; i < ctx->nb_streams; ++i) {
     out.hasArt = out.hasArt || (ctx->streams[i]->disposition & AV_DISPOSITION_ATTACHED_PIC) != 0;
   }
-  const AVStream* stream = ctx->streams[audio];
-  out.duration = ctx->duration > 0                         ? static_cast<double>(ctx->duration) / AV_TIME_BASE
-      : stream->duration > 0 && stream->time_base.den > 0 ? static_cast<double>(stream->duration) * av_q2d(stream->time_base)
-                                                          : 0.0;
+  const auto length = [&] {
+    const AVStream* stream = ctx->streams[audio];
+    return ctx->duration > 0                                ? static_cast<double>(ctx->duration) / AV_TIME_BASE
+        : stream->duration > 0 && stream->time_base.den > 0 ? static_cast<double>(stream->duration) * av_q2d(stream->time_base)
+                                                            : 0.0;
+  };
+  out.duration = length();
+  // An MP3 or AAC file without a length header: the first frames tell the bit rate, and that the length.
+  if (out.duration <= 0.0 && avformat_find_stream_info(ctx, nullptr) >= 0) {
+    out.duration = length();
+  }
   out.mtimeNs = mtimeOf(path);
   avformat_close_input(&ctx);
   return true;
+}
+
+std::string MusicLibrary::orderKey(const std::string& name) {
+  return owned(g_utf8_collate_key_for_filename(name.c_str(), -1));
 }
 
 std::vector<MusicAlbum> MusicLibrary::groupAlbums(const std::vector<MusicTrack>& tracks) {
@@ -180,14 +200,30 @@ std::vector<MusicAlbum> MusicLibrary::groupAlbums(const std::vector<MusicTrack>&
   for (const auto& [key, mixed] : mixedArtists) {
     byKey[key].artist = "Various Artists";
   }
-  std::vector<MusicAlbum> out;
+  struct Ordered {
+    std::string artist;
+    std::string title;
+    MusicAlbum album;
+  };
+  std::vector<Ordered> ordered;
+  ordered.reserve(byKey.size());
   for (auto& [key, album] : byKey) {
     std::ranges::sort(album.tracks, [&](std::size_t a, std::size_t b) {
       const MusicTrack& x = tracks[a];
       const MusicTrack& y = tracks[b];
       return std::tie(x.disc, x.track, x.path) < std::tie(y.disc, y.track, y.path);
     });
-    out.push_back(std::move(album));
+    std::string artist = orderKey(album.artist);
+    std::string title = orderKey(album.title);
+    ordered.push_back({.artist = std::move(artist), .title = std::move(title), .album = std::move(album)});
+  }
+  std::ranges::stable_sort(ordered, [](const Ordered& a, const Ordered& b) {
+    return std::tie(a.artist, a.album.artist, a.title) < std::tie(b.artist, b.album.artist, b.title);
+  });
+  std::vector<MusicAlbum> out;
+  out.reserve(ordered.size());
+  for (Ordered& entry : ordered) {
+    out.push_back(std::move(entry.album));
   }
   return out;
 }
@@ -405,13 +441,15 @@ void MusicLibrary::scan(std::function<void()> done) {
         result->playlists.push_back(readPlaylist(entry.path()));
       }
     }
-    std::ranges::sort(result->playlists, {}, &MusicPlaylist::name);
+    std::ranges::sort(result->playlists, {}, [](const MusicPlaylist& list) { return orderKey(list.name); });
 
     nlohmann::json cache{{"version", kCacheVersion}, {"tracks", nlohmann::json::array()}};
     for (const MusicTrack& t : result->tracks) {
       cache["tracks"].push_back(toJson(t));
     }
-    if (!andromeda::writeFileReplacing(m_cacheFile, cache.dump())) {
+    // A path that is not UTF-8 is stored damaged, so its file is read again next time.
+    if (!andromeda::writeFileReplacing(m_cacheFile,
+                                       cache.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace))) {
       kLog.warn("cannot write {}", m_cacheFile.string());
     }
     kLog.debug("scan read {} files", opened);
