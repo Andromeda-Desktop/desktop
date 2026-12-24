@@ -65,6 +65,9 @@ namespace {
     expect(journal.records().size() == 3, "the same setting later is a new change");
     journal.record({change(kSize, number(70), number(60))}, 201'000);
     expect(journal.records().size() == 2, "a value tried and put back is no change");
+    ChangeJournal tried = journal;
+    tried.record({change(kSize, number(60), number(80))}, 202'000);
+    expect(tried.records().size() == 3, "a change after one put back does not join an older one");
     journal.record({change({"wallpaper", "last"}, "", storedText("/a.jpg"))}, 300'000);
     expect(journal.records().size() == 2, "the wallpaper in use stays out");
   }
@@ -101,8 +104,11 @@ namespace {
     journal.record({change(bar, "", "v = {enabled = true}")}, 100'000);
     journal.record({change(thickness, "", number(40))}, 200'000);
     ChangeJournal removed = journal;
-    (void)journal.undo(0);
+    const std::string whole = "v = {enabled = true, thickness = 40}";
+    (void)journal.undo(0, [&whole](const std::vector<std::string>&) { return std::optional(whole); });
     expect(journal.records().empty(), "an added bar takes its later changes with it");
+    const auto back = journal.redo(250'000);
+    expect(back.size() == 1 && back[0].after == whole, "redo brings the bar back with its later changes");
     removed.record({change(bar, "v = {enabled = true, thickness = 40}", "")}, 300'000);
     expect(removed.undo(1).empty(), "a value of a removed bar does not bring the bar back");
   }

@@ -923,7 +923,7 @@ void AtspiBridge::updateTree() {
       seen.insert(next.id);
       if (m_strict && (next.states & bit(kShowing)) != 0 && next.name.empty() && accessibleRoleNeedsName(next.role) && !m_reportedUnnamed[next.id]) {
         m_reportedUnnamed[next.id] = true;
-        kLog.warn("a11y strict: unnamed {} in window \"{}\"", roleName(next.role), title);
+        kLog.warn("a11y strict: unnamed {} in window \"{}\"", roleName(next.role), Private{title});
       }
 
       auto it = m_items.find(next.id);

@@ -8,6 +8,8 @@ use std::rc::Rc;
 use alpm::{Alpm, PrepareData, Progress, Question, TransFlag};
 use anyhow::{Context, Result, anyhow, bail};
 
+use crate::apps::{Report, Stop};
+
 pub enum Event {
     /// (stage, percent 0-100, package)
     Progress(String, i32, String),
@@ -79,7 +81,7 @@ fn record_questions(alpm: &Alpm, asked: &Rc<RefCell<Vec<String>>>, accepted: &[S
             Question::SelectProvider(mut q) => {
                 q.set_index(0);
                 let names: Vec<&str> = q.providers().iter().map(|p| p.name()).collect();
-                format!("choose a provider for {}: {}", q.depend(), names.join(", "))
+                format!("{PROVIDER} {}: {}", q.depend(), names.join(", "))
             }
             Question::ImportKey(mut q) => {
                 let text = format!("import PGP key {} ({})", q.fingerprint(), q.uid());
@@ -126,6 +128,8 @@ fn refuse_system_upgrades(alpm: &Alpm) -> Result<()> {
 
 /// pacman's built-in `SYSHOOKDIR`, ahead of the configured `HookDir`s so those override it by name.
 const SYSTEM_HOOK_DIR: &str = "/usr/share/libalpm/hooks/";
+/// The start of the question text for several packages that do the same.
+const PROVIDER: &str = "choose a provider for";
 /// The end of the question text for a package libalpm would drop for unmet dependencies.
 const UNMET: &str = "(their dependencies cannot be met)";
 
@@ -170,6 +174,123 @@ pub fn repair(targets: &[String], journal_time: std::time::SystemTime) -> Result
     })();
     let _ = alpm.trans_release();
     result
+}
+
+/// Installs one package with what it needs, from the databases as they are: a sync without an upgrade would leave a
+/// partial upgrade, and so would a new package that brings newer ones for what is here.
+pub fn install(package: &str, report: &Report, before_commit: &mut dyn FnMut(&[String]) -> Result<()>) -> Result<()> {
+    let (conf, mut alpm) = open()?;
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    // Of several packages that do the same the first one, as pacman offers; any other question stops the install.
+    record_questions(&alpm, &asked, &[]);
+    alpm.trans_init(TransFlag::NONE).map_err(why)?;
+    let result = (|| -> Result<()> {
+        let found = alpm.syncdbs().iter().find_map(|db| db.pkg(package).ok());
+        let found = found.ok_or_else(|| Stop::error("gone", format!("no repository has {package}")))?;
+        if alpm.localdb().pkg(package).is_ok() {
+            return Ok(());
+        }
+        alpm.trans_add_pkg(found).map_err(|e| anyhow!("add {package}: {e}"))?;
+        alpm.trans_prepare().map_err(|e| match e.data() {
+            Some(PrepareData::UnsatisfiedDeps(missing)) => {
+                let deps: Vec<String> = missing.iter().map(|m| m.depend().to_string()).collect();
+                Stop::error("update-first", format!("{package} needs {}", deps.join(", ")))
+            }
+            Some(PrepareData::ConflictingDeps(_)) => Stop::error("conflict", format!("prepare: {e}")),
+            _ => anyhow!("prepare: {e}"),
+        })?;
+        refuse_questions(&asked)?;
+        let newer: Vec<&str> =
+            alpm.trans_add().iter().map(|p| p.name()).filter(|name| alpm.localdb().pkg(*name).is_ok()).collect();
+        if !newer.is_empty() {
+            return Err(Stop::error("update-first", format!("{package} needs newer {}", newer.join(", "))));
+        }
+        if let Some(removed) = alpm.trans_remove().iter().next() {
+            return Err(Stop::error("conflict", format!("{package} would remove {}", removed.name())));
+        }
+        let targets: Vec<String> = alpm.trans_add().iter().map(|p| format!("{} {}", p.name(), p.version())).collect();
+        let total = alpm.trans_add().iter().map(|p| u64::try_from(p.download_size()).unwrap_or(0)).sum::<u64>();
+        before_commit(&targets)?;
+        report(0, total);
+        let report = report.clone();
+        let done = RefCell::new(std::collections::HashMap::<String, u64>::new());
+        alpm.set_dl_cb((), move |file, event, ()| {
+            let bytes = match event.event() {
+                alpm::DownloadEvent::Progress(p) => p.downloaded,
+                alpm::DownloadEvent::Completed(c) => c.total,
+                _ => return,
+            };
+            // A signature counts for nothing in the size of a package.
+            if std::path::Path::new(file).extension().is_none_or(|end| end != "sig") {
+                let mut done = done.borrow_mut();
+                done.insert(file.to_owned(), u64::try_from(bytes).unwrap_or(0));
+                report(done.values().sum::<u64>().min(total), total);
+            }
+        });
+        let answer = alpm.trans_commit().map_err(|e| anyhow!("commit: {e}"));
+        refuse_questions(&asked)?;
+        answer.map_err(|e| why_not(&e, &alpm))
+    })();
+    let _ = alpm.trans_release();
+    drop(conf);
+    result
+}
+
+/// Removes one package and what only it needed (`pacman -Rs`).
+pub fn remove(package: &str, before_commit: &mut dyn FnMut(&[String]) -> Result<()>) -> Result<()> {
+    let (_, mut alpm) = open()?;
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    record_questions(&alpm, &asked, &[]);
+    alpm.trans_init(TransFlag::RECURSE).map_err(why)?;
+    let result = (|| -> Result<()> {
+        let Ok(here) = alpm.localdb().pkg(package) else { return Ok(()) };
+        alpm.trans_remove_pkg(here).map_err(|e| anyhow!("remove {package}: {e}"))?;
+        alpm.trans_prepare().map_err(|e| match e.data() {
+            Some(PrepareData::UnsatisfiedDeps(missing)) => {
+                let by: Vec<&str> = missing.iter().map(alpm::DepMissing::target).collect();
+                Stop::error("needed", format!("{} needs {package}", by.join(", ")))
+            }
+            _ => anyhow!("prepare: {e}"),
+        })?;
+        refuse_questions(&asked)?;
+        let targets: Vec<String> = alpm.trans_remove().iter().map(|p| format!("-{}", p.name())).collect();
+        before_commit(&targets)?;
+        alpm.trans_commit().map_err(|e| anyhow!("commit: {e}"))
+    })();
+    let _ = alpm.trans_release();
+    result
+}
+
+fn refuse_questions(asked: &Rc<RefCell<Vec<String>>>) -> Result<()> {
+    let asked = asked.borrow();
+    match asked.iter().find(|q| !q.starts_with(PROVIDER)) {
+        Some(q) if q.starts_with("import PGP key") => Err(Stop::error("signature", q.clone())),
+        Some(q) => Err(Stop::error("conflict", q.clone())),
+        None => Ok(()),
+    }
+}
+
+/// The databases are locked while pacman runs somewhere else.
+fn why(e: alpm::Error) -> anyhow::Error {
+    if e == alpm::Error::HandleLock { Stop::error("busy", e.to_string()) } else { anyhow!("start transaction: {e}") }
+}
+
+/// Arch's servers keep only the latest file of a package, so old databases ask for ones that are gone.
+fn why_not(e: &anyhow::Error, alpm: &Alpm) -> anyhow::Error {
+    const OLD: std::time::Duration = std::time::Duration::from_secs(2 * 24 * 3600);
+    let text = format!("{e:#}");
+    let reason = match alpm.last_error() {
+        alpm::Error::DiskSpace => "space",
+        alpm::Error::PkgInvalidSig | alpm::Error::PkgMissingSig | alpm::Error::PkgInvalidChecksum => "signature",
+        alpm::Error::Retrieve | alpm::Error::ExternalDownload | alpm::Error::Libcurl => {
+            let written =
+                std::fs::metadata(std::path::Path::new(alpm.dbpath()).join("sync")).and_then(|m| m.modified());
+            let old = written.is_ok_and(|t| t.elapsed().is_ok_and(|age| age > OLD));
+            if old { "update-first" } else { "network" }
+        }
+        _ => "other",
+    };
+    Stop::error(reason, text)
 }
 
 /// `before_commit` runs once the commit is certain (the snapshot); its error stops the upgrade.

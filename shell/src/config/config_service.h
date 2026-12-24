@@ -262,6 +262,19 @@ public:
   // to the compositor adds those changes with noteChanges.
   [[nodiscard]] const noctalia::config::ChangeJournal& changeJournal() const noexcept { return m_journal; }
   void noteChanges(std::vector<noctalia::config::SettingChange> changes);
+  // Held during writes that are not the user's: a migration, an undo.
+  class JournalPause {
+  public:
+    explicit JournalPause(ConfigService& config)
+        : m_config(config), m_before(std::exchange(config.m_journalPaused, true)) {}
+    ~JournalPause() { m_config.m_journalPaused = m_before; }
+    JournalPause(const JournalPause&) = delete;
+    JournalPause& operator=(const JournalPause&) = delete;
+
+  private:
+    ConfigService& m_config;
+    bool m_before;
+  };
   // Takes the change at `index` back, or brings the last one taken back again, and returns what the caller writes to
   // the compositor. nullopt (see lastMutationError): the values no longer fit, nothing changed.
   [[nodiscard]] std::optional<CompositorWrites> undoChange(std::size_t index);
@@ -367,20 +380,7 @@ private:
   // deep-merged into Config.
   StateStore m_stateStore;
   noctalia::config::ChangeJournal m_journal;
-  // Writes that are not the user's: a migration, an undo.
   bool m_journalPaused = false;
-  class JournalPause {
-  public:
-    explicit JournalPause(ConfigService& config)
-        : m_config(config), m_before(std::exchange(config.m_journalPaused, true)) {}
-    ~JournalPause() { m_config.m_journalPaused = m_before; }
-    JournalPause(const JournalPause&) = delete;
-    JournalPause& operator=(const JournalPause&) = delete;
-
-  private:
-    ConfigService& m_config;
-    bool m_before;
-  };
   // Marker file (state dir): its existence means onboarding has been completed
   // or dismissed. Single canonical signal for the setup wizard.
   std::string m_setupMarkerPath;
