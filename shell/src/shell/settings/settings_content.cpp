@@ -275,102 +275,6 @@ namespace settings {
       }
     };
 
-    const auto makeSessionActionsInlineBlock = [&](Flex& card, const SettingEntry& entry,
-                                                   const SessionPanelActionsSetting& sa) {
-      const bool overridden = ctx.configService != nullptr
-          && settingEntryHasEffectiveOverride(entry, *ctx.configService, ctx.compositorSettings);
-
-      const std::vector<SelectOption> kindOptions = settings::sessionActionKindOptions();
-
-      auto state = std::make_shared<std::vector<SessionPanelActionConfig>>(sa.items);
-      if (ctx.bindSessionActionsEditState) {
-        ctx.bindSessionActionsEditState(state);
-      }
-      const auto commit = [setOverride = ctx.setOverride, path = entry.path, state, req = ctx.requestContentRebuild] {
-        setOverride(path, *state);
-        req();
-      };
-
-      auto list = std::make_unique<ReorderList>(scale, [state, commit](ReorderDrag::Move move) {
-        if (applyReorder(*state, move)) {
-          commit();
-        }
-      });
-      list->setAlign(FlexAlign::Stretch);
-      std::vector<Node*> rows;
-
-      for (std::size_t idx = 0; idx < state->size(); ++idx) {
-        auto row = page_rows::row(scale);
-        row->setGap(Style::spaceMd * scale);
-
-        if (state->size() > 1) {
-          row->addChild(list->reorder().makeHandle(idx, i18n::tr("settings.controls.list.drag")));
-        }
-
-        Label* summaryLabel = nullptr;
-        auto summary = ui::label({
-            .out = &summaryLabel,
-            .text = sessionActionRowSummary(kindOptions, (*state)[idx]),
-            .fontSize = Style::fontSizeBody * scale,
-            .color = colorSpecFromRole(ColorRole::Label1),
-            .flexGrow = 1.0F,
-        });
-        if (ctx.registerSessionActionSummaryLabel) {
-          ctx.registerSessionActionSummaryLabel(idx, summaryLabel);
-        }
-        row->addChild(std::move(summary));
-
-        auto enabledToggle = ui::toggle({
-            .checked = (*state)[idx].enabled,
-            .scale = scale,
-            .onChange =
-                [state, rowIndex = idx, commit](bool v) {
-                  (*state)[rowIndex].enabled = v;
-                  commit();
-                },
-            .configure = [idx](
-                             Toggle& toggle
-                         ) { toggle.setTabFocusKey("settings.session-actions." + std::to_string(idx) + ".enabled"); },
-        });
-        row->addChild(std::move(enabledToggle));
-        row->addChild(page_rows::chevronButton(
-            sessionActionRowSummary(kindOptions, (*state)[idx]), scale,
-            [openEntry = ctx.openSessionActionEntryEditor, idx] {
-              if (openEntry) {
-                openEntry(idx);
-              }
-            }
-        ));
-
-        rows.push_back(list->addChild(std::move(row)));
-      }
-      if (!rows.empty()) {
-        addSettingsRowSeparators(*list, scale);
-        std::vector<Node*> separators;
-        for (const auto& child : list->children()) {
-          if (std::ranges::find(rows, child.get()) == rows.end()) {
-            separators.push_back(child.get());
-          }
-        }
-        list->reorder().attach(*list, std::move(rows), std::move(separators));
-        card.addChild(std::move(list));
-      }
-
-      Flex* addRow = page_rows::addActionRow(
-          card, i18n::tr("settings.session-actions.add"), false, scale,
-          [state, commit, openEntry = ctx.openSessionActionEntryEditor] {
-            state->push_back(SessionPanelActionConfig{.action = "command"});
-            commit();
-            if (openEntry) {
-              openEntry(state->size() - 1);
-            }
-          }
-      );
-      if (overridden) {
-        addRow->addChild(factory.makeResetButton(entry.path));
-      }
-    };
-
     const auto makeNotificationFiltersInlineBlock = [&](Flex& card, const SettingEntry& entry,
                                                         const NotificationFiltersSetting& filters) {
       const bool overridden = ctx.configService != nullptr
@@ -557,8 +461,8 @@ namespace settings {
         }
       } else if (const auto* map = std::get_if<StringMapSetting>(&entry.control)) {
         factory.makeStringMapBlock(*activeGroupBody, entry, *map);
-      } else if (const auto* sessionActs = std::get_if<SessionPanelActionsSetting>(&entry.control)) {
-        makeSessionActionsInlineBlock(*activeGroupBody, entry, *sessionActs);
+      } else if (std::holds_alternative<SessionPanelActionsSetting>(entry.control)) {
+        addSessionActionRows(*activeGroupBody, factory, entry);
       } else if (const auto* filters = std::get_if<NotificationFiltersSetting>(&entry.control)) {
         makeNotificationFiltersInlineBlock(*activeGroupBody, entry, *filters);
       } else if (

@@ -1334,7 +1334,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addSoundContent(scale, content);
       addUsersContent(scale);
       addPrivacyContent(scale);
-      addPowerContent(scale);
+      addPowerContent(scale, content);
       addWallpaperContent(content);
       addAboutContent(scale);
       addAutomationContent(scale);

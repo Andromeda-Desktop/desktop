@@ -49,6 +49,8 @@ namespace settings {
       std::function<void(const std::string&)> onSelect
   );
 
+  class SettingsControlFactory;
+
   struct SettingsContentContext {
     const Config& config;
     ConfigService* configService = nullptr;
@@ -130,6 +132,8 @@ namespace settings {
   std::size_t
   addSettingsContentSections(Flex& content, const std::vector<SettingEntry>& registry, SettingsContentContext ctx);
 
+  // The power menu's actions: drag to order, press a name for its settings, switch it off; then the row that adds one.
+  void addSessionActionRows(Flex& card, SettingsControlFactory& factory, const SettingEntry& entry);
   void buildSessionActionEntryDetailContent(
       Flex& parent, SettingsContentContext& ctx, SessionPanelActionConfig& row, const std::function<void()>& persist
   );

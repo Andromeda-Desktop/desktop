@@ -477,13 +477,18 @@ void SettingsWindow::leaveDetail() {
   m_navHistory.resize(m_navIndex + 1);
 }
 
-void SettingsWindow::addPowerContent(float scale) {
+void SettingsWindow::addPowerContent(
+    float scale, const std::function<settings::SettingsContentContext()>& contentContext
+) {
   if (m_buildPart != "power" || (!m_detail.empty() && !m_detail.starts_with("app-rules:"))) {
     return;
   }
+  settings::SettingsControlFactory factory(contentContext());
   settings::addSettingsPower(
       *m_contentContainer,
       settings::SettingsPowerContext{
+          .rows = shownRows(),
+          .factory = &factory,
           .scale = scale,
           .upower = m_upower,
           .profiles = m_powerProfilesProvider ? m_powerProfilesProvider() : nullptr,

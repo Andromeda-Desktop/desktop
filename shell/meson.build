@@ -738,6 +738,7 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_content_privacy.cpp',
   'src/shell/settings/global_shortcuts_page_state.cpp',
   'src/shell/settings/settings_content_power.cpp',
+  'src/shell/settings/settings_power_use.cpp',
   'src/shell/settings/settings_content_workspaces.cpp',
   'src/shell/settings/settings_content_about.cpp',
   'src/shell/settings/settings_content_automation.cpp',

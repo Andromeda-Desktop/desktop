@@ -434,7 +434,13 @@ namespace settings {
          "lockscreen.transition", "lockscreen.owner_message", "lockscreen.notification_content", "lockscreen.logo",
          "lockscreen_widgets.enabled", "lockscreen.greeting", "lockscreen.greeting_text", "lockscreen.greeting_font",
          "lockscreen.greeting_animation", "lockscreen.greeting_after", "lockscreen.greeting_on_startup",
-         "lockscreen.greeting_on_wake", "lockscreen.greeting_on_lock"}
+         "lockscreen.greeting_on_wake", "lockscreen.greeting_on_lock",
+         // The Battery page's.
+         "battery.warning_threshold", "battery.profile_on_ac", "battery.profile_on_battery",
+         "idle.behavior.screen_off.battery", "idle.behavior.sleep.battery", "idle.behavior.screen_off.ac",
+         "idle.behavior.sleep.ac", "idle.behavior.screen_off.always", "idle.behavior.sleep.always",
+         "idle.behavior.lock", "idle.behavior.dim", "idle.on_leave", "idle.leave_delay_seconds",
+         "idle.wake_on_approach", "andromeda.general.optimize_background_apps", "shell.session.actions"}
     );
 
     const RowRule* rowRule(const SettingEntry& entry) {
@@ -516,6 +522,9 @@ namespace settings {
         // The button of the widgets' editor.
         || (entry.section == SettingsSection::Desktop && entry.path.empty())
         || (entry.path.size() == 4 && entry.path[0] == "wallpaper" && entry.path[1] == "monitor")
+        // The Battery page's links, and a warning level for each mouse or headset.
+        || (entry.section == SettingsSection::System && entry.path.empty() && entry.group == "performance")
+        || (entry.path.size() == 4 && entry.path[0] == "battery" && entry.path[1] == "device")
         || std::ranges::contains(kHandDrawnRows, settingRowKey(entry));
   }
 
@@ -534,11 +543,11 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 17> kOwn{"lock-screen", "bar",     "appearance",      "wallpaper",
+    constexpr std::array<std::string_view, 18> kOwn{"lock-screen", "bar",     "appearance",      "wallpaper",
                                                     "about",       "wifi",    "bluetooth",       "network",
                                                     "printers",    "sound",   "mouse",           "users",
                                                     "sign-in",     "privacy", "software-update", "problems",
-                                                    "changes"};
+                                                    "changes",     "power"};
     return std::ranges::contains(kOwn, partId);
   }
 

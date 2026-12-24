@@ -414,7 +414,7 @@ private:
   );
   // The enrollment sheet over the Face Unlock or Fingerprint page; start the enrollment only when it opened.
   bool openEnrollSheet(bool face, float scale);
-  void addPowerContent(float scale);
+  void addPowerContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void addWorkspacesContent(float scale);
   void addAboutContent(float scale);
   void addAutomationContent(float scale);
