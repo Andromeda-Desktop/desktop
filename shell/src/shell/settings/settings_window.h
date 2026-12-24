@@ -389,7 +389,7 @@ private:
   void setCompositorSettings(const std::vector<std::pair<std::string, std::string>>& writes);
   void addDateTimeContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void onDateTimeChanged();
-  void addLanguageContent(float scale);
+  void addLanguageContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void onLanguageChanged();
   void addDefaultAppsContent(float scale);
   void addDevicesContent(float scale);

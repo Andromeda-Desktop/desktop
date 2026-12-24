@@ -1432,7 +1432,7 @@ void SettingsWindow::rebuildSettingsContent() {
     if (pageRows) {
       addInputContent(scale, content);
       addShortcutsContent(scale);
-      addLanguageContent(scale);
+      addLanguageContent(scale, content);
       addDefaultAppsContent(scale);
       addDevicesContent(scale);
     }

@@ -461,7 +461,10 @@ namespace settings {
          // The Users and password page's.
          "shell.avatar_path", "shell.password_style",
          // The Privacy page's.
-         "location.auto_locate", "location.address", "shell.screen_time_enabled"}
+         "location.auto_locate", "location.address", "shell.screen_time_enabled",
+         // The Date and language page's.
+         "calendar.dedupe_events", "calendar.reminders.default_lead_minutes", "weather.enabled", "weather.unit",
+         "datetime.local_rtc", "shell.lang"}
     );
 
     const RowRule* rowRule(const SettingEntry& entry) {
@@ -532,10 +535,10 @@ namespace settings {
   }
 
   bool settingEntryDrawnByPage(const SettingEntry& entry) {
-    const bool calendarAccount =
-        entry.section == SettingsSection::Calendar && entry.group == "calendar-accounts" && entry.path.empty();
+    // The calendar's buttons: its accounts, and where the events are kept.
+    const bool calendarButton = entry.section == SettingsSection::Calendar && entry.path.empty();
     return entry.section == SettingsSection::Hooks
-        || calendarAccount
+        || calendarButton
         // The Lock screen page's two buttons.
         || (entry.section == SettingsSection::Security
             && entry.path.empty()
