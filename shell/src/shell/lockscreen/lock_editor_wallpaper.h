@@ -53,6 +53,8 @@ public:
     int scrollRow = 0;
     // Shown when the tab has no items.
     std::string emptyText;
+    // The picked video has no GPU decoder here; the foot line says so.
+    bool softwareVideo = false;
     Hit focus;
     Hit hover;
     bool operator==(const State&) const = default;

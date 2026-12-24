@@ -443,6 +443,73 @@ namespace {
     expect(!current["dock"]["hide"], "current sidecar replayed the hide migration");
   }
 
+  void checkLockedScreenOffMigration() {
+    const auto locked = [](std::string_view text, std::string_view rule, const toml::table& base = kNoBase) {
+      toml::table root = toml::parse(text);
+      noctalia::config::schema::Diagnostics diag;
+      const auto stored = noctalia::config::storedConfigVersion(root, diag);
+      (void)noctalia::config::applyPendingConfigMigrations(root, base, stored.value_or(0), diag);
+      expect(!diag.hasErrors(), "locked screen-off migration produced an error");
+      return root["idle"]["behavior"][rule]["locked_timeout"].value<double>();
+    };
+    // As Settings saved the defaults before version 28.
+    const std::string_view saved = "config_version = 27\n"
+                                   "[idle.behavior.screen-off]\naction = \"screen_off\"\npower = \"battery\"\ntimeout = 180.0\n"
+                                   "[idle.behavior.screen-off-ac]\naction = \"screen_off\"\npower = \"ac\"\ntimeout = 600.0\n"
+                                   "[idle.behavior.lock]\naction = \"lock\"\ntimeout = 600.0\n"
+                                   "[idle.behavior.mine]\naction = \"screen_off\"\ntimeout = 900.0\n";
+    expect(locked(saved, "screen-off") == 30.0, "the saved battery rule got no locked timeout");
+    expect(locked(saved, "screen-off-ac") == 30.0, "the saved ac rule got no locked timeout");
+    expect(!locked(saved, "lock").has_value(), "a lock rule got a locked timeout");
+    expect(!locked(saved, "mine").has_value(), "a rule of the user's own got a locked timeout");
+
+    const auto rule = [](std::string_view version, std::string_view keys) {
+      return std::format("{}[idle.behavior.screen-off]\naction = \"screen_off\"\n{}", version, keys);
+    };
+    const std::string_view v27 = "config_version = 27\n";
+    expect(locked(rule(v27, "timeout = 180\nlocked_timeout = 5.0\n"), "screen-off") == 5.0, "a set locked timeout changed");
+    expect(!locked(rule(v27, "timeout = 20.0\n"), "screen-off").has_value(), "a sooner screen-off got later when locked");
+    expect(!locked(rule(v27, "timeout = 0.0\n"), "screen-off").has_value(), "a rule that never runs came on when locked");
+    expect(!locked(rule("config_version = 28\n", "timeout = 180.0\n"), "screen-off").has_value(), "ran again on version 28");
+    expect(!locked(rule("", "timeout = 180.0\n"), "screen-off").has_value(), "a new file was migrated");
+
+    const toml::table base = toml::parse("[idle.behavior.screen-off]\nlocked_timeout = 90.0\n");
+    expect(!locked(rule(v27, "timeout = 180.0\n"), "screen-off", base).has_value(), "overrode config.toml's locked timeout");
+  }
+
+  void checkPluginSourcesMigration() {
+    const auto migrate = [](std::string_view text, const toml::table& base) {
+      toml::table root = toml::parse(text);
+      noctalia::config::schema::Diagnostics diag;
+      (void)noctalia::config::applyPendingConfigMigrations(root, base, 26, diag);
+      return root;
+    };
+    const auto sourceCount = [](const toml::table& root) {
+      const auto* sources = root["plugins"]["source"].as_array();
+      return sources != nullptr ? sources->size() : 0U;
+    };
+
+    const toml::table used = migrate(
+        "config_version = 26\n[plugins]\nenabled = [\"noctalia/notes\"]\nauto_update = \"official\"\n", kNoBase
+    );
+    expect(sourceCount(used) == 2, "enabled plugins lost the sources they came from");
+    expect(used["plugins"]["auto_update"].value<std::string>() == "none", "auto_update still names the removed source");
+
+    const toml::table enabledInBase = toml::parse("[plugins]\nenabled = [\"noctalia/notes\"]\n");
+    expect(sourceCount(migrate("config_version = 26\n", enabledInBase)) == 2, "plugins enabled in config.toml lost their sources");
+
+    expect(sourceCount(migrate("config_version = 26\n[plugins]\nenabled = []\n", kNoBase)) == 0,
+           "a setup without plugins got the old sources");
+    expect(sourceCount(migrate("[plugins]\nenabled = [\"me/mine\"]\n", kNoBase)) == 0, "a new file got the old sources");
+
+    const toml::table own = migrate(
+        "config_version = 26\n[plugins]\nenabled = [\"me/mine\"]\n"
+        "[[plugins.source]]\nname = \"mine\"\nkind = \"path\"\nlocation = \"/tmp/plugins\"\n",
+        kNoBase
+    );
+    expect(sourceCount(own) == 1, "the user's own source list changed");
+  }
+
   void checkHiddenCenterWidgetsMigration() {
     toml::table root = toml::parse(
         "config_version = 21\n"
@@ -711,6 +778,8 @@ namespace {
 
 int main() {
   checkChromeHideMigration();
+  checkPluginSourcesMigration();
+  checkLockedScreenOffMigration();
   checkHiddenCenterWidgetsMigration();
   checkRetiredLookKeysMigration();
   checkDefaultIslandEndLane();

@@ -124,7 +124,7 @@ namespace andromeda::ov {
   // (rulebook P3), menus Grow and Return (P10).
   class Chrome {
   public:
-    explicit Chrome(wlr_scene_tree* parent);
+    Chrome(wlr_scene_tree* parent, Output* output);
     ~Chrome();
     Chrome(const Chrome&) = delete;
     Chrome& operator=(const Chrome&) = delete;
@@ -220,8 +220,10 @@ namespace andromeda::ov {
       bool operator==(const MenuId&) const = default;
     };
     struct MenuItem {
-      std::string markup;
+      std::string text;
+      std::string description{}; // a second, smaller line; empty: none
       int art = -1; // the row of the arrangement drawings beside the text; -1: none
+      bool current = false; // the choice in effect: a check mark after the text
       bool danger = false; // a destructive action: a red symbol before the text
     };
     struct MenuContent {
@@ -231,7 +233,7 @@ namespace andromeda::ov {
       double anchorY = 0;
       int hovered = -1;
       int itemHeight = 0;
-      std::string header; // markup; empty: none
+      std::string header; // empty: none
       std::vector<MenuItem> items{};
       bool symbols = false; // some row has a symbol: every text leaves room for one
     };
@@ -259,6 +261,7 @@ namespace andromeda::ov {
       GrowMotion grow;
       AnimatedValue lensLevel;
       wlr_box box{};
+      MenuContent content; // the last fill, drawn again when the glass finds its ink after the menu opened
       std::vector<Text> texts;
       size_t textCount = 0;
       std::vector<Block> blocks;
@@ -281,7 +284,7 @@ namespace andromeda::ov {
     [[nodiscard]] std::optional<MenuContent> windowMenu(const ChromeFrame& frame) const;
     // The panel that shows `id` already, else a free one.
     [[nodiscard]] MenuPanel& panelFor(const MenuId& id);
-    void fillMenu(MenuPanel& panel, const MenuContent& content, double scale);
+    void fillMenu(MenuPanel& panel, MenuContent content, double scale);
     void drawMenu(MenuPanel& panel);
     [[nodiscard]] int rowAt(bool window, double lx, double ly) const;
     [[nodiscard]] bool menuHolds(bool window, double lx, double ly) const;
@@ -292,6 +295,7 @@ namespace andromeda::ov {
     );
 
     wlr_scene_tree* m_tree = nullptr;
+    Output* m_output = nullptr;
     std::vector<Label> m_names;
     Label m_filter;
     std::string m_shownFilter; // the last non-empty filter: the field shows it while it fades out

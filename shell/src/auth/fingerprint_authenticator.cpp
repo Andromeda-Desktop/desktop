@@ -86,6 +86,9 @@ void FingerprintAuthenticator::setAuthenticatedCallback(AuthenticatedCallback ca
 void FingerprintAuthenticator::setStatusCallback(StatusCallback callback) { m_onStatus = std::move(callback); }
 
 void FingerprintAuthenticator::start() {
+  if (!m_machine.active()) {
+    m_busy = false;
+  }
   m_errorShown = false;
   m_presentShown = false;
   if (!m_machine.active()) {
@@ -209,6 +212,7 @@ void FingerprintAuthenticator::claimDevice(std::uint64_t attempt) {
           } else {
             kLog.info("claimed fingerprint device");
           }
+          m_busy = e.has_value() && e->getName() == sdbus::Error::Name{"net.reactivated.Fprint.Error.AlreadyInUse"};
           run(m_machine.claimReply(!e.has_value()));
         });
   } catch (const sdbus::Error& e) {
@@ -252,10 +256,12 @@ void FingerprintAuthenticator::startVerify(std::uint64_t attempt) {
 }
 
 void FingerprintAuthenticator::notifyAvailability() {
-  if (available() == m_reportedAvailable) {
+  // Each of these changes what the lock screen says under the field.
+  const unsigned state = (available() ? 1U : 0U) | (lockedOut() ? 2U : 0U) | (busy() ? 4U : 0U) | (paused() ? 8U : 0U);
+  if (state == m_reportedState) {
     return;
   }
-  m_reportedAvailable = available();
+  m_reportedState = state;
   if (m_onAvailability) {
     m_onAvailability();
   }
