@@ -48,12 +48,12 @@ with_noctalia '
   }
   WAIT_S=10 wait_for "the bottom bar reserved no row" bar_reserved
   y=$(( (720 + area) / 2 ))
-  first() { "$NOCTALIA" msg live-places | head -n 1; }
-  first_is() { [[ $(first) == "$1" ]]; }
-  expect() { poll_for 8 first_is "$1" || fail "$2: wanted $1, got $(first)"; }
+  # The first place offers a Focus; a job takes the empty second one.
+  second() { "$NOCTALIA" msg live-places | sed -n 2p; }
+  second_is() { [[ $(second) == "$1" ]]; }
+  expect() { poll_for 8 second_is "$1" || fail "$2: wanted $1, got $(second)"; }
   owned() { gdbus call --session -d org.freedesktop.DBus -o /org/freedesktop/DBus -m org.freedesktop.DBus.NameHasOwner "$NAME" | grep -q true; }
-  idle="Focus 25 min|Mutes pop-ups|" # what is ahead rests in the first place while no job needs it
-  expect "$idle" "an idle bar"
+  expect "-" "an idle bar"
   ! owned || fail "the bar started the file daemon"
 
   "$FILEOPS" > "$OUT/fileops.log" 2>&1 &
@@ -76,18 +76,18 @@ with_noctalia '
   expect "Asks you|Asks you in Files|close" "while the screen is shared"
   kill "$capture"
   expect "$asks" "after the share ended"
-  # The round button: 34 from the end of the first place.
-  "$POINTER" 1280 720 move 172 "$y" click 272 > /dev/null
+  # The round button: 20 from the end of the second place.
+  "$POINTER" 1280 720 move 320 "$y" click 272 > /dev/null
   poll_for 5 state_is "$job" cancelled || fail "the button did not cancel the copy"
   "$POINTER" 1280 720 move 900 200 > /dev/null
-  expect "$idle" "after the cancel"
+  expect "-" "after the cancel"
   [[ $(cat "$H/to/plan.txt") == old && $(ls "$H/to" | wc -l) == 1 ]] || fail "the cancelled copy changed the folder"
 
   job=$(copy)
   expect "$asks" "the second copy"
   gdbus call --session -d "$NAME" -o "$job" -m "$NAME.Job.ResolveConflict" keep_both true > /dev/null
   poll_for 5 state_is "$job" done || fail "the answered copy did not end"
-  expect "$idle" "after the answer"
+  expect "-" "after the answer"
   [[ $(ls "$H/to" | wc -l) == 2 ]] || fail "keep both did not add a file"
 '
 echo "ok bar_file_jobs"
