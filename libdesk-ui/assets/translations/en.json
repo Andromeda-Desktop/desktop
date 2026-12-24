@@ -176,6 +176,34 @@
     "user-system": "system",
     "user-you": "you"
   },
+  "alarm": {
+    "missed": {
+      "asleep": "This computer was asleep at that time.",
+      "off": "This computer was off at that time.",
+      "other": "Andromeda could not ring at that time.",
+      "signed-out": "Nobody was signed in at that time.",
+      "title": "Alarm missed at {time}",
+      "title-named": "{name} missed at {time}",
+      "unanswered": "It rang, and nobody answered."
+    },
+    "snooze": "Snooze {count} min",
+    "stop": "Stop",
+    "title": "Alarm"
+  },
+  "vpn-prompt": {
+    "code": "Code",
+    "connect": "Connect",
+    "key-password": "Password of the VPN's key",
+    "message": "This VPN needs a password to connect.",
+    "message-again": "That password did not work. Type it again.",
+    "message-code": "The VPN server asks for a code.",
+    "password": "Password",
+    "preshared-key": "Preshared key",
+    "private-key": "Private key",
+    "proxy-password": "Proxy password",
+    "title": "Sign in to {name}",
+    "title-unnamed": "Sign in to VPN"
+  },
   "auth": {
     "askpass": {
       "requested-by": "Requested by {process} (pid {pid})",
@@ -400,6 +428,7 @@
         "technology": "Technology",
         "upload": "Upload",
         "vpn": "VPN",
+        "vpn-dropped": "Disconnected",
         "wifi": "Wi-Fi",
         "wired": "Wired",
         "yes": "Yes"
@@ -412,6 +441,9 @@
       "scripted": {
         "reload-failed": "Script reload failed",
         "reloaded": "Reloaded script"
+      },
+      "dock": {
+        "more": "{count} more apps"
       },
       "taskbar": {
         "overflow": "{count} more windows"
@@ -453,6 +485,7 @@
     }
   },
   "calendar": {
+    "personal": "Personal",
     "sync": {
       "connecting": "Syncing: connecting…",
       "downloading": "Syncing: downloading events…",
@@ -606,6 +639,8 @@
       "vpn": {
         "connected": "Connected",
         "connecting": "Connecting...",
+        "dropped": "Disconnected",
+        "failed": "Did not connect",
         "none": "No VPN yet",
         "none-body": "A VPN you add to the network settings shows here.",
         "settings": "Network Settings..."
@@ -1572,6 +1607,55 @@
       "use-nickname": "Use “{name}”",
       "workspace": "Workspace {index}"
     },
+    "store": {
+      "access": {
+        "camera": "the camera, the microphone",
+        "files": "all your files",
+        "folders": "some of your folders",
+        "home": "your home folder",
+        "microphone": "the microphone",
+        "none": "Reaches only what you pick",
+        "other": "other parts of your computer",
+        "outside": "Can do anything you can",
+        "passwords": "your saved passwords",
+        "reaches": "Reaches {list}"
+      },
+      "by": "{name}",
+      "by-verified": "{name}, verified",
+      "cancel": "Cancel Install",
+      "show": "Show in App Store",
+      "done-body": "Find it in search or in your apps.",
+      "done-title": "{name} is installed",
+      "download": "{size}, no password needed",
+      "failed": {
+        "denied": "The system did not allow it",
+        "gone": "Flathub no longer has this app",
+        "network": "No connection to Flathub",
+        "old": "Needs a newer Flatpak",
+        "other": "Couldn’t install",
+        "signature": "Stopped: not signed by Flathub",
+        "space": "Not enough space",
+        "timeout": "Flathub did not answer"
+      },
+      "failed-title": "Couldn’t install {name}",
+      "install": "Install",
+      "installed": "Installed",
+      "installing": "Installing",
+      "instead-of": "Instead of {name}",
+      "loading": {
+        "note": "This takes a moment the first time",
+        "title": "Flathub's list of apps isn't here yet"
+      },
+      "percent": "{percent}%",
+      "question": {
+        "no": "Don't Ask Again",
+        "note": "Gets its list of apps. What you type stays here",
+        "title": "Look for new apps on Flathub?",
+        "yes": "Look on Flathub"
+      },
+      "try-again": "Try Again",
+      "waiting": "Waiting"
+    },
     "scripts": {
       "copied": "{name}: copied",
       "edit": "Edit Script",
@@ -1741,7 +1825,8 @@
           "test": "Test Panel",
           "tray-drawer": "Tray Drawer",
           "wallpaper": "Wallpaper",
-          "display-mode": "Display mode"
+          "display-mode": "Display mode",
+          "live": "Everything live"
         },
         "title": "Panels"
       },
@@ -1756,6 +1841,9 @@
         "action-subtitle": "Run session action",
         "command-subtitle": "Run configured command",
         "title": "Session"
+      },
+      "store": {
+        "title": "App store"
       },
       "wallpaper": {
         "title": "Wallpaper"
@@ -1843,8 +1931,43 @@
       "power": "Power"
     }
   },
+  "live-pill": {
+    "busy-till": "Busy till",
+    "clear-till": "Clear till",
+    "copied": "Copied",
+    "copy-code": "Copy the code",
+    "download": "Download",
+    "downloaded": "Downloaded",
+    "dry": "No rain today",
+    "dry-till": "Dry till",
+    "event": "Event",
+    "file": "Last file",
+    "focus": "Focus",
+    "focus-muted": "Pop-ups are muted",
+    "focus-mutes": "Mutes pop-ups",
+    "free-till": "Free till",
+    "join": "Join",
+    "last-opened": "Opened {time}",
+    "minutes": "{minutes} min",
+    "now": "now",
+    "open": "Open",
+    "open-again": "Open again",
+    "show-day": "Show the day",
+    "show-focus": "Show Focus",
+    "show-weather": "Show weather",
+    "song": "Song",
+    "start-focus": "Start Focus",
+    "start-focus-tip": "Focus for {minutes} minutes",
+    "till": "{condition} till",
+    "wet-all-day": "Rain all day"
+  },
   "live-activity": {
-    "call-ringing": "Incoming call",
+    "call": "Phone call",
+    "call-incoming": "Incoming call",
+    "call-ringing": "Answer on {device}",
+    "event": "Event",
+    "paused-job": "Paused job",
+    "transfer": "File transfer",
     "recording": "Recording the screen",
     "files-copy": "Copying {count} item",
     "files-copy-plural": "Copying {count} items",
@@ -1856,13 +1979,50 @@
     "files-delete-plural": "Deleting {count} items",
     "files-undo": "Undoing",
     "files-undo-plural": "Undoing",
+    "files-restore": "Putting back {count} item",
+    "files-restore-plural": "Putting back {count} items",
+    "files-extract": "Extracting {count} item",
+    "files-extract-plural": "Extracting {count} items",
+    "files-compress": "Compressing {count} item",
+    "files-compress-plural": "Compressing {count} items",
+    "files-counting": "Counting",
     "files-failed": "A file operation failed",
     "files-app": "Files",
     "privacy-screen": "Screen",
     "privacy-camera": "Camera",
     "privacy-microphone": "Microphone",
     "privacy-more": "{count} more apps",
-    "privacy-stop": "Stop"
+    "privacy-stop": "Stop",
+    "sharing": "Sharing",
+    "ended": "Ended",
+    "on-call": "On call, {time}",
+    "place-recording": "Recording",
+    "place-percent": "{percent}%",
+    "place-percent-of": "{percent}% of {count}",
+    "place-asks-in-files": "Asks you in Files",
+    "place-copying": "Copying",
+    "place-moving": "Moving",
+    "place-trashing": "To Trash",
+    "place-deleting": "Deleting",
+    "place-undoing": "Undoing",
+    "place-restoring": "Restoring",
+    "place-extracting": "Extracting",
+    "place-compressing": "Packing",
+    "place-paused": "Paused, {percent}%",
+    "place-asks": "Asks you",
+    "place-shutdown": "Shut Down",
+    "place-reboot": "Restart",
+    "place-at": "At {time}",
+    "place-when-done": "When done",
+    "place-after-update": "After update",
+    "weather-from": "{condition} from {time}",
+    "weather-dry-from": "Dry from {time}",
+    "weather-range": "{low}° to {high}°",
+    "event-today": "Today",
+    "event-tomorrow": "Tomorrow",
+    "event-all-day": "{day}, all day",
+    "event-at": "{day}, {time}",
+    "event-now": "Now"
   },
   "location": {
     "errors": {
@@ -2227,6 +2387,17 @@
       "network-connect-failed-title": "Could not connect to {ssid}",
       "network-connect-failed-untrusted-server": "The network's sign-in server could not be checked.",
       "network-wireless-failed": "Could not change Wi-Fi",
+      "vpn-connect-failed-address": "The address settings cannot be used on this computer. The VPN's file may be out of date.",
+      "vpn-connect-failed-no-answer": "The VPN server did not answer.",
+      "vpn-connect-failed-no-network": "This computer is not connected to a network.",
+      "vpn-connect-failed-not-allowed": "This VPN belongs to another account on this computer.",
+      "vpn-connect-failed-program-missing": "The program for this kind of VPN is not installed.",
+      "vpn-connect-failed-program-stopped": "The VPN's program stopped before it connected. The VPN's settings may be wrong.",
+      "vpn-connect-failed-rejected": "The VPN server refused the sign-in.",
+      "vpn-connect-failed-server-not-found": "The VPN server's name does not exist.",
+      "vpn-connect-failed-title": "{name} did not connect",
+      "vpn-dropped": "Connecting again. Until then, apps use your normal connection.",
+      "vpn-dropped-title": "{name} was disconnected",
       "network-disconnect-failed": "Could not disconnect from the network",
       "polkit-agent": "Polkit Agent",
       "polkit-no-session": "Polkit agent needs logind, elogind, or XDG_SESSION_ID. On seatd-only setups it cannot register for graphical prompts. Use terminal pkexec for greeter sync, or install elogind for in-session authentication.",
@@ -3462,7 +3633,6 @@
         "window-motion": "Windows",
         "dim-unfocused": "Dim Unfocused",
         "workspaces": "Workspaces",
-        "focus": "Focus",
         "clock": "Clock",
         "desktop-icons": "Desktop Icons",
         "app-icons": "App Icons",
@@ -3563,6 +3733,11 @@
         "end": "End",
         "none": "None",
         "start": "Start"
+      },
+      "dock-place": {
+        "auto": "Automatic",
+        "edge": "On Its Own",
+        "panel": "In the Panel"
       },
       "edge": {
         "bottom": "Bottom",
@@ -4230,7 +4405,7 @@
           "description": "Inner padding at the ends of the icon row (before the first and after the last icon)"
         },
         "position": {
-          "description": "Which screen edge the dock sits on"
+          "description": "In the panel among its pills, or on an edge of the screen of its own"
         },
         "shadow": {
           "description": "Cast the global surface shadow from the dock"
@@ -4775,6 +4950,10 @@
         "launcher-global-session": {
           "description": "Lock, log out, restart and shut down show when you search",
           "label": "Power Menu Actions"
+        },
+        "launcher-global-store": {
+          "description": "Search also finds apps to install from Flathub. Off, search never contacts it",
+          "label": "App Store"
         },
         "launcher-global-wallpaper": {
           "description": "Wallpapers show next to apps when you search",
@@ -6552,6 +6731,30 @@
         "show-condition": {
           "label": "Show Condition"
         },
+        "show-codes": {
+          "description": "A login code that arrives waits here for two minutes",
+          "label": "Login Codes"
+        },
+        "show-downloads": {
+          "description": "A finished download stays here for five minutes",
+          "label": "Downloads"
+        },
+        "show-events": {
+          "description": "Your next event, and how long you are free",
+          "label": "Events"
+        },
+        "show-files": {
+          "description": "The file you used last",
+          "label": "Last File"
+        },
+        "show-song": {
+          "description": "What plays, with its pause button",
+          "label": "Music"
+        },
+        "show-weather": {
+          "description": "The weather, and rain on the way",
+          "label": "Weather"
+        },
         "show-count": {
           "label": "Show Unread Count"
         },
@@ -6621,6 +6824,10 @@
         "control-center": "Control Center",
         "keyboard-layout": "Keyboard Layout",
         "launcher": "Launcher",
+        "live-ahead": "What's Ahead",
+        "live-capsules": "Live Capsules",
+        "live-left": "What You Left",
+        "live-places": "Live Places",
         "lock-keys": "Lock Keys",
         "media": "Media",
         "network": "Network",
@@ -6630,6 +6837,7 @@
         "privacy": "Privacy Indicator",
         "screenshot": "Screenshot",
         "scripted": "Scripted",
+        "shelf": "Shelf",
         "session": "Session",
         "settings": "Settings",
         "spacer": "Spacer",
@@ -7051,6 +7259,12 @@
       "snapshots-off": "Not set up",
       "updating": "Updating…",
       "apps-failed": "Apps were not updated",
+      "apps-ask": {
+        "title": "Apps that want more access",
+        "wants": "The new version also wants: {what}",
+        "allow": "Allow and Update",
+        "note": "Each keeps the version you have until you allow the new one."
+      },
       "details": "Details",
       "problem": {
         "service": {
@@ -7657,6 +7871,45 @@
       "update-ready": "Version {version} is ready.",
       "update-restart": "Restart to Update",
       "zoom": "Zoom"
+    },
+    "app-access": {
+      "files-all": "All your files",
+      "files-all-read": "All your files, to read",
+      "files-home": "Your home folder",
+      "files-home-read": "Your home folder, to read",
+      "other-settings": "Settings of other apps",
+      "internet": "Internet",
+      "devices": "Camera, microphone, all devices",
+      "microphone": "Microphone, and playing sound",
+      "input": "Game controllers",
+      "usb": "USB devices",
+      "machines": "Virtual machines",
+      "bluetooth": "Bluetooth",
+      "passwords": "Your saved passwords",
+      "people": "Your accounts, contacts and calendar",
+      "some-apps": "Some of your other apps",
+      "windows": "Keys typed in older apps",
+      "apps": "Your other apps",
+      "system": "System services",
+      "outside": "Can start programs outside its sandbox",
+      "keys": "Your sign-in keys",
+      "printers": "Printers",
+      "full": "Everything that you can",
+      "snap": "What Snap lets it",
+      "and-more": "{first} and {count} more",
+      "folder": {
+        "documents": "Documents",
+        "downloads": "Downloads",
+        "music": "Music",
+        "pictures": "Pictures",
+        "videos": "Videos",
+        "desktop": "Desktop",
+        "public": "Public",
+        "templates": "Templates",
+        "drives": "Other drives",
+        "network": "Network drives",
+        "system": "System files"
+      }
     },
     "shortcuts": {
       "done": "Done",

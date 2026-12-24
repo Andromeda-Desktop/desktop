@@ -1,0 +1,9 @@
+[Unit]
+Description=Andromeda app store (Flathub catalogue, installs and removals)
+
+[Service]
+Type=dbus
+BusName=org.andromeda.Store1
+ExecStart=/usr/lib/andromeda/andromeda-store
+# An install ends at its next step after SIGTERM; Flatpak keeps what it downloaded.
+TimeoutStopSec=10
