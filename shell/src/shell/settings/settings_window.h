@@ -1,35 +1,40 @@
 #pragma once
 
+#include "compositors/mirror_control.h"
+#include "compositors/output_management.h"
+#include "compositors/settings_control.h"
 #include "core/files/file_watcher.h"
+#include "core/latest_request.h"
 #include "core/timer_manager.h"
-#include "dbus/sensor/ambient_light_service.h"
 #include "dbus/locale/locale_service.h"
+#include "dbus/sensor/ambient_light_service.h"
 #include "dbus/timedate/timedate_service.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "scripting/plugin_file_cache.h"
 #include "scripting/plugin_manager.h"
-#include "shell/settings/speaker_sound.h"
+#include "shell/network/enterprise_sign_in.h"
 #include "shell/settings/biometric_enroll_sheet.h"
 #include "shell/settings/config_export_dialog_modal.h"
+#include "shell/settings/settings_color_profiles.h"
+#include "shell/settings/settings_content_about.h"
+#include "shell/settings/settings_content_privacy.h"
 #include "shell/settings/settings_content_problems.h"
 #include "shell/settings/settings_content_shortcuts.h"
-#include "shell/settings/settings_content_privacy.h"
 #include "shell/settings/settings_content_users.h"
-#include "shell/network/enterprise_sign_in.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_modal_host.h"
 #include "shell/settings/settings_page_columns.h"
 #include "shell/settings/settings_registry.h"
 #include "shell/settings/settings_selection_style.h"
-#include "shell/settings/settings_content_about.h"
-#include "system/app_permissions.h"
 #include "shell/settings/settings_sheet_modal.h"
+#include "shell/settings/speaker_sound.h"
 #include "shell/settings/widget_add_popup.h"
 #include "shell/settings/wifi_join_form.h"
 #include "shell/wallpaper/panel/wallpaper_scanner.h"
 #include "shell/wallpaper/wallpaper_selection.h"
+#include "system/app_permissions.h"
 #include "system/xkb_layout_catalog.h"
 #include "ui/controls/context_menu_popup.h"
 #include "ui/controls/roving_list_nav.h"
@@ -37,17 +42,13 @@
 #include "ui/controls/select_dropdown_popup.h"
 #include "ui/dialogs/layer_popup_host.h"
 #include "ui/dialogs/search_picker_popup.h"
-#include "compositors/mirror_control.h"
-#include "compositors/output_management.h"
-#include "compositors/settings_control.h"
 #include "wayland/toplevel_surface.h"
-#include "core/latest_request.h"
 
 #include <cstdint>
 #include <functional>
-#include <sdbus-c++/IProxy.h>
 #include <memory>
 #include <optional>
+#include <sdbus-c++/IProxy.h>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -445,6 +446,7 @@ private:
   void clearNewUser();
   void pushNavEntry(NavEntry entry);
   void editDisplay(OutputHeadConfig config);
+  void addColorProfile(std::string target);
   void applyDisplays(std::vector<OutputHeadConfig> config, bool confirm);
   void finishDisplayConfirm(bool keep);
   // A confirmation outlives the window only until it and its revert are over; then the Displays binding goes.
@@ -637,6 +639,8 @@ private:
   // Exists only while the Displays section is showing.
   std::unique_ptr<OutputManagement> m_outputManagement;
   std::unique_ptr<MirrorControl> m_mirrorControl;
+  // Read when the page opens and after adding one.
+  std::vector<settings::ColorProfileFile> m_colorProfiles;
   std::vector<OutputHeadConfig> m_displayEdits;
   // The server state m_displayEdits was last reconciled with.
   std::vector<OutputHeadConfig> m_displayBaseline;

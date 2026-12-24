@@ -26,6 +26,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <filesystem>
 #include <format>
 #include <functional>
 #include <initializer_list>
@@ -78,6 +79,8 @@ namespace settings {
   namespace {
     constexpr float kLockedOpacity = 0.55F;
     constexpr float kRefreshWidth = metrics::kSelectWidth * 0.6F;
+    // Beside a name, in the narrowest of two columns.
+    constexpr float kBesideWidth = metrics::kSelectWidth * 0.85F;
     constexpr float kRingInset = Style::focusRingWidth + Style::focusRingGap;
 
     constexpr float kDragStartPx = 4.0F;
@@ -448,9 +451,12 @@ namespace settings {
       );
     }
 
+    // The screen turns with the computer now, over the rotation chosen here.
+    bool turnsByItself(const Screen& screen) { return screen.hasProperties() && screen.property("rotation") == "on"; }
+
     void addRotation(Flex& group, Screen& screen) {
       const float scale = screen.ctx.scale;
-      const bool open = screen.mine("transform");
+      const bool open = screen.mine("transform") && !turnsByItself(screen);
       std::vector<std::string> labels = {text("rotation-normal"), "90°", "180°", "270°"};
       const auto pick = [edit = screen.ctx.edit, config = screen.config](std::size_t index) {
         OutputHeadConfig next = config;
@@ -608,7 +614,7 @@ namespace settings {
 
     void addChoice(
         Flex& group, Screen& screen, std::string_view key, std::string_view labelKey,
-        std::initializer_list<std::string_view> values, bool segmented = false
+        std::initializer_list<std::string_view> values, bool segmented = false, bool under = false
     ) {
       const std::string current = screen.property(key);
       std::vector<std::string> labels;
@@ -638,7 +644,13 @@ namespace settings {
             .onChange = pick,
         });
       } else {
-        control = makeDisplaySelect(std::move(labels), selected, screen.ctx.scale, pick, open);
+        control = makeDisplaySelect(std::move(labels), selected, screen.ctx.scale, pick, open, kBesideWidth);
+      }
+      if (under) {
+        auto row = ui::row({.fillWidth = true});
+        row->addChild(std::move(control));
+        group.addChild(pieces::titled(text(labelKey), std::move(row), screen.ctx.scale));
+        return;
       }
       group.addChild(pieces::line({}, text(labelKey), std::move(control), screen.ctx.scale));
     }
@@ -770,9 +782,53 @@ namespace settings {
       }
     }
 
+    // No correction, the colors the screen describes itself, a profile on this computer, or a file to add.
+    void addColorProfile(Flex& group, Screen& screen) {
+      const auto& ctx = screen.ctx;
+      const std::string now = screen.property("color_profile");
+      std::vector<std::string> values = {""};
+      std::vector<std::string> labels = {text("color-none")};
+      if (screen.property("native_colors") == "1" || now == "display") {
+        values.emplace_back("display");
+        labels.push_back(text("color-own"));
+      }
+      for (const ColorProfileFile& file : ctx.colorProfiles) {
+        values.push_back(file.path);
+        labels.push_back(file.name);
+      }
+      if (!std::ranges::contains(values, now)) {
+        const std::string name = screen.property("color_profile_name");
+        values.push_back(now);
+        labels.push_back(name.empty() ? std::filesystem::path(now).filename().string() : name);
+      }
+      const auto selected = static_cast<std::size_t>(std::ranges::find(values, now) - values.begin());
+      if (ctx.addColorProfile) {
+        labels.push_back(text("color-add"));
+      }
+      const bool open = screen.mine("color_profile");
+      const auto pick = [set = ctx.setProperty, add = ctx.addColorProfile, target = screen.head.name,
+                         values](std::size_t index) {
+        if (index < values.size()) {
+          set(target, "color_profile", values[index]);
+        } else {
+          add(target);
+        }
+      };
+      group.addChild(
+          pieces::line(
+              {}, text("color-profile"),
+              makeDisplaySelect(std::move(labels), selected, ctx.scale, pick, open, kBesideWidth), ctx.scale
+          )
+      );
+    }
+
     void addGames(Flex& content, Screen& screen, const std::string& of) {
       const float scale = screen.ctx.scale;
       auto group = pieces::pairs(scale);
+      const bool profiles = screen.ctx.mirrors->reports(screen.head.name, "color_profile");
+      if (profiles) {
+        addColorProfile(*group, screen);
+      }
       if (screen.head.adaptiveSyncReported) {
         addChoice(*group, screen, "vrr", "vrr", {"disabled", "always", "fullscreen"});
       }
@@ -781,8 +837,17 @@ namespace settings {
         addNumber(*group, screen, "sdr_white", "sdr-white", 80, 1000, 10, 203);
       }
       addSwitch(*group, screen, "tearing", "tearing");
-      content.addChild(pieces::heading(text("games") + of, scale));
+      content.addChild(pieces::heading(text(profiles ? "color-games" : "games") + of, scale));
       content.addChild(std::move(group));
+      if (const std::string state = profiles ? screen.property("color_profile_state") : std::string{};
+          state == "failed" || state == "hdr") {
+        const bool failed = state == "failed";
+        content.addChild(
+            pieces::note(
+                text(failed ? "color-failed" : "color-hdr"), scale, failed ? ColorRole::DangerText : ColorRole::Label2
+            )
+        );
+      }
       content.addChild(pieces::note(text("tearing-subtitle"), scale));
     }
 
@@ -925,13 +990,16 @@ namespace settings {
         } else {
           row->addChild(ui::spacer());
         }
-        const bool idle = !ctx.outputs->busy();
-        row->addChild(makeActionButton(
-            i18n::tr("settings.displays.discard"), ButtonVariant::Default, ctx.dirty && idle, scale, ctx.discard
-        ));
-        row->addChild(makeActionButton(
-            i18n::tr("settings.displays.apply"), ButtonVariant::Primary, ctx.dirty && idle, scale, ctx.apply
-        ));
+        // Otherwise the bar only tells something.
+        if (ctx.dirty) {
+          const bool idle = !ctx.outputs->busy();
+          row->addChild(
+              makeActionButton(i18n::tr("settings.displays.discard"), ButtonVariant::Default, idle, scale, ctx.discard)
+          );
+          row->addChild(
+              makeActionButton(i18n::tr("settings.displays.apply"), ButtonVariant::Primary, idle, scale, ctx.apply)
+          );
+        }
       }
       if (ctx.footer == nullptr) {
         content.addChild(std::move(row));
@@ -1837,6 +1905,11 @@ namespace settings {
         page.line(*group, page.row("brightness.automatic"), text("brightness-room"));
       }
       addRotation(*group, screen);
+      // Reported by a panel that can turn with the computer.
+      const bool canTurn = screen.hasProperties() && !screen.property("rotation").empty();
+      if (canTurn) {
+        addChoice(*group, screen, "auto_rotate", "auto-rotate", {"tablet", "always", "never"}, true, true);
+      }
       if (!mirror && !screen.hasProperties() && screen.head.adaptiveSyncReported) {
         group->addChild(
             pieces::line(
@@ -1856,6 +1929,9 @@ namespace settings {
         );
       }
       content.addChild(std::move(group));
+      if (canTurn && turnsByItself(screen)) {
+        content.addChild(pieces::note(text("auto-rotate-on"), ctx.scale));
+      }
       tellLocked();
     }
     addForAll(content, page, shown && isBuiltIn(screen.head));

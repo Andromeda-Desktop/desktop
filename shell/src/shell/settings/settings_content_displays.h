@@ -2,6 +2,7 @@
 
 #include "compositors/mirror_control.h"
 #include "compositors/output_management.h"
+#include "shell/settings/settings_color_profiles.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -63,6 +64,10 @@ namespace settings {
     std::string wallpaper; // on the drawn screens
     const BrightnessService* brightness = nullptr;
     std::function<void(const std::string& id, double value)> setBrightness;
+    // The screen profiles on this computer.
+    std::span<const ColorProfileFile> colorProfiles;
+    // Asks for a profile file to add and use on this display.
+    std::function<void(std::string target)> addColorProfile;
     // Receives the selected display's brightness slider, when it has one.
     Slider** brightnessSlider = nullptr;
   };

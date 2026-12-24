@@ -10,9 +10,13 @@
 #include "system/brightness_service.h"
 #include "ui/controls/label.h"
 #include "ui/controls/slider.h"
+#include "ui/dialogs/file_dialog.h"
 
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
+#include <optional>
+#include <string_view>
 
 namespace {
 
@@ -56,6 +60,7 @@ void SettingsWindow::addDisplaysContent(
     return;
   }
   if (m_outputManagement == nullptr && m_wayland != nullptr) {
+    m_colorProfiles = settings::installedColorProfiles();
     const auto [name, version] = m_wayland->outputManagerGlobal();
     m_outputManagement =
         std::make_unique<OutputManagement>(m_wayland->registry(), name, version, [this]() { onDisplaysChanged(); });
@@ -140,9 +145,47 @@ void SettingsWindow::addDisplaysContent(
                   brightness->setBrightness(id, static_cast<float>(value));
                 }
               },
+          .colorProfiles = m_colorProfiles,
+          .addColorProfile = [this](std::string target) { addColorProfile(std::move(target)); },
           .brightnessSlider = &m_displayBrightness,
       }
   );
+}
+
+void SettingsWindow::addColorProfile(std::string target) {
+  FileDialogOptions options;
+  options.title = i18n::tr("settings.displays.color-add-title");
+  options.extensions = {".icc", ".icm"};
+  const auto tell = [this](std::string_view key) {
+    m_displayError = i18n::tr(key);
+    requestContentRebuild();
+  };
+  const bool opened = FileDialog::open(
+      std::move(options), [this, tell, target = std::move(target)](std::optional<std::filesystem::path> file) {
+        if (!file) {
+          // The list still shows "Add a file" as picked.
+          requestContentRebuild();
+          return;
+        }
+        const auto added = settings::addColorProfile(*file, settings::ownColorProfiles());
+        if (!added) {
+          tell(
+              added.error() == settings::ColorProfileProblem::NotAProfile ? "settings.displays.color-not-a-profile"
+                                                                          : "settings.displays.color-not-saved"
+          );
+          return;
+        }
+        m_displayError.clear();
+        m_colorProfiles = settings::installedColorProfiles();
+        if (m_mirrorControl != nullptr) {
+          m_mirrorControl->setProperty(target, "color_profile", added->string());
+        }
+        requestContentRebuild();
+      }
+  );
+  if (!opened) {
+    tell("settings.displays.color-not-opened");
+  }
 }
 
 void SettingsWindow::onBrightnessChanged() {
