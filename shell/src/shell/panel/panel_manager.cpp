@@ -1779,6 +1779,7 @@ void PanelManager::closePanel(bool animateClose) {
   }
 
   kLog.debug("panel manager: closing \"{}\"", m_activePanelId);
+  closeMenus();
 
   // Drop the outside-click handlers as soon as close starts.
   // During the close animation we want clicks on apps to behave normally.
@@ -1844,6 +1845,7 @@ void PanelManager::resetSheet() {
 }
 
 bool PanelManager::closeForSuccessor() {
+  closeMenus();
   // A dialog or menu on this sheet would stay on screen, with input, above a panel that is leaving.
   if (m_attachedPopupCount != 0 || m_dialogCount != 0) {
     destroyPanelNow();
@@ -1881,13 +1883,6 @@ void PanelManager::dropInput() {
   m_pointerInside = false;
   TooltipManager::instance().restoreBarTooltipsForPanel(m_activePanelId);
   TooltipManager::instance().forceDestroy();
-  if (m_activePopup != nullptr) {
-    m_activePopup->close();
-    m_activePopup = nullptr;
-  }
-  if (m_selectPopup != nullptr) {
-    m_selectPopup->closeSelectDropdown();
-  }
   if (m_layerSurface != nullptr) {
     m_layerSurface->setClickThrough(true);
   }
@@ -2191,10 +2186,7 @@ void PanelManager::destroyPanel() {
   // open context menu) before the layer surface — xdg_popup must die first.
   TooltipManager::instance().restoreBarTooltipsForPanel(m_activePanelId);
   TooltipManager::instance().forceDestroy();
-  if (m_activePopup != nullptr) {
-    m_activePopup->close();
-    m_activePopup = nullptr;
-  }
+  closeMenus();
   m_dialogCount = 0;
   tearDown(*this);
   resetSheet();
@@ -2567,6 +2559,17 @@ void PanelManager::setActivePopup(ContextMenuPopup* popup) {
 }
 
 void PanelManager::clearActivePopup() { m_activePopup = nullptr; }
+
+// A menu leaves with its panel, not after it.
+void PanelManager::closeMenus() {
+  if (m_activePopup != nullptr) {
+    m_activePopup->close();
+    m_activePopup = nullptr;
+  }
+  if (m_selectPopup != nullptr) {
+    m_selectPopup->closeSelectDropdown();
+  }
+}
 
 void PanelManager::registerPopupSurface(wl_surface* surface) {
   if (surface == nullptr) {
