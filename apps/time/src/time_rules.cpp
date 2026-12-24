@@ -3,6 +3,7 @@
 #include "core/sys/sys.h"
 
 #include <algorithm>
+#include <array>
 #include <ctime>
 #include <ranges>
 #include <stdexcept>
@@ -169,6 +170,91 @@ namespace time_rules {
     }
     close(spans.size());
     return rows;
+  }
+
+  std::vector<std::size_t> lanesOf(std::span<const Days> days) {
+    std::vector<std::size_t> lanes;
+    lanes.reserve(days.size());
+    std::vector<int> ends; // the last day of each lane
+    for (const Days& bar : days) {
+      const auto room = std::ranges::find_if(ends, [&](int end) { return end < bar.first; });
+      lanes.push_back(static_cast<std::size_t>(room - ends.begin()));
+      if (room == ends.end()) {
+        ends.push_back(bar.last);
+      } else {
+        *room = bar.last;
+      }
+    }
+    return lanes;
+  }
+
+  local_days weekStart(local_days day, int firstWeekday) {
+    return day - days{(static_cast<int>(std::chrono::weekday{day}.c_encoding()) - firstWeekday + 7) % 7};
+  }
+
+  int weekNumber(local_days start) {
+    local_days thursday = start;
+    while (std::chrono::weekday{thursday} != std::chrono::Thursday) {
+      thursday += days{1};
+    }
+    const std::chrono::year_month_day date{thursday};
+    return static_cast<int>((thursday - local_days{date.year() / std::chrono::January / 1}).count() / 7) + 1;
+  }
+
+  Repeat repeatOf(const std::string& rule, local_days day) {
+    if (rule.empty()) {
+      return Repeat::Never;
+    }
+    constexpr std::array<std::string_view, 7> kDays{"SU", "MO", "TU", "WE", "TH", "FR", "SA"};
+    const std::chrono::year_month_day date{day};
+    std::string every;
+    std::string on;
+    std::string inMonth;
+    for (const auto part : std::views::split(rule, ';')) {
+      const std::string_view text(part.begin(), part.end());
+      if (text.starts_with("FREQ=")) {
+        every = text.substr(5);
+      } else if (text.starts_with("BYDAY=")) {
+        on = text.substr(6);
+      } else if (text.starts_with("BYMONTHDAY=")) {
+        inMonth = text.substr(11);
+      } else if (!text.empty() && text != "INTERVAL=1" && !text.starts_with("WKST=")) {
+        return Repeat::Other;
+      }
+    }
+    const bool ownDay = inMonth.empty() || inMonth == std::to_string(static_cast<unsigned>(date.day()));
+    if (every == "WEEKLY" && on == "MO,TU,WE,TH,FR") {
+      return Repeat::Weekday;
+    }
+    if (every == "WEEKLY" && inMonth.empty() && (on.empty() || on == kDays[std::chrono::weekday{day}.c_encoding()])) {
+      return Repeat::Week;
+    }
+    if (!on.empty() || !ownDay) {
+      return Repeat::Other;
+    }
+    return every == "DAILY" && inMonth.empty() ? Repeat::Day
+        : every == "MONTHLY"                   ? Repeat::Month
+        : every == "YEARLY" && inMonth.empty() ? Repeat::Year
+                                               : Repeat::Other;
+  }
+
+  std::string ruleOf(Repeat repeat) {
+    switch (repeat) {
+    case Repeat::Day:
+      return "FREQ=DAILY";
+    case Repeat::Weekday:
+      return "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR";
+    case Repeat::Week:
+      return "FREQ=WEEKLY";
+    case Repeat::Month:
+      return "FREQ=MONTHLY";
+    case Repeat::Year:
+      return "FREQ=YEARLY";
+    case Repeat::Never:
+    case Repeat::Other:
+      break;
+    }
+    return {};
   }
 
   std::optional<int> hourAt(const std::string& zone, std::int64_t at) {

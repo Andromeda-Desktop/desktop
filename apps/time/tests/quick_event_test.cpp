@@ -73,6 +73,19 @@ int main() {
   expect("Feb 30 nothing", "Feb 30 nothing |");
   expect("", " |");
   expect("tomorrow", " | 2026-12-25 to 2026-12-26");
+  // A field of the form takes the clock as it is written.
+  const auto check = [](bool ok, const char* what) {
+    if (!ok) {
+      std::fprintf(stderr, "FAIL: %s\n", what);
+      ++failures;
+    }
+  };
+  check(readClock("13:00") == 780 && readClock("1pm") == 780 && readClock("1 PM") == 780, "one");
+  check(
+      readClock("5:30") == 330 && readClock("9") == 540 && readClock("0:15") == 15 && readClock("12:10") == 730,
+      "as written"
+  );
+  check(!readClock("").has_value() && !readClock("25:00").has_value() && !readClock("soon").has_value(), "no time");
   if (failures == 0) {
     std::puts("ok");
   }

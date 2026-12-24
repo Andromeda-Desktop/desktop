@@ -73,6 +73,27 @@ namespace time_rules {
   // `spans` are in order of their start.
   [[nodiscard]] std::vector<Row> rowsOf(std::span<const Span> spans);
 
+  // A bar over the days that an event covers, in a week that starts at column 0. Bars that share a day are in lanes
+  // under each other; `days` are in order of their first day, and may begin before the week and end after it.
+  struct Days {
+    int first = 0;
+    int last = 0; // with it
+    bool operator==(const Days&) const = default;
+  };
+  [[nodiscard]] std::vector<std::size_t> lanesOf(std::span<const Days> days);
+
+  // The first day of the week that holds `day`; `firstWeekday` as struct tm has it, 0 is Sunday.
+  [[nodiscard]] std::chrono::local_days weekStart(std::chrono::local_days day, int firstWeekday);
+  // The ISO 8601 number of the week that begins then: that of its Thursday.
+  [[nodiscard]] int weekNumber(std::chrono::local_days start);
+
+  // How an event repeats, as a form offers it.
+  enum class Repeat : std::uint8_t { Never, Day, Weekday, Week, Month, Year, Other };
+  // `rule` is an RRULE, `day` the event's own: "every Thursday" is Week for an event on a Thursday.
+  [[nodiscard]] Repeat repeatOf(const std::string& rule, std::chrono::local_days day);
+  // Empty for Never and Other.
+  [[nodiscard]] std::string ruleOf(Repeat repeat);
+
   // The mark of a ruler at `at`, for a clock in `zone`: which hour it stands on,
   // or none between two hours.
   [[nodiscard]] std::optional<int> hourAt(const std::string& zone, std::int64_t at);

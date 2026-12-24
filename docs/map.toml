@@ -1391,7 +1391,7 @@ notes = "Entry is a directory. Own meson tree (apps/calculator/meson.build). The
 
 [[feature]]
 name = "apps: Time"
-keywords = ["time app", "world clocks", "time zone", "waking hours", "today", "agenda", "quick event", "meeting time"]
+keywords = ["time app", "world clocks", "time zone", "waking hours", "today", "agenda", "quick event", "meeting time", "week view", "month view", "event form"]
 module = "shell"
 entry = ["apps/time/src", "apps/time/meson.build", "shell/src/dbus/andromeda/calendar_bus_service.cpp"]
 test = "tests/e2e/time_window.sh"

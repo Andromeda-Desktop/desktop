@@ -26,6 +26,10 @@ namespace time_words {
   [[nodiscard]] std::string dayTitle(std::chrono::local_days day);
   // "Today", "Tomorrow", "Tue", "29 Dec".
   [[nodiscard]] std::string shortDay(std::chrono::local_days day, std::chrono::local_days today);
+  // "Thu 24 Dec", with the year when it is not this one.
+  [[nodiscard]] std::string dayAndDate(std::chrono::local_days day);
+  // "December 2026".
+  [[nodiscard]] std::string monthAndYear(std::chrono::year_month month);
   [[nodiscard]] std::string monthTitle(std::chrono::year_month month);
   // "Maya", else the city's name.
   [[nodiscard]] std::string whoOf(const time_rules::City& city);

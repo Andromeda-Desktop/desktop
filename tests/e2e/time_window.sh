@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The Time app over the calendars of the real shell, at scale 2: Today shows what calendar-add put there and follows it
 # without a restart, a line typed in the field becomes an event and Undo takes it back, World clocks finds the hour when
-# everyone is awake and the arrow keys move it. Draws both pages in light and dark. Shots and logs go to $OUT.
+# everyone is awake and the arrow keys move it, Week makes an event by a drag and moves it by another. Draws the pages in
+# light and dark. Shots and logs go to $OUT.
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/time-window}
 source "$(dirname "$0")/lib.sh"
@@ -23,6 +24,7 @@ TOML
 boot_headless 1
 printf '\n[output.HEADLESS-1]\nmode = "2880x1800@60"\nscale = 2\n' >> "$RUNTIME/andromeda.toml"
 
+export POINTER=${POINTER:-$ROOT/compositor/build-debug/tests/pointer-client}
 export TIME H
 with_noctalia '
   WAIT_S=5
@@ -30,7 +32,7 @@ with_noctalia '
   shot() { sleep 0.7; settle_shell; grim "$OUT/$1.png"; }
   day=$(date +%F)
   next=$(date -d "+1 day" +%F)
-  events() { "$NOCTALIA" msg calendar-events "$day" "$(date -d "+3 days" +%F)"; }
+  events() { "$NOCTALIA" msg calendar-events "$day" "$(date -d "+20 days" +%F)"; }
   shown() { events | jq -e "$1" > /dev/null; }
   "$ANDROMEDA" msg config-reload > /dev/null
   scale_is_2() { "$ANDROMEDA" outputs --json | jq -e ".[0].scale == 2" > /dev/null; }
@@ -58,16 +60,50 @@ with_noctalia '
   wtype -M ctrl -k z -m ctrl
   wait_for "undo left the typed event" shown "all(.title != \"Lunch with Priya\")"
 
+  # Week: a drag over free hours asks for a name, a drag on the event moves it, Undo puts it back. In the next week, which
+  # opens at 7:00 whatever the time is now.
   wtype -M ctrl -k 2 -m ctrl
+  wait_for "Week did not open" grep -q "week 20" "$OUT/time.log"
+  shot week-light
+  wtype -M alt -k Right -m alt; settle_shell
+  wtype -M ctrl -k 3 -m ctrl; settle_shell
+  wtype -M ctrl -k 2 -m ctrl
+  sleep 0.7; settle_shell
+  read -r wx wy < <("$ANDROMEDA" windows --json | jq -r ".[] | select(.app_id == \"dev.andromeda.Time\") | \"\(.x) \(.y)\"")
+  read -r first gx gy wide high < <(grep -o "week 20.*" "$OUT/time.log" | tail -1 | tr -c "0-9\n-" " " | xargs)
+  # The second day of that week.
+  target=$(date -d "$first +1 day" +%F)
+  px=$(( wx + gx + wide + wide / 2 ))
+  at() { echo $(( wy + gy + high * $1 / 60 )); }
+  "$POINTER" 1440 900 move "$px" "$(at 602)" press 272 move "$px" "$(at 640)" move "$px" "$(at 687)" release 272 > /dev/null
+  sleep 0.7; settle_shell
+  wtype "Dragged"
+  shot form-light
+  wtype -k Return
+  wait_for "the drag made no event" shown "any(.title == \"Dragged\" and .start == \"${target}T10:00\" and .end == \"${target}T11:30\")"
+  sleep 0.7; settle_shell
+  "$POINTER" 1440 900 move "$px" "$(at 630)" press 272 move "$px" "$(at 650)" move "$px" "$(at 690)" release 272 > /dev/null
+  wait_for "the drag did not move it" shown "any(.title == \"Dragged\" and .start == \"${target}T11:00\" and .end == \"${target}T12:30\")"
+  wtype -M ctrl -k z -m ctrl
+  wait_for "undo did not move it back" shown "any(.title == \"Dragged\" and .start == \"${target}T10:00\")"
+
+  wtype -M ctrl -k 3 -m ctrl
+  shot month-light
+
+  wtype -M ctrl -k 4 -m ctrl
   shot world-light
   "$NOCTALIA" msg theme-mode-set dark > /dev/null
   wait_for "Time did not follow the dark scheme" grep -q "scheme dark" "$OUT/time.log"
   shot world-dark
   wtype -M ctrl -k 1 -m ctrl
   shot today-dark
+  wtype -M ctrl -k 2 -m ctrl
+  shot week-dark
+  wtype -M ctrl -k 3 -m ctrl
+  shot month-dark
 
   kill -0 "$app" || fail "Time ended by itself"
   kill "$app"
 '
 [[ -s $OUT/today-light.png && -s $OUT/world-dark.png ]] || { echo "no screenshots" >&2; exit 1; }
-echo "PASS: Time shows, adds and undoes events and draws both pages; artifacts: $OUT"
+echo "PASS: Time shows, adds, drags and undoes events and draws its pages; artifacts: $OUT"

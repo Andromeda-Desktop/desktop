@@ -25,3 +25,6 @@ struct QuickRead {
   std::optional<QuickEvent> event;
 };
 [[nodiscard]] QuickRead readQuickEvent(std::string_view line, std::chrono::local_seconds now);
+
+// "13:00", "1pm" and "9" as minutes after midnight; nullopt when it is no time.
+[[nodiscard]] std::optional<int> readClock(std::string_view text);
