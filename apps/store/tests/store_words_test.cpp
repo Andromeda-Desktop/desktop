@@ -53,6 +53,10 @@ int main() {
   assert(ago(kNow - 21 * kDay, kNow) == "3 weeks ago" && ago(kNow - 400 * kDay, kNow) == "13 months ago");
   assert(ago(kNow - 900 * kDay, kNow) == "2 years ago" && ago(0, kNow).empty() && ago(kNow + 1, kNow).empty());
 
+  assert(count(0) == "0" && count(987) == "987" && count(1'049) == "1,000" && count(9'951) == "10,000" && count(54'486) == "54,000");
+  assert(count(994'999) == "990,000" && count(995'000) == "1 million" && count(1'120'000) == "1.1 million");
+  assert(count(4'018'969) == "4 million" && count(12'340'000) == "12 million");
+  assert(rating(4.249) == "4.2" && rating(4.96) == "5.0" && rating(0.0) == "0.0");
   assert(goes(kNow + kDay - 1, kNow) == "Goes in 23 hours" && goes(kNow + 3600, kNow) == "Goes in 1 hour");
   assert(goes(kNow + 3599, kNow) == "Goes within the hour" && goes(kNow - 9, kNow) == "Goes within the hour");
   assert(appOf("appstream:org.gimp.GIMP") == "org.gimp.GIMP" && appOf("appstream://org.telegram.desktop") == "org.telegram.desktop");

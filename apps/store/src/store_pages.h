@@ -18,7 +18,7 @@ class SoftwareUpdateService;
 
 // Where the window is: one page of the store and what it is about.
 struct StoreRoute {
-  enum class Page : std::uint8_t { Home, New, Place, All, Compare, App, Search, Updates, Yours, Listed, Sets };
+  enum class Page : std::uint8_t { Home, New, Place, All, Compare, App, Search, Updates, Yours, Listed, Sets, Reviews };
   Page page = Page::Home;
   // The place, the task, the app, the words that were typed or the file that was read.
   std::string about;
@@ -43,6 +43,23 @@ struct StoreVisit {
   std::vector<std::pair<std::string, std::string>> listed;
 };
 
+// A review on its way.
+struct StoreDraft {
+  StoreApp app;
+  std::uint32_t stars = 0;
+  std::string title;
+  std::string text;
+  std::string who;
+  bool sending = false;
+  std::string failed; // why the last try did not work
+};
+
+struct StoreForm {
+  std::function<void()> changed; // the form's parts changed in place
+  std::function<void()> send;
+  std::function<void()> cancel;
+};
+
 // The store's pages (docs: the pictures in the pull request). Each is built whole for the width it gets.
 class StorePages {
 public:
@@ -56,6 +73,8 @@ public:
     std::function<void()> bringApps;                     // the apps of a file
     std::function<void(const StoreUpdated& app)> goBack; // asks first
     std::function<void(const StoreApp& app, Node& button)> pickSource; // sourcePicker under the button
+    std::function<void(const StoreApp& app)> write;      // a review
+    std::function<void(const std::string& id)> takeBack; // the review from here
     std::function<SoftwareUpdateService*()> system;      // the updates that are not apps; nullptr without a service
     std::function<void()> openUpdateSettings;
   };
@@ -69,6 +88,9 @@ public:
   static constexpr float kPicker = 420.0F;
   [[nodiscard]] std::unique_ptr<Flex> sourcePicker(const StoreApp& app, float scale, std::function<void()> close);
   [[nodiscard]] static float sourcePickerHeight(std::size_t places);
+
+  // The form for a review; `draft` keeps what is typed when the window is built again.
+  [[nodiscard]] std::unique_ptr<Node> reviewForm(const std::shared_ptr<StoreDraft>& draft, float scale, StoreForm actions);
 
 private:
   static constexpr float kPlace = 60.0F;
@@ -86,7 +108,7 @@ private:
   void rows(Flex& page, const std::vector<StoreApp>& apps, std::size_t most, float width);
   void title(Flex& page, const std::string& title, const std::string& note);
   [[nodiscard]] std::unique_ptr<Flex> comparedCard(const StoreApp& app, bool first, float width, int lines);
-  [[nodiscard]] std::unique_ptr<Flex> appHeader(const StoreApp& app);
+  [[nodiscard]] std::unique_ptr<Flex> appHeader(const StoreApp& app, bool wide);
   [[nodiscard]] std::unique_ptr<Flex> screenshots(StoreVisit& visit, const StorePage& page, float width);
   [[nodiscard]] std::unique_ptr<Flex> paragraphs(const std::vector<std::string>& lines);
   [[nodiscard]] std::unique_ptr<Flex> source(const StorePage& page);
@@ -94,6 +116,15 @@ private:
   [[nodiscard]] std::unique_ptr<Flex> facts(const StorePage& page);
   [[nodiscard]] std::unique_ptr<Flex> fact(const std::string& glyph, ColorRole color, const std::string& text);
   [[nodiscard]] std::unique_ptr<Flex> pair(const std::string& name, const std::string& value);
+  // What others make of an app: a line in its header, a part of its page, and a page with every review.
+  [[nodiscard]] std::unique_ptr<Flex> standing(const StoreApp& app, bool wide);
+  void ratings(Flex& page, const StoreApp& app, float width);
+  void reviews(Flex& page, const std::string& id, float width);
+  [[nodiscard]] std::unique_ptr<Flex> askOpinions(bool refused, float width);
+  [[nodiscard]] std::unique_ptr<Flex> score(const StoreRatings& ratings);
+  [[nodiscard]] std::unique_ptr<Flex> stars(double value, float size);
+  [[nodiscard]] std::unique_ptr<Flex> review(const std::string& id, const StoreReview& review, int lines, float width);
+  [[nodiscard]] bool mayWrite(const std::string& id);
   void yours(Flex& page, StoreVisit& visit, float width);
   void listed(Flex& page, const StoreVisit& visit, float width);
   void sets(Flex& page, StoreVisit& visit, float width);

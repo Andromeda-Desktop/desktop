@@ -3,6 +3,7 @@
 #include "i18n/i18n.h"
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <initializer_list>
 #include <utility>
@@ -198,6 +199,27 @@ namespace store_words {
       return i18n::trp("store.ago.weeks", days / 7);
     }
     return days < 730 ? i18n::trp("store.ago.months", days / 30) : i18n::trp("store.ago.years", days / 365);
+  }
+
+  std::string count(std::uint64_t number) {
+    if (number >= 995'000) {
+      // "1.1 million", and from ten on without the tenth.
+      const std::uint64_t tenths = (number + 50'000) / 100'000;
+      const std::string whole = std::to_string(tenths / 10);
+      return i18n::tr("store.million", "number", tenths < 100 && tenths % 10 != 0 ? whole + "." + std::to_string(tenths % 10) : whole);
+    }
+    if (number < 1'000) {
+      return std::to_string(number);
+    }
+    // Two digits say enough.
+    const std::uint64_t step = number < 10'000 ? 100 : number < 100'000 ? 1'000 : 10'000;
+    std::string text = std::to_string((number + step / 2) / step * step);
+    return text.insert(text.size() - 3, ",");
+  }
+
+  std::string rating(double mean) {
+    const auto tenths = static_cast<int>(std::lround(mean * 10.0));
+    return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10);
   }
 
   std::string goes(std::int64_t until, std::int64_t now) {

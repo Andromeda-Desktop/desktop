@@ -71,6 +71,18 @@ public:
   [[nodiscard]] const std::vector<std::string>& refused(const std::string& id);
   void refuse(const std::string& id, const std::vector<std::string>& words, bool refuse);
 
+  // Whether the store may ask what others make of an app. Until that is Yes, the two below ask nobody.
+  enum class Opinions : std::uint8_t { Unknown, Unasked, Yes, No };
+  [[nodiscard]] Opinions opinions();
+  void allowOpinions(bool yes);
+  // Each asks a service about this one app, so only the app's own pages call them. nullptr while the answer is on its
+  // way; an empty optional: the service does not answer.
+  [[nodiscard]] const std::optional<StoreDownloads>* downloads(const std::string& id);
+  [[nodiscard]] const std::optional<StoreRatings>* ratings(const std::string& id);
+  // `done` gets the reason of a failure, or nothing.
+  void writeReview(const std::string& id, const StoreReview& review, std::function<void(std::string reason)> done);
+  void takeBackReview(const std::string& id, std::function<void(std::string reason)> done);
+
   // The app an address names: its id, or the id without the ".desktop" that old addresses end in.
   void find(const std::string& id, std::function<void(const std::string& id)> done);
   [[nodiscard]] const std::vector<StoreInstalled>& installed() const noexcept { return m_installed; }
@@ -155,6 +167,7 @@ private:
   void forget();
   void askInstalled();
   void askSources(const std::string& id);
+  void askRatings(const std::string& id);
   void jobsMoved();
   void setCatalogue(const StoreCatalogue& catalogue);
   void setUpdates(StoreUpdates found);
@@ -184,6 +197,9 @@ private:
   std::map<std::string, Asked<std::string>> m_pictures;
   std::map<std::string, std::vector<StoreSource>> m_sources;
   std::map<std::string, Asked<StoreSource>> m_snaps;
+  std::optional<Opinions> m_opinions;
+  std::map<std::string, Asked<StoreDownloads>> m_downloads;
+  std::map<std::string, Asked<StoreRatings>> m_ratings;
   std::map<std::string, std::string> m_chosen;
   std::map<std::string, std::vector<std::string>> m_refused;
   std::vector<StoreInstalled> m_installed;

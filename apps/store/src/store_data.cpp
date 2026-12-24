@@ -351,6 +351,75 @@ const std::optional<std::string>* StoreData::picture(const std::string& address)
   return it->second.answered ? &it->second.value : nullptr;
 }
 
+StoreData::Opinions StoreData::opinions() {
+  if (!m_opinions.has_value()) {
+    m_opinions = Opinions::Unknown;
+    m_store.opinions([this](const std::string& answer) {
+      m_opinions = answer == "yes" ? Opinions::Yes
+          : answer == "no"         ? Opinions::No
+          : answer == "unasked"    ? Opinions::Unasked
+                                   : Opinions::Unknown;
+      m_callbacks.changed();
+    });
+  }
+  return *m_opinions;
+}
+
+void StoreData::allowOpinions(bool yes) {
+  m_store.allowOpinions(yes, [this, yes] {
+    m_opinions = yes ? Opinions::Yes : Opinions::No;
+    m_downloads.clear();
+    m_ratings.clear();
+    m_callbacks.changed();
+  });
+}
+
+const std::optional<StoreDownloads>* StoreData::downloads(const std::string& id) {
+  if (opinions() != Opinions::Yes) {
+    return nullptr;
+  }
+  const auto [it, isNew] = m_downloads.try_emplace(id);
+  if (isNew) {
+    m_store.downloads(id, [this, id](std::optional<StoreDownloads> downloads) {
+      m_downloads[id] = {.answered = true, .value = downloads};
+      m_callbacks.changed();
+    });
+  }
+  return it->second.answered ? &it->second.value : nullptr;
+}
+
+const std::optional<StoreRatings>* StoreData::ratings(const std::string& id) {
+  if (opinions() != Opinions::Yes) {
+    return nullptr;
+  }
+  const auto [it, isNew] = m_ratings.try_emplace(id);
+  if (isNew) {
+    askRatings(id);
+  }
+  return it->second.answered ? &it->second.value : nullptr;
+}
+
+void StoreData::askRatings(const std::string& id) {
+  m_store.reviews(id, [this, id](std::optional<StoreRatings> ratings) {
+    m_ratings[id] = {.answered = true, .value = std::move(ratings)};
+    m_callbacks.changed();
+  });
+}
+
+void StoreData::writeReview(const std::string& id, const StoreReview& review, std::function<void(std::string)> done) {
+  m_store.writeReview(id, review, [this, id, done = std::move(done)](std::string reason) {
+    askRatings(id); // the page keeps the old ones until then, so it does not jump
+    done(std::move(reason));
+  });
+}
+
+void StoreData::takeBackReview(const std::string& id, std::function<void(std::string)> done) {
+  m_store.takeBackReview(id, [this, id, done = std::move(done)](std::string reason) {
+    askRatings(id); // the page keeps the old ones until then, so it does not jump
+    done(std::move(reason));
+  });
+}
+
 std::optional<std::vector<std::string>> StoreData::reach(const std::string& id) {
   const StoreInstalled* app = installed(id);
   if (app == nullptr || leaving(id)) {

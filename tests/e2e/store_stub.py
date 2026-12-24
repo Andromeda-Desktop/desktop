@@ -6,6 +6,7 @@ file DIR/updates some installed apps have newer versions: one of them wants more
 With DIR/many there are more apps on the computer, and with DIR/undo-seconds a removal waits that long, not as long as
 the store asks. DIR/places holds the distribution's name: its packages have every app but VLC, and snaps are set up,
 which have GIMP, Krita and VLC. An install from there waits for the "password", the file DIR/password.
+DIR/opinions holds the answer about ratings and download counts, and with DIR/silent both services are away.
 
 Usage: store_stub.py DIR [ICONS [SHOTS]]    ICONS: <app id>.png or .svg; SHOTS: <app id>.jpg
 """
@@ -190,6 +191,7 @@ class Store(dbus.service.Object):
     # When the day of an app that is tried is over.
     tried = {}
     sources = {}
+    reviews = {}
 
     def __init__(self, *args):
         super().__init__(*args)
@@ -279,6 +281,57 @@ class Store(dbus.service.Object):
             links=dbus.Array([("homepage", "https://example.org"), ("bugtracker", "https://example.org/bugs")],
                              signature="(ss)"),
             **{"release-notes": dbus.Array(["Opens large files faster.", "Fixes a crash when you paste text."], signature="s")})
+
+    @dbus.service.method(NAME, out_signature="s")
+    def Opinions(self):
+        file = folder / "opinions"
+        return file.read_text() if file.exists() else "unasked"
+
+    @dbus.service.method(NAME, in_signature="b", out_signature="")
+    def AllowOpinions(self, yes):
+        self.note(f"AllowOpinions {bool(yes)}")
+        (folder / "opinions").write_text("yes" if yes else "no")
+
+    def ask(self, what, app):
+        """The services answer only after a yes, and not with a file DIR/silent."""
+        self.note(f"{what} {app}")
+        if self.Opinions() != "yes" or (folder / "silent").exists():
+            raise dbus.DBusException("network: no answer", name=NAME + ".Error.Failed")
+
+    @dbus.service.method(NAME, in_signature="s", out_signature="tt")
+    def Downloads(self, app):
+        self.ask("Downloads", app)
+        return APPS[app][4] * 462, APPS[app][4] * 34_059
+
+    @dbus.service.method(NAME, in_signature="s", out_signature="ataa{sv}")
+    def Reviews(self, app):
+        self.ask("Reviews", app)
+        written = [self.reviews[app]] if app in self.reviews else []
+        if app == "org.inkscape.Inkscape":
+            return dbus.Array([0] * 5, signature="t"), dbus.Array(written, signature="a{sv}")
+        now = int(time.time())
+        others = [(5, "Does what I need", "I moved here from a paid program and miss very little. Layers, masks and the export all work the "
+                   "way I expect.", "Mira", "3.2.1", 6),
+                  (4, "Good, with a rough start", "The tools are all there. It took me an evening to find them, and the panels open where I "
+                   "don't want them. After that it stays out of the way.", "tobi", "3.2.0", 31),
+                  (2, "Slow with big files", "Fine for small pictures. With 80 megapixels every brush stroke lags on my laptop.", "", "3.0.4", 140)]
+        rows = written + [dbus.Dictionary({"stars": dbus.UInt32(n), "title": title, "text": text, "name": name, "version": version,
+                                           "at": dbus.Int64(now - days * DAY), "mine": dbus.Boolean(False)}, signature="sv")
+                          for n, title, text, name, version, days in others]
+        return dbus.Array([133, 46, 39, 71, 426], signature="t"), dbus.Array(rows, signature="a{sv}")
+
+    @dbus.service.method(NAME, in_signature="susss", out_signature="")
+    def WriteReview(self, app, stars, title, text, name):
+        self.note(f"WriteReview {app} {stars} {title}|{text}|{name}")
+        if (folder / "silent").exists():
+            raise dbus.DBusException("network: no answer", name=NAME + ".Error.Failed")
+        self.reviews[app] = dbus.Dictionary({"stars": dbus.UInt32(stars), "title": title, "text": text, "name": name, "version": "3.2.1",
+                                             "at": dbus.Int64(int(time.time()) - 5), "mine": dbus.Boolean(True)}, signature="sv")
+
+    @dbus.service.method(NAME, in_signature="s", out_signature="")
+    def TakeBackReview(self, app):
+        self.note(f"TakeBackReview {app}")
+        del self.reviews[app]
 
     @dbus.service.method(NAME, in_signature="s", out_signature="s")
     def Picture(self, address):
