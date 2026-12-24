@@ -78,7 +78,16 @@ BEFORE_NOCTALIA='
   settle_shell
   wtype "DraftFixture"
   typed() { capture typed && grep -iq DraftFixture "$OUT/typed.txt"; }
-  wait_for "the network name received the fixture text" typed
+  # Diagnosis only: what the sheet shows when the text is not read, then after a second typing and after a click.
+  told() { echo "READ $1:"; grep . "$OUT/typed.txt" | head -n 12; magick "$OUT/typed.png" -resize 120x -colorspace gray -format "size %wx%h mean %[fx:mean] sd %[fx:standard_deviation]\n" info:; }
+  if ! poll_for 6 typed; then
+    told "after typing"
+    wtype "AgainFixture"; sleep 2; capture typed; told "after typing again"
+    read -r sx sy sw < <(sheets | jq -r ".[0] | [.x, .y, .w] | @tsv")
+    for dy in 90 110 130 150 170; do "$POINTER" 2560 720 move $((sx + sw / 2)) $((sy + dy)) click 272 > /dev/null; wtype "Z$dy"; done
+    sleep 2; capture typed; told "after clicks down the sheet"
+    fail "the network name received the fixture text"
+  fi
   click_bar 0
   settle_shell
   shown "$(output 1)" || fail "Other network moved away from its draft"
