@@ -1,0 +1,57 @@
+#pragma once
+
+#include "input/large_text.h"
+#include "server/desktop_shell.h"
+
+#include <cstdint>
+#include <optional>
+
+struct wl_event_source;
+struct wlr_keyboard_key_event;
+
+namespace andromeda {
+
+  class Keyboard;
+  class Server;
+
+  // Joins LargeText to the compositor: the keys and the pointer, the question to the shell and the magnifier's lens.
+  // It exists only while large text is on.
+  class LargeTextReader {
+  public:
+    explicit LargeTextReader(Server& server);
+    ~LargeTextReader();
+
+    LargeTextReader(const LargeTextReader&) = delete;
+    LargeTextReader& operator=(const LargeTextReader&) = delete;
+
+    void key(const Keyboard& source, const wlr_keyboard_key_event& event);
+    // A pointer button, tablet tip or tablet button of `source`.
+    void button(const void* source, uint32_t code, bool pressed);
+    void otherInput();
+    // After the cursor moved.
+    void pointerMoved();
+    void answer(uint32_t serial, bool shown);
+    // A pointer or tablet is gone, and any button it held.
+    void pointerRemoved();
+    // Locked, another VT, a keyboard gone, or the setting turned off: the text goes away.
+    void reset();
+
+  private:
+    struct Look {
+      LargeText::Place place = LargeText::Place::Blocked;
+      DesktopShell::LargeTextSpot spot;
+    };
+
+    static int onTimer(void* data);
+
+    [[nodiscard]] Look look() const;
+    void run(const LargeText::Change& change, const DesktopShell::LargeTextSpot& spot = {});
+    void schedule();
+
+    Server& m_server;
+    LargeText m_text;
+    wl_event_source* m_timer = nullptr; // made when a time is first waited for
+    std::optional<uint64_t> m_armed;
+  };
+
+} // namespace andromeda

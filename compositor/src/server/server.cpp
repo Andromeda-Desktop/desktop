@@ -35,6 +35,7 @@
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
+#include "input/large_text_reader.h"
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
@@ -876,6 +877,10 @@ namespace andromeda {
     if (m_hoverClicker != nullptr) {
       m_hoverClicker->hold(HoverHold::Capture, active && (capabilities & 2U) != 0);
     }
+    // The keys and the pointer go elsewhere.
+    if (active && m_largeText != nullptr) {
+      m_largeText->reset();
+    }
     if (active && m_globalShortcutService != nullptr) {
       m_globalShortcutService->suspend();
     }
@@ -904,6 +909,9 @@ namespace andromeda {
     cancelModifierTap();
     if (m_assistKeyboard != nullptr) {
       m_assistKeyboard->interrupt();
+    }
+    if (m_largeText != nullptr) {
+      m_largeText->otherInput();
     }
   }
 
@@ -950,6 +958,9 @@ namespace andromeda {
       }
       if (self->m_hoverClicker != nullptr) {
         self->m_hoverClicker->reset();
+      }
+      if (self->m_largeText != nullptr) {
+        self->m_largeText->reset();
       }
       if (self->m_inputMethodRelay != nullptr) {
         self->m_inputMethodRelay->endDictation();
@@ -1672,6 +1683,7 @@ namespace andromeda {
 
   void Server::clearKeyboards() {
     m_hoverClicker.reset();
+    m_largeText.reset();
     m_keyboards.clear();
     // After the listeners above, so its keyboard finishes unheard.
     m_assistKeyboard.reset();

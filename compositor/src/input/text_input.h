@@ -40,7 +40,8 @@ namespace andromeda {
     void canonicalizeOwnedKeyboardKeymap(wlr_keyboard* keyboard) const;
     // Sends text to the active text input as a commit_string. False when no text input is active.
     bool commitText(std::string_view text);
-    // Enters or leaves the focused client's text inputs as the input method, the magnifier and a dictation need them.
+    // Enters or leaves the focused client's text inputs as the input method, the magnifier, a dictation and the large
+    // text need them.
     void refreshTextInputFocus();
 
     // Voice typing, beside the input method. Each state change reaches the shell.

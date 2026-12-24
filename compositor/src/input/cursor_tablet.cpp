@@ -4,6 +4,7 @@
 
 #include "input/hover_clicker.h"
 #include "input/input_capture.h"
+#include "input/large_text_reader.h"
 #include "input/seat.h"
 // clang-format off
 #include <linux/input-event-codes.h>
@@ -146,6 +147,9 @@ namespace andromeda {
     if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
       hover->button(event->tool, BTN_TOUCH, down);
     }
+    if (LargeTextReader* largeText = m_server->largeText(); largeText != nullptr) {
+      largeText->button(event->tool, BTN_TOUCH, down);
+    }
     if (state->emulating) {
       if (!down && !state->tipDown) {
         // The tip went down natively; the switch to emulation already ended that stroke.
@@ -199,6 +203,9 @@ namespace andromeda {
     const bool pressed = event->state == WLR_BUTTON_PRESSED;
     if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
       hover->button(event->tool, event->button, pressed);
+    }
+    if (LargeTextReader* largeText = m_server->largeText(); largeText != nullptr) {
+      largeText->button(event->tool, event->button, pressed);
     }
     if (!state->emulating) {
       wlr_tablet_v2_tablet_tool_notify_button(

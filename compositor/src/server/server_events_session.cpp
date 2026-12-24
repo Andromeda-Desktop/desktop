@@ -14,6 +14,7 @@
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
+#include "input/large_text_reader.h"
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
@@ -259,6 +260,9 @@ namespace andromeda {
       // While the field still has the focus, so its preedit goes with the dictation.
       if (m_inputMethodRelay != nullptr) {
         m_inputMethodRelay->endDictation();
+      }
+      if (m_largeText != nullptr) {
+        m_largeText->reset();
       }
       // Focus authority granted before lock may never become current on unlock.
       m_activationLockEpoch.advance();

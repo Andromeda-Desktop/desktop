@@ -31,6 +31,8 @@ namespace andromeda {
     void step(int direction);
     void toggle();
     void turnOff();
+    // The large text's fallback: a lens around the pointer while the magnifier is off. Nothing is added while it is on.
+    void setLargeText(bool lens);
 
     // The user moved the pointer; `absolute`: with a device that points at the screen.
     void pointerMoved(bool absolute);
@@ -62,6 +64,8 @@ namespace andromeda {
 
     void change(const ZoomSettings& next);
     void apply();
+    // What is on screen: the settings, or the large text's lens.
+    [[nodiscard]] ZoomSettings shown() const;
     [[nodiscard]] Output* activeOutput() const;
     void activate(Output& output);
     // A drag holds the view still.
@@ -71,6 +75,7 @@ namespace andromeda {
 
     Server& m_server;
     ZoomSettings m_settings;
+    bool m_largeText = false;
     // The output of the last pointer, caret or focus; compared, never read, once it may be gone.
     const Output* m_active = nullptr;
     std::optional<Caret> m_textCaret;

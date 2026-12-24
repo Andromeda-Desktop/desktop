@@ -14,6 +14,7 @@
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
+#include "input/large_text_reader.h"
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
@@ -320,6 +321,19 @@ namespace andromeda {
     } else if (m_hoverClicker != nullptr) {
       m_hoverClicker->stop();
       m_hoverClicker.reset();
+    }
+    const bool largeText = settings.largeText;
+    if (largeText != (m_largeText != nullptr)) {
+      if (largeText) {
+        m_largeText = std::make_unique<LargeTextReader>(*this);
+      } else {
+        m_largeText->reset();
+        m_largeText.reset();
+      }
+      // Its password check needs the text inputs entered, also without an input method.
+      if (m_inputMethodRelay != nullptr) {
+        m_inputMethodRelay->refreshTextInputFocus();
+      }
     }
     if (m_assistKeyboard == nullptr && (settings.filtering() || settings.accessibilityShortcuts)) {
       m_assistKeyboard = std::make_unique<AssistKeyboard>(*this);
@@ -910,6 +924,9 @@ namespace andromeda {
     // A pointer that leaves may take a held button with it.
     if (server->m_hoverClicker != nullptr) {
       server->m_hoverClicker->reset();
+    }
+    if (server->m_largeText != nullptr) {
+      server->m_largeText->pointerRemoved();
     }
     if (server->m_inputCapture != nullptr) {
       server->m_inputCapture->forgetAbsoluteDevice(watch->device);

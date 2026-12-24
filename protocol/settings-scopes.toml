@@ -468,6 +468,7 @@ message = [
   "input.accessibility.bounce_keys_delay",
   "input.accessibility.hover_click",
   "input.accessibility.hover_click_delay",
+  "input.accessibility.large_text",
   "input.accessibility.mouse_keys",
   "input.accessibility.mouse_keys_speed",
   "input.accessibility.slow_keys",

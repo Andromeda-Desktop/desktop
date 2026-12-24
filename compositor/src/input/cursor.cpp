@@ -8,6 +8,7 @@
 #include "input/gestures.h"
 #include "input/hover_clicker.h"
 #include "input/input_capture.h"
+#include "input/large_text_reader.h"
 #include "input/seat.h"
 #include "input/toplevel_drag.h"
 #include "input/xcursor_matcher.h"
@@ -937,6 +938,9 @@ namespace andromeda {
     if (HoverClicker* hover = self->m_server->hoverClicker(); hover != nullptr) {
       hover->button(event->pointer, button, pressed);
     }
+    if (LargeTextReader* largeText = self->m_server->largeText(); largeText != nullptr) {
+      largeText->button(event->pointer, button, pressed);
+    }
     self->handleButton(data);
     if (AssistKeyboard* assist = self->m_server->assistKeyboard(); assist != nullptr) {
       assist->pointerButton(button, pressed);
@@ -947,12 +951,18 @@ namespace andromeda {
     if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
       hover->pointerMoved();
     }
+    if (LargeTextReader* largeText = m_server->largeText(); largeText != nullptr) {
+      largeText->pointerMoved();
+    }
     m_server->magnifier().pointerMoved(absolute);
   }
 
   void Cursor::hoverWarped() {
     if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
       hover->pointerWarped();
+    }
+    if (LargeTextReader* largeText = m_server->largeText(); largeText != nullptr) {
+      largeText->pointerMoved();
     }
     m_server->magnifier().pointerWarped();
   }

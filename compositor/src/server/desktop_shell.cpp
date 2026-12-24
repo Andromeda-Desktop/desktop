@@ -5,6 +5,7 @@
 #include "desktop-unstable-v1-protocol.h"
 #include "input/hover_clicker.h"
 #include "input/keyboard.h"
+#include "input/large_text_reader.h"
 #include "input/text_input.h"
 #include "output/magnifier.h"
 #include "output/output.h"
@@ -619,6 +620,37 @@ namespace andromeda {
     }
   }
 
+  void DesktopShell::sendLargeText(uint32_t serial, const LargeTextSpot& spot) {
+    for (wl_resource* resource : m_resources) {
+      if (wl_resource_get_version(resource) >= DSK_SHELL_V1_LARGE_TEXT_SINCE_VERSION) {
+        dsk_shell_v1_send_large_text(
+            resource, serial, spot.pid, spot.title.c_str(), spot.x, spot.y, spot.output.c_str(), spot.outputX,
+            spot.outputY
+        );
+      }
+    }
+  }
+
+  void DesktopShell::sendLargeTextEnd() {
+    for (wl_resource* resource : m_resources) {
+      if (wl_resource_get_version(resource) >= DSK_SHELL_V1_LARGE_TEXT_END_SINCE_VERSION) {
+        dsk_shell_v1_send_large_text_end(resource);
+      }
+    }
+  }
+
+  void DesktopShell::handleLargeTextAnswer(
+      wl_client* /*client*/, wl_resource* resource, uint32_t serial, uint32_t shown
+  ) {
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr) {
+      return;
+    }
+    if (LargeTextReader* reader = self->m_server.largeText(); reader != nullptr) {
+      reader->answer(serial, shown != 0);
+    }
+  }
+
   void DesktopShell::sendLockKeys(wl_resource* resource) const {
     dsk_shell_v1_send_lock_keys(resource, m_capsLock ? 1 : 0, m_numLock ? 1 : 0, m_scrollLock ? 1 : 0);
   }
@@ -648,7 +680,7 @@ namespace andromeda {
       .dictate_preedit = DesktopShell::handleDictatePreedit,
       .dictate_commit = DesktopShell::handleDictateCommit,
       .dictate_end = DesktopShell::handleDictateEnd,
-      .large_text_answer = nullptr,
+      .large_text_answer = DesktopShell::handleLargeTextAnswer,
   };
 
   void DesktopShell::handlePeek(wl_client* /*client*/, wl_resource* resource, const char* identifier) {

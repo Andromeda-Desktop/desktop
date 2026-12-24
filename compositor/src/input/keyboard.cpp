@@ -8,6 +8,7 @@
 #include "input/input_capture.h"
 #include "input/keyboard_layout.h"
 #include "input/keyboard_state.h"
+#include "input/large_text_reader.h"
 #include "input/mac_edit_chord.h"
 #include "input/seat.h"
 #include "input/shortcut_keysym.h"
@@ -344,6 +345,11 @@ namespace andromeda {
     if (AssistKeyboard* assist = m_server->assistKeyboard();
         assist != nullptr && !m_virtual && !AssistKeyboard::owns(m_keyboard) && assist->filter(*this, *event)) {
       return;
+    }
+    // Every key the seat is given, also one a binding takes; an input method only mirrors them.
+    if (LargeTextReader* largeText = m_server->largeText();
+        largeText != nullptr && !m_server->inputMethodRelay()->ownsKeyboard(m_keyboard)) {
+      largeText->key(*this, *event);
     }
     // Before any path that returns early, so a held global shortcut always ends. The press is in
     // m_consumedKeycodes, which keeps this release from the client on every path.

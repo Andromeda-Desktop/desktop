@@ -1,6 +1,7 @@
 #include "input/text_input.h"
 
 #include "input/input_capture.h"
+#include "input/large_text_reader.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "output/magnifier.h"
@@ -358,8 +359,12 @@ namespace andromeda {
   }
 
   void InputMethodRelay::updateTextInputFocus() {
-    // Without an input method a text input still tells the magnifier where its caret is, and takes dictated words.
-    const bool wanted = m_inputMethod != nullptr || m_server->magnifier().followsCaret() || m_dictation.running();
+    // Without an input method a text input still tells the magnifier where its caret is, takes dictated words, and tells
+    // the large text to stay away from a password field.
+    const bool wanted = m_inputMethod != nullptr
+        || m_server->magnifier().followsCaret()
+        || m_dictation.running()
+        || m_server->largeText() != nullptr;
     for (const std::unique_ptr<TextInput>& textInput : m_textInputs) {
       wlr_surface* target = nullptr;
       if (wanted

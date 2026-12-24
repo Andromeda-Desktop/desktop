@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
@@ -58,6 +59,18 @@ namespace andromeda {
     void setDictationState(DictationState state);
     // Commits `text` to the active text input; without one, types it as key presses.
     void insertText(std::string_view text);
+    // Where the pointer rests: the client under it, in its window geometry and in output coordinates.
+    struct LargeTextSpot {
+      uint32_t pid = 0;
+      std::string title;
+      int x = 0;
+      int y = 0;
+      std::string output;
+      int outputX = 0;
+      int outputY = 0;
+    };
+    void sendLargeText(uint32_t serial, const LargeTextSpot& spot);
+    void sendLargeTextEnd();
     // Rect is in output coordinates. Shells that bound version 3 get the state on bind and on every change.
     void setTextInputState(bool enabled, uint32_t purpose, uint32_t hint, int x, int y, int width, int height);
     // Both reach only shells that bound version 3. sendRecovered does nothing unless sendRelock came before it.
@@ -118,6 +131,7 @@ namespace andromeda {
     static void handleDictatePreedit(wl_client* client, wl_resource* resource, const char* text);
     static void handleDictateCommit(wl_client* client, wl_resource* resource, const char* text);
     static void handleDictateEnd(wl_client* client, wl_resource* resource);
+    static void handleLargeTextAnswer(wl_client* client, wl_resource* resource, uint32_t serial, uint32_t shown);
     static void handleResourceDestroyed(wl_resource* resource);
     struct UtilityRegistration {
       wl_resource* owner = nullptr;

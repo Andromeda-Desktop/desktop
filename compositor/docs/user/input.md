@@ -356,6 +356,15 @@ X11 windows that declare `Input=False` without `WM_TAKE_FOCUS`, including Steam'
 
 `follows_mouse_max_scroll` limits how far Andromeda may scroll a layout to reveal that window, measured in viewport widths. `0.0` allows only fully visible windows. Omit the key for no limit.
 
+### Large text
+
+```toml
+[input.accessibility]
+large_text = true
+```
+
+While Super and Ctrl are held alone for 150 ms and the pointer rests, the desktop shell shows the text under the pointer large. Where an application gives no text, or the shell does not answer within 100 ms, the picture around the pointer is magnified 2.5 times instead, unless screen zoom is already on. Releasing a key or pressing any other key or button ends it. Nothing is shown on the lock screen, over a protected surface, or while a password field has focus. Off by default. Shortcuts with Super+Ctrl keep working.
+
 ### Controller desktop input
 
 Steam's desktop controller mappings can control native Wayland windows through Andromeda's X11 input emulation. Andromeda asks for permission on the first request and remembers the decision for the current session. See [X11 desktop input](security.md#x11-desktop-input) for consent and lock-screen behavior.

@@ -76,6 +76,10 @@ namespace andromeda {
 
   void OutputZoom::set(double factor, ZoomStyle style, ZoomPointer pointer) {
     updateScreen();
+    // A view on its way out keeps its style: a lens must not turn into a full-screen view while it leaves.
+    if (factor <= 1.0 && magnifies()) {
+      style = m_style;
+    }
     const bool restyled = style != m_style;
     m_style = style;
     glide([&] {

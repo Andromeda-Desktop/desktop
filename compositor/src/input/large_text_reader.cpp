@@ -1,0 +1,204 @@
+#include "input/large_text_reader.h"
+
+#include "input/cursor.h"
+#include "input/cursor_internal.h"
+#include "input/event_time.h"
+#include "input/input_capture.h"
+#include "input/keyboard.h"
+#include "input/text_input.h"
+#include "output/magnifier.h"
+#include "overview/overview.h"
+#include "server/dsk_surface.h"
+#include "server/server.h"
+#include "view/view.h"
+#include "wlr.h"
+#include "xwayland/xwayland.h"
+
+#include <cmath>
+
+namespace andromeda {
+
+  namespace {
+    LargeText::Key keyClass(const wlr_keyboard& keyboard, uint32_t code) {
+      const xkb_keysym_t* syms = nullptr;
+      const int count =
+          keyboard.xkb_state != nullptr ? xkb_state_key_get_syms(keyboard.xkb_state, code + 8, &syms) : 0;
+      if (count < 1) {
+        return LargeText::Key::Other;
+      }
+      switch (syms[0]) {
+      case XKB_KEY_Super_L:
+      case XKB_KEY_Super_R:
+      case XKB_KEY_Hyper_L:
+      case XKB_KEY_Hyper_R:
+        return LargeText::Key::Super;
+      case XKB_KEY_Control_L:
+      case XKB_KEY_Control_R:
+        return LargeText::Key::Control;
+      default:
+        return LargeText::Key::Other;
+      }
+    }
+  } // namespace
+
+  LargeTextReader::LargeTextReader(Server& server) : m_server(server) { pointerMoved(); }
+
+  LargeTextReader::~LargeTextReader() {
+    if (m_timer != nullptr) {
+      wl_event_source_remove(m_timer);
+    }
+  }
+
+  void LargeTextReader::key(const Keyboard& source, const wlr_keyboard_key_event& event) {
+    const bool pressed = event.state == WL_KEYBOARD_KEY_STATE_PRESSED;
+    // The Super that was held for the text must not open anything as it comes up.
+    if (!pressed && m_text.holding()) {
+      m_server.cancelModifierTap();
+    }
+    run(m_text.key(
+        reinterpret_cast<uintptr_t>(&source), event.keycode, keyClass(*source.wlr(), event.keycode), pressed,
+        monotonicNowMsec()
+    ));
+  }
+
+  void LargeTextReader::button(const void* source, uint32_t code, bool pressed) {
+    run(m_text.button(reinterpret_cast<uintptr_t>(source), code, pressed, monotonicNowMsec()));
+  }
+
+  void LargeTextReader::otherInput() { run(m_text.otherInput()); }
+
+  void LargeTextReader::pointerMoved() {
+    const wlr_cursor* cursor = m_server.cursor()->wlr();
+    m_text.moved(
+        static_cast<int>(std::floor(cursor->x)), static_cast<int>(std::floor(cursor->y)), monotonicNowMsec()
+    );
+    schedule();
+  }
+
+  void LargeTextReader::answer(uint32_t serial, bool shown) {
+    m_text.answer(serial, shown);
+    run({});
+  }
+
+  void LargeTextReader::pointerRemoved() { run(m_text.buttonsLost(monotonicNowMsec())); }
+
+  void LargeTextReader::reset() { run(m_text.reset()); }
+
+  int LargeTextReader::onTimer(void* data) {
+    auto* self = static_cast<LargeTextReader*>(data);
+    self->m_armed.reset();
+    const std::optional<uint64_t> wake = self->m_text.wake();
+    const uint64_t now = monotonicNowMsec();
+    if (wake && now >= *wake) {
+      const Look look = self->look();
+      self->run(self->m_text.expired(now, look.place), look.spot);
+    } else {
+      self->schedule();
+    }
+    return 0;
+  }
+
+  LargeTextReader::Look LargeTextReader::look() const {
+    const InputCapture* capture = m_server.inputCapture();
+    if (m_server.sessionLocked()
+        || m_server.lockPending()
+        || (capture != nullptr && capture->active())
+        || m_server.inputMethodRelay()->focusedFieldSecret()) {
+      return {};
+    }
+    const wlr_cursor* cursor = m_server.cursor()->wlr();
+    const Output* output = m_server.outputAt(cursor->x, cursor->y);
+    if (output == nullptr) {
+      return {};
+    }
+    const Look picture{.place = LargeText::Place::Picture, .spot = {}};
+    // The overview shows copies of windows: there is no client to ask about them.
+    if (const Overview* overview = m_server.overview(); overview != nullptr && overview->active()) {
+      return picture;
+    }
+    wlr_surface* surface = nullptr;
+    LayerSurface* layer = nullptr;
+    double sx = 0;
+    double sy = 0;
+    const View* view = m_server.viewAt(cursor->x, cursor->y, &surface, &sx, &sy, &layer);
+    if (surface == nullptr) {
+      return picture;
+    }
+    if (const DskSurfaceManager* dsk = m_server.dskSurfaces(); dsk != nullptr && dsk->secureTree(surface)) {
+      return {};
+    }
+
+    Look found{.place = LargeText::Place::Window, .spot = {}};
+    DesktopShell::LargeTextSpot& spot = found.spot;
+    if (view != nullptr) {
+      wlr_surface* root = view->rootSurface();
+      const auto at = cursor_detail::surfaceLayoutPosition(m_server.scene(), root);
+      if (!at) {
+        return picture;
+      }
+      // An X11 window drawn at native resolution counts in more units than the layout.
+      const Xwayland* xwayland = m_server.xwayland();
+      const double scale = xwayland != nullptr ? xwayland->surfaceScale(root) : 1.0;
+      const wlr_box geometry = view->geometryBox();
+      spot.pid = static_cast<uint32_t>(std::max<pid_t>(view->pid(), 0));
+      spot.title = view->title() != nullptr ? view->title() : "";
+      spot.x = static_cast<int>(std::floor((cursor->x - at->first) * scale)) - geometry.x;
+      spot.y = static_cast<int>(std::floor((cursor->y - at->second) * scale)) - geometry.y;
+    } else if (layer != nullptr) {
+      int lx = 0;
+      int ly = 0;
+      wlr_scene_node_coords(&layer->scene()->tree->node, &lx, &ly);
+      spot.pid = static_cast<uint32_t>(std::max<pid_t>(surfaceClientPid(surface), 0));
+      spot.x = static_cast<int>(std::floor(cursor->x)) - lx;
+      spot.y = static_cast<int>(std::floor(cursor->y)) - ly;
+    }
+    if (spot.pid == 0) {
+      return picture;
+    }
+    wlr_box box{};
+    wlr_output_layout_get_box(m_server.outputLayout(), output->wlr(), &box);
+    spot.output = output->wlr()->name;
+    spot.outputX = static_cast<int>(std::floor(cursor->x)) - box.x;
+    spot.outputY = static_cast<int>(std::floor(cursor->y)) - box.y;
+    return found;
+  }
+
+  void LargeTextReader::run(const LargeText::Change& change, const DesktopShell::LargeTextSpot& spot) {
+    if (DesktopShell* shell = m_server.desktopShell(); shell != nullptr) {
+      if (change.end) {
+        shell->sendLargeTextEnd();
+      }
+      if (change.ask != 0) {
+        shell->sendLargeText(change.ask, spot);
+      }
+    }
+    m_server.magnifier().setLargeText(m_text.magnified());
+    schedule();
+  }
+
+  // An earlier wake is left armed: it finds nothing due and arms the later one.
+  void LargeTextReader::schedule() {
+    const std::optional<uint64_t> wake = m_text.wake();
+    if (!wake) {
+      if (m_armed) {
+        m_armed.reset();
+        wl_event_source_timer_update(m_timer, 0);
+      }
+      return;
+    }
+    if (m_armed && *m_armed <= *wake) {
+      return;
+    }
+    if (m_timer == nullptr) {
+      m_timer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server.display()), onTimer, this);
+      if (m_timer == nullptr) {
+        return;
+      }
+    }
+    m_armed = wake;
+    const uint64_t now = monotonicNowMsec();
+    // A delay of zero disarms the source.
+    wl_event_source_timer_update(m_timer, static_cast<int>(*wake > now ? *wake - now : 1));
+  }
+
+} // namespace andromeda

@@ -370,6 +370,7 @@ namespace andromeda {
           boolean("accessibility_shortcuts", &KeyAssistSettings::accessibilityShortcuts),
           boolean("hover_click", &KeyAssistSettings::hoverClick),
           integer("hover_click_delay", 400, 3000, &KeyAssistSettings::hoverClickDelayMs),
+          boolean("large_text", &KeyAssistSettings::largeText),
           zoomKey(boolean("zoom", &ZoomSettings::enabled)),
           zoomKey(real("zoom_level", ZoomSettings::kMinLevel, ZoomSettings::kMaxLevel, &ZoomSettings::level)),
           zoomKey(choice("zoom_style", &ZoomSettings::style, zoomStyles)),

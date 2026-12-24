@@ -173,6 +173,7 @@ namespace andromeda {
   class AssistKeyboard;
   class AssistPointer;
   class HoverClicker;
+  class LargeTextReader;
   class Magnifier;
   class Cursor;
   class EisInput;
@@ -261,6 +262,7 @@ namespace andromeda {
     [[nodiscard]] AssistKeyboard* assistKeyboard() const { return m_assistKeyboard.get(); }
     // Null while hover to click is off.
     [[nodiscard]] HoverClicker* hoverClicker() const { return m_hoverClicker.get(); }
+    [[nodiscard]] LargeTextReader* largeText() const { return m_largeText.get(); }
     [[nodiscard]] Magnifier& magnifier() const { return *m_magnifier; }
     [[nodiscard]] AssistPointer& assistPointer();
     [[nodiscard]] bool physicalInputDevice(const wlr_input_device* device) const;
@@ -1605,6 +1607,7 @@ namespace andromeda {
     std::unique_ptr<AssistKeyboard> m_assistKeyboard; // destroyed by clearKeyboards()
     std::unique_ptr<AssistPointer> m_assistPointer;   // destroyed by clearKeyboards()
     std::unique_ptr<HoverClicker> m_hoverClicker;     // destroyed by clearKeyboards()
+    std::unique_ptr<LargeTextReader> m_largeText;     // destroyed by clearKeyboards()
     ManualShortcutsInhibit m_manualShortcutsInhibit;
     ViewRegistry m_registry;
     std::vector<std::unique_ptr<LayerSurface>> m_layerSurfaces;

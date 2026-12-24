@@ -12,6 +12,7 @@
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
+#include "input/large_text_reader.h"
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
@@ -729,6 +730,9 @@ namespace andromeda {
     if (device->server->m_hoverClicker != nullptr) {
       device->server->m_hoverClicker->reset();
     }
+    if (device->server->m_largeText != nullptr) {
+      device->server->m_largeText->pointerRemoved();
+    }
     std::erase_if(device->server->m_virtualPointers, [device](const std::unique_ptr<VirtualPointerDevice>& ptr) {
       return ptr.get() == device;
     });
@@ -1291,6 +1295,9 @@ namespace andromeda {
     if (server->m_hoverClicker != nullptr) {
       server->m_hoverClicker->reset();
     }
+    if (server->m_largeText != nullptr) {
+      server->m_largeText->pointerRemoved();
+    }
     for (const auto& pad : server->m_tabletPads) {
       if (pad->tablet != watch) {
         continue;
@@ -1558,6 +1565,10 @@ namespace andromeda {
     }
     if (m_globalShortcutService != nullptr) {
       m_globalShortcutService->removeKeyboard(reinterpret_cast<uintptr_t>(keyboard));
+    }
+    // A keyboard that leaves may take held keys with it.
+    if (m_largeText != nullptr) {
+      m_largeText->reset();
     }
     wlr_seat* seat = m_seat->wlr();
     const bool physical = !keyboard->virtualDevice() && !AssistKeyboard::owns(keyboard->wlr());
