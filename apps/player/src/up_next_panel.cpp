@@ -2,6 +2,7 @@
 
 #include "clock_text.h"
 #include "core/input/key_symbols.h"
+#include "core/input/pointer_axis.h"
 #include "core/input/keybind_matcher.h"
 #include "i18n/i18n.h"
 #include "platform/input_events.h"
