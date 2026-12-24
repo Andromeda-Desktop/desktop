@@ -5,7 +5,8 @@
 //! all of it, and only a save drops it.
 
 use crate::decode::{Pdf, push_rect, sealed};
-use crate::proto::{ERR_BAD_REQUEST, ERR_DECODE, ERR_RANGE, ERR_TOO_LARGE, Msg, OP_ANNOT_REPLY, OP_MARKS_REPLY, OP_SAVED};
+use crate::proto::{ERR_BAD_REQUEST, ERR_DECODE, ERR_RANGE, ERR_TOO_LARGE, Msg, OP_ANNOT_REPLY, OP_ANNOT_TEXT_REPLY, OP_MARKS_REPLY, OP_SAVED};
+use glib::object::Cast;
 use glib::translate::{FromGlibPtrFull, FromGlibPtrNone, ToGlibPtr};
 use poppler::ffi;
 use rustix::fd::{IntoRawFd, OwnedFd};
@@ -31,6 +32,9 @@ const MAX_RECTS: usize = 4096;
 const MAX_STROKES: usize = 256;
 const MAX_POINTS: usize = 8192;
 const MAX_STAMP_SIDE: u32 = 2048;
+/// What a mark says and who made it are cut at these many bytes.
+const MAX_TEXT: usize = 1 << 16;
+const MAX_AUTHOR: usize = 256;
 /// The marks one page reports: each is matched against the kept ones.
 const MAX_MARKS: usize = 1024;
 
@@ -388,6 +392,35 @@ impl Pdf {
         // SAFETY: the annot is alive.
         unsafe { ffi::poppler_annot_set_flags(annot.to_glib_none().0, flags) };
         Ok(Msg::new(OP_ANNOT_REPLY, *index, id, 0, 0))
+    }
+
+    /// What an annotation says, and the name of who made it when the file has one.
+    ///
+    /// # Errors
+    /// `ERR_RANGE` for an unknown id, `ERR_DECODE` when the reply cannot be written.
+    #[allow(unsafe_code)]
+    pub fn annot_text(&self, id: u32) -> Result<(Msg, Option<OwnedFd>), u32> {
+        let (_, annot) = self.annot(id).ok_or(ERR_RANGE)?;
+        // SAFETY: the annot is alive; poppler returns new strings, or null.
+        let (text, author): (Option<glib::GString>, Option<glib::GString>) = unsafe {
+            (
+                Option::from_glib_full(ffi::poppler_annot_get_contents(annot.to_glib_none().0)),
+                annot
+                    .downcast_ref::<poppler::AnnotMarkup>()
+                    .and_then(|markup| Option::from_glib_full(ffi::poppler_annot_markup_get_label(markup.to_glib_none().0))),
+            )
+        };
+        let cut = |s: Option<glib::GString>, most: usize| {
+            let mut s = s.map(String::from).unwrap_or_default();
+            s.truncate(s.floor_char_boundary(most));
+            s
+        };
+        let (text, author) = (cut(text, MAX_TEXT), cut(author, MAX_AUTHOR));
+        let len = |s: &str| u32::try_from(s.len()).unwrap_or(0);
+        let reply = Msg::new(OP_ANNOT_TEXT_REPLY, len(&text), len(&author), 0, 0);
+        let both = text + &author;
+        let fd = if both.is_empty() { None } else { Some(sealed("preview-annot-text", both.as_bytes())?) };
+        Ok((reply, fd))
     }
 
     /// Gives an annotation another colour.
