@@ -43,10 +43,23 @@
   },
   "page": {
     "back": "Back",
+    "copy-failed": "A file could not be copied. Nothing was added.",
     "edited": "Edited {time}",
+    "full": "A note holds 4 MB at most. That text was not added.",
+    "make-key": "Make it a key point",
     "more": "More",
     "not-saved": "Not saved, trying again",
-    "saved-beside": "Saved as a new note beside it"
+    "pasted-name": "Picture",
+    "pictures-title": "Add Pictures",
+    "pictures-type": "Pictures",
+    "placeholder": "Write, or drop a file here",
+    "saved-beside": "Saved as a new note beside it",
+    "today": "Today",
+    "tool-check": "Check list",
+    "tool-highlight": "Highlight",
+    "tool-key": "Key point",
+    "tool-list": "List",
+    "tool-picture": "Picture"
   },
   "places": {
     "all": "All Notes",

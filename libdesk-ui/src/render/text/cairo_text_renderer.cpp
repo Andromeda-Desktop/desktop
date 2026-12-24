@@ -1175,6 +1175,8 @@ void CairoTextRenderer::applySpans(PangoLayout* layout, float contentScale, floa
     if (second < end) {
       blank(second, end, 0.0F);
     }
+    // The type's tracking would still widen or narrow each hidden character.
+    put(pango_attr_letter_spacing_new(0), span);
   }
   pango_layout_set_attributes(layout, attrs);
   pango_attr_list_unref(attrs);

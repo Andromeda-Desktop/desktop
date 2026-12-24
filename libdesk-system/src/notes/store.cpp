@@ -2,6 +2,7 @@
 
 #include "core/log.h"
 #include "notes/folder.h"
+#include "notes/links.h"
 #include "notes/merge.h"
 #include "notes/note.h"
 #include "protocols/posix_publish_sync.h"
@@ -94,27 +95,6 @@ namespace desk::notes {
     }
 
     void discard(const Folder& folder, const std::string& name) { (void)::unlinkat(folder.fd(), name.c_str(), 0); }
-
-    bool withoutFlag(int error) { return error == EINVAL || error == ENOSYS || error == EOPNOTSUPP; }
-
-    // Renames without replacing: 0, or the errno.
-    int renameNew(const Folder& from, const std::string& name, const Folder& to, const std::string& target) {
-      if (::renameat2(from.fd(), name.c_str(), to.fd(), target.c_str(), RENAME_NOREPLACE) == 0) {
-        return 0;
-      }
-      if (!withoutFlag(errno)) {
-        return errno;
-      }
-      // A filesystem without the flag: the folder lock still keeps our own writers apart.
-      struct stat info {};
-      if (::fstatat(to.fd(), target.c_str(), &info, AT_SYMLINK_NOFOLLOW) == 0) {
-        return EEXIST;
-      }
-      if (errno != ENOENT) {
-        return errno;
-      }
-      return ::renameat(from.fd(), name.c_str(), to.fd(), target.c_str()) == 0 ? 0 : errno;
-    }
 
     // Moves a file to `<stem>.md`, or `<stem> 2.md` and so on when the name is taken; the new name.
     std::expected<std::string, Failure>
@@ -486,6 +466,12 @@ namespace desk::notes {
 
     std::string stemOf(const std::string& name) { return name.substr(0, name.size() - 3); }
 
+    // A note about to change its folder, with relative targets that still name the same files; one that cannot be
+    // rewritten keeps its bytes.
+    std::string retargeted(std::string text, const std::filesystem::path& from, const std::filesystem::path& to) {
+      return editable(text) ? rebaseTargets(text, from, to) : text;
+    }
+
     // `stem` is `wanted`, or `wanted` with the number a taken name gets.
     bool namedAfter(std::string_view stem, std::string_view wanted) {
       if (stem == wanted) {
@@ -679,6 +665,16 @@ namespace desk::notes {
     if (!held) {
       return std::unexpected(held.error());
     }
+    const auto current = held->first.folder.read(target->name);
+    if (!current) {
+      return std::unexpected(current.error());
+    }
+    const std::string rewritten = retargeted(current->text, target->folder, destination);
+    if (rewritten != current->text) {
+      if (const auto written = publish(context, held->first.folder, target->name, current->text, rewritten); !written) {
+        return std::unexpected(written.error());
+      }
+    }
     context.step(Step::Moving, note);
     const auto name = moveNew(held->first.folder, target->name, held->second.folder, stemOf(target->name));
     if (!name) {
@@ -711,9 +707,10 @@ namespace desk::notes {
       return std::unexpected(current.error());
     }
     Note marked = Note::parse(current->text);
-    if (markable && marked.setField("deleted", mark)) {
-      if (const auto written = publish(context, held->first.folder, target->name, current->text, marked.text());
-          !written) {
+    const bool set = markable && marked.setField("deleted", mark);
+    const std::string rewritten = retargeted(set ? marked.text() : current->text, target->folder, destination);
+    if (rewritten != current->text) {
+      if (const auto written = publish(context, held->first.folder, target->name, current->text, rewritten); !written) {
         return std::unexpected(written.error());
       }
     }
@@ -756,8 +753,10 @@ namespace desk::notes {
       return std::unexpected(current.error());
     }
     Note unmarked = Note::parse(current->text);
-    if (unmarked.field("deleted") && unmarked.setField("deleted", std::nullopt)) {
-      if (const auto written = publish(context, folder, *name, current->text, unmarked.text()); !written) {
+    const bool cleared = unmarked.field("deleted") && unmarked.setField("deleted", std::nullopt);
+    const std::string rewritten = retargeted(cleared ? unmarked.text() : current->text, target->folder, destination);
+    if (rewritten != current->text) {
+      if (const auto written = publish(context, folder, *name, current->text, rewritten); !written) {
         return std::unexpected(written.error());
       }
     }

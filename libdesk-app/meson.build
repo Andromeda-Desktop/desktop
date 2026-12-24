@@ -62,7 +62,7 @@ else
   add_languages('objcpp', native: false)
   _platform_sources = files('src/app/app_notifier_macos.mm', 'src/app/app_notifier_macos_app.cpp', 'src/app/app_services_none.cpp', 'src/app/app_updater_macos.cpp', 'src/app/file_chooser_macos.mm',
     'src/app/open_with_macos.mm', 'src/app/show_in_finder_macos.mm')
-  _deps += dependency('appleframeworks', modules: ['AppKit', 'UserNotifications'])
+  _deps += dependency('appleframeworks', modules: ['AppKit', 'UniformTypeIdentifiers', 'UserNotifications'])
 endif
 
 _inc = include_directories('src')

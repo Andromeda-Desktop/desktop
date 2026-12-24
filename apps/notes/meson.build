@@ -21,11 +21,14 @@ _desk_app_sp = subproject('libdesk-app', default_options: ['shared_app_lib=true'
 _desk_app = _desk_app_sp.get_variable('desk_app_shared_dep')
 
 _model = static_library('notes_model', 'src/open_note.cpp', 'src/places.cpp', 'src/library.cpp', 'src/unsaved.cpp',
+  'src/page_marks.cpp',
   dependencies: _desk_app, cpp_args: _warnings)
 
 test('open_note', executable('open_note_test', 'tests/open_note_test.cpp', link_with: _model, dependencies: _desk_app,
   include_directories: include_directories('src'), cpp_args: _warnings), timeout: 120)
 test('library', executable('library_test', 'tests/library_test.cpp', link_with: _model, dependencies: _desk_app,
+  include_directories: include_directories('src'), cpp_args: _warnings), timeout: 120)
+test('page_marks', executable('page_marks_test', 'tests/page_marks_test.cpp', link_with: _model, dependencies: _desk_app,
   include_directories: include_directories('src'), cpp_args: _warnings), timeout: 120)
 benchmark('notes', executable('bench_notes', 'tests/bench_notes.cpp', link_with: _model, dependencies: _desk_app,
   include_directories: include_directories('src'), cpp_args: _warnings, build_by_default: false), timeout: 600)
@@ -39,6 +42,7 @@ _notes_app = shared_library('andromeda-notes',
   'src/notes_app.cpp',
   'src/notes_window.cpp',
   'src/page.cpp',
+  'src/page_files.cpp',
   'src/sidebar.cpp',
   link_with: _model,
   dependencies: _desk_app,
