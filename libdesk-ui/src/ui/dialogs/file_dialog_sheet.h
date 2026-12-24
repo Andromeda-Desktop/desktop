@@ -42,6 +42,8 @@ public:
   void setAnimationManager(AnimationManager* animations) noexcept { m_animations = animations; }
   void setContentScale(float scale) noexcept { m_scale = scale; }
   [[nodiscard]] float contentScale() const noexcept { return m_scale; }
+  // The corner radius of a card whose edge the sheet reaches; 0 where the host insets it.
+  void setCardRadius(float radius) noexcept { m_cardRadius = radius; }
   [[nodiscard]] Node* root() const noexcept { return m_root ? m_root.get() : m_rootPtr; }
 
   void create();
@@ -71,6 +73,7 @@ private:
   FileDialogHost* m_host = nullptr;
   AnimationManager* m_animations = nullptr;
   float m_scale = 1.0F;
+  float m_cardRadius = 0.0F;
   FileDialogOptions m_options;
   std::unique_ptr<FileBrowser> m_browser;
   std::unique_ptr<Node> m_root;

@@ -5,6 +5,7 @@
 #include "core/input/key_modifiers.h"
 #include "core/input/keybind_matcher.h"
 #include "i18n/i18n.h"
+#include "render/core/render_styles.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
 #include "ui/builders.h"
@@ -135,6 +136,7 @@ void FileDialogSheet::create() {
   auto root = ui::row({.align = FlexAlign::Stretch});
   auto sidebar = ui::column({.align = FlexAlign::Stretch, .fill = colorSpecFromRole(ColorRole::SolidThin),
                              .clipChildren = true, .width = kSidebar * s});
+  sidebar->setRadii(Radii(m_cardRadius, 0.0F, 0.0F, m_cardRadius));
   sidebar->addChild(m_browser->buildSidebar(kSidebar * s));
   root->addChild(std::move(sidebar));
   root->addChild(ui::separator({.orientation = SeparatorOrientation::VerticalRule}));
