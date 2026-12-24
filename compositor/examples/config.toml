@@ -182,6 +182,8 @@ numlock_toggle = true
 "Mod+Alt+Equal" = { action = "zoom-in", allow_when_locked = true }
 "Mod+Alt+Minus" = { action = "zoom-out", allow_when_locked = true }
 "Ctrl+Shift+Escape" = { action = "shell:activity-open", repeat = false }
+# Keyboard focus into the bar and dock, and back.
+"Mod+F2" = { action = "shell:focus-shell", repeat = false }
 "Alt+Tab" = "shell:window-switcher"
 "Mod+Tab" = "shell:window-switcher"
 "Mod+L" = { action = "shell:session lock", repeat = false }
