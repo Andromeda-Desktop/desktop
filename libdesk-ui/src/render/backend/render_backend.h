@@ -186,6 +186,8 @@ public:
   virtual void endLayer() = 0;
   // Frees the layer's memory; the next beginLayer() makes it again.
   virtual void releaseLayer() = 0;
+  // Draws into a pixel of its own: until something draws elsewhere, the driver keeps the buffers of the last target.
+  virtual void forgetLastTarget() = 0;
   virtual void setViewport(std::uint32_t width, std::uint32_t height) = 0;
   virtual void clear(Color color) = 0;
   virtual void setBlendMode(RenderBlendMode mode) = 0;

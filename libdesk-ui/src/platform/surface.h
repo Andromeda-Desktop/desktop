@@ -292,6 +292,8 @@ protected:
   void applyGlassDensity(bool instant);
   // The platform layer reports the compositor's value; runs the callback only on a change.
   void setPresence(SurfacePresence presence);
+  // Nothing shows the surface, live or as a preview: its graphics buffers go after a while.
+  void setSuspended(bool suspended);
   // Platform hooks.
   [[nodiscard]] virtual bool hasNativeSurface() const noexcept = 0;
   [[nodiscard]] virtual std::unique_ptr<NativeEglWindow> createNativeWindow() = 0;
@@ -361,6 +363,7 @@ private:
   void cancelQueuedStateCommit();
   void commitQueuedState();
   bool ensureRenderTargetReady();
+  void releaseSuspendedBuffers();
   void resizeRenderTarget();
 
   RenderContext* m_renderContext = nullptr;
@@ -394,6 +397,8 @@ private:
   FirstFrameHold m_firstFrameHold = FirstFrameHold::Waiting;
   std::chrono::steady_clock::time_point m_firstFrameDeadline;
   Timer m_firstFrameTimer;
+  bool m_suspended = false;
+  Timer m_suspendedBuffersTimer;
   std::optional<std::chrono::steady_clock::time_point> m_lastFrameAt;
   std::optional<std::chrono::steady_clock::time_point> m_lastPresentAt;
   bool m_updateRequested = false;

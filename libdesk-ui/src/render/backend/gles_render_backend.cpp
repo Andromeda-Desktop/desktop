@@ -232,6 +232,13 @@ void main() {
         }
         eglDestroySurface(m_display, m_surface);
         m_surface = EGL_NO_SURFACE;
+        // Mesa's context frees a destroyed surface's buffers only when it is made current again.
+        if (const EGLContext context = eglGetCurrentContext(); context != EGL_NO_CONTEXT) {
+          const EGLSurface draw = eglGetCurrentSurface(EGL_DRAW);
+          const EGLSurface read = eglGetCurrentSurface(EGL_READ);
+          eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+          eglMakeCurrent(m_display, draw, read, context);
+        }
       }
 
       m_window.reset();
@@ -825,6 +832,18 @@ void GlesRenderBackend::endLayer() {
   } else {
     glDisable(GL_STENCIL_TEST);
   }
+}
+
+void GlesRenderBackend::forgetLastTarget() {
+  GlesFramebuffer pixel;
+  if (!makeCurrentNoSurface() || !pixel.create(m_textureManager, 1, 1)) {
+    return;
+  }
+  pixel.bind();
+  glDisable(GL_SCISSOR_TEST);
+  glClear(GL_COLOR_BUFFER_BIT);
+  glFlush();
+  GlesFramebuffer::bindDefault();
 }
 
 void GlesRenderBackend::releaseLayer() {

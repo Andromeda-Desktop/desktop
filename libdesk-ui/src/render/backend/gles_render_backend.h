@@ -64,6 +64,7 @@ public:
   [[nodiscard]] std::optional<RenderLayer> beginLayer(std::uint32_t width, std::uint32_t height) override;
   void endLayer() override;
   void releaseLayer() override;
+  void forgetLastTarget() override;
   void setViewport(std::uint32_t width, std::uint32_t height) override;
   void clear(Color color) override;
   void setBlendMode(RenderBlendMode mode) override;

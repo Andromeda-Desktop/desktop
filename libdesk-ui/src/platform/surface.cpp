@@ -32,6 +32,8 @@ namespace {
   constexpr float kSlowSurfaceOperationWarnMs = 1000.0F;
   // A frame closer than this to the last presented one asks for a frame callback, which paces it to the output.
   constexpr auto kFramePacingWindow = std::chrono::milliseconds(17);
+  // A quick switch between workspaces keeps the buffers.
+  constexpr auto kSuspendedBufferLifetime = std::chrono::seconds(10);
 
   std::uint32_t scaledExtent(std::uint32_t logical, float scale) noexcept {
     if (logical == 0) {
@@ -1223,6 +1225,9 @@ void Surface::render() {
   }
   if (presented) {
     m_lastPresentAt = now;
+    if (m_suspended) {
+      setSuspended(true);
+    }
   }
   if (presented && !m_presentedOnce) {
     m_presentedOnce = true;
@@ -1526,6 +1531,24 @@ void Surface::commitQueuedState() {
   // Before the first configure the state stays pending: the first frame's commit carries it.
   if (hasNativeSurface() && m_configured && takeUncommittedState()) {
     commitNative();
+  }
+}
+
+void Surface::setSuspended(bool suspended) {
+  m_suspended = suspended;
+  if (suspended) {
+    m_suspendedBuffersTimer.start(kSuspendedBufferLifetime, [this] { releaseSuspendedBuffers(); });
+  } else {
+    m_suspendedBuffersTimer.stop();
+  }
+}
+
+void Surface::releaseSuspendedBuffers() {
+  // The compositor keeps the committed frame. The next frame, or a configure, makes the target again.
+  m_renderTarget.forgetPixels();
+  m_renderTarget.destroy();
+  if (m_renderContext != nullptr) {
+    m_renderContext->forgetLastTarget();
   }
 }
 
