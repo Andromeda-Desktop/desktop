@@ -153,6 +153,8 @@ void AppPopover::layoutSheet(float contentWidth, float contentHeight) {
 PopupSurfaceConfig AppPopover::popupConfig() const { return popupConfig(m_request.width, m_request.height); }
 
 PopupSurfaceConfig AppPopover::popupConfig(float requestWidth, float requestHeight) const {
+  // Flips first, then slides back on screen; one taller than the screen is cut at the bottom, keeping its top.
+  constexpr std::uint32_t kOnScreen = PopupConstraint::SlideX | PopupConstraint::SlideY | PopupConstraint::ResizeY;
   const auto width = static_cast<std::uint32_t>(std::max(1.0F, requestWidth));
   const auto height = static_cast<std::uint32_t>(std::max(1.0F, requestHeight));
   if (m_request.side == Side::Beside) {
@@ -165,7 +167,7 @@ PopupSurfaceConfig AppPopover::popupConfig(float requestWidth, float requestHeig
         .height = height,
         .anchor = PopupAnchor::BottomRight,
         .gravity = PopupGravity::TopRight,
-        .constraintAdjustment = PopupConstraint::SlideY | PopupConstraint::FlipX,
+        .constraintAdjustment = kOnScreen | PopupConstraint::FlipX,
         .offsetX = static_cast<std::int32_t>(Tokens::spaceP8 * m_request.scale),
         .offsetY = 0,
         .serial = m_request.serial,
@@ -182,14 +184,14 @@ PopupSurfaceConfig AppPopover::popupConfig(float requestWidth, float requestHeig
         .height = height,
         .anchor = PopupAnchor::TopRight,
         .gravity = PopupGravity::TopLeft,
-        .constraintAdjustment = PopupConstraint::SlideX | PopupConstraint::FlipY,
+        .constraintAdjustment = kOnScreen | PopupConstraint::FlipY,
         .offsetX = 0,
         .offsetY = -static_cast<std::int32_t>(Tokens::spaceP8 * m_request.scale),
         .serial = m_request.serial,
         .grab = true,
     };
   }
-  // Under the control, its right edges lined up; slides back on screen near the edges.
+  // Under the control, its right edges lined up.
   return PopupSurfaceConfig{
       .anchorX = m_request.anchorX,
       .anchorY = m_request.anchorY,
@@ -199,7 +201,7 @@ PopupSurfaceConfig AppPopover::popupConfig(float requestWidth, float requestHeig
       .height = height,
       .anchor = PopupAnchor::BottomRight,
       .gravity = PopupGravity::BottomLeft,
-      .constraintAdjustment = PopupConstraint::SlideX | PopupConstraint::FlipY,
+      .constraintAdjustment = kOnScreen | PopupConstraint::FlipY,
       .offsetX = 0,
       .offsetY = static_cast<std::int32_t>(Tokens::spaceP8 * m_request.scale),
       .serial = m_request.serial,
