@@ -231,6 +231,13 @@ private:
     std::unique_ptr<DskShapeClient> cardShape;
     std::optional<DskSurfaceClient::Value> pillClip; // last clip sent to pillShape; nullopt = none yet
     bool cardOpen = false;                           // cardShape has a clip, so it draws glass
+    // The cards of the waiting banners, nearest first; created before cardShape, so they draw under it.
+    struct PeekGlass {
+      std::unique_ptr<DskShapeClient> shape;
+      std::optional<DskSurfaceClient::Value> clip; // last target sent; nullopt = it draws no glass
+      bool out = false;
+    };
+    std::array<PeekGlass, 2> peekGlass;
     // Rest-face waveform drawn by the compositor as flat looping shapes; after `dsk`, so destroyed first.
     std::array<std::unique_ptr<DskShapeClient>, 3> barShape;
     std::optional<std::array<float, 6>> barShapeKey; // x, y, r, g, b, a of the looping bars; empty = client bars
@@ -478,6 +485,7 @@ private:
   // How many edges show behind the banner of this island, and their places under (over, on a bottom bar) its card.
   [[nodiscard]] std::size_t bannerPeekCount(const Instance& inst) const;
   void placeBannerPeeks(Instance& inst);
+  void syncPeekGlass(Instance& inst, std::size_t count);
   // `speed`: px/ms along the drag's axis.
   void startBannerSpring(Instance& inst, bool dismiss, float speed);
   void stepBannerSpring(Instance& inst, float deltaMs);
