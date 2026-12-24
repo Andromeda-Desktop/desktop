@@ -85,6 +85,34 @@ int main() {
   expect(FileModel::open(dir / "." , watcher) == model, "one model per directory per process");
   expect(pump(watcher, [&] { return model->status() == FileModel::Status::Ready; }), "the listing finishes");
 
+  // Creating a view at its final settings is equivalent to setting them on an existing view.
+  // Compare both exact row pointers and an independently ordered/filtered view of the model.
+  {
+    const FileSortKey initialKeys[] = {FileSortKey::Name, FileSortKey::Size, FileSortKey::Modified,
+                                       FileSortKey::Kind, FileSortKey::Added};
+    for (const FileSortKey key : initialKeys) {
+      for (const bool descending : {false, true}) {
+        for (const bool foldersFirst : {false, true}) {
+          for (const bool showHidden : {false, true}) {
+            const FileSort sort{.key = key, .descending = descending, .foldersFirst = foldersFirst};
+            FileModelView sequential(model);
+            sequential.setSort(sort);
+            sequential.setShowHidden(showHidden);
+            FileModelView configured(model, sort, showHidden);
+            expect(configured.sort().key == sort.key && configured.sort().descending == sort.descending &&
+                       configured.sort().foldersFirst == sort.foldersFirst && configured.revealedHidden().empty(),
+                   "a configured view starts at its final sort and with no reveal exceptions");
+            expect(configured.rows() == sequential.rows(), "a configured view keeps the sequential row pointers");
+            auto expected = model->entries();
+            std::erase_if(expected, [&](const auto& row) { return row->hidden && !showHidden; });
+            std::ranges::sort(expected, [&](const auto& a, const auto& b) { return FileModelView::before(*a, *b, sort); });
+            expect(configured.rows() == expected, "a configured view starts with the requested row membership and order");
+          }
+        }
+      }
+    }
+  }
+
   FileModelView view(model);
   expect(joined(names(view)) == "zdir,a2.txt,a10.txt,b.txt", "folders first, then natural name order: " + joined(names(view)));
   view.setShowHidden(true);
@@ -176,6 +204,74 @@ int main() {
   expect(std::ranges::none_of(again->entries(), [](const auto& e) { return e->pendingStat; }), "every entry has its stat");
   againAll.reset();
   again.reset();
+
+  // A configured metadata sort owns the demand token even when the listing has not arrived yet.
+  // Drop that view, reload under a name view, then create another metadata view of the pending model.
+  {
+    const fs::path initial = root / "initial-settings";
+    fs::create_directories(initial);
+    for (int i = 0; i < 1000; ++i) {
+      std::ofstream(initial / std::format("entry-{}.txt", i));
+    }
+    write(initial / "largest.txt", 37);
+    write(initial / ".hidden.txt", 1);
+    auto initialModel = FileModel::open(initial, watcher);
+    int changesSeen = 0;
+    int resetsSeen = 0;
+    auto changesToken = initialModel->subscribe([&](const FileModel::Change& change) {
+      ++changesSeen;
+      resetsSeen += change.type == FileModel::Change::Type::Reset ? 1 : 0;
+    });
+    const FileSort metadata{.key = FileSortKey::Size, .descending = true};
+    const auto checkConfigured = [&](const FileModelView& configured) {
+      auto expected = initialModel->entries(); // showHidden is true in this view
+      std::ranges::sort(expected, [&](const auto& a, const auto& b) { return FileModelView::before(*a, *b, metadata); });
+      expect(configured.rows() == expected, "a metadata view keeps its configured order and the current row pointers");
+    };
+    const auto fullyStatted = [&] {
+      return initialModel->status() == FileModel::Status::Ready && !initialModel->statPending();
+    };
+    {
+      expect(initialModel->status() == FileModel::Status::Loading, "the initial metadata view starts while loading");
+      int viewChanges = 0;
+      FileModelView configured(initialModel, metadata, true);
+      expect(configured.rows().empty() && changesSeen == 0, "constructing a loading view publishes no synchronous change");
+      configured.setChangedCallback([&] {
+        ++viewChanges;
+        checkConfigured(configured);
+      });
+      expect(pump(watcher, fullyStatted), "initial metadata settings request all stats without another token");
+      expect(viewChanges > 0 && configured.rows().size() == 1002 && !configured.rows().empty() &&
+                 configured.rows().front()->name == "largest.txt" && configured.rows().front()->size == 37,
+             "the first configured metadata view reaches the complete size order");
+      expect(std::ranges::any_of(configured.rows(), [](const auto& row) { return row->name == ".hidden.txt"; }),
+             "the configured view includes hidden rows from its initial settings");
+      expect(std::ranges::none_of(initialModel->entries(), [](const auto& row) { return row->pendingStat; }),
+             "every entry receives its stat from the configured view");
+      checkConfigured(configured);
+    }
+    FileModelView nameView(initialModel);
+    const int beforeReload = resetsSeen;
+    initialModel->reload();
+    expect(pump(watcher, [&] { return resetsSeen > beforeReload && initialModel->status() == FileModel::Status::Ready; }),
+           "a retained model relists after its configured metadata view is destroyed");
+    expect(!pump(watcher, [&] { return !initialModel->statPending(); }, std::chrono::milliseconds(500)) &&
+               std::ranges::any_of(initialModel->entries(), [](const auto& row) { return row->pendingStat; }),
+           "destroying the configured metadata view releases its stats demand");
+    const int beforeAttach = changesSeen;
+    FileModelView reattached(initialModel, metadata, true);
+    expect(changesSeen == beforeAttach, "a configured view of a pending model publishes no synchronous change");
+    checkConfigured(reattached);
+    expect(pump(watcher, fullyStatted), "a configured view attached to a ready pending model requests all stats");
+    checkConfigured(reattached);
+    expect(reattached.rows().size() == 1002 && !reattached.rows().empty() && reattached.rows().front()->name == "largest.txt",
+           "the reattached metadata view reaches the complete order");
+    expect(std::ranges::none_of(initialModel->entries(), [](const auto& row) { return row->pendingStat; }),
+           "the reattached view receives all remaining stats");
+    auto expectedNames = initialModel->entries();
+    std::erase_if(expectedNames, [](const auto& row) { return row->hidden; });
+    expect(nameView.rows() == expectedNames, "an independent default view keeps its own hidden settings and current rows");
+  }
 
   // A listing big enough to split across threads still comes in name order with every name field.
   {

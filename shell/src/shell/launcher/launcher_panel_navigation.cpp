@@ -175,6 +175,9 @@ void LauncherPanel::syncLauncherViewLayout(Renderer* renderer) {
     m_ui.previewPane->setParticipatesInLayout(split);
     m_ui.actionsPane->setVisible(actions);
     m_ui.actionsPane->setParticipatesInLayout(actions);
+    // Over the grid only a nickname or a key is asked, in the grid's place.
+    fitActionsPane((askingOverGrid() ? Tokens::componentLauncherWidth - 2.0F * Tokens::componentLauncherResultsPadding
+                                     : Tokens::componentLauncherActionsPane) * scale);
     if (m_ui.launcherSections != nullptr) {
       m_ui.launcherSections->setItemGap(0.0F);
     }

@@ -104,6 +104,7 @@
 #include "shell/launcher/launcher_panel.h"
 #include "shell/panel/plugin_panel.h"
 #include "shell/polkit/polkit_panel.h"
+#include "shell/session/session_action_meta.h"
 #include "shell/session/session_ipc.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
 #include "shell/test/test_panel.h"
@@ -279,8 +280,8 @@ void Application::syncScheduledShutdown() {
   }
 }
 
-// Everything running, by priority: call, screen recording, paused jobs, shutdown, file jobs of every app, file transfer. The
-// center island shows the first; the live places of a bar show each.
+// Everything running, by priority: call, screen recording, a session end that waits, paused jobs, shutdown, file jobs of
+// every app, file transfer. The center island shows the first; the live places of a bar show each.
 void Application::syncLiveActivity() {
   std::vector<LiveActivity> items;
   const bool watched = m_notificationManager.screenShared() || (m_screenRecorder != nullptr && m_screenRecorder->active());
@@ -337,6 +338,18 @@ void Application::syncLiveActivity() {
         .action = [this] { (void)m_screenRecorder->toggle(); },
         .since = m_screenRecorder->recordingSince(),
         .compact = LiveActivity::Compact::Recording,
+    });
+  }
+  // A session end that waits while the user saves in an open app (DESIGN.md D3): a click brings its sheet back.
+  if (const auto& waiting = m_powerOverlay.waiting(); waiting.has_value()) {
+    items.push_back(LiveActivity{
+        .key = "session-end",
+        .glyph = session_action::defaultGlyph(waiting->action),
+        .title = i18n::trp("control-center.power-menu.end." + waiting->action + ".waiting",
+                           static_cast<long>(waiting->apps)),
+        .actionGlyph = "close",
+        .action = [this] { m_powerOverlay.hide(); },
+        .open = [this](wl_output* /*output*/) { m_powerOverlay.resumeEnd(); },
     });
   }
   // Each resident notice (x-andromeda-resident, a paused job) rests here until its sender closes it, newest first.
@@ -1196,7 +1209,6 @@ void Application::reconcileOutputSurfaces() {
   m_idleGraceOverlay.onOutputChange();
   m_idleInhibitor.onOutputChange();
   m_screenshotService.onOutputChange();
-  m_osdOverlay.onOutputChange();
   m_liveActivity.onOutputChange();
   m_windowSwitcher.onOutputChange();
   m_powerOverlay.onOutputChange();

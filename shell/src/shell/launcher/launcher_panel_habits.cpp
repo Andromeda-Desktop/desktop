@@ -144,6 +144,10 @@ bool LauncherPanel::askHabit(std::string_view actionId) {
 }
 
 void LauncherPanel::leaveHabit() {
+  if (askingOverGrid()) { // the actions stood in a menu
+    closeActionsPane();
+    return;
+  }
   stopAsking();
   showActions({}, m_actions.root);
 }

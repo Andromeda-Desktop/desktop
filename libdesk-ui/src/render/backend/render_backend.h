@@ -166,7 +166,9 @@ public:
   // Tear down a lost context without attempting to preserve its invalid GL objects.
   virtual void abandonAfterGraphicsReset() noexcept = 0;
 
-  [[nodiscard]] virtual std::unique_ptr<RenderSurfaceTarget> createSurfaceTarget(std::unique_ptr<NativeEglWindow> window) = 0;
+  // Rounded child clips need `stencil`; it costs 5 bytes per pixel.
+  [[nodiscard]] virtual std::unique_ptr<RenderSurfaceTarget>
+  createSurfaceTarget(std::unique_ptr<NativeEglWindow> window, bool stencil) = 0;
   // Renders into GPU memory instead of a window, for processes without a compositor connection.
   [[nodiscard]] virtual std::unique_ptr<RenderSurfaceTarget> createOffscreenTarget() = 0;
   // Copies an offscreen target's last frame as top-down RGBA8 rows, premultiplied alpha;
@@ -186,6 +188,8 @@ public:
   virtual void endLayer() = 0;
   // Frees the layer's memory; the next beginLayer() makes it again.
   virtual void releaseLayer() = 0;
+  // Draws into a pixel of its own: until something draws elsewhere, the driver keeps the buffers of the last target.
+  virtual void forgetLastTarget() = 0;
   virtual void setViewport(std::uint32_t width, std::uint32_t height) = 0;
   virtual void clear(Color color) = 0;
   virtual void setBlendMode(RenderBlendMode mode) = 0;

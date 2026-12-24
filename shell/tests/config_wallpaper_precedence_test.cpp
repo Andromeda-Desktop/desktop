@@ -27,7 +27,7 @@ namespace {
   void checkConfigSurvivesFirstSidecarWrite() {
     const std::filesystem::path root =
         std::filesystem::temp_directory_path() / ("noctalia-wallpaper-config-file-" + std::to_string(::getpid()));
-    std::filesystem::remove_all(root);
+    removeTree(root);
     std::filesystem::create_directories(root / "config" / "andromeda" / "shell");
     std::filesystem::create_directories(root / "state" / "andromeda" / "shell");
     std::filesystem::create_directories(root / "data");
@@ -56,14 +56,14 @@ namespace {
     ::unsetenv("ANDROMEDA_CONFIG_HOME");
     ::unsetenv("ANDROMEDA_STATE_HOME");
     ::unsetenv("ANDROMEDA_DATA_HOME");
-    std::filesystem::remove_all(root);
+    removeTree(root);
   }
 
   // State settings loads last, so it should outranks config.toml
   void checkSidecarPathOutranksConfigFilePath() {
     const std::filesystem::path root =
         std::filesystem::temp_directory_path() / ("noctalia-wallpaper-sidecar-" + std::to_string(::getpid()));
-    std::filesystem::remove_all(root);
+    removeTree(root);
     std::filesystem::create_directories(root / "config" / "andromeda" / "shell");
     std::filesystem::create_directories(root / "state" / "andromeda" / "shell");
     std::filesystem::create_directories(root / "data");
@@ -91,7 +91,7 @@ namespace {
     ::unsetenv("ANDROMEDA_CONFIG_HOME");
     ::unsetenv("ANDROMEDA_STATE_HOME");
     ::unsetenv("ANDROMEDA_DATA_HOME");
-    std::filesystem::remove_all(root);
+    removeTree(root);
   }
 
   // Path fields document that ~ and $VARS expand on read (see field.h
@@ -99,7 +99,7 @@ namespace {
   void checkDirectoryExpandsEnvVars() {
     const std::filesystem::path root =
         std::filesystem::temp_directory_path() / ("noctalia-wallpaper-envvar-" + std::to_string(::getpid()));
-    std::filesystem::remove_all(root);
+    removeTree(root);
     std::filesystem::create_directories(root / "config" / "andromeda" / "shell");
     std::filesystem::create_directories(root / "state" / "andromeda" / "shell");
     std::filesystem::create_directories(root / "data");
@@ -123,7 +123,7 @@ namespace {
     ::unsetenv("ANDROMEDA_CONFIG_HOME");
     ::unsetenv("ANDROMEDA_STATE_HOME");
     ::unsetenv("ANDROMEDA_DATA_HOME");
-    std::filesystem::remove_all(root);
+    removeTree(root);
   }
 
   // A favorite starred without a preset must not touch the global theme mode when applied;
@@ -131,7 +131,7 @@ namespace {
   void checkFavoriteThemeModeOverride() {
     const std::filesystem::path root =
         std::filesystem::temp_directory_path() / ("noctalia-wallpaper-favorite-" + std::to_string(::getpid()));
-    std::filesystem::remove_all(root);
+    removeTree(root);
     std::filesystem::create_directories(root / "config" / "andromeda" / "shell");
     std::filesystem::create_directories(root / "state" / "andromeda" / "shell");
     std::filesystem::create_directories(root / "data");
@@ -164,7 +164,7 @@ namespace {
     ::unsetenv("ANDROMEDA_CONFIG_HOME");
     ::unsetenv("ANDROMEDA_STATE_HOME");
     ::unsetenv("ANDROMEDA_DATA_HOME");
-    std::filesystem::remove_all(root);
+    removeTree(root);
   }
 
 } // namespace

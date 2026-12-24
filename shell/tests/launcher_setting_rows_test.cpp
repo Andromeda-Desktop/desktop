@@ -376,6 +376,6 @@ int main() {
     TEST_CHECK(steps(dock().magnificationScale) == size + 1);
     target.destroy();
   }
-  removeTestDir(dir);
+  removeTree(dir);
   return 0;
 }

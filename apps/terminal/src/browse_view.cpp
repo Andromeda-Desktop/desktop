@@ -284,8 +284,7 @@ namespace term {
   void BrowseView::open(const std::filesystem::path& dir) {
     m_rows.clear();
     m_offset = 0;
-    m_current = std::make_unique<FileModelView>(FileModel::open(dir, watcher()));
-    m_current->setShowHidden(m_model.showHidden());
+    m_current = std::make_unique<FileModelView>(FileModel::open(dir, watcher()), FileSort{}, m_model.showHidden());
     m_current->setFilter(m_model.filter());
     m_current->setChangedCallback([this] { listed(); });
     listed();
@@ -319,8 +318,7 @@ namespace term {
         return;
       }
       offset = 0;
-      view = std::make_unique<FileModelView>(FileModel::open(want, watcher()));
-      view->setShowHidden(m_model.showHidden());
+      view = std::make_unique<FileModelView>(FileModel::open(want, watcher()), FileSort{}, m_model.showHidden());
       view->setChangedCallback([this] { refresh(); });
     };
     const std::filesystem::path& dir = m_model.dir();

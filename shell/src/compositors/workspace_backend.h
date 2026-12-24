@@ -40,11 +40,12 @@ struct WindowAppMenu {
   bool operator==(const WindowAppMenu&) const = default;
 };
 
-// A window's process, for mapping windows to units (Activity).
+// A window's process, for mapping windows to units (Activity) and for whether it still answers.
 struct WindowProcess {
   std::int32_t pid = 0;
   std::string appId;
   bool notResponding = false;
+  std::string windowId;
 };
 
 struct WorkspaceWindow {

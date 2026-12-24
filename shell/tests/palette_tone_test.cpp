@@ -39,6 +39,19 @@ int main() {
   setPalette(light);
   expect(light.label1 != dark.label1, "light and dark label_1 differ");
 
+  // A selected segment that lets go: over a light page the mix is never darker than the darker of its two ends.
+  const Color pane = rgba(1.0F, 1.0F, 1.0F, 1.0F);
+  const Color tint = rgba(0.0F, 0.0F, 0.0F, 0.05F);
+  const auto overPage = [](const Color& c) { return c.r * c.a + 0.95F * (1.0F - c.a); };
+  for (int step = 0; step <= 20; ++step) {
+    const float shown = overPage(lerpColor(pane, tint, static_cast<float>(step) / 20.0F));
+    expect(shown >= overPage(tint) - 1e-4F && shown <= overPage(pane) + 1e-4F,
+           "white that fades to a faint tint stays between the two");
+  }
+  const Color last = lerpColor(pane, tint, 1.0F);
+  expect(lerpColor(pane, tint, 0.0F) == pane && std::abs(last.r - tint.r) < 1e-6F && std::abs(last.a - tint.a) < 1e-6F,
+         "a blend ends in its colours");
+
   Node darkRoot;
   darkRoot.setPaletteTone(PaletteTone::Dark);
   Box* attached = static_cast<Box*>(darkRoot.addChild(labelBox()));
@@ -63,6 +76,12 @@ int main() {
   auto back = schemeRoot.removeChild(landed);
   attached = static_cast<Box*>(darkRoot.addChild(std::move(back)));
   expect(attached->style().fill == dark.label1, "a box moved back under the Dark root resolves the dark label_1");
+
+  Node* kept = darkRoot.addChild(std::make_unique<Node>());
+  auto out = darkRoot.removeChild(kept);
+  Box* joined = static_cast<Box*>(out->addChild(labelBox()));
+  darkRoot.addChild(std::move(out));
+  expect(joined->style().fill == dark.label1, "a box added to a subtree while it is out resolves again on its return");
 
   Node glassRoot;
   Box* ink1 = static_cast<Box*>(glassRoot.addChild(labelBox()));

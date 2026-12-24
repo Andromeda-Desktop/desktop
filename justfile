@@ -133,6 +133,10 @@ modules:
 core-check *flags:
     @tools/core-check.py {{flags}}
 
+# How much of Andromeda each language has; `just translations ne` also lists every text Nepali still needs.
+translations *codes:
+    @shell/tools/i18n-check.py --languages {{codes}}
+
 # Cross-builds and links the portable libdesk-app and libdesk-ui for arm64 macOS: fails when Linux-only code leaves the platform layer.
 macos-check:
     #!/usr/bin/env bash

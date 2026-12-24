@@ -65,8 +65,7 @@ void SelectDropdownPopup::openSelectDropdown(const DropdownRequest& request, Dro
     entries.push_back(ContextMenuControlEntry{.id = kActionId + static_cast<std::int32_t>(i),
                                               .label = request.actions[i],
                                               .checkmark = true, // keeps the check column so labels line up
-                                              .toggleState = 0,
-                                              .accent = true});
+                                              .toggleState = 0});
   }
 
   m_popup.setOnActivate([onSelect = std::move(callbacks.onSelect),

@@ -86,10 +86,11 @@ namespace term {
   struct ActionInfo {
     Action action;
     std::string_view name;  // the key in [keybindings]
-    std::string_view label; // Preferences > Keyboard
     std::string_view chord; // default chords, space-separated; empty: none
   };
   [[nodiscard]] std::span<const ActionInfo> actionTable();
+  // The action's name in the user's language (Preferences > Keyboard, the command palette).
+  [[nodiscard]] std::string actionLabel(const ActionInfo& info);
   [[nodiscard]] std::optional<Action> actionNamed(std::string_view name);
 
   // "ctrl+shift+t", "ctrl+comma", "ctrl+,", "shift+page_up": ctrl, shift and alt, then an xkb key name or one character.

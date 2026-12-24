@@ -296,10 +296,28 @@ namespace {
     expect(frames.animateGlide(130.0F, 5.0F, [](float) {}, {}, nullptr) == 0, "a resting finger starts no glide");
   }
 
+  void glideToTravelsOneViewAtMost() {
+    Bench bench(20000.0F);
+    bench.view.glideTo(300.0F);
+    expect(bench.view.scrollOffset() == 0.0F && bench.view.scrollTarget() == 300.0F, "a near goal is travelled to");
+    (void)bench.frame();
+    (void)bench.frame();
+    const float reached = bench.view.scrollOffset();
+    bench.view.glideTo(350.0F);
+    expect(bench.view.scrollOffset() == reached && bench.view.scrollTarget() == 350.0F, "a new goal takes over on the way");
+    bench.rest();
+    expect(bench.view.scrollOffset() == 350.0F, "the view rests on the goal");
+    bench.view.glideTo(9000.0F);
+    expect(bench.view.scrollOffset() == 8800.0F, "of a long way only the last view is travelled");
+    bench.rest();
+    expect(bench.view.scrollOffset() == 9000.0F, "the view rests on a far goal");
+  }
+
 } // namespace
 
 int main() {
   InputClock::now = 1000;
+  glideToTravelsOneViewAtMost();
   glideOnlySlowsDown();
   restingFingerDoesNotGlide();
   newFingerCatchesTheGlide();

@@ -776,7 +776,6 @@ struct LockscreenWidgetsConfig {
 
 struct OsdConfig {
   bool enabled = true; // master gate for all OSD popups
-  std::string position = "top_center";
 
   bool operator==(const OsdConfig&) const = default;
 };

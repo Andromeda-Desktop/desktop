@@ -522,12 +522,24 @@ void FileModel::notify(const Change& change) {
   }
 }
 
-FileModelView::FileModelView(std::shared_ptr<FileModel> model) : m_model(std::move(model)) {
+namespace {
+bool sortsByStat(FileSortKey key) {
+  return key == FileSortKey::Size || key == FileSortKey::Modified || key == FileSortKey::Added;
+}
+}
+
+FileModelView::FileModelView(std::shared_ptr<FileModel> model) : FileModelView(std::move(model), {}, false) {}
+
+FileModelView::FileModelView(std::shared_ptr<FileModel> model, FileSort sort, bool showHidden)
+    : m_model(std::move(model)), m_sort(sort), m_showHidden(showHidden) {
   m_subscription = m_model->subscribe([this](const FileModel::Change& change) {
     if (!patch(change)) {
       rebuild();
     }
   });
+  if (sortsByStat(sort.key)) {
+    m_allStats = m_model->needAllStats();
+  }
   rebuild();
 }
 
@@ -535,8 +547,7 @@ FileModelView::~FileModelView() { releaseRows(m_rows); }
 
 void FileModelView::setSort(FileSort sort) {
   m_sort = sort;
-  const bool statKey = sort.key == FileSortKey::Size || sort.key == FileSortKey::Modified || sort.key == FileSortKey::Added;
-  m_allStats = statKey ? (m_allStats != nullptr ? m_allStats : m_model->needAllStats()) : nullptr;
+  m_allStats = sortsByStat(sort.key) ? (m_allStats != nullptr ? m_allStats : m_model->needAllStats()) : nullptr;
   rebuild();
 }
 
@@ -640,9 +651,7 @@ void FileModelView::rebuild() {
 
 bool FileModelView::patch(const FileModel::Change& change) {
   const auto& entries = m_model->entries();
-  const bool statKey = m_sort.key == FileSortKey::Size || m_sort.key == FileSortKey::Modified ||
-                       m_sort.key == FileSortKey::Added;
-  if (!change.statOnly || !m_onPatched || m_predicate || statKey || m_rowOf.size() != entries.size()) {
+  if (!change.statOnly || !m_onPatched || m_predicate || sortsByStat(m_sort.key) || m_rowOf.size() != entries.size()) {
     return false;
   }
   m_patched.clear();

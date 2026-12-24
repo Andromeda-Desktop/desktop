@@ -2,13 +2,13 @@
 // terminates: a reminder that is counting down arms exactly one poll deadline, and once it settles or
 // is dismissed the monitor advertises no deadline at all. There are no threads or timer objects here,
 // so a leak would show up as a poll deadline that never goes away, or one that never moves forward.
-#include "async_file_wait.h"
 #include "calendar/calendar_reminder_monitor.h"
 #include "calendar/calendar_reminders.h"
 #include "calendar/calendar_types.h"
 #include "config/config_service.h"
 #include "i18n/i18n_service.h"
 #include "notification/notification_manager.h"
+#include "tests/async_file_wait.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -70,7 +70,7 @@ int main() {
   const auto cacheHome = root / "cache";
   const auto configDir = configHome / "andromeda" / "shell";
 
-  std::filesystem::remove_all(root);
+  removeTree(root);
   std::filesystem::create_directories(configDir);
   std::filesystem::create_directories(stateHome);
   std::filesystem::create_directories(cacheHome);
@@ -156,7 +156,7 @@ int main() {
     expect(monitor.pollTimeoutMs() == -1, "disabling reminders left the monitor waking up");
   }
 
-  removeTestDir(root);
+  removeTree(root);
   if (g_failures == 0) {
     std::println("calendar_reminder_monitor_test: OK");
   }

@@ -29,9 +29,13 @@ namespace andromeda {
     constexpr bool operator==(const PresenceFacts&) const = default;
   };
 
-  // A layer surface is not a view: it shows while its output is powered and the session is not locked.
-  constexpr Presence layerPresenceOf(bool outputOff, bool sessionLocked) {
-    return outputOff || sessionLocked ? Presence::Off : Presence::Shown;
+  // A layer surface is not a view: it shows while its output is powered, the session is not locked and no window covers
+  // it.
+  constexpr Presence layerPresenceOf(bool outputOff, bool sessionLocked, bool covered) {
+    if (outputOff || sessionLocked) {
+      return Presence::Off;
+    }
+    return covered ? Presence::Occluded : Presence::Shown;
   }
 
   // The one rule every visibility export derives from. The lock wins over off-scene drawing, so nothing renders a

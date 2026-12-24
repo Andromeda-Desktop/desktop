@@ -254,6 +254,26 @@
       "password-or-face": "Password, or press Enter for Face Unlock",
       "password-placeholder": "Password",
       "title": "Authentication Required"
+    },
+    "greeter": {
+      "password": "Password",
+      "session": "Andromeda session",
+      "press-key": "Press any key to sign in",
+      "other-users": "Other users",
+      "sleep": "Sleep",
+      "restart": "Restart",
+      "shut-down": "Shut down",
+      "unavailable": "Login is not available",
+      "no-user": "No user selected",
+      "no-session": "No session is installed",
+      "wrong-password": "Wrong password",
+      "retrying": "Login isn't ready yet. Trying again…",
+      "start-failed": "Couldn't start your session. Try again.",
+      "check-failed": "Couldn't check your password. Try again.",
+      "checking-key": "Checking your key",
+      "type-key": "Type your key",
+      "waiting-for-key": "WAITING FOR KEY",
+      "access-granted": "ACCESS GRANTED"
     }
   },
   "bar": {
@@ -1316,29 +1336,38 @@
       "show": "Show",
       "force-quit": "Force Quit",
       "still-open": "Still open",
+      "windows-open": "{count} windows open",
+      "blockers": "{count} app is still open",
+      "blockers-plural": "{count} apps are still open",
       "end": {
         "reboot": {
           "title": "Restart your PC?",
           "body": "It restarts by itself in {seconds} seconds.",
           "button": "Restart",
-          "blockers": "{count} apps are keeping your PC from restarting",
-          "blockers-body": "Save your work, or restart anyway. It goes on by itself once they close.",
+          "blockers-body": "Your PC restarts by itself once it closes.",
+          "blockers-body-plural": "Your PC restarts by itself once they close.",
+          "waiting": "Restart waiting for {count} app",
+          "waiting-plural": "Restart waiting for {count} apps",
           "anyway": "Restart Anyway"
         },
         "shutdown": {
           "title": "Shut down your PC?",
           "body": "It shuts down by itself in {seconds} seconds.",
           "button": "Shut Down",
-          "blockers": "{count} apps are keeping your PC from shutting down",
-          "blockers-body": "Save your work, or shut down anyway. It goes on by itself once they close.",
+          "blockers-body": "Your PC shuts down by itself once it closes.",
+          "blockers-body-plural": "Your PC shuts down by itself once they close.",
+          "waiting": "Shutdown waiting for {count} app",
+          "waiting-plural": "Shutdown waiting for {count} apps",
           "anyway": "Shut Down Anyway"
         },
         "logout": {
           "title": "Log out?",
           "body": "You are logged out in {seconds} seconds.",
           "button": "Log Out",
-          "blockers": "{count} apps are keeping you from logging out",
-          "blockers-body": "Save your work, or log out anyway. It goes on by itself once they close.",
+          "blockers-body": "You are logged out once it closes.",
+          "blockers-body-plural": "You are logged out once they close.",
+          "waiting": "Logout waiting for {count} app",
+          "waiting-plural": "Logout waiting for {count} apps",
           "anyway": "Log Out Anyway"
         }
       }
@@ -2158,6 +2187,9 @@
     "hint-face-fingerprint": "Or press Enter for Face Unlock, or touch the sensor",
     "hint-face-request": "Or press Enter for Face Unlock",
     "hint-fingerprint": "Touch the sensor or type your password",
+    "hint-lock-down": "Locked down. Enter your password to unlock.",
+    "hint-password-age": "Your password is needed every 3 days. Enter it to unlock.",
+    "hint-password-attempts": "Too many attempts. Enter your password to unlock.",
     "hint-fingerprint-busy": "Another app is using the fingerprint reader. Enter your password.",
     "hint-fingerprint-paused": "Fingerprint reader paused. Type your password or try again in a minute.",
     "pam-error": "Can't check your password: {message}",
@@ -2175,12 +2207,6 @@
     "wrong-password-forgotten": "Wrong password. Forgot it? Another administrator of this computer can set a new one.",
     "wrong-password-or-sensor": "Wrong password — try again or touch the sensor",
     "waiting": "Waiting for lock confirmation…",
-    "password-reason": {
-      "age": "Password needed after 3 days",
-      "attempts": "Too many attempts",
-      "body": "Face and fingerprint unlock are off until you type your password",
-      "lock-down": "Locked down"
-    },
     "phone-lock": {
       "body": "Face unlock is off until you type your password",
       "title": "Locked from your phone"
@@ -3399,7 +3425,7 @@
       "software-update": "Software Update",
       "power": "Battery and Power",
       "privacy": "Privacy and Security",
-      "date-time": "Date, Time and Language",
+      "date-time": "Date and Time",
       "language": "Language and Region",
       "default-apps": "Default Apps",
       "screenshot": "Screenshots and Recording",
@@ -3998,7 +4024,7 @@
           "label": "Input Borders"
         },
         "language": {
-          "description": "Override automatic locale detection",
+          "description": "For the desktop and its apps. Text without a translation shows in English.",
           "label": "Language"
         },
         "popup-borders": {
@@ -5249,10 +5275,6 @@
         "osd-enabled": {
           "description": "A short pop-up when volume, brightness and similar things change",
           "label": "Show Pop-Ups"
-        },
-        "osd-position": {
-          "description": "Where the pop-ups show",
-          "label": "Position"
         },
         "password-style": {
           "description": "What shows for each character you type in a password",
@@ -6776,7 +6798,7 @@
         "plugins": "Plugin HTTP requests will not work. Git sources can still update.",
         "title": "Offline Mode"
       },
-      "reset-page": "Reset page to defaults",
+      "reset-page": "Reset Page to Defaults",
       "reset-page-confirm": "Reset every setting on this page",
       "search-placeholder": "Search settings…",
       "search-results": "Search results",
@@ -6973,13 +6995,14 @@
     },
     "language": {
       "unavailable": "Language settings are not available on this system.",
-      "title": "Language and Region",
-      "language": "Language",
+      "title": "System Language and Region",
+      "language": "System Language",
       "keyboard-layout": "Login Screen Layout",
       "region": "Region",
       "keyboard": "Keyboard",
       "input-sources": "Input Sources",
-      "keyboard-footnote": "The login screen layout also sets the console. Input sources for your session are in Keyboard."
+      "keyboard-footnote": "The login screen layout also sets the console. Input sources for your session are in Keyboard.",
+      "system-footnote": "For apps outside Andromeda, dates and the login screen's region. Log out and in to use a new system language."
     },
     "default-apps": {
       "none": "None",
@@ -7475,7 +7498,8 @@
         "actions": {
           "open": "Open",
           "save": "Save",
-          "select-folder": "Select Folder"
+          "select-folder": "Select Folder",
+          "choose": "Choose"
         },
         "empty-filtered": "No files match the current filter",
         "entry": {
@@ -7495,7 +7519,8 @@
           "open": "Open File",
           "save": "Save File",
           "select-folder": "Select Folder"
-        }
+        },
+        "save-as": "Save As"
       },
       "glyph-picker": {
         "all-categories": "All",
@@ -7745,6 +7770,132 @@
       "show": "Show ↩",
       "apply": "Apply ↩",
       "run": "Run ↩"
+    }
+  },
+  "file-browser": {
+    "files": "Files",
+    "open": "Open",
+    "sort": "Sort",
+    "back": "Back",
+    "eject": "Eject",
+    "clear-selection": "Clear Selection (Esc)",
+    "icon-size": "Icon size",
+    "selected": "{count} selected",
+    "items": "{count} item",
+    "items-plural": "{count} items",
+    "free": "{size} free",
+    "not-live": "Not updating live",
+    "text-inside": "Text inside · {where}",
+    "today-at": "Today, {time}",
+    "view": {
+      "icons": "Icons (Ctrl+1)",
+      "list": "List (Ctrl+2)",
+      "columns": "Columns (Ctrl+3)",
+      "gallery": "Gallery (Ctrl+4)"
+    },
+    "group": {
+      "folders": "Folders",
+      "documents": "Documents",
+      "pdf": "PDF Documents",
+      "spreadsheets": "Spreadsheets",
+      "presentations": "Presentations",
+      "text": "Text",
+      "images": "Images",
+      "videos": "Videos",
+      "music": "Music",
+      "archives": "Archives",
+      "applications": "Applications",
+      "other": "Other",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "previous-7-days": "Previous 7 Days",
+      "previous-30-days": "Previous 30 Days",
+      "earlier-this-year": "Earlier This Year",
+      "huge": "Huge · over 1 GB",
+      "large": "Large · 100 MB to 1 GB",
+      "medium": "Medium · 1 to 100 MB",
+      "small": "Small · 100 KB to 1 MB",
+      "tiny": "Tiny · under 100 KB",
+      "no-tags": "No Tags"
+    },
+    "place": {
+      "favourites": "Favourites",
+      "home": "Home",
+      "desktop": "Desktop",
+      "documents": "Documents",
+      "downloads": "Downloads",
+      "pictures": "Pictures",
+      "music": "Music",
+      "videos": "Videos",
+      "locations": "Locations",
+      "tags": "Tags",
+      "drives": "Devices and drives"
+    },
+    "column": {
+      "title": "Columns",
+      "name": "Name",
+      "date-modified": "Date Modified",
+      "size": "Size",
+      "kind": "Kind",
+      "where": "Where",
+      "dimensions": "Dimensions",
+      "duration": "Duration",
+      "artist": "Artist",
+      "reset": "Reset Order and Widths"
+    },
+    "search": {
+      "placeholder": "Search {name}",
+      "clear": "Clear",
+      "this-level": "This Level",
+      "this-folder": "This Folder",
+      "home": "Search Home"
+    },
+    "kind": {
+      "all": "All",
+      "pdfs": "PDFs",
+      "images": "Images",
+      "docs": "Docs",
+      "sheets": "Sheets",
+      "last-30-days": "Last 30 days"
+    },
+    "empty": {
+      "no-results": "No results for “{query}”",
+      "searched-home": "Searched your home folder.",
+      "searched-inside": "Searched {name} and the folders inside it.",
+      "searched": "Searched {name}.",
+      "trash": "Trash is empty",
+      "folder": "Folder is empty",
+      "drop": "Drop files here or press Ctrl+V.",
+      "no-permission": "No permission",
+      "no-permission-detail": "You can’t see the contents of this folder.",
+      "missing": "Folder not found",
+      "missing-detail": "“{name}” no longer exists.",
+      "unreadable": "Can’t read this folder"
+    },
+    "tab": {
+      "new": "New Tab",
+      "new-tooltip": "New Tab (Ctrl+T)",
+      "duplicate": "Duplicate Tab",
+      "move-to-window": "Move to New Window",
+      "reopen": "Reopen Closed Tab",
+      "close": "Close Tab",
+      "close-others": "Close Other Tabs",
+      "open-in": "Open in New Tab"
+    },
+    "path": {
+      "above": "Show the Folders Above",
+      "folders-in": "Folders in {name}",
+      "copy": "Copy Path",
+      "no-folders": "No Folders"
+    },
+    "rename": {
+      "empty": "Enter a name.",
+      "slash": "A name can’t contain “/”.",
+      "long": "The name is too long.",
+      "taken": "“{name}” is already taken.",
+      "pattern-invalid": "The pattern is not valid.",
+      "pattern-slow": "The pattern takes too long. Make it simpler.",
+      "would-be-empty": "The name would be empty."
     }
   }
 }

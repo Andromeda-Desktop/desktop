@@ -24,20 +24,28 @@ readable on its first frame and on both halves of a split backdrop. The values l
 | bar | bar islands, center island with its OSD | one ink for the whole bar, from the backdrop | .08 to .50 | .42 to .96 | 4.5 |
 | dock | dock, shelf edge | as the bar, decided for itself | .05 to .60 | .36 to .97 | 4.8 |
 | module | control center tiles, calendar, desktop widgets | white in both schemes | .08 to .56 | - | 3 |
-| menu | menus, popovers, tray | the scheme | .07 to .50 | .50 to .98 | 3.6 |
-| panel | launcher, clipboard, switcher, sheets, plugin panels | the scheme | .07 to .49 | .52 to .98 | 4.4 |
-| notice | notifications, banners, toasts | the scheme | .09 to .42 | .60 to .98 | 5.7 |
+| menu | menus, popovers, tray | chosen as it opens | .07 to .50; .37 on white | .50 to .98 | 3.6 |
+| panel | launcher, clipboard, Shelf, switcher, sheets, plugin panels | chosen as it opens | .07 to .49; .36 on white | .52 to .98 | 4.4 |
+| notice | notifications, banners, toasts | chosen as it opens | .09 to .42; .34 on white | .60 to .98 | 5.7 |
 | tip | tooltips | the scheme | .15 to .20 | .93 to .97 | 16 |
 
 The ink of bar and dock turns black when four fifths of the surface is over something brighter than .74, and white again below .62.
-Edge light sits on the top and bottom edge (user, 2026-12-22). The compositor draws glass, edge light, blur and shadow; the client
-draws content only. Cards inside a panel are `fill_1`, never glass on glass.
+
+Menus, panels and notices choose once, as they open, and keep it until they close (user, 2026-12-23). They are dark glass with
+white ink. In the light scheme they are light glass with dark ink only when four fifths of what lies behind is brighter than .74.
+A submenu follows its menu. Frosted glass and Reduce transparency follow the scheme. Where nearly everything behind is bright,
+their dark glass ends at the lower "on white" value of the table. A module keeps its one range.
+
+Edge light sits on the top and bottom edge (user, 2026-12-22). On dark glass it shines nearly white over any backdrop, and the
+glass gets clearer toward its edge. Nothing blurs or dims the desktop behind the control center (user, 2026-12-23).
+The compositor draws glass, edge light, blur and shadow; the client draws content only. Cards inside a panel are `fill_1`, never glass on glass.
 
 Windows, Settings and glass inside app windows keep the window recipe (solid, or thick glass for a sidebar).
 
 ### 5.3 Readable glass
 
-The range of a role is its legibility: no probe, no density step and no delay. Secondary text on glass is white at 88 % or ink at
+The range of a role is its legibility, whatever moves behind it. The look at opening never delays a surface: an answer later
+than 50 ms is dropped. Secondary text on glass is white at 88 % or ink at
 84 %. Measured worst case for label_1 over nine backdrops in both schemes: tip 12.8:1, notice 5.3:1, panel 4.1:1, menu 4.0:1,
 bar 3.6:1, module 3.2:1, dock 2.9:1 (dots and badges only).
 

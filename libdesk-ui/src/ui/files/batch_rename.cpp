@@ -1,4 +1,6 @@
 #include "ui/files/batch_rename.h"
+
+#include "i18n/i18n.h"
 #include "util/safe_regex.h"
 
 #include <algorithm>
@@ -114,7 +116,7 @@ std::vector<BatchRenameResult> applyBatchRename(const BatchRenameRule& rule, con
   if (rule.mode == BatchRenameRule::Mode::Regex) {
     pattern = SafeRegex::compile(rule.find, false);
     if (!pattern) {
-      patternError = "The pattern is not valid.";
+      patternError = i18n::tr("file-browser.rename.pattern-invalid");
     }
   }
   for (std::size_t i = 0; i < items.size(); ++i) {
@@ -145,13 +147,13 @@ std::vector<BatchRenameResult> applyBatchRename(const BatchRenameRule& rule, con
     if (!patternError.empty()) {
       r.error = patternError;
     } else if (pattern.has_value() && pattern->exhausted()) {
-      r.error = "The pattern takes too long. Make it simpler.";
+      r.error = i18n::tr("file-browser.rename.pattern-slow");
     } else if (next.empty() || r.name == "." || r.name == "..") {
-      r.error = "The name would be empty.";
+      r.error = i18n::tr("file-browser.rename.would-be-empty");
     } else if (r.name.find('/') != std::string::npos || r.name.find('\0') != std::string::npos) {
-      r.error = "A name can’t contain “/”.";
+      r.error = i18n::tr("file-browser.rename.slash");
     } else if (r.name.size() > 255) {
-      r.error = "The name is too long.";
+      r.error = i18n::tr("file-browser.rename.long");
     }
   }
   std::set<std::string> moving;

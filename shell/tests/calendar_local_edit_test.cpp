@@ -213,6 +213,6 @@ int main() {
     );
     TEST_CHECK(service.snapshot().events.size() == 10);
   }
-  removeTestDir(root);
+  removeTree(root);
   return 0;
 }

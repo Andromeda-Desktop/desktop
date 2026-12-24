@@ -338,9 +338,9 @@ std::vector<std::string> WaylandToplevels::allAppIds(wl_output* outputFilter) co
   std::vector<std::string> ids;
   ids.reserve(ordered.size());
   for (const auto* state : ordered) {
-    const auto appId = effectiveAppId(state->appId, state->title);
-    if (!appId.empty()) {
-      ids.push_back(appId);
+    auto appId = effectiveAppId(state->appId, state->title);
+    if (!appId.empty() && !std::ranges::contains(ids, appId)) {
+      ids.push_back(std::move(appId));
     }
   }
   return ids;

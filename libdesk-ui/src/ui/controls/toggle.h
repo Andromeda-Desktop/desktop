@@ -44,8 +44,20 @@ public:
   // Flips the switch as a click would; does nothing while disabled.
   void activate();
   [[nodiscard]] ToggleSize toggleSize() const noexcept { return m_size; }
+  [[nodiscard]] InputArea* focusArea() const noexcept { return m_inputArea; }
+
+  // The knob and track colour as shown, for a switch that takes this one's place (ControlMotion).
+  struct Motion {
+    float knob = 0.0F;
+    float knobVelocity = 0.0F;
+    float color = 0.0F;
+    float colorVelocity = 0.0F;
+  };
+  [[nodiscard]] Motion motion() const;
+  void continueFrom(const Motion& motion);
 
 private:
+  void travel(float knobVelocity, float colorVelocity);
   void activateFromInput();
   void applySize();
   void applyState();

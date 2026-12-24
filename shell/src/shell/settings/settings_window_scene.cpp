@@ -40,6 +40,7 @@
 #include "system/dependency_service.h"
 #include "system/distro_info.h"
 #include "ui/builders.h"
+#include "ui/controls/control_motion.h"
 #include "ui/controls/select_dropdown_popup.h"
 #include "ui/palette.h"
 #include "ui/scroll_into_view.h"
@@ -1013,6 +1014,8 @@ void SettingsWindow::rebuildSettingsContent() {
   m_displayConfirmLabel = nullptr;
   m_sessionActionSummaryLabels.clear();
   m_sessionActionsEditState.reset();
+  ControlMotion controlMotion;
+  controlMotion.capture(*m_contentContainer);
   while (!m_contentContainer->children().empty()) {
     m_contentContainer->removeChild(m_contentContainer->children().back().get());
   }
@@ -1260,6 +1263,7 @@ void SettingsWindow::rebuildSettingsContent() {
   if (pageRows && m_highlightKey.starts_with("place:")) {
     highlightPlace(makeContentContext(cfg, selectedBar, selectedMonitorOverride));
   }
+  controlMotion.resume(*m_contentContainer);
   logSettingsProfile("rebuildContent plugins", phaseProfileWatch);
   logSettingsProfile("rebuildContent total", totalProfileWatch);
   if (noctalia::profiling::enabled()) {
@@ -1705,7 +1709,6 @@ std::unique_ptr<Flex> SettingsWindow::buildBody(
       .state = &m_contentScrollState,
       .contentScale = scale,
       .scrollbarVisible = true,
-      .scrollbarAutoHide = true,
       .viewportPaddingH = settings::metrics::kPagePadding * scale,
       .maxContentWidth = settings::metrics::livePageWidth() * scale,
       .contentAlign = ScrollView::ContentAlign::Centre,
@@ -2341,6 +2344,7 @@ void SettingsWindow::buildScene(std::uint32_t width, std::uint32_t height) {
   if (m_renderContext == nullptr || m_surface == nullptr) {
     return;
   }
+  m_sceneLanguage = i18n::Service::instance().language();
   SettingsProfileWatch totalProfileWatch;
   SettingsProfileWatch phaseProfileWatch;
   Renderer& renderer = m_surface->renderTarget().renderer();

@@ -162,7 +162,7 @@ configure() {
   case $m in
     compositor | portal) (cd "$m" && just configure debug) ;;
     shell) tools/build.sh meson setup "$dir" shell --buildtype=debugoptimized -Dtests=enabled ;;
-    files) tools/build.sh meson setup "$dir" apps/files --buildtype=debug ;;
+    files) tools/build.sh meson setup "$dir" apps/files --buildtype=debugoptimized ;;
     player | viewer | editor | calculator | time | store) tools/build.sh meson setup "$dir" "apps/$m" --buildtype=debug -Dlibdesk-app:shared_app_lib=true ;;
     terminal) tools/build.sh meson setup "$dir" apps/terminal ;;
     libdesk-app | indexer) tools/build.sh meson setup "$dir" "$m" ;;

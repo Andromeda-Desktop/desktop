@@ -1934,25 +1934,11 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     if (typing) {
       andromeda.column.finishIntro();
     }
-    switch (m_authExtras.passwordReason) {
-    case PasswordRequirement::Reason::None:
-      break;
-    case PasswordRequirement::Reason::Phone:
+    // Only a lock from the phone gets the card above the account. Every other reason the readers are off is said
+    // once, on the line under the password field (lock_prompt::offHint).
+    if (m_authExtras.passwordReason == PasswordRequirement::Reason::Phone) {
       state.reasonTitle = i18n::tr("lockscreen.phone-lock.title");
       state.reasonBody = i18n::tr("lockscreen.phone-lock.body");
-      break;
-    case PasswordRequirement::Reason::LockDown:
-      state.reasonTitle = i18n::tr("lockscreen.password-reason.lock-down");
-      state.reasonBody = i18n::tr("lockscreen.password-reason.body");
-      break;
-    case PasswordRequirement::Reason::Attempts:
-      state.reasonTitle = i18n::tr("lockscreen.password-reason.attempts");
-      state.reasonBody = i18n::tr("lockscreen.password-reason.body");
-      break;
-    case PasswordRequirement::Reason::Age:
-      state.reasonTitle = i18n::tr("lockscreen.password-reason.age");
-      state.reasonBody = i18n::tr("lockscreen.password-reason.body");
-      break;
     }
   }
   const bool shake = visible && m_error && m_authExtras.rejected && !andromeda.shownError;
@@ -2705,6 +2691,23 @@ bool LockSurface::isLoginBoxEnabled() const {
   return true;
 }
 
+namespace {
+  lock_prompt::PasswordReason promptPasswordReason(PasswordRequirement::Reason reason) {
+    switch (reason) {
+    case PasswordRequirement::Reason::Attempts:
+      return lock_prompt::PasswordReason::Attempts;
+    case PasswordRequirement::Reason::Age:
+      return lock_prompt::PasswordReason::Age;
+    case PasswordRequirement::Reason::LockDown:
+      return lock_prompt::PasswordReason::LockDown;
+    case PasswordRequirement::Reason::None:
+    case PasswordRequirement::Reason::Phone:
+      break;
+    }
+    return lock_prompt::PasswordReason::None;
+  }
+} // namespace
+
 lock_prompt::Input LockSurface::promptInput() const {
   return {
       .status = m_status,
@@ -2723,6 +2726,7 @@ lock_prompt::Input LockSurface::promptInput() const {
       .fingerprintBusy = m_authExtras.fingerprintBusy,
       .fingerprintPaused = m_authExtras.fingerprintPaused,
       .accountNotice = m_authExtras.accountNotice,
+      .passwordReason = promptPasswordReason(m_authExtras.passwordReason),
   };
 }
 

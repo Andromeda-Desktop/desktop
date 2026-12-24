@@ -4,7 +4,10 @@
 #include "compositors/wayland_toplevels.h"
 #include "core/timer_manager.h"
 #include "render/scene/input_dispatcher.h"
+#include "shell/list_reflow.h"
+#include "shell/session/session_end_blockers.h"
 #include "shell/session/session_end_phase.h"
+#include "system/icon_resolver.h"
 #include "wayland/layer_surface.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/ipc_channel.h"
@@ -14,10 +17,12 @@
 #include <functional>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+class Button;
 class CountdownRingNode;
 class Flex;
 class CompositorPlatform;
@@ -33,6 +38,8 @@ class SessionGuard;
 class InhibitPortal;
 class LogindService;
 class RenderContext;
+class Renderer;
+class ScrollView;
 class WaylandConnection;
 struct KeyboardEvent;
 struct PointerEvent;
@@ -44,10 +51,22 @@ struct wl_output;
 // 0.5 s fade; a release cancels. Opens on Ctrl+Alt+Delete and a power-key tap (`noctalia msg power-overlay`).
 //
 // Restart, Shut Down and Log Out end the session in place (sections 2 and 3): every window is asked to close; when all
-// close, an alert counts 60 s (paused while the pointer is on it) and then acts; windows still open after 5 s are
-// listed with Show and Force Quit, and the action goes on by itself once the list is empty.
+// close, an alert counts 60 s (paused while the pointer is on it) and then acts; apps still open after 5 s are listed,
+// each with Show, or Force Quit once it does not respond, and the action goes on by itself once the list is empty. Show
+// puts the sheet aside for that app: the center island keeps the waiting end in sight until its windows are gone.
 class PowerOverlay {
 public:
+  // A session end that waits for open apps with its sheet aside.
+  struct Waiting {
+    std::string action;
+    std::size_t apps = 0;
+    bool operator==(const Waiting&) const = default;
+  };
+  [[nodiscard]] const std::optional<Waiting>& waiting() const noexcept { return m_waiting; }
+  void setWaitingCallback(std::function<void()> callback) { m_waitingChanged = std::move(callback); }
+  // Brings the sheet back.
+  void resumeEnd();
+
   void initialize(
       WaylandConnection& wayland, RenderContext* renderContext, ConfigService* config, IpcService* ipc,
       CompositorPlatform* platform
@@ -105,6 +124,27 @@ private:
   void buildChoices(Node& root, float scale);
   void buildCountdown(Node& root, float scale);
   void buildBlockers(Node& root, float scale);
+  // One app of the blocker sheet, as shown.
+  struct BlockerRow {
+    std::string key;
+    std::string name;
+    std::string detail;
+    std::string icon;
+    bool stuck = false;
+    bool hasWindow = false;
+    bool operator==(const BlockerRow&) const = default;
+  };
+  [[nodiscard]] std::vector<session_end::BlockingApp> blockingApps() const;
+  [[nodiscard]] std::vector<BlockerRow> blockerRows();
+  // Fills the sheet's list from the open apps when they changed. Inside a frame: icons load on its renderer.
+  void syncBlockerList(Renderer& renderer);
+  void layoutBlockers(Flex& card, Renderer& renderer, float room);
+  void revealFocusedRow();
+  // Before the scene of the sheet goes.
+  void dropBlockerSheet();
+  void showBlocker(const std::string& key);
+  void forceQuitBlocker(const std::string& key);
+  void syncWaiting();
   [[nodiscard]] std::vector<ToplevelInfo> openWindows() const;
   void checkWindows();
   void tickCountdown();
@@ -163,8 +203,23 @@ private:
   std::vector<std::string> m_reopenApps;
   // Writes on the file writer; `done` runs on the main loop once the file landed (or failed).
   void saveReopen(const std::vector<std::string>& apps, andromeda::WriteDone done = {}) const;
-  void readUnresponsive();
-  // Window ids the compositor reports as not answering its close ping; read when the blocker list changes.
-  std::vector<std::string> m_unresponsive;
   void watchGuard(bool on);
+
+  std::optional<Waiting> m_waiting;
+  std::function<void()> m_waitingChanged;
+  // The app that Show put the sheet aside for.
+  std::string m_shownApp;
+  // The blocker sheet: its list changes in place, so a scroll, the pointer and the focus stay where they are.
+  std::vector<BlockerRow> m_blockerRows;
+  bool m_blockersFilled = false;
+  Label* m_blockerTitle = nullptr;
+  Label* m_blockerBody = nullptr;
+  ScrollView* m_blockerScroll = nullptr;
+  Button* m_cancelButton = nullptr;
+  ListReflow m_blockerReflow;
+  // The list keeps the height it reached, so the buttons under it stay under the pointer while apps close.
+  float m_blockerListHeight = 0.0F;
+  IconResolver m_icons{true};
+  // The next frame moves the card in.
+  bool m_cardEnters = false;
 };

@@ -2,12 +2,12 @@
 // the GTK color scheme, and theme_mode_changed hooks. [theme].shell_mode pins the palette
 // Noctalia itself renders with, without moving the app-facing mode.
 
-#include "async_file_wait.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/files/directory_watcher.h"
 #include "core/files/file_watcher.h"
 #include "net/http_client.h"
+#include "tests/async_file_wait.h"
 #include "tests/test_check.h"
 #include "theme/desktop_theme.h"
 #include "theme/theme_service.h"
@@ -63,7 +63,7 @@ namespace {
 int main() {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("noctalia-theme-shell-mode-" + std::to_string(::getpid()));
-  std::filesystem::remove_all(root);
+  removeTree(root);
   std::filesystem::create_directories(root / "config" / "andromeda" / "shell");
   std::filesystem::create_directories(root / "state" / "andromeda" / "shell");
   std::filesystem::create_directories(root / "data");
@@ -110,6 +110,6 @@ int main() {
     TEST_CHECK(r.appliedMode == "dark");
   }
 
-  removeTestDir(root);
+  removeTree(root);
   return 0;
 }
