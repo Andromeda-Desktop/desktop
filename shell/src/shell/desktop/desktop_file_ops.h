@@ -73,7 +73,7 @@ private:
   enum class Phase : std::uint8_t { Running, Finishing };
   struct Job {
     std::unique_ptr<sdbus::IProxy> proxy;
-    std::uint64_t serial = 0;
+    LatestRequest::Ticket ticket; // which one, when a later job gets the same path; they grow in the order they came
     std::optional<Kind> kind; // empty: a job of another app that is not worth showing, or is not read yet
     bool own = true;          // started here
     std::size_t items = 0;
@@ -111,7 +111,7 @@ private:
   std::map<std::uint64_t, Done> m_pendingReceipts;
   std::map<std::string, Job> m_jobs; // by object path
   std::set<std::string> m_known;     // the daemon keeps finished jobs in its list: each is read once
-  std::uint64_t m_nextSerial = 0;
+  LatestRequest m_jobTickets;
   std::vector<Progress> m_lastProgress;
   std::vector<std::string> m_undo;   // newest last
   std::function<void()> m_onProgress;

@@ -178,7 +178,7 @@ void DesktopFileOps::track(const std::string& path, std::optional<Kind> kind, st
         }
       });
   auto* raw = proxy.get();
-  Job& job = m_jobs[path] = Job{.proxy = std::move(proxy), .serial = ++m_nextSerial, .kind = kind, .items = items,
+  Job& job = m_jobs[path] = Job{.proxy = std::move(proxy), .ticket = m_jobTickets.begin(),.kind = kind, .items = items,
                                 .started = std::chrono::steady_clock::now(), .done = std::move(done)};
   job.reveal.start(kShowAfter, [this] { progressChanged(); });
   // The job may have asked or finished before the signal was wired: read its state once.
@@ -263,7 +263,7 @@ void DesktopFileOps::finish(const std::string& path, const std::string& state, b
   progressChanged();
   const bool remember = job.own && state == "done" && job.kind != Kind::Delete && job.kind != Kind::Undo;
   // The daemon signals State before Undoable: read Undoable once more when it was not in the same signal.
-  const auto settle = [this, path, serial = job.serial, generation = m_ownerEpoch.ticket()](bool canUndo) {
+  const auto settle = [this, path, ticket = job.ticket, generation = m_ownerEpoch.ticket()](bool canUndo) {
     if (!m_ownerEpoch.current(generation)) return;
     kLog.debug("desktop job {} finished, undoable {}", path, canUndo);
     if (canUndo) {
@@ -273,8 +273,8 @@ void DesktopFileOps::finish(const std::string& path, const std::string& state, b
       }
     }
     // Not from inside this proxy's own callback.
-    DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive), path, serial, generation] {
-      if (!alive.expired() && m_ownerEpoch.current(generation) && m_jobs.contains(path) && m_jobs.at(path).serial == serial) {
+    DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive), path, ticket, generation] {
+      if (!alive.expired() && m_ownerEpoch.current(generation) && m_jobs.contains(path) && m_jobs.at(path).ticket == ticket) {
         m_jobs.erase(path);
       }
     });
@@ -305,7 +305,7 @@ std::vector<DesktopFileOps::Progress> DesktopFileOps::progress() const {
                                                   : std::pair{job.doneFiles, job.totalFiles};
     const double fraction = total == 0 ? 0.0 : static_cast<double>(done) / static_cast<double>(total);
     shown.emplace_back(
-        job.serial,
+        job.ticket.id,
         Progress{
             .path = path,
             .kind = *job.kind,

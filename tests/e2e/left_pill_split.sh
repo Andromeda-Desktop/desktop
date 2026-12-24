@@ -15,16 +15,16 @@ with_noctalia '
   fail() { echo "FAIL: $*"; exit 1; }
   focused_is() { [[ $("$ANDROMEDA" windows --json | jq -r ".[] | select(.focused == true) | .app_id") == "$1" ]]; }
   # Four equal pictures 1 s apart: a software-drawn frame can take that long, so two close ones prove nothing.
+  same=0
+  another_picture() {
+    grim -t ppm -g "0,0 640x48" "$OUT/now.ppm"
+    if cmp -s "$OUT/now.ppm" "$OUT/last.ppm"; then same=$((same + 1)); else same=0; fi
+    mv "$OUT/now.ppm" "$OUT/last.ppm"
+    [[ $same == 3 ]] || { sleep 1; return 1; }
+  }
   bar_rests() {
-    local same=0
-    for _ in $(seq 40); do
-      grim -t ppm -g "0,0 640x48" "$OUT/now.ppm"
-      if cmp -s "$OUT/now.ppm" "$OUT/last.ppm"; then same=$((same + 1)); else same=0; fi
-      mv "$OUT/now.ppm" "$OUT/last.ppm"
-      [[ $same == 3 ]] && return 0
-      sleep 1
-    done
-    fail "the bar never came to rest"
+    same=0
+    poll_for 4 another_picture || fail "the bar never came to rest"
   }
   shoot() {
     poll_for 5 focused_is "$1" || fail "$1 is not focused"

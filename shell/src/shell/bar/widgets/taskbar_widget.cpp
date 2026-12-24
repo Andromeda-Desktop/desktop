@@ -88,7 +88,7 @@ namespace {
   [[nodiscard]] DockLens dockLens(float width, float height, float scale) {
     const float side = std::round(scale);
     const float top = std::round(2.0F * scale);
-    return {side, top, width - 2.0F * side, height - 2.0F * top, std::round(Tokens::radiusR12 * scale)};
+    return {side, top, width - 2.0F * side, height - 2.0F * top, std::round(Style::scaledRadius(Tokens::radiusR12, scale))};
   }
 
   constexpr auto kDragHoldDelay = std::chrono::milliseconds(300);

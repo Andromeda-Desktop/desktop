@@ -65,7 +65,7 @@ LivePlaceView::LivePlaceView(float contentScale, Callbacks callbacks, Form form)
     m_root->addChild(ui::box({
         .out = &m_plate,
         .fill = colorSpecFromRole(ColorRole::Fill1),
-        .radius = Tokens::radiusR12 * m_scale,
+        .radius = Style::scaledRadius(Tokens::radiusR12, m_scale),
         .visible = false,
         .configure = [](Box& box) { box.setHitTestVisible(false); },
     }));
@@ -269,7 +269,7 @@ void LivePlaceView::syncRing() {
 }
 
 float LivePlaceView::radius() const noexcept {
-  return (m_form == Form::Pill ? Tokens::radiusR16 : Tokens::radiusR12) * m_scale;
+  return Style::scaledRadius(m_form == Form::Pill ? Tokens::radiusR16 : Tokens::radiusR12, m_scale);
 }
 
 bool LivePlaceView::hasFocus() const noexcept {
