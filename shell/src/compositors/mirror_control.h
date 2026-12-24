@@ -25,13 +25,13 @@ public:
   [[nodiscard]] bool ready() const noexcept { return m_ready; }
   // Target connector to source connector, for outputs that currently mirror.
   [[nodiscard]] const std::unordered_map<std::string, std::string>& mirrors() const noexcept { return m_mirrors; }
+  // Whether the compositor knows `key` at all; property() cannot tell that from an empty value.
+  [[nodiscard]] bool reports(const std::string& target, std::string_view key) const;
   // Reason the compositor gave for the last rejected request, empty when none.
   [[nodiscard]] const std::string& lastFailure() const noexcept { return m_lastFailure; }
 
   // Effective value of display property `key` ("hdr", "workspaces") on connector `target`; empty when unknown.
   [[nodiscard]] std::string property(const std::string& target, std::string_view key) const;
-  // Whether the compositor knows `key` at all; property() cannot tell that from an empty value.
-  [[nodiscard]] bool reports(const std::string& target, std::string_view key) const;
   // Empty value removes the saved property.
   void setProperty(const std::string& target, const std::string& key, const std::string& value);
 
