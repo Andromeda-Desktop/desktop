@@ -23,6 +23,7 @@
 #include "server/greeter_mode.h"
 #include "server/server.h"
 #include "protocols/crash_capture.h"
+#include "protocols/run_record.h"
 
 #include <algorithm>
 #include <csignal>
@@ -467,6 +468,7 @@ int main(int argc, char** argv) {
 #ifndef NDEBUG
   setLogLevel(LogLevel::Debug);
 #endif
+  const andromeda::run_record::LogEnd lastLog = andromeda::run_record::logEnd("andromeda.log");
   initLogFile("andromeda.log", TtyStdio::Redirect);
   andromeda::crash::install(
       "andromeda", std::format("{} ({})", andromeda::build_info::version(), andromeda::build_info::revision())
@@ -537,6 +539,14 @@ int main(int argc, char** argv) {
     }
   }
 
+  // The greeter is stopped by greetd and an agent's screen by its agent: neither end says anything.
+  std::optional<andromeda::run_record::RunRecord> runRecord;
+  if (!andromeda::greeterMode() && !andromeda::agentSession()) {
+    runRecord.emplace(
+        "andromeda", std::format("{} ({})", andromeda::build_info::version(), andromeda::build_info::revision()), lastLog
+    );
+  }
+
   // A crash during startup (systemd then starts the compositor again) must leave whole lines up to the crash.
   flushLogFileEachLineFor(std::chrono::seconds(15));
   try {
@@ -605,6 +615,9 @@ int main(int argc, char** argv) {
       andromeda::scanout_keeper::holdForNextCompositor(server.backend());
     }
     kLog.info("shutting down");
+    if (runRecord) {
+      runRecord->endedCleanly();
+    }
     return EXIT_SUCCESS;
   } catch (const std::exception& ex) {
     kLog.error("{}", ex.what());

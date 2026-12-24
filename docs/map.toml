@@ -1114,6 +1114,15 @@ test = ""
 build = "system"
 
 [[feature]]
+name = "last moments: freeze, kill and power-cut reports"
+keywords = ["freeze", "hang", "frozen", "power cut", "power off", "reboot", "killed", "last run", "run record", "stall", "boot report"]
+module = "compositor"
+entry = ["protocol/stall_watch.h", "protocol/run_record.h", "protocol/log.cpp", "protocol/crash_capture.h", "system/crates/andromeda-system/src/boot_report.rs"]
+test = "tests/e2e/last_moments.sh"
+build = "compositor"
+notes = "Reports go to ~/.local/state/andromeda/crashes and /var/lib/andromeda-system/crashes, for andromeda debug crashes. Unit tests: run-record, stall-watch; system/tests/boot_report_bus.sh."
+
+[[feature]]
 name = "sleep and wake"
 keywords = ["sleep", "suspend", "resume", "wake", "stuck wake", "sleep report", "secondary card"]
 module = "system"
