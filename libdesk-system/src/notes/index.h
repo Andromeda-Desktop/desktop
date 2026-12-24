@@ -35,19 +35,23 @@ namespace desk::notes {
     std::size_t keyPoints = 0;
     std::size_t keyPointsDone = 0;
     bool editable = true;
+    std::uint64_t device = 0; // with `inode` the file itself, which a move keeps
+    std::uint64_t inode = 0;
     bool operator==(const Row&) const = default;
   };
 
-  struct KeyPoint {
+  // A line that Key Points or Today can list: a key point, or a line with a day.
+  struct ListedLine {
     std::filesystem::path path;
     std::string title;
     std::size_t index = 0;  // of the line
     std::string content;    // of the line, for Store::edit
     std::string text;       // its words
+    bool key = false;       // marked as a key point
     bool check = false;
     bool done = false;
     std::optional<When> when;
-    bool operator==(const KeyPoint&) const = default;
+    bool operator==(const ListedLine&) const = default;
   };
 
   struct NoteName {
@@ -83,7 +87,7 @@ namespace desk::notes {
 
   class Index {
   public:
-    // Marks holds of each note its title, ids, counts and times: no preview, picture or key point line, search finds
+    // Marks holds of each note its title, ids, counts and times: no preview, picture or listed line, search finds
     // nothing, and there is no cache.
     enum class Holds : std::uint8_t { Text, Marks };
 
@@ -106,9 +110,10 @@ namespace desk::notes {
     // Newest first.
     [[nodiscard]] std::vector<Row> rows() const;
     [[nodiscard]] std::vector<Row> deleted() const;
-    [[nodiscard]] std::vector<KeyPoint> keyPoints() const;
-    // Of one note; a Marks index reads it.
-    [[nodiscard]] std::vector<KeyPoint> keyPoints(const std::filesystem::path& note) const;
+    // Of the notes outside Recently Deleted, the newest note first.
+    [[nodiscard]] std::vector<ListedLine> lines() const;
+    // The key points of one note; a Marks index reads it.
+    [[nodiscard]] std::vector<ListedLine> keyPoints(const std::filesystem::path& note) const;
     // The open timed lines from `from` to `to`, both counted, by time.
     [[nodiscard]] std::vector<TimedLine> timed(LocalTime from, LocalTime to) const;
     // The first such time from `from` on.
@@ -127,7 +132,7 @@ namespace desk::notes {
       std::string picture;
       std::string foldedTitle;
       std::string foldedText;
-      std::vector<KeyPoint> keyPoints;
+      std::vector<ListedLine> lines; // without path and title, which the entry has
     };
 
     struct Entry {
@@ -145,6 +150,7 @@ namespace desk::notes {
 
     [[nodiscard]] static Entry makeEntry(const std::filesystem::path& path, const FileData& data, Holds holds);
     [[nodiscard]] static Row rowOf(const std::string& path, const Entry& entry);
+    static void addLines(const std::string& path, const Entry& entry, bool keyOnly, std::vector<ListedLine>& out);
     static void addAppeared(
         const std::string& path, const Entry& entry, const Entry* before, std::vector<TimedLine>& appeared
     );

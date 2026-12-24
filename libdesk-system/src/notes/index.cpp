@@ -21,7 +21,7 @@ namespace desk::notes {
 
     constexpr std::string_view kMagic = "ANDNOTES";
     // Bumped when the entry layout or what an entry holds changes.
-    constexpr std::uint32_t kVersion = 3;
+    constexpr std::uint32_t kVersion = 5;
     constexpr std::size_t kHeaderSize = 8 + 4 + 8 + 8;
     constexpr std::size_t kMaxPreviewBytes = 200;
     constexpr std::size_t kBatch = 200;
@@ -257,9 +257,9 @@ namespace desk::notes {
       if (entry.words->picture.empty()) {
         entry.words->picture = std::move(picture);
       }
-      if (line.key) {
+      if (line.key || (line.when && line.when->date.ok())) {
         const bool check = line.kind == LineKind::Check;
-        entry.words->keyPoints.push_back({path, title, i, line.content, words, check, line.done, line.when});
+        entry.words->lines.push_back({{}, {}, i, line.content, words, line.key, check, line.done, line.when});
       }
       if (words.empty()) {
         continue;
@@ -296,7 +296,20 @@ namespace desk::notes {
     row.keyPoints = entry.keyPoints;
     row.keyPointsDone = entry.keyPointsDone;
     row.editable = entry.editable;
+    row.device = entry.stamp.device;
+    row.inode = entry.stamp.inode;
     return row;
+  }
+
+  void Index::addLines(const std::string& path, const Entry& entry, bool keyOnly, std::vector<ListedLine>& out) {
+    const std::string_view title = namesOf(entry.names)[0];
+    for (const ListedLine& line : entry.words->lines) {
+      if (!keyOnly || line.key) {
+        ListedLine& added = out.emplace_back(line);
+        added.path = path;
+        added.title = title;
+      }
+    }
   }
 
   void Index::addAppeared(
@@ -356,6 +369,8 @@ namespace desk::notes {
         const auto known = m_entries.find(path);
         if (known == m_entries.end() || known->second.stamp != stamp) {
           stale.push_back(path);
+        } else {
+          known->second.stamp.device = stamp.device;
         }
       }
       changed = std::erase_if(m_entries, [&](const auto& entry) { return !present.contains(entry.first); }) > 0;
@@ -410,6 +425,7 @@ namespace desk::notes {
       const std::scoped_lock lock(m_mutex);
       const auto known = m_entries.find(path);
       if (stamp && known != m_entries.end() && known->second.stamp == *stamp) {
+        known->second.stamp.device = stamp->device;
         return false;
       }
     }
@@ -459,29 +475,34 @@ namespace desk::notes {
     return rows;
   }
 
-  std::vector<KeyPoint> Index::keyPoints() const {
+  std::vector<ListedLine> Index::lines() const {
     const std::scoped_lock lock(m_mutex);
-    std::vector<KeyPoint> points;
+    std::vector<ListedLine> lines;
     for (const Item* item : ordered(false)) {
-      if (const Words* words = item->second.words.get()) {
-        points.insert(points.end(), words->keyPoints.begin(), words->keyPoints.end());
+      if (item->second.words != nullptr) {
+        addLines(item->first, item->second, false, lines);
       }
     }
-    return points;
+    return lines;
   }
 
-  std::vector<KeyPoint> Index::keyPoints(const std::filesystem::path& note) const {
+  std::vector<ListedLine> Index::keyPoints(const std::filesystem::path& note) const {
+    std::vector<ListedLine> points;
     if (m_holds == Holds::Text) {
       const std::scoped_lock lock(m_mutex);
-      const auto known = m_entries.find(note.string());
-      return known != m_entries.end() ? known->second.words->keyPoints : std::vector<KeyPoint>();
+      if (const auto known = m_entries.find(note.string()); known != m_entries.end()) {
+        addLines(known->first, known->second, true, points);
+      }
+      return points;
     }
     const auto folder = Folder::open(m_folder, note.parent_path(), false);
     if (!folder) {
-      return {};
+      return points;
     }
-    const auto data = folder->read(note.filename().string());
-    return data ? std::move(makeEntry(note, *data, Holds::Text).words->keyPoints) : std::vector<KeyPoint>();
+    if (const auto data = folder->read(note.filename().string())) {
+      addLines(note.string(), makeEntry(note, *data, Holds::Text), true, points);
+    }
+    return points;
   }
 
   std::vector<TimedLine> Index::timed(LocalTime from, LocalTime to) const {
@@ -622,6 +643,7 @@ namespace desk::notes {
         out.number(static_cast<std::uint64_t>(entry.stamp.changed));
         out.number(entry.stamp.size);
         out.number(entry.stamp.inode);
+        out.number(entry.stamp.device);
         out.text(entry.names);
         out.number(entry.keyPoints);
         out.number(entry.keyPointsDone);
@@ -634,16 +656,18 @@ namespace desk::notes {
         for (const std::string* field : {&words.preview, &words.picture, &words.foldedTitle, &words.foldedText}) {
           out.text(*field);
         }
-        for (const KeyPoint& point : words.keyPoints) {
-          out.number(point.index);
-          out.text(point.content);
-          out.text(point.text);
-          out.number(point.check ? 1 : 0);
-          out.number(point.done ? 1 : 0);
-          out.number(point.when ? 1 : 0);
-          if (point.when) {
-            out.number(static_cast<std::uint64_t>(std::chrono::sys_days(point.when->date).time_since_epoch().count()));
-            out.number(point.when->time ? static_cast<std::uint64_t>(point.when->time->count()) + 1 : 0);
+        out.number(words.lines.size());
+        for (const ListedLine& line : words.lines) {
+          out.number(line.index);
+          out.text(line.content);
+          out.text(line.text);
+          out.number(line.key ? 1 : 0);
+          out.number(line.check ? 1 : 0);
+          out.number(line.done ? 1 : 0);
+          out.number(line.when ? 1 : 0);
+          if (line.when) {
+            out.number(static_cast<std::uint64_t>(std::chrono::sys_days(line.when->date).time_since_epoch().count()));
+            out.number(line.when->time ? static_cast<std::uint64_t>(line.when->time->count()) + 1 : 0);
           }
         }
       }
@@ -699,6 +723,7 @@ namespace desk::notes {
       entry.stamp.changed = static_cast<std::int64_t>(in.number());
       entry.stamp.size = in.number();
       entry.stamp.inode = in.number();
+      entry.stamp.device = in.number();
       entry.names = in.text();
       entry.keyPoints = static_cast<std::uint32_t>(in.number());
       entry.keyPointsDone = static_cast<std::uint32_t>(in.number());
@@ -710,25 +735,24 @@ namespace desk::notes {
       for (std::string* field : {&words.preview, &words.picture, &words.foldedTitle, &words.foldedText}) {
         *field = in.text();
       }
-      const std::string title(namesOf(entry.names)[0]);
-      for (std::size_t n = 0; n < entry.keyPoints && in.ok(); ++n) {
-        KeyPoint point;
-        point.path = path;
-        point.title = title;
-        point.index = in.number();
-        point.content = in.text();
-        point.text = in.text();
-        point.check = in.number() != 0;
-        point.done = in.number() != 0;
+      const std::uint64_t lines = in.number();
+      for (std::uint64_t n = 0; n < lines && in.ok(); ++n) {
+        ListedLine line;
+        line.index = in.number();
+        line.content = in.text();
+        line.text = in.text();
+        line.key = in.number() != 0;
+        line.check = in.number() != 0;
+        line.done = in.number() != 0;
         if (in.number() != 0) {
           When when;
           when.date = std::chrono::sys_days(std::chrono::days(static_cast<std::int64_t>(in.number())));
           if (const std::uint64_t minutes = in.number(); minutes != 0) {
             when.time = std::chrono::minutes(minutes - 1);
           }
-          point.when = when;
+          line.when = when;
         }
-        words.keyPoints.push_back(std::move(point));
+        words.lines.push_back(std::move(line));
       }
       entries.emplace(path, std::move(entry));
     }

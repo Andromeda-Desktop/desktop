@@ -58,8 +58,9 @@ public:
   void setPowerKeyHandling(LogindService* logind, const PowerConfigService* power, std::function<bool()> locked);
   // Other users' sessions show in the session-end alert; the guard is watched while a session end runs.
   void setSessionGuard(SessionGuard* guard) { m_guard = guard; }
-  // Apps that asked the Inhibit portal to delay logout join the blocker list with their reason.
-  void setInhibitPortal(InhibitPortal* portal) { m_portal = portal; }
+  // Apps that asked the Inhibit portal to delay logout join the blocker list with their reason; its monitors answer
+  // Query End before any window is closed.
+  void setInhibitPortal(InhibitPortal* portal);
   void onGuardChanged();
   // Runs the session-end action and reports its failure back, so the portal leaves Ending only for that run.
   void setSessionActionRunner(SessionActionRunner* runner) { m_runner = runner; }
@@ -102,6 +103,7 @@ private:
   void onSurfaceLost();
   void restoreSheet();
   void startCountdown();
+  void closeWindows();
   void buildChoices(Node& root, float scale);
   void buildCountdown(Node& root, float scale);
   void buildBlockers(Node& root, float scale);
@@ -121,6 +123,7 @@ private:
   CompositorPlatform* m_platform = nullptr;
   Mode m_mode = Mode::Choices;
   std::string m_endAction;
+  Timer m_queryTimer; // runs while Inhibit monitors answer Query End
   Timer m_closeTimer;
   Timer m_tickTimer;
   int m_secondsLeft = 0;

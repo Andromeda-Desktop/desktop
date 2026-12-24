@@ -104,6 +104,8 @@ public:
   [[nodiscard]] bool noteReminders() const { return m_services != nullptr && m_services->noteReminders(); }
   // Null when the session bus is not reachable.
   [[nodiscard]] SessionBus* bus() noexcept { return m_services != nullptr ? m_services->bus() : nullptr; }
+  // A logout, restart or shutdown is under way: windows that close now were not closed by the user.
+  [[nodiscard]] bool sessionEnding() const noexcept { return m_services != nullptr && m_services->sessionEnding(); }
   // Shows the files (absolute paths), selected, in the desktop's file manager.
   void showInFolder(const std::vector<std::string>& paths) {
     if (m_services != nullptr) m_services->showInFolder(paths);

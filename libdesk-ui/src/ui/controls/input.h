@@ -434,6 +434,7 @@ private:
   float m_goalCaretX = -1.0F;
   bool m_cursorBlinkVisible = true;
   bool m_caretShown = true;
+  bool m_windowActive = true;
   Timer m_cursorBlinkTimer;
 
   std::function<void(const std::string&)> m_onChange;

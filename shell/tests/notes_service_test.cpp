@@ -96,8 +96,8 @@ int main() {
       "a removed note"
   );
 
-  std::vector<desk::notes::KeyPoint> points;
-  notes.keyPoints("Plans.md", [&](std::vector<desk::notes::KeyPoint> found) { points = std::move(found); });
+  std::vector<desk::notes::ListedLine> points;
+  notes.keyPoints("Plans.md", [&](std::vector<desk::notes::ListedLine> found) { points = std::move(found); });
   until([&] { return !points.empty(); }, "key points");
   TEST_CHECK(points.size() == 1 && points[0].text == "Key words");
 

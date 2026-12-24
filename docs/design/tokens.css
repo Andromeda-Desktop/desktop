@@ -378,6 +378,10 @@
   --component-note-chip-gap: 12.0px;
   --component-note-due-tint-light: 0.14px;
   --component-note-due-tint-dark: 0.18px;
+  --component-note-list-selected-light: 0.14px;
+  --component-note-list-selected-dark: 0.3px;
+  --component-note-list-plane-light: 0.42px;
+  --component-note-list-plane-dark: 1.0px;
   --component-note-picture-height: 136.0px;
   --component-note-picture-gap: 8.0px;
   --component-note-tools-height: 40.0px;
@@ -385,6 +389,7 @@
   --component-note-tools-symbol: 16.0px;
   --component-note-tools-target: 32.0px;
   --component-note-tools-gap: 4.0px;
+  --component-note-filter-width: 264.0px;
   --component-range-track: 4.0px;
   --component-range-knob: 20.0px;
   --component-range-hit: 24.0px;

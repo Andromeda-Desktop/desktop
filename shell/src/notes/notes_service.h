@@ -50,7 +50,7 @@ public:
   }
 
   void rows(std::function<void(std::vector<desk::notes::Row>)> reply);
-  void keyPoints(std::filesystem::path note, std::function<void(std::vector<desk::notes::KeyPoint>)> reply);
+  void keyPoints(std::filesystem::path note, std::function<void(std::vector<desk::notes::ListedLine>)> reply);
   // Where quick capture can write on `day`, once the first read of the notes is done.
   void captureTargets(std::chrono::year_month_day day, std::function<void(desk::notes::CaptureTargets)> reply);
   // Writes a capture and answers with the note written; the worker runs until it has.

@@ -37,6 +37,8 @@ public:
   [[nodiscard]] bool noteReminders() const noexcept { return m_noteReminders; }
   // Light or Dark wins over the desktop's color-scheme until System.
   void setScheme(ColorScheme scheme);
+  // False while the first read is out: the scales are still the defaults.
+  [[nodiscard]] bool ready() const noexcept { return !std::holds_alternative<Waiting>(m_source) && m_pendingKeys == 0; }
   Appearance(const Appearance&) = delete;
   Appearance& operator=(const Appearance&) = delete;
 
@@ -61,6 +63,7 @@ private:
     std::uint64_t generation = 0;
   };
   std::variant<Waiting, Keys, Table> m_source;
+  int m_pendingKeys = 0; // single-key reads without a reply
 
   SessionBus& m_bus;
   std::function<void()> m_changed;

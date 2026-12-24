@@ -224,6 +224,19 @@ Input::Input()
       m_onFocusGain();
     }
   });
+  area->setOnWindowActive([this](bool active) {
+    if (active == m_windowActive) {
+      return;
+    }
+    m_windowActive = active;
+    if (active) {
+      restartCursorBlink();
+      return;
+    }
+    stopCursorBlink();
+    updateCursorVisibility();
+    markPaintDirty();
+  });
   area->setOnFocusLoss([this] {
     const bool removedPreedit = removePreeditText();
     stopCursorBlink();
@@ -2583,7 +2596,7 @@ LayoutSize Input::doMeasure(Renderer& renderer, const LayoutConstraints& constra
 
 void Input::updateCursorVisibility() {
   const bool focused = m_inputArea != nullptr && m_inputArea->focused();
-  m_cursor->setVisible(m_dropCaret || (focused && m_caretShown));
+  m_cursor->setVisible(m_dropCaret || (focused && m_caretShown && m_windowActive));
   // The blink changes opacity only: a visibility change would lay out the whole window on every blink.
   m_cursor->setOpacity(m_dropCaret || m_cursorBlinkVisible ? 1.0F : 0.0F);
 }
@@ -2616,7 +2629,7 @@ void Input::restartCursorBlink() {
   m_cursorBlinkVisible = true;
   updateCursorVisibility();
   markPaintDirty();
-  if (m_caretShown && m_inputArea != nullptr && m_inputArea->focused()) {
+  if (m_caretShown && m_windowActive && m_inputArea != nullptr && m_inputArea->focused()) {
     m_cursorBlinkTimer.start(kCursorBlinkResumeDelay, [this] { startCursorBlink(); });
   } else {
     m_cursorBlinkTimer.stop();
@@ -2638,7 +2651,7 @@ void Input::setCaretShown(bool shown) {
 }
 
 void Input::startCursorBlink() {
-  if (!m_caretShown) {
+  if (!m_caretShown || !m_windowActive) {
     return;
   }
   m_cursorBlinkTimer.startRepeating(std::chrono::milliseconds(static_cast<int>(Tokens::motionCaretBlinkMs)), [this] {

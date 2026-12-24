@@ -427,7 +427,7 @@ namespace {
     };
     check(lastGap("# T\n") == 16.0F && lastGap("## S\n") == 8.0F, "the empty line after a heading stands where its text will");
     check(lastGap("# T\n\n") == 0.0F && lastGap("text\n") == 0.0F, "the empty line after a blank line or a paragraph has no gap");
-    check(lastGap("- [ ] a\n") == 6.0F, "the empty line after a list item stands clear of its room");
+    check(lastGap("- [ ] a\n") == 12.0F, "the empty line after a list item stands where its text will");
 
     // The paragraph that starts at `first`: the gap above it and the height of each of its rows.
     const auto paragraph = [](std::string_view page, std::size_t from, const Look& with) {
@@ -441,7 +441,7 @@ namespace {
     // An item's rows lie 24 apart and items 36: its room is above and below it, not between its own rows.
     check(paragraph("- [ ] a\n- b\ntext", 0, look()) == std::pair{6.0F, 24.0F}, "the first item of a list");
     check(paragraph("- [ ] a\n- b\ntext", 8, look()) == std::pair{12.0F, 24.0F}, "an item under an item");
-    check(paragraph("- [ ] a\n- b\ntext", 12, look()).first == 6.0F, "the line under a list");
+    check(paragraph("- [ ] a\n- b\ntext", 12, look()).first == 12.0F, "the line under a list keeps its rhythm");
 
     Look narrow = look();
     narrow.bulletIndent = 16;

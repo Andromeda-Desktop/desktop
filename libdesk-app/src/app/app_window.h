@@ -65,6 +65,7 @@ public:
   struct Config {
     std::string appId;
     std::string title;
+    std::string tag; // names this window among its app's, for compositor window rules; empty: none
     std::string stateKey = "main";
     std::uint32_t width = 960; // logical px before ui scale, used when no state is saved
     std::uint32_t height = 640;
@@ -89,6 +90,8 @@ public:
     float headerTopInset = 0.0F; // extra logical space above the header row
     FirstSizeAxis firstWidth;
     FirstSizeAxis firstHeight;
+    bool sidebarRail = true; // a narrow window shrinks the sidebar to an icon rail
+    float floatingSidebarInset = 0.0F; // header: false, logical px: a floating sidebar leaves the content's caption free
   };
 
   // Builds the content under the header; called on open, on requestRebuild(), when the scale changes and, with
@@ -254,6 +257,8 @@ public:
   void deferClose(std::function<void()> callback) { m_deferredClose.post(m_alive, std::move(callback)); }
   // Runs when the compositor activates or deactivates the window (xdg_toplevel activated state).
   void setActiveCallback(std::function<void(bool active)> callback) { m_onActive = std::move(callback); }
+  // A text field's owner pastes more than text: whether the field's menu offers Paste with no text to paste.
+  void setPasteElse(std::function<bool(const Input&)> offers) { m_pasteElse = std::move(offers); }
   void setTitle(std::string title);
   // contentCard: the caption's status symbol and state footnote beside the title; empty parts hide.
   struct Caption {
@@ -354,8 +359,8 @@ public:
   // This window's surface or its open menu popup: the app routes that surface's events here.
   [[nodiscard]] bool ownsSurface(const Surface* surface) const noexcept;
   [[nodiscard]] float uiScale() const noexcept { return m_uiScale; }
-  // The desktop's ui scale; the caller rebuilds the window after a change.
-  void setUiScale(float scale) noexcept { m_uiScale = scale; }
+  // The desktop's ui scale: a fixed-size window takes its new size at once; the caller rebuilds after a change.
+  void setUiScale(float scale);
   [[nodiscard]] InputDispatcher& input() noexcept { return m_input; }
   [[nodiscard]] Toplevel* surface() noexcept { return m_surface.get(); }
   // Content ticks (clocks, elapsed times) start through ShownTimer on this, so they stop while the window is not shown.
@@ -371,6 +376,7 @@ public:
   void prepareFirstFrame() { prepareFrame(true); }
 
 private:
+  [[nodiscard]] std::uint32_t scaled(std::uint32_t logical) const noexcept;
   void dispatchPointerEvent(const PointerEvent& event);
   void attachSheet(Renderer& renderer, float width, float height, float margin);
   void detachSheet();
@@ -405,6 +411,7 @@ private:
   std::function<bool(const KeyboardEvent&)> m_keyHandler;
   std::function<bool(const KeyboardEvent&)> m_firstKeyHandler;
   std::function<void(bool)> m_onActive;
+  std::function<bool(const Input&)> m_pasteElse;
   enum class SheetKind : std::uint8_t { Dialog, Alert }; // Dialog: the window wraps the builder's node in its card
   void presentSheetOf(SheetKind kind, std::function<std::unique_ptr<Node>(float)> builder, std::function<void()> onCancel);
   SheetKind m_sheetKind = SheetKind::Dialog;

@@ -21,7 +21,7 @@ namespace desk::notes {
       };
       return {
           nanoseconds(info.st_mtim), nanoseconds(info.st_ctim), static_cast<std::uint64_t>(info.st_size),
-          static_cast<std::uint64_t>(info.st_ino)
+          static_cast<std::uint64_t>(info.st_ino), static_cast<std::uint64_t>(info.st_dev)
       };
     }
 
