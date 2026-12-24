@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="32">
+  <interface name="dsk_surface_manager_v1" version="33">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -44,7 +44,7 @@
     </enum>
   </interface>
 
-  <interface name="dsk_surface_v1" version="32">
+  <interface name="dsk_surface_v1" version="33">
     <description summary="shape, elevation and animations of one surface">
       Except for watch_frame and request_attention, requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
@@ -491,12 +491,38 @@
         compositor turns the glass to the matching tone from the same moment.
         animate is 0 when the glass is not on screen yet or took a new role:
         the client shows the ink at once; else it fades with the spring_adapt
-        curve.
+        curve. Menu, panel and notice glass gets one ink for the whole surface
+        as it opens, from what lies behind it then, and keeps it; until the
+        event the client shows white. A popup of such a surface takes its ink.
       </description>
       <arg name="shape" type="object" interface="dsk_shape_v1" allow-null="true"/>
       <arg name="ink" type="uint" enum="glass_ink"/>
       <arg name="animate" type="uint"/>
     </event>
+    <request name="announce_glass" since="33">
+      <description summary="the glass this surface is about to show">
+        Sent before the first commit, with the role and the surface-local box
+        of the glass the client will declare once it has drawn its content.
+        For a menu, panel or notice the compositor looks at the last frame at
+        that place, for the ink and for how dark the glass gets over a bright
+        place. It answers with the ink event for the
+        surface's own glass (shape is null), most often before the client has
+        drawn. It draws nothing for the request and never waits for it. The
+        announcement ends when the client declares such glass or the surface
+        unmaps; on a mapped surface it is ignored. Without it the look starts
+        with the first commit that declares the glass.
+
+        A surface that goes on showing the glass of another one, such as the
+        picture of a closing menu, names that one in goes_on_from: its glass
+        looks the same, and nothing is chosen.
+      </description>
+      <arg name="role" type="uint" enum="glass_role"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+      <arg name="goes_on_from" type="object" interface="dsk_surface_v1" allow-null="true"/>
+    </request>
   </interface>
 
   <interface name="dsk_shape_v1" version="12">

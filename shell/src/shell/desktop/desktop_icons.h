@@ -45,10 +45,10 @@ namespace sdbus {
 }
 
 // Desktop icons (DL3, .agent/DESIGN.md "Desktop icons", mockup .agent/mockups/desktop-icons.html): ~/Desktop on the
-// wallpaper of the first output, on a bottom-layer surface over the usable area. Icons sit on a 96 x 104 grid 16 from
-// the edge, in columns from the layout's corner, folders first. Click selects (Ctrl toggles, Shift extends), a drag on
-// empty space selects by rubber band, double-click or Enter opens, Delete moves to Trash, right-click opens the
-// desktop or item menu.
+// wallpaper of the first output, on a bottom-layer surface over the usable area. Icons sit on a grid 16 from the edge,
+// cells 96 wide and high enough for two lines of name, in columns from the layout's corner, folders first. Click
+// selects (Ctrl toggles, Shift extends), a drag on empty space selects by rubber band, double-click or Enter opens,
+// Delete moves to Trash, right-click opens the desktop or item menu.
 class DesktopIcons {
 public:
   DesktopIcons();
@@ -97,8 +97,6 @@ private:
     float y = 0.0F;
     InputArea* area = nullptr;
     Box* plate = nullptr;
-    // Bottom of the drawn name (and stack count) in cell coordinates; it can pass the cell's input area.
-    float drawnBottom = 0.0F;
   };
   void open();
   void close();
@@ -213,9 +211,10 @@ private:
   int m_icon = 64;
   int m_margin = 16;
   int m_cellW = 96;
-  int m_cellH = 104;
+  int m_cellH = 112;
   int m_plate = 72;
   int m_nameW = 92;
+  int m_nameH = 34; // two lines
   int m_nameGap = 4; // above the name and at its sides
   // Where each icon is drawn now, by file name: a rebuild starts from here, so a slot change glides (rulebook P13).
   std::map<std::string, std::pair<float, float>> m_shownAt;

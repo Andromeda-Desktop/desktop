@@ -100,6 +100,20 @@ int main() {
     TEST_CHECK(alpha(y) <= alpha(y - 1));
   }
   TEST_CHECK(alpha(26) > 40 && alpha(26) < 215);
+
+  // Sideways, from the edges of the clip: here they lie 2 px outside the node.
+  Node* sideways = fadedRoot.children().front().get();
+  sideways->setPosition(2.0F, 0.0F);
+  sideways->setSize(kSize - 4, 32);
+  sideways->setClipOutset(2.0F, 2.0F, 0.0F);
+  sideways->setEdgeFade(4.0F, 4.0F, true);
+  sideways->children().front()->setPosition(-2.0F, 0.0F);
+  TEST_CHECK(context.renderScene(faded, &fadedRoot));
+  TEST_CHECK(context.readPixels(faded, fadedPixels));
+  const auto across = [&fadedPixels](std::uint32_t x) { return int{fadedPixels[(16 * kSize + x) * 4 + 3]}; };
+  TEST_CHECK(across(0) < 40 && across(kSize - 1) < 40);
+  TEST_CHECK(across(2) > 40 && across(2) < 215);
+  TEST_CHECK(across(5) == 255 && across(kSize - 6) == 255 && alpha(0) == 255 && alpha(31) == 255);
   faded.destroy();
 
   // A transition frozen halfway and used as the source of the next one shows the same pixels, whatever the fill mode.

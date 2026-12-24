@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 // What the two pills beside the center clock say (rulebook 08): the one before it is what the user left, the one after
@@ -56,11 +57,12 @@ namespace center_pick {
   inline constexpr std::chrono::minutes kEventTail{10};
   inline constexpr std::size_t kRainHours = 2;
 
-  enum class AheadFace : std::uint8_t { None, Running, Event, Rain, FreeTill, WeatherTill, Dry, Focus };
+  enum class AheadFace : std::uint8_t { None, Running, Event, Rain, Busy, FreeTill, WeatherTill, Dry, Focus };
 
   struct Ahead {
     AheadFace face = AheadFace::None;
-    const CalendarEvent* event = nullptr; // Event, FreeTill
+    const CalendarEvent* event = nullptr; // Event, Busy (the one that began last), FreeTill
+    Clock::time_point till{};             // Busy
     std::size_t hour = 0;                 // Rain, WeatherTill: the forecast hour of the change
   };
 
@@ -95,6 +97,34 @@ namespace center_pick {
     return pick;
   }
 
+  // An event as long as a day is a trip or a holiday kept as a timed one: nobody sits in it.
+  [[nodiscard]] inline bool meeting(const CalendarEvent& event) {
+    return !event.allDay && !event.declined && event.end - event.start < std::chrono::hours(24);
+  }
+
+  // The meeting going on now and when the user is free of it: one that begins before the last ends keeps them.
+  [[nodiscard]] inline std::optional<Ahead> busy(const std::vector<CalendarEvent>& events, Clock::time_point now) {
+    Ahead pick{.face = AheadFace::Busy, .till = now};
+    for (const CalendarEvent& event : events) {
+      if (meeting(event) && event.start <= now && event.end > now
+          && (pick.event == nullptr || event.start > pick.event->start)) {
+        pick.event = &event;
+      }
+    }
+    if (pick.event == nullptr) {
+      return std::nullopt;
+    }
+    for (bool longer = true; std::exchange(longer, false);) {
+      for (const CalendarEvent& event : events) {
+        if (meeting(event) && event.start <= pick.till && event.end > pick.till) {
+          pick.till = event.end;
+          longer = true;
+        }
+      }
+    }
+    return pick;
+  }
+
   // `running`: something the user started runs. `events`: none when no calendar is connected. `forecast` starts at the
   // current hour and is empty when no weather is known; `weatherNow` is its current code.
   [[nodiscard]] inline Ahead pickAhead(
@@ -110,6 +140,9 @@ namespace center_pick {
     const auto change = forecast.empty() ? std::nullopt : live_rest::nextChange(weatherNow, forecast);
     if (change.has_value() && *change <= kRainHours && live_rest::wet(forecast[*change].weatherCode)) {
       return {.face = AheadFace::Rain, .hour = *change};
+    }
+    if (const auto meeting = busy(events, now); meeting.has_value()) {
+      return *meeting;
     }
     if (const CalendarEvent* event = laterToday(events, now, dayEnd); event != nullptr) {
       return {.face = AheadFace::FreeTill, .event = event};
