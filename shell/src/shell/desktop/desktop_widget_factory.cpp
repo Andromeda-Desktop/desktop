@@ -11,6 +11,8 @@
 #include "shell/desktop/widgets/desktop_fancy_audio_visualizer_widget.h"
 #include "shell/desktop/widgets/desktop_label_widget.h"
 #include "shell/desktop/widgets/desktop_login_box_widget.h"
+#include "shell/desktop/cards/music_card.h"
+#include "shell/desktop/cards/weather_card.h"
 #include "shell/desktop/widgets/desktop_media_player_widget.h"
 #include "shell/desktop/widgets/desktop_sticker_widget.h"
 #include "shell/desktop/widgets/desktop_sysmon_widget.h"
@@ -184,8 +186,30 @@ namespace {
 
 DesktopWidgetFactory::DesktopWidgetFactory(DesktopWidgetRuntimeServices services)
     : m_calendar(services.calendar), m_platform(services.platform), m_pipewire(services.pipewire), m_pipewireSpectrum(services.pipewireSpectrum),
-      m_weather(services.weather), m_mpris(services.mpris), m_httpClient(services.httpClient),
-      m_sysmon(services.sysmon), m_scriptDeps(services.scriptDeps) {}
+      m_weather(services.weather), m_location(services.location), m_mpris(services.mpris),
+      m_httpClient(services.httpClient), m_sysmon(services.sysmon), m_scriptDeps(services.scriptDeps) {}
+
+std::unique_ptr<DesktopWidget> DesktopWidgetFactory::createCard(
+    const std::string& type, const std::unordered_map<std::string, WidgetSettingValue>& settings, float contentScale,
+    desktop_widgets::WidgetSize size
+) const {
+  // Weather and music have no mini design: one draws its small card into a mini box.
+  const auto drawn = size == desktop_widgets::WidgetSize::Mini ? desktop_widgets::WidgetSize::Small : size;
+  std::unique_ptr<DesktopWidget> widget;
+  if (type == "weather" && m_weather != nullptr) {
+    widget = std::make_unique<desktop_cards::WeatherCard>(drawn, *m_weather, m_location, m_scriptDeps.configService);
+  } else if (type == "media_player" && m_mpris != nullptr) {
+    widget = std::make_unique<desktop_cards::MusicCard>(
+        drawn,
+        desktop_cards::MusicCard::Services{.mpris = *m_mpris, .platform = m_platform, .http = m_httpClient},
+        getBoolSetting(settings, "hide_when_no_media", false)
+    );
+  }
+  if (widget != nullptr) {
+    widget->setContentScale(contentScale);
+  }
+  return widget;
+}
 
 std::unique_ptr<DesktopWidget> DesktopWidgetFactory::create(
     const std::string& type, const std::unordered_map<std::string, WidgetSettingValue>& settings, float contentScale

@@ -52,6 +52,7 @@
 #include "security/storage_key_provider.h"
 #include "shell/bar/bar.h"
 #include "shell/desktop/desktop_icons.h"
+#include "shell/desktop/desktop_widget_services.h"
 #include "shell/desktop/desktop_widgets_controller.h"
 #include "shell/dock/dock.h"
 #include "shell/hot_corners/hot_corners.h"
@@ -544,6 +545,8 @@ private:
   Bar m_bar;
   Dock m_dock;
   shelf::ShelfPanel* m_shelf = nullptr; // owned by m_panelManager
+  // Before the controller: its host sets this and clears it as it goes.
+  DesktopWidgetKeys m_desktopWidgetKeys;
   DesktopWidgetsController m_desktopWidgetsController;
   DesktopIcons m_desktopIcons;
   LockScreen m_lockScreen;

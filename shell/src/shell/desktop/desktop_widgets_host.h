@@ -19,6 +19,7 @@
 class ConfigService;
 class RenderContext;
 class WaylandConnection;
+struct KeyboardEvent;
 struct PointerEvent;
 struct WaylandOutput;
 struct wl_output;
@@ -58,6 +59,7 @@ private:
     Signal<>::ScopedConnection glassConn;
     Node* transformNode = nullptr;
     std::unique_ptr<DesktopWidget> widget;
+    bool card = false;
     float intrinsicWidth = 0.0F;
     float intrinsicHeight = 0.0F;
   };
@@ -76,6 +78,9 @@ private:
   void createInstance(const desktop_widgets::PlacedWidget& placed, const WaylandOutput& output);
   void buildScene(DesktopWidgetInstance& instance);
   void prepareFrame(DesktopWidgetInstance& instance, bool needsUpdate, bool needsLayout);
+  // A key on the surface with the keyboard; false when it is not one of this host's.
+  bool onKeyboardEvent(wl_surface* surface, const KeyboardEvent& event);
+  static void redrawAfterInput(DesktopWidgetInstance& instance);
   [[nodiscard]] DesktopWidgetInstance* findInstance(const std::string& id);
   // Coverage of the wallpaper as drawn on the output with this key; empty (full resolution) if the output is unknown.
   [[nodiscard]] TextureCoverage wallpaperMaskCoverage(const std::string& outputName) const;
@@ -91,6 +96,7 @@ private:
   RenderContext* m_renderContext = nullptr;
   SharedTextureCache* m_textureCache = nullptr;
   std::unique_ptr<DesktopWidgetFactory> m_factory;
+  DesktopWidgetKeys* m_keys = nullptr;
   std::vector<desktop_widgets::PlacedWidget> m_widgets;
   bool m_visible = false;
   std::vector<std::unique_ptr<DesktopWidgetInstance>> m_instances;

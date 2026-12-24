@@ -1356,6 +1356,48 @@
     }
   },
   "desktop-widgets": {
+    "cards": {
+      "music": {
+        "last": "Last: {title}",
+        "next": "Next track",
+        "next-track": "Next",
+        "none-line": "Play something to see it here",
+        "none-title": "No music",
+        "open-player": "Open Player",
+        "pause": "Pause",
+        "play": "Play",
+        "play-again": "Play again",
+        "previous": "Previous track",
+        "quiet": "Quiet now"
+      },
+      "weather": {
+        "choose-place": "Choose Place",
+        "dry-all-week": "Dry all week",
+        "dry-until": "Dry until {day}",
+        "from": "From {time}",
+        "high-low": "High {high}, low {low}",
+        "loading-line": "Getting the forecast",
+        "loading-title": "Loading weather",
+        "no-place-line": "Pick a city, or use your location",
+        "no-place-title": "Weather needs a place",
+        "off-line": "Turn it on in Settings",
+        "off-title": "Weather is off",
+        "offline": "Offline",
+        "open": "Open Weather",
+        "open-settings": "Open Settings",
+        "partly-sunny": "Partly sunny",
+        "rain-all-week": "Rain all week",
+        "rain-from": "Rain from {time}",
+        "rain-tomorrow": "Rain tomorrow",
+        "rain-until": "Rain until {time}",
+        "snow-all-week": "Snow all week",
+        "snow-from": "Snow from {time}",
+        "snow-tomorrow": "Snow tomorrow",
+        "snow-until": "Snow until {time}",
+        "tomorrow": "tomorrow",
+        "unavailable-title": "Weather unavailable"
+      }
+    },
     "editor": {
       "actions": {
         "add": "Add",
@@ -7355,6 +7397,8 @@
         "mainly-clear": "Mainly clear",
         "overcast": "Overcast",
         "partly-cloudy": "Partly cloudy",
+        "freezing-rain": "Freezing rain",
+        "rain": "Rain",
         "rain-showers": "Rain showers",
         "snow": "Snow",
         "snow-showers": "Snow showers",
@@ -7366,8 +7410,10 @@
         "cloudy": "Cloudy",
         "drizzle": "Drizzle",
         "fog": "Fog",
+        "freezing-rain": "Freezing rain",
         "mostly-clear": "Mostly clear",
         "overcast": "Overcast",
+        "rain": "Rain",
         "showers": "Showers",
         "snow": "Snow",
         "snow-showers": "Snow showers",

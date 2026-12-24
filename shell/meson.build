@@ -569,6 +569,12 @@ _noctalia_source_paths = [
   'src/shell/dock/pinned_apps.cpp',
   'src/shell/desktop/desktop_widget.cpp',
   'src/shell/desktop/desktop_widget_factory.cpp',
+  'src/shell/desktop/cards/card_paint.cpp',
+  'src/shell/desktop/cards/music_card.cpp',
+  'src/shell/desktop/cards/music_card_model.cpp',
+  'src/shell/desktop/cards/weather_card.cpp',
+  'src/shell/desktop/cards/weather_card_model.cpp',
+  'src/shell/desktop/cards/widget_card.cpp',
   'src/shell/desktop/desktop_widget_settings_registry.cpp',
   'src/shell/desktop/desktop_widgets_controller.cpp',
   'src/shell/desktop/editor/desktop_widgets_editor.cpp',
@@ -1371,6 +1377,8 @@ if build_tests
     'desktop_widget_output',
     'widget_grid',
     'widget_layout',
+    'weather_card_model',
+    'music_card_model',
     'wallpaper_depth',
     'depth_front',
     'notes_model',
@@ -1757,6 +1765,14 @@ if build_tests
     )
     test('native_media_present', dbus_run_session,
       args: ['--', native_media_present_exe.full_path()], depends: native_media_present_exe,
+    )
+    mpris_next_track_exe = executable('mpris_next_track_test',
+      sources: files('tests/mpris_next_track_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('mpris_next_track', dbus_run_session,
+      args: ['--', mpris_next_track_exe.full_path()], depends: mpris_next_track_exe,
     )
     test('secret_collection_probe_integration',
       dbus_run_session,

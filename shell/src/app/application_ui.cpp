@@ -211,6 +211,7 @@ bool Application::routeKeyToFocusOwner(const KeyboardEvent& event) {
     m_liveActivity.onKeyboardEvent(event);
   } else if (m_desktopIcons.ownsSurface(focus)) {
     m_desktopIcons.onKeyboardEvent(event);
+  } else if (m_desktopWidgetKeys && m_desktopWidgetKeys(focus, event)) {
   } else if (m_settingsWindow.ownsKeyboardSurface(focus)) {
     m_settingsWindow.onKeyboardEvent(event);
   } else if (m_activityWindow.ownsKeyboardSurface(focus)) {
@@ -1620,6 +1621,7 @@ void Application::initWidgetControllersAndCallbacks() {
       .pipewire = pipewire(),
       .pipewireSpectrum = m_pipewireSpectrum.get(),
       .weather = &m_weatherService,
+      .location = &m_locationService,
       .mpris = mpris(),
       .httpClient = &m_httpClient,
       .sysmon = m_systemMonitor.get(),
@@ -1638,6 +1640,7 @@ void Application::initWidgetControllersAndCallbacks() {
       .renderContext = &m_renderContext,
       .runtime = desktopWidgetRuntime,
       .textureCache = &m_sharedTextureCache,
+      .keys = &m_desktopWidgetKeys,
   };
   m_lockscreenWidgetsController.initialize({
       .widgets = lockscreenWidgetServices,

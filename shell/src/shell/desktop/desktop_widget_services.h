@@ -2,6 +2,7 @@
 
 #include "config/widget_setting_value.h"
 
+#include <functional>
 #include <string>
 #include <unordered_map>
 
@@ -11,6 +12,7 @@ class CompositorPlatform;
 class ConfigService;
 class FileWatcher;
 class HttpClient;
+class LocationService;
 class MprisService;
 class PipeWireService;
 class PipeWireSpectrum;
@@ -19,6 +21,12 @@ class SharedTextureCache;
 class SystemMonitorService;
 class WaylandConnection;
 class WeatherService;
+struct KeyboardEvent;
+struct wl_surface;
+
+// Takes a key for one of the desktop widget surfaces; false when the surface is none of them. The host that owns the
+// surfaces sets it.
+using DesktopWidgetKeys = std::function<bool(wl_surface*, const KeyboardEvent&)>;
 
 namespace scripting {
   class ScriptApiContext;
@@ -42,6 +50,7 @@ struct DesktopWidgetRuntimeServices {
   PipeWireService* pipewire = nullptr;
   PipeWireSpectrum* pipewireSpectrum = nullptr;
   const WeatherService* weather = nullptr;
+  const LocationService* location = nullptr;
   MprisService* mpris = nullptr;
   HttpClient* httpClient = nullptr;
   SystemMonitorService* sysmon = nullptr;
@@ -54,4 +63,5 @@ struct DesktopWidgetServices {
   RenderContext* renderContext = nullptr;
   DesktopWidgetRuntimeServices runtime;
   SharedTextureCache* textureCache = nullptr;
+  DesktopWidgetKeys* keys = nullptr;
 };

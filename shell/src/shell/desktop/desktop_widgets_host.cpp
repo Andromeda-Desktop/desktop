@@ -61,7 +61,11 @@ namespace {
 
 } // namespace
 
-DesktopWidgetsHost::~DesktopWidgetsHost() = default;
+DesktopWidgetsHost::~DesktopWidgetsHost() {
+  if (m_keys != nullptr) {
+    *m_keys = {};
+  }
+}
 
 void DesktopWidgetsHost::initialize(const DesktopWidgetServices& services) {
   m_wayland = &services.wayland;
@@ -69,6 +73,34 @@ void DesktopWidgetsHost::initialize(const DesktopWidgetServices& services) {
   m_renderContext = services.renderContext;
   m_textureCache = services.textureCache;
   m_factory = std::make_unique<DesktopWidgetFactory>(services.runtime);
+  m_keys = services.keys;
+  if (m_keys != nullptr) {
+    *m_keys = [this](wl_surface* surface, const KeyboardEvent& event) { return onKeyboardEvent(surface, event); };
+  }
+}
+
+bool DesktopWidgetsHost::onKeyboardEvent(wl_surface* surface, const KeyboardEvent& event) {
+  const auto it = std::ranges::find_if(m_instances, [surface](const auto& instance) {
+    return instance->surface != nullptr && instance->surface->wlSurface() == surface;
+  });
+  if (it == m_instances.end()) {
+    return false;
+  }
+  DesktopWidgetInstance& instance = **it;
+  instance.inputDispatcher.keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
+  redrawAfterInput(instance);
+  return true;
+}
+
+void DesktopWidgetsHost::redrawAfterInput(DesktopWidgetInstance& instance) {
+  if (instance.sceneRoot == nullptr) {
+    return;
+  }
+  if (instance.sceneRoot->layoutDirty()) {
+    instance.surface->requestLayout();
+  } else if (instance.sceneRoot->paintDirty()) {
+    instance.surface->requestRedraw();
+  }
 }
 
 void DesktopWidgetsHost::setWallpaperMasks(const OutputWallpaperMaskMap& masks) {
@@ -229,7 +261,12 @@ void DesktopWidgetsHost::onSecondTick() {
     if (instance->widget->wantsSecondTicks()) {
       instance->surface->requestUpdateOnly();
     } else if (minuteBoundary) {
-      instance->surface->requestUpdate();
+      // A card times its own changes; the tick only catches it up after a sleep, and draws nothing if none is due.
+      if (instance->card) {
+        instance->surface->requestUpdateOnly();
+      } else {
+        instance->surface->requestUpdate();
+      }
     }
   }
 }
@@ -310,7 +347,8 @@ void DesktopWidgetsHost::syncInstances() {
 
     const bool widgetDefinitionChanged = existing->placed.widget.type != placed.widget.type
         || existing->placed.widget.settings != placed.widget.settings
-        || existing->placed.screen != placed.screen;
+        || existing->placed.screen != placed.screen
+        || existing->placed.size != placed.size;
 
     if (widgetDefinitionChanged) {
       std::erase_if(m_instances, [&id](const auto& instance) { return instance->placed.widget.id == id; });
@@ -333,14 +371,23 @@ void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& pla
   }
 
   const float baseUiScale = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
-  auto widget =
-      m_factory->create(placed.widget.type, placed.widget.settings, desktop_widgets::widgetContentScale(baseUiScale));
+  const float contentScale = desktop_widgets::widgetContentScale(baseUiScale);
+  auto widget = m_factory->createCard(placed.widget.type, placed.widget.settings, contentScale, placed.size);
+  const bool card = widget != nullptr;
+  if (!card) {
+    widget = m_factory->create(placed.widget.type, placed.widget.settings, contentScale);
+  }
   if (widget == nullptr) {
     return;
   }
 
   widget->create();
-  widget->setFitLimit(placed.box.width, placed.box.height);
+  // A card draws at its grid box; every other widget is scaled down into it.
+  if (card) {
+    widget->setBox(placed.box.width, placed.box.height);
+  } else {
+    widget->setFitLimit(placed.box.width, placed.box.height);
+  }
   ScaledRenderer measureRenderer(*m_renderContext, output.configuredScale());
   widget->update(measureRenderer);
   widget->layout(measureRenderer);
@@ -359,7 +406,8 @@ void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& pla
       .exclusiveZone = -1,
       .marginTop = geometry.marginTop,
       .marginLeft = geometry.marginLeft,
-      .keyboard = LayerShellKeyboard::None,
+      // A card's buttons take the keyboard.
+      .keyboard = card ? LayerShellKeyboard::OnDemand : LayerShellKeyboard::None,
       .defaultWidth = geometry.surfaceWidth,
       .defaultHeight = geometry.surfaceHeight,
   };
@@ -367,6 +415,7 @@ void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& pla
   auto instance = std::make_unique<DesktopWidgetInstance>();
   instance->placed = placed;
   instance->output = output.output;
+  instance->card = card;
   instance->widget = std::move(widget);
   instance->intrinsicWidth = intrinsicWidth;
   instance->intrinsicHeight = intrinsicHeight;
@@ -398,8 +447,10 @@ void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& pla
     }
   });
 
-  instance->surface->setPresenceChangedCallback([rawInstance](SurfacePresence presence) {
+  instance->surface->setPresenceChangedCallback([this, rawInstance](SurfacePresence presence) {
     if (rawInstance->widget != nullptr) {
+      // A widget frees its textures when it is not shown.
+      m_renderContext->makeCurrent(rawInstance->surface->renderTarget());
       rawInstance->widget->setShown(presence == SurfacePresence::Shown);
     }
   });
@@ -521,7 +572,11 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
 
   const float baseUiScale = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
   instance.widget->setContentScale(desktop_widgets::widgetContentScale(baseUiScale));
-  instance.widget->setFitLimit(instance.placed.box.width, instance.placed.box.height);
+  if (instance.card) {
+    instance.widget->setBox(instance.placed.box.width, instance.placed.box.height);
+  } else {
+    instance.widget->setFitLimit(instance.placed.box.width, instance.placed.box.height);
+  }
 
   if (needsUpdate) {
     instance.widget->update(renderer);
@@ -630,13 +685,6 @@ bool DesktopWidgetsHost::onPointerEvent(const PointerEvent& event) {
     break;
   }
 
-  if (target->sceneRoot != nullptr && (target->sceneRoot->layoutDirty() || target->sceneRoot->paintDirty())) {
-    if (target->sceneRoot->layoutDirty()) {
-      target->surface->requestLayout();
-    } else {
-      target->surface->requestRedraw();
-    }
-  }
-
+  redrawAfterInput(*target);
   return true;
 }
