@@ -1,6 +1,7 @@
 //! The one line of installs and removals: what waits, what runs, how the last ones ended.
 
 use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 /// Finished jobs a window can still show.
 const KEEP: usize = 20;
@@ -65,6 +66,8 @@ pub struct Job {
     /// What Flatpak installs: "app/<id>/<arch>/<branch>". Empty for every other job.
     pub reference: String,
     pub state: State,
+    /// It waits until then even when nothing else runs, so that it can be taken back.
+    pub after: Option<Instant>,
     pub done: u64,
     /// Bytes to download; 0 until it is known, and for a removal.
     pub total: u64,
@@ -121,18 +124,36 @@ impl Queue {
             app: app.to_owned(),
             reference: reference.to_owned(),
             state: State::Waiting,
+            after: None,
             done: 0,
             total: 0,
         });
         self.last
     }
 
-    /// The first waiting job, now running; `None` while another one runs.
+    /// Lets a job that waits start no sooner than in `wait`. Once it is due it stays so.
+    pub fn hold(&mut self, number: u32, wait: Duration) {
+        if let Some(job) = self.jobs.iter_mut().find(|j| j.number == number && j.state == State::Waiting) {
+            job.after = Some(Instant::now() + wait);
+        }
+    }
+
+    /// When the next held job is due, if nothing else can start before.
+    pub fn due(&self) -> Option<Instant> {
+        if self.jobs.iter().any(|j| j.state == State::Running) {
+            return None;
+        }
+        self.jobs.iter().filter(|j| j.state == State::Waiting).filter_map(|j| j.after).min()
+    }
+
+    /// The first waiting job that is due, now running; `None` while another one runs.
     pub fn start(&mut self) -> Option<Job> {
         if self.jobs.iter().any(|j| j.state == State::Running) {
             return None;
         }
-        let job = self.jobs.iter_mut().find(|j| j.state == State::Waiting)?;
+        let now = Instant::now();
+        let ready = |j: &Job| j.state == State::Waiting && j.after.is_none_or(|after| after <= now);
+        let job = self.jobs.iter_mut().find(|j| ready(j))?;
         job.state = State::Running;
         Some(job.clone())
     }
@@ -220,6 +241,23 @@ mod tests {
         assert_eq!(states(&queue), [(running, "running"), (first, "cancelled"), (remove, "waiting")]);
         let after = queue.add(Kind::Remove { data: false }, "org.a.A", "");
         assert_ne!(after, running, "a running install ends first, then the removal runs");
+    }
+
+    #[test]
+    fn a_held_job_can_be_taken_back_and_never_blocks_the_line() {
+        let mut queue = Queue::default();
+        let gone = queue.add(Kind::Remove { data: false }, "org.a.A", "");
+        queue.hold(gone, Duration::from_secs(60));
+        assert!(queue.start().is_none() && queue.due().is_some());
+        let install = queue.add(Kind::Install, "org.b.B", "r");
+        assert_eq!(queue.start().map(|j| j.number), Some(install), "the next one goes first");
+        assert!(queue.due().is_none(), "nothing can start now");
+        queue.end(install, State::Done);
+        assert_eq!(queue.cancel(gone), Cancel::Dropped);
+        assert!(queue.due().is_none() && !queue.busy());
+        let soon = queue.add(Kind::Remove { data: false }, "org.a.A", "");
+        queue.hold(soon, Duration::ZERO);
+        assert_eq!(queue.start().map(|j| j.number), Some(soon));
     }
 
     #[test]

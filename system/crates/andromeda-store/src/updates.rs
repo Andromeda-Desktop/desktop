@@ -103,6 +103,9 @@ impl Notes {
                 self.notes.set_string(id, "before-version", &self.get(id, "version"));
                 self.notes.set_int64(id, "at", now);
             }
+            if last.is_empty() {
+                self.notes.set_int64(id, "since", now);
+            }
             self.notes.set_string(id, "commit", commit);
             self.notes.set_string(id, "version", version);
         }
@@ -434,6 +437,55 @@ pub fn keep(id: &str, notes: &Path, keep: bool) -> Result<()> {
     let notes = Notes::open(notes);
     notes.keep(id, &offered);
     notes.save()
+}
+
+/// An app as its owner sees it.
+#[derive(Debug)]
+pub struct Yours {
+    pub id: String,
+    /// What the app calls itself, for one that the catalogue does not know.
+    pub name: String,
+    pub version: String,
+    /// Installed for this user; else for everyone on the computer.
+    pub mine: bool,
+    pub bytes: u64,
+    /// What it may touch now, without what the person took from it.
+    pub permissions: Vec<String>,
+    /// When the store first saw it here.
+    pub since: i64,
+}
+
+/// Every app here, by name.
+pub fn yours(notes: &Path, now: i64) -> Result<Vec<Yours>> {
+    let installations = installations()?;
+    let apps = apps(&installations)?;
+    let notes = Notes::open(notes);
+    notes.look(&state(&apps), now);
+    notes.save()?;
+    let overrides = flatpak::overrides()?;
+    let row = |(at, app): &(usize, InstalledRef)| -> Result<Yours> {
+        let id = name_of(app);
+        let refused = access::refused(&overrides, &id).unwrap_or_default();
+        let mut permissions = words(&app.load_metadata(Cancellable::NONE)?)?;
+        for more in access::granted(&overrides, &id) {
+            if !permissions.contains(&more) {
+                permissions.push(more);
+            }
+        }
+        permissions.retain(|w| !refused.iter().any(|r| r == w.strip_suffix(":ro").unwrap_or(w)));
+        Ok(Yours {
+            name: app.appdata_name().map_or_else(|| id.clone(), Into::into),
+            version: app.appdata_version().unwrap_or_default().into(),
+            mine: installations[*at].is_user(),
+            bytes: app.installed_size(),
+            permissions,
+            since: notes.notes.int64(&id, "since").unwrap_or(now),
+            id,
+        })
+    };
+    let mut rows = apps.iter().map(row).collect::<Result<Vec<Yours>>>()?;
+    rows.sort_by_cached_key(|app| app.name.to_lowercase());
+    Ok(rows)
 }
 
 /// The apps that got another version in the last 30 days, the latest first.
