@@ -25,7 +25,7 @@ export ANDROMEDA_LOG_LEVEL=debug
 with_noctalia '
   WAIT_S=5
   called() { grep -qx "$1" "$STUB/calls" 2> /dev/null; }
-  jobs() { gdbus call --session -d org.andromeda.Store1 -o /org/andromeda/Store1 -m org.freedesktop.DBus.Properties.Get org.andromeda.Store1 Jobs; }
+  store_jobs() { gdbus call --session -d org.andromeda.Store1 -o /org/andromeda/Store1 -m org.freedesktop.DBus.Properties.Get org.andromeda.Store1 Jobs; }
   sheet() { "$ANDROMEDA" layers --json | jq -e "[.. | objects | select(.namespace? == \"andromeda-panel\" and .mapped == true)] | length > 0" > /dev/null; }
 
   runs() { [[ $(gdbus call --session -d org.freedesktop.DBus -o /org/freedesktop/DBus -m org.freedesktop.DBus.NameHasOwner org.andromeda.Store1) == *true* ]]; }
@@ -40,7 +40,7 @@ with_noctalia '
   sleep 1; settle_shell; grim "$OUT/found.png" # the size comes a moment after the row
   wtype -k Return
   wait_for "Enter on Krita did not install it" called "Install org.kde.krita"
-  wait_for "the install did not get to 62%" eval "[[ \$(jobs) == *88040000* ]]"
+  wait_for "the install did not get to 62%" eval "[[ \$(store_jobs) == *88040000* ]]"
   settle_shell; grim "$OUT/installing.png"
   sheet || { echo "the launcher closed on an install" >&2; exit 1; }
   # Enter lists what can be done about it, and Cancel is all there is.
