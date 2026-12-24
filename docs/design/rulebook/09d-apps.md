@@ -28,7 +28,7 @@ for a new app and for an existing app from its own approved redesign on.
 | sidebar (places) | w 240; search capsule h 32 at inset 12; places with counts, group header, the user's groups with a 12 dot; rare places (Recently Deleted) alone at the bottom |
 | sidebar selection | accent tint of §9.7; name label_1 600, symbol accent_text; never accent text on the tint (3.2:1 in light) |
 | list (items) | w 280; plane one step from the page (`sidebar` solid, light #f7f7f9); title-2 at 20 / 16; the one "New" button is a 32 accent circle at the top end |
-| list row | h 68, r 12, inset 8, g 4, p 12; title headline, one line of the content footnote label_2, time footnote label_2 tabular at the end; a picture shows as a 44 thumb r 8 at the end; selected = accent tint |
+| list row | h 68, r 12, inset 8, g 4, p 12; title headline, one line of the content footnote label_2, time footnote label_2 tabular at the end; a picture shows as a 44 thumb r 8 at the end; selected = accent at 14 % (18 % dark), lighter than the sidebar's |
 | page | the rest; top line 56 high: place and state footnote label_2 at the start, actions, then window buttons at the end |
 | page column | text starts 56 from the page's edge (28 for marks in the margin), at most 640 wide, left-aligned |
 | inspector | w 216 at the page's end, 32 from the edge, no separator: a live preview r 16, then its few options; hides below a page width of 720 |
@@ -58,7 +58,7 @@ top start, close at the end, title-1, then reading text.
 
 | Case | Rule |
 |---|---|
-| narrow | below 960 the inspector goes, below 800 the sidebar floats (F9), below 560 list and page become one column with Back |
+| narrow | below 960 the inspector goes, below 800 the sidebar floats (F9 or the sidebar button that then leads the list's header; no icon rail) and search moves over the list, below 560 list and page become one column with Back |
 | rest | no visible save button and no saved message: content saves itself; the page line says "Edited 10:02" |
 | keyboard | Up and Down in the list, Enter to the page, Escape back to the list, Ctrl+N new, Ctrl+F search |
 | empty app | §9.13: one sentence and one button on the page; the list shows nothing |
