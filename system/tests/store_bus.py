@@ -80,10 +80,12 @@ def run(*args, env):
 class Opinions(http.server.BaseHTTPRequestHandler):
     """Flathub's download counts and the ratings service, as both answer. Nothing here reaches the real ones."""
     asked, reviews, dead, refuses, slow_to_show = [], [], False, False, False
+    # Bytes that every GET gets in place of its answer.
+    odd = None
     KEY = "key-of-"
 
     def answer(self, value, code=200):
-        body = json.dumps(value).encode()
+        body = value if isinstance(value, bytes) else json.dumps(value).encode()
         self.send_response(code)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -95,6 +97,8 @@ class Opinions(http.server.BaseHTTPRequestHandler):
         shown = [r for r in self.reviews if r["app_id"] == app and not self.slow_to_show]
         if self.dead:
             self.answer({}, 500)
+        elif self.odd is not None:
+            self.answer(self.odd)
         elif what == "/stats":
             self.answer({"id": app, "installs_total": 4018969, "installs_last_month": 54486, "installs_per_day": {}})
         elif what == "/odrs/ratings":
@@ -604,7 +608,7 @@ def main():
         check("each is asked for this one app only", [path for path, *_ in first]
               == ["/stats/org.test.Paint", "/odrs/ratings/org.test.Paint", "/odrs/app/org.test.Paint"])
         check("and hears nothing about the person", all(set(headers) <= {"host", "user-agent", "accept", "accept-encoding"}
-              and headers["user-agent"].startswith("AndromedaStore") for _, headers, _ in first))
+              and STORE.fullmatch(headers["user-agent"]) for _, headers, _ in first))
         daemon = restart()
         call("Downloads", "(s)", "org.test.Paint")
         call("Reviews", "(s)", "org.test.Paint")
@@ -654,6 +658,20 @@ def main():
             call("Reviews", "(s)", "org.test.Paint", error="Failed")
         check("a service that fails is left alone for a while", len(Opinions.asked) == count + 2)
         Opinions.dead = False
+        # The services change, or something in between answers for them.
+        for odd in (b"", b"<html>Just a moment...</html>", b"[]x", b"{}", b"null", b'{"error": "moved"}',
+                    b'{"installs_total": "4018969", "installs_last_month": "54486", "star1": "1", "total": 1}',
+                    b'{"installs_total": -1, "installs_last_month": -1, "star1": -1, "star2": 0, "star3": 0, "star4": 0, "star5": 0}'):
+            Opinions.odd = odd
+            daemon = restart()
+            call("Downloads", "(s)", "org.test.Paint", error="Failed")
+            call("Reviews", "(s)", "org.test.Paint", error="Failed")
+        check("a changed or broken answer is no count and no rating, and is not kept",
+              not list(cache.glob("org.test.Paint.*")))
+        Opinions.odd = None
+        daemon = restart()
+        check("the next good answer counts at once", call("Downloads", "(s)", "org.test.Paint") == (54486, 4018969)
+              and sum(call("Reviews", "(s)", "org.test.Paint")[0]) == 2)
         for app in ("Paint", "Photos"):
             ended(call("Remove", "(sb)", f"org.test.{app}", False), "done")
 

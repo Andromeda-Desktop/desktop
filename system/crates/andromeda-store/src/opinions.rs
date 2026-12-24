@@ -14,7 +14,7 @@ use libflatpak::glib::{KeyFile, KeyFileFlags};
 use serde_json::{Value, json};
 
 use crate::flatpak::Failure;
-use crate::{pictures, updates};
+use crate::{pictures, updates, web};
 
 const FRESH: Duration = Duration::from_secs(24 * 60 * 60);
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -25,6 +25,7 @@ const MAX_ANSWER: u64 = 8 * 1024 * 1024;
 const SHOWN: usize = 60;
 /// A review this unpopular helps nobody.
 const DISLIKED: i64 = -5;
+const STARS: [&str; 5] = ["star1", "star2", "star3", "star4", "star5"];
 
 pub const TITLE: std::ops::RangeInclusive<usize> = 3..=70;
 pub const TEXT: std::ops::RangeInclusive<usize> = 15..=3000;
@@ -51,11 +52,7 @@ impl Service {
 
 fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-    AGENT.get_or_init(|| {
-        // The services can tell who asks and whom to write to; it says nothing about the person.
-        let name = "AndromedaStore/1 (+https://github.com/Andromeda-Desktop/desktop)";
-        ureq::Agent::config_builder().timeout_global(Some(TIMEOUT)).max_redirects(0).user_agent(name).build().into()
-    })
+    AGENT.get_or_init(|| web::agent(TIMEOUT, 0))
 }
 
 fn body(answer: ureq::http::Response<ureq::Body>) -> Result<Value> {
@@ -90,7 +87,8 @@ pub fn folder() -> PathBuf {
     pictures::folder().join("opinions")
 }
 
-/// The answer kept in `folder` under `name`, or a new one from `ask`. The old ones go on the way.
+/// The answer kept in `folder` under `name`, or a new one from `ask`. The old ones go on the way. An answer that `ask`
+/// cannot read is not kept: the service may be itself again a minute later.
 fn kept(folder: &Path, name: &str, ask: impl FnOnce() -> Result<Value>) -> Result<Value> {
     let file = folder.join(name);
     let fresh = |file: &Path| {
@@ -113,15 +111,18 @@ fn kept(folder: &Path, name: &str, ask: impl FnOnce() -> Result<Value>) -> Resul
     Ok(value)
 }
 
+fn count(answer: &Value, key: &str) -> Result<u64> {
+    answer[key].as_u64().with_context(|| format!("the answer has no number for {key}"))
+}
+
 /// (downloads in the last month, downloads in all). Blocking.
 pub fn downloads(folder: &Path, id: &str) -> Result<(u64, u64)> {
     let value = kept(folder, &format!("{id}.downloads"), || {
         let all = get(Service::Flathub, id)?;
         // The counts by day and country are most of the answer, and nobody sees them.
-        Ok(json!({"month": all["installs_last_month"], "all": all["installs_total"]}))
+        Ok(json!({"month": count(&all, "installs_last_month")?, "all": count(&all, "installs_total")?}))
     })?;
-    let count = |key: &str| value[key].as_u64().with_context(|| format!("no {key} for {id}"));
-    Ok((count("month")?, count("all")?))
+    Ok((count(&value, "month")?, count(&value, "all")?))
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -141,13 +142,23 @@ pub struct Review {
 /// How many people gave 1, 2, 3, 4 and 5 stars, and what some of them wrote: the person's own first, then the ones in
 /// `languages`, then English, the newest first. Blocking.
 pub fn reviews(folder: &Path, own: &Path, id: &str, languages: &[String]) -> Result<([u64; 5], Vec<Review>)> {
-    let ratings = kept(folder, &format!("{id}.ratings"), || get(Service::Odrs, &format!("ratings/{id}")))?;
-    let stars = ["star1", "star2", "star3", "star4", "star5"].map(|star| ratings[star].as_u64().unwrap_or(0));
+    let ratings = kept(folder, &format!("{id}.ratings"), || {
+        let answer = get(Service::Odrs, &format!("ratings/{id}"))?;
+        // An app nobody rated gets an empty list. Anything else without the five numbers is not an answer.
+        if answer.as_array().is_none_or(|all| !all.is_empty()) {
+            STARS.iter().try_for_each(|star| count(&answer, star).map(drop))?;
+        }
+        Ok(answer)
+    })?;
+    let stars = STARS.map(|star| ratings[star].as_u64().unwrap_or(0));
     let mine = Own::open(own).get(id);
     if stars.iter().sum::<u64>() == 0 && mine.is_none() {
         return Ok((stars, Vec::new()));
     }
-    let written = kept(folder, &format!("{id}.reviews"), || get(Service::Odrs, &format!("app/{id}")))?;
+    let written = kept(folder, &format!("{id}.reviews"), || {
+        let answer = get(Service::Odrs, &format!("app/{id}"))?;
+        if answer.is_array() { Ok(answer) } else { bail!("the answer is not a list of reviews") }
+    })?;
     Ok((stars, chosen(&written, mine, languages)))
 }
 

@@ -82,6 +82,17 @@ with_noctalia '
   "$NOCTALIA" msg theme-mode-set dark > /dev/null
   wait_for "the store did not follow the dark scheme" grep -q "scheme dark" "$OUT/store.log"
   shot reviews-dark
+
+  # Neither service gives a good answer: the page of another app is whole without them.
+  touch "$STUB/silent"
+  store appstream:org.gimp.GIMP > /dev/null 2>&1 || fail "a second start did not hand its address over"
+  wait_for "the downloads of the other app were not asked for" called "Downloads org.gimp.GIMP"
+  wait_for "the reviews of the other app were not asked for" called "Reviews org.gimp.GIMP"
+  "$NOCTALIA" msg theme-mode-set light > /dev/null
+  "$POINTER" 1440 900 move 720 500 > /dev/null
+  shot silent-top
+  wheel 1
+  shot silent-bottom
   kill -0 "$app" || fail "the store ended by itself"
   kill "$app"; wait "$app" 2> /dev/null || true
 '
