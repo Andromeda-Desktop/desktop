@@ -393,6 +393,7 @@ package_andromeda-compositor-git() {
   install=andromeda-compositor.install
   depends=(libcap wlroots0.20 wayland libinput libei libxkbcommon libdrm pixman mesa cairo pango librsvg lcms2 jemalloc tomlplusplus
     xwayland-satellite)
+  optdepends=('orca: screen reader')
   provides=(andromeda-compositor)
   conflicts=(andromeda-compositor umbriel umbriel-desktop-git)
   replaces=(umbriel-desktop-git)
