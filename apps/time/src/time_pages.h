@@ -78,7 +78,10 @@ public:
   // "2026-12-20 at 100,200 day 120 hour 48": where the hours of the week are in the window, for the log and the tests;
   // empty while another page shows.
   [[nodiscard]] std::string weekPlace() const;
-  void leaveWeek() { m_weekGrid = nullptr; }
+  // "at 1187,378": the middle of the first alarm's switch in the window, for the log and the tests.
+  [[nodiscard]] std::string alarmPlace() const;
+  // The page that shows goes, with what the two above look at.
+  void leave() { m_weekGrid = m_alarmSwitch = nullptr; }
   // The week opens at the hours that matter again.
   void forgetScroll() { m_weekPlaced = false; }
   // Shows what `field` says without a rebuild.
@@ -127,6 +130,7 @@ private:
   ScrollViewState m_alarmScroll;
   bool m_weekPlaced = false;
   Node* m_weekGrid = nullptr; // of the page that shows
+  Node* m_alarmSwitch = nullptr;
   std::chrono::local_days m_weekFirst{};
   float m_weekX = 0.0F; // of its first day in the grid, logical px
   float m_weekDay = 0.0F;

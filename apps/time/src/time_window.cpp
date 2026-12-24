@@ -300,7 +300,7 @@ AppWindow& TimeWindow::createWindow() {
   window.setTitleSlotBuilder([] { return ui::row({}); });
   window.setContentBuilder([this](Renderer&, float width, float height) {
     m_field = nullptr;
-    m_pages->leaveWeek();
+    m_pages->leave();
     const auto selected = std::exchange(m_selected, std::nullopt);
     const float scale = m_window->uiScale();
     if (m_page == Page::World) {
@@ -329,6 +329,9 @@ AppWindow& TimeWindow::createWindow() {
   window.setLayoutCallback([this] {
     if (const std::string place = m_pages->weekPlace(); !place.empty()) {
       kLog.debug("week {}", place);
+    }
+    if (const std::string place = m_pages->alarmPlace(); !place.empty()) {
+      kLog.debug("alarm switch {}", place);
     }
     if (m_field != nullptr && std::exchange(m_wantsFieldFocus, false)) {
       m_window->input().setFocus(m_field->inputArea());

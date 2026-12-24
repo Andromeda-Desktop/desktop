@@ -47,13 +47,14 @@ with_noctalia '
   wait_for "the alarms of another program did not show" grep -q "2 alarms" "$OUT/time.log"
   shot page-light
 
-  # Below the ruler and the black card, 40 px of padding from the right edge of the window.
-  read -r wx wy ww < <("$ANDROMEDA" windows --json | jq -r ".[] | select(.app_id == \"dev.andromeda.Time\") | \"\(.x) \(.y) \(.w)\"")
+  read -r wx wy < <("$ANDROMEDA" windows --json | jq -r ".[] | select(.app_id == \"dev.andromeda.Time\") | \"\(.x) \(.y)\"")
+  # Where the app says that the switch of the first alarm is; the row left of it opens the form.
+  read -r sx sy < <(grep -o "alarm switch at .*" "$OUT/time.log" | tail -1 | tr -c "0-9\n" " ")
   press() { "$POINTER" 1440 900 move "$1" "$2" pause 300 click 272 pause 200 > /dev/null; }
-  press $((wx + ww - 52)) $((wy + 378))
+  press $((wx + sx)) $((wy + sy))
   wait_for "the switch did not turn it off" set_to "[\"06:30 Wake up false 6\", \"09:30 Slow Saturday true 1\"]"
   shot off-light
-  press $((wx + 480)) $((wy + 378))
+  press $((wx + sx - 300)) $((wy + sy))
   shot change-light
   wtype -s 300 -d 10 "7:15"
   shot changed-light

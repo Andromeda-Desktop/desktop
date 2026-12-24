@@ -235,7 +235,10 @@ TimePages::alarms(const AlarmData& data, const Field& shown, int firstWeekday, f
     toggle->accessibleState().name = nameOf(alarm) + ", " + time;
     toggle->setColors(time_parts::inkToggle());
     toggle->setZIndex(2); // above the row's own target
-    row->addChild(std::move(toggle));
+    Node* const made = row->addChild(std::move(toggle));
+    if (m_alarmSwitch == nullptr) {
+      m_alarmSwitch = made;
+    }
     row->setRowOutset(Tokens::spaceP8 * s);
     row->setRadius(Style::scaledRadius(Tokens::radiusR8, s));
     Flex* const body = row.get();
@@ -255,4 +258,14 @@ TimePages::alarms(const AlarmData& data, const Field& shown, int firstWeekday, f
   page->addChild(std::move(list));
   page->addChild(time_parts::text(tr("alarm.awake"), {.color = second, .lines = 3}, s));
   return scrolled(std::move(page), m_alarmScroll, width, height);
+}
+
+std::string TimePages::alarmPlace() const {
+  if (m_alarmSwitch == nullptr) {
+    return {};
+  }
+  float x = 0.0F;
+  float y = 0.0F;
+  Node::mapToScene(m_alarmSwitch, m_alarmSwitch->width() / 2.0F, m_alarmSwitch->height() / 2.0F, x, y);
+  return std::format("at {:.0f},{:.0f}", x, y);
 }
