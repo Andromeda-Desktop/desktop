@@ -384,7 +384,7 @@ namespace andromeda {
         {"overview-close", "", "Close the workspace overview", KeybindAction::OverviewClose},
         {"overview-open", "", "Open the workspace overview", KeybindAction::OverviewOpen},
         {"overview-toggle", "", "Open or close the workspace overview", KeybindAction::OverviewToggle},
-        {"rotation-lock-toggle", "", "Hold the built-in display's rotation, or let it turn by itself again",
+        {"rotation-lock-toggle", "", "Lock or unlock the rotation of the built-in display",
          KeybindAction::RotationLockToggle},
         {"scratchpad-focus-next", "[<scratchpad>]", "Focus the next visible scratchpad window",
          KeybindAction::ScratchpadFocusNext, ActionArgKind::OptionalScratchpad},
