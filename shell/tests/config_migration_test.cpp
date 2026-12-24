@@ -636,7 +636,8 @@ namespace {
     customStart.startWidgets = {"clock"};
     customStart.endWidgets = kPreviousDefaultEnd;
     const BarConfig resolved = resolveBar(customStart);
-    expect(resolved.endWidgets == kDefaultIslandEnd, "the upgrade skipped a bar with a custom start lane");
+    // It got the volume symbol long before the tools came, and gets nothing more: a rearranged bar stays as it is.
+    expect(resolved.endWidgets == divided.endWidgets, "a bar with a custom start lane got the tools");
     expect(resolved.startWidgets == std::vector<std::string>{"clock"}, "the upgrade rewrote a custom start lane");
   }
 
