@@ -23,6 +23,7 @@
 #include "shell/bar/widgets/plugin_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "shell/bar/widgets/window_menu_widget.h"
+#include "shell/bar/widgets/workspaces_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/tray_widget.h"
 #include "shell/panel/panel_manager.h"
@@ -365,6 +366,11 @@ void Bar::populateWidgets(BarInstance& instance) {
     for (const auto& widget : instance.startWidgets) {
       if (auto* tasks = dynamic_cast<TaskbarWidget*>(widget.get()); tasks && tasks->isDock()) {
         tasks->setAppMenu(makeArrow(*tasks, true));
+        for (const auto& before : instance.startWidgets) {
+          if (auto* workspaces = dynamic_cast<WorkspacesWidget*>(before.get())) {
+            workspaces->setBesideDock(true);
+          }
+        }
         break;
       }
     }

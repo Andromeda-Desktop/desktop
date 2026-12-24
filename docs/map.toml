@@ -337,7 +337,7 @@ build = "shell"
 name = "dock in the panel"
 keywords = ["dock pill", "dock in the panel", "apps in the bar", "+N", "trash in the bar"]
 module = "shell"
-entry = ["shell/src/config/dock_panel.h", "shell/src/shell/bar/widgets/taskbar_widget.cpp", "shell/src/shell/bar/widgets/dock_more_popup.cpp", "shell/src/shell/bar/widgets/dock_trash_widget.cpp"]
+entry = ["shell/src/config/dock_panel.h", "shell/src/shell/bar/widgets/taskbar_widget.cpp", "shell/src/shell/bar/widgets/dock_more_popup.cpp", "shell/src/shell/bar/widgets/dock_trash_widget.cpp", "shell/src/shell/bar/widgets/app_menu_rows.h"]
 test = "tests/e2e/dock_in_panel.sh"
 build = "shell"
 

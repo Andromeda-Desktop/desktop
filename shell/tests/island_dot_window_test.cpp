@@ -46,5 +46,25 @@ int main() {
   TEST_CHECK(near(scale(12, 0, 0), 1.0F) && near(scale(12, 0, 6), kEndScale) && near(scale(12, 0, 5), 1.0F));
   TEST_CHECK(near(scale(12, 6, 3), kEndScale) && near(scale(12, 6, 9), kEndScale) && near(scale(12, 6, 6), 1.0F));
   TEST_CHECK(near(scale(12, 11, 11), 1.0F) && near(scale(12, 11, 5), kEndScale));
+
+  // Beside the dock: one length for one workspace, two, four or twelve. The capsule fills what the dots leave.
+  const auto beside = [](int count, int current) {
+    const float capsule = fillingCapsule(count, kShownBesideDock, kDot, kCapsule, kGap);
+    const float strip = static_cast<float>(count - 1) * (kDot + kGap) + capsule;
+    const float centre = static_cast<float>(current) * (kDot + kGap) + capsule * 0.5F;
+    return window(strip, centre, kDot, kCapsule, kGap, kShownBesideDock);
+  };
+  for (int count = 1; count <= 12; ++count) {
+    for (int current = 0; current < count; ++current) {
+      TEST_CHECK(near(beside(count, current).length, length(kShownBesideDock, kDot, kCapsule, kGap)));
+      TEST_CHECK(count > kShownBesideDock || near(beside(count, current).offset, 0.0F));
+      // No dot is cut in half at an end.
+      const float dots = beside(count, current).offset / (kDot + kGap);
+      TEST_CHECK(near(dots, std::round(dots)));
+    }
+  }
+  TEST_CHECK(near(fillingCapsule(2, 4, kDot, kCapsule, kGap), 44.0F));
+  TEST_CHECK(near(fillingCapsule(4, 4, kDot, kCapsule, kGap), kCapsule));
+  TEST_CHECK(near(fillingCapsule(9, 4, kDot, kCapsule, kGap), kCapsule));
   return 0;
 }

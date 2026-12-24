@@ -43,6 +43,8 @@ Shadow blur, offset, and alpha are global under `[shell.shadow]`.
 
 A bar under an icon means the app is open on this workspace, a dot that it is open on another one. Apps without room wait behind a `+N` button. `pinned`, `show_running`, `active_monitor_only` and `show_trash` work as they do for the dock on its own edge. The size, magnification, hiding, launcher and stacks do not apply.
 
+A right click on an open app, or a finger held on it, opens a menu with the app's own menus first (File, Edit and the rest) and the dock's rows under them. It works for an app that is not in front too: what you pick brings its window forward. The icons keep their places when a workspace is added or goes away.
+
 `andromeda-shell msg dock-apps` prints what the pill holds.
 
 ## Per-monitor overrides

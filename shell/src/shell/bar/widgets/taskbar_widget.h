@@ -3,14 +3,17 @@
 #include "compositors/compositor_platform.h"
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
+#include "render/scene/input_area.h"
 #include "shell/bar/widget.h"
 #include "system/desktop_entry.h"
 #include "system/icon_resolver.h"
 #include "system/window_state.h"
+#include "ui/controls/context_menu.h"
 #include "ui/palette.h"
 #include "ui/popup_parent.h"
 #include "ui/signal.h"
 
+#include <chrono>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -19,9 +22,9 @@
 #include <unordered_map>
 #include <vector>
 
+class AppMenuRows;
 class ContextMenuPopup;
 class ConfigService;
-struct ContextMenuControlEntry;
 class Box;
 class Flex;
 class InputArea;
@@ -247,6 +250,7 @@ private:
   struct DragState {
     bool active = false;
     bool armed = false; // hold fired; goes active on the next motion
+    bool touch = false; // a finger is never still: it must travel after the hold too
     std::size_t sourceIndex = 0;
     std::size_t targetIndex = 0;
     // m_taskVersion when the drag began; a rebuild invalidates the indices above.
@@ -281,6 +285,13 @@ private:
   void buildDesktopIconIndex();
   [[nodiscard]] ResolvedIcon resolveIcon(const std::string& appId, const std::string& iconNameOrPath);
   void openTaskContextMenu(const TaskModel& task, InputArea& area, const std::vector<TaskRef>& members = {});
+  // The dock's right-click menu opens with the app's own menus: the ones of its window in front, else of the window
+  // the user had last. Read from the press on (`waiting`), and from the hover on for apps that take a moment.
+  void readAppMenus(const TaskModel& task, bool waiting);
+  [[nodiscard]] std::optional<ToplevelInfo> menuWindowForTask(const TaskModel& task) const;
+  void addLateAppMenus();
+  // A finger held on a dock icon opens its menu, as a right click does; moved on from there it sorts.
+  void holdTouch(TaskRef ref, InputArea& area, const InputArea::PointerData& data);
   void openOverflowMenu(InputArea& area, std::vector<TaskRef> hidden);
   // Null while the shell has no render context.
   [[nodiscard]] ContextMenuPopup* taskMenuPopup();
@@ -448,6 +459,22 @@ private:
   std::unique_ptr<DockMorePopup> m_morePopup;
   // The bar's surface while a menu opens from the card of hidden apps, which has the pointer then.
   Surface* m_menuParent = nullptr;
+  struct AppMenus {
+    std::string key; // names the menus in `rows`
+    std::shared_ptr<AppMenuRows> rows;
+    std::vector<std::string> recentWindows; // the last one in front first
+    // The rows of a menu that opened before its app had answered.
+    std::vector<ContextMenuControlEntry> waiting;
+    std::chrono::steady_clock::time_point waitingUntil;
+  };
+  AppMenus m_appMenus;
+  struct TouchHold {
+    InputArea* area = nullptr;
+    float x = 0.0F;
+    float y = 0.0F;
+    Timer timer;
+  };
+  TouchHold m_touchHold;
   Timer m_previewOpenTimer;
   Timer m_previewCloseTimer;
   std::vector<zwlr_foreign_toplevel_handle_v1*> m_contextMenuHandles;

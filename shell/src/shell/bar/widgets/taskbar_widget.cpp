@@ -14,6 +14,7 @@
 #include "shell/dock/dock_model.h"
 #include "shell/dock/pinned_apps.h"
 #include "shell/live_activity/live_activity.h"
+#include "shell/bar/widgets/app_menu_rows.h"
 #include "shell/bar/widgets/dock_more_popup.h"
 #include "shell/bar/widgets/taskbar_preview.h"
 #include "shell/bar/widgets/window_menu_widget.h"
@@ -92,6 +93,20 @@ namespace {
   }
 
   constexpr auto kDragHoldDelay = std::chrono::milliseconds(300);
+  constexpr auto kTouchMenuDelay = std::chrono::milliseconds(450);
+  // An app that answers later than this gets its menus into the next opening: rows never move under the pointer.
+  constexpr auto kLateMenus = std::chrono::milliseconds(300);
+  // File, Edit and the rest (nine at most in common apps) and the icon's own rows, without scrolling.
+  constexpr std::size_t kDockMenuRows = 32;
+
+  std::vector<ContextMenuControlEntry> withAppMenus(AppMenuRows& menus, std::vector<ContextMenuControlEntry> entries) {
+    auto rows = menus.rows();
+    if (!rows.empty() && !entries.empty()) {
+      rows.push_back({.id = -3, .enabled = false, .separator = true});
+    }
+    rows.insert(rows.end(), std::make_move_iterator(entries.begin()), std::make_move_iterator(entries.end()));
+    return rows;
+  }
   // Lifts the dragged tile above the rest of the strip while it follows the pointer.
   constexpr std::int32_t kDragTileZIndex = 200;
 
@@ -843,6 +858,9 @@ void TaskbarWidget::beginDrag() {
     return;
   }
   m_drag.active = true;
+  if (m_contextMenuPopup != nullptr && m_contextMenuPopup->isOpen()) {
+    m_contextMenuPopup->close(); // the finger that opened it moves on: it sorts
+  }
   // Capture the resting position before leaving the flow — afterwards Flex closes the gap and the
   // neighbours move, but this node keeps whatever position we give it.
   m_drag.restMain = m_vertical ? m_drag.area->y() : m_drag.area->x();
@@ -1587,6 +1605,7 @@ void TaskbarWidget::rebuild(Renderer& renderer) {
   // The strip's children are about to be destroyed; drop the gesture and its visuals so nothing
   // outlives the nodes they point at.
   m_drag = {};
+  m_touchHold = {};
   m_dragFloatTile = nullptr;
   m_dragSpacer = nullptr;
   m_leavingSpacers.clear();
@@ -1806,12 +1825,20 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
       // says whether this tile owns the live gesture.
       const bool ownsGesture = m_drag.area == dragArea;
       if (!data.pressed) {
+        if (data.button == BTN_LEFT) {
+          m_touchHold = {};
+        }
         if (data.button != BTN_LEFT || !ownsGesture) {
           return;
         }
         // Only commit against the pin list the drag was measured on.
         endDrag(m_drag.generation == m_taskVersion);
         return;
+      }
+      if (isDock()) {
+        if (const TaskModel* pressed = resolveTask(m_tasks, taskRef, m_taskVersion)) {
+          readAppMenus(*pressed, true);
+        }
       }
       if (data.button != BTN_LEFT) {
         // A second button during a live gesture must not clear its click suppression, otherwise the
@@ -1825,6 +1852,10 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
       // then drop suppression left over from a gesture that ended outside its tile.
       endDrag(false);
       m_suppressTileClick = false;
+      const bool touch = isDock() && m_platform.wayland().lastInputSource() == InputSource::Touch;
+      if (touch) {
+        holdTouch(taskRef, *dragArea, data);
+      }
       // While the last drop is parked, applyDragLayout() holds the strip as it is, so a new drag could not float
       // its tile and would glide into the old drop's gap; this press stays a plain click.
       if (!tileDraggable || m_dragParked) {
@@ -1836,14 +1867,23 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
       m_drag.startMain = pointerMainOnStrip(*dragArea, data.localX, data.localY);
       m_drag.currentMain = m_drag.startMain;
       m_drag.area = dragArea;
+      m_drag.touch = touch;
+      if (touch) {
+        return; // holdTouch() arms it
+      }
       m_drag.holdTimer.start(kDragHoldDelay, [this, dragArea] {
         if (m_drag.area == dragArea && !m_drag.active) {
           m_drag.armed = true;
         }
       });
     });
-    if (tileDraggable) {
+    if (tileDraggable || isDock()) {
       area->setOnMotion([this, dragArea](const InputArea::PointerData& data) {
+        if (m_touchHold.area == dragArea
+            && std::hypot(data.localX - m_touchHold.x, data.localY - m_touchHold.y)
+                >= Style::dragStartThreshold * m_contentScale) {
+          m_touchHold = {};
+        }
         // Without the ownership check a plain hover would satisfy the distance check below and
         // start a drag on a tile nobody is holding.
         if (m_drag.area != dragArea) {
@@ -1856,7 +1896,7 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
         const float main = pointerMainOnStrip(*dragArea, data.localX, data.localY);
         if (!m_drag.active) {
           const bool travelled = std::abs(main - m_drag.startMain) >= Style::dragStartThreshold * m_contentScale;
-          if (!m_drag.armed && !travelled) {
+          if ((!m_drag.armed || m_drag.touch) && !travelled) {
             return;
           }
           m_drag.holdTimer.stop();
@@ -1868,6 +1908,9 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
         moveDragTile();
       });
       area->setOnCancel([this, dragArea] {
+        if (m_touchHold.area == dragArea) {
+          m_touchHold = {};
+        }
         if (m_drag.area != dragArea) {
           return;
         }
@@ -2221,6 +2264,9 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
     InputArea* hoverArea = area.get();
     Box* hoverBox = attachHover(*area, tileWidthWithTitle, tileSize, [this, taskRef, hoverArea](bool entered) {
       hoverTaskPreview(taskRef, *hoverArea, entered);
+      if (const TaskModel* near = entered && isDock() ? resolveTask(m_tasks, taskRef, m_taskVersion) : nullptr) {
+        readAppMenus(*near, false);
+      }
     });
     m_taskTiles.back().hoverBox = hoverBox;
     if (m_configOptions.runningBar) {
@@ -2791,6 +2837,16 @@ void TaskbarWidget::updateModels(bool combineWhenFull) {
   const auto desktopVersion = desktopEntriesVersion();
   if (desktopVersion != m_desktopEntriesVersion) {
     buildDesktopIconIndex();
+  }
+
+  if (isDock()) {
+    if (auto front = m_platform.focusedCompositorWindowId(); front.has_value() && !front->empty()) {
+      constexpr std::size_t kRemembered = 32;
+      auto& recent = m_appMenus.recentWindows;
+      std::erase(recent, *front);
+      recent.insert(recent.begin(), std::move(*front));
+      recent.resize(std::min(recent.size(), kRemembered));
+    }
   }
 
   const auto active = m_platform.activeToplevel();
@@ -3840,6 +3896,64 @@ bool TaskbarWidget::onPointerEvent(const PointerEvent& event) {
   return consumed;
 }
 
+std::optional<ToplevelInfo> TaskbarWidget::menuWindowForTask(const TaskModel& task) const {
+  const auto windows = windowsForTask(task);
+  if (windows.empty()) {
+    return std::nullopt;
+  }
+  const auto idOf = [this](const ToplevelInfo& window) {
+    return m_platform.compositorWindowIdForToplevelInfo(window).value_or("");
+  };
+  for (const std::string& recent : m_appMenus.recentWindows) {
+    if (const auto it = std::ranges::find(windows, recent, idOf); it != windows.end()) {
+      return *it;
+    }
+  }
+  return windows.front();
+}
+
+void TaskbarWidget::readAppMenus(const TaskModel& task, bool waiting) {
+  if (!isDock() || m_appMenu == nullptr
+      || (!waiting && m_contextMenuPopup != nullptr && m_contextMenuPopup->isOpen())) {
+    return;
+  }
+  const auto window = task.running ? menuWindowForTask(task) : std::nullopt;
+  const auto id = window.has_value() ? m_platform.compositorWindowIdForToplevelInfo(*window) : std::nullopt;
+  (void)m_appMenu->readMenus(
+      id.value_or(""), m_appMenus.key, m_appMenus.rows, waiting,
+      [this, alive = std::weak_ptr<void>(m_aliveGuard)] {
+        if (!alive.expired()) {
+          addLateAppMenus();
+        }
+      }
+  );
+}
+
+void TaskbarWidget::addLateAppMenus() {
+  if (m_appMenus.waiting.empty() || m_appMenus.rows == nullptr || !m_appMenus.rows->loaded()) {
+    return;
+  }
+  auto entries = std::exchange(m_appMenus.waiting, {});
+  if (m_contextMenuPopup != nullptr && m_contextMenuPopup->isOpen()
+      && std::chrono::steady_clock::now() < m_appMenus.waitingUntil) {
+    m_contextMenuPopup->updateEntries(withAppMenus(*m_appMenus.rows, std::move(entries)));
+  }
+}
+
+void TaskbarWidget::holdTouch(TaskRef ref, InputArea& area, const InputArea::PointerData& data) {
+  m_touchHold = {.area = &area, .x = data.localX, .y = data.localY, .timer = {}};
+  m_touchHold.timer.start(kTouchMenuDelay, [this, ref] {
+    InputArea* const held = std::exchange(m_touchHold.area, nullptr);
+    const TaskModel* task = resolveTask(m_tasks, ref, m_taskVersion);
+    if (held == nullptr || task == nullptr || m_drag.active) {
+      return;
+    }
+    m_drag.armed = m_drag.area == held;
+    m_suppressTileClick = true; // lifting the finger is no tap
+    openTaskContextMenu(*task, *held);
+  });
+}
+
 void TaskbarWidget::openTaskContextMenu(const TaskModel& task, InputArea& area, const std::vector<TaskRef>& members) {
   auto* renderContext = PanelManager::instance().renderContext();
   if (renderContext == nullptr) {
@@ -3954,13 +4068,10 @@ void TaskbarWidget::openTaskContextMenu(const TaskModel& task, InputArea& area, 
   };
   std::unordered_map<std::int32_t, MinimizeMenuAction> minimizeActions;
 
-  // IDs 0..N-1 => desktop actions, -1 => close single, -2 => close all, -4 => pin toggle, -5 => the app's own menus,
-  // -6 => the dock's settings.
+  // IDs 0..N-1 => desktop actions, -1 => close single, -2 => close all, -4 => pin toggle, -6 => the dock's settings,
+  // from AppMenuRows::kFirstId => the app's own menus.
   std::vector<ContextMenuControlEntry> entries;
   entries.reserve(entryActions.size() + 8);
-  if (isDock() && task.active && m_appMenu != nullptr && m_appMenu->root() != nullptr && m_appMenu->root()->visible()) {
-    entries.push_back(ContextMenuControlEntry{.id = -5, .label = i18n::tr("settings.widgets.types.window-menu")});
-  }
   if (pinAvailable) {
     entries.push_back(
         ContextMenuControlEntry{
@@ -4039,8 +4150,31 @@ void TaskbarWidget::openTaskContextMenu(const TaskModel& task, InputArea& area, 
   if (taskMenuPopup() == nullptr) {
     return;
   }
+  std::optional<ToplevelInfo> appWindow;
+  std::optional<std::string> frontWindow;
+  std::shared_ptr<AppMenuRows> appRows;
+  if (isDock() && task.running) {
+    readAppMenus(task, true);
+    appWindow = menuWindowForTask(task);
+    frontWindow = m_platform.focusedCompositorWindowId();
+    appRows = m_appMenus.rows;
+  }
+  if (appRows != nullptr) {
+    if (appRows->loadsSubmenus()) {
+      m_contextMenuPopup->setSubmenuLoader(
+          [appRows](std::int32_t row, ContextMenuPopup::SubmenuReady ready) { appRows->loadSubmenu(row, std::move(ready)); },
+          [appRows](std::int32_t row) { appRows->closed(row); }
+      );
+    }
+    m_appMenus.waiting = entries;
+    m_appMenus.waitingUntil = std::chrono::steady_clock::now() + kLateMenus;
+    if (appRows->loaded()) {
+      entries = withAppMenus(*appRows, std::exchange(m_appMenus.waiting, {}));
+    }
+  }
   m_contextMenuPopup->setOnActivate([this, entryActions, entryAppName, entryWorkingDir, entryTerminal, menuEntry,
-                                     isPinned, infoClose, minimizeActions](const ContextMenuControlEntry& entry) {
+                                     isPinned, infoClose, minimizeActions, appRows, appWindow,
+                                     frontWindow](const ContextMenuControlEntry& entry) {
     if (const auto action = minimizeActions.find(entry.id); action != minimizeActions.end()) {
       const auto state = m_platform.windowMinimizeState(action->second.window);
       if (state.has_value()) {
@@ -4052,13 +4186,14 @@ void TaskbarWidget::openTaskContextMenu(const TaskModel& task, InputArea& area, 
       }
       return;
     }
-    if (entry.id == -5) {
-      // After this menu is gone: both open from the same icon.
-      DeferredCall::callLater([this, alive = std::weak_ptr<void>(m_aliveGuard)] {
-        if (!alive.expired()) {
-          (void)toggleAppMenu();
+    if (AppMenuRows::owns(entry.id)) {
+      // The window comes to the front first: what the user picked happens where they see it.
+      if (appRows != nullptr && appWindow.has_value()) {
+        if (m_platform.compositorWindowIdForToplevelInfo(*appWindow) != frontWindow) {
+          m_platform.activateToplevelInfo(*appWindow);
         }
-      });
+        appRows->activate(entry.id);
+      }
       return;
     }
     if (entry.id == -6) {
@@ -4137,6 +4272,8 @@ ContextMenuPopup* TaskbarWidget::taskMenuPopup() {
     m_contextMenuPopup = std::make_unique<ContextMenuPopup>(m_platform.wayland(), *renderContext);
   }
   m_contextMenuPopup->setShadowConfig(m_configService.config().shell.shadow);
+  m_contextMenuPopup->setSubmenuLoader({}, {});
+  m_appMenus.waiting.clear();
   return m_contextMenuPopup.get();
 }
 
@@ -4146,7 +4283,7 @@ void TaskbarWidget::openMenuBelowTile(InputArea& area, std::vector<ContextMenuCo
       .entries = std::move(entries),
       .minMenuWidth = kTaskMenuWidth * m_contentScale,
       .maxMenuWidth = Style::menuAutoMaxWidth * m_contentScale,
-      .maxVisible = 12,
+      .maxVisible = isDock() ? kDockMenuRows : 12,
       .parent = PopupParent{
           .surface = m_menuParent != nullptr ? m_menuParent : m_platform.wayland().pointerSurface(),
           .output = m_platform.wayland().outputId(m_output)
