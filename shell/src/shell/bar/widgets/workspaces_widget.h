@@ -63,6 +63,8 @@ public:
 
   void create() override;
   [[nodiscard]] bool wantsBarHoverHighlight() const noexcept override { return false; }
+  // Island dots beside the dock: one length for the strip, however many workspaces there are.
+  void setBesideDock(bool besideDock) { m_besideDock = besideDock; }
 
 private:
   friend class WorkspacesWidgetTestAccess;
@@ -95,6 +97,8 @@ private:
   void scheduleRebuildFromSnapshot();
   [[nodiscard]] float workspacePillRadius(float width, float height) const noexcept;
   [[nodiscard]] float workspaceMainAxisMinWidth(float baseSize, bool active) const noexcept;
+  // The workspaces that have a place in the strip.
+  [[nodiscard]] int shownWorkspaces() const;
 
   [[nodiscard]] static std::optional<std::size_t> numericWorkspaceId(const Workspace& workspace);
   [[nodiscard]] std::string workspaceLabel(const Workspace& workspace, std::size_t displayIndex) const;
@@ -221,6 +225,7 @@ private:
   WorkspacesStyle m_style = WorkspacesStyle::Regular;
   bool m_focusedOutputOnly = false;
   bool m_islandDots = false;
+  bool m_besideDock = false;
   LensTrack m_lens; // islandDots: the current-workspace capsule, travels per P1
   // Set while the capsule follows the compositor's slide; empty while it travels on its own springs.
   std::optional<SlideFollow> m_slideFollow;
