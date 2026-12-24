@@ -65,7 +65,7 @@ int main(int argc, char** argv) {
   TEST_CHECK(quickSettingWrite(position, "nowhere").values.empty());
   showQuickSetting(position, "left");
   TEST_CHECK(quickSetting(position)->text == "Left");
-  TEST_CHECK(quickSettingReset(position).clears == std::vector<std::vector<std::string>>{position.path, place});
+  TEST_CHECK((quickSettingReset(position).clears == std::vector<std::vector<std::string>>{position.path, place}));
 
   // Security never changes from search, whatever its control; neither does text.
   for (const SettingEntry& entry : registry) {
