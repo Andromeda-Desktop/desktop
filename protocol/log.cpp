@@ -34,6 +34,8 @@ namespace {
   std::uintmax_t gLogSizeBytes = 0;
   std::size_t gBufferedFileLogLines = 0;
   std::chrono::steady_clock::time_point gLastFileFlushAt = std::chrono::steady_clock::now();
+  // When the lines not yet forced to disk must be; unset when there are none. Under gFileMutex.
+  std::optional<std::chrono::steady_clock::time_point> gSyncAt;
   bool gRegisteredExitFlush = false;
   bool gConsoleEnabled = true;
 
@@ -41,6 +43,11 @@ namespace {
   constexpr std::size_t kMaxLogLineBytes = 8 * 1024;    // 8 KiB
   constexpr std::size_t kBufferedFileLogFlushLines = 64;
   constexpr auto kBufferedFileLogFlushInterval = std::chrono::milliseconds(500);
+  // Flushed lines alone survive the process, not the machine: the kernel writes them back up to 30 s later. The writer
+  // forces them to disk this long after the first one that is not there yet, and sooner after a warning or an error,
+  // so a freeze that ends with the power button keeps what led to it. An idle process writes nothing.
+  constexpr auto kSyncInterval = std::chrono::seconds(10);
+  constexpr auto kUrgentSyncInterval = std::chrono::seconds(1);
   constexpr const char* kLogLevelEnv = "ANDROMEDA_LOG_LEVEL";
 
   // A run of one message collapses into a count, reported when the run ends; one copy passes per window, so a
@@ -61,6 +68,8 @@ namespace {
     std::string console;
     std::string file;
     bool flush = false;
+    // Forced to disk within kUrgentSyncInterval.
+    bool urgent = false;
     // Only on a request without a line: flush, then force the file to disk.
     bool sync = false;
   };
@@ -241,6 +250,13 @@ namespace {
     gLastFileFlushAt = std::chrono::steady_clock::now();
   }
 
+  void syncLogFileUnlocked() {
+    gSyncAt.reset();
+    if (gLogFile != nullptr) {
+      andromeda::os::syncToDisk(gLogFile);
+    }
+  }
+
   void closeLogFileUnlocked() {
     if (gLogFile == nullptr) {
       return;
@@ -249,6 +265,7 @@ namespace {
     std::fflush(gLogFile);
     std::fclose(gLogFile);
     gLogFile = nullptr;
+    gSyncAt.reset();
   }
 
   std::uintmax_t currentLogFileSizeUnlocked() {
@@ -273,6 +290,10 @@ namespace {
   }
 
   void rotateLogFileUnlocked() {
+    if (gSyncAt) {
+      flushLogFileUnlocked();
+      syncLogFileUnlocked();
+    }
     closeLogFileUnlocked();
 
     if (gLogPath.empty() || gBackupLogPath.empty()) {
@@ -311,8 +332,8 @@ namespace {
       if (line.flush || line.sync) {
         std::scoped_lock lock(gFileMutex);
         flushLogFileUnlocked();
-        if (line.sync && gLogFile != nullptr) {
-          andromeda::os::syncToDisk(gLogFile);
+        if (line.sync) {
+          syncLogFileUnlocked();
         }
       }
       return;
@@ -324,6 +345,8 @@ namespace {
           rotateLogFileUnlocked();
         }
         writeRaw(gLogFile, line.file);
+        const auto syncAt = std::chrono::steady_clock::now() + (line.urgent ? kUrgentSyncInterval : kSyncInterval);
+        gSyncAt = gSyncAt ? std::min(*gSyncAt, syncAt) : syncAt;
         gLogSizeBytes += line.file.size();
         if (line.flush) {
           flushLogFileUnlocked();
@@ -339,11 +362,40 @@ namespace {
     writeConsole(line.console);
   }
 
+  // Writes what is due to the kernel and to the disk. Returns when the next part is due; unset when nothing waits.
+  std::optional<std::chrono::steady_clock::time_point> settleLogFile() {
+    std::scoped_lock lock(gFileMutex);
+    if (gLogFile == nullptr) {
+      return std::nullopt;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (gBufferedFileLogLines > 0) {
+      if (now < gLastFileFlushAt + kBufferedFileLogFlushInterval) {
+        return gLastFileFlushAt + kBufferedFileLogFlushInterval;
+      }
+      flushLogFileUnlocked();
+    }
+    if (gSyncAt && now >= *gSyncAt) {
+      syncLogFileUnlocked();
+    }
+    return gSyncAt;
+  }
+
   void writerMain() {
     log_platform::writerThreadStarted();
     std::unique_lock lock(gQueueMutex);
     while (true) {
-      gQueueReady.wait(lock, [] { return gWriterStop || !gQueue.empty(); });
+      const auto ready = [] { return gWriterStop || !gQueue.empty(); };
+      while (!ready()) {
+        lock.unlock();
+        const auto due = settleLogFile();
+        lock.lock();
+        if (due) {
+          gQueueReady.wait_until(lock, *due, ready);
+        } else {
+          gQueueReady.wait(lock, ready);
+        }
+      }
       if (gQueue.empty()) {
         return;
       }
@@ -358,6 +410,8 @@ namespace {
         writeQueuedLine({.console = note, .file = note, .flush = true});
       }
       writeQueuedLine(line);
+      // Also here: a queue that never empties must not put the disk off.
+      settleLogFile();
       lock.lock();
       gWriterBusy = false;
       if (gQueue.empty()) {
@@ -465,7 +519,8 @@ namespace {
       line.file = prefix;
       line.file += capped.text();
       line.file += '\n';
-      line.flush = level >= LogLevel::Warn
+      line.urgent = level >= LogLevel::Warn;
+      line.flush = line.urgent
           || std::chrono::steady_clock::now().time_since_epoch().count()
               < gFlushEachLineUntil.load(std::memory_order_relaxed);
     }

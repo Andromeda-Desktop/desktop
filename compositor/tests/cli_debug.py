@@ -49,6 +49,16 @@ with tempfile.TemporaryDirectory() as root:
     (crashes / f"andromeda-{basic(now - 90000)}-50.txt").write_text(
         f"component: andromeda\nversion: old\npid: 50\nsignal: SIGSEGV (11)\ntime: {iso(now - 90000)}\nbacktrace:\nlog:\n"
     )
+    (crashes / f"andromeda-{basic(now - 7200)}-600-freeze.txt").write_text(
+        f"component: andromeda\nversion: 0.9.0\npid: 600\nsignal: freeze\ntime: {iso(now - 7200)}\n"
+        "message: no answer for 3000 ms: 3000ms:state=D,wchan=dma_fence_default_wait\nbacktrace:\n"
+        "#0 0x7f0000001000 /nonexistent/libgbm.so.1+0x1000 gbm_bo_map\n#1 0x1 /nonexistent/andromeda+0x20\n"
+        "log:\n09:00:00.000 I [output] commit\nit went on after 5200 ms\n"
+    )
+    (crashes / f"andromeda-{basic(now - 7100)}-601.txt").write_text(
+        f"component: andromeda\nversion: 0.9.0\npid: 601\nsignal: power-off\ntime: {iso(now - 7100)}\n"
+        "message: the PC restarted or lost power while it ran\nlog:\n2026-12-23 09:01:00.000 [INF] last line\n"
+    )
 
     bin_dir = root / "bin"
     bin_dir.mkdir()
@@ -106,6 +116,11 @@ with tempfile.TemporaryDirectory() as root:
         fail("core-dump-only crash", out.stdout)
     if not by_pid[400]["top_frame"].startswith("src/battery.rs:10:5: index out of bounds"):
         fail("panic location", out.stdout)
+    ended = {e["pid"]: (e["signal"], e["top_frame"]) for e in entries if e["pid"] in (600, 601)}
+    if ended.get(601) != ("power-off", "the PC restarted or lost power while it ran"):
+        fail("a run that a power cut ended", out.stdout)
+    if ended.get(600) != ("freeze", "libgbm.so.1+0x1000"):
+        fail("a freeze", out.stdout)
 
     if run("crashes", "--since", "soon").returncode != 2:
         fail("bad duration is not a usage error")

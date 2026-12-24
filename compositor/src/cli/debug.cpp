@@ -312,6 +312,9 @@ namespace andromeda {
         crash.top = symbolize(frame->module, frame->offset - (frame->index > 0 ? 1 : 0));
       } else if (!location.empty()) {
         crash.top = clip(location + (message.empty() ? "" : ": " + message), 160);
+      } else if (!message.empty()) {
+        // A run that never ended (protocol/run_record.h) has no frames.
+        crash.top = clip(message, 160);
       } else {
         crash.top = "-";
       }
