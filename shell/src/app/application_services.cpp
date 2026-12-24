@@ -65,6 +65,7 @@
 #include "i18n/i18n.h"
 #include "shell/desktop/desktop_file_ops.h"
 #include "shell/live_activity/file_job_face.h"
+#include "dbus/launcher_entry_watch.h"
 #include "i18n/i18n_service.h"
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_events.h"
@@ -459,6 +460,7 @@ void Application::syncLiveActivity() {
   m_panelManager.refreshPanel("live");
   m_liveActivity.setActivity(std::move(first));
   m_bar.refresh();
+  m_dock.refresh();
 }
 
 void Application::scheduleNotificationShellRefresh() {
@@ -2412,6 +2414,15 @@ void Application::initSessionBusServices() {
     } catch (const std::exception& e) {
       kLog.warn("session activity watch disabled: {}", e.what());
       m_sessionActivity.reset();
+    }
+    try {
+      m_launcherEntries = std::make_unique<LauncherEntryWatch>(*m_bus, [this] {
+        m_liveActivities.setAppProgress(m_launcherEntries->progress());
+        m_bar.refresh();
+        m_dock.refresh();
+      });
+    } catch (const std::exception& e) {
+      kLog.warn("app progress disabled: {}", e.what());
     }
     try {
       m_debugService = std::make_unique<DebugService>(*m_bus, m_notificationManager);

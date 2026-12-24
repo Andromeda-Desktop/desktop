@@ -10,6 +10,7 @@
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
 #include "shell/dock/pinned_apps.h"
+#include "shell/live_activity/live_activity.h"
 #include "shell/bar/widgets/taskbar_preview.h"
 #include "shell/bar/widgets/window_menu_widget.h"
 #include "shell/panel/panel_manager.h"
@@ -22,6 +23,7 @@
 #include "ui/builders.h"
 #include "ui/controls/context_menu.h"
 #include "ui/controls/context_menu_popup.h"
+#include "ui/controls/progress_bar.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
@@ -248,7 +250,8 @@ TaskbarWidget::TaskbarWidget(
     CompositorPlatform& platform, ConfigService& config, wl_output* output, TaskbarWidgetOptions options,
     TaskbarWidgetContext context
 )
-    : m_platform(platform), m_configService(config), m_output(output), m_configOptions(std::move(options)),
+    : m_platform(platform), m_configService(config), m_activities(context.activities), m_output(output),
+      m_configOptions(std::move(options)),
       m_showAllOutputs(m_configOptions.showAllOutputs),
       m_workspaceGroupActiveBorder(m_configOptions.workspaceGroupActiveBorderColor),
       m_workspaceGroupInactiveBorder(m_configOptions.workspaceGroupInactiveBorderColor),
@@ -318,6 +321,35 @@ void TaskbarWidget::styleRunningBar(Box& bar, Box* cell, bool active, float tile
   bar.setPosition(std::round((tileSize - w) * 0.5F), tileSize - h - std::round(Tokens::spaceP2 * m_contentScale));
   if (cell != nullptr) {
     cell->setVisible(active);
+  }
+}
+
+void TaskbarWidget::syncProgress() {
+  if (m_activities == nullptr) {
+    return;
+  }
+  bool changed = false;
+  for (const TaskTile& tile : m_taskTiles) {
+    if (tile.progress == nullptr || tile.taskIndex >= m_tasks.size()) {
+      continue;
+    }
+    const auto progress = m_activities->progressOf(m_tasks[tile.taskIndex].desktopEntryId);
+    if (progress.has_value() == tile.progress->visible() && progress.value_or(0.0F) == tile.progress->progress()) {
+      continue;
+    }
+    changed = true;
+    tile.progress->setVisible(progress.has_value());
+    tile.progress->setProgress(progress.value_or(0.0F));
+    if (tile.activeIndicator != nullptr) {
+      tile.activeIndicator->setVisible(!progress.has_value());
+    }
+    // A pinned app that is not open is faded, but not while its work runs.
+    if (const TaskModel& task = m_tasks[tile.taskIndex]; tile.area != nullptr && task.pinned && !task.running) {
+      tile.area->setOpacity(m_inactiveOpacity * (progress.has_value() ? 1.0F : m_pinnedOpacity));
+    }
+  }
+  if (changed) {
+    requestRedraw();
   }
 }
 
@@ -1225,6 +1257,7 @@ void TaskbarWidget::doUpdate(Renderer& renderer) {
     }
   }
   updateModels();
+  syncProgress();
   if (m_focusedOutputOnly) {
     // Focus moving between two other outputs changes which workspace is styled as focused.
     wl_output* focusedOutput = m_platform.preferredInteractiveOutput();
@@ -1255,6 +1288,7 @@ void TaskbarWidget::rebuild(Renderer& renderer) {
   m_dragParked = false;
   clearChildren(m_taskStrip);
   buildTaskButtons(renderer);
+  syncProgress();
 }
 
 void TaskbarWidget::clearChildren(Flex* flex) const {
@@ -1763,7 +1797,22 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
       activeCellPtr = static_cast<Box*>(area->addChild(std::move(cell)));
       indicatorPtr = static_cast<Box*>(area->addChild(ui::box({})));
       styleRunningBar(*indicatorPtr, activeCellPtr, task.active, tileSize);
-    } else if (m_showActiveIndicator && !m_configOptions.runningBar) {
+    }
+    ProgressBar* progressPtr = nullptr;
+    if (m_configOptions.runningBar && m_activities != nullptr) {
+      // As wide as the icon, on the line of the running bar; a pinned app shows it too while its work runs elsewhere.
+      const float h = std::round(Style::spaceXs * m_contentScale);
+      auto bar = std::make_unique<ProgressBar>();
+      bar->setSize(iconSize, h);
+      bar->setRadius(h * 0.5F);
+      bar->setPosition(
+          std::round((tileSize - iconSize) * 0.5F), tileSize - h - std::round(Tokens::spaceP2 * m_contentScale)
+      );
+      bar->setHitTestVisible(false);
+      bar->setVisible(false);
+      progressPtr = static_cast<ProgressBar*>(area->addChild(std::move(bar)));
+    }
+    if (m_showActiveIndicator && !m_configOptions.runningBar) {
       const float d = std::max(4.0F, std::round(Style::baseGlyphSize * 0.32F * m_contentScale));
       const float groupedCapsuleInset =
           (m_groupByWorkspace && m_workspaceGroupCapsule ? Style::borderWidth : 0.0F) * m_contentScale;
@@ -1822,6 +1871,7 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
         .activeIndicator = indicatorPtr,
         .activeCell = activeCellPtr,
         .minimizeIndicator = minimizeIndicatorPtr,
+        .progress = progressPtr,
     });
     InputArea* hoverArea = area.get();
     Box* hoverBox = attachHover(*area, tileWidthWithTitle, tileSize, [this, taskRef, hoverArea](bool entered) {
