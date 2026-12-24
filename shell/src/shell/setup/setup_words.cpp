@@ -1,19 +1,24 @@
 #include "shell/setup/setup_words.h"
 
 #include "config/color_spec.h"
+#include "config/config_types.h"
 #include "i18n/i18n.h"
 #include "render/core/color.h"
 #include "shell/settings/settings_content_common.h"
+#include "shell/settings/settings_content_shortcuts.h"
 #include "shell/settings/settings_pages.h"
 #include "time/time_format.h"
+#include "ui/files/file_format.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <map>
 #include <set>
 
 namespace setup {
@@ -53,12 +58,23 @@ namespace setup {
       return it == options.end() ? nullptr : &it->label;
     }
 
+    // A path below home as "~/…".
+    std::string belowHome(const std::string& text) {
+      const char* home = std::getenv("HOME");
+      if (home == nullptr || *home == '\0') {
+        return text;
+      }
+      const std::string_view root(home);
+      const bool below = text.starts_with(root) && (text.size() == root.size() || text[root.size()] == '/');
+      return below ? "~" + text.substr(root.size()) : text;
+    }
+
     std::string listText(const Json& value, const std::vector<settings::SelectOption>& options) {
       std::string out;
       for (const Json& item : value) {
         const std::string raw = scalarText(item);
         const std::string* label = optionLabelFor(options, raw);
-        out += (out.empty() ? "" : ", ") + (label != nullptr ? *label : printable(raw));
+        out += (out.empty() ? "" : ", ") + (label != nullptr ? *label : printable(belowHome(raw)));
         if (out.size() > kNameLimit) {
           break;
         }
@@ -179,7 +195,7 @@ namespace setup {
         return {.text = raw, .dot = fixedColorSpec(color)};
       }
       const std::filesystem::path path(raw);
-      return {.text = raw.contains('/') && isPicture(path) ? pictureText(path) : shownName(raw), .dot = {}};
+      return {.text = raw.contains('/') && isPicture(path) ? pictureText(path) : shownName(belowHome(raw)), .dot = {}};
     }
 
     // The settings people know that have no row in Settings, by owner and path; no owner: any of them.
@@ -267,6 +283,33 @@ namespace setup {
 
     std::string countText(std::string_view key, std::size_t count) {
       return i18n::trp(key, static_cast<long>(count));
+    }
+
+    // Where a setting's row is: its page, or for the bar and the dock, which share theirs, their own name.
+    std::string placeName(const settings::SettingEntry& entry) {
+      if (entry.section == settings::SettingsSection::Bar || entry.section == settings::SettingsSection::Dock) {
+        return i18n::tr(settings::settingsSectionLabelKey(entry.section));
+      }
+      return i18n::tr(settings::settingsPageLabelKey(settings::settingsPageForEntry(entry)));
+    }
+
+    // Titles that say nothing without the place they are in.
+    bool saysNothingAlone(std::string_view title) {
+      constexpr std::array<std::string_view, 6> kKeys{
+          "settings.schema.shell.screenshot-directory.label", "settings.schema.shared.position.label",
+          "settings.schema.shared.enabled.label",             "settings.schema.bar.thickness.label",
+          "settings.schema.panels.launcher-layout.label",     "settings.schema.andromeda.animation-duration-ms.label",
+      };
+      return std::ranges::any_of(kKeys, [title](std::string_view key) { return i18n::tr(key) == title; });
+    }
+
+    // "~/.config/nvim" for an export's "files/home/.config/nvim"; empty for anything else.
+    std::string ownPath(std::string_view owner, std::string_view path) {
+      constexpr std::string_view kBelowHome = "files/home/";
+      if (owner != "files" || !path.starts_with(kBelowHome)) {
+        return {};
+      }
+      return "~/" + printable(path.substr(kBelowHome.size()));
     }
 
   } // namespace
@@ -359,6 +402,9 @@ namespace setup {
     if (auto shortcut = shortcutName(owner, path)) {
       return {.text = std::move(*shortcut), .known = true};
     }
+    if (auto file = ownPath(owner, path); !file.empty()) {
+      return {.text = std::move(file), .known = true};
+    }
     for (const NamedSetting& named : kNamedSettings) {
       if ((named.owner.empty() || named.owner == owner) && named.path == path) {
         return {.text = i18n::tr(named.key), .known = true};
@@ -373,23 +419,46 @@ namespace setup {
     if (name.entry == nullptr) {
       return name.text;
     }
-    const auto page = i18n::tr(settings::settingsPageLabelKey(settings::settingsPageForEntry(*name.entry)));
-    return i18n::tr("settings.setup.names.on-page", "page", page, "name", name.text);
+    return i18n::tr("settings.setup.names.on-page", "page", placeName(*name.entry), "name", name.text);
   }
 
-  std::vector<ChangeRow>
-  changeRows(Part part, const Plan& plan, const std::vector<settings::SettingEntry>& registry) {
-    std::vector<ChangeRow> rows;
+  std::vector<ChangeRow> changeRows(
+      Part part, const Plan& plan, const std::vector<settings::SettingEntry>& registry,
+      std::span<const CompositorAction> actions
+  ) {
+    std::vector<std::pair<const Change*, SettingName>> named;
+    std::map<std::string, std::size_t> uses;
     for (const Change& change : plan.changes) {
-      if (change.part != part) {
-        continue;
+      if (change.part == part) {
+        SettingName name = settingName(registry, change.owner, change.path);
+        ++uses[name.text];
+        named.emplace_back(&change, std::move(name));
       }
-      SettingName name = settingName(registry, change.owner, change.path);
-      const bool file = change.owner == "files";
+    }
+    std::vector<ChangeRow> rows;
+    for (auto& [change, name] : named) {
+      // The compositor's scheme has no row of its own: it takes the words of the Theme Mode row.
+      const settings::SettingEntry* options = change->owner == "compositor" && change->path == "appearance.scheme"
+          ? findEntry(registry, "shell", "theme.mode")
+          : name.entry;
+      const bool file = change->owner == "files";
+      const bool shortcut = change->owner == "compositor" && change->path.starts_with("keybinds.");
+      const auto shown = [&](const Json& value, bool now) {
+        if (file) {
+          return fileText(value, now);
+        }
+        if (shortcut && value.is_string()) {
+          if (auto title = settings::shortcutActionTitle(value.get<std::string>(), actions)) {
+            return ValueText{.text = shownName(*title), .dot = {}};
+          }
+        }
+        return valueText(options, value);
+      };
+      const bool vague = name.entry != nullptr && (uses[name.text] > 1 || saysNothingAlone(name.text));
       rows.push_back({
-          .name = std::move(name.text),
-          .old = file ? fileText(change.old, false) : valueText(name.entry, change.old),
-          .now = file ? fileText(change.now, true) : valueText(name.entry, change.now),
+          .name = vague ? listedName(registry, change->owner, change->path) : std::move(name.text),
+          .old = shown(change->old, false),
+          .now = shown(change->now, true),
           .known = name.known,
       });
     }
@@ -425,6 +494,33 @@ namespace setup {
     return settingName(registry, command.owner, command.path).text;
   }
 
+  std::string commandShown(const Command& command) {
+    if (command.owner == "shell" && command.path == "plugins.auto_update") {
+      for (const auto& mode : kPluginAutoUpdateModes) {
+        if (command.text == mode.key) {
+          return i18n::tr(mode.labelKey);
+        }
+      }
+    }
+    if (command.owner == "shell" && command.path.starts_with("hooks.")) {
+      const Json list = Json::parse(command.text, nullptr, false);
+      if (list.is_array() && !list.empty()
+          && std::ranges::all_of(list, [](const Json& item) { return item.is_string(); })) {
+        std::string out;
+        for (const Json& item : list) {
+          out += (out.empty() ? "" : "\n") + commandText(item.get<std::string>());
+        }
+        return out;
+      }
+    }
+    constexpr std::string_view kSpawn = "spawn:";
+    std::string_view text = command.text;
+    if (command.owner == "compositor" && text.starts_with(kSpawn)) {
+      text.remove_prefix(kSpawn.size());
+    }
+    return commandText(text);
+  }
+
   std::string partName(Part part) { return i18n::tr("settings.setup.parts." + std::string(partId(part))); }
 
   std::string_view partGlyph(Part part) {
@@ -437,6 +533,8 @@ namespace setup {
       return "keyboard";
     case Part::App:
       return "adjustments";
+    case Part::Files:
+      return "folder";
     case Part::Machine:
       return "device-laptop";
     case Part::System:
@@ -516,6 +614,8 @@ namespace setup {
       }
       break;
     }
+    // Your own files have their own row, from the list of what you added.
+    case Part::Files:
     case Part::System:
     case Part::Command:
       break;
@@ -538,7 +638,18 @@ namespace setup {
   }
 
   std::string errorText(const Error& error) {
-    return printable(error.hint.empty() ? error.message : error.message + " " + error.hint);
+    // A sentence of the hint that is a command for a terminal has no place in a window.
+    std::string out = error.message;
+    std::string_view hint = error.hint;
+    while (!hint.empty()) {
+      const std::size_t end = hint.find(". ");
+      const std::string_view sentence = hint.substr(0, end == std::string_view::npos ? hint.size() : end + 1);
+      if (!sentence.contains("andromeda-setup") && !sentence.contains("--")) {
+        out += " " + std::string(sentence);
+      }
+      hint.remove_prefix(std::min(hint.size(), sentence.size() + 1));
+    }
+    return printable(out);
   }
 
   std::string stoppedText(const Error& error) {
@@ -547,5 +658,114 @@ namespace setup {
   }
 
   std::string dayText(std::int64_t seconds) { return formatLocalUnixTime(seconds, "%-d %b %Y"); }
+
+  std::string ownSummary(const OwnList& list) {
+    if (list.entries.empty()) {
+      return i18n::tr("settings.setup.own.none");
+    }
+    std::size_t files = 0;
+    for (const OwnEntry& entry : list.entries) {
+      files += entry.files;
+    }
+    return countText("settings.setup.own.files", files) + ", " + formatFileSize(list.bytes);
+  }
+
+  std::string ownEntryDetail(const OwnEntry& entry) {
+    const std::string size = formatFileSize(entry.bytes);
+    return entry.folder ? countText("settings.setup.own.files", entry.files) + ", " + size : size;
+  }
+
+  std::string ownBroughtSummary(const std::vector<Command>& commands) {
+    std::size_t folders = 0;
+    std::size_t files = 0;
+    for (const Command& command : commands) {
+      if (command.own.has_value()) {
+        ++(command.own->folder ? folders : files);
+      }
+    }
+    std::string out = folders > 0 ? countText("settings.setup.own.folders", folders) : std::string{};
+    if (files > 0) {
+      out += (out.empty() ? "" : ", ") + countText("settings.setup.own.files", files);
+    }
+    return out;
+  }
+
+  std::string ownBroughtDetail(const OwnBrings& brings) {
+    const auto replaced = static_cast<std::size_t>(std::ranges::count_if(brings.files, &OwnFile::replaced));
+    if (!brings.folder) {
+      return i18n::tr(replaced > 0 ? "settings.setup.own.replaces-yours" : "settings.setup.own.new-file");
+    }
+    if (replaced == 0) {
+      return countText("settings.setup.own.new-files", brings.files.size());
+    }
+    return countText("settings.setup.own.files", brings.files.size()) + ", "
+        + countText("settings.setup.own.replace", replaced);
+  }
+
+  std::string ownFileLine(const OwnFile& file, std::string_view entry) {
+    std::string_view name = file.path;
+    if (name.size() > entry.size() && name.starts_with(entry) && name[entry.size()] == '/') {
+      name.remove_prefix(entry.size() + 1);
+    }
+    return i18n::tr(
+        file.replaced ? "settings.setup.own.line-replaced" : "settings.setup.own.line-new", "name", printable(name),
+        "size", formatFileSize(file.bytes)
+    );
+  }
+
+  Stays ownStays(const std::vector<LeftOut>& leftOut) {
+    std::vector<std::pair<std::string, const LeftOut*>> staying;
+    for (const LeftOut& left : leftOut) {
+      if (auto path = ownPath(left.owner, left.path); !path.empty()) {
+        staying.emplace_back(std::move(path), &left);
+      }
+    }
+    const bool secrets = std::ranges::all_of(staying, [](const auto& item) { return item.second->reason == "secret"; });
+    Stays out;
+    for (auto& [path, left] : staying) {
+      out.lines.push_back(secrets ? std::move(path) : path + ": " + reasonText(left->reason));
+    }
+    if (!out.lines.empty()) {
+      out.text = countText(secrets ? "settings.setup.own.stays-secret" : "settings.setup.own.stays", out.lines.size());
+    }
+    return out;
+  }
+
+  std::string previousTitle(const Entry& entry) {
+    if (entry.restored.has_value()) {
+      return i18n::tr("settings.setup.page.before-restore", "date", dayText(*entry.restored));
+    }
+    return i18n::tr("settings.setup.page.before", "name", shownName(entry.name));
+  }
+
+  std::string keepTitle(const Entry& entry) {
+    return i18n::tr(entry.restored.has_value() ? "settings.setup.keep.restored-title" : "settings.setup.keep.title");
+  }
+
+  std::string keepText(const Entry& entry, long seconds) {
+    const bool restore = entry.restored.has_value();
+    const std::string name = restore ? dayText(*entry.restored) : shownName(entry.name);
+    const std::string_view key = restore ? "date" : "name";
+    if (!entry.deadline.has_value()) {
+      return i18n::tr(restore ? "settings.setup.keep.restored" : "settings.setup.keep.untimed", key, name);
+    }
+    std::vector<std::string> reasons;
+    for (const std::string_view reason : {"display", "scale", "input", "machine"}) {
+      if (std::ranges::contains(entry.because, reason)) {
+        reasons.push_back(i18n::tr("settings.setup.keep.because." + std::string(reason)));
+      }
+    }
+    std::string what;
+    for (std::size_t i = 0; i < reasons.size(); ++i) {
+      if (i > 0 && i + 1 == reasons.size()) {
+        what = i18n::tr("settings.setup.keep.and", "list", what, "last", reasons[i]);
+      } else {
+        what += (i > 0 ? ", " : "") + reasons[i];
+      }
+    }
+    return i18n::trp(
+        restore ? "settings.setup.keep.restored-timed" : "settings.setup.keep.timed", seconds, key, name, "what", what
+    );
+  }
 
 } // namespace setup

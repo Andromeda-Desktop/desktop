@@ -106,6 +106,26 @@ namespace {
     in<setup::Refused>(model);
   }
 
+  void yourOwnFilesAreAListOfTheirOwn() {
+    setup::Plan own = plan();
+    own.parts[Part::Files] = {.changes = 2};
+    own.commands.push_back({.owner = "files", .path = "~/bin", .own = setup::OwnBrings{.folder = true}});
+    own.commands.push_back({.owner = "files", .path = "~/.bashrc", .own = setup::OwnBrings{}});
+    setup::ImportModel model;
+    TEST_CHECK(model.previewed(model.open(), own));
+    TEST_CHECK(!in<setup::Ready>(model).partOn(Part::Files));
+    // The part's switch takes your files and no command; the commands' takes no file.
+    TEST_CHECK(model.setPart(Part::Files, true));
+    TEST_CHECK((in<setup::Ready>(model).commands == std::set<std::string>{"files:~/bin", "files:~/.bashrc"}));
+    TEST_CHECK(!in<setup::Ready>(model).partOn(Part::Command));
+    TEST_CHECK(model.setPart(Part::Command, true) && model.setPart(Part::Files, false));
+    TEST_CHECK(in<setup::Ready>(model).commands.size() == 2 && !in<setup::Ready>(model).partOn(Part::Files));
+    TEST_CHECK(model.setCommand("files:~/bin", true) && in<setup::Ready>(model).partOn(Part::Files));
+    const auto request = model.apply("/f");
+    TEST_CHECK(request.has_value() && (request->parts == std::vector<Part>{Part::Look}));
+    TEST_CHECK(request->commands.size() == 3);
+  }
+
   void applyingEndsDoneOrFailedAndCanBeTriedAgain() {
     setup::ImportModel model = ready();
     TEST_CHECK(model.setCommand("shell:hooks.started", true) && model.setPart(Part::Machine, true));
@@ -141,5 +161,6 @@ int main() {
   theDryRunDecidesTheFirstState();
   partsAndCommandsStartAsTheyShould();
   theOtherModeRunsTheDryRunAgain();
+  yourOwnFilesAreAListOfTheirOwn();
   applyingEndsDoneOrFailedAndCanBeTriedAgain();
 }

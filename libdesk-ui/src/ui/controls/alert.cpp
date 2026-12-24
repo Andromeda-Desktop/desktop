@@ -12,6 +12,7 @@ namespace ui {
     auto text = ui::column(
         {.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s},
         ui::label({
+            .out = props.titleLabel,
             .text = props.title,
             .fontSize = Tokens::typeTitle3.size * s,
             .fontWeight = FontWeight::SemiBold,

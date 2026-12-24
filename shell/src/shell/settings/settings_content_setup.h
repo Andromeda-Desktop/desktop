@@ -40,12 +40,40 @@ namespace settings {
 
   void addSetupPage(Flex& content, const SetupDrawing& draw, SetupPageView view);
 
-  // One line of text with a chevron that opens the list under it.
+  // One line of text with a chevron, or a link, that opens the list under it.
   struct SetupNotice {
     std::string text;
     std::vector<std::string> lines;
     bool open = false;
     std::function<void()> onToggle;
+    std::string link = {}; // the link's words; empty: a chevron
+  };
+
+  // A file or folder of the user's own in the export sheet (mockup screen 9).
+  struct SetupOwnRow {
+    std::string path;
+    std::string detail;
+    bool folder = false;
+    std::function<void()> remove;
+  };
+
+  struct SetupOwnListView {
+    std::vector<SetupOwnRow> rows;
+    bool enabled = true; // false while the list is being changed
+    std::function<void()> addFolder;
+    std::function<void()> addFile;
+  };
+
+  // An entry a setup brings, in the import sheet (screen 10).
+  struct SetupOwnEntryRow {
+    std::string path;
+    std::string detail;
+    bool folder = false;
+    bool on = false;
+    bool open = false;
+    std::vector<std::string> files;
+    std::function<void()> onToggle; // shows or hides `files`
+    std::function<void(bool)> onSwitch;
   };
 
   struct SetupPartRow {
@@ -62,6 +90,8 @@ namespace settings {
   // A footnote line with a symbol ("Never included: ...").
   void addSetupNote(Flex& body, float scale, std::string_view glyph, std::string text, ColorRole glyphRole);
   void addSetupBusy(Flex& body, float scale, std::string text);
+  void addSetupOwnList(Flex& body, float scale, SetupOwnListView view);
+  void addSetupOwnEntries(Flex& body, float scale, std::vector<SetupOwnEntryRow> rows);
 
   struct SetupHeadView {
     desktop_layout::Miniature picture;

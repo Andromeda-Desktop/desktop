@@ -65,6 +65,25 @@ namespace settings {
       });
     }
 
+    std::unique_ptr<Node> link(std::string text, float scale, std::function<void()> onClick) {
+      const Button::ButtonStateColors state{
+          .bg = clearColorSpec(), .border = clearColorSpec(), .label = colorSpecFromRole(ColorRole::AccentText)
+      };
+      return ui::button({
+          .text = std::move(text),
+          .fontSize = Tokens::typeFootnote.size * scale,
+          .variant = ButtonVariant::Ghost,
+          .customPalette = Button::ButtonPalette{
+              .borderWidth = 0.0F, .normal = state, .hover = state, .pressed = state, .disabled = state, .selected = {}
+          },
+          .minHeight = Tokens::sizeControlS * scale,
+          .paddingV = 0.0F,
+          .paddingH = Tokens::spaceP8 * scale,
+          .radius = Style::scaledRadiusMd(scale),
+          .onClick = std::move(onClick),
+      });
+    }
+
     std::unique_ptr<Node> picture(
         const desktop_layout::Miniature& desktop, float width, float height, const SetupDrawing& draw
     ) {
@@ -96,7 +115,7 @@ namespace settings {
           .fontSize = Tokens::typeFootnote.size * scale,
           .fontWeight = now ? FontWeight::SemiBold : FontWeight::Normal,
           .color = colorSpecFromRole(now ? ColorRole::Label1 : ColorRole::Label2),
-          .maxLines = 2,
+          .maxLines = 3, // an action's name is a whole sentence
           .textAlign = now ? TextAlign::Start : TextAlign::End,
           .ellipsize = TextEllipsize::Middle,
           // Beside a color dot the text keeps its own width, so the two stay together.
@@ -276,9 +295,13 @@ namespace settings {
         .maxLines = 3,
         .flexGrow = 1.0F,
     }));
-    row->addChild(page_rows::chevronButton(
-        notice.text, scale, std::move(notice.onToggle), notice.open ? "chevron-down" : "chevron-right"
-    ));
+    if (notice.link.empty()) {
+      row->addChild(page_rows::chevronButton(
+          notice.text, scale, std::move(notice.onToggle), notice.open ? "chevron-down" : "chevron-right"
+      ));
+    } else {
+      row->addChild(link(std::move(notice.link), scale, std::move(notice.onToggle)));
+    }
     body.addChild(std::move(row));
     if (!notice.open) {
       return;
@@ -296,6 +319,65 @@ namespace settings {
       }));
       card.addChild(std::move(item));
     }
+  }
+
+  void addSetupOwnList(Flex& body, float scale, SetupOwnListView view) {
+    if (!view.rows.empty()) {
+      Flex& card = dialogCard(body, scale);
+      for (SetupOwnRow& entry : view.rows) {
+        Flex* row = page_rows::addTwoLineRow(
+            card, entry.folder ? "folder" : "file-text", std::move(entry.path), std::move(entry.detail), scale
+        );
+        auto remove = page_rows::iconButton(
+            "trash", i18n::tr("settings.setup.own.remove"), scale, std::move(entry.remove)
+        );
+        static_cast<Button&>(*remove).setEnabled(view.enabled);
+        row->addChild(std::move(remove));
+      }
+      addSettingsRowSeparators(card, scale);
+    }
+    auto buttons = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
+    buttons->setPadding(0.0F, Tokens::spaceP12 * scale);
+    const auto add = [&](const char* key, std::function<void()> onClick) {
+      auto button = capsule(i18n::tr(key), false, Tokens::sizeControlM, scale, std::move(onClick));
+      button->setEnabled(view.enabled);
+      buttons->addChild(std::move(button));
+    };
+    add("settings.setup.own.add-folder", std::move(view.addFolder));
+    add("settings.setup.own.add-file", std::move(view.addFile));
+    body.addChild(std::move(buttons));
+  }
+
+  void addSetupOwnEntries(Flex& body, float scale, std::vector<SetupOwnEntryRow> rows) {
+    addSetupNote(body, scale, "alert-triangle", i18n::tr("settings.setup.own.warning"), ColorRole::Warning);
+    Flex& card = dialogCard(body, scale);
+    for (SetupOwnEntryRow& entry : rows) {
+      // One child of the card per entry, so that no line comes between a row and its files.
+      auto block = ui::column({.align = FlexAlign::Stretch});
+      const std::string path = entry.path;
+      Flex* row = page_rows::addTwoLineRow(
+          *block, entry.folder ? "folder" : "file-text", std::move(entry.path), std::move(entry.detail), scale
+      );
+      row->addChild(page_rows::chevronButton(
+          path, scale, std::move(entry.onToggle), entry.open ? "chevron-down" : "chevron-right"
+      ));
+      row->addChild(ui::toggle({.checked = entry.on, .scale = scale, .onChange = std::move(entry.onSwitch)}));
+      if (entry.open) {
+        auto files = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * scale});
+        files->setPadding(Tokens::spaceP4 * scale, Tokens::spaceP8 * scale);
+        for (std::string& file : entry.files) {
+          files->addChild(ui::label({
+              .text = std::move(file),
+              .fontSize = Tokens::typeFootnote.size * scale,
+              .color = colorSpecFromRole(ColorRole::Label2),
+              .maxLines = 0,
+          }));
+        }
+        block->addChild(std::move(files));
+      }
+      card.addChild(std::move(block));
+    }
+    addSettingsRowSeparators(card, scale);
   }
 
   void addSetupBusy(Flex& body, float scale, std::string text) {

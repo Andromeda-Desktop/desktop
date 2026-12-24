@@ -32,6 +32,7 @@ namespace setup {
     // The dialog, registered once; this prompt outlives it.
     [[nodiscard]] std::unique_ptr<Panel> makePanel();
 
+    [[nodiscard]] std::string title() const;
     [[nodiscard]] std::string text() const;
     [[nodiscard]] bool busy() const noexcept { return m_busy; }
     void keep();

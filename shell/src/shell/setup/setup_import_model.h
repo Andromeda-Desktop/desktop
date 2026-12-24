@@ -19,6 +19,9 @@ namespace setup {
   };
   // The file changes nothing on this computer.
   struct Same {};
+  // The row of the sheet a command is listed under: your own files have their own.
+  [[nodiscard]] Part listOf(const Command& command);
+
   struct Ready {
     Plan plan;
     std::set<Part> parts;           // switched on by the user; see partOn

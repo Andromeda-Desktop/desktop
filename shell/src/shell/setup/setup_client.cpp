@@ -4,6 +4,7 @@
 #include "i18n/i18n.h"
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cstdlib>
 #include <ctime>
@@ -15,9 +16,10 @@ namespace setup {
     using Json = nlohmann::json;
     using std::chrono::seconds;
 
-    constexpr std::array<std::string_view, 7> kPartIds{
-        "look", "desktop", "input", "app", "machine", "system", "command"
+    constexpr std::array<std::string_view, 8> kPartIds{
+        "look", "desktop", "input", "app", "files", "machine", "system", "command"
     };
+    constexpr std::array<std::string_view, 4> kReasonsForTimer{"display", "input", "machine", "scale"};
 
     Error ours(std::string code) {
       return Error{.code = code, .message = i18n::tr("settings.setup.errors." + code), .hint = {}};
@@ -97,8 +99,40 @@ namespace setup {
       return out;
     }
 
+    // A line of an own entry's text: "~/<path>, N bytes, new|replaced".
+    OwnFile readOwnFile(std::string_view line) {
+      const auto last = line.rfind(", ");
+      const auto size = last == std::string_view::npos ? last : line.rfind(", ", last - 1);
+      if (size == std::string_view::npos) {
+        throw std::runtime_error("not a file line");
+      }
+      const std::string_view state = line.substr(last + 2);
+      const std::string_view count = line.substr(size + 2, last - size - 2);
+      OwnFile file{.path = std::string(line.substr(0, size))};
+      const auto [end, error] = std::from_chars(count.data(), count.data() + count.size(), file.bytes);
+      if (error != std::errc{} || std::string_view(end, count.data() + count.size()) != " bytes"
+          || (state != "new" && state != "replaced")) {
+        throw std::runtime_error("not a file line");
+      }
+      file.replaced = state == "replaced";
+      return file;
+    }
+
     Command readCommand(const Json& item) {
-      return {.owner = text(item, "owner"), .path = text(item, "path"), .text = text(item, "text")};
+      Command command{.owner = text(item, "owner"), .path = text(item, "path"), .text = text(item, "text")};
+      if (item.contains("folder")) {
+        OwnBrings brings{.folder = item.at("folder").get<bool>()};
+        for (std::size_t at = 0; at < command.text.size();) {
+          const std::size_t end = std::min(command.text.find('\n', at), command.text.size());
+          brings.files.push_back(readOwnFile(std::string_view(command.text).substr(at, end - at)));
+          at = end + 1;
+        }
+        if (brings.files.size() != item.at("files").get<std::size_t>()) {
+          throw std::runtime_error("files and lines differ");
+        }
+        command.own = std::move(brings);
+      }
+      return command;
     }
 
     std::string joined(const std::vector<Part>& parts) {
@@ -136,6 +170,17 @@ namespace setup {
         }
         if (item.at("timed").get<bool>()) {
           entry.deadline = item.at("deadline").get<std::int64_t>();
+          entry.because = item.at("because").get<std::vector<std::string>>();
+          for (const std::string& reason : entry.because) {
+            if (!std::ranges::contains(kReasonsForTimer, reason)) {
+              throw std::runtime_error("unknown reason");
+            }
+          }
+        }
+        if (const Json& from = item.at("from"); from.contains("restore")) {
+          entry.restored = from.at("restore").at("applied").get<std::int64_t>();
+        } else if (!from.contains("import")) {
+          throw std::runtime_error("unknown origin");
         }
         entries.push_back(std::move(entry));
       }
@@ -204,6 +249,24 @@ namespace setup {
     });
   }
 
+  Result<OwnList> parseOwnList(const process::RunResult& run) {
+    return parsed<OwnList>(run, [](const Json& data) {
+      OwnList out;
+      for (const Json& item : data.at("entries")) {
+        out.entries.push_back({
+            .path = text(item, "path"),
+            .folder = item.at("folder").get<bool>(),
+            .files = item.at("files").get<std::size_t>(),
+            .bytes = item.at("bytes").get<std::uint64_t>(),
+        });
+      }
+      out.leftOut = readLeftOut(data.at("left_out"));
+      out.bytes = data.at("bytes").get<std::uint64_t>();
+      out.limit = data.at("limit").get<std::uint64_t>();
+      return out;
+    });
+  }
+
   Result<void> parseDone(const process::RunResult& run) {
     const Result<Json> data = envelope(run);
     if (!data.has_value()) {
@@ -249,13 +312,40 @@ namespace setup {
     query<Plan>(Kind::ApplyPreview, std::move(args), seconds(60), &parsePlan, std::move(done));
   }
 
+  void Client::ownFiles(Done<OwnList> done) {
+    query<OwnList>(Kind::OwnList, {"own-files", "list"}, seconds(30), &parseOwnList, std::move(done));
+  }
+
+  void Client::previewOwnFiles(Done<ExportPreview> done) {
+    query<ExportPreview>(
+        Kind::OwnPreview, {"export", "--dry-run", "--parts", std::string(partId(Part::Files))}, seconds(60),
+        &parseExportPreview, std::move(done)
+    );
+  }
+
+  void Client::addOwnFiles(const std::filesystem::path& path, Done<void> done) {
+    act(Kind::Own, {"own-files", "add", path.string()}, seconds(30), std::move(done));
+  }
+
+  void Client::removeOwnFiles(const std::string& path, Done<void> done) {
+    act(Kind::Own, {"own-files", "remove", path}, seconds(30), std::move(done));
+  }
+
   void Client::cancelPreviews() {
-    for (const Kind kind : {Kind::ExportPreview, Kind::ApplyPreview}) {
+    for (const Kind kind : {Kind::ExportPreview, Kind::ApplyPreview, Kind::OwnList, Kind::OwnPreview}) {
       Slot& preview = slot(kind);
       preview.latest.cancel();
       if (preview.cancel != nullptr) {
         preview.cancel->store(true);
       }
+    }
+  }
+
+  void Client::cancelExportPreview() {
+    Slot& preview = slot(Kind::ExportPreview);
+    preview.latest.cancel();
+    if (preview.cancel != nullptr) {
+      preview.cancel->store(true);
     }
   }
 

@@ -2,6 +2,7 @@
 #include "shell/setup/setup_words.h"
 #include "tests/test_check.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <string>
 
@@ -93,6 +94,118 @@ namespace {
     TEST_CHECK(rows[1].now.text == i18n::tr("settings.setup.values.from-the-file"));
   }
 
+  void changeListsReadWithoutTheirPage() {
+    auto bar = entry("Position", {"bar", "position"}, settings::ToggleSetting{});
+    bar.section = settings::SettingsSection::Bar;
+    auto dock = entry("Position", {"dock", "position"}, settings::ToggleSetting{});
+    dock.section = settings::SettingsSection::Dock;
+    const std::vector<settings::SettingEntry> registry{
+        bar, dock,
+        entry("Gaps", {"andromeda", "layout", "gaps"}, settings::StepperSetting{}),
+        entry("Folder", {"shell", "screenshot_directory"}, settings::ToggleSetting{}),
+        entry("Theme Mode", {"theme", "mode"}, settings::SelectSetting{.options = {{"dark", "Dark", {}}}}),
+    };
+    const std::vector<CompositorAction> actions{{.name = "close-window", .summary = "Close window"}};
+    setup::Plan plan;
+    plan.changes = {
+        {.part = setup::Part::Desktop, .owner = "shell", .path = "bar.position", .old = "top", .now = "left"},
+        {.part = setup::Part::Desktop, .owner = "shell", .path = "dock.position", .old = "left", .now = "bottom"},
+        {.part = setup::Part::Desktop, .owner = "shell", .path = "shell.screenshot_directory", .old = nullptr,
+         .now = "/home/t/Shots"},
+        {.part = setup::Part::Desktop, .owner = "compositor", .path = "layout.gaps", .old = 8, .now = 4},
+        {.part = setup::Part::Desktop, .owner = "compositor", .path = "appearance.scheme", .old = nullptr,
+         .now = "dark"},
+        {.part = setup::Part::Desktop, .owner = "compositor", .path = "keybinds.Mod+Q", .old = "spawn:foot",
+         .now = "close-window"},
+    };
+    const auto rows = setup::changeRows(setup::Part::Desktop, plan, registry, actions);
+    const auto row = [&rows](std::string_view name) -> const setup::ChangeRow& {
+      const auto it = std::ranges::find(rows, name, &setup::ChangeRow::name);
+      TEST_CHECK(it != rows.end());
+      return *it;
+    };
+    TEST_CHECK(row("Bar: Position").now.text == "left" && row("Dock: Position").now.text == "bottom");
+    const std::string folder = setup::listedName(registry, "shell", "shell.screenshot_directory");
+    TEST_CHECK(folder.ends_with(": Folder"));
+    TEST_CHECK(row(folder).now.text == "~/Shots");
+    TEST_CHECK(row("Gaps").now.text == "4");
+    const auto scheme = std::ranges::find(rows, "Dark", [](const setup::ChangeRow& r) { return r.now.text; });
+    TEST_CHECK(scheme != rows.end());
+    const setup::ChangeRow& shortcut = row("Shortcut Super+Q");
+    // A command of one's own stays as it is written.
+    TEST_CHECK(shortcut.now.text == "Close window" && shortcut.old.text == "spawn:foot");
+  }
+
+  void commandsReadWithoutTheirSyntax() {
+    TEST_CHECK(setup::commandShown({.owner = "compositor", .path = "keybinds.Mod+T", .text = "spawn:foot -e htop"})
+               == "foot -e htop");
+    TEST_CHECK(setup::commandShown({.owner = "shell", .path = "hooks.started", .text = R"(["a","b c"])"}) == "a\nb c");
+    TEST_CHECK(setup::commandShown({.owner = "shell", .path = "hooks.started", .text = "[ -f x ]"}) == "[ -f x ]");
+    TEST_CHECK(setup::commandShown({.owner = "shell", .path = "plugins.auto_update", .text = "official"})
+               == i18n::tr("settings.options.plugins.auto-update.official"));
+    TEST_CHECK(setup::errorText({.code = "trial", .message = "A setup waits.", .hint = "Keep or undo it first."})
+               == "A setup waits. Keep or undo it first.");
+    TEST_CHECK(setup::errorText({.code = "exists", .message = "It exists.", .hint = "Add --force to replace it."})
+               == "It exists.");
+    TEST_CHECK(setup::errorText({.code = "unfinished", .message = "Stopped.", .hint = "andromeda-setup recover does it."})
+               == "Stopped.");
+    TEST_CHECK(setup::errorText({.code = "no-timer", .message = "No timer.",
+                                 .hint = "Nothing was changed. --no-return applies without it."})
+               == "No timer. Nothing was changed.");
+  }
+
+  void yourOwnFilesReadAsCountsAndSizes() {
+    setup::OwnList list;
+    TEST_CHECK(setup::ownSummary(list) == "None added");
+    list.entries = {{.path = "~/.config/nvim", .folder = true, .files = 38, .bytes = 1'200'000},
+                    {.path = "~/.bashrc", .folder = false, .files = 1, .bytes = 4'000}};
+    list.bytes = 1'204'000;
+    TEST_CHECK(setup::ownSummary(list) == "39 files, 1.2 MB");
+    TEST_CHECK(setup::ownEntryDetail(list.entries[0]) == "38 files, 1.2 MB");
+    TEST_CHECK(setup::ownEntryDetail(list.entries[1]) == "4.0 KB");
+
+    const setup::OwnBrings folder{.folder = true,
+                                  .files = {{.path = "~/bin/a", .bytes = 1, .replaced = true},
+                                            {.path = "~/bin/b", .bytes = 1, .replaced = false}}};
+    TEST_CHECK(setup::ownBroughtDetail(folder) == "2 files, 1 replaces yours");
+    TEST_CHECK(setup::ownBroughtDetail({.folder = false, .files = {{.path = "~/.bashrc", .replaced = true}}})
+               == "Replaces yours");
+    TEST_CHECK(setup::ownFileLine(folder.files[0], "~/bin").starts_with("a: replaces yours"));
+    TEST_CHECK(setup::ownBroughtSummary({
+                   {.owner = "files", .own = setup::OwnBrings{.folder = true}},
+                   {.owner = "files", .own = setup::OwnBrings{.folder = true}},
+                   {.owner = "files", .own = setup::OwnBrings{}},
+                   {.owner = "shell"},
+               })
+               == "2 folders, 1 file");
+
+    const auto secret = setup::ownStays({{.owner = "files", .path = "files/home/.netrc", .reason = "secret"},
+                                         {.owner = "shell", .path = "a.b", .reason = "secret"}});
+    TEST_CHECK(secret.text == "1 file stays here because it holds a password.");
+    TEST_CHECK(secret.lines == std::vector<std::string>{"~/.netrc"});
+    const auto mixed = setup::ownStays({{.owner = "files", .path = "files/home/a", .reason = "secret"},
+                                        {.owner = "files", .path = "files/home/b", .reason = "link"}});
+    TEST_CHECK(mixed.text == "2 files stay here." && mixed.lines.at(1).starts_with("~/b: "));
+    TEST_CHECK(setup::ownStays({}).lines.empty());
+  }
+
+  void aRestoreSaysItIsOne() {
+    setup::Entry entry{.name = "Studio desk"};
+    TEST_CHECK(setup::previousTitle(entry) == "Before importing Studio desk");
+    TEST_CHECK(setup::keepTitle(entry) == "Keep this setup?");
+    TEST_CHECK(setup::keepText(entry, 0) == "Studio desk is now in use.");
+    entry.deadline = 1;
+    entry.because = {"display"};
+    TEST_CHECK(setup::keepText(entry, 9).contains("It changes your display settings,"));
+    entry.because = {"input", "machine", "scale"};
+    TEST_CHECK(setup::keepText(entry, 9).contains("your scaling, input and device settings,"));
+    entry.restored = 1795000000;
+    TEST_CHECK(setup::previousTitle(entry).starts_with("Before restoring the setup from "));
+    TEST_CHECK(setup::keepTitle(entry) == "Keep the restored setup?");
+    TEST_CHECK(setup::keepText(entry, 1).contains("returns in 1 second unless you keep it."));
+    TEST_CHECK(!setup::keepText(entry, 1).contains("Studio desk"));
+  }
+
   void onlyAnUnansweredOrUnfinishedCallMayHaveChanged() {
     for (const char* code : {"timeout", "bad-reply", "unfinished"}) {
       TEST_CHECK(setup::Error{.code = code}.mayHaveChanged());
@@ -154,6 +267,7 @@ namespace {
 int main(int argc, char** argv) {
   TEST_CHECK(argc == 2);
   setenv("ANDROMEDA_ASSETS_DIR", argv[1], 1);
+  setenv("HOME", "/home/t", 1);
   i18n::Service::instance().init("en");
   hiddenCharactersShow();
   valuesReadAsSettingsShowsThem();
@@ -162,4 +276,8 @@ int main(int argc, char** argv) {
   picturesAndWholeFilesReadAsWords();
   onlyAnUnansweredOrUnfinishedCallMayHaveChanged();
   exportRowsSayWhatIsInThem();
+  changeListsReadWithoutTheirPage();
+  commandsReadWithoutTheirSyntax();
+  yourOwnFilesReadAsCountsAndSizes();
+  aRestoreSaysItIsOne();
 }

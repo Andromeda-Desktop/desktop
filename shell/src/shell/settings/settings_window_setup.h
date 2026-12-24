@@ -1,5 +1,6 @@
 #pragma once
 
+#include "compositors/settings_control.h"
 #include "core/timer_manager.h"
 #include "shell/settings/settings_registry.h"
 #include "shell/settings/settings_sheet_modal.h"
@@ -11,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -36,6 +38,7 @@ namespace settings {
       std::function<const std::vector<SettingEntry>&()> registry;
       std::function<const Config&()> config;
       std::function<std::string()> wallpaper;
+      std::function<std::span<const CompositorAction>()> actions; // the compositor's own, for their names
     };
 
     explicit SetupController(Host host);
@@ -57,13 +60,24 @@ namespace settings {
       std::optional<setup::ExportPreview> chosen; // the switched-on parts, for the size and what stays here
       bool leftOutOpen = false;
       bool writing = false;
+      std::optional<setup::OwnList> own;              // your own files
+      std::optional<setup::ExportPreview> ownPreview; // what of them an export leaves here
+      bool ownStaysOpen = false;                      // the list on the sheet's first page
+      bool ownListStaysOpen = false;                  // and the one under the list of your own files
+      bool changingOwn = false;
     };
     enum class Sheet : std::uint8_t { None, Export, Import };
-    enum class View : std::uint8_t { Parts, Changes, Commands };
+    enum class View : std::uint8_t { Parts, Changes, Commands, Own };
 
     void openExport();
     void previewExportRows();
     void previewExportSize();
+    void listOwnFiles();
+    void previewOwnFiles();
+    void chooseOwnFiles(bool folder);
+    void changeOwnFiles(const std::function<void(setup::Client::Done<void>)>& change);
+    void populateOwnList(Flex& body);
+    void populateOwnEntries(Flex& body, const setup::Ready& ready);
     void chooseExportFile();
     void writeExport(const std::filesystem::path& target);
     void chooseImportFile();
@@ -109,6 +123,7 @@ namespace settings {
     View m_view = View::Parts;
     setup::Part m_viewPart = setup::Part::Look;
     bool m_misfitOpen = false;
+    std::set<std::string> m_openEntries; // Command::key() of the own entries whose files are listed
 
     Timer m_busyTimer;
     bool m_busy = false; // an answer has taken long enough to say so

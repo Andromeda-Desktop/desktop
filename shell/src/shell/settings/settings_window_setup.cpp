@@ -34,12 +34,13 @@ namespace settings {
     // The body of the import sheet with a five-part file, so that the answer does not change the sheet's size.
     constexpr float kImportBodyHeight = 392.0F;
 
-    constexpr std::array<setup::Part, 6> kExportParts{
-        setup::Part::Look,    setup::Part::Desktop, setup::Part::Input,
-        setup::Part::App,     setup::Part::Machine, setup::Part::Command,
+    constexpr std::array<setup::Part, 7> kExportParts{
+        setup::Part::Look,  setup::Part::Desktop, setup::Part::Input,   setup::Part::App,
+        setup::Part::Files, setup::Part::Machine, setup::Part::Command,
     };
-    constexpr std::array<setup::Part, 5> kImportParts{
-        setup::Part::Look, setup::Part::Desktop, setup::Part::Input, setup::Part::App, setup::Part::Machine,
+    constexpr std::array<setup::Part, 6> kImportParts{
+        setup::Part::Look, setup::Part::Desktop, setup::Part::Input,
+        setup::Part::App,  setup::Part::Files,   setup::Part::Machine,
     };
 
     template <typename... Handlers> struct Overloaded : Handlers... {
@@ -134,7 +135,7 @@ namespace settings {
         const std::string failed = entries.has_value() ? std::string{} : setup::errorText(entries.error());
         std::vector<setup::Entry> now = entries.has_value() ? std::move(*entries) : std::vector<setup::Entry>{};
         const bool same = std::ranges::equal(now, m_entries, [](const auto& a, const auto& b) {
-          return a.number == b.number && a.name == b.name && a.applied == b.applied;
+          return a.number == b.number && a.name == b.name && a.applied == b.applied && a.restored == b.restored;
         });
         if (!same || failed != m_listError) {
           m_entries = std::move(now);
@@ -153,7 +154,7 @@ namespace settings {
     };
     for (const setup::Entry& entry : m_entries) {
       view.previous.push_back({
-          .title = i18n::tr("settings.setup.page.before", "name", setup::shownName(entry.name)),
+          .title = setup::previousTitle(entry),
           .when = whenText(entry.applied),
           .restore = [this, entry] { askRestore(entry); },
       });
@@ -216,6 +217,7 @@ namespace settings {
     m_sheet = sheet;
     m_view = View::Parts;
     m_misfitOpen = false;
+    m_openEntries.clear();
     m_defaultButton = nullptr;
     m_sheetModal.resetScroll();
     const float scale = m_host.scale();
@@ -277,7 +279,9 @@ namespace settings {
     m_sheetModal.setSheetTitle(
         view == View::Changes        ? setup::partName(part)
             : view == View::Commands ? setup::partName(setup::Part::Command)
-                                     : i18n::tr("settings.setup.import.title")
+            : view == View::Own      ? setup::partName(setup::Part::Files)
+            : m_sheet == Sheet::Export ? i18n::tr("settings.setup.export.title")
+                                       : i18n::tr("settings.setup.import.title")
     );
     rebuildSheet();
   }
@@ -299,7 +303,11 @@ namespace settings {
     m_defaultButton = nullptr;
     switch (m_sheet) {
     case Sheet::Export:
-      populateExport(body);
+      if (m_view == View::Own) {
+        populateOwnList(body);
+      } else {
+        populateExport(body);
+      }
       break;
     case Sheet::Import:
       populateImport(body);
@@ -307,8 +315,8 @@ namespace settings {
     case Sheet::None:
       break;
     }
-    // A command turns on by its switch alone, never by a click on the text one reads.
-    if (m_view != View::Commands) {
+    // What brings programs or removes a file turns on by its own control alone, never by a click on its text.
+    if (m_view == View::Parts || m_view == View::Changes) {
       SettingsControlFactory::bindRowClicks(body);
     }
   }
@@ -320,12 +328,16 @@ namespace settings {
     m_export.parts = {setup::Part::Look, setup::Part::Desktop, setup::Part::Input, setup::Part::App};
     openSheet(Sheet::Export, i18n::tr("settings.setup.export.title"));
     previewExportRows();
+    listOwnFiles();
   }
 
   void SetupController::previewExportRows() {
     waitForAnswer();
+    // Your own files have their own list: more of them than a setup carries would refuse the whole answer here.
+    std::set<setup::Part> rows(kExportParts.begin(), kExportParts.end());
+    rows.erase(setup::Part::Files);
     m_client.previewExport(
-        {kExportParts.begin(), kExportParts.end()},
+        rows,
         [this](setup::Result<setup::ExportPreview> preview) {
           answered();
           if (!preview.has_value()) {
@@ -339,9 +351,129 @@ namespace settings {
     );
   }
 
+  void SetupController::listOwnFiles() {
+    m_client.ownFiles([this](setup::Result<setup::OwnList> list) {
+      if (m_sheet != Sheet::Export) {
+        return;
+      }
+      if (!list.has_value()) {
+        m_sheetModal.setStatusMessage(setup::errorText(list.error()), true);
+      } else {
+        m_export.own = std::move(*list);
+        if (m_export.own->entries.empty()) {
+          m_export.parts.erase(setup::Part::Files);
+          m_export.ownPreview.reset();
+        } else {
+          previewOwnFiles();
+        }
+        if (m_export.all.has_value()) {
+          previewExportSize();
+        }
+      }
+      rebuildSheet();
+    });
+  }
+
+  void SetupController::previewOwnFiles() {
+    m_client.previewOwnFiles([this](setup::Result<setup::ExportPreview> preview) {
+      if (m_sheet != Sheet::Export) {
+        return;
+      }
+      if (!preview.has_value()) {
+        m_export.ownPreview.reset();
+        m_sheetModal.setStatusMessage(setup::errorText(preview.error()), true);
+      } else {
+        m_export.ownPreview = std::move(*preview);
+      }
+      rebuildSheet();
+    });
+  }
+
+  void SetupController::chooseOwnFiles(bool folder) {
+    FileDialogOptions options;
+    options.mode = folder ? FileDialogMode::SelectFolder : FileDialogMode::Open;
+    options.title = i18n::tr(folder ? "settings.setup.own.add-folder-title" : "settings.setup.own.add-file-title");
+    options.showHiddenFiles = true;
+    const bool opened = FileDialog::open(std::move(options), [this](std::optional<std::filesystem::path> path) {
+      if (path.has_value() && m_sheet == Sheet::Export) {
+        changeOwnFiles([this, &path](setup::Client::Done<void> done) {
+          m_client.addOwnFiles(*path, std::move(done));
+        });
+      }
+    });
+    if (!opened) {
+      m_sheetModal.setStatusMessage(i18n::tr("settings.setup.errors.no-dialog"), true);
+    }
+  }
+
+  void SetupController::changeOwnFiles(const std::function<void(setup::Client::Done<void>)>& change) {
+    m_export.changingOwn = true;
+    m_sheetModal.clearStatusMessage();
+    rebuildSheet();
+    change([this](setup::Result<void> result) {
+      m_export.changingOwn = false;
+      if (m_sheet != Sheet::Export) {
+        return;
+      }
+      if (!result.has_value()) {
+        m_sheetModal.setStatusMessage(setup::errorText(result.error()), true);
+      } else {
+        listOwnFiles();
+      }
+      rebuildSheet();
+    });
+  }
+
+  void SetupController::populateOwnList(Flex& body) {
+    if (!m_export.own.has_value()) {
+      return;
+    }
+    const float scale = m_host.scale();
+    SetupOwnListView view{
+        .rows = {},
+        .enabled = !m_export.changingOwn,
+        .addFolder = [this] { chooseOwnFiles(true); },
+        .addFile = [this] { chooseOwnFiles(false); },
+    };
+    for (const setup::OwnEntry& entry : m_export.own->entries) {
+      view.rows.push_back({
+          .path = setup::printable(entry.path),
+          .detail = setup::ownEntryDetail(entry),
+          .folder = entry.folder,
+          .remove = [this, path = entry.path] {
+            // Deferred: the rebuild destroys the button whose click is still dispatching.
+            DeferredCall::callLaterIfAlive(m_alive, [this, path] {
+              changeOwnFiles([this, &path](setup::Client::Done<void> done) {
+                m_client.removeOwnFiles(path, std::move(done));
+              });
+            });
+          },
+      });
+    }
+    addSetupOwnList(body, scale, std::move(view));
+    // The export reads the files and finds the secrets; the list alone knows the rest.
+    setup::Stays stays =
+        setup::ownStays(m_export.ownPreview.has_value() ? m_export.ownPreview->leftOut : m_export.own->leftOut);
+    if (stays.lines.empty()) {
+      return;
+    }
+    addSetupNotice(
+        body, scale, "shield",
+        {.text = std::move(stays.text),
+         .lines = std::move(stays.lines),
+         .open = m_export.ownListStaysOpen,
+         .onToggle =
+             [this] {
+               m_export.ownListStaysOpen = !m_export.ownListStaysOpen;
+               DeferredCall::callLaterIfAlive(m_alive, [this] { rebuildSheet(); });
+             },
+         .link = i18n::tr(m_export.ownListStaysOpen ? "settings.setup.own.hide" : "settings.setup.own.show")}
+    );
+  }
+
   void SetupController::previewExportSize() {
     if (m_export.parts.empty()) {
-      m_client.cancelPreviews();
+      m_client.cancelExportPreview();
       m_export.chosen.reset();
       return;
     }
@@ -360,7 +492,8 @@ namespace settings {
     const float scale = m_host.scale();
     std::vector<SetupPartRow> rows;
     for (const setup::Part part : kExportParts) {
-      rows.push_back({
+      const bool files = part == setup::Part::Files;
+      SetupPartRow row{
           .part = part,
           .value = m_export.all.has_value() ? setup::exportValue(part, *m_export.all) : std::string{},
           .on = m_export.parts.contains(part),
@@ -376,7 +509,15 @@ namespace settings {
             rebuildSheet();
           },
           .onOpen = {},
-      });
+      };
+      if (files) {
+        row.value = m_export.own.has_value() ? setup::ownSummary(*m_export.own) : std::string{};
+        row.enabled = row.enabled && m_export.own.has_value() && !m_export.own->entries.empty();
+        if (m_export.own.has_value()) {
+          row.onOpen = [this] { showView(View::Own, setup::Part::Files); };
+        }
+      }
+      rows.push_back(std::move(row));
     }
     addSetupParts(body, scale, std::move(rows));
     addSetupNote(body, scale, "shield", i18n::tr("settings.setup.export.never"), ColorRole::Label2);
@@ -385,21 +526,34 @@ namespace settings {
     }
     SetupNotice notice{.open = m_export.leftOutOpen};
     for (const setup::LeftOut& left : m_export.chosen->leftOut) {
-      if (left.reason == "secret" || left.reason == "home") {
+      if (left.owner != "files" && (left.reason == "secret" || left.reason == "home")) {
         notice.lines.push_back(
             setup::listedName(m_host.registry(), left.owner, left.path) + ": " + setup::reasonText(left.reason)
         );
       }
     }
-    if (notice.lines.empty()) {
+    if (!notice.lines.empty()) {
+      notice.text = i18n::trp("settings.setup.export.left-out", static_cast<long>(notice.lines.size()));
+      notice.onToggle = [this] {
+        m_export.leftOutOpen = !m_export.leftOutOpen;
+        rebuildSheet();
+      };
+      addSetupNotice(body, scale, "info-circle", std::move(notice));
+    }
+    setup::Stays stays = setup::ownStays(m_export.chosen->leftOut);
+    if (stays.lines.empty()) {
       return;
     }
-    notice.text = i18n::trp("settings.setup.export.left-out", static_cast<long>(notice.lines.size()));
-    notice.onToggle = [this] {
-      m_export.leftOutOpen = !m_export.leftOutOpen;
-      rebuildSheet();
-    };
-    addSetupNotice(body, scale, "info-circle", std::move(notice));
+    addSetupNotice(
+        body, scale, "info-circle",
+        {.text = std::move(stays.text),
+         .lines = std::move(stays.lines),
+         .open = m_export.ownStaysOpen,
+         .onToggle = [this] {
+           m_export.ownStaysOpen = !m_export.ownStaysOpen;
+           rebuildSheet();
+         }}
+    );
   }
 
   void SetupController::chooseExportFile() {
@@ -598,7 +752,7 @@ namespace settings {
       const std::size_t defaults = it != ready->plan.parts.end() ? it->second.defaults : 0;
       addSetupChanges(
           body, scale,
-          {.rows = setup::changeRows(m_viewPart, ready->plan, m_host.registry()),
+          {.rows = setup::changeRows(m_viewPart, ready->plan, m_host.registry(), m_host.actions()),
            .defaults = defaults > 0
                ? i18n::trp("settings.setup.import.defaults", static_cast<long>(defaults))
                : std::string{}}
@@ -609,7 +763,49 @@ namespace settings {
       body.setMinHeight(0.0F);
       populateCommands(body, *ready);
       break;
+    case View::Own:
+      body.setMinHeight(0.0F);
+      populateOwnEntries(body, *ready);
+      break;
     }
+  }
+
+  void SetupController::populateOwnEntries(Flex& body, const setup::Ready& ready) {
+    const bool editable = std::holds_alternative<setup::Ready>(m_import.state());
+    std::vector<SetupOwnEntryRow> rows;
+    for (const setup::Command& command : ready.plan.commands) {
+      if (!command.own.has_value()) {
+        continue;
+      }
+      const std::string key = command.key();
+      SetupOwnEntryRow row{
+          .path = setup::printable(command.path),
+          .detail = setup::ownBroughtDetail(*command.own),
+          .folder = command.own->folder,
+          .on = ready.commands.contains(key),
+          .open = m_openEntries.contains(key),
+          .files = {},
+          .onToggle = [this, key] {
+            if (!m_openEntries.erase(key)) {
+              m_openEntries.insert(key);
+            }
+            DeferredCall::callLaterIfAlive(m_alive, [this] { rebuildSheet(); });
+          },
+          .onSwitch = [this, key, editable](bool on) {
+            if (editable) {
+              m_import.setCommand(key, on);
+            }
+            rebuildSheet();
+          },
+      };
+      if (row.open) {
+        for (const setup::OwnFile& file : command.own->files) {
+          row.files.push_back(setup::ownFileLine(file, command.path));
+        }
+      }
+      rows.push_back(std::move(row));
+    }
+    addSetupOwnEntries(body, m_host.scale(), std::move(rows));
   }
 
   void SetupController::populateReady(Flex& body, const setup::Ready& ready) {
@@ -636,6 +832,25 @@ namespace settings {
         continue;
       }
       const std::size_t changes = ready.changes(part);
+      if (part == setup::Part::Files) {
+        SetupPartRow row{
+            .part = part,
+            .value = changes == 0 ? i18n::tr("settings.setup.import.no-changes")
+                                  : setup::ownBroughtSummary(plan.commands),
+            .on = ready.partOn(part),
+            .enabled = editable && changes > 0,
+            .onSwitch = [this](bool on) {
+              m_import.setPart(setup::Part::Files, on);
+              rebuildSheet();
+            },
+            .onOpen = {},
+        };
+        if (changes > 0) {
+          row.onOpen = [this] { showView(View::Own, setup::Part::Files); };
+        }
+        rows.push_back(std::move(row));
+        continue;
+      }
       SetupPartRow row{
           .part = part,
           .value = changes == 0 ? i18n::tr("settings.setup.import.no-changes")
@@ -653,11 +868,14 @@ namespace settings {
       }
       rows.push_back(std::move(row));
     }
-    if (!plan.commands.empty()) {
+    const auto commands = std::ranges::count_if(plan.commands, [](const setup::Command& command) {
+      return setup::listOf(command) == setup::Part::Command;
+    });
+    if (commands > 0) {
       const bool offered = ready.changes(setup::Part::Command) > 0;
       SetupPartRow row{
           .part = setup::Part::Command,
-          .value = offered ? i18n::tr("settings.setup.import.review", "count", plan.commands.size())
+          .value = offered ? i18n::tr("settings.setup.import.review", "count", commands)
                            : i18n::tr("settings.setup.import.no-changes"),
           .on = ready.partOn(setup::Part::Command),
           .enabled = editable && offered,
@@ -708,9 +926,12 @@ namespace settings {
     const bool editable = std::holds_alternative<setup::Ready>(m_import.state());
     std::vector<SetupCommandRow> rows;
     for (const setup::Command& command : ready.plan.commands) {
+      if (setup::listOf(command) != setup::Part::Command) {
+        continue;
+      }
       rows.push_back({
           .when = setup::commandTitle(command, m_host.registry()),
-          .text = setup::commandText(command.text),
+          .text = setup::commandShown(command),
           .on = ready.commands.contains(command.key()),
           .plugin = setup::isPlugin(command),
           .onSwitch = [this, key = command.key(), editable](bool on) {
@@ -732,6 +953,21 @@ namespace settings {
     std::vector<SetupFooterButton> buttons;
     switch (m_sheet) {
     case Sheet::Export:
+      if (m_view == View::Own) {
+        if (m_export.own.has_value()) {
+          note = i18n::tr(
+              "settings.setup.own.total", "size", formatFileSize(m_export.own->bytes), "limit",
+              formatFileSize(m_export.own->limit)
+          );
+        }
+        buttons.push_back({
+            .text = i18n::tr("settings.setup.import.done"),
+            .primary = true,
+            .onClick = [this] { showView(View::Parts, m_viewPart); },
+            .out = &m_defaultButton,
+        });
+        break;
+      }
       if (m_export.chosen.has_value()) {
         note = i18n::tr("settings.setup.export.size", "size", formatFileSize(m_export.chosen->bytes));
       }
@@ -747,6 +983,9 @@ namespace settings {
       break;
     case Sheet::Import: {
       if (m_view != View::Parts) {
+        if (m_view == View::Own) {
+          note = i18n::tr("settings.setup.own.undo-note");
+        }
         buttons.push_back({
             .text = i18n::tr("settings.setup.import.done"),
             .primary = true,
@@ -809,6 +1048,12 @@ void SettingsWindow::addSetupContent(float scale) {
         .registry = [this]() -> const std::vector<settings::SettingEntry>& { return m_settingsRegistry; },
         .config = [this]() -> const Config& { return m_config->config(); },
         .wallpaper = [this] { return m_config->getDefaultWallpaperPath(); },
+        .actions = [this]() -> std::span<const CompositorAction> {
+          if (m_compositorSettings == nullptr) {
+            return {};
+          }
+          return m_compositorSettings->actions();
+        },
     });
   }
   m_setup->addContent(*m_contentContainer, scale);

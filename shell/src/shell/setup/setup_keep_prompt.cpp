@@ -39,7 +39,7 @@ namespace setup {
         const float scale = contentScale();
         auto root = ui::column({.align = FlexAlign::Center, .justify = FlexJustify::Center});
         root->addChild(ui::alertCard({
-            .title = i18n::tr("settings.setup.keep.title"),
+            .title = m_prompt.title(),
             .titleEllipsize = std::nullopt,
             .body = m_prompt.text(),
             .excerpt = {},
@@ -53,6 +53,7 @@ namespace setup {
             .defaultIndex = 1,
             .defaultButton = &m_keep,
             .bodyLabel = &m_text,
+            .titleLabel = &m_title,
             .scale = scale,
             .footerButtons = true,
         }));
@@ -66,6 +67,7 @@ namespace setup {
       void onClose() override {
         m_root = nullptr;
         m_text = nullptr;
+        m_title = nullptr;
         m_keep = nullptr;
         clearReleasedRoot();
       }
@@ -96,6 +98,10 @@ namespace setup {
       }
 
       void doUpdate(Renderer& /*renderer*/) override {
+        // A newer setup may wait while the dialog is up.
+        if (m_title != nullptr) {
+          m_title->setText(m_prompt.title());
+        }
         if (m_text != nullptr) {
           m_text->setText(m_prompt.text());
         }
@@ -104,6 +110,7 @@ namespace setup {
       KeepPrompt& m_prompt;
       Node* m_root = nullptr;
       Label* m_text = nullptr;
+      Label* m_title = nullptr;
       Button* m_keep = nullptr;
     };
 
@@ -208,14 +215,13 @@ namespace setup {
     }
   }
 
+  std::string KeepPrompt::title() const { return m_entry.has_value() ? keepTitle(*m_entry) : std::string{}; }
+
   std::string KeepPrompt::text() const {
     if (!m_entry.has_value()) {
       return {};
     }
-    const std::string name = shownName(m_entry->name);
-    std::string out = m_entry->deadline.has_value()
-        ? i18n::trp("settings.setup.keep.timed", secondsLeft(), "name", name)
-        : i18n::tr("settings.setup.keep.untimed", "name", name);
+    std::string out = keepText(*m_entry, secondsLeft());
     if (!m_error.empty()) {
       out += "\n\n" + m_error;
     }

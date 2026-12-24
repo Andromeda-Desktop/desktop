@@ -25,7 +25,7 @@
 namespace setup {
 
   // The parts of a setup file, in the order the sheets list them.
-  enum class Part : std::uint8_t { Look, Desktop, Input, App, Machine, System, Command };
+  enum class Part : std::uint8_t { Look, Desktop, Input, App, Files, Machine, System, Command };
   [[nodiscard]] std::string_view partId(Part part);
   [[nodiscard]] std::optional<Part> partFromId(std::string_view id);
 
@@ -55,6 +55,28 @@ namespace setup {
     State state = State::Kept;
     bool current = false;
     std::optional<std::int64_t> deadline; // only a timed setup
+    std::optional<std::int64_t> restored; // a restore: when the setup it went back to was applied
+    std::vector<std::string> because;     // why it is timed: "display", "input", "machine", "scale"
+  };
+
+  // One of the files an entry of your own files writes.
+  struct OwnFile {
+    std::string path; // "~/…"
+    std::uint64_t bytes = 0;
+    bool replaced = false;
+  };
+
+  struct OwnBrings {
+    bool folder = false;
+    std::vector<OwnFile> files;
+  };
+
+  // A line of the list of your own files.
+  struct OwnEntry {
+    std::string path; // "~/…"
+    bool folder = false;
+    std::size_t files = 0;
+    std::uint64_t bytes = 0;
   };
 
   struct Path {
@@ -73,6 +95,7 @@ namespace setup {
     std::string path;
     std::string text;
     bool taken = false;
+    std::optional<OwnBrings> own; // set: an entry of your own files
     // As `apply --command` names it.
     [[nodiscard]] std::string key() const { return owner + ':' + path; }
   };
@@ -89,6 +112,13 @@ namespace setup {
     std::vector<Command> commands;
     std::size_t images = 0;
     std::uint64_t bytes = 0;
+  };
+
+  struct OwnList {
+    std::vector<OwnEntry> entries;
+    std::vector<LeftOut> leftOut;
+    std::uint64_t bytes = 0; // what all of them hold
+    std::uint64_t limit = 0; // the most a setup carries
   };
 
   struct Change {
@@ -119,6 +149,7 @@ namespace setup {
   [[nodiscard]] Result<std::vector<Entry>> parseList(const process::RunResult& run);
   [[nodiscard]] Result<ExportPreview> parseExportPreview(const process::RunResult& run);
   [[nodiscard]] Result<Plan> parsePlan(const process::RunResult& run);
+  [[nodiscard]] Result<OwnList> parseOwnList(const process::RunResult& run);
   // For the calls of which only success matters.
   [[nodiscard]] Result<void> parseDone(const process::RunResult& run);
 
@@ -148,8 +179,12 @@ namespace setup {
     void previewApply(
         const std::filesystem::path& source, Mode mode, const std::filesystem::path& pictures, Done<Plan> done
     );
-    // Forgets the two previews: they are cancelled and never answer.
+    void ownFiles(Done<OwnList> done);
+    // What an export of your own files alone would leave out.
+    void previewOwnFiles(Done<ExportPreview> done);
+    // Forgets the previews and the list of your own files: they are cancelled and never answer.
     void cancelPreviews();
+    void cancelExportPreview();
 
     // These change something: while one of a kind runs, another one answers "busy".
     void writeExport(
@@ -160,9 +195,24 @@ namespace setup {
     void keep(Done<void> done);
     void undo(Done<void> done);
     void restore(std::int64_t number, Done<void> done);
+    void addOwnFiles(const std::filesystem::path& path, Done<void> done);
+    void removeOwnFiles(const std::string& path, Done<void> done);
 
   private:
-    enum class Kind : std::uint8_t { List, ExportPreview, ApplyPreview, Export, Apply, Keep, Undo, Restore, Count };
+    enum class Kind : std::uint8_t {
+      List,
+      ExportPreview,
+      ApplyPreview,
+      OwnList,
+      OwnPreview,
+      Export,
+      Apply,
+      Keep,
+      Undo,
+      Restore,
+      Own,
+      Count
+    };
     struct Slot {
       LatestRequest latest;
       std::shared_ptr<std::atomic<bool>> cancel;

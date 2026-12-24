@@ -14,19 +14,54 @@ namespace {
 
   process::RunResult reply(std::string out, int exitCode = 0) { return {.exitCode = exitCode, .out = std::move(out)}; }
 
+  template <typename T> std::string code(const setup::Result<T>& result) {
+    return result.has_value() ? std::string{} : result.error().code;
+  }
+
   void listIsRead() {
     const auto list = setup::parseList(reply(
         R"({"ok":true,"data":[
-          {"number":3,"name":"Studio desk","applied":1797000000,"parts":["look"],"state":"switched","current":true,
-           "timed":true,"deadline":1797000030},
-          {"number":2,"name":"Old laptop","applied":1796200860,"parts":[],"state":"kept",
-           "current":false,"timed":false,"deadline":null}]})"
+          {"number":3,"name":"Studio desk","applied":1797000000,"parts":["look","files"],"state":"switched",
+           "current":true,"timed":true,"because":["display","machine"],"from":{"import":null},"deadline":1797000030},
+          {"number":2,"name":"Old laptop","applied":1796200860,"parts":[],"state":"kept","current":false,
+           "timed":false,"from":{"restore":{"number":1,"applied":1795000000}},"deadline":null}]})"
     ));
     TEST_CHECK(list.has_value() && list->size() == 2);
     TEST_CHECK(list->at(0).state == setup::State::Switched && list->at(0).current);
-    TEST_CHECK(list->at(0).deadline == 1797000030);
+    TEST_CHECK(list->at(0).deadline == 1797000030 && !list->at(0).restored.has_value());
+    TEST_CHECK((list->at(0).because == std::vector<std::string>{"display", "machine"}));
     TEST_CHECK(list->at(1).state == setup::State::Kept && !list->at(1).deadline.has_value());
-    TEST_CHECK(list->at(1).applied == 1796200860);
+    TEST_CHECK(list->at(1).applied == 1796200860 && list->at(1).restored == 1795000000);
+  }
+
+  void ownFilesAreRead() {
+    const auto list = setup::parseOwnList(reply(
+        R"({"ok":true,"data":{"entries":[{"path":"~/.config/nvim","folder":true,"files":2,"bytes":9}],
+          "left_out":[{"owner":"files","path":"files/home/.config/nvim/gone","reason":"link"}],
+          "bytes":9,"limit":52428800}})"
+    ));
+    TEST_CHECK(list.has_value() && list->entries.at(0).folder && list->entries.at(0).files == 2);
+    TEST_CHECK(list->leftOut.at(0).reason == "link" && list->bytes == 9 && list->limit == 52428800);
+
+    const auto unit = [](std::string_view text) {
+      return setup::parsePlan(reply(
+          std::string(R"({"ok":true,"data":{"number":null,"parts":{},"changes":[],"commands":[
+            {"owner":"files","path":"~/bin","text":")")
+          + std::string(text)
+          + R"(","taken":false,"folder":true,"files":2,"replaced":1}],"left_out":[],"not_applied":[],
+            "timed":false,"edited":[],"setup":{"name":"a","created":"2026-12-20T11:00:00+01:00","andromeda":"1"},
+            "pictures":{}}})"
+      ));
+    };
+    const auto plan = unit(R"(~/bin/a, b, 12 bytes, new\n~/bin/c, 3 bytes, replaced)");
+    TEST_CHECK(plan.has_value() && plan->commands.at(0).own.has_value());
+    const setup::OwnBrings& brings = *plan->commands.at(0).own;
+    TEST_CHECK(brings.folder && brings.files.size() == 2);
+    TEST_CHECK(brings.files.at(0).path == "~/bin/a, b" && brings.files.at(0).bytes == 12);
+    TEST_CHECK(!brings.files.at(0).replaced && brings.files.at(1).replaced);
+    // A line this shell cannot read, and fewer lines than the files it was told of.
+    TEST_CHECK(code(unit(R"(~/bin/a, many bytes, new\n~/bin/c, 3 bytes, replaced)")) == "bad-reply");
+    TEST_CHECK(code(unit("~/bin/a, 12 bytes, new")) == "bad-reply");
   }
 
   void exportPreviewIsRead() {
@@ -67,10 +102,6 @@ namespace {
     TEST_CHECK(plan->commands.at(0).text == "foot" && !plan->commands.at(0).taken);
     TEST_CHECK(plan->notApplied.at(0).path == "output.a.scale");
     TEST_CHECK(plan->pictures.at("shell:wallpaper.default") == "ab.png");
-  }
-
-  template <typename T> std::string code(const setup::Result<T>& result) {
-    return result.has_value() ? std::string{} : result.error().code;
   }
 
   void failuresAreErrors() {
@@ -152,6 +183,7 @@ namespace {
 
 int main() {
   listIsRead();
+  ownFilesAreRead();
   exportPreviewIsRead();
   planIsRead();
   failuresAreErrors();

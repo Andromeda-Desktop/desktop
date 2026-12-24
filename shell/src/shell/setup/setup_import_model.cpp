@@ -10,10 +10,16 @@ namespace setup {
     constexpr auto kOnAtFirst = {Part::Look, Part::Desktop, Part::Input, Part::App};
 
     bool offers(const Ready& ready, const std::string& key) {
-      return ready.changes(Part::Command) > 0 && std::ranges::contains(ready.plan.commands, key, &Command::key);
+      const auto it = std::ranges::find(ready.plan.commands, key, &Command::key);
+      return it != ready.plan.commands.end() && ready.changes(listOf(*it)) > 0;
     }
 
+    // Commands and your own files are switched on one by one.
+    bool oneByOne(Part part) { return part == Part::Command || part == Part::Files; }
+
   } // namespace
+
+  Part listOf(const Command& command) { return command.own.has_value() ? Part::Files : Part::Command; }
 
   std::size_t Ready::changes(Part part) const {
     const auto it = plan.parts.find(part);
@@ -21,8 +27,10 @@ namespace setup {
   }
 
   bool Ready::partOn(Part part) const {
-    if (part == Part::Command) {
-      return !commands.empty();
+    if (oneByOne(part)) {
+      return std::ranges::any_of(plan.commands, [this, part](const Command& command) {
+        return listOf(command) == part && commands.contains(command.key());
+      });
     }
     return parts.contains(part) && changes(part) > 0;
   }
@@ -72,11 +80,15 @@ namespace setup {
     if (ready == nullptr || ready->changes(part) == 0) {
       return false;
     }
-    if (part == Part::Command) {
-      ready->commands.clear();
-      if (on) {
-        for (const Command& command : ready->plan.commands) {
+    if (oneByOne(part)) {
+      for (const Command& command : ready->plan.commands) {
+        if (listOf(command) != part) {
+          continue;
+        }
+        if (on) {
           ready->commands.insert(command.key());
+        } else {
+          ready->commands.erase(command.key());
         }
       }
     } else if (on) {
@@ -110,7 +122,7 @@ namespace setup {
     }
     ApplyRequest request{.source = source, .parts = {}, .commands = {}, .mode = ready->mode};
     for (const Part part : ready->parts) {
-      if (part != Part::Command && ready->partOn(part)) {
+      if (!oneByOne(part) && ready->partOn(part)) {
         request.parts.push_back(part);
       }
     }

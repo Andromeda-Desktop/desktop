@@ -4,6 +4,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -49,5 +50,10 @@ namespace settings {
   inline constexpr std::string_view kPressChordRow = "\n?";
 
   void addSettingsShortcuts(Flex& content, const SettingsShortcutsContext& ctx);
+
+  // The name the page shows for an action of the compositor or of this shell; nullopt for a command of the user's own
+  // and for an action the compositor does not know.
+  [[nodiscard]] std::optional<std::string>
+  shortcutActionTitle(std::string_view action, std::span<const CompositorAction> actions);
 
 } // namespace settings
