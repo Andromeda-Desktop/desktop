@@ -17,7 +17,7 @@ cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<'CONFIG'
 [bar.default]
 position = "bottom"
 islands = false
-start = []
+start = ["weather"]
 center = ["start", "windows_taskbar"]
 thickness = 48
 margin_ends = 0
@@ -70,9 +70,10 @@ with_noctalia '
   grim "$OUT/shown.png"
   "'"$POINTER"'" 1280 720 move 1276 "$y" click 272 > /dev/null
   wait_minimized false || fail "a second click did not bring the window back"
-  # Window previews (R6): rest on the app button (right of Start at the row centre) past the 400 ms open delay.
+  # Window previews (R6): rest on the app button past the 400 ms open delay. The place of Start, and so of the
+  # button, follows the bar width alone (bar_fixed_start.h).
   # The popover has no IPC state, so the shot is the check; it opens on a timer, not an event.
-  "'"$POINTER"'" 1280 720 move 651 "$y" > /dev/null
+  "'"$POINTER"'" 1280 720 move 444 "$y" > /dev/null
   sleep 0.9
   "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null
   grim "$OUT/preview.png"
@@ -86,12 +87,12 @@ with_noctalia '
   three_windows() { [[ $("$ANDROMEDA" windows --json | jq length) -ge 3 ]]; }
   poll_for 5 three_windows || true
   "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null
-  "'"$POINTER"'" 1280 720 move 651 "$y" > /dev/null
+  "'"$POINTER"'" 1280 720 move 444 "$y" > /dev/null
   sleep 0.9
   "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null
-  # Three cards on the one desk-a button: 632 wide centred on x 651, 180 high, 8 above the 40 cell (4 above the row).
+  # Three cards on the one desk-a button: 632 wide centred on x 444, 180 high, 8 above the 40 cell (4 above the row).
   top=$(( area - 4 - 180 ))
-  "'"$POINTER"'" 1280 720 move 651 $(( top + 76 )) move 735 $(( top + 24 )) > /dev/null
+  "'"$POINTER"'" 1280 720 move 444 $(( top + 76 )) move 528 $(( top + 24 )) > /dev/null
   "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null
   grim "$OUT/preview-3-close.png"
   "'"$POINTER"'" 1280 720 move 900 200 > /dev/null
@@ -99,12 +100,19 @@ with_noctalia '
   one_window() { [[ $("$ANDROMEDA" windows --json | jq length) -eq 1 ]]; }
   poll_for 5 one_window || true
   # Snap group (board desktop-menus.html B): Snap Layouts puts desk-a left, snap assist puts desk-b right, and the
-  # desk-a preview opens with the group card first. The buttons are now Start, desk-a, desk-b around the row centre.
+  # desk-a preview opens with the group card first. The buttons are now Start, desk-a, desk-b.
   "'"$POINTER"'" 1280 720 move 900 200 > /dev/null
+  # Start keeps its place when an app opens: its 40 cell (from x 380) looks the same with one app and with two.
+  "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null
+  start_cell="380,$((area + 4)) 40x40"
+  stable_grim -g "$start_cell" "$OUT/start-one-app.png"
   APP_ID=desk-b FILL_COLOR=0xFF30A060 "'"$UNMAP"'" desk-b 600 400 > "$OUT/client-b.log" 2>&1 &
   window() { "$ANDROMEDA" windows --json | jq -c ".[] | select(.title == \"$1\")"; }
   desk_b_mapped() { [[ -n $(window desk-b) ]]; }
   poll_for 5 desk_b_mapped || true
+  "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null
+  stable_grim -g "$start_cell" "$OUT/start-two-apps.png"
+  cmp -s "$OUT/start-one-app.png" "$OUT/start-two-apps.png" || fail "Start moved when a second app opened"
   "$ANDROMEDA" msg workspace-set-layout:floating > /dev/null
   "$ANDROMEDA" msg "window-focus:$(window desk-a | jq -r .id)" > /dev/null
   "$ANDROMEDA" msg window-snap-layouts > /dev/null
@@ -120,7 +128,7 @@ with_noctalia '
   group=$(window desk-a | jq -r .snap_group)
   [[ $group =~ ^[0-9]+$ && $(window desk-b | jq -r .snap_group) == "$group" ]] || fail "desk-a and desk-b formed no snap group (got $group)"
   "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null
-  "'"$POINTER"'" 1280 720 move 640 "$y" > /dev/null
+  "'"$POINTER"'" 1280 720 move 444 "$y" > /dev/null
   sleep 0.9
   "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null
   grim "$OUT/preview-group.png"
@@ -129,7 +137,7 @@ with_noctalia '
   "$NOCTALIA" msg theme-mode-set dark > /dev/null
   "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null
   stable_grim -g "$row" "$OUT/taskbar-dark.png"
-  "'"$POINTER"'" 1280 720 move 640 "$y" > /dev/null
+  "'"$POINTER"'" 1280 720 move 444 "$y" > /dev/null
   "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null
   grim -g "$row" "$OUT/hover-app-dark.png"
   "$NOCTALIA" msg theme-mode-set light > /dev/null

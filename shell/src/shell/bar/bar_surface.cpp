@@ -16,6 +16,7 @@
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
 #include "shell/bar/bar_corner_shape.h"
+#include "shell/bar/bar_fixed_start.h"
 #include "shell/bar/bar_reserved_zone.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
@@ -586,6 +587,11 @@ namespace bar_detail {
 
 namespace {
 
+  bool startIsFixed(const BarInstance& instance) {
+    const BarConfig& bar = instance.barConfig;
+    return !bar.islands && bar_fixed_start::applies(bar.startWidgets, bar.centerWidgets);
+  }
+
   void layoutBarSections(
       BarInstance& instance, Renderer& renderer, float barAreaW, float barAreaH, float padding, bool isVertical
   ) {
@@ -621,13 +627,17 @@ namespace {
         return width;
       };
       // A centre task strip takes the room the centred centre section can grow to before it reaches the start or end
-      // section; the strip folds what does not fit.
+      // section; the strip folds what does not fit. The Windows taskbar does not centre: Start keeps one place, and the
+      // strip runs from there to the end section.
+      const bool startFixed = startIsFixed(instance);
       for (auto& widget : instance.centerWidgets) {
         auto* taskbar = dynamic_cast<TaskbarWidget*>(widget.get());
         if (taskbar == nullptr || taskbar->root() == nullptr) {
           continue;
         }
-        const float gap = taskbar->minMenuRoom() > 0.0F ? static_cast<float>(instance.barConfig.widgetSpacing) : padding;
+        const float gap = taskbar->minMenuRoom() > 0.0F || startFixed
+            ? static_cast<float>(instance.barConfig.widgetSpacing)
+            : padding;
         const float sides = std::max(sectionWidth(instance.startWidgets, nullptr, gap),
                                      sectionWidth(instance.endWidgets, nullptr, gap));
         const auto room = [&] {
@@ -636,11 +646,20 @@ namespace {
         for (const auto& item : instance.centerWidgets) {
           if (auto* search = dynamic_cast<LauncherWidget*>(item.get()); search && item->configName() == "search_pill") {
             const float full = room() + search->width() - search->searchWidth();
-            search->compactSearch(taskbar->minMenuRoom() > 0.0F && full < taskbar->minMenuRoom());
+            search->compactSearch(startFixed ? bar_fixed_start::compactSearch(barAreaW, instance.barConfig.scale)
+                                             : taskbar->minMenuRoom() > 0.0F && full < taskbar->minMenuRoom());
             search->layout(renderer, barAreaW, barAreaH);
           }
         }
-        taskbar->setStripRoom(std::max(1.0F, room()));
+        if (startFixed) {
+          const float heads = sectionWidth(instance.centerWidgets, taskbar, gap);
+          instance.fixedStart = bar_fixed_start::layout(barAreaW, heads, instance.barConfig.scale).start;
+          taskbar->setStripRoom(std::max(1.0F, barAreaW - instance.fixedStart - heads - gap
+                                                   - barMainPaddingEnd(instance.barConfig)
+                                                   - sectionWidth(instance.endWidgets, nullptr, gap)));
+        } else {
+          taskbar->setStripRoom(std::max(1.0F, room()));
+        }
         taskbar->layout(renderer, barAreaW, barAreaH);
       }
       // App menus in the start section fill the bar up to the center section, or up to the end section when the
@@ -904,10 +923,16 @@ namespace {
     configureSection(instance.endSection, FlexJustify::End);
 
     const float centerNaturalMain = isVertical ? instance.centerSection->height() : instance.centerSection->width();
-    const float centerSlotMain = std::min(contentMainSpan, centerNaturalMain);
-    const float centerSlotStart = contentMainStart + std::max(0.0F, (contentMainSpan - centerSlotMain) * 0.5F);
+    // Start's fixed place, moved only by a start section too wide for the room before it.
+    const std::optional<float> pinned = !isVertical && startIsFixed(instance)
+        ? std::optional<float>(std::max(instance.fixedStart, contentMainStart + instance.startSection->width()))
+        : std::nullopt;
+    const float centerSlotMain =
+        std::min(pinned ? std::max(0.0F, contentMainEnd - *pinned) : contentMainSpan, centerNaturalMain);
+    const float centerSlotStart =
+        pinned.value_or(contentMainStart + std::max(0.0F, (contentMainSpan - centerSlotMain) * 0.5F));
     // Offset of the section origin within its slot along the main axis.
-    const float centerSectionOffset = (centerSlotMain - centerNaturalMain) * 0.5F;
+    const float centerSectionOffset = pinned ? 0.0F : (centerSlotMain - centerNaturalMain) * 0.5F;
     const float centerSlotEnd = centerSlotStart + centerSlotMain;
     float startSlotMain;
     float endSlotMain;

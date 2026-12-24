@@ -1301,6 +1301,7 @@ if build_tests
     'speaker_sound',
     'sound_alert',
     'ambient_brightness',
+    'bar_fixed_start',
     'bar_ink',
     'bar_scrim',
     'battery_tone',
