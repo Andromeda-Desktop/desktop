@@ -31,6 +31,7 @@ namespace noctalia::config {
     constexpr int kDesktopLayoutBarsMigrationVersion = 26;
     constexpr int kPluginSourcesMigrationVersion = 27;
     constexpr int kLockedScreenOffMigrationVersion = 28;
+    constexpr int kLivePlacesMigrationVersion = 29;
 
     // lockscreen.style (ryoku | classic) became lockscreen.theme (ryoku | andromeda). keepRyokuWhenUnset writes ryoku
     // when neither key is set, for installs from before the theme key.
@@ -235,6 +236,46 @@ namespace noctalia::config {
         if ((action.has_value() ? action : under["action"].value<std::string>()) == "screen_off"
             && (timeout.has_value() ? timeout : under["timeout"].value<double>()).value_or(0.0) > kLockedSeconds) {
           rule->insert("locked_timeout", kLockedSeconds);
+        }
+      }
+    }
+
+    // The lanes the Windows and macOS layouts have saved so far. A bar the user rearranged in any lane is theirs and
+    // stays exactly as it is (user, 2026-12-24).
+    using Lane = std::vector<std::string_view>;
+    const std::array<Lane, 3> kWindowsCenters{{
+        {"start", "search_pill", "task_view", "windows_taskbar"},
+        {"start", "task_view", "windows_taskbar"},
+        {"start", "windows_taskbar"},
+    }};
+    const std::array<Lane, 2> kWindowsEnds{{
+        {"tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications",
+         "show_desktop"},
+        {"tray", "island_divider", "group:status", "island_divider", "windows_clock", "notifications", "show_desktop"},
+    }};
+
+    Lane savedLane(const toml::table& bar, std::string_view key) {
+      Lane lane;
+      if (const auto* list = bar[key].as_array(); list != nullptr) {
+        for (const toml::node& entry : *list) {
+          lane.push_back(entry.value<std::string_view>().value_or(""));
+        }
+      }
+      return lane;
+    }
+
+    // The Windows layout's live places took over from its weather, which they show at rest.
+    void migrateLivePlaces(toml::table& root, const toml::table&, schema::Diagnostics&) {
+      auto* bars = root["bar"].as_table();
+      if (bars == nullptr) {
+        return;
+      }
+      for (auto&& [name, node] : *bars) {
+        auto* bar = node.as_table();
+        if (bar != nullptr && savedLane(*bar, "start") == Lane{"weather"}
+            && std::ranges::contains(kWindowsCenters, savedLane(*bar, "center"))
+            && std::ranges::contains(kWindowsEnds, savedLane(*bar, "end"))) {
+          bar->insert_or_assign("start", toml::array{"live_places"});
         }
       }
     }
@@ -835,6 +876,11 @@ namespace noctalia::config {
             .toVersion = kLockedScreenOffMigrationVersion,
             .summary = "idle: the saved built-in screen-off rules turn the screen off after 30 s on a locked session",
             .apply = migrateLockedScreenOff,
+        },
+        {
+            .toVersion = kLivePlacesMigrationVersion,
+            .summary = "bar: the Windows layout shows live places where its weather was",
+            .apply = migrateLivePlaces,
         },
     };
     return migrations;

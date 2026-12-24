@@ -334,6 +334,14 @@ test = "tests/e2e/taskbar_show_desktop.sh"
 build = "shell"
 
 [[feature]]
+name = "live places (taskbar)"
+keywords = ["live places", "taskbar", "live activity", "weather", "next event"]
+module = "shell"
+entry = ["shell/src/shell/bar/widgets/live_places_widget.cpp", "shell/src/shell/live_activity/live_places.h", "shell/src/shell/live_activity/live_place_view.cpp", "shell/src/shell/bar/bar_fixed_start.h"]
+test = "tests/e2e/live_places.sh"
+build = "shell"
+
+[[feature]]
 name = "launcher (app launcher)"
 keywords = ["launcher", "app launcher", "search", "apps menu", "start menu", "run"]
 module = "shell"

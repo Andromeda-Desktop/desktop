@@ -69,6 +69,40 @@ namespace {
     expect(!freshSidecar["lockscreen"], "a fresh install was moved to Ryoku");
   }
 
+  void checkLivePlacesMigration() {
+    toml::table saved = toml::parse(R"(
+      config_version = 26
+      [bar.windows]
+      start = ["weather"]
+      center = ["start", "search_pill", "task_view", "windows_taskbar"]
+      end = ["tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications", "show_desktop"]
+      [bar.edited]
+      start = ["weather", "media"]
+      center = ["start", "windows_taskbar"]
+      end = ["tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications", "show_desktop"]
+      [bar.edited_center]
+      start = ["weather"]
+      center = ["start", "media", "windows_taskbar"]
+      end = ["tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications", "show_desktop"]
+      [bar.edited_end]
+      start = ["weather"]
+      center = ["start", "windows_taskbar"]
+      end = ["tray", "windows_clock"]
+      [bar.other]
+      start = ["weather"]
+      center = ["clock"]
+    )");
+    noctalia::config::schema::Diagnostics diag;
+    (void)noctalia::config::applyPendingConfigMigrations(saved, kNoBase, 26, diag);
+    const auto first = [&saved](std::string_view bar) {
+      return (*saved["bar"][bar]["start"].as_array())[0].value<std::string>().value_or("");
+    };
+    expect(first("windows") == "live_places", "a saved Windows layout kept its plain weather");
+    expect(first("edited") == "weather", "a lane the user changed was rewritten");
+    expect(first("edited_center") == "weather" && first("edited_end") == "weather", "a bar the user rearranged was rewritten");
+    expect(first("other") == "weather", "another bar's weather was rewritten");
+  }
+
   void checkDesktopLayoutBarsMigration() {
     toml::table saved = toml::parse(R"(
       config_version = 23
@@ -751,6 +785,7 @@ int main() {
   checkLockscreenThemeMigration();
   checkPinnedSettingsKeepsItsPin();
   checkDesktopLayoutBarsMigration();
+  checkLivePlacesMigration();
   checkVersionGating();
   checkReminderFingerprint();
   checkRegistryOrdering();

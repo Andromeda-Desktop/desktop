@@ -17,7 +17,7 @@ cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<'CONFIG'
 [bar.default]
 position = "bottom"
 islands = false
-start = ["weather"]
+start = ["live_places"]
 center = ["start", "windows_taskbar"]
 thickness = 48
 margin_ends = 0

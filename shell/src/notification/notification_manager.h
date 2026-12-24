@@ -239,6 +239,7 @@ public:
   void restoreMutes(std::string_view stored);
   void setMutesChangedCallback(std::function<void()> callback) { m_mutesChangedCallback = std::move(callback); }
   void setScreenShared(bool shared) noexcept { m_screenShared = shared; }
+  [[nodiscard]] bool screenShared() const noexcept { return m_screenShared; }
   // Focus filter hide_badges: no unread badge for an app the Focus on now holds.
   void setHideHeldBadges(bool hide) noexcept { m_hideHeldBadges = hide; }
   [[nodiscard]] bool badgeHidden(std::string_view desktopEntry) const;

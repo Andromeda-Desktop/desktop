@@ -28,6 +28,7 @@
 #include "shell/bar/widgets/keyboard_layout_widget_definition.h"
 #include "shell/bar/widgets/launcher_widget.h"
 #include "shell/bar/widgets/launcher_widget_definition.h"
+#include "shell/bar/widgets/live_places_widget.h"
 #include "shell/bar/widgets/lock_keys_widget.h"
 #include "shell/bar/widgets/lock_keys_widget_definition.h"
 #include "shell/bar/widgets/media_widget.h"
@@ -97,6 +98,7 @@ WidgetFactory::WidgetFactory(const BarServices& services)
       m_powerProfiles(services.powerProfiles), m_network(services.network), m_modem(services.modem),
       m_mpris(services.mpris),
       m_audioSpectrum(services.audioSpectrum), m_httpClient(services.httpClient), m_weather(services.weather),
+      m_calendar(services.calendar), m_liveActivities(services.liveActivities),
       m_nightLight(services.nightLight), m_bluetooth(services.bluetooth),
       m_link(services.link), m_brightness(services.brightness), m_lockKeys(services.lockKeys),
       m_clipboard(services.clipboard), m_fileWatcher(services.fileWatcher), m_screenshots(services.screenshots),
@@ -331,6 +333,11 @@ std::unique_ptr<Widget> WidgetFactory::create(
             return createWidget<LauncherWidget>(
                 context.contentScale, f.m_platform, target,
                 launcherWidgetDefinition().resolve(context.config, context.settingContext)
+            );
+          }},
+      {"live_places", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
+            return createWidget<LivePlacesWidget>(
+                context.contentScale, f.m_liveActivities, f.m_weather, f.m_calendar, f.m_configService, context.output
             );
           }},
       {"lock_keys", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {

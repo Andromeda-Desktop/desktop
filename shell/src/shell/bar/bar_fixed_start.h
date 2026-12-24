@@ -21,7 +21,7 @@ namespace bar_fixed_start {
   inline constexpr float kStatusRoom = 384.0F;  // tray with three icons, status, clock, bell, Show Desktop
   inline constexpr float kAppRoom = 8.0F * 44.0F; // app buttons that always fit before the strip folds
   inline constexpr float kSearchPillFrom = 1800.0F; // narrower bars show search as a cell
-  inline constexpr std::string_view kBeforeStart = "weather"; // what the layout has left of Start
+  inline constexpr std::string_view kBeforeStart = "live_places"; // what the layout has left of Start
 
   // The Windows layout's own row: its one widget left of Start, Start at the head of the center lane, the apps after it.
   // A bar whose user put something else there stays centred, as it was.

@@ -511,6 +511,9 @@ void Application::initIpc() {
   m_ipcService.bind(noctalia::cli::msg::liveActivityStatus, [this](const std::string&) -> std::string {
     return m_liveActivity.describeActivity() + "\n";
   });
+  m_ipcService.bind(noctalia::cli::msg::livePlacesStatus, [this](const std::string&) -> std::string {
+    return m_bar.describeLivePlaces() + "\n";
+  });
   m_ipcService.bind(noctalia::cli::msg::liveActivityAction, [this](const std::string& args) -> std::string {
     const std::string button = StringUtils::trim(args);
     if (button != "primary" && button != "secondary") {

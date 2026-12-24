@@ -13,6 +13,7 @@
 #include "shell/live_activity/island_privacy_rows.h"
 #include "notification/app_mutes.h"
 #include "shell/live_activity/island_queue.h"
+#include "shell/live_activity/live_activity.h"
 #include "system/icon_resolver.h"
 #include "shell/osd/osd_overlay.h"
 #include "wayland/glass_surface.h"
@@ -59,32 +60,6 @@ struct KeyboardEvent;
 struct PointerEvent;
 struct wl_output;
 struct wl_surface;
-
-// One running task shown in the top-center island: a file transfer, a call, a recording, or media.
-struct LiveActivity {
-  std::string glyph;
-  std::string title;
-  std::string subtitle;
-  // 0..1; no bar when empty.
-  std::optional<float> progress;
-  std::string actionGlyph;
-  std::function<void()> action;
-  bool actionDestructive = false; // danger fill, for example decline
-  // Shown before the main action, for example mute before decline.
-  std::string secondaryGlyph;
-  std::function<void()> secondaryAction;
-  // A click on the island body; unset ignores it.
-  std::function<void(wl_output*)> open;
-  // Set for an answered call or a running recording: the island rests with the glyph and the elapsed time; hover shows
-  // the card.
-  std::optional<std::chrono::steady_clock::time_point> since;
-  // The rest face of a timed activity: Call rests in every bar; Recording rests only in a bar lane, a row keeps its card.
-  // Status (untimed, a paused job) rests in every bar as its glyph beside the clock; hover shows the card.
-  enum class Compact : std::uint8_t { Call, Recording, Status };
-  Compact compact = Compact::Call;
-  // Shows over a fullscreen window: a ringing call.
-  bool overFullscreen = false;
-};
 
 // The center island of the top or bottom islands bar. At rest it is a pill in the bar row with the clock and the privacy
 // dots. A live activity grows it away from the bar edge, over windows, with a shadow and tint.
@@ -493,6 +468,8 @@ private:
   [[nodiscard]] Face desiredFace(const Instance& inst) const;
   [[nodiscard]] bool hidesBanner(const Instance& inst) const;
   // The activity hides the banner on every island, so the banner timer pauses.
+  // False where the bar shows running things in its own live places; a ringing call still comes as a card.
+  [[nodiscard]] bool showsActivity(const Instance& inst) const;
   [[nodiscard]] bool bannerCovered() const;
   // True when the clip moved (animated or jumped); `continueMirror`: a mirrored morph was running before this change.
   bool syncDsk(Instance& inst, bool animate, bool continueMirror);

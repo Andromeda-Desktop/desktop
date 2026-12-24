@@ -249,12 +249,7 @@ namespace {
     return std::format("{:02}\n{:02}", s / 60, s % 60);
   }
 
-  // m:ss, or h:mm:ss from one hour.
-  std::string elapsedText(std::chrono::steady_clock::time_point since) {
-    const auto secs = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - since).count();
-    const long long s = std::max<long long>(0, secs);
-    return s >= 3600 ? std::format("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) : std::format("{}:{:02}", s / 60, s % 60);
-  }
+  using live_activity::elapsedText;
 
 } // namespace
 
@@ -1099,8 +1094,12 @@ LiveActivityIsland::Face LiveActivityIsland::desiredFace(const Instance& inst) c
 bool LiveActivityIsland::hidesBanner(const Instance& inst) const {
   // A music hover over a resting status shows the music, not the activity.
   return activityHidesBanner(
-      m_activity.has_value(), compactActivity(inst), inst.hovered && !inst.hoverMedia, inst.space.restless
+      showsActivity(inst), compactActivity(inst), inst.hovered && !inst.hoverMedia, inst.space.restless
   );
+}
+
+bool LiveActivityIsland::showsActivity(const Instance& inst) const {
+  return m_activity.has_value() && (!inst.space.livePlaces || m_activity->overFullscreen);
 }
 
 bool LiveActivityIsland::bannerCovered() const {
@@ -1404,7 +1403,7 @@ bool LiveActivityIsland::restingStatus(const Instance& inst) const {
 }
 
 bool LiveActivityIsland::compactActivity(const Instance& inst) const {
-  return m_activity.has_value()
+  return showsActivity(inst)
       && activityRestsCompact(
              m_activity->since.has_value(), m_activity->compact == LiveActivity::Compact::Call, inLane(inst),
              m_activity->compact == LiveActivity::Compact::Status

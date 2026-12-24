@@ -19,6 +19,7 @@
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/bar/widgets/launcher_widget.h"
+#include "shell/bar/widgets/live_places_widget.h"
 #include "shell/bar/widgets/plugin_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
@@ -526,6 +527,29 @@ bool Bar::isTransitioning(wl_output* output) const {
          });
 }
 
+namespace {
+
+  // The bar's live places, while it has room for any.
+  const LivePlacesWidget* livePlacesOf(const BarInstance& instance) {
+    for (const auto& widget : instance.startWidgets) {
+      if (const auto* live = dynamic_cast<const LivePlacesWidget*>(widget.get()); live != nullptr && live->places() > 0) {
+        return live;
+      }
+    }
+    return nullptr;
+  }
+
+} // namespace
+
+std::string Bar::describeLivePlaces() const {
+  for (const auto& instance : m_instances) {
+    if (const LivePlacesWidget* live = livePlacesOf(*instance); live != nullptr) {
+      return live->describe();
+    }
+  }
+  return "none";
+}
+
 std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const {
   constexpr float kGap = 12.0F;
   for (const auto& instance : m_instances) {
@@ -616,6 +640,7 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
         .bottom = cfg.position == "bottom",
         .end = true,
         .restless = true,
+        .livePlaces = livePlacesOf(*instance) != nullptr,
         .scale = cfg.scale,
         .border = colorSpecFromRole(ColorRole::Stroke),
         .borderWidth = cfg.borderWidth,
@@ -635,10 +660,11 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
 
 void Bar::notifyCenterIslandSpace(BarInstance& instance) {
   const auto space = centerIslandSpace(instance.output);
-  std::array<float, 6> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+  std::array<float, 7> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
   if (space.has_value()) {
     key = {space->width,       space->height,      static_cast<float>(space->edgeMargin),
-           space->opacity,     space->borderWidth, space->restless ? 1.0F : 0.0F};
+           space->opacity,     space->borderWidth, space->restless ? 1.0F : 0.0F,
+           space->livePlaces ? 1.0F : 0.0F};
   }
   if (key == instance.lastCenterSpaceKey) {
     return;

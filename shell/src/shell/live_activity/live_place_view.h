@@ -1,0 +1,94 @@
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+
+class AnimationManager;
+class Box;
+class Button;
+class CountdownRing;
+class Glyph;
+class InputArea;
+class Label;
+class Node;
+class Renderer;
+
+// What one live place shows: a symbol, or a ring with the symbol in it while something counts up to done; two lines; and
+// at most one button.
+struct LivePlaceFace {
+  enum class Tone : std::uint8_t { Quiet, Good }; // of the symbol and the second line
+
+  std::string key; // what it is about: a new key crosses the two faces, the same key updates in place
+  std::string glyph;
+  std::string title;
+  std::string subtitle;
+  Tone tone = Tone::Quiet;
+  std::optional<float> progress; // 0..1
+  std::string actionGlyph;       // empty: no button
+  bool actionDestructive = false;
+  std::size_t more = 0; // running things that wait for a place
+  bool opens = false;   // a press on the face opens something
+  std::string tooltip;
+
+  bool operator==(const LivePlaceFace&) const = default;
+};
+
+// Draws one place. Its size never follows its content; a new face fades in where the old one fades out (rulebook 7.3).
+// Every bar that has live places draws them with this.
+class LivePlaceView {
+public:
+  struct Callbacks {
+    std::function<void()> open;
+    std::function<void()> action;
+    std::function<void(bool)> hover; // the pointer entered or left the place
+    std::function<void()> redraw;
+  };
+
+  LivePlaceView(float contentScale, Callbacks callbacks);
+
+  // The node the owner places; the view must outlive it.
+  [[nodiscard]] std::unique_ptr<Node> takeRoot();
+  void setAnimationManager(AnimationManager* animations) noexcept { m_animations = animations; }
+  // Shows `face`; none empties the place. Returns whether anything changed.
+  bool show(std::optional<LivePlaceFace> face);
+  void layout(Renderer& renderer, float x, float width, float height);
+  [[nodiscard]] bool hovered() const noexcept { return m_hovered; }
+  [[nodiscard]] const std::optional<LivePlaceFace>& face() const noexcept { return m_face; }
+
+private:
+  // One of the two faces that cross.
+  struct Side {
+    Node* root = nullptr;
+    Box* track = nullptr;
+    CountdownRing* ring = nullptr;
+    Glyph* glyph = nullptr;
+    Label* title = nullptr;
+    Label* subtitle = nullptr;
+    Label* more = nullptr;
+    Button* action = nullptr;
+    float opacity = 0.0F;
+  };
+
+  void build(Side& side);
+  void fill(Side& side, const LivePlaceFace& face);
+  void fade(Side& side, float to);
+  void setHovered(bool hovered);
+  void layoutSide(Renderer& renderer, Side& side, float width);
+
+  float m_scale = 1.0F;
+  Callbacks m_callbacks;
+  AnimationManager* m_animations = nullptr;
+  std::unique_ptr<Node> m_owned;
+  InputArea* m_root = nullptr;
+  Box* m_wash = nullptr;
+  Side m_sides[2];
+  int m_front = 0;
+  std::optional<LivePlaceFace> m_face;
+  float m_washShown = 0.0F;
+  bool m_shownOnce = false;
+  bool m_hovered = false;
+  bool m_overAction = false;
+  bool m_overFace = false;
+};

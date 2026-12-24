@@ -734,6 +734,9 @@ namespace noctalia::cli {
     inline constexpr Command liveActivityStatus{
         "live-activity", "Print the center island live activity: title, subtitle and its buttons, or none", {}, {}, {}, {}, {}, false
     };
+    inline constexpr Command livePlacesStatus{
+        "live-places", "Print the taskbar's live places, one per line: title, subtitle and its button, or -", {}, {}, {}, {}, {}, false
+    };
     inline constexpr Command liveActivityAction{
         "live-activity-action",
         "Press a button of the center island live activity: secondary (mute) or primary (decline, stop)",
@@ -1248,6 +1251,7 @@ namespace noctalia::cli {
       msg::linkUnpair,
       msg::liveActivityAction,
       msg::liveActivityStatus,
+      msg::livePlacesStatus,
       msg::quickShareVisible,
       msg::locationStatus,
       msg::quickShareNearby,

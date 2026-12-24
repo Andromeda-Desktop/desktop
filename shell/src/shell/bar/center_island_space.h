@@ -34,6 +34,8 @@ struct CenterIslandSpace {
   // No island bar, or center-lane widgets in its place: no rest pill, the island shows only for a banner or live
   // activity.
   bool restless = false;
+  // The bar shows running things in its own live places (LivePlacesWidget), so the island leaves them to it.
+  bool livePlaces = false;
   IslandLane lane = IslandLane::Row;
   float scale = 1.0F;             // the bar's content scale (ui_scale included): the island's layout scale
   float opacity = 1.0F;           // follows the bar's auto-hide fade
