@@ -65,19 +65,17 @@ namespace {
     }
     return toggles ? kToggleSlot * scale : 0.0F;
   }
-  ColorSpec itemColor(const ContextMenuControlEntry& entry, bool interactive) {
-    return inkFor(entry.accent ? ColorRole::AccentText : ColorRole::Label1, interactive);
-  }
+  ColorSpec itemColor(bool interactive) { return inkFor(ColorRole::Label1, interactive); }
   // Red text has no steady contrast on clear glass: only the symbol is red.
   ColorSpec symbolColor(const ContextMenuControlEntry& entry) {
-    return entry.danger ? inkFor(ColorRole::DangerText, entry.enabled) : itemColor(entry, entry.enabled);
+    return entry.danger ? inkFor(ColorRole::DangerText, entry.enabled) : itemColor(entry.enabled);
   }
   // Rulebook 9.9: check symbol accent_text; header caption 600 label_3.
   ColorSpec checkColor(bool interactive) { return inkFor(ColorRole::AccentText, interactive); }
   ColorSpec headerColor() { return colorSpecFromRole(ColorRole::Label3); }
   // Only a set check or a filled radio is accent; an empty radio and the mixed minus keep the row's ink.
   ColorSpec toggleColor(const ContextMenuControlEntry& entry) {
-    return entry.toggleState == 1 ? checkColor(entry.enabled) : itemColor(entry, entry.enabled);
+    return entry.toggleState == 1 ? checkColor(entry.enabled) : itemColor(entry.enabled);
   }
   float labelSize(const ContextMenuControlEntry& entry) { return entry.header ? kHeaderFontSize : kMenuFontSize; }
   FontWeight labelWeight(const ContextMenuControlEntry& entry) {
@@ -547,7 +545,7 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
           .text = entry.label,
           .fontSize = labelSize(entry) * scale,
           .fontWeight = labelWeight(entry),
-          .color = entry.header ? headerColor() : itemColor(entry, entry.enabled),
+          .color = entry.header ? headerColor() : itemColor(entry.enabled),
           .maxWidth = entry.hasSubmenu ? (rowWidth - 30.0F * scale - indent - toggleSlot - leadingSlot - shortcutSlot)
                                        : (rowWidth - 16.0F * scale - indent - toggleSlot - leadingSlot - shortcutSlot),
           .maxLines = 1,
@@ -627,7 +625,7 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
     };
     if (rowBgPtr != nullptr && labelPtr != nullptr) {
       visual.apply = [labelPtr, togglePtr, chevronPtr, interactive, separator, header = entry.header,
-                      ink = itemColor(entry, interactive)](bool /*highlighted*/) {
+                      ink = itemColor(interactive)](bool /*highlighted*/) {
         if (header) {
           labelPtr->setColor(headerColor());
         } else if (separator) {
