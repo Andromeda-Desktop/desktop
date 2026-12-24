@@ -1374,9 +1374,9 @@ notes = "Entry is a directory. Own meson tree (apps/player/meson.build)."
 
 [[feature]]
 name = "apps: Viewer"
-keywords = ["viewer", "image viewer", "pdf", "document viewer", "photo", "print a document", "recent documents", "keep reading"]
+keywords = ["viewer", "image viewer", "pdf", "document viewer", "photo", "print a document", "recent documents", "keep reading", "highlight color", "remove highlight"]
 module = "shell"
-entry = ["apps/viewer/src", "apps/viewer/meson.build", "libdesk-app/src/app/print_dialog.cpp"]
+entry = ["apps/viewer/src", "apps/viewer/meson.build", "libdesk-app/src/app/print_dialog.cpp", "andromeda-preview/helper/src/annotate.rs"]
 test = "tests/e2e/viewer_pdf.sh"
 build = "shell"
 notes = "Entry is a directory. Own meson tree (apps/viewer/meson.build)."

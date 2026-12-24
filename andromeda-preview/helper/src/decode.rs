@@ -258,7 +258,7 @@ impl Outline {
     }
 }
 
-fn push_rect(out: &mut Vec<u8>, x0: f64, y0: f64, x1: f64, y1: f64) {
+pub(crate) fn push_rect(out: &mut Vec<u8>, x0: f64, y0: f64, x1: f64, y1: f64) {
     for v in [x0, y0, x1, y1] {
         out.extend_from_slice(&(v as f32).to_le_bytes());
     }
@@ -276,6 +276,15 @@ impl Pdf {
 
     pub(crate) fn take_annot(&mut self, id: u32) -> Option<(u32, poppler::Annot)> {
         self.annots.get_mut(usize::try_from(id).ok()?.checked_sub(1)?)?.take()
+    }
+
+    pub(crate) fn annot(&self, id: u32) -> Option<&(u32, poppler::Annot)> {
+        self.annots.get(usize::try_from(id).ok()?.checked_sub(1)?)?.as_ref()
+    }
+
+    /// The annotations this session knows, with their ids.
+    pub(crate) fn kept_annots(&self) -> impl Iterator<Item = (u32, &(u32, poppler::Annot))> {
+        (1u32..).zip(&self.annots).filter_map(|(id, kept)| Some((id, kept.as_ref()?)))
     }
 
     pub(crate) fn page(&self, index: u32) -> Result<poppler::Page, u32> {

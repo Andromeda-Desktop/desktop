@@ -44,7 +44,7 @@ namespace preview {
     inline constexpr std::uint32_t AnnotAdd = 8;
     // b = annotation id.
     inline constexpr std::uint32_t AnnotRemove = 9;
-    // fd = a file open for writing.
+    // fd = a file open for writing; a = 1: hidden annotations leave the document for good first.
     inline constexpr std::uint32_t Save = 10;
     // fd = the write end of a pipe; the helper writes F32LE 48 kHz stereo PCM until the pipe closes.
     inline constexpr std::uint32_t Audio = 11;
@@ -60,6 +60,12 @@ namespace preview {
     inline constexpr std::uint32_t Outline = 17;
     // a = kPaper*: pages and tiles asked for after it show on that paper. No reply.
     inline constexpr std::uint32_t Paper = 19;
+    // a = page -> MarksReply: the marks a person made there, the ones already in the file included.
+    inline constexpr std::uint32_t Marks = 20;
+    // b = annotation id, c = 1 shown or 0 hidden -> AnnotReply. A hidden one leaves the file with the next Save, a = 1.
+    inline constexpr std::uint32_t AnnotShow = 21;
+    // b = annotation id, c = 0xRRGGBB -> AnnotReply.
+    inline constexpr std::uint32_t AnnotColor = 22;
     inline constexpr std::uint32_t InfoReply = 0x81;
     inline constexpr std::uint32_t Page = 0x82;
     inline constexpr std::uint32_t TextReply = 0x83;
@@ -83,6 +89,9 @@ namespace preview {
     inline constexpr std::uint32_t LinksReply = 0x8d;
     // b = entries; data (b > 0) = per entry u32 depth, u32 page (0xffffffff: none), u32 title bytes; then the titles.
     inline constexpr std::uint32_t OutlineReply = 0x8e;
+    // a = page, b = marks; data (b > 0) = b records of 4 f32 in points, u32 annotation id, u32 kAnnot*, u32 0xRRGGBB;
+    // the bottom mark first.
+    inline constexpr std::uint32_t MarksReply = 0x90;
     inline constexpr std::uint32_t Error = 0xff;
   } // namespace op
 
@@ -105,6 +114,7 @@ namespace preview {
   inline constexpr std::uint32_t kAnnotNote = 2;
   inline constexpr std::uint32_t kAnnotInk = 3;
   inline constexpr std::uint32_t kAnnotStamp = 4;
+  inline constexpr std::uint32_t kAnnotOther = 5; // made in another app: a line, a shape, text under a line
 
   enum class HelperKind : std::uint8_t { Text, Pdf, Media, MediaSoftware, Font };
 

@@ -437,6 +437,15 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
         auto cell = std::make_unique<InputArea>();
         cell->setFrameSize(kDotCell * scale, rowHeight);
         cell->setPosition(static_cast<float>(d) * kDotCell * scale, 0.0F);
+        if (entry.dots[d].selected) {
+          const float side = (kDot + 6.0F) * scale;
+          auto ring = std::make_unique<Box>();
+          ring->setBorder(colorSpecFromRole(ColorRole::Label1), 1.5F * scale);
+          ring->setFrameSize(side, side);
+          ring->setRadius(side * 0.5F);
+          ring->setPosition((kDotCell * scale - side) * 0.5F, std::round((rowHeight - side) * 0.5F));
+          cell->addChild(std::move(ring));
+        }
         auto dot = std::make_unique<Box>();
         dot->setFill(entry.dots[d].color);
         dot->setFrameSize(kDot * scale, kDot * scale);
