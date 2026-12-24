@@ -3593,20 +3593,32 @@ PanelManager::PieceRest& PanelManager::pieceRest(Node& piece, bool open) {
 // scales up and fades in; entries stagger, exits do not.
 std::vector<Node*> PanelManager::visiblePieces() const {
   std::vector<Node*> pieces;
-  const auto collect = [&](const auto& self, Node& node) -> void {
+  // A piece on a page beside the shown one stays out: the pour's offset would carry it into view. One already in motion
+  // stays in until it lands. The sheet's own clip is still moving here, so it leaves nothing out.
+  const auto collect = [&](const auto& self, Node& node, float x0, float x1) -> void {
     if (!node.visible()) {
       return;
     }
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::absolutePosition(&node, x, y);
     if (node.glassPiece().has_value()) {
-      pieces.push_back(&node);
+      if (m_pieceRest.contains(&node) || std::min(x + node.width(), x1) - std::max(x, x0) >= 1.0F) {
+        pieces.push_back(&node);
+      }
       return;
     }
+    if (node.clipChildren() && &node != m_contentNode) {
+      const DamageRect clip = node.clipBounds(Mat3::translation(x, y));
+      x0 = std::max(x0, clip.x0);
+      x1 = std::min(x1, clip.x1);
+    }
     for (const auto& child : node.children()) {
-      self(self, *child);
+      self(self, *child, x0, x1);
     }
   };
   if (m_sceneRoot != nullptr) {
-    collect(collect, *m_sceneRoot);
+    collect(collect, *m_sceneRoot, std::numeric_limits<float>::lowest(), std::numeric_limits<float>::max());
   }
   return pieces;
 }
