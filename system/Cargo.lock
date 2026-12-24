@@ -262,12 +262,15 @@ dependencies = [
 name = "andromeda-store"
 version = "0.1.0"
 dependencies = [
+ "andromeda-packages",
  "andromeda-rt",
  "anyhow",
  "flate2",
+ "futures-util",
  "libflatpak",
  "log",
  "quick-xml",
+ "serde_json",
  "tempfile",
  "tokio",
  "ureq",

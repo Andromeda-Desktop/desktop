@@ -5,8 +5,10 @@ Needs flatpak, ostree and gpg. Run: dbus-run-session -- system/tests/store_bus.p
 import base64
 import gzip
 import http.server
+import json
 import os
 import shutil
+import socketserver
 import subprocess
 import sys
 import tempfile
@@ -66,6 +68,45 @@ def run(*args, env):
     if done.returncode:
         sys.exit(f"FAIL: {' '.join(map(str, args))}\n{done.stdout}{done.stderr}")
     return done.stdout
+
+
+class Snapd(http.server.BaseHTTPRequestHandler):
+    """What the store asks snapd: one snap for Photos, whose install takes two looks."""
+    here, asked, looks = False, [], 0
+    SNAP = {"type": "app", "name": "photos", "version": "4.0", "confinement": "classic", "download-size": 700,
+            "installed-size": 900, "publisher": {"display-name": "The Photos team", "validation": "verified"},
+            "common-ids": ["org.test.Photos"]}
+
+    def answer(self, result, kind="sync", **more):
+        body = json.dumps({"type": kind, "result": result, **more}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path == "/v2/find?common-id=org.test.Photos":
+            self.answer([self.SNAP])
+        elif self.path == "/v2/snaps":
+            self.answer([self.SNAP] if Snapd.here else [])
+        elif self.path == "/v2/changes/7":
+            Snapd.looks += 1
+            tasks = [{"kind": "download-snap", "progress": {"done": 700 * (Snapd.looks > 1), "total": 700}}]
+            self.answer({"ready": Snapd.looks > 1, "tasks": tasks})
+        else:
+            self.answer({"kind": "snap-not-found", "message": "no snap"}, "error")
+
+    def do_POST(self):
+        wish = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        Snapd.asked.append((self.path, wish, self.headers["X-Allow-Interaction"]))
+        Snapd.here, Snapd.looks = wish["action"] == "install", 0
+        self.answer(None, "async", change="7")
+
+    def address_string(self):
+        return "store"
+
+    def log_message(self, *_):
+        pass
 
 
 def make_repository(tmp, env, shots):
@@ -154,12 +195,15 @@ def main():
         f"[Flatpak Repo]\nTitle=Flathub\nUrl={base}/repo/\nGPGKey={key}\n")
     env["ANDROMEDA_STORE_REPO_FILE"] = f"{base}/flathub.flatpakrepo"
 
+    env["ANDROMEDA_STORE_OS"] = env["ANDROMEDA_STORE_SNAPD"] = str(tmp / "nothing")
     log = tmp / "daemon.log"
-    daemon = subprocess.Popen([BIN], env=env, stderr=log.open("w"))
+    daemon, helper = subprocess.Popen([BIN], env=env, stderr=log.open("w")), None
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)
 
     def fail(message):
         daemon.kill()
+        if helper:
+            helper.kill()
         print(f"FAIL: {message}\n{log.read_text()}")
         sys.exit(1)
 
@@ -407,8 +451,73 @@ def main():
         daemon = subprocess.Popen([BIN], env=env, stderr=log.open("a"))
         until("the name", owned)
         check("the call that starts the daemon already finds apps", call("Search", "(su)", "paint", 5))
+        check("Flathub is the only place where nothing else is set up",
+              [(row["source"], row["here"]) for row in call("Sources", "(s)", "org.test.Paint")] == [("flathub", False)])
+
+        # A computer with Arch's packages and with snaps. The password part is a stand-in (apps_bus.py tests the real one).
+        daemon.terminate()
+        daemon.wait(10)
+        stubs, here, error = tmp / "stubs", tmp / "here", tmp / "error"
+        stubs.mkdir()
+        here.write_text("")
+        (stubs / "pacman").write_text(f"""#!/bin/sh
+case "$1" in
+  -Q) cat {here} ;;
+  -Qi) printf 'Name            : paint\\nVersion         : 9.1-1\\nInstalled Size  : 2.00 KiB\\n\\n' ;;
+  -Si) printf 'Name            : paint\\nVersion         : 9.1-1\\nInstalled Size  : 1.50 MiB\\n' ;;
+  -S) printf 'lib 100\\npaint 2000\\n' ;;
+esac
+""")
+        (stubs / "pacman").chmod(0o755)
+        (tmp / "os-release").write_text('NAME="Arch Linux"\nID=arch\n')
+        (tmp / "extra.xml").write_text('<components><component type="desktop-application"><id>org.test.Paint</id><launchable type="desktop-id">paint.desktop</launchable>'
+                                       "<pkgname>paint</pkgname></component></components>")
+        snapd = socketserver.ThreadingUnixStreamServer(str(tmp / "snapd"), Snapd)
+        threading.Thread(target=snapd.serve_forever, daemon=True).start()
+        helper = subprocess.Popen([sys.executable, str(ROOT / "tests/mock_apps_helper.py"), str(here), str(error)],
+                                  stdout=subprocess.PIPE, text=True)
+        helper.stdout.readline()
+        env.update(PATH=f"{stubs}:{env['PATH']}", ANDROMEDA_STORE_OS=str(tmp / "os-release"),
+                   ANDROMEDA_STORE_PACKAGES=str(tmp / "extra.xml"), ANDROMEDA_STORE_SNAPD=str(tmp / "snapd"),
+                   DBUS_SYSTEM_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"])
+        daemon = subprocess.Popen([BIN], env=env, stderr=log.open("a"))
+        until("the name", owned)
+
+        def places(app):
+            return {row["source"]: row for row in call("Sources", "(s)", f"org.test.{app}")}
+
+        paint, photos = places("Paint"), places("Photos")
+        check("the distribution's package is a second place", list(paint) == ["flathub", "system", "snap"]
+              and paint["system"] == {"source": "system", "name": "Arch Linux", "version": "9.1-1", "download": 2100,
+                                      "bytes": 1572864})
+        check("only for an app it has", list(photos) == ["flathub", "snap"])
+        check("the Snap Store is asked by itself", call("SnapOffer", "(s)", "org.test.Paint") == {}
+              and call("SnapOffer", "(s)", "org.test.Photos") == {"version": "4.0", "download": 700, "verified": True,
+                                                                "publisher": "The Photos team", "sandboxed": False})
+        error.write_text("org.freedesktop.PolicyKit1.Error.Cancelled|dismissed")
+        ended(call("InstallFrom", "(ss)", "org.test.Paint", "system"), "cancelled")
+        error.write_text("org.freedesktop.DBus.Error.Failed|update-first: paint needs newer lib")
+        lost = ended(call("InstallFrom", "(ss)", "org.test.Paint", "system"), "failed")
+        check("no password is a change of mind, and a refusal says why", lost[6] == "update-first" and lost[8] == "system")
+        done = ended(call("InstallFrom", "(ss)", "org.test.Paint", "system"), "done")
+        check("an install from the packages counts its bytes", done[4:6] == (100, 100))
+        rows = {row["id"]: row for row in call("Yours")}
+        check("it is one of your apps, with full access", rows["org.test.Paint"]["source"] == "system"
+              and rows["org.test.Paint"]["permissions"] == ["full"] and rows["org.test.Paint"]["bytes"] == 2048 and rows["org.test.Paint"]["launch"] == "paint"
+              and not rows["org.test.Paint"]["mine"] and places("Paint")["system"]["here"])
+        call("InstallFrom", "(ss)", "org.test.Photos", "system", error="Failed")
+        done = ended(call("InstallFrom", "(ss)", "org.test.Photos", "snap"), "done")
+        check("an install from the Snap Store", done[4:6] == (700, 700) and Snapd.asked[-1] == (
+            "/v2/snaps/photos", {"action": "install", "classic": True}, "true"))
+        both = call("RemoveSoon", "(asbu)", ["org.test.Paint", "org.test.Photos"], False, 60)
+        for n in both:
+            ended(n, "done")
+        check("they go where they came from, and the password is the second thought", not call("Yours")
+              and Snapd.asked[-1][1] == {"action": "remove"})
     finally:
         daemon.kill()
+        if helper:
+            helper.kill()
         shutil.rmtree(tmp, ignore_errors=True)
     print("PASS")
 

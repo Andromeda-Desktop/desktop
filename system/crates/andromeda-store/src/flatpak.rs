@@ -109,7 +109,7 @@ fn glib_reason(e: &glib::Error) -> &'static str {
 
 /// The error of the step that failed: the transaction itself only says that it was aborted.
 #[derive(Debug)]
-struct Failure {
+pub struct Failure {
     reason: &'static str,
     message: String,
 }
@@ -121,6 +121,12 @@ impl std::fmt::Display for Failure {
 }
 
 impl std::error::Error for Failure {}
+
+impl Failure {
+    pub fn error(reason: &'static str, message: impl Into<String>) -> anyhow::Error {
+        Self { reason, message: message.into() }.into()
+    }
+}
 
 fn user() -> Result<Installation> {
     Installation::new_user(Cancellable::NONE).context("the user's Flatpak apps")

@@ -126,7 +126,7 @@ Description: Andromeda Calculator
 
 Package: andromeda-store
 Architecture: amd64
-Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-libdesk-abi-${libdesk:Abi}, andromeda-system
+Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-libdesk-abi-${libdesk:Abi}, andromeda-system, appstream
 Description: Andromeda App Store
  Find, compare and install apps.
 

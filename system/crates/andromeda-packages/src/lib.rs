@@ -3,6 +3,7 @@
 //! `appstream` is installed). The app store and andromeda-update-helper read the same files, so the helper can take an
 //! app's id from the store and find the package by itself.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -24,6 +25,8 @@ pub struct App {
     pub package: String,
     /// Every id the app goes by, as `plain` writes them.
     pub ids: Vec<String>,
+    /// Its desktop file, without ".desktop".
+    pub launch: String,
 }
 
 /// The same app has "org.gimp.GIMP", "org.gimp.GIMP.desktop" or "gimp.desktop" in different catalogues.
@@ -31,12 +34,33 @@ pub fn plain(id: &str) -> String {
     id.strip_suffix(".desktop").unwrap_or(id).to_lowercase()
 }
 
-/// The package that holds the app `id`.
-pub fn package<'a>(apps: &'a [App], id: &str) -> Option<&'a str> {
-    let id = plain(id);
-    // An app's own id counts before one it only stands in for.
-    let own = apps.iter().find(|app| app.ids.first() == Some(&id));
-    own.or_else(|| apps.iter().find(|app| app.ids.contains(&id))).map(|app| app.package.as_str())
+/// Finds the package that holds an app.
+#[derive(Debug, Default)]
+pub struct Index(HashMap<String, App>);
+
+impl Index {
+    pub fn new(apps: &[App]) -> Self {
+        let mut index = HashMap::new();
+        // An app's own id counts before one it only stands in for, and the first file before the next.
+        let own = apps.iter().filter_map(|app| Some((app.ids.first()?, app)));
+        let others = apps.iter().flat_map(|app| app.ids.iter().skip(1).map(move |id| (id, app)));
+        for (id, app) in own.chain(others) {
+            index.entry(id.clone()).or_insert_with(|| app.clone());
+        }
+        Self(index)
+    }
+
+    pub fn package(&self, id: &str) -> Option<&str> {
+        self.app(id).map(|app| app.package.as_str())
+    }
+
+    pub fn app(&self, id: &str) -> Option<&App> {
+        self.0.get(&plain(id))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 }
 
 /// The distribution's catalogue files, and when the latest one was written.
@@ -103,6 +127,7 @@ struct Entry {
     id: String,
     package: String,
     provides: Vec<String>,
+    launch: String,
 }
 
 impl Entry {
@@ -116,7 +141,10 @@ impl Entry {
                 ids.push(id);
             }
         }
-        apps.push(App { package: self.package, ids });
+        // An app that names no desktop file has its id for one.
+        let launch = if self.launch.is_empty() { self.id } else { self.launch };
+        let launch = launch.strip_suffix(".desktop").unwrap_or(&launch).to_owned();
+        apps.push(App { package: self.package, ids, launch });
     }
 }
 
@@ -145,6 +173,8 @@ fn xml(text: impl BufRead, apps: &mut Vec<App>) -> Result<()> {
                 let into = match path.iter().skip(2).map(Vec::as_slice).collect::<Vec<_>>()[..] {
                     [b"id"] => &mut entry.id,
                     [b"pkgname"] => &mut entry.package,
+                    // Other kinds of launchable are services and addresses; the desktop file comes first.
+                    [b"launchable"] if entry.launch.is_empty() => &mut entry.launch,
                     [b"provides", b"id"] => {
                         entry.provides.push(String::new());
                         let last = entry.provides.len() - 1;
@@ -170,13 +200,14 @@ fn xml(text: impl BufRead, apps: &mut Vec<App>) -> Result<()> {
     }
 }
 
-/// DEP-11: a YAML document for each component. Only plain values at the first level and the list `Provides: ids:` are
-/// read, so no YAML reader is needed.
+/// DEP-11: a YAML document for each component. Only plain values at the first level and the lists `Provides: ids:` and
+/// `Launchable: desktop-id:` are read, so no YAML reader is needed.
 fn yaml(text: impl BufRead, apps: &mut Vec<App>) -> Result<()> {
     let value = |text: &str| text.trim().trim_matches(['\'', '"']).to_owned();
     let mut entry = Entry::default();
     let mut section = String::new();
-    let mut list = false;
+    // The list inside a section.
+    let mut list = String::new();
     for line in text.lines() {
         let line = line?;
         if line == "---" {
@@ -185,18 +216,19 @@ fn yaml(text: impl BufRead, apps: &mut Vec<App>) -> Result<()> {
         } else if !line.starts_with([' ', '-', '#']) {
             let (key, rest) = line.split_once(':').unwrap_or((&line, ""));
             key.clone_into(&mut section);
-            list = false;
+            list.clear();
             match key {
                 "Type" => entry.desktop = value(rest) == "desktop-application",
                 "ID" => entry.id = value(rest),
                 "Package" => entry.package = value(rest),
                 _ => {}
             }
-        } else if section == "Provides" {
-            match line.trim_start().strip_prefix("- ") {
-                Some(id) if list => entry.provides.push(value(id)),
-                Some(_) => {}
-                None => list = line.trim() == "ids:",
+        } else if section == "Provides" || section == "Launchable" {
+            match (line.trim_start().strip_prefix("- "), list.as_str()) {
+                (Some(id), "ids:") => entry.provides.push(value(id)),
+                (Some(id), "desktop-id:") if entry.launch.is_empty() => entry.launch = value(id),
+                (Some(_), _) => {}
+                (None, _) => line.trim().clone_into(&mut list),
             }
         }
     }
@@ -210,13 +242,13 @@ mod tests {
 
     const XML: &str = r#"<?xml version="1.0"?><components version="0.16" origin="archlinux-arch-extra">
 <component type="desktop-application"><id>org.gimp.GIMP</id><name>GIMP</name><pkgname>gimp</pkgname>
-<provides><id>gimp.desktop</id><binary>gimp</binary></provides><releases><release version="3"><description><p>id</p></description></release></releases></component>
+<launchable type="desktop-id">gimp.desktop</launchable><provides><id>gimp.desktop</id><binary>gimp</binary></provides><releases><release version="3"><description><p>id</p></description></release></releases></component>
 <component type="addon"><id>org.gimp.GIMP.help</id><pkgname>gimp-help</pkgname></component>
 <component type="desktop"><id>org.a.A.desktop</id><pkgname>--root=x</pkgname></component>
 <component type="desktop"><id>org.b.B.desktop</id><pkgname>b++</pkgname></component></components>"#;
     const YAML: &str = "---\nFile: DEP-11\nVersion: '1.0'\nOrigin: ubuntu\n---\nType: desktop-application\nID: org.gimp.GIMP\n\
         Package: gimp\nName:\n  C: GIMP\n  de: 'ID: x'\nIcon:\n  cached:\n  - name: gimp.png\nProvides:\n  binaries:\n  \
-        - gimp\n  ids:\n  - gimp.desktop\n  mediatypes:\n  - image/png\nReleases:\n- version: '3'\n---\nType: addon\n\
+        - gimp\n  ids:\n  - gimp.desktop\n  mediatypes:\n  - image/png\nLaunchable:\n  desktop-id:\n  - gimp.desktop\nReleases:\n- version: '3'\n---\nType: addon\n\
         ID: org.x.X\nPackage: x\n---\nType: desktop-application\nID: '0ad.desktop'\nPackage: 0ad\n";
 
     #[test]
@@ -232,16 +264,23 @@ mod tests {
 
         let arch = load(&files[..1]);
         assert_eq!(arch.len(), 2, "an add-on and a name that reads as an option are no apps: {arch:?}");
-        assert_eq!(package(&arch, "org.gimp.GIMP"), Some("gimp"));
-        assert_eq!(package(&arch, "gimp"), Some("gimp"), "a name it stands in for");
-        assert_eq!(package(&arch, "org.b.B"), Some("b++"));
+        let arch = Index::new(&arch);
+        assert_eq!(arch.package("org.gimp.GIMP"), Some("gimp"));
+        assert_eq!(arch.package("gimp"), Some("gimp"), "a name it stands in for");
+        assert_eq!(arch.package("org.b.B"), Some("b++"));
 
         let ubuntu = load(&files[1..]);
         assert_eq!(ubuntu.len(), 2, "{ubuntu:?}");
-        assert_eq!(package(&ubuntu, "org.gimp.GIMP.desktop"), Some("gimp"));
         assert_eq!(ubuntu[0].ids, ["org.gimp.gimp", "gimp"], "neither a program nor a file type");
-        assert_eq!(package(&ubuntu, "0ad"), Some("0ad"));
-        assert_eq!(package(&ubuntu, "image/png"), None);
+        let ubuntu = Index::new(&ubuntu);
+        assert_eq!(ubuntu.package("org.gimp.GIMP.desktop"), Some("gimp"));
+        assert_eq!(ubuntu.package("0ad"), Some("0ad"));
+        for (index, id, launch) in
+            [(&arch, "org.gimp.GIMP", "gimp"), (&arch, "org.b.B", "org.b.B"), (&ubuntu, "gimp", "gimp")]
+        {
+            assert_eq!(index.app(id).map(|a| a.launch.as_str()), Some(launch), "{id}");
+        }
+        assert_eq!(ubuntu.package("image/png"), None);
         Ok(())
     }
 }

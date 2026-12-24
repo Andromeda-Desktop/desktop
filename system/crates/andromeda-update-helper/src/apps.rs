@@ -86,7 +86,7 @@ impl Apps {
             let wanted = id.to_owned();
             let find = move || {
                 let apps = andromeda_packages::load(&andromeda_packages::files().0);
-                andromeda_packages::package(&apps, &wanted).map(ToOwned::to_owned)
+                andromeda_packages::Index::new(&apps).package(&wanted).map(ToOwned::to_owned)
             };
             let found = tokio::task::spawn_blocking(find).await.map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
             found.ok_or_else(|| failed(&Stop::error("gone", format!("the distribution has no app {id}"))))?
