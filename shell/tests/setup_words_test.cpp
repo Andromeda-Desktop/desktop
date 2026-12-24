@@ -100,7 +100,7 @@ namespace {
         {.id = "lockscreen-widget-a", .type = "clock"}, {.id = "lockscreen-widget-b", .type = "clock"}
     };
     const auto moved = [](std::string path) {
-      return setup::Change{.part = setup::Part::Machine, .owner = "shell", .path = std::move(path), .old = 1, .now = 2};
+      return setup::Change{.part = setup::Part::Desktop, .owner = "shell", .path = std::move(path), .old = 1, .now = 2};
     };
     setup::Plan plan;
     plan.changes = {
@@ -108,7 +108,7 @@ namespace {
         moved("lockscreen_widgets.widget.lockscreen-widget-a.cx"),
         moved("lockscreen_widgets.widget.lockscreen-widget-b.cx"),
     };
-    const auto rows = setup::changeRows(setup::Part::Machine, plan, {}, {}, placed);
+    const auto rows = setup::changeRows(setup::Part::Desktop, plan, {}, {}, placed);
     TEST_CHECK(rows.size() == 3);
     TEST_CHECK(std::ranges::none_of(rows, [](const setup::ChangeRow& r) { return r.name.contains("lockscreen"); }));
     TEST_CHECK(rows[0].name.contains("DP-1"));
