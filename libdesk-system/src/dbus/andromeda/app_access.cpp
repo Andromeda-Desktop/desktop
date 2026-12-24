@@ -149,4 +149,12 @@ namespace app_access {
     return i18n::tr("desk.app-access.and-more", "first", rows.front().label, "count", rows.size() - 1);
   }
 
+  std::string all(const std::vector<std::string>& permissions) {
+    std::string labels;
+    for (const Access& row : list(permissions)) {
+      labels += (labels.empty() ? "" : "; ") + row.label;
+    }
+    return labels;
+  }
+
 } // namespace app_access

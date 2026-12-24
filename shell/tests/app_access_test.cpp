@@ -22,6 +22,8 @@ int main(int argc, char** argv) {
   TEST_CHECK(rows[3].label == "Internet" && !rows[3].wide);
   TEST_CHECK(app_access::line({"network"}) == "Internet" && app_access::line({}).empty());
   TEST_CHECK(app_access::line({"network", "files:home", "devices:all"}) == "Your home folder and 2 more");
+  TEST_CHECK(app_access::all({"network", "files:home", "devices:all"}) ==
+             "Your home folder; Camera, microphone, all devices; Internet");
   // The way to play sound is the way to record it: an app that has it never asks for the microphone.
   const auto labels = [](const std::vector<std::string>& permissions) {
     std::string all;

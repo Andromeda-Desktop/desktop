@@ -22,5 +22,7 @@ namespace app_access {
   [[nodiscard]] std::vector<Access> list(const std::vector<std::string>& permissions);
   // The widest of them and how many more ("All your files and 2 more"); empty for none.
   [[nodiscard]] std::string line(const std::vector<std::string>& permissions);
+  // Each of them, for a place that asks for a yes: "Your home folder; Internet".
+  [[nodiscard]] std::string all(const std::vector<std::string>& permissions);
 
 } // namespace app_access

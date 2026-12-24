@@ -67,7 +67,7 @@ std::unique_ptr<Flex> StorePages::updateRow(UpdateRow about) {
   words->addChild(m_parts.strong(about.name, Tokens::typeHeadline.size));
   Label* text = static_cast<Label*>(words->addChild(m_parts.text(about.text, Tokens::typeFootnote.size, ColorRole::Label2)));
   // Something to decide about is never cut short.
-  text->setMaxLines(about.warns ? 3 : m_narrow ? 2 : 1);
+  text->setMaxLines(about.warns ? 0 : m_narrow ? 2 : 1);
   row->addChild(std::move(words));
 
   // The end of the row: one of these three shows.
@@ -137,7 +137,7 @@ std::unique_ptr<Flex> StorePages::appUpdate(const StoreUpdate& update, bool done
   const std::string news = firstOf(update.news);
   const bool same = update.app.version.empty() || update.app.version == update.here;
   const bool asks = !update.wants.empty() && !done;
-  std::string text = asks ? i18n::tr("store.updates.wants", "what", app_access::line(update.wants))
+  std::string text = asks ? i18n::tr("store.updates.wants", "what", app_access::all(update.wants))
       : update.kept       ? i18n::tr("store.updates.kept", "version", update.here)
       : update.open       ? tr("open")
       : same              ? tr("same-version")

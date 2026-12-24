@@ -192,7 +192,7 @@ namespace settings {
       for (const SoftwareUpdateAsk& ask : service.appsAsking()) {
         Flex* r = rows::addTwoLineRow(
             *card, "shield", ask.name,
-            i18n::tr("settings.update.apps-ask.wants", "what", app_access::line(ask.wants)), scale
+            i18n::tr("settings.update.apps-ask.wants", "what", app_access::all(ask.wants)), scale, 0
         );
         if (ask.allowed) {
           r->addChild(rows::valueText(i18n::tr("settings.update.updating"), scale));
