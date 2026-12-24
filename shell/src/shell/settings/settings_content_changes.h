@@ -1,0 +1,43 @@
+#pragma once
+
+#include "config/change_journal.h"
+#include "shell/settings/settings_registry.h"
+
+#include <cstddef>
+#include <ctime>
+#include <functional>
+#include <span>
+#include <string>
+#include <vector>
+
+class Flex;
+
+// The Your Changes page: what the change journal holds, in the words of the rows that made the changes.
+namespace settings {
+
+  struct ChangeText {
+    std::string title;
+    std::string page; // page id; empty when no row holds the setting
+    std::string before;
+    std::string after;
+    std::size_t others = 0; // rows this change moved besides the titled one
+  };
+
+  // `registry` holds the rows of today's config, `defaults` those of a config without any change.
+  [[nodiscard]] ChangeText describeChange(
+      const noctalia::config::ChangeRecord& record, std::span<const SettingEntry> registry,
+      std::span<const SettingEntry> defaults
+  );
+
+  struct SettingsChangesContext {
+    float scale = 1.0F;
+    std::span<const noctalia::config::ChangeRecord> records;
+    std::span<const SettingEntry> registry;
+    std::span<const SettingEntry> defaults;
+    std::time_t now = 0;
+    std::function<void(std::vector<std::size_t> indices)> undo; // newest first
+  };
+
+  void addSettingsChanges(Flex& content, const SettingsChangesContext& ctx);
+
+} // namespace settings

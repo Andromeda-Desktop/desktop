@@ -1432,6 +1432,21 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
     }
     return;
   }
+  // A text field keeps its own undo.
+  if (event.pressed
+      && !event.preedit
+      && (event.modifiers == KeyMod::Ctrl || event.modifiers == (KeyMod::Ctrl | KeyMod::Shift))
+      && (event.sym == XKB_KEY_z || event.sym == XKB_KEY_Z)) {
+    const InputArea* focused = m_inputDispatcher.focusedArea();
+    if (focused == nullptr || focused->textInputClient() == nullptr) {
+      if ((event.modifiers & KeyMod::Shift) != 0) {
+        redoChange();
+      } else {
+        undoLastChange();
+      }
+      return;
+    }
+  }
   if (m_sidebarNav != nullptr
       && m_sidebarScrollView != nullptr
       && m_contentScrollView != nullptr

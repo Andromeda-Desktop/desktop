@@ -637,6 +637,7 @@ ConfigService::ConfigService(DirectoryWatcher* dirs) : m_dirs(dirs) {
 
   loadOverridesFromFile();
   m_stateStore.load();
+  m_journal.load(m_stateStore.ownerTable(noctalia::config::kChangeJournalOwner), noctalia::config::wallClockMs());
   loadAll();
   setupWatch();
 }
@@ -1680,6 +1681,7 @@ void ConfigService::loadConfigFiles() {
     if (sidecarNeedsPersist) {
       toml::table previousOverrides = m_overridesTable;
       m_overridesTable = std::move(effectiveOverrides);
+      const JournalPause pause(*this);
       if (!writeOverridesToFile()) {
         kLog.warn("failed to persist migrated config overrides to {}", m_overridesPath);
         m_overridesTable = std::move(previousOverrides);

@@ -1,5 +1,6 @@
 #include "shell/settings/quick_setting.h"
 
+#include "compositors/settings_control.h"
 #include "config/config_service.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_pages.h"
@@ -195,6 +196,33 @@ namespace settings {
       }
     }
     return out;
+  }
+
+  void commitCompositorWrites(
+      SettingsControl& compositor, ConfigService& config,
+      const std::vector<std::pair<std::string, std::string>>& writes
+  ) {
+    using namespace noctalia::config;
+    std::vector<SettingChange> changes;
+    for (const auto& [key, value] : writes) {
+      std::vector<std::string> path{std::string(ConfigService::kCompositorRoot), key};
+      const auto held = std::ranges::find(changes, path, &SettingChange::path);
+      if (held != changes.end()) {
+        held->after = value.empty() ? std::string{} : storedText(value);
+        continue;
+      }
+      changes.push_back({
+          .path = std::move(path),
+          .before = compositor.customized(key) ? storedText(compositor.value(key)) : std::string{},
+          .after = value.empty() ? std::string{} : storedText(value),
+      });
+    }
+    config.noteChanges(std::move(changes));
+    compositor.commitBatch([&] {
+      for (const auto& [key, value] : writes) {
+        compositor.set(key, value);
+      }
+    });
   }
 
 } // namespace settings

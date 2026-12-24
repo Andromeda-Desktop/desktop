@@ -945,11 +945,7 @@ void Application::initPanelManagerAndPanels() {
               if (compositor == nullptr || !compositor->ready()) {
                 return false;
               }
-              compositor->commitBatch([&] {
-                for (const auto& [key, value] : compositorWrites) {
-                  compositor->set(key, value);
-                }
-              });
+              settings::commitCompositorWrites(*compositor, m_configService, compositorWrites);
               return true;
             },
         .failed =

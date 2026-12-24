@@ -41,7 +41,7 @@ namespace settings {
     constexpr PageGroup kMore = PageGroup::More;
 
     // IA order (.agent/mockups/settings-ia.html).
-    const std::array<SettingsPage, 30> kPages{{
+    const std::array<SettingsPage, 31> kPages{{
         {"wifi", kConn, "wifi", {}},
         {"bluetooth", kConn, "bluetooth", {}},
         {"network", kConn, "world", {}},
@@ -71,6 +71,7 @@ namespace settings {
         {"automation", kMore, "link", kAutomation},
         {"problems", kMore, "alert-triangle", {}},
         {"users", kSys, "user", {}, false},
+        {"changes", kSys, "history", {}, false},
         {"language", kSys, "language", kLanguage, false, "date-time"},
     }};
 
@@ -439,7 +440,7 @@ namespace settings {
 
   std::span<const SettingsPage> settingsPages() { return kPages; }
 
-  bool settingsPageHasOwnContent(std::string_view pageId) { return pageId == "wifi" || pageId == "bluetooth" || pageId == "network" || pageId == "printers" || pageId == "sound" || pageId == "mouse" || pageId == "users" || pageId == "privacy" || pageId == "problems" || pageId == "software-update"; }
+  bool settingsPageHasOwnContent(std::string_view pageId) { return pageId == "wifi" || pageId == "bluetooth" || pageId == "network" || pageId == "printers" || pageId == "sound" || pageId == "mouse" || pageId == "users" || pageId == "privacy" || pageId == "problems" || pageId == "software-update" || pageId == "changes"; }
 
   bool settingsPageIsWide(std::string_view pageId) {
     return pageId == "displays" || pageId == "wallpaper" || pageId == "power";

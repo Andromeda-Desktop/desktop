@@ -3407,6 +3407,7 @@
       "plugins": "Plugins",
       "automation": "Automation",
       "about": "About",
+      "changes": "Your Changes",
       "users": "Users"
     },
     "navigation": {
@@ -7028,6 +7029,30 @@
       "phones": "Phones",
       "phones-hint": "Pair phones and choose what they share in Link.",
       "open": "Open Link"
+    },
+    "changes": {
+      "added": "Added",
+      "bar": "Bar {name}",
+      "bar-on-screen": "Bar on {name}",
+      "bar-widgets": "Bar widgets",
+      "default": "Default",
+      "dock-on-screen": "Dock on {name}",
+      "empty": "No changes yet",
+      "empty-hint": "What you change in Settings stands here, and you can take it back.",
+      "languages": "Languages",
+      "others": "1 more setting",
+      "others-plural": "{count} more settings",
+      "place-and-others": "{page}, and {others}",
+      "redone": "Changed again: {setting}",
+      "removed": "Removed",
+      "special-keys": "Special keys",
+      "today": "Today",
+      "tooltip": "Your changes",
+      "undo": "Undo",
+      "undo-day": "Undo all",
+      "undone": "Taken back: {setting}",
+      "when-away": "When you are away",
+      "yesterday": "Yesterday"
     },
     "problems": {
       "desktop": "Desktop",
