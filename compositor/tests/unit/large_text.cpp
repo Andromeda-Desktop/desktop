@@ -48,6 +48,7 @@ namespace {
       controlDown();
     }
     void move(int x, int y) { text.moved(x, y, now); }
+    void answer(bool shown) { text.answer(serial, shown, place); }
     std::string take() { return std::exchange(told, {}); }
   };
 
@@ -60,7 +61,7 @@ ANDROMEDA_TEST(theTextIsAskedForOnceBothKeysAreHeldAndThePointerRests) {
   CHECK_EQ(bench.take(), std::string());
   bench.wait(1);
   CHECK_EQ(bench.take(), std::string("ask "));
-  bench.text.answer(bench.serial, true);
+  bench.answer(true);
   bench.wait(2000);
   CHECK_EQ(bench.take(), std::string());
   CHECK(!bench.text.magnified());
@@ -72,7 +73,7 @@ ANDROMEDA_TEST(eachNewRestingPlaceIsAskedAboutAfterThePointerStops) {
   Bench bench;
   bench.hold();
   bench.wait(150);
-  bench.text.answer(bench.serial, true);
+  bench.answer(true);
   bench.take();
   for (int x = 101; x <= 140; ++x) {
     bench.move(x, 100);
@@ -94,14 +95,58 @@ ANDROMEDA_TEST(anUnansweredOrDeclinedQuestionMagnifiesThePicture) {
   Bench declined;
   declined.hold();
   declined.wait(150);
-  declined.text.answer(declined.serial, false);
+  declined.answer(false);
   CHECK(declined.text.magnified());
   // The next place keeps the lens until its answer says the shell shows the text.
   declined.move(300, 300);
   declined.wait(60);
   CHECK(declined.text.magnified());
-  declined.text.answer(declined.serial, true);
+  declined.answer(true);
   CHECK(!declined.text.magnified());
+}
+
+ANDROMEDA_TEST(withAPasswordFieldFocusedTheShellIsAskedAndThePictureNeverMagnified) {
+  Bench unanswered;
+  unanswered.place = Place::TextOnly;
+  unanswered.hold();
+  unanswered.wait(150);
+  CHECK_EQ(unanswered.take(), std::string("ask "));
+  unanswered.wait(1000);
+  CHECK(!unanswered.text.magnified());
+
+  Bench declined;
+  declined.place = Place::TextOnly;
+  declined.hold();
+  declined.wait(150);
+  declined.answer(false);
+  CHECK(!declined.text.magnified());
+  declined.release(29, Key::Control);
+  CHECK_EQ(declined.take(), std::string("ask end "));
+
+  // The field takes the focus between the question and its answer, or before the answer is due.
+  Bench between;
+  between.hold();
+  between.wait(150);
+  between.place = Place::TextOnly;
+  between.answer(false);
+  CHECK(!between.text.magnified());
+
+  Bench late;
+  late.hold();
+  late.wait(150);
+  late.place = Place::TextOnly;
+  late.wait(1000);
+  CHECK(!late.text.magnified());
+
+  // A lens already up goes at the next resting place.
+  Bench lens;
+  lens.hold();
+  lens.wait(300);
+  CHECK(lens.text.magnified());
+  lens.place = Place::TextOnly;
+  lens.move(300, 300);
+  lens.wait(60);
+  CHECK(!lens.text.magnified());
 }
 
 ANDROMEDA_TEST(anAnswerToAnOlderQuestionIsIgnored) {
@@ -112,7 +157,7 @@ ANDROMEDA_TEST(anAnswerToAnOlderQuestionIsIgnored) {
   bench.move(300, 300);
   bench.wait(60);
   CHECK(bench.serial != first);
-  bench.text.answer(first, false);
+  bench.text.answer(first, false, Place::Window);
   CHECK(!bench.text.magnified());
 }
 
@@ -166,7 +211,7 @@ ANDROMEDA_TEST(aBlockedPlaceShowsNothingAndAPlaceWithoutAClientOnlyThePicture) {
   Bench bench;
   bench.hold();
   bench.wait(150);
-  bench.text.answer(bench.serial, true);
+  bench.answer(true);
   bench.take();
   bench.place = Place::Blocked;
   bench.move(200, 200);

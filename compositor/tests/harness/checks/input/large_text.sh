@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # input.accessibility.large_text: Super+Ctrl held over a resting pointer asks the shell for the text there; declined or
-# unanswered, the picture is magnified. A Super+Ctrl shortcut still runs, the launcher stays shut, and a password
-# field, the magnifier and the setting off leave the picture alone.
+# unanswered, the picture is magnified. A Super+Ctrl shortcut still runs, the launcher stays shut, and a focused
+# password field, the magnifier and the setting off leave the picture alone.
 set -euo pipefail
 source "$ANDROMEDA_HARNESS_LIB"
 
@@ -54,18 +54,19 @@ await_zoom() {
 }
 readonly LENS='.factor == 2.5 and .lens != null' PLAIN='.factor == 1'
 setting() {
-  "$DESKTOP" settings-set input.accessibility.large_text "$1"
+  "$DESKTOP" settings-set "input.accessibility.$1" "$2"
   for _ in $(seq 60); do
-    "$DESKTOP" settings-state | grep -q "^input\.accessibility\.large_text=$1" && return 0
+    "$DESKTOP" settings-state | grep -q "^input\.accessibility\.$1=$2" && return 0
     sleep 0.05
   done
-  echo "input.accessibility.large_text never became $1"
+  echo "input.accessibility.$1 never became $2"
   exit 1
 }
+origin() { "$ANDROMEDA" windows --json | jq -r --arg t "$1" '.[] | select(.title == $t) | "\(.x) \(.y)"'; }
 # Point 100,80 of the window with this title.
 point_at() {
   local x y
-  read -r x y < <("$ANDROMEDA" windows --json | jq -r --arg t "$1" '.[] | select(.title == $t) | "\(.x) \(.y)"')
+  read -r x y < <(origin "$1")
   "$ANDROMEDA_POINTER_CLIENT" 1280 720 move $((x + 100)) $((y + 80)) > /dev/null
 }
 
@@ -73,7 +74,7 @@ mkfifo "$SHELL_FIFO"
 exec {shell_fd}<> "$SHELL_FIFO"
 DESKTOP_CLIENT_SHELL_VERSION=14 "$DESKTOP" shell-events <&"$shell_fd" > "$SHELL_LOG" 2>&1 &
 await_events "$SHELL_LOG" ready 1 "the shell stand-in"
-setting true
+setting large_text true
 ENABLE_TEXT_INPUT=1 "$OBSERVER" large-text-window > "$ANDROMEDA_RUNTIME_DIR/large-text-window.log" 2>&1 &
 await_active large-text-window
 point_at large-text-window
@@ -117,9 +118,15 @@ await_lines "$ANDROMEDA_RUNTIME_DIR/large-text-password.log" text-input-enter 1
 point_at large-text-password
 before=$(asks)
 hold
-sleep 0.8 # real time: the hold and answer timers run on the monotonic clock, and nothing marks a question not asked
-if [[ $(asks) != "$before" ]] || ! zoom_is "$PLAIN"; then
-  echo "asked or magnified in a password field: $(last_ask), $("$ANDROMEDA" zoom --json)"
+await_lines "$SHELL_LOG" "large-text serial=" $((before + 1))
+sleep 0.3 # real time: past the answer timeout, so a lens would show
+if ! zoom_is "$PLAIN"; then
+  echo "magnified with a password field focused and no answer: $("$ANDROMEDA" zoom --json)"
+  exit 1
+fi
+answer 0
+if ! zoom_is "$PLAIN"; then
+  echo "magnified with a password field focused after a declined question: $("$ANDROMEDA" zoom --json)"
   exit 1
 fi
 release
@@ -142,7 +149,27 @@ release
 "$ANDROMEDA" msg zoom-toggle > /dev/null
 await_zoom "$PLAIN" "the magnifier off again"
 
-setting false
+# Hover click would click with Super and Ctrl held: it waits, and counts again once they are up.
+readonly HOVER_LOG="$ANDROMEDA_RUNTIME_DIR/large-text-hover.log"
+LOG_POINTER_INPUT=1 "$OBSERVER" large-text-hover > "$HOVER_LOG" 2>&1 &
+await_active large-text-hover
+read -r x y < <(origin large-text-hover)
+setting hover_click_delay 400
+setting hover_click true
+hold
+pointer_hold 1280 720 move $((x + 100)) $((y + 80)) -- move $((x + 200)) $((y + 80)) mark free hold
+sleep 0.8 # real time: longer than the click delay, and nothing marks a click that does not come
+if grep -q '^pointer-button' "$HOVER_LOG"; then
+  echo "hover click clicked while Super and Ctrl were held: $(grep '^pointer-button' "$HOVER_LOG" | tr '\n' '|')"
+  exit 1
+fi
+release
+pointer_step free
+await_lines "$HOVER_LOG" "pointer-button code=272 state=released" 1
+pointer_release
+setting hover_click false
+
+setting large_text false
 before=$(asks)
 hold
 sleep 0.5 # real time: the hold timer, were it armed, would have asked by now

@@ -969,6 +969,7 @@ pure_sources = files(
   'src/input/hover_click.cpp',
   'src/input/large_text.cpp',
   'src/input/dictation.cpp',
+  'src/input/text_typing.cpp',
   'src/input/swipe_tracker.cpp',
   'src/input/key_pipeline.cpp',
   'src/input/keyboard_layout.cpp',

@@ -35,6 +35,8 @@ namespace andromeda {
     void pointerRemoved();
     // Locked, another VT, a keyboard gone, or the setting turned off: the text goes away.
     void reset();
+    // Super and Ctrl are held alone: hover click waits meanwhile.
+    [[nodiscard]] bool holding() const { return m_text.holding(); }
 
   private:
     struct Look {

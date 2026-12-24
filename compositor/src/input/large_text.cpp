@@ -49,7 +49,7 @@ namespace andromeda {
 
   LargeText::Change LargeText::expired(uint64_t time, Place place) {
     if (awaiting() && time >= m_deadline) {
-      m_view = View::Lens;
+      m_view = fallback(place);
     }
     const std::optional<uint64_t> at = due();
     if (!at || time < *at) {
@@ -66,6 +66,11 @@ namespace andromeda {
       m_deadline = time + kAnswerMs;
       m_open = true;
       return {.end = false, .ask = m_serial};
+    case Place::TextOnly:
+      // Nothing waits for the answer: without one nothing else shows either.
+      m_view = View::Nothing;
+      m_open = true;
+      return {.end = false, .ask = m_serial};
     case Place::Picture:
       m_view = View::Lens;
       return {.end = std::exchange(m_open, false), .ask = 0};
@@ -76,14 +81,26 @@ namespace andromeda {
     return {};
   }
 
-  void LargeText::answer(uint32_t serial, bool shown) {
+  LargeText::View LargeText::fallback(Place place) {
+    switch (place) {
+    case Place::Window:
+    case Place::Picture:
+      return View::Lens;
+    case Place::TextOnly:
+    case Place::Blocked:
+      break;
+    }
+    return View::Nothing;
+  }
+
+  void LargeText::answer(uint32_t serial, bool shown, Place place) {
     if (serial != m_serial) {
       return;
     }
     switch (m_view) {
     case View::Asked:
     case View::LensAsked:
-      m_view = shown ? View::Card : View::Lens;
+      m_view = shown ? View::Card : fallback(place);
       break;
     case View::Lens:
       // Late, but the shell shows the text: not twice.

@@ -360,7 +360,7 @@ namespace andromeda {
 
   void InputMethodRelay::updateTextInputFocus() {
     // Without an input method a text input still tells the magnifier where its caret is, takes dictated words, and tells
-    // the large text to stay away from a password field.
+    // the large text never to magnify while a password field is focused.
     const bool wanted = m_inputMethod != nullptr
         || m_server->magnifier().followsCaret()
         || m_dictation.running()

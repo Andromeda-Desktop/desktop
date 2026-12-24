@@ -329,13 +329,15 @@
       <description summary="type text into the focused client">
         Inserts text where the user types. When the focused client has text
         input enabled, the compositor sends it as a text-input-v3
-        commit_string. Otherwise it sends key events for each character the
-        active keymap has at its base level and drops the others. The text
-        does not run keybinds. While the session is locked the compositor
+        commit_string. Otherwise it types the text as key events, without the
+        modifiers the user holds or has locked, on a temporary keymap when
+        the active layout lacks a character. An X11 window cannot take such a
+        keymap: there the lacking characters are dropped. The text does not
+        run keybinds. While the session is locked the compositor
         drops the request, so the shell cannot type into the lock screen.
         Limit: a text-input-v3 client is focused only while an input method
-        is bound, so without an input method the text always goes out as key
-        events.
+        is bound, or the compositor needs its text inputs (caret following,
+        dictation, large text). Otherwise the text goes out as key events.
       </description>
       <arg name="text" type="string"/>
     </request>

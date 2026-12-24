@@ -61,6 +61,7 @@ unit_tests = [
   ['hover-click', ['unit/hover_click.cpp'], []],
   ['large-text', ['unit/large_text.cpp'], []],
   ['dictation', ['unit/dictation.cpp'], []],
+  ['text-typing', ['unit/text_typing.cpp'], []],
   ['zoom-view', ['unit/zoom_view.cpp'], []],
   ['key-pipeline', ['unit/key_pipeline.cpp'], []],
   ['keyboard-layout', ['unit/keyboard_layout.cpp'], []],
@@ -613,7 +614,7 @@ seat_log_client = executable(
     text_input_client_h,
     text_input_client_c,
   ],
-  dependencies: [wayland_client_dep],
+  dependencies: [wayland_client_dep, xkbcommon_dep],
 )
 
 # Harness helper that maps an X11 window, logs its keyboard events, and

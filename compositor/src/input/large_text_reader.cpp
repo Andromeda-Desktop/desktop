@@ -3,6 +3,7 @@
 #include "input/cursor.h"
 #include "input/cursor_internal.h"
 #include "input/event_time.h"
+#include "input/hover_clicker.h"
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/text_input.h"
@@ -76,7 +77,7 @@ namespace andromeda {
   }
 
   void LargeTextReader::answer(uint32_t serial, bool shown) {
-    m_text.answer(serial, shown);
+    m_text.answer(serial, shown, look().place);
     run({});
   }
 
@@ -100,18 +101,17 @@ namespace andromeda {
 
   LargeTextReader::Look LargeTextReader::look() const {
     const InputCapture* capture = m_server.inputCapture();
-    if (m_server.sessionLocked()
-        || m_server.lockPending()
-        || (capture != nullptr && capture->active())
-        || m_server.inputMethodRelay()->focusedFieldSecret()) {
+    if (m_server.sessionLocked() || m_server.lockPending() || (capture != nullptr && capture->active())) {
       return {};
     }
+    // With a password field focused only the shell, which knows the role under the pointer, may show anything.
+    const bool secret = m_server.inputMethodRelay()->focusedFieldSecret();
     const wlr_cursor* cursor = m_server.cursor()->wlr();
     const Output* output = m_server.outputAt(cursor->x, cursor->y);
     if (output == nullptr) {
       return {};
     }
-    const Look picture{.place = LargeText::Place::Picture, .spot = {}};
+    const Look picture{.place = secret ? LargeText::Place::Blocked : LargeText::Place::Picture, .spot = {}};
     // The overview shows copies of windows: there is no client to ask about them.
     if (const Overview* overview = m_server.overview(); overview != nullptr && overview->active()) {
       return picture;
@@ -128,7 +128,7 @@ namespace andromeda {
       return {};
     }
 
-    Look found{.place = LargeText::Place::Window, .spot = {}};
+    Look found{.place = secret ? LargeText::Place::TextOnly : LargeText::Place::Window, .spot = {}};
     DesktopShell::LargeTextSpot& spot = found.spot;
     if (view != nullptr) {
       wlr_surface* root = view->rootSurface();
@@ -173,6 +173,9 @@ namespace andromeda {
       }
     }
     m_server.magnifier().setLargeText(m_text.magnified());
+    if (HoverClicker* hover = m_server.hoverClicker(); hover != nullptr) {
+      hover->hold(HoverHold::LargeText, m_text.holding());
+    }
     schedule();
   }
 

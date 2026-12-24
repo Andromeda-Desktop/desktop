@@ -501,7 +501,7 @@ namespace andromeda {
     if (self->m_pressedKeys.contains(keysym)) {
       return;
     }
-    if (const std::optional<uint32_t> keycode = keyboard->injectKeysym(keysym, state, false)) {
+    if (const std::optional<uint32_t> keycode = keyboard->injectKeysym(keysym, state)) {
       self->m_pressedKeys[keysym] = *keycode;
     } else {
       kLog.debug("key {:#x} dropped: no key for it or the keyboard is captured", keysym);
@@ -542,27 +542,8 @@ namespace andromeda {
       kLog.debug("insert_text dropped: no text input and no keyboard");
       return;
     }
-    // No text input is enabled, so type the text as key presses; characters the keymap lacks at its base level drop.
-    const std::string_view line(text);
-    for (size_t i = 0; i < line.size();) {
-      const auto lead = static_cast<unsigned char>(line[i]);
-      const size_t length = lead < 0x80 ? 1 : lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : 2;
-      char32_t codepoint = length == 1 ? lead : lead & (0xFFU >> (length + 1));
-      for (size_t j = 1; j < length && i + j < line.size(); ++j) {
-        codepoint = (codepoint << 6) | (static_cast<unsigned char>(line[i + j]) & 0x3FU);
-      }
-      i += length;
-      const xkb_keysym_t sym = codepoint == U'\n' ? XKB_KEY_Return
-          : codepoint == U'\t'                    ? XKB_KEY_Tab
-                                                   : xkb_utf32_to_keysym(codepoint);
-      const std::optional<uint32_t> keycode =
-          sym == XKB_KEY_NoSymbol ? std::nullopt : keyboard->injectKeysym(sym, WL_KEYBOARD_KEY_STATE_PRESSED, true);
-      if (!keycode) {
-        kLog.debug("insert_text dropped U+{:04X}: not in the keymap", static_cast<uint32_t>(codepoint));
-        continue;
-      }
-      keyboard->injectKeycode(*keycode, WL_KEYBOARD_KEY_STATE_RELEASED);
-    }
+    // No text input is enabled, so type the text as key presses.
+    keyboard->typeText(text);
   }
 
   void DesktopShell::handleDictateStart(wl_client* /*client*/, wl_resource* resource) {

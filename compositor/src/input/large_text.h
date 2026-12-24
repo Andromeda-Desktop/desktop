@@ -21,8 +21,9 @@ namespace andromeda {
     // Where the pointer rests when a question is due.
     enum class Place : uint8_t {
       Window,  // a client the shell can ask
-      Picture, // nothing to ask: magnify
-      Blocked, // the lock screen, a secure surface or a password field: nothing at all
+      TextOnly, // a client the shell can ask while a password field has the focus: never magnified
+      Picture,  // nothing to ask: magnify
+      Blocked,  // the lock screen or a secure surface: nothing at all
     };
     // What the shell is to be told: the text goes away, or a question with this serial.
     struct Change {
@@ -39,7 +40,8 @@ namespace andromeda {
     [[nodiscard]] std::optional<uint64_t> wake() const;
     // `place` describes where the pointer is now.
     [[nodiscard]] Change expired(uint64_t time, Place place);
-    void answer(uint32_t serial, bool shown);
+    // `place` as for expired().
+    void answer(uint32_t serial, bool shown, Place place);
     // A pointer device is gone and may have taken a held button with it.
     [[nodiscard]] Change buttonsLost(uint64_t time);
     // The releases land elsewhere: nothing counts as held any more.
@@ -66,6 +68,8 @@ namespace andromeda {
 
     [[nodiscard]] Change settle(bool released, uint64_t time);
     [[nodiscard]] Change end();
+    // What shows when the shell has no text for `place`.
+    [[nodiscard]] static View fallback(Place place);
     [[nodiscard]] std::optional<uint64_t> due() const;
     [[nodiscard]] bool awaiting() const { return m_view == View::Asked || m_view == View::LensAsked; }
 

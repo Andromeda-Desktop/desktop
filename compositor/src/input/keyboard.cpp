@@ -33,6 +33,32 @@ namespace andromeda {
 
   namespace {
     constexpr Logger kLog("keyboard");
+    constexpr wlr_keyboard_impl kTypedKeymapImpl{.name = "typed text", .led_update = nullptr};
+
+    // A keymap as clients take it: wlroots writes it into the descriptor they map. Never a device of the seat.
+    class ClientKeymap {
+    public:
+      explicit ClientKeymap(const std::string& text) {
+        wlr_keyboard_init(&m_keyboard, &kTypedKeymapImpl, kTypedKeymapImpl.name);
+        xkb_context* context = xkb_context_new(XKB_CONTEXT_NO_DEFAULT_INCLUDES);
+        xkb_keymap* keymap = context != nullptr
+            ? xkb_keymap_new_from_string(context, text.c_str(), XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS)
+            : nullptr;
+        m_ready = keymap != nullptr && wlr_keyboard_set_keymap(&m_keyboard, keymap);
+        xkb_keymap_unref(keymap);
+        xkb_context_unref(context);
+      }
+      ~ClientKeymap() { wlr_keyboard_finish(&m_keyboard); }
+      ClientKeymap(const ClientKeymap&) = delete;
+      ClientKeymap& operator=(const ClientKeymap&) = delete;
+
+      [[nodiscard]] bool ready() const { return m_ready; }
+      [[nodiscard]] const wlr_keyboard& wlr() const { return m_keyboard; }
+
+    private:
+      wlr_keyboard m_keyboard{};
+      bool m_ready = false;
+    };
   } // namespace
 
   Keyboard::Keyboard(Server& server, wlr_input_device* device)
@@ -446,63 +472,105 @@ namespace andromeda {
     }
   }
 
-  std::optional<uint32_t> Keyboard::injectKeysym(xkb_keysym_t keysym, uint32_t state, bool baseLevelOnly) {
+  std::optional<uint32_t> Keyboard::injectKeysym(xkb_keysym_t keysym, uint32_t state) {
     xkb_keymap* keymap = m_keyboard->keymap;
     if (keymap == nullptr || inputCaptureOwnsKeyboard()) {
       return std::nullopt;
     }
-    struct Lookup {
-      xkb_keysym_t keysym;
-      xkb_layout_index_t layout;
-      bool baseLevelOnly;
-      xkb_keycode_t keycode = XKB_KEYCODE_INVALID;
-      xkb_level_index_t level = 0;
-    } lookup{keysym, xkb_state_serialize_layout(m_keyboard->xkb_state, XKB_STATE_LAYOUT_EFFECTIVE), baseLevelOnly};
-    xkb_keymap_key_for_each(
-        keymap,
-        [](xkb_keymap* map, xkb_keycode_t key, void* data) {
-          auto& found = *static_cast<Lookup*>(data);
-          if (found.layout >= xkb_keymap_num_layouts_for_key(map, key)) {
-            return;
-          }
-          const xkb_level_index_t levels = xkb_keymap_num_levels_for_key(map, key, found.layout);
-          for (xkb_level_index_t level = 0; level < (found.baseLevelOnly ? std::min(levels, 1U) : levels); ++level) {
-            const xkb_keysym_t* syms = nullptr;
-            const int count = xkb_keymap_key_get_syms_by_level(map, key, found.layout, level, &syms);
-            if (count == 1 && syms[0] == found.keysym) {
-              if (found.keycode == XKB_KEYCODE_INVALID || level < found.level) {
-                found.keycode = key;
-                found.level = level;
-              }
-              return;
-            }
-          }
-        },
-        &lookup
+    const std::optional<TypedKey> key = keyForKeysym(
+        keymap, xkb_state_serialize_layout(m_keyboard->xkb_state, XKB_STATE_LAYOUT_EFFECTIVE), keysym
     );
-    if (lookup.keycode == XKB_KEYCODE_INVALID) {
+    if (!key) {
       return std::nullopt;
     }
     // The client derives the keysym from the modifiers it last received, so a key above the base level needs its
     // level's modifiers around it.
-    xkb_mod_mask_t levelMods = 0;
-    if (lookup.level > 0) {
-      xkb_mod_mask_t masks[1] = {0};
-      if (xkb_keymap_key_get_mods_for_level(keymap, lookup.keycode, lookup.layout, lookup.level, masks, 1) > 0) {
-        levelMods = masks[0];
-      }
-    }
-    const uint32_t keycode = lookup.keycode - 8;
-    if (levelMods == 0) {
-      injectKeycode(keycode, state);
-      return keycode;
+    if (key->mods == 0) {
+      injectKeycode(key->keycode, state);
+      return key->keycode;
     }
     wlr_keyboard_modifiers shifted = m_keyboard->modifiers;
-    shifted.depressed |= levelMods;
+    shifted.depressed |= key->mods;
     sendSeatModifiers(shifted);
-    injectKeycode(keycode, state);
+    injectKeycode(key->keycode, state);
     sendSeatModifiers(m_keyboard->modifiers);
-    return keycode;
+    return key->keycode;
+  }
+
+  void Keyboard::typeText(std::string_view text) {
+    wlr_seat* seat = m_server->seat()->wlr();
+    wlr_surface* focused = seat->keyboard_state.focused_surface;
+    if (m_keyboard->keymap == nullptr || focused == nullptr || inputCaptureOwnsKeyboard()) {
+      kLog.debug("insert_text dropped: no window to type into, or the keyboard is captured");
+      return;
+    }
+    // An X11 client looks a key up in whatever keymap the X server holds by then, and Xwayland applies the keymap that
+    // follows the text before it processes the keys: a temporary keymap types wrong characters there.
+    const bool x11 = wlr_xwayland_surface_try_from_wlr_surface(focused) != nullptr;
+    const TypingPlan plan = planTyping(
+        m_keyboard->keymap, xkb_state_serialize_layout(m_keyboard->xkb_state, XKB_STATE_LAYOUT_EFFECTIVE), text, !x11
+    );
+    for (const char32_t codepoint : plan.dropped) {
+      kLog.debug(
+          "insert_text dropped U+{:04X}: {}", static_cast<uint32_t>(codepoint),
+          x11 ? "not in the keymap, which an X11 window needs" : "no key types it"
+      );
+    }
+    m_server->notifyInputActivity();
+    wlr_seat_set_keyboard(seat, m_keyboard);
+    for (const TypedRun& run : plan.runs) {
+      typeRun(run);
+    }
+    // What the user holds or has locked, as before the text.
+    wlr_seat_keyboard_notify_modifiers(seat, &m_keyboard->modifiers);
+    m_server->notifyIdleActivity();
+    if (View* view = View::fromSurface(focused); view != nullptr) {
+      view->ping();
+    }
+  }
+
+  // Straight to the focused client, with only the modifiers each key's level needs: finished text never passes a bind
+  // or the input method.
+  void Keyboard::typeRun(const TypedRun& run) {
+    wlr_seat* seat = m_server->seat()->wlr();
+    wlr_seat_client* client = seat->keyboard_state.focused_client;
+    if (client == nullptr) {
+      return;
+    }
+    const auto sendKeymap = [client](const wlr_keyboard& keyboard) {
+      wl_resource* resource = nullptr;
+      wl_resource_for_each(resource, &client->keyboards) {
+        wl_keyboard_send_keymap(resource, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1, keyboard.keymap_fd, keyboard.keymap_size);
+      }
+    };
+    // wlroots makes the descriptor clients map; this keyboard is never a device of the seat.
+    std::optional<ClientKeymap> temporary;
+    xkb_layout_index_t layout = xkb_state_serialize_layout(m_keyboard->xkb_state, XKB_STATE_LAYOUT_EFFECTIVE);
+    if (!run.keymap.empty()) {
+      temporary.emplace(run.keymap);
+      if (!temporary->ready()) {
+        kLog.warn("insert_text dropped {} characters: their keymap does not compile", run.keys.size());
+        return;
+      }
+      sendKeymap(temporary->wlr());
+      layout = 0;
+    }
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    const auto time = static_cast<uint32_t>(now.tv_sec * 1000 + now.tv_nsec / 1000000);
+    std::optional<xkb_mod_mask_t> sent;
+    for (const TypedKey& key : run.keys) {
+      if (sent != key.mods) {
+        const wlr_keyboard_modifiers modifiers{.depressed = key.mods, .latched = 0, .locked = 0, .group = layout};
+        wlr_seat_keyboard_notify_modifiers(seat, &modifiers);
+        sent = key.mods;
+      }
+      wlr_seat_keyboard_notify_key(seat, time, key.keycode, WL_KEYBOARD_KEY_STATE_PRESSED);
+      wlr_seat_keyboard_notify_key(seat, time, key.keycode, WL_KEYBOARD_KEY_STATE_RELEASED);
+    }
+    if (temporary) {
+      sendKeymap(*m_keyboard);
+    }
   }
 
   bool Keyboard::inputCaptureOwnsKeyboard() const {

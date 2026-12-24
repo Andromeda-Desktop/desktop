@@ -12,7 +12,7 @@
 // TEXT_INPUT_LATE_STATE (with ENABLE_TEXT_INPUT) sets surrounding text and content type in a
 // commit after the one that enables the text input, as Chromium does. TEXT_INPUT_CURSOR_RECT=x,y,w,h sets the cursor
 // rectangle in the enabling commit, TEXT_INPUT_PURPOSE=N the content purpose. The preedit a done event leaves showing
-// is logged when it changes.
+// is logged when it changes. LOG_TYPED_TEXT logs the characters key presses produce.
 
 #include "keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h"
 #include "pointer-constraints-unstable-v1-client-protocol.h"
@@ -36,6 +36,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include <xkbcommon/xkbcommon.h>
 
 namespace {
   constexpr uint32_t kLeftButton = 0x110;
@@ -91,6 +92,10 @@ namespace {
     std::string preedit;
     std::string pendingPreedit;
     bool logModifiers = false;
+    bool logTypedText = false;
+    xkb_context* xkbContext = nullptr;
+    xkb_keymap* keymap = nullptr;
+    xkb_state* xkb = nullptr;
     bool logPointerInput = false;
     // Surface-local pointer position from the latest enter or motion.
     double pointerX = 0;
@@ -103,7 +108,25 @@ namespace {
     return value == WL_POINTER_BUTTON_STATE_PRESSED ? "pressed" : "released";
   }
 
-  void keyboardKeymap(void*, wl_keyboard*, uint32_t, int32_t fd, uint32_t) { close(fd); }
+  // As an app reads it: every key is looked up in the keymap and modifiers sent last.
+  void keyboardKeymap(void* data, wl_keyboard*, uint32_t, int32_t fd, uint32_t size) {
+    auto& state = *static_cast<State*>(data);
+    void* text = state.logTypedText ? mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0) : MAP_FAILED;
+    close(fd);
+    if (text == MAP_FAILED) {
+      return;
+    }
+    if (state.xkbContext == nullptr) {
+      state.xkbContext = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+    }
+    xkb_state_unref(state.xkb);
+    xkb_keymap_unref(state.keymap);
+    state.keymap = xkb_keymap_new_from_string(
+        state.xkbContext, static_cast<const char*>(text), XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS
+    );
+    state.xkb = state.keymap != nullptr ? xkb_state_new(state.keymap) : nullptr;
+    munmap(text, size);
+  }
 
   void keyboardEnter(void*, wl_keyboard*, uint32_t, wl_surface*, wl_array* keys) {
     const size_t count = keys->size / sizeof(uint32_t);
@@ -117,14 +140,24 @@ namespace {
 
   void keyboardLeave(void*, wl_keyboard*, uint32_t, wl_surface*) { std::println("keyboard-leave"); }
 
-  void keyboardKey(void*, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t keyState) {
+  void keyboardKey(void* data, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t keyState) {
     std::println("keyboard-key code={} state={}", key, keyStateName(keyState));
+    const auto& state = *static_cast<State*>(data);
+    char typed[8] = {};
+    if (state.xkb != nullptr
+        && keyState == WL_KEYBOARD_KEY_STATE_PRESSED
+        && xkb_state_key_get_utf8(state.xkb, key + 8, typed, sizeof(typed)) > 0) {
+      std::println("typed '{}'", typed);
+    }
   }
 
   void keyboardModifiers(
       void* data, wl_keyboard*, uint32_t, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group
   ) {
     const auto& state = *static_cast<State*>(data);
+    if (state.xkb != nullptr) {
+      xkb_state_update_mask(state.xkb, depressed, latched, locked, 0, 0, group);
+    }
     if (state.logModifiers) {
       std::println("keyboard-modifiers depressed={} latched={} locked={} group={}", depressed, latched, locked, group);
     }
@@ -560,6 +593,7 @@ int main(int argc, char** argv) {
   state.useTextInput = std::getenv("ENABLE_TEXT_INPUT") != nullptr;
   state.lateTextInputState = std::getenv("TEXT_INPUT_LATE_STATE") != nullptr;
   state.logModifiers = std::getenv("LOG_MODIFIERS") != nullptr;
+  state.logTypedText = std::getenv("LOG_TYPED_TEXT") != nullptr;
   state.logPointerInput = std::getenv("LOG_POINTER_INPUT") != nullptr;
   if (mode == "move-on-press") {
     state.pressAction = PressAction::Move;
