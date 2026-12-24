@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <vector>
 #include <cmath>
 #include <cstdint>
@@ -639,6 +640,8 @@ namespace settings {
         key = "=";
       } else if (name == "minus") {
         key = "−";
+      } else if (key.size() == 1) {
+        key[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(key[0])));
       }
       shown += shown.empty() ? key : "+" + key;
     }
