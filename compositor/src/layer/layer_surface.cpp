@@ -1097,7 +1097,7 @@ namespace andromeda {
       }
     }
     if (Output* out = m_inks.animating() ? output() : nullptr) {
-      out->requestFrame();
+      out->requestTick();
     }
   }
 
@@ -1812,7 +1812,7 @@ namespace andromeda {
       applySurfaceMotion();
       applyFadeAlpha();
       if (Output* out = hasActiveAnimations() ? output() : nullptr) {
-        out->requestFrame();
+        out->requestTick();
       }
     }
     if (m_layerSurface->initial_commit) {

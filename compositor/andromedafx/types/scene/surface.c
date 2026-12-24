@@ -586,8 +586,23 @@ static void handle_scene_surface_surface_commit(struct wl_listener* listener, vo
   int lx, ly;
   bool enabled = wlr_scene_node_coords(&scene_buffer->node, &lx, &ly);
   struct wlr_output* output = get_surface_frame_pacing_output(surface->surface);
-  if (!wl_list_empty(&surface->surface->current.frame_callback_list) && output && enabled) {
-    wlr_output_schedule_frame(output);
+  if (wl_list_empty(&surface->surface->current.frame_callback_list) || output == NULL || !enabled) {
+    return;
+  }
+  // A new buffer has to be sampled for its release and feedback, also when it looks the same.
+  bool new_buffer = (surface->surface->current.committed & WLR_SURFACE_STATE_BUFFER) != 0;
+  // The surface's node in another scene, such as the one a window capture reads, is not on this output.
+  struct wlr_scene_output* scene_output;
+  wl_list_for_each(scene_output, &scene_node_get_root(&scene_buffer->node)->outputs, link) {
+    if (scene_output->output != output) {
+      continue;
+    }
+    if (new_buffer || scene_output->request_tick == NULL) {
+      wlr_output_schedule_frame(output);
+    } else {
+      scene_output->request_tick(output);
+    }
+    return;
   }
 }
 

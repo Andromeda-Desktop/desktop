@@ -498,6 +498,10 @@ struct wlr_scene_output {
     struct wl_signal destroy;
   } events;
 
+  /** Asks the compositor for a frame event when a surface wants a frame callback but shows nothing new. NULL: such a
+   * surface makes the output commit a frame. */
+  void (*request_tick)(struct wlr_output* output);
+
   struct {
     pixman_region32_t pending_commit_damage;
 
