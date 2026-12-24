@@ -264,6 +264,15 @@ void LockScreen::setNoticeProvider(LockNoticeProvider notices) {
   }
 }
 
+void LockScreen::setTimers(LockTimers timers) {
+  m_timers = std::move(timers);
+  for (auto& instance : m_instances) {
+    if (instance.surface != nullptr) {
+      instance.surface->setTimers(m_timers);
+    }
+  }
+}
+
 void LockScreen::setPhoneServices(LinkPhoneState* link) {
   m_link = link;
   for (auto& instance : m_instances) {
@@ -1817,6 +1826,7 @@ void LockScreen::createInstance(const WaylandOutput& output) {
   surface->setLoginBoxServices(m_sessionActions, m_mpris, m_weather, m_httpClient);
   surface->setPhoneServices(m_link);
   surface->setNoticeProvider(m_notices);
+  surface->setTimers(m_timers);
   surface->setOpenPlayer(m_openPlayer);
   surface->setPromptState(m_user, m_password.text(), m_status, m_statusKind != StatusKind::Info, m_authenticating);
   applyIndicatorsToSurface(*surface);

@@ -1468,6 +1468,7 @@ void Application::onSessionSleep(bool sleeping) {
   m_weatherService.requestRefresh();
   m_gammaService.reevaluateSchedule();
   m_notificationManager.onSystemResumed();
+  m_countdownService.onSystemResumed();
   // Auto theme mode schedules with steady_clock timers, which do not advance while
   // suspended. Re-resolve so a day/night boundary crossed during sleep is applied.
   m_themeService.onAutoSchemeChanged();
@@ -1659,6 +1660,7 @@ void Application::initSystemBusServices() {
                   onUpowerStateChangedForHooks();
                   applyPowerSourceProfile();
                   m_batteryWarningMonitor.evaluate(m_configService.config().battery, *upower(), m_notificationManager);
+                  sleepAfterTimers();
                   if (bluetooth() != nullptr) {
                     bluetooth()->refreshBatteryFromUPower();
                   }
@@ -1675,6 +1677,7 @@ void Application::initSystemBusServices() {
                   m_profileAppliedOnBattery.reset();
                   applyPowerSourceProfile();
                   m_batteryWarningMonitor.evaluate(m_configService.config().battery, *upower(), m_notificationManager);
+                  sleepAfterTimers();
                   m_bar.refresh();
                 },
         }
@@ -2373,7 +2376,7 @@ void Application::initSessionBusServices() {
     }
     try {
       m_andromedaShellService = std::make_unique<AndromedaShellService>(
-          *m_bus, m_notificationManager, m_calculator, [this](bool on) { return setOutputPower(on); },
+          *m_bus, m_notificationManager, m_calculator, m_countdownService, [this](bool on) { return setOutputPower(on); },
           [this] { return m_compositorPlatform.allOutputsOff(); },
           [this] { return m_lockScreen.lockFromPhone(); }
       );
@@ -2557,6 +2560,17 @@ void Application::initSessionBusServices() {
       },
       "calendar-reminders"
   );
+
+  m_countdownService.initialize({
+      .ring =
+          [this] {
+            if (m_soundPlayer != nullptr) {
+              m_soundPlayer->playAlert(std::string(SoundPlayer::kEventAlarm));
+            }
+          },
+      .canPopUp = [this] { return !m_liveActivity.surfaces().empty(); },
+  });
+  m_countdownService.addChangeCallback([this] { sleepAfterTimers(); });
 
   // LocationService is the single source of "where am I": push its resolved coordinates to the
   // weather service, night light, and theme auto mode. Fixed

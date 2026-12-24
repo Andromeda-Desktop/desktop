@@ -57,9 +57,18 @@ namespace {
 } // namespace
 
 CalendarPage::CalendarPage(
-    ConfigService* config, CalendarService* calendar, WeatherService* weather, CompositorPlatform* platform, Layout layout
+    ConfigService* config, CalendarService* calendar, WeatherService* weather, CompositorPlatform* platform, Layout layout,
+    CountdownService* timers
 )
-    : m_layout(layout), m_config(config), m_calendar(calendar), m_weather(weather), m_platform(platform) {}
+    : m_layout(layout), m_config(config), m_calendar(calendar), m_weather(weather), m_platform(platform) {
+  if (timers != nullptr) {
+    m_timerCard = std::make_unique<TimerCard>(*timers, TimerCard::Hooks{
+        .refresh = [] { PanelManager::instance().refresh(); },
+        .redraw = [] { PanelManager::instance().requestRedraw(); },
+        .other = [] { PanelManager::instance().openPanel("launcher", PanelOpenRequest{.context = "timer "}); },
+    });
+  }
+}
 
 std::unique_ptr<Flex> CalendarPage::create() {
   const float scale = contentScale();
@@ -268,6 +277,11 @@ std::unique_ptr<Flex> CalendarPage::create() {
   }
   tab->addChild(std::move(eventsCard));
   if (pieces) {
+    if (m_timerCard != nullptr) {
+      auto timerCard = m_timerCard->create(scale);
+      styleGlassPiece(*timerCard, Style::scaledRadius(Tokens::radiusR24, scale), scale, panelCardOpacity());
+      tab->addChild(std::move(timerCard));
+    }
     return tab;
   }
 
@@ -536,6 +550,9 @@ float CalendarPage::measureHeight(Renderer& renderer, float width) {
 }
 
 void CalendarPage::setActive(bool active) {
+  if (m_timerCard != nullptr) {
+    m_timerCard->setActive(active);
+  }
   if (!active) {
     m_activeScene.reset();
     m_eventFadeTimer.stop();

@@ -2020,6 +2020,7 @@
     "pam-error": "Can't check your password: {message}",
     "password-required": "Password required",
     "ready": "Type your password and press Enter.",
+    "reason-hint": "{reason}. {text}",
     "ryoku": {
       "checking": "Checking your key",
       "look": "Look ✦ or type your key",
@@ -7216,6 +7217,32 @@
       "year": "{count} year",
       "year-plural": "{count} years"
     }
+  },
+  "timer": {
+    "after-ended": "{first}, ended at {time}",
+    "after-ends": "{first}, ends at {time}",
+    "after-more": "{first}, {count} more",
+    "after-paused": "{first}, paused",
+    "done": "Time’s up",
+    "done-named": "{name} is done",
+    "ended": "{length}, ended at {time}",
+    "ended-at": "Ended at {time}",
+    "ended-late": "{length}, ended at {time}, {late} ago",
+    "ends-at": "Ends at {time}",
+    "is-paused": "Paused",
+    "minutes": "{count} min",
+    "new": "New timer",
+    "one-more": "+1 min",
+    "other": "Other",
+    "pause": "Pause",
+    "paused": "Paused, {left} left",
+    "resume": "Resume",
+    "start": "Start a timer for {length}",
+    "start-named": "Start a timer for {length}: {name}",
+    "stop": "Stop",
+    "timers": "Timers",
+    "title": "Timer",
+    "unnamed": "Timer for {length}"
   },
   "tray": {
     "menu": {

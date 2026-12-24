@@ -75,6 +75,7 @@
 #include "launcher/focus_provider.h"
 #include "launcher/wallpaper_provider.h"
 #include "launcher/menu_provider.h"
+#include "launcher/timer_provider.h"
 #include "launcher/window_provider.h"
 #include "net/url_open.h"
 #include "notification/notifications.h"
@@ -346,6 +347,16 @@ void Application::initLockScreenAndSession() {
   );
   m_lockScreen.setLoginBoxServices(&m_sessionActionRunner, mpris(), &m_weatherService, &m_httpClient);
   m_lockScreen.setNoticeProvider([this] { return groupUnseenNotices(m_notificationManager.history()); });
+  m_lockScreen.setTimers({
+      .list = [this] { return m_countdownService.timers().sorted(); },
+      .stop = [this](std::uint32_t id) { (void)m_countdownService.stop(id); },
+      .addMinute = [this](std::uint32_t id) { (void)m_countdownService.add(id, std::chrono::minutes(1)); },
+  });
+  m_countdownService.addChangeCallback([this] {
+    if (m_lockScreen.isActive()) {
+      m_lockScreen.requestUpdate();
+    }
+  });
   m_lockScreen.setOpenPlayer([this](const std::string& busName, const std::string& desktopEntry) {
     if (MprisService* service = mpris(); service != nullptr) {
       media_player_open::openPlayer(
@@ -965,6 +976,7 @@ void Application::initPanelManagerAndPanels() {
         }
     ));
     launcherPanel->addProvider(std::make_unique<FocusProvider>(&m_notificationManager));
+    launcherPanel->addProvider(std::make_unique<TimerProvider>(m_countdownService, m_configService));
     launcherPanel->addProvider(std::make_unique<MathProvider>(&m_clipboardService, m_calculator));
     launcherPanel->addProvider(std::make_unique<EmojiProvider>(&m_clipboardService, &m_configService));
     auto clipboard = std::make_unique<ClipboardProvider>(&m_clipboardService, m_bus.get());
@@ -1071,7 +1083,7 @@ void Application::initPanelManagerAndPanels() {
   // Keep keybinds saved before the shortcut used the registered panel id.
   m_panelManager.setPanelAlias("notifications", "notification-center", {});
   m_panelManager.registerPanel(
-      "calendar", std::make_unique<CalendarPanel>(&m_configService, &m_calendarService, &m_compositorPlatform)
+      "calendar", std::make_unique<CalendarPanel>(&m_configService, &m_calendarService, &m_compositorPlatform, &m_countdownService)
   );
   m_configService.addReloadCallback(
       [this] {
@@ -1397,6 +1409,7 @@ void Application::initNotificationAndOsd() {
   );
   m_idleManager.setLiveIdleChangeCallback([this] {
     if (m_idleManager.liveIdleSeconds() == 0) {
+      m_sleepAfterTimers.reset();
       applyPresence(m_presenceWatch.activity());
     }
   });

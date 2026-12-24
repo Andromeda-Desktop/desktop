@@ -147,6 +147,7 @@ namespace {
       m_lock.setPhoneServices(m_link.get());
       if (m_notices != nullptr) {
         m_lock.setNoticeProvider([this] { return m_notices->groups(); });
+        m_lock.setTimers(m_notices->timers());
       }
       initWidgets();
       initHooks();
