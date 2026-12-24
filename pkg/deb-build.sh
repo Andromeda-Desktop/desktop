@@ -35,6 +35,9 @@ case ${1:-} in
   build)
     # The flags dpkg-buildpackage exported, which meson takes: a cache that misses shows whether they changed.
     echo "build flags: CFLAGS=${CFLAGS:-} CXXFLAGS=${CXXFLAGS:-} LDFLAGS=${LDFLAGS:-}"
+    # As ANDROMEDA_SYMBOLS=1 in the PKGBUILD, for every cargo build below, the ones meson starts too: dh_strip moves the
+    # debug info into the -dbgsym packages.
+    [[ -n ${DEB_CHECK:-} ]] || export CARGO_PROFILE_RELEASE_DEBUG=2 CARGO_PROFILE_RELEASE_STRIP=none
     # Ubuntu has no zig 0.17: the script fetches the pinned one.
     [[ -n ${ANDROMEDA_CORE:-} ]] || ! _needs_libghostty || desktop/tools/build-libghostty.sh
     if [[ -n ${ANDROMEDA_APP:-} ]]; then
@@ -118,9 +121,7 @@ case ${1:-} in
       rm -rf "$pkgdir/usr/share/licenses"
     done
     [[ -z ${ANDROMEDA_APP:-} ]] || exit 0
-    # Debian PAM stacks: common-* replace Arch's system-login, system-local-login and system-auth.
-    sed -Ei 's/^(account|password|session)\s+include\s+system-login$/@include common-\1/' "$root"/debian/*/etc/pam.d/*
-    sed -Ei 's/^(auth|account|password|session)\s+include\s+system-(local-login|auth)$/@include common-\1/' \
+    "$root/tools/deb-pam.sh" \
       "$root"/debian/*/etc/pam.d/*
     # Arch's system-auth counts wrong passwords with pam_faillock; common-auth does not, so the lock screen's stack does.
     if [[ -d $root/debian/andromeda-shell/etc/pam.d ]]; then

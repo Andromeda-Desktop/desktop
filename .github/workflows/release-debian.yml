@@ -38,6 +38,8 @@ jobs:
       # No ccache: the repo's 10 GiB of caches go to the Arch and Ubuntu releases.
       - name: Packages
         run: ANDROMEDA_CORE=1 DEB_VERSION=${TAG#v} tools/ubuntu-deb.sh --clean testing
+      - name: Symbols
+        run: tools/symbols-pack.sh "$TAG" "$HOME/.cache/andromeda-ubuntu/deb-testing" symbols debian
       - name: Link
         env:
           GH_TOKEN: ${{ github.token }}
@@ -60,6 +62,10 @@ jobs:
         with:
           name: apt-testing
           path: apt/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: symbols-core-testing
+          path: symbols/
 
   publish:
     needs: [debian]
@@ -72,10 +78,13 @@ jobs:
           sparse-checkout: |
             tools/repo-publish.sh
             tools/repo-check.py
+            tools/release-publish.sh
           sparse-checkout-cone-mode: false
           path: src
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: apt-testing, path: apt-debian }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: symbols-core-testing, path: symbols }
       # Merges into the index (tools/repo-publish.sh): the apps publish on their own tags, and a replace would drop them.
       - name: Publish
         env:
@@ -84,5 +93,6 @@ jobs:
         run: |
           gh release view debian --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || gh release create debian --repo "$GITHUB_REPOSITORY" \
             --latest=false --title "Debian apt repository" --notes "Rolling apt repository for Debian testing, sid and Kali. See README.md."
+          src/tools/release-publish.sh "$TAG" - "${TAG#v}" symbols/*
           sudo apt-get install -y -qq dpkg-dev apt-utils > /dev/null
           src/tools/repo-publish.sh apt debian apt-debian

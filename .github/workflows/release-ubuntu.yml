@@ -54,6 +54,9 @@ jobs:
       - name: Packages
         if: ${{ !inputs.prebuilt }}
         run: ANDROMEDA_CORE=1 DEB_VERSION=${TAG#v} tools/ubuntu-deb.sh --clean ${{ matrix.base }}
+      - name: Symbols
+        if: ${{ !inputs.prebuilt }}
+        run: tools/symbols-pack.sh "$TAG" "$HOME/.cache/andromeda-ubuntu/deb-${{ matrix.base }}" symbols ubuntu
       # Saved here too, not only by check-ubuntu: pushes to main cancel check-ubuntu runs before they save.
       - name: Trim ccache
         if: always() && !inputs.prebuilt && github.ref == 'refs/heads/main'
@@ -104,6 +107,11 @@ jobs:
         with:
           name: apt-${{ matrix.base }}
           path: apt/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !inputs.prebuilt }}
+        with:
+          name: symbols-core-${{ matrix.base }}
+          path: symbols/
 
   publish:
     needs: [ubuntu]
@@ -123,12 +131,16 @@ jobs:
           path: src
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: apt-26.04, path: apt }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ !inputs.prebuilt }}
+        with: { name: symbols-core-26.04, path: symbols }
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
         run: |
-          src/tools/release-publish.sh "$TAG" - "${TAG#v}" apt/* src/install.sh src/andromeda-release.asc
+          shopt -s nullglob
+          src/tools/release-publish.sh "$TAG" - "${TAG#v}" apt/* symbols/* src/install.sh src/andromeda-release.asc
           sudo apt-get install -y -qq dpkg-dev apt-utils > /dev/null
           src/tools/repo-publish.sh apt repo apt
           gh release upload repo --repo "$GITHUB_REPOSITORY" --clobber src/install.sh src/andromeda-release.asc

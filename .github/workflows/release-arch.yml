@@ -46,7 +46,7 @@ jobs:
     container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
     steps:
       - name: Tools
-        run: pacman -Syu --noconfirm --needed git ccache zstd github-cli
+        run: pacman -Syu --noconfirm --needed git ccache zstd github-cli python
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -89,7 +89,15 @@ jobs:
         if: ${{ inputs.prebuilt }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p '*.pkg.tar.zst' -D pkg
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p '*.pkg.tar.zst' -D pkg
+          # The local build must leave its debug files too: nothing can make them later.
+          symbols=andromeda-symbols-$TAG-x86_64.tar
+          if ! gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$symbols" -D core; then
+            echo "::warning title=No symbols::$TAG has no $symbols: a crash report from it names no line. Build with ANDROMEDA_SYMBOLS=1 and upload what tools/symbols-pack.sh makes."
+          elif ! tools/symbols-check.py "core/$symbols" pkg; then
+            echo "::warning title=Wrong symbols::$symbols is not from the packages of $TAG: a crash report from it names no line."
+          fi
       - name: Repository
         env:
           GH_TOKEN: ${{ github.token }}

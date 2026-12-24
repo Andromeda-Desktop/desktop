@@ -170,13 +170,15 @@ jobs:
           for unit in libdesk files terminal player viewer calculator editor store; do
             tools/release-publish.sh "$unit-v$LIBDESK" "$unit" "$LIBDESK" artifacts/arch/andromeda-"$unit"-git-*.pkg.tar.zst
           done
+          # Every app's debug files, one asset per distro.
+          tools/release-publish.sh "libdesk-v$LIBDESK" libdesk "$LIBDESK" artifacts/symbols-apps-*/*
           zip=Andromeda-Terminal-$LIBDESK-macos-arm64.zip
           cp artifacts/terminal-macos/Andromeda-Terminal.zip "$zip"
           tools/release-publish.sh "terminal-v$LIBDESK" terminal "$LIBDESK" "$zip"
           player_zip=Andromeda-Player-$LIBDESK-macos-arm64.zip
           cp artifacts/player-macos/Andromeda-Player.zip "$player_zip"
           tools/release-publish.sh "player-v$LIBDESK" player "$LIBDESK" "$player_zip"
-          tools/release-publish.sh "v$CORE" - "$CORE" artifacts/core/* artifacts/apt-26.04/* install.sh andromeda-release.asc
+          tools/release-publish.sh "v$CORE" - "$CORE" artifacts/core/* artifacts/apt-26.04/* artifacts/symbols-core-*/* install.sh andromeda-release.asc
           # The Latest release (repo) serves fixed links: releases/latest/download/<name>.
           cp "$zip" Andromeda-Terminal-macos-arm64.zip
           cp "$player_zip" Andromeda-Player-macos-arm64.zip
