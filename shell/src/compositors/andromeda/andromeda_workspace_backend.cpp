@@ -192,6 +192,11 @@ std::vector<WorkspaceWindow> AndromedaWorkspaceBackend::workspaceWindows(const s
             .snapZone = window.snapZone,
             .appMenu = window.appMenu,
             .x11WindowId = window.x11WindowId,
+            .floating = window.floating,
+            .pinned = window.pinned,
+            .fullscreen = window.fullscreen,
+            .maximized = window.maximized,
+            .maximizedToEdges = window.maximizedToEdges,
         }
     );
   }
@@ -358,6 +363,11 @@ void AndromedaWorkspaceBackend::handleEvent(std::string_view event, const nlohma
       window.pid = entry.value("pid", 0);
       window.notResponding = entry.value("not_responding", false);
       window.minimizeState = parseMinimizeState(entry);
+      window.floating = entry.value("floating", false);
+      window.pinned = entry.value("pinned", false);
+      window.fullscreen = entry.value("fullscreen", false);
+      window.maximized = entry.value("maximized", false);
+      window.maximizedToEdges = entry.value("maximized_to_edges", false);
       if (const auto menu = entry.find("app_menu"); menu != entry.end() && menu->is_object()) {
         const std::string kind = jsonString(*menu, "kind");
         window.appMenu = WindowAppMenu{

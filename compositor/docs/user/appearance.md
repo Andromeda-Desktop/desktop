@@ -170,7 +170,7 @@ title_bar_buttons = ["close"]
 
 Application-drawn headerbars, tab strips, and custom controls remain part of the application content. To avoid duplicate title bars, select the application's native or system title bar option where available. `prefer_no_csd = true` still advertises Andromeda's preference to applications that support decoration negotiation.
 
-Drag empty title bar space with the left button to move a window without a modifier, or double-click it to toggle maximize. Click a colored button to maximize/restore or close the window. Buttons activate on release inside the same button. Floating windows also have modifier-free resize grips around their borders and corners, including when the Andromeda title bar is hidden. This also applies to individually floated windows in tiling layouts. Application content keeps its normal pointer behavior.
+Drag empty title bar space with the left button to move a window without a modifier, or double-click it to toggle maximize. Right-click it, or a tab, for the window's menu, which the Andromeda shell shows; applications that draw their own headerbar can ask for the same menu. Click a colored button to maximize/restore or close the window. Buttons activate on release inside the same button. Floating windows also have modifier-free resize grips around their borders and corners, including when the Andromeda title bar is hidden. This also applies to individually floated windows in tiling layouts. Application content keeps its normal pointer behavior.
 
 Enabled buttons show a pointing cursor on hover. Their colors lighten against dark title bars and darken against light ones; pressing makes them darker again. Disabled maximize buttons keep the arrow cursor and do not highlight.
 

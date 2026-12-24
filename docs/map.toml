@@ -262,9 +262,17 @@ build = "compositor"
 name = "window rules"
 keywords = ["window rule", "rules", "match", "for_window"]
 module = "compositor"
-entry = ["compositor/src/config/fields_rules.cpp", "compositor/src/view/effects_rules.cpp"]
-test = ""
+entry = ["compositor/src/config/fields_rules.cpp", "compositor/src/config/window_rule_settings.cpp", "compositor/src/view/effects_rules.cpp", "shell/src/system/window_rules_service.cpp"]
+test = "tests/e2e/window_rule_settings.sh"
 build = "compositor"
+
+[[feature]]
+name = "window menu (title bar right-click)"
+keywords = ["window menu", "title bar menu", "keep on top", "always for"]
+module = "shell"
+entry = ["shell/src/shell/window_menu/window_menu.cpp", "compositor/src/server/desktop_shell.cpp"]
+test = "tests/e2e/window_menu.sh"
+build = "shell"
 
 [[feature]]
 name = "QoS: CPU and power tiers"

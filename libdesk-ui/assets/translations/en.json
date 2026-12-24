@@ -7383,6 +7383,26 @@
       "parse-weather": "Could not parse weather response"
     }
   },
+  "window-menu": {
+    "minimize": "Minimize",
+    "maximize": "Maximize",
+    "restore": "Restore size",
+    "full-screen": "Full screen",
+    "leave-full-screen": "Leave full screen",
+    "keep-on-top": "Keep on top",
+    "move-to": "Move to workspace",
+    "workspace": "Workspace {index}",
+    "workspace-on": "{workspace} on {display}",
+    "always-for": "Always for {app}",
+    "always": {
+      "workspace": "Open on {workspace}",
+      "size": "Open at this size",
+      "place": "Open in this place",
+      "float": "Float",
+      "on-top": "Stay on top"
+    },
+    "close": "Close"
+  },
   "window-switcher": {
     "count": "{count} window",
     "count-plural": "{count} windows",

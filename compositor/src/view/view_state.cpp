@@ -8,6 +8,7 @@
 #include "overview/overview.h"
 #include "scene/effect_registry.h"
 #include "scene/surface_blur.h"
+#include "server/desktop_shell.h"
 #include "server/server.h"
 #include "view/view.h"
 #include "view/snap_assist.h"
@@ -58,6 +59,11 @@ namespace andromeda {
   void View::onRequestMinimize(wl_listener* listener, void* data) {
     View* self = wl_container_of(listener, self, m_requestMinimize);
     self->handleRequestMinimize(data);
+  }
+
+  void View::onRequestWindowMenu(wl_listener* listener, void* data) {
+    View* self = wl_container_of(listener, self, m_requestWindowMenu);
+    self->handleRequestWindowMenu(data);
   }
 
   void View::onAcceptClientMaximizeRequests(void* data) {
@@ -287,6 +293,20 @@ namespace andromeda {
     } else {
       setMinimized(false);
     }
+  }
+
+  // A right-click on a header the app draws itself: xdg-shell gives the point from the window's top-left corner.
+  void View::handleRequestWindowMenu(void* data) {
+    const auto* event = static_cast<wlr_xdg_toplevel_show_window_menu_event*>(data);
+    DesktopShell* shell = m_server->desktopShell();
+    if (!mapped() || shell == nullptr || m_server->sessionLocked() || event->seat->seat != m_server->seat()->wlr()) {
+      return;
+    }
+    const wlr_box box = committedContentBox();
+    shell->showWindowMenu(
+        *this, layoutX() + std::clamp(event->x, 0, std::max(0, box.width - 1)),
+        layoutY() + std::clamp(event->y, 0, std::max(0, box.height - 1))
+    );
   }
 
   bool View::minimizable() const {

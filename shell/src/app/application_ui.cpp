@@ -560,6 +560,9 @@ void Application::initInputDispatch() {
     if (m_trayMenu.onPointerEvent(event)) {
       return;
     }
+    if (m_windowMenu.onPointerEvent(event)) {
+      return;
+    }
     if (m_settingsWindow.onPointerEvent(event))
       return;
     if (m_activityWindow.onPointerEvent(event))
@@ -1465,6 +1468,11 @@ void Application::initNotificationAndOsd() {
 void Application::initBarDockAndLayout() {
   m_trayMenu.initialize(m_wayland, &m_configService, m_trayService.get(), &m_renderContext);
   m_trayMenu.setClosedCallback([this] { m_bar.reevaluateAutoHideAfterPopup(); });
+  m_windowMenu.initialize(m_compositorPlatform, &m_configService, &m_renderContext);
+  if (m_bus != nullptr && compositors::isAndromeda()) {
+    m_windowRules = std::make_unique<WindowRulesService>(*m_bus);
+    m_windowMenu.setRules(m_windowRules.get());
+  }
 
   m_bar.initialize({
       .platform = m_compositorPlatform,
