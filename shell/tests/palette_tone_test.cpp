@@ -64,6 +64,12 @@ int main() {
   attached = static_cast<Box*>(darkRoot.addChild(std::move(back)));
   expect(attached->style().fill == dark.label1, "a box moved back under the Dark root resolves the dark label_1");
 
+  Node* kept = darkRoot.addChild(std::make_unique<Node>());
+  auto out = darkRoot.removeChild(kept);
+  Box* joined = static_cast<Box*>(out->addChild(labelBox()));
+  darkRoot.addChild(std::move(out));
+  expect(joined->style().fill == dark.label1, "a box added to a subtree while it is out resolves again on its return");
+
   Node glassRoot;
   Box* ink1 = static_cast<Box*>(glassRoot.addChild(labelBox()));
   Box* ink2 = static_cast<Box*>(glassRoot.addChild(labelBox(ColorRole::Label2)));
