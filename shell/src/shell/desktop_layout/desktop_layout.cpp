@@ -267,45 +267,6 @@ namespace desktop_layout {
 
   } // namespace
 
-  namespace {
-    Snapshot& customMix() {
-      static Snapshot mix;
-      return mix;
-    }
-  } // namespace
-
-  void setCustomMix(const Snapshot& now) { customMix() = now; }
-
-  std::string customMixLabel() {
-    const Snapshot& mix = customMix();
-    std::vector<std::string> parts;
-    const auto add = [&parts](std::string part) {
-      if (std::ranges::find(parts, part) == parts.end()) {
-        parts.push_back(std::move(part));
-      }
-    };
-    for (const BarConfig& bar : mix.bars) {
-      const BarRow* row = currentRow(bar);
-      add(i18n::tr(
-          row == rowFor("windows") ? "settings.desktop-layout.mix.taskbar"
-              : row == rowFor("macos") ? "settings.desktop-layout.mix.top-bar"
-              : bar.islands            ? "settings.desktop-layout.mix.islands"
-                                       : "settings.desktop-layout.mix.bar"
-      ));
-    }
-    if (mix.dock) {
-      add(i18n::tr("settings.desktop-layout.mix.dock"));
-    }
-    std::string label;
-    for (const std::string& part : parts) {
-      label += (label.empty() ? "" : " + ") + part;
-    }
-    if (!label.empty()) {
-      label[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(label[0])));
-    }
-    return label;
-  }
-
   std::unique_ptr<Node> preview(std::string_view preset, float width, float height, float scale) {
     // Board desktop-layouts.html section 6 pics, in its 200 x 124 px: glass shapes over the wallpaper, app windows.
     enum class Kind : std::uint8_t { Glass, Window };
@@ -322,24 +283,12 @@ namespace desktop_layout {
       shapes = {{0, 0, 200, 8, 0, Kind::Glass},     {28, 20, 96, 64, 4, Kind::Window}, {84, 40, 88, 56, 4, Kind::Window},
                 {52, 102, 96, 16, 6, Kind::Glass}, {180, 16, 12, 12, 4, Kind::Glass}};
     } else if (preset == "windows") {
-      shapes = {{24, 16, 100, 68, 4, Kind::Window}, {84, 36, 92, 60, 4, Kind::Window}, {0, 112, 200, 12, 0, Kind::Glass},
-                {8, 8, 12, 12, 4, Kind::Glass}};
-    } else if (preset == kCustom) {
-      const Snapshot& mix = customMix();
-      const BarConfig* bar = mix.bars.empty() ? nullptr : &mix.bars.front();
-      const bool bottom = bar != nullptr && bar->position == "bottom";
-      shapes = {{24, 16, 100, 68, 4, Kind::Window}, {84, 36, 92, 60, 4, Kind::Window}};
-      if (bar != nullptr && bar->islands) {
-        const float y = bottom ? 110 : 6;
-        shapes.push_back(island(8, y));
-        shapes.push_back({76, y, 48, 8, 4, Kind::Glass});
-        shapes.push_back(island(156, y));
-      } else if (bar != nullptr) {
-        shapes.push_back(bottom ? Shape{0, 112, 200, 12, 0, Kind::Glass} : Shape{0, 0, 200, 8, 0, Kind::Glass});
-      }
-      if (mix.dock) {
-        shapes.push_back({68, bottom ? 88.0F : 102.0F, 64, 16, 6, Kind::Glass});
-      }
+      shapes = {
+          {24, 16, 100, 68, 4, Kind::Window},
+          {84, 36, 92, 60, 4, Kind::Window},
+          {0, 112, 200, 12, 0, Kind::Glass},
+          {8, 8, 12, 12, 4, Kind::Glass}
+      };
     } else if (preset == "tiling") {
       shapes = {island(8, 6), island(156, 6), {8, 20, 88, 96, 4, Kind::Window}, {104, 20, 88, 44, 4, Kind::Window},
                 {104, 72, 88, 44, 4, Kind::Window}};
@@ -407,7 +356,7 @@ namespace desktop_layout {
   }
 
   Snapshot snapshot(const Config& cfg, const SettingsControl* compositor, bool glassStashed) {
-    Snapshot now{.bars = cfg.bars, .glassStashed = glassStashed, .dock = cfg.dock.enabled};
+    Snapshot now{.bars = cfg.bars, .glassStashed = glassStashed};
     if (compositor != nullptr && compositor->ready()) {
       for (const auto& [key, setting] : compositor->settings()) {
         if (key.starts_with("workspace.") && key.ends_with(".layout.mode") && !compositor->value(key).empty()) {

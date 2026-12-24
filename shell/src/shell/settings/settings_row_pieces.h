@@ -1,0 +1,71 @@
+#pragma once
+
+#include "shell/settings/settings_pieces.h"
+#include "shell/settings/settings_registry.h"
+
+#include <functional>
+#include <initializer_list>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+class Flex;
+class Renderer;
+
+namespace settings {
+
+  class SettingsControlFactory;
+
+  // SVG shapes over the wallpaper, in units of 80 by 50: a choice as the desktop would look with it.
+  struct Miniature {
+    Renderer* renderer = nullptr;
+    std::string wallpaper; // empty for none
+
+    [[nodiscard]] std::unique_ptr<Node> draw(float width, std::function<std::string()> body) const;
+  };
+
+  // Draws a page's registry rows as its pieces: which row a piece stands for, what it writes, and the light on the one
+  // a search result opened.
+  class RowPieces {
+  public:
+    // `rows` are the page's, those that show now.
+    RowPieces(SettingsControlFactory& factory, std::vector<const SettingEntry*> rows);
+
+    [[nodiscard]] float scale() const { return m_scale; }
+    [[nodiscard]] SettingsControlFactory& factory() const { return m_factory; }
+    // By settingRowKey; the first of `keys` the page has, or null.
+    [[nodiscard]] const SettingEntry* row(std::initializer_list<std::string_view> keys) const;
+    [[nodiscard]] const SettingEntry* row(std::string_view key) const { return row({key}); }
+
+    // A piece stands for its rows: a search result lights it up, and a link to a section scrolls to its first one.
+    void add(Flex& group, std::unique_ptr<Flex> piece, std::initializer_list<const SettingEntry*> rows = {}) const;
+    // The row's name and control in one line; nothing for a row the page has not.
+    void line(Flex& group, const SettingEntry* row, std::string title, std::string_view glyph = {}) const;
+    // A slider or stepper row under its name, between what its ends mean; `most` shortens a long range.
+    void amount(
+        Flex& group, const SettingEntry* row, std::string title, std::unique_ptr<Node> low = nullptr,
+        std::unique_ptr<Node> high = nullptr, pieces::Room room = pieces::Room::Tight, double most = 0.0
+    ) const;
+
+    // What picking an option of a select row, or resting its slider at a value, writes.
+    [[nodiscard]] std::function<void(std::string value)> choose(const SettingEntry& row) const;
+    [[nodiscard]] std::function<void(double value)> set(const SettingEntry& row) const;
+
+    using Draw = std::function<std::unique_ptr<Node>(const std::string& value, float width)>;
+    using Name = std::function<std::string(const SelectOption& option)>;
+    // The options of a select row as pictures, those of `order` first. `draw` outlives this object: a narrower window
+    // draws them again.
+    [[nodiscard]] std::unique_ptr<Flex> pictures(
+        const SettingEntry& row, std::initializer_list<std::string_view> order, Draw draw, Name name = {},
+        float width = pieces::kChoiceWidth
+    ) const;
+
+  private:
+    SettingsControlFactory& m_factory;
+    std::vector<const SettingEntry*> m_rows;
+    float m_scale;
+    mutable bool m_sectionShown = false;
+  };
+
+} // namespace settings

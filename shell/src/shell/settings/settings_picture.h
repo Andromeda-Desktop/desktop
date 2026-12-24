@@ -30,6 +30,10 @@ namespace settings {
     // Bar, dock and menus over the wallpaper, and the paper of a window.
     [[nodiscard]] Color glassColor();
     [[nodiscard]] Color paperColor();
+    // A window alone on the wallpaper: lighter than a page in the dark, or a dark wallpaper hides it.
+    [[nodiscard]] Color sheetColor();
+    // White on any wallpaper, a little dimmer in the dark.
+    [[nodiscard]] Color brightColor();
 
   } // namespace picture
 

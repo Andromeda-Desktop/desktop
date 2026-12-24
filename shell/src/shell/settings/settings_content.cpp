@@ -561,9 +561,10 @@ namespace settings {
         makeSessionActionsInlineBlock(*activeGroupBody, entry, *sessionActs);
       } else if (const auto* filters = std::get_if<NotificationFiltersSetting>(&entry.control)) {
         makeNotificationFiltersInlineBlock(*activeGroupBody, entry, *filters);
-      } else if (const auto* tiles = std::get_if<SelectSetting>(&entry.control);
-                 tiles != nullptr && tiles->tiles
-                 && (entry.path.back() == "mode" || entry.path.back() == "desktop_layout")) {
+      } else if (
+          const auto* tiles = std::get_if<SelectSetting>(&entry.control);
+          tiles != nullptr && tiles->tiles && entry.path.back() == "mode"
+      ) {
         activeGroupBody->addChild(ui::column(
             {.align = FlexAlign::Stretch, .paddingV = Style::spaceSm * scale},
             factory.makeSelect(*tiles, entry.path)

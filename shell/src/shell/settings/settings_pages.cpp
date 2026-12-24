@@ -393,14 +393,27 @@ namespace settings {
         // Problems
         {"andromeda.general.developer_diagnostics", "diagnostics", true},
     });
-    // Rows a part draws by hand: the Date and time part's Formats and Calendar cards, the pictures, the Dock.
+    // Rows a part draws by hand: the Date and time part's Formats and Calendar cards, the pictures, the pages of
+    // pieces.
     constexpr auto kHandDrawnRows = std::to_array<std::string_view>(
         {"calendar.enabled", "calendar.reminders.enabled", "control_center.calendar.show_week_numbers",
          "shell.time_format", "shell.date_format", "wallpaper.picture",
          // The Dock page's pieces.
          "dock.enabled", "dock.position", "dock.hide", "theme-overrides.dock.icon", "dock.icon_size",
          "dock.magnification", "dock.magnification_scale", "dock.active_monitor_only", "dock.show_running",
-         "dock.show_dots", "dock.show_stacks", "dock.show_trash", "dock.launcher_position", "dock.launcher_icon"}
+         "dock.show_dots", "dock.show_stacks", "dock.show_trash", "dock.launcher_position", "dock.launcher_icon",
+         // The Appearance page's.
+         "theme.mode", "theme.shell_mode", "theme.accent_source", "theme.pure_black_dark", "theme.toolkit_themes",
+         "theme-overrides.font.ui", "theme-overrides.corner.window", "shell.desktop_layout",
+         "shell.corner_radius_scale", "shell.app_icon_colorize", "shell.app_icon_color", "shell.borders",
+         "shell.shadow.alpha", "shell.settings_window_translucent", "accessibility.text_scale",
+         "accessibility.ui_scale", "accessibility.high_contrast", "andromeda.appearance.glass_tint",
+         "andromeda.appearance.glass_blur", "andromeda.appearance.glass_lens", "andromeda.appearance.edge_reflection",
+         "andromeda.appearance.window_glass_tint", "andromeda.appearance.window_glass_blur",
+         "andromeda.appearance.border_width", "andromeda.appearance.shadow.enabled",
+         "andromeda.appearance.increase_contrast", "andromeda.appearance.reduce_transparency",
+         "andromeda.appearance.reduce_motion", "andromeda.animation.enabled", "andromeda.animation.speed",
+         "andromeda.screen_corners.enabled"}
     );
 
     const RowRule* rowRule(const SettingEntry& entry) {
@@ -493,9 +506,9 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 13> kOwn{"about",           "wifi",     "bluetooth", "network", "printers",
-                                                    "sound",           "mouse",    "users",     "sign-in", "privacy",
-                                                    "software-update", "problems", "changes"};
+    constexpr std::array<std::string_view, 14> kOwn{"appearance", "about",           "wifi",     "bluetooth", "network",
+                                                    "printers",   "sound",           "mouse",    "users",     "sign-in",
+                                                    "privacy",    "software-update", "problems", "changes"};
     return std::ranges::contains(kOwn, partId);
   }
 

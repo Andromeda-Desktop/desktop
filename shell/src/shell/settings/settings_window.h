@@ -303,6 +303,9 @@ private:
   void scrollSidebarTo(const Node* node);
   void addPageTitle(float scale);
   void addDockContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
+  void addAppearanceContent(const std::function<settings::SettingsContentContext()>& contentContext);
+  // The desktop's wallpaper file for a page's small pictures, empty for a plain color.
+  [[nodiscard]] std::string pictureWallpaper() const;
   // The heading of a part on a page with several.
   void addPartHeading(const settings::SettingsPart& part, float scale);
   // The open page's name, or its detail's.

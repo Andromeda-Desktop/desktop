@@ -6,6 +6,7 @@
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_picture.h"
 #include "shell/settings/settings_pieces.h"
+#include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/settings_selection_style.h"
 #include "system/desktop_entry.h"
 #include "ui/builders.h"
@@ -33,11 +34,6 @@ namespace settings {
     constexpr float kStripShrink = 5.0F / 6.0F;
 
     std::string text(std::string_view key) { return i18n::tr("settings.dock-page." + std::string(key)); }
-
-    const SettingEntry* rowOf(const SettingsDockContext& ctx, std::string_view key) {
-      const auto it = std::ranges::find_if(ctx.rows, [key](const auto* row) { return settingRowKey(*row) == key; });
-      return it != ctx.rows.end() ? *it : nullptr;
-    }
 
     // Fills its parent's room whatever that is; the picture is cut to it.
     class Backdrop final : public PictureBox {
@@ -185,26 +181,12 @@ namespace settings {
       return strip;
     }
 
-    // White on any wallpaper, a little dimmer in the dark.
-    std::string bright(float alpha = 1.0F) {
-      return picture::fill(isResolvedLightTheme() ? rgbHex(0xFFFFFF) : rgbHex(0xD5D9EE), alpha);
-    }
-
-    std::unique_ptr<Node>
-    miniature(const SettingsDockContext& ctx, float width, const std::function<std::string()>& body) {
-      Picture picture(width, pieces::kChoiceWidth, pieces::kChoiceHeight, Tokens::radiusR8);
-      picture.wallpaper(
-          ctx.renderer, ctx.wallpaper, {0.0F, 0.0F, pieces::kChoiceWidth, pieces::kChoiceHeight}, Tokens::radiusR8
-      );
-      picture.art(body);
-      picture.root().setHitTestVisible(false);
-      return picture.take();
-    }
+    std::string bright(float alpha = 1.0F) { return picture::fill(picture::brightColor(), alpha); }
 
     constexpr Place kDockBelow{21.0F, 40.0F, 38.0F, 6.0F};
 
-    std::unique_ptr<Node> placePicture(const SettingsDockContext& ctx, const std::string& edge, float width) {
-      return miniature(ctx, width, [edge] {
+    std::unique_ptr<Node> placePicture(const Miniature& mini, const std::string& edge, float width) {
+      return mini.draw(width, [edge] {
         const Place dock = edge == "left" ? Place{4.0F, 12.0F, 6.0F, 26.0F}
             : edge == "right"             ? Place{70.0F, 12.0F, 6.0F, 26.0F}
             : edge == "top"               ? Place{21.0F, 4.0F, 38.0F, 6.0F}
@@ -213,13 +195,9 @@ namespace settings {
       });
     }
 
-    std::unique_ptr<Node> hidePicture(const SettingsDockContext& ctx, const std::string& when, float width) {
-      return miniature(ctx, width, [when] {
-        // Lighter than the page in the dark, or the window is lost on a dark wallpaper.
-        const std::string paper = picture::fill(
-            isResolvedLightTheme() ? picture::paperColor()
-                                   : lerpColor(picture::paperColor(), colorForRole(ColorRole::Label1), 0.16F)
-        );
+    std::unique_ptr<Node> hidePicture(const Miniature& mini, const std::string& when, float width) {
+      return mini.draw(width, [when] {
+        const std::string paper = picture::fill(picture::sheetColor());
         if (when == "never") {
           return picture::rect({16, 7, 48, 29}, 4.0F, paper) + picture::rect(kDockBelow, 3.0F, bright());
         }
@@ -232,17 +210,21 @@ namespace settings {
       });
     }
 
-    std::unique_ptr<Node> markPicture(const SettingsDockContext& ctx, std::size_t dots, float width) {
-      const float scale = width / pieces::kChoiceWidth;
-      const float size = 26.0F * scale;
-      Picture picture(width, pieces::kChoiceWidth, pieces::kChoiceHeight, Tokens::radiusR8);
+    using AppIcon = std::function<std::unique_ptr<Node>(const DesktopEntry& entry, float size)>;
+
+    std::unique_ptr<Node> filesIcon(const AppIcon& appIcon, float size) {
       const auto entries = desktopEntriesSnapshot();
       const auto files =
           std::ranges::find_if(*entries, [](const DesktopEntry& e) { return e.id.starts_with("dev.andromeda.Files"); });
-      auto icon = files != entries->end() && ctx.appIcon ? ctx.appIcon(*files, size) : nullptr;
-      if (icon == nullptr) {
-        icon = spareIcon(size);
-      }
+      auto icon = files != entries->end() && appIcon ? appIcon(*files, size) : nullptr;
+      return icon != nullptr ? std::move(icon) : spareIcon(size);
+    }
+
+    std::unique_ptr<Node> markPicture(const AppIcon& appIcon, std::size_t dots, float width) {
+      const float scale = width / pieces::kChoiceWidth;
+      const float size = 26.0F * scale;
+      Picture picture(width, pieces::kChoiceWidth, pieces::kChoiceHeight, Tokens::radiusR8);
+      auto icon = filesIcon(appIcon, size);
       icon->setParticipatesInLayout(false);
       icon->setPosition((width - size) * 0.5F, (dots == 0 ? 12.0F : 8.0F) * scale);
       picture.root().addChild(std::move(icon));
@@ -259,39 +241,6 @@ namespace settings {
       });
       picture.root().setHitTestVisible(false);
       return picture.take();
-    }
-
-    // The options of a select row as pictures, those of `order` first; `wording` names an option shorter than its row.
-    template <class Draw>
-    std::unique_ptr<Flex> pictureRow(
-        const SettingsDockContext& ctx, const SettingEntry& row, Draw draw,
-        std::initializer_list<std::string_view> order, std::string_view wording = {}
-    ) {
-      const auto& select = std::get<SelectSetting>(row.control);
-      std::vector<SelectOption> options = select.options;
-      std::ranges::stable_sort(options, {}, [&](const SelectOption& option) {
-        return std::ranges::find(order, option.value) - order.begin();
-      });
-      std::vector<pieces::PictureChoice> choices;
-      for (const auto& option : options) {
-        choices.push_back({
-            .value = option.value,
-            .label = wording.empty() ? option.label : text(std::string(wording) + option.value),
-            .selected = option.value == select.selectedValue,
-            .draw = [&ctx, draw, value = option.value](float width) { return draw(ctx, value, width); },
-        });
-      }
-      return pieces::pictures(
-          std::move(choices), ctx.scale,
-          [set = ctx.factory->context().setOverride, setAll = ctx.factory->context().setOverrides, path = row.path,
-           grouped = select.groupedCommit](std::string value) {
-            if (grouped) {
-              setAll(grouped(value, path));
-            } else {
-              set(path, std::move(value));
-            }
-          }
-      );
     }
 
     // The picture the row holds, pressed to pick another.
@@ -320,14 +269,6 @@ namespace settings {
       });
     }
 
-    std::unique_ptr<Node> sizeIcon(const SettingsDockContext& ctx, float size) {
-      const auto entries = desktopEntriesSnapshot();
-      const auto files =
-          std::ranges::find_if(*entries, [](const DesktopEntry& e) { return e.id.starts_with("dev.andromeda.Files"); });
-      auto icon = files != entries->end() && ctx.appIcon ? ctx.appIcon(*files, size) : nullptr;
-      return icon != nullptr ? std::move(icon) : spareIcon(size);
-    }
-
   } // namespace
 
   std::vector<DockScreen> dockScreens(const DockConfig& dock, std::size_t displays) {
@@ -344,71 +285,51 @@ namespace settings {
   void addSettingsDock(Flex& content, const SettingsDockContext& ctx) {
     const float scale = ctx.scale;
     const auto& calls = ctx.factory->context();
-    // A piece stands for its row: a search result lights it up.
-    const auto add = [&](Flex& group, std::unique_ptr<Flex> piece, std::initializer_list<const SettingEntry*> rows) {
-      Flex* shown = static_cast<Flex*>(group.addChild(std::move(piece)));
-      for (const SettingEntry* row : rows) {
-        if (row != nullptr && !calls.highlightKey.empty() && calls.highlightKey == settingEntryKey(*row)) {
-          if (calls.setScrollTarget) {
-            calls.setScrollTarget(shown);
-          }
-          const ColorSpec rest = shown->fill();
-          shown->setFill(selectionStyle().highlightFill);
-          if (calls.fadeHighlight) {
-            calls.fadeHighlight(*shown, rest);
-          }
-        }
-      }
-    };
+    const RowPieces page(*ctx.factory, ctx.rows);
+    const Miniature mini{.renderer = ctx.renderer, .wallpaper = ctx.wallpaper};
 
     content.addChild(dockStrip(ctx, scale));
 
     auto choices = pieces::pairs(scale);
-    if (const auto* row = rowOf(ctx, "dock.position"); row != nullptr) {
-      add(*choices,
-          pieces::titled(text("place"), pictureRow(ctx, *row, placePicture, {"left", "bottom", "right", "top"}), scale),
-          {row});
-    }
-    if (const auto* row = rowOf(ctx, "dock.hide"); row != nullptr) {
-      add(*choices,
-          pieces::titled(text("hide"), pictureRow(ctx, *row, hidePicture, {"never", "covered", "always"}), scale),
-          {row});
-    }
-    const auto* size = rowOf(ctx, "theme-overrides.dock.icon");
-    if (size == nullptr) {
-      size = rowOf(ctx, "dock.icon_size");
-    }
-    if (size != nullptr) {
-      const auto& slider = std::get<SliderSetting>(size->control);
-      add(*choices,
+    if (const auto* row = page.row("dock.position"); row != nullptr) {
+      page.add(
+          *choices,
           pieces::titled(
-              text("size"),
-              pieces::amount(
-                  {.value = slider.value,
-                   .min = slider.minValue,
-                   .max = slider.maxValue,
-                   .step = slider.step,
-                   .name = text("size"),
-                   .low = sizeIcon(ctx, Tokens::sizeSymbolInline * scale),
-                   .high = sizeIcon(ctx, Tokens::sizeSymbolL * scale),
-                   .moved = {},
-                   .commit =
-                       [set = calls.setOverride, path = size->path, whole = slider.integerValue](double value) {
-                         set(path,
-                             whole ? ConfigOverrideValue{static_cast<std::int64_t>(std::llround(value))}
-                                   : ConfigOverrideValue{value});
-                       }},
-                  scale
+              text("place"),
+              page.pictures(
+                  *row, {"left", "bottom", "right", "top"},
+                  [mini](const std::string& value, float width) { return placePicture(mini, value, width); }
               ),
               scale
           ),
-          {size});
+          {row}
+      );
     }
-    const auto* grows = rowOf(ctx, "dock.magnification");
-    const auto* growth = rowOf(ctx, "dock.magnification_scale");
+    if (const auto* row = page.row("dock.hide"); row != nullptr) {
+      page.add(
+          *choices,
+          pieces::titled(
+              text("hide"),
+              page.pictures(
+                  *row, {"never", "covered", "always"},
+                  [mini](const std::string& value, float width) { return hidePicture(mini, value, width); }
+              ),
+              scale
+          ),
+          {row}
+      );
+    }
+    page.amount(
+        *choices, page.row({"theme-overrides.dock.icon", "dock.icon_size"}), text("size"),
+        filesIcon(ctx.appIcon, Tokens::sizeSymbolInline * scale), filesIcon(ctx.appIcon, Tokens::sizeSymbolL * scale),
+        pieces::Room::Full
+    );
+    const auto* grows = page.row("dock.magnification");
+    const auto* growth = page.row("dock.magnification_scale");
     if (grows != nullptr && growth != nullptr) {
       const auto& slider = std::get<SliderSetting>(growth->control);
-      add(*choices,
+      page.add(
+          *choices,
           pieces::titled(
               text("grow"),
               pieces::amount(
@@ -434,44 +355,45 @@ namespace settings {
               ),
               scale
           ),
-          {grows, growth});
+          {grows, growth}
+      );
     }
     content.addChild(std::move(choices));
 
     content.addChild(pieces::heading(text("in-dock"), scale));
     auto inside = pieces::quarters(scale);
-    const auto* launcherAt = rowOf(ctx, "dock.launcher_position");
+    const auto* launcherAt = page.row("dock.launcher_position");
     const bool launcher = ctx.dock.launcherPosition != DockLauncherPosition::None;
     if (launcherAt != nullptr) {
-      add(*inside,
+      page.add(
+          *inside,
           pieces::line(
               "rocket", text("launcher"), ctx.factory->makeValueToggle(launcher, launcherAt->path, "start", "none"),
               scale
           ),
-          {launcherAt});
+          {launcherAt}
+      );
     }
     for (const auto& [key, glyph, label] : std::initializer_list<std::array<std::string_view, 3>>{
              {"dock.show_running", "app-window", "open-apps"},
              {"dock.show_stacks", "folder", "shelf"},
              {"dock.show_trash", "trash", "trash"},
          }) {
-      if (const auto* row = rowOf(ctx, key); row != nullptr) {
-        add(*inside, pieces::line(glyph, text(label), ctx.factory->makeEntryControl(*row), scale), {row});
-      }
+      page.line(*inside, page.row(key), text(label), glyph);
     }
     content.addChild(std::move(inside));
 
     content.addChild(pieces::heading(text("more"), scale));
     auto more = pieces::pairs(scale);
-    if (const auto* row = rowOf(ctx, "dock.show_dots"); row != nullptr) {
-      auto marks = pictureRow(
-          ctx, *row,
-          [](const SettingsDockContext& dock, const std::string& value, float width) {
-            return markPicture(dock, value == "dots" ? 3 : value == "bar" ? 1 : 0, width);
+    if (const auto* row = page.row("dock.show_dots"); row != nullptr) {
+      auto marks = page.pictures(
+          *row, {"none", "bar", "dots"},
+          [appIcon = ctx.appIcon](const std::string& value, float width) {
+            return markPicture(appIcon, value == "dots" ? 3 : value == "bar" ? 1 : 0, width);
           },
-          {"none", "bar", "dots"}, "mark-"
+          [](const SelectOption& option) { return text("mark-" + option.value); }
       );
-      add(*more, pieces::titled(text("mark"), std::move(marks), scale), {row});
+      page.add(*more, pieces::titled(text("mark"), std::move(marks), scale), {row});
     }
     auto button = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP16 * scale});
     if (launcherAt != nullptr && launcher) {
@@ -480,19 +402,17 @@ namespace settings {
       ends.preferredWidth = 120.0F;
       auto piece = pieces::line({}, text("launcher-at"), ctx.factory->makeSelect(ends, launcherAt->path), scale);
       piece->setFlexGrow(1.0F);
-      add(*button, std::move(piece), {});
+      button->addChild(std::move(piece));
     }
-    if (const auto* row = rowOf(ctx, "dock.launcher_icon"); row != nullptr && launcher) {
+    if (const auto* row = page.row("dock.launcher_icon"); row != nullptr && launcher) {
       auto piece = pieces::line({}, text("launcher-picture"), glyphButton(ctx, *row), scale);
       piece->setFlexGrow(1.0F);
-      add(*button, std::move(piece), {row});
+      page.add(*button, std::move(piece), {row});
     }
     if (!button->children().empty()) {
       more->addChild(std::move(button));
     }
-    if (const auto* row = rowOf(ctx, "dock.active_monitor_only"); row != nullptr) {
-      add(*more, pieces::line({}, text("this-screen"), ctx.factory->makeEntryControl(*row), scale), {row});
-    }
+    page.line(*more, page.row("dock.active_monitor_only"), text("this-screen"));
     if (!ctx.screens.empty()) {
       std::vector<std::string> names;
       std::size_t selected = 0;

@@ -31,6 +31,7 @@
 #include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_bar_management.h"
 #include "shell/settings/settings_content.h"
+#include "shell/settings/settings_content_appearance.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_content_dock.h"
 #include "shell/settings/settings_content_plugins.h"
@@ -1085,10 +1086,7 @@ void SettingsWindow::addDockContent(
   settings::SettingsControlFactory factory(contentContext());
   ctx.factory = &factory;
   ctx.renderer = &m_surface->renderTarget().renderer();
-  ctx.wallpaper = m_config->getWallpaperPath({});
-  if (ctx.wallpaper.starts_with("color:")) {
-    ctx.wallpaper.clear();
-  }
+  ctx.wallpaper = pictureWallpaper();
   ctx.appIcon = [this](const DesktopEntry& entry, float size) { return appIcon(entry, size); };
   ctx.screens = settings::dockScreens(cfg.dock, availableOutputs().size());
   ctx.screen = m_selectedMonitorOverride;
@@ -1099,6 +1097,31 @@ void SettingsWindow::addDockContent(
   };
   ctx.addScreen = [this] { openMonitorOverrideCreateDialog(std::nullopt); };
   settings::addSettingsDock(*m_contentContainer, ctx);
+}
+
+std::string SettingsWindow::pictureWallpaper() const {
+  std::string path = m_config != nullptr ? m_config->getWallpaperPath({}) : std::string{};
+  return path.starts_with("color:") ? std::string{} : path;
+}
+
+void SettingsWindow::addAppearanceContent(const std::function<settings::SettingsContentContext()>& contentContext) {
+  if (m_buildPart != "appearance" || m_config == nullptr) {
+    return;
+  }
+  settings::SettingsControlFactory factory(contentContext());
+  settings::SettingsAppearanceContext ctx{
+      .rows = {},
+      .factory = &factory,
+      .renderer = &m_surface->renderTarget().renderer(),
+      .wallpaper = pictureWallpaper()
+  };
+  for (const auto& entry : m_settingsRegistry) {
+    if (settings::settingEntryOnPart(entry, m_buildPart, {}, {})
+        && (!entry.visibleWhen || entry.visibleWhen(m_config->config()))) {
+      ctx.rows.push_back(&entry);
+    }
+  }
+  settings::addSettingsAppearance(*m_contentContainer, ctx);
 }
 
 void SettingsWindow::addPartHeading(const settings::SettingsPart& part, float scale) {
@@ -1252,6 +1275,7 @@ void SettingsWindow::rebuildSettingsContent() {
     }
     if (pageRows) {
       addDisplaysContent(scale);
+      addAppearanceContent(content);
       addDockContent(scale, content);
       addDateTimeContent(scale, content);
     }

@@ -37,6 +37,12 @@ namespace settings {
 
   Color picture::paperColor() { return colorForRole(ColorRole::Card); }
 
+  Color picture::sheetColor() {
+    return isResolvedLightTheme() ? paperColor() : lerpColor(paperColor(), colorForRole(ColorRole::Label1), 0.16F);
+  }
+
+  Color picture::brightColor() { return isResolvedLightTheme() ? rgbHex(0xFFFFFF) : rgbHex(0xD5D9EE); }
+
   void PictureBox::doLayout(Renderer& renderer) {
     Flex::doLayout(renderer);
     layoutParts(renderer);

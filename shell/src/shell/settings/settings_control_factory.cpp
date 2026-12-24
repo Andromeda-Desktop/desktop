@@ -1,6 +1,4 @@
 #include "shell/settings/settings_control_factory.h"
-#include "shell/desktop_layout/desktop_layout.h"
-#include "shell/settings/settings_pages.h"
 
 #include "config/config_service.h"
 #include "config/config_types.h"
@@ -8,13 +6,13 @@
 #include "i18n/i18n.h"
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
-#include "render/scene/rect_node.h"
 #include "shell/bar/widget_action.h"
 #include "shell/bar/widget_gesture.h"
 #include "shell/settings/color_spec_picker.h"
 #include "shell/settings/path_browse.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_selection_style.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -32,7 +30,6 @@
 #include "ui/controls/slider.h"
 #include "ui/controls/stepper.h"
 #include "ui/controls/toggle.h"
-#include "ui/dialogs/color_picker_dialog.h"
 #include "ui/dialogs/file_dialog.h"
 #include "ui/dialogs/glyph_picker_dialog.h"
 #include "ui/palette.h"
@@ -310,78 +307,10 @@ namespace {
     // R7: the tile radius minus its ring and gap.
     constexpr float kPreviewRadius = metrics::kPickerRadius - Style::focusRingWidth - Style::focusRingGap;
 
-    // Mode illustration (mockup .agent/mockups/settings.html A): wallpaper, two bar pills and a window in the mode's
-    // colours; auto splits all three down the middle. 116 x 74 at r 10 (R7 inside the 12 tile with its 2 + 2 ring).
+    // The arrangement and overview pictures: 116 x 74 at r 10 (R7 inside the 12 tile with its 2 + 2 ring).
     constexpr float kModeThumbWidth = 116.0F;
     constexpr float kModeThumbHeight = 74.0F;
-    // Desktop Layout gallery cards (board desktop-layouts.html section 6): 200 x 124 pictures.
-    constexpr float kLayoutCardW = 200.0F;
-    constexpr float kLayoutCardH = 124.0F;
     constexpr float kMinPictureWidth = 92.0F;
-
-    std::unique_ptr<RectNode> modeLayer(float x, float y, float w, float h, float radius, std::array<Color, 3> stops,
-                                        bool split) {
-      auto rect = std::make_unique<RectNode>();
-      rect->setParticipatesInLayout(false);
-      rect->setPosition(x, y);
-      rect->setFrameSize(w, h);
-      const float mid = split ? 0.5F : 0.6F;
-      rect->setStyle(RoundedRectStyle{
-          .fill = stops[0],
-          .border = clearColor(),
-          .fillMode = FillMode::LinearGradient,
-          .gradientDirection = GradientDirection::Horizontal,
-          .gradientStops = {GradientStop{0.0F, stops[0]}, GradientStop{mid, stops[split ? 0 : 1]},
-                            GradientStop{mid, stops[split ? 2 : 1]}, GradientStop{1.0F, stops[2]}},
-          .radius = radius,
-          .softness = 1.0F,
-          .borderWidth = 0.0F,
-      });
-      return rect;
-    }
-
-    std::unique_ptr<Flex> makeModePreview(std::string_view value, float w, float uiScale) {
-      const bool dark = value == "dark";
-      const bool split = value == "auto";
-      const float scale = w / kModeThumbWidth;
-      const float h = kModeThumbHeight * scale;
-      const Color wpLight0 = rgbHex(0xF6C9A8);
-      const Color wpLight1 = rgbHex(0x9FB6FF);
-      const Color wpLight2 = rgbHex(0x8FE6D2);
-      const Color wpDark0 = rgbHex(0x24161C);
-      const Color wpDark1 = rgbHex(0x121A33);
-      const Color wpDark2 = rgbHex(0x0C2A28);
-      const Color winLight = rgbHex(0xF2F2F6);
-      const Color winDark = rgbHex(0x1E1E22);
-      const Color pillLight{1.0F, 1.0F, 1.0F, 0.7F};
-      const Color pillDark{28.0F / 255.0F, 28.0F / 255.0F, 32.0F / 255.0F, 0.75F};
-
-      auto thumb = ui::column({
-          .radius = kPreviewRadius * uiScale,
-          .border = colorSpecFromRole(ColorRole::Separator),
-          .borderWidth = 0.5F * uiScale,
-          .width = w,
-          .height = h,
-      });
-      std::array<Color, 3> wallpaper = dark ? std::array{wpDark0, wpDark1, wpDark2}
-          : split                         ? std::array{wpLight0, wpLight0, wpDark1}
-                                          : std::array{wpLight0, wpLight1, wpLight2};
-      thumb->addChild(modeLayer(0.0F, 0.0F, w, h, kPreviewRadius * uiScale, wallpaper, split));
-      const float pillW = 22.0F * scale;
-      const float pillH = 7.0F * scale;
-      const float inset = 6.0F * scale;
-      const Color pillStart = dark ? pillDark : pillLight;
-      const Color pillEnd = dark || split ? pillDark : pillLight;
-      thumb->addChild(modeLayer(inset, 5.0F * scale, pillW, pillH, pillH * 0.5F, {pillStart, pillStart, pillStart}, false));
-      thumb->addChild(modeLayer(w - inset - pillW, 5.0F * scale, pillW, pillH, pillH * 0.5F, {pillEnd, pillEnd, pillEnd}, false));
-      const Color winStart = dark ? winDark : winLight;
-      const Color winEnd = dark || split ? winDark : winLight;
-      // The auto window straddles the split: its own halves meet at the thumbnail's centre line.
-      const float winX = split ? w * 0.5F - 32.0F * scale : 18.0F * scale;
-      thumb->addChild(modeLayer(winX, 20.0F * scale, 64.0F * scale, 42.0F * scale, 5.0F * scale,
-                                {winStart, winStart, winEnd}, split));
-      return thumb;
-    }
 
     // Window arrangement and overview style drawings (prototype .agent/mockups/overview-proto/index.html): shapes on a
     // 64 x 40 grid, scaled into the mode thumbnail; off-screen or neighbouring parts are faint.
@@ -390,11 +319,10 @@ namespace {
       bool faint = false;
     };
 
-    // Pickers drawn from arrangementRects rather than the Appearance mode thumbnails.
+    // Pickers drawn from arrangementRects.
     bool isDrawnPickerPath(const std::vector<std::string>& path) {
       return path == std::vector<std::string>{"andromeda", "layout", "mode"}
-          || path == std::vector<std::string>{"andromeda", "overview", "style"}
-          || path == std::vector<std::string>{"shell", "desktop_layout"};
+      || path == std::vector<std::string>{"andromeda", "overview", "style"};
     }
 
     std::vector<ArrangementRect> arrangementRects(std::string_view value) {
@@ -740,30 +668,34 @@ namespace {
     });
   }
 
+  std::function<void(std::string)>
+  SettingsControlFactory::selectCommit(const SelectSetting& setting, const std::vector<std::string>& path) const {
+    return [setOverride = m_ctx.setOverride, setOverrides = m_ctx.setOverrides, mutateOverrides = m_ctx.mutateOverrides,
+            requestRebuild = m_ctx.requestRebuild, groupedCommit = setting.groupedCommit,
+            groupedClears = setting.groupedClears, groupedStash = setting.groupedStash, path](std::string value) {
+      if (groupedCommit && groupedClears) {
+        mutateOverrides(
+            groupedCommit(value, path), groupedClears(value),
+            groupedStash ? groupedStash(value) : std::vector<OverrideStash>{}
+        );
+      } else if (groupedCommit) {
+        setOverrides(groupedCommit(value, path));
+      } else {
+        setOverride(path, std::move(value));
+      }
+      if (requestRebuild) {
+        requestRebuild();
+      }
+    };
+  }
+
   std::unique_ptr<Node>
   SettingsControlFactory::makeSelect(const SelectSetting& setting, const std::vector<std::string>& path) {
     auto& ctx = m_ctx;
     const float scale = m_scale;
     if (setting.tiles) {
       const bool swatches = !path.empty() && path.back() == "builtin";
-      const auto commit = [setOverride = ctx.setOverride, setOverrides = ctx.setOverrides,
-                           mutateOverrides = ctx.mutateOverrides, requestRebuild = ctx.requestRebuild,
-                           groupedCommit = setting.groupedCommit, groupedClears = setting.groupedClears,
-                           groupedStash = setting.groupedStash, path](std::string value) {
-        if (groupedCommit && groupedClears) {
-          mutateOverrides(
-              groupedCommit(value, path), groupedClears(value),
-              groupedStash ? groupedStash(value) : std::vector<OverrideStash>{}
-          );
-        } else if (groupedCommit) {
-          setOverrides(groupedCommit(value, path));
-        } else {
-          setOverride(path, std::move(value));
-        }
-        if (requestRebuild) {
-          requestRebuild();
-        }
-      };
+      const auto commit = selectCommit(setting, path);
       const auto ringed = [scale](bool selected, const ColorSpec& ring) {
         const ColorSpec none = clearColorSpec();
         const Button::ButtonStateColors state{.bg = none, .border = selected ? ring : none, .label = none};
@@ -772,62 +704,6 @@ namespace {
             .disabled = state
         };
       };
-      if (path == std::vector<std::string>{"theme", "accent_source"}) {
-        // Accent Color: one circle per option, the chosen one ringed; Custom opens the colour picker.
-        auto strip = ui::row({.align = FlexAlign::Center, .gap = Style::focusRingGap * scale});
-        const float circle = metrics::kSwatchSize * scale;
-        const float cell = circle + 2.0F * (Style::focusRingWidth + Style::focusRingGap) * scale;
-        for (const auto& opt : setting.options) {
-          const bool selected = opt.value == setting.selectedValue;
-          const ColorSpec none = clearColorSpec();
-          const ColorSpec ring = selected ? colorSpecFromRole(ColorRole::Label3) : none;
-          const auto state = [&](const ColorSpec& bg) {
-            return Button::ButtonStateColors{.bg = bg, .border = ring, .label = none};
-          };
-          const bool custom = opt.value == "custom";
-          std::function<void()> onClick = [commit, value = opt.value] { commit(value); };
-          if (custom) {
-            onClick = [commit, preview = opt.preview] {
-              ColorPickerDialogOptions options{.title = i18n::tr("settings.dialogs.color-picker.title")};
-              if (!preview.swatches.empty()) {
-                options.initialColor = resolveColorSpec(preview.swatches.front());
-              }
-              (void)ColorPickerDialog::open(std::move(options), [commit](std::optional<Color> result) {
-                if (result.has_value()) {
-                  commit(StringUtils::toLower(formatRgbHex(*result)));
-                }
-              });
-            };
-          }
-          const bool filled = !opt.preview.swatches.empty();
-          const ColorSpec fill = filled ? opt.preview.swatches.front() : colorSpecFromRole(ColorRole::Fill2);
-          const char* glyph = filled ? nullptr : custom ? "plus" : opt.value == "theme" ? "palette" : "photo";
-          strip->addChild(ui::button({
-              .variant = ButtonVariant::Ghost,
-              .customPalette = Button::ButtonPalette{
-                  .borderWidth = Style::focusRingWidth * scale, .normal = state(none),
-                  .hover = state(colorSpecFromRole(ColorRole::Fill1)),
-                  .pressed = state(colorSpecFromRole(ColorRole::Fill2)), .disabled = state(none)
-              },
-              .tooltip = opt.label,
-              .minWidth = cell,
-              .minHeight = cell,
-              .padding = Style::focusRingGap * scale,
-              .radius = cell * 0.5F,
-              .onClick = std::move(onClick),
-              .configure = [fill, circle, glyph, scale](Button& button) {
-                auto dot = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .fill = fill,
-                                    .radius = circle * 0.5F, .width = circle, .height = circle});
-                if (glyph != nullptr) {
-                  dot->addChild(ui::glyph({.glyph = glyph, .glyphSize = Style::fontSizeCaption * scale,
-                                           .color = colorSpecFromRole(ColorRole::Label2)}));
-                }
-                button.addChild(std::move(dot));
-              },
-          }));
-        }
-        return strip;
-      }
       if (swatches) {
         // The first palettes as 20 px circles; the last circle opens the whole catalog.
         constexpr std::size_t kShown = 5;
@@ -895,90 +771,46 @@ namespace {
         }));
         return strip;
       }
-      // Appearance thumbnails: a miniature screen per mode, the chosen one ringed.
-      const bool arrangement = isDrawnPickerPath(path);
-      // Desktop Layout cards (rulebook 9.7 thumbnail grid): a 2 px accent ring at a 2 px gap, label 600.
-      const bool layoutPicker = path == std::vector<std::string>{"shell", "desktop_layout"};
-      auto ordered = setting.options;
-      if (!arrangement) {
-        std::ranges::stable_sort(ordered, {}, [](const SelectOption& option) {
-          return option.value == "auto" ? 0 : option.value == "light" ? 1 : 2;
-        });
-      }
-      // Layout cards move the accent ring in place on the click (the button crosses it on fade, P3), before the write
-      // rebuilds the page with the same ring, so the selection never jumps.
-      auto layoutTiles = std::make_shared<std::vector<std::pair<Button*, std::string>>>();
+      // The arrangement and overview pictures, the chosen one ringed.
       const float ringPad = (Style::focusRingWidth + Style::focusRingGap) * scale;
-      auto gallery = std::make_unique<TileGallery>(
-          (layoutPicker ? kLayoutCardW : kModeThumbWidth) * scale, kMinPictureWidth * scale, ringPad
-      );
+      auto gallery = std::make_unique<TileGallery>(kModeThumbWidth * scale, kMinPictureWidth * scale, ringPad);
       gallery->setGap(Style::spaceMd * scale);
-      for (const auto& opt : ordered) {
+      for (const auto& opt : setting.options) {
         const bool selected = opt.value == setting.selectedValue;
         Button* tileButton = nullptr;
         auto tile = ui::button({
             .out = &tileButton,
             .variant = ButtonVariant::Ghost,
-            .customPalette = ringed(selected, colorSpecFromRole(layoutPicker ? ColorRole::Accent : ColorRole::Label1)),
+            .customPalette = ringed(selected, colorSpecFromRole(ColorRole::Label1)),
             .padding = ringPad,
             .radius = metrics::kPickerRadius * scale,
-            .onClick = [commit, value = opt.value, layoutPicker, layoutTiles, ringed] {
-              if (layoutPicker) {
-                for (const auto& [button, tileValue] : *layoutTiles) {
-                  button->setCustomPalette(ringed(tileValue == value, colorSpecFromRole(ColorRole::Accent)));
-                }
-              }
-              commit(value);
-            },
-            .configure = [label = opt.label, scale, selected, arrangement, layoutPicker](Button& button) {
-              // The arrangement picks are the page's main control, so they take keyboard focus and read as radios.
-              button.setTabStop(arrangement);
-              if (arrangement) {
-                button.setAccessible(
-                    {.role = AccessibleRole::RadioButton, .name = label, .checked = selected, .actionName = "press"}
-                );
-              }
-              button.setFlexGrow(0.0F);
-              // macOS marks the mode by an accent ring alone; a badge would cover the bar pill. Layout cards draw the
-              // ring as the palette border, which fades when the click moves it.
-              if (!layoutPicker) {
-                button.setCheckBadge(selected, scale, metrics::kPickerRadius * scale, /*badge=*/false,
-                                     colorSpecFromRole(ColorRole::Accent));
-              }
-            },
+            .onClick = [commit, value = opt.value] { commit(value); },
+            .configure =
+                [label = opt.label, scale, selected](Button& button) {
+                  // The arrangement picks are the page's main control, so they take keyboard focus and read as radios.
+                  button.setAccessible(
+                      {.role = AccessibleRole::RadioButton, .name = label, .checked = selected, .actionName = "press"}
+                  );
+                  button.setFlexGrow(0.0F);
+                  button.setCheckBadge(
+                      selected, scale, metrics::kPickerRadius * scale, /*badge=*/false,
+                      colorSpecFromRole(ColorRole::Accent)
+                  );
+                },
         });
-        if (layoutPicker) {
-          layoutTiles->emplace_back(tileButton, opt.value);
-        }
-        auto name = ui::row(
-                {.justify = FlexJustify::Center},
-                layoutPicker ? makeLabel(
-                                   opt.label, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label1),
-                                   selected ? FontWeight::SemiBold : FontWeight::Normal
-                               )
-                             : makeLabel(
-                                   opt.label, Style::fontSizeCaption * scale,
-                                   colorSpecFromRole(selected ? ColorRole::Label1 : ColorRole::Label2),
-                                   selected ? FontWeight::Bold : FontWeight::Medium
-                               )
-        );
-        // Board section 6: the Custom card names the mix it draws in a 12/500 label_2 line, 4 below the name.
-        if (layoutPicker && opt.value == desktop_layout::kCustom) {
-          name = ui::column(
-              {.align = FlexAlign::Center, .gap = Style::spaceXs * scale}, std::move(name),
-              makeLabel(
-                  desktop_layout::customMixLabel(), Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2),
-                  FontWeight::Medium
-              )
-          );
-        }
         auto cell = ui::column(
-            {.align = FlexAlign::Center, .gap = Style::spaceXs * scale}, std::move(tile), std::move(name)
+            {.align = FlexAlign::Center, .gap = Style::spaceXs * scale}, std::move(tile),
+            ui::row(
+                {.justify = FlexJustify::Center},
+                makeLabel(
+                    opt.label, Style::fontSizeCaption * scale,
+                    colorSpecFromRole(selected ? ColorRole::Label1 : ColorRole::Label2),
+                    selected ? FontWeight::Bold : FontWeight::Medium
+                )
+            )
         );
-        gallery->addTile(std::move(cell), *tileButton, [value = opt.value, scale, arrangement, layoutPicker](float width) {
-          return layoutPicker ? desktop_layout::preview(value, width, width * kLayoutCardH / kLayoutCardW, scale)
-              : arrangement   ? std::unique_ptr<Node>(makeArrangementPreview(value, width, scale))
-                              : std::unique_ptr<Node>(makeModePreview(value, width, scale));
+        gallery->addTile(std::move(cell), *tileButton, [value = opt.value, scale](float width) {
+          return std::unique_ptr<Node>(makeArrangementPreview(value, width, scale));
         });
       }
       return gallery;
