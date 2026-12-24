@@ -31,7 +31,7 @@ Icon=text-x-generic
 MimeType=text/plain;
 DESKTOP
 cp "$CONFIG" "$RUNTIME/base.toml"
-export POINTER UNMAP FILEOPS H
+export ROOT POINTER UNMAP FILEOPS H
 
 cat > "$RUNTIME/checks.sh" <<'CHECKS'
 fail() { echo "FAIL ($EDGE): $*"; "$NOCTALIA" msg dock-apps; exit 1; }
