@@ -75,7 +75,7 @@ with_noctalia '
   grim "$OUT/call-declined.png"
   step "ringing call from a number without a contact: Decline ended it, live activity gone, player resumed"
 
-  OUTPUT=$(link CallAction "$ID" answer) && fail "an unknown call action was sent"
+  OUTPUT=$(link CallAction "$ID" transfer) && fail "an unknown call action was sent"
   [[ $OUTPUT == *Error.Rejected* ]] || fail "unknown call action: $OUTPUT"
   step "dbus: an unknown call action is rejected"
   kill "$hold"

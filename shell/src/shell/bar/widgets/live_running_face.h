@@ -17,6 +17,7 @@
       .progress = item.progress,
       .actionGlyph = item.action ? item.actionGlyph : std::string(),
       .actionDestructive = item.actionDestructive,
+      .actionGood = item.actionGood,
       .opens = static_cast<bool>(item.open),
       .tooltip = item.subtitle.empty() ? item.title : item.title + "\n" + item.subtitle,
   };
@@ -41,6 +42,7 @@
       .progress = item.progress,
       .actionGlyph = item.action ? item.actionGlyph : std::string(),
       .actionDestructive = item.actionDestructive,
+      .actionGood = item.actionGood,
       .opens = static_cast<bool>(item.open),
       .tooltip = item.subtitle.empty() ? item.title : item.title + "\n" + item.subtitle,
   };

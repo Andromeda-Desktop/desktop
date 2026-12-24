@@ -295,7 +295,19 @@ void Application::syncLiveActivity() {
             m_panelManager.openPanel("control-center", PanelOpenRequest{.output = output, .context = "detail-phone"});
           },
       };
-      if (call->ringing) {
+      const LinkDeviceInfo* phone = m_linkService->info(call->deviceId);
+      if (call->ringing && phone != nullptr && phone->callAnswer) {
+        activity.subtitle = i18n::tr("live-activity.call-incoming");
+        activity.actionGlyph = "phone";
+        activity.action = [this, id = call->deviceId] { m_linkService->answerCall(id); };
+        activity.actionGood = true;
+        activity.secondaryGlyph = "phone-off";
+        activity.secondaryAction = [this, id = call->deviceId] { m_linkService->declineCall(id); };
+        activity.secondaryDestructive = true;
+        activity.thirdGlyph = "bell-off";
+        activity.thirdAction = [this, id = call->deviceId] { m_linkService->muteCall(id); };
+        activity.overFullscreen = true;
+      } else if (call->ringing) {
         activity.actionGlyph = "phone-off";
         activity.action = [this, id = call->deviceId] { m_linkService->declineCall(id); };
         activity.actionDestructive = true;

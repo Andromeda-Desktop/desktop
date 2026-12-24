@@ -90,21 +90,22 @@ namespace {
     return {.normal = normal, .hover = active, .pressed = active, .disabled = normal};
   }
 
-  // The destructive states of rulebook 9.5. The mixed fills are plain colours: set it again after a palette change.
-  Button::ButtonPalette destructivePalette(const Node* node) {
+  // The filled states of rulebook 9.5. The mixed fills are plain colours: set it again after a palette change.
+  Button::ButtonPalette filledPalette(const Node* node, ColorRole role) {
     constexpr float kStateMix = 0.08F;
-    const Color danger = colorForRole(ColorRole::Danger, 1.0F, node);
+    const Color fill = colorForRole(role, 1.0F, node);
     const auto state = [](const ColorSpec& bg) {
       return Button::ButtonStateColors{.bg = bg, .border = clearColorSpec(), .label = colorSpecFromRole(ColorRole::OnAccent)};
     };
-    const Button::ButtonStateColors normal = state(colorSpecFromRole(ColorRole::Danger));
+    const Button::ButtonStateColors normal = state(colorSpecFromRole(role));
     return {
         .normal = normal,
-        .hover = state(fixedColorSpec(lerpColor(danger, rgba(1.0F, 1.0F, 1.0F, 1.0F), kStateMix))),
-        .pressed = state(fixedColorSpec(lerpColor(danger, rgba(0.0F, 0.0F, 0.0F, 1.0F), kStateMix))),
+        .hover = state(fixedColorSpec(lerpColor(fill, rgba(1.0F, 1.0F, 1.0F, 1.0F), kStateMix))),
+        .pressed = state(fixedColorSpec(lerpColor(fill, rgba(0.0F, 0.0F, 0.0F, 1.0F), kStateMix))),
         .disabled = normal,
     };
   }
+  Button::ButtonPalette destructivePalette(const Node* node) { return filledPalette(node, ColorRole::Danger); }
   // Width left for text: 440 - 2 x 8 padding - 40 icon - 150 bar - 40 button - 3 x 12 gaps.
   constexpr float kTitleMaxWidth = 158.0F;
   // The compositor clip uses the same preset (syncDsk), so the fill and the clip stay together.
@@ -1987,6 +1988,21 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
           })
       ),
       ui::button({
+          .out = &inst.third,
+          .glyph = "bell-off",
+          .glyphSize = Tokens::componentIslandIcon,
+          .radius = kButton * 0.5F,
+          .width = kButton,
+          .height = kButton,
+          .visible = false,
+          .onClick =
+              [this] {
+                if (m_activity.has_value() && m_activity->thirdAction) {
+                  m_activity->thirdAction();
+                }
+              },
+      }),
+      ui::button({
           .out = &inst.secondary,
           .glyph = "bell-off",
           .glyphSize = Tokens::componentIslandIcon,
@@ -2017,6 +2033,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   );
   inst.title->setLineHeight(Tokens::typeHeadline.line);
   inst.subtitle->setLineHeight(Tokens::typeFootnote.line);
+  inst.third->setCustomPalette(livePalette());
   inst.secondary->setCustomPalette(livePalette());
   inst.action->setCustomPalette(livePalette());
   inst.faceNode[static_cast<std::size_t>(Face::Live)] = content.get();
@@ -2676,17 +2693,26 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.progress->setProgress(std::clamp(*a.progress, 0.0F, 1.0F));
   }
   inst.action->setVisible(!a.actionGlyph.empty());
-  inst.action->setCustomPalette(a.actionDestructive ? destructivePalette(inst.action) : livePalette());
+  inst.action->setCustomPalette(
+      a.actionDestructive  ? destructivePalette(inst.action)
+          : a.actionGood ? filledPalette(inst.action, ColorRole::Success)
+                         : livePalette()
+  );
   if (!a.actionGlyph.empty()) {
     inst.action->setGlyph(a.actionGlyph);
   }
   inst.secondary->setVisible(!a.secondaryGlyph.empty());
+  inst.secondary->setCustomPalette(a.secondaryDestructive ? destructivePalette(inst.secondary) : livePalette());
   if (!a.secondaryGlyph.empty()) {
     inst.secondary->setGlyph(a.secondaryGlyph);
   }
+  inst.third->setVisible(!a.thirdGlyph.empty());
+  if (!a.thirdGlyph.empty()) {
+    inst.third->setGlyph(a.thirdGlyph);
+  }
   // The text takes what the icon, the bar, the buttons and their gaps leave.
   const bool showBar = inst.progress->visible();
-  const int buttons = (a.actionGlyph.empty() ? 0 : 1) + (a.secondaryGlyph.empty() ? 0 : 1);
+  const int buttons = (a.actionGlyph.empty() ? 0 : 1) + (a.secondaryGlyph.empty() ? 0 : 1) + (a.thirdGlyph.empty() ? 0 : 1);
   const float liveFixed = 2.0F * kPadding + kIcon + static_cast<float>(1 + buttons) * Tokens::componentIslandGroupGap
       + static_cast<float>(buttons) * kButton;
   inst.title->setMaxWidth(std::max(0.0F, inst.liveWidth - liveFixed));
@@ -4078,14 +4104,16 @@ std::string LiveActivityIsland::describeActivity() const {
     return out;
   };
   return field(m_activity->title) + "|" + field(m_activity->subtitle) + "|" + field(m_activity->secondaryGlyph) + "|"
-      + field(m_activity->actionGlyph);
+      + field(m_activity->actionGlyph) + (m_activity->thirdGlyph.empty() ? "" : "|" + field(m_activity->thirdGlyph));
 }
 
-bool LiveActivityIsland::pressActivityButton(bool secondary) {
+bool LiveActivityIsland::pressActivityButton(std::string_view button) {
   if (!m_activity.has_value()) {
     return false;
   }
-  const auto& action = secondary ? m_activity->secondaryAction : m_activity->action;
+  const auto& action = button == "third" ? m_activity->thirdAction
+      : button == "secondary"            ? m_activity->secondaryAction
+                                         : m_activity->action;
   if (!action) {
     return false;
   }

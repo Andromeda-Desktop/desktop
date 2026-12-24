@@ -742,7 +742,7 @@ namespace noctalia::cli {
     };
     inline constexpr Command liveActivityAction{
         "live-activity-action",
-        "Press a button of the center island live activity: secondary (mute) or primary (decline, stop)",
+        "Press a button of the center island live activity, from its end: primary, secondary or third",
         {},
         {},
         {},
