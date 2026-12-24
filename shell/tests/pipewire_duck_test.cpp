@@ -133,5 +133,14 @@ int main() {
   TEST_CHECK(pumpUntil(service.get(), [&] { return near(gain(musicId, "softVolumes"), 0.125F * kLowered); }));
   service.reset();
   TEST_CHECK(pumpUntil(nullptr, [&] { return near(gain(musicId, "softVolumes"), 0.125F); }));
+
+  // A shell that died while reading left the stream lowered; the next one gives it back as it sees it.
+  const std::string lowered = std::to_string(0.125F * kLowered);
+  output("pw-cli set-param " + std::to_string(musicId) + " Props '{ \"softVolumes\": [ " + lowered + ", " + lowered
+         + " ] }'");
+  TEST_CHECK(pumpUntil(nullptr, [&] { return near(gain(musicId, "softVolumes"), 0.125F * kLowered); }));
+  PipeWireService next;
+  TEST_CHECK(pumpUntil(&next, [&] { return near(gain(musicId, "softVolumes"), 0.125F); }));
+  TEST_CHECK(near(gain(musicId, "channelVolumes"), 0.125F));
   return 0;
 }

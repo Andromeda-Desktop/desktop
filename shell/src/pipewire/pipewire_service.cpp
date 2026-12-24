@@ -508,6 +508,19 @@ namespace {
     }
   }
 
+  // The soft volume stands at the duck gain under every channel's volume.
+  bool softVolumeLowered(const spa_pod* param, const std::vector<float>& gains) {
+    const spa_pod_prop* prop = spa_pod_find_prop(param, nullptr, SPA_PROP_softVolumes);
+    if (prop == nullptr) {
+      return false;
+    }
+    std::array<float, SPA_AUDIO_MAX_CHANNELS> soft{};
+    const std::uint32_t count = spa_pod_copy_array(&prop->value, SPA_TYPE_Float, soft.data(), soft.size());
+    return std::ranges::equal(std::span(soft).first(count), gains, [](float lowered, float gain) {
+      return std::abs(lowered - gain * kDuckGain) <= gain * kDuckGain * 0.01F;
+    });
+  }
+
   void mergeParsedVolumesIntoNode(PipeWireService::NodeData& nd, const ParsedPropsVolumes& p) {
     if (p.hasChannel) {
       nd.volume = p.channelVol;
@@ -1639,12 +1652,14 @@ void PipeWireService::onNodeParam(
   if (const spa_pod_prop* gains = spa_pod_find_prop(param, nullptr, SPA_PROP_channelVolumes); gains != nullptr) {
     std::array<float, SPA_AUDIO_MAX_CHANNELS> values{};
     const std::uint32_t count = spa_pod_copy_array(&gains->value, SPA_TYPE_Float, values.data(), values.size());
+    const bool first = nd.channelGains.empty();
     nd.channelGains.assign(values.begin(), values.begin() + count);
     // A volume or mute write that is not ours lifts the soft volume, so it is lowered again.
     if (nd.duckEchoes > 0) {
       --nd.duckEchoes;
     } else {
-      nd.ducked = false;
+      // A stream first seen lowered was left so by a shell that died while reading: syncDuck lifts it.
+      nd.ducked = first && isProgramStreamClass(nd.mediaClass) && softVolumeLowered(param, nd.channelGains);
     }
   }
 
