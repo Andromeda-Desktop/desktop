@@ -57,6 +57,9 @@ with_noctalia '
   settle_shell
   stable_grim -g "$start_cell" "$OUT/start-idle.png"
   stable_grim -g "$row" "$OUT/idle.png"
+  # Where a banner lies: beside the bar, at its end.
+  above="700,$((area - 150)) 580x140"
+  stable_grim -g "$above" "$OUT/above-idle.png"
 
   job Photos "81 left" > "$OUT/a.txt"
   expect "Photos|81 left|player-play,-" "the first job"
@@ -66,7 +69,7 @@ with_noctalia '
   expect "Photos|81 left|player-play,Music|12 left|player-play,+1" "the third job"
   # The banners go first; the bar keeps the three.
   "'"$POINTER"'" 1280 720 move 900 200 > /dev/null
-  banners_gone() { [[ $("$NOCTALIA" msg live-activity) == none ]]; }
+  banners_gone() { stable_grim -g "$above" "$OUT/above.png"; cmp -s "$OUT/above-idle.png" "$OUT/above.png"; }
   poll_for 25 banners_gone || fail "the banners stayed"
   settle_shell
   stable_grim -g "$row" "$OUT/three.png"
