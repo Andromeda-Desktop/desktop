@@ -92,7 +92,7 @@ with_noctalia '
   capture=$!
   expect "Paused job||player-play,Paused job||player-play" "while the screen is shared"
   kill "$capture"
-  expect "Videos|3 left|player-play,Music|12 left|player-play" "after the share ended"
+  expect "Music|12 left|player-play,Videos|3 left|player-play" "after the share ended"
 
   # Light mode, for the picture.
   "$NOCTALIA" msg theme-mode-set light > /dev/null
