@@ -103,8 +103,7 @@ namespace andromeda {
     if (shell == nullptr) {
       return;
     }
-    const bool on = m_settings.enabled && !m_server.sessionLocked();
-    shell->setZoomFollow(on && m_settings.followCaret, on && m_settings.followFocus);
+    shell->setZoomFollow(m_settings.enabled && m_settings.followCaret, m_settings.enabled && m_settings.followFocus);
   }
 
   void Magnifier::activate(Output& output) {

@@ -301,9 +301,6 @@ namespace andromeda {
         promptLayerShellAccess();
       }
     }
-    if (locked(from) != locked(next)) {
-      m_magnifier->publishFollow();
-    }
     if (m_screenActivity != nullptr) {
       m_screenActivity->setActivity(next);
     }

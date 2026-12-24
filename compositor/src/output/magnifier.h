@@ -50,7 +50,8 @@ namespace andromeda {
     void contentAt(double& lx, double& ly) const;
 
     [[nodiscard]] bool followsCaret() const { return m_settings.enabled && m_settings.followCaret; }
-    // Tells the shell what its accessibility listener is to report: nothing while off or locked.
+    // Tells the shell what its accessibility listener is to report: nothing while off. Locked keeps it, and
+    // reported() ignores what arrives.
     void publishFollow();
 
   private:

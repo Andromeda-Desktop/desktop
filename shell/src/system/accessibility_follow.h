@@ -47,6 +47,9 @@ private:
   void connect(const std::string& address);
   void listen();
   void registerEvents();
+  // Finds out whether anyone else listens to the accessibility bus.
+  void queryListeners();
+  void onRegistryChanged(sdbus::Message message);
   void onStateChanged(sdbus::Message message);
   void onCaretMoved(sdbus::Message message);
   void onWindow(sdbus::Message message);
@@ -60,8 +63,10 @@ private:
   std::uint32_t m_sources = 0;
   // Replies of an earlier connection are dropped.
   std::uint64_t m_generation = 0;
-  // This listener turned org.a11y.Status IsEnabled on, so it turns it off again.
+  // This listener turned org.a11y.Status IsEnabled on, so it turns it off again unless m_shared.
   bool m_enabledHere = false;
+  // Another listener, such as a screen reader, is registered.
+  bool m_shared = false;
   std::unique_ptr<sdbus::IProxy> m_status;
   NameOwnerWatch m_busWatch;
   std::unique_ptr<sdbus::IConnection> m_connection;
@@ -73,5 +78,7 @@ private:
   std::unique_ptr<sdbus::IProxy> m_caretQuery;
   std::unique_ptr<sdbus::IProxy> m_stateQuery;
   Object m_focused;
+  // A focus heard from an app that is not active yet; its window may be activated right after.
+  Object m_early;
   std::string m_activeApp;
 };
