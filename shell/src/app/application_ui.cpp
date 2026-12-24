@@ -1334,6 +1334,7 @@ void Application::initNotificationAndOsd() {
   m_windowSwitcher.initialize(m_wayland, &m_renderContext, m_compositorPlatform, &m_configService);
   m_configService.addReloadCallback([this] { m_windowSwitcher.onConfigReload(); });
   m_powerOverlay.initialize(m_wayland, &m_renderContext, &m_configService, &m_ipcService, &m_compositorPlatform);
+  m_powerOverlay.setWaitingCallback([this] { syncLiveActivity(); });
   // The last session ended with "Reopen windows when you log back in": open its apps again, once.
   DeferredCall::callLaterIfAlive(m_alive, [this] {
     const std::vector<std::string> running = m_wayland.runningAppIds();

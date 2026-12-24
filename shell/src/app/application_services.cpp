@@ -100,6 +100,7 @@
 #include "shell/launcher/launcher_panel.h"
 #include "shell/panel/plugin_panel.h"
 #include "shell/polkit/polkit_panel.h"
+#include "shell/session/session_action_meta.h"
 #include "shell/session/session_ipc.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
 #include "shell/test/test_panel.h"
@@ -273,7 +274,7 @@ void Application::syncScheduledShutdown() {
   }
 }
 
-// One activity at a time, by priority: call, screen recording, desktop file job, file transfer.
+// One activity at a time, by priority: call, screen recording, a session end that waits, desktop file job, file transfer.
 void Application::syncLiveActivity() {
   if (m_linkService != nullptr) {
     if (const auto call = m_linkService->activeCall(); call.has_value() && !(call->ringing && m_linkService->callHeld())) {
@@ -310,6 +311,18 @@ void Application::syncLiveActivity() {
         .action = [this] { (void)m_screenRecorder->toggle(); },
         .since = m_screenRecorder->recordingSince(),
         .compact = LiveActivity::Compact::Recording,
+    });
+    return;
+  }
+  // A session end that waits while the user saves in an open app (DESIGN.md D3): a click brings its sheet back.
+  if (const auto& waiting = m_powerOverlay.waiting(); waiting.has_value()) {
+    m_liveActivity.setActivity(LiveActivity{
+        .glyph = session_action::defaultGlyph(waiting->action),
+        .title = i18n::trp("control-center.power-menu.end." + waiting->action + ".waiting",
+                           static_cast<long>(waiting->apps)),
+        .actionGlyph = "close",
+        .action = [this] { m_powerOverlay.hide(); },
+        .open = [this](wl_output* /*output*/) { m_powerOverlay.resumeEnd(); },
     });
     return;
   }

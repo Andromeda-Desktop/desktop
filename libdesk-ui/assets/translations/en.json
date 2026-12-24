@@ -1298,29 +1298,38 @@
       "show": "Show",
       "force-quit": "Force Quit",
       "still-open": "Still open",
+      "windows-open": "{count} windows open",
+      "blockers": "{count} app is still open",
+      "blockers-plural": "{count} apps are still open",
       "end": {
         "reboot": {
           "title": "Restart your PC?",
           "body": "It restarts by itself in {seconds} seconds.",
           "button": "Restart",
-          "blockers": "{count} apps are keeping your PC from restarting",
-          "blockers-body": "Save your work, or restart anyway. It goes on by itself once they close.",
+          "blockers-body": "Your PC restarts by itself once it closes.",
+          "blockers-body-plural": "Your PC restarts by itself once they close.",
+          "waiting": "Restart waiting for {count} app",
+          "waiting-plural": "Restart waiting for {count} apps",
           "anyway": "Restart Anyway"
         },
         "shutdown": {
           "title": "Shut down your PC?",
           "body": "It shuts down by itself in {seconds} seconds.",
           "button": "Shut Down",
-          "blockers": "{count} apps are keeping your PC from shutting down",
-          "blockers-body": "Save your work, or shut down anyway. It goes on by itself once they close.",
+          "blockers-body": "Your PC shuts down by itself once it closes.",
+          "blockers-body-plural": "Your PC shuts down by itself once they close.",
+          "waiting": "Shutdown waiting for {count} app",
+          "waiting-plural": "Shutdown waiting for {count} apps",
           "anyway": "Shut Down Anyway"
         },
         "logout": {
           "title": "Log out?",
           "body": "You are logged out in {seconds} seconds.",
           "button": "Log Out",
-          "blockers": "{count} apps are keeping you from logging out",
-          "blockers-body": "Save your work, or log out anyway. It goes on by itself once they close.",
+          "blockers-body": "You are logged out once it closes.",
+          "blockers-body-plural": "You are logged out once they close.",
+          "waiting": "Logout waiting for {count} app",
+          "waiting-plural": "Logout waiting for {count} apps",
           "anyway": "Log Out Anyway"
         }
       }
