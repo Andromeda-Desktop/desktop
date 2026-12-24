@@ -22,13 +22,17 @@
       <arg name="id" type="s" direction="in" />
       <arg name="app" type="a{sv}" direction="out" />
     </method>
-    <!-- Asks Flathub. permissions: what the app may touch without asking, the widest first: files:<place> with ":ro"
-         for reading only (files:host is everything), network, devices:all, sockets:x11, bus:session,
-         talk:<service>. Empty: it reaches nothing outside its sandbox by itself. -->
+    <!-- Asks Flathub what an install brings, with everything the app needs that is not here yet: bytes to download, bytes
+         on disk, and shared, the part of the download that other apps use too. permissions: what the app may touch
+         without asking, the widest first: files:<place> with ":ro" for reading only (files:host is everything), network,
+         devices:all (the camera is one), devices:input|usb|kvm|shm, sockets:pulseaudio (sound and the microphone),
+         sockets:x11|ssh-auth|gpg-agent|pcsc|cups, features:bluetooth, bus:session, bus:system, talk:<service> and
+         system:<service> on those buses. Empty: it reaches nothing outside its sandbox by itself. -->
     <method name="Offer">
       <arg name="id" type="s" direction="in" />
       <arg name="download" type="t" direction="out" />
       <arg name="installed" type="t" direction="out" />
+      <arg name="shared" type="t" direction="out" />
       <arg name="permissions" type="as" direction="out" />
     </method>
     <!-- (id, name, version, scope: user | system, source, bytes on disk) by name. -->
