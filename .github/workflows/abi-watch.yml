@@ -44,7 +44,7 @@ jobs:
             echo "::warning::$pkg: $(grep -m1 -i 'unable to satisfy\|error' err.log)"
             case $pkg in
               # A soname bump reaches libdesk and its apps alike: the joint release rebuilds them on one ABI.
-              andromeda-libdesk-git|andromeda-files-git|andromeda-player-git|andromeda-viewer-git|andromeda-calculator-git|andromeda-editor-git|andromeda-time-git|andromeda-terminal-git) units+=(libdesk) ;;
+              andromeda-libdesk-git|andromeda-files-git|andromeda-player-git|andromeda-viewer-git|andromeda-calculator-git|andromeda-editor-git|andromeda-time-git|andromeda-store-git|andromeda-terminal-git) units+=(libdesk) ;;
               andromeda-link*) ;; # built in the link repo
               *) units+=(core) ;;
             esac
