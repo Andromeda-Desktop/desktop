@@ -904,7 +904,9 @@ width = 480.0       # at most
 lines = 5
 padding_x = 16.0
 padding_y = 12.0
-offset = 16.0       # from the pointer
+offset_x = 24.0     # from the pointer's hotspot
+offset_y = 32.0
+pointer = 24.0      # the pointer size those are drawn for; a larger one adds the difference
 
 [component.hover_panel]  # hover to click: the choice of the next click, at the right screen edge
 width = 88.0

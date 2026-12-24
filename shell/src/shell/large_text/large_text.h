@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 
 class Box;
 class ConfigService;
@@ -31,6 +32,8 @@ public:
   void show(const ShellWaylandConnection::LargeTextRequest& request);
   // The keys were let go.
   void end();
+  // The setting input.cursor.size: a larger pointer pushes the card further out.
+  void setPointerSize(std::string_view value);
 
 private:
   void answer(const ShellWaylandConnection::LargeTextRequest& request, const PointedText& found);
@@ -43,6 +46,7 @@ private:
   RenderContext& m_context;
   AccessibilityText m_reader;
   bool m_enabled = false;
+  int m_pointerSize = 0;
   wl_output* m_output = nullptr;
   std::unique_ptr<Node> m_root;
   Box* m_card = nullptr;

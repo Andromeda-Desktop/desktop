@@ -8,6 +8,7 @@
 #include <format>
 #include <memory>
 #include <string>
+#include <utility>
 
 // Large text: where the card lands, what a long line shows, and what our own surfaces give at a point.
 namespace {
@@ -23,15 +24,29 @@ namespace {
 
   void placing() {
     const auto place = [](int x, int y, int outputWidth = 1920) {
-      return placeLargeText(x, y, 480, 124, outputWidth, 1080, 16, 8);
+      return placeLargeText(x, y, 480, 124, outputWidth, 1080, 24, 32, 8);
     };
-    TEST_CHECK((place(100, 100) == LargeTextSpot{116, 116}));
-    TEST_CHECK((place(1900, 100) == LargeTextSpot{1404, 116}));
-    TEST_CHECK((place(100, 1060) == LargeTextSpot{116, 920}));
-    TEST_CHECK((place(1900, 1060) == LargeTextSpot{1404, 920}));
+    TEST_CHECK((place(100, 100) == LargeTextSpot{124, 132}));
+    TEST_CHECK((place(1900, 100) == LargeTextSpot{1396, 132}));
+    TEST_CHECK((place(100, 1060) == LargeTextSpot{124, 904}));
+    TEST_CHECK((place(1900, 1060) == LargeTextSpot{1396, 904}));
     // No room beside the pointer: it stays on the output, below the pointer.
-    TEST_CHECK((place(300, 100, 600) == LargeTextSpot{112, 116}));
-    TEST_CHECK((place(500, 100, 600) == LargeTextSpot{8, 116}));
+    TEST_CHECK((place(300, 100, 600) == LargeTextSpot{112, 132}));
+    TEST_CHECK((place(500, 100, 600) == LargeTextSpot{8, 132}));
+  }
+
+  // Whatever its size and wherever its hotspot sits in the image, the pointer does not cover the card.
+  void largePointer() {
+    TEST_CHECK(largeTextGap(32.0F, 24, 24.0F) == 32);
+    TEST_CHECK(largeTextGap(32.0F, 16, 24.0F) == 32);
+    for (const int size : {24, 48, 96}) {
+      for (const auto [x, y] : {std::pair{200, 200}, std::pair{1900, 200}, std::pair{200, 1060}}) {
+        const LargeTextSpot card = placeLargeText(
+            x, y, 480, 124, 1920, 1080, largeTextGap(24.0F, size, 24.0F), largeTextGap(32.0F, size, 24.0F), 8
+        );
+        TEST_CHECK(card.x >= x + size || card.x + 480 <= x - size / 2 || card.y >= y + size || card.y + 124 <= y - size / 2);
+      }
+    }
   }
 
   void lines() {
@@ -100,6 +115,7 @@ namespace {
 
 int main() {
   placing();
+  largePointer();
   lines();
   ownScenes();
   return 0;

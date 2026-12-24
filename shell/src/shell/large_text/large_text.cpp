@@ -16,6 +16,7 @@
 #include "wayland/layer_surface.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <unistd.h>
 
@@ -35,6 +36,11 @@ void LargeText::setEnabled(sdbus::IConnection& sessionBus, bool enabled) {
   if (!enabled) {
     destroyCard();
   }
+}
+
+void LargeText::setPointerSize(std::string_view value) {
+  // An unreported setting keeps the size already known.
+  std::from_chars(value.data(), value.data() + value.size(), m_pointerSize);
 }
 
 void LargeText::show(const ShellWaylandConnection::LargeTextRequest& request) {
@@ -100,7 +106,9 @@ bool LargeText::showCard(const ShellWaylandConnection::LargeTextRequest& request
     return false;
   }
   const float s = std::max(0.1F, m_config.config().accessibility.uiScale);
-  const int gap = static_cast<int>(std::lround(Tokens::componentLargeTextOffset * s));
+  const auto gap = [this, s](float offset) {
+    return largeTextGap(offset * s, m_pointerSize, Tokens::componentLargeTextPointer);
+  };
   const int edge = static_cast<int>(std::lround(Tokens::spaceChromeGap * s));
   const int outputWidth = output->effectiveLogicalWidth();
   const int outputHeight = output->effectiveLogicalHeight();
@@ -137,8 +145,10 @@ bool LargeText::showCard(const ShellWaylandConnection::LargeTextRequest& request
   }
   const int width = static_cast<int>(std::ceil(m_label->width() + 2.0F * m_padX));
   const int height = static_cast<int>(std::ceil(m_label->height() + 2.0F * m_padY));
-  const LargeTextSpot spot =
-      placeLargeText(request.outputX, request.outputY, width, height, outputWidth, outputHeight, gap, edge);
+  const LargeTextSpot spot = placeLargeText(
+      request.outputX, request.outputY, width, height, outputWidth, outputHeight,
+      gap(Tokens::componentLargeTextOffsetX), gap(Tokens::componentLargeTextOffsetY), edge
+  );
   const auto surfaceWidth = static_cast<std::uint32_t>(width);
   const auto surfaceHeight = static_cast<std::uint32_t>(height);
   if (m_surface != nullptr && m_output == output->output) {
