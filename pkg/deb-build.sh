@@ -120,10 +120,7 @@ case ${1:-} in
       rm -rf "$pkgdir/usr/share/licenses"
     done
     [[ -z ${ANDROMEDA_APP:-} ]] || exit 0
-    # Debian PAM stacks: common-* replace Arch's system-login, system-local-login and system-auth.
-    sed -Ei 's/^(account|password|session)\s+include\s+system-login$/@include common-\1/' "$root"/debian/*/etc/pam.d/*
-    sed -Ei 's/^(auth|account|password|session)\s+include\s+system-(local-login|auth)$/@include common-\1/' \
-      "$root"/debian/*/etc/pam.d/*
+    "$root/tools/deb-pam.sh" "$root/debian"
     # The pacman hook's apt equal is the dpkg trigger in debian/andromeda-system.triggers.
     [[ ! -d $root/debian/andromeda-system/usr/share/libalpm ]] || rm -r "$root/debian/andromeda-system/usr/share/libalpm"
     ;;
