@@ -4256,7 +4256,10 @@ static bool blur_data_equal(const struct blur_data* a, const struct blur_data* b
       && a->brightness == b->brightness && a->contrast == b->contrast && a->saturation == b->saturation;
 }
 
-// The optimized backdrop blurred at the node's strength (below 1) over the node box (or the whole output), reused
+// Buffer px kept ready around a node that outgrows or leaves the stored part of its strength.
+#define STRENGTH_BLUR_MARGIN 128
+
+// The optimized backdrop blurred at the node's strength (below 1) over the node box (or a margin more), reused
 // while the backdrop and strength stay the same; NULL when it cannot be rendered, or when it is not stored and render is
 // false.
 static struct fx_framebuffer* strength_blur(
@@ -4271,7 +4274,7 @@ static struct fx_framebuffer* strength_blur(
   }
   // The slot of this strength (kept while its boxes are pruned away), else the least recently used one, which then
   // switches to this strength. A fade passes a new strength every frame, so a new strength takes a slot that was never
-  // held first: else the fade evicts the settled strength's whole-output blur and every open renders it again.
+  // held first: else the fade evicts the settled strength's stored blur and every open renders it again.
   const size_t slots = sizeof(fbos->strength_blurs) / sizeof(fbos->strength_blurs[0]);
   struct fx_strength_blur* slot = NULL;
   for (size_t i = 0; i < slots && slot == NULL; i++) {
@@ -4337,17 +4340,20 @@ static struct fx_framebuffer* strength_blur(
     pixman_region32_clear(&slot->valid);
     return NULL;
   }
-  // A miss at a held strength that already holds a part means several or moving nodes use it: blur everything the slot
-  // lacks, so every node at this strength hits until the backdrop changes, instead of re-blurring each frame; after a
-  // partial rebuild that is only the rebuild's reach, not the whole output (~10 ms of GPU on an HD 520). A strength new
-  // in this frame may be animating and never come back, and a backdrop rebuilt in this or the last frame may change
-  // again: those render only their box.
+  // A miss at a held strength that already holds a part means several or moving nodes use it: blur a margin around the
+  // box too, so a growing or moving node misses once per margin instead of every frame. The whole output at once would
+  // cost 6 ms of GPU on an HD 520 in the middle of an opening. A strength new in this frame may be animating and never
+  // come back, and a backdrop rebuilt in this or the last frame may change again: those render only their box.
   const bool backdrop_still = fbos->optimized_blur_rebuilt_frame + 1 < fbos->frame;
+  if (slot->held && pixman_region32_not_empty(&slot->valid) && backdrop_still) {
+    box.x -= STRENGTH_BLUR_MARGIN;
+    box.y -= STRENGTH_BLUR_MARGIN;
+    box.width += 2 * STRENGTH_BLUR_MARGIN;
+    box.height += 2 * STRENGTH_BLUR_MARGIN;
+    wlr_box_intersection(&box, &box, &output);
+  }
   pixman_region32_t region;
   pixman_region32_init_rect(&region, box.x, box.y, box.width, box.height);
-  if (slot->held && pixman_region32_not_empty(&slot->valid) && backdrop_still) {
-    pixman_region32_union_rect(&region, &region, output.x, output.y, output.width, output.height);
-  }
   pixman_region32_subtract(&region, &region, &slot->valid);
   struct fx_render_blur_pass_options blur_options = *fx_options;
   blur_options.current_buffer = fbos->optimized_no_blur_buffer;

@@ -31,6 +31,14 @@ std::string lockFontFamily(std::string_view file, std::string_view family) {
 
 std::string clockFontFamily(const ClockStyle& clock) { return lockFontFamily(clock.file, clock.family); }
 
+void fillAuthLogo(AuthColumn::State& state, const AuthLogoOptions& options) {
+  state.logo = options.enabled;
+  state.logoPlay = options.play;
+  state.logoPeeks = options.peeks;
+  state.logoMotion = options.motion;
+  state.logoWaiting = options.waiting;
+}
+
 void fillAuthGreeting(AuthColumn::State& state, const AuthGreetingOptions& options) {
   state.greetingText = options.enabled ? greetingTextClean(options.text) : std::string{};
   if (state.greetingText.empty()) {
@@ -40,6 +48,16 @@ void fillAuthGreeting(AuthColumn::State& state, const AuthGreetingOptions& optio
   state.greetingFamily = lockFontFamily(font.file, font.family);
   state.greetingWeight = font.weight;
   state.greetingSize = font.size;
+  state.greetingDevanagari = {};
+  if (greetingHasDevanagari(state.greetingText)) {
+    const GreetingDevanagari& face = font.devanagari;
+    state.greetingDevanagari = {
+        .family = lockFontFamily(face.file, face.family),
+        .language = std::string(face.language),
+        .weight = face.weight,
+        .scale = face.size / font.size
+    };
+  }
   state.greetingAnimation = greetingAnimationFromName(options.animation);
   state.greetingFade = options.after == "fade";
   state.greetingMotion = options.motion;

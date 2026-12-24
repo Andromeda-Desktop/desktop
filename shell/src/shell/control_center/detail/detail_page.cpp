@@ -551,7 +551,6 @@ namespace control_center {
       toggle->setEnabled(row.toggleEnabled);
       trailingWidth += Tokens::sizeRow + Tokens::componentListRowInset;
     }
-    // Reserve for the scrollbar gutter too.
     reserve += trailingWidth + Tokens::spaceP12;
     m_ellipsized.push_back({.label = title, .reserve = reserve * s});
     if (second != nullptr) {

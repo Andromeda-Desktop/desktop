@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# dsk_surface_v1.set_glass_mask_front (v33): what stands in front of a glass mask hides the glass by its alpha, on the
+# dsk_surface_v1.set_glass_mask_front (v34): what stands in front of a glass mask hides the glass by its alpha, on the
 # pixels it covers and no others; a null buffer, and removing the mask, take it away.
 set -euo pipefail
 source "$ANDROMEDA_HARNESS_LIB"
@@ -17,7 +17,7 @@ CONFIG
 "$ANDROMEDA" msg config-reload > /dev/null
 
 mkfifo "$ANDROMEDA_RUNTIME_DIR/layer.fifo"
-env LAYER_CONTROL=1 LAYER_DSK_VERSION=33 "$ANDROMEDA_LAYER_CLIENT" HEADLESS-1 200 \
+env LAYER_CONTROL=1 LAYER_DSK_VERSION=34 "$ANDROMEDA_LAYER_CLIENT" HEADLESS-1 200 \
   < "$ANDROMEDA_RUNTIME_DIR/layer.fifo" > "$LAYER_LOG" 2>&1 &
 exec {layer_fd}> "$ANDROMEDA_RUNTIME_DIR/layer.fifo"
 await_lines "$LAYER_LOG" ready 1

@@ -30,7 +30,21 @@ int main() {
   auto* hiddenLabel = hidden->addChild(std::make_unique<Node>());
   hiddenLabel->setAccessible({.role = AccessibleRole::Label, .name = "Hint"});
 
-  const std::vector<AccessibleEntry> tree = buildAccessibleTree(root);
+  // The lock screen's password field: laid out and focused, but drawn by the column on top.
+  auto* transparent = root.addChild(std::make_unique<Node>());
+  transparent->setOpacity(0.0F);
+  auto* field = transparent->addChild(std::make_unique<Node>());
+  field->setAccessible({.role = AccessibleRole::TextField, .name = "Password"});
+
+  std::vector<AccessibleEntry> tree = buildAccessibleTree(root);
+  TEST_CHECK(tree.size() == 6 && tree[5].node == field && !tree[5].showing);
+  field->accessibleState().drawnElsewhere = true;
+  TEST_CHECK(buildAccessibleTree(root)[5].showing);
+  field->setVisible(false);
+  TEST_CHECK(!buildAccessibleTree(root)[5].showing);
+  root.removeChild(transparent);
+
+  tree = buildAccessibleTree(root);
   TEST_CHECK(tree.size() == 5);
   TEST_CHECK(tree[0].node == &root);
   TEST_CHECK(tree[1].node == list && tree[1].parent == 0);

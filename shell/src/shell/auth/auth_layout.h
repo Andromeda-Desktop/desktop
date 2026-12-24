@@ -48,6 +48,8 @@ struct AuthPlacementInput {
   bool pointerMoved = false;
   // Greeting line (lockscreen.greeting) under the clock; it yields last, after the chips, row and card.
   bool greeting = false;
+  // The Andromeda logo (lockscreen.logo) above the clock block; it takes only room that is free.
+  bool logo = false;
   // Lock from phone: the reason card sits 32 above the avatar and takes room from the content above.
   bool reasonCard = false;
   // A ringing phone call: its card (block height at scale 1, gap included) replaces the reason card above the account.
@@ -56,6 +58,8 @@ struct AuthPlacementInput {
 
 struct AuthPlacement {
   AuthLayout layout = AuthLayout::Centered;
+  // The output's height (AuthPlacementInput::sh).
+  float outputH = 0.0F;
   // False when even the bare clock would run into the account column (Centered at a large ui_scale).
   bool clock = true;
   // Clock block. Centered and Minimal centre the text on clockX; Glance and Split start it at clockX.
@@ -72,6 +76,9 @@ struct AuthPlacement {
   // Greeting box: 24 under the clock (Minimal: under the date), centred on clockX or starting there like the clock.
   // Empty = none.
   AuthRect greeting;
+  // The logo's A, 24 above the date (Minimal: above the clock), centred on clockX or starting there like the clock.
+  // Empty = none.
+  AuthRect logo;
   // Centered: widget row, media (bottom slot) card, then the chips row. Glance: card column. Split: widget row (cards).
   // Empty = no slot.
   AuthRect widgets;

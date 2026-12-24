@@ -478,7 +478,6 @@ namespace {
       auto scroll = ui::scrollView({.out = &m_scroll,
                                     .state = &m_scrollState,
                                     .contentScale = scale,
-                                    .scrollbarAutoHide = true,
                                     .flexGrow = 1.0F,
                                     .onScrollChanged = [this](float) { updateShown(); }});
       Flex* rows = scroll->content();

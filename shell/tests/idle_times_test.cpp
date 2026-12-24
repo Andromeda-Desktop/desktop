@@ -52,6 +52,12 @@ int main() {
 
   expect(read(defaults, Kind::ScreenOff, Source::Battery) == 180.0, "default screen off on battery");
   expect(read(defaults, Kind::ScreenOff, Source::Ac) == 600.0, "default screen off plugged in");
+  expect(
+      std::ranges::all_of(
+          defaults, [](const auto& item) { return item.action != "screen_off" || item.lockedTimeoutSeconds == 30.0; }
+      ),
+      "a locked session turns the screen off after 30 s"
+  );
   expect(read(defaults, Kind::Sleep, Source::Battery) == 900.0, "default sleep on battery");
   expect(read(defaults, Kind::Sleep, Source::Ac) == 0.0, "default sleep plugged in is never");
   expect(read(defaults, Kind::Lock, Source::Ac) == 0.0, "the disabled default lock reads never");

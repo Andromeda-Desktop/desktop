@@ -147,7 +147,7 @@ enum class SessionActionButtonVariant : std::uint8_t {
 };
 
 struct SessionPanelActionConfig {
-  // "lock" | "logout" | "suspend" | "lock_and_suspend" | "reboot" | "reboot_uefi" | "shutdown" | "hibernate" |
+  // "lock" | "lock_down" | "logout" | "suspend" | "lock_and_suspend" | "reboot" | "reboot_uefi" | "shutdown" | "hibernate" |
   // "suspend_then_hibernate" | "command"
   std::string action;
   bool enabled = true;
@@ -229,7 +229,8 @@ struct NotificationFilterConfig {
   bool operator==(const NotificationFilterConfig&) const = default;
 };
 
-// [notification.focus_trigger.<name>] (docs/focus.md §1): what turns a Focus on without the user.
+// [notification.focus_trigger.<name>] (docs/focus.md §1): what turns a Focus on without the user. Without `focus` a
+// table named after a Focus turns on that one.
 struct FocusTriggerConfig {
   std::string name;
   std::string focus;
@@ -242,14 +243,18 @@ struct FocusTriggerConfig {
   bool operator==(const FocusTriggerConfig&) const = default;
 };
 
-// [notification.focus.<id>] (docs/focus.md §1 Focus filters): how a Focus changes the desktop while it is on. The
-// changes sit on top of the user's settings and never rewrite them.
+// [notification.focus.<id>] (docs/focus.md §1 Focus filters): who and what may break through a Focus, and how it
+// changes the desktop while it is on. The changes sit on top of the user's settings and never rewrite them.
 struct FocusFilterConfig {
   std::string name;              // the Focus id
   std::string wallpaper;         // image path; empty: the user's wallpaper
   std::string scheme;            // "light" | "dark"; empty: the user's scheme
   std::vector<std::string> bars; // names of the bars that show; empty: the user's bars
   bool hideBadges = false;       // no dock unread badge for apps the Focus holds
+  std::vector<std::string> apps; // desktop ids that break through
+  std::string calls;             // phone calls: "everyone" | "contacts" | "nobody"; empty: everyone
+  bool repeatedCalls = true;     // the same caller twice in 3 minutes breaks through
+  bool timeSensitive = true;     // critical notifications and alarms break through
 
   bool operator==(const FocusFilterConfig&) const = default;
 };
@@ -485,6 +490,8 @@ struct LockscreenConfig {
   // Lock on PrepareForSleep (lid close / systemctl suspend) via logind sleep-delay inhibit.
   // Distinct from idle/session lock_and_suspend actions.
   bool lockBeforeSuspend = true;
+  // Lock a few seconds after every screen went off (idle, a key, IPC): waking the screen needs the password.
+  bool lockAfterScreenOff = true;
   // Do Not Disturb while locked; a Do Not Disturb the user started before locking stays on after unlock.
   bool dnd = false;
   // Opt-in convenience window: allow passwordless unlock for this many seconds
@@ -505,6 +512,9 @@ struct LockscreenConfig {
   std::string notificationContent = "hidden";
   // Shown under the account, for example a phone number to call if found.
   std::string ownerMessage;
+  // The Andromeda logo above the clock (shell/auth/logo_mark.h). It comes to life on the login screen and after waking
+  // from sleep, and is still on every other lock.
+  bool logo = true;
   // Greeting line under the clock (shell/auth/greeting_style.h): the user's text, at most 24 characters, played once
   // with an animation at the moments switched on below.
   bool greeting = false;
@@ -560,6 +570,10 @@ struct LockscreenConfig {
 
 [[nodiscard]] inline bool shouldLockBeforeSuspend(const LockscreenConfig& lockscreen) noexcept {
   return lockscreen.enabled && lockscreen.lockBeforeSuspend;
+}
+
+[[nodiscard]] inline bool shouldLockAfterScreenOff(const LockscreenConfig& lockscreen) noexcept {
+  return lockscreen.enabled && lockscreen.lockAfterScreenOff;
 }
 
 template <typename T> struct EnumOption {
@@ -746,7 +760,6 @@ struct LockscreenWidgetsConfig {
 
 struct OsdConfig {
   bool enabled = true; // master gate for all OSD popups
-  std::string position = "top_center";
 
   bool operator==(const OsdConfig&) const = default;
 };
@@ -1020,6 +1033,13 @@ struct ShellConfig {
     bool sortByUsage = true;
     // Desktop entry IDs shown in manual order in the Pinned view.
     std::vector<std::string> pinned;
+    // The other results shown before the ones used last: "provider:id" in the user's order.
+    std::vector<std::string> favorites;
+    // Short names for web addresses: name -> URL, with {query} where a typed value goes; an empty URL turns off a
+    // built-in one.
+    std::unordered_map<std::string, std::string> quicklinks;
+    // What the user calls a result: nickname -> "provider:id"; an empty target is none.
+    std::unordered_map<std::string, std::string> nicknames;
     EmojiSkinTone emojiSkinTone = EmojiSkinTone::None;
 
     struct DmenuConfig {
@@ -1499,8 +1519,8 @@ struct PluginsConfig {
   bool operator==(const PluginsConfig&) const = default;
 };
 
-// Default sources seeded when [plugins] declares no [[plugins.source]]: the
-// official + community plugin repos.
+// Default sources seeded when [plugins] declares no [[plugins.source]]. Empty: a source runs code on the user's
+// machine, so only one that Andromeda controls may ship here.
 [[nodiscard]] std::vector<PluginSourceConfig> defaultPluginSources();
 [[nodiscard]] bool isDefaultPluginSourceName(std::string_view name);
 // Whether the background auto-update mode covers `source` (kind, enabled state, and

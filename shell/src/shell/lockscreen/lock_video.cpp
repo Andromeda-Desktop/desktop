@@ -11,6 +11,10 @@ namespace {
 
   constexpr Logger kLog("lock-video");
 
+  constexpr auto kLoopMessages = static_cast<GstMessageType>(
+      GST_MESSAGE_EOS | GST_MESSAGE_ERROR | GST_MESSAGE_ASYNC_DONE | GST_MESSAGE_SEGMENT_DONE
+  );
+
   GstFlowReturn onNewSample(GstAppSink* /*sink*/, gpointer data) {
     static_cast<const sys::WakeFd*>(data)->signal();
     return GST_FLOW_OK;
@@ -23,8 +27,7 @@ namespace {
   }
 
   GstBusSyncReply onBusMessage(GstBus* /*bus*/, GstMessage* message, gpointer data) {
-    const GstMessageType type = GST_MESSAGE_TYPE(message);
-    if (type == GST_MESSAGE_EOS || type == GST_MESSAGE_ERROR) {
+    if ((GST_MESSAGE_TYPE(message) & kLoopMessages) != 0) {
       static_cast<const sys::WakeFd*>(data)->signal();
     }
     return GST_BUS_PASS;
@@ -124,6 +127,8 @@ void LockVideo::start() {
   }
   gstreamer().gst_bin_add_many(GST_BIN_CAST(pipeline), source, decoder, convert, filter, sink, nullptr);
   m_pipeline = pipeline;
+  m_segments = false;
+  m_convert = convert;
   m_sink = sink;
   g_object_set(source, "location", m_path.c_str(), nullptr);
   g_signal_connect(decoder, "pad-added", G_CALLBACK(linkDecoded), convert);
@@ -179,6 +184,7 @@ void LockVideo::stop() noexcept {
     gstreamer().gst_object_unref(m_pipeline);
   }
   m_pipeline = nullptr;
+  m_convert = nullptr;
   m_sink = nullptr;
 }
 
@@ -187,6 +193,23 @@ void LockVideo::releaseSample() noexcept {
     gstreamer().gst_sample_unref(m_sample);
     m_sample = nullptr;
   }
+}
+
+bool LockVideo::decodesOnGpu() const {
+  if (!m_dmabuf || !m_hadFrame || m_convert == nullptr) {
+    return false;
+  }
+  GstPad* pad = gstreamer().gst_element_get_static_pad(m_convert, "sink");
+  GstCaps* caps = gstreamer().gst_pad_get_current_caps(pad);
+  gstreamer().gst_object_unref(pad);
+  if (caps == nullptr) {
+    return false;
+  }
+  const GstCapsFeatures* features = gstreamer().gst_caps_get_features(caps, 0);
+  const bool gpu = gstreamer().gst_caps_features_contains(features, "memory:VAMemory")
+      || gstreamer().gst_caps_features_contains(features, GST_CAPS_FEATURE_MEMORY_DMABUF);
+  gstreamer().gst_caps_unref(caps);
+  return gpu;
 }
 
 bool LockVideo::fallBack() {
@@ -205,6 +228,12 @@ bool LockVideo::fallBack() {
   return true;
 }
 
+bool LockVideo::seekToStart(int flush) {
+  return gstreamer().gst_element_seek_simple(
+      m_pipeline, GST_FORMAT_TIME, static_cast<GstSeekFlags>(flush | GST_SEEK_FLAG_SEGMENT | GST_SEEK_FLAG_KEY_UNIT), 0
+  ) != FALSE;
+}
+
 bool LockVideo::dispatch() {
   m_wake.drain();
   if (m_pipeline == nullptr) {
@@ -212,18 +241,33 @@ bool LockVideo::dispatch() {
   }
   GstBus* bus = gstreamer().gst_element_get_bus(m_pipeline);
   bool ok = true;
-  while (GstMessage* message =
-             gstreamer().gst_bus_pop_filtered(bus, static_cast<GstMessageType>(GST_MESSAGE_EOS | GST_MESSAGE_ERROR))) {
-    if (GST_MESSAGE_TYPE(message) == GST_MESSAGE_EOS) {
-      (void)gstreamer().gst_element_seek_simple(
-          m_pipeline, GST_FORMAT_TIME, static_cast<GstSeekFlags>(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT), 0
-      );
-    } else {
+  while (GstMessage* message = gstreamer().gst_bus_pop_filtered(bus, kLoopMessages)) {
+    switch (GST_MESSAGE_TYPE(message)) {
+    case GST_MESSAGE_ASYNC_DONE:
+      // The first seek to the start, once the pipeline can seek: from here on the demuxer reports the end of the file
+      // as SEGMENT_DONE, while the last frames are still queued.
+      if (!std::exchange(m_segments, true)) {
+        (void)seekToStart(GST_SEEK_FLAG_FLUSH);
+      }
+      break;
+    case GST_MESSAGE_SEGMENT_DONE:
+      // Without a flush the next round queues up behind those last frames, so the loop has no gap.
+      if (!seekToStart(GST_SEEK_FLAG_NONE)) {
+        (void)seekToStart(GST_SEEK_FLAG_FLUSH);
+      }
+      break;
+    case GST_MESSAGE_EOS:
+      // A demuxer without segment seeks still ends the stream.
+      (void)seekToStart(GST_SEEK_FLAG_FLUSH);
+      break;
+    default: {
       GError* error = nullptr;
       gstreamer().gst_message_parse_error(message, &error, nullptr);
       kLog.warn("'{}': {}", m_path, error != nullptr ? error->message : "pipeline error");
       g_clear_error(&error);
       ok = false;
+      break;
+    }
     }
     gstreamer().gst_message_unref(message);
   }

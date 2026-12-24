@@ -12,6 +12,7 @@
 #include "core/shared_worker.h"
 #include "dbus/polkit/polkit_session_support.h"
 #include "design_tokens.h"
+#include "i18n/i18n_service.h"
 #include "ipc/ipc_service.h"
 #include "render/core/color.h"
 #include "render/core/image_encoder.h"
@@ -291,6 +292,7 @@ namespace {
     LockscreenConfig lockscreen;
     Palette palette;
     bool pureBlack = false;
+    std::string language; // the loaded catalog; shell.lang is empty when the language follows the session
     std::uint32_t clockInkFrom = 0;
     std::uint32_t clockInkTo = 0;
     bool hasPlatform = false;
@@ -701,8 +703,9 @@ namespace {
     toml::array actions;
     const auto& source = session.actions.empty() ? defaultSessionPanelActions() : session.actions;
     for (const SessionPanelActionConfig& row : source) {
-      // The greeter has its own firmware-setup button and no consumer for reboot_uefi rows.
-      if (!row.enabled || !session_action::isKnown(row.action) || row.action == "reboot_uefi") {
+      // The greeter has its own firmware-setup button and no session to lock down: it knows neither row.
+      if (!row.enabled || !session_action::isKnown(row.action) || row.action == "reboot_uefi"
+          || row.action == "lock_down") {
         continue;
       }
       if (row.action == "command" && (!row.command.has_value() || StringUtils::trim(*row.command).empty())) {
@@ -842,6 +845,7 @@ namespace {
     }
     lockscreen.insert_or_assign("blur_intensity", static_cast<double>(ls.blurIntensity));
     lockscreen.insert_or_assign("tint_intensity", static_cast<double>(ls.tintIntensity));
+    lockscreen.insert_or_assign("logo", ls.logo);
     // The greeter validates these too; the text goes as the lock screen draws it (one line, 24 characters).
     lockscreen.insert_or_assign("greeting", ls.greeting);
     // A text past the greeter's byte limit (many combining marks) goes empty, so the rest of the table still applies.
@@ -859,6 +863,7 @@ namespace {
     );
     lockscreen.insert_or_assign("greeting_after", oneOf(ls.greetingAfter, {"stay", "fade"}, "stay"));
     lockscreen.insert_or_assign("greeting_on_startup", ls.greetingOnStartup);
+    lockscreen.insert_or_assign("language", config.language);
     root.insert("lockscreen", std::move(lockscreen));
 
     if (mode == GreeterSyncMode::LegacyAuthenticated) {
@@ -1234,6 +1239,7 @@ namespace {
         .lockscreen = c.lockscreen,
         .palette = ::palette,
         .pureBlack = c.theme.pureBlackDark,
+        .language = std::string(i18n::Service::instance().language()),
         .clockInkFrom = g_clockInkFrom,
         .clockInkTo = g_clockInkTo,
         .hasPlatform = platform != nullptr,

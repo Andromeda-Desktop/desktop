@@ -2,7 +2,6 @@
 
 #include "shell/launcher/launcher_adapters.h"
 #include "shell/launcher/launcher_panel_detail.h"
-#include "shell/panel/glass_piece.h"
 
 
 bool LauncherPanel::pasteModeActive() const noexcept {
@@ -111,7 +110,12 @@ bool LauncherPanel::modeDropOn(std::size_t index) const {
 }
 
 void LauncherPanel::syncModeDrops() {
-  const float scale = contentScale();
+  // Only while the field is empty and nothing else uses the line's end.
+  const bool shown = m_query.empty() && !m_actions.open && m_view.quicklink().empty();
+  if (m_ui.modeRow != nullptr) {
+    m_ui.modeRow->setVisible(shown);
+    m_ui.modeRow->setParticipatesInLayout(shown);
+  }
   for (std::size_t i = 0; i < m_ui.modeDrops.size(); ++i) {
     auto& drop = m_ui.modeDrops[i];
     if (drop.node == nullptr) {
@@ -121,14 +125,10 @@ void LauncherPanel::syncModeDrops() {
     drop.node->setVisible(available);
     drop.node->setParticipatesInLayout(available);
     const bool on = modeDropOn(i);
-    if (on) {
-      drop.node->setFill(colorSpecFromRole(ColorRole::Accent));
-    } else {
-      styleGlassPiece(*drop.node, Tokens::componentLauncherModeDrop * 0.5F * scale, scale, panelCardOpacity());
-    }
-    drop.glyph->setColor(colorSpecFromRole(on ? ColorRole::OnAccent : ColorRole::Label1));
+    drop.node->setFill(on ? colorSpecFromRole(ColorRole::Fill2) : clearColorSpec());
+    drop.glyph->setColor(colorSpecFromRole(on ? ColorRole::AccentText : ColorRole::Label2));
   }
-  if (m_ui.input != nullptr && m_scopedPlaceholder.empty()) {
+  if (m_ui.input != nullptr && m_scopedPlaceholder.empty() && !m_actions.open) {
     constexpr std::array<std::string_view, 4> kModePlaceholders{
         "launcher.mode-placeholder.apps", "launcher.mode-placeholder.files", "launcher.mode-placeholder.clipboard",
         "launcher.mode-placeholder.emoji"
@@ -200,10 +200,7 @@ void LauncherPanel::setFilesScope(bool on) {
     }
   }
   syncKindTabs();
-  if (m_ui.filesToken != nullptr) {
-    m_ui.filesToken->setVisible(on);
-    m_ui.filesToken->setParticipatesInLayout(on);
-  }
+  syncFieldToken();
   if (m_ui.launcherSections != nullptr) {
     m_ui.launcherSections->scrollView().setScrollOffset(0.0F);
   }
@@ -282,121 +279,195 @@ void LauncherPanel::cycleMode(int direction) {
   setMode(m_ui.modeTabItems[static_cast<std::size_t>((index + direction + count) % count)].first);
 }
 
+std::unique_ptr<Flex> LauncherPanel::createModeRow() {
+  const float scale = contentScale();
+  const float side = Tokens::componentLauncherModeButton * scale;
+  auto row = ui::row({.out = &m_ui.modeRow, .align = FlexAlign::Center, .gap = Tokens::spaceP4 * scale});
+  const auto button = [&](std::string glyph, const char* tip, Glyph** out, std::function<void()> run) {
+    auto node = ui::row({
+        .align = FlexAlign::Center,
+        .justify = FlexJustify::Center,
+        .radius = Style::scaledRadius(Tokens::radiusR8, scale),
+        .minHeight = side,
+    });
+    node->setMinWidth(side);
+    node->setMaxWidth(side);
+    node->addChild(ui::glyph({
+        .out = out,
+        .glyph = std::move(glyph),
+        .glyphSize = Tokens::sizeSymbolL * scale,
+        .color = colorSpecFromRole(ColorRole::Label2),
+    }));
+    auto area = std::make_unique<InputArea>();
+    area->setParticipatesInLayout(false);
+    area->setCursorShape(CursorShape::Pointer);
+    area->setSize(side, side);
+    area->setTooltip(i18n::tr(tip));
+    area->setOnClick([run = std::move(run)](const InputArea::PointerData&) { run(); });
+    node->addChild(std::move(area));
+    return node;
+  };
+  constexpr std::array<const char*, 4> kGlyphs{"layout-grid", "folder", "clipboard", "mood-smile"};
+  constexpr std::array<const char*, 4> kTips{
+      "launcher.mode.apps", "launcher.mode.files", "launcher.mode.clipboard", "launcher.mode.emoji"
+  };
+  for (std::size_t i = 0; i < m_ui.modeDrops.size(); ++i) {
+    auto node = button(kGlyphs[i], kTips[i], &m_ui.modeDrops[i].glyph, [this, i] { toggleModeDrop(i); });
+    m_ui.modeDrops[i].node = node.get();
+    row->addChild(std::move(node));
+  }
+  // Power: Lock, Log Out, Sleep, Restart, Shut Down, one click from the launcher as in a Start menu.
+  row->addChild(button("power", "launcher.mode.power", nullptr, [this] { setMode(kSessionProviderId); }));
+  return row;
+}
+
+std::unique_ptr<Flex> LauncherPanel::createPreviewPane() {
+  const float scale = contentScale();
+  // A new preview image holds no picture yet: the next selection decodes again.
+  m_previewShotId.clear();
+  auto pane = ui::column({
+      .out = &m_ui.previewPane,
+      .align = FlexAlign::Center,
+      .paddingV = Tokens::spaceP8 * scale,
+      .visible = false,
+      .participatesInLayout = false,
+  });
+  const float media = Tokens::componentLauncherPreviewMedia * scale;
+  pane->addChild(ui::image({
+      .out = &m_ui.previewShot,
+      .width = Tokens::componentLauncherPreviewPane * scale,
+      .height = media,
+      .visible = false,
+      .participatesInLayout = false,
+      .configure = [scale](Image& image) {
+        image.setFit(ImageFit::Contain);
+        image.setRadius(Style::scaledRadius(Tokens::radiusR8, scale));
+      },
+  }));
+  const float icon = Tokens::componentLauncherIcon * scale;
+  pane->addChild(ui::image({.out = &m_ui.previewImage, .width = icon, .height = icon, .visible = false}));
+  pane->addChild(ui::glyph({
+      .out = &m_ui.previewGlyph,
+      .glyphSize = icon * 0.75F,
+      .color = colorSpecFromRole(ColorRole::Label2),
+      .visible = false,
+  }));
+  // Clipboard text: monospace in a fill_1 box, down to the end of the pane.
+  pane->addChild(ui::column(
+      {
+          .out = &m_ui.previewBodyBox,
+          .align = FlexAlign::Start,
+          .padding = Tokens::spaceP12 * scale,
+          .fill = colorSpecFromRole(ColorRole::Fill1),
+          .radius = Style::scaledRadius(Tokens::radiusR12, scale),
+          .minHeight = media,
+          .fillWidth = true,
+          .visible = false,
+          .participatesInLayout = false,
+      },
+      ui::label({
+          .out = &m_ui.previewBody,
+          .fontSize = Style::fontSizeCaption * scale,
+          .fontFamily = std::string("monospace"),
+          .color = colorSpecFromRole(ColorRole::Label1),
+          .maxLines = 8,
+          .ellipsize = TextEllipsize::End,
+      })
+  ));
+  auto text = ui::column({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * scale, .fillWidth = true});
+  text->setPadding(Tokens::spaceP16 * scale, 0.0F, 0.0F, 0.0F);
+  text->addChild(ui::label({
+      .out = &m_ui.previewTitle,
+      .fontSize = Tokens::typeBody.size * scale,
+      .fontWeight = FontWeight::SemiBold,
+      .color = colorSpecFromRole(ColorRole::Label1),
+      .maxLines = 2,
+      .textAlign = TextAlign::Center,
+      .ellipsize = TextEllipsize::End,
+  }));
+  for (Label** line : {&m_ui.previewKind, &m_ui.previewAge}) {
+    text->addChild(ui::label({
+        .out = line,
+        .fontSize = Style::fontSizeCaption * scale,
+        .color = colorSpecFromRole(ColorRole::Label2),
+        .maxLines = 1,
+        .ellipsize = TextEllipsize::End,
+    }));
+  }
+  auto line = ui::column(
+      {.out = &m_ui.previewTextBox, .align = FlexAlign::Center, .fillWidth = true, .visible = false, .participatesInLayout = false},
+      ui::label({
+          .out = &m_ui.previewText,
+          .fontSize = Style::fontSizeCaption * scale,
+          .color = colorSpecFromRole(ColorRole::Label1),
+          .maxLines = kPreviewTextLines,
+          .textAlign = TextAlign::Center,
+          .ellipsize = TextEllipsize::End,
+      })
+  );
+  line->setPadding(Tokens::spaceP8 * scale, 0.0F, 0.0F, 0.0F);
+  text->addChild(std::move(line));
+  pane->addChild(std::move(text));
+  return pane;
+}
+
+void LauncherPanel::setThumbnails(ThumbnailService& thumbnails) {
+  m_thumbnails = &thumbnails;
+  m_thumbnailUploads = thumbnails.subscribePendingUpload([this] {
+    if (m_ui.previewPane != nullptr && !m_previewThumb.empty()) {
+      PanelManager::instance().requestLayout();
+    }
+  });
+}
+
+void LauncherPanel::releasePreviewThumb() {
+  if (m_thumbnails != nullptr && !m_previewThumb.empty()) {
+    m_thumbnails->release(m_previewThumb, m_previewThumbPx);
+  }
+  m_previewThumb.clear();
+}
+
 void LauncherPanel::bindPreview(Renderer& renderer) {
   if (m_ui.previewPane == nullptr || !m_ui.previewPane->visible()) {
     return;
   }
   const LauncherResult& result = m_results[m_selectedIndex];
   const float scale = contentScale();
-  const int iconSize = static_cast<int>(std::round(Tokens::componentLauncherIcon * scale));
-  const bool emoji = !result.badge.empty();
-  m_ui.previewEmoji->setVisible(emoji);
-  m_ui.previewEmoji->setParticipatesInLayout(emoji);
-  m_ui.previewEmoji->setText(result.badge);
-  const bool tones = emoji && result.variants.size() == m_ui.previewToneLabels.size();
-  m_ui.previewTones->setVisible(tones);
-  m_ui.previewTones->setParticipatesInLayout(tones);
-  for (std::size_t i = 0; tones && i < m_ui.previewToneLabels.size(); ++i) {
-    m_ui.previewToneLabels[i]->setText(result.variants[i]);
-  }
-  bool imageReady = false;
-  const bool media = isMediaPresentation(result);
-  // A clipboard image row keeps its thumbnail in iconPath; the preview shows the full picture instead.
-  if (!emoji && !media && !result.iconPath.empty() && result.presentation != "clipboard-image") {
-    if (result.iconPath != m_previewIconPath) {
-      m_ui.previewImage->clear(renderer);
-      m_previewIconPath = result.iconPath;
-    }
-    imageReady =
-        m_ui.previewImage->load(renderer, result.iconPath, {.targetSize = iconSize, .mipmap = true}) == ImageLoad::Ready;
-  }
-  m_ui.previewImage->setVisible(imageReady);
-  m_ui.previewImage->setParticipatesInLayout(imageReady);
-  m_ui.previewGlyph->setGlyph(result.glyphName.empty() ? "app-window" : result.glyphName);
-  m_ui.previewGlyph->setVisible(!imageReady && !emoji);
-  m_ui.previewGlyph->setParticipatesInLayout(!imageReady && !emoji);
-  const bool toggle = result.presentation == "quick-toggle";
-  m_ui.previewOpen->setText(
-      i18n::tr(
-          toggle ? "launcher.pill.toggle" :
-          emoji || (pasteModeActive() && result.presentation != "action") ? "launcher.pill.paste-hint"
-                                                                                  : "launcher.pill.open-hint"
-      )
-  );
-
-  std::string title = singleLinePreview(result.title);
-  if (emoji && !title.empty()) {
-    // CLDR emoji names are lower case; the preview shows them in sentence case.
-    title[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(title[0])));
-  }
-  m_ui.previewTitle->setText(title);
-  m_ui.previewTitle->setMaxWidth(m_ui.previewPane->width() - 2.0F * Tokens::spaceP16 * scale);
-  const std::string kind = result.origin.empty() ? result.subtitle : result.subtitle + " · " + result.origin;
-  m_ui.previewKind->setText(singleLinePreview(kind));
-  // A clipboard entry shows its own meta line (bindPreview details).
-  m_ui.previewKind->setVisible(!kind.empty() && !result.presentation.starts_with("clipboard"));
-
-  const DesktopEntry* entry = nullptr;
-  if (!result.desktopEntryPath.empty()) {
-    const auto& entries = desktopEntries();
-    const auto it = std::ranges::find(entries, result.desktopEntryPath, &DesktopEntry::path);
-    entry = it == entries.end() ? nullptr : &*it;
-  }
+  const auto show = [](Node* node, bool visible) {
+    node->setVisible(visible);
+    node->setParticipatesInLayout(visible);
+  };
   const bool clip = result.presentation.starts_with("clipboard");
-  const bool file = result.providerId == "Files" && result.id != FilesProvider::kShowAllId;
-  const bool hasAction = toggle || clip || file || (entry != nullptr && !entry->actions.empty());
-  const bool clipImage = result.presentation == "clipboard-image";
-  const bool clipFiles = result.presentation == "clipboard-files";
-  m_ui.previewOpenImage->setText(i18n::tr(clipFiles ? "launcher.files.reveal" : "launcher.clipboard.open"));
-  m_ui.previewOpenImage->setVisible(clipImage || clipFiles);
-  m_ui.previewOpenImage->setParticipatesInLayout(clipImage || clipFiles);
-  m_ui.previewCopyPath->setVisible(clipFiles);
-  m_ui.previewCopyPath->setParticipatesInLayout(clipFiles);
-  m_ui.previewAction->setVisible(hasAction);
-  m_ui.previewAction->setParticipatesInLayout(hasAction);
-  if (toggle) {
-    m_ui.previewAction->setText(i18n::tr("launcher.pill.open-controls"));
-  } else if (clip) {
-    m_ui.previewAction->setText(i18n::tr(result.pinned ? "launcher.clipboard.unpin" : "launcher.clipboard.pin"));
-  } else if (file) {
-    m_ui.previewAction->setText(i18n::tr("launcher.files.reveal"));
-  } else if (hasAction) {
-    m_ui.previewAction->setText(entry->actions.front().name);
-  }
-  m_ui.previewDelete->setText(i18n::tr(file ? "launcher.files.copy-path" : "launcher.clipboard.delete"));
-  m_ui.previewDelete->setVisible(clip || file);
-  m_ui.previewDelete->setParticipatesInLayout(clip || file);
-  const bool body = result.presentation == "clipboard-text" || clipFiles;
-  m_ui.previewBodyBox->setVisible(body);
-  m_ui.previewBodyBox->setParticipatesInLayout(body);
-  m_ui.previewTitle->setVisible(!body);
-  m_ui.previewTitle->setParticipatesInLayout(!body);
-  if (body) {
-    const auto provider = std::ranges::find(m_providers, "Clipboard", [](const auto& p) { return p->id(); });
-    const auto* clipboard = provider == m_providers.end() ? nullptr : dynamic_cast<const ClipboardProvider*>(provider->get());
-    m_ui.previewBody->setText(clipboard == nullptr ? result.title : clipboard->text(result));
-    m_ui.previewBody->setMaxWidth(m_ui.previewPane->width() - 2.0F * (Tokens::spaceP16 + Tokens::spaceP12) * scale);
-  }
-  bool shot = result.presentation == "clipboard-image";
-  if (media) {
-    m_previewShotId.clear();
-    shot = !result.iconPath.empty()
-        && m_ui.previewShot->load(
-               renderer, result.iconPath,
-               {.targetSize = static_cast<int>(std::round(Tokens::componentLauncherPreviewMedia * 1.75F * scale)),
-                .mipmap = true}
-           ) == ImageLoad::Ready;
-  }
-  m_ui.previewShot->setVisible(shot);
-  m_ui.previewShot->setParticipatesInLayout(shot);
+  const bool file = result.providerId == "Files" && result.presentation.starts_with("file");
+  const bool body = result.presentation == "clipboard-text" || result.presentation == "clipboard-files";
   ClipboardProvider* clipboard = nullptr;
   if (clip) {
-    m_ui.previewOpen->setText(i18n::tr("launcher.pill.paste-hint"));
     const auto provider = std::ranges::find(m_providers, "Clipboard", [](const auto& p) { return p->id(); });
     clipboard = provider == m_providers.end() ? nullptr : dynamic_cast<ClipboardProvider*>(provider->get());
   }
-  // The image comes from the row's data URI (decrypted and encoded on the SharedWorker) and decodes in the async
-  // texture cache; an image without one yet asks for it and shows when the results refresh.
+
+  bool shot = result.presentation == "clipboard-image";
+  TextureHandle picture;
+  if (file && m_thumbnails != nullptr) {
+    const int px = static_cast<int>(std::round(Tokens::componentLauncherPreviewPane * scale));
+    if (m_previewThumb != result.id || m_previewThumbPx != px) {
+      releasePreviewThumb();
+      m_previewThumb = result.id;
+      m_previewThumbPx = px;
+      (void)m_thumbnails->acquire(m_previewThumb, px, ThumbnailService::Priority::Now);
+    }
+    (void)m_thumbnails->uploadPending(renderer.textureManager());
+    picture = m_thumbnails->peek(m_previewThumb, px);
+    shot = picture.id != 0;
+    if (shot) {
+      m_previewShotId.clear();
+      m_ui.previewShot->setExternalTexture(renderer, picture);
+    }
+  } else {
+    releasePreviewThumb();
+  }
+  // A clipboard image comes from the row's data URI (decrypted and encoded on the SharedWorker) and decodes in the
+  // async texture cache; an image without one yet asks for it and shows when the results refresh.
   if (shot && clipboard != nullptr && m_previewShotId != result.id + result.iconPath) {
     m_previewShotId = result.id + result.iconPath;
     if (result.iconPath.empty()) {
@@ -405,202 +476,93 @@ void LauncherPanel::bindPreview(Renderer& renderer) {
     } else {
       m_ui.previewShot->load(
           renderer, result.iconPath,
-          {.targetSize = static_cast<int>(std::round(Tokens::componentLauncherPreviewMedia * 1.75F * scale))}
+          {.targetSize = static_cast<int>(std::round(Tokens::componentLauncherPreviewClip * scale))}
       );
     }
   }
-  if (shot || media || body) {
-    m_ui.previewGlyph->setVisible(false);
-    m_ui.previewGlyph->setParticipatesInLayout(false);
-  }
+  // A file's picture takes its own shape inside the box, so its rounded corners sit on the picture.
+  const float boxWidth = m_ui.previewPane->minWidth();
+  const float boxHeight = Tokens::componentLauncherPreviewMedia * scale;
+  const float fit = picture.width > 0 && picture.height > 0
+      ? std::min(boxWidth / static_cast<float>(picture.width), boxHeight / static_cast<float>(picture.height))
+      : 0.0F;
+  m_ui.previewShot->setSize(
+      fit > 0.0F ? std::round(static_cast<float>(picture.width) * fit) : boxWidth,
+      fit > 0.0F ? std::round(static_cast<float>(picture.height) * fit) : boxHeight
+  );
+  show(m_ui.previewShot, shot);
 
-  std::array<std::pair<std::string, std::string>, 3> meta{};
-  std::size_t count = 0;
-  if (entry != nullptr) {
-    const int uses = m_usageTracker.getCount(result.providerId, result.id);
-    if (const auto last = m_usageTracker.getLastUsed(result.providerId, result.id)) {
-      meta[count++] = {i18n::tr("launcher.pill.last-opened"),
-                       formatTimeAgo(std::chrono::system_clock::time_point(std::chrono::seconds(*last)))};
+  bool icon = false;
+  if (!shot && !body && !result.iconPath.empty()) {
+    if (result.iconPath != m_previewIconPath) {
+      m_ui.previewImage->clear(renderer);
+      m_previewIconPath = result.iconPath;
     }
-    if (uses > 0) {
-      meta[count++] = {i18n::tr("launcher.pill.opened"), i18n::trp("launcher.pill.times", uses)};
-    }
-    if (!result.category.empty()) {
-      meta[count++] = {i18n::tr("launcher.pill.category"), result.category};
-    }
-  } else if (clip) {
-    // One meta line over the content (proto surfaces.js): "Text, 21 characters, Terminal, 20:03".
-    std::string line;
+    icon = m_ui.previewImage->load(
+               renderer, result.iconPath,
+               {.targetSize = static_cast<int>(std::round(Tokens::componentLauncherIcon * scale)), .mipmap = true}
+           ) == ImageLoad::Ready;
+  }
+  show(m_ui.previewImage, icon);
+  m_ui.previewGlyph->setGlyph(result.glyphName.empty() ? "app-window" : result.glyphName);
+  show(m_ui.previewGlyph, !icon && !shot && !body);
+
+  show(m_ui.previewBodyBox, body);
+  const float width = m_ui.previewPane->minWidth();
+  if (body) {
+    m_ui.previewBody->setText(clipboard == nullptr ? result.title : clipboard->text(result));
+    m_ui.previewBody->setMaxWidth(width - 2.0F * Tokens::spaceP12 * scale);
+  }
+  show(m_ui.previewTitle, !body);
+  m_ui.previewTitle->setText(singleLinePreview(result.title));
+  m_ui.previewTitle->setMaxWidth(width);
+
+  std::string kind = result.subtitle;
+  std::string age;
+  if (clip) {
+    // "Text, 21 characters"; the source and time are in the row.
     if (result.presentation == "clipboard-files") {
-      line = i18n::tr("clipboard.preview.files-title");
+      kind = i18n::tr("clipboard.preview.files-title");
     } else if (result.presentation == "clipboard-text") {
       const std::string text = clipboard == nullptr ? result.title : clipboard->text(result);
-      line = i18n::trp("launcher.clipboard.meta-text", std::ranges::count_if(text, [](char c) { return (c & 0xC0) != 0x80; }));
+      kind = i18n::trp("launcher.clipboard.meta-text", std::ranges::count_if(text, [](char c) { return (c & 0xC0) != 0x80; }));
     } else {
-      line = i18n::tr("launcher.clipboard.image");
-      if (const std::size_t bytes = clipboard == nullptr ? 0 : clipboard->byteSize(result); bytes > 0) {
-        line += ", " + formatByteSize(bytes);
-      }
+      const std::size_t bytes = clipboard == nullptr ? 0 : clipboard->byteSize(result);
+      kind = bytes > 0 ? formatByteSize(bytes) : i18n::tr("launcher.clipboard.image");
     }
-    if (!result.subtitle.empty()) {
-      line += ", " + result.subtitle;
-    }
-    m_ui.previewKind->setText(line);
-    m_ui.previewKind->setVisible(true);
   } else if (file) {
     // One stat on selection: the index answer carries no sizes, and the file may have changed since.
+    kind.clear();
     std::error_code ec;
-    const auto status = std::filesystem::status(result.id, ec);
-    if (!ec && std::filesystem::is_regular_file(status)) {
-      meta[count++] = {i18n::tr("launcher.files.size"), formatByteSize(std::filesystem::file_size(result.id, ec))};
+    if (const auto size = std::filesystem::file_size(result.id, ec); !ec) {
+      kind = formatByteSize(size);
     }
     if (const auto written = std::filesystem::last_write_time(result.id, ec); !ec) {
-      meta[count++] = {i18n::tr("launcher.files.modified"),
-                       formatTimeAgo(std::chrono::clock_cast<std::chrono::system_clock>(written))};
-    }
-  } else if (emoji) {
-    meta[count++] = {i18n::tr("launcher.pill.category"), result.category};
-    if (const int uses = m_usageTracker.getCount(result.providerId, result.id); uses > 0) {
-      meta[count++] = {i18n::tr("launcher.pill.used"), i18n::trp("launcher.pill.times", uses)};
-    }
-    std::string codepoints;
-    for (std::size_t i = 0; i < result.badge.size();) {
-      char32_t cp = 0;
-      const auto c = static_cast<unsigned char>(result.badge[i]);
-      const std::size_t len = c < 0x80 ? 1 : (c < 0xE0 ? 2 : (c < 0xF0 ? 3 : 4));
-      cp = len == 1 ? c : (c & (0xFF >> (len + 1)));
-      for (std::size_t k = 1; k < len && i + k < result.badge.size(); ++k) {
-        cp = (cp << 6) | (static_cast<unsigned char>(result.badge[i + k]) & 0x3F);
-      }
-      i += len;
-      if (cp != 0xFE0F && cp != 0x200D) {
-        codepoints += std::format("{}U+{:04X}", codepoints.empty() ? "" : " ", static_cast<std::uint32_t>(cp));
-      }
-    }
-    meta[count++] = {i18n::tr("launcher.pill.unicode"), codepoints};
-  }
-  for (std::size_t i = 0; i < m_ui.previewMetaRows.size(); ++i) {
-    const bool show = i < count;
-    m_ui.previewMetaRows[i]->setVisible(show);
-    m_ui.previewMetaRows[i]->setParticipatesInLayout(show);
-    if (show) {
-      m_ui.previewMetaKeys[i]->setText(meta[i].first);
-      m_ui.previewMetaValues[i]->setText(meta[i].second);
+      age = i18n::tr(
+          "launcher.files.changed", "time",
+          formatTimeAgo(std::chrono::clock_cast<std::chrono::system_clock>(written))
+      );
     }
   }
-}
-
-void LauncherPanel::activateEmojiVariant(std::size_t tone) {
-  if (m_selectedIndex >= m_results.size() || tone >= m_results[m_selectedIndex].variants.size()) {
-    return;
-  }
-  LauncherResult result = m_results[m_selectedIndex];
-  result.id = "emoji-" + result.variants[tone];
-  for (auto& provider : m_providers) {
-    if (provider->id() == std::string_view(result.providerId) && provider->activate(result)) {
-      finishActivation(*provider, result.id, provider->supportsAutoPaste());
-      return;
-    }
-  }
-}
-
-void LauncherPanel::deleteSelectedClipboardEntry() {
-  if (m_selectedIndex >= m_results.size()) {
-    return;
-  }
-  if (auto* files = filesProvider(); files != nullptr && m_results[m_selectedIndex].providerId == "Files") {
-    files->copyPath(m_results[m_selectedIndex]);
-    finishActivation(*files, m_results[m_selectedIndex].id, false);
-    return;
-  }
-  const auto provider = std::ranges::find(m_providers, "Clipboard", [](const auto& p) { return p->id(); });
-  if (provider != m_providers.end()) {
-    if (auto* clipboard = dynamic_cast<ClipboardProvider*>(provider->get()); clipboard != nullptr
-        && clipboard->remove(m_results[m_selectedIndex])) {
-      reapplyCurrentQuery();
-    }
-  }
-}
-
-void LauncherPanel::openSelectedClipboardImage() {
-  if (m_selectedIndex >= m_results.size()) {
-    return;
-  }
-  const auto provider = std::ranges::find(m_providers, "Clipboard", [](const auto& p) { return p->id(); });
-  if (provider == m_providers.end()) {
-    return;
-  }
-  auto* clipboard = dynamic_cast<ClipboardProvider*>(provider->get());
-  const LauncherResult& result = m_results[m_selectedIndex];
-  if (clipboard == nullptr) {
-    return;
-  }
-  if (result.presentation == "clipboard-files") {
-    clipboard->reveal(result);
-  } else {
-    clipboard->openImage(result);
-  }
-}
-
-void LauncherPanel::copySelectedClipboardPaths() {
-  if (m_selectedIndex >= m_results.size()) {
-    return;
-  }
-  const auto provider = std::ranges::find(m_providers, "Clipboard", [](const auto& p) { return p->id(); });
-  if (provider == m_providers.end()) {
-    return;
-  }
-  if (auto* clipboard = dynamic_cast<ClipboardProvider*>(provider->get()); clipboard != nullptr) {
-    clipboard->copyPaths(m_results[m_selectedIndex]);
-  }
+  m_ui.previewKind->setText(singleLinePreview(kind));
+  m_ui.previewKind->setMaxWidth(width);
+  show(m_ui.previewKind, !kind.empty());
+  m_ui.previewAge->setText(age);
+  m_ui.previewAge->setMaxWidth(width);
+  show(m_ui.previewAge, !age.empty());
+  const auto provider = std::ranges::find(m_providers, std::string_view(result.providerId), [](const auto& p) { return p->id(); });
+  const std::string line = provider == m_providers.end() ? std::string() : (*provider)->previewText(result);
+  m_ui.previewText->setText(line);
+  m_ui.previewText->setMaxWidth(width);
+  show(m_ui.previewTextBox, !line.empty());
+  // The line takes the title's second one.
+  m_ui.previewTitle->setMaxLines(line.empty() ? 2 : 1);
+  m_previewTextShown = m_previewTextShown || !line.empty();
 }
 
 FilesProvider* LauncherPanel::filesProvider() const {
   const auto provider = std::ranges::find(m_providers, "Files", [](const auto& p) { return p->id(); });
   return provider == m_providers.end() ? nullptr : dynamic_cast<FilesProvider*>(provider->get());
-}
-
-void LauncherPanel::activatePreviewAction() {
-  if (m_selectedIndex >= m_results.size()) {
-    return;
-  }
-  if (m_results[m_selectedIndex].presentation == "quick-toggle") {
-    auto it = std::ranges::find(m_providers, "Panels", [](const auto& p) { return p->id(); });
-    if (it != m_providers.end() && (*it)->activate(LauncherResult{.id = "control-center", .providerId = "Panels"})) {
-      finishActivation(**it, "control-center", false);
-    }
-    return;
-  }
-  if (auto* files = filesProvider(); files != nullptr && m_results[m_selectedIndex].providerId == "Files") {
-    files->reveal(m_results[m_selectedIndex]);
-    finishActivation(*files, m_results[m_selectedIndex].id, false);
-    return;
-  }
-  if (m_results[m_selectedIndex].presentation.starts_with("clipboard")) {
-    const auto provider = std::ranges::find(m_providers, "Clipboard", [](const auto& p) { return p->id(); });
-    if (provider != m_providers.end()) {
-      if (auto* clipboard = dynamic_cast<ClipboardProvider*>(provider->get()); clipboard != nullptr
-          && clipboard->togglePinned(m_results[m_selectedIndex])) {
-        reapplyCurrentQuery();
-      }
-    }
-    return;
-  }
-  LauncherResult result = m_results[m_selectedIndex];
-  const auto& entries = desktopEntries();
-  const auto entry = std::ranges::find(entries, result.desktopEntryPath, &DesktopEntry::path);
-  if (entry == entries.end() || entry->actions.empty()) {
-    return;
-  }
-  const DesktopAction& action = entry->actions.front();
-  result.id = AppProvider::actionResultId(result.desktopEntryPath, action.id);
-  result.desktopActionId = action.id;
-  for (auto& provider : m_providers) {
-    if (provider->id() == std::string_view(result.providerId) && provider->activate(result)) {
-      finishActivation(*provider, result.id, provider->supportsAutoPaste(), true);
-      return;
-    }
-  }
 }
 
 bool LauncherPanel::shouldUseDetailPresentation() const {

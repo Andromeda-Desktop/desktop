@@ -43,14 +43,23 @@ namespace andromeda {
       uint64_t identity = 0;
     };
 
-    // dsk_surface_v1.set_glass_mask_shape (v33), surface-local lengths; spread 0 = the mask is plain coverage.
+    // dsk_surface_v1.set_glass_mask_shape (v34), surface-local lengths; spread 0 = the mask is plain coverage.
     struct GlassMaskShape {
       float spread = 0.0F;
       float thickness = 0.0F;
     };
 
+    // dsk_surface_v1.announce_glass (v33): `box` is surface-local.
+    struct AnnouncedGlass {
+      glass::Role role = glass::Role::Panel;
+      wlr_box box{};
+      std::optional<float> over{}; // State::openedOver of the surface it goes on from; empty: it looks for itself
+    };
+
     struct State {
       SurfaceMotion motion;
+      std::optional<float> openedOver; // RoleInks::openedOver, from the surface's owner
+      std::optional<AnnouncedGlass> announced; // until its owner takes it
       std::optional<bool> cardFrame;
       int frameRadius = -1;
       float density = -1.0F; // last dsk_surface_v1.density sent, -1 = none yet
@@ -70,7 +79,7 @@ namespace andromeda {
       wlr_box glassMaskBox{};
       GlassMaskShape glassMaskShape{};
       uint32_t glassMaskSerial = 0;
-      // dsk_surface_v1.set_glass_mask_front (v33): the locked buffer over glassMaskBox; null = nothing in front.
+      // dsk_surface_v1.set_glass_mask_front (v34): the locked buffer over glassMaskBox; null = nothing in front.
       // glassMaskFrontSerial changes with every committed front.
       wlr_buffer* glassMaskFront = nullptr;
       uint32_t glassMaskFrontSerial = 0;
@@ -240,6 +249,7 @@ namespace andromeda {
       std::optional<std::optional<std::vector<pixman_box32_t>>> visibleRegion{};
       std::optional<std::optional<std::vector<pixman_box32_t>>> contentRegion{};
       std::optional<wlr_box> probeRect{}; // empty box explicitly clears the previous rect
+      std::optional<AnnouncedGlass> announced{};
       bool glassMaskSet = false;
       wlr_buffer* glassMask = nullptr;
       wlr_box glassMaskBox{};
@@ -270,6 +280,7 @@ namespace andromeda {
       std::optional<bool> pendingSecure{};
       std::optional<bool> pendingProbe{};
       std::optional<wlr_box> pendingProbeRect{};
+      std::optional<AnnouncedGlass> pendingAnnounced{};
       // The wl_surface state seq whose application clears current.secure; a cached commit (sync subsurface, fifo,
       // syncobj) applies later, and its old buffer stays on screen until then.
       std::optional<uint32_t> secureClearSeq{};
@@ -319,6 +330,10 @@ namespace andromeda {
     static void handleObserveDocumentOpen(wl_client*, wl_resource*, const char*);
     static void handleRequestAttention(wl_client*, wl_resource* resource);
     static int pollDocumentPlacement(void*);
+    static void handleAnnounceGlass(
+        wl_client* client, wl_resource* resource, uint32_t role, int32_t x, int32_t y, int32_t width, int32_t height,
+        wl_resource* goesOnFrom
+    );
 
     static void handleSetBackdropProbe(wl_client* client, wl_resource* resource, uint32_t enabled);
     static void handleSetBackdropProbeRect(

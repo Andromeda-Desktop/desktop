@@ -18,6 +18,7 @@
 #include "greeter/greetd_client.h"
 #include "greeter/lockscreen_sync.h"
 #include "greeter/login_users.h"
+#include "i18n/i18n.h"
 #include "protocols/xdg_dirs.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
@@ -25,6 +26,7 @@
 #include "render/scene/node.h"
 #include "render/text/font_registry.h"
 #include "time/time_format.h"
+#include "time/time_locale.h"
 #include "shell/auth/auth_chrome.h"
 #include "shell/auth/auth_clock.h"
 #include "shell/auth/auth_layout.h"
@@ -35,6 +37,7 @@
 #include "shell/auth/ryoku_auth_scene.h"
 #include "ui/builders.h"
 #include "ui/controls/image.h"
+#include "ui/style.h"
 #include "util/secure_wipe.h"
 #include "core/input/cursor_shape.h"
 #include "wayland/layer_surface.h"
@@ -72,6 +75,8 @@
 namespace {
 
   constexpr Logger kLog("greeter");
+  // The default of [battery].warning_threshold; the greeter reads no user config.
+  constexpr int kLowBatteryPercent = 10;
   // Root-owned, written by the appearance sync helper; the only config greeter mode reads.
   std::filesystem::path stateDir() {
     const char* dir = greeter_state::directoryOverride();
@@ -110,12 +115,14 @@ namespace {
     std::string clockColor;
     std::string clockMaterial;
     bool clockMotion = true;
+    bool logo = true;
     bool greeting = false;
     std::string greetingText;
     std::string greetingFont;
     std::string greetingAnimation;
     std::string greetingAfter;
     bool greetingOnStartup = true;
+    std::string language; // empty = the system language
     // The lock clock's gradient ink, packed 0xRRGGBBAA; 0 = not synced.
     std::uint32_t clockInkFrom = 0;
     std::uint32_t clockInkTo = 0;
@@ -153,12 +160,14 @@ namespace {
       config.clockColor = lock->clockColor;
       config.clockMaterial = lock->clockMaterial;
       config.clockMotion = lock->clockMotion;
+      config.logo = lock->logo;
       config.greeting = lock->greeting;
       config.greetingText = lock->greetingText;
       config.greetingFont = lock->greetingFont;
       config.greetingAnimation = lock->greetingAnimation;
       config.greetingAfter = lock->greetingAfter;
       config.greetingOnStartup = lock->greetingOnStartup;
+      config.language = lock->language;
       const auto ink = [](std::string_view hex) -> std::uint32_t {
         std::uint32_t rgb = 0;
         if (hex.size() != 7 || std::from_chars(hex.data() + 1, hex.data() + 7, rgb, 16).ec != std::errc{}) {
@@ -349,6 +358,9 @@ namespace {
   public:
     explicit GreeterHost(std::string user)
         : m_user(std::move(user)), m_config(loadGreeterConfig()), m_users(listUsers()), m_sessions(listSessions()) {
+      // greetd starts the greeter without the locale environment, so Auto reads the system locale file.
+      i18n::Service::instance().init(m_config.language.empty() ? systemLanguage() : m_config.language);
+      Style::setRtl(i18n::Service::instance().rtl());
       m_password.reserve(kPasswordCapacity);
       const auto known = [this](const std::string& login) {
         return std::ranges::any_of(m_users, [&](const UserEntry& u) { return u.login == login; });
@@ -373,6 +385,7 @@ namespace {
       }
       m_gl.initialize(reinterpret_cast<EGLNativeDisplayType>(m_wayland.display()));
       m_render.initialize(m_gl);
+      m_render.setTextBaseDirection(i18n::Service::instance().rtl());
       m_wayland.setOutputChangeCallback([this] { syncOutputs(); });
       m_wayland.setKeyboardEventCallback([this](const KeyboardEvent& event) { onKey(event); });
       m_wayland.setPointerEventCallback([this](const PointerEvent& event) { onPointer(event); });
@@ -383,7 +396,7 @@ namespace {
         createSession();
       } else {
         kLog.warn("greetd is not reachable; login is off");
-        m_hint = "Login is not available";
+        m_hint = i18n::tr("auth.greeter.unavailable");
         m_hintError = true;
       }
       return true;
@@ -540,7 +553,7 @@ namespace {
     }
 
     void refreshStatus() {
-      AuthColumn::Status status = authStatusFrom(m_upower.get(), m_network.get());
+      AuthColumn::Status status = authStatusFrom(m_upower.get(), m_network.get(), kLowBatteryPercent);
       const bool powerSaver = m_powerProfiles != nullptr && m_powerProfiles->powerSaverActive();
       if (status != m_status || powerSaver != m_powerSaver) {
         m_status = std::move(status);
@@ -698,7 +711,7 @@ namespace {
         const bool busy = m_phase == Phase::Posting || m_phase == Phase::Starting;
         view.ryoku->setUser(displayName(m_user));
         view.ryoku->setHint(
-            busy ? "Checking your key" : m_hint.empty() ? "Type your key" : m_hint, m_hintError && !busy,
+            busy ? i18n::tr("auth.greeter.checking-key") : m_hint.empty() ? i18n::tr("auth.greeter.type-key") : m_hint, m_hintError && !busy,
             !m_hintError && m_password.empty() && !busy
         );
         view.ryoku->setPasswordLength(codepointCount(m_password));
@@ -716,15 +729,15 @@ namespace {
           state.selectedAccount = i;
         }
       }
-      state.placeholder = "Password";
+      state.placeholder = i18n::tr("auth.greeter.password");
       state.passwordLength = codepointCount(m_password);
       state.trailing = m_phase == Phase::Posting || m_phase == Phase::Starting ? AuthColumn::Trailing::Checking
           : m_password.empty()                                                 ? AuthColumn::Trailing::None
                                                                                : AuthColumn::Trailing::Go;
       state.inputOff = !m_greetd.isConnected();
-      state.hint = m_hint.empty() ? "Andromeda session" : m_hint;
+      state.hint = m_hint.empty() ? i18n::tr("auth.greeter.session") : m_hint;
       state.hintError = m_hintError;
-      state.glanceHint = "Press any key to sign in";
+      state.glanceHint = i18n::tr("auth.greeter.press-key");
       fillAuthClock(
           state,
           {.style = m_config.clockStyle,
@@ -736,7 +749,7 @@ namespace {
            .motion = clockMotion()},
           m_config.clockInkFrom, m_config.clockInkTo
       );
-      // The greeting plays once per display when the login screen first shows it.
+      // The logo and the greeting play once per display when the login screen first shows it.
       fillAuthGreeting(
           state,
           {.enabled = m_config.greeting,
@@ -747,6 +760,7 @@ namespace {
            .motion = !m_powerSaver,
            .play = m_config.greetingOnStartup ? 1U : 0U}
       );
+      fillAuthLogo(state, {.enabled = m_config.logo, .motion = !m_powerSaver, .peeks = true, .play = 1});
       state.status = m_status;
       if (m_wayland.keyboardLayoutNames().size() > 1) {
         state.status.layoutLabel = m_wayland.currentKeyboardLayoutName();
@@ -758,6 +772,7 @@ namespace {
           .scale = 1.0F,
           .pointerMoved = m_pointerMoved,
           .greeting = !state.greetingText.empty(),
+          .logo = state.logo,
       };
       input.clockSize = clockSizeFor(m_config.clockSize);
       input.clockFill = clockFillsSpace(m_config.clockSize);
@@ -779,7 +794,7 @@ namespace {
 
     void createSession() {
       if (m_user.empty()) {
-        setHint("No user selected", true);
+        setHint(i18n::tr("auth.greeter.no-user"), true);
         m_phase = Phase::Idle;
         return;
       }
@@ -849,7 +864,7 @@ namespace {
         return;
       }
       for (auto& view : m_views) {
-        view->auth.finishGreeting();
+        view->auth.finishIntro();
       }
       if (event.sym == XKB_KEY_Return || event.sym == XKB_KEY_KP_Enter) {
         submit();
@@ -911,7 +926,11 @@ namespace {
       state.menu = m_menu;
       state.hover = m_hover;
       if (m_menu == AuthChrome::Menu::Power) {
-        state.items = {{"moon", "Sleep", {}}, {"refresh", "Restart", {}}, {"power", "Shut down", {}}};
+        state.items = {
+            {"moon", i18n::tr("auth.greeter.sleep"), {}},
+            {"refresh", i18n::tr("auth.greeter.restart"), {}},
+            {"power", i18n::tr("auth.greeter.shut-down"), {}},
+        };
       } else if (m_menu == AuthChrome::Menu::Session) {
         for (const auto& session : m_sessions) {
           state.items.push_back({{}, session.name, {}});
@@ -1102,7 +1121,7 @@ namespace {
           relayout();
         } else {
           kLog.error("no wayland session is installed");
-          setHint("No session is installed", true);
+          setHint(i18n::tr("auth.greeter.no-session"), true);
           ++m_failedSessions;
           m_sessionRetryAt = std::chrono::steady_clock::now() + kSessionRetryDelay;
           m_phase = m_greetd.requestCancelSession() ? Phase::Dropping : Phase::Idle;
@@ -1116,7 +1135,7 @@ namespace {
           break;
         }
         if (response.error.type == GreetdErrorType::AuthError) {
-          setHint("Wrong password", true);
+          setHint(i18n::tr("auth.greeter.wrong-password"), true);
           for (auto& view : m_views) {
             if (view->ryoku != nullptr) {
               view->ryoku->playRejected();
@@ -1131,9 +1150,11 @@ namespace {
             kLog.error("greetd error while {}: {}", phaseName(m_phase), response.error.description);
           }
           setHint(
-              retrying                       ? "Login isn't ready yet. Trying again…"
-                  : m_phase == Phase::Starting ? "Couldn't start your session. Try again."
-                                               : "Couldn't check your password. Try again.",
+              i18n::tr(
+                  retrying                     ? "auth.greeter.retrying"
+                  : m_phase == Phase::Starting ? "auth.greeter.start-failed"
+                                               : "auth.greeter.check-failed"
+              ),
               true
           );
           // Cleared when the new session asks for the password, so it never sits over a working prompt.

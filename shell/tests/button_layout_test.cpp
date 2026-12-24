@@ -112,6 +112,18 @@ int main() {
     return 1;
   }
 
+  // Padding beside the symbol widens a button of a set height; it does not make it taller than its neighbours.
+  Button wide;
+  wide.setGlyph("share");
+  wide.setGlyphSize(16.0F);
+  wide.setPadding(0.0F, 12.0F);
+  wide.setControlHeight(32.0F);
+  wide.layout(renderer);
+  if (!near(wide.height(), 32.0F) || wide.width() <= 32.0F) {
+    std::println(stderr, "button_layout_test: expected a wide 32px high button, got {}x{}", wide.width(), wide.height());
+    return 1;
+  }
+
   // A button stretched narrower than its text keeps the label on one line and hands it a
   // budget derived from the assigned box, rather than wrapping inside a fixed-height row.
   Button stretched;

@@ -2478,6 +2478,63 @@ static bool test_backdrop_probe(struct fixture* fixture) {
   return ok;
 }
 
+// A finished frame sampled outside any pass: a one-pixel checkerboard reads as its mean, and only the box counts.
+static bool test_backdrop_probe_frame(struct fixture* fixture) {
+  enum { kSide = 64 };
+  static uint8_t pixels[kSide * kSide * 4];
+  for (int i = 0; i < kSide * kSide; i++) {
+    const int x = i % kSide;
+    const int y = i / kSide;
+    // Left half: black and white pixels in turn. Right half: white, its lowest quarter black.
+    const bool white = x < kSide / 2 ? (x + y) % 2 == 0 : y < kSide * 3 / 4;
+    memset(&pixels[i * 4], white ? 255 : 0, 3);
+    pixels[i * 4 + 3] = 255;
+  }
+  struct wlr_texture* source =
+      wlr_texture_from_pixels(fixture->renderer, DRM_FORMAT_ABGR8888, kSide * 4, kSide, kSide, pixels);
+  struct fx_backdrop_probe* probe = fx_backdrop_probe_create(fixture->renderer);
+  bool ok = check(source != NULL && probe != NULL, "probe and source");
+  const struct {
+    struct wlr_box box;
+    float darkest;
+    float brightest;
+  } cases[] = {
+      // Encoded 0.5 is 0.214 of the light, 0.496 again once encoded for the glass.
+      {{.x = 0, .y = 0, .width = kSide / 2, .height = kSide}, 0.496f, 0.496f},
+      {{.x = kSide / 2, .y = 0, .width = kSide / 2, .height = kSide / 2}, 1.0f, 1.0f},
+      // Half of each lower cell is black; the part of the box past the frame does not count.
+      {{.x = kSide / 2, .y = 0, .width = kSide, .height = kSide * 2}, 0.496f, 1.0f},
+  };
+  for (size_t i = 0; ok && i < sizeof(cases) / sizeof(cases[0]); i++) {
+    ok &= check(fx_backdrop_probe_sample(probe, source, &cases[i].box), "the sample starts");
+    ok &= check(!fx_backdrop_probe_sample(probe, source, &cases[i].box), "one sample at a time");
+    struct fx_backdrop_luminance luminance = {-1.0f, -1.0f, -1.0f};
+    struct timespec start, now;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    bool done = false;
+    do {
+      done = fx_backdrop_probe_poll(probe, &luminance);
+      clock_gettime(CLOCK_MONOTONIC, &now);
+    } while (!done && fx_backdrop_probe_pending(probe) && now.tv_sec - start.tv_sec < 5);
+    ok &= check(done, "the sample arrives");
+    if (ok && (fabsf(luminance.samples[0] - cases[i].darkest) > 0.02f
+               || fabsf(luminance.samples[FX_BACKDROP_SAMPLES - 1] - cases[i].brightest) > 0.02f)) {
+      fprintf(stderr, "  box %zu: samples %.3f to %.3f, expected %.3f to %.3f\n", i, luminance.samples[0],
+              luminance.samples[FX_BACKDROP_SAMPLES - 1], cases[i].darkest, cases[i].brightest);
+      ok = false;
+    }
+  }
+  ok &= check(
+      !fx_backdrop_probe_sample(probe, source, &(struct wlr_box){.x = kSide, .y = 0, .width = 8, .height = 8}),
+      "nothing to sample off the frame"
+  );
+  fx_backdrop_probe_destroy(probe);
+  if (source != NULL) {
+    wlr_texture_destroy(source);
+  }
+  return ok;
+}
+
 // Two probes drawn in one batch over a texture whose halves differ: each must read its own half, not its neighbour's
 // slot of the shared readback.
 static bool test_backdrop_probe_batch(struct fixture* fixture) {
@@ -3036,6 +3093,10 @@ static bool blur_strength_model_seed(struct fixture* fixture, uint32_t seed) {
     const int frames = 1 + (int)(blur_model_next(&seed) % 4);
     for (int f = 0; ok && f < frames; f++) {
       ok = blur_model_render(fixture, output, kept);
+      // The compositor prepares fade buffers between any two frames; none may show in a later one.
+      if ((x + f) % 3 == 0) {
+        fx_renderer_prepare_fade_buffer(fixture->output);
+      }
     }
     if (!ok || blur_model_next(&seed) % 3 != 0) {
       continue;
@@ -3051,6 +3112,15 @@ static bool blur_strength_model_seed(struct fixture* fixture, uint32_t seed) {
         ok = false;
       }
     }
+  }
+  if (ok) {
+    fx_renderer_clear_output_effect_buffers(fixture->output);
+    wlr_scene_optimized_blur_mark_dirty(cache);
+    ok = blur_model_render(fixture, output, kept)
+        && check(fx_renderer_fade_buffers_missing(fixture->output), "a fresh shared blur lacks fade buffers");
+    while (fx_renderer_prepare_fade_buffer(fixture->output)) {
+    }
+    ok = check(!fx_renderer_fade_buffers_missing(fixture->output), "preparing ends with every fade buffer") && ok;
   }
   wlr_scene_node_destroy(&scene->tree.node);
   return ok;
@@ -3222,8 +3292,8 @@ static bool test_blur_backdrop_damage(struct fixture* fixture) {
   return ok;
 }
 
-// Two glass nodes at one strength over a still backdrop share one whole-output blur. A small backdrop change far from
-// one node, then a move of that node, blurs only what the change touched: not the whole output again.
+// Two glass nodes at one strength over a still backdrop share one stored blur. A small backdrop change far from one
+// node, then a move of that node, blurs only what the change touched.
 static bool test_blur_strength_partial(struct fixture* fixture) {
   struct wlr_scene* scene = wlr_scene_create();
   struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
@@ -3244,7 +3314,7 @@ static bool test_blur_strength_partial(struct fixture* fixture) {
   }
   uint8_t pixels[TEST_WIDTH * TEST_HEIGHT * 4];
   bool ok = true;
-  // Settle, then a move at the held strength over the still backdrop fills the whole output once.
+  // Settle, then a move at the held strength over the still backdrop blurs a margin around the node, here all of it.
   for (int f = 0; ok && f < 4; f++) {
     ok = blur_model_render(fixture, output, pixels);
   }
@@ -5072,6 +5142,8 @@ int main(int argc, char* argv[]) {
     ok = test_in_place_shape(&fixture);
   } else if (strcmp(argv[1], "backdrop-probe") == 0) {
     ok = test_backdrop_probe(&fixture);
+  } else if (strcmp(argv[1], "backdrop-probe-frame") == 0) {
+    ok = test_backdrop_probe_frame(&fixture);
   } else if (strcmp(argv[1], "backdrop-probe-batch") == 0) {
     ok = test_backdrop_probe_batch(&fixture);
   } else if (strcmp(argv[1], "faded-blur") == 0) {

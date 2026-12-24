@@ -34,6 +34,13 @@ namespace andromeda {
     [[nodiscard]] double scroll() const { return m_scroll; }
     [[nodiscard]] int columnX(int columnIndex, int viewportPrimary) const;
     [[nodiscard]] int columnWidth(int columnIndex, int viewportPrimary) const;
+    struct ColumnSpan {
+      int x;
+      int width;
+    };
+    // Where `view` comes to rest on the viewport as the only column; without `widthFraction`, as wide as a new column.
+    [[nodiscard]] ColumnSpan
+    onlyColumnSpan(View* view, std::optional<double> widthFraction, int viewportPrimary) const;
     bool setWidthFromPixels(int columnIndex, int viewportPrimary, int width);
     [[nodiscard]] bool isFullWidth(int columnIndex) const override;
     [[nodiscard]] int maxScroll(int viewportPrimary) const {
@@ -134,10 +141,6 @@ namespace andromeda {
     // columnWidth for the column whose slot starts at `slotStart` (the sum of the earlier widthFracs times the slot
     // extent), so a walk over the strip stays linear.
     [[nodiscard]] int columnWidthAtSlot(const Column& column, double slotStart, int viewportPrimary) const;
-    struct ColumnSpan {
-      int x;
-      int width;
-    };
     // columnX and columnWidth of every column in one linear walk.
     [[nodiscard]] std::vector<ColumnSpan> columnSpans(int viewportPrimary) const;
     [[nodiscard]] int centeringOffset(int viewportPrimary) const;

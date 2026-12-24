@@ -29,6 +29,7 @@
 #include "overview/overview.h"
 #include "scene/config_banner.h"
 #include "scene/fps_overlay.h"
+#include "scene/glass_panel.h"
 #include "scene/node.h"
 #include "scene/quit_confirm.h"
 #include "scene/screen_corners.h"
@@ -251,6 +252,7 @@ namespace andromeda {
     m_requestState.connect(&m_output->events.request_state, this, onRequestState);
 
     m_present.connect(&m_output->events.present, this, onPresent);
+    m_committed.connect(&m_output->events.commit, this, onCommitted);
 
     m_destroy.connect(&m_output->events.destroy, this, onDestroy);
 
@@ -2073,9 +2075,7 @@ namespace andromeda {
     if (m_mirrorSource != nullptr) {
       m_mirrorSource->detachMirrorTarget();
     }
-    if (m_lastFrame != nullptr) {
-      wlr_buffer_unlock(m_lastFrame);
-    }
+    forgetFrame();
     if (m_frameRetryTimer != nullptr) {
       wl_event_source_remove(m_frameRetryTimer);
       m_frameRetryTimer = nullptr;
@@ -2093,6 +2093,10 @@ namespace andromeda {
       wl_event_source_remove(m_directScanoutTimer);
       m_directScanoutTimer = nullptr;
     }
+    if (m_fadeBufferTimer != nullptr) {
+      wl_event_source_remove(m_fadeBufferTimer);
+      m_fadeBufferTimer = nullptr;
+    }
     if (m_animationRenderLocked) {
       wlr_output_lock_attach_render(m_output, false);
       m_animationRenderLocked = false;
@@ -2107,6 +2111,7 @@ namespace andromeda {
     m_frame.disconnect();
     m_requestState.disconnect();
     m_present.disconnect();
+    m_committed.disconnect();
     m_destroy.disconnect();
     // Workspace destructors reparent leftover views onto the server trees, so the group has to go before the roots it
     // hangs under.
@@ -2277,13 +2282,14 @@ namespace andromeda {
 
   void Output::updateOptimizedBlur(const wlr_box& fullArea) {
     const auto& blur = config().appearance.blur;
+    // Only on the change: glass still copies its backdrop into one of these buffers with blur off.
+    if (std::exchange(m_blurWasOn, blur.enabled) && !blur.enabled) {
+      fx_renderer_clear_output_effect_buffers(m_output);
+    }
     if (!blur.enabled || !config().optimizedBlurNeeded()) {
       if (m_optimizedBlur != nullptr) {
         wlr_scene_node_destroy(&m_optimizedBlur->node);
         m_optimizedBlur = nullptr;
-      }
-      if (!blur.enabled) {
-        fx_renderer_clear_output_effect_buffers(m_output);
       }
       return;
     }
@@ -2507,8 +2513,18 @@ namespace andromeda {
   }
 
   int Output::onBackdropTimer(void* data) {
-    static_cast<Output*>(data)->pollBackdrops();
+    auto* self = static_cast<Output*>(data);
+    self->m_backdropDue.reset();
+    self->pollBackdrops();
     return 0;
+  }
+
+  void Output::pollBackdropsIn(int ms) {
+    const auto due = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    if (m_backdropTimer != nullptr && (!m_backdropDue || due < *m_backdropDue)) {
+      wl_event_source_timer_update(m_backdropTimer, ms);
+      m_backdropDue = due;
+    }
   }
 
   void Output::pollBackdrops() {
@@ -2519,6 +2535,7 @@ namespace andromeda {
         soonest(layer->pollBackdrop());
       }
     }
+    GlassPanel::pollOpening(this);
     soonest(Popup::pollBackdrops(this));
     for (const auto& view : m_server->views()) {
       if (view->currentOutput() == this) {
@@ -2532,8 +2549,8 @@ namespace andromeda {
         }
       }
     }
-    if (recheckMs > 0 && m_backdropTimer != nullptr) {
-      wl_event_source_timer_update(m_backdropTimer, recheckMs);
+    if (recheckMs > 0) {
+      pollBackdropsIn(recheckMs);
     }
   }
 
@@ -2718,37 +2735,57 @@ namespace andromeda {
         },
         &collect
     );
-    if (collect.boxes.empty()) {
-      return {};
+    std::vector<wlr_box> pixels;
+    pixels.reserve(collect.boxes.size());
+    for (const wlr_box& box : collect.boxes) {
+      pixels.push_back(framePixels(box, zoom));
     }
+    return pixels;
+  }
+
+  wlr_box Output::framePixels(const wlr_box& box, const std::optional<wlr_fbox>& zoom) const {
     int transformedWidth = 0;
     int transformedHeight = 0;
     wlr_output_transformed_resolution(m_output, &transformedWidth, &transformedHeight);
     const double scale = m_output->scale;
     // The magnifier draws its view over the whole frame, `magnify` times larger, with bilinear filtering: a pixel up
-    // to `magnify` past a box edge still blends secure content.
+    // to `magnify` past a box edge still blends the box's content.
     const double magnify = zoom ? layoutBox().width / zoom->width : 1.0;
     const int pad = zoom ? static_cast<int>(std::ceil(magnify)) : 0;
-    std::vector<wlr_box> pixels;
-    pixels.reserve(collect.boxes.size());
-    for (const wlr_box& box : collect.boxes) {
-      const double x = zoom ? (box.x - zoom->x) * magnify : box.x;
-      const double y = zoom ? (box.y - zoom->y) * magnify : box.y;
-      const int x0 = static_cast<int>(std::floor(x * scale)) - pad;
-      const int y0 = static_cast<int>(std::floor(y * scale)) - pad;
-      const wlr_box scaled{
-          .x = x0,
-          .y = y0,
-          .width = static_cast<int>(std::ceil((x + (box.width * magnify)) * scale)) + pad - x0,
-          .height = static_cast<int>(std::ceil((y + (box.height * magnify)) * scale)) + pad - y0,
-      };
-      wlr_box transformed{};
-      wlr_box_transform(
-          &transformed, &scaled, wlr_output_transform_invert(m_output->transform), transformedWidth, transformedHeight
-      );
-      pixels.push_back(transformed);
+    const double x = zoom ? (box.x - zoom->x) * magnify : box.x;
+    const double y = zoom ? (box.y - zoom->y) * magnify : box.y;
+    const int x0 = static_cast<int>(std::floor(x * scale)) - pad;
+    const int y0 = static_cast<int>(std::floor(y * scale)) - pad;
+    const wlr_box scaled{
+        .x = x0,
+        .y = y0,
+        .width = static_cast<int>(std::ceil((x + (box.width * magnify)) * scale)) + pad - x0,
+        .height = static_cast<int>(std::ceil((y + (box.height * magnify)) * scale)) + pad - y0,
+    };
+    wlr_box transformed{};
+    wlr_box_transform(
+        &transformed, &scaled, wlr_output_transform_invert(m_output->transform), transformedWidth, transformedHeight
+    );
+    return transformed;
+  }
+
+  Output::FrameSample Output::sampleLastFrame(fx_backdrop_probe* probe, const wlr_box& box) const {
+    // An HDR frame holds PQ values, which do not read as brightness.
+    if (m_lastFrame == nullptr || !m_output->enabled || hdrActive()) {
+      return FrameSample::None;
     }
-    return pixels;
+    if (!fx_renderer_context_home(m_server->renderer())) {
+      return FrameSample::Busy;
+    }
+    wlr_texture* texture = wlr_texture_from_buffer(m_server->renderer(), m_lastFrame);
+    if (texture == nullptr) {
+      return FrameSample::None;
+    }
+    const wlr_box pixels =
+        framePixels({box.x - m_sceneOutput->x, box.y - m_sceneOutput->y, box.width, box.height}, m_lastFrameZoom);
+    const bool started = fx_backdrop_probe_sample(probe, texture, &pixels);
+    wlr_texture_destroy(texture);
+    return started ? FrameSample::Started : FrameSample::None;
   }
 
   wlr_buffer* Output::acquireRedactBuffer(int width, int height) {
@@ -3575,9 +3612,7 @@ namespace andromeda {
           m_gammaDirty = false;
         }
         if (commitOk && hasBuffer) {
-          if (m_mirrorTargets > 0) {
-            keepFrameForMirrors(state.buffer, zoom);
-          }
+          noteFrame(state.buffer, zoom);
           captureThemeFrame(state.buffer);
           m_lastCommitTearing = commitTearing;
           m_trackingPresentation = true;
@@ -3779,6 +3814,7 @@ namespace andromeda {
     m_frame.disconnect();
     m_requestState.disconnect();
     m_present.disconnect();
+    m_committed.disconnect();
     m_destroy.disconnect();
     if (m_optimizedBlur != nullptr && m_server->scene() != nullptr) {
       wlr_scene_node_destroy(&m_optimizedBlur->node);
@@ -3840,6 +3876,8 @@ namespace andromeda {
 
   void Output::attachMirrorTarget() {
     if (m_mirrorTargets++ == 0) {
+      // The next frame is the first one a mirror may copy: it is held for it.
+      forgetFrame();
       // Hardware cursor planes are not part of the committed frame a mirror copies.
       wlr_output_lock_software_cursors(m_output, true);
       applyDirectScanoutConfig();
@@ -3853,21 +3891,84 @@ namespace andromeda {
     }
     wlr_output_lock_software_cursors(m_output, false);
     applyDirectScanoutConfig();
-    keepFrameForMirrors(nullptr);
+    forgetFrame();
   }
 
-  void Output::keepFrameForMirrors(wlr_buffer* frame, const std::optional<wlr_fbox>& zoom) {
-    if (frame != nullptr) {
-      wlr_buffer_lock(frame);
+  void Output::onCommitted(Output* self, void* data) {
+    const wlr_output_state& state = *static_cast<wlr_output_event_commit*>(data)->state;
+    if ((state.committed & WLR_OUTPUT_STATE_ENABLED) != 0 && !state.enabled) {
+      self->forgetFrame();
     }
-    if (m_lastFrame != nullptr) {
-      wlr_buffer_unlock(m_lastFrame);
-    }
-    m_lastFrame = frame;
-    m_lastFrameSecure.reset();
-    if (frame == nullptr) {
+    self->m_lastCommit = std::chrono::steady_clock::now();
+    self->armFadeBuffers();
+  }
+
+  void Output::armFadeBuffers() {
+    if (!m_output->enabled || !fx_renderer_fade_buffers_missing(m_output)) {
       return;
     }
+    if (m_fadeBufferTimer == nullptr) {
+      m_fadeBufferTimer =
+          wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onFadeBufferTimer, this);
+    }
+    if (m_fadeBufferTimer != nullptr) {
+      wl_event_source_timer_update(m_fadeBufferTimer, static_cast<int>(kFadeBufferQuiet.count()));
+    }
+  }
+
+  int Output::onFadeBufferTimer(void* data) {
+    auto* self = static_cast<Output*>(data);
+    if (!self->m_output->enabled || !outputFrameAllowed(self->m_server->stopping(), self->m_server->session())) {
+      return 0;
+    }
+    // The allocation blocks every output, so all of them have to be still, with no frame on its way.
+    const auto quietSince = std::chrono::steady_clock::now() - kFadeBufferQuiet;
+    const bool busy = self->m_server->configuredWorkPending()
+        || fx_renderer_work_pending(self->m_server->renderer())
+        || std::ranges::any_of(self->m_server->outputs(), [&](const auto& output) {
+             return output->m_lastCommit > quietSince || !output->renderIdle()
+                 || (output->m_output->enabled && output->m_sceneOutput != nullptr
+                     && wlr_scene_output_needs_frame(output->m_sceneOutput));
+           });
+    if (!busy) {
+      const bool prepared = fx_renderer_prepare_fade_buffer(self->m_output);
+      // Counts as a commit, failed or not: another output whose timer is due now waits its turn.
+      self->m_lastCommit = std::chrono::steady_clock::now();
+      if (!prepared) {
+        // The next commit tries again.
+        return 0;
+      }
+    }
+    self->armFadeBuffers();
+    return 0;
+  }
+
+  void Output::forgetFrame() {
+    m_lastFrameGone.disconnect();
+    wlr_buffer* frame = std::exchange(m_lastFrame, nullptr);
+    if (std::exchange(m_lastFrameHeld, false)) {
+      wlr_buffer_unlock(frame);
+    }
+    m_lastFrameSecure.reset();
+  }
+
+  void Output::noteFrame(wlr_buffer* frame, const std::optional<wlr_fbox>& zoom) {
+    const bool held = m_mirrorTargets > 0;
+    if (held) {
+      wlr_buffer_lock(frame);
+    }
+    if (frame != m_lastFrame || held != m_lastFrameHeld) {
+      forgetFrame();
+      m_lastFrame = frame;
+      m_lastFrameHeld = held;
+      m_lastFrameGone.connect(&frame->events.destroy, [this](void*) { forgetFrame(); });
+    } else {
+      m_lastFrameSecure.reset();
+      if (held) {
+        wlr_buffer_unlock(frame);
+      }
+    }
+    m_lastFrameZoom = zoom;
     bool captured = false;
     for (const auto& output : m_server->outputs()) {
       if (output->m_mirrorSource == this) {

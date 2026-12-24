@@ -94,7 +94,9 @@ int main() {
   // A renamed entry gives way to its new name, and stays while that one is not installed.
   TEST_CHECK(countId(entries, "dev.andromeda.Settings") == 1);
   TEST_CHECK(countId(entries, "dev.noctalia.Noctalia") == 0);
-  TEST_CHECK(countId(entries, "dev.noctalia.Noctalia.Annotator") == 1);
+  // The scan always reads /usr/share, where an installed desktop has the new name.
+  const std::size_t installed = countId(entries, "dev.andromeda.Annotator");
+  TEST_CHECK(countId(entries, "dev.noctalia.Noctalia.Annotator") + installed == 1);
 
   DirectoryWatcher dirs;
   std::optional<DesktopEntryWatch> watch(std::in_place, dirs);

@@ -2438,6 +2438,7 @@ namespace andromeda {
             .clipHintToUsable = true,
             .reserveScrollingViewportEdges = true,
             .endpointGapsOutsideColumns = false,
+            .columnWidth = grab->sourceWidth,
         }
     );
     if (grab->drop.hintBox.width > 0 && grab->drop.hintBox.height > 0) {

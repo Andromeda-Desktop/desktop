@@ -12,6 +12,7 @@
 #include "design_tokens.h"
 #include "protocols/async_file_writer.h"
 #include "theme/desktop_theme.h"
+#include "tests/async_file_wait.h"
 #include "ui/token_slots.h"
 
 #include <algorithm>
@@ -257,7 +258,7 @@ int main() {
   std::mt19937 rng(20261128);
   std::uniform_int_distribution<int> pick(0, 99);
   for (int sequence = 0; sequence < 60 && g_ok; ++sequence) {
-    std::filesystem::remove_all(root);
+    removeTree(root);
     writeFile(root / "config" / "andromeda" / "shell" / "config.toml", "[theme]\ndesktop_theme = \"deep\"\n");
     Oracle o;
     writeFile(paths.theme, themeText(12));
@@ -351,7 +352,7 @@ int main() {
     expect(last.empty(), std::format("{}\noverrides.toml:\n{}theme-overrides.toml:\n{}", last, readFile(paths.s2),
                                      readFile(paths.s4)));
   }
-  std::filesystem::remove_all(root);
+  removeTree(root);
   if (!g_ok) {
     return 1;
   }

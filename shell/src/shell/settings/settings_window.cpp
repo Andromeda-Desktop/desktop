@@ -1055,7 +1055,7 @@ void SettingsWindow::scheduleDeferredRebuild() {
   m_deferredRebuildQueued = true;
   DeferredCall::callLaterIfAlive(m_aliveGuard, [this] {
     m_deferredRebuildQueued = false;
-    const bool sceneRebuild = m_deferredSceneRebuild;
+    const bool sceneRebuild = m_deferredSceneRebuild || m_sceneLanguage != i18n::Service::instance().language();
     const bool refreshRegistry = m_deferredRefreshRegistry;
     const bool refreshFilterRow = m_deferredRefreshFilterRow;
     const bool rebuildEditorSheet = m_deferredRebuildEditorSheet;

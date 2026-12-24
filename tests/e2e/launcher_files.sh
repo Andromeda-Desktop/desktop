@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Launcher Files section end to end: andromeda-index serves a private home; a file written after the daemon started
 # is found from the launcher by a word inside within 5 s and by name within 1 s of the write, and Enter opens it with
-# its default app. A Git checkout is found by name as a repo row, and Enter opens a terminal there. Artifacts in $OUT
+# its default app. The preview gets the line that matched, a typed path lists its folder, and Right goes into a folder. A Git checkout is found by name as a repo row, and Enter opens a terminal there. Artifacts in $OUT
 # (default ./artifacts/launcher-files).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/launcher-files}
@@ -37,11 +37,11 @@ BEFORE_NOCTALIA='export PATH="$RUNTIME/bin:$PATH"' with_noctalia '
     answers() { grep -c "files for \"$1\"" "$OUT/noctalia.log" || true; }
     while true; do
       before=$(answers "$1")
-      "$NOCTALIA" msg panel-open launcher "$1" > /dev/null
+      # A fresh one: a launcher caught while it closes keeps its text and its last answer, and asks nothing.
+      open_launcher "$1"
       wait_for "the launcher got no answer from the index" eval "(( \$(answers \"$1\") > before ))"
       grep "files for \"$1\"" "$OUT/noctalia.log" | tail -1 | grep -q "\] 1 files" && break
       (( ($(date +%s%N) - written) < $2 )) || { echo "FAIL: \"$1\" was not found in time"; exit 1; }
-      "$NOCTALIA" msg panel-close > /dev/null
     done
     echo "\"$1\" found $(( ($(date +%s%N) - written) / 1000000 )) ms after the write" | tee -a "$OUT/result.txt"
   }
@@ -49,6 +49,11 @@ BEFORE_NOCTALIA='export PATH="$RUNTIME/bin:$PATH"' with_noctalia '
   printf "the quokkaberry harvest\n" > "$HOME/Documents/harvest-notes.txt"
   written=$(date +%s%N)
   find_file quokkaberry 5000000000
+  # "the quokkaberry harvest" is 23 bytes.
+  wait_for "the preview did not get the line that matched" eval \
+    "grep -q \"the line of harvest-notes.txt: 23 bytes\" \"$OUT/noctalia.log\""
+  "$ANDROMEDA" settle > /dev/null
+  grim "$OUT/matched-line.png"
   "$NOCTALIA" msg panel-close > /dev/null
 
   printf "totals\n" > "$file"
@@ -57,6 +62,23 @@ BEFORE_NOCTALIA='export PATH="$RUNTIME/bin:$PATH"' with_noctalia '
 
   wtype -k Return
   wait_for "Enter did not open the file" eval "[[ -s \"$RUNTIME/opened\" ]]"
+  [[ $(cat "$RUNTIME/opened") == "$file" ]] || { echo "FAIL: opened $(cat "$RUNTIME/opened")"; exit 1; }
+  "$NOCTALIA" msg panel-close > /dev/null
+
+  # A typed path lists its folder: the folder, then the two files. Right goes into the folder typed so far.
+  rows_for() { grep -q "$1 rows for the path \"$2\"" "$OUT/noctalia.log"; }
+  "$NOCTALIA" msg panel-open launcher "~/Docum" > /dev/null
+  wait_for "the typed path did not list ~/Documents" rows_for 1 "~/Docum"
+  "$ANDROMEDA" settle > /dev/null
+  wtype -k Right
+  wait_for "Right did not go into the folder" rows_for 3 "~/Documents/"
+  wtype zebra
+  wait_for "typing on did not narrow the folder" rows_for 1 "~/Documents/zebra"
+  "$ANDROMEDA" settle > /dev/null
+  grim "$OUT/typed-path.png"
+  : > "$RUNTIME/opened"
+  wtype -k Return
+  wait_for "Enter did not open the file of a typed path" eval "[[ -s \"$RUNTIME/opened\" ]]"
   [[ $(cat "$RUNTIME/opened") == "$file" ]] || { echo "FAIL: opened $(cat "$RUNTIME/opened")"; exit 1; }
   "$NOCTALIA" msg panel-close > /dev/null
 

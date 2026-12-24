@@ -99,17 +99,14 @@ namespace {
     expect(bench.list.scrollView().maxScrollOffset() == before + 60.0F, "the content must take the item's new height");
   }
 
-  void scrollbarRoomFollowsTheContent() {
+  void aScrollbarTakesNoRoom() {
     Bench bench(5);
     const float wide = bench.list.scrollView().content()->width();
     bench.rows.revisions.resize(100, 1);
     bench.rows.heights.resize(100, 30.0F);
     bench.relayout();
-    expect(bench.list.scrollView().content()->width() < wide, "a list that scrolls must leave room for its scrollbar");
-    bench.rows.revisions.resize(5);
-    bench.rows.heights.resize(5);
-    bench.relayout();
-    expect(bench.list.scrollView().content()->width() == wide, "a list that fits again must take the full width");
+    expect(bench.list.scrollView().maxScrollOffset() > 0.0F, "the longer list must scroll");
+    expect(bench.list.scrollView().content()->width() == wide, "a list that scrolls must keep its full width");
   }
 
 } // namespace
@@ -117,6 +114,6 @@ namespace {
 int main() {
   scrollingMeasuresNothing();
   onlyChangedItemsAreMeasured();
-  scrollbarRoomFollowsTheContent();
+  aScrollbarTakesNoRoom();
   return gFailures == 0 ? 0 : 1;
 }

@@ -136,18 +136,18 @@ public:
   // dsk_surface_v1.window_icon (v19): the window's icon box on this surface; an empty box forgets it.
   bool windowIcon(const std::string& identifier, int x, int y, int width, int height);
   bool launchFrom(int x, int y, int width, int height);
-  // Protocol version 13: the compositor draws glass in this shape over the surface; before version 33 without an edge.
+  // Protocol version 13: the compositor draws glass in this shape over the surface; before version 34 without an edge.
   // An empty shape removes it. Applies on the next commit. False when the compositor lacks it or the buffer cannot be
   // made.
   bool setGlassMask(wl_shm* shm, const GlassShape& shape);
-  // Version 33: the glass of a mask is the clock role's, readable with nothing under it.
+  // Version 34: the glass of a mask is the clock role's, readable with nothing under it.
   [[nodiscard]] bool shapesGlass() const noexcept;
-  // Version 33: what stands in front of the mask, `alpha` of width x height stretched over its rect; empty = nothing.
+  // Version 34: what stands in front of the mask, `alpha` of width x height stretched over its rect; empty = nothing.
   // Kept until replaced or the mask is removed. Applies on the next commit, like the mask.
   bool setGlassMaskFront(wl_shm* shm, std::span<const std::uint8_t> alpha, int width, int height);
-  // Version 33: how much of the mask's glass shows, 0 to 1. Kept until replaced. Applies on the next commit.
+  // Version 34: how much of the mask's glass shows, 0 to 1. Kept until replaced. Applies on the next commit.
   bool setGlassMaskOpacity(float opacity);
-  // dsk_surface_v1.glass_mask_ink (v33): the ink of text beside the mask, white until the first call.
+  // dsk_surface_v1.glass_mask_ink (v34): the ink of text beside the mask, white until the first call.
   void setOnGlassMaskInk(std::function<void(glass::Ink ink, bool animate)> callback) {
     m_onGlassMaskInk = std::move(callback);
   }
@@ -165,8 +165,12 @@ public:
   void setOnPresence(std::function<void(uint32_t presence)> callback) { m_onPresence = std::move(callback); }
   // dsk_surface_v1.backdrop_luminance (v21): the backdrop's mean luminance, 0 to 1, while the probe is on.
   void setOnLuminance(std::function<void(float luminance)> callback) { m_onLuminance = std::move(callback); }
-  // dsk_surface_v1.ink (v32) of the surface's own role glass; `animate` false on the first one: show it at once.
-  void setOnInk(std::function<void(glass::Ink ink, bool animate)> callback) { m_onInk = std::move(callback); }
+  // dsk_surface_v1.ink (v32) of the surface's own role glass; `animate` false on the first one: show it at once. An ink
+  // told before the callback was set runs it now.
+  void setOnInk(std::function<void(glass::Ink ink, bool animate)> callback);
+  // Protocol version 33, before the first commit: the glass this surface is about to show, so that its ink can arrive
+  // while the content is prepared. `rect` is surface-local. `goesOnFrom`: the surface whose glass it goes on showing.
+  void announceGlass(glass::Role role, const InputRect& rect, const DskSurfaceClient* goesOnFrom);
 
   [[nodiscard]] dsk_surface_v1* resource() const noexcept { return m_surface; }
   [[nodiscard]] wl_surface* surface() const noexcept { return m_wlSurface; }
@@ -214,6 +218,7 @@ private:
   std::function<void(uint32_t)> m_onPresence;
   std::function<void(float)> m_onLuminance;
   std::function<void(glass::Ink, bool)> m_onInk;
+  std::optional<glass::Ink> m_ink;
   std::function<void(glass::Ink, bool)> m_onGlassMaskInk;
   std::unordered_map<uint32_t, DoneCallback> m_pending;
   std::unordered_map<uint32_t, StartedCallback> m_started;

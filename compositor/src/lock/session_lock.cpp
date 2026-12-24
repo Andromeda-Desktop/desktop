@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <format>
 #include <utility>
 
@@ -17,13 +18,22 @@ namespace andromeda {
 
   namespace {
     constexpr Logger kLog("lock");
-    constexpr int kSurfaceDeadlineMs = 3000;
+    // The desktop stays visible while the lock client draws its first frame, normally within 70 ms; a slower one starts
+    // behind the blank.
+    constexpr int kSurfaceDeadlineMs = 250;
     // An output whose commits keep failing never presents; past this the lock stops waiting for it.
     constexpr int kPresentDeadlineMs = 3000;
     // An animating lock client commits at every vblank of every output (344 lines/s on a 144 Hz and a 200 Hz output in
     // incident 2026-12-17), and two outputs taking turns defeat the logger's repeat folding. One line per surface per
     // interval, with the commit count; a redraw after a quiet spell is still logged at once, which the tests rely on.
     constexpr int64_t kFrameLogIntervalNs = 250'000'000;
+
+    int surfaceDeadlineMs() {
+      // ANDROMEDA_LOCK_SURFACE_MS lengthens the wait for the harness checks that look into it.
+      const char* wait = std::getenv("ANDROMEDA_LOCK_SURFACE_MS");
+      const int ms = wait != nullptr ? std::atoi(wait) : 0;
+      return ms > 0 ? ms : kSurfaceDeadlineMs;
+    }
   } // namespace
 
   LockSurface::LockSurface(Server& server, wlr_session_lock_surface_v1* lockSurface, wlr_scene_tree* parent)
@@ -332,7 +342,7 @@ namespace andromeda {
       beginPresenting(false);
       return;
     }
-    if (m_deadline == nullptr || wl_event_source_timer_update(m_deadline, kSurfaceDeadlineMs) < 0) {
+    if (m_deadline == nullptr || wl_event_source_timer_update(m_deadline, surfaceDeadlineMs()) < 0) {
       kLog.error("failed to arm session lock surface deadline; using secure blank immediately");
       beginPresenting(true);
     }
@@ -532,7 +542,7 @@ namespace andromeda {
       break;
     }
     if (deadlineExpired) {
-      kLog.warn("lock surfaces were not ready after {} ms; using the secure blank", kSurfaceDeadlineMs);
+      kLog.warn("lock surfaces were not ready after {} ms; using the secure blank", surfaceDeadlineMs());
     }
 
     m_phase = Phase::Presenting;

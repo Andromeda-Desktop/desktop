@@ -23,7 +23,7 @@ display optical size carries its own tight spacing, so tracking is 0 (adding bot
 | hero | 80 / 80 | 300 | 0 | lock-screen clock only (sizes S-XL in §9.15) |
 
 - Three weights only: 400, 500, 600. 300 only at 48 px and up (hero): Apple HIG avoids Light weights at small sizes.
-  No 700.
+  700 only for the names on control center tiles, with 600 for their status text: the clearest glass (user, 2026-12-23).
 - **No text below 11 px** at text size M (HIG minimums: macOS 10 pt, iOS 11 pt). Size S may reach 10 px.
 - **On glass, +100 weight** for body and footnote (400 -> 500): text over blur needs the extra stem. The solid
   fallback keeps the same weight, so text never reflows when glass turns solid.

@@ -336,7 +336,7 @@ namespace {
   constexpr auto kPositionRetryInterval = std::chrono::milliseconds{1000};
   constexpr auto kPositionCandidateRetryInterval = std::chrono::milliseconds{250};
   // A player whose Position does not advance while Playing (a stalled stream, a phone player bridged with a fixed
-  // position) never confirms a candidate: stop polling after this many misses instead of every 250 ms forever.
+  // position) never confirms a candidate: after this many misses wait for the guard window's end, not 250 ms.
   constexpr int kMaxPositionCandidateMisses = 8;
   constexpr auto kPositionRetryInitialBackoff = std::chrono::milliseconds{2000};
   constexpr auto kPositionRetryMaxBackoff = std::chrono::milliseconds{30'000};
@@ -617,25 +617,39 @@ void MprisService::applyPositionSample(const std::string& busName, int64_t rawPo
         && candidateFresh
         && std::llabs(candidateIt->second - normalizedUs) <= kPositionCandidateToleranceUs;
 
+    // A player can report its position in steps of up to a second: a candidate it has not left yet stays.
+    bool candidateWaits = false;
     if (candidateMatches && playerIt->second.playbackStatus == PlaybackStatus::Playing) {
       const auto elapsedSinceCandidateUs =
           std::chrono::duration_cast<std::chrono::microseconds>(now - candidateAtIt->second).count();
       const std::int64_t progressUs = normalizedUs - candidateIt->second;
       const std::int64_t maxExpectedProgressUs = elapsedSinceCandidateUs
           + std::chrono::duration_cast<std::chrono::microseconds>(kRecentTrackChangeSlack).count();
-      candidateMatches = progressUs >= kPositionCandidateMinProgressUs && progressUs <= maxExpectedProgressUs;
+      candidateWaits = progressUs >= 0 && progressUs < kPositionCandidateMinProgressUs;
+      candidateMatches = !candidateWaits && progressUs >= 0 && progressUs <= maxExpectedProgressUs;
     }
 
     if (!candidateMatches) {
-      m_pendingPositionCandidateUs[busName] = normalizedUs;
-      m_pendingPositionCandidateMatches[busName] = 0;
-      m_pendingPositionCandidateAt[busName] = now;
-      if (playerIt->second.playbackStatus == PlaybackStatus::Playing && shouldRetryPropertiesRefresh(busName)
-          && ++m_positionCandidateMisses[busName] <= kMaxPositionCandidateMisses) {
-        schedulePositionRefreshRetry(busName, kPositionCandidateRetryInterval, false);
+      if (!candidateWaits) {
+        m_pendingPositionCandidateUs[busName] = normalizedUs;
+        m_pendingPositionCandidateMatches[busName] = 0;
+        m_pendingPositionCandidateAt[busName] = now;
+      }
+      if (playerIt->second.playbackStatus == PlaybackStatus::Playing && shouldRetryPropertiesRefresh(busName)) {
+        const int misses = ++m_positionCandidateMisses[busName];
+        if (misses <= kMaxPositionCandidateMisses) {
+          schedulePositionRefreshRetry(busName, kPositionCandidateRetryInterval, false);
+        } else if (guardingRecentTrackChange) {
+          // Any sample counts once the guard ends.
+          const auto guardLeft = std::chrono::ceil<std::chrono::milliseconds>(
+              trackChangeIt->second + kRecentTrackChangeGuardWindow - now
+          );
+          schedulePositionRefreshRetry(busName, guardLeft, false);
+        }
       }
       return;
     }
+    m_positionCandidateMisses.erase(busName);
 
     if (guardingRecentTrackChange && playerIt->second.playbackStatus == PlaybackStatus::Playing) {
       int& matchCount = m_pendingPositionCandidateMatches[busName];

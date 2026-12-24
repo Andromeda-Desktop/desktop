@@ -240,6 +240,26 @@
       "password-or-face": "Password, or press Enter for Face Unlock",
       "password-placeholder": "Password",
       "title": "Authentication Required"
+    },
+    "greeter": {
+      "password": "Password",
+      "session": "Andromeda session",
+      "press-key": "Press any key to sign in",
+      "other-users": "Other users",
+      "sleep": "Sleep",
+      "restart": "Restart",
+      "shut-down": "Shut down",
+      "unavailable": "Login is not available",
+      "no-user": "No user selected",
+      "no-session": "No session is installed",
+      "wrong-password": "Wrong password",
+      "retrying": "Login isn't ready yet. Trying again…",
+      "start-failed": "Couldn't start your session. Try again.",
+      "check-failed": "Couldn't check your password. Try again.",
+      "checking-key": "Checking your key",
+      "type-key": "Type your key",
+      "waiting-for-key": "WAITING FOR KEY",
+      "access-granted": "ACCESS GRANTED"
     }
   },
   "bar": {
@@ -465,6 +485,7 @@
         "credentials": "No password is stored for this account, or it could not be read.",
         "credentials-locked": "The keyring holding its credentials is locked; unlock it, then retry.",
         "google-authorization": "Google authorization is missing or was revoked; reconnect the account.",
+        "google-unavailable": "Google authorization is missing, was revoked or could not be read. Retry first: signing in to Google again is not available in this version.",
         "invalid-response": "The server's response could not be read.",
         "network": "The server could not be reached.",
         "no-calendars": "No calendars with events were found.",
@@ -593,6 +614,30 @@
       "weather-high-low": "High {high}° · Low {low}°"
     },
     "detail": {
+      "caffeine": {
+        "keep-on": "Keep the screen on",
+        "one-hour": "For 1 hour",
+        "thirty-minutes": "For 30 minutes",
+        "two-hours": "For 2 hours",
+        "unavailable": "Caffeine unavailable",
+        "unavailable-body": "Nothing here can keep the screen on.",
+        "until-off": "Until I turn it off"
+      },
+      "vpn": {
+        "connected": "Connected",
+        "connecting": "Connecting...",
+        "none": "No VPN yet",
+        "none-body": "A VPN you add to the network settings shows here.",
+        "settings": "Network Settings..."
+      },
+      "night-light": {
+        "always": "Always On",
+        "room-light-body": "Matches the light around you",
+        "schedule": "Sunset to Sunrise",
+        "unavailable": "Night Light unavailable",
+        "unavailable-body": "This display does not let the color be changed.",
+        "warmth": "Warmth"
+      },
       "bluetooth": {
         "cancel": "Cancel",
         "code": "Code",
@@ -667,11 +712,17 @@
         "clear": "Clear",
         "clear-all": "Clear All",
         "days": "{count} d",
+        "earlier": "Earlier",
         "empty": "No notifications",
+        "end-focus": "Turn Off",
+        "focus-on": "{focus} is on",
+        "held": "{count} held: {apps}",
+        "held-plural": "{count} held: {apps}",
         "hours": "{count} h",
         "minutes": "{count} min",
         "now": "now",
-        "title": "Notifications"
+        "title": "Notifications",
+        "undo": "Undo"
       },
       "phone": {
         "files": "Send files...",
@@ -1010,6 +1061,7 @@
       "audio": "Audio",
       "bluetooth": "Bluetooth",
       "caffeine": "Caffeine",
+      "vpn": "VPN",
       "lid-keep-awake": "Lid keep awake",
       "clipboard": "Clipboard",
       "dark-mode": {
@@ -1213,16 +1265,19 @@
       "dark-mode": "Dark Mode",
       "done": "Done",
       "edit-controls": "Edit Controls",
-      "edit-hint": "Drag to reorder. Page 2 starts after the fourth control.",
+      "edit-hint": "Drag to reorder. Pull a corner to resize.",
       "edit-tooltip": "Edit controls",
       "focus": "Focus",
+      "from": "From {time}",
       "muted": "Muted",
       "notifications": "{count} notification",
       "notifications-plural": "{count} notifications",
       "off": "Off",
       "on": "On",
+      "page": "Page {page}",
       "power-hint": "Lock, restart, shut down",
       "settings-tooltip": "Settings",
+      "until": "Until {time}",
       "wifi": "Wi-Fi"
     },
     "power-menu": {
@@ -1263,29 +1318,38 @@
       "show": "Show",
       "force-quit": "Force Quit",
       "still-open": "Still open",
+      "windows-open": "{count} windows open",
+      "blockers": "{count} app is still open",
+      "blockers-plural": "{count} apps are still open",
       "end": {
         "reboot": {
           "title": "Restart your PC?",
           "body": "It restarts by itself in {seconds} seconds.",
           "button": "Restart",
-          "blockers": "{count} apps are keeping your PC from restarting",
-          "blockers-body": "Save your work, or restart anyway. It goes on by itself once they close.",
+          "blockers-body": "Your PC restarts by itself once it closes.",
+          "blockers-body-plural": "Your PC restarts by itself once they close.",
+          "waiting": "Restart waiting for {count} app",
+          "waiting-plural": "Restart waiting for {count} apps",
           "anyway": "Restart Anyway"
         },
         "shutdown": {
           "title": "Shut down your PC?",
           "body": "It shuts down by itself in {seconds} seconds.",
           "button": "Shut Down",
-          "blockers": "{count} apps are keeping your PC from shutting down",
-          "blockers-body": "Save your work, or shut down anyway. It goes on by itself once they close.",
+          "blockers-body": "Your PC shuts down by itself once it closes.",
+          "blockers-body-plural": "Your PC shuts down by itself once they close.",
+          "waiting": "Shutdown waiting for {count} app",
+          "waiting-plural": "Shutdown waiting for {count} apps",
           "anyway": "Shut Down Anyway"
         },
         "logout": {
           "title": "Log out?",
           "body": "You are logged out in {seconds} seconds.",
           "button": "Log Out",
-          "blockers": "{count} apps are keeping you from logging out",
-          "blockers-body": "Save your work, or log out anyway. It goes on by itself once they close.",
+          "blockers-body": "You are logged out once it closes.",
+          "blockers-body-plural": "You are logged out once they close.",
+          "waiting": "Logout waiting for {count} app",
+          "waiting-plural": "Logout waiting for {count} apps",
           "anyway": "Log Out Anyway"
         }
       }
@@ -1488,6 +1552,97 @@
     }
   },
   "launcher": {
+    "actions": {
+      "change": "Change",
+      "close-window": "Close Window",
+      "confirm": "{name}? Press Enter again",
+      "copy-answer": "Copy Answer",
+      "change-key": "Change Key ({key})…",
+      "change-nickname": "Change Nickname “{name}”…",
+      "copy-calculation": "Copy with Calculation",
+      "copy-link": "Copy Link",
+      "filter": "Filter actions",
+      "float-or-tile": "Float or Tile",
+      "force-close": "Force Close",
+      "forget": "Remove from Suggestions",
+      "force-quit": "Force Quit",
+      "minimize": "Minimize",
+      "move-to-workspace": "Move to Workspace",
+      "none": "No matching action",
+      "open-in-settings": "Open in Settings",
+      "open-terminal": "Open Terminal Here",
+      "quick-look": "Quick Look",
+      "quit": "Quit",
+      "reset-setting": "Put Back the Default",
+      "key-hint": "Press the keys for {name}",
+      "key-waiting": "Press the keys now, or Escape",
+      "look-inside": "Look Inside",
+      "nickname-example": "A short name, like “ps”",
+      "nickname-hint": "Nickname for {name}",
+      "remove-key": "Remove Key ({key})",
+      "remove-nickname": "Remove Nickname “{name}”",
+      "reveal": "Reveal in Files",
+      "run-again": "{name} Now",
+      "search-again": "Search Again",
+      "search-web": "Search",
+      "send-to": "Send to {name}",
+      "setting-failed": "Couldn’t change “{name}”",
+      "set-key": "Set Key…",
+      "set-nickname": "Set Nickname…",
+      "skin-tone": "Skin Tone",
+      "switch-to": "Switch To",
+      "trash-failed": "Couldn’t move “{name}” to the Trash",
+      "trashed": "“{name}” moved to the Trash",
+      "turn-off": "Turn Off",
+      "take-key": "Use {key} instead of “{other}”",
+      "take-nickname": "Use “{name}” instead of “{other}”",
+      "turn-on": "Turn On",
+      "use-key": "Use {key}",
+      "use-nickname": "Use “{name}”",
+      "workspace": "Workspace {index}"
+    },
+    "scripts": {
+      "copied": "{name}: copied",
+      "edit": "Edit Script",
+      "exit-code": "It ended with code {code}",
+      "failed": "“{name}” failed",
+      "folder": "Open Scripts Folder",
+      "kind": "Script",
+      "run": "Run",
+      "title": "Scripts",
+      "with-value": "{name}: “{value}”"
+    },
+    "suggestions": {
+      "last-search": "Last Search"
+    },
+    "quicklinks": {
+      "address": "Address",
+      "name-example": "A short name, like “gh”",
+      "name-hint": "Short name for {name}",
+      "open": "Open {name}",
+      "remove": "Remove Quicklink “{name}”",
+      "save": "Save as Quicklink…",
+      "search": "Search {site} for “{query}”",
+      "search-site": "Search {site}",
+      "title": "Quicklinks"
+    },
+    "commands": {
+      "brightness": "Brightness",
+      "failed": "“{name}” didn’t work",
+      "kind": "Command",
+      "microphone": "Microphone Volume",
+      "set-level": "Set {name} to {value}",
+      "snap-bottom": "Snap Window to the Bottom",
+      "snap-left": "Snap Window Left",
+      "snap-right": "Snap Window Right",
+      "snap-top": "Snap Window to the Top",
+      "title": "Commands",
+      "turn-off": "Turn {name} Off",
+      "turn-on": "Turn {name} On",
+      "volume": "Volume",
+      "workspace": "Switch to Workspace {index}",
+      "workspace-words": "Workspace"
+    },
     "start": {
       "all": "All",
       "back": "All apps",
@@ -1501,9 +1656,7 @@
       "view": "View: {view}"
     },
     "top-hit": {
-      "application": "Application",
-      "windows-open": "{count} window open",
-      "windows-open-plural": "{count} windows open"
+      "application": "Application"
     },
     "browser": {
       "actions": {
@@ -1525,10 +1678,8 @@
         "use-default-order": "Use Default Ordering"
       },
       "sections": {
-        "actions": "Actions",
         "all-apps": "All Apps",
         "commands": "Commands",
-        "controls": "Controls",
         "other-apps": "Other Apps",
         "pinned": "Pinned",
         "providers": "Providers",
@@ -1669,25 +1820,13 @@
       "open-controls": "Open in Control Center",
       "actions-hint": "Actions",
       "back-hint": "Back",
-      "kind-hint": "Kind",
-      "category": "Category",
-      "close-hint": "Close",
       "open": "Open",
-      "last-opened": "Last opened",
       "open-hint": "Open ↩",
-      "opened": "Opened",
       "paste": "Paste",
-      "paste-hint": "Paste ↩",
       "recent": "Recent",
-      "result-count": "{count} result",
-      "result-count-plural": "{count} results",
       "results": "Results",
       "search-web": "Search the web for “{query}”",
-      "times": "{count} time",
-      "times-plural": "{count} times",
-      "unicode": "Unicode",
-      "used": "Used",
-      "new-window": "New Window"
+      "keep-hint": "Keep"
     },
     "search-placeholder": "Search",
     "mode-placeholder": {
@@ -1706,9 +1845,8 @@
       "typography": "Typography"
     },
     "files": {
+      "changed": "Changed {time}",
       "copy-path": "Copy Path",
-      "count": "{count} file",
-      "count-plural": "{count} files",
       "kinds": {
         "all": "All",
         "audio": "Audio",
@@ -1720,10 +1858,7 @@
         "slides": "Slides",
         "video": "Videos"
       },
-      "modified": "Modified",
-      "reveal": "Reveal",
       "show-all": "Show all files",
-      "size": "Size",
       "title": "Files"
     },
     "klipy": {
@@ -1797,6 +1932,7 @@
       "wallpaper-blur": "Blur",
       "wallpaper-dim": "Dim",
       "wallpaper-foot": "0 = sharp wallpaper · Same as desktop · Live wallpapers pause on battery saver and while the screen is off",
+      "wallpaper-foot-software": "This video plays without GPU decoding, which uses more battery. A VA-API driver for your graphics card may fix it.",
       "wallpaper-empty": "No wallpapers in {dir}",
       "layouts": {
         "centered": "Centered",
@@ -1855,6 +1991,7 @@
     },
     "authenticating": "Authenticating…",
     "authentication-failed": "Authentication failed",
+    "battery-low": "Battery low · {percent}%",
     "caps-lock-on": "Caps Lock is on",
     "failed-unlocks": {
       "summary": "Wrong password while locked ({count}×)",
@@ -1893,12 +2030,25 @@
     "glance-hint": "Press any key to unlock",
     "glance-hint-face": "Press any key or look at the camera to unlock",
     "glance-hint-face-request": "Press any key, then tap the face icon to unlock",
+    "expired": {
+      "notice": "Your password has expired. Choose a new one.",
+      "new": "New password",
+      "repeat": "New password again",
+      "mismatch": "The two passwords are not the same. Try again.",
+      "failed": "Your password was not changed"
+    },
     "password-cleared": "Password cleared",
     "password-placeholder": "Password",
+    "hint-biometrics-off": "Too many face and fingerprint attempts. Enter your password to unlock.",
     "hint-face": "Or look at the camera",
     "hint-face-fingerprint": "Or press Enter for Face Unlock, or touch the sensor",
     "hint-face-request": "Or press Enter for Face Unlock",
     "hint-fingerprint": "Touch the sensor or type your password",
+    "hint-lock-down": "Locked down. Enter your password to unlock.",
+    "hint-password-age": "Your password is needed every 3 days. Enter it to unlock.",
+    "hint-password-attempts": "Too many attempts. Enter your password to unlock.",
+    "hint-fingerprint-busy": "Another app is using the fingerprint reader. Enter your password.",
+    "hint-fingerprint-paused": "Fingerprint reader paused. Type your password or try again in a minute.",
     "pam-error": "Can't check your password: {message}",
     "password-required": "Password required",
     "ready": "Type your password and press Enter.",
@@ -1908,7 +2058,10 @@
       "type": "Type your key"
     },
     "unlocked": "Unlocked",
+    "window-title": "Lock screen",
     "wrong-password": "Wrong password",
+    "wrong-password-forgotten": "Wrong password. Forgot it? Another administrator of this computer can set a new one.",
+    "wrong-password-or-sensor": "Wrong password — try again or touch the sensor",
     "waiting": "Waiting for lock confirmation…",
     "phone-lock": {
       "body": "Face unlock is off until you type your password",
@@ -1926,6 +2079,18 @@
     "copy-code": {
       "button": "Copy {code}",
       "copied": "Copied"
+    },
+    "open-link": "Open {site}",
+    "quiet": {
+      "always": "Until I Turn It Back On",
+      "apps": "Quiet apps",
+      "hour": "For 1 Hour",
+      "on": "quiet",
+      "title": "Quiet {app}",
+      "tomorrow": "Until Tomorrow",
+      "unmute": "Show Its Pop-ups Again",
+      "unmute-short": "Unmute",
+      "until": "quiet until {time}"
     },
     "inline-reply": {
       "button": "Reply",
@@ -2205,6 +2370,7 @@
       "hibernate": "Hibernate",
       "lock": "Lock",
       "lock-and-suspend": "Lock & Sleep",
+      "lock-down": "Lock Down",
       "logout": "Log Out",
       "reboot": "Restart",
       "reboot-uefi": "Restart to UEFI",
@@ -2234,18 +2400,22 @@
     "copy-text-failed": "Couldn't copy the text",
     "drag-all": "Drag all",
     "drag-all-tooltip": "Drag everything on the Shelf",
-    "drop-hint": "Drop files, links or text",
+    "drop-hint": "Drop anything here",
+    "drop-release": "Release to keep",
+    "earlier": "Earlier",
     "items": "{count} item",
     "items-plural": "{count} items",
+    "just-now": "Just now",
     "link-copied": "Link copied",
     "on-shelf": "On Shelf",
     "on-shelf-count": "On Shelf · {count}",
     "on-shelf-empty": "Nothing on the Shelf",
     "open-in-files": "Open in Files",
     "open-link-failed": "Couldn't open the link",
-    "paste-hint": "or paste with Ctrl V",
+    "paste-hint": "or Ctrl V",
     "paste-nothing": "Nothing to paste",
     "quick-look-unavailable": "Quick Look unavailable",
+    "show-in-files": "Show in Files",
     "browser": {
       "back": "Back (Alt+Left)",
       "indexed-only": "Indexed locations only",
@@ -2308,9 +2478,11 @@
       "screenshots": "Screenshots"
     },
     "search": {
+      "close": "Close search (Esc)",
       "files": "Search files",
       "folder": "Search this folder",
       "name": "Search Shelf files",
+      "open": "Search (Ctrl+F)",
       "pc": "Search this PC",
       "recent": "Search recent files",
       "shelf": "Search Shelf"
@@ -2336,6 +2508,19 @@
       "placeholder": "Search apps…",
       "remove": "Remove",
       "title": "Add App"
+    },
+    "focus": {
+      "choose": "Choose…",
+      "summary-apps": "{count} app breaks through",
+      "summary-apps-plural": "{count} apps break through",
+      "summary-none": "No apps break through",
+      "apps": {"label": "Apps that break through", "description": "Their notifications show while this focus is on"},
+      "calls": {"label": "Phone calls", "description": "Whose calls to a linked phone show here", "everyone": "Everyone", "contacts": "Contacts", "nobody": "Nobody"},
+      "days": {"label": "Days", "description": "The days the schedule starts on", "sun": "Sun", "mon": "Mon", "tue": "Tue", "wed": "Wed", "thu": "Thu", "fri": "Fri", "sat": "Sat"},
+      "end": {"label": "Turn off at", "description": "An end before the start is on the next day"},
+      "repeated-calls": {"label": "Repeated calls", "description": "A second call from the same number within 3 minutes shows"},
+      "start": {"label": "Turn on at", "description": "Both times set turn this focus on by itself"},
+      "time-sensitive": {"label": "Alarms and critical alerts", "description": "They show in every case"}
     },
     "privacy": {
       "manage-biometrics": "Faces and Fingerprints",
@@ -3096,7 +3281,7 @@
       "software-update": "Software Update",
       "power": "Battery and Power",
       "privacy": "Privacy and Security",
-      "date-time": "Date, Time and Language",
+      "date-time": "Date and Time",
       "language": "Language and Region",
       "default-apps": "Default Apps",
       "screenshot": "Screenshots and Recording",
@@ -3141,6 +3326,9 @@
         "dock-indicators": "Running indicators",
         "dock-launcher": "Launcher button",
         "dock-surface": "Background and border",
+        "focus": "Focus",
+        "focus-breaks": "Breaks Through",
+        "focus-schedule": "Schedule",
         "notification-more": "Notifications",
         "osd-placement": "OSD placement",
         "osd-look": "OSD look",
@@ -3222,7 +3410,6 @@
         "window-motion": "Windows",
         "dim-unfocused": "Dim Unfocused",
         "workspaces": "Workspaces",
-        "focus": "Focus",
         "clock": "Clock",
         "desktop-icons": "Desktop Icons",
         "app-icons": "App Icons",
@@ -3687,7 +3874,7 @@
           "label": "Input Borders"
         },
         "language": {
-          "description": "Override automatic locale detection",
+          "description": "For the desktop and its apps. Text without a translation shows in English.",
           "label": "Language"
         },
         "popup-borders": {
@@ -4253,6 +4440,10 @@
           "description": "Turn on Do Not Disturb while the screen is locked; one already on stays on after unlock",
           "label": "Do Not Disturb While Locked"
         },
+        "lock-after-screen-off": {
+          "description": "Lock the session 5 seconds after the screen turns off, so waking it needs the password",
+          "label": "Require Password After Screen Off"
+        },
         "lock-before-suspend": {
           "description": "The computer locks before it sleeps, also when you close the lid",
           "label": "Lock Before Sleep"
@@ -4266,6 +4457,10 @@
         "owner-message": {
           "label": "Owner Message",
           "description": "Shown under the password field, for example a phone number if the device is lost"
+        },
+        "logo": {
+          "label": "Andromeda Logo",
+          "description": "Above the clock; it comes to life at startup and after sleep"
         },
         "greeting": {
           "label": "Greeting",
@@ -4548,6 +4743,14 @@
           "description": "How the Start layout shows all apps",
           "label": "All Apps View"
         },
+        "launcher-nicknames": {
+          "description": "Your own short names for results in search. Set one from a result with Ctrl+K",
+          "label": "Nicknames"
+        },
+        "launcher-quicklinks": {
+          "description": "Short names for web addresses. Put {query} where the text you type should go",
+          "label": "Quicklinks"
+        },
         "launcher-pinned-apps": {
           "description": "The apps of the Pinned view, in your order",
           "label": "Pinned Apps"
@@ -4678,7 +4881,7 @@
         },
         "calendar-add": {
           "button": "Add Account",
-          "description": "Add iCloud, CalDAV, Google accounts, or an ICS URL",
+          "description": "Add iCloud or CalDAV accounts, or an ICS URL",
           "label": "Calendar Accounts"
         },
         "calendar-credentials": {
@@ -4918,10 +5121,6 @@
         "osd-enabled": {
           "description": "A short pop-up when volume, brightness and similar things change",
           "label": "Show Pop-Ups"
-        },
-        "osd-position": {
-          "description": "Where the pop-ups show",
-          "label": "Position"
         },
         "password-style": {
           "description": "What shows for each character you type in a password",
@@ -6118,6 +6317,7 @@
       "map-placeholders": {
         "key": "Key",
         "label": "Label",
+        "nickname": "Nickname",
         "value": "Value"
       },
       "options": {
@@ -6415,7 +6615,7 @@
         "plugins": "Plugin HTTP requests will not work. Git sources can still update.",
         "title": "Offline Mode"
       },
-      "reset-page": "Reset page to defaults",
+      "reset-page": "Reset Page to Defaults",
       "reset-page-confirm": "Reset every setting on this page",
       "search-placeholder": "Search settings…",
       "search-results": "Search results",
@@ -6612,13 +6812,14 @@
     },
     "language": {
       "unavailable": "Language settings are not available on this system.",
-      "title": "Language and Region",
-      "language": "Language",
+      "title": "System Language and Region",
+      "language": "System Language",
       "keyboard-layout": "Login Screen Layout",
       "region": "Region",
       "keyboard": "Keyboard",
       "input-sources": "Input Sources",
-      "keyboard-footnote": "The login screen layout also sets the console. Input sources for your session are in Keyboard."
+      "keyboard-footnote": "The login screen layout also sets the console. Input sources for your session are in Keyboard.",
+      "system-footnote": "For apps outside Andromeda, dates and the login screen's region. Log out and in to use a new system language."
     },
     "default-apps": {
       "none": "None",
@@ -7064,7 +7265,8 @@
         "actions": {
           "open": "Open",
           "save": "Save",
-          "select-folder": "Select Folder"
+          "select-folder": "Select Folder",
+          "choose": "Choose"
         },
         "empty-filtered": "No files match the current filter",
         "entry": {
@@ -7084,7 +7286,8 @@
           "open": "Open File",
           "save": "Save File",
           "select-folder": "Select Folder"
-        }
+        },
+        "save-as": "Save As"
       },
       "glyph-picker": {
         "all-categories": "All",
@@ -7311,6 +7514,15 @@
       "update-restart": "Restart to Update",
       "zoom": "Zoom"
     },
+    "shortcuts": {
+      "done": "Done",
+      "title": "Keyboard Shortcuts"
+    },
+    "find-command": {
+      "no-match": "No command matches “{query}”",
+      "off": "Not available now",
+      "placeholder": "Find a command"
+    },
     "menu": {
       "edit": "Edit",
       "file": "File",
@@ -7325,6 +7537,132 @@
       "show": "Show ↩",
       "apply": "Apply ↩",
       "run": "Run ↩"
+    }
+  },
+  "file-browser": {
+    "files": "Files",
+    "open": "Open",
+    "sort": "Sort",
+    "back": "Back",
+    "eject": "Eject",
+    "clear-selection": "Clear Selection (Esc)",
+    "icon-size": "Icon size",
+    "selected": "{count} selected",
+    "items": "{count} item",
+    "items-plural": "{count} items",
+    "free": "{size} free",
+    "not-live": "Not updating live",
+    "text-inside": "Text inside · {where}",
+    "today-at": "Today, {time}",
+    "view": {
+      "icons": "Icons (Ctrl+1)",
+      "list": "List (Ctrl+2)",
+      "columns": "Columns (Ctrl+3)",
+      "gallery": "Gallery (Ctrl+4)"
+    },
+    "group": {
+      "folders": "Folders",
+      "documents": "Documents",
+      "pdf": "PDF Documents",
+      "spreadsheets": "Spreadsheets",
+      "presentations": "Presentations",
+      "text": "Text",
+      "images": "Images",
+      "videos": "Videos",
+      "music": "Music",
+      "archives": "Archives",
+      "applications": "Applications",
+      "other": "Other",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "previous-7-days": "Previous 7 Days",
+      "previous-30-days": "Previous 30 Days",
+      "earlier-this-year": "Earlier This Year",
+      "huge": "Huge · over 1 GB",
+      "large": "Large · 100 MB to 1 GB",
+      "medium": "Medium · 1 to 100 MB",
+      "small": "Small · 100 KB to 1 MB",
+      "tiny": "Tiny · under 100 KB",
+      "no-tags": "No Tags"
+    },
+    "place": {
+      "favourites": "Favourites",
+      "home": "Home",
+      "desktop": "Desktop",
+      "documents": "Documents",
+      "downloads": "Downloads",
+      "pictures": "Pictures",
+      "music": "Music",
+      "videos": "Videos",
+      "locations": "Locations",
+      "tags": "Tags",
+      "drives": "Devices and drives"
+    },
+    "column": {
+      "title": "Columns",
+      "name": "Name",
+      "date-modified": "Date Modified",
+      "size": "Size",
+      "kind": "Kind",
+      "where": "Where",
+      "dimensions": "Dimensions",
+      "duration": "Duration",
+      "artist": "Artist",
+      "reset": "Reset Order and Widths"
+    },
+    "search": {
+      "placeholder": "Search {name}",
+      "clear": "Clear",
+      "this-level": "This Level",
+      "this-folder": "This Folder",
+      "home": "Search Home"
+    },
+    "kind": {
+      "all": "All",
+      "pdfs": "PDFs",
+      "images": "Images",
+      "docs": "Docs",
+      "sheets": "Sheets",
+      "last-30-days": "Last 30 days"
+    },
+    "empty": {
+      "no-results": "No results for “{query}”",
+      "searched-home": "Searched your home folder.",
+      "searched-inside": "Searched {name} and the folders inside it.",
+      "searched": "Searched {name}.",
+      "trash": "Trash is empty",
+      "folder": "Folder is empty",
+      "drop": "Drop files here or press Ctrl+V.",
+      "no-permission": "No permission",
+      "no-permission-detail": "You can’t see the contents of this folder.",
+      "missing": "Folder not found",
+      "missing-detail": "“{name}” no longer exists.",
+      "unreadable": "Can’t read this folder"
+    },
+    "tab": {
+      "new": "New Tab",
+      "new-tooltip": "New Tab (Ctrl+T)",
+      "duplicate": "Duplicate Tab",
+      "move-to-window": "Move to New Window",
+      "reopen": "Reopen Closed Tab",
+      "close": "Close Tab",
+      "close-others": "Close Other Tabs",
+      "open-in": "Open in New Tab"
+    },
+    "path": {
+      "above": "Show the Folders Above",
+      "folders-in": "Folders in {name}",
+      "copy": "Copy Path",
+      "no-folders": "No Folders"
+    },
+    "rename": {
+      "empty": "Enter a name.",
+      "slash": "A name can’t contain “/”.",
+      "long": "The name is too long.",
+      "taken": "“{name}” is already taken.",
+      "pattern-invalid": "The pattern is not valid.",
+      "pattern-slow": "The pattern takes too long. Make it simpler.",
+      "would-be-empty": "The name would be empty."
     }
   }
 }

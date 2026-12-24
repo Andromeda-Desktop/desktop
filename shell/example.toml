@@ -126,12 +126,13 @@ keep_dismissed_in_history = true    # set false to remove history entries when t
 # ── OSD ───────────────────────────────────────────────────────────────────────
 
 [osd]
-position = "top_right"              # top_right | top_left | top_center | bottom_right | bottom_left | bottom_center | center_right | center_left
+enabled = true                      # the center island shows volume, brightness and similar changes
 
 # ── Lock Screen ───────────────────────────────────────────────────────────────
 
 [lockscreen]
 enabled                 = true
+lock_after_screen_off   = true        # lock 5 seconds after every screen went off, so waking it needs the password
 grace_period_seconds    = 0           # passwordless unlock on any keypress or mouse movement for this long after locking (opt-in; default 0 = off)
 blurred_desktop         = false       # use a desktop snapshot as the lock screen background (requires wlr-screencopy)
 transition              = ["fade", "wipe", "disc", "stripes", "zoom", "honeycomb", "vortex", "pixel", "diamond", "golden", "melt"] # empty disables lock/unlock animation

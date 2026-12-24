@@ -177,6 +177,11 @@ public:
   // Groups (scrolling mode only): each section starts on a new row under a header `headerHeight` tall that the
   // adapter draws. `starts` = first item of each section, ascending, starts[0] = 0; empty = no sections.
   void setSections(std::vector<std::size_t> starts, float headerHeight);
+  // The first item stands alone above the others, as wide as the view and `height` tall, without a section header
+  // (scrolling mode only). 0 = a cell like every other.
+  void setLead(float height);
+  // Empty space under the last row, for a control that floats over the end of the view; a selected item stays clear of it.
+  void setEndRoom(float height);
   // The item one row up (-1) or down (+1) in the same column, or the row's last item when that row is shorter;
   // nullopt past the first or last row.
   [[nodiscard]] std::optional<std::size_t> indexInNextRow(std::size_t index, int rowDelta) const;
@@ -269,6 +274,12 @@ private:
   [[nodiscard]] std::optional<std::size_t> indexAt(float localX, float localY) const noexcept;
   void cellLocalAt(float localX, float localY, std::size_t index, float& cellLocalX, float& cellLocalY) const noexcept;
   void cellOrigin(std::size_t index, float& x, float& y) const noexcept;
+  [[nodiscard]] LayoutSize cellSize(std::size_t index) const noexcept;
+  [[nodiscard]] bool hasLead() const noexcept {
+    return m_leadHeight > 0.0F && !m_strip && m_pageRows == 0 && m_itemCount > 0;
+  }
+  // How much lower the rows under the lead item start than under a first row of cells with a header.
+  [[nodiscard]] float leadShift() const noexcept;
   void notifyPageChanged();
   [[nodiscard]] std::size_t visualCol(std::size_t col) const noexcept {
     return Style::rtl() ? m_layoutColumns - 1 - col : col;
@@ -318,6 +329,8 @@ private:
   std::vector<std::size_t> m_sectionWanted{0};  // as set
   std::vector<std::size_t> m_sectionStarts{0};  // the non-empty ones of the last layout
   float m_sectionHeaderH = 0.0F;
+  float m_leadHeight = 0.0F;
+  float m_endRoom = 0.0F;
   std::vector<std::size_t> m_sectionFirstRow{0}; // per section, for m_layoutColumns
   std::size_t m_rowCount = 0;
   std::vector<Node*> m_headerPool;

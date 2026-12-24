@@ -13,6 +13,7 @@
 #include "config/config.h"
 #include "core/animation.h"
 #include "layer/adapt_hold.h"
+#include "layer/opening_look.h"
 #include "scene/node.h"
 #include "scene/dsk_glass.h"
 #include "scene/glass_mask.h"
@@ -97,6 +98,10 @@ namespace andromeda {
     // (fractional-scale + preferred buffer scale, popups included).
     void notifyOutputScale();
     [[nodiscard]] Output* output() const;
+    // Opaque windows cover all of a background or bottom surface. A surface above the windows never counts as covered,
+    // nor does one that shows nothing by itself (an empty visible region, a fade): it needs its frames to come back.
+    [[nodiscard]] bool coveredByWindows() const;
+    [[nodiscard]] const RoleInks& inks() const { return m_inks; }
 
     [[nodiscard]] AnimationPhase animationPhase() const override { return AnimationPhase::Overlays; }
     bool tickAnimations(double nowMsec) override;
@@ -127,7 +132,9 @@ namespace andromeda {
     void applyVisibleRegion();
     void updateBlur();
     // Reads the role glass `state` (may be null) declares into m_inks and m_role.
-    void syncInks(const DskSurfaceManager::State* state);
+    void syncInks(DskSurfaceManager::State* state);
+    // Looks at what the output shows behind the surface-local `box`, where glass opens.
+    void lookBehind(wlr_box box);
     // Decides the inks from the last backdrop samples. Returns the ms until a held flip needs another look, or 0.
     int measureInks(bool sampled);
     // Draws the inks as they stand, sends the client what changed, and asks for a frame while one still turns.
@@ -174,6 +181,9 @@ namespace andromeda {
     // Role glass (v32): the surface's own, and the inks of all of it.
     std::optional<RoleGlass> m_role;
     RoleInks m_inks;
+    std::optional<DskSurfaceManager::AnnouncedGlass> m_announced;
+    wlr_box m_opening{}; // RolePieces::opening of the last sync
+    OpeningLook m_look;
     std::string m_inksRecalled; // the workspace whose inks the running slide already took
     std::string m_inksSampledOn; // the workspace active at the last sample, cleared at a slide's first frame
     // The luminance last sent while each workspace (by id) showed settled behind the surface: a slide toward it sends it

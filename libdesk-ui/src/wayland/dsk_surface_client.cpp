@@ -468,6 +468,9 @@ void DskSurfaceClient::handleInk(
   const glass::Ink value = ink == DSK_SURFACE_V1_GLASS_INK_BLACK ? glass::Ink::Black : glass::Ink::White;
   auto* self = static_cast<DskSurfaceClient*>(data);
   auto* client = shape != nullptr ? static_cast<DskShapeClient*>(dsk_shape_v1_get_user_data(shape)) : nullptr;
+  if (shape == nullptr) {
+    self->m_ink = value;
+  }
   if (const auto& callback = client != nullptr ? client->m_onInk : self->m_onInk) {
     callback(value, animate != 0);
   }
@@ -478,6 +481,25 @@ void DskSurfaceClient::handleGlassMaskInk(void* data, dsk_surface_v1* /*surface*
   if (self->m_onGlassMaskInk) {
     self->m_onGlassMaskInk(ink == DSK_SURFACE_V1_GLASS_INK_BLACK ? glass::Ink::Black : glass::Ink::White, animate != 0);
   }
+}
+
+void DskSurfaceClient::setOnInk(std::function<void(glass::Ink ink, bool animate)> callback) {
+  m_onInk = std::move(callback);
+  if (m_onInk && m_ink) {
+    m_onInk(*m_ink, false);
+  }
+}
+
+void DskSurfaceClient::announceGlass(glass::Role role, const InputRect& rect, const DskSurfaceClient* goesOnFrom) {
+  if (!glass::choosesAtOpen(role) || rect.width <= 0 || rect.height <= 0
+      || dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_ANNOUNCE_GLASS_SINCE_VERSION) {
+    return;
+  }
+  dsk_surface_v1_announce_glass(
+      m_surface, static_cast<std::uint32_t>(role) + 1U, rect.x, rect.y, rect.width, rect.height,
+      goesOnFrom != nullptr ? goesOnFrom->m_surface : nullptr
+  );
+  noteUncommitted(m_wlSurface);
 }
 
 void DskSurfaceClient::handlePresence(void* data, dsk_surface_v1* /*surface*/, uint32_t presence) {

@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <numeric>
 #include <utility>
 
 namespace {
@@ -223,6 +224,11 @@ void Segmented::setThumbRoles(ColorRole fill, ColorRole label) {
   restyleLens();
 }
 
+void Segmented::setGlassThumb(bool glass) {
+  m_lens->setGlass(glass);
+  restyleLens();
+}
+
 void Segmented::setEnabled(bool enabled) {
   if (m_enabled == enabled) {
     return;
@@ -268,7 +274,30 @@ Segmented::makeSegmentButton(std::string_view label, std::string_view glyph, std
   return btn;
 }
 
+void Segmented::setSegmentWidth(float width) {
+  m_segmentWidth = width;
+  for (Button* btn : m_buttons) {
+    if (btn != nullptr) {
+      applyButtonMetrics(*btn);
+    }
+  }
+  markLayoutDirty();
+}
+
+void Segmented::addMark(std::size_t index, std::unique_ptr<Node> mark) {
+  mark->setParticipatesInLayout(false);
+  mark->setHitTestVisible(false);
+  m_buttons.at(index)->addChild(std::move(mark));
+}
+
 void Segmented::applyButtonMetrics(Button& button) const {
+  if (m_segmentWidth > 0.0F) {
+    button.setMinHeight((Tokens::componentSegmentedHeight - Tokens::componentSegmentedInset - Tokens::componentSegmentedInset) * m_scale);
+    button.setPadding(0.0F, 0.0F);
+    button.setMinWidth(m_segmentWidth * m_scale);
+    button.setMaxWidth(m_segmentWidth * m_scale);
+    return;
+  }
   if (m_compact) {
     button.setMinHeight(Style::controlHeight * m_scale);
     button.setPadding(Style::spaceXs * m_scale, Style::spaceSm * m_scale);
@@ -373,9 +402,33 @@ float Segmented::heldWidth(Renderer& renderer, Button& button) const {
 }
 
 void Segmented::holdWidths(Renderer& renderer) {
+  if (m_segmentWidth > 0.0F) {
+    return;
+  }
   for (Button* btn : m_buttons) {
     if (btn != nullptr) {
       btn->setMinWidth(m_equalSegmentWidths ? 0.0F : heldWidth(renderer, *btn));
+    }
+  }
+}
+
+void Segmented::shareWidth(Renderer& renderer, float width) {
+  const float room = width - paddingLeft() - paddingRight();
+  if (!m_equalSegmentWidths || m_buttons.empty() || room <= 0.0F) {
+    return;
+  }
+  std::vector<float> held;
+  held.reserve(m_buttons.size());
+  for (Button* btn : m_buttons) {
+    held.push_back(btn != nullptr ? heldWidth(renderer, *btn) : 0.0F);
+  }
+  const float count = static_cast<float>(held.size());
+  const float total = std::accumulate(held.begin(), held.end(), 0.0F);
+  const bool equal = std::ranges::max(held) <= room / count;
+  const float spare = std::max(0.0F, room - total) / count;
+  for (std::size_t i = 0; i < m_buttons.size(); ++i) {
+    if (m_buttons[i] != nullptr) {
+      m_buttons[i]->setFlexGrow(equal ? 1.0F : held[i] + spare);
     }
   }
 }
@@ -419,6 +472,7 @@ void Segmented::applyOuterStyle() {
 
 void Segmented::doLayout(Renderer& renderer) {
   holdWidths(renderer);
+  shareWidth(renderer, width());
   Flex::doLayout(renderer);
   settleLayout();
 }
@@ -440,14 +494,30 @@ LayoutSize Segmented::doMeasure(Renderer& renderer, const LayoutConstraints& con
 
 void Segmented::doArrange(Renderer& renderer, const LayoutRect& rect) {
   holdWidths(renderer);
+  shareWidth(renderer, rect.width);
   Flex::doArrange(renderer, rect);
   settleLayout();
 }
 
 void Segmented::settleLayout() {
   m_rovingNav.layoutOverlay(width(), height());
-  placeLens(false);
+  const bool travels = m_continued.has_value() && width() > 0.0F;
+  if (travels) {
+    m_lens->continueFrom(m_continued->lens);
+    m_continued.reset();
+  }
+  placeLens(travels);
   syncFocusRing();
+}
+
+Segmented::Motion Segmented::motion() const {
+  return m_continued.value_or(Motion{.selected = m_selected, .lens = m_lens->motion()});
+}
+
+void Segmented::continueFrom(const Motion& motion) {
+  if (motion.lens.shown && (motion.lens.moving || motion.selected != m_selected)) {
+    m_continued = motion;
+  }
 }
 
 float Segmented::effectiveFontSize() const noexcept {

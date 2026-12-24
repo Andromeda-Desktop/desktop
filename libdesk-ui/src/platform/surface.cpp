@@ -1486,6 +1486,12 @@ void Surface::cancelQueuedRender() {
 }
 
 void Surface::renderQueuedFrame() {
+  if (m_configured && std::exchange(m_eventsBeforeFirstRender, false)) {
+    // Still queued, so the loop polls without waiting: it reads what arrived during the preparation, then renders.
+    preparePendingFrame();
+    pendingRenderQueue().push_back(this);
+    return;
+  }
   m_renderQueued = false;
   recordSurfaceProfileEvent(*this, SurfaceProfileEvent::ProcessQueuedRender);
   if (!hasNativeSurface() || !m_configured) {

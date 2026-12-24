@@ -47,16 +47,12 @@ public:
   void requestScrollIntoView(const Node* target);
   // `notches`: the signed turn of the wheel that asks for it, which speeds it up; 0 = none.
   void scrollBy(float delta, float notches = 0.0F);
+  // Travels to `offset`; only the last view's length of a long way.
+  void glideTo(float offset);
   using DragHover = std::shared_ptr<const ScrollView*>;
   void dragHover(DragHover& token, float sceneX, float sceneY);
   void setScrollbarVisible(bool visible);
   [[nodiscard]] bool scrollbarVisible() const noexcept { return m_showScrollbar; }
-  void setScrollbarAutoHide(bool autoHide) {
-    if (m_scrollbar != nullptr) {
-      m_scrollbar->setAutoHide(autoHide);
-    }
-  }
-  void setReserveScrollbarGutter(bool reserve);
   // Vertical clearance at both track ends (e.g. the host card's corner radius).
   void setScrollbarInsetV(float inset);
   // Layout scale of the surface hosting this view (1.0 = base logical px). Scales the
@@ -82,8 +78,10 @@ public:
   void setCardStyle(float scale = 1.0F, float fillOpacity = 1.0F, bool showBorder = Style::cardBordersEnabled());
   void bindState(ScrollViewState* state);
   // Paging: the view rests on multiples of `step` (0 = off). A release or a wheel gesture springs to one page
-  // (spring.page, carrying the release velocity).
-  void setPaging(float step);
+  // (spring.page, carrying the release velocity). The content may pass `room` px outside the view on every side, at most
+  // the gap between two pages. What leaves a page of a horizontal view fades over the last `fade` px before that edge
+  // (default: the room).
+  void setPaging(float step, float room = 0.0F, std::optional<float> fade = std::nullopt);
   void scrollToPage(std::size_t page);
   void setOnScrollChanged(std::function<void(float)> callback);
   // Runs before the view scrolls; returning true takes the event (Ctrl+wheel zoom in a document view).
@@ -98,13 +96,15 @@ public:
 
   // Always within 0 and maxScrollOffset().
   [[nodiscard]] float scrollOffset() const noexcept { return m_scroll.offset(); }
+  // Where a running step or glide goes; otherwise scrollOffset().
+  [[nodiscard]] float scrollTarget() const noexcept { return m_scroll.target(); }
   // Where the content is drawn: past the range while an end gives way to a finger or springs back.
   [[nodiscard]] float scrollPosition() const noexcept { return m_scroll.position(); }
   [[nodiscard]] float maxScrollOffset() const noexcept { return m_scroll.last(); }
   [[nodiscard]] bool scrollable() const noexcept { return m_scroll.last() > 0.0F; }
   [[nodiscard]] ScrollOrientation orientation() const noexcept { return m_orientation; }
 
-  [[nodiscard]] float contentViewportWidth(bool reserveScrollbarGutter = false) const noexcept;
+  [[nodiscard]] float contentViewportWidth() const noexcept;
   [[nodiscard]] float contentViewportHeight() const noexcept;
   // Where content narrower than the view sits: centred, or at the reading start (left; right in RTL).
   enum class ContentAlign : std::uint8_t { Centre, Start };
@@ -116,9 +116,6 @@ public:
     m_contentAlign = align;
   }
   [[nodiscard]] float viewportPaddingV() const noexcept { return m_viewportPaddingV; }
-  [[nodiscard]] bool reservesScrollbarGutter() const noexcept { return m_reserveScrollbarGutter; }
-  // Width reserved for the vertical scrollbar plus its gap, at the current content scale.
-  [[nodiscard]] float scrollbarGutter() const noexcept;
   [[nodiscard]] float contentScale() const noexcept { return m_contentScale; }
 
 private:
@@ -154,6 +151,8 @@ private:
   ContentAlign m_contentAlign = ContentAlign::Centre;
   float m_viewportPaddingV = Style::spaceSm;
   float m_edgeFade = 0.0F;
+  float m_pageRoom = 0.0F;
+  float m_pageFade = 0.0F;
   ScrollMotion m_scroll;
   bool m_measuring = false;
   float m_contentScale = 1.0F;
@@ -170,7 +169,6 @@ private:
   float m_backgroundSoftness = 1.0F;
   bool m_scrollbarShown = false;
   bool m_showScrollbar = true;
-  bool m_reserveScrollbarGutter = false;
   bool m_dragging = false;
   // The pointer moves the content (wheel, touchpad, drag, scrollbar): hover follows the rows passing under it.
   // A scroll the app asks for (keyboard highlight, scroll into view) leaves hover until the pointer moves.
