@@ -34,9 +34,12 @@ namespace settings {
     std::function<void(std::string, int)> moveBar;
     std::function<void(std::string, std::string, std::string)> renameMonitorOverride;
     std::function<void(std::string, std::string)> deleteMonitorOverride;
-    // Empty match selects the bar's settings for all displays.
+    // More than one display is connected: the dock can differ between them.
+    bool severalDisplays = false;
+    // Empty selects the settings for all displays; else a bar override's match or a dock override's table name.
     std::function<void(std::string)> selectMonitorOverride;
     std::function<void(std::string)> createMonitorOverride;
+    std::function<void()> createDockMonitorOverride;
     std::function<void(std::string, std::string)> renameDockMonitorOverride;
     std::function<void(std::string)> deleteDockMonitorOverride;
     // Shows a destructive alert (title, body, action label); the action runs only on confirm.
