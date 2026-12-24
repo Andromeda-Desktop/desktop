@@ -109,7 +109,7 @@ void WallpaperMaskProgram::draw(const WallpaperMaskDrawParams& params) const {
       0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, 1.0F, 0.0F, 1.0F, 1.0F,
   };
 
-  glUseProgram(m_program.id());
+  m_program.use();
   glUniform2f(m_surfaceSizeLoc, params.surfaceWidth, params.surfaceHeight);
   glUniform2f(m_surfaceOffsetLoc, params.surfaceOffsetX, params.surfaceOffsetY);
   glUniform2f(m_outputSizeLoc, params.outputWidth, params.outputHeight);

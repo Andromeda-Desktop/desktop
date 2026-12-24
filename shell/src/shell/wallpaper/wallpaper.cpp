@@ -1265,7 +1265,6 @@ void Wallpaper::createInstance(const WaylandOutput& output) {
   };
 
   instance->surface = std::make_unique<LayerSurface>(*m_wayland, std::move(surfaceConfig));
-  instance->surface->setRoundedClips(false);
   instance->surface->setRenderContext(m_renderContext);
   instance->surface->setClickThrough(true);
 
