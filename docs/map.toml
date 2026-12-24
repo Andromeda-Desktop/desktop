@@ -438,6 +438,14 @@ test = "tests/e2e/launcher_files.sh"
 build = "shell"
 
 [[feature]]
+name = "calendar: events and accounts"
+keywords = ["calendar", "event", "agenda", "caldav", "ics", "ical", "vdir", "repeat"]
+module = "shell"
+entry = ["shell/src/calendar/calendar_service.cpp", "shell/src/calendar/ical_parser.cpp", "shell/src/calendar/event_edit.cpp", "shell/src/calendar/local_events.cpp", "shell/src/calendar/calendar_ipc.cpp"]
+test = "tests/e2e/calendar_events.sh"
+build = "shell"
+
+[[feature]]
 name = "notifications"
 keywords = ["notification", "notifications", "toast", "notify", "notification center"]
 module = "shell"

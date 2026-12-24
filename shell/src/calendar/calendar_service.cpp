@@ -55,6 +55,10 @@ namespace {
   // Ceiling on the events one vdir account may contribute. A vdir tree is arbitrary user data with no
   // server-side bound, so the read stops here rather than growing the snapshot without limit.
   constexpr std::size_t kMaxVdirEventsPerAccount = 100'000;
+  // The account, and the color of its first calendar, that the first event added on this computer makes.
+  constexpr const char* kLocalAccountId = "this_computer";
+  constexpr const char* kLocalCalendarColor = "#d13f86";
+  constexpr std::size_t kMaxUndo = 50;
 
   std::int64_t toUnix(std::chrono::system_clock::time_point tp) {
     return std::chrono::duration_cast<std::chrono::seconds>(tp.time_since_epoch()).count();
@@ -129,11 +133,7 @@ struct CalendarService::VdirWorker : std::enable_shared_from_this<CalendarServic
     std::filesystem::path rootPath;
     std::chrono::system_clock::time_point windowStart;
     std::chrono::system_clock::time_point windowEnd;
-    std::function<void(
-        calendar::SyncFailure failure, std::vector<CalendarSource> sources,
-        std::vector<std::filesystem::path> watchedPaths, std::vector<CalendarEvent> events
-    )>
-        callback;
+    std::function<void(FolderRead read)> callback;
   };
 
   VdirWorker() = default;
@@ -152,18 +152,14 @@ struct CalendarService::VdirWorker : std::enable_shared_from_this<CalendarServic
     return true;
   }
 
-  void deliver(
-      Request request, calendar::SyncFailure failure, std::vector<CalendarSource> sources,
-      std::vector<std::filesystem::path> watchedPaths, std::vector<CalendarEvent> events
-  ) {
+  void deliver(Request request, FolderRead read) {
     const std::weak_ptr<VdirWorker> weak = weak_from_this();
-    DeferredCall::callLater([weak, cb = std::move(request.callback), failure, sources = std::move(sources),
-                             watchedPaths = std::move(watchedPaths), events = std::move(events)] mutable {
+    DeferredCall::callLater([weak, cb = std::move(request.callback), read = std::move(read)] mutable {
       const auto state = weak.lock();
       if (!state || !state->accepting()) {
         return;
       }
-      cb(failure, std::move(sources), std::move(watchedPaths), std::move(events));
+      cb(std::move(read));
     });
   }
 
@@ -208,7 +204,7 @@ private:
             "vdir account {} path does not exist or is not a directory: {}", request.accountId,
             request.rootPath.string()
         );
-        deliver(std::move(request), calendar::SyncFailure::NotFound, {}, {}, {});
+        deliver(std::move(request), {.failure = calendar::SyncFailure::NotFound});
         continue;
       }
 
@@ -216,7 +212,7 @@ private:
       if (collections.empty()) {
         kLog.warn("vdir account {} found no calendar collections in {}", request.accountId, request.rootPath.string());
         const auto rootPath = request.rootPath;
-        deliver(std::move(request), calendar::SyncFailure::NoCalendars, {}, {rootPath}, {});
+        deliver(std::move(request), {.failure = calendar::SyncFailure::NoCalendars, .watchedPaths = {rootPath}});
         continue;
       }
 
@@ -264,8 +260,13 @@ private:
       }
 
       deliver(
-          std::move(request), calendar::SyncFailure::None, std::move(sources), std::move(watchedPaths),
-          std::move(allEvents)
+          std::move(request),
+          {
+              .sources = std::move(sources),
+              .calendars = std::move(collections),
+              .watchedPaths = std::move(watchedPaths),
+              .events = std::move(allEvents),
+          }
       );
     }
   }
@@ -287,6 +288,7 @@ CalendarService::CalendarService(
       m_dirs(dirs), m_vdirWorker(std::make_shared<VdirWorker>()) {}
 
 CalendarService::~CalendarService() {
+  m_alive.reset(); // no answer from a worker may run from here on
   for (const auto& [path, id] : m_watchedVdirPaths) {
     m_dirs.unwatch(id);
   }
@@ -559,7 +561,7 @@ void CalendarService::tick() {
 
   if (m_vdirDebouncePending && now >= m_vdirDebounceUntil) {
     m_vdirDebouncePending = false;
-    requestRefresh();
+    refreshFolders();
   }
 
   if (m_connect.state == ConnectState::Pending && !m_connect.inFlight && now >= m_connect.nextPollAt) {
@@ -775,6 +777,7 @@ void CalendarService::rebuildSnapshot() {
         std::ranges::contains(m_activeConfig.accounts, it->first, &CalendarConfig::Account::id);
     it = stillConfigured ? std::next(it) : m_discoveredVdirPathsByAccount.erase(it);
   }
+  std::erase_if(m_localCalendars, unconfigured);
 
   m_snapshot.events = calendar::mergeCalendarEvents(m_eventsByAccount, m_activeConfig.dedupeEvents);
   m_snapshot.valid = true;
@@ -1062,42 +1065,214 @@ void CalendarService::updateVdirWatches() {
   }
 }
 
-void CalendarService::fetchVdir(const CalendarConfig::Account& account) {
-  const std::filesystem::path rootPath =
-      account.path.empty() ? calendar::defaultVdirPath() : std::filesystem::path(account.path);
-
+bool CalendarService::readFolder(const CalendarConfig::Account& account, std::function<void(FolderRead read)> done) {
   const auto now = std::chrono::system_clock::now();
-  const auto windowStart = now - kWindowBefore;
-  const auto windowEnd = now + kWindowAfter;
+  return m_vdirWorker
+      && m_vdirWorker->enqueue({
+          .accountId = account.id,
+          .displayName = account.displayName,
+          .color = account.color,
+          .configuredCalendars = account.calendars,
+          .rootPath = account.path.empty() ? calendar::defaultVdirPath() : std::filesystem::path(account.path),
+          .windowStart = now - kWindowBefore,
+          .windowEnd = now + kWindowAfter,
+          .callback = std::move(done),
+      });
+}
 
-  const std::string accountId = account.id;
+void CalendarService::keepFolder(const std::string& accountId, FolderRead& read) {
+  if (read.failure == calendar::SyncFailure::None) {
+    (void)m_configService.setStateString(
+        kCalendarDiscoveryOwner, accountId + "_calendars", calendar::serializeCalendarSources(read.sources)
+    );
+  } else if (read.failure == calendar::SyncFailure::NoCalendars) {
+    // The folder was read and holds nothing: events kept from before are gone from it.
+    m_eventsByAccount.erase(accountId);
+  }
+  m_localCalendars[accountId] = std::move(read.calendars);
+  m_discoveredVdirPathsByAccount[accountId] = std::move(read.watchedPaths);
+  updateVdirWatches();
+}
 
-  VdirWorker::Request request{
-      .accountId = account.id,
-      .displayName = account.displayName,
-      .color = account.color,
-      .configuredCalendars = account.calendars,
-      .rootPath = rootPath,
-      .windowStart = windowStart,
-      .windowEnd = windowEnd,
-      .callback = [this, accountId](
-                      calendar::SyncFailure failure, const std::vector<CalendarSource>& sources,
-                      std::vector<std::filesystem::path> watchedPaths, std::vector<CalendarEvent> events
-                  ) {
-        if (failure == calendar::SyncFailure::None) {
-          (void)m_configService.setStateString(
-              kCalendarDiscoveryOwner, accountId + "_calendars", calendar::serializeCalendarSources(sources)
-          );
-        }
-        m_discoveredVdirPathsByAccount[accountId] = std::move(watchedPaths);
-        updateVdirWatches();
-        accountDone(accountId, failure, std::move(events));
-      },
-  };
-
-  if (!m_vdirWorker || !m_vdirWorker->enqueue(std::move(request))) {
+void CalendarService::fetchVdir(const CalendarConfig::Account& account) {
+  const bool queued = readFolder(account, [this, accountId = account.id](FolderRead read) {
+    keepFolder(accountId, read);
+    accountDone(accountId, read.failure, std::move(read.events));
+  });
+  if (!queued) {
     accountDone(account.id, calendar::SyncFailure::Cancelled, {});
   }
+}
+
+void CalendarService::refreshFolders(std::function<void()> done) {
+  if (!m_activeConfig.enabled) {
+    if (done) {
+      done();
+    }
+    return;
+  }
+  // Runs `done` when the last read lets go of it.
+  const std::shared_ptr<void> finished(nullptr, [this, alive = std::weak_ptr(m_alive), done = std::move(done)](void*) {
+    if (alive.expired()) {
+      return;
+    }
+    rebuildSnapshot();
+    saveCache();
+    notifyChanged();
+    if (done) {
+      done();
+    }
+  });
+  for (const CalendarConfig::Account& account : m_activeConfig.accounts) {
+    if (account.type != "vdir") {
+      continue;
+    }
+    (void)readFolder(account, [this, account, finished](FolderRead read) {
+      // The account may have been removed or pointed elsewhere since.
+      if (!m_activeConfig.enabled || !std::ranges::contains(m_activeConfig.accounts, account)) {
+        return;
+      }
+      keepFolder(account.id, read);
+      if (read.failure == calendar::SyncFailure::None) {
+        m_eventsByAccount[account.id] = std::move(read.events);
+      }
+      recordSyncResult(account.id, read.failure);
+      ++m_syncStatusRevision;
+    });
+  }
+}
+
+std::vector<calendar::VdirCollection> CalendarService::localCalendars() const {
+  std::vector<calendar::VdirCollection> out;
+  for (const auto& [accountId, calendars] : m_localCalendars) {
+    out.insert(out.end(), calendars.begin(), calendars.end());
+  }
+  return out;
+}
+
+const CalendarEvent* CalendarService::localEvent(
+    const std::string& id, std::optional<std::chrono::system_clock::time_point> occurrence
+) const {
+  for (const auto& [accountId, events] : m_eventsByAccount) {
+    const auto it = std::ranges::find_if(events, [&](const CalendarEvent& event) {
+      return event.id == id && event.occurrence == occurrence && !event.path.empty();
+    });
+    if (it != events.end()) {
+      return &*it;
+    }
+  }
+  return nullptr;
+}
+
+void CalendarService::addEvent(calendar::EventDraft draft, const std::filesystem::path& folder, EditCallback done) {
+  calendar::EventEdit edit{.kind = calendar::EventEdit::Kind::Add, .path = folder, .draft = std::move(draft)};
+  if (edit.path.empty()) {
+    if (const auto calendars = localCalendars(); !calendars.empty()) {
+      edit.path = calendars.front().path;
+    }
+  }
+  if (!edit.path.empty()) {
+    editEvent(std::move(edit), std::move(done));
+    return;
+  }
+  if (!m_activeConfig.accounts.empty() && !m_activeConfig.enabled) {
+    done({.status = calendar::EditStatus::NoCalendar}); // calendars are turned off
+    return;
+  }
+  // The first event on this computer: it gets a calendar, which Settings lists as an account.
+  const auto local = std::ranges::find(m_activeConfig.accounts, "vdir", &CalendarConfig::Account::type);
+  const bool known = local != m_activeConfig.accounts.end();
+  if (known && !m_localCalendars.contains(local->id)) {
+    // Not read yet, right after the start.
+    refreshFolders([this, id = local->id, draft = std::move(edit.draft), done = std::move(done)]() mutable {
+      if (m_localCalendars.contains(id)) {
+        addEvent(std::move(draft), {}, std::move(done));
+      } else {
+        done({.status = calendar::EditStatus::FileError});
+      }
+    });
+    return;
+  }
+  const std::filesystem::path root =
+      known && !local->path.empty() ? std::filesystem::path(local->path) : calendar::defaultVdirPath();
+  const std::filesystem::path personal = root / "personal";
+  edit.path = personal;
+  SharedWorker::instance().post<bool>(
+      m_alive,
+      [personal, name = i18n::tr("calendar.personal")] {
+        return calendar::makeCalendarFolder(personal, name, kLocalCalendarColor);
+      },
+      [this, known, edit = std::move(edit), done = std::move(done)](bool made) mutable {
+        if (!made
+            || (!known
+                && !m_configService.setOverrides({
+                    {{"calendar", "enabled"}, true},
+                    {{"calendar", "account", kLocalAccountId, "type"}, std::string("vdir")},
+                    {{"calendar", "account", kLocalAccountId, "name"}, i18n::tr("calendar.personal")},
+                }))) {
+          done({.status = calendar::EditStatus::FileError});
+          return;
+        }
+        editEvent(std::move(edit), std::move(done));
+      }
+  );
+}
+
+void CalendarService::readLocalEvent(
+    const calendar::EventEdit& edit, std::function<void(std::optional<calendar::EventDraft> draft)> done
+) {
+  SharedWorker::instance().post<std::optional<calendar::EventDraft>>(
+      m_alive,
+      [path = edit.path, id = edit.id, occurrence = edit.occurrence] {
+        return calendar::readEventFile(path, id, occurrence);
+      },
+      std::move(done)
+  );
+}
+
+void CalendarService::editEvent(calendar::EventEdit edit, EditCallback done) {
+  SharedWorker::instance().post<calendar::EventEditResult>(
+      m_alive, [edit = std::move(edit)] { return calendar::runEventEdit(edit, std::chrono::system_clock::now()); },
+      [this, done = std::move(done)](calendar::EventEditResult result) mutable {
+        if (result.status != calendar::EditStatus::Done || result.changes.empty()) {
+          done(result);
+          return;
+        }
+        m_redo.clear();
+        m_undo.push_back(result.changes);
+        if (m_undo.size() > kMaxUndo) {
+          m_undo.erase(m_undo.begin());
+        }
+        refreshFolders([done = std::move(done), result = std::move(result)] { done(result); });
+      }
+  );
+}
+
+void CalendarService::undoEdit(EditCallback done) { replayEdit(m_undo, m_redo, std::move(done)); }
+
+void CalendarService::redoEdit(EditCallback done) { replayEdit(m_redo, m_undo, std::move(done)); }
+
+void CalendarService::replayEdit(
+    std::vector<std::vector<calendar::FileChange>>& from, std::vector<std::vector<calendar::FileChange>>& to,
+    EditCallback done
+) {
+  if (from.empty()) {
+    done({.status = calendar::EditStatus::NothingToUndo});
+    return;
+  }
+  auto changes = calendar::reversed(std::move(from.back()));
+  from.pop_back();
+  SharedWorker::instance().post<calendar::EditStatus>(
+      m_alive, [changes] { return calendar::applyChanges(changes); },
+      [this, &to, changes, done = std::move(done)](calendar::EditStatus status) mutable {
+        if (status != calendar::EditStatus::Done) {
+          done({.status = status});
+          return;
+        }
+        to.push_back(changes);
+        refreshFolders([done = std::move(done), changes = std::move(changes)] { done({.changes = changes}); });
+      }
+  );
 }
 
 void CalendarService::refreshGoogleToken(
@@ -1634,6 +1809,10 @@ std::optional<CalendarService::EventsByAccount> CalendarService::decodeCache(std
       event.end = fromUnix(item.value("end", std::int64_t{0}));
       event.allDay = item.value("all_day", false);
       event.declined = item.value("declined", false);
+      event.path = item.value("path", std::string{});
+      if (const auto occurrence = item.find("occurrence"); occurrence != item.end()) {
+        event.occurrence = fromUnix(occurrence->get<std::int64_t>());
+      }
       // A missing key means the source said nothing; an empty array means "explicitly no reminder".
       if (const auto reminders = item.find("reminders"); reminders != item.end() && reminders->is_array()) {
         auto leads = reminders->get<std::vector<std::int32_t>>();
@@ -1672,7 +1851,11 @@ void CalendarService::saveCache() {
           {"end", toUnix(event.end)},
           {"all_day", event.allDay},
           {"declined", event.declined},
+          {"path", event.path},
       });
+      if (event.occurrence.has_value()) {
+        events.back()["occurrence"] = toUnix(*event.occurrence);
+      }
       if (event.reminderLeadSeconds.has_value()) {
         events.back()["reminders"] = *event.reminderLeadSeconds;
       }
