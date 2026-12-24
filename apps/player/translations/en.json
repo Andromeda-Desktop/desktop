@@ -85,6 +85,12 @@
     "hint": "For text subtitles. Styled tracks can differ.",
     "failed": "Couldn’t apply this style."
   },
+  "up-next": {
+    "title": "Up next",
+    "videos": "{count} videos",
+    "in-folder": "{count} in {folder}",
+    "close": "Close"
+  },
   "transport": {
     "tracks": "Tracks",
     "chapters": "Chapters",
@@ -93,6 +99,8 @@
     "speed": "Speed",
     "repeat": "Repeat",
     "one": "This video",
+    "all": "All videos",
+    "play-next": "Play the next video",
     "keep-playing": "Keep playing",
     "output": "Audio output",
     "default": "System default"

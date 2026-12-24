@@ -61,6 +61,9 @@ public:
   static constexpr double kMinRate = 0.5;
   static constexpr double kMaxRate = 2.0;
 
+  // What plays again at its end: nothing, the file, or the whole queue.
+  enum class Repeat : std::uint8_t { Off, One, All };
+
   struct SeekRange {
     double start;
     double end;
@@ -91,6 +94,8 @@ public:
     bool eof = false;
     std::int64_t queuePos = -1; // index in mpv's playlist
     std::int64_t queueCount = 0;
+    std::vector<std::string> queue; // the paths in mpv's playlist, in playing order
+    bool shuffled = false;
     RequestEpoch media;
     std::vector<Track> tracks;
     std::vector<Chapter> chapters;
@@ -98,7 +103,7 @@ public:
     std::vector<Output> outputs;
     std::string output;
     double speed = 1.0;
-    bool repeat = false;
+    Repeat repeat = Repeat::Off;
   };
 
   MpvPlayer();
@@ -123,7 +128,15 @@ public:
   [[nodiscard]] bool finishHandoffFrom(MpvPlayer& previous);
   [[nodiscard]] bool parkedForHandoff() const;
   bool load(const std::string& path, double startSeconds, LoadMode mode = LoadMode::ReplaceAndPlay);
-  bool append(const std::string& path);
+  bool append(const std::string& path, double startSeconds = 0.0);
+  // Puts files around the one playing, which goes on undisturbed. Each starts at its own `start(path)`.
+  void surround(const std::vector<std::string>& before, const std::vector<std::string>& after,
+                const std::function<double(const std::string&)>& start);
+  void playAt(std::size_t index);
+  // The playing file first, then the others in a random order; off brings the old order back.
+  void setShuffled(bool shuffled);
+  // Off: each file of the queue stops on its last frame, as the last one always does.
+  void setAutoAdvance(bool advance);
   // A queue (album, playlist) as mpv's playlist: gapless joins, ReplayGain per album or per track.
   void loadList(const std::vector<std::string>& paths, bool albumGain, std::size_t start = 0);
   void next();
@@ -140,7 +153,7 @@ public:
   void addSubtitle(const std::string& path);
   void toggleMute();
   void setSpeed(double speed);
-  void setRepeat(bool repeat);
+  void setRepeat(Repeat repeat);
   void setOutput(const std::string& id);
   // The lowest the bottom of a subtitle may sit, in percent of the video area's height from its top.
   void setSubtitleCeiling(int percent = 150);
@@ -162,6 +175,8 @@ private:
   void clearSeekState();
   void onProperty(std::uint64_t id, const mpv_event_property& property);
   bool command(std::initializer_list<const char*> args, std::uint64_t request = 0);
+  bool loadFile(const std::string& path, const char* mode, double startSeconds, std::uint64_t request = 0);
+  void leaveEnd();
 
   const MpvLib* m_lib = nullptr;
   mpv_handle* m_mpv = nullptr;
@@ -174,6 +189,9 @@ private:
   bool m_albumArt = false;
   bool m_hasCaptions = false;
   int m_subtitleCeiling = 150;
+  bool m_autoAdvance = true;
+  bool m_repeatOne = false;
+  bool m_repeatAll = false;
   SubtitleStyle m_style;
   std::string m_defaultFont;
   std::string m_defaultBorder;
