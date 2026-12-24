@@ -185,27 +185,9 @@ void VirtualListView::doLayout(Renderer& renderer) {
   const float ourH = std::max(0.0F, height());
   const float padH = m_scroll->viewportPaddingLeft();
   const float padV = m_scroll->viewportPaddingV();
-  const float innerW = std::max(0.0F, ourW - padH - m_scroll->viewportPaddingRight());
+  const float viewportW = std::max(0.0F, ourW - padH - m_scroll->viewportPaddingRight());
   const float viewportH = std::max(0.0F, ourH - 2.0F * padV);
-  const float scrollbarGutter = m_scroll->scrollbarGutter();
-
-  // The gutter follows ScrollView's rule. The last layout's answer is tried first: the heights are cached for one
-  // width, and items are no shorter in the narrower one, so a second width is measured only when the answer changes.
-  const auto widthFor = [&](bool gutter) { return gutter ? std::max(0.0F, innerW - scrollbarGutter) : innerW; };
-  const auto needsGutter = [&] {
-    return m_scroll->reservesScrollbarGutter() || m_virtualHeight > viewportH + 0.5F;
-  };
-  m_gutter = m_gutter || m_scroll->reservesScrollbarGutter();
-  recomputeMetrics(renderer, widthFor(m_gutter));
-  if (needsGutter() != m_gutter) {
-    m_gutter = !m_gutter;
-    recomputeMetrics(renderer, widthFor(m_gutter));
-    if (needsGutter() && !m_gutter) {
-      m_gutter = true;
-      recomputeMetrics(renderer, widthFor(m_gutter));
-    }
-  }
-  const float viewportW = widthFor(m_gutter);
+  recomputeMetrics(renderer, viewportW);
   if (m_anchorBottom && m_virtualHeight < viewportH) {
     const float shift = viewportH - m_virtualHeight;
     for (float& offset : m_itemOffsets) {

@@ -32,6 +32,8 @@ class Image;
 class IpcService;
 class Shortcut;
 struct ShortcutServices;
+class GammaService;
+class IdleInhibitor;
 class INetworkService;
 class LinkService;
 struct LinkDevice;
@@ -478,6 +480,60 @@ namespace control_center {
     std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   };
 
+  // Night Light: the schedule or always on, how warm, and whether the white point follows the room.
+  class NightLightDetailPage final : public DetailPage {
+  public:
+    NightLightDetailPage(ConfigService* config, const ShortcutServices& shortcuts);
+    ~NightLightDetailPage() override;
+    std::unique_ptr<Flex> createHeaderActions() override;
+
+  private:
+    [[nodiscard]] std::string structureKey() const override;
+    void build() override;
+    [[nodiscard]] std::vector<FooterButton> footerButtons() override;
+    void sync() override;
+    void releaseControls() override { m_toggle = nullptr; }
+    [[nodiscard]] bool on() const;
+
+    ConfigService* m_config = nullptr;
+    GammaService* m_gamma = nullptr;
+    std::unique_ptr<Shortcut> m_shortcut;
+    Toggle* m_toggle = nullptr;
+  };
+
+  // Every VPN the network service knows, with a switch each.
+  class VpnDetailPage final : public DetailPage {
+  public:
+    VpnDetailPage(INetworkService* network, ConfigService* config) : m_network(network), m_config(config) {}
+
+  private:
+    [[nodiscard]] std::string structureKey() const override;
+    void build() override;
+    [[nodiscard]] std::vector<FooterButton> footerButtons() override;
+
+    INetworkService* m_network = nullptr;
+    ConfigService* m_config = nullptr;
+    std::string m_pending; // the VPN switched on here that is not up yet
+  };
+
+  // Caffeine: for how long the screen stays on, and whether a closed lid sleeps.
+  class CaffeineDetailPage final : public DetailPage {
+  public:
+    explicit CaffeineDetailPage(IdleInhibitor* inhibitor) : m_inhibitor(inhibitor) {}
+    std::unique_ptr<Flex> createHeaderActions() override;
+
+  private:
+    [[nodiscard]] std::string structureKey() const override;
+    void build() override;
+    [[nodiscard]] std::vector<FooterButton> footerButtons() override;
+    void sync() override;
+    void releaseControls() override { m_toggle = nullptr; }
+
+    IdleInhibitor* m_inhibitor = nullptr;
+    Toggle* m_toggle = nullptr;
+    std::chrono::minutes m_picked{0}; // the duration of the running end; 0 = none picked here
+  };
+
   // Brightness per output, Dark Mode and Night Light (.agent/DESIGN.md "Control Center pages", Display).
   class DisplayDetailPage final : public DetailPage {
   public:
@@ -558,15 +614,13 @@ namespace control_center {
     [[nodiscard]] std::vector<FooterButton> footerButtons() override { return {}; }
     void sync() override;
     void releaseControls() override;
+    void showTimes(std::int64_t positionUs, std::int64_t lengthUs);
+    void seekTo(const std::string& bus, std::int64_t lengthUs);
 
-    // The seek line of the built page; null while the track has no length.
-    struct SeekLine {
-      Node* played = nullptr;
-      Node* left = nullptr;
-      Label* elapsed = nullptr;
-      Label* remaining = nullptr;
-    };
-    SeekLine m_seek;
+    Slider* m_seek = nullptr; // the place in the song, 0..1
+    Label* m_elapsed = nullptr;
+    Label* m_left = nullptr;
+    bool m_syncing = false;
     MprisService* m_mpris = nullptr;
     HttpClient* m_http = nullptr;
     CompositorPlatform* m_platform = nullptr;

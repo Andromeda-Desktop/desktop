@@ -3,6 +3,7 @@
 #include "core/log.h"
 #include "core/deferred_call.h"
 #include "core/files/directory_watcher.h"
+#include "i18n/i18n.h"
 #include "core/input/cursor_shape.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/accessible.h"
@@ -255,7 +256,7 @@ std::unique_ptr<Node> FileColumns::build(float scale) {
     col->grid = nullptr;
   }
   auto scroll = ui::scrollView({.out = &m_scroll, .contentScale = scale, .orientation = ScrollOrientation::Horizontal,
-                                .scrollbarAutoHide = true, .viewportPaddingH = 0.0F, .viewportPaddingV = 0.0F,
+                                .viewportPaddingH = 0.0F, .viewportPaddingV = 0.0F,
                                 .flexGrow = 1.0F});
   m_row = scroll->content();
   m_row->setDirection(FlexDirection::Horizontal);
@@ -318,7 +319,7 @@ void FileColumns::rebuildColumns() {
   preview->addChild(ui::label({.out = &m_previewMeta, .fontSize = Style::fontSizeCaption * s,
                                .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 2,
                                .textAlign = TextAlign::Center}));
-  preview->addChild(ui::button({.text = std::string("Open"), .fontSize = Style::fontSizeBody * s,
+  preview->addChild(ui::button({.text = i18n::tr("file-browser.open"), .fontSize = Style::fontSizeBody * s,
                                 .variant = ButtonVariant::Secondary,
                                 .paddingH = Tokens::spaceP12 * s,
                                 .radius = Style::scaledRadius(Tokens::radiusR8, s), .height = Tokens::sizeControlM * s,

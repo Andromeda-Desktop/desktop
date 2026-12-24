@@ -28,7 +28,7 @@ public:
       const Color& borderColor = {0.0F, 0.0F, 0.0F, 0.0F}, float borderWidth = 0.0F, int fitMode = 0,
       float textureWidth = 0.0F, float textureHeight = 0.0F, const Mat3& transform = Mat3::identity(),
       const ImageScrim& scrim = {}, const std::array<float, 4>& uvRect = {0.0F, 0.0F, 1.0F, 1.0F},
-      bool premultiplied = false, const std::array<float, 4>& fadeV = {0.0F, 0.0F, 0.0F, 0.0F}
+      bool premultiplied = false, const ImageFade& fade = {}
   ) const;
 
 private:
@@ -58,4 +58,5 @@ private:
   GLint m_scrimColor3Location = -1;
   GLint m_premultipliedLocation = -1;
   GLint m_fadeLocation = -1;
+  GLint m_fadeAxisLocation = -1;
 };

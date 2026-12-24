@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="33">
+  <interface name="dsk_surface_manager_v1" version="34">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -44,7 +44,7 @@
     </enum>
   </interface>
 
-  <interface name="dsk_surface_v1" version="33">
+  <interface name="dsk_surface_v1" version="34">
     <description summary="shape, elevation and animations of one surface">
       Except for watch_frame and request_attention, requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
@@ -347,18 +347,20 @@
     </request>
 
     <enum name="presence" since="20">
-      <entry name="shown" value="0" summary="the user can see the window"/>
+      <entry name="shown" value="0" summary="the user can see the surface"/>
       <entry name="occluded" value="1" summary="opaque windows cover all of it"/>
       <entry name="hidden" value="2" summary="minimized, on another workspace or a background tab"/>
       <entry name="off" value="3" summary="the session is locked or every output it is on is off"/>
     </enum>
 
     <event name="presence" since="20">
-      <description summary="what the user can see of this toplevel">
-        Sent for the root surface of a mapped toplevel: once when the
-        toplevel maps or when this object is created for a mapped one, then
-        each time the value changes. Content that only matters on screen
-        (animations, polls, previews) pauses unless the value is shown.
+      <description summary="what the user can see of this surface">
+        Sent for the root surface of a mapped toplevel or layer surface: once
+        when it maps or when this object is created for a mapped one, then
+        each time the value changes. A layer surface is never hidden, and only
+        one in the background or bottom layer can be occluded. Content that
+        only matters on screen (animations, polls, previews) pauses unless the
+        value is shown.
         Frame callbacks follow their own rules: a captured window still gets
         them while hidden.
       </description>
@@ -491,13 +493,39 @@
         compositor turns the glass to the matching tone from the same moment.
         animate is 0 when the glass is not on screen yet or took a new role:
         the client shows the ink at once; else it fades with the spring_adapt
-        curve.
+        curve. Menu, panel and notice glass gets one ink for the whole surface
+        as it opens, from what lies behind it then, and keeps it; until the
+        event the client shows white. A popup of such a surface takes its ink.
       </description>
       <arg name="shape" type="object" interface="dsk_shape_v1" allow-null="true"/>
       <arg name="ink" type="uint" enum="glass_ink"/>
       <arg name="animate" type="uint"/>
     </event>
-    <request name="set_glass_mask_shape" since="33">
+    <request name="announce_glass" since="33">
+      <description summary="the glass this surface is about to show">
+        Sent before the first commit, with the role and the surface-local box
+        of the glass the client will declare once it has drawn its content.
+        For a menu, panel or notice the compositor looks at the last frame at
+        that place, for the ink and for how dark the glass gets over a bright
+        place. It answers with the ink event for the
+        surface's own glass (shape is null), most often before the client has
+        drawn. It draws nothing for the request and never waits for it. The
+        announcement ends when the client declares such glass or the surface
+        unmaps; on a mapped surface it is ignored. Without it the look starts
+        with the first commit that declares the glass.
+
+        A surface that goes on showing the glass of another one, such as the
+        picture of a closing menu, names that one in goes_on_from: its glass
+        looks the same, and nothing is chosen.
+      </description>
+      <arg name="role" type="uint" enum="glass_role"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+      <arg name="goes_on_from" type="object" interface="dsk_surface_v1" allow-null="true"/>
+    </request>
+    <request name="set_glass_mask_shape" since="34">
       <description summary="the glass mask is a distance map">
         Send with set_glass_mask, in the same commit. The mask's buffer then
         holds the distance to the outline, and the compositor draws it with
@@ -512,7 +540,7 @@
       <arg name="spread" type="fixed"/>
       <arg name="thickness" type="fixed"/>
     </request>
-    <request name="set_glass_mask_front" since="33">
+    <request name="set_glass_mask_front" since="34">
       <description summary="what stands in front of the glass mask">
         Something of the picture behind the surface that stands in front of the
         glass, as a wl_shm ARGB8888 buffer of any size stretched over the
@@ -525,7 +553,7 @@
       </description>
       <arg name="buffer" type="object" interface="wl_buffer" allow-null="true"/>
     </request>
-    <event name="glass_mask_ink" since="33">
+    <event name="glass_mask_ink" since="34">
       <description summary="the ink of text beside the glass mask">
         The ink that matches the glass of set_glass_mask: white beside light
         glass over a dark backdrop, black beside dark glass over a bright one.

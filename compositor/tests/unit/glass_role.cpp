@@ -13,8 +13,10 @@ namespace {
                              Role::Panel, Role::Notice, Role::Tip,    Role::Clock};
   constexpr Ink kInks[] = {Ink::White, Ink::Black};
 
-  // Least contrast of primary text, by role, over the worst backdrop: white ink, black ink.
-  constexpr float kFloor[kRoleCount][2] = {{3.9F, 3.4F}, {2.8F, 2.7F}, {3.2F, 3.4F}, {3.9F, 4.5F}, {4.0F, 4.9F}, {5.2F, 6.4F}, {12.0F, 14.0F}, {8.0F, 6.4F}};
+  // Least contrast of primary text, by role, over the worst backdrop: white ink, black ink, white ink on smoky glass.
+  constexpr float kFloor[kRoleCount][3] = {{3.9F, 3.4F, 3.9F}, {2.8F, 2.7F, 2.8F}, {3.2F, 3.4F, 3.2F},
+                                           {3.9F, 4.5F, 6.4F}, {4.0F, 4.9F, 6.6F}, {5.2F, 6.4F, 7.2F},
+                                           {12.0F, 14.0F, 12.0F}, {8.0F, 6.4F, 8.0F}};
 
   std::vector<RoleSettings> everySetting() {
     std::vector<RoleSettings> all;
@@ -37,6 +39,19 @@ ANDROMEDA_TEST(noSettingTakesTextBelowItsRolesFloor) {
       for (const Ink ink : kInks) {
         CHECK(worstContrast(recipe(role, s).range(ink), ink, 1.0F) >= kFloor[static_cast<int>(role)][static_cast<int>(ink)]);
       }
+      CHECK(worstContrast(recipe(role, s, 1.0F).white, Ink::White, 1.0F) >= kFloor[static_cast<int>(role)][2]);
+    }
+  }
+}
+
+ANDROMEDA_TEST(smokeOnlyDarkensDarkGlass) {
+  for (const Role role : kRoles) {
+    for (const RoleSettings& s : everySetting()) {
+      const Recipe clear = recipe(role, s);
+      const Recipe smoky = recipe(role, s, 1.0F);
+      CHECK(clear.black == smoky.black);
+      CHECK(choosesAtOpen(role) || clear == smoky);
+      CHECK(tone(smoky.white, Ink::White, 1.0F) <= tone(clear.white, Ink::White, 1.0F));
     }
   }
 }

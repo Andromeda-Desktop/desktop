@@ -1,18 +1,34 @@
 ### 9.14 Launcher
 
-A Spotlight-style capsule (user 2026-11-03; direction A in `.agent/DESIGN.md`). Super+Space opens the field
-only; typing Grows it down into results.
-The launcher is separate glass pieces: the field capsule, round mode buttons beside it and the results panel under
-it; never merge them into one surface (user, 2026-11-19). The pill and grow rows below predate this rule
-(deviations.md).
+One sheet of glass (user 2026-12-23, "Two panes" with a small right side; it replaces the separate capsule, mode
+buttons, results panel and footer of 2026-11-19). Super+Space opens the search line only; typing Grows it down into the
+list.
 
 | Part | Spec |
 |---|---|
-| pill | w 680, h 56 capsule (r 28), centred, top at 1/5 of the output height; panel glass (§5.2), E3; symbol 20 label_2 at inset 20 (R5), g 12, field title-3, placeholder "Search" label_3 |
-| grow | typing Grows the shape down, top edge fixed (P19); content fades in at the 35 % gate (7.4); an empty field shrinks it back |
-| results | hairline stroke under the field; section header footnote label_3 at inset 20, h 28; rows h 40: icon 24 at inset 20, g 12, title body label_1, kind footnote label_2 after g 8; current row = lens r 12 at inset 8 with "Open ↩" footnote label_2 at inset 20; 8 rows visible, then the list scrolls; height follows content (R2) |
-| footer | h 36, hairline above; result count footnote label_3; key hints footnote label_2 with key caps fill_1 r 4: "Open ↩", "Actions Ctrl K", "Close Esc" |
-| apps | the query "apps" or the dock launcher button shows the grid under the field: 6 columns x 3 rows of 96 x 112 cells, g 4 (§9.7); pages Slide (P12) with page dots below (§9.3) |
+| sheet | w 780, sheet radius (r 28), centred, top at 1/5 of the output height; panel glass (§5.2), E3; one glass piece, nothing floats beside it |
+| search line | h 64: symbol 20 label_2 at inset 24, g 12, field 21, placeholder label_3. Right end: Apps, Files, Clipboard, Emoji and Power as plain 32 buttons while the field is empty (the mode in use on fill_2, accent_text), then "Actions Ctrl K", and "Back Esc" while the actions are open |
+| grow | typing Grows the sheet down, top edge fixed (P19); an empty field shrinks it back until Down asks for suggestions |
+| list | inset 12, rows h 50 r 16: icon 30, g 12, title body label_1, kind footnote label_2 at the row's end; current row = accent fill, on_accent text. Best match first, no section headers in a search ("Show All Files" and the web row close it); the clipboard and emoji modes keep their headers. 8 rows visible, then it scrolls; height follows content (R2) |
+| preview | w 212, no box: a file's picture (max 212 x 158) or icon 64, name body 600, size and age footnote label_2, centred; a file found by its text adds the line that matched, footnote label_1, g 12, 3 lines, and its name keeps to one. It opens on the first file the user reaches and stays for that search, so the list changes width once; a search with no file reached has no right side. Clipboard: w 320, the text in a fill_1 box or the picture |
+| actions | Ctrl+K, Shift+Enter or right-click: w 312 in the preview's place, rows h 37 r 11: symbol 19 label_2, title body, key cap fill_1 at the end, a chevron for a submenu; current = accent, destructive = danger. The field filters them ("Open With: Viewer" is found by "viewer"); the other rows of the list go to 42 %. Up and Down wrap; Esc, Backspace on an empty filter or Ctrl+K go back. 10 rows visible |
+| keys | Enter the first action, Ctrl+Enter the second; Ctrl+C copy, Ctrl+Y Quick Look, Ctrl+. pin, Ctrl+Delete trash or close: they work without opening the actions. Ctrl+C with text selected and Ctrl+Delete with text after the cursor stay text editing. Left and Right move the text cursor in a list, and the selection in a grid; Right after the text goes into the folder in the current row |
+| paths | "~/" or "/etc/" lists that folder instead of searching: the folder itself first, then folders, then files; more letters narrow it. The rows are file rows |
+| drag | a row dragged past the edge of the sheet carries its app or file out, under the file's icon at 64, and the sheet closes when it lands |
+| settings | a toggle (§9.6), a level (180 track, value 40 at its end) or a choice (its label, chevron) stands at the row's end and the page's name follows the title; on the current row it is on_accent. Enter flips the toggle; it starts a level, which Left and Right move by one step (Shift ten) between two chevrons while the hint reads "Keep ↩", Enter keeps and Esc puts back; it opens the choices in the actions' place, on the one in use, ticked. The sheet stays open, except after a change of the launcher itself. Ctrl+K adds Open in Settings and Put Back the Default. Text, lists, colours, shortcuts and everything on Privacy and Security and Lock Screen open Settings |
+| commands | what Settings > Shortcuts can bind is a result by the same name, with its key (or "Command") at the row's end. "Volume", "Brightness" and "Microphone Volume" are levels as in settings; a typed number ("volume 40", "volume 40%") makes the row "Set Volume to 40%", and Enter sets it with the sheet still open. The Control Center's switches are toggles in their row, and "wifi off" names the direction. A command that acts on what is under the sheet runs 150 ms after it closed |
+| answer | a sum's result is the first row, h 92 on a fill_1 card of the row's r 16: the result centred, title-1 semibold, over the typed sum in footnote label_2. Enter copies it |
+| nickname, key | Ctrl+K > "Set Nickname…" and "Set Key…" turn the filter into the question; one row says what Enter does ("Use “gimp”", "Use Super+J instead of “Browser”"). Both are taken back in the same place. A nickname typed in full is the first row |
+| your picks | what the user chose for a text leads for that text: once raises it among its kind, from the second time it is first. Off with the usage switch, cleared by Reset Usage Data |
+| addresses, quicklinks | a typed address is the first row, "Open github.com". A quicklink's short name and a space ("gh ") turn into the Files token's capsule with the site in it, and the text after it is the value: "Search github.com for “…”" leads, the rest of the search stays under it. Backspace on the empty value gives the letters back, Esc drops the token. Ctrl+K on an address saves it under a short name |
+| scripts, plugins | an executable file in the scripts folder is a command (its header's title and symbol, "Script" at the row's end); one that takes text shows what it wants there, and "Add Note buy milk" is the row "Add Note: “buy milk”". A plugin's row has the actions, keys and preview text its script lists, drawn as any other |
+| suggestions | Down on the empty field Grows the sheet into up to 8 rows: what the user pinned (Ctrl+.), then what they used last, then the last search (symbol history, "Last Search"). Up on the first row goes back to the bare field; Up there puts the last search in the field, selected, and again the one before it. Without usage tracking only the pins are left. Ctrl+K takes a row off |
+| windows | an open window is a result of its title, with its app and workspace at the row's end; it ranks under an app of that name. Ctrl+K closes, minimizes, floats or moves it to another workspace, and the sheet stays open |
+| ask twice | an action that cannot be undone (Restart, Shut Down, Log Out, Force Quit) asks in its own row, "Restart? Press Enter again": the second press counts only after the key went up and 400 ms passed, and moving away takes the question back. Trash does not ask: its toast has Undo |
+| apps | the query "apps" or the dock launcher button shows the grid under the line: 6 columns x 3 rows, g 4 (§9.7); pages Slide (P12) with page dots below (§9.3) |
+
+The other layouts (Start sheet, dmenu lists) show the same actions as a context menu (§9.9), where an ask-twice action
+opens a submenu with the one confirming row.
 
 ### 9.15 Lock screen
 
@@ -31,6 +47,7 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | clock | hero role, tabular figures; sizes S 64 / M 80 (default) / L 96 / XL 120, line height = size; clock styles are presets of font, weight, layout and effect and may use any weight of their font |
 | date | title-3 (15 / 20, 600), 8 above the clock (Minimal: 8 below, label_2) |
 | materials | dark glass in both modes: regular = rgb 28 28 32 at 40 %, thick = rgb 32 32 36 at 56 %, 0.5 px white 14 % stroke. Cards, widgets, island, session button = regular; password capsule, auth sheet, call card, reason card, menus, editor chrome = thick. The values are the `[component.lock]` tokens; the lock screen, its editor and the greeter read them through `shell/auth/lock_ink.h` |
+| logo | the Andromeda logo without its tile (`lockscreen.logo`, on by default), the A 13.4 % of the output height (64 to 160), 24 above the date (Minimal: above the clock); it takes only free room and hides under 64. Glance and Split move the clock block down for it |
 
 **Auth area** (one component; every layout places it, no layout covers it)
 
@@ -53,11 +70,16 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | fingerprint ready | placeholder, fingerprint glyph (reads while a finger is on the sensor) | "Touch the sensor" |
 | fingerprint reading | as fingerprint ready | "Reading fingerprint…" while the finger is down; back to "Touch the sensor" when it lifts |
 | fingerprint miss | as fingerprint ready | danger_text "Fingerprint did not match", kept until the next touch |
-| too many fingerprint misses | placeholder; fingerprint off until the next lock | danger_text "Too many fingerprint attempts. Enter your password to unlock." |
-| reader stopped (disconnected, overheated) | placeholder, fingerprint symbol | as fingerprint ready; the reader is tried again quietly |
+| too many fingerprint misses | placeholder; fingerprint off until the next lock | danger_text "Too many fingerprint attempts. Enter your password to unlock.", whenever no other error shows, until the next lock; typing hides it |
+| too many face misses, camera unusable | placeholder; face glyph gone until the next lock | danger_text "Face unlock off (too many attempts). Use your password" or "Face unlock is unavailable", as for fingerprint; both off: "Too many face and fingerprint attempts. Enter your password to unlock." |
+| face and fingerprint off until a password (3 wrong tries of any kind, 72 hours without a password, lock down) | placeholder; both glyphs gone | one line under the field, no card: danger_text "Locked down. Enter your password to unlock." first; then a reader's own line above; else danger_text "Too many attempts. Enter your password to unlock." or label_2 "Your password is needed every 3 days. Enter it to unlock."; typing hides it. Only a lock from the phone has the reason card |
+| reader in use by another app | placeholder; no fingerprint glyph | danger_text "Another app is using the fingerprint reader. Enter your password." |
+| reader stopped (disconnected, overheated) | placeholder, fingerprint symbol | once: as fingerprint ready, tried again quietly; twice or more in a row: "Fingerprint reader paused. Type your password or try again in a minute." |
+| account locked (PAM notice on a refused password) | as wrong password | danger_text with PAM's notice, kept while typing until the next attempt |
 | typing | dots, go button | none |
 | caps lock | as typing | "⇪ Caps Lock is on" |
-| wrong password | shakes 3 x 8 px on snap; text clears | danger_text "Wrong password" (+ " — try again or touch the sensor" when a reader is present) |
+| wrong password | shakes 3 x 8 px on snap; text clears | danger_text "Wrong password" (+ " — try again or touch the sensor" when a reader is present); the third in one lock: "Wrong password. Forgot it? Another administrator of this computer can set a new one.", two lines |
+| more than the password (a one-time code, a PIN, a new password for an expired one) | placeholder names it ("Verification code"); face and fingerprint rest | label_2 with what the system said, or none |
 | fail delay | 60 % opacity, input off; placeholder "Try again in m:ss" (tabular) | "N failed attempts" |
 | PAM error | input off until the error clears | danger_text with the PAM message, prefixed "Can't check your password: " |
 | locked from phone | placeholder; face and fingerprint off | "Password required" |
@@ -76,7 +98,7 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 
 | Part | Spec |
 |---|---|
-| status island | §9.1 island at top 8, right 8: h 32, r 16, p 0 12 0 8, g 8; symbols 16; text headline; battery, network, keyboard layout; charging adds the bolt |
+| status island | §9.1 island at top 8, right 8: h 32, r 16, p 0 12 0 8, g 8; symbols 16; text headline; battery, network, keyboard layout; charging adds the bolt; at the battery warning level without a charger the battery reads "Battery low · 8%" in danger_text, and Minimal shows the island at once |
 | session button | icon button 40 (circle), regular glass, symbol 16; right 24, bottom 24; opens the power menu |
 | power menu | thick glass, r 20, p 4, w 256, E3; 8 above the session button, right-aligned with it; items h 36, r 16 (R7), p 0 / 12, symbol 16, g 12, body label_1; current item = fill_2. Sleep, Restart, Shut down; no Log out |
 | inhibitor alert | §9.10 alert, title-3 "Shut down anyway?" / "Restart anyway?", body "An app is preventing shutdown. Unsaved work in open apps is lost."; names no app while locked; Cancel (regular, default) + destructive capsule |
@@ -104,6 +126,10 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | gallery | thick glass, r 28, p 16, w 720 (wallpaper 880), bottom 24, centred; title-3 header, g 12; items fill_1 r 16 (72 high, 5 columns, g 8); current fill_2 + 1.5 px accent_text inset |
 | keyboard | Tab selects, arrows move 4 px (Shift 32), Ctrl+arrows resize, Delete removes, Enter or Done saves, Escape discards |
 
+Logo motion (`shell/auth/logo_motion.h`): after sleep the eye hops in from the left and lands on the A, the ring spins once and settles (4.7 s); the login
+screen plays two peeks over the bottom and top left edges first (9.4 s); every other lock shows it still. The greeting
+is written as the A draws itself. A typed key, click, touch or unlock ends it (200 ms). Reduce motion: a 300 ms fade.
+
 Motion: lock and unlock P20; the auth sheet Grows on P5 springs; wrong password shake on snap; fail-delay
 countdown ticks without motion. Reduce motion: the sheet and the shake become fades.
 
@@ -119,14 +145,14 @@ the name shows on hover. A detail page Grows from its tile at the tile radius; n
 | Part | Spec |
 |---|---|
 | order | control grid (pages) / page dots / brightness / volume + output button / media / phone / footer; a part whose device is absent hides, the sheet height follows (R2) |
-| control grid | 2 x 2 tiles per page (§9.3 tile); pages Slide (P12) with drag, touchpad swipe, Page Up / Page Down, Left / Right at a row end; dots (§9.3) only when there are 2 or more pages; no peek |
-| tile | tap toggles; the chevron (12, label_3, at inset 12) or a right-click opens the detail page; a tile with nothing to toggle (Cast Screen) opens its detail on tap and shows no chevron |
+| control grid | 3 rows of 2 halves per page, g 8; a half holds one pill (h 56, §9.3 tile text) or three round controls, whose size is (half - 2 g) / 3, at most 56, so both share the outer edges; a control keeps its place in the order and starts a new page when none fits; pages Slide (P12) with drag, touchpad swipe, Page Up / Page Down, Left / Right at a row end; dots (§9.3) only when there are 2 or more pages; no peek |
+| tile | a control with a page behind it is a pill by default: its disc toggles, its body and the chevron (12) open the page; a round control toggles anywhere, and a hold of 500 ms, a right-click or the Menu key opens its page; a control with nothing to toggle runs its action and shows its current value or no second line |
 | volume row | pill (flex) + 48 output button (r 16, fill_2, symbol 16 of the current output); the pill shows only the percentage |
 | footer | h 32: battery symbol + "99% · Charging" footnote label_2; power profile small secondary button; edit and Settings icon buttons 32 |
 | detail page | Slides in inside the sheet (P12); page inset 8; header h 48 (padding 0 4 4, gap 12): back icon button 40 r 20 on the island glass tint with the rim, title-3 (15/20 600), the module's toggle at the end; content = grouped rows (§9.7) on glass_card cards r 12 with a glass_card_edge hairline (rows r 8 at p 4); footer: plain small buttons, the last opens the Settings page; Escape or back returns |
 | current item | the connected network, the current output or profile: leading symbol in a 24 accent circle (white symbol 12), no row fill and no lens; hover of any row = fill_1 (one step) |
 | inline form | (Wi-Fi password) field h 32 r 8 fill_2 + small primary button h 32 r 8: one height, one radius; never a white field on glass |
-| edit mode | from the footer pen: title-3 "Edit Controls" + small primary "Done"; each tile shows a remove badge 16 (label_2 circle, white minus) at -4 / -4; drag to reorder across pages (the grid scrolls pages at the sheet edge after 400 ms); "Add controls" gallery below: tiles with a 1 px separator outline, an accent add badge 20; Done or Escape saves |
+| edit mode | from the footer pen: title-3 "Edit Controls" + small primary "Done"; every page stands under the one before it in its real shapes, round controls with their name below (caption, two lines); each tile shows a remove badge 16 (label_2 circle, minus in `view`: white, near-black where the ink is white) at -4 / -4 and a resize arc 3 (label_1) on the bottom-right rim, a tap or a pull of 24 makes it a pill or round; drag to reorder across pages; every change of place or size moves on spring_move; "Add controls" gallery below: round tiles with a 1 px separator outline, an accent add badge 20; the controls scroll under the header on a low output; Done or Escape saves |
 
 Modules and their detail pages:
 
@@ -136,9 +162,10 @@ Modules and their detail pages:
 | Bluetooth | "2 devices" / device name / "Off" | toggle; Connected devices with battery; Paired; "Pair New Device..." (scans while open), "Bluetooth Settings..." |
 | Focus | mode name or "Off" | modes as rows (Do Not Disturb, Work, Sleep + user modes) with "Until" choices (1 hour, until tomorrow, until I turn it off) |
 | Dark Mode | "On" / "Off" | none (toggle only); right-click offers Auto / Light / Dark |
-| Night Light | "Until 7:00" / "Off" | toggle; warmth range slider (window slider §9.6); schedule (sunset to sunrise, custom) |
+| Night Light | "Until 7:00" / "From 18:05" / "Always On" / "Off" | toggle; sunset to sunrise or always on; warmth slider (window slider §9.6); room light switch |
 | Airplane | "On" / "Off" | none |
-| Caffeine | "Until 14:00" / "Off" | durations: 30 min, 1 hour, until turned off |
+| VPN | the running VPN's name, "+1" with more, "Connecting..." / "Off" | a switch per VPN; the control shows once a VPN is set up and turns the last used one on |
+| Caffeine | "Until 14:00" / "Off" | durations: 30 min, 1 hour, 2 hours, until turned off; the closed-lid switch |
 | Cast Screen | "" / receiver name | receivers list; "Stop casting" when active |
 | Phone (Link) | name / "Linked · 26%" | battery, ring, find, files, clipboard; actions as rows |
 | Sound output | (volume row button) | outputs (lens = current) with the per-device volume; per-app volume rows (app icon 24, name, window slider); input device + level meter |

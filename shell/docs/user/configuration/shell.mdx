@@ -71,6 +71,9 @@ global = true            # also show calculator results in un-prefixed search
 [shell.launcher.providers.session]
 global = false           # set true to also include session actions in un-prefixed search
 
+[shell.launcher.providers.windows]
+global = true            # set false to keep windows out of un-prefixed search
+
 # Dmenu-style providers: a command emits newline-separated candidates that show up
 # in the launcher. A tab in a line splits it into title \t description. On activate,
 # `exec` runs with {selection} substituted; without `exec` the line is copied instead.
@@ -208,7 +211,7 @@ Notes:
 
 - Reset stored launcher usage data from **Settings → Desktop → Launcher → Reset Usage Data** (clears `usage_counts.json` and `recently_used.json` while Andromeda is running).
 
-- `shell.launcher.providers.<name>.global` includes a prefixed provider in the un-prefixed (global) search in addition to its prefix. Unset keeps the provider's built-in default (`true` for `calculator`, `false` for the others).
+- `shell.launcher.providers.<name>.global` includes a prefixed provider in the un-prefixed (global) search in addition to its prefix. Unset keeps the provider's built-in default (`true` for `calculator` and `windows`, `false` for the others).
 
 - `shell.launcher.dmenu.entry.<id>` defines a dmenu-style provider. Each entry runs `command` (a shell string via `/bin/sh -lc`) once per launcher session and presents its stdout lines as candidates; a tab in a line splits it into title and description. `prefix` sets the entry's trigger word, combined with `/` like the built-in providers (e.g. `ssh` triggers on `/ssh`); write it bare, without the prefix character. With no prefix, set `global = true` or the entry is unreachable. On activate, `exec` runs detached with `{selection}` substituted by the chosen line - when `exec` is omitted the line is copied to the clipboard instead. Entries hot-reload with the config.
 
@@ -307,9 +310,13 @@ The OSD shows volume, microphone, brightness, keyboard backlight, Wi-Fi, Bluetoo
 
 ## Lock screen
 
-Set **`[lockscreen].enabled = false`** to turn off session lock entirely: no `ext-session-lock-v1` engagement, no logind lock/unlock integration, and lock actions are hidden or no-op (idle lock, session panel, launcher, and `andromeda-shell msg session lock`). **`lock-and-suspend`** falls back to suspend-only while the lock screen is disabled.
+Set **`[lockscreen].enabled = false`** to turn off session lock entirely: no `ext-session-lock-v1` engagement, no logind lock/unlock integration, and lock actions are hidden or no-op (idle lock, session panel, launcher, and `andromeda-shell msg session lock`). **`lock-and-suspend`** falls back to suspend-only while the lock screen is disabled. Turning it off while the session is locked does not unlock it: that lock stays until you unlock it, and the setting counts from the next lock.
+
+Face and fingerprint unlock turn off until you type your password on the lock screen after 3 wrong faces, 3 wrong fingers or 3 wrong passwords in one lock, when 72 hours passed since the last password unlock (or since the session started), and after `andromeda-shell msg session lock-down`. Unlocking another way, such as `loginctl unlock-session`, does not turn them back on.
 
 When the lock screen is enabled, **`lock_before_suspend`** (default `true`) locks the session on logind `PrepareForSleep` before suspend or hibernate (including lid-close sleep), so you do not need a separate idle daemon for lock-before-sleep. Set it `false` if you want external suspend without locking.
+
+**`lock_after_screen_off`** (default `true`) locks the session 5 seconds after every screen went off, whatever turned them off: a `screen_off` idle behavior, `andromeda-shell msg dpms-off`, or a compositor key. Waking a screen within those seconds cancels it. On compositors without output power events, only screen-off requests made through Andromeda count. A `grace_period_seconds` window also applies to this lock.
 
 **`grace_period_seconds`** (disabled by default, `0`–`60`) adds a short window right after locking during which the screen unlocks without a password: any pressed key or mouse movement of more than 5 px triggers an unlock, mirroring hyprlock's initial-input behavior. This is strictly opt-in so existing configurations keep requiring authentication; you can enable it under **Settings → System → Security → Lock Screen** or in TOML. Sleep always cancels the window: locks engaged by `PrepareForSleep` or **Lock and Suspend** never accept passwordless unlock, and whatever remains of a window is revoked on resume as an additional safeguard.
 
@@ -335,6 +342,7 @@ External sleep with **`lock_before_suspend = true`** waits for the same frames b
 [lockscreen]
 enabled               = true      # master switch for session lock
 lock_before_suspend   = true      # lock on PrepareForSleep (lid close / systemctl suspend)
+lock_after_screen_off = true      # lock 5 seconds after every screen went off
 grace_period_seconds  = 0         # passwordless unlock window after locking; 0 (default) = off
 fingerprint           = true      # allow fingerprint (PAM) authentication on the lock screen
 allow_empty_password  = false     # submit Enter with an empty password (security-key PAM stacks)
@@ -348,6 +356,7 @@ wallpaper             = ""        # optional image path; empty uses the desktop 
 | ---------------------- | ------ | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `enabled`              | bool   | `true`      | Master switch for session lock, logind integration, and lock actions.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `lock_before_suspend`  | bool   | `true`      | When `true`, hold a logind sleep-delay inhibitor and lock on `PrepareForSleep` before suspend/hibernate (including lid-close sleep). Set `false` to allow external suspend without locking; explicit **Lock and Suspend** actions still lock first.                                                                                                                                                                                                                                                                                                        |
+| `lock_after_screen_off` | bool   | `true`      | Lock the session 5 seconds after every screen went off, so waking it needs the password. |
 | `grace_period_seconds` | int    | `0`         | Passwordless unlock window right after locking. Strictly opt-in: with the default `0`, every unlock requires authentication. When set to a value in `1`–`60`, any keypress or mouse movement of more than 5 px unlocks without a password for that many seconds after the lock starts, including idle-triggered locks; time spent suspended counts toward expiry. The window is always revoked when the session sleeps: locks engaged by `PrepareForSleep` or **Lock and Suspend** never offer passwordless unlock, and a resume clears whatever was left. |
 | `fingerprint`          | bool   | `true`      | When `true`, fingerprint (PAM) authentication is offered on the lock screen alongside the password field. Set `false` to require password entry only.                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `allow_empty_password` | bool   | `false`     | When `true`, Enter can submit an empty password (needed for some security-key PAM stacks). When `false`, empty submits are ignored to avoid accidental `pam_faillock` lockouts from wake keys.                                                                                                                                                                                                                                                                                                                                                             |
@@ -358,6 +367,17 @@ wallpaper             = ""        # optional image path; empty uses the desktop 
 | `wallpaper_outputs`    | table  | `{}`        | Lock screen image per output: connector name to an absolute image path, for example `wallpaper_outputs = { "eDP-1" = "/home/me/Pictures/a.jpg" }`. An entry wins over `wallpaper` on that output. Ignored when desktop capture is active. |
 
 If capture fails (missing protocol, permission denied, etc.), the transition is skipped and the lock screen falls back to the normal per-output wallpaper when desktop capture was requested. The snapshot lives in memory only until unlock. Blur and tint sliders can be adjusted live from Settings while the session is locked.
+
+### Andromeda logo on the lock screen
+
+The Andromeda logo sits above the clock. On the login screen its eye peeks over the bottom and the top edge, then hops onto the A and the ring spins; after waking from sleep only the hop plays. On every other lock the logo is still. Typing, a click or a touch finishes a playing logo at once and unlocking never waits for it, and with Reduce Motion it simply fades in.
+
+```toml
+[lockscreen]
+logo = true
+```
+
+The logo takes only free room: it shrinks on small screens, and hides when a large clock (`clock_size = "fill"`) or a short screen leaves it less than 64 px. The Ryoku theme does not show it.
 
 ### Lock screen greeting
 
@@ -376,6 +396,18 @@ greeting_on_lock    = false     # play every other time the screen locks
 ```
 
 With `greeting_after = "stay"` the greeting stays on the lock screen after it plays (and shows still when it does not play); with `"fade"` it shows only while it plays, then fades away.
+
+The text can be in any script. Nepali and other Devanagari text gets a matching Devanagari font for each `greeting_font`, also when it is mixed with English:
+
+| `greeting_font` | English | Devanagari |
+| --- | --- | --- |
+| `flowing` | Sacramento | Kalam Light |
+| `handwritten` | Dancing Script | Tillana Medium |
+| `elegant` | Great Vibes | Amita |
+| `brush` | Kaushan Script | Ranga Bold |
+| `serif` | Instrument Serif Italic | Tiro Devanagari Hindi Italic |
+| `rounded` | Nunito | Baloo 2 |
+| `clock` | Inter Light | Mukta Light |
 
 ---
 
@@ -415,6 +447,8 @@ shutdown = "sudo -n poweroff"
 
 When an override is set, Andromeda runs that command for the built-in suspend/reboot/shutdown actions (session panel, launcher, IPC, and idle). Per-row `command` still overrides a single menu button when you need one-off behavior (including logout via `andromeda-shell msg session logout`).
 
+The opt-in `lock_down` action locks with face and fingerprint unlock off until you type your password (see [Lock screen](#lock-screen)). It is not synced to the greeter.
+
 The opt-in `reboot_uefi` action always runs `systemctl reboot --firmware-setup` and has no `[shell.session.power]` override. It requires systemd and a UEFI boot; otherwise Andromeda logs an error and skips the `rebooting` hook. It is not synced to the greeter, which has its own firmware-setup button.
 
 Configure under **`[shell.session]`** in TOML, or use **Settings → System → Power → Session panel**: entries, reorder, and **Show** are listed inline; use the **settings** (cog) control on a row for behavior, label, command, icon, shortcut, countdown, and style. **Add action** appends a custom-command entry by default. The default five actions are assigned keyboard shortcuts **1**–**5**; pressing the key while the panel is open triggers the action (or starts its countdown when configured). The panel fits the actions on one row and wraps to a second row past five. Arrow keys follow the resulting rows and columns.
@@ -423,7 +457,7 @@ Each entry in the `[[shell.session.actions]]` array takes:
 
 | Field                 | Type   | Default     | Description                                                                                                                                                                                                                                                                                                                                                                    |
 | --------------------- | ------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `action`              | string | *required*  | `lock`, `logout`, `suspend`, `lock_and_suspend`, `reboot`, `reboot_uefi`, `shutdown`, `hibernate`, `suspend_then_hibernate`, or `command` (custom entry).                                                                                                                                                                                                                                                             |
+| `action`              | string | *required*  | `lock`, `lock_down`, `logout`, `suspend`, `lock_and_suspend`, `reboot`, `reboot_uefi`, `shutdown`, `hibernate`, `suspend_then_hibernate`, or `command` (custom entry).                                                                                                                                                                                                                                                             |
 | `enabled`             | bool   | `true`      | When `false`, the button is hidden.                                                                                                                                                                                                                                                                                                                                            |
 | `command`             | string | *unset*     | Optional. If set, the string is run with `/bin/sh -c` instead of the built-in handler. For `action = "command"`, this field is required.                                                                                                                                                                                                                                       |
 | `label`               | string | *unset*     | Optional button label (otherwise translated defaults).                                                                                                                                                                                                                                                                                                                         |

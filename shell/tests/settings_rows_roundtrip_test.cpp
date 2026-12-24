@@ -150,7 +150,7 @@ int main() {
   std::vector<std::vector<std::string>> paths;
   auto before = registryOf(config.config());
   for (const auto& entry : before) {
-    if (entry.fromSchema) {
+    if (entry.fromSchema || !entry.detail.empty()) {
       paths.push_back(entry.path);
     }
   }

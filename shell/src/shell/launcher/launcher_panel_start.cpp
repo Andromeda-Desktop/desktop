@@ -191,7 +191,7 @@ void LauncherPanel::createStartSheet(std::unique_ptr<Input> input, std::unique_p
   });
   m_startPinnedAdapter->setOnSecondaryActivate([this, resultIndex](std::size_t pin, float x, float y) {
     if (const auto index = resultIndex(pin)) {
-      (void)openAppActionsMenu(*index, x, y);
+      (void)openActionsMenu(*index, x, y);
     }
   });
   content->addChild(ui::virtualGridView({

@@ -103,15 +103,16 @@ void IndexSearch::dispatch(const std::vector<pollfd>& fds, std::size_t startIdx)
       answered(std::move(asked), {}, Status::Unindexed);
       return;
     }
-    std::vector<std::string> paths;
+    std::vector<Hit> hits;
     if (!superseded(asked)) {
-      paths.reserve(rows.size());
-      for (std::string& row : rows) {
-        row.resize(std::min(row.find('\t'), row.size())); // "path\tmtime_ns\tsize\tkind\tmatch"
-        paths.push_back(std::move(row));
+      hits.reserve(rows.size());
+      for (std::string& row : rows) { // "path\tmtime_ns\tsize\tkind\tmatch"
+        const bool text = row.ends_with("\tc");
+        row.resize(std::min(row.find('\t'), row.size()));
+        hits.push_back({.path = std::move(row), .text = text});
       }
     }
-    answered(std::move(asked), std::move(paths));
+    answered(std::move(asked), std::move(hits));
   });
   if (!open) {
     for (Asked& asked : std::exchange(m_asked, {})) {
@@ -120,20 +121,21 @@ void IndexSearch::dispatch(const std::vector<pollfd>& fds, std::size_t startIdx)
   }
 }
 
-void IndexSearch::answered(Asked asked, std::vector<std::string> paths, Status status) {
+void IndexSearch::answered(Asked asked, std::vector<Hit> hits, Status status) {
   asked.status = status;
   const std::uint64_t answer = m_answers++;
-  const bool stat = !superseded(asked) && !paths.empty();
+  const bool stat = !superseded(asked) && !hits.empty();
   m_statting.emplace(answer, std::move(asked));
   if (!stat) {
     deliver(answer, {});
     return;
   }
-  BlockingPool::instance().run([this, alive = std::weak_ptr<bool>(m_alive), answer, paths = std::move(paths)] {
+  BlockingPool::instance().run([this, alive = std::weak_ptr<bool>(m_alive), answer, hits = std::move(hits)] {
     Rows rows;
-    for (const std::string& path : paths) {
+    for (const auto& [path, text] : hits) {
       if (auto info = statFile(std::filesystem::path(path))) {
         info->setNameKeepLabel(path);
+        info->textMatch = text;
         rows.push_back(std::make_shared<const FileInfo>(std::move(*info)));
       }
     }

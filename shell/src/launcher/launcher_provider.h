@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -16,6 +18,21 @@ namespace launcher {
 struct LauncherCategory {
   std::string label;
   std::string glyphName;
+};
+
+// A value a result shows at its row's end and changes there: a switch, a level or one of several choices.
+struct LauncherControl {
+  enum class Kind : std::uint8_t { Switch, Level, Choice };
+  Kind kind = Kind::Switch;
+  bool on = false;
+  double value = 0.0;
+  double minValue = 0.0;
+  double maxValue = 1.0;
+  double step = 1.0;
+  std::string text;       // a level's value ("48 px") or the label of the choice in use
+  bool typed = false;     // the query named `value`: Enter sets a switch or a level to it at once
+  bool closes = false;    // the change reshapes the launcher itself, so it closes
+  bool adjusting = false; // set by LauncherPanel while Left and Right move the level
 };
 
 struct LauncherResult {
@@ -44,7 +61,39 @@ struct LauncherResult {
   double score = 0.0;
   int recentlyUsedIndex = 0; // Higher is more recent. <=0 means no record or too old.
   bool pinned = false;       // Set by LauncherPanel for launcher-owned pinned applications.
+  bool suggested = false;    // Set by LauncherPanel: listed for its past use, which the user can forget.
+  std::optional<LauncherControl> control;
+  bool preview = false; // the provider's previewText() has something to say: the preview opens on it
 };
+
+// A direct key of an action, live while its result is selected. launcher_actions.h maps it to keys and key text.
+enum class LauncherActionKey : std::uint8_t { None, Copy, QuickLook, Pin, Delete };
+
+// One thing a result can do. A provider lists the Enter action first (id "open"), then the Ctrl+Enter action. The first
+// action of a choice control holds its choices as children.
+struct LauncherAction {
+  std::string id;
+  std::string title;
+  std::string glyph;
+  LauncherActionKey key = LauncherActionKey::None;
+  bool danger = false;
+  bool askAgain = false; // cannot be undone: runs on a second pick
+  bool checked = false;  // the choice in use: a tick at the row's end
+  std::vector<LauncherAction> children;
+};
+
+enum class LauncherActionOutcome : std::uint8_t {
+  Ignored,  // unknown action, or it could not start
+  Close,    // done: the launcher closes
+  Paste,    // copied text for auto-paste: the launcher closes and pastes
+  Stay,     // the launcher stays as it is, or closes through the activation done callback
+  Refresh,  // the launcher stays and asks its providers again
+};
+
+[[nodiscard]] inline std::optional<LauncherResult> resultWithId(std::vector<LauncherResult> results, std::string_view id) {
+  const auto it = std::ranges::find(results, id, &LauncherResult::id);
+  return it == results.end() ? std::nullopt : std::optional(std::move(*it));
+}
 
 class LauncherProvider {
 public:
@@ -106,7 +155,18 @@ public:
   // it to show a loading state instead of "No results found".
   [[nodiscard]] virtual bool isLoading() const { return false; }
 
-  // Plugin-backed providers can request that the open launcher input be replaced,
+  // The result with this id as it is now, whatever is typed; nullopt when it is gone or a later search cannot have it
+  // again (an open window, a sum). A result that has one can get a nickname and a key.
+  [[nodiscard]] virtual std::optional<LauncherResult> resultById(const std::string& /*id*/) const { return std::nullopt; }
+
+  // True when the text is a place this provider opens by itself (a typed path): then only it answers.
+  [[nodiscard]] virtual bool answersPlace(std::string_view /*text*/) const { return false; }
+
+  // A few words under the name in the preview, such as the line of a file that matched. Asked while the result is
+  // selected; when they come later, the results changed callback says so.
+  [[nodiscard]] virtual std::string previewText(const LauncherResult& /*result*/) const { return {}; }
+
+  // Providers can request that the open launcher input be replaced,
   // e.g. to implement autocomplete.
   // Overrides take ownership of the callback.
   // NOLINTNEXTLINE(performance-unnecessary-value-param)
@@ -136,6 +196,20 @@ public:
   virtual bool activate(const LauncherResult& result) = 0;
   // The selection moved to `result`, of any provider: a provider may get ready to activate its own.
   virtual void selected(const LauncherResult& /*result*/) const {}
+  // What `result` can do, read when its actions show. Empty: only the Enter action.
+  [[nodiscard]] virtual std::vector<LauncherAction> actions(const LauncherResult& /*result*/) const { return {}; }
+  // Runs an action of actions() other than the first, which is activate().
+  virtual LauncherActionOutcome runAction(const LauncherResult& /*result*/, std::string_view /*actionId*/) {
+    return LauncherActionOutcome::Ignored;
+  }
+  // `result.control` as it stands now.
+  [[nodiscard]] virtual std::optional<LauncherControl> control(const LauncherResult& result) const { return result.control; }
+  // Sets a switch (0 or 1) or a level; the launcher stays open. A level may change many times before endControl().
+  virtual bool setControl(const LauncherResult& /*result*/, double /*value*/) { return false; }
+  // The user is done with a level: keep it, or put back what it was before the first setControl().
+  virtual void endControl(const LauncherResult& /*result*/, bool /*keep*/) {}
+  // True when activating `result` cannot be undone (restart): the launcher asks for a second pick.
+  [[nodiscard]] virtual bool asksAgain(const LauncherResult& /*result*/) const { return false; }
   // False when activating `result` brings an open window forward: the launcher zooms no new window from its icon.
   [[nodiscard]] virtual bool opensWindow(const LauncherResult& result) const { return !result.desktopEntryPath.empty(); }
 

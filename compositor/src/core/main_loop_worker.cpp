@@ -1,8 +1,8 @@
 #include "core/main_loop_worker.h"
 #include "protocols/crash_capture.h"
+#include "protocols/event_fd.h"
 
 #include <pthread.h>
-#include <sys/eventfd.h>
 #include <unistd.h>
 #include <wayland-server-core.h>
 
@@ -11,7 +11,7 @@
 namespace andromeda {
 
   MainLoopWorker::MainLoopWorker(wl_event_loop* loop, const char* name) : m_name(name) {
-    m_eventFd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    m_eventFd = event_fd::open();
     if (m_eventFd >= 0 && loop != nullptr) {
       m_source = wl_event_loop_add_fd(loop, m_eventFd, WL_EVENT_READABLE, onReady, this);
     }
@@ -53,8 +53,7 @@ namespace andromeda {
     }
     const std::scoped_lock lock(m_mutex);
     m_results.push_back(std::move(fn));
-    const std::uint64_t one = 1;
-    [[maybe_unused]] const ssize_t written = ::write(m_eventFd, &one, sizeof(one));
+    event_fd::signal(m_eventFd);
   }
 
   void MainLoopWorker::run(const std::stop_token& stop) {
@@ -68,15 +67,13 @@ namespace andromeda {
       std::function<void()> result = job();
       lock.lock();
       m_results.push_back(std::move(result));
-      const std::uint64_t one = 1;
-      [[maybe_unused]] const ssize_t written = ::write(m_eventFd, &one, sizeof(one));
+      event_fd::signal(m_eventFd);
     }
   }
 
   int MainLoopWorker::onReady(int fd, std::uint32_t /*mask*/, void* data) {
     auto* self = static_cast<MainLoopWorker*>(data);
-    std::uint64_t count = 0;
-    [[maybe_unused]] const ssize_t got = ::read(fd, &count, sizeof(count));
+    event_fd::drain(fd);
     std::deque<std::function<void()>> results;
     {
       const std::scoped_lock lock(self->m_mutex);

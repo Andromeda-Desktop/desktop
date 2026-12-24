@@ -31,6 +31,8 @@ namespace greeter::config {
     std::string clockInkTo;
     double blurIntensity = 0.5; // 0..1
     double tintIntensity = 0.3; // 0..1
+    // The Andromeda logo above the clock; the login screen plays it once.
+    bool logo = true;
     // The lock screen greeting; the login screen plays it once when greetingOnStartup.
     bool greeting = false;
     std::string greetingText;                // one line, at most kGreetingTextBytes
@@ -38,10 +40,13 @@ namespace greeter::config {
     std::string greetingAnimation = "write"; // an animation id
     std::string greetingAfter = "stay";      // stay | fade
     bool greetingOnStartup = true;
+    // The shell's language as a catalog tag ("ne", "zh-Hans"); empty = the system language.
+    std::string language;
   };
   // 24 characters of at most 8 bytes each (a base and its marks).
   inline constexpr std::size_t kGreetingTextBytes = 192;
   [[nodiscard]] bool isSafeLockscreenId(std::string_view id);
+  [[nodiscard]] bool isSafeLanguageTag(std::string_view tag);
   [[nodiscard]] bool isValidLockscreen(const GreeterLockscreen& lockscreen);
 
   // A table with a wrong type or out-of-range value is dropped whole (nullopt), so the greeter keeps its defaults.

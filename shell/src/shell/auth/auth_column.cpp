@@ -123,6 +123,9 @@ void AuthColumn::build(Node& root, AnimationManager& animations) {
   m_flip.build(*m_glanceGroup, animations);
   m_greeting.build(*m_glanceGroup, animations);
   m_greetingPlayed = 0;
+  m_logo.build(*m_glanceGroup, animations);
+  m_logoPlayed = 0;
+  m_greetingAfterLogo = false;
   m_glanceHint = addLabel(*m_glanceGroup, FontWeight::Medium, true);
 
   m_columnGroup = addGroup(*m_group);
@@ -318,6 +321,7 @@ void AuthColumn::layout(Renderer& renderer, float sw, float sh, float scale) {
            .sh = sh,
            .scale = scale,
            .greeting = !m_state.greetingText.empty(),
+           .logo = m_state.logo,
            .reasonCard = !m_state.reasonTitle.empty()}
       ),
       sw, scale
@@ -540,6 +544,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
     m_batteryText->setVisible(!st.batteryText.empty());
     m_networkGlyph->setVisible(!st.networkGlyph.empty());
     m_layoutText->setVisible(!st.layoutLabel.empty());
+    const bool batteryLow = !st.batteryLow.empty();
     for (Glyph* glyph : {m_batteryGlyph, m_networkGlyph}) {
       const std::string& name = glyph == m_batteryGlyph ? st.batteryGlyph : st.networkGlyph;
       if (name.empty()) {
@@ -547,14 +552,15 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
       }
       glyph->setGlyph(name);
       glyph->setGlyphSize(16.0F * s);
-      glyph->setColor(lock_ink::ink1());
+      glyph->setColor(batteryLow && glyph == m_batteryGlyph ? lock_ink::dangerText() : lock_ink::ink1());
       glyph->measure(renderer);
     }
     for (Label* label : {m_batteryText, m_layoutText}) {
       label->setFontSize(Tokens::typeHeadline.size * s);
       label->setLineHeight(Tokens::typeHeadline.line * s);
-      label->setColor(lock_ink::ink1());
-      label->setText(label == m_batteryText ? st.batteryText : st.layoutLabel);
+      const bool warns = batteryLow && label == m_batteryText;
+      label->setColor(warns ? lock_ink::dangerText() : lock_ink::ink1());
+      label->setText(warns ? st.batteryLow : label == m_batteryText ? st.batteryText : st.layoutLabel);
       label->measure(renderer);
     }
     const std::array<Part, 4> parts{{{m_batteryGlyph, !st.batteryGlyph.empty()},
@@ -762,8 +768,17 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
     // Top-aligned superscript; the line keeps its centre, so the seconds hang off the right edge.
     m_clockSeconds->setPosition(snap(first->x() + first->width() + 4.0F * s), snap(first->y() + 8.0F * s));
   }
+  // The logo and the greeting: when both play, the greeting's turn comes as the A draws itself.
+  const bool playLogo =
+      std::exchange(m_logoPlayed, m_state.logoPlay) != m_state.logoPlay && m_state.logo && !place.logo.empty();
+  const bool playGreeting = std::exchange(m_greetingPlayed, m_state.greetingPlay) != m_state.greetingPlay
+      && !place.greeting.empty()
+      && !m_state.greetingText.empty();
+  m_greetingAfterLogo = m_greetingAfterLogo || (playLogo && playGreeting);
+  m_logo.setWaiting(m_state.logoWaiting);
+  m_logo.layout(renderer, m_state.logo ? place.logo : AuthRect{}, place.outputH);
   // Greeting: the clock's ink, centred like the clock or starting where it starts.
-  m_greeting.setWaiting(m_state.greetingWaiting);
+  m_greeting.setWaiting(m_state.greetingWaiting || m_greetingAfterLogo);
   m_greeting.layout(
       renderer, place.greeting,
       {.text = m_state.greetingText,
@@ -771,17 +786,21 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
        .weight = m_state.greetingWeight,
        .size = m_state.greetingSize * s,
        .minSize = 40.0F * s,
+       .devanagari = m_state.greetingDevanagari,
        .animation = m_state.greetingAnimation,
        .fade = m_state.greetingFade,
        .centred = place.clockCentred,
        .ink = m_state.clockInk != 0 ? rgbaHex(m_state.clockInk) : lock_ink::ink1(),
        .accent = lock_ink::accentText()}
   );
-  if (m_state.greetingPlay != m_greetingPlayed) {
-    m_greetingPlayed = m_state.greetingPlay;
-    if (!place.greeting.empty() && !m_state.greetingText.empty()) {
-      m_greeting.play(m_state.greetingMotion);
-    }
+  if (playLogo) {
+    m_logo.play(m_state.logoPeeks, m_state.logoMotion, [this] {
+      if (std::exchange(m_greetingAfterLogo, false)) {
+        m_greeting.play(m_state.greetingMotion);
+      }
+    });
+  } else if (playGreeting) {
+    m_greeting.play(m_state.greetingMotion);
   }
 
   const float dateLine = Tokens::typeTitle3.line * s;
@@ -899,7 +918,10 @@ void AuthColumn::applySheet() {
   m_glanceHint->setOpacity(1.0F - t);
 }
 
-void AuthColumn::finishGreeting() { m_greeting.finish(); }
+void AuthColumn::finishIntro() {
+  m_logo.finish();
+  m_greeting.finish();
+}
 
 void AuthColumn::playRejected() {
   if (m_animations == nullptr) {

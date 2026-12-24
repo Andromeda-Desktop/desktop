@@ -14,6 +14,11 @@ class IconResolver;
 class Renderer;
 struct NotificationImageData;
 
+// A picture (a screenshot, a photo) and not an icon, an avatar or a cover: large enough and not square.
+[[nodiscard]] bool isNotificationPicture(const NotificationImageData& image);
+// The height of the picture across `width`: its own shape, no lower than 72 and no higher than 160 px.
+[[nodiscard]] float notificationPictureHeight(const NotificationImageData& image, float width);
+
 // The glyph an icon field names, if it names one. Programs may still send the old prefix.
 [[nodiscard]] inline std::optional<std::string_view> glyphIconName(std::string_view icon) {
   for (const std::string_view prefix : {"andromeda-glyph:", "noctalia-glyph:"}) {

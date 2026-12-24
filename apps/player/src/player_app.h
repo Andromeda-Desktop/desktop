@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/desk_app.h"
+#include "app/window_toast.h"
 #include "core/timer_manager.h"
 #include "guarded_map_order.h"
 #include "library_pane.h"
@@ -289,6 +290,10 @@ private:
   bool m_lastEof = false;
   bool m_lastQueued = false;
   bool m_lastIdle = true;
+  void syncToast();
+  std::optional<WindowToast> m_toast; // lives as long as m_window
+  Timer m_toastTimer;
+  std::uint64_t m_soundFails = 0;
 #if !defined(__APPLE__)
   int m_inhibitInputs = -1;
 #endif

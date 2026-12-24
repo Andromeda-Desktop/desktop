@@ -16575,10 +16575,6 @@
     "category": "System",
     "codepoint": "U+EFBB"
   },
-  "noctalia": {
-    "category": "Design",
-    "codepoint": "U+EC33"
-  },
   "north-star": {
     "category": "Map",
     "codepoint": "U+F014"
@@ -22766,10 +22762,6 @@
   "umbrella-off": {
     "category": "Uncategorized",
     "codepoint": "U+F1BB"
-  },
-  "andromeda": {
-    "category": "Design",
-    "codepoint": "U+F066"
   },
   "underline": {
     "category": "Text",

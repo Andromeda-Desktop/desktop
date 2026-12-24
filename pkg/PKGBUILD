@@ -187,7 +187,6 @@ package_andromeda-system-git() {
   install -Dm755 desktop/system/data/andromeda-sleep-stats "$pkgdir/usr/lib/systemd/system-sleep/andromeda-sleep-stats"
   install -Dm644 desktop/system/data/andromeda-system.sysctl "$pkgdir/usr/lib/sysctl.d/50-andromeda-system.conf"
   install -Dm644 desktop/system/data/60-andromeda-devcoredump.rules "$pkgdir/usr/lib/udev/rules.d/60-andromeda-devcoredump.rules"
-  install -Dm755 desktop/system/data/andromeda-devcoredump "$pkgdir/usr/lib/andromeda/andromeda-devcoredump"
   install -Dm644 desktop/system/data/org.andromeda.System1.conf "$pkgdir/usr/share/dbus-1/system.d/org.andromeda.System1.conf"
   install -Dm644 desktop/system/data/org.andromeda.System1.service \
     "$pkgdir/usr/share/dbus-1/system-services/org.andromeda.System1.service"
@@ -435,7 +434,10 @@ package_andromeda-shell-git() {
     libical libjxl libpipewire libqalculate librsvg libsndfile libsodium openssl libstdc++ libwebp libwireplumber
     libxkbcommon libxml2 md4c pam polkit pango qrencode sdbus-cpp tomlplusplus wayland
     gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugin-pipewire gst-plugin-va andromeda-system-git)
-  optdepends=('ddcutil: monitor brightness control' 'fprintd: fingerprint unlock and fingerprint for admin prompts')
+  optdepends=('ddcutil: monitor brightness control' 'fprintd: fingerprint unlock and fingerprint for admin prompts'
+    'intel-media-driver: GPU decoding of video lock wallpapers on Intel graphics from 2014 on'
+    'libva-intel-driver: GPU decoding of video lock wallpapers on older Intel graphics'
+    'noto-fonts: letters for Nepali, Arabic and other scripts')
   provides=(noctalia)
   conflicts=(noctalia noctalia-desktop-git)
   replaces=(noctalia-desktop-git)

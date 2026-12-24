@@ -43,7 +43,8 @@ namespace scripting {
   inline constexpr std::uint32_t kColorPickerPluginApiVersion = 41;
   inline constexpr std::uint32_t kPanelContentHeightPluginApiVersion = 42;
   inline constexpr std::uint32_t kContainerColorRolesPluginApiVersion = 43;
-  inline constexpr std::uint32_t kCurrentPluginApiVersion = kContainerColorRolesPluginApiVersion;
+  inline constexpr std::uint32_t kLauncherActionsPluginApiVersion = 44;
+  inline constexpr std::uint32_t kCurrentPluginApiVersion = kLauncherActionsPluginApiVersion;
 
   static_assert(kOldestSupportedPluginApiVersion <= kCurrentPluginApiVersion);
 

@@ -80,6 +80,7 @@ public:
   void setOnRightClickWithPointer(
       std::function<void(float sceneX, float sceneY, std::uint32_t serial, std::uint32_t time)> callback
   );
+  void setOnMiddleClick(std::function<void()> callback);
   void setOnPress(std::function<void(float localX, float localY, bool pressed)> callback);
   void setOnMotion(std::function<void()> callback);
   void setOnPointerMotion(std::function<void(float localX, float localY)> callback);
@@ -125,6 +126,7 @@ public:
 
 private:
   void refreshInputAreaEnabled();
+  void refreshAcceptedButtons();
   void ensureLabel();
   void ensureGlyph();
   [[nodiscard]] std::size_t glyphIndex() const;
@@ -174,6 +176,7 @@ private:
   std::function<void()> m_onClick;
   std::function<void()> m_onRightClick;
   std::function<void(float, float, std::uint32_t, std::uint32_t)> m_onRightClickWithPointer;
+  std::function<void()> m_onMiddleClick;
   std::function<void(float, float, bool)> m_onPress;
   std::function<void()> m_onMotion;
   std::function<void(float, float)> m_onPointerMotion;

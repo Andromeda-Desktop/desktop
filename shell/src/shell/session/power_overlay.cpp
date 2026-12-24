@@ -24,10 +24,15 @@
 #include "ui/controls/button.h"
 #include "ui/controls/checkbox.h"
 #include "util/file_utils.h"
+#include "util/string_utils.h"
 #include "config/config_service.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/glyph.h"
+#include "ui/controls/image.h"
 #include "ui/controls/label.h"
+#include "ui/controls/scroll_view.h"
+#include "render/animation/motion_service.h"
+#include "system/window_app.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "wayland/wayland_connection.h"
@@ -67,6 +72,11 @@ namespace {
   constexpr int kCountdownSeconds = 60;
   constexpr auto kCloseWait = std::chrono::seconds(5);
   constexpr float kIcon = 40.0F;
+  constexpr float kAppIcon = 32.0F;
+  // A half row at the lower edge shows that the list goes on.
+  constexpr float kBlockerRows = 5.5F;
+  constexpr float kMinBlockerRows = 1.5F;
+  constexpr float kEnterScale = 0.96F;
 
   const WaylandOutput* findOutput(const WaylandConnection& wayland, wl_output* output) {
     const auto& outputs = wayland.outputs();
@@ -326,6 +336,27 @@ void PowerOverlay::hide() {
   syncPortal();
   m_blockers.clear();
   hideSurface();
+  syncWaiting();
+}
+
+void PowerOverlay::resumeEnd() {
+  if (m_mode == Mode::Blockers && !isActive()) {
+    restoreSheet();
+  }
+}
+
+void PowerOverlay::syncWaiting() {
+  std::optional<Waiting> waiting;
+  if (m_mode == Mode::Blockers && !isActive()) {
+    waiting = Waiting{.action = m_endAction, .apps = blockingApps().size()};
+  }
+  if (waiting == m_waiting) {
+    return;
+  }
+  m_waiting = std::move(waiting);
+  if (m_waitingChanged) {
+    m_waitingChanged();
+  }
 }
 
 void PowerOverlay::hideSurface() {
@@ -342,6 +373,7 @@ void PowerOverlay::hideSurface() {
   m_surface->setClosedCallback(nullptr);
   m_surface->setPrepareFrameCallback(nullptr);
   m_surface.reset();
+  dropBlockerSheet();
   m_root.reset();
   m_backdrop = nullptr;
   m_content = nullptr;
@@ -376,6 +408,8 @@ void PowerOverlay::restoreSheet() {
     return;
   }
   setMode(mode);
+  m_cardEnters = true;
+  syncWaiting();
 }
 
 void PowerOverlay::prepareFrame(bool needsUpdate, bool needsLayout) {
@@ -398,7 +432,12 @@ void PowerOverlay::prepareFrame(bool needsUpdate, bool needsLayout) {
     UiPhaseScope phase(UiPhase::Layout);
     syncFocus();
     auto* content = static_cast<Flex*>(m_content);
-    content->layout(m_surface->renderTarget().renderer());
+    Renderer& renderer = m_surface->renderTarget().renderer();
+    if (m_blockerScroll != nullptr) {
+      layoutBlockers(*content, renderer, height);
+    } else {
+      content->layout(renderer);
+    }
     content->setPosition(std::round((width - content->width()) * 0.5F), std::round((height - content->height()) * 0.5F));
     for (const Choice& choice : m_choices) {
       if (choice.area != nullptr) {
@@ -409,6 +448,16 @@ void PowerOverlay::prepareFrame(bool needsUpdate, bool needsLayout) {
       // The lighter fill sweeps out of the primary button with the count (mockup section 2).
       const Node* button = m_level->parent();
       m_level->setSize(std::round(button->width() * static_cast<float>(m_secondsLeft) / kCountdownSeconds), button->height());
+    }
+    if (std::exchange(m_cardEnters, false)) {
+      content->setTransformOrigin(content->width() * 0.5F, content->height() * 0.5F);
+      const float from = MotionService::instance().reduced() ? 1.0F : kEnterScale;
+      const auto apply = [content, from](float v) {
+        content->setOpacity(v);
+        content->setScale(from + (1.0F - from) * v);
+      };
+      apply(0.0F);
+      m_animations.animateSpring(0.0F, 1.0F, Style::spring(Tokens::springOpen), apply, {}, content);
     }
   }
 }
@@ -647,12 +696,21 @@ bool PowerOverlay::onKeyboardEvent(const KeyboardEvent& event) {
   }
   if (m_mode != Mode::Choices) {
     const bool enter = event.sym == XKB_KEY_Return || event.sym == XKB_KEY_KP_Enter;
-    if (m_mode == Mode::Ending || event.repeat) {
+    const bool moves = event.sym == XKB_KEY_Tab || event.sym == XKB_KEY_ISO_Left_Tab || event.sym == XKB_KEY_Up
+        || event.sym == XKB_KEY_Down;
+    if (m_mode == Mode::Ending || (event.repeat && !moves)) {
       return true;
     }
-    // Cancel is the default in the blocker sheet; the countdown's default is the action (mockup sections 2, 3).
-    if (event.sym == XKB_KEY_Escape || (m_mode == Mode::Blockers && enter)) {
+    // The blocker sheet starts on Cancel, its default; the countdown's default is the action (mockup sections 2, 3).
+    if (event.sym == XKB_KEY_Escape) {
       hide();
+    } else if (m_mode == Mode::Blockers) {
+      if (event.sym == XKB_KEY_Up || event.sym == XKB_KEY_Down) {
+        (void)m_input.cycleTabFocus(event.sym == XKB_KEY_Up);
+      } else {
+        m_input.keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
+      }
+      revealFocusedRow();
     } else if (m_mode == Mode::Countdown && enter) {
       finishEnd();
     }
@@ -727,6 +785,11 @@ bool PowerOverlay::onPointerEvent(const PointerEvent& event) {
     }
     return false;
   case PointerEvent::Type::Axis:
+    if (onTarget && m_mode == Mode::Blockers) {
+      (void)m_input.pointerAxis(static_cast<float>(event.sx), static_cast<float>(event.sy), event.axis, event.axisSource,
+                                event.axisValue, event.axisDiscrete, event.axisValue120, event.axisLines,
+                                event.axisGestureSerial);
+    }
     return onTarget;
   }
   return false;
@@ -748,6 +811,7 @@ void PowerOverlay::setMode(Mode mode) {
   if (m_surface != nullptr) {
     m_surface->setSceneRoot(nullptr);
   }
+  dropBlockerSheet();
   m_root.reset();
   m_content = nullptr;
   m_hint = nullptr;
@@ -766,8 +830,12 @@ std::vector<ToplevelInfo> PowerOverlay::openWindows() const {
     return windows;
   }
   for (const std::string& appId : m_platform->runningAppIds()) {
-    for (ToplevelInfo& window : m_platform->windowsForApp(appId, {})) {
-      windows.push_back(std::move(window));
+    for (ToplevelInfo& window : m_platform->windowsForApp(StringUtils::toLower(appId), {})) {
+      // Two ids can match one window: "code" and "com.example.code".
+      if (!std::ranges::contains(windows, std::pair(window.handle, window.extHandle),
+                                 [](const ToplevelInfo& seen) { return std::pair(seen.handle, seen.extHandle); })) {
+        windows.push_back(std::move(window));
+      }
     }
   }
   for (ToplevelInfo& window : m_platform->windowsWithoutAppId()) {
@@ -794,6 +862,7 @@ void PowerOverlay::beginEnd(const std::string& action) {
   }
   // Nothing covers the windows while they close, so a "Save changes?" dialog they raise takes input.
   hideSurface();
+  syncWaiting();
   for (const ToplevelInfo& window : windows) {
     m_platform->closeToplevelInfo(window);
   }
@@ -809,7 +878,6 @@ void PowerOverlay::beginEnd(const std::string& action) {
     }
     m_mode = Mode::Blockers;
     syncPortal();
-    readUnresponsive();
     restoreSheet();
   });
 }
@@ -823,6 +891,7 @@ void PowerOverlay::startCountdown() {
     return;
   }
   setMode(Mode::Countdown);
+  m_cardEnters = true;
   m_secondsLeft = kCountdownSeconds;
   m_countPaused = false;
   m_tickTimer.startRepeating(std::chrono::seconds(1), [this] { tickCountdown(); });
@@ -855,23 +924,19 @@ void PowerOverlay::checkWindows() {
     }
     return;
   }
-  // The list updates live; after Show the sheet comes back once the open windows change.
-  const auto ids = [](const std::vector<ToplevelInfo>& list) {
-    std::vector<std::string> out;
-    for (const ToplevelInfo& window : list) {
-      out.push_back(window.identifier);
-    }
-    return out;
-  };
-  if (m_mode == Mode::Blockers && (ids(windows) != ids(m_blockers) || apps != m_appBlockers)) {
-    m_blockers = std::move(windows);
-    m_appBlockers = std::move(apps);
-    readUnresponsive();
-    if (isActive()) {
-      setMode(Mode::Blockers);
-    } else {
-      restoreSheet();
-    }
+  if (m_mode != Mode::Blockers) {
+    return;
+  }
+  m_blockers = std::move(windows);
+  m_appBlockers = std::move(apps);
+  if (isActive()) {
+    // The next frame compares the list with the one it shows.
+    m_surface->requestUpdate();
+  } else if (std::ranges::contains(blockingApps(), m_shownApp, &session_end::BlockingApp::key)) {
+    // The app that Show brought up still has work: its own dialogs must not bring the sheet back over it.
+    syncWaiting();
+  } else {
+    restoreSheet();
   }
 }
 
@@ -897,6 +962,7 @@ void PowerOverlay::finishEnd() {
     return;
   }
   m_mode = Mode::Ending;
+  syncWaiting();
   (void)m_sessionEnd.apply(session_end::Run{.action = m_endAction});
   const std::uint64_t generation = m_sessionEnd.generation();
   syncPortal();
@@ -930,21 +996,6 @@ void PowerOverlay::runEnd(const std::string& action, std::uint64_t generation) {
   m_runner->invoke({.action = std::string(*canonical)}, failed);
 }
 
-void PowerOverlay::readUnresponsive() {
-  m_unresponsive.clear();
-  if (m_platform == nullptr) {
-    return;
-  }
-  if (const auto reply = m_platform->andromedaRuntime().requestCommand("windows");
-      reply.has_value() && reply->contains("ok") && reply->at("ok").is_array()) {
-    for (const auto& entry : reply->at("ok")) {
-      if (entry.value("not_responding", false)) {
-        m_unresponsive.push_back(entry.value("id", std::string{}));
-      }
-    }
-  }
-}
-
 std::string PowerOverlay::endText(const char* kind) const {
   return std::string("control-center.power-menu.end.") + m_endAction + "." + kind;
 }
@@ -970,6 +1021,7 @@ namespace {
   std::unique_ptr<Button> alertButton(const std::string& text, ButtonVariant variant, float s, std::function<void()> click) {
     auto button = std::make_unique<Button>();
     button->setText(text);
+    button->label()->setFontWeight(FontWeight::SemiBold);
     button->setVariant(variant);
     button->setControlHeight(Tokens::componentButtonHeightM * s);
     button->setRadius(Tokens::componentButtonHeightM * 0.5F * s);
@@ -1027,83 +1079,236 @@ void PowerOverlay::buildCountdown(Node& root, float s) {
 
 void PowerOverlay::buildBlockers(Node& root, float s) {
   auto card = ui::alertFrame(s, Tokens::componentDialogAlertListWidth);
-  card->addChild(ui::row({.align = FlexAlign::Start}, alertIcon(s, session_action::defaultGlyph(m_endAction), ColorRole::Accent)));
-  // An app's logout inhibitor gives its window's reason; an app without a window gets a row of its own.
-  const auto reasonFor = [this](const std::string& appId) -> const std::string* {
-    const auto it = std::ranges::find_if(m_appBlockers, [&](const auto& entry) { return entry.first == appId; });
-    return it == m_appBlockers.end() || it->second.empty() ? nullptr : &it->second;
-  };
-  // The compositor pings each window it asks to close; one that missed the ping says so (D3 blocker reasons).
-  const std::vector<std::string>& unresponsive = m_unresponsive;
-  std::vector<std::pair<std::string, std::string>> windowless;
-  for (const auto& entry : m_appBlockers) {
-    if (std::ranges::none_of(m_blockers, [&](const ToplevelInfo& window) { return window.appId == entry.first; })) {
-      windowless.push_back(entry);
-    }
-  }
-  card->addChild(alertText(i18n::tr(endText("blockers").c_str(), "count",
-                                    std::to_string(m_blockers.size() + windowless.size())),
-                           Tokens::typeTitle3, s, ColorRole::Label1));
-  card->addChild(alertText(i18n::tr(endText("blockers-body").c_str()), Tokens::typeParagraph, s, ColorRole::Label2));
-  auto list = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * s, .padding = Tokens::spaceP8 * s,
-                          .fill = colorSpecFromRole(ColorRole::Fill1), .radius = Style::scaledRadius(Tokens::componentTileRadius, s)});
-  for (const ToplevelInfo& window : m_blockers) {
-    auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .paddingV = Tokens::spaceP4 * s,
-                        .paddingH = Tokens::spaceP4 * s});
-    auto text = ui::column({.align = FlexAlign::Start, .flexGrow = 1.0F});
-    text->addChild(ui::label({.text = window.title.empty() ? window.appId : window.title,
-                              .fontSize = Tokens::typeHeadline.size * s,
-                              .fontWeight = static_cast<FontWeight>(Style::glassWeight(Tokens::typeHeadline.weight)),
-                              .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}));
-    const std::string* reason = reasonFor(window.appId);
-    const bool hung = window.exactIdentity && std::ranges::contains(unresponsive, window.identifier);
-    text->addChild(ui::label({.text = reason != nullptr ? *reason
-                                  : hung            ? i18n::tr("control-center.power-menu.not-responding")
-                                                    : i18n::tr("control-center.power-menu.still-open"),
-                              .fontSize = Tokens::typeFootnote.size * s, .color = colorSpecFromRole(ColorRole::Label2),
-                              .maxLines = 1}));
-    row->addChild(std::move(text));
-    const ToplevelInfo copy = window;
-    auto show = alertButton(i18n::tr("control-center.power-menu.show"), ButtonVariant::Default, s, [this, copy] {
-      // Show drops the sheet but keeps the session end: closing that window lets the action go on.
-      DeferredCall::callLaterIfAlive(m_aliveToken, [this, copy] {
-        hideSurface();
-        if (m_platform != nullptr) {
-          m_platform->activateToplevelInfo(copy);
-        }
-      });
-    });
-    show->setFlexGrow(0.0F);
-    row->addChild(std::move(show));
-    if (window.exactIdentity && m_platform != nullptr) {
-      auto quit = alertButton(i18n::tr("control-center.power-menu.force-quit"), ButtonVariant::Default, s, [this, copy] {
-        (void)m_platform->andromedaRuntime().requestAction("window-kill:" + copy.identifier);
-      });
-      quit->setFlexGrow(0.0F);
-      row->addChild(std::move(quit));
-    }
-    list->addChild(std::move(row));
-  }
-  for (const auto& [appId, reason] : windowless) {
-    list->addChild(ui::row(
-        {.align = FlexAlign::Center, .paddingV = Tokens::spaceP4 * s, .paddingH = Tokens::spaceP4 * s},
-        ui::column({.align = FlexAlign::Start, .flexGrow = 1.0F},
-                   ui::label({.text = appId.empty() ? i18n::tr("control-center.power-menu.an-app") : appId,
-                              .fontSize = Tokens::typeHeadline.size * s,
-                              .fontWeight = static_cast<FontWeight>(Style::glassWeight(Tokens::typeHeadline.weight)),
-                              .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}),
-                   ui::label({.text = reason.empty() ? i18n::tr("control-center.power-menu.busy") : reason,
-                              .fontSize = Tokens::typeFootnote.size * s, .color = colorSpecFromRole(ColorRole::Label2),
-                              .maxLines = 2}))
-    ));
-  }
-  card->addChild(std::move(list));
+  auto title = alertText({}, Tokens::typeTitle3, s, ColorRole::Label1);
+  auto body = alertText({}, Tokens::typeParagraph, s, ColorRole::Label2);
+  m_blockerTitle = title.get();
+  m_blockerBody = body.get();
+  card->addChild(ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s},
+                         alertIcon(s, session_action::defaultGlyph(m_endAction), ColorRole::Accent),
+                         ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F}, std::move(title), std::move(body))));
+  auto list = ui::scrollView({
+      .out = &m_blockerScroll,
+      .contentScale = s,
+      .viewportPaddingH = 0.0F,
+      .viewportPaddingV = Tokens::spaceP4 * s,
+      .fill = colorSpecFromRole(ColorRole::Fill1),
+      .radius = Style::scaledRadius(Tokens::componentTileRadius, s),
+  });
+  list->setEdgeFade(Tokens::spaceP24 * s);
+  list->content()->setAlign(FlexAlign::Stretch);
+  auto spaced = ui::column({.align = FlexAlign::Stretch}, std::move(list));
+  spaced->setPadding(Tokens::spaceP8 * s, 0.0F, 0.0F, 0.0F); // 16 under the header with the card gap 8
+  card->addChild(std::move(spaced));
   auto buttons = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
   buttons->setPadding(Tokens::spaceP16 * s, 0.0F, 0.0F, 0.0F); // 24 above the buttons with the card gap 8
-  buttons->addChild(alertButton(i18n::tr("control-center.power-menu.cancel"), ButtonVariant::Default, s,
-                                [this] { DeferredCall::callLaterIfAlive(m_aliveToken, [this] { hide(); }); }));
+  auto cancel = alertButton(i18n::tr("control-center.power-menu.cancel"), ButtonVariant::Default, s,
+                            [this] { DeferredCall::callLaterIfAlive(m_aliveToken, [this] { hide(); }); });
+  m_cancelButton = cancel.get();
+  buttons->addChild(std::move(cancel));
   buttons->addChild(alertButton(i18n::tr(endText("anyway").c_str()), ButtonVariant::Destructive, s,
                                 [this] { DeferredCall::callLaterIfAlive(m_aliveToken, [this] { finishEnd(); }); }));
   card->addChild(std::move(buttons));
   m_content = root.addChild(std::move(card));
+}
+
+void PowerOverlay::dropBlockerSheet() {
+  m_blockerReflow.clear();
+  m_blockerRows.clear();
+  m_blockersFilled = false;
+  m_blockerTitle = nullptr;
+  m_blockerBody = nullptr;
+  m_blockerScroll = nullptr;
+  m_cancelButton = nullptr;
+  m_blockerListHeight = 0.0F;
+}
+
+std::vector<session_end::BlockingApp> PowerOverlay::blockingApps() const {
+  std::vector<std::string> stuck;
+  if (m_platform != nullptr) {
+    for (const WindowProcess& window : m_platform->windowPids()) {
+      if (window.notResponding) {
+        stuck.push_back(window.windowId);
+      }
+    }
+  }
+  std::vector<session_end::OpenWindow> windows;
+  for (const ToplevelInfo& window : m_blockers) {
+    windows.push_back({.id = window.identifier, .appId = window.appId,
+                       .name = window.appId.empty() ? window.title : window_app::name(window.appId),
+                       .notResponding = window.exactIdentity && std::ranges::contains(stuck, window.identifier)});
+  }
+  std::vector<session_end::LogoutHold> holds;
+  for (const auto& [appId, reason] : m_appBlockers) {
+    holds.push_back({.appId = appId, .name = window_app::name(appId), .reason = reason});
+  }
+  return session_end::blockingApps(windows, holds);
+}
+
+std::vector<PowerOverlay::BlockerRow> PowerOverlay::blockerRows() {
+  const float s = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  std::vector<BlockerRow> rows;
+  for (const session_end::BlockingApp& app : blockingApps()) {
+    const std::string title = app.windows.empty() ? std::string{} : m_blockers[app.windows.front()].title;
+    BlockerRow row{
+        .key = app.key,
+        .name = !app.name.empty() ? app.name : i18n::tr("control-center.power-menu.an-app"),
+        .icon = window_app::iconPath(app.appId, m_icons, static_cast<int>(std::ceil(kAppIcon * s))),
+        .stuck = !app.stuck.empty(),
+        .hasWindow = !app.windows.empty(),
+    };
+    if (row.stuck) {
+      row.detail = i18n::tr("control-center.power-menu.not-responding");
+    } else if (!app.reason.empty()) {
+      row.detail = app.reason;
+    } else if (app.windows.empty()) {
+      row.detail = i18n::tr("control-center.power-menu.busy");
+    } else if (app.windows.size() > 1) {
+      row.detail = i18n::tr("control-center.power-menu.windows-open", "count", std::to_string(app.windows.size()));
+    } else {
+      row.detail = title.empty() || title == row.name ? i18n::tr("control-center.power-menu.still-open") : title;
+    }
+    rows.push_back(std::move(row));
+  }
+  return rows;
+}
+
+void PowerOverlay::syncBlockerList(Renderer& renderer) {
+  std::vector<BlockerRow> rows = blockerRows();
+  if (m_blockersFilled && rows == m_blockerRows) {
+    return;
+  }
+  const float s = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  const auto count = static_cast<long>(rows.size());
+  m_blockerTitle->setText(i18n::trp("control-center.power-menu.blockers", count));
+  m_blockerBody->setText(i18n::trp(endText("blockers-body"), count));
+
+  Flex* list = m_blockerScroll->content();
+  const InputDispatcher::TabFocusSnapshot focus = m_input.captureTabFocus();
+  m_blockerReflow.take(*m_blockerScroll, *list);
+  m_input.forgetDetached();
+  for (const BlockerRow& entry : rows) {
+    auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s, .paddingH = Tokens::spaceP12 * s,
+                        .height = Tokens::sizeRowTwo * s});
+    if (entry.icon.empty()) {
+      row->addChild(ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .width = kAppIcon * s,
+                             .height = kAppIcon * s},
+                            ui::glyph({.glyph = "app-window", .glyphSize = Tokens::sizeSymbolL * s,
+                                       .color = colorSpecFromRole(ColorRole::Label2)})));
+    } else {
+      auto icon = ui::image({.fit = ImageFit::Contain, .width = kAppIcon * s, .height = kAppIcon * s});
+      icon->setAsyncReadyCallback([this] {
+        if (m_surface != nullptr) {
+          m_surface->requestRedraw();
+        }
+      });
+      icon->load(renderer, entry.icon, {.targetSize = static_cast<int>(std::ceil(kAppIcon * s)), .mipmap = true});
+      row->addChild(std::move(icon));
+    }
+    row->addChild(ui::column(
+        {.align = FlexAlign::Stretch, .flexGrow = 1.0F},
+        ui::label({.text = entry.name, .fontSize = Tokens::typeHeadline.size * s,
+                   .fontWeight = static_cast<FontWeight>(Style::glassWeight(Tokens::typeHeadline.weight)),
+                   .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}),
+        ui::label({.text = entry.detail, .fontSize = Tokens::typeFootnote.size * s,
+                   .color = colorSpecFromRole(entry.stuck ? ColorRole::Warning : ColorRole::Label2), .maxLines = 1})
+    ));
+    if (entry.hasWindow) {
+      auto act = alertButton(
+          i18n::tr(entry.stuck ? "control-center.power-menu.force-quit" : "control-center.power-menu.show"),
+          ButtonVariant::Default, s, [this, key = entry.key, stuck = entry.stuck] {
+            DeferredCall::callLaterIfAlive(m_aliveToken, [this, key, stuck] { stuck ? forceQuitBlocker(key) : showBlocker(key); });
+          }
+      );
+      act->setFlexGrow(0.0F);
+      if (entry.stuck) {
+        Button::ButtonPalette palette = Button::defaultPalette(ButtonVariant::Default);
+        palette.normal.label = palette.hover.label = palette.pressed.label = colorSpecFromRole(ColorRole::DangerText);
+        act->setCustomPalette(palette);
+      }
+      act->inputArea()->setTabFocusKey(entry.key);
+      row->addChild(std::move(act));
+    }
+    auto cell = ui::column({.align = FlexAlign::Stretch});
+    if (!list->children().empty()) {
+      auto line = ui::column({.align = FlexAlign::Stretch},
+                             ui::separator({.color = colorSpecFromRole(ColorRole::Separator), .gradientEdges = false}));
+      line->setPadding(0.0F, Tokens::spaceP12 * s, 0.0F, (Tokens::spaceP12 + kAppIcon + Tokens::spaceP12) * s);
+      cell->addChild(std::move(line));
+    }
+    cell->addChild(std::move(row));
+    m_blockerReflow.add(entry.key, cell.get());
+    list->addChild(std::move(cell));
+  }
+  m_blockerReflow.built();
+  m_blockerRows = std::move(rows);
+  if (m_blockersFilled) {
+    m_input.restoreTabFocus(focus);
+  }
+  if (m_input.focusedArea() == nullptr) {
+    m_input.setFocus(m_cancelButton->inputArea());
+  }
+  m_blockersFilled = true;
+}
+
+void PowerOverlay::layoutBlockers(Flex& card, Renderer& renderer, float room) {
+  const float s = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  syncBlockerList(renderer);
+  const float row = Tokens::sizeRowTwo * s;
+  const float padding = Tokens::spaceP4 * s * 2.0F;
+  const float whole = static_cast<float>(m_blockerRows.size()) * row + padding
+      + static_cast<float>(m_blockerRows.empty() ? 0 : m_blockerRows.size() - 1);
+  m_blockerListHeight = std::max(m_blockerListHeight, std::min(whole, kBlockerRows * row + padding));
+  m_blockerReflow.beforeLayout();
+  m_blockerScroll->setSize(m_blockerScroll->width(), m_blockerListHeight);
+  card.layout(renderer);
+  // On a low screen the list gives way: the buttons stay on it and the card clears a center island, which shows above it.
+  if (const float over = card.height() - (room - Tokens::spaceP48 * s * 2.0F); over > 0.0F) {
+    m_blockerScroll->setSize(m_blockerScroll->width(), std::max(kMinBlockerRows * row, m_blockerListHeight - over));
+    card.layout(renderer);
+  }
+  m_blockerReflow.afterLayout(&m_animations);
+}
+
+void PowerOverlay::revealFocusedRow() {
+  const InputArea* focused = m_input.focusedArea();
+  if (focused == nullptr || m_blockerScroll == nullptr) {
+    return;
+  }
+  const Flex* list = m_blockerScroll->content();
+  for (const Node* node = focused; node != nullptr; node = node->parent()) {
+    if (node->parent() != list) {
+      continue;
+    }
+    const float top = m_blockerScroll->scrollOffset();
+    const float shown = m_blockerScroll->contentViewportHeight();
+    if (node->y() < top) {
+      m_blockerScroll->scrollBy(node->y() - top);
+    } else if (node->y() + node->height() > top + shown) {
+      m_blockerScroll->scrollBy(node->y() + node->height() - top - shown);
+    }
+    return;
+  }
+}
+
+void PowerOverlay::showBlocker(const std::string& key) {
+  const std::vector<session_end::BlockingApp> apps = blockingApps();
+  const auto app = std::ranges::find(apps, key, &session_end::BlockingApp::key);
+  if (m_mode != Mode::Blockers || m_platform == nullptr || app == apps.end() || app->windows.empty()) {
+    return;
+  }
+  m_shownApp = key;
+  hideSurface();
+  m_platform->activateToplevelInfo(m_blockers[app->windows.front()]);
+  syncWaiting();
+}
+
+void PowerOverlay::forceQuitBlocker(const std::string& key) {
+  const std::vector<session_end::BlockingApp> apps = blockingApps();
+  const auto app = std::ranges::find(apps, key, &session_end::BlockingApp::key);
+  if (m_mode != Mode::Blockers || m_platform == nullptr || app == apps.end()) {
+    return;
+  }
+  for (const std::size_t index : app->stuck) {
+    (void)m_platform->andromedaRuntime().requestAction("window-kill:" + m_blockers[index].identifier);
+  }
 }

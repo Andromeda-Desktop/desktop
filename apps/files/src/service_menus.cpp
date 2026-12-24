@@ -6,11 +6,15 @@
 #include <algorithm>
 #include <gio/gio.h>
 #include <glib.h>
+#include <iterator>
+#include <sys/wait.h>
 #include <unistd.h>
 
 namespace fs = std::filesystem;
 
 namespace {
+  constexpr std::size_t kMostScripts = 100; // in one menu
+
   struct MenuDir {
     fs::path path;
     bool user;
@@ -155,5 +159,78 @@ namespace service_menus {
     const gboolean ok = g_spawn_async(folder.c_str(), argv, nullptr, G_SPAWN_SEARCH_PATH, nullptr, nullptr, nullptr, nullptr);
     g_strfreev(argv);
     return ok != FALSE;
+  }
+
+  fs::path scriptsFolder() { return fs::path(g_get_user_data_dir()) / "andromeda-files" / "scripts"; }
+
+  std::vector<Script> scripts() {
+    std::vector<Script> out;
+    const auto collect = [&](const fs::path& dir, const std::string& submenu) {
+      std::vector<Script> found;
+      std::error_code ec;
+      for (const auto& entry : fs::directory_iterator(dir, ec)) {
+        const std::string name = entry.path().filename().string();
+        std::error_code kind;
+        if (!name.starts_with('.') && !name.ends_with('~') && entry.is_regular_file(kind) && ::access(entry.path().c_str(), X_OK) == 0) {
+          found.push_back({.name = entry.path().stem().string(), .path = entry.path(), .submenu = submenu});
+        }
+      }
+      std::ranges::sort(found, [](const Script& a, const Script& b) { return g_utf8_collate(a.name.c_str(), b.name.c_str()) < 0; });
+      found.resize(std::min(found.size(), kMostScripts));
+      std::ranges::move(found, std::back_inserter(out));
+    };
+    const fs::path root = scriptsFolder();
+    collect(root, {});
+    std::vector<fs::path> folders;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(root, ec)) {
+      std::error_code kind;
+      if (entry.is_directory(kind) && !entry.path().filename().string().starts_with('.')) {
+        folders.push_back(entry.path());
+      }
+    }
+    std::ranges::sort(folders);
+    folders.resize(std::min(folders.size(), kMostScripts));
+    for (const fs::path& folder : folders) {
+      collect(folder, folder.filename().string());
+    }
+    return out;
+  }
+
+  bool runScript(const Script& script, const std::vector<fs::path>& paths, const fs::path& folder, std::function<void(int code)> ended) {
+    std::vector<std::string> args{script.path.string()};
+    std::string lines;
+    std::string uris;
+    for (const fs::path& path : paths) {
+      args.push_back(path.string());
+      lines += path.string() + "\n";
+      uris += uriOf(path) + "\n";
+    }
+    std::vector<gchar*> argv;
+    for (std::string& arg : args) {
+      argv.push_back(arg.data());
+    }
+    argv.push_back(nullptr);
+    gchar** env = g_get_environ();
+    env = g_environ_setenv(env, "NAUTILUS_SCRIPT_SELECTED_FILE_PATHS", lines.c_str(), TRUE);
+    env = g_environ_setenv(env, "NAUTILUS_SCRIPT_SELECTED_URIS", uris.c_str(), TRUE);
+    env = g_environ_setenv(env, "NAUTILUS_SCRIPT_CURRENT_URI", uriOf(folder).c_str(), TRUE);
+    GPid pid = 0;
+    const gboolean ok = g_spawn_async(folder.c_str(), argv.data(), env, G_SPAWN_DO_NOT_REAP_CHILD, nullptr, nullptr, &pid, nullptr);
+    g_strfreev(env);
+    if (ok == FALSE) {
+      return false;
+    }
+    using Ended = std::function<void(int)>;
+    g_child_watch_add_full(
+        G_PRIORITY_DEFAULT, pid,
+        [](GPid child, gint status, gpointer data) {
+          g_spawn_close_pid(child);
+          if (const auto& call = *static_cast<Ended*>(data); call) {
+            call(WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+          }
+        },
+        new Ended(std::move(ended)), [](gpointer data) { delete static_cast<Ended*>(data); });
+    return true;
   }
 } // namespace service_menus

@@ -122,7 +122,7 @@ Find answers to common setup and troubleshooting questions for Andromeda.
 <FaqItem question="How can I get Andromeda to display in my language?">
   Andromeda follows your system locale by default.
 
-  In Settings, use **Appearance → Interface → Language**.
+  In Settings, open **Language and Region** and pick a **Language**. The desktop, its apps and the login screen use it. **System Language** on the same page is for other apps.
 
   In text config, set `shell.lang`:
 
@@ -215,19 +215,44 @@ Find answers to common setup and troubleshooting questions for Andromeda.
 </FaqItem>
 
 <FaqItem question="Why can't I unlock my lock screen?">
-  The lock screen authenticates through PAM with the `andromeda-lock` service, which the package installs as `/etc/pam.d/andromeda-lock` (it includes `system-auth`). A build run without the package cannot unlock until that file exists.
+  The lock screen authenticates through PAM with the `andromeda-lock` service, which the package installs as `/etc/pam.d/andromeda-lock` (it includes `system-auth`, or `common-auth` on Debian and Ubuntu). A build run without the package cannot unlock until that file exists.
 
-  Failed attempts are counted only by `pam_faillock`. After too many, the account is locked for the time set in `/etc/security/faillock.conf`, and the lock screen shows PAM's notice with the minutes left; even the right password is refused until then. `faillock --user $USER --reset` (as root) clears it.
+  Failed attempts are counted by `pam_faillock`; on Debian and Ubuntu the `andromeda-lock-failed` service records them. After too many, the account is locked for the time set in `/etc/security/faillock.conf`, and the lock screen shows PAM's notice with the minutes left; even the right password is refused until then. `faillock --user $USER --reset` (as root) clears it.
 
-  If you changed your PAM stack for a security key or other authentication methods, make those changes in `system-auth` or `andromeda-lock`. Fingerprint and face unlock run in the lock screen itself, not through this stack.
+  Three wrong passwords, or a lock from your phone, turn face and fingerprint unlock off until you unlock with the password. Fingerprint also stops after three fingers that do not match.
+
+  If you changed your PAM stack for a security key or other authentication methods, make those changes in `system-auth` (`common-auth` on Debian and Ubuntu) or `andromeda-lock`. Fingerprint and face unlock run in the lock screen itself, not through this stack: with system-wide fingerprint login on (`pam-auth-update` on Debian and Ubuntu), a typed password is checked at once and does not wait for a finger. A stack that demands a finger as well (`required`) still gets it.
+
+  A stack may ask for more than the password, such as a one-time code, a second factor or a smartcard PIN. The password field then shows each question and takes its answer. Escape in the empty field goes back to the password, and a question left open for 2 minutes does too; neither counts as a failed attempt.
+
+  When your password has expired, the lock screen asks for a new one twice after it accepted the old one, changes it with `passwd` and unlocks.
 
   After a successful PAM unlock, Andromeda asks the same PAM stack to refresh existing credentials, such as Kerberos tickets or PAM-integrated GPG and keyring credentials.
+</FaqItem>
+
+<FaqItem question="I forgot my password. How do I get back in?" id="forgot-password">
+  Fingerprint or face unlock still opens the lock screen while it is offered, but it cannot set a new password.
+
+  If someone else has an administrator account on the computer, they can log in on another console (Ctrl+Alt+F3) and set a new one; your open session stays as it is:
+
+  ```sh
+  sudo passwd your-user-name
+  sudo faillock --user your-user-name --reset
+  ```
+
+  If yours is the only account, restart, choose the recovery entry in the boot menu (on Debian and Ubuntu: Advanced options, then recovery mode, then the root shell), run `mount -o remount,rw /` and then the same two commands without `sudo`. On Arch, or when recovery asks for a root password you do not have, start from an installation USB stick, mount the system, enter it with `arch-chroot` or `chroot`, and run them there. An encrypted disk still needs its own passphrase.
+
+  The login keyring keeps the old password and asks for it after the next login. Without it, delete the keyring in a keyring app (such as Seahorse); the passwords saved in it are lost.
 </FaqItem>
 
 <FaqItem question="Does the lock screen engage before suspend?">
   By default yes, when the lock screen is enabled. Andromeda holds a logind sleep delay inhibitor and locks the session on `PrepareForSleep` before allowing suspend or hibernate to proceed (including lid-close sleep). You do not need a separate idle daemon for lock-before-sleep.
 
   To suspend without locking (for example lid close or `systemctl suspend`), set `[lockscreen].lock_before_suspend = false` in Settings → System → Security → Lock Screen, or in TOML. Explicit **Lock and Suspend** session/idle actions still lock first.
+</FaqItem>
+
+<FaqItem question="Why does the lock screen editor say my video plays without GPU decoding?">
+  No VA-API driver on this computer decodes that video, so the processor does it, which uses more battery. A driver for your graphics card may be missing: `intel-media-va-driver` or `mesa-va-drivers` on Debian and Ubuntu (both come with `va-driver-all`), `intel-media-driver` on Arch for Intel graphics (AMD is part of `mesa`). `vainfo` lists what your card can decode; a video in one of those formats, most often H.264, plays on the GPU.
 </FaqItem>
 
 <FaqItem question="Why can't NetworkManager communicate with wpa_supplicant?" id="wpa-supplicant">

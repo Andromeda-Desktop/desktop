@@ -181,6 +181,17 @@ void GammaService::scheduleGeoTimer() {
   });
 }
 
+std::optional<std::chrono::system_clock::time_point> GammaService::nextSwitch() const {
+  if (mode() != Mode::Scheduled) {
+    return std::nullopt;
+  }
+  if (!day_night_schedule::isManualMode(m_location) && !(m_resolvedLatitude.has_value() && m_resolvedLongitude.has_value())) {
+    return std::nullopt;
+  }
+  const auto eval = day_night_schedule::evaluate(m_location, m_resolvedLatitude, m_resolvedLongitude);
+  return std::chrono::system_clock::now() + eval.untilBoundary;
+}
+
 bool GammaService::isNightPhase() const {
   return day_night_schedule::evaluate(m_location, m_resolvedLatitude, m_resolvedLongitude).night;
 }
