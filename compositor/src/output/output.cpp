@@ -261,8 +261,7 @@ namespace andromeda {
     m_backdropTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onBackdropTimer, this);
     m_directScanoutTimer =
         wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onDirectScanoutTimer, this);
-    m_backdropSettleTimer =
-        wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onBackdropSettleTimer, this);
+    m_settleTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onSettleTimer, this);
 
     applyCursorConfig();
     m_createdMode = m_server->pendingOutputMode();
@@ -2094,9 +2093,9 @@ namespace andromeda {
       wl_event_source_remove(m_directScanoutTimer);
       m_directScanoutTimer = nullptr;
     }
-    if (m_backdropSettleTimer != nullptr) {
-      wl_event_source_remove(m_backdropSettleTimer);
-      m_backdropSettleTimer = nullptr;
+    if (m_settleTimer != nullptr) {
+      wl_event_source_remove(m_settleTimer);
+      m_settleTimer = nullptr;
     }
     if (m_animationRenderLocked) {
       wlr_output_lock_attach_render(m_output, false);
@@ -2771,12 +2770,15 @@ namespace andromeda {
     if (!fx_renderer_context_home(m_server->renderer())) {
       return FrameSample::Busy;
     }
+    const wlr_box pixels =
+        framePixels({box.x - m_sceneOutput->x, box.y - m_sceneOutput->y, box.width, box.height}, m_lastFrameZoom);
+    if (!wlr_scene_output_picture_holds(m_sceneOutput, &pixels)) {
+      return FrameSample::Busy;
+    }
     wlr_texture* texture = wlr_texture_from_buffer(m_server->renderer(), m_lastFrame);
     if (texture == nullptr) {
       return FrameSample::None;
     }
-    const wlr_box pixels =
-        framePixels({box.x - m_sceneOutput->x, box.y - m_sceneOutput->y, box.width, box.height}, m_lastFrameZoom);
     const bool started = fx_backdrop_probe_sample(probe, texture, &pixels);
     wlr_texture_destroy(texture);
     return started ? FrameSample::Started : FrameSample::None;
@@ -3510,6 +3512,7 @@ namespace andromeda {
         submitted = false;
         busyRetry = true;
       }
+      bool discard = frame.built && !submitted;
       bool commitOk = false;
       // A failed submit leaves the buffer unfinished: no commit, and the retry redraws it.
       if (frame.built && submitted) {
@@ -3572,6 +3575,7 @@ namespace andromeda {
             }
             m_busyRetries = 0;
           }
+          discard = !commitOk && !busyRetry;
           const auto now = std::chrono::steady_clock::now();
           if (m_busyStats.busy > 0 && now - m_busyStats.since >= std::chrono::seconds(1)) {
             // A retried busy commit still made its frame; only a commit that gave up dropped one.
@@ -3600,7 +3604,8 @@ namespace andromeda {
           m_gammaDirty = false;
         }
         if (commitOk && hasBuffer) {
-          noteFrame(state.buffer, zoom);
+          wlr_buffer* picture = wlr_scene_output_picture(m_sceneOutput);
+          noteFrame(picture != nullptr ? picture : state.buffer, zoom);
           captureThemeFrame(state.buffer);
           m_lastCommitTearing = commitTearing;
           m_trackingPresentation = true;
@@ -3626,6 +3631,9 @@ namespace andromeda {
       }
 
       wlr_output_state_finish(&state);
+      if (discard) {
+        wlr_scene_output_discard_frame(m_sceneOutput);
+      }
       commitFailed = !commitOk;
     }
 
@@ -3888,31 +3896,34 @@ namespace andromeda {
       self->forgetFrame();
     }
     self->m_lastCommit = std::chrono::steady_clock::now();
-    if (!self->m_backdropSettleArmed
-        && self->m_backdropSettleTimer != nullptr
-        && self->m_optimizedBlur != nullptr
-        && wlr_scene_optimized_blur_unsettled(self->m_optimizedBlur)) {
-      self->m_backdropSettleArmed = true;
-      wl_event_source_timer_update(self->m_backdropSettleTimer, static_cast<int>(kBackdropSettleQuiet.count()));
+    const bool unsettled =
+        (self->m_optimizedBlur != nullptr && wlr_scene_optimized_blur_unsettled(self->m_optimizedBlur))
+        || (self->m_sceneOutput != nullptr && wlr_scene_output_planes_active(self->m_sceneOutput));
+    if (!self->m_settleArmed && self->m_settleTimer != nullptr && unsettled) {
+      self->m_settleArmed = true;
+      wl_event_source_timer_update(self->m_settleTimer, static_cast<int>(kSettleQuiet.count()));
     }
   }
 
-  int Output::onBackdropSettleTimer(void* data) {
+  int Output::onSettleTimer(void* data) {
     auto* self = static_cast<Output*>(data);
-    self->m_backdropSettleArmed = false;
-    if (!self->m_output->enabled || self->m_optimizedBlur == nullptr) {
+    self->m_settleArmed = false;
+    if (!self->m_output->enabled) {
       return 0;
     }
     const auto still =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - self->m_lastCommit);
-    if (still < kBackdropSettleQuiet) {
-      self->m_backdropSettleArmed = true;
-      wl_event_source_timer_update(
-          self->m_backdropSettleTimer, static_cast<int>((kBackdropSettleQuiet - still).count()) + 1
-      );
+    if (still < kSettleQuiet) {
+      self->m_settleArmed = true;
+      wl_event_source_timer_update(self->m_settleTimer, static_cast<int>((kSettleQuiet - still).count()) + 1);
       return 0;
     }
-    wlr_scene_optimized_blur_settle(self->m_optimizedBlur);
+    if (self->m_optimizedBlur != nullptr) {
+      wlr_scene_optimized_blur_settle(self->m_optimizedBlur);
+    }
+    if (self->m_sceneOutput != nullptr) {
+      wlr_scene_output_settle_planes(self->m_sceneOutput);
+    }
     return 0;
   }
 
