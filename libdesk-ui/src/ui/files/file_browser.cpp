@@ -6,6 +6,7 @@
 #include "core/input/key_modifiers.h"
 #include "core/input/pointer_axis.h"
 #include "core/log.h"
+#include "i18n/i18n.h"
 #include "core/input/cursor_shape.h"
 #include "motion/desk_motion.h"
 #include "render/animation/animation_manager.h"
@@ -68,40 +69,40 @@ namespace {
     const std::string_view t = info.contentType;
     const auto has = [&](std::string_view part) { return t.find(part) != std::string_view::npos; };
     if (info.isDir) {
-      return {0, "Folders"};
+      return {0, i18n::tr("file-browser.group.folders")};
     }
     if (t == "application/pdf") {
-      return {2, "PDF Documents"};
+      return {2, i18n::tr("file-browser.group.pdf")};
     }
     if (t == "text/csv" || has("spreadsheet") || has("ms-excel")) {
-      return {3, "Spreadsheets"};
+      return {3, i18n::tr("file-browser.group.spreadsheets")};
     }
     if (has("presentation") || has("powerpoint")) {
-      return {4, "Presentations"};
+      return {4, i18n::tr("file-browser.group.presentations")};
     }
     if (has("msword") || has("wordprocessing") || has("opendocument.text") || t == "application/rtf") {
-      return {1, "Documents"};
+      return {1, i18n::tr("file-browser.group.documents")};
     }
     if (t.starts_with("text/")) {
-      return {5, "Text"};
+      return {5, i18n::tr("file-browser.group.text")};
     }
     if (t.starts_with("image/")) {
-      return {6, "Images"};
+      return {6, i18n::tr("file-browser.group.images")};
     }
     if (t.starts_with("video/")) {
-      return {7, "Videos"};
+      return {7, i18n::tr("file-browser.group.videos")};
     }
     if (t.starts_with("audio/")) {
-      return {8, "Music"};
+      return {8, i18n::tr("file-browser.group.music")};
     }
     if (has("zip") || has("tar") || has("compressed") || has("rar") || has("7z") || has("xz") || has("zstd") ||
         has("bzip") || has("iso9660")) {
-      return {9, "Archives"};
+      return {9, i18n::tr("file-browser.group.archives")};
     }
     if (has("executable") || has("x-desktop") || has("appimage") || has("sharedlib")) {
-      return {10, "Applications"};
+      return {10, i18n::tr("file-browser.group.applications")};
     }
-    return {11, "Other"};
+    return {11, i18n::tr("file-browser.group.other")};
   }
 
   // Modified: Today, Yesterday, Previous 7 Days, Previous 30 Days, Earlier This Year, then one group per year.
@@ -109,16 +110,16 @@ namespace {
     constexpr std::int64_t kDay = 24LL * 3600 * 1000000000LL;
     const std::int64_t t = info.mtimeNs;
     if (t >= midnightNs) {
-      return {0, "Today"};
+      return {0, i18n::tr("file-browser.group.today")};
     }
     if (t >= midnightNs - kDay) {
-      return {1, "Yesterday"};
+      return {1, i18n::tr("file-browser.group.yesterday")};
     }
     if (t >= midnightNs - 7 * kDay) {
-      return {2, "Previous 7 Days"};
+      return {2, i18n::tr("file-browser.group.previous-7-days")};
     }
     if (t >= midnightNs - 30 * kDay) {
-      return {3, "Previous 30 Days"};
+      return {3, i18n::tr("file-browser.group.previous-30-days")};
     }
     GDateTime* dt = g_date_time_new_from_unix_local(t / 1000000000LL);
     const int y = dt != nullptr ? g_date_time_get_year(dt) : year;
@@ -126,7 +127,7 @@ namespace {
       g_date_time_unref(dt);
     }
     if (y == year) {
-      return {4, "Earlier This Year"};
+      return {4, i18n::tr("file-browser.group.earlier-this-year")};
     }
     return {5 + std::max(0, year - y), std::to_string(y)};
   }
@@ -134,21 +135,21 @@ namespace {
   GroupKey sizeGroup(const FileInfo& info) {
     constexpr std::uint64_t kKB = 1000;
     if (info.isDir) {
-      return {0, "Folders"};
+      return {0, i18n::tr("file-browser.group.folders")};
     }
     if (info.size >= kKB * kKB * kKB) {
-      return {1, "Huge · over 1 GB"};
+      return {1, i18n::tr("file-browser.group.huge")};
     }
     if (info.size >= 100 * kKB * kKB) {
-      return {2, "Large · 100 MB to 1 GB"};
+      return {2, i18n::tr("file-browser.group.large")};
     }
     if (info.size >= kKB * kKB) {
-      return {3, "Medium · 1 to 100 MB"};
+      return {3, i18n::tr("file-browser.group.medium")};
     }
     if (info.size >= 100 * kKB) {
-      return {4, "Small · 100 KB to 1 MB"};
+      return {4, i18n::tr("file-browser.group.small")};
     }
-    return {5, "Tiny · under 100 KB"};
+    return {5, i18n::tr("file-browser.group.tiny")};
   }
 
   constexpr Logger kLog("file-browser");
@@ -612,7 +613,7 @@ FileBrowser::FileBrowser(DirectoryWatcher& watcher, AnimationManager& animations
         if (searchingHost()) {
           state.where = whereLabel(pathOf(info).parent_path());
           if (info.textMatch) {
-            state.where = "Text inside · " + state.where; // the name alone does not say why it is here
+            state.where = i18n::tr("file-browser.text-inside", "where", state.where); // the name alone does not say why it is here
           }
         }
         state.match = m_filter;
@@ -982,10 +983,10 @@ std::unique_ptr<Node> FileBrowser::buildHeaderAccessory(bool keepFirstAction) {
   auto views = ui::row({.align = FlexAlign::Center, .gap = Tokens::componentFilesViewPadding * s,
                         .padding = Tokens::componentFilesViewPadding * s, .fill = colorSpecFromRole(ColorRole::Fill1),
                         .radius = Tokens::sizeControlM * s / 2.0F, .height = Tokens::sizeControlM * s});
-  const std::array<std::pair<const char*, const char*>, 4> items{{{"layout-grid", "Icons (Ctrl+1)"},
-                                                                 {"list", "List (Ctrl+2)"},
-                                                                 {"columns-3", "Columns (Ctrl+3)"},
-                                                                 {"", "Gallery (Ctrl+4)"}}};
+  const std::array<std::pair<const char*, const char*>, 4> items{{{"layout-grid", "file-browser.view.icons"},
+                                                                 {"list", "file-browser.view.list"},
+                                                                 {"columns-3", "file-browser.view.columns"},
+                                                                 {"", "file-browser.view.gallery"}}};
   const float itemW = Tokens::componentFilesViewItemWidth * s;
   for (std::size_t i = 0; i < items.size(); ++i) {
     // The current item's shadow (mockup .seg span.on: 0 1 2) is a soft box under the button.
@@ -1001,7 +1002,7 @@ std::unique_ptr<Node> FileBrowser::buildHeaderAccessory(bool keepFirstAction) {
         .glyphSize = Tokens::sizeSymbol * s,
         .controlHeight = itemH,
         .variant = ButtonVariant::Ghost,
-        .tooltip = std::string(items[i].second),
+        .tooltip = i18n::tr(items[i].second),
         .radius = itemH / 2.0F,
         .width = itemW,
         .height = itemH,
@@ -1056,7 +1057,7 @@ std::unique_ptr<Node> FileBrowser::buildHeaderAccessory(bool keepFirstAction) {
       .variant = ButtonVariant::Ghost,
       .customPalette = Button::ButtonPalette{.normal = circle, .hover = circleHover, .pressed = circlePressed,
                                              .disabled = circle},
-      .tooltip = std::string("Sort"),
+      .tooltip = i18n::tr("file-browser.sort"),
       .radius = Tokens::sizeControlM * s / 2.0F,
       .width = Tokens::sizeControlM * s,
       .height = Tokens::sizeControlM * s,
@@ -1080,7 +1081,7 @@ std::unique_ptr<Node> FileBrowser::buildHeaderAccessory(bool keepFirstAction) {
       .variant = ButtonVariant::Ghost,
       .customPalette = Button::ButtonPalette{.normal = circle, .hover = circleHover, .pressed = circlePressed,
                                              .disabled = circle},
-      .tooltip = std::string("Back"),
+      .tooltip = i18n::tr("file-browser.back"),
       .radius = Tokens::sizeControlM * s / 2.0F,
       .width = Tokens::sizeControlM * s,
       .height = Tokens::sizeControlM * s,
@@ -1098,7 +1099,7 @@ std::unique_ptr<Node> FileBrowser::buildHeaderAccessory(bool keepFirstAction) {
   search->addChild(ui::input({
       .out = &m_ui->searchField,
       .value = m_filter,
-      .placeholder = "Search " + title(),
+      .placeholder = i18n::tr("file-browser.search.placeholder", "name", title()),
       .fontSize = Style::fontSizeBody * s,
       .controlHeight = searchH,
       .horizontalPadding = 0.0F,
@@ -1136,7 +1137,7 @@ std::unique_ptr<Node> FileBrowser::buildHeaderAccessory(bool keepFirstAction) {
       .variant = ButtonVariant::Ghost,
       .customPalette = Button::ButtonPalette{.normal = clearInk, .hover = clearHover, .pressed = clearHover,
                                              .disabled = clearInk},
-      .tooltip = std::string("Clear"),
+      .tooltip = i18n::tr("file-browser.search.clear"),
       .radius = Tokens::spaceP20 * s / 2.0F,
       .width = Tokens::spaceP20 * s,
       .height = Tokens::spaceP20 * s,
@@ -1427,10 +1428,10 @@ void FileBrowser::refreshChips() {
     if (m_listing.has_value() && !pcPage) { // a list such as Recents is no folder: its segment carries its name
       offer(m_listing->title, SearchScope::Folder);
     } else if (!pcPage) {
-      offer("This Level", SearchScope::Level);
-      offer("This Folder", SearchScope::Folder);
+      offer(i18n::tr("file-browser.search.this-level"), SearchScope::Level);
+      offer(i18n::tr("file-browser.search.this-folder"), SearchScope::Folder);
     }
-    offer("Home", SearchScope::Everywhere); // what the index covers
+    offer(i18n::tr("file-browser.place.home"), SearchScope::Everywhere); // what the index covers
     const auto picked = std::ranges::find(scopes, m_searchScope);
     auto scope = ui::segmented({
         .options = places,
@@ -1482,10 +1483,10 @@ void FileBrowser::refreshChips() {
     m_ui->chipNodes.emplace_back(button, button->label() != nullptr ? button->label()->text() : std::string());
   };
   static constexpr std::array<std::pair<const char*, SearchKind>, 6> kKinds{
-      {{"All", SearchKind::All}, {"PDFs", SearchKind::Pdf}, {"Images", SearchKind::Image}, {"Docs", SearchKind::Doc},
-       {"Sheets", SearchKind::Sheet}, {"Last 30 days", SearchKind::Recent}}};
+      {{"file-browser.kind.all", SearchKind::All}, {"file-browser.kind.pdfs", SearchKind::Pdf}, {"file-browser.kind.images", SearchKind::Image}, {"file-browser.kind.docs", SearchKind::Doc},
+       {"file-browser.kind.sheets", SearchKind::Sheet}, {"file-browser.kind.last-30-days", SearchKind::Recent}}};
   for (const auto& [name, kind] : kKinds) {
-    chip(name, m_searchKind == kind, [this, kind] { setSearchKind(kind); });
+    chip(i18n::tr(name), m_searchKind == kind, [this, kind] { setSearchKind(kind); });
   }
   chips->addChild(std::move(kinds));
   if (m_host.invalidate) {
@@ -1600,19 +1601,19 @@ void FileBrowser::refreshSidebar() {
   };
   std::vector<Entry> entries;
   const auto row = [&](Place place) { entries.push_back({.caption = {}, .place = std::move(place)}); };
-  const auto caption = [&](const char* text) { entries.push_back({.caption = text, .place = std::nullopt}); };
+  const auto caption = [&](std::string text) { entries.push_back({.caption = std::move(text), .place = std::nullopt}); };
   // Group rows the user did not hide; a group with none has no title either.
   const auto shown = [&](Place::Group group) {
     return [this, group](const Place& place) {
       return place.group == group && !m_behavior.hiddenPlaces.contains(group == Place::Group::Tags ? std::string("tags") : place.id);
     };
   };
-  const auto rowsOf = [&](Place::Group group, const char* title) {
+  const auto rowsOf = [&](Place::Group group, std::optional<std::string> title) {
     if (!std::ranges::any_of(m_options.extraPlaces, shown(group))) {
       return;
     }
-    if (title != nullptr) {
-      caption(title);
+    if (title.has_value()) {
+      caption(std::move(*title));
     }
     for (const Place& place : m_options.extraPlaces) {
       if (shown(group)(place)) {
@@ -1620,33 +1621,33 @@ void FileBrowser::refreshSidebar() {
       }
     }
   };
-  caption("Favourites");
-  rowsOf(Place::Group::Favourites, nullptr);
+  caption(i18n::tr("file-browser.place.favourites"));
+  rowsOf(Place::Group::Favourites, std::nullopt);
   const fs::path home = g_get_home_dir();
   if (!m_behavior.hiddenPlaces.contains("home")) {
     row({.label = homeName(), .glyph = "home", .path = home, .art = "home", .group = Place::Group::Favourites});
   }
   const std::pair<GUserDirectory, std::pair<const char*, const char*>> dirs[] = {
-      {G_USER_DIRECTORY_DESKTOP, {"Desktop", "desktop"}},
-      {G_USER_DIRECTORY_DOCUMENTS, {"Documents", "documents"}},
-      {G_USER_DIRECTORY_DOWNLOAD, {"Downloads", "downloads"}},
-      {G_USER_DIRECTORY_PICTURES, {"Pictures", "pictures"}},
-      {G_USER_DIRECTORY_MUSIC, {"Music", "music"}},
-      {G_USER_DIRECTORY_VIDEOS, {"Videos", "videos"}},
+      {G_USER_DIRECTORY_DESKTOP, {"file-browser.place.desktop", "desktop"}},
+      {G_USER_DIRECTORY_DOCUMENTS, {"file-browser.place.documents", "documents"}},
+      {G_USER_DIRECTORY_DOWNLOAD, {"file-browser.place.downloads", "downloads"}},
+      {G_USER_DIRECTORY_PICTURES, {"file-browser.place.pictures", "pictures"}},
+      {G_USER_DIRECTORY_MUSIC, {"file-browser.place.music", "music"}},
+      {G_USER_DIRECTORY_VIDEOS, {"file-browser.place.videos", "videos"}},
   };
   for (const auto& [dir, label] : dirs) {
     const char* path = g_get_user_special_dir(dir);
     std::error_code ec;
     // An unset XDG user dir falls back to $HOME, which is already listed.
     if (!m_behavior.hiddenPlaces.contains(label.second) && path != nullptr && fs::path(path) != home && fs::is_directory(path, ec)) {
-      row({.label = label.first, .glyph = "folder", .path = path, .art = label.second, .group = Place::Group::Favourites});
+      row({.label = i18n::tr(label.first), .glyph = "folder", .path = path, .art = label.second, .group = Place::Group::Favourites});
     }
   }
   if (entries.size() == 1) {
     entries.clear(); // every row under the title is hidden
   }
-  rowsOf(Place::Group::Locations, "Locations");
-  rowsOf(Place::Group::Tags, "Tags");
+  rowsOf(Place::Group::Locations, i18n::tr("file-browser.place.locations"));
+  rowsOf(Place::Group::Tags, i18n::tr("file-browser.place.tags"));
   rowsOf(Place::Group::Last, ""); // a gap: the last group has no title
   std::vector<std::string> keys;
   for (const Entry& entry : entries) {
@@ -1895,7 +1896,7 @@ void FileBrowser::fillSidebarRow(Node& node, const Place& place) {
         .glyph = std::string("player-eject"),
         .glyphSize = Tokens::sizeSymbolInline * s,
         .variant = ButtonVariant::Ghost,
-        .tooltip = std::string("Eject"),
+        .tooltip = i18n::tr("file-browser.eject"),
         .radius = Tokens::spaceP20 * s / 2.0F,
         .width = Tokens::spaceP20 * s,
         .height = Tokens::spaceP20 * s,
@@ -2042,14 +2043,14 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
     // Mockup .thead: 32 high, text 16 from the pane edge like the rows, 500 12 label_2, columns as FileListRow.
     auto header = ui::row({.out = &page.listHeader, .align = FlexAlign::Center, .paddingH = FileListRow::textInset(s), .height = kListHeader * s});
     const std::array<std::pair<const char*, FileSortKey>, 4> cols{
-        {{"Name", FileSortKey::Name}, {"Date Modified", FileSortKey::Modified}, {"Size", FileSortKey::Size},
-         {"Kind", FileSortKey::Kind}}};
+        {{"file-browser.column.name", FileSortKey::Name}, {"file-browser.column.date-modified", FileSortKey::Modified},
+         {"file-browser.column.size", FileSortKey::Size}, {"file-browser.column.kind", FileSortKey::Kind}}};
     for (std::size_t c = 0; c < cols.size(); ++c) {
       const Button::ButtonStateColors colors{.bg = clearColorSpec(), .border = clearColorSpec(),
                                              .label = colorSpecFromRole(ColorRole::Label2)};
       header->addChild(ui::button({
           .out = &page.sortButtons[c],
-          .text = std::string(cols[c].first),
+          .text = i18n::tr(cols[c].first),
           .fontSize = Style::fontSizeCaption * s,
           .contentAlign = c == 2 ? ButtonContentAlign::End : ButtonContentAlign::Start,
           .variant = ButtonVariant::Ghost,
@@ -2072,7 +2073,7 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       if (c == 0) {
         header->addChild(ui::button({
             .out = &page.whereHeader,
-            .text = std::string("Where"),
+            .text = i18n::tr("file-browser.column.where"),
             .fontSize = Style::fontSizeCaption * s,
             .contentAlign = ButtonContentAlign::Start,
             .variant = ButtonVariant::Ghost,
@@ -2087,13 +2088,14 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
         }
       }
     }
-    static constexpr std::array<const char*, 3> kExtra{"Dimensions", "Duration", "Artist"};
+    static constexpr std::array<const char*, 3> kExtra{"file-browser.column.dimensions", "file-browser.column.duration",
+                                                         "file-browser.column.artist"};
     for (std::size_t c = 0; c < kExtra.size(); ++c) {
       const Button::ButtonStateColors colors{.bg = clearColorSpec(), .border = clearColorSpec(),
                                              .label = colorSpecFromRole(ColorRole::Label2)};
       header->addChild(ui::button({
           .out = &page.extraHeaders[c],
-          .text = std::string(kExtra[c]),
+          .text = i18n::tr(kExtra[c]),
           .fontSize = Style::fontSizeCaption * s,
           .contentAlign = c == 1 ? ButtonContentAlign::End : ButtonContentAlign::Start,
           .variant = ButtonVariant::Ghost,
@@ -2135,7 +2137,7 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
     for (VirtualGridView* grid : {page.icons, page.list}) {
       Accessible& a = grid->accessibleState();
       a.role = AccessibleRole::List;
-      a.name = "Files";
+      a.name = i18n::tr("file-browser.files");
     }
     // Ctrl+wheel or a Ctrl+touchpad scroll sizes the icons like Ctrl+= / Ctrl+-: up is larger, one step per notch
     // (a touchpad steps at the rate-capped detent pace). Without Ctrl the grid scrolls.
@@ -2348,7 +2350,7 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
   chip->addChild(ui::label({.out = &m_ui->selCount, .fontSize = Style::fontSizeCaption * s, .fontWeight = FontWeight::SemiBold,
                             .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}));
   chip->addChild(ui::button({.glyph = std::string("x"), .glyphSize = Tokens::sizeSymbolInline * s,
-                             .variant = ButtonVariant::Ghost, .tooltip = std::string("Clear Selection (Esc)"),
+                             .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("file-browser.clear-selection"),
                              .radius = Tokens::sizeControlS * s / 2.0F, .width = Tokens::sizeControlS * s,
                              .height = Tokens::sizeControlS * s, .onClick = [this] {
                                DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
@@ -2380,7 +2382,7 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       .visible = m_options.view == View::Icons,
       .onValueChanged = [this](double v) { setIconSize(static_cast<float>(v)); },
   }));
-  m_ui->zoom->accessibleState().name = "Icon size";
+  m_ui->zoom->accessibleState().name = i18n::tr("file-browser.icon-size");
   path->addChild(ui::row({.out = &m_ui->actions, .align = FlexAlign::Center, .gap = Tokens::spaceP4 * s}));
   DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] { // the host's browser pointer is set by then
     if (!alive.expired()) {
@@ -2972,7 +2974,7 @@ void FileBrowser::refreshTabs() {
         .glyph = std::string("x"),
         .glyphSize = Tokens::sizeSymbolInline * s,
         .variant = ButtonVariant::Ghost,
-        .tooltip = std::string("Close Tab"),
+        .tooltip = i18n::tr("file-browser.tab.close"),
         .radius = Tokens::spaceP20 * s / 2.0F,
         .width = Tokens::spaceP20 * s,
         .height = Tokens::spaceP20 * s,
@@ -2992,7 +2994,7 @@ void FileBrowser::refreshTabs() {
       .glyph = std::string("plus"),
       .glyphSize = Tokens::sizeSymbolInline * s,
       .variant = ButtonVariant::Ghost,
-      .tooltip = std::string("New Tab (Ctrl+T)"),
+      .tooltip = i18n::tr("file-browser.tab.new-tooltip"),
       .radius = Style::scaledRadius(Tokens::radiusR8, s),
       .width = Tokens::componentFilesTabAdd * s,
       .height = Tokens::sizeControlM * s,
@@ -3056,17 +3058,17 @@ void FileBrowser::tabMenu(std::size_t index, float sceneX, float sceneY) {
   enum Id : std::int32_t { New = 1, Duplicate, ToWindow, Reopen, Close, CloseOthers };
   const bool several = m_tabs.size() > 1;
   std::vector<ContextMenuControlEntry> entries;
-  entries.push_back({.id = New, .label = "New Tab", .shortcut = "Ctrl+T", .glyph = "plus"});
-  entries.push_back({.id = Duplicate, .label = "Duplicate Tab", .glyph = "copy"});
+  entries.push_back({.id = New, .label = i18n::tr("file-browser.tab.new"), .shortcut = "Ctrl+T", .glyph = "plus"});
+  entries.push_back({.id = Duplicate, .label = i18n::tr("file-browser.tab.duplicate"), .glyph = "copy"});
   if (m_host.tabToWindow) {
-    entries.push_back({.id = ToWindow, .label = "Move to New Window",
+    entries.push_back({.id = ToWindow, .label = i18n::tr("file-browser.tab.move-to-window"),
                        .enabled = several && !savedTab(index).folder.empty(), .glyph = "app-window"});
   }
-  entries.push_back({.id = Reopen, .label = "Reopen Closed Tab", .shortcut = "Ctrl+Shift+T",
+  entries.push_back({.id = Reopen, .label = i18n::tr("file-browser.tab.reopen"), .shortcut = "Ctrl+Shift+T",
                      .enabled = canReopenTab(), .glyph = "history"});
   entries.push_back({.separator = true});
-  entries.push_back({.id = Close, .label = "Close Tab", .shortcut = "Ctrl+W", .enabled = several, .glyph = "x"});
-  entries.push_back({.id = CloseOthers, .label = "Close Other Tabs", .enabled = several});
+  entries.push_back({.id = Close, .label = i18n::tr("file-browser.tab.close"), .shortcut = "Ctrl+W", .enabled = several, .glyph = "x"});
+  entries.push_back({.id = CloseOthers, .label = i18n::tr("file-browser.tab.close-others"), .enabled = several});
   kLog.debug("menu tab {}", index + 1);
   m_host.contextMenu(std::move(entries), sceneX, sceneY, [this, index](std::int32_t id) {
     switch (id) {
@@ -3198,7 +3200,10 @@ void FileBrowser::navigate(HistoryEntry target, Motion motion, std::vector<std::
     showChips();
   }
   if (m_ui->searchField != nullptr) {
-    m_ui->searchField->setPlaceholder("Search " + (m_listing.has_value() ? m_listing->title : m_location.filename().string()));
+    m_ui->searchField->setPlaceholder(i18n::tr(
+        "file-browser.search.placeholder", "name",
+        m_listing.has_value() ? m_listing->title : m_location.filename().string()
+    ));
   }
   m_listingId = m_listing.has_value() ? m_listing->id : std::string();
   refreshChips();
@@ -3718,7 +3723,7 @@ void FileBrowser::refreshRows() {
       std::unique_ptr<Node> action;
       if (searchAll) {
         // The wider search shows another empty view or none: it starts after the click returns.
-        action = ui::button({.text = std::string("Search Home"), .variant = ButtonVariant::Default, .onClick = [this] {
+        action = ui::button({.text = i18n::tr("file-browser.search.home"), .variant = ButtonVariant::Default, .onClick = [this] {
                                DeferredCall::callLaterIfAlive(m_alive, [this] { setSearchScope(SearchScope::Everywhere); });
                              }});
       }
@@ -3726,20 +3731,21 @@ void FileBrowser::refreshRows() {
                                                              .action = std::move(action), .scale = m_ui->scale}));
     };
     if (page.status == "empty" && !m_filter.empty()) {
-      setEmpty("search", std::format("No results for “{}”", m_filter),
-               searchingEverywhere() ? std::string("Searched your home folder.")
-               : searchingHost()     ? std::format("Searched {} and the folders inside it.", title())
-                                     : std::format("Searched {}.", title()),
+      setEmpty("search", i18n::tr("file-browser.empty.no-results", "query", m_filter),
+               searchingEverywhere() ? i18n::tr("file-browser.empty.searched-home")
+               : searchingHost()     ? i18n::tr("file-browser.empty.searched-inside", "name", title())
+                                     : i18n::tr("file-browser.empty.searched", "name", title()),
                m_host.search && !searchingEverywhere());
     } else if (page.status == "empty") {
-      setEmpty(m_listingId == "trash" ? "trash" : "folder", m_listingId == "trash" ? "Trash is empty" : "Folder is empty",
-               m_listing.has_value() || !m_ui->showEmptyDropHint ? std::string() : std::string("Drop files here or press Ctrl+V."));
+      setEmpty(m_listingId == "trash" ? "trash" : "folder", i18n::tr(m_listingId == "trash" ? "file-browser.empty.trash" : "file-browser.empty.folder"),
+               m_listing.has_value() || !m_ui->showEmptyDropHint ? std::string() : i18n::tr("file-browser.empty.drop"));
     } else if (page.status == "denied") {
-      setEmpty("lock", "No permission", "You can’t see the contents of this folder.");
+      setEmpty("lock", i18n::tr("file-browser.empty.no-permission"), i18n::tr("file-browser.empty.no-permission-detail"));
     } else if (page.status == "missing") {
-      setEmpty("folder-off", "Folder not found", std::format("“{}” no longer exists.", m_location.filename().string()));
+      setEmpty("folder-off", i18n::tr("file-browser.empty.missing"),
+               i18n::tr("file-browser.empty.missing-detail", "name", m_location.filename().string()));
     } else if (page.status == "error") {
-      setEmpty("alert-triangle", "Can’t read this folder", m_model != nullptr ? m_model->error() : std::string());
+      setEmpty("alert-triangle", i18n::tr("file-browser.empty.unreadable"), m_model != nullptr ? m_model->error() : std::string());
     }
   }
   if (VirtualGridView* column = m_options.view == View::Columns ? m_columns->currentGrid() : nullptr) {
@@ -3791,14 +3797,14 @@ void FileBrowser::groupRows() {
         keys.push_back(kindGroup(info));
         break;
       case FileGroupBy::Date:
-        keys.push_back(info.pendingStat ? GroupKey{kLast, "Other"} : dateGroup(info, midnightNs, year));
+        keys.push_back(info.pendingStat ? GroupKey{kLast, i18n::tr("file-browser.group.other")} : dateGroup(info, midnightNs, year));
         break;
       case FileGroupBy::Size:
-        keys.push_back(info.pendingStat && !info.isDir ? GroupKey{kLast, "Other"} : sizeGroup(info));
+        keys.push_back(info.pendingStat && !info.isDir ? GroupKey{kLast, i18n::tr("file-browser.group.other")} : sizeGroup(info));
         break;
       case FileGroupBy::Tags: {
         const auto tag = m_host.tagOf ? m_host.tagOf(pathOf(info)) : std::nullopt;
-        keys.push_back(tag.has_value() ? GroupKey{tag->first, tag->second} : GroupKey{kLast, "No Tags"});
+        keys.push_back(tag.has_value() ? GroupKey{tag->first, tag->second} : GroupKey{kLast, i18n::tr("file-browser.group.no-tags")});
         break;
       }
       case FileGroupBy::None:
@@ -3897,7 +3903,8 @@ void FileBrowser::syncListHeader() {
   Ui& ui = *m_ui;
   Page& page = ui.cur();
   static constexpr std::array kKeys{FileSortKey::Name, FileSortKey::Modified, FileSortKey::Size, FileSortKey::Kind};
-  static constexpr std::array kNames{"Name", "Date Modified", "Size", "Kind"};
+  static constexpr std::array kNames{"file-browser.column.name", "file-browser.column.date-modified", "file-browser.column.size",
+                                     "file-browser.column.kind"};
   const bool where = searchingHost();
   const FileListRow::Columns cols =
       FileListRow::columnsFor(ui.stageWidth > 0.0F ? ui.stageWidth : 1000.0F, ui.scale, where, m_listColumns, m_listLayout.get());
@@ -3935,7 +3942,8 @@ void FileBrowser::syncListHeader() {
       continue;
     }
     const bool active = m_sort.key == kKeys[c];
-    b->setText(active ? std::format("{} {}", kNames[c], m_sort.descending ? "↓" : "↑") : std::string(kNames[c]));
+    const std::string name = i18n::tr(kNames[c]);
+    b->setText(active ? std::format("{} {}", name, m_sort.descending ? "↓" : "↑") : name);
     if (c > 0) {
       b->setVisible(widths[c] > 0.0F);
       b->setParticipatesInLayout(widths[c] > 0.0F);
@@ -3967,7 +3975,7 @@ void FileBrowser::refreshChrome() {
     if (ui.pathRow != nullptr && !ui.pathInHeader) {
       ui.pathRow->setVisible(!chip && !ownCrumbs);
     }
-    ui.selCount->setText(std::format("{} selected", m_selected.size()));
+    ui.selCount->setText(i18n::tr("file-browser.selected", "count", m_selected.size()));
   }
   syncListHeader();
 
@@ -3997,7 +4005,7 @@ void FileBrowser::refreshChrome() {
   if (ui.status != nullptr && ui.cur().custom != nullptr) {
     ui.status->setText({});
   } else if (ui.status != nullptr) {
-    std::string text = m_rows.size() == 1 ? std::string("1 item") : std::format("{} items", m_rows.size());
+    std::string text = i18n::trp("file-browser.items", static_cast<long>(m_rows.size()));
     if (selecting) {
       std::uint64_t bytes = 0;
       for (const auto& row : m_rows) {
@@ -4007,10 +4015,10 @@ void FileBrowser::refreshChrome() {
     } else if (!m_listing.has_value()) {
       readFreeSpace();
       if (m_freeFor == m_location && m_free.has_value()) {
-        text += std::format(" · {} free", formatFileSize(*m_free));
+        text += " · " + i18n::tr("file-browser.free", "size", formatFileSize(*m_free));
       }
       if (m_model != nullptr && m_model->status() == FileModel::Status::Ready && !m_model->live()) {
-        text += " · Not updating live";
+        text += " · " + i18n::tr("file-browser.not-live");
       }
     }
     if (!m_statusNote.empty() && !selecting) {
@@ -4086,7 +4094,7 @@ void FileBrowser::refreshPath() {
         .fontSize = fontSize,
         .variant = ButtonVariant::Ghost,
         .customPalette = partColors(ColorRole::Label2, true),
-        .tooltip = std::string("Show the Folders Above"),
+        .tooltip = i18n::tr("file-browser.path.above"),
         .paddingH = Tokens::spaceP4 * s,
         .radius = Style::scaledRadius(Tokens::radiusR4, s),
         .height = Tokens::sizeControlS * s,
@@ -4141,7 +4149,7 @@ void FileBrowser::refreshPath() {
         .glyphSize = Tokens::sizeSymbolInline * s,
         .variant = ButtonVariant::Ghost,
         .customPalette = partColors(ColorRole::Label2, true),
-        .tooltip = "Folders in " + segments[i].first,
+        .tooltip = i18n::tr("file-browser.path.folders-in", "name", segments[i].first),
         .paddingH = 0.0F,
         .radius = Style::scaledRadius(Tokens::radiusR4, s),
         .width = Tokens::spaceP20 * s,
@@ -4159,16 +4167,16 @@ void FileBrowser::partMenu(const fs::path& dir, float sceneX, float sceneY) {
     return;
   }
   std::vector<ContextMenuControlEntry> entries;
-  entries.push_back({.id = 0, .label = "Open", .enabled = dir != m_location, .glyph = "folder-open"});
+  entries.push_back({.id = 0, .label = i18n::tr("file-browser.open"), .enabled = dir != m_location, .glyph = "folder-open"});
   constexpr std::int32_t kOpenIn = 10;
   if (m_host.openInEntry) {
     entries.push_back(m_host.openInEntry(dir, kOpenIn));
   } else {
-    entries.push_back({.id = 1, .label = "Open in New Tab", .glyph = "plus"});
+    entries.push_back({.id = 1, .label = i18n::tr("file-browser.tab.open-in"), .glyph = "plus"});
   }
   if (m_host.copyPath) {
     entries.push_back({.separator = true});
-    entries.push_back({.id = 2, .label = "Copy Path", .glyph = "copy"});
+    entries.push_back({.id = 2, .label = i18n::tr("file-browser.path.copy"), .glyph = "copy"});
   }
   m_host.contextMenu(std::move(entries), sceneX, sceneY, [this, dir](std::int32_t id) {
     if (id == 0) {
@@ -4246,7 +4254,7 @@ void FileBrowser::subfolderMenu(const fs::path& dir, const fs::path& child, cons
                            .toggleState = dir / names[i] == child ? 1 : 0, .ellipsize = TextEllipsize::Middle});
       }
       if (entries.empty()) {
-        entries.push_back({.id = -1, .label = "No Folders", .enabled = false});
+        entries.push_back({.id = -1, .label = i18n::tr("file-browser.path.no-folders"), .enabled = false});
       }
       kLog.debug("path menu {} {}", dir.string(), names.size());
       m_host.contextMenu(std::move(entries), x, y, [this, dir, names = std::move(names)](std::int32_t id) {
@@ -4883,15 +4891,17 @@ void FileBrowser::columnsMenu(float sceneX, float sceneY) {
     return;
   }
   static constexpr std::array<std::pair<const char*, std::uint8_t>, 3> kItems{
-      {{"Dimensions", file_columns::kDimensions}, {"Duration", file_columns::kDuration}, {"Artist", file_columns::kArtist}}};
+      {{"file-browser.column.dimensions", file_columns::kDimensions},
+       {"file-browser.column.duration", file_columns::kDuration},
+       {"file-browser.column.artist", file_columns::kArtist}}};
   std::vector<ContextMenuControlEntry> entries;
-  entries.push_back({.label = "Columns", .enabled = false, .header = true});
+  entries.push_back({.label = i18n::tr("file-browser.column.title"), .enabled = false, .header = true});
   for (const auto& [label, bit] : kItems) {
-    entries.push_back({.id = bit, .label = label, .checkmark = true, .toggleState = (m_listColumns & bit) != 0 ? 1 : 0});
+    entries.push_back({.id = bit, .label = i18n::tr(label), .checkmark = true, .toggleState = (m_listColumns & bit) != 0 ? 1 : 0});
   }
   constexpr std::int32_t kReset = 100;
   entries.push_back({.separator = true});
-  entries.push_back({.id = kReset, .label = "Reset Order and Widths", .enabled = m_listLayout != nullptr});
+  entries.push_back({.id = kReset, .label = i18n::tr("file-browser.column.reset"), .enabled = m_listLayout != nullptr});
   kLog.debug("columns menu");
   m_host.contextMenu(std::move(entries), sceneX, sceneY, [this, alive = std::weak_ptr<bool>(m_alive)](std::int32_t id) {
     if (!alive.expired() && id == kReset) {
@@ -6043,7 +6053,7 @@ namespace {
     if (home != nullptr && *home != '\0') {
       const std::string h(home);
       if (d == h) {
-        return "Home";
+        return i18n::tr("file-browser.place.home");
       }
       if (d.starts_with(h + "/")) {
         std::string out;
@@ -6552,15 +6562,15 @@ void FileBrowser::commitRename(bool next) {
     return;
   }
   if (value.empty() || value == "." || value == "..") {
-    showError("Enter a name.");
+    showError(i18n::tr("file-browser.rename.empty"));
     return;
   }
   if (value.find('/') != std::string::npos) {
-    showError("A name can’t contain “/”.");
+    showError(i18n::tr("file-browser.rename.slash"));
     return;
   }
   if (value.size() > 255) {
-    showError("The name is too long.");
+    showError(i18n::tr("file-browser.rename.long"));
     return;
   }
   std::error_code ec;
@@ -6568,7 +6578,7 @@ void FileBrowser::commitRename(bool next) {
   if (fs::exists(renamed, ec) && value != info.displayName()) {
     // Case-only renames on the same entry are fine; another entry with that name is not.
     if (lowerAscii(value) != lowerAscii(info.displayName())) {
-      showError(std::format("“{}” is already taken.", value));
+      showError(i18n::tr("file-browser.rename.taken", "name", value));
       return;
     }
   }

@@ -39,7 +39,7 @@ shopt -s nullglob
 for dir in "$res/terminfo"/?; do mv "$dir" "$res/terminfo/$(printf '%x' "'${dir##*/}")"; done
 shopt -u nullglob
 mkdir -p "$res/translations/terminal"
-cp apps/terminal/translations/en.json "$res/translations/terminal/"
+cp apps/terminal/translations/*.json "$res/translations/terminal/"
 tools/macos/icns.py apps/terminal/data/icons/dev.andromeda.Terminal.svg "$res/AppIcon.icns"
 
 # A bundle version is at most three numbers: drop the .rN build suffix.

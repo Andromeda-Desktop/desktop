@@ -1542,9 +1542,17 @@ namespace term {
         const std::string took =
             seconds >= 60 ? std::format("{} min {} s", seconds / 60, seconds % 60) : std::format("{} s", seconds);
         const bool failed = mark.exitCode.value_or(0) != 0;
-        std::string body = running->text.empty() ? std::string{"A command"} : running->text;
-        body += failed ? std::format(" exited with {} after {}", *mark.exitCode, took) : std::format(" took {}", took);
-        notify(Notice{.title = failed ? "Command failed" : "Command finished", .body = std::move(body)}, {}, {});
+        const std::string command = running->text.empty() ? i18n::tr("terminal.view.a-command") : running->text;
+        std::string body = failed
+            ? i18n::tr("terminal.view.command-failed-body", "command", command, "code", *mark.exitCode, "time", took)
+            : i18n::tr("terminal.view.command-finished-body", "command", command, "time", took);
+        notify(
+            Notice{
+                .title = i18n::tr(failed ? "terminal.view.command-failed" : "terminal.view.command-finished"),
+                .body = std::move(body),
+            },
+            {}, {}
+        );
       }
       if (running != nullptr && m_host.commandEnded) {
         m_host.commandEnded(mark.exitCode);

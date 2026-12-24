@@ -55,7 +55,7 @@ executable('andromeda-viewer', 'src/main.cpp',
 )
 
 install_data('data/dev.andromeda.Viewer.desktop', install_dir: get_option('datadir') / 'applications')
-install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'viewer')
+install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'viewer', strip_directory: true)
 # DBusActivatable=true in the .desktop file: the bus starts the app by its id, then calls Activate or Open.
 configure_file(
   input: 'data/dev.andromeda.Viewer.service.in',

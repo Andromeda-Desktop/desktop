@@ -18,10 +18,14 @@ namespace {
     return text.substr(start, text.find_last_not_of(" \t\r\n") - start + 1);
   }
 
-  std::optional<std::string> readTimeLocale(const char* path) {
-    std::ifstream file(path);
+  struct SystemLocale {
     std::optional<std::string> language;
-    std::optional<std::string> timeLocale;
+    std::optional<std::string> time;
+  };
+
+  SystemLocale readSystemLocale(const char* path) {
+    std::ifstream file(path);
+    SystemLocale out;
     std::string line;
     while (std::getline(file, line)) {
       std::string_view assignment = trim(line);
@@ -64,9 +68,14 @@ namespace {
           })) {
         continue;
       }
-      (key == "LC_TIME" ? timeLocale : language) = std::string(value);
+      (key == "LC_TIME" ? out.time : out.language) = std::string(value);
     }
-    return timeLocale.has_value() ? timeLocale : language;
+    return out;
+  }
+
+  std::optional<std::string> readTimeLocale(const char* path) {
+    const SystemLocale locale = readSystemLocale(path);
+    return locale.time.has_value() ? locale.time : locale.language;
   }
 
   bool hasEnvironmentValue(const char* name) {
@@ -95,4 +104,18 @@ bool initializeTimeLocale(const char* localeConfigPath, const char* fallbackConf
     }
   }
   return std::setlocale(LC_TIME, "") != nullptr;
+}
+
+std::string systemLanguage(const char* localeConfigPath, const char* fallbackConfigPath) {
+  for (const char* name : {"LC_ALL", "LC_MESSAGES", "LANG"}) {
+    if (hasEnvironmentValue(name)) {
+      return std::getenv(name);
+    }
+  }
+  for (const char* path : {localeConfigPath, fallbackConfigPath}) {
+    if (auto language = readSystemLocale(path).language) {
+      return *language;
+    }
+  }
+  return {};
 }
