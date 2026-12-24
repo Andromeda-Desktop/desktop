@@ -34,6 +34,7 @@ namespace {
   constexpr auto kFramePacingWindow = std::chrono::milliseconds(17);
   // A quick switch between workspaces keeps the buffers.
   constexpr auto kSuspendedBufferLifetime = std::chrono::seconds(10);
+  constexpr auto kDriverCacheLifetime = std::chrono::seconds(2);
 
   std::uint32_t scaledExtent(std::uint32_t logical, float scale) noexcept {
     if (logical == 0) {
@@ -338,6 +339,9 @@ void Surface::attachRenderTarget() {
 }
 
 void Surface::onConfigure(std::uint32_t width, std::uint32_t height) {
+  if (width != m_width || height != m_height) {
+    m_awaitsLanding = false;
+  }
   m_width = width;
   m_height = height;
   m_configured = true;
@@ -347,7 +351,10 @@ void Surface::onConfigure(std::uint32_t width, std::uint32_t height) {
   const float resizeMs = elapsedMs([this] {
     m_renderTarget.setContentScale(effectiveBufferScale());
     applyNativeScale();
-    resizeRenderTarget();
+    // A parked surface makes its target with the first frame that draws, not while the compositor slides it in.
+    if (!m_parked || m_renderTarget.isReady()) {
+      resizeRenderTarget();
+    }
   });
   logSlowSurfaceOperation(
       resizeMs, "surface configure resize took {:.1F}ms ({}, {}x{} logical)", resizeMs, static_cast<const void*>(this),
@@ -545,6 +552,7 @@ void Surface::setPreferredScaleNumerator(std::uint32_t numerator) {
 }
 
 void Surface::onScaleChanged() {
+  m_awaitsLanding = false;
   m_renderTarget.setContentScale(effectiveBufferScale());
   applyNativeScale();
   resizeRenderTarget();
@@ -1166,6 +1174,13 @@ bool Surface::holdFirstFrame() {
 }
 
 void Surface::render() {
+  if (m_awaitsLanding) {
+    // The acked configure still applies: it commits without a buffer.
+    if (hasNativeSurface() && std::exchange(m_configureUncommitted, false)) {
+      commitNative();
+    }
+    return;
+  }
   if (m_renderHeld || !hasNativeSurface() || m_renderContext == nullptr
       || (!m_renderTarget.isReady() && !ensureRenderTargetReady())) {
     return;
@@ -1225,6 +1240,7 @@ void Surface::render() {
   }
   if (presented) {
     m_lastPresentAt = now;
+    m_parked = false;
     if (m_suspended) {
       setSuspended(true);
     }
@@ -1543,14 +1559,37 @@ void Surface::setSuspended(bool suspended) {
   }
 }
 
+void Surface::setMoving(bool moving) {
+  if (!moving) {
+    land();
+  } else if (m_parked) {
+    m_awaitsLanding = true;
+  }
+}
+
+void Surface::land() {
+  if (std::exchange(m_awaitsLanding, false) && m_presence == SurfacePresence::Shown) {
+    requestRedraw();
+  }
+}
+
 void Surface::releaseSuspendedBuffers() {
-  // The compositor keeps the committed frame. The next frame, or a configure, makes the target again.
-  m_renderTarget.forgetPixels();
+  // The compositor keeps showing the committed frame, so its pixels stay valid: only damage draws again, and a new
+  // target's buffers have no age, so that frame repaints everything.
+  m_parked = true;
   m_renderTarget.destroy();
   if (m_renderContext != nullptr) {
     m_renderContext->forgetLastTarget();
+    // Mesa keeps freed buffers for reuse until another free comes more than a second later.
+    m_suspendedBuffersTimer.start(kDriverCacheLifetime, [this] {
+      if (m_renderContext != nullptr) {
+        m_renderContext->forgetLastTarget();
+      }
+    });
   }
 }
+
+bool Surface::restoreSuspendedTarget() { return m_parked && ensureRenderTargetReady(); }
 
 bool Surface::ensureRenderTargetReady() {
   if (m_renderContext == nullptr) {

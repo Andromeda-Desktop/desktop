@@ -271,6 +271,11 @@ public:
   void setWallpaperMask(std::optional<WallpaperMaskDrawParams> mask);
   [[nodiscard]] RenderContext* renderContext() const noexcept { return m_renderContext; }
   [[nodiscard]] RenderTarget& renderTarget() noexcept { return m_renderTarget; }
+  // Makes the target a parked surface gave up, for work outside a frame; false on any other surface. It has no
+  // graphics buffers before the next frame.
+  bool restoreSuspendedTarget();
+  // Draws now what waited for the end of a workspace slide; input calls it.
+  void land();
   [[nodiscard]] Node* sceneRoot() const noexcept { return m_sceneRoot; }
   [[nodiscard]] const std::string& debugName() const noexcept { return m_debugName; }
   [[nodiscard]] std::uint32_t width() const noexcept { return m_width; }
@@ -294,6 +299,7 @@ protected:
   void setPresence(SurfacePresence presence);
   // Nothing shows the surface, live or as a preview: its graphics buffers go after a while.
   void setSuspended(bool suspended);
+  void setMoving(bool moving);
   // Platform hooks.
   [[nodiscard]] virtual bool hasNativeSurface() const noexcept = 0;
   [[nodiscard]] virtual std::unique_ptr<NativeEglWindow> createNativeWindow() = 0;
@@ -398,6 +404,9 @@ private:
   std::chrono::steady_clock::time_point m_firstFrameDeadline;
   Timer m_firstFrameTimer;
   bool m_suspended = false;
+  bool m_parked = false; // gave up its render target while suspended and has drawn nothing since
+  // A parked surface that moves in with its workspace: a full repaint of new buffers would cost the slide its frames.
+  bool m_awaitsLanding = false;
   Timer m_suspendedBuffersTimer;
   std::optional<std::chrono::steady_clock::time_point> m_lastFrameAt;
   std::optional<std::chrono::steady_clock::time_point> m_lastPresentAt;

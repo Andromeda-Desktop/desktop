@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="33">
+  <interface name="dsk_surface_manager_v1" version="34">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -44,7 +44,7 @@
     </enum>
   </interface>
 
-  <interface name="dsk_surface_v1" version="33">
+  <interface name="dsk_surface_v1" version="34">
     <description summary="shape, elevation and animations of one surface">
       Except for watch_frame and request_attention, requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
@@ -523,6 +523,17 @@
       <arg name="height" type="int"/>
       <arg name="goes_on_from" type="object" interface="dsk_surface_v1" allow-null="true"/>
     </request>
+
+    <event name="moving" since="34">
+      <description summary="the toplevel moves with its workspace">
+        Sent for the root surface of a mapped toplevel, only when the value
+        changes: 1 before the presence event that shows the window while its
+        workspace slides, 0 when the slide ends or the window is no longer
+        shown. The compositor draws the slide from the last commit, so a
+        client may hold a redraw that can wait until the 0.
+      </description>
+      <arg name="moving" type="uint"/>
+    </event>
   </interface>
 
   <interface name="dsk_shape_v1" version="12">

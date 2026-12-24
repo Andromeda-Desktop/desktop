@@ -1793,7 +1793,7 @@ void AppWindow::updateInPlace(const std::function<void(Renderer&)>& change) {
     return;
   }
   // Before the first frame the EGL surface may not exist yet: the scene rebuilds from state on that frame instead.
-  if (!m_surface->renderTarget().isReady()) {
+  if (!m_surface->renderTarget().isReady() && !m_surface->restoreSuspendedTarget()) {
     requestRebuild();
     return;
   }
@@ -2910,6 +2910,9 @@ void AppWindow::onPointerEvent(const PointerEvent& event) {
 }
 
 void AppWindow::dispatchPointerEvent(const PointerEvent& event) {
+  if (event.type == PointerEvent::Type::Button || event.type == PointerEvent::Type::Axis) {
+    m_surface->land();
+  }
   if (event.type == PointerEvent::Type::Button) {
     // Counted before any popup takes the event, as a release often lands on a popover opened by the press. Counted,
     // not the last event: left held + right pressed and released is still a held button.
@@ -3482,6 +3485,7 @@ void AppWindow::onKeyboardEvent(const KeyboardEvent& event) {
   if (!isOpen()) {
     return;
   }
+  m_surface->land();
   noteSceneActivity();
   if (m_select != nullptr && m_select->isSelectDropdownOpen()) {
     m_select->onKeyboardEvent(event);
