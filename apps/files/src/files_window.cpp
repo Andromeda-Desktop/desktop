@@ -626,6 +626,14 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
     return accessory;
   });
   m_window.setContentBuilder([this](Renderer& renderer, float w, float h) { return buildContent(renderer, w, h); });
+  m_window.setContentSlide([this](float shown, float /*far*/) {
+    if (m_stack == nullptr) {
+      return PaneContent::Leading;
+    }
+    m_stack->setShownWidth(shown);
+    showPanes();
+    return PaneContent::Placed;
+  });
   m_window.setContentSizeCallback([this](float width, float /*height*/) {
     // The scene that a resize ends with is built for its size.
     if (m_terminal != nullptr && !m_window.contentSizeMoving()) {
@@ -1848,6 +1856,7 @@ void FilesWindow::newViewChanged() {
 }
 
 void FilesWindow::toggleSidebar() {
+  beginPaneSlide();
   m_window.toggleSidebar(); // saved for the next window
   m_sidebarWanted = m_window.sidebarVisible();
 }

@@ -134,12 +134,23 @@ namespace {
     Node* update = nullptr;
     Node* updateFolded = nullptr;
 
+    // Lays the row out at this width at the next frame: its pane has another width on screen than in the layout.
+    void showWidth(float width) {
+      m_shownWidth = width;
+      markLocalLayoutDirty();
+    }
+
   protected:
     void doLayout(Renderer& renderer) override {
+      if (m_shownWidth) {
+        arrange(renderer, LayoutRect{.x = x(), .y = y(), .width = *m_shownWidth, .height = height()});
+        return;
+      }
       fit(renderer, width());
       Flex::doLayout(renderer);
     }
     void doArrange(Renderer& renderer, const LayoutRect& rect) override {
+      m_shownWidth.reset();
       fit(renderer, rect.width);
       Flex::doArrange(renderer, rect);
       if (titleArea != nullptr) {
@@ -149,6 +160,8 @@ namespace {
     }
 
   private:
+    std::optional<float> m_shownWidth;
+
     // E2E (DESK_FILES_GEOMETRY=1, tests/e2e/files_layout.sh): each visible header part's scene x and width on one line,
     // the accessory split into its own parts, so a script can check that no two overlap.
     void logParts() const {
@@ -2150,9 +2163,14 @@ void AppWindow::showSidebar() {
   }
   const PaneContent content =
       m_contentSlide ? m_contentSlide(shown.width, pane(width, 1.0F - docked).width) : PaneContent::Leading;
-  const float headerLead = m_nativeControlsInset > 0.0F ? headerLeading(dock) - headerLeading(full * docked) : 0.0F;
-  showPaneWidth({.pane = m_mainNode, .header = m_headerNode, .trail = m_headerTrail, .holder = m_holderNode}, laid.width,
-                shown.width, headerLead, content);
+  showPaneWidth({.pane = m_mainNode, .holder = m_holderNode}, laid.width, shown.width, content);
+  if (m_headerNode != nullptr) {
+    static_cast<HeaderRow*>(m_headerNode)->showWidth(shown.width);
+    if (m_nativeControlsInset > 0.0F) {
+      const float lead = headerLeading(dock) - headerLeading(full * docked);
+      slideRow(*m_headerNode, rtl ? -lead : lead, 0.0F, m_headerTrail);
+    }
+  }
   if (m_paneTail != nullptr) {
     const float room = shown.width - laid.width;
     m_paneTail->setTranslation(0.0F, 0.0F);

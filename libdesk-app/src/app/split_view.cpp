@@ -637,7 +637,7 @@ PaneContent SplitView::showWidth(float shown, float far) {
     cutShadow(*card.shadow, width, height);
     card.captionArea->setFrameSize(width, caption);
     showPaneWidth({.pane = card.plane, .header = card.caption, .trail = card.accessory, .holder = card.holder},
-                  card.placed.width, width, 0.0F, moves);
+                  card.placed.width, width, moves);
   }
   return PaneContent::Placed;
 }

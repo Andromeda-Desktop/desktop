@@ -259,6 +259,7 @@ void PaneStack::doLayout(Renderer& renderer) {
   const bool rtl = Style::rtl();
   const float side = m_details != nullptr && m_detailsDocked && !m_detailsOver ? m_detailsWidth : 0.0F;
   const float under = m_terminal != nullptr && m_terminalDocked ? m_terminalHeight : 0.0F;
+  m_shownWidth = width();
   m_viewWidth = std::max(0.0F, width() - side);
   m_viewHeight = std::max(0.0F, height() - under);
   m_view->arrange(renderer, {.x = rtl ? side : 0.0F, .y = 0.0F, .width = m_viewWidth, .height = m_viewHeight});
@@ -284,26 +285,31 @@ void PaneStack::show(float detailsShare, float terminalShare, float filesAway) {
   const float terminalAt = !fades ? terminalShare : m_terminalDocked ? 1.0F : 0.0F;
   const float side = m_details != nullptr && !m_detailsOver ? m_detailsWidth * detailsAt : 0.0F;
   const float under = m_terminal != nullptr ? m_terminalHeight * terminalAt : 0.0F;
-  const float shownWidth = std::max(0.0F, width() - side);
+  const float room = m_shownWidth - width();
+  const float shownWidth = std::max(0.0F, m_shownWidth - side);
   const float shownHeight = std::max(0.0F, height() - under);
   const float drop = shownHeight - m_viewHeight;
   const float panesHeight = std::max(0.0F, m_panesHeight + drop);
+  setClipOutset(0.0F, room, 0.0F);
   m_view->showFrameSize(shownWidth, shownHeight);
   m_panes->showFrameSize(shownWidth, panesHeight);
   m_foot->setTranslation(0.0F, drop);
   for (const Bar& bar : m_bars()) {
-    showPaneWidth({.pane = m_view, .header = bar.row, .trail = bar.trail, .holder = m_panes}, m_viewWidth, shownWidth, 0.0F,
+    showPaneWidth({.pane = m_view, .header = bar.row, .trail = bar.trail, .holder = m_panes}, m_viewWidth, shownWidth,
                   PaneContent::Placed);
+    bar.rule->setFrameSize(width() + m_detailsWidth + std::max(0.0F, room), bar.rule->height());
   }
   m_panes->show(shownWidth, panesHeight, filesAway);
-  m_view->setTranslation(rtl ? m_viewWidth - shownWidth : 0.0F, 0.0F);
+  m_view->setTranslation(rtl ? m_viewWidth - shownWidth + room : 0.0F, 0.0F);
   if (m_details != nullptr) {
-    m_details->setTranslation(fades ? 0.0F : (rtl ? -m_detailsWidth : m_detailsWidth) * (1.0F - detailsShare), 0.0F);
+    const float away = fades ? 0.0F : m_detailsWidth * (1.0F - detailsShare);
+    m_details->setTranslation(rtl ? -away : room + away, 0.0F);
     m_details->setOpacity(fades ? detailsShare : 1.0F);
     m_details->showFrameSize(m_detailsWidth, shownHeight);
   }
   if (m_terminal != nullptr) {
     m_terminal->setTranslation(0.0F, fades ? 0.0F : m_terminalHeight * (1.0F - terminalShare));
     m_terminal->setOpacity(fades ? terminalShare : 1.0F);
+    m_terminal->setFrameSize(m_shownWidth, m_terminalHeight);
   }
 }
