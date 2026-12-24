@@ -62,13 +62,13 @@ int main(int argc, char** argv) {
     return 1;
   }
   player.setSpeed(1.5);
-  player.setRepeat(true);
-  if (!wait("rate and repeat", [&] { return state.speed == 1.5 && state.repeat; })) {
+  player.setRepeat(MpvPlayer::Repeat::One);
+  if (!wait("rate and repeat", [&] { return state.speed == 1.5 && state.repeat == MpvPlayer::Repeat::One; })) {
     return 1;
   }
-  player.setRepeat(false);
+  player.setRepeat(MpvPlayer::Repeat::Off);
   player.setSpeed(1.0);
-  if (!wait("normal playback", [&] { return state.speed == 1.0 && !state.repeat; })) {
+  if (!wait("normal playback", [&] { return state.speed == 1.0 && state.repeat == MpvPlayer::Repeat::Off; })) {
     return 1;
   }
   player.selectTrack(Kind::Subtitle, 1);
