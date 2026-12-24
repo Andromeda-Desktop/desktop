@@ -3866,7 +3866,7 @@ namespace andromeda {
     if (!self->m_backdropSettleArmed
         && self->m_backdropSettleTimer != nullptr
         && self->m_optimizedBlur != nullptr
-        && pixman_region32_not_empty(&self->m_optimizedBlur->pending)) {
+        && wlr_scene_optimized_blur_unsettled(self->m_optimizedBlur)) {
       self->m_backdropSettleArmed = true;
       wl_event_source_timer_update(self->m_backdropSettleTimer, static_cast<int>(kBackdropSettleQuiet.count()));
     }

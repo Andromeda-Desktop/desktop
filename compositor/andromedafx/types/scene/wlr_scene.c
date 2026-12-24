@@ -197,10 +197,6 @@ static void scene_node_note_damage(struct wlr_scene_node* node, const pixman_reg
   blur_sources_note_damage(scene_node_get_root(node), node, damage);
 }
 
-// Rendered frames a cache's pending region waits without growing before it re-renders whole (~0.5 s at 60 Hz). A video
-// under a source grows it every few frames, so it stays deferred.
-#define OPTIMIZED_BLUR_PENDING_FRAMES 30
-
 // One tree an optimized blur samples.
 struct optimized_blur_source {
   struct wl_list link; // wlr_scene.blur_sources
@@ -210,11 +206,11 @@ struct optimized_blur_source {
   struct wl_listener blur_destroy;
 };
 
-// The layout box a leaf under a source tree was drawn in at its last update, so a move or hide re-renders it.
+// The layout area a leaf under a source tree could show pixels in at its last update, so a move or hide re-renders it.
 struct blur_source_leaf {
   struct wlr_addon addon;
   struct wlr_scene_node* node;
-  struct wlr_box box;
+  pixman_region32_t area;
 };
 
 static bool node_is_under(struct wlr_scene_node* node, struct wlr_scene_node* source) {
@@ -236,21 +232,43 @@ static bool blur_sources_contain(struct wlr_scene* scene, struct wlr_scene_node*
   return false;
 }
 
-static void blur_sources_mark(struct wlr_scene* scene, struct wlr_scene_node* leaf, const struct wlr_box* box) {
+static void optimized_blur_mark_dirty_area(struct wlr_scene_optimized_blur* blur_node, const pixman_region32_t* area);
+
+static void blur_sources_mark(struct wlr_scene* scene, struct wlr_scene_node* leaf, const pixman_region32_t* area) {
   struct optimized_blur_source* source;
   wl_list_for_each(source, &scene->blur_sources, link) {
     if (node_is_under(leaf, source->node)) {
-      wlr_scene_optimized_blur_mark_dirty_box(source->blur, box);
+      optimized_blur_mark_dirty_area(source->blur, area);
     }
   }
 }
 
+// Where a leaf at x, y with these effect bounds can show pixels: nothing outside the content its client declared.
+static void
+blur_source_area(struct wlr_scene_node* leaf, int x, int y, const struct wlr_box* bounds, pixman_region32_t* area) {
+  pixman_region32_union_rect(area, area, bounds->x, bounds->y, bounds->width, bounds->height);
+  if (leaf->type == WLR_SCENE_NODE_BUFFER && wlr_scene_buffer_from_node(leaf)->has_content_region) {
+    struct wlr_box size = {0};
+    scene_node_get_size(leaf, &size.width, &size.height);
+    // An effect can draw outside the surface.
+    if (wlr_box_equal(&size, bounds)) {
+      pixman_region32_intersect(area, area, &wlr_scene_buffer_from_node(leaf)->content_region);
+    }
+  }
+  pixman_region32_translate(area, x, y);
+}
+
+static void blur_source_leaf_free(struct blur_source_leaf* leaf) {
+  wlr_addon_finish(&leaf->addon);
+  pixman_region32_fini(&leaf->area);
+  free(leaf);
+}
+
 static void blur_source_leaf_destroy(struct wlr_addon* addon) {
   struct blur_source_leaf* leaf = wl_container_of(addon, leaf, addon);
-  // A destroyed leaf leaves its last box; a source tree that is itself going away has already unregistered.
-  blur_sources_mark(scene_node_get_root(leaf->node), leaf->node, &leaf->box);
-  wlr_addon_finish(&leaf->addon);
-  free(leaf);
+  // A destroyed leaf leaves its last area; a source tree that is itself going away has already unregistered.
+  blur_sources_mark(scene_node_get_root(leaf->node), leaf->node, &leaf->area);
+  blur_source_leaf_free(leaf);
 }
 
 static const struct wlr_addon_interface blur_source_leaf_impl = {
@@ -267,31 +285,34 @@ static void blur_sources_note_leaves(struct wlr_scene* scene, struct wlr_scene_n
   struct wlr_addon* addon = wlr_addon_find(&node->addons, scene, &blur_source_leaf_impl);
   struct blur_source_leaf* leaf = addon != NULL ? wl_container_of(addon, leaf, addon) : NULL;
   if (leaf != NULL) {
-    blur_sources_mark(scene, node, &leaf->box);
+    blur_sources_mark(scene, node, &leaf->area);
   }
   int x, y;
   struct wlr_box box;
   if (!wlr_scene_node_coords(node, &x, &y) || !wlr_scene_node_effect_bounds(node, &box)) {
     if (leaf != NULL) {
-      wlr_addon_finish(&leaf->addon);
-      free(leaf);
+      blur_source_leaf_free(leaf);
     }
     return;
   }
-  box.x += x;
-  box.y += y;
   if (leaf == NULL) {
     leaf = calloc(1, sizeof(*leaf));
     if (leaf == NULL) {
       wlr_log(WLR_ERROR, "failed to allocate a blur source leaf");
-      blur_sources_mark(scene, node, &box);
+      pixman_region32_t area;
+      pixman_region32_init(&area);
+      blur_source_area(node, x, y, &box, &area);
+      blur_sources_mark(scene, node, &area);
+      pixman_region32_fini(&area);
       return;
     }
     leaf->node = node;
+    pixman_region32_init(&leaf->area);
     wlr_addon_init(&leaf->addon, &node->addons, scene, &blur_source_leaf_impl);
   }
-  leaf->box = box;
-  blur_sources_mark(scene, node, &box);
+  pixman_region32_clear(&leaf->area);
+  blur_source_area(node, x, y, &box, &leaf->area);
+  blur_sources_mark(scene, node, &leaf->area);
 }
 
 static void blur_sources_note(struct wlr_scene* scene, struct wlr_scene_node* changed) {
@@ -305,18 +326,12 @@ static void blur_sources_note_damage(struct wlr_scene* scene, struct wlr_scene_n
   if (wl_list_empty(&scene->blur_sources) || !blur_sources_contain(scene, leaf)) {
     return;
   }
-  // A leaf not seen yet has no box on record: note it whole once.
+  // A leaf not seen yet has no area on record: note it whole once.
   if (wlr_addon_find(&leaf->addons, scene, &blur_source_leaf_impl) == NULL) {
     blur_sources_note_leaves(scene, leaf);
     return;
   }
-  int count = 0;
-  const pixman_box32_t* rects = pixman_region32_rectangles(damage, &count);
-  for (int i = 0; i < count; i++) {
-    const struct wlr_box box = {
-        .x = rects[i].x1, .y = rects[i].y1, .width = rects[i].x2 - rects[i].x1, .height = rects[i].y2 - rects[i].y1};
-    blur_sources_mark(scene, leaf, &box);
-  }
+  blur_sources_mark(scene, leaf, damage);
 }
 
 static void optimized_blur_source_destroy(struct optimized_blur_source* source) {
@@ -3603,33 +3618,52 @@ void wlr_scene_optimized_blur_mark_dirty(struct wlr_scene_optimized_blur* blur_n
   scene_node_update(&blur_node->node, NULL);
 }
 
+bool wlr_scene_optimized_blur_unsettled(struct wlr_scene_optimized_blur* blur_node) {
+  return blur_node->full_blur_due || pixman_region32_not_empty(&blur_node->pending);
+}
+
 bool wlr_scene_optimized_blur_settle(struct wlr_scene_optimized_blur* blur_node) {
+  int x, y;
   if (!blur_node->node.enabled
       || blur_node->dirty
-      || !pixman_region32_not_empty(&blur_node->pending)
-      || !pixman_region32_not_empty(optimized_blur_consumers(blur_node))) {
+      || !wlr_scene_optimized_blur_unsettled(blur_node)
+      || !pixman_region32_not_empty(optimized_blur_consumers(blur_node))
+      || !wlr_scene_node_coords(&blur_node->node, &x, &y)) {
     return false;
   }
-  blur_node->pending_age = OPTIMIZED_BLUR_PENDING_FRAMES;
-  wlr_scene_optimized_blur_mark_dirty(blur_node);
+  blur_node->settling = true;
+  if (pixman_region32_not_empty(&blur_node->pending)) {
+    wlr_scene_optimized_blur_mark_dirty(blur_node);
+  } else {
+    // Storing the blur draws nothing on the output: one pixel of damage brings the frame.
+    pixman_region32_t pixel;
+    pixman_region32_init_rect(&pixel, x, y, 1, 1);
+    scene_damage_outputs(scene_node_get_root(&blur_node->node), &pixel);
+    pixman_region32_fini(&pixel);
+  }
   return true;
 }
 
-void wlr_scene_optimized_blur_mark_dirty_box(struct wlr_scene_optimized_blur* blur_node, const struct wlr_box* box) {
+// Only the layout-coordinate area changed: the cache re-renders it grown by the blur reach, and only where a blur node
+// samples it.
+static void optimized_blur_mark_dirty_area(struct wlr_scene_optimized_blur* blur_node, const pixman_region32_t* area) {
   int x, y;
-  if (!blur_node->node.enabled || blur_node->dirty || !wlr_scene_node_coords(&blur_node->node, &x, &y)) {
+  if (!blur_node->node.enabled
+      || blur_node->dirty
+      || !pixman_region32_not_empty(area)
+      || !wlr_scene_node_coords(&blur_node->node, &x, &y)) {
     return;
   }
   struct wlr_scene* scene = scene_node_get_root(&blur_node->node);
   const int reach = scene_blur_reach(scene);
 
   pixman_region32_t grown;
-  pixman_region32_init_rect(&grown, box->x - reach, box->y - reach, box->width + 2 * reach, box->height + 2 * reach);
+  pixman_region32_init(&grown);
+  wlr_region_expand(&grown, area, reach);
   pixman_region32_intersect_rect(&grown, &grown, x, y, blur_node->width, blur_node->height);
   pixman_region32_union(&blur_node->pending, &blur_node->pending, &grown);
-  blur_node->pending_age = 0;
   if (blur_cache_debug()) {
-    wlr_log(WLR_INFO, "blur cache mark box %dx%d at %d,%d", box->width, box->height, box->x, box->y);
+    blur_cache_log_region("mark", area);
   }
 
   // Only parts that a blur node samples need a frame; the rest waits in pending.
@@ -3906,11 +3940,25 @@ void wlr_scene_buffer_set_exact_box(struct wlr_scene_buffer* scene_buffer, const
 }
 
 void wlr_scene_buffer_set_content_region(struct wlr_scene_buffer* scene_buffer, const pixman_region32_t* region) {
+  if (region != NULL ? scene_buffer->has_content_region && pixman_region32_equal(&scene_buffer->content_region, region)
+                     : !scene_buffer->has_content_region) {
+    return;
+  }
   scene_buffer->has_content_region = region != NULL;
   if (region != NULL) {
     pixman_region32_copy(&scene_buffer->content_region, region);
   } else {
     pixman_region32_clear(&scene_buffer->content_region);
+  }
+  // The commit's damage marks what appeared or went; a later move or hide marks the new area.
+  struct wlr_scene_node* node = &scene_buffer->node;
+  struct wlr_addon* addon = wlr_addon_find(&node->addons, scene_node_get_root(node), &blur_source_leaf_impl);
+  int x, y;
+  struct wlr_box bounds;
+  if (addon != NULL && wlr_scene_node_coords(node, &x, &y) && wlr_scene_node_effect_bounds(node, &bounds)) {
+    struct blur_source_leaf* leaf = wl_container_of(addon, leaf, addon);
+    pixman_region32_clear(&leaf->area);
+    blur_source_area(node, x, y, &bounds, &leaf->area);
   }
 }
 
@@ -5278,16 +5326,16 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
       scene_blur->dirty = true;
     }
     // A valid cache whose content or blur parameters changed (wallpaper, backdrop, scheme) needs a new blur only
-    // where blur nodes sample it; a whole-output re-blur costs about 10 ms on a low-end GPU. The rest waits in pending.
-    // Pending that waited OPTIMIZED_BLUR_PENDING_FRAMES re-renders whole once: else each glass animation over it re-renders
-    // a sliver per frame, and every partial render makes the strength blurs miss.
-    if (scene_blur->dirty && scene_blur->pending_age < OPTIMIZED_BLUR_PENDING_FRAMES && fx_pass->has_blur
+    // where blur nodes sample it; a whole-output re-blur costs about 10 ms on a low-end GPU. The rest waits in pending
+    // until glass shows over it or the output is still (wlr_scene_optimized_blur_settle).
+    if (scene_blur->dirty
+        && !scene_blur->settling
+        && fx_pass->has_blur
         && fx_render_pass_optimized_blur_reusable(fx_pass)) {
       int blur_x, blur_y;
       if (wlr_scene_node_coords(node, &blur_x, &blur_y)) {
         pixman_region32_union_rect(&scene_blur->pending, &scene_blur->pending, blur_x, blur_y, scene_blur->width,
                                    scene_blur->height);
-        scene_blur->pending_age = 0;
         scene_blur->dirty = false;
         // The whole-node mark un-culled the nodes below; only the sampled part of pending needs them now.
         struct wlr_scene* stale_root = scene_node_get_root(node);
@@ -5297,9 +5345,6 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
           wlr_log(WLR_INFO, "blur cache whole mark kept as pending (cache reusable)");
         }
       }
-    }
-    if (!scene_blur->dirty && pixman_region32_not_empty(&scene_blur->pending)) {
-      scene_blur->pending_age++;
     }
     // Re-render the optimized blur buffer when needed. Retry rendering
     // until there's a visible blur_node. A stale cache waits for a dirty mark.
@@ -5391,18 +5436,15 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
           blur_cache_log_region("  cache node visible (layout)", &node->visible);
           blur_cache_log_region("  pending before (layout)", &scene_blur->pending);
         }
+        scene_blur->full_blur_due |= result;
         // Pixels that this frame did not draw stay pending.
         struct wlr_scene* scene_root = scene_node_get_root(node);
         if (result && whole) {
           scene_blur->dirty = false;
           pixman_region32_clear(&scene_blur->pending);
-          scene_blur->pending_age = 0;
           pixman_region32_union(&scene_root->blur_visibility_stale, &scene_root->blur_visibility_stale, &work);
         } else if (result) {
           pixman_region32_subtract(&scene_blur->pending, &scene_blur->pending, &rendered);
-          if (!pixman_region32_not_empty(&scene_blur->pending)) {
-            scene_blur->pending_age = 0;
-          }
           pixman_region32_union(&scene_root->blur_visibility_stale, &scene_root->blur_visibility_stale, &rendered);
         }
         pixman_region32_fini(&rendered);
@@ -5415,10 +5457,14 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
         struct wlr_scene* stale_root = scene_node_get_root(node);
         pixman_region32_union(&stale_root->blur_visibility_stale, &stale_root->blur_visibility_stale, &work);
         pixman_region32_clear(&scene_blur->pending);
-        scene_blur->pending_age = 0;
       }
     }
     pixman_region32_fini(&work);
+    if (scene_blur->settling && fx_pass->has_blur) {
+      scene_blur->settling = false;
+      scene_blur->full_blur_due = false;
+      fx_render_pass_store_full_blur(fx_pass, &data->blur_data);
+    }
     break;
   case WLR_SCENE_NODE_BLUR:;
     struct wlr_scene_blur* blur = wlr_scene_blur_from_node(node);
@@ -8876,13 +8922,6 @@ static bool scene_output_build_state(
     pixman_region32_clear(&stale_scene->blur_visibility_stale);
     scene_update_region(stale_scene, &stale);
     pixman_region32_fini(&stale);
-  }
-  struct optimized_blur_source* blur_source;
-  wl_list_for_each(blur_source, &stale_scene->blur_sources, link) {
-    struct wlr_scene_optimized_blur* cache = blur_source->blur;
-    if (!cache->dirty && cache->pending_age >= OPTIMIZED_BLUR_PENDING_FRAMES) {
-      wlr_scene_optimized_blur_mark_dirty(cache);
-    }
   }
 
   struct wlr_output* output = scene_output->output;

@@ -4478,6 +4478,19 @@ static struct fx_framebuffer* strength_blur(
   return rendered ? target : NULL;
 }
 
+void fx_render_pass_store_full_blur(struct fx_gles_render_pass* pass, const struct blur_data* blur_data) {
+  if (pass->fx_offscreen_buffers == NULL || !fx_render_pass_optimized_blur_reusable(pass)) {
+    return;
+  }
+  struct blur_data full = *blur_data;
+  const struct fx_render_blur_pass_options options = {
+      .tex_options.base.dst_box = {.width = pass->buffer->buffer->width, .height = pass->buffer->buffer->height},
+      .blur_data = &full,
+      .blur_strength = 1.0f,
+  };
+  strength_blur(pass, &options, true, NULL);
+}
+
 // ANDROMEDA_GLASS_FUSE=0 draws glass through the stored full-resolution level, for A/B runs.
 static bool glass_fuse_enabled(void) {
   static int enabled = -1;

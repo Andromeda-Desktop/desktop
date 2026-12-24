@@ -3169,10 +3169,9 @@ static bool test_blur_strength_model(struct fixture* fixture) {
   return ok;
 }
 
-// A whole mark over a valid cache waits in pending where no blur node samples it. Once it has waited 30 rendered frames
-// without growing, or at the first frame after wlr_scene_optimized_blur_settle, the cache renders it whole, so a glass
-// node that then moves there renders no cache part.
-static bool blur_pending_flush_case(struct fixture* fixture, bool settle) {
+// A whole mark over a valid cache waits in pending where no blur node samples it. The frame after
+// wlr_scene_optimized_blur_settle renders it whole, so a glass node that then moves there renders no cache part.
+static bool test_blur_settle(struct fixture* fixture) {
   struct wlr_scene* scene = wlr_scene_create();
   struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
   wlr_scene_set_blur_data(scene, 1, 1, 0, 1, 1, 1);
@@ -3189,15 +3188,11 @@ static bool blur_pending_flush_case(struct fixture* fixture, bool settle) {
   uint8_t pixels[TEST_WIDTH * TEST_HEIGHT * 4];
   bool ok = blur_model_render(fixture, output, pixels) && blur_model_render(fixture, output, pixels);
   wlr_scene_optimized_blur_mark_dirty(cache);
-  for (int f = 0; ok && f < (settle ? 1 : 40); f++) {
-    wlr_scene_rect_set_color(ticker, f % 2 ? on : off);
-    ok = blur_model_render(fixture, output, pixels);
-  }
-  if (settle) {
-    ok = ok && check(wlr_scene_optimized_blur_settle(cache), "settle asks for the frame that finishes the cache");
-    ok = ok && blur_model_render(fixture, output, pixels);
-    ok = ok && check(!wlr_scene_optimized_blur_settle(cache), "a finished cache has nothing to settle");
-  }
+  wlr_scene_rect_set_color(ticker, off);
+  ok = ok && blur_model_render(fixture, output, pixels);
+  ok = ok && check(wlr_scene_optimized_blur_settle(cache), "settle asks for the frame that finishes the cache");
+  ok = ok && blur_model_render(fixture, output, pixels);
+  ok = ok && check(!wlr_scene_optimized_blur_settle(cache), "a finished cache has nothing to settle");
   const uint64_t before = fx_output_optimized_blur_pixels_for_test(fixture->output);
   wlr_scene_node_set_position(&glass->node, 10, 10);
   ok = ok && blur_model_render(fixture, output, pixels);
@@ -3205,18 +3200,48 @@ static bool blur_pending_flush_case(struct fixture* fixture, bool settle) {
   if (ok && after != before) {
     fprintf(stderr, "  the move re-rendered %llu cache px\n", (unsigned long long)(after - before));
   }
-  ok &= check(
-      after == before,
-      settle ? "a glass node over a settled cache renders no cache part"
-             : "a glass node over pending that waited 30 frames renders no cache part"
-  );
+  ok &= check(after == before, "a glass node over a settled cache renders no cache part");
   wlr_scene_node_destroy(&scene->tree.node);
   return ok;
 }
 
-static bool test_blur_pending_flush(struct fixture* fixture) {
-  const bool waited = blur_pending_flush_case(fixture, false);
-  return blur_pending_flush_case(fixture, true) && waited;
+// Hiding a source surface re-renders the cache only around the content its client declared.
+static bool test_blur_source_content(struct fixture* fixture) {
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+  wlr_scene_set_blur_data(scene, 1, 1, 0, 1, 1, 1);
+  struct wlr_scene_tree* source = wlr_scene_tree_create(&scene->tree);
+  const float base[4] = {0.2f, 0.6f, 0.3f, 1};
+  wlr_scene_rect_create(source, TEST_WIDTH, TEST_HEIGHT, base);
+  struct wlr_buffer* icons = painted_buffer(fixture, (const float[4]){0});
+  struct wlr_scene_buffer* layer = icons != NULL ? wlr_scene_buffer_create(source, icons) : NULL;
+  struct wlr_scene_optimized_blur* cache = wlr_scene_optimized_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
+  wlr_scene_optimized_blur_add_source(cache, &source->node);
+  struct wlr_scene_blur* glass = wlr_scene_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
+  wlr_scene_blur_set_should_only_blur_bottom_layer(glass, true);
+  uint8_t pixels[TEST_WIDTH * TEST_HEIGHT * 4];
+  bool ok = check(layer != NULL, "the source layer exists");
+  pixman_region32_t content;
+  pixman_region32_init(&content);
+  uint64_t cost[2] = {0};
+  for (int pass = 0; ok && pass < 2; pass++) {
+    wlr_scene_buffer_set_content_region(layer, &content);
+    ok = blur_model_render(fixture, output, pixels) && blur_model_render(fixture, output, pixels);
+    const uint64_t before = fx_output_optimized_blur_pixels_for_test(fixture->output);
+    wlr_scene_node_set_enabled(&layer->node, false);
+    ok = ok && blur_model_render(fixture, output, pixels);
+    cost[pass] = fx_output_optimized_blur_pixels_for_test(fixture->output) - before;
+    wlr_scene_node_set_enabled(&layer->node, true);
+    pixman_region32_union_rect(&content, &content, 0, 0, 4, 4);
+  }
+  pixman_region32_fini(&content);
+  ok = ok && check(cost[0] == 0, "hiding a surface without content renders no cache part");
+  ok = ok && check(cost[1] > 0 && cost[1] < TEST_WIDTH * TEST_HEIGHT, "hiding a surface renders its content's part");
+  if (icons != NULL) {
+    wlr_buffer_drop(icons);
+  }
+  wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
 }
 
 // The largest channel difference between the frame drawn from its damage alone and the same scene drawn whole, or -1.
@@ -5170,8 +5195,10 @@ int main(int argc, char* argv[]) {
     ok = test_blur_source_model(&fixture);
   } else if (strcmp(argv[1], "blur-strength-model") == 0) {
     ok = test_blur_strength_model(&fixture);
-  } else if (strcmp(argv[1], "blur-pending-flush") == 0) {
-    ok = test_blur_pending_flush(&fixture);
+  } else if (strcmp(argv[1], "blur-settle") == 0) {
+    ok = test_blur_settle(&fixture);
+  } else if (strcmp(argv[1], "blur-source-content") == 0) {
+    ok = test_blur_source_content(&fixture);
   } else if (strcmp(argv[1], "blur-strength-partial") == 0) {
     ok = test_blur_strength_partial(&fixture);
   } else if (strcmp(argv[1], "blur-backdrop-damage") == 0) {
