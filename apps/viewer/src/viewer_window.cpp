@@ -267,6 +267,7 @@ namespace viewer {
         m_scroll->setScrollOffset(m_scrollOffset);
         m_window.invalidate();
       }
+      saveViewState(); // also when the page kept its offset under a new page view
     }
   }
 
@@ -390,6 +391,7 @@ namespace viewer {
   void ViewerWindow::openPdf(const std::string& password) {
     m_mode = Mode::Loading;
     m_helper = preview::HelperClient::start(preview::HelperKind::Pdf, m_path.string());
+    m_paper = Paper::White; // a new helper draws on white
     if (!m_helper) {
       fail(i18n::tr("viewer.errors.helper"));
       return;
@@ -559,9 +561,7 @@ namespace viewer {
       return;
     }
     if (m_mode == Mode::Pdf && m_scroll != nullptr) {
-      const std::size_t page = currentPage();
-      const std::size_t target = direction < 0 ? (page == 0 ? 0 : page - 1) : std::min(page + 1, m_model.pageCount() - 1);
-      m_scroll->setScrollOffset(m_model.pageBox(target).y0);
+      m_scroll->setScrollOffset(m_model.pageBox(m_model.stepRow(currentPage(), direction)).y0);
       onScroll();
     }
   }
@@ -599,8 +599,84 @@ namespace viewer {
     }
   } // namespace
 
+  namespace {
+    using Paper = ViewerWindow::Paper;
+
+    const char* paperName(Paper paper) {
+      switch (paper) {
+      case Paper::Cream:
+        return "cream";
+      case Paper::Dark:
+        return "dark";
+      case Paper::White:
+        break;
+      }
+      return "white";
+    }
+
+    Paper paperNamed(std::string_view name) {
+      return name == "cream" ? Paper::Cream : name == "dark" ? Paper::Dark : Paper::White;
+    }
+
+    // The helper's papers and inks (andromeda-preview/helper/src/paper.rs).
+    ColorSpec paperSpec(Paper paper) {
+      return fixedColorSpec(rgbHex(paper == Paper::Cream ? 0xf6eedd : paper == Paper::Dark ? 0x1b1b20 : 0xffffff));
+    }
+
+    ColorSpec inkSpec(Paper paper) {
+      return fixedColorSpec(rgbHex(paper == Paper::Cream ? 0x33291b : paper == Paper::Dark ? 0xdcdce2 : 0x000000));
+    }
+
+    // The page view popover: choices as small pictures with their names under them. Sizes before the ui scale.
+    namespace PageView {
+      constexpr float kPad = Tokens::spaceP16;
+      constexpr float kGap = Tokens::spaceP8;      // under a group's name and between a picture and its own
+      constexpr float kBetween = Tokens::spaceP12; // between two pictures
+      constexpr float kLine = Tokens::typeFootnote.line;
+      constexpr float kPictureWidth = 72.0F;
+      constexpr float kPictureHeight = 48.0F;
+      constexpr float kWidth = 2.0F * kPad + 3.0F * kPictureWidth + 2.0F * kBetween;
+      constexpr float kGroupHeight = kLine + kGap + kPictureHeight + kGap + kLine;
+
+      constexpr float height(bool pages) { return 2.0F * kPad + kGroupHeight + (pages ? kPad + kGroupHeight : 0.0F); }
+
+      std::unique_ptr<Node> choice(float s, const std::string& name, const ColorSpec& paper, const ColorSpec& ink, bool two,
+                                   bool selected, std::function<void()> picked) {
+        constexpr float kSheetWidth = 24.0F;
+        constexpr float kSheetHeight = 34.0F;
+        auto picture = ui::button({.selected = selected, .variant = ButtonVariant::Tonal, .tooltip = name,
+                                   .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = kPictureWidth * s,
+                                   .height = kPictureHeight * s, .onClick = std::move(picked)});
+        const auto place = [s](Node& parent, std::unique_ptr<Node> node, float x, float y) {
+          node->setParticipatesInLayout(false);
+          node->setPosition(x * s, y * s);
+          return parent.addChild(std::move(node));
+        };
+        const int count = two ? 2 : 1;
+        float x = (kPictureWidth - static_cast<float>(count) * kSheetWidth - static_cast<float>(count - 1)) / 2.0F;
+        for (int i = 0; i < count; ++i, x += kSheetWidth + 1.0F) {
+          Node* sheet = place(*picture, ui::box({.fill = paper, .border = colorSpecFromRole(ColorRole::Separator), .borderWidth = 0.5F * s,
+                                                 .radius = 2.0F * s, .width = kSheetWidth * s, .height = kSheetHeight * s}),
+                              x, (kPictureHeight - kSheetHeight) / 2.0F);
+          for (int line = 0; line < 5; ++line) {
+            place(*sheet, ui::box({.fill = ink, .radius = 1.0F * s, .width = (line == 4 ? 9.0F : 16.0F) * s, .height = 1.5F * s,
+                                   .opacity = 0.6F}),
+                  4.0F, 7.0F + 5.0F * static_cast<float>(line));
+          }
+        }
+        picture->setCheckBadge(selected, s, Style::scaledRadius(Tokens::radiusR8, s), false, colorSpecFromRole(ColorRole::Accent));
+        return ui::column({.align = FlexAlign::Center, .gap = kGap * s}, std::move(picture),
+                          ui::label({.text = name, .fontSize = Tokens::typeFootnote.size * s,
+                                     .fontWeight = selected ? FontWeight::SemiBold : FontWeight::Normal,
+                                     .color = colorSpecFromRole(selected ? ColorRole::Label1 : ColorRole::Label2),
+                                     .height = kLine * s, .maxWidth = (kPictureWidth + kBetween) * s, .maxLines = 1}));
+      }
+    } // namespace PageView
+  } // namespace
+
   void ViewerWindow::restoreViewState() {
     m_documentKey = documentKey(m_path);
+    m_model.setSpreads(false);
     const auto docs = m_state.get<nlohmann::json>("/viewer/documents", nlohmann::json::object());
     if (!docs.is_object()) {
       return;
@@ -612,14 +688,17 @@ namespace viewer {
     std::string fit;
     float zoom = 1.0F;
     std::size_t page = 0;
+    bool spreads = false;
     try {
       fit = it->value("fit", std::string("width"));
       zoom = it->value("zoom", 1.0F);
       page = it->value("page", std::size_t{0});
+      spreads = it->value("spreads", false);
     } catch (const nlohmann::json::exception&) {
       kLog.warn("bad view state for {}", m_path.string());
       return;
     }
+    m_model.setSpreads(spreads);
     if (fit == "page") {
       m_model.fitPage();
     } else if (fit == "none") {
@@ -634,7 +713,7 @@ namespace viewer {
     if (m_mode != Mode::Pdf || m_scroll == nullptr || m_restorePage) {
       return;
     }
-    const ViewState view{.page = currentPage(), .fit = m_model.fit(), .zoom = m_model.zoom()};
+    const ViewState view{.page = currentPage(), .fit = m_model.fit(), .zoom = m_model.zoom(), .spreads = m_model.spreads()};
     if (m_savedView == view) {
       return;
     }
@@ -643,7 +722,7 @@ namespace viewer {
     if (!docs.is_object()) {
       docs = nlohmann::json::object();
     }
-    docs[m_documentKey] = {{"page", view.page}, {"fit", fitName(view.fit)}, {"zoom", view.zoom},
+    docs[m_documentKey] = {{"page", view.page}, {"fit", fitName(view.fit)}, {"zoom", view.zoom}, {"spreads", view.spreads},
                                  {"time", static_cast<std::int64_t>(std::time(nullptr))}};
     while (docs.size() > kRememberedDocuments) {
       const auto time = [](const nlohmann::json& entry) {
@@ -658,6 +737,104 @@ namespace viewer {
       docs.erase(oldest);
     }
     m_state.set("/viewer/documents", std::move(docs));
+  }
+
+  void ViewerWindow::setSpreads(bool spreads) {
+    if (m_mode != Mode::Pdf || m_model.spreads() == spreads) {
+      return;
+    }
+    const std::size_t page = m_restorePage.value_or(currentPage());
+    resetColumn();
+    m_model.setSpreads(spreads);
+    m_restorePage = page; // its place is known once the new rows are laid out
+    m_hOffset = 0.0F;
+    refreshZoom();
+    kLog.info("{} a row", spreads ? "two pages" : "one page");
+    rebuild(kPages | kSidebar);
+  }
+
+  void ViewerWindow::setPaper(Paper paper) {
+    if (m_mode != Mode::Pdf || paper == m_paper) {
+      return;
+    }
+    m_state.set("/viewer/paper", std::string(paperName(paper)));
+    kLog.info("paper {}", paperName(paper));
+    m_window.requestRebuild(); // every pane beside this one follows
+  }
+
+  void ViewerWindow::followPaper() {
+    const Paper paper = paperNamed(m_state.get<std::string>("/viewer/paper", "white"));
+    if (paper == m_paper || !m_helper) {
+      return;
+    }
+    m_paper = paper;
+    m_helper->notify({.op = preview::op::Paper, .a = paper == Paper::Dark    ? preview::kPaperDark
+                                                     : paper == Paper::Cream ? preview::kPaperCream
+                                                                             : preview::kPaperWhite});
+    // The old pictures stay until the new ones come.
+    for (auto* pages : {&m_pages, &m_thumbs}) {
+      for (Page& page : *pages) {
+        page.requestedWidth = 0;
+      }
+    }
+    for (auto& [key, tile] : m_tiles) {
+      tile.pageWidth = 0;
+    }
+    DeferredCall::callLaterIfAlive(m_alive, [this, generation = m_generation] {
+      if (generation == m_generation) {
+        requestVisiblePages();
+      }
+    });
+  }
+
+  void ViewerWindow::openPageView() {
+    const Node* anchor = m_viewButton != nullptr && m_viewButton->visible() ? m_viewButton : m_zoomLabel;
+    if (m_mode != Mode::Pdf || anchor == nullptr) {
+      return;
+    }
+    m_window.openPopover(
+        anchor, PageView::kWidth, PageView::height(m_model.pageCount() > 1), [this](float scale) { return buildPageView(scale); },
+        AppPopover::Side::Below, [this, alive = std::weak_ptr<bool>(m_alive)](bool open) {
+          if (!alive.expired() && m_viewButton != nullptr) {
+            m_viewButton->setHoveredVisual(open);
+          }
+        });
+  }
+
+  std::unique_ptr<Node> ViewerWindow::buildPageView(float scale) {
+    auto panel = ui::column({.align = FlexAlign::Start, .padding = PageView::kPad * scale, .fillWidth = true, .fillHeight = true});
+    const auto group = [&](const char* name) {
+      panel->addChild(ui::label({.text = i18n::tr(name), .fontSize = Tokens::typeFootnote.size * scale,
+                                 .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label2),
+                                 .height = PageView::kLine * scale, .maxLines = 1}));
+      panel->addChild(ui::node({.height = PageView::kGap * scale}));
+      return static_cast<Flex*>(panel->addChild(ui::row({.align = FlexAlign::Start, .gap = PageView::kBetween * scale})));
+    };
+    // The pick lands after the click: both rebuild what the pointer is on.
+    const auto pick = [this](auto apply) {
+      return [this, apply] {
+        DeferredCall::callLaterIfAlive(m_alive, [this, apply] {
+          apply();
+          m_window.refreshPopover();
+        });
+      };
+    };
+    if (m_model.pageCount() > 1) {
+      Flex* pages = group("viewer.page-view.pages");
+      for (const bool two : {false, true}) {
+        pages->addChild(PageView::choice(scale, i18n::tr(two ? "viewer.page-view.two" : "viewer.page-view.one"),
+                                         paperSpec(m_paper), inkSpec(m_paper), two, m_model.spreads() == two,
+                                         pick([this, two] { setSpreads(two); })));
+      }
+      panel->addChild(ui::node({.height = PageView::kPad * scale}));
+    }
+    Flex* papers = group("viewer.page-view.paper");
+    const Paper now = paperNamed(m_state.get<std::string>("/viewer/paper", "white"));
+    for (const Paper paper : {Paper::White, Paper::Cream, Paper::Dark}) {
+      papers->addChild(PageView::choice(scale, i18n::tr(std::string("viewer.page-view.") + paperName(paper)), paperSpec(paper),
+                                        inkSpec(paper), false, now == paper, pick([this, paper] { setPaper(paper); })));
+    }
+    return panel;
   }
 
   void ViewerWindow::goToPage(std::size_t page) {
@@ -825,7 +1002,7 @@ namespace viewer {
     const float left = m_hscroll->scrollOffset() - pad;
     const float viewW = m_hscroll->width();
     const float viewH = m_scroll->height();
-    const float column = std::max(m_hscroll->width() - 2.0F * pad, m_model.widestPage());
+    const float column = std::max(m_hscroll->width() - 2.0F * pad, m_model.widestRow());
     std::vector<std::uint64_t> keep;
     const auto [first, last] = m_model.visiblePages(top - viewH, top + 2.0F * viewH);
     for (std::size_t i = first; i <= last && i < m_pages.size(); ++i) {
@@ -836,7 +1013,7 @@ namespace viewer {
         continue;
       }
       const float px = pageWidth / w; // device px per logical px
-      const float pageX = (column - w) / 2.0F;
+      const float pageX = box.x0 + (column - m_model.contentWidth()) / 2.0F;
       const auto pageHeight = static_cast<std::uint32_t>(std::lround((box.y1 - box.y0) * px));
       // The view plus one tile around it, in device px of this page.
       const float x0 = std::max(0.0F, (left - pageX) * px - kTile);
@@ -1127,10 +1304,13 @@ namespace viewer {
     refreshResults();
     if (page != m_shownPage) {
       const float s = m_window.uiScale();
-      for (const std::size_t i : {m_shownPage, page}) {
+      const auto [first, last] = m_model.rowAt(page);
+      const auto [oldFirst, oldLast] = m_model.rowAt(m_shownPage);
+      for (const std::size_t i : {oldFirst, oldLast, first, last}) {
         if (i < m_thumbFrames.size() && m_thumbFrames[i] != nullptr) {
-          m_thumbFrames[i]->setBorder(colorSpecFromRole(i == page ? ColorRole::Accent : ColorRole::Separator),
-                                      i == page ? 2.0F * s : 1.0F);
+          const bool shown = i >= first && i <= last;
+          m_thumbFrames[i]->setBorder(colorSpecFromRole(shown ? ColorRole::Accent : ColorRole::Separator),
+                                      shown ? 2.0F * s : 1.0F);
         }
       }
       m_shownPage = page;
@@ -1828,6 +2008,7 @@ namespace viewer {
     m_zoomOut = m_zoomIn = nullptr;
     m_shareButton = nullptr;
     m_printButton = nullptr;
+    m_viewButton = nullptr;
     m_findButton = nullptr;
     m_toolSwitch = nullptr;
     m_toolButton = nullptr;
@@ -2051,15 +2232,17 @@ namespace viewer {
     const float s = m_window.uiScale();
     const float reserve = 12.0F * Style::fontSizeCaption * 0.6F * s;
     const float buttons = 2.0F * Tokens::sizeControlS * s;
-    const float extras = (m_printButton != nullptr ? 2.0F : 1.0F) * (Tokens::sizeControlM + Tokens::spaceP8) * s;
+    const float extras = (1.0F + (m_printButton != nullptr ? 1.0F : 0.0F) + (m_viewButton != nullptr ? 1.0F : 0.0F)) * (Tokens::sizeControlM + Tokens::spaceP8) * s;
     const float full = caption.measure(renderer, {}).width + (m_zoomOut->visible() ? 0.0F : buttons)
         + (m_shareButton->visible() ? 0.0F : extras);
     const float budget = available - reserve;
     m_zoomOut->setVisible(full <= budget);
     m_zoomIn->setVisible(full <= budget);
     m_shareButton->setVisible(full - buttons <= budget);
-    if (m_printButton != nullptr) {
-      m_printButton->setVisible(m_shareButton->visible());
+    for (Button* button : {m_viewButton, m_printButton}) {
+      if (button != nullptr) {
+        button->setVisible(m_shareButton->visible());
+      }
     }
   }
 
@@ -2079,6 +2262,9 @@ namespace viewer {
     add(2, "view.zoom-fit");
     add(3, "view.zoom-in");
     if (m_shareButton && !m_shareButton->visible()) {
+      if (m_viewButton != nullptr) {
+        add(6, "view.page-view");
+      }
       if (m_printButton != nullptr) {
         add(5, "file.print");
       }
@@ -2094,6 +2280,7 @@ namespace viewer {
       case 3: window->commands().run("view.zoom-in"); break;
       case 4: window->commands().run("file.share"); break;
       case 5: window->commands().run("file.print"); break;
+      case 6: window->commands().run("view.page-view"); break;
       }
     }, AppWindow::ContextMenuOrigin::Button);
   }
@@ -2196,6 +2383,12 @@ namespace viewer {
                                    .compact = true,
                                    .onChange = [this](std::size_t i) { setTool(static_cast<Tool>(i)); }}));
     }
+    bar->addChild(ui::button({.out = &m_viewButton, .glyph = std::string("eye"), .glyphSize = Tokens::sizeSymbol * s,
+                              .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.commands.page-view"),
+                              .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = Tokens::sizeControlM * s,
+                              .height = Tokens::sizeControlM * s,
+                              .onClick = [this] { m_window.commands().run("view.page-view"); }}));
+    m_viewButton->setHoveredVisual(m_window.popoverOpen()); // Pages and Paper is the Viewer's one popover
     if (desk::PrintDialog::supported()) {
       bar->addChild(ui::button({.out = &m_printButton, .glyph = std::string("printer"), .glyphSize = Tokens::sizeSymbol * s,
                                 .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.commands.print"),
@@ -2307,10 +2500,17 @@ namespace viewer {
     hscroll->setScrollbarVisible(false);
     hscroll->setSize(area, m_model.contentHeight());
     auto columnNode = ui::column({.align = FlexAlign::Center, .gap = DocumentModel::kPageGap,
-                                  .width = std::max(area - 2.0F * pad, m_model.widestPage())});
+                                  .width = std::max(area - 2.0F * pad, m_model.widestRow())});
     Node* column = columnNode.get();
+    followPaper();
     const float zoom = m_model.zoom();
+    Node* spread = nullptr; // the row of a page that has a partner
     for (std::size_t i = 0; i < m_pages.size(); ++i) {
+      const auto [first, last] = m_model.rowAt(i);
+      if (i == first) {
+        spread = first == last ? nullptr
+                               : column->addChild(ui::row({.align = FlexAlign::Center, .gap = DocumentModel::kSpreadGap}));
+      }
       const RectF box = m_model.pageBox(i);
       const float w = box.x1 - box.x0;
       const float h = box.y1 - box.y0;
@@ -2323,7 +2523,8 @@ namespace viewer {
       });
       InputArea* sheetArea = sheet.get();
       sheet->setClipChildren(true);
-      auto paper = ui::box({.fill = colorSpecFromRole(ColorRole::Fill1), .width = w, .height = h});
+      auto paper = ui::box({.fill = m_paper == Paper::White ? colorSpecFromRole(ColorRole::Fill1) : paperSpec(m_paper),
+                            .width = w, .height = h});
       paper->setParticipatesInLayout(false);
       sheet->addChild(std::move(paper));
       auto image = ui::image({.fit = ImageFit::Contain, .width = w, .height = h});
@@ -2366,7 +2567,7 @@ namespace viewer {
         sheetArea->setCursorShape(onLink ? ::CursorShape::Pointer : ::CursorShape::Text);
         onPageMotion(d.localX / zoom, d.localY / zoom);
       });
-      column->addChild(std::move(sheet));
+      (spread != nullptr ? spread : column)->addChild(std::move(sheet));
     }
     hscroll->content()->addChild(std::move(columnNode));
     for (std::size_t i = 0; i < m_markLayers.size(); ++i) {
@@ -2759,9 +2960,11 @@ namespace viewer {
     scroll->content()->setGap(Style::spaceMd * s);
     scroll->content()->setAlign(FlexAlign::Center);
     const std::size_t current = currentPage();
+    const auto [first, last] = m_model.rowAt(current);
     m_shownPage = current;
     for (std::size_t i = 0; i < m_thumbs.size(); ++i) {
       const RectF box = m_model.pageBox(i);
+      const bool shown = i >= first && i <= last;
       const float w = kThumbWidth * s;
       const float h = w * (box.y1 - box.y0) / std::max(1.0F, box.x1 - box.x0);
       auto thumb = ui::inputArea({.width = w, .height = h, .onClick = [this, i](const InputArea::PointerData&) {
@@ -2771,8 +2974,8 @@ namespace viewer {
         }
       }});
       auto frame = ui::box({.fill = colorSpecFromRole(ColorRole::Fill1),
-                            .border = colorSpecFromRole(i == current ? ColorRole::Accent : ColorRole::Separator),
-                            .borderWidth = i == current ? 2.0F * s : 1.0F, .width = w, .height = h});
+                            .border = colorSpecFromRole(shown ? ColorRole::Accent : ColorRole::Separator),
+                            .borderWidth = shown ? 2.0F * s : 1.0F, .width = w, .height = h});
       frame->setParticipatesInLayout(false);
       m_thumbFrames[i] = frame.get();
       thumb->addChild(std::move(frame));

@@ -58,6 +58,8 @@ namespace preview {
     inline constexpr std::uint32_t Links = 16;
     // -> OutlineReply.
     inline constexpr std::uint32_t Outline = 17;
+    // a = kPaper*: pages and tiles asked for after it show on that paper. No reply.
+    inline constexpr std::uint32_t Paper = 19;
     inline constexpr std::uint32_t InfoReply = 0x81;
     inline constexpr std::uint32_t Page = 0x82;
     inline constexpr std::uint32_t TextReply = 0x83;
@@ -94,6 +96,9 @@ namespace preview {
   inline constexpr std::uint32_t kSelectGlyph = 0;
   inline constexpr std::uint32_t kSelectWord = 1;
   inline constexpr std::uint32_t kSelectLine = 2;
+  inline constexpr std::uint32_t kPaperWhite = 0;
+  inline constexpr std::uint32_t kPaperCream = 1;
+  inline constexpr std::uint32_t kPaperDark = 2;
   inline constexpr std::uint32_t kLinkPage = 0;
   inline constexpr std::uint32_t kLinkUri = 1;
   inline constexpr std::uint32_t kAnnotHighlight = 1;
