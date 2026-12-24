@@ -33,7 +33,7 @@ namespace term {
   [[nodiscard]] std::optional<RowLink> findLink(std::span<const LinkRow> rows, int row, int col, const std::string& cwd);
 
   // Every link in the rows, in text order. A bare name of a file, as `ls` prints, is left out: only a URL, a path with a
-  // folder in it, or a name with a position ("main.cpp:12") counts.
+  // folder in it, or a name with a position ("main.cpp:12") counts. `cwd` itself, which prompts print, is left out too.
   [[nodiscard]] std::vector<RowLink> findLinks(std::span<const LinkRow> rows, const std::string& cwd);
 
   // The letters that open `count` links by keyboard: "A", "S", "D"... from the middle row of a keyboard outwards; two

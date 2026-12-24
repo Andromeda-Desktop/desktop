@@ -361,6 +361,9 @@ namespace term {
     constexpr int kLines = static_cast<int>(kMaxWords) - 1;
     const int count = static_cast<int>(rows.size());
     const auto wraps = [&](int row) { return row >= 0 && row < count && rows[static_cast<std::size_t>(row)].wraps; };
+    // Every prompt of a shell prints the folder it is in: a letter there would only crowd the others.
+    const std::optional<std::string> own = pathUri(cwd, cwd);
+    const auto here = [&](std::string_view uri) { return own && (uri == *own || uri == *own + "/"); };
     std::vector<RowLink> links;
     const auto covered = [&](int row, int col) {
       for (const RowLink& link : links) {
@@ -412,7 +415,7 @@ namespace term {
         const bool named = url || link->spans.size() > 1 || word.contains(U'/') || word.contains(U':') || word.contains(U'#');
         const bool letters = std::ranges::any_of(word, [](char32_t c) { return c > 0x7F || std::isalnum(static_cast<int>(c)) != 0; });
         const int next = last.row == row ? last.end : end;
-        if (named && letters) {
+        if (named && letters && !here(link->uri)) {
           links.push_back(std::move(*link));
         }
         col = std::max(col + 1, next);

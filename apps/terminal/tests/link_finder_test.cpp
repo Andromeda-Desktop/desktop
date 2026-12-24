@@ -193,6 +193,9 @@ int main() {
     const auto wrapped = all({U"go https://exa", U"mple.org/x and", U"http://d.example"}, {0});
     CHECK(wrapped.size() == 2 && wrapped[0].uri == "https://example.org/x" && wrapped[1].uri == "http://d.example");
     CHECK(all({U"", U"   ", U"$ ls"}).empty());
+    const std::u32string prompt = wide(cwd); // the folder a prompt prints is no link, one inside it is
+    const auto prompts = all({prompt + U" $ ls", prompt + U"/ $ ls", prompt + U"/src $ ls"});
+    CHECK(prompts.size() == 1 && prompts[0].uri == "file://" + cwd + "/src");
 
     const std::vector<std::u32string> screen(60, std::u32string(U"word and more words https://a.example/1 with src/main.cpp:12 on every single line of a big screen, "
                                                                 U"and again a few more words to fill it up to the end"));
