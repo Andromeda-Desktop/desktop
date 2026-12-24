@@ -72,7 +72,7 @@ with_noctalia '
   # Someone else sees the screen (this client holds a capture session, as a screen share does): the file is not named.
   "$ROOT/compositor/build-debug/tests/capture-client" > "$OUT/capture.log" 2>&1 &
   capture=$!
-  expect "Asks you||close" "while the screen is shared"
+  expect "Asks you|Asks you in Files|close" "while the screen is shared"
   kill "$capture"
   expect "$asks" "after the share ended"
   # The round button: 34 from the end of the first place.
