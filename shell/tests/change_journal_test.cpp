@@ -6,12 +6,11 @@
 #include "shell/settings/settings_content_changes.h"
 
 #include <algorithm>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <print>
 #include <string>
-#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -28,14 +27,14 @@ namespace {
     }
   }
 
-  void waitForWrites(const std::filesystem::path& root) {
-    for (const char* name :
-         {"state/andromeda/shell/state.toml", "state/andromeda/shell/settings.toml",
-          "config/andromeda/shell/theme-overrides.toml"}) {
-      while (andromeda::pendingFileText(root / name)) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-      }
-    }
+  // The config service writes on a background thread, in order: an operation posted now runs after all of them.
+  void waitForWrites() {
+    std::promise<void> written;
+    andromeda::runFileOpAsync([&written] {
+      written.set_value();
+      return true;
+    });
+    written.get_future().wait();
   }
 
   std::string number(std::int64_t value) { return storedValue(toml::value<std::int64_t>(value)); }
@@ -246,13 +245,13 @@ int main() {
   ::setenv("XDG_CONFIG_HOME", (root / "config").c_str(), 1);
   ::setenv("XDG_STATE_HOME", (root / "state").c_str(), 1);
   testConfig();
-  waitForWrites(root);
+  waitForWrites();
   {
     const ConfigService again;
     expect(!again.changeJournal().records().empty(), "changes last over a restart");
   }
   testBarAndTheme();
-  waitForWrites(root);
+  waitForWrites();
   std::filesystem::remove_all(root);
 
   if (g_failures == 0) {
