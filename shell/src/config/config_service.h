@@ -1,5 +1,6 @@
 #pragma once
 
+#include "config/change_journal.h"
 #include "config/config_migrations.h"
 #include "config/config_types.h"
 #include "config/schema/diagnostics.h"
@@ -172,6 +173,8 @@ public:
   [[nodiscard]] bool hasEffectiveOverride(const std::vector<std::string>& path) const;
   // The config as it reads without the Settings override at `path`: what undoing it returns to.
   [[nodiscard]] std::optional<Config> configWithoutOverride(const std::vector<std::string>& path) const;
+  // The config as the files alone make it.
+  [[nodiscard]] std::optional<Config> configWithoutOverrides() const;
   // Lane content as the settings GUI presents it: the widget list plus the capsule groups it
   // references, so moving a widget into a lane's group still reports the lane as overridden.
   [[nodiscard]] bool hasEffectiveBarLaneOverride(const std::vector<std::string>& lanePath) const;
@@ -250,6 +253,19 @@ public:
       const std::function<void(const std::string& key, const std::string& value)>& set, std::string_view shellAccent
   );
   bool clearOverrides(const std::vector<std::vector<std::string>>& paths, bool* changed);
+
+  // Values for the compositor's settings file: key, and text that is empty for its default.
+  using CompositorWrites = std::vector<std::pair<std::string, std::string>>;
+  // First part of the path of a compositor setting in the change journal; the key is the second.
+  static constexpr std::string_view kCompositorRoot = "andromeda";
+  // The user's recent changes of settings: each write of the overrides file and of theme-overrides.toml. Who writes
+  // to the compositor adds those changes with noteChanges.
+  [[nodiscard]] const noctalia::config::ChangeJournal& changeJournal() const noexcept { return m_journal; }
+  void noteChanges(std::vector<noctalia::config::SettingChange> changes);
+  // Takes the change at `index` back, or brings the last one taken back again, and returns what the caller writes to
+  // the compositor. nullopt (see lastMutationError): the values no longer fit, nothing changed.
+  [[nodiscard]] std::optional<CompositorWrites> undoChange(std::size_t index);
+  [[nodiscard]] std::optional<CompositorWrites> redoChange();
   bool renameOverrideTable(const std::vector<std::string>& oldPath, const std::vector<std::string>& newPath);
 
   // uiScale (accessibility.ui_scale) grows the resolved bar thickness and content scale, and every dock size.
@@ -283,6 +299,7 @@ private:
   struct ThemeOverridesEdit {
     std::filesystem::path path;
     std::string text;
+    std::vector<noctalia::config::SettingChange> changes;
     bool changed = false;
   };
   // theme-overrides.toml after a mutation of kThemeOverridesRoot paths, read fresh. nullopt (m_lastMutationError
@@ -294,6 +311,11 @@ private:
   // Queues editThemeOverrides' changed text; does not reload. A failed write reports and reloads from disk.
   void writeThemeOverrides(ThemeOverridesEdit edit);
   void loadThemeOverridesTable();
+  // What m_overridesTable changes in the persisted table.
+  [[nodiscard]] std::vector<noctalia::config::SettingChange> overrideChanges() const;
+  void saveChangeJournal();
+  [[nodiscard]] std::optional<CompositorWrites>
+  applyJournal(const std::vector<noctalia::config::SettingChange>& writes, noctalia::config::ChangeJournal previous);
   // Validates `next`, persists it, and reloads. `changed` reports whether anything moved.
   bool commitOverrideTable(toml::table next, bool* changed, const OverrideDiagnostics& known = {});
   void setupWatch();
@@ -344,6 +366,21 @@ private:
   // App-owned UI/runtime state. This is not a config layer and is never
   // deep-merged into Config.
   StateStore m_stateStore;
+  noctalia::config::ChangeJournal m_journal;
+  // Writes that are not the user's: a migration, an undo.
+  bool m_journalPaused = false;
+  class JournalPause {
+  public:
+    explicit JournalPause(ConfigService& config)
+        : m_config(config), m_before(std::exchange(config.m_journalPaused, true)) {}
+    ~JournalPause() { m_config.m_journalPaused = m_before; }
+    JournalPause(const JournalPause&) = delete;
+    JournalPause& operator=(const JournalPause&) = delete;
+
+  private:
+    ConfigService& m_config;
+    bool m_before;
+  };
   // Marker file (state dir): its existence means onboarding has been completed
   // or dismissed. Single canonical signal for the setup wizard.
   std::string m_setupMarkerPath;

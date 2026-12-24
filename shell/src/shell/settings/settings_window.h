@@ -345,6 +345,13 @@ private:
   void addDevicesContent(float scale);
   void addWallpaperContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addProblemsContent(float scale);
+  void addChangesContent(float scale);
+  // Take changes of the journal back; false when one no longer fits, with the reason shown.
+  bool undoChange(std::size_t index);
+  void undoLastChange();
+  void redoChange();
+  // Finishes an undo or a redo: sends the compositor its part; false, with the reason shown, for a refused one.
+  bool finishJournalStep(const std::optional<std::vector<std::pair<std::string, std::string>>>& compositorWrites);
   void addSoftwareUpdateContent(float scale);
   void addWifiContent(float scale);
   [[nodiscard]] network_sign_in::EnterpriseSignIn& signInFor(INetworkService* network);
@@ -537,6 +544,8 @@ private:
   ScrollViewState m_sidebarScrollState;
   ScrollViewState m_contentScrollState;
   std::vector<settings::SettingEntry> m_settingsRegistry;
+  // The rows without any change, while Your Changes shows them.
+  std::vector<settings::SettingEntry> m_defaultsRegistry;
   bool m_rebuildRequested = false;
   // The grouped card fill the content was built with: frameColors() holds a fixed colour of the resolved scheme.
   ColorSpec m_builtCardFill;
