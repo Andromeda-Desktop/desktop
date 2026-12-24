@@ -7,6 +7,11 @@ from pathlib import Path
 
 PARENT="e0f5749998521e295263a8f9171bcd8f4a5e1f18"
 PARENT_TREE="1a5676f62ed5342183a3c643e5bd6f6b59f79bf3"
+V1_HEAD="37dc58daa5f0df7f55e959ce2f5f3c8fe89c2960"
+V1_TREE="cc11425337b7122544bf95d3d6673fda1a531c3e"
+V1_META_BLOB="daff7adc9c922a0adea0bfd0af8478b138927b06"
+V1_BUILD_BLOB="d40d3dfc0e43be722726f1aadc1defefa4b25b63"
+V1_BUILD_SHA="ce5ba194215cde7717c805a39d6ff5cb552697c80cca7590ff24389f1115485d"
 REL="tools/perf-launcher-scoring/"
 NAME="stage_c_metadata.py"
 FILES=(NAME,"stage_c_build.py")
@@ -42,11 +47,18 @@ def scope(br,m):
     must(Path(__file__).resolve(strict=True)==root/(REL+NAME),"helper path mismatch")
     must(m.one_line(m.git(root,"rev-list","--parents","-n","1",PARENT)).split()==[PARENT,br.V1_HEAD] and
          m.one_line(m.git(root,"rev-parse",PARENT+"^{tree}"))==PARENT_TREE,"Stage B reviewed helper ancestry changed")
-    must(m.one_line(m.git(root,"rev-list","--parents","-n","1",head)).split()==[head,PARENT],
-         "not exact direct Stage B helper child")
-    d=m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",PARENT,head).split(b"\0")
+    must(m.one_line(m.git(root,"rev-list","--parents","-n","1",V1_HEAD)).split()==[V1_HEAD,PARENT] and
+         m.one_line(m.git(root,"rev-parse",V1_HEAD+"^{tree}"))==V1_TREE,"original Stage C helper ancestry changed")
+    d=m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",PARENT,V1_HEAD).split(b"\0")
     must(d[-1:]==[b""] and len(d)==5 and {(d[i],d[i+1].decode()) for i in (0,2)}==
-         {(b"A",REL+name) for name in FILES},"Stage C helper child not exact two additions")
+         {(b"A",REL+name) for name in FILES},"original Stage C helper child not exact two additions")
+    must(m.one_line(m.git(root,"rev-parse",V1_HEAD+":"+REL+FILES[0]))==V1_META_BLOB and
+         m.one_line(m.git(root,"rev-parse",V1_HEAD+":"+REL+FILES[1]))==V1_BUILD_BLOB,
+         "original Stage C helper blobs changed")
+    must(m.one_line(m.git(root,"rev-list","--parents","-n","1",head)).split()==[head,V1_HEAD],
+         "not exact direct original Stage C helper child")
+    must(m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",V1_HEAD,head)==
+         b"M\0"+(REL+NAME).encode()+b"\0","correction not exact sole metadata modification")
     must(not m.git(root,"status","--porcelain","--untracked-files=no"),"dirty helper checkout")
     for name,expected in ((br.FILES[0],B_GRAPH_SHA),(br.FILES[1],B_BUILD_SHA)):
         p=root/(REL+name)
@@ -58,6 +70,8 @@ def scope(br,m):
              m.one_line(m.git(root,"hash-object","--no-filters",own))==m.one_line(m.git(root,"rev-parse","HEAD:"+REL+name)),
              "Stage C helper working bytes changed")
         hashes[name]=br.digest(own)
+    must(hashes[FILES[1]]==V1_BUILD_SHA and m.one_line(m.git(root,"rev-parse","HEAD:"+REL+FILES[1]))==V1_BUILD_BLOB,
+         "Stage C build helper changed")
     return head,hashes
 
 def prior_controls(br,md,g,m,root,src,b,meta,env):
@@ -233,7 +247,26 @@ def describe_d(br,md,g,m,b,meta,cm,a_lines,b_lines,c_lines,vcs):
     result={}
     for group in ("D1","D2","D3"):
         full,dry,raw=graph_data(br,md,g,m,b,meta,group)
-        must(set(dry)&(a_lines|b_lines)<={vcs},"D would rebuild reviewed A/B command")
+        # D preview is not a prerequisite of the exact C-only closure.
+        # Preserve the no-rebuild rule as explicit HOLD for D, with evidence;
+        # neither this diagnostic nor the C build can approve or execute D.
+        overlap=[line for line in dry if line in (a_lines|b_lines) and line!=vcs]
+        overlap_detail=[];overlap_groups=collections.Counter()
+        for line in overlap:
+            a=br.argv(line);kind="UNREVIEWED_A_B_REPEAT";output=None
+            if a in cm:
+                kind="compile_db";output=md.output_of_compile(b,a).relative_to(b).as_posix()
+                label=output.split("/",1)[0]
+            elif len(a)>=7 and a[0:2]==("rm","-f") and a[3:5]==("&&","gcc-ar"):
+                kind="archive";output=a[2];label=output
+            elif len(a)==4 and Path(a[0]).name=="wayland-scanner":
+                kind="scanner";output=a[3];label=output
+            else:label=Path(a[0]).name if a else "empty"
+            overlap_groups[kind+":"+label]+=1
+            overlap_detail.append({"kind":kind,"output":output,"in_A":line in a_lines,"in_B":line in b_lines,
+                        "tokens":len(a),"line_sha256":br.sha(line.encode()),
+                        "argv_first":list(a[:8]),"argv_last":list(a[-4:])})
+        d_status="HOLD_D_PRIOR_COMMAND_OVERLAP" if overlap else "D_PREVIEW_ONLY_UNAPPROVED"
         target=GRAPHS[group][0]
         must(not (b/target).exists() and not (b/target).is_symlink(),"future native test already exists")
         residual=[x for x in dry if x not in c_lines]
@@ -242,7 +275,10 @@ def describe_d(br,md,g,m,b,meta,cm,a_lines,b_lines,c_lines,vcs):
             a=br.argv(line);detail.append({"kind":"compile_db" if a in cm else "UNREVIEWED",
                      "tokens":len(a),"line_sha256":br.sha(line.encode()),
                      "argv_first":list(a[:8]),"argv_last":list(a[-4:])})
-        result[group]={"target":target,"full_count":len(full),"full_sha256":GRAPHS[group][2],
+        result[group]={"status":d_status,"target":target,"full_count":len(full),"full_sha256":GRAPHS[group][2],
+                       "unexpected_prior_overlap_count":len(overlap),"prior_overlap_groups":dict(overlap_groups),
+                       "prior_overlap_summary_sha256":br.sha(br.canonical(overlap_detail)),
+                       "prior_overlap_summary":overlap_detail[:20],
                        "post_B_dry_count":len(dry),"post_B_dry_sha256":br.sha(raw),
                        "outside_current_C_full_count":len(residual),"residual_summary":detail[:20],"approval":False}
     return result
