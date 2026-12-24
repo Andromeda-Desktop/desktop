@@ -342,6 +342,14 @@ test = "tests/e2e/live_places.sh"
 build = "shell"
 
 [[feature]]
+name = "bar tools (Shelf, clipboard, capture)"
+keywords = ["bar", "tools", "shelf", "clipboard", "screenshot", "drop files"]
+module = "shell"
+entry = ["shell/src/shell/bar/widgets/shelf_widget.cpp", "shell/src/shell/bar/bar_drop_target.h", "shell/src/shell/bar/widgets/clipboard_widget.cpp", "shell/src/shell/bar/widgets/screenshot_widget.cpp"]
+test = "tests/e2e/bar_tools.sh"
+build = "shell"
+
+[[feature]]
 name = "launcher (app launcher)"
 keywords = ["launcher", "app launcher", "search", "apps menu", "start menu", "run"]
 module = "shell"

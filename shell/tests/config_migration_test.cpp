@@ -103,6 +103,55 @@ namespace {
     expect(first("other") == "weather", "another bar's weather was rewritten");
   }
 
+  void checkToolsGroupMigration() {
+    toml::table saved = toml::parse(R"(
+      config_version = 29
+      [bar.macos]
+      start = ["brand", "macos_app"]
+      center = []
+      end = ["tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"]
+      [[bar.macos.capsule_group]]
+      id = "status"
+      members = ["status_network", "status_volume", "status_battery"]
+      widget_spacing = 16
+      [bar.edited]
+      start = ["brand", "macos_app"]
+      end = ["group:status", "tray"]
+      [[bar.edited.capsule_group]]
+      id = "status"
+      members = ["status_network", "status_volume", "status_battery"]
+      [bar.edited_start]
+      start = ["brand", "macos_app", "media"]
+      center = []
+      end = ["tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"]
+      [[bar.edited_start.capsule_group]]
+      id = "status"
+      members = ["status_network", "status_volume", "status_battery"]
+      [bar.edited_group]
+      start = ["brand", "macos_app"]
+      center = []
+      end = ["tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"]
+      [[bar.edited_group.capsule_group]]
+      id = "status"
+      members = ["status_battery"]
+    )");
+    noctalia::config::schema::Diagnostics diag;
+    (void)noctalia::config::applyPendingConfigMigrations(saved, kNoBase, 29, diag);
+    const auto& end = *saved["bar"]["macos"]["end"].as_array();
+    expect(end.size() == 7 && end[1].value<std::string>() == "group:tools", "a saved macOS bar got no tools group");
+    const auto& groups = *saved["bar"]["macos"]["capsule_group"].as_array();
+    expect(
+        groups.size() == 2 && (*groups[1].as_table())["id"].value<std::string>() == "tools"
+            && (*groups[1].as_table())["members"].as_array()->size() == 3
+            && (*groups[1].as_table())["widget_spacing"].value<std::int64_t>() == 16,
+        "the tools group was not saved with its members"
+    );
+    expect(saved["bar"]["edited"]["end"].as_array()->size() == 2, "a lane the user changed was rewritten");
+    for (const std::string_view bar : {"edited_start", "edited_group"}) {
+      expect(saved["bar"][bar]["end"].as_array()->size() == 6, "a bar the user rearranged got the tools group");
+    }
+  }
+
   void checkDesktopLayoutBarsMigration() {
     toml::table saved = toml::parse(R"(
       config_version = 23
@@ -553,8 +602,8 @@ namespace {
       "control_center_button"
   };
   const std::vector<std::string> kDefaultIslandEnd = {
-      "tray",          "island_break", "island_network", "island_bluetooth", "island_volume",
-      "island_battery", "notifications", "control_center_button"
+      "tray",          "shelf",         "clipboard",      "screenshot",    "island_break",         "island_network",
+      "island_bluetooth", "island_volume", "island_battery", "notifications", "control_center_button"
   };
 
   BarConfig resolveBar(const BarConfig& base) {
@@ -565,7 +614,7 @@ namespace {
   void checkDefaultIslandEndLane() {
     const BarConfig resolved = resolveBar(BarConfig{});
     expect(resolved.islands, "the default bar is not an islands bar");
-    expect(resolved.endWidgets == kDefaultIslandEnd, "the default end lane is not the tray island plus volume lane");
+    expect(resolved.endWidgets == kDefaultIslandEnd, "the default end lane is not the tools island and the status island");
     const std::vector<std::string> start = {"launcher_button", "island_workspaces", "island_break", "island_app"};
     expect(resolved.startWidgets == start, "the default start lane changed");
   }
@@ -586,7 +635,8 @@ namespace {
     customStart.startWidgets = {"clock"};
     customStart.endWidgets = kPreviousDefaultEnd;
     const BarConfig resolved = resolveBar(customStart);
-    expect(resolved.endWidgets == kDefaultIslandEnd, "the upgrade skipped a bar with a custom start lane");
+    // It got the volume symbol long before the tools came, and gets nothing more: a rearranged bar stays as it is.
+    expect(resolved.endWidgets == divided.endWidgets, "a bar with a custom start lane got the tools");
     expect(resolved.startWidgets == std::vector<std::string>{"clock"}, "the upgrade rewrote a custom start lane");
   }
 
@@ -791,6 +841,7 @@ int main() {
   checkPinnedSettingsKeepsItsPin();
   checkDesktopLayoutBarsMigration();
   checkLivePlacesMigration();
+  checkToolsGroupMigration();
   checkVersionGating();
   checkReminderFingerprint();
   checkRegistryOrdering();

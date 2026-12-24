@@ -103,12 +103,12 @@ namespace desktop_layout {
     const BarRow* rowFor(std::string_view preset) {
       static const BarRow windows{
           {"live_places"}, {"start", "search_pill", "task_view", "windows_taskbar"},
-          {"tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications",
+          {"tray", "group:tools", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications",
            "show_desktop"},
           48, std::nullopt, 12, 0, 4, 40.0 / 48.0, Tokens::radiusR12
       };
       static const BarRow macos{
-          {"brand", "macos_app"}, {}, {"tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"},
+          {"brand", "macos_app"}, {}, {"tray", "group:tools", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"},
           32, std::nullopt, 12, 16, 16, 24.0 / 32.0, Tokens::radiusR12, true
       };
       return preset == "windows" ? &windows : preset == "macos" ? &macos : nullptr;
@@ -210,6 +210,15 @@ namespace desktop_layout {
       // Each icon opens its own page, so each lights alone.
       group.hoverAsOne = false;
       group.widgetSpacing = static_cast<std::int32_t>(Tokens::spaceP16);
+      return group;
+    }
+
+    // What the user reaches for, apart from the state of the system: the Shelf, the clipboard history and capture.
+    BarCapsuleGroupStyle toolsGroup() {
+      BarCapsuleGroupStyle group = statusGroup();
+      group.id = "tools";
+      group.members = {"shelf", "clipboard", "screenshot"};
+      group.padding = 0.0F; // one row with the tray before it, and half again as far from the status group
       return group;
     }
 
@@ -441,7 +450,7 @@ namespace desktop_layout {
         out.emplace_back(Path{"bar", first, "start"}, list(row->start));
         out.emplace_back(Path{"bar", first, "center"}, list(row->center));
         out.emplace_back(Path{"bar", first, "end"}, list(row->end));
-        out.emplace_back(Path{"bar", first, "capsule_group"}, std::vector<BarCapsuleGroupStyle>{statusGroup()});
+        out.emplace_back(Path{"bar", first, "capsule_group"}, std::vector<BarCapsuleGroupStyle>{toolsGroup(), statusGroup()});
         out.emplace_back(Path{"bar", first, "capsule_thickness"}, row->capsuleThickness);
         out.emplace_back(Path{"bar", first, "capsule_radius"}, row->capsuleRadius);
         if (row->solidOpacity) {

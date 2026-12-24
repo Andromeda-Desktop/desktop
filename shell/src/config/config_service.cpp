@@ -1,4 +1,5 @@
 #include "config/config_service.h"
+#include "config/island_lanes.h"
 
 #include "compositors/compositor_detect.h"
 #include "config/atomic_file.h"
@@ -1137,30 +1138,10 @@ BarConfig ConfigService::resolveForOutput(const BarConfig& base, const WaylandOu
   }
 
   if (resolved.islands) {
-    const BarConfig defaults;
-    const std::vector<std::string> previousDefaultEnd = {"tray", "island_network", "island_bluetooth", "island_battery",
-                                                         "notifications", "island_divider", "control_center_button"};
-    const std::vector<std::string> defaultEnd = {"tray", "island_break", "island_network", "island_bluetooth",
-                                                 "island_volume", "island_battery", "notifications",
-                                                 "control_center_button"};
-    // The default until 2026-12-23: a hairline before the control center, whose place the even gaps took.
-    const std::vector<std::string> dividedDefaultEnd = {"tray", "island_break", "island_network", "island_bluetooth",
-                                                        "island_volume", "island_battery", "notifications",
-                                                        "island_divider", "control_center_button"};
-    if (resolved.endWidgets == previousDefaultEnd || resolved.endWidgets == dividedDefaultEnd) {
-      resolved.endWidgets = defaultEnd;
-    }
-    if (resolved.startWidgets == defaults.startWidgets
-        && resolved.centerWidgets == defaults.centerWidgets
-        && resolved.endWidgets == defaults.endWidgets) {
-      // The clock island in the centre holds date and time. The launcher and the workspaces have one island and the app
-      // the next, so a long app name neither moves nor stretches them (user, 2026-12-23).
-      resolved.startWidgets = {"launcher_button", "island_workspaces", "island_break", "island_app"};
-      // The tray has its own island and shows only while the drawer has items; volume sits with the status symbols.
-      resolved.endWidgets = defaultEnd;
-      if (resolved.widgetSpacing == defaults.widgetSpacing) {
-        resolved.widgetSpacing = static_cast<std::int32_t>(Tokens::componentIslandSymbolGap);
-      }
+    const bool shipped = island_lanes::shipped(resolved);
+    island_lanes::apply(resolved);
+    if (shipped && resolved.widgetSpacing == BarConfig{}.widgetSpacing) {
+      resolved.widgetSpacing = static_cast<std::int32_t>(Tokens::componentIslandSymbolGap);
     }
   }
   // ui_scale grows the bar: its thickness and its content scale.

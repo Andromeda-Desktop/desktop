@@ -77,6 +77,7 @@ namespace noctalia::bar {
     constexpr std::array<GestureBinding, 2> kWorkspaces{
         {{Gesture::ScrollUp, "workspace-switch prev"}, {Gesture::ScrollDown, "workspace-switch next"}}
     };
+    constexpr std::array<GestureBinding, 1> kShelf{{{Gesture::Left, "panel-toggle shelf"}}};
     constexpr std::array<GestureBinding, 1> kShowDesktop{{{Gesture::Left, "show-desktop"}}};
     constexpr std::array<GestureBinding, 1> kSettings{{{Gesture::Left, "settings-open"}}};
     constexpr std::array<GestureBinding, 1> kSysmon{{{Gesture::Left, "panel-toggle control-center detail-system"}}};
@@ -98,7 +99,7 @@ namespace noctalia::bar {
     };
     constexpr std::array<GestureBinding, 1> kWeather{{{Gesture::Left, "panel-toggle control-center weather"}}};
 
-    constexpr std::array<TypeDefaults, 24> kTypeDefaults{{
+    constexpr std::array<TypeDefaults, 25> kTypeDefaults{{
         {"battery", kBattery},
         {"bluetooth", kBluetooth},
         {"brightness", kBrightness},
@@ -116,6 +117,7 @@ namespace noctalia::bar {
         {"screenshot", kScreenshot},
         {"session", kSession},
         {"settings", kSettings},
+        {"shelf", kShelf},
         {"show_desktop", kShowDesktop},
         {"sysmon", kSysmon},
         {"taskbar", kTaskbar},

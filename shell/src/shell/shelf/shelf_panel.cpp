@@ -589,6 +589,9 @@ namespace shelf {
   void ShelfPanel::changed() {
     m_dock.shelfChanged();
     m_edge.sync();
+    if (m_onChanged) {
+      m_onChanged();
+    }
     if (m_open && m_store.enabled()) {
       syncHeld(true);
       PanelManager::instance().requestLayout();

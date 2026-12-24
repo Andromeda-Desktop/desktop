@@ -1499,7 +1499,11 @@ void Application::initBarDockAndLayout() {
       .scriptApi = &m_scriptApi,
       .bus = m_bus.get(),
       .appMenuRegistrar = m_appMenuRegistrar.get(),
+      .shelf = m_shelf != nullptr ? &m_shelf->store() : nullptr,
   });
+  if (m_shelf != nullptr) {
+    m_shelf->setChangedCallback([this] { m_bar.refresh(); });
+  }
   if (m_appMenuRegistrar != nullptr) {
     m_appMenuRegistrar->setChangedCallback([this] { m_bar.refresh(); });
   }

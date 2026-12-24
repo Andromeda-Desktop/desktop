@@ -32,6 +32,7 @@ namespace noctalia::config {
     constexpr int kPluginSourcesMigrationVersion = 27;
     constexpr int kLockedScreenOffMigrationVersion = 28;
     constexpr int kLivePlacesMigrationVersion = 29;
+    constexpr int kToolsGroupMigrationVersion = 30;
 
     // lockscreen.style (ryoku | classic) became lockscreen.theme (ryoku | andromeda). keepRyokuWhenUnset writes ryoku
     // when neither key is set, for installs from before the theme key.
@@ -254,6 +255,10 @@ namespace noctalia::config {
         {"tray", "island_divider", "group:status", "island_divider", "windows_clock", "notifications", "show_desktop"},
     }};
 
+    const Lane kStatusMembers{"status_network", "status_volume", "status_battery"};
+    const Lane kMacosStart{"brand", "macos_app"};
+    const Lane kMacosEnd{"tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"};
+
     Lane savedLane(const toml::table& bar, std::string_view key) {
       Lane lane;
       if (const auto* list = bar[key].as_array(); list != nullptr) {
@@ -277,6 +282,46 @@ namespace noctalia::config {
             && std::ranges::contains(kWindowsEnds, savedLane(*bar, "end"))) {
           bar->insert_or_assign("start", toml::array{"live_places"});
         }
+      }
+    }
+
+    // The Windows and macOS layouts gained a tools group (Shelf, clipboard, capture) after the tray.
+    void migrateToolsGroup(toml::table& root, const toml::table&, schema::Diagnostics&) {
+      auto* bars = root["bar"].as_table();
+      if (bars == nullptr) {
+        return;
+      }
+      for (auto&& [name, node] : *bars) {
+        auto* bar = node.as_table();
+        auto* end = bar != nullptr ? (*bar)["end"].as_array() : nullptr;
+        auto* groups = bar != nullptr ? (*bar)["capsule_group"].as_array() : nullptr;
+        if (end == nullptr || groups == nullptr) {
+          continue;
+        }
+        const Lane start = savedLane(*bar, "start");
+        const Lane center = savedLane(*bar, "center");
+        const Lane saved = savedLane(*bar, "end");
+        const bool windows = start == Lane{"live_places"} && std::ranges::contains(kWindowsCenters, center)
+            && std::ranges::contains(kWindowsEnds, saved);
+        const bool macos = start == kMacosStart && center.empty() && saved == kMacosEnd;
+        if (!windows && !macos) {
+          continue;
+        }
+        const auto isStatus = [](const toml::node& group) {
+          const auto* table = group.as_table();
+          return table != nullptr && (*table)["id"].value<std::string_view>() == "status";
+        };
+        const auto status = std::ranges::find_if(*groups, isStatus);
+        if (status == groups->end() || savedLane(*status->as_table(), "members") != kStatusMembers) {
+          continue;
+        }
+        // The status group's own look, so the two read as one row.
+        toml::table tools = *status->as_table();
+        tools.insert_or_assign("id", "tools");
+        tools.insert_or_assign("members", toml::array{"shelf", "clipboard", "screenshot"});
+        tools.insert_or_assign("padding", 0);
+        groups->push_back(std::move(tools));
+        end->insert(end->begin() + 1, "group:tools");
       }
     }
 
@@ -881,6 +926,11 @@ namespace noctalia::config {
             .toVersion = kLivePlacesMigrationVersion,
             .summary = "bar: the Windows layout shows live places where its weather was",
             .apply = migrateLivePlaces,
+        },
+        {
+            .toVersion = kToolsGroupMigrationVersion,
+            .summary = "bar: the Windows and macOS layouts gain the Shelf, clipboard and capture symbols",
+            .apply = migrateToolsGroup,
         },
     };
     return migrations;

@@ -34,6 +34,9 @@ class SystemMonitorService;
 class UPowerService;
 class WeatherService;
 struct wl_output;
+namespace shelf {
+  class Store;
+}
 class GammaService;
 namespace noctalia::theme {
   class ThemeService;
@@ -59,6 +62,9 @@ public:
       const std::string& name, wl_output* output, float contentScale = 1.0F, const std::string& barPosition = "top",
       const std::string& barName = "default", float widgetSpacing = 6.0F, bool enableScroll = true
   ) const;
+
+  // The Files Shelf's held files, or null.
+  [[nodiscard]] shelf::Store* shelf() const noexcept { return m_shelf; }
 
 private:
   CompositorPlatform& m_platform;
@@ -91,4 +97,5 @@ private:
   scripting::ScriptApiContext* m_scriptApi = nullptr;
   SessionBus* m_bus = nullptr;
   AppMenuRegistrar* m_appMenuRegistrar = nullptr;
+  shelf::Store* m_shelf = nullptr;
 };
