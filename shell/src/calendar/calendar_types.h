@@ -19,6 +19,11 @@ struct CalendarEvent {
   std::chrono::system_clock::time_point start;
   std::chrono::system_clock::time_point end;
   bool allDay = false;
+  // One occurrence of a repeating event: when the series puts it, also after this occurrence alone was moved.
+  // Together with `id` it names the occurrence for an edit.
+  std::optional<std::chrono::system_clock::time_point> occurrence;
+  // The .ics file that holds the event, when this computer can change it; empty otherwise.
+  std::string path;
   // The account owner declined the invitation. Kept in the snapshot for display; never reminded.
   bool declined = false;
   // Reminder lead times before `start`, in seconds; sorted ascending, deduplicated, 0 = at start.

@@ -456,6 +456,14 @@ test = "tests/e2e/launcher_files.sh"
 build = "shell"
 
 [[feature]]
+name = "calendar: events and accounts"
+keywords = ["calendar", "event", "agenda", "caldav", "ics", "ical", "vdir", "repeat"]
+module = "shell"
+entry = ["shell/src/calendar/calendar_service.cpp", "shell/src/calendar/ical_parser.cpp", "shell/src/calendar/event_edit.cpp", "shell/src/calendar/local_events.cpp", "shell/src/calendar/calendar_ipc.cpp"]
+test = "tests/e2e/calendar_events.sh"
+build = "shell"
+
+[[feature]]
 name = "notifications"
 keywords = ["notification", "notifications", "toast", "notify", "notification center"]
 module = "shell"
@@ -1416,6 +1424,15 @@ entry = ["apps/calculator/src", "apps/calculator/meson.build"]
 test = "apps/calculator/tests"
 build = "calculator"
 notes = "Entry is a directory. Own meson tree (apps/calculator/meson.build). The engine is libdesk-system/src/calculator; the shell serves it over org.andromeda.Shell1 (shell/src/calculator, shell/src/launcher/math_provider.cpp)."
+
+[[feature]]
+name = "apps: Time"
+keywords = ["time app", "world clocks", "time zone", "waking hours", "today", "agenda", "quick event", "meeting time", "week view", "month view", "event form"]
+module = "shell"
+entry = ["apps/time/src", "apps/time/meson.build", "shell/src/dbus/andromeda/calendar_bus_service.cpp"]
+test = "tests/e2e/time_window.sh"
+build = "shell"
+notes = "Entry is a directory. Own meson tree (apps/time/meson.build). A window over org.andromeda.Calendar1, which the shell serves; time_rules has the zones and waking hours, quick_event reads a typed line. Cities are in ~/.config/andromeda/time.toml."
 
 [[feature]]
 name = "apps: Text Editor"

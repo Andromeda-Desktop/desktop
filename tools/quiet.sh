@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: tools/quiet.sh build <module> [--force]   module: compositor shell portal files player viewer editor calculator system link
+# Usage: tools/quiet.sh build <module> [--force]   module: compositor shell portal files player viewer editor calculator time system link
 #        tools/quiet.sh test <module> [filter] [--force]
 #        tools/quiet.sh check   tests each module that differs from its green record
 # Runs the job with its full output in /tmp/andromeda-{build,test}/<module>.log and prints only a short summary.
@@ -139,13 +139,13 @@ meson_dir() {
   case $1 in
     shell) echo shell/build-f7 ;;
     compositor | portal) echo "$1/build-debug" ;;
-    files | player | viewer | editor | terminal | calculator) echo "apps/$1/build" ;;
+    files | player | viewer | editor | terminal | calculator | time) echo "apps/$1/build" ;;
     libdesk-app | indexer) echo "$1/build" ;;
     andromeda-preview) echo andromeda-preview/build-debug ;;
     *) return 1 ;;
   esac
 }
-modules="compositor shell portal files player viewer editor terminal calculator libdesk-app andromeda-preview indexer system link"
+modules="compositor shell portal files player viewer editor terminal calculator time libdesk-app andromeda-preview indexer system link"
 [ -z "${QUIET_FAKE:-}" ] || modules=fake
 
 # configure <module>: sets up the module's build dir in a tree that has none.
@@ -163,7 +163,7 @@ configure() {
     compositor | portal) (cd "$m" && just configure debug) ;;
     shell) tools/build.sh meson setup "$dir" shell --buildtype=debugoptimized -Dtests=enabled ;;
     files) tools/build.sh meson setup "$dir" apps/files --buildtype=debug ;;
-    player | viewer | editor | calculator) tools/build.sh meson setup "$dir" "apps/$m" --buildtype=debug -Dlibdesk-app:shared_app_lib=true ;;
+    player | viewer | editor | calculator | time) tools/build.sh meson setup "$dir" "apps/$m" --buildtype=debug -Dlibdesk-app:shared_app_lib=true ;;
     terminal) tools/build.sh meson setup "$dir" apps/terminal ;;
     libdesk-app | indexer) tools/build.sh meson setup "$dir" "$m" ;;
     andromeda-preview) tools/build.sh meson setup "$dir" "$m" --buildtype=debug ;;
@@ -313,6 +313,7 @@ module_dirs() {
     portal) echo portal protocol ;;
     files | player | viewer | editor) echo "apps/$1" andromeda-preview libdesk-app libdesk-system libdesk-ui protocol ;;
     calculator) echo apps/calculator libdesk-app libdesk-system libdesk-ui protocol ;;
+    time) echo apps/time libdesk-app libdesk-system libdesk-ui protocol ;;
     terminal) echo apps/terminal libdesk-app libdesk-system libdesk-ui protocol ;;
     libdesk-app) echo libdesk-app libdesk-system libdesk-ui protocol motion ;;
     andromeda-preview) echo andromeda-preview libdesk-app libdesk-system libdesk-ui protocol motion ;;

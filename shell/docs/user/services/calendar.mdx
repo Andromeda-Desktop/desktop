@@ -5,7 +5,7 @@ sidebar:
   order: 4
 ---
 
-The calendar service syncs events from your online accounts or local calendar directories (such as vdirsyncer) and shows them in the control center calendar. CalDAV providers (Nextcloud, iCloud, Fastmail, Radicale, mailbox.org, …) are talked to directly; Google Calendar is connected through a browser authorization flow; local vdir directories are watched with inotify. Events are read-only.
+The calendar service syncs events from your online accounts or local calendar directories (such as vdirsyncer) and shows them in the control center calendar. CalDAV providers (Nextcloud, iCloud, Fastmail, Radicale, mailbox.org, …) are talked to directly; Google Calendar is connected through a browser authorization flow; local vdir directories are watched with inotify. Events in local directories can be [added, changed, and removed](#events-on-this-computer); events from online accounts are read-only.
 
 `[calendar]` covers account sync, optional duplicate merging and [event reminders](#reminders). Calendar-tab-only presentation options, such as the events card and ISO week number column, live under [`[control_center.calendar]`](/noctalia/control-center/#calendar).
 
@@ -249,3 +249,32 @@ Andromeda automatically explores the directory tree (up to 5 levels deep) to dis
 - **Order**: integer sorting priority extracted from the `order` file.
 
 Discovered collection directories are monitored via `inotify`. When external synchronization tools (like `vdirsyncer`) add, modify, or remove `.ics` event files, Andromeda automatically reloads the calendar without requiring a manual refresh.
+
+## Events on this computer
+
+Events can be added to any calendar in a local directory, without an account. The first one creates the calendar **Personal** in `~/.local/share/calendars/personal` and lists it as the account `this_computer`. Each event is a standard `.ics` file, so khal, vdirsyncer, and other apps see it too, and what those apps wrote into an event stays when Andromeda changes it.
+
+| Command | Effect |
+| --- | --- |
+| `calendar-list` | The calendars that take events, with their folders. |
+| `calendar-events [from] [to]` | The events between two days; seven days from today without them. |
+| `calendar-add <json>` | Adds an event. |
+| `calendar-change <json>` | Changes the event that `id` and `occurrence` name. |
+| `calendar-remove <json>` | Removes it. |
+| `calendar-undo`, `calendar-redo` | Takes the last change back, or makes it again. |
+
+```sh
+andromeda-shell msg calendar-add '{"title": "Review", "start": "2027-01-07T16:00", "rule": "FREQ=WEEKLY"}'
+andromeda-shell msg calendar-events 2027-01-07 2027-02-01
+andromeda-shell msg calendar-change '{"id": "…", "occurrence": 1799921700, "scope": "later", "start": "2027-01-14T17:00"}'
+```
+
+- `start` and `end` are a time (`2027-01-07T16:00`) or, for an all-day event, a day (`2027-01-07`). The `end` of an all-day event is the day after its last day. Without `end` an event takes one hour or one day.
+- `time_zone` is an IANA name such as `Asia/Kathmandu`. A repeating event keeps its time on the clock of that zone when summer time starts or ends.
+- `rule` is an iCalendar `RRULE`; an empty one means that the event happens once.
+- `reminder_minutes` is a list such as `[10]`. An empty list means no reminder, and `null` means the default one.
+- `scope` is `this` for one event of a series, `later` for it and the ones after it, or `all`. Events of the series that were changed on their own keep their change.
+
+Undo refuses when another program changed the event's file since.
+
+The Time app uses the same calls over the session bus: `org.andromeda.Calendar1` at `/org/andromeda/Calendar1` of `org.andromeda.Shell1`, with the methods `Events`, `Calendars`, `Day`, `Dates`, `Read`, `Add`, `Change`, `Remove`, `Undo` and `Redo`, and the signal `Changed`.
