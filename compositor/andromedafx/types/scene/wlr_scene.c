@@ -3695,7 +3695,9 @@ void wlr_scene_buffer_set_buffer_with_options(
   scene_buffer_set_wait_timeline(scene_buffer, options->wait_timeline, options->wait_point);
 
   // Edge pixels repeat outside the fill box, so buffer damage reaches past what the source maps to.
-  if (update || !wlr_box_empty(&scene_buffer->fill_box)) {
+  if (update
+      || (!wlr_box_empty(&scene_buffer->fill_box)
+          && (options->damage == NULL || pixman_region32_not_empty(options->damage)))) {
     scene_node_update(&scene_buffer->node, NULL);
     // updating the node will already damage the whole node for us. Return
     // early to not damage again

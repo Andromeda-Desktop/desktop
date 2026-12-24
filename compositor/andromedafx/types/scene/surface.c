@@ -492,6 +492,7 @@ static void surface_reconfigure(struct wlr_scene_surface* scene_surface) {
   }
 
   if (width <= 0 || height <= 0) {
+    scene_surface->committed_width = 0;
     wlr_scene_buffer_set_buffer(scene_buffer, NULL);
     pixman_region32_fini(&opaque);
     return;
@@ -523,9 +524,17 @@ static void surface_reconfigure(struct wlr_scene_surface* scene_surface) {
   }
 
   wlr_scene_buffer_set_opaque_region(scene_buffer, &opaque);
-  wlr_scene_buffer_set_source_box(scene_buffer, &src_box);
-  wlr_scene_buffer_set_dest_size(scene_buffer, dest_width, dest_height);
-  wlr_scene_buffer_set_fill_box(scene_buffer, NULL);
+  if (!wlr_fbox_equal(&src_box, &scene_surface->committed_src)
+      || dest_width != scene_surface->committed_width
+      || dest_height != scene_surface->committed_height
+      || state->transform != scene_buffer->transform) {
+    scene_surface->committed_src = src_box;
+    scene_surface->committed_width = dest_width;
+    scene_surface->committed_height = dest_height;
+    wlr_scene_buffer_set_source_box(scene_buffer, &src_box);
+    wlr_scene_buffer_set_dest_size(scene_buffer, dest_width, dest_height);
+    wlr_scene_buffer_set_fill_box(scene_buffer, NULL);
+  }
   wlr_scene_buffer_set_transform(scene_buffer, state->transform);
   surface_update_opacity(scene_surface);
   wlr_scene_surface_update_color(scene_surface);

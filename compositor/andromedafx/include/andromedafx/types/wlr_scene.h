@@ -211,6 +211,9 @@ struct wlr_scene_surface {
   struct {
     struct wlr_box clip; // in scene units
     double scale;        // surface-local units per scene unit
+    // What the last commit asked for. A commit that asks for the same leaves the buffer as the compositor cropped it.
+    struct wlr_fbox committed_src;
+    int committed_width, committed_height;
 
     struct wlr_addon addon;
 
