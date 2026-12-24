@@ -65,3 +65,5 @@ ANDROMEDA_TEST(aRepeatingActionStepsBothWays) {
   travel.reset(true);
   CHECK_EQ(travel.push(-(ActionTravel::kFirstPx + 3 * ActionTravel::kStepPx)), -4);
 }
+
+int main() { return RUN_TESTS(); }
