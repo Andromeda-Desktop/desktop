@@ -267,6 +267,14 @@ void Label::setUseMarkup(bool markup) {
   dropMeasureCache();
 }
 
+void Label::setSpans(std::shared_ptr<const TextSpans> spans) {
+  if (m_textNode->font().spans == spans) {
+    return;
+  }
+  m_textNode->setSpans(std::move(spans));
+  dropMeasureCache();
+}
+
 void Label::setBaselineMode(LabelBaselineMode mode) {
   if (m_baselineMode == mode) {
     return;
@@ -678,7 +686,8 @@ LayoutSize Label::measureWithConstraints(Renderer& renderer, const LayoutConstra
   // width/line budget: a label with no explicit budget wraps freely, so only the
   // measured line count tells us whether to apply single-line cap-band centering
   // or lay out a multi-line block. Auto-scroll always renders a single marquee line.
-  const bool singleLine = m_autoScroll || metrics.lineCount <= 1;
+  // A text with spans keeps its layout's own box: a field's carets are measured from the layout's top.
+  const bool singleLine = m_autoScroll || (metrics.lineCount <= 1 && !font.spans);
   const float measuredWidth = measureMaxWidth > 0.0F ? std::min(metrics.width, measureMaxWidth) : metrics.width;
   m_fullTextWidth = m_autoScroll ? measuredWidth : 0.0F;
   const bool hasAssignedWidth = constraints.hasExactWidth();

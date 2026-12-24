@@ -75,6 +75,7 @@ public:
   // Which end of an overflowing single line gets the ellipsis (Start keeps the tail, e.g. file paths).
   void setEllipsize(TextEllipsize ellipsize);
   void setUseMarkup(bool markup);
+  void setSpans(std::shared_ptr<const TextSpans> spans);
   // Text uses the resolved font line box; InkCentered centers the current glyph ink.
   void setBaselineMode(LabelBaselineMode mode);
   // A single-line label box this tall (px), text centered by font ascent and descent as CSS line-height does; 0 = font height.

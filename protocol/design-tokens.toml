@@ -74,6 +74,11 @@ size = 13.0
 line = 20.0
 weight = 400
 tracking = -0.0032
+[type.reading]
+size = 15.0
+line = 24.0
+weight = 400
+tracking = -0.0088
 [type.headline]
 size = 13.0
 line = 16.0
@@ -600,6 +605,34 @@ press_widen = 6.0
 size = 16.0
 radius = 4.0
 radio_dot = 6.0
+
+[component.note]  # the writing page of a note, §9.17
+margin = 56.0  # the text column from the page's edge
+mark_margin = 28.0  # the key mark from the text column
+mark_hit = 36.0  # the margin's hover area, ending at the text column
+mark_width = 4.0
+mark_height = 24.0
+mark_hover = 0.28
+top = 16.0
+row = 36.0  # a check or list line
+indent = 28.0  # a check or bullet mark, and each nesting step
+bullet = 4.0
+check_stroke = 1.25
+highlight = 0.22
+highlight_outset = 2.0
+highlight_height = 20.0
+chip_height = 20.0
+chip_padding = 8.0
+chip_gap = 12.0
+due_tint_light = 0.14
+due_tint_dark = 0.18
+picture_height = 136.0
+picture_gap = 8.0
+tools_height = 40.0
+tools_bottom = 20.0
+tools_symbol = 16.0
+tools_target = 32.0
+tools_gap = 4.0
 
 [component.range]  # slider in windows
 track = 4.0
