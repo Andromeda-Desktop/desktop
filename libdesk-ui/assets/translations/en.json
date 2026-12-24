@@ -5969,7 +5969,7 @@
           "description": "How the overview shows your workspaces",
           "options": {
             "spaces": "Spaces",
-            "taskview": "Task View",
+            "taskview": "Task view",
             "strip": "Strip",
             "deck": "Deck"
           }
@@ -6018,7 +6018,7 @@
           "options": {
             "never": "Never",
             "always": "Always",
-            "on-overflow": "When It Does Not Fit"
+            "on-overflow": "When it does not fit"
           }
         },
         "layout-scrolling-center-underfull-strip": {
@@ -6075,7 +6075,7 @@
           "description": "Focus the window under the pointer; Always also does so when windows move under a still pointer",
           "options": {
             "off": "Off",
-            "sloppy": "On Enter",
+            "sloppy": "On enter",
             "always": "Always"
           }
         },
@@ -7537,8 +7537,44 @@
       "packages": "{count} package",
       "packages-plural": "{count} packages"
     },
+    "windows-page": {
+      "arrangement": "Arrangement",
+      "overview": "Overview",
+      "gaps": "Gaps",
+      "gaps-none": "None",
+      "gaps-wide": "Wide",
+      "overview-closes": "Close the overview after opening an app",
+      "each-workspace": "Each workspace",
+      "center": "Center the window in use",
+      "snapping": "Snap to the edges",
+      "snap-layouts": "Layouts on the maximize button",
+      "snap-groups": "Snapped windows stay together",
+      "title-bars": "Title bars",
+      "buttons-look": "Buttons",
+      "buttons-side": "Side",
+      "title-bars-show": "Show them",
+      "title-bars-note": "For windows that draw none. Automatic shows them on Free desktops.",
+      "focus": "Focus",
+      "focus-follows": "Follows the pointer",
+      "focus-floating": "Also on Free desktops",
+      "dim": "Dim the other windows",
+      "dim-amount": "How dark",
+      "dim-low": "Light",
+      "dim-high": "Dark",
+      "switcher": "Window switcher",
+      "switcher-look": "Look",
+      "switcher-recent": "Recent windows first",
+      "switcher-workspace": "Only this workspace",
+      "switcher-displays": "Windows of all displays",
+      "corners": "Hot corners",
+      "corners-note": "Rest the pointer in a corner of the screen.",
+      "top-left": "Top left",
+      "top-right": "Top right",
+      "bottom-left": "Bottom left",
+      "bottom-right": "Bottom right"
+    },
     "windows": {
-      "per-workspace": "Per-Workspace Arrangement",
+      "per-workspace": "Each workspace",
       "per-workspace-none": "Same for all",
       "per-workspace-custom": "{count} custom",
       "per-workspace-custom-plural": "{count} custom",

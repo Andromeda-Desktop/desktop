@@ -395,6 +395,7 @@ private:
   void addDevicesContent(float scale);
   void addNotificationsContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addScreenshotContent(const std::function<settings::SettingsContentContext()>& contentContext);
+  void addWindowsContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addLauncherContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addWallpaperContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addProblemsContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);

@@ -466,7 +466,19 @@ namespace settings {
          "calendar.dedupe_events", "calendar.reminders.default_lead_minutes", "weather.enabled", "weather.unit",
          "datetime.local_rtc", "shell.lang",
          // The Updates and about page's.
-         "andromeda.general.developer_diagnostics"}
+         "andromeda.general.developer_diagnostics",
+         // The Windows page's.
+         "andromeda.layout.mode", "andromeda.layout.gap", "andromeda.layout.scrolling.center_focused",
+         "andromeda.workspaces.per-workspace", "andromeda.appearance.title_bar.mode",
+         "andromeda.appearance.title_bar.style", "andromeda.appearance.title_bar.button_position",
+         "andromeda.input.window_snapping", "andromeda.input.snap_layouts_hover", "andromeda.input.snap_groups",
+         "andromeda.input.focus.follows_mouse", "andromeda.input.focus.follows_mouse_floating",
+         "andromeda.animation.dim_unfocused.enabled", "andromeda.animation.dim_unfocused.dim",
+         "shell.window_switcher.style", "shell.window_switcher.current_workspace_only",
+         "shell.window_switcher.show_all_outputs", "shell.window_switcher.mru", "andromeda.overview.style",
+         "shell.andromeda_overview_close_on_launch_enabled", "andromeda.hot_corners.top_left.action",
+         "andromeda.hot_corners.top_right.action", "andromeda.hot_corners.bottom_left.action",
+         "andromeda.hot_corners.bottom_right.action"}
     );
 
     const RowRule* rowRule(const SettingEntry& entry) {
@@ -573,10 +585,10 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 21> kOwn{
-        "screenshot", "notifications", "launcher",  "lock-screen",     "bar",      "appearance", "wallpaper",
-        "about",      "wifi",          "bluetooth", "network",         "printers", "sound",      "mouse",
-        "users",      "sign-in",       "privacy",   "software-update", "problems", "changes",    "power"
+    constexpr std::array<std::string_view, 22> kOwn{
+        "screenshot", "notifications",   "launcher", "lock-screen", "bar",   "appearance", "wallpaper", "about",
+        "wifi",       "bluetooth",       "network",  "printers",    "sound", "mouse",      "users",     "sign-in",
+        "privacy",    "software-update", "problems", "changes",     "power", "windows"
     };
     return std::ranges::contains(kOwn, partId);
   }

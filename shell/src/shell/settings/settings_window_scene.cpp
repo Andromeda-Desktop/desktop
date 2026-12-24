@@ -43,6 +43,7 @@
 #include "shell/settings/settings_content_notifications.h"
 #include "shell/settings/settings_content_plugins.h"
 #include "shell/settings/settings_content_screenshot.h"
+#include "shell/settings/settings_content_windows.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_sidebar.h"
@@ -1196,6 +1197,22 @@ void SettingsWindow::addLauncherContent(const std::function<settings::SettingsCo
   );
 }
 
+void SettingsWindow::addWindowsContent(const std::function<settings::SettingsContentContext()>& contentContext) {
+  if (m_buildPart != "windows") {
+    return;
+  }
+  settings::SettingsControlFactory factory(contentContext());
+  settings::addSettingsWindows(
+      *m_contentContainer,
+      settings::SettingsWindowsContext{
+          .rows = shownRows(),
+          .factory = &factory,
+          .renderer = &m_surface->renderTarget().renderer(),
+          .wallpaper = pictureWallpaper(),
+      }
+  );
+}
+
 void SettingsWindow::addNotificationsContent(const std::function<settings::SettingsContentContext()>& contentContext) {
   if (m_buildPart != "notifications") {
     return;
@@ -1399,6 +1416,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addLockContent(content);
       addDockContent(scale, content);
       addLauncherContent(content);
+      addWindowsContent(content);
       addScreenshotContent(content);
       addDateTimeContent(scale, content);
     }
