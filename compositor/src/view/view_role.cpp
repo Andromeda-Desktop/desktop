@@ -655,7 +655,13 @@ namespace andromeda {
         && height > 0
         && (width != m_xConfigured.width || height != m_xConfigured.height)) {
       // A floating window's size is the client's to choose; its position stays compositor-owned.
-      requestFloatingSize(xToLayoutLength(width), xToLayoutLength(height));
+      const ClientSize before = scheduledSize();
+      const ClientSize asked{.width = xToLayoutLength(width), .height = xToLayoutLength(height)};
+      requestFloatingSize(asked.width, asked.height);
+      // A request that names a position leaves the window where it is.
+      if ((event->mask & (XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y)) == 0) {
+        keepGrownFloatInside(before, asked, true);
+      }
     }
     // ICCCM expects a ConfigureNotify in reply even when the request is denied.
     if (m_floatingSizeConfigure && m_floatingSizeConfigure->throttled) {

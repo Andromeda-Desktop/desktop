@@ -155,6 +155,34 @@ namespace andromeda {
     }
   }
 
+  void View::keepGrownFloatInside(const ClientSize& before, const ClientSize& after, bool animate) {
+    const Cursor* cursor = m_server->cursor();
+    const wlr_box usable = floatingUsableArea();
+    if (attached()
+        || snapSpot()
+        || sizeGrabActive()
+        || (cursor != nullptr && cursor->isDraggingView(this))
+        || before.width <= 0
+        || before.height <= 0
+        || usable.width <= 0
+        || usable.height <= 0) {
+      return;
+    }
+    const FloatingPoint origin{.x = layoutTargetX(), .y = layoutTargetY()};
+    const FloatingPoint kept = floatingOriginAfterGrowth(
+        origin, {before.width, before.height}, {after.width, after.height}, titleBarHeight(), usable
+    );
+    if (kept.x == origin.x && kept.y == origin.y) {
+      return;
+    }
+    if (animate || m_posX.animating() || m_posY.animating()) {
+      animateTo(kept.x, kept.y);
+    } else {
+      setPosition(kept.x, kept.y);
+    }
+    rememberFloatingPosition();
+  }
+
   void View::rememberFloatingPosition() {
     if (tiled()) {
       return;
@@ -797,20 +825,8 @@ namespace andromeda {
           && transientParent() == nullptr) {
         placeInUsableArea();
       } else {
-        const bool held = attached() || sizeGrabActive() || (cursor != nullptr && cursor->isDraggingView(this));
-        if (!anchor && !held && before.width > 0 && before.height > 0 && usable.width > 0 && usable.height > 0) {
-          const FloatingPoint origin{.x = layoutTargetX(), .y = layoutTargetY()};
-          const FloatingPoint kept = floatingOriginAfterGrowth(
-              origin, {before.width, before.height}, {geo.width, geo.height}, titleBarHeight(), usable
-          );
-          if (kept.x != origin.x || kept.y != origin.y) {
-            if (requested || openingSize || m_posX.animating() || m_posY.animating()) {
-              animateTo(kept.x, kept.y);
-            } else {
-              setPosition(kept.x, kept.y);
-            }
-            rememberFloatingPosition();
-          }
+        if (!anchor) {
+          keepGrownFloatInside(before, {.width = geo.width, .height = geo.height}, requested || openingSize);
         }
         if (!openingSize) {
           clampFloatingPosition();

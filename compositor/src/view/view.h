@@ -969,6 +969,8 @@ namespace andromeda {
     void releaseOpeningPresentation(bool completed = false, bool pointerTakeover = false);
     void syncFloatingResizePosition();
     void adoptFloatingClientSize();
+    // Moves a floating window that its client grows from `before` to `after`, as floatingOriginAfterGrowth says.
+    void keepGrownFloatInside(const ClientSize& before, const ClientSize& after, bool animate);
     // Where `origin` has to move to satisfy the clamp, or nullopt if it already does. `resize` selects
     // clampFloatingOriginForResize over clampFloatingOrigin.
     [[nodiscard]] std::optional<FloatingPoint>
