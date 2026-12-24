@@ -21,14 +21,13 @@ namespace {
 
   // The id an app's windows carry. An open window knows; else StartupWMClass is the app's own word for it.
   std::string windowAppId(const DesktopEntry& entry, const CompositorPlatform* platform) {
-    const std::string id = desktopEntryAppId(entry.id);
     if (platform != nullptr) {
-      const auto windows = platform->windowsForApp(StringUtils::toLower(id), entry.startupWmClassLower);
+      const auto windows = platform->windowsForApp(StringUtils::toLower(entry.id), entry.startupWmClassLower);
       if (!windows.empty() && !windows.front().appId.empty()) {
         return windows.front().appId;
       }
     }
-    return entry.startupWmClass.empty() ? id : entry.startupWmClass;
+    return entry.startupWmClass.empty() ? entry.id : entry.startupWmClass;
   }
 
 } // namespace
