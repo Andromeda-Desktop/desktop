@@ -28,35 +28,11 @@ namespace notes {
       return false;
     }
 
+    using DueTime = std::pair<std::chrono::sys_days, std::chrono::minutes>;
+
     // A point with a day and no time is due at the end of it.
-    std::pair<std::chrono::sys_days, std::chrono::minutes> dueAt(const ListedLine& point) {
+    DueTime dueAt(const ListedLine& point) {
       return {std::chrono::sys_days(point.when->date), point.when->time.value_or(std::chrono::hours(24))};
-    }
-
-    std::pair<std::chrono::sys_days, std::chrono::minutes> soonest(const Card& card) {
-      auto first = std::pair{std::chrono::sys_days::max(), std::chrono::minutes::max()};
-      for (const ListedLine* point : card.points) {
-        if (point->when) {
-          first = std::min(first, dueAt(*point));
-        }
-      }
-      return first;
-    }
-
-    using Rows = std::unordered_map<std::string_view, const desk::notes::Row*>;
-
-    Rows rowsByPath(const std::vector<desk::notes::Row>& rows) {
-      Rows out;
-      out.reserve(rows.size());
-      for (const desk::notes::Row& row : rows) {
-        out.emplace(row.path.native(), &row);
-      }
-      return out;
-    }
-
-    Card cardOf(const desk::notes::Row& row) {
-      return {.path = row.path, .title = row.title, .notebook = row.notebook, .noteId = row.id,
-              .editable = row.editable, .points = {}};
     }
 
   } // namespace
@@ -65,7 +41,6 @@ namespace notes {
       const Catalogue& catalogue, PointFilter filter, std::chrono::year_month_day today,
       const std::vector<desk::notes::Row>* found
   ) {
-    const Rows rows = rowsByPath(catalogue.rows);
     std::unordered_set<std::string_view> matched;
     if (found != nullptr) {
       for (const desk::notes::Row& row : *found) {
@@ -73,89 +48,122 @@ namespace notes {
       }
     }
 
+    const bool bySoonest = filter == PointFilter::Due || filter == PointFilter::Today;
     std::vector<Card> cards;
-    std::unordered_map<std::string_view, std::size_t> at;
-    for (const ListedLine& point : catalogue.lines) {
-      if (!takes(filter, point, today) || (found != nullptr && !matched.contains(point.path.native()))) {
+    cards.reserve(catalogue.listed.size());
+    std::vector<std::pair<DueTime, std::size_t>> order; // each card's soonest point, and the card
+    order.reserve(bySoonest ? catalogue.listed.size() : 0);
+    for (const desk::notes::ListedNote& note : catalogue.listed) {
+      const desk::notes::Row& row = catalogue.rows[note.row];
+      if (found != nullptr && !matched.contains(row.path.native())) {
         continue;
       }
-      const auto [known, added] = at.try_emplace(point.path.native(), cards.size());
-      if (added) {
-        const auto row = rows.find(point.path.native());
-        if (row == rows.end()) {
-          at.erase(known);
-          continue;
+      Card card{.note = &row, .points = {}};
+      DueTime soonest{std::chrono::sys_days::max(), std::chrono::minutes::max()};
+      for (const ListedLine& point : catalogue.linesOf(note)) {
+        if (takes(filter, point, today)) {
+          if (card.points.empty()) {
+            card.points.reserve(note.count);
+          }
+          card.points.push_back(&point);
+          if (bySoonest) {
+            soonest = std::min(soonest, dueAt(point));
+          }
         }
-        cards.push_back(cardOf(*row->second));
       }
-      cards[known->second].points.push_back(&point);
+      if (!card.points.empty()) {
+        if (bySoonest) {
+          order.emplace_back(soonest, cards.size());
+        }
+        cards.push_back(std::move(card));
+      }
     }
-    if (filter == PointFilter::Due || filter == PointFilter::Today) {
-      std::ranges::stable_sort(cards, {}, soonest);
+    if (!bySoonest) {
+      return cards;
     }
-    return cards;
+    // By card among equal times: the order of the catalogue.
+    std::ranges::sort(order);
+    std::vector<Card> sorted;
+    sorted.reserve(cards.size());
+    for (const auto& [time, card] : order) {
+      sorted.push_back(std::move(cards[card]));
+    }
+    return sorted;
   }
 
   std::vector<Card>
   keepPlaces(const std::vector<Card>& shown, std::vector<Card> next, const Catalogue& catalogue) {
-    const Rows rows = rowsByPath(catalogue.rows);
-    std::unordered_map<std::string_view, std::vector<const ListedLine*>> current;
-    for (const Card& card : shown) {
-      current.try_emplace(card.path.native());
+    // Where each shown card's note is now, and its card of `next`.
+    struct Now {
+      const desk::notes::ListedNote* note = nullptr;
+      const Card* fresh = nullptr;
+    };
+    std::unordered_map<std::string_view, std::size_t> at;
+    at.reserve(shown.size());
+    for (std::size_t i = 0; i < shown.size(); ++i) {
+      at.emplace(shown[i].note->path.native(), i);
     }
-    for (const ListedLine& point : catalogue.lines) {
-      if (const auto note = current.find(point.path.native()); note != current.end()) {
-        note->second.push_back(&point);
+    std::vector<Now> now(shown.size());
+    for (const desk::notes::ListedNote& note : catalogue.listed) {
+      if (const auto known = at.find(catalogue.rows[note.row].path.native()); known != at.end()) {
+        now[known->second].note = &note;
       }
     }
-    std::unordered_map<std::string_view, const Card*> fresh;
-    fresh.reserve(next.size());
+    std::vector<bool> placed(next.size(), false);
     for (const Card& card : next) {
-      fresh.emplace(card.path.native(), &card);
+      if (const auto known = at.find(card.note->path.native()); known != at.end()) {
+        now[known->second].fresh = &card;
+      }
     }
 
     std::vector<Card> out;
-    std::unordered_set<std::string_view> placed;
-    for (const Card& before : shown) {
-      const auto row = rows.find(before.path.native());
-      if (row == rows.end()) {
+    out.reserve(shown.size() + next.size());
+    std::vector<bool> keep;
+    for (std::size_t i = 0; i < shown.size(); ++i) {
+      if (now[i].note == nullptr) {
         continue;
       }
-      const std::vector<const ListedLine*>& now = current[before.path.native()];
-      std::unordered_set<const ListedLine*> keep;
-      for (const ListedLine* old : before.points) {
+      const auto lines = catalogue.linesOf(*now[i].note);
+      keep.assign(lines.size(), false);
+      for (const ListedLine* old : shown[i].points) {
         // A check changes the line, not its words: among equal words the nearest line is the same one.
-        const ListedLine* match = nullptr;
-        for (const ListedLine* point : now) {
-          const auto distance = [&](const ListedLine* other) {
-            return other->index > old->index ? other->index - old->index : old->index - other->index;
-          };
-          if (point->text == old->text && point->key == old->key && !keep.contains(point)
-              && (match == nullptr || distance(point) < distance(match))) {
-            match = point;
+        std::size_t match = lines.size();
+        const auto distance = [&](std::size_t other) {
+          const std::size_t index = lines[other].index;
+          return index > old->index ? index - old->index : old->index - index;
+        };
+        for (std::size_t line = 0; line < lines.size(); ++line) {
+          if (lines[line].text == old->text && lines[line].key == old->key && !keep[line]
+              && (match == lines.size() || distance(line) < distance(match))) {
+            match = line;
           }
         }
-        if (match != nullptr) {
-          keep.insert(match);
+        if (match != lines.size()) {
+          keep[match] = true;
         }
       }
-      if (const auto card = fresh.find(before.path.native()); card != fresh.end()) {
-        keep.insert(card->second->points.begin(), card->second->points.end());
+      if (now[i].fresh != nullptr) {
+        for (const ListedLine* point : now[i].fresh->points) {
+          keep[static_cast<std::size_t>(point - lines.data())] = true;
+        }
       }
-      Card card = cardOf(*row->second);
-      for (const ListedLine* point : now) {
-        if (keep.contains(point)) {
-          card.points.push_back(point);
+      Card card{.note = &catalogue.rows[now[i].note->row], .points = {}};
+      card.points.reserve(lines.size());
+      for (std::size_t line = 0; line < lines.size(); ++line) {
+        if (keep[line]) {
+          card.points.push_back(&lines[line]);
         }
       }
       if (!card.points.empty()) {
-        placed.insert(before.path.native());
+        if (now[i].fresh != nullptr) {
+          placed[static_cast<std::size_t>(now[i].fresh - next.data())] = true;
+        }
         out.push_back(std::move(card));
       }
     }
-    for (Card& card : next) {
-      if (!placed.contains(card.path.native())) {
-        out.push_back(std::move(card));
+    for (std::size_t i = 0; i < next.size(); ++i) {
+      if (!placed[i]) {
+        out.push_back(std::move(next[i]));
       }
     }
     return out;

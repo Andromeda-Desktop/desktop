@@ -488,15 +488,19 @@ namespace {
     TEST_CHECK(index.deleted().size() == 1 && index.deleted()[0].notebook == "Home");
 
     // The key points, and every other line with a day.
-    const auto lines = index.lines();
+    const Listing listing = index.listing();
+    const std::vector<ListedLine>& lines = listing.lines;
     TEST_CHECK(lines.size() == 3 && lines[0].text == "Page opens fast" && lines[0].key && !lines[0].check);
     TEST_CHECK(lines[1].check && lines[1].done && lines[1].when && lines[1].content.starts_with("- [x] ship"));
-    TEST_CHECK(lines[2].path == "b.md" && lines[2].title == "Groceries" && lines[2].text == "call" && !lines[2].key);
+    TEST_CHECK(lines[2].text == "call" && !lines[2].key);
+    TEST_CHECK(listing.rows == index.rows() && listing.notes == (std::vector<ListedNote>{{0, 0, 2}, {1, 2, 1}}));
+    TEST_CHECK(listing.rows[1].path == "b.md" && listing.rows[1].title == "Groceries");
     TEST_CHECK(index.keyPoints("Work/a.md") == std::vector<ListedLine>(lines.begin(), lines.begin() + 2));
     TEST_CHECK(index.keyPoints("b.md").empty());
     Index marks(folder.root, folder.base / "marks", Index::Holds::Marks);
     marks.refresh(kGo);
-    TEST_CHECK(marks.lines().empty() && marks.keyPoints("Work/a.md") == index.keyPoints("Work/a.md"));
+    TEST_CHECK(marks.listing().lines.empty() && marks.listing().notes.empty());
+    TEST_CHECK(marks.keyPoints("Work/a.md") == index.keyPoints("Work/a.md"));
 
     const auto paths = [&](std::string_view query) {
       std::vector<std::string> out;
@@ -529,7 +533,7 @@ namespace {
     const fs::path cache = folder.base / "cache" / "index";
     TEST_CHECK(fs::status(cache).permissions() == (fs::perms::owner_read | fs::perms::owner_write));
     Index warm(folder.root, cache);
-    TEST_CHECK(warm.load() && warm.rows() == index.rows() && warm.lines() == index.lines());
+    TEST_CHECK(warm.load() && warm.rows() == index.rows() && warm.listing() == index.listing());
     TEST_CHECK(warm.deleted() == index.deleted() && !warm.refresh(kGo));
     TEST_CHECK(*warm.search("website", kGo) == *index.search("website", kGo));
 

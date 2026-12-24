@@ -11,11 +11,13 @@
 namespace notes {
 
   namespace {
-    std::unordered_set<std::string> duePaths(const Catalogue& catalogue, std::chrono::year_month_day today) {
-      std::unordered_set<std::string> due;
-      for (const desk::notes::ListedLine& line : catalogue.lines) {
-        if (dueToday(line, today)) {
-          due.insert(line.path.string());
+    std::unordered_set<std::string_view> duePaths(const Catalogue& catalogue, std::chrono::year_month_day today) {
+      std::unordered_set<std::string_view> due;
+      for (const desk::notes::ListedNote& note : catalogue.listed) {
+        if (std::ranges::any_of(catalogue.linesOf(note), [&](const desk::notes::ListedLine& line) {
+              return dueToday(line, today);
+            })) {
+          due.insert(catalogue.rows[note.row].path.native());
         }
       }
       return due;
@@ -62,11 +64,12 @@ namespace notes {
       const Catalogue& catalogue, const Selection& selection, std::chrono::year_month_day today,
       const std::vector<desk::notes::Row>* found, std::string_view query
   ) {
-    const auto due = selection.place == Place::Today ? duePaths(catalogue, today) : std::unordered_set<std::string>();
+    const auto due =
+        selection.place == Place::Today ? duePaths(catalogue, today) : std::unordered_set<std::string_view>();
     const auto holds = [&](const desk::notes::Row& row) {
       switch (selection.place) {
       case Place::Today:
-        return due.contains(row.path.string());
+        return due.contains(row.path.native());
       case Place::KeyPoints:
         return row.keyPoints > row.keyPointsDone;
       case Place::OnDesktop:

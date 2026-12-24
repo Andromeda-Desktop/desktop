@@ -81,9 +81,8 @@ int main() {
   }
   const double loaded = heapMegabytes();
   notes::Catalogue catalogue;
-  catalogue.rows = index.rows();
+  catalogue.take(index.listing());
   catalogue.deleted = index.deleted();
-  catalogue.lines = index.lines();
   for (int notebook = 0; notebook < kNotebooks; ++notebook) {
     catalogue.notebooks.push_back("Book " + std::to_string(notebook));
   }

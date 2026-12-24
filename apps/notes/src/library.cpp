@@ -229,7 +229,7 @@ namespace notes {
     const std::filesystem::directory_iterator listing(m_folder, error);
     catalogue->readable = !error || error == std::errc::no_such_file_or_directory;
     catalogue->scanning = m_scanning.load();
-    catalogue->rows = m_index.rows();
+    catalogue->take(m_index.listing());
     catalogue->deleted = m_index.deleted();
     catalogue->folders = desk::notes::noteFolders(m_folder);
     for (const std::filesystem::path& relative : catalogue->folders) {
@@ -238,7 +238,6 @@ namespace notes {
       }
     }
     std::ranges::sort(catalogue->notebooks, {}, [](const std::string& name) { return StringUtils::foldForSearch(name); });
-    catalogue->lines = m_index.lines();
 
     ++m_publishes;
     std::unordered_set<std::string_view> present;

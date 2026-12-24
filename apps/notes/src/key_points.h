@@ -6,7 +6,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <span>
 #include <string>
 #include <string_view>
@@ -18,13 +17,9 @@ namespace notes {
   // Open, Due and Done take key points; Today takes every line due today, a key point or not.
   enum class PointFilter : std::uint8_t { Open, Due, Done, Today };
 
-  // The points point into the catalogue the cards were made from.
+  // Both point into the catalogue the cards were made from.
   struct Card {
-    std::filesystem::path path;
-    std::string title;
-    std::string notebook;
-    std::string noteId;
-    bool editable = true;
+    const desk::notes::Row* note = nullptr;
     std::vector<const desk::notes::ListedLine*> points; // in the note's order
   };
 

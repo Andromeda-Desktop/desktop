@@ -16,8 +16,10 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace notes {
@@ -27,10 +29,21 @@ namespace notes {
     std::vector<desk::notes::Row> rows;    // newest first
     std::vector<desk::notes::Row> deleted; // newest first
     std::vector<std::string> notebooks;    // by name
-    std::vector<desk::notes::ListedLine> lines; // by note as in `rows`, then by line
-    std::vector<std::filesystem::path> folders; // those that can hold notes, "" is the Notes folder
+    std::vector<desk::notes::ListedNote> listed; // the notes with listed lines, as in `rows`
+    std::vector<desk::notes::ListedLine> lines;  // theirs, for linesOf
+    std::vector<std::filesystem::path> folders;  // those that can hold notes, "" is the Notes folder
     bool readable = true;
     bool scanning = true; // the first look at the files still runs
+
+    // Takes the rows and their listed lines.
+    void take(desk::notes::Listing listing) {
+      rows = std::move(listing.rows);
+      listed = std::move(listing.notes);
+      lines = std::move(listing.lines);
+    }
+    [[nodiscard]] std::span<const desk::notes::ListedLine> linesOf(const desk::notes::ListedNote& note) const {
+      return std::span(lines).subspan(note.first, note.count);
+    }
   };
 
   // The note an earlier run remembers by path, id, device, inode and time: the same file wherever it lies now, else the

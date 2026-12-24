@@ -252,7 +252,7 @@ namespace desk::notes {
       }
       if (line.key || (line.when && line.when->date.ok())) {
         const bool check = line.kind == LineKind::Check;
-        entry.words->lines.push_back({{}, {}, i, line.content, words, line.key, check, line.done, line.when});
+        entry.words->lines.push_back({i, line.content, words, line.key, check, line.done, line.when});
       }
       if (words.empty()) {
         continue;
@@ -292,17 +292,6 @@ namespace desk::notes {
     row.device = entry.stamp.device;
     row.inode = entry.stamp.inode;
     return row;
-  }
-
-  void Index::addLines(const std::string& path, const Entry& entry, bool keyOnly, std::vector<ListedLine>& out) {
-    const std::string_view title = namesOf(entry.names)[0];
-    for (const ListedLine& line : entry.words->lines) {
-      if (!keyOnly || line.key) {
-        ListedLine& added = out.emplace_back(line);
-        added.path = path;
-        added.title = title;
-      }
-    }
   }
 
   void Index::addAppeared(
@@ -468,23 +457,37 @@ namespace desk::notes {
     return rows;
   }
 
-  std::vector<ListedLine> Index::lines() const {
+  Listing Index::listing() const {
     const std::scoped_lock lock(m_mutex);
-    std::vector<ListedLine> lines;
-    for (const Item* item : ordered(false)) {
-      if (item->second.words != nullptr) {
-        addLines(item->first, item->second, false, lines);
-      }
+    const std::vector<const Item*> items = ordered(false);
+    std::size_t lines = 0;
+    for (const Item* item : items) {
+      lines += item->second.words != nullptr ? item->second.words->lines.size() : 0;
     }
-    return lines;
+    Listing out;
+    out.rows.reserve(items.size());
+    out.notes.reserve(items.size());
+    out.lines.reserve(lines);
+    for (const Item* item : items) {
+      if (item->second.words != nullptr && !item->second.words->lines.empty()) {
+        const std::vector<ListedLine>& own = item->second.words->lines;
+        out.notes.push_back({out.rows.size(), out.lines.size(), own.size()});
+        out.lines.insert(out.lines.end(), own.begin(), own.end());
+      }
+      out.rows.push_back(rowOf(item->first, item->second));
+    }
+    return out;
   }
 
   std::vector<ListedLine> Index::keyPoints(const std::filesystem::path& note) const {
     std::vector<ListedLine> points;
+    const auto take = [&points](const Entry& entry) {
+      std::ranges::copy_if(entry.words->lines, std::back_inserter(points), &ListedLine::key);
+    };
     if (m_holds == Holds::Text) {
       const std::scoped_lock lock(m_mutex);
       if (const auto known = m_entries.find(note.string()); known != m_entries.end()) {
-        addLines(known->first, known->second, true, points);
+        take(known->second);
       }
       return points;
     }
@@ -493,7 +496,7 @@ namespace desk::notes {
       return points;
     }
     if (const auto data = folder->read(note.filename().string())) {
-      addLines(note.string(), makeEntry(note, *data, Holds::Text), true, points);
+      take(makeEntry(note, *data, Holds::Text));
     }
     return points;
   }
