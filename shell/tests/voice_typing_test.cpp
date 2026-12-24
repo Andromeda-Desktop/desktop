@@ -107,6 +107,32 @@ namespace {
       typed += piece;
     }
     TEST_CHECK(typed == text);
+
+    // Between words where there are spaces.
+    std::string words;
+    while (words.size() < 9000) {
+      words += "word ";
+    }
+    h.field.clear();
+    h.session().heard(words, true);
+    std::string joined;
+    for (const std::string& request : h.field) {
+      const std::string piece = request.substr(std::string("commit ").size());
+      TEST_CHECK(piece.size() <= VoiceTyping::kRequestBytes && piece.ends_with(' '));
+      joined += piece;
+    }
+    TEST_CHECK(joined == words);
+  }
+
+  void noFieldIsNotToldWhileTheStartSettles() {
+    Harness h;
+    h.start(Field::NoField);
+    TEST_CHECK(h.typing.field() != Field::NoField);
+    h.now += 200ms;
+    h.typing.tick();
+    TEST_CHECK(h.typing.field() == Field::NoField);
+    h.typing.onField(Field::Ready);
+    TEST_CHECK(h.typing.field() == Field::Ready);
   }
 
   void silenceEndsIt() {
@@ -201,6 +227,7 @@ int main() {
   typesWhatIsHeard();
   onlyFieldsThatTakeWords();
   longTextGoesInRequestsOfWholeCharacters();
+  noFieldIsNotToldWhileTheStartSettles();
   silenceEndsIt();
   theCompositorEndsIt();
   anOldAnswerLeavesTheNextOneRunning();

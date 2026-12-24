@@ -21,8 +21,15 @@ namespace {
 void VoiceTyping::commit(const std::string& text) {
   for (std::size_t from = 0; from < text.size();) {
     std::size_t to = std::min(from + kRequestBytes, text.size());
-    while (to < text.size() && to > from && continuation(text[to])) {
-      --to;
+    if (to < text.size()) {
+      // After the last space that fits, else between characters.
+      const std::size_t space = text.rfind(' ', to - 1);
+      if (space != std::string::npos && space >= from) {
+        to = space + 1;
+      }
+      while (to > from && continuation(text[to])) {
+        --to;
+      }
     }
     m_hooks.commit(text.substr(from, to - from));
     from = to;
@@ -70,8 +77,9 @@ void VoiceTyping::toggle() {
     return;
   }
   const std::uint64_t run = ++m_run;
-  m_heardAt = m_hooks.now();
-  m_hooks.wake(kSilence);
+  m_startedAt = m_heardAt = m_hooks.now();
+  m_settling = true;
+  schedule();
   enter(State::Starting);
 
   const std::weak_ptr<bool> alive = m_alive;
@@ -179,7 +187,7 @@ void VoiceTyping::onHeard(std::uint64_t run, const std::string& text, bool final
   }
   if (!text.empty()) {
     m_heardAt = m_hooks.now();
-    m_hooks.wake(kSilence);
+    schedule();
   }
   const bool preedit = !m_running.empty();
   if (!final) {
@@ -231,14 +239,29 @@ void VoiceTyping::setLocked(bool locked) {
   }
 }
 
+void VoiceTyping::schedule() {
+  const Clock::time_point now = m_hooks.now();
+  Clock::duration next = m_heardAt + kSilence - now;
+  if (m_settling) {
+    next = std::min(next, m_startedAt + kFieldSettle - now);
+  }
+  m_hooks.wake(std::chrono::ceil<std::chrono::milliseconds>(std::max(next, Clock::duration::zero())));
+}
+
 void VoiceTyping::tick() {
   if (!active()) {
     return;
   }
-  const auto silent = m_hooks.now() - m_heardAt;
-  if (silent >= kSilence) {
+  const Clock::time_point now = m_hooks.now();
+  if (now - m_heardAt >= kSilence) {
     finish(State::Idle, true);
     return;
   }
-  m_hooks.wake(std::chrono::ceil<std::chrono::milliseconds>(kSilence - silent));
+  if (m_settling && now - m_startedAt >= kFieldSettle) {
+    m_settling = false;
+    if (m_field == Field::NoField) {
+      m_hooks.changed();
+    }
+  }
+  schedule();
 }

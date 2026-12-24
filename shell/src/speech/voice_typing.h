@@ -22,6 +22,8 @@ public:
   enum class Notice : std::uint8_t { Unavailable, NoMicrophone, Failed };
 
   static constexpr std::chrono::seconds kSilence{10};
+  // Right after a start the compositor may not know the focused field yet: no_field is not reported this long.
+  static constexpr std::chrono::milliseconds kFieldSettle{200};
   static constexpr std::size_t kLevels = 6;
   // What one dictate request carries (dsk_shell_v1).
   static constexpr std::size_t kRequestBytes = 4000;
@@ -55,7 +57,10 @@ public:
   void tick();
 
   [[nodiscard]] State state() const noexcept { return m_state; }
-  [[nodiscard]] Field field() const noexcept { return m_field; }
+  // What to tell about where the words go.
+  [[nodiscard]] Field field() const noexcept {
+    return m_settling && m_field == Field::NoField ? Field::Off : m_field;
+  }
   // The last loudness values, oldest first.
   [[nodiscard]] const std::array<float, kLevels>& levels() const noexcept { return m_levels; }
 
@@ -69,6 +74,8 @@ private:
   void onStarted(std::uint64_t run, std::expected<std::uint32_t, SpeechClient::Error> result);
   void onHeard(std::uint64_t run, const std::string& text, bool final);
   void onEnded(std::uint64_t run, SpeechClient::EndReason reason);
+  // Wakes for the end of the silence, or before it the end of the settling.
+  void schedule();
 
   SpeechClient& m_client;
   Hooks m_hooks;
@@ -80,6 +87,8 @@ private:
   // dictate_end requests whose off has not come back yet.
   int m_ends = 0;
   Clock::time_point m_heardAt{};
+  Clock::time_point m_startedAt{};
+  bool m_settling = false;
   std::array<float, kLevels> m_levels{};
   bool m_locked = false;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
