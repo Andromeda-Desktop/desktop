@@ -7,9 +7,12 @@
 #include "config/schema.h"
 #include "core/log.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <map>
+#include <set>
 #include <string>
 #include <unistd.h>
 #include <vector>
@@ -275,6 +278,51 @@ ANDROMEDA_TEST(effectPoolSchemaReportsMembersPoliciesAndRequiredKind) {
     }
   }
   CHECK(kind && choose && selection);
+}
+
+// Every setting has a part in an exported setup, named by its exact path: a new setting cannot leave the computer, or
+// be left out of an import, without a decision.
+ANDROMEDA_TEST(everySettingHasAnExportPart) {
+  const std::set<std::string> parts{"look",   "desktop", "desktop/action", "input", "input/action",
+                                    "system", "machine", "command",        "never",  "derived"};
+  const toml::table file = toml::parse_file(ANDROMEDA_SETTINGS_SCOPES);
+  const toml::table* scopes = file["compositor"].as_table();
+  CHECK(scopes != nullptr);
+  std::map<std::string, std::string> partOf;
+  for (const auto& [part, paths] : *scopes) {
+    const std::string name(part.str());
+    if (!parts.contains(name)) {
+      andromeda::test::reportFailure(__FILE__, __LINE__, std::format("unknown part {}", name));
+    }
+    for (const toml::node& path : *paths.as_array()) {
+      if (!partOf.emplace(path.value<std::string>().value(), name).second) {
+        andromeda::test::reportFailure(
+            __FILE__, __LINE__, std::format("{} is listed twice", *path.value<std::string>())
+        );
+      }
+    }
+  }
+
+  const Descriptions keys = andromeda::registry::describeConfig(andromeda::Config{});
+  const auto groupsOthers = [&](const std::string& path) {
+    return std::ranges::any_of(keys, [&](const KeyDescription& key) {
+      return key.path.starts_with(path + ".") || key.path.starts_with(path + "[]");
+    });
+  };
+  for (const KeyDescription& key : keys) {
+    const bool group = key.type == "table" || key.type == "map" || key.type == "array_of_tables";
+    if (group && groupsOthers(key.path)) {
+      continue;
+    }
+    if (partOf.erase(key.path) == 0) {
+      andromeda::test::reportFailure(
+          __FILE__, __LINE__, std::format("{} has no part: add it to protocol/settings-scopes.toml", key.path)
+      );
+    }
+  }
+  for (const auto& [path, part] : partOf) {
+    andromeda::test::reportFailure(__FILE__, __LINE__, std::format("{} is listed but is no setting", path));
+  }
 }
 
 int main() {

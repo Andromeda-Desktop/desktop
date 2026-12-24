@@ -98,6 +98,9 @@
 #include "shell/panel/plugin_panel.h"
 #include "shell/phone/phone_panel.h"
 #include "shell/polkit/polkit_panel.h"
+#include "shell/setup/setup_folder.h"
+#include "shell/setup/setup_keep_prompt.h"
+#include "shell/setup/setup_steps.h"
 #include "shell/session/session_ipc.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
 #include "shell/test/test_panel.h"
@@ -975,6 +978,23 @@ void Application::initPanelManagerAndPanels() {
                                [this](AuthDialogEvent event) { handleAuthDialog(event); });
   m_polkitPanel = polkitPanel.get();
   m_panelManager.registerPanel("polkit", std::move(polkitPanel));
+  m_setupKeep = std::make_unique<setup::KeepPrompt>(setup::KeepPrompt::Host{
+      .open = [this] { m_panelManager.openPanel("setup-keep", PanelOpenRequest{}); },
+      .close = [this] { m_panelManager.closePanelById("setup-keep"); },
+      .refresh = [this] { m_panelManager.refreshPanel("setup-keep"); },
+      .isOpen = [this] { return m_panelManager.isOpenPanel("setup-keep"); },
+      .kept =
+          [this](setup::StepList steps) {
+            m_setupSteps->kept(std::move(steps));
+            m_settingsWindow.onSetupAnswered(true);
+          },
+      .undone =
+          [this] {
+            m_setupSteps->reread();
+            m_settingsWindow.onSetupAnswered(false);
+          },
+  });
+  m_panelManager.registerPanel("setup-keep", m_setupKeep->makePanel());
   auto setupWizard = std::make_unique<SetupWizardPanel>(&m_configService, &m_wayland, m_linkService.get(),
                                                         m_systemBus.get(), [this] { return softwareUpdateService(); });
   m_setupWizard = setupWizard.get();
@@ -1365,6 +1385,38 @@ void Application::initBarDockAndLayout() {
   // shell-driven compositor blur.
   m_configService.addReloadCallback([this] { m_panelManager.onConfigReloaded(); });
   m_configService.addReloadCallback([this] { m_settingsWindow.onConfigReloaded(); });
+  // An import, undo or restore swaps the setup in use, which reloads the config.
+  m_configService.addReloadCallback([this] { m_setupKeep->sync(); });
+  m_setupFolder = std::make_unique<setup::Folder>(m_dirWatcher, m_fileWatcher, m_notificationManager);
+  m_setupFolder->start();
+  m_settingsWindow.setSetupFolder(*m_setupFolder);
+  m_setupWizard->setSetupFolder(*m_setupFolder);
+  m_configService.addReloadCallback([this] { m_setupFolder->settingsChanged(); });
+  m_setupSteps = std::make_unique<setup::Steps>(
+      setup::Steps::Host{
+          .updates = [this] { return softwareUpdateService(); },
+          .bus = m_systemBus.get(),
+          .logind = [this] { return m_logindService.get(); },
+          .shown =
+              [this] {
+                return m_settingsWindow.showsSetupSteps()
+                    || (m_setupWizard != nullptr && m_setupWizard->showsSetupSteps());
+              },
+          .changed =
+              [this] {
+                m_settingsWindow.onSetupStepsChanged();
+                if (m_setupWizard != nullptr) {
+                  m_setupWizard->onSetupStepsChanged();
+                }
+              },
+          .copy = [this](const std::string& text) { (void)m_clipboardService.copyText(text); },
+      },
+      m_notificationManager
+  );
+  m_settingsWindow.setSetupSteps(*m_setupSteps);
+  m_setupWizard->setSetupSteps(*m_setupSteps);
+  m_setupSteps->start();
+  DeferredCall::callLaterIfAlive(m_alive, [this] { m_setupKeep->sync(); });
   m_configService.addReloadCallback([this] {
     if (m_configService.lastChange().shell) {
       reloadDmenuProviders();
@@ -1647,7 +1699,13 @@ void Application::initWidgetControllersAndCallbacks() {
   // shell chrome on their shared layer.
   m_hotCorners.initialize(m_wayland, &m_configService, &m_renderContext);
   m_liveAppearance.setOnExternalScheme([this](std::string_view scheme) {
-    m_configService.setThemeMode(scheme == "light" ? ThemeMode::Light : ThemeMode::Dark);
+    m_configService.adoptThemeMode(scheme == "light" ? ThemeMode::Light : ThemeMode::Dark);
+  });
+  m_configService.setThemeModeDecidedCallback([this](bool adopted) {
+    m_liveAppearance.schemeDecided();
+    if (!adopted) {
+      m_themeService.onConfigReload(); // what it published while the choice waited did not count
+    }
   });
   m_liveAppearance.setOnBatch([this](const SettingsControl& compositor) {
     m_configService.seedScalesFromCompositor([&compositor](std::string_view key) { return compositor.value(key); });
@@ -1789,6 +1847,9 @@ SoftwareUpdateService* Application::softwareUpdateService() {
         m_sessionGuard.onUpdateChanged();
         if (m_setupWizard != nullptr) {
           m_setupWizard->onSoftwareUpdateChanged();
+        }
+        if (m_setupSteps != nullptr) {
+          m_setupSteps->updatesChanged();
         }
       });
     } catch (const std::exception& e) {

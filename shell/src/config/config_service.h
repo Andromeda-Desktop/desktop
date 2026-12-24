@@ -154,6 +154,11 @@ public:
 
   // Persist a theme-mode override to overrides.toml and trigger the reload pipeline.
   void setThemeMode(ThemeMode mode);
+  // A scheme another program set in the compositor: becomes the theme mode, unless files that wait to be read change
+  // the mode themselves (an import or its undo) or already give this one.
+  void adoptThemeMode(ThemeMode mode);
+  // Answers each adoptThemeMode(), before the mode is saved.
+  void setThemeModeDecidedCallback(std::function<void(bool adopted)> callback) { m_themeModeDecided = std::move(callback); }
   // Persist `[theme].source` and the palette field for that source, then reload.
   // Persist dock enabled override to overrides.toml and trigger the reload pipeline.
   void setDockEnabled(bool enabled);
@@ -411,6 +416,8 @@ private:
   // then runs after the watch reload, on top of the settled file (theme-engine STORES.md I2), and returns true.
   bool deferWhileOverridesUnsettled(std::function<void()> mutation);
   std::vector<std::function<void()>> m_deferredMutations;
+  void decideThemeMode(ThemeMode mode, ThemeMode before);
+  std::function<void(bool adopted)> m_themeModeDecided;
   // The config dir and the overrides dir.
   std::vector<DirectoryWatcher::WatchId> m_watches;
   // The overrides file: a symlink to it moves its writes to the target's directory. Loaded *.toml files are

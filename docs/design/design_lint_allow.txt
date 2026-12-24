@@ -107,3 +107,9 @@ S1 | shell/src/shell/live_activity/live_activity_island.cpp | kLaneArtRadius = |
 D1 | shell/src/shell/lockscreen/lock_surface.cpp | kLockTransitionDurationMs | the lock screen's shader transition runs for a fixed duration (animateTimer)
 S1 | shell/src/shell/settings/settings_content_wallpaper.cpp | kMinTileWidth = | Wallpaper page picture tiles: six across the 640 page
 S1 | shell/src/shell/settings/settings_control_factory.cpp | kMinPictureWidth = | picture tiles narrow to 92 before they wrap, so three stay side by side in a small window
+S1 | shell/src/shell/settings/settings_content_setup.cpp | kHeroPictureWidth = | Your Setup page desktop picture 256 x 160 (.agent/mockups/setup-file.png)
+S1 | shell/src/shell/settings/settings_content_setup.cpp | kHeroPictureHeight = | Your Setup page desktop picture 256 x 160 (.agent/mockups/setup-file.png)
+S1 | shell/src/shell/settings/settings_content_setup.cpp | kHeadPictureWidth = | import sheet desktop picture 176 x 112 (.agent/mockups/setup-file.png)
+S1 | shell/src/shell/settings/settings_content_setup.cpp | kHeadPictureHeight = | import sheet desktop picture 176 x 112 (.agent/mockups/setup-file.png)
+S1 | shell/src/shell/settings/settings_content_setup.cpp | kChangeNameWidth = | name column of the import change list 136 (.agent/mockups/setup-file.png)
+S1 | shell/src/shell/settings/settings_window_setup.cpp | kImportBodyHeight = | import sheet body height, so that the dry run's answer does not resize the sheet (.agent/mockups/setup-file.png)

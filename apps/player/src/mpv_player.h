@@ -36,7 +36,9 @@ public:
     enum class Font { Default, Sans, Serif, Mono };
     enum class Edge { Default, Plain, Outline, Background };
     Font font = Font::Default;
-    int size = 100;
+    int size = 100; // percent of mpv's own size
+    static constexpr int kSmallest = 70;
+    static constexpr int kLargest = 160;
     Edge edge = Edge::Default;
     // Percent of the screen height above (below when negative) the track's own position. mpv keeps about 6% below
     // text subtitles: lower than kLowest would push them off the screen.

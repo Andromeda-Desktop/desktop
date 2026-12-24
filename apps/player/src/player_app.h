@@ -1,10 +1,12 @@
 #pragma once
 
 #include "app/desk_app.h"
+#include "core/files/directory_watcher.h"
 #include "core/timer_manager.h"
 #include "guarded_map_order.h"
 #include "library_pane.h"
 #include "player_session.h"
+#include "player_settings.h"
 #include "transport_progress.h"
 
 #include <filesystem>
@@ -103,6 +105,9 @@ private:
   void mappedPrepared(bool accepted, AppWindow* mapped, Surface* surface);
   void commitPrepared(PlayerWindow& target, AppWindow& window);
   void onPrepared(PlayerWindow& target);
+  DirectoryWatcher m_watcher;
+  std::optional<PlayerSettingsFile> m_settings; // from startup(), once the state is loaded
+  Signal<const PlayerSettings&>::ScopedConnection m_settingsEdited;
   std::unique_ptr<MusicLibrary> m_library;
   std::vector<std::unique_ptr<PlayerWindow>> m_sessions;
   PlayerWindow* m_selected = nullptr;
@@ -182,7 +187,9 @@ private:
   void updateInhibit();
   bool placeVideo();
   void openTracks();
+  // Once, before the first file plays.
   void restoreSubtitleStyle();
+  void applySubtitleStyle();
   bool m_styleRestored = false;
   void showMenu(Button& anchor, std::vector<ContextMenuControlEntry> entries, std::function<void(std::int32_t)> pick);
   void openChapters();

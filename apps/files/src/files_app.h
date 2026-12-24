@@ -8,6 +8,7 @@
 #include "app_chooser_portal.h"
 #include "app_chooser_sheet.h"
 #include "file_manager1.h"
+#include "files_settings.h"
 #include "system/index_search.h"
 #include "share/link_share.h"
 #include "picker_portal.h"
@@ -50,6 +51,8 @@ public:
   ~FilesApp() override;
 
   [[nodiscard]] DirectoryWatcher& watcher() noexcept { return m_watcher; }
+  // Set up in startup(), before any window.
+  [[nodiscard]] FilesSettingsFile& settings() noexcept { return *m_settings; }
   // Null without a session bus (operations are off then).
   [[nodiscard]] FileOpsClient* fileOps() noexcept { return m_fileOps.get(); }
   [[nodiscard]] Clipboard& clipboard() noexcept { return m_clipboard; }
@@ -111,6 +114,8 @@ private:
   void scheduleIdleQuit();
 
   DirectoryWatcher m_watcher;
+  std::optional<FilesSettingsFile> m_settings;
+  Signal<const FilesSettings&>::ScopedConnection m_settingsEdited;
   ThumbnailService m_thumbnails;
   std::unique_ptr<FileOpsClient> m_fileOps;
   std::unique_ptr<AppNotifier> m_notifier;

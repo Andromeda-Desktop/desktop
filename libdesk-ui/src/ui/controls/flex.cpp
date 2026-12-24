@@ -916,10 +916,7 @@ LayoutSize Flex::runLayout(Renderer& renderer, const LayoutConstraints& constrai
     }
   }
 
-  if (m_background != nullptr) {
-    m_background->setPosition(0.0F, 0.0F);
-    m_background->setSize(width(), height());
-  }
+  placeBackgroundAndCover();
 
   return LayoutSize{.width = width(), .height = height()};
 }

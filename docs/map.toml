@@ -259,6 +259,47 @@ test = ""
 build = "compositor"
 
 [[feature]]
+name = "setup file: export and import a whole desktop"
+keywords = ["setup", "export", "import", "setup file", "scopes", "reproducible", "backup settings"]
+module = "system"
+entry = ["system/crates/andromeda-setup", "protocol/settings-scopes.toml", "docs/setup-file.md"]
+test = "system/crates/andromeda-setup"
+build = "system"
+notes = "Every new setting and settings file needs a part in protocol/settings-scopes.toml."
+
+[[feature]]
+name = "setup file: helper that applies, keeps and undoes"
+keywords = ["andromeda-setup", "setup helper", "setup apply", "setup undo", "restore setup", "previous setups", "setup layer"]
+module = "system"
+entry = ["system/crates/andromeda-setup/src/main.rs", "system/crates/andromeda-setup/src/switch.rs", "protocol/setup_layer.h"]
+test = "system/crates/andromeda-setup"
+build = "system"
+
+[[feature]]
+name = "setup file: Settings page Your Setup, export and import sheets"
+keywords = ["your setup", "setup page", "import sheet", "export sheet", "kept folder", "keep this setup"]
+module = "shell"
+entry = ["shell/src/shell/settings/settings_window_setup.cpp", "shell/src/shell/settings/settings_content_setup.cpp", "shell/src/shell/setup/setup_client.cpp", "shell/src/shell/setup/setup_import_model.cpp", "shell/src/shell/setup/setup_folder.cpp"]
+test = "shell/tests/setup_import_model_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "setup file: steps after keeping (apps, language, time zone)"
+keywords = ["setup steps", "setup runner", "setup install", "apps not installed", "setup language", "setup time zone"]
+module = "shell"
+entry = ["shell/src/shell/setup/setup_steps.cpp", "shell/src/shell/setup/setup_steps_model.cpp"]
+test = "shell/tests/setup_steps_model_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "setup file: first start, bring your setup"
+keywords = ["setup import", "bring your setup", "first start import", "setup wizard import"]
+module = "shell"
+entry = ["shell/src/shell/setup_wizard/setup_wizard_import.cpp", "shell/src/shell/setup_wizard/setup_wizard_panel.cpp"]
+test = "tests/e2e/setup_wizard_flow.sh"
+build = "shell"
+
+[[feature]]
 name = "keybinds (compositor)"
 keywords = ["keybind", "keybinding", "shortcut", "hotkey", "binds"]
 module = "compositor"

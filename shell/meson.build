@@ -538,6 +538,7 @@ _noctalia_source_paths = [
   'src/system/xkb_layout_catalog.cpp',
   'src/system/default_app_candidates.cpp',
   'src/system/display_manager.cpp',
+  'src/shell/chrome_edges.cpp',
   'src/shell/chrome_motion.cpp',
   'src/shell/chrome_transition.cpp',
   'src/shell/chrome_windows.cpp',
@@ -675,7 +676,16 @@ _noctalia_source_paths = [
   'src/shell/session/session_guard.cpp',
   'src/shell/display_mode/display_mode_panel.cpp',
   'src/shell/desktop_layout/desktop_layout.cpp',
+  'src/shell/setup_wizard/setup_wizard_import.cpp',
   'src/shell/setup_wizard/setup_wizard_panel.cpp',
+  'src/shell/setup/setup_client.cpp',
+  'src/shell/setup/setup_folder.cpp',
+  'src/shell/setup/setup_folder_model.cpp',
+  'src/shell/setup/setup_import_model.cpp',
+  'src/shell/setup/setup_keep_prompt.cpp',
+  'src/shell/setup/setup_steps.cpp',
+  'src/shell/setup/setup_steps_model.cpp',
+  'src/shell/setup/setup_words.cpp',
   'src/shell/settings/bar_widget_editor.cpp',
   'src/shell/settings/biometric_enroll_sheet.cpp',
   'src/shell/settings/color_spec_picker.cpp',
@@ -701,6 +711,9 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_content_software_update.cpp',
   'src/shell/settings/settings_window_devices.cpp',
   'src/shell/settings/settings_window_problems.cpp',
+  'src/shell/settings/settings_content_setup.cpp',
+  'src/shell/settings/settings_window_setup.cpp',
+  'src/shell/settings/settings_window_setup_folder.cpp',
   'src/shell/settings/settings_window_software_update.cpp',
   'src/shell/settings/settings_content_wifi.cpp',
   'src/shell/settings/settings_window_wifi.cpp',
@@ -953,6 +966,7 @@ _noctalia_source_paths = [
   'src/theme/fixed_palette.cpp',
   'src/theme/toolkit_theme_files.cpp',
   'src/theme/live_appearance_sync.cpp',
+  'src/theme/scheme_follow.cpp',
   'src/theme/theme_package.cpp',
   'src/theme/theme_resolve.cpp',
   'src/theme/theme_store.cpp',
@@ -1418,6 +1432,7 @@ if build_tests
     'ipc_service',
     'askpass_request',
     'auth_dialog_state',
+    'scheme_follow',
     'plugin_permissions',
     'iwd_diagnostics',
     'jxl_decoder',
@@ -1509,10 +1524,16 @@ if build_tests
     'settings_page_columns',
     'settings_pages',
     'settings_choices',
+    'settings_scopes',
     'settings_duration_choices',
     'settings_update_problem',
     'settings_rows_generated',
     'settings_rows_roundtrip',
+    'setup_client',
+    'setup_folder_model',
+    'setup_import_model',
+    'setup_steps_model',
+    'setup_words',
     'shared_worker',
     'state_store',
     'string_utils',
@@ -1575,8 +1596,12 @@ if build_tests
     test_args = []
     if test_name == 'desktop_entry_localization' or test_name == 'emoji_provider' or test_name == 'launcher_settings'
       test_args = [_assets_dir]
+    elif test_name == 'setup_words'
+      test_args = [_assets_dir]
     elif test_name == 'theme_package'
       test_args = [meson.project_source_root() / 'protocols' / 'theme-vocabulary.toml']
+    elif test_name == 'settings_scopes'
+      test_args = [meson.project_source_root() / 'protocols' / 'settings-scopes.toml']
     elif test_name == 'i18n_supported_languages'
       test_args = [_assets_dir / 'translations']
     elif test_name == 'settings_rows_generated'

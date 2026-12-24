@@ -1187,6 +1187,7 @@ void SettingsWindow::rebuildSettingsContent() {
     }
     addProblemsContent(scale);
     addSoftwareUpdateContent(scale);
+    addSetupContent(scale);
   }
   const std::size_t visibleEntries = detailOpen ? 0
       : settings::addSettingsContentSections(
@@ -1308,7 +1309,7 @@ std::unique_ptr<Flex> SettingsWindow::buildSearchField(float scale) {
   if (searchInputPtr != nullptr && searchInputPtr->inputArea() != nullptr) {
     searchInputPtr->inputArea()->setTabFocusKey("settings.search");
   }
-  return ui::row(
+  auto field = ui::row(
       {.align = FlexAlign::Center,
        .gap = Style::spaceSm * scale,
        .paddingH = Tokens::spaceP8 * scale,
@@ -1320,17 +1321,21 @@ std::unique_ptr<Flex> SettingsWindow::buildSearchField(float scale) {
           .glyphSize = Style::fontSizeBody * scale,
           .color = colorSpecFromRole(ColorRole::Label2),
       }),
-      std::move(input),
-      ui::row(
-          {.align = FlexAlign::Center,
-           .justify = FlexJustify::Center,
-           .paddingH = Style::spaceXs * scale,
-           .radius = Style::spaceXs * scale,
-           .minWidth = settings::metrics::kKeycapHeight * scale,
-           .minHeight = settings::metrics::kKeycapHeight * scale},
-          makeLabel("/", Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::Label2), FontWeight::Medium)
-      )
+      std::move(input)
   );
+  // The narrowest window has no room for the key hint beside the placeholder.
+  if (m_sidebarMode != settings::metrics::SidebarMode::Stack) {
+    field->addChild(ui::row(
+        {.align = FlexAlign::Center,
+         .justify = FlexJustify::Center,
+         .paddingH = Style::spaceXs * scale,
+         .radius = Style::spaceXs * scale,
+         .minWidth = settings::metrics::kKeycapHeight * scale,
+         .minHeight = settings::metrics::kKeycapHeight * scale},
+        makeLabel("/", Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::Label2), FontWeight::Medium)
+    ));
+  }
+  return field;
 }
 
 std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(
@@ -1400,15 +1405,15 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(
     // The page list is the stack's root: nothing to go back to.
   } else if (stack) {
     // Stack mode: back to the page list, as a phone's Settings does.
+    // Without a label: the narrowest window needs the width for the search field.
     row->addChild(ui::button({
-        .text = i18n::tr("settings.window.title"),
         .glyph = "chevron-left",
-        .fontSize = Style::fontSizeBody * scale,
         .glyphSize = Style::fontSizeTitle * scale,
         .variant = ButtonVariant::Ghost,
+        .tooltip = i18n::tr("settings.window.title"),
+        .minWidth = Style::controlHeight * scale,
         .minHeight = Style::controlHeight * scale,
-        .paddingV = Style::spaceXs * scale,
-        .paddingH = Style::spaceXs * scale,
+        .padding = Style::spaceXs * scale,
         .radius = Style::scaledRadiusMd(scale),
         .onClick = [this] {
           m_stackShowsPage = false;
@@ -1440,7 +1445,7 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(
   }
   // Below 600 px the title and a centred layout do not fit beside the search field, which takes the free width.
   if (stack) {
-    row->addChild(ui::row({.flexGrow = 1.0F}, buildSearchField(scale)));
+    row->addChild(ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F}, buildSearchField(scale)));
   } else {
     row->addChild(ui::spacer());
     row->setTitle(
@@ -1506,7 +1511,9 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(
   }
 
   if (m_sidebarMode == SidebarMode::Rail) {
-    row->addChild(ui::row({.width = settings::metrics::kSearchFieldWidth * scale}, buildSearchField(scale)));
+    row->addChild(ui::column(
+        {.align = FlexAlign::Stretch, .width = settings::metrics::kSearchFieldWidth * scale}, buildSearchField(scale)
+    ));
   }
   row->addChild(
       ui::button({
@@ -2107,6 +2114,22 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
     m_settingsRegistry.insert(it, std::move(btn));
   }
 
+  // Your Setup has no setting of its own; this row lets search find the page.
+  m_settingsRegistry.push_back({
+      .section = settings::SettingsSection::Setup,
+      .group = "setup",
+      .title = i18n::tr("settings.setup.entry.title"),
+      .subtitle = {},
+      .path = {},
+      .control =
+          settings::ButtonSetting{
+              .label = i18n::tr("settings.setup.entry.button"),
+              .action = [this] { navigateTo("your-setup"); },
+              .glyph = {}
+          },
+      .searchText = "your setup export import backup settings transfer",
+  });
+
   // Faces and fingerprints are managed in Privacy and Security; the Lock Screen page links there.
   {
     auto it = std::ranges::find_if(m_settingsRegistry, [](const settings::SettingEntry& e) {
@@ -2334,6 +2357,7 @@ void SettingsWindow::buildScene(std::uint32_t width, std::uint32_t height) {
   const auto w = static_cast<float>(width);
   const auto h = static_cast<float>(height);
   const float scale = uiScale();
+  m_builtScale = scale;
   m_actionsMenuButton = nullptr;
   m_groupJumpRow = nullptr;
   m_contentScrollView = nullptr;

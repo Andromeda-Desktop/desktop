@@ -3,6 +3,7 @@
 #include "core/timer_manager.h"
 #include "shell/panel/panel.h"
 #include "shell/setup_wizard/first_start_state.h"
+#include "ui/controls/flex.h"
 
 #include <array>
 #include <chrono>
@@ -23,8 +24,10 @@ class Image;
 class Label;
 class LinkService;
 class Node;
+class ScrollView;
 class Select;
 class SettingsControl;
+class SetupWizardImport;
 class ShellWaylandConnection;
 class TimeDateService;
 class SoftwareUpdateService;
@@ -34,6 +37,11 @@ class WaylandConnection;
 
 namespace sdbus {
   class IProxy;
+}
+
+namespace setup {
+  class Folder;
+  class Steps;
 }
 
 class SetupWizardPanel : public Panel {
@@ -47,6 +55,7 @@ public:
   void onOpen(std::string_view context) override;
   void onClose() override;
   [[nodiscard]] bool handleGlobalKey(std::uint32_t sym, std::uint32_t modifiers, bool pressed, bool preedit) override;
+  void scrollFocusedInputIntoView(InputArea* area) override;
 
   [[nodiscard]] float preferredWidth() const override { return scaled(640.0F); }
   [[nodiscard]] float preferredHeight() const override { return scaled(560.0F); }
@@ -59,12 +68,18 @@ public:
   }
 
   static bool isFirstRun(const ConfigService& config);
+  // The folder an import of it takes over; it outlives the wizard.
+  void setSetupFolder(setup::Folder& folder) { m_setupFolder = &folder; }
+  // What runs after an imported setup is kept; the last page shows it.
+  void setSetupSteps(setup::Steps& steps) { m_setupSteps = &steps; }
+  [[nodiscard]] bool showsSetupSteps() const noexcept { return m_root != nullptr && m_step == kPageCount - 1; }
+  void onSetupStepsChanged();
   // The update client changed (a check started or finished).
   void onSoftwareUpdateChanged();
   // The Settings window closed, or did not open.
   void onSettingsGone();
 
-  static constexpr int kPageCount = 12;
+  static constexpr int kPageCount = 13;
 
 private:
   // A node drawn over `host` (selection ring, hit area), outset by `outset` on every side.
@@ -100,7 +115,9 @@ private:
   };
 
   void doLayout(Renderer& renderer, float width, float height) override;
+  void doUpdate(Renderer& renderer) override;
   std::unique_ptr<Flex> buildWelcome(float scale);
+  std::unique_ptr<Flex> buildBring(float scale);
   std::unique_ptr<Flex> buildAppearance(float scale);
   std::unique_ptr<Flex> buildLayout(float scale);
   void applyLayout(const std::string& preset);
@@ -114,6 +131,11 @@ private:
   std::unique_ptr<Flex> buildUpdate(float scale);
   std::unique_ptr<Flex> buildDone(float scale);
   std::unique_ptr<Flex> makePage(int page, float scale, std::string_view titleKey, std::string_view bodyKey);
+  // What follows a page's first `fixed` children scrolls when the sheet is short; they and the footer stay in view.
+  std::unique_ptr<Flex>
+  scrollBelow(int page, std::unique_ptr<Flex> column, std::size_t fixed, FlexAlign align, float scale);
+  // A picture above a title; it gives its room up when the page does not fit.
+  std::unique_ptr<Flex> makeCrest(int page, float scale, std::unique_ptr<Node> picture, float gap);
   std::unique_ptr<Flex> makeAlertRow(float scale, Label** textOut, std::function<void()> onRetry);
   std::unique_ptr<Flex> makeMethodRow(float scale, Method method);
   std::unique_ptr<Flex> makeThumb(float scale, std::string_view label, std::function<void()> onClick, Flex** frameOut,
@@ -155,12 +177,23 @@ private:
   std::int64_t m_updateCheckStart = 0;
   std::string m_user;
   Flex* m_root = nullptr;
+  // The scene root: the pages, and over them the import sheet.
+  Node* m_frame = nullptr;
+  std::unique_ptr<SetupWizardImport> m_import;
+  setup::Folder* m_setupFolder = nullptr;
+  setup::Steps* m_setupSteps = nullptr;
+  // The last page's place for the steps card.
+  Flex* m_stepsBox = nullptr;
+  void syncSteps();
   Image* m_logo = nullptr;
   int m_step = 0;
   first_start::State m_firstStart = first_start::State::Done;
   bool m_preview = false;
   std::array<Flex*, kPageCount> m_pages{};
+  std::array<ScrollView*, kPageCount> m_scrolls{};
+  std::array<Flex*, kPageCount> m_crests{};
   std::array<Flex*, kPageCount> m_dots{};
+  Flex* m_footer = nullptr;
   Button* m_leadButton = nullptr;
   Button* m_laterButton = nullptr;
   Button* m_primaryButton = nullptr;

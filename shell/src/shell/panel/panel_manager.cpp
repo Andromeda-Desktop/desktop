@@ -19,6 +19,7 @@
 #include "scripting/plugin_id.h"
 #include "shell/bar/bar_corner_shape.h"
 #include "shell/bar/bar_reserved_zone.h"
+#include "shell/chrome_edges.h"
 #include "shell/panel/panel.h"
 #include "shell/panel/panel_surface_style.h"
 #include "shell/screen_position.h"
@@ -388,6 +389,8 @@ PanelManager::PanelManager() : m_animationPool{std::make_shared<AnimationManager
 
 PanelManager::~PanelManager() {
   m_persistentHost.setPanelClosedCallback(nullptr);
+  // Their surfaces unregister with this manager too.
+  m_persistentHost.closeAll();
   // A popup's dismiss callback calls back into this manager; it must run before the panels and s_instance go.
   if (m_activePopup != nullptr) {
     m_activePopup->close();
@@ -442,7 +445,7 @@ void PanelManager::initialize(CompositorPlatform& platform, ConfigService* confi
   m_config = config;
   m_renderContext = renderContext;
   m_clickShield.initialize(platform.wayland());
-  m_persistentHost.initialize(platform, config, renderContext);
+  m_persistentHost.initialize(platform, config, renderContext, *this);
 }
 
 void PanelManager::setOpenSettingsWindowCallback(std::function<void(std::string, std::string)> callback) {
@@ -823,6 +826,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
 
   std::int32_t resolvedOutputWidth = 0;
   std::int32_t resolvedOutputHeight = 0;
+  shell::ChromeEdges chrome;
   if (m_platform != nullptr) {
     const auto* wlOutput = m_platform->findOutputByWl(request.output);
     if (wlOutput != nullptr && wlOutput->effectiveLogicalWidth() > 0) {
@@ -831,17 +835,23 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     if (wlOutput != nullptr && wlOutput->effectiveLogicalHeight() > 0) {
       resolvedOutputHeight = wlOutput->effectiveLogicalHeight();
     }
+    if (wlOutput != nullptr) {
+      chrome = shell::chromeEdges(m_config->config(), *wlOutput);
+    }
   }
-  // Backstop clamp: never request a surface larger than the output — the
-  // compositor renders such a surface broken. This is sanity capping, not
-  // work-area layout; if the compositor still configures smaller (exclusive
-  // zones), buildScene lays out at the configured size.
+  // A sheet is never larger than what the bars and the dock leave free; what it holds scrolls.
+  const std::int32_t edgeGap = std::max(screenPadding, panelGap);
   if (resolvedOutputWidth > 0) {
-    panelWidth = std::min(panelWidth, static_cast<std::uint32_t>(std::max(1, resolvedOutputWidth - screenPadding * 2)));
+    panelWidth = std::min(
+        panelWidth,
+        static_cast<std::uint32_t>(std::max(1, resolvedOutputWidth - chrome.left - chrome.right - edgeGap * 2))
+    );
   }
   if (resolvedOutputHeight > 0) {
-    panelHeight =
-        std::min(panelHeight, static_cast<std::uint32_t>(std::max(1, resolvedOutputHeight - screenPadding * 2)));
+    panelHeight = std::min(
+        panelHeight,
+        static_cast<std::uint32_t>(std::max(1, resolvedOutputHeight - chrome.top - chrome.bottom - edgeGap * 2))
+    );
   }
   const std::int32_t outputWidth =
       resolvedOutputWidth > 0 ? resolvedOutputWidth : static_cast<std::int32_t>(panelWidth);
@@ -908,8 +918,16 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
   const float centerTopFraction = useCenterScreenLayout && m_contentFit.enabled ? m_activePanel->centerTopFraction() : 0.0F;
   const auto centerTopY = static_cast<std::int32_t>(std::lround(centerTopFraction * static_cast<float>(outputHeight)));
   if (centerTopFraction > 0.0F) {
-    panelHeight = std::min(panelHeight, static_cast<std::uint32_t>(std::max(1, outputHeight - centerTopY - screenPadding)));
+    panelHeight = std::min(
+        panelHeight, static_cast<std::uint32_t>(std::max(1, outputHeight - centerTopY - chrome.bottom - edgeGap))
+    );
   }
+  // A top edge that keeps the whole sheet off the dock and the bars above and below.
+  const auto inFreeRows = [&chrome, outputHeight, edgeGap, panelHeight](std::int32_t top) {
+    const std::int32_t first = chrome.top + edgeGap;
+    const std::int32_t last = outputHeight - chrome.bottom - edgeGap - static_cast<std::int32_t>(panelHeight);
+    return std::clamp(top, first, std::max(first, last));
+  };
   auto detachedShadowBleed =
       shell::panel_surface::bleed(m_activePanel->hasDecoration(), m_config->config().shell.shadow);
   // A morph from an island overshoots its clip into a transparent margin that the sheet fill extends over meanwhile.
@@ -1029,6 +1047,10 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
         standaloneMarginLeft = useFloatingAnchor ? marginLeftFromAnchor : centeredAlongBarX;
       }
     }
+    // Beside a vertical bar nothing else keeps a tall sheet off the dock.
+    if (!useScreenPosition && (isLeft || isRight)) {
+      standaloneMarginTop = inFreeRows(standaloneMarginTop);
+    }
   }
   // Which slot edge a content-fitted card keeps: the one this placement anchors to.
   CardAlign detachedCardAlign = CardAlign::Start;
@@ -1051,7 +1073,8 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
   if (useCenterScreenLayout) {
     standaloneAnchor = LayerShellAnchor::Top | LayerShellAnchor::Left;
     standaloneMarginLeft = (outputWidth - static_cast<std::int32_t>(panelWidth)) / 2 - detachedShadowBleed.left;
-    standaloneMarginTop = (centerTopFraction > 0.0F ? centerTopY : (outputHeight - static_cast<std::int32_t>(panelHeight)) / 2)
+    standaloneMarginTop =
+        inFreeRows(centerTopFraction > 0.0F ? centerTopY : (outputHeight - static_cast<std::int32_t>(panelHeight)) / 2)
         - detachedShadowBleed.up;
   } else {
     if ((standaloneAnchor & LayerShellAnchor::Left) != 0) {
@@ -1761,6 +1784,9 @@ void PanelManager::closePanel(bool animateClose) {
   }
 
   kLog.debug("panel manager: closing \"{}\"", m_activePanelId);
+  if (m_activePanel != nullptr) {
+    m_activePanel->onCloseStarted();
+  }
 
   // Drop the outside-click handlers as soon as close starts.
   // During the close animation we want clicks on apps to behave normally.
@@ -2403,6 +2429,8 @@ bool PanelManager::onPointerEvent(const PointerEvent& event) {
 
 bool PanelManager::isOpen() const noexcept { return m_lifecycle.phase() != panel_lifecycle::Phase::Closed; }
 
+bool PanelManager::isClosing() const noexcept { return m_lifecycle.closing(); }
+
 bool PanelManager::isOpenPanel(std::string_view panelId) const noexcept {
   if (m_persistentHost.hasPanel(panelId)) {
     return m_persistentHost.isOpen(panelId);
@@ -2645,6 +2673,14 @@ std::optional<LayerPopupParentContext> PanelManager::fallbackPopupParentContext(
   context.height = m_surface->height();
   if (m_layerSurface->layerSurface() == nullptr || context.width == 0 || context.height == 0) {
     return std::nullopt;
+  }
+  if (const auto* output = m_platform->findOutputByWl(m_output); output != nullptr && m_config != nullptr) {
+    const shell::ChromeEdges chrome = shell::chromeEdges(m_config->config(), *output);
+    const std::int32_t gap = static_cast<std::int32_t>(Style::spaceSm) * 2;
+    context.roomWidth =
+        static_cast<std::uint32_t>(std::max(0, output->effectiveLogicalWidth() - chrome.left - chrome.right - gap));
+    context.roomHeight =
+        static_cast<std::uint32_t>(std::max(0, output->effectiveLogicalHeight() - chrome.top - chrome.bottom - gap));
   }
   return context;
 }

@@ -17,6 +17,9 @@ struct LayerPopupParentContext {
   std::uint32_t width = 0;
   std::uint32_t height = 0;
   bool usedFallback = false;
+  // What a popup of this surface may fill; 0: not said, so the output bounds it.
+  std::uint32_t roomWidth = 0;
+  std::uint32_t roomHeight = 0;
 
   [[nodiscard]] std::pair<std::int32_t, std::int32_t> centeringOffset(const Display& display) const;
 };

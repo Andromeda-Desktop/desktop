@@ -204,6 +204,13 @@ FilesApp::~FilesApp() {
 
 void FilesApp::startup() {
   loop().addSource(&m_watcher);
+  m_settings.emplace("files", m_watcher, parseFilesSettings, writeFilesSettings);
+  adoptFilesState(*m_settings, state(), StateStore::pathFor(m_picker ? kAppId : kPickerAppId), m_picker);
+  m_settingsEdited = m_settings->edited().connect([this](const FilesSettings& before) {
+    for (auto& [window, files] : m_windows) {
+      files->applySettings(before);
+    }
+  });
   if (bus() != nullptr) {
     m_fileOps = std::make_unique<FileOpsClient>(*bus());
     m_fileOps->setJobChangedCallback([this](const FileOpsClient::Job& job) { onJobChanged(job); });

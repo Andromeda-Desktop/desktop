@@ -26,6 +26,10 @@ struct FileDialogOptions {
   std::string defaultFilename;
   std::string title;
   bool showHiddenFiles = false;
+  // Save: the first extension is added to a name without it, and an existing file is taken only after "Replace".
+  bool confirmReplace = false;
+  // Open: a button with this label takes the selected folder, or the one shown. Empty: no such button.
+  std::string chooseFolderLabel = {};
 
   FileDialogOptions& withHiddenFiles(bool show = true) {
     showHiddenFiles = show;

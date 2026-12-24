@@ -5422,6 +5422,116 @@ ANDROMEDA_TEST(activeDocumentReportsDefaultsAndOverrides) {
   CHECK(store.applyOverrides({}, false, errors).success);
 }
 
+ANDROMEDA_TEST(setupInUseReplacesOnlyWhatItNames) {
+  const TempConfigTree tree;
+  const ScopedEnvironment configHome("XDG_CONFIG_HOME", tree.path("user").string());
+  const ScopedEnvironment stateHome("XDG_STATE_HOME", tree.path("state").string());
+  tree.write(
+      "user/andromeda/config.toml",
+      "[layout]\ngap = 7\n[appearance]\nborder_width = 3\n[[window_rule]]\nopacity = 0.5\n[effects.preset.mine]\n"
+      "kind = \"screen\"\nshader = \"a\"\n"
+  );
+  ConfigStore& store = andromeda::configStore();
+  store.load(nullptr);
+  CHECK_EQ(store.config().layout.gap, 7);
+  CHECK_EQ(store.config().windowRules.size(), size_t{1});
+  const size_t before = store.diagnostics().size();
+
+  tree.write(
+      "state/andromeda/setups/1/compositor.toml",
+      "drop = [[\"layout\", \"gap\"], [\"window_rule\"], [\"effects\", \"preset\", \"mine\"]]\n"
+      "[settings.layout]\ngap = 11\n[[settings.window_rule]]\nopacity = 0.8\n[[settings.window_rule]]\nopacity = 0.9\n"
+  );
+  std::filesystem::create_directory_symlink("1", tree.path("state/andromeda/setups/current"));
+  CHECK(store.reload().success);
+  CHECK_EQ(store.config().layout.gap, 11);
+  CHECK_EQ(store.config().appearance.borderWidth, 3);
+  CHECK_EQ(store.config().windowRules.size(), size_t{2});
+  CHECK(!store.effective()["effects"]);
+  CHECK(store.diagnostics().size() <= before);
+
+  // The settings file holds what the user changed after the import, so it wins.
+  tree.write("user/andromeda/settings.toml", "# Written by Andromeda\n[layout]\ngap = 13\n");
+  CHECK(store.reload().success);
+  CHECK_EQ(store.config().layout.gap, 13);
+
+  // A damaged setup keeps the configuration in use.
+  tree.write("state/andromeda/setups/1/compositor.toml", "drop = [");
+  CHECK(!store.reload().success);
+  CHECK_EQ(store.config().layout.gap, 13);
+
+  // A config named on the command line is complete as it is.
+  const std::string explicitPath = tree.path("user/andromeda/config.toml").string();
+  std::filesystem::remove(tree.path("user/andromeda/settings.toml"));
+  store.load(explicitPath.c_str());
+  CHECK_EQ(store.config().layout.gap, 7);
+}
+
+ANDROMEDA_TEST(displayChangesAfterAnImportWinOverTheSetup) {
+  const TempConfigTree tree;
+  const ScopedEnvironment configHome("XDG_CONFIG_HOME", tree.path("user").string());
+  const ScopedEnvironment stateHome("XDG_STATE_HOME", tree.path("state").string());
+  tree.write("user/andromeda/config.toml", "include.files = [\"displays.toml\"]\n[output.DP-2]\nscale = 2.0\n");
+  tree.write("user/andromeda/displays.toml", "[output.DP-1]\nscale = 1.25\n[output.DP-2]\nscale = 1.5\n");
+  tree.write("state/andromeda/setups/current/compositor.toml", "drop = []\n[settings.output.DP-1]\nscale = 1.75\n");
+  ConfigStore& store = andromeda::configStore();
+  const auto scale = [&store](std::string_view name) {
+    return store.effective()["output"][name]["scale"].value_or(0.0);
+  };
+  store.load(nullptr);
+  CHECK_EQ(scale("DP-1"), 1.25);
+  CHECK_EQ(scale("DP-2"), 2.0);
+
+  // On trial the setup brings the text our own files will have.
+  tree.write("trial/compositor.toml", "drop = [[\"layout\", \"gap\"]]\n[settings.output.DP-1]\nscale = 1.75\n");
+  tree.write("trial/new/config/settings.toml", "[layout]\ngap = 21\n");
+  tree.write("user/andromeda/settings.toml", "[layout]\ngap = 13\n");
+  const ScopedEnvironment trial("ANDROMEDA_SETUP_DIR", tree.path("trial").string());
+  store.load(nullptr);
+  CHECK_EQ(scale("DP-1"), 1.75);
+  CHECK_EQ(store.config().layout.gap, 21);
+}
+
+ANDROMEDA_TEST(aSetupDropsAShortcutInEverySpelling) {
+  const TempConfigTree tree;
+  const ScopedEnvironment configHome("XDG_CONFIG_HOME", tree.path("user").string());
+  const ScopedEnvironment stateHome("XDG_STATE_HOME", tree.path("state").string());
+  tree.write(
+      "user/andromeda/config.toml",
+      "[keybinds]\n\"mod+shift+y\" = \"window-close\"\n\"Mod+u\" = \"window-close\"\n"
+  );
+  tree.write("state/andromeda/setups/current/compositor.toml", "drop = [[\"keybinds\", \"Mod+Shift+Y\"]]\n");
+  ConfigStore& store = andromeda::configStore();
+  store.load(nullptr);
+  const toml::table* binds = store.effective()["keybinds"].as_table();
+  CHECK(binds != nullptr && binds->size() == 1 && binds->contains("Mod+u"));
+}
+
+// `config export full` written to a file loads as the configuration it came from.
+ANDROMEDA_TEST(exportedDocumentLoadsAsTheSameConfig) {
+  namespace overrides = andromeda::configoverrides;
+  const TempConfig file;
+  file.write("[output.DP-1]\nscale = 1.5\n[layout]\ngap = 7\n[[window_rule]]\nopacity = 0.5\n[window_rule.match]\n"
+             "app_id = \"a.b\"\n[keybinds]\n\"Super+Q\" = \"window-close\"\n");
+  const std::string path = file.path().string();
+  ConfigStore& store = andromeda::configStore();
+  store.load(path.c_str());
+  const andromeda::Config before = store.config();
+  const nlohmann::json document = overrides::activeDocument(store.effective(), store.config());
+
+  std::ostringstream text;
+  text << overrides::toToml(document);
+  file.write(text.str());
+  store.load(path.c_str());
+  for (const auto& diagnostic : store.diagnostics()) {
+    andromeda::test::reportFailure(__FILE__, __LINE__, diagnostic.message);
+  }
+  // The file spells a color in 8-bit hex, so the colors compare through the document.
+  andromeda::Config after = store.config();
+  after.colors = before.colors;
+  CHECK(after == before);
+  CHECK(overrides::activeDocument(store.effective(), store.config()) == document);
+}
 
 ANDROMEDA_TEST(globalShortcutsTableReadsChordsAndReportsReload) {
   const TempConfig file;

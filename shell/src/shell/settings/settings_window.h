@@ -105,10 +105,16 @@ namespace noctalia::theme {
   class ThemeService;
 } // namespace noctalia::theme
 
+namespace setup {
+  class Folder;
+  class Steps;
+}
+
 namespace settings {
   class SettingsDialogPresenter;
   struct SettingsContentContext;
   struct SettingsPage;
+  class SetupController;
 } // namespace settings
 
 // Standalone xdg-toplevel settings UI (same binary as the shell; shares RenderContext).
@@ -192,6 +198,15 @@ public:
   // Also rebuilds the calendar account rows when an account's sync failure changes.
   void setCalendarService(CalendarService* service);
   void setSystemBus(SystemBus* bus) { m_systemBus = bus; }
+  void setSetupFolder(setup::Folder& folder) { m_setupFolder = &folder; }
+  void setSetupSteps(setup::Steps& steps) { m_setupSteps = &steps; }
+  // Your Setup is what the window shows.
+  [[nodiscard]] bool showsSetupSteps() const noexcept {
+    return isOpen() && m_selectedSection == "your-setup" && m_searchQuery.empty();
+  }
+  void onSetupStepsChanged();
+  // The question whether the applied setup stays has been answered.
+  void onSetupAnswered(bool kept);
   void setSessionBus(SessionBus* bus) { m_sessionBus = bus; }
   // Services start after Settings exists, so the pages ask for them when they build.
   void setConnectivityProviders(std::function<INetworkService*()> network, std::function<BluetoothService*()> bluetooth) {
@@ -342,6 +357,7 @@ private:
   void addDevicesContent(float scale);
   void addWallpaperContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addProblemsContent(float scale);
+  void addSetupContent(float scale);
   void addSoftwareUpdateContent(float scale);
   void addWifiContent(float scale);
   [[nodiscard]] network_sign_in::EnterpriseSignIn& signInFor(INetworkService* network);
@@ -521,6 +537,7 @@ private:
   settings::SettingsModalHost m_modalHost;
   std::unique_ptr<settings::SettingsDialogPresenter> m_dialogPresenter;
   std::unique_ptr<settings::SettingsSheetModal> m_editorSheetModal;
+  std::shared_ptr<settings::SetupController> m_setup;
   std::unique_ptr<settings::SettingsControlFactory> m_editorSheetFactory;
   std::vector<std::string> m_editorSheetListPath;
   std::unique_ptr<SelectDropdownPopup> m_selectPopup;
@@ -531,6 +548,7 @@ private:
 
   std::uint32_t m_lastSceneWidth = 0;
   std::uint32_t m_lastSceneHeight = 0;
+  float m_builtScale = 1.0F; // the ui_scale the scene was built at
   ScrollViewState m_sidebarScrollState;
   ScrollViewState m_contentScrollState;
   std::vector<settings::SettingEntry> m_settingsRegistry;
@@ -582,6 +600,8 @@ private:
   std::string m_recordingShortcutRow;
   std::optional<xkb::Catalog> m_xkbCatalog;
   SystemBus* m_systemBus = nullptr;
+  setup::Folder* m_setupFolder = nullptr;
+  setup::Steps* m_setupSteps = nullptr;
   SessionBus* m_sessionBus = nullptr;
   // Exists only while the Date & Time section is showing.
   std::unique_ptr<TimeDateService> m_timeDateService;

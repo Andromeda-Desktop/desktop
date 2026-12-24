@@ -38,7 +38,8 @@ public:
   [[nodiscard]] bool timezonesFailed() const noexcept { return m_timezonesFailed; }
   [[nodiscard]] const std::string& lastError() const noexcept { return m_lastError; }
 
-  void setTimezone(const std::string& zone);
+  // `done` gets "name: message" of a refusal, else nothing.
+  void setTimezone(const std::string& zone, std::function<void(const std::string&)> done = {});
   void setNtp(bool useNtp);
   // usecUtc is absolute; only meaningful while NTP is off.
   void setTime(std::int64_t usecUtc);

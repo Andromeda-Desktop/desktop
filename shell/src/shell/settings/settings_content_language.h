@@ -33,5 +33,7 @@ namespace settings {
 
   // Every supported locale with its glibc display name; blocking (one newlocale each): run it off the main thread.
   [[nodiscard]] std::vector<std::pair<std::string, std::string>> loadLocaleNames();
+  // "English (United States)" from glibc's LC_IDENTIFICATION; the locale id when it is not installed.
+  [[nodiscard]] std::string localeName(const std::string& id);
 
 } // namespace settings

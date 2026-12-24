@@ -199,6 +199,16 @@ void StateStore::set(std::string_view pointer, nlohmann::json value) {
   m_saveTimer.start(kSaveDelay, [this] { save(); });
 }
 
+void StateStore::erase(std::string_view pointer) {
+  const nlohmann::json::json_pointer ptr{std::string(pointer)};
+  if (ptr.empty() || !m_data.contains(ptr)) {
+    return;
+  }
+  m_data.at(ptr.parent_pointer()).erase(ptr.back());
+  m_dirty = true;
+  m_saveTimer.start(kSaveDelay, [this] { save(); });
+}
+
 void StateStore::save() {
   m_saveTimer.stop();
   if (!m_dirty) {

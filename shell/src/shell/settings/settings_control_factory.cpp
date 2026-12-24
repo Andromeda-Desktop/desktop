@@ -1164,11 +1164,7 @@ namespace {
       if (times) {
         return i18n::tr("settings.accessibility.times", "value", std::format("{}", std::round(v * 100.0) / 100.0));
       }
-      // A fraction or factor without a unit reads as a percentage; the stored number is unchanged.
-      if (!integerValue && valueSuffix.empty()) {
-        return std::format("{} %", std::llround(v * 100.0));
-      }
-      return formatSliderValue(v, integerValue) + (valueSuffix.empty() ? std::string{} : " " + valueSuffix);
+      return formatSliderText(v, integerValue, valueSuffix);
     };
 
     Slider* sliderPtr = nullptr;

@@ -21,6 +21,10 @@
 #include "render/scene/countdown_ring_node.h"
 #include "shell/desktop_layout/desktop_layout.h"
 #include "shell/panel/panel_manager.h"
+#include "shell/settings/settings_content_setup.h"
+#include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_page_rows.h"
+#include "shell/setup_wizard/setup_wizard_import.h"
 #include "system/default_app_candidates.h"
 #include "system/desktop_entry.h"
 #include "system/display_manager.h"
@@ -29,6 +33,7 @@
 #include "ui/builders.h"
 #include "ui/dialogs/file_dialog.h"
 #include "ui/palette.h"
+#include "ui/scroll_into_view.h"
 #include "ui/style.h"
 #include "util/qr_image.h"
 
@@ -57,9 +62,24 @@ namespace {
 
   constexpr Logger kLog("setup-wizard");
 
-  enum PageId : int { kWelcome, kAppearance, kLayout, kKeyboard, kTimezone, kPhone, kUnlock, kLogin, kApps, kSearch, kUpdate, kDone };
-  constexpr const char* kPageNames[] = {"welcome", "appearance", "layout", "keyboard", "timezone", "phone", "unlock",
-                                        "login", "apps", "search", "update", "done"};
+  enum PageId : int {
+    kWelcome,
+    kBring,
+    kAppearance,
+    kLayout,
+    kKeyboard,
+    kTimezone,
+    kPhone,
+    kUnlock,
+    kLogin,
+    kApps,
+    kSearch,
+    kUpdate,
+    kDone
+  };
+  constexpr const char* kPageNames[] = {"welcome", "bring", "appearance", "layout", "keyboard", "timezone", "phone",
+                                        "unlock",  "login", "apps",       "search", "update",   "done"};
+  static_assert(std::size(kPageNames) == SetupWizardPanel::kPageCount);
 
   // Thumbnail cell: 3 equal columns in the 640 sheet (592 content - 2 x 4 card - 2 x 8 thumbs - 2 x 8 gaps) / 3.
   constexpr float kThumbWidth = 184.0F;
@@ -118,15 +138,16 @@ namespace {
     });
   }
 
+  void styleCard(Flex& card, float scale) {
+    card.setFill(colorSpecFromRole(ColorRole::GlassCard));
+    card.setRadius(Style::scaledRadius(Tokens::radiusR12, scale));
+    card.setBorder(colorSpecFromRole(ColorRole::GlassCardEdge), 0.5F * scale);
+  }
+
   std::unique_ptr<Flex> makeCard(float scale) {
-    return ui::column({
-        .align = FlexAlign::Stretch,
-        .padding = Tokens::spaceP4 * scale,
-        .fill = colorSpecFromRole(ColorRole::GlassCard),
-        .radius = Style::scaledRadius(Tokens::radiusR12, scale),
-        .border = colorSpecFromRole(ColorRole::GlassCardEdge),
-        .borderWidth = 0.5F * scale,
-    });
+    auto card = ui::column({.align = FlexAlign::Stretch, .padding = Tokens::spaceP4 * scale});
+    styleCard(*card, scale);
+    return card;
   }
 
   std::unique_ptr<Flex> makeListRow(float scale, float height = Tokens::sizeRow) {
@@ -232,7 +253,19 @@ SetupWizardPanel::SetupWizardPanel(
     std::function<SoftwareUpdateService*()> updates
 )
     : m_config(config), m_link(link), m_systemBus(systemBus), m_updates(std::move(updates)), m_user(currentUser()),
-      m_wayland(wayland) {}
+      m_wayland(wayland) {
+  // An import, and its undo, change which pages the wizard still has to ask.
+  if (m_config != nullptr) {
+    m_config->addReloadCallback(
+        [this, alive = std::weak_ptr<bool>(m_alive)] {
+          if (!alive.expired()) {
+            syncPages();
+          }
+        },
+        "setup-wizard"
+    );
+  }
+}
 
 SetupWizardPanel::~SetupWizardPanel() { stopEnrol(); }
 
@@ -259,24 +292,51 @@ void SetupWizardPanel::create() {
   std::error_code linkEc;
   m_linkInstalled = (m_link != nullptr && m_link->available()) || std::filesystem::exists(kLinkUnit, linkEc);
 
+  if (m_import == nullptr) {
+    m_import = std::make_unique<SetupWizardImport>(SetupWizardImport::Host{
+        .config = m_config,
+        .scale = [this] { return contentScale(); },
+        .compositor = [this]() -> const SettingsControl* { return m_compositorSettings.get(); },
+        .switched =
+            [this] {
+              if (m_root != nullptr && m_step == kBring) {
+                advance(1);
+              }
+            },
+        .folder = m_setupFolder,
+        .steps = m_setupSteps,
+    });
+  }
+  m_import->opened();
+
   auto root = ui::column({.out = &m_root, .align = FlexAlign::Stretch});
 
   auto pages = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
-  pages->addChild(buildWelcome(scale));
-  pages->addChild(buildAppearance(scale));
-  pages->addChild(buildLayout(scale));
-  pages->addChild(buildKeyboard(scale));
-  pages->addChild(buildTimezone(scale));
-  pages->addChild(buildPhone(scale));
-  pages->addChild(buildUnlock(scale));
-  pages->addChild(buildLogin(scale));
-  pages->addChild(buildApps(scale));
-  pages->addChild(buildSearch(scale));
-  pages->addChild(buildUpdate(scale));
-  pages->addChild(buildDone(scale));
+  m_crests = {};
+  // A page with a picture keeps it and the title; the others keep the title.
+  const auto pictured = [this, &pages, scale](int page, std::unique_ptr<Flex> column) {
+    pages->addChild(scrollBelow(page, std::move(column), 2, FlexAlign::Center, scale));
+  };
+  const auto titled = [this, &pages, scale](int page, std::unique_ptr<Flex> column) {
+    pages->addChild(scrollBelow(page, std::move(column), 1, FlexAlign::Stretch, scale));
+  };
+  pictured(kWelcome, buildWelcome(scale));
+  pictured(kBring, buildBring(scale));
+  titled(kAppearance, buildAppearance(scale));
+  titled(kLayout, buildLayout(scale));
+  titled(kKeyboard, buildKeyboard(scale));
+  titled(kTimezone, buildTimezone(scale));
+  titled(kPhone, buildPhone(scale));
+  titled(kUnlock, buildUnlock(scale));
+  titled(kLogin, buildLogin(scale));
+  titled(kApps, buildApps(scale));
+  titled(kSearch, buildSearch(scale));
+  titled(kUpdate, buildUpdate(scale));
+  pictured(kDone, buildDone(scale));
   root->addChild(std::move(pages));
 
   auto footer = ui::row({
+      .out = &m_footer,
       .align = FlexAlign::Center,
       .padding = Tokens::spaceP24 * scale,
   });
@@ -313,7 +373,9 @@ void SetupWizardPanel::create() {
       .gap = Tokens::spaceP8 * scale,
       .width = kSlotWidth * scale,
   });
-  trail->addChild(makeRowButton(i18n::tr("setup-wizard.set-up-later"), ButtonVariant::Ghost, scale, [this] { advance(1); }, &m_laterButton));
+  trail->addChild(makeRowButton(
+      i18n::tr("setup-wizard.set-up-later"), ButtonVariant::Ghost, scale, [this] { advance(1); }, &m_laterButton
+  ));
   trail->addChild(ui::button({
       .out = &m_primaryButton,
       .text = i18n::tr("setup-wizard.get-started"),
@@ -328,7 +390,12 @@ void SetupWizardPanel::create() {
   footer->addChild(std::move(trail));
   root->addChild(std::move(footer));
 
-  setRoot(std::move(root));
+  auto frame = ui::node({.out = &m_frame});
+  // The import sheet dims the whole card and keeps its round corners.
+  const float card = Style::scaledRadius(Tokens::componentSheetRadius, scale);
+  frame->setClipRadii(Radii(card, card, card, card));
+  frame->addChild(std::move(root));
+  setRoot(std::move(frame));
   probeUnlock();
   probeSearch();
   m_step = kWelcome;
@@ -345,16 +412,63 @@ std::unique_ptr<Flex> SetupWizardPanel::makePage(int page, float scale, std::str
       .flexGrow = 1.0F,
       .configure = [scale](Flex& f) { f.setPadding(Tokens::spaceP24 * scale, Tokens::spaceP24 * scale, 0.0F, Tokens::spaceP24 * scale); },
   });
-  auto header = ui::column({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * scale});
-  header->addChild(makeLabel(i18n::tr(titleKey), Tokens::typeTitle1, scale, ColorRole::Label1, FontWeight::SemiBold));
+  auto title = makeLabel(i18n::tr(titleKey), Tokens::typeTitle1, scale, ColorRole::Label1, FontWeight::SemiBold);
+  title->setTextAlign(TextAlign::Center);
+  column->addChild(std::move(title));
+  auto text = ui::column({.align = FlexAlign::Center});
+  text->setPadding(Tokens::spaceP4 * scale, 0.0F, 0.0F, 0.0F);
   auto body = makeLabel(i18n::tr(bodyKey), Tokens::typeBody, scale, ColorRole::Label2, FontWeight::Medium);
   body->setTextAlign(TextAlign::Center);
   body->setMaxWidth(560.0F * scale);
   body->setMaxLines(2);
-  header->addChild(std::move(body));
-  column->addChild(std::move(header));
+  text->addChild(std::move(body));
+  column->addChild(std::move(text));
   column->addChild(ui::node({.height = Tokens::spaceP24 * scale}));
   return column;
+}
+
+std::unique_ptr<Flex>
+SetupWizardPanel::scrollBelow(int page, std::unique_ptr<Flex> column, std::size_t fixed, FlexAlign align, float scale) {
+  // Room for the selection rings, which reach past their frames, inside the scroll view's clip.
+  const float ring = kRingOutset * scale;
+  const float side = Tokens::spaceP24 * scale - ring;
+  // A centred page keeps clear of the sheet's edges once its content fills it.
+  const float top = align == FlexAlign::Center ? Tokens::spaceP8 * scale : column->paddingTop();
+  const float bottom = align == FlexAlign::Center ? Tokens::spaceP8 * scale : column->paddingBottom();
+  column->setPadding(top, side, bottom, side);
+  auto scroll = ui::scrollView({
+      .out = &m_scrolls[static_cast<std::size_t>(page)],
+      .contentScale = scale,
+      .scrollbarAutoHide = true,
+      .viewportPaddingH = ring,
+      .viewportPaddingV = 0.0F,
+      .configure = [scale](ScrollView& view) {
+        view.setFlexShrink(1.0F);
+        view.setEdgeFade(Tokens::spaceP24 * scale);
+      },
+  });
+  Flex* content = scroll->content();
+  content->setAlign(align);
+  while (column->children().size() > fixed) {
+    content->addChild(column->removeChild(column->children()[fixed].get()));
+  }
+  // A scroll view takes its width from a stretching column only; the fixed children keep their alignment in their own.
+  for (std::size_t i = 0; align == FlexAlign::Center && i < fixed; ++i) {
+    auto child = column->removeChild(column->children().front().get());
+    auto centred = ui::column({.align = align});
+    centred->addChild(std::move(child));
+    column->addChild(std::move(centred));
+  }
+  column->setAlign(FlexAlign::Stretch);
+  column->addChild(std::move(scroll));
+  return column;
+}
+
+std::unique_ptr<Flex> SetupWizardPanel::makeCrest(int page, float scale, std::unique_ptr<Node> picture, float gap) {
+  auto crest = ui::column({.out = &m_crests[static_cast<std::size_t>(page)], .align = FlexAlign::Center});
+  crest->addChild(std::move(picture));
+  crest->addChild(ui::node({.height = gap * scale}));
+  return crest;
 }
 
 std::unique_ptr<Flex> SetupWizardPanel::makeAlertRow(float scale, Label** textOut, std::function<void()> onRetry) {
@@ -377,12 +491,14 @@ std::unique_ptr<Flex> SetupWizardPanel::buildWelcome(float scale) {
       .paddingH = Tokens::spaceP24 * scale,
       .flexGrow = 1.0F,
   });
-  page->addChild(ui::image({.out = &m_logo, .width = kLogoSize * scale, .height = kLogoSize * scale}));
+  page->addChild(makeCrest(
+      kWelcome, scale, ui::image({.out = &m_logo, .width = kLogoSize * scale, .height = kLogoSize * scale}),
+      Tokens::spaceP24
+  ));
   auto title = makeLabel(i18n::tr("setup-wizard.title"), Tokens::typeLarge, scale, ColorRole::Label1, FontWeight::SemiBold);
   title->setTextAlign(TextAlign::Center);
   title->setMaxWidth(480.0F * scale);
   title->setMaxLines(2);
-  page->addChild(ui::node({.height = Tokens::spaceP24 * scale}));
   page->addChild(std::move(title));
   page->addChild(ui::node({.height = Tokens::spaceP8 * scale}));
   auto body = makeLabel(i18n::tr("setup-wizard.welcome-body"), Tokens::typeBody, scale, ColorRole::Label2, FontWeight::Medium);
@@ -405,6 +521,67 @@ std::unique_ptr<Flex> SetupWizardPanel::buildWelcome(float scale) {
       .radius = Style::pillRadius(buttonHeight, buttonHeight),
       .onClick = [this] { apply(first_start::Event::AccessibilityPressed); },
   }));
+  return page;
+}
+
+std::unique_ptr<Flex> SetupWizardPanel::buildBring(float scale) {
+  auto page = ui::column({
+      .out = &m_pages[kBring],
+      .align = FlexAlign::Center,
+      .justify = FlexJustify::Center,
+      .paddingH = Tokens::spaceP24 * scale,
+      .flexGrow = 1.0F,
+  });
+  auto tile = ui::column({
+      .align = FlexAlign::Center,
+      .justify = FlexJustify::Center,
+      .fill = colorSpecFromRole(ColorRole::Accent),
+      .radius = Style::scaledRadius(Tokens::radiusR20, scale),
+      .width = Tokens::spaceP64 * scale,
+      .height = Tokens::spaceP64 * scale,
+  });
+  tile->addChild(
+      ui::glyph(
+          {.glyph = "package-import",
+           .glyphSize = Tokens::spaceP32 * scale,
+           .color = colorSpecFromRole(ColorRole::OnAccent)}
+      )
+  );
+  page->addChild(makeCrest(kBring, scale, std::move(tile), Tokens::spaceP16));
+  page->addChild(
+      makeLabel(i18n::tr("setup-wizard.bring-title"), Tokens::typeLarge, scale, ColorRole::Label1, FontWeight::SemiBold)
+  );
+  page->addChild(ui::node({.height = Tokens::spaceP8 * scale}));
+  auto body =
+      makeLabel(i18n::tr("setup-wizard.bring-body"), Tokens::typeBody, scale, ColorRole::Label2, FontWeight::Medium);
+  body->setTextAlign(TextAlign::Center);
+  body->setMaxWidth(480.0F * scale);
+  body->setMaxLines(2);
+  page->addChild(std::move(body));
+  page->addChild(ui::node({.height = Tokens::spaceP24 * scale}));
+
+  auto card = makeCard(scale);
+  card->setFillWidth(true);
+  const auto addRow = [this, scale, &card](
+                          std::string_view glyph, const char* title, const char* subtitle, std::function<void()> onClick
+                      ) {
+    Flex* row = settings::page_rows::addTwoLineRow(*card, glyph, i18n::tr(title), i18n::tr(subtitle), scale);
+    row->setPadding(0.0F, Tokens::spaceP12 * scale, 0.0F, Tokens::spaceP12 * scale);
+    row->addChild(settings::page_rows::chevronButton(i18n::tr(title), scale, [this, onClick = std::move(onClick)] {
+      if (!m_preview) {
+        onClick();
+      }
+    }));
+  };
+  addRow("file-settings", "setup-wizard.bring-file", "setup-wizard.bring-file-sub", [this] {
+    m_import->choose(false);
+  });
+  addSeparator(card.get(), 12.0F, scale);
+  addRow("folder", "setup-wizard.bring-folder", "setup-wizard.bring-folder-sub", [this] { m_import->choose(true); });
+  addSeparator(card.get(), 12.0F, scale);
+  addRow("device-desktop", "setup-wizard.bring-new", "setup-wizard.bring-new-sub", [this] { advance(1); });
+  settings::SettingsControlFactory::bindRowClicks(*card);
+  page->addChild(std::move(card));
   return page;
 }
 
@@ -1000,18 +1177,23 @@ std::unique_ptr<Flex> SetupWizardPanel::buildDone(float scale) {
       .paddingH = Tokens::spaceP24 * scale,
       .flexGrow = 1.0F,
   });
-  page->addChild(ui::glyph({
-      .glyph = "circle-check",
-      .glyphSize = 48.0F * scale,
-      .color = colorSpecFromRole(ColorRole::Success),
-  }));
-  page->addChild(ui::node({.height = Tokens::spaceP16 * scale}));
+  page->addChild(makeCrest(
+      kDone, scale,
+      ui::glyph({
+          .glyph = "circle-check",
+          .glyphSize = 48.0F * scale,
+          .color = colorSpecFromRole(ColorRole::Success),
+      }),
+      Tokens::spaceP16
+  ));
   page->addChild(makeLabel(i18n::tr("setup-wizard.done-title"), Tokens::typeLarge, scale, ColorRole::Label1, FontWeight::SemiBold));
   page->addChild(ui::node({.height = Tokens::spaceP8 * scale}));
   page->addChild(makeLabel(i18n::tr("setup-wizard.done-body"), Tokens::typeBody, scale, ColorRole::Label2, FontWeight::Medium));
   page->addChild(ui::node({.height = Tokens::spaceP24 * scale}));
 
   auto column = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP16 * scale, .width = kHeroTextWidth * scale});
+  column->addChild(ui::column({.out = &m_stepsBox, .align = FlexAlign::Stretch}));
+  syncSteps();
   auto tips = makeCard(scale);
   {
     auto row = makeListRow(scale);
@@ -1040,7 +1222,40 @@ std::unique_ptr<Flex> SetupWizardPanel::buildDone(float scale) {
   return page;
 }
 
+void SetupWizardPanel::syncSteps() {
+  if (m_stepsBox == nullptr) {
+    return;
+  }
+  while (!m_stepsBox->children().empty()) {
+    m_stepsBox->removeChild(m_stepsBox->children().back().get());
+  }
+  if (m_setupSteps != nullptr) {
+    const float scale = contentScale();
+    settings::addSetupSteps(*m_stepsBox, scale, *m_setupSteps, [scale](Flex& card) {
+      styleCard(card, scale);
+      // The text starts where that of the tips card does.
+      card.setPadding(Tokens::spaceP4 * scale, Tokens::spaceP12 * scale);
+    });
+  }
+  m_stepsBox->setVisible(!m_stepsBox->children().empty());
+}
+
+void SetupWizardPanel::onSetupStepsChanged() {
+  if (m_root == nullptr) {
+    return;
+  }
+  syncSteps();
+  if (m_import != nullptr) {
+    m_import->stepsChanged();
+  }
+  refreshUi();
+}
+
 bool SetupWizardPanel::pageShown(int page) const {
+  // An imported setup brought its own look, layout and keyboard.
+  if ((page == kAppearance || page == kLayout || page == kKeyboard) && m_import != nullptr && m_import->imported()) {
+    return false;
+  }
   if (page == kUnlock) {
     return m_face.present || m_finger.present;
   }
@@ -1089,6 +1304,9 @@ void SetupWizardPanel::setStep(int step) {
     leavePage(m_step);
   }
   m_step = step;
+  if (ScrollView* view = m_scrolls[static_cast<std::size_t>(m_step)]) {
+    view->setScrollOffset(0.0F);
+  }
   kLog.info("page {}", kPageNames[m_step]);
   if (!m_preview) {
     enterPage(m_step);
@@ -1167,9 +1385,17 @@ void SetupWizardPanel::syncPages() {
   const bool unlockSet = m_face.enrolled > 0 || m_finger.enrolled > 0;
   m_leadButton->setText(i18n::tr(m_step == kWelcome ? "setup-wizard.skip" : "setup-wizard.back"));
   m_leadButton->setVariant(m_step == kWelcome ? ButtonVariant::Ghost : ButtonVariant::Default);
-  show(m_laterButton,
-       (m_step == kPhone && m_phoneState != PhoneState::Paired) || (m_step == kUnlock && !unlockSet) || m_step == kUpdate
-           || (m_step == kLogin && m_loginState != LoginState::On));
+  show(
+      m_laterButton,
+      m_step == kBring
+          || (m_step == kPhone && m_phoneState != PhoneState::Paired)
+          || (m_step == kUnlock && !unlockSet)
+          || m_step == kUpdate
+          || (m_step == kLogin && m_loginState != LoginState::On)
+  );
+  m_laterButton->setText(i18n::tr(m_step == kBring ? "setup-wizard.skip" : "setup-wizard.set-up-later"));
+  // "Bring your setup" goes on through its rows.
+  show(m_primaryButton, m_step != kBring);
   m_primaryButton->setText(i18n::tr(
       m_step == kWelcome ? "setup-wizard.get-started" : (m_step == kDone ? "setup-wizard.done" : "setup-wizard.continue")
   ));
@@ -1665,7 +1891,18 @@ void SetupWizardPanel::doLayout(Renderer& renderer, float width, float height) {
   if (m_root != nullptr) {
     m_root->setPosition(0.0F, 0.0F);
     m_root->setSize(width, height);
-    m_root->layout(renderer);
+    m_frame->setSize(width, height);
+    if (Flex* crest = m_crests[static_cast<std::size_t>(m_step)]) {
+      show(crest, true);
+      LayoutConstraints across;
+      across.setExactWidth(width);
+      const float room = height - m_footer->measure(renderer, {}).height;
+      show(crest, m_pages[static_cast<std::size_t>(m_step)]->measure(renderer, across).height <= room);
+    }
+    if (m_import != nullptr) {
+      m_import->layout(*m_frame, *m_root, renderer, width, height);
+    }
+    m_frame->layout(renderer);
   }
   for (const auto& art : m_modeArts) {
     layoutModeArt(art);
@@ -1688,9 +1925,30 @@ void SetupWizardPanel::doLayout(Renderer& renderer, float width, float height) {
   }
 }
 
+void SetupWizardPanel::doUpdate(Renderer& renderer) {
+  if (m_import != nullptr) {
+    m_import->update(renderer);
+  }
+}
+
+void SetupWizardPanel::scrollFocusedInputIntoView(InputArea* area) {
+  if (ScrollView* view = findEnclosingScrollView(area); view != nullptr) {
+    scrollNodeIntoScrollView(*view, nullptr, *area, Tokens::spaceP8 * contentScale());
+    PanelManager::instance().requestLayout();
+  }
+}
+
 bool SetupWizardPanel::handleGlobalKey(std::uint32_t sym, std::uint32_t modifiers, bool pressed, bool /*preedit*/) {
   if (!pressed) {
     return false;
+  }
+  // Under the import sheet the keys are the sheet's; Escape closes it, not the page.
+  if (m_import != nullptr && m_import->sheetOpen()) {
+    if (!KeybindMatcher::matches(KeybindAction::Cancel, sym, modifiers)) {
+      return false;
+    }
+    m_import->escape(sym, modifiers);
+    return true;
   }
   if (KeybindMatcher::matches(KeybindAction::Cancel, sym, modifiers)) {
     if (m_enrolling != Method::None) {
@@ -1703,7 +1961,7 @@ bool SetupWizardPanel::handleGlobalKey(std::uint32_t sym, std::uint32_t modifier
     }
     return true;
   }
-  if ((sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) && modifiers == 0) {
+  if ((sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) && modifiers == 0 && m_step != kBring) {
     // A control reached by Tab keeps its own Return; a text field's still moves on.
     const InputArea* focused = PanelManager::instance().inputDispatcher().focusedArea();
     bool usable = focused != nullptr && focused->enabled() && focused->textInputClient() == nullptr;
@@ -1838,9 +2096,17 @@ void SetupWizardPanel::onClose() {
     m_link->cancelPairing();
   }
   stopEnrol();
+  if (m_import != nullptr) {
+    m_import->close();
+  }
   m_root = nullptr;
+  m_frame = nullptr;
+  m_stepsBox = nullptr;
   if (m_awaitingAuth) {
     return; // closed by the polkit panel, not by the user: not finished, and its services stay bound
+  }
+  if (m_import != nullptr) {
+    m_import->finished();
   }
   // Both bind only while the wizard is open; their callbacks touch the page widgets freed with the scene.
   m_compositorSettings.reset();

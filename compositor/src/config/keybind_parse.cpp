@@ -1146,6 +1146,12 @@ namespace andromeda {
         && left.mouseButton == right.mouseButton;
   }
 
+  std::string canonicalChord(std::string_view chord) {
+    Keybind bind;
+    std::string form = parseChord(chord, bind) ? formatChord(bind) : std::string();
+    return form.empty() ? std::string(chord) : form;
+  }
+
   std::string formatChord(const Keybind& bind) {
     std::string chord = bind.submap.empty() ? std::string() : "submap[" + bind.submap + "],";
     std::string trigger;

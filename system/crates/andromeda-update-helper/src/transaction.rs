@@ -5,13 +5,20 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use alpm::{Alpm, PrepareData, Progress, Question, TransFlag};
+use alpm::{Alpm, PackageReason, PrepareData, Progress, Question, TransFlag, Usage};
 use anyhow::{Context, Result, anyhow, bail};
 
 pub enum Event {
     /// (stage, percent 0-100, package)
     Progress(String, i32, String),
+    /// Added names that no sync database holds.
+    NotFound(Vec<String>),
 }
+
+pub const INSTALLS: bool = true;
+
+/// Ends the journal line of a new package that only came in as a dependency.
+const DEPENDENCY: &str = " dependency";
 
 /// What an upgrade covers.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -42,6 +49,10 @@ fn stage(progress: Progress) -> &'static str {
     }
 }
 
+fn ignored(name: &str) -> String {
+    format!("install {name} although IgnorePkg lists it")
+}
+
 /// A question whose text is in `accepted` gets "yes"; any other gets the safe answer.
 fn record_questions(alpm: &Alpm, asked: &Rc<RefCell<Vec<String>>>, accepted: &[String]) {
     let asked = asked.clone();
@@ -50,7 +61,7 @@ fn record_questions(alpm: &Alpm, asked: &Rc<RefCell<Vec<String>>>, accepted: &[S
         let yes = |text: &String| crate::helper::accepts(&accepted, text);
         let text = match question.question() {
             Question::InstallIgnorepkg(mut q) => {
-                let text = format!("install {} although IgnorePkg lists it", q.pkg().name());
+                let text = ignored(q.pkg().name());
                 q.set_install(yes(&text));
                 text
             }
@@ -109,6 +120,48 @@ fn add_andromeda(alpm: &Alpm) -> Result<()> {
     Ok(())
 }
 
+/// Adds each name that is a package of a sync database and not installed; returns the names no database holds.
+fn add_requested(
+    alpm: &Alpm,
+    names: &[String],
+    accepted: &[String],
+    asked: &RefCell<Vec<String>>,
+) -> Result<Vec<String>> {
+    let mut not_found = Vec::new();
+    for name in names {
+        if alpm.localdb().pkg(name.as_str()).is_ok() || alpm.trans_add().iter().any(|p| p.name() == name) {
+            continue;
+        }
+        let mut found = None;
+        for db in alpm.syncdbs() {
+            if db.usage().context("database usage")?.contains(Usage::INSTALL)
+                && let Ok(pkg) = db.pkg(name.as_str())
+            {
+                found = Some(pkg);
+                break;
+            }
+        }
+        let Some(pkg) = found else {
+            if !not_found.contains(name) {
+                not_found.push(name.clone());
+            }
+            continue;
+        };
+        // libalpm asks this only for a dependency; pacman asks it for a named package too.
+        if pkg.should_ignore() {
+            let question = ignored(pkg.name());
+            log::warn!("question: {question}");
+            let yes = crate::helper::accepts(accepted, &question);
+            asked.borrow_mut().push(question);
+            if !yes {
+                continue;
+            }
+        }
+        alpm.trans_add_pkg(pkg).map_err(|e| anyhow!("add {name}: {e}"))?;
+    }
+    Ok(not_found)
+}
+
 /// An Andromeda update that also upgrades an installed system package is a partial upgrade: refused.
 fn refuse_system_upgrades(alpm: &Alpm) -> Result<()> {
     let system: Vec<&str> = alpm
@@ -151,7 +204,10 @@ fn open() -> Result<(pacmanconf::Config, Alpm)> {
 /// every package of a cut-off commit is complete and its hooks run. The packages come from the cache the commit
 /// filled.
 pub fn repair(targets: &[String], journal_time: std::time::SystemTime) -> Result<()> {
-    let (_, mut alpm) = open()?;
+    repair_on(open()?.1, targets, journal_time)
+}
+
+fn repair_on(mut alpm: Alpm, targets: &[String], journal_time: std::time::SystemTime) -> Result<()> {
     let lock = std::path::PathBuf::from(alpm.lockfile());
     // A lock older than the journal is the cut-off commit's own; a newer one belongs to a live pacman run.
     if std::fs::metadata(&lock).and_then(|m| m.modified()).is_ok_and(|t| t <= journal_time) {
@@ -166,6 +222,13 @@ pub fn repair(targets: &[String], journal_time: std::time::SystemTime) -> Result
         }
         alpm.trans_prepare().map_err(|e| anyhow!("prepare: {e}"))?;
         alpm.trans_commit().map_err(|e| anyhow!("commit: {e}"))?;
+        // A package the cut-off commit never reached is installed as explicit by the add above.
+        for line in targets.iter().filter_map(|t| t.strip_suffix(DEPENDENCY)) {
+            let name = line.split_once(' ').map_or(line, |(name, _)| name);
+            if let Ok(pkg) = alpm.localdb().pkg(name) {
+                pkg.set_reason(PackageReason::Depend).map_err(|e| anyhow!("{name}: {e}"))?;
+            }
+        }
         Ok(())
     })();
     let _ = alpm.trans_release();
@@ -176,14 +239,27 @@ pub fn repair(targets: &[String], journal_time: std::time::SystemTime) -> Result
 /// `accepted`: the questions the user answered "yes". The commit runs only when the user accepted every question the
 /// prepare asked; a commit-time question that is not accepted gets the safe answer, and its failure ends the run with
 /// the questions (nothing committed).
+/// `add`: packages installed by the same transaction, for `Scope::All` only; `before_commit` gets the journal lines.
 pub fn upgrade(
     scope: Scope,
+    add: &[String],
     dry_run: bool,
     accepted: &[String],
     events: &tokio::sync::mpsc::UnboundedSender<Event>,
     before_commit: &mut dyn FnMut(&[String]) -> Result<()>,
 ) -> Result<Outcome> {
-    let (conf, mut alpm) = open()?;
+    upgrade_on(open()?, scope, add, dry_run, accepted, events, before_commit)
+}
+
+fn upgrade_on(
+    (conf, mut alpm): (pacmanconf::Config, Alpm),
+    scope: Scope,
+    add: &[String],
+    dry_run: bool,
+    accepted: &[String],
+    events: &tokio::sync::mpsc::UnboundedSender<Event>,
+    before_commit: &mut dyn FnMut(&[String]) -> Result<()>,
+) -> Result<Outcome> {
     let asked = Rc::new(RefCell::new(Vec::new()));
     record_questions(&alpm, &asked, accepted);
     if !dry_run {
@@ -208,7 +284,15 @@ pub fn upgrade(
     alpm.trans_init(if dry_run { TransFlag::NO_LOCK } else { TransFlag::NONE }).context("start transaction")?;
     let result = (|| -> Result<Outcome> {
         match scope {
-            Scope::All => alpm.sync_sysupgrade(false).context("system upgrade")?,
+            Scope::All => {
+                // Named packages first, as pacman does: the system upgrade then leaves them alone.
+                let not_found = add_requested(&alpm, add, accepted, &asked)?;
+                if !not_found.is_empty() {
+                    let _ = events.send(Event::NotFound(not_found));
+                }
+                alpm.sync_sysupgrade(false).context("system upgrade")?;
+            }
+            Scope::Andromeda if !add.is_empty() => bail!("packages are only added to a full system upgrade"),
             Scope::Andromeda => add_andromeda(&alpm)?,
         }
         alpm.trans_prepare().map_err(|e| match (scope, e.data()) {
@@ -246,7 +330,13 @@ pub fn upgrade(
         if dry_run || !crate::helper::consented(&questions, accepted) || targets.is_empty() {
             return Ok(Outcome { targets, questions, committed: false });
         }
-        before_commit(&targets)?;
+        let mut journal = targets.clone();
+        for (line, pkg) in journal.iter_mut().zip(alpm.trans_add().iter()) {
+            if pkg.reason() == PackageReason::Depend && alpm.localdb().pkg(pkg.name()).is_err() {
+                line.push_str(DEPENDENCY);
+            }
+        }
+        before_commit(&journal)?;
         alpm.set_progress_cb(events.clone(), |p: Progress, pkg: &str, percent: i32, _: usize, _: usize, tx| {
             let _ = tx.send(Event::Progress(stage(p).to_owned(), percent, pkg.to_owned()));
         });
@@ -269,5 +359,215 @@ pub fn upgrade(
             Err(e.context("the package databases were refreshed, nothing was upgraded"))
         }
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fmt::Write as _;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    use alpm::SigLevel;
+
+    use super::*;
+
+    /// A private root, database and `file://` repository; nothing outside the temporary folder is used.
+    struct Machine {
+        dir: tempfile::TempDir,
+        published: Vec<String>,
+    }
+
+    struct Run {
+        outcome: Outcome,
+        not_found: Vec<String>,
+        journal: Vec<String>,
+    }
+
+    impl Machine {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            for sub in ["root", "db/local", "cache", "repo", "hooks", "pkg", "sync"] {
+                std::fs::create_dir_all(dir.path().join(sub)).unwrap();
+            }
+            std::fs::write(dir.path().join("db/local/ALPM_DB_VERSION"), "9\n").unwrap();
+            Self { dir, published: Vec::new() }
+        }
+
+        fn path(&self, sub: &str) -> PathBuf {
+            self.dir.path().join(sub)
+        }
+
+        fn installed(&self, name: &str, version: &str) {
+            let entry = self.path("db/local").join(format!("{name}-{version}"));
+            std::fs::create_dir_all(&entry).unwrap();
+            let desc = format!("%NAME%\n{name}\n\n%VERSION%\n{version}\n\n%ARCH%\nany\n\n");
+            std::fs::write(entry.join("desc"), desc).unwrap();
+            std::fs::write(entry.join("files"), "").unwrap();
+        }
+
+        /// Puts a package into the repository; `fields` are `(.PKGINFO key, desc section, value)`.
+        fn publish(&mut self, name: &str, version: &str, fields: &[(&str, &str, &str)]) {
+            let stage = self.path("pkg").join(format!("{name}-{version}"));
+            std::fs::create_dir_all(stage.join("usr/share")).unwrap();
+            std::fs::write(stage.join("usr/share").join(name), version).unwrap();
+            let mut info = format!("pkgname = {name}\npkgver = {version}\narch = any\nsize = 1\n");
+            for (key, _, value) in fields {
+                writeln!(info, "{key} = {value}").unwrap();
+            }
+            std::fs::write(stage.join(".PKGINFO"), info).unwrap();
+            let file = format!("{name}-{version}-any.pkg.tar");
+            let package = self.path("repo").join(&file);
+            tar(&package, &stage, &[".PKGINFO", "usr"]);
+
+            let entry = format!("{name}-{version}");
+            let size = std::fs::metadata(&package).unwrap().len();
+            let mut desc = format!(
+                "%FILENAME%\n{file}\n\n%NAME%\n{name}\n\n%VERSION%\n{version}\n\n%CSIZE%\n{size}\n\n\
+                 %ISIZE%\n1\n\n%ARCH%\nany\n\n"
+            );
+            for (_, section, value) in fields {
+                write!(desc, "%{section}%\n{value}\n\n").unwrap();
+            }
+            std::fs::create_dir_all(self.path("sync").join(&entry)).unwrap();
+            std::fs::write(self.path("sync").join(&entry).join("desc"), desc).unwrap();
+            self.published.retain(|e| e.rsplitn(3, '-').nth(2) != Some(name));
+            self.published.push(entry);
+            let entries: Vec<&str> = self.published.iter().map(String::as_str).collect();
+            tar(&self.path("repo/test.db"), &self.path("sync"), &entries);
+        }
+
+        fn alpm(&self, ignored: &[&str]) -> Alpm {
+            let text = |sub: &str| self.path(sub).to_str().unwrap().to_owned();
+            let mut alpm = Alpm::new(text("root"), text("db")).unwrap();
+            alpm.set_hookdirs([text("hooks")].iter()).unwrap();
+            alpm.add_cachedir(text("cache")).unwrap();
+            alpm.set_ignorepkgs(ignored.iter()).unwrap();
+            let db = alpm.register_syncdb_mut("test", SigLevel::NONE).unwrap();
+            db.add_server(format!("file://{}", text("repo"))).unwrap();
+            db.set_usage(Usage::ALL).unwrap();
+            alpm
+        }
+
+        /// `commit` false stops the run where the snapshot would be taken.
+        fn install(&self, add: &[&str], dry_run: bool, accepted: &[&str], ignored: &[&str], commit: bool) -> Run {
+            let add: Vec<String> = add.iter().map(|s| (*s).to_owned()).collect();
+            let accepted: Vec<String> = accepted.iter().map(|s| (*s).to_owned()).collect();
+            let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
+            let mut journal = Vec::new();
+            let result = upgrade_on(
+                (pacmanconf::Config::default(), self.alpm(ignored)),
+                Scope::All,
+                &add,
+                dry_run,
+                &accepted,
+                &events,
+                &mut |lines| {
+                    journal = lines.to_vec();
+                    if commit { Ok(()) } else { Err(anyhow!("cut off")) }
+                },
+            );
+            let outcome = match result {
+                Ok(outcome) => outcome,
+                Err(_) if !commit => Outcome { targets: Vec::new(), questions: Vec::new(), committed: false },
+                Err(e) => panic!("{e:#}"),
+            };
+            let mut not_found = Vec::new();
+            while let Ok(event) = received.try_recv() {
+                if let Event::NotFound(names) = event {
+                    not_found.extend(names);
+                }
+            }
+            Run { outcome, not_found, journal }
+        }
+
+        /// Version and reason of an installed package.
+        fn local(&self, name: &str) -> Option<(String, PackageReason)> {
+            let alpm = self.alpm(&[]);
+            alpm.localdb().pkg(name).ok().map(|p| (p.version().to_string(), p.reason()))
+        }
+    }
+
+    fn tar(target: &Path, from: &Path, entries: &[&str]) {
+        let uid = rustix::process::getuid().as_raw().to_string();
+        let gid = rustix::process::getgid().as_raw().to_string();
+        let status = Command::new("bsdtar")
+            .args(["--uid", &uid, "--gid", &gid, "-cf"])
+            .arg(target)
+            .arg("-C")
+            .arg(from)
+            .args(entries)
+            .status()
+            .unwrap();
+        assert!(status.success(), "bsdtar {}", target.display());
+    }
+
+    fn sorted(mut items: Vec<String>) -> Vec<String> {
+        items.sort();
+        items
+    }
+
+    #[test]
+    fn named_packages_are_installed_with_the_upgrade() {
+        let mut machine = Machine::new();
+        machine.installed("old", "1-1");
+        machine.installed("have", "1-1");
+        machine.publish("old", "2-1", &[]);
+        machine.publish("have", "1-1", &[]);
+        machine.publish("app", "1-1", &[("depend", "DEPENDS", "lib")]);
+        machine.publish("lib", "1-1", &[]);
+        machine.publish("prov", "1-1", &[("provides", "PROVIDES", "virt"), ("group", "GROUPS", "grp")]);
+        let run = machine.install(&["app", "have", "virt", "grp", "nosuch", "app", "nosuch"], false, &[], &[], true);
+        assert!(run.outcome.committed);
+        assert_eq!(sorted(run.outcome.targets), ["app 1-1", "lib 1-1", "old 2-1"]);
+        assert_eq!(run.not_found, ["virt", "grp", "nosuch"]);
+        assert_eq!(sorted(run.journal), ["app 1-1", "lib 1-1 dependency", "old 2-1"]);
+        assert_eq!(machine.local("app"), Some(("1-1".to_owned(), PackageReason::Explicit)));
+        assert_eq!(machine.local("lib"), Some(("1-1".to_owned(), PackageReason::Depend)));
+        assert_eq!(machine.local("old").map(|p| p.0), Some("2-1".to_owned()));
+        assert_eq!(machine.local("prov"), None);
+        assert!(machine.path("root/usr/share/app").exists());
+    }
+
+    #[test]
+    fn a_preview_takes_no_lock_and_syncs_and_installs_nothing() {
+        let mut machine = Machine::new();
+        machine.publish("app", "1-1", &[]);
+        machine.alpm(&[]).syncdbs_mut().update(false).unwrap();
+        machine.publish("later", "1-1", &[]);
+        std::fs::write(machine.path("db/db.lck"), "").unwrap();
+        let run = machine.install(&["app", "later"], true, &[], &[], true);
+        assert!(!run.outcome.committed);
+        assert_eq!(run.outcome.targets, ["app 1-1"]);
+        assert_eq!(run.not_found, ["later"]);
+        assert!(run.journal.is_empty());
+        assert_eq!(machine.local("app"), None);
+        assert!(machine.path("db/db.lck").exists());
+    }
+
+    #[test]
+    fn an_ignored_package_is_installed_only_after_a_yes() {
+        let question = "install app although IgnorePkg lists it";
+        let mut machine = Machine::new();
+        machine.publish("app", "1-1", &[]);
+        let first = machine.install(&["app"], false, &[], &["app"], true);
+        assert!(!first.outcome.committed);
+        assert_eq!(first.outcome.questions, [question]);
+        assert_eq!(machine.local("app"), None);
+        let second = machine.install(&["app"], false, &[question], &["app"], true);
+        assert!(second.outcome.committed);
+        assert_eq!(machine.local("app").map(|p| p.1), Some(PackageReason::Explicit));
+    }
+
+    #[test]
+    fn the_repair_of_a_cut_off_install_keeps_dependencies_as_dependencies() {
+        let mut machine = Machine::new();
+        machine.publish("app", "1-1", &[("depend", "DEPENDS", "lib")]);
+        machine.publish("lib", "1-1", &[]);
+        let run = machine.install(&["app"], false, &[], &[], false);
+        assert_eq!(machine.local("app"), None);
+        repair_on(machine.alpm(&[]), &run.journal, std::time::SystemTime::now()).unwrap();
+        assert_eq!(machine.local("app").map(|p| p.1), Some(PackageReason::Explicit));
+        assert_eq!(machine.local("lib").map(|p| p.1), Some(PackageReason::Depend));
     }
 }

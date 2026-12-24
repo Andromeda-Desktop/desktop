@@ -130,7 +130,12 @@ unit_tests = [
   ['config-section', ['unit/config_section.cpp'], []],
   ['config-change', ['unit/config_change.cpp'], []],
   ['settings-commits', ['unit/settings_commits.cpp'], []],
-  ['config-schema', ['unit/config_schema.cpp'], [andromeda_core_dep]],
+  [
+    'config-schema',
+    ['unit/config_schema.cpp'],
+    [andromeda_core_dep],
+    ['-DANDROMEDA_SETTINGS_SCOPES="' + meson.project_source_root() / 'protocols/settings-scopes.toml' + '"'],
+  ],
   [
     'config-load',
     ['unit/config_load.cpp'],

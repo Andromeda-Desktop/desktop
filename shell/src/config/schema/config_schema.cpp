@@ -527,10 +527,7 @@ namespace noctalia::config::schema {
         field(&NotificationFilterConfig::allowPermanent, "allow_permanent"),
         field(&NotificationFilterConfig::overrideDuration, "override_duration"),
         field(&NotificationFilterConfig::allowedUrgencies, "allowed_urgencies"),
-        custom<NotificationFilterConfig>(
-            "allow_critical", [](const toml::table&, NotificationFilterConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const NotificationFilterConfig&) {}
-        ),
+        retiredField<NotificationFilterConfig>("allow_critical"),
         finalize<NotificationFilterConfig>([](NotificationFilterConfig& filter, std::string_view, Diagnostics&) {
           filter.match = normalizeNotificationMatchToken(filter.match);
           filter.allowedUrgencies = normalizeFilterAllowedUrgencyStrings(filter.allowedUrgencies);
@@ -573,62 +570,20 @@ namespace noctalia::config::schema {
         ),
         // Retired toast keys (the island shows every notification): read and dropped so old configs load without a
         // warning.
-        custom<NotificationConfig>(
-            "position", [](const toml::table&, NotificationConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const NotificationConfig&) {}
-        ),
-        custom<NotificationConfig>(
-            "layer", [](const toml::table&, NotificationConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const NotificationConfig&) {}
-        ),
-        custom<NotificationConfig>(
-            "scale", [](const toml::table&, NotificationConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const NotificationConfig&) {}
-        ),
-        custom<NotificationConfig>(
-            "width", [](const toml::table&, NotificationConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const NotificationConfig&) {}
-        ),
-        custom<NotificationConfig>(
-            "background_opacity", [](const toml::table&, NotificationConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const NotificationConfig&) {}
-        ),
-        custom<NotificationConfig>(
-            "border", [](const toml::table&, NotificationConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const NotificationConfig&) {}
-        ),
-        custom<NotificationConfig>(
-            "border_color", [](const toml::table&, NotificationConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const NotificationConfig&) {}
-        ),
-        custom<NotificationConfig>(
-            "border_width", [](const toml::table&, NotificationConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const NotificationConfig&) {}
-        ),
-        custom<NotificationConfig>(
-            "follow_focused_output", [](const toml::table&, NotificationConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const NotificationConfig&) {}
-        ),
-        custom<NotificationConfig>(
-            "offset_x", [](const toml::table&, NotificationConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const NotificationConfig&) {}
-        ),
-        custom<NotificationConfig>(
-            "offset_y", [](const toml::table&, NotificationConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const NotificationConfig&) {}
-        ),
-        custom<NotificationConfig>(
-            "monitors", [](const toml::table&, NotificationConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const NotificationConfig&) {}
-        ),
-        custom<NotificationConfig>(
-            "collapse_on_dismiss", [](const toml::table&, NotificationConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const NotificationConfig&) {}
-        ),
-        custom<NotificationConfig>(
-            "max_visible", [](const toml::table&, NotificationConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const NotificationConfig&) {}
-        ),
+        retiredField<NotificationConfig>("position"),
+        retiredField<NotificationConfig>("layer"),
+        retiredField<NotificationConfig>("scale"),
+        retiredField<NotificationConfig>("width"),
+        retiredField<NotificationConfig>("background_opacity"),
+        retiredField<NotificationConfig>("border"),
+        retiredField<NotificationConfig>("border_color"),
+        retiredField<NotificationConfig>("border_width"),
+        retiredField<NotificationConfig>("follow_focused_output"),
+        retiredField<NotificationConfig>("offset_x"),
+        retiredField<NotificationConfig>("offset_y"),
+        retiredField<NotificationConfig>("monitors"),
+        retiredField<NotificationConfig>("collapse_on_dismiss"),
+        retiredField<NotificationConfig>("max_visible"),
         field(
             &NotificationConfig::keepDismissedInHistory, "keep_dismissed_in_history",
             RowSpec{.section = "notifications", .group = "history", .tags = "history dismissed toast remove keep"}
@@ -669,10 +624,7 @@ namespace noctalia::config::schema {
             },
             [](toml::table&, const NotificationConfig&) {}
         ),
-        custom<NotificationConfig>(
-            "blacklist_allow_critical", [](const toml::table&, NotificationConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const NotificationConfig&) {}
-        ),
+        retiredField<NotificationConfig>("blacklist_allow_critical"),
         custom<NotificationConfig>(
             "filter_order", [](const toml::table&, NotificationConfig&, std::string_view, Diagnostics&) {},
             [](toml::table& tbl, const NotificationConfig& in) {
@@ -1038,22 +990,10 @@ namespace noctalia::config::schema {
   const Schema<ControlCenterConfig>& controlCenterSchema() {
     static const Schema<ControlCenterConfig> s = {
         // Retired keys (no sidebar; the sheet has a fixed width): read and dropped so old configs load without a warning.
-        custom<ControlCenterConfig>(
-            "sidebar", [](const toml::table&, ControlCenterConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const ControlCenterConfig&) {}
-        ),
-        custom<ControlCenterConfig>(
-            "sidebar_section", [](const toml::table&, ControlCenterConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const ControlCenterConfig&) {}
-        ),
-        custom<ControlCenterConfig>(
-            "width", [](const toml::table&, ControlCenterConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const ControlCenterConfig&) {}
-        ),
-        custom<ControlCenterConfig>(
-            "hidden_tabs", [](const toml::table&, ControlCenterConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const ControlCenterConfig&) {}
-        ),
+        retiredField<ControlCenterConfig>("sidebar"),
+        retiredField<ControlCenterConfig>("sidebar_section"),
+        retiredField<ControlCenterConfig>("width"),
+        retiredField<ControlCenterConfig>("hidden_tabs"),
         retiredField<ControlCenterConfig>("show_shortcut_labels"),
         retiredField<ControlCenterConfig>("show_session_button"),
         retiredField<ControlCenterConfig>("circular_avatar"),
@@ -1615,30 +1555,12 @@ namespace noctalia::config::schema {
   const Schema<ThemeConfig>& themeSchema() {
     static const Schema<ThemeConfig> s = {
         // Retired keys (one token palette, no app templates): read and dropped so old configs load without a warning.
-        custom<ThemeConfig>(
-            "source", [](const toml::table&, ThemeConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const ThemeConfig&) {}
-        ),
-        custom<ThemeConfig>(
-            "builtin", [](const toml::table&, ThemeConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const ThemeConfig&) {}
-        ),
-        custom<ThemeConfig>(
-            "community_palette", [](const toml::table&, ThemeConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const ThemeConfig&) {}
-        ),
-        custom<ThemeConfig>(
-            "custom_palette", [](const toml::table&, ThemeConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const ThemeConfig&) {}
-        ),
-        custom<ThemeConfig>(
-            "wallpaper_scheme", [](const toml::table&, ThemeConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const ThemeConfig&) {}
-        ),
-        custom<ThemeConfig>(
-            "templates", [](const toml::table&, ThemeConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const ThemeConfig&) {}
-        ),
+        retiredField<ThemeConfig>("source"),
+        retiredField<ThemeConfig>("builtin"),
+        retiredField<ThemeConfig>("community_palette"),
+        retiredField<ThemeConfig>("custom_palette"),
+        retiredField<ThemeConfig>("wallpaper_scheme"),
+        retiredField<ThemeConfig>("templates"),
         enumField(
             &ThemeConfig::mode, "mode", kThemeModes,
             RowSpec{
@@ -2285,28 +2207,14 @@ namespace noctalia::config::schema {
         ),
         stringIfNonEmptyField(&ShellConfig::panelAnchorBar, "panel_anchor_bar"),
         // Retired keys (no upstream server calls): read and dropped so old configs load without a warning.
-        custom<ShellConfig>(
-            "external_ip_enabled", [](const toml::table&, ShellConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const ShellConfig&) {}
-        ),
-        custom<ShellConfig>(
-            "telemetry_enabled", [](const toml::table&, ShellConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const ShellConfig&) {}
-        ),
+        retiredField<ShellConfig>("external_ip_enabled"),
+        retiredField<ShellConfig>("telemetry_enabled"),
         field(&ShellConfig::setupWizardEnabled, "setup_wizard_enabled"),
         // Retired keys (Andromeda only): read and dropped so old configs load without a warning.
         retiredField<ShellConfig>("settings_show_advanced"),
         retiredField<ShellConfig>("umbriel_overview_type_to_launch_enabled"),
-        custom<ShellConfig>(
-            "niri_overview_type_to_launch_enabled",
-            [](const toml::table&, ShellConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const ShellConfig&) {}
-        ),
-        custom<ShellConfig>(
-            "niri_overview_close_on_launch_enabled",
-            [](const toml::table&, ShellConfig&, std::string_view, Diagnostics&) {},
-            [](toml::table&, const ShellConfig&) {}
-        ),
+        retiredField<ShellConfig>("niri_overview_type_to_launch_enabled"),
+        retiredField<ShellConfig>("niri_overview_close_on_launch_enabled"),
         retiredField<ShellConfig>("andromeda_overview_type_to_launch_enabled"),
         field(
             &ShellConfig::andromedaAudioProviderEnabled, "andromeda_audio_provider_enabled",
@@ -2702,6 +2610,15 @@ namespace noctalia::config::schema {
       return root;
     }
 
+    // Keys of one placed widget; "settings" holds the keys of its type.
+    const std::unordered_set<std::string>& placedWidgetKeys() {
+      static const std::unordered_set<std::string> keys = {
+          "id",        "type",       "output",   "cx",     "cy",     "placement_width", "placement_height",
+          "box_width", "box_height", "rotation", "flip_x", "flip_y", "enabled",         "settings",
+      };
+      return keys;
+    }
+
     bool isKnownDesktopWidgetPath(const std::vector<std::string>& path) {
       if (path.size() == 2 && path[1] == "widget_order") {
         return true;
@@ -2712,11 +2629,7 @@ namespace noctalia::config::schema {
       if (path.size() <= 3) {
         return true;
       }
-      static const std::unordered_set<std::string> kWidgetKeys = {
-          "id",        "type",       "output",   "cx",     "cy",     "placement_width", "placement_height",
-          "box_width", "box_height", "rotation", "flip_x", "flip_y", "enabled",         "settings",
-      };
-      if (!kWidgetKeys.contains(path[3])) {
+      if (!placedWidgetKeys().contains(path[3])) {
         return false;
       }
       return path.size() == 4 || path[3] == "settings";
@@ -2770,6 +2683,28 @@ namespace noctalia::config::schema {
       return false; // unknown section
     }
     return unknown.empty();
+  }
+
+  std::vector<std::string> settingPaths() {
+    std::vector<std::string> paths;
+    for (const SectionSpec& spec : sections()) {
+      spec.listPaths(paths);
+      paths.insert(paths.end(), spec.allowUnknownPaths.begin(), spec.allowUnknownPaths.end());
+    }
+    paths.insert(paths.end(), {"bar.order", "bar.<name>.position"});
+    listSettingPaths(barFieldsSchema(), "bar.<name>", paths);
+    listSettingPaths(barMonitorOverrideSchema(), "bar.<name>.monitor.<match>", paths);
+    listSettingPaths(desktopWidgetsSchema(), "desktop_widgets", paths);
+    listSettingPaths(lockscreenWidgetsSchema(), "lockscreen_widgets", paths);
+    for (const std::string_view section : {"desktop_widgets", "lockscreen_widgets"}) {
+      paths.push_back(joinPath(section, "widget_order"));
+      for (const std::string& key : placedWidgetKeys()) {
+        if (key != "settings") {
+          paths.push_back(joinPath(joinPath(section, "widget.<id>"), key));
+        }
+      }
+    }
+    return paths;
   }
 
   namespace {
@@ -3012,11 +2947,7 @@ namespace noctalia::config::schema {
           field(&BarCapsuleGroupStyle::accordion, "accordion"),
           field(&BarCapsuleGroupStyle::hoverAsOne, "hover_as_one"),
           enumField(&BarCapsuleGroupStyle::accordionDirection, "accordion_direction", kBarAccordionDirections),
-          // Retired key: read and dropped so old configs load without a warning.
-          custom<BarCapsuleGroupStyle>(
-              "accordion_duration", [](const toml::table&, BarCapsuleGroupStyle&, std::string_view, Diagnostics&) {},
-              [](toml::table&, const BarCapsuleGroupStyle&) {}
-          ),
+          retiredField<BarCapsuleGroupStyle>("accordion_duration"),
           optionalIntField(&BarCapsuleGroupStyle::accordionDelayMs, "accordion_delay_ms", kBarCapsuleAccordionMsRange),
           optionalIntField(&BarCapsuleGroupStyle::widgetSpacing, "widget_spacing"),
       };

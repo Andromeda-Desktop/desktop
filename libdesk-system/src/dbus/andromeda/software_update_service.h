@@ -58,8 +58,16 @@ struct SoftwareUpdateError {
   std::string message;
 };
 
+// How an install() goes. Done and Failed end it.
+struct SoftwareInstallEvent {
+  enum class Kind { Done, Failed, Asks, Resumed };
+  Kind kind = Kind::Done;
+  SoftwareUpdateError error;         // Failed
+  std::vector<std::string> notFound; // Done: names no source has
+};
+
 // Client of org.andromeda.Update1 (session: what is available, Arch news) and org.andromeda.UpdateHelper1 (system:
-// the upgrade itself, polkit-gated). docs/system.md §1.
+// the upgrade itself, polkit-gated), and the shell's runner of flatpak. docs/system.md §1.
 class SoftwareUpdateService {
 public:
   using RunState = UpdateRunState;
@@ -118,6 +126,24 @@ public:
   // NeedsChoice: runs the update that asked again, in its scope, with "yes" to the questions shown; the helper
   // commits only when every question the new run asks is one of these.
   void acceptAndUpgrade();
+  // The full update with `packages` added. One at a time; `listener` hears how it goes, from the main loop.
+  void install(std::vector<std::string> packages, std::function<void(const SoftwareInstallEvent&)> listener);
+  // "Yes" to what the install asked.
+  void acceptInstall();
+  // Nobody wants the install any more: a waiting or asking one is dropped, a running transaction ends by itself.
+  void dropInstall();
+
+  struct FlatpakResult {
+    std::vector<std::string> notFound;
+    std::string error; // empty: everything found is installed
+  };
+  // Installs from Flathub for this user, one app after the other; `progress` comes before each one.
+  void installFlatpaks(
+      std::vector<std::string> ids, std::function<void(std::size_t index, std::size_t total)> progress,
+      std::function<void(FlatpakResult)> done
+  );
+  // Ends the install; its callbacks are not called.
+  void cancelFlatpaks();
   // The last run was an Andromeda-only update that needs newer system packages first.
   [[nodiscard]] bool needsSystemFirst() const noexcept {
     return m_run.state() == RunState::Failed && m_resultMessage.starts_with("needs a system update first");
@@ -169,8 +195,20 @@ private:
   struct Choice {
     std::vector<std::string> questions;
     bool andromeda = false;
+    bool install = false;
   };
   Choice m_choice;
+  struct Install {
+    std::vector<std::string> packages;
+    std::function<void(const SoftwareInstallEvent&)> listener;
+    std::vector<std::string> notFound;
+    std::vector<std::string> questions;
+  };
+  std::optional<Install> m_install;
+  void installEvent(SoftwareInstallEvent::Kind kind, SoftwareUpdateError error = {});
+  struct Flatpaks;
+  std::shared_ptr<Flatpaks> m_flatpaks;
+  void runFlatpak(std::shared_ptr<Flatpaks> run);
   bool m_restartNeeded = false;
   // Read again each time Update1's properties load, which it changes after any package database change.
   bool m_sessionOutdated = false;

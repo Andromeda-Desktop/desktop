@@ -866,6 +866,30 @@ void ConfigService::removePluginSource(std::string_view name) {
   fireReloadCallbacks();
 }
 
+void ConfigService::adoptThemeMode(ThemeMode mode) { decideThemeMode(mode, shellThemeMode(m_config.theme)); }
+
+void ConfigService::decideThemeMode(ThemeMode mode, ThemeMode before) {
+  if (m_dirs != nullptr) {
+    m_dirs->processEvents();
+  }
+  const auto later = [this, mode, before] { decideThemeMode(mode, before); };
+  if (m_pendingWatchReload != WatchReload::None) {
+    m_deferredMutations.emplace_back(later);
+    return;
+  }
+  if (deferWhileOverridesUnsettled(later)) {
+    return;
+  }
+  const ThemeMode now = shellThemeMode(m_config.theme);
+  const bool adopted = now == before && now != mode;
+  if (m_themeModeDecided) {
+    m_themeModeDecided(adopted);
+  }
+  if (adopted) {
+    setThemeMode(mode);
+  }
+}
+
 void ConfigService::setThemeMode(ThemeMode mode) {
   if (deferWhileOverridesUnsettled([this, mode] { setThemeMode(mode); })) {
     return;
@@ -965,6 +989,34 @@ namespace {
     sectionTbl.insert_or_assign("widget_order", std::move(widgetOrder));
   }
 
+  // Erases the keys of `section` that say what `base` already says; an empty list says what a missing one does.
+  void dropSameAsBase(toml::table& section, const toml::table* base) {
+    const auto only = [](const toml::table* table, const std::string& key) {
+      toml::table out;
+      const toml::node* node = table != nullptr ? table->get(key) : nullptr;
+      if (node != nullptr) {
+        node->visit([&](const auto& value) {
+          if constexpr (requires { value.empty(); value.begin(); }) {
+            if (value.empty()) {
+              return;
+            }
+          }
+          out.insert(key, value);
+        });
+      }
+      return out;
+    };
+    std::vector<std::string> keys;
+    for (const auto& [key, node] : section) {
+      keys.emplace_back(key.str());
+    }
+    for (const std::string& key : keys) {
+      if (only(&section, key) == only(base, key)) {
+        section.erase(key);
+      }
+    }
+  }
+
 } // namespace
 
 bool ConfigService::setDesktopWidgetsState(const DesktopWidgetsConfig& desktopWidgets) {
@@ -1004,6 +1056,17 @@ bool ConfigService::setLockscreenWidgetsState(const LockscreenWidgetsConfig& loc
   sectionTbl->insert_or_assign("enabled", lockscreenWidgets.enabled);
   sectionTbl->insert_or_assign("schema_version", static_cast<std::int64_t>(lockscreenWidgets.schemaVersion));
   writeWidgetsPlacementToTable(*sectionTbl, lockscreenWidgets.grid, lockscreenWidgets.widgets);
+
+  // The state keeps only what the config files and the built-in values do not give without it.
+  std::string error;
+  const std::string without = buildEffectiveConfigFromSources(m_configDir, "", &error);
+  if (error.empty()) {
+    const toml::table base = toml::parse(without);
+    dropSameAsBase(*sectionTbl, base["lockscreen_widgets"].as_table());
+    if (sectionTbl->empty()) {
+      next.erase("lockscreen_widgets");
+    }
+  }
 
   return commitOverrideTable(std::move(next), nullptr);
 }

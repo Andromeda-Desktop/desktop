@@ -986,6 +986,7 @@ PangoLayout* CairoTextRenderer::buildLayout(
   // blow up memory / GL textures. Higher than any real UI needs, so unlimited
   // wrap never reaches it in practice.
   constexpr int kHardMaxLines = 500;
+  const int spacing = static_cast<int>(std::lround(font.tracking * fontSize * contentScale * PANGO_SCALE));
   if (!font.features.empty() || maxWidthPxScaled > 0.0F || font.tracking != 0.0F) {
     PangoAttrList* existingAttrs = pango_layout_get_attributes(layout);
     PangoAttrList* attrs = existingAttrs != nullptr ? pango_attr_list_copy(existingAttrs) : pango_attr_list_new();
@@ -996,7 +997,6 @@ PangoLayout* CairoTextRenderer::buildLayout(
       pango_attr_list_insert(attrs, featureAttr);
     }
     if (font.tracking != 0.0F) {
-      const int spacing = static_cast<int>(std::lround(font.tracking * fontSize * contentScale * PANGO_SCALE));
       PangoAttribute* letterSpacing = pango_attr_letter_spacing_new(spacing);
       letterSpacing->start_index = 0;
       letterSpacing->end_index = PANGO_ATTR_INDEX_TO_TEXT_END;
@@ -1019,7 +1019,8 @@ PangoLayout* CairoTextRenderer::buildLayout(
 
   if (maxWidthPxScaled > 0.0F) {
     const int lineBudget = maxLines > 0 ? std::min(maxLines, kHardMaxLines) : kHardMaxLines;
-    pango_layout_set_width(layout, static_cast<int>(maxWidthPxScaled * PANGO_SCALE));
+    // Pango fits a line with the spacing after its last glyph, which the measured width does not have.
+    pango_layout_set_width(layout, static_cast<int>(maxWidthPxScaled * PANGO_SCALE) + std::max(0, spacing));
     pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
     pango_layout_set_height(layout, -lineBudget);
     pango_layout_set_ellipsize(layout, pangoEllipsize);

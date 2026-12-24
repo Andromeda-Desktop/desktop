@@ -43,6 +43,7 @@ def resolve(unit, abi, package, build):
             "service": f"usr/share/dbus-1/services/{app_id}.service",
             "icon": f"usr/share/icons/hicolor/scalable/apps/{app_id}.svg",
             "translation": f"usr/share/andromeda/translations/{unit}/en.json",
+            "settings": f"usr/share/andromeda/settings-defaults/{unit}.toml",
         },
     }
 
