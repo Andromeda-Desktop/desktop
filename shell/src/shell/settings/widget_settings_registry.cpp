@@ -290,6 +290,7 @@ namespace settings {
         {.type = "keyboard_layout", .labelKey = "settings.widgets.types.keyboard-layout", .glyph = "keyboard"},
         {.type = "launcher", .labelKey = "settings.widgets.types.launcher", .glyph = "search"},
         {.type = "live_ahead", .labelKey = "settings.widgets.types.live-ahead", .glyph = "calendar-event"},
+        {.type = "live_capsules", .labelKey = "settings.widgets.types.live-capsules", .glyph = "activity"},
         {.type = "live_left", .labelKey = "settings.widgets.types.live-left", .glyph = "history"},
         {.type = "live_places", .labelKey = "settings.widgets.types.live-places", .glyph = "activity"},
         {.type = "lock_keys", .labelKey = "settings.widgets.types.lock-keys", .glyph = "lock"},

@@ -9,11 +9,15 @@
   Shelf says how many files it holds and takes files dropped on it; the clipboard shows a check for 1.5 s after a copy.
 - **Taskbar (Windows layout):** nothing on it moves or resizes because of what is open or running (user, 2026-12-23).
   Start keeps one place, set by the bar's width alone; apps are added after it. Left of Start are fixed places of
-  180, 4 apart, 12 from the edge: none below 1064, one from there, two from 1248, three from 1432, four from 1616.
+  160, 8 apart, 12 from the edge and 16 from Start: none below 1112, one from there, two from 1280, three from 1448,
+  four from 1616.
   Search is a pill from 1800 up, a cell below that. Live content appears only inside those places.
-- **Live places:** at rest the first place says the weather and its next change, the second the next event. A running
-  thing (call, recording, paused job, file job, transfer, planned shutdown) takes an empty place, then the event's,
-  then the weather's, and keeps it until it ends; the next one waits as "+1". Faces cross in place on fade / fade_out,
+- **Live places:** at rest they say, in this order, what the user left (as beside the clock), the weather with its next
+  change, the next event, and a Focus one press away; with fewer places the Focus stays out first, then a distant event,
+  then the weather, while an event at hand or a running Focus goes before all (`live_rest_plan.h`). Each is a soft plate
+  (fill_1, r 12), so a button belongs to its words. A running thing (call, recording, paused job, file job, transfer,
+  planned shutdown) takes an empty place, then the last one that rests, and keeps it until it ends; the next one waits as
+  "+1". A call or a recording never waits: the least important job that shows makes room. Faces cross in place on fade / fade_out,
   the ring is accent, and the place under the pointer never changes. A bar with places shows no activity card, except
   for a ringing call.
 - **Beside the clock (islands bar):** two pills as wide as the clock (160), 8 from it. Before it, what the user left: a
@@ -23,6 +27,9 @@
   is never empty for show: with nothing true to say it is not drawn, and its room stays, so the clock never moves. The
   words change under the pointer to what a press does; only a running thing has a button. Names are left out while the
   screen is shared or recorded. The clock keeps a call and a recording. A bar narrower than 1224 has the clock alone.
+- **Live capsules (macOS layout):** the same things in capsules of 160 x 24 before the tray, 8 apart: two from 1600 up,
+  one from 1280, by the bar's width alone. One line, ends 12, everything round 20 with an inset of 2. The first says what
+  the user left, the second what is ahead; one alone says what is about to happen, else what the user left.
 - **Sheets under islands:** 8 below the island, aligned to the island's outer edge (right sheet: right edges equal).
 - **Dock:** 8 from the bottom edge, centred. Windows end 8 above it when it is not set to hide.
 - **Tiling:** 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the
