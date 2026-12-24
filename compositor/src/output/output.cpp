@@ -3903,23 +3903,26 @@ namespace andromeda {
 
   int Output::onFadeBufferTimer(void* data) {
     auto* self = static_cast<Output*>(data);
-    if (!self->m_output->enabled) {
+    if (!self->m_output->enabled || !outputFrameAllowed(self->m_server->stopping(), self->m_server->session())) {
       return 0;
     }
-    // The allocation blocks every output, so all of them have to be still.
+    // The allocation blocks every output, so all of them have to be still, with no frame on its way.
     const auto quietSince = std::chrono::steady_clock::now() - kFadeBufferQuiet;
-    const bool busy = fx_renderer_work_pending(self->m_server->renderer())
-        || !fx_renderer_context_home(self->m_server->renderer())
+    const bool busy = self->m_server->configuredWorkPending()
+        || fx_renderer_work_pending(self->m_server->renderer())
         || std::ranges::any_of(self->m_server->outputs(), [&](const auto& output) {
-             return output->m_lastCommit > quietSince;
+             return output->m_lastCommit > quietSince || !output->renderIdle()
+                 || (output->m_output->enabled && output->m_sceneOutput != nullptr
+                     && wlr_scene_output_needs_frame(output->m_sceneOutput));
            });
-    // After a failure the next commit tries again.
-    if (!busy && !fx_renderer_prepare_fade_buffer(self->m_output)) {
-      return 0;
-    }
     if (!busy) {
-      // Counts as a commit: another output whose timer is due now waits its turn.
+      const bool prepared = fx_renderer_prepare_fade_buffer(self->m_output);
+      // Counts as a commit, failed or not: another output whose timer is due now waits its turn.
       self->m_lastCommit = std::chrono::steady_clock::now();
+      if (!prepared) {
+        // The next commit tries again.
+        return 0;
+      }
     }
     self->armFadeBuffers();
     return 0;
