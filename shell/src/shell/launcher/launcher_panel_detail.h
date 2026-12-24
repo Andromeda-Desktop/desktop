@@ -1061,7 +1061,8 @@ namespace launcher_detail {
         return;
       }
       m_liftAnim = animations->animateSpring(
-          m_lift, target, Style::spring(Tokens::springSnap), [this](float t) { applyLift(t); }, [this] { m_liftAnim = 0; }
+          m_lift, target, Style::spring(Tokens::springSnap), [this](float t) { applyLift(t); }, [this] { m_liftAnim = 0; },
+          this
       );
     }
 
