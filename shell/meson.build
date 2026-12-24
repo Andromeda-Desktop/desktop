@@ -1585,6 +1585,7 @@ if build_tests
     'settings_choices',
     'settings_duration_choices',
     'settings_update_problem',
+    'settings_reachable_rows',
     'settings_rows_generated',
     'settings_rows_roundtrip',
     'shared_worker',
@@ -1647,7 +1648,7 @@ if build_tests
       override_options: ['b_ndebug=false'],
     )
     test_args = []
-    if test_name == 'desktop_entry_localization' or test_name == 'emoji_provider' or test_name == 'launcher_settings'
+    if test_name == 'desktop_entry_localization' or test_name == 'emoji_provider' or test_name == 'launcher_settings' or test_name == 'settings_reachable_rows'
       test_args = [_assets_dir]
     elif test_name == 'theme_package'
       test_args = [meson.project_source_root() / 'protocols' / 'theme-vocabulary.toml']
