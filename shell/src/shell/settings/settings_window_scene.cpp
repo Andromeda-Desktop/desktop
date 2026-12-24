@@ -914,6 +914,7 @@ settings::SettingsContentContext SettingsWindow::makeContentContext(
       .expandedGroupsByPage = m_expandedSettingGroups,
       .actionCatalog = gestureActionCatalog(),
       .openSearchResult = [this](const settings::SettingEntry& entry) { openSearchResult(entry); },
+      .openPlace = [this](const settings::SettingsPlace& place) { openPlace(place); },
       .requestRebuild = requestRebuild,
       .requestContentRebuild = requestContent,
       .resetContentScroll = [this] { m_contentScrollState.offset = 0.0F; },
@@ -1255,6 +1256,9 @@ void SettingsWindow::rebuildSettingsContent() {
     settings::SettingsControlFactory::bindRowClicks(*m_pageFooter);
   }
   settings::SettingsControlFactory::bindRowClicks(*m_contentContainer);
+  if (pageRows && m_highlightKey.starts_with("place:")) {
+    highlightPlace(makeContentContext(cfg, selectedBar, selectedMonitorOverride));
+  }
   logSettingsProfile("rebuildContent plugins", phaseProfileWatch);
   logSettingsProfile("rebuildContent total", totalProfileWatch);
   if (noctalia::profiling::enabled()) {
@@ -1296,6 +1300,7 @@ std::unique_ptr<Flex> SettingsWindow::buildSearchField(float scale) {
           m_searchDebounceTimer.start(kSearchDebounceInterval, [this] { requestContentRebuild(); });
         }
       },
+      .onSubmit = [this](const std::string&) { openFirstSearchResult(); },
   });
   m_settingsSearchInput = searchInputPtr;
   if (searchInputPtr != nullptr && searchInputPtr->inputArea() != nullptr) {

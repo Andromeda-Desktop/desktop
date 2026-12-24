@@ -1,0 +1,216 @@
+#include "shell/settings/settings_places.h"
+
+#include "i18n/i18n.h"
+#include "shell/settings/settings_pages.h"
+#include "util/string_utils.h"
+
+#include <algorithm>
+#include <array>
+#include <ranges>
+
+namespace settings {
+  namespace {
+
+    constexpr std::string_view kIdPrefix = "place:";
+
+    // Page order is the sidebar's; rows stand in the order their page draws them.
+    constexpr auto kPlaces = std::to_array<SettingsPlace>({
+        {"wifi", {}, "wifi wireless wlan internet"},
+        {"wifi", "settings.wifi.known", "saved forget password join"},
+        {"bluetooth", {}, "wireless headphones"},
+        {"bluetooth", "settings.bluetooth.mine", "pair paired connect headphones keyboard mouse"},
+        {"network", {}, "internet connection lan"},
+        {"network", "settings.network.ethernet", "cable wired lan"},
+        {"network", "settings.network.cellular", "sim mobile lte 5g"},
+        {"network", "settings.network.vpn", "wireguard openvpn tunnel"},
+        {"network", "settings.wifi.ip-address", "ip dns address"},
+        {"appearance", {}, "theme look style"},
+        {"wallpaper", {}, "background picture"},
+        {"lock-screen", {}, "lock password greeting"},
+        {"desktop-dock", {}, "taskbar panel icons"},
+        {"bar", {}, "panel taskbar widgets tray"},
+        {"notifications", {}, "alerts pop-ups focus do not disturb"},
+        {"displays", {}, "monitor screen"},
+        {"displays", "settings.displays.size", "scale scaling zoom dpi bigger larger"},
+        {"displays", "settings.displays.resolution", "pixels 1080p 1440p 4k"},
+        {"displays", "settings.displays.refresh-rate", "hz hertz fps"},
+        {"displays", "settings.displays.rotation", "rotate turn portrait landscape orientation"},
+        {"displays", "settings.displays.mirror", "duplicate extend projector second screen"},
+        {"displays", "settings.displays.lid-close", "laptop external"},
+        {"displays", "settings.displays.lid-keep-awake", "laptop sleep clamshell"},
+        {"displays", "settings.displays.vrr", "adaptive sync freesync g-sync vrr games"},
+        {"displays", "settings.displays.hdr", "high dynamic range"},
+        {"displays", "settings.displays.tearing", "games vsync latency"},
+        {"displays", "settings.displays.workspace-count", "virtual desktops spaces"},
+        {"displays", "settings.displays.workspace-axis", "virtual desktops horizontal vertical"},
+        {"displays", "settings.displays.cyclic-workspaces", "virtual desktops loop"},
+        {"sound", {}, "audio volume"},
+        {"sound", "settings.sound.output", "audio speakers headphones hdmi"},
+        {"sound", "settings.sound.output-volume", "audio loudness louder"},
+        {"sound", "settings.sound.input", "audio microphone mic"},
+        {"sound", "settings.sound.input-volume", "audio microphone mic gain"},
+        {"sound", "settings.sound.apps", "audio volume mixer per app"},
+        {"sound", "settings.sound.enhance-speakers", "audio bass equalizer tuning"},
+        {"sound", "settings.sound.style", "audio equalizer music movie voice"},
+        {"power", {}, "energy charge"},
+        {"power", "settings.power.mode", "performance balanced saver profile"},
+        {"power", "settings.power.limit", "battery charge 80"},
+        {"power", "settings.power.lid-battery", "laptop close sleep"},
+        {"power", "settings.power.lid-power", "laptop close sleep plugged in"},
+        {"power", "settings.power.lid-docked", "laptop close external monitor"},
+        {"power", "settings.power.power-key", "press shut down"},
+        {"power", "settings.power.sleep-mode", "suspend standby s3 s0"},
+        {"power", "settings.power.hibernate-after", "suspend disk swap"},
+        {"power", "settings.power.schedule", "timer turn off"},
+        {"power", "settings.power.app-rules", "background apps battery"},
+        {"power", "settings.power.battery-health", "capacity cycles wear"},
+        {"power", "settings.power.sot", "usage chart"},
+        {"keyboard", {}, "typing keys"},
+        {"keyboard", "settings.input.keyboard.add-source", "layout language qwerty nepali"},
+        {"keyboard", "settings.input.keyboard.variant", "layout dvorak colemak"},
+        {"keyboard", "settings.input.keyboard.repeat-rate", "hold key speed"},
+        {"keyboard", "settings.input.keyboard.repeat-delay", "hold key"},
+        {"keyboard", "settings.input.keyboard.numlock", "number pad"},
+        {"keyboard", "settings.input.keyboard.mac-edit-shortcuts", "command cmd mac"},
+        {"keyboard", "settings.input.keyboard.track-layout", "layout per window"},
+        {"keyboard", "settings.input.keyboard.caps-lock", "escape ctrl remap"},
+        {"keyboard", "settings.input.keyboard.compose", "accents special characters"},
+        {"keyboard", "settings.navigation.categories.shortcuts", "keybinds hotkeys keyboard keys"},
+        {"mouse", {}, "pointer trackpad cursor"},
+        {"mouse", "settings.input.pointer.theme", "mouse arrow"},
+        {"mouse", "settings.input.pointer.size", "mouse arrow bigger"},
+        {"mouse", "settings.input.pointer.hide-while-typing", "mouse cursor"},
+        {"mouse", "settings.input.pointer.hide-after", "mouse cursor"},
+        {"mouse", "settings.input.pointer.middle-click-paste", "mouse primary selection"},
+        {"mouse", "settings.input.touchpad.enabled", "trackpad disable"},
+        {"mouse", "settings.input.touchpad.tap", "trackpad touchpad"},
+        {"mouse", "settings.input.touchpad.natural-scroll", "trackpad touchpad mouse reverse direction"},
+        {"mouse", "settings.input.touchpad.scroll-speed", "trackpad touchpad"},
+        {"mouse", "settings.input.touchpad.disable-while-typing", "trackpad touchpad palm"},
+        {"mouse", "settings.input.touchpad.click-method", "trackpad touchpad right click"},
+        {"mouse", "settings.input.touchpad.left-handed", "mouse swap buttons"},
+        {"mouse", "settings.input.accel-profile", "mouse touchpad flat"},
+        {"mouse", "settings.input.tablet", "pen stylus wacom drawing"},
+        {"mouse", "settings.input.touchscreen", "touch finger"},
+        {"printers", {}, "print scanner cups"},
+        {"printers", "settings.printers.nearby", "add new print"},
+        {"devices", {}, "android link"},
+        {"devices", "settings.devices.phones", "android link pair share"},
+        {"windows", {}, "tiling workspaces snapping title bar overview hot corners"},
+        {"launcher", {}, "start menu clipboard"},
+        {"screenshot", {}, "capture print screen"},
+        {"default-apps", {}, "open with applications"},
+        {"default-apps", "settings.default-apps.web-browser", "default internet links firefox chrome"},
+        {"default-apps", "settings.default-apps.mail", "default email"},
+        {"default-apps", "settings.default-apps.file-manager", "default folders"},
+        {"default-apps", "settings.default-apps.terminal", "default console shell"},
+        {"default-apps", "settings.default-apps.text-editor", "default notes code"},
+        {"default-apps", "settings.default-apps.image-viewer", "default photos pictures"},
+        {"default-apps", "settings.default-apps.video-player", "default movies"},
+        {"default-apps", "settings.default-apps.music-player", "default audio songs"},
+        {"default-apps", "settings.default-apps.pdf-viewer", "default documents"},
+        {"privacy", {}, "permissions"},
+        {"privacy", "settings.privacy.password", "change login passcode"},
+        {"privacy", "settings.privacy.face-unlock", "camera login"},
+        {"privacy", "settings.privacy.fingerprint", "login touch id"},
+        {"privacy", "settings.privacy.app-access",
+         "permissions camera location screenshots screen sharing remote control"},
+        {"privacy", "settings.privacy.screen-input", "permissions remote record"},
+        {"privacy", "settings.privacy.global-shortcuts", "permissions keys apps"},
+        {"date-time", {}, "calendar clock"},
+        {"date-time", "settings.datetime.automatic", "internet ntp clock"},
+        {"date-time", "settings.datetime.timezone", "region city clock"},
+        {"date-time", "settings.datetime.first-weekday", "calendar monday sunday"},
+        {"date-time", "settings.datetime.nepali-calendar", "bs patro"},
+        {"date-time", "settings.datetime.show-events", "calendar"},
+        {"date-time", "settings.datetime.add-account", "calendar caldav icloud"},
+        {"language", {}, "locale"},
+        {"language", "settings.language.language", "locale translation english nepali"},
+        {"language", "settings.language.region", "locale formats currency units"},
+        {"language", "settings.language.keyboard-layout", "greeter password"},
+        {"software-update", {}, "upgrade packages version"},
+        {"software-update", "settings.update.history", "log packages"},
+        {"software-update", "settings.update.check-daily", "automatic upgrade"},
+        {"software-update", "settings.update.snapshots", "rollback restore backup"},
+        {"about", {}, "computer device information"},
+        {"about", "settings.about.processor", "cpu hardware"},
+        {"about", "settings.about.graphics", "gpu hardware driver"},
+        {"about", "settings.about.memory", "ram hardware"},
+        {"about", "settings.about.storage", "disk space free hardware"},
+        {"about", "settings.about.system", "version kernel distribution"},
+        {"about", "settings.about.rename", "computer name hostname"},
+        {"about", "settings.about.legal", "license"},
+        {"services", {}, "background"},
+        {"services", "settings.services-page.background", "autostart startup login apps"},
+        {"services", "settings.services-page.media", "music video"},
+        {"plugins", {}, "extensions add-ons"},
+        {"plugins", "settings.plugins.get", "extensions add-ons store install"},
+        {"automation", {}, "rules hooks scripts"},
+        {"automation", "settings.automation.add", "hook script event when"},
+        {"problems", {}, "crash report logs"},
+        {"users", {}, "account"},
+        {"users", "settings.users.others", "account family guest"},
+        {"users", "settings.users.add", "new account"},
+        {"users", "settings.users.login-screen", "greeter login manager"},
+    });
+
+    int placeRank(const SettingsPlace& place, std::string_view title, std::string_view query) {
+      if (title == query || (place.label.empty() && place.page == query)) {
+        return 0;
+      }
+      if (title.starts_with(query) || (' ' + std::string(query) + ' ').contains(' ' + std::string(title) + ' ')) {
+        return 1;
+      }
+      return title.contains(query) ? 2 : 4;
+    }
+
+  } // namespace
+
+  std::span<const SettingsPlace> settingsPlaces() { return kPlaces; }
+
+  std::string settingsPlaceTitle(const SettingsPlace& place) {
+    return i18n::tr(
+        place.label.empty() ? settingsPageLabelKey(*settingsPageFromId(place.page)) : std::string(place.label)
+    );
+  }
+
+  std::vector<PlaceHit> matchPlaces(std::string_view text) {
+    const std::string query = normalizedSettingQuery(text);
+    std::vector<PlaceHit> hits;
+    if (query.empty()) {
+      return hits;
+    }
+    for (const auto& place : kPlaces) {
+      const std::string title = StringUtils::foldForSearch(settingsPlaceTitle(place));
+      const std::string page =
+          StringUtils::foldForSearch(i18n::tr(settingsPageLabelKey(*settingsPageFromId(place.page))));
+      const std::string all = title + ' ' + page + ' ' + std::string(place.page) + ' ' + std::string(place.words);
+      const bool matches =
+          std::ranges::all_of(std::views::split(std::string_view(query), ' '), [&all](const auto& word) {
+            return all.contains(std::string_view(word));
+          });
+      // A row that only its page's name matches is found by opening that page.
+      const bool own = place.label.empty()
+          || std::ranges::any_of(std::views::split(std::string_view(query), ' '), [&](const auto& word) {
+                         return title.contains(std::string_view(word)) || place.words.contains(std::string_view(word));
+                       });
+      if (matches && own) {
+        hits.push_back({.place = &place, .rank = placeRank(place, title, query)});
+      }
+    }
+    std::ranges::stable_sort(hits, {}, &PlaceHit::rank);
+    return hits;
+  }
+
+  std::string settingsPlaceId(const SettingsPlace& place) {
+    return std::string(kIdPrefix)
+        + std::string(place.page)
+        + (place.label.empty() ? "" : "/" + std::string(place.label));
+  }
+
+  const SettingsPlace* settingsPlaceFromId(std::string_view id) {
+    const auto it = std::ranges::find(kPlaces, id, settingsPlaceId);
+    return it == kPlaces.end() ? nullptr : &*it;
+  }
+
+} // namespace settings

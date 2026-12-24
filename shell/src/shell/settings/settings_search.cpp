@@ -1,24 +1,28 @@
 #include "shell/settings/settings_search.h"
 
 #include "i18n/i18n.h"
+#include "shell/settings/quick_setting.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_content_common.h"
+#include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_selection_style.h"
 #include "ui/builders.h"
-#include "ui/controls/button.h"
 #include "ui/controls/flex.h"
-#include "ui/controls/glyph.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
+#include <functional>
 #include <memory>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace settings {
@@ -70,56 +74,40 @@ namespace settings {
       return caption;
     }
 
-    std::unique_ptr<Button> makeResultRow(const SearchHit& hit, const SettingsContentContext& ctx) {
-      const auto& entry = *hit.entry;
-      const float scale = ctx.scale;
-      const auto& page = settingsPageForEntry(entry);
-      auto row = ui::button({
-          .contentAlign = ButtonContentAlign::Start,
-          .variant = ButtonVariant::Tab,
-          .minHeight = Style::controlHeightLg * scale,
-          .paddingV = Style::spaceXs * scale,
-          .paddingH = Style::spaceXs * scale,
-          .gap = Style::spaceMd * scale,
-          .radius = Style::scaledRadiusMd(scale),
-          .onClick = [open = ctx.openSearchResult, entry]() {
-            if (open) {
-              open(entry);
-            }
-          },
-      });
-      row->addChild(
-          ui::row(
-              {.align = FlexAlign::Center,
-               .justify = FlexJustify::Center,
-               .fill = frameColors().tileFill,
-               .radius = Style::scaledRadiusSm(scale),
-               .minWidth = metrics::kResultTile * scale,
-               .minHeight = metrics::kResultTile * scale,
-               .width = metrics::kResultTile * scale,
-               .height = metrics::kResultTile * scale},
-              ui::glyph({
-                  .glyph = std::string(page.glyph),
-                  .glyphSize = Style::baseGlyphSize * scale,
-                  .color = colorSpecFromRole(ColorRole::Label1),
-              })
-          )
-      );
-      row->addChild(
-          ui::column(
-              {.align = FlexAlign::Start, .justify = FlexJustify::Center, .flexGrow = 1.0F},
-              makeLabel(entry.title, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label1), FontWeight::Bold),
-              makeLabel(resultCaption(hit), Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2))
-          )
-      );
-      row->addChild(
-          ui::glyph({
-              .glyph = "chevron-right",
-              .glyphSize = Style::fontSizeBody * scale,
-              .color = colorSpecFromRole(ColorRole::Label3),
-          })
-      );
-      return row;
+    // The row's own control, as its page draws it but in one line; null where a change needs the page: text, lists,
+    // colours, the sign-in rows of Privacy and Lock Screen, and a choice that rewrites other rows.
+    std::unique_ptr<Node> makeResultControl(const SearchHit& hit, SettingsControlFactory& factory) {
+      if (hit.bars.size() > 1 || !quickSetting(*hit.entry).has_value()) {
+        return nullptr;
+      }
+      const auto* select = std::get_if<SelectSetting>(&hit.entry->control);
+      if (select == nullptr) {
+        return factory.makeEntryControl(*hit.entry);
+      }
+      if (select->groupedClears || select->groupedStash) {
+        return nullptr;
+      }
+      SelectSetting menu = *select;
+      menu.segmented = false;
+      menu.tiles = false;
+      menu.preferredWidth = 0.0F;
+      return factory.makeSelect(menu, hit.entry->path);
+    }
+
+    void addResultRow(
+        Flex& card, std::string_view glyph, const std::string& title, std::string caption, std::unique_ptr<Node> control,
+        float scale, std::function<void()> open
+    ) {
+      Flex* row = page_rows::addTwoLineRow(card, glyph, title, std::move(caption), scale);
+      if (control != nullptr) {
+        row->addChild(std::move(control));
+      }
+      row->addChild(page_rows::chevronButton(title, scale, std::move(open)));
+    }
+
+    std::string placeCaption(const SettingsPlace& place) {
+      const auto& page = *settingsPageFromId(place.page);
+      return i18n::tr(place.label.empty() ? settingsPageGroupLabelKey(page.group) : settingsPageLabelKey(page));
     }
 
   } // namespace
@@ -149,22 +137,48 @@ namespace settings {
     return hits;
   }
 
+  std::vector<SearchResult>
+  searchSettings(const std::vector<SettingEntry>& registry, const Config& config, std::string_view text) {
+    std::vector<SearchResult> results;
+    for (const PlaceHit& hit : matchPlaces(text)) {
+      results.emplace_back(hit);
+    }
+    auto settingHits = matchSettings(registry, config, text);
+    for (SearchHit& hit : settingHits) {
+      results.emplace_back(std::move(hit));
+    }
+    std::ranges::stable_sort(results, {}, [](const SearchResult& result) {
+      return std::visit([](const auto& hit) { return hit.rank; }, result);
+    });
+    return results;
+  }
+
   std::size_t
   addSettingsSearchResults(Flex& content, const std::vector<SettingEntry>& registry, const SettingsContentContext& ctx) {
     const float scale = ctx.scale;
-    const auto hits = matchSettings(registry, ctx.config, ctx.searchQuery);
+    const auto results = searchSettings(registry, ctx.config, ctx.searchQuery);
+    SettingsControlFactory factory(ctx);
     Flex* body = nullptr;
     std::size_t count = 0;
-    bool truncated = false;
-    for (const auto& hit : hits) {
-      if (count >= kMaxSearchResults) {
-        truncated = true;
-        break;
-      }
+    const bool truncated = results.size() > kMaxSearchResults;
+    for (const auto& result : results | std::views::take(kMaxSearchResults)) {
       if (body == nullptr) {
         body = addSettingsGroupCard(content, {}, scale);
       }
-      body->addChild(makeResultRow(hit, ctx));
+      if (const auto* place = std::get_if<PlaceHit>(&result)) {
+        const auto& page = *settingsPageFromId(place->place->page);
+        addResultRow(
+            *body, page.glyph, settingsPlaceTitle(*place->place), placeCaption(*place->place), nullptr, scale,
+            [open = ctx.openPlace, target = place->place] { open(*target); }
+        );
+      } else {
+        const auto& hit = std::get<SearchHit>(result);
+        addResultRow(
+            *body, settingsPageForEntry(*hit.entry).glyph, hit.entry->title, resultCaption(hit),
+            makeResultControl(hit, factory), scale,
+            [open = ctx.openSearchResult, entry = *hit.entry] { open(entry); }
+        );
+      }
       ++count;
     }
     if (body != nullptr) {
