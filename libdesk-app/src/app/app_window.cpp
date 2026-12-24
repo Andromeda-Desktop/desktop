@@ -16,6 +16,7 @@
 #include "platform/subsurface.h"
 
 #include "app/app_loop.h"
+#include "app/command_palette.h"
 #include "app/command_table.h"
 #include "app/state_store.h"
 #include "core/deferred_call.h"
@@ -63,6 +64,12 @@ namespace {
 
   // Rulebook §9.12 app header.
   constexpr float kCompactWidth = 760.0F; // logical px of window body under which the sidebar is a rail
+  // The narrowest and the widest a drag makes the sidebar: names stay readable, and at the compact width the content
+  // keeps more than half the window.
+  constexpr float kSidebarMin = 180.0F;
+  constexpr float kSidebarMax = 360.0F;
+  constexpr float kSidebarGrip = 8.0F;
+  constexpr std::uint32_t kGripDoubleClickMs = 400;
   constexpr float kRailWidth = 56.0F;
   constexpr float kNavInset = 8.0F;
   constexpr float kHeaderGap = 8.0F;
@@ -114,23 +121,36 @@ namespace {
   class HeaderRow final : public Flex {
   public:
     Label* title = nullptr;
+    Node* const* slot = nullptr; // the app's node in the title row; then there is no title
     Flex* titleRow = nullptr;
     InputArea* titleArea = nullptr; // over the whole title row when the app takes title clicks
     Node* accessory = nullptr;
     float accessoryMin = 0.0F; // the accessory's own minimum; fit() lowers it so the row never overflows
     float titleMin = 0.0F;     // the title keeps this much (or its natural width) before the accessory folds more
+    const Toplevel* surface = nullptr;
     std::function<AppWindow::HeaderAccessoryWidths(Renderer&)> accessoryWidths;
     // The Restart to Update button and its icon-only fold; fit() shows the fold once the title and the accessory
     // floor no longer fit beside the labelled one.
     Node* update = nullptr;
     Node* updateFolded = nullptr;
 
+    // Lays the row out at this width at the next frame: its pane has another width on screen than in the layout.
+    void showWidth(float width) {
+      m_shownWidth = width;
+      markLocalLayoutDirty();
+    }
+
   protected:
     void doLayout(Renderer& renderer) override {
+      if (m_shownWidth) {
+        arrange(renderer, LayoutRect{.x = x(), .y = y(), .width = *m_shownWidth, .height = height()});
+        return;
+      }
       fit(renderer, width());
       Flex::doLayout(renderer);
     }
     void doArrange(Renderer& renderer, const LayoutRect& rect) override {
+      m_shownWidth.reset();
       fit(renderer, rect.width);
       Flex::doArrange(renderer, rect);
       if (titleArea != nullptr) {
@@ -140,6 +160,8 @@ namespace {
     }
 
   private:
+    std::optional<float> m_shownWidth;
+
     // E2E (DESK_FILES_GEOMETRY=1, tests/e2e/files_layout.sh): each visible header part's scene x and width on one line,
     // the accessory split into its own parts, so a script can check that no two overlap.
     void logParts() const {
@@ -171,11 +193,13 @@ namespace {
         }
         ++part;
       }
+      // Scene x starts at the resize band, a window's x in `andromeda windows` after it.
+      kLog.debug("geometry surface-margin {}", surface->margin());
       kLog.debug("geometry header-row{}", out);
     }
 
     void fit(Renderer& renderer, float w) {
-      if (title == nullptr || w <= 0.0F) {
+      if ((title == nullptr && slot == nullptr) || w <= 0.0F) {
         return;
       }
       float used = paddingLeft() + paddingRight();
@@ -202,8 +226,13 @@ namespace {
         ++shown;
       }
       used += gap() * static_cast<float>(std::max(0, shown - 1));
-      title->setMaxWidth(0.0F);
-      const float natural = static_cast<Node*>(title)->measure(renderer, {}).width;
+      if (title != nullptr) {
+        title->setMaxWidth(0.0F);
+      }
+      const bool slotShown = slot != nullptr && *slot != nullptr && titleRow->visible();
+      const float natural = title != nullptr ? static_cast<Node*>(title)->measure(renderer, {}).width
+                            : slotShown      ? (*slot)->measure(renderer, {}).width
+                                             : 0.0F;
       const AppWindow::HeaderAccessoryWidths widths =
           flex != nullptr && accessoryWidths ? accessoryWidths(renderer) : AppWindow::HeaderAccessoryWidths{};
       if (fitUpdate) {
@@ -216,11 +245,99 @@ namespace {
       // Narrow windows: the accessory gives up room down to nothing before the title drops under its minimum, and
       // the window buttons never leave the row.
       float allowed = 0.0F;
+      if (slot != nullptr) {
+        if (flex != nullptr) {
+          allowed = slotShown ? window_header::slotAccessoryWidth(w - used, natural, titleMin, accessoryMin,
+                                                                  std::max(widths.keep, accessoryMin), widths.floor)
+                              : std::max(0.0F, w - used);
+          flex->setMinWidth(allowed);
+        }
+        if (slotShown) {
+          const float room = std::max(1.0F, w - used - allowed) + titleRow->paddingLeft();
+          titleRow->setMinWidth(room);
+          titleRow->setMaxWidth(room);
+        }
+        return;
+      }
       if (flex != nullptr) {
         allowed = window_header::accessoryWidth(w - used, natural, titleMin, accessoryMin, widths.keep, widths.floor);
         flex->setMinWidth(allowed);
       }
       title->setMaxWidth(std::max(1.0F, w - used - allowed));
+    }
+  };
+
+  // The title click and drag around the app's slot node: a press that no control of the slot takes climbs to here.
+  class TitleSlotArea final : public InputArea {
+  protected:
+    void doLayout(Renderer& renderer) override {
+      if (!children().empty()) {
+        children().front()->arrange(renderer, LayoutRect{.x = 0.0F, .y = 0.0F, .width = width(), .height = height()});
+      }
+    }
+    LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override {
+      return children().empty() ? constraints.constrain({}) : children().front()->measure(renderer, constraints);
+    }
+  };
+
+  // Holds the title panel: under the title slot and as wide as it, whatever moved the header (a resize, the sidebar).
+  class TitlePanelLayer final : public Node {
+  public:
+    Node* const* slot = nullptr;
+    float gap = 0.0F;
+    float minWidth = 0.0F; // a narrow header's slot is too small for a list of paths
+
+  protected:
+    // The layer covers the window; only the panel takes the pointer.
+    [[nodiscard]] bool containsLocalPoint(float, float, bool) const override { return false; }
+    void doLayout(Renderer& renderer) override {
+      if (slot == nullptr || *slot == nullptr || children().empty()) {
+        return;
+      }
+      float x = 0.0F;
+      float y = 0.0F;
+      float left = 0.0F;
+      float top = 0.0F;
+      Node::absolutePosition(*slot, x, y);
+      Node::absolutePosition(this, left, top);
+      Node* panel = children().front().get();
+      const float room = std::max(0.0F, width() - (x - left) - gap);
+      const float w = std::max((*slot)->width(), std::min(minWidth, room));
+      const float below = y - top + (*slot)->height() + gap;
+      const LayoutSize size = panel->measure(renderer, LayoutConstraints::available(w, std::max(0.0F, height() - below)));
+      panel->arrange(renderer, LayoutRect{.x = x - left, .y = below, .width = w, .height = size.height});
+    }
+  };
+
+  // Holds the command palette over the content: its root is out of the layout, and its lens follows the laid-out rows.
+  class PaletteLayer final : public Node {
+  public:
+    std::shared_ptr<CommandPalette> palette;
+    const Node* over = nullptr; // the main pane; the palette covers it below `inset`
+    float inset = 0.0F;
+    LayoutRect shown;
+    bool travel = false;
+
+  protected:
+    // The layer covers the window; a press beside the palette reaches the content, which takes the keys and closes it.
+    [[nodiscard]] bool containsLocalPoint(float, float, bool) const override { return false; }
+    void doLayout(Renderer& renderer) override {
+      if (!children().empty()) {
+        float x = 0.0F;
+        float y = 0.0F;
+        float left = 0.0F;
+        float top = 0.0F;
+        Node::absolutePosition(over, x, y);
+        Node::absolutePosition(this, left, top);
+        const LayoutRect area{.x = 0.0F, .y = 0.0F, .width = over->width(), .height = over->height() - inset};
+        if (area.width != shown.width || area.height != shown.height) {
+          palette->place(area.width, area.height, area, area); // the window took another size
+          shown = area;
+        }
+        children().front()->setPosition(x - left, y - top + inset);
+        children().front()->layout(renderer);
+        palette->afterLayout(std::exchange(travel, false));
+      }
     }
   };
 
@@ -277,6 +394,7 @@ Color stacked(const Color& top, const Color& bottom) {
 }
 
   // Menu order of the command groups: File, Edit, View, Go, the app's own groups as registered, then Window.
+  // "Ctrl+Shift+P" as keycaps; the key itself can be a plus.
   std::vector<std::string> menuGroups(const std::vector<const AppCommand*>& commands) {
     std::vector<std::string> groups{"File", "Edit", "View", "Go"};
     for (const AppCommand* c : commands) {
@@ -289,10 +407,25 @@ Color stacked(const Color& top, const Color& bottom) {
   }
 } // namespace
 
+std::vector<std::string> AppWindow::keycapTexts(const KeyChord& chord) {
+  std::vector<std::string> keys;
+  const std::string label = keyChordDisplayLabel(chord); // "Ctrl + Shift + P"
+  for (std::size_t at = 0; at < label.size();) {
+    const std::size_t end = std::min(label.find(" + ", at), label.size());
+    keys.push_back(label.substr(at, end - at));
+    at = end + 3;
+  }
+  return keys;
+}
+
 AppWindow::AppWindow(AppLoop& loop, CommandTable& commands, StateStore& state, Config config)
     : m_loop(loop), m_commands(commands), m_state(state), m_config(std::move(config)) {
   m_sidebarVisible = m_state.get<bool>(key("sidebar"), true);
   m_sidebarMix = m_sidebarVisible ? 1.0F : 0.0F;
+  m_sidebarWide = m_config.sidebarWidth;
+  if (m_config.sidebarResizable) {
+    m_sidebarWide = std::clamp(m_state.get<float>(key("sidebar_width"), m_config.sidebarWidth), kSidebarMin, kSidebarMax);
+  }
 }
 
 AppWindow::~AppWindow() { close(); }
@@ -385,33 +518,56 @@ void AppWindow::openMoreMenu() {
     m_menu = std::make_unique<ContextMenuPopup>(m_loop.display(), m_loop.renderContext());
     m_menu->setOnDismissed([this] { updateFloatingSidebar(); });
   }
-  // One header per group in menu-bar order, then each group's commands in registration order.
   std::vector<const AppCommand*> commands;
   for (const AppCommand& c : m_commands.commands()) {
     if (c.run && !c.label.empty() && c.group != "Window") {
       commands.push_back(&c);
     }
   }
-  std::vector<ContextMenuControlEntry> entries;
-  for (const std::string& group : menuGroups(commands)) {
-    bool first = true;
-    for (std::size_t i = 0; i < commands.size(); ++i) {
-      const AppCommand& c = *commands[i];
-      if (c.group != group) {
-        continue;
-      }
-      if (first) {
-        if (!entries.empty()) {
-          entries.push_back({.separator = true});
-        }
-        entries.push_back({.label = m_commands.groupTitle(group), .header = true});
-        first = false;
-      }
-      entries.push_back({.id = static_cast<std::int32_t>(i + 1),
-                         .label = c.label,
-                         .shortcut = c.shortcut ? keyChordDisplayLabel(*c.shortcut) : std::string(),
-                         .enabled = !c.enabled || c.enabled()});
+  const bool grouped = !m_config.moreTop.empty(); // the groups as submenus, under the commands people open this for
+  for (const std::string& id : m_config.moreTop) {
+    if (const AppCommand* c = m_commands.find(id); c != nullptr && !std::ranges::contains(commands, c)) {
+      commands.push_back(c); // a Window command such as Find a Command
     }
+  }
+  std::vector<ContextMenuControlEntry> entries;
+  const auto row = [&](std::size_t i) {
+    const AppCommand& c = *commands[i];
+    return ContextMenuControlEntry{.id = static_cast<std::int32_t>(i + 1),
+                                   .label = c.label,
+                                   .shortcut = c.shortcut ? keyChordDisplayLabel(*c.shortcut) : std::string(),
+                                   .enabled = !c.enabled || c.enabled()};
+  };
+  for (const std::string& id : m_config.moreTop) {
+    if (const auto it = std::ranges::find(commands, id, &AppCommand::id); it != commands.end()) {
+      entries.push_back(row(static_cast<std::size_t>(it - commands.begin())));
+    }
+  }
+  if (grouped) {
+    entries.push_back({.separator = true});
+  }
+  // Each group in menu-bar order with its commands in registration order, under a header or in its own submenu.
+  for (const std::string& group : menuGroups(commands)) {
+    std::vector<ContextMenuControlEntry> rows;
+    for (std::size_t i = 0; i < commands.size(); ++i) {
+      if (commands[i]->group == group && group != "Window") {
+        rows.push_back(row(i));
+      }
+    }
+    if (rows.empty()) {
+      continue;
+    }
+    if (grouped) {
+      if (std::ranges::any_of(rows, &ContextMenuControlEntry::enabled)) { // Conflict, Picker: only while they apply
+        entries.push_back({.label = m_commands.groupTitle(group), .hasSubmenu = true, .children = std::move(rows)});
+      }
+      continue;
+    }
+    if (!entries.empty()) {
+      entries.push_back({.separator = true});
+    }
+    entries.push_back({.label = m_commands.groupTitle(group), .header = true});
+    std::ranges::move(rows, std::back_inserter(entries));
   }
   if (entries.empty()) {
     return;
@@ -424,6 +580,7 @@ void AppWindow::openMoreMenu() {
   m_menu->setOnActivate([this, ids, alive = std::weak_ptr<bool>(m_alive)](const ContextMenuControlEntry& entry) {
     if (entry.id > 0 && static_cast<std::size_t>(entry.id) <= ids.size()) {
       DeferredCall::callLaterIfAlive(alive, [this, id = ids[static_cast<std::size_t>(entry.id) - 1]] {
+        kLog.debug("menu command {}", id);
         m_commands.run(id);
       });
     }
@@ -442,6 +599,191 @@ void AppWindow::openMoreMenu() {
                                 .height = static_cast<std::int32_t>(m_moreButton->height())},
       .parent = PopupParent{.surface = m_surface.get()},
   });
+}
+
+void AppWindow::openCommandPalette(std::function<void()> closed) {
+  if (m_paletteLayer != nullptr) {
+    closeCommandPalette();
+    return;
+  }
+  if (m_surface == nullptr || m_root == nullptr || m_mainNode == nullptr || m_sheetBuilder) {
+    return;
+  }
+  const std::string recentKey = "/palette/recent";
+  const auto recent = m_state.get<std::vector<std::string>>(recentKey, {});
+  std::vector<const AppCommand*> listed;
+  for (const AppCommand& c : m_commands.commands()) {
+    if (c.run && !c.label.empty() && c.id != kFindCommand) {
+      listed.push_back(&c);
+    }
+  }
+  // While nothing is typed the list stands in this order from the line up: the last picks, the top of More, the groups.
+  const auto groups = menuGroups(listed);
+  const auto place = [](const auto& list, const std::string& value) { return std::ranges::find(list, value) - list.begin(); };
+  std::ranges::stable_sort(listed, {}, [&](const AppCommand* c) {
+    return std::tuple{place(recent, c->id), place(m_config.moreTop, c->id), place(groups, c->group)};
+  });
+  std::vector<desk::palette::Item> items;
+  for (const AppCommand* command : listed) {
+    const AppCommand& c = *command;
+    const bool on = !c.enabled || c.enabled();
+    items.push_back({.id = c.id, .label = c.label, .sub = m_commands.groupTitle(c.group),
+                     .keys = c.shortcut ? keycapTexts(*c.shortcut) : std::vector<std::string>{},
+                     .off = on ? std::string() : i18n::tr("desk.find-command.off"), .glyph = "player-play"});
+  }
+  m_paletteClosed = std::move(closed);
+  m_palette = std::make_shared<CommandPalette>(
+      m_animations, std::move(items), std::vector<std::string>{},
+      CommandPalette::Host{
+          .run =
+              [this, recentKey](const desk::palette::Item& item) {
+                auto picks = m_state.get<std::vector<std::string>>(recentKey, {});
+                std::erase(picks, item.id);
+                picks.insert(picks.begin(), item.id);
+                picks.resize(std::min<std::size_t>(picks.size(), 10));
+                m_state.set(recentKey, picks);
+                closeCommandPalette();
+                DeferredCall::callLaterIfAlive(m_alive, [this, id = item.id] { m_commands.run(id); });
+              },
+          .noMatch =
+              [](const std::string& query) {
+                return CommandPalette::NoMatch{.title = i18n::tr("desk.find-command.no-match", "query", query), .hint = {}};
+              },
+          .close = [this] { closeCommandPalette(); },
+          .relayout =
+              [this] {
+                if (auto* layer = static_cast<PaletteLayer*>(m_paletteLayer)) {
+                  layer->travel = true;
+                  layer->markLayoutDirty();
+                  m_surface->requestLayout();
+                }
+              },
+          .placeholder = i18n::tr("desk.find-command.placeholder"),
+          .list = true,
+      });
+  kLog.debug("command palette open, {} commands", m_commands.commands().size());
+  updateInPlace([this](Renderer& renderer) {
+    attachCommandPalette(renderer);
+    m_palette->grow();
+  });
+  m_input.setFocus(m_palette->focusArea());
+}
+
+void AppWindow::attachCommandPalette(Renderer& renderer) {
+  const float header = m_headerNode != nullptr && !m_config.contentCard ? headerHeight() : 0.0F;
+  const LayoutRect area{.x = 0.0F, .y = 0.0F, .width = m_mainNode->width(), .height = m_mainNode->height() - header};
+  auto layer = std::make_unique<PaletteLayer>();
+  layer->palette = m_palette;
+  layer->over = m_mainNode;
+  layer->shown = area;
+  layer->inset = header;
+  const auto margin = static_cast<float>(m_surface->margin());
+  layer->setPosition(margin, margin);
+  layer->setSize(m_root->width() - 2.0F * margin, m_root->height() - 2.0F * margin);
+  layer->addChild(m_palette->build(m_uiScale, area.width, area.height, area, area));
+  m_paletteLayer = m_root->addChild(std::move(layer));
+  m_paletteLayer->layout(renderer);
+}
+
+void AppWindow::closeCommandPalette() {
+  if (m_palette == nullptr) {
+    return;
+  }
+  const std::shared_ptr<CommandPalette> palette = std::exchange(m_palette, nullptr);
+  Node* layer = std::exchange(m_paletteLayer, nullptr);
+  kLog.debug("command palette closed");
+  const bool focused = m_input.focusedArea() == palette->focusArea();
+  palette->shrink([this, palette, layer, alive = std::weak_ptr<bool>(m_alive)] {
+    // Later: the root's destructor cancels the animation that runs this.
+    DeferredCall::callLaterIfAlive(alive, [this, palette, layer] {
+      if (m_root != nullptr && std::ranges::any_of(m_root->children(), [&](const auto& child) { return child.get() == layer; })) {
+        const auto removed = m_root->removeChild(layer);
+        m_input.forgetDetached();
+        invalidate();
+      }
+    });
+  });
+  if (focused) {
+    m_input.setFocus(nullptr);
+    if (m_paletteClosed) {
+      m_paletteClosed();
+    }
+  }
+}
+
+void AppWindow::openShortcuts(std::vector<ShortcutRow> extra) {
+  std::vector<std::pair<std::string, std::vector<ShortcutRow>>> groups;
+  const auto add = [&](ShortcutRow row) {
+    auto it = std::ranges::find(groups, row.group, &std::pair<std::string, std::vector<ShortcutRow>>::first);
+    if (it == groups.end()) {
+      it = groups.insert(groups.end(), {row.group, {}});
+    }
+    it->second.push_back(std::move(row));
+  };
+  std::vector<const AppCommand*> commands;
+  for (const AppCommand& c : m_commands.commands()) {
+    if (c.run && c.shortcut && !c.label.empty()) {
+      commands.push_back(&c);
+    }
+  }
+  for (const std::string& group : menuGroups(commands)) {
+    for (const AppCommand* c : commands) {
+      if (c->group == group) {
+        add({.group = group, .label = c->label, .keys = keycapTexts(*c->shortcut)});
+      }
+    }
+  }
+  for (ShortcutRow& row : extra) {
+    add(std::move(row));
+  }
+  kLog.debug("shortcut list open, {} groups", groups.size());
+  auto scrolled = std::make_shared<ScrollViewState>();
+  presentSheet(
+      [this, groups = std::move(groups), scrolled](float s) -> std::unique_ptr<Node> {
+        constexpr float kSheetWidth = 480.0F;
+        constexpr float kListHeight = 440.0F;
+        const auto pad = Tokens::componentDialogPadding * s;
+        auto sheet = ui::column({.align = FlexAlign::Stretch, .width = kSheetWidth * s});
+        auto header = ui::row({.align = FlexAlign::Center, .paddingH = pad, .height = Tokens::componentDialogHeader * s});
+        header->addChild(ui::label({.text = i18n::tr("desk.shortcuts.title"), .fontSize = Tokens::typeTitle3.size * s,
+                                    .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label1)}));
+        sheet->addChild(std::move(header));
+        // A short window keeps the footer in view.
+        const float room = m_surface == nullptr ? kListHeight * s
+                                                : static_cast<float>(m_surface->height()) - 2.0F * m_surface->margin() -
+                                                      (Tokens::componentDialogHeader + 2.0F * Tokens::componentDialogPadding +
+                                                       2.0F * Tokens::spaceP40) * s;
+        auto scroll = ui::scrollView({.state = scrolled.get(), .contentScale = s,
+                                      .height = std::clamp(room, Tokens::sizeControlM * s, kListHeight * s)});
+        scroll->content()->setGap(0.0F);
+        scroll->content()->setAlign(FlexAlign::Stretch);
+        for (const auto& [group, rows] : groups) {
+          auto title = ui::row({.align = FlexAlign::End, .paddingH = pad, .height = Tokens::sizeControlL * s});
+          title->setPadding(0.0F, pad, Tokens::spaceP4 * s, pad);
+          title->addChild(ui::label({.text = m_commands.groupTitle(group), .fontSize = Style::fontSizeCaption * s,
+                                     .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label2)}));
+          scroll->content()->addChild(std::move(title));
+          for (const ShortcutRow& shortcut : rows) {
+            auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * s, .paddingH = pad,
+                                .height = Tokens::sizeControlM * s});
+            row->addChild(ui::label({.text = shortcut.label, .fontSize = Style::fontSizeBody * s,
+                                     .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1,
+                                     .ellipsize = TextEllipsize::End, .flexGrow = 1.0F}));
+            for (const std::string& key : shortcut.keys) {
+              row->addChild(ui::keycap({.text = key, .scale = s}));
+            }
+            scroll->content()->addChild(std::move(row));
+          }
+        }
+        sheet->addChild(std::move(scroll));
+        auto footer = ui::row({.align = FlexAlign::Center, .padding = pad});
+        footer->addChild(ui::spacer());
+        footer->addChild(ui::button({.text = i18n::tr("desk.shortcuts.done"), .variant = ButtonVariant::Primary,
+                                     .onClick = [this] { dismissSheet(); }}));
+        sheet->addChild(std::move(footer));
+        return sheet;
+      },
+      [this] { dismissSheet(); });
 }
 
 bool AppWindow::openTextMenu(Input& input, float sceneX, float sceneY) {
@@ -805,17 +1147,23 @@ void AppWindow::close() {
   m_root.reset();
   m_sheetsLeaving.clear();
   m_overlay = nullptr;
+  m_panelLayer = nullptr;
+  m_paletteLayer = nullptr;
   m_ghost = nullptr;
   m_titleLabel = nullptr;
   m_titleRow = nullptr;
+  m_titleSlot = nullptr;
+  m_titleSlotArea = nullptr;
   m_captionSymbol = nullptr;
   m_captionSpinner = nullptr;
   m_captionState = nullptr;
   m_navButtons = {};
+  m_sidebarButton = nullptr;
   m_moreButton = nullptr;
   m_floatingSidebar = nullptr;
   m_sidebarNode = nullptr;
   m_sidebarList = nullptr;
+  m_sidebarGrip = nullptr;
   m_bodyNode = nullptr;
   m_mainNode = nullptr;
   m_headerNode = nullptr;
@@ -1683,8 +2031,48 @@ void AppWindow::rebuildHeaderAccessory() {
   });
 }
 
+void AppWindow::setSidebarWidth(float width) {
+  const float next = std::round(std::clamp(width, kSidebarMin, kSidebarMax));
+  if (next != m_sidebarWide) {
+    m_sidebarWide = next;
+    rebuildSidebar();
+  }
+}
+
+void AppWindow::buildSidebarGrip() {
+  struct Drag {
+    std::optional<std::pair<float, float>> from; // the pointer's x and the width at the press
+    std::uint32_t pressed = 0;                   // when, for the double click
+  };
+  auto drag = std::make_shared<Drag>();
+  auto grip = ui::inputArea({.out = &m_sidebarGrip, .cursorShape = CursorShape::ColResize, .focusable = false,
+                             .width = kSidebarGrip * m_uiScale, .zIndex = 3, .participatesInLayout = false});
+  grip->setOnPress([this, drag](const InputArea::PointerData& d) {
+    if (d.button != BTN_LEFT) {
+      return;
+    }
+    if (d.pressed) {
+      if (drag->pressed != 0 && d.time - drag->pressed < kGripDoubleClickMs) {
+        setSidebarWidth(m_config.sidebarWidth);
+      }
+      drag->pressed = d.time;
+      drag->from = std::pair{d.sceneX, m_sidebarWide};
+    } else if (std::exchange(drag->from, std::nullopt).has_value()) {
+      m_state.set(key("sidebar_width"), m_sidebarWide);
+      kLog.debug("sidebar width {}", m_sidebarWide);
+    }
+  });
+  grip->setOnMotion([this, drag](const InputArea::PointerData& d) {
+    if (drag->from.has_value()) {
+      const float moved = (d.sceneX - drag->from->first) / m_uiScale;
+      setSidebarWidth(drag->from->second + (Style::rtl() ? -moved : moved));
+    }
+  });
+  m_bodyNode->addChild(std::move(grip));
+}
+
 float AppWindow::sidebarFullWidth() const noexcept {
-  return m_sidebarBuilder ? (m_compact ? kRailWidth : m_config.sidebarWidth) * m_uiScale : 0.0F;
+  return m_sidebarBuilder ? (m_compact ? kRailWidth : m_sidebarWide) * m_uiScale : 0.0F;
 }
 
 float AppWindow::dockWidth() const noexcept {
@@ -1736,6 +2124,11 @@ void AppWindow::showSidebar() {
   }
   const bool rtl = Style::rtl();
   const float dock = full * m_sidebarMix;
+  if (m_sidebarGrip != nullptr) {
+    m_sidebarGrip->setVisible(m_sidebarVisible && m_sidebarMix == 1.0F && !m_compact);
+    m_sidebarGrip->setSize(m_sidebarGrip->width(), height);
+    m_sidebarGrip->setPosition((rtl ? width - dock : dock) - m_sidebarGrip->width() / 2.0F, 0.0F);
+  }
   if (m_sidebarUnder != nullptr) {
     // Concave edge: the pane's corners at the sidebar round into it, as far as the sidebar is out.
     const float edge = m_sidebarUnder->width();
@@ -1770,9 +2163,14 @@ void AppWindow::showSidebar() {
   }
   const PaneContent content =
       m_contentSlide ? m_contentSlide(shown.width, pane(width, 1.0F - docked).width) : PaneContent::Leading;
-  const float headerLead = m_nativeControlsInset > 0.0F ? headerLeading(dock) - headerLeading(full * docked) : 0.0F;
-  showPaneWidth({.pane = m_mainNode, .header = m_headerNode, .trail = m_headerTrail, .holder = m_holderNode}, laid.width,
-                shown.width, headerLead, content);
+  showPaneWidth({.pane = m_mainNode, .holder = m_holderNode}, laid.width, shown.width, content);
+  if (m_headerNode != nullptr) {
+    static_cast<HeaderRow*>(m_headerNode)->showWidth(shown.width);
+    if (m_nativeControlsInset > 0.0F) {
+      const float lead = headerLeading(dock) - headerLeading(full * docked);
+      slideRow(*m_headerNode, rtl ? -lead : lead, 0.0F, m_headerTrail);
+    }
+  }
   if (m_paneTail != nullptr) {
     const float room = shown.width - laid.width;
     m_paneTail->setTranslation(0.0F, 0.0F);
@@ -1790,21 +2188,26 @@ void AppWindow::refreshNavigation() {
       m_navButtons[i]->setEnabled(m_commands.isEnabled(commands[i]));
     }
   }
+  if (m_sidebarButton != nullptr) {
+    m_sidebarButton->setEnabled(m_commands.isEnabled("view.toggle-sidebar"));
+  }
   invalidate();
 }
 
 std::unique_ptr<Node> AppWindow::buildSidebarToggle() {
-  if (!m_config.contentCard || !m_config.sidebarToggle || !m_sidebarBuilder) {
+  if (!m_config.sidebarToggle || !m_sidebarBuilder) {
     return nullptr;
   }
   const float s = m_uiScale;
   return ui::button({
+      .out = &m_sidebarButton,
       .glyph = std::string("layout-sidebar"),
       .glyphSize = Tokens::sizeSymbol * s,
       .enabled = m_commands.isEnabled("view.toggle-sidebar"),
       .variant = ButtonVariant::Ghost,
       .tooltip = i18n::tr("desk.window.sidebar"),
-      .radius = Style::scaledRadius(Tokens::radiusR8, s),
+      // A card caption has square-ish tools; the app header's are circles, as Back and Forward beside it.
+      .radius = m_config.contentCard ? Style::scaledRadius(Tokens::radiusR8, s) : Tokens::sizeControlM * s / 2.0F,
       .width = Tokens::sizeControlM * s,
       .height = Tokens::sizeControlM * s,
       .onClick = [this] { m_commands.run("view.toggle-sidebar"); },
@@ -1916,9 +2319,69 @@ std::unique_ptr<Node> AppWindow::takeHeaderAccessory(Flex& row) {
   return accessory;
 }
 
+void AppWindow::wireTitleArea(InputArea& area) {
+  const float s = m_uiScale;
+  area.setCursorShape(CursorShape::Text);
+  // A drag on the title still moves the window (the header's own drag needs an empty spot); a click edits.
+  struct Press {
+    bool down = false;
+    bool moved = false;
+    std::uint32_t serial = 0;
+    float x = 0.0F;
+    float y = 0.0F;
+  };
+  auto press = std::make_shared<Press>();
+  area.setOnPress([press](const InputArea::PointerData& data) {
+    if (data.button == BTN_LEFT) {
+      *press = {.down = data.pressed, .moved = false, .serial = data.serial, .x = data.localX, .y = data.localY};
+    }
+  });
+  area.setOnMotion([this, press, s](const InputArea::PointerData& data) {
+    if (press->down && !press->moved && std::hypot(data.localX - press->x, data.localY - press->y) > 4.0F * s) {
+      press->moved = true;
+      press->down = false;
+      m_buttonDown = false;
+      m_buttonsHeld = 0;
+      m_surface->beginMove(press->serial);
+    }
+  });
+  area.setOnClick([this, press](const InputArea::PointerData& data) {
+    if (data.button == BTN_LEFT && !press->moved && m_titleClick) {
+      m_titleClick();
+    }
+  });
+}
+
+void AppWindow::refreshTitleSlot() {
+  if (m_titleSlotArea == nullptr || m_surface == nullptr) {
+    return;
+  }
+  if (m_titleSlot != nullptr) {
+    (void)m_titleSlotArea->removeChild(std::exchange(m_titleSlot, nullptr));
+  }
+  m_titleSlot = m_titleSlotArea->addChild(m_titleSlotBuilder());
+  m_titleSlotArea->markLayoutDirty();
+  m_surface->requestLayout();
+}
+
+void AppWindow::setTitlePanel(std::unique_ptr<Node> panel) {
+  if (m_panelLayer == nullptr || m_surface == nullptr) {
+    return;
+  }
+  while (!m_panelLayer->children().empty()) {
+    (void)m_panelLayer->removeChild(m_panelLayer->children().back().get());
+  }
+  if (panel != nullptr) {
+    m_panelLayer->addChild(std::move(panel));
+  }
+  m_panelLayer->markLayoutDirty();
+  m_surface->requestLayout();
+}
+
 std::unique_ptr<Flex> AppWindow::buildHeader() {
   const float s = m_uiScale;
   auto header = std::make_unique<HeaderRow>();
+  header->surface = m_surface.get();
   header->setDirection(FlexDirection::Horizontal);
   header->setAlign(FlexAlign::Center);
   header->setGap(kHeaderGap * s);
@@ -1933,6 +2396,11 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
   const bool buttonsLeft = Style::windowButtonsLeft();
   if (m_nativeControlsInset <= 0.0F && buttonsLeft) {
     header->addChild(buildWindowButtons());
+  }
+  if (!m_config.contentCard) {
+    if (auto toggle = buildSidebarToggle()) {
+      header->addChild(std::move(toggle));
+    }
   }
   if (m_config.navigation) {
     std::size_t slot = 0;
@@ -1959,56 +2427,41 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
       }));
     }
   }
-  if (auto toggle = buildSidebarToggle()) {
-    header->addChild(std::move(toggle));
+  if (m_config.contentCard) {
+    if (auto toggle = buildSidebarToggle()) {
+      header->addChild(std::move(toggle));
+    }
   }
   const auto& titleType = m_config.contentCard ? Tokens::typeHeadline : Tokens::typeTitle3;
   auto title = ui::row({.align = FlexAlign::Center, .clipChildren = true});
   header->titleRow = title.get();
   m_titleRow = title.get();
   title->setPadding(0.0F, 0.0F, 0.0F, m_config.navigation ? kTitleExtra * s : 0.0F);
-  title->addChild(ui::label({
-      .out = &m_titleLabel,
-      .text = m_config.title,
-      .fontSize = titleType.size * s,
-      .fontWeight = FontWeight::SemiBold,
-      .color = colorSpecFromRole(ColorRole::Label1),
-      .maxLines = 1,
-      .ellipsize = TextEllipsize::End,
-  }));
-  m_titleLabel->setLineHeight(titleType.line * s);
-  header->title = m_titleLabel;
+  if (m_titleSlotBuilder) {
+    header->slot = &m_titleSlot;
+  } else {
+    title->addChild(ui::label({
+        .out = &m_titleLabel,
+        .text = m_config.title,
+        .fontSize = titleType.size * s,
+        .fontWeight = FontWeight::SemiBold,
+        .color = colorSpecFromRole(ColorRole::Label1),
+        .maxLines = 1,
+        .ellipsize = TextEllipsize::End,
+    }));
+    m_titleLabel->setLineHeight(titleType.line * s);
+    header->title = m_titleLabel;
+  }
   header->titleMin = 96.0F * s;
-  if (m_titleClick) {
-    auto area = ui::inputArea({.cursorShape = CursorShape::Text, .participatesInLayout = false});
-    // A drag on the title still moves the window (the header's own drag needs an empty spot); a click edits.
-    struct Press {
-      bool down = false;
-      bool moved = false;
-      std::uint32_t serial = 0;
-      float x = 0.0F;
-      float y = 0.0F;
-    };
-    auto press = std::make_shared<Press>();
-    area->setOnPress([press](const InputArea::PointerData& data) {
-      if (data.button == BTN_LEFT) {
-        *press = {.down = data.pressed, .moved = false, .serial = data.serial, .x = data.localX, .y = data.localY};
-      }
-    });
-    area->setOnMotion([this, press, s](const InputArea::PointerData& data) {
-      if (press->down && !press->moved && std::hypot(data.localX - press->x, data.localY - press->y) > 4.0F * s) {
-        press->moved = true;
-        press->down = false;
-        m_buttonDown = false;
-        m_buttonsHeld = 0;
-        m_surface->beginMove(press->serial);
-      }
-    });
-    area->setOnClick([this, press](const InputArea::PointerData& data) {
-      if (data.button == BTN_LEFT && !press->moved && m_titleClick) {
-        m_titleClick();
-      }
-    });
+  if (m_titleSlotBuilder) {
+    auto area = std::make_unique<TitleSlotArea>();
+    wireTitleArea(*area);
+    area->setFlexGrow(1.0F);
+    m_titleSlot = area->addChild(m_titleSlotBuilder());
+    m_titleSlotArea = title->addChild(std::move(area));
+  } else if (m_titleClick) {
+    auto area = ui::inputArea({.participatesInLayout = false});
+    wireTitleArea(*area);
     header->titleArea = area.get();
     title->addChild(std::move(area));
   }
@@ -2183,14 +2636,18 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   m_surface->setSceneRoot(nullptr);
   m_titleLabel = nullptr;
   m_titleRow = nullptr;
+  m_titleSlot = nullptr;
+  m_titleSlotArea = nullptr;
   m_captionSymbol = nullptr;
   m_captionSpinner = nullptr;
   m_captionState = nullptr;
   m_maximizeButton = nullptr;
   m_navButtons = {};
+  m_sidebarButton = nullptr;
   m_floatingSidebar = nullptr;
   m_sidebarNode = nullptr;
   m_sidebarList = nullptr;
+  m_sidebarGrip = nullptr;
   m_bodyNode = nullptr;
   m_mainNode = nullptr;
   m_headerNode = nullptr;
@@ -2202,6 +2659,8 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   const auto teardownStart = std::chrono::steady_clock::now();
   m_root.reset();
   m_overlay = nullptr;
+  m_panelLayer = nullptr;
+  m_paletteLayer = nullptr;
   m_ghost = nullptr;
   m_sheetsLeaving.clear();
   const double teardownMs = since(teardownStart);
@@ -2339,6 +2798,9 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   } else {
     body->addChild(std::move(main));
   }
+  if (m_config.sidebarResizable && sidebarWidth > 0.0F && !m_sidebarFloating) {
+    buildSidebarGrip();
+  }
   body->setSize(width, height);
   body->setPosition(margin, margin);
   const auto layoutStart = std::chrono::steady_clock::now();
@@ -2351,6 +2813,19 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
     // Above the content, below sheets and drag overlays.
     floatingSidebar->layout(renderer);
     m_root->addChild(std::move(floatingSidebar));
+  }
+  if (m_titleSlotBuilder) {
+    // Above the content, below sheets and drag overlays; empty until the owner shows a panel.
+    auto layer = std::make_unique<TitlePanelLayer>();
+    layer->slot = &m_titleSlot;
+    layer->gap = Tokens::spaceP4 * m_uiScale;
+    layer->minWidth = 320.0F * m_uiScale;
+    layer->setPosition(margin, margin);
+    layer->setSize(width, height);
+    m_panelLayer = m_root->addChild(std::move(layer));
+  }
+  if (m_palette != nullptr) {
+    attachCommandPalette(renderer);
   }
   m_sheetCard = nullptr;
   m_sheetShade = nullptr;
@@ -2380,6 +2855,9 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   m_input.setSceneRoot(m_root.get());
   if (m_input.focusedArea() == nullptr)
     m_input.restoreTabFocus(std::move(focus));
+  if (m_palette != nullptr && !m_sheetBuilder) {
+    m_input.setFocus(m_palette->focusArea());
+  }
   focusSheetDefault();
   m_surface->setSceneRoot(m_root.get());
   if (m_onLayout) {
@@ -2659,7 +3137,7 @@ void AppWindow::placeFloatingSidebar(float height, float margin) {
   if (m_floatingSidebar == nullptr) {
     return;
   }
-  const float wide = (m_compact ? kRailWidth : m_config.sidebarWidth) * m_uiScale;
+  const float wide = (m_compact ? kRailWidth : m_sidebarWide) * m_uiScale;
   const float tall = floatingSidebarHeight(height);
   m_floatingSidebar->setPosition(margin + m_cardGap, margin + floatingSidebarTop());
   m_floatingSidebar->setSize(wide, tall);

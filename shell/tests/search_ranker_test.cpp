@@ -46,6 +46,12 @@ int main() {
   TEST_CHECK(usageBoost(1.0, 50.0, true) < usageBoost(1.0, 50.0, false));
   TEST_CHECK(usageBoost(1.0, 1.0, true) > 0.0);
 
+  // What was opened for a text: once is a lift that fades over weeks; twice leads, under an answer and a nickname.
+  TEST_CHECK(pickBoost(0.0) == 0.0 && pickBoost(0.05) == 0.0);
+  TEST_CHECK(pickBoost(1.0) > pickBoost(0.5) && pickBoost(1.0) < 1000.0);
+  TEST_CHECK(pickBoost(2.0) >= 4000.0 && pickBoost(3.0) > pickBoost(2.0));
+  TEST_CHECK(3600.0 + pickBoost(1.0e9) < 10'000.0 && 10'000.0 + pickBoost(1.0e9) < kNicknameScore);
+
   // Highest score first, ties keep order, a demoted provider goes last whatever its score.
   std::vector<LauncherResult> results = {
       result("slow-best", "Slow", 9.0),

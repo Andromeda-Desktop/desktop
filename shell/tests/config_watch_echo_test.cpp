@@ -4,6 +4,7 @@
 #include "config/config_service.h"
 #include "protocols/async_file_writer.h"
 #include "core/timer_manager.h"
+#include "tests/async_file_wait.h"
 
 #include <algorithm>
 #include <array>
@@ -85,7 +86,7 @@ namespace {
 int main() {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("noctalia-watch-echo-" + std::to_string(::getpid()));
-  std::filesystem::remove_all(root);
+  removeTree(root);
   writeFile(root / "config" / "andromeda" / "shell" / "config.toml", "[shell]\n");
   ::setenv("ANDROMEDA_CONFIG_HOME", (root / "config").c_str(), 1);
   ::setenv("XDG_STATE_HOME", (root / "state").c_str(), 1);
@@ -180,6 +181,6 @@ int main() {
   waitFor(dirs, [] { return false; });
   expect(mode() == ThemeMode::Auto && overridesText() == own, "a scheme of the compositor replaced an imported automatic mode");
 
-  std::filesystem::remove_all(root);
+  removeTree(root);
   return g_failures == 0 ? 0 : 1;
 }

@@ -61,9 +61,11 @@ namespace {
   constexpr Logger kLog("player");
   constexpr float kNowPlayingArt = 280.0F;
   constexpr std::uint32_t kDoubleClickMs = 400;
+  constexpr auto kToastTime = std::chrono::seconds(5);
   constexpr double kResumeMinimum = 10.0; // seconds in before a position is worth keeping
   constexpr double kResumeTail = 15.0;    // seconds before the end that count as finished
   constexpr std::int64_t kSaveEvery = 5;  // seconds of playback between saves
+  constexpr auto kLoadHold = std::chrono::milliseconds(300);
 
   std::string pathFromUri(const std::string& uri) {
     if (uri.starts_with("file://")) {
@@ -838,6 +840,7 @@ AppWindow& PlayerWindow::createWindow() {
       .contentFollowsSize = true,
   });
   m_window = &window;
+  m_toast.emplace(window.animations(), [this] { m_window->invalidate(); }, [this] { syncToast(); });
   if (!m_pendingOpen) {
     updateSidebar();
   }
@@ -854,6 +857,19 @@ AppWindow& PlayerWindow::createWindow() {
   return window;
 }
 
+// Out of the current event: the button of the message it replaces may be what runs.
+void PlayerWindow::syncToast() {
+  DeferredCall::callLaterIfAlive(m_alive, [this] {
+    if (m_window == nullptr) {
+      return;
+    }
+    m_window->updateInPlace([this](Renderer& renderer) {
+      const std::unique_ptr<Node> old = m_toast->sync(renderer);
+      m_window->input().forgetDetached(); // while the old capsule still lives
+    });
+  });
+}
+
 void PlayerWindow::windowClosed(AppWindow& window) {
   if (&window != m_window && &window != m_pip) {
     return;
@@ -868,6 +884,9 @@ void PlayerWindow::windowClosed(AppWindow& window) {
     m_pip = nullptr;
   } else {
     saveResume();
+    m_toastTimer.stop();
+    m_toast->close();
+    m_toast.reset();
     m_window = nullptr;
   }
   AppWindow* host = videoHost();
@@ -1180,6 +1199,9 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
   if (m_app.m_selected == this && m_volumeRestored && std::abs(m_app.state().get<double>("/player/volume", 100.0) - s.volume) > 0.5) {
     m_app.state().set("/player/volume", s.volume);
   }
+  if (s.path.empty() && holdsLastFile()) {
+    return;
+  }
   if (!s.idle && s.path != m_nowPlayingPath) {
     m_nowPlayingPath = s.path;
     // mpv reports the new path before its media-title: the library knows the title already.
@@ -1226,6 +1248,14 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
     }
     showControls();
   }
+  if (m_toast.has_value() && std::exchange(m_soundFails, s.soundFails) != s.soundFails && s.soundless) {
+    m_toast->show(i18n::tr("player.sound.none"), i18n::tr("player.sound.retry"), [this] { mpv().setPaused(false); });
+    m_toastTimer.start(kToastTime, [this] { m_toast->hide(); });
+    syncToast();
+  } else if (m_toastTimer.active() && !s.soundless) {
+    m_toastTimer.stop();
+    m_toast->hide();
+  }
   const bool hasNext = s.queuePos + 1 < s.queueCount;
   if (m_nextButton != nullptr && m_nextButton->enabled() != hasNext) {
     m_nextButton->setEnabled(hasNext);
@@ -1264,6 +1294,21 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
   updateTransport();
 }
 
+bool PlayerWindow::holdsLastFile() {
+  const MpvPlayer::State& s = mpv().state();
+  if (s.idle || (!s.path.empty() && s.duration > 0.0)) {
+    m_loadHold.stop();
+    m_load = Load::Done;
+  } else if (m_load == Load::Done) {
+    m_load = Load::Held;
+    m_loadHold.start(kLoadHold, [this] {
+      m_load = Load::Slow;
+      onPlayerChanged(false);
+    });
+  }
+  return m_load == Load::Held;
+}
+
 void PlayerWindow::updateTransport() {
   const MpvPlayer::State& s = mpv().state();
   const auto progress = s.progress();
@@ -1271,6 +1316,9 @@ void PlayerWindow::updateTransport() {
   if (m_pipProgress != nullptr && m_controlsVisible && !mpv().seekPending() && progressKey != m_shownPipProgress) {
     updatePipProgress();
     m_pip->invalidate();
+  }
+  if (holdsLastFile()) {
+    return;
   }
   if (m_window != nullptr && m_seek != nullptr && m_seek->enabled() != s.canScrub()) {
     m_seek->setEnabled(s.canScrub());
@@ -2581,6 +2629,9 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
       const float paneH = m_paneReservesBar ? std::max(0.0F, h - barHeight) : h;
       area->setSize(w, paneH);
       pane->setSize(w, paneH);
+      if (m_toast.has_value()) {
+        m_toast->resize(w, paneH);
+      }
       if (controls == nullptr) {
         return;
       }
@@ -2595,6 +2646,9 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
   area->addChild(std::move(pane));
   content->addChild(std::move(area));
   m_controlsBar = nullptr;
+  if (m_toast.has_value()) {
+    m_toast->attach(*content, renderer, s, width, paneHeight);
+  }
   if (st.idle) {
     place(nullptr, false);
     return content;

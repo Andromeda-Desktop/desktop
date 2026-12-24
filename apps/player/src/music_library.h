@@ -67,6 +67,9 @@ public:
   // Reads the tags of one file (headers only); false when it is not audio. `stop` interrupts a stuck read.
   [[nodiscard]] static bool readTags(const std::filesystem::path& path, MusicTrack& out,
                                      const std::stop_token* stop = nullptr);
+  // Sorts names as the user's language does, with numbers by value: "Vol. 2" before "Vol. 10".
+  [[nodiscard]] static std::string orderKey(const std::string& name);
+  // In the order of the artist, then the title.
   [[nodiscard]] static std::vector<MusicAlbum> groupAlbums(const std::vector<MusicTrack>& tracks);
   // The albums' tracks, then the tracks without an album tag in the order of `tracks`.
   [[nodiscard]] static std::vector<std::size_t> songOrder(const std::vector<MusicTrack>& tracks,

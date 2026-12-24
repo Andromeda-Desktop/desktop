@@ -75,6 +75,7 @@ desk_app_lib = static_library('desk_app',
     'src/app/app_popover.cpp',
     'src/app/app_window.cpp',
     'src/app/split_view.cpp',
+    'src/app/window_toast.cpp',
     'src/app/pane_slide.cpp',
     'src/app/command_table.cpp',
     'src/app/command_palette.cpp',
@@ -133,7 +134,7 @@ if get_option('devel') and not meson.is_subproject()
     install_tag: 'devel',
   )
   install_subdir(_ui_sp_dev.get_variable('desk_ui_assets_dir'), install_dir: _assets_dir, strip_directory: true,
-    exclude_files: ['andromeda-wallpaper.png', 'noctalia-wallpaper.png'], install_tag: 'devel')
+    exclude_files: ['andromeda-wallpaper.png'], install_tag: 'devel')
 endif
 
 if not is_wayland or (meson.is_subproject() and not get_option('shared_app_lib'))

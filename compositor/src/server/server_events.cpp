@@ -585,7 +585,7 @@ namespace andromeda {
 
     Presence Server::layerPresence(const LayerSurface& layer) const {
     const Output* output = layer.output();
-    return layerPresenceOf(output != nullptr && output->dpmsOff(), sessionLocked());
+    return layerPresenceOf(output != nullptr && output->dpmsOff(), sessionLocked(), layer.coveredByWindows());
   }
 
   // Opaque coverage changed: Occluded follows on the next idle sync.

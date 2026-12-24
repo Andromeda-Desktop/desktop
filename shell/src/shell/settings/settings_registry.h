@@ -322,6 +322,7 @@ namespace settings {
     std::string searchText;
     SettingVisibility visibleWhen; // empty = always visible
     bool fromSchema = false;       // built from a config schema RowSpec, not written by hand
+    std::string detail = {};       // the sub-page the row stands on, as openDetail takes it; empty = the page itself
   };
 
   // Runtime conditions that gate optional sections (e.g. compositor-specific features).

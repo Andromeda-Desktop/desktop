@@ -408,14 +408,15 @@ void Node::setClipChildren(bool clipChildren) {
   markPaintDirty();
 }
 
-void Node::setEdgeFade(float top, float bottom) {
-  top = std::max(0.0F, top);
-  bottom = std::max(0.0F, bottom);
-  if (m_edgeFadeTop == top && m_edgeFadeBottom == bottom) {
+void Node::setEdgeFade(float start, float end, bool horizontal) {
+  start = std::max(0.0F, start);
+  end = std::max(0.0F, end);
+  if (m_edgeFadeStart == start && m_edgeFadeEnd == end && m_edgeFadeHorizontal == horizontal) {
     return;
   }
-  m_edgeFadeTop = top;
-  m_edgeFadeBottom = bottom;
+  m_edgeFadeStart = start;
+  m_edgeFadeEnd = end;
+  m_edgeFadeHorizontal = horizontal;
   markPaintDirty();
 }
 
@@ -427,28 +428,30 @@ void Node::setClipRadii(const Radii& radii) {
   markPaintDirty();
 }
 
-void Node::setClipOutset(float left, float right, float bottom) {
-  if (m_clipOutLeft == left && m_clipOutRight == right && m_clipOutBottom == bottom) {
+void Node::setClipOutset(float left, float right, float bottom, float top) {
+  if (m_clipOutLeft == left && m_clipOutRight == right && m_clipOutBottom == bottom && m_clipOutTop == top) {
     return;
   }
   m_clipOutLeft = left;
   m_clipOutRight = right;
   m_clipOutBottom = bottom;
+  m_clipOutTop = top;
   markPaintDirty();
 }
 
 DamageRect Node::clipBounds(const Mat3& world) const {
   DamageRect box;
-  if (m_clipOutLeft == 0.0F && m_clipOutRight == 0.0F && m_clipOutBottom == 0.0F) {
+  if (m_clipOutLeft == 0.0F && m_clipOutRight == 0.0F && m_clipOutBottom == 0.0F && m_clipOutTop == 0.0F) {
     transformedBounds(this, world, box.x0, box.y0, box.x1, box.y1);
     return box;
   }
   const float left = -m_clipOutLeft;
+  const float top = -m_clipOutTop;
   const float right = std::max(left, m_width + m_clipOutRight);
-  const float bottom = std::max(0.0F, m_height + m_clipOutBottom);
-  const Vec2 first = world.transformPoint(left, 0.0F);
+  const float bottom = std::max(top, m_height + m_clipOutBottom);
+  const Vec2 first = world.transformPoint(left, top);
   box = {first.x, first.y, first.x, first.y};
-  for (const Vec2 corner : {world.transformPoint(right, 0.0F), world.transformPoint(left, bottom),
+  for (const Vec2 corner : {world.transformPoint(right, top), world.transformPoint(left, bottom),
                             world.transformPoint(right, bottom)}) {
     box = {std::min(box.x0, corner.x), std::min(box.y0, corner.y), std::max(box.x1, corner.x), std::max(box.y1, corner.y)};
   }
@@ -536,8 +539,17 @@ void Node::attachChild(Node* child) {
     child->setPopupContext(m_popupContext);
   }
   // Controls resolve colours before they are attached; a subtree that lands under another tone resolves again.
-  if (child->paletteTone() != child->m_detachedTone) {
+  const PaletteTone tone = child->paletteTone();
+  if (child->m_detachedTone != tone) {
     child->notifyPaletteTone();
+  }
+  // A child that joins a subtree taken out of its tree has not seen that subtree's tone.
+  Node* top = child;
+  while (!top->m_paletteTone.has_value() && top->m_parent != nullptr) {
+    top = top->m_parent;
+  }
+  if (!top->m_paletteTone.has_value() && top->m_detachedTone != tone) {
+    top->m_detachedTone.reset();
   }
 }
 
@@ -821,7 +833,10 @@ void Node::propagatePaintDirty() {
 void Node::propagateLayoutDirty() {
   // A node outside its parent's layout cannot move its siblings: it lays out alone, not the whole tree.
   if (m_parent != nullptr && !m_participatesInLayout) {
-    markLocalLayoutDirty();
+    // Raised by its own arrange(), whose size stands.
+    if (!m_arranging) {
+      markLocalLayoutDirty();
+    }
     return;
   }
   if (m_layoutDirty) {

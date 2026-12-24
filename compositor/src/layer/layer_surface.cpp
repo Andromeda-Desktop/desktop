@@ -748,6 +748,28 @@ namespace andromeda {
     wlr_layer_surface_v1_for_each_popup_surface(m_layerSurface, &Output::notifySurfaceScaleIter, out);
   }
 
+  bool LayerSurface::coveredByWindows() const {
+    const Output* out = output();
+    if (!m_mapped
+        || m_scene == nullptr
+        || out == nullptr
+        || !out->wlr()->enabled
+        || m_layerSurface->current.layer > ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM
+        || m_surfaceAlpha <= 0.0F) {
+      return false;
+    }
+    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const DskSurfaceManager::State* state = dsk != nullptr ? dsk->state(m_layerSurface->surface) : nullptr;
+    if (state != nullptr
+        && state->visibleRegion
+        && std::ranges::none_of(*state->visibleRegion, [](const pixman_box32_t& box) {
+             return box.x2 > box.x1 && box.y2 > box.y1;
+           })) {
+      return false;
+    }
+    return !drawsOnOutput(&m_scene->tree->node) && (m_popupTree == nullptr || !drawsOnOutput(&m_popupTree->node));
+  }
+
   bool LayerSurface::exclusiveKeyboard() const {
     return acceptsKeyboard()
         && m_layerSurface->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE;
@@ -772,8 +794,7 @@ namespace andromeda {
   }
 
   LayerSurface::Stacking LayerSurface::stacking() const {
-    static constexpr std::array<std::string_view, 3> kStatus = {
-        "andromeda-live-activity", "andromeda-osd", "andromeda-notification"};
+    static constexpr std::array<std::string_view, 2> kStatus = {"andromeda-live-activity", "andromeda-notification"};
     const char* ns = m_layerSurface != nullptr ? m_layerSurface->namespace_ : nullptr;
     if (ns == nullptr) {
       return Stacking::Normal;
@@ -908,6 +929,10 @@ namespace andromeda {
   }
 
   int LayerSurface::pollBackdrop() {
+    if (const auto bright = m_look.poll(output())) {
+      m_inks.choose(*bright);
+      applyInks();
+    }
     m_nodeLuminance.resize(m_shapeBlurs.size() + 1);
     bool sampled = false;
     bool pending = false;
@@ -967,26 +992,32 @@ namespace andromeda {
     return recheckMs;
   }
 
-  void LayerSurface::syncInks(const DskSurfaceManager::State* state) {
-    std::vector<RoleInks::Piece> pieces;
+  void LayerSurface::lookBehind(wlr_box box) {
+    int x = 0;
+    int y = 0;
+    wlr_scene_node_coords(&m_scene->tree->node, &x, &y);
+    box.x += x;
+    box.y += y;
+    m_look.start(output(), box);
+  }
+
+  void LayerSurface::syncInks(DskSurfaceManager::State* state) {
     m_role = state != nullptr ? readRoleGlass(state->motion) : std::nullopt;
-    if (m_role) {
-      pieces.push_back({.identity = 0, .glass = *m_role});
-    }
-    if (state != nullptr) {
-      for (const DskSurfaceManager::ShapeMotion* shape : state->shapes) {
-        if (const auto role = readRoleGlass(*shape)) {
-          const auto& clip = shape->target(SurfaceMotion::Property::Clip);
-          const bool grown = role->becomes == glass::Role::Bar && std::min(clip[2], clip[3]) > glass::kBarSide;
-          pieces.push_back({.identity = shape->identity, .glass = *role, .grown = grown});
-        }
-      }
-    }
+    const wlr_surface_state& surface = m_layerSurface->surface->current;
+    const RolePieces read = readRolePieces(state, {0, 0, surface.width, surface.height}, m_announced);
     Output* out = output();
     m_inks.sync(
-        pieces, config().appearance.scheme == ColorScheme::Light, out != nullptr ? &out->inkGroups() : nullptr,
+        read.pieces, configInkRules(), out != nullptr ? &out->inkGroups() : nullptr,
         wl_resource_get_client(m_layerSurface->resource)
     );
+    if (read.goesOnOver) {
+      m_inks.choose(*read.goesOnOver);
+    }
+    // The first commit has no place on the output yet: handleCommit looks once it is arranged.
+    if (m_inks.choosing() && !m_layerSurface->initial_commit) {
+      lookBehind(read.opening);
+    }
+    m_opening = read.opening;
     const WorkspaceGroup* group = out != nullptr ? out->workspaceGroup() : nullptr;
     if (m_inks.followsBackdrop() && group != nullptr && group->active() != nullptr) {
       m_inks.recall(group->active()->id(), true);
@@ -1052,19 +1083,22 @@ namespace andromeda {
 
   void LayerSurface::applyInks() {
     if (m_shapeMaterials.empty() && m_role) {
-      m_blur.setGlass(roleLook(*m_role, m_inks.shown(0)));
+      m_blur.setGlass(roleLook(*m_role, m_inks, 0));
     }
     for (std::size_t i = 0; i < m_shapeMaterials.size(); ++i) {
       ShapeMaterial& shape = m_shapeMaterials[i];
       if (!shape.role) {
         continue;
       }
-      shape.look = roleLook(*shape.role, m_inks.shown(shape.identity));
+      shape.look = roleLook(*shape.role, m_inks, shape.identity);
       if (shape.node == i && i <= m_shapeBlurs.size()) {
         (i == 0 ? m_blur : m_shapeBlurs[i - 1]).setGlass(shape.look);
       }
     }
     if (const DskSurfaceManager* dsk = m_server->dskSurfaces()) {
+      if (DskSurfaceManager::State* state = dsk->state(m_layerSurface->surface)) {
+        state->openedOver = m_inks.openedOver();
+      }
       for (const RoleInks::Change& change : m_inks.takeChanges()) {
         dsk->sendInk(m_layerSurface->surface, change.identity, change.ink, change.animate);
       }
@@ -1176,7 +1210,7 @@ namespace andromeda {
     fx_corner_radii corners = corner_radii_none();
     double motionScale = 1.0;
     const DskSurfaceManager* dsk = m_server->dskSurfaces();
-    const DskSurfaceManager::State* state = dsk != nullptr ? dsk->state(m_layerSurface->surface) : nullptr;
+    DskSurfaceManager::State* state = dsk != nullptr ? dsk->state(m_layerSurface->surface) : nullptr;
     if (state != nullptr) {
       m_glass = readDskGlass(*state, state->motion);
     } else {
@@ -1185,7 +1219,7 @@ namespace andromeda {
     }
     syncInks(state);
     std::optional<GlassLook> look = m_role
-        ? std::optional(roleLook(*m_role, m_inks.shown(0)))
+        ? std::optional(roleLook(*m_role, m_inks, 0))
         : materialLook(m_glass, false, static_cast<float>(std::min(box.width, box.height)));
     // The glass whose backdrop decides an ink is measured, like glass with a tint density.
     const auto inkFollows = [](const std::optional<RoleGlass>& role) {
@@ -1319,7 +1353,7 @@ namespace andromeda {
             .node = m_shapeMaterials.size(),
             .glass = glass,
             .role = role,
-            .look = role ? std::optional(roleLook(*role, m_inks.shown(shape->identity)))
+            .look = role ? std::optional(roleLook(*role, m_inks, shape->identity))
                          : materialLook(glass, false, static_cast<float>(std::min(c[2], c[3]))),
             .opacity = static_cast<float>(shapeOpacity(*state, *shape)),
             .solo = rounded.rotation != 0.0 || shape->value(SurfaceMotion::Property::Solo)[0] >= 0.5,
@@ -1752,6 +1786,8 @@ namespace andromeda {
     }
     m_density.reset();
     m_inks.reset();
+    m_look.reset();
+    m_announced.reset();
     m_nodeShape.clear();
     m_luminance = {};
     m_fade.snap(1.0);
@@ -1791,6 +1827,10 @@ namespace andromeda {
         out->arrangeLayers();
         out->markDirty(Dirty::LayerArrange);
       }
+      if (m_inks.choosing()) {
+        lookBehind(m_opening);
+      }
+      applyInks();
       return;
     }
 

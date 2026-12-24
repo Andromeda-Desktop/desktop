@@ -91,6 +91,9 @@ public:
   // Non-owning lookup used while refreshing an already-acquired thumbnail.
   [[nodiscard]] TextureHandle peek(const std::string& path, int targetPx = kDefaultTargetPx) const;
 
+  // An acquired thumbnail that is still on its way: neither uploaded nor failed.
+  [[nodiscard]] bool pending(const std::string& path, int targetPx = kDefaultTargetPx) const;
+
   // The file at `path` changed: decodes every held size again. The old texture stays until the new one uploads.
   void reload(const std::string& path);
 

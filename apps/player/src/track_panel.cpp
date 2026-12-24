@@ -132,7 +132,6 @@ std::unique_ptr<Node> TrackPanel::list(List& out, std::vector<ContextMenuControl
                                 .viewportPaddingH = 0.0F, .viewportPaddingV = 0.0F, .radius = 0.0F});
   scroll->clearFill();
   scroll->clearBorder();
-  scroll->setReserveScrollbarGutter(false);
   scroll->setSize(columnWidth() * s, listHeight(rows) * s);
   scroll->content()->addChild(std::move(control));
   return scroll;

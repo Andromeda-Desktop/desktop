@@ -399,6 +399,86 @@ test = "shell/tests/launch_files_test.cpp"
 build = "shell"
 
 [[feature]]
+name = "launcher: result actions"
+keywords = ["launcher actions", "ctrl k", "quick actions", "reveal", "force quit", "launcher preview"]
+module = "shell"
+entry = ["shell/src/launcher/launcher_actions.h", "shell/src/launcher/launcher_provider.h", "shell/src/shell/launcher/launcher_panel_actions.cpp"]
+test = "tests/e2e/launcher_actions.sh"
+build = "shell"
+notes = "Each provider lists and runs its results' actions; an app's come from its desktop entry. launcher_sheet_test draws the real sheet offscreen."
+
+[[feature]]
+name = "launcher: settings in the row"
+keywords = ["launcher settings", "change setting", "settings search", "quick setting"]
+module = "shell"
+entry = ["shell/src/launcher/settings_provider.cpp", "shell/src/shell/settings/quick_setting.h", "shell/src/shell/launcher/launcher_panel_control.cpp"]
+test = "tests/e2e/launcher_settings.sh"
+build = "shell"
+notes = "quick_setting decides which rows change outside the window and what they write; Privacy and Security and Lock Screen never do. launcher_setting_rows_test drives the real sheet and config offscreen."
+
+[[feature]]
+name = "launcher: commands"
+keywords = ["launcher commands", "volume 40", "typed value", "quick toggle", "wifi off", "snap left"]
+module = "shell"
+entry = ["shell/src/launcher/command_provider.cpp", "shell/src/launcher/panel_provider.cpp", "shell/src/shell/settings/shortcut_actions.h"]
+test = "tests/e2e/launcher_commands.sh"
+build = "shell"
+notes = "shortcut_actions holds the action list and names that Settings > Shortcuts also shows. The Control Center's switches come from PanelProvider."
+
+[[feature]]
+name = "launcher: nicknames, keys and picks"
+keywords = ["nickname", "launcher key", "learned picks", "answer card", "launcher-run"]
+module = "shell"
+entry = ["shell/src/shell/launcher/launcher_panel_habits.cpp", "shell/src/launcher/search_broker.cpp", "shell/src/launcher/usage_tracker.h"]
+test = "tests/e2e/launcher_habits.sh"
+build = "shell"
+notes = "A provider whose results can have a nickname or key answers resultById. A key is a compositor shortcut that runs `launcher-run <provider> <id>`."
+
+[[feature]]
+name = "launcher: suggestions and past searches"
+keywords = ["suggestions", "favourites", "recent apps", "past searches", "last search"]
+module = "shell"
+entry = ["shell/src/shell/launcher/launcher_panel_suggestions.cpp", "shell/src/launcher/usage_tracker.h"]
+test = "tests/e2e/launcher_suggestions.sh"
+build = "shell"
+
+[[feature]]
+name = "launcher: quicklinks and addresses"
+keywords = ["quicklink", "web address", "search engine", "bookmark", "firefox engine", "gh"]
+module = "shell"
+entry = ["shell/src/launcher/quicklink_provider.cpp", "shell/src/launcher/web_links.cpp", "shell/src/launcher/web_search_provider.cpp"]
+test = "tests/e2e/launcher_quicklinks.sh"
+build = "shell"
+notes = "web_links decides what is an address and reads the default browser's search engine (Chromium Preferences, Firefox search.json.mozlz4). quicklink_provider_test and web_links_test."
+
+[[feature]]
+name = "launcher: your own scripts, plugin actions"
+keywords = ["script command", "scripts folder", "plugin actions", "onAction", "plugin preview"]
+module = "shell"
+entry = ["shell/src/launcher/script_provider.cpp", "shell/src/launcher/plugin_launcher_provider.cpp", "shell/src/scripting/plugin_bindings.cpp"]
+test = "tests/e2e/launcher_scripts.sh"
+build = "shell"
+notes = "script_provider_test runs real scripts, plugin_launcher_provider_test a real plugin script."
+
+[[feature]]
+name = "launcher: files"
+keywords = ["launcher files", "matched line", "typed path", "file drag", "show all files"]
+module = "shell"
+entry = ["shell/src/launcher/files_provider.cpp", "shell/src/launcher/typed_path.cpp", "indexer/src/passage.cpp"]
+test = "tests/e2e/launcher_files.sh"
+build = "shell"
+notes = "The index keeps no text, so the daemon reads the selected file again for the line that matched, on its own thread (passage in query_server.h)."
+
+[[feature]]
+name = "launcher: open windows"
+keywords = ["launcher windows", "switch window", "window search", "move to workspace"]
+module = "shell"
+entry = ["shell/src/launcher/window_provider.cpp", "shell/src/compositors/andromeda/andromeda_workspace_backend.cpp"]
+test = "tests/e2e/launcher_windows.sh"
+build = "shell"
+notes = "Moving a window by its id is window-move-to-workspace-silent:<workspace>/<output>/<window-id> in the compositor (server/actions.cpp)."
+
+[[feature]]
 name = "launcher: file search"
 keywords = ["launcher files", "file search", "search files", "index search"]
 module = "shell"
@@ -1243,6 +1323,78 @@ entry = ["apps/files/src/files_app.cpp", "apps/files/src/files_window.cpp", "app
 test = "tests/e2e/files_browse.sh"
 build = "shell"
 notes = "apps/files has its own meson tree (apps/files/meson.build); no just build module."
+
+[[feature]]
+name = "apps: Files path bar and sidebar toggle"
+keywords = ["path bar", "breadcrumb", "location bar", "go to folder", "sidebar toggle", "address bar"]
+module = "shell"
+entry = ["libdesk-ui/src/ui/files/path_fold.h", "libdesk-ui/src/ui/files/file_browser.cpp", "apps/files/src/files_window.cpp"]
+test = "tests/e2e/files_path.sh"
+build = "shell"
+
+[[feature]]
+name = "apps: Files everyday actions"
+keywords = ["copy to", "move to", "duplicate", "new empty file", "paste picture"]
+module = "shell"
+entry = ["apps/files/src/files_window.cpp", "apps/files/src/files_app.cpp"]
+test = "tests/e2e/files_more_actions.sh"
+build = "shell"
+
+[[feature]]
+name = "apps: Files sidebar and split view"
+keywords = ["sidebar width", "resize sidebar", "hide from sidebar", "pin folder", "split divider", "split view"]
+module = "shell"
+entry = ["apps/files/src/files_window.cpp", "apps/files/src/pane_stack.cpp", "libdesk-app/src/app/app_window.cpp", "libdesk-ui/src/ui/files/file_browser.cpp"]
+test = "tests/e2e/files_sidebar.sh"
+build = "shell"
+
+[[feature]]
+name = "apps: Files list columns and folder sizes"
+keywords = ["list columns", "column width", "column order", "folder size", "list header"]
+module = "shell"
+entry = ["libdesk-ui/src/ui/files/file_browser.cpp", "libdesk-ui/src/ui/files/file_cells.cpp", "apps/files/src/folder_sizes.cpp"]
+test = "tests/e2e/files_columns.sh"
+build = "shell"
+
+[[feature]]
+name = "apps: Files scripts and git marks"
+keywords = ["scripts folder", "actions menu", "git marks", "git status", "run script"]
+module = "shell"
+entry = ["apps/files/src/service_menus.cpp", "apps/files/src/git_status.cpp", "apps/files/src/files_window.cpp"]
+test = "tests/e2e/files_scripts_git.sh"
+build = "shell"
+
+[[feature]]
+name = "apps: Files search"
+keywords = ["search in files", "this folder", "this level", "text inside", "filter files"]
+module = "shell"
+entry = ["libdesk-ui/src/ui/files/file_browser.cpp", "libdesk-system/src/system/index_search.cpp", "apps/files/src/files_app.cpp"]
+test = "tests/e2e/files_search.sh"
+build = "shell"
+
+[[feature]]
+name = "apps: Files tabs and Open In"
+keywords = ["tabs", "tab bar", "reopen tab", "open in", "new tab", "other pane"]
+module = "shell"
+entry = ["libdesk-ui/src/ui/files/file_browser.cpp", "apps/files/src/files_window.cpp"]
+test = "tests/e2e/files_tabs.sh"
+build = "shell"
+
+[[feature]]
+name = "apps: Files command palette, More menu and shortcut list"
+keywords = ["find a command", "command palette", "more menu", "keyboard shortcuts", "shortcut list"]
+module = "shell"
+entry = ["libdesk-app/src/app/command_palette.cpp", "libdesk-app/src/app/app_window.cpp", "apps/files/src/files_app.cpp"]
+test = "tests/e2e/files_commands.sh"
+build = "shell"
+
+[[feature]]
+name = "apps: Files settings"
+keywords = ["files settings", "files preferences", "files.toml", "single click", "start folder", "change shortcut"]
+module = "shell"
+entry = ["apps/files/src/settings_window.cpp", "apps/files/src/files_settings.cpp"]
+test = "tests/e2e/files_prefs.sh"
+build = "shell"
 
 [[feature]]
 name = "apps: Files file operations and jobs"

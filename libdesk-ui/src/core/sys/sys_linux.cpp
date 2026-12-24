@@ -1,6 +1,7 @@
 #include "core/sys/sys.h"
 
 #include "protocols/crash_capture.h"
+#include "protocols/event_fd.h"
 #include "protocols/tmpfs.h"
 #include "protocols/heap.h"
 #include "protocols/xdg_dirs.h"
@@ -22,7 +23,6 @@
 #include <string>
 #include <string.h>
 #include <pty.h>
-#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -208,7 +208,7 @@ namespace sys {
   }
 
   WakeFd::WakeFd() {
-    m_read = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    m_read = event_fd::open();
     m_write = m_read;
   }
 
@@ -218,16 +218,9 @@ namespace sys {
     }
   }
 
-  bool WakeFd::signal() const {
-    const std::uint64_t one = 1;
-    return ::write(m_write, &one, sizeof(one)) == static_cast<ssize_t>(sizeof(one)) || errno == EAGAIN;
-  }
+  bool WakeFd::signal() const { return event_fd::signal(m_write); }
 
-  void WakeFd::drain() const {
-    // A non-semaphore eventfd read returns the whole count and resets it to zero.
-    std::uint64_t ignored = 0;
-    (void)::read(m_read, &ignored, sizeof(ignored));
-  }
+  void WakeFd::drain() const { event_fd::drain(m_read); }
 
   int socketCloexec(int domain, int type) { return ::socket(domain, type | SOCK_CLOEXEC, 0); }
 

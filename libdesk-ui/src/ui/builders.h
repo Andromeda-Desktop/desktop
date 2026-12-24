@@ -433,7 +433,6 @@ namespace ui {
     std::optional<float> contentScale = std::nullopt;
     std::optional<ScrollOrientation> orientation = std::nullopt;
     std::optional<bool> scrollbarVisible = std::nullopt;
-    std::optional<bool> scrollbarAutoHide = std::nullopt;
     std::optional<float> viewportPaddingH = std::nullopt;
     std::optional<float> maxContentWidth = std::nullopt;
     ScrollView::ContentAlign contentAlign = ScrollView::ContentAlign::Centre;

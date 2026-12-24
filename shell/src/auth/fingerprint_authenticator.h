@@ -31,13 +31,21 @@ public:
 
   void setAuthenticatedCallback(AuthenticatedCallback callback);
   void setStatusCallback(StatusCallback callback);
+  // Called when available(), lockedOut(), busy() or paused() changes.
   void setAvailabilityCallback(AvailabilityCallback callback) { m_onAvailability = std::move(callback); }
   // Active while a finger is on the sensor; Match or Miss when fprintd judged it.
   void setActivityCallback(ActivityCallback callback) { m_onActivity = std::move(callback); }
   [[nodiscard]] BiometricActivity activity() const noexcept { return m_activity; }
   // A finger is enrolled and the sensor listens now or after the running retry (false until fprintd answers).
   [[nodiscard]] bool available() const noexcept { return m_machine.available(); }
+  // Too many misses: off until resetAttempts(), whatever stop(), start(), sleep or fprintd do meanwhile.
+  [[nodiscard]] bool lockedOut() const noexcept { return m_machine.lockedOut(); }
+  // Another program holds the reader (fprintd refused the Claim as AlreadyInUse): fingerprint waits for wake or the
+  // next lock.
+  [[nodiscard]] bool busy() const noexcept { return m_busy && m_machine.phase() == fingerprint_auth::Phase::Idle; }
+  [[nodiscard]] bool paused() const noexcept { return m_machine.paused(); }
 
+  // Does nothing after too many misses, until resetAttempts().
   void start();
   void stop();
   // A new lock: misses from the previous one no longer keep fingerprint off.
@@ -75,12 +83,13 @@ private:
   Timer m_retryTimer;
 
   fingerprint_auth::Machine m_machine;
-  // The available() value the callback last reported; only edge detection, never read as state.
-  bool m_reportedAvailable = false;
+  // available(), lockedOut(), busy() and paused() as the callback last reported them; only edge detection.
+  unsigned m_reportedState = 0;
   // What this authenticator last put on screen: "Reading fingerprint" (cleared when the finger lifts) or an error
   // (kept through the re-arm after a miss).
   bool m_presentShown = false;
   bool m_errorShown = false;
+  bool m_busy = false;
   AvailabilityCallback m_onAvailability;
   ActivityCallback m_onActivity;
   BiometricActivity m_activity = BiometricActivity::Idle;

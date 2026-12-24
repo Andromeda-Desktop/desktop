@@ -53,7 +53,8 @@ public:
   void invalidateGpuResources() override;
   void abandonAfterGraphicsReset() noexcept override;
 
-  [[nodiscard]] std::unique_ptr<RenderSurfaceTarget> createSurfaceTarget(std::unique_ptr<NativeEglWindow> window) override;
+  [[nodiscard]] std::unique_ptr<RenderSurfaceTarget>
+  createSurfaceTarget(std::unique_ptr<NativeEglWindow> window, bool stencil) override;
   [[nodiscard]] std::unique_ptr<RenderSurfaceTarget> createOffscreenTarget() override;
   bool readPixels(RenderTarget& target, std::span<std::uint8_t> rgba) override;
   [[nodiscard]] TextureId finishedOffscreenTexture(RenderTarget& target) override;
@@ -148,6 +149,9 @@ private:
   bool m_bufferAge = false;
   PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC m_swapWithDamage = nullptr;
   EGLConfig m_config = nullptr;
+  EGLConfig m_configWithoutStencil = nullptr;
+  bool m_windowHasStencil = true; // of the target last made current
+  bool m_missingStencilLogged = false;
   EGLContext m_context = EGL_NO_CONTEXT;
   int m_maxTextureSize = 0;
   bool m_viewportValid = false;

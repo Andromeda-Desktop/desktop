@@ -27,6 +27,7 @@
 #include "idle/idle_inhibitor.h"
 #include "idle/idle_manager.h"
 #include "idle/presence_watch.h"
+#include "idle/screen_off_lock.h"
 #include "idle/plugin_idle_watches.h"
 #include "shell/polkit/askpass_broker.h"
 #include "shell/polkit/auth_dialog_state.h"
@@ -164,6 +165,7 @@ class PolkitAgent;
 class PowerProfilesService;
 class ScreenSaverService;
 class ClipboardProvider;
+class SettingsProvider;
 class FilesProvider;
 class SessionBus;
 class SoundPlayer;
@@ -292,6 +294,8 @@ private:
   bool runShellCommandBlocking(const std::string& command);
   bool runIdleAction(const IdleActionRequest& action);
   bool setOutputPower(bool on);
+  // lockscreen.lock_after_screen_off.
+  void syncScreenOffLock();
   // Lock helper slots stop under the power-saver profile and on outputs that are off.
   void syncLockStreamPause();
   // The lock clock's depth masks: the service when the helper and its model are installed, and what it makes them for.
@@ -398,6 +402,8 @@ private:
   std::unique_ptr<PowerConfigService> m_powerConfigService;
   LockBeforeSleep m_lockBeforeSleep{lockBeforeSleepHooks()};
   LatestRequest m_outputPowerRequest;
+  ScreenOffLock m_screenOffLock;
+  Timer m_screenOffLockTimer;
   std::unique_ptr<AccountsService> m_accountsService;
   std::unique_ptr<SystemMonitorService> m_systemMonitor;
   // Created on the first Activity request; samples only under a lease.
@@ -570,6 +576,7 @@ private:
   FilesProvider* m_filesProvider = nullptr;
   // Owned by the launcher panel; warms its thumbnails when the clipboard history changes.
   ClipboardProvider* m_clipboardProvider = nullptr;
+  SettingsProvider* m_settingsProvider = nullptr;
   // Ids of plugin-backed panels currently registered with m_panelManager, so a
   // reload can retire the previous set before registering the new one.
   std::vector<std::string> m_pluginPanelIds;

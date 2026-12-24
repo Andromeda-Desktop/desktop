@@ -86,7 +86,8 @@ shoot() { # view, width
 }
 
 prefs=$HOME_DIR/.config/andromeda/files.toml
-for pair in 1440:docked 1024:hidden 1440:docked; do
+# The pane stays beside the files while they keep 320 px (design-tokens.toml, details_min_browse_width).
+for pair in 1440:docked 1024:docked 800:hidden 1440:docked; do
   m=$(mark)
   width "${pair%:*}"
   wait_log "$m" "details pane .* mode ${pair#*:} preference true" || fail "the pane did not follow $pair"

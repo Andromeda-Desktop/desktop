@@ -40,11 +40,12 @@ struct WindowAppMenu {
   bool operator==(const WindowAppMenu&) const = default;
 };
 
-// A window's process, for mapping windows to units (Activity).
+// A window's process, for mapping windows to units (Activity) and for whether it still answers.
 struct WindowProcess {
   std::int32_t pid = 0;
   std::string appId;
   bool notResponding = false;
+  std::string windowId;
 };
 
 struct WorkspaceWindow {
@@ -91,6 +92,14 @@ struct WorkspaceWindowAssignment {
   std::int32_t width = 0;
   std::int32_t height = 0;
   std::optional<WindowMinimizeState> minimizeState;
+};
+
+// A workspace a window can be on, in the compositor's order.
+struct WindowWorkspace {
+  std::string output;
+  std::string name; // empty for one that only has a position
+  std::size_t position = 1;
+  bool current = false; // the window is on it
 };
 
 struct TaskbarWindowCandidate {
@@ -230,6 +239,17 @@ namespace compositors {
       return std::nullopt;
     }
     virtual bool minimizeWindowById(const std::string& /*windowId*/) { return false; }
+    virtual bool toggleFloatingById(const std::string& /*windowId*/) { return false; }
+    // The workspaces of the window's own output first; empty when the compositor cannot move a window by its id.
+    [[nodiscard]] virtual std::vector<WindowWorkspace> workspacesForWindow(std::string_view /*windowId*/) const {
+      return {};
+    }
+    // Moves the window without following it.
+    virtual bool moveWindowToWorkspace(const std::string& /*windowId*/, const WindowWorkspace& /*target*/) {
+      return false;
+    }
+    // Ends the window's client at once; unsaved work is lost.
+    virtual bool killWindowById(const std::string& /*windowId*/) { return false; }
     [[nodiscard]] virtual bool canTrackOverviewState() const noexcept { return false; }
     [[nodiscard]] virtual bool hasOverviewState() const noexcept { return false; }
     [[nodiscard]] virtual bool isOverviewOpen() const noexcept { return true; }

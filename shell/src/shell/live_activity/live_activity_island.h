@@ -11,6 +11,7 @@
 #include "shell/live_activity/island_banner_swipe.h"
 #include "shell/live_activity/island_morph_driver.h"
 #include "shell/live_activity/island_privacy_rows.h"
+#include "notification/app_mutes.h"
 #include "shell/live_activity/island_queue.h"
 #include "system/icon_resolver.h"
 #include "shell/osd/osd_overlay.h"
@@ -29,6 +30,7 @@
 #include <unordered_set>
 #include <vector>
 
+class ContextMenuPopup;
 class Box;
 class Button;
 class CalendarService;
@@ -118,6 +120,8 @@ public:
   void setOpenPlayer(std::function<void(const std::string& busName, const std::string& desktopEntry)> openPlayer) {
     m_openPlayer = std::move(openPlayer);
   }
+  // Opens the app a banner without a default action came from, by desktop id or name; false when there is none.
+  void setOpenApp(std::function<bool(const std::string& app)> openApp) { m_openApp = std::move(openApp); }
   // False while hover cards must stay closed: a sheet is open beside the island.
   void setHoverGate(std::function<bool()> gate) { m_hoverGate = std::move(gate); }
   // Sources of the rest content, and the click on the rest pill.
@@ -137,9 +141,10 @@ public:
   void setExtraSources(HttpClient* http, std::function<PipeWireSpectrum*()> spectrum, CalendarService* calendar);
   // Date text at rest changes at midnight; the hover clock changes every minute.
   void onTimeTick();
-  // The island takes the OSD or the banner and returns true; false when the caller must show its own surface.
+  // Returns whether the island takes the OSD.
   [[nodiscard]] bool showOsd(const OsdContent& content);
   [[nodiscard]] bool osdVisible() const;
+  // Returns whether the island takes the banner.
   [[nodiscard]] bool showBanner(const Notification& notification, NotificationEvent event);
   // Where a banner's Copy code action puts a one-time code it found in the notification; none: no Copy action.
   void setClipboard(ClipboardService* clipboard) { m_clipboard = clipboard; }
@@ -149,7 +154,8 @@ public:
   void clearBanners();
   void setActivity(std::optional<LiveActivity> activity);
   // Outputs that show a fullscreen window. There the island rests under the window and shows only a ringing call
-  // (LiveActivity::overFullscreen) or a critical banner; banners and OSDs that no output can show are dropped.
+  // (LiveActivity::overFullscreen), a critical banner or an accessibility OSD; banners and OSDs that no output can show
+  // are dropped.
   void setFullscreenOutputs(std::vector<wl_output*> outputs);
   // The lock screen editor is open: every face goes under it, so a banner never covers the editor's top bar.
   void setUnderEditor(bool underEditor);
@@ -227,6 +233,13 @@ private:
     std::unique_ptr<DskShapeClient> cardShape;
     std::optional<DskSurfaceClient::Value> pillClip; // last clip sent to pillShape; nullopt = none yet
     bool cardOpen = false;                           // cardShape has a clip, so it draws glass
+    // The cards of the waiting banners, nearest first; created before cardShape, so they draw under it.
+    struct PeekGlass {
+      std::unique_ptr<DskShapeClient> shape;
+      std::optional<DskSurfaceClient::Value> clip; // last target sent; nullopt = it draws no glass
+      bool out = false;
+    };
+    std::array<PeekGlass, 2> peekGlass;
     // Rest-face waveform drawn by the compositor as flat looping shapes; after `dsk`, so destroyed first.
     std::array<std::unique_ptr<DskShapeClient>, 3> barShape;
     std::optional<std::array<float, 6>> barShapeKey; // x, y, r, g, b, a of the looping bars; empty = client bars
@@ -293,6 +306,8 @@ private:
     Label* bannerTime = nullptr;
     Label* bannerTitle = nullptr;
     Label* bannerBody = nullptr;
+    Flex* bannerProgressRow = nullptr;
+    ProgressBar* bannerProgress = nullptr;
     Node* bannerActionRow = nullptr;
     Node* bannerButtons = nullptr;
     Flex* bannerReplyField = nullptr;
@@ -302,6 +317,12 @@ private:
     Label* bannerReplyNoteLabel = nullptr;
     std::array<Button*, 3> bannerActions{};
     Button* bannerClose = nullptr;
+    // The edges of the banners that wait behind the shown one, nearest first: a strip that clips a card.
+    struct BannerPeek {
+      Node* strip = nullptr;
+      Box* card = nullptr;
+    };
+    std::array<BannerPeek, 2> bannerPeeks{};
     bool bannerHover = false;
     // The pointer is over the island (its card or any button on it), whatever face it shows.
     bool pointerOver = false;
@@ -383,6 +404,9 @@ private:
     std::string body;
     bool defaultAction = false;
     std::string appName;
+    std::string sentName; // the app name as sent, to find the app by
+    AppMute app; // the app as the quiet menu holds it
+    std::optional<float> progress; // 0..1: a bar under the text
     std::string time;
     std::string icon;
     std::string desktopEntry;
@@ -461,6 +485,12 @@ private:
   void syncBannerHover(Instance& inst);
   void syncBannerClose(Instance& inst, bool animate = true);
   void closeBanner();
+  // The secondary click on a banner: quiet its app.
+  void openQuietMenu(Instance& inst, float x, float y);
+  // How many edges show behind the banner of this island, and their places under (over, on a bottom bar) its card.
+  [[nodiscard]] std::size_t bannerPeekCount(const Instance& inst) const;
+  void placeBannerPeeks(Instance& inst);
+  void syncPeekGlass(Instance& inst, std::size_t count);
   // `speed`: px/ms along the drag's axis.
   void startBannerSpring(Instance& inst, bool dismiss, float speed);
   void stepBannerSpring(Instance& inst, float deltaMs);
@@ -564,7 +594,6 @@ private:
   // (Dismissed) or hands it back with popupEnded. Call only while a banner shows; returns its id.
   std::uint32_t takeBanner();
   void syncVisibility();
-  [[nodiscard]] bool coversAllOutputs() const;
 
   WaylandConnection* m_wayland = nullptr;
   ConfigService* m_config = nullptr;
@@ -605,8 +634,11 @@ private:
   // Read-only views: only m_queue changes the OSD and the banners.
   const std::optional<OsdContent>& m_osd = m_queue.osd();
   const std::optional<BannerItem>& m_banner = m_queue.banner();
+  std::size_t m_waiting = 0; // banners behind the shown one at the last apply()
   Timer m_callTimer;
   IconResolver m_iconResolver;
+  std::unique_ptr<ContextMenuPopup> m_quietMenu;
+  std::function<bool(const std::string&)> m_openApp;
   int m_notificationToken = -1;
   // Ids the island showed as a banner: their later updates never raise a toast.
   std::unordered_set<std::uint32_t> m_consumed;

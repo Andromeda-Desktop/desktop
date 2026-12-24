@@ -1205,6 +1205,21 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     activateClickShield(panelLayer);
   }
 
+  InputRect openingRect{detachedShadowBleed.left, detachedShadowBleed.up, static_cast<int>(panelWidth),
+                        static_cast<int>(panelHeight)};
+  if (m_modeCard) {
+    m_modeCard->bleedLeft = openingRect.x;
+    m_modeCard->bleedTop = openingRect.y;
+    m_modeCard->anchorX = panelPosition.ends_with("_left") ? 0.0F : panelPosition.ends_with("_right") ? 1.0F : 0.5F;
+    m_modeCard->anchorY = detachedCardAlign == CardAlign::End ? 1.0F : detachedCardAlign == CardAlign::Center ? 0.5F : 0.0F;
+    const int width = std::min(m_modeCard->preferredWidth, openingRect.width);
+    const int height = std::min(m_modeCard->preferredHeight, openingRect.height);
+    openingRect.x += static_cast<int>(std::lround((openingRect.width - width) * m_modeCard->anchorX));
+    openingRect.y += static_cast<int>(std::lround((openingRect.height - height) * m_modeCard->anchorY));
+    openingRect.width = width;
+    openingRect.height = height;
+  }
+
   auto surfaceConfig = LayerSurfaceConfig{
       .nameSpace = "andromeda-panel",
       .layer = floatingPanelLayer,
@@ -1222,6 +1237,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
       .defaultWidth = fallbackSurfaceWidth,
       .defaultHeight = fallbackSurfaceHeight,
       .prewarmBlur = true,
+      .opening = OpeningGlass{.role = sheetRole(), .rect = openingRect},
   };
 
   const auto configureSurfaceCallbacks = [this](Surface& surface) {
@@ -1239,9 +1255,13 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
       if (m_activePanel != nullptr && !m_retiring) {
         m_activePanel->onFrameTick(deltaMs);
       }
-      // A pour frame is redraw-only (no prepareFrame): the glass shapes must follow the pieces in the same commit.
-      syncGlassPieces(false);
     }));
+    // Not in the tick or prepareFrame: a redraw from idle (the first step of a swipe) runs neither, and the glass shapes
+    // go with the pieces in the same commit.
+    surface.setBeforePresentCallback([sync = onSheet([this] { syncGlassPieces(false); })] {
+      sync();
+      return false;
+    });
     surface.setAnimationManager(m_animations.get());
     // The compositor closes the panel with its output.
     m_layerSurface->setClosedCallback([this, id = m_sheetId] {
@@ -1474,6 +1494,10 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
         .defaultWidth = surfaceWidth,
         .defaultHeight = surfaceHeight,
         .prewarmBlur = true,
+        .opening = OpeningGlass{
+            .role = sheetRole(),
+            .rect = {m_panelInsetX, m_panelInsetY, static_cast<int>(panelWidth), static_cast<int>(panelHeight)},
+        },
     };
 
     auto layerSurfaceUnique = std::make_unique<LayerSurface>(m_platform->wayland(), std::move(attachedConfig));
@@ -1562,12 +1586,6 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
                           static_cast<float>(detachedPanelInputRect.y) - static_cast<float>(m_panelInsetY)};
   m_panelVisualWidth = panelWidth;
   m_panelVisualHeight = panelHeight;
-  if (m_modeCard) {
-    m_modeCard->bleedLeft = m_panelInsetX;
-    m_modeCard->bleedTop = m_panelInsetY;
-    m_modeCard->anchorX = panelPosition.ends_with("_left") ? 0.0F : panelPosition.ends_with("_right") ? 1.0F : 0.5F;
-    m_modeCard->anchorY = detachedCardAlign == CardAlign::End ? 1.0F : detachedCardAlign == CardAlign::Center ? 0.5F : 0.0F;
-  }
   m_contentFit.align = detachedCardAlign;
   m_contentFit.slotInsetY = m_panelInsetY;
   m_contentFit.slotHeight = panelHeight;
@@ -1787,6 +1805,7 @@ void PanelManager::closePanel(bool animateClose) {
   if (m_activePanel != nullptr) {
     m_activePanel->onCloseStarted();
   }
+  closeMenus();
 
   // Drop the outside-click handlers as soon as close starts.
   // During the close animation we want clicks on apps to behave normally.
@@ -1852,6 +1871,7 @@ void PanelManager::resetSheet() {
 }
 
 bool PanelManager::closeForSuccessor() {
+  closeMenus();
   // A dialog or menu on this sheet would stay on screen, with input, above a panel that is leaving.
   if (m_attachedPopupCount != 0 || m_dialogCount != 0) {
     destroyPanelNow();
@@ -1889,13 +1909,6 @@ void PanelManager::dropInput() {
   m_pointerInside = false;
   TooltipManager::instance().restoreBarTooltipsForPanel(m_activePanelId);
   TooltipManager::instance().forceDestroy();
-  if (m_activePopup != nullptr) {
-    m_activePopup->close();
-    m_activePopup = nullptr;
-  }
-  if (m_selectPopup != nullptr) {
-    m_selectPopup->closeSelectDropdown();
-  }
   if (m_layerSurface != nullptr) {
     m_layerSurface->setClickThrough(true);
   }
@@ -2199,10 +2212,7 @@ void PanelManager::destroyPanel() {
   // open context menu) before the layer surface — xdg_popup must die first.
   TooltipManager::instance().restoreBarTooltipsForPanel(m_activePanelId);
   TooltipManager::instance().forceDestroy();
-  if (m_activePopup != nullptr) {
-    m_activePopup->close();
-    m_activePopup = nullptr;
-  }
+  closeMenus();
   m_dialogCount = 0;
   tearDown(*this);
   resetSheet();
@@ -2577,6 +2587,17 @@ void PanelManager::setActivePopup(ContextMenuPopup* popup) {
 }
 
 void PanelManager::clearActivePopup() { m_activePopup = nullptr; }
+
+// A menu leaves with its panel, not after it.
+void PanelManager::closeMenus() {
+  if (m_activePopup != nullptr) {
+    m_activePopup->close();
+    m_activePopup = nullptr;
+  }
+  if (m_selectPopup != nullptr) {
+    m_selectPopup->closeSelectDropdown();
+  }
+}
 
 void PanelManager::registerPopupSurface(wl_surface* surface) {
   if (surface == nullptr) {
@@ -3166,7 +3187,7 @@ void PanelManager::syncGlassPieces(bool material) {
     }
     sendSheetStroke();
     reapplyBodyGlass();
-    if (m_sheetElevated && m_morphSettled && !m_morphClipRunning && !m_cardClipRunning && !closing()) {
+    if (m_sheetElevated && (active || m_morphSettled) && !m_morphClipRunning && !m_cardClipRunning && !closing()) {
       restSheetClip();
     }
   }
@@ -3191,6 +3212,10 @@ void PanelManager::syncGlassPieces(bool material) {
   // always the content's.
   std::unordered_map<const Node*, DskSurfaceClient::Value> rects;
   bool offGrid = false;
+  // Where content fades at the sides of a clip (a page on its way), the glass ends with it: it gets shorter there, its
+  // end stays round, and a piece narrower than it is high fades.
+  float fadeLeft = std::numeric_limits<float>::lowest();
+  float fadeRight = std::numeric_limits<float>::max();
   const auto walk = [&](const auto& self, const Node& node, float x0, float y0, float x1, float y1, float alpha) -> void {
     if (!node.visible() || &node == hopping) {
       return;
@@ -3206,7 +3231,9 @@ void PanelManager::syncGlassPieces(bool material) {
     Node::absolutePosition(&node, x, y);
     if (const std::optional<float> radius = node.glassPiece()) {
       const float w = node.width() * node.scaleX();
-      const float h = node.height() * node.scaleY();
+      // Content is laid out at the height the sheet will have; a piece that is the sheet has the height it has now.
+      const bool sheet = m_activePanel->pieceIsSheet() && m_contentNode != nullptr;
+      const float h = (sheet ? m_contentNode->height() : node.height()) * node.scaleY();
       const float scale = std::min(node.scaleX(), node.scaleY());
       const float l = std::max(x, x0);
       const float t = std::max(y, y0);
@@ -3214,25 +3241,39 @@ void PanelManager::syncGlassPieces(bool material) {
       const float b = std::min(y + h, y1);
       if (r - l >= 1.0F && b - t >= 1.0F) {
         // A moving piece keeps the sub-pixel place its content has; at rest it sits on whole pixels.
-        const DskSurfaceClient::Value rect{x, y, w, h};
-        const DskSurfaceClient::Value whole{std::round(x), std::round(y), std::round(w), std::round(h)};
+        const float left = std::max(x, fadeLeft);
+        const float shown = std::min(x + w, fadeRight) - left;
+        if (shown < std::min(w, h)) {
+          alpha *= std::max(0.0F, shown / std::min(w, h));
+        }
+        const DskSurfaceClient::Value rect{left, y, shown, h};
+        const DskSurfaceClient::Value whole{std::round(left), std::round(y), std::round(shown), std::round(h)};
         const auto last = m_pieceRects.find(&node);
         const bool moving = last != m_pieceRects.end() && last->second != rect;
         offGrid = offGrid || (moving && rect != whole);
         rects.emplace(&node, rect);
-        pieces.push_back({moving ? rect : whole, std::min(*radius * scale, std::min(w, h) * 0.5F), alpha});
+        pieces.push_back({moving ? rect : whole, std::min(*radius * scale, std::min(shown, h) * 0.5F), alpha});
       }
       return;
     }
+    const float outerLeft = fadeLeft;
+    const float outerRight = fadeRight;
     if (node.clipChildren()) {
-      x0 = std::max(x0, x);
-      y0 = std::max(y0, y);
-      x1 = std::min(x1, x + node.width());
-      y1 = std::min(y1, y + node.height());
+      const DamageRect clip = node.clipBounds(Mat3::translation(x, y));
+      x0 = std::max(x0, clip.x0);
+      y0 = std::max(y0, clip.y0);
+      x1 = std::min(x1, clip.x1);
+      y1 = std::min(y1, clip.y1);
+      if (node.fadesChildren() && node.edgeFadeHorizontal()) {
+        fadeLeft = std::max(fadeLeft, clip.x0);
+        fadeRight = std::min(fadeRight, clip.x1);
+      }
     }
     for (const auto& child : node.children()) {
       self(self, *child, x0, y0, x1, y1, alpha);
     }
+    fadeLeft = outerLeft;
+    fadeRight = outerRight;
   };
   const float present = m_closeMotion == CloseMotion::Pieces ? m_contentGate : 1.0F;
   walk(walk, *m_sceneRoot, 0.0F, 0.0F, m_sceneRoot->width(), m_sceneRoot->height(), present);
@@ -3267,6 +3308,7 @@ void PanelManager::syncGlassPieces(bool material) {
   }
   while (m_pieceShapes.size() < pieces.size()) {
     auto shape = std::make_unique<DskShapeClient>(*m_dsk);
+    shape->setOnInk(onSheet([this](glass::Ink ink, bool animate) { takeSheetInk(ink, animate); }));
     m_pieceShapes.push_back(std::move(shape));
     m_pieceClips.push_back({});
   }
@@ -3313,13 +3355,7 @@ void PanelManager::bindBackdrop() {
   m_dsk->setOnHasClip(onSheet([this] { reapplyBodyGlass(); }));
   if (roleGlass()) {
     m_sheetInk = {};
-    m_dsk->setOnInk(onSheet([this](glass::Ink ink, bool animate) {
-      m_sheetInk.take(ink);
-      showSheetInk(animate);
-      if (m_surface != nullptr) {
-        m_surface->requestRedraw();
-      }
-    }));
+    m_dsk->setOnInk(onSheet([this](glass::Ink ink, bool animate) { takeSheetInk(ink, animate); }));
     showSheetInk();
   }
   sendSheetGlass();
@@ -3340,6 +3376,14 @@ bool PanelManager::roleGlass() const {
 
 glass::Role PanelManager::sheetRole() const {
   return m_activePanel != nullptr ? m_activePanel->glassRole() : glass::Role::Panel;
+}
+
+void PanelManager::takeSheetInk(glass::Ink ink, bool animate) {
+  m_sheetInk.take(ink);
+  showSheetInk(animate);
+  if (m_surface != nullptr) {
+    m_surface->requestRedraw();
+  }
 }
 
 void PanelManager::showSheetInk(bool animate) {
@@ -3590,20 +3634,32 @@ PanelManager::PieceRest& PanelManager::pieceRest(Node& piece, bool open) {
 // scales up and fades in; entries stagger, exits do not.
 std::vector<Node*> PanelManager::visiblePieces() const {
   std::vector<Node*> pieces;
-  const auto collect = [&](const auto& self, Node& node) -> void {
+  // A piece on a page beside the shown one stays out: the pour's offset would carry it into view. One already in motion
+  // stays in until it lands. The sheet's own clip is still moving here, so it leaves nothing out.
+  const auto collect = [&](const auto& self, Node& node, float x0, float x1) -> void {
     if (!node.visible()) {
       return;
     }
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::absolutePosition(&node, x, y);
     if (node.glassPiece().has_value()) {
-      pieces.push_back(&node);
+      if (m_pieceRest.contains(&node) || std::min(x + node.width(), x1) - std::max(x, x0) >= 1.0F) {
+        pieces.push_back(&node);
+      }
       return;
     }
+    if (node.clipChildren() && &node != m_contentNode) {
+      const DamageRect clip = node.clipBounds(Mat3::translation(x, y));
+      x0 = std::max(x0, clip.x0);
+      x1 = std::min(x1, clip.x1);
+    }
     for (const auto& child : node.children()) {
-      self(self, *child);
+      self(self, *child, x0, x1);
     }
   };
   if (m_sceneRoot != nullptr) {
-    collect(collect, *m_sceneRoot);
+    collect(collect, *m_sceneRoot, std::numeric_limits<float>::lowest(), std::numeric_limits<float>::max());
   }
   return pieces;
 }
@@ -3709,11 +3765,15 @@ void PanelManager::pourPieces(bool open) {
     right = std::max(right, ax + piece->width());
     left = std::min(left, ax);
   }
-  // proto: the pieces pour toward the source's top and its leading edge; without a source, the group's edge and the top.
+  // proto: the pieces pour toward the source's top and the edge on its side; without a source, the panel's side and the
+  // surface top.
   float top = 0.0F;
+  bool towardLeft = pour.towardLeft;
   if (m_growSourceOutput.has_value()) {
     const std::array<float, 4>& src = *m_growSourceOutput;
+    const float group = (left + right) * 0.5F;
     left = src[0] - m_panelSurfaceOrigin[0];
+    towardLeft = left + src[2] * 0.5F < group;
     right = left + src[2];
     top = src[1] - m_panelSurfaceOrigin[1];
   }
@@ -3722,7 +3782,7 @@ void PanelManager::pourPieces(bool open) {
   int index = 0;
   for (const Rest& r : rests) {
     Node* piece = r.node;
-    const float anchorX = pour.towardLeft ? left : right - piece->width();
+    const float anchorX = towardLeft ? left : right - piece->width();
     const float offX = moves ? (anchorX - r.ax) * pour.xShare : 0.0F;
     const float offY = moves ? (top - r.ay) * pour.yShare - pour.lift : 0.0F;
     const auto apply = [this, piece, scaleX = r.rest->scaleX, scaleY = r.rest->scaleY, offX, offY,
@@ -4036,9 +4096,23 @@ bool PanelManager::morphCardHeight(std::uint32_t target, float slide) {
   if (m_attachedToBar || m_dsk == nullptr || closing() || !MotionService::instance().enabled()) {
     return false;
   }
+  const bool pieceSheet = piecesActive() && !m_hop.has_value() && m_activePanel->pieceIsSheet();
+  if (pieceSheet && !m_morphClipRunning) {
+    return false; // the piece itself takes each height, so its rim and shadow go along
+  }
   if (m_contentFit.animation != 0) {
     m_animations->cancel(m_contentFit.animation);
     m_contentFit.animation = 0;
+  }
+  if (piecesActive() && !pieceSheet) {
+    // No sheet shows an edge that could move, and the clip and shadow of the sheet before would cut and frame the pieces.
+    m_cardClipRunning = false;
+    restSheetClip();
+    if (setCardHeight(target)) {
+      placePanelChrome();
+    }
+    slideContent(slide, Style::spring(Tokens::springMove));
+    return true;
   }
   // Spring move, as the rows inside reflow (ListReflow).
   constexpr auto kCurve = DskSurfaceClient::Curve::SpringStandard;
@@ -4841,6 +4915,9 @@ void PanelManager::placePanelChrome() {
     m_contentNode->setPosition(panelX + kPadding, panelY + kPadding + below);
     const float clipWidth = m_modeCard ? std::max(0.0F, panelW - kPadding * 2.0F) : m_contentWidth;
     m_contentNode->setSize(clipWidth, std::max(0.0F, panelH - kPadding * 2.0F));
+    // A fitted card only changes its height, so its sides cut nothing; a mode card changes both.
+    const float beside = m_modeCard ? 0.0F : m_sceneRoot->width();
+    m_contentNode->setClipOutset(beside, beside, 0.0F);
   }
 }
 
@@ -5081,12 +5158,8 @@ void PanelManager::prepareFrame(bool needsUpdate, bool needsLayout) {
   if (m_renderContext == nullptr || m_surface == nullptr) {
     return;
   }
-  if (m_activePanel == nullptr) {
-    return;
-  }
   // A retiring panel is only drawn: its content and size stay as they were.
-  if (m_retiring) {
-    syncGlassPieces(false);
+  if (m_activePanel == nullptr || m_retiring) {
     return;
   }
 
@@ -5122,7 +5195,6 @@ void PanelManager::prepareFrame(bool needsUpdate, bool needsLayout) {
   if (!needsSceneBuild && (needsUpdate || needsLayout)) {
     applyPendingPanelFocus();
   }
-  syncGlassPieces(false);
 }
 
 std::vector<std::string> PanelManager::availablePanelIds() const {

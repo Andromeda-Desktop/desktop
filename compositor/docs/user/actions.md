@@ -223,10 +223,10 @@ Selector resolution, including forced numeric names and `/output` qualifiers, is
 | `column-move-to-workspace:<workspace>[/<output>]`                                       | Move the focused column to the selected workspace          |
 | `column-move-to-workspace-next`                                                         | Move the focused column to the next workspace              |
 | `column-move-to-workspace-previous`                                                     | Move the focused column to the previous workspace          |
-| `window-move-to-workspace:<workspace>[/<output>]`                                       | Move the focused window to the selected workspace          |
+| `window-move-to-workspace:<workspace>[/[<output>][/<window-id>]]`                       | Move the focused or given window to a workspace            |
 | `window-move-to-workspace-next`                                                         | Move the focused window to the next workspace              |
 | `window-move-to-workspace-previous`                                                     | Move the focused window to the previous workspace          |
-| `window-move-to-workspace-silent:<workspace>[/<output>]`                                | Move the focused window to the selected workspace silently |
+| `window-move-to-workspace-silent:<workspace>[/[<output>][/<window-id>]]`                | Move the focused or given window to a workspace silently   |
 | `window-move-to-workspace-silent-next`                                                  | Move the focused window to the next workspace silently     |
 | `window-move-to-workspace-silent-previous`                                              | Move the focused window to the previous workspace silently |
 | `workspace-move-down`                                                                   | Move the focused workspace down the list                   |

@@ -250,9 +250,36 @@ namespace {
            "the first item in view is still at the top");
   }
 
+  // The first item large and alone, then two tiles a row under a section header.
+  void firstItemStandsAloneAboveTheRest() {
+    Bench bench(40);
+    bench.grid.setColumns(2);
+    bench.grid.setLead(3.0F * kRow);
+    bench.grid.setSections({0, 1}, 10.0F);
+    bench.grid.setEndRoom(kRow);
+    bench.grid.layout(bench.renderer);
+    const float width = bench.grid.width();
+    const Tile* first = bench.tile(1);
+    expect(first->y() == 0.0F && first->width() > 0.9F * width && first->height() == 3.0F * kRow,
+           "the first item fills a taller row of its own at the top");
+    expect(bench.seenAt(2) == 3.0F * kRow + 10.0F && bench.seenAt(3) == bench.seenAt(2)
+               && bench.seenAcross(3) > bench.seenAcross(2) && bench.tile(2)->width() < 0.6F * width,
+           "the others follow two in a row under their header");
+    expect(bench.grid.indexInNextRow(0, 1) == std::optional<std::size_t>(1)
+               && bench.grid.indexInNextRow(2, -1) == std::optional<std::size_t>(0),
+           "Up and Down pass between the first item and the row under it");
+    const auto seen = bench.grid.indicesInRect(0.0F, 0.0F, width, 3.0F * kRow + 12.0F);
+    expect(seen == std::vector<std::size_t>{0, 1, 2}, "the area of the first two rows holds three items");
+    bench.grid.setSelectedIndex(39);
+    bench.grid.layout(bench.renderer);
+    const float bottom = bench.seenAt(40) + kRow - bench.grid.scrollView().scrollOffset();
+    expect(bottom <= bench.grid.height() - kRow + 0.01F, "the last item scrolls clear of the room at the end");
+  }
+
 } // namespace
 
 int main() {
+  firstItemStandsAloneAboveTheRest();
   tilesGlideToOtherColumnsOnceWhenAsked();
   resizeDoesNotGlide();
   firstItemInViewStaysThroughAGlide();

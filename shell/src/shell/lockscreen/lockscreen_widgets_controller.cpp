@@ -371,7 +371,7 @@ void LockscreenWidgetsController::applyVisibility() {
     return;
   }
 
-  if (!m_config->isLockScreenEnabled()) {
+  if (!m_config->isLockScreenEnabled() && !m_lockScreen->isActive()) {
     if (isEditing() && m_editor != nullptr) {
       m_snapshot = fromDesktopWidgetsEditorSnapshot(m_editor->close());
       saveSnapshotToConfig();

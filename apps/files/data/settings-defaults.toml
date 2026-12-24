@@ -1,4 +1,26 @@
-# Andromeda Files preferences. Files edits this file; hand edits apply at once.
+# Andromeda Files settings. Settings (Ctrl+,) edits this file; hand edits apply at once.
+[ask]
+delete = true
+trash = false
+
+[open]
+click = 'double'
+restore_tabs = true
+start = 'last'
+start_folder = ''
+
+[sidebar]
+hidden = []
+
+[tabs]
+bar = 'always'
+full_path = false
+new = 'next'
+
 [view]
 details = true
+folder_sizes = true
+folders_first = true
+git_marks = false
 picker_details = true
+typing = 'jump'

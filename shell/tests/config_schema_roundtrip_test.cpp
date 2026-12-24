@@ -292,9 +292,10 @@ location = "https://example.invalid/bad"
         .soundVolume = 0.73F,
     };
     c.weather = WeatherConfig{false, "imperial"};
-    c.osd.position = "bottom_left";
+    c.osd.enabled = false;
     c.lockscreen = LockscreenConfig{
         .lockBeforeSuspend = false,
+        .lockAfterScreenOff = false,
         .dnd = true,
         .gracePeriodSeconds = 3,
         .transitions = {LockscreenTransition::Disc, LockscreenTransition::Zoom},
@@ -654,10 +655,12 @@ width = 700
   }
 
   void checkAutoUpdateScopeSelection() {
-    // The official scope matches by name AND location: a user-added source that
-    // reuses the "official" name is not the official source.
+    // The official scope covers only a source Andromeda ships, and it ships none: a source the user added does not
+    // enter it by its name.
     const std::vector<PluginSourceConfig> sources = {
-        defaultPluginSources()[0], // the official source
+        {.kind = PluginSourceKind::Git,
+         .name = "official",
+         .location = "https://github.com/noctalia-dev/official-plugins"},
         {.kind = PluginSourceKind::Git,
          .name = "community",
          .location = "https://github.com/noctalia-dev/community-plugins"},
@@ -685,9 +688,7 @@ width = 700
       }
     };
     expectLocations("defaults", sources, PluginAutoUpdateMode::None, {});
-    expectLocations(
-        "defaults", sources, PluginAutoUpdateMode::Official, {"https://github.com/noctalia-dev/official-plugins"}
-    );
+    expectLocations("defaults", sources, PluginAutoUpdateMode::Official, {});
     // Every enabled git source; disabled and path sources stay out.
     expectLocations(
         "defaults", sources, PluginAutoUpdateMode::All,

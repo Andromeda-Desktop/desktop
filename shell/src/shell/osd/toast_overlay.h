@@ -39,11 +39,14 @@ public:
   void registerIpc(IpcService& ipc);
   using Receipt = std::uint64_t;
   Receipt show(std::string text, std::function<void()> undo = {});
+  // The same for something that did not work: a warning symbol in the check mark's place.
+  Receipt showProblem(std::string text);
   bool undo(Receipt);
   bool onPointerEvent(const PointerEvent&);
   [[nodiscard]] Phase phase() const noexcept { return m_phase; }
 
 private:
+  Receipt present(std::string text, bool problem, std::function<void()> undo);
   void createSurface();
   void destroySurface();
   void prepareFrame();
@@ -56,6 +59,7 @@ private:
   RenderContext* m_renderContext = nullptr;
   Phase m_phase = Phase::Hidden;
   std::string m_text;
+  bool m_problem = false;
   bool m_textChanged = false;
   Timer m_timeout;
   // Destroyed in reverse order: the scene before the animations (~Node cancels its animations), the surface last.

@@ -306,12 +306,51 @@ namespace {
   // launcher.setResults(query, results) — replaces this provider's result set.
   // `query` echoes the text passed to onQuery so late async results map back to the
   // right query. Each result is a table { id, title, subtitle?, glyph?, icon?,
-  // badge?, category?, presentation?, score?, query? }. `category` matches a label
+  // badge?, category?, presentation?, score?, query?, preview?, enter?, actions? }. `category` matches a label
   // declared by a [[launcher_provider.category]] manifest entry, letting the
   // launcher's category filter bar narrow this provider's results. A result's
   // optional `query` rewrites the input to this provider's prefix + that sub-query
   // when activated (staying in the provider), the declarative form of setQuery. An
   // empty array clears the provider's results.
+  // `preview` is text shown beside the list, `enter` names what Enter does, and `actions` lists what else the result
+  // can do: { id, title, glyph?, key?, danger?, confirm?, keepOpen? }, run by onAction(resultId, actionId).
+  std::vector<scripting::ScriptLauncherAction> launcherActions(lua_State* L, int row) {
+    constexpr int kMaxActions = 32;
+    std::vector<scripting::ScriptLauncherAction> out;
+    lua_getfield(L, row, "actions");
+    if (lua_istable(L, -1)) {
+      const int list = lua_gettop(L);
+      const int count = std::min(static_cast<int>(lua_objlen(L, list)), kMaxActions);
+      const auto flag = [L](int table, const char* key) {
+        lua_getfield(L, table, key);
+        const bool on = lua_toboolean(L, -1) != 0;
+        lua_pop(L, 1);
+        return on;
+      };
+      for (int i = 1; i <= count; ++i) {
+        lua_rawgeti(L, list, i);
+        if (lua_istable(L, -1)) {
+          const int item = lua_gettop(L);
+          scripting::ScriptLauncherAction action{
+              .id = tableOptionalStringField(L, item, "id"),
+              .title = tableOptionalStringField(L, item, "title"),
+              .glyph = tableOptionalStringField(L, item, "glyph"),
+              .key = tableOptionalStringField(L, item, "key"),
+              .danger = flag(item, "danger"),
+              .confirm = flag(item, "confirm"),
+              .keepOpen = flag(item, "keepOpen"),
+          };
+          if (!action.id.empty() && !action.title.empty()) {
+            out.push_back(std::move(action));
+          }
+        }
+        lua_pop(L, 1);
+      }
+    }
+    lua_pop(L, 1);
+    return out;
+  }
+
   int luau_launcher_setResults(lua_State* L) {
     size_t queryLen = 0;
     const char* query = luaL_checklstring(L, 1, &queryLen);
@@ -338,6 +377,9 @@ namespace {
         result.category = tableOptionalStringField(L, row, "category");
         result.presentation = tableOptionalStringField(L, row, "presentation");
         result.query = tableStringField(L, row, "query");
+        result.preview = tableOptionalStringField(L, row, "preview");
+        result.enterTitle = tableOptionalStringField(L, row, "enter");
+        result.actions = launcherActions(L, row);
         lua_getfield(L, row, "score");
         if (lua_isnumber(L, -1)) {
           result.score = lua_tonumber(L, -1);

@@ -242,7 +242,17 @@ namespace {
 } // namespace
 
 namespace {
+  constexpr std::string_view kOpenInCommand = "open-in:"; // + FilesWindow::OpenIn
+  constexpr std::string_view kScriptCommand = "script:";   // + index in m_scripts
   constexpr std::size_t kTagEntryBase = 1000; // menu entry ids of the Tags submenu rows
+
+  constexpr const char* kSplitShare = "/files/split_share";
+  constexpr float kPaneMin = 200.0F; // logical px of the narrowest pane a drag of the divider leaves
+
+  // The picture types a drop or a paste saves, the one that loses nothing first, with the new file's ending.
+  constexpr std::array kPictures{std::pair<std::string_view, std::string_view>{"image/png", ".png"},
+                                 std::pair<std::string_view, std::string_view>{"image/webp", ".webp"},
+                                 std::pair<std::string_view, std::string_view>{"image/jpeg", ".jpg"}};
 
   // A template's menu symbol by its file kind.
   std::string templateGlyph(const fs::path& file) {
@@ -331,6 +341,21 @@ namespace {
     return ::stat(a.c_str(), &sa) == 0 && ::stat(b.c_str(), &sb) == 0 && sa.st_dev == sb.st_dev;
   }
 
+  // Asks the header for a width that suits a typed path, then takes what it gets.
+  class PathFieldSlot final : public Flex {
+  public:
+    explicit PathFieldSlot(float wanted) : m_wanted(wanted) { setDirection(FlexDirection::Horizontal); }
+
+  protected:
+    LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override {
+      const LayoutSize size = Flex::doMeasure(renderer, constraints);
+      return constraints.constrain(LayoutSize{.width = m_wanted, .height = size.height});
+    }
+
+  private:
+    float m_wanted;
+  };
+
   // Of a pane that comes or goes: with reduced motion it fades (PaneStack::show).
   desk::motion::SpringConfig paneSpring() {
     return Style::spring(MotionService::instance().reduced() ? Tokens::springFade : Tokens::springMove);
@@ -343,7 +368,7 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
   if (mode == Mode::Picker) {
     m_picker.emplace();
   }
-  m_detailsOpen = detailsPreference(m_app.settings().settings());
+  m_detailsOpen = detailsPreference(m_app.settings());
   FileBrowser::Host host{
       .invalidate = [this] { m_window.invalidate(); },
       .rebuild = [this] { m_window.requestRebuild(); },
@@ -389,7 +414,15 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
       .menu = [this](std::size_t index, float x, float y) { showItemMenu(index, x, y); },
       .backgroundMenu = [this](float x, float y) { showBackgroundMenu(x, y); },
       .placeMenu = [this](const FileBrowser::Place& place, float x, float y) { showPlaceMenu(place, x, y); },
-      .pathTyped = [this](const std::string& path) { openPathField(path); },
+      .pathTyped =
+          [this](const std::string& path) {
+            // Runs inside the search field's own change callback, and the path field takes the focus from it.
+            DeferredCall::callLater([this, path, alive = std::weak_ptr<bool>(m_alive)] {
+              if (!alive.expired()) {
+                openPathField(path);
+              }
+            });
+          },
       .startDrag =
           [this](const std::vector<fs::path>& dragged) {
             DragAndDrop* dnd = m_app.loop().wayland().dragAndDrop();
@@ -471,7 +504,7 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
           },
       .quickLook = [this](const fs::path& path) { quickLook(path, true); },
       // The Gallery is full-bleed (mockup §15): the sidebar folds away while it shows.
-      .viewChanged = [this](FileBrowser::View view) { m_window.setSidebarVisible(view != FileBrowser::View::Gallery); },
+      .viewChanged = [this](FileBrowser::View view) { m_window.setSidebarVisible(m_sidebarWanted && view != FileBrowser::View::Gallery); },
       .barActions = [this](Flex& row, float s) { fillCommandBar(row, s); },
       .headerButtons =
           [this](Flex& row, float s) {
@@ -580,6 +613,7 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
           },
   };
   m_host = std::move(host);
+  m_sidebarWanted = m_window.sidebarVisible(); // the saved choice
   makePane(0);
   m_browser = m_panes[0].get();
   m_window.setSidebarBuilder([this](Renderer&, float width, float) {
@@ -592,6 +626,14 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
     return accessory;
   });
   m_window.setContentBuilder([this](Renderer& renderer, float w, float h) { return buildContent(renderer, w, h); });
+  m_window.setContentSlide([this](float shown, float /*far*/) {
+    if (m_stack == nullptr) {
+      return PaneContent::Leading;
+    }
+    m_stack->setShownWidth(shown);
+    showPanes();
+    return PaneContent::Placed;
+  });
   m_window.setContentSizeCallback([this](float width, float /*height*/) {
     // The scene that a resize ends with is built for its size.
     if (m_terminal != nullptr && !m_window.contentSizeMoving()) {
@@ -621,9 +663,22 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
     }
   });
   m_window.setTitleClick([this] { openPathField(""); });
+  if (headerPath()) {
+    m_window.setTitleSlotBuilder([this] {
+      m_browser->setScale(m_window.uiScale());
+      return m_pathEditing ? buildPathField(m_window.uiScale()) : m_browser->buildHeaderPath();
+    });
+    m_window.setHeaderAccessoryWidths([this](Renderer& renderer) {
+      return AppWindow::HeaderAccessoryWidths{.floor = Tokens::sizeControlM * m_window.uiScale(),
+                                              .keep = m_browser->headerAccessoryPreferred(renderer)};
+    });
+  }
   // The focused terminal pane takes the keys before the window's shortcuts, except F-keys and Alt chords that are
   // commands here: F4 has to hide the pane it opened.
   m_window.setFirstKeyHandler([this](const KeyboardEvent& event) {
+    if (event.pressed && event.repeat && event.sym == XKB_KEY_F3) {
+      return true; // a held key must not open and close the second pane over and over
+    }
     const bool functionKey = event.sym >= XKB_KEY_F1 && event.sym <= XKB_KEY_F35;
     const bool alt = (event.modifiers & (KeyMod::Alt | KeyMod::Ctrl)) == KeyMod::Alt;
     if (event.pressed && !event.preedit && (functionKey || alt) && terminalFocused() &&
@@ -652,14 +707,13 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
       openPathField(event.utf32 == '/' ? std::string("/") : std::string("~/"));
       return true;
     }
-    if (event.pressed && !event.repeat && event.sym == XKB_KEY_F3 && (event.modifiers & (KeyMod::Ctrl | KeyMod::Alt | KeyMod::Shift)) == 0) {
-      toggleSplit();
-      return true;
-    }
     // Alt+Enter = Properties (Windows, Dolphin), besides Ctrl+I (Finder).
     if (event.pressed && !event.repeat && (event.sym == XKB_KEY_Return || event.sym == XKB_KEY_KP_Enter) &&
         (event.modifiers & (KeyMod::Ctrl | KeyMod::Alt | KeyMod::Shift)) == KeyMod::Alt) {
       return m_app.commands().isEnabled("file.info") && m_app.commands().run("file.info");
+    }
+    if (event.pressed && m_app.keyFreed(event.sym, event.modifiers)) {
+      return false; // the list handles some of the default shortcuts too
     }
     return m_browser->onKey(event);
   });
@@ -720,7 +774,7 @@ void FilesWindow::registerDropTarget() {
           [this] {
             for (const auto& pane : m_panes) {
               if (pane != nullptr) {
-                pane->dragLeave();
+                pane->dragLeave(true);
               }
             }
           },
@@ -748,6 +802,9 @@ FilesWindow::DropOp FilesWindow::dropOp(const FileBrowser::DropTarget& target, c
                                         std::uint32_t modifiers) {
   if (target.kind == FileBrowser::DropTarget::Kind::Trash) {
     return DropOp::Trash;
+  }
+  if (target.kind == FileBrowser::DropTarget::Kind::Pin) {
+    return DropOp::Copy; // the folder stays where it is
   }
   if (target.kind == FileBrowser::DropTarget::Kind::Place) {
     return DropOp::Copy; // a phone gets a copy
@@ -859,6 +916,15 @@ void FilesWindow::drop(const FileBrowser::DropTarget& target, const std::string&
       done(false);
       return;
     }
+  }
+  if (target.kind == FileBrowser::DropTarget::Kind::Pin) {
+    if (done.take()) {
+      kLog.debug("drop pins {} folders", sources.size());
+      m_app.pins().put(sources, target.folder, target.after);
+      m_app.refreshPlaces();
+      done(true);
+    }
+    return;
   }
   if (target.kind == FileBrowser::DropTarget::Kind::Place && target.place.starts_with("phone:")) {
     kLog.debug("drop {} items onto {}", sources.size(), target.place);
@@ -982,10 +1048,16 @@ void FilesWindow::renameSelection() {
 
 void FilesWindow::dropData(const fs::path& folder, const std::string& mime, const std::string& data, DropReceipt done) {
   if (!done.take()) return;
+  saveData(folder, mime, data, false, [done = std::move(done)](bool ok) { done(ok); });
+}
+
+void FilesWindow::saveData(const fs::path& folder, const std::string& mime, const std::string& data, bool pasted,
+                           std::function<void(bool)> done) {
   // Raw data from another app becomes a new file with a free name, then opens in rename (FILES-UX §2.3).
-  const bool image = mime == "image/png";
-  const std::string stem = i18n::tr(image ? "files.drop.image" : "files.drop.text");
-  const std::string ext = image ? ".png" : ".txt";
+  const auto picture = std::ranges::find(kPictures, mime, &std::pair<std::string_view, std::string_view>::first);
+  const bool image = picture != kPictures.end();
+  const std::string stem = i18n::tr(!image ? "files.drop.text" : pasted ? "files.drop.pasted-image" : "files.drop.image");
+  const std::string ext(image ? picture->second : ".txt");
   // The name probe and the write block under disk load: they run on the file-op thread.
   auto name = std::make_shared<std::string>();
   andromeda::runFileOpAsync(
@@ -1006,16 +1078,18 @@ void FilesWindow::dropData(const fs::path& folder, const std::string& mime, cons
         }
         return false;
       },
-      [this, alive = std::weak_ptr<bool>(m_alive), folder, image, name, done = std::move(done)](bool ok) {
-        done(ok);
+      [this, alive = std::weak_ptr<bool>(m_alive), folder, image, pasted, name, done = std::move(done)](bool ok) {
+        if (done) {
+          done(ok);
+        }
         if (alive.expired()) {
           return;
         }
         if (!ok) {
-          showToast(i18n::tr(image ? "files.drop.save-failed-image" : "files.drop.save-failed-text"), false);
+          showToast(i18n::tr(!image ? "files.drop.save-failed-text" : pasted ? "files.drop.paste-failed-image" : "files.drop.save-failed-image"), false);
           return;
         }
-        kLog.debug("dropped data {}", (folder / *name).string());
+        kLog.debug("{} data {}", pasted ? "pasted" : "dropped", (folder / *name).string());
         if (folder == location()) {
           m_browser->renameWhenListed(*name);
         }
@@ -1087,6 +1161,26 @@ void FilesWindow::newFromTemplate(const fs::path& file) {
   m_browser->renameWhenListed(name);
 }
 
+void FilesWindow::newEmptyFile() {
+  if (!inFolder()) {
+    return;
+  }
+  std::string name = i18n::tr("files.window.new-file");
+  std::error_code ec;
+  for (int n = 2; fs::exists(fs::symlink_status(location() / name, ec)); ++n) {
+    name = i18n::tr("files.window.new-file-numbered", "n", n);
+  }
+  // "x": a file that took the name since is never emptied.
+  FILE* out = std::fopen((location() / name).c_str(), "wbxe");
+  if (out == nullptr) {
+    showToast(i18n::tr("files.window.create-failed", "name", name, "error", std::generic_category().message(errno)), false);
+    return;
+  }
+  (void)std::fclose(out);
+  kLog.debug("new file {}", name);
+  m_browser->renameWhenListed(name);
+}
+
 void FilesWindow::addDetails(float width) {
   if (m_details == nullptr) {
     // In the Open dialog the pane only previews: its footer opens, and Open With and Share would leave the dialog.
@@ -1130,6 +1224,18 @@ void FilesWindow::showPanes() {
         pane->showSlide(shown.width, shown.split);
       }
     }
+    // E2E: where the divider is, as the browser's DESK_FILES_GEOMETRY lines.
+    static const bool geometry = std::getenv("DESK_FILES_GEOMETRY") != nullptr;
+    if (geometry && m_panes[1] != nullptr && m_splitAway == 0.0F) {
+      float x = 0.0F;
+      float y = 0.0F;
+      Node::absolutePosition(m_filePanes, x, y);
+      std::string line = std::format("geometry split {:.0f} {:.0f}", x + m_filePanes->shown(0).width, y + m_filePanes->height() / 2.0F);
+      if (line != m_splitGeometry) {
+        kLog.debug("{}", line);
+        m_splitGeometry = std::move(line);
+      }
+    }
   }
 }
 
@@ -1168,6 +1274,7 @@ std::unique_ptr<Node> FilesWindow::buildContent(Renderer& renderer, float width,
   m_pickerDestination = nullptr;
   m_pickerName = nullptr;
   if (m_closingPane.has_value() && m_splitAnim == 0) { // it has left; the scene with its nodes goes when this returns
+    m_git.erase(m_closingPane->pane.get());
     DeferredCall::callLater([gone = std::shared_ptr<FileBrowser>(std::move(m_closingPane->pane))] {});
     m_closingPane.reset();
     m_splitAway = 1.0F;
@@ -1389,7 +1496,11 @@ void FilesWindow::onBrowserChanged() {
   }
   m_window.refreshNavigation();
   refreshSplitStatus();
+  syncGit();
   rememberPlace();
+  if (std::exchange(m_sizesFor, location()) != location()) {
+    m_app.folderSizes().restart();
+  }
   if (m_terminalOpen && m_terminal != nullptr && m_browser->listingId().empty()) {
     m_terminal->followFolder(location());
   }
@@ -1405,8 +1516,10 @@ void FilesWindow::onBrowserChanged() {
 
 void FilesWindow::rememberPlace() {
   // A plain launch reopens the last place (folder, This PC, Recents or Starred); other listings fall back to home.
-  const std::string& id = m_browser->listingId();
-  std::string place = id.empty() ? location().string() : id;
+  // Of a split view: the left pane's, as the right one comes back on its own. With no tabs to come back, the active one's.
+  const FileBrowser& first = m_panes[1] != nullptr && m_app.settings().restoreTabs ? *m_panes[0] : *m_browser;
+  const std::string& id = first.listingId();
+  std::string place = id.empty() ? first.location().string() : id;
   if (m_photos || m_picker.has_value() || (!id.empty() && id != "recents" && id != "starred" && id != "this-pc")
       || place.empty()) {
     return;
@@ -1422,11 +1535,18 @@ void FilesWindow::rememberPlace() {
     }
     return out;
   };
-  nlohmann::json tabs = nlohmann::json::array();
-  for (const FileBrowser::SavedTab& tab : m_browser->savedTabs()) {
-    tabs.push_back({{"folder", tab.folder.string()}, {"back", paths(tab.back)}, {"forward", paths(tab.forward)}});
+  const auto tabsOf = [&](const FileBrowser& pane) {
+    nlohmann::json tabs = nlohmann::json::array();
+    for (const FileBrowser::SavedTab& tab : pane.savedTabs()) {
+      tabs.push_back({{"folder", tab.folder.string()}, {"back", paths(tab.back)}, {"forward", paths(tab.forward)}});
+    }
+    return nlohmann::json{{"tabs", tabs}, {"current", pane.currentTab()}};
+  };
+  nlohmann::json saved = tabsOf(first);
+  if (m_panes[1] != nullptr) {
+    saved["split"] = tabsOf(*m_panes[1]);
+    saved["split_active"] = m_activePane == 1;
   }
-  const nlohmann::json saved = {{"tabs", tabs}, {"current", m_browser->currentTab()}};
   if (m_app.state().get<nlohmann::json>("/files/tabs", nlohmann::json{}) != saved) {
     m_app.state().set("/files/tabs", saved);
   }
@@ -1436,6 +1556,27 @@ void FilesWindow::restoreTabs(const nlohmann::json& saved) {
   if (!saved.is_object()) {
     return;
   }
+  restoreTabs(*m_browser, saved);
+  const auto split = saved.find("split");
+  if (split == saved.end() || !split->is_object() || m_panes[1] != nullptr || isPicker()) {
+    return;
+  }
+  // Before the first frame: the window is built with both panes in place.
+  makePane(1);
+  m_panes[1]->jump(m_browser->location());
+  restoreTabs(*m_panes[1], *split);
+  buildPlaces();
+  m_splitAway = 0.0F;
+  kLog.debug("split view restored");
+  if (saved.value("split_active", false)) {
+    setActivePane(1);
+  } else {
+    m_panes[0]->setCrumbAccent(true);
+    rememberPlace(); // the first pane's own changes saved it without a split
+  }
+}
+
+void FilesWindow::restoreTabs(FileBrowser& pane, const nlohmann::json& saved) {
   const auto paths = [](const nlohmann::json& list) {
     std::vector<fs::path> out;
     if (list.is_array()) {
@@ -1462,7 +1603,7 @@ void FilesWindow::restoreTabs(const nlohmann::json& saved) {
     }
   }
   if (!tabs.empty()) {
-    m_browser->restoreTabs(tabs, saved.value("current", std::size_t{0}));
+    pane.restoreTabs(tabs, saved.value("current", std::size_t{0}));
   }
 }
 
@@ -1481,9 +1622,9 @@ void FilesWindow::toggleDetails() {
     m_detailsOverlay = !m_detailsOverlay;
   } else {
     m_detailsOpen = !m_detailsOpen;
-    FilesSettings settings = m_app.settings().settings();
-    (m_picker.has_value() ? settings.pickerDetails : settings.details) = m_detailsOpen;
-    m_app.settings().update(settings);
+    m_app.changeSettings([this](FilesSettings& settings) {
+      (m_picker.has_value() ? settings.pickerDetails : settings.details) = m_detailsOpen;
+    });
   }
   syncDetails();
 }
@@ -1493,7 +1634,7 @@ bool FilesWindow::detailsPreference(const FilesSettings& settings) const {
 }
 
 void FilesWindow::applySettings(const FilesSettings& before) {
-  const bool preference = detailsPreference(m_app.settings().settings());
+  const bool preference = detailsPreference(m_app.settings());
   if (preference == detailsPreference(before)) {
     return;
   }
@@ -1597,6 +1738,20 @@ void FilesWindow::makePane(std::size_t index) {
     return tags.empty() ? std::nullopt : std::optional(std::pair{0, tags.front()});
   };
   host.starred = [this](const fs::path& path) { return m_app.starred().contains(path); };
+  host.copyPath = [this](const fs::path& path) { copyPaths({path}); };
+  if (!m_picker) {
+    host.folderSize = [this](const fs::path& folder, std::int64_t mtimeNs) {
+      return m_app.settings().folderSizes ? m_app.folderSizes().text(folder, mtimeNs) : std::string();
+    };
+    host.listLayoutChanged = [this](const ListColumnLayout& layout) { m_app.setListLayout(layout); };
+  }
+  if (headerPath()) {
+    host.openInEntry = [this](const fs::path&, std::int32_t firstId) { return openInEntry(firstId); };
+    host.openIn = [this](const fs::path& dir, std::int32_t choice) { openIn(dir, static_cast<OpenIn>(choice)); };
+    host.tabToWindow = [this](const FileBrowser::SavedTab& tab) {
+      m_app.openWindow(tab.folder).m_browser->restoreTabs({tab}, 0); // its history goes with it
+    };
+  }
   host.phoneName = [this] {
     const auto device = galleryPhone();
     return device ? device->name : std::string();
@@ -1665,6 +1820,64 @@ void FilesWindow::makePane(std::size_t index) {
   if (m_picker) {
     (*self)->setPathBarAbove(true);
   }
+  (*self)->setPathInHeader(headerPath());
+  if (!m_picker) {
+    (*self)->setListLayout(m_app.listLayout());
+  }
+  applySettings();
+}
+
+void FilesWindow::applySettings() {
+  if (m_picker || m_photos) {
+    return;
+  }
+  const FilesSettings& settings = m_app.settings();
+  for (const auto& pane : m_panes) {
+    if (pane != nullptr) {
+      pane->setTabsAlways(settings.tabBar == FilesSettings::TabBar::Always);
+      pane->setBehavior({.singleClick = settings.singleClick,
+                         .newTabAtEnd = settings.newTab == FilesSettings::NewTab::End,
+                         .fullPath = settings.fullPath,
+                         .foldersFirst = settings.foldersFirst,
+                         .typeToSearch = settings.typing == FilesSettings::Typing::Search,
+                         .hiddenPlaces = settings.hidden});
+    }
+  }
+  syncGit();
+}
+
+void FilesWindow::reloadGit() {
+  for (const auto& [pane, watch] : m_git) {
+    watch->refresh();
+  }
+}
+
+void FilesWindow::applyListLayout(const ListColumnLayout& layout) {
+  for (FileBrowser* pane : browsers()) {
+    pane->setListLayout(layout);
+  }
+}
+
+void FilesWindow::folderSizesChanged() {
+  for (FileBrowser* pane : browsers()) {
+    pane->folderSizesChanged();
+  }
+}
+
+void FilesWindow::newViewChanged() {
+  if (!m_picker && !m_photos) {
+    for (const auto& pane : m_panes) {
+      if (pane != nullptr) {
+        pane->reloadView();
+      }
+    }
+  }
+}
+
+void FilesWindow::toggleSidebar() {
+  beginPaneSlide();
+  m_window.toggleSidebar(); // saved for the next window
+  m_sidebarWanted = m_window.sidebarVisible();
 }
 
 void FilesWindow::toggleSplit() {
@@ -1723,6 +1936,7 @@ void FilesWindow::closePane(std::size_t slot) {
   m_hoverStale = true;
   animateSplit(slot == 1 ? 1.0F : -1.0F);
   refreshHeader();
+  rememberPlace();
   m_browser->focusRename();
 }
 
@@ -1751,6 +1965,7 @@ void FilesWindow::reopenPane() {
   } else {
     refreshSplitStatus();
     refreshHeader();
+    rememberPlace();
   }
   if (back.compared) {
     m_compareOn = true;
@@ -1767,6 +1982,7 @@ void FilesWindow::dropClosedPane() {
       closed.push_back(m_paneBars->removeChild(bar.rule));
       m_window.input().forgetDetached(); // while the closed pane still lives
     }
+    m_git.erase(m_closingPane->pane.get());
     m_closingPane.reset();
     m_splitAway = 1.0F;
   });
@@ -1847,6 +2063,7 @@ void FilesWindow::setActivePane(std::size_t index) {
   m_browser->refreshBarActions();
   m_window.rebuildSidebar();
   m_window.rebuildHeaderAccessory();
+  m_window.refreshTitleSlot();
   m_browser->focusRename();
 }
 
@@ -1913,6 +2130,18 @@ void FilesWindow::addPane(FileBrowser& pane, std::size_t slot) {
   }
   if (slot == 1) {
     m_filePanes->setRule(ui::box({.fill = colorSpecFromRole(ColorRole::Separator)}), 0.5F * m_window.uiScale());
+    const float least = kPaneMin * m_window.uiScale();
+    m_filePanes->setShare(m_app.state().get<float>(kSplitShare, 0.5F), least);
+    m_filePanes->setGrip(
+        Tokens::spaceP8 * m_window.uiScale(),
+        [this, least](float share) {
+          m_filePanes->setShare(share, least);
+          m_window.invalidate();
+        },
+        [this] {
+          m_app.state().set(kSplitShare, m_filePanes->share());
+          kLog.debug("split share {:.2f}", m_filePanes->share());
+        });
   }
   m_filePanes->setPane(slot, std::move(content));
 }
@@ -2450,6 +2679,13 @@ void FilesWindow::showItemMenu(std::size_t index, float sceneX, float sceneY, Ap
   } else {
     // Mockup §4 .menu: Finder order, 16 symbols on the actions that have one, the tag dots, Trash in red.
     add("file.open");
+    const bool oneFolder = paths.size() == 1 && row.isDir;
+    if (oneFolder) {
+      entries.push_back(openInEntry(static_cast<std::int32_t>(ids.size()) + 1));
+      for (std::size_t i = 0; i < kOpenInCount; ++i) {
+        ids.push_back(std::format("{}{}", kOpenInCommand, i));
+      }
+    }
     if (const AppCommand* c = commands.find("file.open-with"); c != nullptr && (!c->enabled || c->enabled())) {
       entries.push_back(openWithEntry(paths, ids));
     }
@@ -2461,17 +2697,23 @@ void FilesWindow::showItemMenu(std::size_t index, float sceneX, float sceneY, Ap
     add("file.extract-here");
     add("edit.copy", {}, "copy");
     add("edit.cut", {}, "scissors");
+    add("file.duplicate");
+    add("file.copy-to", {}, "folder-plus");
+    add("file.move-to", {}, "folder-share");
     add("edit.copy-location");
     add("file.make-link", {}, "link");
     separator();
     entries.push_back(shareEntry(ids));
     add("file.star", i18n::tr(selectionStarred() ? "files.menu.unstar" : "files.menu.star"), "star");
     add("file.pin", i18n::tr(selectionPinned() ? "files.menu.unpin" : "files.menu.pin"));
-    add("file.open-terminal", {}, "terminal-2");
-  add("file.open-admin", {}, "shield-lock");
+    if (!oneFolder) { // Open In has them for a folder
+      add("file.open-terminal", {}, "terminal-2");
+      add("file.open-admin", {}, "shield-lock");
+    }
     // Actions ›: KDE service menus that cover the selection, X-KDE-Submenu groups as their own submenus.
     m_serviceActions = service_menus::forItems(paths);
-    if (!m_serviceActions.empty()) {
+    m_scripts = adminHere() == nullptr ? service_menus::scripts() : std::vector<service_menus::Script>{};
+    if (!m_serviceActions.empty() || adminHere() == nullptr) {
       ContextMenuControlEntry actions{.label = i18n::tr("files.menu.actions"), .hasSubmenu = true};
       for (std::size_t i = 0; i < m_serviceActions.size(); ++i) {
         const auto& action = m_serviceActions[i];
@@ -2487,6 +2729,9 @@ void FilesWindow::showItemMenu(std::size_t index, float sceneX, float sceneY, Ap
           group = actions.children.end() - 1;
         }
         group->children.push_back(std::move(row));
+      }
+      if (adminHere() == nullptr) {
+        addScriptRows(actions, ids);
       }
       entries.push_back(std::move(actions));
     }
@@ -2552,6 +2797,10 @@ void FilesWindow::runMenuCommand(const std::string& command, const std::vector<f
     setDefaultApp(paths.front(), command.substr(open_with::kDefaultAppCommand.size()), {});
   } else if (command == open_with::kAlwaysOtherCommand) {
     presentOpenWith(paths, true);
+  } else if (command.starts_with(kOpenInCommand)) {
+    openIn(paths.front(), static_cast<OpenIn>(std::stoi(command.substr(kOpenInCommand.size()))));
+  } else if (command.starts_with(kScriptCommand)) {
+    runScript(std::stoul(command.substr(kScriptCommand.size())), paths);
   } else if (command.starts_with("service:")) {
     const std::size_t i = std::stoul(command.substr(std::string_view("service:").size()));
     if (i < m_serviceActions.size()) {
@@ -2560,6 +2809,121 @@ void FilesWindow::runMenuCommand(const std::string& command, const std::vector<f
     }
   } else {
     m_app.commands().run(command);
+  }
+}
+
+// The user's scripts under the service menus' rows, and the folder to put them in.
+void FilesWindow::addScriptRows(ContextMenuControlEntry& actions, std::vector<std::string>& ids) {
+  const auto separator = [&] {
+    if (!actions.children.empty() && !actions.children.back().separator) {
+      actions.children.push_back({.separator = true});
+    }
+  };
+  separator();
+  for (std::size_t i = 0; i < m_scripts.size(); ++i) {
+    const auto& script = m_scripts[i];
+    ids.push_back(std::format("{}{}", kScriptCommand, i));
+    ContextMenuControlEntry row{.id = static_cast<std::int32_t>(ids.size()), .label = script.name};
+    if (script.submenu.empty()) {
+      actions.children.push_back(std::move(row));
+    } else {
+      if (i == 0 || m_scripts[i - 1].submenu != script.submenu) {
+        actions.children.push_back({.label = script.submenu, .hasSubmenu = true});
+      }
+      actions.children.back().children.push_back(std::move(row));
+    }
+  }
+  separator();
+  if (const AppCommand* open = m_app.commands().find("go.scripts"); open != nullptr) {
+    ids.emplace_back("go.scripts");
+    actions.children.push_back({.id = static_cast<std::int32_t>(ids.size()), .label = open->label, .glyph = "folder-open"});
+  }
+}
+
+void FilesWindow::runScript(std::size_t index, const std::vector<fs::path>& paths) {
+  if (index >= m_scripts.size() || paths.empty()) {
+    return;
+  }
+  const service_menus::Script& script = m_scripts[index];
+  // A list such as Recents is no folder: the script runs where the first item is.
+  const fs::path folder = inFolder() ? location() : paths.front().parent_path();
+  const bool ok = service_menus::runScript(script, paths, folder, [this, name = script.name, alive = std::weak_ptr<bool>(m_alive)](int code) {
+    kLog.info("script {} ended with {}", name, code);
+    if (!alive.expired() && code != 0) {
+      showToast(i18n::tr("files.toast.script-failed", "name", name), false);
+    }
+  });
+  kLog.info("script {} on {} items{}", script.name, paths.size(), ok ? "" : " did not start");
+  if (!ok) {
+    showToast(i18n::tr("files.toast.script-not-started", "name", script.name), false);
+  }
+}
+
+void FilesWindow::openScripts() {
+  const fs::path folder = service_menus::scriptsFolder();
+  std::error_code ec;
+  fs::create_directories(folder, ec);
+  if (ec) {
+    showToast(i18n::tr("files.window.create-failed", "name", folder.filename().string(), "error", ec.message()), false);
+    return;
+  }
+  m_browser->openPathInNewTab(folder);
+  showToast(i18n::tr("files.toast.scripts-hint"), false);
+}
+
+// The marks and the status line's note of each pane's repository; a compare has the marks to itself.
+void FilesWindow::syncGit() {
+  const bool on = !m_picker && !m_photos && m_app.settings().gitMarks;
+  const auto panes = browsers();
+  std::erase_if(m_git, [&](const auto& entry) {
+    const bool there = std::ranges::contains(panes, entry.first);
+    if (!on && there) {
+      entry.second->show({}); // takes the marks away
+    }
+    return !on || !there;
+  });
+  if (!on) {
+    return;
+  }
+  for (FileBrowser* pane : panes) {
+    auto& watch = m_git[pane];
+    if (watch == nullptr) {
+      watch = std::make_unique<GitWatch>(m_app.watcher(), [this, pane](const git_status::Status* status) { showGit(*pane, status); });
+    }
+    watch->show(pane->listingId().empty() && !m_compareOn && adminHere() == nullptr ? pane->location() : fs::path());
+  }
+}
+
+void FilesWindow::showGit(FileBrowser& pane, const git_status::Status* status) {
+  std::map<std::string, ColorSpec> marks;
+  std::string note;
+  if (status != nullptr) {
+    for (const auto& [path, mark] : status->marks) {
+      marks[path] = colorSpecFromRole(mark == git_status::Mark::New       ? ColorRole::Success
+                                      : mark == git_status::Mark::Changed ? ColorRole::Warning
+                                                                          : ColorRole::Danger);
+    }
+    const auto part = [&](std::string text) { note += (note.empty() ? "" : " · ") + std::move(text); };
+    if (!status->branch.empty()) {
+      part(status->branch);
+    }
+    if (status->untracked) {
+      part(i18n::tr("files.git.untracked"));
+    }
+    if (status->conflicts > 0) {
+      part(i18n::trp("files.git.conflicts", static_cast<long>(status->conflicts)));
+    }
+    if (status->changed > 0) {
+      part(i18n::trp("files.git.changed", static_cast<long>(status->changed)));
+    }
+    if (status->added > 0) {
+      part(i18n::trp("files.git.new", static_cast<long>(status->added)));
+    }
+  }
+  kLog.debug("git marks {} in {}", marks.size(), pane.location().string());
+  pane.setStatusNote(std::move(note));
+  if (!m_compareOn) {
+    pane.setRowMarks(std::move(marks));
   }
 }
 
@@ -2656,14 +3020,49 @@ void FilesWindow::showShareMenu(float sceneX, float sceneY) {
                            }, AppWindow::ContextMenuOrigin::Button);
 }
 
+ContextMenuControlEntry FilesWindow::openInEntry(std::int32_t firstId) {
+  const auto id = [firstId](OpenIn where) { return firstId + static_cast<std::int32_t>(where); };
+  return {.label = i18n::tr("files.menu.open-in"),
+          .hasSubmenu = true,
+          .children = {
+              {.id = id(OpenIn::NewTab), .label = i18n::tr("files.menu.in-new-tab"), .shortcut = "Ctrl+Enter"},
+              {.id = id(OpenIn::OtherPane), .label = i18n::tr("files.menu.in-other-pane")},
+              {.id = id(OpenIn::NewWindow), .label = i18n::tr("files.menu.in-new-window")},
+              {.id = id(OpenIn::Terminal), .label = i18n::tr("files.menu.in-terminal"), .shortcut = "Shift+F4"},
+              {.id = id(OpenIn::Administrator), .label = i18n::tr("files.menu.in-administrator")},
+          },
+          .glyph = "app-window"};
+}
+
+void FilesWindow::openIn(const fs::path& dir, OpenIn where) {
+  kLog.debug("open in {} {}", static_cast<int>(where), dir.string());
+  switch (where) {
+  case OpenIn::NewTab: m_browser->openPathInNewTab(dir); break;
+  case OpenIn::OtherPane:
+    if (m_panes[1] == nullptr) {
+      toggleSplit(); // makes the second pane the active one
+    } else {
+      setActivePane(m_activePane == 0 ? 1 : 0);
+    }
+    m_browser->jump(dir);
+    break;
+  case OpenIn::NewWindow: m_app.openWindow(dir); break;
+  case OpenIn::Terminal:
+    if (!openTerminalIn(dir, m_app.loop().wayland().requestActivationToken(m_window.wlSurface(), kTerminalAppId))) {
+      showToast(i18n::tr("files.toast.no-terminal"), false);
+    }
+    break;
+  case OpenIn::Administrator: openAsAdmin(dir); break;
+  }
+}
+
 void FilesWindow::showPlaceMenu(const FileBrowser::Place& place, float sceneX, float sceneY) {
-  enum Id : std::int32_t { Open = 1, NewWindow, Terminal, CopyPath, Unpin, Eject, EmptyTrash, Info };
+  enum Id : std::int32_t { Open = 1, CopyPath, Unpin, Hide, Eject, EmptyTrash, Info, OpenInFirst };
   const bool folder = !place.path.empty();
   const bool trash = place.id == "trash";
   std::vector<ContextMenuControlEntry> entries{{.id = Open, .label = i18n::tr("files.menu.open"), .glyph = "folder-open"}};
   if (folder) {
-    entries.push_back({.id = NewWindow, .label = i18n::tr("files.menu.open-new-window"), .glyph = "app-window"});
-    entries.push_back({.id = Terminal, .label = i18n::tr("files.menu.open-in-terminal"), .glyph = "terminal-2"});
+    entries.push_back(openInEntry(OpenInFirst));
     entries.push_back({.separator = true});
     entries.push_back({.id = CopyPath, .label = i18n::tr("files.menu.copy-path"), .glyph = "copy"});
     if (place.id.starts_with("pin:")) {
@@ -2677,6 +3076,10 @@ void FilesWindow::showPlaceMenu(const FileBrowser::Place& place, float sceneX, f
   } else if (trash) {
     entries.push_back({.separator = true});
     entries.push_back({.id = EmptyTrash, .label = i18n::tr("files.menu.empty-trash"), .enabled = !m_trash.empty(), .glyph = "trash-x"});
+  }
+  if (const std::string row = hideableRow(place); !row.empty()) {
+    entries.push_back({.separator = true});
+    entries.push_back({.id = Hide, .label = i18n::tr(row == "tags" ? "files.menu.hide-tags" : "files.menu.hide-place"), .glyph = "eye-off"});
   }
   kLog.debug("menu place {}", place.id.empty() ? place.path.string() : place.id);
   m_window.openContextMenu(std::move(entries), sceneX, sceneY,
@@ -2692,26 +3095,50 @@ void FilesWindow::showPlaceMenu(const FileBrowser::Place& place, float sceneX, f
                                  go(place.path);
                                }
                                break;
-                             case NewWindow: m_app.openWindow(place.path); break;
-                             case Terminal:
-                               if (!openTerminalIn(
-                                       place.path,
-                                       m_app.loop().wayland().requestActivationToken(m_window.wlSurface(), kTerminalAppId)
-                                   )) {
-                                 showToast(i18n::tr("files.toast.no-terminal"), false);
-                               }
-                               break;
                              case CopyPath: copyPaths({place.path}); break;
                              case Unpin:
                                m_app.pins().toggle({place.path});
                                m_app.refreshPlaces();
                                break;
+                             case Hide: hidePlace(place); break;
                              case Eject: eject(place.path); break;
                              case EmptyTrash: emptyTrash(); break;
                              case Info: getInfo({place.path}); break;
-                             default: break;
+                             default:
+                               if (id >= OpenInFirst) {
+                                 openIn(place.path, static_cast<OpenIn>(id - OpenInFirst));
+                               }
+                               break;
                              }
                            });
+}
+
+// The name in files.toml of the row the sidebar can hide: the user's own rows go by Unpin, a drive when it is ejected.
+std::string FilesWindow::hideableRow(const FileBrowser::Place& place) {
+  if (place.id.starts_with("tag:")) {
+    return "tags";
+  }
+  const std::string& name = !place.id.empty() ? place.id : place.art;
+  return std::ranges::contains(files_settings::kSidebarRows, std::string_view(name)) ? name : std::string();
+}
+
+void FilesWindow::hidePlace(const FileBrowser::Place& place) {
+  const std::string row = hideableRow(place);
+  const auto show = [this, row](bool shown) {
+    m_app.changeSettings([&](FilesSettings& next) {
+      if (shown) {
+        next.hidden.erase(row);
+      } else {
+        next.hidden.insert(row);
+      }
+    });
+  };
+  show(false);
+  kLog.debug("sidebar hides {}", row);
+  m_toast.show(i18n::tr("files.toast.place-hidden", "name", row == "tags" ? i18n::tr("files.menu.tags") : place.label),
+               i18n::tr("files.window.undo"), [show] { show(true); });
+  m_toastTimer.start(kToastTime, [this] { m_toast.hide(); });
+  syncToast();
 }
 
 void FilesWindow::showBackgroundMenu(float sceneX, float sceneY) {
@@ -2750,6 +3177,12 @@ void FilesWindow::showBackgroundMenu(float sceneX, float sceneY) {
     // New Document ›: the ~/Templates files; none = the submenu says why in one disabled row (the long reason
     // on the row itself would set the menu width).
     ContextMenuControlEntry doc{.label = i18n::tr("files.menu.new-document"), .hasSubmenu = true, .glyph = "file-plus"};
+    if (const AppCommand* empty = commands.find("file.new-file"); empty != nullptr && empty->enabled()) {
+      ids.emplace_back("file.new-file");
+      doc.children.push_back({.id = static_cast<std::int32_t>(ids.size()), .label = i18n::tr("files.menu.empty-file"),
+                              .shortcut = empty->shortcut ? menuShortcut(*empty->shortcut) : std::string(), .glyph = "file"});
+      doc.children.push_back({.separator = true});
+    }
     if (templateFiles.empty()) {
       doc.children.push_back({.label = i18n::tr("files.menu.no-templates"), .enabled = false});
     }
@@ -2945,6 +3378,7 @@ void FilesWindow::toggleCompare() {
   m_compareOn = m_panes[1] != nullptr && !m_compareOn;
   kLog.debug("compare {}", m_compareOn ? "on" : "off");
   refreshCompare();
+  syncGit();
   // The click that runs this is a button of the header.
   DeferredCall::callLaterIfAlive(m_alive, [this] { refreshHeader(); });
 }
@@ -3009,6 +3443,43 @@ void FilesWindow::sendToOtherPane(bool move) {
   } else {
     startJob("copy", sources.size(), [&](FileOpsClient& ops, auto done) { ops.copy(sources, target, done); });
   }
+}
+
+void FilesWindow::duplicateSelection() {
+  // The daemon names a copy into the item's own folder "x (copy)". Search results lie in several folders: a job each.
+  std::map<fs::path, std::vector<fs::path>> byFolder;
+  for (const fs::path& path : selectedPaths()) {
+    byFolder[path.parent_path()].push_back(path);
+  }
+  for (const auto& [folder, sources] : byFolder) {
+    startJob("copy", sources.size(), [&](FileOpsClient& ops, auto done) { ops.copy(sources, folder, done); });
+  }
+}
+
+void FilesWindow::sendToFolder(bool move) {
+  const std::vector<fs::path> sources = selectedPaths();
+  if (sources.empty()) {
+    return;
+  }
+  const std::string title = sources.size() == 1
+      ? i18n::tr(move ? "files.picker.move-one-to" : "files.picker.copy-one-to", "name", sources.front().filename().string())
+      : i18n::trp(move ? "files.picker.move-many-to" : "files.picker.copy-many-to", static_cast<long>(sources.size()));
+  kLog.debug("{} to: ask for a folder", move ? "move" : "copy");
+  m_app.pickFiles(
+      title, i18n::tr(move ? "files.picker.move-here" : "files.picker.copy-here"),
+      [this, move, sources, alive = std::weak_ptr<bool>(m_alive)](std::vector<fs::path> picked) {
+        if (alive.expired() || picked.empty()) {
+          return;
+        }
+        startJob(move ? "move" : "copy", sources.size(), [&](FileOpsClient& ops, auto done) {
+          if (move) {
+            ops.move(sources, picked.front(), done);
+          } else {
+            ops.copy(sources, picked.front(), done);
+          }
+        });
+      },
+      true, sources.front().parent_path());
 }
 
 void FilesWindow::syncCompare() {
@@ -3127,7 +3598,7 @@ void FilesWindow::newSmartFolder(bool fromSearch) {
                   : state->kind == Kind::Sheet ? "sheet"
                                                : "";
     folder.days = state->kind == Kind::Recent ? 30 : 0;
-    if (state->scope == FileBrowser::SearchScope::Folder && m_browser->listingId().empty()) {
+    if (state->scope != FileBrowser::SearchScope::Everywhere && m_browser->listingId().empty()) {
       folder.folder = location();
     }
     folder.name = !folder.text.empty() ? folder.text : i18n::tr("files.listing.saved-search");
@@ -3243,9 +3714,12 @@ AdminView* FilesWindow::adminHere() const {
 
 void FilesWindow::openAsAdmin() {
   const auto paths = selectedPaths();
-  const fs::path dir = paths.size() == 1 && isDir(paths.front()) ? paths.front()
-                       : adminHere() != nullptr                   ? m_admin->dir()
-                                                                  : location();
+  openAsAdmin(paths.size() == 1 && isDir(paths.front()) ? paths.front()
+              : adminHere() != nullptr                   ? m_admin->dir()
+                                                         : location());
+}
+
+void FilesWindow::openAsAdmin(const fs::path& dir) {
   if (adminHere() == nullptr) {
     m_browser->newTab();
   }
@@ -4079,6 +4553,40 @@ void FilesWindow::lockVault(const std::string& name) {
   });
 }
 
+void FilesWindow::confirmRemoval(const std::string& question, const std::string& body, const std::string& button, std::function<void()> run) {
+  m_window.presentSheet(
+      [this, question, body, button, run = std::move(run)](float s) {
+        auto box = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * s, .padding = Tokens::spaceP20 * s,
+                               .width = Tokens::componentFilesNameField * s});
+        box->addChild(ui::label({.text = question,
+                                 .fontSize = Tokens::typeTitle3.size * s, .fontWeight = FontWeight::SemiBold,
+                                 .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 2}));
+        box->addChild(ui::label({.text = body,
+                                 .fontSize = Style::fontSizeBody * s, .color = colorSpecFromRole(ColorRole::Label2),
+                                 .maxLines = 3}));
+        auto buttons = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .gap = Tokens::spaceP8 * s});
+        buttons->addChild(ui::button({.text = std::string(i18n::tr("common.actions.cancel")), .fontSize = Style::fontSizeBody * s,
+                                      .variant = ButtonVariant::Default, .onClick = [this] { m_window.dismissSheet(); }}));
+        buttons->addChild(ui::button({.text = button, .fontSize = Style::fontSizeBody * s,
+                                      .variant = ButtonVariant::Destructive, .onClick = [this, run] {
+                                        m_window.dismissSheet();
+                                        run();
+                                      }}));
+        box->addChild(std::move(buttons));
+        return box;
+      },
+      [this] { m_window.dismissSheet(); });
+}
+
+void FilesWindow::deleteSelection() {
+  const auto paths = selectedPaths();
+  if (m_app.settings().askDelete || adminHere() != nullptr) {
+    askDeleteSelection();
+  } else if (!paths.empty()) {
+    startJob("delete", paths.size(), [&](FileOpsClient& ops, auto done) { ops.remove(paths, done); });
+  }
+}
+
 void FilesWindow::askDeleteSelection() {
   auto paths = m_browser->selectedPaths();
   if (paths.empty()) {
@@ -4087,33 +4595,13 @@ void FilesWindow::askDeleteSelection() {
   const std::string what = paths.size() == 1 ? i18n::tr("files.delete.confirm-one", "name", paths.front().filename().string())
                                                   : i18n::trp("files.delete.confirm-many", static_cast<long>(paths.size()));
   kLog.debug("ask delete {} items", paths.size());
-  m_window.presentSheet(
-      [this, paths, what](float s) {
-        auto box = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * s, .padding = Tokens::spaceP20 * s,
-                               .width = Tokens::componentFilesNameField * s});
-        box->addChild(ui::label({.text = what,
-                                 .fontSize = Tokens::typeTitle3.size * s, .fontWeight = FontWeight::SemiBold,
-                                 .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 2}));
-        box->addChild(ui::label({.text = i18n::tr("files.delete.body"),
-                                 .fontSize = Style::fontSizeBody * s, .color = colorSpecFromRole(ColorRole::Label2),
-                                 .maxLines = 3}));
-        auto buttons = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .gap = Tokens::spaceP8 * s});
-        buttons->addChild(ui::button({.text = std::string(i18n::tr("common.actions.cancel")), .fontSize = Style::fontSizeBody * s,
-                                      .variant = ButtonVariant::Default, .onClick = [this] { m_window.dismissSheet(); }}));
-        buttons->addChild(ui::button({.text = i18n::tr("files.delete.button"), .fontSize = Style::fontSizeBody * s,
-                                      .variant = ButtonVariant::Destructive, .onClick = [this, paths] {
-                                        m_window.dismissSheet();
-                                        if (AdminView* admin = adminHere()) {
-                                          admin->remove(paths);
-                                          return;
-                                        }
-                                        startJob("delete", paths.size(),
-                                                 [&](FileOpsClient& ops, auto done) { ops.remove(paths, done); });
-                                      }}));
-        box->addChild(std::move(buttons));
-        return box;
-      },
-      [this] { m_window.dismissSheet(); });
+  confirmRemoval(what, i18n::tr("files.delete.body"), i18n::tr("files.delete.button"), [this, paths] {
+    if (AdminView* admin = adminHere()) {
+      admin->remove(paths);
+      return;
+    }
+    startJob("delete", paths.size(), [&](FileOpsClient& ops, auto done) { ops.remove(paths, done); });
+  });
 }
 
 void FilesWindow::emptyTrash() {
@@ -4253,7 +4741,23 @@ void FilesWindow::openPathField(const std::string& initial) {
   // Go to Folder (mockup §13: Ctrl+L, or "/" or "~" typed in the list): a path with folder completion. Tab takes the
   // shared start of the matches; Enter opens a folder, reveals a file, or in a Save picker fills folder and name.
   m_pathText = initial.empty() ? location().string() + "/" : initial;
+  m_pathError.clear();
+  m_pathPick = -1;
+  if (headerPath()) {
+    // In place, at once: the next letters typed belong to the field.
+    showPathField(initial.empty());
+    return;
+  }
   m_window.presentSheet([this](float s) { return buildPathSheet(s); }, [this] { m_window.dismissSheet(); });
+}
+
+void FilesWindow::showPathField(bool selectAll) {
+  m_window.input().setFocus(nullptr); // the search gives the header back when it loses the keys
+  m_pathEditing = true;
+  m_pathSelectAll = selectAll;
+  kLog.debug("path field open {}", m_pathText);
+  m_window.refreshTitleSlot();
+  focusPathField();
 }
 
 std::string FilesWindow::absolutePathText() const {
@@ -4267,7 +4771,7 @@ std::string FilesWindow::absolutePathText() const {
   return m_pathText;
 }
 
-std::vector<std::string> FilesWindow::pathMatches() const {
+std::vector<std::string> FilesWindow::pathMatches() {
   const std::string text = absolutePathText();
   const std::size_t slash = text.rfind('/');
   if (slash == std::string::npos) {
@@ -4295,7 +4799,7 @@ std::vector<std::string> FilesWindow::pathMatches() const {
         }
         m_pathListDir = dir;
         m_pathListNames = std::move(names);
-        m_window.requestRebuild();
+        refreshPathMatches();
       });
     });
   }
@@ -4313,6 +4817,178 @@ std::vector<std::string> FilesWindow::pathMatches() const {
   return out;
 }
 
+void FilesWindow::refreshPathMatches() {
+  if (!headerPath()) {
+    m_window.requestRebuild(); // the sheet draws them
+    return;
+  }
+  if (!m_pathEditing) {
+    return;
+  }
+  const std::vector<std::string> matches = pathMatches();
+  m_pathPick = std::min(m_pathPick, static_cast<int>(matches.size()) - 1);
+  if (matches.empty() && m_pathError.empty()) {
+    m_window.setTitlePanel(nullptr);
+    return;
+  }
+  // Rows as in a menu: 32 high, r8, the chosen one filled. A press keeps the keys in the field (rows take no focus).
+  const float s = m_window.uiScale();
+  auto panel = ui::column({.align = FlexAlign::Stretch, .padding = Tokens::spaceP4 * s,
+                           .fill = colorSpecFromRole(ColorRole::Popover), .radius = Style::scaledRadius(Tokens::radiusR12, s),
+                           .border = colorSpecFromRole(ColorRole::Stroke), .borderWidth = 0.5F * s, .clipChildren = true});
+  if (!m_pathError.empty()) {
+    auto row = ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP8 * s, .height = Tokens::sizeControlM * s});
+    row->addChild(ui::label({.text = m_pathError, .fontSize = Style::fontSizeBody * s,
+                             .color = colorSpecFromRole(ColorRole::DangerText), .maxLines = 1,
+                             .ellipsize = TextEllipsize::End, .flexGrow = 1.0F}));
+    panel->addChild(std::move(row));
+  }
+  const std::string home = std::string(g_get_home_dir()) + "/";
+  for (std::size_t i = 0; i < matches.size(); ++i) {
+    const bool on = static_cast<int>(i) == m_pathPick;
+    const auto open = [this, match = matches[i], alive = std::weak_ptr<bool>(m_alive)] {
+      DeferredCall::callLater([this, match, alive] {
+        if (!alive.expired() && m_pathEditing) {
+          m_pathText = match;
+          submitPath();
+        }
+      });
+    };
+    auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .paddingH = Tokens::spaceP8 * s,
+                        .fill = on ? colorSpecFromRole(ColorRole::Fill2) : clearColorSpec(),
+                        .radius = Style::scaledRadius(Tokens::radiusR8, s), .height = Tokens::sizeControlM * s,
+                        .onClick = open, .hoverFill = colorSpecFromRole(ColorRole::Fill1)});
+    row->addChild(ui::glyph({.glyph = std::string("folder"), .glyphSize = Tokens::sizeSymbol * s,
+                             .color = colorSpecFromRole(ColorRole::Label2)}));
+    row->addChild(ui::label({.text = matches[i].starts_with(home) ? "~/" + matches[i].substr(home.size()) : matches[i],
+                             .fontSize = Style::fontSizeBody * s, .color = colorSpecFromRole(ColorRole::Label1),
+                             .maxLines = 1, .ellipsize = TextEllipsize::Middle, .flexGrow = 1.0F}));
+    panel->addChild(std::move(row));
+  }
+  kLog.debug("path matches {}", matches.size());
+  m_window.setTitlePanel(std::move(panel));
+}
+
+std::unique_ptr<Node> FilesWindow::buildPathField(float s) {
+  constexpr float kFieldWidth = 480.0F; // asked for; a narrower header gives up to half its free width
+  auto slot = std::make_unique<PathFieldSlot>(kFieldWidth * s);
+  slot->setAlign(FlexAlign::Stretch);
+  m_browser->releaseHeaderPath();
+  auto field = ui::input({
+      .out = &m_pathInput,
+      .value = m_pathText,
+      .placeholder = std::string("/path/to/folder"),
+      .fontSize = Style::fontSizeBody * s,
+      .controlHeight = Tokens::sizeControlM * s,
+      .invalid = !m_pathError.empty(),
+      .flexGrow = 1.0F,
+      .onChange =
+          [this](const std::string& text) {
+            m_pathText = text;
+            m_pathError.clear();
+            m_pathPick = -1;
+            if (m_pathInput != nullptr) {
+              m_pathInput->setInvalid(false);
+            }
+            refreshPathMatches();
+          },
+      .onSubmit =
+          [this](const std::string&) {
+            DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
+              if (alive.expired() || !m_pathEditing) {
+                return;
+              }
+              if (const auto matches = pathMatches(); m_pathPick >= 0 && static_cast<std::size_t>(m_pathPick) < matches.size()) {
+                m_pathText = matches[static_cast<std::size_t>(m_pathPick)];
+              }
+              submitPath();
+            });
+          },
+      .onKeyEvent =
+          [this](std::uint32_t sym, std::uint32_t modifiers) {
+            if ((modifiers & (KeyMod::Ctrl | KeyMod::Alt)) != 0) {
+              return false;
+            }
+            if (sym == XKB_KEY_Escape) {
+              DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
+                if (!alive.expired()) {
+                  closePathField(true);
+                }
+              });
+              return true;
+            }
+            if (sym == XKB_KEY_Tab) {
+              completePath();
+              return true;
+            }
+            if (sym == XKB_KEY_Down || sym == XKB_KEY_Up) {
+              const int count = static_cast<int>(pathMatches().size());
+              m_pathPick = std::clamp(m_pathPick + (sym == XKB_KEY_Down ? 1 : -1), -1, count - 1);
+              refreshPathMatches();
+              return true;
+            }
+            return false;
+          },
+      .onFocusLoss =
+          [this] {
+            // A window rebuild takes the field away and builds it again: only a real blur puts the path back.
+            if (InputDispatcher::inSceneTeardown()) {
+              return;
+            }
+            DeferredCall::callLater([this, field = m_pathInput, alive = std::weak_ptr<bool>(m_alive)] {
+              if (!alive.expired() && m_pathEditing && field == m_pathInput) {
+                closePathField(false);
+              }
+            });
+          },
+      .configure =
+          [](Input& input) {
+            input.inputArea()->setCapturesTab(true);
+            input.inputArea()->setCapturesAllKeys(true); // letters are text, not the window's type-ahead
+          },
+  });
+  // A window rebuild builds the field again without its focus and its suggestions: both come back once it is in the scene.
+  DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
+    if (!alive.expired() && m_pathInput != nullptr && !m_pathInput->inputArea()->focused()) {
+      focusPathField();
+    }
+  });
+  slot->addChild(std::move(field));
+  return slot;
+}
+
+void FilesWindow::focusPathField() {
+  if (!m_pathEditing || m_pathInput == nullptr || !m_window.isOpen()) {
+    return;
+  }
+  m_window.input().setFocus(m_pathInput->inputArea());
+  if (std::exchange(m_pathSelectAll, false)) {
+    m_pathInput->selectAll();
+  } else {
+    m_pathInput->selectRange(m_pathInput->value().size(), m_pathInput->value().size());
+  }
+  refreshPathMatches();
+}
+
+void FilesWindow::closePathField(bool focusList) {
+  if (!headerPath()) {
+    m_window.dismissSheet();
+    return;
+  }
+  if (!m_pathEditing) {
+    return;
+  }
+  m_pathEditing = false;
+  m_pathInput = nullptr;
+  m_pathError.clear();
+  kLog.debug("path field closed");
+  m_window.setTitlePanel(nullptr);
+  m_window.refreshTitleSlot();
+  if (focusList) {
+    m_browser->focusList();
+  }
+}
+
 void FilesWindow::completePath() {
   const auto matches = pathMatches();
   if (matches.empty()) {
@@ -4328,32 +5004,42 @@ void FilesWindow::completePath() {
   }
   if (common.size() > m_pathText.size()) {
     m_pathText = common;
-    m_window.requestRebuild();
+    if (m_pathInput != nullptr) {
+      m_pathInput->setValue(common);
+      m_pathInput->selectRange(common.size(), common.size());
+    }
+    refreshPathMatches();
   }
 }
 
 void FilesWindow::submitPath() {
-  const fs::path path = fs::path(absolutePathText()).lexically_normal();
+  fs::path path = fs::path(absolutePathText()).lexically_normal();
+  if (!path.has_filename() && path.has_relative_path()) {
+    path = path.parent_path(); // "Work/" is the folder Work: a trailing slash would be a part of its own
+  }
   std::error_code ec;
   if (fs::is_directory(path, ec)) {
-    m_window.dismissSheet();
+    closePathField(true);
     m_browser->jump(path);
     return;
   }
   if (m_picker.has_value() && m_picker->request.kind == PickerPortal::Request::Kind::Save &&
       fs::is_directory(path.parent_path(), ec)) {
-    m_window.dismissSheet();
+    closePathField(true);
     m_browser->jump(path.parent_path());
     setPickerName(path.filename().string());
     return;
   }
   if (fs::exists(path, ec)) {
-    m_window.dismissSheet();
+    closePathField(true);
     m_browser->reveal(path);
     return;
   }
   m_pathError = i18n::tr("files.toast.no-folder");
-  m_window.requestRebuild();
+  if (m_pathInput != nullptr) {
+    m_pathInput->setInvalid(true);
+  }
+  refreshPathMatches();
 }
 
 std::unique_ptr<Node> FilesWindow::buildPathSheet(float s) {
@@ -4409,6 +5095,24 @@ void FilesWindow::focusSearch() { m_browser->focusSearch(); }
 void FilesWindow::newTab() { m_browser->newTab(); }
 bool FilesWindow::closeTab() { return m_browser->closeTab(); }
 void FilesWindow::stepTab(int delta) { m_browser->stepTab(delta); }
+void FilesWindow::findCommand() {
+  m_window.openCommandPalette([this] { m_browser->focusList(); });
+}
+
+void FilesWindow::showShortcuts() {
+  const auto row = [](const char* group, const char* label, std::vector<std::string> keys) {
+    return AppWindow::ShortcutRow{.group = group, .label = i18n::tr(label), .keys = std::move(keys)};
+  };
+  m_window.openShortcuts({
+      row("File", "files.shortcuts.quick-look", {"Space"}),
+      row("File", "files.shortcuts.open-in-tab", {"Ctrl", "Enter"}),
+      row("View", "files.shortcuts.nth-tab", {"Alt", "1…9"}),
+      row("Go", "files.shortcuts.type-path", {"/"}),
+  });
+}
+
+void FilesWindow::reopenTab() { (void)m_browser->reopenTab(); }
+bool FilesWindow::canReopenTab() const { return m_browser->canReopenTab(); }
 std::size_t FilesWindow::tabCount() const { return m_browser->tabCount(); }
 void FilesWindow::back() { m_browser->back(); }
 void FilesWindow::forward() { m_browser->forward(); }
@@ -4428,6 +5132,7 @@ void FilesWindow::groupBy(FileGroupBy group) {
 }
 
 void FilesWindow::reload() {
+  reloadGit();
   if (isPicker()) {
     syncPickerDirectory(true);
   }
@@ -4714,6 +5419,22 @@ void FilesWindow::paste() {
   // Files another app copied come from the system clipboard; our own copy stays in m_app.clipboard().
   DragAndDrop* dnd = m_app.loop().wayland().dragAndDrop();
   if (dnd != nullptr && !dnd->ownsSelection() && !dnd->selectionTypes().empty()) {
+    const auto offered = dnd->selectionTypes();
+    const bool files = std::ranges::contains(offered, "x-special/gnome-copied-files") || std::ranges::contains(offered, uri::kUriListMime);
+    if (!files && inFolder()) { // a copied picture, such as a screenshot
+      std::vector<std::string> pictures;
+      for (const auto& [mime, ext] : kPictures) {
+        pictures.emplace_back(mime);
+      }
+      if (std::ranges::any_of(pictures, [&](const std::string& mime) { return std::ranges::contains(offered, mime); })) {
+        dnd->readSelection(pictures, [this, folder = location(), alive = std::weak_ptr<bool>(m_alive)](const std::string& mime, std::string bytes) {
+          if (!alive.expired() && !bytes.empty()) {
+            saveData(folder, mime, bytes, true, {});
+          }
+        });
+        return;
+      }
+    }
     dnd->readSelection({"x-special/gnome-copied-files", uri::kUriListMime},
                        [this, alive = std::weak_ptr<bool>(m_alive)](const std::string& mime, std::string bytes) {
                          if (alive.expired() || mime.empty()) {
@@ -4781,7 +5502,17 @@ void FilesWindow::trashSelection() {
   if (inTrash() || paths.empty()) {
     return;
   }
-  startJob("trash", paths.size(), [&](FileOpsClient& ops, auto done) { ops.trash(paths, done); });
+  const auto trash = [this, paths] {
+    startJob("trash", paths.size(), [&](FileOpsClient& ops, auto done) { ops.trash(paths, done); });
+  };
+  if (!m_app.settings().askTrash) {
+    trash();
+    return;
+  }
+  kLog.debug("ask trash {} items", paths.size());
+  confirmRemoval(paths.size() == 1 ? i18n::tr("files.trash.confirm-one", "name", paths.front().filename().string())
+                                   : i18n::trp("files.trash.confirm-many", static_cast<long>(paths.size())),
+                 i18n::tr("files.trash.confirm-body"), i18n::tr("files.commands.edit-trash"), trash);
 }
 
 void FilesWindow::restoreSelection() {

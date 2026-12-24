@@ -170,6 +170,7 @@ namespace settings {
     card->addChild(std::move(regionRow));
     addSettingsRowSeparators(*card, scale);
     addFootnote(*card, locale.lastError().empty() ? formatPreview(region) : locale.lastError(), scale);
+    addFootnote(*card, i18n::tr("settings.language.system-footnote"), scale);
 
     Flex* keyboard = addSettingsGroupCard(content, i18n::tr("settings.language.keyboard"), scale);
     if (ctx.openKeyboard) {

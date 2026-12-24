@@ -35,7 +35,8 @@ measure_drag_green() {
 
   local green
   # An opaque card at the configured 0.5 drag opacity over pure green leaves 255 * 0.5 = 128 in the encoded pixel.
-  green=$(magick "$screenshot" -crop 40x40+680+430 -format '%[fx:round(255*mean.g)]' info:)
+  # The landing preview ends at x 856 and the card at 956: between them only the workspace is behind the card.
+  green=$(magick "$screenshot" -crop 40x40+890+430 -format '%[fx:round(255*mean.g)]' info:)
   pointer_release >&2
   "$ANDROMEDA" clock-resume > /dev/null
   "$ANDROMEDA" msg overview-close > /dev/null

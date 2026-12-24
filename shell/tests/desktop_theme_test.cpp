@@ -12,6 +12,7 @@
 #include "render/core/color.h"
 #include "net/http_client.h"
 #include "protocols/async_file_writer.h"
+#include "tests/async_file_wait.h"
 #include "tests/test_check.h"
 #include "theme/desktop_theme.h"
 #include "theme/theme_service.h"
@@ -65,7 +66,7 @@ namespace {
 int main() {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("noctalia-desktop-theme-" + std::to_string(::getpid()));
-  std::filesystem::remove_all(root);
+  removeTree(root);
   ::setenv("ANDROMEDA_CONFIG_HOME", (root / "config").c_str(), 1);
   ::setenv("ANDROMEDA_STATE_HOME", (root / "state").c_str(), 1);
   ::setenv("ANDROMEDA_DATA_HOME", (root / "data").c_str(), 1);
@@ -276,11 +277,13 @@ int main() {
   };
   std::filesystem::remove(overrides);
   TEST_CHECK((migrateAccent("theme", "#2B7D34FF") == std::pair{AccentSource::Custom, 0x2b7d34U}));
+  TEST_CHECK(landed(overrides));
   TEST_CHECK(read(overrides).find("[values.dark]\naccent = \"#2b7d34\"") != std::string::npos);
   TEST_CHECK(read(overrides).find("[values.light]\naccent = \"#2b7d34\"") != std::string::npos);
   std::filesystem::remove(overrides);
   const std::uint32_t themeLightAccent = tokenRgb(Tokens::schemeLight.accent);
   TEST_CHECK((migrateAccent("wallpaper", "#2b7d34") == std::pair{AccentSource::Wallpaper, themeLightAccent}));
+  TEST_CHECK(landed(overrides));
   TEST_CHECK(read(overrides).find("#2b7d34") != std::string::npos);
   std::filesystem::remove(overrides);
   TEST_CHECK((migrateAccent("theme", formatRgbHex(rgbaHex(Tokens::schemeDark.accent)))
@@ -322,6 +325,6 @@ int main() {
   }
 #endif
 
-  std::filesystem::remove_all(root);
+  removeTree(root);
   return 0;
 }

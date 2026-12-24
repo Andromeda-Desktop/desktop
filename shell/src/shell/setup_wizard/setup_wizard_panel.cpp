@@ -439,7 +439,6 @@ SetupWizardPanel::scrollBelow(int page, std::unique_ptr<Flex> column, std::size_
   auto scroll = ui::scrollView({
       .out = &m_scrolls[static_cast<std::size_t>(page)],
       .contentScale = scale,
-      .scrollbarAutoHide = true,
       .viewportPaddingH = ring,
       .viewportPaddingV = 0.0F,
       .configure = [scale](ScrollView& view) {

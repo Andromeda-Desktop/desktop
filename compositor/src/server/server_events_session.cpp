@@ -154,6 +154,10 @@ namespace andromeda {
     }
   }
 
+  bool Server::lockPending() const {
+    return m_sessionLock != nullptr && !m_sessionLock->unlocked() && !sessionLocked();
+  }
+
   void Server::activateSessionLock(SessionLock* lock) {
     if (m_sessionLock.get() != lock) {
       return;

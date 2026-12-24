@@ -3,6 +3,7 @@
 #include "core/log.h"
 #include "i18n/i18n.h"
 #include "shell/profile/avatar_path.h"
+#include "shell/settings/quick_setting.h"
 #include "shell/settings/settings_window.h"
 #include "shell/settings/settings_window_setup.h"
 #include "system/day_night_schedule.h"
@@ -290,39 +291,17 @@ void SettingsWindow::mutateSettingOverrides(
   if (m_config == nullptr) {
     return;
   }
-  // The compositor is written only after the config commit succeeds; its clears go first, then writes, then restored
-  // values so they win.
-  std::vector<std::pair<std::string, std::string>> compositorWrites;
-  for (const auto& path : clears) {
-    if (const auto key = settings::compositorSettingKey(path)) {
-      compositorWrites.emplace_back(*key, std::string{});
-    }
-  }
-  std::erase_if(clears, [](const auto& path) { return settings::compositorSettingKey(path).has_value(); });
-  std::erase_if(overrides, [&compositorWrites](const auto& overrideEntry) {
-    const auto key = settings::compositorSettingKey(overrideEntry.first);
-    if (key.has_value()) {
-      compositorWrites.emplace_back(*key, settings::compositorSettingText(overrideEntry.second));
-    }
-    return key.has_value();
-  });
-  for (const OverrideStash& s : stashes) {
-    if (s.op == OverrideStash::Op::Restore) {
-      for (const auto& [path, value] : m_config->stashedOutside(s)) {
-        if (const auto key = settings::compositorSettingKey(path)) {
-          compositorWrites.emplace_back(*key, value);
-        }
-      }
-    }
-  }
+  // The compositor is written only after the config commit succeeds.
+  settings::SettingWrite write{std::move(overrides), std::move(clears), std::move(stashes)};
+  const auto compositorWrites = settings::takeCompositorWrites(write, *m_config);
   bool changed = false;
-  const bool needsSceneRebuild = settingPathsNeedSceneRebuild(clears)
-      || std::ranges::any_of(overrides, [](const auto& overrideEntry) {
+  const bool needsSceneRebuild = settingPathsNeedSceneRebuild(write.clears)
+      || std::ranges::any_of(write.values, [](const auto& overrideEntry) {
            return settingPathNeedsSceneRebuild(overrideEntry.first);
          });
   const auto previousResetPaths = currentPageResetPaths();
-  if ((!overrides.empty() || !clears.empty() || !stashes.empty())
-      && !m_config->mutateOverrides(overrides, clears, &changed, stashes)) {
+  if ((!write.values.empty() || !write.clears.empty() || !write.stashes.empty())
+      && !m_config->mutateOverrides(write.values, write.clears, &changed, write.stashes)) {
     kLog.warn("settings: grouped write failed; {} compositor setting(s) not written", compositorWrites.size());
     markSettingsWriteError(settingsMutationError(*m_config, i18n::tr("settings.errors.batch-write")));
     return;

@@ -2,6 +2,7 @@
 S1 | libdesk-ui/src/ui/style.h | | token header: sizes are defined here
 S1 | libdesk-ui/src/ui/shadow_style.h | | token header: shadow sizes are defined here
 D1 | shell/src/shell/wallpaper/wallpaper.cpp | kWallpaperTransitionEasing | wallpaper crossfade is a fixed-duration effect (animateTimer)
+S1 | shell/src/shell/wallpaper/depth_front.cpp | kRadiusInModelPixels = | pixels of the depth model's input, not of the screen
 S1 | shell/src/shell/bar/widget_factory.cpp | kIslandDotActiveWidth = | workspace dots: user choice 2026-11-02, see deviations.md
 S1 | shell/src/shell/bar/widgets/workspaces_widget.cpp | kIslandDotGap = | workspace dots: user choice 2026-11-02, see deviations.md
 S1 | shell/src/shell/activity/activity_window.cpp | kWindowWidth = | Activity window frame sizes from .agent/DESIGN.md "Activity app" (1120 x 720, user pick 2026-11-04)
@@ -72,6 +73,8 @@ S1 | shell/src/shell/auth/auth_chrome.cpp | kRowHeight = | lock/greeter power me
 S1 | shell/src/shell/auth/auth_column.cpp | kInitialFontSize = | avatar initial letter 26 in the 64 avatar (.agent/mockups/lockscreen.html)
 S1 | shell/src/shell/auth/auth_layout.cpp | kClockWidthPerSize = | a ratio (clock width per font px), not a length
 S1 | shell/src/shell/auth/flip_clock.cpp | kDigitFontSize = | flip clock digit 40 on its card (clock styles, Lock screen v2)
+S1 | shell/src/shell/auth/logo_mark.cpp | kArtSize = | the logo's own 512-unit artwork, scaled to its box
+S1 | shell/src/shell/auth/logo_motion.cpp | kHalfHeight = | the logo's own 512-unit artwork, scaled to its box
 S1 | libdesk-ui/src/ui/controls/button.cpp | kBadgeSize = | button count badge 20: a symbol_l-sized circle
 S1 | libdesk-ui/src/ui/controls/button.cpp | width() + 2.0F * out | the ring offset on both sides, not a size
 S1 | libdesk-ui/src/ui/controls/fingerprint.cpp | kDefaultSize = | fingerprint illustration default 160; callers set their own size

@@ -144,7 +144,7 @@ int main() {
       portal.cancel(opened[0].first);
     }
     expect(pumpUntil(bus, [&] { return reply.done.load(); }) && reply.response == 1, "Cancel answers 1");
-    expect(portal.idle(), "no request is left after Cancel");
+    expect(pumpUntil(bus, [&] { return portal.idle(); }), "no request is left after Cancel");
   }
 
   // The caller's Close answers 2 and closes the sheet.
@@ -158,7 +158,7 @@ int main() {
         [](std::optional<sdbus::Error>) {});
     expect(pumpUntil(bus, [&] { return reply.done.load() && closed.size() == 1; }), "Close ended the call");
     expect(reply.response == 2, "Close returns response 2");
-    expect(portal.idle(), "no request is left after Close");
+    expect(pumpUntil(bus, [&] { return portal.idle(); }), "no request is left after Close");
   }
 
   std::filesystem::remove(state);

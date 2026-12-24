@@ -2449,8 +2449,8 @@ int main() {
 
     ok = expect(scrollView.maxScrollOffset() == 220.0F, "horizontal scroll range follows content width") && ok;
     ok = expect(
-             scrollView.contentViewportHeight() < scrollView.height(),
-             "horizontal scrollbar reserves vertical viewport space"
+             scrollView.contentViewportHeight() == scrollView.height(),
+             "a horizontal scrollbar lies over the content"
          )
         && ok;
 

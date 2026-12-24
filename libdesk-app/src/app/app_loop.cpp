@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <clocale>
 #include <exception>
 #include <optional>
 #include <thread>
@@ -35,6 +36,9 @@ AppLoop::~AppLoop() = default;
 bool AppLoop::initialize(bool sharedGl, const std::string& appId) {
   m_sharedGl = sharedGl;
   sys::ignoreSigpipe();
+  // Name order, dates and Compose follow the user's locale; parsed numbers (JSON, mpv, SVG) keep the point.
+  std::setlocale(LC_ALL, "");
+  std::setlocale(LC_NUMERIC, "C");
   if (!display().connect(std::nullopt)) {
     kLog.error("failed to connect to the Wayland compositor");
     return false;

@@ -76,7 +76,7 @@ with_noctalia '
   settle_shell
   desk=$(layer andromeda-desktop-icons)
   DX=$(jq .x <<< "$desk"); DY=$(jq .y <<< "$desk"); DW=$(jq .w <<< "$desk")
-  # Folders first: Inbox is the top-right cell (96 x 104, 16 from the edge, plate 72).
+  # Folders first: Inbox is the top-right cell (96 x 112, 16 from the edge, plate 72).
   INBOX_X=$((DX + DW - 16 - 48)); INBOX_Y=$((DY + 16 + 36))
 
   GDK_BACKEND=wayland python3 -I "'"$ROOT"'/tests/e2e/dnd_app.py" dnd-app "$H/outside.txt" > "$OUT/dnd-app.log" 2>&1 &
@@ -103,7 +103,7 @@ with_noctalia '
 
   # A desktop icon dropped on Inbox moves in (FileOps1 move job); Ctrl+Z puts it back.
   COL=$(( (DW - 16 - 120) / 96 ))
-  drag $((DX + DW - 16 - COL * 96 - 48)) $((DY + 16 + 104 + 36)) "$INBOX_X" "$INBOX_Y"
+  drag $((DX + DW - 16 - COL * 96 - 48)) $((DY + 16 + 112 + 36)) "$INBOX_X" "$INBOX_Y"
   wait_for "the desktop drag did not move outside.txt into Inbox" bash -c "[[ -f \"$DESK/Inbox/outside.txt\" && ! -e \"$DESK/outside.txt\" ]]"
   logged "$OUT/noctalia.log" "desktop drop moves 1 items into Inbox" || fail "the drop into Inbox was not a move"
   "$POINTER" 1280 720 move $((DX + 120)) $((DY + 400)) click 272 mod control tap 44 mod none > /dev/null
@@ -121,9 +121,10 @@ with_noctalia '
   env DESK_FILES_GEOMETRY=1 ANDROMEDA_LOG_LEVEL=debug "$FILES" "$H/Docs" > "$OUT/files.log" 2>&1 &
   FILES_PID=$!
   wait_for "Files did not list report.txt" logged "$OUT/files.log" "geometry item report.txt "
+  files_window() { f=$("$ANDROMEDA" windows --json | jq -ec "[.. | objects | select(.app_id? == \"dev.andromeda.Files\")][0]"); }
+  wait_for "Files has no window" files_window
   settle_shell
-  f=$(win Docs)
-  [[ -n $f ]] || f=$("$ANDROMEDA" windows --json | jq -c "[.. | objects | select(.app_id? == \"dev.andromeda.Files\")][0]")
+  files_window
   read -r rx ry <<< "$(grep -E "geometry item report.txt " "$OUT/files.log" | tail -n 1 | awk "{print \$(NF-1), \$NF}")"
   dock=$(layer andromeda-dock)
   read -r ix iy iw ih <<< "$(grep -E "dock item dropcatch " "$OUT/noctalia.log" | tail -n 1 | awk "{print \$(NF-3), \$(NF-2), \$(NF-1), \$NF}")"
@@ -131,12 +132,23 @@ with_noctalia '
   # The dock auto-hides: the drag first reaches the bottom edge, where the hidden dock keeps its strip, then the app.
   fx=$(( $(jq .x <<< "$f") + rx )); fy=$(( $(jq .y <<< "$f") + ry ))
   tx=$(( $(jq .x <<< "$dock") + ix + iw / 2 )); ty=$(( $(jq .y <<< "$dock") + iy + ih / 2 ))
+  strip="$((tx - 60)),660 120x60"
+  # Files shows a selection bar in this strip while report.txt is selected, as it is after the drag.
+  "$POINTER" 1280 720 move "$fx" "$fy" click 272 move 640 300 pause 100 > /dev/null
+  settle_shell
+  grim -g "$strip" "$OUT/dock-hidden.png"
   "$POINTER" 1280 720 move "$fx" "$fy" pause 300 press 272 move $((fx + 6)) $((fy + 6)) move $((fx + 20)) $((fy + 20)) \
     move "$tx" 719 mark edge pause 400 move "$tx" "$ty" pause 200 move $((tx + 1)) "$ty" pause 100 release 272 > /dev/null
   logged "$OUT/noctalia.log" "dock shown for a drag" || fail "the file drag did not show the hidden dock"
   wait_for "the dock app did not open report.txt" logged "$OUT/caught.txt" "^$H/Docs/report.txt$"
   grep -q "dock drop on dropcatch" "$OUT/noctalia.log" || fail "the dock did not log the drop"
-  wait_for "the dock did not hide after the drag" logged "$OUT/noctalia.log" "dock hides after a drag"
+  # The pointer rests on the dock after the drop, which keeps it out; it hides once the pointer leaves.
+  "$POINTER" 1280 720 move 640 300 pause 100 > /dev/null
+  dock_hidden() {
+    grim -g "$strip" "$OUT/dock-after.png"
+    [[ $(magick compare -metric AE -fuzz 4% "$OUT/dock-hidden.png" "$OUT/dock-after.png" null: 2>&1 | cut -d" " -f1) == 0 ]]
+  }
+  wait_for "the dock did not hide after the drag" dock_hidden
   echo "PASS Files to a dock app"
   grim "$OUT/after-dock.png"
   # Files covers the right column of icons: it closes before the stacks step.
@@ -150,7 +162,7 @@ with_noctalia '
   settle_shell
   grim "$OUT/stacks.png"
   # Order with stacks: Inbox, then the Images stack, then the documents (outside.txt alone).
-  STACK_X=$INBOX_X; STACK_Y=$((INBOX_Y + 104))
+  STACK_X=$INBOX_X; STACK_Y=$((INBOX_Y + 112))
   "$POINTER" 1280 720 move "$STACK_X" "$STACK_Y" click 272 > /dev/null
   wait_for "a click did not open the Images stack" logged "$OUT/noctalia.log" "stack Images expanded"
   settle_shell
@@ -162,7 +174,7 @@ with_noctalia '
   wait_for "the Images stack did not open again" bash -c "[[ \$(grep -c \"stack Images expanded\" \"$OUT/noctalia.log\") -ge 2 ]]"
   settle_shell
   # Key and click go in two steps: in one burst the shell can read Delete before the click selected the file.
-  click_beach() { "$POINTER" 1280 720 move "$STACK_X" $((STACK_Y + 104)) click 272 > /dev/null; logged "$OUT/noctalia.log" "desktop press beach.png"; }
+  click_beach() { "$POINTER" 1280 720 move "$STACK_X" $((STACK_Y + 112)) click 272 > /dev/null; logged "$OUT/noctalia.log" "desktop press beach.png"; }
   poll_for 2 click_beach || fail "the click did not reach beach.png in the open stack"
   "$POINTER" 1280 720 keyboard-only tap 111 > /dev/null
   wait_for "Delete did not trash beach.png" bash -c "[[ ! -e \"$DESK/beach.png\" ]]"

@@ -10,11 +10,15 @@
 #include "files_window.h"
 #include "i18n/i18n.h"
 #include "job_text.h"
+#include "protocols/async_file_writer.h"
 #include "protocols/uri.h"
+#include "system/launch_context.h"
 #include "tag_manager_sheet.h"
 #include "terminal_pane.h"
 #include "ui/controls/input.h"
 #include "select_pattern_sheet.h"
+#include "settings_window.h"
+#include "view_store.h"
 #include "smart_folder_sheet.h"
 #include "smart_folders.h"
 
@@ -29,6 +33,7 @@
 #include <string_view>
 #include <sys/stat.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
+#include <xkbcommon/xkbcommon.h>
 
 namespace fs = std::filesystem;
 
@@ -49,6 +54,8 @@ namespace {
   constexpr std::uint32_t kPortalHeight = 360;
   constexpr std::uint32_t kWallpaperWidth = 400;
   constexpr std::uint32_t kWallpaperHeight = 420;
+
+  constexpr std::array<std::string_view, ListColumnLayout::kCount> kListColumnNames{"date", "size", "kind", "dimensions", "duration", "artist"};
 
   // Only explicit folder creation may change the filesystem; the picker has its own guarded handler.
   bool allowedInPicker(std::string_view id) {
@@ -107,7 +114,11 @@ namespace {
 } // namespace
 
 FilesApp::FilesApp(bool picker)
-    : DeskApp({.id = picker ? kPickerAppId : kAppId, .name = "Files"}), m_picker(picker) {
+    : DeskApp({.id = picker ? kPickerAppId : kAppId, .name = "Files"}), m_picker(picker), m_folderSizes([this] {
+        for (auto& [window, files] : m_windows) {
+          files->folderSizesChanged();
+        }
+      }) {
   i18n::Service::instance().addDomain("files", ANDROMEDA_TRANSLATIONS_DIR);
   i18n::Service::instance().addDomain("terminal", ANDROMEDA_TERMINAL_TRANSLATIONS_DIR); // the terminal pane (libdesk-term)
 }
@@ -204,8 +215,9 @@ FilesApp::~FilesApp() {
 
 void FilesApp::startup() {
   loop().addSource(&m_watcher);
-  m_settings.emplace("files", m_watcher, parseFilesSettings, writeFilesSettings);
-  adoptFilesState(*m_settings, state(), StateStore::pathFor(m_picker ? kAppId : kPickerAppId), m_picker);
+  m_settings.emplace("files", m_watcher, files_settings::parse, files_settings::write);
+  files_settings::adoptState(*m_settings, state(), StateStore::pathFor(m_picker ? kAppId : kPickerAppId), m_picker);
+  m_settingsChanged = m_settings->changed().connect([this] { applySettings(); });
   m_settingsEdited = m_settings->edited().connect([this](const FilesSettings& before) {
     for (auto& [window, files] : m_windows) {
       files->applySettings(before);
@@ -230,6 +242,7 @@ void FilesApp::startup() {
   const auto onMounts = +[](GUnixMountMonitor*, gpointer self) { static_cast<FilesApp*>(self)->refreshPlaces(); };
   g_signal_connect(m_mounts, "mounts-changed", G_CALLBACK(onMounts), this);
   addCommands();
+  applySettings();
   if (m_picker) {
     if (bus() == nullptr) {
       kLog.error("the picker needs the session bus");
@@ -512,7 +525,7 @@ void FilesApp::closePicker(std::uint64_t id) {
 }
 
 void FilesApp::pickFiles(std::string title, std::string acceptLabel,
-                         std::function<void(std::vector<fs::path>)> done, bool directory) {
+                         std::function<void(std::vector<fs::path>)> done, bool directory, fs::path start) {
   const std::uint64_t id = m_nextLocalPick++;
   m_localPicks.emplace(id, std::move(done));
   PickerPortal::Request request;
@@ -520,6 +533,7 @@ void FilesApp::pickFiles(std::string title, std::string acceptLabel,
   request.acceptLabel = std::move(acceptLabel);
   request.multiple = !directory;
   request.directory = directory;
+  request.currentFolder = std::move(start);
   openPicker(id, request);
 }
 
@@ -673,6 +687,9 @@ AppWindow& FilesApp::createWindow() {
       .navigation = true,
       .sidebarWidth = 240.0F,
       .moreMenu = true,
+      .moreTop = {"file.new-tab", "view.split", std::string(AppWindow::kFindCommand), "window.shortcuts", "app.settings"},
+      .sidebarToggle = !photos,
+      .sidebarResizable = !photos,
       .contentFollowsSize = true,
       .headerTopInset = photos ? 0.0F : Tokens::spaceP4,
       .firstWidth = {.fraction = photos ? 0.0F : Tokens::componentFilesFirstWidthFraction,
@@ -683,13 +700,15 @@ AppWindow& FilesApp::createWindow() {
                       .maximum = static_cast<std::uint32_t>(Tokens::componentFilesFirstMaxHeight)},
   });
   const bool plainLaunch = m_nextLocation.empty() && !m_picker;
-  std::string last = plainLaunch ? state().get<std::string>("/files/last_place", "") : "";
+  const bool reopen = plainLaunch && (photos || settings().start == FilesSettings::Start::Last);
+  std::string last = plainLaunch && !photos && settings().start == FilesSettings::Start::Folder ? settings().startFolder
+      : reopen ? state().get<std::string>("/files/last_place", "") : "";
   std::error_code ec;
   const bool lastFolder = last.starts_with('/') && fs::is_directory(last, ec);
   fs::path location = !m_nextLocation.empty() ? m_nextLocation : lastFolder ? fs::path(last) : fs::path(g_get_home_dir());
   m_nextLocation.clear();
   // Read before the window exists: its first navigation saves its single tab over the saved ones.
-  const nlohmann::json savedTabs = plainLaunch ? state().get<nlohmann::json>("/files/tabs", nlohmann::json{}) : nlohmann::json{};
+  const nlohmann::json savedTabs = reopen && settings().restoreTabs ? state().get<nlohmann::json>("/files/tabs", nlohmann::json{}) : nlohmann::json{};
   auto& files = m_windows[&window] = std::make_unique<FilesWindow>(
       *this, window, std::move(location), photos ? FilesWindow::Mode::Photos : FilesWindow::Mode::Files);
   if (!lastFolder && !last.empty()) {
@@ -711,6 +730,11 @@ void FilesApp::gpuLost() {
 }
 
 void FilesApp::windowClosed(AppWindow& window) {
+  if (&window == m_settingsAppWindow) {
+    m_settingsWindow.reset();
+    m_settingsAppWindow = nullptr;
+    return;
+  }
   if (const auto it = m_dialogs.find(&window); it != m_dialogs.end()) {
     closePrintSavePicker(it->second);
     // Closed from the frame: the request ends as cancelled.
@@ -1083,6 +1107,7 @@ void FilesApp::addCommands() {
   };
   const auto always = [](const FilesWindow&) { return true; };
   const auto selection = [](const FilesWindow& w) { return w.hasSelection(); };
+  const auto canSend = [](const FilesWindow& w) { return w.hasSelection() && !w.isPicker() && !w.inTrash() && !w.inAdmin(); };
   const auto conflict = [](const FilesWindow& w) { return w.hasConflict(); };
   const Spec specs[] = {
       {"go.back", i18n::tr("files.commands.go-back"), "Go", chord(XKB_KEY_Left, KeyMod::Alt), [](const FilesWindow& w) { return w.canBack(); },
@@ -1124,7 +1149,17 @@ void FilesApp::addCommands() {
        [](const FilesWindow& w) { return w.inSmartFolder(); }, [](FilesWindow& w) { w.editSmartFolder(); }},
       {"file.remove-smart-folder", i18n::tr("files.commands.file-remove-smart-folder"), "File", std::nullopt,
        [](const FilesWindow& w) { return w.inSmartFolder(); }, [](FilesWindow& w) { w.removeSmartFolder(); }},
-      {"view.split", i18n::tr("files.commands.view-split"), "View", std::nullopt, [](const FilesWindow& w) { return !w.isPicker(); },
+      {"view.toggle-sidebar", i18n::tr("files.commands.view-sidebar"), "View", chord(XKB_KEY_F9, 0),
+       [](const FilesWindow& w) { return !w.isPicker() && !w.isPhotos(); }, [](FilesWindow& w) { w.toggleSidebar(); }},
+      {"view.icons", i18n::tr("files.commands.view-icons"), "View", chord(XKB_KEY_1, KeyMod::Ctrl), always,
+       [](FilesWindow& w) { w.setView(FileBrowser::View::Icons); }},
+      {"view.list", i18n::tr("files.commands.view-list"), "View", chord(XKB_KEY_2, KeyMod::Ctrl), always,
+       [](FilesWindow& w) { w.setView(FileBrowser::View::List); }},
+      {"view.columns", i18n::tr("files.commands.view-columns"), "View", chord(XKB_KEY_3, KeyMod::Ctrl), always,
+       [](FilesWindow& w) { w.setView(FileBrowser::View::Columns); }},
+      {"view.gallery", i18n::tr("files.commands.view-gallery"), "View", chord(XKB_KEY_4, KeyMod::Ctrl), always,
+       [](FilesWindow& w) { w.setView(FileBrowser::View::Gallery); }},
+      {"view.split", i18n::tr("files.commands.view-split"), "View", chord(XKB_KEY_F3, 0), [](const FilesWindow& w) { return !w.isPicker(); },
        [](FilesWindow& w) { w.toggleSplitView(); }},
       {"view.compare", i18n::tr("files.commands.view-compare"), "View", std::nullopt, [](const FilesWindow& w) { return w.canCompare(); },
        [](FilesWindow& w) { w.toggleCompare(); }},
@@ -1145,8 +1180,16 @@ void FilesApp::addCommands() {
       {"file.new-folder", i18n::tr("files.commands.file-new-folder"), "File", chord(XKB_KEY_N, KeyMod::Ctrl | KeyMod::Shift),
        [](const FilesWindow& w) { return w.isPicker() ? w.canCreatePickerFolder() : w.canAddHere(); },
        [](FilesWindow& w) { w.newFolder(); }},
+      {"file.new-file", i18n::tr("files.commands.file-new-file"), "File", std::nullopt,
+       [](const FilesWindow& w) { return !w.isPicker() && w.inFolder(); }, [](FilesWindow& w) { w.newEmptyFile(); }},
+      {"file.duplicate", i18n::tr("files.commands.file-duplicate"), "File", chord(XKB_KEY_D, KeyMod::Ctrl | KeyMod::Shift), canSend,
+       [](FilesWindow& w) { w.duplicateSelection(); }},
+      {"file.copy-to", i18n::tr("files.commands.file-copy-to"), "File", std::nullopt, canSend, [](FilesWindow& w) { w.sendToFolder(false); }},
+      {"file.move-to", i18n::tr("files.commands.file-move-to"), "File", std::nullopt, canSend, [](FilesWindow& w) { w.sendToFolder(true); }},
       {"edit.find", i18n::tr("files.commands.edit-find"), "Edit", chord(XKB_KEY_f, KeyMod::Ctrl), [](const FilesWindow&) { return true; },
        [](FilesWindow& w) { w.focusSearch(); }},
+      {"go.scripts", i18n::tr("files.commands.go-scripts"), "Go", std::nullopt, [](const FilesWindow& w) { return !w.isPicker(); },
+       [](FilesWindow& w) { w.openScripts(); }},
       {"go.connect", i18n::tr("files.commands.go-connect"), "Go", chord(XKB_KEY_k, KeyMod::Ctrl), [](const FilesWindow&) { return true; },
        [](FilesWindow& w) { w.openConnect(""); }},
       {"go.path", i18n::tr("files.commands.go-path"), "Go", chord(XKB_KEY_l, KeyMod::Ctrl), always, [](FilesWindow& w) { w.openPathField(""); }},
@@ -1174,7 +1217,7 @@ void FilesApp::addCommands() {
       {"edit.trash", i18n::tr("files.commands.edit-trash"), "Edit", chord(XKB_KEY_Delete, 0),
        [](const FilesWindow& w) { return !w.inTrash() && w.hasSelection(); }, [](FilesWindow& w) { w.trashSelection(); }},
       {"edit.delete", i18n::tr("files.commands.edit-delete"), "Edit", chord(XKB_KEY_Delete, KeyMod::Shift),
-       [](const FilesWindow& w) { return !w.inTrash() && w.hasSelection(); }, [](FilesWindow& w) { w.askDeleteSelection(); }},
+       [](const FilesWindow& w) { return !w.inTrash() && w.hasSelection(); }, [](FilesWindow& w) { w.deleteSelection(); }},
       {"edit.undo", i18n::tr("files.commands.edit-undo"), "Edit", chord(XKB_KEY_z, KeyMod::Ctrl), [](const FilesWindow& w) { return w.canUndo(); },
        [](FilesWindow& w) { w.undo(); }},
       {"edit.redo", i18n::tr("files.commands.edit-redo"), "Edit", chord(XKB_KEY_Z, KeyMod::Ctrl | KeyMod::Shift),
@@ -1215,12 +1258,14 @@ void FilesApp::addCommands() {
        [](FilesWindow& w) { w.stepIconSize(0); }},
       {"view.details", i18n::tr("files.commands.view-details"), "View", chord(XKB_KEY_p, KeyMod::Alt), [](const FilesWindow& w) { return w.canShowDetails(); },
        [](FilesWindow& w) { w.toggleDetails(); }},
-      // Ctrl+(Shift+)Tab lives in FileBrowser::onKey (pickers have no commands); these entries put the tabs in the More menu.
+      // FileBrowser::onKey has the tab and view keys too: a picker has no commands.
       {"file.new-tab", i18n::tr("files.commands.file-new-tab"), "File", chord(XKB_KEY_t, KeyMod::Ctrl), [](const FilesWindow& w) { return !w.isPicker(); },
        [](FilesWindow& w) { w.newTab(); }},
-      {"view.next-tab", i18n::tr("files.commands.view-next-tab"), "View", std::nullopt, [](const FilesWindow& w) { return w.tabCount() > 1; },
+      {"file.reopen-tab", i18n::tr("files.commands.file-reopen-tab"), "File", chord(XKB_KEY_T, KeyMod::Ctrl | KeyMod::Shift),
+       [](const FilesWindow& w) { return !w.isPicker() && w.canReopenTab(); }, [](FilesWindow& w) { w.reopenTab(); }},
+      {"view.next-tab", i18n::tr("files.commands.view-next-tab"), "View", chord(XKB_KEY_Tab, KeyMod::Ctrl), [](const FilesWindow& w) { return w.tabCount() > 1; },
        [](FilesWindow& w) { w.stepTab(1); }},
-      {"view.previous-tab", i18n::tr("files.commands.view-previous-tab"), "View", std::nullopt,
+      {"view.previous-tab", i18n::tr("files.commands.view-previous-tab"), "View", chord(XKB_KEY_Tab, KeyMod::Ctrl | KeyMod::Shift),
        [](const FilesWindow& w) { return w.tabCount() > 1; }, [](FilesWindow& w) { w.stepTab(-1); }},
       {"picker.accept", i18n::tr("files.commands.picker-accept"), "Picker", std::nullopt, [](const FilesWindow& w) { return w.isPicker(); },
        [](FilesWindow& w) { w.pickerAccept(); }},
@@ -1243,9 +1288,11 @@ void FilesApp::addCommands() {
         .shortcut = spec.shortcut,
         .enabled = [this, enabled = spec.enabled, chooser = allowedInPicker(spec.id),
                     edit = std::string_view(spec.group) == "Edit",
-                    ctrlKey = spec.shortcut.has_value() && (spec.shortcut->modifiers & KeyMod::Ctrl) != 0 &&
-                              (spec.shortcut->modifiers & KeyMod::Alt) == 0] {
+                    id = std::string(spec.id)] {
           const FilesWindow* w = activeFilesWindow();
+          const AppCommand* command = commands().find(id); // the user can change the shortcut
+          const bool ctrlKey = command != nullptr && command->shortcut.has_value() &&
+                               (command->shortcut->modifiers & (KeyMod::Ctrl | KeyMod::Alt)) == KeyMod::Ctrl;
           // The inline rename field keeps Ctrl+A/C/X/V/Z for its text; the terminal pane keeps every Ctrl key
           // (Ctrl+C is SIGINT there).
           return w != nullptr && (chooser || !w->isPicker()) && !(edit && w->renaming()) &&
@@ -1288,6 +1335,43 @@ void FilesApp::addCommands() {
   });
 
   commands().add({
+      .id = std::string(AppWindow::kFindCommand),
+      .label = i18n::tr("files.commands.window-find-command"),
+      .group = "Window",
+      .shortcut = chord(XKB_KEY_P, KeyMod::Ctrl | KeyMod::Shift),
+      .enabled = [this] { return !m_picker; },
+      .run = [this] {
+        if (FilesWindow* w = activeFilesWindow()) {
+          w->findCommand();
+        }
+      },
+  });
+  commands().add({
+      .id = "window.shortcuts",
+      .label = i18n::tr("files.commands.window-shortcuts"),
+      .group = "Window",
+      .shortcut = chord(XKB_KEY_F1, 0),
+      .enabled = [this] { return !m_picker; },
+      .run = [this] {
+        if (FilesWindow* w = activeFilesWindow()) {
+          w->showShortcuts();
+        }
+      },
+  });
+
+  commands().add({
+      .id = "app.settings",
+      .label = i18n::tr("files.commands.app-settings"),
+      .group = "File",
+      .shortcut = chord(XKB_KEY_comma, KeyMod::Ctrl),
+      .enabled = [this] { return !m_picker; },
+      .run = [this] {
+        AppWindow* window = activeWindow();
+        openSettings(window != nullptr ? window->activationToken() : std::string());
+      },
+  });
+
+  commands().add({
       .id = "file.new-window",
       .label = i18n::tr("files.commands.file-new-window"),
       .group = "File",
@@ -1298,4 +1382,174 @@ void FilesApp::addCommands() {
         openWindow(w != nullptr && !w->inTrash() ? w->location() : fs::path(g_get_home_dir()));
       },
   });
+}
+
+void FilesApp::changeSettings(const std::function<void(FilesSettings&)>& edit) {
+  FilesSettings next = settings();
+  edit(next);
+  if (next != settings()) {
+    m_settings->update(next);
+  }
+}
+
+void FilesApp::applySettings() {
+  kLog.debug("settings applied");
+  // The picker service keeps the built-in keys.
+  if (!m_picker) {
+    applyKeys();
+  }
+  for (auto& [window, files] : m_windows) {
+    files->applySettings();
+  }
+  if (m_settingsWindow != nullptr) {
+    m_settingsWindow->refresh();
+  }
+}
+
+ListColumnLayout FilesApp::listLayout() {
+  ListColumnLayout layout;
+  const auto saved = state().get<nlohmann::json>("/files/list_columns", nlohmann::json{});
+  if (!saved.is_array()) {
+    return layout;
+  }
+  // Each column once, in its order; a list that is not one of ours keeps the columns' own.
+  std::set<std::size_t> seen;
+  std::size_t at = 0;
+  ListColumnLayout read;
+  for (const auto& entry : saved) {
+    const auto name = entry.is_object() ? entry.value("column", std::string()) : std::string();
+    const auto it = std::ranges::find(kListColumnNames, name);
+    if (it == kListColumnNames.end() || !seen.insert(static_cast<std::size_t>(it - kListColumnNames.begin())).second) {
+      return layout;
+    }
+    const auto column = static_cast<std::uint8_t>(it - kListColumnNames.begin());
+    read.order[at++] = column;
+    read.width[column] = std::clamp(entry.value("width", 0.0F), 0.0F, 2000.0F);
+  }
+  return at == ListColumnLayout::kCount ? read : layout;
+}
+
+void FilesApp::setListLayout(const ListColumnLayout& layout) {
+  nlohmann::json saved = nlohmann::json::array();
+  for (const std::uint8_t column : layout.order) {
+    saved.push_back({{"column", kListColumnNames[column]}, {"width", layout.width[column]}});
+  }
+  state().set("/files/list_columns", saved);
+  for (auto& [window, files] : m_windows) {
+    files->applyListLayout(layout);
+  }
+}
+
+void FilesApp::applyKeys() {
+  CommandTable& table = commands();
+  // Free every changed command first, so two of them can swap their keys.
+  for (const std::string& id : m_keyed) {
+    table.setShortcut(id, std::nullopt);
+  }
+  for (const std::string& id : m_keyed) {
+    table.resetShortcut(id);
+  }
+  m_keyed.clear();
+  m_freedKeys.clear();
+  for (const auto& [id, chord] : settings().keys) {
+    if (const AppCommand* command = table.find(id)) {
+      for (const auto& key : {command->shortcut, command->alternate}) {
+        if (key) {
+          m_freedKeys.push_back(*key);
+        }
+      }
+    }
+    table.setShortcut(id, std::nullopt);
+    m_keyed.insert(id);
+  }
+  for (const auto& [id, chord] : settings().keys) {
+    if (chord && !table.setShortcut(id, chord)) {
+      kLog.warn("{}: {} is taken by another command", id, keyChordDisplayLabel(*chord));
+    }
+  }
+}
+
+bool FilesApp::keyFreed(std::uint32_t sym, std::uint32_t modifiers) const {
+  constexpr std::uint32_t kMods = KeyMod::Ctrl | KeyMod::Shift | KeyMod::Alt | KeyMod::Super;
+  const auto lower = [](std::uint32_t key) { return xkb_keysym_to_lower(key == XKB_KEY_ISO_Left_Tab ? static_cast<std::uint32_t>(XKB_KEY_Tab) : key); };
+  return std::ranges::any_of(m_freedKeys, [&](const KeyChord& chord) {
+    return lower(chord.sym) == lower(sym) && chord.modifiers == (modifiers & kMods);
+  });
+}
+
+void FilesApp::openSettingsFile() {
+  const auto show = [this] {
+    GError* error = nullptr;
+    const auto mint = [this](const std::string& appId) {
+      return m_settingsAppWindow != nullptr ? m_settingsAppWindow->activationToken(appId) : std::string();
+    };
+    if (!app_launch::openUri(uri::fileUri(m_settings->path().string()), mint, &error)) {
+      kLog.warn("open {}: {}", m_settings->path().string(), error != nullptr ? error->message : "?");
+      g_clear_error(&error);
+    }
+  };
+  if (!std::holds_alternative<FilesSettingsFile::Missing>(m_settings->state())) {
+    show();
+    return;
+  }
+  andromeda::writeFileAsync(m_settings->path(), files_settings::write(settings(), ""), {},
+                            [show, alive = std::weak_ptr<bool>(m_alive)](bool ok) {
+                              if (ok && !alive.expired()) {
+                                show();
+                              }
+                            });
+}
+
+void FilesApp::openSettings(const std::string& activationToken) {
+  if (m_settingsAppWindow == nullptr) {
+    m_settingsAppWindow = &addWindow({.appId = info().id, .title = i18n::tr("files.settings.window"), .stateKey = "settings", .width = 1040,
+                                      .height = 680, .minWidth = 560, .minHeight = 400});
+    m_settingsWindow = std::make_unique<SettingsWindow>(
+        *m_settingsAppWindow,
+        SettingsWindow::Host{
+            .settings = [this]() -> const FilesSettings& { return settings(); },
+            .change = [this](const auto& edit) { changeSettings(edit); },
+            .error = [this]() -> const SettingsFileError* {
+              const auto* invalid = std::get_if<FilesSettingsFile::Invalid>(&m_settings->state());
+              return invalid != nullptr ? &invalid->error : nullptr;
+            },
+            .newView = [] {
+              const std::string saved = view_store::readDefault();
+              return saved.empty() ? FileBrowserViewState{} : view_store::decode(saved);
+            },
+            .setNewView =
+                [this](const FileBrowserViewState& view) {
+                  view_store::writeDefault(view_store::encode(view));
+                  kLog.debug("view default {}", view_store::encode(view));
+                  for (auto& [window, files] : m_windows) {
+                    files->newViewChanged();
+                  }
+                },
+            .changeable =
+                [this](const std::string& id) {
+                  const AppCommand* command = commands().find(id);
+                  return command != nullptr && command->run && !command->label.empty() && command->group != "Picker" &&
+                         command->group != "Conflict";
+                },
+            .commands = &commands(),
+            .file = m_settings->path(),
+            .openFile = [this] { openSettingsFile(); },
+            .pickFolder =
+                [this](std::function<void(fs::path)> picked) {
+                  pickFiles(i18n::tr("files.settings.pick-folder"), i18n::tr("files.settings.pick"),
+                            [picked = std::move(picked)](const std::vector<fs::path>& chosen) {
+                              if (!chosen.empty()) {
+                                picked(chosen.front());
+                              }
+                            },
+                            true);
+                },
+        });
+    if (!m_settingsAppWindow->open()) {
+      closeWindow(*m_settingsAppWindow);
+      return;
+    }
+    kLog.debug("settings open");
+  }
+  m_settingsAppWindow->activate(activationToken);
 }

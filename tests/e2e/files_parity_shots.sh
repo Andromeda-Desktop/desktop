@@ -192,11 +192,11 @@ with_noctalia '
   m=$(mark); action edit.find
   wait_log "$m" "search mode on" || fail "Ctrl+F did not start the search mode header"
   m=$(mark); keys tap 23 tap 49 tap 47 tap 24 tap 23 tap 46 tap 18
-  wait_log "$m" "geometry chip This PC" || fail "the search chips did not show"
+  wait_log "$m" "geometry chip Home" || fail "the search chips did not show"
   sleep 0.3; settle_shell
-  m=$(mark); "$POINTER" 1280 720 move $(at "chip This PC") click 272 > /dev/null
-  wait_log "$m" "search results [1-9]" || fail "This PC found nothing for invoice"
-  wait_log "$m" "geometry item invoice-2026-10.pdf" || fail "This PC did not list invoice-2026-10.pdf"
+  m=$(mark); "$POINTER" 1280 720 move $(at "chip Home") click 272 > /dev/null
+  wait_log "$m" "search results [1-9]" || fail "Home found nothing for invoice"
+  wait_log "$m" "geometry item invoice-2026-10.pdf" || fail "Home did not list invoice-2026-10.pdf"
   shot d-search
   # §15 Gallery, dark then light (mockup section 15 left): Ctrl+4 in a folder of photos.
   action go "[<\"file://$H/Pictures/Trip\">]"

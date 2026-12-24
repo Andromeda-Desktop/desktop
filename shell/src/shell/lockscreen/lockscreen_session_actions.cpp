@@ -20,7 +20,8 @@ namespace {
     out.reserve(actions.size());
 
     for (const auto& row : actions) {
-      if (!row.enabled || !session_action::isKnown(row.action) || row.action == "lock") {
+      if (!row.enabled || !session_action::isKnown(row.action) || row.action == "lock"
+          || row.action == "lock_down") {
         continue;
       }
       // A custom command runs anything as the user: a bystander at the lock screen gets no such button.

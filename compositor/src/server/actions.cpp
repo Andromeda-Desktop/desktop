@@ -78,13 +78,17 @@ namespace andromeda {
     }
 
     // Positions stay on the selected output; names follow a displaced workspace's original output when qualified.
-    std::expected<Workspace*, std::string> resolveWorkspaceSelector(Server& server, const Keybind& bind) {
+    std::expected<Workspace*, std::string>
+    resolveWorkspaceSelector(Server& server, const Keybind& bind, const View* window = nullptr) {
       const auto* selector = payloadIf<WorkspaceArg>(bind);
       if (selector == nullptr) {
         return std::unexpected(std::string("action carries no workspace selector"));
       }
       Output* preferred = server.outputFromWlr(server.preferredOutput());
       WorkspaceGroup* group = preferred != nullptr ? preferred->workspaceGroup() : nullptr;
+      if (window != nullptr && window->workspace() != nullptr) {
+        group = window->workspace()->group(); // a window's positions count on its own output
+      }
       if (const auto* name = std::get_if<WorkspaceName>(&selector->reference)) {
         return server.resolveNamedWorkspace(name->value, group, selector->output);
       }
@@ -221,7 +225,8 @@ namespace andromeda {
     // Move `view` to `target` (possibly on another output), activate the target workspace, and focus the view. Floats
     // land proportionally via their remembered usable-area fraction. With `follow` clear the window lands on `target`
     // while the seat stays on the source workspace and the cursor stays where it was.
-    enum class TransferFocus { Follow, Stay, PresentHere };
+    // Stay hands the seat to the source workspace's next window; Untouched leaves the seat where it is.
+    enum class TransferFocus { Follow, Stay, Untouched, PresentHere };
 
     void moveViewToWorkspace(
         Server& server, View& view, Workspace& target, TransferFocus focus = TransferFocus::Follow
@@ -283,14 +288,14 @@ namespace andromeda {
         }
         return;
       }
-      if (focus == TransferFocus::Stay) {
+      if (focus == TransferFocus::Stay || focus == TransferFocus::Untouched) {
         if (floating) {
           view.restoreFloatingPosition();
         }
         // Detaching the view already handed the source workspace's focus to a replacement, so the seat only follows
         // that replacement; a source left empty clears the keyboard focus, the way an empty workspace does elsewhere.
         // The cursor deliberately stays put: nothing travelled with the window.
-        if (workspaceChanged) {
+        if (workspaceChanged && focus == TransferFocus::Stay) {
           server.refocus(sourceOutput);
         }
         return;
@@ -1714,9 +1719,27 @@ namespace andromeda {
 
     // Workspaces
     bool actionWorkspace(Server& server, const Keybind& bind, std::string* error) {
-      const std::expected<Workspace*, std::string> target = resolveWorkspaceSelector(server, bind);
+      View* named = nullptr;
+      if (const auto* selector = payloadIf<WorkspaceArg>(bind); selector != nullptr && !selector->window.empty()) {
+        const auto window = placementTarget(server, selector->window);
+        if (!window.has_value()) {
+          return reject(error, window.error());
+        }
+        named = *window;
+      }
+      const std::expected<Workspace*, std::string> target = resolveWorkspaceSelector(server, bind, named);
       if (!target.has_value()) {
         return reject(error, target.error());
+      }
+      if (named != nullptr) {
+        const bool focused = placementTarget(server, {}).value_or(nullptr) == named;
+        moveViewToWorkspace(
+            server, *named, **target,
+            bind.action == KeybindAction::WindowMoveToWorkspace ? TransferFocus::Follow
+                : focused                                       ? TransferFocus::Stay
+                                                                : TransferFocus::Untouched
+        );
+        return true;
       }
 
       WorkspaceGroup* group = (*target)->group();

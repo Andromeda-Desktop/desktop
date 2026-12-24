@@ -294,6 +294,13 @@ Application::Application()
       });
     }
   }
+  m_notificationManager.restoreMutes(m_configService.stateString("notifications", "muted").value_or(""));
+  m_notificationManager.setMutesChangedCallback([this] {
+    (void)m_configService.setStateString("notifications", "muted", m_notificationManager.storeMutes());
+    if (m_panelManager.isOpenPanel("notification-center") || m_panelManager.isOpenPanel("control-center")) {
+      m_panelManager.refresh();
+    }
+  });
   // Releases before the Focus state kept the user's Do Not Disturb in [notifications] do_not_disturb.
   if (m_configService.stateBool("notifications", "do_not_disturb").value_or(false)) {
     m_notificationManager.setDoNotDisturb(true);

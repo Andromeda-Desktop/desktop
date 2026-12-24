@@ -5,6 +5,7 @@
 #include "core/timer_manager.h"
 #include "render/core/thumbnail_service.h"
 #include "files/file_ops_client.h"
+#include "folder_sizes.h"
 #include "app_chooser_portal.h"
 #include "app_chooser_sheet.h"
 #include "file_manager1.h"
@@ -34,6 +35,7 @@
 
 class AppNotifier;
 class FilesWindow;
+class SettingsWindow;
 
 // andromeda-files: one process per user (DeskApp single instance); every window shares the folder models, the
 // watcher and the FileOps1 client. A launch with folders opens one window per folder.
@@ -51,8 +53,6 @@ public:
   ~FilesApp() override;
 
   [[nodiscard]] DirectoryWatcher& watcher() noexcept { return m_watcher; }
-  // Set up in startup(), before any window.
-  [[nodiscard]] FilesSettingsFile& settings() noexcept { return *m_settings; }
   // Null without a session bus (operations are off then).
   [[nodiscard]] FileOpsClient* fileOps() noexcept { return m_fileOps.get(); }
   [[nodiscard]] Clipboard& clipboard() noexcept { return m_clipboard; }
@@ -62,7 +62,18 @@ public:
   // Finished undo jobs, newest last: Redo undoes one. A new undoable job clears it.
   [[nodiscard]] std::vector<std::string>& redoStack() noexcept { return m_redo; }
 
+  // The user's choices (Files Settings, files.toml); loaded before any window.
+  [[nodiscard]] const FilesSettings& settings() const noexcept { return m_settings->settings(); }
+  void changeSettings(const std::function<void(FilesSettings&)>& edit); // written, and applied to every window
+  void openSettings(const std::string& activationToken);
+  // The key was a command's default until the user gave the command another one: no window handles it any more.
+  [[nodiscard]] bool keyFreed(std::uint32_t sym, std::uint32_t modifiers) const;
+
   FilesWindow& openWindow(const std::filesystem::path& location);
+  [[nodiscard]] FolderSizes& folderSizes() noexcept { return m_folderSizes; }
+  // The order and widths of the list's columns, the same in every window; saved.
+  [[nodiscard]] ListColumnLayout listLayout();
+  void setListLayout(const ListColumnLayout& layout);
   // The FilesWindow of the active AppWindow, or null.
   [[nodiscard]] FilesWindow* activeFilesWindow() const;
   [[nodiscard]] bool adoptLateDropJob(const std::string& path);
@@ -77,14 +88,15 @@ public:
   [[nodiscard]] Vaults& vaults() noexcept { return m_vaults; }
   [[nodiscard]] Drives* drives() noexcept { return m_drives.get(); } // null until shortly after the first window
   [[nodiscard]] PhotoImport& imports() noexcept { return m_imports; }
-  // Search This PC: every window pane gets the answer (FILES-UI-SPEC §15).
+  // Search in Home: every window pane gets the answer (FILES-UI-SPEC §15).
   [[nodiscard]] IndexSearch& index() noexcept { return m_index; }
   [[nodiscard]] LinkShare* linkShare() noexcept { return m_linkShare.get(); } // null without a session bus
   [[nodiscard]] bool pickerQuitting() const { return quitting(); }
   bool pickerAnswered(std::uint64_t id, const PickerPortal::Answer& answer);
   // An Open picker window of this app (not the portal): done gets the chosen files, empty when cancelled.
   void pickFiles(std::string title, std::string acceptLabel,
-                 std::function<void(std::vector<std::filesystem::path>)> done, bool directory = false);
+                 std::function<void(std::vector<std::filesystem::path>)> done, bool directory = false,
+                 std::filesystem::path start = {}); // start: the folder it opens at; empty = the usual one
   // A pane's typed search below `folder` (empty = This PC); it replaces that pane's one before.
   void search(const void* pane, const std::filesystem::path& folder, const std::string& text, std::string_view kind);
 
@@ -101,6 +113,9 @@ protected:
 
 private:
   void addCommands();
+  void applySettings();
+  void applyKeys();
+  void openSettingsFile();
   void onJobChanged(const FileOpsClient::Job& job);
   void openPicker(std::uint64_t id, const PickerPortal::Request& request);
   void closePicker(std::uint64_t id);
@@ -114,8 +129,13 @@ private:
   void scheduleIdleQuit();
 
   DirectoryWatcher m_watcher;
-  std::optional<FilesSettingsFile> m_settings;
+  std::optional<FilesSettingsFile> m_settings; // set in startup(); its watch needs m_watcher
+  Signal<>::ScopedConnection m_settingsChanged;
   Signal<const FilesSettings&>::ScopedConnection m_settingsEdited;
+  std::set<std::string> m_keyed;      // commands whose shortcut the settings changed
+  std::vector<KeyChord> m_freedKeys;  // the default keys those commands gave up
+  AppWindow* m_settingsAppWindow = nullptr;
+  std::unique_ptr<SettingsWindow> m_settingsWindow;
   ThumbnailService m_thumbnails;
   std::unique_ptr<FileOpsClient> m_fileOps;
   std::unique_ptr<AppNotifier> m_notifier;
@@ -133,6 +153,7 @@ private:
   std::unique_ptr<EmailPortal> m_emailPortal;
   std::unique_ptr<PrintPortal> m_printPortal;
   IndexSearch m_index;
+  FolderSizes m_folderSizes;
   // By pane; each lives as long as its search is the pane's newest: a walk for an older one stops.
   std::map<const void*, std::shared_ptr<bool>> m_searchWalks;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);

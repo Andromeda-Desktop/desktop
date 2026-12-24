@@ -336,6 +336,7 @@ void SettingsWindow::openActionsMenu() {
           .entries = std::move(entries),
           .minMenuWidth = 220.0F * scale,
           .maxMenuWidth = Style::menuAutoMaxWidth * scale,
+          .contentScale = scale,
           .maxVisible = 8,
           .anchor =
               PopupAnchorRect{
@@ -1049,47 +1050,38 @@ void SettingsWindow::openCalendarAccountEditor(std::optional<std::string> accoun
       parent.addChild(std::move(field));
     };
 
-    const auto providerIndex = [](CalendarAccountProvider provider) -> std::size_t {
-      switch (provider) {
-      case CalendarAccountProvider::ICloud:
-        return 0;
-      case CalendarAccountProvider::CustomCalDav:
-        return 1;
-      case CalendarAccountProvider::Google:
-        return 2;
-      case CalendarAccountProvider::IcsFileURL:
-        return 3;
-      case CalendarAccountProvider::Vdir:
-        return 4;
+    std::vector<CalendarAccountProvider> providers;
+    std::vector<ui::SegmentedOption> providerOptions;
+    std::size_t selectedProvider = 0;
+    for (const auto& [provider, glyph] : {
+             std::pair{CalendarAccountProvider::ICloud, "brand-apple"},
+             std::pair{CalendarAccountProvider::CustomCalDav, "calendar-cog"},
+             std::pair{CalendarAccountProvider::Google, "brand-google"},
+             std::pair{CalendarAccountProvider::IcsFileURL, "link"},
+             std::pair{CalendarAccountProvider::Vdir, "folder"},
+         }) {
+      if (provider == CalendarAccountProvider::Google && draft->provider != provider && !calendar::kGoogleSignInOffered) {
+        continue;
       }
-      return 0;
-    };
+      if (provider == draft->provider) {
+        selectedProvider = providers.size();
+      }
+      providers.push_back(provider);
+      providerOptions.push_back({.label = calendarProviderTitle(provider), .glyph = glyph});
+    }
     addField(
         body, i18n::tr("settings.calendar-accounts.provider-label"),
         ui::segmented({
-            .options =
-                std::vector<ui::SegmentedOption>{
-                    {.label = calendarProviderTitle(CalendarAccountProvider::ICloud), .glyph = "brand-apple"},
-                    {.label = calendarProviderTitle(CalendarAccountProvider::CustomCalDav), .glyph = "calendar-cog"},
-                    {.label = calendarProviderTitle(CalendarAccountProvider::Google), .glyph = "brand-google"},
-                    {.label = calendarProviderTitle(CalendarAccountProvider::IcsFileURL), .glyph = "link"},
-                    {.label = calendarProviderTitle(CalendarAccountProvider::Vdir), .glyph = "folder"}
-                },
-            .selectedIndex = providerIndex(draft->provider),
+            .options = std::move(providerOptions),
+            .selectedIndex = selectedProvider,
             .scale = scale,
             .enabled = draft->creating,
             .equalSegmentWidths = true,
-            .onChange = [this, draft](std::size_t index) {
-              CalendarAccountProvider provider = CalendarAccountProvider::ICloud;
-              if (index == 1) {
-                provider = CalendarAccountProvider::CustomCalDav;
-              } else if (index == 2) {
-                provider = CalendarAccountProvider::Google;
-              } else if (index == 3) {
-                provider = CalendarAccountProvider::IcsFileURL;
-              } else if (index == 4) {
-                provider = CalendarAccountProvider::Vdir;
+            .onChange = [this, draft, providers](std::size_t index) {
+              if (index >= providers.size()) {
+                return;
               }
+              const CalendarAccountProvider provider = providers[index];
 
               draft->provider = provider;
               if (provider == CalendarAccountProvider::Google || provider == CalendarAccountProvider::Vdir) {
@@ -1631,8 +1623,8 @@ void SettingsWindow::openCalendarAccountEditor(std::optional<std::string> accoun
             },
         })
     );
-    const bool google = draft->provider == CalendarAccountProvider::Google;
-    if (!draft->creating && google) {
+    const bool connect = calendar::kGoogleSignInOffered && draft->provider == CalendarAccountProvider::Google;
+    if (!draft->creating && connect) {
       actions->addChild(
           ui::button({
               .text = i18n::tr("settings.calendar-accounts.save"),
@@ -1647,14 +1639,14 @@ void SettingsWindow::openCalendarAccountEditor(std::optional<std::string> accoun
     }
     actions->addChild(
         ui::button({
-            .text = google ? i18n::tr("settings.calendar-accounts.save-connect")
-                           : i18n::tr("settings.calendar-accounts.save"),
-            .glyph = google ? "brand-google" : "device-floppy",
+            .text = connect ? i18n::tr("settings.calendar-accounts.save-connect")
+                            : i18n::tr("settings.calendar-accounts.save"),
+            .glyph = connect ? "brand-google" : "device-floppy",
             .variant = ButtonVariant::Primary,
             .minHeight = Style::controlHeight * scale,
             .paddingH = Style::spaceMd * scale,
             .radius = Style::scaledRadiusMd(scale),
-            .onClick = [persistAccount, google] { persistAccount(true, google); },
+            .onClick = [persistAccount, connect] { persistAccount(true, connect); },
         })
     );
     body.addChild(std::move(actions));

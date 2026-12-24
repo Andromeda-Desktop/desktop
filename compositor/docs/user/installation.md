@@ -1,219 +1,28 @@
 # Installing Andromeda
 
-Andromeda is packaged for several Linux distributions. Prefer a distribution package when one is available; it provides the simplest installation and upgrade path.
+## Install the desktop
 
-> Distribution packages and third-party repositories are maintained by their respective maintainers. Review a repository before installing from it.
-
-## Arch Linux
-
-[`andromeda-git`](https://aur.archlinux.org/packages/andromeda-git) is available in the AUR:
+Andromeda publishes signed `x86_64` packages for Arch Linux, Ubuntu 26.04, Debian testing/sid and Kali. One command detects your system, adds the Andromeda repository and installs the whole desktop, this compositor included:
 
 ```sh
-yay -S andromeda-git
+curl -fsSL https://github.com/Andromeda-Desktop/desktop/releases/latest/download/install.sh | bash
 ```
 
-## Fedora
+To read the script before you run it, download it with `curl -fsSLO` and run `bash install.sh`. The [main README](../../../README.md#install) covers updates and the separate apps.
 
-[Terra](https://wiki.fyralabs.com/Terra) provides nightly builds:
-
-```sh
-sudo dnf install andromeda-nightly
-```
-
-## openSUSE
-
-The [Noctalia OBS repository](https://build.opensuse.org/project/show/home\:neifua\:Noctalia) provides [`andromeda-git`](https://build.opensuse.org/package/show/home\:neifua\:Noctalia/andromeda-git).
-
-#### Tumbleweed
-
-```sh
-sudo zypper addrepo --refresh --name Noctalia https://download.opensuse.org/repositories/home:neifua:Noctalia/openSUSE_Tumbleweed/home:neifua:Noctalia.repo
-sudo zypper refresh && sudo zypper install andromeda-git
-```
-
-#### Slowroll
-
-```sh
-sudo zypper addrepo --refresh --name Noctalia https://download.opensuse.org/repositories/home:neifua:Noctalia/openSUSE_Slowroll/home:neifua:Noctalia.repo
-sudo zypper refresh && sudo zypper install andromeda-git
-```
-
-## Debian and Ubuntu
-
-The NickH APT repository provides Andromeda for Debian-based distributions.
-
-### Install the repository signing key
-
-```sh
-wget https://pkg.noctalia.dev/deb/nickh-archive-keyring.deb
-sudo dpkg -i nickh-archive-keyring.deb
-```
-
-### Add the repository
-
-Choose the source matching your distribution:
-
-```sh
-# Debian Trixie
-sudo wget -O /etc/apt/sources.list.d/noctalia-trixie.sources \
-  https://pkg.noctalia.dev/deb/noctalia-trixie.sources
-
-# Debian Sid
-sudo wget -O /etc/apt/sources.list.d/noctalia-unstable.sources \
-  https://pkg.noctalia.dev/deb/noctalia-unstable.sources
-
-# Ubuntu 26.04
-sudo wget -O /etc/apt/sources.list.d/noctalia-resolute.sources \
-  https://pkg.noctalia.dev/deb/noctalia-resolute.sources
-```
-
-### Install Andromeda
-
-Choose the command matching your distribution:
-
-```sh
-sudo apt update
-
-# Debian Trixie
-sudo apt install -t trixie-backports andromeda
-
-# Debian Sid and Ubuntu 26.04
-sudo apt install andromeda
-```
-
-The repository provides `amd64` and `arm64` packages only.
-
-## GNU Guix
-
-Andromeda and its XDG portal are available through the third-party [`midnight`](https://codeberg.org/stampede/midnight) Guix channel. Add the channel to `~/.config/guix/channels.scm`:
-
-```scheme
-(channel
-  (name 'midnight)
-  (url "https://codeberg.org/stampede/midnight.git")
-  (branch "main")
-  (introduction
-    (make-channel-introduction
-      "d97d1568954cfcbf543c9fcdfd5771e2b730ae19"
-      (openpgp-fingerprint
-        "640A 2C3C E948 22D3 394B 40C3 CAFA EECA 00FF 9B1E"))))
-```
-
-Run `guix pull`, then install `andromeda` and `xdg-desktop-portal-andromeda`. Adding them to the system configuration makes the Andromeda session available to display managers.
-
-## NixOS
-
-Add Andromeda to your flake inputs:
-
-```nix
-{
-  inputs.andromeda.url = "github:noctalia-dev/andromeda";
-}
-```
-
-Import the NixOS module and enable Andromeda in your system configuration:
-
-```nix
-{ inputs, ... }:
-{
-  imports = [ inputs.andromeda.nixosModules.default ];
-
-  programs.andromeda.enable = true;
-}
-```
-
-The module installs Andromeda, registers its display-manager session, enables the required graphics support, and installs and configures `xdg-desktop-portal-andromeda` for screen capture and sharing. Set `programs.andromeda.portalPackage = null` only when another portal setup should provide those services.
-
-Rebuild the system, then select Andromeda in the display manager or start it from a TTY with `start-andromeda`.
-
-### Home Manager and hjem
-
-The Home Manager module (`inputs.andromeda.homeModules.default`) and the hjem module (`inputs.andromeda.hjemModules.default`) write the user configuration from Nix. `settings` is an attrset serialized to TOML; Home Manager also accepts a raw TOML string or a path:
-
-```nix
-{ inputs, ... }:
-{
-  imports = [ inputs.andromeda.homeModules.default ];
-
-  programs.andromeda = {
-    enable = true;
-    settings = {
-      general.autostart = [ "noctalia" ];
-      layout.gap = 5;
-      input.keyboard.layout = "de";
-      keybinds = {
-        "Mod+Return" = "spawn:kitty";
-        "Mod+Q" = "window-close";
-        "Mod" = "spawn:noctalia msg panel-toggle launcher";
-      };
-    };
-  };
-}
-```
-
-When `settings` is omitted, both modules leave the user configuration path untouched, so Andromeda loads its packaged configuration.
-
-### Binary cache
-
-Pre-built `x86_64-linux` and `aarch64-linux` packages for Andromeda and its portal are available from [Cachix](https://app.cachix.org/cache/andromeda). Add the cache to the NixOS configuration to avoid compiling them locally:
-
-```nix
-{
-  nix.settings = {
-    extra-substituters = [ "https://andromeda.cachix.org" ];
-    extra-trusted-public-keys = [
-      "andromeda.cachix.org-1:JfNq/2yg2S6D6z4Z2dVSZrZlDPQTKtexB6GAVLD98nw="
-    ];
-  };
-}
-```
-
-Andromeda must use the locked `nixpkgs` input it was built against for its store paths to match the cache. Do not set `inputs.andromeda.inputs.nixpkgs.follows` when using the binary cache.
-
-The [`cachix`](https://github.com/noctalia-dev/andromeda/tree/cachix) branch points to the latest commit that CI cached successfully. Track it instead of `main` to avoid selecting a commit whose binaries are not available yet:
-
-```nix
-{
-  inputs.andromeda.url = "github:noctalia-dev/andromeda/cachix";
-}
-```
-
-### Using bundled effects
-
-The module links the bundled effect presets into the system profile, so they are available at a path that stays the same across rebuilds and updates:
-
-```
-/run/current-system/sw/share/andromeda/effects
-```
-
-Use it in place of `/usr/share/andromeda/effects` when including a preset:
-
-```toml
-[include]
-files = [
-  "/run/current-system/sw/share/andromeda/effects/border/pulse/effect.toml",
-]
-```
-
-Only the `effects` directory is linked. The example `config.toml` is not, since it is of little use for a declarative setup; it is still available in the package under `share/andromeda`.
-
-If you generate the config from Nix, you can reference the package directly instead, which doesn't depend on the module's link:
-
-```nix
-"${config.programs.andromeda.package}/share/andromeda/effects/border/pulse/effect.toml"
-```
+There is no Andromeda package for Fedora, openSUSE, Guix or NixOS. Packages for Noctalia or Umbriel are other projects.
 
 ## Manual build
 
-Manual installations have no automatic upgrade path. Prefer a distribution package when one is available.
+Manual installations have no automatic upgrade path. Prefer the packages above when they cover your system.
 
 AndromedaFX builds as part of the source tree. No separate SceneFX package is needed.
 
-Install a C++23 compiler, Meson, Ninja, `just`, `pkg-config`, `wayland-scanner`, and the development packages listed in [`PACKAGING.md`](https://github.com/noctalia-dev/andromeda/blob/main/PACKAGING.md#dependencies). Then clone, build, and install Andromeda:
+Install a C++23 compiler, Meson, Ninja, `just`, `pkg-config`, `wayland-scanner`, and the development packages listed in [`PACKAGING.md`](../../PACKAGING.md#dependencies). Then clone the repository, and build and install the compositor:
 
 ```sh
-git clone https://github.com/noctalia-dev/andromeda.git
-cd andromeda
+git clone https://github.com/Andromeda-Desktop/desktop.git
+cd desktop/compositor
 just configure release /usr/local
 just release
 sudo meson install -C build-release --no-rebuild
@@ -249,22 +58,7 @@ systemctl --user daemon-reload
 
 A user-local install places the session entry under `$HOME/.local/share/wayland-sessions`. Display-manager search paths vary, so the session may need additional display-manager configuration to appear in its menu. You can start it from a TTY with `start-andromeda` after the setup above.
 
-### Building with Nix
-
-Build the package directly:
-
-```sh
-nix build
-```
-
-The resulting binary is available at `result/bin/andromeda`. For development, enter the project shell and use the Just recipes:
-
-```sh
-nix develop
-just debug
-```
-
-For unit tests, the headless compositor harness, and contributor checks, see [Development Commands](https://github.com/noctalia-dev/andromeda/blob/main/CONTRIBUTING.md#development-commands).
+For unit tests, the headless compositor harness, and contributor checks, see [Development Commands](../../CONTRIBUTING.md#development-commands).
 
 ## Starting Andromeda
 
@@ -284,7 +78,7 @@ Run `andromeda` directly only for a nested development session or an explicitly 
 
 ## Screen sharing
 
-Screen sharing in Discord, browsers, and other portal-aware applications needs [`xdg-desktop-portal-andromeda`](https://github.com/noctalia-dev/xdg-desktop-portal-andromeda).
+Screen sharing in Discord, browsers, and other portal-aware applications needs [`xdg-desktop-portal-andromeda`](../../../portal/README.md). The desktop packages install it.
 
 On rotated or flipped outputs, the shared cursor may appear offset because of a wlroots 0.20.2 cursor metadata issue.
 
@@ -315,11 +109,11 @@ When standard output or standard error is connected to a TTY, raw writes from An
 
 ## Login screen (greeter mode)
 
-`andromeda --greeter -s <greeter command>` runs a login screen session, for example from greetd:
+`andromeda --greeter -s <greeter command>` runs a login screen session. The desktop packages set this up with greetd and the shell's own login screen, through this wrapper:
 
 ```toml
 [default_session]
-command = "andromeda --greeter -c /etc/andromeda/greeter.toml -s noctalia-greeter"
+command = "/usr/lib/andromeda/andromeda-greeter-session"
 ```
 
 In greeter mode Andromeda:

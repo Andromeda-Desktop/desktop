@@ -72,6 +72,7 @@ namespace settings {
         {"accessibility", kSys, "accessible", kAccessibility, true, {},
          "sticky slow bounce mouse keys dwell hover click zoom magnifier assistive"},
         {"date-time", kSys, "clock", kDateTime},
+        {"language", kSys, "language", kLanguage},
         {"software-update", kSys, "download", {}},
         {"about", kSys, "info-circle", kAbout},
         {"services", kMore, "adjustments-horizontal", kServices},
@@ -79,7 +80,6 @@ namespace settings {
         {"automation", kMore, "link", kAutomation},
         {"problems", kMore, "alert-triangle", {}},
         {"users", kSys, "user", {}, false},
-        {"language", kSys, "language", kLanguage, false, "date-time"},
         {"accessibility-keyboard", kSys, "keyboard", kKeyboardHelp, false, "accessibility"},
         {"hover-click", kSys, "focus-2", kHoverClick, false, "accessibility"},
         {"accessibility-zoom", kSys, "zoom-in", kZoom, false, "accessibility"},
@@ -181,6 +181,7 @@ namespace settings {
         // Lock Screen
         {"lockscreen.enabled", "~lock"},
         {"lockscreen.lock_before_suspend", "~lock"},
+        {"lockscreen.lock_after_screen_off", "~lock"},
         {"lockscreen.grace_period_seconds", "~lock", true},
         {"lockscreen.dnd", "~lock"},
         {"lockscreen.face", "unlock"},
@@ -196,6 +197,7 @@ namespace settings {
         {"lockscreen.transition", "lock-look"},
         {"lockscreen.owner_message", "lock-look", true},
         {"lockscreen.notification_content", "lock-look"},
+        {"lockscreen.logo", "lock-look", true},
         {"lockscreen_widgets.enabled", "lock-look"},
         {"lockscreen.greeting", "lock-greeting", true},
         {"lockscreen.greeting_text", "lock-greeting", true},
@@ -241,11 +243,15 @@ namespace settings {
         // Notifications
         {"notification.enable_daemon", "~notifications"},
         {"notification.show_app_name", "~notifications"},
+        {"notification.focus.dnd", "focus", true},
+        {"notification.focus.work", "focus", true},
+        {"notification.focus.personal", "focus", true},
+        {"notification.focus.sleep", "focus", true},
+        {"notification.focus.gaming", "focus", true},
         {"notification.keep_dismissed_in_history", "history"},
         {"notification.history_retention_hours", "history"},
         {"notification.filter", "apps"},
         {"osd.enabled", "osd"},
-        {"osd.position", "osd"},
         // Displays
         {"nightlight.enabled", "night-light"},
         {"nightlight.temperature_night", "night-light"},
@@ -361,6 +367,8 @@ namespace settings {
         {"calendar.dedupe_events", "calendar-reminders", true},
         {"calendar.reminders.default_lead_minutes", "calendar-reminders"},
         {"datetime.local_rtc", "clock", true},
+        // Language
+        {"shell.lang", "~language", true},
         // Problems
         {"andromeda.general.developer_diagnostics", "diagnostics", true},
         // Accessibility's sub-pages

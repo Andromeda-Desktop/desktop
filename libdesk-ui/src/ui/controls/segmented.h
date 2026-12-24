@@ -2,6 +2,7 @@
 
 #include "ui/controls/flex.h"
 #include "ui/controls/focus_ring.h"
+#include "ui/controls/lens_motion.h"
 #include "ui/controls/roving_list_nav.h"
 #include "ui/palette.h"
 #include "ui/signal.h"
@@ -29,6 +30,7 @@ public:
 
   void setSelectedIndex(std::size_t index);
   [[nodiscard]] std::size_t selectedIndex() const noexcept { return m_selected; }
+  [[nodiscard]] const Button* segment(std::size_t index) const { return m_buttons.at(index); }
 
   void setFontSize(float size);
   void setScale(float scale);
@@ -50,12 +52,28 @@ public:
   void setSurfaceStroke(ColorRole role);
   // The selected segment's fill and label (default lens and label_1, with the lens edge).
   void setThumbRoles(ColorRole fill, ColorRole label);
+  // For a control on a glass surface: the selected segment is a clear pane with lit edges and no shadow.
+  void setGlassThumb(bool glass);
   [[nodiscard]] bool enabled() const noexcept { return m_enabled; }
 
-  // When true, each segment gets flexGrow 1 so the group fills the available width (e.g. full bar).
+  // When true, the segments fill the available width in equal parts. Where a label does not fit its part, each segment
+  // gets its own width and an equal part of what is left.
   void setEqualSegmentWidths(bool equalWidths);
+  // Every segment `width` wide before scale, its symbol centred in it; for a row of symbols.
+  void setSegmentWidth(float width);
+  // Draws `mark` over a segment, at its position from the segment's corner; presses go through it.
+  void addMark(std::size_t index, std::unique_ptr<Node> mark);
 
   [[nodiscard]] InputArea* focusArea() const noexcept { return m_focusArea; }
+
+  // The lens as shown, for a control that takes this one's place (ControlMotion): it travels on from there once it is
+  // laid out.
+  struct Motion {
+    std::size_t selected = 0;
+    LensMotion lens;
+  };
+  [[nodiscard]] Motion motion() const;
+  void continueFrom(const Motion& motion);
 
   void setAnimationManager(AnimationManager* animations) override;
   void doLayout(Renderer& renderer) override;
@@ -76,6 +94,7 @@ private:
   // The widest a segment gets: its label at the selected weight. Keeps the widths when the selection moves.
   [[nodiscard]] float heldWidth(Renderer& renderer, Button& button) const;
   void holdWidths(Renderer& renderer);
+  void shareWidth(Renderer& renderer, float width);
   void settleLayout();
   void placeLens(bool animate);
   void restyleLens();
@@ -91,6 +110,7 @@ private:
   std::function<void(std::size_t)> m_onChange;
   float m_fontSize = 0.0F;
   float m_scale = 1.0F;
+  float m_segmentWidth = 0.0F; // 0 = as wide as the content
   bool m_equalSegmentWidths = false;
   bool m_compact = false;
   float m_outerPadding = 2.0F;
@@ -101,6 +121,7 @@ private:
   ColorRole m_thumbLabel = ColorRole::Label1;
   bool m_enabled = true;
   std::unique_ptr<LensTrack> m_lens;
+  std::optional<Motion> m_continued; // from continueFrom(), until the first layout
   FocusRing m_focusRing;
   std::uint32_t m_weightAnimId = 0;
   Signal<>::ScopedConnection m_paletteConn;

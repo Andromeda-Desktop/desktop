@@ -189,7 +189,8 @@ namespace editor {
     if (m_window) return *m_window;
     auto& w = addWindow({.appId=id, .title=info().name, .width=1280, .height=800, .minWidth=760, .minHeight=480,
                          .sidebarWidth=Tokens::componentSidebarWidth, .material=AppWindow::Material::GlassSidebar,
-                         .contentCard=true, .moreMenu=true, .sidebarToggle=true});
+                         .contentCard=true, .moreMenu=true,
+                         .moreTop={"file.new", "file.open", "file.save", "go.commands", "app.preferences"}, .sidebarToggle=true});
     m_window = &w;
     m_syncing = false;
     w.setMainFill(mainFill());

@@ -195,6 +195,19 @@ void ScrollMotion::step(float delta, float notches) {
   m_owner.markPaintDirty();
 }
 
+void ScrollMotion::glideTo(float offset) {
+  const float target = clamp(offset);
+  const float distance = target - m_offset;
+  if (m_overscroll != 0.0F) {
+    jump(target);
+    return;
+  }
+  if (std::abs(distance) > 2.0F * m_viewport) {
+    jump(target - std::copysign(m_viewport, distance));
+  }
+  step(target - (m_state == State::Step ? m_target : m_offset), 0.0F);
+}
+
 void ScrollMotion::turnPage(long pages) {
   if (m_pageStep <= 0.0F) {
     return;

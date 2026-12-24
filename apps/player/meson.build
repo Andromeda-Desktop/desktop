@@ -66,7 +66,7 @@ if is_macos
     link_args: ['-Wl,-rpath,@executable_path/../Frameworks'],
     install: true,
   )
-  install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'player')
+  install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'player', strip_directory: true)
 else
   _scanner = find_program('wayland-scanner')
   _inhibit_xml = dependency('wayland-protocols').get_variable('pkgdatadir') / 'unstable/idle-inhibit/idle-inhibit-unstable-v1.xml'
@@ -95,7 +95,7 @@ else
   )
 
   install_data('data/dev.andromeda.Player.desktop', install_dir: get_option('datadir') / 'applications')
-  install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'player')
+  install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'player', strip_directory: true)
   # DBusActivatable=true in the .desktop file: the bus starts the app by its id, then calls Activate or Open.
   configure_file(
     input: 'data/dev.andromeda.Player.service.in',
@@ -105,6 +105,9 @@ else
   )
   install_data('data/icons/dev.andromeda.Player.svg', install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps')
 
+  test('music_library', executable('music_library_test', 'tests/music_library_test.cpp',
+    include_directories: include_directories('src'), link_with: _player_app,
+    dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings))
   if find_program('ffmpeg', required: false).found()
     _track_test = executable('track_selection_test', 'tests/track_selection_test.cpp',
       include_directories: include_directories('src'), link_with: _player_app,

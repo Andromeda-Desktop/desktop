@@ -39,18 +39,6 @@ namespace settings {
     constexpr float kSourceBadgeMaxWidth = 120.0F;
     constexpr float kTagBadgeMaxWidth = 120.0F;
 
-    // Display label for a source filter value: official/community are localized badge names,
-    // custom source names show verbatim.
-    std::string sourceDisplayName(const std::string& source) {
-      if (source == "official") {
-        return i18n::tr("settings.badges.official");
-      }
-      if (source == "community") {
-        return i18n::tr("settings.badges.community");
-      }
-      return source;
-    }
-
     // Ordering for the source filter chips: official first, community second, custom sorted after.
     int sourceRank(const std::string& source) {
       if (source == "official") {
@@ -298,7 +286,7 @@ namespace settings {
     if (storeEntry.sourceConfig.kind != PluginSourceKind::Git) {
       return std::nullopt;
     }
-    if (storeEntry.source == "official" || storeEntry.source == "community") {
+    if (storeEntry.sourceConfig.location.starts_with("https://github.com/noctalia-dev/")) {
       return storeEntry.sourceConfig.location
           + "/tree/main/"
           + scripting::pluginSubdirFromId(storeEntry.entry.id).value();
@@ -456,7 +444,7 @@ namespace settings {
       std::vector<ui::SegmentedOption> allSources;
       allSources.push_back({i18n::tr("settings.plugins.store.source-all"), "", ""});
       for (const auto& source : m_sources) {
-        allSources.push_back({sourceDisplayName(source), "", ""});
+        allSources.push_back({pluginSourceDisplayName(source), "", ""});
       }
       const auto selectedSource = std::ranges::find(m_sources, m_selectedSource);
       const std::size_t selectedSourceIndex =
@@ -772,17 +760,9 @@ namespace settings {
     if (!entry.license.empty()) {
       addMetaText(entry.license);
     }
-    if (storeEntry.source == "official") {
-      addMetaItem(pill(
-          i18n::tr("settings.badges.official"), ColorRole::AccentText, ColorRole::Accent, 0.0F, kSourceBadgeMaxWidth
-      ));
-    } else if (storeEntry.source == "community") {
-      addMetaItem(pill(
-          i18n::tr("settings.badges.community"), ColorRole::AccentText, ColorRole::Accent, 0.0F, kSourceBadgeMaxWidth
-      ));
-    } else {
-      addMetaItem(pill(storeEntry.source, ColorRole::AccentText, ColorRole::Accent, 0.0F, kSourceBadgeMaxWidth));
-    }
+    addMetaItem(pill(
+        pluginSourceDisplayName(storeEntry.source), ColorRole::AccentText, ColorRole::Accent, 0.0F, kSourceBadgeMaxWidth
+    ));
     if (entry.deprecated) {
       addMetaItem(pill(i18n::tr("settings.badges.deprecated"), ColorRole::DangerText, ColorRole::DangerText, 0.0F));
     }

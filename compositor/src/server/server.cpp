@@ -1647,7 +1647,6 @@ namespace andromeda {
     wl_list_remove(&m_padKeyboardFocusChange.link);
     wl_list_remove(&m_layerKeyboardFocusChange.link);
     wl_list_remove(&m_dataControlFocusChange.link);
-    stopTextRendering();
     // The remaining teardown is the member order in the block at the end of server.h.
   }
 
@@ -1861,6 +1860,8 @@ namespace andromeda {
     if (m_waylandLockFd >= 0) {
       close(m_waylandLockFd);
     }
+    // A window still open redraws its title while it goes, so the text thread outlives every window.
+    stopTextRendering();
   }
 
   std::string Server::waylandSocketPath(std::string_view suffix) const {

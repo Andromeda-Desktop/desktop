@@ -44,8 +44,8 @@ RULES = {
                       "app_loop ends the process on its GL-init timeout", CPP_DIRS, CPP,
                       r"^\s*\}\)\.detach\(\);|std::thread\(.*\)\.detach\(\)", ("libdesk-app/src/app/app_loop.cpp",)),
     "wake-fd": ("a thread wakes a loop through sys::WakeFd (libdesk-ui core/sys/sys.h) or DeferredCall; in the compositor "
-                "through MainLoopWorker (core/main_loop_worker.h) (AR3)", CPP_DIRS, CPP, r"\beventfd\s*\(",
-                ("libdesk-ui/src/core/sys/sys_linux.cpp", "compositor/src/core/main_loop_worker.cpp")),
+                "through MainLoopWorker (core/main_loop_worker.h); a binary without either through protocol/event_fd.h "
+                "(AR3)", CPP_DIRS, CPP, r"\beventfd\s*\(", ()),
     "event-loop": ("a process without its own loop runs on libdesk-ui PollLoop: GLib work through GlibSource, an fd "
                    "through FdWatch, a timer through Timer; no GMainLoop, epoll or timerfd loop of its own (AR3)",
                    CPP_DIRS, CPP,
@@ -90,7 +90,7 @@ RULES = {
                   "(forkChild, spawnProgram), portable libdesk-ui code core/sys, portal AsyncProcess, indexer Extractor "
                   "(C12)", CPP_DIRS, CPP, r"\b(v?fork|posix_spawnp?)\s*\(",
                   ("libdesk-system/src/core/process/", "compositor/src/core/process.cpp", "libdesk-ui/src/core/sys/",
-                   "portal/src/dbus/request.cpp", "indexer/src/content_worker.cpp")),
+                   "portal/src/dbus/request.cpp", "indexer/src/extractor.cpp")),
     "exit-poll": ("child exit by pidfd in libdesk-system process; the compositor reaps in core/process (C12)", CPP_DIRS,
                   CPP, r"\bWNOHANG\b", ("libdesk-system/src/core/process/", "compositor/src/core/process.cpp")),
     "toml-include": ("toml++ through protocol/toml.h (its warning pragmas)", ("compositor/src/", "shell/src/", "libdesk-",

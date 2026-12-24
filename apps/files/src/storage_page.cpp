@@ -274,7 +274,7 @@ std::unique_ptr<Node> StoragePage::build(float scale) {
   if (m_refreshPending) {
     refreshAfterFileChange(); // the page shows again after a file change it did not rescan for
   }
-  auto scroll = ui::scrollView({.state = &m_scroll, .contentScale = s, .scrollbarAutoHide = true, .flexGrow = 1.0F});
+  auto scroll = ui::scrollView({.state = &m_scroll, .contentScale = s, .flexGrow = 1.0F});
   auto page = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP24 * s, .padding = Tokens::spaceP24 * s});
 
   auto header = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s});

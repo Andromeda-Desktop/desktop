@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -101,6 +102,8 @@ public:
     std::string output;
     double speed = 1.0;
     bool repeat = false;
+    bool soundless = false;       // no sound output opened: a song waits, a video runs without sound
+    std::uint64_t soundFails = 0; // counts the tries to open one that failed
   };
 
   MpvPlayer();
@@ -125,7 +128,7 @@ public:
   [[nodiscard]] bool finishHandoffFrom(MpvPlayer& previous);
   [[nodiscard]] bool parkedForHandoff() const;
   bool load(const std::string& path, double startSeconds, LoadMode mode = LoadMode::ReplaceAndPlay);
-  bool append(const std::string& path);
+  bool append(std::span<const std::string> paths);
   // A queue (album, playlist) as mpv's playlist: gapless joins, ReplayGain per album or per track.
   void loadList(const std::vector<std::string>& paths, bool albumGain, std::size_t start = 0);
   void next();
@@ -188,6 +191,8 @@ private:
   double m_captionBase = -1.0;
   double m_captionMargin = 0.0; // sub-margin-y: mpv's gap under a text subtitle, in 1/720 of the window height
   double m_captionRequested = -1.0;
+  void checkSound();
+  bool m_soundRetry = false; // Play waits for the output it asked for
   LatestRequest m_seekRequest;
   SeekPhase m_seekPhase = SeekPhase::Idle;
   State m_state;

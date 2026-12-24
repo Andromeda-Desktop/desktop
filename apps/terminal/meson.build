@@ -223,7 +223,7 @@ install_symlink('andromeda-ptyd.socket', pointing_to: '../andromeda-ptyd.socket'
   install_dir: _user_unit_dir / 'sockets.target.wants')
 
 install_subdir(_desk_term_sp.get_variable('shell_integration_dir'), install_dir: get_option('datadir') / 'andromeda' / 'terminal')
-install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'terminal')
+install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'terminal', strip_directory: true)
 install_data('data/settings-defaults.toml', rename: 'terminal.toml',
   install_dir: get_option('datadir') / 'andromeda' / 'settings-defaults')
 install_data('data/dev.andromeda.Terminal.desktop', install_dir: get_option('datadir') / 'applications')

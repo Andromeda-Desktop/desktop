@@ -53,6 +53,7 @@ _files_app = shared_library('andromeda-files',
     'src/tag_manager_sheet.cpp',
     'src/terminal_pane.cpp',
     'src/select_pattern_sheet.cpp',
+    'src/settings_window.cpp',
     'src/folder_compare.cpp',
     'src/smart_folders.cpp',
     'src/smart_folder_sheet.cpp',
@@ -62,10 +63,11 @@ _files_app = shared_library('andromeda-files',
     'src/admin_process.cpp',
     'src/admin_view.cpp',
     'src/starred.cpp',
+    'src/folder_sizes.cpp',
+    'src/git_status.cpp',
     'src/file_manager1.cpp',
     'src/phone_page.cpp',
     'src/storage_page.cpp',
-    'src/window_toast.cpp',
     'src/vaults.cpp',
     'src/vault_sheet.cpp',
     'src/drives.cpp',
@@ -151,6 +153,12 @@ test('trash', executable('trash_test', 'tests/trash_test.cpp', link_with: _files
   include_directories: include_directories('src'), cpp_args: _warnings))
 test('vaults', executable('vaults_test', 'tests/vaults_test.cpp', 'src/vaults.cpp', link_with: _files_lib,
   dependencies: [_desk_app_dep, _gio_unix_dep], include_directories: include_directories('src'), cpp_args: _warnings))
+test('settings', executable('settings_test', 'tests/settings_test.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+test('git_status', executable('git_status_test', 'tests/git_status_test.cpp', 'src/git_status.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings), timeout: 60)
+test('folder_sizes', executable('folder_sizes_test', 'tests/folder_sizes_test.cpp', 'src/folder_sizes.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('service_menus', executable('service_menus_test', 'tests/service_menus_test.cpp', 'src/service_menus.cpp',
   link_with: _files_lib, dependencies: [_desk_app_dep, _gio_unix_dep], include_directories: include_directories('src'),
   cpp_args: _warnings))
@@ -185,6 +193,6 @@ configure_file(
   install_dir: get_option('prefix') / 'lib' / 'systemd' / 'user',
 )
 install_data('data/icons/dev.andromeda.Files.svg', 'data/icons/dev.andromeda.Photos.svg', install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps')
-install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'files')
+install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'files', strip_directory: true)
 install_data('data/settings-defaults.toml', rename: 'files.toml',
   install_dir: get_option('datadir') / 'andromeda' / 'settings-defaults')

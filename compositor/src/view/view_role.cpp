@@ -119,18 +119,8 @@ namespace andromeda {
 
   bool View::culledOnScene() const {
     // An output that powers on joins the scene only with its commit; until then its windows are not placed, not culled.
-    if (!everyOutputUnder([](const Output& output) { return output.wlr()->enabled; })) {
-      return false;
-    }
-    bool drawn = false;
-    wlr_scene_node_for_each_buffer(
-        &m_contentTree->node,
-        [](wlr_scene_buffer* buffer, int /*sx*/, int /*sy*/, void* data) {
-          *static_cast<bool*>(data) |= buffer->primary_output != nullptr;
-        },
-        &drawn
-    );
-    return !drawn;
+    return everyOutputUnder([](const Output& output) { return output.wlr()->enabled; })
+        && !drawsOnOutput(&m_contentTree->node);
   }
 
   bool View::outputsOff() const {
