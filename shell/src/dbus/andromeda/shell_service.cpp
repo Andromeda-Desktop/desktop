@@ -1,10 +1,12 @@
 #include "dbus/andromeda/shell_service.h"
 
+#include "alarm/alarm_service.h"
 #include "calculator/calculator_service.h"
 #include "countdown/countdown_service.h"
 #include "dbus/session_bus.h"
 #include "core/deferred_call.h"
 #include "notification/notification_manager.h"
+#include "shell/lockscreen/lock_alarm_wire.h"
 #include "shell/lockscreen/lock_notice_wire.h"
 #include "shell/lockscreen/lock_timer_wire.h"
 
@@ -19,9 +21,17 @@ namespace {
 
 } // namespace
 
+std::vector<LockAlarm> lockAlarms(const AlarmService& alarms) {
+  std::vector<LockAlarm> out;
+  for (const alarms::Alarm& alarm : alarms.ringing()) {
+    out.push_back({.id = alarm.id, .name = alarm.name, .time = alarm.rings, .snooze = alarm.snooze});
+  }
+  return out;
+}
+
 AndromedaShellService::AndromedaShellService(
     SessionBus& bus, NotificationManager& notifications, CalculatorService& calculator,
-    CountdownService& timers, std::function<bool(bool on)> setScreenPower,
+    CountdownService& timers, AlarmService& alarms, std::function<bool(bool on)> setScreenPower,
     std::function<bool()> screenIsOff, std::function<bool()> lockFromPhone
 )
     : m_notifications(notifications), m_calculator(calculator), m_setScreenPower(std::move(setScreenPower)),
@@ -63,6 +73,13 @@ AndromedaShellService::AndromedaShellService(
           sdbus::registerMethod(lock_timer_wire::kAddMinute).implementedAs([&timers](std::uint32_t id) {
             (void)timers.add(id, std::chrono::minutes(1));
           }),
+          sdbus::registerProperty(lock_alarm_wire::kProperty).withGetter([&alarms] {
+            return lock_alarm_wire::encode(lockAlarms(alarms));
+          }),
+          sdbus::registerMethod(lock_alarm_wire::kStop).implementedAs([&alarms](std::uint32_t id) { (void)alarms.stop(id); }),
+          sdbus::registerMethod(lock_alarm_wire::kSnooze).implementedAs([&alarms](std::uint32_t id) {
+            (void)alarms.snooze(id);
+          }),
           sdbus::registerMethod(desk_calc::wire::kEvaluate).implementedAs(
               [this](sdbus::Result<desk_calc::wire::Output>&& reply, const desk_calc::wire::Input& input) {
                 evaluateCalculation(std::move(reply), input);
@@ -90,13 +107,17 @@ AndromedaShellService::AndromedaShellService(
     scheduleLockNotices();
   });
   m_unreadToken = m_notifications.addUnreadCountCallback([this] { scheduleLockNotices(); });
-  timers.addChangeCallback([this, alive = std::weak_ptr<bool>(m_alive)] {
-    if (!alive.expired()) {
-      m_object->emitPropertiesChangedSignal(
-          kInterface, std::vector<sdbus::PropertyName>{sdbus::PropertyName{lock_timer_wire::kProperty}}
-      );
-    }
-  });
+  const auto changed = [this](const char* property) {
+    return [this, property, alive = std::weak_ptr<bool>(m_alive)] {
+      if (!alive.expired()) {
+        m_object->emitPropertiesChangedSignal(
+            kInterface, std::vector<sdbus::PropertyName>{sdbus::PropertyName{property}}
+        );
+      }
+    };
+  };
+  timers.addChangeCallback(changed(lock_timer_wire::kProperty));
+  alarms.addChangeCallback(changed(lock_alarm_wire::kProperty));
 }
 
 AndromedaShellService::~AndromedaShellService() {

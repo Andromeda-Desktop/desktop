@@ -165,6 +165,14 @@ namespace noctalia::cli {
   inline constexpr std::array kMsgTimerPositionals{
       Positional{"id", "as timer-status prints it", {}, true, false, false},
   };
+  inline constexpr std::array kMsgAlarmSetPositionals{
+      Positional{"time", "such as 6:30, 18:15 or 7am", {}, true, false, false},
+      Positional{"days", "such as mon-fri, sat,sun or daily; without days it rings once", {}, false, false, false},
+      Positional{"name", {}, {}, false, false, true},
+  };
+  inline constexpr std::array kMsgAlarmPositionals{
+      Positional{"id", "as alarm-status prints it", {}, true, false, false},
+  };
   inline constexpr std::array kMsgNotificationShowPositionals{
       Positional{"summary", {}, {}, true, false, false},
       Positional{"body", {}, {}, true, false, true},
@@ -774,6 +782,19 @@ namespace noctalia::cli {
     inline constexpr Command timerStatus{
         "timer-status", "Print the timers as JSON: id, name, state, total and left in seconds", {}, {}, {}, {}, {}, false
     };
+    inline constexpr Command alarmSet{
+        "alarm-set", "Set an alarm and print its id", {}, {}, {}, kMsgAlarmSetPositionals, {}, false
+    };
+    inline constexpr Command alarmOn{"alarm-on", "Turn an alarm on", {}, {}, {}, kMsgAlarmPositionals, {}, false};
+    inline constexpr Command alarmOff{"alarm-off", "Turn an alarm off", {}, {}, {}, kMsgAlarmPositionals, {}, false};
+    inline constexpr Command alarmRemove{"alarm-remove", "Delete an alarm", {}, {}, {}, kMsgAlarmPositionals, {}, false};
+    inline constexpr Command alarmStop{
+        "alarm-stop", "Answer an alarm that rings, or end its snooze", {}, {}, {}, kMsgAlarmPositionals, {}, false
+    };
+    inline constexpr Command alarmSnooze{"alarm-snooze", "Snooze an alarm that rings", {}, {}, {}, kMsgAlarmPositionals, {}, false};
+    inline constexpr Command alarmStatus{
+        "alarm-status", "Print the alarms as JSON: their settings, state and next time", {}, {}, {}, {}, {}, false
+    };
     inline constexpr Command notificationDndStatus{
         "notification-dnd-status", "Print notification Do Not Disturb state", {}, {}, {}, {}, {}, false
     };
@@ -1360,6 +1381,13 @@ namespace noctalia::cli {
       msg::timerAdd,
       msg::timerStop,
       msg::timerStatus,
+      msg::alarmSet,
+      msg::alarmOn,
+      msg::alarmOff,
+      msg::alarmRemove,
+      msg::alarmStop,
+      msg::alarmSnooze,
+      msg::alarmStatus,
       msg::notificationInvokeLatest,
       msg::notificationActionLatest,
       msg::notificationReplyLatest,
