@@ -143,8 +143,9 @@ namespace {
     h.session().heard("Dear Jonas thank", false);
     h.session().heard("Dear Jonas thank you", true);
     h.session().heard(" fine", false);
+    // The half-said word stays behind, the space before the next one comes along.
     TEST_CHECK((h.field == std::vector<std::string>{
-                    "start", "preedit Dear Jo", "preedit thank", "commit thank you", "preedit  fine"
+                    "start", "preedit Dear Jo", "preedit  thank", "commit  thank you", "preedit  fine"
                 }));
 
     Harness rewritten;
@@ -152,7 +153,14 @@ namespace {
     rewritten.session().heard("their going", false);
     rewritten.typing.onField(Field::Ready);
     rewritten.session().heard("they're going home", true);
-    TEST_CHECK(rewritten.field.back() == "commit home");
+    TEST_CHECK(rewritten.field.back() == "commit  home");
+
+    Harness onlySpaces;
+    onlySpaces.start(Field::Ready);
+    onlySpaces.session().heard("well then", false);
+    onlySpaces.typing.onField(Field::Ready);
+    onlySpaces.session().heard("well then  ", true);
+    TEST_CHECK((onlySpaces.field == std::vector<std::string>{"start", "preedit well then"}));
 
     Harness through; // over a moment without a field
     through.start(Field::Ready);
@@ -160,7 +168,7 @@ namespace {
     through.typing.onField(Field::NoField);
     through.typing.onField(Field::Ready);
     through.session().heard("one two three", false);
-    TEST_CHECK(through.field.back() == "preedit three");
+    TEST_CHECK(through.field.back() == "preedit  three");
 
     Harness stopped;
     stopped.start(Field::Ready);

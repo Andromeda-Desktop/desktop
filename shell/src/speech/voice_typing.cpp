@@ -30,7 +30,11 @@ namespace {
     while (at < text.size() && text[at] == ' ') {
       ++at;
     }
-    return text.substr(at);
+    if (at == text.size()) {
+      return {};
+    }
+    // The space before a word goes with it: the compositor drops it where nothing comes before.
+    return text.substr(text[at - 1] == ' ' ? at - 1 : at);
   }
 
   // The end of the words that may still change, when one request cannot carry them all.
