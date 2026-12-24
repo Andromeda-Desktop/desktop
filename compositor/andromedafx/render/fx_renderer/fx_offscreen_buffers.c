@@ -4,6 +4,7 @@
 #include "render/fx_renderer/fx_renderer.h"
 #include "andromedafx/render/fx_renderer/fx_renderer.h"
 
+#include <drm_fourcc.h>
 #include <stdlib.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/util/addon.h>
@@ -149,6 +150,71 @@ void fx_renderer_clear_output_effect_buffers(struct wlr_output* output) {
 
   struct fx_offscreen_buffers* fbos = wl_container_of(addon, fbos, addon);
   clear_effect_buffers(fbos);
+}
+
+static bool fits(const struct fx_framebuffer* buffer, int width, int height, uint32_t format) {
+  return buffer != NULL
+      && buffer->buffer->width == width
+      && buffer->buffer->height == height
+      && buffer->drm_format == format;
+}
+
+// The buffer a glass fade would allocate next, or NULL when it has them all: an opening passes through every strength
+// slot, and starts as sharp glass, which samples the lens copy.
+static struct fx_framebuffer** missing_fade_buffer(
+    struct fx_offscreen_buffers* fbos, const struct wlr_output* output, uint32_t* format
+) {
+  const int width = output->width;
+  const int height = output->height;
+  const struct fx_framebuffer* shared = fbos->optimized_blur_buffer;
+  if (!fbos->optimized_blur_valid || shared == NULL || !fits(shared, width, height, shared->drm_format)) {
+    return NULL;
+  }
+  *format = shared->drm_format;
+  for (size_t i = 0; i < sizeof(fbos->strength_blurs) / sizeof(fbos->strength_blurs[0]); i++) {
+    if (!fits(fbos->strength_blurs[i].buffer, width, height, *format)) {
+      return &fbos->strength_blurs[i].buffer;
+    }
+  }
+  *format = shared->drm_format == DRM_FORMAT_XBGR8888 ? DRM_FORMAT_ABGR8888 : shared->drm_format;
+  return fits(fbos->output.lens_source, width, height, *format) ? NULL : &fbos->output.lens_source;
+}
+
+bool fx_renderer_fade_buffers_missing(struct wlr_output* output) {
+  struct wlr_addon* addon = wlr_addon_find(&output->addons, output, &fbos_addon_impl);
+  if (addon == NULL) {
+    return false;
+  }
+  struct fx_offscreen_buffers* fbos = wl_container_of(addon, fbos, addon);
+  uint32_t format;
+  return missing_fade_buffer(fbos, output, &format) != NULL;
+}
+
+bool fx_renderer_prepare_fade_buffer(struct wlr_output* output) {
+  struct wlr_addon* addon = wlr_addon_find(&output->addons, output, &fbos_addon_impl);
+  if (addon == NULL) {
+    return false;
+  }
+  struct fx_offscreen_buffers* fbos = wl_container_of(addon, fbos, addon);
+  uint32_t format;
+  struct fx_framebuffer** slot = missing_fade_buffer(fbos, output, &format);
+  struct wlr_egl_context previous;
+  if (slot == NULL
+      || !fx_renderer_context_home(&fbos->renderer->wlr_renderer)
+      || !wlr_egl_make_current(fbos->renderer->egl, &previous)) {
+    return false;
+  }
+  bool failed = false;
+  fx_framebuffer_get_or_create_custom(
+      fbos->renderer, fbos->allocator, output->width, output->height, format, slot, &failed
+  );
+  wlr_egl_restore_context(&previous);
+  for (size_t i = 0; i < sizeof(fbos->strength_blurs) / sizeof(fbos->strength_blurs[0]); i++) {
+    if (slot == &fbos->strength_blurs[i].buffer) {
+      pixman_region32_clear(&fbos->strength_blurs[i].valid);
+    }
+  }
+  return !failed;
 }
 
 void fx_renderer_clear_animation_buffers(struct wlr_output* output) {

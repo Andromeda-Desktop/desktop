@@ -2092,6 +2092,10 @@ namespace andromeda {
       wl_event_source_remove(m_directScanoutTimer);
       m_directScanoutTimer = nullptr;
     }
+    if (m_fadeBufferTimer != nullptr) {
+      wl_event_source_remove(m_fadeBufferTimer);
+      m_fadeBufferTimer = nullptr;
+    }
     if (m_animationRenderLocked) {
       wlr_output_lock_attach_render(m_output, false);
       m_animationRenderLocked = false;
@@ -3880,6 +3884,45 @@ namespace andromeda {
     if ((state.committed & WLR_OUTPUT_STATE_ENABLED) != 0 && !state.enabled) {
       self->forgetFrame();
     }
+    self->m_lastCommit = std::chrono::steady_clock::now();
+    self->armFadeBuffers();
+  }
+
+  void Output::armFadeBuffers() {
+    if (!m_output->enabled || !fx_renderer_fade_buffers_missing(m_output)) {
+      return;
+    }
+    if (m_fadeBufferTimer == nullptr) {
+      m_fadeBufferTimer =
+          wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onFadeBufferTimer, this);
+    }
+    if (m_fadeBufferTimer != nullptr) {
+      wl_event_source_timer_update(m_fadeBufferTimer, static_cast<int>(kFadeBufferQuiet.count()));
+    }
+  }
+
+  int Output::onFadeBufferTimer(void* data) {
+    auto* self = static_cast<Output*>(data);
+    if (!self->m_output->enabled) {
+      return 0;
+    }
+    // The allocation blocks every output, so all of them have to be still.
+    const auto quietSince = std::chrono::steady_clock::now() - kFadeBufferQuiet;
+    const bool busy = fx_renderer_work_pending(self->m_server->renderer())
+        || !fx_renderer_context_home(self->m_server->renderer())
+        || std::ranges::any_of(self->m_server->outputs(), [&](const auto& output) {
+             return output->m_lastCommit > quietSince;
+           });
+    // After a failure the next commit tries again.
+    if (!busy && !fx_renderer_prepare_fade_buffer(self->m_output)) {
+      return 0;
+    }
+    if (!busy) {
+      // Counts as a commit: another output whose timer is due now waits its turn.
+      self->m_lastCommit = std::chrono::steady_clock::now();
+    }
+    self->armFadeBuffers();
+    return 0;
   }
 
   void Output::forgetFrame() {
