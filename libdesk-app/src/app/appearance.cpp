@@ -25,6 +25,8 @@ namespace {
   constexpr auto kTheme = "theme";
   constexpr auto kWmPreferences = "org.gnome.desktop.wm.preferences";
   constexpr auto kButtonLayout = "button-layout";
+  constexpr auto kInterfaceSettings = "org.gnome.desktop.interface";
+  constexpr auto kClockFormat = "clock-format";
   constexpr auto kPowerMonitor = "org.freedesktop.portal.PowerProfileMonitor";
   constexpr auto kPowerSaverProperty = "power-saver-enabled";
   constexpr std::uint32_t kPreferLight = 2; // color-scheme: 0 no preference, 1 dark, 2 light
@@ -65,7 +67,8 @@ Appearance::Appearance(SessionBus& bus, std::function<void()> changed) : m_bus(b
     return;
   }
   read(false);
-  readButtonLayout(false);
+  readOwn(false, kWmPreferences, kButtonLayout);
+  readOwn(false, kInterfaceSettings, kClockFormat);
   m_power->callMethodAsync("Get")
       .onInterface("org.freedesktop.DBus.Properties")
       .withArguments(std::string(kPowerMonitor), std::string(kPowerSaverProperty))
@@ -130,29 +133,30 @@ void Appearance::readKeys(bool backend) {
   }
 }
 
-void Appearance::readButtonLayout(bool backend) {
+void Appearance::readOwn(bool backend, const char* ns, const char* key) {
   sdbus::IProxy* proxy = backend ? m_backend.get() : m_portal.get();
   proxy->callMethodAsync("Read")
       .onInterface(backend ? kBackendSettings : kPortalSettings)
-      .withArguments(std::string(kWmPreferences), std::string(kButtonLayout))
-      .uponReplyInvoke([this, alive = std::weak_ptr<bool>(m_alive), backend](
+      .withArguments(std::string(ns), std::string(key))
+      .uponReplyInvoke([this, alive = std::weak_ptr<bool>(m_alive), backend, ns, key](
                            std::optional<sdbus::Error> error, sdbus::Variant raw) {
         if (alive.expired()) {
           return;
         }
         if (!error.has_value()) {
-          if (take(kWmPreferences, kButtonLayout, unwrap(std::move(raw)))) {
+          if (take(ns, key, unwrap(std::move(raw)))) {
             apply();
           }
         } else if (!backend) {
           // Ask our backend once if the frontend is absent or doesn't expose this key.
-          readButtonLayout(true);
+          readOwn(true, ns, key);
         }
       });
 }
 
 void Appearance::onSettingChanged(bool backend, const std::string& ns, const std::string& key, const sdbus::Variant& value) {
-  if (ns == kWmPreferences && key == kButtonLayout) {
+  // These two sit outside the theme table.
+  if ((ns == kWmPreferences && key == kButtonLayout) || (ns == kInterfaceSettings && key == kClockFormat)) {
     if (take(ns, key, value)) {
       apply();
     }
@@ -256,6 +260,17 @@ bool Appearance::take(const std::string& ns, const std::string& key, const sdbus
       return false;
     }
     m_buttonsLeft = Style::buttonLayoutLeft(value.get<std::string>());
+    return true;
+  }
+  if (ns == kInterfaceSettings && key == kClockFormat) {
+    if (!value.containsValueOfType<std::string>()) {
+      return false;
+    }
+    const auto format = value.get<std::string>();
+    if (format != "24h" && format != "12h") {
+      return false;
+    }
+    m_hour24 = format == "24h";
     return true;
   }
   if (ns == kAndromeda && takeGlass(key, value)) {
@@ -369,7 +384,7 @@ void Appearance::apply() {
   kLog.debug("scheme {}{}", light ? "light" : "dark", m_hasAccent ? " accent" : "");
   const Applied now{
       light,     m_hasAccent, m_reducedMotion, animates, m_highContrast, m_pureBlack, m_powerSaver, {m_accent[0], m_accent[1], m_accent[2]},
-      m_uiScale, m_textScale, m_cornerRadiusScale, m_glass, m_compositorBlur, m_language, m_buttonsLeft
+      m_uiScale, m_textScale, m_cornerRadiusScale, m_glass, m_compositorBlur, m_language, m_buttonsLeft, m_hour24
   };
   if (now == m_applied) {
     return;

@@ -181,7 +181,7 @@ protected:
   virtual bool extendPastPage(bool) { return false; }
   virtual std::string selectedText() const { return m_value.substr(selectionStart(),selectionEnd()-selectionStart()); }
   [[nodiscard]] float verticalScroll() const { return m_restoreScroll.value_or(m_scrollOffsetY); }
-  void restoreVerticalScroll(float y) { m_restoreScroll=y; markLayoutDirty(); }
+  void restoreVerticalScroll(float y) { m_restoreScroll=y; m_revealAt.reset(); markLayoutDirty(); }
   // The rows on screen as byte offsets of the value, and the first one's y in the scroll space: the coordinates of
   // the scroll motion, which stay the same when a view loads another part of its document. nullopt until laid out.
   struct VisibleRows {
@@ -219,11 +219,13 @@ protected:
   virtual void scrollTo(float offset);
   void refreshDecorations();
   [[nodiscard]] std::optional<TextCursorStop> visibleStop(std::size_t byte) const;
-  void revealCursorAfterLayout() {
+  // `at`: the caret's row goes this part of the view's height below its top; without it, just into view.
+  void revealCursorAfterLayout(std::optional<float> at = {}) {
     // A same-page find changes the selection but not the value; setValue then skips relayout.
     // Reveal immediately if the current stops are usable, and after shaping on a new page.
     if (multilineStopsValid()) requestCaretUpdate();
     m_restoreScroll.reset();
+    m_revealAt = at;
     m_followCaret=true;
     markLayoutDirty();
   }
@@ -258,6 +260,7 @@ private:
   bool m_followCaret=false;
   std::optional<float> m_restoreScroll;
   std::optional<std::pair<std::size_t, float>> m_keptRow; // byte, y in the scroll space
+  std::optional<float> m_revealAt;
   std::optional<std::size_t> m_dropCaret;
   void publishPrimary();
   void pastePrimaryAt(std::size_t offset);

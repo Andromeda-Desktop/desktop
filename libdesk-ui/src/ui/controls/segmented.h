@@ -28,6 +28,8 @@ public:
   std::size_t addOption(std::string_view label, std::string_view glyph);
 
   void setSelectedIndex(std::size_t index);
+  // No segment is selected; selectedIndex() then equals the number of options. Calls no onChange.
+  void clearSelection();
   [[nodiscard]] std::size_t selectedIndex() const noexcept { return m_selected; }
 
   void setFontSize(float size);
@@ -54,6 +56,8 @@ public:
 
   // When true, each segment gets flexGrow 1 so the group fills the available width (e.g. full bar).
   void setEqualSegmentWidths(bool equalWidths);
+  // The room beside a segment's label, in logical px (default 12): a narrow group of equal widths gives it up.
+  void setSegmentPadding(float padding);
 
   [[nodiscard]] InputArea* focusArea() const noexcept { return m_focusArea; }
 
@@ -94,6 +98,7 @@ private:
   bool m_equalSegmentWidths = false;
   bool m_compact = false;
   float m_outerPadding = 2.0F;
+  std::optional<float> m_segmentPadding;
   float m_surfaceOpacity = 1.0F;
   ColorRole m_surfaceRole = ColorRole::Fill1;
   std::optional<ColorRole> m_surfaceStroke;

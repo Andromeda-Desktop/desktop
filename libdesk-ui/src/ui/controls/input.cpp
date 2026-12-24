@@ -1357,6 +1357,11 @@ void Input::doLayout(Renderer& renderer) {
     if (m_lines == Lines::NoWrap) {
       clampScrollOffset();
     }
+    // Waits for a view with a height.
+    if (m_revealAt && textViewportHeight() > 0.0F) {
+      placeScrollY(m_stopRect[stopIndexForByte(m_cursorPos)].y - textViewportHeight() * *std::exchange(m_revealAt, {}));
+      m_followCaret = false;
+    }
     if (m_followCaret) {
       ensureCaretVisible();
     }

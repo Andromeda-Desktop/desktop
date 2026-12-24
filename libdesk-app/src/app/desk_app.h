@@ -98,6 +98,8 @@ public:
   [[nodiscard]] AppLoop& loop() noexcept { return m_loop; }
   [[nodiscard]] CommandTable& commands() noexcept { return m_commands; }
   [[nodiscard]] StateStore& state() noexcept { return m_state; }
+  // The desktop's clock, 24 or 12 hours; windows rebuild when it changes.
+  [[nodiscard]] bool hour24() const { return m_services == nullptr || m_services->hour24(); }
   // Null when the session bus is not reachable.
   [[nodiscard]] SessionBus* bus() noexcept { return m_services != nullptr ? m_services->bus() : nullptr; }
   // A logout, restart or shutdown is under way: windows that close now were not closed by the user.

@@ -23,7 +23,7 @@ _desk_app = _desk_app_sp.get_variable('desk_app_shared_dep')
 _model = static_library('notes_model', 'src/open_note.cpp', 'src/places.cpp', 'src/library.cpp', 'src/unsaved.cpp',
   'src/page_marks.cpp', 'src/key_points.cpp',
   dependencies: _desk_app, cpp_args: _warnings)
-_page = static_library('notes_page', 'src/page.cpp', 'src/page_files.cpp',
+_page = static_library('notes_page', 'src/page.cpp', 'src/page_files.cpp', 'src/page_panel.cpp', 'src/page_time.cpp',
   link_with: _model, dependencies: _desk_app, cpp_args: _warnings)
 
 test('open_note', executable('open_note_test', 'tests/open_note_test.cpp', link_with: _model, dependencies: _desk_app,
@@ -36,6 +36,8 @@ test('key_points', executable('key_points_test', 'tests/key_points_test.cpp', li
   include_directories: include_directories('src'), cpp_args: _warnings), timeout: 120)
 benchmark('notes', executable('bench_notes', 'tests/bench_notes.cpp', link_with: _model, dependencies: _desk_app,
   include_directories: include_directories('src'), cpp_args: _warnings, build_by_default: false), timeout: 600)
+test('page_time', executable('page_time_test', 'tests/page_time_test.cpp', link_with: _page, dependencies: _desk_app,
+  include_directories: include_directories('src'), cpp_args: _warnings), timeout: 120)
 test('page_share', executable('page_share_test', 'tests/page_share_test.cpp', link_with: _page, dependencies: _desk_app,
   include_directories: include_directories('src'), cpp_args: _warnings), timeout: 300)
 

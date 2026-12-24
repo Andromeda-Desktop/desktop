@@ -71,6 +71,8 @@ namespace {
     out.section.size = 17;
     out.section.lineHeight = 24;
     out.listLine = 36;
+    out.listPad = 6;
+    out.bulletIndent = 28;
     out.pictureHeight = 136;
     out.pictureGap = 8;
     out.beforePicture = 12;
@@ -242,6 +244,39 @@ namespace {
       }
     }
 
+    using namespace std::chrono_literals;
+    const When moment{2027y / 1 / 4, random() % 2 == 0 ? std::optional(std::chrono::minutes(random() % 1440)) : std::nullopt};
+    for (std::size_t line = 0; line < lines.size(); ++line) {
+      const bool takes = !lines[line].code && lines[line].pictures.empty();
+      const auto edit = setWhen(page, lines, line, caret, moment);
+      check(edit.has_value() == takes, "a time goes on every line but code and pictures");
+      if (!edit) {
+        continue;
+      }
+      checkWithin(*edit, lines, line, line);
+      const auto next = apply(page, *edit);
+      const auto made = parsed(next);
+      check(made.size() == lines.size() && whenOf(next, made[line]) == moment, "the line has the time");
+      const auto kept = [](std::string_view text, std::size_t at) { return at == text.size() || (static_cast<unsigned char>(text[at]) & 0xC0U) != 0x80U; };
+      check(kept(next, edit->caret), "the caret is inside a character");
+      // A caret outside the change stays beside the same text.
+      if (caret.caret > edit->last) {
+        check(next.substr(edit->caret) == page.substr(caret.caret), "the caret left its place");
+      } else if (caret.caret <= edit->first) {
+        check(edit->caret == caret.caret, "the caret left its place");
+      }
+      const Cursor there{edit->anchor, edit->caret};
+      check(!setWhen(next, made, line, there, moment), "writing it again changes nothing");
+      const auto gone = setWhen(next, made, line, there, std::nullopt);
+      check(gone.has_value(), "it can be taken away");
+      checkWithin(*gone, made, line, line);
+      const auto back = apply(next, *gone);
+      // A line with a time of its own, or blanks at its end, comes back otherwise.
+      if (!whenOf(page, lines[line]) && !page.substr(lines[line].first, lines[line].end - lines[line].first).ends_with(' ')) {
+        check(back == page, "added and taken away leaves the line as it was");
+      }
+    }
+
     for (const auto kind : {LineKind::Check, LineKind::Bullet}) {
       const auto edit = toggleList(page, lines, range, kind);
       if (!edit) {
@@ -296,6 +331,18 @@ namespace {
   }
 
   void behaviour() {
+    const auto timed = [](std::string page, std::size_t line, std::optional<When> when, std::string_view after) {
+      g_case = page;
+      const auto edit = setWhen(page, parsed(page), line, {}, when);
+      check(edit && apply(page, *edit) == after, "unexpected time edit");
+    };
+    const When day{std::chrono::year(2026) / 12 / 28, std::nullopt};
+    const When four{day.date, std::chrono::minutes(16 * 60)};
+    timed("a\n\nb", 1, day, "a\n@2026-12-28\nb");
+    timed("- [ ] a #key\r\nb", 0, four, "- [ ] a @2026-12-28 16:00 #key\r\nb");
+    timed("- [ ] a @2026-12-24 09:00 and on", 0, day, "- [ ] a @2026-12-28 and on");
+    timed("é @2026-12-24\n", 0, std::nullopt, "é\n");
+
     expect(enter, "- [ ] a| #key", "- [ ] a #key\n- [ ] |");
     expect(enter, "- [x] a @2026-12-24|", "- [x] a @2026-12-24\n- [ ] |");
     expect(enter, "  - [ ] |", "|");
@@ -380,6 +427,33 @@ namespace {
     };
     check(lastGap("# T\n") == 16.0F && lastGap("## S\n") == 8.0F, "the empty line after a heading stands where its text will");
     check(lastGap("# T\n\n") == 0.0F && lastGap("text\n") == 0.0F, "the empty line after a blank line or a paragraph has no gap");
+    check(lastGap("- [ ] a\n") == 6.0F, "the empty line after a list item stands clear of its room");
+
+    // The paragraph that starts at `first`: the gap above it and the height of each of its rows.
+    const auto paragraph = [](std::string_view page, std::size_t from, const Look& with) {
+      for (const TextSpan& span : spans(parsed(page), with)) {
+        if (span.first == from && span.conceal < 0.0F && span.last > span.first && span.last != 0xFFFFFFFFU) {
+          return std::pair{span.above, span.lineHeight};
+        }
+      }
+      return std::pair{0.0F, 0.0F};
+    };
+    // An item's rows lie 24 apart and items 36: its room is above and below it, not between its own rows.
+    check(paragraph("- [ ] a\n- b\ntext", 0, look()) == std::pair{6.0F, 24.0F}, "the first item of a list");
+    check(paragraph("- [ ] a\n- b\ntext", 8, look()) == std::pair{12.0F, 24.0F}, "an item under an item");
+    check(paragraph("- [ ] a\n- b\ntext", 12, look()).first == 6.0F, "the line under a list");
+
+    Look narrow = look();
+    narrow.bulletIndent = 16;
+    const auto hang = [&](std::string_view page) {
+      for (const TextSpan& span : spans(parsed(page), narrow)) {
+        if (span.hang > 0.0F) {
+          return span.hang;
+        }
+      }
+      return 0.0F;
+    };
+    check(hang("- a") == 16.0F && hang("- [ ] a") == 28.0F && hang("  - a") == 44.0F, "a bullet's words start by its dot");
   }
 
 } // namespace

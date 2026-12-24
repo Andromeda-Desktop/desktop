@@ -98,6 +98,26 @@ int main() {
     ++g_failures;
   }
 
+  const int beforeClock = changes;
+  portal->setClock(false);
+  portal->publish();
+  if (!pumpUntil(shellBus, appBus, [&appearance] { return !appearance.hour24(); }) || changes == beforeClock) {
+    std::println(stderr, "appearance_portal_test: the shell's 12-hour clock did not reach the app or rebuild it");
+    ++g_failures;
+  }
+  SessionBus lateBus;
+  Appearance late(lateBus, [] {});
+  if (!pumpUntil(shellBus, lateBus, [&late] { return !late.hour24(); })) {
+    std::println(stderr, "appearance_portal_test: an app that starts did not read the 12-hour clock");
+    ++g_failures;
+  }
+  portal->setClock(true);
+  portal->publish();
+  if (!pumpUntil(shellBus, appBus, [&appearance] { return appearance.hour24(); })) {
+    std::println(stderr, "appearance_portal_test: the 24-hour clock did not come back");
+    ++g_failures;
+  }
+
   portal->setScales(1.0, 1.0, 3.0);
   portal->publish();
   expectCorner(shellBus, appBus, 2.0F, "a value above the range clamps to 2");
@@ -158,11 +178,22 @@ int main() {
 
   // A restarted shell counts its generations from 1 again and has set only the scheme so far: the app takes the new
   // scheme and keeps the values the new shell has not set yet.
+  portal->setClock(false);
+  portal->publish();
+  if (!pumpUntil(shellBus, appBus, [&appearance] { return !appearance.hour24(); })) {
+    std::println(stderr, "appearance_portal_test: the 12-hour clock did not reach the app before the restart");
+    ++g_failures;
+  }
   portal.reset();
   SessionBus restartBus;
   SettingsPortal restarted(restartBus);
   restarted.setDark(false);
+  restarted.setClock(true);
   restarted.publish();
+  if (!pumpUntil(restartBus, appBus, [&appearance] { return appearance.hour24(); })) {
+    std::println(stderr, "appearance_portal_test: the restarted shell's 24-hour clock did not reach the app");
+    ++g_failures;
+  }
   if (!pumpUntil(restartBus, appBus, [] { return isResolvedLightTheme(); })) {
     std::println(stderr, "appearance_portal_test: the restarted shell's scheme did not reach the app");
     ++g_failures;

@@ -1,6 +1,11 @@
 #include "page.h"
 
 #include "page_marks.h"
+#include "page_panel.h"
+#include "page_time.h"
+
+#include "app/app_window.h"
+#include "core/deferred_call.h"
 
 #include "core/input/cursor_shape.h"
 #include "core/input/key_modifiers.h"
@@ -39,32 +44,19 @@ namespace notes {
   namespace {
 
     using desk::text::DocumentInput;
-    using Date = std::chrono::year_month_day;
+    using Date = when::Date;
 
-    Date today() {
-      const std::time_t now = std::time(nullptr);
-      std::tm local{};
-      localtime_r(&now, &local);
-      return Date(
-          std::chrono::year(local.tm_year + 1900), std::chrono::month(static_cast<unsigned>(local.tm_mon + 1)),
-          std::chrono::day(static_cast<unsigned>(local.tm_mday))
-      );
-    }
+    Date today() { return when::dateAt(std::time(nullptr)); }
 
-    std::string timeText(const marks::When& when, const Date& now) {
-      const auto days = (std::chrono::sys_days(when.date) - std::chrono::sys_days(now)).count();
-      const std::string clock =
-          when.time ? std::format("{:02}:{:02}", when.time->count() / 60, when.time->count() % 60) : std::string();
-      if (days == 0) {
-        return when.time ? clock : i18n::tr("notes.page.today");
-      }
-      std::tm tm{};
-      tm.tm_year = static_cast<int>(when.date.year()) - 1900;
-      tm.tm_mon = static_cast<int>(static_cast<unsigned>(when.date.month())) - 1;
-      tm.tm_mday = static_cast<int>(static_cast<unsigned>(when.date.day()));
-      tm.tm_wday = static_cast<int>(std::chrono::weekday(std::chrono::sys_days(when.date)).c_encoding());
-      std::string out = formatStrftime(days > 0 && days < 7 ? "%a" : "%-d %b", tm);
-      return when.time ? out + " " + clock : out;
+    when::Clock clockOf(bool hour24) {
+      // Locales that write 24 hours have no words for the halves of a day.
+      const auto word = [](int hour, const char* otherwise) {
+        std::tm tm{};
+        tm.tm_hour = hour;
+        std::string out = formatStrftime("%p", tm);
+        return out.empty() ? std::string(otherwise) : out;
+      };
+      return {.hour24 = hour24, .am = word(0, "AM"), .pm = word(12, "PM")};
     }
 
     TextSpan typeSpan(const Tokens::Type& type, float scale) {
@@ -85,6 +77,25 @@ namespace notes {
     std::filesystem::path normal(const std::filesystem::path& path) {
       std::filesystem::path out = path.lexically_normal();
       return out.has_filename() ? out : out.parent_path();
+    }
+
+    // The line of `all` with this text that is nearest to line `near`.
+    std::optional<std::size_t> findLine(std::string_view all, std::string_view content, std::size_t near) {
+      const auto away = [near](std::size_t at) { return at > near ? at - near : near - at; };
+      std::optional<std::size_t> found;
+      std::size_t index = 0;
+      for (std::size_t start = 0; start <= all.size(); ++index) {
+        const std::size_t newline = std::min(all.find('\n', start), all.size());
+        std::string_view line = all.substr(start, newline - start);
+        if (line.ends_with('\r')) {
+          line.remove_suffix(1);
+        }
+        if (line == content && (!found || away(index) < away(*found))) {
+          found = index;
+        }
+        start = newline + 1;
+      }
+      return found;
     }
 
     constexpr const char* kFull = "notes.page.full";
@@ -142,6 +153,10 @@ namespace notes {
     std::filesystem::path root; // the Notes folder
     std::shared_ptr<Note> note;
     float scale = 1.0F;
+    bool small = false;
+    // The caret's row is to stand a third from the top, once a layout can measure that.
+    bool third = false;
+    when::Clock clock = clockOf(true);
     // Where the last view stood, for the next one.
     desk::text::Selection selection;
     std::optional<desk::text::Viewport> viewport;
@@ -162,6 +177,7 @@ namespace notes {
     void open(std::shared_ptr<Note> next);
     // The text changed, by this page or another.
     void changed();
+    void reveal(const desk::notes::LineRef& ref);
 
     // The page a late file goes through: the one it was taken for while that shows the note, else another that does.
     static std::shared_ptr<PageState>
@@ -376,13 +392,16 @@ namespace notes {
 
     // A new field: another note, or another scale.
     void reload() {
+      closeTime();
       if (m_field != nullptr) {
         m_state->focusWanted = m_state->focusWanted || m_field->inputArea()->focused();
         (void)removeChild(m_field);
-        m_field = nullptr;      }
+        m_field = nullptr;
+      }
       if (m_tools != nullptr) {
         (void)removeChild(m_tools);
         m_tools = nullptr;
+        m_clockTool = nullptr;
       }
       m_checks.clear();
       m_bullets.clear();
@@ -438,8 +457,8 @@ namespace notes {
       });
       addChild(std::move(field));
       // Again, now that the marks are known: the caret leaves a concealed one.
-      m_field->reveal(m_state->selection, m_state->viewport);
-      if (m_state->note->editable) {
+      showPlace();
+      if (m_state->note->editable && !m_state->small) {
         buildTools();
       }
       if (m_state->notice != nullptr) {
@@ -454,6 +473,16 @@ namespace notes {
     }
 
     [[nodiscard]] DocumentInput& field() { return *m_field; }
+
+    // The field goes where the page's caret and scroll are: where the last view stood, or where reveal() asked.
+    void showPlace() {
+      closeTime();
+      if (m_state->third) {
+        m_field->revealAt(m_state->selection.caret, 1.0F / 3.0F);
+      } else {
+        m_field->reveal(m_state->selection, m_state->viewport);
+      }
+    }
 
     void setRoom() { m_field->setByteLimit(m_state->note->room, [this] { showNotice(kFull); }); }
 
@@ -480,6 +509,23 @@ namespace notes {
         buildNotice();
       }
       markLayoutDirty();
+    }
+
+    // The time panel goes: its line or its note is no longer what it was opened on.
+    void closeTime() {
+      if (const std::shared_ptr<TimeSession> session = std::exchange(m_time, {})) {
+        if (AppWindow* window = hostWindow()) {
+          window->closePopover();
+        }
+      }
+    }
+
+    // The note changed: by the panel itself, or under it.
+    void noteChanged() {
+      if (m_time && !m_time->writing) {
+        closeTime();
+      }
+      showNotice(nullptr); // the field moves with the text by itself
     }
 
     // The document byte nearest to a point of the scene, in the loaded text.
@@ -571,8 +617,10 @@ namespace notes {
       std::string target;
     };
     struct Chip {
+      InputArea* area = nullptr;
       Box* back = nullptr;
       Label* label = nullptr;
+      std::size_t line = 0;
     };
     struct Picture {
       Box* back = nullptr;
@@ -580,10 +628,151 @@ namespace notes {
       std::string path;
     };
 
+    // One open time panel: the line it writes, by the byte it starts at.
+    struct TimeSession {
+      std::shared_ptr<TimeModel> model;
+      std::size_t start = 0;
+      LayoutRect anchor{};
+      bool wrote = false;   // its writes are one undo step
+      bool writing = false; // the change under way is its own
+    };
+
+    [[nodiscard]] AppWindow* hostWindow() const { return m_state->events.window ? m_state->events.window() : nullptr; }
+
+    // The loaded line that starts at a document byte, when a time may stand on it.
+    [[nodiscard]] std::optional<std::size_t> timeLine(std::size_t start) {
+      const std::size_t base = m_field->firstByte();
+      (void)spansFor(m_field->value(), base);
+      if (start < base || start > base + m_field->value().size()) {
+        return std::nullopt;
+      }
+      const std::size_t index = marks::lineAt(m_lines, start - base);
+      const marks::Line& line = m_lines[index];
+      return line.code || !line.pictures.empty() ? std::nullopt : std::optional(index);
+    }
+
+    // The panel for the line that holds `byte`, at `side` of `anchor` (a box of the scene).
+    void openTime(std::size_t byte, LayoutRect anchor, AppPopover::Side side) {
+      AppWindow* window = hostWindow();
+      if (window == nullptr || !m_state->note->editable || m_field->composing()) {
+        return;
+      }
+      const desk::text::Snapshot& text = m_state->note->document->text();
+      const std::size_t start = text.lineStart(text.lineAt(byte));
+      const std::optional<std::size_t> index = timeLine(start);
+      if (!index) {
+        return;
+      }
+      auto model = std::make_shared<TimeModel>();
+      model->when = marks::whenOf(m_field->value(), m_lines[*index]);
+      model->today = today();
+      const Date shown = model->when ? model->when->date : model->today;
+      model->month = shown.year() / shown.month();
+      model->clock = m_state->clock;
+      model->firstWeekday = static_cast<unsigned>(localeFirstDayOfWeek());
+
+      // The caret is back in the text when the panel closes.
+      focus();
+      auto session = std::make_shared<TimeSession>(TimeSession{.model = model, .start = start, .anchor = anchor});
+      // A session lives no longer than this view, which alone holds it.
+      const std::weak_ptr<TimeSession> held = session;
+      window->openPopover(
+          anchor, TimePanel::widthFor(), TimePanel::heightFor(*model),
+          [this, held](float scale) -> std::unique_ptr<Node> {
+            const auto open = held.lock();
+            if (!open) {
+              return std::make_unique<Node>();
+            }
+            return std::make_unique<TimePanel>(open->model, timeActions(held), scale);
+          },
+          side,
+          [this, held, side](bool open) {
+            const auto still = held.lock();
+            if (!still) {
+              return;
+            }
+            if (side == AppPopover::Side::Above) {
+              showClockOpen(open);
+            }
+            if (!open && m_time == still) {
+              m_time.reset();
+            }
+          }
+      );
+      // Set now: what the popover it replaced said on closing is not about this one.
+      if (window->popoverOpen()) {
+        m_time = std::move(session);
+      }
+    }
+
+    // What the panel does; each is nothing once its session is over.
+    TimePanel::Actions timeActions(const std::weak_ptr<TimeSession>& held) {
+      // Closing and resizing destroy the panel's nodes: not from inside their own call.
+      const auto later = [held](std::function<void()> act) {
+        DeferredCall::callLater([held, act = std::move(act)] {
+          if (held.lock()) {
+            act();
+          }
+        });
+      };
+      return {
+          .write = [this, held](const std::optional<marks::When>& when) { return held.lock() && writeTime(when); },
+          .close =
+              [this, later] {
+                later([this] { closeTime(); });
+              },
+          .resize =
+              [this, later] {
+                later([this] {
+                  if (AppWindow* window = hostWindow(); window != nullptr && m_time) {
+                    window->resizePopover(m_time->anchor, TimePanel::widthFor(), TimePanel::heightFor(*m_time->model));
+                  }
+                });
+              },
+      };
+    }
+
+    // False when the line could not take it.
+    bool writeTime(const std::optional<marks::When>& when) {
+      if (!m_time) {
+        return false;
+      }
+      const std::optional<std::size_t> index = timeLine(m_time->start);
+      if (!index || !m_state->note->editable) {
+        return false;
+      }
+      if (marks::whenOf(m_field->value(), m_lines[*index]) == when) {
+        return true;
+      }
+      const std::shared_ptr<TimeSession> session = m_time;
+      session->writing = true;
+      const bool done = act(
+          [index = *index, &when](std::string_view page, const std::vector<marks::Line>& lines, marks::Cursor at) {
+            return marks::setWhen(page, lines, index, at, when);
+          },
+          session->wrote ? desk::text::Document::Merge::Join : desk::text::Document::Merge::None
+      );
+      session->writing = false;
+      session->wrote = session->wrote || done;
+      return done;
+    }
+
+    void showClockOpen(bool open) {
+      if (m_clockTool == nullptr) {
+        return;
+      }
+      Button::ButtonPalette palette = Button::defaultPalette(ButtonVariant::Ghost);
+      if (open) {
+        palette.normal.bg = colorSpecFromRole(ColorRole::Fill2);
+        palette.hover.bg = palette.normal.bg;
+      }
+      m_clockTool->setCustomPalette(std::move(palette));
+    }
+
     void doLayout(Renderer& renderer) override {
       m_laying = true;
       const float s = m_state->scale;
-      const float margin = Tokens::componentNoteMargin * s;
+      const float margin = this->margin();
       const float column = std::max(0.0F, std::min(Tokens::componentPageColumn * s, width() - 2.0F * margin));
       if (m_renderer != &renderer || m_textScale != renderer.textScale() || m_column != column || m_today != today()) {
         m_renderer = &renderer;
@@ -593,7 +782,8 @@ namespace notes {
         m_spans.reset();
       }
 
-      const float top = std::max(0.0F, Tokens::componentNoteTop * s - Style::spaceSm);
+      // The field has its own room above the first row: in the small window that is more than the page's.
+      const float top = (m_state->small ? Tokens::componentNoteSmallTop : Tokens::componentNoteTop) * s - Style::spaceSm;
       m_field->setPosition(0.0F, top);
       m_field->setSize(width(), std::max(0.0F, height() - top));
       const float padding = Input::paddingForTextWidth(width(), width() - 2.0F * margin);
@@ -620,6 +810,9 @@ namespace notes {
         m_field->refreshMarkup();
         m_field->layout(renderer);
         sync();
+      }
+      if (height() > 0.0F) {
+        m_state->third = false; // the field has placed the revealed row
       }
 
       if (m_tools != nullptr) {
@@ -649,11 +842,18 @@ namespace notes {
       }
     }
 
+    // The room beside the text column.
+    [[nodiscard]] float margin() const {
+      return (m_state->small ? Tokens::componentNoteSmallMargin : Tokens::componentNoteMargin) * m_state->scale;
+    }
+
+    [[nodiscard]] const Tokens::Type& titleType() const { return m_state->small ? Tokens::typeTitle1 : Tokens::typeLarge; }
+
     marks::Look look() {
       const float s = m_state->scale;
       marks::Look out;
       out.body = typeSpan(Tokens::typeReading, s);
-      out.title = typeSpan(Tokens::typeLarge, s);
+      out.title = typeSpan(titleType(), s);
       out.section = typeSpan(Tokens::typeTitle2, s);
       out.listLine = Tokens::componentNoteRow * s;
       out.pictureHeight = Tokens::componentNotePictureHeight * s;
@@ -663,12 +863,14 @@ namespace notes {
       // A hair short of the column: a blank of exactly its width may wrap.
       out.pictureWidth = std::max(0.0F, m_column - 1.0F);
       out.indent = Tokens::componentNoteIndent * s;
+      out.bulletIndent = (m_state->small ? Tokens::componentNoteSmallBulletIndent : Tokens::componentNoteIndent) * s;
       out.chipGap = Tokens::componentNoteChipGap * s;
       out.afterTitle = Tokens::spaceP16 * s;
       out.beforeSection = Tokens::spaceP20 * s;
       out.afterSection = Tokens::spaceP8 * s;
       // Gaps are measured between words: a list row's own space around them counts.
       const float rowSpace = (Tokens::componentNoteRow - Tokens::typeReading.line) * 0.5F;
+      out.listPad = rowSpace * s;
       out.afterList = (Tokens::spaceP24 - rowSpace) * s;
       out.beforeList = (Tokens::spaceP12 - rowSpace) * s;
       out.pictureRow = [this](const marks::Line& line) { return pictureRow(line); };
@@ -677,8 +879,12 @@ namespace notes {
       out.doneInk = packed(faint.r, faint.g, faint.b, ink.a > 0.0F ? faint.a / ink.a : faint.a);
       const Color accent = resolveColorSpec(colorSpecFromRole(ColorRole::AccentText), this);
       out.linkInk = packed(accent.r, accent.g, accent.b, ink.a > 0.0F ? accent.a / ink.a : accent.a);
-      out.chipWidth = [this](const marks::When& when) { return chipWidth(timeText(when, m_today)); };
+      out.chipWidth = [this](const marks::When& when) { return chipWidth(timeWords(when)); };
       return out;
+    }
+
+    [[nodiscard]] std::string timeWords(const marks::When& when) const {
+      return when::words(when, m_today, m_state->clock, i18n::tr("notes.page.today"));
     }
 
     float chipWidth(const std::string& text) {
@@ -711,7 +917,7 @@ namespace notes {
       TextSpans spans = marks::spans(m_lines, look());
       // An empty note stands ready for its title.
       if (text.size() == 0 && m_state->note->editable) {
-        spans.front() = typeSpan(Tokens::typeLarge, m_state->scale);
+        spans.front() = typeSpan(titleType(), m_state->scale);
         spans.front().last = std::numeric_limits<std::uint32_t>::max();
       }
       m_spans = std::make_shared<const TextSpans>(std::move(spans));
@@ -807,10 +1013,10 @@ namespace notes {
       };
     }
 
-    // An edit by a tool or a click; `make` sees the loaded page and the selection cut to it.
-    template <typename Make> void act(Make make) {
+    // An edit by a tool or a click; `make` sees the loaded page and the selection cut to it. False when nothing changed.
+    template <typename Make> bool act(Make make, desk::text::Document::Merge merge = desk::text::Document::Merge::None) {
       if (!m_state->note->editable || m_field->composing()) {
-        return;
+        return false;
       }
       const std::size_t base = m_field->firstByte();
       (void)spansFor(m_field->value(), base);
@@ -820,7 +1026,7 @@ namespace notes {
       const auto cut = [&](std::size_t at) { return std::min(at > base ? at - base : 0, size); };
       std::optional<marks::Edit> edit = make(m_field->value(), m_lines, marks::Cursor{cut(view.anchor), cut(view.caret)});
       if (!edit) {
-        return;
+        return false;
       }
       auto change = replacement(base, std::move(*edit));
       if (!inside) {
@@ -830,8 +1036,9 @@ namespace notes {
         };
         change.after = {moved(view.anchor), moved(view.caret)};
       }
-      (void)m_field->apply(change);
+      const bool done = m_field->apply(change, merge);
       focus();
+      return done;
     }
 
     void buildTools() {
@@ -889,6 +1096,15 @@ namespace notes {
         act([](std::string_view page, const std::vector<marks::Line>& lines, marks::Cursor at) {
           return marks::toggleHighlight(page, lines, at);
         });
+      });
+      m_clockTool = tool("clock", "notes.page.tool-time", [this] {
+        float x = 0.0F;
+        float y = 0.0F;
+        Node::absolutePosition(m_clockTool, x, y);
+        openTime(
+            m_field->selection().caret,
+            {.x = x, .y = y, .width = m_clockTool->width(), .height = m_clockTool->height()}, AppPopover::Side::Above
+        );
       });
       m_tools = static_cast<Flex*>(addChild(std::move(row)));
     }
@@ -1013,11 +1229,26 @@ namespace notes {
 
     Chip& chip(std::size_t index) {
       while (m_chips.size() <= index) {
+        const std::size_t slot = m_chips.size();
         Chip made;
         made.back = decoration(std::make_unique<Box>());
         made.label = decoration(std::make_unique<Label>());
         made.label->setFontWeight(FontWeight::SemiBold);
         made.label->setFontFeatures("tnum");
+        made.area = overlay(std::make_unique<InputArea>());
+        made.area->setCursorShape(CursorShape::Pointer);
+        made.area->setOnClick([this, slot](const InputArea::PointerData&) {
+          // Under the time, left edges lined up: the popover lines up right edges with its anchor.
+          const Chip& drawn = m_chips[slot];
+          float x = 0.0F;
+          float y = 0.0F;
+          Node::absolutePosition(drawn.area, x, y);
+          openTime(
+              m_field->firstByte() + m_lines[drawn.line].first,
+              {.x = x, .y = y, .width = TimePanel::widthFor() * m_state->scale, .height = drawn.area->height()},
+              AppPopover::Side::Below
+          );
+        });
         m_chips.push_back(made);
       }
       return m_chips[index];
@@ -1043,7 +1274,7 @@ namespace notes {
       }
       (void)spansFor(m_field->value(), m_field->firstByte());
       const float s = m_state->scale;
-      const float textX = Tokens::componentNoteMargin * s;
+      const float textX = margin();
       const std::size_t base = m_field->firstByte();
       const float bottom = m_field->height();
       const auto shown = [bottom](const Input::Underlay& rect) { return rect.y + rect.height > 0.0F && rect.y < bottom; };
@@ -1101,7 +1332,9 @@ namespace notes {
             Box& dot = bullet(bullets++);
             dot.setVisible(true);
             dot.setFill(colorSpecFromRole(ColorRole::AccentText));
-            dot.setPosition(at->x + nest + std::round((Tokens::componentCheckSize * s - size) * 0.5F), centred(*at, size));
+            // Under the check circles; at the margin in the small window.
+            const float in = m_state->small ? 0.0F : std::round((Tokens::componentCheckSize * s - size) * 0.5F);
+            dot.setPosition(at->x + nest + in, centred(*at, size));
             dot.setFrameSize(size, size);
             dot.setRadius(Style::pillRadius(size, size));
           }
@@ -1111,29 +1344,35 @@ namespace notes {
           if (const auto at = row(line.first, line.next)) {
             const float barHeight = Tokens::componentNoteMarkHeight * s;
             const float barWidth = Tokens::componentNoteMarkWidth * s;
-            const float hit = Tokens::componentNoteMarkHit * s;
+            const float hit = std::min(textX, Tokens::componentNoteMarkHit * s);
+            const float out = (m_state->small ? Tokens::componentNoteSmallMarkMargin : Tokens::componentNoteMarkMargin) * s;
+            // A list item's areas take its room above and below.
+            const bool item = line.kind == marks::LineKind::Check || line.kind == marks::LineKind::Bullet;
+            const float pad = item ? (Tokens::componentNoteRow - Tokens::typeReading.line) * 0.5F * s : 0.0F;
+            const auto last = rects(line.first, line.next).back();
+            const float below = last.y + last.height - (at->y + at->height); // the rows a wrapped item adds
+            const float high = at->height + below + 2.0F * pad;
             Key& mark = key(keys++);
             mark.line = i;
             mark.key = line.key;
             mark.area->setVisible(true);
             mark.area->setEnabled(m_state->note->editable);
-            mark.area->setPosition(textX - hit, at->y);
-            mark.area->setFrameSize(hit, at->height);
-            mark.bar->setPosition(hit - Tokens::componentNoteMarkMargin * s, std::round((at->height - barHeight) * 0.5F));
-            mark.bar->setFrameSize(barWidth, barHeight);
-            mark.bar->setRadius(Style::pillRadius(barWidth, barHeight));
-            const auto last = rects(line.first, line.next).back();
+            mark.area->setPosition(textX - hit, at->y - pad);
+            mark.area->setFrameSize(hit, high);
+            mark.bar->setPosition(hit - out, std::round((high - barHeight - below) * 0.5F));
+            mark.bar->setFrameSize(barWidth, barHeight + below);
+            mark.bar->setRadius(Style::pillRadius(barWidth, barHeight + below));
             mark.row->setVisible(true);
             mark.row->setEnabled(m_state->note->editable);
-            mark.row->setPosition(textX - hit, at->y);
-            mark.row->setFrameSize(hit + m_column, last.y + last.height - at->y);
+            mark.row->setPosition(textX - hit, at->y - pad);
+            mark.row->setFrameSize(hit + m_column, high);
             // The words and a time after them: the tip stands to their right.
             const std::size_t wordsEnd = line.whenMark ? std::max(line.shownEnd, line.whenMark->end) : line.shownEnd;
             float right = at->x;
             for (const auto& words : rects(line.words, wordsEnd)) {
               right = std::max(right, words.x + words.width);
             }
-            mark.words->setPosition(at->x - (textX - hit), 0.0F);
+            mark.words->setPosition(at->x - (textX - hit), pad);
             mark.words->setFrameSize(right - at->x + Tokens::spaceP24 * s, at->height);
             const std::string tip =
                 line.key || !m_state->note->editable ? std::string() : i18n::tr("notes.page.make-key");
@@ -1158,11 +1397,16 @@ namespace notes {
         if (line.whenMark && line.when) {
           if (const auto at = row(line.whenMark->begin, line.whenMark->end)) {
             const bool due = !line.done && std::chrono::sys_days(line.when->date) <= std::chrono::sys_days(m_today);
-            const std::string text = timeText(*line.when, m_today);
+            const std::string text = timeWords(*line.when);
             const float width = chipWidth(text);
             const float height = Tokens::componentNoteChipHeight * s;
             const float gap = line.whenMark->begin >= line.shownEnd ? Tokens::componentNoteChipGap * s : 0.0F;
             Chip& drawn = chip(chips++);
+            drawn.line = i;
+            drawn.area->setVisible(true);
+            drawn.area->setEnabled(m_state->note->editable);
+            drawn.area->setPosition(at->x + gap, centred(*at, height));
+            drawn.area->setFrameSize(width, height);
             drawn.back->setVisible(true);
             drawn.back->setFill(
                 due ? colorSpecFromRole(
@@ -1244,6 +1488,7 @@ namespace notes {
         m_links[i].area->setVisible(false);
       }
       for (std::size_t i = chips; i < m_chips.size(); ++i) {
+        m_chips[i].area->setVisible(false);
         m_chips[i].back->setVisible(false);
         m_chips[i].label->setVisible(false);
       }
@@ -1297,19 +1542,21 @@ namespace notes {
         m_hint->setColor(colorSpecFromRole(ColorRole::Label3));
       }
       const bool blank = m_state->note->document->text().size() == 0;
-      const Tokens::Type& type = blank ? Tokens::typeLarge : Tokens::typeReading;
+      const Tokens::Type& type = blank ? titleType() : Tokens::typeReading;
       (void)m_hint->setText(i18n::tr(blank ? "notes.page.title-placeholder" : "notes.page.placeholder"));
       m_hint->setFontWeight(static_cast<FontWeight>(type.weight));
       m_hint->setVisible(true);
       m_hint->setFontSize(type.size * m_state->scale);
       m_hint->setMaxWidth(m_column);
       m_hint->measure(*m_renderer);
-      m_hint->setPosition(Tokens::componentNoteMargin * m_state->scale, stop->y + std::round((stop->height - m_hint->height()) * 0.5F));
+      m_hint->setPosition(margin(), stop->y + std::round((stop->height - m_hint->height()) * 0.5F));
     }
 
     std::shared_ptr<PageState> m_state;
     DocumentInput* m_field = nullptr;
     Flex* m_tools = nullptr;
+    Button* m_clockTool = nullptr;
+    std::shared_ptr<TimeSession> m_time;
     Renderer* m_renderer = nullptr;
     float m_textScale = 1.0F;
     float m_column = 0.0F;
@@ -1352,6 +1599,7 @@ namespace notes {
     edits = note->document->observe([this] { changed(); });
     selection = {};
     viewport.reset();
+    third = false;
     notice = nullptr;
     if (view != nullptr) {
       view->reload();
@@ -1360,7 +1608,7 @@ namespace notes {
 
   void PageState::changed() {
     if (view != nullptr) {
-      view->showNotice(nullptr); // the field moves with the text by itself
+      view->noteChanged();
       return;
     }
     notice = nullptr;
@@ -1368,6 +1616,25 @@ namespace notes {
     selection = document.rebase(selection);
     if (viewport) {
       viewport->first = document.rebase({viewport->first, viewport->first}).caret;
+    }
+  }
+
+  void PageState::reveal(const desk::notes::LineRef& ref) {
+    const desk::text::Snapshot& text = note->document->text();
+    const std::optional<std::size_t> line = findLine(text.read(), ref.content, ref.index);
+    std::size_t end = 0;
+    if (line) {
+      // The end of what shows: the marks behind the words are concealed.
+      const std::size_t start = text.lineStart(*line);
+      const std::string_view fence = marks::fenceAfter(text.read(0, start), {});
+      const std::string content = lineText(*line);
+      end = start + marks::parse(content, fence).front().shownEnd;
+    }
+    selection = {end, end};
+    viewport = desk::text::Viewport{}; // the top, when no line is left to go to
+    third = line.has_value();
+    if (view != nullptr) {
+      view->showPlace();
     }
   }
 
@@ -1393,22 +1660,7 @@ namespace notes {
     if (place.end) {
       line = text.lines() - 1;
     } else if (lineText(line) != place.content) {
-      const std::string all = text.read();
-      std::optional<std::size_t> found;
-      std::size_t index = 0;
-      for (std::size_t start = 0; start <= all.size(); ++index) {
-        const std::size_t newline = std::min(all.find('\n', start), all.size());
-        std::string_view content(all.data() + start, newline - start);
-        if (content.ends_with('\r')) {
-          content.remove_suffix(1);
-        }
-        const auto away = [&](std::size_t at) { return at > place.line ? at - place.line : place.line - at; };
-        if (content == place.content && (!found || away(index) < away(*found))) {
-          found = index;
-        }
-        start = newline + 1;
-      }
-      line = found.value_or(line);
+      line = findLine(text.read(), place.content, place.line).value_or(line);
     }
 
     // The note may have gained or lost a code block while the files were copied.
@@ -1482,6 +1734,9 @@ namespace notes {
   }
 
   Page::~Page() {
+    if (m_state->view != nullptr) {
+      m_state->view->closeTime();
+    }
     m_state->events = {};
     m_state->leave();
   }
@@ -1490,6 +1745,7 @@ namespace notes {
     // The last build's view may still be alive: it hands over where it stands.
     if (PageView* last = m_state->view) {
       last->handOver();
+      last->closeTime();
     }
     auto view = std::make_unique<PageView>(m_state);
     view->setSize(width, height);
@@ -1517,6 +1773,30 @@ namespace notes {
     }
     if (m_state->view != nullptr) {
       m_state->view->reload();
+    }
+  }
+
+  void Page::setSmall(bool small) {
+    if (m_state->small == small) {
+      return;
+    }
+    m_state->small = small;
+    if (PageView* view = m_state->view) {
+      view->handOver();
+      view->reload();
+    }
+  }
+
+  void Page::reveal(const desk::notes::LineRef& line) { m_state->reveal(line); }
+
+  void Page::setClock(bool hour24) {
+    if (m_state->clock.hour24 == hour24) {
+      return;
+    }
+    m_state->clock = clockOf(hour24);
+    if (m_state->view != nullptr) {
+      m_state->view->closeTime();
+      m_state->view->reread();
     }
   }
 

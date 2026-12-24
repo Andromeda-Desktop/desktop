@@ -176,6 +176,46 @@ namespace {
     check(input.selection()==Selection{0,0},"collapse to true anchor");
   }
 
+  void joinedSteps() {
+    using Merge = Document::Merge;
+    std::mt19937 random(91);
+    const auto piece = [&] {
+      static const char* const kPieces[] = {"", "a", "bc", "é", "\n", "@1"};
+      return std::string(kPieces[random() % 6]) + kPieces[random() % 6];
+    };
+    for (int round = 0; round < 2000; ++round) {
+      Document document("h\ni");
+      Selection view{};
+      check(document.replace({1, 1}, "é0", view), "a step before");
+      const std::string before = document.text().read();
+      const auto edit = [&](Merge merge) {
+        const auto at = [&] {
+          std::size_t byte = random() % (document.text().size() + 1);
+          while (!document.text().boundary(byte)) --byte;
+          return byte;
+        };
+        return document.replace({at(), at()}, piece(), view, merge);
+      };
+      if (!edit(Merge::None)) continue;
+      for (int i = 0; i < 4; ++i) edit(Merge::Join);
+      const std::string after = document.text().read();
+      if (after != before) {
+        check(document.undo(view) && document.text().read() == before, "one undo takes back every joined edit");
+        check(document.redo(view) && document.text().read() == after, "one redo brings them back");
+      }
+    }
+
+    Document document("note");
+    Selection view{};
+    check(document.replace({4, 4}, " one", view) && document.replace({5, 8}, "two", view, Merge::Join), "written twice");
+    check(document.replace({4, 8}, "", view, Merge::Join) && !document.undo(view), "a step back to its start is gone");
+    check(document.replace({4, 4}, " six", view, Merge::Join) && document.undo(view) && document.text().read() == "note",
+          "joining goes on as a new step");
+    check(document.redo(view) && document.replace({0, 0}, "a ", view, Merge::Join) && document.undo(view)
+              && document.text().read() == "note six",
+          "nothing joins a step that was redone");
+  }
+
   void typingRuns() {
     using Merge = Document::Merge;
     Document typed;
@@ -468,6 +508,7 @@ int main() {
   occurrences();
   acrossPages();
   splitPositions();
+  joinedSteps();
   typingRuns();
   typingInput();
   editFilter();

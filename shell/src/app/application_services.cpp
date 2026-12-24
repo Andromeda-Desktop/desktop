@@ -1027,6 +1027,7 @@ void Application::initStyleThemeAndWayland() {
       const auto& config = m_configService.config();
       m_settingsPortal->setScales(config.accessibility.uiScale, config.accessibility.textScale, config.shell.cornerRadiusScale);
       m_settingsPortal->setLanguage(config.shell.lang);
+      m_settingsPortal->setClock(formatIs24Hour(config.shell.timeFormat));
       m_settingsPortal->publish();
     };
     publishAppSettings();

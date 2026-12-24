@@ -16,6 +16,11 @@ namespace desk::text {
   public:
     DocumentInput(std::shared_ptr<Document> document, Selection view, bool readOnly = false);
     void reveal(Selection view, std::optional<Viewport> restore = {});
+    // The caret to `byte`, its row `at` of the view's height below the top, as far as the document's ends allow.
+    void revealAt(std::size_t byte, float at) {
+      reveal({byte, byte});
+      revealCursorAfterLayout(at);
+    }
     [[nodiscard]] Viewport viewport() const { return {m_start,verticalScroll()}; }
     [[nodiscard]] std::string selectedText() const override;
     [[nodiscard]] Selection selection() const;
@@ -62,7 +67,7 @@ namespace desk::text {
     using SpanSource = std::function<std::shared_ptr<const TextSpans>(std::string_view page, std::size_t first)>;
     void setSpans(SpanSource source) { m_spans = std::move(source); refreshDecorations(); }
     // Replaces a range of the loaded page as one undo step of the user's; the view does not move.
-    bool apply(const Replacement& edit);
+    bool apply(const Replacement& edit, Document::Merge merge = Document::Merge::None);
     // A user's edit that would take the document past `bytes` is refused whole, and `refused` is called.
     void setByteLimit(std::size_t bytes, std::function<void()> refused) {
       m_limit = bytes;
