@@ -51,7 +51,8 @@ public:
   // The shortcut: starts, or stops and keeps the words that show.
   void toggle();
   void stop();
-  // A dictation_state event; Off ends the dictation (Escape, lock).
+  // A dictation_state event; Off ends the dictation (Escape, lock). Each later one tells of another target field, so the
+  // words said until then stay out of it.
   void onField(Field field);
   void setLocked(bool locked);
   void tick();
@@ -84,6 +85,8 @@ private:
   std::uint64_t m_run = 0;
   std::uint32_t m_id = 0;
   std::string m_running;
+  // How much of the running text was said before the target changed.
+  std::size_t m_said = 0;
   // dictate_end requests whose off has not come back yet.
   int m_ends = 0;
   Clock::time_point m_heardAt{};

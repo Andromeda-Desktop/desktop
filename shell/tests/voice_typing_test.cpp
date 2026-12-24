@@ -135,6 +135,65 @@ namespace {
     TEST_CHECK(h.typing.field() == Field::Ready);
   }
 
+  void wordsSaidBeforeAMoveStayOutOfTheNewField() {
+    Harness h;
+    h.start(Field::Ready);
+    h.session().heard("Dear Jo", false);
+    h.typing.onField(Field::Ready); // another field
+    h.session().heard("Dear Jonas thank", false);
+    h.session().heard("Dear Jonas thank you", true);
+    h.session().heard(" fine", false);
+    TEST_CHECK((h.field == std::vector<std::string>{
+                    "start", "preedit Dear Jo", "preedit thank", "commit thank you", "preedit  fine"
+                }));
+
+    Harness rewritten;
+    rewritten.start(Field::Ready);
+    rewritten.session().heard("their going", false);
+    rewritten.typing.onField(Field::Ready);
+    rewritten.session().heard("they're going home", true);
+    TEST_CHECK(rewritten.field.back() == "commit home");
+
+    Harness through; // over a moment without a field
+    through.start(Field::Ready);
+    through.session().heard("one two", false);
+    through.typing.onField(Field::NoField);
+    through.typing.onField(Field::Ready);
+    through.session().heard("one two three", false);
+    TEST_CHECK(through.field.back() == "preedit three");
+
+    Harness stopped;
+    stopped.start(Field::Ready);
+    stopped.session().heard("half a sentence", false);
+    stopped.typing.onField(Field::Ready);
+    stopped.typing.toggle();
+    TEST_CHECK((stopped.field == std::vector<std::string>{"start", "preedit half a sentence", "end"}));
+
+    Harness unspacedWords;
+    unspacedWords.start(Field::Ready);
+    unspacedWords.session().heard("今日は", false);
+    unspacedWords.typing.onField(Field::Ready);
+    unspacedWords.session().heard("今日はいい天気", true);
+    TEST_CHECK(unspacedWords.field.back() == "commit いい天気");
+  }
+
+  void anInputMethodsPreeditIsNoMove() {
+    Harness h;
+    h.start(Field::Ready);
+    h.session().heard("so far", false);
+    h.typing.onField(Field::Composing);
+    h.typing.onField(Field::Ready);
+    h.session().heard("so far so good", true);
+    TEST_CHECK(h.field.back() == "commit so far so good");
+
+    Harness late; // the compositor learns of the field just after the start
+    late.start(Field::NoField);
+    late.session().heard("hello", false);
+    late.typing.onField(Field::Ready);
+    late.session().heard("hello there", true);
+    TEST_CHECK(late.field.back() == "commit hello there");
+  }
+
   void silenceEndsIt() {
     Harness h;
     const std::uint32_t id = h.start(Field::Ready);
@@ -228,6 +287,8 @@ int main() {
   onlyFieldsThatTakeWords();
   longTextGoesInRequestsOfWholeCharacters();
   noFieldIsNotToldWhileTheStartSettles();
+  wordsSaidBeforeAMoveStayOutOfTheNewField();
+  anInputMethodsPreeditIsNoMove();
   silenceEndsIt();
   theCompositorEndsIt();
   anOldAnswerLeavesTheNextOneRunning();

@@ -7,13 +7,39 @@ namespace {
 
   bool continuation(char c) { return (static_cast<unsigned char>(c) & 0xC0U) == 0x80U; }
 
+  // Han, kana and the South East Asian scripts put no space between words: one may start at any of their characters.
+  bool unspaced(std::string_view text, std::size_t at) {
+    const auto byte = [text](std::size_t i) { return static_cast<char32_t>(static_cast<unsigned char>(text[i])); };
+    if (at + 2 >= text.size() || byte(at) < 0xE0U || byte(at) >= 0xF0U) {
+      return false;
+    }
+    const char32_t code = ((byte(at) & 0x0FU) << 12U) | ((byte(at + 1) & 0x3FU) << 6U) | (byte(at + 2) & 0x3FU);
+    return (code >= 0x0E00 && code <= 0x109F) || (code >= 0x1780 && code <= 0x17FF)
+        || (code >= 0x3040 && code <= 0x30FF) || (code >= 0x3400 && code <= 0x9FFF);
+  }
+
+  // What follows the first `said` bytes, from the start of a word: a word the cut falls in was begun before it.
+  std::string_view unsaid(std::string_view text, std::size_t said) {
+    if (said == 0) {
+      return text;
+    }
+    std::size_t at = std::min(said, text.size());
+    while (at < text.size() && text[at] != ' ' && text[at - 1] != ' ' && !unspaced(text, at)) {
+      ++at;
+    }
+    while (at < text.size() && text[at] == ' ') {
+      ++at;
+    }
+    return text.substr(at);
+  }
+
   // The end of the words that may still change, when one request cannot carry them all.
-  std::string tail(const std::string& text) {
+  std::string tail(std::string_view text) {
     std::size_t from = text.size() > VoiceTyping::kRequestBytes ? text.size() - VoiceTyping::kRequestBytes : 0;
     while (from < text.size() && continuation(text[from])) {
       ++from;
     }
-    return text.substr(from);
+    return std::string(text.substr(from));
   }
 
 } // namespace
@@ -52,6 +78,7 @@ void VoiceTyping::enter(State next) {
     m_id = 0;
     m_field = Field::Off;
     m_running.clear();
+    m_said = 0;
     m_levels = {};
     m_hooks.wake(std::nullopt);
   }
@@ -116,8 +143,9 @@ void VoiceTyping::toggle() {
 }
 
 void VoiceTyping::finish(State next, bool keep) {
-  if (keep && m_field == Field::Ready && !m_running.empty()) {
-    commit(m_running);
+  if (const std::string_view words = unsaid(m_running, m_said);
+      keep && m_field == Field::Ready && !words.empty()) {
+    commit(std::string(words));
   }
   ++m_ends;
   m_hooks.end();
@@ -151,7 +179,17 @@ void VoiceTyping::onField(Field field) {
     return;
   }
   m_ends = 0;
-  if (active() && field != m_field) {
+  if (!active()) {
+    return;
+  }
+  // Not another field: the first answer, an input method's preedit coming or going, and the field the compositor learns
+  // of right after the start.
+  const bool sameTarget = m_field == Field::Off || (m_field == Field::Ready && field == Field::Composing)
+      || (m_field == Field::Composing && field == Field::Ready) || (m_settling && m_field == Field::NoField);
+  if (!sameTarget) {
+    m_said = m_running.size();
+  }
+  if (field != m_field) {
     m_field = field;
     m_hooks.changed();
   }
@@ -189,18 +227,20 @@ void VoiceTyping::onHeard(std::uint64_t run, const std::string& text, bool final
     m_heardAt = m_hooks.now();
     schedule();
   }
-  const bool preedit = !m_running.empty();
+  const bool preedit = !unsaid(m_running, m_said).empty();
+  const std::string_view words = unsaid(text, m_said);
   if (!final) {
     m_running = text;
-    if (m_field == Field::Ready) {
-      m_hooks.preedit(tail(m_running));
+    if (m_field == Field::Ready && (preedit || !words.empty())) {
+      m_hooks.preedit(tail(words));
     }
     return;
   }
   m_running.clear();
-  if (!text.empty()) {
+  m_said = 0;
+  if (!words.empty()) {
     if (m_field == Field::Ready || m_field == Field::KeysOnly) {
-      commit(text);
+      commit(std::string(words));
     }
   } else if (preedit && m_field == Field::Ready) {
     m_hooks.preedit({});
