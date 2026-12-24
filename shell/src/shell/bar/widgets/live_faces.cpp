@@ -98,59 +98,84 @@ std::optional<LiveFaces::Shown> LiveFaces::left() { return take(leftFace()); }
 
 std::optional<LiveFaces::Shown> LiveFaces::ahead() { return take(aheadFace()); }
 
-LiveFaces::Shown LiveFaces::focus() {
-  auto running = runningFocus();
-  return *take(running.has_value() ? std::move(running) : plainFocus());
-}
+LiveFaces::Shown LiveFaces::focus() { return *take(plainFocus()); }
 
-std::optional<LivePlaceFace> LiveFaces::runningFocus() {
-  if (m_services.notifications == nullptr) {
+bool LiveFaces::watched() const { return m_services.activities != nullptr && m_services.activities->watched(); }
+
+std::optional<LivePlaceFace> LiveFaces::focusOn() {
+  const std::int64_t now = std::time(nullptr);
+  const focus::Focus* on = m_services.notifications != nullptr ? m_services.notifications->focus().current(now) : nullptr;
+  if (on == nullptr) {
     return std::nullopt;
   }
-  const auto& active = m_services.notifications->focus().active();
-  if (!active.has_value() || !active->untilEpochSec.has_value() || *active->untilEpochSec <= std::time(nullptr)) {
-    return std::nullopt;
-  }
-  m_pressing = true;
-  m_act = [this] {
-    m_services.notifications->endFocus();
-    m_hooks.changed();
-  };
-  const auto left = (*active->untilEpochSec - std::time(nullptr) + 59) / 60;
-  const focus::Focus* on = m_services.notifications->focus().find(active->focusId);
-  return LivePlaceFace{
+  LivePlaceFace face{
       .key = "focus-on",
-      .glyph = on != nullptr && !on->glyph.empty() ? on->glyph : "moon",
-      .title = i18n::tr("live-pill.focus"),
-      .subtitle = i18n::tr("live-pill.minutes", "minutes", std::to_string(left)),
+      .glyph = on->glyph.empty() ? "moon" : on->glyph,
+      .title = watched()       ? i18n::tr("live-pill.focus")
+          : on->id == "dnd" ? i18n::tr("control-center.detail.focus.dnd")
+                            : on->name,
       .detail = i18n::tr("live-pill.focus-muted"),
-      .actionGlyph = "player-stop",
   };
+  if (const auto until = m_services.notifications->focus().active()->untilEpochSec; until.has_value()) {
+    m_pressing = true;
+    m_act = [this] {
+      m_services.notifications->endFocus();
+      m_hooks.changed();
+    };
+    face.subtitle = i18n::tr("live-pill.minutes", "minutes", std::to_string((*until - now + 59) / 60));
+    face.actionGlyph = "player-stop";
+  }
+  return face;
 }
 
-LivePlaceFace LiveFaces::offerFocus(LivePlaceFace face) {
-  m_open = [this] {
-    if (m_services.notifications != nullptr) {
-      (void)m_services.notifications->startFocus(kFocusId, std::time(nullptr) + kFocusMinutes * 60, "user");
-      m_hooks.changed();
+// A press on a pill with only words to show starts a Focus, unless one is on: that one is the user's own choice, and a
+// press must not swap it for another (user, 2026-12-24). Then the pill opens what it speaks of.
+LivePlaceFace LiveFaces::offerFocus(LivePlaceFace face, std::string panel, std::string page, const char* opens) {
+  NotificationManager* notifications = m_services.notifications;
+  face.opens = true;
+  if (notifications == nullptr || notifications->doNotDisturb() || notifications->focus().find(kFocusId) == nullptr) {
+    m_open = [this, panel = std::move(panel), page = std::move(page)] { m_hooks.panel(panel, page); };
+    face.hoverTitle = i18n::tr(opens);
+    return face;
+  }
+  m_open = [this, notifications] {
+    if (!notifications->doNotDisturb()) { // one can have come on while the words were under the pointer
+      (void)notifications->startFocus(kFocusId, std::time(nullptr) + kFocusMinutes * 60, "user");
     }
+    m_hooks.changed();
   };
   face.hoverTitle = i18n::tr("live-pill.start-focus");
   if (face.tooltip.empty()) {
     face.tooltip = i18n::tr("live-pill.start-focus-tip", "minutes", std::to_string(kFocusMinutes));
   }
-  face.opens = true;
   return face;
 }
 
 LivePlaceFace LiveFaces::plainFocus() {
-  return offerFocus(LivePlaceFace{
-      .key = "focus",
-      .glyph = "focus-2",
-      .title = i18n::tr("live-pill.focus"),
-      .subtitle = i18n::tr("live-pill.minutes", "minutes", std::to_string(kFocusMinutes)),
-      .detail = i18n::tr("live-pill.focus-mutes"),
-  });
+  if (auto on = focusOn(); on.has_value()) {
+    return on->actionGlyph.empty() ? offerFocus(*std::move(on), "control-center", "detail-focus", "live-pill.show-focus")
+                                   : *std::move(on);
+  }
+  return offerFocus(
+      LivePlaceFace{
+          .key = "focus",
+          .glyph = "focus-2",
+          .title = i18n::tr("live-pill.focus"),
+          .subtitle = i18n::tr("live-pill.minutes", "minutes", std::to_string(kFocusMinutes)),
+          .detail = i18n::tr("live-pill.focus-mutes"),
+      },
+      "control-center", "detail-focus", "live-pill.show-focus"
+  );
+}
+
+void LiveFaces::openEvent(const std::string& url) {
+  m_open = [this, url] {
+    if (url.empty()) {
+      m_hooks.panel("calendar", "");
+    } else {
+      (void)net::openInBrowser(url);
+    }
+  };
 }
 
 // The time of day, or the day when it was not today.
@@ -164,9 +189,7 @@ std::string LiveFaces::clock(std::int64_t unixTime) const {
 }
 
 std::optional<LivePlaceFace> LiveFaces::leftFace() {
-  // Someone else sees the screen: what the pill holds stays, its names do not.
-  const bool watched = (m_services.notifications != nullptr && m_services.notifications->screenShared())
-      || (m_services.activities != nullptr && m_services.activities->find("recording") != nullptr);
+  const bool watched = this->watched();
   const auto now = Time::now();
   if (m_copied) {
     return LivePlaceFace{.key = "code", .glyph = "check", .title = i18n::tr("live-pill.copied")};
@@ -297,14 +320,8 @@ std::optional<LivePlaceFace> LiveFaces::aheadFace() {
     m_pressing = true;
     const CalendarEvent& event = *pick.event;
     const bool joins = !event.url.empty();
-    m_open = [this, url = event.url] {
-      if (url.empty()) {
-        m_hooks.panel("calendar", "");
-      } else {
-        (void)net::openInBrowser(url);
-      }
-    };
-    const bool watched = m_services.notifications != nullptr && m_services.notifications->screenShared();
+    openEvent(event.url);
+    const bool watched = this->watched();
     return LivePlaceFace{
         .key = "event-" + event.id,
         .glyph = "calendar-event",
@@ -331,35 +348,55 @@ std::optional<LivePlaceFace> LiveFaces::aheadFace() {
   default: break;
   }
 
-  // Nothing runs and nothing is near. A timed Focus shows what is left of it; else the pill says how long it stays
-  // free or dry, and a press uses that time.
-  if (auto running = runningFocus(); running.has_value()) {
-    return running;
+  // Nothing runs and nothing is near. A timed Focus shows what is left of it; else the pill says how long the user is
+  // busy, or how long it stays free or dry, and a press uses that time.
+  if (auto on = focusOn(); on.has_value() && !on->actionGlyph.empty()) {
+    return on;
   }
   switch (pick.face) {
-  case AheadFace::FreeTill:
-    return offerFocus(LivePlaceFace{
-        .key = "free",
+  case AheadFace::Busy:
+    openEvent(pick.event->url);
+    return LivePlaceFace{
+        .key = "busy",
         .glyph = "calendar-event",
-        .title = i18n::tr("live-pill.free-till"),
-        .subtitle = clock(Time::to_time_t(pick.event->start)),
-    });
+        .title = i18n::tr("live-pill.busy-till"),
+        .subtitle = clock(Time::to_time_t(pick.till)),
+        .hoverTitle = i18n::tr(pick.event->url.empty() ? "live-pill.show-day" : "live-pill.join"),
+        .opens = true,
+        .tooltip = watched() ? std::string() : pick.event->title,
+    };
+  case AheadFace::FreeTill:
+    return offerFocus(
+        LivePlaceFace{
+            .key = "free",
+            .glyph = "calendar-event",
+            .title = i18n::tr("live-pill.free-till"),
+            .subtitle = clock(Time::to_time_t(pick.event->start)),
+        },
+        "calendar", "", "live-pill.show-day"
+    );
   case AheadFace::WeatherTill: {
     const bool wet = live_rest::wet(weatherNow);
-    return offerFocus(LivePlaceFace{
-        .key = "weather-till",
-        .glyph = std::string(WeatherService::glyphForCode(weatherNow, weather->snapshot().current.isDay)),
-        .title = wet ? i18n::tr("live-pill.till", "condition", WeatherService::shortDescriptionForCode(weatherNow))
-                     : i18n::tr(weatherNow <= 1 ? "live-pill.clear-till" : "live-pill.dry-till"),
-        .subtitle = formatIsoTime(hours[pick.hour].timeIso, m_config.config().shell.timeFormat.c_str()),
-    });
+    return offerFocus(
+        LivePlaceFace{
+            .key = "weather-till",
+            .glyph = std::string(WeatherService::glyphForCode(weatherNow, weather->snapshot().current.isDay)),
+            .title = wet ? i18n::tr("live-pill.till", "condition", WeatherService::shortDescriptionForCode(weatherNow))
+                         : i18n::tr(weatherNow <= 1 ? "live-pill.clear-till" : "live-pill.dry-till"),
+            .subtitle = formatIsoTime(hours[pick.hour].timeIso, m_config.config().shell.timeFormat.c_str()),
+        },
+        "control-center", "weather", "live-pill.show-weather"
+    );
   }
   case AheadFace::Dry:
-    return offerFocus(LivePlaceFace{
-        .key = "dry",
-        .glyph = std::string(WeatherService::glyphForCode(weatherNow, weather->snapshot().current.isDay)),
-        .title = i18n::tr(live_rest::wet(weatherNow) ? "live-pill.wet-all-day" : "live-pill.dry"),
-    });
+    return offerFocus(
+        LivePlaceFace{
+            .key = "dry",
+            .glyph = std::string(WeatherService::glyphForCode(weatherNow, weather->snapshot().current.isDay)),
+            .title = i18n::tr(live_rest::wet(weatherNow) ? "live-pill.wet-all-day" : "live-pill.dry"),
+        },
+        "control-center", "weather", "live-pill.show-weather"
+    );
   default: return plainFocus();
   }
 }

@@ -1,4 +1,6 @@
 #include "shell/shelf/listing.h"
+#include "core/files/file_info.h"
+#include "core/files/media_info.h"
 #include "i18n/i18n.h"
 #include "launcher/files_provider.h"
 #include "system/index_client.h"
@@ -117,7 +119,11 @@ namespace shelf {
         last = stamp;
       }
       out.paths.emplace_back(path);
+      out.times.push_back(time);
+      auto info = statFile(out.paths.back());
+      out.infos.push_back(info ? std::make_shared<const FileInfo>(std::move(*info)) : nullptr);
     }
+    if (tab == Tab::Screenshots && !out.paths.empty()) out.pixels = readImageSize(out.paths.front());
     return out;
   }
 }

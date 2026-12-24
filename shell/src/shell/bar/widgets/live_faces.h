@@ -63,15 +63,20 @@ public:
   [[nodiscard]] std::optional<Shown> left();
   // What is ahead. There is always something: with nothing planned, a Focus one press away.
   [[nodiscard]] std::optional<Shown> ahead();
-  // The running Focus, or the offer of one.
+  // The Focus that is on, or the offer of one.
   [[nodiscard]] Shown focus();
 
 private:
   [[nodiscard]] std::optional<Shown> take(std::optional<LivePlaceFace> face);
   [[nodiscard]] std::optional<LivePlaceFace> leftFace();
   [[nodiscard]] std::optional<LivePlaceFace> aheadFace();
-  [[nodiscard]] std::optional<LivePlaceFace> runningFocus();
-  [[nodiscard]] LivePlaceFace offerFocus(LivePlaceFace face);
+  // The Focus that is on: with an end it counts down and can be stopped; without one only its name.
+  [[nodiscard]] std::optional<LivePlaceFace> focusOn();
+  // A press on `face` starts a Focus, or opens `page` of `panel` (`opens` says so) while one is on.
+  [[nodiscard]] LivePlaceFace offerFocus(LivePlaceFace face, std::string panel, std::string page, const char* opens);
+  void openEvent(const std::string& url);
+  // Someone else sees the screen: what a pill holds stays, its names do not.
+  [[nodiscard]] bool watched() const;
   [[nodiscard]] LivePlaceFace plainFocus();
   [[nodiscard]] std::optional<LivePlaceFace> weatherFace() const;
   [[nodiscard]] std::string clock(std::int64_t unixTime) const;

@@ -11,6 +11,7 @@ class ClipboardService;
 class Glyph;
 class Image;
 class InputArea;
+class LiveActivities;
 
 class ClipboardWidget : public Widget {
 public:
@@ -20,7 +21,7 @@ public:
     bool customImageColorize = false;
   };
 
-  ClipboardWidget(const ClipboardService* clipboard, Options options);
+  ClipboardWidget(const ClipboardService* clipboard, const LiveActivities* activities, Options options);
 
   void create() override;
 
@@ -30,6 +31,8 @@ private:
   void syncTooltip();
 
   const ClipboardService* m_clipboard = nullptr;
+  const LiveActivities* m_activities = nullptr;
+  bool m_watched = false; // someone else sees the screen: the tooltip says no text
   std::uint64_t m_serial = 0;
   Timer m_tick;
   bool m_ticked = false; // the check that answers a copy is up
