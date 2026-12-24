@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 
@@ -80,6 +81,8 @@ private:
   // x = the pointer for a slider press; a key press (x < 0) steps the slider by `step`.
   void activateWallpaper(LockEditorWallpaper::Hit hit, float x, int step = 0);
   void loadWallpaperItems();
+  // Finds out, once per file, whether the picked video decodes on the GPU (State::softwareVideo).
+  void checkPickedVideo();
   // keyboard = opened by a key: the focus moves into the opened panel.
   void activateSlots(LockEditorSlots::Hit hit, bool keyboard);
   void closePanels();
@@ -132,6 +135,7 @@ private:
   LockEditorWallpaper m_wallpaperPanel;
   LockEditorWallpaper::State m_wall;
   std::vector<LockEditorWallpaper::Item> m_wallItems;
+  std::unordered_map<std::string, bool> m_softwareVideos;
   // The Blur or Dim slider under a held pointer button.
   LockEditorWallpaper::Target m_wallDrag = LockEditorWallpaper::Target::None;
   // Each control writes its own key on Done, so an untouched slider keeps the saved value.

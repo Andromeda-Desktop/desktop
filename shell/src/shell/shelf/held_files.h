@@ -11,6 +11,8 @@
 #include <utility>
 #include <vector>
 
+struct FileInfo;
+
 namespace shelf {
   using Id = std::uint64_t;
   using Time = std::int64_t;
@@ -83,6 +85,7 @@ namespace shelf {
     std::size_t characters = 0;
     std::uintmax_t bytes = 0;
     bool directory = false;
+    std::shared_ptr<const FileInfo> info; // null once the file is gone
   };
   // Worker thread. Only a Shelf capture (`capture`) can be a Link (.desktop, Type=Link, http(s) URL) or Text (.txt).
   Detail describe(const std::filesystem::path&, bool capture);

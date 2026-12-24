@@ -114,7 +114,7 @@ with_noctalia '
   [[ $("$NOCTALIA" msg config-set desktop_icons.snap_to_grid false) == ok ]] || fail "config-set snap_to_grid false failed"
   wait_for "snap_to_grid = false did not apply" logged "$OUT/noctalia.log" "desktop free placement"
   settle_shell
-  # Projects is the first folder: top-left cell (96 x 104, 16 from the edge, plate 72).
+  # Projects is the first folder: top-left cell (96 x 112, 16 from the edge, plate 72).
   FX=$((DX + 16 + 48)); FY=$((DY + 16 + 36))
   "$POINTER" 1280 720 move "$FX" "$FY" pause 300 press 272 move $((FX + 10)) $((FY + 10)) move $((FX + 150)) $((FY + 130)) \
     move $((FX + 237)) $((FY + 211)) pause 200 move $((FX + 238)) $((FY + 211)) pause 100 release 272 > /dev/null
@@ -138,8 +138,8 @@ with_noctalia '
   wait_for "the launcher did not open again" bash -c "[[ \$(grep -c \"opened \\\"launcher\\\"\" \"$OUT/noctalia.log\") -ge 2 ]]"
   settle_shell
   [[ $(layer andromeda-panel-click-shield) == null ]] || fail "the panel still put a full-screen click shield up"
-  # The shortcut sits in cell [1,3] (96 x 104, 16 from the edge), left of the launcher pill.
-  SCX=$((DX + 16 + 96 + 48)); SCY=$((DY + 16 + 3 * 104 + 36))
+  # The shortcut sits in cell [1,3] (96 x 112, 16 from the edge), left of the launcher pill.
+  SCX=$((DX + 16 + 96 + 48)); SCY=$((DY + 16 + 3 * 112 + 36))
   presses=$(grep -c "desktop press dropcatch.desktop" "$OUT/noctalia.log" || true)
   "$POINTER" 1280 720 move "$SCX" "$SCY" click 272 > /dev/null
   wait_for "a click outside did not close the launcher" bash -c "[[ \$(grep -c \"closing \\\"launcher\\\"\" \"$OUT/noctalia.log\") -ge 2 ]]"
