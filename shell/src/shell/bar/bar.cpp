@@ -247,7 +247,7 @@ void Bar::onSecondTick() {
 BarConfig Bar::resolveBar(const BarConfig& base, const WaylandOutput& output) const {
   const Config& config = m_config->config();
   BarConfig resolved = ConfigService::resolveForOutput(base, output, config.accessibility.uiScale);
-  if (shell::dock::panelHolding(config, output) == base.name) {
+  if (shell::dock::panelHolding(config, output, m_focusBars) == base.name) {
     dock_panel::apply(resolved, ConfigService::resolveForOutput(config.dock, output, config.accessibility.uiScale));
   }
   if (m_focusBars.has_value() && !std::ranges::contains(*m_focusBars, base.name)) {

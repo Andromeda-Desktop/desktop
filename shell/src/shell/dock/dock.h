@@ -62,6 +62,8 @@ public:
   void closeAllInstances();
   void onOutputChange();
   void refresh();
+  // The bars a Focus leaves on screen (Bar::setFocusBars): a hidden one holds no dock.
+  void setFocusBars(std::optional<std::vector<std::string>> names);
   void toggleVisibility();
   void requestLayout();
   void requestRedraw();
@@ -167,6 +169,7 @@ private:
   shelf::Store* m_shelf = nullptr;
   std::function<void()> m_visibilityChanged;
   std::vector<std::string> m_lastInPanel;
+  std::optional<std::vector<std::string>> m_focusBars;
   shell::dock::TrashAccess m_trashAccess;
   DesktopFileOps* m_fileOps = nullptr;
   const LiveActivities* m_activities = nullptr;

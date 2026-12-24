@@ -990,10 +990,17 @@ void Dock::syncInstances() {
   scheduleSmartAutoHideReevaluation();
 }
 
+void Dock::setFocusBars(std::optional<std::vector<std::string>> names) {
+  m_focusBars = std::move(names);
+  if (m_platform != nullptr && !m_overlayDisplaySuppressed && outputsInPanel() != m_lastInPanel) {
+    reload();
+  }
+}
+
 std::vector<std::string> Dock::outputsInPanel() const {
   std::vector<std::string> out;
   for (const auto& output : m_platform->outputs()) {
-    if (output.done && shell::dock::panelHolding(m_config->config(), output)) {
+    if (output.done && shell::dock::panelHolding(m_config->config(), output, m_focusBars)) {
       out.push_back(output.connectorName);
     }
   }
@@ -1006,7 +1013,7 @@ bool Dock::outputAllowed(const WaylandOutput& output) const {
   }
   const DockConfig cfg =
       ConfigService::resolveForOutput(m_config->config().dock, output, m_config->config().accessibility.uiScale);
-  if (!cfg.enabled || shell::dock::panelHolding(m_config->config(), output)) {
+  if (!cfg.enabled || shell::dock::panelHolding(m_config->config(), output, m_focusBars)) {
     return false;
   }
   const bool hasStaticContent = !cfg.pinned.empty() || shell::dock::dockLauncherButtonCount(cfg) > 0;
