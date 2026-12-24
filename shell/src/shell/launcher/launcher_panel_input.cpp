@@ -461,7 +461,7 @@ bool LauncherPanel::interceptPointerEvent(const PointerEvent& event, float width
       float x = 0.0F;
       float y = 0.0F;
       Node::absolutePosition(cell, x, y);
-      kLog.debug("launcher selected row {} at {:.0f},{:.0f} {} {} {} {}", m_results[m_selectedIndex].title, event.sx,
+      kLog.debug("launcher selected row {} at {:.0f},{:.0f} {} {} {} {}", Private{m_results[m_selectedIndex].title}, event.sx,
                  event.sy, x, y, cell->width(), cell->height());
     }
   }

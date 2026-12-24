@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <print>
@@ -196,13 +197,84 @@ namespace {
     return ok;
   }
 
+  // A tag stands for the user's own words, the same one for the same words.
+  bool hidesPrivateWords() {
+    const std::string line = std::format("{} files for \"{}\"", 3, Private{"tax return"});
+    bool ok = expect(!line.contains("tax") && line.starts_with("3 files for \"<") && line.ends_with(", 10 bytes>\""), line.c_str());
+    ok = expect(std::format("{}", Private{"tax return"}) == std::format("{}", Private{"tax return"}), "one text, two tags") && ok;
+    ok = expect(std::format("{}", Private{"tax return"}) != std::format("{}", Private{"tax report"}), "two texts, one tag") && ok;
+    ok = expect(std::format("{} {}", Private{"4"}, Private{"Taxes"}).starts_with("4 <"), "a workspace number has a tag") && ok;
+    return expect(std::format("{}", Private{""}).empty(), "an empty text has a tag") && ok;
+  }
+
+  std::string line(auto&&... args) { return detail::logLine("{}", args...); }
+
+  // A line needs no Private for a path or an address, in the argument itself or inside an error text.
+  bool hidesFilesAndAddresses() {
+    bool ok = true;
+    const auto hides = [&ok](std::string_view text, std::string_view start, std::string_view end) {
+      const std::string shown = line(text);
+      const bool clean = !shown.contains("Tax") && !shown.contains("anna") && shown.starts_with(start) && shown.ends_with(end);
+      ok = expect(clean, std::format("\"{}\" reads \"{}\"", text, shown).c_str()) && ok;
+    };
+    hides("/home/anna/Documents/Tax 2026.pdf", "~/<", " bytes>.pdf");
+    hides("~/Tax 2026", "~/<", " bytes>");
+    hides("/home/bob/Tax.txt", "/<", " bytes>.txt");
+    hides("/run/media/anna/USB/Tax.ods", "/run/media/<", " bytes>.ods");
+    hides("/tmp/mozilla_anna0/Tax.pdf", "/tmp/<", " bytes>.pdf");
+    hides("/home/anna/.local/share/Trash/files/Tax.pdf", "~/<", " bytes>.pdf");
+    hides("/var/home/anna/Tax.pdf", "/<", " bytes>.pdf");
+    hides("/run/user/1000/gvfs/smb-share:server=anna/Tax.pdf", "/<", " bytes>.pdf");
+    hides("file:///home/anna/Tax%202026.pdf", "file://~/<", " bytes>.pdf");
+    hides("https://drive.example/anna/Tax?key=1", "https:<", " bytes>");
+    hides("mailto:anna@example.com", "mailto:<", " bytes>");
+    // The error after a path stays, also when the name holds a colon or a quote.
+    hides("cannot open /home/anna/Tax: 2026.pdf: No such file or directory", "cannot open ~/<", ">.pdf: No such file or directory");
+    hides("Error opening file \u201c/home/anna/Tax.pdf\u201d: Permission denied", "Error opening file \u201c~/<", ">.pdf\u201d: Permission denied");
+    hides("filesystem error: cannot rename: Is a directory [/home/anna/Tax's] [/home/anna/b]", "filesystem error: cannot rename: Is a directory [~/<", ">]");
+    hides("first /home/anna/Tax\nsecond line", "first ~/<", ">\nsecond line");
+    hides("[json.exception.parse_error.101] parse error at line 1: invalid literal; last read: '\"summary\":\"Tax's'",
+          "[json.exception.parse_error.101] parse error at line 1: invalid literal; last read: '<", " bytes>'");
+    ok = expect(std::format("{}", PrivateQuotes{"Connection 'Tax's Wi-Fi' is not available"}).starts_with("Connection '<"), "a quoted name shows") && ok;
+    const auto keeps = [&ok](std::string_view text, std::string_view expected) {
+      ok = expect(line(text) == expected, std::format("\"{}\" reads \"{}\"", text, line(text)).c_str()) && ok;
+    };
+    keeps("/usr/share/andromeda/assets: ok", "/usr/share/andromeda/assets: ok");
+    keeps("/home/anna/.config/andromeda/andromeda.toml:12: bad key", "~/.config/andromeda/andromeda.toml:12: bad key");
+    keeps("/org/bluez/hci0/dev_00", "/org/bluez/hci0/dev_00");
+    keeps("/run/user/1000/andromeda.sock", "/run/user/1000/andromeda.sock");
+    keeps("/dev/dri/card0 3/4 a / b data: 5 C: and/or", "/dev/dri/card0 3/4 a / b data: 5 C: and/or");
+    // `andromeda debug` cleans lines that are clean already.
+    for (const std::string_view text : {"open '/home/anna/Tax a.pdf' (try 2)", "/run/media/anna/USB/Tax.ods", "/home/bob/Tax",
+                                        "get https://drive.example/Tax now", "file:///home/anna/Tax.pdf", "mailto:anna@example.com",
+                                        "bad; last read: '\"Tax'"}) {
+      const std::string once = withoutPrivatePaths(text);
+      ok = expect(withoutPrivatePaths(once) == once, std::format("cleaned twice, \"{}\" reads \"{}\"", once, withoutPrivatePaths(once)).c_str()) && ok;
+    }
+    // The output of a program can come as one long line: the time grows with its length, not with its square.
+    std::string output;
+    while (output.size() < 400'000) {
+      output += "a /usr/x <3f9a, 14 bytes> [b] ";
+    }
+    const auto started = std::chrono::steady_clock::now();
+    ok = expect(withoutPrivatePaths(output) == output, "a long line changed") && ok;
+    ok = expect(std::chrono::steady_clock::now() - started < std::chrono::seconds(2), "a long line takes too long to clean") && ok;
+    ok = expect(detail::logLine("{:>6}|{:<4}|{}", "a/b", std::string("x:"), 7) == "   a/b|x:  |7", "a text argument lost its format") && ok;
+    return ok;
+  }
+
 } // namespace
 
 int main() {
+  // The tests that read titles in logs set it.
+  unsetenv("ANDROMEDA_LOG_PRIVATE");
+  setenv("HOME", "/home/anna", 1);
   setLogLevel(LogLevel::Error);
 
   bool ok = true;
   ok = parsesLogLevels() && ok;
+  ok = hidesPrivateWords() && ok;
+  ok = hidesFilesAndAddresses() && ok;
   ok = readsLogLevelEnvironment() && ok;
   ok = writesCappedLogLines() && ok;
   ok = rotatesWhileRunning() && ok;

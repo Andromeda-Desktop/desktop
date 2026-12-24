@@ -71,5 +71,5 @@ void wlrLogHandler(enum wlr_log_importance importance, const char* fmt, va_list 
   if (level == LogLevel::Error && message.ends_with("Atomic commit failed: Device or resource busy")) {
     level = LogLevel::Debug;
   }
-  detail::logMessage(level, "wlr", message);
+  detail::logMessage(level, "wlr", withoutPrivatePaths(message));
 }

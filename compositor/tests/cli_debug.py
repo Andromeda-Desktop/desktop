@@ -71,7 +71,7 @@ with tempfile.TemporaryDirectory() as root:
         {"__REALTIME_TIMESTAMP": str((now - 1200) * 1_000_000), "SYSLOG_IDENTIFIER": "andromeda", "PRIORITY": "6",
          "MESSAGE": "10:40:00.000 [\u001b[31mERR\u001b[0m] [\u001b[34mdrm\u001b[0m] page flip failed"},
         {"__REALTIME_TIMESTAMP": str((now - 1100) * 1_000_000), "SYSLOG_IDENTIFIER": "andromeda-shell",
-         "PRIORITY": "6", "MESSAGE": "10:41:00.000 [\u001b[33mWRN\u001b[0m] tray slow"},
+         "PRIORITY": "6", "MESSAGE": "10:41:00.000 [\u001b[33mWRN\u001b[0m] tray slow for /home/asha/Tax return.pdf"},
         {"__REALTIME_TIMESTAMP": str((now - 1000) * 1_000_000), "SYSLOG_IDENTIFIER": "andromeda-shell",
          "PRIORITY": "6", "MESSAGE": "10:42:00.000 [\u001b[32mINF\u001b[0m] ready"},
         {"__REALTIME_TIMESTAMP": str((now - 900) * 1_000_000), "SYSLOG_IDENTIFIER": "andromeda-system",
@@ -143,6 +143,9 @@ with tempfile.TemporaryDirectory() as root:
             fail(f"report dir lacks {name}", out.stdout)
     if "tray slow" not in (report_dir / "journal.txt").read_text():
         fail("journal.txt lacks the warning")
+    # A line of a service or of an older version that logged the path as it is.
+    if "Tax" in out.stdout + "".join(path.read_text() for path in report_dir.iterdir()):
+        fail("the report names a file of the user", (report_dir / "journal.txt").read_text())
 
     out = run("log", "shell", "--since", "1h")
     if out.returncode != 0 or "andromeda-shell warn tray slow" not in out.stdout or "ready" in out.stdout:
