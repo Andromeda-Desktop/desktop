@@ -130,14 +130,19 @@ namespace settings::pieces {
     return row;
   }
 
+  std::unique_ptr<Flex> piece(float scale) {
+    auto out = plate(FlexDirection::Vertical, scale);
+    out->setAlign(FlexAlign::Stretch);
+    out->setGap(Tokens::spaceP12 * scale);
+    out->setPadding(Tokens::spaceP16 * scale);
+    return out;
+  }
+
   std::unique_ptr<Flex> titled(std::string title, std::unique_ptr<Node> control, float scale) {
-    auto piece = plate(FlexDirection::Vertical, scale);
-    piece->setAlign(FlexAlign::Stretch);
-    piece->setGap(Tokens::spaceP12 * scale);
-    piece->setPadding(Tokens::spaceP16 * scale);
-    piece->addChild(name(std::move(title), FontWeight::SemiBold, scale));
-    piece->addChild(std::move(control));
-    return piece;
+    auto out = piece(scale);
+    out->addChild(name(std::move(title), FontWeight::SemiBold, scale));
+    out->addChild(std::move(control));
+    return out;
   }
 
   std::unique_ptr<Flex> line(std::string_view glyph, std::string title, std::unique_ptr<Node> control, float scale) {

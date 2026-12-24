@@ -400,7 +400,9 @@ namespace settings {
          // The Dock page's pieces.
          "dock.enabled", "dock.position", "dock.hide", "theme-overrides.dock.icon", "dock.icon_size",
          "dock.magnification", "dock.magnification_scale", "dock.active_monitor_only", "dock.show_running",
-         "dock.show_dots", "dock.show_stacks", "dock.show_trash", "dock.launcher_position", "dock.launcher_icon"}
+         "dock.show_dots", "dock.show_stacks", "dock.show_trash", "dock.launcher_position", "dock.launcher_icon",
+         // On the Network page.
+         "shell.offline_mode"}
     );
 
     const RowRule* rowRule(const SettingEntry& entry) {

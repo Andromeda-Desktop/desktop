@@ -117,3 +117,8 @@ S1 | shell/src/shell/settings/settings_selection_style.h | kPageSearchFieldWidth
 S1 | shell/src/shell/settings/settings_content_dock.cpp | kStripHeight = | Dock page strip: the largest dock it draws (60) plus its padding and some wallpaper
 S1 | shell/src/shell/settings/settings_pieces.h | kChoiceWidth = | Settings choice picture 80 x 50: four stand side by side in half a page
 S1 | shell/src/shell/settings/settings_pieces.h | kChoiceHeight = | Settings choice picture 80 x 50, the shape of a screen
+S1 | shell/src/shell/settings/settings_content_vpn.cpp | kDropTextWidth = | Add VPN: the words under the drop target break into two short lines
+S1 | shell/src/shell/settings/settings_content_vpn.cpp | kCameraWidth = | Add VPN: the camera's picture while scanning, 320 x 200
+S1 | shell/src/shell/settings/settings_content_vpn.cpp | kCameraHeight = | Add VPN: the camera's picture while scanning, 320 x 200
+S1 | shell/src/shell/settings/settings_vpn_route.cpp | kLabelWidth = | VPN route picture: a stop's name, cut before it meets the next one's
+S1 | shell/src/shell/settings/settings_vpn_route.cpp | kLabelHeight = | VPN route picture: one caption line

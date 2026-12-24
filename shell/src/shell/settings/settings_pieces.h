@@ -41,6 +41,8 @@ namespace settings::pieces {
   // The quiet line over a group of pieces.
   [[nodiscard]] std::unique_ptr<Flex> heading(std::string text, float scale);
 
+  // A piece for whatever the caller adds, one under the other.
+  [[nodiscard]] std::unique_ptr<Flex> piece(float scale);
   // A name over its control.
   [[nodiscard]] std::unique_ptr<Flex> titled(std::string title, std::unique_ptr<Node> control, float scale);
   // A name and its control in one line; `glyph` may be empty.

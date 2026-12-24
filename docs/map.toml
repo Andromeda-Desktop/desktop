@@ -511,6 +511,15 @@ test = "tests/e2e/settings_dialog.sh"
 build = "shell"
 
 [[feature]]
+name = "network and vpn page"
+keywords = ["network page", "add vpn", "vpn settings", "vpn page", "scan vpn code"]
+module = "shell"
+entry = ["shell/src/shell/settings/vpn_page.h", "shell/src/shell/settings/settings_content_vpn.cpp", "shell/src/shell/settings/settings_window_network.cpp"]
+test = "shell/tests/vpn_files_test.cpp"
+build = "shell"
+notes = "VpnPage holds what the page is doing (choosing, reading, scanning, reviewing, checking); the content files only draw it. The work is behind VpnSetup in libdesk-system."
+
+[[feature]]
 name = "settings search"
 keywords = ["settings search", "find setting", "search settings"]
 module = "shell"

@@ -30,6 +30,7 @@
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_places.h"
 #include "shell/settings/settings_selection_style.h"
+#include "shell/settings/vpn_page.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "system/app_permissions.h"
 #include "system/dependency_service.h"
@@ -45,6 +46,7 @@
 #include "ui/style.h"
 #include "util/clamp.h"
 #include "util/string_utils.h"
+#include "wayland/drag_and_drop.h"
 #include "wayland/toplevel_surface.h"
 
 #include <algorithm>
@@ -656,6 +658,7 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
     return;
   }
   m_wayland->registerSettings(m_surface->wlSurface());
+  attachDropTarget();
   // The maximize button shows restore while maximized.
   m_surface->setStateCallback([this, maximized = false](const ToplevelState& state) mutable {
     if (state.maximized != maximized) {
@@ -817,6 +820,11 @@ void SettingsWindow::destroyWindow() {
     m_selectPopup->closeSelectDropdown();
   }
   m_sceneRoot.reset();
+  m_vpnPage.reset();
+  m_vpnDropping = false;
+  if (DragAndDrop* dnd = m_surface != nullptr ? m_wayland->dragAndDrop() : nullptr; dnd != nullptr) {
+    dnd->clearTarget(m_surface->wlSurface());
+  }
   m_surface.reset();
   m_pointerInside = false;
   m_output = nullptr;
