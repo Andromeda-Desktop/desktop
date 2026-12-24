@@ -107,19 +107,23 @@ with_noctalia '
   expect "Photos||,Focus|25 min|" "after Do Not Disturb ended"
 
   # The app takes its code back once it was used: the pill lets it go too.
-  code=$(notify-send -p -t 0 -a Bank "Your sign-in code" "Your verification code is 193755")
+  # With a button it outlives its banner, so the app can still take it back.
+  notify-send -p -t 1000 -a Bank -A open=Open "Your sign-in code" "Your verification code is 193755" > "$OUT/code.txt" &
   expect "193755||,Focus|25 min|" "a second login code"
   gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications \
-    --method org.freedesktop.Notifications.CloseNotification "$code" > /dev/null
+    --method org.freedesktop.Notifications.CloseNotification "$(head -n 1 "$OUT/code.txt")" > /dev/null
   expect "Photos||,Focus|25 min|" "after the app took its code back"
 
   # Copied from its banner, it leaves the pill as well.
-  notify-send -t 0 -a Bank "Your sign-in code" "Your verification code is 640218" > /dev/null &
+  notify-send -t 8000 -a Bank "Your sign-in code" "Your verification code is 640218" > /dev/null &
   sleep 2
-  settle_shell
-  "'"$POINTER"'" 1280 720 move 640 139 pause 200 click 272 > /dev/null
   copied() { [[ $(wl-paste -n) == 640218 ]]; }
-  poll_for 5 copied || fail "the banner did not copy its code"
+  # Its button: lower where the banner opens under the clock than where it takes the place of the clock.
+  for button in 139 99; do
+    "'"$POINTER"'" 1280 720 move 640 "$button" pause 200 click 272 > /dev/null
+    poll_for 1 copied && break
+  done
+  copied || fail "the banner did not copy its code"
   "'"$POINTER"'" 1280 720 move 900 300 > /dev/null
   expect "Photos||,Focus|25 min|" "after the code was copied from its banner"
 
