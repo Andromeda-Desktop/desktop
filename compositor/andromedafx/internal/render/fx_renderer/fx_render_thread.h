@@ -71,6 +71,10 @@ void fx_render_thread_cancel(struct fx_render_thread* thread, fx_submit_done_fn 
 int64_t fx_render_thread_busy_since_ns(const struct fx_render_thread* thread);
 bool fx_render_thread_work_pending(const struct fx_render_thread* thread);
 
+// The user is back after a pause: makes the frame buffers dropped meanwhile again before an animation needs them, one
+// at a time from the event loop. Cheap to call on every input event.
+void fx_render_thread_expect_frames(struct fx_render_thread* thread);
+
 // Test hook: the next job sleeps `ms` before its ops, as a submit stuck on another process's buffer lock does.
 void fx_render_thread_inject_stall(struct fx_render_thread* thread, int ms);
 

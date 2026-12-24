@@ -61,6 +61,8 @@ struct fx_render_thread {
   struct wl_event_source* source;
   struct wl_event_source* idle_kick;
   struct wl_event_source* slot_trim; // fires FX_SHM_SLOT_IDLE_MS after the last job: frees idle shm staging slots
+  struct wl_event_source* restore;   // makes the trimmed frame buffers again, one per firing
+  bool trimmed;                      // the trim has run since the last restore
   pthread_t thread;
 
   // Main thread only.
@@ -285,6 +287,32 @@ static void start_job(struct fx_render_thread* thread) {
   pthread_mutex_unlock(&thread->mutex);
 }
 
+// Between two buffers, so that a frame can start.
+#define RESTORE_STEP_MS 2
+
+static int restore_buffers(void* data) {
+  struct fx_render_thread* thread = data;
+  if (thread->location != FX_CONTEXT_HOME || fx_renderer_restore_frame_buffer(thread->renderer)) {
+    wl_event_source_timer_update(thread->restore, RESTORE_STEP_MS);
+  } else if (thread->slot_trim != NULL) {
+    wl_event_source_timer_update(thread->slot_trim, FX_SHM_SLOT_IDLE_MS);
+  }
+  return 0;
+}
+
+void fx_render_thread_expect_frames(struct fx_render_thread* thread) {
+  if (!thread->trimmed) {
+    return;
+  }
+  thread->trimmed = false;
+  if (thread->restore == NULL) {
+    thread->restore = wl_event_loop_add_timer(thread->loop, restore_buffers, thread);
+  }
+  if (thread->restore != NULL) {
+    wl_event_source_timer_update(thread->restore, 1);
+  }
+}
+
 static int trim_slots(void* data) {
   struct fx_render_thread* thread = data;
   // Away: the job's finish arms the timer again.
@@ -296,6 +324,7 @@ static int trim_slots(void* data) {
   fx_renderer_share_backdrops(thread->renderer);
   const bool imports = fx_renderer_trim_client_imports(thread->renderer, now, FX_CLIENT_IMPORT_IDLE_MS);
   const bool frame_buffers = fx_renderer_trim_frame_buffers(thread->renderer, now, FX_FRAME_BUFFER_IDLE_MS);
+  thread->trimmed = true;
   if (slots || imports) {
     wl_event_source_timer_update(thread->slot_trim, FX_SHM_SLOT_IDLE_MS);
   } else if (frame_buffers) {
@@ -440,6 +469,9 @@ void fx_render_thread_destroy(struct fx_render_thread* thread) {
 
   if (thread->slot_trim != NULL) {
     wl_event_source_remove(thread->slot_trim);
+  }
+  if (thread->restore != NULL) {
+    wl_event_source_remove(thread->restore);
   }
   if (thread->idle_kick != NULL) {
     wl_event_source_remove(thread->idle_kick);
