@@ -52,7 +52,8 @@ with_noctalia '
   first_is() { [[ $(first) == "$1" ]]; }
   expect() { poll_for 8 first_is "$1" || fail "$2: wanted $1, got $(first)"; }
   owned() { gdbus call --session -d org.freedesktop.DBus -o /org/freedesktop/DBus -m org.freedesktop.DBus.NameHasOwner "$NAME" | grep -q true; }
-  expect "-" "an idle bar"
+  idle="Focus 25 min|Mutes pop-ups|" # what is ahead rests in the first place while no job needs it
+  expect "$idle" "an idle bar"
   ! owned || fail "the bar started the file daemon"
 
   "$FILEOPS" > "$OUT/fileops.log" 2>&1 &
@@ -79,14 +80,14 @@ with_noctalia '
   "$POINTER" 1280 720 move 172 "$y" click 272 > /dev/null
   poll_for 5 state_is "$job" cancelled || fail "the button did not cancel the copy"
   "$POINTER" 1280 720 move 900 200 > /dev/null
-  expect "-" "after the cancel"
+  expect "$idle" "after the cancel"
   [[ $(cat "$H/to/plan.txt") == old && $(ls "$H/to" | wc -l) == 1 ]] || fail "the cancelled copy changed the folder"
 
   job=$(copy)
   expect "$asks" "the second copy"
   gdbus call --session -d "$NAME" -o "$job" -m "$NAME.Job.ResolveConflict" keep_both true > /dev/null
   poll_for 5 state_is "$job" done || fail "the answered copy did not end"
-  expect "-" "after the answer"
+  expect "$idle" "after the answer"
   [[ $(ls "$H/to" | wc -l) == 2 ]] || fail "keep both did not add a file"
 '
 echo "ok bar_file_jobs"

@@ -8,6 +8,8 @@ source "$(dirname "$0")/lib.sh"
 boot_headless 1
 
 HOME_DIR=$RUNTIME/home
+# Without an answer, search also has a row that asks about Flathub.
+printf '\n[shell.launcher.providers.store]\nglobal = false\n' >> "$HOME_DIR/.config/andromeda/shell/config.toml"
 mkdir -p "$RUNTIME/bin" "$HOME_DIR/.local/share/applications" "$HOME_DIR/.config" "$HOME_DIR/.mozilla/firefox/abc.default"
 cat > "$RUNTIME/bin/e2e-browser" << BROWSER
 #!/bin/sh
