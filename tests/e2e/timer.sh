@@ -61,7 +61,13 @@ with_noctalia '
   sleep 4
   "$NOCTALIA" > "$OUT/noctalia-again.log" 2>&1 &
   wait_for "the timers were not back: $(state 2>&1)" is "oven:done,bread:running,focus:paused"
-  settle_shell; sleep 1; grim "$OUT/late.png"
+  # Negated: tesseract misreads light text on dark glass.
+  pop_up_says() {
+    grim -g "460,0 360x140" "$OUT/pop-up.png"
+    magick "$OUT/pop-up.png" -colorspace Gray -negate -resize 300% png:- | tesseract - - --psm 11 2> /dev/null | grep -qi "$1"
+  }
+  wait_for "the pop-up of the one that ended did not come back" pop_up_says "oven is done"
+  grim "$OUT/late.png"
   left=$(msg timer-status | jq ".[] | select(.name == \"bread\") | .left")
   ((left < 297 && left > 240)) || fail "bread has $left s left"
 '
