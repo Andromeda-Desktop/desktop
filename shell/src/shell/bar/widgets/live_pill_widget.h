@@ -1,8 +1,7 @@
 #pragma once
 
-#include "core/timer_manager.h"
 #include "shell/bar/widget.h"
-#include "shell/live_activity/center_pick.h"
+#include "shell/bar/widgets/live_faces.h"
 #include "shell/live_activity/live_place_view.h"
 
 #include <functional>
@@ -10,14 +9,6 @@
 #include <optional>
 #include <string>
 
-class CalendarService;
-class ClipboardService;
-class ConfigService;
-class LeftBehind;
-class LiveActivities;
-class MprisService;
-class NotificationManager;
-class WeatherService;
 struct LiveActivity;
 struct wl_output;
 
@@ -27,25 +18,8 @@ class LivePillWidget : public Widget {
 public:
   enum class Side : std::uint8_t { Left, Ahead };
 
-  // One switch per kind; a kind that is off makes room for the next one.
-  struct Options {
-    bool codes = true;
-    bool downloads = true;
-    bool song = true;
-    bool files = true;
-    bool events = true;
-    bool weather = true;
-  };
-
-  struct Services {
-    const LiveActivities* activities = nullptr;
-    LeftBehind* left = nullptr;
-    MprisService* mpris = nullptr;
-    WeatherService* weather = nullptr;
-    CalendarService* calendar = nullptr;
-    NotificationManager* notifications = nullptr;
-    ClipboardService* clipboard = nullptr;
-  };
+  using Options = LiveFaces::Options;
+  using Services = LiveFaces::Services;
 
   LivePillWidget(Side side, Services services, ConfigService& config, wl_output* output, Options options);
   ~LivePillWidget() override;
@@ -65,27 +39,18 @@ private:
   void doLayout(Renderer& renderer, float containerWidth, float containerHeight) override;
   void doUpdate(Renderer& renderer) override;
   void sync();
-  [[nodiscard]] std::optional<LivePlaceFace> leftFace();
-  [[nodiscard]] std::optional<LivePlaceFace> aheadFace();
-  [[nodiscard]] std::optional<LivePlaceFace> weatherFace() const;
-  [[nodiscard]] std::string clock(std::int64_t unixTime) const;
+  [[nodiscard]] std::optional<LiveFaces::Shown> running();
   void open();
   void act();
-  void waitForMinute();
 
   Side m_side;
-  Services m_services;
-  ConfigService& m_config;
+  const LiveActivities* m_activities = nullptr;
   wl_output* m_output = nullptr;
-  Options m_options;
+  LiveFaces m_faces;
   std::unique_ptr<LivePlaceView> m_view;
   // What a press on the pill and on its button do, for the face it shows.
   std::function<void()> m_open;
   std::function<void()> m_act;
-  std::string m_songKey; // the player and track the pause time belongs to
-  std::optional<center_pick::Clock::time_point> m_paused;
+  bool m_dot = false;
   bool m_covered = false;
-  bool m_copied = false; // the code was just copied: the check stays a moment
-  Timer m_copiedEnd;
-  Timer m_minute;
 };

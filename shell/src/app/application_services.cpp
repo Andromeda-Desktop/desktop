@@ -437,10 +437,13 @@ void Application::syncLiveActivity() {
     }
   }
   std::optional<LiveActivity> first;
-  if (!items.empty()) {
+  // The open card of everything live already shows a ringing call, with both its buttons.
+  const bool inCard = m_panelManager.isOpenPanel("live") && !items.empty() && items.front().overFullscreen;
+  if (!items.empty() && !inCard) {
     first = items.front();
   }
   m_liveActivities.set(std::move(items));
+  m_panelManager.refreshPanel("live");
   m_liveActivity.setActivity(std::move(first));
   m_bar.refresh();
 }

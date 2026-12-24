@@ -108,7 +108,7 @@ namespace desktop_layout {
           48, std::nullopt, 12, 0, 4, 40.0 / 48.0, Tokens::radiusR12
       };
       static const BarRow macos{
-          {"brand", "macos_app"}, {}, {"tray", "group:tools", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"},
+          {"brand", "macos_app"}, {}, {"live_capsules", "tray", "group:tools", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"},
           32, std::nullopt, 12, 16, 16, 24.0 / 32.0, Tokens::radiusR12, true
       };
       return preset == "windows" ? &windows : preset == "macos" ? &macos : nullptr;

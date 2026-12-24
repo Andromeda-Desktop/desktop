@@ -31,6 +31,7 @@ namespace noctalia::config {
     constexpr int kDesktopLayoutBarsMigrationVersion = 26;
     constexpr int kLivePlacesMigrationVersion = 27;
     constexpr int kToolsGroupMigrationVersion = 28;
+    constexpr int kLiveCapsulesMigrationVersion = 29;
 
     // lockscreen.style (ryoku | classic) became lockscreen.theme (ryoku | andromeda). keepRyokuWhenUnset writes ryoku
     // when neither key is set, for installs from before the theme key.
@@ -248,6 +249,25 @@ namespace noctalia::config {
         tools.insert_or_assign("padding", 0);
         groups->push_back(std::move(tools));
         end->insert(end->begin() + 1, "group:tools");
+      }
+    }
+
+    // The macOS layout gained its live capsules before the tray. A lane the user changed stays.
+    void migrateLiveCapsules(toml::table& root, const toml::table&, schema::Diagnostics&) {
+      auto* bars = root["bar"].as_table();
+      if (bars == nullptr) {
+        return;
+      }
+      static constexpr std::array<std::string_view, 7> kSaved{
+          "tray", "group:tools", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications",
+      };
+      for (auto&& [name, node] : *bars) {
+        auto* bar = node.as_table();
+        auto* end = bar != nullptr ? (*bar)["end"].as_array() : nullptr;
+        const auto entry = [](const toml::node& item) { return item.value<std::string_view>().value_or(""); };
+        if (end != nullptr && std::ranges::equal(*end, kSaved, {}, entry)) {
+          end->insert(end->begin(), "live_capsules");
+        }
       }
     }
 
@@ -847,6 +867,11 @@ namespace noctalia::config {
             .toVersion = kToolsGroupMigrationVersion,
             .summary = "bar: the Windows and macOS layouts gain the Shelf, clipboard and capture symbols",
             .apply = migrateToolsGroup,
+        },
+        {
+            .toVersion = kLiveCapsulesMigrationVersion,
+            .summary = "bar: the macOS layout says what you left and what is ahead",
+            .apply = migrateLiveCapsules,
         },
     };
     return migrations;

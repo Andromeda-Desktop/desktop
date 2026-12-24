@@ -184,6 +184,7 @@ struct BluetoothState;
 struct NetworkState;
 struct PowerProfilesState;
 
+class LivePanel;
 namespace shelf { class ShelfPanel; }
 
 class Application {
@@ -538,6 +539,7 @@ private:
   Bar m_bar;
   Dock m_dock;
   shelf::ShelfPanel* m_shelf = nullptr; // owned by m_panelManager
+  LivePanel* m_livePanel = nullptr; // the panel manager owns it
   DesktopWidgetsController m_desktopWidgetsController;
   DesktopIcons m_desktopIcons;
   LockScreen m_lockScreen;

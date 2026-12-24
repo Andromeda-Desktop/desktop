@@ -62,6 +62,7 @@ namespace settings {
           {"notification-center", "Notifications"},
           {"session", "Power Menu"},        {"wallpaper", "Wallpaper"},
           {"shelf", "Files Shelf"},
+          {"live", "Everything Live"},
           {"display-mode", "Display Mode"},
       };
       const std::string panel = firstWord(rest);
@@ -142,7 +143,7 @@ namespace settings {
   }
 
   std::span<const std::string_view> shellActions() {
-    static constexpr std::array<std::string_view, 26> kShell{
+    static constexpr std::array<std::string_view, 27> kShell{
         "panel-toggle launcher",       "panel-toggle launcher /emo",  "panel-toggle clipboard",
         "panel-toggle control-center", "panel-toggle notification-center", "panel-toggle session",
         "panel-open wallpaper",        "settings-open",               "activity-open",
@@ -151,7 +152,7 @@ namespace settings {
         "screen-record-toggle",        "volume-up",                   "volume-down",
         "volume-mute",                 "mic-mute",                    "media toggle",
         "media next",                  "media previous",              "brightness-up",
-        "brightness-down",            "panel-toggle shelf",
+        "brightness-down",            "panel-toggle shelf",          "panel-toggle live",
     };
     return kShell;
   }

@@ -147,21 +147,26 @@ std::unique_ptr<Widget> WidgetFactory::create(
     bool verticalBar;
   };
 
+  static constexpr auto liveServices = [](const WidgetFactory& f) {
+    return LiveFaces::Services{
+        .activities = f.m_liveActivities,
+        .left = f.m_left,
+        .mpris = f.m_mpris,
+        .weather = f.m_weather,
+        .calendar = f.m_calendar,
+        .notifications = f.m_notifications,
+        .clipboard = f.m_clipboard,
+    };
+  };
   static constexpr auto createLivePill = [](const WidgetFactory& f, const BuiltinWidgetContext& context, LivePillWidget::Side side) {
     const auto& definition = side == LivePillWidget::Side::Left ? liveLeftWidgetDefinition() : liveAheadWidgetDefinition();
     return createWidget<LivePillWidget>(
-        context.contentScale, side,
-        LivePillWidget::Services{
-            .activities = f.m_liveActivities,
-            .left = f.m_left,
-            .mpris = f.m_mpris,
-            .weather = f.m_weather,
-            .calendar = f.m_calendar,
-            .notifications = f.m_notifications,
-            .clipboard = f.m_clipboard,
-        },
-        f.m_configService, context.output, definition.resolve(context.config, context.settingContext)
+        context.contentScale, side, liveServices(f), f.m_configService, context.output,
+        definition.resolve(context.config, context.settingContext)
     );
+  };
+  static constexpr auto createLivePlaces = [](const WidgetFactory& f, const BuiltinWidgetContext& context, LivePlacesWidget::Look look) {
+    return createWidget<LivePlacesWidget>(context.contentScale, look, liveServices(f), f.m_configService, context.output);
   };
 
   // A clock without its own format follows the Date & Time settings. One with its own format and
@@ -370,13 +375,14 @@ std::unique_ptr<Widget> WidgetFactory::create(
       {"live_ahead", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             return createLivePill(f, context, LivePillWidget::Side::Ahead);
           }},
+      {"live_capsules", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
+            return createLivePlaces(f, context, LivePlacesWidget::Look::Capsules);
+          }},
       {"live_left", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             return createLivePill(f, context, LivePillWidget::Side::Left);
           }},
       {"live_places", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
-            return createWidget<LivePlacesWidget>(
-                context.contentScale, f.m_liveActivities, f.m_weather, f.m_calendar, f.m_configService, context.output
-            );
+            return createLivePlaces(f, context, LivePlacesWidget::Look::Places);
           }},
       {"lock_keys", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             if (f.m_lockKeys == nullptr) {

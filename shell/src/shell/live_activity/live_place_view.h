@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/controls/focus_ring.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -26,11 +28,13 @@ struct LivePlaceFace {
   std::string glyph;
   std::string title;
   std::string subtitle;    // in a pill: the value behind the title ("Free till" 16:00), never cut
+  std::string detail;      // for a place with two lines: the second, when `subtitle` belongs to the first
   std::string hoverTitle;  // a pill under the pointer: what a press does
   Tone tone = Tone::Quiet;
   std::optional<float> progress; // 0..1
   std::string actionGlyph;       // empty: no button
   bool actionDestructive = false;
+  std::string secondGlyph;       // a second button before it; only a row of the card has room for one
   std::size_t more = 0; // running things that wait for a place
   bool opens = false;   // a press on the face opens something
   std::string tooltip;
@@ -45,12 +49,14 @@ public:
   struct Callbacks {
     std::function<void()> open;
     std::function<void()> action;
+    std::function<void()> second;
     std::function<void(bool)> hover; // the pointer entered or left the place
     std::function<void()> redraw;
   };
 
-  // Place: two lines in a tall cell of a full-width bar. Pill: one line in an island of its own.
-  enum class Form : std::uint8_t { Place, Pill };
+  // Place: two lines in a tall cell of a full-width bar. Pill: one line in an island of its own. Capsule: a smaller pill
+  // with a soft fill, on a menu bar that has no islands.
+  enum class Form : std::uint8_t { Place, Pill, Capsule };
 
   LivePlaceView(float contentScale, Callbacks callbacks, Form form = Form::Place);
 
@@ -59,7 +65,12 @@ public:
   void setAnimationManager(AnimationManager* animations) noexcept { m_animations = animations; }
   // Shows `face`; none empties the place. Returns whether anything changed.
   bool show(std::optional<LivePlaceFace> face);
+  // As wide as high: only the symbol, with its ring while something counts.
   void layout(Renderer& renderer, float x, float width, float height);
+  // In a card the keyboard reaches the row and its buttons.
+  void takeKeys();
+  [[nodiscard]] InputArea* focusArea() const noexcept { return m_root; }
+  [[nodiscard]] bool hasFocus() const noexcept; // the row or one of its buttons
   [[nodiscard]] bool hovered() const noexcept { return m_hovered; }
   [[nodiscard]] const std::optional<LivePlaceFace>& face() const noexcept { return m_face; }
 
@@ -75,15 +86,19 @@ private:
     Label* subtitle = nullptr;
     Label* more = nullptr;
     Button* action = nullptr;
+    Button* second = nullptr;
     float opacity = 0.0F;
   };
 
+  void syncRing();
+  [[nodiscard]] float radius() const noexcept;
   void build(Side& side);
   void fill(Side& side, const LivePlaceFace& face);
   void fade(Side& side, float to);
   void setHovered(bool hovered);
   void layoutSide(Renderer& renderer, Side& side, float width);
   void layoutPill(Renderer& renderer, Side& side, float width);
+  void layoutDot(Renderer& renderer, Side& side, float width);
 
   float m_scale = 1.0F;
   Form m_form = Form::Place;
@@ -92,6 +107,7 @@ private:
   std::unique_ptr<Node> m_owned;
   InputArea* m_root = nullptr;
   Box* m_wash = nullptr;
+  Box* m_plate = nullptr;
   Side m_sides[2];
   int m_front = 0;
   std::optional<LivePlaceFace> m_face;
@@ -99,5 +115,8 @@ private:
   bool m_shownOnce = false;
   bool m_hovered = false;
   bool m_overAction = false;
+  bool m_keys = false;
+  bool m_dot = false;
+  FocusRing m_ring;
   bool m_overFace = false;
 };

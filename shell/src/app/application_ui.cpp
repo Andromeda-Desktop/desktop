@@ -101,6 +101,7 @@
 #include "shell/notification_center/notification_center_panel.h"
 #include "shell/calendar_panel/calendar_panel.h"
 #include "shell/panel/plugin_panel.h"
+#include "shell/live_activity/live_panel.h"
 #include "shell/phone/phone_panel.h"
 #include "shell/polkit/polkit_panel.h"
 #include "shell/session/session_ipc.h"
@@ -787,6 +788,20 @@ void Application::initPanelManagerAndPanels() {
   m_panelManager.setPanelAlias("session", "control-center", "session");
   m_panelManager.registerPanel("display-mode", std::make_unique<DisplayModePanel>(m_wayland));
   m_panelManager.registerPanel("test", std::make_unique<TestPanel>());
+  auto livePanel = std::make_unique<LivePanel>(
+      LiveFaces::Services{
+          .activities = &m_liveActivities,
+          .left = &m_leftBehind,
+          .mpris = mpris(),
+          .weather = &m_weatherService,
+          .calendar = &m_calendarService,
+          .notifications = &m_notificationManager,
+          .clipboard = &m_clipboardService,
+      },
+      m_configService, m_compositorPlatform
+  );
+  m_livePanel = livePanel.get();
+  m_panelManager.registerPanel("live", std::move(livePanel));
   m_panelManager.registerPanel("phone", std::make_unique<PhonePanel>(m_linkService.get()));
   const ControlCenterServices controlCenterServices{
       .notifications = &m_notificationManager,
@@ -1102,6 +1117,7 @@ void Application::initPanelManagerAndPanels() {
     m_dock.scheduleSmartAutoHideReevaluation();
   });
   m_panelManager.setPanelOpenedCallback([this] {
+    syncLiveActivity(); // the card and the island take turns with a ringing call
     m_launcherAutoPasteTimer.stop(); // the copied text was for the window, not for the field that opens over it
     if (m_panelManager.isAttachedOpen()) {
       m_bar.revealAutoHideForAttachedPanel(
@@ -1116,6 +1132,7 @@ void Application::initPanelManagerAndPanels() {
     }
   });
   m_panelManager.setPanelClosedCallback([this] {
+    syncLiveActivity(); // the card and the island take turns with a ringing call
     m_bar.rearmTooltipForHoveredWidget();
     m_bar.updateHiding();
     // Widgets that stay visible while their panel is open re-evaluate on the next update.
