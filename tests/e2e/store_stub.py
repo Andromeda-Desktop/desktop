@@ -136,18 +136,6 @@ LATELY = {
     "org.kde.krita": ("5.3", "5.2", "Brushes follow the tilt of the pen.", 1),
     "org.libreoffice.LibreOffice": ("26.2", "25.8", "Opens Word files faster.", 4),
 }
-TASKS = [
-    ("edit-photos", "create", ["org.gimp.GIMP", "org.darktable.Darktable", "org.kde.digikam"]),
-    ("draw-and-paint", "create", ["org.kde.krita", "org.mypaint.MyPaint", "org.inkscape.Inkscape"]),
-    ("cut-a-video", "create", ["org.kde.kdenlive", "org.shotcut.Shotcut", "org.openshot.OpenShot"]),
-    ("make-music", "create", ["io.lmms.LMMS", "org.musescore.MuseScore", "org.hydrogenmusic.Hydrogen"]),
-    ("build-in-3d", "create", ["org.blender.Blender", "org.freecad.FreeCAD", "io.github.guillaumechereau.Goxel"]),
-    ("write-a-document", "work", ["org.libreoffice.LibreOffice", "org.gottcode.FocusWriter"]),
-    ("sign-a-pdf", "work", ["com.github.xournalpp.xournalpp", "org.kde.okular", "com.github.jeromerobert.pdfarranger"]),
-    ("write-mail", "talk", ["org.mozilla.Thunderbird", "org.gnome.Geary"]),
-    ("play-a-quick-game", "play", ["net.supertuxkart.SuperTuxKart", "org.gnome.Mines", "org.gnome.Chess"]),
-]
-COLOURS = ("4f46e5", "0f9d76", "d9480f", "c2255c", "1971c2", "5f3dc4", "2b8a3e", "e67700")
 INSTEAD = {"photoshop": ("Photoshop", ["org.gimp.GIMP", "org.kde.krita", "org.darktable.Darktable"])}
 
 
