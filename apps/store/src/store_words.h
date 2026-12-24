@@ -29,6 +29,9 @@ namespace store_words {
   // "Today", "9 days ago", "3 months ago"; empty for an unknown date or one in the future.
   [[nodiscard]] std::string ago(std::int64_t then, std::int64_t now);
 
+  // When a tried app goes: "Goes in 23 hours", "Goes within the hour".
+  [[nodiscard]] std::string goes(std::int64_t until, std::int64_t now);
+
   // The app id of an appstream: address, as links to an app are written; nullopt for anything else. Old links write it
   // with ".desktop" behind, which is also how some ids end ("org.telegram.desktop"): StoreData::find tells.
   [[nodiscard]] std::optional<std::string> appOf(std::string_view address);

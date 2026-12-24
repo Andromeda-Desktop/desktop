@@ -1120,7 +1120,7 @@ module = "system"
 entry = ["system/crates/andromeda-store/src/service.rs", "system/crates/andromeda-store/src/flatpak.rs", "system/crates/andromeda-store/src/catalogue.rs"]
 test = "system/tests/store_bus.py"
 build = "system"
-notes = "Apps from other places: packages.rs (apt and pacman, through UpdateHelper1.Apps) and snap.rs (snapd). Which package is which app is in the andromeda-packages crate, which the helper reads too, so it takes an app's id and never a package's name."
+notes = "Apps from other places: packages.rs (apt and pacman, through UpdateHelper1.Apps) and snap.rs (snapd). Which package is which app is in the andromeda-packages crate, which the helper reads too, so it takes an app's id and never a package's name. Apps tried for a day: trials.rs, woken every hour by andromeda-store-trials.timer while there is one."
 
 [[feature]]
 name = "UpdateHelper1.Apps (installs and removes one app of the distribution)"
@@ -1409,12 +1409,12 @@ notes = "Entry is a directory. Own meson tree (apps/calculator/meson.build). The
 
 [[feature]]
 name = "apps: App Store"
-keywords = ["app store", "store window", "compare apps", "app page", "app permissions", "screenshots", "appstream", "app updates", "go back to a version", "your apps", "unused apps", "undo removal", "bring apps", "app source"]
+keywords = ["app store", "store window", "compare apps", "app page", "app permissions", "screenshots", "appstream", "app updates", "go back to a version", "your apps", "unused apps", "undo removal", "bring apps", "app source", "try for a day", "app sets"]
 module = "shell"
 entry = ["apps/store/src", "apps/store/meson.build", "system/crates/andromeda-store/src/shelves.rs"]
 test = "tests/e2e/store_window.sh"
 build = "shell"
-notes = "Entry is a directory. Own meson tree (apps/store/meson.build). A window over org.andromeda.Store1 (libdesk-system store_service); places, tasks and what is compared are in shelves.rs, permissions the user takes away in access.rs, updates and the way back in updates.rs (page: store_updates.cpp, test: tests/e2e/store_updates.sh). Your apps: store_yours.cpp (test: tests/e2e/store_your_apps.sh); where an app comes from: sourcePicker in store_pages.cpp (test: tests/e2e/store_places.sh); when an app was last opened comes from the shell (shell/src/system/app_opened.cpp, format in protocol/app_opened_log.h)."
+notes = "Entry is a directory. Own meson tree (apps/store/meson.build). A window over org.andromeda.Store1 (libdesk-system store_service); places, tasks and what is compared are in shelves.rs, permissions the user takes away in access.rs, updates and the way back in updates.rs (page: store_updates.cpp, test: tests/e2e/store_updates.sh). Your apps: store_yours.cpp (test: tests/e2e/store_your_apps.sh); where an app comes from: sourcePicker in store_pages.cpp (test: tests/e2e/store_places.sh); sets of apps and the button to try one for a day: store_sets.cpp and appHeader (test: tests/e2e/store_sets.sh); when an app was last opened comes from the shell (shell/src/system/app_opened.cpp, format in protocol/app_opened_log.h)."
 
 [[feature]]
 name = "apps: Text Editor"

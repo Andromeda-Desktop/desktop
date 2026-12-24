@@ -310,6 +310,34 @@
     "back-title-plain": "Go back to the {name} from before?",
     "back-body": "It stays there until a newer version comes. Files you saved with the version you have now may not open in the older one."
   },
+  "try": {
+    "day": "Try for a day",
+    "hint": "After a day the app and its settings go again, unless you keep it. You're told an hour before.",
+    "keep": "Keep it",
+    "hours": "Goes in {count} hour",
+    "hours-plural": "Goes in {count} hours",
+    "soon": "Goes within the hour"
+  },
+  "sets": {
+    "title": "Set up in one go",
+    "note": "Pick a set and take off what you don't need. It all installs in the background.",
+    "moving": "Moving from Windows or a Mac?",
+    "moving-note": "These do the same",
+    "student": "Student",
+    "creator": "Creator",
+    "developer": "Developer",
+    "home": "Home and fun",
+    "here": "You have {count}",
+    "here-plural": "You have {count}",
+    "to-add": "{count} to add",
+    "to-add-plural": "{count} to add",
+    "install": "Install {count}",
+    "install-plural": "Install {count}",
+    "left": "{count} to go",
+    "left-plural": "{count} to go",
+    "all-here": "You have them all",
+    "none": "None ticked"
+  },
   "yours": {
     "title": "Your apps",
     "count": "{count} app, {size}",

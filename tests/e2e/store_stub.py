@@ -82,6 +82,31 @@ APPS = {
                                 ["files:host", "sockets:ssh-auth"], "tools", 50),
     "fr.handbrake.ghb": ("HandBrake", "Convert a film", "The HandBrake team", True, 24, ["files:host"], "tools", 28),
     "app.drey.Dialect": ("Dialect", "Translate text", "Rafael Mardojai", True, 2, ["network"], "tools", 2),
+    "com.vscodium.codium": ("VSCodium", "Write code", "The VSCodium team", False, 130, ["files:host", "network"], "build", 90),
+    "org.geany.Geany": ("Geany", "A small code editor", "The Geany team", False, 12, ["files:host"], "build", 120),
+    "io.qt.QtCreator": ("Qt Creator", "Write apps with Qt", "The Qt Company", False, 260, ["files:host", "network"], "build", 95),
+    "org.gnome.gitg": ("gitg", "Look through a repository", "GNOME", True, 5, ["files:host"], "build", 200),
+    "org.gnome.meld": ("Meld", "Compare files", "GNOME", True, 4, ["files:host"], "build", 140),
+    "org.zealdocs.Zeal": ("Zeal", "Read documentation offline", "Oleg Shparber", False, 9, ["network"], "build", 180),
+    "org.remmina.Remmina": ("Remmina", "Use another computer from here", "The Remmina team", True, 30, ["network"], "build", 92),
+    "org.strawberrymusicplayer.strawberry": ("Strawberry", "Play your music", "Jonas Kvinge", True, 22, ["files:xdg-music"],
+                                             "tools", 91),
+    "fr.free.Homebank": ("HomeBank", "Keep track of money", "Maxime Doyen", True, 8, ["files:home"], "work", 94),
+    "com.calibre_ebook.calibre": ("calibre", "Keep your e-books", "Kovid Goyal", True, 210, ["files:home", "network"], "tools", 93),
+    "org.luanti.luanti": ("Luanti", "Build worlds from blocks", "The Luanti team", True, 25, ["network"], "play", 96),
+    "org.gnome.Sudoku": ("Sudoku", "Fill in the numbers", "GNOME", True, 5, [], "play", 97),
+}
+SETS = {
+    "student": ["org.libreoffice.LibreOffice", "net.ankiweb.Anki", "com.github.johnfactotum.Foliate", "org.stellarium.Stellarium",
+                "com.github.xournalpp.xournalpp", "com.github.hugolabe.Wike", "app.drey.Dialect", "org.kde.okular", "org.kde.ktouch"],
+    "creator": ["org.kde.krita", "org.gimp.GIMP", "org.inkscape.Inkscape", "org.blender.Blender", "org.kde.kdenlive",
+                "com.obsproject.Studio", "org.audacityteam.Audacity", "org.darktable.Darktable", "net.scribus.Scribus",
+                "io.lmms.LMMS", "org.musescore.MuseScore", "org.kde.digikam"],
+    "developer": ["com.vscodium.codium", "org.gnome.Builder", "org.geany.Geany", "io.qt.QtCreator", "org.gnome.gitg",
+                  "org.gnome.meld", "org.gnome.Boxes", "org.zealdocs.Zeal", "org.remmina.Remmina"],
+    "home": ["org.mozilla.firefox", "org.mozilla.Thunderbird", "org.videolan.VLC", "org.strawberrymusicplayer.strawberry",
+             "org.keepassxc.KeePassXC", "fr.free.Homebank", "com.calibre_ebook.calibre", "net.supertuxkart.SuperTuxKart",
+             "org.luanti.luanti", "org.gnome.Chess", "org.gnome.Sudoku", "org.gnome.Mines"],
 }
 TASKS = [
     ("edit-photos", "create", ["org.gimp.GIMP", "org.darktable.Darktable", "org.kde.digikam"]),
@@ -162,6 +187,8 @@ class Store(dbus.service.Object):
     parts = 0
     # Where an app here came from, and where a job gets its app, when that is not Flathub.
     origin = {}
+    # When the day of an app that is tried is over.
+    tried = {}
     sources = {}
 
     def __init__(self, *args):
@@ -268,6 +295,7 @@ class Store(dbus.service.Object):
         since = dbus.Int64(int(time.time()) - 200 * DAY)
         rows = [described(i, mine=dbus.Boolean(True), bytes=dbus.UInt64(APPS[i][4] * 2_400_000), since=since,
                           source=self.origin.get(i, "flathub"), launch=i,
+                          until=dbus.Int64(self.tried.get(i, 0)),
                           permissions=dbus.Array(["full"] if i in self.origin else
                                                  [w for w in APPS[i][5] if w not in self.refused.get(i, set())], signature="s"))
                 for i in sorted(self.here, key=lambda i: APPS[i][0].lower())]
@@ -350,6 +378,33 @@ class Store(dbus.service.Object):
     @dbus.service.method(NAME, in_signature="s", out_signature="u")
     def Install(self, app):
         return self.bring(app, "flathub", f"Install {app}")
+
+    @dbus.service.method(NAME, in_signature="s", out_signature="u")
+    def TryOut(self, app):
+        self.tried[app] = int(time.time()) + DAY - 30
+        return self.bring(app, "flathub", f"TryOut {app}")
+
+    @dbus.service.method(NAME, in_signature="s", out_signature="b")
+    def KeepTried(self, app):
+        self.note(f"KeepTried {app}")
+        was = self.tried.pop(app, None) is not None
+        self.InstalledChanged()
+        return was
+
+    @dbus.service.method(NAME, out_signature="a(sas)")
+    def Sets(self):
+        return dbus.Array([(name, dbus.Array([i for i in ids if i in APPS], signature="s")) for name, ids in SETS.items()],
+                          signature="(sas)")
+
+    @dbus.service.method(NAME, out_signature="a(ss)")
+    def StandIns(self):
+        return dbus.Array([("Photoshop", "org.gimp.GIMP"), ("Microsoft Office", "org.libreoffice.LibreOffice"),
+                           ("Outlook", "org.mozilla.Thunderbird"), ("Premiere Pro", "org.kde.kdenlive")], signature="(ss)")
+
+    @dbus.service.method(NAME, in_signature="as", out_signature="tt")
+    def Together(self, ids):
+        size = sum(APPS[i][4] for i in ids if i not in self.here)
+        return dbus.UInt64(size * 1000 * 1000 + 380_000_000), dbus.UInt64(size * 2_400_000)
 
     def bring(self, app, source, call):
         self.note(call)

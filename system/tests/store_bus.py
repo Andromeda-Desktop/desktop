@@ -269,6 +269,9 @@ def main():
         check("the offer names the microphone and the saved passwords, and no X11 where Wayland is", permissions == [
             "files:home", "files:xdg-pictures:ro", "network", "sockets:pulseaudio", "talk:org.freedesktop.secrets"])
         check("no permissions reads as fully sandboxed", call("Offer", "(s)", "org.test.Photos")[3] == [])
+        photos = call("Offer", "(s)", "org.test.Photos")
+        both = call("Together", "(as)", ["org.test.Paint", "org.test.Photos", "org.test.No"])
+        check("apps together count what they share once", both[0] == download + photos[0] - shared)
         check("asking for an offer installs nothing", not installed())
 
         check("every app stands in one place", dict(call("Places"))["create"] == len(APPS)
@@ -453,6 +456,54 @@ def main():
         check("the call that starts the daemon already finds apps", call("Search", "(su)", "paint", 5))
         check("Flathub is the only place where nothing else is set up",
               [(row["source"], row["here"]) for row in call("Sources", "(s)", "org.test.Paint")] == [("flathub", False)])
+
+        # A day of four seconds, with the notice two seconds before its end.
+        publish("org.test.Photos")
+        finish()
+        daemon.terminate()
+        daemon.wait(10)
+        calls, press, trials = tmp / "notices", tmp / "press", tmp / "state/andromeda/store/trials"
+        calls.write_text("")
+        helper = subprocess.Popen([sys.executable, str(ROOT / "tests/mock_notices.py"), str(calls), str(press)],
+                                  stdout=subprocess.PIPE, text=True)
+        helper.stdout.readline()
+        daemon = subprocess.Popen([BIN], env=env | {"ANDROMEDA_STORE_TRIAL": "4,2"}, stderr=log.open("a"))
+        until("the name", owned)
+        paint, photos = (home / f".var/app/org.test.{app}/config/kept" for app in ("Paint", "Photos"))
+
+        def own(file):
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text("mine")
+
+        def notices():
+            return [json.loads(line) for line in calls.read_text().splitlines()]
+
+        def day_of(app):
+            return {row["id"]: row.get("until") for row in call("Yours")}.get(f"org.test.{app}")
+
+        check("Flathub has no app of the sets here", call("Sets") == [] and call("StandIns") == [])
+        own(photos)
+        for app in ("Paint", "Photos"):
+            ended(call("TryOut", "(s)", f"org.test.{app}"), "done")
+        check("an app that is tried says when it goes", 0 < day_of("Paint") - time.time() <= 4 and trials.exists())
+        call("TryOut", "(s)", "org.test.Paint", error="Failed")
+        until("two notices", lambda: len(notices()) == 2)
+        first = notices()[0]
+        check("a notice comes before, with a way to keep it", first[2] == "Paint goes in an hour" and first[4] == ["keep", "Keep it"])
+        press.write_text(str(first[1]))
+        until("the app is kept", lambda: "org.test.Photos" in installed() and day_of("Paint") is None)
+        until("the other one goes", lambda: list(installed()) == ["org.test.Paint"])
+        until("nobody tries anything", lambda: not trials.exists() and ["Close", 2] in notices())
+        check("files from before the trial stay", photos.exists() and ["Close", 1] in notices())
+        ended(call("Remove", "(sb)", "org.test.Paint", False), "done")
+        shutil.rmtree(home / ".var/app/org.test.Photos")
+        ended(call("TryOut", "(s)", "org.test.Photos"), "done")
+        own(photos)
+        until("it goes too", lambda: not installed())
+        until("nobody tries anything", lambda: not trials.exists())
+        check("files of the trial go with it", not photos.parent.parent.exists())
+        check("what is gone cannot be kept", call("KeepTried", "(s)", "org.test.Photos") is False)
+        helper.kill()
 
         # A computer with Arch's packages and with snaps. The password part is a stand-in (apps_bus.py tests the real one).
         daemon.terminate()

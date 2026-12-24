@@ -93,6 +93,32 @@
       <arg name="id" type="s" direction="in" />
       <arg name="job" type="u" direction="out" />
     </method>
+    <!-- An install for one day: then the app goes again, and its own files with it if it had none before. A notice with a
+         button to keep it comes an hour before. It never goes while it is open, nor before that notice was on screen for
+         an hour with the computer on. -->
+    <method name="TryOut">
+      <arg name="id" type="s" direction="in" />
+      <arg name="job" type="u" direction="out" />
+    </method>
+    <!-- An app that was tried stays for good. was: somebody was trying it. -->
+    <method name="KeepTried">
+      <arg name="id" type="s" direction="in" />
+      <arg name="was" type="b" direction="out" />
+    </method>
+    <!-- Apps to install in one go: (student | creator | developer | home, ids). Only what the catalogue has. -->
+    <method name="Sets">
+      <arg name="sets" type="a(sas)" direction="out" />
+    </method>
+    <!-- The programs without a Linux version that people ask about most: (its name, id of the closest app). -->
+    <method name="StandIns">
+      <arg name="programs" type="a(ss)" direction="out" />
+    </method>
+    <!-- What several apps together bring, each part they share counted once; what is here counts as nothing. -->
+    <method name="Together">
+      <arg name="ids" type="as" direction="in" />
+      <arg name="download" type="t" direction="out" />
+      <arg name="installed" type="t" direction="out" />
+    </method>
     <!-- The places an app can come from, the store's pick first. source: flathub, system (the distribution's packages) or
          snap (only where snapd is set up; SnapOffer tells whether it has the app). name (what the distribution calls
          itself, for system), version, download (t, bytes with what the app needs), bytes (t, on disk), here (b, this one
@@ -165,7 +191,8 @@
       <arg name="jobs" type="au" direction="out" />
     </method>
     <!-- The apps here by name: the keys of Search ("version" is the one here) and mine (b, installed for this user),
-         bytes (t, on disk), permissions (as, what it may touch now), since (x, when the store first saw it here).
+         bytes (t, on disk), permissions (as, what it may touch now), since (x, when the store first saw it here), until (x,
+         when its day is over; only an app that somebody tries has it).
          Of the distribution's packages and the snaps only the apps that the catalogue knows: their source is system or snap,
          and their permissions are "full" (what the user's account can) or "snap" (what snapd lets it), and launch (s) is
          the desktop file that starts them, without ".desktop". -->

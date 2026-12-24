@@ -171,6 +171,100 @@ pub const TASKS: &[Task] = &[
     task("convert-a-video", "tools", &["fr.handbrake.ghb", "org.kde.kdenlive", "io.gitlab.adhami3310.Footage"]),
 ];
 
+/// Apps to install in one go. The names belong to the window.
+pub struct Set {
+    pub id: &'static str,
+    /// The first ones Flathub has are the set; the rest stand in for one that left.
+    apps: &'static [&'static str],
+}
+
+/// How many apps a set holds.
+pub const IN_SET: usize = 12;
+
+pub const SETS: &[Set] = &[
+    Set {
+        id: "student",
+        apps: &[
+            "org.libreoffice.LibreOffice",
+            "net.ankiweb.Anki",
+            "org.geogebra.GeoGebra",
+            "com.github.johnfactotum.Foliate",
+            "org.stellarium.Stellarium",
+            "com.github.xournalpp.xournalpp",
+            "com.github.hugolabe.Wike",
+            "app.drey.Dialect",
+            "org.kde.okular",
+            "org.kde.ktouch",
+            "io.github.Qalculate",
+            "org.zotero.Zotero",
+            "net.cozic.joplin_desktop",
+            "org.kiwix.desktop",
+        ],
+    },
+    Set {
+        id: "creator",
+        apps: &[
+            "org.kde.krita",
+            "org.gimp.GIMP",
+            "org.inkscape.Inkscape",
+            "org.blender.Blender",
+            "org.kde.kdenlive",
+            "com.obsproject.Studio",
+            "org.audacityteam.Audacity",
+            "org.darktable.Darktable",
+            "net.scribus.Scribus",
+            "io.lmms.LMMS",
+            "org.musescore.MuseScore",
+            "org.fontforge.FontForge",
+            "org.kde.digikam",
+            "org.mypaint.MyPaint",
+        ],
+    },
+    Set {
+        id: "developer",
+        apps: &[
+            "com.vscodium.codium",
+            "org.gnome.Builder",
+            "org.geany.Geany",
+            "io.qt.QtCreator",
+            "org.gnome.gitg",
+            "org.gnome.meld",
+            "org.gnome.Boxes",
+            "org.zealdocs.Zeal",
+            "cc.arduino.IDE2",
+            "io.dbeaver.DBeaverCommunity",
+            "com.usebruno.Bruno",
+            "org.remmina.Remmina",
+            "org.sqlitebrowser.sqlitebrowser",
+            "org.godotengine.Godot",
+        ],
+    },
+    Set {
+        id: "home",
+        apps: &[
+            "org.mozilla.firefox",
+            "org.mozilla.Thunderbird",
+            "org.videolan.VLC",
+            "org.strawberrymusicplayer.strawberry",
+            "org.keepassxc.KeePassXC",
+            "fr.free.Homebank",
+            "com.calibre_ebook.calibre",
+            "org.localsend.localsend_app",
+            "net.supertuxkart.SuperTuxKart",
+            "org.luanti.luanti",
+            "org.gnome.Chess",
+            "org.gnome.Sudoku",
+            "org.gnome.Mines",
+            "org.telegram.desktop",
+        ],
+    },
+];
+
+/// The apps of a set that Flathub has, at most `IN_SET`.
+pub fn members<'a>(set: &Set, catalogue: &'a Catalogue) -> Vec<&'a App> {
+    set.apps.iter().filter_map(|id| catalogue.get(id)).take(IN_SET).collect()
+}
+
 /// The apps of a task that Flathub has, at most `COMPARED`. One alone is no choice, so then it has none.
 pub fn compared<'a>(task: &Task, catalogue: &'a Catalogue) -> Vec<&'a App> {
     let apps: Vec<&App> = task.apps.iter().filter_map(|id| catalogue.get(id)).take(COMPARED).collect();
@@ -310,6 +404,11 @@ mod tests {
     fn the_tasks_are_sound() {
         for t in TASKS {
             assert!(t.apps.len() >= 2 && t.apps.iter().all(|a| valid_id(a)), "{}", t.id);
+        }
+        for set in SETS {
+            let apps: HashSet<&str> = set.apps.iter().copied().collect();
+            assert!(apps.len() == set.apps.len() && apps.len() > IN_SET, "{}: one app twice, or none to spare", set.id);
+            assert!(apps.iter().all(|a| valid_id(a)), "{}", set.id);
         }
         let names: HashSet<&str> = TASKS.iter().map(|t| t.id).collect();
         assert_eq!(names.len(), TASKS.len());

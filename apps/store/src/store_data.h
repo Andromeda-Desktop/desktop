@@ -33,6 +33,11 @@ public:
   [[nodiscard]] const Places& places();
   [[nodiscard]] const std::vector<StoreTask>& tasks();
   [[nodiscard]] const StoreTask* task(const std::string& id);
+  [[nodiscard]] const std::vector<StoreSet>& sets();
+  // Well-known programs without a Linux version, each with the id of the closest app.
+  [[nodiscard]] const std::vector<std::pair<std::string, std::string>>& standIns();
+  // Bytes to download for apps together; nullopt while nobody knows.
+  [[nodiscard]] std::optional<std::uint64_t> together(const std::vector<std::string>& ids);
   // The apps of a task; empty until every one is known.
   [[nodiscard]] std::vector<StoreApp> appsOf(const StoreTask& task);
 
@@ -88,6 +93,9 @@ public:
   };
   [[nodiscard]] State state(const std::string& id) const;
   void install(const std::string& id);
+  // For a day, from Flathub.
+  void tryOut(const std::string& id);
+  void keepTried(const std::string& id);
   // Gone from the lists at once; within kUndo they come back with undoRemove().
   static constexpr std::chrono::seconds kUndo{10};
   void remove(const std::vector<std::string>& ids, bool ownFiles);
@@ -160,6 +168,9 @@ private:
   std::uint32_t m_generation = 0;
   std::optional<Places> m_places;
   std::optional<std::vector<StoreTask>> m_tasks;
+  std::optional<std::vector<StoreSet>> m_sets;
+  std::optional<std::vector<std::pair<std::string, std::string>>> m_standIns;
+  std::map<std::vector<std::string>, std::optional<std::uint64_t>> m_together;
   std::map<std::string, StoreApp> m_apps;
   std::set<std::string> m_askedApps;
   std::map<std::string, List> m_lists;

@@ -18,7 +18,7 @@ class SoftwareUpdateService;
 
 // Where the window is: one page of the store and what it is about.
 struct StoreRoute {
-  enum class Page : std::uint8_t { Home, New, Place, All, Compare, App, Search, Updates, Yours, Listed };
+  enum class Page : std::uint8_t { Home, New, Place, All, Compare, App, Search, Updates, Yours, Listed, Sets };
   Page page = Page::Home;
   // The place, the task, the app, the words that were typed or the file that was read.
   std::string about;
@@ -37,6 +37,8 @@ struct StoreVisit {
   bool unopened = false; // only the ones nobody opens
   std::string sort = "name";
   bool keepFiles = true;
+  // Sets: the ones somebody took off, as "set/app".
+  std::set<std::string> left;
   // The apps of a file, by id and name.
   std::vector<std::pair<std::string, std::string>> listed;
 };
@@ -94,6 +96,9 @@ private:
   [[nodiscard]] std::unique_ptr<Flex> pair(const std::string& name, const std::string& value);
   void yours(Flex& page, StoreVisit& visit, float width);
   void listed(Flex& page, const StoreVisit& visit, float width);
+  void sets(Flex& page, StoreVisit& visit, float width);
+  [[nodiscard]] std::unique_ptr<Flex> set(StoreVisit& visit, const StoreSet& set, float width);
+  [[nodiscard]] std::unique_ptr<Flex> member(StoreVisit& visit, const std::string& set, const StoreApp& app, float width);
   // What to do with the ticked apps, over the lower edge of the page.
   [[nodiscard]] std::unique_ptr<Node> chosenBar(StoreVisit& visit, float width, float height);
   void updates(Flex& page, float width);

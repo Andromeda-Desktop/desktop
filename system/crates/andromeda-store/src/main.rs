@@ -13,6 +13,7 @@ mod service;
 mod shelves;
 mod snap;
 mod stand_ins;
+mod trials;
 mod updates;
 
 use std::path::PathBuf;
@@ -44,6 +45,10 @@ async fn serve(shutdown: Shutdown) -> Result<()> {
     tokio::spawn({
         let (store, conn) = (store.clone(), conn.clone());
         async move { store.keep_fresh(&conn).await }
+    });
+    tokio::spawn({
+        let (store, conn) = (store.clone(), conn.clone());
+        async move { store.watch_trials(&conn).await }
     });
     let mut tick = tokio::time::interval(IDLE_CHECK);
     loop {

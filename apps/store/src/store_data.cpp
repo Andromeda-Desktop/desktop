@@ -61,6 +61,9 @@ void StoreData::forget() {
   ++m_generation;
   m_places.reset();
   m_tasks.reset();
+  m_sets.reset();
+  m_standIns.reset();
+  m_together.clear();
   m_apps.clear();
   m_askedApps.clear();
   m_lists.clear();
@@ -158,6 +161,48 @@ const std::vector<StoreTask>& StoreData::tasks() {
     });
   }
   return *m_tasks;
+}
+
+const std::vector<StoreSet>& StoreData::sets() {
+  if (!m_sets.has_value()) {
+    m_sets.emplace();
+    m_store.sets([this, generation = m_generation](std::vector<StoreSet> sets) {
+      if (generation == m_generation && !sets.empty()) {
+        m_sets = std::move(sets);
+        m_callbacks.changed();
+      }
+    });
+  }
+  return *m_sets;
+}
+
+const std::vector<std::pair<std::string, std::string>>& StoreData::standIns() {
+  if (!m_standIns.has_value()) {
+    m_standIns.emplace();
+    m_store.standIns([this, generation = m_generation](std::vector<std::pair<std::string, std::string>> programs) {
+      if (generation == m_generation && !programs.empty()) {
+        m_standIns = std::move(programs);
+        m_callbacks.changed();
+      }
+    });
+  }
+  return *m_standIns;
+}
+
+std::optional<std::uint64_t> StoreData::together(const std::vector<std::string>& ids) {
+  if (ids.empty()) {
+    return std::nullopt;
+  }
+  const auto [it, isNew] = m_together.try_emplace(ids);
+  if (isNew) {
+    m_store.together(ids, [this, ids, generation = m_generation](std::optional<std::uint64_t> bytes) {
+      if (generation == m_generation) {
+        m_together[ids] = bytes;
+        m_callbacks.changed();
+      }
+    });
+  }
+  return it->second;
 }
 
 const StoreTask* StoreData::task(const std::string& id) {
@@ -404,6 +449,18 @@ void StoreData::install(const std::string& id) {
   } else {
     m_store.installFrom(id, chosen->second, refused);
   }
+}
+
+void StoreData::tryOut(const std::string& id) {
+  m_refusedInstalls.erase(id);
+  m_store.tryOut(id, [this, id](std::string reason) {
+    m_refusedInstalls[id] = std::move(reason);
+    m_callbacks.jobs();
+  });
+}
+
+void StoreData::keepTried(const std::string& id) {
+  m_store.keepTried(id, [this](const std::string& /*reason*/) { askInstalled(); });
 }
 
 void StoreData::remove(const std::vector<std::string>& ids, bool ownFiles) {

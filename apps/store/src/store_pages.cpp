@@ -98,6 +98,9 @@ std::unique_ptr<Flex> StorePages::build(StoreVisit& visit, float width, float he
   case Page::Listed:
     listed(*page, visit, inner);
     break;
+  case Page::Sets:
+    sets(*page, visit, inner);
+    break;
   }
   scroll->content()->addChild(std::move(page));
   auto content = ui::column({.align = FlexAlign::Stretch, .height = height});
@@ -429,6 +432,22 @@ std::unique_ptr<Flex> StorePages::appHeader(const StoreApp& app) {
     });
     buttons->addChild(std::move(update));
   }
+  const StoreInstalled* installed = data.installed(app.id);
+  const std::int64_t until = installed != nullptr ? installed->until : 0;
+  if (until > 0 && !data.leaving(app.id)) {
+    buttons->addChild(ui::button({.text = tr("try.keep"), .controlHeight = Tokens::sizeControlL * s,
+                                  .radius = Tokens::sizeControlL * s / 2.0F,
+                                  .onClick = [&data, id = app.id] { data.keepTried(id); },
+                                  .configure = [](Button& b) { b.setTabStop(true); }}));
+  } else if (installed == nullptr && from.source == "flathub") {
+    auto trial = ui::button({.text = tr("try.day"), .controlHeight = Tokens::sizeControlL * s, .tooltip = tr("try.hint"),
+                             .radius = Tokens::sizeControlL * s / 2.0F, .onClick = [&data, id = app.id] { data.tryOut(id); },
+                             .configure = [](Button& b) { b.setTabStop(true); }});
+    m_parts.watch(app.id, [b = trial.get()](const StoreData::State& state) {
+      b->setVisible(state.kind == Kind::Available || state.kind == Kind::Failed);
+    });
+    buttons->addChild(std::move(trial));
+  }
   buttons->addChild(m_parts.installButton(app.id, true, size));
   act->addChild(std::move(buttons));
   // How far it is, or why it stopped, has its own line, so nothing moves when it comes.
@@ -440,7 +459,7 @@ std::unique_ptr<Flex> StorePages::appHeader(const StoreApp& app) {
   Label* note = static_cast<Label*>(below->addChild(m_parts.text({}, Tokens::typeFootnote.size, ColorRole::Label2)));
   note->setTextAlign(TextAlign::End);
   note->setMaxWidth(320.0F * s);
-  m_parts.watch(app.id, [bar, note](const StoreData::State& state) {
+  m_parts.watch(app.id, [bar, note, until](const StoreData::State& state) {
     bar->setVisible(state.kind == Kind::Installing || state.kind == Kind::Waiting);
     bar->setProgress(state.progress());
     const bool here = state.fixed && state.total > 0 && state.done == state.total;
@@ -452,6 +471,7 @@ std::unique_ptr<Flex> StorePages::appHeader(const StoreApp& app) {
                   : state.kind == Kind::Removing                                  ? tr("removing")
                   : state.stayed                                                  ? store_words::stayed(state.reason, state.source)
                   : !state.reason.empty()                                         ? store_words::failure(state.reason, state.source)
+                  : until > 0                                                     ? store_words::goes(until, now())
                                                                                   : std::string());
     note->setColor(colorSpecFromRole(state.reason.empty() ? ColorRole::Label2 : ColorRole::DangerText));
   });

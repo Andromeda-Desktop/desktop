@@ -331,6 +331,25 @@ fn needed(installation: &Installation, reference: &str) -> Result<Option<Vec<Ste
     plan(&transaction).map(Some)
 }
 
+/// What several apps together would fetch and take on the disk, with each shared part once: (download, installed).
+pub fn together(references: &[String]) -> Result<(u64, u64)> {
+    let installation = user()?;
+    user_flathub(&installation)?;
+    let transaction = Transaction::for_installation(&installation, Cancellable::NONE)?;
+    let mut any = false;
+    for reference in references {
+        match transaction.add_install(REMOTE, reference, &[]) {
+            Err(e) if e.matches(libflatpak::Error::AlreadyInstalled) => {}
+            other => {
+                other?;
+                any = true;
+            }
+        }
+    }
+    let steps = if any { plan(&transaction)? } else { Vec::new() };
+    Ok((steps.iter().map(|s| s.download).sum(), steps.iter().map(|s| s.installed).sum()))
+}
+
 /// Bytes that the update of an installed app downloads, with what its new version needs and is not here yet. Shared
 /// parts that are only old are not in it: they have an update of their own.
 pub fn update_size(installation: &Installation, reference: &str) -> Result<u64> {
