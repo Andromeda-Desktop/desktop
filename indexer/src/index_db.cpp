@@ -29,7 +29,7 @@ namespace andromeda::index {
         UNIQUE (parent, name)
       );
       DROP TABLE IF EXISTS names;
-      -- state: 0 being read, 1 done, 2 unreadable
+      -- state: 0 being read, 1 done, 2 unreadable, 3 never read (keepNameOnly)
       CREATE TABLE IF NOT EXISTS extracted (id INTEGER PRIMARY KEY, mtime INTEGER NOT NULL, state INTEGER NOT NULL);
       CREATE VIRTUAL TABLE IF NOT EXISTS content USING fts5(body, content='', contentless_delete=1,
                                                             tokenize='unicode61 remove_diacritics 2', prefix='3');
@@ -303,7 +303,8 @@ namespace andromeda::index {
     sqlite3_close(m_db);
   }
 
-  void IndexDb::begin() { sqlite3_exec(m_db, "BEGIN", nullptr, nullptr, nullptr); }
+  // IMMEDIATE: a transaction that reads first and writes later fails at once when the content worker wrote in between.
+  void IndexDb::begin() { sqlite3_exec(m_db, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr); }
   void IndexDb::commit() { sqlite3_exec(m_db, "COMMIT", nullptr, nullptr, nullptr); }
 
   void IndexDb::insert(std::int64_t id, std::int64_t parent, std::string_view name, std::int64_t mtime, std::int64_t size,
@@ -813,7 +814,7 @@ namespace andromeda::index {
     sqlite3_stmt* stmt = nullptr;
     sqlite3_prepare_v2(m_db,
                        "SELECT f.id, f.mtime FROM files f LEFT JOIN extracted e ON e.id = f.id "
-                       "WHERE f.is_dir = 0 AND f.size <= ?1 AND (e.id IS NULL OR e.mtime != f.mtime) AND extractable(f.name) "
+                       "WHERE f.is_dir = 0 AND f.size <= ?1 AND (e.id IS NULL OR (e.mtime != f.mtime AND e.state != 3)) AND extractable(f.name) "
                        "AND f.mtime >= ?2 ORDER BY f.mtime DESC LIMIT ?3",
                        -1, &stmt, nullptr);
     sqlite3_bind_int64(stmt, 1, kMaxContentFile);
@@ -834,13 +835,21 @@ namespace andromeda::index {
     sqlite3_stmt* stmt = nullptr;
     sqlite3_prepare_v2(m_db,
                        "SELECT 1 FROM files f WHERE f.id = ?1 AND f.mtime = ?2 "
-                       "AND NOT EXISTS (SELECT 1 FROM extracted e WHERE e.id = ?1 AND e.mtime = ?2)",
+                       "AND NOT EXISTS (SELECT 1 FROM extracted e WHERE e.id = ?1 AND (e.mtime = ?2 OR e.state = 3))",
                        -1, &stmt, nullptr);
     sqlite3_bind_int64(stmt, 1, id);
     sqlite3_bind_int64(stmt, 2, mtime);
     const bool needed = sqlite3_step(stmt) == SQLITE_ROW;
     sqlite3_finalize(stmt);
     return needed;
+  }
+
+  void IndexDb::keepNameOnly(std::int64_t id) {
+    sqlite3_stmt* stmt = nullptr;
+    sqlite3_prepare_v2(m_db, "INSERT OR REPLACE INTO extracted(id, mtime, state) VALUES (?1, 0, 3)", -1, &stmt, nullptr);
+    sqlite3_bind_int64(stmt, 1, id);
+    sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
   }
 
   void IndexDb::markExtracting(std::int64_t id, std::int64_t mtime) {
