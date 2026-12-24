@@ -1365,6 +1365,7 @@ if build_tests
     'cpu_freq',
     'cpu_stat',
     'cpu_temp_sensor',
+    'app_graphics',
     'desktop_entry_launch',
     'launch_files',
     'desktop_layout_switch',

@@ -55,6 +55,7 @@ struct DesktopEntry {
   bool hidden = false;
   bool terminal = false;
   bool dbusActivatable = false;
+  bool prefersFastGraphics = false; // PrefersNonDefaultGPU, or KDE's older X-KDE-RunOnDiscreteGpu
 
   // Pre-lowercased for matching
   std::string nameLower;

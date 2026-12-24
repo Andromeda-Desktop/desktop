@@ -80,6 +80,7 @@ _sources = files(
   'src/dbus/bluetooth/bluetooth_agent.cpp',
   'src/dbus/bluetooth/bluetooth_service.cpp',
   'src/dbus/bluetooth/bluetooth_uuid_names.cpp',
+  'src/system/app_graphics.cpp',
   'src/system/default_apps.cpp',
   'src/system/index_client.cpp',
   'src/system/index_search.cpp',

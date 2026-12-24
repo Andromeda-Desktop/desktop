@@ -1990,6 +1990,17 @@ void Dock::openItemMenu(shell::dock::DockInstance& instance, const shell::dock::
               (void)m_config->setOverride(pinnedPath, std::move(pinnedList));
             }
           },
+      .alwaysFastGraphics = desktop_entry_launch::startsOnFastGraphics(action.entry),
+      .openOnFastGraphics =
+          [this, entryForPin, output = instance.output] {
+            m_platform->prepareAppLaunchOnOutput(output);
+            launchWithDockToken(*m_platform, *m_config, entryForPin, [entryForPin](auto options) {
+              options.fastGraphics = true;
+              (void)desktop_entry_launch::launchEntry(entryForPin, options);
+            });
+          },
+      .setAlwaysFastGraphics =
+          [entryForPin](bool fast) { desktop_entry_launch::setStartsOnFastGraphics(entryForPin, fast); },
       .closeMenu = [this] { closeItemMenu(); },
       .onFirstPresent = [this] { finishPreviewHandoff(); },
   };

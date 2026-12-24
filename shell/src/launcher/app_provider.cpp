@@ -441,7 +441,7 @@ bool AppProvider::activate(const LauncherResult& result) {
   return false;
 }
 
-void AppProvider::launchEntry(const DesktopEntry& entry, const DesktopAction* chosen) {
+void AppProvider::launchEntry(const DesktopEntry& entry, const DesktopAction* chosen, bool fastGraphics) {
   wl_surface* launchSurface = nullptr;
   wl_output* launchOutput = nullptr;
   if (m_platform != nullptr) {
@@ -464,6 +464,7 @@ void AppProvider::launchEntry(const DesktopEntry& entry, const DesktopAction* ch
       .runAsSystemdService = m_config->config().shell.launchAppsAsSystemdServices,
       .dbusActivatable = entry.dbusActivatable,
       .dbusAppId = entry.id,
+      .fastGraphics = fastGraphics,
   };
   if (m_platform != nullptr) {
     m_platform->prepareAppLaunchOnOutput(launchOutput);
