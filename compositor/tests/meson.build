@@ -142,6 +142,7 @@ unit_tests = [
   ['drm-policy', ['unit/drm_policy.cpp'], []],
   ['config-watcher', ['unit/config_watcher.cpp'], [andromeda_core_dep]],
   ['managed-settings', ['unit/managed_settings.cpp'], [andromeda_core_dep]],
+  ['window-rule-settings', ['unit/window_rule_settings.cpp'], [andromeda_core_dep]],
   ['action-registry', ['unit/action_registry.cpp'], [andromeda_core_dep]],
   ['ipc-commands', ['unit/ipc_commands.cpp'], [andromeda_core_dep]],
   ['ipc-channel', ['unit/ipc_channel.cpp'], []],

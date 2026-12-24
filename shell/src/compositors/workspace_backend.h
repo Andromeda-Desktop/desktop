@@ -66,6 +66,11 @@ struct WorkspaceWindow {
   std::array<float, 4> snapZone{};
   std::optional<WindowAppMenu> appMenu;
   std::uint32_t x11WindowId = 0; // XWayland windows only
+  bool floating = false;
+  bool pinned = false;
+  bool fullscreen = false;
+  bool maximized = false;        // within the gaps, or a full-width column
+  bool maximizedToEdges = false; // without them
 };
 
 // A running workspace slide on one output (Andromeda IPC "workspace_slide"): the screen shows `progress` of the way

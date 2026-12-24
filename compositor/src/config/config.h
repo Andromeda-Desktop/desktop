@@ -457,6 +457,10 @@ namespace andromeda {
   };
 
   struct WindowRule {
+    // Where the rule stands; not compared, so a moved line is not a changed rule.
+    std::string file;
+    int line = 0;
+
     RegexPatterns appIdPatterns;
     RegexPatterns titlePatterns;
     RegexPatterns xdgTagPatterns;

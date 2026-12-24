@@ -7,6 +7,7 @@
 #include "config/resolve.h"
 #include "config/store.h"
 #include "config/value_parse.h"
+#include "config/window_rule_settings.h"
 #include "protocols/glass_material.h"
 #include "protocols/xdg_dirs.h"
 
@@ -911,14 +912,18 @@ namespace andromeda {
     );
   }
 
+  bool shippedConfigFile(const std::filesystem::path& file) {
+    const std::filesystem::path dir = file.parent_path();
+    return dir == std::filesystem::path(kDataDir) / "andromeda"
+        || std::ranges::any_of(xdg::configDirs(), [&dir](const std::string& configDir) {
+             return dir == std::filesystem::path(configDir) / "andromeda";
+           });
+  }
+
   std::filesystem::path managedSettingsFile(const std::filesystem::path& configRoot) {
     // A root from a system config dir means the user has no config.toml yet: the user's choices still belong in
     // the user's config dir, never next to a read-only system file.
-    std::vector<std::filesystem::path> systemDirs{std::filesystem::path(kDataDir) / "andromeda"};
-    for (const std::string& dir : xdg::configDirs()) {
-      systemDirs.push_back(std::filesystem::path(dir) / "andromeda");
-    }
-    if (std::ranges::find(systemDirs, configRoot.parent_path()) == systemDirs.end()) {
+    if (!shippedConfigFile(configRoot)) {
       return configRoot.parent_path() / "settings.toml";
     }
     // The user dir is fixed at the first load, like the config candidates; a later XDG_CONFIG_HOME does not move it.
@@ -962,39 +967,16 @@ namespace andromeda {
   }
 
   namespace {
-    std::string appIdPattern(std::string_view appId) {
-      std::string out = "^";
-      for (const char c : appId) {
-        if (std::string_view(".^$|()[]{}*+?\\").contains(c)) {
-          out += '\\';
-        }
-        out += c;
-      }
-      return out + "$";
-    }
-
     // The app id of a rule saveManagedAppQos wrote; nullopt for any other rule, which it never touches.
     std::optional<std::string> appQosRuleId(const toml::table& rule) {
       const toml::table* match = rule["match"].as_table();
       const std::optional<std::string> pattern =
           match != nullptr ? (*match)["app_id"].value<std::string>() : std::nullopt;
-      if (rule.size() != 2
-          || !rule.contains("qos")
-          || match->size() != 1
-          || !pattern
-          || pattern->size() < 2
-          || !pattern->starts_with('^')
-          || !pattern->ends_with('$')) {
+      if (!pattern || rule.size() != 2 || !rule.contains("qos") || match->size() != 1) {
         return std::nullopt;
       }
-      std::string id;
-      for (std::size_t i = 1; i + 1 < pattern->size(); ++i) {
-        if ((*pattern)[i] == '\\' && i + 2 < pattern->size()) {
-          ++i;
-        }
-        id += (*pattern)[i];
-      }
-      return appIdPattern(id) == *pattern ? std::optional(id) : std::nullopt;
+      const std::optional<std::string> id = exactAppId(*pattern);
+      return id && appIdPattern(*id) == *pattern ? id : std::nullopt;
     }
   } // namespace
 
@@ -1020,6 +1002,33 @@ namespace andromeda {
         root.erase("window_rule");
       }
     }, std::move(done));
+  }
+
+  void saveManagedWindowRule(
+      const std::filesystem::path& file, std::string_view appId, const toml::table& settings, WriteDone done
+  ) {
+    rewriteGeneratedTomlAsync(
+        file, kHeader,
+        [&](toml::table& root) {
+          if (root["window_rule"].as_array() == nullptr) {
+            root.insert_or_assign("window_rule", toml::array{});
+          }
+          toml::array& rules = *root["window_rule"].as_array();
+          for (auto it = rules.begin(); it != rules.end();) {
+            const toml::table* rule = it->as_table();
+            it = rule != nullptr && managedWindowRuleApp(*rule) == appId ? rules.erase(it) : it + 1;
+          }
+          if (!settings.empty()) {
+            toml::table rule = settings;
+            rule.insert_or_assign("match", toml::table{{"app_id", appIdPattern(appId)}});
+            rules.push_back(std::move(rule));
+          }
+          if (rules.empty()) {
+            root.erase("window_rule");
+          }
+        },
+        std::move(done)
+    );
   }
 
   std::vector<std::pair<std::string, std::string>> documentAppQos(std::string_view document) {

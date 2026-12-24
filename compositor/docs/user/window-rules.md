@@ -8,6 +8,10 @@ match.app_id = "^firefox$"
 default_workspace = 2
 ```
 
+## Rules from Settings
+
+Settings and a window's own menu write rules for one app at a time, so its windows open on a workspace or a display, at a size and place, floating, maximized, full screen, on top, or see-through. These rules go in `settings.toml`, which loads after `config.toml` and its includes, so where both set the same thing for an app, Settings wins. Rules in your own files show in Settings with the file they stand in. Settings never changes them.
+
 ## Matching
 
 | Selector                      | Description                                                                     |

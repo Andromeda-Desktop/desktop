@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <string>
 #include <utility>
 #include <wayland-server-protocol.h>
@@ -155,6 +156,19 @@ namespace andromeda {
       }
     }
     return !m_resources.empty();
+  }
+
+  bool DesktopShell::showWindowMenu(const View& view, double lx, double ly) {
+    const char* id = view.extForeignIdentifier();
+    const Output* output = m_server.outputAt(lx, ly);
+    if (id == nullptr || output == nullptr || view.attached()) {
+      return false;
+    }
+    const wlr_box box = output->layoutBox();
+    return sendAction(
+        std::format("window-menu {} {} {:.0f} {:.0f}", id, output->wlr()->name, lx - box.x, ly - box.y),
+        KeybindSource::Program
+    );
   }
 
   bool DesktopShell::sendBell(std::string_view appId) {
