@@ -178,7 +178,7 @@ namespace editor {
       Flex* group = nullptr;
       Node* spacer = nullptr;
       Node* gutter = nullptr;
-      std::function<void(desk::text::DocumentInput&, const desk::text::Document&, Renderer&)> number;
+      std::function<void(desk::text::DocumentInput&, const desk::text::Document&, std::span<const Selection>, Renderer&)> number;
       float gutterWidth = 0.0F, gutterHeight = 0.0F;
       bool spaced = false;
       // What the field was last told to show or last reported: a page whose stored view differs moves the field.
