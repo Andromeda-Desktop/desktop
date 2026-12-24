@@ -35,6 +35,9 @@ namespace {
   constexpr std::chrono::milliseconds kLate = 30s;
   constexpr std::chrono::milliseconds kOneMore = 1min;
 
+  constexpr std::chrono::milliseconds kPopUpEvery = 200ms;
+  constexpr int kPopUpTries = 50;
+
   constexpr std::string_view kStop = "stop";
   constexpr std::string_view kMore = "more";
 
@@ -69,17 +72,32 @@ void CountdownService::initialize(Hooks hooks) {
         }
       }
   );
-  // Closed without a button is an answer too: the user saw it.
-  m_notifications.addCloseObserver([this, timerOf](std::uint32_t id, CloseReason /*reason*/, const std::string& /*sender*/) {
-    if (const auto timer = timerOf(id); timer.has_value()) {
+  // Closed without a button is an answer too: the user saw it. One that ran out (a notification rule cuts its time) is not.
+  m_notifications.addCloseObserver([this, timerOf](std::uint32_t id, CloseReason reason, const std::string& /*sender*/) {
+    if (const auto timer = timerOf(id); timer.has_value() && reason != CloseReason::Expired) {
       (void)stop(*timer);
     }
   });
 
-  // One that ended before the shell went away and was not answered comes back.
+  comeBack();
+}
+
+void CountdownService::comeBack() {
+  const auto next = m_timers.nextEnd();
+  const bool waits = m_timers.has(countdown::State::Done) || (next.has_value() && *next <= now().boot);
+  // The island is built after the services, and a notification that comes before it never pops up. Without an island
+  // (the bar may have none) it goes to the notification center.
+  if (waits && !m_hooks.canPopUp() && m_popUpTries < kPopUpTries) {
+    ++m_popUpTries;
+    m_popUpWait.start(kPopUpEvery, [this] { comeBack(); });
+    return;
+  }
   for (const countdown::Item& timer : m_timers.sorted()) {
-    if (timer.state == countdown::State::Done) {
+    if (timer.state == countdown::State::Done && !m_shown.contains(timer.id)) {
       show(timer);
+      if (countdown::late(timer, now()) <= kLate && !m_ringEnd.active()) {
+        ring();
+      }
     }
   }
   check();

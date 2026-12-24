@@ -428,7 +428,8 @@ namespace countdown {
         before = length.has_value() ? all.substr(0, at) : std::string_view{};
       }
     }
-    if (!length.has_value() || (!named && !length->plain)) {
+    // Without the word only a bare time: "10 min tea" and "2 hours in minutes" may be a search or a sum.
+    if (!length.has_value() || (!named && (!length->plain || !StringUtils::trim(length->rest).empty()))) {
       return std::nullopt;
     }
     Reader name(length->rest);
@@ -436,16 +437,6 @@ namespace countdown {
     if (name.word() == "for") {
       name.skip(3);
       name.spaces();
-    }
-    if (!named && !name.rest().empty()) {
-      // "2 hours in minutes" and "1 h + 20 min" are sums.
-      constexpr auto kSums = std::to_array<std::string_view>({"in", "to", "as", "per", "of", "at", "plus", "minus"});
-      if (static_cast<unsigned char>(name.rest().front()) < 0x80 && !isLetter(name.rest().front())) {
-        return std::nullopt;
-      }
-      if (std::ranges::contains(kSums, name.word())) {
-        return std::nullopt;
-      }
     }
     const milliseconds total(std::llround(length->seconds * 1000.0));
     if (total < kShortest || total > kLongest) {

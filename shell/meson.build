@@ -1295,6 +1295,7 @@ if build_tests
     'audio_profile_intents',
     'hdmi_audio_switch',
     'speaker_sound',
+    'sound_alert',
     'ambient_brightness',
     'bar_ink',
     'bar_scrim',
