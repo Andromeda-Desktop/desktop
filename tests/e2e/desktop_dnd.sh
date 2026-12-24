@@ -138,7 +138,9 @@ with_noctalia '
   logged "$OUT/noctalia.log" "dock shown for a drag" || fail "the file drag did not show the hidden dock"
   wait_for "the dock app did not open report.txt" logged "$OUT/caught.txt" "^$H/Docs/report.txt$"
   grep -q "dock drop on dropcatch" "$OUT/noctalia.log" || fail "the dock did not log the drop"
-  wait_for "the dock did not hide after the drag" logged "$OUT/noctalia.log" "dock hides after a drag"
+  # The dock stays while the pointer rests on it after the drop, and hides once the pointer goes.
+  "$POINTER" 1280 720 move $((DX + 120)) 300 pause 100 > /dev/null
+  wait_for "the dock did not hide after the drag" logged "$OUT/noctalia.log" "dock hides after (a drag|the pointer)"
   echo "PASS Files to a dock app"
   grim "$OUT/after-dock.png"
   # Files covers the right column of icons: it closes before the stacks step.

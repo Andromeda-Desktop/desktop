@@ -854,6 +854,7 @@ bool Dock::onPointerEvent(const PointerEvent& event) {
         m_hoveredInstance->shown = shown;
         if (!shown) {
           shell::dock::startHideFadeOut(*m_hoveredInstance);
+          kLog.debug("dock hides after the pointer");
         }
       }
       m_hoveredInstance = nullptr;
