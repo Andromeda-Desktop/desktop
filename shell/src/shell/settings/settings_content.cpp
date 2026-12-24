@@ -795,6 +795,9 @@ namespace settings {
           footnote("mouse-footnote");
         } else if (entry.section == SettingsSection::KeyboardHelp && entry.group == "~shortcuts") {
           footnote("shortcuts-footnote");
+        } else if (listedOf(entry) && !entry.path.empty() && entry.path.back() == "screen_reader") {
+          // The list shows no row descriptions: why the switch is off limits, or its shortcut, goes under the card.
+          page_rows::addFootnote(*activeGroupBody, entry.subtitle, scale);
         } else if (entry.section == SettingsSection::HoverClick && entry.group == "~hover-click") {
           footnote("hover-footnote");
         } else if (entry.section == SettingsSection::Zoom && entry.group == "zoom" && ctx.compositorSettings != nullptr) {
