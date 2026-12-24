@@ -15,10 +15,10 @@
 
 class Box;
 class Image;
-class Glyph;
 class Label;
 class Renderer;
 class ThumbnailService;
+struct TextureHandle;
 
 // The drawn icon of one file or folder (DESIGN.md "Files v2 icons and previews", mockup sections 0-1): full-colour
 // folders that show up to 3 of their items, an emblem on the user folders, and a page per document type with its
@@ -44,18 +44,19 @@ protected:
 
 private:
   void bindFolder(Renderer& renderer, const std::filesystem::path& path, std::int64_t mtimeNs);
-  void bindPage(Renderer& renderer, const FileInfo& info);
   void bindArt(Renderer& renderer, const char* asset, float fraction);
-  void bindVideoCard();
+  // The square texture as the icon's lowest picture, `offset` in from its top left corner.
+  void showBack(Renderer& renderer, const TextureHandle& texture, float side, float offset);
+  void buildFolder();
   void showDuration(Renderer& renderer, float right, float bottom);
   void releaseMiniThumbs();
-  void layoutPlay(float d);
   void hideAll();
   void releaseThumb();
   bool bindThumb(Renderer& renderer, const std::filesystem::path& path, ThumbnailService* thumbnails, bool video);
 
   float m_size;
-  Image* m_back = nullptr;   // folder rear, or the whole art for single-picture kinds
+  Image* m_back = nullptr; // folder rear, or the whole art for the other kinds
+  // Made by the first bind that shows them: most icons are a single picture.
   std::vector<Box*> m_minis; // up to 3 items inside a folder
   std::vector<std::array<Box*, 6>> m_miniLines; // per mini: a coloured head (or sheet header), then 5 text lines
   std::array<Image*, 3> m_miniThumbs{}; // per mini: the picture's own thumbnail
@@ -63,14 +64,8 @@ private:
   int m_miniThumbPx = 0;
   Image* m_front = nullptr;  // folder front flap
   Image* m_emblem = nullptr; // user folder emblem
-  Box* m_page = nullptr;
-  std::vector<Box*> m_lines;
-  std::vector<Box*> m_art; // per-kind page art: chart bars, sheet grid, zipper, slide bars
-  Box* m_badge = nullptr;
-  Label* m_badgeText = nullptr;
   Image* m_thumb = nullptr;
   Box* m_play = nullptr;
-  Glyph* m_playGlyph = nullptr;
   Box* m_duration = nullptr;
   Label* m_durationText = nullptr;
   ThumbnailService* m_thumbs = nullptr;
