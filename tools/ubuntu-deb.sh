@@ -116,9 +116,9 @@ docker run --rm --network host --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT:/o" -v 
   # A unit release: the other debs are empty.
   [ -z "$ONLY_DEBS" ] || tools/deb-only.sh /o $ONLY_DEBS || exit 11
   # andromeda-link comes from the Link release, not this source; install every other package. An app build installs
-  # only its release unit: the other debs are empty. What the unit needs from the core (andromeda-preview) comes from
-  # the published apt repo of this base.
-  [ -z "$ANDROMEDA_APP" ] || echo "deb [signed-by=/o/src/andromeda-release.asc] $LINK_REPO ./" > /etc/apt/sources.list.d/andromeda.list
+  # only its release unit: the other debs are empty. What an app needs from the core (andromeda-preview) and a unit from
+  # another one (the greeter needs andromeda-greetd) comes from the published apt repo of this base.
+  [ -z "$ANDROMEDA_APP$ONLY_DEBS" ] || echo "deb [signed-by=/o/src/andromeda-release.asc] $LINK_REPO ./" > /etc/apt/sources.list.d/andromeda.list
   apt-get -o Acquire::Retries=5 update
   if [ -n "$ANDROMEDA_APP" ]; then
     debs=$(ls /o/andromeda-"$ANDROMEDA_APP"_*.deb 2> /dev/null)
