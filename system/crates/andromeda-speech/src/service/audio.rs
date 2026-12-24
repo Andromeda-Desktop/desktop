@@ -31,8 +31,8 @@ impl Player {
     pub fn start(rate: u32) -> Result<Self> {
         // The shell lowers every other program's sound while this binary plays.
         let properties = format!(
-            "{{ node.name = \"{VOICE_NODE}\" application.process.binary = \"andromeda-speech\" \
-             media.role = \"Accessibility\" }}"
+            "{{ node.name = \"{VOICE_NODE}\" application.name = \"Read Aloud\" \
+             application.process.binary = \"andromeda-speech\" media.role = \"Accessibility\" }}"
         );
         let mut child = Command::new("pw-cat")
             .args(["--playback", "--raw", "--channels", "1", "--format", "s16"])
@@ -99,9 +99,9 @@ pub fn record(source: Source, name: &str) -> Result<(Child, ChildStdout)> {
         // Not a microphone in use: the privacy sign stays off.
         Source::Computer => {
             command.args(["--target", "0"]);
-            format!("{{ node.name = \"{name}\" stream.capture.sink = true }}")
+            format!("{{ node.name = \"{name}\" application.name = \"Live Captions\" stream.capture.sink = true }}")
         }
-        Source::Microphone => format!("{{ node.name = \"{name}\" }}"),
+        Source::Microphone => format!("{{ node.name = \"{name}\" application.name = \"Speech Recognition\" }}"),
     };
     let mut child = command
         .args(["--properties", &properties, "-"])
