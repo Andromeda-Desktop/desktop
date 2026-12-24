@@ -10,12 +10,38 @@
 #include <filesystem>
 #include <format>
 #include <memory>
+#include <span>
 #include <string_view>
 #include <vector>
 
 namespace {
   constexpr Logger kLog("mpv");
   constexpr std::uint64_t kPrepareLoad = UINT64_MAX;
+  constexpr const char* kPlaylistStart = "playlist-start";
+
+  // `paths` as one playlist for loadlist: mpv holds 1000 commands without a reply, so a long queue goes in as a single one.
+  std::string playlistText(std::span<const std::string> paths) {
+    std::string text = "memory://#EXTM3U\n";
+    for (const std::string& path : paths) {
+      const std::string entry =
+          path.starts_with('/') || path.contains("://") ? path : std::filesystem::absolute(path).string();
+      // A line break ends an entry, and mpv drops the spaces at its end.
+      if (entry.find_first_of("\r\n") == std::string::npos && !entry.ends_with(' ') && !entry.ends_with('\t')) {
+        text += entry;
+      } else {
+        text += "file://";
+        for (const char c : entry) {
+          if (std::string_view("%\r\n\t ").contains(c)) {
+            text += std::format("%{:02X}", static_cast<unsigned char>(c));
+          } else {
+            text += c;
+          }
+        }
+      }
+      text += '\n';
+    }
+    return text;
+  }
 
   std::int64_t submittedEntry(const mpv_event_command* reply) {
     if (reply && reply->result.format == MPV_FORMAT_NODE_MAP && reply->result.u.list) {
@@ -699,6 +725,7 @@ bool MpvPlayer::load(const std::string& path, double startSeconds, LoadMode mode
   }
   clearSeekState();
   m_state.eof = false;
+  m_lib->setPropertyString(m_mpv, kPlaylistStart, "auto"); // the file may be a playlist
   const std::string options = startSeconds > 0.0 ? std::format("start={:.3f}", startSeconds) : std::string();
   // mpv 0.38 (client API 2.3) added <index> before <options>; older cores read "-1" as the options.
   const auto request = mode == LoadMode::PrepareHandoff ? kPrepareLoad : 0;
@@ -715,8 +742,11 @@ bool MpvPlayer::load(const std::string& path, double startSeconds, LoadMode mode
   return accepted;
 }
 
-bool MpvPlayer::append(const std::string& path) {
-  if (m_mpv == nullptr || !command({"loadfile", path.c_str(), "append"})) {
+bool MpvPlayer::append(std::span<const std::string> paths) {
+  if (paths.empty()) {
+    return true;
+  }
+  if (m_mpv == nullptr || !command({"loadlist", playlistText(paths).c_str(), "append"})) {
     return false;
   }
   m_submittedMedia = true;
@@ -730,19 +760,13 @@ void MpvPlayer::loadList(const std::vector<std::string>& paths, bool albumGain, 
   clearSeekState();
   m_state.eof = false;
   m_lib->setPropertyString(m_mpv, "replaygain", albumGain ? "album" : "track");
-  // The whole list goes in, so Previous reaches the tracks before `start`; then playback jumps to `start`.
-  if (!command({"loadfile", paths.front().c_str(), "replace"})) {
+  // The whole list goes in, so Previous reaches the tracks before `start`.
+  m_lib->setPropertyString(m_mpv, kPlaylistStart, start < paths.size() ? std::to_string(start).c_str() : "auto");
+  if (!command({"loadlist", playlistText(paths).c_str(), "replace"})) {
     return;
   }
   m_handoff = Handoff::None;
   m_submittedMedia = true;
-  for (std::size_t i = 1; i < paths.size(); ++i) {
-    append(paths[i]);
-  }
-  if (start > 0 && start < paths.size()) {
-    const std::string index = std::to_string(start);
-    command({"playlist-play-index", index.c_str()});
-  }
   setPaused(false);
 }
 

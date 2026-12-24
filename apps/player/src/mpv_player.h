@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -123,7 +124,7 @@ public:
   [[nodiscard]] bool finishHandoffFrom(MpvPlayer& previous);
   [[nodiscard]] bool parkedForHandoff() const;
   bool load(const std::string& path, double startSeconds, LoadMode mode = LoadMode::ReplaceAndPlay);
-  bool append(const std::string& path);
+  bool append(std::span<const std::string> paths);
   // A queue (album, playlist) as mpv's playlist: gapless joins, ReplayGain per album or per track.
   void loadList(const std::vector<std::string>& paths, bool albumGain, std::size_t start = 0);
   void next();

@@ -83,6 +83,18 @@ int main(int argc, char** argv) {
   }
 
   {
+    PlayerSession library;
+    library.attach(loop, [](bool) {});
+    library.engine().loadList(std::vector<std::string>(1500, argv[1]), false, 1200);
+    if (!wait("a long queue arrives whole and starts at the chosen song", [&] {
+          const auto& state = library.engine().state();
+          return state.queueCount == 1500 && state.queuePos == 1200 && state.position > 0.0;
+        })) {
+      return 1;
+    }
+  }
+
+  {
     PlayerSession failed;
     failed.attach(loop, [](bool) {});
     const std::vector<std::string> missing{std::string(argv[1]) + ".missing"};
