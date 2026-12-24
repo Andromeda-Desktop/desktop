@@ -18,6 +18,7 @@
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
 #include "core/process/process.h"
+#include "dbus/andromeda/calendar_bus_service.h"
 #include "dbus/andromeda/session_activity_watch.h"
 #include "dbus/accounts/accounts_service.h"
 #include "dbus/andromeda/shell_service.h"
@@ -2382,6 +2383,14 @@ void Application::initSessionBusServices() {
       kLog.warn("org.andromeda.Shell1 disabled: {}", e.what());
       m_andromedaShellService.reset();
     }
+    if (m_andromedaShellService != nullptr) {
+      try {
+        m_calendarBusService =
+            std::make_unique<CalendarBusService>(*m_bus, m_calendarService, m_weatherService, m_configService);
+      } catch (const std::exception& e) {
+        kLog.warn("org.andromeda.Calendar1 disabled: {}", e.what());
+      }
+    }
     try {
       m_systemHealthService = std::make_unique<SystemHealthService>(*m_bus);
       m_systemHealthService->setChangeCallback([this] {
@@ -2558,6 +2567,18 @@ void Application::initSessionBusServices() {
       },
       "calendar-reminders"
   );
+  if (m_calendarBusService != nullptr) {
+    m_configService.addReloadCallback(
+        [this] {
+          // The Nepali calendar switch is one of the control center's.
+          if (m_configService.lastChange().controlCenter) {
+            m_calendarBusService->changed();
+          }
+        },
+        "calendar-bus"
+    );
+    m_weatherService.addChangeCallback([this] { m_calendarBusService->changed(); });
+  }
 
   // LocationService is the single source of "where am I": push its resolved coordinates to the
   // weather service, night light, and theme auto mode. Fixed
