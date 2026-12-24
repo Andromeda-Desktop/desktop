@@ -465,6 +465,8 @@ namespace andromeda {
     wlr_scene_tree* m_fullscreenRoot = nullptr;
     wlr_scene_tree* m_pinnedRoot = nullptr;
     wlr_scene_optimized_blur* m_optimizedBlur = nullptr;
+    // Blur was on at the last arrange, so its buffers are still to be freed when it goes off.
+    bool m_blurWasOn = false;
     std::unique_ptr<WorkspaceGroup> m_workspaceGroup;
     wlr_box m_localUsableArea{};
     wlr_box m_arrangedUsableArea{};

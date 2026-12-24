@@ -2277,13 +2277,14 @@ namespace andromeda {
 
   void Output::updateOptimizedBlur(const wlr_box& fullArea) {
     const auto& blur = config().appearance.blur;
+    // Only on the change: glass still copies its backdrop into one of these buffers with blur off.
+    if (std::exchange(m_blurWasOn, blur.enabled) && !blur.enabled) {
+      fx_renderer_clear_output_effect_buffers(m_output);
+    }
     if (!blur.enabled || !config().optimizedBlurNeeded()) {
       if (m_optimizedBlur != nullptr) {
         wlr_scene_node_destroy(&m_optimizedBlur->node);
         m_optimizedBlur = nullptr;
-      }
-      if (!blur.enabled) {
-        fx_renderer_clear_output_effect_buffers(m_output);
       }
       return;
     }
