@@ -7,7 +7,7 @@
 
 namespace andromeda {
 
-  // Sorted, unique names reached by retained keybinds and enabled hot corners.
+  // Sorted, unique names reached by retained keybinds, enabled hot corners, and gestures that run actions.
   [[nodiscard]] std::vector<std::string> configuredEffectActionRoots(const Config& config);
 
   // Which source sections a reload altered. Runtime effects are derived
@@ -18,6 +18,7 @@ namespace andromeda {
     bool animation = false;
     bool overview = false;
     bool hotCorners = false;
+    bool gestures = false;
     bool screenCorners = false;
     bool layout = false;
     bool workspaces = false;
@@ -42,6 +43,7 @@ namespace andromeda {
           || animation
           || overview
           || hotCorners
+          || gestures
           || screenCorners
           || layout
           || workspaces

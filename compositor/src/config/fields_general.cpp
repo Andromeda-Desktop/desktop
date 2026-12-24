@@ -285,6 +285,67 @@ namespace andromeda {
       return fields;
     }
 
+    using Gesture = Config::Gesture;
+
+    template <std::size_t Index> registry::Field<Gesture> gestureAction(std::string_view key) {
+      return registry::custom<Gesture>(
+          key, registry::KeyDescription("string").withFormat("action"),
+          [](const toml::node& node, const std::string& path, Gesture& target, registry::ReadContext& context) {
+            if (auto bind = parseActionKey(node, path, context.loaded)) {
+              target.actions[Index] = std::move(*bind);
+            }
+          }
+      );
+    }
+
+    // `first` and `second` name the two ways the fingers can go, in the order of Gesture::actions.
+    registry::Fields<Gesture>
+    gestureFields(registry::Choices<GestureUse> uses, std::string_view first, std::string_view second) {
+      return {
+          registry::choice("use", &Gesture::use, std::move(uses)),
+          gestureAction<0>(first),
+          gestureAction<1>(second),
+          registry::boolean("repeat", &Gesture::repeat),
+      };
+    }
+
+    const registry::Fields<Config::Gestures>& gesturesFields() {
+      using G = Config::Gestures;
+      // The overview rises and falls with the fingers, so a sideways swipe can only open it as an action.
+      static const registry::Fields<Gesture> horizontal = gestureFields(
+          {{"auto", GestureUse::Auto},
+           {"workspaces", GestureUse::Workspaces},
+           {"windows", GestureUse::Windows},
+           {"actions", GestureUse::Actions},
+           {"none", GestureUse::None}},
+          "left", "right"
+      );
+      static const registry::Fields<Gesture> vertical = gestureFields(
+          {{"auto", GestureUse::Auto},
+           {"workspaces", GestureUse::Workspaces},
+           {"windows", GestureUse::Windows},
+           {"overview", GestureUse::Overview},
+           {"actions", GestureUse::Actions},
+           {"none", GestureUse::None}},
+          "up", "down"
+      );
+      static const registry::Fields<Gesture> pinch = gestureFields(
+          {{"auto", GestureUse::Auto},
+           {"overview", GestureUse::Overview},
+           {"actions", GestureUse::Actions},
+           {"none", GestureUse::None}},
+          "in", "out"
+      );
+      static const registry::Fields<G> fields{
+          registry::table("three_horizontal", &G::threeHorizontal, horizontal),
+          registry::table("three_vertical", &G::threeVertical, vertical),
+          registry::table("four_horizontal", &G::fourHorizontal, horizontal),
+          registry::table("four_vertical", &G::fourVertical, vertical),
+          registry::table("four_pinch", &G::fourPinch, pinch),
+      };
+      return fields;
+    }
+
     const registry::Fields<Config::ScreenCorners>& screenCornerFields() {
       using C = Config::ScreenCorners;
       static const registry::Fields<C> fields{
@@ -437,6 +498,8 @@ namespace andromeda {
   registry::Field<Config> hotCornersTable() {
     return registry::table("hot_corners", &Config::hotCorners, hotCornerFields());
   }
+
+  registry::Field<Config> gesturesTable() { return registry::table("gestures", &Config::gestures, gesturesFields()); }
 
   registry::Field<Config> screenCornersTable() {
     return registry::table("screen_corners", &Config::screenCorners, screenCornerFields());

@@ -1,11 +1,20 @@
 #pragma once
 
+#include "config/config.h"
+#include "input/gesture_choice.h"
 #include "input/gesture_physics.h"
 #include "input/swipe_tracker.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
+#include <optional>
 #include <wayland-server-core.h>
+
+struct wlr_pointer;
+struct wlr_pointer_pinch_begin_event;
+struct wlr_pointer_pinch_update_event;
+struct wlr_pointer_swipe_begin_event;
 
 namespace andromeda {
 
@@ -14,7 +23,6 @@ namespace andromeda {
   class Server;
   class Workspace;
   class WorkspaceGroup;
-  enum class WorkspaceAxis;
 
   class Gestures {
   public:
@@ -50,14 +58,31 @@ namespace andromeda {
     void endPointerScroll(bool cancelled, uint32_t timeMsec);
     // A gesture or pointer scroll is moving compositor content.
     [[nodiscard]] bool movingContent() const {
-      return m_state != State::Idle && m_state != State::Forward && m_state != State::Pending
-          && m_state != State::AppSwitch;
+      return m_state != State::Idle
+          && m_state != State::Forward
+          && m_state != State::Pending
+          && m_state != State::AppSwitch
+          && m_state != State::Actions
+          && m_state != State::PinchOrSwipe;
     }
 
   private:
     // Tracker: a dsk_tracker_v1 under the pointer owns the swipe. AppSwitch: the shell's window switcher follows a
-    // 3-finger swipe across the workspace axis where the workspace has no strip.
-    enum class State { Idle, Forward, Pending, Scroll, Switch, Overview, OverviewSelect, Tracker, AppSwitch };
+    // 3-finger swipe across the workspace axis where the workspace has no strip. Actions: the gesture runs the actions
+    // chosen for it. PinchOrSwipe: four fingers that libinput calls a pinch, before the travel says which it is.
+    enum class State {
+      Idle,
+      Forward,
+      Pending,
+      Scroll,
+      Switch,
+      Overview,
+      OverviewSelect,
+      Tracker,
+      AppSwitch,
+      Actions,
+      PinchOrSwipe
+    };
     enum class ScrollSource { None, Swipe, Pointer, OverviewPointer };
 
     static void onSwipeBegin(wl_listener* listener, void* data);
@@ -92,6 +117,22 @@ namespace andromeda {
     [[nodiscard]] bool beginAppSwitch(bool vertical, double travel);
     void updateAppSwitch(double travel);
     void finishAppSwitch(bool cancelled);
+    // What a swipe of `m_fingers` does on either axis, on the output the pointer prefers.
+    [[nodiscard]] GestureUse useOf(bool horizontal) const;
+    // Takes a three- or four-finger swipe; false when neither axis has a use, so applications get it.
+    [[nodiscard]] bool beginSwipe(const wlr_pointer_swipe_begin_event& event);
+    void followSwipe(wlr_pointer* pointer, double dx, double dy, uint32_t timeMsec);
+    void endSwipe(bool cancelled, uint32_t timeMsec);
+    [[nodiscard]] GestureUse pinchOf() const;
+    [[nodiscard]] bool beginPinch(const wlr_pointer_pinch_begin_event& event);
+    void decidePinch(const wlr_pointer_pinch_update_event& event);
+    // Fingers that land catch a running open or close where it is drawn (niri, GNOME).
+    void catchOverview(uint32_t timeMsec);
+    void beginOverviewSelect(wlr_pointer* pointer);
+    void dropPending();
+    void beginActions(const Config::Gesture& gesture);
+    // Travel toward the second action of the gesture is positive.
+    void updateActions(double travel);
     void overviewTravel(double along, double across, uint32_t timeMsec);
     void finishOverview(bool cancelled, uint32_t timeMsec);
     [[nodiscard]] double overviewGestureProgress() const;
@@ -118,9 +159,6 @@ namespace andromeda {
     double m_accumX = 0;
     double m_accumY = 0;
     Output* m_output = nullptr;
-    // Workspace axis of the preferred output, captured when the three-finger
-    // gesture locks. An in-flight gesture keeps it even over another output.
-    WorkspaceAxis m_workspaceAxis{};
     int m_naturalScrollDirection = 1;
 
     // Scroll state (horizontal 3-finger).
@@ -154,6 +192,20 @@ namespace andromeda {
     // The steps this gesture can land on.
     int m_switchLow = 0;
     int m_switchHigh = 0;
+
+    // The swipe being decided or followed.
+    uint32_t m_fingers = 0;
+    bool m_travelHorizontal = false; // the axis its travel locked to
+    // Its overview axis caught the overview at the landing, before the axis was known.
+    bool m_overviewLanded = false;
+    bool m_overviewWasOpen = false; // when the fingers landed
+    bool m_pinchSwipe = false;      // a swipe that arrives as pinch events
+
+    // Actions state: copies, so a reload cannot change a gesture in flight.
+    std::array<std::optional<Keybind>, 2> m_actions;
+    ActionTravel m_actionTravel;
+    // A 4-finger pinch that runs actions: its scale travel feeds m_actionTravel.
+    bool m_actionPinch = false;
 
     // Overview state (vertical 4-finger): swipe up opens, swipe down closes.
     int m_overviewHeading = 0;

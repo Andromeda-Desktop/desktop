@@ -1058,6 +1058,46 @@ ANDROMEDA_TEST(keybindTableLoadsPostActionSubmaps) {
   CHECK(std::ranges::none_of(store.config().keybinds, [](const auto& bind) { return bind.submap == "outer"; }));
 }
 
+ANDROMEDA_TEST(gesturesLoadUsesAndActions) {
+  using andromeda::GestureUse;
+  const TempConfig file;
+  ConfigStore& store = andromeda::configStore();
+  store.setRootPath(file.path(), true);
+
+  file.write(
+      "[gestures.three_vertical]\nuse = \"overview\"\n"
+      "[gestures.four_horizontal]\nuse = \"actions\"\nleft = \"workspace-next\"\nright = \"workspace-previous\"\n"
+      "[gestures.four_vertical]\nuse = \"actions\"\nup = \"shell:volume-up\"\ndown = \"shell:volume-down\"\n"
+      "repeat = true\n"
+      "[gestures.four_pinch]\nuse = \"none\"\n"
+  );
+  CHECK(store.reload().success);
+  CHECK(store.diagnostics().empty());
+  const andromeda::Config::Gestures& gestures = store.config().gestures;
+  CHECK(gestures.threeHorizontal == andromeda::Config::Gesture{});
+  CHECK(gestures.threeVertical.use == GestureUse::Overview);
+  CHECK(gestures.fourHorizontal.use == GestureUse::Actions);
+  CHECK(!gestures.fourHorizontal.repeat);
+  CHECK(
+      gestures.fourHorizontal.actions[0]
+      && gestures.fourHorizontal.actions[0]->action == andromeda::KeybindAction::WorkspaceNext
+  );
+  CHECK(
+      gestures.fourHorizontal.actions[1]
+      && gestures.fourHorizontal.actions[1]->action == andromeda::KeybindAction::WorkspacePrevious
+  );
+  CHECK(gestures.fourVertical.repeat);
+  CHECK(gestures.fourPinch.use == GestureUse::None);
+
+  // The overview cannot follow a sideways swipe, and a pinch has no left; both keep what was there.
+  file.write("[gestures.three_horizontal]\nuse = \"overview\"\n"
+             "[gestures.four_pinch]\nleft = \"overview-open\"\nin = \"not-an-action\"\n");
+  CHECK(store.reload().success);
+  CHECK(store.config().gestures == andromeda::Config::Gestures{});
+  CHECK(containsDiagnostic(store, "gestures.three_horizontal.use"));
+  CHECK(containsDiagnostic(store, "gestures.four_pinch.in"));
+}
+
 ANDROMEDA_TEST(hotCornersLoadActionsAndValidate) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();

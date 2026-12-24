@@ -29,7 +29,7 @@ namespace {
   const andromeda::Config kRunning;
 
   // Values chosen to differ from every default, so a round trip proves the write took effect.
-  constexpr std::array<std::string_view, 24> kSamples = {
+  constexpr std::array<std::string_view, 25> kSamples = {
       "false",       "37",          "3",
       "0.5",         "flat",        "pinned",
       "window",      "clickfinger", "left_middle_right",
@@ -38,6 +38,7 @@ namespace {
       "Alt",         "light",       "#4a80ffff",
       "sticky",      "strip",       "hover",
       "macos",       "negotiated",  "sloppy",
+      "none",
   };
 
   // The config reader compiles the keymap, so XKB keys need names XKB knows.
@@ -86,6 +87,14 @@ ANDROMEDA_TEST(choicesAreClosed) {
   CHECK(accepts("overview.style", "deck"));
   CHECK(!accepts("input.touchpad.accel_profile", "custom 0.2 0 1"));
   CHECK(!accepts("input.mouse.scroll_button", "MouseSide"));
+}
+
+ANDROMEDA_TEST(gesturesOnlyOfferWhatTheyCanFollow) {
+  CHECK(accepts("gestures.three_vertical.use", "overview"));
+  CHECK(!accepts("gestures.three_horizontal.use", "overview"));
+  CHECK(!accepts("gestures.four_pinch.use", "workspaces"));
+  CHECK(accepts("gestures.four_pinch.in", "shell:volume-down"));
+  CHECK(!accepts("gestures.four_pinch.left", "overview-toggle"));
 }
 
 ANDROMEDA_TEST(layoutTextCannotBreakTheDocument) {
