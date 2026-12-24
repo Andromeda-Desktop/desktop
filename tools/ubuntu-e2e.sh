@@ -53,7 +53,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
     # The apps, daemons and helpers the scripts start, at the paths they look for. Files and Terminal link libghostty-vt.
     tools/build-libghostty.sh &&
     # files_layout and files_actions time frames, so Files is optimized, as in a release.
-    for dir in apps/files:debugoptimized apps/terminal:debug apps/viewer:debug apps/player:debug apps/store:debug libdesk-app:debug; do
+    for dir in apps/files:debugoptimized apps/terminal:debug apps/viewer:debug apps/player:debug apps/store:debug apps/time:debug libdesk-app:debug; do
       type=${dir#*:} dir=${dir%:*}
       [ -f $dir/build/build.ninja ] || { rm -rf $dir/build && meson setup --buildtype=$type $dir/build $dir; } || exit 10
     done
@@ -63,7 +63,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
     meson compile -C compositor/build-debug --ninja-args=-k0 && meson compile -C shell/build-debug --ninja-args=-k0 &&
       ninja -C shell/build-debug meson-test-prereq && # what only a test needs, such as the fake NVIDIA library
       meson compile -C indexer/build &&
-      for dir in apps/files apps/terminal apps/viewer apps/player apps/store libdesk-app; do meson compile -C $dir/build --ninja-args=-k0 || exit 10; done &&
+      for dir in apps/files apps/terminal apps/viewer apps/player apps/store apps/time libdesk-app; do meson compile -C $dir/build --ninja-args=-k0 || exit 10; done &&
       meson compile -C andromeda-preview/build-debug && (cd system && cargo build)
   } > /src/build.log 2>&1 || exit 10
   { meson test -C compositor/build-debug --no-rebuild --print-errorlogs

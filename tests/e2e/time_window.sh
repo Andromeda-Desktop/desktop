@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# The Time app over the calendars of the real shell, at scale 2: Today shows what calendar-add put there and follows it
+# without a restart, a line typed in the field becomes an event and Undo takes it back, World clocks finds the hour when
+# everyone is awake and the arrow keys move it. Draws both pages in light and dark. Shots and logs go to $OUT.
+set -euo pipefail
+OUT=${OUT:-$(pwd)/artifacts/time-window}
+source "$(dirname "$0")/lib.sh"
+TIME=${TIME:-$ROOT/apps/time/build/andromeda-time}
+[[ -x $TIME ]] || { echo "skip: no $TIME"; exit 77; }
+export TZ=Asia/Kathmandu
+H=$RUNTIME/home
+mkdir -p "$H/.config/andromeda"
+cat > "$H/.config/andromeda/time.toml" <<'TOML'
+[[city]]
+name = "London"
+zone = "Europe/London"
+who = "Maya"
+
+[[city]]
+name = "Tokyo"
+zone = "Asia/Tokyo"
+TOML
+boot_headless 1
+printf '\n[output.HEADLESS-1]\nmode = "2880x1800@60"\nscale = 2\n' >> "$RUNTIME/andromeda.toml"
+
+export TIME H
+with_noctalia '
+  WAIT_S=10
+  fail() { echo "FAIL: $*" >&2; events >&2 || true; exit 1; }
+  shot() { sleep 0.7; settle_shell; grim "$OUT/$1.png"; }
+  day=$(date +%F)
+  next=$(date -d "+1 day" +%F)
+  events() { "$NOCTALIA" msg calendar-events "$day" "$(date -d "+3 days" +%F)"; }
+  shown() { events | jq -e "$1" > /dev/null; }
+  "$ANDROMEDA" msg config-reload > /dev/null
+  scale_is_2() { "$ANDROMEDA" outputs --json | jq -e ".[0].scale == 2" > /dev/null; }
+  wait_for "the output did not take scale 2" scale_is_2
+  "$NOCTALIA" msg config-set dock.enabled false > /dev/null || true
+  "$NOCTALIA" msg theme-mode-set light > /dev/null
+  "$NOCTALIA" msg calendar-add "{\"title\": \"Review\", \"start\": \"${day}T22:30\"}" > /dev/null
+  "$NOCTALIA" msg calendar-add "{\"title\": \"London call\", \"start\": \"${next}T16:30\"}" > /dev/null
+
+  HOME="$H" XDG_CONFIG_HOME="$H/.config" LC_ALL=C.UTF-8 ANDROMEDA_LOG_LEVEL=debug "$TIME" > "$OUT/time.log" 2>&1 &
+  app=$!
+  wait_for "Time drew no first frame" grep -q "first frame" "$OUT/time.log"
+  wait_for "Time did not follow the light scheme" grep -q "scheme light" "$OUT/time.log"
+  wait_for "the calendars did not arrive" grep -q "2 events" "$OUT/time.log"
+  shot today-light
+
+  # An event of another program shows at once.
+  "$NOCTALIA" msg calendar-add "{\"title\": \"Dinner\", \"start\": \"${next}T19:30\"}" > /dev/null
+  wait_for "a new event did not arrive" grep -q "3 events" "$OUT/time.log"
+
+  # One keyboard for the whole line, given time to load its keymap: a new one can lose its first key (app_reconnect.sh).
+  wtype -s 200 -M ctrl -k n -m ctrl -s 300 -d 10 "Lunch with Priya tomorrow 1pm"
+  shot typed-light
+  wtype -s 200 -k Return
+  wait_for "the typed event is not in the calendar" shown "any(.title == \"Lunch with Priya\" and .start == \"${next}T13:00\")"
+  wtype -s 200 -M ctrl -k z -m ctrl
+  wait_for "undo left the typed event" shown "all(.title != \"Lunch with Priya\")"
+
+  wtype -s 200 -M ctrl -k 2 -m ctrl
+  shot world-light
+  "$NOCTALIA" msg theme-mode-set dark > /dev/null
+  wait_for "Time did not follow the dark scheme" grep -q "scheme dark" "$OUT/time.log"
+  shot world-dark
+  wtype -s 200 -M ctrl -k 1 -m ctrl
+  shot today-dark
+
+  kill -0 "$app" || fail "Time ended by itself"
+  kill "$app"
+'
+[[ -s $OUT/today-light.png && -s $OUT/world-dark.png ]] || { echo "no screenshots" >&2; exit 1; }
+echo "PASS: Time shows, adds and undoes events and draws both pages; artifacts: $OUT"

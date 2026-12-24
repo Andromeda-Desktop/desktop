@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=dev.andromeda.Time
+Exec=@bindir@/andromeda-time --gapplication-service

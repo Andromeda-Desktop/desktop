@@ -136,6 +136,7 @@ class DebugService;
 class LauncherEntryWatch;
 class SessionActivityWatch;
 class AndromedaShellService;
+class CalendarBusService;
 class SystemHealthService;
 class SoftwareUpdateService;
 class SetupWizardPanel;
@@ -416,6 +417,7 @@ private:
   std::unique_ptr<DebugService> m_debugService;
   std::unique_ptr<LauncherEntryWatch> m_launcherEntries;
   std::unique_ptr<AndromedaShellService> m_andromedaShellService;
+  std::unique_ptr<CalendarBusService> m_calendarBusService;
   std::unique_ptr<SystemHealthService> m_systemHealthService;
   std::unique_ptr<SoftwareUpdateService> m_softwareUpdateService;
   // Owned by m_panelManager; told when m_softwareUpdateService changes.
