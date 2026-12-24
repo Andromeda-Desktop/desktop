@@ -1391,6 +1391,20 @@ bool Application::timerHoldsSleep() const {
       && (upower() == nullptr || !runsOnLowBattery(m_configService.config().battery, upower()->state()));
 }
 
+void Application::lightScreenForAlarms() {
+  if (!m_alarmService.ringing().empty()) {
+    if (!m_screenOnForAlarm && !m_screenOffLock.screenOn()) {
+      kLog.info("an alarm turns the screen on");
+      m_screenOnForAlarm = setOutputPower(true);
+    }
+    return;
+  }
+  // The idle timers fire again only after someone was here; that cleared this already (the live idle callback).
+  if (std::exchange(m_screenOnForAlarm, false) && m_idleManager.liveIdleSeconds() > 0) {
+    (void)setOutputPower(false);
+  }
+}
+
 void Application::sleepAfterTimers() {
   if (!m_sleepAfterTimers.has_value() || timerHoldsSleep()) {
     return;

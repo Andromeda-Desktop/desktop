@@ -290,6 +290,8 @@ private:
   [[nodiscard]] bool timerHoldsSleep() const;
   // Runs the idle sleep a timer held back, once nothing holds it and the computer is still idle.
   void sleepAfterTimers();
+  // Turns a dark screen on while an alarm rings, and off again if nobody came.
+  void lightScreenForAlarms();
   bool setOutputPower(bool on);
   // lockscreen.lock_after_screen_off.
   void syncScreenOffLock();
@@ -386,6 +388,7 @@ private:
   CountdownService m_countdownService{m_configService, m_notificationManager};
   AlarmService m_alarmService{m_configService, m_notificationManager};
   std::optional<IdleActionRequest> m_sleepAfterTimers;
+  bool m_screenOnForAlarm = false;
   std::unique_ptr<SessionBus> m_bus;
   std::unique_ptr<SessionActivityWatch> m_sessionActivity;
   // Set when the early session bus connection fails. Reported once i18n has been

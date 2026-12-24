@@ -33,6 +33,7 @@ public:
   }
 
   [[nodiscard]] bool waiting() const noexcept { return m_phase == Phase::Waiting; }
+  [[nodiscard]] bool screenOn() const noexcept { return m_phase == Phase::ScreenOn; }
 
 private:
   enum class Phase : std::uint8_t { ScreenOn, Waiting, Requested };

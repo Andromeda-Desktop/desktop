@@ -1415,6 +1415,7 @@ void Application::initNotificationAndOsd() {
   m_idleManager.setLiveIdleChangeCallback([this] {
     if (m_idleManager.liveIdleSeconds() == 0) {
       m_sleepAfterTimers.reset();
+      m_screenOnForAlarm = false;
       applyPresence(m_presenceWatch.activity());
     }
   });
