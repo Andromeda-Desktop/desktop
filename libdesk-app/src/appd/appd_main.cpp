@@ -6,6 +6,7 @@
 #include "core/sys/sys.h"
 #include "core/process/app_zygote.h"
 #include "i18n/i18n_service.h"
+#include "protocols/heap.h"
 #include "render/text/cairo_text_renderer.h"
 
 #include <dlfcn.h>
@@ -48,6 +49,7 @@ namespace {
 } // namespace
 
 int main(int argc, char** startup) {
+  heap::unmapLargeBlocks();
   const bool cold = argc == 2 && std::string_view(startup[1]) == "--no-preload";
   std::function<void()> warmup;
   if (!cold) warmup = [] {

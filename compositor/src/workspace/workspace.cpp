@@ -2787,6 +2787,9 @@ namespace andromeda {
     }
     m_switchViews.clear();
     applyVisibility();
+    if (m_group != nullptr) {
+      m_group->server()->scheduleSuspensionSync();
+    }
     syncCloseSnapshots();
     // setSlideOffset() refreshes visibility and clips, but it does not move tiled scene nodes to their
     // authoritative horizontal strip positions. Reconcile after an interrupted switch so a fullscreen column cannot

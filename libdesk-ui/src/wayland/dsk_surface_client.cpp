@@ -42,6 +42,7 @@ const dsk_surface_v1_listener DskSurfaceClient::kListener = {
     .document_observer = handleDocumentObserver,
     .document_placement = handleDocumentPlacement,
     .ink = handleInk,
+    .moving = handleMoving,
 };
 
 DskSurfaceClient::DskSurfaceClient(dsk_surface_manager_v1* manager, wl_surface* surface)
@@ -464,6 +465,13 @@ void DskSurfaceClient::handlePresence(void* data, dsk_surface_v1* /*surface*/, u
   auto* self = static_cast<DskSurfaceClient*>(data);
   if (self->m_onPresence) {
     self->m_onPresence(presence);
+  }
+}
+
+void DskSurfaceClient::handleMoving(void* data, dsk_surface_v1* /*surface*/, uint32_t moving) {
+  auto* self = static_cast<DskSurfaceClient*>(data);
+  if (self->m_onMoving) {
+    self->m_onMoving(moving != 0);
   }
 }
 

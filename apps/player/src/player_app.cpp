@@ -2617,17 +2617,14 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
       const float paneH = m_paneReservesBar ? std::max(0.0F, h - barHeight) : h;
       area->setSize(w, paneH);
       pane->setSize(w, paneH);
-      if (m_toast.has_value()) {
-        m_toast->resize(w, paneH);
-      }
-      if (controls == nullptr) {
-        return;
-      }
-      if (capsule) {
+      if (controls != nullptr && capsule) {
         controls->setPosition((w - controls->width()) / 2.0F, h - edge - controls->height());
-      } else {
+      } else if (controls != nullptr) {
         controls->setPosition(0.0F, h - barHeight);
         controls->setSize(w, barHeight);
+      }
+      if (m_toast.has_value()) {
+        m_toast->resize(w, controls != nullptr ? std::min(paneH, controls->y()) : paneH); // above the controls
       }
     });
   };
