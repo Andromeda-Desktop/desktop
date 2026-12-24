@@ -12,6 +12,7 @@
 #include "security/encrypted_file_store.h"
 #include "util/secure_wipe.h"
 #include "util/file_utils.h"
+#include "wayland/pipe_io.h"
 #include "wayland/primary_selection.h"
 #include "wayland/wayland_connection.h"
 #include "wlr-data-control-unstable-v1-client-protocol.h"
@@ -660,6 +661,7 @@ void ClipboardService::cleanup() {
 
   m_device = nullptr;
   m_selectionOffer = nullptr;
+  m_primaryOffer = nullptr;
   setSelectionText(std::nullopt);
   m_seat = nullptr;
   m_ops = nullptr;
@@ -1572,7 +1574,34 @@ void ClipboardService::adoptOrphanedSelection() {
   }
 }
 
-void ClipboardService::handlePrimarySelection(void* offer) { destroyOffer(offer); }
+void ClipboardService::handlePrimarySelection(void* offer) {
+  if (offer != m_primaryOffer) {
+    destroyOffer(m_primaryOffer);
+    m_primaryOffer = offer;
+  }
+}
+
+void ClipboardService::readPrimarySelection(std::function<void(std::optional<std::string>)> done) {
+  const OfferState* state = m_ops != nullptr ? findOffer(m_primaryOffer) : nullptr;
+  if (state == nullptr || selectionAdvertisesPasswordHint(state->mimeTypes)) {
+    done(std::nullopt);
+    return;
+  }
+  const auto mime = std::ranges::find_first_of(state->mimeTypes, kTextMimeTypes);
+  int pipeFds[2] = {-1, -1};
+  if (mime == state->mimeTypes.end() || pipe2(pipeFds, O_CLOEXEC) != 0) {
+    done(std::nullopt);
+    return;
+  }
+  m_ops->offerReceive(m_primaryOffer, mime->c_str(), pipeFds[1]);
+  close(pipeFds[1]);
+  pipe_io::readPipeAsync(
+      pipeFds[0], kMaxSelectionBackupBytes, std::weak_ptr<void>(m_alive),
+      [done = std::move(done)](pipe_io::ReadResult read) {
+        done(read.ok() && !read.bytes.empty() ? std::optional(std::move(read.bytes)) : std::nullopt);
+      }
+  );
+}
 
 void ClipboardService::handleDeviceFinished() { cleanup(); }
 

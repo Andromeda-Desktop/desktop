@@ -443,6 +443,7 @@ _noctalia_source_paths = [
   'src/dbus/link/link_service.cpp',
   'src/dbus/link/link_device_state.cpp',
   'src/dbus/link/quickshare_service.cpp',
+  'src/dbus/andromeda/dbus_speech_client.cpp',
   'src/dbus/andromeda/lock_notice_client.cpp',
   'src/dbus/andromeda/lock_service.cpp',
   'src/dbus/andromeda/shell_service.cpp',
@@ -793,6 +794,10 @@ _noctalia_source_paths = [
   'src/shell/tray/tray_settings.cpp',
   'src/shell/tray/tray_menu.cpp',
   'src/shell/tray/tray_theme_path_index.cpp',
+  'src/speech/caption_text.cpp',
+  'src/speech/live_captions.cpp',
+  'src/speech/read_aloud.cpp',
+  'src/speech/voice_typing.cpp',
   'src/system/accessibility_follow.cpp',
   'src/system/app_identity.cpp',
   'src/shell/wallpaper/wallpaper_paths.cpp',
@@ -1630,6 +1635,10 @@ if build_tests
     'notification_link',
     'verification_code',
     'link_commands',
+    'caption_text',
+    'live_captions',
+    'read_aloud',
+    'voice_typing',
   ]
 
   foreach test_name : _cpp_test_names
@@ -1949,9 +1958,33 @@ if build_tests
       depends: wireplumber_mono_exe,
       timeout: 90,
     )
+    pipewire_duck_exe = executable('pipewire_duck_test',
+      sources: files('tests/pipewire_duck_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('pipewire_duck', find_program('sh'),
+      args: [files('tests/private_pipewire.sh'), pipewire_duck_exe.full_path()],
+      depends: pipewire_duck_exe,
+      timeout: 90,
+    )
   endif
 
   if dbus_run_session.found()
+    speech_client_exe = executable('speech_client_test',
+      sources: files('tests/speech_client_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    # The bus has no service directories, so no real speech service is started.
+    test('speech_client', dbus_run_session,
+      args: [
+        '--config-file=' + meson.project_source_root() / '..' / 'tests' / 'e2e' / 'private-bus.conf',
+        '--', speech_client_exe.full_path(),
+      ],
+      depends: speech_client_exe,
+    )
+
     accessibility_follow_exe = executable('accessibility_follow_test',
       sources: files('tests/accessibility_follow_test.cpp'),
       dependencies: noctalia_core_dep,

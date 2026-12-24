@@ -31,6 +31,7 @@
 #include <pipewire/keys.h>
 #include <pipewire/pipewire.h>
 #include <ranges>
+#include <spa/param/audio/raw.h>
 #include <spa/param/param.h>
 #include <spa/param/props.h>
 #include <spa/param/route.h>
@@ -49,6 +50,10 @@ namespace {
 
   // Volume change thresholds.
   constexpr auto kVolumeStepDefault = 0.05F;
+  // 30 % on the volume sliders' cubic scale, as a gain.
+  constexpr float kDuckGain = 0.3F * 0.3F * 0.3F;
+  // The process whose stream is the reading voice.
+  constexpr std::string_view kVoiceBinary = "andromeda-speech";
   constexpr auto kVolumeChangeEpsilon = 0.0001F;
   // As long as the Sound page shows "Switching" before it offers a retry.
   constexpr auto kProfileSwitchTimeout = std::chrono::seconds(6);
@@ -796,6 +801,9 @@ PipeWireService::PipeWireService() {
 }
 
 PipeWireService::~PipeWireService() {
+  setProgramDuck(false);
+  while (m_loop != nullptr && pw_loop_iterate(m_loop, 0) > 0) {
+  }
   m_defaultRequestOwner.reset();
   disconnectRemote(false);
   if (m_context != nullptr) {
@@ -1628,6 +1636,18 @@ void PipeWireService::onNodeParam(
     }
   }
 
+  if (const spa_pod_prop* gains = spa_pod_find_prop(param, nullptr, SPA_PROP_channelVolumes); gains != nullptr) {
+    std::array<float, SPA_AUDIO_MAX_CHANNELS> values{};
+    const std::uint32_t count = spa_pod_copy_array(&gains->value, SPA_TYPE_Float, values.data(), values.size());
+    nd.channelGains.assign(values.begin(), values.begin() + count);
+    // A volume or mute write that is not ours lifts the soft volume, so it is lowered again.
+    if (nd.duckEchoes > 0) {
+      --nd.duckEchoes;
+    } else {
+      nd.ducked = false;
+    }
+  }
+
   float candidateVol = resolvedVolume(parsed);
   if (candidateVol >= 0.0F) {
     mergeIncomingVolumes(nd, parsed);
@@ -1854,7 +1874,49 @@ void PipeWireService::refreshNodeIdentity(NodeData& nd) {
   }
 }
 
+void PipeWireService::setProgramDuck(bool duck) {
+  m_duck = duck;
+  syncDuck();
+}
+
+void PipeWireService::syncDuck() {
+  for (auto& [id, node] : m_nodes) {
+    if (node == nullptr || node->proxy == nullptr || node->channelGains.empty()) {
+      continue;
+    }
+    const bool lower = m_duck && node->applicationBinary != kVoiceBinary && isProgramOutputNode(*node);
+    if (lower != node->ducked) {
+      writeSoftVolume(*node, lower ? kDuckGain : 1.0F);
+      node->ducked = lower;
+    }
+  }
+}
+
+// softVolumes changes what plays and not channelVolumes, which apps see and WirePlumber restores.
+void PipeWireService::writeSoftVolume(NodeData& nd, float scale) {
+  std::vector<float> gains = nd.channelGains;
+  for (float& gain : gains) {
+    gain *= scale;
+  }
+  std::uint8_t buffer[1024];
+  spa_pod_builder builder;
+  spa_pod_builder_init(&builder, buffer, sizeof(buffer));
+  spa_pod_frame frame;
+  spa_pod_builder_push_object(&builder, &frame, SPA_TYPE_OBJECT_Props, SPA_PARAM_Props);
+  spa_pod_builder_prop(&builder, SPA_PROP_softVolumes, 0);
+  spa_pod_builder_array(
+      &builder, sizeof(float), SPA_TYPE_Float, static_cast<std::uint32_t>(gains.size()), gains.data()
+  );
+  // Without it a soft volume write unmutes.
+  spa_pod_builder_prop(&builder, SPA_PROP_softMute, 0);
+  spa_pod_builder_bool(&builder, nd.swMute);
+  auto* pod = static_cast<spa_pod*>(spa_pod_builder_pop(&builder, &frame));
+  pw_node_set_param(nd.proxy, SPA_PARAM_Props, 0, pod);
+  ++nd.duckEchoes;
+}
+
 void PipeWireService::rebuildState() {
+  syncDuck();
   AudioState next;
   PrivacyState nextPrivacy;
 

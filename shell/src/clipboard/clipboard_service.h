@@ -164,6 +164,9 @@ public:
   [[nodiscard]] std::optional<std::string> primaryText() override;
   void setPrimaryText(std::string text) override;
   void requestPrimaryText(std::function<void(std::optional<std::string>)> done) override;
+  // The text another app has selected now, read through data control: it needs no keyboard focus. Nothing for no
+  // text, a secret, or a read that fails. `done` may run at once, else on the main loop while the service lives.
+  void readPrimarySelection(std::function<void(std::optional<std::string>)> done);
 
   // When disabled, the live clipboard transport stays active (so basic
   // copy/paste keeps working) but history is neither accumulated nor persisted.
@@ -360,6 +363,7 @@ private:
 
   std::vector<OfferState> m_offers;
   void* m_selectionOffer = nullptr;
+  void* m_primaryOffer = nullptr;
   std::uint64_t m_nextPollGeneration = 1;
   ActiveRead m_activeRead;
   std::vector<OutgoingSource> m_outgoingSources;

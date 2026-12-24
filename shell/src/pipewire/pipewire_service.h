@@ -174,6 +174,9 @@ public:
   void setProgramOutputVolume(std::uint32_t id, float volume);
   void setProgramOutputMuted(std::uint32_t id, bool muted);
   void moveProgramOutput(std::uint32_t programStreamId, std::uint32_t targetSinkId);
+  // Plays every program stream but the reading voice at 30 %, new ones too, until turned off. Their own volumes and
+  // mutes stay as they are.
+  void setProgramDuck(bool duck);
 
   // Registers audio-related IPC commands (set/raise/lower-volume, mute, set/raise/lower-mic-volume, mute-mic).
   void registerIpc(IpcService& ipc, const ConfigService& config);
@@ -249,6 +252,11 @@ public:
     std::chrono::steady_clock::time_point volumeWriteGuardUntil;
     struct pw_node* proxy = nullptr;
     spa_hook* listener = nullptr;
+    // A program stream's gain per channel as the server last told it; ducking scales the soft volume from these.
+    std::vector<float> channelGains;
+    bool ducked = false;
+    // Our own soft volume writes whose Props event is still to come.
+    int duckEchoes = 0;
   };
   struct ClientData {
     PipeWireService* service = nullptr;
@@ -327,6 +335,9 @@ private:
   void enumDefaultAudioDeviceParams();
 
   void rebuildState();
+  void syncDuck();
+  void writeSoftVolume(NodeData& nd, float scale);
+  bool m_duck = false;
   AudioProfileIntents m_profileIntents;
   void noteManualDefault(AudioProfileIntents::Direction direction);
   void finishProfileSwitch(AudioProfileIntents::Direction direction, const AudioState& next);
