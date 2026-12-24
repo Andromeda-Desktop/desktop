@@ -422,7 +422,10 @@ namespace settings {
          "wallpaper.directory", "wallpaper.directory_light", "wallpaper.directory_dark",
          "wallpaper.per_monitor_directories", "wallpaper.automation.enabled", "wallpaper.automation.interval_seconds",
          "wallpaper.automation.order", "desktop_icons.enabled", "desktop_icons.icon_size", "desktop_icons.start_corner",
-         "desktop_icons.stacks", "desktop_icons.snap_to_grid", "desktop_widgets.enabled"}
+         "desktop_icons.stacks", "desktop_icons.snap_to_grid", "desktop_widgets.enabled",
+         // The Bar page's.
+         "bar.enabled", "bar.position", "bar.hide", "bar.islands", "bar.thickness", "bar.show_tooltip", "bar.start",
+         "bar.center", "bar.end"}
     );
 
     const RowRule* rowRule(const SettingEntry& entry) {
@@ -518,10 +521,10 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 15> kOwn{"appearance",      "wallpaper", "about",    "wifi",
-                                                    "bluetooth",       "network",   "printers", "sound",
-                                                    "mouse",           "users",     "sign-in",  "privacy",
-                                                    "software-update", "problems",  "changes"};
+    constexpr std::array<std::string_view, 16> kOwn{"bar",     "appearance",      "wallpaper", "about",
+                                                    "wifi",    "bluetooth",       "network",   "printers",
+                                                    "sound",   "mouse",           "users",     "sign-in",
+                                                    "privacy", "software-update", "problems",  "changes"};
     return std::ranges::contains(kOwn, partId);
   }
 

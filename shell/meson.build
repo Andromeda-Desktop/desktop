@@ -749,6 +749,7 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_control_factory.cpp',
   'src/shell/settings/idle_times.cpp',
   'src/shell/settings/settings_choices.cpp',
+  'src/shell/settings/settings_content_bar.cpp',
   'src/shell/settings/settings_content_wallpaper.cpp',
   'src/shell/settings/settings_window_wallpaper.cpp',
   'src/shell/settings/settings_content_notification_filter.cpp',

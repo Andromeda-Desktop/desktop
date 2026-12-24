@@ -363,8 +363,11 @@ namespace settings::pieces {
     row->setJustify(FlexJustify::SpaceBetween);
     row->setGap(Tokens::spaceP4 * scale);
     row->setFillWidth(true);
-    // Three stand closer together than four, so both rows keep the same rhythm.
-    if (choices.size() < 4) {
+    // Three stand closer together than four, and two closer still, so all rows keep the same rhythm.
+    if (choices.size() == 2) {
+      row->setJustify(FlexJustify::Center);
+      row->setGap(Tokens::spaceP48 * scale);
+    } else if (choices.size() < 4) {
       row->setPadding(0.0F, (width > kChoiceWidth ? Tokens::spaceP8 : Tokens::spaceP20) * scale);
     }
     for (auto& choice : choices) {

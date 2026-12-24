@@ -108,6 +108,7 @@ namespace noctalia::theme {
 namespace settings {
   class SettingsDialogPresenter;
   struct SettingsContentContext;
+  struct SettingsBarManagementContext;
   struct SettingsPage;
   struct SettingsPart;
 } // namespace settings
@@ -302,6 +303,10 @@ private:
   [[nodiscard]] std::string pageBadge(const settings::SettingsPage& page) const;
   void scrollSidebarTo(const Node* node);
   void addPageTitle(float scale);
+  void addBarContent(
+      const std::function<settings::SettingsContentContext()>& contentContext,
+      settings::SettingsBarManagementContext management
+  );
   void addDockContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void addAppearanceContent(const std::function<settings::SettingsContentContext()>& contentContext);
   // The rows of the part being built that show now.

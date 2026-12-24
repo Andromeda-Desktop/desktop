@@ -32,6 +32,7 @@
 #include "shell/settings/settings_bar_management.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_content_appearance.h"
+#include "shell/settings/settings_content_bar.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_content_dock.h"
 #include "shell/settings/settings_content_plugins.h"
@@ -1044,9 +1045,10 @@ void SettingsWindow::addPageTitle(float scale) {
   ));
   // The switch of a page that is one thing stands beside its name.
   const auto shown = std::ranges::find_if(m_settingsRegistry, [this](const settings::SettingEntry& entry) {
-    return m_selectedSection == "desktop-dock"
-        && settings::settingRowKey(entry) == "dock.enabled"
-        && settings::settingEntryOnPage(entry, m_selectedSection, {}, m_selectedMonitorOverride);
+    const std::string key = settings::settingRowKey(entry);
+    return ((m_selectedSection == "desktop-dock" && key == "dock.enabled")
+            || (m_selectedSection == "bar" && key == "bar.enabled"))
+        && settings::settingEntryOnPage(entry, m_selectedSection, m_selectedBarName, m_selectedMonitorOverride);
   });
   if (shown != m_settingsRegistry.end() && m_detail.empty()) {
     row->addChild(ui::spacer());
@@ -1099,10 +1101,27 @@ void SettingsWindow::addDockContent(
   settings::addSettingsDock(*m_contentContainer, ctx);
 }
 
+void SettingsWindow::addBarContent(
+    const std::function<settings::SettingsContentContext()>& contentContext,
+    settings::SettingsBarManagementContext management
+) {
+  settings::SettingsControlFactory factory(contentContext());
+  settings::addSettingsBar(
+      *m_contentContainer,
+      settings::SettingsBarContext{
+          .rows = shownRows(),
+          .factory = &factory,
+          .renderer = &m_surface->renderTarget().renderer(),
+          .wallpaper = pictureWallpaper(),
+          .management = std::move(management),
+      }
+  );
+}
+
 std::vector<const settings::SettingEntry*> SettingsWindow::shownRows() const {
   std::vector<const settings::SettingEntry*> rows;
   for (const auto& entry : m_settingsRegistry) {
-    if (settings::settingEntryOnPart(entry, m_buildPart, {}, {})
+    if (settings::settingEntryOnPart(entry, m_buildPart, m_selectedBarName, m_selectedMonitorOverride)
         && (!entry.visibleWhen || (m_config != nullptr && entry.visibleWhen(m_config->config())))) {
       rows.push_back(&entry);
     }
@@ -1225,58 +1244,57 @@ void SettingsWindow::rebuildSettingsContent() {
       addPartHeading(*part, scale);
     }
     if (pageRows) {
-      settings::addSettingsBarManagement(
-          *m_contentContainer,
-          settings::SettingsBarManagementContext{
-              .config = cfg,
-              .configService = m_config,
-              .scale = scale,
-              .searchQuery = m_searchQuery,
-              .part = m_buildPart,
-              .selectedBar = selectedBar,
-              .selectedMonitorOverride = selectedMonitorOverride,
-              .selectedDockMonitorOverride = selectedDockMonitorOverride,
-              .renamingBarName = m_renamingBarName,
-              .renamingMonitorOverrideBarName = m_renamingMonitorOverrideBarName,
-              .renamingMonitorOverrideMatch = m_renamingMonitorOverrideMatch,
-              .renamingDockMonitorOverride = m_renamingDockMonitorOverride,
-              .barNames = settings::barNames(cfg),
-              .creatingBarName = m_creatingBarName,
-              .selectBar = [this](std::string name) { navigateTo("bar", std::move(name)); },
-              .createBar = [this](std::string name) { createBar(std::move(name)); },
-              .requestRebuild = [this] { requestContentRebuild(/*refreshRegistry=*/true, /*refreshFilterRow=*/true); },
-              .renameBar = [this](
-                               std::string oldName, std::string newName
-                           ) { renameBar(std::move(oldName), std::move(newName)); },
-              .deleteBar = [this](std::string name) { deleteBar(std::move(name)); },
-              .moveBar = [this](std::string name, int direction) { moveBar(std::move(name), direction); },
-              .renameMonitorOverride =
-                  [this](std::string barName, std::string oldMatch, std::string newMatch) {
-                    renameMonitorOverride(std::move(barName), std::move(oldMatch), std::move(newMatch));
-                  },
-              .deleteMonitorOverride = [this](
-                                           std::string barName, std::string match
-                                       ) { deleteMonitorOverride(std::move(barName), std::move(match)); },
-              .selectMonitorOverride =
-                  [this](std::string match) {
-                    m_selectedMonitorOverride = std::move(match);
-                    m_contentScrollState.offset = 0.0F;
-                    requestSceneRebuild();
-                  },
-              .createMonitorOverride =
-                  [this](std::string barName) { openMonitorOverrideCreateDialog(std::move(barName)); },
-              .renameDockMonitorOverride =
-                  [this](std::string oldTableName, std::string newMatch) {
-                    renameDockMonitorOverride(std::move(oldTableName), std::move(newMatch));
-                  },
-              .deleteDockMonitorOverride =
-                  [this](std::string tableName) { deleteDockMonitorOverride(std::move(tableName)); },
-              .confirmDelete =
-                  [this](std::string title, std::string body, std::string action, std::function<void()> onConfirm) {
-                    showDeleteAlert(std::move(title), std::move(body), std::move(action), std::move(onConfirm));
-                  },
-          }
-      );
+      settings::SettingsBarManagementContext management{
+          .config = cfg,
+          .configService = m_config,
+          .scale = scale,
+          .searchQuery = m_searchQuery,
+          .part = m_buildPart,
+          .selectedBar = selectedBar,
+          .selectedMonitorOverride = selectedMonitorOverride,
+          .selectedDockMonitorOverride = selectedDockMonitorOverride,
+          .renamingBarName = m_renamingBarName,
+          .renamingMonitorOverrideBarName = m_renamingMonitorOverrideBarName,
+          .renamingMonitorOverrideMatch = m_renamingMonitorOverrideMatch,
+          .renamingDockMonitorOverride = m_renamingDockMonitorOverride,
+          .barNames = settings::barNames(cfg),
+          .creatingBarName = m_creatingBarName,
+          .selectBar = [this](std::string name) { navigateTo("bar", std::move(name)); },
+          .createBar = [this](std::string name) { createBar(std::move(name)); },
+          .requestRebuild = [this] { requestContentRebuild(/*refreshRegistry=*/true, /*refreshFilterRow=*/true); },
+          .renameBar =
+              [this](std::string oldName, std::string newName) { renameBar(std::move(oldName), std::move(newName)); },
+          .deleteBar = [this](std::string name) { deleteBar(std::move(name)); },
+          .moveBar = [this](std::string name, int direction) { moveBar(std::move(name), direction); },
+          .renameMonitorOverride =
+              [this](std::string barName, std::string oldMatch, std::string newMatch) {
+                renameMonitorOverride(std::move(barName), std::move(oldMatch), std::move(newMatch));
+              },
+          .deleteMonitorOverride = [this](
+                                       std::string barName, std::string match
+                                   ) { deleteMonitorOverride(std::move(barName), std::move(match)); },
+          .selectMonitorOverride =
+              [this](std::string match) {
+                m_selectedMonitorOverride = std::move(match);
+                m_contentScrollState.offset = 0.0F;
+                requestSceneRebuild();
+              },
+          .createMonitorOverride = [this](std::string barName) { openMonitorOverrideCreateDialog(std::move(barName)); },
+          .renameDockMonitorOverride = [this](
+                                           std::string oldTableName, std::string newMatch
+                                       ) { renameDockMonitorOverride(std::move(oldTableName), std::move(newMatch)); },
+          .deleteDockMonitorOverride =
+              [this](std::string tableName) { deleteDockMonitorOverride(std::move(tableName)); },
+          .confirmDelete =
+              [this](std::string title, std::string body, std::string action, std::function<void()> onConfirm) {
+                showDeleteAlert(std::move(title), std::move(body), std::move(action), std::move(onConfirm));
+              },
+      };
+      if (part->id == "bar") {
+        addBarContent(content, std::move(management));
+      } else {
+        settings::addSettingsBarManagement(*m_contentContainer, std::move(management));
+      }
     }
     if (pageRows) {
       addDisplaysContent(scale);

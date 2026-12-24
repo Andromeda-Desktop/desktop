@@ -3331,6 +3331,25 @@
       "show": "Show the wallpaper",
       "widgets": "Widgets on the desktop"
     },
+    "bar-page": {
+      "all-screens": "All",
+      "another": "Another bar",
+      "hide": "Hide",
+      "in-bar": "Show in the bar",
+      "large": "Large",
+      "more": "More",
+      "own": "Different on one screen",
+      "pick-screen": "Pick a screen",
+      "place": "Place",
+      "screen": "Screen",
+      "shape": "Shape",
+      "shape-parts": "In parts",
+      "shape-whole": "In one piece",
+      "size": "Size",
+      "small": "Small",
+      "tooltips": "Names when you point",
+      "which": "Which bar"
+    },
     "dock-page": {
       "add-screen": "One for another screen…",
       "each-screen": "On each screen",
