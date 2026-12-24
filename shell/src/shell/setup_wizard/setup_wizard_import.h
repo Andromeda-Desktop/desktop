@@ -19,6 +19,10 @@ namespace settings {
   class SetupController;
 }
 
+namespace setup {
+  class Folder;
+}
+
 // The first start's "Bring your setup": the import sheet of Settings > Your Setup, shown over the wizard.
 class SetupWizardImport {
 public:
@@ -29,6 +33,7 @@ public:
     std::function<const SettingsControl*()> compositor;
     // An import switched the setup.
     std::function<void()> switched;
+    setup::Folder* folder = nullptr;
   };
 
   explicit SetupWizardImport(Host host);

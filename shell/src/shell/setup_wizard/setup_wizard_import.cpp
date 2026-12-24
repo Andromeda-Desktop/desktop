@@ -43,6 +43,7 @@ SetupWizardImport::SetupWizardImport(Host host) : m_host(std::move(host)) {
       .registry = [this]() -> const std::vector<settings::SettingEntry>& { return m_registry; },
       .config = [this]() -> const Config& { return m_host.config->config(); },
       .wallpaper = [this] { return m_host.config->getDefaultWallpaperPath(); },
+      .folder = m_host.folder,
   });
 }
 

@@ -1367,6 +1367,9 @@ void Application::initBarDockAndLayout() {
   m_configService.addReloadCallback([this] { m_setupKeep->sync(); });
   m_setupFolder = std::make_unique<setup::Folder>(m_dirWatcher, m_fileWatcher, m_notificationManager);
   m_setupFolder->start();
+  m_settingsWindow.setSetupFolder(*m_setupFolder);
+  m_setupWizard->setSetupFolder(*m_setupFolder);
+  m_configService.addReloadCallback([this] { m_setupFolder->settingsChanged(); });
   DeferredCall::callLaterIfAlive(m_alive, [this] { m_setupKeep->sync(); });
   m_configService.addReloadCallback([this] {
     if (m_configService.lastChange().shell) {

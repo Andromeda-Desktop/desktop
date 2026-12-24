@@ -105,6 +105,10 @@ namespace noctalia::theme {
   class ThemeService;
 } // namespace noctalia::theme
 
+namespace setup {
+  class Folder;
+}
+
 namespace settings {
   class SettingsDialogPresenter;
   struct SettingsContentContext;
@@ -191,6 +195,7 @@ public:
   // Also rebuilds the calendar account rows when an account's sync failure changes.
   void setCalendarService(CalendarService* service);
   void setSystemBus(SystemBus* bus) { m_systemBus = bus; }
+  void setSetupFolder(setup::Folder& folder) { m_setupFolder = &folder; }
   void setSessionBus(SessionBus* bus) { m_sessionBus = bus; }
   // Services start after Settings exists, so the pages ask for them when they build.
   void setConnectivityProviders(std::function<INetworkService*()> network, std::function<BluetoothService*()> bluetooth) {
@@ -584,6 +589,7 @@ private:
   std::string m_recordingShortcutRow;
   std::optional<xkb::Catalog> m_xkbCatalog;
   SystemBus* m_systemBus = nullptr;
+  setup::Folder* m_setupFolder = nullptr;
   SessionBus* m_sessionBus = nullptr;
   // Exists only while the Date & Time section is showing.
   std::unique_ptr<TimeDateService> m_timeDateService;

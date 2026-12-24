@@ -317,11 +317,54 @@ namespace {
     TEST_CHECK(!model.announce(true, stamps(4)));
   }
 
+  void aFailedQuestionIsAskedAgain() {
+    setup::FolderModel model;
+    TEST_CHECK(model.ask() == FolderEffect::Ask);
+    for (int retry = 0; retry < setup::kFolderRetries; ++retry) {
+      TEST_CHECK(model.unanswered() == FolderEffect::Retry);
+      TEST_CHECK(model.settings() == FolderEffect::None && model.changed() == FolderEffect::None);
+      TEST_CHECK(model.due() == FolderEffect::Ask);
+    }
+    // From now on only a change of the settings, or of ours, asks again.
+    TEST_CHECK(model.unanswered() == FolderEffect::None && model.state() == FolderState::Parked);
+    TEST_CHECK(model.due() == FolderEffect::None);
+    TEST_CHECK(model.settings() == FolderEffect::Ask);
+    TEST_CHECK(model.unanswered() == FolderEffect::None && model.state() == FolderState::Parked);
+    TEST_CHECK(model.ask() == FolderEffect::Ask);
+    TEST_CHECK(model.kept() == FolderEffect::Run);
+    // An answer starts the count anew.
+    TEST_CHECK(model.dropped() == FolderEffect::Stop && model.settings() == FolderEffect::None);
+    TEST_CHECK(model.ask() == FolderEffect::Ask && model.unanswered() == FolderEffect::Retry);
+    TEST_CHECK(model.ask() == FolderEffect::Ask && model.dropped() == FolderEffect::Stop);
+    TEST_CHECK(model.state() == FolderState::Off);
+  }
+
+  void eachProblemIsToldOnce() {
+    using setup::FolderProblem;
+    const auto kind = [](const char* code, bool there) {
+      return setup::folderProblem({.code = code, .message = {}, .hint = {}}, there);
+    };
+    TEST_CHECK(kind("newer-format", true) == FolderProblem::Newer);
+    TEST_CHECK(kind("no-space", true) == FolderProblem::NoSpace);
+    TEST_CHECK(kind("not-found", false) == FolderProblem::Missing);
+    TEST_CHECK(kind("not-found", true) == FolderProblem::Other);
+    TEST_CHECK(kind("failed", false) == FolderProblem::Other);
+
+    setup::FolderModel model;
+    TEST_CHECK(!model.recovered());
+    TEST_CHECK(model.complain(FolderProblem::Missing) && !model.complain(FolderProblem::Missing));
+    TEST_CHECK(model.complain(FolderProblem::Other) && !model.complain(FolderProblem::Missing));
+    TEST_CHECK(model.recovered() && !model.recovered());
+    TEST_CHECK(model.complain(FolderProblem::Missing));
+  }
+
 } // namespace
 
 int main() {
   offLeavesNothingBehind();
   aRunWaitsOutTheChangesDuringIt();
   aChangeFromOutsideIsAnnouncedOnce();
+  aFailedQuestionIsAskedAgain();
+  eachProblemIsToldOnce();
   randomOrdersLoseNothing();
 }

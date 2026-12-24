@@ -707,6 +707,7 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_window_problems.cpp',
   'src/shell/settings/settings_content_setup.cpp',
   'src/shell/settings/settings_window_setup.cpp',
+  'src/shell/settings/settings_window_setup_folder.cpp',
   'src/shell/settings/settings_window_software_update.cpp',
   'src/shell/settings/settings_content_wifi.cpp',
   'src/shell/settings/settings_window_wifi.cpp',

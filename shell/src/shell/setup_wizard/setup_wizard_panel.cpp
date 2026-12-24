@@ -31,6 +31,7 @@
 #include "ui/builders.h"
 #include "ui/dialogs/file_dialog.h"
 #include "ui/palette.h"
+#include "ui/scroll_into_view.h"
 #include "ui/style.h"
 #include "util/qr_image.h"
 
@@ -299,6 +300,7 @@ void SetupWizardPanel::create() {
                 advance(1);
               }
             },
+        .folder = m_setupFolder,
     });
   }
   m_import->opened();
@@ -306,22 +308,31 @@ void SetupWizardPanel::create() {
   auto root = ui::column({.out = &m_root, .align = FlexAlign::Stretch});
 
   auto pages = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
-  pages->addChild(buildWelcome(scale));
-  pages->addChild(buildBring(scale));
-  pages->addChild(buildAppearance(scale));
-  pages->addChild(buildLayout(scale));
-  pages->addChild(buildKeyboard(scale));
-  pages->addChild(buildTimezone(scale));
-  pages->addChild(buildPhone(scale));
-  pages->addChild(buildUnlock(scale));
-  pages->addChild(buildLogin(scale));
-  pages->addChild(buildApps(scale));
-  pages->addChild(buildSearch(scale));
-  pages->addChild(buildUpdate(scale));
-  pages->addChild(buildDone(scale));
+  m_crests = {};
+  // A page with a picture keeps it and the title; the others keep the title.
+  const auto pictured = [this, &pages, scale](int page, std::unique_ptr<Flex> column) {
+    pages->addChild(scrollBelow(page, std::move(column), 2, FlexAlign::Center, scale));
+  };
+  const auto titled = [this, &pages, scale](int page, std::unique_ptr<Flex> column) {
+    pages->addChild(scrollBelow(page, std::move(column), 1, FlexAlign::Stretch, scale));
+  };
+  pictured(kWelcome, buildWelcome(scale));
+  pictured(kBring, buildBring(scale));
+  titled(kAppearance, buildAppearance(scale));
+  titled(kLayout, buildLayout(scale));
+  titled(kKeyboard, buildKeyboard(scale));
+  titled(kTimezone, buildTimezone(scale));
+  titled(kPhone, buildPhone(scale));
+  titled(kUnlock, buildUnlock(scale));
+  titled(kLogin, buildLogin(scale));
+  titled(kApps, buildApps(scale));
+  titled(kSearch, buildSearch(scale));
+  titled(kUpdate, buildUpdate(scale));
+  pictured(kDone, buildDone(scale));
   root->addChild(std::move(pages));
 
   auto footer = ui::row({
+      .out = &m_footer,
       .align = FlexAlign::Center,
       .padding = Tokens::spaceP24 * scale,
   });
@@ -359,16 +370,7 @@ void SetupWizardPanel::create() {
       .width = kSlotWidth * scale,
   });
   trail->addChild(makeRowButton(
-      i18n::tr("setup-wizard.set-up-later"), ButtonVariant::Ghost, scale,
-      [this] {
-        // On "Bring your setup" this is Skip: "Set up as new" is already the way on.
-        if (m_step == kBring) {
-          commit();
-        } else {
-          advance(1);
-        }
-      },
-      &m_laterButton
+      i18n::tr("setup-wizard.set-up-later"), ButtonVariant::Ghost, scale, [this] { advance(1); }, &m_laterButton
   ));
   trail->addChild(ui::button({
       .out = &m_primaryButton,
@@ -406,16 +408,63 @@ std::unique_ptr<Flex> SetupWizardPanel::makePage(int page, float scale, std::str
       .flexGrow = 1.0F,
       .configure = [scale](Flex& f) { f.setPadding(Tokens::spaceP24 * scale, Tokens::spaceP24 * scale, 0.0F, Tokens::spaceP24 * scale); },
   });
-  auto header = ui::column({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * scale});
-  header->addChild(makeLabel(i18n::tr(titleKey), Tokens::typeTitle1, scale, ColorRole::Label1, FontWeight::SemiBold));
+  auto title = makeLabel(i18n::tr(titleKey), Tokens::typeTitle1, scale, ColorRole::Label1, FontWeight::SemiBold);
+  title->setTextAlign(TextAlign::Center);
+  column->addChild(std::move(title));
+  auto text = ui::column({.align = FlexAlign::Center});
+  text->setPadding(Tokens::spaceP4 * scale, 0.0F, 0.0F, 0.0F);
   auto body = makeLabel(i18n::tr(bodyKey), Tokens::typeBody, scale, ColorRole::Label2, FontWeight::Medium);
   body->setTextAlign(TextAlign::Center);
   body->setMaxWidth(560.0F * scale);
   body->setMaxLines(2);
-  header->addChild(std::move(body));
-  column->addChild(std::move(header));
+  text->addChild(std::move(body));
+  column->addChild(std::move(text));
   column->addChild(ui::node({.height = Tokens::spaceP24 * scale}));
   return column;
+}
+
+std::unique_ptr<Flex>
+SetupWizardPanel::scrollBelow(int page, std::unique_ptr<Flex> column, std::size_t fixed, FlexAlign align, float scale) {
+  // Room for the selection rings, which reach past their frames, inside the scroll view's clip.
+  const float ring = kRingOutset * scale;
+  const float side = Tokens::spaceP24 * scale - ring;
+  // A centred page keeps clear of the sheet's edges once its content fills it.
+  const float top = align == FlexAlign::Center ? Tokens::spaceP8 * scale : column->paddingTop();
+  const float bottom = align == FlexAlign::Center ? Tokens::spaceP8 * scale : column->paddingBottom();
+  column->setPadding(top, side, bottom, side);
+  auto scroll = ui::scrollView({
+      .out = &m_scrolls[static_cast<std::size_t>(page)],
+      .contentScale = scale,
+      .scrollbarAutoHide = true,
+      .viewportPaddingH = ring,
+      .viewportPaddingV = 0.0F,
+      .configure = [scale](ScrollView& view) {
+        view.setFlexShrink(1.0F);
+        view.setEdgeFade(Tokens::spaceP24 * scale);
+      },
+  });
+  Flex* content = scroll->content();
+  content->setAlign(align);
+  while (column->children().size() > fixed) {
+    content->addChild(column->removeChild(column->children()[fixed].get()));
+  }
+  // A scroll view takes its width from a stretching column only; the fixed children keep their alignment in their own.
+  for (std::size_t i = 0; align == FlexAlign::Center && i < fixed; ++i) {
+    auto child = column->removeChild(column->children().front().get());
+    auto centred = ui::column({.align = align});
+    centred->addChild(std::move(child));
+    column->addChild(std::move(centred));
+  }
+  column->setAlign(FlexAlign::Stretch);
+  column->addChild(std::move(scroll));
+  return column;
+}
+
+std::unique_ptr<Flex> SetupWizardPanel::makeCrest(int page, float scale, std::unique_ptr<Node> picture, float gap) {
+  auto crest = ui::column({.out = &m_crests[static_cast<std::size_t>(page)], .align = FlexAlign::Center});
+  crest->addChild(std::move(picture));
+  crest->addChild(ui::node({.height = gap * scale}));
+  return crest;
 }
 
 std::unique_ptr<Flex> SetupWizardPanel::makeAlertRow(float scale, Label** textOut, std::function<void()> onRetry) {
@@ -438,12 +487,14 @@ std::unique_ptr<Flex> SetupWizardPanel::buildWelcome(float scale) {
       .paddingH = Tokens::spaceP24 * scale,
       .flexGrow = 1.0F,
   });
-  page->addChild(ui::image({.out = &m_logo, .width = kLogoSize * scale, .height = kLogoSize * scale}));
+  page->addChild(makeCrest(
+      kWelcome, scale, ui::image({.out = &m_logo, .width = kLogoSize * scale, .height = kLogoSize * scale}),
+      Tokens::spaceP24
+  ));
   auto title = makeLabel(i18n::tr("setup-wizard.title"), Tokens::typeLarge, scale, ColorRole::Label1, FontWeight::SemiBold);
   title->setTextAlign(TextAlign::Center);
   title->setMaxWidth(480.0F * scale);
   title->setMaxLines(2);
-  page->addChild(ui::node({.height = Tokens::spaceP24 * scale}));
   page->addChild(std::move(title));
   page->addChild(ui::node({.height = Tokens::spaceP8 * scale}));
   auto body = makeLabel(i18n::tr("setup-wizard.welcome-body"), Tokens::typeBody, scale, ColorRole::Label2, FontWeight::Medium);
@@ -477,8 +528,7 @@ std::unique_ptr<Flex> SetupWizardPanel::buildBring(float scale) {
            .color = colorSpecFromRole(ColorRole::OnAccent)}
       )
   );
-  page->addChild(std::move(tile));
-  page->addChild(ui::node({.height = Tokens::spaceP16 * scale}));
+  page->addChild(makeCrest(kBring, scale, std::move(tile), Tokens::spaceP16));
   page->addChild(
       makeLabel(i18n::tr("setup-wizard.bring-title"), Tokens::typeLarge, scale, ColorRole::Label1, FontWeight::SemiBold)
   );
@@ -1108,12 +1158,15 @@ std::unique_ptr<Flex> SetupWizardPanel::buildDone(float scale) {
       .paddingH = Tokens::spaceP24 * scale,
       .flexGrow = 1.0F,
   });
-  page->addChild(ui::glyph({
-      .glyph = "circle-check",
-      .glyphSize = 48.0F * scale,
-      .color = colorSpecFromRole(ColorRole::Success),
-  }));
-  page->addChild(ui::node({.height = Tokens::spaceP16 * scale}));
+  page->addChild(makeCrest(
+      kDone, scale,
+      ui::glyph({
+          .glyph = "circle-check",
+          .glyphSize = 48.0F * scale,
+          .color = colorSpecFromRole(ColorRole::Success),
+      }),
+      Tokens::spaceP16
+  ));
   page->addChild(makeLabel(i18n::tr("setup-wizard.done-title"), Tokens::typeLarge, scale, ColorRole::Label1, FontWeight::SemiBold));
   page->addChild(ui::node({.height = Tokens::spaceP8 * scale}));
   page->addChild(makeLabel(i18n::tr("setup-wizard.done-body"), Tokens::typeBody, scale, ColorRole::Label2, FontWeight::Medium));
@@ -1201,6 +1254,9 @@ void SetupWizardPanel::setStep(int step) {
     leavePage(m_step);
   }
   m_step = step;
+  if (ScrollView* view = m_scrolls[static_cast<std::size_t>(m_step)]) {
+    view->setScrollOffset(0.0F);
+  }
   kLog.info("page {}", kPageNames[m_step]);
   if (!m_preview) {
     enterPage(m_step);
@@ -1786,6 +1842,13 @@ void SetupWizardPanel::doLayout(Renderer& renderer, float width, float height) {
     m_root->setPosition(0.0F, 0.0F);
     m_root->setSize(width, height);
     m_frame->setSize(width, height);
+    if (Flex* crest = m_crests[static_cast<std::size_t>(m_step)]) {
+      show(crest, true);
+      LayoutConstraints across;
+      across.setExactWidth(width);
+      const float room = height - m_footer->measure(renderer, {}).height;
+      show(crest, m_pages[static_cast<std::size_t>(m_step)]->measure(renderer, across).height <= room);
+    }
     if (m_import != nullptr) {
       m_import->layout(*m_frame, *m_root, renderer, width, height);
     }
@@ -1815,6 +1878,13 @@ void SetupWizardPanel::doLayout(Renderer& renderer, float width, float height) {
 void SetupWizardPanel::doUpdate(Renderer& renderer) {
   if (m_import != nullptr) {
     m_import->update(renderer);
+  }
+}
+
+void SetupWizardPanel::scrollFocusedInputIntoView(InputArea* area) {
+  if (ScrollView* view = findEnclosingScrollView(area); view != nullptr) {
+    scrollNodeIntoScrollView(*view, nullptr, *area, Tokens::spaceP8 * contentScale());
+    PanelManager::instance().requestLayout();
   }
 }
 

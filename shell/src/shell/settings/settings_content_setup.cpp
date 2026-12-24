@@ -281,6 +281,9 @@ namespace settings {
         [desktop = view.desktop, draw](float width, float height) { return picture(desktop, width, height, draw); },
         std::move(text)
     ));
+    if (view.afterHero) {
+      view.afterHero(content);
+    }
 
     if (view.previous.empty() && view.previousError.empty()) {
       return;
@@ -311,6 +314,12 @@ namespace settings {
     }
     addSettingsRowSeparators(*previous, scale);
   }
+
+  std::unique_ptr<Node> setupRowButton(std::string text, float scale, std::function<void()> onClick) {
+    return capsule(std::move(text), false, Tokens::sizeControlM, scale, std::move(onClick));
+  }
+
+  Flex& addSetupCard(Flex& body, float scale) { return dialogCard(body, scale); }
 
   void addSetupParts(Flex& body, float scale, std::vector<SetupPartRow> rows) {
     Flex& card = dialogCard(body, scale);

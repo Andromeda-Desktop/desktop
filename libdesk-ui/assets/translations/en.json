@@ -1977,6 +1977,8 @@
       "setup-folder-changed": "The setup folder was changed",
       "setup-folder-changed-body": "Review the change or keep your own settings.",
       "setup-folder-review": "Review",
+      "setup-folder-failed": "Your folder is not up to date",
+      "setup-folder-show": "Show",
       "action-not-authorized": "Authorization was not granted.",
       "action-no-reply": "The service did not respond. Check the current state before trying again.",
       "action-no-service": "The service for this is not running. Try again.",
@@ -7040,6 +7042,27 @@
         "bad-reply": "The setup tool gave an answer that can’t be read.",
         "busy": "Another change is still running.",
         "no-dialog": "The file dialog could not be opened."
+      },
+      "folder": {
+        "title": "Folder",
+        "keep": "Keep a folder up to date",
+        "keep-body": "Every change is saved as plain text, ready for git",
+        "location": "Location",
+        "change": "Change…",
+        "note": "Passwords, keys, Wi-Fi and accounts are never saved.",
+        "turn-on": "Keep up to date",
+        "changed": "This folder was changed",
+        "review": "Review",
+        "keep-mine": "Keep mine",
+        "keep-mine-title": "Write your settings over the folder?",
+        "keep-mine-body": "The changes made in the folder are lost.",
+        "newer": "A newer Andromeda wrote this folder.",
+        "missing": "The folder is not there any more.",
+        "full": "There is no space left for the folder.",
+        "failed": "The folder could not be written: {message}",
+        "failed-title": "The folder was not changed",
+        "update": "Update…",
+        "choose-again": "Choose again"
       }
     },
     "desktop-layout": {

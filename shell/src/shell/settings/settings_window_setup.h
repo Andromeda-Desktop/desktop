@@ -7,6 +7,7 @@
 #include "shell/setup/setup_client.h"
 #include "shell/setup/setup_import_model.h"
 
+#include <array>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -21,9 +22,14 @@ class Button;
 class Flex;
 class Renderer;
 
+namespace setup {
+  class Folder;
+}
+
 namespace settings {
 
   class SettingsModalHost;
+  struct SetupFooterButton;
 
   // The runs and state of the Your Setup page, its export and import sheets and their alerts.
   class SetupController {
@@ -39,6 +45,7 @@ namespace settings {
       std::function<const Config&()> config;
       std::function<std::string()> wallpaper;
       std::function<std::span<const CompositorAction>()> actions; // the compositor's own, for their names
+      setup::Folder* folder = nullptr;                            // the kept folder; null: none is shown or taken
     };
 
     explicit SetupController(Host host);
@@ -68,8 +75,25 @@ namespace settings {
       bool ownListStaysOpen = false;                  // and the one under the list of your own files
       bool changingOwn = false;
     };
-    enum class Sheet : std::uint8_t { None, Export, Import };
+    enum class Sheet : std::uint8_t { None, Export, Import, Folder };
     enum class View : std::uint8_t { Parts, Changes, Commands, Own };
+
+    // What a new export or folder starts with.
+    static constexpr std::array<setup::Part, 4> kStartParts{
+        setup::Part::Look, setup::Part::Desktop, setup::Part::Input, setup::Part::App
+    };
+
+    // The Folder section, its sheet and its questions (settings_window_setup_folder.cpp).
+    void addFolderSection(Flex& content, float scale);
+    void chooseFolder();
+    void openFolderSheet(std::filesystem::path folder);
+    void populateFolder(Flex& body);
+    void addFolderButtons(std::vector<SetupFooterButton>& buttons, std::function<void()> cancel);
+    void turnOnFolder();
+    void turnOffFolder();
+    void askKeepMine();
+    void takeKeptFolder();
+    void folderFailed(const setup::Error& error);
 
     void openExport();
     void previewExportRows();
@@ -122,7 +146,9 @@ namespace settings {
     Export m_export;
     setup::ImportModel m_import;
     std::filesystem::path m_source;
-    std::filesystem::path m_pictures; // the dry run's wallpaper; removed when the sheet closes
+    std::filesystem::path m_pictures;     // the dry run's wallpaper; removed when the sheet closes
+    std::filesystem::path m_folderChoice; // what the folder sheet would keep
+    bool m_hearsFolder = false;
     View m_view = View::Parts;
     setup::Part m_viewPart = setup::Part::Look;
     bool m_misfitOpen = false;

@@ -2,6 +2,7 @@
 
 #include "core/timer_manager.h"
 #include "shell/panel/panel.h"
+#include "ui/controls/flex.h"
 
 #include <array>
 #include <chrono>
@@ -22,6 +23,7 @@ class Image;
 class Label;
 class LinkService;
 class Node;
+class ScrollView;
 class Select;
 class SettingsControl;
 class SetupWizardImport;
@@ -36,6 +38,10 @@ namespace sdbus {
   class IProxy;
 }
 
+namespace setup {
+  class Folder;
+}
+
 class SetupWizardPanel : public Panel {
 public:
   // `updates` creates the shared update client on first use (nullptr without a session bus).
@@ -47,6 +53,7 @@ public:
   void onOpen(std::string_view context) override;
   void onClose() override;
   [[nodiscard]] bool handleGlobalKey(std::uint32_t sym, std::uint32_t modifiers, bool pressed, bool preedit) override;
+  void scrollFocusedInputIntoView(InputArea* area) override;
 
   [[nodiscard]] float preferredWidth() const override { return scaled(640.0F); }
   [[nodiscard]] float preferredHeight() const override { return scaled(560.0F); }
@@ -55,6 +62,8 @@ public:
   [[nodiscard]] LayerShellKeyboard keyboardMode() const override { return LayerShellKeyboard::OnDemand; }
 
   static bool isFirstRun(const ConfigService& config);
+  // The folder an import of it takes over; it outlives the wizard.
+  void setSetupFolder(setup::Folder& folder) { m_setupFolder = &folder; }
   // The update client changed (a check started or finished).
   void onSoftwareUpdateChanged();
 
@@ -110,6 +119,11 @@ private:
   std::unique_ptr<Flex> buildUpdate(float scale);
   std::unique_ptr<Flex> buildDone(float scale);
   std::unique_ptr<Flex> makePage(int page, float scale, std::string_view titleKey, std::string_view bodyKey);
+  // What follows a page's first `fixed` children scrolls when the sheet is short; they and the footer stay in view.
+  std::unique_ptr<Flex>
+  scrollBelow(int page, std::unique_ptr<Flex> column, std::size_t fixed, FlexAlign align, float scale);
+  // A picture above a title; it gives its room up when the page does not fit.
+  std::unique_ptr<Flex> makeCrest(int page, float scale, std::unique_ptr<Node> picture, float gap);
   std::unique_ptr<Flex> makeAlertRow(float scale, Label** textOut, std::function<void()> onRetry);
   std::unique_ptr<Flex> makeMethodRow(float scale, Method method);
   std::unique_ptr<Flex> makeThumb(float scale, std::string_view label, std::function<void()> onClick, Flex** frameOut,
@@ -153,11 +167,15 @@ private:
   // The scene root: the pages, and over them the import sheet.
   Node* m_frame = nullptr;
   std::unique_ptr<SetupWizardImport> m_import;
+  setup::Folder* m_setupFolder = nullptr;
   Image* m_logo = nullptr;
   int m_step = 0;
   bool m_preview = false;
   std::array<Flex*, kPageCount> m_pages{};
+  std::array<ScrollView*, kPageCount> m_scrolls{};
+  std::array<Flex*, kPageCount> m_crests{};
   std::array<Flex*, kPageCount> m_dots{};
+  Flex* m_footer = nullptr;
   Button* m_leadButton = nullptr;
   Button* m_laterButton = nullptr;
   Button* m_primaryButton = nullptr;

@@ -10,7 +10,9 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
+#include <string>
 
 class NotificationManager;
 
@@ -24,11 +26,27 @@ namespace setup {
     Folder(const Folder&) = delete;
     Folder& operator=(const Folder&) = delete;
 
-    // Asks once whether a folder is kept; from then on it is kept up to date by itself.
+    // Asks whether a folder is kept when one was ever chosen; from then on it is kept up to date by itself.
     void start();
+    // A question that failed too often is asked again when the settings change.
+    void settingsChanged();
+    // The folder is in view: asks again where nothing else is about to.
+    void shown();
 
-    // As the helper last said; without a path, no folder is kept.
+    // What keeps the folder from being up to date, until the next success.
+    struct Trouble {
+      FolderProblem kind = FolderProblem::Other;
+      Error error;
+      bool operator==(const Trouble&) const = default;
+    };
+    [[nodiscard]] const std::optional<Trouble>& problem() const noexcept { return m_problem; }
+    [[nodiscard]] static std::string problemText(const Trouble& trouble);
+    // A folder is kept, or one was chosen and the helper cannot say.
+    [[nodiscard]] bool kept() const;
+
+    // As the helper last said; without a path, no folder is known to be kept.
     [[nodiscard]] const FolderStatus& status() const noexcept { return m_status; }
+    // One listener: the page that shows the folder.
     void setChanged(std::function<void()> callback) { m_changed = std::move(callback); }
 
     // `done` answers as the helper does; status() follows with the changed callback.
@@ -42,6 +60,9 @@ namespace setup {
     // After a change of ours: the status is read again, by a run when the folder is kept.
     void resync();
     void run();
+    // Keeps or drops the problem and tells of a new kind of it. `folder` is where it happened.
+    void report(const std::optional<Error>& error, const std::optional<std::filesystem::path>& folder);
+    [[nodiscard]] bool recordThere() const;
     void apply(FolderStatus status);
     void handle(FolderEffect effect);
     void watch(const WatchList& list);
@@ -60,12 +81,14 @@ namespace setup {
     Client m_client;
     FolderModel m_model;
     FolderStatus m_status;
+    std::optional<Trouble> m_problem;
     std::function<void()> m_changed;
     Timer m_quiet;
     Timer m_longest;
     std::map<std::filesystem::path, FileWatcher::WatchId> m_files;
     std::map<std::filesystem::path, DirectoryWatcher::WatchId> m_folders;
     std::uint32_t m_notification = 0;
+    std::uint32_t m_problemNotification = 0;
   };
 
 } // namespace setup

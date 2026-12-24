@@ -11,6 +11,7 @@
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_modal_host.h"
 #include "shell/settings/settings_window.h"
+#include "shell/setup/setup_folder.h"
 #include "time/time_format.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -112,6 +113,9 @@ namespace settings {
   }
 
   SetupController::~SetupController() {
+    if (m_hearsFolder) {
+      m_host.folder->setChanged({});
+    }
     std::error_code error;
     if (!m_pictures.empty()) {
       std::filesystem::remove_all(m_pictures, error);
@@ -151,6 +155,7 @@ namespace settings {
         .previousError = m_listError,
         .onImport = [this] { chooseImportFile(); },
         .onExport = [this] { openExport(); },
+        .afterHero = [this, scale](Flex& page) { addFolderSection(page, scale); },
     };
     for (const setup::Entry& entry : m_entries) {
       view.previous.push_back({
@@ -309,6 +314,9 @@ namespace settings {
     case Sheet::Import:
       populateImport(body);
       break;
+    case Sheet::Folder:
+      populateFolder(body);
+      break;
     case Sheet::None:
       break;
     }
@@ -322,7 +330,7 @@ namespace settings {
 
   void SetupController::openExport() {
     m_export = {};
-    m_export.parts = {setup::Part::Look, setup::Part::Desktop, setup::Part::Input, setup::Part::App};
+    m_export.parts = {kStartParts.begin(), kStartParts.end()};
     openSheet(Sheet::Export, i18n::tr("settings.setup.export.title"));
     previewExportRows();
     listOwnFiles();
@@ -683,6 +691,7 @@ namespace settings {
               }
             },
             [this](const setup::Same&) {
+              takeKeptFolder();
               closeSheet();
               alert(
                   i18n::tr("settings.setup.alerts.same-title"), i18n::tr("settings.setup.alerts.same-body"),
@@ -1037,6 +1046,9 @@ namespace settings {
       });
       break;
     }
+    case Sheet::Folder:
+      addFolderButtons(buttons, closeLater);
+      break;
     case Sheet::None:
       return nullptr;
     }
@@ -1079,6 +1091,7 @@ void SettingsWindow::addSetupContent(float scale) {
           }
           return m_compositorSettings->actions();
         },
+        .folder = m_setupFolder,
     });
   }
   m_setup->addContent(*m_contentContainer, scale);

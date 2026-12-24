@@ -19,6 +19,7 @@
 #include "scripting/plugin_id.h"
 #include "shell/bar/bar_corner_shape.h"
 #include "shell/bar/bar_reserved_zone.h"
+#include "shell/dock/dock_geometry.h"
 #include "shell/panel/panel.h"
 #include "shell/panel/panel_surface_style.h"
 #include "shell/screen_position.h"
@@ -229,6 +230,53 @@ namespace {
 
     // Bar-less output: keep opening panels on floating surfaces rather than aborting.
     return resolve(bars.front());
+  }
+
+  // The rows and columns of an output that the bars and the dock keep for themselves.
+  struct ChromeEdges {
+    std::int32_t left = 0;
+    std::int32_t top = 0;
+    std::int32_t right = 0;
+    std::int32_t bottom = 0;
+  };
+
+  ChromeEdges chromeEdges(const Config& config, const WaylandOutput& output) {
+    ChromeEdges edges;
+    const float uiScale = config.accessibility.uiScale;
+    for (const auto& base : config.bars) {
+      const BarConfig bar = ConfigService::resolveForOutput(base, output, uiScale);
+      if (!bar.enabled || !shell::chromeReservesEdge(bar.hide)) {
+        continue;
+      }
+      std::int32_t& edge = bar.position == "bottom" ? edges.bottom
+          : bar.position == "left"                  ? edges.left
+          : bar.position == "right"                 ? edges.right
+                                                    : edges.top;
+      edge += reservedBarEdgeDistance(bar, config.shell.shadow);
+    }
+    const DockConfig dock = ConfigService::resolveForOutput(config.dock, output, uiScale);
+    if (dock.enabled) {
+      const auto geometry = shell::dock::computeSurfaceGeometry(
+          dock, config.shell.shadow, 0, false, output.effectiveLogicalWidth(), output.effectiveLogicalHeight()
+      );
+      if (geometry.exclusiveZone > 0) {
+        switch (dock.position) {
+        case DockEdge::Top:
+          edges.top += geometry.exclusiveZone + std::max(0, geometry.marginTop);
+          break;
+        case DockEdge::Bottom:
+          edges.bottom += geometry.exclusiveZone + std::max(0, geometry.marginBottom);
+          break;
+        case DockEdge::Left:
+          edges.left += geometry.exclusiveZone + std::max(0, geometry.marginLeft);
+          break;
+        case DockEdge::Right:
+          edges.right += geometry.exclusiveZone + std::max(0, geometry.marginRight);
+          break;
+        }
+      }
+    }
+    return edges;
   }
 
   bool hasMultipleEnabledBarsOnEdge(
@@ -825,6 +873,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
 
   std::int32_t resolvedOutputWidth = 0;
   std::int32_t resolvedOutputHeight = 0;
+  ChromeEdges chrome;
   if (m_platform != nullptr) {
     const auto* wlOutput = m_platform->findOutputByWl(request.output);
     if (wlOutput != nullptr && wlOutput->effectiveLogicalWidth() > 0) {
@@ -833,17 +882,23 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     if (wlOutput != nullptr && wlOutput->effectiveLogicalHeight() > 0) {
       resolvedOutputHeight = wlOutput->effectiveLogicalHeight();
     }
+    if (wlOutput != nullptr) {
+      chrome = chromeEdges(m_config->config(), *wlOutput);
+    }
   }
-  // Backstop clamp: never request a surface larger than the output — the
-  // compositor renders such a surface broken. This is sanity capping, not
-  // work-area layout; if the compositor still configures smaller (exclusive
-  // zones), buildScene lays out at the configured size.
+  // A sheet is never larger than what the bars and the dock leave free; what it holds scrolls.
+  const std::int32_t edgeGap = std::max(screenPadding, panelGap);
   if (resolvedOutputWidth > 0) {
-    panelWidth = std::min(panelWidth, static_cast<std::uint32_t>(std::max(1, resolvedOutputWidth - screenPadding * 2)));
+    panelWidth = std::min(
+        panelWidth,
+        static_cast<std::uint32_t>(std::max(1, resolvedOutputWidth - chrome.left - chrome.right - edgeGap * 2))
+    );
   }
   if (resolvedOutputHeight > 0) {
-    panelHeight =
-        std::min(panelHeight, static_cast<std::uint32_t>(std::max(1, resolvedOutputHeight - screenPadding * 2)));
+    panelHeight = std::min(
+        panelHeight,
+        static_cast<std::uint32_t>(std::max(1, resolvedOutputHeight - chrome.top - chrome.bottom - edgeGap * 2))
+    );
   }
   const std::int32_t outputWidth =
       resolvedOutputWidth > 0 ? resolvedOutputWidth : static_cast<std::int32_t>(panelWidth);
@@ -910,8 +965,16 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
   const float centerTopFraction = useCenterScreenLayout && m_contentFit.enabled ? m_activePanel->centerTopFraction() : 0.0F;
   const auto centerTopY = static_cast<std::int32_t>(std::lround(centerTopFraction * static_cast<float>(outputHeight)));
   if (centerTopFraction > 0.0F) {
-    panelHeight = std::min(panelHeight, static_cast<std::uint32_t>(std::max(1, outputHeight - centerTopY - screenPadding)));
+    panelHeight = std::min(
+        panelHeight, static_cast<std::uint32_t>(std::max(1, outputHeight - centerTopY - chrome.bottom - edgeGap))
+    );
   }
+  // A top edge that keeps the whole sheet off the dock and the bars above and below.
+  const auto inFreeRows = [&chrome, outputHeight, edgeGap, panelHeight](std::int32_t top) {
+    const std::int32_t first = chrome.top + edgeGap;
+    const std::int32_t last = outputHeight - chrome.bottom - edgeGap - static_cast<std::int32_t>(panelHeight);
+    return std::clamp(top, first, std::max(first, last));
+  };
   auto detachedShadowBleed =
       shell::panel_surface::bleed(m_activePanel->hasDecoration(), m_config->config().shell.shadow);
   // A morph from an island overshoots its clip into a transparent margin that the sheet fill extends over meanwhile.
@@ -1031,6 +1094,10 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
         standaloneMarginLeft = useFloatingAnchor ? marginLeftFromAnchor : centeredAlongBarX;
       }
     }
+    // Beside a vertical bar nothing else keeps a tall sheet off the dock.
+    if (!useScreenPosition && (isLeft || isRight)) {
+      standaloneMarginTop = inFreeRows(standaloneMarginTop);
+    }
   }
   // Which slot edge a content-fitted card keeps: the one this placement anchors to.
   CardAlign detachedCardAlign = CardAlign::Start;
@@ -1053,7 +1120,8 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
   if (useCenterScreenLayout) {
     standaloneAnchor = LayerShellAnchor::Top | LayerShellAnchor::Left;
     standaloneMarginLeft = (outputWidth - static_cast<std::int32_t>(panelWidth)) / 2 - detachedShadowBleed.left;
-    standaloneMarginTop = (centerTopFraction > 0.0F ? centerTopY : (outputHeight - static_cast<std::int32_t>(panelHeight)) / 2)
+    standaloneMarginTop =
+        inFreeRows(centerTopFraction > 0.0F ? centerTopY : (outputHeight - static_cast<std::int32_t>(panelHeight)) / 2)
         - detachedShadowBleed.up;
   } else {
     if ((standaloneAnchor & LayerShellAnchor::Left) != 0) {
@@ -2647,6 +2715,14 @@ std::optional<LayerPopupParentContext> PanelManager::fallbackPopupParentContext(
   context.height = m_surface->height();
   if (m_layerSurface->layerSurface() == nullptr || context.width == 0 || context.height == 0) {
     return std::nullopt;
+  }
+  if (const auto* output = m_platform->findOutputByWl(m_output); output != nullptr && m_config != nullptr) {
+    const ChromeEdges chrome = chromeEdges(m_config->config(), *output);
+    const std::int32_t gap = static_cast<std::int32_t>(Style::spaceSm) * 2;
+    context.roomWidth =
+        static_cast<std::uint32_t>(std::max(0, output->effectiveLogicalWidth() - chrome.left - chrome.right - gap));
+    context.roomHeight =
+        static_cast<std::uint32_t>(std::max(0, output->effectiveLogicalHeight() - chrome.top - chrome.bottom - gap));
   }
   return context;
 }

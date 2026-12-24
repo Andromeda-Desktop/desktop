@@ -36,9 +36,12 @@ namespace settings {
     std::string previousError; // shown in place of the list when it cannot be read
     std::function<void()> onImport;
     std::function<void()> onExport;
+    std::function<void(Flex&)> afterHero; // the sections between the hero card and the previous setups
   };
 
   void addSetupPage(Flex& content, const SetupDrawing& draw, SetupPageView view);
+  // The pill button of a row of the page.
+  [[nodiscard]] std::unique_ptr<Node> setupRowButton(std::string text, float scale, std::function<void()> onClick);
 
   // One line of text with a chevron, or a link, that opens the list under it.
   struct SetupNotice {
@@ -85,6 +88,8 @@ namespace settings {
     std::function<void()> onOpen; // empty: no chevron
   };
 
+  // A grouped card inside one of the page's dialogs.
+  [[nodiscard]] Flex& addSetupCard(Flex& body, float scale);
   void addSetupParts(Flex& body, float scale, std::vector<SetupPartRow> rows);
   void addSetupNotice(Flex& body, float scale, std::string_view glyph, SetupNotice notice);
   // A footnote line with a symbol ("Never included: ...").
