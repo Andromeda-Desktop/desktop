@@ -3,6 +3,7 @@
 #include "clipboard/clipboard_service.h"
 #include "i18n/i18n.h"
 #include "render/scene/input_area.h"
+#include "shell/live_activity/live_activity.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"
@@ -37,8 +38,8 @@ namespace {
   }
 } // namespace
 
-ClipboardWidget::ClipboardWidget(const ClipboardService* clipboard, Options options)
-    : m_clipboard(clipboard), m_serial(clipboard != nullptr ? clipboard->changeSerial() : 0), m_barGlyphId(std::move(options.glyph)),
+ClipboardWidget::ClipboardWidget(const ClipboardService* clipboard, const LiveActivities* activities, Options options)
+    : m_clipboard(clipboard), m_activities(activities), m_serial(clipboard != nullptr ? clipboard->changeSerial() : 0), m_barGlyphId(std::move(options.glyph)),
       m_customImage(widget_custom_image::fromConfig(options.customImage, options.customImageColorize)) {}
 
 void ClipboardWidget::create() {
@@ -63,6 +64,9 @@ void ClipboardWidget::create() {
 }
 
 void ClipboardWidget::doUpdate(Renderer& renderer) {
+  if (m_activities != nullptr && m_activities->watched() != m_watched) {
+    syncTooltip();
+  }
   if (m_clipboard == nullptr || m_clipboard->changeSerial() == m_serial) {
     return;
   }
@@ -97,8 +101,9 @@ void ClipboardWidget::syncTooltip() {
   if (m_area == nullptr) {
     return;
   }
+  m_watched = m_activities != nullptr && m_activities->watched();
   const std::string title = i18n::tr("settings.widgets.types.clipboard");
-  if (m_clipboard == nullptr || m_clipboard->history().empty()) {
+  if (m_watched || m_clipboard == nullptr || m_clipboard->history().empty()) {
     m_area->setTooltip(title);
     return;
   }

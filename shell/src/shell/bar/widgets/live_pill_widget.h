@@ -68,6 +68,10 @@ private:
   [[nodiscard]] std::optional<LivePlaceFace> leftFace();
   [[nodiscard]] std::optional<LivePlaceFace> aheadFace();
   [[nodiscard]] std::optional<LivePlaceFace> weatherFace() const;
+  // The Focus that is on: with an end it counts down and can be stopped; without one only its name.
+  [[nodiscard]] std::optional<LivePlaceFace> focusFace();
+  // Someone else sees the screen: what a pill holds stays, its names do not.
+  [[nodiscard]] bool watched() const;
   [[nodiscard]] std::string clock(std::int64_t unixTime) const;
   void open();
   void act();
