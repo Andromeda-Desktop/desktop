@@ -2,7 +2,7 @@
 
 ## Session locking
 
-Andromeda keeps the current desktop visible while an `ext-session-lock-v1` client prepares a mapped lock surface for every active output. The client has up to three seconds to provide those surfaces. Andromeda then switches every output to the lock scene and reports the session as locked only after each active output has presented a secure frame.
+Andromeda keeps the current desktop visible while an `ext-session-lock-v1` client prepares a mapped lock surface for every active output. The client has up to 250 milliseconds to provide those surfaces, and key presses in that time reach no application. Andromeda then switches every output to the lock scene and reports the session as locked only after each active output has presented a secure frame.
 
 If a client stalls or omits an output, the handoff continues after the deadline with an opaque compositor-owned blank. Its RGB color comes from `[colors].backdrop`; its alpha is always fully opaque. A client that exits after the secure handoff leaves this blank in place, so the desktop cannot be exposed by a crashed locker.
 

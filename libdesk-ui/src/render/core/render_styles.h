@@ -83,6 +83,13 @@ constexpr bool operator==(const ImageScrim& lhs, const ImageScrim& rhs) noexcept
   return lhs.enabled == rhs.enabled && lhs.direction == rhs.direction && lhs.stops == rhs.stops;
 }
 
+// An alpha ramp along one axis in local px: 0 before the first stop, rising to 1 at the second, 1 until the third, falling
+// to 0 at the fourth. Off where a pair does not rise.
+struct ImageFade {
+  std::array<float, 4> stops{};
+  bool horizontal = false;
+};
+
 // How the rect draws its soft edge; see setDropShadow.
 enum class OuterShadow : std::uint8_t { None, Drop, Glow };
 

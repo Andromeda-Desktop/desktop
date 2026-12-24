@@ -49,7 +49,7 @@ int main() {
         {.name = "sleep", .focus = "sleep", .days = {"mon", "tue"}, .start = "22:00", .end = "07:30"},
         {.name = "bad-kind", .focus = "x", .kind = "moon"},
         {.name = "bad-day", .focus = "x", .days = {"monday"}, .start = "09:00", .end = "10:00"},
-        {.name = "bad-time", .focus = "x", .start = "9:00", .end = "10:00"},
+        {.name = "bad-time", .focus = "x", .start = "9:75", .end = "10:00"},
         {.name = "cast", .focus = "present", .kind = "screencast"},
     };
     const auto t = focus::triggersFromConfig(config);
@@ -139,6 +139,35 @@ int main() {
         }
       }
     }
+  }
+
+  // The user's rules sit on the built-in Focuses; what they leave alone stays as it was.
+  {
+    const std::vector<FocusFilterConfig> config{
+        {.name = "work", .apps = {"org.gnome.Calendar"}, .calls = "contacts", .timeSensitive = false},
+        {.name = "sleep", .repeatedCalls = false},
+        {.name = "unknown", .calls = "nobody"},
+    };
+    const auto list = focus::focusesFromConfig(config);
+    const auto builtIn = focus::builtInFocuses();
+    ok &= check(list.size() == builtIn.size() && list[0] == builtIn[0], "rules: an untouched Focus is the built-in one");
+    const focus::Focus& work = list[1];
+    ok &= check(work.id == "work" && work.callsSet && work.calls == focus::People::Contacts, "rules: calls from contacts");
+    ok &= check(focus::decide(&work, {.app = "org.gnome.Calendar"}, false).verdict == focus::Verdict::Show, "rules: a listed app shows");
+    ok &= check(focus::decide(&work, {.app = "x", .critical = true}, false).verdict == focus::Verdict::Hold, "rules: critical held when off");
+    ok &= check(!list[3].callsSet && !list[3].repeatedCalls, "rules: repeated calls off, calls left alone");
+  }
+  // A schedule named after a Focus needs no `focus`; without times it is off, and "7:00" is a time.
+  {
+    const std::vector<FocusTriggerConfig> config{
+        {.name = "sleep", .start = "22:30", .end = "7:00"},
+        {.name = "work", .days = {"mon"}},
+        {.name = "gaming", .start = "25:00", .end = "7:00"},
+        {.name = "gym", .start = "10:00", .end = "11:00"},
+    };
+    const auto triggers = focus::triggersFromConfig(config);
+    ok &= check(triggers.size() == 1 && triggers[0].focusId == "sleep" && triggers[0].startMinute == 22 * 60 + 30
+                    && triggers[0].endMinute == 7 * 60, "schedule: named after its Focus");
   }
 
   return ok ? 0 : 1;

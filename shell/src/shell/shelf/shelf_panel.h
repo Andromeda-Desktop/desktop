@@ -48,12 +48,19 @@ namespace shelf {
     void doLayout(Renderer&, float width, float height) override;
     void doUpdate(Renderer&) override;
   private:
-    class Adapter;
+    class Files;
+    class Browse;
+    class Cards;
     class Held;
     void changed();
     void syncHeld(bool animate = false);
-    void syncDropZone(bool armed);
     void armDrop(bool armed);
+    // Compact: the held row with its "Release to keep" slot, and how it stands to the list under it.
+    void syncHeldRow();
+    // Compact: the field takes the title's place; closing it ends the search.
+    void setSearchOpen(bool open);
+    void pasteClipboard();
+    void showInFiles(const std::filesystem::path&);
     // Browse: the grid shows the held items instead of a folder.
     void showOnShelf(bool show);
     void activateHeld(std::size_t index);
@@ -62,6 +69,7 @@ namespace shelf {
     void requestList();
     void display(Listing, bool refresh = false);
     void choose(bool tray, std::size_t index, bool focus);
+    void showKeyRing(bool show);
     void open(std::filesystem::path);
     void showAll();
     // False when no switch started (one is running, or the output is gone).
@@ -141,13 +149,21 @@ namespace shelf {
     bool m_reflow = false;
     std::vector<Id> m_ids;
     std::unique_ptr<Held> m_parked;
-    std::unique_ptr<Adapter> m_results;
-    bool m_onShelf = false, m_dropArmed = false;
+    std::unique_ptr<Browse> m_browse;
+    std::unique_ptr<Cards> m_cards;
+    bool m_onShelf = false, m_dropArmed = false, m_searchOpen = false;
+    bool m_keyRing = false; // the arrow keys chose the card, so it shows its ring
+    std::optional<float> m_listFrom; // where the tabs stood before the held row came or went
+    std::uint32_t m_listMotion = 0, m_recede = 0;
     Flex* m_layout = nullptr;
-    Flex* m_header = nullptr;
+    Label* m_title = nullptr;
     Label* m_count = nullptr;
     Button* m_clear = nullptr;
-    Flex* m_dropZone = nullptr;
+    Flex* m_heldRow = nullptr;
+    Flex* m_dropSlot = nullptr;
+    Flex* m_dropButton = nullptr;
+    Flex* m_tabsRow = nullptr;
+    Button* m_searchButton = nullptr;
     Button* m_onShelfButton = nullptr;
     Label* m_browseTitle = nullptr;
     Flex* m_searchPill = nullptr;
@@ -178,7 +194,7 @@ namespace shelf {
     Input* m_input = nullptr;
     wl_surface* m_target = nullptr;
     ScrollView::DragHover m_hover;
-    std::vector<std::string> m_visible;
+    std::vector<std::pair<std::string, int>> m_visible; // acquired previews: file and long edge
     std::optional<PointerEvent> m_press;
     Payload m_dragPayload;
     std::vector<Id> m_dragIds;

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <ctime>
 #include <map>
 
 namespace notification_center {
@@ -39,10 +40,32 @@ namespace notification_center {
     return i18n::tr("control-center.detail.notifications.days", "count", static_cast<int>(minutes / (24 * 60)));
   }
 
-  std::vector<Group> buildGroups(const std::deque<NotificationHistoryEntry>& history, std::set<std::string>& openKeys, std::uint32_t shownId) {
+  Day dayOf(const Notification& n, std::chrono::system_clock::time_point now) {
+    if (!n.receivedWallClock.has_value()) {
+      return Day::Today;
+    }
+    // Midnights by the local calendar, so a day of 23 or 25 hours keeps its place.
+    const auto midnight = [now](int daysBack) {
+      const std::time_t at = std::chrono::system_clock::to_time_t(now);
+      std::tm local{};
+      localtime_r(&at, &local);
+      local.tm_mday -= daysBack;
+      local.tm_hour = local.tm_min = local.tm_sec = 0;
+      local.tm_isdst = -1;
+      return std::chrono::system_clock::from_time_t(std::mktime(&local));
+    };
+    const auto at = std::chrono::time_point_cast<std::chrono::system_clock::duration>(*n.receivedWallClock);
+    return at >= midnight(0) ? Day::Today : at >= midnight(1) ? Day::Yesterday : Day::Earlier;
+  }
+
+  std::vector<Group> buildGroups(const std::deque<NotificationHistoryEntry>& history, std::set<std::string>& openKeys,
+                                 std::uint32_t shownId, const std::set<std::uint32_t>& hidden) {
     std::vector<Group> groups;
     std::map<std::string, std::size_t> index;
     for (auto it = history.rbegin(); it != history.rend(); ++it) {
+      if (hidden.contains(it->notification.id)) {
+        continue;
+      }
       std::string key = groupKeyOf(it->notification);
       auto [slot, added] = index.try_emplace(key, groups.size());
       if (added) {

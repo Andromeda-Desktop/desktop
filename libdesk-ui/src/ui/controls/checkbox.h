@@ -26,6 +26,13 @@ public:
   [[nodiscard]] bool enabled() const noexcept { return m_enabled; }
   [[nodiscard]] bool hovered() const noexcept;
   [[nodiscard]] bool pressed() const noexcept;
+  [[nodiscard]] InputArea* focusArea() const noexcept { return m_inputArea; }
+
+  using Motion = CheckMotion::Motion;
+  [[nodiscard]] Motion motion() const { return m_mark.motion(*this); }
+  void continueFrom(const Motion& motion) {
+    m_mark.continueFrom(*this, motion, m_checked, [this] { applyMark(); });
+  }
 
 private:
   void doLayout(Renderer& renderer) override;

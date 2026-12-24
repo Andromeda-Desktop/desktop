@@ -46,12 +46,11 @@ with_noctalia '
     settle_shell
   }
   tab() {
-    local x y w
-    read -r x y <<< "$(awk "\$1 == \"shelf\" && \$2 == \"control\" && \$3 == \"downloads\" {print \$4, \$5}" "$log" | tail -1)"
-    w=$(awk "\$1 == \"shelf\" && \$2 == \"tab-width\" {print int(\$3)}" "$log" | tail -1)
+    local x y
+    read -r x y <<< "$(awk "\$1 == \"shelf\" && \$2 == \"control\" && \$3 == \"$1\" {print \$4, \$5}" "$log" | tail -1)"
     read -r x y <<< "$(shelf_mapped_point "$log" "$x" "$y")"
     reset_log
-    ptr move "$((x+$1*w/3))" "$y" click 272
+    ptr move "$x" "$y" click 272
   }
   # One directly owned job PID: the fixture cleanup can terminate it even if an input provider stops first.
   mkfifo "$RUNTIME/shelf-keyboard"
@@ -71,16 +70,17 @@ with_noctalia '
   reset_log
   open_shelf
   wait_for "Empty Shelf showed a held tray" empty_tray
-  tab 0
+  tab downloads
   wait_for "Downloads did not open when Shelf was empty" results 1
   reset_log
   ptr mod control tap 47 mod none
   wait_for "Ctrl+V did not park one file while Shelf was open" held
-  wait_for "held row overlaps tabs or search" separated
+  wait_for "held row overlaps the tabs or the files" separated
   geometry | tee "$OUT/after-paste.txt"
   grim "$OUT/one-held.png"
   # Recent is the segment underneath the first held tile in the buggy layout.
-  tab -1
+  settle_shell
+  tab recent
   wait_for "held tile intercepted the Recent tab" results 0
   wait_for "held row moved across the tabs on tab change" separated
   ptr tap 1
@@ -88,7 +88,7 @@ with_noctalia '
 
   reset_log
   open_shelf
-  wait_for "held row overlaps tabs or search after warm reopen" separated
+  wait_for "held row overlaps the tabs or the files after warm reopen" separated
   geometry | tee "$OUT/warm-reopen.txt"
   reset_log
   ptr tap 111

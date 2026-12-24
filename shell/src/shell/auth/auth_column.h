@@ -8,6 +8,7 @@
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/flip_clock.h"
 #include "shell/auth/greeting_line.h"
+#include "shell/auth/logo_mark.h"
 
 #include <array>
 #include <cstddef>
@@ -51,6 +52,8 @@ public:
   struct Status {
     std::string batteryGlyph;
     std::string batteryText;
+    // The low-battery warning ("Battery low · 8%"), drawn in red in place of batteryText; empty = no warning.
+    std::string batteryLow;
     std::string networkGlyph;
     std::string layoutLabel;
     // Lock screen charging chip ("Charging · full in 1 h 20 min"); empty while not charging. The island ignores it.
@@ -130,6 +133,8 @@ public:
     bool orbit = false;
     // Glass material: the compositor draws the digits as glass (clockGlassMask); where it does not, they show as ink.
     bool clockGlass = false;
+    // Live and breathing styles: the weight or width follows the seconds.
+    bool clockBreathes = false;
     std::string date;
     // Greeting under the clock (greeting_style.h); empty text = none. A new greetingPlay plays it once from the start;
     // greetingMotion off shows it at rest instead.
@@ -138,12 +143,21 @@ public:
     int greetingWeight = 400;
     // Text size at scale 1.
     float greetingSize = 56.0F;
+    // The face of the Devanagari part; an empty family = the text has none.
+    GreetingLine::Devanagari greetingDevanagari;
     GreetingAnimation greetingAnimation = GreetingAnimation::Write;
     bool greetingFade = false;
     std::uint32_t greetingPlay = 0;
     bool greetingMotion = true;
     // A play is on its way: the greeting stays hidden until greetingPlay moves.
     bool greetingWaiting = false;
+    // The Andromeda logo above the clock (logo_mark.h). A new logoPlay plays it once from the start, with logoPeeks the
+    // login screen's longer version; logoMotion off fades it in instead. logoWaiting hides it until logoPlay moves.
+    bool logo = false;
+    std::uint32_t logoPlay = 0;
+    bool logoPeeks = false;
+    bool logoMotion = true;
+    bool logoWaiting = false;
     // Glance layout: the line 72 above the bottom while the auth sheet is closed.
     std::string glanceHint;
     Status status;
@@ -161,22 +175,37 @@ public:
   void layout(Renderer& renderer, const AuthPlacement& place, float sw, float scale);
   // The visible clock lines. Empty unless the state asks for glass and a clock line shows (after layout()).
   [[nodiscard]] GlassCoverage clockGlassMask(Renderer& renderer) const;
+  // clockGlassMask with each digit place showing 0, then 1 … 9, in the same box; empty for a time written in words.
+  [[nodiscard]] std::vector<GlassCoverage> clockGlassFaces(Renderer& renderer) const;
+  // Names the clock's look and place, whatever time it shows.
+  [[nodiscard]] std::string clockPlace() const;
   // The compositor draws the clock lines as glass, so their ink hides: the glass would blur it into its own colours.
   void setClockGlassDrawn(bool drawn);
   // The ink the compositor names for text beside the glass (DskSurfaceClient::setOnGlassMaskInk): the date takes it.
   void setClockGlassInk(glass::Ink ink, bool animate);
-  // A key press or touch: a playing greeting jumps to its end.
-  void finishGreeting();
+  // A key press or touch: a playing greeting jumps to its end, and a playing logo eases into the finished one.
+  void finishIntro();
   // Wrong password: the capsule shakes 3 x 8 px on the snap spring.
   void playRejected();
   // Login accepted: the column (and `alongside`, the chrome) Return on the close spring (scale 0.92, fade); reduced
   // motion fades only. `done` runs once it settled.
   void playAccepted(Node* alongside, std::function<void()> done);
-  // Glance layout: the auth sheet Grows from the centre (open spring) or Returns (close spring); instant = no motion.
-  void setSheetOpen(bool open, bool instant = false);
-  [[nodiscard]] bool sheetOpen() const noexcept { return m_sheetOpen; }
+  // The user is unlocking. Glance: the auth sheet Grows from the centre (open spring) or Returns (close spring); the
+  // layouts that always show the column only move unlockShown(). instant = no motion.
+  void setUnlocking(bool unlocking, bool instant = false);
+  [[nodiscard]] bool unlocking() const noexcept { return m_unlocking; }
+  // How far the unlock state shows, 0 to 1, along the sheet's motion; reduced motion: 0 or 1.
+  [[nodiscard]] float unlockShown() const noexcept;
+  // Runs when unlockShown() may have changed.
+  void setOnUnlockShown(std::function<void()> callback) { m_onUnlockShown = std::move(callback); }
+  // The opacity of the clock's glass: it recedes with the glance layer.
+  [[nodiscard]] float clockGlassOpacity() const noexcept;
+  // What the state shows, for the wallpaper's dim (authBackdropDim); ask after the clock glass is synced.
+  [[nodiscard]] AuthDimSlots dimSlots(float scale) const;
 
   [[nodiscard]] Rect capsule() const noexcept { return m_capsuleRect; }
+  // The password field as drawn.
+  [[nodiscard]] bool capsuleHit(float sceneX, float sceneY) const;
   // The face glyph at the capsule's end is a button: a tap starts face unlock (it never starts on its own).
   [[nodiscard]] bool faceHit(float sceneX, float sceneY) const;
   // The user row entry under the scene point; -1 = none.
@@ -189,12 +218,16 @@ public:
   [[nodiscard]] Node& columnLayer() noexcept { return *m_columnGroup; }
 
 private:
+  // The mask with the lines' own text, or with every digit of them drawn as `digit` (not 0); in `box` when given.
+  [[nodiscard]] GlassCoverage drawClockMask(Renderer& renderer, char digit, const GlassCoverage* box) const;
   void applySheet();
+  void notifyUnlockShown() const;
 
+  std::function<void()> m_onUnlockShown;
   AnimationManager* m_animations = nullptr;
   State m_state;
   AuthPlacement m_place;
-  bool m_sheetOpen = false;
+  bool m_unlocking = false;
   bool m_accepted = false;
   // 0 = sheet closed, 1 = open.
   float m_sheetT = 0.0F;
@@ -297,6 +330,10 @@ private:
   GreetingLine m_greeting;
   // The greetingPlay last started.
   std::uint32_t m_greetingPlayed = 0;
+  LogoMark m_logo;
+  std::uint32_t m_logoPlayed = 0;
+  // The greeting's play waits for its turn in the logo's.
+  bool m_greetingAfterLogo = false;
   Rect m_capsuleRect;
   float m_shakeAmplitude = 8.0F;
 };

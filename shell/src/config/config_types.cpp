@@ -52,16 +52,7 @@ namespace {
 
 } // namespace
 
-std::vector<PluginSourceConfig> defaultPluginSources() {
-  return {
-      {.kind = PluginSourceKind::Git,
-       .name = "official",
-       .location = "https://github.com/noctalia-dev/official-plugins"},
-      {.kind = PluginSourceKind::Git,
-       .name = "community",
-       .location = "https://github.com/noctalia-dev/community-plugins"},
-  };
-}
+std::vector<PluginSourceConfig> defaultPluginSources() { return {}; }
 
 bool isDefaultPluginSourceName(std::string_view name) {
   const auto sources = defaultPluginSources();
@@ -75,8 +66,9 @@ bool sourceInAutoUpdateScope(const PluginSourceConfig& source, PluginAutoUpdateM
   if (mode == PluginAutoUpdateMode::All) {
     return true;
   }
-  const auto official = defaultPluginSources()[0];
-  return source.name == official.name && source.location == official.location;
+  return std::ranges::any_of(defaultPluginSources(), [&source](const PluginSourceConfig& shipped) {
+    return shipped.name == "official" && source.name == shipped.name && source.location == shipped.location;
+  });
 }
 
 bool isValidPluginSourceName(std::string_view name) {
@@ -125,7 +117,9 @@ std::vector<SessionPanelActionConfig> defaultSessionPanelActions() {
 
 std::vector<IdleBehaviorConfig> defaultIdleBehaviors() {
   // docs/qos.md §7: on battery the screen dims at 2 min, goes off at 3 min and the machine suspends at 15 min; on AC
-  // the screen goes off at 10 min and the machine stays awake.
+  // the screen goes off at 10 min and the machine stays awake. On a locked session nobody reads the screen: it goes off
+  // after 30 s on both.
+  constexpr double kLockedScreenOffSeconds = 30;
   return {
       IdleBehaviorConfig{
           .name = "lock",
@@ -151,6 +145,7 @@ std::vector<IdleBehaviorConfig> defaultIdleBehaviors() {
           .action = "screen_off",
           .command = "",
           .resumeCommand = "",
+          .lockedTimeoutSeconds = kLockedScreenOffSeconds,
           .power = "battery",
       },
       IdleBehaviorConfig{
@@ -160,6 +155,7 @@ std::vector<IdleBehaviorConfig> defaultIdleBehaviors() {
           .action = "screen_off",
           .command = "",
           .resumeCommand = "",
+          .lockedTimeoutSeconds = kLockedScreenOffSeconds,
           .power = "ac",
       },
       IdleBehaviorConfig{

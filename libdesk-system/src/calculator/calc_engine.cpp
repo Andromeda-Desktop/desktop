@@ -108,6 +108,9 @@ namespace {
       m_calc.clearMessages();
       EvaluationOptions eo = default_user_evaluation_options;
       eo.parse_options.dot_as_separator = m_calc.default_dot_as_separator;
+      // This text is a search as often as a sum: "volume 40" is not v*o*l*u*m*e*40, so a word is one name or no sum.
+      eo.parse_options.limit_implicit_multiplication = true;
+      eo.parse_options.unknowns_enabled = false;
       PrintOptions po = default_print_options;
       po.use_unicode_signs = false;
       po.interval_display = INTERVAL_DISPLAY_SIGNIFICANT_DIGITS;

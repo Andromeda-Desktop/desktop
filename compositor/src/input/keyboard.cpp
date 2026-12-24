@@ -388,6 +388,13 @@ namespace andromeda {
         return;
       }
     }
+    // A password typed right after the lock request must not land in the window that still has the focus. Releases go
+    // on, so no key stays held there.
+    if (m_server->lockPending() && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+      cancelRepeat();
+      m_consumedKeycodes.insert(event->keycode);
+      return;
+    }
     KeyEvent keyEvent{.time_msec = event->time_msec, .keycode = event->keycode, .state = event->state};
     const KeyContext context{
         .syms = syms, .nsyms = nsyms, .rawSym = rawSym, .modifierOnly = modifierOnly, .modifiers = modifiers

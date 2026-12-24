@@ -552,6 +552,29 @@ ANDROMEDA_TEST(parsesWorkspaceSelectors) {
   CHECK(nameValue != nullptr && nameValue->value == "name:2");
 }
 
+ANDROMEDA_TEST(windowMovesTakeAnOptionalWindow) {
+  Keybind bind;
+  const auto moves = [&bind](std::string_view text, std::string_view output, std::string_view window) {
+    if (!parseAction(text, bind)) {
+      return false;
+    }
+    const auto* arg = andromeda::payloadIf<andromeda::WorkspaceArg>(bind);
+    return arg != nullptr
+        && arg->output == output
+        && arg->window == window
+        && andromeda::formatAction(bind) == text; // and reads back as written
+  };
+  CHECK(moves("window-move-to-workspace:2", "", ""));
+  CHECK(moves("window-move-to-workspace:2/DP-1", "DP-1", ""));
+  CHECK(moves("window-move-to-workspace:2/DP-1/w-1", "DP-1", "w-1"));
+  CHECK(moves("window-move-to-workspace-silent:web//w-1", "", "w-1"));
+  CHECK(!parseAction("window-move-to-workspace:2//", bind));     // no window
+  CHECK(!parseAction("window-move-to-workspace:2/DP-1/", bind)); // no window
+  CHECK(!parseAction("window-move-to-workspace://w-1", bind));   // no workspace
+  CHECK(!parseAction("window-move-to-workspace:2/DP-1/a/b", bind));
+  CHECK(!parseAction("column-move-to-workspace:2//w-1", bind)); // a column has no window
+}
+
 ANDROMEDA_TEST(rejectsMalformedWorkspaceSelectors) {
   Keybind bind;
   CHECK(!parseAction("workspace-switch:", bind));      // no selector
@@ -753,6 +776,7 @@ ANDROMEDA_TEST(payloadAlternativeMatchesTheDeclaredArgKind) {
       input += ":2";
       break;
     case ActionArgKind::Workspace:
+    case ActionArgKind::WindowWorkspace:
       input += ":1";
       break;
     case ActionArgKind::WindowEffectSet:
@@ -808,6 +832,7 @@ ANDROMEDA_TEST(payloadAlternativeMatchesTheDeclaredArgKind) {
       CHECK(andromeda::payloadIf<andromeda::TabIndexArg>(bind) != nullptr);
       break;
     case ActionArgKind::Workspace:
+    case ActionArgKind::WindowWorkspace:
       CHECK(andromeda::payloadIf<andromeda::WorkspaceArg>(bind) != nullptr);
       break;
     case ActionArgKind::WindowEffectSet:
@@ -898,6 +923,7 @@ ANDROMEDA_TEST(everyActionSpecRoundTripsThroughParseAction) {
       input += ":2";
       break;
     case ActionArgKind::Workspace:
+    case ActionArgKind::WindowWorkspace:
       input += ":1";
       break;
     case ActionArgKind::WindowEffectSet:
@@ -1066,6 +1092,8 @@ ANDROMEDA_TEST(everyAdvertisedActionParsesWithItsDeclaredArgument) {
       return ":0.5";
     case ActionArgKind::Workspace:
       return ":1";
+    case ActionArgKind::WindowWorkspace:
+      return ":1//window-1";
     case ActionArgKind::WindowEffectSet:
     case ActionArgKind::WindowEffectCycle:
     case ActionArgKind::ScreenEffectSet:
@@ -1114,6 +1142,8 @@ ANDROMEDA_TEST(everyAdvertisedActionParsesWithItsDeclaredArgument) {
       return "<fraction>";
     case ActionArgKind::Workspace:
       return "<workspace>[/<output>]";
+    case ActionArgKind::WindowWorkspace:
+      return "<workspace>[/[<output>][/<window-id>]]";
     case ActionArgKind::WindowEffectSet:
       return "<name>[/<window-id>]";
     case ActionArgKind::WindowEffectCycle:

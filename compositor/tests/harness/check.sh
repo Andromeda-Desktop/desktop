@@ -406,6 +406,11 @@ check_frame_log() {
   sed -n '2,12p' "$CHECKS_DIR/$1.sh" | grep -qx '# harness: frame-log' && echo 1 || true
 }
 
+# `# harness: lock-surface-ms=N` gives a lock client N ms to map its surfaces, for a check that looks into that wait.
+check_lock_surface_ms() {
+  sed -n '2,12p' "$CHECKS_DIR/$1.sh" | sed -n 's/^# harness: lock-surface-ms=\([0-9][0-9]*\)$/\1/p' | head -1
+}
+
 stop_notify_listener() {
   [[ -z ${NOTIFY_LISTENER_PID:-} ]] && return 0
   kill "$NOTIFY_LISTENER_PID" 2>/dev/null || true
@@ -543,6 +548,7 @@ start_instance() {
   local xwayland_proxy=$4
   local watchdog=$5
   local frame_log=${6:-}
+  local lock_surface_ms=${7:-}
   # sockaddr_un caps paths at 108 bytes and the compositor appends
   # "/andromeda-wayland-0.sock" (23) to XDG_RUNTIME_DIR, so keep the root short. A
   # long path makes wl_display_add_socket fail and the boot abort.
@@ -584,6 +590,8 @@ start_instance() {
   # signalled. The wrapper reports the group id it leads and then execs the
   # compositor in place, so SERVER_PID stays the compositor.
   local pgid_file=$RUNTIME_DIR/instance.pgid
+  local lock_environment=()
+  [[ -z $lock_surface_ms ]] || lock_environment=("ANDROMEDA_LOCK_SURFACE_MS=$lock_surface_ms")
   local notify_environment=()
   if [[ -n $watchdog ]]; then
     start_notify_listener "$RUNTIME_DIR/notify.sock" "$RUNTIME_DIR/notify.log" || {
@@ -593,9 +601,10 @@ start_instance() {
     notify_environment=("NOTIFY_SOCKET=$RUNTIME_DIR/notify.sock" WATCHDOG_USEC=2000000 HARNESS_SYSTEMD_SERVICE=1)
   fi
   ANDROMEDA=$BINARY headless_compositor "$RUNTIME_DIR" "$outputs" "$config" \
-    -uDBUS_SESSION_BUS_ADDRESS -uNOTIFY_SOCKET -uWATCHDOG_USEC -uWATCHDOG_PID -uANDROMEDA_RENDER_THREAD \
+    -uDBUS_SESSION_BUS_ADDRESS -uNOTIFY_SOCKET -uWATCHDOG_USEC -uWATCHDOG_PID -uANDROMEDA_RENDER_THREAD -uANDROMEDA_LOCK_SURFACE_MS \
     "${xwayland_environment[@]}" \
     "${notify_environment[@]}" \
+    "${lock_environment[@]}" \
     DBUS_SYSTEM_BUS_ADDRESS="unix:path=$RUNTIME_DIR/no-system-bus" \
     XDG_DATA_HOME="$RUNTIME_DIR/xdg-data" \
     XDG_STATE_HOME="$RUNTIME_DIR/xdg-state" \
@@ -763,7 +772,8 @@ run_one() {
 
   BOOT_ERROR=
   if ! start_instance "$(check_outputs "$name")" "$(check_xwayland "$name")" "$cursor_theme" \
-    "$(check_xwayland_proxy "$name")" "$(check_watchdog "$name")" "$(check_frame_log "$name")"; then
+    "$(check_xwayland_proxy "$name")" "$(check_watchdog "$name")" "$(check_frame_log "$name")" \
+    "$(check_lock_surface_ms "$name")"; then
     publish "$prefix" 1 "$check_start" "$BOOT_ERROR"
     return 0
   fi

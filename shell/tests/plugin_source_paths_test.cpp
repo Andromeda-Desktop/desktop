@@ -70,9 +70,7 @@ int main() {
            "git registry root"
        )
       && ok;
-  ok = expect(isDefaultPluginSourceName("official"), "official source should be protected as a default source") && ok;
-  ok = expect(isDefaultPluginSourceName("community"), "community source should be protected as a default source") && ok;
-  ok = expect(!isDefaultPluginSourceName("dev"), "custom source should not be protected as a default source") && ok;
+  ok = expect(!isDefaultPluginSourceName("official"), "a user's source named official cannot be removed") && ok;
   ok = expect(
            scripting::plugin_paths::registryRoot(pathSource).string().ends_with("/dev/noctalia-plugins"),
            "path source registry root expands user path"

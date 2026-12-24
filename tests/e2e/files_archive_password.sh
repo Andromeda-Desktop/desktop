@@ -31,6 +31,9 @@ mkdir -p "$SRC/docs" "$DEST"
 echo "alpha body" > "$SRC/docs/a.txt"
 echo "beta body" > "$SRC/b.txt"
 echo keep > "$DEST/keep.txt"
+# The details pane would leave the two panes of the split view half the room the steps below aim at.
+mkdir -p "$HOME_DIR/.local/state/andromeda/dev.andromeda.Files"
+printf '%s\n' '{"files":{"show_details":false}}' > "$HOME_DIR/.local/state/andromeda/dev.andromeda.Files/state.json"
 
 bus_info=$(dbus-daemon --config-file="$ROOT/tests/e2e/private-bus.conf" --fork --print-address=1 --print-pid=1)
 BUS=$(sed -n 1p <<< "$bus_info")

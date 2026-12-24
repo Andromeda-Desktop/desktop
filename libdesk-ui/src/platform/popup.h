@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 
 struct PopupSurfaceConfig {
   std::int32_t anchorX = 0;
@@ -24,6 +25,8 @@ struct PopupSurfaceConfig {
   bool reactive = false;
   // A picture with no input: no grab of any kind covers it, and no other event runs while it initializes.
   bool inert = false;
+  // The card's glass, told to the compositor before the popup draws.
+  std::optional<OpeningGlass> opening{};
 };
 
 // The surface a popup attaches to. width and height: the parent's size in logical pixels.

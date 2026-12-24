@@ -32,6 +32,14 @@ namespace file_columns {
 
 // The name and the columns after it in a line of the list view: a row, or the header over the rows.
 inline constexpr std::size_t kListColumns = 7;
+// The order and the widths of the columns after the name (and Where), as the user set them.
+struct ListColumnLayout {
+  enum Column : std::uint8_t { Date, Size, Kind, Dimensions, Duration, Artist };
+  static constexpr std::size_t kCount = 6;
+  std::array<std::uint8_t, kCount> order{Date, Size, Kind, Dimensions, Duration, Artist};
+  std::array<float, kCount> width{}; // by Column, in logical px; 0 = the column's own
+  bool operator==(const ListColumnLayout&) const = default;
+};
 struct ListLine {
   Node* name = nullptr;
   std::array<Node*, kListColumns> columns{}; // Where, Date, Size, Kind, Dimensions, Duration, Artist
@@ -73,6 +81,8 @@ struct FileCellState {
   std::string duration;
   std::string artist;
   std::uint8_t extraColumns = 0; // file_columns bits shown
+  std::string folderSize;        // list view: what a folder's files hold, "" while unknown
+  std::shared_ptr<const ListColumnLayout> columnLayout; // list view; null = the columns' own order and widths
   std::shared_ptr<const ListLinePlaces> columnsFrom; // list view: set while the pane moves to a new width
   ThumbnailService* thumbnails = nullptr; // image, video and PDF previews; null = drawn art only
   std::optional<ColorSpec> mark; // set: a 4 x 20 r2 bar (split-view folder compare, mockup files-v2.html §16 .cmp)
@@ -142,9 +152,14 @@ public:
     float dimensions = 0.0F; // optional columns after Kind, dropped first when the pane narrows
     float duration = 0.0F;
     float artist = 0.0F;
+    [[nodiscard]] float at(std::uint8_t column) const noexcept; // a ListColumnLayout::Column
   };
   // `extra` = the file_columns bits the user turned on.
-  [[nodiscard]] static Columns columnsFor(float width, float scale, bool where = false, std::uint8_t extra = 0);
+  [[nodiscard]] static Columns columnsFor(float width, float scale, bool where = false, std::uint8_t extra = 0,
+                                          const ListColumnLayout* layout = nullptr);
+  // The space before a column's text: a column after a right-aligned one keeps clear of it.
+  [[nodiscard]] static float leadPad(std::uint8_t column, const Columns& columns, const ListColumnLayout* layout, float scale);
+  [[nodiscard]] static float nameMin(float scale);
   // Space between the pane edge and the row's text: row inset + row padding (the header uses it too).
   [[nodiscard]] static float textInset(float scale);
   // The disclosure triangle's x range in a row of this depth (press there toggles the folder).
@@ -170,16 +185,19 @@ private:
   FileIcon* m_icon = nullptr;
   Box* m_match = nullptr;
   Label* m_name = nullptr;
+  Flex* m_dateBox = nullptr;
   Label* m_date = nullptr;
   Label* m_size = nullptr;
   Flex* m_kindBox = nullptr;
   Label* m_kind = nullptr;
   Label* m_where = nullptr;
+  Flex* m_dimensionsBox = nullptr;
   Label* m_dimensions = nullptr;
   Label* m_duration = nullptr;
   Flex* m_artistBox = nullptr;
   Label* m_artist = nullptr;
   Glyph* m_chevron = nullptr;
+  std::array<std::uint8_t, ListColumnLayout::kCount> m_order = ListColumnLayout{}.order; // of the columns in m_row
 };
 
 // Group header (View Options › Group By; FILES-UI-SPEC §16): title 600 13/16 label_1, count 500 12/16 label_2 8 after

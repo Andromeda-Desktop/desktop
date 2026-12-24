@@ -1982,10 +1982,15 @@ namespace andromeda {
           saved.push_back(std::move(changed));
         }
         if (const auto file = includedDisplaysFile()) {
-          saveOutputs(*file, saved, [path = *file](bool ok) {
+          saveOutputs(*file, saved, [this, path = *file](bool ok) {
             if (!ok) {
               kLog.warn("failed to save output state to '{}'", path.string());
+              return;
             }
+            // The reload puts the saved state on every display. When a display came or went since the apply, the set
+            // that is connected now has a layout of its own.
+            handleConfigReload(reloadConfig());
+            scheduleDisplayLayoutRestore();
           });
         } else {
           kLog.warn(

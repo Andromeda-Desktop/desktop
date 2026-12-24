@@ -47,6 +47,7 @@ struct FileInfo {
   std::int64_t addedNs = 0;      // when the entry landed here: birth time, or the change time without one
   std::uint32_t mode = 0;
   std::uint64_t inode = 0;
+  bool textMatch = false;        // a search result whose text holds the words, not its name
   bool pendingStat = false;      // listed by name only: size, mtimeNs, mode and inode are not read yet
 
   bool operator==(const FileInfo&) const = default;

@@ -57,6 +57,8 @@ namespace settings {
     std::string_view selectedSection;
     const BarConfig* selectedBar = nullptr;
     std::string_view selectedMonitorOverride;
+    // The open sub-page, whose rows show in place of the page's own; empty = the page.
+    std::string_view detail;
     // Key of the row a search result opened; drawn highlighted and scrolled into view.
     std::string_view highlightKey;
     // Section id whose first group is the scroll target, drawn plain and scrolled to the top.

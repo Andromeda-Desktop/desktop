@@ -109,6 +109,22 @@ try:
     for word, name in [("pangolin", "report.docx"), ("narwhal", "minutes.odt"), ("axolotl", "novel.epub"),
                        ("wombat", "scan.pdf"), ("cafe tap", "page.html"), ("marmoset", "wide.txt")] + media:
         check(found_by_text(word, name, 5), f"{name} is found by a word inside")
+    def passage(words, name):
+        return ask(conn, f"passage {words}\t{os.path.join(docs, name)}")
+
+    check(passage("marmo", "wide.txt") == [["notes about the marmoset, saved as UTF-16 without a byte order mark"]],
+          "the line of a text file that matched")
+    check(passage("WOMBAT", "scan.pdf") == [["wombat"]], "the line of a PDF that matched")
+    check(passage("cafe", "page.html") == [["Caf\u00e9 tapir"]], "the line matches without accents")
+    check(passage("zebra", "scan.pdf") == [], "no line without the word")
+    check(passage("x", "missing.txt") == [], "no line of a missing file")
+    check(ask(conn, f"passage import\t{os.path.abspath(__file__)}") == [], "no line of a file outside the index")
+    # Requests behind a passage wait for it and are answered in order.
+    conn.sendall(f"passage wombat\t{docs}/scan.pdf\nquery 20 pangolin\n".encode())
+    data = b""
+    while data.count(b"\n\n") < 2:
+        data += conn.recv(65536)
+    check(data.startswith(b"wombat\n\n") and b"report.docx" in data, "answers keep the order of the requests")
     check(not found_by_text("scriptonly", "page.html", 0.2), "script text is not indexed")
 
     rows = ask(conn, "query 20 budget")

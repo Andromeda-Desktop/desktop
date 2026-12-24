@@ -8,6 +8,7 @@
 #include "config/config_service.h"
 #include "i18n/i18n_service.h"
 #include "notification/notification_manager.h"
+#include "tests/async_file_wait.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -69,7 +70,7 @@ int main() {
   const auto cacheHome = root / "cache";
   const auto configDir = configHome / "andromeda" / "shell";
 
-  std::filesystem::remove_all(root);
+  removeTree(root);
   std::filesystem::create_directories(configDir);
   std::filesystem::create_directories(stateHome);
   std::filesystem::create_directories(cacheHome);
@@ -155,7 +156,7 @@ int main() {
     expect(monitor.pollTimeoutMs() == -1, "disabling reminders left the monitor waking up");
   }
 
-  std::filesystem::remove_all(root);
+  removeTree(root);
   if (g_failures == 0) {
     std::println("calendar_reminder_monitor_test: OK");
   }

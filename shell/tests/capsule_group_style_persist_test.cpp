@@ -5,6 +5,7 @@
 #include "config/color_spec.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "tests/async_file_wait.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -36,7 +37,7 @@ namespace {
 int main() {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("noctalia-group-style-persist-" + std::to_string(::getpid()));
-  std::filesystem::remove_all(root);
+  removeTree(root);
   writeFile(root / "config" / "andromeda" / "shell" / "config.toml", R"(
 [bar.default]
 start = [ "clock", "weather" ]
@@ -88,7 +89,7 @@ start = [ "clock", "weather" ]
     }
   }
 
-  std::filesystem::remove_all(root);
+  removeTree(root);
   if (g_failures == 0) {
     std::println("capsule_group_style_persist: OK");
   }

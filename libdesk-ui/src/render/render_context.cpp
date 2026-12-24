@@ -812,7 +812,7 @@ void RenderContext::findOccluders(const Node* node, const Mat3& parentTransform,
       }
     }
   }
-  if (node->clipChildren() && (node->edgeFadeTop() > 0.0F || node->edgeFadeBottom() > 0.0F)) {
+  if (node->fadesChildren()) {
     return; // faded children are not opaque
   }
   // The clip only shrinks and blocked passes only grow below here: with no open pass left, no descendant can occlude.
@@ -974,12 +974,10 @@ void RenderContext::renderNode(
   }
   if (!m_inLayer
       && !childrenClipped
-      && node->clipChildren()
-      && (node->edgeFadeTop() > 0.0F || node->edgeFadeBottom() > 0.0F)
+      && node->fadesChildren()
       && renderFadedChildren(
           renderScale, node, parentTransform, worldTransform, parentOpacity, ignoreNodeOpacity, parentPaintContained,
-          sw, sh, bw, bh, DamageRect{childClipLeft, childClipTop, childClipRight, childClipBottom}, boundsTop,
-          boundsBottom
+          sw, sh, bw, bh, DamageRect{childClipLeft, childClipTop, childClipRight, childClipBottom}
       )) {
     return;
   }
@@ -1042,7 +1040,7 @@ void RenderContext::renderNode(
 bool RenderContext::renderFadedChildren(
     float renderScale, const Node* node, const Mat3& parentTransform, const Mat3& worldTransform, float parentOpacity,
     bool ignoreNodeOpacity, bool parentPaintContained, float sw, float sh, float bw, float bh,
-    const DamageRect& childClip, float boundsTop, float boundsBottom
+    const DamageRect& childClip
 ) {
   if (worldTransform.m[1] != 0.0F || worldTransform.m[3] != 0.0F || node->type() == NodeType::TerminalGrid
       || sw <= 0.0F || sh <= 0.0F) {
@@ -1124,9 +1122,11 @@ bool RenderContext::renderFadedChildren(
   m_passCount = outerPassCount;
   m_backend->endLayer();
 
-  const float scaleY = std::abs(worldTransform.m[4]);
-  const float top = boundsTop - originY;
-  const float bottom = boundsBottom - originY;
+  const DamageRect box = node->clipBounds(worldTransform);
+  const bool horizontal = node->edgeFadeHorizontal();
+  const float scale = std::abs(worldTransform.m[horizontal ? 0 : 4]);
+  const float start = horizontal ? box.x0 - originX : box.y0 - originY;
+  const float end = horizontal ? box.x1 - originX : box.y1 - originY;
   RenderImageDraw draw;
   draw.texture = layer->texture;
   draw.surfaceWidth = sw;
@@ -1140,7 +1140,8 @@ bool RenderContext::renderFadedChildren(
   // The layer's first row is the bottom of the content: sample it upside down.
   draw.uvRect = {0.0F, static_cast<float>(layerH) / texH, static_cast<float>(layerW) / texW,
                  -static_cast<float>(layerH) / texH};
-  draw.fadeV = {top, top + node->edgeFadeTop() * scaleY, bottom - node->edgeFadeBottom() * scaleY, bottom};
+  draw.fade = {.stops = {start, start + node->edgeFadeStart() * scale, end - node->edgeFadeEnd() * scale, end},
+               .horizontal = horizontal};
   for (std::size_t i = 0; i < count; ++i) {
     m_backend->setScissor(composite[i]);
     m_backend->drawImage(draw);

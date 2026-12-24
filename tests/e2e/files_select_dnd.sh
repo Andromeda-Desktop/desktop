@@ -24,6 +24,9 @@ mkdir -p "$OUT"
 fail() { echo "FAIL: $*"; exit 1; }
 mkdir -p "$SRC/Archive" "$SRC/Box/deep"
 for f in alpha.txt beta.txt gamma.txt delta.txt omega.txt zeta.txt; do echo "$f" > "$SRC/$f"; done
+# The details pane would leave the two panes of the split view half the room the steps below aim at.
+mkdir -p "$HOME_DIR/.local/state/andromeda/dev.andromeda.Files"
+printf '%s\n' '{"files":{"show_details":false}}' > "$HOME_DIR/.local/state/andromeda/dev.andromeda.Files/state.json"
 
 bus_info=$(dbus-daemon --config-file="$ROOT/tests/e2e/private-bus.conf" --fork --print-address=1 --print-pid=1)
 BUS=$(sed -n 1p <<< "$bus_info")

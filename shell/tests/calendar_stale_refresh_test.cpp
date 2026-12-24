@@ -5,6 +5,7 @@
 #include "net/http_client.h"
 #include "security/secret_store.h"
 #include "security/storage_key_provider.h"
+#include "tests/async_file_wait.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -131,7 +132,7 @@ namespace {
 
 int main() {
   const auto root = std::filesystem::temp_directory_path() / ("noctalia-calendar-stale-test-" + std::to_string(::getpid()));
-  std::filesystem::remove_all(root);
+  removeTree(root);
   std::filesystem::create_directories(root / "config" / "andromeda" / "shell");
   std::filesystem::create_directories(root / "state");
   std::filesystem::create_directories(root / "cache");
@@ -150,10 +151,10 @@ int main() {
   }
 
   expect(eventsAfterLateReply(root, false) == 1, "enabled calendar should publish the vdir event");
-  std::filesystem::remove_all(root / "cache");
+  removeTree(root / "cache");
   std::filesystem::create_directories(root / "cache");
   expect(eventsAfterLateReply(root, true) == 0, "a reply after the calendar was disabled must not publish events");
 
-  std::filesystem::remove_all(root);
+  removeTree(root);
   return g_failures == 0 ? 0 : 1;
 }

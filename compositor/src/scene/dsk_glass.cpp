@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace andromeda {
 
@@ -46,11 +47,108 @@ namespace andromeda {
     };
   }
 
-  GlassLook roleLook(const RoleGlass& glass, float ink) {
+  namespace {
+    // A shape a client keeps parked, empty or invisible, is not open.
+    bool shows(const SurfaceMotion& shape) {
+      const auto visible = [](const SurfaceMotion::Value& clip, const SurfaceMotion::Value& opacity) {
+        return clip[2] > 0.0 && clip[3] > 0.0 && opacity[0] > 0.0;
+      };
+      using Property = SurfaceMotion::Property;
+      return visible(shape.target(Property::Clip), shape.target(Property::Opacity))
+          || visible(shape.value(Property::Clip), shape.value(Property::Opacity));
+    }
+
+    wlr_box pixels(const SurfaceMotion::Value& clip) {
+      return {
+          static_cast<int>(std::floor(clip[0])), static_cast<int>(std::floor(clip[1])),
+          static_cast<int>(std::ceil(clip[2])), static_cast<int>(std::ceil(clip[3]))
+      };
+    }
+
+    void include(wlr_box& all, const wlr_box& box) {
+      if (all.width <= 0 || all.height <= 0) {
+        all = box;
+        return;
+      }
+      const int right = std::max(all.x + all.width, box.x + box.width);
+      const int bottom = std::max(all.y + all.height, box.y + box.height);
+      all.x = std::min(all.x, box.x);
+      all.y = std::min(all.y, box.y);
+      all.width = right - all.x;
+      all.height = bottom - all.y;
+    }
+  } // namespace
+
+  RolePieces readRolePieces(
+      DskSurfaceManager::State* state, const wlr_box& surfaceBox,
+      std::optional<DskSurfaceManager::AnnouncedGlass>& announced
+  ) {
+    RolePieces read;
+    if (state == nullptr) {
+      return read;
+    }
+    if (state->announced) {
+      announced = std::exchange(state->announced, std::nullopt);
+    }
+    if (announced) {
+      read.goesOnOver = announced->over;
+    }
+    bool open = false;
+    const auto own = readRoleGlass(state->motion);
+    if (own) {
+      read.pieces.push_back({.identity = 0, .glass = *own});
+      if (opens(*own)) {
+        open = true;
+        const auto& clip = state->motion.target(SurfaceMotion::Property::Clip);
+        read.opening = clip[2] > 0.0 && clip[3] > 0.0 ? pixels(clip) : surfaceBox;
+      }
+    }
+    for (const DskSurfaceManager::ShapeMotion* shape : state->shapes) {
+      const auto role = readRoleGlass(*shape);
+      if (!role) {
+        continue;
+      }
+      const auto& clip = shape->target(SurfaceMotion::Property::Clip);
+      if (opens(*role)) {
+        if (!shows(*shape)) {
+          continue;
+        }
+        open = true;
+        include(read.opening, pixels(clip));
+      }
+      const bool grown = role->becomes == glass::Role::Bar && std::min(clip[2], clip[3]) > glass::kBarSide;
+      read.pieces.push_back({.identity = shape->identity, .glass = *role, .grown = grown});
+    }
+    if (open) {
+      announced.reset();
+    } else if (announced && !own) {
+      read.pieces.push_back(
+          {.identity = 0, .glass = {.from = announced->role, .to = announced->role, .becomes = announced->role}}
+      );
+      read.opening = announced->box;
+    }
+    return read;
+  }
+
+  InkRules configInkRules() {
+    const bool light = config().appearance.scheme == ColorScheme::Light;
     const glass::RoleSettings settings = configRoleSettings();
+    return {.lightScheme = light, .open = glass::openInk(light, settings), .looks = !settings.reduceTransparency};
+  }
+
+  InkRules windowInkRules() {
+    const bool light = config().appearance.scheme == ColorScheme::Light;
+    return {.lightScheme = light, .open = light ? glass::Ink::Black : glass::Ink::White};
+  }
+
+  GlassLook roleLook(const RoleGlass& glass, const RoleInks& inks, std::uint64_t identity) {
+    const glass::RoleSettings settings = configRoleSettings();
+    const float smoke = inks.smoke();
     return {
-        .recipe = glass::mix(glass::recipe(glass.from, settings), glass::recipe(glass.to, settings), glass.progress),
-        .ink = ink,
+        .recipe = glass::mix(
+            glass::recipe(glass.from, settings, smoke), glass::recipe(glass.to, settings, smoke), glass.progress
+        ),
+        .ink = inks.shown(identity),
     };
   }
 
@@ -95,7 +193,7 @@ namespace andromeda {
     // A moving or fading shape follows its exact outline; at rest the pixel box keeps one px of corner slack under the client's.
     std::optional<GlassLook> look;
     if (role) {
-      look = roleLook(*role, inks->shown(shape.identity));
+      look = roleLook(*role, *inks, shape.identity);
     } else if (inks != nullptr) {
       look = materialLook(glass, true, static_cast<float>(std::min(exact.width, exact.height)));
     }

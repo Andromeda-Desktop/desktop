@@ -1,8 +1,8 @@
 ---
-title: Official plugins
-description: The plugins shipped by the official source, and the IPC commands each one accepts.
+title: Noctalia plugins
+description: The plugins in Noctalia's official repository, and the IPC commands each one accepts.
 sidebar:
-  label: Official plugins
+  label: Noctalia plugins
   order: 3
 ---
 
@@ -10,7 +10,7 @@ import IpcCommand from '../../../../components/IpcCommand.astro';
 import PluginMeta from '../../../../components/PluginMeta.astro';
 import PluginApiBadge from '../../../../components/PluginApiBadge.astro';
 
-These ship from the default **official** source ([`github.com/noctalia-dev/official-plugins`](https://github.com/noctalia-dev/official-plugins)). Each is installed and enabled like any other plugin - see [Using Plugins](/noctalia/plugins/). Once enabled, an entry can be driven over IPC:
+These come from the Noctalia project's repository ([`github.com/noctalia-dev/official-plugins`](https://github.com/noctalia-dev/official-plugins)). Andromeda does not ship or review them; add the repository as a source to use them. Each is installed and enabled like any other plugin - see [Using Plugins](/noctalia/plugins/). Once enabled, an entry can be driven over IPC:
 
 ```sh
 andromeda-shell msg plugin <author/plugin:entry> <target> <event> [payload]

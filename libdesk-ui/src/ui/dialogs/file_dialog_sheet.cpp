@@ -135,7 +135,7 @@ void FileDialogSheet::create() {
   auto footer = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * s, .paddingH = Style::spaceMd * s,
                          .height = kFooter * s});
   if (m_options.mode == FileDialogMode::Save) {
-    footer->addChild(ui::label({.text = std::string("Save As"), .fontSize = Style::fontSizeBody * s,
+    footer->addChild(ui::label({.text = i18n::tr("ui.dialogs.file.save-as"), .fontSize = Style::fontSizeBody * s,
                                 .color = colorSpecFromRole(ColorRole::Label2)}));
     footer->addChild(ui::input({
         .out = &m_name,
@@ -162,9 +162,9 @@ void FileDialogSheet::create() {
             });
           },
   }));
-  const std::string okText = m_options.mode == FileDialogMode::Save           ? "Save"
-      : m_options.mode == FileDialogMode::SelectFolder                         ? "Choose"
-                                                                               : "Open";
+  const std::string okText = m_options.mode == FileDialogMode::Save           ? i18n::tr("ui.dialogs.file.actions.save")
+      : m_options.mode == FileDialogMode::SelectFolder                         ? i18n::tr("ui.dialogs.file.actions.choose")
+                                                                               : i18n::tr("ui.dialogs.file.actions.open");
   footer->addChild(ui::button({
       .out = &m_ok,
       .text = okText,

@@ -220,7 +220,8 @@ namespace andromeda {
     const auto opacity = static_cast<float>(std::clamp(stage.fade.current(), 0.0, 1.0));
     stage.scrim->place(stage.box, windowCornerRadius(), opacity);
     stage.lens->draw(
-        stage.lens->box(), scaledRadius(Tokens::componentSnapAssistLensRadius, config().appearance.uiScale), opacity
+        stage.lens->box(), scaledRadius(Tokens::componentSnapAssistLensRadius, config().appearance.uiScale), opacity,
+        config().appearance.scheme == ColorScheme::Light
     );
     for (const auto& card : picture->cards) {
       if (card->frame != nullptr) {

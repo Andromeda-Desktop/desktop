@@ -1,6 +1,10 @@
 #pragma once
 
+#include "core/timer_manager.h"
+
+#include <chrono>
 #include <functional>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -28,7 +32,11 @@ public:
   void setAnchorSurfacesProvider(AnchorSurfacesProvider provider);
   void toggle();
   void setEnabled(bool enabled);
+  // On until `end` by the wall clock, so time spent suspended counts.
+  void enableUntil(std::chrono::system_clock::time_point end);
   [[nodiscard]] bool enabled() const noexcept { return m_enabled; }
+  // When it turns itself off; nullopt while off or on without an end.
+  [[nodiscard]] std::optional<std::chrono::system_clock::time_point> end() const noexcept { return m_end; }
   void toggleLidKeepAwake();
   void setLidKeepAwake(bool enabled);
   [[nodiscard]] bool lidKeepAwake() const noexcept { return m_lidKeepAwake; }
@@ -47,6 +55,8 @@ public:
   void resyncAnchorSurfaces();
 
 private:
+  void apply(bool enabled, std::optional<std::chrono::system_clock::time_point> end);
+  void watchEnd();
   void syncInhibitor(bool logTransitions = true);
   void syncWaylandInhibitors(bool logTransitions);
   void syncLogindInhibit(bool logTransitions);
@@ -65,6 +75,8 @@ private:
   ChangeCallback m_changeCallback;
   ChangeCallback m_lidChangeCallback;
   bool m_enabled = false;
+  std::optional<std::chrono::system_clock::time_point> m_end;
+  Timer m_endTimer;
   bool m_lidKeepAwake = false;
   bool m_appInhibited = false;
   bool m_loggedWaylandEnable = false;

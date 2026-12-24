@@ -547,11 +547,13 @@ void Bar::openSheetFromTracker(BarInstance& instance) {
   const auto& r = instance.sheetTrackerRect;
   float anchorX = r[0] + r[2] * 0.5F;
   float anchorY = r[1] + r[3] * 0.5F;
+  std::optional<std::array<float, 4>> onOutput;
   if (m_platform != nullptr && instance.output != nullptr) {
     if (const auto* out = m_platform->findOutputByWl(instance.output); out != nullptr && out->hasUsableGeometry()) {
       const auto [surfaceX, surfaceY] = surfaceOriginForOutputLocal(instance, *out);
       anchorX += surfaceX;
       anchorY += surfaceY;
+      onOutput = std::array<float, 4>{r[0] + surfaceX, r[1] + surfaceY, r[2], r[3]};
     }
   }
   std::weak_ptr<DskTrackerClient> tracker = instance.sheetTracker;
@@ -567,6 +569,7 @@ void Bar::openSheetFromTracker(BarInstance& instance) {
           .sourceBarName = instance.barConfig.name,
           .sourceSurface = instance.surface->wlSurface(),
           .sourceRect = r,
+          .sourceOutputRect = onOutput,
           .tracker = tracker,
           .trackerRange = Tokens::componentSheetOpenDrag,
           // The tracker lives on this bar's surface, so the tracker being alive means `inst` is too.

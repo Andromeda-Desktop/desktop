@@ -1177,6 +1177,7 @@ core_sources = files(
   'src/view/view_state.cpp',
   'src/view/popup.cpp',
   'src/layer/layer_surface.cpp',
+  'src/layer/opening_look.cpp',
   'src/layer/role_inks.cpp',
   'src/scene/glass_mask.cpp',
   'src/scene/surface_blur.cpp',
@@ -1372,7 +1373,7 @@ install_data(
   'examples/config.toml',
   install_dir: get_option('datadir') / 'andromeda',
 )
-install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'compositor')
+install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'compositor', strip_directory: true)
 # Bundled effect presets: each directory holds the preset's shader and an
 # effect.toml that defines it without selecting it. Users include the TOML and
 # select the name.

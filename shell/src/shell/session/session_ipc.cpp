@@ -20,7 +20,7 @@ namespace {
   [[nodiscard]] std::string unknownSessionActionError(std::string_view action) {
     return "error: unknown session action \""
         + std::string(action)
-        + "\" (try: lock, suspend, lock-and-suspend, logout, reboot, reboot-uefi, shutdown, hibernate, "
+        + "\" (try: lock, lock-down, suspend, lock-and-suspend, logout, reboot, reboot-uefi, shutdown, hibernate, "
           "suspend-then-hibernate)\n";
   }
 
@@ -31,7 +31,7 @@ void registerSessionIpc(IpcService& ipc, SessionActionRunner& runner, LockScreen
     const auto parts = noctalia::ipc::splitWords(args);
     if (parts.empty()) {
       return "error: session requires "
-             "<lock|suspend|lock-and-suspend|logout|reboot|reboot-uefi|shutdown|hibernate|suspend-then-hibernate>\n";
+             "<lock|lock-down|suspend|lock-and-suspend|logout|reboot|reboot-uefi|shutdown|hibernate|suspend-then-hibernate>\n";
     }
 
     const std::string& ipcAction = parts[0];
@@ -40,11 +40,11 @@ void registerSessionIpc(IpcService& ipc, SessionActionRunner& runner, LockScreen
       return unknownSessionActionError(ipcAction);
     }
 
-    if (*action == "lock") {
+    if (*action == "lock" || *action == "lock_down") {
       if (!config.isLockScreenEnabled()) {
         return "error: lock screen disabled\n";
       }
-      if (lockScreen.lock()) {
+      if (*action == "lock_down" ? lockScreen.lockDown() : lockScreen.lock()) {
         return "ok\n";
       }
       return "error: lock screen unavailable\n";

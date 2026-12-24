@@ -230,3 +230,24 @@ bool EmojiProvider::activate(const LauncherResult& result) {
   std::string emoji = result.id.substr(6);
   return m_clipboard != nullptr && m_clipboard->copyText(std::move(emoji));
 }
+
+std::vector<LauncherAction> EmojiProvider::actions(const LauncherResult& result) const {
+  std::vector<LauncherAction> out{{.id = "open", .title = i18n::tr("launcher.pill.paste"), .glyph = "clipboard"}};
+  if (!result.variants.empty()) {
+    LauncherAction tones{.id = "tones", .title = i18n::tr("launcher.actions.skin-tone"), .glyph = "mood-smile"};
+    for (const std::string& variant : result.variants) {
+      tones.children.push_back({.id = "tone:" + variant, .title = variant});
+    }
+    out.push_back(std::move(tones));
+  }
+  return out;
+}
+
+LauncherActionOutcome EmojiProvider::runAction(const LauncherResult& result, std::string_view actionId) {
+  if (!actionId.starts_with("tone:")) {
+    return LauncherActionOutcome::Ignored;
+  }
+  LauncherResult toned = result;
+  toned.id = "emoji-" + std::string(actionId.substr(5));
+  return activate(toned) ? LauncherActionOutcome::Paste : LauncherActionOutcome::Ignored;
+}

@@ -469,6 +469,9 @@ namespace {
     j["app_name"] = n.appName;
     j["summary"] = n.summary;
     j["body"] = n.body;
+    if (!n.link.empty()) {
+      j["link"] = n.link;
+    }
     j["timeout"] = n.timeout;
     j["urgency"] = std::string(urgencyStr(n.urgency));
     j["actions"] = n.actions;
@@ -510,6 +513,7 @@ namespace {
     n.appName = j.value("app_name", std::string());
     n.summary = j.value("summary", std::string());
     n.body = j.value("body", std::string());
+    n.link = j.value("link", std::string());
     n.timeout = j.value("timeout", 0);
     n.urgency = urgencyFrom(j.value("urgency", std::string(kUrgencyNormal)));
     if (j.contains("actions") && j["actions"].is_array()) {

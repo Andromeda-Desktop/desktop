@@ -8,6 +8,9 @@ class HttpClient;
 
 namespace calendar {
 
+  // Off while sign-in depends on GoogleOAuthBroker, a server Andromeda does not run. Connected accounts keep syncing.
+  inline constexpr bool kGoogleSignInOffered = false;
+
   struct OAuthTokens {
     std::string refreshToken;
     std::string accessToken;

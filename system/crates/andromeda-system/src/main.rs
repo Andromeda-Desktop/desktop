@@ -48,6 +48,8 @@ use std::path::PathBuf;
 use anyhow::Result;
 
 pub const NAME: &str = "org.andromeda.System1";
+/// `StateDirectory=` of the service.
+const STATE: &str = "/var/lib/andromeda-system";
 
 fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("--sleep-hook") {
@@ -59,6 +61,10 @@ fn main() -> Result<()> {
             sleep_cooldown::pre(&action, mode.as_deref().unwrap_or_default());
         }
         return sleep_stats::hook(&phase, &action);
+    }
+    if std::env::args().nth(1).as_deref() == Some("--save-devcoredump") {
+        let name = std::env::args().nth(2).unwrap_or_default();
+        return crashes::save_and_free(&name, &PathBuf::from(STATE).join("crashes"));
     }
     let session = std::env::args().nth(1).as_deref() == Some("--session");
     crash::init(if session { "andromeda-system-session" } else { "andromeda-system" });
@@ -74,7 +80,7 @@ fn main() -> Result<()> {
 
 async fn serve(shutdown: andromeda_rt::Shutdown) -> Result<()> {
     // systemd sets STATE_DIRECTORY from StateDirectory=; tests point it at a temp dir.
-    let state = std::env::var_os("STATE_DIRECTORY").map_or_else(|| "/var/lib/andromeda-system".into(), PathBuf::from);
+    let state = std::env::var_os("STATE_DIRECTORY").map_or_else(|| STATE.into(), PathBuf::from);
     let policy = policy::new(state.join("explain.jsonl"), state.join("knobs.toml"));
     plugs::init(state.join("plugs.jsonl"), policy::now_ms() / 1000);
     sleep_stats::forget(&sleep_stats::phases_path());
@@ -117,7 +123,8 @@ async fn serve(shutdown: andromeda_rt::Shutdown) -> Result<()> {
     tokio::spawn(storage::run(conn.clone()));
     tokio::spawn(thermal::run(conn.clone()));
     tokio::spawn(sensors::run(conn.clone()));
-    crashes::watch_devcoredumps(state.join("crashes"));
+    let store = state.join("crashes");
+    tokio::task::spawn_blocking(move || crashes::save_left_devcoredumps(&store));
     let _ = sd_notify::notify(&[sd_notify::NotifyState::Ready]);
     if let Some(timeout) = sd_notify::watchdog_enabled() {
         // The ping runs on the same single-threaded loop as every backend, so a stuck loop misses it.

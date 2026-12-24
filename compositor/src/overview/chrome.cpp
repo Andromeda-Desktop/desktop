@@ -2,6 +2,7 @@
 
 #include "config/config.h"
 #include "i18n/strings.h"
+#include "output/output.h"
 #include "scene/border_rect.h"
 #include "scene/color.h"
 #include "scene/surface_blur.h"
@@ -63,6 +64,10 @@ namespace andromeda::ov {
 
     const Tokens::Scheme& activeScheme() {
       return config().appearance.scheme == ColorScheme::Light ? Tokens::schemeLight : Tokens::schemeDark;
+    }
+
+    const Tokens::Scheme& menuScheme(const GlassPanel& glass) {
+      return glass.ink() == glass::Ink::Black ? Tokens::schemeLight : Tokens::schemeDark;
     }
 
     // Rulebook P3: a level rises on fade_out (quick) and falls on fade.
@@ -140,7 +145,7 @@ namespace andromeda::ov {
 
   int titleIconSize(double ui) { return static_cast<int>(std::lround(kCapsuleIcon * ui)); }
 
-  Chrome::Chrome(wlr_scene_tree* parent) : m_tree(wlr_scene_tree_create(parent)) {
+  Chrome::Chrome(wlr_scene_tree* parent, Output* output) : m_tree(wlr_scene_tree_create(parent)), m_output(output) {
     if (m_tree != nullptr) {
       m_filterGlass = std::make_unique<GlassPanel>(m_tree, glass::Role::Menu);
       m_filterGlass->setBottomLayerOnly(config().appearance.blur.optimized);
@@ -866,29 +871,20 @@ namespace andromeda::ov {
       return std::nullopt;
     }
     const wlr_box& anchor = chip->second;
-    const Tokens::Scheme& scheme = activeScheme();
     MenuContent menu{
         .id = {.window = false, .x = static_cast<int>(frame.menu->workspace)},
         .hovered = frame.menu->hovered,
         .itemHeight = u(Tokens::componentMenuItemTwoLine),
-        .header = span(
-            tokenColor(scheme.label3), "600",
-            strings::tr("compositor.overview.arrange.title", "name", frame.workspaces[frame.menu->workspace].name)
-        ),
+        .header = strings::tr("compositor.overview.arrange.title", "name", frame.workspaces[frame.menu->workspace].name),
     };
     for (size_t row = 0; row < kMenu.size(); ++row) {
       const std::string_view key = kMenu[row].key;
-      std::string markup = span(
-          tokenColor(scheme.label1), "600", strings::tr(std::format("compositor.overview.arrange.{}.name", key))
-      );
-      if (static_cast<int>(row) == frame.menu->current) {
-        markup += span(tokenColor(scheme.accentText), "bold", "  ✓");
-      }
-      markup += std::format(
-          "\n<span size='small' foreground='{}'>{}</span>", rgbaHex(tokenColor(scheme.label2)),
-          escapeMarkup(strings::tr(std::format("compositor.overview.arrange.{}.description", key)))
-      );
-      menu.items.push_back({.markup = std::move(markup), .art = static_cast<int>(row)});
+      menu.items.push_back({
+          .text = strings::tr(std::format("compositor.overview.arrange.{}.name", key)),
+          .description = strings::tr(std::format("compositor.overview.arrange.{}.description", key)),
+          .art = static_cast<int>(row),
+          .current = static_cast<int>(row) == frame.menu->current,
+      });
     }
     // Under the chip, above it when the output ends first.
     const int width = u(kMenuWidth);
@@ -909,7 +905,6 @@ namespace andromeda::ov {
       return std::nullopt;
     }
     const ChromeWindowMenu& source = *frame.windowMenu;
-    const Tokens::Scheme& scheme = activeScheme();
     MenuContent menu{
         .id = {.window = true, .x = source.x, .y = source.y},
         .anchorX = static_cast<double>(source.x),
@@ -920,7 +915,7 @@ namespace andromeda::ov {
     };
     for (size_t row = 0; row < source.rows.size(); ++row) {
       const bool danger = source.dangerFrom >= 0 && static_cast<int>(row) >= source.dangerFrom;
-      menu.items.push_back({.markup = span(tokenColor(scheme.label1), "normal", source.rows[row]), .danger = danger});
+      menu.items.push_back({.text = std::string(source.rows[row]), .danger = danger});
       menu.symbols = menu.symbols || danger;
     }
     // At the pointer, kept on the output.
@@ -959,8 +954,8 @@ namespace andromeda::ov {
     }
     m_openMenu = open;
     if (open != nullptr) {
-      fillMenu(*open, *content, frame.scale);
-      open->grow.setAnchor(content->anchorX, content->anchorY);
+      fillMenu(*open, std::move(*content), frame.scale);
+      open->grow.setAnchor(open->content.anchorX, open->content.anchorY);
       open->grow.open();
     }
     for (MenuPanel& panel : m_menuPanels) {
@@ -975,12 +970,23 @@ namespace andromeda::ov {
     }
   }
 
-  void Chrome::fillMenu(MenuPanel& panel, const MenuContent& content, double scale) {
+  void Chrome::fillMenu(MenuPanel& panel, MenuContent content, double scale) {
     if (panel.tree == nullptr) {
       panel.tree = wlr_scene_tree_create(m_tree);
       panel.glass = std::make_unique<GlassPanel>(panel.tree, glass::Role::Menu);
       panel.lens = std::make_unique<SelectionLens>(panel.tree);
     }
+    if (!panel.grow.shown()) {
+      panel.glass->open(m_output, content.box, [this, &panel, scale] {
+        if (!panel.grow.shown()) {
+          return;
+        }
+        fillMenu(panel, panel.content, scale);
+        drawMenu(panel);
+        m_output->requestFrame();
+      });
+    }
+    const Tokens::Scheme& scheme = menuScheme(*panel.glass);
     panel.box = content.box;
     panel.rows.clear();
     panel.textCount = 0;
@@ -1033,14 +1039,24 @@ namespace andromeda::ov {
           }
           MenuPanel::Symbol& symbol = panel.symbols[panel.symbolCount++];
           symbol.box = {x, top + (content.itemHeight - size) / 2, size, size};
-          m_dangerIcon.fit(drawCircleX, rasterPixels(size, scale), tokenColor(activeScheme().dangerText));
+          m_dangerIcon.fit(drawCircleX, rasterPixels(size, scale), tokenColor(scheme.dangerText));
           if (symbol.node != nullptr) {
             wlr_scene_buffer_set_buffer(symbol.node, m_dangerIcon.buffer);
           }
         }
         x += size + u(Tokens::spaceP8);
       }
-      addText(item.markup, item.art >= 0 ? Tokens::typeFootnote : Tokens::typeBody, x, top, content.itemHeight, item.art >= 0);
+      std::string markup = span(tokenColor(scheme.label1), item.description.empty() ? "normal" : "600", item.text);
+      if (item.current) {
+        markup += span(tokenColor(scheme.accentText), "bold", "  ✓");
+      }
+      if (!item.description.empty()) {
+        markup += std::format(
+            "\n<span size='small' foreground='{}'>{}</span>", rgbaHex(tokenColor(scheme.label2)),
+            escapeMarkup(item.description)
+        );
+      }
+      addText(markup, item.art >= 0 ? Tokens::typeFootnote : Tokens::typeBody, x, top, content.itemHeight, item.art >= 0);
       top += content.itemHeight;
     }
     const bool lit = content.hovered >= 0 && static_cast<size_t>(content.hovered) < panel.rows.size();
@@ -1052,6 +1068,7 @@ namespace andromeda::ov {
       );
     }
     steerLevel(panel.lensLevel, lit);
+    panel.content = std::move(content);
   }
 
   void Chrome::drawMenu(MenuPanel& panel) {
@@ -1066,7 +1083,8 @@ namespace andromeda::ov {
     };
     panel.glass->place(panel.grow.apply(panel.box), scaledRadius(Tokens::componentMenuRadius, m_ui), opacity);
     panel.lens->draw(
-        placed(panel.lens->box()), scaledRadius(Tokens::componentMenuItemRadius, m_ui), opacity * opacityOf(panel.lensLevel)
+        placed(panel.lens->box()), scaledRadius(Tokens::componentMenuItemRadius, m_ui),
+        opacity * opacityOf(panel.lensLevel), panel.glass->ink() == glass::Ink::Black
     );
     for (size_t index = 0; index < panel.blocks.size(); ++index) {
       const MenuPanel::Block& block = panel.blocks[index];

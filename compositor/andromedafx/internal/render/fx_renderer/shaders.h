@@ -21,6 +21,11 @@ GLuint link_program(const GLchar* frag_src);
 // it first. The other fields of its shader belong to that thread until the state is ready.
 enum program_state { PROGRAM_UNLINKED, PROGRAM_LINKING, PROGRAM_READY, PROGRAM_FAILED };
 
+// True: the caller links the program now and ends with program_settle. False: it is ready or failed; a link that runs on
+// another thread has ended.
+bool program_claim(_Atomic(enum program_state)* state);
+void program_settle(_Atomic(enum program_state)* state, bool linked);
+
 // Needs the renderer's context current.
 void program_cache_init(const char* exts);
 
@@ -361,7 +366,21 @@ struct blur2_composite_shader {
 
 bool ensure_blur2_composite_program(struct blur2_composite_shader* shader);
 
-enum glass_part { GLASS_WHOLE, GLASS_FLARED, GLASS_SHAPED, GLASS_INTERIOR, GLASS_PARTS };
+// Samples a backdrop (backdrop_probe.h): one point per sample pixel of a prepared level, or the mean and spread of a
+// whole cell of a frame.
+struct probe_shader {
+  GLuint program;
+  bool cell;
+  _Atomic(enum program_state) state;
+  GLint pos;
+  GLint src;
+  GLint tex;
+};
+
+bool ensure_probe_program(struct probe_shader* shader);
+
+// GLASS_FRONTED is GLASS_SHAPED with something standing in front of it.
+enum glass_part { GLASS_WHOLE, GLASS_FLARED, GLASS_SHAPED, GLASS_FRONTED, GLASS_INTERIOR, GLASS_PARTS };
 // What glass reads: a finished blur, the half-resolution level, or that level with the glass's own colours in it.
 enum glass_source { GLASS_FINISHED, GLASS_LEVEL, GLASS_TONED };
 
@@ -372,6 +391,7 @@ struct glass_shader {
     enum glass_source source;
     bool flares;
     bool shaped;   // the outline comes from a texture
+    bool fronted;  // shaped, and a second texture hides part of the cover
     bool interior; // the flat face past the bezel and corners (glass_interior)
     _Atomic(enum program_state) state;
   } variant;
@@ -384,6 +404,8 @@ struct glass_shader {
   GLint shape_proj;
   GLint shape_spread;
   GLint shape_turn;
+  GLint front_tex;
+  GLint front_strength;
   GLint alpha;
   GLint radius;
   GLint halfpixel;

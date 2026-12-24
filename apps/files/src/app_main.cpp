@@ -18,8 +18,10 @@ int desk_app_main(int argc, char* argv[]) {
   }
   for (int i = 1; i < argc; ++i) {
     if (std::string_view(argv[i]) == "--") break;
-    if (std::string_view(argv[i]) == "--vault-guard" && i + 1 < argc) { // locks an unlocked vault before sleep
-      return Vaults::guard(argv[i + 1]);
+    // Locks an unlocked vault with the screen and before sleep; a cloud drive only leaves before sleep.
+    const bool vaultGuard = std::string_view(argv[i]) == "--vault-guard";
+    if ((vaultGuard || std::string_view(argv[i]) == "--mount-guard") && i + 1 < argc) {
+      return Vaults::guard(argv[i + 1], vaultGuard);
     }
     if (std::string_view(argv[i]) == "--reconnect") { // login: mount the saved servers marked "connect at login"
       PollLoop loop;

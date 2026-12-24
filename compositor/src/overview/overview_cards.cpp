@@ -616,7 +616,7 @@ namespace andromeda {
       const auto cardsStart = std::chrono::steady_clock::now();
       populateCards(*raw);
       const auto cardsEnd = std::chrono::steady_clock::now();
-      raw->chrome = std::make_unique<ov::Chrome>(raw->tree);
+      raw->chrome = std::make_unique<ov::Chrome>(raw->tree, raw->output);
       const auto ms = [](auto from, auto to) { return std::chrono::duration<double, std::milli>(to - from).count(); };
       if (ms(backgroundsStart, std::chrono::steady_clock::now()) > 2.0) {
         kLog.debug(

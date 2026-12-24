@@ -13,6 +13,7 @@
 #include <optional>
 #include <poll.h>
 #include <print>
+#include <random>
 #include <span>
 #include <string>
 #include <string_view>
@@ -34,7 +35,9 @@ namespace {
   }
 
   std::string keyFor(const security::SecretStoreAttributes& attributes) {
-    return attributes.application
+    return attributes.schema
+        + '\x1f'
+        + attributes.application
         + '\x1f'
         + attributes.scope
         + '\x1f'
@@ -67,6 +70,7 @@ namespace {
         return {
             .status = SecretStoreStatus::NotFound,
             .errorCategory = SecretStoreErrorCategory::None,
+            .defaultCollectionState = security::SecretStoreCollectionState::Unlocked,
         };
       }
       return {
@@ -117,6 +121,22 @@ namespace {
     void clearForced() {
       std::scoped_lock lock(m_mutex);
       m_forced.reset();
+    }
+
+    // Fails the call that comes after this many more; nullopt clears a failure that did not happen yet.
+    void failCall(std::optional<std::size_t> callsBefore) {
+      std::scoped_lock lock(m_mutex);
+      m_failAt = callsBefore.has_value() ? m_calls + *callsBefore + 1 : 0;
+    }
+
+    void put(const security::SecretStoreAttributes& attributes, std::uint8_t value) {
+      std::scoped_lock lock(m_mutex);
+      m_values.insert_or_assign(keyFor(attributes), std::vector<std::uint8_t>{value});
+    }
+
+    bool holds(const security::SecretStoreAttributes& attributes) const {
+      std::scoped_lock lock(m_mutex);
+      return m_values.contains(keyFor(attributes));
     }
 
     void setBlocked(bool blocked) {
@@ -178,6 +198,11 @@ namespace {
             .status = m_forced->status,
             .errorCategory = m_forced->errorCategory,
         };
+      } else if (m_calls == m_failAt) {
+        result = SecretStoreBackendResult{
+            .status = SecretStoreStatus::DeniedOrLocked,
+            .errorCategory = SecretStoreErrorCategory::Locked,
+        };
       }
       lock.unlock();
       cancellation.clearCancelCallback();
@@ -192,6 +217,7 @@ namespace {
     std::string m_lastLabel;
     std::thread::id m_workerThread;
     std::size_t m_calls = 0;
+    std::size_t m_failAt = 0;
     bool m_blocked = false;
   };
 
@@ -215,8 +241,10 @@ namespace {
     const security::SecretId id{.scope = "calendar", .owner = "personal", .name = "refresh-token"};
     const auto attributes = security::secretStoreAttributes(id);
     bool ok = true;
-    ok = expect(security::SecretStoreSchemaName == "dev.noctalia.Secret", "schema name changed") && ok;
-    ok = expect(attributes.application == "noctalia", "application attribute changed") && ok;
+    ok = expect(attributes.schema == "dev.andromeda.Secret", "schema name changed") && ok;
+    ok = expect(attributes.application == "andromeda", "application attribute changed") && ok;
+    const auto old = security::oldSecretStoreAttributes(id);
+    ok = expect(old.schema == "dev.noctalia.Secret" && old.application == "noctalia", "old secrets no longer match") && ok;
     ok = expect(attributes.scope == "calendar", "scope attribute changed") && ok;
     ok = expect(attributes.owner == "personal", "owner attribute changed") && ok;
     ok = expect(attributes.name == "refresh-token", "name attribute changed") && ok;
@@ -305,6 +333,74 @@ namespace {
     const auto recorded = fake->lastAttributes();
     ok = expect(recorded.has_value(), "backend did not receive attributes") && ok;
     ok = expect(recorded == security::secretStoreAttributes(id), "backend attributes were not exact") && ok;
+    return ok;
+  }
+
+  // Random saves, lookups and deletes over a secret an older version saved, with one backend call failing now and then.
+  bool oldNameNeverLosesOrRevivesASecret() {
+    const security::SecretId id{.scope = "storage", .owner = "encrypted-state", .name = "master-key"};
+    std::mt19937 random(20261223);
+    const auto pick = [&random](unsigned count) { return static_cast<unsigned>(random() % count); };
+
+    for (int run = 0; run < 400; ++run) {
+      auto backend = std::make_unique<FakeSecretStoreBackend>();
+      auto* fake = backend.get();
+      security::SecretStore store(std::move(backend));
+      std::optional<std::uint8_t> saved;
+      if (pick(4) != 0) {
+        saved = 200;
+        fake->put(security::oldSecretStoreAttributes(id), *saved);
+      }
+
+      for (int step = 0; step < 12; ++step) {
+        const bool failing = pick(3) == 0;
+        fake->failCall(failing ? std::optional<std::size_t>(pick(3)) : std::nullopt);
+        SecretStoreStatus status = SecretStoreStatus::BackendError;
+        std::optional<std::uint8_t> found;
+        const unsigned action = pick(4);
+        const auto value = static_cast<std::uint8_t>(step + 1);
+        if (action == 0) {
+          store.store(id, security::SecureBuffer(std::array{value}), "label", [&](SecretStoreStatus s) { status = s; });
+        } else if (action == 1) {
+          store.erase(id, [&](SecretStoreStatus s) { status = s; });
+        } else {
+          store.lookup(id, [&](SecretStoreStatus s, security::SecureBuffer secret) {
+            status = s;
+            if (!secret.bytes().empty()) {
+              found = secret.bytes().front();
+            }
+          });
+        }
+        if (!dispatchCompletion(store)) {
+          return false;
+        }
+
+        const bool done = status == SecretStoreStatus::Success || status == SecretStoreStatus::NotFound;
+        if (action == 0 && done) {
+          saved = value;
+        } else if (action == 1 && done) {
+          saved.reset();
+        } else if (action == 1 && !fake->holds(security::secretStoreAttributes(id))
+                   && !fake->holds(security::oldSecretStoreAttributes(id))) {
+          saved.reset(); // the delete reported a failure after the last copy was gone
+        } else if (action >= 2 && !expect(done ? found == saved : failing, "a lookup lost, revived or aged a secret")) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  bool lookupCopiesAnOldSecretToItsNewName() {
+    const security::SecretId id{.scope = "calendar", .owner = "work", .name = "password"};
+    auto backend = std::make_unique<FakeSecretStoreBackend>();
+    auto* fake = backend.get();
+    security::SecretStore store(std::move(backend));
+    fake->put(security::oldSecretStoreAttributes(id), 7);
+    store.lookup(id, [](SecretStoreStatus, security::SecureBuffer) {});
+    bool ok = dispatchCompletion(store);
+    ok = expect(fake->holds(security::secretStoreAttributes(id)), "the secret kept only its old name") && ok;
+    ok = expect(fake->holds(security::oldSecretStoreAttributes(id)), "a downgrade no longer finds the secret") && ok;
     return ok;
   }
 
@@ -440,6 +536,8 @@ int main() {
   bool ok = true;
   ok = exactIdentityAndValidation() && ok;
   ok = binaryReplacementAndDeletion() && ok;
+  ok = lookupCopiesAnOldSecretToItsNewName() && ok;
+  ok = oldNameNeverLosesOrRevivesASecret() && ok;
   ok = statusAndThreadDispatch() && ok;
   ok = cancellationAndDestruction() && ok;
   ok = failureLogsExcludeSecretMaterial() && ok;

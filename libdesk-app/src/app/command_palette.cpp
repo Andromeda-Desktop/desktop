@@ -430,13 +430,47 @@ void CommandPalette::placeShadows() {
     shadow->setVisible(card->visible());
     shadow->setRadius(card->radius());
     shadow->setFrameSize(card->width(), card->height());
-    shadow->setPosition(card->x(), card->y() + Tokens::elevationE3.keyY * m_scale);
+    shadow->setPosition(card->x(), card->y() + card->translationY() + Tokens::elevationE3.keyY * m_scale);
   };
   place(m_resultsShadow, m_results);
   place(m_lineShadow, m_line);
 }
 
+void CommandPalette::settleHeight(bool animate) {
+  const float height = m_results->visible() ? m_rows->height() + 2.0F * Tokens::spaceP4 * m_scale : 0.0F;
+  const float before = std::exchange(m_height, height);
+  if (height == before) {
+    showHeight(m_rise);
+    return;
+  }
+  if (animate && before > 0.0F && height > 0.0F) {
+    const float shown = before + m_rise;
+    showHeight(shown - height);
+    m_riseAnim = m_animations.drive(
+        m_riseAnim, shown, height, Style::spring(Tokens::springMove),
+        [this](float now) {
+          showHeight(now - m_height);
+          placeShadows();
+        },
+        [this] { m_riseAnim = 0; }, m_results, 0.0F, Unit::Px, true);
+    return;
+  }
+  m_animations.cancel(std::exchange(m_riseAnim, 0));
+  showHeight(0.0F);
+}
+
+void CommandPalette::showHeight(float rise) {
+  m_rise = rise;
+  m_results->setClipChildren(rise < 0.0F);
+  m_results->showFrameSize(m_results->width(), m_height + rise);
+  m_results->setTranslation(0.0F, -rise);
+  for (Node* part : {static_cast<Node*>(m_rows), static_cast<Node*>(m_lens), static_cast<Node*>(m_lensEdge)}) {
+    part->setTranslation(0.0F, rise);
+  }
+}
+
 void CommandPalette::afterLayout(bool animate) {
+  settleHeight(animate);
   if (m_shift != 0.0F || m_stretch != 0.0F) {
     showSlide();
   }

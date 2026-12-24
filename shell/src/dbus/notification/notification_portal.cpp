@@ -4,6 +4,7 @@
 #include "protocols/async_file_writer.h"
 #include "dbus/caller.h"
 #include "dbus/session_bus.h"
+#include "notification/notification_link.h"
 #include "notification/notification_manager.h"
 #include "protocols/bus_names.h"
 #include "protocols/xdg_dirs.h"
@@ -213,8 +214,10 @@ void NotificationPortal::add(const std::string& appId, const std::string& id, co
   const auto hints = option<std::vector<std::string>>(n, "display-hint").value_or({});
   const auto hinted = [&hints](std::string_view h) { return std::ranges::contains(hints, h); };
   std::string body = option<std::string>(n, "body").value_or("");
+  std::string link;
   if (const auto markup = option<std::string>(n, "markup-body"); markup.has_value()) {
     body = plainFromMarkup(*markup);
+    link = linkInMarkup(*markup);
   }
   std::string icon = appId;
   if (const auto value = variantOption(n, "icon"); value.has_value()) {
@@ -231,6 +234,7 @@ void NotificationPortal::add(const std::string& appId, const std::string& id, co
       .appName = appId,
       .summary = option<std::string>(n, "title").value_or(""),
       .body = std::move(body),
+      .link = std::move(link),
       .sender = busname::kPortalFrontend,
       .urgency = urgency,
       .timeout = hinted("persistent") ? 0 : defaultNotifyTimeout(urgency),

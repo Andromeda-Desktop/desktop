@@ -944,6 +944,19 @@ namespace andromeda::index {
     return rows;
   }
 
+  bool IndexDb::hasContent(std::string_view path) const {
+    const auto id = idOf(path);
+    if (!id) {
+      return false;
+    }
+    sqlite3_stmt* stmt = nullptr;
+    sqlite3_prepare_v2(m_db, "SELECT 1 FROM extracted WHERE id = ?1 AND state = 1", -1, &stmt, nullptr);
+    sqlite3_bind_int64(stmt, 1, *id);
+    const bool has = sqlite3_step(stmt) == SQLITE_ROW;
+    sqlite3_finalize(stmt);
+    return has;
+  }
+
   std::int64_t IndexDb::count() const {
     sqlite3_stmt* stmt = nullptr;
     sqlite3_prepare_v2(m_db, "SELECT count(*) FROM files", -1, &stmt, nullptr);

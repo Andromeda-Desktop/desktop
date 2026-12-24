@@ -16,8 +16,11 @@ export PATH="$RUNTIME/stub:$PATH"
 
 with_noctalia '
   rss() { awk "/VmRSS/ {print \$2}" /proc/$(pgrep -f "^$NOCTALIA\$" | head -1)/status; }
+  # Building the page takes and frees tens of MB after the catalog loads.
+  page_built() { local before after; before=$(rss); sleep 1; after=$(rss); (( after - before < 1000 && before - after < 1000 )); }
   "$NOCTALIA" msg settings-open appearance > /dev/null
   poll_for 10 grep -q "font catalog:" "$OUT/noctalia.log" || true
+  poll_for 20 page_built || { echo "FAIL: shell memory never settled: $(rss)"; exit 1; }
   first=$(rss); sleep 3; second=$(rss) # real time: memory must not grow once the page is built
   echo "rss_kb first=$first second=$second" > "$OUT/result.txt"
   (( second - first < 20000 && second < 400000 )) || { echo "FAIL: shell memory grew: $first -> $second"; exit 1; }

@@ -76,6 +76,19 @@ void Starred::moveNear(const fs::path& path, const fs::path& target, bool after)
   save();
 }
 
+void Starred::put(const std::vector<fs::path>& paths, const fs::path& target, bool after) {
+  if (std::ranges::contains(paths, target)) {
+    return;
+  }
+  std::erase_if(m_paths, [&](const fs::path& p) { return std::ranges::contains(paths, p); });
+  auto at = std::ranges::find(m_paths, target);
+  if (at != m_paths.end() && after) {
+    ++at;
+  }
+  m_paths.insert(at, paths.begin(), paths.end());
+  save();
+}
+
 void Starred::save() const {
   nlohmann::json list = nlohmann::json::array();
   for (const fs::path& p : m_paths) {

@@ -75,7 +75,11 @@ private:
     return asked.search != 0 && asked.search != m_typed.at(asked.owner).newest;
   }
   // Answers are statted on a thread (a cold answer took 15-84 ms) and reach their callbacks in request order.
-  void answered(Asked asked, std::vector<std::string> paths, Status status = Status::Answered);
+  struct Hit {
+    std::string path;
+    bool text = false; // the words are in the file, not in its name
+  };
+  void answered(Asked asked, std::vector<Hit> hits, Status status = Status::Answered);
   void deliver(std::uint64_t answer, Rows rows);
 
   IndexClient m_client;

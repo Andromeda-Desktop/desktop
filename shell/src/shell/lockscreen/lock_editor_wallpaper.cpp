@@ -374,7 +374,10 @@ void LockEditorWallpaper::layout(
                std::format("{} %", static_cast<int>(std::lround(state.dim * 100.0F))), x + pad + sliderW + 24.0F * s,
                sliderY, sliderW, s, state.focus.target == Target::Dim);
 
-  m_foot->setText(i18n::tr("lockscreen.editor.wallpaper-foot"));
+  m_foot->setText(
+      state.softwareVideo ? i18n::tr("lockscreen.editor.wallpaper-foot-software")
+                          : i18n::tr("lockscreen.editor.wallpaper-foot")
+  );
   m_foot->setFontSize(Tokens::typeFootnote.size * s);
   m_foot->setColor(lock_ink::ink2());
   m_foot->setMaxWidth(width - 2.0F * pad);

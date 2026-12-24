@@ -541,6 +541,7 @@ private:
   bool m_outsideConfigChange = false;
   bool m_deferredRebuildQueued = false;
   bool m_deferredSceneRebuild = false;
+  std::string m_sceneLanguage; // the sidebar and the search field stay until a new scene, so a new language needs one
   bool m_deferredRefreshRegistry = false;
   bool m_deferredRefreshFilterRow = false;
   bool m_deferredRebuildEditorSheet = false;

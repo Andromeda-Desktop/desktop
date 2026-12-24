@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Files v2 FB3 search (FILES-UI-SPEC §15): Ctrl+F and typing search the folder and those inside it; the This PC chip
-# asks andromeda-index for the whole home; both list hits with a Where column; kind chips narrow both scopes.
+# Files v2 FB3 search (FILES-UI-SPEC §15): Ctrl+F and typing search the folder and those inside it; the Home
+# segment asks andromeda-index for the whole home; both list hits with a Where column; kind chips narrow both scopes. This
+# Level only filters the rows shown, in the view they have.
 # Fails when:
 #   - typing in the search field does not find the match in the folder and the one in a folder inside it,
 #   - This Folder lists a hit from outside the folder, or a file removed from it stays in the results,
 #   - a search in a hidden folder, which the index does not hold, finds nothing,
-#   - the chips row does not show while searching, or This PC is missing with the index running,
-#   - This PC does not list the hits outside the folder, or the PDFs chip keeps non-PDF hits,
+#   - the chips row does not show while searching, or Home is missing with the index running,
+#   - a word in the text of a file does not find it, or the row does not say that the text matched,
+#   - This Level asks the index, or leaves the icons view,
+#   - Home does not list the hits outside the folder, or the PDFs chip keeps non-PDF hits,
 #   - results do not show as a list, or leaving the search does not bring the icons view back,
 #   - a query with no hits does not show the no-results state,
 #   - Recents does not add the files the index saw change in the last 30 days,
@@ -38,6 +41,8 @@ bus_info=$(dbus-daemon --config-file="$ROOT/tests/e2e/private-bus.conf" --fork -
 BUS=$(sed -n 1p <<< "$bus_info")
 BUS_PID=$(sed -n 2p <<< "$bus_info")
 trap 'kill "$BUS_PID" 2> /dev/null || true; kill $(jobs -p) 2> /dev/null || true; wait 2> /dev/null; rm_runtime' EXIT
+# The newest file: the index reads texts from the newest on, and stops at a PDF where its PDF helper is not built.
+echo "quarterly numbers" > "$SRC/clients/agenda.txt"
 env XDG_RUNTIME_DIR="$RUNTIME" HOME="$HOME_DIR" XDG_STATE_HOME="$HOME_DIR/.local/state" "$INDEX" serve "$HOME_DIR" \
   > "$OUT/index.log" 2>&1 &
 wait_for "the index daemon did not start" grep -q watching "$OUT/index.log"
@@ -70,7 +75,7 @@ INVOICE=(tap 23 tap 49 tap 47 tap 24 tap 23 tap 46 tap 18)
 wait_log 0 "location $SRC" || fail "the window did not list $SRC"
 m=$(mark); keys mod control tap 33 mod none "${INVOICE[@]}"     # Ctrl+F, "invoice"
 wait_log "$m" 'filter "invoice" shows 2' || fail "the folder's own matches did not show at once"
-wait_log "$m" "geometry chip This PC" || fail "the chips row or its This PC chip did not show"
+wait_log "$m" "geometry chip Home" || fail "the chips row or its Home segment did not show"
 wait_log "$m" 'filter "invoice" shows 3$' || fail "This Folder did not add the hit from the folder inside it, or added others"
 wait_log "$m" "view list" || fail "the results did not switch to the list with the Where column"
 wait_log "$m" "geometry item invoice-acme.txt" || fail "This Folder did not list clients/acme/invoice-acme.txt"
@@ -78,12 +83,12 @@ m=$(mark); rm "$SRC/invoice-gone.txt"
 wait_log "$m" 'filter "invoice" shows 2$' || fail "a file that was removed stayed in the results"
 shot 1-folder
 
-m=$(mark); ptr move $(at "chip This PC") click 272
-wait_log "$m" "search scope pc" || fail "the This PC chip did not switch the scope"
+m=$(mark); ptr move $(at "chip Home") click 272
+wait_log "$m" "search scope pc" || fail "the Home segment did not switch the scope"
 wait_log "$m" "search results [4-9]" || fail "the index did not answer with the home hits"
 run "$ANDROMEDA" settle > /dev/null # the view switch is instant (no files.view spring)
-wait_log "$m" "geometry item invoice-march.pdf" || fail "This PC did not list invoice-march.pdf"
-shot 2-this-pc
+wait_log "$m" "geometry item invoice-march.pdf" || fail "Home did not list invoice-march.pdf"
+shot 2-home
 
 m=$(mark); ptr move $(at "chip PDFs") click 272
 wait_log "$m" "search kind pdf" || fail "the PDFs chip did not set the kind"
@@ -96,13 +101,28 @@ wait_log "$m" 'search results 0$' || fail "a query with no hits did not answer e
 shot 4-no-results
 m=$(mark); ptr move $(at "chip This Folder") click 272
 wait_log "$m" "search scope folder" || fail "the This Folder chip did not switch the scope back"
+# Words in a file's text: the row says so, as its name does not. The index reads texts after its first pass.
+QUARTERLY=(tap 16 tap 22 tap 30 tap 19 tap 20 tap 18 tap 19 tap 38 tap 21)
+found_text() { m=$(mark); keys mod control tap 33 mod none tap 14 "${QUARTERLY[@]}"; wait_log "$m" "search text matches 1$" 2; }
+WAIT_S=8 wait_for "This Folder did not find the word inside agenda.txt" found_text
+shot 5-text-match
+
+m=$(mark); ptr move $(at "chip This Level") click 272
+wait_log "$m" "search scope level" || fail "the This Level segment did not switch the scope"
+m=$(mark); keys mod control tap 33 mod none "${INVOICE[@]}"
+wait_log "$m" 'filter "invoice" shows 1$' || fail "This Level did not show the folder's one match"
+wait_log "$m" "view icons|geometry item invoice-draft.txt" || fail "This Level lists no match"
+shot 6-this-level
+if tail -n +"$((m + 1))" "$LOG" | grep -q 'search results'; then fail "This Level asked the index"; fi
+m=$(mark); ptr move $(at "chip This Folder") click 272
+wait_log "$m" "search scope folder" || fail "This Folder did not come back after This Level"
 m=$(mark); keys tap 1 tap 1                                        # Escape clears the text, then leaves the search
 wait_log "$m" "view icons" || fail "leaving the search did not bring the folder's icons view back"
 # Recents: no app reported these files (no recently-used.xbel); the index adds the ones changed in the last 30 days.
 m=$(mark); ptr move $(at "place Recents") click 272
 wait_log "$m" "recents [3-9] rows" || fail "Recents did not add the index's recent files"
 wait_log "$m" "geometry item invoice-march.pdf" || fail "Recents did not list invoice-march.pdf"
-shot 5-recents
+shot 7-recents
 
 # This PC is a page, not a folder: a query shows its hits in place of the page.
 m=$(mark); ptr move $(at "place This PC") click 272
@@ -110,12 +130,12 @@ wait_log "$m" "page this-pc shown" || fail "This PC did not show its page"
 m=$(mark); keys mod control tap 33 mod none "${INVOICE[@]}"       # Ctrl+F, "invoice"
 wait_log "$m" "page this-pc hidden" || fail "a search on the This PC page kept the page over its hits"
 wait_log "$m" "geometry item invoice-march.pdf" || fail "a search on the This PC page did not list its hits"
-shot 6-this-pc-page-search
+shot 8-this-pc-page-search
 
 # A path typed into the search field opens Go to Folder with it; Enter goes there.
 m=$(mark); keys mod control tap 33 mod none tap 14 tap 53 pause 300 tap 28  # Ctrl+F, Backspace, "/", Enter
 wait_log "$m" "location /$" || fail "a path typed into search did not go to that folder"
-shot 7-path-from-search
+shot 9-path-from-search
 
 # A hidden folder is not in the index: the app walks it.
 env XDG_RUNTIME_DIR="$RUNTIME" DBUS_SESSION_BUS_ADDRESS="$BUS" gdbus call --session --dest "$APP" \
@@ -127,5 +147,5 @@ run "$ANDROMEDA" settle > /dev/null
 m=$(mark); keys mod control tap 33 mod none "${INVOICE[@]}"
 wait_log "$m" "search walks $HOME_DIR/.drafts" || fail "the search did not walk the hidden folder"
 wait_log "$m" "search results 1$" || fail "the walk did not find old/invoice-hidden.txt"
-shot 8-hidden-folder
+shot 10-hidden-folder
 echo "pass files_search"

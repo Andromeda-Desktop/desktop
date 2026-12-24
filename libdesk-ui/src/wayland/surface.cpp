@@ -29,6 +29,7 @@ struct WaylandSurface::CardShape {
   Node* inkRoot = nullptr;
 
   void set(DskSurfaceClient::Property property, const DskSurfaceClient::Value& value);
+  void hide();
 };
 
 namespace {
@@ -432,6 +433,26 @@ DskSurfaceClient* WaylandSurface::dsk() {
   return m_dsk.get();
 }
 
+void WaylandSurface::announceGlass(const std::optional<OpeningGlass>& glass) {
+  DskSurfaceClient* client = glass ? dsk() : nullptr;
+  if (client == nullptr) {
+    return;
+  }
+  const auto* from = dynamic_cast<const WaylandSurface*>(glass->goesOnFrom);
+  client->announceGlass(glass->role, glass->rect, from != nullptr ? from->m_dsk.get() : nullptr);
+  readEventsBeforeFirstRender();
+  client->setOnInk([this](glass::Ink ink, bool animate) {
+    m_openInk = ink;
+    for (CardShape& shape : m_cardShapes) {
+      if (shape.inkRoot != nullptr && glass::choosesAtOpen(shape.role)) {
+        shape.ink.take(ink);
+        shape.ink.show(*shape.inkRoot, shape.role, animate);
+        requestRedraw();
+      }
+    }
+  });
+}
+
 void WaylandSurface::CardShape::set(DskSurfaceClient::Property property, const DskSurfaceClient::Value& value) {
   std::optional<DskSurfaceClient::Value>& last = sent[static_cast<std::size_t>(property)];
   if (last == value) {
@@ -439,6 +460,13 @@ void WaylandSurface::CardShape::set(DskSurfaceClient::Property property, const D
   }
   client->set(property, value);
   last = value;
+}
+
+void WaylandSurface::CardShape::hide() {
+  inkRoot = nullptr;
+  // The compositor chooses again when the glass comes back.
+  ink = {};
+  set(DskSurfaceClient::Property::Clip, {});
 }
 
 bool WaylandSurface::supportsPopupGlassMotion() {
@@ -493,6 +521,9 @@ bool WaylandSurface::setGlassCards(std::span<const GlassCard> cards) {
       CardShape& current = m_cardShapes[i];
       current.ink.take(ink);
       if (current.inkRoot != nullptr) {
+        if (glass::choosesAtOpen(current.role)) {
+          m_openInk = ink;
+        }
         current.ink.show(*current.inkRoot, current.role, animate);
         requestRedraw();
       }
@@ -502,18 +533,17 @@ bool WaylandSurface::setGlassCards(std::span<const GlassCard> cards) {
   const bool roles = m_dsk->hasGlassRoles();
   const auto isRole = [roles](const GlassCard& card) { return roles && card.role.has_value(); };
   const bool compositorTint = m_dsk->hasTintProperty() && Style::compositorDrawsTint();
-  for (std::size_t i = 0; i < m_cardShapes.size(); ++i) {
+  hideCardShapes(cards.size());
+  for (std::size_t i = 0; i < cards.size(); ++i) {
     CardShape& shape = m_cardShapes[i];
-    if (i >= cards.size()) {
-      shape.inkRoot = nullptr;
-      shape.set(DskSurfaceClient::Property::Clip, {});
-      continue;
-    }
     const GlassCard& card = cards[i];
     const bool role = isRole(card);
     shape.inkRoot = role ? card.inkRoot : nullptr;
     if (shape.inkRoot != nullptr) {
       shape.role = *card.role;
+      if (!shape.ink.told() && glass::choosesAtOpen(shape.role) && m_openInk) {
+        shape.ink.take(*m_openInk);
+      }
       shape.ink.show(*shape.inkRoot, shape.role);
     } else if (card.inkRoot != nullptr) {
       applyIslandTone(*card.inkRoot);
@@ -574,10 +604,16 @@ void WaylandSurface::clearGlassCard() {
   m_cardMode = CardMode::None;
 }
 
-void WaylandSurface::hideCardShapes() {
-  for (CardShape& shape : m_cardShapes) {
-    shape.inkRoot = nullptr;
-    shape.set(DskSurfaceClient::Property::Clip, {});
+void WaylandSurface::hideCardShapes(std::size_t from) {
+  const auto opens = [](const CardShape& shape) {
+    return shape.inkRoot != nullptr && glass::choosesAtOpen(shape.role);
+  };
+  const bool showed = std::ranges::any_of(m_cardShapes, opens);
+  for (std::size_t i = from; i < m_cardShapes.size(); ++i) {
+    m_cardShapes[i].hide();
+  }
+  if (showed && std::ranges::none_of(m_cardShapes, opens)) {
+    m_openInk.reset();
   }
 }
 

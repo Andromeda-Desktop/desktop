@@ -57,7 +57,11 @@ public:
   compositors::WindowActionResult requestExactFocus(const std::string& id) override;
   bool closeWindowById(const std::string& windowId) override;
   [[nodiscard]] std::optional<WindowMinimizeState> windowMinimizeState(std::string_view windowId) const override;
+  [[nodiscard]] std::vector<WindowWorkspace> workspacesForWindow(std::string_view windowId) const override;
+  bool moveWindowToWorkspace(const std::string& windowId, const WindowWorkspace& target) override;
   bool minimizeWindowById(const std::string& windowId) override;
+  bool toggleFloatingById(const std::string& windowId) override;
+  bool killWindowById(const std::string& windowId) override;
   void cleanup() override;
 
 private:
@@ -88,6 +92,8 @@ private:
   using WorkspaceList = std::vector<std::pair<std::string, std::string>>;
   mutable std::vector<std::pair<std::string, WorkspaceList>> m_workspacesByOutput;
   std::unordered_set<std::string> m_occupiedWorkspaceIds;
+  // IPC workspace snapshot in wire order: (workspace id, where a window can go).
+  std::vector<std::pair<std::string, WindowWorkspace>> m_workspacePlaces;
   // IPC window snapshot in wire order: (window id, window).
   std::vector<std::pair<std::string, Window>> m_windows;
   std::optional<std::string> m_focusedWindowId;

@@ -742,7 +742,7 @@ display optical size carries its own tight spacing, so tracking is 0 (adding bot
 </table>
 <ul>
 <li>Three weights only: 400, 500, 600. 300 only at 48 px and up (hero): Apple HIG avoids Light weights at small sizes.
-  No 700.</li>
+  700 only for the names on control center tiles, with 600 for their status text: the clearest glass (user, 2026-12-23).</li>
 <li><strong>No text below 11 px</strong> at text size M (HIG minimums: macOS 10 pt, iOS 11 pt). Size S may reach 10 px.</li>
 <li><strong>On glass, +100 weight</strong> for body and footnote (400 -&gt; 500): text over blur needs the extra stem. The solid
   fallback keeps the same weight, so text never reflows when glass turns solid.</li>
@@ -995,24 +995,24 @@ readable on its first frame and on both halves of a split backdrop. The values l
 <tr>
 <td>menu</td>
 <td>menus, popovers, tray</td>
-<td>the scheme</td>
-<td>.07 to .50</td>
+<td>chosen as it opens</td>
+<td>.07 to .50; .37 on white</td>
 <td>.50 to .98</td>
 <td>3.6</td>
 </tr>
 <tr>
 <td>panel</td>
-<td>launcher, clipboard, switcher, sheets, plugin panels</td>
-<td>the scheme</td>
-<td>.07 to .49</td>
+<td>launcher, clipboard, Shelf, switcher, sheets, plugin panels</td>
+<td>chosen as it opens</td>
+<td>.07 to .49; .36 on white</td>
 <td>.52 to .98</td>
 <td>4.4</td>
 </tr>
 <tr>
 <td>notice</td>
 <td>notifications, banners, toasts</td>
-<td>the scheme</td>
-<td>.09 to .42</td>
+<td>chosen as it opens</td>
+<td>.09 to .42; .34 on white</td>
 <td>.60 to .98</td>
 <td>5.7</td>
 </tr>
@@ -1038,12 +1038,18 @@ readable on its first frame and on both halves of a split backdrop. The values l
 edge and edge light, and keep the hue behind them. No ink, shadow or tint of their own lies under them. The glass is light over a
 backdrop darker than .45 and dark over one brighter than .51, so it stands out by at least 2.8:1 from any even backdrop.
 The date beside it takes the glass's tone: white by light glass, the light scheme's label_1 without a shadow by dark glass.</p>
-<p>The ink of bar and dock turns black when four fifths of the surface is over something brighter than .74, and white again below .62.
-Edge light sits on the top and bottom edge (user, 2026-12-22). The compositor draws glass, edge light, blur and shadow; the client
-draws content only. Cards inside a panel are <code>fill_1</code>, never glass on glass.</p>
+<p>The ink of bar and dock turns black when four fifths of the surface is over something brighter than .74, and white again below .62.</p>
+<p>Menus, panels and notices choose once, as they open, and keep it until they close (user, 2026-12-23). They are dark glass with
+white ink. In the light scheme they are light glass with dark ink only when four fifths of what lies behind is brighter than .74.
+A submenu follows its menu. Frosted glass and Reduce transparency follow the scheme. Where nearly everything behind is bright,
+their dark glass ends at the lower "on white" value of the table. A module keeps its one range.</p>
+<p>Edge light sits on the top and bottom edge (user, 2026-12-22). On dark glass it shines nearly white over any backdrop, and the
+glass gets clearer toward its edge. Nothing blurs or dims the desktop behind the control center (user, 2026-12-23).
+The compositor draws glass, edge light, blur and shadow; the client draws content only. Cards inside a panel are <code>fill_1</code>, never glass on glass.</p>
 <p>Windows, Settings and glass inside app windows keep the window recipe (solid, or thick glass for a sidebar).</p>
 <h3 id="ch-5-5-3-readable-glass">5.3 Readable glass</h3>
-<p>The range of a role is its legibility: no probe, no density step and no delay. Secondary text on glass is white at 88 % or ink at
+<p>The range of a role is its legibility, whatever moves behind it. The look at opening never delays a surface: an answer later
+than 50 ms is dropped. Secondary text on glass is white at 88 % or ink at
 84 %. Measured worst case for label_1 over nine backdrops in both schemes: tip 12.8:1, notice 5.3:1, panel 4.1:1, menu 4.0:1,
 bar 3.6:1, module 3.2:1, dock 2.9:1 (dots and badges only).</p>
 <p>Settings: Tint moves every range toward a frosted end, so it never makes text harder to read; Blur, Lens and Edge light follow
@@ -1845,14 +1851,18 @@ row says so.</p>
 <li><strong>App windows</strong> follow §9.17: flush columns for places, items and page.</li>
 <li><strong>Document apps</strong> (Viewer, Terminal, Files), until their redesign to §9.17, share one chrome: glass window, sidebar (w 240) on the glass, content
   in a card r 16 inset 8 under one 40 caption. The chrome above the content is one band; no title bar repeats the
-  document name (user, 2026-11-16).</li>
+  document name (user, 2026-11-16). Files keeps a second fixed band below it: the tab strip,
+  which shows with one tab too, so opening a second never moves the files.</li>
 <li><strong>Sidebars never collapse for good:</strong> each has a toggle in the caption (F9) and a key that reopens it into its main
   task (Ctrl+F opens the Viewer sidebar with focus in search).</li>
 <li><strong>Content that appears on input</strong> (search results, filters) takes an existing slot and never pushes siblings: in a
   sidebar it becomes one more choice of the list switch; everything above the switch keeps its position.</li>
 <li><strong>Pane commands:</strong> a command surface that acts on one pane (Terminal palette, Ctrl+Shift+P) docks to the bottom of
   that pane: a 40 line (r 8, inset 8), results card above it (r 12, p 4, rows 32 r 8, lens on the current row), list
-  read upward; only that pane dims. A pane narrower than 400 docks the line to the window bottom at full width.</li>
+  read upward; only that pane dims. A pane narrower than 400 docks the line to the window bottom at full width. Where one table holds
+  a window's commands (Files), the palette covers the content and lists all of them; one that cannot run now is dimmed and says so.</li>
+<li><strong>The More menu ("…") is short:</strong> up to six commands people open it for, then one submenu per group with something
+  to run now. A menu past ten rows is a list to search: the palette, and the shortcut sheet on F1, hold the rest.</li>
 <li><strong>Settings More options:</strong> rare rows sit in named clusters with an in-page index (Changed filter, changed dot,
   scroll tracking). Opening More shows only that view. At window width &gt;= 1400: main sidebar + More; below it the
   main sidebar hides and the More index takes its place, with a back link on top.</li>
@@ -1965,7 +1975,7 @@ row says so.</p>
 </tr>
 <tr>
 <td>page dots</td>
-<td>a 16 high row, g 8 after the last card; dot 6 circle label_3, current 16 x 6 capsule label_1, g 6</td>
+<td>a 16 high row, g 8 after the last card; dot 6 circle label_3, current 16 x 6 capsule label_1, g 6; dots on the bare desktop have a 1 px dark ring (shadow 50 %)</td>
 </tr>
 <tr>
 <td>layout</td>
@@ -2348,11 +2358,31 @@ matches the primary action. Values (fields, pop-ups) are rounded rectangles r 8.
 <tbody>
 <tr>
 <td>banner</td>
-<td>§9.2; timeout 5 s, hover pauses, calls stay until answered; a reply draft with text holds the banner (no timeout, newer banners wait behind it); Enter sends, Esc returns to the actions; after "Sent" the banner Returns into the island and the notification closes</td>
+<td>§9.2; timeout 5 s, hover pauses, calls stay until answered; a newer banner covers the shown one, which comes back with its own 5 s after it; up to 2 wait, their edges 8 lower each as the back cards of a stack (0.96 per step), and a further one leaves the oldest to the notification center; a reply draft with text holds the banner (no timeout, newer banners wait behind it); Enter sends, Esc returns to the actions; after "Sent" the banner Returns into the island and the notification closes</td>
 </tr>
 <tr>
 <td>notification center</td>
 <td>sheet from the center island: w 360, r 28, p 12; cards r 16 (R7), p 12, fill_1; same anatomy as a banner; app groups collapse to 2 peeking cards 8 lower each; "Clear" plain button small per group</td>
+</tr>
+<tr>
+<td>notification center: days, Focus and keys</td>
+<td>groups last heard from before today stand under "Yesterday" and "Earlier" (footnote, label_2), today's under none; while a Focus holds notifications a card on top names it, how many and from which apps, with "Turn Off"; a clear goes at once and "Undo" stays 8 s in the head (Ctrl+Z too), the next clear or closing makes it final; Up and Down choose a card (accent ring 2), Enter opens, Delete clears, Right and Left open and close its stack or text</td>
+</tr>
+<tr>
+<td>pictures and running tasks</td>
+<td>a picture (240 or more on its long side, not near square) shows across the card's text column, r 8, 72 to 160 high; a smaller or square image stays the 32 tile; the "value" hint (0 to 100) draws a bar 4 under the text with its percent on a card, and the bar alone on a banner; each step moves the bar in place, and a task cleared while it runs stays cleared</td>
+</tr>
+<tr>
+<td>set a Focus</td>
+<td>Settings, Notifications: per Focus the apps that break through, whose phone calls show here (everyone, contacts, nobody), repeated calls, alarms and critical alerts, and a schedule (on at, off at, days); a held call stays off the island while the phone itself rings</td>
+</tr>
+<tr>
+<td>a click opens the app</td>
+<td>a banner or card with a "default" action sends it; without one, or when the app has quit since, the click brings the app's window forward or starts the app; when no app matches, a banner opens the notification center and a card shows its whole text</td>
+</tr>
+<tr>
+<td>quiet one app</td>
+<td>the bell mark beside clear and expand on a card, or the secondary click on a card or banner: a menu (for 1 hour, until tomorrow at 8:00, until turned back on, show again); its banners and sound stop, the notification center keeps them and the card's first line says until when; a critical notification still shows; Focus lists the quiet apps</td>
 </tr>
 <tr>
 <td>toast (in an app)</td>
@@ -2387,7 +2417,7 @@ matches the primary action. Values (fields, pop-ups) are rounded rectangles r 8.
 </tr>
 <tr>
 <td>app header (our apps)</td>
-<td>h 36, including card captions: back / forward icon buttons 32 at inset 8, title-3 g 12 (headline in a card), ellipsized at the end; window buttons as above at inset 12 or native controls in the same row; plain window radius 12. With an inset content card, the default client-decorated frame follows R7: radius 16 + gap 8 = 24 before borders. The card follows the actual inside edge, including border and rule overrides.</td>
+<td>h 36, including card captions: back / forward icon buttons 32 at inset 8, title-3 g 12 (headline in a card), ellipsized at the end; Files shows the folder path in the title's place: r 8 fill_1 field h 32, each folder a button with a chevron menu of its subfolders after it, the leading folders folded behind … when narrow; a click on its end (empty, or the current folder) or Ctrl+L turns it into a text field in place. A sidebar toggle (F9) comes before back / forward; window buttons as above at inset 12 or native controls in the same row; plain window radius 12. With an inset content card, the default client-decorated frame follows R7: radius 16 + gap 8 = 24 before borders. The card follows the actual inside edge, including border and rule overrides.</td>
 </tr>
 <tr>
 <td>resize</td>
@@ -2435,11 +2465,9 @@ matches the primary action. Values (fields, pop-ups) are rounded rectangles r 8.
 </tbody>
 </table>
 <h3 id="ch-9-9-14-launcher">9.14 Launcher</h3>
-<p>A Spotlight-style capsule (user 2026-11-03; direction A in <code>.agent/DESIGN.md</code>). Super+Space opens the field
-only; typing Grows it down into results.
-The launcher is separate glass pieces: the field capsule, round mode buttons beside it and the results panel under
-it; never merge them into one surface (user, 2026-11-19). The pill and grow rows below predate this rule
-(deviations.md).</p>
+<p>One sheet of glass (user 2026-12-23, "Two panes" with a small right side; it replaces the separate capsule, mode
+buttons, results panel and footer of 2026-11-19). Super+Space opens the search line only; typing Grows it down into the
+list.</p>
 <table>
 <thead>
 <tr>
@@ -2449,27 +2477,89 @@ it; never merge them into one surface (user, 2026-11-19). The pill and grow rows
 </thead>
 <tbody>
 <tr>
-<td>pill</td>
-<td>w 680, h 56 capsule (r 28), centred, top at 1/5 of the output height; panel glass (§5.2), E3; symbol 20 label_2 at inset 20 (R5), g 12, field title-3, placeholder "Search" label_3</td>
+<td>sheet</td>
+<td>w 780, sheet radius (r 28), centred, top at 1/5 of the output height; panel glass (§5.2), E3; one glass piece, nothing floats beside it</td>
+</tr>
+<tr>
+<td>search line</td>
+<td>h 64: symbol 20 label_2 at inset 24, g 12, field 21, placeholder label_3. Right end: Apps, Files, Clipboard, Emoji and Power as plain 32 buttons while the field is empty (the mode in use on fill_2, accent_text), then "Actions Ctrl K", and "Back Esc" while the actions are open</td>
 </tr>
 <tr>
 <td>grow</td>
-<td>typing Grows the shape down, top edge fixed (P19); content fades in at the 35 % gate (7.4); an empty field shrinks it back</td>
+<td>typing Grows the sheet down, top edge fixed (P19); an empty field shrinks it back until Down asks for suggestions</td>
 </tr>
 <tr>
-<td>results</td>
-<td>hairline stroke under the field; section header footnote label_3 at inset 20, h 28; rows h 40: icon 24 at inset 20, g 12, title body label_1, kind footnote label_2 after g 8; current row = lens r 12 at inset 8 with "Open ↩" footnote label_2 at inset 20; 8 rows visible, then the list scrolls; height follows content (R2)</td>
+<td>list</td>
+<td>inset 12, rows h 50 r 16: icon 30, g 12, title body label_1, kind footnote label_2 at the row's end; current row = accent fill, on_accent text. Best match first, no section headers in a search ("Show All Files" and the web row close it); the clipboard and emoji modes keep their headers. 8 rows visible, then it scrolls; height follows content (R2)</td>
 </tr>
 <tr>
-<td>footer</td>
-<td>h 36, hairline above; result count footnote label_3; key hints footnote label_2 with key caps fill_1 r 4: "Open ↩", "Actions Ctrl K", "Close Esc"</td>
+<td>preview</td>
+<td>w 212, no box: a file's picture (max 212 x 158) or icon 64, name body 600, size and age footnote label_2, centred; a file found by its text adds the line that matched, footnote label_1, g 12, 3 lines, and its name keeps to one. It opens on the first file the user reaches and stays for that search, so the list changes width once; a search with no file reached has no right side. Clipboard: w 320, the text in a fill_1 box or the picture</td>
+</tr>
+<tr>
+<td>actions</td>
+<td>Ctrl+K, Shift+Enter or right-click: w 312 in the preview's place, rows h 37 r 11: symbol 19 label_2, title body, key cap fill_1 at the end, a chevron for a submenu; current = accent, destructive = danger. The field filters them ("Open With: Viewer" is found by "viewer"); the other rows of the list go to 42 %. Up and Down wrap; Esc, Backspace on an empty filter or Ctrl+K go back. 10 rows visible</td>
+</tr>
+<tr>
+<td>keys</td>
+<td>Enter the first action, Ctrl+Enter the second; Ctrl+C copy, Ctrl+Y Quick Look, Ctrl+. pin, Ctrl+Delete trash or close: they work without opening the actions. Ctrl+C with text selected and Ctrl+Delete with text after the cursor stay text editing. Left and Right move the text cursor in a list, and the selection in a grid; Right after the text goes into the folder in the current row</td>
+</tr>
+<tr>
+<td>paths</td>
+<td>"~/" or "/etc/" lists that folder instead of searching: the folder itself first, then folders, then files; more letters narrow it. The rows are file rows</td>
+</tr>
+<tr>
+<td>drag</td>
+<td>a row dragged past the edge of the sheet carries its app or file out, under the file's icon at 64, and the sheet closes when it lands</td>
+</tr>
+<tr>
+<td>settings</td>
+<td>a toggle (§9.6), a level (180 track, value 40 at its end) or a choice (its label, chevron) stands at the row's end and the page's name follows the title; on the current row it is on_accent. Enter flips the toggle; it starts a level, which Left and Right move by one step (Shift ten) between two chevrons while the hint reads "Keep ↩", Enter keeps and Esc puts back; it opens the choices in the actions' place, on the one in use, ticked. The sheet stays open, except after a change of the launcher itself. Ctrl+K adds Open in Settings and Put Back the Default. Text, lists, colours, shortcuts and everything on Privacy and Security and Lock Screen open Settings</td>
+</tr>
+<tr>
+<td>commands</td>
+<td>what Settings &gt; Shortcuts can bind is a result by the same name, with its key (or "Command") at the row's end. "Volume", "Brightness" and "Microphone Volume" are levels as in settings; a typed number ("volume 40", "volume 40%") makes the row "Set Volume to 40%", and Enter sets it with the sheet still open. The Control Center's switches are toggles in their row, and "wifi off" names the direction. A command that acts on what is under the sheet runs 150 ms after it closed</td>
+</tr>
+<tr>
+<td>answer</td>
+<td>a sum's result is the first row, h 92 on a fill_1 card of the row's r 16: the result centred, title-1 semibold, over the typed sum in footnote label_2. Enter copies it</td>
+</tr>
+<tr>
+<td>nickname, key</td>
+<td>Ctrl+K &gt; "Set Nickname…" and "Set Key…" turn the filter into the question; one row says what Enter does ("Use “gimp”", "Use Super+J instead of “Browser”"). Both are taken back in the same place. A nickname typed in full is the first row</td>
+</tr>
+<tr>
+<td>your picks</td>
+<td>what the user chose for a text leads for that text: once raises it among its kind, from the second time it is first. Off with the usage switch, cleared by Reset Usage Data</td>
+</tr>
+<tr>
+<td>addresses, quicklinks</td>
+<td>a typed address is the first row, "Open github.com". A quicklink's short name and a space ("gh ") turn into the Files token's capsule with the site in it, and the text after it is the value: "Search github.com for “…”" leads, the rest of the search stays under it. Backspace on the empty value gives the letters back, Esc drops the token. Ctrl+K on an address saves it under a short name</td>
+</tr>
+<tr>
+<td>scripts, plugins</td>
+<td>an executable file in the scripts folder is a command (its header's title and symbol, "Script" at the row's end); one that takes text shows what it wants there, and "Add Note buy milk" is the row "Add Note: “buy milk”". A plugin's row has the actions, keys and preview text its script lists, drawn as any other</td>
+</tr>
+<tr>
+<td>suggestions</td>
+<td>Down on the empty field Grows the sheet into up to 8 rows: what the user pinned (Ctrl+.), then what they used last, then the last search (symbol history, "Last Search"). Up on the first row goes back to the bare field; Up there puts the last search in the field, selected, and again the one before it. Without usage tracking only the pins are left. Ctrl+K takes a row off</td>
+</tr>
+<tr>
+<td>windows</td>
+<td>an open window is a result of its title, with its app and workspace at the row's end; it ranks under an app of that name. Ctrl+K closes, minimizes, floats or moves it to another workspace, and the sheet stays open</td>
+</tr>
+<tr>
+<td>ask twice</td>
+<td>an action that cannot be undone (Restart, Shut Down, Log Out, Force Quit) asks in its own row, "Restart? Press Enter again": the second press counts only after the key went up and 400 ms passed, and moving away takes the question back. Trash does not ask: its toast has Undo</td>
 </tr>
 <tr>
 <td>apps</td>
-<td>the query "apps" or the dock launcher button shows the grid under the field: 6 columns x 3 rows of 96 x 112 cells, g 4 (§9.7); pages Slide (P12) with page dots below (§9.3)</td>
+<td>the query "apps" or the dock launcher button shows the grid under the line: 6 columns x 3 rows, g 4 (§9.7); pages Slide (P12) with page dots below (§9.3)</td>
 </tr>
 </tbody>
 </table>
+<p>The other layouts (Start sheet, dmenu lists) show the same actions as a context menu (§9.9), where an ask-twice action
+opens a submenu with the one confirming row.</p>
 <h3 id="ch-9-9-15-lock-screen">9.15 Lock screen</h3>
 <p>Mockup: <code>.agent/mockups/lockscreen.html</code> (approved 2026-11-03). Plan and security rules: <code>.agent/TASK-lockscreen.md</code>.
 Two themes: Andromeda (this section, the default) and Ryoku (the old look, kept as a theme outside the rulebook;
@@ -2510,6 +2600,10 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <tr>
 <td>materials</td>
 <td>dark glass in both modes: regular = rgb 28 28 32 at 40 %, thick = rgb 32 32 36 at 56 %, 0.5 px white 14 % stroke. Cards, widgets, island, session button = regular; password capsule, auth sheet, call card, reason card, menus, editor chrome = thick. The values are the <code>[component.lock]</code> tokens; the lock screen, its editor and the greeter read them through <code>shell/auth/lock_ink.h</code></td>
+</tr>
+<tr>
+<td>logo</td>
+<td>the Andromeda logo without its tile (<code>lockscreen.logo</code>, on by default), the A 13.4 % of the output height (64 to 160), 24 above the date (Minimal: above the clock); it takes only free room and hides under 64. Glance and Split move the clock block down for it</td>
 </tr>
 </tbody>
 </table>
@@ -2590,12 +2684,32 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <tr>
 <td>too many fingerprint misses</td>
 <td>placeholder; fingerprint off until the next lock</td>
-<td>danger_text "Too many fingerprint attempts. Enter your password to unlock."</td>
+<td>danger_text "Too many fingerprint attempts. Enter your password to unlock.", whenever no other error shows, until the next lock; typing hides it</td>
+</tr>
+<tr>
+<td>too many face misses, camera unusable</td>
+<td>placeholder; face glyph gone until the next lock</td>
+<td>danger_text "Face unlock off (too many attempts). Use your password" or "Face unlock is unavailable", as for fingerprint; both off: "Too many face and fingerprint attempts. Enter your password to unlock."</td>
+</tr>
+<tr>
+<td>face and fingerprint off until a password (3 wrong tries of any kind, 72 hours without a password, lock down)</td>
+<td>placeholder; both glyphs gone</td>
+<td>one line under the field, no card: danger_text "Locked down. Enter your password to unlock." first; then a reader's own line above; else danger_text "Too many attempts. Enter your password to unlock." or label_2 "Your password is needed every 3 days. Enter it to unlock."; typing hides it. Only a lock from the phone has the reason card</td>
+</tr>
+<tr>
+<td>reader in use by another app</td>
+<td>placeholder; no fingerprint glyph</td>
+<td>danger_text "Another app is using the fingerprint reader. Enter your password."</td>
 </tr>
 <tr>
 <td>reader stopped (disconnected, overheated)</td>
 <td>placeholder, fingerprint symbol</td>
-<td>as fingerprint ready; the reader is tried again quietly</td>
+<td>once: as fingerprint ready, tried again quietly; twice or more in a row: "Fingerprint reader paused. Type your password or try again in a minute."</td>
+</tr>
+<tr>
+<td>account locked (PAM notice on a refused password)</td>
+<td>as wrong password</td>
+<td>danger_text with PAM's notice, kept while typing until the next attempt</td>
 </tr>
 <tr>
 <td>typing</td>
@@ -2610,7 +2724,12 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <tr>
 <td>wrong password</td>
 <td>shakes 3 x 8 px on snap; text clears</td>
-<td>danger_text "Wrong password" (+ " — try again or touch the sensor" when a reader is present)</td>
+<td>danger_text "Wrong password" (+ " — try again or touch the sensor" when a reader is present); the third in one lock: "Wrong password. Forgot it? Another administrator of this computer can set a new one.", two lines</td>
+</tr>
+<tr>
+<td>more than the password (a one-time code, a PIN, a new password for an expired one)</td>
+<td>placeholder names it ("Verification code"); face and fingerprint rest</td>
+<td>label_2 with what the system said, or none</td>
 </tr>
 <tr>
 <td>fail delay</td>
@@ -2672,7 +2791,7 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <tbody>
 <tr>
 <td>status island</td>
-<td>§9.1 island at top 8, right 8: h 32, r 16, p 0 12 0 8, g 8; symbols 16; text headline; battery, network, keyboard layout; charging adds the bolt</td>
+<td>§9.1 island at top 8, right 8: h 32, r 16, p 0 12 0 8, g 8; symbols 16; text headline; battery, network, keyboard layout; charging adds the bolt; at the battery warning level without a charger the battery reads "Battery low · 8%" in danger_text, and Minimal shows the island at once</td>
 </tr>
 <tr>
 <td>session button</td>
@@ -2762,6 +2881,9 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 </tr>
 </tbody>
 </table>
+<p>Logo motion (<code>shell/auth/logo_motion.h</code>): after sleep the eye hops in from the left and lands on the A, the ring spins once and settles (4.7 s); the login
+screen plays two peeks over the bottom and top left edges first (9.4 s); every other lock shows it still. The greeting
+is written as the A draws itself. A typed key, click, touch or unlock ends it (200 ms). Reduce motion: a 300 ms fade.</p>
 <p>Motion: lock and unlock P20; the auth sheet Grows on P5 springs; wrong password shake on snap; fail-delay
 countdown ticks without motion. Reduce motion: the sheet and the shake become fades.</p>
 <h3 id="ch-9-9-16-control-center">9.16 Control center</h3>
@@ -2785,11 +2907,11 @@ the name shows on hover. A detail page Grows from its tile at the tile radius; n
 </tr>
 <tr>
 <td>control grid</td>
-<td>2 x 2 tiles per page (§9.3 tile); pages Slide (P12) with drag, touchpad swipe, Page Up / Page Down, Left / Right at a row end; dots (§9.3) only when there are 2 or more pages; no peek</td>
+<td>3 rows of 2 halves per page, g 8; a half holds one pill (h 56, §9.3 tile text) or three round controls, whose size is (half - 2 g) / 3, at most 56, so both share the outer edges; a control keeps its place in the order and starts a new page when none fits; pages Slide (P12) with drag, touchpad swipe, Page Up / Page Down, Left / Right at a row end; dots (§9.3) only when there are 2 or more pages; no peek</td>
 </tr>
 <tr>
 <td>tile</td>
-<td>tap toggles; the chevron (12, label_3, at inset 12) or a right-click opens the detail page; a tile with nothing to toggle (Cast Screen) opens its detail on tap and shows no chevron</td>
+<td>a control with a page behind it is a pill by default: its disc toggles, its body and the chevron (12) open the page; a round control toggles anywhere, and a hold of 500 ms, a right-click or the Menu key opens its page; a control with nothing to toggle runs its action and shows its current value or no second line</td>
 </tr>
 <tr>
 <td>volume row</td>
@@ -2813,7 +2935,7 @@ the name shows on hover. A detail page Grows from its tile at the tile radius; n
 </tr>
 <tr>
 <td>edit mode</td>
-<td>from the footer pen: title-3 "Edit Controls" + small primary "Done"; each tile shows a remove badge 16 (label_2 circle, white minus) at -4 / -4; drag to reorder across pages (the grid scrolls pages at the sheet edge after 400 ms); "Add controls" gallery below: tiles with a 1 px separator outline, an accent add badge 20; Done or Escape saves</td>
+<td>from the footer pen: title-3 "Edit Controls" + small primary "Done"; every page stands under the one before it in its real shapes, round controls with their name below (caption, two lines); each tile shows a remove badge 16 (label_2 circle, minus in <code>view</code>: white, near-black where the ink is white) at -4 / -4 and a resize arc 3 (label_1) on the bottom-right rim, a tap or a pull of 24 makes it a pill or round; drag to reorder across pages; every change of place or size moves on spring_move; "Add controls" gallery below: round tiles with a 1 px separator outline, an accent add badge 20; the controls scroll under the header on a low output; Done or Escape saves</td>
 </tr>
 </tbody>
 </table>
@@ -2849,8 +2971,8 @@ the name shows on hover. A detail page Grows from its tile at the tile radius; n
 </tr>
 <tr>
 <td>Night Light</td>
-<td>"Until 7:00" / "Off"</td>
-<td>toggle; warmth range slider (window slider §9.6); schedule (sunset to sunrise, custom)</td>
+<td>"Until 7:00" / "From 18:05" / "Always On" / "Off"</td>
+<td>toggle; sunset to sunrise or always on; warmth slider (window slider §9.6); room light switch</td>
 </tr>
 <tr>
 <td>Airplane</td>
@@ -2858,9 +2980,14 @@ the name shows on hover. A detail page Grows from its tile at the tile radius; n
 <td>none</td>
 </tr>
 <tr>
+<td>VPN</td>
+<td>the running VPN's name, "+1" with more, "Connecting..." / "Off"</td>
+<td>a switch per VPN; the control shows once a VPN is set up and turns the last used one on</td>
+</tr>
+<tr>
 <td>Caffeine</td>
 <td>"Until 14:00" / "Off"</td>
-<td>durations: 30 min, 1 hour, until turned off</td>
+<td>durations: 30 min, 1 hour, 2 hours, until turned off; the closed-lid switch</td>
 </tr>
 <tr>
 <td>Cast Screen</td>
@@ -3316,8 +3443,8 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <p>Each entry: a surface that differs from <code>docs/design/rulebook.md</code>, and why. Literal and duration debt lives in
 <code>design_lint_baseline.txt</code> (the M5 lint). The 11-02 migration audit: .agent/archive/deviations-audit-2026-11-02.md.</p>
 <ul>
-<li>2026-11-27 launcher (§9.14): the pill and grow rows describe one growing surface; the live launcher and the 11-19 rule use separate pieces (field capsule, mode buttons, results panel). Update the table from the live launcher.</li>
 <li>Shelf count uses the accent rather than dock danger red: it counts parked files, not unread alerts.</li>
+<li>Compact Shelf files (9.7 thumbnail grid): the ring marks the card the arrow keys stand on, without a check badge; a click opens the file, so nothing stays selected. The newest file is one large card (component.shelf.lead_*).</li>
 </ul>
 <h3 id="ch-D-files-v2-2026-11-07">Files v2 (2026-11-07)</h3>
 <ul>
@@ -3410,7 +3537,6 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <p>2026-11-19 panel pour (proto openCC pour_y_share 0.5, openNC 0.4): pieces start at face_scale 0.92 with their spacing cut by the share, so rows and cards overlap in the first frames (laptop recording, CC rows ~60 apart and ~48 tall). Shares are 0.2 (CC, motion.pour_y_share) and 0.15 (NC, calendar): the rows keep their gaps the whole way. The pour moves pieces by Node::setTranslation, so a layout pass during the pour no longer snaps rows to rest for a frame.</p>
 </li>
 <li>2026-11-19 launcher clipboard preview (proto surfaces.js: Paste, Paste as Text, Pin, Delete): no Paste as Text. The history stores text only as text/plain (clipboard_service.cpp kTextMimeTypes), so Paste already pastes plain text; a second button would do the same.</li>
-<li>2026-11-19 launcher clipboard list card (proto .s-clip 360): the card is at least list_pane wide and grows to fit the mode tab row (kept by the user), so longer languages fit.</li>
 <li>2026-11-19 notification center (proto overlays.css .o-nc: header capsule and cards as separate glass pieces): one glass sheet (rulebook 9.11, user: separate pills looked worse). Cards are fill_2 with a 1 px separator edge, not fill_1: on the sheet glass fill_1 cards and their stack blended into one area (user). A back card shows only its strip under the card in front (clipped), so translucent fills never stack. The group toggle carries a chevron (down: "N More", up: "Show Less"; user asked for a "v" expand control).</li>
 <li>2026-11-19 island media hover: with no album art the tile stays the neutral Label3 tile with a music glyph; the mockup gradient (overlays.css .o-art) stands in for real art and is not built as a fallback.</li>
 <li>2026-11-19 island incoming call: Silence (bell-off) and Decline, not Accept and Decline: link cannot answer a call on the desktop (call audio stays on the phone).</li>

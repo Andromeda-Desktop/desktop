@@ -4,6 +4,7 @@
 #include "core/log.h"
 
 #include <algorithm>
+#include <format>
 #include <unordered_set>
 #include <utility>
 
@@ -229,6 +230,38 @@ bool AndromedaWorkspaceBackend::minimizeWindowById(const std::string& windowId) 
   return m_runtime.requestAction("window-minimize:" + windowId);
 }
 
+bool AndromedaWorkspaceBackend::toggleFloatingById(const std::string& windowId) {
+  return m_runtime.requestAction("window-toggle-floating:" + windowId);
+}
+
+bool AndromedaWorkspaceBackend::killWindowById(const std::string& windowId) {
+  return m_runtime.requestAction("window-kill:" + windowId);
+}
+
+std::vector<WindowWorkspace> AndromedaWorkspaceBackend::workspacesForWindow(std::string_view windowId) const {
+  const auto window = std::ranges::find(m_windows, windowId, &std::pair<std::string, Window>::first);
+  if (window == m_windows.end()) {
+    return {};
+  }
+  std::vector<WindowWorkspace> out;
+  std::string output;
+  for (const auto& [id, place] : m_workspacePlaces) {
+    out.push_back(place);
+    out.back().current = id == window->second.workspaceId;
+    if (out.back().current) {
+      output = place.output;
+    }
+  }
+  std::ranges::stable_partition(out, [&output](const WindowWorkspace& place) { return place.output == output; });
+  return out;
+}
+
+bool AndromedaWorkspaceBackend::moveWindowToWorkspace(const std::string& windowId, const WindowWorkspace& target) {
+  return m_runtime.requestAction(
+      std::format("window-move-to-workspace-silent:{}/{}/{}", target.position, target.output, windowId)
+  );
+}
+
 void AndromedaWorkspaceBackend::cleanup() { m_runtime.cleanup(); }
 
 void AndromedaWorkspaceBackend::handleStreamReset() {
@@ -236,6 +269,7 @@ void AndromedaWorkspaceBackend::handleStreamReset() {
   m_windows.clear();
   m_workspacesByOutput.clear();
   m_occupiedWorkspaceIds.clear();
+  m_workspacePlaces.clear();
   m_focusedWindowId.reset();
   m_overviewKnown = false;
   m_overviewOpen = false;
@@ -259,6 +293,7 @@ void AndromedaWorkspaceBackend::handleEvent(std::string_view event, const nlohma
       return;
     }
     std::unordered_set<std::string> occupied;
+    std::vector<std::pair<std::string, WindowWorkspace>> places;
     for (const auto& entry : data) {
       const std::string id = jsonString(entry, "id");
       const auto occupiedIt = entry.find("occupied");
@@ -269,7 +304,15 @@ void AndromedaWorkspaceBackend::handleEvent(std::string_view event, const nlohma
       if (occupiedIt->get<bool>()) {
         occupied.insert(id);
       }
+      if (const auto position = entry.value("index", std::size_t{0}); position > 0) {
+        places.emplace_back(id, WindowWorkspace{
+                                    .output = jsonString(entry, "output"),
+                                    .name = entry.value("named", false) ? jsonString(entry, "name") : std::string{},
+                                    .position = position,
+                                });
+      }
     }
+    m_workspacePlaces = std::move(places);
     if (occupied != m_occupiedWorkspaceIds) {
       m_occupiedWorkspaceIds = std::move(occupied);
       notifyChanged();

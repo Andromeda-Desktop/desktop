@@ -6,6 +6,7 @@
 #include "dbus/session_bus.h"
 #include "i18n/i18n.h"
 #include "net/uri.h"
+#include "notification/notification_link.h"
 #include "notification/notification_manager.h"
 #include "shell/settings/settings_pages.h"
 #include "util/string_utils.h"
@@ -234,6 +235,21 @@ namespace notification_dbus {
     return hintValue<bool>(hints, key).value_or(false);
   }
 
+  // The de facto progress hint: "value", 0..100. notify-send sends an int; other senders use any number type.
+  static std::optional<float> notifyProgressFromHints(const std::map<std::string, sdbus::Variant>& hints) {
+    double value = -1.0;
+    if (const auto i = hintValue<std::int32_t>(hints, "value"); i.has_value()) {
+      value = *i;
+    } else if (const auto u = hintValue<std::uint32_t>(hints, "value"); u.has_value()) {
+      value = *u;
+    } else if (const auto b = hintValue<std::uint8_t>(hints, "value"); b.has_value()) {
+      value = *b;
+    } else if (const auto d = hintValue<double>(hints, "value"); d.has_value()) {
+      value = *d;
+    }
+    return value >= 0.0 && value <= 100.0 ? std::optional(static_cast<float>(value / 100.0)) : std::nullopt;
+  }
+
   static std::optional<std::string> notifyGroupFromHints(const std::map<std::string, sdbus::Variant>& hints) {
     if (const auto group = hintValue<std::string>(hints, "x-andromeda-group"); group.has_value()) {
       return StringUtils::truncateUtf8(*group, kMaxStringLen);
@@ -428,6 +444,7 @@ namespace notification_dbus {
             .appName = StringUtils::truncateUtf8(app_name, kMaxStringLen),
             .summary = StringUtils::truncateUtf8(summary, kMaxStringLen),
             .body = StringUtils::sanitizeMarkup(StringUtils::truncateUtf8(body, kMaxStringLen)),
+            .link = linkInMarkup(StringUtils::truncateUtf8(body, kMaxStringLen)),
             .owner = std::move(owner),
             .sender = sender,
             .urgency = urgency,
@@ -443,6 +460,7 @@ namespace notification_dbus {
             .group = notifyGroupFromHints(hints),
             .settingsPage = notifySettingsPageFromHints(hints),
             .resident = notifyBoolHint(hints, "x-andromeda-resident"),
+            .progress = notifyProgressFromHints(hints),
         }
     );
     if (!encoded.empty()) {

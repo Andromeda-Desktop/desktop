@@ -18,6 +18,13 @@ namespace greeter::config {
            });
   }
 
+  // It names a catalog file, so nothing but letters, digits and '-' may pass.
+  bool isSafeLanguageTag(std::string_view tag) {
+    return tag.size() <= 32 && std::ranges::all_of(tag, [](char c) {
+             return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-';
+           });
+  }
+
   bool isValidLockscreen(const GreeterLockscreen& lockscreen) {
     const auto unit = [](double v) { return std::isfinite(v) && v >= 0.0 && v <= 1.0; };
     const auto ink = [](std::string_view v) {
@@ -52,7 +59,8 @@ namespace greeter::config {
         )
         && isSafeLockscreenId(lockscreen.greetingFont)
         && isSafeLockscreenId(lockscreen.greetingAnimation)
-        && (lockscreen.greetingAfter == "stay" || lockscreen.greetingAfter == "fade");
+        && (lockscreen.greetingAfter == "stay" || lockscreen.greetingAfter == "fade")
+        && isSafeLanguageTag(lockscreen.language);
   }
 
   std::optional<GreeterLockscreen> parseLockscreen(const toml::table& root, const std::filesystem::path& path) {
@@ -107,12 +115,14 @@ namespace greeter::config {
     readString("clock_ink_to", lockscreen.clockInkTo);
     readUnit("blur_intensity", lockscreen.blurIntensity);
     readUnit("tint_intensity", lockscreen.tintIntensity);
+    readBool("logo", lockscreen.logo);
     readBool("greeting", lockscreen.greeting);
     readString("greeting_text", lockscreen.greetingText);
     readString("greeting_font", lockscreen.greetingFont);
     readString("greeting_animation", lockscreen.greetingAnimation);
     readString("greeting_after", lockscreen.greetingAfter);
     readBool("greeting_on_startup", lockscreen.greetingOnStartup);
+    readString("language", lockscreen.language);
     if (!ok || !isValidLockscreen(lockscreen)) {
       kLog.warn("{}: invalid [lockscreen] table (ignored)", path.string());
       return std::nullopt;

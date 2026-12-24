@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # dsk_surface_v1 role glass (v32): bar glass takes its ink from the backdrop, tells the client, and draws inside the
-# brightness range of that ink; menu glass follows the colour scheme over the same backdrop.
+# brightness range of that ink.
 set -euo pipefail
 source "$ANDROMEDA_HARNESS_LIB"
 
@@ -63,14 +63,4 @@ within "$dark" 0.06 0.35 || {
   echo "bar glass over black draws $dark, want 0.06 to 0.35"
   exit 1
 }
-
-layer dsk-shape menu "$ROLE" 4 4 0 0
-sed -i 's/^scheme = "dark"$/scheme = "light"/' "$ANDROMEDA_CONFIG"
-"$ANDROMEDA" msg config-reload > /dev/null
-await_lines "$LOG" "dsk-ink shape black 1" 1
-menu=$(face)
-within "$menu" 0.4 0.98 || {
-  echo "light menu glass over black draws $menu, want 0.4 to 0.98"
-  exit 1
-}
-echo "ok: bar over white $bright, bar over black $dark, light menu over black $menu"
+echo "ok: bar over white $bright, bar over black $dark"

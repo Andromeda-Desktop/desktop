@@ -42,9 +42,7 @@ namespace {
 
   constexpr Logger kLog("lock-editor");
 
-  // Same as the lock: own images blur here (lock_surface.cpp kOwnImageBlur), 4.5:1 dim clamp.
-  constexpr float kOwnImageBlur = 0.03F;
-  // Glass blur as a fraction of the image's longer side: denser than the strongest lock blur (0.03).
+  // Glass blur as a fraction of the image's longer side: denser than the strongest lock blur.
   constexpr float kGlassBlur = 0.05F;
 
   int indexOf(const auto& names, const std::string& value) {
@@ -70,6 +68,29 @@ void LockEditor::initialize(
   m_renderContext = renderContext;
   m_textureCache = textureCache;
   m_lockScreen = lockScreen;
+  m_clockDepth.setOnReady([this] {
+    m_clockGlass.depthChanged();
+    refresh();
+  });
+}
+
+void LockEditor::onDepthMasksChanged() {
+  m_clockDepth.forget();
+  m_clockGlass.depthChanged();
+  refresh();
+}
+
+// Deferred: the listener may start work that comes back into the editor's layout.
+void LockEditor::reportDepthWallpaper(std::string path) {
+  if (path == m_depthWallpaper) {
+    return;
+  }
+  m_depthWallpaper = std::move(path);
+  DeferredCall::callLaterIfAlive(m_alive, [this] {
+    if (m_depthWallpaperChanged) {
+      m_depthWallpaperChanged(m_depthWallpaper);
+    }
+  });
 }
 
 void LockEditor::open() {
@@ -192,6 +213,7 @@ void LockEditor::close() {
   m_clockTimer.stop();
   m_animations.cancelAll();
   m_wallpaperLease.reset();
+  m_sharpLease.reset();
   // The live widgets go first, while the scene that holds their nodes (and their GL context) is still alive.
   if (m_renderContext != nullptr) {
     m_renderContext->makeCurrent(m_surface->renderTarget());
@@ -206,12 +228,14 @@ void LockEditor::close() {
   m_dim = nullptr;
   m_themeNotice = nullptr;
   // A new surface may reuse the old wl_surface address; the sync must not take it for the same surface.
-  m_clockGlass = {};
+  m_clockGlass = ClockGlassSync(&m_clockDepth);
   m_surface.reset();
+  reportDepthWallpaper({});
   if (m_openChanged) {
     m_openChanged(false);
   }
   m_wallpaperPath.clear();
+  m_blurredRequest = {};
   kLog.info("closed");
 }
 
@@ -285,39 +309,53 @@ void LockEditor::applyWallpaper() {
   if (path.empty() || path.starts_with("color:") || !LockScreen::liveWallpaperType(path).empty()) {
     path = wallpaperConfig.enabled ? m_config->getWallpaperPath(m_connector) : std::string{};
   }
-  const bool own = !m_wall.picked.empty();
-  if (path != m_wallpaperPath || own != m_ownWallpaper || m_wall.blur != m_wallpaperBlur) {
+  const WallpaperSpanParams span = wallpaperConfig.fillMode == WallpaperFillMode::Span
+      ? computeWallpaperSpanParams(m_wayland->outputs(), m_outputName)
+      : WallpaperSpanParams{};
+  m_wallpaper->setSpan(span);
+  const TextureCoverage coverage =
+      wallpaperTextureCoverage(m_wayland->outputs(), m_outputName, wallpaperConfig.fillMode);
+  if (path != m_wallpaperPath) {
     m_wallpaperPath = path;
-    m_ownWallpaper = own;
-    m_wallpaperBlur = m_wall.blur;
-    m_wallpaperLease.reset();
+    m_sharpLease.reset();
     m_glassLease.reset();
     if (!path.empty()) {
-      m_glassLease = m_textureCache->acquire(
-          SharedTextureRequest{
-              .path = path,
-              .coverage = wallpaperTextureCoverage(m_wayland->outputs(), m_outputName, wallpaperConfig.fillMode),
-              .blur = kGlassBlur,
-          },
-          &m_renderContext->backend(), [this] { refresh(); }
+      m_sharpLease = m_textureCache->acquire(
+          SharedTextureRequest{.path = path, .coverage = coverage}, &m_renderContext->backend(), [this] { refresh(); }
       );
-      // The preview has no compositor blur behind it, so every image blurs here as the lock's own image does.
-      const float blur = m_wall.blur * kOwnImageBlur;
-      m_wallpaperLease = m_textureCache->acquire(
-          SharedTextureRequest{
-              .path = path,
-              .coverage = wallpaperTextureCoverage(m_wayland->outputs(), m_outputName, wallpaperConfig.fillMode),
-              .blur = blur,
-          },
+      m_glassLease = m_textureCache->acquire(
+          SharedTextureRequest{.path = path, .coverage = coverage, .blur = kGlassBlur},
           &m_renderContext->backend(), [this] { refresh(); }
       );
     }
   }
-  const TextureHandle texture = m_wallpaperLease.texture();
+  // The blurred picture, as the lock composes it.
+  SharedTextureRequest blurred{
+      .path = path,
+      .coverage = coverage,
+      .screen = lockBlurredScreen(
+          static_cast<int>(m_wallpaper->width()), static_cast<int>(m_wallpaper->height()), wallpaperConfig.fillMode,
+          m_wallpaper->fillColor(), span, m_wall.blur
+      ),
+  };
+  if (blurred != m_blurredRequest) {
+    m_blurredRequest = blurred;
+    m_wallpaperLease = m_textureCache->acquire(std::move(blurred), &m_renderContext->backend(), [this] { refresh(); });
+  }
+  m_restsSharp = m_draft.theme != 1
+      && LockScreen::liveWallpaperType(m_wall.picked).empty()
+      && LockScreen::liveWallpaperType(path).empty();
+  const bool blurChanging = m_wall.open
+      && (m_wallDrag == LockEditorWallpaper::Target::Blur
+          || m_wall.focus.target == LockEditorWallpaper::Target::Blur);
+  m_showSharp = m_restsSharp && !blurChanging;
+  const TextureHandle texture = (m_showSharp ? m_sharpLease : m_wallpaperLease).texture();
   m_wallpaper->setVisible(texture.id != 0);
   if (texture.id != 0) {
-    m_wallpaper->setTextures(
-        texture.id, {}, static_cast<float>(texture.width), static_cast<float>(texture.height), 0.0F, 0.0F
+    m_wallpaper->setSources(
+        m_showSharp ? WallpaperSourceKind::Image : WallpaperSourceKind::Frame, texture.id,
+        rgba(0.0F, 0.0F, 0.0F, 1.0F), WallpaperSourceKind::Image, {}, rgba(0.0F, 0.0F, 0.0F, 1.0F),
+        static_cast<float>(texture.width), static_cast<float>(texture.height), 0.0F, 0.0F
     );
   }
 }
@@ -331,21 +369,9 @@ void LockEditor::layoutScene(float width, float height) {
   m_wallpaper->setSize(width, height);
   applyWallpaper();
 
-  float dim = authBackdropDim(m_wall.dim, m_wallpaperLease.texture().brightLuminance);
-  if (m_wallpaperLease.texture().id == 0) {
-    dim = 1.0F;
-  }
+  const TextureHandle shown = (m_showSharp ? m_sharpLease : m_wallpaperLease).texture();
   m_dim->setPosition(0.0F, 0.0F);
   m_dim->setSize(width, height);
-  Color colour;
-  if (m_wall.picked.starts_with("color:") && tryParseHexColor(std::string_view(m_wall.picked).substr(6), colour)) {
-    const float keep = 1.0F - m_wall.dim;
-    m_dim->setStyle(RoundedRectStyle{
-        .fill = rgba(colour.r * keep, colour.g * keep, colour.b * keep, 1.0F), .fillMode = FillMode::Solid
-    });
-  } else {
-    m_dim->setStyle(RoundedRectStyle{.fill = rgba(0.0F, 0.0F, 0.0F, dim), .fillMode = FillMode::Solid});
-  }
 
   const bool ryoku = m_draft.theme == 1;
   AuthColumn::State state;
@@ -359,6 +385,7 @@ void LockEditor::layoutScene(float width, float height) {
   fillAuthClock(state, lockClockOptions(preview, m_clock.hour24), gradientFrom, gradientTo);
   // The greeting plays once when the editor opens (the scene and its column are built on open).
   fillAuthGreeting(state, lockGreetingOptions(preview, 1));
+  fillAuthLogo(state, lockLogoOptions(preview, 0));
   AuthPlacementInput input{
       .layout = authLayoutFromName(LockEditorBar::kLayoutNames[static_cast<std::size_t>(m_draft.layout)]),
       .sw = width,
@@ -367,6 +394,7 @@ void LockEditor::layoutScene(float width, float height) {
       // Minimal hides its chrome until the pointer moves; the preview always shows it.
       .pointerMoved = true,
       .greeting = !ryoku && !state.greetingText.empty(),
+      .logo = !ryoku && state.logo,
   };
   input.clockSize = clockSizeFor(preview.clockSize);
   input.clockFill = clockFillsSpace(preview.clockSize);
@@ -389,7 +417,7 @@ void LockEditor::layoutScene(float width, float height) {
   m_cards.fillPlacementInput(input);
   const AuthPlacement place = placeAuth(input);
   // Glance previews the glance layer: the auth sheet stays closed until a key, as on the lock.
-  m_auth.setSheetOpen(false, true);
+  m_auth.setUnlocking(false, true);
   m_auth.setState(std::move(state));
   m_auth.layout(renderer, place, width, scale);
   // Mock section 2: the account column sits at 55 % while editing; the editor never edits it.
@@ -398,7 +426,54 @@ void LockEditor::layoutScene(float width, float height) {
   }
   m_cards.layout(renderer, place, scale);
   m_auth.glanceLayer().setVisible(!ryoku);
-  m_clockGlass.sync(*m_wayland, *m_surface, renderer, m_auth);
+  // The same rule as the lock's: depth over any still picture, sharp or blurred.
+  ClockBackdrop backdrop;
+  if (!ryoku
+      && shown.id != 0
+      && !m_wall.picked.starts_with("color:")
+      && LockScreen::liveWallpaperType(m_wall.picked).empty()
+      && LockScreen::liveWallpaperType(m_wallpaperPath).empty()
+      && !Style::reduceTransparency()) {
+    backdrop = {
+        .wallpaper = m_wallpaperPath,
+        .view =
+            {.screenWidth = width,
+             .screenHeight = height,
+             .fillMode = config.wallpaper.fillMode,
+             .span = m_wallpaper->spanParams()},
+    };
+  }
+  reportDepthWallpaper(preview.clockMaterial == "glass" ? backdrop.wallpaper : std::string{});
+  // As on the lock: the clock is whole over a blurred picture.
+  m_clockGlass.setWhole(*m_wayland, *m_surface, m_restsSharp && !m_showSharp && m_wall.blur > 0.0F);
+  m_clockGlass.sync(*m_wayland, *m_surface, renderer, m_auth, backdrop);
+  // As on the lock at rest, over the picture shown here.
+  AuthDimSlots dimSlots = m_auth.dimSlots(scale);
+  dimSlots.anywhere = preview.layout == "custom" && hasFreeWidgets();
+  dimSlots.restHint = dimSlots.restHint || (m_lockScreen != nullptr && m_lockScreen->hasUnlockMethod());
+  Color colour;
+  const bool plain =
+      m_wall.picked.starts_with("color:") && tryParseHexColor(std::string_view(m_wall.picked).substr(6), colour);
+  const LumaGrid luma = plain ? colorLumaGrid(colour)
+      : !m_showSharp          ? m_wallpaperLease.luma()
+                              : lumaGridOnScreen(
+                                    m_sharpLease.luma(), shown.width, shown.height,
+                                    {.width = static_cast<int>(width),
+                                     .height = static_cast<int>(height),
+                                     .fillMode = config.wallpaper.fillMode,
+                                     .fillColor = m_wallpaper->fillColor(),
+                                     .span = m_wallpaper->spanParams()}
+                                );
+  const float dim =
+      shown.id == 0 ? 1.0F : authBackdropDim(m_wall.dim, place, dimSlots, luma, width, height);
+  if (plain) {
+    const float keep = 1.0F - dim;
+    m_dim->setStyle(RoundedRectStyle{
+        .fill = rgba(colour.r * keep, colour.g * keep, colour.b * keep, 1.0F), .fillMode = FillMode::Solid
+    });
+  } else {
+    m_dim->setStyle(RoundedRectStyle{.fill = rgba(0.0F, 0.0F, 0.0F, dim), .fillMode = FillMode::Solid});
+  }
 
   m_themeNotice->setVisible(ryoku);
   if (ryoku) {
@@ -837,6 +912,30 @@ void LockEditor::loadWallpaperItems() {
   }
   m_wall.emptyText = i18n::tr("lockscreen.editor.wallpaper-empty", "dir", directory);
   m_wall.scrollRow = 0;
+  checkPickedVideo();
+}
+
+void LockEditor::checkPickedVideo() {
+  const std::string file = m_wall.picked;
+  m_wall.softwareVideo = false;
+  if (LockScreen::liveWallpaperType(file) != "video") {
+    return;
+  }
+  if (const auto known = m_softwareVideos.find(file); known != m_softwareVideos.end()) {
+    m_wall.softwareVideo = known->second;
+    return;
+  }
+  lock_thumbnail::checkDecoder(file, [this, alive = std::weak_ptr<char>(m_alive), file](lock_thumbnail::Decoder decoder) {
+    if (alive.expired() || decoder == lock_thumbnail::Decoder::Unknown) {
+      return;
+    }
+    const bool software = decoder == lock_thumbnail::Decoder::Software;
+    m_softwareVideos[file] = software;
+    if (m_wall.picked == file) {
+      m_wall.softwareVideo = software;
+      refresh();
+    }
+  });
 }
 
 void LockEditor::activateWallpaper(LockEditorWallpaper::Hit hit, float x, int step) {
@@ -854,6 +953,7 @@ void LockEditor::activateWallpaper(LockEditorWallpaper::Hit hit, float x, int st
     if (hit.index >= 0 && hit.index < static_cast<int>(m_wallItems.size())) {
       m_wall.picked = m_wallItems[static_cast<std::size_t>(hit.index)].value;
       m_wallPicked = true;
+      checkPickedVideo();
     }
     break;
   case Target::Blur:
@@ -1125,6 +1225,8 @@ bool LockEditor::onPointerEvent(const PointerEvent& event) {
       activateWallpaper({m_wallDrag, -1}, x);
     } else if (event.type == PointerEvent::Type::Button && !event.pressed && event.button == BTN_LEFT) {
       m_wallDrag = LockEditorWallpaper::Target::None;
+      // The preview goes back to the rest state.
+      refresh();
     }
     return true;
   }

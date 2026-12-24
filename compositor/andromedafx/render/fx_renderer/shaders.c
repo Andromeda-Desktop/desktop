@@ -169,9 +169,7 @@ static void program_cache_save(GLuint prog, const char* path) {
 static pthread_mutex_t settle_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t settled = PTHREAD_COND_INITIALIZER;
 
-// True: the caller links the program now and ends with program_settle. False: it is ready or failed; a link that runs on
-// another thread has ended.
-static bool program_claim(_Atomic(enum program_state)* state) {
+bool program_claim(_Atomic(enum program_state)* state) {
   enum program_state seen = atomic_load_explicit(state, memory_order_acquire);
   if (seen == PROGRAM_READY || seen == PROGRAM_FAILED) {
     return false;
@@ -188,7 +186,7 @@ static bool program_claim(_Atomic(enum program_state)* state) {
   return false;
 }
 
-static void program_settle(_Atomic(enum program_state)* state, bool linked) {
+void program_settle(_Atomic(enum program_state)* state, bool linked) {
   // Other contexts of the share group see the program once its commands are submitted.
   glFlush();
   pthread_mutex_lock(&settle_lock);
@@ -740,7 +738,7 @@ static bool link_glass_program(struct glass_shader* shader) {
   const enum glass_source source = shader->variant.source;
   snprintf(
       frag_src_part, sizeof(frag_src_part), glass_frag_src, source != GLASS_FINISHED, edge, source == GLASS_TONED,
-      shader->variant.shaped
+      shader->variant.shaped, shader->variant.fronted
   );
   snprintf(
       frag_src, sizeof(frag_src), "%s\n%s%s\n", frag_src_part, edge && shader->variant.flares ? kFlaresDefine : "",
@@ -767,6 +765,8 @@ static bool link_glass_program(struct glass_shader* shader) {
   shader->shape_proj = glGetUniformLocation(prog, "shape_proj");
   shader->shape_spread = glGetUniformLocation(prog, "shape_spread");
   shader->shape_turn = glGetUniformLocation(prog, "shape_turn");
+  shader->front_tex = glGetUniformLocation(prog, "front_tex");
+  shader->front_strength = glGetUniformLocation(prog, "front_strength");
   shader->white = glGetUniformLocation(prog, "glass_white");
   shader->black = glGetUniformLocation(prog, "glass_black");
   shader->state = glGetUniformLocation(prog, "glass_state");

@@ -12,6 +12,17 @@
 // lockscreen.greeting_text: at most this many characters (grapheme clusters), one line.
 inline constexpr int kGreetingMaxChars = 24;
 
+// The face that draws the Devanagari (Nepali) part of a greeting: the Latin script fonts have no such letters.
+struct GreetingDevanagari {
+  std::string_view family;
+  std::string_view file;
+  int weight = 400;
+  float size = 56.0F;
+  // OpenType language of the run: "ne" picks Nepali letter forms where the font has them. Never left to the locale:
+  // Amita builds no conjuncts under "ne".
+  std::string_view language = "ne";
+};
+
 struct GreetingFont {
   std::string_view id;
   // Font family as fontconfig names it once the file is registered.
@@ -21,6 +32,7 @@ struct GreetingFont {
   int weight = 400;
   // Text size at scale 1; a line wider than the greeting box shrinks to fit.
   float size = 56.0F;
+  GreetingDevanagari devanagari;
 };
 
 // lockscreen.greeting_font values, in picker order; the first is the default.
@@ -41,10 +53,28 @@ enum class GreetingAnimation { Write, Rise, Blur, Type, Shimmer };
 // character before it, and a virama joins the next consonant.
 [[nodiscard]] std::vector<std::string> greetingClusters(std::string_view text);
 
+// A stretch of clusters drawn in one face. Spaces, digits and punctuation go with the letters before them (with the
+// letters after them at the start), so "नमस्ते!" stays one run and one ink.
+struct GreetingRun {
+  std::string text;
+  bool devanagari = false;
+  int clusters = 0;
+  bool operator==(const GreetingRun&) const = default;
+};
+[[nodiscard]] std::vector<GreetingRun> greetingRuns(const std::vector<std::string>& clusters);
+// Rise moves a letter at a time, but a Devanagari word is joined by its headline, so it moves as one piece: per
+// cluster, how many clusters its piece holds; 0 = it moves with an earlier one.
+[[nodiscard]] std::vector<int> greetingPieces(const std::vector<std::string>& clusters);
+[[nodiscard]] bool greetingHasDevanagari(std::string_view text);
+// Pango markup of Devanagari text in `language`. ra + virama + joiner becomes rra + virama: both ask for the eyelash ra
+// of गर्‍यो, and some of the fonts only draw it for the second.
+[[nodiscard]] std::string greetingDevanagariMarkup(std::string_view text, std::string_view language);
+
 // Length of one play in ms, `clusters` = greetingClusters(text).size().
 [[nodiscard]] float greetingDurationMs(GreetingAnimation animation, int clusters) noexcept;
 
-// One moment of a play. The drawing applies it to the whole line; Rise moves each cluster (greetingClusterAt).
+// One moment of a play. The drawing applies it to the whole line; Rise moves each piece (greetingPieces) by
+// greetingClusterAt of its first cluster.
 struct GreetingFrame {
   // Write and Type: share of the line shown from the left (Type: whole clusters, `shown` of them).
   float reveal = 1.0F;

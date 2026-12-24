@@ -1,5 +1,6 @@
 #include "shell/settings/plugin_store_tile.h"
 
+#include "config/config_types.h"
 #include "i18n/i18n.h"
 #include "render/core/async_texture_cache.h"
 #include "ui/builders.h"
@@ -18,6 +19,18 @@ namespace settings {
     constexpr float kSourceBadgeMaxWidth = 120.0F;
 
   } // namespace
+
+  std::string pluginSourceDisplayName(std::string_view source) {
+    if (isDefaultPluginSourceName(source)) {
+      if (source == "official") {
+        return i18n::tr("settings.badges.official");
+      }
+      if (source == "community") {
+        return i18n::tr("settings.badges.community");
+      }
+    }
+    return std::string(source);
+  }
 
   PluginStoreTile::PluginStoreTile(float scale) : m_scale(scale) {
     setDirection(FlexDirection::Vertical);
@@ -177,25 +190,11 @@ namespace settings {
     m_nameLabel->setText(entry.name);
     m_versionLabel->setText(entry.resolvedVersion.empty() ? std::string() : "v" + entry.resolvedVersion);
 
-    if (source == "official") {
-      m_badge->setVisible(true);
-      m_badge->setParticipatesInLayout(true);
-      m_badge->setFill(colorSpecFromRole(ColorRole::Fill1));
-      m_badgeLabel->setText(i18n::tr("settings.badges.official"));
-      m_badgeLabel->setColor(colorSpecFromRole(ColorRole::Label1));
-    } else if (source == "community") {
-      m_badge->setVisible(true);
-      m_badge->setParticipatesInLayout(true);
-      m_badge->setFill(colorSpecFromRole(ColorRole::Fill1));
-      m_badgeLabel->setText(i18n::tr("settings.badges.community"));
-      m_badgeLabel->setColor(colorSpecFromRole(ColorRole::Label1));
-    } else {
-      m_badge->setVisible(true);
-      m_badge->setParticipatesInLayout(true);
-      m_badge->setFill(colorSpecFromRole(ColorRole::Fill1));
-      m_badgeLabel->setText(source);
-      m_badgeLabel->setColor(colorSpecFromRole(ColorRole::Label1));
-    }
+    m_badge->setVisible(true);
+    m_badge->setParticipatesInLayout(true);
+    m_badge->setFill(colorSpecFromRole(ColorRole::Fill1));
+    m_badgeLabel->setText(pluginSourceDisplayName(source));
+    m_badgeLabel->setColor(colorSpecFromRole(ColorRole::Label1));
 
     // The grid is where a user first meets a plugin, so an unusable or older-than-latest
     // entry has to say so here rather than only in the detail sheet.

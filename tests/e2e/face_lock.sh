@@ -196,6 +196,7 @@ with_noctalia '
   [[ $(called VerifyStartFor) == 3 ]] || fail "L4: verified after three judged misses ($(called VerifyStartFor))"
   wait_for "L4: no release after the last miss" grep -q "^Release" "$OUT/calls.txt"
   locked || fail "L4: a miss unlocked"
+  grep -q "^attempts " "$XDG_RUNTIME_DIR/andromeda/shell/password-required" || fail "L4: three misses do not require the password"
   case_done L4
 
 '

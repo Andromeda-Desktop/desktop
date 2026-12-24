@@ -2,6 +2,7 @@
 #include "i18n/i18n_service.h"
 #include "net/http_client.h"
 #include "system/location_service.h"
+#include "tests/async_file_wait.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -38,7 +39,7 @@ int main() {
   const auto configDir = configHome / "andromeda" / "shell";
   const auto configPath = configDir / "config.toml";
 
-  std::filesystem::remove_all(root);
+  removeTree(root);
   std::filesystem::create_directories(configDir);
   std::filesystem::create_directories(stateHome);
   std::filesystem::create_directories(cacheHome);
@@ -74,6 +75,6 @@ int main() {
     expect(!location.resolving(), "disabling automatic location should stop resolving");
   }
 
-  std::filesystem::remove_all(root);
+  removeTree(root);
   return g_failures == 0 ? 0 : 1;
 }

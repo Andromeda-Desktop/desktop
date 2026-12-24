@@ -1,5 +1,6 @@
 #pragma once
 
+#include "notification/focus.h"
 #include "core/latest_request.h"
 #include "core/timer_manager.h"
 #include "dbus/link/link_commands.h"
@@ -232,6 +233,8 @@ public:
   [[nodiscard]] bool phoneRinging(const std::string& deviceId) const { return m_phonesRinging.contains(deviceId); }
   // The phone's newest texts, newest first, while its messages switch is on.
   [[nodiscard]] const std::vector<LinkText>* texts(const std::string& deviceId) const;
+  // The ringing call is one the running Focus keeps off the desktop; the phone itself still rings.
+  [[nodiscard]] bool callHeld() const noexcept { return m_callHeld; }
   // The phone's contact name for a number, else the number.
   [[nodiscard]] std::string contactName(const std::string& deviceId, const std::string& address) const;
 
@@ -345,6 +348,8 @@ private:
   std::uint32_t m_ringNotification = 0;
   Timer m_ringRepeat;
   Timer m_ringLimit;
+  bool m_callHeld = false;
+  focus::RecentCalls m_recentCalls;
   // Incoming-call notifications by phone, and their phone by notification id.
   std::unordered_map<std::string, std::uint32_t> m_callNotifications;
   std::unordered_map<std::uint32_t, std::string> m_callDevices;

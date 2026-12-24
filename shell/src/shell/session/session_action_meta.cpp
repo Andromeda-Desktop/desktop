@@ -8,6 +8,7 @@ namespace session_action {
 
     [[nodiscard]] bool isBuiltinAction(std::string_view action) {
       return action == "lock"
+          || action == "lock_down"
           || action == "logout"
           || action == "suspend"
           || action == "lock_and_suspend"
@@ -25,6 +26,9 @@ namespace session_action {
   const char* labelKey(std::string_view action) {
     if (action == "lock") {
       return "session.actions.lock";
+    }
+    if (action == "lock_down") {
+      return "session.actions.lock-down";
     }
     if (action == "logout") {
       return "session.actions.logout";
@@ -54,7 +58,7 @@ namespace session_action {
   }
 
   const char* defaultGlyph(std::string_view action) {
-    if (action == "lock") {
+    if (action == "lock" || action == "lock_down") {
       return "lock";
     }
     if (action == "logout") {
@@ -85,6 +89,9 @@ namespace session_action {
   }
 
   std::optional<std::string_view> canonicalActionName(std::string_view ipcOrConfigAction) {
+    if (ipcOrConfigAction == "lock-down") {
+      return std::string_view{"lock_down"};
+    }
     if (ipcOrConfigAction == "lock-and-suspend") {
       return std::string_view{"lock_and_suspend"};
     }

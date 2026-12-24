@@ -1,5 +1,6 @@
 #include "scene/glass_mask.h"
 
+#include "config/config.h"
 #include "server/surface_motion.h"
 #include "wlr.h"
 
@@ -12,6 +13,9 @@ namespace andromeda {
     // A coverage mask reads as a distance map that holds half a px each way: its own antialiasing is the outline.
     constexpr float kCoverageSpread = 0.5F;
     constexpr int kBackdropRecheckMs = 16;
+
+    // Reduced motion switches the front at once, as it does the client's blur behind the clock.
+    bool frontFades() { return config().animation.enabled && !config().appearance.reduceMotion; }
   } // namespace
 
   int GlassMask::pollBackdrop(const DskSurfaceManager* dsk, wlr_surface* surface) {
@@ -35,11 +39,77 @@ namespace andromeda {
   }
 
   bool GlassMask::tick(double nowMsec) {
-    if (!m_tone.tick(nowMsec)) {
-      return false;
+    const bool toned = m_tone.tick(nowMsec);
+    if (toned) {
+      applyLook();
     }
-    applyLook();
-    return true;
+    const bool fronted = m_frontStrength.tick(nowMsec);
+    if (fronted) {
+      if (m_frontLeaving && !m_frontStrength.animating()) {
+        dropFront();
+      } else {
+        applyFront();
+      }
+    }
+    return toned || fronted;
+  }
+
+  void GlassMask::applyFront() {
+    m_blur.setFront(m_front, static_cast<float>(std::clamp(m_frontStrength.current(), 0.0, 1.0)));
+  }
+
+  void GlassMask::updateFront(wlr_scene_tree* tree, const DskSurfaceManager::State& state, bool maskShown) {
+    if (state.glassMaskFront == nullptr) {
+      leaveFront(maskShown);
+      return;
+    }
+    if (m_front != nullptr && !m_frontLeaving && m_frontSerial == state.glassMaskFrontSerial) {
+      return;
+    }
+    const bool added = m_front == nullptr;
+    const bool fades = added && maskShown && frontFades();
+    wlr_scene_buffer* front = wlr_scene_buffer_create(tree, state.glassMaskFront);
+    if (front == nullptr) {
+      dropFront();
+      return;
+    }
+    wlr_scene_node_set_enabled(&front->node, false);
+    if (!added) {
+      wlr_scene_node_destroy(&m_front->node);
+    } else {
+      m_frontStrength.snap(fades ? 0.0 : 1.0);
+    }
+    // A new front, or one that returns while the last one leaves, goes on to full from where it is.
+    if (fades || m_frontLeaving) {
+      m_frontStrength.steerSpring(1.0, SurfaceMotion::springConfig(SurfaceMotion::Curve::SpringClose));
+    }
+    m_frontLeaving = false;
+    m_front = front;
+    m_frontSerial = state.glassMaskFrontSerial;
+  }
+
+  void GlassMask::leaveFront(bool maskShown) {
+    if (m_front == nullptr || m_frontLeaving) {
+      return;
+    }
+    if (!maskShown || !frontFades()) {
+      dropFront();
+      return;
+    }
+    // A front goes as something opens over the picture and comes back as it closes: the client's springs for that.
+    m_frontStrength.steerSpring(0.0, SurfaceMotion::springConfig(SurfaceMotion::Curve::SpringOpen));
+    m_frontLeaving = true;
+  }
+
+  void GlassMask::dropFront() {
+    m_frontLeaving = false;
+    m_frontStrength.snap(1.0);
+    if (m_front != nullptr) {
+      // Unset on the blur before the node goes: only that damages it.
+      m_blur.setFront(nullptr, 1.0F);
+      wlr_scene_node_destroy(&m_front->node);
+      m_front = nullptr;
+    }
   }
 
   void GlassMask::applyLook() {
@@ -53,6 +123,7 @@ namespace andromeda {
       m_mask = nullptr;
     }
     m_serial = 0;
+    dropFront();
     m_blur.hide();
   }
 
@@ -61,6 +132,7 @@ namespace andromeda {
       hide();
       return;
     }
+    const bool maskShown = m_mask != nullptr;
     if (m_mask == nullptr || m_serial != state->glassMaskSerial) {
       // A new node per mask: changing the blur's mask source damages it, a new buffer on a hidden node would not.
       if (m_mask != nullptr) {
@@ -84,6 +156,8 @@ namespace andromeda {
       m_blur.setMaskShape(kCoverageSpread, static_cast<float>(std::min(box.width, box.height)));
     }
     applyLook();
+    m_opacity = state->glassMaskOpacity;
+    applyAlpha();
     m_blur.setLive(true);
     m_blur.setBackdropSampling(true);
     m_blur.update(
@@ -91,6 +165,8 @@ namespace andromeda {
         SurfaceBlurOptions{.ignoreAlpha = 0.0F, .enabled = true, .optimized = false, .always = true}, 1.0F, m_mask
     );
     m_blur.raiseToTop();
+    updateFront(tree, *state, maskShown);
+    applyFront();
   }
 
 } // namespace andromeda

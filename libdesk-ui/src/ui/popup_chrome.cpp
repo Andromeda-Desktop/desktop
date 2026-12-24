@@ -124,6 +124,7 @@ namespace popup_chrome {
     placeCard(config.anchorX, config.anchorWidth, config.offsetX, anchor.x, gravity.x, bleed.left, bleed.right);
     placeCard(config.anchorY, config.anchorHeight, config.offsetY, anchor.y, gravity.y, bleed.up, bleed.down);
     config.anchor = anchorAt(anchor);
+    config.opening = OpeningGlass{.role = glass::Role::Menu, .rect = geometry.inputRect()};
   }
 
   Attachment drawnAttachment(

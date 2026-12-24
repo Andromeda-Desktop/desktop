@@ -28,7 +28,8 @@ namespace andromeda {
     [[nodiscard]] bool animating() const;
     // Where the lens is now, in the coordinates given to moveTo.
     [[nodiscard]] wlr_box box() const;
-    void draw(const wlr_box& box, int radius, float opacity);
+    // `light`: the plate of the light scheme, for a lens on glass with black ink.
+    void draw(const wlr_box& box, int radius, float opacity, bool light);
     void hide();
 
   private:

@@ -27,6 +27,7 @@ class FrameStatsSink;
 class NativeEglWindow;
 class Node;
 class RenderContext;
+class Surface;
 
 struct InputRect {
   int x = 0;
@@ -82,6 +83,15 @@ struct GlassCard {
   bool shadow = false;
   std::uint32_t inkGroup = 0;
   Node* inkRoot = nullptr;
+};
+
+// The glass a new surface will show once its content is drawn, in surface-local logical px. The compositor picks its ink
+// from what lies there while the content is prepared.
+struct OpeningGlass {
+  glass::Role role = glass::Role::Panel;
+  InputRect rect{};
+  // The surface goes on showing the glass of this one and looks the same. Read only while the new surface initializes.
+  const Surface* goesOnFrom = nullptr;
 };
 
 struct SurfaceIdleProfileEntry {
@@ -257,6 +267,8 @@ public:
   // describes the wallpaper, does not apply and the lift is 0.
   enum class GlassBackdrop : std::uint8_t { Compositor, Own };
   void setGlassBackdrop(GlassBackdrop backdrop);
+  // Before setRenderContext(): false when no node of this window ever uses setClipRadii; it then has no stencil buffer.
+  void setRoundedClips(bool used) noexcept { m_renderTarget.setRoundedClips(used); }
   void setRenderContext(RenderContext* ctx);
   void setWallpaperMask(std::optional<WallpaperMaskDrawParams> mask);
   [[nodiscard]] RenderContext* renderContext() const noexcept { return m_renderContext; }
@@ -271,6 +283,8 @@ public:
   [[nodiscard]] std::uint32_t bufferHeightFor(std::uint32_t logicalHeight) const noexcept;
 
   [[nodiscard]] static bool hasPendingFrameWork();
+  // A first buffer was committed.
+  [[nodiscard]] bool presentedOnce() const noexcept { return m_presentedOnce; }
   static void drainPendingFrameWork();
   [[nodiscard]] static bool hasPendingRenders();
   static void drainPendingRenders();
@@ -330,6 +344,8 @@ protected:
   void setRunning(bool running) noexcept { m_running = running; }
   void setBufferScale(std::int32_t bufferScale) noexcept { m_bufferScale = bufferScale; }
   [[nodiscard]] bool configured() const noexcept { return m_configured; }
+  // The first queued render prepares its content, then lets the loop read once what the platform sent meanwhile.
+  void readEventsBeforeFirstRender() noexcept { m_eventsBeforeFirstRender = true; }
 
 private:
   struct InvalidationToken {};
@@ -400,6 +416,7 @@ private:
   bool m_frameCallbackShouldTick = false;
   bool m_nextFrameCallbackShouldTick = false;
   bool m_renderQueued = false;
+  bool m_eventsBeforeFirstRender = false;
   bool m_stateCommitQueued = false;
   float m_pendingFrameDeltaMs = 0.0F;
   std::optional<std::chrono::steady_clock::time_point> m_pendingFrameTime;

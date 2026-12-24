@@ -43,6 +43,9 @@ public:
   bool fallBack();
   void setPaused(bool paused);
   [[nodiscard]] bool usesDmabuf() const noexcept { return m_dmabuf; }
+  // Known after the first frame. vapostproc also takes frames that a software decoder uploads, so usesDmabuf() is not
+  // enough.
+  [[nodiscard]] bool decodesOnGpu() const;
 
   // LockShader source that covers the target with iChannel0 (the frame), cropping the overflow like a wallpaper.
   static constexpr const char* kCoverShader = R"(
@@ -58,13 +61,18 @@ private:
   void start();
   void stop() noexcept;
   void releaseSample() noexcept;
+  // Plays from the start as a segment; `flush` is GST_SEEK_FLAG_FLUSH or GST_SEEK_FLAG_NONE.
+  bool seekToStart(int flush);
 
   std::string m_path;
   bool m_dmabuf = false;
   bool m_paused = false;
   bool m_hadFrame = false;
+  // The first segment seek of this pipeline was sent.
+  bool m_segments = false;
   sys::WakeFd m_wake;
   GstElement* m_pipeline = nullptr;
+  GstElement* m_convert = nullptr;
   GstElement* m_sink = nullptr;
   std::uint32_t m_fourcc = 0;
   std::uint64_t m_modifier = 0;

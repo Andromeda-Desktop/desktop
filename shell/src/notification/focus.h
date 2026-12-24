@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // Focus modes (docs/focus.md §3): what may break through while a Focus is on, and which Focus is on.
@@ -23,7 +24,12 @@ namespace focus {
     bool repeatedCalls = true; // the same caller twice in 3 min breaks through
     People messages = People::Nobody;
     bool timeSensitive = true;
+    bool callsSet = false; // the user chose `calls`: only then does it keep a phone call off the desktop
+
+    bool operator==(const Focus&) const = default;
   };
+
+  [[nodiscard]] std::vector<Focus> builtInFocuses();
 
   struct Active {
     std::string focusId;
@@ -62,6 +68,16 @@ namespace focus {
   // Pure: `active` is the Focus on now, nullptr when none.
   [[nodiscard]] Decision decide(const Focus* active, const Incoming& n, bool screenShared);
 
+  // Who called lately, for "the same caller twice in 3 min".
+  class RecentCalls {
+  public:
+    // Notes a call; true when `caller` also called within the 3 minutes before. An unknown caller never repeats.
+    bool note(const std::string& caller, std::int64_t nowEpochSec);
+
+  private:
+    std::vector<std::pair<std::string, std::int64_t>> m_calls;
+  };
+
   // The Focus list and the one on now. Saving is the owner's: it reads active() after each change callback.
   class FocusService {
   public:
@@ -73,6 +89,8 @@ namespace focus {
     // The active Focus, nullptr when none or when its end time is past at `nowEpochSec`.
     [[nodiscard]] const Focus* current(std::int64_t nowEpochSec) const;
 
+    // Replaces the list; a Focus that is on stays on with its new rules.
+    void configure(std::vector<Focus> focuses) { m_focuses = std::move(focuses); }
     // False for an unknown id.
     bool start(std::string_view id, std::optional<std::int64_t> untilEpochSec, std::string startedBy);
     void end();

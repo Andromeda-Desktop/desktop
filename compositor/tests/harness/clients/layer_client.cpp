@@ -9,6 +9,7 @@
 // dsk-launch-from LABEL X Y W H. Each
 // prints done after its frame callbacks arrive.
 // LAYER_IMAGE names a raw width x height BGRA file (magick ... bgra:file) that replaces the fill of every buffer.
+// LAYER_OPENING ("<role> <x> <y> <width> <height>") announces that glass before the first commit.
 // LAYER_NAMESPACE sets the layer surface namespace. `token-on-click` behaves like the shell dock: each left press
 // requests an xdg-activation token with that press serial and no surface, and prints `token NAME`. TOKEN_APP_ID is the
 // app id that token names.
@@ -95,8 +96,10 @@ namespace {
       .document_offer = [](void*, dsk_surface_v1*, uint32_t) {},
       .document_observer = [](void*, dsk_surface_v1*, uint32_t) {},
       .document_placement = [](void*, dsk_surface_v1*, uint32_t) {},
-      .ink = [](void*, dsk_surface_v1*, dsk_shape_v1* shape, uint32_t ink, uint32_t animate) {
-        std::println("dsk-ink {} {} {}", shape != nullptr ? "shape" : "surface",
+      .ink = [](void* data, dsk_surface_v1*, dsk_shape_v1* shape, uint32_t ink, uint32_t animate) {
+        // `data`: another name for the surface.
+        const char* surface = data != nullptr ? static_cast<const char*>(data) : "surface";
+        std::println("dsk-ink {} {} {}", shape != nullptr ? "shape" : surface,
                      ink == DSK_SURFACE_V1_GLASS_INK_BLACK ? "black" : "white", animate);
         std::fflush(stdout);
       },
@@ -171,6 +174,7 @@ namespace {
     Buffer sourceBuffer;
     wl_subsurface* childSubsurface = nullptr;
     Buffer childBuffer;
+    std::vector<Buffer> glassBuffers;
     wl_surface* frameSurface = nullptr;
     std::string commands;
     std::string commandLabel;
@@ -504,6 +508,34 @@ namespace {
         dsk_surface_v1_add_listener(state.dskSurface, &kDskSurfaceListener, nullptr);
       }
       dsk_surface_v1_launch_from(state.dskSurface, x, y, w, h);
+    } else if (action == "dsk-goes-on") {
+      // dsk-goes-on <label> <role> <x> <y> <width> <height>: a second top-layer surface announces that glass, going on
+      // from the first one's (v33); its ink prints as "dsk-ink goes-on". It never draws and lives until the client ends.
+      uint32_t role = 0;
+      int x = 0;
+      int y = 0;
+      int w = 0;
+      int h = 0;
+      command >> role >> x >> y >> w >> h;
+      if (state.dskSurface == nullptr || command.fail()) {
+        state.failed = state.closed = true;
+        return;
+      }
+      static char name[] = "goes-on";
+      static constexpr zwlr_layer_surface_v1_listener kListener = {
+          .configure = [](void*, zwlr_layer_surface_v1*, uint32_t, uint32_t, uint32_t) {},
+          .closed = [](void*, zwlr_layer_surface_v1*) {},
+      };
+      wl_surface* surface = wl_compositor_create_surface(state.compositor);
+      zwlr_layer_surface_v1* layer = zwlr_layer_shell_v1_get_layer_surface(
+          state.layerShell, surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_TOP, name
+      );
+      zwlr_layer_surface_v1_add_listener(layer, &kListener, nullptr);
+      zwlr_layer_surface_v1_set_size(layer, static_cast<uint32_t>(x + w), static_cast<uint32_t>(y + h));
+      dsk_surface_v1* dsk = dsk_surface_manager_v1_get_surface(state.dskManager, surface);
+      dsk_surface_v1_add_listener(dsk, &kDskSurfaceListener, name);
+      dsk_surface_v1_announce_glass(dsk, role, x, y, w, h, state.dskSurface);
+      wl_surface_commit(surface);
     } else if (action == "dsk-elevation") {
       // dsk-elevation <label> <level>: 0 none, 1 e1, 2 e2.
       uint32_t level = 0;
@@ -530,6 +562,80 @@ namespace {
         dsk_surface_v1_add_listener(state.dskSurface, &kDskSurfaceListener, nullptr);
       }
       dsk_surface_v1_set_secure(state.dskSurface, secure);
+    } else if (action == "dsk-glass-mask" || action == "dsk-glass-front" || action == "dsk-glass-opacity") {
+      // dsk-glass-mask <label> <x> <y> <w> <h>: glass in the shape of that box inset by 4 px; a zero size removes it.
+      // dsk-glass-front <label> <alpha>: a front over the left half of the mask's box; -1 removes it.
+      // dsk-glass-opacity <label> <percent>.
+      // All need LAYER_DSK_VERSION=34.
+      if (state.dskManager == nullptr) {
+        state.failed = state.closed = true;
+        return;
+      }
+      if (state.dskSurface == nullptr) {
+        state.dskSurface = dsk_surface_manager_v1_get_surface(state.dskManager, state.surface);
+        dsk_surface_v1_add_listener(state.dskSurface, &kDskSurfaceListener, nullptr);
+      }
+      if (dsk_surface_v1_get_version(state.dskSurface) < DSK_SURFACE_V1_SET_GLASS_MASK_FRONT_SINCE_VERSION) {
+        state.failed = state.closed = true;
+        return;
+      }
+      if (action == "dsk-glass-opacity") {
+        int percent = 100;
+        command >> percent;
+        dsk_surface_v1_set_glass_mask_opacity(state.dskSurface, wl_fixed_from_double(percent / 100.0));
+      } else if (action == "dsk-glass-front") {
+        int alpha = 0;
+        command >> alpha;
+        wl_buffer* front = nullptr;
+        if (alpha >= 0) {
+          Buffer buffer = createBuffer(state, 100, 1);
+          if (buffer.resource == nullptr) {
+            state.failed = state.closed = true;
+            return;
+          }
+          auto* pixels = static_cast<uint32_t*>(buffer.pixels);
+          for (int x = 0; x < 100; ++x) {
+            pixels[x] = x < 50 ? static_cast<uint32_t>(alpha) << 24 : 0U;
+          }
+          front = buffer.resource;
+          state.glassBuffers.push_back(buffer);
+        }
+        dsk_surface_v1_set_glass_mask_front(state.dskSurface, front);
+      } else {
+        int x = 0, y = 0, width = 0, height = 0;
+        command >> x >> y >> width >> height;
+        wl_buffer* mask = nullptr;
+        if (width > 0 && height > 0) {
+          Buffer buffer = createBuffer(state, width, height);
+          if (buffer.resource == nullptr) {
+            state.failed = state.closed = true;
+            return;
+          }
+          // A rectangle as a distance map: alpha and red hold 0.5 - distance / (2 * spread), no normal.
+          constexpr float kSpread = 4.0F;
+          auto* pixels = static_cast<uint32_t*>(buffer.pixels);
+          for (int row = 0; row < height; ++row) {
+            for (int column = 0; column < width; ++column) {
+              const float px = static_cast<float>(column) + 0.5F;
+              const float py = static_cast<float>(row) + 0.5F;
+              const float inside = std::min(
+                  {px - kSpread, static_cast<float>(width) - kSpread - px, py - kSpread,
+                   static_cast<float>(height) - kSpread - py}
+              );
+              const auto value = static_cast<uint32_t>(
+                  std::clamp(0.5F + inside / (2.0F * kSpread), 0.0F, 1.0F) * 65535.0F
+              );
+              pixels[row * width + column] = (value >> 8) << 24 | (value & 0xFFU) << 16 | 0x8080U;
+            }
+          }
+          mask = buffer.resource;
+          state.glassBuffers.push_back(buffer);
+          dsk_surface_v1_set_glass_mask_shape(
+              state.dskSurface, wl_fixed_from_double(kSpread), wl_fixed_from_int(height)
+          );
+        }
+        dsk_surface_v1_set_glass_mask(state.dskSurface, mask, x, y, width, height);
+      }
     } else if (action == "dsk-probe") {
       // dsk-probe <label> <0|1>: needs LAYER_DSK_VERSION=21; prints dsk-luminance lines.
       uint32_t enabled = 0;
@@ -1122,6 +1228,22 @@ int main(int argc, char** argv) {
     }
   }
   zwlr_layer_surface_v1_set_anchor(state.layerSurface, anchors);
+  if (const char* opening = std::getenv("LAYER_OPENING"); opening != nullptr) {
+    std::istringstream announced(opening);
+    uint32_t role = 0;
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+    announced >> role >> x >> y >> width >> height;
+    if (announced.fail() || state.dskManager == nullptr) {
+      std::println(stderr, "layer-client: LAYER_OPENING needs a role, a box and dsk_surface_manager_v1");
+      return EXIT_FAILURE;
+    }
+    state.dskSurface = dsk_surface_manager_v1_get_surface(state.dskManager, state.surface);
+    dsk_surface_v1_add_listener(state.dskSurface, &kDskSurfaceListener, nullptr);
+    dsk_surface_v1_announce_glass(state.dskSurface, role, x, y, width, height, nullptr);
+  }
   wl_surface_commit(state.surface);
 
   const bool control = std::getenv("LAYER_CONTROL") != nullptr;

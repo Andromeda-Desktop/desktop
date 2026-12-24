@@ -45,5 +45,21 @@ struct AuthGreetingOptions {
   bool waiting = false;
 };
 
+struct AuthLogoOptions {
+  // lockscreen.logo; off = no logo.
+  bool enabled = false;
+  // Not under Reduce Motion or power saver: the logo plays; else it fades in.
+  bool motion = true;
+  // The eye first peeks over the edges of the screen (the login screen).
+  bool peeks = false;
+  // Bumped each time the logo should play.
+  std::uint32_t play = 0;
+  // A play is on its way: hidden until `play` moves.
+  bool waiting = false;
+};
+
+// The logo fields of the auth column state (lock screen, its editor, greeter).
+void fillAuthLogo(AuthColumn::State& state, const AuthLogoOptions& options);
+
 // The greeting fields of the auth column state (lock screen, its editor, greeter).
 void fillAuthGreeting(AuthColumn::State& state, const AuthGreetingOptions& options);

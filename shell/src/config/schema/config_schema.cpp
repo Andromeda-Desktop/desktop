@@ -119,7 +119,6 @@ namespace noctalia::config::schema {
   } // namespace
 
   const Schema<OsdConfig>& osdSchema() {
-    // More-options clusters: where the OSD shows; other rows stay in the main "osd" group.
     static const Schema<OsdConfig> s = {
         field(
             &OsdConfig::enabled, "enabled",
@@ -128,24 +127,6 @@ namespace noctalia::config::schema {
                 .group = "osd",
                 .label = "shell.osd-enabled",
                 .tags = "hud overlay master enable disable all",
-            }
-        ),
-        field(
-            &OsdConfig::position, "position",
-            RowSpec{
-                .kind = RowSpec::Kind::Select,
-                .section = "notifications",
-                .group = "osd",
-                .label = "shell.osd-position",
-                .tags = "hud overlay volume brightness horizontal text",
-                .choices = {{"top_right", "settings.options.screen-position.top-right"},
-                            {"top_left", "settings.options.screen-position.top-left"},
-                            {"top_center", "settings.options.screen-position.top-center"},
-                            {"bottom_right", "settings.options.screen-position.bottom-right"},
-                            {"bottom_left", "settings.options.screen-position.bottom-left"},
-                            {"bottom_center", "settings.options.screen-position.bottom-center"},
-                            {"center_right", "settings.options.screen-position.center-right"},
-                            {"center_left", "settings.options.screen-position.center-left"}},
             }
         ),
     };
@@ -175,6 +156,10 @@ namespace noctalia::config::schema {
         field(
             &LockscreenConfig::lockBeforeSuspend, "lock_before_suspend",
             lock("lockscreen.lock-before-suspend", "lock screen before suspend sleep lid close prepareforsleep")
+        ),
+        field(
+            &LockscreenConfig::lockAfterScreenOff, "lock_after_screen_off",
+            lock("lockscreen.lock-after-screen-off", "lock screen password after screen off blank idle dpms wake")
         ),
         field(&LockscreenConfig::dnd, "dnd", lock("lockscreen.dnd", "lock screen do not disturb dnd notifications")),
         field(
@@ -229,6 +214,10 @@ namespace noctalia::config::schema {
         field(
             &LockscreenConfig::ownerMessage, "owner_message",
             lock("lockscreen.owner-message", "lock screen owner message lost found contact", RowSpec::Kind::Text)
+        ),
+        field(
+            &LockscreenConfig::logo, "logo",
+            lock("lockscreen.logo", "lock screen andromeda logo animation eye login startup wake")
         ),
         field(
             &LockscreenConfig::greeting, "greeting",
@@ -557,6 +546,10 @@ namespace noctalia::config::schema {
         field(&FocusFilterConfig::scheme, "scheme"),
         field(&FocusFilterConfig::bars, "bars"),
         field(&FocusFilterConfig::hideBadges, "hide_badges"),
+        field(&FocusFilterConfig::apps, "apps"),
+        field(&FocusFilterConfig::calls, "calls"),
+        field(&FocusFilterConfig::repeatedCalls, "repeated_calls"),
+        field(&FocusFilterConfig::timeSensitive, "time_sensitive"),
     };
     return s;
   }
@@ -1886,6 +1879,9 @@ namespace noctalia::config::schema {
                   .tags = "launcher pinned apps",
               }
           ),
+          field(&ShellConfig::LauncherConfig::nicknames, "nicknames"),
+          field(&ShellConfig::LauncherConfig::favorites, "favorites"),
+          field(&ShellConfig::LauncherConfig::quicklinks, "quicklinks"),
           enumField(
               &ShellConfig::LauncherConfig::emojiSkinTone, "emoji_skin_tone", kEmojiSkinTones,
               RowSpec{

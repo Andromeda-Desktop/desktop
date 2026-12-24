@@ -41,6 +41,28 @@ int main() {
   // The rect fills the top half: rows come top-down.
   TEST_CHECK(at(4, 2)[0] == 255 && at(4, 2)[1] == 0 && at(4, 2)[3] == 255);
   TEST_CHECK(at(4, 12)[3] == 0);
+
+  // A smoothed rect with sharp corners on whole pixels covers each of its pixels fully, wherever it starts and ends.
+  auto* sharp = static_cast<RectNode*>(root.children().front().get());
+  sharp->setStyle({.fill = rgba(1.0F, 0.0F, 0.0F)});
+  for (std::uint32_t place = 0; place < 16; ++place) {
+    const std::uint32_t x = 2 + (place & 1U);
+    const std::uint32_t y = 2 + (place >> 1U & 1U);
+    const std::uint32_t w = 8 + (place >> 2U & 1U);
+    const std::uint32_t h = 8 + (place >> 3U);
+    sharp->setPosition(static_cast<float>(x), static_cast<float>(y));
+    sharp->setSize(static_cast<float>(w), static_cast<float>(h));
+    TEST_CHECK(context.renderScene(target, &root));
+    TEST_CHECK(context.readPixels(target, pixels));
+    int wrong = 0;
+    for (std::uint32_t py = 0; py < kSize; ++py) {
+      for (std::uint32_t px = 0; px < kSize; ++px) {
+        const bool inside = px >= x && px < x + w && py >= y && py < y + h;
+        wrong += at(px, py)[3] != (inside ? 255 : 0) ? 1 : 0;
+      }
+    }
+    TEST_CHECK(wrong == 0);
+  }
   target.destroy();
 
   // An image at a fractional origin draws on whole buffer pixels: no edge pixel is partly covered.
@@ -100,6 +122,20 @@ int main() {
     TEST_CHECK(alpha(y) <= alpha(y - 1));
   }
   TEST_CHECK(alpha(26) > 40 && alpha(26) < 215);
+
+  // Sideways, from the edges of the clip: here they lie 2 px outside the node.
+  Node* sideways = fadedRoot.children().front().get();
+  sideways->setPosition(2.0F, 0.0F);
+  sideways->setSize(kSize - 4, 32);
+  sideways->setClipOutset(2.0F, 2.0F, 0.0F);
+  sideways->setEdgeFade(4.0F, 4.0F, true);
+  sideways->children().front()->setPosition(-2.0F, 0.0F);
+  TEST_CHECK(context.renderScene(faded, &fadedRoot));
+  TEST_CHECK(context.readPixels(faded, fadedPixels));
+  const auto across = [&fadedPixels](std::uint32_t x) { return int{fadedPixels[(16 * kSize + x) * 4 + 3]}; };
+  TEST_CHECK(across(0) < 40 && across(kSize - 1) < 40);
+  TEST_CHECK(across(2) > 40 && across(2) < 215);
+  TEST_CHECK(across(5) == 255 && across(kSize - 6) == 255 && alpha(0) == 255 && alpha(31) == 255);
   faded.destroy();
 
   // A transition frozen halfway and used as the source of the next one shows the same pixels, whatever the fill mode.

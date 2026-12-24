@@ -41,10 +41,13 @@ namespace {
 Scrollbar::Scrollbar() {
   m_paletteConn = paletteChanged().connect([this] { applyPalette(); });
 
+  setOpacity(m_reveal);
+
   auto thumb = std::make_unique<RectNode>();
   m_thumb = static_cast<RectNode*>(addChild(std::move(thumb)));
 
   auto trackArea = std::make_unique<InputArea>();
+  trackArea->setAcceptedButtons(0); // a press goes to the content below
   trackArea->setOnAxisHandler([this](const InputArea::PointerData& data) {
     if (!acceptsScrollAxis(data, m_orientation) || !m_onScrollChanged) {
       return false;
@@ -159,21 +162,7 @@ void Scrollbar::update(float viewportExtent, float contentExtent, float scrollOf
   }
 }
 
-void Scrollbar::setAutoHide(bool autoHide) {
-  m_autoHide = autoHide;
-  m_hideTimer.stop();
-  if (m_revealAnim != 0 && animationManager() != nullptr) {
-    animationManager()->cancel(m_revealAnim);
-  }
-  m_revealAnim = 0;
-  m_reveal = autoHide ? 0.0F : 1.0F;
-  setOpacity(m_reveal);
-}
-
 void Scrollbar::reveal() {
-  if (!m_autoHide) {
-    return;
-  }
   driveReveal(1.0F);
   m_hideTimer.start(std::chrono::milliseconds{Tokens::componentScrollbarHideMs}, [this] {
     if (m_expansion > 0.0F) {
@@ -207,8 +196,7 @@ void Scrollbar::applyGeometry() {
     return;
   }
 
-  // The reserved gutter is one base thickness wide; the expansion grows inward, over the
-  // content, so the outer edge stays put and no relayout is needed while hovering.
+  // The expansion grows inward: the outer edge stays put.
   const float thick = thickness();
   const float overlay = thick - Style::scrollbarWidth * m_contentScale;
   m_crossOffset = Style::rtl() && m_orientation == ScrollOrientation::Vertical ? 0.0F : -overlay;
@@ -284,7 +272,7 @@ void Scrollbar::setCurrentMark(std::optional<float> mark, const ColorSpec& color
 void Scrollbar::applyMarks(float trackExtent) {
   const float length = Tokens::componentScrollbarHoverWidth * m_contentScale;
   const float thick = Tokens::componentScrollbarMarkThickness * m_contentScale;
-  // Flush with the bar's outer edge, so a mark never reaches past the gutter.
+  // Flush with the bar's outer edge.
   const float cross = Style::rtl() && m_orientation == ScrollOrientation::Vertical
       ? m_crossOffset
       : m_crossOffset + thickness() - length;

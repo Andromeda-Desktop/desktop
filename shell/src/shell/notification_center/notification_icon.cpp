@@ -6,6 +6,20 @@
 #include "render/core/texture_manager.h"
 #include "system/icon_resolver.h"
 
+#include <algorithm>
+
+bool isNotificationPicture(const NotificationImageData& image) {
+  if (image.width <= 0 || image.height <= 0 || std::max(image.width, image.height) < 240) {
+    return false;
+  }
+  const float aspect = static_cast<float>(image.width) / static_cast<float>(image.height);
+  return aspect >= 1.2F || aspect <= 0.8F;
+}
+
+float notificationPictureHeight(const NotificationImageData& image, float width) {
+  return std::clamp(width * static_cast<float>(image.height) / static_cast<float>(std::max(image.width, 1)), 72.0F, 160.0F);
+}
+
 NotificationIconResult loadNotificationIcon(
     Image& image, Renderer& renderer, const NotificationIconSource& source, IconResolver* resolver,
     const ImageRequest& request, const NotificationIconRemote* remote

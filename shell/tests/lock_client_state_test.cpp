@@ -76,7 +76,7 @@ namespace {
       }
       if (requested && !(ok && propActive)) {
         out.sendLock = reason;
-      } else if (locked && reason == "phone") {
+      } else if (locked && (reason == "phone" || reason == "lockdown")) {
         out.sendLock = reason;
       }
       if (!resolved) {
@@ -98,7 +98,7 @@ namespace {
     }
 
     Out lock(const std::string& asked) {
-      if (!(requested || locked) || asked == "phone") {
+      if (!(requested || locked) || asked == "phone" || asked == "lockdown") {
         reason = asked;
       }
       requested = true;
@@ -200,7 +200,7 @@ namespace {
   }
 
   void randomSequencesMatchTheFlags() {
-    const std::array<const char*, 4> reasons{"user", "phone", "sleep", "relock"};
+    const std::array<const char*, 5> reasons{"user", "phone", "lockdown", "sleep", "relock"};
     const std::array<const char*, 3> states{"locked", "unlocked", "aborted"};
     for (std::uint32_t seed = 1; seed <= 4000; ++seed) {
       std::mt19937 rng(seed);

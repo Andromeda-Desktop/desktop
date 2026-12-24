@@ -43,6 +43,16 @@ namespace search_ranker {
     return std::min(rawBoost, kTypedUsageScoreCap);
   }
 
+  double pickBoost(double weight) {
+    constexpr double kOnce = 800.0;
+    constexpr double kAgain = 4000.0;
+    constexpr double kLeads = 1.5;
+    if (weight < 0.1) {
+      return 0.0; // last picked weeks ago
+    }
+    return weight >= kLeads ? kAgain + 10.0 * std::min(weight, 100.0) : kOnce * std::min(weight, 1.0);
+  }
+
   void sort(std::vector<LauncherResult>& results, const std::vector<std::string>& demotedProviders) {
     const auto demoted = [&](const LauncherResult& result) {
       return std::ranges::find(demotedProviders, result.providerId) != demotedProviders.end();

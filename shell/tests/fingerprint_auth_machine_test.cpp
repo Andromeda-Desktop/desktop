@@ -125,7 +125,10 @@ namespace {
             && machine.phase() != Phase::StartingVerify && machine.phase() != Phase::Verifying
         );
       }
-      TEST_CHECK(machine.retries() <= fingerprint_auth::kMaxRetries);
+      TEST_CHECK(machine.misses() <= fingerprint_auth::kMaxMisses);
+      if (machine.lockedOut()) {
+        TEST_CHECK(!machine.available());
+      }
     }
 
     // fprintd exits and the bus activates a new one. Replies it sent arrive first; calls it never served fail; then
@@ -177,7 +180,7 @@ namespace {
     std::mt19937 random(seed);
     World world;
     for (int step = 0; step < 400; ++step) {
-      switch (random() % 13U) {
+      switch (random() % 14U) {
       case 0:
         world.send(world.machine.start());
         break;
@@ -205,7 +208,8 @@ namespace {
         world.restartService();
         break;
       case 7:
-        if (random() % 4U == 0U) {
+        // A new lock: the last one ended with a stop.
+        if (world.machine.phase() == Phase::Off) {
           world.machine.resetAttempts();
         }
         break;
@@ -250,25 +254,32 @@ namespace {
     TEST_CHECK(machine.phase() == Phase::Off);
   }
 
-  // Each miss re-arms the verify until kMaxRetries re-arms ran; the next miss ends the attempt without another retry.
-  void missesStopAtRetryLimit(Status miss) {
-    Machine machine;
-    machine.start();
-    machine.deviceReply(machine.attempt(), true);
-    TEST_CHECK(machine.claimReply(true) == fingerprint_auth::VerifyStart);
+  // Runs start() or the retry through to a listening sensor.
+  void listen(Machine& machine, Commands commands) {
+    if ((commands & fingerprint_auth::RequestDevice) != 0) {
+      commands = machine.deviceReply(machine.attempt(), true);
+    }
+    if ((commands & fingerprint_auth::Claim) != 0) {
+      commands = machine.claimReply(true);
+    }
+    TEST_CHECK((commands & fingerprint_auth::VerifyStart) != 0);
     machine.verifyStartReply(machine.attempt(), true, false);
-    for (int retry = 1; retry <= fingerprint_auth::kMaxRetries; ++retry) {
-      const Commands commands = machine.verifyStatus(miss, true);
+    TEST_CHECK(machine.phase() == Phase::Verifying);
+  }
+
+  // Each miss re-arms the verify until the last allowed one, which ends the attempt without another retry.
+  void missesStopAtLimit(Status miss) {
+    Machine machine;
+    listen(machine, machine.start());
+    for (int count = 1; count < fingerprint_auth::kMaxMisses; ++count) {
+      Commands commands = machine.verifyStatus(miss, true);
       TEST_CHECK((commands & fingerprint_auth::VerifyStop) != 0);
+      TEST_CHECK(machine.misses() == count);
       if (machine.phase() == Phase::RetryWait) {
         TEST_CHECK(commands == fingerprint_auth::VerifyStop);
-        TEST_CHECK(machine.retryDue() == fingerprint_auth::VerifyStart);
-      } else {
-        TEST_CHECK(commands == (fingerprint_auth::VerifyStop | fingerprint_auth::VerifyStart));
+        commands = machine.retryDue();
       }
-      TEST_CHECK(machine.phase() == Phase::StartingVerify);
-      machine.verifyStartReply(machine.attempt(), true, false);
-      TEST_CHECK(machine.retries() == retry);
+      listen(machine, commands);
     }
     TEST_CHECK(machine.verifyStatus(miss, true) == fingerprint_auth::VerifyStop);
     TEST_CHECK(machine.phase() == Phase::Idle);
@@ -291,7 +302,7 @@ namespace {
     machine.resetAttempts();
     TEST_CHECK(!machine.lockedOut());
     TEST_CHECK(machine.start() == fingerprint_auth::RequestDevice);
-    TEST_CHECK(machine.retries() == 0);
+    TEST_CHECK(machine.misses() == 0);
   }
 
   void verifyUntilListening(Machine& machine) {
@@ -318,20 +329,25 @@ namespace {
       TEST_CHECK(machine.phase() == Phase::Cooldown);
       TEST_CHECK(machine.available()); // the prompt keeps offering the sensor
       TEST_CHECK(!machine.lockedOut());
-      TEST_CHECK(machine.retries() == 0);
+      TEST_CHECK(machine.misses() == 0);
       TEST_CHECK(machine.cooldownDelay() == delay);
       TEST_CHECK(machine.retryDue() == (fingerprint_auth::Release | fingerprint_auth::RequestDevice));
       TEST_CHECK(!machine.claimed());
       verifyUntilListening(machine);
     }
 
+    TEST_CHECK(machine.paused()); // six failures in a row
+
     TEST_CHECK(machine.verifyStatus(Status::InPlace, false) == fingerprint_auth::None);
+    TEST_CHECK(!machine.paused()); // the sensor saw a finger
     TEST_CHECK(machine.verifyStatus(failure, true) == fingerprint_auth::VerifyStop);
     TEST_CHECK(machine.cooldownDelay() == fingerprint_auth::kFirstCooldown);
+    TEST_CHECK(!machine.paused()); // one failure stays quiet
 
     // stop() during a cooldown gives the claim back.
     TEST_CHECK(machine.stop() == fingerprint_auth::Release);
     TEST_CHECK(machine.retryDue() == fingerprint_auth::None);
+    TEST_CHECK(!machine.paused());
 
     // Sleep during a cooldown: wake verifies again on the claim it still holds.
     TEST_CHECK(machine.start() == fingerprint_auth::RequestDevice);
@@ -343,12 +359,45 @@ namespace {
     TEST_CHECK(machine.wake() == (fingerprint_auth::VerifyStop | fingerprint_auth::VerifyStart));
   }
 
+  // A wrong password stops and starts the sensor: the misses of this lock stay.
+  void passwordChecksGrantNoMisses() {
+    Machine machine;
+    for (int count = 1; count <= fingerprint_auth::kMaxMisses; ++count) {
+      listen(machine, machine.start());
+      machine.verifyStatus(Status::NoMatch, true);
+      TEST_CHECK(machine.misses() == count);
+      TEST_CHECK(machine.stop() == fingerprint_auth::Release);
+    }
+    TEST_CHECK(machine.start() == fingerprint_auth::None);
+    TEST_CHECK(machine.phase() == Phase::Off);
+    machine.resetAttempts();
+    listen(machine, machine.start());
+  }
+
+  // Neither a sleep nor an fprintd restart starts an exhausted sensor again.
+  void exhaustedStaysOff() {
+    Machine machine;
+    listen(machine, machine.start());
+    for (int count = 1; count < fingerprint_auth::kMaxMisses; ++count) {
+      machine.verifyStatus(Status::NoMatch, true);
+      listen(machine, machine.retryDue());
+    }
+    machine.verifyStatus(Status::NoMatch, true);
+    TEST_CHECK(machine.sleep() == fingerprint_auth::None);
+    TEST_CHECK(machine.wake() == fingerprint_auth::None);
+    TEST_CHECK(machine.serviceLost() == fingerprint_auth::None);
+    TEST_CHECK(machine.phase() == Phase::Idle);
+    TEST_CHECK(!machine.available());
+  }
+
 } // namespace
 
 int main() {
   lateRepliesAfterStop();
-  missesStopAtRetryLimit(Status::NoMatch);
-  missesStopAtRetryLimit(Status::Invalid);
+  missesStopAtLimit(Status::NoMatch);
+  missesStopAtLimit(Status::Invalid);
+  passwordChecksGrantNoMisses();
+  exhaustedStaysOff();
   readerFailureCoolsDownAndRearms(Status::Disconnected);
   readerFailureCoolsDownAndRearms(Status::Error);
   for (std::uint32_t seed = 1; seed <= 5000; ++seed) {

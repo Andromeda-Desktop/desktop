@@ -2,12 +2,14 @@
 
 #include "launcher/launcher_provider.h"
 
+class ClipboardService;
 class CompositorPlatform;
 
 // "Search the web for '…'": the launcher's row when nothing else matches (docs/search.md §1).
 class WebSearchProvider : public LauncherProvider {
 public:
-  explicit WebSearchProvider(CompositorPlatform* platform = nullptr) : m_platform(platform) {}
+  explicit WebSearchProvider(CompositorPlatform* platform = nullptr, ClipboardService* clipboard = nullptr)
+      : m_platform(platform), m_clipboard(clipboard) {}
 
   [[nodiscard]] std::string_view defaultPrefix() const override { return "web"; }
   [[nodiscard]] std::string_view id() const override { return "Web"; }
@@ -17,7 +19,10 @@ public:
   [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override;
 
   bool activate(const LauncherResult& result) override;
+  [[nodiscard]] std::vector<LauncherAction> actions(const LauncherResult& result) const override;
+  LauncherActionOutcome runAction(const LauncherResult& result, std::string_view actionId) override;
 
 private:
   CompositorPlatform* m_platform = nullptr;
+  ClipboardService* m_clipboard = nullptr;
 };

@@ -1,6 +1,7 @@
 #include "shell/notification_center/notification_reply_field.h"
 
 #include "i18n/i18n.h"
+#include "render/animation/animation_manager.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
@@ -20,8 +21,7 @@ std::unique_ptr<Flex> notificationReplyField(const NotificationReplyFieldProps& 
       .out = &input,
       .placeholder = i18n::tr("notifications.inline-reply.placeholder"),
       .controlHeight = h,
-      .surfaceOpacity = props.surfaceOpacity,
-      .surfaceRole = props.surfaceRole,
+      .surfaceRole = ColorRole::Fill2,
       .flexGrow = 1.0F,
       .configure = [s](Input& field) { field.setFrameRadius(Style::scaledRadius(Tokens::componentFieldRadius, s)); },
   }));
@@ -75,4 +75,14 @@ void clearNotificationReplyField(Flex& field) {
       send->setEnabled(false);
     }
   }
+}
+
+void fadeInReplyPart(Node& part, AnimationManager* animations) {
+  if (animations == nullptr) {
+    return;
+  }
+  part.setOpacity(0.0F);
+  animations->animateSpring(
+      0.0F, 1.0F, Style::spring(Tokens::springFade), [&part](float v) { part.setOpacity(v); }, {}, &part, 0.0F, Unit::Opacity
+  );
 }

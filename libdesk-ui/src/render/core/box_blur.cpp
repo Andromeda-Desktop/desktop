@@ -56,6 +56,25 @@ void blurRgba(std::vector<std::uint8_t>& rgba, int width, int height, int radius
   blur(rgba, width, height, 4, radius, false);
 }
 
+void saturateRgba(std::vector<std::uint8_t>& rgba, float saturation) {
+  if (saturation == 1.0F) {
+    return;
+  }
+  // The luminance weights of blur2.frag.
+  constexpr float kRed = 0.3086F;
+  constexpr float kGreen = 0.6094F;
+  constexpr float kBlue = 0.0820F;
+  for (std::size_t i = 0; i + 3 < rgba.size(); i += 4) {
+    const float grey = (kRed * static_cast<float>(rgba[i]) + kGreen * static_cast<float>(rgba[i + 1])
+                        + kBlue * static_cast<float>(rgba[i + 2]))
+        * (1.0F - saturation);
+    for (std::size_t c = 0; c < 3; ++c) {
+      const float value = grey + static_cast<float>(rgba[i + c]) * saturation;
+      rgba[i + c] = static_cast<std::uint8_t>(std::clamp(value, 0.0F, 255.0F) + 0.5F);
+    }
+  }
+}
+
 void blurAlpha(std::vector<std::uint8_t>& alpha, int width, int height, int radius, bool wipe) {
   blur(alpha, width, height, 1, radius, wipe);
   const std::uint8_t peak = alpha.empty() ? 0 : *std::ranges::max_element(alpha);

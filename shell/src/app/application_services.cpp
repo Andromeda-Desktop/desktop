@@ -17,6 +17,7 @@
 #include "theme/accent_pick.h"
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
+#include "core/process/async_process_manager.h"
 #include "core/process/process.h"
 #include "dbus/andromeda/session_activity_watch.h"
 #include "dbus/accounts/accounts_service.h"
@@ -100,6 +101,7 @@
 #include "shell/launcher/launcher_panel.h"
 #include "shell/panel/plugin_panel.h"
 #include "shell/polkit/polkit_panel.h"
+#include "shell/session/session_action_meta.h"
 #include "shell/session/session_ipc.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
 #include "shell/test/test_panel.h"
@@ -107,6 +109,7 @@
 #include "shell/tray/tray_drawer_panel.h"
 #include "shell/wallpaper/panel/wallpaper_panel.h"
 #include "shell/wallpaper/wallpaper_paths.h"
+#include "shell/auth/clock_style.h"
 #include "system/brightness_schedule.h"
 #include "system/brightness_service.h"
 #include "system/distro_info.h"
@@ -223,6 +226,11 @@ namespace {
       }
     });
   }
+
+  // Installed by the andromeda-depth package and its model.
+  constexpr const char* kDepthHelper = "/usr/lib/andromeda/andromeda-depth";
+  constexpr const char* kDepthModel = "/usr/share/andromeda/depth/depth-anything-v2-small-q7.onnx";
+  constexpr std::uint64_t kDepthMinAvailableKb = 1024ULL * 1024;
 } // namespace
 
 void Application::syncScheduledShutdown() {
@@ -273,10 +281,10 @@ void Application::syncScheduledShutdown() {
   }
 }
 
-// One activity at a time, by priority: call, screen recording, desktop file job, file transfer.
+// One activity at a time, by priority: call, screen recording, a session end that waits, desktop file job, file transfer.
 void Application::syncLiveActivity() {
   if (m_linkService != nullptr) {
-    if (const auto call = m_linkService->activeCall(); call.has_value()) {
+    if (const auto call = m_linkService->activeCall(); call.has_value() && !(call->ringing && m_linkService->callHeld())) {
       LiveActivity activity{
           .glyph = "phone",
           .title = call->caller,
@@ -310,6 +318,18 @@ void Application::syncLiveActivity() {
         .action = [this] { (void)m_screenRecorder->toggle(); },
         .since = m_screenRecorder->recordingSince(),
         .compact = LiveActivity::Compact::Recording,
+    });
+    return;
+  }
+  // A session end that waits while the user saves in an open app (DESIGN.md D3): a click brings its sheet back.
+  if (const auto& waiting = m_powerOverlay.waiting(); waiting.has_value()) {
+    m_liveActivity.setActivity(LiveActivity{
+        .glyph = session_action::defaultGlyph(waiting->action),
+        .title = i18n::trp("control-center.power-menu.end." + waiting->action + ".waiting",
+                           static_cast<long>(waiting->apps)),
+        .actionGlyph = "close",
+        .action = [this] { m_powerOverlay.hide(); },
+        .open = [this](wl_output* /*output*/) { m_powerOverlay.resumeEnd(); },
     });
     return;
   }
@@ -1134,6 +1154,70 @@ void Application::initStyleThemeAndWayland() {
   });
 }
 
+void Application::initWallpaperDepth() {
+  const std::filesystem::path cacheDir = WallpaperDepth::defaultCacheDir();
+  std::error_code ec;
+  if (cacheDir.empty()
+      || !std::filesystem::is_regular_file(kDepthHelper, ec)
+      || !std::filesystem::is_regular_file(kDepthModel, ec)) {
+    kLog.info("no wallpaper depth: needs {}, {} and a cache directory", kDepthHelper, kDepthModel);
+    return;
+  }
+  m_wallpaperDepth = std::make_unique<WallpaperDepth>(
+      kDepthHelper, kDepthModel, cacheDir,
+      [](const std::vector<std::string>& args, process::RunCallbacks callbacks, process::RunOptions options) {
+        return process::AsyncProcessManager::instance().start(args, std::move(callbacks), std::move(options));
+      },
+      [this] {
+        if (const PowerProfilesService* profiles = powerProfiles();
+            profiles != nullptr && profiles->powerSaverActive()) {
+          return false;
+        }
+        const auto available = SystemMonitorService::availableMemoryKb();
+        return available.has_value() && *available >= kDepthMinAvailableKb;
+      }
+  );
+  m_wallpaperDepthChanged = m_wallpaperDepth->changed().connect([this] {
+    m_lockScreen.onDepthMasksChanged();
+    m_lockscreenWidgetsController.onDepthMasksChanged();
+  });
+  m_lockscreenWidgetsController.setLockEditorDepthCallback([this](const std::string& path) {
+    m_editorDepthWallpaper = path;
+    syncWallpaperDepth();
+  });
+  m_configService.addReloadCallback([this] { syncWallpaperDepth(); });
+  syncWallpaperDepth();
+}
+
+// The lock wallpapers of every output while the lock shows a glass clock over them sharp, and the editor's preview.
+void Application::syncWallpaperDepth() {
+  if (m_wallpaperDepth == nullptr) {
+    return;
+  }
+  std::vector<std::string> paths;
+  const LockscreenConfig& lock = m_configService.config().lockscreen;
+  const ClockLayout clock = clockStyleById(lock.clockStyle).layout;
+  if (m_configService.isLockScreenEnabled()
+      && lock.theme != "ryoku"
+      && lock.clockMaterial == "glass"
+      && clock != ClockLayout::Analog
+      && clock != ClockLayout::Orbit
+      && !Style::reduceTransparency()) {
+    for (const auto& output : m_wayland.outputs()) {
+      std::string path = m_lockScreen.wallpaperPathForOutput(output.connectorName);
+      if (!path.empty() && LockScreen::liveWallpaperType(path).empty()) {
+        paths.push_back(std::move(path));
+      }
+    }
+  }
+  if (!m_editorDepthWallpaper.empty()) {
+    paths.push_back(m_editorDepthWallpaper);
+  }
+  const bool wanted = !paths.empty();
+  m_wallpaperDepth->setWallpapers(std::move(paths));
+  m_wallpaperDepth->setWanted(wanted);
+}
+
 void Application::reconcileOutputSurfaces() {
   // Canonical bottom-to-top (re)creation order for per-output layer surfaces.
   // This is the ONLY place this order is defined: it runs once after initUi()
@@ -1149,10 +1233,10 @@ void Application::reconcileOutputSurfaces() {
   m_lockscreenWidgetsController.onOutputChange();
   m_hotCorners.onOutputChange();
   m_lockScreen.onOutputChange();
+  syncWallpaperDepth();
   m_idleGraceOverlay.onOutputChange();
   m_idleInhibitor.onOutputChange();
   m_screenshotService.onOutputChange();
-  m_osdOverlay.onOutputChange();
   m_liveActivity.onOutputChange();
   m_windowSwitcher.onOutputChange();
   m_powerOverlay.onOutputChange();
@@ -1356,6 +1440,7 @@ void Application::initAuxServicesAndHooks() {
       m_syncScriptApiOutputs();
     }
     m_lockScreen.onWallpaperChanged();
+    syncWallpaperDepth();
     if (m_panelManager.isOpenPanel("control-center")) {
       m_panelManager.refresh();
     }
@@ -1626,6 +1711,9 @@ void Application::initSystemBusServices() {
                     onPowerProfileChangedForEvents(state, origin);
                   }
                   syncLockStreamPause();
+                  if (m_wallpaperDepth != nullptr) {
+                    m_wallpaperDepth->allowedChanged();
+                  }
                 },
         }
     );

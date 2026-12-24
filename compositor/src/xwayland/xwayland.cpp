@@ -129,6 +129,8 @@ namespace andromeda {
       wl_event_source_remove(m_focusClearTimer);
     }
     wlr_xwayland_destroy(m_wlr);
+    // Removing the outputs' global asks advertiseOutputManager about every client.
+    m_wlr = nullptr;
   }
 
   const char* Xwayland::displayName() const { return m_wlr != nullptr ? m_wlr->display_name : nullptr; }
@@ -247,7 +249,8 @@ namespace andromeda {
   }
 
   bool Xwayland::advertiseOutputManager(const wl_client* client, const wl_global* global) const {
-    return m_outputs->advertise(client, global, m_wlr->server != nullptr ? m_wlr->server->client : nullptr);
+    const bool running = m_wlr != nullptr && m_wlr->server != nullptr;
+    return m_outputs->advertise(client, global, running ? m_wlr->server->client : nullptr);
   }
 
   void Xwayland::handleOutputLayoutChange() {

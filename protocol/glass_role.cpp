@@ -11,12 +11,26 @@ namespace glass {
         {.white = {.08F, .50F, 1.6F, 1.75F},.black = {.42F, .96F, 1.8F, 1.2F}, .blur = 4.5F, .bezel = 13, .bend = 100, .rim = 1, .shadow = .10F},
         {.white = {.05F, .60F, 1.35F, 1.75F},.black = {.36F, .97F, 1.7F, 1.2F}, .blur = 4.8F, .bezel = 13, .bend = 100, .rim = 1, .shadow = .10F},
         {.white = {.08F, .56F, 1.6F, 1.75F},.black = {.42F, .96F, 1.8F, 1.2F}, .blur = 3.0F, .bezel = 13, .bend = 100, .rim = 1, .shadow = .10F},
-        {.white = {.07F, .50F, 1.35F, 1.8F}, .black = {.50F, .98F, 1.35F, 1.4F}, .blur = 3.6F, .bezel = 13, .bend = 100, .rim = 1, .shadow = .26F},
-        {.white = {.07F, .49F, 1.35F, 1.8F}, .black = {.52F, .98F, 1.35F, 1.4F}, .blur = 4.4F, .bezel = 20, .bend = 130, .rim = 1, .shadow = .30F},
-        {.white = {.09F, .42F, 1.4F, 1.75F}, .black = {.60F, .98F, 1.4F, 1.4F}, .blur = 5.7F, .bezel = 13, .bend = 80, .rim = .9F, .shadow = .26F},
+        {.white = {.07F, .50F, 1.35F, 1.8F},.black = {.50F, .98F, 1.35F, 1.4F}, .blur = 3.6F, .bezel = 13, .bend = 100, .rim = 1, .shadow = .26F},
+        {.white = {.07F, .49F, 1.35F, 1.8F},.black = {.52F, .98F, 1.35F, 1.4F}, .blur = 4.4F, .bezel = 20, .bend = 130, .rim = 1, .shadow = .30F},
+        {.white = {.09F, .42F, 1.4F, 1.75F},.black = {.60F, .98F, 1.4F, 1.4F}, .blur = 5.7F, .bezel = 13, .bend = 80, .rim = .9F, .shadow = .26F},
         {.white = {.15F, .20F, 1.0F, 1.0F}, .black = {.93F, .97F, 1.0F, 1.0F}, .blur = 16.0F, .bezel = 0, .bend = 0, .rim = .35F, .shadow = .22F},
         {.white = {.02F, .31F, 1.35F, 2.2F}, .black = {.60F, .98F, .45F, 2.9F}, .blur = 4.0F, .bezel = 10, .bend = 100, .rim = 1, .shadow = .10F},
     }};
+
+    // The dark glass of a role that chooses at open, with all its smoke.
+    constexpr Range smoky(Role role) noexcept {
+      switch (role) {
+      case Role::Menu:
+        return {.07F, .37F, 2.5F, 1.8F};
+      case Role::Panel:
+        return {.07F, .36F, 2.5F, 1.8F};
+      case Role::Notice:
+        return {.09F, .34F, 2.2F, 1.75F};
+      default:
+        return kRecipes[static_cast<std::size_t>(role)].white;
+      }
+    }
     // The frosted end of the Tint slider.
     constexpr Range kFrostedWhite{.11F, .30F, 1.6F, 1.6F};
     constexpr Range kFrostedBlack{.78F, .97F, 1.6F, 1.6F};
@@ -28,6 +42,10 @@ namespace glass {
     // Around the brightness where light and dark clock glass stand out equally.
     constexpr float kToDarkClock = 0.51F;
     constexpr float kToLightClock = 0.45F;
+    // Smoke comes in from here and is all there at kToBlack.
+    constexpr float kSmokeFrom = 0.58F;
+    // From this tint on the glass counts as frosted, a material of the colour scheme.
+    constexpr float kFrostedFrom = 0.5F;
 
     Range mix(const Range& a, const Range& b, float t) noexcept {
       return {std::lerp(a.lo, b.lo, t), std::lerp(a.hi, b.hi, t), std::lerp(a.curve, b.curve, t), std::lerp(a.chroma, b.chroma, t)};
@@ -75,8 +93,10 @@ namespace glass {
     };
   }
 
-  Recipe recipe(Role role, const RoleSettings& settings) noexcept {
+  Recipe recipe(Role role, const RoleSettings& settings, float smoke) noexcept {
     Recipe r = kRecipes[static_cast<std::size_t>(role)];
+    // Solid glass shows no backdrop to darken.
+    r.white = mix(r.white, smoky(role), settings.reduceTransparency ? 0.0F : std::clamp(smoke, 0.0F, 1.0F));
     if (role != Role::Tip) {
       const float t = std::clamp(settings.tint, 0.0F, 1.0F);
       r.white = mix(r.white, kFrostedWhite, t);
@@ -114,6 +134,20 @@ namespace glass {
       return Ink::White;
     }
     return backdrop <= kToLightClock ? Ink::Black : current;
+  }
+
+  float smoke(float bright) noexcept {
+    return std::clamp((bright - kSmokeFrom) / (kToBlack - kSmokeFrom), 0.0F, 1.0F);
+  }
+
+  std::optional<Ink> openInk(bool lightScheme, const RoleSettings& settings) noexcept {
+    if (!lightScheme) {
+      return Ink::White;
+    }
+    if (settings.reduceTransparency || settings.tint >= kFrostedFrom) {
+      return Ink::Black;
+    }
+    return std::nullopt;
   }
 
 } // namespace glass

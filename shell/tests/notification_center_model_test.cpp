@@ -1,7 +1,9 @@
 #include "shell/notification_center/notification_center_model.h"
 #include "tests/test_check.h"
 
+#include <chrono>
 #include <cstdint>
+#include <ctime>
 #include <deque>
 #include <random>
 #include <set>
@@ -75,6 +77,39 @@ namespace {
 } // namespace
 
 int main() {
+  // Days turn at the local midnight, and a cleared id is out of every group.
+  {
+    using Clock = std::chrono::system_clock;
+    std::tm noon{};
+    noon.tm_year = 126;
+    noon.tm_mon = 2;
+    noon.tm_mday = 10;
+    noon.tm_hour = 12;
+    noon.tm_isdst = -1;
+    const auto now = Clock::from_time_t(std::mktime(&noon));
+    const auto day = [now](std::chrono::hours ago) {
+      Notification n{};
+      n.receivedWallClock = now - ago;
+      return nc::dayOf(n, now);
+    };
+    TEST_CHECK(day(std::chrono::hours(11)) == nc::Day::Today);
+    TEST_CHECK(day(std::chrono::hours(13)) == nc::Day::Yesterday);
+    TEST_CHECK(day(std::chrono::hours(35)) == nc::Day::Yesterday);
+    TEST_CHECK(day(std::chrono::hours(37)) == nc::Day::Earlier);
+    TEST_CHECK(nc::dayOf(Notification{}, now) == nc::Day::Today);
+
+    std::deque<NotificationHistoryEntry> history;
+    for (std::uint32_t id = 1; id <= 3; ++id) {
+      NotificationHistoryEntry entry{};
+      entry.notification.id = id;
+      entry.notification.appName = id == 3 ? "Mail" : "Chat";
+      history.push_back(std::move(entry));
+    }
+    std::set<std::string> open;
+    const auto groups = nc::buildGroups(history, open, 0, {2, 3});
+    TEST_CHECK(groups.size() == 1 && groups[0].items.size() == 1 && groups[0].items[0]->id == 1);
+  }
+
   testRandomSequencesKeepInvariants();
   return 0;
 }

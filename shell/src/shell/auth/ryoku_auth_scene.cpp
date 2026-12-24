@@ -1,5 +1,6 @@
 #include "shell/auth/ryoku_auth_scene.h"
 
+#include "i18n/i18n.h"
 #include "render/core/color.h"
 #include "render/core/render_styles.h"
 #include "render/core/renderer.h"
@@ -30,7 +31,14 @@ namespace {
   constexpr std::string_view kStar = "✦";
 
   // Ryoku tracks its capitals wide; Pango has no letter spacing here, so a space goes between the letters.
+  // Scripts that join or stack their letters (Arabic, Devanagari and their neighbours) would fall apart, so they stay.
   std::string tracked(std::string_view text, std::string_view gap) {
+    if (std::ranges::any_of(text, [](char c) {
+          const auto lead = static_cast<unsigned char>(c);
+          return (lead >= 0xD6 && lead <= 0xDF) || lead == 0xE0;
+        })) {
+      return std::string(text);
+    }
     std::string out;
     for (std::size_t i = 0; i < text.size();) {
       const auto lead = static_cast<unsigned char>(text[i]);
@@ -114,7 +122,7 @@ void RyokuAuthScene::build(Node& root, AnimationManager& animations) {
   m_hint = addLabel(*m_column, 10.0F, kDim, 1);
   m_mask = addLabel(*m_column, 14.0F, kDim, 1);
   m_waiting = addLabel(*m_column, 10.0F, kWait, 1);
-  m_waiting->setText(tracked("WAITING FOR KEY", kHair));
+  m_waiting->setText(tracked(i18n::tr("auth.greeter.waiting-for-key"), kHair));
   m_waiting->setOpacity(m_waitingOpacity);
   m_needle = addRect(*m_column, RoundedRectStyle{.fill = kWhite}, 1);
 
@@ -390,7 +398,7 @@ void RyokuAuthScene::playRejected() {
 
 void RyokuAuthScene::playGranted(std::function<void()> onDone) {
   m_scanning = false;
-  m_hint->setText(tracked("ACCESS GRANTED " + std::string(kStar), kHair));
+  m_hint->setText(tracked(i18n::tr("auth.greeter.access-granted") + " " + std::string(kStar), kHair));
   m_hint->setColor(kWhite);
   m_animations->animateSpring(
       1.0F, 35.0F, Style::spring(Tokens::springOpen), [this](float v) { m_blast->setScale(v); }, {}, nullptr, 0.0F,

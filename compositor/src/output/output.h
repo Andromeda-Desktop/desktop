@@ -31,6 +31,7 @@
 #include <vector>
 #include <wayland-server-core.h>
 
+struct fx_backdrop_probe;
 struct wlr_buffer;
 struct wlr_gamma_control_v1;
 struct wlr_output;
@@ -74,6 +75,12 @@ namespace andromeda {
     [[nodiscard]] wlr_output* wlr() const { return m_output; }
     // The inks the role glass on this output shares across surfaces.
     [[nodiscard]] InkGroups& inkGroups() { return m_inkGroups; }
+    enum class FrameSample : std::uint8_t { Started, Busy, None };
+    // Measures the layout `box` in the last committed frame with `probe`, which fx_backdrop_probe_poll then reads. Busy:
+    // the render thread holds the GL context, ask again. None: no frame that reads as brightness.
+    [[nodiscard]] FrameSample sampleLastFrame(fx_backdrop_probe* probe, const wlr_box& box) const;
+    // Polls every backdrop sample of this output again in `ms`, or sooner when something asked for that.
+    void pollBackdropsIn(int ms);
     // Frees the frame-log GPU timers; call before their renderer is destroyed.
     void dropFrameTimers();
     [[nodiscard]] OutputIdentity identity() const;
@@ -320,6 +327,8 @@ namespace andromeda {
     static void onFrame(Output* self, void* data);
     static void onRequestState(Output* self, void* data);
     static void onPresent(Output* self, void* data);
+    // An output that turns off shows nothing: its last frame goes.
+    static void onCommitted(Output* self, void* data);
     static void onDestroy(Output* self, void* data);
     static int onFrameRetryTimer(void* data);
     static int onBackdropTimer(void* data);
@@ -327,6 +336,9 @@ namespace andromeda {
     void pollBackdrops();
     static int onEffectFrameTimer(void* data);
     static int onDirectScanoutTimer(void* data);
+    static int onFadeBufferTimer(void* data);
+    // Allocates the buffers of a glass fade one by one while nothing commits: in an opening each would cost a frame.
+    void armFadeBuffers();
 
     void handleFrame();
     // Commits the frame handleFrame built, once the render thread ran its GPU submits (`submitted` false when one
@@ -417,8 +429,11 @@ namespace andromeda {
     void updateOptimizedBlur(const wlr_box& fullArea);
     void attachMirrorTarget();
     void detachMirrorTarget();
-    // `zoom`: the magnifier view `frame` shows.
-    void keepFrameForMirrors(wlr_buffer* frame, const std::optional<wlr_fbox>& zoom = std::nullopt);
+    // `frame` was committed. `zoom`: the magnifier view it shows.
+    void noteFrame(wlr_buffer* frame, const std::optional<wlr_fbox>& zoom);
+    void forgetFrame();
+    // The buffer pixels an output-local logical `box` covers in a frame; `zoom` as in noteFrame.
+    [[nodiscard]] wlr_box framePixels(const wlr_box& box, const std::optional<wlr_fbox>& zoom) const;
     // The buffer-pixel boxes of every secure surface or secure copy on this output in a frame drawn now; `zoom`: the
     // magnifier view the frame shows.
     [[nodiscard]] std::vector<wlr_box> secureFrameBoxes(
@@ -453,6 +468,8 @@ namespace andromeda {
     wlr_scene_tree* m_fullscreenRoot = nullptr;
     wlr_scene_tree* m_pinnedRoot = nullptr;
     wlr_scene_optimized_blur* m_optimizedBlur = nullptr;
+    // Blur was on at the last arrange, so its buffers are still to be freed when it goes off.
+    bool m_blurWasOn = false;
     std::unique_ptr<WorkspaceGroup> m_workspaceGroup;
     wlr_box m_localUsableArea{};
     wlr_box m_arrangedUsableArea{};
@@ -537,14 +554,20 @@ namespace andromeda {
     wl_event_source* m_frameRetryTimer = nullptr;
     bool m_frameRetryArmed = false;
     wl_event_source* m_backdropTimer = nullptr;
+    // When m_backdropTimer fires; unset while it is idle.
+    std::optional<std::chrono::steady_clock::time_point> m_backdropDue;
     InkGroups m_inkGroups;
     Output* m_mirrorSource = nullptr;
     int m_mirrorTargets = 0;
     // A mirror target draws only when its source delivered a new frame or a full redraw was asked for; every commit
     // produces another frame event, so drawing on each would redraw at the refresh rate forever.
     bool m_mirrorDirty = false;
-    // Last committed frame, held only while other outputs mirror this one.
+    // Last committed frame, for the outputs that mirror this one and for glass that opens. Locked only for mirrors: a
+    // lock takes the buffer out of rotation, and a glance at it for opening glass may as well see the frame after it.
     wlr_buffer* m_lastFrame = nullptr;
+    bool m_lastFrameHeld = false;
+    Listener m_lastFrameGone;
+    std::optional<wlr_fbox> m_lastFrameZoom;
     // The buffer-pixel boxes of the secure surfaces m_lastFrame shows; mirror targets redact their captures with them.
     // Measured only while a capture listens on a mirror target and a surface is secure; nullopt: not measured.
     std::optional<std::vector<wlr_box>> m_lastFrameSecure;
@@ -552,6 +575,9 @@ namespace andromeda {
     wlr_buffer* m_blackFrame = nullptr;
     wl_event_source* m_effectFrameTimer = nullptr;
     wl_event_source* m_directScanoutTimer = nullptr;
+    static constexpr std::chrono::milliseconds kFadeBufferQuiet{100};
+    wl_event_source* m_fadeBufferTimer = nullptr;
+    std::chrono::steady_clock::time_point m_lastCommit{};
     // Login cross (output/held_frame.h): the greeter's frame until the shell's wallpaper commits (+300 ms for the bar)
     // or 3 s pass.
     std::unique_ptr<HeldFrame> m_heldFrame;
@@ -628,6 +654,7 @@ namespace andromeda {
     Listener m_frame;
     Listener m_requestState;
     Listener m_present;
+    Listener m_committed;
     Listener m_destroy;
   };
 

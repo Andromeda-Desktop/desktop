@@ -2,6 +2,7 @@
 
 #include "config/config_types.h"
 #include "core/timer_manager.h"
+#include "notification/app_mutes.h"
 #include "notification.h"
 #include "notification/focus.h"
 #include "security/storage_key_provider.h"
@@ -58,6 +59,7 @@ struct NotificationRequest {
   std::string appName;
   std::string summary;
   std::string body;
+  std::string link = {}; // of linked words in a body with markup
   NotificationOwner owner;
   std::string sender;
   Urgency urgency = Urgency::Normal;
@@ -78,6 +80,7 @@ struct NotificationRequest {
   std::optional<uint32_t> forcedId = std::nullopt;
   std::optional<std::string> settingsPage = std::nullopt;
   bool resident = false;
+  std::optional<float> progress = std::nullopt;
   std::string portalPriority; // Portal origin: low | normal | high | urgent
 };
 
@@ -205,6 +208,7 @@ public:
   [[nodiscard]] bool toggleDoNotDisturb();
   // Focus modes (docs/focus.md); the application saves focus().active() on each change.
   [[nodiscard]] const focus::FocusService& focus() const noexcept { return m_focus; }
+  void configureFocuses(std::vector<focus::Focus> focuses) { m_focus.configure(std::move(focuses)); }
   // Ends the Focus on now first (its summary posts); false for an unknown id. The manager ends it at `untilEpochSec`.
   bool startFocus(std::string_view id, std::optional<std::int64_t> untilEpochSec, std::string startedBy);
   void endFocus();
@@ -226,6 +230,14 @@ public:
   // Runs instead of endFocus when a timed Focus reaches its end (its timer, or found past it on resume), so the owner
   // can hand Do Not Disturb to a hold that still wants it in the same change. Without one the Focus just ends.
   void setFocusExpiredHandler(std::function<void()> handler) { m_focusExpiredHandler = std::move(handler); }
+  // Apps the user quieted (app_mutes.h); the application saves storeMutes() on each change.
+  void muteApp(AppMute mute);
+  void unmuteApp(std::string_view app);
+  [[nodiscard]] const AppMute* appMute(std::string_view app) const;
+  [[nodiscard]] std::vector<AppMute> mutedApps() const;
+  [[nodiscard]] std::string storeMutes() const { return m_mutes.store(); }
+  void restoreMutes(std::string_view stored);
+  void setMutesChangedCallback(std::function<void()> callback) { m_mutesChangedCallback = std::move(callback); }
   void setScreenShared(bool shared) noexcept { m_screenShared = shared; }
   // Focus filter hide_badges: no unread badge for an app the Focus on now holds.
   void setHideHeldBadges(bool hide) noexcept { m_hideHeldBadges = hide; }
@@ -315,6 +327,8 @@ private:
   // Active notifications a popup claimed (claimPopup): their expiry is off.
   std::unordered_set<uint32_t> m_popupClaims;
   std::vector<NotificationFilterConfig> m_filters;
+  AppMutes m_mutes;
+  std::function<void()> m_mutesChangedCallback;
   /// Expired notifications with actions: NotificationClosed deferred until dismiss, action, or history removal.
   /// The deferred signal still reaches the notification's sender, and its owner can still close it.
   struct PendingClose {

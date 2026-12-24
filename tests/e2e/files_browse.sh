@@ -83,7 +83,8 @@ shot 3-filter
 m=$(mark); keys tap 1 tap 1 tap 19               # Escape clears, Escape again leaves the field; r = type-ahead
 wait_log "$m" "cursor (R|r)" || fail "Escape did not clear the filter and give the keys back to the list"
 
+# The line of a run of frames comes when the last of its animations has ended.
+wait_log 0 "anim .* frames [0-9]+" || fail "DESK_FRAME_STATS reported no animation"
 grep -E "anim .* missed [1-9]" "$OUT/files.log" && fail "an animation missed frames"
-grep -qE "anim .* frames [0-9]+" "$OUT/files.log" || fail "DESK_FRAME_STATS reported no animation"
 grep -E "first frame|anim " "$OUT/files.log" | tail -n 8
 echo "pass files_browse"

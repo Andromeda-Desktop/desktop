@@ -1,5 +1,6 @@
 #pragma once
 #include "core/animation.h"
+#include "layer/opening_look.h"
 #include "scene/dsk_glass.h"
 #include "scene/popup_motion.h"
 #include "scene/surface_blur.h"
@@ -58,6 +59,11 @@ namespace andromeda {
     bool updateShapeGlass(const SurfaceBlurOptions& options);
     // Draws the shape glass, else the client blur region.
     void updateGlass();
+    // Reads the role glass the popup declares or announces into m_inks. Glass that opens takes the ink of the menu or
+    // panel it came from, else looks at what lies behind it.
+    void syncInks();
+    // Sends the client the inks that changed and asks for a frame while one turns.
+    void sendInks();
     [[nodiscard]] PopupGlass popupGlass() const;
     [[nodiscard]] PopupPlace place() const;
     void handleUnmap();
@@ -78,6 +84,8 @@ namespace andromeda {
     DskGlass m_glass;
     GlassDensity m_density;
     RoleInks m_inks;
+    std::optional<DskSurfaceManager::AnnouncedGlass> m_announced;
+    OpeningLook m_look;
     // The tree of the toplevel or layer surface at the root of this popup's chain, and this popup's surfaces.
     SceneNodeRef<wlr_scene_tree> m_host;
     SceneNodeRef<wlr_scene_tree> m_surfaces;

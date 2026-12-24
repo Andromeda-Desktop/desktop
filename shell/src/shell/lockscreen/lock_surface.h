@@ -1,27 +1,32 @@
 #pragma once
 
+#include "shell/lockscreen/lock_prompt_hint.h"
+
 #include "capture/screencopy_capture.h"
 #include "config/config_service.h"
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/color.h"
-#include "shell/lockscreen/lockscreen_transition.h"
 #include "render/core/shared_texture_cache.h"
 #include "render/core/texture_manager.h"
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "security/secure_buffer.h"
-#include "shell/auth/auth_clock.h"
-#include "shell/auth/clock_glass_sync.h"
 #include "shell/auth/auth_chrome.h"
+#include "shell/auth/auth_clock.h"
 #include "shell/auth/auth_column.h"
+#include "shell/auth/clock_glass_sync.h"
 #include "shell/auth/clock_style.h"
+#include "shell/auth/ryoku_auth_scene.h"
 #include "shell/lockscreen/lock_alert.h"
 #include "shell/lockscreen/lock_call_card.h"
 #include "shell/lockscreen/lock_cards.h"
+#include "shell/lockscreen/lock_intro.h"
 #include "shell/lockscreen/lock_phone_row.h"
-#include "shell/auth/ryoku_auth_scene.h"
 #include "shell/lockscreen/lockscreen_login_box.h"
+#include "shell/lockscreen/lockscreen_transition.h"
+#include "shell/lockscreen/password_requirement.h"
+#include "shell/wallpaper/wallpaper_depth.h"
 #include "wayland/surface.h"
 
 #include <array>
@@ -62,11 +67,18 @@ class LockscreenWidgetsHost;
 inline constexpr float kLockTransitionDurationMs = 1500.0F;
 inline constexpr float kLockTransitionEdgeSmoothness = 0.3F;
 
+// How a still wallpaper shows blurred on a screen of width x height logical px at the Blur setting `intensity`.
+[[nodiscard]] SharedTextureScreen lockBlurredScreen(
+    int width, int height, WallpaperFillMode fillMode, Color fillColor, const WallpaperSpanParams& span,
+    float intensity
+);
 // The power-saver profile is active: clock motion stops (set by Application::syncLockStreamPause).
 void setLockClockPowerSaver(bool powerSaver);
 // lockscreen.clock_* as the shared clock options (lock screen and its editor).
 [[nodiscard]] AuthClockOptions lockClockOptions(const LockscreenConfig& lock, bool h24);
-// The lock screen greeting from the config; `play` is the surface's play count (LockSurface::playGreeting).
+// The Andromeda logo from the config; `play` and `waiting` as in lockGreetingOptions.
+[[nodiscard]] AuthLogoOptions lockLogoOptions(const LockscreenConfig& lock, std::uint32_t play, bool waiting = false);
+// The lock screen greeting from the config; `play` is the surface's play count (LockSurface::playIntro).
 // `waiting`: a play is on its way, so the greeting stays hidden until it starts.
 [[nodiscard]] AuthGreetingOptions
 lockGreetingOptions(const LockscreenConfig& lock, std::uint32_t play, bool waiting = false);
@@ -86,15 +98,29 @@ public:
   void setLockedState(bool locked);
   void setPromptState(std::string user, std::string_view password, std::string status, bool error, bool authenticating);
   void setKeyboardIndicators(bool capsLock, bool hasMultipleLayouts, bool layoutSwitchable, std::string layoutLabel);
+  // Escape: the layouts that always show the column drop the blur at once; Glance keeps its sheet until it is idle.
+  void endUnlocking();
+  // A depth mask that is not there yet is waited for on `files`.
+  void setFileWatcher(FileWatcher* files) { m_clockDepth.setFileWatcher(files); }
   // Auth facts the Andromeda column shows beyond the status line.
   struct AuthExtras {
-    bool passwordOnly = false;
+    PasswordRequirement::Reason passwordReason = PasswordRequirement::Reason::None;
+    // What the PAM stack asks for now in place of the password ("Verification code"); empty = the password.
+    std::string prompt;
     // The last error was a wrong password (shake), not a PAM error.
     bool rejected = false;
     bool face = false;
     // Face unlock waits for a tap on its glyph or Enter with an empty field.
     bool faceOnRequest = false;
     bool fingerprint = false;
+    // Off until the next lock: too many face misses, the camera unusable, too many fingerprint misses.
+    bool faceExhausted = false;
+    bool faceUnavailable = false;
+    bool fingerprintLockedOut = false;
+    bool fingerprintBusy = false;
+    bool fingerprintPaused = false;
+    // The system's notice on the last refused password (PAM), until the next attempt.
+    std::string accountNotice;
     // What each check is doing now (the unlock glyphs' look); the counts go up once per miss.
     BiometricActivity faceActivity = BiometricActivity::Idle;
     BiometricActivity fingerprintActivity = BiometricActivity::Idle;
@@ -108,9 +134,9 @@ public:
   void setClockGradient(std::uint32_t from, std::uint32_t to);
   void setTextureCache(SharedTextureCache* cache) noexcept { m_textureCache = cache; }
   void setWallpaperPath(std::string wallpaperPath);
-  // The compositor blurs only the desktop wallpaper behind the lock; a lock image of its own is blurred once at load.
-  void setOwnWallpaper(bool own);
   void setWallpaperFillMode(WallpaperFillMode fillMode);
+  // This output's part of a spanned wallpaper; all zero in every other fill mode.
+  void setWallpaperSpan(const WallpaperSpanParams& span);
   void setWallpaperCoverage(TextureCoverage coverage);
   void setWallpaperFillColor(Color fillColor);
   // The desktop snapshot taken before lock, used only by the entry transition.
@@ -123,6 +149,10 @@ public:
   [[nodiscard]] bool exitTransitionComplete() const noexcept;
   void setTransitionCallback(std::function<void()> callback) { m_transitionCallback = std::move(callback); }
   void setBackgroundStyle(float blurIntensity, float tintIntensity);
+  // A video or shader plays over the wallpaper: nothing of the still picture stands in front of the clock.
+  void setLiveWallpaper(bool live);
+  // A depth mask may have been made for the wallpaper shown.
+  void depthMasksChanged();
   void setBlackout(bool blackout);
   [[nodiscard]] bool isBlackout() const noexcept { return m_blackout; }
   void setOnLogin(std::function<void()> onLogin);
@@ -143,11 +173,12 @@ public:
   void onGpuResourcesInvalidated();
   void prepareForGraphicsReset() noexcept;
   void forceRepaintAfterResume();
-  // Plays the greeting (lockscreen.greeting) once from the start; finishGreeting jumps a playing one to its end.
-  void playGreeting();
-  void finishGreeting();
-  // Hides the greeting until the next playGreeting: the lock waits for the screens to come on before it plays.
-  void holdGreeting();
+  // Plays the greeting (lockscreen.greeting) and the logo (lockscreen.logo) once from the start; finishIntro takes
+  // playing ones to their end.
+  void playIntro(LockIntro intro);
+  void finishIntro();
+  // Hides them until the next playIntro: the lock waits for the screens to come on before they play.
+  void holdIntro(LockIntro intro);
   void onPointerEvent(const PointerEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
   [[nodiscard]] wl_output* output() const noexcept { return m_output; }
@@ -210,6 +241,8 @@ private:
   };
 
   void prepareFrame(bool needsUpdate, bool needsLayout);
+  // The wallpaper as the glass clock's depth takes it: empty unless a still picture is drawn sharp.
+  [[nodiscard]] ClockBackdrop clockBackdrop(float screenWidth, float screenHeight) const;
   [[nodiscard]] bool ensureTransitionCaptureTexture();
   void layoutCoverOnly(std::uint32_t width, std::uint32_t height);
   void layoutTransitionCover();
@@ -221,12 +254,28 @@ private:
   void invalidateSleepFrame();
   static void handleSleepFrameDone(void* data, wl_callback* callback, std::uint32_t callbackData);
   void applyWallpaperTexture();
-  // With blur on and a compositor that blurs (ext-background-effect-v1), the surface draws no wallpaper and asks the
-  // compositor to blur the cached wallpaper behind it.
+  void syncBlurredCopy();
+  // Which pictures show under the dim, and whether the compositor blurs behind the surface.
+  void applyBackdrop();
+  // The brightness of the sharp wallpaper as it lies on the output; empty = unknown.
+  [[nodiscard]] LumaGrid wallpaperLuma(float sw, float sh) const;
+  // Black at tint_intensity (rulebook 9.15), raised until the text of `place` reaches 4.5:1, at rest and unlocked.
+  void updateBackdropDim(const AuthPlacement& place, AuthDimSlots slots, float sw, float sh);
+  void applyBackdropDim();
+  // The black as drawn and the value it glides to.
+  struct BackdropDim {
+    float drawn = 0.0F;
+    float wanted = 0.0F;
+    AnimationManager::Id glide = 0;
+  };
+  void setBackdropDim(BackdropDim& dim, float wanted);
+  // With blur on and a compositor that blurs (ext-background-effect-v1), the surface asks the compositor to blur the
+  // cached wallpaper behind it, and draws none of its own where the blurred picture is to show.
   void syncBlurRegion(bool enabled, std::uint32_t width, std::uint32_t height);
   void releaseCaptureTextures();
   void layoutScene(std::uint32_t width, std::uint32_t height);
   void updateCopy();
+  void updateAccessibleField();
   void syncRegularExtras(Renderer& renderer);
   void rebuildSessionButtons();
   void ensureLayoutChipInPasswordRow();
@@ -235,7 +284,12 @@ private:
       RyokuScene& ryoku, Renderer& renderer, float sw, float sh, const lockscreen_login_box::LoginBoxStyle& style
   );
   void layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer, float sw, float sh);
-  void wakeGlance();
+  [[nodiscard]] bool glanceLayout() const;
+  // Any input on the surface: Glance unlocks on it; an unlock that runs stays.
+  void noteInput();
+  // The column and the blur go in (rulebook 9.15), and out again after 10 s idle with an empty field.
+  void startUnlocking();
+  void restartUnlockIdle();
   // Pointer press on the session button or its menu; true when the chrome took the press.
   bool handleChromePress(float x, float y);
   // Runs power menu item `index`, or first asks with the inhibitor alert when another app blocks it.
@@ -246,6 +300,7 @@ private:
   void startRyokuStepping(RyokuScene& ryoku);
   [[nodiscard]] lockscreen_login_box::LoginBoxStyle resolveLoginStyle() const;
   [[nodiscard]] bool isLoginBoxEnabled() const;
+  [[nodiscard]] lock_prompt::Input promptInput() const;
   [[nodiscard]] std::string resolveStatusText(const lockscreen_login_box::LoginBoxStyle& style, bool& isError) const;
   [[nodiscard]] bool passwordFieldContainsPoint(float sceneX, float sceneY) const;
   void focusPasswordField();
@@ -319,22 +374,28 @@ private:
   Button* m_loginButton = nullptr;
   // lockscreen.theme at construction picks the scene; it stays for the surface's life.
   std::variant<AndromedaScene, RyokuScene> m_scene;
-  ClockGlassSync m_clockGlass;
+  ClockDepth m_clockDepth{WallpaperDepth::defaultCacheDir()};
+  ClockGlassSync m_clockGlass{&m_clockDepth};
+  bool m_liveWallpaper = false;
+  // The wallpaper is sharp until the user unlocks, then blurred along the column's motion (rulebook 9.15).
+  bool m_restsSharp = false;
   // Minimal layout: the island shows after the first pointer move of this lock.
   bool m_pointerMoved = false;
-  // Times the greeting was asked to play; the auth column plays on each new value.
+  // Times the greeting and the logo were asked to play; the auth column plays on each new value.
   std::uint32_t m_greetingPlay = 0;
+  std::uint32_t m_logoPlay = 0;
+  void startIntro(LockIntro intro);
   // A play asked for while the enter transition still covers the column waits for it to end.
-  bool m_greetingAfterEnter = false;
-  // holdGreeting: a play waits for the screens to come on.
-  bool m_greetingHeld = false;
+  LockIntro m_introAfterEnter;
+  // holdIntro: a play waits for the screens to come on.
+  LockIntro m_introHeld;
   AuthExtras m_authExtras;
   AuthColumn::Status m_statusIsland;
-  bool m_ownWallpaper = false;
   std::uint32_t m_clockGradientFrom = 0;
   std::uint32_t m_clockGradientTo = 0;
   Timer m_andromedaClock;
-  Timer m_glanceIdle;
+  // Runs only while the user unlocks.
+  Timer m_unlockIdle;
   // Clock style font file -> the family fontconfig registered it under.
   std::uint32_t m_configuredWidth = 0;
   std::uint32_t m_configuredHeight = 0;
@@ -344,6 +405,11 @@ private:
   SharedTextureCache* m_textureCache = nullptr;
   SharedTextureCache::Lease m_wallpaperLease;
   SharedTextureCache::Lease m_pendingWallpaperLease;
+  // A picture that rests sharp: its blurred copy, held before the column asks for it, of the picture m_blurredPath.
+  SharedTextureCache::Lease m_blurredLease;
+  SharedTextureCache::Lease m_pendingBlurredLease;
+  SharedTextureRequest m_blurredRequest;
+  std::string m_blurredPath;
   TextureHandle m_transitionCaptureTexture{};
   std::optional<ScreencopyImage> m_desktopCapture;
   LockscreenTransitionKind m_transition = LockscreenTransitionKind::Fade;
@@ -352,7 +418,12 @@ private:
   AnimationManager::Id m_transitionAnimation = 0;
   float m_transitionProgress = 1.0F;
   float m_blurIntensity = 0.5F;
-  float m_tintIntensity = 0.3F;
+  float m_tintIntensity = Tokens::componentLockDim;
+  // The black over the wallpaper at rest and unlocked; the overlay moves between them with the column.
+  BackdropDim m_restDim;
+  BackdropDim m_unlockDim;
+  // The locked screen has shown a dim made for its picture: later changes glide.
+  bool m_dimShown = false;
   float m_regularContentScale = 1.0F;
   bool m_blackout = false;
   bool m_enterTransitionRequested = false;
@@ -360,9 +431,8 @@ private:
   std::string m_wallpaperPath;
   std::string m_shownWallpaperPath;
   std::string m_pendingWallpaperPath;
-  float m_shownWallpaperBlur = 0.0F;
-  float m_pendingWallpaperBlur = 0.0F;
   WallpaperFillMode m_wallpaperFillMode = WallpaperFillMode::Crop;
+  WallpaperSpanParams m_wallpaperSpan{};
   TextureCoverage m_wallpaperCoverage;
   Color m_wallpaperFillColor = rgba(0.0F, 0.0F, 0.0F, 0.0F);
   bool m_wallpaperDirty = false;

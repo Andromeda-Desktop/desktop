@@ -153,6 +153,10 @@ ControlCenterPanel::ControlCenterPanel(const ControlCenterServices& services) {
   addDetail(TabId::DetailSystem, std::make_unique<control_center::SystemDetailPage>(services.sysmon, services.ipc));
   addDetail(TabId::DetailScreenTime, std::make_unique<control_center::ScreenTimeDetailPage>(services.screenTime));
   addDetail(TabId::DetailMedia, std::make_unique<control_center::MediaDetailPage>(services.mpris, services.httpClient, services.platform));
+  addDetail(TabId::DetailNightLight,
+            std::make_unique<control_center::NightLightDetailPage>(services.config, services.shortcutServices()));
+  addDetail(TabId::DetailVpn, std::make_unique<control_center::VpnDetailPage>(services.network, services.config));
+  addDetail(TabId::DetailCaffeine, std::make_unique<control_center::CaffeineDetailPage>(services.idleInhibitor));
   m_tabContainers.fill(nullptr);
   m_tabHeaderActions.fill(nullptr);
 }
@@ -303,6 +307,11 @@ void ControlCenterPanel::create() {
   });
 
   content->addChild(std::move(bodies));
+  // A page of tiles leaves through the space beside the content (QuickPage::sizePages).
+  const float beside = 2.0F * Tokens::componentSheetPadding * scale;
+  for (Flex* clip : {m_content, m_tabBodies}) {
+    clip->setClipOutset(beside, beside, 0.0F);
+  }
   rootLayout->addChild(std::move(content));
   setRoot(std::move(rootLayout));
 

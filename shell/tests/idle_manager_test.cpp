@@ -430,6 +430,40 @@ namespace {
     TEST_CHECK(fixture.actions == std::vector<Action>({{"screen-off", IdleActionKind::ScreenOff, ""}}));
   }
 
+  void checkAppInhibitDoesNotCountWhileLocked() {
+    Fixture fixture({{.name = "screen-off", .timeoutSeconds = 60, .action = "screen_off"}});
+    const auto playing = fixture.server.notification(60000);
+    fixture.idle.setScreenSaverInhibitLocks(1);
+    fixture.send(playing);
+    TEST_CHECK(fixture.actions.empty());
+
+    // The lock ends the inhibit as a release does: the countdown starts again, and this time it runs out.
+    fixture.idle.setSessionLocked(true);
+    outlastInhibitReleaseDebounce(fixture);
+    TEST_CHECK(fixture.server.notifications()[playing].resource == nullptr);
+    fixture.send(fixture.server.notification(60000));
+    TEST_CHECK(fixture.actions == std::vector<Action>({{"screen-off", IdleActionKind::ScreenOff, ""}}));
+
+    // An app that starts an inhibit behind the lock screen changes nothing; after the unlock both count again.
+    fixture.idle.setScreenSaverInhibitLocks(2);
+    TEST_CHECK(fixture.fadesEnded == 1);
+    fixture.idle.setSessionLocked(false);
+    fixture.sync();
+    TEST_CHECK(fixture.actions.back().kind == IdleActionKind::ScreenOn);
+    const auto count = fixture.actions.size();
+    fixture.send(fixture.server.notification(60000));
+    TEST_CHECK(fixture.actions.size() == count);
+  }
+
+  void checkCaffeineCountsWhileLocked() {
+    Fixture fixture({{.name = "screen-off", .timeoutSeconds = 60, .action = "screen_off"}});
+    fixture.idle.setCaffeine(true);
+    fixture.idle.setSessionLocked(true);
+    outlastInhibitReleaseDebounce(fixture);
+    fixture.send(fixture.server.notification(60000));
+    TEST_CHECK(fixture.actions.empty());
+  }
+
 } // namespace
 
 int main() {
@@ -440,4 +474,6 @@ int main() {
   checkLockDuringFade();
   checkLockDuringCancelledFade();
   checkScreenSaverInhibitCancelsFadeAndRestartsAfterRelease();
+  checkAppInhibitDoesNotCountWhileLocked();
+  checkCaffeineCountsWhileLocked();
 }

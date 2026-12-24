@@ -16,9 +16,12 @@ namespace focus {
     std::optional<int> parseMinute(std::string_view hhmm) {
       int h = 0;
       int m = 0;
-      if (hhmm.size() != 5 || hhmm[2] != ':'
-          || std::from_chars(hhmm.data(), hhmm.data() + 2, h).ptr != hhmm.data() + 2
-          || std::from_chars(hhmm.data() + 3, hhmm.data() + 5, m).ptr != hhmm.data() + 5 || h > 23 || m > 59) {
+      // "22:00", and "7:00" as people write it.
+      const std::size_t colon = hhmm.find(':');
+      const char* begin = hhmm.data();
+      if ((colon != 1 && colon != 2) || hhmm.size() != colon + 3
+          || std::from_chars(begin, begin + colon, h).ptr != begin + colon
+          || std::from_chars(begin + colon + 1, begin + colon + 3, m).ptr != begin + colon + 3 || h < 0 || m < 0 || h > 23 || m > 59) {
         return std::nullopt;
       }
       return h * 60 + m;
@@ -91,9 +94,34 @@ namespace focus {
 
   } // namespace
 
+  std::vector<Focus> focusesFromConfig(std::span<const FocusFilterConfig> config) {
+    std::vector<Focus> out = builtInFocuses();
+    for (const FocusFilterConfig& c : config) {
+      const auto it = std::ranges::find(out, c.name, &Focus::id);
+      if (it == out.end()) {
+        continue;
+      }
+      it->apps = c.apps;
+      it->repeatedCalls = c.repeatedCalls;
+      it->timeSensitive = c.timeSensitive;
+      if (!c.calls.empty()) {
+        it->callsSet = true;
+        it->calls = c.calls == "everyone" ? People::Everyone : c.calls == "contacts" ? People::Contacts : People::Nobody;
+      }
+    }
+    return out;
+  }
+
   std::vector<Trigger> triggersFromConfig(std::span<const FocusTriggerConfig> config) {
     std::vector<Trigger> out;
-    for (const FocusTriggerConfig& c : config) {
+    const std::vector<Focus> known = builtInFocuses();
+    for (FocusTriggerConfig c : config) {
+      if (c.focus.empty() && std::ranges::contains(known, c.name, &Focus::id)) {
+        c.focus = c.name;
+      }
+      if (c.kind == "schedule" && c.start.empty() && c.end.empty()) {
+        continue;
+      }
       const auto kind = parseKind(c.kind);
       const auto days = parseDays(c.days);
       const bool schedule = kind == TriggerKind::Schedule;

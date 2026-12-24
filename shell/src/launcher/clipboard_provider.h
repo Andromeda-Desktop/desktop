@@ -31,6 +31,8 @@ public:
 
   // An unloaded payload decrypts first: activate returns false and the done callback closes the launcher.
   bool activate(const LauncherResult& result) override;
+  [[nodiscard]] std::vector<LauncherAction> actions(const LauncherResult& result) const override;
+  LauncherActionOutcome runAction(const LauncherResult& result, std::string_view actionId) override;
   void setActivationDoneCallback(std::function<void(std::string, bool)> callback) override {
     m_onActivationDone = std::move(callback);
   }

@@ -954,6 +954,7 @@ void AtspiBridge::updateTree() {
       Item& previous = it->second;
       const std::uint64_t changed = previous.states ^ next.states;
       const bool nameChanged = previous.name != next.name;
+      const bool descriptionChanged = previous.description != next.description;
       const bool valueChanged = next.value.has_value() && previous.value.has_value()
           && previous.value->current != next.value->current;
       const std::string oldText = previous.text.value_or(std::string());
@@ -963,6 +964,12 @@ void AtspiBridge::updateTree() {
       previous = std::move(next);
       if (nameChanged) {
         emitObjectEvent(previous.id, "PropertyChange", "accessible-name", 0, 0, sdbus::Variant{previous.name});
+      }
+      if (descriptionChanged) {
+        // A screen reader speaks it for the focused object: how a field says what went wrong.
+        emitObjectEvent(
+            previous.id, "PropertyChange", "accessible-description", 0, 0, sdbus::Variant{previous.description}
+        );
       }
       if (textChanged) {
         // Report only the changed range, so a screen reader echoes the typed character, not the whole field.

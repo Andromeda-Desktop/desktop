@@ -165,6 +165,7 @@ void Select::setEnabled(bool enabled) {
     return;
   }
   m_enabled = enabled;
+  m_triggerArea->setEnabled(enabled);
   if (!m_enabled && m_open) {
     closeMenu();
   }

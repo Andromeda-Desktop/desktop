@@ -433,6 +433,7 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
           (n.appName != appName
            || n.summary != summary
            || n.body != body
+           || n.link != request.link
            || n.sender != sender
            || n.timeout != timeout
            || n.urgency != urgency
@@ -445,7 +446,8 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
            || n.category != category
            || n.desktopEntry != desktopEntry
            || n.group != group
-           || n.resident != request.resident);
+           || n.resident != request.resident
+           || n.progress != request.progress);
 
       n.origin = origin;
       n.transient = transient;
@@ -455,6 +457,7 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
       n.dndPolicy = dndPolicy;
       n.summary = std::move(summary);
       n.body = std::move(body);
+      n.link = std::move(request.link);
       if (!sender.empty()) {
         n.sender = std::move(sender);
       }
@@ -469,6 +472,7 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
       n.group = std::move(group);
       n.settingsPage = std::move(settingsPage);
       n.resident = request.resident;
+      n.progress = request.progress;
       n.receivedTime = now;
       n.receivedWallClock = wallNow;
       if (m_popupClaims.contains(n.id)) {
@@ -528,6 +532,7 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
           .appName = std::move(appName),
           .summary = std::move(summary),
           .body = std::move(body),
+          .link = std::move(request.link),
           .owner = std::move(owner),
           .sender = std::move(sender),
           .timeout = timeout,
@@ -539,6 +544,7 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
           .desktopEntry = std::move(desktopEntry),
           .settingsPage = std::move(settingsPage),
           .resident = request.resident,
+          .progress = request.progress,
           .group = std::move(group),
           .receivedTime = now,
           .expiryTime = scheduleExpiry(now, timeout),
@@ -972,6 +978,25 @@ void NotificationManager::setFilters(std::vector<NotificationFilterConfig> filte
 
 const std::vector<NotificationFilterConfig>& NotificationManager::filters() const noexcept { return m_filters; }
 
+void NotificationManager::muteApp(AppMute mute) {
+  m_mutes.set(std::move(mute), std::time(nullptr));
+  if (m_mutesChangedCallback) {
+    m_mutesChangedCallback();
+  }
+}
+
+void NotificationManager::unmuteApp(std::string_view app) {
+  if (m_mutes.remove(app) && m_mutesChangedCallback) {
+    m_mutesChangedCallback();
+  }
+}
+
+const AppMute* NotificationManager::appMute(std::string_view app) const { return m_mutes.find(app, std::time(nullptr)); }
+
+std::vector<AppMute> NotificationManager::mutedApps() const { return m_mutes.active(std::time(nullptr)); }
+
+void NotificationManager::restoreMutes(std::string_view stored) { m_mutes.restore(stored, std::time(nullptr)); }
+
 NotificationManager::ExternalNotificationDispatch NotificationManager::evaluateExternalDispatch(
     NotificationOrigin origin, Urgency urgency, std::string_view appName, const std::optional<std::string>& category,
     const std::optional<std::string>& desktopEntry, std::string_view summary, std::string_view body, bool transient,
@@ -996,7 +1021,9 @@ NotificationManager::ExternalNotificationDispatch NotificationManager::evaluateE
     dispatch.playSound = false;
     return dispatch;
   }
-  dispatch.showToast = resolved.showToast;
+  // A critical notification (an alarm, an empty battery) is worth the interruption the user did not want from chat.
+  const bool muted = urgency != Urgency::Critical && appMute(AppMutes::identity(desktopEntry.value_or(""), appName)) != nullptr;
+  dispatch.showToast = resolved.showToast && !muted;
   // Internal notifications are toast/sound only unless they explicitly opt into history. Filters
   // still apply either way, so a user can silence an opted-in source by app name.
   dispatch.saveHistory = (origin != NotificationOrigin::Internal || persistInHistory)

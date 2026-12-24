@@ -276,7 +276,7 @@ void Vaults::lock(const Vault& vault, Done done) {
   });
 }
 
-int Vaults::guard(const fs::path& mount) {
+int Vaults::guard(const fs::path& mount, bool withScreen) {
   // logind waits for this delay inhibitor to close before sleep, so the vault locks while the system is still up.
   std::unique_ptr<SystemBus> bus;
   try {
@@ -292,10 +292,11 @@ int Vaults::guard(const fs::path& mount) {
   loop.addSource(&busSource);
   struct State {
     fs::path mount;
+    bool withScreen;
     PollLoop& loop;
     ipc::Fd inhibit;
     bool done = false;
-  } state{.mount = mount, .loop = loop};
+  } state{.mount = mount, .withScreen = withScreen, .loop = loop};
   LogindService logind(*bus);
   logind.inhibit("sleep", "Files", i18n::tr("files.vaults.inhibit-reason"), "delay", [&state](ipc::Fd fd) {
     if (!state.done) {
@@ -308,7 +309,7 @@ int Vaults::guard(const fs::path& mount) {
     kLog.warn("vault guard: no session bus: {}", error->message);
     g_clear_error(&error);
   }
-  // The compositor reports the sleep while every delay inhibitor still holds it.
+  // The compositor reports the screen lock, and the sleep while every delay inhibitor still holds it.
   const guint sub = session == nullptr ? 0 : g_dbus_connection_signal_subscribe(
       session, "org.andromeda.Compositor1", "org.freedesktop.DBus.Properties", "PropertiesChanged",
       "/org/andromeda/Compositor1/Apps", "org.andromeda.Compositor1.Apps", G_DBUS_SIGNAL_FLAGS_NONE,
@@ -316,21 +317,29 @@ int Vaults::guard(const fs::path& mount) {
         auto& st = *static_cast<State*>(data);
         GVariant* changed = g_variant_get_child_value(params, 1);
         const gchar* activity = nullptr;
-        const bool sleeping = g_variant_lookup(changed, "Activity", "&s", &activity) != FALSE &&
-                              (g_strcmp0(activity, "sleeping") == 0 || g_strcmp0(activity, "sleeping-locked") == 0);
+        const bool changes = g_variant_lookup(changed, "Activity", "&s", &activity) != FALSE;
+        const bool sleeping = changes && (g_strcmp0(activity, "sleeping") == 0 ||
+                                          g_strcmp0(activity, "sleeping-locked") == 0);
+        const bool screenLocked = changes && st.withScreen && g_strcmp0(activity, "locked") == 0;
         g_variant_unref(changed);
-        if (!sleeping) {
+        if (!sleeping && !screenLocked) {
           return;
         }
-        // A busy vault: a lazy unmount alone keeps open files readable, so the decrypting process goes first and
-        // every open handle fails from then on.
         if (fusermount(st.mount, false) != 0) {
+          // Behind the lock screen a copy into the vault may still run, or a document be open in an app: nothing is
+          // cut off there, and the vault locks once it is idle or before sleep.
+          if (screenLocked) {
+            kLog.info("vault guard: {} is in use, it stays open behind the lock screen", st.mount.string());
+            return;
+          }
+          // Before sleep: a lazy unmount alone keeps open files readable, so the decrypting process goes first and
+          // every open handle fails from then on.
           if (const pid_t daemon = fuseDaemon(st.mount); daemon > 0) {
             ::kill(daemon, SIGKILL);
           }
           fusermount(st.mount, true);
         }
-        kLog.info("vault guard: locked {} before sleep", st.mount.string());
+        kLog.info("vault guard: locked {} {}", st.mount.string(), screenLocked ? "with the screen" : "before sleep");
         st.inhibit = {};
         st.done = true;
         st.loop.quit();

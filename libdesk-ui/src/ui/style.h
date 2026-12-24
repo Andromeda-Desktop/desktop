@@ -3,6 +3,7 @@
 #include "design_tokens.h"
 #include "motion/desk_motion.h"
 #include "protocols/glass_material.h"
+#include "protocols/glass_role.h"
 #include "ui/signal.h"
 
 #include <cstdint>
@@ -60,6 +61,10 @@ namespace Style {
   // Body and footnote text on glass is one step heavier (400 -> 500); other weights stay.
   [[nodiscard]] inline int glassWeight(int weight) noexcept {
     return weight == 400 ? weight + Tokens::typeRulesGlassWeightAdd : weight;
+  }
+  // Control Center tiles are the clearest glass, so their text is heavier still: status text, and names one step more.
+  [[nodiscard]] inline int tileWeight(int weight) noexcept {
+    return Tokens::typeRulesTileWeight + (weight < Tokens::typeRulesTileWeight ? 0 : Tokens::typeRulesGlassWeightAdd);
   }
   inline constexpr float scrollWheelStep = 56.0F;
   // Pointer distance in logical px before an armed drag becomes active.
@@ -159,6 +164,8 @@ namespace Style {
   // root's ink lift (Surface::setGlassDensity).
   [[nodiscard]] ColorSpec windowGlassFill(std::optional<float> alpha = std::nullopt) noexcept;
   [[nodiscard]] bool reduceTransparency() noexcept;
+  // The ink of glass that chooses at open (glass::choosesAtOpen) until the compositor tells the one it chose.
+  [[nodiscard]] glass::Ink openingInk() noexcept;
 
   [[nodiscard]] bool closeButtonsEnabled() noexcept;
   void setCloseButtonsEnabled(bool enabled);

@@ -18,6 +18,10 @@
   "menu": {
     "playback": "Playback"
   },
+  "sound": {
+    "none": "No sound output. Another app may be using it.",
+    "retry": "Try Again"
+  },
   "library": {
     "now-playing": "Now Playing",
     "albums": "Albums",

@@ -281,7 +281,7 @@ namespace andromeda {
     m_shapeMoving = shape.settling();
     m_shapeInks.sync(
         m_shapeRole ? std::span<const RoleInks::Piece>(&*m_shapeRole, 1) : std::span<const RoleInks::Piece>(),
-        config().appearance.scheme == ColorScheme::Light
+        windowInkRules()
     );
     const RoleInks* inks = m_shapeRole ? &m_shapeInks : nullptr;
     m_shapeStyle = drawDskShape(
@@ -324,7 +324,7 @@ namespace andromeda {
     if (!m_shapeRole) {
       return;
     }
-    const GlassLook look = roleLook(m_shapeRole->glass, m_shapeInks.shown(m_shapeRole->identity));
+    const GlassLook look = roleLook(m_shapeRole->glass, m_shapeInks, m_shapeRole->identity);
     m_shapeGlass.setGlass(look);
     m_captureShapeGlass.setGlass(look);
   }

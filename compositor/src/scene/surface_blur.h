@@ -113,6 +113,8 @@ namespace andromeda {
     void setExactShape(const std::optional<wlr_fbox>& box, float radius, float rotation = 0.0F);
     // Role glass in the shape of update()'s maskSource, a distance map (wlr_scene_blur_set_shape); 0 = no map.
     void setMaskShape(float spread, float thickness);
+    // What stands in front of the shaped glass (wlr_scene_blur_set_front). Applies to the node update() made.
+    void setFront(wlr_scene_buffer* source, float strength);
     // The negative corner pair of one edge flares across that edge (wlr_scene_blur_set_flare_across).
     void setFlareAcross(bool across) { m_flareAcross = across; }
     // The whole pixels that hold `box` turned by `rotation` radians about its centre.

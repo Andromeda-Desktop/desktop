@@ -5,6 +5,7 @@
 #include "notification/notifications.h"
 #include "scripting/plugin_runtime_context.h"
 
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <sstream>
@@ -12,6 +13,7 @@
 
 namespace {
   constexpr Logger kLog("plugin-launcher");
+  constexpr std::string_view kActionPrefix = "script:";
 
   std::string readFile(const std::filesystem::path& path) {
     std::ifstream file(path);
@@ -76,6 +78,7 @@ void PluginLauncherProvider::initialize() {
 void PluginLauncherProvider::reset() {
   m_queryTimer.stop();
   m_cache.clear();
+  m_published.clear();
   m_resultsQuery.clear();
   m_lastSentQuery.clear();
   m_pendingQuery.clear();
@@ -187,6 +190,52 @@ bool PluginLauncherProvider::activate(const LauncherResult& result) {
   return true; // No onActivate handler — nothing to run, close immediately.
 }
 
+const scripting::ScriptLauncherResult* PluginLauncherProvider::published(const std::string& id) const {
+  const auto it = std::ranges::find(m_published, id, &scripting::ScriptLauncherResult::id);
+  return it == m_published.end() ? nullptr : &*it;
+}
+
+std::vector<LauncherAction> PluginLauncherProvider::actions(const LauncherResult& result) const {
+  const auto* row = published(result.id);
+  if (row == nullptr || (row->actions.empty() && row->enterTitle.empty())) {
+    return {};
+  }
+  const auto keyOf = [](std::string_view name) {
+    return name == "copy"      ? LauncherActionKey::Copy
+        : name == "quick-look" ? LauncherActionKey::QuickLook
+        : name == "pin"        ? LauncherActionKey::Pin
+        : name == "delete"     ? LauncherActionKey::Delete
+                               : LauncherActionKey::None;
+  };
+  std::vector<LauncherAction> out{{.id = "open",
+                                   .title = row->enterTitle.empty() ? i18n::tr("launcher.pill.open") : row->enterTitle,
+                                   .glyph = "arrow-right"}};
+  for (const auto& action : row->actions) {
+    // The prefix keeps a script's ids apart from the launcher's own ("open", "nickname").
+    out.push_back({.id = std::string(kActionPrefix) + action.id, .title = action.title, .glyph = action.glyph,
+                   .key = keyOf(action.key), .danger = action.danger, .askAgain = action.confirm});
+  }
+  return out;
+}
+
+LauncherActionOutcome PluginLauncherProvider::runAction(const LauncherResult& result, std::string_view actionId) {
+  const auto* row = published(result.id);
+  if (row == nullptr || m_runtime == nullptr || !actionId.starts_with(kActionPrefix)) {
+    return LauncherActionOutcome::Ignored;
+  }
+  const std::string id(actionId.substr(kActionPrefix.size()));
+  const auto action = std::ranges::find(row->actions, id, &scripting::ScriptLauncherAction::id);
+  if (action == row->actions.end() || !m_runtime->enqueueCallStrings("onAction", result.id, id, {}, /*coalesce=*/false)) {
+    return LauncherActionOutcome::Ignored;
+  }
+  return action->keepOpen ? LauncherActionOutcome::Stay : LauncherActionOutcome::Close;
+}
+
+std::string PluginLauncherProvider::previewText(const LauncherResult& result) const {
+  const auto* row = published(result.id);
+  return row == nullptr ? std::string() : row->preview;
+}
+
 void PluginLauncherProvider::handleResult(const scripting::ScriptResult& result) {
   if (result.patch.launcherQuery.has_value() && m_onQueryRequested) {
     m_onQueryRequested(buildProviderInput(*result.patch.launcherQuery));
@@ -218,8 +267,10 @@ void PluginLauncherProvider::handleResult(const scripting::ScriptResult& result)
     lr.presentation = r.presentation;
     lr.query = r.query;
     lr.score = r.score;
+    lr.preview = !r.preview.empty();
     m_cache.push_back(std::move(lr));
   }
+  m_published = set.results;
   m_resultsQuery = set.query;
   if (m_onResultsChanged) {
     m_onResultsChanged();

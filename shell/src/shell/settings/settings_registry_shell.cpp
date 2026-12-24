@@ -59,7 +59,7 @@ namespace settings {
       appendRow(entries, lockscreenRows, key);
       entries.back().visibleWhen = visibleWhen;
     };
-    for (const auto* key : {"lock_before_suspend", "dnd", "grace_period_seconds"}) {
+    for (const auto* key : {"lock_before_suspend", "lock_after_screen_off", "dnd", "grace_period_seconds"}) {
       lockRow(key, lockscreenOn);
     }
     static constexpr std::array<double, 5> kGraceSeconds{0, 5, 15, 30, 60};
@@ -80,6 +80,7 @@ namespace settings {
       for (const auto* key : {"clock_style", "notification_content", "owner_message"}) {
         lockRow(key, andromedaOn);
       }
+      lockRow("logo", andromedaOn);
       lockRow("greeting", andromedaOn);
       const SettingVisibility greetingOn = [](const Config& c) {
         return c.lockscreen.enabled && c.lockscreen.theme == "andromeda" && c.lockscreen.greeting;

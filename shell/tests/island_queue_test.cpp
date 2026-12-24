@@ -1,6 +1,7 @@
 #include "shell/live_activity/island_queue.h"
 #include "tests/test_check.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -164,22 +165,23 @@ namespace {
           inQueue.insert(waiting.id);
         }
         TEST_CHECK(inQueue == held);
-        // Newest only: a normal banner is covered only by a newer normal one. Ending a normal front releases the
-        // older normal banners behind it; newer ones that waited behind a held banner stay, and ending a critical
-        // front releases none.
-        if (ended && front.has_value()) {
-          if (criticalFront) {
-            TEST_CHECK(released.empty());
-          } else {
-            std::set<std::uint32_t> covered;
-            for (const std::uint32_t id : normalsBefore) {
-              if (arrival[id] < arrival[*front]) {
-                covered.insert(id);
-              }
-            }
-            TEST_CHECK(released == covered);
-            TEST_CHECK(!queue.banner().has_value() || queue.banner()->critical
-                       || arrival[queue.banner()->id] > arrival[*front]);
+        // Ending a banner releases none: the ones behind it show next.
+        if (ended) {
+          TEST_CHECK(released.empty());
+        }
+        // Only a push beyond the limit releases, oldest first, and never a critical or a held banner.
+        std::vector<std::uint64_t> kept;
+        for (const Banner& waiting : queue.queued()) {
+          if (!waiting.critical && waiting.id != queue.held()) {
+            kept.push_back(arrival[waiting.id]);
+          }
+        }
+        TEST_CHECK(kept.size() <= Queue::kNormalBanners);
+        if (pushed) {
+          for (const std::uint32_t id : released) {
+            TEST_CHECK(normalsBefore.contains(id) || (front == id && !criticalFront));
+            TEST_CHECK(std::ranges::all_of(kept, [&](std::uint64_t at) { return at > arrival[id]; }));
+            TEST_CHECK(id != queue.held());
           }
         }
         // A normal banner never covers a critical one.
@@ -244,16 +246,33 @@ namespace {
     }
   }
 
-  void testBurstShowsNewestOnly() {
+  void testBurstShowsEveryBanner() {
+    Queue queue;
+    for (std::uint32_t id = 1; id <= 3; ++id) {
+      TEST_CHECK(queue.push(Banner{.id = id}).released.empty());
+    }
+    TEST_CHECK(queue.banner()->id == 3 && queue.waiting() == 2);
+    // The older ones come back one by one, each with its own time.
+    for (const std::uint32_t id : {3U, 2U, 1U}) {
+      TEST_CHECK(queue.banner()->id == id && queue.bannerTimerRunning());
+      const auto step = queue.endBanner();
+      TEST_CHECK(step.ended == id && step.released.empty());
+      TEST_CHECK(step.banner == (id > 1 ? TimerCmd::Start : TimerCmd::Stop));
+    }
+    TEST_CHECK(queue.mode() == Mode::Rest && queue.waiting() == 0);
+  }
+
+  void testLongBurstKeepsTheThreeNewest() {
     Queue queue;
     for (std::uint32_t id = 1; id <= 3; ++id) {
       (void)queue.push(Banner{.id = id});
     }
-    TEST_CHECK(queue.banner()->id == 3 && queue.queued().size() == 2);
-    const auto ended = queue.endBanner();
-    TEST_CHECK(ended.ended == 3U);
-    TEST_CHECK((ended.released == std::vector<std::uint32_t>{2, 1}));
-    TEST_CHECK(queue.mode() == Mode::Rest);
+    TEST_CHECK((queue.push(Banner{.id = 4}).released == std::vector<std::uint32_t>{1}));
+    // A critical banner takes no place of a normal one and is not released for one.
+    TEST_CHECK(queue.push(Banner{.id = 5, .critical = true}).released.empty());
+    TEST_CHECK(queue.banner()->id == 5 && queue.waiting() == 3);
+    TEST_CHECK((queue.push(Banner{.id = 6}).released == std::vector<std::uint32_t>{2}));
+    TEST_CHECK(queue.banner()->id == 5 && queue.queued().front().id == 6);
   }
 
   void testCriticalStaysInFront() {
@@ -274,8 +293,8 @@ namespace {
     TEST_CHECK(step.ended == 2U && step.released.empty());
     TEST_CHECK(queue.banner()->id == 3 && queue.bannerTimerRunning());
     step = queue.endBanner();
-    TEST_CHECK(step.ended == 3U && (step.released == std::vector<std::uint32_t>{1}));
-    TEST_CHECK(queue.mode() == Mode::Rest);
+    TEST_CHECK(step.ended == 3U && queue.banner()->id == 1);
+    TEST_CHECK(queue.endBanner().ended == 1U && queue.mode() == Mode::Rest);
   }
 
   void testUrgencyChangeReordersTheBanner() {
@@ -287,7 +306,7 @@ namespace {
     TEST_CHECK(step.changed && queue.banner()->id == 1 && queue.banner()->critical);
     TEST_CHECK(queue.update(Banner{.id = 1}, step));
     TEST_CHECK(queue.banner()->id == 1 && !queue.banner()->critical);
-    TEST_CHECK(queue.endBanner().released == std::vector<std::uint32_t>{2});
+    TEST_CHECK(queue.endBanner().released.empty() && queue.banner()->id == 2);
   }
 
   void testReplaceRestartsTheShownTimeout() {
@@ -358,7 +377,8 @@ namespace {
 
 int main() {
   testRandomSequencesKeepInvariants();
-  testBurstShowsNewestOnly();
+  testBurstShowsEveryBanner();
+  testLongBurstKeepsTheThreeNewest();
   testCriticalStaysInFront();
   testUrgencyChangeReordersTheBanner();
   testReplaceRestartsTheShownTimeout();

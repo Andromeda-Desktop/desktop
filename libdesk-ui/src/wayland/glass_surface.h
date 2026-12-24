@@ -76,14 +76,13 @@ template <typename N> void applyIslandTone(N& node) { node.setPaletteTone(Palett
 class GlassInk {
 public:
   void take(glass::Ink ink) { m_ink = ink; }
+  [[nodiscard]] bool told() const noexcept { return m_ink.has_value(); }
 
   // Shows the ink on `root`, content of glass of `role`. `animate`: it turns with the glass; else at once, but a running
   // turn to the same ink goes on.
   void show(Node& root, glass::Role role, bool animate = false) const {
     root.setInkLift(1.0F);
-    const PaletteTone want = tone(m_ink.value_or(
-        glass::followsScheme(role) && isLightPalette() ? glass::Ink::Black : glass::Ink::White
-    ));
+    const PaletteTone want = tone(m_ink.value_or(untold(role)));
     if (animate) {
       root.fadePaletteTone(want, Style::spring(Tokens::springAdapt));
     } else if (root.paletteTone() != want) {
@@ -92,6 +91,12 @@ public:
   }
 
 private:
+  [[nodiscard]] static glass::Ink untold(glass::Role role) {
+    if (glass::choosesAtOpen(role)) {
+      return Style::openingInk();
+    }
+    return glass::followsScheme(role) && isLightPalette() ? glass::Ink::Black : glass::Ink::White;
+  }
   [[nodiscard]] static PaletteTone tone(glass::Ink ink) {
     return ink == glass::Ink::Black ? PaletteTone::Light : PaletteTone::Dark;
   }

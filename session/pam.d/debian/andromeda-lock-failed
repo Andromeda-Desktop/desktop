@@ -1,0 +1,6 @@
+#%PAM-1.0
+# Records one wrong password of andromeda-lock in pam_faillock's tally (limits: /etc/security/faillock.conf). It never
+# lets anybody in.
+auth       required     pam_faillock.so      authfail
+auth       required     pam_deny.so
+account    required     pam_deny.so

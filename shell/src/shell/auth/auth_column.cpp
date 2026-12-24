@@ -18,6 +18,8 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <format>
+#include <limits>
 #include <memory>
 #include <numbers>
 #include <utility>
@@ -122,6 +124,9 @@ void AuthColumn::build(Node& root, AnimationManager& animations) {
   m_flip.build(*m_glanceGroup, animations);
   m_greeting.build(*m_glanceGroup, animations);
   m_greetingPlayed = 0;
+  m_logo.build(*m_glanceGroup, animations);
+  m_logoPlayed = 0;
+  m_greetingAfterLogo = false;
   m_glanceHint = addLabel(*m_glanceGroup, FontWeight::Medium, true);
 
   m_columnGroup = addGroup(*m_group);
@@ -164,10 +169,45 @@ void AuthColumn::build(Node& root, AnimationManager& animations) {
 
 void AuthColumn::setState(State state) { m_state = std::move(state); }
 
-GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const {
+GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const { return drawClockMask(renderer, 0, nullptr); }
+
+std::vector<GlassCoverage> AuthColumn::clockGlassFaces(Renderer& renderer) const {
+  std::vector<GlassCoverage> faces;
+  const bool counts = std::ranges::any_of(m_clockLines, [](const Label* label) {
+    return label->visible() && std::ranges::any_of(label->text(), [](char c) { return c >= '0' && c <= '9'; });
+  });
+  const GlassCoverage shown = counts ? clockGlassMask(renderer) : GlassCoverage{};
+  if (shown.alpha.empty()) {
+    return faces;
+  }
+  for (char digit = '0'; digit <= '9'; ++digit) {
+    faces.push_back(drawClockMask(renderer, digit, &shown));
+  }
+  return faces;
+}
+
+std::string AuthColumn::clockPlace() const {
+  std::string place = std::format(
+      "{} {} {} {} {} {}", static_cast<int>(m_place.layout), m_state.clockFamily, m_state.clockTracking,
+      m_state.clockStroke, m_state.clockStretch, m_state.clockSplit
+  );
+  if (!m_state.clockBreathes) {
+    place += std::format(" {} {}", m_state.clockWeight, m_state.clockVariations);
+  }
+  for (const Label* label : {m_clockLines[0], m_clockLines[1], m_clockLines[2], m_clockAccent}) {
+    if (!label->visible()) {
+      continue;
+    }
+    std::string text = label->text();
+    std::ranges::replace_if(text, [](char c) { return c >= '0' && c <= '9'; }, '0');
+    place += std::format("\n{} {} {}", label->fontSize(), label->y(), text);
+  }
+  return place;
+}
+
+GlassCoverage AuthColumn::drawClockMask(Renderer& renderer, char digit, const GlassCoverage* box) const {
   GlassCoverage mask;
-  // The glass has no fade: glass shows only while the glance clock is fully shown (sheet closed).
-  if (!m_state.clockGlass || !m_group->visible() || !m_glanceGroup->visible() || m_sheetOpen) {
+  if (!m_state.clockGlass || !m_group->visible() || !m_glanceGroup->visible()) {
     return mask;
   }
   struct Part {
@@ -176,23 +216,42 @@ GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const {
     float y = 0.0F;
   };
   std::vector<Part> parts;
-  float left = 0.0F;
-  float top = 0.0F;
-  float right = 0.0F;
-  float bottom = 0.0F;
+  float left = std::numeric_limits<float>::max();
+  float top = std::numeric_limits<float>::max();
+  float right = std::numeric_limits<float>::lowest();
+  float bottom = std::numeric_limits<float>::lowest();
+  const auto cover = [&](float x0, float y0, float x1, float y1) {
+    left = std::min(left, x0);
+    top = std::min(top, y0);
+    right = std::max(right, x1);
+    bottom = std::max(bottom, y1);
+  };
   for (const Label* label : {m_clockLines[0], m_clockLines[1], m_clockLines[2], m_clockAccent}) {
     if (!label->visible() || label->text().empty()) {
       continue;
     }
-    Part part{renderer.rasterizeTextAlpha(label->text(), label->fontSize(), label->font())};
+    std::string text = label->text();
+    if (digit != 0) {
+      std::ranges::replace_if(text, [](char c) { return c >= '0' && c <= '9'; }, digit);
+    }
+    Part part{renderer.rasterizeTextAlpha(text, label->fontSize(), label->font())};
     if (part.raster.alpha.empty()) {
       continue;
     }
     part.x = label->x() + label->textBaseX() + part.raster.left;
     part.y = label->y() + label->baselineOffset() + part.raster.top;
+    // The box also holds the line's place and the ink of every digit, so it stays the same when only the time
+    // changes: what stands in front of the clock is then not sent again each minute (ClockDepth).
+    const TextMetrics digits = renderer.measureText("0123456789", label->fontSize(), label->font());
+    const float margin =
+        (2.0F + std::ceil(label->font().stroke * label->fontSize() * part.raster.scale)) / part.raster.scale;
+    float steadyTop = label->y() + label->baselineOffset() + digits.inkTop - margin;
+    float steadyBottom = label->y() + label->baselineOffset() + digits.inkBottom + margin;
     // A stretched line is scaled vertically about the label's centre (styleLine): stretch its mask the same way.
     if (const float stretch = std::max(1.0F, m_state.clockStretch); stretch > 1.0F) {
       const float centre = label->y() + label->height() * 0.5F;
+      steadyTop = centre + (steadyTop - centre) * stretch;
+      steadyBottom = centre + (steadyBottom - centre) * stretch;
       const int rows = std::max(1, static_cast<int>(std::lround(static_cast<float>(part.raster.height) * stretch)));
       std::vector<std::uint8_t> tall(static_cast<std::size_t>(part.raster.width) * static_cast<std::size_t>(rows));
       for (int y = 0; y < rows; ++y) {
@@ -206,17 +265,8 @@ GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const {
     }
     const float w = static_cast<float>(part.raster.width) / part.raster.scale;
     const float h = static_cast<float>(part.raster.height) / part.raster.scale;
-    if (parts.empty()) {
-      left = part.x;
-      top = part.y;
-      right = part.x + w;
-      bottom = part.y + h;
-    } else {
-      left = std::min(left, part.x);
-      top = std::min(top, part.y);
-      right = std::max(right, part.x + w);
-      bottom = std::max(bottom, part.y + h);
-    }
+    cover(part.x, part.y, part.x + w, part.y + h);
+    cover(label->x() - margin, steadyTop, label->x() + label->width() + margin, steadyBottom);
     parts.push_back(std::move(part));
   }
   if (parts.empty()) {
@@ -229,6 +279,19 @@ GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const {
   mask.height = static_cast<int>(std::ceil(bottom)) + kGlassShapeMargin - mask.y;
   mask.pixelWidth = static_cast<int>(std::ceil(static_cast<float>(mask.width) * scale));
   mask.pixelHeight = static_cast<int>(std::ceil(static_cast<float>(mask.height) * scale));
+  // The glass is drawn over the surface: where an open sheet reaches the clock, the digits stay ink under the sheet.
+  const AuthRect& sheet = m_place.sheet;
+  if (box != nullptr) {
+    mask = {.pixelWidth = box->pixelWidth, .pixelHeight = box->pixelHeight, .x = box->x, .y = box->y,
+            .width = box->width, .height = box->height};
+  } else if (m_unlocking
+             && !sheet.empty()
+             && static_cast<float>(mask.x) < sheet.right()
+             && static_cast<float>(mask.x + mask.width) > sheet.x
+             && static_cast<float>(mask.y) < sheet.bottom()
+             && static_cast<float>(mask.y + mask.height) > sheet.y) {
+    return {};
+  }
   mask.alpha.assign(static_cast<std::size_t>(mask.pixelWidth) * static_cast<std::size_t>(mask.pixelHeight), 0);
   for (const Part& part : parts) {
     const int ox = static_cast<int>(std::lround((part.x - static_cast<float>(mask.x)) * scale));
@@ -306,6 +369,7 @@ void AuthColumn::layout(Renderer& renderer, float sw, float sh, float scale) {
            .sh = sh,
            .scale = scale,
            .greeting = !m_state.greetingText.empty(),
+           .logo = m_state.logo,
            .reasonCard = !m_state.reasonTitle.empty()}
       ),
       sw, scale
@@ -528,6 +592,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
     m_batteryText->setVisible(!st.batteryText.empty());
     m_networkGlyph->setVisible(!st.networkGlyph.empty());
     m_layoutText->setVisible(!st.layoutLabel.empty());
+    const bool batteryLow = !st.batteryLow.empty();
     for (Glyph* glyph : {m_batteryGlyph, m_networkGlyph}) {
       const std::string& name = glyph == m_batteryGlyph ? st.batteryGlyph : st.networkGlyph;
       if (name.empty()) {
@@ -535,14 +600,15 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
       }
       glyph->setGlyph(name);
       glyph->setGlyphSize(16.0F * s);
-      glyph->setColor(lock_ink::ink1());
+      glyph->setColor(batteryLow && glyph == m_batteryGlyph ? lock_ink::dangerText() : lock_ink::ink1());
       glyph->measure(renderer);
     }
     for (Label* label : {m_batteryText, m_layoutText}) {
       label->setFontSize(Tokens::typeHeadline.size * s);
       label->setLineHeight(Tokens::typeHeadline.line * s);
-      label->setColor(lock_ink::ink1());
-      label->setText(label == m_batteryText ? st.batteryText : st.layoutLabel);
+      const bool warns = batteryLow && label == m_batteryText;
+      label->setColor(warns ? lock_ink::dangerText() : lock_ink::ink1());
+      label->setText(warns ? st.batteryLow : label == m_batteryText ? st.batteryText : st.layoutLabel);
       label->measure(renderer);
     }
     const std::array<Part, 4> parts{{{m_batteryGlyph, !st.batteryGlyph.empty()},
@@ -750,8 +816,17 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
     // Top-aligned superscript; the line keeps its centre, so the seconds hang off the right edge.
     m_clockSeconds->setPosition(snap(first->x() + first->width() + 4.0F * s), snap(first->y() + 8.0F * s));
   }
+  // The logo and the greeting: when both play, the greeting's turn comes as the A draws itself.
+  const bool playLogo =
+      std::exchange(m_logoPlayed, m_state.logoPlay) != m_state.logoPlay && m_state.logo && !place.logo.empty();
+  const bool playGreeting = std::exchange(m_greetingPlayed, m_state.greetingPlay) != m_state.greetingPlay
+      && !place.greeting.empty()
+      && !m_state.greetingText.empty();
+  m_greetingAfterLogo = m_greetingAfterLogo || (playLogo && playGreeting);
+  m_logo.setWaiting(m_state.logoWaiting);
+  m_logo.layout(renderer, m_state.logo ? place.logo : AuthRect{}, place.outputH);
   // Greeting: the clock's ink, centred like the clock or starting where it starts.
-  m_greeting.setWaiting(m_state.greetingWaiting);
+  m_greeting.setWaiting(m_state.greetingWaiting || m_greetingAfterLogo);
   m_greeting.layout(
       renderer, place.greeting,
       {.text = m_state.greetingText,
@@ -759,17 +834,21 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
        .weight = m_state.greetingWeight,
        .size = m_state.greetingSize * s,
        .minSize = 40.0F * s,
+       .devanagari = m_state.greetingDevanagari,
        .animation = m_state.greetingAnimation,
        .fade = m_state.greetingFade,
        .centred = place.clockCentred,
        .ink = m_state.clockInk != 0 ? rgbaHex(m_state.clockInk) : lock_ink::ink1(),
        .accent = lock_ink::accentText()}
   );
-  if (m_state.greetingPlay != m_greetingPlayed) {
-    m_greetingPlayed = m_state.greetingPlay;
-    if (!place.greeting.empty() && !m_state.greetingText.empty()) {
-      m_greeting.play(m_state.greetingMotion);
-    }
+  if (playLogo) {
+    m_logo.play(m_state.logoPeeks, m_state.logoMotion, [this] {
+      if (std::exchange(m_greetingAfterLogo, false)) {
+        m_greeting.play(m_state.greetingMotion);
+      }
+    });
+  } else if (playGreeting) {
+    m_greeting.play(m_state.greetingMotion);
   }
 
   const float dateLine = Tokens::typeTitle3.line * s;
@@ -795,9 +874,46 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
   applySheet();
 }
 
-void AuthColumn::setSheetOpen(bool open, bool instant) {
-  m_sheetOpen = open;
-  const float target = open ? 1.0F : 0.0F;
+float AuthColumn::unlockShown() const noexcept {
+  if (MotionService::instance().reduced()) {
+    return m_unlocking && !m_accepted ? 1.0F : 0.0F;
+  }
+  const float shown = std::clamp(m_sheetT, 0.0F, 1.0F);
+  // The Return of an accepted login takes the column away by its opacity.
+  return m_accepted ? shown * m_columnGroup->opacity() : shown;
+}
+
+float AuthColumn::clockGlassOpacity() const noexcept { return m_glanceGroup->opacity(); }
+
+AuthDimSlots AuthColumn::dimSlots(float scale) const {
+  const Status& st = m_state.status;
+  return {
+      .scale = std::max(0.1F, scale),
+      .glassClock = m_clockGlassDrawn,
+      .greeting = !m_state.greetingText.empty(),
+      .restHint = !m_state.hint.empty(),
+      .ownerMessage = !m_state.ownerMessage.empty(),
+      .reasonCard = !m_state.reasonTitle.empty(),
+      .status = !st.batteryGlyph.empty() || !st.batteryText.empty() || !st.networkGlyph.empty()
+          || !st.layoutLabel.empty(),
+      .accounts = m_state.accounts.size(),
+  };
+}
+
+void AuthColumn::notifyUnlockShown() const {
+  if (m_onUnlockShown) {
+    m_onUnlockShown();
+  }
+}
+
+void AuthColumn::setUnlocking(bool unlocking, bool instant) {
+  // The Return of an accepted login runs on m_sheetAnim: replacing it would lose its `done`.
+  if (m_accepted) {
+    return;
+  }
+  m_unlocking = unlocking;
+  notifyUnlockShown();
+  const float target = unlocking ? 1.0F : 0.0F;
   if (instant || m_animations == nullptr) {
     if (m_animations != nullptr && m_sheetAnim != 0) {
       m_animations->cancel(m_sheetAnim);
@@ -809,8 +925,8 @@ void AuthColumn::setSheetOpen(bool open, bool instant) {
   }
   // Reduced motion: a plain fade (applySheet keeps the full size).
   const bool reduced = MotionService::instance().reduced();
-  const auto& spring = reduced ? (open ? Tokens::springFade : Tokens::springFadeOut)
-                               : (open ? Tokens::springOpen : Tokens::springClose);
+  const auto& spring = reduced ? (unlocking ? Tokens::springFade : Tokens::springFadeOut)
+                               : (unlocking ? Tokens::springOpen : Tokens::springClose);
   m_sheetAnim = m_animations->drive(
       m_sheetAnim, m_sheetT, target, Style::spring(spring),
       [this](float t) {
@@ -842,6 +958,7 @@ void AuthColumn::playAccepted(Node* alongside, std::function<void()> done) {
         if (alongside != nullptr) {
           alongside->setOpacity(opacity);
         }
+        notifyUnlockShown();
       },
       [this, done = std::move(done)] {
         m_sheetAnim = 0;
@@ -867,6 +984,7 @@ void AuthColumn::applySheet() {
     m_columnGroup->setOpacity(1.0F);
     m_columnGroup->setScale(1.0F);
     m_glanceGroup->setOpacity(1.0F);
+    notifyUnlockShown();
     return;
   }
   const float t = std::clamp(m_sheetT, 0.0F, 1.0F);
@@ -885,9 +1003,13 @@ void AuthColumn::applySheet() {
   m_columnGroup->setVisible(t > 0.0F);
   m_glanceGroup->setOpacity(1.0F - 0.6F * t);
   m_glanceHint->setOpacity(1.0F - t);
+  notifyUnlockShown();
 }
 
-void AuthColumn::finishGreeting() { m_greeting.finish(); }
+void AuthColumn::finishIntro() {
+  m_logo.finish();
+  m_greeting.finish();
+}
 
 void AuthColumn::playRejected() {
   if (m_animations == nullptr) {
@@ -1032,7 +1154,7 @@ void AuthColumn::layoutAccounts(Renderer& renderer, float cx, float bottom, floa
 bool AuthColumn::accountRowShown() const { return !m_accounts.empty() && m_accounts.front().fill->visible(); }
 
 int AuthColumn::accountAt(float sceneX, float sceneY) const {
-  if (m_place.layout == AuthLayout::Glance && !m_sheetOpen) {
+  if (m_place.layout == AuthLayout::Glance && !m_unlocking) {
     return -1;
   }
   const std::size_t count = std::min(m_accounts.size(), m_state.accounts.size());
@@ -1042,6 +1164,10 @@ int AuthColumn::accountAt(float sceneX, float sceneY) const {
     }
   }
   return -1;
+}
+
+bool AuthColumn::capsuleHit(float sceneX, float sceneY) const {
+  return m_columnGroup->visible() && m_capsule->containsScenePoint(sceneX, sceneY);
 }
 
 bool AuthColumn::faceHit(float sceneX, float sceneY) const {

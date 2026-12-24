@@ -79,6 +79,7 @@ uniform vec4 u_scrim_color2;
 uniform vec4 u_scrim_color3;
 uniform int u_premultiplied;
 uniform vec4 u_fade;
+uniform vec2 u_fade_axis;
 varying vec2 v_texcoord;
 varying vec2 v_local;
 
@@ -86,11 +87,12 @@ varying vec2 v_local;
 
 float edge_fade() {
     float f = 1.0;
+    float at = dot(v_local, u_fade_axis);
     if (u_fade.y > u_fade.x) {
-        f *= smoothstep(u_fade.x, u_fade.y, v_local.y);
+        f *= smoothstep(u_fade.x, u_fade.y, at);
     }
     if (u_fade.w > u_fade.z) {
-        f *= 1.0 - smoothstep(u_fade.z, u_fade.w, v_local.y);
+        f *= 1.0 - smoothstep(u_fade.z, u_fade.w, at);
     }
     return f;
 }
@@ -215,8 +217,9 @@ void ImageProgram::ensureInitialized() {
   m_scrimColor3Location = glGetUniformLocation(m_program.id(), "u_scrim_color3");
   m_premultipliedLocation = glGetUniformLocation(m_program.id(), "u_premultiplied");
   m_fadeLocation = glGetUniformLocation(m_program.id(), "u_fade");
+  m_fadeAxisLocation = glGetUniformLocation(m_program.id(), "u_fade_axis");
 
-  if (m_premultipliedLocation < 0 || m_fadeLocation < 0 ||m_positionLocation < 0
+  if (m_premultipliedLocation < 0 || m_fadeLocation < 0 || m_fadeAxisLocation < 0 || m_positionLocation < 0
       || m_texCoordLocation < 0
       || m_surfaceSizeLocation < 0
       || m_rectLocation < 0
@@ -269,6 +272,7 @@ void ImageProgram::destroy() {
   m_scrimColor3Location = -1;
   m_premultipliedLocation = -1;
   m_fadeLocation = -1;
+  m_fadeAxisLocation = -1;
 }
 
 void ImageProgram::abandon() noexcept { m_program.abandon(); }
@@ -277,7 +281,7 @@ void ImageProgram::draw(
     TextureId texture, float surfaceWidth, float surfaceHeight, float width, float height, const Color& tint,
     bool monochromeTint, bool alphaMaskTint, float opacity, float radius, const Color& borderColor, float borderWidth,
     int fitMode, float textureWidth, float textureHeight, const Mat3& transform, const ImageScrim& scrim,
-    const std::array<float, 4>& uvRect, bool premultiplied, const std::array<float, 4>& fadeV
+    const std::array<float, 4>& uvRect, bool premultiplied, const ImageFade& fade
 ) const {
   if (!m_program.isValid() || texture == 0 || width <= 0.0F || height <= 0.0F) {
     return;
@@ -320,7 +324,8 @@ void ImageProgram::draw(
   glUniform4f(m_scrimColor2Location, scrim2.color.r, scrim2.color.g, scrim2.color.b, scrim2.color.a);
   glUniform4f(m_scrimColor3Location, scrim3.color.r, scrim3.color.g, scrim3.color.b, scrim3.color.a);
   glUniform1i(m_premultipliedLocation, premultiplied ? 1 : 0);
-  glUniform4f(m_fadeLocation, fadeV[0], fadeV[1], fadeV[2], fadeV[3]);
+  glUniform4f(m_fadeLocation, fade.stops[0], fade.stops[1], fade.stops[2], fade.stops[3]);
+  glUniform2f(m_fadeAxisLocation, fade.horizontal ? 1.0F : 0.0F, fade.horizontal ? 0.0F : 1.0F);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture.value()));
   glUniform1i(m_samplerLocation, 0);

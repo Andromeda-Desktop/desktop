@@ -348,6 +348,7 @@ if build_tests
     'audio-spectrum',
     'backdrop-probe',
     'backdrop-probe-batch',
+    'backdrop-probe-frame',
     'faded-blur',
     'shared-blur',
     'buffer-tint',

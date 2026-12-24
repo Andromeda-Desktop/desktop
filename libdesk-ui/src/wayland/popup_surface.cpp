@@ -202,6 +202,7 @@ bool PopupSurface::initialize(zwlr_layer_surface_v1* parentLayerSurface, wl_outp
 
 int PopupSurface::commitAndAwaitConfigure() {
   wl_display* display = m_connection.display();
+  announceGlass(m_config.opening);
   if (!m_config.inert) {
     commitNative();
     // Flush before the roundtrip to ensure any pending destroy messages from a previous

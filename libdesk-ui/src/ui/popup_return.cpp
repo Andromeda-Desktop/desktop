@@ -138,19 +138,25 @@ namespace popup_return {
     Popup* surface = self.surface.get();
     returning().push_back(std::move(entry));
 
-    const bool shown = surface->initialize(
-        place.parent,
-        PopupSurfaceConfig{
-            .width = popup.width(),
-            .height = popup.height(),
-            .anchor = PopupAnchor::TopLeft,
-            .gravity = PopupGravity::BottomRight,
-            .offsetX = place.x,
-            .offsetY = place.y,
-            .grab = false,
-            .inert = true,
-        }
-    );
+    PopupSurfaceConfig config{
+        .width = popup.width(),
+        .height = popup.height(),
+        .anchor = PopupAnchor::TopLeft,
+        .gravity = PopupGravity::BottomRight,
+        .offsetX = place.x,
+        .offsetY = place.y,
+        .grab = false,
+        .inert = true,
+    };
+    if (glass) {
+      const popup_motion::Rect& card = glass->rect;
+      config.opening = OpeningGlass{
+          .role = glass->role,
+          .rect = {static_cast<int>(card.x), static_cast<int>(card.y), static_cast<int>(card.width), static_cast<int>(card.height)},
+          .goesOnFrom = &popup,
+      };
+    }
+    const bool shown = surface->initialize(place.parent, std::move(config));
     if (find(id) == nullptr) {
       return;
     }

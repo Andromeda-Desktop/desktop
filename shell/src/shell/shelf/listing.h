@@ -1,7 +1,10 @@
 #pragma once
 #include "shell/shelf/held_files.h"
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <optional>
+#include <utility>
 
 struct FileInfo;
 namespace shelf {
@@ -10,6 +13,8 @@ namespace shelf {
     Paths paths;
     std::vector<std::size_t> starts;
     std::vector<Time> days; // one time in the day of each section
+    std::vector<Time> times; // when each file was used last (recents) or changed
+    std::optional<std::pair<std::uint32_t, std::uint32_t>> pixels; // of the newest screenshot
     bool limited = false;
     // Folder browsing can retain the display name separately from the raw path.
     std::vector<std::string> names;

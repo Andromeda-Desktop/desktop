@@ -16,6 +16,13 @@ namespace lock_thumbnail {
   // Queues the helper once per file per shell run (one helper at a time); `done` runs on the main loop after it exits.
   void request(const std::string& file, std::function<void()> done);
 
+  enum class Decoder { Unknown, Gpu, Software };
+  // Queues the helper to find out what decodes the video `file` here (`lock-helper --decoder`); `done` runs on the main
+  // loop.
+  void checkDecoder(const std::string& file, std::function<void(Decoder)> done);
+
+  // Helper side of checkDecoder. Exit code.
+  int decoder(const std::string& in);
   // Helper side: renders the first video frame or one shader frame of `in` into the PNG `out`. Exit code.
   int render(const std::string& in, const std::string& out);
 

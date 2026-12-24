@@ -1,5 +1,7 @@
 #include "shell/control_center/shortcut_registry.h"
 
+#include "shell/control_center/clock_time.h"
+
 #include "capture/screen_recorder.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
@@ -206,6 +208,10 @@ namespace {
       if (!m_svc->enabled()) {
         return i18n::tr("control-center.shortcuts.nightlight-states.off");
       }
+      if (const auto at = m_svc->nextSwitch(); at.has_value()) {
+        return i18n::tr(m_svc->active() ? "control-center.quick.until" : "control-center.quick.from", "time",
+                        control_center::clockTime(*at));
+      }
       // Scheduled and currently warming the screen.
       if (m_svc->active()) {
         return i18n::tr("control-center.shortcuts.nightlight-states.scheduled-night");
@@ -316,6 +322,12 @@ namespace {
     explicit IdleInhibitorShortcut(IdleInhibitor* svc) : m_svc(svc) {}
     std::string_view id() const override { return "caffeine"; }
     std::string defaultLabel() const override { return i18n::tr("control-center.shortcuts.caffeine"); }
+    std::string displayLabel() const override {
+      if (const auto end = m_svc != nullptr ? m_svc->end() : std::nullopt; end.has_value()) {
+        return i18n::tr("control-center.quick.until", "time", control_center::clockTime(*end));
+      }
+      return defaultLabel();
+    }
     std::string_view iconOn() const override { return "caffeine-on"; }
     std::string_view iconOff() const override { return "caffeine-on"; }
     bool isToggle() const override { return true; }
@@ -587,6 +599,61 @@ namespace {
     void onClick() override { PanelManager::instance().togglePanel("clipboard"); }
   };
 
+  // One press turns the last used VPN on, or every running one off. Its page has a switch for each.
+  class VpnShortcut final : public Shortcut {
+  public:
+    VpnShortcut(INetworkService* svc, ConfigService* config) : m_svc(svc), m_config(config) {}
+    std::string_view id() const override { return "vpn"; }
+    std::string defaultLabel() const override { return i18n::tr("control-center.shortcuts.vpn"); }
+    std::string displayLabel() const override {
+      if (m_svc == nullptr) {
+        return defaultLabel();
+      }
+      if (m_svc->state().vpn == VpnState::Activating) {
+        return i18n::tr("control-center.detail.vpn.connecting");
+      }
+      std::string first;
+      int more = 0;
+      for (const VpnConnectionInfo& vpn : m_svc->vpnConnections()) {
+        if (vpn.active) {
+          first.empty() ? (void)(first = vpn.name) : (void)++more;
+        }
+      }
+      return first.empty() ? defaultLabel() : more == 0 ? first : std::format("{} +{}", first, more);
+    }
+    std::string_view iconOn() const override { return "shield-check"; }
+    std::string_view iconOff() const override { return "shield"; }
+    bool isToggle() const override { return true; }
+    bool enabled() const override { return m_svc != nullptr && !m_svc->vpnConnections().empty(); }
+    bool active() const override {
+      return m_svc != nullptr
+          && (m_svc->state().vpn != VpnState::Off || std::ranges::any_of(m_svc->vpnConnections(), &VpnConnectionInfo::active));
+    }
+    void onClick() override {
+      if (!enabled()) {
+        return;
+      }
+      // The list changes with each reply, so walk a copy.
+      const std::vector<VpnConnectionInfo> all = m_svc->vpnConnections();
+      if (std::ranges::any_of(all, &VpnConnectionInfo::active)) {
+        for (const VpnConnectionInfo& vpn : all) {
+          if (vpn.active) {
+            (void)m_svc->deactivateVpnConnection(vpn);
+          }
+        }
+        return;
+      }
+      const std::string last = m_config != nullptr ? m_config->stateString("control_center", "last_vpn").value_or("") : std::string{};
+      const auto it = std::ranges::find(all, last, &VpnConnectionInfo::name);
+      (void)m_svc->activateVpnConnection(it != all.end() ? *it : all.front());
+    }
+    void onRightClick() override { openTab("detail-vpn"); }
+
+  private:
+    INetworkService* m_svc;
+    ConfigService* m_config;
+  };
+
   using ShortcutCreator = std::unique_ptr<Shortcut> (*)(const ShortcutServices& services);
   using ShortcutAvailability = bool (*)(const Config& config);
 
@@ -609,6 +676,10 @@ namespace {
       builtinShortcut<WifiShortcut, &ShortcutServices::network>({
           .type = "wifi",
           .labelKey = "control-center.shortcuts.wifi",
+      }),
+      builtinShortcut<VpnShortcut, &ShortcutServices::network, &ShortcutServices::config>({
+          .type = "vpn",
+          .labelKey = "control-center.shortcuts.vpn",
       }),
       builtinShortcut<AirplaneShortcut>({
           .type = "airplane",

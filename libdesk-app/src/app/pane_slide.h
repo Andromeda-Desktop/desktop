@@ -9,7 +9,7 @@ class Node;
 // its header follow the width on screen.
 struct SlidingPane {
   Flex* pane = nullptr;   // the plane with the pane's fill, edge and radii
-  Flex* header = nullptr; // the row on top; may be null
+  Flex* header = nullptr; // the row on top; null: none, or the caller lays it out at the shown width
   const Node* trail = nullptr; // the first header child that stays at the pane's trailing edge; null: none does
   Flex* holder = nullptr; // clips the content under the header
 };
@@ -22,9 +22,8 @@ enum class PaneContent : std::uint8_t {
 };
 
 // Moves what a row holds before its growing child by `leading` px and what follows it by `trailing` px; the row's frame
-// is the caller's.
-void slideRow(Flex& row, float leading, float trailing);
+// is the caller's. `trail` (may be null) trails with all after it even when no child before it grows.
+void slideRow(Flex& row, float leading, float trailing, const Node* trail = nullptr);
 
-// Shows a pane that is `laid` px wide at `shown` px. headerLead: how far the leading header controls are from their
-// place in the layout.
-void showPaneWidth(const SlidingPane& pane, float laid, float shown, float headerLead, PaneContent content);
+// Shows a pane that is `laid` px wide at `shown` px.
+void showPaneWidth(const SlidingPane& pane, float laid, float shown, PaneContent content);

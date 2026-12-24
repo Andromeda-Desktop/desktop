@@ -17,6 +17,14 @@ namespace search_ranker {
   // matches without outranking a much stronger lexical match.
   [[nodiscard]] double usageBoost(double score, double frecency, bool typedQuery);
 
+  // Score added for what the user opened before for this very text, by its weight (frecency of those picks). One pick
+  // lifts a result over near ones; from the second it leads, but stays under a sum's answer and a nickname.
+  [[nodiscard]] double pickBoost(double weight);
+
+  // A nickname typed in full beats everything; the start of one lifts its result over all but an app's name.
+  inline constexpr double kNicknameScore = 20'000.0;
+  inline constexpr double kNicknameStartScore = 2'050.0;
+
   // Highest score first; equal scores keep provider order. Results of demoted providers (over budget) go last.
   void sort(std::vector<LauncherResult>& results, const std::vector<std::string>& demotedProviders = {});
 

@@ -149,7 +149,7 @@ namespace security {
     std::map<std::string, std::string> makeAttributes(const SecretStoreAttributes& attributes) {
       return {
           // libsecret adds the schema name on store and search; keep it so secrets stored by libsecret still match.
-          {"xdg:schema", std::string(SecretStoreSchemaName)},
+          {"xdg:schema", attributes.schema},
           {"application", attributes.application},
           {"scope", attributes.scope},
           {"owner", attributes.owner},
@@ -617,7 +617,14 @@ namespace security {
       SecretStoreBackendResult
       lookup(const SecretStoreAttributes& attributes, SecretStoreCancellation& cancellation) override {
         return run(cancellation, ErrorState::WithDefaultCollection, [&attributes](SecretService& service) {
-          return lookupIn(service, makeAttributes(attributes));
+          return lookupIn(service, makeAttributes(attributes), true);
+        });
+      }
+
+      SecretStoreBackendResult
+      lookupUnlocked(const SecretStoreAttributes& attributes, SecretStoreCancellation& cancellation) override {
+        return run(cancellation, ErrorState::WithDefaultCollection, [&attributes](SecretService& service) {
+          return lookupIn(service, makeAttributes(attributes), false);
         });
       }
 
@@ -731,7 +738,7 @@ namespace security {
       }
 
       static SecretStoreBackendResult
-      lookupIn(SecretService& service, const std::map<std::string, std::string>& attributes) {
+      lookupIn(SecretService& service, const std::map<std::string, std::string>& attributes, bool mayPrompt) {
         // KWallet's ksecretd answers GetSecret on a wallet it has not opened yet with an empty secret
         // instead of an error, and counts each such request toward its "repeated failed attempts"
         // warning. Stored secrets are never empty, so an empty one means the wallet must be opened.
@@ -769,6 +776,11 @@ namespace security {
         bool lockedItemFound = !locked.empty();
         if (auto result = loadUnlocked(unlocked, lockedItemFound); result.has_value()) {
           return std::move(*result);
+        }
+        if (!mayPrompt) {
+          return service.withDefaultCollectionState(
+              lockedItemFound ? lockedResult() : makeResult(SecretStoreStatus::NotFound, SecretStoreErrorCategory::None)
+          );
         }
         if (!lockedItemFound || emptySecretFound) {
           // No matching item surfaced. A locked default collection cannot be enumerated, so an
@@ -838,12 +850,20 @@ namespace security {
 
   SecretStoreAttributes secretStoreAttributes(const SecretId& id) {
     return {
-        .application = "noctalia",
+        .schema = std::string(SecretStoreSchemaName),
+        .application = "andromeda",
         .scope = id.scope,
         .owner = id.owner,
         .name = id.name,
         .version = "1",
     };
+  }
+
+  SecretStoreAttributes oldSecretStoreAttributes(const SecretId& id) {
+    SecretStoreAttributes attributes = secretStoreAttributes(id);
+    attributes.schema = "dev.noctalia.Secret";
+    attributes.application = "noctalia";
+    return attributes;
   }
 
   bool isValidSecretId(const SecretId& id) {
@@ -1049,14 +1069,13 @@ namespace security {
               result = m_backend->probe(*request.cancellation);
               break;
             case OperationKind::Lookup:
-              result = m_backend->lookup(request.attributes, *request.cancellation);
+              result = lookupSecret(request);
               break;
             case OperationKind::Store:
-              result =
-                  m_backend->store(request.attributes, request.value.bytes(), request.label, *request.cancellation);
+              result = storeSecret(request);
               break;
             case OperationKind::Erase:
-              result = m_backend->erase(request.attributes, *request.cancellation);
+              result = eraseSecret(request);
               break;
             }
           } catch (const std::exception& e) {
@@ -1096,6 +1115,73 @@ namespace security {
         }
         DeferredCall::callLaterIfAlive(m_aliveToken, [this] { deliverCompletions(); });
       }
+    }
+
+    // NotFound makes the caller create a new master key, so it is the answer only when neither name holds the secret.
+    // Both names are read without a prompt before either may ask the user to unlock a keyring.
+    SecretStoreBackendResult lookupSecret(const Request& request) {
+      const SecretStoreAttributes oldAttributes = oldSecretStoreAttributes(request.id);
+      SecretStoreBackendResult current = m_backend->lookupUnlocked(request.attributes, *request.cancellation);
+      if (current.status == SecretStoreStatus::NotFound) {
+        SecretStoreBackendResult old = m_backend->lookupUnlocked(oldAttributes, *request.cancellation);
+        if (old.status == SecretStoreStatus::Success) {
+          copyToNewName(request, old, current.defaultCollectionState);
+          return old;
+        }
+        const bool mayBeLocked = old.status == SecretStoreStatus::DeniedOrLocked
+            || (old.status == SecretStoreStatus::NotFound
+                && current.defaultCollectionState == SecretStoreCollectionState::Locked);
+        if (!mayBeLocked) {
+          return old;
+        }
+      } else if (current.status != SecretStoreStatus::DeniedOrLocked) {
+        return current;
+      }
+
+      current = m_backend->lookup(request.attributes, *request.cancellation);
+      if (current.status != SecretStoreStatus::NotFound) {
+        return current;
+      }
+      SecretStoreBackendResult old = m_backend->lookup(oldAttributes, *request.cancellation);
+      if (old.status == SecretStoreStatus::Success) {
+        copyToNewName(request, old, current.defaultCollectionState);
+      }
+      return old;
+    }
+
+    // Copies only into an open keyring: a write to a locked or missing one would prompt. The old item stays for a
+    // downgrade.
+    void copyToNewName(const Request& request, const SecretStoreBackendResult& old, SecretStoreCollectionState state) {
+      if (state != SecretStoreCollectionState::Unlocked) {
+        return;
+      }
+      const std::string label = "Andromeda " + request.id.scope + " " + request.id.name;
+      const auto copied = m_backend->store(request.attributes, old.value.bytes(), label, *request.cancellation);
+      if (copied.status != SecretStoreStatus::Success) {
+        kLog.warn("scope={}: secret not copied to its new name: {}", request.id.scope, statusName(copied.status));
+      }
+    }
+
+    SecretStoreBackendResult storeSecret(const Request& request) {
+      SecretStoreBackendResult result =
+          m_backend->store(request.attributes, request.value.bytes(), request.label, *request.cancellation);
+      if (result.status == SecretStoreStatus::Success) {
+        const auto old = m_backend->erase(oldSecretStoreAttributes(request.id), *request.cancellation);
+        if (old.status != SecretStoreStatus::Success && old.status != SecretStoreStatus::NotFound) {
+          kLog.warn("scope={}: outdated secret not deleted: {}", request.id.scope, statusName(old.status));
+        }
+      }
+      return result;
+    }
+
+    // The old item goes first: left behind alone, the next lookup would bring the deleted secret back.
+    SecretStoreBackendResult eraseSecret(const Request& request) {
+      SecretStoreBackendResult old = m_backend->erase(oldSecretStoreAttributes(request.id), *request.cancellation);
+      if (old.status != SecretStoreStatus::Success && old.status != SecretStoreStatus::NotFound) {
+        return old;
+      }
+      SecretStoreBackendResult current = m_backend->erase(request.attributes, *request.cancellation);
+      return current.status == SecretStoreStatus::NotFound ? std::move(old) : std::move(current);
     }
 
     void updateAvailability(SecretStoreStatus status) {

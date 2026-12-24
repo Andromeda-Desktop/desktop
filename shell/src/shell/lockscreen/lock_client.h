@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -76,6 +77,8 @@ public:
   }
 
 private:
+  static bool passwordOnly(std::string_view reason) noexcept { return reason == "phone" || reason == "lockdown"; }
+
   Result on(OwnerChanged event) {
     const bool wasResolved = resolved();
     const bool wasOwned = owned();
@@ -115,7 +118,7 @@ private:
     // fingerprint).
     if (requested() && !(event.ok && event.active)) {
       result.sendLock = m_requestReason;
-    } else if (locked() && m_requestReason == "phone") {
+    } else if (locked() && passwordOnly(m_requestReason)) {
       result.sendLock = m_requestReason;
     }
     return result;
@@ -134,8 +137,8 @@ private:
   }
 
   Result on(LockAsked event) {
-    // A queued or held phone lock keeps its reason until the unlock: it offers no grace, face or fingerprint.
-    if (!(requested() || locked()) || event.reason == "phone") {
+    // A queued or held phone lock or lock down keeps its reason until the unlock: no grace, face or fingerprint.
+    if (!(requested() || locked()) || passwordOnly(event.reason)) {
       m_requestReason = event.reason;
     }
     m_phase = locked() ? Phase::LockedRequested : Phase::Requested;

@@ -66,8 +66,13 @@ public:
   }
   [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override;
   bool activate(const LauncherResult& result) override;
+  // What the script listed for the result; onAction(resultId, actionId) runs them.
+  [[nodiscard]] std::vector<LauncherAction> actions(const LauncherResult& result) const override;
+  LauncherActionOutcome runAction(const LauncherResult& result, std::string_view actionId) override;
+  [[nodiscard]] std::string previewText(const LauncherResult& result) const override;
 
 private:
+  [[nodiscard]] const scripting::ScriptLauncherResult* published(const std::string& id) const;
   void setupScriptWatch();
   void teardownScriptWatch();
   void reloadScript();
@@ -110,6 +115,7 @@ private:
   // query() is const but maintains the async cache: the latest results, the query
   // they answer, and the query last dispatched (to avoid re-sending the same text).
   mutable std::vector<LauncherResult> m_cache;
+  std::vector<scripting::ScriptLauncherResult> m_published; // the script's own rows behind m_cache
   mutable std::string m_resultsQuery;
   mutable std::string m_lastSentQuery;
   mutable std::string m_pendingQuery;

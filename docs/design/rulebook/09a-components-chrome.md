@@ -34,7 +34,7 @@ Notation: h height, r radius, p padding (vertical / horizontal), g gap. "R5" etc
 | slider pill | full width x 48, capsule (r 24, concept C; follows no corner scale); track `slider_track` (black 6 % light, white 10 % dark), no edge; level `slider_fill` (smoked glass #141418 10 % light, user 2026-11-19: a white level vanishes over white glass; white 24 % dark) from the start edge, no knob; symbol 16 at inset 16 (R5 in a 48 rect: (48 - 16) / 2) in `on_slider_fill` (label_1 light, white 92 % dark); value footnote at inset 16 from the end: label_2 on the track, `on_slider_fill` where the fill passes under it |
 | media card | full width x 72, r 16, p 8 (image-led card: R7 gives art r 8); art 56 r 8; g 12; text block; controls 32, g 8 |
 | phone card | full width x 56, as a tile: round icon 40 accent, name + status; actions 32 round fill_2, g 8, inset 12 |
-| page dots | a 16 high row, g 8 after the last card; dot 6 circle label_3, current 16 x 6 capsule label_1, g 6 |
+| page dots | a 16 high row, g 8 after the last card; dot 6 circle label_3, current 16 x 6 capsule label_1, g 6; dots on the bare desktop have a 1 px dark ring (shadow 50 %) |
 | layout | Wi-Fi, Bluetooth / Focus, Dark Mode / brightness / volume / media / phone. A row hides when its device is absent; the sheet height follows (R2) |
 
 ### 9.4 Dock

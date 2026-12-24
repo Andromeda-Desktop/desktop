@@ -317,6 +317,7 @@ namespace andromeda {
     void raiseScreenCorners();
     // Brings the screen corners in line with [screen_corners] and the output layout.
     void syncScreenCorners();
+    [[nodiscard]] ScreenCorners* screenCorners() const { return m_screenCorners.get(); }
     [[nodiscard]] wlr_scene_tree* shellLayerTree(uint32_t layer) const;
     [[nodiscard]] wlr_output_layout* outputLayout() const { return m_outputLayout; }
     [[nodiscard]] wlr_scene_output_layout* sceneLayout() const { return m_sceneLayout; }
@@ -413,6 +414,8 @@ namespace andromeda {
     ConnectorHdrState& connectorHdrState() { return m_connectorHdrState; }
     [[nodiscard]] bool sessionLocked() const { return locked(m_activity); }
     [[nodiscard]] ActivationContext activationContext() const { return {m_activationLockEpoch.ticket().id, !sessionLocked()}; }
+    // A lock client was granted the lock and the desktop still shows: key presses belong to nobody.
+    [[nodiscard]] bool lockPending() const;
     [[nodiscard]] SessionActivity activity() const { return m_activity; }
     // Proof from a prior lock/sleep/session transition cannot be revived by returning to Active.
     [[nodiscard]] LatestRequest::Ticket sessionActivityTicket() const { return m_sessionActivityEpoch.ticket(); }

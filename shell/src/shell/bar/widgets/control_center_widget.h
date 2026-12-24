@@ -15,7 +15,7 @@ struct wl_output;
 class ControlCenterWidget : public Widget {
 public:
   struct Options {
-    std::string glyph = "noctalia";
+    std::string glyph = "andromeda-logo";
     std::string customImage;
     bool customImageColorize = false;
     int cellSize = static_cast<int>(Tokens::componentIslandCell);

@@ -8,6 +8,7 @@
 #include "scripting/plugin_id.h"
 #include "scripting/plugin_panel_shell.h"
 #include "scripting/plugin_registry.h"
+#include "shell/settings/plugin_store_tile.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
@@ -49,16 +50,6 @@ namespace settings {
         return plugin.enabled;
       }
       return std::ranges::contains(ctx.config->plugins.enabled, plugin.id);
-    }
-
-    std::string pluginSourceDisplayName(std::string_view source) {
-      if (source == "official") {
-        return "Official";
-      }
-      if (source == "community") {
-        return "Community";
-      }
-      return std::string(source);
     }
 
     int pluginSourceOrder(std::string_view source) {
@@ -463,12 +454,17 @@ namespace settings {
       addActionRow(*installed, i18n::tr("settings.plugins.plugins.update-all", "count", std::to_string(updatesAvailable)),
                    true, scale, ctx.updateAll);
     }
-    if (ctx.openStore) {
+    if (ctx.openStore && !ctx.sources.empty()) {
       addActionRow(*installed, i18n::tr("settings.plugins.get"), true, scale, ctx.openStore);
     }
     addSettingsRowSeparators(*installed, scale);
 
     Flex* sources = addSettingsGroupCard(content, i18n::tr("settings.plugins.sources.title"), scale);
+    if (ctx.sources.empty()) {
+      auto r = row(scale);
+      r->addChild(title(i18n::tr("settings.plugins.sources.empty"), scale));
+      sources->addChild(std::move(r));
+    }
     for (const auto& source : ctx.sources) {
       auto r = labelRow("world", pluginSourceDisplayName(source.name), scale);
       r->addChild(valueText(source.kind == PluginSourceKind::Git ? i18n::tr("settings.plugins.sources.kind.git")
@@ -490,12 +486,22 @@ namespace settings {
         std::ranges::any_of(ctx.sources, [](const PluginSourceConfig& s) { return s.kind == PluginSourceKind::Git && s.enabled; });
     if (hasGitSource && ctx.setAutoUpdate) {
       std::vector<std::string> modes;
+      std::vector<PluginAutoUpdateMode> modeValues;
       std::optional<std::size_t> selected;
+      // Without a shipped source, "official" covers nothing: it is not offered, and a saved one reads as "none".
+      const bool officialOffered = !defaultPluginSources().empty();
+      const PluginAutoUpdateMode current = ctx.autoUpdateMode == PluginAutoUpdateMode::Official && !officialOffered
+          ? PluginAutoUpdateMode::None
+          : ctx.autoUpdateMode;
       for (const auto& opt : kPluginAutoUpdateModes) {
-        if (opt.value == ctx.autoUpdateMode) {
+        if (opt.value == PluginAutoUpdateMode::Official && !officialOffered) {
+          continue;
+        }
+        if (opt.value == current) {
           selected = modes.size();
         }
         modes.push_back(i18n::tr(opt.labelKey));
+        modeValues.push_back(opt.value);
       }
       auto r = labelRow("refresh", i18n::tr("settings.plugins.sources.auto-update"), scale);
       r->addChild(ui::select({
@@ -504,9 +510,9 @@ namespace settings {
           .fontSize = Style::fontSizeBody * scale,
           .controlHeight = Tokens::sizeControlS * scale,
           .glyphSize = Tokens::sizeSymbolInline * scale,
-          .onSelectionChanged = [cb = ctx.setAutoUpdate](std::size_t index, std::string_view) {
-            if (index < std::size(kPluginAutoUpdateModes)) {
-              cb(kPluginAutoUpdateModes[index].value);
+          .onSelectionChanged = [cb = ctx.setAutoUpdate, modeValues](std::size_t index, std::string_view) {
+            if (index < modeValues.size()) {
+              cb(modeValues[index]);
             }
           },
       }));

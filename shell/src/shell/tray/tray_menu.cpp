@@ -149,12 +149,19 @@ void TrayMenu::openPopup(float contentScale, const TrayMenuAnchor& anchor) {
   if (m_menu == nullptr) {
     m_menu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
     m_menu->setOnActivate([this](const ContextMenuControlEntry& entry) { activate(entry.id); });
-    m_menu->setOnDismissed([this] { dismissed(); });
     m_menu->setSubmenuLoader(
         [this](std::int32_t id, ContextMenuPopup::SubmenuReady ready) { loadSubmenu(id, std::move(ready)); },
         [this](std::int32_t id) { submenuClosed(id); }
     );
   }
+  // The menu of an item in the drawer is the drawer's popup: the two leave together.
+  const bool inDrawer = !anchor.onBar;
+  m_menu->setOnDismissed([this, inDrawer] {
+    if (inDrawer) {
+      PanelManager::instance().clearActivePopup();
+    }
+    dismissed();
+  });
   if (m_config != nullptr) {
     m_menu->setShadowConfig(m_config->config().shell.shadow);
   }
@@ -185,6 +192,9 @@ void TrayMenu::openPopup(float contentScale, const TrayMenuAnchor& anchor) {
             position, static_cast<std::int32_t>(std::lround(Tokens::spaceChromeGap * scale))
         ),
     });
+    if (inDrawer && m_menu->isOpen()) {
+      PanelManager::instance().setActivePopup(m_menu.get());
+    }
   }
   if (m_open && !m_menu->isOpen()) {
     kLog.debug("tray menu: no popup for id={}", m_activeItemId);

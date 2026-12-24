@@ -513,6 +513,26 @@ namespace settings {
     appendGroup(entries, launcherRows, "behavior");
     appendGroup(entries, launcherRows, "history");
     appendRow(entries, launcherRows, "pinned");
+    entries.push_back(makeEntry(
+        SettingsSection::Launcher, "pinned-apps", tr("settings.schema.panels.launcher-nicknames.label"),
+        tr("settings.schema.panels.launcher-nicknames.description"), {"shell", "launcher", "nicknames"},
+        StringMapSetting{
+            .entries = cfg.shell.launcher.nicknames,
+            .keyPlaceholder = tr("settings.widgets.map-placeholders.nickname"),
+            .valuePlaceholder = "Applications:/usr/share/applications/org.gimp.GIMP.desktop",
+        },
+        "launcher nickname alias short name keyword"
+    ));
+    entries.push_back(makeEntry(
+        SettingsSection::Launcher, "pinned-apps", tr("settings.schema.panels.launcher-quicklinks.label"),
+        tr("settings.schema.panels.launcher-quicklinks.description"), {"shell", "launcher", "quicklinks"},
+        StringMapSetting{
+            .entries = cfg.shell.launcher.quicklinks,
+            .keyPlaceholder = tr("settings.widgets.map-placeholders.nickname"),
+            .valuePlaceholder = "https://github.com/search?q={query}",
+        },
+        "launcher quicklink web address bookmark search engine site keyword"
+    ));
     for (const auto& provider : kLauncherProviderSettings) {
       const auto it = std::ranges::find(cfg.shell.launcher.providers, provider.name, &LauncherProviderConfig::name);
       const LauncherProviderConfig* stored = it != cfg.shell.launcher.providers.end() ? &*it : nullptr;

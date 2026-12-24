@@ -32,7 +32,8 @@ namespace {
   }
 
   std::string keyFor(const security::SecretStoreAttributes& attributes) {
-    return attributes.scope + '/' + attributes.owner + '/' + attributes.name;
+    const std::string old = attributes.schema == security::SecretStoreSchemaName ? "" : "old/";
+    return old + attributes.scope + '/' + attributes.owner + '/' + attributes.name;
   }
 
   security::SecureBuffer secret(std::string_view value) {
@@ -286,7 +287,7 @@ namespace {
     bool ok = dispatchOne(secretStore);
     ok = dispatchOne(secretStore) && ok;
     ok = expect(status == SecretStoreStatus::NotFound, "missing account erase returned an error") && ok;
-    ok = expect(fake->calls() == 2, "account erase did not check both credential kinds") && ok;
+    ok = expect(fake->calls() == 4, "account erase did not check both credential kinds under both names") && ok;
     return ok;
   }
 

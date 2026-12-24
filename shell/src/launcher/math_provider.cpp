@@ -73,7 +73,8 @@ std::vector<LauncherResult> MathProvider::evaluate(std::string_view text) const 
         if (result.status == desk_calc::Status::Success && result.value != m_expression
             && result.value != result.normalizedExpression) {
           m_results.push_back({
-              .id = "math", .title = "= " + result.display, .subtitle = m_expression, .glyphName = "calculator", .score = 10000,
+              .id = "math", .title = "= " + result.display, .subtitle = m_expression, .glyphName = "calculator",
+              .presentation = "answer", .score = 10000,
           });
         }
         if (m_resultsChanged) {
@@ -85,4 +86,18 @@ std::vector<LauncherResult> MathProvider::evaluate(std::string_view text) const 
 
 bool MathProvider::activate(const LauncherResult& result) {
   return result.id == "math" && m_clipboard != nullptr && m_clipboard->copyText(result.title.substr(2));
+}
+
+std::vector<LauncherAction> MathProvider::actions(const LauncherResult& /*result*/) const {
+  return {
+      {.id = "open", .title = i18n::tr("launcher.actions.copy-answer"), .glyph = "copy", .key = LauncherActionKey::Copy},
+      {.id = "copy-all", .title = i18n::tr("launcher.actions.copy-calculation"), .glyph = "calculator"},
+  };
+}
+
+LauncherActionOutcome MathProvider::runAction(const LauncherResult& result, std::string_view actionId) {
+  // The subtitle is the calculation as typed, the title "= answer".
+  return actionId == "copy-all" && m_clipboard != nullptr && m_clipboard->copyText(result.subtitle + " " + result.title)
+      ? LauncherActionOutcome::Paste
+      : LauncherActionOutcome::Ignored;
 }

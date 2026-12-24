@@ -41,6 +41,9 @@ public:
   void probe();
   // gazed runs and the user has a face enrolled (false until a probe or a scan answers).
   [[nodiscard]] bool available() const noexcept { return m_machine.enrolled(); }
+  // Off until resetAttempts(): too many misses, or the camera could not be used.
+  [[nodiscard]] bool exhausted() const noexcept { return m_machine.phase() == face_auth::Phase::Exhausted; }
+  [[nodiscard]] bool unavailable() const noexcept { return m_machine.phase() == face_auth::Phase::Unavailable; }
 
   // start() begins a new lock and resets the miss count; resume() re-arms after a wrong password without it.
   void start();

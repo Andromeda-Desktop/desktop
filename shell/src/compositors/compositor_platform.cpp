@@ -432,7 +432,9 @@ std::vector<std::string> CompositorPlatform::runningAppIds(wl_output* outputFilt
   if (compositors::isAndromeda() && hasExactWindowIdentity()) {
     std::vector<std::string> ids;
     for (const auto& window : m_workspaceMetadataBackend->workspaceWindows(connectorNameForOutput(outputFilter))) {
-      if (!window.appId.empty() && m_wayland.extHandleForIdentifier(window.windowId) != nullptr) {
+      if (!window.appId.empty()
+          && !std::ranges::contains(ids, window.appId)
+          && m_wayland.extHandleForIdentifier(window.windowId) != nullptr) {
         ids.push_back(window.appId);
       }
     }
@@ -552,6 +554,36 @@ std::optional<WindowMinimizeState> CompositorPlatform::windowMinimizeState(const
     return m_workspaceMetadataBackend->windowMinimizeState(window.identifier);
   }
   return std::nullopt;
+}
+
+std::optional<WindowMinimizeState> CompositorPlatform::windowMinimizeState(std::string_view windowId) const {
+  return m_workspaceMetadataBackend != nullptr ? m_workspaceMetadataBackend->windowMinimizeState(windowId) : std::nullopt;
+}
+
+bool CompositorPlatform::commandWindow(const std::string& windowId, WindowCommand command) const {
+  if (m_workspaceMetadataBackend == nullptr || windowId.empty()) {
+    return false;
+  }
+  switch (command) {
+  case WindowCommand::Close:
+    return m_workspaceMetadataBackend->closeWindowById(windowId);
+  case WindowCommand::Minimize:
+    return m_workspaceMetadataBackend->minimizeWindowById(windowId);
+  case WindowCommand::ToggleFloating:
+    return m_workspaceMetadataBackend->toggleFloatingById(windowId);
+  case WindowCommand::Kill:
+    return m_workspaceMetadataBackend->killWindowById(windowId);
+  }
+  return false;
+}
+
+std::vector<WindowWorkspace> CompositorPlatform::workspacesForWindow(std::string_view windowId) const {
+  return m_workspaceMetadataBackend != nullptr ? m_workspaceMetadataBackend->workspacesForWindow(windowId)
+                                               : std::vector<WindowWorkspace>{};
+}
+
+bool CompositorPlatform::moveWindowToWorkspace(const std::string& windowId, const WindowWorkspace& target) const {
+  return m_workspaceMetadataBackend != nullptr && m_workspaceMetadataBackend->moveWindowToWorkspace(windowId, target);
 }
 
 bool CompositorPlatform::minimizeToplevelInfo(const ToplevelInfo& window) {
@@ -1392,7 +1424,8 @@ std::vector<WindowProcess> CompositorPlatform::windowPids() const {
   }
   for (const auto& window : m_workspaceMetadataBackend->workspaceWindows()) {
     if (window.pid > 0) {
-      result.push_back({.pid = window.pid, .appId = window.appId, .notResponding = window.notResponding});
+      result.push_back({.pid = window.pid, .appId = window.appId, .notResponding = window.notResponding,
+                        .windowId = window.windowId});
     }
   }
   return result;

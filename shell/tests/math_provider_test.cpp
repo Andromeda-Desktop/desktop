@@ -88,6 +88,13 @@ int main() {
   TEST_CHECK(firstTitle("noctaliaprobe*2") != "= 200");
   TEST_CHECK(blockedCommand());
 
+  // Words beside a number are a search, not units multiplied; names the calculator knows still count.
+  for (const char* words : {"volume 40", "brightness 60%", "workspace 3", "report 2026", "area 51"}) {
+    TEST_CHECK(firstTitle(words).empty());
+  }
+  TEST_CHECK(firstTitle("sqrt 16") == "= 4" && firstTitle("3(4+1)") == "= 15" && firstTitle("2 days to hours") == "= 48 h");
+  TEST_CHECK(firstTitle("5 km to miles").contains("mi"));
+
   // The same session still handles a simple calculation after the deadline.
   const auto start = std::chrono::steady_clock::now();
   auto hard = calculate(service, {.expression = "factor(1267650600228229401496703205653*1267650600228229401496703206379)"});

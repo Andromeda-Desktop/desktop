@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # harness: outputs=2
+# harness: lock-surface-ms=3000
 # A lock request keeps the current desktop visible until every active output has a mapped lock surface. Once the
 # surfaces are ready, the compositor switches both outputs to secure content and confirms the lock only after those
 # frames are presented. Captures show black while locked, so the log tells the ready path from the fallback. A client
@@ -88,7 +89,7 @@ exec {timeout_fd}<> "$timeout_fifo"
 timeout_pid=$!
 wait_for_line "$timeout_log" configured
 
-sleep 2.5 # real time: the three-second lock surface deadline must not fire early
+sleep 2.5 # real time: the lengthened three-second lock surface deadline must not fire early
 if grep -q '^locked$' "$timeout_log"; then
   echo "the stalled lock client bypassed the surface deadline"
   exit 1

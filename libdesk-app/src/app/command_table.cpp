@@ -96,7 +96,9 @@ void CommandTable::resetShortcut(std::string_view id) {
       return;
     }
     const AppCommand* other = holder(*chord);
-    if (other == nullptr || other == &*it) {
+    // As in add(): two commands with an enabled predicate can share the chord they were both given.
+    const bool shared = other != nullptr && other->enabled && it->enabled && !m_overrides.contains(other->id);
+    if (other == nullptr || other == &*it || shared) {
       slot = chord;
     } else {
       kLog.warn("default shortcut {} of {} is held by {}; left unbound", keyChordToString(*chord), it->id, other->id);

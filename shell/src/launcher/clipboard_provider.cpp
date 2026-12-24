@@ -305,3 +305,37 @@ std::size_t ClipboardProvider::byteSize(const LauncherResult& result) const {
   const std::size_t index = indexOf(result);
   return index == static_cast<std::size_t>(-1) ? 0 : m_clipboard->history()[index].byteSize;
 }
+
+std::vector<LauncherAction> ClipboardProvider::actions(const LauncherResult& result) const {
+  std::vector<LauncherAction> out{{.id = "open", .title = i18n::tr("launcher.pill.paste"), .glyph = "clipboard"}};
+  if (result.presentation == "clipboard-image") {
+    out.push_back({.id = "open-image", .title = i18n::tr("launcher.clipboard.open"), .glyph = "photo"});
+  } else if (result.presentation == "clipboard-files") {
+    out.push_back({.id = "reveal", .title = i18n::tr("launcher.actions.reveal"), .glyph = "folder-open"});
+    out.push_back({.id = "copy-paths", .title = i18n::tr("launcher.files.copy-path"), .glyph = "copy",
+                   .key = LauncherActionKey::Copy});
+  }
+  out.push_back({.id = "pin", .title = i18n::tr(result.pinned ? "launcher.clipboard.unpin" : "launcher.clipboard.pin"),
+                 .glyph = result.pinned ? "pinned-off" : "pin", .key = LauncherActionKey::Pin});
+  out.push_back({.id = "delete", .title = i18n::tr("launcher.clipboard.delete"), .glyph = "trash",
+                 .key = LauncherActionKey::Delete, .danger = true});
+  return out;
+}
+
+LauncherActionOutcome ClipboardProvider::runAction(const LauncherResult& result, std::string_view actionId) {
+  // These three read the payload first and finish through the activation done callback.
+  if (actionId == "open-image") {
+    openImage(result);
+    return LauncherActionOutcome::Stay;
+  }
+  if (actionId == "reveal") {
+    reveal(result);
+    return LauncherActionOutcome::Stay;
+  }
+  if (actionId == "copy-paths") {
+    copyPaths(result);
+    return LauncherActionOutcome::Stay;
+  }
+  const bool changed = (actionId == "pin" && togglePinned(result)) || (actionId == "delete" && remove(result));
+  return changed ? LauncherActionOutcome::Refresh : LauncherActionOutcome::Ignored;
+}

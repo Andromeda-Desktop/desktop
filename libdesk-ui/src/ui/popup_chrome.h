@@ -51,7 +51,8 @@ namespace popup_chrome {
       float contentWidth, float contentHeight, const ShadowStyle& shadow, bool componentShadow = true
   ) noexcept;
 
-  // `config` places the card alone; this makes it place the whole surface, shadow included.
+  // `config` places the card alone; this makes it place the whole surface, shadow included, and announces the card's
+  // glass.
   void applyToConfig(PopupSurfaceConfig& config, const Geometry& geometry) noexcept;
   // `attachment` as the platform placed the surface at (x, y): a popup flipped past its anchor hangs from its other
   // edge. `config` as it was before applyToConfig.

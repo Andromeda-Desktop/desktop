@@ -81,7 +81,6 @@ namespace calendar_view {
 
   struct EventListBuildOptions {
     ScrollView& scroll;
-    bool reserveScrollbarGutter = false;
     Label* title = nullptr;
     const CalendarSnapshot* snapshot = nullptr;
     Date selected;

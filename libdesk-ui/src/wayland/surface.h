@@ -73,6 +73,8 @@ public:
 
 protected:
   virtual bool createWlSurface();
+  // Tells the compositor before the first commit. The ink it answers with is that of every card that chooses at open.
+  void announceGlass(const std::optional<OpeningGlass>& glass);
   bool prepareBlurEffect();
   void destroySurface();
 
@@ -91,7 +93,8 @@ protected:
   wl_surface* m_surface = nullptr;
 
 private:
-  void hideCardShapes();
+  // Hides the card shapes from index `from` on.
+  void hideCardShapes(std::size_t from = 0);
   void initializeSurfaceScaleProtocol();
   void traceBlurRegion(std::string_view event, const std::vector<InputRect>& rects) const;
 
@@ -104,6 +107,8 @@ private:
   // One dsk shape per glass card, with the last value sent per property: an unchanged card sends nothing.
   struct CardShape;
   std::vector<CardShape> m_cardShapes;
+  // The one ink of the glass that chooses at open, from the announcement or a card; unset once no such card shows.
+  std::optional<glass::Ink> m_openInk;
   // Where the glass cards live: dsk shapes, or a blur region on a compositor without them (or without rotation or
   // corners).
   enum class CardMode : std::uint8_t { None, Shapes, Region };

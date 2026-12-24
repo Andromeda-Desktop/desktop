@@ -74,7 +74,7 @@ std::unique_ptr<Node> BatchRenameSheet::build(float scale) {
                             .color = colorSpecFromRole(ColorRole::Label1)}));
   body->addChild(std::move(keep));
 
-  auto scroll = ui::scrollView({.contentScale = s, .scrollbarAutoHide = true,
+  auto scroll = ui::scrollView({.contentScale = s,
                                 .fill = colorSpecFromRole(ColorRole::Fill1), .radius = Style::scaledRadius(Tokens::radiusR8, s),
                                 .height = Tokens::spaceP48 * 5.0F * s});
   scroll->content()->setGap(0.0F);

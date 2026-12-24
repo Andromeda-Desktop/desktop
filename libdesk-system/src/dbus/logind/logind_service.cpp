@@ -1,5 +1,6 @@
 #include "dbus/logind/logind_service.h"
 
+#include "core/deferred_call.h"
 #include "core/log.h"
 #include "dbus/system_bus.h"
 
@@ -116,11 +117,17 @@ void LogindService::attachSessionProxy(const sdbus::ObjectPath& sessionPath) {
   });
   kLog.info("logind session lock monitor active ({})", std::string(sessionPath.c_str()));
   if (m_pendingLockedHint.has_value()) {
-    setSessionLockedHint(*std::exchange(m_pendingLockedHint, std::nullopt));
+    sendSessionLockedHint(*std::exchange(m_pendingLockedHint, std::nullopt));
   }
 }
 
 void LogindService::setSessionLockIntegrationEnabled(bool enabled) {
+  m_sessionLockIntegrationWanted = enabled;
+  syncSessionLockIntegration();
+}
+
+void LogindService::syncSessionLockIntegration() {
+  const bool enabled = m_sessionLockIntegrationWanted || m_sessionLocked;
   if (m_sessionLockIntegrationEnabled == enabled) {
     return;
   }
@@ -139,6 +146,18 @@ void LogindService::setLockCallback(SessionLockCallback callback) { m_lockCallba
 void LogindService::setUnlockCallback(SessionLockCallback callback) { m_unlockCallback = std::move(callback); }
 
 void LogindService::setSessionLockedHint(bool locked) {
+  m_sessionLocked = locked;
+  if (locked) {
+    syncSessionLockIntegration();
+  }
+  sendSessionLockedHint(locked);
+  if (!locked) {
+    // Later: logind's Unlock signal can lead here, and its handler must not destroy its own proxy.
+    DeferredCall::callLaterIfAlive(m_aliveToken, [this] { syncSessionLockIntegration(); });
+  }
+}
+
+void LogindService::sendSessionLockedHint(bool locked) {
   if (!m_sessionLockIntegrationEnabled) {
     return;
   }

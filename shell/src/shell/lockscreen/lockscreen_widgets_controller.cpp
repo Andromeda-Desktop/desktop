@@ -376,7 +376,7 @@ void LockscreenWidgetsController::applyVisibility() {
     return;
   }
 
-  if (!m_config->isLockScreenEnabled()) {
+  if (!m_config->isLockScreenEnabled() && !m_lockScreen->isActive()) {
     if (isEditing() && m_editor != nullptr) {
       m_snapshot = fromDesktopWidgetsEditorSnapshot(m_editor->close());
       saveSnapshotToConfig();
@@ -495,5 +495,17 @@ void LockscreenWidgetsController::normalizeSnapshot(
 void LockscreenWidgetsController::setLockEditorOpenChangedCallback(std::function<void(bool)> callback) {
   if (m_lockEditor != nullptr) {
     m_lockEditor->setOpenChangedCallback(std::move(callback));
+  }
+}
+
+void LockscreenWidgetsController::setLockEditorDepthCallback(std::function<void(const std::string&)> callback) {
+  if (m_lockEditor != nullptr) {
+    m_lockEditor->setDepthWallpaperCallback(std::move(callback));
+  }
+}
+
+void LockscreenWidgetsController::onDepthMasksChanged() {
+  if (m_lockEditor != nullptr) {
+    m_lockEditor->onDepthMasksChanged();
   }
 }

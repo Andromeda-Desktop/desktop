@@ -5,6 +5,7 @@
 #include "i18n/i18n.h"
 #include "net/url_open.h"
 #include "notification/notification_filter.h"
+#include "render/scene/input_area.h"
 #include "shell/dock/pinned_apps.h"
 #include "shell/settings/bar_widget_editor.h"
 #include "shell/settings/idle_times.h"
@@ -28,6 +29,7 @@
 #include "ui/dialogs/glyph_picker_dialog.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/string_utils.h"
 
 #include <algorithm>
 #include <array>
@@ -283,6 +285,9 @@ namespace settings {
                 }
               }
               setOverride(path, ordered);
+            },
+            .configure = [&](Checkbox& box) {
+              box.focusArea()->setTabFocusKey(StringUtils::join(path, ".") + "=" + optionValue);
             },
         });
         item->addChild(std::move(checkbox));
@@ -648,7 +653,8 @@ namespace settings {
     const std::string_view selectedMonitorMatch = ctx.selectedMonitorOverride;
 
     const auto entryOnOpenPage = [&](const SettingEntry& entry) -> bool {
-      return settingEntryOnPage(entry, ctx.selectedSection, selectedBarName, selectedMonitorMatch)
+      return entry.detail == ctx.detail
+          && settingEntryOnPage(entry, ctx.selectedSection, selectedBarName, selectedMonitorMatch)
           && isEntryVisible(entry) && !settingEntryDrawnByPage(entry);
     };
     const auto* openPage = settingsPageFromId(ctx.selectedSection);

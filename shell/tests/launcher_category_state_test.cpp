@@ -77,6 +77,7 @@ public:
 
   static void initialize(LauncherPanel& panel, Segmented& navigation, Segmented& categories) {
     panel.m_browserMode = true;
+    TEST_CHECK(panel.m_view.set(launcher_view::Apps{})); // the bare search field lists nothing
     panel.m_ui.launcherNavigation = &navigation;
     panel.m_ui.categoryFilter = &categories;
     panel.m_allResults = {

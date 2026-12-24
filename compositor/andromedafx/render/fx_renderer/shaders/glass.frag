@@ -5,6 +5,8 @@
 #define TONED % d
 // The outline comes from a texture (glass in the shape of digits), not from rounded boxes.
 #define SHAPE % d
+// Something of the backdrop stands in front of the shape and hides the glass there (SHAPE only).
+#define FRONT % d
 
 // Every glass surface: one brightness curve, one bent edge and two edge lines over a blurred backdrop.
 // protocol/glass_role.cpp holds the values and the CPU twin of glass_tone. corner_alpha.frag follows this file.
@@ -138,10 +140,18 @@ uniform float shape_spread;
 // From the texture's axes to the screen's.
 uniform mat2 shape_turn;
 
-vec4 shape_at(vec2 p) {
+vec2 shape_uv(vec2 p) {
   vec2 uv = (p - shape_box.xy) / shape_box.zw;
-  return texture2D(shape_tex, (vec3(uv, 1.0) * shape_proj).xy);
+  return (vec3(uv, 1.0) * shape_proj).xy;
 }
+
+vec4 shape_at(vec2 p) { return texture2D(shape_tex, shape_uv(p)); }
+
+#if FRONT
+// Alpha: how much stands in front, over the same box as shape_tex.
+uniform sampler2D front_tex;
+uniform float front_strength;
+#endif
 
 float shape_distance(vec4 s) { return (1.0 - 2.0 * dot(s.ar, vec2(65280.0, 255.0) / 65535.0)) * shape_spread; }
 
@@ -210,12 +220,29 @@ float glass_bend(float t) {
       * glass_state.y;
 }
 
-// The light line just inside the edge and the glow behind it, brightest where the edge faces up or down.
+// The tone untinted glass has where the face has the tone `y`: that of Apple's captures over the same backdrop
+// (.agent/glass-roles/design.md, 2). `y` itself for solid glass, which has no backdrop.
+float glass_untinted(float y) {
+  float span = glass_white.y - glass_white.x;
+  if (span < 0.01) {
+    return y;
+  }
+  return 0.798 - 0.674 * pow(clamp((glass_white.y - y) / span, 0.0, 1.0), 1.0 / glass_white.z);
+}
+
+// The light line just inside the edge and the glow behind it, brightest where the edge faces up or down. Under white ink
+// the line shows the backdrop as untinted glass does, so it shines however dark the face is, and the tint thins toward
+// the edge as the glass does, which gives the bezel its volume over a plain backdrop.
 vec3 glass_lit(vec3 c, float t, float up, float near) {
   float at = 0.26 - 0.17 * (1.0 - up);
-  float line = 0.172 * max(up, near) * glass_bell((t - at) / max(0.76, 0.5 / glass_scale));
+  float strength = glass_edge.z * glass_state.y;
+  float line = max(up, near) * glass_bell((t - at) / max(0.76, 0.5 / glass_scale));
   float glow = 0.105 * pow(up, 5.6) * exp(-max(t - at, 0.0) / 2.4);
-  return min(c + glass_edge.z * glass_state.y * (line + glow) * (1.6 - 0.82 * glass_luma(c)), 1.0);
+  float y = glass_luma(c);
+  float inner = max(1.0 - t / max(glass_edge.x, 1.0), 0.0);
+  float clear = max(line, 0.45 * mix(0.35, 1.0, up) * inner * inner) * strength * (1.0 - glass_state.x);
+  c *= 1.0 + max(glass_untinted(y) / max(y, 0.02) - 1.0, 0.0) * clear;
+  return min(c + strength * (0.172 * line + glow) * (1.6 - 0.82 * glass_luma(c)), 1.0);
 }
 
 // The dark line on the outline, strongest where the edge faces sideways; d is the logical distance outside the edge.
@@ -308,6 +335,9 @@ void main() {
     over = cover + (1.0 - cover) * dark;
   }
   gl_FragColor = vec4(glass_decoded(face * (1.0 - dark)) * cover, over) * alpha * color.a * clip;
+#if FRONT
+  gl_FragColor *= 1.0 - front_strength * texture2D(front_tex, shape_uv(p)).a;
+#endif
 #elif TONED
   gl_FragColor = color * alpha;
 #else

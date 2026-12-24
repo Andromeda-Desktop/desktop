@@ -39,7 +39,10 @@ namespace focus {
     bool operator==(const TriggerMatch&) const = default;
   };
 
-  // A table with an unknown kind, day or time is skipped with a warning.
+  // The built-in Focuses with the user's rules on top.
+  [[nodiscard]] std::vector<Focus> focusesFromConfig(std::span<const FocusFilterConfig> config);
+
+  // A table with an unknown kind, day or time is skipped with a warning; a schedule without times is off.
   [[nodiscard]] std::vector<Trigger> triggersFromConfig(std::span<const FocusTriggerConfig> config);
 
   // The Focus the triggers want on. Event triggers (fullscreen, screencast, output, Wi-Fi) win over schedules, in

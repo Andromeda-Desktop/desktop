@@ -100,10 +100,17 @@ bool ToastOverlay::onPointerEvent(const PointerEvent& event) {
 }
 
 ToastOverlay::Receipt ToastOverlay::show(std::string text, std::function<void()> undo) {
+  return present(std::move(text), false, std::move(undo));
+}
+
+ToastOverlay::Receipt ToastOverlay::showProblem(std::string text) { return present(std::move(text), true, {}); }
+
+ToastOverlay::Receipt ToastOverlay::present(std::string text, bool problem, std::function<void()> undo) {
   if (m_wayland == nullptr || m_renderContext == nullptr) {
     return 0;
   }
   m_text = std::move(text);
+  m_problem = problem;
   m_textChanged = true;
   switch (m_phase) {
   case Phase::Hidden:
@@ -236,7 +243,6 @@ void ToastOverlay::prepareFrame() {
     m_glassConn = bindIslandTone(m_root, [this] { m_surface->requestLayout(); });
     row->addChild(ui::glyph({
         .out = &m_glyph,
-        .glyph = std::string("check"),
         .glyphSize = Tokens::sizeSymbol * s,
         .color = colorSpecFromRole(ColorRole::Label1),
     }));
@@ -285,6 +291,7 @@ void ToastOverlay::prepareFrame() {
     const float action = m_undo ? static_cast<Node*>(m_action)->measure(renderer, {}).width + gap : 0.0F;
     m_label->setMaxWidth(std::max(1.0F, width - start - Tokens::sizeSymbol * s - gap - action - end));
     m_label->setText(m_text);
+    m_glyph->setGlyph(m_problem ? "alert-triangle" : "check");
     m_textChanged = false;
   }
   row->layout(renderer);

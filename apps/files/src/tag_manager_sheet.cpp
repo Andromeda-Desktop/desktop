@@ -363,7 +363,7 @@ std::unique_ptr<Node> TagManagerSheet::build(float scale) {
     card->addChild(ui::label({.text = i18n::tr("files.tags.empty"), .fontSize = Style::fontSizeBody * s,
                               .color = colorSpecFromRole(ColorRole::Label2), .height = kRow * s}));
   } else {
-    auto scroll = ui::scrollView({.contentScale = s, .scrollbarAutoHide = true,
+    auto scroll = ui::scrollView({.contentScale = s,
                                   .height = static_cast<float>(std::min(m_tags.size(), kRowsShown)) * kRow * s});
     scroll->content()->setGap(0.0F);
     scroll->content()->setAlign(FlexAlign::Stretch);

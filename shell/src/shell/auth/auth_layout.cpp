@@ -1,9 +1,13 @@
 #include "shell/auth/auth_layout.h"
 
+#include "protocols/glass_role.h"
+#include "shell/auth/lock_ink.h"
 #include "ui/style.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <vector>
 
 namespace {
 
@@ -39,12 +43,32 @@ namespace {
   constexpr float kGreetingW = 600.0F;
   constexpr float kGreetingH = 96.0F;
   constexpr const float& kGreetingGap = Tokens::spaceP24;
+  // Logo above the clock block: a share of the output's height, within these sizes. Smaller than the least, it hides.
+  constexpr float kLogoShare = 0.134F;
+  constexpr float kLogoMax = 160.0F;
+  constexpr float kLogoMin = 64.0F;
+  constexpr const float& kLogoGap = Tokens::spaceP24;
 
   float snap(float v) { return std::round(v); }
 
   // Height the greeting takes under the clock block, gap included.
   float greetingRoom(const AuthPlacementInput& in, float s) {
     return in.greeting ? (kGreetingGap + kGreetingH) * s : 0.0F;
+  }
+
+  // The logo's size where `room` (scaled px) is free for it, the gap under it not counted; 0 = no logo.
+  float logoSize(const AuthPlacementInput& in, float room, float s) {
+    const float size = std::floor(std::min({kLogoMax * s, in.sh * kLogoShare, room}));
+    return in.logo && size >= kLogoMin * s ? size : 0.0F;
+  }
+
+  // Puts the logo above `top`, the top of the clock block, where it fits under the status island.
+  void placeLogo(AuthPlacement& p, const AuthPlacementInput& in, float top, float s) {
+    const float size = logoSize(in, top - (kLogoGap + kMinTop) * s, s);
+    if (size > 0.0F) {
+      const float x = p.clockCentred ? p.clockX - size * 0.5F : p.clockX;
+      p.logo = {snap(x), snap(top - kLogoGap * s - size), size, size};
+    }
   }
 
   void sizeClock(AuthPlacement& p, const AuthPlacementInput& in, float layoutSize, float s) {
@@ -137,6 +161,7 @@ namespace {
       (chips ? chips : widgets ? widgets : media ? media : greeting) = false;
     }
     p.date = rect(0.0F, p.clockY - (kDateGap + kDateLine) * s, in.sw, kDateLine * s);
+    placeLogo(p, in, p.date.y, s);
     float y = p.clockY + p.clockHeight();
     if (greeting) {
       const float w = std::min(kGreetingW * s, in.sw - 2.0F * kEdge * s);
@@ -169,11 +194,25 @@ namespace {
     p.clockCentred = false;
     p.clockX = snap(kEdge * s);
     sizeClock(p, in, 80.0F, s);
+    // Top 120; the logo pushes the block down to make its room, unless the card column would then reach the hint.
+    float dateTop = 120.0F * s;
+    if (const float size = logoSize(in, in.sh, s); size > 0.0F) {
+      const float moved = (kMinTop + kLogoGap) * s + size;
+      const float cardsBottom = moved
+          + (kDateLine + kDateGap) * s
+          + p.clockHeight()
+          + greetingRoom(in, s)
+          + (24.0F + stackHeight(in.cards, kCardH, kCardGap)) * s;
+      if (cardsBottom <= in.sh - (72.0F + kFootLine + 24.0F) * s) {
+        dateTop = std::max(dateTop, moved);
+      }
+    }
     fillClock(
-        p, in, in.sh * 0.5F - (120.0F + kDateLine + kDateGap) * s - greetingRoom(in, s),
+        p, in, in.sh * 0.5F - dateTop - (kDateLine + kDateGap) * s - greetingRoom(in, s),
         cx - 180.0F * s - kMinGap * s - kEdge * s
     );
-    p.date = rect(kEdge * s, 120.0F * s, 400.0F * s, kDateLine * s);
+    p.date = rect(kEdge * s, dateTop, 400.0F * s, kDateLine * s);
+    placeLogo(p, in, p.date.y, s);
     p.clockY = p.date.bottom() + snap(kDateGap * s);
     float blockBottom = p.clockY + p.clockHeight();
     if (in.greeting) {
@@ -211,8 +250,14 @@ namespace {
     );
     const float rowH = in.cards > 0 ? (24.0F + kWidgetH) * s : 0.0F;
     const float blockH = (kDateLine + kDateGap) * s + p.clockHeight() + greetingRoom(in, s) + rowH;
-    const float blockTop = snap(in.sh * 0.5F - blockH * 0.5F);
+    // The logo is part of the centred block, where the whole of it fits.
+    const float logo = logoSize(in, in.sh - blockH - (kLogoGap + 2.0F * kMinTop) * s, s);
+    const float logoRoom = logo > 0.0F ? logo + kLogoGap * s : 0.0F;
+    const float blockTop = snap(in.sh * 0.5F - (blockH + logoRoom) * 0.5F + logoRoom);
     p.date = rect(kEdge * s, blockTop, 400.0F * s, kDateLine * s);
+    if (logo > 0.0F) {
+      placeLogo(p, in, p.date.y, s);
+    }
     p.clockY = p.date.bottom() + snap(kDateGap * s);
     float blockBottom = p.clockY + p.clockHeight();
     if (in.greeting) {
@@ -256,6 +301,7 @@ namespace {
     const float blockH = p.clockHeight() + (kDateGap + kDateLine) * s + greetingRoom(in, s);
     const float limit = p.capsule.y - (kMinGap + aboveAccount(in)) * s - blockH;
     p.clockY = snap(std::max(kMinTop * s, std::min(in.sh * 0.4F, limit)));
+    placeLogo(p, in, p.clockY, s);
     p.date = rect(0.0F, p.clockY + p.clockHeight() + kDateGap * s, in.sw, kDateLine * s);
     if (in.greeting) {
       const float w = std::min(kGreetingW * s, in.sw - 2.0F * kEdge * s);
@@ -270,14 +316,163 @@ namespace {
     return p;
   }
 
+  constexpr float kTextContrast = 4.5F;
+  constexpr float kMaxDim = 0.85F;
+
+  float greyOf(const Color& color) { return greyOfLuminance(relativeLuminance(color)); }
+
+  float luminanceOfGrey(float grey) { return relativeLuminance(rgba(grey, grey, grey)); }
+
+  // The dim, the fill and the ink blend over the encoded picture, as the GPU draws them.
+  bool holds(const AuthBackdropText& text, float dim) {
+    const float behind = std::lerp(text.grey * (1.0F - dim), greyOf(text.fill), text.fill.a);
+    const float ink = luminanceOfGrey(std::lerp(behind, greyOf(text.ink), text.ink.a)) + 0.05F;
+    const float back = luminanceOfGrey(behind) + 0.05F;
+    return std::max(ink, back) >= kTextContrast * std::min(ink, back);
+  }
+
+  // The cells of `screen` under `area` on an sw x sh output.
+  std::vector<std::uint8_t> cellsUnder(const LumaGrid& screen, const AuthRect& area, float sw, float sh) {
+    const auto span = [](float from, float to, float size, int count) {
+      const float cell = static_cast<float>(count) / size;
+      const int first = std::clamp(static_cast<int>(std::floor(from * cell)), 0, count - 1);
+      return std::pair{first, std::clamp(static_cast<int>(std::ceil(to * cell)), first + 1, count)};
+    };
+    const auto [left, right] = span(area.x, area.right(), sw, screen.columns);
+    const auto [top, bottom] = span(area.y, area.bottom(), sh, screen.rows);
+    std::vector<std::uint8_t> cells;
+    for (int y = top; y < bottom; ++y) {
+      const auto row = screen.cells.begin() + static_cast<std::ptrdiff_t>(y) * screen.columns;
+      cells.insert(cells.end(), row + left, row + right);
+    }
+    return cells;
+  }
+
+  // The grey that the brightest tenth of `area` starts at.
+  float brightGrey(const LumaGrid& screen, const AuthRect& area, float sw, float sh) {
+    std::vector<std::uint8_t> cells = cellsUnder(screen, area, sw, sh);
+    const auto at = cells.begin() + static_cast<std::ptrdiff_t>((cells.size() - 1) * 9 / 10);
+    std::ranges::nth_element(cells, at);
+    return static_cast<float>(*at) / 255.0F;
+  }
+
+  // What the compositor's probe reports over `area` of the dimmed picture: mean linear luminance to the power 1 / 2.2.
+  float probeMean(const LumaGrid& screen, const AuthRect& area, float sw, float sh, float dim) {
+    const std::vector<std::uint8_t> cells = cellsUnder(screen, area, sw, sh);
+    float sum = 0.0F;
+    for (const std::uint8_t cell : cells) {
+      sum += luminanceOfGrey(static_cast<float>(cell) / 255.0F * (1.0F - dim));
+    }
+    return std::pow(sum / static_cast<float>(cells.size()), 1.0F / 2.2F);
+  }
+
 } // namespace
 
-float authBackdropDim(float dim, float brightLuminance) noexcept {
-  if (brightLuminance <= 0.0F) {
+float authBackdropDim(float dim, std::span<const AuthBackdropText> texts) noexcept {
+  for (const AuthBackdropText& text : texts) {
+    // Black only takes the backdrop away from light ink.
+    if (holds(text, dim) || greyOf(text.ink) < 0.5F) {
+      continue;
+    }
+    float low = dim;
+    float high = std::max(dim, kMaxDim);
+    if (holds(text, high)) {
+      for (int step = 0; step < 16; ++step) {
+        const float middle = (low + high) * 0.5F;
+        (holds(text, middle) ? high : low) = middle;
+      }
+    }
+    dim = high;
+  }
+  return dim;
+}
+
+float authBackdropDim(
+    float dim, const AuthPlacement& place, const AuthDimSlots& slots, const LumaGrid& screen, float sw, float sh
+) {
+  if (screen.empty() || sw <= 0.0F || sh <= 0.0F) {
     return dim;
   }
-  constexpr float kMaxBackground = 1.05F / 4.5F - 0.05F;
-  return std::clamp(1.0F - kMaxBackground / brightLuminance, dim, 0.85F);
+  const float s = slots.scale;
+  std::vector<AuthBackdropText> texts;
+  const auto add = [&](const AuthRect& area, const Color& ink, const Color& fill = Color{.a = 0.0F}) {
+    if (!area.empty()) {
+      texts.push_back({.grey = brightGrey(screen, area, sw, sh), .ink = ink, .fill = fill});
+    }
+  };
+  const auto lineX = [&](float width) { return place.clockCentred ? place.clockX - width * 0.5F : place.clockX; };
+  const bool sheet = !place.sheet.empty();
+  const bool column = !sheet || slots.unlocked;
+  const bool glance = !sheet || !slots.unlocked;
+
+  const float clockW = kClockWidthPerSize * place.clockSize;
+  const AuthRect clock{lineX(clockW), place.clockY, clockW, place.clockHeight()};
+  if (glance) {
+    if (place.clock && !slots.glassClock) {
+      add(clock, lock_ink::ink1());
+    }
+    if (slots.greeting) {
+      add(place.greeting, lock_ink::ink1());
+    }
+    add(place.widgets, lock_ink::ink2(), lock_ink::glass());
+    add(place.media, lock_ink::ink2(), lock_ink::glass());
+    add(place.chips, lock_ink::ink2(), lock_ink::well());
+    add(place.cards, lock_ink::ink2(), lock_ink::glass());
+    if (sheet) {
+      add({sw * 0.5F - kColumnTextHalf * s, place.glanceHintY, 2.0F * kColumnTextHalf * s, kFootLine * s},
+          lock_ink::ink2());
+    }
+  }
+  if (column) {
+    const Color under = sheet ? lock_ink::glassThick() : Color{.a = 0.0F};
+    const float cx = place.columnCx;
+    const float top = place.capsule.y;
+    if (place.account && slots.accounts > 1) {
+      const float width = static_cast<float>(slots.accounts) * 136.0F - 16.0F;
+      const Color selected = rgba(1.0F, 1.0F, 1.0F, Tokens::componentLockRowSelected);
+      add({cx - width * s * 0.5F, top - (16.0F + 8.0F + kNameLine) * s, width * s, kNameLine * s}, lock_ink::ink1(),
+          sheet ? under : selected);
+    } else if (place.account) {
+      add({cx - 100.0F * s, top - (16.0F + kNameLine) * s, 200.0F * s, kNameLine * s}, lock_ink::ink1(), under);
+    }
+    add(place.capsule, lock_ink::ink1(), sheet ? under : lock_ink::glass());
+    const float hintY = place.capsule.bottom() + 12.0F * s;
+    const float textW = 2.0F * kColumnTextHalf * s;
+    if (slots.unlocked || slots.restHint) {
+      add({cx - textW * 0.5F, hintY, textW, 2.0F * kFootLine * s}, lock_ink::ink2(), under);
+    }
+    if (slots.ownerMessage) {
+      add({cx - textW * 0.5F, hintY + (kFootLine + 24.0F) * s, textW, 2.0F * kFootLine * s}, lock_ink::ink2(), under);
+    }
+    if (slots.reasonCard) {
+      add({cx - 180.0F * s, top - (kAccountHead + kReasonCard) * s, 360.0F * s, (kReasonCard - 32.0F) * s},
+          lock_ink::ink2(), lock_ink::glassThick());
+    }
+    if (slots.callCard > 0.0F) {
+      add({cx - 180.0F * s, place.cardBottom - slots.callCard * s, 360.0F * s, slots.callCard * s}, lock_ink::ink2(),
+          lock_ink::glassThick());
+    }
+  }
+  if (slots.status) {
+    add({sw - (8.0F + 160.0F) * s, 8.0F * s, 160.0F * s, 32.0F * s}, lock_ink::ink1(), lock_ink::glass());
+  }
+  if (slots.anywhere) {
+    add({0.0F, 0.0F, sw, sh}, lock_ink::ink1());
+  }
+  float result = authBackdropDim(dim, texts);
+  if (!glance || !place.clock) {
+    return result;
+  }
+  // The glass is picked from the picture as dimmed for the rest. Dark glass puts dark ink on the date, which no black
+  // helps; a white date only darkens the picture further, so the glass stays light.
+  if (slots.glassClock
+      && glass::nextClockGlass(glass::Ink::Black, probeMean(screen, clock, sw, sh, result)) == glass::Ink::White) {
+    return result;
+  }
+  const float dateW = 240.0F * s;
+  texts.clear();
+  add({lineX(dateW), place.date.y, dateW, place.date.h}, place.dateSecondary ? lock_ink::ink2() : lock_ink::ink1());
+  return authBackdropDim(result, texts);
 }
 
 AuthLayout authLayoutFromName(std::string_view name) noexcept {
@@ -295,15 +490,10 @@ AuthLayout authLayoutFromName(std::string_view name) noexcept {
 
 AuthPlacement placeAuth(const AuthPlacementInput& in) noexcept {
   const float s = std::max(0.1F, in.scale);
-  switch (in.layout) {
-  case AuthLayout::Glance:
-    return placeGlance(in, s);
-  case AuthLayout::Split:
-    return placeSplit(in, s);
-  case AuthLayout::Minimal:
-    return placeMinimal(in, s);
-  case AuthLayout::Centered:
-    break;
-  }
-  return placeCentered(in, s);
+  AuthPlacement p = in.layout == AuthLayout::Glance ? placeGlance(in, s)
+      : in.layout == AuthLayout::Split              ? placeSplit(in, s)
+      : in.layout == AuthLayout::Minimal            ? placeMinimal(in, s)
+                                                    : placeCentered(in, s);
+  p.outputH = in.sh;
+  return p;
 }

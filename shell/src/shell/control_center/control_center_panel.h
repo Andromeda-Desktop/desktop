@@ -126,6 +126,9 @@ private:
     DetailSystem,
     DetailScreenTime,
     DetailMedia,
+    DetailNightLight,
+    DetailVpn,
+    DetailCaffeine,
     Count,
   };
 
@@ -159,7 +162,19 @@ private:
       {TabId::DetailSystem, "detail-system", "control-center.detail.system.title", "activity-heartbeat"},
       {TabId::DetailScreenTime, "detail-screen-time", "control-center.detail.screen-time.title", "hourglass"},
       {TabId::DetailMedia, "detail-media", "control-center.detail.media.title", "disc"},
+      {TabId::DetailNightLight, "detail-night-light", "control-center.shortcuts.nightlight", "nightlight-on"},
+      {TabId::DetailVpn, "detail-vpn", "control-center.shortcuts.vpn", "shield-check"},
+      {TabId::DetailCaffeine, "detail-caffeine", "control-center.shortcuts.caffeine", "caffeine-on"},
   }};
+  // The table is read by index too.
+  static_assert([] {
+    for (std::size_t i = 0; i < kTabCount; ++i) {
+      if (static_cast<std::size_t>(kTabs[i].id) != i) {
+        return false;
+      }
+    }
+    return true;
+  }());
 
   // Sheet detail pages (rulebook 9.16): reached from the quick sheet, opened by context.
   [[nodiscard]] static constexpr bool isDetailTab(TabId tab) noexcept { return tab >= TabId::DetailWifi; }

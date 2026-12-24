@@ -29,6 +29,9 @@ namespace andromeda {
     bool operator==(const RoleGlass&) const = default;
   };
 
+  // True while the glass is, or crosses to or from, a role that chooses at open (glass::choosesAtOpen).
+  [[nodiscard]] bool opens(const RoleGlass& glass);
+
   // One ink that follows its backdrop, shared by every surface that has a piece of the group.
   struct SharedInk {
     adapt::InkHold hold{};
@@ -48,8 +51,21 @@ namespace andromeda {
     std::map<std::pair<const void*, std::uint32_t>, std::weak_ptr<SharedInk>> m_groups;
   };
 
+  // What the scheme and the glass settings say about inks.
+  struct InkRules {
+    bool lightScheme = false;
+    // glass::openInk; empty: glass that chooses at open takes its ink from what lies behind it.
+    std::optional<glass::Ink> open = glass::Ink::White;
+    // Glass that opens looks at what lies behind it.
+    bool looks = false;
+
+    bool operator==(const InkRules&) const = default;
+  };
+
   // The inks of one surface's role glass; with InkGroups, the only place that decides them. Bar and dock glass follows
-  // what lies behind its whole group; every other role follows the colour scheme. Pure logic: no Wayland, no scene.
+  // what lies behind its whole group. Glass that opens (glass::choosesAtOpen) keeps, for the whole surface, the brightness
+  // it opened over until the last such piece is gone: its ink and its smoke come from there. Pure logic: no Wayland, no
+  // scene.
   class RoleInks {
   public:
     // One piece of glass: a dsk_shape_v1 by its identity, or the surface's own glass as 0.
@@ -73,7 +89,19 @@ namespace andromeda {
 
     // The pieces the surface has now; `groups` of the output it is on, for its `client`. Groups and pieces that are gone
     // are forgotten.
-    void sync(std::span<const Piece> pieces, bool lightScheme, InkGroups* groups = nullptr, const void* client = nullptr);
+    void sync(
+        std::span<const Piece> pieces, const InkRules& rules, InkGroups* groups = nullptr, const void* client = nullptr
+    );
+    // True while glass that opens does not know what it opens over: choose() or adopt() tells it.
+    [[nodiscard]] bool choosing() const { return m_rules.looks && m_open.comes && !m_open.over; }
+    // `bright` as for glass::nextInk.
+    void choose(float bright);
+    // Takes what `parent` opened over, so a submenu matches its menu. False when that has no such glass.
+    bool adopt(const RoleInks& parent);
+    // What the glass opened over, once it is known.
+    [[nodiscard]] const std::optional<float>& openedOver() const { return m_open.over; }
+    // glass::smoke of the glass that opened, for glass::recipe.
+    [[nodiscard]] float smoke() const { return m_open.over ? glass::smoke(*m_open.over) : 0.0F; }
     // Adds a measured backdrop part of the piece's group; measure() then decides from all of them.
     void addPatch(std::uint64_t identity, float brightness, float area);
     // Decides every group from the patches added since the last call and what the other surfaces measured. `moving`: the
@@ -90,7 +118,7 @@ namespace andromeda {
 
     // The ink the piece's glass shows now: 0 white, 1 black, between them while it turns.
     [[nodiscard]] float shown(std::uint64_t identity) const;
-    // What clients have to be told, once per change.
+    // What clients have to be told, once per change. An ink not chosen yet is told once it is.
     [[nodiscard]] std::vector<Change> takeChanges();
     [[nodiscard]] bool followsBackdrop() const;
     [[nodiscard]] bool flipHeld() const;
@@ -122,8 +150,19 @@ namespace andromeda {
     [[nodiscard]] const Group* group(std::uint64_t key) const;
     [[nodiscard]] Group* group(std::uint64_t key);
     [[nodiscard]] const Member* member(std::uint64_t identity) const;
+    struct Opening {
+      // One of its pieces is there to stay: a spring that crosses back out of such a role chooses nothing.
+      bool comes = false;
+      std::optional<float> over{};
+      std::optional<glass::Ink> ink{};
+      AnimatedValue shown{0.0};
+    };
     [[nodiscard]] float shownOf(glass::Role role, const Group* group) const;
+    void syncOpening();
+    void decideOpening();
 
+    InkRules m_rules;
+    Opening m_open;
     std::vector<Group> m_groups;
     std::vector<Member> m_members;
     InkGroups* m_shared = nullptr;

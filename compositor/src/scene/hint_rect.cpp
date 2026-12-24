@@ -82,7 +82,8 @@ namespace andromeda {
       m_ringWidth = 0; // rebuild the ring for the new radius
     }
     wlr_scene_rect_set_corner_radius(m_rect, cornerRadius);
-    if (look != m_look) {
+    const bool newLook = look != m_look;
+    if (newLook) {
       m_look = look;
       m_ringWidth = 0;
       if (look == HintLook::Ring && m_ring == nullptr) {
@@ -136,6 +137,14 @@ namespace andromeda {
         m_alpha.snap(1.0);
       }
       m_visible = true;
+    }
+    if (look == HintLook::Pane && (output != m_output || newLook)) {
+      m_pane->open(output, box, [this] {
+        applyState();
+        if (m_output != nullptr) {
+          m_output->requestFrame();
+        }
+      });
     }
     if (output != m_output) {
       const double k = growsFrom && moves() ? Tokens::motionFaceScale : 1.0;

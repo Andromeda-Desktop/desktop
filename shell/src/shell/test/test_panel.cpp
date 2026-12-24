@@ -747,7 +747,7 @@ void TestPanel::create() {
 
     auto demoGlyph = ui::glyph({
         .out = &m_transformDemoGlyph,
-        .glyph = "noctalia",
+        .glyph = "andromeda-logo",
         .glyphSize = 24.0F * scale,
         .color = colorSpecFromRole(ColorRole::AccentText),
         .configure = [scale](Glyph& glyph) {

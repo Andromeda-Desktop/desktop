@@ -122,6 +122,10 @@ case ${1:-} in
     sed -Ei 's/^(account|password|session)\s+include\s+system-login$/@include common-\1/' "$root"/debian/*/etc/pam.d/*
     sed -Ei 's/^(auth|account|password|session)\s+include\s+system-(local-login|auth)$/@include common-\1/' \
       "$root"/debian/*/etc/pam.d/*
+    # Arch's system-auth counts wrong passwords with pam_faillock; common-auth does not, so the lock screen's stack does.
+    if [[ -d $root/debian/andromeda-shell/etc/pam.d ]]; then
+      install -m644 "$root"/session/pam.d/debian/andromeda-lock{,-failed} "$root/debian/andromeda-shell/etc/pam.d/"
+    fi
     # The pacman hook's apt equal is the dpkg trigger in debian/andromeda-system.triggers.
     [[ ! -d $root/debian/andromeda-system/usr/share/libalpm ]] || rm -r "$root/debian/andromeda-system/usr/share/libalpm"
     ;;

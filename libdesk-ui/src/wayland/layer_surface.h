@@ -52,6 +52,8 @@ struct LayerSurfaceConfig {
   std::uint32_t defaultWidth = 1920;
   std::uint32_t defaultHeight = 0;
   bool prewarmBlur = false;
+  // Role glass it opens with, told to the compositor before the surface draws.
+  std::optional<OpeningGlass> opening{};
 };
 
 class LayerSurface : public WaylandSurface {

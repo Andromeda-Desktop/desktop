@@ -12,6 +12,8 @@
 #include <EGL/eglext_angle.h>
 #endif
 #include <GLES2/gl2.h>
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <dlfcn.h>
 #include <format>
@@ -181,6 +183,36 @@ namespace {
     return false;
   }
 
+  // Null without EGL_KHR_no_config_context: a context made with one config cannot draw to a window of another.
+  EGLConfig findConfigWithoutStencil(EGLDisplay display, EGLConfig base, std::vector<EGLint> attributes) {
+    if (!hasExtension(eglQueryString(display, EGL_EXTENSIONS), "EGL_KHR_no_config_context")) {
+      return nullptr;
+    }
+    const auto stencil = std::ranges::find(attributes, EGL_STENCIL_SIZE);
+    *std::next(stencil) = 0;
+    std::array<EGLConfig, 256> configs{};
+    EGLint count = 0;
+    if (eglChooseConfig(display, attributes.data(), configs.data(), static_cast<EGLint>(configs.size()), &count)
+        != EGL_TRUE) {
+      return nullptr;
+    }
+    const auto value = [display](EGLConfig config, EGLint attribute) {
+      EGLint result = -1;
+      eglGetConfigAttrib(display, config, attribute, &result);
+      return result;
+    };
+    const auto end = configs.begin() + count;
+    const auto found = std::find_if(configs.begin(), end, [&](EGLConfig config) {
+      return value(config, EGL_STENCIL_SIZE) == 0
+          && value(config, EGL_DEPTH_SIZE) == 0
+          && std::ranges::all_of(
+                 std::array{EGL_RED_SIZE, EGL_GREEN_SIZE, EGL_BLUE_SIZE, EGL_ALPHA_SIZE, EGL_SAMPLES},
+                 [&](EGLint attribute) { return value(config, attribute) == value(base, attribute); }
+          );
+    });
+    return found != end ? *found : nullptr;
+  }
+
 } // namespace
 
 GlSharedContext::~GlSharedContext() { cleanup(); }
@@ -263,8 +295,17 @@ void GlSharedContext::initializeDisplay(EGLint surfaceType, bool createSharedCon
   if (eglChooseConfig(m_display, configAttributes.data(), &m_config, 1, &configCount) != EGL_TRUE || configCount != 1) {
     throw std::runtime_error("eglChooseConfig failed");
   }
+  m_configWithoutStencil = findConfigWithoutStencil(m_display, m_config, configAttributes);
 
   buildContextAttributes();
+  if (m_configWithoutStencil != nullptr) {
+    // Settled before any window exists: all contexts and windows of a share group follow this choice.
+    m_spareContext = createContextWithCurrentAttributes(EGL_NO_CONTEXT);
+    if (m_spareContext == EGL_NO_CONTEXT) {
+      kLog.warn("eglCreateContext without a config failed ({:#x}); every window keeps a stencil buffer", eglGetError());
+      m_configWithoutStencil = nullptr;
+    }
+  }
 
   m_sharedContextEnabled = createSharedContext;
   if (createSharedContext) {
@@ -359,7 +400,8 @@ EGLContext GlSharedContext::createContext(EGLContext shareContext, std::string_v
 }
 
 EGLContext GlSharedContext::createContextWithCurrentAttributes(EGLContext shareContext) const {
-  EGLContext context = eglCreateContext(m_display, m_config, shareContext, m_contextAttributes.data());
+  const EGLConfig config = m_configWithoutStencil != nullptr ? EGL_NO_CONFIG_KHR : m_config;
+  EGLContext context = eglCreateContext(m_display, config, shareContext, m_contextAttributes.data());
   if (context != EGL_NO_CONTEXT) {
     // Mesa submits GL work on its own "gdrv" thread, created with each context. The render thread waits for it, so it
     // shares that thread's real-time policy: at SCHED_OTHER a parallel build delays every frame.
@@ -457,6 +499,7 @@ void GlSharedContext::cleanup() {
   eglTerminate(m_display);
   m_display = EGL_NO_DISPLAY;
   m_config = nullptr;
+  m_configWithoutStencil = nullptr;
   m_contextAttributes.clear();
   m_contextAttributesRobust = false;
   m_resetNotificationEnabled = false;

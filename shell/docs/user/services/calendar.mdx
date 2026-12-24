@@ -17,7 +17,7 @@ The simplest path is **Settings → System → Calendar → Accounts → Add Acc
 
 - **iCloud**: choose iCloud, enter a local account id such as `personal_icloud`, your Apple Account email, and an Apple app-specific password.
 - **CalDAV**: choose CalDAV, enter a local account id such as `home_nextcloud`, the provider's CalDAV discovery root, your username, and a provider app password.
-- **Google**: choose Google, enter a local account id such as `work_google`, then press **Save and Connect**. A browser opens for Google authorization.
+- **Google**: new sign-ins are not available in this version, see [Google](#google).
 - **Local (vdir)**: choose Local (vdir), enter a local account id such as `local_vdir`, and the directory path (e.g. `~/.local/share/calendars`), then press **Save**.
 - **ICS**: choose ICS URL, enter a local account id such as `subscription`, then press **Save**.
 
@@ -27,7 +27,7 @@ The last successfully synced events are cached in encrypted form. Their key is d
 
 Account ids are local Andromeda identifiers. Use lowercase letters, digits, and underscores only. The GUI keeps an account id fixed after creation so existing config and credential keys are not removed or renamed.
 
-Existing accounts can be edited from **Settings → System → Calendar → Accounts**. Google accounts expose the same name/color editor and include **Save** plus **Save and Connect** actions; both save the current editor values, and **Save and Connect** then opens browser authorization. The delete action is shown only for accounts created in `overrides.toml`; accounts declared in `~/.config/andromeda/shell/*.toml` are never removed by the GUI.
+Existing accounts can be edited from **Settings → System → Calendar → Accounts**. Google accounts expose the same name/color editor. The delete action is shown only for accounts created in `overrides.toml`; accounts declared in `~/.config/andromeda/shell/*.toml` are never removed by the GUI.
 
 ## Manual setup
 
@@ -56,11 +56,6 @@ calendars  = ["personal"]   # optional discovered collection ids; empty = all
 credential_source = "file"
 password_file = "/run/agenix/andromeda-caldav"
 
-# Google Calendar (authorized via Settings → System → Calendar → Accounts → Connect)
-[calendar.account.work_google]
-type = "google"
-name = "Work"
-
 # Local vdir directory (vdirsyncer / khal)
 [calendar.account.local_vdir]
 type = "vdir"
@@ -80,7 +75,7 @@ color = "#FF0000"
 
 ## Sync status
 
-Each account's row in **Settings → Calendar → Accounts** shows its status: that it is syncing (connecting, or downloading events), when it last synced, or why its last sync failed and what fixes it. Most failures are fixed with **Edit**; a locked keyring with **Retry** once it is unlocked; a Google account whose authorization is missing or was revoked with **Reconnect**. Syncs keep being retried at the refresh interval, and the events last synced stay shown meanwhile.
+Each account's row in **Settings → Calendar → Accounts** shows its status: that it is syncing (connecting, or downloading events), when it last synced, or why its last sync failed and what fixes it. Most failures are fixed with **Edit**; a locked keyring with **Retry** once it is unlocked. Syncs keep being retried at the refresh interval, and the events last synced stay shown meanwhile.
 
 ## Merging duplicate events
 
@@ -123,7 +118,7 @@ The two CalDAV modes are strict. `password_file` is rejected unless `credential_
 
 CalDAV passwords and Google refresh tokens are written to the Secret Service `default` collection. That collection must be unlocked at login, which is the usual cause of credentials being locked after every reboot when multiple GNOME Keyring keyrings exist. See [Secret Service & keyrings](/noctalia/configuration/secret-service/) for how the `default` alias works, the multiple-keyrings fix, and automatic recovery.
 
-If Secret Service contains a matching credential but it remains locked after an unlock attempt, Andromeda sends one notification and marks the affected Google account as locked. Unlock the keyring and use **Retry**; do not reconnect the Google account unless Settings specifically reports that authorization is missing. If a configured Google account has no refresh token, its account row shows **Reconnect**. The encrypted event-cache master key is separate from account credentials, so a cache-key warning does not by itself mean the Google authorization was lost.
+If Secret Service contains a matching credential but it remains locked after an unlock attempt, Andromeda sends one notification and marks the affected Google account as locked. Unlock the keyring and use **Retry**. The encrypted event-cache master key is separate from account credentials, so a cache-key warning does not by itself mean the Google authorization was lost.
 
 ## Event cache encryption
 
@@ -215,15 +210,11 @@ Common iCloud failures:
 - No events from one calendar: leave `calendars = []` first to verify discovery, then select collection ids only after confirming what was discovered.
 - Shared calendars may have their own collection ids; leave `calendars = []` to include them all.
 
-## Google setup
+## Google
 
-In Settings, choose **Google**, then press **Save and Connect**. For manual TOML, add a named account table with `type = "google"`, enable the calendar service, then open **Settings → System → Calendar → Accounts**, edit the account, and press **Save and Connect**. A browser tab opens for Google's consent screen; approve it and the tab confirms completion. Tokens are obtained through the noctalia OAuth broker (`api.noctalia.dev`) - no Google Cloud project or client secret is required on your side. Access is `calendar.readonly`.
+New Google sign-ins are not available in this version: they went through a server that Andromeda does not run (`api.noctalia.dev`), and will return as a direct sign-in from your computer.
 
-:::note
-The account id is the last segment of the named table. For `[calendar.account.work_google]`, the id is `work_google`. It must **not** be your Google email address. The signed-in Google account is chosen during browser authorization, not from the table name.
-:::
-
-If a Google account later shows as disconnected (revoked or expired), edit the account and press **Save and Connect** again to reauthorize.
+A Google account connected in an earlier version keeps syncing, read-only. It still renews its access through that server. If its authorization expires or is revoked, it stops syncing and cannot be connected again until the direct sign-in arrives. To stop using the server now, delete the account in **Settings → System → Calendar → Accounts**.
 
 If Settings reports that Secret Service is unavailable, confirm that a compatible provider is running in the same login session, then use the retry action. Andromeda also reopens calendar credentials and encrypted storage on its own once the provider appears or its keyring unlocks; see [Secret Service & keyrings](/noctalia/configuration/secret-service/) for how automatic recovery works and the multiple-keyrings caveat. If access is locked or denied, unlock the provider and retry. A cancelled prompt is not treated as a missing credential; start the operation again when you are ready.
 

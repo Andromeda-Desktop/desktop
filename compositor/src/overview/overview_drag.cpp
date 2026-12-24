@@ -305,6 +305,7 @@ namespace andromeda {
               // Only the strip style has a margin beside the row to aim at.
               .endpointGapsOutsideColumns = scrolling && strip,
               .columnSideShare = strip ? DropTargetOptions{}.columnSideShare : kSwapZoneStart,
+              .columnWidth = m_dragSourceWidth,
           }
       );
     } else {

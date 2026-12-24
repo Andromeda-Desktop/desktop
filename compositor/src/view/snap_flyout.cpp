@@ -84,6 +84,13 @@ namespace andromeda {
     }
     m_open = true;
     m_lit = keyboard ? std::optional<SnapZone>(SnapZone{}) : std::nullopt;
+    if (!m_grow.shown()) {
+      m_panel->open(m_server.outputAt(m_box.x + m_box.width / 2.0, m_box.y + m_box.height / 2.0), m_box, [this] {
+        retargetZones(false);
+        draw();
+        scheduleFrame();
+      });
+    }
     retargetZones(m_grow.shown());
     // It grows from its top centre, under the button that opened it.
     m_grow.setAnchor(m_box.x + m_box.width / 2.0, m_box.y);
@@ -124,8 +131,10 @@ namespace andromeda {
   }
 
   void SnapFlyout::retargetZones(bool animate) {
-    const bool light = config().appearance.scheme == ColorScheme::Light;
-    const auto& scheme = light ? Tokens::schemeLight : Tokens::schemeDark;
+    if (m_panel == nullptr) {
+      return;
+    }
+    const auto& scheme = m_panel->ink() == glass::Ink::Black ? Tokens::schemeLight : Tokens::schemeDark;
     const bool springs = animate && config().animation.enabled;
     size_t index = 0;
     for (const Mini& mini : m_minis) {

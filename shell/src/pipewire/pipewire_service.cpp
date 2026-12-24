@@ -1493,6 +1493,13 @@ void PipeWireService::onNodeInfo(std::uint32_t id, const pw_node_info* info) {
     }
     filterPropsChanged = applyStreamFilterPropsFromDict(nd, info->props, true);
     const bool audioDevice = nd.mediaClass == "Audio/Sink" || nd.mediaClass == "Audio/Source";
+    if (dictHas(info->props, "device.profile.name")) {
+      const bool speaker = noctalia::pipewire::isUcmSpeaker(
+          nd.mediaClass, isTruthyPipeWireProp(dictGet(info->props, "api.alsa.open.ucm")),
+          dictGet(info->props, "alsa.components"), dictGet(info->props, "device.profile.name")
+      );
+      nd.speakerCard = speaker ? parseInt32Or(dictGet(info->props, "alsa.card")) : -1;
+    }
     applyVolumePropsFromDict(nd, info->props, !audioDevice);
     refreshNodeIdentity(nd);
   }
@@ -1510,6 +1517,9 @@ void PipeWireService::onNodeInfo(std::uint32_t id, const pw_node_info* info) {
   if ((info->change_mask & PW_NODE_CHANGE_MASK_STATE) != 0) {
     const bool running = info->state == PW_NODE_STATE_RUNNING;
     runningChanged = running != std::exchange(nd.running, running);
+  }
+  if (runningChanged && nd.speakerCard >= 0) {
+    recomputeEffectiveMute(nd);
   }
   if (profileDeviceChanged
       || (runningChanged && nd.mediaClass.starts_with("Stream/"))
@@ -2059,6 +2069,7 @@ void PipeWireService::recomputeEffectiveMute(NodeData& nd) {
   const bool deviceRouteMuted = deviceRoute != nullptr && deviceRoute->muted;
   const bool monitorMuted = nd.mediaClass == "Audio/Source" && nodeRoute == nullptr && nd.monitorMute;
   nd.muted = nd.swMute || routeMuted || deviceRouteMuted || monitorMuted;
+  nd.speakerAutoMute.update(nd.running && !nd.muted ? nd.speakerCard : -1);
 }
 
 void PipeWireService::applyVolumePropsFromDict(NodeData& nd, const spa_dict* props, bool applyMixerFieldsFromDict) {

@@ -9,17 +9,49 @@
 namespace {
 
   constexpr std::array<GreetingFont, 7> kFonts{{
-      {.id = "flowing", .family = "Sacramento", .file = "Sacramento-Regular.ttf", .weight = 400, .size = 96.0F},
+      {.id = "flowing",
+       .family = "Sacramento",
+       .file = "Sacramento-Regular.ttf",
+       .weight = 400,
+       .size = 96.0F,
+       .devanagari = {.family = "Kalam", .file = "Kalam-Light.ttf", .weight = 300, .size = 82.0F}},
       {.id = "handwritten",
        .family = "Dancing Script",
        .file = "DancingScript-Variable.ttf",
        .weight = 700,
-       .size = 68.0F},
-      {.id = "elegant", .family = "Great Vibes", .file = "GreatVibes-Regular.ttf", .weight = 400, .size = 80.0F},
-      {.id = "brush", .family = "Kaushan Script", .file = "KaushanScript-Regular.ttf", .weight = 400, .size = 60.0F},
-      {.id = "serif", .family = "Instrument Serif", .file = "InstrumentSerif-Italic.ttf", .weight = 400, .size = 68.0F},
-      {.id = "rounded", .family = "Nunito", .file = "Nunito-Variable.ttf", .weight = 600, .size = 52.0F},
-      {.id = "clock", .family = "Inter", .file = "", .weight = 300, .size = 52.0F},
+       .size = 68.0F,
+       .devanagari = {.family = "Tillana", .file = "Tillana-Medium.ttf", .weight = 500, .size = 72.0F}},
+      {.id = "elegant",
+       .family = "Great Vibes",
+       .file = "GreatVibes-Regular.ttf",
+       .weight = 400,
+       .size = 80.0F,
+       .devanagari = {.family = "Amita", .file = "Amita-Regular.ttf", .weight = 400, .size = 68.0F, .language = "hi"}},
+      {.id = "brush",
+       .family = "Kaushan Script",
+       .file = "KaushanScript-Regular.ttf",
+       .weight = 400,
+       .size = 60.0F,
+       .devanagari = {.family = "Ranga", .file = "Ranga-Bold.ttf", .weight = 700, .size = 78.0F}},
+      {.id = "serif",
+       .family = "Instrument Serif",
+       .file = "InstrumentSerif-Italic.ttf",
+       .weight = 400,
+       .size = 68.0F,
+       .devanagari =
+           {.family = "Tiro Devanagari Hindi", .file = "TiroDevanagariHindi-Italic.ttf", .weight = 400, .size = 68.0F}},
+      {.id = "rounded",
+       .family = "Nunito",
+       .file = "Nunito-Variable.ttf",
+       .weight = 600,
+       .size = 52.0F,
+       .devanagari = {.family = "Baloo 2", .file = "Baloo2-Variable.ttf", .weight = 500, .size = 62.0F}},
+      {.id = "clock",
+       .family = "Inter",
+       .file = "",
+       .weight = 300,
+       .size = 52.0F,
+       .devanagari = {.family = "Mukta", .file = "Mukta-Light.ttf", .weight = 300, .size = 62.0F}},
   }};
 
   constexpr std::array<std::string_view, 5> kAnimations{"write", "rise", "blur", "type", "shimmer"};
@@ -99,6 +131,27 @@ namespace {
   }
   bool virama(std::uint32_t cp) { return cp >= 0x0900U && cp <= 0x0DFFU && (cp & 0x7FU) == 0x4DU; }
 
+  bool devanagari(std::uint32_t cp) {
+    return (cp >= 0x0900U && cp <= 0x097FU) || (cp >= 0xA8E0U && cp <= 0xA8FFU) || (cp >= 0x1CD0U && cp <= 0x1CFFU);
+  }
+  // Consonants and vowels: what a virama can join.
+  bool indicLetter(std::uint32_t cp) {
+    if (cp < 0x0900U || cp > 0x0DFFU) {
+      return false;
+    }
+    const std::uint32_t o = cp & 0x7FU;
+    return (o >= 0x04U && o <= 0x39U) || (o >= 0x58U && o <= 0x61U) || o >= 0x70U;
+  }
+  // No script of its own (spaces, digits, punctuation, symbols, emoji): it takes the face and size of the letters
+  // beside it.
+  bool neutral(std::uint32_t cp) {
+    return (cp < 0x80U && !((cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z')))
+        || (cp >= 0xA0U && cp <= 0xBFU)
+        || (cp >= 0x2000U && cp <= 0x206FU)
+        || (cp >= 0x2190U && cp <= 0x2BFFU)
+        || (cp >= 0x1F000U && cp <= 0x1FAFFU);
+  }
+
   bool attaches(std::uint32_t cp) {
     return (cp >= 0x0300U && cp <= 0x036FU)
         || (cp >= 0x1AB0U && cp <= 0x1AFFU)
@@ -150,20 +203,111 @@ GreetingAnimation greetingAnimationFromName(std::string_view name) noexcept {
 
 std::vector<std::string> greetingClusters(std::string_view text) {
   std::vector<std::string> clusters;
-  bool joinNext = false;
+  bool afterVirama = false;
+  bool afterJoiner = false;
   for (std::size_t i = 0; i < text.size();) {
     std::size_t length = 1;
     const std::uint32_t cp = decode(text, i, length);
     const std::string_view bytes = text.substr(i, length);
-    if (!clusters.empty() && (joinNext || attaches(cp))) {
+    // A final virama (श्रीमान्) leaves the space or full stop after it alone.
+    const bool joined = afterJoiner || (afterVirama && indicLetter(cp));
+    if (!clusters.empty() && (joined || attaches(cp))) {
       clusters.back() += bytes;
     } else {
       clusters.emplace_back(bytes);
     }
-    joinNext = virama(cp) || cp == 0x200DU;
+    afterVirama = virama(cp);
+    afterJoiner = cp == 0x200DU;
     i += length;
   }
   return clusters;
+}
+
+std::vector<GreetingRun> greetingRuns(const std::vector<std::string>& clusters) {
+  std::vector<GreetingRun> runs;
+  // Neutral clusters before the first letter wait for its script.
+  bool pending = false;
+  for (const std::string& cluster : clusters) {
+    std::size_t length = 1;
+    const std::uint32_t cp = cluster.empty() ? U' ' : decode(cluster, 0, length);
+    const bool plain = neutral(cp);
+    const bool nepali = devanagari(cp);
+    if (runs.empty()) {
+      runs.push_back({.text = {}, .devanagari = nepali, .clusters = 0});
+      pending = plain;
+    } else if (pending && !plain) {
+      runs.back().devanagari = nepali;
+      pending = false;
+    } else if (!plain && runs.back().devanagari != nepali) {
+      runs.push_back({.text = {}, .devanagari = nepali, .clusters = 0});
+    }
+    runs.back().text += cluster;
+    ++runs.back().clusters;
+  }
+  return runs;
+}
+
+std::vector<int> greetingPieces(const std::vector<std::string>& clusters) {
+  std::vector<int> pieces;
+  pieces.reserve(clusters.size());
+  std::size_t word = 0;
+  bool inWord = false;
+  for (const GreetingRun& run : greetingRuns(clusters)) {
+    for (int k = 0; k < run.clusters; ++k) {
+      const std::size_t at = pieces.size();
+      const bool joins = run.devanagari && k > 0 && inWord && clusters[at] != " ";
+      if (joins) {
+        ++pieces[word];
+      } else {
+        word = at;
+      }
+      pieces.push_back(joins ? 0 : 1);
+      inWord = clusters[at] != " ";
+    }
+  }
+  return pieces;
+}
+
+bool greetingHasDevanagari(std::string_view text) {
+  for (std::size_t i = 0; i < text.size();) {
+    std::size_t length = 1;
+    if (devanagari(decode(text, i, length))) {
+      return true;
+    }
+    i += length;
+  }
+  return false;
+}
+
+std::string greetingDevanagariMarkup(std::string_view text, std::string_view language) {
+  constexpr std::string_view kRaViramaJoiner = "\u0930\u094D\u200D";
+  std::string out = "<span lang=\"";
+  out += language;
+  out += "\">";
+  for (std::size_t i = 0; i < text.size();) {
+    if (text.substr(i).starts_with(kRaViramaJoiner)) {
+      out += "\u0931\u094D";
+      i += kRaViramaJoiner.size();
+      continue;
+    }
+    switch (text[i]) {
+    case '&':
+      out += "&amp;";
+      break;
+    case '<':
+      out += "&lt;";
+      break;
+    case '>':
+      out += "&gt;";
+      break;
+    default:
+      out += text[i];
+      break;
+    }
+    ++i;
+  }
+  out += "</span>";
+  return out;
 }
 
 std::string greetingTextClean(std::string_view text) {
