@@ -1,5 +1,7 @@
 #pragma once
 
+#include "notes/note.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -59,7 +61,13 @@ namespace desk::notes {
     std::string content;
   };
 
-  using LineEdit = std::variant<CheckLine, ChangeLine, AddLine>;
+  // Gives the line another day and time; LineNotFound when the line is gone.
+  struct RetimeLine {
+    LineRef line;
+    When when;
+  };
+
+  using LineEdit = std::variant<CheckLine, ChangeLine, AddLine, RetimeLine>;
 
   // The file name, without `.md`, for a title.
   [[nodiscard]] std::string safeFileName(std::string_view title);

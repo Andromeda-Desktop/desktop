@@ -98,6 +98,13 @@ namespace notes::marks {
     std::size_t caret = 0;
   };
 
+  // A time with a word against it is plain text: a change that would put one there (`first` to `last` replaced by
+  // `inserted`) keeps a blank between them.
+  [[nodiscard]] std::optional<Edit> apart(
+      std::string_view page, const std::vector<Line>& lines, std::size_t first, std::size_t last,
+      std::string_view inserted
+  );
+
   // What a key does where the plain field would break a mark; nullopt leaves the key to the field.
   [[nodiscard]] std::optional<Edit> typed(std::string_view page, const std::vector<Line>& lines, Cursor at, std::string_view text);
   [[nodiscard]] std::optional<Edit> enter(std::string_view page, const std::vector<Line>& lines, Cursor at);

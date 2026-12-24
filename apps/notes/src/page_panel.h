@@ -24,6 +24,7 @@ namespace notes {
     std::chrono::year_month month; // the one the calendar shows
     when::Clock clock;
     unsigned firstWeekday = 1;    // 0 is Sunday
+    bool reminds = false;         // the desktop reminds, and the line is not ticked
     std::optional<std::string> typed; // in the time field, not taken yet
     // The control that had the keys when a resize rebuilt the panel.
     enum class Keys : std::uint8_t { Panel, Quick, Previous, Next, Remove } keys = Keys::Panel;
@@ -75,7 +76,8 @@ namespace notes {
     Box* m_rule = nullptr;
     Label* m_timeLabel = nullptr;
     Input* m_field = nullptr;
-    Button* m_remove = nullptr; // shown while the line has a mark
+    Label* m_remindsAt = nullptr; // shown while a reminder will come
+    Button* m_remove = nullptr;   // shown while the line has a mark
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
   };
 

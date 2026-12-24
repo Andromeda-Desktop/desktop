@@ -24,6 +24,9 @@ namespace notes::when {
   // The local date at `now`.
   [[nodiscard]] Date dateAt(std::time_t now);
 
+  // Whether `when` has a time that is later than the local one at `now`.
+  [[nodiscard]] bool ahead(const desk::notes::When& when, std::time_t now);
+
   // `16`, `930`, `1630`, `16:30`, `4 pm` (also `am`, `a.m.` and the clock's words); nullopt for anything else.
   [[nodiscard]] std::optional<std::chrono::minutes> timeFrom(std::string_view text, const Clock& clock);
 

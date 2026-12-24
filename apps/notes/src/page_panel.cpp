@@ -232,6 +232,10 @@ namespace notes {
     m_field->setCapsule(true);
     m_field->setFontWeight(FontWeight::Medium);
 
+    m_remindsAt = static_cast<Label*>(addChild(ui::label({
+        .fontSize = Tokens::typeFootnote.size * s,
+        .color = colorSpecFromRole(ColorRole::Label2),
+    })));
     addChild(ui::button({
         .out = &m_remove,
         .text = i18n::tr("notes.page.remove-time"),
@@ -305,6 +309,13 @@ namespace notes {
       m_field->setValue(time);
     }
     m_remove->setVisible(model.when.has_value());
+    const bool reminds = model.reminds && model.when && when::ahead(*model.when, std::time(nullptr));
+    m_remindsAt->setVisible(reminds);
+    if (reminds) {
+      (void)m_remindsAt->setText(
+          i18n::tr("notes.page.reminds-at", "time", when::timeText(*model.when->time, model.clock))
+      );
+    }
     m_refreshing = false;
     markLayoutDirty();
   }
@@ -367,6 +378,8 @@ namespace notes {
     y += cell + Tokens::spaceP8 * s;
 
     // The row is one footnote line high; the button reaches past it into the gaps around.
+    m_remindsAt->measure(renderer);
+    m_remindsAt->setPosition(pad + Tokens::spaceP8 * s, centred(y, Tokens::typeFootnote.line * s, m_remindsAt->height()));
     m_remove->layout(renderer);
     m_remove->setPosition(
         pad + content - m_remove->width(), centred(y, Tokens::typeFootnote.line * s, m_remove->height())

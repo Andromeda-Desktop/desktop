@@ -39,6 +39,7 @@ public:
   [[nodiscard]] virtual float textScale() const = 0;
   [[nodiscard]] virtual bool holdMotion() const = 0;
   [[nodiscard]] virtual bool hour24() const = 0; // the desktop's clock
+  [[nodiscard]] virtual bool noteReminders() const = 0;
   virtual void setColorScheme(ColorScheme scheme) = 0;
   // Null when the platform has no session bus or it is not reachable.
   [[nodiscard]] virtual SessionBus* bus() = 0;

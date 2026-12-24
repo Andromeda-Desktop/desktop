@@ -118,6 +118,7 @@ void Appearance::readKeys(bool backend) {
       {kAndromeda, "glass-tint"},   {kAndromeda, "glass-blur"},      {kAndromeda, "glass-lens"},      {kAndromeda, "window-glass-tint"},
       {kAndromeda, "window-glass-blur"},
       {kAndromeda, "language"},     {kAndromeda, "pure-black"},   {kAndromeda, "animation-speed"},
+      {kAndromeda, "note-reminders"},
   };
   for (const auto& [ns, key] : keys) {
     proxy->callMethodAsync("Read")
@@ -277,7 +278,8 @@ bool Appearance::take(const std::string& ns, const std::string& key, const sdbus
     return true;
   }
   if (ns == kAndromeda
-      && (key == "reduce-transparency" || key == "compositor-blur" || key == "edge-reflection" || key == "pure-black")) {
+      && (key == "reduce-transparency" || key == "compositor-blur" || key == "edge-reflection" || key == "pure-black"
+          || key == "note-reminders")) {
     if (!value.containsValueOfType<std::uint32_t>()) {
       return false;
     }
@@ -288,6 +290,8 @@ bool Appearance::take(const std::string& ns, const std::string& key, const sdbus
       m_glass.reduceTransparency = on;
     } else if (key == "pure-black") {
       m_pureBlack = on;
+    } else if (key == "note-reminders") {
+      m_noteReminders = on;
     } else {
       m_compositorBlur = on;
     }
@@ -384,7 +388,8 @@ void Appearance::apply() {
   kLog.debug("scheme {}{}", light ? "light" : "dark", m_hasAccent ? " accent" : "");
   const Applied now{
       light,     m_hasAccent, m_reducedMotion, animates, m_highContrast, m_pureBlack, m_powerSaver, {m_accent[0], m_accent[1], m_accent[2]},
-      m_uiScale, m_textScale, m_cornerRadiusScale, m_glass, m_compositorBlur, m_language, m_buttonsLeft, m_hour24
+      m_uiScale, m_textScale, m_cornerRadiusScale, m_glass, m_compositorBlur, m_language, m_buttonsLeft, m_hour24,
+      m_noteReminders
   };
   if (now == m_applied) {
     return;

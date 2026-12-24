@@ -118,6 +118,17 @@ int main() {
     ++g_failures;
   }
 
+  for (const bool reminds : {true, false}) {
+    const int beforeReminders = changes;
+    portal->setNoteReminders(reminds);
+    portal->publish();
+    if (!pumpUntil(shellBus, appBus, [&appearance, reminds] { return appearance.noteReminders() == reminds; })
+        || changes == beforeReminders) {
+      std::println(stderr, "appearance_portal_test: note reminders {} did not reach the app or rebuild it", reminds);
+      ++g_failures;
+    }
+  }
+
   portal->setScales(1.0, 1.0, 3.0);
   portal->publish();
   expectCorner(shellBus, appBus, 2.0F, "a value above the range clamps to 2");

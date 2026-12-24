@@ -762,6 +762,7 @@ void ConfigService::fireReloadCallbacks() {
     add(m_lastChange.notification, "notification");
     add(m_lastChange.weather, "weather");
     add(m_lastChange.calendar, "calendar");
+    add(m_lastChange.notes, "notes");
     add(m_lastChange.system, "system");
     add(m_lastChange.audio, "audio");
     add(m_lastChange.brightness, "brightness");

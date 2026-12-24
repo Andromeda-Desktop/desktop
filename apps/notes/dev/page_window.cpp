@@ -140,6 +140,8 @@ namespace {
       const bool hours24 = env("NOTES_DEV_CLOCK") == nullptr && hour24();
       m_page.setClock(hours24);
       m_second.setClock(hours24);
+      m_page.setReminds(noteReminders());
+      m_second.setReminds(noteReminders());
     }
 
     void drag(AppWindow& window) {

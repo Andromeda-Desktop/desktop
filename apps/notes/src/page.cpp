@@ -157,6 +157,7 @@ namespace notes {
     // The caret's row is to stand a third from the top, once a layout can measure that.
     bool third = false;
     when::Clock clock = clockOf(true);
+    bool reminds = false;
     // Where the last view stood, for the next one.
     desk::text::Selection selection;
     std::optional<desk::text::Viewport> viewport;
@@ -381,6 +382,8 @@ namespace notes {
         handOver();
         m_state->view = nullptr;
       }
+      // A rebuilding window drops this view before it builds the next: the panel over it goes too.
+      closeTime();
     }
 
     // Where this view stands, for the next one.
@@ -439,6 +442,9 @@ namespace notes {
       });
       m_field->setRewrite(
           [](const desk::text::Snapshot& text, desk::text::Selection range, std::string_view inserted) {
+            if (auto edit = apart(text, range.start(), range.end(), inserted)) {
+              return std::optional(replacement(0, std::move(*edit)));
+            }
             const std::string head = text.read(0, std::min<std::size_t>(text.size(), 2));
             std::optional<marks::Edit> edit = marks::titled(head, text.size(), range.start(), range.end(), inserted);
             return edit ? std::optional(replacement(0, std::move(*edit))) : std::nullopt;
@@ -669,6 +675,7 @@ namespace notes {
       const Date shown = model->when ? model->when->date : model->today;
       model->month = shown.year() / shown.month();
       model->clock = m_state->clock;
+      model->reminds = m_state->reminds && !m_lines[*index].done;
       model->firstWeekday = static_cast<unsigned>(localeFirstDayOfWeek());
 
       // The caret is back in the text when the panel closes.
@@ -1003,6 +1010,28 @@ namespace notes {
         return std::nullopt;
       }
       return replacement(base, std::move(*edit));
+    }
+
+    // marks::apart on the lines a change touches, in the whole note.
+    static std::optional<marks::Edit>
+    apart(const desk::text::Snapshot& text, std::size_t first, std::size_t last, std::string_view inserted) {
+      const bool before = last < text.size() && text.read(last, 1) == "@";
+      const bool behind = first > 0 && std::isdigit(static_cast<unsigned char>(text.read(first - 1, 1).front())) != 0;
+      if (!before && !behind) {
+        return std::nullopt;
+      }
+      const std::size_t start = text.lineStart(text.lineAt(first));
+      const std::size_t next = text.lineAt(last) + 1;
+      const std::string page = text.read(start, (next < text.lines() ? text.lineStart(next) : text.size()) - start);
+      const auto lines = marks::parse(page, marks::fenceAfter(text.read(0, start), {}));
+      auto edit = marks::apart(page, lines, first - start, last - start, inserted);
+      if (edit) {
+        edit->first += start;
+        edit->last += start;
+        edit->anchor += start;
+        edit->caret += start;
+      }
+      return edit;
     }
 
     static DocumentInput::Replacement replacement(std::size_t base, marks::Edit edit) {
@@ -1797,6 +1826,12 @@ namespace notes {
     if (m_state->view != nullptr) {
       m_state->view->closeTime();
       m_state->view->reread();
+    }
+  }
+
+  void Page::setReminds(bool reminds) {
+    if (std::exchange(m_state->reminds, reminds) != reminds && m_state->view != nullptr) {
+      m_state->view->closeTime();
     }
   }
 

@@ -151,6 +151,9 @@ dedupe_events               = false         # merge an event that appears in mor
 enabled              = true
 default_lead_minutes = 10       # used for events with no reminder of their own; 0 = at event start
 
+[notes]
+reminders = true                # notify at the day and time written on a line of a note
+
 # Calendar tab of the control center.
 
 [control_center.calendar]

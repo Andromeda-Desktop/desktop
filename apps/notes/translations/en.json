@@ -12,6 +12,7 @@
     "time": "Time",
     "time-none": "None",
     "remove-time": "Remove",
+    "reminds-at": "Reminds you at {time}",
     "tool-time": "Time",
     "make-key": "Make it a key point",
     "tool-key": "Key point",

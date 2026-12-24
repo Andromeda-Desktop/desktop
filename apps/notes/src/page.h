@@ -57,6 +57,8 @@ namespace notes {
     void setScale(float scale);
     // The desktop's clock, 12 or 24 hours; 24 until set.
     void setClock(bool hour24);
+    // Whether the desktop reminds of a line's time, which the time panel says; off until set.
+    void setReminds(bool reminds);
     // The page in the small window (rulebook 9.17): narrow margins, a smaller title, no tool bar.
     void setSmall(bool small);
     // Scrolls to that line, a third from the top, and puts the caret at its end. A line that moved or changed is the

@@ -100,6 +100,8 @@ public:
   [[nodiscard]] StateStore& state() noexcept { return m_state; }
   // The desktop's clock, 24 or 12 hours; windows rebuild when it changes.
   [[nodiscard]] bool hour24() const { return m_services == nullptr || m_services->hour24(); }
+  // Whether the desktop reminds of note lines; windows rebuild when it changes.
+  [[nodiscard]] bool noteReminders() const { return m_services != nullptr && m_services->noteReminders(); }
   // Null when the session bus is not reachable.
   [[nodiscard]] SessionBus* bus() noexcept { return m_services != nullptr ? m_services->bus() : nullptr; }
   // Shows the files (absolute paths), selected, in the desktop's file manager.

@@ -35,6 +35,8 @@
 #include "launcher/dmenu_ipc.h"
 #include "net/http_client.h"
 #include "calculator/calculator_service.h"
+#include "calendar/note_reminder_monitor.h"
+#include "notes/notes_service.h"
 #include "notification/focus_triggers.h"
 #include "notification/notification_manager.h"
 #include "pipewire/hdmi_audio_switch.h"
@@ -371,6 +373,8 @@ private:
   std::string m_configNoticeText; // the problem list that notice shows
   CalendarService m_calendarService;
   CalendarReminderMonitor m_calendarReminderMonitor{m_configService, m_notificationManager};
+  NotesService m_notes{desk::notes::defaultNotesFolder()};
+  NoteReminderMonitor m_noteReminders{m_configService, m_notificationManager, m_notes};
   std::unique_ptr<SessionBus> m_bus;
   std::unique_ptr<SessionActivityWatch> m_sessionActivity;
   // Set when the early session bus connection fails. Reported once i18n has been

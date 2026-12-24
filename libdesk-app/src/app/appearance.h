@@ -33,6 +33,8 @@ public:
   [[nodiscard]] float textScale() const noexcept { return static_cast<float>(m_textScale); }
   // org.gnome.desktop.interface clock-format; 24 hours until the desktop publishes it.
   [[nodiscard]] bool hour24() const noexcept { return m_hour24; }
+  // org.andromeda.appearance note-reminders: the shell reminds of note lines; off until it says so.
+  [[nodiscard]] bool noteReminders() const noexcept { return m_noteReminders; }
   // Light or Dark wins over the desktop's color-scheme until System.
   void setScheme(ColorScheme scheme);
   Appearance(const Appearance&) = delete;
@@ -80,6 +82,7 @@ private:
   std::string m_language; // empty: the locale environment
   bool m_buttonsLeft = false; // window buttons lead the header (button-layout puts close left of the ':')
   bool m_hour24 = true;
+  bool m_noteReminders = false;
   // Style::setGlass inputs; the defaults match Style's.
   glass::Settings m_glass;
   // The glass sliders the shell published; one it has not takes the converted old keys.
@@ -110,6 +113,7 @@ private:
     std::string language;
     bool buttonsLeft = false;
     bool hour24 = true;
+    bool noteReminders = false;
     bool operator==(const Applied&) const = default;
   };
   Applied m_applied; // what windows last built with; the defaults match the startup palette

@@ -239,12 +239,34 @@ namespace notes::marks {
                                                                     : std::string_view();
     }
 
+    // Where a line's time stands: from its `@` to behind its last digit.
+    std::optional<Range> timeOf(std::string_view page, const Line& line) {
+      if (line.code || !line.whenMark) {
+        return std::nullopt;
+      }
+      const std::size_t begin = page.find('@', line.whenMark->begin);
+      return Range{begin, begin + written(*line.when).size()};
+    }
+
     // The words of `after` move up to the end of `before`'s; both lines' trailing marks stay at the end.
     Edit join(std::string_view page, const Line& before, const Line& after) {
       std::string text(slice(page, before.first, before.shownEnd));
+      const auto part = [&text] {
+        if (!text.empty() && !space(text.back())) {
+          text += ' ';
+        }
+      };
+      if (after.whenMark && after.whenMark->begin == after.words && after.words < after.shownEnd) {
+        part();
+      }
       text += slice(page, after.words, after.shownEnd);
-      text += timeTail(page, before);
-      text += timeTail(page, after);
+      for (const Line* line : {&before, &after}) {
+        const std::string_view time = timeTail(page, *line);
+        if (time.starts_with('@')) {
+          part();
+        }
+        text += time;
+      }
       if (before.keyMark || after.keyMark) {
         text += " #key";
       }
@@ -518,6 +540,46 @@ namespace notes::marks {
       return Edit{0, size, "", 0, 0};
     }
     return std::nullopt;
+  }
+
+  std::optional<Edit> apart(
+      std::string_view page, const std::vector<Line>& lines, std::size_t first, std::size_t last,
+      std::string_view inserted
+  ) {
+    const std::size_t end = first + inserted.size();
+    // The byte at `at` once the change is made.
+    const auto after = [&](std::size_t at) {
+      if (at < first) {
+        return page[at];
+      }
+      if (at < end) {
+        return inserted[at - first];
+      }
+      return at - end + last < page.size() ? page[at - end + last] : '\n';
+    };
+    const auto word = [](char c) { return !space(c) && c != '\n' && c != '\r'; };
+    bool front = false;
+    bool back = false;
+    if (last < page.size() && end > 0) {
+      const auto time = timeOf(page, lines[lineAt(lines, last)]);
+      front = time && time->begin == last && word(after(end - 1));
+    }
+    if (first > 0) {
+      const auto time = timeOf(page, lines[lineAt(lines, first)]);
+      back = time && time->end == first && word(after(first));
+    }
+    if (!front && !back) {
+      return std::nullopt;
+    }
+    std::string put(inserted);
+    if (back) {
+      put.insert(0, 1, ' ');
+    }
+    if (front && (!back || !inserted.empty())) {
+      put += ' ';
+    }
+    const std::size_t caret = first + inserted.size() + (back && !inserted.empty() ? 1 : 0);
+    return Edit{first, last, std::move(put), caret, caret};
   }
 
   std::optional<Edit> typed(std::string_view page, const std::vector<Line>& lines, Cursor at, std::string_view text) {

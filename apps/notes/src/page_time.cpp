@@ -48,6 +48,17 @@ namespace notes::when {
     );
   }
 
+  bool ahead(const desk::notes::When& when, std::time_t now) {
+    if (!when.time) {
+      return false;
+    }
+    std::tm local{};
+    localtime_r(&now, &local);
+    const Date date = dateAt(now);
+    return when.date != date ? when.date > date
+                             : *when.time > std::chrono::hours(local.tm_hour) + std::chrono::minutes(local.tm_min);
+  }
+
   std::optional<std::chrono::minutes> timeFrom(std::string_view text, const Clock& clock) {
     text = trimmed(text);
     std::optional<bool> afternoon;

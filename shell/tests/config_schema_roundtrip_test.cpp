@@ -359,6 +359,7 @@ location = "https://example.invalid/bad"
     c.calendar.dedupeEvents = true;
     c.calendar.reminders.enabled = false;
     c.calendar.reminders.defaultLeadMinutes = 25;
+    c.notes.reminders = false;
     c.calendar.accounts = {
         {"acc1", "google", "Work", "#ff0000", "", "", "", {}},
         {"acc2",

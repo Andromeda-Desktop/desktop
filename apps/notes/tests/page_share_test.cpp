@@ -1,6 +1,7 @@
 // Two pages on one note: random edits through each, and the cases around sharing it.
 #include "core/input/key_modifiers.h"
 #include "page.h"
+#include "page_marks.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "ui/text/document_input.h"
@@ -326,9 +327,161 @@ namespace {
     check(find(scene.get())->selection().caret == 9, "the first view starts at the revealed line");
   }
 
+  // The times of a note's lines, each written once and recognized as its line's mark as long as its text stands.
+  const std::vector<std::string> kTimes{
+      "@2026-12-24 09:00", "@2026-12-25 10:01", "@2026-12-26 11:02", "@2026-12-27 12:03", "@2026-12-28 13:04"
+  };
+
+  std::string marksKept(const std::string& body) {
+    const std::vector<notes::marks::Line> lines = notes::marks::parse(body);
+    for (const std::string& time : kTimes) {
+      const std::size_t at = body.find(time);
+      if (at == std::string::npos) {
+        continue;
+      }
+      const notes::marks::Line& line = lines[notes::marks::lineAt(lines, at)];
+      const std::string content = body.substr(line.first, line.end - line.first);
+      // A line has one time: of two that a join brought together, one is words.
+      if (!line.code && !line.whenMark && content.find("@20") == content.rfind("@20")) {
+        return time;
+      }
+    }
+    for (const notes::marks::Line& line : lines) {
+      const std::string content = body.substr(line.first, line.end - line.first);
+      if (!line.code && !line.keyMark && content.ends_with("#key")) {
+        return "#key";
+      }
+    }
+    return {};
+  }
+
+  // Whether every byte of `before` still stands in `after`, in order.
+  bool keeps(const std::string& before, const std::string& after) {
+    std::size_t at = 0;
+    for (const char c : after) {
+      if (at < before.size() && before[at] == c) {
+        ++at;
+      }
+    }
+    return at == before.size();
+  }
+
+  // Where a click can put the caret: in a line's words, or behind all of it.
+  std::size_t clickable(const std::string& body, std::mt19937& random) {
+    const std::vector<notes::marks::Line> lines = notes::marks::parse(body);
+    const notes::marks::Line& line = lines[random() % lines.size()];
+    if (random() % 3 == 0 || line.shownEnd <= line.words) {
+      return random() % 2 == 0 ? line.end : line.shownEnd;
+    }
+    const Snapshot text(body);
+    std::size_t byte = line.words + random() % (line.shownEnd - line.words + 1);
+    while (!text.boundary(byte)) {
+      --byte;
+    }
+    return byte;
+  }
+
+  // Typing, deleting, undo and outside changes by two pages on one note: typed text stays, and a time stays a time
+  // unless its own characters went.
+  void marksStay() {
+    std::mt19937 random(20261225);
+    std::size_t steps = 0;
+    for (int round = 0; round < 400; ++round) {
+      Side a, b;
+      std::string start = "# Title\n\n";
+      start += "- [ ] alpha " + kTimes[0] + "\n- beta " + kTimes[1] + " #key\ngamma " + kTimes[2] + " delta\n";
+      start += "- [ ] " + kTimes[3] + "\n==lit== words " + kTimes[4] + "\nlast\n";
+      a.page->show(start, "/notes", true, 1);
+      b.page->share(*a.page);
+      std::string trail;
+      for (int step = 0; step < 60; ++step, ++steps) {
+        Side& by = random() % 2 != 0 ? a : b;
+        Side& other = &by == &a ? b : a;
+        if (random() % 2 == 0) {
+          const std::size_t caret = clickable(a.page->body(), random);
+          by.field().reveal({caret, caret});
+          trail += " click " + std::to_string(caret) + (&by == &a ? "a" : "b") + ";";
+        }
+        const std::string before = a.page->body();
+        if (random() % 8 == 0) {
+          const std::size_t anchor = clickable(before, random);
+          const std::size_t caret = clickable(before, random);
+          by.field().reveal({anchor, caret});
+          trail += " select " + std::to_string(anchor) + "-" + std::to_string(caret) + ";";
+        }
+        const Selection view = by.field().selection();
+        const std::string token = "t" + std::to_string(step) + "z";
+        const auto kind = static_cast<unsigned>(random() % 9);
+        trail += std::string(&by == &a ? " a" : " b") + std::to_string(kind) + "@" + std::to_string(view.caret) + ";";
+        g_case = "marks round " + std::to_string(round) + " step " + std::to_string(step) + ":" + trail;
+        bool typing = false;
+        switch (kind) {
+        case 0:
+          by.type(token);
+          typing = true;
+          break;
+        case 1:
+          by.type(random() % 2 == 0 ? " " : " " + token);
+          typing = true;
+          break;
+        case 2: {
+          // Enter on an item with nothing in it takes its mark away.
+          const std::vector<notes::marks::Line> lines = notes::marks::parse(before);
+          const notes::marks::Line& line = lines[notes::marks::lineAt(lines, view.caret)];
+          typing = line.words != line.shownEnd || line.words == line.first || line.whenMark || line.keyMark;
+          by.key(XKB_KEY_Return);
+          break;
+        }
+        case 3:
+          by.key(XKB_KEY_BackSpace);
+          break;
+        case 4:
+          by.key(XKB_KEY_Delete);
+          break;
+        case 5:
+          by.key(XKB_KEY_z, KeyMod::Ctrl);
+          break;
+        case 6:
+          by.key(XKB_KEY_y, KeyMod::Ctrl);
+          break;
+        case 7: {
+          // Another program writes words or a line.
+          const std::vector<notes::marks::Line> lines = notes::marks::parse(before);
+          const notes::marks::Line& line = lines[random() % lines.size()];
+          std::string next = before;
+          next.insert(line.words, random() % 3 == 0 ? token + "\n" : token + " ");
+          by.page->adopt(next);
+          other.page->adopt(next);
+          typing = true;
+          break;
+        }
+        default:
+          by.field().textInputApplyEdit(
+              {.preeditText = "ni", .preeditCursorBegin = 2, .preeditCursorEnd = 2, .hasPreedit = true}
+          );
+          by.type(token);
+          typing = true;
+          break;
+        }
+        const std::string after = a.page->body();
+        if (typing && view.anchor == view.caret && !keeps(before, after)) {
+          std::fprintf(stderr, "before:\n%s\nafter:\n%s\n", before.c_str(), after.c_str());
+          check(false, "typed text was lost");
+        }
+        if (const std::string lost = marksKept(after); !lost.empty()) {
+          std::fprintf(stderr, "before:\n%s\nafter:\n%s\n", before.c_str(), after.c_str());
+          check(false, "a time turned into plain text");
+        }
+        agree(a, b);
+      }
+    }
+    std::printf("page_share: %zu random steps around time marks\n", steps);
+  }
+
 } // namespace
 
 int main() {
+  marksStay();
   carets();
   history();
   showAndClose();
