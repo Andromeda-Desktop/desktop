@@ -19,7 +19,7 @@ zbus.workspace = true
 bzip2 = "0.6"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 lzma-rust2 = { version = "0.25", default-features = false, features = ["std", "xz", "encoder"] }
-ruzstd = "0.8"
+ruzstd = "0.9.1"
 sevenz-rust2 = { version = "0.25", default-features = false, features = ["aes256", "bzip2", "compress", "util"] }
 tar = { version = "0.4", default-features = false }
 md-5 = "0.10"

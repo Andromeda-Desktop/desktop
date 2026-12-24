@@ -9,8 +9,8 @@ publish.workspace = true
 [dependencies]
 andromeda-sandbox = { path = "../andromeda-sandbox" }
 anyhow.workspace = true
-rten = { version = "0.28", default-features = false, features = ["onnx_format"] }
-rten-tensor = "0.28"
+rten = { version = "0.24", default-features = false, features = ["onnx_format"] }
+rten-tensor = "0.24"
 rustix = { workspace = true, features = ["process"] }
 
 [lints]

@@ -2485,7 +2485,7 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <tbody>
 <tr>
 <td>backdrop</td>
-<td>the lock wallpaper, blurred (same recipe; Blur 0-100, 0 = sharp) and dimmed (Dim 0-60 %, default 20 % black)</td>
+<td>at rest the lock wallpaper is sharp, in every layout; while the user unlocks it is blurred (same recipe; Blur 0-100, 0 = stays sharp). Glance: the blur fades with the auth column. Layouts that always show the column: it fades in with the first character typed or a click on the field, and out when the field is empty and 10 s passed without input, or on Escape. Reduced motion: at once. Always dimmed (Dim 0-60 %, default 20 % black)</td>
 </tr>
 <tr>
 <td>legibility clamp</td>
@@ -2985,7 +2985,7 @@ for a new app and for an existing app from its own approved redesign on.</p>
 </tr>
 <tr>
 <td>list row</td>
-<td>h 68, r 12, inset 8, g 4, p 12; title headline, one line of the content footnote label_2, time footnote label_2 tabular at the end; a picture shows as a 44 thumb r 8 at the end; selected = accent tint</td>
+<td>h 68, r 12, inset 8, g 4, p 12; title headline, one line of the content footnote label_2, time footnote label_2 tabular at the end; a picture shows as a 44 thumb r 8 at the end; selected = accent at 14 % (30 % dark)</td>
 </tr>
 <tr>
 <td>page</td>
@@ -3067,7 +3067,7 @@ top start, close at the end, title-1, then reading text.</p>
 <tbody>
 <tr>
 <td>narrow</td>
-<td>below 960 the inspector goes, below 800 the sidebar floats (F9), below 560 list and page become one column with Back</td>
+<td>below 960 the inspector goes, below 800 the sidebar floats (F9 or the sidebar button that then leads the list's header; no icon rail) and search moves over the list, below 560 list and page become one column with Back</td>
 </tr>
 <tr>
 <td>rest</td>

@@ -1,6 +1,6 @@
 use andromeda_preview_helper::proto::{
-    self, ERR_BINARY, ERR_RANGE, KIND_PDF, KIND_TEXT, Msg, OP_FIND, OP_FIND_REPLY, OP_INFO, OP_INFO_REPLY, OP_PAGE,
-    OP_RENDER, OP_SELECT, OP_SELECT_REPLY, OP_TEXT, OP_TEXT_REPLY, SELECT_WORD,
+    self, ERR_BINARY, ERR_DAMAGED, ERR_RANGE, KIND_PDF, KIND_TEXT, Msg, OP_FIND, OP_FIND_REPLY, OP_INFO, OP_INFO_REPLY,
+    OP_PAGE, OP_RENDER, OP_SELECT, OP_SELECT_REPLY, OP_TEXT, OP_TEXT_REPLY, SELECT_WORD,
 };
 use command_fds::{CommandFdExt, FdMapping};
 use rustix::fd::{AsFd, OwnedFd};
@@ -162,11 +162,14 @@ fn pdf_page_out_of_range_is_an_error() {
 }
 
 #[test]
-fn broken_pdf_makes_the_helper_exit() {
+fn broken_pdf_is_an_error_and_ends_the_helper() {
     let file = temp_with(b"%PDF-1.7\nnot really");
     let mut helper = Helper::start("pdf", file.path());
-    let status = helper.child.wait().unwrap();
-    assert!(!status.success());
+    proto::send(helper.sock.as_fd(), &Msg::new(OP_INFO, 0, 0, 0, 0), None).unwrap();
+    let (reply, detail, _) = proto::recv_with(helper.sock.as_fd()).unwrap().expect("helper closed the socket");
+    assert_eq!((reply.op, reply.a), (proto::OP_ERROR, ERR_DAMAGED));
+    assert!(!detail.is_empty());
+    assert!(helper.child.wait().unwrap().success());
 }
 
 /// One 300 x 100 pt page with "Hello Quick Look" on a baseline 50 pt from the top.
