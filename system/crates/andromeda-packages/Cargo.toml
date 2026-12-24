@@ -1,0 +1,19 @@
+[package]
+name = "andromeda-packages"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+log.workspace = true
+quick-xml = "0.41"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

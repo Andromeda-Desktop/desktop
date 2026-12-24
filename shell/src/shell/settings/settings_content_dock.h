@@ -29,6 +29,9 @@ namespace settings {
     // The dock's rows for the display that is being edited.
     std::vector<const SettingEntry*> rows;
     DockConfig dock;
+    // Whether the dock is a pill of the panel now, and where the panel that could hold it stands.
+    bool inPanel = false;
+    bool panelAtTop = false;
     SettingsControlFactory* factory = nullptr;
     Renderer* renderer = nullptr;
     std::string wallpaper;

@@ -38,6 +38,7 @@
 #include "layer/layer_surface.h"
 #include "lock/session_lock.h"
 #include "output/output.h"
+#include "output/stall_probe.h"
 #include "overview/app_icons.h"
 #include "overview/overview.h"
 #include "scene/color.h"
@@ -1984,6 +1985,8 @@ namespace andromeda {
         wl_display_get_event_loop(m_display),
         [](void* data) {
           auto* server = static_cast<Server*>(data);
+          // systemd kills a loop that misses two pings: its freeze report must be on disk before.
+          StallProbe::loopAlive(std::chrono::milliseconds(server->m_watchdogIntervalMs * 8LL / 5));
           // A render thread stuck in one GPU submit for 30 s will not come back: let systemd restart the session.
           constexpr int64_t kStuckSubmitNs = 30'000'000'000;
           const int64_t busySince = fx_renderer_busy_since_ns(server->m_renderer);
@@ -3102,17 +3105,9 @@ namespace andromeda {
     if (scopeRequired && launchWeight != nullptr) {
       m_cpuBoost->beginLaunch(launchTokenName, scopeUnitArgument.substr(std::string_view("--unit=").size()));
     }
-    if (scopeRequired) {
-      wlr_log(
-          WLR_INFO, "launch requested for '%s' on WAYLAND_DISPLAY=%s", description == nullptr ? command : description,
-          m_socketName.c_str()
-      );
-    } else {
-      wlr_log(
-          WLR_INFO, "spawned '%s' on WAYLAND_DISPLAY=%s", description == nullptr ? command : description,
-          m_socketName.c_str()
-      );
-    }
+    // A command line can hold a file name; the description names the app.
+    const std::string what = description != nullptr ? description : std::format("{}", Private{command});
+    kLog.info("{} '{}' on WAYLAND_DISPLAY={}", scopeRequired ? "launch requested for" : "spawned", what, m_socketName);
   }
 
   void Server::updateSeatCapabilities() {
