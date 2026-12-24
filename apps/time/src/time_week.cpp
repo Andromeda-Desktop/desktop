@@ -640,7 +640,6 @@ TimePages::week(local_days day, const Field& shown, int firstWeekday, float widt
   auto scroll = ui::scrollView(
       {.state = &m_weekScroll,
        .contentScale = s,
-       .scrollbarAutoHide = true,
        .viewportPaddingH = 0.0F,
        .viewportPaddingV = 0.0F,
        .flexGrow = 1.0F}
