@@ -386,6 +386,7 @@ if build_tests
     'glass-role-appear',
     'glass-role-partial',
     'glass-role-partial-flat',
+    'glass-outline-map',
     'blur-output-scale',
   ]
     test('effects-' + case_name, andromedafx_effects_test, args: case_name, suite: 'andromedafx')
