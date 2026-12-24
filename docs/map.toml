@@ -358,6 +358,14 @@ test = "tests/e2e/bar_tools.sh"
 build = "shell"
 
 [[feature]]
+name = "live card (everything live)"
+keywords = ["live card", "live panel", "everything live", "+1", "Super+B", "live activity", "keyboard"]
+module = "shell"
+entry = ["shell/src/shell/live_activity/live_panel.cpp", "shell/src/shell/bar/widgets/live_faces.cpp", "shell/src/shell/live_activity/live_place_view.cpp"]
+test = "tests/e2e/live_card.sh"
+build = "shell"
+
+[[feature]]
 name = "launcher (app launcher)"
 keywords = ["launcher", "app launcher", "search", "apps menu", "start menu", "run"]
 module = "shell"

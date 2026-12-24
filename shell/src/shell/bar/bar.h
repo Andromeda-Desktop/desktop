@@ -128,6 +128,7 @@ public:
   // Anchors a control-center request on the right island of request.output's bar, like a click on it.
   void fillIslandSource(PanelOpenRequest& request, std::string_view panelId) const;
   void fillLauncherSource(PanelOpenRequest& request) const;
+  void fillLiveSource(PanelOpenRequest& request) const;
   // Highest resting layer-shell layer of any enabled bar on the given output (Top when no bar is present). Hot corners
   // use it to sit on the highest bar's layer so they are always activable; an `auto` bar rests on Top.
   [[nodiscard]] LayerShellLayer highestLayerForOutput(wl_output* output) const noexcept;

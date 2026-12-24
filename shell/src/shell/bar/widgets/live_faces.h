@@ -54,6 +54,9 @@ public:
     bool pressing = false; // an event at hand, rain, a running Focus: it goes before what the user left
   };
 
+  // For a place with two lines: the first takes the name with its value, the second the detail.
+  [[nodiscard]] static Shown twoLines(Shown shown);
+
   LiveFaces(Services services, ConfigService& config, Options options, Hooks hooks);
 
   // The most useful thing the user left; none when there is nothing.

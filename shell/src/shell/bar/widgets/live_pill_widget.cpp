@@ -118,7 +118,10 @@ std::optional<LiveFaces::Shown> LivePillWidget::running() {
   }
   LiveFaces::Shown shown{.face = runningPillFace(*running), .open = {}, .act = running->action};
   shown.face.more = waiting;
-  if (running->open) {
+  if (waiting > 0) {
+    shown.face.opens = true;
+    shown.open = [this] { requestPanelToggle("live"); }; // "+1": all of them
+  } else if (running->open) {
     shown.open = [this, open = running->open] { open(m_output); };
   }
   return shown;
