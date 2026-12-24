@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -41,9 +42,11 @@ namespace andromeda {
   enum class ToggleCause : uint8_t { Shortcut, Chord };
 
   struct KeyAssistAction {
-    enum class Kind : uint8_t { Press, Release, Motion, ButtonDown, ButtonUp, Toggle, SwitchVt };
+    enum class Kind : uint8_t { Press, Release, Motion, ButtonDown, ButtonUp, Toggle, SwitchVt, Tap };
     Kind kind = Kind::Press;
-    uint32_t code = 0;    // Press, Release: evdev key. ButtonDown, ButtonUp: evdev button. SwitchVt: the VT.
+    // Press, Release: evdev key. ButtonDown, ButtonUp: evdev button. SwitchVt: the VT. Tap: the latched modifier key
+    // whose tap bind runs with the Release that follows.
+    uint32_t code = 0;
     uintptr_t source = 0; // Press: the keyboard whose keymap the key belongs to.
     double dx = 0;
     double dy = 0;
@@ -61,7 +64,10 @@ namespace andromeda {
   // Slow, bounce, sticky and mouse keys, in that order, and the two Shift gestures; times are monotonic milliseconds.
   class KeyAssist {
   public:
-    KeyAssist();
+    // Whether a lone tap of the modifier key held down as `code` runs a bind now.
+    using TapRuns = std::function<bool(uint32_t code)>;
+
+    explicit KeyAssist(TapRuns tapRuns = {});
 
     [[nodiscard]] KeyAssistResult event(const AssistKey& key, bool down, uint64_t time);
     // A pointer button that is not one of the mouse keys.
@@ -169,7 +175,7 @@ namespace andromeda {
     void forget(Key& key);
     void prune(uint64_t time);
     void unalone();
-    void cycle(KeyRole role, uint32_t code, uintptr_t source);
+    void cycle(KeyRole role, uint32_t code, uintptr_t source, KeyAssistResult& result);
     void spend(const Spender& spender);
     void endSpender(const Spender& spender);
     void freeModifiers();
@@ -186,6 +192,8 @@ namespace andromeda {
     void toggle(AssistFeature feature, bool enable, ToggleCause cause, KeyAssistResult& result) const;
     [[nodiscard]] KeyAssistResult finish(KeyAssistResult result);
 
+    TapRuns m_tapRuns;
+    std::optional<KeyRole> m_tapped; // latched by a tap with no other key or button since
     KeyAssistSettings m_settings;
     std::vector<Key> m_keys;
     std::vector<OutKey> m_out; // keys down on the filter's side, in press order

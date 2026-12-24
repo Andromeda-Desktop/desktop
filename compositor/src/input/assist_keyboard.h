@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 struct wl_event_source;
@@ -49,6 +50,9 @@ namespace andromeda {
     [[nodiscard]] Keyboard* keyboardFor(const wlr_keyboard* keyboard) const;
     [[nodiscard]] bool hasPhysicalKeyboard() const;
     [[nodiscard]] bool shortcutsBlocked() const;
+    // Of a key held down on the compositor keyboard.
+    [[nodiscard]] std::span<const uint32_t> keysyms(uint32_t code) const;
+    [[nodiscard]] bool tapRuns(uint32_t code) const;
     // Performs the actions in order, also those an action of this run brings about.
     void run(KeyAssistResult result);
     void perform(const KeyAssistAction& action);

@@ -71,7 +71,8 @@ namespace andromeda {
     return keyboard != nullptr && keyboard->impl == &kKeyboardImpl;
   }
 
-  AssistKeyboard::AssistKeyboard(Server& server) : m_server(server) {}
+  AssistKeyboard::AssistKeyboard(Server& server)
+      : m_server(server), m_assist([this](uint32_t code) { return tapRuns(code); }) {}
 
   AssistKeyboard::~AssistKeyboard() {
     if (m_timer != nullptr) {
@@ -217,6 +218,12 @@ namespace andromeda {
     case KeyAssistAction::Kind::SwitchVt:
       m_server.handleVtSwitch(XKB_KEY_XF86Switch_VT_1 + action.code - 1, 0);
       break;
+    case KeyAssistAction::Kind::Tap:
+      // Armed as a press by hand arms it; the release that follows completes the tap.
+      if (Keyboard* keyboard = keyboardFor(m_keyboard.get()); keyboard != nullptr) {
+        m_server.armModifierTap(keyboard, action.code, keysyms(action.code), m_server.keyboardModifiers(true));
+      }
+      break;
     }
   }
 
@@ -271,6 +278,24 @@ namespace andromeda {
     wlr_surface* focused = m_server.seat()->wlr()->keyboard_state.focused_surface;
     const View* view = focused != nullptr ? View::fromSurface(wlr_surface_get_root_surface(focused)) : nullptr;
     return view != nullptr && view->scheduledFullscreen();
+  }
+
+  std::span<const uint32_t> AssistKeyboard::keysyms(uint32_t code) const {
+    const xkb_keysym_t* syms = nullptr;
+    const int count = xkb_state_key_get_syms(m_keyboard->xkb_state, code + 8, &syms);
+    return {syms, count > 0 ? static_cast<size_t>(count) : 0};
+  }
+
+  bool AssistKeyboard::tapRuns(uint32_t code) const {
+    // A recording of a shortcut and input capture keep a tap by hand from every bind.
+    const DesktopSettingsManager* recorder = m_server.desktopSettingsManager();
+    const InputCapture* capture = m_server.inputCapture();
+    if (m_keyboard == nullptr
+        || (recorder != nullptr && recorder->capturingChord())
+        || (capture != nullptr && capture->active() && (capture->capabilities() & 1U) != 0)) {
+      return false;
+    }
+    return m_server.modifierTapBind(keysyms(code), m_server.keyboardModifiers(true)) != nullptr;
   }
 
   void AssistKeyboard::toggle(const KeyAssistAction& action) {

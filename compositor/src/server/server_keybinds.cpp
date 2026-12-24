@@ -179,18 +179,13 @@ namespace andromeda {
     return true;
   }
 
-  void
-  Server::armModifierTap(const void* source, uint32_t keycode, std::span<const uint32_t> keysyms, uint32_t modifiers) {
-    if (m_modifierTap.cancelForKeyPress()) {
-      return;
-    }
-
+  const Keybind* Server::modifierTapBind(std::span<const uint32_t> keysyms, uint32_t modifiers) const {
     uint32_t pressedModifier = 0;
     for (const uint32_t keysym : keysyms) {
       pressedModifier |= modifierMaskForKeysym(keysym);
     }
     if (pressedModifier == 0) {
-      return;
+      return nullptr;
     }
 
     const std::string_view currentSubmap = m_activeSubmaps.empty() ? std::string_view{} : m_activeSubmaps.back();
@@ -211,9 +206,19 @@ namespace andromeda {
       }
       const uint32_t expected = bind.modifiers | (bind.useMod ? modKey() : 0);
       if (modifierTapPressMatches(modifiers, pressedModifier, expected)) {
-        m_modifierTap.arm(bind, source, keycode);
-        return;
+        return &bind;
       }
+    }
+    return nullptr;
+  }
+
+  void
+  Server::armModifierTap(const void* source, uint32_t keycode, std::span<const uint32_t> keysyms, uint32_t modifiers) {
+    if (m_modifierTap.cancelForKeyPress()) {
+      return;
+    }
+    if (const Keybind* bind = modifierTapBind(keysyms, modifiers); bind != nullptr) {
+      m_modifierTap.arm(*bind, source, keycode);
     }
   }
 

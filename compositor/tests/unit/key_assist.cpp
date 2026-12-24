@@ -39,6 +39,7 @@ namespace {
     case KEY_RIGHTALT:
       return KeyRole::AltGr;
     case KEY_LEFTMETA:
+    case KEY_RIGHTMETA:
       return KeyRole::Super;
     default:
       return KeyRole::Plain;
@@ -63,6 +64,8 @@ namespace {
           + (action.cause == ToggleCause::Chord ? ":chord" : "");
     case Kind::SwitchVt:
       return "vt" + std::to_string(action.code);
+    case Kind::Tap:
+      return "tap" + std::to_string(action.code);
     }
     return "?";
   }
@@ -79,7 +82,9 @@ namespace {
     KeyAssist assist;
     uint64_t now = 1000;
 
-    explicit Board(KeyAssistSettings settings) { static_cast<void>(assist.configure(settings)); }
+    explicit Board(KeyAssistSettings settings, KeyAssist::TapRuns tapRuns = {}) : assist(std::move(tapRuns)) {
+      static_cast<void>(assist.configure(settings));
+    }
 
     std::string down(uint32_t code, bool numLock = false) {
       return describe(assist.event({.source = 1, .code = code, .role = roleOf(code), .numLock = numLock}, true, now));
@@ -105,6 +110,9 @@ namespace {
     settings.stickyKeys = true;
     return settings;
   }
+
+  // Only Super has a tap bind.
+  bool superTapRuns(uint32_t code) { return code == KEY_LEFTMETA; }
 
   KeyAssistSettings slow() {
     KeyAssistSettings settings;
@@ -166,6 +174,59 @@ ANDROMEDA_TEST(stickyPressedTwiceLocksAndThriceFrees) {
   CHECK_EQ(board.assist.locked(), 1U);
   CHECK_EQ(board.tap(KEY_A), plus(KEY_A) + "|" + minus(KEY_A));
   CHECK_EQ(board.tap(KEY_LEFTSHIFT), "|" + minus(KEY_LEFTSHIFT));
+  CHECK(board.assist.idle());
+}
+
+ANDROMEDA_TEST(aSecondLoneTapRunsTheTapBindAndFreesTheModifier) {
+  Board board(sticky(), superTapRuns);
+  board.tap(KEY_LEFTMETA);
+  CHECK_EQ(board.tap(KEY_LEFTMETA), "|" + s("tap", KEY_LEFTMETA) + " " + minus(KEY_LEFTMETA));
+  CHECK_EQ(board.assist.latched(), 0U);
+  CHECK_EQ(board.assist.locked(), 0U);
+  CHECK(board.assist.idle());
+  CHECK_EQ(board.tap(KEY_LEFTMETA), plus(KEY_LEFTMETA) + "|");
+  CHECK_EQ(board.assist.latched(), 16U);
+}
+
+ANDROMEDA_TEST(aModifierWithoutATapBindStillLocksBesideOneThatHasIt) {
+  Board board(sticky(), superTapRuns);
+  board.tap(KEY_LEFTCTRL);
+  CHECK_EQ(board.tap(KEY_LEFTCTRL), "|");
+  CHECK_EQ(board.assist.locked(), 2U);
+}
+
+ANDROMEDA_TEST(aKeyOrButtonBetweenTwoTapsKeepsTheTapBindShut) {
+  Board keys(sticky(), superTapRuns);
+  keys.tap(KEY_LEFTMETA);
+  for (int press = 0; press < 3; ++press) {
+    keys.tap(KEY_LEFTSHIFT);
+  }
+  CHECK_EQ(keys.tap(KEY_LEFTMETA), "|");
+  CHECK_EQ(keys.assist.locked(), 16U);
+
+  Board button(sticky(), superTapRuns);
+  button.tap(KEY_LEFTMETA);
+  static_cast<void>(button.assist.button(BTN_LEFT, true, button.now));
+  static_cast<void>(button.assist.button(BTN_LEFT, false, button.now));
+  CHECK_EQ(button.tap(KEY_LEFTMETA), plus(KEY_LEFTMETA) + "|");
+  CHECK_EQ(button.assist.latched(), 16U);
+}
+
+ANDROMEDA_TEST(theTapBindIsAskedForAtTheSecondTap) {
+  bool runs = false;
+  Board board(sticky(), [&runs](uint32_t) { return runs; });
+  board.tap(KEY_LEFTMETA);
+  runs = true;
+  CHECK_EQ(board.tap(KEY_LEFTMETA), "|" + s("tap", KEY_LEFTMETA) + " " + minus(KEY_LEFTMETA));
+}
+
+ANDROMEDA_TEST(theOtherSuperRunsTheTapBindWithTheLatchedKeyLast) {
+  Board board(sticky(), superTapRuns);
+  board.tap(KEY_LEFTMETA);
+  CHECK_EQ(
+      board.tap(KEY_RIGHTMETA),
+      plus(KEY_RIGHTMETA) + "|" + s("tap", KEY_LEFTMETA) + " " + minus(KEY_RIGHTMETA) + " " + minus(KEY_LEFTMETA)
+  );
   CHECK(board.assist.idle());
 }
 
@@ -437,6 +498,7 @@ namespace {
       uint64_t slowDelay = 0; // slow keys' delay when it went down; 0 with slow keys off
       bool sent = false;       // its own press went out, so bounce keys measure from its release
       bool reset = false;      // a reset or VT switch made the filter forget a key on the direct path
+      bool alone = false;      // nothing else was down when it went down, or went down since
     };
 
     // A modifier held on the direct path keeps the keys after it there; a key the filter holds down keeps them with it.
@@ -477,8 +539,15 @@ namespace {
       }
     }
 
+    // Modifiers that have a tap bind.
+    static bool hasTapBind(uint32_t code) { return roleOf(code) == KeyRole::Super || roleOf(code) == KeyRole::Alt; }
+
     std::mt19937 random;
-    KeyAssist assist;
+    KeyAssist assist{hasTapBind};
+    std::optional<KeyRole> tapped;  // its lone tap is the last thing that happened
+    std::optional<KeyRole> mayTap;  // the release in hand may run this modifier's tap bind
+    std::optional<uint32_t> ranTap; // the key whose tap bind the result in hand ran
+    int taps = 0;
     KeyAssistSettings settings;
     uint64_t now = 10000;
     std::map<Physical, Held> physical;
@@ -509,6 +578,9 @@ namespace {
         case Kind::Press: {
           require(!out.contains(action.code), "a key that is down is pressed again");
           out.insert(action.code);
+          if (tapped != roleOf(action.code)) {
+            tapped.reset();
+          }
           const auto explains = [this, &action](const std::pair<const Physical, Held>& entry) {
             return entry.first.second == action.code && entry.second.taken
                 && now >= entry.second.since + entry.second.slowDelay;
@@ -530,6 +602,7 @@ namespace {
           require(settings.mouseKeys, "a button went down without mouse keys");
           require(mouseButton == 0, "the mouse keys button is pressed twice");
           mouseButton = action.code;
+          tapped.reset();
           break;
         case Kind::ButtonUp:
           require(mouseButton == action.code, "a mouse keys button that is up is released");
@@ -538,12 +611,32 @@ namespace {
         case Kind::Toggle:
         case Kind::SwitchVt:
           break;
+        case Kind::Tap:
+          require(hasTapBind(action.code), "a modifier without a tap bind ran one");
+          require(
+              mayTap == roleOf(action.code) && tapped == roleOf(action.code),
+              "a tap bind ran that two lone taps did not ask for"
+          );
+          require(out.contains(action.code), "a tap bind ran for a key that is not down");
+          ranTap = action.code;
+          tapped.reset();
+          ++taps;
+          break;
         }
       }
       if (assist.settings().stickyKeys != settings.stickyKeys) {
         settings.stickyKeys = assist.settings().stickyKeys; // two keys together turned them off
       }
       checkState(result);
+      if (ranTap.has_value()) {
+        const KeyRole role = roleOf(*std::exchange(ranTap, std::nullopt));
+        const uint32_t bit = 1U << (static_cast<uint32_t>(role) - 1);
+        require(((assist.latched() | assist.locked()) & bit) == 0, "a modifier sticks after its tap bind");
+        require(
+            std::ranges::none_of(out, [role](uint32_t code) { return roleOf(code) == role; }),
+            "a modifier is down after its tap bind"
+        );
+      }
       for (const KeyAssistAction& action : result.actions) {
         if (action.kind == Kind::Toggle && action.cause == ToggleCause::Shortcut && chance(80)) {
           (action.feature == AssistFeature::StickyKeys ? settings.stickyKeys : settings.slowKeys) = action.enable;
@@ -611,11 +704,19 @@ namespace {
 
     void keyDown(const Physical& key) {
       const bool filtering = takesNextKey();
+      const bool alone = physical.empty() && buttons.empty() && mouseButton == 0;
+      for (auto& [other, held] : physical) {
+        held.alone = false;
+      }
+      if (!filtering) {
+        tapped.reset();
+      }
       // The press is emitted from inside event(), so the model holds the key first.
       physical[key] = {
           .since = now,
           .taken = filtering,
           .slowDelay = settings.slowKeys ? static_cast<uint64_t>(settings.slowKeysDelayMs) : 0,
+          .alone = alone,
       };
       const bool wasOut = out.contains(key.second);
       const auto last = released.find(key);
@@ -649,6 +750,9 @@ namespace {
     void keyUp(Physical key) {
       const Held held = physical.at(key);
       physical.erase(key);
+      const KeyRole role = roleOf(key.second);
+      const bool loneTap = settings.stickyKeys && held.taken && held.alone && role != KeyRole::Plain;
+      mayTap = loneTap ? std::optional(role) : std::nullopt;
       const KeyAssistResult result = assist.event(keyFor(key, false), false, now);
       require(result.taken == held.taken, "a release took another path than its press");
       if (settings.bounceKeys && held.sent) {
@@ -656,8 +760,13 @@ namespace {
       }
       // A late loop accepts a slow key inside the call that releases it.
       leaving.emplace(key, held);
+      const int before = taps;
       apply(result);
       leaving.reset();
+      mayTap.reset();
+      if (loneTap && taps == before) {
+        tapped = role;
+      }
     }
 
     Physical randomKey() {
@@ -727,6 +836,10 @@ namespace {
         const bool down = !buttons.contains(button);
         if (down) {
           buttons.insert(button);
+          tapped.reset();
+          for (auto& [key, held] : physical) {
+            held.alone = false;
+          }
         } else {
           buttons.erase(button);
         }
@@ -798,6 +911,7 @@ namespace {
 } // namespace
 
 ANDROMEDA_TEST(noKeyStaysStuckWhateverHappens) {
+  int taps = 0;
   for (uint32_t seed = 1; seed <= 4000; ++seed) {
     World world(seed);
     if (seed % 2 == 0) {
@@ -811,10 +925,12 @@ ANDROMEDA_TEST(noKeyStaysStuckWhateverHappens) {
       world.act();
     }
     world.finish(seed % 4 < 2);
+    taps += world.taps;
     if (world.failures != 0) {
       break;
     }
   }
+  CHECK(taps > 0);
 }
 
 int main() { return RUN_TESTS(); }

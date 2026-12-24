@@ -586,6 +586,8 @@ namespace andromeda {
     // returns its chord so the caller can consume the press.
     std::optional<Keybind> handleMouseBind(uint32_t button, uint32_t modifiers, bool* actionExecuted = nullptr);
     bool handleVtSwitch(uint32_t keysym, uint32_t modifiers);
+    // The modifier-only bind that a lone tap of this key would run now.
+    [[nodiscard]] const Keybind* modifierTapBind(std::span<const uint32_t> keysyms, uint32_t modifiers) const;
     void armModifierTap(const void* source, uint32_t keycode, std::span<const uint32_t> keysyms, uint32_t modifiers);
     [[nodiscard]] std::optional<Keybind> releaseModifierTap(const void* source, uint32_t keycode);
     // The release action of a press bind, ready to run when its key or button comes up.

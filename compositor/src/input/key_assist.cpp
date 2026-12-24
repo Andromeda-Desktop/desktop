@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <linux/input-event-codes.h>
 #include <numbers>
+#include <utility>
 
 namespace andromeda {
 
@@ -32,7 +33,9 @@ namespace andromeda {
     }
   } // namespace
 
-  KeyAssist::KeyAssist() : m_chosenButton(BTN_LEFT) { m_keys.reserve(16); }
+  KeyAssist::KeyAssist(TapRuns tapRuns) : m_tapRuns(std::move(tapRuns)), m_chosenButton(BTN_LEFT) {
+    m_keys.reserve(16);
+  }
 
   KeyAssist::Pad KeyAssist::padFor(uint32_t code) {
     switch (code) {
@@ -150,6 +153,7 @@ namespace andromeda {
                                 });
     if (input.exempt || directModifier || (!m_settings.filtering() && m_out.empty())) {
       unalone();
+      m_tapped.reset();
       key->phase = Phase::Direct;
       return;
     }
@@ -181,6 +185,9 @@ namespace andromeda {
         && time < *key.released + static_cast<uint64_t>(m_settings.bounceKeysDelayMs)) {
       key.phase = Phase::Bounced;
       return;
+    }
+    if (m_tapped != key.role) {
+      m_tapped.reset();
     }
     if (m_settings.mouseKeys && key.pad != Pad::None) {
       unalone();
@@ -246,7 +253,7 @@ namespace andromeda {
     switch (key->phase) {
     case Phase::Alone:
       if (m_settings.stickyKeys && key->role != KeyRole::Plain) {
-        cycle(key->role, key->code, key->source);
+        cycle(key->role, key->code, key->source, result);
       }
       counted = true;
       break;
@@ -271,14 +278,20 @@ namespace andromeda {
     releaseUnheld(result);
   }
 
-  void KeyAssist::cycle(KeyRole role, uint32_t code, uintptr_t source) {
+  void KeyAssist::cycle(KeyRole role, uint32_t code, uintptr_t source, KeyAssistResult& result) {
     Modifier& modifier = m_modifiers[index(role)];
     switch (modifier.state) {
     case Sticky::Free:
       modifier = {.state = Sticky::Latched, .code = code, .source = source};
+      m_tapped = role;
       break;
     case Sticky::Latched:
-      modifier.state = Sticky::Locked;
+      if (m_tapped == role && m_tapRuns && m_tapRuns(modifier.code)) {
+        modifier.state = Sticky::Free;
+        result.actions.push_back({.kind = KeyAssistAction::Kind::Tap, .code = modifier.code});
+      } else {
+        modifier.state = Sticky::Locked;
+      }
       break;
     case Sticky::Locked:
       modifier.state = Sticky::Free;
@@ -556,6 +569,7 @@ namespace andromeda {
       m_gesture = Gesture::Idle;
       m_tapCount = 0;
       unalone();
+      m_tapped.reset();
       if (m_settings.stickyKeys) {
         spend(spender);
       }
