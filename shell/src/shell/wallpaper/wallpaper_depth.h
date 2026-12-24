@@ -15,7 +15,7 @@
 #include <vector>
 
 // Makes a foreground mask (255 = stands in front) for each shown wallpaper with andromeda-depth, cached as a gray PNG
-// of the wallpaper's own size.
+// of the wallpaper's own size. Beside it lies the picture at the size the mask was made at, the mask in its alpha.
 class WallpaperDepth {
 public:
   enum class State : std::uint8_t { Unknown, Looking, Waiting, Running, Ready, Failed };
@@ -28,6 +28,8 @@ public:
   // be read. Reads the disk. A process that only shows masks (the lock screen) needs no service.
   [[nodiscard]] static std::optional<std::filesystem::path>
   maskFileFor(const std::filesystem::path& cacheDir, const std::string& wallpaperPath);
+  // The picture that belongs to `maskFile`; it is there before the mask is.
+  [[nodiscard]] static std::filesystem::path pictureFileFor(const std::filesystem::path& maskFile);
 
   using StartHelper = std::function<
       bool(const std::vector<std::string>& args, process::RunCallbacks callbacks, process::RunOptions options)>;

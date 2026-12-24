@@ -25,13 +25,15 @@ namespace {
 
   constexpr Logger kLog("wallpaper-depth");
 
-  constexpr int kMaskVersion = 1;
+  constexpr int kMaskVersion = 2;
   constexpr int kLongSide = 1920;
   constexpr int kMinSide = 32; // the helper refuses smaller pictures
   constexpr std::chrono::seconds kTimeout{30};
   constexpr std::string_view kPrefix = "wallpaper-depth-";
   constexpr std::string_view kSuffix = ".png";
   constexpr std::string_view kTempSuffix = ".png.tmp";
+  constexpr std::string_view kPictureSuffix = ".picture.png";
+  constexpr std::string_view kPictureTempSuffix = ".picture.png.tmp";
   constexpr std::size_t kHashDigits = 16;
   constexpr std::size_t kMaxGifProbeBytes = std::size_t{512} * 1024 * 1024;
 
@@ -72,7 +74,7 @@ namespace {
     for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
       const std::string name = it->path().filename().string();
       std::error_code fileError;
-      if (isOwnName(name, kTempSuffix)) {
+      if (isOwnName(name, kTempSuffix) || isOwnName(name, kPictureTempSuffix)) {
         std::filesystem::remove(it->path(), fileError);
       } else if (isOwnName(name, kSuffix) && it->path() != newest) {
         const auto used = it->last_write_time(fileError);
@@ -84,6 +86,7 @@ namespace {
     std::ranges::sort(masks, std::greater{});
     for (const auto& [used, path] : masks | std::views::drop(WallpaperDepth::kCachedMasks - 1)) {
       std::filesystem::remove(path, ec);
+      std::filesystem::remove(WallpaperDepth::pictureFileFor(path), ec);
     }
   }
 
@@ -119,6 +122,13 @@ namespace {
   void appendPng(void* context, void* data, int size) {
     auto& out = *static_cast<std::string*>(context);
     out.append(static_cast<const char*>(data), static_cast<std::size_t>(size));
+  }
+
+  bool writeFile(const std::filesystem::path& file, const std::string& bytes) {
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    out.close();
+    return static_cast<bool>(out);
   }
 
 } // namespace
@@ -160,6 +170,12 @@ WallpaperDepth::maskFileFor(const std::filesystem::path& cacheDir, const std::st
     return std::nullopt;
   }
   return maskFile(cacheDir, key);
+}
+
+std::filesystem::path WallpaperDepth::pictureFileFor(const std::filesystem::path& maskFile) {
+  auto picture = maskFile;
+  picture.replace_extension(kPictureSuffix);
+  return picture;
 }
 
 WallpaperDepth::WallpaperDepth(
@@ -298,7 +314,8 @@ void WallpaperDepth::check(const std::string& path, Entry& entry) {
         if (!result.key.empty()) {
           const auto file = maskFile(dir, result.key);
           std::error_code ec;
-          result.cached = std::filesystem::is_regular_file(file, ec);
+          result.cached = std::filesystem::is_regular_file(file, ec)
+              && std::filesystem::is_regular_file(pictureFileFor(file), ec);
           if (result.cached) {
             // The time of last use; prune() drops the oldest.
             std::filesystem::last_write_time(file, std::filesystem::file_time_type::clock::now(), ec);
@@ -428,8 +445,7 @@ void WallpaperDepth::launch(const std::string& path, const Cancel& cancel, Decod
   options.timeout = kTimeout;
   options.cancel = cancel;
   options.maxOutputBytes = 4096; // stderr; the mask arrives through the callback, whole
-  options.stdinData = std::move(decoded.input);
-  decoded.input.clear();
+  options.stdinData = decoded.input;
 
   // RunResult::out loses trailing newline bytes, which a mask can end in.
   auto mask = std::make_shared<std::string>();
@@ -466,9 +482,23 @@ void WallpaperDepth::write(const std::string& path, const Cancel& cancel, const 
   BlockingPool::instance().run<Written>(
       m_alive,
       [path, cancel, dir = m_cacheDir, key = decoded.key, width = decoded.width, height = decoded.height,
-       sourceWidth = decoded.sourceWidth, sourceHeight = decoded.sourceHeight, mask = std::move(mask)]() mutable {
+       sourceWidth = decoded.sourceWidth, sourceHeight = decoded.sourceHeight, input = decoded.input,
+       mask = std::move(mask)]() mutable {
         Written written{.key = key};
         if (cancel->load()) {
+          return written;
+        }
+        // The picture the helper saw (the end of its input), with the mask in alpha.
+        const std::size_t pixels = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+        const std::size_t header = input.size() - pixels * 3;
+        std::string picture(pixels * 4, '\0');
+        for (std::size_t i = 0; i < pixels; ++i) {
+          std::memcpy(picture.data() + i * 4, input.data() + header + i * 3, 3);
+          picture[i * 4 + 3] = mask[i];
+        }
+        std::string picturePng;
+        if (stbi_write_png_to_func(appendPng, &picturePng, width, height, 4, picture.data(), width * 4) == 0) {
+          written.error = "cannot encode the picture";
           return written;
         }
         // The wallpaper mask loader accepts only a mask of the wallpaper's own size; it reads the first channel.
@@ -490,27 +520,35 @@ void WallpaperDepth::write(const std::string& path, const Cancel& cancel, const 
           return written;
         }
         const auto file = maskFile(dir, key);
+        const auto pictureFile = pictureFileFor(file);
         auto temporary = file;
         temporary += ".tmp";
+        auto pictureTemporary = pictureFile;
+        pictureTemporary += ".tmp";
         std::error_code ec;
-        std::filesystem::create_directories(dir, ec);
-        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-        out.write(png.data(), static_cast<std::streamsize>(png.size()));
-        out.close();
-        if (!out) {
+        const auto discard = [&temporary, &pictureTemporary, &ec] {
           std::filesystem::remove(temporary, ec);
+          std::filesystem::remove(pictureTemporary, ec);
+        };
+        std::filesystem::create_directories(dir, ec);
+        if (!writeFile(pictureTemporary, picturePng) || !writeFile(temporary, png)) {
+          discard();
           written.error = "cannot write the mask";
           return written;
         }
         if (fileKey(path) != key) {
-          std::filesystem::remove(temporary, ec);
+          discard();
           written.outcome = Written::Outcome::Changed;
           return written;
         }
-        std::filesystem::rename(temporary, file, ec);
+        // The mask last: whoever finds it finds its picture.
+        std::filesystem::rename(pictureTemporary, pictureFile, ec);
+        if (!ec) {
+          std::filesystem::rename(temporary, file, ec);
+        }
         if (ec) {
           written.error = std::format("cannot write the mask: {}", ec.message());
-          std::filesystem::remove(temporary, ec);
+          discard();
           return written;
         }
         prune(dir, file);

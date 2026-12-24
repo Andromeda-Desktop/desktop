@@ -58,9 +58,6 @@ private:
   std::optional<Key> m_key;
   // The cut for m_key; nullopt until the first load of it ends.
   std::optional<std::vector<std::uint8_t>> m_cut;
-  // The last mask read, kept for the next box of the same wallpaper.
-  std::shared_ptr<const DepthMask> m_mask;
-  std::filesystem::path m_maskFile;
   std::uint64_t m_generation = 0;
   bool m_loading = false;
   bool m_missing = false;

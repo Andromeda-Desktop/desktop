@@ -208,6 +208,11 @@ namespace {
         if (current) {
           TEST_CHECK(value == shade(static_cast<int>(i), wallpapers[i].version));
         }
+        // Beside it: the picture the helper saw, at most its input size, the mask in alpha.
+        const auto picture = loadImageFile(WallpaperDepth::pictureFileFor(*mask).string());
+        TEST_CHECK(picture.has_value());
+        TEST_CHECK(picture->width == std::min(wallpapers[i].width, 1920));
+        TEST_CHECK(picture->rgba[0] == value && picture->rgba[3] == value);
       }
     }
 
@@ -245,7 +250,8 @@ namespace {
       std::size_t count = 0;
       std::error_code ec;
       for (const auto& file : fs::directory_iterator(cache, ec)) {
-        count += file.path().filename().string().starts_with("wallpaper-depth-") ? 1U : 0U;
+        const std::string name = file.path().filename().string();
+        count += name.starts_with("wallpaper-depth-") && !name.ends_with(".picture.png") ? 1U : 0U;
       }
       return count;
     }
@@ -370,6 +376,9 @@ namespace {
     }
     TEST_CHECK(f.cachedMasks() == WallpaperDepth::kCachedMasks + 1); // and the planted look-alike
     TEST_CHECK(!fs::exists(made[2]) && fs::exists(made[3]) && fs::exists(made.back()));
+    // A picture goes with its mask.
+    TEST_CHECK(!fs::exists(WallpaperDepth::pictureFileFor(made[2])));
+    TEST_CHECK(fs::exists(WallpaperDepth::pictureFileFor(made[3])));
     TEST_CHECK(fs::exists(f.cache / "wallpaper-depth-notes.png") && fs::exists(f.cache / "other.png"));
   }
 

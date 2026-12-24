@@ -5,40 +5,56 @@
 #include "render/core/image_file_loader.h"
 #include "shell/wallpaper/wallpaper_depth.h"
 
+#include <array>
+#include <cstring>
+#include <fstream>
 #include <system_error>
 #include <utility>
 
 namespace {
   constexpr Logger kLog("clock-depth");
-  // As large as WallpaperDepth makes them; a larger cached mask is scaled down.
-  constexpr int kMaskLongSide = 1920;
 
-  std::shared_ptr<const DepthMask> readMask(const std::filesystem::path& file) {
+  // The mask file is the wallpaper's own size: its header says that size without decoding it.
+  std::optional<std::pair<int, int>> pngSize(const std::filesystem::path& file) {
+    std::array<unsigned char, 24> head{};
+    std::ifstream in(file, std::ios::binary);
+    if (!in.read(reinterpret_cast<char*>(head.data()), head.size()) || std::memcmp(head.data() + 12, "IHDR", 4) != 0) {
+      return std::nullopt;
+    }
+    const auto number = [&head](std::size_t at) {
+      return static_cast<int>(
+          (std::uint32_t{head[at]} << 24U)
+          | (std::uint32_t{head[at + 1]} << 16U)
+          | (std::uint32_t{head[at + 2]} << 8U)
+          | std::uint32_t{head[at + 3]}
+      );
+    };
+    return std::pair{number(16), number(20)};
+  }
+
+  std::optional<DepthMask> readMask(const std::filesystem::path& file) {
     std::error_code ec;
     if (!std::filesystem::is_regular_file(file, ec)) {
-      return nullptr;
+      return std::nullopt;
     }
-    const auto image = loadImageFile(file.string(), kMaskLongSide);
-    if (!image) {
-      kLog.warn("cannot read the mask {}: {}", file.string(), image.error());
-      return nullptr;
+    const auto source = pngSize(file);
+    auto picture = loadImageFile(WallpaperDepth::pictureFileFor(file).string());
+    if (!source || !picture) {
+      kLog.warn("cannot read the mask {}: {}", file.string(), source ? picture.error() : "not a PNG");
+      return std::nullopt;
     }
-    auto mask = std::make_shared<DepthMask>();
-    mask->width = image->width;
-    mask->height = image->height;
-    mask->sourceWidth = image->sourceWidth;
-    mask->sourceHeight = image->sourceHeight;
-    mask->pixels.resize(static_cast<std::size_t>(image->width) * static_cast<std::size_t>(image->height));
-    for (std::size_t i = 0; i < mask->pixels.size(); ++i) {
-      mask->pixels[i] = image->rgba[i * 4];
-    }
-    return mask;
+    return DepthMask{
+        .pixels = std::move(picture->rgba),
+        .width = picture->width,
+        .height = picture->height,
+        .sourceWidth = source->first,
+        .sourceHeight = source->second,
+    };
   }
 } // namespace
 
 struct ClockDepth::Loaded {
-  std::filesystem::path file;
-  std::shared_ptr<const DepthMask> mask;
+  bool found = false;
   std::vector<std::uint8_t> cut;
 };
 
@@ -81,16 +97,16 @@ void ClockDepth::load() {
   m_stale = false;
   BlockingPool::instance().run<Loaded>(
       m_alive,
-      [dir = m_cacheDir, key = *m_key, held = m_mask, heldFile = m_maskFile] {
+      [dir = m_cacheDir, key = *m_key] {
         Loaded loaded;
         const auto file = WallpaperDepth::maskFileFor(dir, key.backdrop.wallpaper);
         if (!file) {
           return loaded;
         }
-        loaded.file = *file;
-        loaded.mask = *file == heldFile && held != nullptr ? held : readMask(*file);
-        if (loaded.mask != nullptr) {
-          loaded.cut = cropDepthFront(*loaded.mask, key.backdrop.view, key.box);
+        // The picture is read for this cut alone and dropped with it.
+        if (const auto mask = readMask(*file)) {
+          loaded.found = true;
+          loaded.cut = cropDepthFront(*mask, key.backdrop.view, key.box);
         }
         return loaded;
       },
@@ -104,9 +120,7 @@ void ClockDepth::onLoaded(std::uint64_t generation, Loaded loaded) {
     return;
   }
   m_loading = false;
-  m_missing = loaded.mask == nullptr;
-  m_mask = std::move(loaded.mask);
-  m_maskFile = std::move(loaded.file);
+  m_missing = !loaded.found;
   if (m_cut == loaded.cut) {
     return;
   }

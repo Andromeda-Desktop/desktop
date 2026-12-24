@@ -6,6 +6,7 @@
 #include "shell/wallpaper/wallpaper_depth.h"
 #include "test_check.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -14,6 +15,7 @@
 #include <fstream>
 #include <poll.h>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -52,14 +54,24 @@ namespace {
     expectUv(WallpaperFillMode::Span, right, {1.0F, 1.0F}, {1.0F, 0.625F});
   }
 
-  // A 4x4 mask of a 400x400 picture: `in` says which of its pixels stand in front.
+  // A 4x4 mask of a plain 400x400 picture: `in` says which of its pixels stand in front.
   template <class In> DepthMask mask(In in) {
-    DepthMask out{.pixels = std::vector<std::uint8_t>(16, 0), .width = 4, .height = 4, .sourceWidth = 400,
+    DepthMask out{.pixels = std::vector<std::uint8_t>(64, 128), .width = 4, .height = 4, .sourceWidth = 400,
                   .sourceHeight = 400};
     for (int y = 0; y < 4; ++y) {
       for (int x = 0; x < 4; ++x) {
-        out.pixels[static_cast<std::size_t>(y * 4 + x)] = in(x, y) ? 255 : 0;
+        out.pixels[static_cast<std::size_t>(y * 4 + x) * 4 + 3] = in(x, y) ? 255 : 0;
       }
+    }
+    return out;
+  }
+
+  // What the mapping puts at each of the box's pixels, before the edge is refined.
+  std::vector<std::uint8_t> mapped(const DepthMask& of, const DepthView& view, const DepthBox& box) {
+    const DepthSample sample = sampleDepth(of, view, box, 0);
+    std::vector<std::uint8_t> out = sample.mask;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+      out[i] = sample.inside[i] != 0 ? out[i] : 0;
     }
     return out;
   }
@@ -80,20 +92,20 @@ namespace {
     const auto leftHalf = [](int x, int) { return x < 2; };
 
     // Crop shows v 0.25..0.75 of the picture, so its bottom half starts mid screen, filtered between mask rows.
-    const auto cropped = cropDepthFront(mask(bottomHalf), view(WallpaperFillMode::Crop), kScreen);
+    const auto cropped = mapped(mask(bottomHalf), view(WallpaperFillMode::Crop), kScreen);
     TEST_CHECK(at(cropped, 0, 0) == 0);
     TEST_CHECK(at(cropped, 0, 4) == 102);
     TEST_CHECK(at(cropped, 0, 5) == 153);
     TEST_CHECK(at(cropped, 9, 9) == 255);
 
-    const auto fitted = cropDepthFront(mask(everywhere), view(WallpaperFillMode::Fit), kScreen);
+    const auto fitted = mapped(mask(everywhere), view(WallpaperFillMode::Fit), kScreen);
     TEST_CHECK(at(fitted, 1, 5) == 0);
     TEST_CHECK(at(fitted, 2, 5) == 255);
     TEST_CHECK(at(fitted, 7, 5) == 255);
     TEST_CHECK(at(fitted, 8, 5) == 0);
 
     // Centred, the picture covers x 300..700 and y 50..450.
-    const auto centred = cropDepthFront(mask(everywhere), view(WallpaperFillMode::Center), kScreen);
+    const auto centred = mapped(mask(everywhere), view(WallpaperFillMode::Center), kScreen);
     TEST_CHECK(at(centred, 2, 5) == 0);
     TEST_CHECK(at(centred, 3, 5) == 255);
     TEST_CHECK(at(centred, 6, 5) == 255);
@@ -102,12 +114,12 @@ namespace {
     TEST_CHECK(at(centred, 3, 1) == 255);
     TEST_CHECK(at(centred, 3, 9) == 0);
 
-    const auto stretched = cropDepthFront(mask(leftHalf), view(WallpaperFillMode::Stretch), kScreen);
+    const auto stretched = mapped(mask(leftHalf), view(WallpaperFillMode::Stretch), kScreen);
     TEST_CHECK(at(stretched, 1, 5) == 255);
     TEST_CHECK(at(stretched, 8, 5) == 0);
 
     // Tiles 400 px wide: x 450 is in the left half of the second tile, x 650 in its right half.
-    const auto tiled = cropDepthFront(mask(leftHalf), view(WallpaperFillMode::Repeat), kScreen);
+    const auto tiled = mapped(mask(leftHalf), view(WallpaperFillMode::Repeat), kScreen);
     TEST_CHECK(at(tiled, 4, 0) == 255);
     TEST_CHECK(at(tiled, 6, 0) == 0);
 
@@ -121,22 +133,101 @@ namespace {
         .totalHeight = 500.0F,
     };
     // The right monitor shows the picture's right half: only the filtered edge of the left half reaches it.
-    const auto spanned = cropDepthFront(mask(leftHalf), span, kScreen);
+    const auto spanned = mapped(mask(leftHalf), span, kScreen);
     TEST_CHECK(at(spanned, 0, 5) == 102);
     TEST_CHECK(at(spanned, 1, 5) == 51);
     TEST_CHECK(at(spanned, 2, 5) == 0);
     TEST_CHECK(at(spanned, 9, 5) == 0);
     span.span.offsetX = 0.0F;
-    const auto other = cropDepthFront(mask(leftHalf), span, kScreen);
+    const auto other = mapped(mask(leftHalf), span, kScreen);
     TEST_CHECK(at(other, 0, 5) == 255);
     TEST_CHECK(at(other, 9, 5) == 153);
 
     // A box of the screen samples at its own place and density: x 225..275, inside the picture from 250 on.
     const DepthBox part{.x = 225, .y = 200, .width = 50, .height = 10, .pixelWidth = 2, .pixelHeight = 1};
-    const auto edge = cropDepthFront(mask(everywhere), view(WallpaperFillMode::Fit), part);
+    const auto edge = mapped(mask(everywhere), view(WallpaperFillMode::Fit), part);
     TEST_CHECK((edge == std::vector<std::uint8_t>{0, 255}));
 
+    // Refined, the front still ends where the picture does.
+    const auto refined = cropDepthFront(mask(everywhere), view(WallpaperFillMode::Fit), kScreen);
+    TEST_CHECK(at(refined, 1, 5) == 0);
+    TEST_CHECK(at(refined, 2, 5) == 255);
+    TEST_CHECK(at(refined, 7, 5) == 255);
+    TEST_CHECK(at(refined, 8, 5) == 0);
+
     TEST_CHECK(cropDepthFront(mask([](int, int) { return false; }), view(WallpaperFillMode::Crop), kScreen).empty());
+  }
+
+  constexpr int kAcross = 64;
+  constexpr int kDown = 48;
+  constexpr int kReach = 8;
+
+  // Planes of kAcross x kDown: a gray picture and a coarse mask, each given pixel by pixel.
+  template <class Shade, class Coarse>
+  std::vector<std::uint8_t> refined(Shade shade, Coarse coarse, int radius = kReach) {
+    std::vector<std::uint8_t> rgb;
+    std::vector<std::uint8_t> in;
+    for (int y = 0; y < kDown; ++y) {
+      for (int x = 0; x < kAcross; ++x) {
+        rgb.insert(rgb.end(), 3, static_cast<std::uint8_t>(shade(x, y)));
+        in.push_back(static_cast<std::uint8_t>(coarse(x, y)));
+      }
+    }
+    auto front = refineDepthFront(in, rgb, kAcross, kDown, radius);
+    TEST_CHECK(front.size() == in.size());
+    return front;
+  }
+
+  int pixelOf(const std::vector<std::uint8_t>& plane, int x, int y) {
+    return plane[static_cast<std::size_t>(y * kAcross + x)];
+  }
+
+  void theEdgeFollowsThePicture() {
+    constexpr int kStep = 32;
+    const auto step = [](int x, int) { return x < kStep ? 40 : 200; };
+    // A mask blurred over twelve pixels, centred two pixels left or right of the picture's edge; the larger radius
+    // finds its fit on blocks of three.
+    for (const auto& [off, radius] : {std::pair{-2, kReach}, std::pair{2, kReach}, std::pair{-2, 24}, std::pair{2, 24}}) {
+      const auto front = refined(
+          step, [off](int x, int) { return std::clamp((x - (kStep + off) + 6) * 255 / 12, 0, 255); }, radius
+      );
+      for (int x = 0; x < kAcross; ++x) {
+        TEST_CHECK(x > kStep - 2 || pixelOf(front, x, kDown / 2) <= 25);
+        TEST_CHECK(x < kStep + 1 || pixelOf(front, x, kDown / 2) >= 230);
+      }
+    }
+
+    // A flat picture adds no edge: the front only rises, once, where the mask does.
+    const auto flat = refined(
+        [](int, int) { return 128; }, [](int x, int) { return x < kStep ? 0 : 255; }
+    );
+    for (int y = 0; y < kDown; ++y) {
+      for (int x = 1; x < kAcross; ++x) {
+        TEST_CHECK(pixelOf(flat, x, y) >= pixelOf(flat, x - 1, y));
+      }
+      TEST_CHECK(pixelOf(flat, kStep - 5, y) == 0 && pixelOf(flat, kStep + 4, y) == 255);
+    }
+
+    // Nor does a busy picture where the mask is the same all over, and what is nearly nothing or nearly all leaves no
+    // haze.
+    const auto busy = [](int x, int y) { return (x * 97 + y * 57 + x * y * 13) % 256; };
+    for (const auto& [coarse, expected] : {std::pair{0, 0}, std::pair{20, 0}, std::pair{235, 255}, std::pair{255, 255}}) {
+      const auto front = refined(busy, [coarse](int, int) { return coarse; });
+      TEST_CHECK(std::ranges::all_of(front, [expected](int value) { return value == expected; }));
+    }
+
+    // However the picture looks, nothing is in front further than the filter's radius from the coarse mask.
+    const auto block = [](int x, int y) { return x >= 24 && x < 36 && y >= 16 && y < 28 ? 255 : 20; };
+    const auto front = refined(busy, block);
+    bool any = false;
+    for (int y = 0; y < kDown; ++y) {
+      for (int x = 0; x < kAcross; ++x) {
+        const bool near = x >= 24 - kReach && x < 36 + kReach && y >= 16 - kReach && y < 28 + kReach;
+        TEST_CHECK(near || pixelOf(front, x, y) == 0);
+        any = any || pixelOf(front, x, y) != 0;
+      }
+    }
+    TEST_CHECK(any);
   }
 
   // A row of 100 fully covered pixels.
@@ -187,14 +278,14 @@ namespace {
   constexpr int kWide = 64;
   constexpr int kHigh = 48;
 
-  // A PNG of kWide x kHigh, white where `in` says.
-  template <class In> void writePicture(const fs::path& file, In in) {
+  // A PNG of kWide x kHigh: `gray` and `alpha` pixel by pixel.
+  template <class Gray, class Alpha> void writePicture(const fs::path& file, Gray gray, Alpha alpha) {
     std::vector<std::uint8_t> rgba(static_cast<std::size_t>(kWide * kHigh * 4), 0);
     for (int y = 0; y < kHigh; ++y) {
       for (int x = 0; x < kWide; ++x) {
         const auto at = static_cast<std::size_t>((y * kWide + x) * 4);
-        rgba[at] = rgba[at + 1] = rgba[at + 2] = in(x, y) ? 255 : 0;
-        rgba[at + 3] = 255;
+        rgba[at] = rgba[at + 1] = rgba[at + 2] = static_cast<std::uint8_t>(gray(x, y));
+        rgba[at + 3] = static_cast<std::uint8_t>(alpha(x, y));
       }
     }
     const auto png = encodePng(rgba.data(), kWide, kHigh);
@@ -216,7 +307,7 @@ namespace {
     fs::create_directory(cache);
     const auto wallpaper = [&root](const char* name) {
       const fs::path file = root / name;
-      writePicture(file, [](int, int) { return false; });
+      writePicture(file, [](int, int) { return 0; }, [](int, int) { return 255; });
       return ClockBackdrop{
           .wallpaper = file.string(),
           .view = {.screenWidth = kWide, .screenHeight = kHigh, .fillMode = WallpaperFillMode::Crop},
@@ -228,7 +319,9 @@ namespace {
     const auto mask = [&cache](const ClockBackdrop& of, auto in) {
       const auto file = WallpaperDepth::maskFileFor(cache, of.wallpaper);
       TEST_CHECK(file.has_value());
-      writePicture(*file, in);
+      const auto marked = [&in](int x, int y) { return in(x, y) ? 255 : 0; };
+      writePicture(WallpaperDepth::pictureFileFor(*file), [](int, int) { return 128; }, marked);
+      writePicture(*file, marked, [](int, int) { return 255; });
     };
     const auto topRows = [](int, int y) { return y < 8; };
     const auto leftColumns = [](int x, int) { return x < 8; };
@@ -280,6 +373,7 @@ int main() {
   mappingMatchesTheShader();
   cropFollowsTheFillMode();
   theTimeStaysReadable();
+  theEdgeFollowsThePicture();
   aLateResultIsDropped();
   return 0;
 }
