@@ -1391,12 +1391,12 @@ notes = "Entry is a directory. Own meson tree (apps/calculator/meson.build). The
 
 [[feature]]
 name = "apps: Time"
-keywords = ["time app", "world clocks", "time zone", "waking hours", "today", "agenda", "quick event", "meeting time", "week view", "month view", "event form"]
+keywords = ["time app", "world clocks", "time zone", "waking hours", "today", "agenda", "quick event", "meeting time", "week view", "month view", "event form", "alarms page"]
 module = "shell"
 entry = ["apps/time/src", "apps/time/meson.build", "shell/src/dbus/andromeda/calendar_bus_service.cpp"]
 test = "tests/e2e/time_window.sh"
 build = "shell"
-notes = "Entry is a directory. Own meson tree (apps/time/meson.build). A window over org.andromeda.Calendar1, which the shell serves; time_rules has the zones and waking hours, quick_event reads a typed line. Cities are in ~/.config/andromeda/time.toml."
+notes = "Entry is a directory. Own meson tree (apps/time/meson.build). A window over org.andromeda.Calendar1 and org.andromeda.Alarms1, which the shell serves; time_rules has the zones and waking hours, quick_event reads a typed line. Cities are in ~/.config/andromeda/time.toml."
 
 [[feature]]
 name = "apps: Text Editor"

@@ -24,6 +24,8 @@ namespace time_words {
   [[nodiscard]] std::string length(std::int64_t seconds);
   // "Thursday 24 December".
   [[nodiscard]] std::string dayTitle(std::chrono::local_days day);
+  // "Monday".
+  [[nodiscard]] std::string weekdayOf(std::int64_t at);
   // "Today", "Tomorrow", "Tue", "29 Dec".
   [[nodiscard]] std::string shortDay(std::chrono::local_days day, std::chrono::local_days today);
   // "Thu 24 Dec", with the year when it is not this one.
@@ -31,6 +33,9 @@ namespace time_words {
   // "December 2026".
   [[nodiscard]] std::string monthAndYear(std::chrono::year_month month);
   [[nodiscard]] std::string monthTitle(std::chrono::year_month month);
+  // When an alarm rings: "Every day", "Sunday to Friday", "Every Saturday", "Mon, Wed, Fri"; bit 0 is Sunday, none is
+  // once.
+  [[nodiscard]] std::string daysText(std::uint8_t days, int firstWeekday);
   // "Maya", else the city's name.
   [[nodiscard]] std::string whoOf(const time_rules::City& city);
 

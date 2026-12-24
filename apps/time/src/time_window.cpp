@@ -1,5 +1,6 @@
 #include "time_window.h"
 
+#include "alarm_form.h"
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
@@ -109,6 +110,7 @@ void TimeWindow::startup() {
   m_paletteChanged = paletteChanged().connect([] { time_parts::takeBlue(); });
   time_parts::takeBlue();
   m_data = std::make_unique<TimeData>(*bus(), m_watcher, state(), [this] { rebuild(); });
+  m_alarms = std::make_unique<AlarmData>(*bus(), [this] { rebuild(); });
   m_pages = std::make_unique<TimePages>(
       *m_data,
       TimePages::Actions{
@@ -170,6 +172,22 @@ void TimeWindow::startup() {
                   rebuild();
                 }
               },
+          .newAlarm = [this] { showAlarm(alarm_form::draftOf(nullptr)); },
+          .editAlarm =
+              [this](std::uint32_t id) {
+                if (const TimeAlarm* alarm = m_alarms->find(id)) {
+                  showAlarm(alarm_form::draftOf(alarm));
+                }
+              },
+          .alarmOn =
+              [this](std::uint32_t id, bool on) {
+                if (const TimeAlarm* alarm = m_alarms->find(id)) {
+                  AlarmForm form = *alarm;
+                  form.on = on;
+                  saveAlarm(id, form, *alarm, {});
+                }
+              },
+          .stopAlarm = [this](std::uint32_t id) { m_alarms->stop(id, alarmEnded({}, {})); },
       }
   );
 
@@ -179,6 +197,10 @@ void TimeWindow::startup() {
        .group = "File",
        .shortcut = KeyChord{.sym = XKB_KEY_n, .modifiers = KeyMod::Ctrl},
        .run = [this] {
+         if (m_page == Page::Alarms) {
+           showAlarm(alarm_form::draftOf(nullptr));
+           return;
+         }
          if (m_page != Page::Week && m_page != Page::Month) {
            focusField();
            return;
@@ -192,6 +214,10 @@ void TimeWindow::startup() {
          newEvent({.from = from, .to = from + kHour}, false);
        }}
   );
+  commands().add({.id = "file.new-alarm", .label = tr("command.new-alarm"), .group = "File", .run = [this] {
+                    go(Page::Alarms);
+                    showAlarm(alarm_form::draftOf(nullptr));
+                  }});
   commands().add({.id = "file.add-city", .label = tr("add-city"), .group = "File", .run = [this] {
                     go(Page::World);
                     chooseCity();
@@ -225,10 +251,17 @@ void TimeWindow::startup() {
        .run = [this] { go(Page::Month); }}
   );
   commands().add(
+      {.id = "go.alarms",
+       .label = tr("alarm.title"),
+       .group = "Go",
+       .shortcut = KeyChord{.sym = XKB_KEY_4, .modifiers = KeyMod::Ctrl},
+       .run = [this] { go(Page::Alarms); }}
+  );
+  commands().add(
       {.id = "go.world",
        .label = tr("world.title"),
        .group = "Go",
-       .shortcut = KeyChord{.sym = XKB_KEY_4, .modifiers = KeyMod::Ctrl},
+       .shortcut = KeyChord{.sym = XKB_KEY_5, .modifiers = KeyMod::Ctrl},
        .run = [this] { go(Page::World); }}
   );
   commands().add(
@@ -273,6 +306,9 @@ AppWindow& TimeWindow::createWindow() {
     if (m_page == Page::World) {
       return m_pages->world(width, height, scale);
     }
+    if (m_page == Page::Alarms) {
+      return m_pages->alarms(*m_alarms, m_says, firstWeekday(), width, height, scale);
+    }
     if (m_page == Page::Week) {
       return m_pages->week(m_day, m_says, firstWeekday(), width, height, scale);
     }
@@ -315,6 +351,11 @@ void TimeWindow::windowClosed(AppWindow& window) {
 void TimeWindow::action(
     const std::string& name, const std::vector<std::string>& parameter, const std::string& activationToken
 ) {
+  if (name == "alarms") {
+    showDay(m_day, Page::Alarms);
+    activate(activationToken);
+    return;
+  }
   if (name == "new-event") {
     m_page = Page::Today;
     typed(parameter.empty() ? std::string() : parameter.front());
@@ -373,6 +414,7 @@ void TimeWindow::go(Page page) {
 void TimeWindow::showDay(local_days day, Page page) {
   if (page != m_page || day != m_day) {
     m_says = {.typed = m_says.typed};
+    m_alarmUndo = {};
   }
   if (page == Page::Week && m_page != Page::Week) {
     m_pages->forgetScroll();
@@ -407,6 +449,7 @@ std::unique_ptr<Node> TimeWindow::buildSidebar(float width, float height) {
   const auto ahead = std::ranges::count_if(m_data->events(dayIn({}, today())), [&](const TimeEvent& event) {
     return !event.allDay && event.span.to > now;
   });
+  const TimeAlarm* const alarm = m_alarms->first();
   TimeSidebar::Props props{
       .pages =
           {{.id = "today",
@@ -415,6 +458,16 @@ std::unique_ptr<Node> TimeWindow::buildSidebar(float width, float height) {
             .count = ahead > 0 ? i18n::tr("time.ahead", "count", ahead) : std::string()},
            {.id = "week", .symbol = "calendar-week", .name = tr("week.title"), .count = {}},
            {.id = "month", .symbol = "calendar-month", .name = tr("month-page.title"), .count = {}},
+           {.id = "alarms",
+            .symbol = "alarm",
+            .name = tr("alarm.title"),
+            .count = alarm != nullptr ? clock(
+                                            {},
+                                            alarm->until != 0      ? alarm->until
+                                                : alarm->next != 0 ? alarm->next
+                                                                   : now
+                                        )
+                                      : std::string()},
            {.id = "world",
             .symbol = "world",
             .name = tr("world.title"),
@@ -422,6 +475,7 @@ std::unique_ptr<Node> TimeWindow::buildSidebar(float width, float height) {
       .selected = m_page == Page::Today ? "today"
           : m_page == Page::Week        ? "week"
           : m_page == Page::Month       ? "month"
+          : m_page == Page::Alarms      ? "alarms"
                                         : "world",
       .month = m_month,
       .today = today(),
@@ -432,12 +486,14 @@ std::unique_ptr<Node> TimeWindow::buildSidebar(float width, float height) {
             if (id == "today") {
               showDay(today());
             } else {
-              go(id == "week" ? Page::Week : id == "month" ? Page::Month : Page::World);
+              go(id == "week" ? Page::Week : id == "month" ? Page::Month : id == "alarms" ? Page::Alarms : Page::World);
             }
           },
       .onCalendar = [this](const std::string& name) { m_data->setHidden(name, !m_data->hidden(name)); },
       .onCalendarMenu = [this](const std::string& name, float x, float y) { openCalendarMenu(name, x, y); },
-      .onDay = [this](local_days day) { showDay(day, m_page == Page::World ? Page::Today : m_page); },
+      .onDay = [this](
+                   local_days day
+               ) { showDay(day, m_page == Page::World || m_page == Page::Alarms ? Page::Today : m_page); },
       .onMonth =
           [this](std::chrono::year_month month) {
             m_month = month;
@@ -486,6 +542,12 @@ void TimeWindow::addTyped() {
 }
 
 void TimeWindow::undo() {
+  if (m_page == Page::Alarms) {
+    if (const auto undo = std::exchange(m_alarmUndo, {})) {
+      undo();
+    }
+    return;
+  }
   m_data->undo([this](const std::string& failure) {
     if (failure.empty()) {
       m_says = {};
@@ -667,6 +729,97 @@ TimeData::Done TimeWindow::ended(const std::string& says, bool changed) {
       m_says = {.typed = m_says.typed, .says = says, .undo = true};
     } else {
       failed(failure, changed);
+    }
+    rebuild();
+  };
+}
+
+void TimeWindow::showAlarm(std::shared_ptr<alarm_form::Draft> draft) {
+  if (m_window == nullptr) {
+    return;
+  }
+  const alarm_form::Actions actions{
+      .built =
+          [this, first = std::make_shared<bool>(true)](Input& time) {
+            if (std::exchange(*first, false)) {
+              DeferredCall::callLaterIfAlive(m_window->aliveToken(), [this, time = &time] {
+                if (m_window->hasSheet()) {
+                  m_window->input().setFocus(time->inputArea());
+                  time->selectAll();
+                }
+              });
+            }
+          },
+      .redraw = later([this] { m_window->requestRebuild(); }),
+      .cancel = later([this] { closeSheet(); }),
+      .save = later([this, draft] {
+        closeSheet();
+        AlarmForm form = draft->form;
+        form.name = StringUtils::trim(form.name);
+        const std::string says = i18n::tr(
+            "time.alarm.added", "name", form.name.empty() ? tr("alarm.unnamed") : form.name, "time",
+            std::format("{:02}:{:02}", form.minute / 60, form.minute % 60)
+        );
+        saveAlarm(draft->id, form, draft->id.has_value() ? std::optional(draft->before) : std::nullopt, says);
+      }),
+      .remove = later([this, draft] {
+        closeSheet();
+        removeAlarm(*draft->id);
+      }),
+      .play = [this](const std::string& sound) { m_alarms->play(sound); },
+  };
+  m_window->presentSheet(
+      [this, draft, actions](float s) { return alarm_form::sheet(draft, actions, firstWeekday(), s); },
+      [this] { closeSheet(); }
+  );
+}
+
+void TimeWindow::saveAlarm(
+    std::optional<std::uint32_t> id, const AlarmForm& alarm, std::optional<AlarmForm> before, const std::string& says
+) {
+  if (!id.has_value()) {
+    m_alarms->add(alarm, alarmEnded(says, [this](std::uint32_t made) { m_alarms->remove(made, alarmEnded({}, {})); }));
+    return;
+  }
+  std::function<void(std::uint32_t)> undo;
+  if (!says.empty() && before.has_value()) {
+    undo = [this, before = *before](std::uint32_t changed) { m_alarms->change(changed, before, alarmEnded({}, {})); };
+  }
+  m_alarms->change(*id, alarm, alarmEnded(says, std::move(undo)));
+}
+
+void TimeWindow::removeAlarm(std::uint32_t id) {
+  const TimeAlarm* alarm = m_alarms->find(id);
+  if (alarm == nullptr) {
+    return;
+  }
+  const std::string says = i18n::tr("time.removed", "title", alarm->name.empty() ? tr("alarm.unnamed") : alarm->name);
+  m_alarms->remove(id, alarmEnded(says, [this, form = AlarmForm(*alarm)](std::uint32_t) {
+                     m_alarms->add(form, alarmEnded({}, {}));
+                   }));
+}
+
+AlarmData::Done TimeWindow::alarmEnded(const std::string& says, std::function<void(std::uint32_t id)> undo) {
+  return [this, says, undo = std::move(undo)](const std::string& failure, std::uint32_t id) {
+    m_alarmUndo = {};
+    m_says = {.typed = m_says.typed};
+    if (failure.empty()) {
+      m_says.says = says;
+      m_says.undo = undo != nullptr;
+      if (undo) {
+        m_alarmUndo = [undo, id] { undo(id); };
+      }
+    } else {
+      kLog.warn("change an alarm: {}", failure);
+      if (m_window != nullptr) {
+        m_window->presentAlert(
+            {.title = tr("alarm.failed-set"),
+             .body = tr("alarm.failed-set-hint"),
+             .buttons = {{.text = tr("ok"), .variant = ButtonVariant::Primary, .onClick = [this] { closeSheet(); }}},
+             .scale = m_window->uiScale()},
+            [] {}
+        );
+      }
     }
     rebuild();
   };

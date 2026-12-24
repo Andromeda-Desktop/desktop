@@ -318,23 +318,29 @@ namespace time_event {
       when->addChild(ui::spacer());
       when->addChild(second(tr("all-day"), s));
       when->addChild(
-          ui::toggle({.checkedImmediate = draft->form.allDay, .scale = s, .onChange = [draft, actions, day](bool all) {
-                        draft->form.allDay = all;
-                        if (all) {
-                          const local_days last = floor<days>(draft->form.end);
-                          draft->form.start = day;
-                          draft->form.end = std::max(last, day + days{1});
-                        } else {
-                          // The hour it had, else nine.
-                          const int from = readClock(draft->from).value_or(0);
-                          setSpan(
-                              *draft,
-                              {.from = instant({}, day + minutes{from == 0 ? 9 * 60 : from}),
-                               .to = instant({}, day + minutes{(from == 0 ? 9 * 60 : from) + 60})}
-                          );
-                        }
-                        actions.redraw();
-                      }})
+          ui::toggle(
+              {.checkedImmediate = draft->form.allDay,
+               .scale = s,
+               .onChange =
+                   [draft, actions, day](bool all) {
+                     draft->form.allDay = all;
+                     if (all) {
+                       const local_days last = floor<days>(draft->form.end);
+                       draft->form.start = day;
+                       draft->form.end = std::max(last, day + days{1});
+                     } else {
+                       // The hour it had, else nine.
+                       const int from = readClock(draft->from).value_or(0);
+                       setSpan(
+                           *draft,
+                           {.from = instant({}, day + minutes{from == 0 ? 9 * 60 : from}),
+                            .to = instant({}, day + minutes{(from == 0 ? 9 * 60 : from) + 60})}
+                       );
+                     }
+                     actions.redraw();
+                   },
+               .configure = [](Toggle& toggle) { toggle.setColors(time_parts::inkToggle()); }}
+          )
       );
       add(std::move(when));
       if (draft->picking) {
