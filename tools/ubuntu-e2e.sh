@@ -124,7 +124,7 @@ if [[ $status == 1[12] ]]; then
 fi
 case $status in
   0) echo "PASS: unit suites and E2E" ;;
-  10) echo "FAIL build: $(tail -n 3 "$OUT/src/build.log")" ;;
+  10) grep -aE "error:|undefined reference|warning: .*-Werror" "$OUT/src/build.log" | sort -u | head -n 60 | cut -c 1-400; echo "FAIL build: $(tail -n 3 "$OUT/src/build.log")" ;;
   11) echo "FAIL unit suites: $OUT/src/unit.log; E2E failures: $(tr '\n' ' ' < "$OUT/src/e2e-failed.txt")" ;;
   12) echo "FAIL E2E: $(tr '\n' ' ' < "$OUT/src/e2e-failed.txt") (logs: $OUT/src/e2e-logs/)" ;;
   *) echo "FAIL: container exit $status" ;;
