@@ -28,8 +28,9 @@ public:
   [[nodiscard]] bool wantsBarHoverHighlight() const noexcept override { return false; }
   [[nodiscard]] bool wantsSecondTicks() const override { return m_timed; }
 
-  // The bar sets the number of places from its width, before the layout.
-  void setPlaces(int places);
+  // The bar sets the number of places from its width, before the layout. `dot`: they have no room for words, so each is
+  // a symbol that opens the card of everything live.
+  void setPlaces(int places, bool dot = false);
   [[nodiscard]] int places() const noexcept { return static_cast<int>(m_views.size()); }
   // One line per place, "title|subtitle|button", or "-" for an empty one; then "+N" while things wait.
   [[nodiscard]] std::string describe() const;
@@ -64,4 +65,5 @@ private:
   LivePlaces m_places;
   LiveFaces m_faces;
   bool m_timed = false;
+  bool m_dot = false;
 };

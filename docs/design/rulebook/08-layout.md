@@ -38,6 +38,10 @@
 - **Live capsules (macOS layout):** the same things in capsules of 160 x 24 before the tray, 8 apart: two from 1600 up,
   one from 1280, by the bar's width alone. One line, ends 12, everything round 20 with an inset of 2. The first says what
   the user left, the second what is ahead; one alone says what is about to happen, else what the user left.
+- **Narrow bars:** a pill, place or capsule without room for its words becomes its symbol alone, as wide as high, with the
+  ring while something counts. A press opens the card of everything live. Pills from 968 to 1224, places from 992 to 1112,
+  the capsule below 1280. Nothing live floats over windows in its stead, except a ringing call, and that not while the
+  card is open. A side bar has no pills: its clock shows what runs.
 - **Sheets under islands:** 8 below the island, aligned to the island's outer edge (right sheet: right edges equal).
 - **Dock:** 8 from the bottom edge, centred. Windows end 8 above it when it is not set to hide.
 - **Tiling:** 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the

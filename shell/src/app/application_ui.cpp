@@ -1135,6 +1135,7 @@ void Application::initPanelManagerAndPanels() {
     m_dock.scheduleSmartAutoHideReevaluation();
   });
   m_panelManager.setPanelOpenedCallback([this] {
+    syncLiveActivity(); // the card and the island take turns with a ringing call
     m_launcherAutoPasteTimer.stop(); // the copied text was for the window, not for the field that opens over it
     if (m_panelManager.isAttachedOpen()) {
       m_bar.revealAutoHideForAttachedPanel(
@@ -1149,6 +1150,7 @@ void Application::initPanelManagerAndPanels() {
     }
   });
   m_panelManager.setPanelClosedCallback([this] {
+    syncLiveActivity(); // the card and the island take turns with a ringing call
     m_bar.rearmTooltipForHoveredWidget();
     m_bar.updateHiding();
     // Widgets that stay visible while their panel is open re-evaluate on the next update.

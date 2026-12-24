@@ -51,5 +51,6 @@ private:
   // What a press on the pill and on its button do, for the face it shows.
   std::function<void()> m_open;
   std::function<void()> m_act;
+  bool m_dot = false;
   bool m_covered = false;
 };

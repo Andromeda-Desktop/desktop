@@ -215,13 +215,13 @@ void LivePlaceView::fill(Side& side, const LivePlaceFace& face) {
   side.subtitle->setText(face.subtitle);
   side.subtitle->setColor(toneColor(face.tone, ColorRole::Label2));
   side.more->setText(face.more > 0 ? "+" + std::to_string(face.more) : std::string());
-  side.more->setVisible(face.more > 0);
-  side.action->setVisible(!face.actionGlyph.empty());
+  side.more->setVisible(face.more > 0 && !m_dot);
+  side.action->setVisible(!face.actionGlyph.empty() && !m_dot);
   if (!face.actionGlyph.empty()) {
     side.action->setGlyph(face.actionGlyph);
     side.action->setVariant(face.actionDestructive ? ButtonVariant::Destructive : ButtonVariant::Tonal);
   }
-  side.second->setVisible(!face.secondGlyph.empty());
+  side.second->setVisible(!face.secondGlyph.empty() && !m_dot);
   if (!face.secondGlyph.empty()) {
     side.second->setGlyph(face.secondGlyph);
   }
@@ -333,6 +333,15 @@ void LivePlaceView::layout(Renderer& renderer, float x, float width, float heigh
   m_root->setSize(width, height);
   m_wash->setPosition(0.0F, 0.0F);
   m_wash->setSize(width, height);
+  if (std::exchange(m_dot, width <= height) != m_dot) {
+    for (Side& side : m_sides) {
+      side.title->setVisible(!m_dot);
+      side.subtitle->setVisible(!m_dot);
+    }
+    if (m_face.has_value()) {
+      fill(m_sides[m_front], *m_face);
+    }
+  }
   if (m_plate != nullptr) {
     m_plate->setSize(width, height);
     m_plate->setVisible(m_face.has_value());
@@ -350,6 +359,10 @@ void LivePlaceView::layout(Renderer& renderer, float x, float width, float heigh
 }
 
 void LivePlaceView::layoutSide(Renderer& renderer, Side& side, float width) {
+  if (m_dot) {
+    layoutDot(renderer, side, width);
+    return;
+  }
   if (m_form != Form::Place) {
     layoutPill(renderer, side, width);
     return;
@@ -399,6 +412,20 @@ void LivePlaceView::layoutSide(Renderer& renderer, Side& side, float width) {
   if (side.more->visible()) {
     side.more->setPosition(textEnd - side.more->width(), side.subtitle->y());
   }
+}
+
+void LivePlaceView::layoutDot(Renderer& renderer, Side& side, float width) {
+  side.disc->setVisible(false);
+  const float height = side.root->height();
+  const auto centre = [&](Node& node) {
+    node.setPosition(std::round((width - node.width()) * 0.5F), std::round((height - node.height()) * 0.5F));
+  };
+  centre(*side.track);
+  side.ring->setSize(side.track->width(), side.track->height());
+  centre(*side.ring);
+  side.ring->layout(renderer);
+  side.glyph->measure(renderer);
+  centre(*side.glyph);
 }
 
 void LivePlaceView::layoutPill(Renderer& renderer, Side& side, float width) {

@@ -65,6 +65,7 @@ public:
   void setAnimationManager(AnimationManager* animations) noexcept { m_animations = animations; }
   // Shows `face`; none empties the place. Returns whether anything changed.
   bool show(std::optional<LivePlaceFace> face);
+  // As wide as high: only the symbol, with its ring while something counts.
   void layout(Renderer& renderer, float x, float width, float height);
   // In a card the keyboard reaches the row and its buttons.
   void takeKeys();
@@ -97,6 +98,7 @@ private:
   void setHovered(bool hovered);
   void layoutSide(Renderer& renderer, Side& side, float width);
   void layoutPill(Renderer& renderer, Side& side, float width);
+  void layoutDot(Renderer& renderer, Side& side, float width);
 
   float m_scale = 1.0F;
   Form m_form = Form::Place;
@@ -114,6 +116,7 @@ private:
   bool m_hovered = false;
   bool m_overAction = false;
   bool m_keys = false;
+  bool m_dot = false;
   FocusRing m_ring;
   bool m_overFace = false;
 };
