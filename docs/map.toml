@@ -1239,6 +1239,15 @@ build = "calculator"
 notes = "Entry is a directory. Own meson tree (apps/calculator/meson.build). The engine is libdesk-system/src/calculator; the shell serves it over org.andromeda.Shell1 (shell/src/calculator, shell/src/launcher/math_provider.cpp)."
 
 [[feature]]
+name = "apps: Notes"
+keywords = ["notes", "note", "notebook", "markdown notes", "key points", "checklist"]
+module = "shell"
+entry = ["apps/notes/src", "apps/notes/meson.build"]
+test = "apps/notes/tests"
+build = "notes"
+notes = "Entry is a directory. Own meson tree (apps/notes/meson.build). Files, merge and index are libdesk-system/src/notes; library.cpp owns them in the app, open_note.cpp the unsaved text, page.cpp the writing column."
+
+[[feature]]
 name = "apps: Text Editor"
 keywords = ["editor", "draft", "hot exit", "piece table", "code editor"]
 module = "editor"

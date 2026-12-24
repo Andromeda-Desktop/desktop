@@ -1505,7 +1505,8 @@ void AppWindow::prepareFrame(bool needsLayout) {
   // A rebuild drops the pressed area: hold it until the button is released, so no click or drag is lost.
   // Crossing the compact width swaps the sidebar between its full list and the icon rail, in place: a full rebuild
   // would tear down the whole file grid (thousands of nodes, 50-80 ms).
-  const bool compact = width - 2.0F * static_cast<float>(m_surface->margin()) < kCompactWidth * m_uiScale;
+  const bool compact =
+      m_config.sidebarRail && width - 2.0F * static_cast<float>(m_surface->margin()) < kCompactWidth * m_uiScale;
   // During an interactive resize the scene only relayouts; the size it ends at rebuilds once.
   if (m_config.contentFollowsSize && !m_surface->state().resizing && m_builtSize != std::pair{width, height}) {
     m_rebuild = true;
@@ -2641,7 +2642,7 @@ bool AppWindow::focusInFloatingSidebar() const noexcept { return focusInside(m_f
 float AppWindow::floatingSidebarTop() const noexcept {
   // Leave the title bar (and its sidebar toggle) accessible, including the first split's caption.
   const bool caption = m_contentCards || (m_config.header && (m_config.headerWhenFullscreen || !fullscreen()));
-  return m_cardGap + (caption ? headerHeight() : 0.0F);
+  return m_cardGap + (caption ? headerHeight() : m_config.floatingSidebarInset * m_uiScale);
 }
 
 float AppWindow::floatingSidebarHeight(float bodyHeight) const noexcept {

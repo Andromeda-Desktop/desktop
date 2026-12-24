@@ -5,6 +5,7 @@
 #include "state_file.h"
 #include "core/deferred_call.h"
 #include "core/files/file_info.h"
+#include "files/tag_colors.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -110,9 +111,10 @@ std::vector<TagDef> loadTagConfig() {
       return out;
     }
   }
-  return {{.name = "Urgent", .rgb = 0xd93025},   {.name = "Personal", .rgb = 0xe46b2c},
-          {.name = "Ideas", .rgb = 0xe6c229},    {.name = "Done", .rgb = 0x1a7f37},
-          {.name = "Work", .rgb = 0x5147e5},     {.name = "Family", .rgb = 0x8a4fd8}};
+  const auto& color = desk::kTagColors;
+  return {{.name = "Urgent", .rgb = color[0]},   {.name = "Personal", .rgb = color[1]},
+          {.name = "Ideas", .rgb = color[2]},    {.name = "Done", .rgb = color[3]},
+          {.name = "Work", .rgb = color[4]},     {.name = "Family", .rgb = color[5]}};
 }
 
 bool saveTagConfig(const std::vector<TagDef>& tags) {

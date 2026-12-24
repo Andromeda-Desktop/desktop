@@ -1,0 +1,74 @@
+{
+  "commands": {
+    "delete": "Delete",
+    "delete-forever": "Delete Forever",
+    "find": "Search",
+    "move": "Move to",
+    "new-note": "New Note",
+    "new-notebook": "New Notebook",
+    "new-notebook-more": "New Notebook…",
+    "restore": "Restore",
+    "share": "Share",
+    "toggle-sidebar": "Show Sidebar"
+  },
+  "delete": {
+    "body": "This cannot be undone.",
+    "title": "Delete “{title}” forever?"
+  },
+  "empty": {
+    "first": "Write your first note.",
+    "unreadable": "Can’t open your notes"
+  },
+  "failed": {
+    "copy": "Couldn’t save the copy",
+    "create": "Couldn’t create the note",
+    "delete": "Couldn’t delete the note",
+    "move": "Couldn’t move the note",
+    "notebook": "Couldn’t create the notebook",
+    "open": "Couldn’t open the link",
+    "read": "Couldn’t read the note",
+    "restore": "Couldn’t restore the note",
+    "share": "Couldn’t share the note"
+  },
+  "list": {
+    "empty": "No notes here",
+    "no-results": "No results"
+  },
+  "move": {
+    "none": "No Notebook"
+  },
+  "notebook": {
+    "create": "Create",
+    "name": "Name"
+  },
+  "page": {
+    "back": "Back",
+    "edited": "Edited {time}",
+    "more": "More",
+    "not-saved": "Not saved, trying again",
+    "saved-beside": "Saved as a new note beside it"
+  },
+  "places": {
+    "all": "All Notes",
+    "deleted": "Recently Deleted",
+    "key-points": "Key Points",
+    "notebooks": "Notebooks",
+    "on-desktop": "On Desktop",
+    "today": "Today"
+  },
+  "search": {
+    "placeholder": "Search notes"
+  },
+  "time": {
+    "yesterday": "Yesterday"
+  },
+  "unsaved": {
+    "choose": "Save a Copy",
+    "copy": "Save a Copy…",
+    "discard": "Close Without Saving",
+    "folder": "The Notes folder cannot be written.",
+    "keep": "Keep Open",
+    "title": "This note isn’t saved",
+    "too-large": "The note is too large."
+  }
+}

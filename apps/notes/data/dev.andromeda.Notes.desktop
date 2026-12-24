@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Notes
+Comment=Write notes, kept as Markdown files
+Exec=andromeda-notes
+Icon=dev.andromeda.Notes
+Terminal=false
+DBusActivatable=true
+StartupNotify=true
+Categories=Office;Utility;
+Keywords=notes;markdown;checklist;

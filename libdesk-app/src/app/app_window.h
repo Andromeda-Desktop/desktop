@@ -89,6 +89,8 @@ public:
     float headerTopInset = 0.0F; // extra logical space above the header row
     FirstSizeAxis firstWidth;
     FirstSizeAxis firstHeight;
+    bool sidebarRail = true; // a narrow window shrinks the sidebar to an icon rail
+    float floatingSidebarInset = 0.0F; // header: false, logical px: a floating sidebar leaves the content's caption free
   };
 
   // Builds the content under the header; called on open, on requestRebuild(), when the scale changes and, with

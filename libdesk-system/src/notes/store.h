@@ -90,6 +90,8 @@ namespace desk::notes {
     [[nodiscard]] std::expected<std::filesystem::path, Failure> remove(const std::filesystem::path& note);
     [[nodiscard]] std::expected<std::filesystem::path, Failure> restore(const std::filesystem::path& note);
     [[nodiscard]] std::expected<void, Failure> deleteForever(const std::filesystem::path& note);
+    // Deletes for good a note that still holds exactly `made` and has no text below its front matter. False: it stays.
+    [[nodiscard]] std::expected<bool, Failure> discardEmpty(const std::filesystem::path& note, std::string_view made);
 
     // Finishes writes a crash interrupted, in every folder. Each write does the same for its own folder.
     [[nodiscard]] std::expected<void, Failure> recover();

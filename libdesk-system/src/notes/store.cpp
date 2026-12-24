@@ -781,6 +781,31 @@ namespace desk::notes {
     return {};
   }
 
+  std::expected<bool, Failure> Store::discardEmpty(const std::filesystem::path& note, std::string_view made) {
+    const Context context{m_folder, m_isCopy, m_hook};
+    const auto target = resolve(note);
+    if (!target || target->deleted) {
+      return std::unexpected(Failure::Outside);
+    }
+    const auto held = hold(context, target->folder, false);
+    if (!held) {
+      return std::unexpected(held.error());
+    }
+    const auto current = held->folder.read(target->name);
+    if (!current) {
+      return std::unexpected(current.error());
+    }
+    const std::string_view body = splitSections(current->text).body;
+    if (current->text != made || body.find_first_not_of(" \t\r\n") != std::string_view::npos) {
+      return false;
+    }
+    if (::unlinkat(held->folder.fd(), target->name.c_str(), 0) != 0) {
+      return std::unexpected(errno == ENOENT ? Failure::Missing : Failure::Io);
+    }
+    held->folder.sync();
+    return true;
+  }
+
   std::expected<void, Failure> Store::recover() {
     const Context context{m_folder, m_isCopy, m_hook};
     for (const std::filesystem::path& relative : noteFolders(m_folder)) {

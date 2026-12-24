@@ -1,0 +1,598 @@
+#include "open_note.h"
+
+#include "notes/merge.h"
+#include "notes/note.h"
+
+#include <algorithm>
+#include <utility>
+#include <vector>
+
+namespace notes {
+
+  using desk::notes::Failure;
+
+  namespace {
+    const std::string kNoText;
+  }
+
+  bool otherNote(std::string_view base, std::string_view text) {
+    const auto before = desk::notes::Note::parse(std::string(base)).field("id");
+    const auto now = desk::notes::Note::parse(std::string(text)).field("id");
+    return before && now && *before != *now;
+  }
+
+  OpenNotes::OpenNotes(PageBody page) : m_page(std::move(page)) {}
+
+  OpenNotes::Session* OpenNotes::find(SessionId id) {
+    const auto at = m_sessions.find(id);
+    return at != m_sessions.end() ? &at->second : nullptr;
+  }
+
+  const OpenNotes::Session* OpenNotes::shown() const {
+    const auto at = m_sessions.find(m_shown);
+    return at != m_sessions.end() ? &at->second : nullptr;
+  }
+
+  SessionId OpenNotes::idOf(const std::filesystem::path& path) const {
+    // The newest wins: an older one is only writing out its last text.
+    for (auto at = m_sessions.rbegin(); at != m_sessions.rend(); ++at) {
+      if (at->second.path == path) {
+        return at->first;
+      }
+    }
+    return 0;
+  }
+
+  bool OpenNotes::holds(const std::filesystem::path& path) const { return idOf(path) != 0; }
+
+  const std::filesystem::path* OpenNotes::shownPath() const {
+    const Session* session = shown();
+    return session != nullptr ? &session->path : nullptr;
+  }
+
+  const std::string& OpenNotes::shownBody() const {
+    const Session* session = shown();
+    return session != nullptr ? session->body : kNoText;
+  }
+
+  bool OpenNotes::shownEditable() const {
+    const Session* session = shown();
+    return session != nullptr && session->editable;
+  }
+
+  bool OpenNotes::shownGone() const {
+    const Session* session = shown();
+    return session != nullptr && std::holds_alternative<Gone>(session->state);
+  }
+
+  bool OpenNotes::shownFresh() const {
+    const Session* session = shown();
+    return session != nullptr && session->fresh;
+  }
+
+  std::optional<Failure> OpenNotes::stuck() const {
+    if (m_closing) {
+      for (const auto& [id, session] : m_sessions) {
+        if (session.failures >= 2 && session.revision != session.written) {
+          return session.why;
+        }
+      }
+    }
+    return std::nullopt;
+  }
+
+  std::vector<Unsaved> OpenNotes::unsaved() {
+    sync();
+    std::vector<Unsaved> texts;
+    for (const auto& [id, session] : m_sessions) {
+      if (session.revision != session.written) {
+        texts.push_back({id, session.revision, session.path, session.front + session.body});
+      }
+    }
+    return texts;
+  }
+
+  void OpenNotes::drop(SessionId id, std::uint64_t revision) {
+    sync();
+    const Session* session = find(id);
+    if (session == nullptr || session->revision != revision) {
+      return;
+    }
+    m_sessions.erase(id);
+    if (m_shown == id) {
+      m_shown = 0;
+    }
+  }
+
+  Trouble OpenNotes::trouble() const {
+    const Session* session = shown();
+    return session != nullptr ? session->trouble : Trouble::None;
+  }
+
+  void OpenNotes::sync() {
+    if (Session* session = find(m_shown); session != nullptr && session->editable) {
+      session->body = m_page();
+    }
+  }
+
+  void OpenNotes::put(SessionId id, Session& session, const std::string& text, bool editable, Jobs& jobs) {
+    const std::string_view body = desk::notes::splitSections(text).body;
+    session.front = text.substr(0, text.size() - body.size());
+    const bool changed = session.body != body;
+    if (changed) {
+      session.body = body;
+    }
+    if (session.editable != editable) {
+      session.editable = editable;
+      if (id == m_shown) {
+        jobs.emplace_back(ReshowJob{});
+      }
+    } else if (changed && id == m_shown) {
+      jobs.emplace_back(AdoptJob{session.body});
+    }
+  }
+
+  void OpenNotes::rest(Session& session) {
+    if (session.revision != session.written) {
+      session.state = Dirty{};
+    } else {
+      session.state = Clean{};
+    }
+  }
+
+  void OpenNotes::write(SessionId id, Session& session, Jobs& jobs) {
+    std::string next = session.front + session.body;
+    jobs.emplace_back(SaveJob{id, session.path, session.base, next});
+    session.wait = Wait::None;
+    session.state = Writing{std::move(next), session.revision, false};
+  }
+
+  void OpenNotes::reread(SessionId id, Session& session, Jobs& jobs) {
+    jobs.emplace_back(ReadJob{id, session.path});
+    session.stale = false;
+    session.state = Merging{};
+  }
+
+  void OpenNotes::block(Session& session, Jobs& jobs) {
+    if (session.after) {
+      jobs.emplace_back(BlockedJob{std::holds_alternative<Delete>(*session.after)});
+      session.after.reset();
+    }
+  }
+
+  void OpenNotes::fail(SessionId id, Session& session, Failure why, Jobs& jobs) {
+    session.trouble = Trouble::NotSaved;
+    ++session.failures;
+    session.why = why;
+    block(session, jobs);
+    session.wait = Wait::Retry;
+    jobs.emplace_back(TimerJob{id, session.retry});
+    session.retry = std::min(session.retry * 2, kSlowestRetry);
+    rest(session);
+  }
+
+  void OpenNotes::settle(SessionId id, Jobs& jobs) {
+    Session* session = find(id);
+    if (session == nullptr || std::holds_alternative<Writing>(session->state)
+        || std::holds_alternative<Merging>(session->state) || std::holds_alternative<Moving>(session->state)) {
+      return;
+    }
+    const bool left = id != m_shown;
+    if (std::holds_alternative<Dirty>(session->state)) {
+      const bool urgent = left || m_closing || session->after.has_value();
+      if (session->wait == Wait::None || (session->wait == Wait::Debounce && urgent)) {
+        write(id, *session, jobs);
+      }
+      return;
+    }
+    const bool gone = std::holds_alternative<Gone>(session->state);
+    if (gone) {
+      session->after.reset();
+    }
+    if (!left && session->stale) {
+      reread(id, *session, jobs);
+      return;
+    }
+    if (session->after) {
+      if (const Refile* refile = std::get_if<Refile>(&*session->after)) {
+        jobs.emplace_back(MoveJob{id, session->path, refile->notebook});
+      } else {
+        jobs.emplace_back(RemoveJob{id, session->path});
+      }
+      session->after.reset();
+      session->state = Moving{};
+      return;
+    }
+    if ((left || m_closing) && session->renaming && !gone) {
+      session->renaming = false;
+      jobs.emplace_back(FollowJob{id, session->path});
+      session->state = Moving{};
+      return;
+    }
+    if ((left || m_closing) && session->fresh && !gone) {
+      jobs.emplace_back(DiscardJob{id, session->path, session->base});
+      session->state = Moving{};
+      return;
+    }
+    if (left) {
+      m_sessions.erase(id);
+    }
+  }
+
+  void OpenNotes::settleAll(Jobs& jobs) {
+    std::vector<SessionId> ids;
+    ids.reserve(m_sessions.size());
+    for (const auto& [id, session] : m_sessions) {
+      ids.push_back(id);
+    }
+    for (const SessionId id : ids) {
+      settle(id, jobs);
+    }
+  }
+
+  Jobs OpenNotes::show(const std::filesystem::path& path, std::string text, bool editable, bool made) {
+    Jobs jobs;
+    sync();
+    const SessionId previous = m_shown;
+    // A note just made has a name of its own: one still held under it has lost its file.
+    SessionId id = made ? 0 : idOf(path);
+    if (id == 0) {
+      id = m_next++;
+      Session session;
+      session.path = path;
+      const std::string_view body = desk::notes::splitSections(text).body;
+      session.front = text.substr(0, text.size() - body.size());
+      session.body = body;
+      session.editable = editable;
+      session.fresh = made;
+      session.base = std::move(text);
+      m_sessions.emplace(id, std::move(session));
+    }
+    m_shown = id;
+    m_closing = false;
+    if (previous != 0 && previous != id) {
+      if (Session* left = find(previous); left != nullptr && left->trouble == Trouble::SavedBeside) {
+        left->trouble = Trouble::None;
+      }
+      settle(previous, jobs);
+    }
+    // The page has not taken the new text yet, so nothing below may read it.
+    if (Session* session = find(id); session != nullptr && std::holds_alternative<Clean>(session->state)
+        && session->stale) {
+      reread(id, *session, jobs);
+    }
+    return jobs;
+  }
+
+  Jobs OpenNotes::hide() {
+    Jobs jobs;
+    sync();
+    const SessionId previous = std::exchange(m_shown, 0);
+    settle(previous, jobs);
+    return jobs;
+  }
+
+  Jobs OpenNotes::edited() {
+    Jobs jobs;
+    Session* session = find(m_shown);
+    if (session == nullptr || !session->editable) {
+      return jobs;
+    }
+    ++session->revision;
+    session->fresh = false;
+    session->renaming = true;
+    session->wait = Wait::Debounce;
+    jobs.emplace_back(TimerJob{m_shown, kSaveDelay});
+    if (std::holds_alternative<Clean>(session->state) || std::holds_alternative<Gone>(session->state)) {
+      session->state = Dirty{};
+    }
+    return jobs;
+  }
+
+  Jobs OpenNotes::timer(SessionId id) {
+    Jobs jobs;
+    sync();
+    Session* session = find(id);
+    if (session == nullptr) {
+      return jobs;
+    }
+    session->wait = Wait::None;
+    settle(id, jobs);
+    return jobs;
+  }
+
+  Jobs OpenNotes::flush() {
+    Jobs jobs;
+    sync();
+    for (auto& [id, session] : m_sessions) {
+      if (std::holds_alternative<Dirty>(session.state)) {
+        write(id, session, jobs);
+      }
+    }
+    return jobs;
+  }
+
+  Jobs OpenNotes::close() {
+    m_closing = true;
+    Jobs jobs = flush();
+    settleAll(jobs);
+    return jobs;
+  }
+
+  bool OpenNotes::idle() const {
+    return std::ranges::all_of(m_sessions, [](const auto& entry) {
+      const Session& session = entry.second;
+      // A re-read still has the rename after the title, or the discard of an empty note, ahead of it.
+      const bool ahead = (session.renaming || session.fresh) && std::holds_alternative<Merging>(session.state);
+      return session.revision == session.written && !session.after && !ahead
+          && !std::holds_alternative<Writing>(session.state) && !std::holds_alternative<Moving>(session.state);
+    });
+  }
+
+  Jobs OpenNotes::changed(const std::filesystem::path& path) {
+    Jobs jobs;
+    sync();
+    for (auto& [id, session] : m_sessions) {
+      if (session.path != path) {
+        continue;
+      }
+      if (std::holds_alternative<Writing>(session.state) || std::holds_alternative<Merging>(session.state)
+          || std::holds_alternative<Moving>(session.state)) {
+        session.stale = true;
+      } else {
+        reread(id, session, jobs);
+      }
+    }
+    return jobs;
+  }
+
+  Jobs OpenNotes::renamed(const std::filesystem::path& from, const std::filesystem::path& to) {
+    for (auto& [id, session] : m_sessions) {
+      if (session.path == from) {
+        session.path = to;
+        session.fresh = false;
+        if (Merging* merging = std::get_if<Merging>(&session.state)) {
+          merging->moved = true;
+        }
+      }
+    }
+    return {};
+  }
+
+  Jobs OpenNotes::move(const std::filesystem::path& path, const std::string& notebook) {
+    Jobs jobs;
+    sync();
+    const SessionId id = idOf(path);
+    if (Session* session = find(id)) {
+      if (session->failures > 0) {
+        jobs.emplace_back(BlockedJob{false});
+        return jobs;
+      }
+      session->after = Refile{notebook};
+      settle(id, jobs);
+    } else {
+      jobs.emplace_back(MoveJob{0, path, notebook});
+    }
+    return jobs;
+  }
+
+  Jobs OpenNotes::remove(const std::filesystem::path& path) {
+    Jobs jobs;
+    sync();
+    const SessionId id = idOf(path);
+    if (Session* session = find(id)) {
+      if (session->failures > 0) {
+        jobs.emplace_back(BlockedJob{true});
+        return jobs;
+      }
+      session->after = Delete{};
+      settle(id, jobs);
+    } else {
+      jobs.emplace_back(RemoveJob{0, path});
+    }
+    return jobs;
+  }
+
+  Jobs OpenNotes::saved(SessionId id, std::expected<std::string, Failure> result) {
+    Jobs jobs;
+    sync();
+    Session* session = find(id);
+    if (session == nullptr) {
+      return jobs;
+    }
+    Writing* writing = std::get_if<Writing>(&session->state);
+    if (writing == nullptr) {
+      return jobs;
+    }
+    const std::string sent = std::move(writing->sent);
+    const std::uint64_t revision = writing->revision;
+    const bool newer = session->revision != revision;
+    if (result) {
+      std::string mine = session->front + session->body;
+      const std::string text = newer ? desk::notes::merge(sent, mine, *result) : *result;
+      session->base = std::move(*result);
+      session->written = text == session->base ? session->revision : revision;
+      session->retry = kFirstRetry;
+      session->failures = 0;
+      if (session->trouble == Trouble::NotSaved) {
+        session->trouble = Trouble::None;
+      }
+      put(id, *session, text, session->editable, jobs);
+      rest(*session);
+      settle(id, jobs);
+      return jobs;
+    }
+    switch (result.error()) {
+    case Failure::Refused:
+    case Failure::Outside: {
+      std::string text = session->front + session->body;
+      jobs.emplace_back(BesideJob{id, session->path.parent_path().string(), text});
+      session->state = Writing{std::move(text), session->revision, true};
+      break;
+    }
+    case Failure::Missing:
+      // Nothing to write and the file is gone.
+      session->written = revision;
+      rest(*session);
+      if (!newer) {
+        session->state = Gone{};
+      }
+      settle(id, jobs);
+      break;
+    case Failure::LineNotFound:
+    case Failure::Busy:
+    case Failure::Io:
+      fail(id, *session, result.error(), jobs);
+      break;
+    }
+    return jobs;
+  }
+
+  Jobs OpenNotes::created(SessionId id, std::expected<desk::notes::Document, Failure> result) {
+    Jobs jobs;
+    sync();
+    Session* session = find(id);
+    if (session == nullptr) {
+      return jobs;
+    }
+    Writing* writing = std::get_if<Writing>(&session->state);
+    if (writing == nullptr) {
+      return jobs;
+    }
+    if (!result) {
+      fail(id, *session, result.error(), jobs);
+      return jobs;
+    }
+    const std::string sent = std::move(writing->sent);
+    const std::uint64_t revision = writing->revision;
+    const std::string mine = session->front + session->body;
+    const std::string text =
+        session->revision != revision ? desk::notes::merge(sent, mine, result->text) : result->text;
+    session->path = result->path;
+    session->base = std::move(result->text);
+    session->written = text == session->base ? session->revision : revision;
+    session->retry = kFirstRetry;
+    session->failures = 0;
+    session->trouble = Trouble::SavedBeside;
+    // A move or a delete was meant for the note that could not be written.
+    block(*session, jobs);
+    session->stale = false;
+    put(id, *session, text, true, jobs);
+    rest(*session);
+    settle(id, jobs);
+    return jobs;
+  }
+
+  Jobs OpenNotes::read(SessionId id, std::expected<std::string, Failure> result) {
+    Jobs jobs;
+    sync();
+    Session* session = find(id);
+    if (session == nullptr || !std::holds_alternative<Merging>(session->state)) {
+      return jobs;
+    }
+    const bool moved = std::get<Merging>(session->state).moved;
+    const bool unsaved = session->revision != session->written;
+    rest(*session);
+    if (moved) {
+      reread(id, *session, jobs);
+      return jobs;
+    }
+    if (result && otherNote(session->base, *result)) {
+      result = std::unexpected(Failure::Missing);
+    }
+    if (!result) {
+      if (result.error() == Failure::Missing && !unsaved) {
+        session->state = Gone{};
+        session->renaming = false;
+      }
+    } else if (*result != session->base) {
+      session->fresh = false;
+      if (!desk::notes::editable(*result)) {
+        // A text that cannot be merged stays on disk; unsaved edits go beside it when their write is refused.
+        if (!unsaved) {
+          session->base = *result;
+          put(id, *session, session->base, false, jobs);
+        }
+      } else {
+        const std::string text =
+            unsaved ? desk::notes::merge(session->base, session->front + session->body, *result) : *result;
+        session->base = std::move(*result);
+        if (text == session->base) {
+          session->written = session->revision;
+          session->state = Clean{};
+        }
+        // A deleted note stays read-only.
+        const bool deleted = !session->path.empty() && *session->path.begin() == desk::notes::kDeletedFolder;
+        put(id, *session, text, !deleted, jobs);
+      }
+    }
+    settle(id, jobs);
+    return jobs;
+  }
+
+  Jobs OpenNotes::moved(SessionId id, std::expected<std::filesystem::path, Failure> result) {
+    Jobs jobs;
+    sync();
+    Session* session = find(id);
+    if (session == nullptr || !std::holds_alternative<Moving>(session->state)) {
+      return jobs;
+    }
+    if (result) {
+      session->path = std::move(*result);
+    }
+    rest(*session);
+    if (!result && result.error() == Failure::Missing && session->revision == session->written) {
+      session->state = Gone{};
+    }
+    settle(id, jobs);
+    return jobs;
+  }
+
+  Jobs OpenNotes::discarded(SessionId id, std::expected<bool, Failure> result) {
+    Jobs jobs;
+    sync();
+    Session* session = find(id);
+    if (session == nullptr || !std::holds_alternative<Moving>(session->state)) {
+      return jobs;
+    }
+    const bool gone = result ? *result : result.error() == Failure::Missing;
+    const bool unsaved = session->revision != session->written;
+    session->fresh = false;
+    rest(*session);
+    if (gone && !unsaved) {
+      m_sessions.erase(id);
+      if (m_shown == id) {
+        m_shown = 0;
+      }
+      return jobs;
+    }
+    // Typed while it went away: the write brings it back.
+    settle(id, jobs);
+    return jobs;
+  }
+
+  Jobs OpenNotes::removed(SessionId id, std::expected<std::filesystem::path, Failure> result) {
+    if (!result) {
+      return moved(id, std::move(result));
+    }
+    Jobs jobs;
+    sync();
+    Session* session = find(id);
+    if (session == nullptr || !std::holds_alternative<Moving>(session->state)) {
+      return jobs;
+    }
+    if (session->revision != session->written) {
+      // Typed while the note went away: it is written into the deleted note.
+      session->path = std::move(*result);
+      rest(*session);
+      settle(id, jobs);
+      return jobs;
+    }
+    m_sessions.erase(id);
+    if (m_shown == id) {
+      m_shown = 0;
+    }
+    return jobs;
+  }
+
+} // namespace notes
