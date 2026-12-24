@@ -172,6 +172,24 @@ void LivePlacesWidget::sync() {
   }
   (void)m_places.sync(running, rests, held, firm);
 
+  // What rests moves on to an empty place while a running thing has its own, the most useful first.
+  std::vector<std::size_t> pushed;
+  for (std::size_t i = 0; i < std::min(m_rest.size(), m_views.size()); ++i) {
+    if (!m_places.places()[i].key.empty()) {
+      pushed.push_back(i);
+    }
+  }
+  const std::size_t base = m_rest.size();
+  m_rest.resize(std::max(base, m_views.size()));
+  auto next = pushed.begin();
+  for (std::size_t i = base; i < m_views.size() && next != pushed.end(); ++i) {
+    if (m_places.places()[i].key.empty()) {
+      resting[i] = resting[*next];
+      m_rest[i] = m_rest[*next];
+      ++next;
+    }
+  }
+
   const auto countPlace = m_places.countPlace();
   m_timed = false;
   bool changed = false;
