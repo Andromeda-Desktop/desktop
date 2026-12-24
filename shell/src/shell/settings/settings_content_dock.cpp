@@ -445,13 +445,7 @@ namespace settings {
     if (launcherAt != nullptr) {
       add(*inside,
           pieces::line(
-              "rocket", text("launcher"),
-              ui::toggle({
-                  .checked = launcher,
-                  .scale = scale,
-                  .onChange = [set = calls.setOverride,
-                               path = launcherAt->path](bool on) { set(path, std::string(on ? "start" : "none")); },
-              }),
+              "rocket", text("launcher"), ctx.factory->makeValueToggle(launcher, launcherAt->path, "start", "none"),
               scale
           ),
           {launcherAt});

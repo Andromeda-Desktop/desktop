@@ -167,7 +167,7 @@ namespace settings::pieces {
   std::unique_ptr<Flex>
   pictures(std::vector<PictureChoice> choices, float scale, std::function<void(std::string value)> choose) {
     const float ring = (Style::focusRingWidth + Style::focusRingGap) * scale;
-    const float radius = Tokens::radiusR8 * scale;
+    const float radius = Style::scaledRadius(Tokens::radiusR8, scale);
     // Three stand closer together than four, so both rows keep the same rhythm.
     auto row = ui::row({
         .align = FlexAlign::Start,
