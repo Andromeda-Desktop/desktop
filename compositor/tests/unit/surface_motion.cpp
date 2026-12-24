@@ -38,4 +38,18 @@ ANDROMEDA_TEST(retargetKeepsVelocityAndReportsEachSerial) {
   CHECK(events[3].reason == SurfaceMotion::Reason::Finished);
 }
 
+ANDROMEDA_TEST(aFadedSurfaceStopsNeedingFrames) {
+  SurfaceMotion motion;
+  motion.animate(1, SurfaceMotion::Property::Opacity, SurfaceMotion::Curve::SpringEffectsFast, {0.0, 0.0, 0.0, 0.0});
+  uint32_t now = 1000;
+  int unseen = 0;
+  for (int i = 0; i < 300 && motion.settling(); ++i) {
+    motion.tick(now += 16);
+    unseen += motion.settling() && motion.value(SurfaceMotion::Property::Opacity)[0] < 0.5 / 255.0 ? 1 : 0;
+  }
+  CHECK(!motion.settling());
+  CHECK(motion.value(SurfaceMotion::Property::Opacity)[0] == 0.0);
+  CHECK(unseen <= 1);
+}
+
 int main() { return RUN_TESTS(); }
