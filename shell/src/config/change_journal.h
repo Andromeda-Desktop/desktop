@@ -47,8 +47,10 @@ namespace noctalia::config {
     void record(std::vector<SettingChange> changes, std::int64_t nowMs);
 
     // Takes the record out, together with every later change of the same values, and returns the values to write.
-    // The taken values can come back once with redo(), until the next change.
-    [[nodiscard]] std::vector<SettingChange> undo(std::size_t index);
+    // The taken values can come back once with redo(), until the next change. `stored` says what a path holds now, which
+    // is what redo() brings back: a bar with every later change in it. nullopt: the newest recorded value.
+    using Stored = std::function<std::optional<std::string>(const std::vector<std::string>& path)>;
+    [[nodiscard]] std::vector<SettingChange> undo(std::size_t index, const Stored& stored = {});
     [[nodiscard]] std::vector<SettingChange> undoLast();
     [[nodiscard]] std::vector<SettingChange> redo(std::int64_t nowMs);
 

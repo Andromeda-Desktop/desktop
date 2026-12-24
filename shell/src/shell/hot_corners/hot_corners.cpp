@@ -69,6 +69,7 @@ void HotCorners::migrateToCompositor() {
   if (m_migration == nullptr || m_config == nullptr) {
     return;
   }
+  const ConfigService::JournalPause pause(*m_config);
   SettingsControl& compositor = *m_migration;
   const HotCornersConfig& config = m_config->config().hotCorners;
   const std::array<std::pair<std::string_view, const HotCornersConfig::Corner*>, 4> corners{{
