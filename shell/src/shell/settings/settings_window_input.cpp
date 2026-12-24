@@ -1,11 +1,12 @@
+#include "compositors/shell_wayland_connection.h"
 #include "i18n/i18n.h"
+#include "render/core/async_texture_cache.h"
 #include "shell/settings/quick_setting.h"
 #include "shell/settings/settings_content_input.h"
 #include "shell/settings/settings_content_shortcuts.h"
+#include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_window.h"
-#include "compositors/shell_wayland_connection.h"
-#include "render/core/async_texture_cache.h"
 #include "system/desktop_entry.h"
 #include "system/icon_resolver.h"
 #include "ui/builders.h"
@@ -69,6 +70,8 @@ void SettingsWindow::addInputContent(
           .catalog = &*m_xkbCatalog,
           .set = [this](std::string key, std::string value) { setCompositorSetting(key, value); },
           .factory = &factory,
+          .renderer = &m_surface->renderTarget().renderer(),
+          .wallpaper = pictureWallpaper(),
           .pointer = pointer,
       }
   );
@@ -94,15 +97,20 @@ std::unique_ptr<Node> SettingsWindow::appIcon(const DesktopEntry& entry, float s
   return node;
 }
 
-void SettingsWindow::addShortcutsContent(float scale) {
-  if (m_buildPart != "keyboard") {
+void SettingsWindow::addShortcutsContent(
+    float scale, const std::function<settings::SettingsContentContext()>& contentContext
+) {
+  if (m_buildPart != "shortcuts") {
     return;
   }
+  settings::SettingsControlFactory factory(contentContext());
   const auto entries = desktopEntriesSnapshot();
   settings::addSettingsShortcuts(
       *m_contentContainer,
       settings::SettingsShortcutsContext{
           .scale = scale,
+          .rows = shownRows(),
+          .factory = &factory,
           .compositor = m_compositorSettings.get(),
           .draft = m_shortcutDraft,
           .recordingRow = m_recordingShortcutRow,

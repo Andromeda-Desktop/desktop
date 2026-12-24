@@ -381,7 +381,7 @@ private:
   [[nodiscard]] bool hasPendingDisplayEdits() const;
   void onDisplaysChanged();
   void addInputContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
-  void addShortcutsContent(float scale);
+  void addShortcutsContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   // Binds the compositor's settings manager for as long as Settings is open; a no-op when it is not advertised.
   void ensureCompositorSettings();
   void setCompositorSetting(const std::string& key, const std::string& value);

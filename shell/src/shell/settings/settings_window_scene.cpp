@@ -628,7 +628,8 @@ namespace {
 } // namespace
 
 void SettingsWindow::applyPendingContentScrollTarget(float margin) {
-  if (!m_scrollToPendingContentTarget) {
+  // Until the compositor's first settings the page is shorter; they build it again, with the target in its place.
+  if (!m_scrollToPendingContentTarget || (m_compositorSettings != nullptr && !m_compositorPagesShown)) {
     return;
   }
 
@@ -1449,7 +1450,7 @@ void SettingsWindow::rebuildSettingsContent() {
 
     if (pageRows) {
       addInputContent(scale, content);
-      addShortcutsContent(scale);
+      addShortcutsContent(scale, content);
       addLanguageContent(scale, content);
       addDefaultAppsContent(scale);
       addDevicesContent(scale);

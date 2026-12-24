@@ -20,7 +20,8 @@ namespace settings {
     constexpr std::array<S, 1> kLauncher{S::Launcher};
     constexpr std::array<S, 3> kWindows{S::Windows, S::Layout, S::Overview};
     // The input page holds keyboard and pointer options in one block until it is split.
-    constexpr std::array<S, 2> kKeyboard{S::Shortcuts, S::Input};
+    constexpr std::array<S, 1> kKeyboard{S::Input};
+    constexpr std::array<S, 1> kShortcuts{S::Shortcuts};
     constexpr std::array<S, 1> kDevices{S::Devices};
     constexpr std::array<S, 1> kPower{S::Power};
     constexpr std::array<S, 2> kPrivacy{S::Security, S::Location};
@@ -65,7 +66,7 @@ namespace settings {
         {"changes", kSys, "history", false},
     }};
 
-    constexpr std::array<SettingsPart, 32> kParts{{
+    constexpr std::array<SettingsPart, 33> kParts{{
         {"appearance", "appearance", kAppearance},
         {"wallpaper", "wallpaper", kWallpaper},
         {"desktop-dock", "desktop-dock", kDock},
@@ -76,6 +77,7 @@ namespace settings {
         {"power", "power", kPower},
         {"keyboard", "keyboard-mouse", kKeyboard},
         {"mouse", "keyboard-mouse"},
+        {"shortcuts", "keyboard-mouse", kShortcuts},
         {"wifi", "wifi"},
         {"bluetooth", "bluetooth"},
         {"network", "network"},
@@ -105,12 +107,11 @@ namespace settings {
       std::string_view id;
       std::string_view part;
     };
-    constexpr std::array<Alias, 8> kAliases{{
+    constexpr std::array<Alias, 7> kAliases{{
         {"dock", "desktop-dock"},
         {"panels", "bar"},
         {"control-center", "bar"},
-        {"keybinds", "keyboard"},
-        {"shortcuts", "keyboard"},
+        {"keybinds", "shortcuts"},
         {"input", "keyboard"},
         {"security", "privacy"},
         {"location", "privacy"},
@@ -440,7 +441,8 @@ namespace settings {
          "idle.behavior.screen_off.battery", "idle.behavior.sleep.battery", "idle.behavior.screen_off.ac",
          "idle.behavior.sleep.ac", "idle.behavior.screen_off.always", "idle.behavior.sleep.always",
          "idle.behavior.lock", "idle.behavior.dim", "idle.on_leave", "idle.leave_delay_seconds",
-         "idle.wake_on_approach", "andromeda.general.optimize_background_apps", "shell.session.actions",
+         "andromeda.general.mod_key", "idle.wake_on_approach", "andromeda.general.optimize_background_apps",
+         "shell.session.actions",
          // The Bluetooth page's.
          "bluetooth.connect_when_enabled", "bluetooth.connection_notifications",
          // The Launcher page's; its lists follow as rows.
@@ -585,10 +587,10 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 22> kOwn{
+    constexpr std::array<std::string_view, 24> kOwn{
         "screenshot", "notifications",   "launcher", "lock-screen", "bar",   "appearance", "wallpaper", "about",
         "wifi",       "bluetooth",       "network",  "printers",    "sound", "mouse",      "users",     "sign-in",
-        "privacy",    "software-update", "problems", "changes",     "power", "windows"
+        "privacy",    "software-update", "problems", "changes",     "power", "windows",    "keyboard",  "shortcuts"
     };
     return std::ranges::contains(kOwn, partId);
   }
