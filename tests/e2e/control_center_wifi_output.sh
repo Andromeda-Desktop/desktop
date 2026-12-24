@@ -29,12 +29,8 @@ start = []
 center = []
 end = ["control-center"]
 
-[bar.main.dead_zone]
-click_through = false
-
-[bar.main.dead_zone.actions]
-left = "panel-open control-center detail-wifi-other"
-right = "panel-toggle control-center"
+[widget.control-center.actions]
+left = "panel-toggle control-center"
 TOML
 
 BEFORE_NOCTALIA='
@@ -51,10 +47,14 @@ BEFORE_NOCTALIA='
   fail() { echo "FAIL: $*" >&2; layers; "$NOCTALIA" msg panel-state; exit 1; }
   wait_for "expected two bars" ready
   bars > "$OUT/bars.json"
+  # A pointer that stays: the shell binds one after it appears, and a click sent before that is lost.
+  "$POINTER" 2560 720 pause 300000 > /dev/null 2>&1 &
+  wait_for "the held pointer" grep -q "pointer: bound" "$OUT/noctalia.log"
+  # The Control Center button ends the bar, which is 40 high under its shadow.
   click_bar() {
     local x y
-    read -r x y < <(jq -r ".[$1] | [.x + 600, .y + (.h / 2 | floor)] | @tsv" "$OUT/bars.json")
-    "$POINTER" 2560 720 move "$x" "$y" click "$2" >/dev/null
+    read -r x y < <(jq -r ".[$1] | [.x + .w - 18, .y + 20] | @tsv" "$OUT/bars.json")
+    "$POINTER" 2560 720 move "$x" "$y" click 272 >/dev/null
   }
   shown() {
     local context=${2:-detail-wifi-other}
@@ -70,15 +70,16 @@ BEFORE_NOCTALIA='
     magick "$OUT/$1.png" -colorspace gray -normalize -resize 200% -bordercolor white -border 12 "$OUT/$1-ocr.png"
     tesseract "$OUT/$1-ocr.png" stdout --psm 11 > "$OUT/$1.txt" 2>/dev/null
   }
-  click_bar 0 272
+  "$POINTER" 2560 720 move $(($(jq ".[0].x" "$OUT/bars.json") + 600)) 300 pause 100 > /dev/null
+  "$NOCTALIA" msg panel-open control-center detail-wifi-other > /dev/null
   wait_for "open Other network on A" shown "$(output 0)"
-  click_bar 1 273
+  click_bar 1
   wait_for "an untouched sheet can follow to B" shown "$(output 1)"
   settle_shell
   wtype "DraftFixture"
   typed() { capture typed && grep -iq DraftFixture "$OUT/typed.txt"; }
   wait_for "the network name received the fixture text" typed
-  click_bar 0 273
+  click_bar 0
   settle_shell
   shown "$(output 1)" || fail "Other network moved away from its draft"
   capture retained
@@ -92,7 +93,7 @@ BEFORE_NOCTALIA='
   for detail in detail-wifi-share detail-hotspot; do
     "$NOCTALIA" msg panel-toggle control-center "$detail" >/dev/null
     wait_for "opened $detail from Wi-Fi" shown "$(output "$from")" "$detail"
-    click_bar "$to" 273
+    click_bar "$to"
     wait_for "$detail follows the other bar" shown "$(output "$to")" "$detail"
     settle_shell
     wtype -k Escape
