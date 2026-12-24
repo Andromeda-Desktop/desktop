@@ -91,6 +91,14 @@ namespace settings::pieces {
       float width = kChoiceWidth
   );
 
+  // One of several that can be on together.
+  struct Chip {
+    std::string label;
+    bool on = false;
+    std::function<void()> press;
+  };
+  [[nodiscard]] std::unique_ptr<Flex> chips(std::vector<Chip> chips, float scale);
+
   struct Amount {
     double value = 0.0;
     double min = 0.0;

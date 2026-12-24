@@ -303,6 +303,7 @@ private:
   [[nodiscard]] std::string pageBadge(const settings::SettingsPage& page) const;
   void scrollSidebarTo(const Node* node);
   void addPageTitle(float scale);
+  void addLockContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addBarContent(
       const std::function<settings::SettingsContentContext()>& contentContext,
       settings::SettingsBarManagementContext management

@@ -407,6 +407,36 @@ namespace settings::pieces {
     return row;
   }
 
+  std::unique_ptr<Flex> chips(std::vector<Chip> chips, float scale) {
+    auto row = ui::row({.align = FlexAlign::Center, .wrap = true, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
+    for (Chip& chip : chips) {
+      row->addChild(
+          ui::button({
+              .text = chip.label,
+              .fontSize = Style::fontSizeBody * scale,
+              .variant = ButtonVariant::Ghost,
+              .customPalette = chip.on
+                  ? selectedRowPalette(selectionStyle().highlightFill, colorSpecFromRole(ColorRole::Label1))
+                  : selectedRowPalette(colorSpecFromRole(ColorRole::Fill1), colorSpecFromRole(ColorRole::Label2)),
+              .minHeight = Tokens::sizeControlS * scale,
+              .paddingV = 0.0F,
+              .paddingH = Tokens::spaceP12 * scale,
+              .radius = Style::scaledRadius(Tokens::radiusR8, scale),
+              .onClick = std::move(chip.press),
+              .configure = [&](Button& button) {
+                button.setAccessible({
+                    .role = AccessibleRole::CheckBox,
+                    .name = chip.label,
+                    .checked = chip.on,
+                    .actionName = "press",
+                });
+              },
+          })
+      );
+    }
+    return row;
+  }
+
   std::unique_ptr<Node> amountWord(std::string text, float scale) {
     return ui::label({
         .text = std::move(text),

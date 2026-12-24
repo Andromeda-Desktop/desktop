@@ -158,4 +158,37 @@ namespace settings {
     return pieces::pictures(std::move(choices), m_scale, choose(row), width);
   }
 
+  std::unique_ptr<Flex> RowPieces::several(const SettingEntry& row) const {
+    const auto& setting = std::get<MultiSelectSetting>(row.control);
+    const auto& calls = m_factory.context();
+    std::vector<pieces::Chip> chips;
+    for (const auto& option : setting.options) {
+      const bool on = std::ranges::contains(setting.selectedValues, option.value);
+      chips.push_back({
+          .label = option.label,
+          .on = on,
+          .press = [set = calls.setOverride, path = row.path, setting, value = option.value, on] {
+            auto chosen = setting.selectedValues;
+            if (on) {
+              if (setting.requireAtLeastOne && chosen.size() <= 1) {
+                return;
+              }
+              std::erase(chosen, value);
+            } else {
+              chosen.push_back(value);
+            }
+            // In the options' order, or the ones left out where the config keeps those.
+            std::vector<std::string> stored;
+            for (const auto& known : setting.options) {
+              if (std::ranges::contains(chosen, known.value) != setting.persistUnselected) {
+                stored.push_back(known.value);
+              }
+            }
+            set(path, stored);
+          },
+      });
+    }
+    return pieces::chips(std::move(chips), m_scale);
+  }
+
 } // namespace settings

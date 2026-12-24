@@ -35,6 +35,7 @@
 #include "shell/settings/settings_content_bar.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_content_dock.h"
+#include "shell/settings/settings_content_lock.h"
 #include "shell/settings/settings_content_plugins.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_selection_style.h"
@@ -1047,14 +1048,15 @@ void SettingsWindow::addPageTitle(float scale) {
   const auto shown = std::ranges::find_if(m_settingsRegistry, [this](const settings::SettingEntry& entry) {
     const std::string key = settings::settingRowKey(entry);
     return ((m_selectedSection == "desktop-dock" && key == "dock.enabled")
-            || (m_selectedSection == "bar" && key == "bar.enabled"))
+            || (m_selectedSection == "bar" && key == "bar.enabled")
+            || (m_selectedSection == "lock-screen" && key == "lockscreen.enabled"))
         && settings::settingEntryOnPage(entry, m_selectedSection, m_selectedBarName, m_selectedMonitorOverride);
   });
   if (shown != m_settingsRegistry.end() && m_detail.empty()) {
     row->addChild(ui::spacer());
     row->addChild(makeLabel(
-        i18n::tr("settings.window.shown"), Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label2),
-        FontWeight::Medium
+        i18n::tr(m_selectedSection == "lock-screen" ? "settings.lock-page.on" : "settings.window.shown"),
+        Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label2), FontWeight::Medium
     ));
     row->addChild(
         ui::toggle({
@@ -1099,6 +1101,26 @@ void SettingsWindow::addDockContent(
   };
   ctx.addScreen = [this] { openMonitorOverrideCreateDialog(std::nullopt); };
   settings::addSettingsDock(*m_contentContainer, ctx);
+}
+
+void SettingsWindow::addLockContent(const std::function<settings::SettingsContentContext()>& contentContext) {
+  if (m_buildPart != "lock-screen" || m_config == nullptr) {
+    return;
+  }
+  settings::SettingsControlFactory factory(contentContext());
+  settings::SettingsLockContext ctx{
+      .rows = shownRows(),
+      .factory = &factory,
+      .renderer = &m_surface->renderTarget().renderer(),
+      .wallpaper = pictureWallpaper(),
+      .lock = m_config->config().lockscreen,
+  };
+  for (const auto* row : ctx.rows) {
+    if (row->path.empty()) {
+      (row->group == "unlock" ? ctx.manageFaces : ctx.edit) = row;
+    }
+  }
+  settings::addSettingsLock(*m_contentContainer, ctx);
 }
 
 void SettingsWindow::addBarContent(
@@ -1299,6 +1321,7 @@ void SettingsWindow::rebuildSettingsContent() {
     if (pageRows) {
       addDisplaysContent(scale);
       addAppearanceContent(content);
+      addLockContent(content);
       addDockContent(scale, content);
       addDateTimeContent(scale, content);
     }

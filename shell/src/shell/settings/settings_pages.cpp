@@ -425,7 +425,16 @@ namespace settings {
          "desktop_icons.stacks", "desktop_icons.snap_to_grid", "desktop_widgets.enabled",
          // The Bar page's.
          "bar.enabled", "bar.position", "bar.hide", "bar.islands", "bar.thickness", "bar.show_tooltip", "bar.start",
-         "bar.center", "bar.end"}
+         "bar.center", "bar.end",
+         // The Lock screen page's.
+         "lockscreen.enabled", "lockscreen.lock_before_suspend", "lockscreen.lock_after_screen_off",
+         "lockscreen.grace_period_seconds", "lockscreen.dnd", "lockscreen.fingerprint", "lockscreen.face",
+         "lockscreen.face_on_request", "lockscreen.allow_empty_password", "lockscreen.theme", "lockscreen.layout",
+         "lockscreen.clock_style", "lockscreen.wallpaper", "lockscreen.blur_intensity", "lockscreen.tint_intensity",
+         "lockscreen.transition", "lockscreen.owner_message", "lockscreen.notification_content", "lockscreen.logo",
+         "lockscreen_widgets.enabled", "lockscreen.greeting", "lockscreen.greeting_text", "lockscreen.greeting_font",
+         "lockscreen.greeting_animation", "lockscreen.greeting_after", "lockscreen.greeting_on_startup",
+         "lockscreen.greeting_on_wake", "lockscreen.greeting_on_lock"}
     );
 
     const RowRule* rowRule(const SettingEntry& entry) {
@@ -500,6 +509,10 @@ namespace settings {
         entry.section == SettingsSection::Calendar && entry.group == "calendar-accounts" && entry.path.empty();
     return entry.section == SettingsSection::Hooks
         || calendarAccount
+        // The Lock screen page's two buttons.
+        || (entry.section == SettingsSection::Security
+            && entry.path.empty()
+            && settingsPartForEntry(entry).id == "lock-screen")
         // The button of the widgets' editor.
         || (entry.section == SettingsSection::Desktop && entry.path.empty())
         || (entry.path.size() == 4 && entry.path[0] == "wallpaper" && entry.path[1] == "monitor")
@@ -521,10 +534,11 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 16> kOwn{"bar",     "appearance",      "wallpaper", "about",
-                                                    "wifi",    "bluetooth",       "network",   "printers",
-                                                    "sound",   "mouse",           "users",     "sign-in",
-                                                    "privacy", "software-update", "problems",  "changes"};
+    constexpr std::array<std::string_view, 17> kOwn{"lock-screen", "bar",     "appearance",      "wallpaper",
+                                                    "about",       "wifi",    "bluetooth",       "network",
+                                                    "printers",    "sound",   "mouse",           "users",
+                                                    "sign-in",     "privacy", "software-update", "problems",
+                                                    "changes"};
     return std::ranges::contains(kOwn, partId);
   }
 
