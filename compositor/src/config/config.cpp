@@ -168,7 +168,7 @@ namespace andromeda {
 
     // Display changes are saved in the included displays.toml, which the setup covers: for the displays the setup names,
     // what was saved after the import goes back on top.
-    void overlaySavedDisplays(configmerge::MergeResult& result, const std::set<std::string>& named) {
+    void overlaySavedDisplays(configmerge::MergeResult& result, const std::set<std::string>& named) try {
       const auto included = std::ranges::find_if(result.loadedFiles, [](const std::filesystem::path& path) {
         return path.filename() == "displays.toml";
       });
@@ -187,6 +187,12 @@ namespace andromeda {
         }
         configmerge::deepMerge(result.merged, toml::table{{"output", std::move(kept)}});
       }
+    } catch (const toml::parse_error& parseError) {
+      emitDiag(
+          ConfigDiagnostic::Severity::Error, nullptr,
+          std::format("cannot read the saved displays, displays.toml: {}", parseError.description())
+      );
+      result.hadError = true;
     }
 
     // Lays the setup in use over config.toml and its includes. Without its file the settings would silently be the
