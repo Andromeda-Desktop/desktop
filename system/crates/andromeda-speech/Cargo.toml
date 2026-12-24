@@ -1,0 +1,48 @@
+[package]
+name = "andromeda-speech"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+andromeda-rt = { path = "../andromeda-rt", features = ["bus"] }
+andromeda-sandbox = { path = "../andromeda-sandbox" }
+anyhow.workspace = true
+futures-util.workspace = true
+libc = "0.2"
+log.workspace = true
+# The model's log-mel features need one real FFT; pure Rust.
+realfft = "3"
+rten = { workspace = true, features = ["random"] }
+rten-tensor.workspace = true
+rustix = { workspace = true, features = ["pipe", "process"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+tokio.workspace = true
+toml.workspace = true
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+zbus.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+# Same as [workspace.lints] except unsafe_code: the espeak-ng C API needs it, and only that module allows it.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+unwrap_used = "warn"
+expect_used = "warn"
+# Audio code turns sample counts and indices into floats and back.
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_sign_loss = "allow"
