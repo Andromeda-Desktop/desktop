@@ -1,47 +1,83 @@
 #pragma once
 
 #include "core/animation.h"
+#include "output/zoom_view.h"
 #include "wlr.h"
+
+#include <array>
+#include <memory>
+#include <optional>
 
 namespace andromeda {
 
+  class Output;
   class Server;
 
-  // The magnifier's factor on its way to the one asked for. It moves on a log scale, so each step looks the same size
-  // at any factor, and a new step goes on from the factor and speed on screen.
-  class ZoomMotion final : public Animatable {
-  public:
-    ZoomMotion(Server& server, Output& output);
-    ~ZoomMotion() override;
-    ZoomMotion(const ZoomMotion&) = delete;
-    ZoomMotion& operator=(const ZoomMotion&) = delete;
+  struct BufferUnlock {
+    void operator()(wlr_buffer* buffer) const { wlr_buffer_unlock(buffer); }
+  };
 
-    void to(double factor);
+  // What a magnified frame was drawn from.
+  struct ZoomFrame {
+    ZoomPlacement placement;
+    bool lens = false; // the rest of the screen shows as it is
+    // The frame before magnifying: captures and the theme fade read it.
+    std::unique_ptr<wlr_buffer, BufferUnlock> plain;
+  };
+
+  // One output's magnifier: the factor and the view on their way to what was asked for, and the pass that draws them.
+  // The factor moves on a log scale, so each step looks the same size at any factor, and a new step goes on from the
+  // factor and speed on screen.
+  class OutputZoom final : public Animatable {
+  public:
+    OutputZoom(Server& server, Output& output);
+    ~OutputZoom() override;
+    OutputZoom(const OutputZoom&) = delete;
+    OutputZoom& operator=(const OutputZoom&) = delete;
+
+    void set(double factor, ZoomStyle style, ZoomPointer pointer);
+    // Layout coordinates.
+    void movePointer(double lx, double ly, bool absolute);
+    void warpPointer(double lx, double ly);
+    void follow(const wlr_fbox& rect);
+    [[nodiscard]] bool pointerDisplaced() const { return magnifies() && m_view.pointerDisplaced(); }
+
     [[nodiscard]] double target() const { return m_target; }
     [[nodiscard]] double shown() const;
     // True until the output rests unmagnified.
     [[nodiscard]] bool magnifies() const { return m_target > 1.0 || m_log.animating(); }
+    [[nodiscard]] bool lens() const { return m_style == ZoomStyle::Lens; }
+    // What the screen shows now, in output-local logical pixels.
+    [[nodiscard]] ZoomPlacement placement() const;
+    // Turns a point the user points at on the screen into the content shown there.
+    void contentAt(double& lx, double& ly) const;
+
+    // Replaces the frame in `state` with the magnified one; nothing when it stays as it is.
+    [[nodiscard]] std::optional<ZoomFrame> draw(wlr_output_state& state);
 
     [[nodiscard]] AnimationPhase animationPhase() const override { return AnimationPhase::Overlays; }
     bool tickAnimations(double nowMsec) override;
-    [[nodiscard]] bool hasActiveAnimations() const override { return m_log.animating(); }
+    [[nodiscard]] bool hasActiveAnimations() const override;
     [[nodiscard]] bool animatesOn(const Output* output) const override { return output == &m_output; }
 
   private:
+    // Changes the view and travels from what shows now to what it shows then.
+    template <typename Change> void glide(const Change& change);
+    void updateScreen();
+    void show();
+    void redraw();
+    [[nodiscard]] bool render(wlr_buffer* target, wlr_buffer* plain, const ZoomPlacement& shown) const;
+
     Server& m_server;
     Output& m_output;
+    ZoomView m_view;
+    ZoomStyle m_style = ZoomStyle::Full;
     double m_target = 1.0;
     AnimatedValue m_log{0.0};
+    // Source x and y, destination x and y: how far what shows still is from the view's placement.
+    std::array<AnimatedValue, 4> m_offset;
+    bool m_magnified = false;
+    wlr_swapchain* m_swapchain = nullptr;
   };
-
-  // The screen magnifier's view: the part of the output, in output-local layout coordinates, that fills the output
-  // at `factor`. It is centered on the pointer and pushed inward at the edges so it never leaves the output.
-  [[nodiscard]] wlr_fbox zoomBox(double pointerX, double pointerY, double width, double height, double factor);
-
-  // Scales `box` (output-local layout coordinates, `scale` buffer pixels per unit) of `frame` up to fill a buffer from
-  // `swapchain`, which then replaces the frame in `state`. Returns false, leaving `state` as it was, if it cannot.
-  bool renderZoom(
-      wlr_renderer* renderer, wlr_swapchain* swapchain, wlr_output_state& state, const wlr_fbox& box, float scale
-  );
 
 } // namespace andromeda

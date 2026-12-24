@@ -40,6 +40,7 @@
 #include "input/text_input.h"
 #include "layer/layer_surface.h"
 #include "lock/session_lock.h"
+#include "output/magnifier.h"
 #include "output/output.h"
 #include "overview/app_icons.h"
 #include "overview/overview.h"
@@ -1439,6 +1440,7 @@ namespace andromeda {
     m_requestActivate.notify = onRequestActivate;
     wl_signal_add(&m_xdgActivation->events.request_activate, &m_requestActivate);
 
+    m_magnifier = std::make_unique<Magnifier>(*this);
     m_cursor = std::make_unique<Cursor>(*this);
     // Registered after the cursor attaches to the layout: wlr_cursor's own listener clamps the pointer first.
     m_outputLayoutChange.notify = onOutputLayoutChange;
@@ -1667,6 +1669,7 @@ namespace andromeda {
     m_assistPointer.reset();
 #ifdef ANDROMEDA_TEST_IPC
     m_seatKeyboardForTest.reset();
+    m_touchForTest.reset();
 #endif
   }
 
@@ -2556,6 +2559,7 @@ namespace andromeda {
     }
 
     applyAssistConfig();
+    m_magnifier->configure();
     m_globalShortcutService = std::make_unique<GlobalShortcutService>(*this);
     m_inputCapture = std::make_unique<InputCapture>(*this);
     m_inputCapture->setAuthorize([this](

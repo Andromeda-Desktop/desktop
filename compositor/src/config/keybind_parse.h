@@ -216,6 +216,7 @@ namespace andromeda {
     ZoomIn,
     ZoomOut,
     ZoomReset,
+    ZoomToggle,
     FocusOrSpawn,
     Count,
   };

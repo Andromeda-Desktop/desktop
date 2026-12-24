@@ -165,6 +165,43 @@ namespace settings {
         }
       }
 
+      if (toggle(Zoom, "input.accessibility.zoom", "zoom magnifier magnify low vision")) {
+        if (openPage) {
+          const double level = compositorNumber(compositor, "input.accessibility.zoom_level");
+          entries.push_back(makeEntry(
+              Accessibility, {}, tr("settings.accessibility.zoom"), {}, {},
+              PageLinkSetting{
+                  .id = "accessibility.zoom",
+                  .value = isOn("input.accessibility.zoom")
+                      ? tr("settings.accessibility.times", "value", std::format("{}", std::round(level * 100) / 100))
+                      : tr("settings.accessibility.off"),
+                  .open = [openPage] { openPage("accessibility-zoom", {}); },
+              },
+              "accessibility assistive zoom magnifier lens"
+          ));
+        }
+        const auto choice = [&](std::string_view key, std::initializer_list<std::string_view> values, bool segmented,
+                                std::string tags) {
+          std::vector<SelectOption> options;
+          for (const std::string_view value : values) {
+            options.push_back(
+                SelectOption{std::string(value), tr(compositorLabelKey(key) + ".options." + std::string(value))}
+            );
+          }
+          SelectSetting select{std::move(options), compositor.value(key)};
+          select.segmented = segmented;
+          add(Zoom, key, std::move(select), std::move(tags));
+        };
+        choice("input.accessibility.zoom_style", {"full", "lens"}, true, "zoom full screen lens");
+        SliderSetting level(compositorNumber(compositor, "input.accessibility.zoom_level"), 1.25, 15.0, 0.25, false);
+        add(Zoom, "input.accessibility.zoom_level", std::move(level), "zoom level magnification");
+        choice(
+            "input.accessibility.zoom_pointer", {"centred", "edge", "proportional"}, false, "zoom follow pointer"
+        );
+        toggle(Zoom, "input.accessibility.zoom_follow_caret", "zoom follow text cursor caret typing");
+        toggle(Zoom, "input.accessibility.zoom_follow_focus", "zoom follow keyboard focus");
+      }
+
       if (has("input.cursor.size") && openPage) {
         entries.push_back(makeEntry(
             Accessibility, {}, tr("settings.accessibility.pointer-size"), {}, {},

@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # The screen magnifier: three zoom-in steps show the part of the output the zoom query reports, scaled up to fill it,
 # so the magnified frame matches the unmagnified one cropped to that view and enlarged, and differs from the whole
-# output; zoom-reset brings the plain frame back. A red window with a blue subsurface over a green backdrop gives the
-# frames detail to compare.
+# output; zoom-reset brings the plain frame back. A mirror of the output reads what the screen shows, and a screenshot
+# of the output itself stays unmagnified. A red window with a blue subsurface over a green backdrop gives the frames
+# detail to compare.
+# harness: outputs=2
 set -euo pipefail
+source "$ANDROMEDA_HARNESS_LIB"
 
 readonly CLIENT="${ANDROMEDA_SUBSURFACE_CLIENT:-./build-debug/tests/subsurface-client}"
 readonly CLIENT_LOG="$ANDROMEDA_RUNTIME_DIR/zoom-client.log"
@@ -11,6 +14,7 @@ readonly PLAIN="$ANDROMEDA_RUNTIME_DIR/zoom-plain.png"
 readonly ZOOMED="$ANDROMEDA_RUNTIME_DIR/zoom-zoomed.png"
 readonly EXPECTED="$ANDROMEDA_RUNTIME_DIR/zoom-expected.png"
 readonly RESET="$ANDROMEDA_RUNTIME_DIR/zoom-reset.png"
+readonly CAPTURED="$ANDROMEDA_RUNTIME_DIR/zoom-captured.png"
 
 cat >> "$ANDROMEDA_CONFIG" <<CONF
 
@@ -21,7 +25,7 @@ curve = "linear"
 [colors]
 backdrop = "#00FF00FF"
 CONF
-"$ANDROMEDA" msg config-reload > /dev/null
+mirror_open HEADLESS-2 HEADLESS-1
 
 "$CLIENT" "zoom-target" > "$CLIENT_LOG" 2>&1 &
 for _ in $(seq 60); do
@@ -29,15 +33,15 @@ for _ in $(seq 60); do
   sleep 0.05
 done
 grep -q '^mapped$' "$CLIENT_LOG" || { echo "client never mapped: $(cat "$CLIENT_LOG")"; exit 1; }
-"$ANDROMEDA" settle
-grim "$PLAIN"
+mirror_shot "$PLAIN"
 
-zoom_field() { "$ANDROMEDA" zoom --json | jq -r ".[0].$1"; }
+zoom_field() { "$ANDROMEDA" zoom --json | jq -r ".[] | select(.name == \"HEADLESS-1\") | .$1"; }
 for _ in 1 2 3; do "$ANDROMEDA" msg zoom-in > /dev/null; done
 "$ANDROMEDA" settle
 factor=$(zoom_field factor)
 awk -v f="$factor" 'BEGIN {exit !(f > 1.95 && f < 1.96)}' || { echo "three zoom-in steps gave factor $factor"; exit 1; }
-grim "$ZOOMED"
+mirror_shot "$ZOOMED"
+grim -o HEADLESS-1 "$CAPTURED"
 
 read -r x y w h <<< "$(zoom_field 'view | "\(.x) \(.y) \(.width) \(.height)"')"
 read -r out_w out_h <<< "$(magick identify -format '%w %h' "$PLAIN")"
@@ -47,11 +51,13 @@ magnified=$(rmse "$ZOOMED" "$EXPECTED")
 unchanged=$(rmse "$ZOOMED" "$PLAIN")
 awk -v m="$magnified" -v u="$unchanged" 'BEGIN {exit !(m < 0.05 && u > 3 * m)}' \
   || { echo "the magnified frame is not the view enlarged: vs expected $magnified, vs plain $unchanged"; exit 1; }
+captured=$(rmse "$CAPTURED" "$PLAIN")
+awk -v c="$captured" 'BEGIN {exit !(c < 0.01)}' || { echo "a screenshot of the zoomed output is magnified ($captured)"; exit 1; }
 
 "$ANDROMEDA" msg zoom-reset > /dev/null
 "$ANDROMEDA" settle
 awk -v f="$(zoom_field factor)" 'BEGIN {exit !(f == 1)}' || { echo "zoom-reset left factor $(zoom_field factor)"; exit 1; }
-grim "$RESET"
+mirror_shot "$RESET"
 restored=$(rmse "$RESET" "$PLAIN")
 awk -v r="$restored" 'BEGIN {exit !(r < 0.01)}' || { echo "zoom-reset did not bring the plain frame back ($restored)"; exit 1; }
 

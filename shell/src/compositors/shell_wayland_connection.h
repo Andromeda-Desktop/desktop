@@ -121,6 +121,11 @@ public:
   void onHoverClickState(const HoverClickState& state);
   void pickHoverClick(std::uint32_t choice);
   void setHoverClickPanel(wl_surface* surface);
+  // dsk_shell_v1 version 14: what the screen magnifier wants reported, as dsk_shell_v1.zoom_source bits. The
+  // callback runs at once when it already wants something.
+  void setZoomFollowCallback(std::function<void(std::uint32_t sources)> callback);
+  void onZoomFollow(std::uint32_t sources);
+  void sendZoomRect(std::uint32_t source, std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height);
   struct ShelfDrag {
     std::uint32_t id = 0;
     std::string output;
@@ -248,6 +253,8 @@ private:
   std::function<void()> m_stickyModifiersCallback;
   StickyModifiers m_stickyModifiers;
   std::function<void(std::uint32_t, bool)> m_accessibilityToggled;
+  std::function<void(std::uint32_t)> m_zoomFollowCallback;
+  std::uint32_t m_zoomFollow = 0;
   bool m_relockPending = false;
   bool m_restartedPending = false;
   ChangeCallback m_compositorLockKeysCallback;

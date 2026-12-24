@@ -461,6 +461,7 @@ namespace settings {
     case SettingsSection::Accessibility:
     case SettingsSection::KeyboardHelp:
     case SettingsSection::HoverClick:
+    case SettingsSection::Zoom:
       return false;
     }
     return false;
@@ -506,6 +507,7 @@ namespace settings {
     case SettingsSection::Accessibility:
     case SettingsSection::KeyboardHelp:
     case SettingsSection::HoverClick:
+    case SettingsSection::Zoom:
       return {};
     }
     return {};

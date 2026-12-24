@@ -867,6 +867,13 @@ radius = 20.0
 stroke = 5.0
 track = "#14141847"
 
+[component.zoom]  # the magnifier: full screen or a lens at the pointer, over elevation e3
+lens = 0.3333  # of the screen, each side
+margin = 0.125  # of the view, kept around the followed caret or control
+radius = 8.0
+ring = 2.0
+ring_color = "#ffffffff"
+
 [component.hover_panel]  # hover to click: the choice of the next click, at the right screen edge
 width = 88.0
 padding = 8.0

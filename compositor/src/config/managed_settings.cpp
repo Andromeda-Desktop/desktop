@@ -29,6 +29,9 @@ namespace andromeda {
 
     enum class Kind : uint8_t { Bool, Int, Real, Choice, Layout, Text, Color, Action };
 
+    // In ZoomStyle's and ZoomPointer's order.
+    constexpr std::array<std::string_view, 2> kZoomStyles = {"full", "lens"};
+    constexpr std::array<std::string_view, 3> kZoomPointers = {"centred", "edge", "proportional"};
     constexpr std::array<std::string_view, 3> kDragToggle = {"none", "floating", "pinned"};
     constexpr std::array<std::string_view, 2> kTrackLayout = {"global", "window"};
     constexpr std::array<std::string_view, 2> kAccel = {"flat", "adaptive"};
@@ -238,6 +241,12 @@ namespace andromeda {
         Spec{"input.accessibility.accessibility_shortcuts", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.accessibilityShortcuts); }},
         Spec{"input.accessibility.hover_click", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.hoverClick); }},
         Spec{"input.accessibility.hover_click_delay", Kind::Int, 400, 3000, {}, [](const Config& c) { return text(c.input.accessibility.hoverClickDelayMs); }},
+        Spec{"input.accessibility.zoom", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.zoom.enabled); }},
+        Spec{"input.accessibility.zoom_level", Kind::Real, ZoomSettings::kMinLevel, ZoomSettings::kMaxLevel, {}, [](const Config& c) { return text(c.input.accessibility.zoom.level); }},
+        Spec{"input.accessibility.zoom_style", Kind::Choice, 0, 0, kZoomStyles, [](const Config& c) { return std::string(kZoomStyles[static_cast<size_t>(c.input.accessibility.zoom.style)]); }},
+        Spec{"input.accessibility.zoom_pointer", Kind::Choice, 0, 0, kZoomPointers, [](const Config& c) { return std::string(kZoomPointers[static_cast<size_t>(c.input.accessibility.zoom.pointer)]); }},
+        Spec{"input.accessibility.zoom_follow_caret", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.zoom.followCaret); }},
+        Spec{"input.accessibility.zoom_follow_focus", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.zoom.followFocus); }},
         Spec{
             "input.snap_layouts_hover", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.snapLayoutsHover); }
         },

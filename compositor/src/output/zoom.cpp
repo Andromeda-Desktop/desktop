@@ -1,94 +1,329 @@
 #include "output/zoom.h"
 
 #include "config/config.h"
+#include "core/log.h"
+#include "design_tokens.h"
+#include "output/magnifier.h"
 #include "output/output.h"
+#include "scene/color.h"
+#include "scene/surface_shadow.h"
 #include "server/server.h"
 
+extern "C" {
+#include <wlr/util/transform.h>
+}
+
 #include <algorithm>
+#include <andromedafx/render/magnified_window.h>
 #include <cmath>
 
 namespace andromeda {
 
-  ZoomMotion::ZoomMotion(Server& server, Output& output) : m_server(server), m_output(output) {
+  namespace {
+    constexpr Logger kLog("zoom");
+
+    bool animates() { return config().animation.enabled && !config().appearance.reduceMotion; }
+
+    wlr_render_color premultipliedColor(const std::array<float, 4>& color) {
+      std::array<float, 4> out{};
+      premultiplied(out.data(), color, 1.0F);
+      return {.r = out[0], .g = out[1], .b = out[2], .a = out[3]};
+    }
+  } // namespace
+
+  OutputZoom::OutputZoom(Server& server, Output& output) : m_server(server), m_output(output) {
+    m_view.setMetrics({.margin = Tokens::componentZoomMargin, .lens = Tokens::componentZoomLens});
     m_server.registerAnimatable(this);
   }
 
-  ZoomMotion::~ZoomMotion() { m_server.unregisterAnimatable(this); }
+  OutputZoom::~OutputZoom() {
+    if (m_swapchain != nullptr) {
+      wlr_swapchain_destroy(m_swapchain);
+    }
+    m_server.unregisterAnimatable(this);
+  }
 
-  void ZoomMotion::to(double factor) {
-    m_target = factor;
-    const double target = std::log(factor);
-    if (!config().animation.enabled || config().appearance.reduceMotion) {
-      m_log.snap(target);
+  double OutputZoom::shown() const { return m_log.animating() ? std::max(1.0, std::exp(m_log.current())) : m_target; }
+
+  void OutputZoom::updateScreen() {
+    const wlr_box box = m_output.layoutBox();
+    m_view.setScreen(box.width, box.height);
+  }
+
+  template <typename Change> void OutputZoom::glide(const Change& change) {
+    const double factor = shown();
+    const ZoomPlacement before = m_view.place(factor);
+    change();
+    const ZoomPlacement after = m_view.place(factor);
+    if (before == after) {
       return;
     }
-    // Leaving the magnifier must not bounce against the whole screen.
-    m_log.steerSpring(target, motionSpring(factor > 1.0 ? Tokens::springZoom : Tokens::springClose));
-  }
-
-  double ZoomMotion::shown() const { return m_log.animating() ? std::max(1.0, std::exp(m_log.current())) : m_target; }
-
-  bool ZoomMotion::tickAnimations(double nowMsec) {
-    if (!m_log.tick(nowMsec)) {
-      return false;
-    }
-    static_cast<void>(m_log.finishSpringTail(m_output.layoutBox().width));
-    m_output.showZoom();
-    return m_log.animating();
-  }
-
-  wlr_fbox zoomBox(double pointerX, double pointerY, double width, double height, double factor) {
-    const double w = width / factor;
-    const double h = height / factor;
-    return {
-        .x = std::clamp(pointerX - (w / 2.0), 0.0, width - w),
-        .y = std::clamp(pointerY - (h / 2.0), 0.0, height - h),
-        .width = w,
-        .height = h,
+    const std::array<double, 4> step{
+        before.source.x - after.source.x, before.source.y - after.source.y, before.dest.x - after.dest.x,
+        before.dest.y - after.dest.y
     };
+    for (size_t i = 0; i < m_offset.size(); ++i) {
+      if (!magnifies() || !animates()) {
+        m_offset[i].snap(0);
+        continue;
+      }
+      const double offset = m_offset[i].current() + step[i];
+      m_offset[i].snap(offset);
+      if (offset != 0) {
+        m_offset[i].steerSpring(0, motionSpring(Tokens::springZoom));
+      }
+    }
+    redraw();
   }
 
-  bool renderZoom(
-      wlr_renderer* renderer, wlr_swapchain* swapchain, wlr_output_state& state, const wlr_fbox& box, float scale
-  ) {
-    if ((state.committed & WLR_OUTPUT_STATE_BUFFER) == 0 || state.buffer == nullptr) {
+  void OutputZoom::set(double factor, ZoomStyle style, ZoomPointer pointer) {
+    updateScreen();
+    const bool restyled = style != m_style;
+    m_style = style;
+    glide([&] {
+      m_view.setMode(style, pointer);
+      m_view.setFactor(factor);
+    });
+    if (restyled) {
+      for (AnimatedValue& offset : m_offset) {
+        offset.snap(0);
+      }
+    }
+    if (factor == m_target) {
+      if (restyled) {
+        show();
+      }
+      return;
+    }
+    m_target = factor;
+    const double target = std::log(factor);
+    if (!animates()) {
+      m_log.snap(target);
+    } else {
+      // Leaving the magnifier must not bounce against the whole screen.
+      m_log.steerSpring(target, motionSpring(factor > 1.0 ? Tokens::springZoom : Tokens::springClose));
+    }
+    show();
+  }
+
+  void OutputZoom::movePointer(double lx, double ly, bool absolute) {
+    updateScreen();
+    const wlr_box box = m_output.layoutBox();
+    const auto move = [&] { m_view.movePointer(lx - box.x, ly - box.y, absolute); };
+    // Following the pointer is immediate; taking the view back from the caret or focus travels.
+    if (!m_view.followsPointer()) {
+      glide(move);
+      return;
+    }
+    const ZoomPlacement before = m_view.place(shown());
+    move();
+    if (magnifies() && before != m_view.place(shown())) {
+      redraw();
+    }
+  }
+
+  void OutputZoom::warpPointer(double lx, double ly) {
+    updateScreen();
+    const wlr_box box = m_output.layoutBox();
+    glide([&] { m_view.warpPointer(lx - box.x, ly - box.y); });
+  }
+
+  void OutputZoom::follow(const wlr_fbox& rect) {
+    updateScreen();
+    const wlr_box box = m_output.layoutBox();
+    glide([&] {
+      m_view.follow({.x = rect.x - box.x, .y = rect.y - box.y, .width = rect.width, .height = rect.height});
+    });
+  }
+
+  ZoomPlacement OutputZoom::placement() const {
+    const wlr_box box = m_output.layoutBox();
+    if (!magnifies()) {
+      const ZoomRect screen{.x = 0, .y = 0, .width = double(box.width), .height = double(box.height)};
+      return {.source = screen, .dest = screen};
+    }
+    ZoomPlacement shownNow = m_view.place(shown());
+    const auto move = [](double value, const AnimatedValue& offset, double size, double screen) {
+      return std::max(0.0, std::min(value + offset.current(), screen - size));
+    };
+    ZoomRect& source = shownNow.source;
+    ZoomRect& dest = shownNow.dest;
+    source.x = move(source.x, m_offset[0], source.width, box.width);
+    source.y = move(source.y, m_offset[1], source.height, box.height);
+    dest.x = move(dest.x, m_offset[2], dest.width, box.width);
+    dest.y = move(dest.y, m_offset[3], dest.height, box.height);
+    return shownNow;
+  }
+
+  void OutputZoom::contentAt(double& lx, double& ly) const {
+    if (!magnifies()) {
+      return;
+    }
+    const wlr_box box = m_output.layoutBox();
+    double x = lx - box.x;
+    double y = ly - box.y;
+    placement().contentAt(x, y);
+    lx = box.x + x;
+    ly = box.y + y;
+  }
+
+  bool OutputZoom::hasActiveAnimations() const {
+    return m_log.animating() || std::ranges::any_of(m_offset, [](const AnimatedValue& o) { return o.animating(); });
+  }
+
+  bool OutputZoom::tickAnimations(double nowMsec) {
+    bool moved = false;
+    if (m_log.tick(nowMsec)) {
+      static_cast<void>(m_log.finishSpringTail(m_output.layoutBox().width));
+      moved = true;
+    }
+    for (AnimatedValue& offset : m_offset) {
+      if (offset.tick(nowMsec)) {
+        static_cast<void>(offset.finishSpringTail(1.0));
+        moved = true;
+      }
+    }
+    if (!moved) {
       return false;
     }
-    wlr_texture* frame = wlr_texture_from_buffer(renderer, state.buffer);
-    if (frame == nullptr) {
-      return false;
+    show();
+    return hasActiveAnimations();
+  }
+
+  void OutputZoom::redraw() {
+    if (magnifies()) {
+      // Nothing of the scene changed: the frame draws only what its buffer still misses, then the magnifying pass.
+      wlr_output_schedule_frame(m_output.wlr());
     }
-    wlr_buffer* target = wlr_swapchain_acquire(swapchain);
-    if (target == nullptr) {
-      wlr_texture_destroy(frame);
+  }
+
+  void OutputZoom::show() {
+    const bool magnified = magnifies();
+    if (magnified != m_magnified) {
+      m_magnified = magnified;
+      // The cursor is drawn into the frame so it is magnified with everything under it.
+      wlr_output_lock_software_cursors(m_output.wlr(), magnified);
+      m_output.applyDirectScanoutConfig();
+      if (!magnified && m_swapchain != nullptr) {
+        wlr_swapchain_destroy(std::exchange(m_swapchain, nullptr));
+      }
+      wlr_damage_ring_add_whole(&m_output.sceneOutput()->damage_ring);
+    }
+    wlr_output_schedule_frame(m_output.wlr());
+  }
+
+  std::optional<ZoomFrame> OutputZoom::draw(wlr_output_state& state) {
+    wlr_output* output = m_output.wlr();
+    if (!magnifies()
+        || shown() <= 1.0
+        || output->swapchain == nullptr
+        || (state.committed & WLR_OUTPUT_STATE_BUFFER) == 0
+        || state.buffer == nullptr) {
+      return std::nullopt;
+    }
+    m_server.magnifier().settle(m_output);
+    updateScreen();
+    const int width = output->swapchain->width;
+    const int height = output->swapchain->height;
+    if (m_swapchain != nullptr && (m_swapchain->width != width || m_swapchain->height != height)) {
+      wlr_swapchain_destroy(std::exchange(m_swapchain, nullptr));
+    }
+    if (m_swapchain == nullptr) {
+      m_swapchain = wlr_swapchain_create(output->allocator, width, height, &output->swapchain->format);
+    }
+    ZoomFrame frame{.placement = placement(), .lens = lens(), .plain = nullptr};
+    wlr_buffer* target = m_swapchain != nullptr ? wlr_swapchain_acquire(m_swapchain) : nullptr;
+    if (target == nullptr || !render(target, state.buffer, frame.placement)) {
+      if (target != nullptr) {
+        wlr_buffer_unlock(target);
+      }
+      kLog.warn("{}: the magnified frame could not be drawn; showing it unmagnified", output->name);
+      return std::nullopt;
+    }
+    frame.plain.reset(wlr_buffer_lock(state.buffer));
+    wlr_output_state_set_buffer(&state, target);
+    // Every magnified pixel can change; the scene damage is in unzoomed coordinates.
+    pixman_region32_t whole;
+    pixman_region32_init_rect(&whole, 0, 0, target->width, target->height);
+    wlr_output_state_set_damage(&state, &whole);
+    pixman_region32_fini(&whole);
+    wlr_buffer_unlock(target);
+    return frame;
+  }
+
+  bool OutputZoom::render(wlr_buffer* target, wlr_buffer* plain, const ZoomPlacement& shownNow) const {
+    wlr_output* output = m_output.wlr();
+    wlr_renderer* renderer = m_server.renderer();
+    wlr_texture* texture = wlr_texture_from_buffer(renderer, plain);
+    if (texture == nullptr) {
       return false;
     }
     wlr_render_pass* pass = wlr_renderer_begin_buffer_pass(renderer, target, nullptr);
-    bool ok = pass != nullptr;
-    if (ok) {
-      wlr_render_texture_options image{};
-      image.texture = frame;
-      image.src_box = {
-          .x = box.x * scale,
-          .y = box.y * scale,
-          .width = box.width * scale,
-          .height = box.height * scale,
+    if (pass == nullptr) {
+      wlr_texture_destroy(texture);
+      return false;
+    }
+    const double scale = output->scale;
+    int screenWidth = 0;
+    int screenHeight = 0;
+    wlr_output_transformed_resolution(output, &screenWidth, &screenHeight);
+    const wl_output_transform toBuffer = wlr_output_transform_invert(output->transform);
+    // Logical screen coordinates to the buffer's, which a rotated output turns.
+    const auto sourceBox = [&](const ZoomRect& rect) {
+      wlr_fbox box{
+          .x = rect.x * scale, .y = rect.y * scale, .width = rect.width * scale, .height = rect.height * scale
       };
-      image.dst_box = {.x = 0, .y = 0, .width = target->width, .height = target->height};
-      image.filter_mode = WLR_SCALE_FILTER_BILINEAR;
-      wlr_render_pass_add_texture(pass, &image);
-      ok = wlr_render_pass_submit(pass);
+      wlr_fbox_transform(&box, &box, toBuffer, screenWidth, screenHeight);
+      return box;
+    };
+    const auto pixelBox = [&](const wlr_box& box) {
+      wlr_box turned{};
+      wlr_box_transform(&turned, &box, toBuffer, screenWidth, screenHeight);
+      return turned;
+    };
+    const ZoomRect& dest = shownNow.dest;
+    const wlr_box window{
+        static_cast<int>(std::lround(dest.x * scale)), static_cast<int>(std::lround(dest.y * scale)),
+        static_cast<int>(std::lround(dest.width * scale)), static_cast<int>(std::lround(dest.height * scale))
+    };
+
+    wlr_render_texture_options content{};
+    content.texture = texture;
+    content.filter_mode = WLR_SCALE_FILTER_BILINEAR;
+    content.blend_mode = WLR_RENDER_BLEND_MODE_NONE;
+    if (!lens()) {
+      content.src_box = sourceBox(shownNow.source);
+      content.dst_box = {.x = 0, .y = 0, .width = target->width, .height = target->height};
+      wlr_render_pass_add_texture(pass, &content);
+    } else {
+      content.dst_box = {.x = 0, .y = 0, .width = target->width, .height = target->height};
+      wlr_render_pass_add_texture(pass, &content);
+
+      const auto pixels = [scale](double length) { return static_cast<int>(std::lround(length * scale)); };
+      fx_magnified_window lensWindow{};
+      lensWindow.texture = texture;
+      lensWindow.src = sourceBox(shownNow.source);
+      lensWindow.dst = pixelBox(window);
+      lensWindow.corner_radius = pixels(scaledRadius(Tokens::componentZoomRadius));
+      lensWindow.ring = pixels(scaledChrome(Tokens::componentZoomRing));
+      lensWindow.ring_color = premultipliedColor(tokenColor(Tokens::componentZoomRingColor));
+      const ShadowStyle style = shadowStyle(Tokens::elevationE3);
+      const auto shadow = [&](size_t index, int blur, int offsetY, ShadowOpacity opacity) {
+        // The light comes from the screen's top, whichever way the buffer is turned.
+        wlr_box moved = window;
+        moved.y += pixels(scaledChrome(offsetY));
+        const wlr_box turned = pixelBox(moved);
+        lensWindow.shadows[index].blur = pixels(scaledChrome(blur));
+        lensWindow.shadows[index].offset_x = turned.x - lensWindow.dst.x;
+        lensWindow.shadows[index].offset_y = turned.y - lensWindow.dst.y;
+        lensWindow.shadows[index].color = premultipliedColor(schemeShadowColor(opacity));
+      };
+      shadow(0, style.softness, style.offsetY, style.opacity);
+      shadow(1, style.contactSoftness, style.contactOffsetY, style.contactOpacity);
+      fx_render_pass_add_magnified_window(pass, &lensWindow);
     }
-    wlr_texture_destroy(frame);
-    if (ok) {
-      wlr_output_state_set_buffer(&state, target);
-      // Every magnified pixel can change; the scene damage is in unzoomed coordinates.
-      pixman_region32_t whole;
-      pixman_region32_init_rect(&whole, 0, 0, target->width, target->height);
-      wlr_output_state_set_damage(&state, &whole);
-      pixman_region32_fini(&whole);
-    }
-    wlr_buffer_unlock(target);
+    const bool ok = wlr_render_pass_submit(pass);
+    wlr_texture_destroy(texture);
     return ok;
   }
 

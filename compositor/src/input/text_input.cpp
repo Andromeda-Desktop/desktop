@@ -3,6 +3,7 @@
 #include "input/input_capture.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
+#include "output/magnifier.h"
 #include "output/output.h"
 #include "server/desktop_shell.h"
 #include "server/server.h"
@@ -111,6 +112,7 @@ namespace andromeda {
     TextInput* textInput;
     textInput = wl_container_of(listener, textInput, enable);
     textInput->relay->updateActiveTextInput();
+    textInput->relay->reportCaret(*textInput->input);
     wlr_text_input_v3_send_done(textInput->input);
   }
 
@@ -122,12 +124,14 @@ namespace andromeda {
       textInput->relay->updatePopupPositions();
       textInput->relay->reportTextInputState();
     }
+    textInput->relay->reportCaret(*textInput->input);
   }
 
   void InputMethodRelay::onTextInputDisable(wl_listener* listener, void* /*data*/) {
     TextInput* textInput;
     textInput = wl_container_of(listener, textInput, disable);
     textInput->relay->updateActiveTextInput();
+    textInput->relay->reportCaret(*textInput->input);
   }
 
   void InputMethodRelay::onTextInputDestroy(wl_listener* listener, void* /*data*/) {
@@ -209,6 +213,9 @@ namespace andromeda {
   }
 
   void InputMethodRelay::handleTextInputDestroy(TextInput* input) {
+    if (input->input->focused_surface != nullptr) {
+      m_server->magnifier().textCaret(input->input->focused_surface, nullptr);
+    }
     std::erase_if(m_textInputs, [input](const std::unique_ptr<TextInput>& entry) { return entry.get() == input; });
     updateActiveTextInput();
   }
@@ -314,14 +321,31 @@ namespace andromeda {
   void InputMethodRelay::handleKeyboardFocusChange(void* data) {
     auto* event = static_cast<wlr_seat_keyboard_focus_change_event*>(data);
     m_focusedSurface = event->new_surface;
+    m_server->magnifier().textFocusChanged();
     updateTextInputFocus();
     updateActiveTextInput();
   }
 
+  void InputMethodRelay::refreshTextInputFocus() {
+    updateTextInputFocus();
+    updateActiveTextInput();
+  }
+
+  void InputMethodRelay::reportCaret(const wlr_text_input_v3& input) {
+    if (input.focused_surface == nullptr) {
+      return;
+    }
+    const bool has =
+        input.current_enabled && (input.current.features & WLR_TEXT_INPUT_V3_FEATURE_CURSOR_RECTANGLE) != 0;
+    m_server->magnifier().textCaret(input.focused_surface, has ? &input.current.cursor_rectangle : nullptr);
+  }
+
   void InputMethodRelay::updateTextInputFocus() {
+    // Without an input method a text input still tells the magnifier where its caret is.
+    const bool wanted = m_inputMethod != nullptr || m_server->magnifier().followsCaret();
     for (const std::unique_ptr<TextInput>& textInput : m_textInputs) {
       wlr_surface* target = nullptr;
-      if (m_inputMethod != nullptr
+      if (wanted
           && m_focusedSurface != nullptr
           && wl_resource_get_client(textInput->input->resource) == wl_resource_get_client(m_focusedSurface->resource)) {
         target = m_focusedSurface;
@@ -330,6 +354,7 @@ namespace andromeda {
         continue;
       }
       if (textInput->input->focused_surface != nullptr) {
+        m_server->magnifier().textCaret(textInput->input->focused_surface, nullptr);
         wlr_text_input_v3_send_leave(textInput->input);
       }
       if (target != nullptr) {

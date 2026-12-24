@@ -1158,7 +1158,12 @@ namespace {
         * scale;
 
     // The value reads as text beside the track; arrow keys on the slider step it exactly.
-    const auto valueText = [integerValue, valueSuffix](double v) {
+    const bool times = joinSettingPath(path) == "andromeda.input.accessibility.zoom_level";
+    const auto valueText = [integerValue, valueSuffix, times](double v) {
+      // The magnifier's level is a factor, such as 2×.
+      if (times) {
+        return i18n::tr("settings.accessibility.times", "value", std::format("{}", std::round(v * 100.0) / 100.0));
+      }
       // A fraction or factor without a unit reads as a percentage; the stored number is unchanged.
       if (!integerValue && valueSuffix.empty()) {
         return std::format("{} %", std::llround(v * 100.0));

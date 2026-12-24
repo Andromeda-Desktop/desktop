@@ -577,6 +577,11 @@
   --component-hover-ring-radius: 20.0px;
   --component-hover-ring-stroke: 5.0px;
   --component-hover-ring-track: rgba(20, 20, 24, 0.278);
+  --component-zoom-lens: 0.3333px;
+  --component-zoom-margin: 0.125px;
+  --component-zoom-radius: 8.0px;
+  --component-zoom-ring: 2.0px;
+  --component-zoom-ring-color: rgba(255, 255, 255, 1.0);
   --component-hover-panel-width: 88.0px;
   --component-hover-panel-padding: 8.0px;
   --component-hover-panel-radius: 20.0px;

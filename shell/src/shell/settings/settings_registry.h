@@ -61,6 +61,7 @@ namespace settings {
     Accessibility,
     KeyboardHelp,
     HoverClick,
+    Zoom,
   };
 
   enum class SettingsCategory : std::uint8_t {

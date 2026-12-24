@@ -2735,7 +2735,12 @@
       "sticky-shortcut-footnote": "Sticky Keys: press Shift, Ctrl, Alt or Super one at a time for a shortcut. Press Shift five times to turn it on or off.",
       "mouse-footnote": "Mouse Keys moves the pointer with the number pad.",
       "shortcuts-footnote": "Hold the right Shift key for 8 seconds to turn Slow Keys on or off.",
-      "hover-footnote": "A small panel on the screen picks the next click. After it, a hover is a left click again."
+      "hover-footnote": "A small panel on the screen picks the next click. After it, a hover is a left click again.",
+      "zoom": "Zoom",
+      "times": "{value}×",
+      "zoom-footnote": "{toggle} turns Zoom on or off. {in} and {out} change the level.",
+      "zoom-toggle-footnote": "{toggle} turns Zoom on or off.",
+      "zoom-level-footnote": "{in} and {out} change the level."
     },
     "account": {
       "caption": "Account"
@@ -3113,6 +3118,7 @@
       "printers": "Printers",
       "accessibility": "Accessibility",
       "accessibility-keyboard": "Keyboard",
+      "accessibility-zoom": "Zoom",
       "hover-click": "Hover to Click",
       "appearance": "Appearance",
       "wallpaper": "Wallpaper",
@@ -3213,6 +3219,8 @@
         "monitors": "Monitors",
         "motion": "Motion",
         "motor-speech": "Motor and Speech",
+        "zoom": "Zoom",
+        "zoom-follow": "Follow",
         "vision": "Vision",
         "typing": "Typing",
         "pointer-keys": "Pointer",
@@ -3302,6 +3310,7 @@
         "default-apps": "Default Applications",
         "text-scale": "Text & Scale",
         "keyboard-help": "Keyboard",
+        "zoom": "Zoom",
         "hover-click": "Hover to Click",
         "motion": "Motion",
         "windows": "Behavior",
@@ -5526,6 +5535,39 @@
         "input-accessibility-hover-click-delay": {
           "label": "Delay",
           "description": "How long the pointer rests before it clicks"
+        },
+        "input-accessibility-zoom": {
+          "label": "Use Zoom",
+          "description": "Magnify the screen"
+        },
+        "input-accessibility-zoom-level": {
+          "label": "Zoom Level",
+          "description": "How much larger the screen shows"
+        },
+        "input-accessibility-zoom-style": {
+          "label": "Style",
+          "description": "The whole screen, or a window at the pointer",
+          "options": {
+            "full": "Full Screen",
+            "lens": "Lens"
+          }
+        },
+        "input-accessibility-zoom-pointer": {
+          "label": "Pointer",
+          "description": "How the magnified view follows the pointer",
+          "options": {
+            "centred": "Keep it centred",
+            "edge": "Move at the edges",
+            "proportional": "Move in proportion"
+          }
+        },
+        "input-accessibility-zoom-follow-caret": {
+          "label": "Text Cursor",
+          "description": "Keep the text cursor in view while you type"
+        },
+        "input-accessibility-zoom-follow-focus": {
+          "label": "Keyboard Focus",
+          "description": "Show the control that gets the keyboard focus"
         },
         "input-focus-follows-mouse": {
           "label": "Focus Follows Mouse",

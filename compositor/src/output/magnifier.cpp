@@ -1,0 +1,237 @@
+#include "output/magnifier.h"
+
+#include "config/config.h"
+#include "input/cursor.h"
+#include "input/cursor_internal.h"
+#include "input/seat.h"
+#include "input/text_input.h"
+#include "output/zoom.h"
+#include "server/desktop_settings_manager.h"
+#include "server/desktop_shell.h"
+#include "xwayland/xwayland.h"
+
+#include <algorithm>
+#include <format>
+#include <string>
+
+namespace andromeda {
+
+  void Magnifier::configure() {
+    m_settings = config().input.accessibility.zoom;
+    apply();
+  }
+
+  void Magnifier::step(int direction) {
+    ZoomSettings next = m_settings;
+    next.step(direction);
+    change(next);
+  }
+
+  void Magnifier::toggle() {
+    ZoomSettings next = m_settings;
+    next.enabled = !next.enabled;
+    change(next);
+  }
+
+  void Magnifier::turnOff() {
+    ZoomSettings next = m_settings;
+    next.enabled = false;
+    change(next);
+  }
+
+  void Magnifier::change(const ZoomSettings& next) {
+    if (next == m_settings) {
+      return;
+    }
+    const ZoomSettings previous = m_settings;
+    m_settings = next;
+    apply();
+    DesktopSettingsManager* settings = m_server.desktopSettingsManager();
+    if (settings == nullptr) {
+      return;
+    }
+    if (next.level != previous.level) {
+      settings->write("input.accessibility.zoom_level", std::format("{}", next.level));
+    }
+    if (next.enabled != previous.enabled) {
+      settings->write("input.accessibility.zoom", next.enabled ? "true" : "false");
+    }
+  }
+
+  Output* Magnifier::activeOutput() const {
+    for (const auto& output : m_server.outputs()) {
+      if (output.get() == m_active) {
+        return output.get();
+      }
+    }
+    const wlr_cursor* cursor = m_server.cursor()->wlr();
+    Output* under = m_server.outputAt(cursor->x, cursor->y);
+    return under != nullptr || m_server.outputs().empty() ? under : m_server.outputs().front().get();
+  }
+
+  void Magnifier::apply() {
+    if (m_server.cursor() == nullptr) {
+      return;
+    }
+    const Output* active = activeOutput();
+    m_active = active;
+    const bool lens = m_settings.style == ZoomStyle::Lens;
+    const wlr_cursor* cursor = m_server.cursor()->wlr();
+    for (const auto& output : m_server.outputs()) {
+      OutputZoom& zoom = output->zoom();
+      // A mirror shows its source's frame, magnified already.
+      const bool own = output->mirrorSource() == nullptr && (!lens || output.get() == active);
+      const double factor = own ? m_settings.factor() : 1.0;
+      if (factor > 1.0 && !zoom.magnifies()) {
+        const wlr_box box = output->layoutBox();
+        if (m_server.outputAt(cursor->x, cursor->y) == output.get()) {
+          zoom.warpPointer(cursor->x, cursor->y);
+        } else {
+          zoom.warpPointer(box.x + (box.width / 2.0), box.y + (box.height / 2.0));
+        }
+      }
+      zoom.set(factor, m_settings.style, m_settings.pointer);
+    }
+    if (InputMethodRelay* relay = m_server.inputMethodRelay(); relay != nullptr) {
+      relay->refreshTextInputFocus();
+    }
+    publishFollow();
+  }
+
+  void Magnifier::publishFollow() {
+    DesktopShell* shell = m_server.desktopShell();
+    if (shell == nullptr) {
+      return;
+    }
+    const bool on = m_settings.enabled && !m_server.sessionLocked();
+    shell->setZoomFollow(on && m_settings.followCaret, on && m_settings.followFocus);
+  }
+
+  void Magnifier::activate(Output& output) {
+    if (&output == m_active) {
+      return;
+    }
+    m_active = &output;
+    // Only the active output has a lens.
+    if (m_settings.style == ZoomStyle::Lens) {
+      apply();
+    }
+  }
+
+  void Magnifier::pointerMoved(bool absolute) {
+    if (!m_settings.enabled) {
+      return;
+    }
+    m_caretLedAt.reset();
+    const wlr_cursor* cursor = m_server.cursor()->wlr();
+    if (Output* output = m_server.outputAt(cursor->x, cursor->y); output != nullptr) {
+      activate(*output);
+      output->zoom().movePointer(cursor->x, cursor->y, absolute);
+    }
+  }
+
+  void Magnifier::pointerWarped() {
+    if (!m_settings.enabled) {
+      return;
+    }
+    const wlr_cursor* cursor = m_server.cursor()->wlr();
+    if (Output* output = m_server.outputAt(cursor->x, cursor->y); output != nullptr) {
+      activate(*output);
+      output->zoom().warpPointer(cursor->x, cursor->y);
+    }
+  }
+
+  bool Magnifier::dragging() const {
+    return m_server.seat()->wlr()->pointer_state.button_count > 0 || !m_server.cursor()->isPassthrough();
+  }
+
+  void Magnifier::textCaret(wlr_surface* surface, const wlr_box* rect) {
+    if (rect == nullptr) {
+      if (m_textCaret && m_textCaret->surface == surface) {
+        textFocusChanged();
+      }
+      return;
+    }
+    // A commit that leaves the caret where it was is no new cause.
+    if (m_textCaret
+        && m_textCaret->surface == surface
+        && m_textCaret->rect.x == rect->x
+        && m_textCaret->rect.y == rect->y
+        && m_textCaret->rect.width == rect->width
+        && m_textCaret->rect.height == rect->height) {
+      return;
+    }
+    m_textCaret = Caret{.surface = surface, .rect = *rect};
+    if (followsCaret() && !dragging()) {
+      m_caretLedAt = follow(surface, *rect);
+    }
+  }
+
+  void Magnifier::settle(const Output& output) {
+    if (!m_caretLedAt || !m_textCaret || &output != m_active || !followsCaret() || dragging()) {
+      return;
+    }
+    const auto at = cursor_detail::surfaceLayoutPosition(m_server.scene(), m_textCaret->surface);
+    if (at && at != m_caretLedAt) {
+      m_caretLedAt = follow(m_textCaret->surface, m_textCaret->rect);
+    }
+  }
+
+  void Magnifier::reported(ZoomTarget target, const wlr_box& rect) {
+    const bool wanted = target == ZoomTarget::Caret ? m_settings.followCaret : m_settings.followFocus;
+    if (!m_settings.enabled || !wanted || m_server.sessionLocked() || dragging()) {
+      return;
+    }
+    wlr_surface* surface = m_server.seat()->wlr()->keyboard_state.focused_surface;
+    if (surface == nullptr) {
+      return;
+    }
+    // The compositor knows the caret of a text input itself.
+    if (target == ZoomTarget::Caret && m_textCaret && m_textCaret->surface == surface) {
+      return;
+    }
+    m_caretLedAt.reset();
+    follow(surface, rect);
+  }
+
+  std::optional<std::pair<int, int>> Magnifier::follow(wlr_surface* surface, const wlr_box& rect) {
+    const auto at = cursor_detail::surfaceLayoutPosition(m_server.scene(), surface);
+    if (!at) {
+      return std::nullopt;
+    }
+    // Surface units per layout unit: above 1 for an X11 window drawn at native resolution.
+    const Xwayland* xwayland = m_server.xwayland();
+    const double scale = xwayland != nullptr ? xwayland->surfaceScale(surface) : 1.0;
+    // What lies outside the window is another window's.
+    const double width = surface->current.width;
+    const double height = surface->current.height;
+    const double left = rect.x / scale;
+    const double top = rect.y / scale;
+    if (left > width || top > height || left + (rect.width / scale) < 0 || top + (rect.height / scale) < 0) {
+      return at;
+    }
+    const wlr_fbox target{
+        .x = at->first + left,
+        .y = at->second + top,
+        .width = std::max(1.0, rect.width / scale),
+        .height = std::max(1.0, rect.height / scale),
+    };
+    Output* output = m_server.outputAt(target.x + (target.width / 2.0), target.y + (target.height / 2.0));
+    if (output == nullptr) {
+      return at;
+    }
+    activate(*output);
+    output->zoom().follow(target);
+    if (output->zoom().pointerDisplaced()) {
+      m_server.cursor()->hideCursor();
+    }
+    return at;
+  }
+
+  void Magnifier::contentAt(double& lx, double& ly) const {
+    if (const Output* output = m_server.outputAt(lx, ly); output != nullptr) {
+      output->zoom().contentAt(lx, ly);
+    }
+  }
+
+} // namespace andromeda

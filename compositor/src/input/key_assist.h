@@ -1,5 +1,7 @@
 #pragma once
 
+#include "output/zoom_view.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -22,6 +24,7 @@ namespace andromeda {
     bool accessibilityShortcuts = true;
     bool hoverClick = false;
     int hoverClickDelayMs = 1000;
+    ZoomSettings zoom; // input.accessibility.zoom*, the magnifier's
 
     [[nodiscard]] bool filtering() const { return stickyKeys || slowKeys || bounceKeys || mouseKeys; }
     bool operator==(const KeyAssistSettings&) const = default;

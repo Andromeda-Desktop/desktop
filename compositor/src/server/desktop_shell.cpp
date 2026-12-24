@@ -6,6 +6,7 @@
 #include "input/hover_clicker.h"
 #include "input/keyboard.h"
 #include "input/text_input.h"
+#include "output/magnifier.h"
 #include "output/output.h"
 #include "overview/overview.h"
 #include "server/global_shortcut_service.h"
@@ -78,6 +79,7 @@ namespace andromeda {
     self->sendTextInputState(resource);
     self->sendAccessibilityState(resource);
     self->sendHoverClickState(resource);
+    self->sendZoomFollow(resource);
     // A shell that binds after a restart into the lock (Server::enterRestartLock) still must start its lock screen.
     if (self->m_relocked && version >= DSK_SHELL_V1_RELOCK_SINCE_VERSION) {
       dsk_shell_v1_send_relock(resource);
@@ -301,6 +303,40 @@ namespace andromeda {
     }
   }
 
+  void DesktopShell::setZoomFollow(bool caret, bool focus) {
+    uint32_t sources = 0;
+    if (caret) {
+      sources |= DSK_SHELL_V1_ZOOM_SOURCE_CARET;
+    }
+    if (focus) {
+      sources |= DSK_SHELL_V1_ZOOM_SOURCE_FOCUS;
+    }
+    if (sources == m_zoomFollow) {
+      return;
+    }
+    m_zoomFollow = sources;
+    for (wl_resource* resource : m_resources) {
+      sendZoomFollow(resource);
+    }
+  }
+
+  void DesktopShell::sendZoomFollow(wl_resource* resource) const {
+    if (wl_resource_get_version(resource) >= DSK_SHELL_V1_ZOOM_FOLLOW_SINCE_VERSION) {
+      dsk_shell_v1_send_zoom_follow(resource, m_zoomFollow);
+    }
+  }
+
+  void DesktopShell::handleZoomRect(
+      wl_client* client, wl_resource* resource, uint32_t source, int32_t x, int32_t y, int32_t width, int32_t height
+  ) {
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr || !self->m_server.isSessionShell(client) || (self->m_zoomFollow & source) == 0) {
+      return;
+    }
+    const ZoomTarget target = source == DSK_SHELL_V1_ZOOM_SOURCE_CARET ? ZoomTarget::Caret : ZoomTarget::Focus;
+    self->m_server.magnifier().reported(target, {.x = x, .y = y, .width = width, .height = height});
+  }
+
   void DesktopShell::setTextInputState(
       bool enabled, uint32_t purpose, uint32_t hint, int x, int y, int width, int height
   ) {
@@ -517,6 +553,7 @@ namespace andromeda {
       .end_peek = DesktopShell::handleEndPeek,
       .pick_hover_click = DesktopShell::handlePickHoverClick,
       .set_hover_click_panel = DesktopShell::handleSetHoverClickPanel,
+      .zoom_rect = DesktopShell::handleZoomRect,
   };
 
   void DesktopShell::handlePeek(wl_client* /*client*/, wl_resource* resource, const char* identifier) {

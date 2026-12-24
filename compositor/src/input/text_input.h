@@ -38,6 +38,8 @@ namespace andromeda {
     void canonicalizeOwnedKeyboardKeymap(wlr_keyboard* keyboard) const;
     // Sends text to the active text input as a commit_string. False when no text input is active.
     bool commitText(std::string_view text);
+    // Enters or leaves the focused client's text inputs as the input method and the magnifier need them.
+    void refreshTextInputFocus();
 
   private:
     struct TextInput {
@@ -88,6 +90,8 @@ namespace andromeda {
     void handleKeyboardFocusChange(void* data);
     void updateTextInputFocus();
     void updateActiveTextInput();
+    // Tells the magnifier where `input`'s caret is.
+    void reportCaret(const wlr_text_input_v3& input);
     void sendStateToInputMethod();
     void updatePopupPosition(Popup& popup);
     void updatePopupPositions();

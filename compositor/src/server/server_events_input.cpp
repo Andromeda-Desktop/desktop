@@ -761,6 +761,36 @@ namespace andromeda {
     };
     wlr_keyboard_notify_key(m_seatKeyboardForTest.get(), &event);
   }
+
+  namespace {
+    constexpr wlr_touch_impl kTouchForTestImpl{.name = "harness touchscreen"};
+  } // namespace
+
+  void Server::TouchForTestDeleter::operator()(wlr_touch* touch) const {
+    wlr_touch_finish(touch);
+    delete touch;
+  }
+
+  void Server::injectTouchForTest(bool down, double x, double y) {
+    if (m_touchForTest == nullptr) {
+      m_touchForTest.reset(new wlr_touch{});
+      wlr_touch_init(m_touchForTest.get(), &kTouchForTestImpl, "harness touchscreen");
+      wl_signal_emit_mutable(&m_backend->events.new_input, &m_touchForTest->base);
+    }
+    wlr_touch* touch = m_touchForTest.get();
+    const auto now = static_cast<uint32_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+            .count()
+    );
+    if (down) {
+      wlr_touch_down_event event{.touch = touch, .time_msec = now, .touch_id = 0, .x = x, .y = y};
+      wl_signal_emit_mutable(&touch->events.down, &event);
+    } else {
+      wlr_touch_up_event event{.touch = touch, .time_msec = now, .touch_id = 0};
+      wl_signal_emit_mutable(&touch->events.up, &event);
+    }
+    wl_signal_emit_mutable(&touch->events.frame, nullptr);
+  }
 #endif
 
   void Server::addKeyboard(wlr_input_device* device) {

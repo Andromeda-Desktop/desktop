@@ -763,6 +763,7 @@ _noctalia_source_paths = [
   'src/shell/tray/tray_settings.cpp',
   'src/shell/tray/tray_menu.cpp',
   'src/shell/tray/tray_theme_path_index.cpp',
+  'src/system/accessibility_follow.cpp',
   'src/system/app_identity.cpp',
   'src/shell/wallpaper/wallpaper_paths.cpp',
   'src/shell/wallpaper/wallpaper_selection.cpp',

@@ -29,6 +29,7 @@
 #include "ui/dialogs/glyph_picker_dialog.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/string_utils.h"
 
 #include <algorithm>
 #include <array>
@@ -51,6 +52,42 @@ namespace settings {
 
     bool isDockLauncherIconPath(const std::vector<std::string>& path) {
       return path.size() == 2 && path[0] == "dock" && path[1] == "launcher_icon";
+    }
+
+    // The first shortcut bound to `action`, as its keys are printed; empty when none is.
+    std::string shortcutFor(const SettingsControl& compositor, std::string_view action) {
+      const auto bind = std::ranges::find(compositor.keybinds(), action, &CompositorKeybind::action);
+      if (bind == compositor.keybinds().end()) {
+        return {};
+      }
+      std::string mod = compositor.value("general.mod_key");
+      std::string shown;
+      for (const auto part : std::views::split(std::string_view(bind->chord), '+')) {
+        std::string key(part.begin(), part.end());
+        const std::string name = StringUtils::toLower(key);
+        if (name == "mod") {
+          key = mod.empty() ? "Super" : mod;
+        } else if (name == "equal") {
+          key = "=";
+        } else if (name == "minus") {
+          key = "−";
+        }
+        shown += shown.empty() ? key : "+" + key;
+      }
+      return shown;
+    }
+
+    std::string zoomFootnote(const SettingsControl& compositor) {
+      const std::string toggle = shortcutFor(compositor, "zoom-toggle");
+      const std::string in = shortcutFor(compositor, "zoom-in");
+      const std::string out = shortcutFor(compositor, "zoom-out");
+      if (in.empty() || out.empty()) {
+        return toggle.empty() ? std::string{}
+                              : i18n::tr("settings.accessibility.zoom-toggle-footnote", "toggle", toggle);
+      }
+      return toggle.empty()
+          ? i18n::tr("settings.accessibility.zoom-level-footnote", "in", in, "out", out)
+          : i18n::tr("settings.accessibility.zoom-footnote", "toggle", toggle, "in", in, "out", out);
     }
 
   } // namespace
@@ -748,6 +785,10 @@ namespace settings {
           footnote("shortcuts-footnote");
         } else if (entry.section == SettingsSection::HoverClick && entry.group == "~hover-click") {
           footnote("hover-footnote");
+        } else if (entry.section == SettingsSection::Zoom && entry.group == "zoom" && ctx.compositorSettings != nullptr) {
+          if (const std::string text = zoomFootnote(*ctx.compositorSettings); !text.empty()) {
+            page_rows::addFootnote(*activeGroupBody, text, scale);
+          }
         }
       }
       const std::size_t childrenBefore = activeGroupBody->children().size();

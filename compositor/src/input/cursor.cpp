@@ -12,6 +12,7 @@
 #include "input/toplevel_drag.h"
 #include "input/xcursor_matcher.h"
 #include "lock/session_lock.h"
+#include "output/magnifier.h"
 #include "overview/overview.h"
 #include "scene/quit_confirm.h"
 #include "scene/ssd_frame.h"
@@ -942,16 +943,18 @@ namespace andromeda {
     }
   }
 
-  void Cursor::hoverMoved() {
+  void Cursor::hoverMoved(bool absolute) {
     if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
       hover->pointerMoved();
     }
+    m_server->magnifier().pointerMoved(absolute);
   }
 
   void Cursor::hoverWarped() {
     if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
       hover->pointerWarped();
     }
+    m_server->magnifier().pointerWarped();
   }
 
   void Cursor::onAxis(Cursor* self, void* data) {
@@ -1047,7 +1050,8 @@ namespace andromeda {
     confineRuleDelta(&dx, &dy);
     promotePendingModRightResize(m_cursor->x + dx, m_cursor->y + dy);
     wlr_cursor_move(m_cursor, &event->pointer->base, dx, dy);
-    hoverMoved();
+    // A remote pointer's coordinates refer to the unmagnified picture it sees, so only a local one points at the screen.
+    hoverMoved(m_server->physicalInputDevice(&event->pointer->base));
     processMotion(event->time_msec, oldX, oldY);
   }
 

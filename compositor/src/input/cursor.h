@@ -346,9 +346,11 @@ namespace andromeda {
     bool scrollTabBar(const wlr_pointer_axis_event* event, int orientation);
     void handleFrame();
     void handleConstraintDestroy();
-    // Hover to click counts a rest after the user's own moves only.
-    void hoverMoved();
+    // Hover to click counts a rest after the user's own moves only. `absolute`: the device points at the screen.
+    void hoverMoved(bool absolute = false);
     void hoverWarped();
+    // The content under a touch: the magnifier shows it elsewhere than it lies.
+    void touchPoint(wlr_input_device& device, double x, double y, double* lx, double* ly) const;
     void hoverPointerLock();
     void handleTouchDown(void* data);
     void handleTouchUp(void* data);

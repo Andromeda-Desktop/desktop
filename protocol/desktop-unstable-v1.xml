@@ -685,6 +685,33 @@
       </description>
       <arg name="surface" type="object" interface="wl_surface" allow-null="true"/>
     </request>
+
+    <enum name="zoom_source" bitfield="true" since="14">
+      <entry name="caret" value="1" summary="the text caret"/>
+      <entry name="focus" value="2" summary="the control with keyboard focus"/>
+    </enum>
+
+    <event name="zoom_follow" since="14">
+      <description summary="what the screen magnifier wants to hear of">
+        Sent on bind and on every change. While a bit is set, the shell reports
+        that rectangle of the focused window, as accessibility gives it. Both
+        are clear while zoom is off and while the session is locked.
+      </description>
+      <arg name="sources" type="uint" enum="zoom_source"/>
+    </event>
+
+    <request name="zoom_rect" since="14">
+      <description summary="where the caret or the focused control is">
+        The rectangle in the coordinates of the focused window's surface. No
+        text of it is sent. The magnifier brings it into view; it is ignored
+        while that source is not wanted, or when it lies outside the window.
+      </description>
+      <arg name="source" type="uint" enum="zoom_source"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
   </interface>
 
   <interface name="dsk_global_shortcuts_session_v1" version="1">

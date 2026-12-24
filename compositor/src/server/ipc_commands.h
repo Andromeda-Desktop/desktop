@@ -71,6 +71,7 @@ namespace andromeda {
     static nlohmann::json lockKeysForTest(Server& server, std::string_view arg);
     static nlohmann::json lockHideForTest(Server& server, std::string_view arg);
     static nlohmann::json seatKeyForTest(Server& server, std::string_view arg);
+    static nlohmann::json touchForTest(Server& server, std::string_view arg);
     static nlohmann::json lidForTest(Server& server, std::string_view arg);
     static nlohmann::json blurCompositeSplit(Server& server, std::string_view arg);
     static nlohmann::json planeCursor(Server& server, std::string_view arg);

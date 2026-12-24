@@ -130,6 +130,7 @@ class BluetoothService;
 class BrightnessService;
 class KeyboardBacklightService;
 class DebugService;
+class AccessibilityFollow;
 class SessionActivityWatch;
 class AndromedaShellService;
 class SystemHealthService;
@@ -377,6 +378,7 @@ private:
   CalendarService m_calendarService;
   CalendarReminderMonitor m_calendarReminderMonitor{m_configService, m_notificationManager};
   std::unique_ptr<SessionBus> m_bus;
+  std::unique_ptr<AccessibilityFollow> m_accessibilityFollow;
   std::unique_ptr<SessionActivityWatch> m_sessionActivity;
   // Set when the early session bus connection fails. Reported once i18n has been
   // initialized in initStyleThemeAndWayland().

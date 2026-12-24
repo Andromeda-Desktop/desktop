@@ -123,6 +123,9 @@ namespace {
                 {.enabled = enabled != 0, .action = action, .sticky = sticky != 0, .paused = paused != 0}
             );
           },
+      .zoom_follow = [](void* data, dsk_shell_v1*, uint32_t sources) {
+        static_cast<ShellWaylandConnection*>(data)->onZoomFollow(sources);
+      },
   };
 
   template <typename T> T* bindAs(wl_registry* registry, std::uint32_t name, const wl_interface& iface, std::uint32_t version) {
@@ -457,6 +460,28 @@ void ShellWaylandConnection::setHoverClickPanel(wl_surface* surface) {
   if (m_desktopShell != nullptr
       && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_SET_HOVER_CLICK_PANEL_SINCE_VERSION) {
     dsk_shell_v1_set_hover_click_panel(m_desktopShell, surface);
+  }
+}
+
+void ShellWaylandConnection::setZoomFollowCallback(std::function<void(std::uint32_t sources)> callback) {
+  m_zoomFollowCallback = std::move(callback);
+  if (m_zoomFollowCallback && m_zoomFollow != 0) {
+    m_zoomFollowCallback(m_zoomFollow);
+  }
+}
+
+void ShellWaylandConnection::onZoomFollow(std::uint32_t sources) {
+  m_zoomFollow = sources;
+  if (m_zoomFollowCallback) {
+    m_zoomFollowCallback(sources);
+  }
+}
+
+void ShellWaylandConnection::sendZoomRect(
+    std::uint32_t source, std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height
+) {
+  if (m_desktopShell != nullptr && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_ZOOM_RECT_SINCE_VERSION) {
+    dsk_shell_v1_zoom_rect(m_desktopShell, source, x, y, width, height);
   }
 }
 

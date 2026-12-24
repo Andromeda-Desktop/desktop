@@ -9,6 +9,7 @@
 #include "dbus/idle/screensaver_service.h"
 #include "dbus/polkit/polkit_poll_source.h"
 #include "dbus/session_bus_poll_source.h"
+#include "system/accessibility_follow.h"
 #include "dbus/system_bus_poll_source.h"
 #include "pipewire/pipewire_poll_source.h"
 #include "pipewire/pipewire_spectrum_poll_source.h"
@@ -21,6 +22,9 @@ std::vector<PollSource*> Application::currentPollSources() {
   std::vector<PollSource*> sources;
   if (m_poll.bus != nullptr) {
     sources.push_back(m_poll.bus.get());
+  }
+  if (m_accessibilityFollow != nullptr) {
+    sources.push_back(m_accessibilityFollow.get());
   }
   if (screenSaver() != nullptr
       && screenSaver()->hasScreenSaverBus()

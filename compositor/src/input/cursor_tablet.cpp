@@ -45,7 +45,9 @@ namespace andromeda {
     const double oldX = m_cursor->x;
     const double oldY = m_cursor->y;
     m_server->remapTablets();
-    if (event->tool->type == WLR_TABLET_TOOL_TYPE_MOUSE || event->tool->type == WLR_TABLET_TOOL_TYPE_LENS) {
+    const bool relative =
+        event->tool->type == WLR_TABLET_TOOL_TYPE_MOUSE || event->tool->type == WLR_TABLET_TOOL_TYPE_LENS;
+    if (relative) {
       wlr_cursor_move(m_cursor, &event->tablet->base, event->dx, event->dy);
     } else {
       if ((event->updated_axes & WLR_TABLET_TOOL_AXIS_X) != 0) {
@@ -56,7 +58,7 @@ namespace andromeda {
       }
       wlr_cursor_warp_absolute(m_cursor, &event->tablet->base, state->x, state->y);
     }
-    hoverMoved();
+    hoverMoved(!relative);
     processTabletMotion(event->time_msec, oldX, oldY, state, event->tablet);
     if (state->emulating) {
       return;
@@ -98,7 +100,7 @@ namespace andromeda {
       const double oldY = m_cursor->y;
       m_server->remapTablets();
       wlr_cursor_warp_absolute(m_cursor, &event->tablet->base, event->x, event->y);
-      hoverMoved();
+      hoverMoved(true);
       processTabletMotion(event->time_msec, oldX, oldY, state, event->tablet);
       return;
     }

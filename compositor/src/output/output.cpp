@@ -20,6 +20,7 @@
 #include "output/hdr_format.h"
 #include "output/hdr_metadata.h"
 #include "output/identity.h"
+#include "output/magnifier.h"
 #include "output/mirror.h"
 #include "output/zoom.h"
 #include "output/mode_selection.h"
@@ -1875,56 +1876,6 @@ namespace andromeda {
     wlr_surface_set_preferred_buffer_scale(surface, static_cast<int32_t>(std::ceil(self->m_output->scale)));
   }
 
-  void Output::setZoom(double factor) {
-    constexpr double kMaxZoom = 16.0;
-    factor = std::clamp(factor, 1.0, kMaxZoom);
-    if (factor == m_zoom.target() || m_output->transform != WL_OUTPUT_TRANSFORM_NORMAL) {
-      return;
-    }
-    m_zoom.to(factor);
-    showZoom();
-  }
-
-  void Output::showZoom() {
-    const bool magnified = m_zoom.magnifies();
-    if (magnified != std::exchange(m_magnified, magnified)) {
-      // The cursor is drawn into the frame so it is magnified with everything under it.
-      wlr_output_lock_software_cursors(m_output, magnified);
-      applyDirectScanoutConfig();
-      if (!magnified && m_zoomSwapchain != nullptr) {
-        wlr_swapchain_destroy(std::exchange(m_zoomSwapchain, nullptr));
-      }
-    }
-    wlr_damage_ring_add_whole(&m_sceneOutput->damage_ring);
-    wlr_output_schedule_frame(m_output);
-  }
-
-  wlr_fbox Output::zoomView() const {
-    const wlr_box box = layoutBox();
-    const wlr_cursor* cursor = m_server->cursor()->wlr();
-    return zoomBox(cursor->x - box.x, cursor->y - box.y, box.width, box.height, m_zoom.shown());
-  }
-
-  std::optional<wlr_fbox> Output::applyZoom(wlr_output_state& state) {
-    if (m_output->swapchain == nullptr) {
-      return std::nullopt;
-    }
-    const int width = m_output->swapchain->width;
-    const int height = m_output->swapchain->height;
-    if (m_zoomSwapchain != nullptr && (m_zoomSwapchain->width != width || m_zoomSwapchain->height != height)) {
-      wlr_swapchain_destroy(std::exchange(m_zoomSwapchain, nullptr));
-    }
-    if (m_zoomSwapchain == nullptr) {
-      m_zoomSwapchain = wlr_swapchain_create(m_output->allocator, width, height, &m_output->swapchain->format);
-    }
-    const wlr_fbox view = zoomView();
-    if (m_zoomSwapchain == nullptr || !renderZoom(m_server->renderer(), m_zoomSwapchain, state, view, m_output->scale)) {
-      kLog.warn("{}: the magnified frame could not be drawn; showing it unmagnified", m_output->name);
-      return std::nullopt;
-    }
-    return view;
-  }
-
   // One line per rendered frame: monotonic ns at build, output name, CPU build ns, GPU render ns, then effect work
   // (fx_frame_stats): blurs blur_px lens lens_px backdrop_rebuilds backdrop_px fp16_passes, cpu and GPU-exec ns, rects
   // rect_px, then the damage: pixel count, x y width height of its extents; then the last presentation before the
@@ -2066,9 +2017,6 @@ namespace andromeda {
     }
     if (m_blackFrame != nullptr) {
       wlr_buffer_unlock(m_blackFrame);
-    }
-    if (m_zoomSwapchain != nullptr) {
-      wlr_swapchain_destroy(m_zoomSwapchain);
     }
     if (m_mirrorSource != nullptr) {
       m_mirrorSource->detachMirrorTarget();
@@ -2597,7 +2545,7 @@ namespace andromeda {
     return wlr_buffer_lock(m_blackFrame);
   }
 
-  Output::CaptureRedaction::CaptureRedaction(Output& output, const wlr_output_state& state, std::optional<wlr_fbox> zoom)
+  Output::CaptureRedaction::CaptureRedaction(Output& output, const wlr_output_state& state, const ZoomFrame* zoom)
       : m_output(output), m_zoom(zoom) {
     if ((state.committed & WLR_OUTPUT_STATE_BUFFER) == 0 || state.buffer == nullptr) {
       return;
@@ -2651,7 +2599,7 @@ namespace andromeda {
   }
 
   Output::SceneCommit::SceneCommit(
-      Output& output, const wlr_output_state& state, bool grouped, std::optional<wlr_fbox> zoom
+      Output& output, const wlr_output_state& state, bool grouped, const ZoomFrame* zoom
   )
       : m_output(output), m_redaction(output, state, zoom), m_grouped(grouped) {
     if ((state.committed & WLR_OUTPUT_STATE_BUFFER) == 0 || state.buffer == nullptr) {
@@ -2684,7 +2632,7 @@ namespace andromeda {
     self->m_commit.disconnect();
   }
 
-  std::vector<wlr_box> Output::secureFrameBoxes(const DskSurfaceManager& dsk, const std::optional<wlr_fbox>& zoom) const {
+  std::vector<wlr_box> Output::secureFrameBoxes(const DskSurfaceManager& dsk, const ZoomFrame* zoom) const {
     struct Collect {
       const DskSurfaceManager* dsk;
       int x;
@@ -2725,28 +2673,37 @@ namespace andromeda {
     int transformedHeight = 0;
     wlr_output_transformed_resolution(m_output, &transformedWidth, &transformedHeight);
     const double scale = m_output->scale;
-    // The magnifier draws its view over the whole frame, `magnify` times larger, with bilinear filtering: a pixel up
-    // to `magnify` past a box edge still blends secure content.
-    const double magnify = zoom ? layoutBox().width / zoom->width : 1.0;
-    const int pad = zoom ? static_cast<int>(std::ceil(magnify)) : 0;
     std::vector<wlr_box> pixels;
     pixels.reserve(collect.boxes.size());
-    for (const wlr_box& box : collect.boxes) {
-      const double x = zoom ? (box.x - zoom->x) * magnify : box.x;
-      const double y = zoom ? (box.y - zoom->y) * magnify : box.y;
+    const auto add = [&](double x, double y, double width, double height, int pad) {
       const int x0 = static_cast<int>(std::floor(x * scale)) - pad;
       const int y0 = static_cast<int>(std::floor(y * scale)) - pad;
       const wlr_box scaled{
           .x = x0,
           .y = y0,
-          .width = static_cast<int>(std::ceil((x + (box.width * magnify)) * scale)) + pad - x0,
-          .height = static_cast<int>(std::ceil((y + (box.height * magnify)) * scale)) + pad - y0,
+          .width = static_cast<int>(std::ceil((x + width) * scale)) + pad - x0,
+          .height = static_cast<int>(std::ceil((y + height) * scale)) + pad - y0,
       };
       wlr_box transformed{};
       wlr_box_transform(
           &transformed, &scaled, wlr_output_transform_invert(m_output->transform), transformedWidth, transformedHeight
       );
       pixels.push_back(transformed);
+    };
+    for (const wlr_box& box : collect.boxes) {
+      // A lens leaves the rest of the frame as it is.
+      if (zoom == nullptr || zoom->lens) {
+        add(box.x, box.y, box.width, box.height, 0);
+      }
+      if (zoom == nullptr) {
+        continue;
+      }
+      // The magnifier draws its source `magnify` times larger into its destination, with bilinear filtering: a pixel
+      // up to `magnify` past a box edge still blends secure content.
+      const ZoomPlacement& view = zoom->placement;
+      const double magnify = view.dest.width / view.source.width;
+      add(view.dest.x + ((box.x - view.source.x) * magnify), view.dest.y + ((box.y - view.source.y) * magnify),
+          box.width * magnify, box.height * magnify, static_cast<int>(std::ceil(magnify)));
     }
     return pixels;
   }
@@ -2798,7 +2755,7 @@ namespace andromeda {
     return lockedBlackBuffer(frame->width, frame->height);
   }
 
-  wlr_buffer* Output::redactedCaptureFrame(wlr_buffer* frame, const std::optional<wlr_fbox>& zoom) {
+  wlr_buffer* Output::redactedCaptureFrame(wlr_buffer* frame, const ZoomFrame* zoom) {
     if (!m_server->outputCaptureListening(m_output)) {
       return nullptr;
     }
@@ -2806,13 +2763,16 @@ namespace andromeda {
     if (m_server->sessionLocked()) {
       return lockedBlackBuffer(frame->width, frame->height);
     }
+    // Captures show the screen unmagnified.
+    wlr_buffer* plain = zoom != nullptr ? zoom->plain.get() : nullptr;
+    const auto unredacted = [plain] { return plain != nullptr ? wlr_buffer_lock(plain) : nullptr; };
     const DskSurfaceManager* dsk = m_server->dskSurfaces();
     if (dsk == nullptr || !dsk->anySecure()) {
-      return nullptr;
+      return unredacted();
     }
     if (m_mirrorSource == nullptr) {
-      const std::vector<wlr_box> boxes = secureFrameBoxes(*dsk, zoom);
-      return boxes.empty() ? nullptr : redactFrame(frame, boxes);
+      const std::vector<wlr_box> boxes = secureFrameBoxes(*dsk, nullptr);
+      return boxes.empty() ? unredacted() : redactFrame(plain != nullptr ? plain : frame, boxes);
     }
     Output& source = *m_mirrorSource;
     if (source.m_lastFrame == nullptr) {
@@ -3370,8 +3330,8 @@ namespace andromeda {
         fx_renderer_defer_submits(m_server->renderer(), true);
         built = wlr_scene_output_build_state(m_sceneOutput, &state, &sceneOptions);
         // Inside the deferral: its submit queues behind the scene's, so main never waits for the frame's flush.
-        if (built && m_zoom.shown() > 1.0) {
-          frame.zoom = applyZoom(state);
+        if (built) {
+          frame.zoom = m_zoom.draw(state);
         }
         fx_renderer_defer_submits(m_server->renderer(), false);
         m_stallProbe.mark(StallProbe::Mark::BuildEnd);
@@ -3475,7 +3435,7 @@ namespace andromeda {
     const bool effectsEligible = frame.effectsEligible;
     const bool animationsActive = frame.animationsActive;
     const bool gammaPending = frame.gammaPending;
-    const std::optional<wlr_fbox>& zoom = frame.zoom;
+    const ZoomFrame* zoom = frame.zoom ? &*frame.zoom : nullptr;
     bool& commitFailed = frame.commitFailed;
     bool& busyRetry = frame.busyRetry;
     if (frame.rendered) {
@@ -3578,7 +3538,8 @@ namespace andromeda {
           if (m_mirrorTargets > 0) {
             keepFrameForMirrors(state.buffer, zoom);
           }
-          captureThemeFrame(state.buffer);
+          // The theme fade draws its picture into the scene, so a magnified one would be magnified twice.
+          captureThemeFrame(zoom != nullptr ? zoom->plain.get() : state.buffer);
           m_lastCommitTearing = commitTearing;
           m_trackingPresentation = true;
           m_trackedPresentationCommitSeq = m_output->commit_seq;
@@ -3829,6 +3790,7 @@ namespace andromeda {
     if (DesktopOutputManager* manager = m_server->desktopOutputManager()) {
       manager->broadcast(*this);
     }
+    m_server->magnifier().outputsChanged();
   }
 
   void Output::dropMirrorSource() {
@@ -3856,7 +3818,7 @@ namespace andromeda {
     keepFrameForMirrors(nullptr);
   }
 
-  void Output::keepFrameForMirrors(wlr_buffer* frame, const std::optional<wlr_fbox>& zoom) {
+  void Output::keepFrameForMirrors(wlr_buffer* frame, const ZoomFrame* zoom) {
     if (frame != nullptr) {
       wlr_buffer_lock(frame);
     }

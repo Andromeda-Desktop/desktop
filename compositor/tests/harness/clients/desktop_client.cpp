@@ -30,7 +30,7 @@
 //                                            version 13: "peek WINDOW_ID" and "end-peek". Version 14 prints
 //                                            "accessibility features=F latched=L locked=K", "accessibility-toggled
 //                                            feature=F enabled=E" and "hover-click enabled=E action=A sticky=S
-//                                            paused=P". "hover-pick CHOICE" picks on the panel; "hover-panel" maps a
+//                                            paused=P" and "zoom-follow sources=S". "hover-pick CHOICE" picks on the panel; "hover-panel" maps a
 //                                            40x200 overlay at the middle of the right edge as that panel (prints
 //                                            "hover-panel"), "hover-panel-close" destroys it. With version 6:
 //                                            "sleep-ready". With version 5: "shortcuts-open APP", "shortcut-add ID
@@ -222,6 +222,11 @@ namespace {
     std::fflush(stdout);
   }
 
+  void onShellZoomFollow(void*, dsk_shell_v1*, uint32_t sources) {
+    std::println("zoom-follow sources={}", sources);
+    std::fflush(stdout);
+  }
+
   constexpr int kPanelWidth = 40;
   constexpr int kPanelHeight = 200;
 
@@ -323,6 +328,7 @@ namespace {
       .accessibility_state = onShellAccessibilityState,
       .accessibility_toggled = onShellAccessibilityToggled,
       .hover_click_state = onShellHoverClickState,
+      .zoom_follow = onShellZoomFollow,
   };
 
   uint32_t gSettingsVersion = 2;

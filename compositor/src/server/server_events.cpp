@@ -25,6 +25,7 @@
 #include "output/identity.h"
 #include "output/mirror.h"
 #include "output/lid_hold.h"
+#include "output/magnifier.h"
 #include "output/output.h"
 #include "overview/overview.h"
 #include "protocols/xdg_dirs.h"
@@ -116,6 +117,9 @@ namespace andromeda {
       for (const auto& output : m_outputs) {
         output->markDirty(Dirty::LayerArrange);
       }
+    }
+    if (effects.zoom) {
+      m_magnifier->configure();
     }
     if (effects.input) {
       applyKeyboardConfig();

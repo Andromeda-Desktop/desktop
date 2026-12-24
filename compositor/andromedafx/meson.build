@@ -30,6 +30,7 @@ andromedafx_sources = files(
   'render/pixel_format.c',
   'render/fx_renderer/backdrop_probe.c',
   'render/fx_renderer/fx_framebuffer.c',
+  'render/fx_renderer/fx_magnified_window.c',
   'render/fx_renderer/fx_offscreen_buffers.c',
   'render/fx_renderer/fx_pass.c',
   'render/fx_renderer/fx_renderer.c',

@@ -51,6 +51,8 @@ namespace andromeda {
     // A key gesture turned a feature on or off.
     void sendAccessibilityToggled(AssistFeature feature, bool enabled);
     void setHoverClick(bool enabled, HoverChoice choice, bool sticky, bool paused);
+    // What the screen magnifier wants the shell to report from accessibility.
+    void setZoomFollow(bool caret, bool focus);
     // Rect is in output coordinates. Shells that bound version 3 get the state on bind and on every change.
     void setTextInputState(bool enabled, uint32_t purpose, uint32_t hint, int x, int y, int width, int height);
     // Both reach only shells that bound version 3. sendRecovered does nothing unless sendRelock came before it.
@@ -104,6 +106,9 @@ namespace andromeda {
     static void handleEndPeek(wl_client* client, wl_resource* resource);
     static void handlePickHoverClick(wl_client* client, wl_resource* resource, uint32_t choice);
     static void handleSetHoverClickPanel(wl_client* client, wl_resource* resource, wl_resource* surface);
+    static void handleZoomRect(
+        wl_client* client, wl_resource* resource, uint32_t source, int32_t x, int32_t y, int32_t width, int32_t height
+    );
     static void handleResourceDestroyed(wl_resource* resource);
     struct UtilityRegistration {
       wl_resource* owner = nullptr;
@@ -120,6 +125,7 @@ namespace andromeda {
     void sendTextInputState(wl_resource* resource) const;
     void sendAccessibilityState(wl_resource* resource) const;
     void sendHoverClickState(wl_resource* resource) const;
+    void sendZoomFollow(wl_resource* resource) const;
     // Fades every window out but the peeked ones and the dialogs attached to them; with none peeked, fades all back.
     void applyPeek();
 
@@ -142,6 +148,7 @@ namespace andromeda {
       bool paused = false;
       bool operator==(const HoverClickState&) const = default;
     } m_hoverClick;
+    uint32_t m_zoomFollow = 0; // dsk_shell_v1 zoom_source bits
     bool m_relocked = false;
     bool m_restartPending = false;
     // The shell that sent the freeze_frame not yet answered; nullptr when none waits.

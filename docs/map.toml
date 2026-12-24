@@ -31,6 +31,14 @@ test = "compositor/tests/harness"
 build = "compositor"
 
 [[feature]]
+name = "accessibility: screen magnifier (zoom)"
+keywords = ["zoom", "magnifier", "magnify", "lens", "low vision"]
+module = "compositor"
+entry = ["compositor/src/output/magnifier.cpp", "compositor/src/output/zoom_view.cpp", "compositor/src/output/zoom.cpp", "shell/src/system/accessibility_follow.cpp"]
+test = "compositor/tests/unit/zoom_view.cpp"
+build = "compositor"
+
+[[feature]]
 name = "input: gestures"
 keywords = ["gesture", "swipe", "pinch", "touchpad", "gestures"]
 module = "compositor"

@@ -35,6 +35,7 @@ namespace settings {
     constexpr std::array<S, 1> kAccessibility{S::Accessibility};
     constexpr std::array<S, 1> kKeyboardHelp{S::KeyboardHelp};
     constexpr std::array<S, 1> kHoverClick{S::HoverClick};
+    constexpr std::array<S, 1> kZoom{S::Zoom};
 
     constexpr PageGroup kConn = PageGroup::Connectivity;
     constexpr PageGroup kPers = PageGroup::Personalize;
@@ -44,7 +45,7 @@ namespace settings {
     constexpr PageGroup kMore = PageGroup::More;
 
     // IA order (.agent/mockups/settings-ia.html).
-    const std::array<SettingsPage, 33> kPages{{
+    const std::array<SettingsPage, 34> kPages{{
         {"wifi", kConn, "wifi", {}},
         {"bluetooth", kConn, "bluetooth", {}},
         {"network", kConn, "world", {}},
@@ -67,7 +68,7 @@ namespace settings {
         {"default-apps", kApps, "apps", kDefaultApps},
         {"privacy", kSys, "shield-lock", kPrivacy},
         {"accessibility", kSys, "accessible", kAccessibility, true, {},
-         "sticky slow bounce mouse keys dwell hover click assistive"},
+         "sticky slow bounce mouse keys dwell hover click zoom magnifier assistive"},
         {"date-time", kSys, "clock", kDateTime},
         {"software-update", kSys, "download", {}},
         {"about", kSys, "info-circle", kAbout},
@@ -79,6 +80,7 @@ namespace settings {
         {"language", kSys, "language", kLanguage, false, "date-time"},
         {"accessibility-keyboard", kSys, "keyboard", kKeyboardHelp, false, "accessibility"},
         {"hover-click", kSys, "focus-2", kHoverClick, false, "accessibility"},
+        {"accessibility-zoom", kSys, "zoom-in", kZoom, false, "accessibility"},
     }};
 
     // Legacy section ids that no longer name a page of their own.
@@ -368,6 +370,12 @@ namespace settings {
         {"andromeda.input.accessibility.accessibility_shortcuts", "~shortcuts"},
         {"andromeda.input.accessibility.hover_click", "~hover-click"},
         {"andromeda.input.accessibility.hover_click_delay", "~hover-click"},
+        {"andromeda.input.accessibility.zoom", "zoom"},
+        {"andromeda.input.accessibility.zoom_style", "zoom"},
+        {"andromeda.input.accessibility.zoom_level", "zoom"},
+        {"andromeda.input.accessibility.zoom_pointer", "zoom-follow"},
+        {"andromeda.input.accessibility.zoom_follow_caret", "zoom-follow"},
+        {"andromeda.input.accessibility.zoom_follow_focus", "zoom-follow"},
     });
     // The Accessibility page in order. A row whose own page is another one shows there too.
     struct ListRule {
@@ -376,6 +384,7 @@ namespace settings {
       std::string_view glyph;
     };
     constexpr auto kAccessibilityRows = std::to_array<ListRule>({
+        {"accessibility.zoom", "vision", "zoom-in"},
         {"accessibility.text_size", "vision", "text-size"},
         {"andromeda.appearance.increase_contrast", "vision", "contrast-2"},
         {"accessibility.high_contrast", "vision", "contrast-2"},

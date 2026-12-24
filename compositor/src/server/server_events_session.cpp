@@ -22,6 +22,7 @@
 #include "lock/session_lock.h"
 #include "output/display_store.h"
 #include "output/identity.h"
+#include "output/magnifier.h"
 #include "output/mirror.h"
 #include "output/output.h"
 #include "overview/overview.h"
@@ -299,6 +300,9 @@ namespace andromeda {
         leaveLock();
         promptLayerShellAccess();
       }
+    }
+    if (locked(from) != locked(next)) {
+      m_magnifier->publishFollow();
     }
     if (m_screenActivity != nullptr) {
       m_screenActivity->setActivity(next);

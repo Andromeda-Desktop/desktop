@@ -173,6 +173,7 @@ namespace andromeda {
   class AssistKeyboard;
   class AssistPointer;
   class HoverClicker;
+  class Magnifier;
   class Cursor;
   class EisInput;
   class InputCapture;
@@ -260,6 +261,7 @@ namespace andromeda {
     [[nodiscard]] AssistKeyboard* assistKeyboard() const { return m_assistKeyboard.get(); }
     // Null while hover to click is off.
     [[nodiscard]] HoverClicker* hoverClicker() const { return m_hoverClicker.get(); }
+    [[nodiscard]] Magnifier& magnifier() const { return *m_magnifier; }
     [[nodiscard]] AssistPointer& assistPointer();
     [[nodiscard]] bool physicalInputDevice(const wlr_input_device* device) const;
     [[nodiscard]] bool keyboardKeyConsumed(wlr_keyboard* keyboard, uint32_t keycode) const;
@@ -389,6 +391,8 @@ namespace andromeda {
     // Presses or releases an evdev key on a seat keyboard, which takes the path of a physical device rather than a
     // virtual keyboard's. The first call attaches that keyboard.
     void injectSeatKeyForTest(uint32_t keycode, bool pressed);
+    // Puts a finger on a harness touchscreen at a share of the whole layout, or lifts it; the first call attaches it.
+    void injectTouchForTest(bool down, double x, double y);
 #endif
     [[nodiscard]] Ipc* ipc() const { return m_ipc.get(); }
     [[nodiscard]] const ScreenCastCommand& screenCastCommand() const { return m_screenCastCommand; }
@@ -1329,6 +1333,10 @@ namespace andromeda {
       void operator()(wlr_keyboard* keyboard) const;
     };
     std::unique_ptr<wlr_keyboard, SeatKeyboardForTestDeleter> m_seatKeyboardForTest;
+    struct TouchForTestDeleter {
+      void operator()(wlr_touch* touch) const;
+    };
+    std::unique_ptr<wlr_touch, TouchForTestDeleter> m_touchForTest;
 #endif
     wlr_scene_tree* m_bannerTree = nullptr;
     std::unique_ptr<FpsOverlay> m_fpsOverlay;
@@ -1673,6 +1681,7 @@ namespace andromeda {
     TeardownStep m_stepEventSources{this, &Server::removeEventSources};
     std::unique_ptr<Cursor> m_cursor;
     std::unique_ptr<Gestures> m_gestures;
+    std::unique_ptr<Magnifier> m_magnifier; // outlives the seat, the relay and the outputs, which report to it
     std::unique_ptr<Seat> m_seat;
     TeardownStep m_stepDataControl{this, &Server::denyDataControl};
     std::unique_ptr<InputMethodRelay> m_inputMethodRelay;

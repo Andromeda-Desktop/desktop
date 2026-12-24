@@ -1230,13 +1230,19 @@ namespace andromeda {
 
   nlohmann::json IpcCommands::zoom(Server& server, std::string_view /*arg*/) {
     nlohmann::json outputs = nlohmann::json::array();
+    const auto box = [](const ZoomRect& rect) {
+      return nlohmann::json{{"x", rect.x}, {"y", rect.y}, {"width", rect.width}, {"height", rect.height}};
+    };
     for (const auto& output : server.outputs()) {
-      const wlr_fbox view = output->zoomView();
-      outputs.push_back({
-          {"name", output->wlr()->name},
-          {"factor", output->shownZoom()},
-          {"view", {{"x", view.x}, {"y", view.y}, {"width", view.width}, {"height", view.height}}},
-      });
+      const OutputZoom& magnifier = output->zoom();
+      const ZoomPlacement placement = magnifier.placement();
+      nlohmann::json entry{
+          {"name", output->wlr()->name}, {"factor", magnifier.shown()}, {"view", box(placement.source)}
+      };
+      if (magnifier.lens() && magnifier.magnifies()) {
+        entry["lens"] = box(placement.dest);
+      }
+      outputs.push_back(std::move(entry));
     }
     return nlohmann::json{{"ok", std::move(outputs)}};
   }
@@ -1877,6 +1883,20 @@ namespace andromeda {
     return nlohmann::json{{"ok", nullptr}};
   }
 
+  nlohmann::json IpcCommands::touchForTest(Server& server, std::string_view arg) {
+    std::istringstream input{std::string(arg)};
+    std::string action;
+    double x = 0;
+    double y = 0;
+    input >> action >> x >> y;
+    std::string extra;
+    if (input.fail() || (input >> extra) || (action != "down" && action != "up") || x < 0 || x > 1 || y < 0 || y > 1) {
+      return nlohmann::json{{"err", "expected down|up <x 0..1> <y 0..1>"}};
+    }
+    server.injectTouchForTest(action == "down", x, y);
+    return nlohmann::json{{"ok", nullptr}};
+  }
+
   nlohmann::json IpcCommands::lidForTest(Server& server, std::string_view arg) {
     if (arg == "gone") {
       server.removeLidForTest();
@@ -2151,6 +2171,9 @@ namespace andromeda {
       {"seat-key-test", "<press|release|tap> <evdev key code>",
        "press or release a key on a seat keyboard, as a physical keyboard would and unlike a virtual one (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::seatKeyForTest, nullptr},
+      {"touch-test", "<down|up> <x 0..1> <y 0..1>",
+       "put a finger on a touchscreen or lift it, at a share of the whole layout (harness only)",
+       IpcCommandGroup::Harness, true, &IpcCommands::touchForTest, nullptr},
       {"lid-test", "<open|closed|gone|suspend|resume>",
        "set the lid as a lid switch would, remove it, or remove it in a session suspend and resume (harness only)", IpcCommandGroup::Harness, true,
        &IpcCommands::lidForTest, nullptr},

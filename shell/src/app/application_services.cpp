@@ -111,6 +111,7 @@
 #include "shell/wallpaper/panel/wallpaper_panel.h"
 #include "shell/wallpaper/wallpaper_paths.h"
 #include "shell/auth/clock_style.h"
+#include "system/accessibility_follow.h"
 #include "system/brightness_schedule.h"
 #include "system/brightness_service.h"
 #include "system/distro_info.h"
@@ -1332,6 +1333,19 @@ void Application::initWaylandCallbacks() {
         m_liveAppearance.set(key, value);
       });
     }
+  });
+  m_wayland.setZoomFollowCallback([this](std::uint32_t sources) {
+    if (m_bus == nullptr) {
+      return;
+    }
+    if (m_accessibilityFollow == nullptr) {
+      m_accessibilityFollow = std::make_unique<AccessibilityFollow>(
+          [this](std::uint32_t source, std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height) {
+            m_wayland.sendZoomRect(source, x, y, width, height);
+          }
+      );
+    }
+    m_accessibilityFollow->setSources(m_bus->connection(), sources);
   });
   if constexpr (kLockKeysEnabled) {
     m_wayland.setCompositorLockKeysCallback([this]() {

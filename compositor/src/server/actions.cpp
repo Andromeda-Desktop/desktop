@@ -7,6 +7,7 @@
 #include "layout/scrolling.h"
 #include "output/direction.h"
 #include "output/identity.h"
+#include "output/magnifier.h"
 #include "output/output.h"
 #include "overview/overview.h"
 #include "scene/fps_overlay.h"
@@ -2201,20 +2202,18 @@ namespace andromeda {
       return true;
     }
 
-    // +1 magnifies the output under the pointer one step, -1 shrinks it one step, 0 turns the magnifier off.
+    // +1 magnifies one step, -1 shrinks one step, 0 turns the magnifier off.
     template <int Direction> bool actionZoom(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
-      constexpr double kStep = 1.25;
-      Output* output = server.outputFromWlr(server.preferredOutput());
-      if (output == nullptr) {
-        return false;
-      }
-      if constexpr (Direction > 0) {
-        output->setZoom(output->zoom() * kStep);
-      } else if constexpr (Direction < 0) {
-        output->setZoom(output->zoom() / kStep < 1.01 ? 1.0 : output->zoom() / kStep);
+      if constexpr (Direction == 0) {
+        server.magnifier().turnOff();
       } else {
-        output->setZoom(1.0);
+        server.magnifier().step(Direction);
       }
+      return true;
+    }
+
+    bool actionZoomToggle(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
+      server.magnifier().toggle();
       return true;
     }
 
@@ -2569,6 +2568,7 @@ namespace andromeda {
         &actionZoom<1>,
         &actionZoom<-1>,
         &actionZoom<0>,
+        &actionZoomToggle,
         &actionFocusOrSpawn,
     };
 
