@@ -36,6 +36,7 @@ namespace {
     MoveTo,
     AlwaysMenu,
     Close,
+    MoreRules,
     // Rows of the two submenus: the workspace's place in workspacesForWindow, and an Always.
     kAlwaysBase = 50,
     kWorkspaceBase = 100,
@@ -250,6 +251,10 @@ std::vector<ContextMenuControlEntry> WindowMenu::entries() const {
     }
     always.children.push_back(row(Always::Float, i18n::tr("window-menu.always.float")));
     always.children.push_back(row(Always::OnTop, i18n::tr("window-menu.always.on-top")));
+    if (m_openRule) {
+      always.children.push_back({.separator = true});
+      always.children.push_back({.id = MoreRules, .label = i18n::tr("window-menu.always.more")});
+    }
     rows.push_back(std::move(always));
   }
   rows.push_back({.separator = true});
@@ -318,6 +323,9 @@ void WindowMenu::activate(std::int32_t id) {
     return;
   case OnTop:
     onWindow("window-toggle-pinned");
+    return;
+  case MoreRules:
+    m_openRule(window->appId);
     return;
   case Close:
     (void)runtime.requestAction("window-close:" + m_windowId);

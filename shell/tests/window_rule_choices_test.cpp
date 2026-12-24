@@ -1,4 +1,5 @@
-// "Always for <app>" in the window menu: what each row writes, when it is ticked, and what it lets go of.
+// "Always for <app>" in the window menu and the sizes in Settings: what each writes, when it is chosen, and what it
+// lets go of.
 
 #include "shell/window_menu/window_rule_choices.h"
 #include "tests/test_check.h"
@@ -45,5 +46,19 @@ int main() {
   TEST_CHECK(!chosen(named, Always::Workspace, now));
   // Opacity and the rest of what Settings set stay as they are.
   TEST_CHECK(toggled({.opacity = 0.9}, Always::Float, now).opacity == 0.9);
+
+  // One size at a time, and only a floating window has one of its own.
+  using shell::window_menu::Size;
+  using shell::window_menu::sizeOf;
+  using shell::window_menu::withSize;
+  TEST_CHECK(sizeOf(none) == Size::AppDecides);
+  WindowRuleSettings sized = named;
+  for (const Size size : {Size::Own, Size::FullScreen, Size::FillsSpace, Size::Own, Size::AppDecides}) {
+    sized = withSize(sized, size, 380, 560);
+    TEST_CHECK(sizeOf(sized) == size);
+    TEST_CHECK(sized.width.has_value() == (size == Size::Own));
+    TEST_CHECK(sized.workspaceName == "Mail" && sized.pinned == true);
+  }
+  TEST_CHECK(withSize(none, Size::Own, 380, 560) == (WindowRuleSettings{.floating = true, .width = 380, .height = 560}));
   return 0;
 }

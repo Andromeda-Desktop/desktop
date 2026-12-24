@@ -3296,6 +3296,107 @@
       "window-shadow": "Shadows under windows",
       "window-tint": "Tint of windows"
     },
+    "gestures": {
+      "actions": {
+        "brightness-down": "Brightness down",
+        "brightness-up": "Brightness up",
+        "control-center": "Control center",
+        "launcher": "Launcher",
+        "media-next": "Next track",
+        "media-previous": "Previous track",
+        "media-toggle": "Play or pause",
+        "show-desktop": "Show desktop",
+        "volume-down": "Volume down",
+        "volume-up": "Volume up",
+        "window-next": "Next window",
+        "window-previous": "Previous window",
+        "window-switcher": "Window switcher",
+        "workspace-next": "Next workspace",
+        "workspace-previous": "Previous workspace"
+      },
+      "names": {
+        "four_horizontal": "4 fingers sideways",
+        "four_pinch": "4 fingers pinch",
+        "four_vertical": "4 fingers up or down",
+        "three_horizontal": "3 fingers sideways",
+        "three_vertical": "3 fingers up or down"
+      },
+      "pick-empty": "No action by that name",
+      "pick-placeholder": "Search actions…",
+      "pick-title": "What it does",
+      "something-else": "Something else…",
+      "split": {
+        "in-out": "Pinch and spread on their own",
+        "left-right": "Left and right on their own",
+        "up-down": "Up and down on their own"
+      },
+      "title": "Gestures",
+      "together": "One thing for both ways",
+      "uses": {
+        "brightness": "Brightness",
+        "nothing": "Nothing",
+        "overview": "Overview",
+        "own": "Each way on its own",
+        "volume": "Volume",
+        "windows": "Windows",
+        "workspaces": "Workspaces"
+      },
+      "ways": {
+        "down": "down",
+        "in": "pinch",
+        "left": "left",
+        "out": "spread",
+        "right": "right",
+        "up": "up"
+      }
+    },
+    "window-rules": {
+      "add": "Add an app",
+      "by": "by",
+      "done": "Done",
+      "empty": "None yet. Right-click a window's title bar, or add an app here.",
+      "floats": "Always floats",
+      "from-file": "From {file}, line {line}. Change it there.",
+      "from-next": "From the next window it opens",
+      "on-top": "Stays on top",
+      "place": "Opens in its own place",
+      "remove": "Remove these rules",
+      "says": {
+        "fills": "fills the space",
+        "floats": "floats",
+        "full-screen": "full screen",
+        "high": "{height} high",
+        "more": "and more",
+        "on-top": "stays on top",
+        "only-more": "has rules of its own",
+        "opens-on": "opens on {place}",
+        "opens-on-both": "opens on {workspace}, {screen}",
+        "place": "in its own place",
+        "see-through": "see-through",
+        "size": "{width} by {height}",
+        "sometimes": "only some windows",
+        "tiles": "never floats",
+        "wide": "{width} wide",
+        "workspace": "workspace {index}"
+      },
+      "screen": "Screen",
+      "screen-any": "Any",
+      "see-through": "See-through",
+      "see-through-most": "A lot",
+      "see-through-off": "Off",
+      "size": "Size",
+      "size-now": "Use the size it has now",
+      "sizes": {
+        "app": "App decides",
+        "fill": "Fills the space",
+        "full": "Full screen",
+        "own": "Its own size"
+      },
+      "some-windows": "Some windows",
+      "title": "Apps with their own rules",
+      "workspace": "Workspace",
+      "workspace-any": "Where I am"
+    },
     "dock-page": {
       "add-screen": "One for another screen…",
       "each-screen": "On each screen",
@@ -6862,7 +6963,7 @@
       "touchpad.click-method": "Click Method",
       "touchpad.click-method.button-areas": "Button areas",
       "touchpad.click-method.clickfinger": "Click-finger",
-      "touchpad.natural-swipe": "Natural Swipe Direction",
+      "touchpad.natural-swipe": "Move the way my fingers do",
       "touchpad.disable-on-external-mouse": "Disable When a Mouse Is Connected",
       "touchpad.tap-map": "Two- and Three-Finger Tap",
       "touchpad.tap-map.lrm": "Right click, middle click",
@@ -7535,7 +7636,8 @@
       "size": "Open at this size",
       "place": "Open in this place",
       "float": "Float",
-      "on-top": "Stay on top"
+      "on-top": "Stay on top",
+      "more": "More…"
     },
     "close": "Close"
   },

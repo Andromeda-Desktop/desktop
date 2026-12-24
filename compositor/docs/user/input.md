@@ -173,7 +173,7 @@ This factor changes continuous two-finger application scrolling. Overview naviga
 
 #### Gestures
 
-Swipes of three and four fingers and a four-finger pinch each have a use, which `[gestures]` can change:
+Swipes of three and four fingers and a four-finger pinch each have a use, which `[gestures]` can change, as can Settings under Keyboard and mouse:
 
 | Section                       | Fingers               | Built-in use                                                                                                                                        |
 | ----------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -1468,6 +1468,8 @@ void Application::initBarDockAndLayout() {
   if (m_bus != nullptr && compositors::isAndromeda()) {
     m_windowRules = std::make_unique<WindowRulesService>(*m_bus);
     m_windowMenu.setRules(m_windowRules.get());
+    m_windowMenu.setOpenRule([this](const std::string& appId) { m_settingsWindow.open("window-rule:" + appId); });
+    m_settingsWindow.setWindowRules(m_windowRules.get());
   }
 
   m_bar.initialize({

@@ -567,6 +567,14 @@ test = "tests/e2e/input_settings.sh"
 build = "shell"
 
 [[feature]]
+name = "settings: touchpad gestures and window rules"
+keywords = ["gesture settings", "gestures section", "app rules", "window rule sheet", "always floats"]
+module = "shell"
+entry = ["shell/src/shell/settings/settings_content_gestures.cpp", "shell/src/shell/settings/settings_content_window_rules.cpp", "shell/src/shell/settings/settings_window_window_rules.cpp"]
+test = "tests/e2e/settings_gestures_rules.sh"
+build = "shell"
+
+[[feature]]
 name = "settings page: language"
 keywords = ["language", "locale", "settings language", "region", "translation"]
 module = "shell"

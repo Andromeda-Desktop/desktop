@@ -63,4 +63,22 @@ namespace shell::window_menu {
     return settings;
   }
 
+  Size sizeOf(const WindowRuleSettings& settings) {
+    return settings.fullscreen == true      ? Size::FullScreen
+        : settings.maximize == true         ? Size::FillsSpace
+        : settings.width || settings.height ? Size::Own
+                                            : Size::AppDecides;
+  }
+
+  WindowRuleSettings withSize(WindowRuleSettings settings, Size size, std::int32_t width, std::int32_t height) {
+    settings.fullscreen = size == Size::FullScreen ? std::optional(true) : std::nullopt;
+    settings.maximize = size == Size::FillsSpace ? std::optional(true) : std::nullopt;
+    settings.width = size == Size::Own ? std::optional(width) : std::nullopt;
+    settings.height = size == Size::Own ? std::optional(height) : std::nullopt;
+    if (size == Size::Own) {
+      settings.floating = true;
+    }
+    return settings;
+  }
+
 } // namespace shell::window_menu

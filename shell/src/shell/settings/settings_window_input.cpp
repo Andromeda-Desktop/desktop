@@ -1,9 +1,13 @@
 #include "i18n/i18n.h"
 #include "shell/settings/quick_setting.h"
+#include "shell/settings/settings_content_gestures.h"
 #include "shell/settings/settings_content_input.h"
 #include "shell/settings/settings_content_shortcuts.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_window.h"
+#include "compositors/andromeda/andromeda_runtime.h"
+#include "compositors/compositor_detect.h"
+#include "compositors/compositor_platform.h"
 #include "compositors/shell_wayland_connection.h"
 #include "render/core/async_texture_cache.h"
 #include "system/desktop_entry.h"
@@ -11,6 +15,8 @@
 #include "ui/builders.h"
 #include "ui/controls/image.h"
 
+#include <algorithm>
+#include <cstdlib>
 #include <utility>
 
 void SettingsWindow::ensureCompositorSettings() {
@@ -72,6 +78,51 @@ void SettingsWindow::addInputContent(
           .pointer = pointer,
       }
   );
+  if (pointer) {
+    addGesturesContent(factory);
+  }
+}
+
+void SettingsWindow::addGesturesContent(settings::SettingsControlFactory& factory) {
+  // E2E hook: a headless desktop has no touchpad.
+  const bool touchpad = std::getenv("ANDROMEDA_SETTINGS_TEST_TOUCHPAD") != nullptr
+      || (m_compositorSettings != nullptr
+          && std::ranges::contains(m_compositorSettings->devices(), InputDeviceKind::Touchpad, &InputDevice::kind));
+  bool workspacesHorizontal = false;
+  if (m_platform != nullptr && compositors::isAndromeda()) {
+    const auto outputs = m_platform->andromedaRuntime().requestCommand("outputs");
+    if (outputs && outputs->is_array()) {
+      workspacesHorizontal = std::ranges::any_of(*outputs, [](const auto& output) {
+        const auto axis = output.find("workspace_axis");
+        return output.value("focused", false) && axis != output.end() && *axis == "horizontal";
+      });
+    }
+  }
+  auto section = settings::makeSettingsGestures({
+      .input = m_compositorSettings.get(),
+      .factory = &factory,
+      .touchpad = touchpad,
+      .workspacesHorizontal = workspacesHorizontal,
+      .split = &m_splitGestures,
+      .setSplit =
+          [this](const std::string& slot, bool on) {
+            if (on) {
+              m_splitGestures.insert(slot);
+            } else {
+              m_splitGestures.erase(slot);
+            }
+          },
+      .set =
+          [this](const std::vector<std::pair<std::string, std::string>>& writes) {
+            setCompositorSettings(writes);
+            // Splitting volume into up and down changes the card, not the settings.
+            requestContentRebuild();
+          },
+  });
+  if (section != nullptr) {
+    m_contentContainer->addChild(std::move(section));
+    m_contentContainer->spanLast();
+  }
 }
 
 std::unique_ptr<Node> SettingsWindow::appIcon(const DesktopEntry& entry, float size) {

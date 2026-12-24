@@ -483,7 +483,6 @@ namespace settings {
           "settings.input.touchpad.left-handed", "input.touchpad.left_handed",
           i18n::tr("settings.input.touchpad.left-handed-subtitle")
       );
-      boolRow("settings.input.touchpad.natural-swipe", "input.touchpad.natural_swipe");
       boolRow("settings.input.touchpad.disable-on-external-mouse", "input.touchpad.disable_on_external_mouse");
 
       if (input.value("input.touchpad.tap") == "true") {

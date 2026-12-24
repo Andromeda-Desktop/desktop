@@ -3,6 +3,7 @@
 #include "config/config_service.h"
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
+#include "shell/settings/settings_content_gestures.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pages.h"
 #include "time/time_format.h"
@@ -204,6 +205,33 @@ namespace settings {
       return name;
     }
 
+    // "gestures.four_pinch.in", in the words of the gesture's card.
+    std::optional<ChangeText> gestureChange(const SettingChange& change) {
+      const std::string_view key = change.path[1];
+      for (const gestures::Slot& slot : gestures::kSlots) {
+        const std::string prefix = "gestures." + std::string(slot.id) + ".";
+        if (!key.starts_with(prefix)) {
+          continue;
+        }
+        const std::string_view name = key.substr(prefix.size());
+        const auto side = [&](const std::string& stored) {
+          const auto value = noctalia::config::parseStoredValue(stored);
+          const auto text = value ? noctalia::config::storedNode(*value)->value_or(std::string{}) : std::string{};
+          if (text.empty() || text == "auto") {
+            return i18n::tr("settings.changes.default");
+          }
+          if (name == "use") {
+            return gestureUseName(gestures::shown(slot, {.use = text, .actions = {}}, false));
+          }
+          return name == "repeat" ? onOff(text == "true") : gestureActionName(text);
+        };
+        return ChangeText{
+            .title = gestureName(slot), .page = "mouse", .before = side(change.before), .after = side(change.after)
+        };
+      }
+      return std::nullopt;
+    }
+
     // Settings without a row of their own: a bar as a whole, its widgets, a widget's options.
     std::optional<ChangeText> withoutRow(const SettingChange& change) {
       const auto& path = change.path;
@@ -235,6 +263,9 @@ namespace settings {
         return ChangeText{.title = i18n::tr("settings.changes.when-away"), .page = "power"};
       }
       if (path[0] == ConfigService::kCompositorRoot && path.size() == 2) {
+        if (auto text = gestureChange(change)) {
+          return text;
+        }
         const auto* row = std::ranges::find(kInputRows, path[1], &InputRow::key);
         if (row != kInputRows.end()) {
           return ChangeText{.title = i18n::tr(row->label), .page = std::string(row->page)};
