@@ -45,6 +45,9 @@ float LauncherPanel::measureContentHeight(Renderer& /*renderer*/, float /*conten
     return field;
   }
   const float edge = Tokens::componentLauncherResultsPadding * scale;
+  if (askingOverGrid()) {
+    return field + Tokens::componentLauncherActionRow * scale + edge;
+  }
   if (m_browserMode && m_results.empty() && m_ui.emptyState && m_ui.emptyGlyph && m_ui.emptyGlyph->visible()) {
     const float strip = m_ui.emojiStrip && m_ui.emojiStrip->visible() ? Tokens::componentLauncherTabs : 0.0F;
     return field + edge + (Tokens::componentLauncherTabs + strip
@@ -438,7 +441,10 @@ void LauncherPanel::create() {
                   m_selectedIndex = *idx;
                 }
               },
-          .configure = [](VirtualGridView& grid) { grid.setFillWidth(true); },
+          .configure = [](VirtualGridView& grid) {
+            grid.setFillWidth(true);
+            grid.focusArea()->setFocusable(false); // its keys come through the field, which keeps the keyboard
+          },
       })
   );
   m_ui.grid->setOnPageChanged([this](std::size_t page, std::size_t pages) { updatePageDots(page, pages); });
@@ -1303,7 +1309,7 @@ void LauncherPanel::applyEmptyState() {
   m_ui.emptyState->setParticipatesInLayout(empty);
   syncEmojiStrip();
   if (m_browserMode && m_ui.body != nullptr && m_ui.results != nullptr) {
-    const bool expanded = pillExpanded();
+    const bool expanded = pillExpanded() && !askingOverGrid();
     m_ui.body->setVisible(expanded);
     m_ui.body->setParticipatesInLayout(expanded);
     m_ui.results->setVisible(expanded);
