@@ -25,7 +25,7 @@ namespace {
 SetupWizardImport::SetupWizardImport(Host host) : m_host(std::move(host)) {
   m_modals.initialize(
       PanelManager::instance().inputDispatcher(), [] { PanelManager::instance().requestLayout(); },
-      [] { PanelManager::instance().requestUpdateOnly(); }
+      [] { PanelManager::instance().requestUpdateOnly(); }, m_host.scale
   );
   m_controller = std::make_unique<settings::SetupController>(settings::SetupController::Host{
       .modals = &m_modals,
@@ -43,6 +43,13 @@ SetupWizardImport::SetupWizardImport(Host host) : m_host(std::move(host)) {
       .registry = [this]() -> const std::vector<settings::SettingEntry>& { return m_registry; },
       .config = [this]() -> const Config& { return m_host.config->config(); },
       .wallpaper = [this] { return m_host.config->getDefaultWallpaperPath(); },
+      .actions = [this]() -> std::span<const CompositorAction> {
+        const SettingsControl* compositor = m_host.compositor();
+        if (compositor == nullptr) {
+          return {};
+        }
+        return compositor->actions();
+      },
       .folder = m_host.folder,
   });
 }

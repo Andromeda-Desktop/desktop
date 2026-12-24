@@ -538,6 +538,7 @@ _noctalia_source_paths = [
   'src/system/xkb_layout_catalog.cpp',
   'src/system/default_app_candidates.cpp',
   'src/system/display_manager.cpp',
+  'src/shell/chrome_edges.cpp',
   'src/shell/chrome_motion.cpp',
   'src/shell/chrome_transition.cpp',
   'src/shell/chrome_windows.cpp',

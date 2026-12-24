@@ -43,6 +43,41 @@ namespace {
     std::ranges::transform(s, s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return s;
   }
+
+  // The title keeps its width while the header's tools fold for it, down to the view switch and the search circle.
+  class HeaderRow final : public Flex {
+  public:
+    Label* title = nullptr;
+    Node* accessory = nullptr;
+    float accessoryMin = 0.0F;
+
+  protected:
+    void doLayout(Renderer& renderer) override {
+      fit(renderer, width());
+      Flex::doLayout(renderer);
+    }
+    void doArrange(Renderer& renderer, const LayoutRect& rect) override {
+      fit(renderer, rect.width);
+      Flex::doArrange(renderer, rect);
+    }
+
+  private:
+    void fit(Renderer& renderer, float width) {
+      if (title == nullptr || accessory == nullptr || width <= 0.0F) {
+        return;
+      }
+      float room = width
+          - paddingLeft()
+          - paddingRight()
+          - gap() * static_cast<float>(std::max<std::size_t>(1, children().size()) - 1);
+      for (const auto& child : children()) {
+        if (child.get() != title && child.get() != accessory) {
+          room -= child->measure(renderer, {}).width;
+        }
+      }
+      title->setMaxWidth(std::max(1.0F, room - accessoryMin));
+    }
+  };
 } // namespace
 
 DirectoryWatcher& FileDialogSheet::watcher() {
@@ -105,7 +140,12 @@ void FileDialogSheet::create() {
   root->addChild(ui::separator({.orientation = SeparatorOrientation::VerticalRule}));
 
   auto main = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
-  auto header = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s, .paddingH = Tokens::spaceP8 * s, .height = kHeader * s});
+  auto header = std::make_unique<HeaderRow>();
+  header->setDirection(FlexDirection::Horizontal);
+  header->setAlign(FlexAlign::Center);
+  header->setGap(Tokens::spaceP12 * s);
+  header->setPadding(0.0F, Tokens::spaceP8 * s);
+  header->setSize(0.0F, kHeader * s);
   std::size_t slot = 0;
   for (const auto& [glyph, back] : {std::pair{"chevron-left", true}, std::pair{"chevron-right", false}}) {
     header->addChild(ui::button({
@@ -126,9 +166,15 @@ void FileDialogSheet::create() {
       .color = colorSpecFromRole(ColorRole::Label1),
       .maxLines = 1,
       .ellipsize = TextEllipsize::Middle,
-      .flexGrow = 1.0F,
   }));
-  header->addChild(m_browser->buildHeaderAccessory());
+  auto accessory = m_browser->buildHeaderAccessory();
+  accessory->setFlexGrow(1.0F);
+  header->title = m_title;
+  header->accessory = accessory.get();
+  if (const auto* tools = dynamic_cast<const Flex*>(accessory.get()); tools != nullptr) {
+    header->accessoryMin = tools->minWidth();
+  }
+  header->addChild(std::move(accessory));
   main->addChild(std::move(header));
   main->addChild(m_browser->buildContent());
 

@@ -283,6 +283,7 @@ namespace settings {
             : view == View::Commands ? setup::partName(setup::Part::Command)
             : view == View::Own      ? setup::partName(setup::Part::Files)
             : m_sheet == Sheet::Export ? i18n::tr("settings.setup.export.title")
+            : m_sheet == Sheet::Folder ? i18n::tr("settings.setup.folder.keep")
                                        : i18n::tr("settings.setup.import.title")
     );
     rebuildSheet();
@@ -305,17 +306,17 @@ namespace settings {
     m_defaultButton = nullptr;
     switch (m_sheet) {
     case Sheet::Export:
+    case Sheet::Folder:
       if (m_view == View::Own) {
         populateOwnList(body);
+      } else if (m_sheet == Sheet::Folder) {
+        populateFolder(body);
       } else {
         populateExport(body);
       }
       break;
     case Sheet::Import:
       populateImport(body);
-      break;
-    case Sheet::Folder:
-      populateFolder(body);
       break;
     case Sheet::None:
       break;
@@ -358,7 +359,7 @@ namespace settings {
 
   void SetupController::listOwnFiles() {
     m_client.ownFiles([this](setup::Result<setup::OwnList> list) {
-      if (m_sheet != Sheet::Export) {
+      if (!listsExportParts()) {
         return;
       }
       if (!list.has_value()) {
@@ -381,7 +382,7 @@ namespace settings {
 
   void SetupController::previewOwnFiles() {
     m_client.previewOwnFiles([this](setup::Result<setup::ExportPreview> preview) {
-      if (m_sheet != Sheet::Export) {
+      if (!listsExportParts()) {
         return;
       }
       if (!preview.has_value()) {
@@ -400,9 +401,15 @@ namespace settings {
     options.title = i18n::tr(folder ? "settings.setup.own.add-folder-title" : "settings.setup.own.add-file-title");
     options.showHiddenFiles = true;
     const bool opened = FileDialog::open(std::move(options), [this](std::optional<std::filesystem::path> path) {
-      if (path.has_value() && m_sheet == Sheet::Export) {
+      if (path.has_value() && listsExportParts()) {
         changeOwnFiles([this, &path](setup::Client::Done<void> done) {
-          m_client.addOwnFiles(*path, std::move(done));
+          m_client.addOwnFiles(*path, [this, done = std::move(done)](setup::Result<void> result) {
+            // Whoever adds files wants them along.
+            if (result.has_value() && listsExportParts()) {
+              m_export.parts.insert(setup::Part::Files);
+            }
+            done(std::move(result));
+          });
         });
       }
     });
@@ -417,7 +424,7 @@ namespace settings {
     rebuildSheet();
     change([this](setup::Result<void> result) {
       m_export.changingOwn = false;
-      if (m_sheet != Sheet::Export) {
+      if (!listsExportParts()) {
         return;
       }
       if (!result.has_value()) {
@@ -781,10 +788,12 @@ namespace settings {
       body.setMinHeight(0.0F);
       const auto it = ready->plan.parts.find(m_viewPart);
       const std::size_t defaults = it != ready->plan.parts.end() ? it->second.defaults : 0;
+      // A host without the compositor's actions shows its rows under their ids.
+      const auto actions = m_host.actions ? m_host.actions() : std::span<const CompositorAction>{};
       addSetupChanges(
           body, scale,
           {.rows = setup::changeRows(
-               m_viewPart, ready->plan, m_host.registry(), m_host.actions(), m_host.config().lockscreenWidgets.widgets
+               m_viewPart, ready->plan, m_host.registry(), actions, m_host.config().lockscreenWidgets.widgets
            ),
            .defaults = defaults > 0
                ? i18n::trp("settings.setup.import.defaults", static_cast<long>(defaults))
@@ -986,6 +995,7 @@ namespace settings {
     std::vector<SetupFooterButton> buttons;
     switch (m_sheet) {
     case Sheet::Export:
+    case Sheet::Folder:
       if (m_view == View::Own) {
         if (m_export.own.has_value()) {
           note = i18n::tr(
@@ -999,6 +1009,10 @@ namespace settings {
             .onClick = [this] { showView(View::Parts, m_viewPart); },
             .out = &m_defaultButton,
         });
+        break;
+      }
+      if (m_sheet == Sheet::Folder) {
+        addFolderButtons(buttons, closeLater);
         break;
       }
       if (m_export.chosen.has_value()) {
@@ -1046,9 +1060,6 @@ namespace settings {
       });
       break;
     }
-    case Sheet::Folder:
-      addFolderButtons(buttons, closeLater);
-      break;
     case Sheet::None:
       return nullptr;
     }

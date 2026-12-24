@@ -114,6 +114,10 @@ namespace settings {
     void applyImport();
     void askRestore(const setup::Entry& entry);
 
+    // The sheet lists what an export takes: the export's and the kept folder's.
+    [[nodiscard]] bool listsExportParts() const noexcept {
+      return m_sheet == Sheet::Export || m_sheet == Sheet::Folder;
+    }
     void openSheet(Sheet sheet, std::string title);
     void closeSheet();
     void sheetClosed();

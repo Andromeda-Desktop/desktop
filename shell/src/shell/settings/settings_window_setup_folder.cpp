@@ -163,6 +163,7 @@ namespace settings {
     m_export.parts = kept.empty() ? std::set<setup::Part>(kStartParts.begin(), kStartParts.end()) : kept;
     openSheet(Sheet::Folder, i18n::tr("settings.setup.folder.keep"));
     previewExportRows();
+    listOwnFiles();
   }
 
   void SetupController::populateFolder(Flex& body) {

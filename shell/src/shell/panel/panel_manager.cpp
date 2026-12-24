@@ -19,7 +19,7 @@
 #include "scripting/plugin_id.h"
 #include "shell/bar/bar_corner_shape.h"
 #include "shell/bar/bar_reserved_zone.h"
-#include "shell/dock/dock_geometry.h"
+#include "shell/chrome_edges.h"
 #include "shell/panel/panel.h"
 #include "shell/panel/panel_surface_style.h"
 #include "shell/screen_position.h"
@@ -230,53 +230,6 @@ namespace {
 
     // Bar-less output: keep opening panels on floating surfaces rather than aborting.
     return resolve(bars.front());
-  }
-
-  // The rows and columns of an output that the bars and the dock keep for themselves.
-  struct ChromeEdges {
-    std::int32_t left = 0;
-    std::int32_t top = 0;
-    std::int32_t right = 0;
-    std::int32_t bottom = 0;
-  };
-
-  ChromeEdges chromeEdges(const Config& config, const WaylandOutput& output) {
-    ChromeEdges edges;
-    const float uiScale = config.accessibility.uiScale;
-    for (const auto& base : config.bars) {
-      const BarConfig bar = ConfigService::resolveForOutput(base, output, uiScale);
-      if (!bar.enabled || !shell::chromeReservesEdge(bar.hide)) {
-        continue;
-      }
-      std::int32_t& edge = bar.position == "bottom" ? edges.bottom
-          : bar.position == "left"                  ? edges.left
-          : bar.position == "right"                 ? edges.right
-                                                    : edges.top;
-      edge += reservedBarEdgeDistance(bar, config.shell.shadow);
-    }
-    const DockConfig dock = ConfigService::resolveForOutput(config.dock, output, uiScale);
-    if (dock.enabled) {
-      const auto geometry = shell::dock::computeSurfaceGeometry(
-          dock, config.shell.shadow, 0, false, output.effectiveLogicalWidth(), output.effectiveLogicalHeight()
-      );
-      if (geometry.exclusiveZone > 0) {
-        switch (dock.position) {
-        case DockEdge::Top:
-          edges.top += geometry.exclusiveZone + std::max(0, geometry.marginTop);
-          break;
-        case DockEdge::Bottom:
-          edges.bottom += geometry.exclusiveZone + std::max(0, geometry.marginBottom);
-          break;
-        case DockEdge::Left:
-          edges.left += geometry.exclusiveZone + std::max(0, geometry.marginLeft);
-          break;
-        case DockEdge::Right:
-          edges.right += geometry.exclusiveZone + std::max(0, geometry.marginRight);
-          break;
-        }
-      }
-    }
-    return edges;
   }
 
   bool hasMultipleEnabledBarsOnEdge(
@@ -873,7 +826,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
 
   std::int32_t resolvedOutputWidth = 0;
   std::int32_t resolvedOutputHeight = 0;
-  ChromeEdges chrome;
+  shell::ChromeEdges chrome;
   if (m_platform != nullptr) {
     const auto* wlOutput = m_platform->findOutputByWl(request.output);
     if (wlOutput != nullptr && wlOutput->effectiveLogicalWidth() > 0) {
@@ -883,7 +836,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
       resolvedOutputHeight = wlOutput->effectiveLogicalHeight();
     }
     if (wlOutput != nullptr) {
-      chrome = chromeEdges(m_config->config(), *wlOutput);
+      chrome = shell::chromeEdges(m_config->config(), *wlOutput);
     }
   }
   // A sheet is never larger than what the bars and the dock leave free; what it holds scrolls.
@@ -2717,7 +2670,7 @@ std::optional<LayerPopupParentContext> PanelManager::fallbackPopupParentContext(
     return std::nullopt;
   }
   if (const auto* output = m_platform->findOutputByWl(m_output); output != nullptr && m_config != nullptr) {
-    const ChromeEdges chrome = chromeEdges(m_config->config(), *output);
+    const shell::ChromeEdges chrome = shell::chromeEdges(m_config->config(), *output);
     const std::int32_t gap = static_cast<std::int32_t>(Style::spaceSm) * 2;
     context.roomWidth =
         static_cast<std::uint32_t>(std::max(0, output->effectiveLogicalWidth() - chrome.left - chrome.right - gap));
