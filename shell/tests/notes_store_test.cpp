@@ -299,6 +299,8 @@ namespace {
     spit(folder.base / "from/other/a b.png", "two");
     const auto from = [&](const char* name) { return Attachment{folder.base / "from" / name, {}, {}}; };
 
+    TEST_CHECK(longestPath(from("a b.png")) == fs::path(".files/a b 10000.png"));
+    TEST_CHECK(longestPath({{}, "../../.hidden", "four"}) == fs::path(".files/hidden 10000"));
     TEST_CHECK(attach(root, from("a b.png")) == fs::path(".files/a b.png"));
     TEST_CHECK(slurp(root / ".files/a b.png") == "one");
     // Equal bytes are used again; other bytes of the same name get a number.

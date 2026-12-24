@@ -31,6 +31,7 @@
 #include <format>
 #include <glib.h>
 #include <limits>
+#include <unordered_map>
 #include <utility>
 
 namespace notes {
@@ -96,10 +97,16 @@ namespace notes {
   // A line of a note, and a byte of it, where files go: taken when the user picks, drops or pastes them.
   struct Place {
     std::uint64_t note = 0;
+    std::filesystem::path folder;
     std::size_t line = 0;
     std::string content;
     std::size_t column = 0;
-    bool end = false; // the empty line after the last line break
+    bool end = false;  // the empty line after the last line break
+    bool code = false; // the line ends a code block: the files go after it
+    std::string close; // the fence that block still needs
+    // The note as it was, for when another one is on the page.
+    std::size_t size = 0;
+    std::size_t room = 0;
   };
 
   struct PageState : std::enable_shared_from_this<PageState> {
@@ -146,13 +153,33 @@ namespace notes {
       return out;
     }
 
+    // A file named inside a code block would be no link: a place in one moves to where the block ends, and after it.
+    void leaveCode(Place& place) const {
+      const desk::text::Snapshot& text = document->text();
+      const std::string fence(marks::fenceAfter(text.read(0, text.lineStart(place.line)), {}));
+      std::string open(marks::fenceAfter(lineText(place.line), fence));
+      place.code = !fence.empty() || !open.empty();
+      while (!open.empty() && place.line + 1 < text.lines()) {
+        open = std::string(marks::fenceAfter(lineText(++place.line), open));
+      }
+      place.close = std::move(open);
+      if (place.code) {
+        place.column = std::string::npos;
+      }
+    }
+
     [[nodiscard]] Files filesFor(std::size_t byte) {
       const desk::text::Snapshot& text = document->text();
       Place place;
       place.note = note;
+      place.folder = folder;
+      place.size = text.size();
+      place.room = room;
       place.line = text.lineAt(std::min(byte, text.size()));
+      place.column = byte - text.lineStart(place.line);
+      leaveCode(place);
       place.content = lineText(place.line);
-      place.column = std::min(byte - text.lineStart(place.line), place.content.size());
+      place.column = std::min(place.column, place.content.size());
       place.end = place.content.empty() && place.line + 1 == text.lines();
       return [state = weak_from_this(), place](std::vector<desk::notes::Attachment> files) {
         if (const auto alive = state.lock()) {
@@ -161,8 +188,48 @@ namespace notes {
       };
     }
 
+    // What the files make of the place's line, read as `content`.
+    static marks::Dropped
+    placed(const Place& place, std::string_view content, const std::vector<marks::Attached>& files) {
+      marks::Dropped out = marks::dropped(content, std::min(place.column, content.size()), files, place.code);
+      if (!place.close.empty()) {
+        out.after.insert(out.after.begin(), place.close);
+      }
+      return out;
+    }
+
+    // Whether the note has room for the files at the longest names their copies can get.
+    [[nodiscard]] bool fits(const Place& place, const std::vector<desk::notes::Attachment>& files) const {
+      std::vector<std::filesystem::path> longest;
+      longest.reserve(files.size());
+      for (const desk::notes::Attachment& file : files) {
+        std::filesystem::path path = desk::notes::longestPath(file);
+        // A file already in the Notes folder is named where it lies.
+        if (const auto own = file.source.lexically_relative(root);
+            !own.empty() && *own.begin() != ".." && own.native().size() > path.native().size()) {
+          path = own;
+        }
+        longest.push_back(std::move(path));
+      }
+      const marks::Dropped most = placed(place, place.content, named(longest, root, place.folder));
+      std::size_t added = most.content.size() - std::min(most.content.size(), place.content.size());
+      for (const std::string& line : most.after) {
+        added += line.size() + 2;
+      }
+      // A line break may follow a last picture.
+      added += 2;
+      const bool shown = note == place.note && editable;
+      const std::size_t size = shown ? document->text().size() : place.size;
+      return size + added <= (shown ? room : place.room);
+    }
+
     void add(const Place& place, std::vector<desk::notes::Attachment> files) {
       if (files.empty() || !events.copy) {
+        return;
+      }
+      // Nothing is copied that the note could not name afterwards.
+      if (!fits(place, files)) {
+        say(kFull);
         return;
       }
       events.copy(std::move(files), [state = weak_from_this(), place](const Copied& copied) {
@@ -192,7 +259,7 @@ namespace notes {
 
     // The same change as insert() makes, as line edits of a note that is not on the page.
     static std::vector<desk::notes::LineEdit> lineEdits(const Place& place, const std::vector<marks::Attached>& files) {
-      marks::Dropped dropped = marks::dropped(place.content, place.column, files);
+      marks::Dropped dropped = placed(place, place.content, files);
       std::vector<desk::notes::LineEdit> edits;
       if (place.end) {
         // No line of the note is this one: everything goes to its end.
@@ -288,6 +355,13 @@ namespace notes {
       m_field->setEditFilter([this](const DocumentInput::EditKey& key, const desk::text::Snapshot&, desk::text::Selection view) {
         return filter(key, view);
       });
+      m_field->setRewrite(
+          [](const desk::text::Snapshot& text, desk::text::Selection range, std::string_view inserted) {
+            const std::string head = text.read(0, std::min<std::size_t>(text.size(), 2));
+            std::optional<marks::Edit> edit = marks::titled(head, text.size(), range.start(), range.end(), inserted);
+            return edit ? std::optional(replacement(0, std::move(*edit))) : std::nullopt;
+          }
+      );
       m_field->onEdit([this] {
         showNotice(nullptr);
         if (m_state->events.edited) {
@@ -379,8 +453,17 @@ namespace notes {
       return base + best;
     }
 
-    [[nodiscard]] bool takes(float sceneX, float sceneY) const {
-      return m_state->editable && containsScenePoint(sceneX, sceneY);
+    // Only where the page is what the scene shows: nothing of the window lies over it there.
+    [[nodiscard]] bool takes(float sceneX, float sceneY) {
+      Node* root = this;
+      while (root->parent() != nullptr) {
+        root = root->parent();
+      }
+      const Node* hit = Node::hitTest(root, sceneX, sceneY);
+      while (hit != nullptr && hit != this) {
+        hit = hit->parent();
+      }
+      return m_state->editable && hit == this;
     }
 
   private:
@@ -463,6 +546,12 @@ namespace notes {
       }
       m_field->layout(renderer);
       sync();
+      // A picture that was ready at once changes its row's height.
+      if (!m_spans) {
+        m_field->refreshMarkup();
+        m_field->layout(renderer);
+        sync();
+      }
 
       if (m_tools != nullptr) {
         const LayoutSize size = m_tools->measure(renderer, LayoutConstraints{});
@@ -498,7 +587,10 @@ namespace notes {
       out.title = typeSpan(Tokens::typeLarge, s);
       out.section = typeSpan(Tokens::typeTitle2, s);
       out.listLine = Tokens::componentNoteRow * s;
-      out.pictureLine = (Tokens::componentNotePictureHeight + Tokens::componentNotePictureGap) * s;
+      out.pictureHeight = Tokens::componentNotePictureHeight * s;
+      out.pictureGap = Tokens::componentNotePictureGap * s;
+      out.beforePicture = Tokens::spaceP12 * s;
+      out.afterPicture = Tokens::spaceP20 * s;
       // A hair short of the column: a blank of exactly its width may wrap.
       out.pictureWidth = std::max(0.0F, m_column - 1.0F);
       out.indent = Tokens::componentNoteIndent * s;
@@ -506,6 +598,11 @@ namespace notes {
       out.afterTitle = Tokens::spaceP16 * s;
       out.beforeSection = Tokens::spaceP20 * s;
       out.afterSection = Tokens::spaceP8 * s;
+      // Gaps are measured between words: a list row's own space around them counts.
+      const float rowSpace = (Tokens::componentNoteRow - Tokens::typeReading.line) * 0.5F;
+      out.afterList = (Tokens::spaceP24 - rowSpace) * s;
+      out.beforeList = (Tokens::spaceP12 - rowSpace) * s;
+      out.pictureRow = [this](const marks::Line& line) { return pictureRow(line); };
       const Color faint = resolveColorSpec(colorSpecFromRole(ColorRole::Label2), this);
       const Color ink = resolveColorSpec(colorSpecFromRole(ColorRole::Label1), this);
       out.doneInk = packed(faint.r, faint.g, faint.b, ink.a > 0.0F ? faint.a / ink.a : faint.a);
@@ -542,8 +639,66 @@ namespace notes {
       m_lines = marks::parse(m_spanText, fence, start != first, [this](std::string_view target) {
         return m_state->fileOf(target).has_value();
       });
-      m_spans = std::make_shared<const TextSpans>(marks::spans(m_lines, look()));
+      TextSpans spans = marks::spans(m_lines, look());
+      // An empty note stands ready for its title.
+      if (text.size() == 0 && m_state->editable) {
+        spans.front() = typeSpan(Tokens::typeLarge, m_state->scale);
+        spans.front().last = std::numeric_limits<std::uint32_t>::max();
+      }
+      m_spans = std::make_shared<const TextSpans>(std::move(spans));
       return m_spans;
+    }
+
+    // The path a target of the loaded page names.
+    [[nodiscard]] std::string picturePath(const marks::Range& target) const {
+      const std::string_view written = std::string_view(m_spanText).substr(target.begin, target.end - target.begin);
+      return (m_state->folder / desk::notes::targetPath(written).value_or("")).string();
+    }
+
+    // The room each of `count` pictures of a line has.
+    [[nodiscard]] float pictureCell(std::size_t count) const {
+      const float gaps = Tokens::componentNotePictureGap * m_state->scale * static_cast<float>(count - 1);
+      return std::max(0.0F, std::floor((m_column - gaps) / static_cast<float>(count)));
+    }
+
+    // A picture fills its room, unless it is smaller: then it keeps its shape and is drawn no larger than itself.
+    [[nodiscard]] std::pair<float, float> pictureSize(const std::string& path, float cell) const {
+      const float s = m_state->scale;
+      const float most = Tokens::componentNotePictureHeight * s;
+      const auto known = m_sizes.find(path);
+      if (known == m_sizes.end()) {
+        return {cell, most};
+      }
+      const float wide = static_cast<float>(known->second.first) * s;
+      const float high = static_cast<float>(known->second.second) * s;
+      if (wide >= cell && high >= most) {
+        return {cell, most};
+      }
+      const float fit = std::min({1.0F, cell / wide, most / high});
+      return {std::round(wide * fit), std::round(high * fit)};
+    }
+
+    [[nodiscard]] float pictureRow(const marks::Line& line) const {
+      const float cell = pictureCell(line.pictures.size());
+      float high = 0.0F;
+      for (const marks::Range& target : line.pictures) {
+        high = std::max(high, pictureSize(picturePath(target), cell).second);
+      }
+      return high;
+    }
+
+    // A picture's own size is known once it has loaded.
+    void measured(std::size_t slot) {
+      const Picture& picture = m_pictures[slot];
+      const std::pair<int, int> size{picture.image->sourceWidth(), picture.image->sourceHeight()};
+      if (picture.image->sourcePath() != picture.path || size.first <= 0 || size.second <= 0) {
+        return;
+      }
+      if (auto& known = m_sizes[picture.path]; known != size) {
+        known = size;
+        m_spans.reset();
+        markLayoutDirty();
+      }
     }
 
     std::optional<DocumentInput::Replacement> filter(const DocumentInput::EditKey& key, desk::text::Selection view) {
@@ -637,6 +792,7 @@ namespace notes {
             .height = target,
             .onClick = std::move(action),
         }));
+        button->setGlyphColor(colorSpecFromRole(ColorRole::Label2));
         return button;
       };
       Button* key = tool("align-left-2", "notes.page.tool-key", [this] {
@@ -800,10 +956,12 @@ namespace notes {
 
     Picture& picture(std::size_t index) {
       while (m_pictures.size() <= index) {
+        const std::size_t slot = m_pictures.size();
         Picture made;
         made.back = decoration(std::make_unique<Box>());
         made.image = decoration(std::make_unique<Image>());
         made.image->setFit(ImageFit::Cover);
+        made.image->setAsyncReadyCallback([this, slot] { measured(slot); });
         m_pictures.push_back(std::move(made));
       }
       return m_pictures[index];
@@ -960,14 +1118,13 @@ namespace notes {
 
         if (!line.pictures.empty()) {
           if (const auto at = row(line.first, line.end)) {
-            const auto count = static_cast<float>(line.pictures.size());
-            const float gap = Tokens::componentNotePictureGap * s;
-            const float each = std::max(0.0F, std::floor((m_column - gap * (count - 1.0F)) / count));
-            const float height = Tokens::componentNotePictureHeight * s;
+            const float cell = pictureCell(line.pictures.size());
             float x = textX;
             for (const marks::Range& target : line.pictures) {
-              place(picture(pictures++), m_field->value().substr(target.begin, target.end - target.begin), x, at->y, each, height);
-              x += each + gap;
+              const std::string path = picturePath(target);
+              const auto [wide, high] = pictureSize(path, cell);
+              place(picture(pictures++), path, x, at->y, {wide, high}, cell);
+              x += wide + Tokens::componentNotePictureGap * s;
             }
           }
         }
@@ -1029,10 +1186,10 @@ namespace notes {
       syncHint();
     }
 
-    void place(Picture& slot, const std::string& target, float x, float y, float width, float height) {
+    // `cell`: the room the picture has, which decides the size it is decoded at.
+    void place(Picture& slot, const std::string& path, float x, float y, std::pair<float, float> size, float cell) {
       const float s = m_state->scale;
-      const std::string path = (m_state->folder / desk::notes::targetPath(target).value_or("")).string();
-
+      const auto [width, height] = size;
       const float radius = Style::scaledRadius(Tokens::radiusR12, s);
       slot.back->setVisible(true);
       slot.back->setFill(colorSpecFromRole(ColorRole::Fill2));
@@ -1046,11 +1203,12 @@ namespace notes {
       auto* cache = m_renderer->asyncTextures();
       if (cache != nullptr && slot.path != path) {
         slot.path = path;
-        (void)slot.image->setSourceFileAsync(*m_renderer, *cache, path, static_cast<int>(std::ceil(std::max(width, height))), true);
+        const float most = std::max(cell, Tokens::componentNotePictureHeight * s);
+        (void)slot.image->setSourceFileAsync(*m_renderer, *cache, path, static_cast<int>(std::ceil(most)), true);
       }
     }
 
-    // "Write, or drop a file here" on the empty line at the note's end.
+    // "Write, or drop a file here" on the empty line at the note's end; "Title" in a note with nothing yet.
     void syncHint() {
       const std::size_t base = m_field->firstByte();
       const std::size_t end = base + m_field->value().size();
@@ -1067,11 +1225,14 @@ namespace notes {
       }
       if (m_hint == nullptr) {
         m_hint = decoration(std::make_unique<Label>());
-        (void)m_hint->setText(i18n::tr("notes.page.placeholder"));
         m_hint->setColor(colorSpecFromRole(ColorRole::Label3));
       }
+      const bool blank = m_state->document->text().size() == 0;
+      const Tokens::Type& type = blank ? Tokens::typeLarge : Tokens::typeReading;
+      (void)m_hint->setText(i18n::tr(blank ? "notes.page.title-placeholder" : "notes.page.placeholder"));
+      m_hint->setFontWeight(static_cast<FontWeight>(type.weight));
       m_hint->setVisible(true);
-      m_hint->setFontSize(Tokens::typeReading.size * m_state->scale);
+      m_hint->setFontSize(type.size * m_state->scale);
       m_hint->setMaxWidth(m_column);
       m_hint->measure(*m_renderer);
       m_hint->setPosition(Tokens::componentNoteMargin * m_state->scale, stop->y + std::round((stop->height - m_hint->height()) * 0.5F));
@@ -1093,6 +1254,7 @@ namespace notes {
     std::vector<LinkArea> m_links;
     std::vector<Chip> m_chips;
     std::vector<Picture> m_pictures;
+    std::unordered_map<std::string, std::pair<int, int>> m_sizes; // of the pictures loaded so far, by path
     Label* m_hint = nullptr;
     Flex* m_quiet = nullptr;
 
@@ -1153,11 +1315,17 @@ namespace notes {
       line = found.value_or(line);
     }
 
+    // The note may have gained or lost a code block while the files were copied.
+    Place now = place;
+    now.line = line;
+    leaveCode(now);
+    line = now.line;
+
     const std::string content = lineText(line);
     const std::size_t start = text.lineStart(line);
     const std::size_t end = start + content.size();
     const std::vector<marks::Attached> added = named(files, root, folder);
-    const marks::Dropped dropped = marks::dropped(content, std::min(place.column, content.size()), added);
+    const marks::Dropped dropped = placed(now, content, added);
     const std::string_view eol = text.read(0, text.lines() > 1 ? text.lineStart(1) : 0).ends_with("\r\n") ? "\r\n" : "\n";
 
     std::string insertion = dropped.content.substr(dropped.column);

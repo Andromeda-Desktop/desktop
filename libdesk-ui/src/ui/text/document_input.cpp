@@ -392,6 +392,14 @@ namespace desk::text {
         ? Document::Merge::Typing
         : inserted.empty() && text.characterAt(range.end()) - text.characterAt(range.start()) == 1
         ? Document::Merge::Deleting : Document::Merge::None;
+    if (const auto other = m_rewrite ? m_rewrite(text, range, inserted) : std::nullopt) {
+      const bool made = fits(other->range.end() - other->range.start(), other->text.size()) &&
+          m_document->replace(other->range, other->text, m_before, merge);
+      reveal(made ? other->after : m_before);
+      m_before = selection();
+      if (made && m_changed) m_changed();
+      return;
+    }
     if (!fits(range.end() - range.start(), inserted.size()) || !m_document->replace(range, inserted, m_before, merge)) {
       if (m_page != next) reveal(m_before);
       return;

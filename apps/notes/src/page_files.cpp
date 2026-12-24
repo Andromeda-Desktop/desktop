@@ -64,6 +64,12 @@ namespace notes {
     );
   }
 
+  bool offersPicture(const std::vector<std::string>& types) {
+    return std::ranges::any_of(types, [](const std::string& offered) {
+      return std::ranges::contains(kPictureTypes, offered, &std::pair<std::string_view, std::string_view>::first);
+    });
+  }
+
   PageDrop::PageDrop(Display& display, AppWindow& window, Page& page) : m_display(display), m_window(window), m_page(page) {}
 
   PageDrop::~PageDrop() {

@@ -101,6 +101,19 @@ namespace desk::notes {
       return relative;
     }
 
+    // The stem and extension a copy of `file` gets.
+    std::pair<std::string, std::string> copyName(const Attachment& file) {
+      const std::filesystem::path path = file.source.empty() ? std::filesystem::path(file.name) : file.source;
+      std::string stem = path.filename().stem().string();
+      std::string extension = path.filename().extension().string();
+      const auto control = [](unsigned char c) { return c < 0x20 || c == 0x7f; };
+      if (extension.size() > kMaxExtension || std::ranges::any_of(extension, control)) {
+        stem += extension;
+        extension.clear();
+      }
+      return {safeFileName(stem), std::move(extension)};
+    }
+
     // Puts the synced part under `stem.ext`, else `stem 2.ext` and so on; an equal file of one of those names serves.
     std::expected<std::string, Failure> publish(
         const Folder& folder, const std::string& part, int written, const std::string& stem, const std::string& extension
@@ -131,6 +144,11 @@ namespace desk::notes {
 
   } // namespace
 
+  std::filesystem::path longestPath(const Attachment& file) {
+    const auto [stem, extension] = copyName(file);
+    return std::filesystem::path(kFilesFolder) / std::format("{} {}{}", stem, kMaxSameName, extension);
+  }
+
   std::expected<std::filesystem::path, Failure> attach(const std::filesystem::path& root, const Attachment& file) {
     Fd source;
     if (!file.source.empty()) {
@@ -148,15 +166,7 @@ namespace desk::notes {
       }
     }
 
-    const std::filesystem::path given = (file.source.empty() ? std::filesystem::path(file.name) : file.source).filename();
-    std::string stem = given.stem().string();
-    std::string extension = given.extension().string();
-    if (extension.size() > kMaxExtension || std::ranges::any_of(extension, [](unsigned char c) { return c < 0x20 || c == 0x7f; })) {
-      stem += extension;
-      extension.clear();
-    }
-    stem = safeFileName(stem);
-
+    const auto [stem, extension] = copyName(file);
     const auto folder = Folder::open(root, std::filesystem::path(kFilesFolder), true);
     if (!folder) {
       return std::unexpected(folder.error());

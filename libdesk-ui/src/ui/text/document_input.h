@@ -42,6 +42,10 @@ namespace desk::text {
     // the key's effect; nullopt (or a range outside the loaded page) leaves the key to the field.
     using EditFilter = std::function<std::optional<Replacement>(const EditKey&, const Snapshot&, Selection)>;
     void setEditFilter(EditFilter filter) { m_filter = std::move(filter); }
+    // Asked with every change the field's own text takes (typed, pasted, cut, committed) before the document does:
+    // an answer takes its place, in the same undo step.
+    using Rewrite = std::function<std::optional<Replacement>(const Snapshot&, Selection range, std::string_view inserted)>;
+    void setRewrite(Rewrite rewrite) { m_rewrite = std::move(rewrite); }
     bool history(bool redo);
     bool selectNext();
     void clearMatches() { m_matches.clear(); refreshDecorations(); }
@@ -101,6 +105,7 @@ namespace desk::text {
     std::size_t m_limit = std::numeric_limits<std::size_t>::max();
     std::function<void()> m_refused;
     EditFilter m_filter;
+    Rewrite m_rewrite;
     std::shared_ptr<Document> m_document;
     std::uint64_t m_loaded = 0;
     std::size_t m_start = 0;

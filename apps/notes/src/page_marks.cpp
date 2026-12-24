@@ -42,6 +42,30 @@ namespace notes::marks {
       return content.starts_with("~~~") ? std::string_view("~~~") : std::string_view();
     }
 
+    // Whether text starts as something of its own, so that a new note puts no title mark before it. A single
+    // character is one the user typed, maybe the start of a mark.
+    bool ownStart(std::string_view text) {
+      constexpr std::string_view blanks = " \t\r\n";
+      if (blanks.contains(text.front())) {
+        return true;
+      }
+      if (text.size() == 1) {
+        return std::string_view("#-*+>`~![").contains(text.front());
+      }
+      for (const std::string_view mark : {"- ", "* ", "+ ", ">", "```", "~~~", "!["}) {
+        if (text.starts_with(mark)) {
+          return true;
+        }
+      }
+      if (const auto hashes = std::min(text.find_first_not_of('#'), text.size()); hashes > 0) {
+        return hashes == text.size() || blanks.contains(text[hashes]);
+      }
+      const auto digits = text.find_first_not_of("0123456789");
+      return digits != 0
+          && digits != std::string_view::npos
+          && (text.substr(digits).starts_with(". ") || text.substr(digits).starts_with(") "));
+    }
+
     std::string written(const When& when) {
       std::string out = std::format(
           "@{:04}-{:02}-{:02}", static_cast<int>(when.date.year()), static_cast<unsigned>(when.date.month()),
@@ -378,20 +402,35 @@ namespace notes::marks {
         type.lineHeight = look.listLine;
         type.hang = look.indent * static_cast<float>(1 + line.level);
       } else if (!line.pictures.empty()) {
-        type.lineHeight = look.pictureLine;
+        // The space below is part of the row of pictures; before a section, its own gap adds to the smaller one.
+        const bool near = after != nullptr
+            && (!after->pictures.empty()
+                || section(*after)
+                || (after->blank && i + 2 < lines.size() && section(lines[i + 2])));
+        type.lineHeight = (look.pictureRow ? look.pictureRow(line) : look.pictureHeight)
+            + (near ? look.pictureGap : look.afterPicture);
       } else if (line.blank && !line.code) {
         if (after != nullptr && section(*after)) {
-          type.lineHeight = look.beforeSection;
+          type.lineHeight = before != nullptr && list(*before) ? look.afterList : look.beforeSection;
         } else if (before != nullptr && section(*before)) {
-          type.lineHeight = look.afterSection;
+          type.lineHeight = after == nullptr   ? look.afterSection
+              : !after->pictures.empty()       ? look.beforePicture
+              : list(*after)                   ? look.beforeList
+                                               : look.afterSection;
         } else if (before != nullptr && title(*before)) {
           type.lineHeight = look.afterTitle;
         }
       }
       // Without a blank line between them, the heading's gap goes above the next paragraph.
       if (before != nullptr && !before->blank && !line.blank) {
-        const float below = section(*before) ? look.afterSection : title(*before) ? look.afterTitle : 0.0F;
-        type.above = std::max(below, section(line) ? look.beforeSection : 0.0F);
+        const bool row = !line.pictures.empty();
+        const float into = row ? look.beforePicture : list(line) ? look.beforeList : look.afterSection;
+        float below = section(*before) ? into : title(*before) ? look.afterTitle : 0.0F;
+        if (row && before->pictures.empty()) {
+          below = std::max(below, look.pictureGap);
+        }
+        const float above = !section(line) ? 0.0F : list(*before) ? look.afterList : look.beforeSection;
+        type.above = std::max(below, above);
       }
       if (type.size > 0.0F || type.lineHeight > 0.0F || type.above > 0.0F) {
         type.first = byte(line.first);
@@ -449,6 +488,20 @@ namespace notes::marks {
       std::ranges::stable_sort(out.begin() + static_cast<std::ptrdiff_t>(marked), out.end(), {}, &TextSpan::first);
     }
     return out;
+  }
+
+  std::optional<Edit>
+  titled(std::string_view head, std::size_t size, std::size_t first, std::size_t last, std::string_view inserted) {
+    constexpr std::string_view kMark = "# ";
+    if (size == 0 && !inserted.empty() && !ownStart(inserted)) {
+      std::string text = std::string(kMark) + std::string(inserted);
+      const std::size_t caret = text.size();
+      return Edit{0, 0, std::move(text), caret, caret};
+    }
+    if (inserted.empty() && head == kMark && first == kMark.size() && last == size && first < last) {
+      return Edit{0, size, "", 0, 0};
+    }
+    return std::nullopt;
   }
 
   std::optional<Edit> typed(std::string_view page, const std::vector<Line>& lines, Cursor at, std::string_view text) {
@@ -734,7 +787,7 @@ namespace notes::marks {
     return {std::move(name), uri::encodeComponent(relative.generic_string(), "/"), picture};
   }
 
-  Dropped dropped(std::string_view content, std::size_t column, std::span<const Attached> files) {
+  Dropped dropped(std::string_view content, std::size_t column, std::span<const Attached> files, bool code) {
     constexpr std::size_t kPicturesInLine = 3;
     std::string words;
     std::vector<std::string> pictures;
@@ -752,7 +805,9 @@ namespace notes::marks {
 
     const Line line = parse(content).front();
     Dropped out{std::string(content), {}, content.size(), 0};
-    if (line.blank && !line.code) {
+    if (code) {
+      // Both kinds stay for the lines below.
+    } else if (line.blank && !line.code) {
       if (!words.empty()) {
         out.content = std::exchange(words, {});
         out.column = 0;

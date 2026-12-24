@@ -2,6 +2,9 @@
 
 #include "page.h"
 
+#include <string>
+#include <vector>
+
 class AppWindow;
 class Display;
 class Surface;
@@ -17,6 +20,9 @@ namespace notes {
 
   // The clipboard's picture, when it offers one.
   void pastePicture(Display& display, Files files);
+
+  // Whether the types a clipboard offers hold a picture pastePicture() takes.
+  [[nodiscard]] bool offersPicture(const std::vector<std::string>& types);
 
   // Files dropped on the window go where they land on the page.
   class PageDrop {

@@ -1151,7 +1151,12 @@ void Input::rebuildCursorStopsFull(Renderer& renderer) {
 
   if (m_value.empty()) {
     if (multiline()) {
-      m_stopRect.push_back(TextCursorStop{0.0F, 0.0F, renderer.fontRowExtent(m_fontSize, m_label->font())});
+      float height = renderer.fontRowExtent(m_fontSize, m_label->font());
+      // Spans give an empty text's row its height as they would the first line typed.
+      if (const auto& spans = m_label->font().spans; spans && !spans->empty() && spans->front().lineHeight > 0.0F) {
+        height = spans->front().lineHeight * renderer.textScale();
+      }
+      m_stopRect.push_back(TextCursorStop{0.0F, 0.0F, height});
     }
     return;
   }
