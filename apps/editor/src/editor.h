@@ -103,6 +103,7 @@ namespace editor {
     // The buffer changed once: the marks move along until the new search is done.
     void moveMarks();
     void showCount();
+    void showScrollMarks();
     // The find bar for `panel`, looking for the selected text when it is short and on one line.
     void openFind(Panel panel);
     [[nodiscard]] bool finding() const { return m_panel==Panel::Find || m_panel==Panel::Replace; }
@@ -293,6 +294,7 @@ namespace editor {
       std::shared_ptr<desk::text::Document> buffer;
       std::uint64_t revision = 0;
       std::vector<Selection> ranges;
+      std::vector<float> marks;  // of the ranges, on the scrollbar
       bool more = false; // the document holds more than were collected
       Found state = Found::None;
     };

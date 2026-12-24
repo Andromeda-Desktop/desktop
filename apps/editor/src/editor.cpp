@@ -661,14 +661,15 @@ namespace editor {
       const auto page=m_session ? m_session->active() : Tab{};
       const auto spec=pattern();
       if (!page || !spec || !finding()) return;
-      struct Outcome { All all; std::optional<Selection> first; };
+      struct Outcome { All all; std::optional<Selection> first; std::vector<float> marks; };
       const auto token=std::make_shared<int>(0);
       m_marking=token;
       BlockingPool::instance().run<Outcome>(token,
           [text=page->buffer->text(),spec=*spec,select,origin=m_findOrigin,alive=std::weak_ptr<int>(token)] {
             const Stop stop=[&alive] { return alive.expired(); };
-            Outcome out{.all=findAll(text,spec,kMaxMarks,stop),.first=std::nullopt};
+            Outcome out{.all=findAll(text,spec,kMaxMarks,stop),.first=std::nullopt,.marks={}};
             const auto& ranges=out.all.ranges;
+            out.marks=scrollMarks(text,ranges);
             if (!select || out.all.state!=Found::Hit) return out;
             const auto from=std::ranges::lower_bound(ranges,origin,{},&Selection::start);
             if (from!=ranges.end()) out.first=*from;
@@ -683,7 +684,7 @@ namespace editor {
             if (page->buffer->revision()!=revision) { markMatches(false); return; }
             const bool more=out.all.ranges.size()>kMaxMarks;
             if (more) out.all.ranges.resize(kMaxMarks);
-            m_marks=Marks{page->buffer,revision,std::move(out.all.ranges),more,out.all.state};
+            m_marks=Marks{page->buffer,revision,std::move(out.all.ranges),std::move(out.marks),more,out.all.state};
             if (out.first && page->activeView()!=*out.first) {
               page->activeView()=*out.first;
               page->activeViewport().reset();
@@ -719,7 +720,20 @@ namespace editor {
     markMatches(false);
   }
 
+  void Editor::showScrollMarks() {
+    const bool marked=m_marks && m_built && m_built->buffer==m_marks->buffer;
+    for (const bool second : {false,true}) {
+      auto* field=second ? m_second : m_primary;
+      if (!field) continue;
+      std::optional<float> current;
+      if (marked && second==m_secondary && ordinal(m_marks->ranges,m_built->activeView()))
+        current=heightOf(m_built->buffer->text(),m_built->activeView().start());
+      field->setScrollMarks(marked ? m_marks->marks : std::vector<float>{},current);
+    }
+  }
+
   void Editor::showCount() {
+    showScrollMarks();
     if (!m_count) return;
     std::string text;
     if (!m_findText.empty() && !pattern()) text=i18n::tr("editor.find.not-valid");

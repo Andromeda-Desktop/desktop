@@ -124,6 +124,20 @@ namespace editor {
     return all;
   }
 
+  float heightOf(const Snapshot& text, std::size_t byte) {
+    return static_cast<float>(text.lineAt(byte))/static_cast<float>(std::max<std::size_t>(text.lines(),1));
+  }
+
+  std::vector<float> scrollMarks(const Snapshot& text, const std::vector<Selection>& ranges) {
+    constexpr float kApart=1.0F/400.0F;
+    std::vector<float> marks;
+    for (const auto& range : ranges) {
+      const auto at=heightOf(text,range.start());
+      if (marks.empty() || at-marks.back()>=kApart) marks.push_back(at);
+    }
+    return marks;
+  }
+
   std::size_t ordinal(const std::vector<Selection>& ranges, Selection selected) {
     const auto it = std::ranges::lower_bound(ranges, selected.start(), {}, &Selection::start);
     return it != ranges.end() && it->start() == selected.start() && it->end() == selected.end()
