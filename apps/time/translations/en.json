@@ -1,0 +1,180 @@
+{
+  "today": "Today",
+  "tomorrow": "Tomorrow",
+  "undo": "Undo",
+  "cancel": "Cancel",
+  "done": "Done",
+  "ok": "OK",
+  "you": "You",
+  "you-in": "you",
+  "next": "Next",
+  "plans": "Plans",
+  "join": "Join",
+  "range": "{from} to {to}",
+  "hours": "{count} h",
+  "minutes": "{count} min",
+  "for": "{time} for {name}",
+  "in": "{range}, in {length}",
+  "until": "Now, until {time}",
+  "place-until": "{place}, until {time}",
+  "free": "{length} free",
+  "free-at": "Free {range}",
+  "free-all-day": "Free all day",
+  "today-for": "Today, {length}",
+  "day-at": "{day}, {time}",
+  "ahead": "{count} ahead",
+  "added": "{title} added. {when}",
+  "undo-nothing": "Nothing to undo",
+  "all-day": "All day",
+  "all-day-short": "All day",
+  "rest": "The rest of today",
+  "whole-day": "The day",
+  "nothing": "Nothing planned",
+  "nothing-more": "Nothing more today",
+  "day-before": "Day before",
+  "day-after": "Day after",
+  "month-before": "Month before",
+  "month-after": "Month after",
+  "calendars": "Calendars",
+  "read-only": "Read only",
+  "your-plans": "Your plans",
+  "calls": "Your next calls with them",
+  "make-event": "Make an event",
+  "add-city": "Add a city",
+  "add-failed": "The event wasn't added",
+  "add-failed-hint": "Calendars may be turned off in Settings, or their folder can't be written.",
+  "field": {
+    "hint": "Lunch with Priya Friday 1pm",
+    "key": "Ctrl N",
+    "no-time": "Add a day or a time",
+    "no-title": "Give it a name"
+  },
+  "repeats": {
+    "day": "every day",
+    "weekday": "every weekday",
+    "week": "every week",
+    "month": "every month",
+    "year": "every year"
+  },
+  "command": {
+    "new-event": "New event",
+    "undo": "Undo the last change"
+  },
+  "sidebar": {
+    "name": "Pages"
+  },
+  "ruler": {
+    "name": "An hour of today on everyone's clock"
+  },
+  "calendar": {
+    "show": "Show its events",
+    "hide": "Hide its events",
+    "sign": "Symbol"
+  },
+  "sign": {
+    "calendar": "Calendar",
+    "user": "Person",
+    "briefcase": "Work",
+    "home": "Home",
+    "flag": "Flag",
+    "school": "School",
+    "cake": "Birthday",
+    "plane": "Travel",
+    "heart": "Heart",
+    "barbell": "Sport",
+    "moon": "Moon"
+  },
+  "closed": {
+    "failed": "The calendars aren't there",
+    "failed-hint": "This app shows the calendars of the Andromeda shell, and it isn't running.",
+    "loading": "Getting your calendars"
+  },
+  "world": {
+    "title": "World clocks",
+    "note": "Tall marks are waking hours. Slide along the day to find a time that works.",
+    "empty": "Nobody here yet",
+    "empty-hint": "Add the cities where your people are, and see when all of you are awake."
+  },
+  "city": {
+    "search": "Search for a city",
+    "none": "No city with that name",
+    "who": "Who's there",
+    "who-hint": "Maya, or nobody",
+    "wakes": "Awake from",
+    "sleeps": "Until",
+    "remove": "Remove",
+    "add": "Add"
+  },
+  "plan": {
+    "title": "New event",
+    "name": "What is it?",
+    "add": "Add"
+  },
+  "story": {
+    "only": "{time} is the only hour when everyone is awake",
+    "all": "Everyone is awake from {time}",
+    "you-asleep": "{time} is outside your waking hours",
+    "one-asleep": "{time}, but {name} is asleep",
+    "two-asleep": "{time}, but {first} and {second} are asleep",
+    "many-asleep": "{time}, but {count} of you are asleep",
+    "free": "You're free then.",
+    "overlaps": "It overlaps {event} until {time}.",
+    "better": "Everyone is awake from {time}.",
+    "never": "There's no hour when everyone is awake."
+  },
+  "day": {
+    "0": "Sunday",
+    "1": "Monday",
+    "2": "Tuesday",
+    "3": "Wednesday",
+    "4": "Thursday",
+    "5": "Friday",
+    "6": "Saturday"
+  },
+  "day-short": {
+    "0": "Sun",
+    "1": "Mon",
+    "2": "Tue",
+    "3": "Wed",
+    "4": "Thu",
+    "5": "Fri",
+    "6": "Sat"
+  },
+  "day-letter": {
+    "0": "S",
+    "1": "M",
+    "2": "T",
+    "3": "W",
+    "4": "T",
+    "5": "F",
+    "6": "S"
+  },
+  "month": {
+    "1": "January",
+    "2": "February",
+    "3": "March",
+    "4": "April",
+    "5": "May",
+    "6": "June",
+    "7": "July",
+    "8": "August",
+    "9": "September",
+    "10": "October",
+    "11": "November",
+    "12": "December"
+  },
+  "month-short": {
+    "1": "Jan",
+    "2": "Feb",
+    "3": "Mar",
+    "4": "Apr",
+    "5": "May",
+    "6": "Jun",
+    "7": "Jul",
+    "8": "Aug",
+    "9": "Sep",
+    "10": "Oct",
+    "11": "Nov",
+    "12": "Dec"
+  }
+}

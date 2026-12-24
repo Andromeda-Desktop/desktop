@@ -70,11 +70,11 @@ To update, run `sudo pacman -Syu` on Arch or `sudo apt update && sudo apt upgrad
 
 ### Apps
 
-Files, Player, Viewer, Calculator, Text Editor and Terminal come from the same repository. Install the ones you want:
+Files, Player, Viewer, Calculator, Text Editor, Time and Terminal come from the same repository. Install the ones you want:
 
 ```sh
-sudo pacman -S andromeda-files-git andromeda-player-git andromeda-viewer-git andromeda-calculator-git andromeda-editor-git andromeda-terminal-git   # Arch
-sudo apt install andromeda-files andromeda-player andromeda-viewer andromeda-calculator andromeda-editor andromeda-terminal # Ubuntu, Debian, Kali
+sudo pacman -S andromeda-files-git andromeda-player-git andromeda-viewer-git andromeda-calculator-git andromeda-editor-git andromeda-time-git andromeda-terminal-git   # Arch
+sudo apt install andromeda-files andromeda-player andromeda-viewer andromeda-calculator andromeda-editor andromeda-time andromeda-terminal # Ubuntu, Debian, Kali
 ```
 
 Optional: `andromeda-power-git` (Arch) or `andromeda-power` (Ubuntu, Debian, Kali) turns on extra laptop power saving (PCIe ASPM, USB autosuspend). It changes kernel
