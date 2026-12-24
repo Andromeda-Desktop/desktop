@@ -28,19 +28,24 @@
       .glyph = job.kind == Kind::Trash || job.kind == Kind::Delete ? "trash" : "files",
       .title = i18n::trp(key(kTitles[kind]), items),
       .subtitle = job.current,
-      .placeTitle = i18n::trp("live-activity.place-items", items),
-      .placeSubtitle = i18n::tr(key(job.state == State::Paused ? "place-paused" : kStates[kind]), "percent", percent),
+      // A place has room for about ten letters beside its button.
+      .placeTitle = i18n::tr(key(kStates[kind])),
+      .placeSubtitle = i18n::tr("live-activity.place-percent-of", "percent", percent, "count", std::to_string(items)),
       .progress = job.fraction,
   };
   if (items == 0) {
     face.title = i18n::tr("live-activity.files-counting");
-    face.placeTitle = face.title;
+    face.placeSubtitle = face.title;
   } else if (items == 1 && !job.current.empty()) {
     face.placeTitle = job.current;
+    face.placeSubtitle = i18n::tr("live-activity.place-percent", "percent", percent);
+  }
+  if (job.state == State::Paused) {
+    face.placeSubtitle = i18n::tr("live-activity.place-paused", "percent", percent);
   }
   if (job.state == State::Asks) {
-    face.subtitle = i18n::tr("live-activity.place-asks");
-    face.placeSubtitle = face.subtitle;
+    face.subtitle = i18n::tr("live-activity.place-asks-in-files");
+    face.placeSubtitle = i18n::tr("live-activity.place-asks");
     if (!job.current.empty()) {
       face.placeTitle = job.current;
     }

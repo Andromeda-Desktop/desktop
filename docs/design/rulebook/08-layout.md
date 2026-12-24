@@ -17,7 +17,7 @@
 - **Tiling:** 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the
   radius; fullscreen removes both.
 - **File jobs in a bar:** a copy or move shows from whichever app started it. When it waits for an answer, its place names
-  the file and says "Asks you in Files": the shell never answers for that app.
+  the file and says "Asks you": the shell never answers for that app.
 - **Window content:** page padding 24; content column max 640 for forms; beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.
 - **Settings pages** (user, 2026-12-23): one column of cards, max 720 (960 for a page of pictures or charts), until the
   window gives two columns at least 480 each; then two columns, 24 apart, each max 720, read left then right. A picture
