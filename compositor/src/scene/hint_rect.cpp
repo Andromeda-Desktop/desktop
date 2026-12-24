@@ -29,9 +29,6 @@ namespace andromeda {
     bool sameBox(const wlr_box& left, const wlr_box& right) {
       return left.x == right.x && left.y == right.y && left.width == right.width && left.height == right.height;
     }
-
-    // Reduced motion puts the hint at its target at once (rulebook 7.8).
-    bool moves() { return config().animation.enabled && !config().appearance.reduceMotion; }
   } // namespace
 
   HintRect::HintRect(Server& server, wlr_scene_tree* parent, HintOrder order)
@@ -138,7 +135,7 @@ namespace andromeda {
       m_visible = true;
     }
     if (output != m_output) {
-      const double k = growsFrom && moves() ? Tokens::motionFaceScale : 1.0;
+      const double k = growsFrom && mayMove() ? Tokens::motionFaceScale : 1.0;
       const auto [x, y] = growsFrom.value_or(Point{});
       m_x.snap(x + (box.x - x) * k);
       m_y.snap(y + (box.y - y) * k);
@@ -222,7 +219,7 @@ namespace andromeda {
         {{&m_x, box.x}, {&m_y, box.y}, {&m_w, box.width}, {&m_h, box.height}}
     };
     for (const auto& [value, to] : axes) {
-      if (moves()) {
+      if (mayMove()) {
         value->steerSpring(to, spring);
       } else {
         value->snap(to);

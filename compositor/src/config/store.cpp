@@ -281,6 +281,15 @@ namespace andromeda {
     animation.windowsOut.style = "fade";
     animation.windowsMove.enabled = false;
     animation.windowsResize.enabled = false;
+    animation.windowsDrag.physics = false;
+    // Nothing tells what an event's effect shader moves.
+    for (std::string* effect : {
+             &animation.windowsIn.effect, &animation.windowsOut.effect, &animation.windowsMove.effect,
+             &animation.overview.effect, &animation.border.effect, &animation.dimUnfocused.effect,
+             &animation.layers.effect
+         }) {
+      effect->clear();
+    }
     // A workspace switch crossfades in place instead of sliding (rulebook 7.8): both workspaces stay live while the
     // incoming one fades over the outgoing one.
     constexpr std::string_view kCrossfade = "andromeda-reduce-motion-crossfade";

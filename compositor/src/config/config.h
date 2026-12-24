@@ -1469,8 +1469,14 @@ namespace andromeda {
   // Applies the live appearance keys to the settings they govern: appearance.accent replaces colors.accent_primary;
   // reduce_transparency turns blur off; increase_contrast draws borders at least 2 px wide;
   // reduce_motion turns window open and close into fades, the workspace switch and the overview into crossfades, and
-  // drops the window move and resize and scratchpad animations; fades, such as layer fades, stay.
+  // drops the window move and resize and scratchpad animations, the drag physics and the event effect shaders; fades,
+  // such as layer fades, stay.
   void applyLiveAppearance(Config& config);
+  // Whether anything may slide, scale, bounce or travel now; a no still allows a fade or a jump. What follows the
+  // finger or the pointer one to one does not ask.
+  [[nodiscard]] inline bool mayMove() {
+    return config().animation.enabled && !config().appearance.reduceMotion;
+  }
   // Divides every event duration by animation.speed and speeds up every spring curve by the same factor.
   void applyAnimationSpeed(Config::Animation& animation);
   [[nodiscard]] inline int windowCornerRadius(const Config::Appearance& appearance, bool card, double zoom = 1.0) {

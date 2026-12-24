@@ -22,8 +22,6 @@ namespace andromeda {
   namespace {
     constexpr Logger kLog("zoom");
 
-    bool animates() { return config().animation.enabled && !config().appearance.reduceMotion; }
-
     wlr_render_color premultipliedColor(const std::array<float, 4>& color) {
       std::array<float, 4> out{};
       premultiplied(out.data(), color, 1.0F);
@@ -63,7 +61,7 @@ namespace andromeda {
         before.dest.y - after.dest.y
     };
     for (size_t i = 0; i < m_offset.size(); ++i) {
-      if (!magnifies() || !animates()) {
+      if (!magnifies() || !mayMove()) {
         m_offset[i].snap(0);
         continue;
       }
@@ -97,7 +95,7 @@ namespace andromeda {
     }
     m_target = factor;
     const double target = std::log(factor);
-    if (!animates()) {
+    if (!mayMove()) {
       m_log.snap(target);
     } else {
       // Leaving the magnifier must not bounce against the whole screen.

@@ -23,7 +23,7 @@ namespace andromeda {
         static_cast<double>(item.x), static_cast<double>(item.y), static_cast<double>(item.x + item.width),
         static_cast<double>(item.y + item.height)
     };
-    const bool moves = travel && config().animation.enabled && !config().appearance.reduceMotion;
+    const bool moves = travel && mayMove();
     const SpringConfig lead = motionSpring(Tokens::springSnap);
     const SpringConfig trail = motionSpring(Tokens::springTrail);
     for (size_t axis = 0; axis < 2; ++axis) {
