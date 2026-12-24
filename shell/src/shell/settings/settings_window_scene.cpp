@@ -40,6 +40,7 @@
 #include "system/dependency_service.h"
 #include "system/distro_info.h"
 #include "ui/builders.h"
+#include "ui/controls/control_motion.h"
 #include "ui/controls/select_dropdown_popup.h"
 #include "ui/palette.h"
 #include "ui/scroll_into_view.h"
@@ -1012,6 +1013,8 @@ void SettingsWindow::rebuildSettingsContent() {
   m_displayConfirmLabel = nullptr;
   m_sessionActionSummaryLabels.clear();
   m_sessionActionsEditState.reset();
+  ControlMotion controlMotion;
+  controlMotion.capture(*m_contentContainer);
   while (!m_contentContainer->children().empty()) {
     m_contentContainer->removeChild(m_contentContainer->children().back().get());
   }
@@ -1253,6 +1256,7 @@ void SettingsWindow::rebuildSettingsContent() {
     settings::SettingsControlFactory::bindRowClicks(*m_pageFooter);
   }
   settings::SettingsControlFactory::bindRowClicks(*m_contentContainer);
+  controlMotion.resume(*m_contentContainer);
   logSettingsProfile("rebuildContent plugins", phaseProfileWatch);
   logSettingsProfile("rebuildContent total", totalProfileWatch);
   if (noctalia::profiling::enabled()) {

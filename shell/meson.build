@@ -1563,6 +1563,7 @@ if build_tests
     'uri',
     'uri_codec',
     'vdir_reader',
+    'control_motion',
     'scroll_view_motion',
     'virtual_grid_view_gesture',
     'virtual_list_view',

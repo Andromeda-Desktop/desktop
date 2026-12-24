@@ -345,6 +345,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/controls/color_swatch_preview.cpp',
   'src/ui/controls/context_menu.cpp',
   'src/ui/controls/context_menu_popup.cpp',
+  'src/ui/controls/control_motion.cpp',
   'src/ui/controls/countdown_ring.cpp',
   'src/ui/controls/drag_source.cpp',
   'src/ui/controls/drop_zone.cpp',
