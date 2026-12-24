@@ -8,6 +8,11 @@ from pathlib import Path
 
 PARENT="e498fb0fcadee1f71d8ee867d5fc96c20a3cef1b"
 PARENT_TREE="2410dfb23b4c6b76f4d1d5b6158f957ad86fffad"
+V1_HEAD="fa5242901cdd54e708c0a7c250838f64dd34a0fe"
+V1_TREE="63d485dc049112527ed0a89a17e835de024de793"
+V1_META_BLOB="8260025150058e291591239b193f260121ae3c40"
+V1_BUILD_BLOB="175418e15e46a90759ce9a2e8c3f69f7ccaca4be"
+V1_BUILD_SHA="9894763a0f97ebbba49c543db12ee67bc74d16de94fad708617bf0afbcac8e1c"
 REL="tools/perf-launcher-scoring/"
 NAME="stage_d_metadata.py"
 FILES=(NAME,"stage_d_build.py")
@@ -56,11 +61,18 @@ def scope(c,br,m):
     must(Path(__file__).resolve(strict=True)==root/(REL+NAME),"metadata helper path mismatch")
     must(m.one_line(m.git(root,"rev-list","--parents","-n","1",PARENT)).split()==[PARENT,c.V1_HEAD] and
          m.one_line(m.git(root,"rev-parse",PARENT+"^{tree}"))==PARENT_TREE,"reviewed C helper ancestry changed")
-    must(m.one_line(m.git(root,"rev-list","--parents","-n","1",head)).split()==[head,PARENT],
-         "not exact direct reviewed C helper child")
-    d=m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",PARENT,head).split(b"\0")
+    must(m.one_line(m.git(root,"rev-list","--parents","-n","1",V1_HEAD)).split()==[V1_HEAD,PARENT] and
+         m.one_line(m.git(root,"rev-parse",V1_HEAD+"^{tree}"))==V1_TREE,"original D helper ancestry changed")
+    d=m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",PARENT,V1_HEAD).split(b"\0")
     must(d[-1:]==[b""] and len(d)==5 and {(d[i],d[i+1].decode()) for i in (0,2)}==
-         {(b"A",REL+name) for name in FILES},"D helper child not exact two additions")
+         {(b"A",REL+name) for name in FILES},"original D helper child not exact two additions")
+    must(m.one_line(m.git(root,"rev-parse",V1_HEAD+":"+REL+FILES[0]))==V1_META_BLOB and
+         m.one_line(m.git(root,"rev-parse",V1_HEAD+":"+REL+FILES[1]))==V1_BUILD_BLOB,
+         "original D helper blobs changed")
+    must(m.one_line(m.git(root,"rev-list","--parents","-n","1",head)).split()==[head,V1_HEAD],
+         "not exact direct original D helper child")
+    must(m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",V1_HEAD,head)==
+         b"M\0"+(REL+NAME).encode()+b"\0","correction not exact sole metadata modification")
     must(not m.git(root,"status","--porcelain","--untracked-files=no"),"dirty helper checkout")
     for name,expected in ((c.FILES[0],C_META_SHA),(c.FILES[1],C_BUILD_SHA)):
         p=root/(REL+name);must(p.resolve(strict=True)==p and p.is_file() and br.digest(p)==expected,"reviewed C helper changed")
@@ -71,6 +83,8 @@ def scope(c,br,m):
              m.one_line(m.git(root,"hash-object","--no-filters",p))==m.one_line(m.git(root,"rev-parse","HEAD:"+REL+name)),
              "D helper working bytes changed")
         hashes[name]=br.digest(p)
+    must(hashes[FILES[1]]==V1_BUILD_SHA and m.one_line(m.git(root,"rev-parse","HEAD:"+REL+FILES[1]))==V1_BUILD_BLOB,
+         "D build helper changed")
     return head,hashes
 
 def c_manifest(c,br,md,g,m,root,src,b,meta,env,ainfo,cm,bm,bo,expected_receipt,al,bl,vcs):
@@ -230,6 +244,9 @@ def inspect_link(br,md,b,target,line,expected):
     must(br.sha(line.encode())==expected and len(a)==48 and a[:4]==("c++","-o",target,obj) and
          a[4:8]==("-flto=2","-Wl,--as-needed","-Wl,--no-undefined","-Wl,-O1"),
          "exact test link command changed "+target)
+    # Full bounded argv of this already-hash-pinned target, even if a later
+    # argument holds. Diagnostics are not execution permission.
+    print("D_EXACT_LINK_ARGV",json.dumps({"target":target,"line_sha256":expected,"argv":list(a)},sort_keys=True),flush=True)
     out=b/target;must(not out.exists() and not out.is_symlink(),"unexpected preexisting test link output")
     static={"libnoctalia_core.a","libnoctalia_cold.a","libnoctalia_auth_ui.a",
             "subprojects/libdesk-ui/libdesk_ui.a","subprojects/libdesk-system/libdesk_system.a",*VENDORS}
@@ -238,7 +255,7 @@ def inspect_link(br,md,b,target,line,expected):
         if v in static:
             q=md.buildpath(b,v);must(q.is_relative_to(b) and q==b/v and (v in VENDORS or q.is_file()),"static link input escaped")
             seen.append(v)
-        elif v in ("-Wl,--start-group","-Wl,--end-group","-pthread"):
+        elif v in ("-Wl,--start-group","-Wl,--end-group","-pthread","-Wl,--gc-sections","-Wl,--as-needed"):
             flags.append(v)
         elif v.startswith("/usr/lib/") and re.fullmatch(r"/usr/lib/[-A-Za-z0-9_+.]+\.so(?:\.[0-9]+)*",v):
             q=Path(v).resolve(strict=True);st=q.stat()
@@ -247,6 +264,8 @@ def inspect_link(br,md,b,target,line,expected):
             with q.open("rb") as f:must(f.read(4)==b"\x7fELF","non-ELF installed link input requires review "+v)
             libs[v]={"resolved":str(q),"bytes":st.st_size,"sha256":br.digest(q)}
         else:raise RuntimeError("unreviewed link argument "+v)
+    # Release-only project link flags are explicit in pinned shell/meson.build:49-59.
+    must(flags.count("-Wl,--gc-sections")==1 and flags.count("-Wl,--as-needed")<=1,"release project link flags differ")
     must(set(seen)==static and len(seen)==len(static) and flags.count("-Wl,--start-group")==flags.count("-Wl,--end-group")==1 and
          a.index("-Wl,--start-group")<min(a.index(v) for v in seen)<max(a.index(v) for v in seen)<a.index("-Wl,--end-group"),
          "exact static link closure/group differs")
