@@ -152,7 +152,6 @@ private:
   bool m_dimEdited = false;
   // Wheel and touchpad travel not yet turned into a row (in 1/120 notches).
   int m_wallScroll = 0;
-  float m_wallpaperBlur = -1.0F;
   LockCards m_cards;
   LockEditorSlots m_slots;
   LockEditorSlots::State m_slotState;
@@ -183,7 +182,8 @@ private:
   std::string m_connector;
   std::uint32_t m_outputName = 0;
   std::string m_wallpaperPath;
-  bool m_ownWallpaper = false;
+  // The blurred picture, as the lock composes it.
+  SharedTextureRequest m_blurredRequest;
   SharedTextureCache::Lease m_wallpaperLease;
   // The image unblurred: what the lock shows at rest.
   SharedTextureCache::Lease m_sharpLease;

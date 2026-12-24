@@ -123,8 +123,6 @@ public:
   [[nodiscard]] std::pair<std::uint32_t, std::uint32_t> clockGradient() const noexcept {
     return {m_clockGradientFrom, m_clockGradientTo};
   }
-  // A lock image of its own (lockscreen.wallpaper or wallpaper_outputs), not the desktop wallpaper.
-  [[nodiscard]] bool hasOwnWallpaper(const std::string& connectorName) const;
   [[nodiscard]] std::string wallpaperPathForOutput(const std::string& connectorName) const;
   // "video" or "shader" for a wallpaper the lock helper plays (by file extension), else empty.
   [[nodiscard]] static std::string liveWallpaperType(const std::string& path);

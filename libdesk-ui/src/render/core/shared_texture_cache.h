@@ -4,6 +4,7 @@
 #include "core/poll_source.h"
 #include "core/idle_worker_slots.h"
 #include "render/core/texture_handle.h"
+#include "render/core/wallpaper_types.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -44,12 +45,31 @@ struct TextureCoverage {
   bool operator==(const TextureCoverage&) const = default;
 };
 
+// A screen that shows a picture blurred, lengths in logical px.
+struct SharedTextureScreen {
+  int width = 0;
+  int height = 0;
+  // How the picture lies on the screen, as its WallpaperNode draws it.
+  WallpaperFillMode fillMode = WallpaperFillMode::Crop;
+  Color fillColor = rgba(0.0F, 0.0F, 0.0F, 1.0F);
+  WallpaperSpanParams span{};
+  // The Gaussian sigma of the blur and the saturation of the colour.
+  float sigma = 0.0F;
+  float saturation = 1.0F;
+
+  [[nodiscard]] bool empty() const noexcept { return width <= 0 || height <= 0; }
+  bool operator==(const SharedTextureScreen&) const = default;
+};
+
 struct SharedTextureRequest {
   std::string path;
   SharedTextureKind kind = SharedTextureKind::Color;
   TextureCoverage coverage;
   // Blur radius as a fraction of the texture's longer side (0 = sharp), so it looks the same at every reduction.
   float blur = 0.0F;
+  // Not empty (and blur 0): the texture is what this screen shows, blurred, as small as the blur allows. It is drawn
+  // as a WallpaperSourceKind::Frame.
+  SharedTextureScreen screen;
 
   bool operator==(const SharedTextureRequest&) const = default;
 };

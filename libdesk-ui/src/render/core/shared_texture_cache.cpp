@@ -10,6 +10,7 @@
 #include "render/core/image_source_log.h"
 #include "render/core/texture_manager.h"
 #include "render/gl_shared_context.h"
+#include "render/programs/wallpaper_sampling_glsl.h"
 
 #include <algorithm>
 #include <array>
@@ -177,6 +178,118 @@ namespace {
     width = halfWidth;
     height = halfHeight;
     pixels.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * channelCount);
+  }
+
+  // Replaces `pixels` with what `screen` shows of the picture, blurred: an opaque canvas with its bottom row first (a
+  // Frame source), only as large as the blur needs.
+  void composeBlurredScreen(
+      std::vector<std::uint8_t>& pixels, int& width, int& height, const SharedTextureScreen& screen
+  ) {
+    // Three box passes of radius r have a sigma of sqrt(r (r + 1)) canvas px. The canvas is sized so that is the
+    // asked sigma, with the largest radius up to kMaxRadius that keeps it within kBlurredMaxSide. At 2, drawing the
+    // canvas back cannot be told from a full-size Gaussian.
+    constexpr int kMaxRadius = 2;
+    const float longSide = static_cast<float>(std::max(screen.width, screen.height));
+    const float minShrink = std::max(1.0F, longSide / static_cast<float>(kBlurredMaxSide));
+    const float most = screen.sigma / minShrink;
+    const int radius = screen.sigma > 0.0F
+        ? std::clamp(static_cast<int>(std::floor(std::sqrt(most * most + 0.25F) - 0.5F)), 1, kMaxRadius)
+        : 0;
+    const float shrink = radius > 0
+        ? std::max(minShrink, screen.sigma / std::sqrt(static_cast<float>(radius * (radius + 1))))
+        : minShrink;
+    const int canvasWidth = static_cast<int>(std::ceil(static_cast<float>(screen.width) / shrink));
+    const int canvasHeight = static_cast<int>(std::ceil(static_cast<float>(screen.height) / shrink));
+
+    const float imageWidth = static_cast<float>(width);
+    const float imageHeight = static_cast<float>(height);
+    const auto uvAt = [&](float u, float v) {
+      return wallpaper_shader::wallpaperUv(
+          {u, v}, static_cast<float>(screen.width), static_cast<float>(screen.height), imageWidth, imageHeight,
+          screen.fillMode, screen.span
+      );
+    };
+    // Halve the picture while a canvas pixel still spans two of its pixels, so sampling it does not alias.
+    const auto start = uvAt(0.0F, 0.0F);
+    const auto end = uvAt(1.0F, 1.0F);
+    float step = std::min(
+        std::abs(end.u - start.u) * imageWidth / static_cast<float>(canvasWidth),
+        std::abs(end.v - start.v) * imageHeight / static_cast<float>(canvasHeight)
+    );
+    for (; step >= 2.0F && width > 1 && height > 1; step /= 2.0F) {
+      halveInPlace(pixels, width, height, 4);
+    }
+
+    // Every fill mode maps each axis on its own, so a column's and a row's place are found once.
+    struct Tap {
+      std::size_t first = 0;
+      std::size_t second = 0;
+      float weight = 0.0F;
+      bool inside = true;
+    };
+    const bool repeat = screen.fillMode == WallpaperFillMode::Repeat;
+    const auto tap = [repeat](float uv, int size) {
+      const bool inside = repeat || (uv >= 0.0F && uv <= 1.0F);
+      if (repeat) {
+        uv -= std::floor(uv);
+      }
+      const float at = std::clamp(uv * static_cast<float>(size) - 0.5F, 0.0F, static_cast<float>(size - 1));
+      const int first = static_cast<int>(at);
+      return Tap{
+          .first = static_cast<std::size_t>(first),
+          .second = static_cast<std::size_t>(std::min(first + 1, size - 1)),
+          .weight = at - static_cast<float>(first),
+          .inside = inside,
+      };
+    };
+    std::vector<Tap> columns;
+    columns.reserve(static_cast<std::size_t>(canvasWidth));
+    for (int x = 0; x < canvasWidth; ++x) {
+      const float u = (static_cast<float>(x) + 0.5F) / static_cast<float>(canvasWidth);
+      columns.push_back(tap(uvAt(u, 0.5F).u, width));
+    }
+    const std::array<float, 3> fill{
+        screen.fillColor.r * screen.fillColor.a * 255.0F,
+        screen.fillColor.g * screen.fillColor.a * 255.0F,
+        screen.fillColor.b * screen.fillColor.a * 255.0F,
+    };
+    const std::size_t stride = static_cast<std::size_t>(width) * 4U;
+    const std::size_t canvasStride = static_cast<std::size_t>(canvasWidth) * 4U;
+    std::vector<std::uint8_t> canvas(canvasStride * static_cast<std::size_t>(canvasHeight));
+    for (int y = 0; y < canvasHeight; ++y) {
+      const float v = (static_cast<float>(y) + 0.5F) / static_cast<float>(canvasHeight);
+      const Tap row = tap(uvAt(0.5F, v).v, height);
+      const std::uint8_t* upper = pixels.data() + row.first * stride;
+      const std::uint8_t* lower = pixels.data() + row.second * stride;
+      std::uint8_t* out = canvas.data() + static_cast<std::size_t>(canvasHeight - 1 - y) * canvasStride;
+      for (const Tap& column : columns) {
+        std::array<float, 4> colour{};
+        if (row.inside && column.inside) {
+          for (std::size_t c = 0; c < 4; ++c) {
+            const float top = std::lerp(
+                static_cast<float>(upper[column.first * 4U + c]), static_cast<float>(upper[column.second * 4U + c]),
+                column.weight
+            );
+            const float bottom = std::lerp(
+                static_cast<float>(lower[column.first * 4U + c]), static_cast<float>(lower[column.second * 4U + c]),
+                column.weight
+            );
+            colour[c] = std::lerp(top, bottom, row.weight);
+          }
+        }
+        const float cover = colour[3] / 255.0F;
+        for (std::size_t c = 0; c < 3; ++c) {
+          out[c] = static_cast<std::uint8_t>(std::min(colour[c] * cover + fill[c] * (1.0F - cover), 255.0F) + 0.5F);
+        }
+        out[3] = 255;
+        out += 4;
+      }
+    }
+    pixels = std::move(canvas);
+    width = canvasWidth;
+    height = canvasHeight;
+    blurRgba(pixels, width, height, 2 * radius);
+    saturateRgba(pixels, screen.saturation);
   }
 } // namespace
 
@@ -613,6 +726,12 @@ void SharedTextureCache::workerLoop(std::size_t slot) {
     const std::string path = batch.front().path;
     const bool alphaMask = batch.front().kind == SharedTextureKind::AlphaMask;
     const auto blur = [alphaMask](DecodedImage& image) {
+      if (!alphaMask && !image.request.screen.empty()) {
+        composeBlurredScreen(image.pixels, image.width, image.height, image.request.screen);
+        image.opaque = true;
+        image.brightLuminance = rgbaBrightLuminance(image.pixels);
+        return;
+      }
       if (image.request.blur <= 0.0F) {
         if (!alphaMask) {
           image.brightLuminance = rgbaBrightLuminance(image.pixels);

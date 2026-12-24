@@ -64,8 +64,8 @@ namespace {
 
   constexpr float kMediaArtSize = lockscreen_login_box::kRegularMediaArtSize;
   constexpr float kWeatherGlyphSize = 28.0F;
-  // Own-image blur at blur_intensity 1, as a fraction of the image's longer side (about the compositor blur).
-  constexpr float kOwnImageBlur = 0.03F;
+  // The Gaussian sigma in logical px at blur_intensity 1: at the default 0.5 it matches the compositor's backdrop blur.
+  constexpr float kBackdropSigma = 37.0F;
   constexpr float kForecastGlyphSize = lockscreen_login_box::kRegularForecastGlyphSize;
   constexpr float kLayoutChipMaxWidth = 96.0F;
   constexpr int kForecastDayCountPaired = 3;
@@ -848,15 +848,6 @@ void LockSurface::setKeyboardIndicators(
   requestUpdate();
 }
 
-void LockSurface::setOwnWallpaper(bool own) {
-  if (m_ownWallpaper == own) {
-    return;
-  }
-  m_ownWallpaper = own;
-  m_wallpaperDirty = true;
-  requestLayout();
-}
-
 void LockSurface::setWallpaperPath(std::string wallpaperPath) {
   if (m_wallpaperPath == wallpaperPath) {
     return;
@@ -876,7 +867,19 @@ void LockSurface::setWallpaperFillMode(WallpaperFillMode fillMode) {
   if (m_wallpaper != nullptr) {
     m_wallpaper->setFillMode(m_wallpaperFillMode);
   }
-  requestRedraw();
+  // The blurred copy is composed for the fill mode.
+  requestLayout();
+}
+
+void LockSurface::setWallpaperSpan(const WallpaperSpanParams& span) {
+  if (m_wallpaperSpan == span) {
+    return;
+  }
+  m_wallpaperSpan = span;
+  if (m_wallpaper != nullptr) {
+    m_wallpaper->setSpan(m_wallpaperSpan);
+  }
+  requestLayout();
 }
 
 void LockSurface::setWallpaperCoverage(TextureCoverage coverage) {
@@ -905,7 +908,7 @@ void LockSurface::setWallpaperFillColor(Color fillColor) {
         }
     );
   }
-  requestRedraw();
+  requestLayout();
 }
 
 void LockSurface::setDesktopCapture(std::optional<ScreencopyImage> capture) {
@@ -1071,7 +1074,11 @@ ClockBackdrop LockSurface::clockBackdrop(float screenWidth, float screenHeight) 
   }
   return {
       .wallpaper = m_shownWallpaperPath,
-      .view = {.screenWidth = screenWidth, .screenHeight = screenHeight, .fillMode = m_wallpaperFillMode},
+      .view =
+          {.screenWidth = screenWidth,
+           .screenHeight = screenHeight,
+           .fillMode = m_wallpaperFillMode,
+           .span = m_wallpaperSpan},
   };
 }
 
@@ -1518,8 +1525,9 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
     m_restsSharp = restsSharp;
     m_wallpaperDirty = true;
   }
-  applyWallpaperTexture();
+  // The copy first: the picture waits for it, so it is there before the first key.
   syncBlurredCopy();
+  applyWallpaperTexture();
 
   m_backgroundLayer->setVisible(true);
   m_widgetLayer->setVisible(true);
@@ -2251,6 +2259,21 @@ namespace {
 
 void setLockClockPowerSaver(bool powerSaver) { g_clockPowerSaver = powerSaver; }
 
+SharedTextureScreen lockBlurredScreen(
+    int width, int height, WallpaperFillMode fillMode, Color fillColor, const WallpaperSpanParams& span,
+    float intensity
+) {
+  return {
+      .width = width,
+      .height = height,
+      .fillMode = fillMode,
+      .fillColor = fillColor,
+      .span = span,
+      .sigma = intensity * kBackdropSigma,
+      .saturation = Tokens::blurSaturation,
+  };
+}
+
 AuthClockOptions lockClockOptions(const LockscreenConfig& lock, bool h24) {
   return {
       .style = lock.clockStyle,
@@ -2735,15 +2758,12 @@ void LockSurface::applyWallpaperTexture() {
   } else if (m_textureCache != nullptr && !m_wallpaperPath.empty()) {
     m_wallpaperLease.setCoverage(m_wallpaperCoverage);
     m_pendingWallpaperLease.setCoverage(m_wallpaperCoverage);
-    // The compositor blurs only what lies behind the lock surface, so an own image is blurred here.
-    const float blur = m_ownWallpaper && !m_restsSharp ? m_blurIntensity * kOwnImageBlur : 0.0F;
-    if (m_shownWallpaperPath == m_wallpaperPath && m_shownWallpaperBlur == blur) {
+    if (m_shownWallpaperPath == m_wallpaperPath) {
       m_pendingWallpaperLease.reset();
       m_pendingWallpaperPath.clear();
-    } else if ((m_pendingWallpaperPath != m_wallpaperPath || m_pendingWallpaperBlur != blur)
-               && renderContext() != nullptr) {
+    } else if (m_pendingWallpaperPath != m_wallpaperPath && renderContext() != nullptr) {
       m_pendingWallpaperLease = m_textureCache->acquire(
-          SharedTextureRequest{.path = m_wallpaperPath, .coverage = m_wallpaperCoverage, .blur = blur},
+          SharedTextureRequest{.path = m_wallpaperPath, .coverage = m_wallpaperCoverage},
           &renderContext()->backend(),
           [this] {
             m_wallpaperDirty = true;
@@ -2751,17 +2771,19 @@ void LockSurface::applyWallpaperTexture() {
           }
       );
       m_pendingWallpaperPath = m_pendingWallpaperLease.empty() ? std::string{} : m_wallpaperPath;
-      m_pendingWallpaperBlur = blur;
     }
 
     if (!m_pendingWallpaperLease.empty()) {
       if (m_pendingWallpaperLease.failed()) {
         kLog.warn("failed to load lockscreen wallpaper {}", m_pendingWallpaperPath);
         m_pendingWallpaperLease.reset();
-      } else if (m_pendingWallpaperLease.texture().id != 0) {
+      } else if (m_pendingWallpaperLease.texture().id != 0
+                 // A picture that rests sharp changes together with its blurred copy.
+                 && (m_pendingBlurredLease.empty()
+                     || m_pendingBlurredLease.failed()
+                     || m_pendingBlurredLease.texture().id != 0)) {
         m_wallpaperLease = std::move(m_pendingWallpaperLease);
         m_shownWallpaperPath = std::move(m_pendingWallpaperPath);
-        m_shownWallpaperBlur = m_pendingWallpaperBlur;
         m_pendingWallpaperPath.clear();
       }
     }
@@ -2793,17 +2815,25 @@ void LockSurface::applyWallpaperTexture() {
 }
 
 void LockSurface::syncBlurredCopy() {
-  if (!m_restsSharp || !m_ownWallpaper || m_textureCache == nullptr || renderContext() == nullptr) {
+  if (!m_restsSharp || m_textureCache == nullptr || renderContext() == nullptr || width() == 0 || height() == 0) {
     m_blurredLease.reset();
+    m_pendingBlurredLease.reset();
     m_blurredRequest = {};
+    m_blurredPath.clear();
     return;
   }
   SharedTextureRequest request{
-      .path = m_wallpaperPath, .coverage = m_wallpaperCoverage, .blur = m_blurIntensity * kOwnImageBlur
+      .path = m_wallpaperPath,
+      .coverage = m_wallpaperCoverage,
+      .screen = lockBlurredScreen(
+          static_cast<int>(width()), static_cast<int>(height()), m_wallpaperFillMode, m_wallpaperFillColor,
+          m_wallpaperSpan, m_blurIntensity
+      ),
   };
   if (request != m_blurredRequest) {
     m_blurredRequest = request;
-    m_blurredLease = m_textureCache->acquire(std::move(request), &renderContext()->backend(), [this] {
+    m_pendingBlurredLease = m_textureCache->acquire(std::move(request), &renderContext()->backend(), [this] {
+      m_wallpaperDirty = true;
       requestLayout();
     });
   }
@@ -2814,41 +2844,41 @@ void LockSurface::applyBackdrop() {
     return;
   }
   const auto* andromeda = std::get_if<AndromedaScene>(&m_scene);
-  // Ryoku paints an opaque scene over the background, so a blur behind it is never seen.
+  // A still picture has a blurred copy. The compositor blurs what has none: a live wallpaper, or a background another
+  // program draws. Ryoku paints an opaque scene over the background, so a blur behind it is never seen.
   const bool compositorBlurs = andromeda != nullptr
-      && !m_ownWallpaper
+      && (m_liveWallpaper || m_wallpaperPath.empty())
       && m_blurIntensity > 0.0F
       && m_connection.hasBackgroundEffectBlur();
 
-  // How much of the blurred picture shows.
-  float blurred = compositorBlurs ? 1.0F : 0.0F;
+  // How much of the blurred copy shows.
+  float blurred = 0.0F;
   bool whole = false;
   if (m_restsSharp && andromeda != nullptr) {
-    // The sharp picture stays until a copy of the same image is ready, and where nothing can blur.
-    const bool ready = m_ownWallpaper
-        ? m_blurredLease.texture().id != 0 && m_blurredRequest.path == m_shownWallpaperPath
-        : compositorBlurs;
+    if (m_pendingBlurredLease.texture().id != 0 && m_blurredRequest.path == m_shownWallpaperPath) {
+      m_blurredLease = std::move(m_pendingBlurredLease);
+      m_blurredPath = m_blurredRequest.path;
+    }
+    // The sharp picture stays until a copy of the same image is ready.
+    const bool ready = m_blurredLease.texture().id != 0 && m_blurredPath == m_shownWallpaperPath;
     blurred = ready ? andromeda->column.unlockShown() : 0.0F;
     // Nothing that stands in front can be seen over the blur.
     whole = ready && andromeda->column.unlocking();
   }
   m_clockGlass.setWhole(m_connection, *this, whole);
 
-  const bool behind = compositorBlurs && blurred > 0.0F;
-  syncBlurRegion(behind, width(), height());
-  // The sharp picture cross-fades into the blurred copy, or out over the compositor's blur: one draw either way.
+  syncBlurRegion(compositorBlurs, width(), height());
+  // The sharp picture cross-fades into the blurred copy: one draw.
   if (const TextureHandle sharp = m_wallpaperLease.texture(); m_restsSharp && sharp.id != 0) {
-    const TextureHandle copy = m_ownWallpaper ? m_blurredLease.texture() : TextureHandle{};
     m_wallpaper->setSources(
-        WallpaperSourceKind::Image, sharp.id, rgba(0.0F, 0.0F, 0.0F, 1.0F),
-        m_ownWallpaper ? WallpaperSourceKind::Image : WallpaperSourceKind::Color, copy.id,
-        rgba(0.0F, 0.0F, 0.0F, 0.0F), static_cast<float>(sharp.width), static_cast<float>(sharp.height),
-        static_cast<float>(copy.width), static_cast<float>(copy.height)
+        WallpaperSourceKind::Image, sharp.id, rgba(0.0F, 0.0F, 0.0F, 1.0F), WallpaperSourceKind::Frame,
+        m_blurredLease.texture().id, rgba(0.0F, 0.0F, 0.0F, 1.0F), static_cast<float>(sharp.width),
+        static_cast<float>(sharp.height), 0.0F, 0.0F
     );
     m_wallpaper->setTransition(WallpaperTransition::Fade, blurred, TransitionParams{});
   }
-  m_wallpaper->setVisible(m_restsSharp ? m_ownWallpaper || blurred < 1.0F : !compositorBlurs);
-  m_backdrop->setVisible(!behind && m_wallpaperFillColor.a > 0.0F);
+  m_wallpaper->setVisible(!compositorBlurs);
+  m_backdrop->setVisible(!compositorBlurs && m_wallpaperFillColor.a > 0.0F);
 }
 
 void LockSurface::releaseCaptureTextures() {

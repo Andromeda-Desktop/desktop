@@ -11,6 +11,7 @@
 #include "core/process/process.h"
 #include "core/shared_worker.h"
 #include "dbus/polkit/polkit_session_support.h"
+#include "design_tokens.h"
 #include "ipc/ipc_service.h"
 #include "render/core/color.h"
 #include "render/core/image_encoder.h"
@@ -329,8 +330,9 @@ namespace {
     std::string sourcePath;
   };
 
-  // Blur as a fraction of the image's long side, on an image at most kBakedBlurMaxSide (lock_surface.cpp kOwnImageBlur).
-  constexpr float kBakedBlur = 0.03F;
+  // Blur as a fraction of the image's long side, on an image at most kBakedBlurMaxSide: on a 1920 px screen it matches
+  // the lock's (lock_surface.cpp kBackdropSigma).
+  constexpr float kBakedBlur = 0.037F;
   constexpr int kBakedBlurMaxSide = 1024;
 
   std::function<void()> g_onBakeReady;
@@ -343,13 +345,14 @@ namespace {
 
   [[nodiscard]] std::filesystem::path bakeCacheDir() { return std::filesystem::path(FileUtils::stateDir()) / "greeter-lock"; }
 
-  // Same image file and the same blur and dim = the same key.
+  // Same image file and the same blur strength, blur and dim = the same key.
   [[nodiscard]] std::string bakeKey(const std::filesystem::path& source, const LockscreenConfig& lock) {
     std::error_code ec;
     const auto size = std::filesystem::file_size(source, ec);
     const auto mtime = std::filesystem::last_write_time(source, ec).time_since_epoch().count();
     const std::string id = std::format(
-        "{}|{}|{}|{:.3f}|{:.3f}", source.string(), size, mtime, lock.blurIntensity, lock.tintIntensity
+        "{}|{}|{}|{:.3f}|{:.3f}|{:.3f}", source.string(), size, mtime, lock.blurIntensity, lock.tintIntensity,
+        kBakedBlur
     );
     return std::format("{:016x}", std::hash<std::string>{}(id));
   }
@@ -369,6 +372,9 @@ namespace {
         image->rgba, image->width, image->height,
         static_cast<int>(std::lround(blur * static_cast<float>(std::max(image->width, image->height))))
     );
+    if (blur > 0.0F) {
+      saturateRgba(image->rgba, Tokens::blurSaturation);
+    }
     const float dim = authBackdropDim(std::min(tintIntensity, 0.6F), rgbaBrightLuminance(image->rgba));
     const float keep = 1.0F - std::clamp(dim, 0.0F, 1.0F);
     for (std::size_t i = 0; i < image->rgba.size(); i += 4) {

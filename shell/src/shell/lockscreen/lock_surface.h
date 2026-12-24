@@ -63,6 +63,11 @@ class LockscreenWidgetsHost;
 inline constexpr float kLockTransitionDurationMs = 1500.0F;
 inline constexpr float kLockTransitionEdgeSmoothness = 0.3F;
 
+// How a still wallpaper shows blurred on a screen of width x height logical px at the Blur setting `intensity`.
+[[nodiscard]] SharedTextureScreen lockBlurredScreen(
+    int width, int height, WallpaperFillMode fillMode, Color fillColor, const WallpaperSpanParams& span,
+    float intensity
+);
 // The power-saver profile is active: clock motion stops (set by Application::syncLockStreamPause).
 void setLockClockPowerSaver(bool powerSaver);
 // lockscreen.clock_* as the shared clock options (lock screen and its editor).
@@ -113,9 +118,9 @@ public:
   void setClockGradient(std::uint32_t from, std::uint32_t to);
   void setTextureCache(SharedTextureCache* cache) noexcept { m_textureCache = cache; }
   void setWallpaperPath(std::string wallpaperPath);
-  // The compositor blurs only the desktop wallpaper behind the lock; a lock image of its own is blurred once at load.
-  void setOwnWallpaper(bool own);
   void setWallpaperFillMode(WallpaperFillMode fillMode);
+  // This output's part of a spanned wallpaper; all zero in every other fill mode.
+  void setWallpaperSpan(const WallpaperSpanParams& span);
   void setWallpaperCoverage(TextureCoverage coverage);
   void setWallpaperFillColor(Color fillColor);
   // The desktop snapshot taken before lock, used only by the entry transition.
@@ -353,7 +358,6 @@ private:
   bool m_greetingHeld = false;
   AuthExtras m_authExtras;
   AuthColumn::Status m_statusIsland;
-  bool m_ownWallpaper = false;
   std::uint32_t m_clockGradientFrom = 0;
   std::uint32_t m_clockGradientTo = 0;
   Timer m_andromedaClock;
@@ -368,9 +372,11 @@ private:
   SharedTextureCache* m_textureCache = nullptr;
   SharedTextureCache::Lease m_wallpaperLease;
   SharedTextureCache::Lease m_pendingWallpaperLease;
-  // An own image that rests sharp: its blurred copy, held before the column asks for it.
+  // A picture that rests sharp: its blurred copy, held before the column asks for it, of the picture m_blurredPath.
   SharedTextureCache::Lease m_blurredLease;
+  SharedTextureCache::Lease m_pendingBlurredLease;
   SharedTextureRequest m_blurredRequest;
+  std::string m_blurredPath;
   TextureHandle m_transitionCaptureTexture{};
   std::optional<ScreencopyImage> m_desktopCapture;
   LockscreenTransitionKind m_transition = LockscreenTransitionKind::Fade;
@@ -387,9 +393,8 @@ private:
   std::string m_wallpaperPath;
   std::string m_shownWallpaperPath;
   std::string m_pendingWallpaperPath;
-  float m_shownWallpaperBlur = 0.0F;
-  float m_pendingWallpaperBlur = 0.0F;
   WallpaperFillMode m_wallpaperFillMode = WallpaperFillMode::Crop;
+  WallpaperSpanParams m_wallpaperSpan{};
   TextureCoverage m_wallpaperCoverage;
   Color m_wallpaperFillColor = rgba(0.0F, 0.0F, 0.0F, 0.0F);
   bool m_wallpaperDirty = false;

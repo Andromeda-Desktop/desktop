@@ -42,9 +42,7 @@ namespace {
 
   constexpr Logger kLog("lock-editor");
 
-  // Same as the lock: own images blur here (lock_surface.cpp kOwnImageBlur), 4.5:1 dim clamp.
-  constexpr float kOwnImageBlur = 0.03F;
-  // Glass blur as a fraction of the image's longer side: denser than the strongest lock blur (0.03).
+  // Glass blur as a fraction of the image's longer side: denser than the strongest lock blur.
   constexpr float kGlassBlur = 0.05F;
 
   int indexOf(const auto& names, const std::string& value) {
@@ -237,6 +235,7 @@ void LockEditor::close() {
     m_openChanged(false);
   }
   m_wallpaperPath.clear();
+  m_blurredRequest = {};
   kLog.info("closed");
 }
 
@@ -310,41 +309,38 @@ void LockEditor::applyWallpaper() {
   if (path.empty() || path.starts_with("color:") || !LockScreen::liveWallpaperType(path).empty()) {
     path = wallpaperConfig.enabled ? m_config->getWallpaperPath(m_connector) : std::string{};
   }
-  const bool own = !m_wall.picked.empty();
-  if (path != m_wallpaperPath || own != m_ownWallpaper || m_wall.blur != m_wallpaperBlur) {
+  const WallpaperSpanParams span = wallpaperConfig.fillMode == WallpaperFillMode::Span
+      ? computeWallpaperSpanParams(m_wayland->outputs(), m_outputName)
+      : WallpaperSpanParams{};
+  m_wallpaper->setSpan(span);
+  const TextureCoverage coverage =
+      wallpaperTextureCoverage(m_wayland->outputs(), m_outputName, wallpaperConfig.fillMode);
+  if (path != m_wallpaperPath) {
     m_wallpaperPath = path;
-    m_ownWallpaper = own;
-    m_wallpaperBlur = m_wall.blur;
-    m_wallpaperLease.reset();
     m_sharpLease.reset();
     m_glassLease.reset();
     if (!path.empty()) {
       m_sharpLease = m_textureCache->acquire(
-          SharedTextureRequest{
-              .path = path,
-              .coverage = wallpaperTextureCoverage(m_wayland->outputs(), m_outputName, wallpaperConfig.fillMode),
-          },
-          &m_renderContext->backend(), [this] { refresh(); }
+          SharedTextureRequest{.path = path, .coverage = coverage}, &m_renderContext->backend(), [this] { refresh(); }
       );
       m_glassLease = m_textureCache->acquire(
-          SharedTextureRequest{
-              .path = path,
-              .coverage = wallpaperTextureCoverage(m_wayland->outputs(), m_outputName, wallpaperConfig.fillMode),
-              .blur = kGlassBlur,
-          },
-          &m_renderContext->backend(), [this] { refresh(); }
-      );
-      // The preview has no compositor blur behind it, so every image blurs here as the lock's own image does.
-      const float blur = m_wall.blur * kOwnImageBlur;
-      m_wallpaperLease = m_textureCache->acquire(
-          SharedTextureRequest{
-              .path = path,
-              .coverage = wallpaperTextureCoverage(m_wayland->outputs(), m_outputName, wallpaperConfig.fillMode),
-              .blur = blur,
-          },
+          SharedTextureRequest{.path = path, .coverage = coverage, .blur = kGlassBlur},
           &m_renderContext->backend(), [this] { refresh(); }
       );
     }
+  }
+  // The blurred picture, as the lock composes it.
+  SharedTextureRequest blurred{
+      .path = path,
+      .coverage = coverage,
+      .screen = lockBlurredScreen(
+          static_cast<int>(m_wallpaper->width()), static_cast<int>(m_wallpaper->height()), wallpaperConfig.fillMode,
+          m_wallpaper->fillColor(), span, m_wall.blur
+      ),
+  };
+  if (blurred != m_blurredRequest) {
+    m_blurredRequest = blurred;
+    m_wallpaperLease = m_textureCache->acquire(std::move(blurred), &m_renderContext->backend(), [this] { refresh(); });
   }
   m_restsSharp = m_draft.theme != 1
       && LockScreen::liveWallpaperType(m_wall.picked).empty()
@@ -356,8 +352,10 @@ void LockEditor::applyWallpaper() {
   const TextureHandle texture = (m_showSharp ? m_sharpLease : m_wallpaperLease).texture();
   m_wallpaper->setVisible(texture.id != 0);
   if (texture.id != 0) {
-    m_wallpaper->setTextures(
-        texture.id, {}, static_cast<float>(texture.width), static_cast<float>(texture.height), 0.0F, 0.0F
+    m_wallpaper->setSources(
+        m_showSharp ? WallpaperSourceKind::Image : WallpaperSourceKind::Frame, texture.id,
+        rgba(0.0F, 0.0F, 0.0F, 1.0F), WallpaperSourceKind::Image, {}, rgba(0.0F, 0.0F, 0.0F, 1.0F),
+        static_cast<float>(texture.width), static_cast<float>(texture.height), 0.0F, 0.0F
     );
   }
 }
@@ -454,7 +452,11 @@ void LockEditor::layoutScene(float width, float height) {
       && !Style::reduceTransparency()) {
     backdrop = {
         .wallpaper = m_wallpaperPath,
-        .view = {.screenWidth = width, .screenHeight = height, .fillMode = config.wallpaper.fillMode},
+        .view =
+            {.screenWidth = width,
+             .screenHeight = height,
+             .fillMode = config.wallpaper.fillMode,
+             .span = m_wallpaper->spanParams()},
     };
   }
   reportDepthWallpaper(preview.clockMaterial == "glass" ? backdrop.wallpaper : std::string{});
