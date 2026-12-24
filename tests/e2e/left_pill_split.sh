@@ -32,27 +32,27 @@ with_noctalia '
     bar_rests
     cp "$OUT/last.ppm" "$OUT/$2.ppm"
     stable_grim -g "0,0 640x48" "$OUT/$2.png"
-    stable_grim -g "8,8 60x32" "$OUT/$2-first.png"
-    # Past the first pill, the gap and 200 px of app pill the bar is bare wallpaper. The first pill is at most 140.
-    stable_grim -g "372,8 60x32" "$OUT/$2-after.png"
   }
   APP_ID=ed FILL_COLOR=0xFF3060C0 "'"$UNMAP"'" ed 400 200 > "$OUT/ed.log" 2>&1 &
   shoot ed short
   APP_ID=an-application-with-a-name-that-runs-on-and-on FILL_COLOR=0xFF30A060 "'"$UNMAP"'" long 400 200 > "$OUT/long.log" 2>&1 &
   shoot an-application-with-a-name-that-runs-on-and-on long
-  # Where two pictures differ, for the log: the columns and rows, and the largest step.
-  differ() {
+  # The same strip in both pictures, from one column to another. The glass is sampled anew when a window opens behind it
+  # and can round a colour one step off, everywhere at once; a word or an edge that moved is dozens of steps.
+  same() {
     python3 -I -c "
 import sys
 def read(path):
     d = open(path, \"rb\").read().split(maxsplit=4)
     return int(d[1]), d[4]
 (w, a), (_, b) = read(sys.argv[1]), read(sys.argv[2])
-hits = [(i // 3 % w, i // 3 // w, abs(a[i] - b[i])) for i in range(len(a)) if a[i] != b[i] and i // 3 % w < 90]
-print(\"columns\", min(h[0] for h in hits), max(h[0] for h in hits), \"rows\", min(h[1] for h in hits), max(h[1] for h in hits), \"step\", max(h[2] for h in hits)) if hits else print(\"same\")
-" "$OUT/short.ppm" "$OUT/long.ppm"
+left, right = int(sys.argv[3]), int(sys.argv[4])
+step = max(abs(a[i] - b[i]) for i in range(len(a)) if left <= i // 3 % w < right and 8 <= i // 3 // w < 40)
+print(\"columns\", left, right, \"largest step\", step)
+sys.exit(step > 2)" "$OUT/short.ppm" "$OUT/long.ppm" "$1" "$2"
   }
-  cmp -s "$OUT/short-first.png" "$OUT/long-first.png" || { differ; fail "a long app name changed the launcher and workspace pill"; }
-  cmp -s "$OUT/short-after.png" "$OUT/long-after.png" || fail "the app pill runs past its limit"
+  same 8 68 || fail "a long app name changed the launcher and workspace pill"
+  # Past the first pill (at most 140), the gap and 200 px of app pill the bar is bare wallpaper.
+  same 372 432 || fail "the app pill runs past its limit"
   echo "PASS"
 '
