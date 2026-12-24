@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <utility>
 
@@ -16,6 +17,11 @@ namespace {
   constexpr std::string_view kInstall = "open";
   constexpr std::string_view kCancel = "cancel";
   constexpr std::string_view kShow = "show";
+  // The question before anything asks Flathub, its two answers, and the wait for the first list of apps.
+  constexpr std::string_view kQuestion = "?flathub";
+  constexpr std::string_view kYes = "yes";
+  constexpr std::string_view kNever = "never";
+  constexpr std::string_view kLoading = "?loading";
   // The very name beats a file, but no app of this computer, setting or command with that name.
   constexpr double kNameScore = 1'650.0;
   constexpr double kInsteadScore = 1'600.0;
@@ -32,17 +38,6 @@ namespace {
     return StringUtils::foldForSearch(StringUtils::trimRightView(StringUtils::trimLeftView(text)));
   }
 
-  // `text` starts the name or one of its words.
-  bool startsWord(std::string_view name, std::string_view text) {
-    for (std::size_t at = name.find(text); at != std::string_view::npos; at = name.find(text, at + 1)) {
-      const auto before = at == 0 ? ' ' : name[at - 1];
-      if (before == ' ' || before == '-' || before == '.' || before == '_') {
-        return true;
-      }
-    }
-    return false;
-  }
-
   std::string clipped(std::string_view text, std::size_t limit) {
     std::size_t chars = 0;
     for (std::size_t i = 0; i < text.size(); ++i) {
@@ -53,27 +48,107 @@ namespace {
     return std::string(text);
   }
 
-  // The widest thing an app may touch without asking, in a few words.
+  // `word` allows talking to the service `name`, by its name or by a pattern like "org.freedesktop.*".
+  bool talksTo(std::string_view word, std::string_view name) {
+    constexpr std::string_view kTalk = "talk:";
+    if (!word.starts_with(kTalk)) {
+      return false;
+    }
+    word.remove_prefix(kTalk.size());
+    return word == name || (word.ends_with(".*") && name.starts_with(word.substr(0, word.size() - 1)));
+  }
+
+  // What an app reaches of the user's without asking, in one sentence.
   std::string accessText(const std::vector<std::string>& permissions) {
-    const auto has = [&](std::string_view word) { return std::ranges::contains(permissions, word); };
-    const bool files = std::ranges::any_of(permissions, [](const std::string& p) { return p.starts_with("files:"); });
-    if (has("talk:org.freedesktop.Flatpak") || has("bus:session")) {
+    const auto has = [&](std::string_view word) {
+      return std::ranges::any_of(permissions, [&](std::string_view p) { return p == word || p == std::string(word) + ":ro"; });
+    };
+    const auto talks = [&](std::string_view name) {
+      return std::ranges::any_of(permissions, [&](std::string_view p) { return talksTo(p, name); });
+    };
+    if (talks("org.freedesktop.Flatpak") || talks("org.freedesktop.systemd1") || has("bus:session")) {
       return i18n::tr("launcher.store.access.outside");
     }
-    if (has("files:host") || has("files:host:ro")) {
-      return i18n::tr("launcher.store.access.files");
+    std::vector<std::string_view> reach;
+    if (has("files:host")) {
+      reach.emplace_back("files");
+    } else if (has("files:home") || has("files:~")) {
+      reach.emplace_back("home");
+    } else if (std::ranges::any_of(permissions, [](std::string_view p) { return p.starts_with("files:") && !p.contains("pipewire"); })) {
+      reach.emplace_back("folders");
     }
-    if (has("files:home") || has("files:home:ro")) {
-      return i18n::tr("launcher.store.access.home");
+    if (talks("org.freedesktop.secrets")) {
+      reach.emplace_back("passwords");
     }
-    return i18n::tr(files ? "launcher.store.access.folders" : "launcher.store.access.none");
+    // Every device means the camera and the sound card; the way to play sound is also the way to record it.
+    if (has("devices:all")) {
+      reach.emplace_back("camera");
+    } else if (has("sockets:pulseaudio") || has("files:xdg-run/pipewire-0")) {
+      reach.emplace_back("microphone");
+    }
+    if (reach.empty()) {
+      return i18n::tr("launcher.store.access.none");
+    }
+    std::string list;
+    for (const std::string_view part : reach) {
+      list += (list.empty() ? "" : ", ") + i18n::tr("launcher.store.access." + std::string(part));
+    }
+    return i18n::tr("launcher.store.access.reaches", "list", list);
   }
 
 } // namespace
 
+bool StoreProvider::startsWord(std::string_view name, std::string_view text) {
+  for (std::size_t at = name.find(text); at != std::string_view::npos; at = name.find(text, at + 1)) {
+    const auto before = at == 0 ? ' ' : name[at - 1];
+    if (before == ' ' || before == '-' || before == '.' || before == '_') {
+      return true;
+    }
+  }
+  return false;
+}
+
+const DesktopEntry* StoreProvider::entryOf(const std::vector<DesktopEntry>& entries, std::string_view id) {
+  // An id can end in ".desktop" itself ("org.telegram.desktop"), so nothing is cut off either.
+  const auto it = std::ranges::find(entries, id, &DesktopEntry::id);
+  return it == entries.end() ? nullptr : &*it;
+}
+
 StoreProvider::StoreProvider(std::unique_ptr<StoreService> store, Hooks hooks)
     : m_store(std::move(store)), m_hooks(std::move(hooks)) {
   m_store->setJobsCallback([this] { onJobs(); });
+  m_store->setCatalogueCallback([this](const StoreCatalogue& catalogue) { setCatalogue(catalogue); });
+}
+
+bool StoreProvider::allowed() const { return m_hooks.allowed() == true; }
+
+void StoreProvider::setCatalogue(const StoreCatalogue& catalogue) const {
+  std::optional<std::string> missing;
+  if (catalogue.apps == 0 && catalogue.state != "ready") {
+    missing = i18n::tr("launcher.store.loading.note");
+    if (catalogue.state == "failed") {
+      missing = failureText(catalogue.reason);
+    }
+  }
+  if (missing == m_missing) {
+    return;
+  }
+  if (!missing.has_value()) {
+    // What was answered came from an empty list.
+    m_requested.reset();
+    m_answered.reset();
+  }
+  m_missing = std::move(missing);
+  changed();
+}
+
+void StoreProvider::begin() const {
+  if (!allowed()) {
+    return;
+  }
+  m_store->catalogue([this](const std::optional<StoreCatalogue>& catalogue) {
+    setCatalogue(catalogue.value_or(StoreCatalogue{.state = "failed", .reason = "other"}));
+  });
 }
 
 std::string StoreProvider::displayName() const { return i18n::tr("launcher.providers.store.title"); }
@@ -87,7 +162,7 @@ void StoreProvider::changed() const {
 void StoreProvider::onLauncherOpened() {
   m_open = true;
   // Starts the store now, so the first typed name finds it ready.
-  m_store->search({}, 1, [](const std::vector<StoreApp>&) {});
+  begin();
 }
 
 void StoreProvider::reset() {
@@ -131,11 +206,32 @@ std::vector<LauncherResult> StoreProvider::query(std::string_view text) const {
     m_apps.clear();
     return {};
   }
+  if (!allowed()) {
+    m_answered = std::string(text);
+    // Only for the name of something that is not here: a letter first, so no sum and no path.
+    const std::string typed = plainText(text);
+    const auto first = static_cast<unsigned char>(typed.front());
+    const bool name = first >= 0x80U || std::isalpha(first) != 0;
+    return name && !m_hooks.allowed().has_value() && !m_hooks.starts(typed) ? question(true) : std::vector<LauncherResult>{};
+  }
   ask(text);
   return rows(text, true);
 }
 
+std::vector<LauncherResult> StoreProvider::question(bool plain) {
+  LauncherResult result{.id = std::string(kQuestion), .title = i18n::tr("launcher.store.question.title"),
+                        .subtitle = i18n::tr("launcher.store.question.note"), .glyphName = "download"};
+  result.score = plain ? kStartScore : 1'000.0;
+  // Enter lists the answers. It must not be one: where nothing else matches, this row is the first.
+  result.control = LauncherControl{.kind = LauncherControl::Kind::Choice};
+  return {result};
+}
+
 std::vector<LauncherResult> StoreProvider::queryPrefixed(std::string_view text) const {
+  if (!allowed()) {
+    m_answered = std::string(text);
+    return question(false);
+  }
   ask(text);
   return rows(text, false);
 }
@@ -143,6 +239,12 @@ std::vector<LauncherResult> StoreProvider::queryPrefixed(std::string_view text) 
 std::vector<LauncherResult> StoreProvider::rows(std::string_view text, bool plain) const {
   if (m_answered != text) {
     return {};
+  }
+  if (m_missing.has_value()) {
+    LauncherResult wait{.id = std::string(kLoading), .title = i18n::tr("launcher.store.loading.title"),
+                        .subtitle = *m_missing, .glyphName = std::string(defaultGlyphName())};
+    wait.score = plain ? kStartScore : 1'000.0;
+    return {wait};
   }
   const std::string typed = plainText(text);
   std::vector<LauncherResult> out;
@@ -200,6 +302,9 @@ const StoreApp* StoreProvider::find(const std::string& id) const {
 }
 
 std::optional<LauncherControl> StoreProvider::control(const LauncherResult& result) const {
+  if (result.id == kQuestion) {
+    return LauncherControl{.kind = LauncherControl::Kind::Choice};
+  }
   const StoreJob* running = job(result.id);
   if (running == nullptr && !m_started.contains(result.id)) {
     return std::nullopt;
@@ -217,7 +322,7 @@ std::optional<LauncherControl> StoreProvider::control(const LauncherResult& resu
 
 void StoreProvider::selected(const LauncherResult& result) const {
   m_offerDelay.stop();
-  if (result.providerId != kId || m_offers.contains(result.id) || m_hooks.installed(result.id)) {
+  if (result.providerId != kId || find(result.id) == nullptr || m_offers.contains(result.id) || m_hooks.installed(result.id)) {
     return;
   }
   m_offerDelay.start(kOfferDelay, [this, id = result.id] {
@@ -275,6 +380,13 @@ bool StoreProvider::activate(const LauncherResult& result) {
 }
 
 std::vector<LauncherAction> StoreProvider::actions(const LauncherResult& result) const {
+  if (result.id == kQuestion) {
+    return {{.id = std::string(kYes), .title = i18n::tr("launcher.store.question.yes"), .glyph = "download"},
+            {.id = std::string(kNever), .title = i18n::tr("launcher.store.question.no"), .glyph = "x"}};
+  }
+  if (result.id == kLoading) {
+    return {};
+  }
   std::vector<LauncherAction> show;
   if (m_hooks.hasWindow()) {
     show.push_back({.id = std::string(kShow), .title = i18n::tr("launcher.store.show"), .glyph = "info-circle"});
@@ -301,6 +413,18 @@ LauncherActionOutcome StoreProvider::runAction(const LauncherResult& result, std
   if (actionId == kShow) {
     m_hooks.show(result.id);
     return LauncherActionOutcome::Close;
+  }
+  if (result.id == kQuestion) {
+    if (actionId != kYes && actionId != kNever) {
+      return LauncherActionOutcome::Ignored;
+    }
+    m_hooks.allow(actionId == kYes);
+    if (allowed()) {
+      m_missing = i18n::tr("launcher.store.loading.note"); // until the store says how its list stands
+      m_answered.reset();
+      begin();
+    }
+    return LauncherActionOutcome::Refresh; // the apps take the question's place
   }
   const StoreJob* running = job(result.id);
   if (actionId != kCancel || running == nullptr) {

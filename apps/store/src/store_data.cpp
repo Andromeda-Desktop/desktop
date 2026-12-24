@@ -285,6 +285,9 @@ const StoreInstalled* StoreData::installed(const std::string& id) const {
 StoreData::State StoreData::state(const std::string& id) const {
   using Kind = State::Kind;
   const bool here = installed(id) != nullptr;
+  if (const auto refused = m_refusedRemovals.find(id); here && refused != m_refusedRemovals.end()) {
+    return {.kind = Kind::Installed, .reason = refused->second, .stayed = true};
+  }
   if (const auto refused = m_refusedInstalls.find(id); refused != m_refusedInstalls.end()) {
     return {.kind = Kind::Failed, .reason = refused->second};
   }
@@ -300,6 +303,9 @@ StoreData::State StoreData::state(const std::string& id) const {
     if (job.state == "failed" && !here) {
       return {.kind = Kind::Failed, .reason = job.reason};
     }
+    if (job.state == "failed" && job.kind == "remove") {
+      return {.kind = Kind::Installed, .reason = job.reason, .stayed = true};
+    }
     break;
   }
   return {.kind = here ? Kind::Installed : Kind::Available};
@@ -314,7 +320,24 @@ void StoreData::install(const std::string& id) {
 }
 
 void StoreData::remove(const std::string& id) {
-  m_store.remove(id, [this](const std::string& /*reason*/) { askInstalled(); });
+  m_refusedRemovals.erase(id);
+  m_store.remove(id, [this, id](std::string reason) {
+    m_refusedRemovals[id] = std::move(reason);
+    askInstalled();
+  });
+}
+
+void StoreData::find(const std::string& id, std::function<void(const std::string& id)> done) {
+  constexpr std::string_view kSuffix = ".desktop";
+  if (!id.ends_with(kSuffix)) {
+    done(id);
+    return;
+  }
+  const std::string plain = id.substr(0, id.size() - kSuffix.size());
+  m_store.apps({id, plain}, [id, plain, done = std::move(done)](const std::vector<StoreApp>& apps) {
+    const bool old = !std::ranges::contains(apps, id, &StoreApp::id) && std::ranges::contains(apps, plain, &StoreApp::id);
+    done(old ? plain : id);
+  });
 }
 
 void StoreData::cancel(const std::string& id) {

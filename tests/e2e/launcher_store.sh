@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Installing from search end to end, over a stand-in for the store's service: "krita" and Enter start one install, its
-# row stops at 62 % with the launcher open, Enter lists Cancel, and a finished app takes the row's place and opens. An
-# install that ends with the launcher closed says so in a notification. Shots and the log go to $OUT.
+# Installing from search end to end, over a stand-in for the store's service: search asks once before it starts the
+# store, which would contact Flathub. After a yes "krita" and Enter start one install, its row stops at 62 % with the
+# launcher open, Enter lists Cancel, and a finished app takes the row's place and opens. An install that ends with the
+# launcher closed says so in a notification. Shots and the log go to $OUT.
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/launcher-store}
 E2E_DIR=$(cd "$(dirname "$0")" && pwd)
@@ -27,7 +28,15 @@ with_noctalia '
   jobs() { gdbus call --session -d org.andromeda.Store1 -o /org/andromeda/Store1 -m org.freedesktop.DBus.Properties.Get org.andromeda.Store1 Jobs; }
   sheet() { "$ANDROMEDA" layers --json | jq -e "[.. | objects | select(.namespace? == \"andromeda-panel\" and .mapped == true)] | length > 0" > /dev/null; }
 
+  runs() { [[ $(gdbus call --session -d org.freedesktop.DBus -o /org/freedesktop/DBus -m org.freedesktop.DBus.NameHasOwner org.andromeda.Store1) == *true* ]]; }
   open_launcher krita
+  sleep 1; settle_shell; grim "$OUT/question.png"
+  if runs; then echo "search started the store before the user said yes" >&2; exit 1; fi
+  # Enter lists the answers, the yes first.
+  wtype -k Return; settle_shell; grim "$OUT/answers.png"
+  if runs; then echo "Enter on the question counted as a yes" >&2; exit 1; fi
+  wtype -k Return
+  wait_for "a yes did not start the store" runs
   sleep 1; settle_shell; grim "$OUT/found.png" # the size comes a moment after the row
   wtype -k Return
   wait_for "Enter on Krita did not install it" called "Install org.kde.krita"

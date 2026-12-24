@@ -103,8 +103,11 @@ struct StoreCatalogue {
 };
 
 struct StoreOffer {
+  // With what the app needs that is not here yet, such as a runtime.
   std::uint64_t downloadBytes = 0;
   std::uint64_t installedBytes = 0;
+  // The part of the download that other apps use too.
+  std::uint64_t sharedBytes = 0;
   // What the app may touch without asking, the widest first (system/data/org.andromeda.Store1.xml, Offer).
   std::vector<std::string> permissions;
 };
@@ -143,6 +146,9 @@ public:
   // Every job in line and the last ones that ended, oldest first.
   [[nodiscard]] virtual const std::vector<StoreJob>& jobs() const = 0;
   virtual void setJobsCallback(std::function<void()> callback) = 0;
+  // How the list of apps stands; nullopt when the store cannot be reached.
+  virtual void catalogue(std::function<void(std::optional<StoreCatalogue>)> done) = 0;
+  virtual void setCatalogueCallback(std::function<void(const StoreCatalogue&)> callback) = 0;
 
   // The word before the first ": " of a store error, "other" when it has none.
   [[nodiscard]] static std::string reasonOf(const std::string& errorName, const std::string& message);
@@ -161,6 +167,10 @@ public:
   void cancel(std::uint32_t job) override;
   [[nodiscard]] const std::vector<StoreJob>& jobs() const override { return m_jobs; }
   void setJobsCallback(std::function<void()> callback) override { m_onJobs = std::move(callback); }
+  void catalogue(std::function<void(std::optional<StoreCatalogue>)> done) override;
+  void setCatalogueCallback(std::function<void(const StoreCatalogue&)> callback) override {
+    m_onCatalogue = std::move(callback);
+  }
 
   using Apps = std::function<void(std::vector<StoreApp>)>;
   // The places in their order and how many apps stand in each.
@@ -190,11 +200,9 @@ public:
   void goBack(const std::string& id, Failed failed);
   // Says no to the version that updates() offers, or takes the no back.
   void keep(const std::string& id, bool keep, std::function<void()> done);
-  void catalogue(std::function<void(std::optional<StoreCatalogue>)> done);
   // Fetches Flathub's list again.
   void refresh();
   void setInstalledCallback(std::function<void()> callback) { m_onInstalled = std::move(callback); }
-  void setCatalogueCallback(std::function<void(const StoreCatalogue&)> callback) { m_onCatalogue = std::move(callback); }
 
 private:
   void loadJobs();

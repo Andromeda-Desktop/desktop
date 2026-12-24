@@ -165,7 +165,7 @@ void StoreWindow::windowClosed(AppWindow& window) {
 void StoreWindow::open(const std::vector<std::string>& uris, const std::string& activationToken) {
   for (const std::string& uri : uris) {
     if (const auto id = store_words::appOf(uri)) {
-      go({.page = Page::App, .about = *id});
+      m_data->find(*id, [this](const std::string& app) { go({.page = Page::App, .about = app}); });
     } else {
       kLog.warn("not an app's address: {}", uri);
     }

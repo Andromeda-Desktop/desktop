@@ -409,7 +409,7 @@ module = "shell"
 entry = ["shell/src/launcher/store_provider.cpp", "libdesk-system/src/dbus/andromeda/store_service.cpp", "system/crates/andromeda-store/src/stand_ins.rs"]
 test = "tests/e2e/launcher_store.sh"
 build = "shell"
-notes = "store_provider_test covers the rows and an install's states. tests/e2e/store_stub.py stands in for org.andromeda.Store1."
+notes = "Until the user answers the question row (shell.launcher.providers.store.global is unset) or after a no, nothing here starts the store, which fetches Flathub's list. store_provider_test covers the rows and an install's states. tests/e2e/store_stub.py stands in for org.andromeda.Store1."
 
 [[feature]]
 name = "launcher: your own scripts, plugin actions"

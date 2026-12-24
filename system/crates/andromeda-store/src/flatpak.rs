@@ -263,8 +263,11 @@ pub fn installed() -> Result<Vec<Installed>> {
 /// What an install would bring.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Offer {
+    /// Everything that comes: the app and the runtimes and add-ons it needs that are not here yet.
     pub download: u64,
     pub installed: u64,
+    /// The part of `download` that other apps use too.
+    pub shared: u64,
     /// What the app may touch without asking; see `permissions`.
     pub permissions: Vec<String>,
 }
@@ -285,36 +288,122 @@ pub fn offer(reference: &str) -> Result<Offer> {
     let metadata = remote_ref.metadata().context("the app has no metadata")?;
     let file = KeyFile::new();
     file.load_from_bytes(&metadata, KeyFileFlags::NONE).context("the app's metadata")?;
-    Ok(Offer {
+    let own = Offer {
         download: remote_ref.download_size(),
         installed: remote_ref.installed_size(),
+        shared: 0,
         permissions: permissions(&file),
+    };
+    Ok(match needed(&installation, reference)? {
+        // It is here already.
+        None => own,
+        Some(steps) => Offer {
+            download: steps.iter().map(|s| s.download).sum(),
+            installed: steps.iter().map(|s| s.installed).sum(),
+            shared: steps.iter().filter(|s| s.reference != reference).map(|s| s.download).sum(),
+            ..own
+        },
     })
 }
 
+/// One package that a transaction would bring.
+struct Step {
+    reference: String,
+    download: u64,
+    installed: u64,
+    /// It is not here yet, in any version.
+    fresh: bool,
+}
+
+/// What an install of `reference` would fetch; `None` when the app is here.
+fn needed(installation: &Installation, reference: &str) -> Result<Option<Vec<Step>>> {
+    let transaction = Transaction::for_installation(installation, Cancellable::NONE)?;
+    match transaction.add_install(REMOTE, reference, &[]) {
+        Err(e) if e.matches(libflatpak::Error::AlreadyInstalled) => return Ok(None),
+        other => other?,
+    }
+    plan(&transaction).map(Some)
+}
+
+/// Bytes that the update of an installed app downloads, with what its new version needs and is not here yet. Shared
+/// parts that are only old are not in it: they have an update of their own.
+pub fn update_size(installation: &Installation, reference: &str) -> Result<u64> {
+    let transaction = Transaction::for_installation(installation, Cancellable::NONE)?;
+    transaction.add_update(reference, &[], None)?;
+    let steps = plan(&transaction)?;
+    Ok(steps.iter().filter(|s| s.fresh || s.reference == reference).map(|s| s.download).sum())
+}
+
+/// Flatpak plans the transaction, and stops before anything is fetched.
+fn plan(transaction: &Transaction) -> Result<Vec<Step>> {
+    transaction.add_default_dependency_sources();
+    let plan: Rc<Cell<Option<Vec<Step>>>> = Rc::default();
+    transaction.connect_ready({
+        let plan = plan.clone();
+        move |transaction| {
+            let steps = transaction.operations().into_iter().map(|operation| Step {
+                download: download_size(&operation),
+                installed: if whole(&operation) { operation.installed_size() } else { 0 },
+                reference: operation.get_ref().unwrap_or_default().into(),
+                fresh: operation.operation_type() == TransactionOperationType::Install,
+            });
+            plan.set(Some(steps.collect()));
+            false
+        }
+    });
+    let answer = transaction.run(Cancellable::NONE);
+    match (plan.take(), answer) {
+        (Some(steps), _) => Ok(steps),
+        (None, Err(e)) => Err(e.into()),
+        (None, Ok(())) => bail!("Flatpak made no plan"),
+    }
+}
+
+/// Translations come only in the user's languages, a small part of the size their package names.
+fn whole(operation: &TransactionOperation) -> bool {
+    operation.subpaths().is_empty()
+}
+
+/// Bytes a step of a transaction downloads. A part of a package counts as nothing: nobody tells its size.
+fn download_size(operation: &TransactionOperation) -> u64 {
+    let fetches = operation.operation_type() != TransactionOperationType::Uninstall;
+    if fetches && whole(operation) { operation.download_size() } else { 0 }
+}
+
 /// The app's fixed permissions as words, the widest reach first:
-/// "files:host", "files:home", "files:xdg-download", … with ":ro" for reading only; "network", "devices:all",
-/// "sockets:x11", "bus:session", "bus:system", and "talk:<name>" for a service that can reach out of the sandbox.
-/// What an app has to ask for (camera, a file through the file chooser) is not among them.
+/// - "files:host", "files:home", "files:xdg-download" and other folders, with ":ro" for reading only
+/// - "network"
+/// - "devices:all" (the camera is one), "devices:input", "devices:usb", "devices:kvm", "devices:shm"
+/// - "sockets:pulseaudio" (sound, and the microphone with it), "sockets:x11", "sockets:ssh-auth", "sockets:gpg-agent",
+///   "sockets:pcsc", "sockets:cups"
+/// - "features:bluetooth"
+/// - "bus:session" and "bus:system" for a whole bus, "talk:<name>" and "system:<name>" for one service on them; a name
+///   can end in ".*"
+///
+/// What every app has (its own window, notifications, the portals that ask) is not among them, nor what an app has to
+/// ask for (a file through the file chooser, the camera).
 pub fn permissions(metadata: &KeyFile) -> Vec<String> {
-    /// Names that hand a sandboxed app the rest of the session.
-    const WIDE: [&str; 3] = ["org.freedesktop.Flatpak", "org.freedesktop.systemd1", "ca.desrt.dconf"];
     let list = |key: &str| -> Vec<String> {
         let values = metadata.string_list("Context", key);
-        values.map(|v| v.iter().map(ToString::to_string).collect()).unwrap_or_default()
+        let values: Vec<String> = values.map(|v| v.iter().map(ToString::to_string).collect()).unwrap_or_default();
+        // "!place" takes a permission back. "if:x11:!has-wayland" is one with a condition: it can hold.
+        let plain =
+            |v: String| v.strip_prefix("if:").and_then(|v| v.split(':').next()).map_or(v.clone(), str::to_owned);
+        values.into_iter().filter(|v| !v.starts_with('!')).map(plain).collect()
+    };
+    let known = |key: &str, words: &[&str]| -> Vec<String> {
+        let mut found: Vec<String> = list(key).into_iter().filter(|v| words.contains(&v.as_str())).collect();
+        found.dedup();
+        found.into_iter().map(|v| format!("{key}:{v}")).collect()
     };
     let mut out = Vec::new();
     for place in list("filesystems") {
-        // "!place" takes a permission back; ":create" and ":rw" are the default reach.
-        if place.starts_with('!') {
-            continue;
-        }
-        let word = match place.rsplit_once(':') {
+        // ":create" and ":rw" are the default reach.
+        out.push(match place.rsplit_once(':') {
             Some((place, "ro")) => format!("files:{place}:ro"),
             Some((place, "rw" | "create")) => format!("files:{place}"),
             _ => format!("files:{place}"),
-        };
-        out.push(word);
+        });
     }
     let reach = |word: &String| match word.as_str() {
         "files:host" => 0,
@@ -324,31 +413,59 @@ pub fn permissions(metadata: &KeyFile) -> Vec<String> {
         _ => 4,
     };
     out.sort_by_key(reach);
-    let shared = list("shared");
-    if shared.iter().any(|s| s == "network") {
+    if list("shared").iter().any(|s| s == "network") {
         out.push("network".to_owned());
     }
-    out.extend(
-        list("devices")
-            .into_iter()
-            .filter(|d| d == "all" || d == "input" || d == "usb")
-            .map(|d| format!("devices:{d}")),
-    );
-    for socket in list("sockets") {
-        match socket.as_str() {
-            "x11" | "ssh-auth" | "gpg-agent" | "cups" => out.push(format!("sockets:{socket}")),
-            "session-bus" => out.push("bus:session".to_owned()),
-            "system-bus" => out.push("bus:system".to_owned()),
-            _ => {}
-        }
+    out.extend(known("devices", &["all", "input", "usb", "kvm", "shm"]));
+    let sockets = list("sockets");
+    // "fallback-x11" gives X11 only where Wayland is missing, and wins over the "x11" beside it for old versions.
+    let has = |socket: &str| sockets.iter().any(|s| s == socket);
+    let x11 = if has("fallback-x11") { !has("wayland") } else { has("x11") };
+    out.extend(known("sockets", &["pulseaudio", "ssh-auth", "gpg-agent", "pcsc", "cups"]));
+    if x11 {
+        out.push("sockets:x11".to_owned());
     }
-    for name in WIDE {
-        let policy = metadata.string("Session Bus Policy", name).unwrap_or_default();
-        if policy == "talk" || policy == "own" {
-            out.push(format!("talk:{name}"));
+    out.extend(known("features", &["bluetooth"]));
+    if has("session-bus") {
+        out.push("bus:session".to_owned());
+    }
+    if has("system-bus") {
+        out.push("bus:system".to_owned());
+    }
+    let own = metadata.string("Application", "name").unwrap_or_default();
+    for (group, word) in [("Session Bus Policy", "talk"), ("System Bus Policy", "system")] {
+        let Ok(names) = metadata.keys(group) else { continue };
+        for name in &names {
+            let policy = metadata.string(group, name).unwrap_or_default();
+            if (policy == "talk" || policy == "own") && !(word == "talk" && everyday(name, &own)) {
+                out.push(format!("{word}:{name}"));
+            }
         }
     }
     out
+}
+
+/// A name on the session bus that gives an app nothing of the user's: its own, the media keys, the bar's icons.
+fn everyday(name: &str, own: &str) -> bool {
+    const EVERYDAY: [&str; 12] = [
+        "org.freedesktop.portal",
+        "org.freedesktop.Notifications",
+        "org.freedesktop.ScreenSaver",
+        "org.freedesktop.PowerManagement",
+        "org.gnome.SessionManager",
+        "org.gnome.ScreenSaver",
+        "org.mpris.MediaPlayer2",
+        "org.kde.StatusNotifierWatcher",
+        "org.kde.StatusNotifierItem",
+        "org.kde.JobViewServer",
+        "org.a11y.Bus",
+        "com.canonical",
+    ];
+    let under = |of: &str| {
+        let name = name.strip_suffix(".*").unwrap_or(name);
+        !of.is_empty() && name.strip_prefix(of).is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '-']))
+    };
+    under(own) || EVERYDAY.iter().any(|of| under(of))
 }
 
 /// Bytes done and bytes in all.
@@ -432,8 +549,7 @@ fn run(transaction: &Transaction, cancel: &Cancellable, progress: Box<Progress>)
         let (total, progress) = (total.clone(), progress.clone());
         move |transaction| {
             let sizes = transaction.operations();
-            let downloads = sizes.iter().filter(|o| o.operation_type() != TransactionOperationType::Uninstall);
-            total.set(downloads.map(TransactionOperation::download_size).sum());
+            total.set(sizes.iter().map(download_size).sum());
             progress(0, total.get());
             true
         }
@@ -443,7 +559,7 @@ fn run(transaction: &Transaction, cancel: &Cancellable, progress: Box<Progress>)
     transaction.connect_new_operation({
         let step_size = Cell::new(0u64);
         move |_, operation, step| {
-            finished.set(finished.get() + step_size.replace(operation.download_size()));
+            finished.set(finished.get() + step_size.replace(download_size(operation)));
             let (size, total) = (step_size.get(), total.clone());
             let (finished, progress) = (finished.clone(), progress.clone());
             step.set_update_frequency(PROGRESS_INTERVAL);
@@ -499,6 +615,31 @@ mod tests {
                 "bus:session",
                 "talk:org.freedesktop.Flatpak"
             ]
+        );
+        // As many apps on Flathub have it: X11 only stands in where Wayland is missing.
+        let common = "[Application]\nname=org.x.App\n[Context]\nsockets=x11;wayland;fallback-x11;pulseaudio;pcsc;\n\
+            features=bluetooth;devel;\ndevices=dri;input;!kvm;\nfilesystems=xdg-run/pipewire-0;/media;\n\
+            [Session Bus Policy]\norg.freedesktop.secrets=talk\norg.freedesktop.portal.Fcitx=talk\norg.kde.*=talk\n\
+            org.x.App.*=own\norg.mpris.MediaPlayer2.x=own\norg.y=see\n\
+            [System Bus Policy]\norg.freedesktop.UDisks2=talk\n";
+        assert_eq!(
+            words(common),
+            [
+                "files:xdg-run/pipewire-0",
+                "files:/media",
+                "devices:input",
+                "sockets:pulseaudio",
+                "sockets:pcsc",
+                "features:bluetooth",
+                "talk:org.freedesktop.secrets",
+                "talk:org.kde.*",
+                "system:org.freedesktop.UDisks2"
+            ]
+        );
+        assert_eq!(words("[Context]\nsockets=fallback-x11;x11;\n"), ["sockets:x11"], "no Wayland to fall back from");
+        assert_eq!(
+            words("[Context]\nsockets=if:x11:!has-wayland;pulseaudio;\n"),
+            ["sockets:pulseaudio", "sockets:x11"]
         );
         assert!(words("[Application]\nname=org.x.App\n[Context]\nsockets=wayland;\nshared=ipc;\n").is_empty());
         assert!(words("[Application]\nname=org.x.App\n").is_empty());

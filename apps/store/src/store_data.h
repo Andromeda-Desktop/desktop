@@ -55,6 +55,8 @@ public:
   [[nodiscard]] const std::vector<std::string>& refused(const std::string& id);
   void refuse(const std::string& id, const std::vector<std::string>& words, bool refuse);
 
+  // The app an address names: its id, or the id without the ".desktop" that old addresses end in.
+  void find(const std::string& id, std::function<void(const std::string& id)> done);
   [[nodiscard]] const std::vector<StoreInstalled>& installed() const noexcept { return m_installed; }
   [[nodiscard]] const StoreInstalled* installed(const std::string& id) const;
 
@@ -64,7 +66,8 @@ public:
     std::uint64_t done = 0;
     std::uint64_t total = 0;
     std::uint32_t job = 0;
-    std::string reason; // of Failed
+    std::string reason;  // of Failed, or why the app stayed
+    bool stayed = false; // Installed, and the last removal failed
     [[nodiscard]] float progress() const noexcept {
       return total == 0 ? 0.0F : static_cast<float>(static_cast<double>(done) / static_cast<double>(total));
     }
@@ -135,6 +138,7 @@ private:
   std::vector<StoreInstalled> m_installed;
   // An install the service refused before it became a job.
   std::map<std::string, std::string> m_refusedInstalls;
+  std::map<std::string, std::string> m_refusedRemovals;
   Updates m_updates;
   std::map<std::string, std::string> m_refusedUpdates;
   // Jobs that ended before the last look at the updates: the list tells more about them.

@@ -25,7 +25,7 @@ pub struct Update {
     pub id: String,
     /// The version here.
     pub version: String,
-    /// Bytes to download, without the parts it shares with what is here.
+    /// Bytes to download, with what the new version needs and is not here yet.
     pub download: u64,
     /// Permissions that the version here does not have, in the words of `Offer`.
     pub wants: Vec<String>,
@@ -148,20 +148,46 @@ impl Notes {
 
 /// The words of `new` that `old` does not cover. More of the same place, or the same with writing, is new.
 fn wants(old: &[String], new: &[String]) -> Vec<String> {
-    let covered = |word: &String| {
-        if old.contains(word) {
-            return true;
-        }
-        let Some(place) = word.strip_prefix("files:") else { return false };
-        let (place, reads) = place.strip_suffix(":ro").map_or((place, false), |p| (p, true));
-        let wider: &[&str] = match place {
-            "host" => &["host"],
-            "home" => &["host", "home"],
-            _ => &["host", "home", place],
-        };
-        wider.iter().any(|w| old.contains(&format!("files:{w}")) || (reads && old.contains(&format!("files:{w}:ro"))))
+    let has = |word: &str| old.iter().any(|w| w == word);
+    // "talk:org.kde.*" covers "talk:org.kde.konsole", and a whole bus every service on it.
+    let service = |kind: &str, name: &str| {
+        let patterns = old.iter().filter_map(|w| w.strip_prefix(kind)?.strip_prefix(':')?.strip_suffix('*'));
+        patterns.into_iter().any(|start| name.starts_with(start))
+    };
+    let covered = |word: &str| {
+        has(word)
+            || match word.split_once(':') {
+                Some(("devices", device)) => device != "shm" && has("devices:all"),
+                Some(("talk", name)) => has("bus:session") || service("talk", name),
+                Some(("system", name)) => has("bus:system") || service("system", name),
+                Some(("files", place)) => {
+                    let (place, reads) = place.strip_suffix(":ro").map_or((place, false), |p| (p, true));
+                    around(place).iter().any(|w| has(&format!("files:{w}")) || (reads && has(&format!("files:{w}:ro"))))
+                }
+                _ => false,
+            }
     };
     new.iter().filter(|word| !covered(word)).cloned().collect()
+}
+
+/// The places that hold `place`, itself included, as Flatpak hands them out: "home" ends at the home folder, and "host"
+/// leaves out the system's own folders and the sockets of the session.
+fn around(place: &str) -> Vec<&str> {
+    const CLOSED: [&str; 14] = [
+        "xdg-run", "/run", "/tmp", "/var", "/etc", "/usr", "/dev", "/proc", "/sys", "/root", "/boot", "/lib", "/bin",
+        "/app",
+    ];
+    let mut out = vec![place];
+    out.extend(place.match_indices('/').map(|(at, _)| &place[..at]).filter(|p| !p.is_empty()));
+    let under = |of: &str| place.strip_prefix(of).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+    if place.starts_with('/') || place.starts_with("host") || under("xdg-run") {
+        if under("/run/media") || !CLOSED.iter().any(|of| under(of)) {
+            out.push("host");
+        }
+    } else {
+        out.extend(["home", "~", "host"]);
+    }
+    out
 }
 
 fn words(metadata: &Bytes) -> Result<Vec<String>> {
@@ -308,7 +334,10 @@ pub fn find(notes: &Path, now: i64) -> Result<Found> {
             let kept = is_masked(&patterns, app) && (from.is_empty() || newer.commit().is_some_and(|c| c == from));
             found.apps.push(Update {
                 version: app.appdata_version().unwrap_or_default().into(),
-                download: newer.download_size(),
+                download: flatpak::update_size(installation, &full(app)).unwrap_or_else(|e| {
+                    log::warn!("the size of {id}'s update: {e:#}");
+                    newer.download_size()
+                }),
                 open: open.contains(&id),
                 id,
                 wants,
@@ -435,6 +464,23 @@ mod tests {
         assert_eq!(wants(&old, &list(&["files:host:ro", "devices:all"])), ["files:host:ro", "devices:all"]);
         assert_eq!(wants(&list(&["files:xdg-music:ro"]), &list(&["files:xdg-music"])), ["files:xdg-music"], "writing");
         assert_eq!(wants(&[], &list(&["network"])), ["network"]);
+        // An older app that starts to listen, or to read passwords.
+        let all = list(&["files:host", "devices:all", "talk:org.kde.*"]);
+        assert!(
+            wants(&all, &list(&["files:/media/x", "files:~/.ssh", "devices:input", "talk:org.kde.konsole"])).is_empty()
+        );
+        let more = [
+            "files:xdg-run/pipewire-0",
+            "files:/run/docker.sock",
+            "sockets:pulseaudio",
+            "talk:org.freedesktop.secrets",
+        ];
+        assert_eq!(wants(&all, &list(&more)), more);
+        assert_eq!(wants(&old, &list(&["files:/media"])), ["files:/media"], "not in the home folder");
+        assert!(
+            wants(&list(&["files:xdg-pictures", "bus:session"]), &list(&["files:xdg-pictures/a", "talk:a.b"]))
+                .is_empty()
+        );
     }
 
     fn here(commit: &str, version: &str) -> Vec<(String, String, String)> {

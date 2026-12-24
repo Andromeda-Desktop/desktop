@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """org.andromeda.Store1 on the test's own bus, with a small catalogue and no Flathub. An install stops at 62 % until the
 file DIR/go appears, then puts the app's desktop file into DIR/applications. Calls that change something go to DIR/calls,
-one a line. Icons and screenshots are drawn here unless a folder has them. With a file DIR/updates some installed apps
-have newer versions: one of them wants more, one fails, and two were updated lately.
+one a line; with a file DIR/stays a removal fails. Icons and screenshots are drawn here unless a folder has them. With a
+file DIR/updates some installed apps have newer versions: one of them wants more, one fails, and two were updated lately.
 
 Usage: store_stub.py DIR [ICONS [SHOTS]]    ICONS: <app id>.png or .svg; SHOTS: <app id>.jpg
 """
@@ -25,14 +25,14 @@ PLACES = ("create", "work", "talk", "play", "learn", "build", "tools")
 # id: name, summary, maker, verified, MB, what it may touch, place, days since its last release
 APPS = {
     "org.kde.krita": ("Krita", "Paint and draw", "Krita Foundation", True, 142, ["files:host", "network"], "create", 12),
-    "org.gimp.GIMP": ("GIMP", "Edit photos", "The GIMP team", True, 118, ["files:host", "sockets:x11"], "create", 9),
+    "org.gimp.GIMP": ("GIMP", "Edit photos", "The GIMP team", True, 118, ["files:host", "sockets:pulseaudio"], "create", 9),
     "org.darktable.Darktable": ("darktable", "Develop raw photos", "The darktable team", False, 96, ["files:xdg-pictures"],
                                 "create", 21),
     "org.kde.digikam": ("digiKam", "Sort and tag a big photo library", "KDE", True, 204,
                         ["files:xdg-pictures", "files:xdg-videos", "network", "devices:all"], "create", 34),
     "org.mypaint.MyPaint": ("MyPaint", "Sketch with a tablet", "The MyPaint team", False, 41, ["files:home"], "create", 800),
     "org.inkscape.Inkscape": ("Inkscape", "Draw logos and icons", "Inkscape", True, 122, ["files:host"], "create", 60),
-    "org.kde.kdenlive": ("Kdenlive", "Cut and mix videos", "KDE", True, 190, ["files:host", "network"], "create", 16),
+    "org.kde.kdenlive": ("Kdenlive", "Cut and mix videos", "KDE", True, 190, ["files:host", "network", "sockets:pulseaudio"], "create", 16),
     "org.shotcut.Shotcut": ("Shotcut", "Cut videos", "Meltytech", True, 160, ["files:host"], "create", 26),
     "org.openshot.OpenShot": ("OpenShot", "Cut simple videos", "OpenShot Studios", False, 210, ["files:host"], "create", 120),
     "io.lmms.LMMS": ("LMMS", "Make beats and songs", "The LMMS team", False, 88, ["files:home"], "create", 400),
@@ -43,10 +43,10 @@ APPS = {
     "org.freecad.FreeCAD": ("FreeCAD", "Design parts", "The FreeCAD team", True, 420, ["files:home"], "create", 44),
     "io.github.guillaumechereau.Goxel": ("Goxel", "Build in blocks", "Guillaume Chereau", False, 9, [], "create", 70),
     "net.scribus.Scribus": ("Scribus", "Lay out pages for print", "The Scribus team", False, 96, ["files:host"], "create", 130),
-    "org.audacityteam.Audacity": ("Audacity", "Record and cut sound", "Muse Group", True, 34, ["files:host", "network"],
+    "org.audacityteam.Audacity": ("Audacity", "Record and cut sound", "Muse Group", True, 34, ["files:host", "network", "sockets:pulseaudio"],
                                   "create", 18),
     "com.obsproject.Studio": ("OBS Studio", "Record the screen and stream", "OBS Project", True, 150,
-                              ["files:host", "network", "devices:all"], "create", 2),
+                              ["files:host", "network", "devices:all", "sockets:pulseaudio"], "create", 2),
     "org.libreoffice.LibreOffice": ("LibreOffice", "Write, count and present", "The Document Foundation", True, 390,
                                     ["files:host", "network"], "work", 7),
     "org.gottcode.FocusWriter": ("FocusWriter", "Write without distraction", "Graeme Gott", False, 14, ["files:home"], "work", 55),
@@ -57,7 +57,7 @@ APPS = {
                                             "work", 6),
     "org.gnucash.GnuCash": ("GnuCash", "Keep the books", "The GnuCash team", True, 80, ["files:home", "network"], "work", 20),
     "org.mozilla.Thunderbird": ("Thunderbird", "Mail, calendar and contacts", "Thunderbird", True, 98,
-                                ["files:xdg-download", "network"], "talk", 4),
+                                ["files:xdg-download", "network", "talk:org.freedesktop.secrets"], "talk", 4),
     "org.kde.neochat": ("NeoChat", "Talk in groups over Matrix", "KDE", True, 24, ["network"], "talk", 1),
     "org.gnome.Geary": ("Geary", "Mail as conversations", "The Geary team", False, 20, ["network"], "talk", 300),
     "net.supertuxkart.SuperTuxKart": ("SuperTuxKart", "Race karts", "The SuperTuxKart team", True, 640, ["network"], "play", 2),
@@ -71,9 +71,9 @@ APPS = {
                           ["files:host", "network", "talk:org.freedesktop.Flatpak"], "build", 14),
     "org.gnome.Boxes": ("Boxes", "Run another system in a window", "GNOME", True, 90, ["network", "devices:all"], "build", 33),
     "com.github.johnfactotum.Foliate": ("Foliate", "Read e-books", "John Factotum", True, 7, [], "tools", 1),
-    "org.videolan.VLC": ("VLC", "Play any film or song", "VideoLAN", False, 52, ["files:host", "network", "devices:all"],
+    "org.videolan.VLC": ("VLC", "Play any film or song", "VideoLAN", False, 52, ["files:host", "network", "devices:all", "sockets:pulseaudio"],
                          "tools", 210),
-    "org.mozilla.firefox": ("Firefox", "Browse the web", "Mozilla", True, 104, ["files:xdg-download", "network", "devices:all"],
+    "org.mozilla.firefox": ("Firefox", "Browse the web", "Mozilla", True, 104, ["files:xdg-download", "network", "devices:all", "sockets:pulseaudio"],
                             "tools", 3),
     "org.keepassxc.KeePassXC": ("KeePassXC", "Keep your passwords in one safe", "KeePassXC Team", True, 32,
                                 ["files:host", "sockets:ssh-auth"], "tools", 50),
@@ -170,7 +170,7 @@ class Store(dbus.service.Object):
 
     def rows(self):
         rows = [dbus.Struct((dbus.UInt32(n), kind, app, state, dbus.UInt64(done), dbus.UInt64(total),
-                             "network" if state == "failed" else "", ""), signature="usssttss")
+                             "" if state != "failed" else "denied" if kind == "remove" else "network", ""), signature="usssttss")
                 for n, app, state, done, total, kind in self.jobs]
         return dbus.Array(rows, signature="(usssttss)", variant_level=1)
 
@@ -266,13 +266,20 @@ class Store(dbus.service.Object):
     @dbus.service.method(NAME, in_signature="sb", out_signature="u")
     def Remove(self, app, data):
         self.note(f"Remove {app} {bool(data)}")
+        if (folder / "stays").exists():
+            self.jobs.append([len(self.jobs) + 1, app, "failed", 0, 0, "remove"])
+            self.show()
+            return dbus.UInt32(len(self.jobs))
         self.here.remove(app)
         self.InstalledChanged()
         return dbus.UInt32(0)
 
-    @dbus.service.method(NAME, in_signature="s", out_signature="ttas")
+    @dbus.service.method(NAME, in_signature="s", out_signature="tttas")
     def Offer(self, app):
-        return dbus.UInt64(APPS[app][4] * 1000 * 1000), dbus.UInt64(APPS[app][4] * 2_400_000), dbus.Array(APPS[app][5], signature="s")
+        # GNOME's apps bring their runtime along until one of them is here.
+        shared = 0 if not app.startswith("org.g") or any(i.startswith("org.g") for i in self.here) else 380_000_000
+        return (dbus.UInt64(APPS[app][4] * 1000 * 1000 + shared), dbus.UInt64(APPS[app][4] * 2_400_000 + shared * 2),
+                dbus.UInt64(shared), dbus.Array(APPS[app][5], signature="s"))
 
     @dbus.service.method(NAME, in_signature="s", out_signature="u")
     def Install(self, app):

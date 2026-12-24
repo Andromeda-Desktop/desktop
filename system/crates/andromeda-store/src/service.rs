@@ -475,12 +475,13 @@ impl Store {
         .map_err(|e| failed(&e))
     }
 
-    /// Asks Flathub what an install brings: (bytes to download, bytes on disk, permissions). The permissions are
-    /// words like "files:home", "files:xdg-download:ro", "network", "devices:all"; none means fully sandboxed.
-    async fn offer(&self, id: &str) -> Result<(u64, u64, Vec<String>), Error> {
+    /// Asks Flathub what an install brings, with everything the app needs that is not here yet: (bytes to download,
+    /// bytes on disk, the part of the download that other apps use too, permissions). The permissions are words like
+    /// "files:home", "files:xdg-download:ro", "network", "sockets:pulseaudio"; none means fully sandboxed.
+    async fn offer(&self, id: &str) -> Result<(u64, u64, u64, Vec<String>), Error> {
         let app = self.app(id)?;
         let offer = blocking(move || flatpak::offer(&app.reference)).await.map_err(|e| failed(&e))?;
-        Ok((offer.download, offer.installed, offer.permissions))
+        Ok((offer.download, offer.installed, offer.shared, offer.permissions))
     }
 
     /// The Flatpak apps on this computer by name: (id, name, version, scope: user | system, source, bytes on disk).

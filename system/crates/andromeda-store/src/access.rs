@@ -10,7 +10,10 @@ use libflatpak::glib::{KeyFile, KeyFileFlags};
 use crate::catalogue::valid_id;
 
 const CONTEXT: &str = "Context";
-const POLICY: &str = "Session Bus Policy";
+const FALLBACK: &str = "fallback-x11";
+/// The words for one service on a bus, and the group each stands in.
+const POLICIES: [(&str, &str); 2] = [("talk", "Session Bus Policy"), ("system", "System Bus Policy")];
+const KEYS: [&str; 5] = ["shared", "filesystems", "devices", "sockets", "features"];
 
 /// Where a permission word ("files:home:ro", "network", …) stands in the file: its key and its value there.
 fn entry(word: &str) -> Option<(&'static str, &str)> {
@@ -19,6 +22,7 @@ fn entry(word: &str) -> Option<(&'static str, &str)> {
         Some(("files", place)) => Some(("filesystems", place.strip_suffix(":ro").unwrap_or(place))),
         Some(("devices", device)) => Some(("devices", device)),
         Some(("sockets", socket)) => Some(("sockets", socket)),
+        Some(("features", feature)) => Some(("features", feature)),
         Some(("bus", "session")) => Some(("sockets", "session-bus")),
         Some(("bus", "system")) => Some(("sockets", "system-bus")),
         _ => None,
@@ -69,16 +73,19 @@ fn open(overrides: &Path, id: &str) -> Result<KeyFile> {
 /// The permission words taken from the app `id`, without ":ro". Blocking.
 pub fn refused(overrides: &Path, id: &str) -> Result<Vec<String>> {
     let file = open(overrides, id)?;
-    let mut out: Vec<String> = ["shared", "filesystems", "devices", "sockets"]
+    let mut out: Vec<String> = KEYS
         .iter()
         .flat_map(|key| {
             let taken = list(&file, key);
-            taken.iter().filter_map(|v| v.strip_prefix('!')).map(|v| word(key, v)).collect::<Vec<_>>()
+            let taken = taken.iter().filter_map(|v| v.strip_prefix('!')).filter(|v| *v != FALLBACK);
+            taken.map(|v| word(key, v)).collect::<Vec<_>>()
         })
         .collect();
-    if let Ok(names) = file.keys(POLICY) {
-        let taken = names.iter().filter(|n| file.string(POLICY, n).is_ok_and(|p| p == "none"));
-        out.extend(taken.map(|n| format!("talk:{n}")));
+    for (word, group) in POLICIES {
+        if let Ok(names) = file.keys(group) {
+            let taken = names.iter().filter(|n| file.string(group, n).is_ok_and(|p| p == "none"));
+            out.extend(taken.map(|n| format!("{word}:{n}")));
+        }
     }
     Ok(out)
 }
@@ -86,21 +93,27 @@ pub fn refused(overrides: &Path, id: &str) -> Result<Vec<String>> {
 /// Takes the permission `word` from the app `id`, or gives it back. What else the file says stays. Blocking.
 pub fn refuse(overrides: &Path, id: &str, word: &str, refuse: bool) -> Result<()> {
     let file = open(overrides, id)?;
-    if let Some(name) = word.strip_prefix("talk:") {
-        if !valid_id(name) {
+    let service = word
+        .split_once(':')
+        .and_then(|(kind, name)| POLICIES.iter().find(|(word, _)| *word == kind).map(|(_, group)| (*group, name)));
+    if let Some((group, name)) = service {
+        // A name can stand for all below it: "org.kde.*".
+        if !valid_id(name.strip_suffix(".*").unwrap_or(name)) {
             bail!("not a bus name: {name:?}");
         }
         if refuse {
-            file.set_string(POLICY, name, "none");
-        } else if file.has_key(POLICY, name).unwrap_or(false) {
-            file.remove_key(POLICY, name)?;
+            file.set_string(group, name, "none");
+        } else if file.has_key(group, name).unwrap_or(false) {
+            file.remove_key(group, name)?;
         }
     } else {
         let (key, value) = entry(word).with_context(|| format!("not a permission: {word:?}"))?;
         let mut values = list(&file, key);
-        values.retain(|v| v.trim_start_matches('!').split(':').next() != Some(value));
+        // An app can have X11 under two names, and the second one gives it where Wayland is missing.
+        let both: &[&str] = if word == "sockets:x11" { &[value, FALLBACK] } else { &[value] };
+        values.retain(|v| v.trim_start_matches('!').split(':').next().is_none_or(|v| !both.contains(&v)));
         if refuse {
-            values.push(format!("!{value}"));
+            values.extend(both.iter().map(|v| format!("!{v}")));
         }
         if !values.is_empty() {
             file.set_value(CONTEXT, key, &format!("{};", values.join(";")));
@@ -144,10 +157,48 @@ mod tests {
     }
 
     #[test]
+    fn every_permission_of_an_offer_can_be_taken() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let id = "org.a.A";
+        let words = [
+            "files:xdg-run/pipewire-0",
+            "sockets:pulseaudio",
+            "sockets:x11",
+            "features:bluetooth",
+            "talk:org.freedesktop.secrets",
+            "talk:org.kde.*",
+            "system:org.freedesktop.UDisks2",
+        ];
+        for word in words {
+            refuse(tmp.path(), id, word, true)?;
+        }
+        assert_eq!(refused(tmp.path(), id)?, words);
+        let text = fs::read_to_string(tmp.path().join(id))?;
+        assert!(text.contains("sockets=!pulseaudio;!x11;!fallback-x11;"), "{text}");
+        assert!(text.contains("[System Bus Policy]\norg.freedesktop.UDisks2=none"), "{text}");
+        for word in words {
+            refuse(tmp.path(), id, word, false)?;
+        }
+        assert!(refused(tmp.path(), id)?.is_empty());
+        assert!(!fs::read_to_string(tmp.path().join(id))?.contains('!'));
+        Ok(())
+    }
+
+    #[test]
     fn nothing_but_a_permission_gets_into_the_file() {
         let tmp = tempfile::tempdir().unwrap();
-        for word in ["", "files:", "files:home;host", "files:!home", "shared:ipc", "network:x", "talk:a b.c", "talk:x"]
-        {
+        for word in [
+            "",
+            "files:",
+            "files:home;host",
+            "files:!home",
+            "shared:ipc",
+            "network:x",
+            "talk:a b.c",
+            "talk:x",
+            "talk:*",
+            "system:x",
+        ] {
             assert!(refuse(tmp.path(), "org.a.A", word, true).is_err(), "{word}");
         }
         assert!(refuse(tmp.path(), "../a", "network", true).is_err());
