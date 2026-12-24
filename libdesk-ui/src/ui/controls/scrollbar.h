@@ -19,6 +19,7 @@ enum class ScrollOrientation {
   Horizontal,
 };
 
+// Lies over the content and takes no room: hidden at rest, shown while the offset changes or the pointer is on it.
 class Scrollbar : public Node {
 public:
   Scrollbar();
@@ -41,18 +42,13 @@ public:
   // One mark drawn over the others in `color` (the current find hit); nullopt removes it.
   void setCurrentMark(std::optional<float> mark, const ColorSpec& color);
 
-  // Overlay bar: hidden at rest, shown while the offset changes or the pointer is on it.
-  void setAutoHide(bool autoHide);
-  [[nodiscard]] bool autoHide() const noexcept { return m_autoHide; }
-
   [[nodiscard]] float thumbTravel() const noexcept { return m_thumbTravel; }
   [[nodiscard]] bool visible() const noexcept { return m_shown; }
 
   [[nodiscard]] ScrollOrientation orientation() const noexcept { return m_orientation; }
 
-  // Thickness the host reserves for the bar. The hover expansion overlays the content instead
-  // of widening this, so the reserved gutter never changes while the pointer moves.
-  [[nodiscard]] float reservedThickness() const noexcept { return Style::scrollbarWidth * m_contentScale; }
+  // Without the hover expansion, which grows inward from the outer edge.
+  [[nodiscard]] float restThickness() const noexcept { return Style::scrollbarWidth * m_contentScale; }
 
 private:
   [[nodiscard]] float currentOffset() const noexcept;
@@ -68,10 +64,9 @@ private:
   void reveal();
   void driveReveal(float target);
 
-  RectNode* m_track = nullptr;
   RectNode* m_thumb = nullptr;
   std::vector<float> m_marks;
-  std::vector<RectNode*> m_markNodes; // drawn between the track and the thumb
+  std::vector<RectNode*> m_markNodes; // drawn below the thumb
   std::optional<float> m_currentMark;
   ColorSpec m_currentMarkColor;
   RectNode* m_currentMarkNode = nullptr; // above the other marks, below the thumb
@@ -95,8 +90,7 @@ private:
   float m_dragStartOffset = 0.0F;
   float m_lastScrollOffset = 0.0F;
   bool m_shown = false;
-  bool m_autoHide = false;
-  float m_reveal = 1.0F;
+  float m_reveal = 0.0F;
   std::uint32_t m_revealAnim = 0;
   Timer m_hideTimer;
   ScrollOrientation m_orientation = ScrollOrientation::Vertical;

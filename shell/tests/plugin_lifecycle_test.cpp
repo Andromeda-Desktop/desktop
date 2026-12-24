@@ -1,4 +1,3 @@
-#include "async_file_wait.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "protocols/toml.h"
@@ -9,6 +8,7 @@
 #include "scripting/plugin_state_store.h"
 #include "scripting/script_api_context.h"
 #include "scripting/script_runtime.h"
+#include "tests/async_file_wait.h"
 #include "tests/test_check.h"
 
 #include <algorithm>
@@ -243,7 +243,7 @@ int main() {
 
   const auto root =
       std::filesystem::temp_directory_path() / ("noctalia-plugin-lifecycle-test-" + std::to_string(::getpid()));
-  std::filesystem::remove_all(root);
+  removeTree(root);
   std::filesystem::create_directories(root / "config");
   std::filesystem::create_directories(root / "state");
   std::filesystem::create_directories(root / "data");
@@ -1158,6 +1158,6 @@ int main() {
   ::unsetenv("ANDROMEDA_CONFIG_HOME");
   ::unsetenv("ANDROMEDA_STATE_HOME");
   ::unsetenv("ANDROMEDA_DATA_HOME");
-  removeTestDir(root);
+  removeTree(root);
   return ok ? 0 : 1;
 }

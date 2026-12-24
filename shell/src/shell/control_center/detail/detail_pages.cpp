@@ -3677,20 +3677,27 @@ namespace control_center {
 
     auto head = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s});
     const float art = Tokens::spaceP64 * s;
-    auto image = std::make_unique<Image>();
-    image->setFit(ImageFit::Cover);
-    image->setSize(art, art);
-    image->setRadius(Style::innerRadius(
+    const float artRadius = Style::innerRadius(
         Style::scaledRadius(Tokens::componentListCardRadius, s), Tokens::componentListCardPadding * s + bodyPadding, s
-    ));
+    );
     const std::string path = mpris::resolveArtworkSource(m_http, m_pendingArt, mpris::effectiveArtUrl(*player), [this] {
       requestRebuild();
       PanelManager::instance().refresh();
     }, m_alive);
-    if (!path.empty()) {
+    auto artBox = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center,
+                           .fill = colorSpecFromRole(ColorRole::Fill3), .radius = artRadius, .width = art, .height = art});
+    if (path.empty()) {
+      artBox->addChild(ui::glyph({.glyph = "music", .glyphSize = Tokens::sizeSymbol * 1.25F * s,
+                                  .color = colorSpecFromRole(ColorRole::Label2)}));
+    } else {
+      auto image = std::make_unique<Image>();
+      image->setFit(ImageFit::Cover);
+      image->setSize(art, art);
+      image->setRadius(artRadius);
       bindImage(image.get(), {path}, static_cast<int>(std::ceil(art * 2.0F)));
+      artBox->addChild(std::move(image));
     }
-    head->addChild(std::move(image));
+    head->addChild(std::move(artBox));
     auto text = ui::column({.align = FlexAlign::Start, .flexGrow = 1.0F});
     const std::string artist = joinedArtists(player->artists);
     text->addChild(ui::label({.text = player->title.empty() ? player->identity : player->title, .fontSize = Tokens::typeTitle3.size * s,

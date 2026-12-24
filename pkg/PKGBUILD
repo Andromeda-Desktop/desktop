@@ -456,7 +456,8 @@ package_andromeda-shell-git() {
     gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugin-pipewire gst-plugin-va andromeda-system-git)
   optdepends=('ddcutil: monitor brightness control' 'fprintd: fingerprint unlock and fingerprint for admin prompts'
     'intel-media-driver: GPU decoding of video lock wallpapers on Intel graphics from 2014 on'
-    'libva-intel-driver: GPU decoding of video lock wallpapers on older Intel graphics')
+    'libva-intel-driver: GPU decoding of video lock wallpapers on older Intel graphics'
+    'noto-fonts: letters for Nepali, Arabic and other scripts')
   provides=(noctalia)
   conflicts=(noctalia noctalia-desktop-git)
   replaces=(noctalia-desktop-git)

@@ -1,3 +1,4 @@
+#include "core/input/input_codes.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
@@ -52,16 +53,15 @@ namespace {
   };
 
   // Scrollbar composes its children in this order.
-  constexpr std::size_t kTrackIndex = 0;
-  constexpr std::size_t kThumbIndex = 1;
-  constexpr std::size_t kTrackAreaIndex = 2;
-  constexpr std::size_t kThumbAreaIndex = 3;
+  constexpr std::size_t kThumbIndex = 0;
+  constexpr std::size_t kTrackAreaIndex = 1;
+  constexpr std::size_t kThumbAreaIndex = 2;
 
   constexpr float kViewWidth = 200.0F;
 
   struct Harness {
     std::unique_ptr<ScrollView> view;
-    Node* track = nullptr;
+    Node* bar = nullptr;
     Node* thumb = nullptr;
     InputArea* trackArea = nullptr;
     InputArea* thumbArea = nullptr;
@@ -99,7 +99,7 @@ namespace {
       std::println(stderr, "scrollbar_geometry_test: scrollbar or viewport children missing");
       std::exit(1);
     }
-    harness.track = bar->children()[kTrackIndex].get();
+    harness.bar = bar;
     harness.thumb = bar->children()[kThumbIndex].get();
     harness.trackArea = dynamic_cast<InputArea*>(bar->children()[kTrackAreaIndex].get());
     harness.thumbArea = dynamic_cast<InputArea*>(bar->children()[kThumbAreaIndex].get());
@@ -123,16 +123,16 @@ int main() {
   StubRenderer renderer;
   AnimationManager animations;
 
-  // Base scale: the reserved gutter and bar thickness are the historical logical sizes.
+  // The bar lies over the content, inset from the edge, and is hidden until the view scrolls.
   {
     auto harness = layoutScrollView(renderer, animations, 1.0F, 100.0F, 400.0F);
-    expectNear(harness.view->scrollbarGutter(), Style::scrollbarWidth + Style::scrollbarGap, "gutter at scale 1");
-    expectNear(harness.track->width(), Style::scrollbarWidth, "track thickness at scale 1");
-    expectNear(harness.track->x(), 0.0F, "track offset at rest");
-    expectNear(
-        harness.view->contentViewportWidth(), kViewWidth - (Style::scrollbarWidth + Style::scrollbarGap),
-        "content width at scale 1"
-    );
+    expectNear(harness.thumb->width(), Style::scrollbarWidth, "thumb thickness at scale 1");
+    expectNear(harness.bar->x(), kViewWidth - Style::scrollbarWidth - Style::scrollbarGap, "bar inset at scale 1");
+    expectNear(harness.view->contentViewportWidth(), kViewWidth, "content width at scale 1");
+    expectNear(harness.bar->opacity(), 0.0F, "bar at rest");
+    harness.view->setScrollOffset(50.0F);
+    settle(animations);
+    expectNear(harness.bar->opacity(), 1.0F, "bar after a scroll");
     expectNear(harness.trackArea->hitTestOutset().left, Style::scrollbarHitSlop, "track hit slop toward content");
     expectNear(harness.thumbArea->hitTestOutset().left, Style::scrollbarHitSlop, "thumb hit slop toward content");
     expectNear(harness.thumbArea->hitTestOutset().right, 0.0F, "no hit slop past the outer edge");
@@ -142,9 +142,9 @@ int main() {
   {
     auto harness = layoutScrollView(renderer, animations, 2.0F, 100.0F, 400.0F);
     expectNear(
-        harness.view->scrollbarGutter(), (Style::scrollbarWidth + Style::scrollbarGap) * 2.0F, "gutter at scale 2"
+        harness.bar->x(), kViewWidth - (Style::scrollbarWidth + Style::scrollbarGap) * 2.0F, "bar inset at scale 2"
     );
-    expectNear(harness.track->width(), Style::scrollbarWidth * 2.0F, "track thickness at scale 2");
+    expectNear(harness.thumb->width(), Style::scrollbarWidth * 2.0F, "thumb thickness at scale 2");
     expectNear(harness.thumb->height(), Style::scrollbarMinThumbHeight * 2.0F, "thumb floor at scale 2");
     expectNear(harness.trackArea->hitTestOutset().left, Style::scrollbarHitSlop * 2.0F, "hit slop at scale 2");
   }
@@ -173,31 +173,25 @@ int main() {
     }
   }
 
-  // Hovering expands the bar over the content: the reserved gutter, and therefore the content
-  // width, must not move, or the view would reflow under the pointer.
+  // Hovering shows the bar and grows it inward: its outer edge stays, or the view would clip it.
   {
     auto harness = layoutScrollView(renderer, animations, 1.0F, 100.0F, 400.0F);
-    const float gutter = harness.view->scrollbarGutter();
-    const float contentWidth = harness.view->contentViewportWidth();
-
     harness.trackArea->dispatchEnter(1.0F, 1.0F);
     settle(animations);
-    expectNear(harness.track->width(), Style::scrollbarHoverWidth, "hovered track thickness");
+    expectNear(harness.bar->opacity(), 1.0F, "bar while hovered");
     expectNear(harness.thumb->width(), Style::scrollbarHoverWidth, "hovered thumb thickness");
     const float overlay = -(Style::scrollbarHoverWidth - Style::scrollbarWidth);
-    expectNear(harness.track->x(), overlay, "hovered track grows inward");
-    // The thumb must follow the track inward, or its outer half lands outside the gutter and the
-    // scroll view clips it: the bar looks expanded while the thumb stays thin.
     expectNear(harness.thumb->x(), overlay, "hovered thumb grows inward");
     expectNear(harness.thumbArea->x(), overlay, "hovered thumb hit area grows inward");
-    expectNear(harness.view->scrollbarGutter(), gutter, "gutter while hovered");
-    expectNear(harness.view->contentViewportWidth(), contentWidth, "content width while hovered");
 
     harness.trackArea->dispatchLeave();
     settle(animations);
-    expectNear(harness.track->width(), Style::scrollbarWidth, "thickness after leave");
-    expectNear(harness.track->x(), 0.0F, "offset after leave");
+    expectNear(harness.thumb->width(), Style::scrollbarWidth, "thickness after leave");
     expectNear(harness.thumb->x(), 0.0F, "thumb offset after leave");
+    if (harness.trackArea->acceptsButton(BTN_LEFT)) {
+      std::println(stderr, "scrollbar_geometry_test: the bar takes a press meant for the content below");
+      ++gFailures;
+    }
   }
 
   // Entering the bar only queues an animation; it mutates no node. Unless it also marks paint

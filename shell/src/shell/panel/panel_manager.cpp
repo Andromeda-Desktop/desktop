@@ -1779,6 +1779,7 @@ void PanelManager::closePanel(bool animateClose) {
   }
 
   kLog.debug("panel manager: closing \"{}\"", m_activePanelId);
+  closeMenus();
 
   // Drop the outside-click handlers as soon as close starts.
   // During the close animation we want clicks on apps to behave normally.
@@ -1844,6 +1845,7 @@ void PanelManager::resetSheet() {
 }
 
 bool PanelManager::closeForSuccessor() {
+  closeMenus();
   // A dialog or menu on this sheet would stay on screen, with input, above a panel that is leaving.
   if (m_attachedPopupCount != 0 || m_dialogCount != 0) {
     destroyPanelNow();
@@ -1881,13 +1883,6 @@ void PanelManager::dropInput() {
   m_pointerInside = false;
   TooltipManager::instance().restoreBarTooltipsForPanel(m_activePanelId);
   TooltipManager::instance().forceDestroy();
-  if (m_activePopup != nullptr) {
-    m_activePopup->close();
-    m_activePopup = nullptr;
-  }
-  if (m_selectPopup != nullptr) {
-    m_selectPopup->closeSelectDropdown();
-  }
   if (m_layerSurface != nullptr) {
     m_layerSurface->setClickThrough(true);
   }
@@ -2191,10 +2186,7 @@ void PanelManager::destroyPanel() {
   // open context menu) before the layer surface — xdg_popup must die first.
   TooltipManager::instance().restoreBarTooltipsForPanel(m_activePanelId);
   TooltipManager::instance().forceDestroy();
-  if (m_activePopup != nullptr) {
-    m_activePopup->close();
-    m_activePopup = nullptr;
-  }
+  closeMenus();
   m_dialogCount = 0;
   tearDown(*this);
   resetSheet();
@@ -2567,6 +2559,17 @@ void PanelManager::setActivePopup(ContextMenuPopup* popup) {
 }
 
 void PanelManager::clearActivePopup() { m_activePopup = nullptr; }
+
+// A menu leaves with its panel, not after it.
+void PanelManager::closeMenus() {
+  if (m_activePopup != nullptr) {
+    m_activePopup->close();
+    m_activePopup = nullptr;
+  }
+  if (m_selectPopup != nullptr) {
+    m_selectPopup->closeSelectDropdown();
+  }
+}
 
 void PanelManager::registerPopupSurface(wl_surface* surface) {
   if (surface == nullptr) {
@@ -3192,7 +3195,9 @@ void PanelManager::syncGlassPieces(bool material) {
     Node::absolutePosition(&node, x, y);
     if (const std::optional<float> radius = node.glassPiece()) {
       const float w = node.width() * node.scaleX();
-      const float h = node.height() * node.scaleY();
+      // Content is laid out at the height the sheet will have; a piece that is the sheet has the height it has now.
+      const bool sheet = m_activePanel->pieceIsSheet() && m_contentNode != nullptr;
+      const float h = (sheet ? m_contentNode->height() : node.height()) * node.scaleY();
       const float scale = std::min(node.scaleX(), node.scaleY());
       const float l = std::max(x, x0);
       const float t = std::max(y, y0);
@@ -3593,20 +3598,32 @@ PanelManager::PieceRest& PanelManager::pieceRest(Node& piece, bool open) {
 // scales up and fades in; entries stagger, exits do not.
 std::vector<Node*> PanelManager::visiblePieces() const {
   std::vector<Node*> pieces;
-  const auto collect = [&](const auto& self, Node& node) -> void {
+  // A piece on a page beside the shown one stays out: the pour's offset would carry it into view. One already in motion
+  // stays in until it lands. The sheet's own clip is still moving here, so it leaves nothing out.
+  const auto collect = [&](const auto& self, Node& node, float x0, float x1) -> void {
     if (!node.visible()) {
       return;
     }
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::absolutePosition(&node, x, y);
     if (node.glassPiece().has_value()) {
-      pieces.push_back(&node);
+      if (m_pieceRest.contains(&node) || std::min(x + node.width(), x1) - std::max(x, x0) >= 1.0F) {
+        pieces.push_back(&node);
+      }
       return;
     }
+    if (node.clipChildren() && &node != m_contentNode) {
+      const DamageRect clip = node.clipBounds(Mat3::translation(x, y));
+      x0 = std::max(x0, clip.x0);
+      x1 = std::min(x1, clip.x1);
+    }
     for (const auto& child : node.children()) {
-      self(self, *child);
+      self(self, *child, x0, x1);
     }
   };
   if (m_sceneRoot != nullptr) {
-    collect(collect, *m_sceneRoot);
+    collect(collect, *m_sceneRoot, std::numeric_limits<float>::lowest(), std::numeric_limits<float>::max());
   }
   return pieces;
 }
@@ -4043,11 +4060,15 @@ bool PanelManager::morphCardHeight(std::uint32_t target, float slide) {
   if (m_attachedToBar || m_dsk == nullptr || closing() || !MotionService::instance().enabled()) {
     return false;
   }
+  const bool pieceSheet = piecesActive() && !m_hop.has_value() && m_activePanel->pieceIsSheet();
+  if (pieceSheet && !m_morphClipRunning) {
+    return false; // the piece itself takes each height, so its rim and shadow go along
+  }
   if (m_contentFit.animation != 0) {
     m_animations->cancel(m_contentFit.animation);
     m_contentFit.animation = 0;
   }
-  if (piecesActive()) {
+  if (piecesActive() && !pieceSheet) {
     // No sheet shows an edge that could move, and the clip and shadow of the sheet before would cut and frame the pieces.
     m_cardClipRunning = false;
     restSheetClip();

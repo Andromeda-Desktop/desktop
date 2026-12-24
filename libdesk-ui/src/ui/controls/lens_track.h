@@ -5,6 +5,7 @@
 #include "render/scene/node.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
+#include "ui/controls/lens_motion.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 
@@ -139,7 +140,7 @@ public:
           m_start = v;
           apply();
         },
-        [this] { m_startId = 0; }, m_lens, 0.0F, Unit::Px, true
+        [this] { m_startId = 0; }, m_lens, std::exchange(m_startVelocity, 0.0F), Unit::Px, true
     );
     m_endId = m_animations->drive(
         m_endId, m_end, end, forward ? snap : trail,
@@ -147,7 +148,7 @@ public:
           m_end = v;
           apply();
         },
-        [this] { m_endId = 0; }, m_lens, 0.0F, Unit::Px, true
+        [this] { m_endId = 0; }, m_lens, std::exchange(m_endVelocity, 0.0F), Unit::Px, true
     );
     if (m_startId == 0) {
       m_start = start;
@@ -172,6 +173,29 @@ public:
     m_end = m_targetEnd = end;
     apply();
     setOpacity(opacity);
+  }
+
+  [[nodiscard]] LensMotion motion() const {
+    return {
+        .start = m_start,
+        .end = m_end,
+        .startVelocity = m_animations != nullptr ? m_animations->velocity(m_startId) : 0.0F,
+        .endVelocity = m_animations != nullptr ? m_animations->velocity(m_endId) : 0.0F,
+        .shown = m_shown && !m_fadingOut,
+        .moving = m_startId != 0 || m_endId != 0,
+    };
+  }
+  // The next animated moveTo() travels on from `motion`.
+  void continueFrom(const LensMotion& motion) {
+    if (m_lens == nullptr || !motion.shown) {
+      return;
+    }
+    cancel();
+    m_shown = true;
+    m_start = m_targetStart = motion.start;
+    m_end = m_targetEnd = motion.end;
+    m_startVelocity = motion.startVelocity;
+    m_endVelocity = motion.endVelocity;
   }
 
   // Main-axis edges as drawn now.
@@ -317,6 +341,8 @@ private:
   float m_end = 0.0F;
   float m_targetStart = 0.0F;
   float m_targetEnd = 0.0F;
+  float m_startVelocity = 0.0F; // from continueFrom(), for the next move
+  float m_endVelocity = 0.0F;
   float m_cross = 0.0F;
   float m_crossSize = 0.0F;
   float m_radius = 0.0F;

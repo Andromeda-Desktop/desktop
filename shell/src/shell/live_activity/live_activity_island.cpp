@@ -61,6 +61,7 @@
 #include <ctime>
 #include <format>
 #include <limits>
+#include <ranges>
 #include <string>
 #include <unistd.h>
 #include <utility>
@@ -137,8 +138,9 @@ namespace {
   constexpr const float& kActionHeight = Tokens::spaceP32;
   constexpr const float& kActionGap = Tokens::spaceP8;
   constexpr const float& kActionTop = Tokens::spaceP12;
-  // The strips of the waiting banners have no glass behind them, so the material alone carries them.
+  // The strips of the waiting banners where the compositor draws no glass shapes: the material alone carries them.
   constexpr std::array<float, 2> kPeekOpacity{0.72F, 0.5F};
+  constexpr float kPeekTuck = 0.04F; // of the card's size, each side
   constexpr float kBannerBar = 4.0F;
   float progressRow() { return Tokens::spaceP8 + kBannerBar; }
   float maxCardHeight() { return Tokens::spaceP48 * 2.0F + kActionTop + kActionHeight + progressRow(); }
@@ -368,28 +370,11 @@ void LiveActivityIsland::onTimeTick() {
 
 bool LiveActivityIsland::osdVisible() const { return m_osd.has_value(); }
 
-bool LiveActivityIsland::coversAllOutputs() const {
-  if (m_wayland == nullptr || m_instances.empty()) {
-    return false;
-  }
-  return std::ranges::all_of(m_wayland->outputs(), [this](const auto& output) {
-    if (!output.done || output.output == nullptr || !output.hasUsableGeometry()) {
-      return true;
-    }
-    return std::ranges::any_of(m_instances, [&output](const auto& inst) { return inst->output == output.output; });
-  });
-}
-
-bool LiveActivityIsland::showOsd(const OsdContent& content) {
+void LiveActivityIsland::showOsd(const OsdContent& content) {
   // An OSD briefly takes the island over a live activity; the activity face returns when the OSD ends.
-  if (everyIslandFullscreen()) {
-    return true;
+  if (!m_instances.empty() && !everyIslandFullscreen()) {
+    apply(m_queue.showOsd(content));
   }
-  if (!coversAllOutputs()) {
-    return false;
-  }
-  apply(m_queue.showOsd(content));
-  return true;
 }
 
 bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent event) {
@@ -561,8 +546,7 @@ void LiveActivityIsland::refreshNow() {
     inst->privacyRows = privacy;
     inst->privacyOpen = inst->privacyOpen && !privacy.empty();
   }
-  if (!coversAllOutputs() && m_osd.has_value()) {
-    // An output without an island cannot show the OSD; the OSD overlay shows the next one.
+  if (m_instances.empty() && m_osd.has_value()) {
     apply(m_queue.endOsd());
   }
   if (m_instances.empty() && (m_banner.has_value() || !m_queue.queued().empty())) {
@@ -743,6 +727,17 @@ void LiveActivityIsland::ensureSurfaces() {
         // the pill.
         if (inLane(*inst) || wantsDrop(inst->space)) {
           inst->pillShape = std::make_unique<DskShapeClient>(*inst->dsk);
+        }
+        for (auto& peek : inst->peekGlass | std::views::reverse) {
+          peek.shape = std::make_unique<DskShapeClient>(*inst->dsk);
+          if (inst->dsk->hasSoloProperty()) {
+            peek.shape->set(DskSurfaceClient::Property::Solo, {1.0, 0.0, 0.0, 0.0});
+          }
+          if (roleGlass(*inst)) {
+            // One group with the card: the compositor chooses one ink for the whole stack.
+            peek.shape->set(DskSurfaceClient::Property::Group, {static_cast<double>(kBarInkGroup), 0.0, 0.0, 0.0});
+            peek.shape->set(DskSurfaceClient::Property::Role, DskSurfaceClient::roleValue(glass::Role::Notice));
+          }
         }
         inst->cardShape = std::make_unique<DskShapeClient>(*inst->dsk);
       }
@@ -1862,7 +1857,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
       .visible = false,
   }));
   // In the lane the day number, or minutes over seconds of a call: tabular, like the vertical bar clock. In a row the
-  // date ends in a no-break space, so the date and the time read as one line and each can come or go alone.
+  // date has a no-break space beside the time, so the two read as one line and each can come or go alone.
   auto clockRow = ui::flex(restDirection, {.align = FlexAlign::Center, .gap = 0.0F});
   inst.clockRow = clockRow.get();
   clockRow->addChild(ui::label({
@@ -2492,6 +2487,11 @@ void LiveActivityIsland::syncAppearance(Instance& inst) {
       send(*shape);
     }
   }
+  for (const auto& peek : inst.peekGlass) {
+    if (peek.shape != nullptr) {
+      send(*peek.shape);
+    }
+  }
 }
 
 bool LiveActivityIsland::drawsBanner(const Instance& inst) const {
@@ -2599,10 +2599,13 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.date->setText(timed ? stackedElapsedText(*m_activity->since) : date.day);
   } else {
     const bool two = drop && (timed || sharing);
+    const std::string date = dateText(nepaliCalendar());
+    // A right-to-left row puts the time on the date's left.
     inst.date->setText(
-        two && timed  ? elapsedText(*m_activity->since)
-            : sharing ? i18n::tr("live-activity.sharing")
-                      : dateText(nepaliCalendar()) + " "
+        two && timed         ? elapsedText(*m_activity->since)
+            : sharing        ? i18n::tr("live-activity.sharing")
+            : Style::rtl()   ? "\u00a0" + date
+                             : date + " "
     );
     inst.time->setText(timed && !drop ? elapsedText(*m_activity->since) : clockTime());
     inst.between->setVisible(two);
@@ -3647,7 +3650,9 @@ std::size_t LiveActivityIsland::bannerPeekCount(const Instance& inst) const {
 }
 
 void LiveActivityIsland::placeBannerPeeks(Instance& inst) {
-  const std::size_t count = bannerPeekCount(inst);
+  const std::size_t waiting = bannerPeekCount(inst);
+  syncPeekGlass(inst, waiting);
+  const std::size_t count = inst.peekGlass.front().shape != nullptr ? 0 : waiting;
   const float step = Tokens::componentNotificationStackOffset;
   // A card swiped away vertically leaves the waiting ones where they are.
   const float swipe = inst.sceneRoot->y() / inst.scale;
@@ -3665,11 +3670,80 @@ void LiveActivityIsland::placeBannerPeeks(Instance& inst) {
     const float y = inst.space.bottom ? r.y - step * depth : r.y + r.h + step * (depth - 1.0F);
     strip->setPosition(r.x + (r.w - w) * 0.5F, y - swipe);
     strip->setFrameSize(w, step);
-    // The edges come with the card's content, not before it.
-    strip->setOpacity(inst.faceNode[static_cast<std::size_t>(Face::Banner)]->opacity());
+    // The edges come with the card and stay while its text changes to the next banner.
+    strip->setOpacity(inst.presence[static_cast<std::size_t>(Face::Banner)]);
     card->setPosition(0.0F, inst.space.bottom ? 0.0F : step - h);
     card->setFrameSize(w, h);
     card->setRadius(std::min(r.radius * s, h * 0.5F));
+  }
+}
+
+// P8: a waiting banner's card slides out from under the shown one, and back under it.
+void LiveActivityIsland::syncPeekGlass(Instance& inst, std::size_t count) {
+  if (inst.peekGlass.front().shape == nullptr) {
+    return;
+  }
+  const double k = inst.scale;
+  const auto clipOf = [k](const Rect& r) { return DskSurfaceClient::Value{r.x * k, r.y * k, r.w * k, r.h * k}; };
+  const auto radiusOf = [k](const Rect& r) { return DskSurfaceClient::Value{r.radius * k, 0.0, 0.0, 0.0}; };
+  const Rect card = faceRect(inst, inst.morph.shown());
+  // The card at `s` of its size, its far edge `shift` px past the card's.
+  const auto behind = [&inst](const Rect& r, float s, float shift) {
+    Rect b{.w = r.w * s, .h = r.h * s};
+    b.x = r.x + (r.w - b.w) * 0.5F;
+    b.y = inst.space.bottom ? r.y - shift : r.y + r.h + shift - b.h;
+    b.radius = std::min(r.radius * s, b.h * 0.5F);
+    return b;
+  };
+  // Tucked in, it lies inside the card on every side, also while the two still move.
+  const auto tucked = [&](const Rect& r) { return behind(r, 1.0F - 2.0F * kPeekTuck, -r.h * kPeekTuck); };
+  const bool moves = MotionService::instance().enabled();
+  for (std::size_t i = 0; i < inst.peekGlass.size(); ++i) {
+    auto& peek = inst.peekGlass[i];
+    const bool out = i < count;
+    if (!out && !peek.clip.has_value()) {
+      continue;
+    }
+    const Rect in = tucked(inst.cur.w * inst.cur.h < card.w * card.h ? inst.cur : card);
+    if (!out && !peek.out && (*peek.clip)[2] <= in.w * k && (*peek.clip)[3] <= in.h * k) {
+      continue;
+    }
+    const auto depth = static_cast<float>(i + 1);
+    const Rect target = out ? behind(card, 1.0F - (1.0F - Tokens::componentNotificationStackScale) * depth,
+                                     Tokens::componentNotificationStackOffset * depth)
+                            : in;
+    const DskSurfaceClient::Value clip = clipOf(target);
+    if (peek.clip == clip && peek.out == out) {
+      continue;
+    }
+    if (!moves) {
+      peek.shape->set(DskSurfaceClient::Property::Clip, out ? clip : DskSurfaceClient::Value{});
+      peek.shape->set(DskSurfaceClient::Property::Radius, radiusOf(target));
+      peek.out = out;
+      peek.clip = out ? std::optional(clip) : std::nullopt;
+      continue;
+    }
+    if (!peek.clip.has_value()) {
+      const Rect from = tucked(inst.cur);
+      peek.shape->set(DskSurfaceClient::Property::Clip, clipOf(from));
+      peek.shape->set(DskSurfaceClient::Property::Radius, radiusOf(from));
+    }
+    peek.out = out;
+    peek.clip = clip;
+    // With the card's own spring, so the stack keeps together while the card changes size.
+    const auto curve = count > 0 ? DskSurfaceClient::Curve::SpringIslandExpand : DskSurfaceClient::Curve::SpringIslandCollapse;
+    peek.shape->animate(
+        DskSurfaceClient::Property::Clip, curve, clip,
+        [instPtr = &inst, i](DskSurfaceClient::EndReason reason) {
+          auto& ended = instPtr->peekGlass[i];
+          if (reason == DskSurfaceClient::EndReason::Finished && !ended.out) {
+            ended.shape->set(DskSurfaceClient::Property::Clip, {});
+            ended.clip.reset();
+            instPtr->surface->requestRedraw();
+          }
+        }
+    );
+    peek.shape->animate(DskSurfaceClient::Property::Radius, curve, radiusOf(target));
   }
 }
 
@@ -4303,7 +4377,8 @@ void LiveActivityIsland::openQuietMenu(Instance& inst, float x, float y) {
   });
   m_quietMenu->open(ContextMenuPopupRequest{
       .entries = quiet_menu::entries(*m_notifications, m_banner->app),
-      .minMenuWidth = Tokens::componentMenuFixedWidth,
+      .minMenuWidth = Tokens::componentMenuFixedWidth * inst.scale,
+      .contentScale = inst.scale,
       .anchor = ContextMenuPopup::pointerAnchor(static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)),
       .parent = PopupParent{.surface = inst.surface.get(), .output = m_wayland->outputId(inst.output)},
       .pointerParentSurface = inst.surface.get(),

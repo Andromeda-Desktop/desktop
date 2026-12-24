@@ -911,7 +911,7 @@ void Application::initPanelManagerAndPanels() {
         .compositor = [this]() -> const SettingsControl* { return m_liveAppearance.settingsControl(); },
         .failed =
             [this](const std::string& title) {
-              m_toastOverlay.show(i18n::tr("launcher.commands.failed", "name", title));
+              m_toastOverlay.showProblem(i18n::tr("launcher.commands.failed", "name", title));
             },
     }));
     auto settingsProvider = std::make_unique<SettingsProvider>(m_panelManager, m_configService, SettingsProvider::Hooks{
@@ -945,7 +945,7 @@ void Application::initPanelManagerAndPanels() {
             },
         .failed =
             [this](const std::string& title) {
-              m_toastOverlay.show(i18n::tr("launcher.actions.setting-failed", "name", title));
+              m_toastOverlay.showProblem(i18n::tr("launcher.actions.setting-failed", "name", title));
             },
     });
     m_settingsProvider = settingsProvider.get();
@@ -1074,7 +1074,7 @@ void Application::initPanelManagerAndPanels() {
                 });
               });
               if (!started) {
-                m_toastOverlay.show(i18n::tr("launcher.actions.trash-failed", "name", name));
+                m_toastOverlay.showProblem(i18n::tr("launcher.actions.trash-failed", "name", name));
               }
             },
         .phones =
@@ -1342,7 +1342,7 @@ void Application::initNotificationAndOsd() {
   TooltipManager::instance().initialize(
       m_wayland, [this] { return m_configService.config().accessibility.uiScale; }, &m_renderContext
   );
-  m_osdOverlay.initialize(m_wayland, m_compositorPlatform, &m_configService, &m_renderContext);
+  m_osdOverlay.initialize(&m_configService);
   m_toastOverlay.initialize(m_wayland, m_compositorPlatform, &m_configService, &m_renderContext);
   if (m_shelf) m_shelf->start(m_dirWatcher);
   m_liveActivity.initialize(m_wayland, &m_configService, &m_renderContext);
@@ -1412,7 +1412,7 @@ void Application::initNotificationAndOsd() {
   (void)m_calendarService.addChangeCallback(m_liveActivity.refresher());
   (void)m_calendarService.addChangeCallback([this] { m_bar.refresh(); });
   m_osdOverlay.setIsland(
-      [this](const OsdContent& content) { return m_liveActivity.showOsd(content); },
+      [this](const OsdContent& content) { m_liveActivity.showOsd(content); },
       [this] { return m_liveActivity.osdVisible(); }
   );
   m_bar.setCenterIslandSpaceCallback(m_liveActivity.refresher());
@@ -1421,6 +1421,7 @@ void Application::initNotificationAndOsd() {
   m_windowSwitcher.initialize(m_wayland, &m_renderContext, m_compositorPlatform, &m_configService);
   m_configService.addReloadCallback([this] { m_windowSwitcher.onConfigReload(); });
   m_powerOverlay.initialize(m_wayland, &m_renderContext, &m_configService, &m_ipcService, &m_compositorPlatform);
+  m_powerOverlay.setWaitingCallback([this] { syncLiveActivity(); });
   // The last session ended with "Reopen windows when you log back in": open its apps again, once.
   DeferredCall::callLaterIfAlive(m_alive, [this] {
     const std::vector<std::string> running = m_wayland.runningAppIds();
@@ -1799,7 +1800,6 @@ void Application::initWidgetControllersAndCallbacks() {
         m_lockscreenWidgetsController.requestLayout();
         m_panelManager.requestLayout();
         m_lockScreen.onFontChanged();
-        m_osdOverlay.requestLayout();
         ContextMenuPopup::relayoutOpen();
         m_settingsWindow.onFontChanged();
         m_colorPickerDialogPopup.requestLayout();
@@ -1838,7 +1838,6 @@ void Application::initWidgetControllersAndCallbacks() {
         m_lockscreenWidgetsController.requestLayout();
         m_panelManager.requestLayout();
         m_lockScreen.onFontChanged();
-        m_osdOverlay.requestLayout();
         ContextMenuPopup::relayoutOpen();
         m_settingsWindow.onFontChanged();
         m_colorPickerDialogPopup.requestLayout();

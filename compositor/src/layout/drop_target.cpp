@@ -45,7 +45,8 @@ namespace andromeda {
     };
 
     wlr_box columnHintBox(
-        const Workspace& workspace, const ScrollingLayout& layout, const wlr_box& usable, int gapIndex, double scroll
+        const Workspace& workspace, const ScrollingLayout& layout, const wlr_box& usable, int gapIndex, double scroll,
+        View* dragged, const std::optional<DropColumnWidth>& width
     ) {
       const bool v = workspace.scrollingVertical();
       const int edgePad = workspace.layoutConfig().edgePad;
@@ -55,8 +56,14 @@ namespace andromeda {
       const int clampedGap = std::clamp(gapIndex, 0, columnCount);
 
       int hintPrimary = 0;
+      int hintExtent = kColumnHintWidth;
       if (columnCount == 0) {
-        hintPrimary = 0;
+        // An empty row has one place to land, so the hint is that place and not a mark between columns.
+        const std::optional<double> fraction =
+            width ? std::optional<double>(width->fullWidth ? 1.0 : width->fraction) : std::nullopt;
+        const ScrollingLayout::ColumnSpan span = layout.onlyColumnSpan(dragged, fraction, viewportPrimary);
+        hintPrimary = span.x + static_cast<int>(std::lround(scroll));
+        hintExtent = span.width;
       } else if (clampedGap <= 0) {
         hintPrimary = layout.columnX(0, viewportPrimary) - gap - kColumnHintWidth;
       } else if (clampedGap >= columnCount) {
@@ -76,13 +83,13 @@ namespace andromeda {
             .x = crossPosition,
             .y = primaryPosition,
             .width = crossExtent,
-            .height = kColumnHintWidth,
+            .height = hintExtent,
         };
       }
       return {
           .x = primaryPosition,
           .y = crossPosition,
-          .width = kColumnHintWidth,
+          .width = hintExtent,
           .height = crossExtent,
       };
     }
@@ -402,7 +409,7 @@ namespace andromeda {
   }
 
   DropTarget computeDropTarget(
-      Workspace& workspace, double worldX, double worldY, const View* excludedView, const DropTargetOptions& options
+      Workspace& workspace, double worldX, double worldY, View* dragged, const DropTargetOptions& options
   ) {
     DropTarget result{.workspace = &workspace};
     if (workspace.group() == nullptr || workspace.group()->output() == nullptr) {
@@ -421,7 +428,7 @@ namespace andromeda {
     // Layout mode is a genuine policy fork here. Each layout wants different
     // drop targets and hint shapes.
     if (DwindleLayout* dwindle = workspace.dwindleLayout()) {
-      const DwindleTarget target = computeDwindleTarget(*dwindle, worldX, worldY, excludedView);
+      const DwindleTarget target = computeDwindleTarget(*dwindle, worldX, worldY, dragged);
       result.column = target.leaf >= 0 ? target.leaf : static_cast<int>(workspace.layout().columns().size());
       result.view = target.view;
       result.edge = target.edge;
@@ -446,14 +453,16 @@ namespace andromeda {
       if (target.row >= 0) {
         result.hintBox = stackHintBox(workspace, layout, usable, target.column, target.row, scroll);
       } else {
-        result.hintBox = columnHintBox(workspace, layout, usable, target.column, scroll);
+        result.hintBox =
+            columnHintBox(workspace, layout, usable, target.column, scroll, dragged, options.columnWidth);
         if (options.clipHintToUsable) {
           // A gap at the border of the view lies outside it; its hint slides in, so every drop shows where it lands.
           const bool v = workspace.scrollingVertical();
           const int origin = v ? visible.y : visible.x;
           const int extent = v ? visible.height : visible.width;
           int& position = v ? result.hintBox.y : result.hintBox.x;
-          position = std::clamp(position, origin, origin + std::max(0, extent - kColumnHintWidth));
+          const int hintExtent = v ? result.hintBox.height : result.hintBox.width;
+          position = std::clamp(position, origin, origin + std::max(0, extent - hintExtent));
         }
       }
     } else {

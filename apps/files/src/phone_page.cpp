@@ -485,7 +485,7 @@ std::unique_ptr<Node> PhonePage::buildTile(float s, std::size_t index, float siz
 
 std::unique_ptr<Node> PhonePage::build(float scale) {
   const float s = scale;
-  auto scroll = ui::scrollView({.contentScale = s, .scrollbarAutoHide = true, .flexGrow = 1.0F});
+  auto scroll = ui::scrollView({.contentScale = s, .flexGrow = 1.0F});
   auto page = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s, .paddingV = Tokens::spaceP16 * s});
   const LinkShare::Device* d = device();
   if (d == nullptr) {
@@ -606,7 +606,7 @@ std::unique_ptr<Node> PhonePage::buildImport(float scale) {
                                .onChange = [this](std::size_t i) { later([this, i] { m_showAll = i == 1; m_actions.rebuild(); }); }}));
   root->addChild(std::move(top));
 
-  auto scroll = ui::scrollView({.contentScale = s, .scrollbarAutoHide = true, .flexGrow = 1.0F});
+  auto scroll = ui::scrollView({.contentScale = s, .flexGrow = 1.0F});
   auto body = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s, .paddingV = Tokens::spaceP8 * s});
   std::string day;
   Flex* grid = nullptr;

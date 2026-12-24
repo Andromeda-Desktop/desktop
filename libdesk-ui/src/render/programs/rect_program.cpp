@@ -245,11 +245,13 @@ float shape_distance(vec2 point, vec2 size, vec4 radii, vec4 corner_shapes, vec4
 // landing on a pixel boundary still gives 100% on the inside pixel and 0% on the
 // outside one. A smoothstep window instead pushes partial coverage toward the
 // extremes, which reads as stair-stepping on curves.
-float coverage_for(float distance) {
+// At a sharp corner the nearest edge switches and the derivatives read too fast; a true distance never changes
+// faster than the point itself (point_rate).
+float coverage_for(float distance, float point_rate) {
     if (u_no_aa == 1) {
         return 1.0 - step(0.0, distance);
     }
-    float pixel_width = max(length(vec2(dFdx(distance), dFdy(distance))), 1e-5);
+    float pixel_width = clamp(length(vec2(dFdx(distance), dFdy(distance))), 1e-5, point_rate);
     return clamp(0.5 - distance / pixel_width, 0.0, 1.0);
 }
 
@@ -381,7 +383,9 @@ void main() {
         }
     }
 
-    float outer_coverage = coverage_for(outer_distance);
+    // The concave shapes measure along x and y: their distance has no such bound.
+    float point_rate = any_concave ? 1e5 : max(length(dFdx(v_pixel)), length(dFdy(v_pixel)));
+    float outer_coverage = coverage_for(outer_distance, point_rate);
     if (u_invert_fill == 1) outer_coverage = 1.0 - outer_coverage;
 
     if (shadow) {
@@ -421,7 +425,7 @@ void main() {
     }
 
     float inner_distance = any_concave ? outer_distance + u_border_width : second_distance;
-    float inner_coverage = coverage_for(inner_distance);
+    float inner_coverage = coverage_for(inner_distance, point_rate);
 
     float dash = dash_mask(local_point);
     if (fill_base.a <= 0.0) {

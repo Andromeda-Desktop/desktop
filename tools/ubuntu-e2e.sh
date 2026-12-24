@@ -52,8 +52,10 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
     [ -f indexer/build/build.ninja ] || { rm -rf indexer/build && meson setup indexer/build indexer; }
     # The apps, daemons and helpers the scripts start, at the paths they look for. Files and Terminal link libghostty-vt.
     tools/build-libghostty.sh &&
-    for dir in apps/files apps/terminal apps/viewer apps/player apps/store libdesk-app; do
-      [ -f $dir/build/build.ninja ] || { rm -rf $dir/build && meson setup --buildtype=debug $dir/build $dir; } || exit 10
+    # files_layout and files_actions time frames, so Files is optimized, as in a release.
+    for dir in apps/files:debugoptimized apps/terminal:debug apps/viewer:debug apps/player:debug apps/store:debug libdesk-app:debug; do
+      type=${dir#*:} dir=${dir%:*}
+      [ -f $dir/build/build.ninja ] || { rm -rf $dir/build && meson setup --buildtype=$type $dir/build $dir; } || exit 10
     done
     [ -f andromeda-preview/build-debug/build.ninja ] || { rm -rf andromeda-preview/build-debug &&
       meson setup --buildtype=debug andromeda-preview/build-debug andromeda-preview; }

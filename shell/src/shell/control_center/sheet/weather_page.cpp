@@ -135,7 +135,6 @@ std::unique_ptr<Flex> WeatherPage::create() {
   auto scroll = ui::scrollView({
       .out = &m_scroll,
       .contentScale = scale,
-      .scrollbarAutoHide = true,
       .viewportPaddingH = 0.0F,
       .viewportPaddingV = 0.0F,
       .fillWidth = true,

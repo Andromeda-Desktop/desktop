@@ -3,6 +3,7 @@
 #include "platform/drop_target.h"
 #include "protocols/async_file_writer.h"
 #include "shell/shelf/shelf_store.h"
+#include "tests/async_file_wait.h"
 #include "tests/test_check.h"
 #include "tests/test_deferred.h"
 
@@ -138,7 +139,7 @@ namespace {
     bool drained = false;
     andromeda::runFileOpAsync([] { return true; }, [&](bool) { drained = true; });
     TEST_CHECK(runDeferredUntil([&] { return drained; }));
-    fs::remove_all(base);
+    removeTree(base);
   }
 }
 
@@ -268,6 +269,6 @@ int main() {
   fs::remove(config);
   (void)HeldFiles::read(config, storage, &trusted);
   TEST_CHECK(trusted);
-  fs::remove_all(root);
+  removeTree(root);
   storeTests();
 }

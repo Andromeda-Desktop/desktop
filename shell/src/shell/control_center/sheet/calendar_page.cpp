@@ -258,7 +258,6 @@ std::unique_ptr<Flex> CalendarPage::create() {
       ui::scrollView({
           .out = &m_eventsScroll,
           .contentScale = scale,
-          .scrollbarAutoHide = true,
           .viewportPaddingH = Tokens::spaceP4 * scale,
           .fillWidth = true,
           .height = kEventsHeight * scale,

@@ -118,9 +118,9 @@ public:
   void setExtraSources(HttpClient* http, std::function<PipeWireSpectrum*()> spectrum, CalendarService* calendar);
   // Date text at rest changes at midnight; the hover clock changes every minute.
   void onTimeTick();
-  // The island takes the OSD or the banner and returns true; false when the caller must show its own surface.
-  [[nodiscard]] bool showOsd(const OsdContent& content);
+  void showOsd(const OsdContent& content);
   [[nodiscard]] bool osdVisible() const;
+  // Returns whether the island takes the banner.
   [[nodiscard]] bool showBanner(const Notification& notification, NotificationEvent event);
   // Where a banner's Copy code action puts a one-time code it found in the notification; none: no Copy action.
   void setClipboard(ClipboardService* clipboard) { m_clipboard = clipboard; }
@@ -209,6 +209,13 @@ private:
     std::optional<DskSurfaceClient::Value> pillClip; // last clip sent to pillShape; nullopt = none yet
     bool cardWanted = false; // the shown face has a card beside the pill
     bool cardOpen = false;                           // cardShape has a clip, so it draws glass
+    // The cards of the waiting banners, nearest first; created before cardShape, so they draw under it.
+    struct PeekGlass {
+      std::unique_ptr<DskShapeClient> shape;
+      std::optional<DskSurfaceClient::Value> clip; // last target sent; nullopt = it draws no glass
+      bool out = false;
+    };
+    std::array<PeekGlass, 2> peekGlass;
     // Rest-face waveform drawn by the compositor as flat looping shapes; after `dsk`, so destroyed first.
     std::array<std::unique_ptr<DskShapeClient>, 3> barShape;
     std::optional<std::array<float, 6>> barShapeKey; // x, y, r, g, b, a of the looping bars; empty = client bars
@@ -462,6 +469,7 @@ private:
   // How many edges show behind the banner of this island, and their places under (over, on a bottom bar) its card.
   [[nodiscard]] std::size_t bannerPeekCount(const Instance& inst) const;
   void placeBannerPeeks(Instance& inst);
+  void syncPeekGlass(Instance& inst, std::size_t count);
   // `speed`: px/ms along the drag's axis.
   void startBannerSpring(Instance& inst, bool dismiss, float speed);
   void stepBannerSpring(Instance& inst, float deltaMs);
@@ -575,7 +583,6 @@ private:
   // (Dismissed) or hands it back with popupEnded. Call only while a banner shows; returns its id.
   std::uint32_t takeBanner();
   void syncVisibility();
-  [[nodiscard]] bool coversAllOutputs() const;
 
   WaylandConnection* m_wayland = nullptr;
   ConfigService* m_config = nullptr;

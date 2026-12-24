@@ -347,18 +347,20 @@
     </request>
 
     <enum name="presence" since="20">
-      <entry name="shown" value="0" summary="the user can see the window"/>
+      <entry name="shown" value="0" summary="the user can see the surface"/>
       <entry name="occluded" value="1" summary="opaque windows cover all of it"/>
       <entry name="hidden" value="2" summary="minimized, on another workspace or a background tab"/>
       <entry name="off" value="3" summary="the session is locked or every output it is on is off"/>
     </enum>
 
     <event name="presence" since="20">
-      <description summary="what the user can see of this toplevel">
-        Sent for the root surface of a mapped toplevel: once when the
-        toplevel maps or when this object is created for a mapped one, then
-        each time the value changes. Content that only matters on screen
-        (animations, polls, previews) pauses unless the value is shown.
+      <description summary="what the user can see of this surface">
+        Sent for the root surface of a mapped toplevel or layer surface: once
+        when it maps or when this object is created for a mapped one, then
+        each time the value changes. A layer surface is never hidden, and only
+        one in the background or bottom layer can be occluded. Content that
+        only matters on screen (animations, polls, previews) pauses unless the
+        value is shown.
         Frame callbacks follow their own rules: a captured window still gets
         them while hidden.
       </description>

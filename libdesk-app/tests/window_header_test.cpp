@@ -13,7 +13,9 @@ constexpr bool slotFits() {
   const auto tools = [](float row, float path) { return slotAccessoryWidth(row, path, 96.0F, 200.0F, 520.0F, 32.0F); };
   return tools(1000.0F, 300.0F) == 520.0F && tools(700.0F, 300.0F) == 400.0F && tools(500.0F, 300.0F) == 250.0F &&
          tools(500.0F, 100.0F) == 400.0F && tools(360.0F, 300.0F) == 200.0F && tools(290.0F, 300.0F) == 32.0F &&
-         tools(110.0F, 300.0F) == 14.0F && tools(80.0F, 300.0F) == 0.0F && tools(0.0F, 300.0F) == 0.0F;
+         tools(110.0F, 300.0F) == 14.0F && tools(80.0F, 300.0F) == 0.0F && tools(0.0F, 300.0F) == 0.0F &&
+         // A path shorter than the field's least width costs no tools.
+         tools(500.0F, 40.0F) == 404.0F && tools(1000.0F, 40.0F) == 520.0F;
 }
 static_assert(slotFits());
 

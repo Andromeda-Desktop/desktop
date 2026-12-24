@@ -592,7 +592,6 @@ void Input::setLines(Lines lines) {
   }
   if (enabled && m_scrollbar == nullptr) {
     auto scrollbar = std::make_unique<Scrollbar>();
-    scrollbar->setAutoHide(true);
     scrollbar->setOnScrollChanged([this](float offset) { scrollTo(offset); });
     m_scrollbar = static_cast<Scrollbar*>(addChild(std::move(scrollbar)));
   }
@@ -2395,7 +2394,7 @@ void Input::updateScrollbar() {
   if (m_scrollbar == nullptr || m_textMetricsDirty) {
     return;
   }
-  const float x = Style::rtl() ? Style::spaceXs : width() - m_scrollbar->reservedThickness() - Style::spaceXs;
+  const float x = Style::rtl() ? Style::spaceXs : width() - m_scrollbar->restThickness() - Style::spaceXs;
   m_scrollbar->setPosition(x, kMultilinePadV);
   const ScrollExtent extent = scrollExtent();
   m_scrollbar->update(extent.viewport, extent.content, extent.offset);

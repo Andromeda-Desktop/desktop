@@ -10,6 +10,7 @@
 #include "core/files/file_watcher.h"
 #include "core/timer_manager.h"
 #include "net/http_client.h"
+#include "tests/async_file_wait.h"
 #include "tests/test_check.h"
 #include "theme/desktop_theme.h"
 #include "render/scene/node.h"
@@ -173,7 +174,7 @@ namespace {
 int main() {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("noctalia-theme-freeze-" + std::to_string(::getpid()));
-  std::filesystem::remove_all(root);
+  removeTree(root);
   std::filesystem::create_directories(root / "config" / "andromeda" / "shell");
   std::filesystem::create_directories(root / "state" / "andromeda" / "shell");
   std::filesystem::create_directories(root / "data");
@@ -184,6 +185,6 @@ int main() {
   for (unsigned seed = 1; seed <= 16; ++seed) {
     TEST_CHECK(runSequence(seed));
   }
-  std::filesystem::remove_all(root);
+  removeTree(root);
   return 0;
 }
