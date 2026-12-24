@@ -295,7 +295,7 @@ void ImageProgram::draw(
       0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, 1.0F, 0.0F, 1.0F, 1.0F,
   };
 
-  glUseProgram(m_program.id());
+  m_program.use();
   glUniform2f(m_surfaceSizeLocation, surfaceWidth, surfaceHeight);
   glUniform2f(m_rectLocation, width, height);
   glUniform4f(m_tintLocation, tint.r, tint.g, tint.b, tint.a);
