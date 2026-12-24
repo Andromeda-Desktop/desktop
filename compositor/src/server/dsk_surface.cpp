@@ -12,7 +12,7 @@
 namespace andromeda {
 
   namespace {
-    constexpr int kVersion = 32;
+    constexpr int kVersion = 33;
     constexpr uint32_t kPropertyCount = SurfaceMotion::kPropertyCount;
     constexpr uint32_t kCurveCount = 17;
     constexpr uint32_t kElevationCount = 3;
@@ -82,6 +82,7 @@ namespace andromeda {
       .offer_document_open = handleOfferDocumentOpen,
       .observe_document_open = handleObserveDocumentOpen,
       .request_attention = handleRequestAttention,
+      .announce_glass = handleAnnounceGlass,
   };
 
   const struct dsk_shape_v1_interface DskSurfaceManager::kShapeImplementation = {
@@ -711,6 +712,22 @@ namespace andromeda {
     }
   }
 
+  void DskSurfaceManager::handleAnnounceGlass(
+      wl_client* /*client*/, wl_resource* resource, uint32_t role, int32_t x, int32_t y, int32_t width, int32_t height,
+      wl_resource* goesOnFrom
+  ) {
+    if (role == DSK_SURFACE_V1_GLASS_ROLE_NONE || role > static_cast<uint32_t>(glass::kRoleCount)) {
+      wl_resource_post_error(resource, DSK_SURFACE_V1_ERROR_INVALID_VALUE, "unknown glass role %u", role);
+      return;
+    }
+    if (Surface* state = fromResource(resource); state != nullptr && width > 0 && height > 0) {
+      state->pendingAnnounced = {.role = static_cast<glass::Role>(role - 1), .box = {x, y, width, height}};
+      if (const Surface* from = goesOnFrom != nullptr ? fromResource(goesOnFrom) : nullptr) {
+        state->pendingAnnounced->over = from->current.openedOver.value_or(0.0F);
+      }
+    }
+  }
+
   void DskSurfaceManager::handleLaunchFrom(
       wl_client* client, wl_resource* resource, int32_t x, int32_t y, int32_t width, int32_t height
   ) {
@@ -909,6 +926,7 @@ namespace andromeda {
          .visibleRegion = std::exchange(state->pendingVisibleRegion, std::nullopt),
          .contentRegion = std::exchange(state->pendingContentRegion, std::nullopt),
          .probeRect = std::exchange(state->pendingProbeRect, std::nullopt),
+         .announced = std::exchange(state->pendingAnnounced, std::nullopt),
          .glassMaskSet = std::exchange(state->pendingGlassMaskSet, false),
          .glassMask = std::exchange(state->pendingGlassMask, nullptr),
          .glassMaskBox = state->pendingGlassMaskBox}
@@ -960,6 +978,9 @@ namespace andromeda {
     }
     if (batch.probeRect) {
       state->current.probeRect = batch.probeRect->width > 0 ? batch.probeRect : std::nullopt;
+    }
+    if (batch.announced && !state->surface->mapped) {
+      state->current.announced = batch.announced;
     }
     if (batch.glassMaskSet) {
       if (state->current.glassMask != nullptr) {

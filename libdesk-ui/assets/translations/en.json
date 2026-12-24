@@ -465,6 +465,7 @@
         "credentials": "No password is stored for this account, or it could not be read.",
         "credentials-locked": "The keyring holding its credentials is locked; unlock it, then retry.",
         "google-authorization": "Google authorization is missing or was revoked; reconnect the account.",
+        "google-unavailable": "Google authorization is missing, was revoked or could not be read. Retry first: signing in to Google again is not available in this version.",
         "invalid-response": "The server's response could not be read.",
         "network": "The server could not be reached.",
         "no-calendars": "No calendars with events were found.",
@@ -935,7 +936,6 @@
       "forget": "Forget",
       "forget-network": "Forget network",
       "join": "Join",
-    "last-opened": "Opened {time}",
       "no-networks-short": "No networks",
       "other-networks": "Other Networks",
       "network-settings": "Network Settings…",
@@ -1845,6 +1845,7 @@
     }
   },
   "live-pill": {
+    "busy-till": "Busy till",
     "clear-till": "Clear till",
     "copied": "Copied",
     "copy-code": "Copy the code",
@@ -1865,6 +1866,7 @@
     "open": "Open",
     "open-again": "Open again",
     "show-day": "Show the day",
+    "show-focus": "Show Focus",
     "show-weather": "Show weather",
     "song": "Song",
     "start-focus": "Start Focus",
@@ -1873,8 +1875,12 @@
     "wet-all-day": "Rain all day"
   },
   "live-activity": {
-    "call-ringing": "Answer on {device}",
+    "call": "Phone call",
     "call-incoming": "Incoming call",
+    "call-ringing": "Answer on {device}",
+    "event": "Event",
+    "paused-job": "Paused job",
+    "transfer": "File transfer",
     "recording": "Recording the screen",
     "files-copy": "Copying {count} item",
     "files-copy-plural": "Copying {count} items",
@@ -1958,6 +1964,7 @@
       "wallpaper-blur": "Blur",
       "wallpaper-dim": "Dim",
       "wallpaper-foot": "0 = sharp wallpaper · Same as desktop · Live wallpapers pause on battery saver and while the screen is off",
+      "wallpaper-foot-software": "This video plays without GPU decoding, which uses more battery. A VA-API driver for your graphics card may fix it.",
       "wallpaper-empty": "No wallpapers in {dir}",
       "layouts": {
         "centered": "Centered",
@@ -2016,6 +2023,7 @@
     },
     "authenticating": "Authenticating…",
     "authentication-failed": "Authentication failed",
+    "battery-low": "Battery low · {percent}%",
     "caps-lock-on": "Caps Lock is on",
     "failed-unlocks": {
       "summary": "Wrong password while locked ({count}×)",
@@ -2054,12 +2062,22 @@
     "glance-hint": "Press any key to unlock",
     "glance-hint-face": "Press any key or look at the camera to unlock",
     "glance-hint-face-request": "Press any key, then tap the face icon to unlock",
+    "expired": {
+      "notice": "Your password has expired. Choose a new one.",
+      "new": "New password",
+      "repeat": "New password again",
+      "mismatch": "The two passwords are not the same. Try again.",
+      "failed": "Your password was not changed"
+    },
     "password-cleared": "Password cleared",
     "password-placeholder": "Password",
+    "hint-biometrics-off": "Too many face and fingerprint attempts. Enter your password to unlock.",
     "hint-face": "Or look at the camera",
     "hint-face-fingerprint": "Or press Enter for Face Unlock, or touch the sensor",
     "hint-face-request": "Or press Enter for Face Unlock",
     "hint-fingerprint": "Touch the sensor or type your password",
+    "hint-fingerprint-busy": "Another app is using the fingerprint reader. Enter your password.",
+    "hint-fingerprint-paused": "Fingerprint reader paused. Type your password or try again in a minute.",
     "pam-error": "Can't check your password: {message}",
     "password-required": "Password required",
     "ready": "Type your password and press Enter.",
@@ -2069,8 +2087,17 @@
       "type": "Type your key"
     },
     "unlocked": "Unlocked",
+    "window-title": "Lock screen",
     "wrong-password": "Wrong password",
+    "wrong-password-forgotten": "Wrong password. Forgot it? Another administrator of this computer can set a new one.",
+    "wrong-password-or-sensor": "Wrong password — try again or touch the sensor",
     "waiting": "Waiting for lock confirmation…",
+    "password-reason": {
+      "age": "Password needed after 3 days",
+      "attempts": "Too many attempts",
+      "body": "Face and fingerprint unlock are off until you type your password",
+      "lock-down": "Locked down"
+    },
     "phone-lock": {
       "body": "Face unlock is off until you type your password",
       "title": "Locked from your phone"
@@ -2378,6 +2405,7 @@
       "hibernate": "Hibernate",
       "lock": "Lock",
       "lock-and-suspend": "Lock & Sleep",
+      "lock-down": "Lock Down",
       "logout": "Log Out",
       "reboot": "Restart",
       "reboot-uefi": "Restart to UEFI",
@@ -2407,18 +2435,22 @@
     "copy-text-failed": "Couldn't copy the text",
     "drag-all": "Drag all",
     "drag-all-tooltip": "Drag everything on the Shelf",
-    "drop-hint": "Drop files, links or text",
+    "drop-hint": "Drop anything here",
+    "drop-release": "Release to keep",
+    "earlier": "Earlier",
     "items": "{count} item",
     "items-plural": "{count} items",
+    "just-now": "Just now",
     "link-copied": "Link copied",
     "on-shelf": "On Shelf",
     "on-shelf-count": "On Shelf · {count}",
     "on-shelf-empty": "Nothing on the Shelf",
     "open-in-files": "Open in Files",
     "open-link-failed": "Couldn't open the link",
-    "paste-hint": "or paste with Ctrl V",
+    "paste-hint": "or Ctrl V",
     "paste-nothing": "Nothing to paste",
     "quick-look-unavailable": "Quick Look unavailable",
+    "show-in-files": "Show in Files",
     "browser": {
       "back": "Back (Alt+Left)",
       "indexed-only": "Indexed locations only",
@@ -2481,9 +2513,11 @@
       "screenshots": "Screenshots"
     },
     "search": {
+      "close": "Close search (Esc)",
       "files": "Search files",
       "folder": "Search this folder",
       "name": "Search Shelf files",
+      "open": "Search (Ctrl+F)",
       "pc": "Search this PC",
       "recent": "Search recent files",
       "shelf": "Search Shelf"
@@ -3238,7 +3272,6 @@
       "interface": "Interface",
       "ip-address": "IP Address",
       "join": "Join",
-    "last-opened": "Opened {time}",
       "known": "Known Networks",
       "none": "No networks found",
       "not-connected": "Not connected",
@@ -4443,6 +4476,10 @@
           "description": "Turn on Do Not Disturb while the screen is locked; one already on stays on after unlock",
           "label": "Do Not Disturb While Locked"
         },
+        "lock-after-screen-off": {
+          "description": "Lock the session 5 seconds after the screen turns off, so waking it needs the password",
+          "label": "Require Password After Screen Off"
+        },
         "lock-before-suspend": {
           "description": "The computer locks before it sleeps, also when you close the lid",
           "label": "Lock Before Sleep"
@@ -4880,7 +4917,7 @@
         },
         "calendar-add": {
           "button": "Add Account",
-          "description": "Add iCloud, CalDAV, Google accounts, or an ICS URL",
+          "description": "Add iCloud or CalDAV accounts, or an ICS URL",
           "label": "Calendar Accounts"
         },
         "calendar-credentials": {

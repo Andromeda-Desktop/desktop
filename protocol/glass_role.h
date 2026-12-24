@@ -3,6 +3,7 @@
 // Shell glass by role (rulebook 5.2). Lengths are logical px; tones are encoded sRGB, 0 to 1.
 
 #include <cstdint>
+#include <optional>
 
 namespace glass {
 
@@ -15,14 +16,19 @@ namespace glass {
   // White ink on dark glass, or black ink on light glass.
   enum class Ink : std::uint8_t { White, Black };
 
-  // Where a role's ink comes from: what lies behind the glass, the colour scheme, or neither (always white).
+  // Where a role's ink comes from. Bar and dock follow what lies behind them all the time; glass that opens over the
+  // desktop looks once, as it opens, for its ink (openInk) and its smoke; a tooltip follows the colour scheme; a module
+  // is always white.
   [[nodiscard]] constexpr bool followsBackdrop(Role role) noexcept { return role == Role::Bar || role == Role::Dock; }
-  [[nodiscard]] constexpr bool followsScheme(Role role) noexcept {
-    return !followsBackdrop(role) && role != Role::Module;
+  [[nodiscard]] constexpr bool choosesAtOpen(Role role) noexcept {
+    return role == Role::Menu || role == Role::Panel || role == Role::Notice;
   }
+  [[nodiscard]] constexpr bool followsScheme(Role role) noexcept { return role == Role::Tip; }
 
   // The dsk elevation of a role's shadow: 1 is the float plane (tokens elevation.e2), 2 the over plane (elevation.e3).
-  [[nodiscard]] constexpr int shadowLevel(Role role) noexcept { return followsScheme(role) ? 2 : 1; }
+  [[nodiscard]] constexpr int shadowLevel(Role role) noexcept {
+    return choosesAtOpen(role) || followsScheme(role) ? 2 : 1;
+  }
 
   struct Range {
     float lo = 0.0F;
@@ -66,7 +72,8 @@ namespace glass {
     bool operator==(const RoleSettings&) const = default;
   };
 
-  [[nodiscard]] Recipe recipe(Role role, const RoleSettings& settings) noexcept;
+  // `smoke` (0 to 1) deepens the dark glass of a role that chooses at open.
+  [[nodiscard]] Recipe recipe(Role role, const RoleSettings& settings, float smoke = 0.0F) noexcept;
   [[nodiscard]] Recipe mix(const Recipe& a, const Recipe& b, float t) noexcept;
 
   // The brightness the glass shows for a backdrop of brightness `in`. The shader draws the same formula.
@@ -78,7 +85,15 @@ namespace glass {
   // The lowest WCAG contrast text of `alpha` can have on this range, over any neutral backdrop.
   [[nodiscard]] float worstContrast(const Range& range, Ink ink, float alpha) noexcept;
 
-  // Bar and dock only. `bright` is the brightness that four fifths of the surface's backdrop exceed.
+  // `bright` is the brightness that four fifths of the surface's backdrop exceed.
   [[nodiscard]] Ink nextInk(Ink current, float bright) noexcept;
+
+  // How much smoke dark glass takes over such a backdrop: none over pictures and mixed places, which keep their light
+  // in the glass, all of it where nearly everything is bright and the glass would turn a flat grey.
+  [[nodiscard]] float smoke(float bright) noexcept;
+
+  // The ink of glass that chooses at open, where the settings alone decide it. Empty: clear glass in the light scheme,
+  // which takes nextInk(Ink::White, bright) of what it opens over.
+  [[nodiscard]] std::optional<Ink> openInk(bool lightScheme, const RoleSettings& settings) noexcept;
 
 } // namespace glass

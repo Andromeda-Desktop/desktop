@@ -129,7 +129,7 @@ namespace {
     void fitName(Renderer& renderer) {
       constexpr float kLeastName = 0.8F;
       const float size = Tokens::typeCaption.size * card->scale;
-      const TextFont font{static_cast<FontWeight>(Style::glassWeight(Tokens::typeCaption.weight))};
+      const TextFont font{static_cast<FontWeight>(Style::tileWeight(Tokens::typeCaption.weight))};
       float widest = 0.0F;
       for (const auto word : std::views::split(std::string_view(name->text()), ' ')) {
         widest = std::max(widest, renderer.measureText(std::string_view(word), size, font).width);
@@ -182,7 +182,7 @@ namespace {
     auto label = std::make_unique<Label>();
     label->setFontSize(type.size * scale);
     label->setLineHeight(type.line * scale);
-    label->setFontWeight(static_cast<FontWeight>(Style::glassWeight(type.weight)));
+    label->setFontWeight(static_cast<FontWeight>(Style::tileWeight(type.weight)));
     label->setColor(colorSpecFromRole(role));
     label->setMaxLines(1);
     out = label.get();
@@ -996,15 +996,29 @@ void QuickPage::fillDots(std::size_t pages) {
     auto dot = std::make_unique<Flex>();
     dot->setMinWidth(kDot * s);
     dot->setMinHeight(kDot * s);
-    dot->setRadius(kDot * 0.5F * s);
-    dot->setFill(colorSpecFromRole(ColorRole::Fill3));
+    // The dots lie on the bare desktop, where white alone does not show on white.
+    const float ring = Style::borderWidth * s;
+    dot->addChild(ui::box({
+        .fill = colorSpecFromRole(ColorRole::Shadow, 0.5F),
+        .radius = kDot * 0.5F * s + ring,
+        .width = kDot * s + ring + ring,
+        .height = kDot * s + ring + ring,
+        .participatesInLayout = false,
+        .configure = [ring](Box& box) { box.setPosition(-ring, -ring); },
+    }));
+    dot->addChild(ui::box({
+        .out = &m_dots.emplace_back(),
+        .radius = kDot * 0.5F * s,
+        .width = kDot * s,
+        .height = kDot * s,
+        .participatesInLayout = false,
+    }));
     auto area = std::make_unique<InputArea>();
     area->setParticipatesInLayout(false);
     area->setFrameSize(kDot * s, kDot * s);
     area->setHitTestOutset({.left = kDotGap * 0.5F * s, .top = 6.0F * s, .right = kDotGap * 0.5F * s, .bottom = 6.0F * s});
     area->setOnClick([this, i](const InputArea::PointerData&) { goToPage(i); });
     dot->addChild(std::move(area));
-    m_dots.push_back(dot.get());
     m_dotsRow->addChild(std::move(dot));
   }
 }
@@ -1340,8 +1354,9 @@ void QuickPage::sizePages(Renderer& renderer, float width) {
   }
   m_footerWidth = width;
   sizeFooter(width);
-  m_pageStep = width + 2.0F * Tokens::componentSheetPadding * contentScale();
-  m_pager->setPaging(m_pageStep);
+  const float pageGap = 2.0F * Tokens::componentSheetPadding * contentScale();
+  m_pageStep = width + pageGap;
+  m_pager->setPaging(m_pageStep, pageGap);
   for (Flex* page : m_pages) {
     page->setMinWidth(width);
     page->setMaxWidth(width);
@@ -1729,9 +1744,12 @@ void QuickPage::startStagger() {
       m_extras[i].card->setOpacity(0.0F);
     }
   }
+  // The dots are no glass piece: nothing else brings them in.
+  m_dotsRow->setOpacity(0.0F);
   manager->animateGated(
       0.0F, 1.0F, springOf(Tokens::springOpen), [](float) {}, Tokens::motionContentGate,
       [this, manager, count] {
+        fadeIn(*m_dotsRow);
         for (std::size_t i = 0; i < std::min(count, m_extras.size()); ++i) {
           Flex* card = m_extras[i].card;
           if (card == nullptr || PanelManager::instance().pieceInMotion(*card)) {

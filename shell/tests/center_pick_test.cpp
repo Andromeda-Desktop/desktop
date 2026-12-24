@@ -68,8 +68,19 @@ int main() {
   expect(ahead.face == AheadFace::Event && ahead.event->id == "soon", "the event at hand does not show");
   events = {at("begun", now - 5min)};
   expect(pickAhead(false, events, 1, dry, now, dayEnd).face == AheadFace::Event, "an event left the pill as it began");
+
+  // A meeting that goes on: busy till its end, never free till the next one.
+  events = {at("begun", now - 15min), at("late", now + 3h)};
+  auto ongoing = pickAhead(false, events, 1, dry, now, dayEnd);
+  expect(ongoing.face == AheadFace::Busy && ongoing.till == now + 15min, "free time offered during a meeting");
+  events = {at("next", now + 15min + 60min, 60min), at("overlaps", now + 65min, 20min), at("begun", now - 15min, 90min)};
+  ongoing = pickAhead(false, events, 1, dry, now, dayEnd);
+  expect(ongoing.face == AheadFace::Busy && ongoing.event->id == "begun" && ongoing.till == now + 135min,
+         "meetings that follow each other were not counted as one");
+  expect(pickAhead(false, {at("trip", now - 5h, 72h)}, 1, dry, now, dayEnd).face == AheadFace::Dry, "a trip counted as a meeting");
   events = {at("begun", now - 15min)};
-  expect(pickAhead(false, events, 1, dry, now, dayEnd).face == AheadFace::Dry, "an event long begun kept the pill");
+  events.front().declined = true;
+  expect(pickAhead(false, events, 1, dry, now, dayEnd).face == AheadFace::Dry, "a declined meeting made the user busy");
   events = {at("late", now + 3h)};
   ahead = pickAhead(false, events, 1, rainSoon, now, dayEnd);
   expect(ahead.face == AheadFace::Rain && ahead.hour == 2, "rain within two hours does not show");

@@ -4,6 +4,7 @@ Each entry: a surface that differs from `docs/design/rulebook.md`, and why. Lite
 `design_lint_baseline.txt` (the M5 lint). The 11-02 migration audit: .agent/archive/deviations-audit-2026-11-02.md.
 
 - Shelf count uses the accent rather than dock danger red: it counts parked files, not unread alerts.
+- Compact Shelf files (9.7 thumbnail grid): the ring marks the card the arrow keys stand on, without a check badge; a click opens the file, so nothing stays selected. The newest file is one large card (component.shelf.lead_*).
 
 ## Files v2 (2026-11-07)
 

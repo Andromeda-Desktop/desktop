@@ -1350,6 +1350,10 @@ bool LiveActivityIsland::syncDsk(Instance& inst, bool animate, bool continueMirr
       : face == Face::Osd                       ? inst.osdRole
                                                 : glass::Role::Bar;
   const bool sameRole = std::exchange(inst.cardRole, role) == role;
+  if (role == glass::Role::Notice && !sameRole) {
+    // The compositor chooses again for each banner.
+    inst.noticeInk = {};
+  }
   if (inst.dskTarget.has_value() && inst.dskTarget->x == r.x && inst.dskTarget->y == r.y && inst.dskTarget->w == r.w
       && inst.dskTarget->h == r.h && (sameRole || !roleGlass(inst))) {
     return false;
@@ -2668,12 +2672,10 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   if (!a.glyph.empty()) {
     inst.icon->setGlyph(a.glyph);
   }
-  // Whoever watches the shared screen reads no names on it.
-  const bool nameless = drop && screen && a.compact == LiveActivity::Compact::Call;
-  inst.title->setText(nameless ? i18n::tr("live-activity.call") : a.title);
+  inst.title->setText(a.title);
   const bool call = a.key == "call";
-  const std::string letter = call && !nameless ? callerLetter(a.title) : std::string();
-  if (call && !nameless && letter.empty()) {
+  const std::string letter = call && !a.nameless ? callerLetter(a.title) : std::string();
+  if (call && !a.nameless && letter.empty()) {
     inst.icon->setGlyph("user");
   }
   inst.icon->setVisible(letter.empty());
@@ -3605,6 +3607,7 @@ void LiveActivityIsland::copyBannerCode() {
   if (auto code = notificationVerificationCode(*notification);
       code.has_value() && m_clipboard->copySecretText(std::move(code->code))) {
     m_copiedBanner = id;
+    m_notifications->codeCopied(id);
     for (auto& own : m_instances) {
       own->surface->requestLayout();
     }

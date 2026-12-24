@@ -4,6 +4,8 @@
 
 #include <cstdlib>
 #include <print>
+#include <string>
+#include <vector>
 
 namespace {
 
@@ -44,6 +46,15 @@ int main() {
       expect(width - at.start - heads - kStatusRoom >= kAppRoom - 1.0F, "eight apps fit after Start");
     }
   }
+  // Only the layout's own row holds Start still: a bar the user rearranged stays centred.
+  using Lane = std::vector<std::string>;
+  const Lane center{"start", "search_pill", "task_view", "windows_taskbar"};
+  const Lane own{std::string(kBeforeStart)};
+  expect(applies(own, center), "the layout's own row");
+  expect(!applies(Lane{}, center), "nothing left of Start");
+  expect(!applies(Lane{std::string(kBeforeStart), "media"}, center), "something added left of Start");
+  expect(!applies(own, Lane{"windows_taskbar", "start"}), "Start moved behind the apps");
+  expect(!applies(own, Lane{"start"}), "no app strip");
   expect(compactSearch(1600, 1) && !compactSearch(1920, 1) && compactSearch(1920, 1.25F), "search pill");
   return 0;
 }
