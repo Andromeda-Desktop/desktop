@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""andromeda-store over a private bus with the real libflatpak and a small Flathub of its own: a signed repository
+with one runtime and four apps, served from this process. Nothing touches the user's Flatpak apps.
+Needs flatpak, ostree and gpg. Run: dbus-run-session -- system/tests/store_bus.py [binary]."""
+import base64
+import gzip
+import http.server
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+from gi.repository import Gio, GLib
+
+ROOT = Path(__file__).resolve().parent.parent
+BIN = sys.argv[1] if len(sys.argv) > 1 else str(ROOT / "target/debug/andromeda-store")
+NAME, PATH = "org.andromeda.Store1", "/org/andromeda/Store1"
+ARCH = subprocess.run(["flatpak", "--default-arch"], capture_output=True, text=True, check=True).stdout.strip()
+RUNTIME = "org.test.Platform"
+CONTEXT = ("[Context]\nshared=network;ipc;\nsockets=x11;wayland;fallback-x11;pulseaudio;\nfilesystems=xdg-pictures:ro;home;\n"
+           "[Session Bus Policy]\norg.freedesktop.secrets=talk\n")
+# id: (name, summary, metadata, bytes of payload)
+APPS = {
+    "org.test.Paint": ("Paint", "Draw and paint pictures", CONTEXT, 200_000),
+    "org.test.Photos": ("Photos", "Edit photos", "", 200_000),
+    "org.test.Huge": ("Huge", "A long download", "", 6_000_000),
+    "org.test.Broken": ("Broken", "Its files are missing on the server", "", 300_000),
+}
+
+
+class Server(http.server.ThreadingHTTPServer):
+    """Serves the repository; `slow` holds big files back, `gone` answers 404 for these files."""
+    daemon_threads = True
+    slow = False
+    gone = frozenset()
+
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.lstrip("/") in self.server.gone:
+            self.send_error(404)
+            return
+        super().do_GET()
+
+    def copyfile(self, source, out):
+        while chunk := source.read(65536):
+            try:
+                out.write(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            if self.server.slow:
+                time.sleep(0.05)
+
+    def log_message(self, *_):
+        pass
+
+
+def run(*args, env):
+    done = subprocess.run([str(a) for a in args], env=env, capture_output=True, text=True)
+    if done.returncode:
+        sys.exit(f"FAIL: {' '.join(map(str, args))}\n{done.stdout}{done.stderr}")
+    return done.stdout
+
+
+def make_repository(tmp, env):
+    """The files under tmp/www/repo; returns www, the public key and the arguments that sign."""
+    gpg = tmp / "gpg"
+    gpg.mkdir(mode=0o700)
+    run("gpg", "--homedir", gpg, "--batch", "--passphrase", "", "--quick-gen-key", "store@test", "ed25519", "sign",
+        "never", env=env)
+    key = next(line.split(":")[9] for line in run("gpg", "--homedir", gpg, "--with-colons", "-k", env=env).splitlines()
+               if line.startswith("fpr"))
+    www, repo, sign = tmp / "www", tmp / "www/repo", [f"--gpg-sign={key}", f"--gpg-homedir={gpg}"]
+    www.mkdir()
+
+    def export(name, metadata, payload, *flags):
+        tree = tmp / "build" / name
+        files = tree / ("usr" if name == RUNTIME else "files")
+        files.mkdir(parents=True)
+        (tree / "files").mkdir(exist_ok=True)  # build-export wants it, also for a runtime
+        (tree / "metadata").write_text(metadata)
+        (files / "payload").write_bytes(os.urandom(payload))
+        if name != RUNTIME:
+            title, summary, *_ = APPS[name]
+            desktop = f"[Desktop Entry]\nType=Application\nName={title}\nExec=true\n"
+            (tree / "export/share/applications").mkdir(parents=True)
+            (tree / f"export/share/applications/{name}.desktop").write_text(desktop)
+            verified = '<value key="flathub::verification::verified">true</value>' if title == "Paint" else ""
+            info = files / "share/app-info/xmls"
+            info.mkdir(parents=True)
+            (info / f"{name}.xml.gz").write_bytes(gzip.compress(
+                f'<?xml version="1.0"?><components version="0.8"><component type="desktop-application"><id>{name}</id>'
+                f"<name>{title}</name><summary>{summary}</summary><description><p>About {title}.</p></description>"
+                f'<releases><release version="1.2" timestamp="1700000000"/></releases><custom>{verified}</custom>'
+                f"</component></components>".encode()))
+        run("flatpak", "build-export", "--disable-sandbox", *flags, *sign, repo, tree, "stable", env=env)
+
+    export(RUNTIME, f"[Runtime]\nname={RUNTIME}\nruntime={RUNTIME}/{ARCH}/stable\n", 100_000, "--runtime")
+    for name, (_, _, context, payload) in APPS.items():
+        export(name, f"[Application]\nname={name}\nruntime={RUNTIME}/{ARCH}/stable\ncommand=true\n{context}", payload)
+    run("flatpak", "build-update-repo", *sign, repo, env=env)
+    public = subprocess.run(["gpg", "--homedir", gpg, "--export", key], capture_output=True, check=True).stdout
+    return www, base64.b64encode(public).decode(), sign
+
+
+def main():
+    missing = [tool for tool in ("flatpak", "ostree", "gpg") if not shutil.which(tool)]
+    if missing:
+        print(f"SKIP: {', '.join(missing)} not installed")
+        sys.exit(77)
+    tmp = Path(tempfile.mkdtemp(prefix="andromeda-store-"))
+    home = tmp / "home"
+    home.mkdir()
+    env = dict(os.environ, HOME=str(home), XDG_DATA_HOME=str(home / ".local/share"), XDG_CACHE_HOME=str(home / ".cache"),
+               FLATPAK_USER_DIR=str(home / "flatpak"), FLATPAK_SYSTEM_DIR=str(tmp / "system"), LC_ALL="C.UTF-8",
+               FLATPAK_CONFIG_DIR=str(tmp / "etc"), DBUS_SYSTEM_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"],
+               no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
+    www, key, sign = make_repository(tmp, env)
+
+    def serve(port):
+        started = Server(("127.0.0.1", port), lambda *a: Handler(*a, directory=str(www)))
+        threading.Thread(target=started.serve_forever, daemon=True).start()
+        return started
+
+    server = serve(0)
+    base = f"http://127.0.0.1:{server.server_port}"
+    (www / "flathub.flatpakrepo").write_text(
+        f"[Flatpak Repo]\nTitle=Flathub\nUrl={base}/repo/\nGPGKey={key}\n")
+    env["ANDROMEDA_STORE_REPO_FILE"] = f"{base}/flathub.flatpakrepo"
+
+    log = tmp / "daemon.log"
+    daemon = subprocess.Popen([BIN], env=env, stderr=log.open("w"))
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+
+    def fail(message):
+        daemon.kill()
+        print(f"FAIL: {message}\n{log.read_text()}")
+        sys.exit(1)
+
+    def call(method, sig=None, *args, iface=NAME, error=None):
+        # NO_AUTO_START: an installed store must not answer for the one under test.
+        try:
+            value = bus.call_sync(NAME, PATH, iface, method, GLib.Variant(sig, args) if sig else None, None,
+                                  Gio.DBusCallFlags.NO_AUTO_START, 30000, None).unpack()
+        except GLib.Error as e:
+            if error and f"{NAME}.Error.{error}" in e.message:
+                return None
+            fail(f"{method}{args}: {e.message}")
+        if error:
+            fail(f"{method}{args}: expected {error}, got {value}")
+        return value[0] if len(value) == 1 else value
+
+    def owned():
+        bus_name = "org.freedesktop.DBus"
+        return bus.call_sync(bus_name, "/org/freedesktop/DBus", bus_name, "NameHasOwner", GLib.Variant("(s)", (NAME,)),
+                             None, Gio.DBusCallFlags.NONE, 5000, None).unpack()[0]
+
+    def prop(name):
+        return call("Get", "(ss)", NAME, name, iface="org.freedesktop.DBus.Properties")
+
+    def until(what, check, seconds=30):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if found := check():
+                return found
+            time.sleep(0.02)
+        fail(f"timed out: {what}; jobs {prop('Jobs')}; catalogue {prop('CatalogueState')}")
+
+    def job(number):
+        return next((j for j in prop("Jobs") if j[0] == number), None)
+
+    def ended(number, state):
+        found = until(f"job {number} ends", lambda: (j := job(number)) and j[3] not in ("waiting", "running") and j)
+        if found[3] != state:
+            fail(f"job {number}: {found}, expected {state}")
+        return found
+
+    def installed():
+        return {row[0]: row for row in call("Installed")}
+
+    def check(what, good):
+        if not good:
+            fail(what)
+        print(f"ok: {what}")
+
+    try:
+        until("the name", owned)
+        state = until("the catalogue", lambda: (s := prop("CatalogueState"))[0] in ("ready", "failed") and s)
+        check("a new computer gets Flathub and its catalogue by itself", state[0] == "ready" and state[1] == len(APPS))
+
+        found = call("Search", "(su)", "edit photos", 5)
+        check("search finds an app by what it does", [a["id"] for a in found] == ["org.test.Photos"])
+        paint = call("AppPage", "(s)", "org.test.Paint")
+        check("an app page comes from the disk", paint["description"] == ["About Paint."] and paint["verified"]
+              and paint["version"] == "1.2" and paint["source"] == "flathub" and not found[0]["verified"])
+        download, on_disk, shared, permissions = call("Offer", "(s)", "org.test.Paint")
+        check("the offer counts the runtime an app needs", download > 300_000 and on_disk > 300_000
+              and 100_000 < shared < 200_000)
+        check("the offer names the microphone and the saved passwords, and no X11 where Wayland is", permissions == [
+            "files:home", "files:xdg-pictures:ro", "network", "sockets:pulseaudio", "talk:org.freedesktop.secrets"])
+        check("no permissions reads as fully sandboxed", call("Offer", "(s)", "org.test.Photos")[3] == [])
+        check("asking for an offer installs nothing", not installed())
+
+        for bad in ("org.test.Nothing", "../../etc", "", RUNTIME):
+            call("Install", "(s)", bad, error="UnknownApp")
+            call("Remove", "(sb)", bad, True, error="NotInstalled")
+        check("only apps of the catalogue install, only installed apps are removed", not prop("Jobs"))
+
+        # A file of Broken is missing on the server: the app fails, the one behind it still installs.
+        ref = (www / f"repo/refs/heads/app/org.test.Broken/{ARCH}/stable").read_text().strip()
+        payload = run("ostree", f"--repo={www / 'repo'}", "ls", "-C", ref, "/files/payload", env=env).split()[4]
+        server.gone = frozenset({f"repo/objects/{payload[:2]}/{payload[2:]}.filez"})
+        first, broken, last = (call("Install", "(s)", f"org.test.{n}") for n in ("Paint", "Broken", "Photos"))
+        check("asking twice is one job", call("Install", "(s)", "org.test.Photos") == last)
+        done = ended(first, "done")
+        check("the download is counted in full, as the offer said", done[4] == done[5] == download)
+        lost = ended(broken, "failed")
+        check("a failure says why", lost[6] in ("network", "gone", "other") and lost[7])
+        ended(last, "done")
+        apps = installed()
+        check("a failed app never stops the next one", set(apps) == {"org.test.Paint", "org.test.Photos"})
+        more = call("Offer", "(s)", "org.test.Huge")
+        check("a runtime that is here is not counted again", more[0] > 6_000_000 and more[2] == 0)
+        check("installs belong to the user", apps["org.test.Paint"][1:5] == ("Paint", "1.2", "user", "flathub"))
+        check("the launcher gets a desktop file",
+              (home / "flatpak/exports/share/applications/org.test.Paint.desktop").exists())
+        again = ended(call("Install", "(s)", "org.test.Paint"), "done")
+        check("installing what is there is done at once", again[6] == "")
+
+        server.slow = True
+        huge = call("Install", "(s)", "org.test.Huge")
+        behind = call("Install", "(s)", "org.test.Broken")
+        moving = until("progress", lambda: (j := job(huge))[4] > 0 and j)
+        check("a running download shows its progress", moving[3] == "running" and moving[4] < moving[5])
+        call("Cancel", "(u)", behind)
+        check("a waiting job leaves the line", job(behind)[3] == "cancelled")
+        started = time.monotonic()
+        call("Cancel", "(u)", huge)
+        ended(huge, "cancelled")
+        check("a running download stops soon", time.monotonic() - started < 5 and "org.test.Huge" not in installed())
+        server.slow = False
+
+        data = home / ".var/app/org.test.Paint/data"
+        kept = home / ".var/app/org.test.Photos/data"
+        for folder in (data, kept):
+            folder.mkdir(parents=True)
+        ended(call("Remove", "(sb)", "org.test.Paint", True), "done")
+        runtime = home / f"flatpak/runtime/{RUNTIME}"
+        check("a removal takes the app and its files", "org.test.Paint" not in installed() and not data.parent.exists())
+        check("a runtime another app uses stays", runtime.exists())
+        ended(call("Remove", "(sb)", "org.test.Photos", False), "done")
+        check("files stay unless asked for", kept.exists())
+        check("the last app takes its runtime along", not (runtime / ARCH / "stable").exists())
+
+        server.shutdown()
+        server.server_close()
+        call("Refresh")
+        state = until("the failed fetch", lambda: (s := prop("CatalogueState"))[0] == "failed" and s)
+        check("offline the store still finds apps", state[3] == "network" and state[1] == len(APPS)
+              and call("Search", "(su)", "paint", 5))
+        lost = ended(call("Install", "(s)", "org.test.Paint"), "failed")
+        check("an install without a connection says so", lost[6] == "network")
+        server = serve(server.server_port)
+        call("Refresh")
+        until("the next fetch", lambda: prop("CatalogueState")[0] == "ready")
+        check("the next good fetch clears the error", prop("CatalogueState")[3:] == ("", ""))
+
+        # An app that Flathub did not sign, in Flathub's own list; then a list that Flathub did not sign.
+        repo = www / "repo"
+        run("ostree", f"--repo={repo}", "commit", f"--branch=app/org.test.Photos/{ARCH}/stable", "--orphan",
+            f"--tree=ref={ref}", "--add-metadata-string=xa.metadata=" + (tmp / "build/org.test.Photos/metadata").read_text(),
+            env=env)
+        run("flatpak", "build-update-repo", *sign, repo, env=env)
+        bad = ended(call("Install", "(s)", "org.test.Photos"), "failed")
+        check("an app without Flathub's signature is refused", bad[6] == "signature" and not installed())
+        for signed in (repo / "summary.sig", *repo.glob("summary.idx*")):
+            signed.unlink()
+        run("ostree", f"--repo={repo}", "summary", "-u", env=env)
+        ended(call("Install", "(s)", "org.test.Paint"), "failed")
+        check("a list without Flathub's signature is refused", not installed())
+
+        call("ClearEnded")
+        check("ended jobs can be cleared", not prop("Jobs"))
+        daemon.terminate()
+        check("the daemon stops cleanly", daemon.wait(10) == 0)
+        daemon = subprocess.Popen([BIN], env=env, stderr=log.open("a"))
+        until("the name", owned)
+        check("the call that starts the daemon already finds apps", call("Search", "(su)", "paint", 5))
+    finally:
+        daemon.kill()
+        shutil.rmtree(tmp, ignore_errors=True)
+    print("PASS")
+
+
+if __name__ == "__main__":
+    main()

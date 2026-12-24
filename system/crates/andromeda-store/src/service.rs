@@ -1,0 +1,409 @@
+//! `org.andromeda.Store1` on the session bus at `/org/andromeda/Store1`: Flathub's catalogue, the apps on this
+//! computer, and one line of installs and removals that every window shows. Closing a window stops nothing.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use libflatpak::gio::Cancellable;
+use libflatpak::gio::prelude::CancellableExt;
+use tokio::sync::Notify;
+use zbus::object_server::{InterfaceRef, SignalEmitter};
+use zbus::{Connection, interface};
+use zbus::{OwnedVariant, Variant};
+
+use andromeda_rt::logged::Logged;
+use andromeda_rt::network::metered;
+
+use crate::catalogue::{self, App, Catalogue, valid_id};
+use crate::data;
+use crate::flatpak::{self, Installed};
+use crate::queue::{Cancel, Job, Kind, Queue, Row, State};
+
+pub const PATH: &str = "/org/andromeda/Store1";
+/// Flathub publishes new versions all day; a catalogue this old is fetched again when something asks for the store.
+const FRESH: i64 = 24 * 3600;
+const EMIT_INTERVAL: Duration = Duration::from_millis(100);
+const MAX_RESULTS: u32 = 200;
+
+/// Errors a window acts on.
+#[derive(Debug, zbus::DBusError)]
+#[zbus(prefix = "org.andromeda.Store1.Error")]
+pub enum Error {
+    #[zbus(error)]
+    ZBus(zbus::Error),
+    /// The app is not in the catalogue, or there is no catalogue yet.
+    UnknownApp(String),
+    NotInstalled(String),
+    /// "reason: message", with the reasons of a failed job.
+    Failed(String),
+}
+
+type Dict = HashMap<String, OwnedVariant>;
+
+#[derive(Default)]
+struct Stock {
+    catalogue: Arc<Catalogue>,
+    /// Set while a load or a refresh runs.
+    busy: bool,
+    fetched: i64,
+    /// (reason, message) of the last refresh that failed.
+    error: Option<(String, String)>,
+}
+
+struct Shared {
+    queue: Mutex<Queue>,
+    /// Stops the running job.
+    cancel: Mutex<Cancellable>,
+    /// A job joined the line.
+    added: Notify,
+    stock: Mutex<Stock>,
+    last_use: Mutex<Instant>,
+    languages: Vec<String>,
+    /// ~/.var/app
+    app_data: PathBuf,
+}
+
+#[derive(Clone)]
+pub struct Store(Arc<Shared>);
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// Blocking work on its own thread; a panic there is an error here.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> anyhow::Result<T> + Send + 'static) -> anyhow::Result<T> {
+    tokio::task::spawn_blocking(work).await.unwrap_or_else(|e| Err(e.into()))
+}
+
+fn failed(e: &anyhow::Error) -> Error {
+    Error::Failed(format!("{}: {e:#}", flatpak::reason(e)))
+}
+
+/// A dictionary entry; the types put here always convert.
+fn put<'a>(dict: &mut Dict, key: &str, value: impl Into<Variant<'a>>) {
+    if let Some(value) = OwnedVariant::try_from(value.into()).logged("a value for the bus") {
+        dict.insert(key.to_owned(), value);
+    }
+}
+
+fn describe(app: &App, icon: Option<PathBuf>) -> Dict {
+    let mut dict = Dict::new();
+    put(&mut dict, "id", app.id.as_str());
+    put(&mut dict, "name", app.name.as_str());
+    put(&mut dict, "summary", app.summary.as_str());
+    put(&mut dict, "developer", app.developer.as_str());
+    put(&mut dict, "verified", app.verified);
+    put(&mut dict, "version", app.version.as_str());
+    put(&mut dict, "released", app.released);
+    put(&mut dict, "license", app.license.as_str());
+    put(&mut dict, "categories", app.categories.clone());
+    put(&mut dict, "source", flatpak::REMOTE);
+    put(&mut dict, "icon", icon.map(|i| i.to_string_lossy().into_owned()).unwrap_or_default());
+    dict
+}
+
+impl Store {
+    pub fn new(app_data: PathBuf) -> Self {
+        Self(Arc::new(Shared {
+            queue: Mutex::default(),
+            cancel: Mutex::new(Cancellable::new()),
+            added: Notify::new(),
+            stock: Mutex::default(),
+            last_use: Mutex::new(Instant::now()),
+            languages: catalogue::user_languages(),
+            app_data,
+        }))
+    }
+
+    /// How long nothing asked for anything; zero while a job is in line or the catalogue loads.
+    pub fn idle(&self) -> Duration {
+        if lock(&self.0.queue).busy() || lock(&self.0.stock).busy {
+            return Duration::ZERO;
+        }
+        lock(&self.0.last_use).elapsed()
+    }
+
+    fn used(&self) {
+        *lock(&self.0.last_use) = Instant::now();
+    }
+
+    fn catalogue(&self) -> Arc<Catalogue> {
+        self.used();
+        lock(&self.0.stock).catalogue.clone()
+    }
+
+    fn app(&self, id: &str) -> Result<App, Error> {
+        self.catalogue().get(id).cloned().ok_or_else(|| Error::UnknownApp(format!("{id} is not in the catalogue")))
+    }
+
+    /// At start: a newer catalogue from Flathub when the one on disk is old.
+    pub async fn keep_fresh(&self, conn: &Connection) {
+        let age = now() - lock(&self.0.stock).fetched;
+        if (0..FRESH).contains(&age) {
+            return;
+        }
+        // Without any catalogue the store is empty, so that one download is worth a metered network.
+        if !lock(&self.0.stock).catalogue.apps.is_empty() && metered().await {
+            log::info!("the catalogue is old; not fetched on a metered network");
+            return;
+        }
+        self.fetch(conn).await;
+    }
+
+    /// Reads the catalogue on disk. Before the name is taken, so the call that started the daemon finds it.
+    pub async fn load(&self) {
+        let languages = self.0.languages.clone();
+        let found = blocking(move || {
+            let Some((dir, fetched)) = flatpak::catalogue_dir() else { return Ok(None) };
+            Ok(Some((Catalogue::load(&dir, &languages)?, fetched)))
+        });
+        match found.await {
+            Ok(Some((catalogue, fetched))) => {
+                log::info!("{} apps in the catalogue", catalogue.apps.len());
+                let mut stock = lock(&self.0.stock);
+                stock.catalogue = Arc::new(catalogue);
+                stock.fetched = fetched;
+            }
+            Ok(None) => log::info!("no catalogue on disk yet"),
+            Err(e) => log::warn!("catalogue: {e:#}"),
+        }
+    }
+
+    /// Fetches the catalogue unless that already runs.
+    async fn fetch(&self, conn: &Connection) {
+        {
+            let mut stock = lock(&self.0.stock);
+            if stock.busy {
+                return;
+            }
+            stock.busy = true;
+        }
+        self.emit_catalogue(conn).await;
+        let answer = blocking(|| flatpak::refresh(&Cancellable::new())).await;
+        if let Err(e) = &answer {
+            log::warn!("fetch the catalogue: {e:#}");
+        }
+        lock(&self.0.stock).error = answer.as_ref().err().map(|e| (flatpak::reason(e).to_owned(), format!("{e:#}")));
+        if answer.is_ok() {
+            self.load().await;
+        }
+        lock(&self.0.stock).busy = false;
+        self.used();
+        self.emit_catalogue(conn).await;
+    }
+
+    async fn iface(conn: &Connection) -> Option<InterfaceRef<Self>> {
+        conn.object_server().interface::<_, Self>(PATH).await.logged("the store's own object")
+    }
+
+    async fn emit_catalogue(&self, conn: &Connection) {
+        if let Some(iface) = Self::iface(conn).await {
+            self.catalogue_state_changed(iface.signal_emitter()).await.logged("emit catalogue_state_changed");
+        }
+    }
+
+    async fn emit_jobs(&self, conn: &Connection) {
+        if let Some(iface) = Self::iface(conn).await {
+            self.jobs_changed(iface.signal_emitter()).await.logged("emit jobs_changed");
+        }
+    }
+
+    fn enqueue(&self, kind: Kind, app: &str, reference: &str) -> u32 {
+        self.used();
+        let number = lock(&self.0.queue).add(kind, app, reference);
+        self.0.added.notify_one();
+        number
+    }
+
+    /// Runs the jobs one after the other, for as long as the daemon lives.
+    pub async fn work(&self, conn: Connection) {
+        loop {
+            let next = {
+                // One lock for both: a cancel right after the start must reach this job and no other.
+                let mut cancel = lock(&self.0.cancel);
+                let job = lock(&self.0.queue).start();
+                *cancel = Cancellable::new();
+                job.map(|job| (job, cancel.clone()))
+            };
+            let Some((job, cancel)) = next else {
+                self.0.added.notified().await;
+                continue;
+            };
+            self.emit_jobs(&conn).await;
+            let state = self.run(&conn, &job, cancel).await;
+            log::info!("{} {}: {}", job.kind.name(), job.app, state.name());
+            lock(&self.0.queue).end(job.number, state);
+            self.used();
+            self.emit_jobs(&conn).await;
+            if let Some(iface) = Self::iface(&conn).await {
+                Self::installed_changed(iface.signal_emitter()).await.logged("emit installed_changed");
+            }
+        }
+    }
+
+    async fn run(&self, conn: &Connection, job: &Job, cancel: Cancellable) -> State {
+        let moved = Arc::new(AtomicBool::new(false));
+        let work = {
+            let (this, job, cancel, moved) = (self.clone(), job.clone(), cancel.clone(), moved.clone());
+            blocking(move || match job.kind {
+                Kind::Install => flatpak::install(&job.reference, &cancel, move |done, total| {
+                    if lock(&this.0.queue).progress(job.number, done, total) {
+                        moved.store(true, Ordering::Relaxed);
+                    }
+                }),
+                Kind::Remove { data } => {
+                    flatpak::remove(&job.app, &cancel)?;
+                    if data { data::delete(&this.0.app_data, &job.app) } else { Ok(()) }
+                }
+            })
+        };
+        tokio::pin!(work);
+        let mut tick = tokio::time::interval(EMIT_INTERVAL);
+        let answer = loop {
+            tokio::select! {
+                answer = &mut work => break answer,
+                _ = tick.tick() => {
+                    if moved.swap(false, Ordering::Relaxed) {
+                        self.emit_jobs(conn).await;
+                    }
+                }
+            }
+        };
+        match answer {
+            Ok(()) => State::Done,
+            Err(_) if cancel.is_cancelled() => State::Cancelled,
+            Err(e) => {
+                log::warn!("{} {}: {e:#}", job.kind.name(), job.app);
+                State::Failed(flatpak::reason(&e), format!("{e:#}"))
+            }
+        }
+    }
+
+    /// At shutdown: a half download stays in Flatpak's cache and the app is either whole or not there.
+    pub fn stop(&self) {
+        lock(&self.0.cancel).cancel();
+    }
+}
+
+#[interface(name = "org.andromeda.Store1")]
+impl Store {
+    /// (state: empty | loading | ready | failed, apps in the catalogue, when Flathub's file was fetched in unix
+    /// seconds, reason and message of the last fetch that failed). "failed" can still have apps: the last good file.
+    #[zbus(property)]
+    fn catalogue_state(&self) -> (String, u32, i64, String, String) {
+        let stock = lock(&self.0.stock);
+        let count = u32::try_from(stock.catalogue.apps.len()).unwrap_or(u32::MAX);
+        let state = match (&stock.error, stock.busy) {
+            (_, true) => "loading",
+            (Some(_), _) => "failed",
+            (None, _) if count == 0 => "empty",
+            _ => "ready",
+        };
+        let (reason, message) = stock.error.clone().unwrap_or_default();
+        (state.to_owned(), count, stock.fetched, reason, message)
+    }
+
+    /// Every job in line and the last 20 that ended, oldest first.
+    #[zbus(property)]
+    fn jobs(&self) -> Vec<Row> {
+        lock(&self.0.queue).rows()
+    }
+
+    /// An install or a removal ended: ask `Installed` again.
+    #[zbus(signal)]
+    async fn installed_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+
+    /// Fetches the catalogue again and returns at once; `CatalogueState` tells the rest.
+    fn refresh(&self, #[zbus(connection)] conn: &Connection) {
+        self.used();
+        let (this, conn) = (self.clone(), conn.clone());
+        tokio::spawn(async move { this.fetch(&conn).await });
+    }
+
+    /// Apps for a name, a word or a job like "edit photos", the best first.
+    async fn search(&self, query: &str, limit: u32) -> Result<Vec<Dict>, Error> {
+        let (catalogue, query) = (self.catalogue(), query.to_owned());
+        let limit = usize::try_from(limit.clamp(1, MAX_RESULTS)).unwrap_or(1);
+        blocking(move || {
+            let found = catalogue.search(&query, limit);
+            Ok(found.into_iter().map(|app| describe(app, catalogue::icon(catalogue.dir(), &app.id))).collect())
+        })
+        .await
+        .map_err(|e| failed(&e))
+    }
+
+    /// One app's page, from the disk: the keys of `Search` with description, release-notes, screenshots and links.
+    async fn app_page(&self, id: &str) -> Result<Dict, Error> {
+        let (app, catalogue, languages) = (self.app(id)?, self.catalogue(), self.0.languages.clone());
+        blocking(move || {
+            let details = catalogue::read_details(catalogue.dir(), &app.id, &languages)?;
+            let mut dict = describe(&app, catalogue::icon(catalogue.dir(), &app.id));
+            put(&mut dict, "description", details.description);
+            put(&mut dict, "release-notes", details.release_notes);
+            put(&mut dict, "screenshots", details.screenshots);
+            put(&mut dict, "links", details.links);
+            Ok(dict)
+        })
+        .await
+        .map_err(|e| failed(&e))
+    }
+
+    /// Asks Flathub what an install brings, with everything the app needs that is not here yet: (bytes to download,
+    /// bytes on disk, the part of the download that other apps use too, permissions). The permissions are words like
+    /// "files:home", "files:xdg-download:ro", "network", "sockets:pulseaudio"; none means fully sandboxed.
+    async fn offer(&self, id: &str) -> Result<(u64, u64, u64, Vec<String>), Error> {
+        let app = self.app(id)?;
+        let offer = blocking(move || flatpak::offer(&app.reference)).await.map_err(|e| failed(&e))?;
+        Ok((offer.download, offer.installed, offer.shared, offer.permissions))
+    }
+
+    /// The Flatpak apps on this computer by name: (id, name, version, scope: user | system, source, bytes on disk).
+    async fn installed(&self) -> Result<Vec<Installed>, Error> {
+        self.used();
+        blocking(flatpak::installed).await.map_err(|e| failed(&e))
+    }
+
+    /// Puts an install from Flathub in line and returns the job's number. Only apps of the catalogue; for this user,
+    /// so without a password.
+    async fn install(&self, id: &str, #[zbus(connection)] conn: &Connection) -> Result<u32, Error> {
+        let app = self.app(id)?;
+        let number = self.enqueue(Kind::Install, &app.id, &app.reference);
+        self.emit_jobs(conn).await;
+        Ok(number)
+    }
+
+    /// Puts a removal in line. `delete_data`: also the app's own files (~/.var/app/<id>), for good.
+    async fn remove(&self, id: &str, delete_data: bool, #[zbus(connection)] conn: &Connection) -> Result<u32, Error> {
+        if !valid_id(id) || !self.installed().await?.iter().any(|app| app.0 == id) {
+            return Err(Error::NotInstalled(format!("{id} is not installed")));
+        }
+        let number = self.enqueue(Kind::Remove { data: delete_data }, id, "");
+        self.emit_jobs(conn).await;
+        Ok(number)
+    }
+
+    /// Takes a waiting job out of the line or stops the running one. A job that ended stays as it is.
+    async fn cancel(&self, job: u32, #[zbus(connection)] conn: &Connection) {
+        self.used();
+        {
+            let cancel = lock(&self.0.cancel);
+            if lock(&self.0.queue).cancel(job) == Cancel::Stop {
+                cancel.cancel();
+            }
+        }
+        self.emit_jobs(conn).await;
+    }
+
+    /// Forgets the jobs that ended.
+    async fn clear_ended(&self, #[zbus(connection)] conn: &Connection) {
+        lock(&self.0.queue).clear();
+        self.emit_jobs(conn).await;
+    }
+}

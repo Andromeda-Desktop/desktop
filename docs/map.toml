@@ -1170,6 +1170,14 @@ test = "system/tests"
 build = "system"
 
 [[feature]]
+name = "Store1 daemon (app store: catalogue, install, remove)"
+keywords = ["store", "store1", "app store", "flathub", "install app", "remove app", "uninstall", "catalogue"]
+module = "system"
+entry = ["system/crates/andromeda-store/src/service.rs", "system/crates/andromeda-store/src/flatpak.rs", "system/crates/andromeda-store/src/catalogue.rs"]
+test = "system/tests/store_bus.py"
+build = "system"
+
+[[feature]]
 name = "UpdateHelper1 (privileged update helper)"
 keywords = ["update helper", "updatehelper", "updatehelper1", "transaction", "snapshot", "rollback"]
 module = "system"
