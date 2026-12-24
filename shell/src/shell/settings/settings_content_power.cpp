@@ -19,8 +19,8 @@
 #include "system/battery_impact.h"
 #include "time/time_format.h"
 #include "ui/builders.h"
-#include "ui/controls/box.h"
 #include "ui/controls/flex.h"
+#include "ui/controls/progress_bar.h"
 #include "ui/style.h"
 
 #include <algorithm>
@@ -575,61 +575,6 @@ namespace settings {
                                                                               : ColorRole::Success;
     }
 
-    // How full it is, drawn as wide as there is room, with a mark where charging stops.
-    class LevelBar final : public PictureBox {
-    public:
-      LevelBar(double percent, std::optional<double> limit, ColorRole role, float scale) {
-        const float height = Tokens::spaceP12 * scale;
-        setFillWidth(true);
-        setMinHeight(height);
-        setRadius(height * 0.5F);
-        setClipChildren(true);
-        setFill(colorSpecFromRole(ColorRole::Fill2));
-        setHitTestVisible(false);
-        m_level = place(role, height, height * 0.5F);
-        m_share = static_cast<float>(std::clamp(percent, 0.0, 100.0) / 100.0);
-        if (limit.has_value() && *limit < 100.0) {
-          m_mark = place(ColorRole::Label3, height, 0.0F);
-          m_limit = static_cast<float>(*limit / 100.0);
-        }
-      }
-
-    protected:
-      void doLayout(Renderer& renderer) override {
-        fit(width());
-        PictureBox::doLayout(renderer);
-      }
-      void doArrange(Renderer& renderer, const LayoutRect& rect) override {
-        fit(rect.width);
-        PictureBox::doArrange(renderer, rect);
-      }
-
-    private:
-      Box* place(ColorRole role, float height, float radius) {
-        return static_cast<Box*>(addChild(
-            ui::box({
-                .fill = colorSpecFromRole(role),
-                .radius = radius,
-                .height = height,
-                .participatesInLayout = false,
-            })
-        ));
-      }
-      void fit(float width) {
-        const float height = m_level->height();
-        m_level->setSize(m_share <= 0.0F ? 0.0F : std::max(height, width * m_share), height);
-        if (m_mark != nullptr) {
-          m_mark->setSize(Tokens::spaceP2, height);
-          m_mark->setPosition(std::floor(width * m_limit), 0.0F);
-        }
-      }
-
-      Box* m_level = nullptr;
-      Box* m_mark = nullptr;
-      float m_share = 0.0F;
-      float m_limit = 1.0F;
-    };
-
     // How full, for how long, and the figures of the range below.
     std::unique_ptr<Flex> batteryPiece(const UPowerDeviceInfo& battery, float scale) {
       const UPowerState& state = battery.state;
@@ -657,11 +602,26 @@ namespace settings {
       }
       body->addChild(std::move(top));
       const UPowerChargeLimitState& limit = battery.chargeLimit;
-      std::optional<double> stops;
-      if (limit.supported && limit.enabled && limit.configuredEnd.has_value()) {
-        stops = static_cast<double>(*limit.configuredEnd);
-      }
-      body->addChild(std::make_unique<LevelBar>(state.percentage, stops, levelColor(state), scale));
+      const bool stops = limit.supported && limit.enabled && limit.configuredEnd.has_value();
+      auto level = ui::row({.fillWidth = true});
+      level->addChild(
+          ui::progressBar({
+              .fill = colorSpecFromRole(levelColor(state)),
+              .track = colorSpecFromRole(ColorRole::Fill2),
+              .radius = Tokens::spaceP12 * scale * 0.5F,
+              .progress = static_cast<float>(state.percentage / 100.0),
+              .height = Tokens::spaceP12 * scale,
+              .flexGrow = 1.0F,
+              .configure = [&](ProgressBar& bar) {
+                if (stops && *limit.configuredEnd < 100) {
+                  bar.setMarker(static_cast<float>(*limit.configuredEnd) / 100.0F);
+                  bar.setMarkerColor(colorSpecFromRole(ColorRole::Label3));
+                  bar.setMarkerWidth(Tokens::spaceP2 * scale);
+                }
+              },
+          })
+      );
+      body->addChild(std::move(level));
       body->addChild(ui::spacer());
       auto figures = ui::row({.align = FlexAlign::Start, .gap = Tokens::spaceP16 * scale, .fillWidth = true});
       if (std::string full = power_use::lastFullCharge(); !full.empty()) {
