@@ -213,10 +213,10 @@ bool Application::routeKeyToFocusOwner(const KeyboardEvent& event) {
   } else if (dialogOwns(m_searchPickerDialogPopup)) {
     m_searchPickerDialogPopup.onKeyboardEvent(event);
   } else if (m_pluginLayerHost.onKeyboardEvent(event)) {
-  } else if (m_shellFocus != nullptr && m_shellFocus->owns(focus)) {
-    m_shellFocus->onKeyboardEvent(event);
   } else if (m_liveActivity.ownsKeyboardSurface(focus)) {
     m_liveActivity.onKeyboardEvent(event);
+  } else if (m_shellFocus != nullptr && m_shellFocus->owns(focus)) {
+    m_shellFocus->onKeyboardEvent(event);
   } else if (m_desktopIcons.ownsSurface(focus)) {
     m_desktopIcons.onKeyboardEvent(event);
   } else if (m_settingsWindow.ownsKeyboardSurface(focus)) {
@@ -1162,8 +1162,10 @@ void Application::initPanelManagerAndPanels() {
   );
   m_shellFocus->setSurfaces(shell_focus::Area::Bar, &m_bar);
   m_shellFocus->setSurfaces(shell_focus::Area::Dock, &m_dock);
+  m_shellFocus->setSurfaces(shell_focus::Area::Banner, &m_liveActivity);
   m_bar.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
   m_dock.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
+  m_liveActivity.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
   m_panelManager.setPanelOpenedCallback([this] {
     m_shellFocus->panelOpened();
     m_launcherAutoPasteTimer.stop(); // the copied text was for the window, not for the field that opens over it
