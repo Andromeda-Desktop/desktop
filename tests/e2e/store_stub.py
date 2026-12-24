@@ -4,7 +4,8 @@ file DIR/go appears, then puts the app's desktop file into DIR/applications. Cal
 one a line; with a file DIR/stays a removal fails. Icons and screenshots are drawn here unless a folder has them. With a
 file DIR/updates some installed apps have newer versions: one of them wants more, one fails, and two were updated lately.
 With DIR/many there are more apps on the computer, and with DIR/undo-seconds a removal waits that long, not as long as
-the store asks.
+the store asks. DIR/places holds the distribution's name: its packages have every app but VLC, and snaps are set up,
+which have GIMP, Krita and VLC. An install from there waits for the "password", the file DIR/password.
 
 Usage: store_stub.py DIR [ICONS [SHOTS]]    ICONS: <app id>.png or .svg; SHOTS: <app id>.jpg
 """
@@ -159,6 +160,9 @@ class Store(dbus.service.Object):
     lately = {}
     kept = set()
     parts = 0
+    # Where an app here came from, and where a job gets its app, when that is not Flathub.
+    origin = {}
+    sources = {}
 
     def __init__(self, *args):
         super().__init__(*args)
@@ -178,9 +182,10 @@ class Store(dbus.service.Object):
 
     def rows(self):
         rows = [dbus.Struct((dbus.UInt32(n), kind, app, state, dbus.UInt64(done), dbus.UInt64(total),
-                             "" if state != "failed" else "denied" if kind == "remove" else "network", ""), signature="usssttss")
+                             "" if state != "failed" else "denied" if kind == "remove" else "network", "",
+                             self.sources.get(n, "flathub")), signature="usssttsss")
                 for n, app, state, done, total, kind in self.jobs]
-        return dbus.Array(rows, signature="(usssttss)", variant_level=1)
+        return dbus.Array(rows, signature="(usssttsss)", variant_level=1)
 
     @dbus.service.signal(PROPERTIES, signature="sa{sv}as")
     def PropertiesChanged(self, interface, changed, invalidated):
@@ -262,7 +267,9 @@ class Store(dbus.service.Object):
         # In the order of the names, as the real store.
         since = dbus.Int64(int(time.time()) - 200 * DAY)
         rows = [described(i, mine=dbus.Boolean(True), bytes=dbus.UInt64(APPS[i][4] * 2_400_000), since=since,
-                          permissions=dbus.Array([w for w in APPS[i][5] if w not in self.refused.get(i, set())], signature="s"))
+                          source=self.origin.get(i, "flathub"), launch=i,
+                          permissions=dbus.Array(["full"] if i in self.origin else
+                                                 [w for w in APPS[i][5] if w not in self.refused.get(i, set())], signature="s"))
                 for i in sorted(self.here, key=lambda i: APPS[i][0].lower())]
         return dbus.Array(rows, signature="a{sv}")
 
@@ -289,6 +296,7 @@ class Store(dbus.service.Object):
         self.note(f"RemoveSoon {' '.join(ids)} {bool(data)} {seconds}")
         wait = folder / "undo-seconds"
         jobs = [[len(self.jobs) + 1 + n, str(app), "waiting", 0, 0, "remove"] for n, app in enumerate(ids)]
+        self.sources.update({job[0]: self.origin[job[1]] for job in jobs if job[1] in self.origin})
         self.jobs.extend(jobs)
         self.show()
 
@@ -299,6 +307,7 @@ class Store(dbus.service.Object):
                 elif job[2] == "waiting":
                     job[2] = "done"
                     self.here.remove(job[1])
+                    self.origin.pop(job[1], None)
                     self.note(f"Removed {job[1]}")
             self.show()
             self.InstalledChanged()
@@ -314,17 +323,48 @@ class Store(dbus.service.Object):
         return (dbus.UInt64(APPS[app][4] * 1000 * 1000 + shared), dbus.UInt64(APPS[app][4] * 2_400_000 + shared * 2),
                 dbus.UInt64(shared), dbus.Array(APPS[app][5], signature="s"))
 
+    @dbus.service.method(NAME, in_signature="s", out_signature="aa{sv}")
+    def Sources(self, app):
+        here = lambda source: dbus.Boolean(app in self.here and self.origin.get(app, "flathub") == source)
+        rows = [{"source": "flathub", "version": "3.2.1", "here": here("flathub")}]
+        name = (folder / "places").read_text().strip() if (folder / "places").exists() else ""
+        if name and APPS[app][0] != "VLC":
+            rows.append({"source": "system", "name": name, "version": "3.2.0-2", "here": here("system"),
+                         "download": dbus.UInt64(APPS[app][4] * 810_000), "bytes": dbus.UInt64(APPS[app][4] * 2_100_000)})
+        if name:
+            rows.append({"source": "snap", "here": here("snap")})
+        return dbus.Array([dbus.Dictionary(row, signature="sv") for row in rows], signature="a{sv}")
+
+    @dbus.service.method(NAME, in_signature="s", out_signature="a{sv}")
+    def SnapOffer(self, app):
+        self.note(f"SnapOffer {app}")
+        if APPS[app][0] not in ("GIMP", "Krita", "VLC"):
+            return dbus.Dictionary({}, signature="sv")
+        return dbus.Dictionary({"version": "3.2.1", "download": dbus.UInt64(APPS[app][4] * 1_600_000), "publisher": APPS[app][2],
+                                "verified": True, "sandboxed": APPS[app][0] != "VLC"}, signature="sv")
+
+    @dbus.service.method(NAME, in_signature="ss", out_signature="u")
+    def InstallFrom(self, app, source):
+        return self.bring(app, str(source), f"InstallFrom {app} {source}")
+
     @dbus.service.method(NAME, in_signature="s", out_signature="u")
     def Install(self, app):
-        self.note(f"Install {app}")
+        return self.bring(app, "flathub", f"Install {app}")
+
+    def bring(self, app, source, call):
+        self.note(call)
+        if source != "flathub":
+            self.sources[len(self.jobs) + 1] = source
 
         def arrived():
+            if source != "flathub":
+                self.origin[app] = source
             (folder / "applications").mkdir(exist_ok=True)
             (folder / "applications" / f"{app}.desktop").write_text(
                 f"[Desktop Entry]\nType=Application\nName={APPS[app][0]}\nExec=sh -c 'echo {app} >> {folder}/started'\n")
             self.here.append(app)
 
-        return self.start("install", app, APPS[app][4] * 1000 * 1000, arrived)
+        return self.start("install", app, APPS[app][4] * {"system": 810_000, "snap": 1_600_000}.get(source, 1_000_000), arrived)
 
     def start(self, kind, app, total, arrived):
         """One job at a time, as the real store: the next one waits until the last one ended."""
@@ -335,10 +375,16 @@ class Store(dbus.service.Object):
         def step():
             if job[2] == "waiting" and not any(j[2] == "running" for j in self.jobs):
                 job[2] = "running"
+                if job[0] in self.sources:
+                    job[4] = 0
+                    self.show()
             elif job[2] == "waiting":
                 return True
             elif job[2] != "running":
                 return False
+            if job[0] in self.sources and not (folder / "password").exists():
+                return True
+            job[4] = total
             stop = total if (folder / "go").exists() else total * 62 // 100
             job[3] = min(job[3] + total // 20, max(stop, job[3]))
             if kind == "update" and app == FAILS and job[3] > total // 3:

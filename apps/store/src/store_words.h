@@ -17,6 +17,8 @@ namespace store_words {
     std::vector<std::string> words;
     // The row reaches past the app's own box so far that the box protects little.
     bool wide = false;
+    // Not the store's to take away.
+    bool fixed = false;
   };
 
   // The rows for the permissions of an offer, the widest first.
@@ -40,10 +42,10 @@ namespace store_words {
   // The ids and names of such a file; anything that is no app id is left out.
   [[nodiscard]] std::vector<std::pair<std::string, std::string>> readAppList(std::string_view text);
 
-  // A failure's reason (StoreJob::reason) as a sentence.
-  [[nodiscard]] std::string failure(std::string_view reason);
+  // A failure's reason (StoreJob::reason) as a sentence, for an app from `source` (StoreJob::source; empty is Flathub).
+  [[nodiscard]] std::string failure(std::string_view reason, std::string_view source = {});
   // The same for a removal: the app is still there.
-  [[nodiscard]] std::string stayed(std::string_view reason);
+  [[nodiscard]] std::string stayed(std::string_view reason, std::string_view source = {});
 
   // The licence of an app: its source is open to everyone.
   [[nodiscard]] bool openSource(std::string_view license);

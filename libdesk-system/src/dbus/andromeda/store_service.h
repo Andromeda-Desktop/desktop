@@ -65,6 +65,27 @@ struct StoreInstalled {
   std::vector<std::string> permissions;
   // When the store first saw it here, in unix seconds.
   std::int64_t since = 0;
+  // flathub, system (the distribution's packages) or snap.
+  std::string source;
+  // The desktop file that starts it, without ".desktop".
+  std::string launch;
+};
+
+// A place that an app can come from.
+struct StoreSource {
+  // flathub, system (the distribution's packages) or snap.
+  std::string source;
+  // What the distribution calls itself.
+  std::string name;
+  std::string version;
+  std::uint64_t downloadBytes = 0;
+  std::uint64_t installedBytes = 0;
+  // This one is on the computer.
+  bool here = false;
+  // Only of a snap: who publishes it, whether the Snap Store checked that, and whether it is confined.
+  std::string publisher;
+  bool verified = false;
+  bool sandboxed = false;
 };
 
 // An installed app with a newer version; `app.version` is the new one.
@@ -124,9 +145,12 @@ struct StoreJob {
   std::string state;
   std::uint64_t bytesDone = 0;
   std::uint64_t bytesTotal = 0;
-  // Of a failure: network, timeout, space, signature, denied, gone, old or other, and the tool's own message.
+  // Of a failure: network, timeout, space, signature, denied, gone, old, busy, update-first, conflict, needed or other, and
+  // the tool's own message.
   std::string reason;
   std::string message;
+  // Where the app comes from: flathub, system or snap.
+  std::string source;
 
   [[nodiscard]] bool ended() const noexcept { return state != "waiting" && state != "running"; }
 };
@@ -188,6 +212,12 @@ public:
   // The file of a screenshot; empty when it could not be fetched.
   void picture(const std::string& address, std::function<void(std::string file)> done);
   void installed(std::function<void(std::optional<std::vector<StoreInstalled>>)> done);
+  // Where an app can come from, the store's pick first. Asks nobody over the network, so a snap comes without its facts.
+  void sources(const std::string& id, std::function<void(std::vector<StoreSource>)> done);
+  // Asks the Snap Store; nullopt when it has no such app or does not answer.
+  void snapOffer(const std::string& id, std::function<void(std::optional<StoreSource>)> done);
+  // Another place than Flathub: for everyone on the computer, with the administrator's password.
+  void installFrom(const std::string& id, const std::string& source, Failed failed);
   // Removals that start in `wait`, also when this window is closed: until then cancel() takes them back. `ownFiles`: what
   // the apps keep under ~/.var/app goes too, for good.
   void removeSoon(const std::vector<std::string>& ids, bool ownFiles, std::chrono::seconds wait, Failed failed);

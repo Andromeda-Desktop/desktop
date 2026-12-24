@@ -392,11 +392,18 @@ std::unique_ptr<Flex> StorePages::appHeader(const StoreApp& app) {
   auto words = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP2 * s, .flexGrow = 1.0F});
   words->addChild(m_parts.strong(app.name, Tokens::typeLarge.size));
   words->addChild(m_parts.text(app.summary, Tokens::typeTitle3.size, ColorRole::Label1, 2));
-  words->addChild(m_parts.maker(app, Tokens::typeBody.size));
+  // Flathub checked who publishes it there; that says nothing about the other places.
+  StoreApp made = app;
+  made.verified = app.verified && data.source(app.id).source == "flathub";
+  words->addChild(m_parts.maker(made, Tokens::typeBody.size));
   head->addChild(std::move(words));
 
   const auto* offer = data.offer(app.id);
-  const std::string size = offer != nullptr && offer->has_value() ? formatFileSize((*offer)->downloadBytes) : std::string();
+  const StoreSource from = data.source(app.id);
+  const std::uint64_t bytes = from.source != "flathub" ? from.downloadBytes
+      : offer != nullptr && offer->has_value()         ? (*offer)->downloadBytes
+                                                       : 0;
+  const std::string size = bytes > 0 ? formatFileSize(bytes) : std::string();
   auto act = ui::column({.align = FlexAlign::End, .gap = Tokens::spaceP8 * s});
   auto buttons = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
   if (data.installed(app.id) != nullptr && !data.leaving(app.id)) {
@@ -436,12 +443,15 @@ std::unique_ptr<Flex> StorePages::appHeader(const StoreApp& app) {
   m_parts.watch(app.id, [bar, note](const StoreData::State& state) {
     bar->setVisible(state.kind == Kind::Installing || state.kind == Kind::Waiting);
     bar->setProgress(state.progress());
-    note->setText(state.kind == Kind::Installing && state.total > 0
+    const bool here = state.fixed && state.total > 0 && state.done == state.total;
+    note->setText(here                                                             ? tr("putting-in-place")
+                  : state.kind == Kind::Installing && state.total > 0
                       ? i18n::tr("store.done-of", "done", formatFileSize(state.done), "total", formatFileSize(state.total))
+                  : state.kind == Kind::Installing && state.source != "flathub"   ? tr("waiting-password")
                   : state.kind == Kind::Waiting || state.kind == Kind::Installing ? tr("waiting-turn")
                   : state.kind == Kind::Removing                                  ? tr("removing")
-                  : state.stayed                                                  ? store_words::stayed(state.reason)
-                  : !state.reason.empty()                                         ? store_words::failure(state.reason)
+                  : state.stayed                                                  ? store_words::stayed(state.reason, state.source)
+                  : !state.reason.empty()                                         ? store_words::failure(state.reason, state.source)
                                                                                   : std::string());
     note->setColor(colorSpecFromRole(state.reason.empty() ? ColorRole::Label2 : ColorRole::DangerText));
   });
@@ -501,8 +511,130 @@ std::unique_ptr<Flex> StorePages::fact(const std::string& glyph, ColorRole color
   return row;
 }
 
+std::string StorePages::sourceName(const StoreSource& source) {
+  return source.source == "system" ? i18n::tr("store.source.packages", "name", source.name)
+      : source.source == "snap"    ? tr("source.snap")
+                                   : tr("source.flathub");
+}
+
+float StorePages::sourcePickerHeight(std::size_t places) {
+  return (2.0F * Tokens::spaceP16) + Tokens::typeHeadline.line + (static_cast<float>(places) * (kPlace + Tokens::spaceP8)) +
+      Tokens::spaceP12 + Tokens::typeFootnote.line;
+}
+
+std::unique_ptr<Flex> StorePages::sourcePicker(const StoreApp& app, float scale, std::function<void()> close) {
+  const float s = scale;
+  StoreData& data = m_parts.data();
+  const std::string chosen = data.source(app.id).source;
+  auto box = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s, .padding = Tokens::spaceP16 * s,
+                         .minWidth = kPicker * s, .maxWidth = kPicker * s});
+  box->addChild(m_parts.strong(i18n::tr("store.source.question", "name", app.name), Tokens::typeHeadline.size));
+  for (StoreSource place : data.sources(app.id)) {
+    std::string missing;
+    if (place.source == "flathub") {
+      if (const auto* offer = data.offer(app.id); offer != nullptr && offer->has_value()) {
+        place.downloadBytes = (*offer)->downloadBytes;
+      }
+    } else if (place.source == "snap") {
+      const auto* snap = data.snap(app.id);
+      if (snap == nullptr || !snap->has_value()) {
+        missing = tr(snap == nullptr ? "source.asking" : "source.no-snap");
+      } else {
+        place = **snap;
+      }
+    }
+    const bool flathub = place.source == "flathub";
+    const bool on = place.source == chosen;
+    auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s, .paddingH = Tokens::spaceP12 * s,
+                        .fill = on ? colorSpecFromRole(ColorRole::Accent, 0.12F) : colorSpecFromRole(ColorRole::Fill1),
+                        .radius = Style::scaledRadius(Tokens::radiusR8, s), .minHeight = kPlace * s});
+    row->addChild(ui::radioButton({.checked = on, .enabled = missing.empty(), .scale = s}));
+    auto words = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP2 * s, .flexGrow = 1.0F});
+    auto top = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
+    top->addChild(m_parts.strong(sourceName(place), Tokens::typeBody.size));
+    std::string about = place.version;
+    if (place.downloadBytes > 0) {
+      about += (about.empty() ? "" : ", ") + formatFileSize(place.downloadBytes);
+    }
+    auto facts = m_parts.text(missing.empty() ? about : std::string(), Tokens::typeFootnote.size, ColorRole::Label2);
+    facts->setFlexGrow(1.0F);
+    top->addChild(std::move(facts));
+    if (missing.empty()) {
+      const auto reach = flathub && data.offer(app.id) != nullptr && data.offer(app.id)->has_value()
+          ? store_words::access((*data.offer(app.id))->permissions)
+          : std::vector<store_words::Access>{};
+      const bool boxed = flathub || place.sandboxed;
+      const bool wide = std::ranges::any_of(reach, &store_words::Access::wide);
+      top->addChild(ui::glyph({.glyph = std::string(!boxed ? "lock-open" : wide ? "shield-exclamation" : "shield-check"),
+                               .glyphSize = Tokens::sizeSymbolInline * s,
+                               .color = colorSpecFromRole(boxed && !wide ? ColorRole::Success : ColorRole::Warning)}));
+      top->addChild(m_parts.text(tr(!boxed ? "source.full" : wide ? "yours.wide" : "yours.sandboxed"), Tokens::typeFootnote.size,
+                                 ColorRole::Label2));
+    }
+    words->addChild(std::move(top));
+    const std::string what = !missing.empty() ? missing
+        : flathub                             ? tr("source.flathub-about")
+                                              : tr(place.sandboxed ? "source.snap-about" : "source.full-about");
+    words->addChild(m_parts.text(what, Tokens::typeFootnote.size, ColorRole::Label1));
+    row->addChild(std::move(words));
+    if (missing.empty()) {
+      StoreParts::pressable(*row, sourceName(place), ColorRole::Fill2, [&data, id = app.id, source = place.source, close] {
+        data.choose(id, source);
+        close();
+      });
+    }
+    box->addChild(std::move(row));
+  }
+  auto held = ui::column({.align = FlexAlign::Stretch});
+  held->setPadding(Tokens::spaceP4 * s, 0.0F, 0.0F, 0.0F);
+  held->addChild(m_parts.text(tr("source.all-signed"), Tokens::typeFootnote.size, ColorRole::Label2));
+  box->addChild(std::move(held));
+  return box;
+}
+
 std::unique_ptr<Flex> StorePages::source(const StorePage& page) {
-  auto box = m_parts.plate(tr("source.title"));
+  const float s = m_parts.scale();
+  StoreData& data = m_parts.data();
+  const StoreSource from = data.source(page.app.id);
+  auto box = m_parts.plate();
+  box->setPadding(Tokens::spaceP12 * s, Tokens::spaceP16 * s, Tokens::spaceP4 * s, Tokens::spaceP16 * s);
+  // As high with the button as without, so nothing moves when the other places are known.
+  auto top = ui::row({.align = FlexAlign::Center, .minHeight = Tokens::sizeControlM * s});
+  auto title = m_parts.strong(tr("source.title"), Tokens::typeHeadline.size);
+  title->setFlexGrow(1.0F);
+  top->addChild(std::move(title));
+  const std::string name = from.source == "system" ? from.name : sourceName(from);
+  if (const StoreInstalled* here = data.installed(page.app.id); here != nullptr && !data.leaving(page.app.id)) {
+    if (here->source != "flathub") {
+      top->addChild(m_parts.text(name, Tokens::typeBody.size, ColorRole::Label2));
+    }
+  } else if (data.sources(page.app.id).size() > 1) {
+    Button* pick = static_cast<Button*>(top->addChild(ui::button({.text = name, .controlHeight = Tokens::sizeControlM * s,
+                              .configure = [this, app = page.app](Button& b) {
+                                b.setTabStop(true);
+                                b.setGlyph("chevron-down");
+                                b.setGlyphTrailing(true);
+                                b.setOnClick([this, app, &b] { m_actions.pickSource(app, b); });
+                              }})));
+    m_parts.watch(page.app.id, [pick](const StoreData::State& state) { pick->setEnabled(!state.busy()); });
+  }
+  box->addChild(std::move(top));
+  if (from.source != "flathub") {
+    const bool snap = from.source == "snap";
+    box->addChild(fact(from.sandboxed ? "shield-check" : "lock-open", from.sandboxed ? ColorRole::Success : ColorRole::Warning,
+                       tr(from.sandboxed ? "source.snap-box" : "source.no-box")));
+    box->addChild(line());
+    if (!snap || !from.publisher.empty()) {
+      box->addChild(fact(from.verified ? "rosette-discount-check-filled" : "users",
+                         from.verified ? ColorRole::AccentText : ColorRole::Label2,
+                         i18n::tr(snap ? "store.source.published" : "store.source.packaged", "name", snap ? from.publisher : from.name)));
+      box->addChild(line());
+    }
+    box->addChild(fact("lock", ColorRole::Label2, tr("source.signed")));
+    box->addChild(line());
+    box->addChild(fact("key", ColorRole::Label2, tr("source.password")));
+    return box;
+  }
   if (const auto reach = m_parts.data().reach(page.app.id)) {
     const bool wide = std::ranges::any_of(store_words::access(*reach), &store_words::Access::wide);
     box->addChild(fact(wide ? "shield-exclamation" : "shield-check", wide ? ColorRole::Warning : ColorRole::Success,
@@ -534,12 +666,18 @@ std::unique_ptr<Flex> StorePages::access(const StoreApp& app) {
   for (const store_words::Access& reach : rows) {
     auto row = fact(reach.glyph, ColorRole::Label2, reach.label);
     const bool allowed = !std::ranges::all_of(reach.words, [&](const std::string& w) { return std::ranges::contains(refused, w); });
-    row->addChild(ui::toggle({.checkedImmediate = allowed, .toggleSize = ToggleSize::Small, .scale = s,
+    if (!reach.fixed) {
+      row->addChild(ui::toggle({.checkedImmediate = allowed, .toggleSize = ToggleSize::Small, .scale = s,
                               .onChange = [&data, id = app.id, words = reach.words](bool on) { data.refuse(id, words, !on); }}));
+    }
     box->addChild(std::move(row));
     box->addChild(line());
   }
-  auto note = m_parts.text(tr(rows.empty() ? "access.nothing" : data.installed(app.id) != nullptr ? "access.note-installed" : "access.note"),
+  const bool fixed = !rows.empty() && rows.front().fixed;
+  auto note = m_parts.text(tr(rows.empty()                             ? "access.nothing"
+                              : fixed                                  ? (rows.front().wide ? "access.note-full" : "access.note-snap")
+                              : data.installed(app.id) != nullptr      ? "access.note-installed"
+                                                                       : "access.note"),
                            Tokens::typeFootnote.size, ColorRole::Label2, 3);
   note->setLineHeight(Tokens::typeFootnote.line * s);
   auto held = ui::column({.align = FlexAlign::Stretch});
@@ -553,13 +691,26 @@ std::unique_ptr<Flex> StorePages::facts(const StorePage& page) {
   const float s = m_parts.scale();
   StoreData& data = m_parts.data();
   auto box = m_parts.plate(tr("fact.title"));
-  box->addChild(pair(tr("fact.version"), page.app.version));
-  box->addChild(line());
-  box->addChild(pair(tr("fact.updated"), store_words::ago(page.app.released, now())));
+  const StoreSource from = data.source(page.app.id);
+  box->addChild(pair(tr("fact.version"), from.version.empty() ? page.app.version : from.version));
+  // The date is Flathub's; the other places don't say when theirs came.
+  if (from.source == "flathub") {
+    box->addChild(line());
+    box->addChild(pair(tr("fact.updated"), store_words::ago(page.app.released, now())));
+  }
   const auto* offer = data.offer(page.app.id);
   if (const StoreInstalled* here = data.installed(page.app.id); here != nullptr) {
     box->addChild(line());
     box->addChild(pair(tr("fact.on-disk"), formatFileSize(here->bytes)));
+  } else if (from.source != "flathub") {
+    if (from.downloadBytes > 0) {
+      box->addChild(line());
+      box->addChild(pair(tr("fact.download"), formatFileSize(from.downloadBytes)));
+    }
+    if (from.installedBytes > 0) {
+      box->addChild(line());
+      box->addChild(pair(tr("fact.on-disk"), formatFileSize(from.installedBytes)));
+    }
   } else if (offer != nullptr && offer->has_value()) {
     box->addChild(line());
     box->addChild(pair(tr("fact.download"), formatFileSize((*offer)->downloadBytes)));
@@ -623,7 +774,9 @@ void StorePages::app(Flex& page, StoreVisit& visit, float width) {
   if (!shown.description.empty()) {
     left->addChild(paragraphs(shown.description));
   }
-  if (!shown.releaseNotes.empty()) {
+  // Another place can have an older version, without what is new here.
+  const StoreSource from = data.source(id);
+  if (!shown.releaseNotes.empty() && (from.source == "flathub" || from.version.contains(shown.app.version))) {
     auto fresh = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s});
     fresh->addChild(m_parts.heading(i18n::tr("store.app.news", "version", shown.app.version), store_words::ago(shown.app.released, now())));
     fresh->addChild(paragraphs(shown.releaseNotes));

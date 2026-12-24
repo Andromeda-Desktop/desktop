@@ -42,7 +42,7 @@ namespace {
   }
 
   std::string actionHint(const StoreData::State& state) {
-    return state.busy() ? tr("cancel") : state.kind == Kind::Failed ? store_words::failure(state.reason) : std::string();
+    return state.fixed ? std::string() : state.busy() ? tr("cancel") : state.kind == Kind::Failed ? store_words::failure(state.reason, state.source) : std::string();
   }
 
   // An image on a plate, both of the node's size: the plate shows until the picture is decoded.
@@ -189,9 +189,11 @@ std::unique_ptr<Button> StoreParts::installButton(const std::string& id, bool pr
   });
   watch(id, [b, primary, size, height = height * s](const StoreData::State& state) {
     b->setText(state.kind == Kind::Available && primary && !size.empty() ? i18n::tr("store.install-size", "size", size)
-               : state.busy() && primary                                 ? tr("cancel")
+               : state.busy() && !state.fixed && primary                 ? tr("cancel")
+               : state.fixed && state.total == 0 && state.kind == Kind::Installing ? tr("waiting")
                                                                          : actionText(state));
     b->setTooltip(actionHint(state));
+    b->setEnabled(!state.fixed);
     if (primary) {
       b->setVariant(state.busy() ? ButtonVariant::Default : ButtonVariant::Primary);
       b->setControlHeight(height); // a variant brings its own
@@ -330,10 +332,10 @@ std::unique_ptr<Flex> StoreParts::tile(const StoreApp& app, float width) {
   words->setMaxWidth(width - Tokens::spaceP8 * s);
   Label* below = static_cast<Label*>(tile->addChild(std::move(words)));
   watch(app.id, [b, below, summary = app.summary, name = app.name](const StoreData::State& state) {
-    b->setVisible(state.kind != Kind::Installed);
+    b->setVisible(state.kind != Kind::Installed && !state.fixed);
     b->setGlyph(state.busy() ? "x" : state.kind == Kind::Failed ? "refresh" : "plus");
     b->setTooltip(state.busy()                 ? tr("cancel")
-                  : state.kind == Kind::Failed ? store_words::failure(state.reason)
+                  : state.kind == Kind::Failed ? store_words::failure(state.reason, state.source)
                                                : i18n::tr("store.install-app", "name", name));
     below->setText(state.busy() ? actionText(state) : state.kind == Kind::Failed ? tr("failed.short") : summary);
   });
