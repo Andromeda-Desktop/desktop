@@ -47,6 +47,8 @@ struct fx_gles_render_pass {
   // The pass target while the optimized blur source draws into its own buffer, else NULL.
   struct fx_framebuffer* optimized_source_parent;
   bool optimized_source_suppress;
+  // The texture whose pixels are exactly what the optimized blur source drew, else NULL
+  struct fx_texture* optimized_source_copy;
   // Reject the frame instead of displaying a partially applied animation.
   bool require_animation_success;
   bool animation_failed;
@@ -163,6 +165,9 @@ struct fx_render_texture_options {
   float liquid;
   // Specular rim only, 0 to 1 (frosted shapes); the shader draws the larger of rim and liquid.
   float rim;
+  // Target pixels per texel along each axis, for a half-size stored blur; 0 means 1. Refraction shifts by target
+  // pixels.
+  int texel_size;
   // Lens strength, 0 to 1: the sharp backdrop shows through the rim band (needs lens_texture).
   float lens;
   // Backdrop pre-mix toward the tint colour: rgb, a = amount 0 to 1 (glass density over a same-tone backdrop).
@@ -445,8 +450,9 @@ bool fx_render_pass_begin_shared_blur(
 void fx_render_pass_end_shared_blur(struct fx_gles_render_pass* pass);
 
 /**
- * Render optimized blur. False when the blur or its copies fail, which leaves
- * the cache stale.
+ * Saves the backdrop that optimized blurs read, for fx_render_pass_add_blur to
+ * blur where glass samples it. False when the copy fails, which leaves the
+ * cache stale.
  */
 bool fx_render_pass_add_optimized_blur(
     struct fx_gles_render_pass* pass, struct fx_render_blur_pass_options* fx_options
@@ -468,7 +474,7 @@ bool fx_render_pass_optimized_blur_stale(const struct fx_gles_render_pass* pass)
 struct fx_framebuffer* fx_render_pass_begin_optimized_source(struct fx_gles_render_pass* pass);
 void fx_render_pass_end_optimized_source(struct fx_gles_render_pass* pass);
 
-/** True when the optimized blur cache holds a valid blur for this pass, so a partial re-render can update it. */
+/** True when the optimized blur cache holds a valid backdrop for this pass, so a partial re-render can update it. */
 bool fx_render_pass_optimized_blur_reusable(const struct fx_gles_render_pass* pass);
 
 /**

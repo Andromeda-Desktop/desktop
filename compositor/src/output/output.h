@@ -336,9 +336,8 @@ namespace andromeda {
     void pollBackdrops();
     static int onEffectFrameTimer(void* data);
     static int onDirectScanoutTimer(void* data);
-    static int onFadeBufferTimer(void* data);
-    // Allocates the buffers of a glass fade one by one while nothing commits: in an opening each would cost a frame.
-    void armFadeBuffers();
+    // Finishes the stored backdrop once this output has shown no new frame for kBackdropSettleQuiet.
+    static int onBackdropSettleTimer(void* data);
 
     void handleFrame();
     // Commits the frame handleFrame built, once the render thread ran its GPU submits (`submitted` false when one
@@ -575,8 +574,9 @@ namespace andromeda {
     wlr_buffer* m_blackFrame = nullptr;
     wl_event_source* m_effectFrameTimer = nullptr;
     wl_event_source* m_directScanoutTimer = nullptr;
-    static constexpr std::chrono::milliseconds kFadeBufferQuiet{100};
-    wl_event_source* m_fadeBufferTimer = nullptr;
+    static constexpr std::chrono::milliseconds kBackdropSettleQuiet{2000};
+    wl_event_source* m_backdropSettleTimer = nullptr;
+    bool m_backdropSettleArmed = false;
     std::chrono::steady_clock::time_point m_lastCommit{};
     // Login cross (output/held_frame.h): the greeter's frame until the shell's wallpaper commits (+300 ms for the bar)
     // or 3 s pass.

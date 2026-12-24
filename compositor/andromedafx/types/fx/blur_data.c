@@ -86,11 +86,18 @@ float blur_data_sigma(const struct blur_data* blur_data) {
   return blur_data->radius > 0.0f ? sqrtf(levels * (5.0f / 18.0f * blur_data->radius * blur_data->radius + 0.3f)) : 0.0f;
 }
 
+bool blur_data_fits_half_size(const struct blur_data* blur_data) {
+  // The last upsample only resamples the half-resolution level (blur_reads_once), and noise has a value per pixel.
+  return blur_data->num_passes >= 2 && blur_data->noise == 0.0f;
+}
+
 int blur_data_reach(const struct blur_data* blur_data) {
   // Past three sigma (and two pixels, for the smallest radii) the kernels weigh under 1/3600 on each side: black
   // turning white there on all four sides moves an 8-bit value by less than half a step at saturation 1.8.
   const float sigma = blur_data_sigma(blur_data);
-  return sigma > 0.0f ? (int)ceilf(3.0f * sigma) + 2 : 0;
+  // A half-size blur renders two pixels around the clip, rounded out to its texels, for the bilinear read.
+  const int margin = blur_data_fits_half_size(blur_data) ? 6 : 2;
+  return sigma > 0.0f ? (int)ceilf(3.0f * sigma) + margin : 0;
 }
 
 float blur_data_strength_for_sigma(const struct blur_data* ref_blur_data, float sigma) {

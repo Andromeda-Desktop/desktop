@@ -261,6 +261,8 @@ namespace andromeda {
     m_backdropTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onBackdropTimer, this);
     m_directScanoutTimer =
         wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onDirectScanoutTimer, this);
+    m_backdropSettleTimer =
+        wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onBackdropSettleTimer, this);
 
     applyCursorConfig();
     m_createdMode = m_server->pendingOutputMode();
@@ -2092,9 +2094,9 @@ namespace andromeda {
       wl_event_source_remove(m_directScanoutTimer);
       m_directScanoutTimer = nullptr;
     }
-    if (m_fadeBufferTimer != nullptr) {
-      wl_event_source_remove(m_fadeBufferTimer);
-      m_fadeBufferTimer = nullptr;
+    if (m_backdropSettleTimer != nullptr) {
+      wl_event_source_remove(m_backdropSettleTimer);
+      m_backdropSettleTimer = nullptr;
     }
     if (m_animationRenderLocked) {
       wlr_output_lock_attach_render(m_output, false);
@@ -3886,46 +3888,31 @@ namespace andromeda {
       self->forgetFrame();
     }
     self->m_lastCommit = std::chrono::steady_clock::now();
-    self->armFadeBuffers();
-  }
-
-  void Output::armFadeBuffers() {
-    if (!m_output->enabled || !fx_renderer_fade_buffers_missing(m_output)) {
-      return;
-    }
-    if (m_fadeBufferTimer == nullptr) {
-      m_fadeBufferTimer =
-          wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onFadeBufferTimer, this);
-    }
-    if (m_fadeBufferTimer != nullptr) {
-      wl_event_source_timer_update(m_fadeBufferTimer, static_cast<int>(kFadeBufferQuiet.count()));
+    if (!self->m_backdropSettleArmed
+        && self->m_backdropSettleTimer != nullptr
+        && self->m_optimizedBlur != nullptr
+        && pixman_region32_not_empty(&self->m_optimizedBlur->pending)) {
+      self->m_backdropSettleArmed = true;
+      wl_event_source_timer_update(self->m_backdropSettleTimer, static_cast<int>(kBackdropSettleQuiet.count()));
     }
   }
 
-  int Output::onFadeBufferTimer(void* data) {
+  int Output::onBackdropSettleTimer(void* data) {
     auto* self = static_cast<Output*>(data);
-    if (!self->m_output->enabled || !outputFrameAllowed(self->m_server->stopping(), self->m_server->session())) {
+    self->m_backdropSettleArmed = false;
+    if (!self->m_output->enabled || self->m_optimizedBlur == nullptr) {
       return 0;
     }
-    // The allocation blocks every output, so all of them have to be still, with no frame on its way.
-    const auto quietSince = std::chrono::steady_clock::now() - kFadeBufferQuiet;
-    const bool busy = self->m_server->configuredWorkPending()
-        || fx_renderer_work_pending(self->m_server->renderer())
-        || std::ranges::any_of(self->m_server->outputs(), [&](const auto& output) {
-             return output->m_lastCommit > quietSince || !output->renderIdle()
-                 || (output->m_output->enabled && output->m_sceneOutput != nullptr
-                     && wlr_scene_output_needs_frame(output->m_sceneOutput));
-           });
-    if (!busy) {
-      const bool prepared = fx_renderer_prepare_fade_buffer(self->m_output);
-      // Counts as a commit, failed or not: another output whose timer is due now waits its turn.
-      self->m_lastCommit = std::chrono::steady_clock::now();
-      if (!prepared) {
-        // The next commit tries again.
-        return 0;
-      }
+    const auto still =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - self->m_lastCommit);
+    if (still < kBackdropSettleQuiet) {
+      self->m_backdropSettleArmed = true;
+      wl_event_source_timer_update(
+          self->m_backdropSettleTimer, static_cast<int>((kBackdropSettleQuiet - still).count()) + 1
+      );
+      return 0;
     }
-    self->armFadeBuffers();
+    wlr_scene_optimized_blur_settle(self->m_optimizedBlur);
     return 0;
   }
 
