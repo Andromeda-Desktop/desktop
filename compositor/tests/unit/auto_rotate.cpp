@@ -94,3 +94,5 @@ ANDROMEDA_TEST(displaysRightAndBelowStayNextToATurnedPanel) {
   CHECK_EQ(shift({100, -1030}), (std::array{0, 0}));
   CHECK_EQ(shiftBesideTurn(panel, landscape, landscape, {2020, 50}), (std::array{0, 0}));
 }
+
+int main() { return RUN_TESTS(); }
