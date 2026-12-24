@@ -478,6 +478,12 @@ void fx_render_pass_end_optimized_source(struct fx_gles_render_pass* pass);
 bool fx_render_pass_optimized_blur_reusable(const struct fx_gles_render_pass* pass);
 
 /**
+ * Stores the saved backdrop blurred at full strength over the whole output, so that the first draw of a full-screen
+ * blur (the overview) only copies it.
+ */
+void fx_render_pass_store_full_blur(struct fx_gles_render_pass* pass, const struct blur_data* blur_data);
+
+/**
  * Render from one buffer to another. False when the source cannot be sampled.
  */
 bool fx_render_pass_read_to_buffer(

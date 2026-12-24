@@ -322,8 +322,8 @@ struct wlr_scene_optimized_blur {
   bool dirty;
   // Layout coordinates. Stale parts of the cache that no blur node samples yet.
   pixman_region32_t pending;
-  // Frames the cache rendered while pending stayed the same; 0 when pending grew or emptied.
-  unsigned pending_age;
+  // The cache changed since its full-strength blur was stored, and a still output asked for the frame that stores it.
+  bool full_blur_due, settling;
   // Visible parts of the blur nodes that sample the cache, as of scene update_serial.
   pixman_region32_t consumers;
   uint64_t consumers_serial;
@@ -1246,17 +1246,14 @@ void wlr_scene_optimized_blur_set_size(struct wlr_scene_optimized_blur* blur_nod
  */
 void wlr_scene_optimized_blur_mark_dirty(struct wlr_scene_optimized_blur* blur_node);
 
-/**
- * Tells the renderer that only the layout-coordinate box changed. The cache
- * re-renders the box grown by the blur reach, and only where a blur node
- * samples it.
- */
-void wlr_scene_optimized_blur_mark_dirty_box(struct wlr_scene_optimized_blur* blur_node, const struct wlr_box* box);
+/** Whether wlr_scene_optimized_blur_settle has work. */
+bool wlr_scene_optimized_blur_unsettled(struct wlr_scene_optimized_blur* blur_node);
 
 /**
- * Asks for one frame that renders what still waits in pending. Call it when the output is still: the work then
- * happens outside any animation, and a finished cache lets the renderer drop its copy of the wallpaper. Returns
- * false when nothing waits or no blur node samples the cache.
+ * Asks for one frame that renders what still waits in pending and stores the cache's full-strength blur, which the
+ * overview shows from its first frame on. Call it when the output is still: the work then happens outside any
+ * animation, and a finished cache lets the renderer drop its copy of the wallpaper. Returns false when nothing waits
+ * or no blur node samples the cache.
  */
 bool wlr_scene_optimized_blur_settle(struct wlr_scene_optimized_blur* blur_node);
 
