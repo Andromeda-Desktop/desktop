@@ -26,26 +26,6 @@ namespace settings {
 
     constexpr float kFieldWidth = 240.0F;
 
-    std::unique_ptr<Node> valueLabel(std::string text, float scale) {
-      return ui::label({.text = std::move(text), .fontSize = Style::fontSizeBody * scale,
-                        .color = colorSpecFromRole(ColorRole::Label2)});
-    }
-
-    void addLinkRow(Flex& card, std::string_view glyph, std::string label, std::string value, std::string detail,
-                    bool enabled, const SettingsPrivacyContext& ctx) {
-      const float scale = ctx.scale;
-      auto r = row(scale);
-      r->setGap(Style::spaceMd * scale);
-      r->addChild(symbol(glyph, Style::fontSizeBody * scale, ColorRole::Label2));
-      r->addChild(title(label, scale));
-      r->addChild(valueLabel(std::move(value), scale));
-      if (enabled) {
-        r->addChild(chevronButton(std::move(label), scale,
-                               [open = ctx.openDetail, detail = std::move(detail)] { open(detail); }));
-      }
-      card.addChild(std::move(r));
-    }
-
     std::unique_ptr<Node> settingToggle(bool on, std::vector<std::string> path, const SettingsPrivacyContext& ctx) {
       return ui::toggle({
           .checked = on,
@@ -263,29 +243,40 @@ namespace settings {
       content.addChild(std::move(actions));
     }
 
+    // An app's own icon, or a plain window for a program that has none.
+    std::unique_ptr<Node> iconOf(const std::string& app, const SettingsPrivacyContext& ctx) {
+      auto icon = app.empty() ? nullptr : ctx.appIcon(app, Tokens::spaceP20 * ctx.scale);
+      return icon != nullptr ? std::move(icon) : symbol("app-window", Tokens::spaceP20 * ctx.scale, ColorRole::Label2);
+    }
+
     void addAccessPage(Flex& content, const SettingsPrivacyContext& ctx, const AccessKindView& kind) {
       const float scale = ctx.scale;
       if (kind.apps.empty()) {
         addEmptyState(content, kind.glyph, i18n::tr("settings.privacy.access-none"), scale);
         return;
       }
-      Flex* card = addCard(content, scale);
+      auto apps = pieces::pairs(scale);
       for (const auto& app : kind.apps) {
-        auto r = row(scale);
-        r->addChild(title(app.label, scale));
+        std::unique_ptr<Node> action;
         if (kind.tokens) {
-          r->addChild(plainButton(i18n::tr("settings.privacy.remove"), ButtonVariant::Destructive, scale,
-                                  [set = ctx.setAccess, table = kind.table, id = app.id] { set(table, id, false); }));
+          action = dangerTextButton(
+              i18n::tr("settings.privacy.remove"), scale,
+              [set = ctx.setAccess, table = kind.table, id = app.id] { set(table, id, false); }
+          );
         } else {
-          r->addChild(ui::toggle({
+          action = ui::toggle({
               .checked = app.allowed,
               .scale = scale,
               .onChange = [set = ctx.setAccess, table = kind.table, id = app.id](bool on) { set(table, id, on); },
-          }));
+          });
         }
-        card->addChild(std::move(r));
+        apps->addChild(
+            pieces::app(
+                iconOf(app.id, ctx), app.id.empty() ? app.label : ctx.appName(app.id), std::move(action), nullptr, scale
+            )
+        );
       }
-      addSettingsRowSeparators(*card, scale);
+      content.addChild(std::move(apps));
       addStatus(content, ctx);
     }
 
@@ -478,34 +469,31 @@ namespace settings {
         addStatus(content, ctx);
         return;
       }
-      Flex* card = addCard(content, scale);
+      content.addChild(pieces::heading(i18n::tr("settings.privacy.apps"), scale, std::move(add)));
+      auto apps = pieces::pairs(scale);
       for (const auto& path : ctx.trustedApps->paths) {
-        auto r = row(scale);
-        r->setGap(Style::spaceMd * scale);
-        r->setMinHeight(Tokens::sizeRowTwo * scale);
-        r->addChild(symbol("app-window", Style::fontSizeBody * scale, ColorRole::Label2));
-        auto text = ui::column({.align = FlexAlign::Start, .flexGrow = 1.0F});
-        text->addChild(ui::label({.text = std::filesystem::path(path).filename().string(),
-                                  .fontSize = Style::fontSizeBody * scale,
-                                  .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}));
-        text->addChild(ui::label({.text = path, .fontSize = Tokens::typeFootnote.size * scale,
-                                  .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1}));
-        r->addChild(std::move(text));
-        r->addChild(plainButton(i18n::tr("settings.privacy.remove"), ButtonVariant::Destructive, scale,
-                                [remove = ctx.removeTrustedApp, path] { remove(path); }));
-        card->addChild(std::move(r));
+        apps->addChild(
+            pieces::app(
+                iconOf({}, ctx), std::filesystem::path(path).filename().string(),
+                dangerTextButton(
+                    i18n::tr("settings.privacy.remove"), scale, [remove = ctx.removeTrustedApp, path] { remove(path); }
+                ),
+                ui::label({
+                    .text = path,
+                    .fontSize = Style::fontSizeCaption * scale,
+                    .color = colorSpecFromRole(ColorRole::Label2),
+                    .maxLines = 1,
+                    .ellipsize = TextEllipsize::Middle,
+                }),
+                scale
+            )
+        );
       }
-      auto actions = row(scale);
-      actions->addChild(std::move(add));
-      card->addChild(std::move(actions));
-      addSettingsRowSeparators(*card, scale);
+      content.addChild(std::move(apps));
       addStatus(content, ctx);
-      auto note = row(scale);
-      note->addChild(ui::label({.text = i18n::tr("settings.privacy.screen-input-note"),
-                                .fontSize = Style::fontSizeCaption * scale,
-                                .color = colorSpecFromRole(ColorRole::Label2)}));
-      content.addChild(std::move(note));
+      content.addChild(pieces::note(i18n::tr("settings.privacy.screen-input-note"), scale));
     }
+
     // One way to sign in: what it is, how it stands, and its page; `on` is its switch, once it is set up.
     void addWay(
         Flex& ways, std::string_view glyph, const std::string& name, std::string state, std::string_view kind,
@@ -574,6 +562,36 @@ namespace settings {
         rows.line(content, row, row->title);
       }
     }
+
+    // One thing apps may use: its name, and the icons of the apps that do.
+    void addUse(
+        Flex& uses, std::string_view glyph, const std::string& name, const std::vector<std::string>& apps,
+        const std::string& kind, bool loaded, const SettingsPrivacyContext& ctx
+    ) {
+      constexpr std::size_t kIcons = 5;
+      const float scale = ctx.scale;
+      auto users =
+          ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * scale, .minHeight = Tokens::spaceP20 * scale});
+      for (std::size_t i = 0; i < std::min(apps.size(), kIcons); ++i) {
+        users->addChild(iconOf(apps[i], ctx));
+      }
+      if (loaded && (apps.empty() || apps.size() > kIcons)) {
+        users->addChild(makeLabel(
+            apps.empty() ? i18n::tr("settings.privacy.access-no-apps") : "+" + std::to_string(apps.size() - kIcons),
+            Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2)
+        ));
+      }
+      auto open = loaded
+          ? chevronButton(
+                name, scale, [open = ctx.openDetail, detail = "privacy:" + name + "\t" + kind] { open(detail); }
+            )
+          : nullptr;
+      uses.addChild(
+          pieces::app(
+              symbol(glyph, Tokens::spaceP20 * scale, ColorRole::Label2), name, std::move(open), std::move(users), scale
+          )
+      );
+    }
   } // namespace
 
   void addSettingsPrivacy(Flex& content, const SettingsPrivacyContext& ctx) {
@@ -611,39 +629,48 @@ namespace settings {
     const bool shortcutsRow = ctx.shortcuts != nullptr && ctx.shortcuts->load == global_shortcuts::Load::Ready;
     const bool trustedRow = ctx.trustedApps != nullptr && ctx.trustedApps->load == TrustedAppsView::Load::Ready;
     if (!ctx.access.empty() || shortcutsRow || trustedRow) {
-      Flex* access = addSection(content, i18n::tr("settings.privacy.app-access"), nullptr, scale);
+      content.addChild(pieces::heading(i18n::tr("settings.privacy.app-access"), scale));
+      auto uses = pieces::quarters(scale);
+      for (const auto& kind : ctx.access) {
+        std::vector<std::string> apps;
+        for (const auto& app : kind.apps) {
+          if (app.allowed) {
+            apps.push_back(app.id);
+          }
+        }
+        addUse(*uses, kind.glyph, i18n::tr(kind.titleKey), apps, "access:" + kind.table, kind.loaded, ctx);
+      }
       if (trustedRow) {
-        const std::size_t apps = ctx.trustedApps->paths.size();
-        const std::string trustedTitle = i18n::tr("settings.privacy.screen-input");
-        addLinkRow(*access, "pointer", trustedTitle,
-                   apps == 0 ? i18n::tr("settings.privacy.access-no-apps")
-                             : countText(apps, "settings.privacy.apps-one", "settings.privacy.apps-many"),
-                   "privacy:" + trustedTitle + "\ttrusted-apps", true, ctx);
+        addUse(
+            *uses, "pointer", i18n::tr("settings.privacy.screen-input"), ctx.trustedApps->paths, "trusted-apps", true,
+            ctx
+        );
       }
       if (shortcutsRow) {
-        const std::size_t apps = ctx.shortcuts->apps.size();
-        const std::string shortcutsTitle = i18n::tr("settings.privacy.global-shortcuts");
-        addLinkRow(*access, "keyboard", shortcutsTitle,
-                   apps == 0 ? i18n::tr("settings.privacy.access-no-apps")
-                             : countText(apps, "settings.privacy.apps-one", "settings.privacy.apps-many"),
-                   "privacy:" + shortcutsTitle + "\tglobal-shortcuts", true, ctx);
+        std::vector<std::string> apps;
+        for (const auto& app : ctx.shortcuts->apps) {
+          apps.push_back(app.id);
+        }
+        addUse(*uses, "keyboard", i18n::tr("settings.privacy.global-shortcuts"), apps, "global-shortcuts", true, ctx);
       }
-      for (const auto& kind : ctx.access) {
-        const auto allowed = std::ranges::count_if(kind.apps, [](const auto& app) { return app.allowed; });
-        std::string value = !kind.loaded ? std::string{}
-                            : allowed == 0 ? i18n::tr("settings.privacy.access-no-apps")
-                                           : countText(static_cast<std::size_t>(allowed), "settings.privacy.apps-one",
-                                                       "settings.privacy.apps-many");
-        const std::string kindTitle = i18n::tr(kind.titleKey);
-        addLinkRow(*access, kind.glyph, kindTitle, std::move(value), "privacy:" + kindTitle + "\taccess:" + kind.table,
-                   kind.loaded, ctx);
-      }
-      addSettingsRowSeparators(*access, scale);
-      auto note = row(scale);
-      note->addChild(ui::label({.text = i18n::tr("settings.privacy.microphone-note"),
-                                .fontSize = Style::fontSizeCaption * scale,
-                                .color = colorSpecFromRole(ColorRole::Label2)}));
-      content.addChild(std::move(note));
+      content.addChild(std::move(uses));
+      content.addChild(pieces::note(i18n::tr("settings.privacy.microphone-note"), scale));
+    }
+
+    const RowPieces rows(*ctx.factory, ctx.rows);
+    const SettingEntry* find = rows.row("location.auto_locate");
+    const SettingEntry* city = rows.row("location.address");
+    if (find != nullptr || city != nullptr) {
+      content.addChild(pieces::heading(i18n::tr("settings.privacy.where"), scale));
+      auto where = pieces::pairs(scale);
+      rows.line(*where, find, i18n::tr("settings.privacy.find-me"), "current-location");
+      rows.line(*where, city, i18n::tr("settings.privacy.city"), "map-pin");
+      content.addChild(std::move(where));
+      content.addChild(pieces::note(i18n::tr("settings.privacy.where-note"), scale));
+    }
+    if (const SettingEntry* time = rows.row("shell.screen_time_enabled"); time != nullptr) {
+      content.addChild(pieces::heading(i18n::tr("settings.privacy.screen-time"), scale));
+      rows.line(content, time, i18n::tr("settings.privacy.count-apps"), "clock");
     }
   }
 

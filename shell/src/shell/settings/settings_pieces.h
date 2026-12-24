@@ -61,7 +61,7 @@ namespace settings::pieces {
   [[nodiscard]] std::unique_ptr<Flex>
   line(std::string_view glyph, std::string title, std::unique_ptr<Node> control, float scale);
 
-  // An app: its picture and name with a small `action` at the end, over its control.
+  // An app: its picture and name with a small `action` at the end, over its control; both may be missing.
   [[nodiscard]] std::unique_ptr<Flex>
   app(std::unique_ptr<Node> icon, std::string label, std::unique_ptr<Node> action, std::unique_ptr<Node> control,
       float scale);

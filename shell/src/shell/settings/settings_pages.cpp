@@ -459,7 +459,9 @@ namespace settings {
          "shell.screenshot.annotate", "shell.screenshot.pipe_to_command", "shell.screenshot.pipe_command",
          "shell.screenshot.show_cursor", "shell.screenshot.freeze_screen", "shell.screenshot.remember_last_region",
          // The Users and password page's.
-         "shell.avatar_path", "shell.password_style"}
+         "shell.avatar_path", "shell.password_style",
+         // The Privacy page's.
+         "location.auto_locate", "location.address", "shell.screen_time_enabled"}
     );
 
     const RowRule* rowRule(const SettingEntry& entry) {

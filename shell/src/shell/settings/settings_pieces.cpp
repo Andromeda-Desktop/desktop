@@ -247,7 +247,9 @@ namespace settings::pieces {
       top->addChild(std::move(action));
     }
     piece->addChild(std::move(top));
-    piece->addChild(std::move(control));
+    if (control != nullptr) {
+      piece->addChild(std::move(control));
+    }
     return piece;
   }
 
