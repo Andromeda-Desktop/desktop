@@ -2237,7 +2237,10 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
                                                                  .placeVideo = m_host.galleryPlaceVideo,
                                                                  .toggleVideo = m_host.galleryToggleVideo,
                                                                  .stopVideo = m_host.galleryStopVideo,
-                                                                 .motionVideo = m_host.galleryMotionVideo},
+                                                                 .motionVideo = m_host.galleryMotionVideo,
+                                                                 .editable = m_host.galleryEditable,
+                                                                 .photoEdit = m_host.galleryEdit,
+                                                                 .menu = m_host.contextMenu},
                                                m_galleryState);
   gallery->setVisible(m_options.view == View::Gallery);
   gallery->setZIndex(2);
@@ -4487,8 +4490,39 @@ void FileBrowser::galleryVideoEnded() {
   }
 }
 
-void FileBrowser::refreshGallery() {
+bool FileBrowser::editPhoto(std::shared_ptr<PhotoEditor::Session> session) {
+  if (m_options.view != View::Gallery || m_ui == nullptr || m_ui->gallery == nullptr) {
+    return false;
+  }
+  m_ui->gallery->beginEdit(session);
+  return m_ui->gallery->editing() == session;
+}
+
+std::shared_ptr<PhotoEditor::Session> FileBrowser::photoEdit() const {
+  return m_ui != nullptr && m_ui->gallery != nullptr ? m_ui->gallery->editing() : nullptr;
+}
+
+void FileBrowser::syncPhotoEdit() {
   if (m_ui != nullptr && m_ui->gallery != nullptr) {
+    m_ui->gallery->syncEdit();
+  }
+}
+
+void FileBrowser::endPhotoEdit() {
+  if (m_ui != nullptr && m_ui->gallery != nullptr) {
+    m_ui->gallery->endEdit();
+  }
+}
+
+bool FileBrowser::photoEditKey(const KeyboardEvent& event) {
+  return m_ui != nullptr && m_ui->gallery != nullptr && m_ui->gallery->editKey(event);
+}
+
+void FileBrowser::refreshGallery(bool info) {
+  if (m_ui != nullptr && m_ui->gallery != nullptr) {
+    if (info) {
+      m_ui->gallery->reloadInfo();
+    }
     m_ui->gallery->refresh();
   }
 }
@@ -4542,7 +4576,10 @@ void FileBrowser::setView(View view) {
   const auto own = [](View v) { return v == View::Columns || v == View::Gallery; };
   const bool fromOwn = own(m_options.view);
   if (m_options.view == View::Gallery) {
-    // Leaving the Gallery ends its video and forgets its zoom, card and slideshow.
+    // Leaving the Gallery ends its video and an unsaved edit, and forgets its zoom, card and slideshow.
+    if (m_ui != nullptr && m_ui->gallery != nullptr) {
+      m_ui->gallery->dropEdit();
+    }
     if (m_host.galleryStopVideo) {
       m_host.galleryStopVideo();
     }
@@ -5643,6 +5680,10 @@ bool FileBrowser::onKey(const KeyboardEvent& event) {
     }
     if (event.sym == XKB_KEY_i && m_ui->gallery != nullptr) {
       m_ui->gallery->toggleInfo();
+      return true;
+    }
+    if (event.sym == XKB_KEY_e && m_host.galleryAction) {
+      galleryAction("edit", 0.0F, 0.0F);
       return true;
     }
     if (event.sym == XKB_KEY_r && m_host.galleryAction) {

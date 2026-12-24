@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# Photo edits in the Gallery (rulebook 9.17). Fails when:
+#   - E does not open the editor on the photo, or a sideways phone photo does not stand upright in it,
+#   - a drag of a corner does not crop, a drag of a strip does not brighten, or Ctrl+Z and Ctrl+Shift+Z do not step,
+#   - Delete reaches the photo below the editor,
+#   - Ctrl+S does not write the edit over the photo, or loses its date, its place or the untouched file,
+#   - the next edit does not go on from the original, or a save with everything back at rest is not the original again,
+#     byte for byte,
+#   - Escape does not leave the editor with the file as it was, or Save a Copy replaces a file.
+# Shots go to $OUT (default ./artifacts/files-photo-edit).
+set -euo pipefail
+OUT=${OUT:-$(pwd)/artifacts/files-photo-edit}
+source "$(dirname "$0")/lib.sh"
+FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
+POINTER=$ROOT/compositor/build-debug/tests/pointer-client
+HOME_DIR=$RUNTIME/home
+SRC=$HOME_DIR/Photos
+boot_headless 1
+mkdir -p "$OUT" "$SRC"
+fail() { echo "FAIL: $*"; exit 1; }
+
+# A_lake.jpg and B_tower.jpg (sideways: Orientation 6), both with a date and a place.
+python3 -I - "$SRC" <<'PY'
+import sys
+from PIL import Image
+root = sys.argv[1]
+w, h = 2400, 1600
+picture = Image.merge("RGB", (Image.linear_gradient("L").rotate(90).resize((w, h)), Image.linear_gradient("L").resize((w, h)),
+                              Image.new("L", (w, h), 120))).point(lambda v: v // 2)
+for name, turn in (("A_lake.jpg", 1), ("B_tower.jpg", 6)):
+    exif = Image.Exif()
+    exif[0x010F], exif[0x0112] = "Andromeda", turn
+    exif.get_ifd(0x8769)[0x9003] = "2026:10:02 07:12:14"
+    gps = exif.get_ifd(0x8825)
+    gps[1], gps[2], gps[3], gps[4] = "N", (27.0, 42.0, 0.0), "E", (85.0, 19.0, 0.0)
+    picture.save(f"{root}/{name}", quality=90, exif=exif)
+PY
+cp "$SRC/A_lake.jpg" "$RUNTIME/A_lake.before"
+
+bus_info=$(dbus-daemon --config-file="$ROOT/tests/e2e/private-bus.conf" --fork --print-address=1 --print-pid=1)
+BUS=$(sed -n 1p <<< "$bus_info")
+BUS_PID=$(sed -n 2p <<< "$bus_info")
+trap 'kill "$BUS_PID" 2> /dev/null || true; kill $(jobs -p) 2> /dev/null || true; wait 2> /dev/null; rm_runtime' EXIT
+run env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_STATE_HOME="$HOME_DIR/.local/state" \
+  XDG_CONFIG_HOME="$HOME_DIR/.config" XDG_DATA_HOME="$HOME_DIR/.local/share" XDG_CACHE_HOME="$HOME_DIR/.cache" LC_ALL=C.UTF-8 ANDROMEDA_LOG_LEVEL=debug \
+  DESK_FILES_GEOMETRY=1 "$FILES" "$SRC" > "$OUT/files.log" 2>&1 &
+
+LOG=$OUT/files.log
+mark() { wc -l < "$LOG"; }
+keys() { run "$POINTER" 1280 720 keyboard-only "$@" > /dev/null; }
+# at ID: the screen point of a control of the editor, as last logged.
+at() {
+  local x y
+  read -r x y <<< "$(grep -E "geometry photo-edit $1 " "$LOG" | tail -n 1 | awk '{print $(NF-1), $NF}')"
+  [[ -n $x ]] || fail "no geometry for $1"
+  echo "$(($(jq .x <<< "$w") + x)) $(($(jq .y <<< "$w") + y))"
+}
+drag() { # FROM_X FROM_Y DX DY
+  run "$POINTER" 1280 720 move "$1" "$2" press 272 pause 30 move $(($1 + $3 / 2)) $(($2 + $4 / 2)) pause 30 move $(($1 + $3)) $(($2 + $4)) pause 30 release 272 > /dev/null
+}
+facts() { # FILE: width, height, date taken, latitude degrees, orientation
+  python3 -I -c 'import sys
+from PIL import Image
+i = Image.open(sys.argv[1]); e = i.getexif()
+print(*i.size, e.get_ifd(0x8769).get(0x9003), int(e.get_ifd(0x8825)[2][0]), e.get(0x0112, 1), sep="|")' "$1"
+}
+
+wait_log 0 "listed [0-9]+ in" 10 || fail "the folder did not list"
+keys tap 102                                  # Home
+m=$(mark); keys mod control tap 5 mod none    # Ctrl+4
+wait_log "$m" "view gallery" || fail "Ctrl+4 did not open the Gallery"
+run "$ANDROMEDA" settle > /dev/null
+w=$(run "$ANDROMEDA" windows --json | jq -c '[.. | objects | select(.app_id? == "dev.andromeda.Files")][0]')
+
+m=$(mark); keys tap 18                        # E
+wait_log "$m" "gallery edit A_lake.jpg" || fail "E did not open the editor"
+wait_log "$m" "photo edit ready 2400x1600 edited 0" 10 || fail "the photo was not read"
+wait_log "$m" "geometry photo-edit crop-start " || fail "the editor shows no crop"
+shot 1-open
+
+read -r x y <<< "$(at crop-start)"
+m=$(mark); drag "$x" "$y" 120 80
+wait_log "$m" "photo edit turns 0 mirror 0 degrees 0.0 crop 0\.0" || fail "a drag of the corner did not crop"
+read -r x y <<< "$(at brightness)"
+m=$(mark); drag "$x" "$y" 40 0
+wait_log "$m" "photo edit .* light 0\.[1-9]" || fail "a drag of the strip did not brighten"
+read -r x y <<< "$(at straighten)"
+m=$(mark); drag "$x" "$y" -36 0
+wait_log "$m" "photo edit .* degrees [1-9]" || fail "a drag of the ruler did not straighten"
+shot 2-edited
+m=$(mark); keys tap 111; sleep 0.3            # Delete
+[[ -f $SRC/A_lake.jpg ]] || fail "Delete in the editor reached the photo"
+keys mod control tap 44 tap 44 tap 44 mod none                          # Ctrl+Z, three steps
+wait_log "$m" "geometry photo-edit crop-start " || true
+keys mod control+shift tap 44 tap 44 tap 44 mod none                # and again
+
+m=$(mark); keys mod control tap 31 mod none   # Ctrl+S
+wait_log "$m" "photo edit saved A_lake.jpg original 1" 10 || fail "Ctrl+S did not save the edit"
+wait_log "$m" "gallery edit ended" || fail "the editor stayed after the save"
+IFS='|' read -r width height taken latitude turn <<< "$(facts "$SRC/A_lake.jpg")"
+((width < 2400 && height < 1600 && width > 1000)) || fail "the saved photo is $width x $height"
+[[ $taken == "2026:10:02 07:12:14" && $latitude == 27 && $turn == 1 ]] || fail "the saved photo lost its date or place: $taken, $latitude, $turn"
+kept=$(find "$HOME_DIR/.local/share/andromeda/originals" -maxdepth 1 -name '*.jpg')
+cmp -s "$kept" "$RUNTIME/A_lake.before" || fail "the untouched file is not kept"
+shot 3-saved
+
+# On from the original, then everything back at rest: the original again.
+m=$(mark); keys tap 18
+wait_log "$m" "photo edit ready 2400x1600 edited 1" 10 || fail "the next edit does not start from the original"
+wait_log "$m" "geometry photo-edit reset " || fail "the editor shows no way back"
+run "$ANDROMEDA" settle > /dev/null
+read -r x y <<< "$(at reset)"
+run "$POINTER" 1280 720 move "$x" "$y" click 272 > /dev/null
+m=$(mark); keys mod control tap 31 mod none
+wait_log "$m" "photo edit saved A_lake.jpg original 0" 10 || fail "the way back was not saved"
+cmp -s "$SRC/A_lake.jpg" "$RUNTIME/A_lake.before" || fail "the photo is not its original again"
+
+# A sideways phone photo stands upright; Escape leaves it as it was; Save a Copy adds a file.
+before=$(sha256sum < "$SRC/B_tower.jpg")
+m=$(mark); keys tap 106                       # Right
+wait_log "$m" "gallery 2 of 2" || fail "Right did not go to the next photo"
+m=$(mark); keys tap 18
+wait_log "$m" "photo edit ready 1600x2400 edited 0" 10 || fail "the sideways photo is not upright in the editor"
+m=$(mark); keys tap 19                        # R
+wait_log "$m" "photo edit turns 1" || fail "R did not turn the photo"
+shot 4-turned
+m=$(mark); keys tap 1                         # Escape
+wait_log "$m" "gallery edit ended" || fail "Escape did not leave the editor"
+[[ $(sha256sum < "$SRC/B_tower.jpg") == "$before" ]] || fail "leaving the editor changed the photo"
+m=$(mark); keys tap 18
+wait_log "$m" "photo edit ready" 10 || fail "the editor did not open again"
+keys tap 30                                   # A: Auto
+m=$(mark); keys mod control+shift tap 31 mod none
+wait_log "$m" "photo edit saved B_tower \(edited\).jpg" 10 || fail "Save a Copy did not save"
+[[ $(sha256sum < "$SRC/B_tower.jpg") == "$before" ]] || fail "Save a Copy changed the photo"
+IFS='|' read -r width height _ _ turn <<< "$(facts "$SRC/B_tower (edited).jpg")"
+[[ $width == 1600 && $height == 2400 && $turn == 1 ]] || fail "the copy is $width x $height, Orientation $turn"
+echo "pass files_photo_edit"

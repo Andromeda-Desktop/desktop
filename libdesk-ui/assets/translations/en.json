@@ -7480,6 +7480,38 @@
     "properties": "Properties"
   },
   "desk": {
+    "photo": {
+      "auto": "Auto",
+      "auto-tip": "Brighten the photo to suit it (A)",
+      "before": "Hold to see it before",
+      "brightness": "Brightness",
+      "cancel": "Leave without saving (Esc)",
+      "contrast": "Contrast",
+      "crop": "Crop",
+      "mirror": "Mirror (M)",
+      "note-kept": "The original is kept",
+      "note-new": "Saves as a new photo",
+      "note-pictures": "Saves to Pictures",
+      "original-kept": "Original kept",
+      "save": "Save",
+      "save-copy": "Save a Copy",
+      "save-copy-note": "A new photo beside this one",
+      "save-more": "More ways to save",
+      "save-note": "Replaces the photo, keeps the original",
+      "save-tip": "Save (Ctrl+S)",
+      "saving": "Saving…",
+      "shape": {
+        "free": "Free",
+        "original": "Original",
+        "square": "Square",
+        "tip": "Shape",
+        "upright": "Upright"
+      },
+      "straighten": "Straighten",
+      "to-original": "Back to the original",
+      "turn": "Turn (R)",
+      "warmth": "Warmth"
+    },
     "edit": {
       "copy": "Copy",
       "cut": "Cut",

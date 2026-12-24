@@ -33,12 +33,14 @@ _gio_unix_dep = dependency('gio-unix-2.0') # GUnixMountMonitor, GDesktopAppInfo
 add_project_arguments('-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"', language: 'cpp')
 # The terminal pane's strings: Andromeda Terminal (a dependency of the package) installs that catalog.
 add_project_arguments('-DANDROMEDA_TERMINAL_TRANSLATIONS_DIR="' + meson.current_source_dir() / '..' / 'terminal' / 'translations' + '"', language: 'cpp')
+# Photo edits read HEIC, AVIF, JPEG XL and TIFF through it, loaded on first use (photo_codec.cpp).
+_glycin_headers = dependency('glycin-2').partial_dependency(compile_args: true, includes: true)
 _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
 
 _files_lib = static_library('files_core',
   sources: files('src/trash.cpp', 'src/archive_listing.cpp', 'src/permission_access.cpp', 'src/server_url.cpp',
     'src/tags.cpp', 'src/exif_date.cpp', 'src/state_file.cpp', 'src/admin_session.cpp', 'src/pdf_save.cpp',
-    'src/files_settings.cpp'),
+    'src/files_settings.cpp', 'src/photo_meta.cpp', 'src/photo_save.cpp'),
   dependencies: _desk_app_dep.partial_dependency(compile_args: true, includes: true, sources: true),
   cpp_args: _warnings,
 )
@@ -78,7 +80,9 @@ _files_app = shared_library('andromeda-files',
     'src/details_pane.cpp',
     'src/job_pill.cpp',
     'src/files_window.cpp',
+    'src/files_window_photo.cpp',
     'src/pane_stack.cpp',
+    'src/photo_codec.cpp',
     'src/view_store.cpp',
     'src/service_menus.cpp',
     'src/files_window_picker.cpp',
@@ -97,7 +101,7 @@ _files_app = shared_library('andromeda-files',
   ),
   link_with: _files_lib,
   dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _gio_unix_dep, _desk_term_dep,
-    _preview_media_dep],
+    _preview_media_dep, _glycin_headers],
   cpp_args: _warnings,
   install: true,
   install_dir: _app_dir,
@@ -121,6 +125,8 @@ test('server_url', executable('server_url_test', 'tests/server_url_test.cpp', li
 test('exif_date', executable('exif_date_test', 'tests/exif_date_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('pdf_save', executable('pdf_save_test', 'tests/pdf_save_test.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+test('photo_save', executable('photo_save_test', 'tests/photo_save_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('print_settings', executable('print_settings_test', 'tests/print_settings_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))

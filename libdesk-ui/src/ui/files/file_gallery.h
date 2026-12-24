@@ -5,6 +5,7 @@
 #include "render/animation/animation_manager.h"
 #include "render/scene/node.h"
 #include "ui/controls/zoom_pan.h"
+#include "ui/files/photo_editor.h"
 
 #include <chrono>
 #include <array>
@@ -40,14 +41,15 @@ public:
     int mapHeight = 0;
     std::string place;
     std::vector<std::pair<std::string, std::string>> rows; // Taken, From, Folder, Tags
+    std::filesystem::path original;  // an edited photo's untouched file; empty: none is kept
   };
 
   struct Host {
     std::function<void()> invalidate;
     std::function<void()> back; // the title capsule's back button
     std::function<void(std::size_t index)> select; // a filmstrip item or an arrow picked another photo
-    // An action capsule button on the current photo: "favourite", "rotate", "markup", "phone", "share" or "more";
-    // the scene point is where a menu opens.
+    // An action capsule button on the current photo: "favourite", "rotate", "edit", "original", "phone", "share"
+    // or "more"; the scene point is where a menu opens.
     std::function<void(std::string_view action, float sceneX, float sceneY)> action;
     std::function<bool(const std::filesystem::path&)> starred;
     std::function<std::string()> phoneName; // the paired phone; empty: no Send button
@@ -62,6 +64,13 @@ public:
     // A motion photo whose video sits inside the JPEG: the host cuts it out off the UI thread; empty = none.
     std::function<void(const std::filesystem::path& photo, std::function<void(std::filesystem::path)> done)>
         motionVideo;
+    // Photo edits: which files take them, what the editor asks for, and its menus. A session that ends without being
+    // saved (another photo, another view) asks Cancel too.
+    std::function<bool(const std::filesystem::path&)> editable;
+    std::function<void(const std::shared_ptr<PhotoEditor::Session>&, PhotoEditor::Ask)> photoEdit;
+    std::function<void(std::vector<ContextMenuControlEntry> entries, float sceneX, float sceneY,
+                       std::function<void(std::int32_t)> activated)>
+        menu;
   };
 
   // What outlives a rebuild of the window's nodes (the browser owns it): the photo, its zoom, the Info card, a playing
@@ -78,6 +87,7 @@ public:
     std::string scrubTime = "0:00";
     bool slideshowOn = false;
     std::string washPath;
+    std::shared_ptr<PhotoEditor::Session> edit;
   };
 
   FileGallery(float scale, ThumbnailService* thumbnails, AnimationManager& animations, Host host,
@@ -105,6 +115,7 @@ public:
   void toggleInfo();
   // The current photo's state changed outside (starred, rotated): read it again.
   void refresh();
+  void reloadInfo(); // reads the open Info card's content again
   // E2E geometry (DESK_FILES_GEOMETRY): "gallery-action <id> x y" per shown action button, surface-local centres.
   void appendGeometry(std::string& out) const;
   // Space: plays or pauses the current video, else starts or stops the slideshow.
@@ -117,6 +128,13 @@ public:
   void setVideoProgress(bool playing, float progress, const std::string& time);
   void videoEnded();
   void stopVideo();
+  // Edits the current photo; the session names it. Its pixels may come later (syncEdit).
+  void beginEdit(std::shared_ptr<PhotoEditor::Session> session);
+  void syncEdit();
+  void endEdit(); // back to looking at photos; asks nothing
+  void dropEdit(); // the photo leaves the screen: its edit ends unsaved, and the host hears Cancel
+  [[nodiscard]] const std::shared_ptr<PhotoEditor::Session>& editing() const noexcept { return m_edit; }
+  bool editKey(const KeyboardEvent& event);
   // Draws the view `room` px wider and `below` px taller than its layout (negative: smaller): what is at a side stays
   // there, the photo keeps the middle and the size that fits.
   void showRoom(float room, float below);
@@ -148,6 +166,7 @@ private:
   [[nodiscard]] float zoom100() const; // the zoom that shows one photo pixel per surface pixel
   [[nodiscard]] long zoomPercent() const;
   void buildInfoCard();
+  void buildEditor();
 
   float m_scale;
   ThumbnailService* m_thumbs;
@@ -233,5 +252,9 @@ private:
   float m_chrome = 1.0F;       // 1 = capsules shown; 0 = hidden, the photo fills the freed space
   float m_chromeTarget = 1.0F;
   Timer m_hideTimer;
+  std::shared_ptr<PhotoEditor::Session> m_edit;
+  PhotoEditor* m_editor = nullptr;
+  Flex* m_editButton = nullptr;
+  Image* m_originalPicture = nullptr; // in the Info card
   InputArea* m_hover = nullptr; // the whole view: a pointer move brings the chrome back
 };

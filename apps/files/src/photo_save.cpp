@@ -1,0 +1,581 @@
+#include "photo_save.h"
+
+#include "core/log.h"
+#include "protocols/xdg_dirs.h"
+#include "state_file.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cerrno>
+#include <cstring>
+#include <fcntl.h>
+#include <format>
+#include <fstream>
+#include <glib.h>
+#include <iterator>
+#include <nlohmann/json.hpp>
+#include <ranges>
+#include <stdio.h>
+#include <sys/stat.h>
+#include <sys/xattr.h>
+#include <unistd.h>
+#include <utility>
+
+namespace fs = std::filesystem;
+
+namespace photo_save {
+
+  namespace {
+    constexpr Logger kLog("photo-save");
+    constexpr const char* kAttribute = "user.andromeda.edit";
+    constexpr std::uintmax_t kMaxBytes = 512ULL << 20;
+    constexpr std::int64_t kSecondNs = 1'000'000'000;
+
+    class Fd {
+    public:
+      explicit Fd(int number) noexcept : m_number(number) {}
+      ~Fd() { (void)close(); }
+      Fd(const Fd&) = delete;
+      Fd& operator=(const Fd&) = delete;
+      [[nodiscard]] int get() const noexcept { return m_number; }
+      bool close() noexcept {
+        const int number = std::exchange(m_number, -1);
+        return number < 0 || ::close(number) == 0;
+      }
+
+    private:
+      int m_number;
+    };
+
+    std::string sha256(std::string_view bytes) {
+      gchar* sum = g_compute_checksum_for_data(G_CHECKSUM_SHA256, reinterpret_cast<const guchar*>(bytes.data()), bytes.size());
+      std::string out = sum != nullptr ? sum : "";
+      g_free(sum);
+      return out;
+    }
+
+    // Turning a JPEG in Photos changes its Orientation value and nothing else: it stays the same photo.
+    std::string checkOf(std::string_view bytes) { return sha256(photo_meta::withoutOrientation(bytes)); }
+
+    std::optional<std::string> readAll(const fs::path& file) {
+      std::error_code ec;
+      const auto size = fs::file_size(file, ec);
+      if (ec || size == 0 || size > kMaxBytes || !fs::is_regular_file(file, ec)) {
+        return std::nullopt;
+      }
+      std::ifstream in(file, std::ios::binary);
+      std::string bytes(static_cast<std::size_t>(size), '\0');
+      in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+      return static_cast<std::uintmax_t>(in.gcount()) == size ? std::optional(std::move(bytes)) : std::nullopt;
+    }
+
+    std::string lowerExtension(const fs::path& file) {
+      std::string ext = file.extension().string();
+      std::ranges::transform(ext, ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+      return ext;
+    }
+
+    Problem problemFrom(int error) {
+      switch (error) {
+      case ENOSPC: case EDQUOT: return Problem::NoSpace;
+      case EROFS: case EACCES: case EPERM: return Problem::ReadOnly;
+      default: return Problem::Failed;
+      }
+    }
+
+    bool writeWhole(int fd, std::string_view bytes, bool at0) {
+      for (std::size_t done = 0; done < bytes.size();) {
+        const ssize_t n = at0 ? ::pwrite(fd, bytes.data() + done, bytes.size() - done, static_cast<off_t>(done))
+                              : ::write(fd, bytes.data() + done, bytes.size() - done);
+        if (n < 0 && errno == EINTR) {
+          continue;
+        }
+        if (n <= 0) {
+          return false;
+        }
+        done += static_cast<std::size_t>(n);
+      }
+      return true;
+    }
+
+    std::int64_t mtimeNs(const struct stat& st) { return (std::int64_t{st.st_mtim.tv_sec} * kSecondNs) + st.st_mtim.tv_nsec; }
+
+    bool setMtime(int fd, std::int64_t ns) {
+      const std::array<timespec, 2> times{timespec{.tv_sec = 0, .tv_nsec = UTIME_OMIT},
+                                          timespec{.tv_sec = static_cast<time_t>(ns / kSecondNs), .tv_nsec = static_cast<long>(ns % kSecondNs)}};
+      return ::futimens(fd, times.data()) == 0;
+    }
+
+    // Tags and the like (user.xdg.tags) stay on the photo; how it was edited is written anew each time.
+    void copyAttributes(const fs::path& from, int to) {
+      std::array<char, 8192> names{};
+      const ssize_t n = ::listxattr(from.c_str(), names.data(), names.size());
+      for (ssize_t at = 0; n > 0 && at < n; at += static_cast<ssize_t>(std::strlen(names.data() + at)) + 1) {
+        const char* name = names.data() + at;
+        std::array<char, 65536> value{};
+        if (std::string_view(name).starts_with("user.") && std::string_view(name) != kAttribute) {
+          if (const ssize_t length = ::getxattr(from.c_str(), name, value.data(), value.size()); length >= 0) {
+            (void)::fsetxattr(to, name, value.data(), static_cast<std::size_t>(length), 0);
+          }
+        }
+      }
+    }
+
+    void syncFolder(const fs::path& folder) {
+      const Fd fd(::open(folder.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+      if (fd.get() >= 0) {
+        (void)::fsync(fd.get());
+      }
+    }
+
+    // A hidden file next to where it will go, so the last step is a rename.
+    fs::path partFor(const fs::path& target) {
+      return target.parent_path() / std::format(".{}.{}.part", target.filename().string().substr(0, 200), ::getpid());
+    }
+
+    struct Write {
+      std::string_view bytes;
+      std::int64_t mtimeNs = 0;
+      std::string edit; // the attribute; empty: none
+      const fs::path* like = nullptr; // its rights and attributes
+      bool replace = false; // else the target must not exist
+    };
+
+    std::expected<void, Problem> writeFile(const fs::path& target, const Write& w) {
+      struct stat st{};
+      const bool known = w.like != nullptr && ::stat(w.like->c_str(), &st) == 0;
+      if (w.replace && known && st.st_nlink > 1) {
+        // Hard links are one file under several names: only writing into it keeps them one. The space is taken first,
+        // so a full disk fails before a byte changes; the original is already kept by then.
+        Fd fd(::open(target.c_str(), O_WRONLY | O_CLOEXEC));
+        if (fd.get() < 0) {
+          return std::unexpected(problemFrom(errno));
+        }
+        if (const int e = ::posix_fallocate(fd.get(), 0, static_cast<off_t>(w.bytes.size())); e != 0 && e != EOPNOTSUPP && e != EINVAL) {
+          return std::unexpected(problemFrom(e));
+        }
+        if (!writeWhole(fd.get(), w.bytes, true) || ::ftruncate(fd.get(), static_cast<off_t>(w.bytes.size())) != 0) {
+          return std::unexpected(problemFrom(errno));
+        }
+        (void)(w.edit.empty() ? ::fremovexattr(fd.get(), kAttribute) : ::fsetxattr(fd.get(), kAttribute, w.edit.data(), w.edit.size(), 0));
+        (void)setMtime(fd.get(), w.mtimeNs);
+        if (::fsync(fd.get()) != 0 || !fd.close()) {
+          return std::unexpected(problemFrom(errno));
+        }
+        return {};
+      }
+      const fs::path part = partFor(target);
+      (void)::unlink(part.c_str()); // left by a crash of a process with our number
+      Fd fd(::open(part.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0644));
+      if (fd.get() < 0) {
+        return std::unexpected(problemFrom(errno));
+      }
+      const auto give_up = [&part](int error) -> std::expected<void, Problem> {
+        (void)::unlink(part.c_str());
+        return std::unexpected(problemFrom(error));
+      };
+      if (!writeWhole(fd.get(), w.bytes, false)) {
+        return give_up(errno);
+      }
+      if (known) {
+        (void)!::fchown(fd.get(), st.st_uid, st.st_gid); // another owner's file in a shared folder: as far as we may
+        (void)::fchmod(fd.get(), st.st_mode & 07777);
+        copyAttributes(*w.like, fd.get());
+      }
+      if (!w.edit.empty()) {
+        (void)::fsetxattr(fd.get(), kAttribute, w.edit.data(), w.edit.size(), 0);
+      }
+      (void)setMtime(fd.get(), w.mtimeNs);
+      if (::fsync(fd.get()) != 0 || !fd.close()) {
+        return give_up(errno);
+      }
+      if (w.replace) {
+        if (::rename(part.c_str(), target.c_str()) != 0) {
+          return give_up(errno);
+        }
+      } else if (::renameat2(AT_FDCWD, part.c_str(), AT_FDCWD, target.c_str(), RENAME_NOREPLACE) != 0) {
+        // Some drives (FAT, network) know no such rename: the name was free a moment ago.
+        std::error_code ec;
+        if (errno == EEXIST || fs::exists(target, ec) || ::rename(part.c_str(), target.c_str()) != 0) {
+          return give_up(errno == 0 ? EEXIST : errno);
+        }
+      }
+      syncFolder(target.parent_path());
+      return {};
+    }
+
+    std::string toJson(const Kept& k, const std::string& check) {
+      const photo_edit::Recipe& r = k.recipe;
+      return nlohmann::json{{"version", 1}, {"photo", check}, {"original", k.original}, {"base", k.base}, {"extension", k.extension},
+                            {"mtime", k.mtimeNs}, {"turns", r.turns}, {"mirror", r.mirror}, {"degrees", r.degrees},
+                            {"crop", {r.cx, r.cy, r.cw, r.ch}}, {"brightness", r.brightness}, {"contrast", r.contrast},
+                            {"warmth", r.warmth}}
+          .dump();
+    }
+
+    bool isSum(const std::string& s) {
+      return s.size() == 64 && std::ranges::all_of(s, [](unsigned char c) { return std::isdigit(c) != 0 || (c >= 'a' && c <= 'f'); });
+    }
+
+    struct Note {
+      Kept kept;
+      std::string check; // the photo it was written for
+    };
+    // A note comes from a file anyone can write: its names go into paths only in the shape we give them.
+    std::optional<Note> fromJson(std::string_view text) {
+      const auto j = nlohmann::json::parse(text, nullptr, false);
+      if (!j.is_object()) {
+        return std::nullopt;
+      }
+      const auto word = [&j](const char* key) { return j.contains(key) && j[key].is_string() ? j[key].get<std::string>() : std::string(); };
+      const auto number = [&j](const char* key) { return j.contains(key) && j[key].is_number() ? j[key].get<float>() : 0.0F; };
+      Note out{.kept = {.original = word("original"), .base = word("base"), .extension = word("extension")}, .check = word("photo")};
+      const std::string& ext = out.kept.extension;
+      const bool plain = ext.size() <= 8 && (ext.empty() || ext.front() == '.') &&
+          std::ranges::all_of(ext | std::views::drop(1), [](unsigned char c) { return std::isalnum(c) != 0; });
+      if (!isSum(out.kept.original) || !isSum(out.kept.base) || !plain) {
+        return std::nullopt;
+      }
+      if (j.contains("mtime") && j["mtime"].is_number_integer()) {
+        out.kept.mtimeNs = std::max<std::int64_t>(0, j["mtime"].get<std::int64_t>());
+      }
+      photo_edit::Recipe& r = out.kept.recipe;
+      r.turns = static_cast<int>(std::clamp(number("turns"), 0.0F, 3.0F));
+      r.mirror = j.contains("mirror") && j["mirror"].is_boolean() && j["mirror"].get<bool>();
+      r.degrees = number("degrees");
+      r.brightness = number("brightness");
+      r.contrast = number("contrast");
+      r.warmth = number("warmth");
+      if (j.contains("crop") && j["crop"].is_array() && j["crop"].size() == 4 && std::ranges::all_of(j["crop"], [](const auto& v) { return v.is_number(); })) {
+        r.cx = j["crop"][0].template get<float>();
+        r.cy = j["crop"][1].template get<float>();
+        r.cw = j["crop"][2].template get<float>();
+        r.ch = j["crop"][3].template get<float>();
+      }
+      return out;
+    }
+
+    fs::path storedAs(const std::string& sum, const std::string& extension) { return originalsFolder() / (sum + extension); }
+    fs::path noteFor(const std::string& check) { return originalsFolder() / "edits" / (check + ".json"); }
+
+    std::optional<Kept> noteOf(const fs::path& file, const std::string& check) {
+      std::array<char, 4096> value{};
+      std::optional<Note> own;
+      if (const ssize_t n = ::getxattr(file.c_str(), kAttribute, value.data(), value.size()); n > 0) {
+        own = fromJson({value.data(), static_cast<std::size_t>(n)});
+      }
+      if (!own || own->check != check) {
+        if (const auto text = readAll(noteFor(check))) {
+          own = fromJson(*text);
+        }
+      }
+      std::error_code ec;
+      if (!own || !fs::is_regular_file(storedAs(own->kept.original, own->kept.extension), ec)) {
+        return std::nullopt;
+      }
+      if (own->check != check) {
+        own->kept.base.clear(); // some app wrote over the edited photo: its recipe no longer describes the file
+      }
+      return own->kept;
+    }
+
+    // Copies the untouched file away and makes sure it is on the disk.
+    std::expected<std::string, Problem> keep(std::string_view bytes, const std::string& extension) {
+      const std::string sum = sha256(bytes);
+      const fs::path at = storedAs(sum, extension);
+      std::error_code ec;
+      if (fs::file_size(at, ec) == bytes.size() && !ec) {
+        return sum;
+      }
+      fs::create_directories(at.parent_path(), ec);
+      fs::permissions(at.parent_path(), fs::perms::owner_all, ec);
+      const Fd check(::open(at.parent_path().c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+      if (check.get() < 0) {
+        return std::unexpected(problemFrom(errno));
+      }
+      errno = 0;
+      if (!writeStateFile(at, bytes)) {
+        return std::unexpected(errno == ENOSPC || errno == EDQUOT ? Problem::NoSpace : Problem::Failed);
+      }
+      syncFolder(at.parent_path());
+      return sum;
+    }
+
+    bool takesFiles(const fs::path& folder) { return ::access(folder.c_str(), W_OK | X_OK) == 0; }
+
+    // "Lake.jpg" -> "Lake (edited).jpg", "Lake (edited 2).jpg", or "Lake.jpg" itself for a new format or folder.
+    fs::path freeName(const fs::path& folder, const std::string& stem, const std::string& extension, bool plainFirst) {
+      std::error_code ec;
+      for (int i = plainFirst ? 0 : 1; i < 10000; ++i) {
+        const std::string mark = i == 0 ? "" : i == 1 ? " (edited)" : std::format(" (edited {})", i);
+        fs::path at = folder / (stem + mark + extension);
+        if (!fs::exists(fs::symlink_status(at, ec))) {
+          return at;
+        }
+      }
+      return {};
+    }
+
+    photo_edit::Recipe turnedSince(photo_edit::Recipe r, photo_meta::Turn t) {
+      for (int i = 0; i < t.turns; ++i) {
+        r = photo_edit::turnedClockwise(r);
+      }
+      return t.mirror ? photo_edit::mirrored(r) : r;
+    }
+  } // namespace
+
+  fs::path originalsFolder() { return fs::path(xdg::dataHome()) / "andromeda" / "originals"; }
+
+  bool editable(const fs::path& file) {
+    constexpr std::array kStill{".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".webp", ".heic", ".heif", ".avif", ".jxl", ".tif", ".tiff", ".bmp"};
+    return std::ranges::contains(kStill, lowerExtension(file));
+  }
+
+  std::expected<Opened, Problem> open(const fs::path& file, const Codec& codec) {
+    std::error_code ec;
+    Opened out;
+    out.path = fs::canonical(file, ec); // a link's edit goes to the photo it points at
+    if (ec) {
+      return std::unexpected(Problem::Unreadable);
+    }
+    auto bytes = readAll(out.path);
+    if (!bytes) {
+      return std::unexpected(Problem::Unreadable);
+    }
+    if (photo_meta::animated(*bytes)) {
+      return std::unexpected(Problem::Animated);
+    }
+    out.check = checkOf(*bytes);
+    out.kept = noteOf(out.path, out.check);
+    out.bytes = std::move(*bytes);
+    if (out.kept && !out.kept->base.empty()) {
+      auto base = readAll(storedAs(out.kept->base, out.kept->extension));
+      if (base && sha256(*base) == out.kept->base) {
+        out.recipe = turnedSince(out.kept->recipe, photo_meta::orientationOf(out.bytes));
+        out.bytes = std::move(*base);
+      } else {
+        out.kept->base.clear();
+      }
+    }
+    auto photo = codec.decode(out.path, out.bytes);
+    if (!photo || photo->width <= 0 || photo->height <= 0 ||
+        photo->rgba.size() != static_cast<std::size_t>(photo->width) * static_cast<std::size_t>(photo->height) * 4) {
+      return std::unexpected(Problem::Unreadable);
+    }
+    out.photo = std::move(*photo);
+    out.recipe = photo_edit::cleaned(out.recipe, out.size());
+    if (!takesFiles(out.path.parent_path())) {
+      out.place = Place::Pictures;
+    } else if (photo_meta::formatOf(out.bytes) == photo_meta::Format::Other) {
+      out.place = Place::Beside;
+    } else if (::access(out.path.c_str(), W_OK) != 0) {
+      out.place = Place::Beside; // a file marked read-only is left as it is
+    }
+    return out;
+  }
+
+  std::expected<Saved, Problem> save(const Opened& photo, const photo_edit::Recipe& wanted, bool copy, const fs::path& pictures, const Codec& codec) {
+    const photo_edit::Recipe recipe = photo_edit::cleaned(wanted, photo.size());
+    Undo undo{.check = {}, .kept = photo.kept, .turn = photo_meta::orientationOf(photo.bytes), .mtimeNs = 0};
+    if (undo.kept && undo.kept->base.empty()) {
+      undo.kept->base = sha256(photo.bytes); // what another app made of the edit; it is kept below
+    }
+    if (undo.kept) {
+      undo.kept->recipe = photo.recipe;
+    }
+    const Place place = photo.place == Place::Here && copy ? Place::Beside : photo.place;
+    if (place == Place::Here && recipe.untouched() && photo.kept && !photo.kept->base.empty() && photo.kept->base == photo.kept->original) {
+      // Every change taken back: the photo is its original again, to the byte.
+      if (auto back = backToOriginal(photo.path); !back) {
+        return std::unexpected(back.error());
+      }
+      undo.check = checkOf(photo.bytes);
+      return Saved{.path = photo.path, .undo = std::move(undo)};
+    }
+    struct stat st{};
+    const auto now = readAll(photo.path);
+    if (!now || ::stat(photo.path.c_str(), &st) != 0 || checkOf(*now) != photo.check) {
+      return std::unexpected(Problem::Changed);
+    }
+
+    photo_meta::Format format = photo_meta::formatOf(photo.bytes);
+    const bool foreign = format == photo_meta::Format::Other;
+    std::string file;
+    bool stored = false; // the pixels are still the ones of the base file
+    if (format == photo_meta::Format::Jpeg && recipe.onlyTurned()) {
+      if (auto turned = photo_meta::turnedJpeg(photo.bytes, recipe.turns, recipe.mirror)) {
+        file = std::move(*turned);
+        stored = true;
+      }
+    }
+    if (file.empty()) {
+      const photo_edit::Picture picture = photo_edit::render(photo.photo.rgba.data(), photo.size(), recipe);
+      const photo_edit::Size size{.width = picture.width, .height = picture.height};
+      if (foreign) {
+        format = photo_meta::Format::Jpeg;
+      }
+      const std::string encoded = codec.encode(picture, format, photo_meta::losslessWebp(photo.bytes));
+      if (encoded.empty()) {
+        return std::unexpected(Problem::Failed);
+      }
+      file = foreign ? photo_meta::jpegWithExif(encoded, photo_meta::exifOf(photo.bytes), size) : photo_meta::carriedOver(photo.bytes, encoded, size);
+      if (format == photo_meta::Format::Jpeg && photo_meta::exifOf(file).empty()) {
+        // With the tag in place, a later turn in Photos leaves this the same photo.
+        file = photo_meta::turnedJpeg(file, 0, false).value_or(std::move(file));
+      }
+    }
+    // One second later than before: thumbnails and backups see a new file, and the photo keeps its place among the
+    // others, which are sorted by this time.
+    const std::int64_t time = mtimeNs(st) + kSecondNs;
+    undo.mtimeNs = mtimeNs(st);
+
+    if (place != Place::Here) {
+      const fs::path folder = place == Place::Pictures ? pictures : photo.path.parent_path();
+      const std::string extension = foreign ? ".jpg" : photo.path.extension().string();
+      for (int attempt = 0; attempt < 8; ++attempt) {
+        const fs::path target = freeName(folder, photo.path.stem().string(), extension, foreign || place == Place::Pictures);
+        if (target.empty()) {
+          break;
+        }
+        std::error_code ec;
+        fs::create_directories(folder, ec);
+        const auto written = writeFile(target, {.bytes = file, .mtimeNs = time});
+        if (written) {
+          kLog.info("photo copy saved, {} bytes", file.size());
+          return Saved{.path = target, .place = place};
+        }
+        if (!fs::exists(target, ec)) {
+          return std::unexpected(written.error());
+        }
+      }
+      return std::unexpected(Problem::Failed);
+    }
+
+    const bool original = photo.kept.has_value();
+    if (stored && !(original && photo.kept->base != photo.kept->original)) {
+      // Turned by its tag: turning back gives the same file, so there is nothing to keep.
+      if (auto written = writeFile(photo.path, {.bytes = file, .mtimeNs = time, .like = &photo.path, .replace = true}); !written) {
+        return std::unexpected(written.error());
+      }
+      kLog.info("photo turned by its tag");
+      undo.check = checkOf(file);
+      return Saved{.path = photo.path, .undo = std::move(undo)};
+    }
+    Kept kept;
+    if (original) {
+      kept = *photo.kept;
+    } else {
+      kept.extension = lowerExtension(photo.path);
+      kept.mtimeNs = mtimeNs(st);
+    }
+    // First the untouched file is safe on the disk, then the photo changes.
+    const auto base = keep(photo.bytes, kept.extension);
+    if (!base) {
+      return std::unexpected(base.error());
+    }
+    kept.base = *base;
+    if (!original) {
+      // The file itself, with a turn that Photos wrote into it since: photo.bytes is that same file here.
+      kept.original = *base;
+    }
+    kept.recipe = recipe;
+    const std::string check = checkOf(file);
+    const std::string note = toJson(kept, check);
+    if (!writeStateFile(noteFor(check), note)) {
+      return std::unexpected(Problem::Failed);
+    }
+    if (auto written = writeFile(photo.path, {.bytes = file, .mtimeNs = time, .edit = note, .like = &photo.path, .replace = true}); !written) {
+      return std::unexpected(written.error());
+    }
+    kLog.info("photo saved, {} bytes, original kept", file.size());
+    undo.check = check;
+    return Saved{.path = photo.path, .original = true, .undo = std::move(undo)};
+  }
+
+  std::optional<Kept> keptOf(const fs::path& file) {
+    std::error_code ec;
+    const fs::path path = fs::canonical(file, ec);
+    if (ec || !fs::is_directory(originalsFolder(), ec)) {
+      return std::nullopt; // nothing was ever edited: no need to read the photo
+    }
+    const auto bytes = readAll(path);
+    return bytes ? noteOf(path, checkOf(*bytes)) : std::nullopt;
+  }
+
+  std::optional<fs::path> originalOf(const fs::path& file) {
+    const auto kept = keptOf(file);
+    return kept ? std::optional(storedAs(kept->original, kept->extension)) : std::nullopt;
+  }
+
+  std::expected<Undo, Problem> backToOriginal(const fs::path& file) {
+    std::error_code ec;
+    const fs::path path = fs::canonical(file, ec);
+    const auto bytes = ec ? std::nullopt : readAll(path);
+    if (!bytes) {
+      return std::unexpected(Problem::Unreadable);
+    }
+    auto kept = noteOf(path, checkOf(*bytes));
+    const auto original = kept ? readAll(storedAs(kept->original, kept->extension)) : std::nullopt;
+    if (!original || sha256(*original) != kept->original) {
+      return std::unexpected(Problem::Unreadable);
+    }
+    if (kept->base.empty()) {
+      const auto base = keep(*bytes, kept->extension);
+      if (!base) {
+        return std::unexpected(base.error());
+      }
+      kept->base = *base;
+      kept->recipe = {};
+    } else {
+      kept->recipe = turnedSince(kept->recipe, photo_meta::orientationOf(*bytes));
+    }
+    struct stat st{};
+    (void)::stat(path.c_str(), &st);
+    if (auto written = writeFile(path, {.bytes = *original, .mtimeNs = kept->mtimeNs, .like = &path, .replace = true}); !written) {
+      return std::unexpected(written.error());
+    }
+    kLog.info("photo back to its original");
+    return Undo{.check = checkOf(*original), .kept = std::move(kept), .turn = {}, .mtimeNs = mtimeNs(st)};
+  }
+
+  std::expected<void, Problem> undo(const fs::path& file, const Undo& undo, const Codec& codec) {
+    std::error_code ec;
+    const fs::path path = fs::canonical(file, ec);
+    const auto bytes = ec ? std::nullopt : readAll(path);
+    if (!bytes || checkOf(*bytes) != undo.check) {
+      return std::unexpected(Problem::Changed);
+    }
+    if (undo.kept) {
+      // The edit it had, made again from the file it started from.
+      auto base = readAll(storedAs(undo.kept->base, undo.kept->extension));
+      if (!base || sha256(*base) != undo.kept->base) {
+        return std::unexpected(Problem::Unreadable);
+      }
+      Opened before{.path = path, .check = undo.check, .bytes = std::move(*base), .photo = {}, .recipe = undo.kept->recipe, .kept = undo.kept};
+      auto photo = codec.decode(storedAs(undo.kept->base, undo.kept->extension), before.bytes);
+      if (!photo) {
+        return std::unexpected(Problem::Unreadable);
+      }
+      before.photo = std::move(*photo);
+      const auto saved = save(before, before.recipe, false, {}, codec);
+      return saved ? std::expected<void, Problem>{} : std::unexpected(saved.error());
+    }
+    if (noteOf(path, undo.check)) {
+      const auto back = backToOriginal(path);
+      return back ? std::expected<void, Problem>{} : std::unexpected(back.error());
+    }
+    // It was only turned by its tag: the turn that gives the former orientation.
+    for (int i = 0; i < 8; ++i) {
+      const auto turned = photo_meta::turnedJpeg(*bytes, i & 3, i > 3);
+      if (!turned) {
+        break;
+      }
+      if (const auto t = photo_meta::orientationOf(*turned); t.turns == undo.turn.turns && t.mirror == undo.turn.mirror) {
+        return writeFile(path, {.bytes = *turned, .mtimeNs = undo.mtimeNs, .like = &path, .replace = true});
+      }
+    }
+    return std::unexpected(Problem::Failed);
+  }
+
+} // namespace photo_save

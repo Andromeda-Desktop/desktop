@@ -1324,6 +1324,14 @@ test = "tests/e2e/files_search.sh"
 build = "shell"
 
 [[feature]]
+name = "apps: Photos, photo edits"
+keywords = ["edit photo", "crop", "straighten", "brightness", "contrast", "warmth", "original photo", "back to original"]
+module = "shell"
+entry = ["libdesk-ui/src/ui/files/photo_editor.cpp", "libdesk-ui/src/ui/files/photo_edit.cpp", "apps/files/src/files_window_photo.cpp", "apps/files/src/photo_save.cpp", "apps/files/src/photo_meta.cpp"]
+test = "tests/e2e/files_photo_edit.sh"
+build = "shell"
+
+[[feature]]
 name = "apps: Files tabs and Open In"
 keywords = ["tabs", "tab bar", "reopen tab", "open in", "new tab", "other pane"]
 module = "shell"

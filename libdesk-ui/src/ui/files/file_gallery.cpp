@@ -2,7 +2,9 @@
 #include "core/input/pointer_axis.h"
 
 
+#include "core/deferred_call.h"
 #include "core/log.h"
+#include "i18n/i18n.h"
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
 #include "render/core/thumbnail_service.h"
@@ -336,7 +338,7 @@ FileGallery::FileGallery(float scale, ThumbnailService* thumbnails, AnimationMan
   };
   add("favourite", actionButton("star", s, &m_starGlyph, act("favourite")));
   m_rotateButton = add("rotate", actionButton("rotate-clockwise", s, nullptr, act("rotate")));
-  add("markup", actionButton("pencil", s, nullptr, act("markup")));
+  m_editButton = add("edit", actionButton("pencil", s, nullptr, act("edit")));
   m_phoneButton = add("phone", actionButton("device-mobile", s, nullptr, act("phone")));
   add("share", actionButton("share", s, nullptr, act("share")));
   m_infoButton = add("info", actionButton("info-circle", s, nullptr, [this](float, float) { toggleInfo(); }));
@@ -418,6 +420,10 @@ FileGallery::FileGallery(float scale, ThumbnailService* thumbnails, AnimationMan
     m_scrubProgress = m_state->scrubProgress;
     m_scrubTime->setText(m_state->scrubTime);
     m_washPath = m_state->washPath;
+    m_edit = m_state->edit;
+    if (m_edit != nullptr) {
+      buildEditor();
+    }
     if (m_state->slideshowOn) {
       m_slideshowOn = false;
       togglePlay(); // restarts the slideshow timer on this node
@@ -566,7 +572,8 @@ FileGallery::~FileGallery() {
                      .scrubProgress = m_scrubProgress,
                      .scrubTime = std::string(m_scrubTime->text()),
                      .slideshowOn = m_slideshowOn,
-                     .washPath = m_washPath};
+                     .washPath = m_washPath,
+                     .edit = m_edit};
   }
   m_animations.cancel(m_chromeAnim);
   m_animations.cancel(m_washAnim);
@@ -575,10 +582,17 @@ FileGallery::~FileGallery() {
 
 void FileGallery::showChrome() {
   driveChrome(1.0F);
+  if (m_edit != nullptr) {
+    m_hideTimer.stop(); // an editor's controls stay
+    return;
+  }
   m_hideTimer.start(kChromeIdle, [this] { driveChrome(0.0F); });
 }
 
 void FileGallery::toggleChrome() {
+  if (m_edit != nullptr) {
+    return;
+  }
   if (m_chromeTarget > 0.5F) {
     m_hideTimer.stop();
     driveChrome(0.0F);
@@ -593,6 +607,11 @@ void FileGallery::toggleInfo() {
   showChrome();
   requestInfo();
   refresh();
+}
+
+void FileGallery::reloadInfo() {
+  m_infoFor.clear();
+  requestInfo();
 }
 
 void FileGallery::requestInfo() {
@@ -620,6 +639,7 @@ void FileGallery::requestInfo() {
 void FileGallery::buildInfoCard() {
   clearContent(*m_infoCard);
   m_map = nullptr;
+  m_originalPicture = nullptr;
   const float s = m_scale;
   auto head = ui::flex(FlexDirection::Vertical, {.align = FlexAlign::Start});
   head->addChild(ui::label({.text = m_info.name, .fontSize = Style::fontSizeTitle * s, .fontWeight = FontWeight::SemiBold,
@@ -662,9 +682,103 @@ void FileGallery::buildInfoCard() {
                              .maxLines = 1, .ellipsize = TextEllipsize::Middle}));
     m_infoCard->addChild(std::move(row));
   }
+  if (!m_info.original.empty()) {
+    // An edited photo: a small look at its untouched file, and the way back to it.
+    const float side = Tokens::spaceP48 * s;
+    auto kept = ui::flex(FlexDirection::Horizontal, {.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s});
+    auto slot = ui::flex(FlexDirection::Horizontal, {.minWidth = side, .minHeight = side, .maxWidth = side, .maxHeight = side});
+    auto picture = std::make_unique<Image>();
+    picture->setRadius(Style::scaledRadius(Tokens::radiusR8, s));
+    picture->setFit(ImageFit::Cover);
+    picture->setParticipatesInLayout(false);
+    m_originalPicture = static_cast<Image*>(slot->addChild(std::move(picture)));
+    kept->addChild(std::move(slot));
+    auto text = ui::flex(FlexDirection::Vertical, {.align = FlexAlign::Start, .gap = Tokens::spaceP4 * s});
+    text->addChild(ui::label({.text = i18n::tr("desk.photo.original-kept"), .fontSize = Style::fontSizeCaption * s,
+                              .fontWeight = FontWeight::SemiBold, .color = role(ColorRole::Label1), .maxLines = 1}));
+    text->addChild(ui::button({.text = i18n::tr("desk.photo.to-original"), .fontSize = Style::fontSizeCaption * s,
+                               .variant = ButtonVariant::Tonal, .minHeight = Tokens::spaceP24 * s, .maxHeight = Tokens::spaceP24 * s,
+                               .paddingV = 0.0F, .paddingH = Tokens::spaceP12 * s, .radius = Tokens::spaceP12 * s,
+                               .onClick = [this] {
+                                 kLog.debug("gallery action original"); // tests/e2e/files_photo_edit.sh
+                                 if (m_host.action) {
+                                   m_host.action("original", 0.0F, 0.0F);
+                                 }
+                               }}));
+    kept->addChild(std::move(text));
+    m_infoCard->addChild(std::move(kept));
+  }
 }
 
+void FileGallery::buildEditor() {
+  auto editor = std::make_unique<PhotoEditor>(m_scale, PhotoEditor::Host{.invalidate = m_host.invalidate,
+                                                                          .ask = [this](PhotoEditor::Ask ask) {
+                                                                            if (m_host.photoEdit) {
+                                                                              m_host.photoEdit(m_edit, ask);
+                                                                            }
+                                                                          },
+                                                                          .menu = m_host.menu}, m_edit);
+  editor->setParticipatesInLayout(false);
+  editor->setZIndex(3);
+  m_editor = static_cast<PhotoEditor*>(addChild(std::move(editor)));
+}
+
+void FileGallery::beginEdit(std::shared_ptr<PhotoEditor::Session> session) {
+  if (m_edit != nullptr || m_items.empty() || session == nullptr || session->path != m_items[m_current]) {
+    return;
+  }
+  stopVideo();
+  m_slideshowOn = false;
+  m_slideshow.stop();
+  m_hideTimer.stop();
+  m_infoOpen = false;
+  resetZoom();
+  driveChrome(1.0F);
+  m_edit = std::move(session);
+  buildEditor();
+  kLog.debug("gallery edit {}", m_edit->path.filename().string()); // tests/e2e/files_photo_edit.sh
+  refresh();
+}
+
+void FileGallery::syncEdit() {
+  if (m_editor != nullptr) {
+    m_editor->sync();
+    refresh();
+  }
+}
+
+void FileGallery::endEdit() {
+  if (m_edit == nullptr) {
+    return;
+  }
+  m_edit.reset();
+  // An answer to the editor's own button may be what runs: the node goes after it.
+  if (Node* editor = std::exchange(m_editor, nullptr); editor != nullptr) {
+    editor->setVisible(false);
+    editor->setHitTestVisible(false);
+    DeferredCall::callLater([this, editor, alive = std::weak_ptr<bool>(m_alive)] {
+      if (!alive.expired()) {
+        (void)removeChild(editor);
+      }
+    });
+  }
+  m_infoFor.clear(); // an edit changes what the card says
+  kLog.debug("gallery edit ended"); // tests/e2e/files_photo_edit.sh
+  showChrome();
+  refresh();
+}
+
+void FileGallery::dropEdit() {
+  if (const auto session = m_edit; session != nullptr && m_host.photoEdit && !session->busy) {
+    m_host.photoEdit(session, PhotoEditor::Ask::Cancel);
+  }
+  endEdit();
+}
+
+bool FileGallery::editKey(const KeyboardEvent& event) { return m_editor != nullptr && m_editor->onKey(event); }
+
 void FileGallery::enter(std::shared_ptr<State> state) {
+  dropEdit();
   m_state = std::move(state);
   resetZoom();
   m_infoOpen = false;
@@ -766,6 +880,10 @@ void FileGallery::videoEnded() {
 }
 
 void FileGallery::appendGeometry(std::string& out) const {
+  if (visible() && m_editor != nullptr) {
+    m_editor->appendGeometry(out);
+    return;
+  }
   if (!visible() || !m_actions->visible()) {
     return;
   }
@@ -815,6 +933,9 @@ void FileGallery::setItems(std::vector<fs::path> items, std::size_t current, std
   m_itemInfo.resize(m_items.size());
   m_current = m_items.empty() ? 0 : std::min(current, m_items.size() - 1);
   if (m_items.empty() || m_items[m_current] != before) {
+    if (m_edit != nullptr && (m_items.empty() || m_items[m_current] != m_edit->path)) {
+      dropEdit();
+    }
     resetZoom(); // another photo opens at fit
     m_shownAt = std::chrono::steady_clock::now();
     m_loggedThumb = m_loggedFull = false;
@@ -926,8 +1047,11 @@ void FileGallery::doLayout(Renderer& renderer) {
     rebuildFilm();
   }
   const bool any = !m_items.empty();
+  // While a photo is edited, the editor stands on the stage in place of the Gallery's own controls.
+  const bool editing = any && m_edit != nullptr;
+  m_hover->setVisible(!editing);
   // Hidden chrome takes no input: a click on the photo where a capsule was must not pick a neighbour.
-  const bool chrome = m_chrome > 0.01F;
+  const bool chrome = m_chrome > 0.01F && !editing;
   // Zoomed, the navigator and the zoom chip take the filmstrip's and the arrows' place (mockup section 15 right).
   const bool zoomed = this->zoomed();
   // Until the way back to fit ends, the photo is still larger than its stage-size decode.
@@ -974,6 +1098,9 @@ void FileGallery::doLayout(Renderer& renderer) {
   }
   for (std::size_t k = 0; k < m_filmIndex.size(); ++k) {
     hold(m_items[m_filmIndex[k]].string(), kFilmPx, next);
+  }
+  if (m_originalPicture != nullptr && !m_info.original.empty()) {
+    hold(m_info.original.string(), kFilmPx, next);
   }
   releaseAll(m_held);
   m_held = std::move(next);
@@ -1069,16 +1196,19 @@ void FileGallery::doLayout(Renderer& renderer) {
     m_loggedFull = true;
     kLog.debug("gallery photo full size in {:.1f} ms", sinceAsked());
   }
-  const float side = mix(kEdge * s, inset);
+  const LayoutRect stage = PhotoEditor::stage(w, h, s);
+  const float side = editing ? stage.x : mix(kEdge * s, inset);
   // Mockup .photo top 96: the title row plus a 40 gap.
-  const float top = mix(kEdge * s, (kEdge + kCapsuleH + Tokens::spaceP40) * s);
-  const float bottom = mix(kEdge * s, (kFilmH + kEdge + kEdge) * s);
+  const float top = editing ? stage.y : mix(kEdge * s, (kEdge + kCapsuleH + Tokens::spaceP40) * s);
+  const float bottom = editing ? h - stage.y - stage.height : mix(kEdge * s, (kFilmH + kEdge + kEdge) * s);
   // The open Info card takes the right edge: the photo centres in what is left (mockup section 15).
   const float card = m_infoOpen ? (kInfoW + kEdge) * s : 0.0F;
   const float availW = std::max(1.0F, w - side - side - card);
   const float availH = std::max(1.0F, h - top - bottom);
-  m_photo->setVisible(photo.id != 0);
-  m_photoShadow->setVisible(photo.id != 0);
+  // The editor draws the photo itself once it has the pixels.
+  const bool own = photo.id != 0 && !(editing && m_edit->ready);
+  m_photo->setVisible(own);
+  m_photoShadow->setVisible(own);
   m_free = {.x = side, .y = top, .width = availW, .height = availH};
   if (photo.id == 0) {
     placeVideo();
@@ -1121,6 +1251,12 @@ void FileGallery::doLayout(Renderer& renderer) {
     m_photo->layout(renderer);
   }
 
+  if (m_editor != nullptr) {
+    m_editor->setPosition(0.0F, 0.0F);
+    m_editor->setSize(w, h);
+    m_editor->layout(renderer);
+  }
+
   // Mockup .gt: the place once the Info read found one, else the file name.
   const bool placed = m_infoFor == m_items[m_current] && !m_info.place.empty();
   m_name->setText(placed ? m_info.place : m_items[m_current].filename().string());
@@ -1146,6 +1282,7 @@ void FileGallery::doLayout(Renderer& renderer) {
   std::string ext = item.extension().string();
   std::ranges::transform(ext, ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
   m_rotateButton->setVisible(ext == ".jpg" || ext == ".jpeg"); // lossless only: the EXIF Orientation tag
+  m_editButton->setVisible(m_host.editable && m_host.editable(item));
   m_phoneButton->setVisible(m_host.phoneName && !m_host.phoneName().empty());
   m_infoButton->setFill(m_infoOpen ? role(ColorRole::Fill2) : ColorSpec{});
   // The Info card (280 + edge) sits under the capsule's right end when open (mockup: right 312).
@@ -1170,6 +1307,14 @@ void FileGallery::doLayout(Renderer& renderer) {
       m_map->setPosition(0.0F, 0.0F);
       m_map->setSize(m_map->parent()->width(), m_map->parent()->height());
       m_map->layout(renderer);
+    }
+    if (m_originalPicture != nullptr) {
+      if (const TextureHandle kept = texture(m_info.original.string(), kFilmPx); kept.id != 0) {
+        m_originalPicture->setExternalTexture(renderer, kept);
+      }
+      m_originalPicture->setPosition(0.0F, 0.0F);
+      m_originalPicture->setSize(m_originalPicture->parent()->width(), m_originalPicture->parent()->height());
+      m_originalPicture->layout(renderer);
     }
   }
 

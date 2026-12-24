@@ -195,3 +195,29 @@ mode: tiles get badges on `fade`, a dragged tile lifts to E3 at scale 1.04 on `s
 Vertical bar (left or right bar): the sheet Grows from the status island sideways, 8 from the bar, top edge aligned
 with the island's top, clamped to the output; same content.
 
+### 9.17 Photo edits
+
+E or the pencil in Photos (the Files Gallery). The photo is what matters: it keeps the place it has, and the controls
+stand where the Gallery's own capsules stood. No modes, no panel over the photo, nothing to apply step by step.
+
+| Part | Anatomy |
+|---|---|
+| photo | contained in the stage: 80 from the top, 48 from the sides, 32 above the controls; what the crop leaves out shows at 32 % |
+| crop | always there: a 1 px white line, corner arms 24 x 4 and side bars 24 x 4 outside it, each with a dark edge; a side is caught within 16. Thirds and a size chip (24 high, r 12) only while a drag runs |
+| top left | capsule 40: X, the file name (body, semibold), where a save goes (caption): "The original is kept", "Saves as a new photo", "Saves to Pictures" |
+| top middle | capsule 40: Auto, turn, mirror, shape (menu), hold to see it before, back to the original |
+| top right | accent capsule 40: Save, a 1 x 16 line, more ways to save; "Save a Copy" alone where the photo cannot be written |
+| bottom | capsule r 16, inset 16, padding 12 / 16: Straighten, Brightness, Contrast, Warmth, each 16 name row + 8 + 32 control, 24 apart; two by two under 124 each |
+| straighten | a ruler that slides under a fixed 3 px accent mark: a tick each half degree, 12 px a degree, taller at 1 and 5; stops at 0 |
+| light | the photo's own middle in nine lights, r 8; a 32 x 36 white ring on the one in use, a 4 px dot over the middle ("as taken") |
+
+Rules:
+
+- A save never loses anything. The untouched file is kept apart before the photo changes, the next edit starts from it,
+  and the Info card shows it with the way back. A save, a way back and leaving with changes each offer Undo; nothing asks
+  "are you sure".
+- Date, place, camera and captions stay in the file, and the photo keeps its place among the others.
+- Keys: Escape leaves, Enter or Ctrl+S saves, Ctrl+Shift+S saves a copy, Ctrl+Z / Ctrl+Shift+Z step, R turns, M mirrors,
+  A is Auto. Tab reaches each control: arrows move it one step, Page Up / Down ten, Delete brings it back to rest. On the
+  crop, arrows move it and Shift + arrows change its size.
+- A narrow window takes the words out of the top capsule first, then moves it beside Save.

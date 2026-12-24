@@ -4,6 +4,7 @@
 #include "drop_job_handoff.h"
 #include "core/blocking_pool.h"
 #include "i18n/i18n.h"
+#include "photo_save.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 #include "server_url.h"
@@ -229,6 +230,7 @@ namespace {
     } else {
       where = folder.string();
     }
+    info.original = photo_save::originalOf(path).value_or(fs::path());
     info.rows.emplace_back(i18n::tr("files.info.folder"), where.empty() ? i18n::tr("files.info.home") : where);
     if (!tags.empty()) {
       std::string joined;
@@ -668,6 +670,10 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
   // The focused terminal pane takes the keys before the window's shortcuts, except F-keys and Alt chords that are
   // commands here: F4 has to hide the pane it opened.
   m_window.setFirstKeyHandler([this](const KeyboardEvent& event) {
+    if (const auto* at = m_window.input().focusedArea(); (at == nullptr || (at->textInputClient() == nullptr && !at->capturesAllKeys())) &&
+        m_browser->photoEditKey(event)) {
+      return true; // before the commands: Ctrl+Z takes back a step of the edit, and Delete deletes nothing
+    }
     if (event.pressed && event.repeat && event.sym == XKB_KEY_F3) {
       return true; // a held key must not open and close the second pane over and over
     }
@@ -1772,6 +1778,14 @@ void FilesWindow::makePane(std::size_t index) {
       auto info = readPhotoInfo(path, mapW, mapH, scale, tags);
       DeferredCall::callLater([done = std::move(done), info = std::move(info)]() mutable { done(std::move(info)); });
     });
+  };
+  host.galleryEditable = [this](const fs::path& photo) {
+    return !m_picker && adminHere() == nullptr && m_browser->listingId() != "trash" && photo_save::editable(photo);
+  };
+  host.galleryEdit = [this, self](const std::shared_ptr<PhotoEditor::Session>& session, PhotoEditor::Ask ask) {
+    if (*self != nullptr) {
+      photoEditAsks(**self, session, ask);
+    }
   };
   host.contextMenu = [this](std::vector<ContextMenuControlEntry> entries, float x, float y,
                             std::function<void(std::int32_t)> activated) {
@@ -3993,8 +4007,10 @@ void FilesWindow::galleryAction(std::string_view action, float sceneX, float sce
                                 }
                                 m_app.thumbnails().reload(photo.string());
                               });
-  } else if (action == "markup") {
-    openWith();
+  } else if (action == "edit") {
+    editPhoto(photo);
+  } else if (action == "original") {
+    photoToOriginal(photo);
   } else if (action == "phone") {
     if (const auto device = galleryPhone()) {
       sendToPhone(device->id, paths);
@@ -6000,10 +6016,14 @@ void FilesWindow::showOperationError(const std::string& reason, std::function<vo
 
 void FilesWindow::showToast(std::string text, bool undo, std::function<void()> retry) {
   if (undo) {
-    m_toast.show(std::move(text), i18n::tr("files.window.undo"), [this] { this->undo(); });
+    showActionToast(std::move(text), i18n::tr("files.window.undo"), [this] { this->undo(); });
   } else {
-    m_toast.show(std::move(text), i18n::tr("files.getinfo.retry"), std::move(retry));
+    showActionToast(std::move(text), i18n::tr("files.getinfo.retry"), std::move(retry));
   }
+}
+
+void FilesWindow::showActionToast(std::string text, std::string label, std::function<void()> action) {
+  m_toast.show(std::move(text), std::move(label), std::move(action));
   m_toastTimer.start(kToastTime, [this] { m_toast.hide(); });
   syncToast();
 }

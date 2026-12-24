@@ -384,6 +384,7 @@ canvas.plot { width: 100%; height: 120px; display: block; }
 <a class="sub" href="#ch-9-9-14-launcher" data-ch="9">9.14 Launcher</a>
 <a class="sub" href="#ch-9-9-15-lock-screen" data-ch="9">9.15 Lock screen</a>
 <a class="sub" href="#ch-9-9-16-control-center" data-ch="9">9.16 Control center</a>
+<a class="sub" href="#ch-9-9-17-photo-edits" data-ch="9">9.17 Photo edits</a>
 <a class="sub" href="#demo-10" data-ch="9">Live: Controls</a>
 <a class="sub" href="#demo-11" data-ch="9">Live: Lists, windows, dialogs, states</a>
 <a href="#ch-10" data-ch="10"><i>10</i>Icons and cursors</a>
@@ -3013,6 +3014,62 @@ Escape: detail -&gt; sheet -&gt; closed (focus returns to the island). <code>/</
 mode: tiles get badges on <code>fade</code>, a dragged tile lifts to E3 at scale 1.04 on <code>snap</code> and others reflow on <code>move</code>.</p>
 <p>Vertical bar (left or right bar): the sheet Grows from the status island sideways, 8 from the bar, top edge aligned
 with the island's top, clamped to the output; same content.</p>
+<h3 id="ch-9-9-17-photo-edits">9.17 Photo edits</h3>
+<p>E or the pencil in Photos (the Files Gallery). The photo is what matters: it keeps the place it has, and the controls
+stand where the Gallery's own capsules stood. No modes, no panel over the photo, nothing to apply step by step.</p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Anatomy</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>photo</td>
+<td>contained in the stage: 80 from the top, 48 from the sides, 32 above the controls; what the crop leaves out shows at 32 %</td>
+</tr>
+<tr>
+<td>crop</td>
+<td>always there: a 1 px white line, corner arms 24 x 4 and side bars 24 x 4 outside it, each with a dark edge; a side is caught within 16. Thirds and a size chip (24 high, r 12) only while a drag runs</td>
+</tr>
+<tr>
+<td>top left</td>
+<td>capsule 40: X, the file name (body, semibold), where a save goes (caption): "The original is kept", "Saves as a new photo", "Saves to Pictures"</td>
+</tr>
+<tr>
+<td>top middle</td>
+<td>capsule 40: Auto, turn, mirror, shape (menu), hold to see it before, back to the original</td>
+</tr>
+<tr>
+<td>top right</td>
+<td>accent capsule 40: Save, a 1 x 16 line, more ways to save; "Save a Copy" alone where the photo cannot be written</td>
+</tr>
+<tr>
+<td>bottom</td>
+<td>capsule r 16, inset 16, padding 12 / 16: Straighten, Brightness, Contrast, Warmth, each 16 name row + 8 + 32 control, 24 apart; two by two under 124 each</td>
+</tr>
+<tr>
+<td>straighten</td>
+<td>a ruler that slides under a fixed 3 px accent mark: a tick each half degree, 12 px a degree, taller at 1 and 5; stops at 0</td>
+</tr>
+<tr>
+<td>light</td>
+<td>the photo's own middle in nine lights, r 8; a 32 x 36 white ring on the one in use, a 4 px dot over the middle ("as taken")</td>
+</tr>
+</tbody>
+</table>
+<p>Rules:</p>
+<ul>
+<li>A save never loses anything. The untouched file is kept apart before the photo changes, the next edit starts from it,
+and the Info card shows it with the way back. A save, a way back and leaving with changes each offer Undo; nothing asks
+"are you sure".</li>
+<li>Date, place, camera and captions stay in the file, and the photo keeps its place among the others.</li>
+<li>Keys: Escape leaves, Enter or Ctrl+S saves, Ctrl+Shift+S saves a copy, Ctrl+Z / Ctrl+Shift+Z step, R turns, M mirrors,
+A is Auto. Tab reaches each control: arrows move it one step, Page Up / Down ten, Delete brings it back to rest. On the
+crop, arrows move it and Shift + arrows change its size.</li>
+<li>A narrow window takes the words out of the top capsule first, then moves it beside Save.</li>
+</ul>
 </section>
 <section class="demo" id="demo-10">
   <div class="eyebrow">9 · Components</div>
