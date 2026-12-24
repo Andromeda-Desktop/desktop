@@ -11,6 +11,7 @@ mod service;
 mod shelves;
 mod stand_ins;
 mod updates;
+mod web;
 
 use std::path::PathBuf;
 use std::time::Duration;
