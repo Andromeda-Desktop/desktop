@@ -181,6 +181,8 @@ numlock_toggle = true
 "Mod+Alt+8" = { action = "zoom-toggle", repeat = false, allow_when_locked = true }
 "Mod+Alt+Equal" = { action = "zoom-in", allow_when_locked = true }
 "Mod+Alt+Minus" = { action = "zoom-out", allow_when_locked = true }
+# The screen reader, also on the lock screen.
+"Mod+Alt+S" = { action = "screen-reader-toggle", repeat = false, allow_when_locked = true }
 "Ctrl+Shift+Escape" = { action = "shell:activity-open", repeat = false }
 # Keyboard focus into the bar and dock, and back.
 "Mod+F2" = { action = "shell:focus-shell", repeat = false }

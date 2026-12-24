@@ -15,6 +15,7 @@
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
 #include "input/large_text_reader.h"
+#include "input/screen_reader.h"
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
@@ -334,6 +335,12 @@ namespace andromeda {
       if (m_inputMethodRelay != nullptr) {
         m_inputMethodRelay->refreshTextInputFocus();
       }
+    }
+    if (settings.screenReader && m_screenReader == nullptr) {
+      m_screenReader = std::make_unique<ScreenReader>(*this);
+    }
+    if (m_screenReader != nullptr) {
+      m_screenReader->setEnabled(settings.screenReader);
     }
     if (m_assistKeyboard == nullptr && (settings.filtering() || settings.accessibilityShortcuts)) {
       m_assistKeyboard = std::make_unique<AssistKeyboard>(*this);

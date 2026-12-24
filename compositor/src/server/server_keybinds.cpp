@@ -46,22 +46,24 @@ namespace andromeda {
     }
   } // namespace
 
+  unsigned Server::vtSwitchTarget(uint32_t keysym, uint32_t modifiers) {
+    if (keysym >= XKB_KEY_XF86Switch_VT_1 && keysym <= XKB_KEY_XF86Switch_VT_12) {
+      return 1 + (keysym - XKB_KEY_XF86Switch_VT_1);
+    }
+    if ((modifiers & (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT)) == (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT)
+        && keysym >= XKB_KEY_F1
+        && keysym <= XKB_KEY_F12) {
+      return 1 + (keysym - XKB_KEY_F1);
+    }
+    return 0;
+  }
+
   bool Server::handleVtSwitch(uint32_t keysym, uint32_t modifiers) {
     if (m_session == nullptr) {
       return false;
     }
 
-    unsigned vt = 0;
-    if (keysym >= XKB_KEY_XF86Switch_VT_1 && keysym <= XKB_KEY_XF86Switch_VT_12) {
-      vt = 1 + (keysym - XKB_KEY_XF86Switch_VT_1);
-    } else if (
-        (modifiers & (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT)) == (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT)
-        && keysym >= XKB_KEY_F1
-        && keysym <= XKB_KEY_F12
-    ) {
-      vt = 1 + (keysym - XKB_KEY_F1);
-    }
-
+    const unsigned vt = vtSwitchTarget(keysym, modifiers);
     if (vt == 0) {
       return false;
     }

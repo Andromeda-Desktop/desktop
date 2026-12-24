@@ -10,6 +10,7 @@
 #include "input/keyboard_state.h"
 #include "input/large_text_reader.h"
 #include "input/mac_edit_chord.h"
+#include "input/screen_reader.h"
 #include "input/seat.h"
 #include "input/shortcut_keysym.h"
 #include "input/text_input.h"
@@ -456,6 +457,26 @@ namespace andromeda {
       cancelRepeat();
       m_consumedKeycodes.insert(event->keycode);
       return;
+    }
+    // The screen reader comes before bindings and apps. The ways out of a reader that hangs are never its to take.
+    if (ScreenReader* reader = m_server->screenReader(); reader != nullptr && !m_virtual) {
+      const std::span<const xkb_keysym_t> keys(syms, nsyms > 0 ? static_cast<size_t>(nsyms) : 0);
+      const bool reserved = std::ranges::any_of(keys, [&](xkb_keysym_t sym) {
+        const Keybind* bind = m_server->matchKeybind(sym, rawSym, modifiers);
+        return Server::vtSwitchTarget(sym, modifiers) != 0
+            || (bind != nullptr && bind->action == KeybindAction::ScreenReaderToggle);
+      });
+      const bool pressed = event->state == WL_KEYBOARD_KEY_STATE_PRESSED;
+      if (reader->key(*this, *event, modifiers, reserved)) {
+        if (pressed) {
+          cancelRepeat();
+          m_server->cancelModifierTap();
+          m_consumedKeycodes.insert(event->keycode);
+        } else {
+          m_consumedKeycodes.erase(event->keycode);
+        }
+        return;
+      }
     }
     KeyEvent keyEvent{.time_msec = event->time_msec, .keycode = event->keycode, .state = event->state};
     const KeyContext context{
@@ -911,6 +932,9 @@ namespace andromeda {
     m_server->cancelModifierTap();
     // An unplugged device never sends the release: end each held action now.
     endReleaseBinds();
+    if (ScreenReader* reader = m_server->screenReader()) {
+      reader->forget(*this);
+    }
     m_server->removeKeyboard(this);
   }
 

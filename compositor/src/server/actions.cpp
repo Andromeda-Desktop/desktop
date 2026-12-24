@@ -12,6 +12,7 @@
 #include "overview/overview.h"
 #include "scene/fps_overlay.h"
 #include "scene/quit_confirm.h"
+#include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
 #include "server/focus.h"
 #include "server/server.h"
@@ -2240,6 +2241,15 @@ namespace andromeda {
       return true;
     }
 
+    bool actionScreenReaderToggle(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
+      DesktopSettingsManager* settings = server.desktopSettingsManager();
+      if (settings == nullptr) {
+        return false;
+      }
+      settings->write("input.accessibility.screen_reader", config().input.accessibility.screenReader ? "false" : "true");
+      return true;
+    }
+
     bool actionFpsOverlayToggle(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
       if (FpsOverlay* overlay = server.fpsOverlay()) {
         overlay->toggle();
@@ -2592,6 +2602,7 @@ namespace andromeda {
         &actionZoom<-1>,
         &actionZoom<0>,
         &actionZoomToggle,
+        &actionScreenReaderToggle,
         &actionFocusOrSpawn,
     };
 

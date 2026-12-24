@@ -25,6 +25,7 @@ namespace andromeda {
     bool hoverClick = false;
     int hoverClickDelayMs = 1000;
     bool largeText = false; // large text under the pointer
+    bool screenReader = false;
     ZoomSettings zoom; // input.accessibility.zoom*, the magnifier's
 
     [[nodiscard]] bool filtering() const { return stickyKeys || slowKeys || bounceKeys || mouseKeys; }

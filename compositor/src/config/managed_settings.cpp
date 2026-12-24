@@ -243,6 +243,7 @@ namespace andromeda {
         Spec{"input.accessibility.hover_click", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.hoverClick); }},
         Spec{"input.accessibility.hover_click_delay", Kind::Int, 400, 3000, {}, [](const Config& c) { return text(c.input.accessibility.hoverClickDelayMs); }},
         Spec{"input.accessibility.large_text", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.largeText); }},
+        Spec{"input.accessibility.screen_reader", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.screenReader); }},
         Spec{"input.accessibility.zoom", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.zoom.enabled); }},
         Spec{"input.accessibility.zoom_level", Kind::Real, ZoomSettings::kMinLevel, ZoomSettings::kMaxLevel, {}, [](const Config& c) { return text(c.input.accessibility.zoom.level); }},
         Spec{"input.accessibility.zoom_style", Kind::Choice, 0, 0, kZoomStyles, [](const Config& c) { return std::string(kZoomStyles[static_cast<size_t>(c.input.accessibility.zoom.style)]); }},

@@ -36,6 +36,7 @@
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
 #include "input/large_text_reader.h"
+#include "input/screen_reader.h"
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
@@ -1717,6 +1718,7 @@ namespace andromeda {
   void Server::clearKeyboards() {
     m_hoverClicker.reset();
     m_largeText.reset();
+    m_screenReader.reset();
     m_keyboards.clear();
     // After the listeners above, so its keyboard finishes unheard.
     m_assistKeyboard.reset();
@@ -2767,6 +2769,12 @@ namespace andromeda {
       diagnostic.severity = ConfigDiagnostic::Severity::Warning;
       diagnostic.message =
           "general.xwayland is enabled, but the Xwayland server could not be created; X11 applications will not work";
+      diagnostics.push_back(std::move(diagnostic));
+    }
+    if (m_screenReader != nullptr && !m_screenReader->notice().empty()) {
+      ConfigDiagnostic diagnostic;
+      diagnostic.severity = ConfigDiagnostic::Severity::Warning;
+      diagnostic.message = m_screenReader->notice();
       diagnostics.push_back(std::move(diagnostic));
     }
     for (const auto& output : m_outputs) {

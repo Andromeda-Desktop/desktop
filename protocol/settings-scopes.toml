@@ -474,6 +474,7 @@ message = [
   "input.accessibility.large_text",
   "input.accessibility.mouse_keys",
   "input.accessibility.mouse_keys_speed",
+  "input.accessibility.screen_reader",
   "input.accessibility.slow_keys",
   "input.accessibility.slow_keys_delay",
   "input.accessibility.sticky_keys",

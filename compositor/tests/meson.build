@@ -62,6 +62,7 @@ unit_tests = [
   ['large-text', ['unit/large_text.cpp'], []],
   ['dictation', ['unit/dictation.cpp'], []],
   ['text-typing', ['unit/text_typing.cpp'], []],
+  ['screen-reader-rules', ['unit/screen_reader_rules.cpp'], []],
   ['zoom-view', ['unit/zoom_view.cpp'], []],
   ['key-pipeline', ['unit/key_pipeline.cpp'], []],
   ['keyboard-layout', ['unit/keyboard_layout.cpp'], []],

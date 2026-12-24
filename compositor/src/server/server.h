@@ -174,6 +174,7 @@ namespace andromeda {
   class AssistPointer;
   class HoverClicker;
   class LargeTextReader;
+  class ScreenReader;
   class Magnifier;
   class Cursor;
   class EisInput;
@@ -263,6 +264,7 @@ namespace andromeda {
     // Null while hover to click is off.
     [[nodiscard]] HoverClicker* hoverClicker() const { return m_hoverClicker.get(); }
     [[nodiscard]] LargeTextReader* largeText() const { return m_largeText.get(); }
+    [[nodiscard]] ScreenReader* screenReader() const { return m_screenReader.get(); }
     [[nodiscard]] Magnifier& magnifier() const { return *m_magnifier; }
     [[nodiscard]] AssistPointer& assistPointer();
     [[nodiscard]] bool physicalInputDevice(const wlr_input_device* device) const;
@@ -595,6 +597,8 @@ namespace andromeda {
     // Null when no bind matched or its action declined. A throttled bind still
     // returns its chord so the caller can consume the press.
     std::optional<Keybind> handleMouseBind(uint32_t button, uint32_t modifiers, bool* actionExecuted = nullptr);
+    // The virtual terminal this key asks for; 0 for any other key.
+    [[nodiscard]] static unsigned vtSwitchTarget(uint32_t keysym, uint32_t modifiers);
     bool handleVtSwitch(uint32_t keysym, uint32_t modifiers);
     // The modifier-only bind that a lone tap of this key would run now.
     [[nodiscard]] const Keybind* modifierTapBind(std::span<const uint32_t> keysyms, uint32_t modifiers) const;
@@ -1612,6 +1616,7 @@ namespace andromeda {
     std::unique_ptr<AssistPointer> m_assistPointer;   // destroyed by clearKeyboards()
     std::unique_ptr<HoverClicker> m_hoverClicker;     // destroyed by clearKeyboards()
     std::unique_ptr<LargeTextReader> m_largeText;     // destroyed by clearKeyboards()
+    std::unique_ptr<ScreenReader> m_screenReader;     // destroyed by clearKeyboards()
     ManualShortcutsInhibit m_manualShortcutsInhibit;
     ViewRegistry m_registry;
     std::vector<std::unique_ptr<LayerSurface>> m_layerSurfaces;

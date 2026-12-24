@@ -392,6 +392,7 @@ namespace andromeda {
          KeybindAction::ScratchpadWindowShowNext, ActionArgKind::OptionalScratchpad},
         {"scratchpad-window-show-previous", "[<scratchpad>]", "Show only the previous scratchpad window",
          KeybindAction::ScratchpadWindowShowPrevious, ActionArgKind::OptionalScratchpad},
+        {"screen-reader-toggle", "", "Turn the screen reader on or off", KeybindAction::ScreenReaderToggle},
         {"screencast-clear", "", "Pause the screencast and stop following", KeybindAction::ScreenCastClear},
         {"screencast-follow-output", "", "Follow the focused output", KeybindAction::ScreenCastFollowOutput},
         {"screencast-follow-stop", "", "Stop following and keep the current target",
@@ -1100,6 +1101,9 @@ namespace andromeda {
     Keybind& zoomToggle = add(KeybindAction::ZoomToggle, XKB_KEY_8, WLR_MODIFIER_ALT);
     zoomToggle.repeat = false;
     zoomToggle.allowWhenLocked = true;
+    Keybind& screenReader = add(KeybindAction::ScreenReaderToggle, XKB_KEY_s, WLR_MODIFIER_ALT);
+    screenReader.repeat = false;
+    screenReader.allowWhenLocked = true;
 
     for (int index = 0; index < 9; ++index) {
       const uint32_t digit = XKB_KEY_1 + static_cast<uint32_t>(index);
