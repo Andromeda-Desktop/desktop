@@ -8,6 +8,7 @@
 #include "i18n/i18n.h"
 #include "notes/folder.h"
 #include "notes/note.h"
+#include "platform/display.h"
 #include "platform/input_events.h"
 #include "platform/toplevel.h"
 #include "sidebar.h"
@@ -16,6 +17,7 @@
 #include "ui/style.h"
 
 #include <algorithm>
+#include <ctime>
 #include <gio/gio.h>
 
 namespace notes {
@@ -33,7 +35,31 @@ namespace notes {
     using Made = std::expected<desk::notes::Document, Failure>;
     using Discarded = std::expected<bool, Failure>;
 
+    // Kept free of the store's limit for front matter a save may add.
+    constexpr std::size_t kRoomReserve = 4096;
+
     float topLine(float s) { return NotesWindow::captionHeight() * s; }
+
+    bool inside(const Node* node, const Node* ancestor) {
+      while (node != nullptr && node != ancestor) {
+        node = node->parent();
+      }
+      return node != nullptr && ancestor != nullptr;
+    }
+
+    std::chrono::milliseconds untilMidnight() {
+      const auto now = std::chrono::system_clock::now();
+      const std::time_t seconds = std::chrono::system_clock::to_time_t(now);
+      std::tm day{};
+      localtime_r(&seconds, &day);
+      day.tm_hour = 0;
+      day.tm_min = 0;
+      day.tm_sec = 0;
+      ++day.tm_mday;
+      day.tm_isdst = -1;
+      const auto next = std::chrono::system_clock::from_time_t(std::mktime(&day));
+      return std::chrono::ceil<std::chrono::milliseconds>(next - now) + std::chrono::seconds(1);
+    }
 
     std::unique_ptr<Button> iconButton(const char* glyph, std::string tooltip, float s, std::function<void()> click) {
       const float side = Tokens::sizeControlM * s;
@@ -49,23 +75,17 @@ namespace notes {
     }
   } // namespace
 
-  NotesWindow::NotesWindow(AppWindow& window, Library& library, LinkShare* link, SessionBus* bus,
+  NotesWindow::NotesWindow(AppWindow& window, Display& display, Library& library, LinkShare* link, SessionBus* bus,
                            std::function<void()> rowsShown)
-      : m_window(window), m_library(library), m_link(link), m_chooser(std::make_unique<desk::FileChooser>(bus)),
-        m_rowsShown(std::move(rowsShown)),
-        m_page({.edited = [this] { apply(m_notes.edited()); },
-                .openLink =
-                    [this](const std::string& uri) {
-                      GError* error = nullptr;
-                      const auto mint = [this](const std::string& appId) { return m_window.activationToken(appId); };
-                      if (!app_launch::openUri(uri, mint, &error)) {
-                        kLog.warn("open link: {}", error != nullptr ? error->message : "?");
-                        g_clear_error(&error);
-                        actionFailed("notes.failed.open");
-                      }
-                    }}),
-        m_notes([this] { return m_page.body(); }), m_list(library.folder()) {
-    m_list.activated = [this](const std::filesystem::path& note) { select(note, true, false); };
+      : m_window(window), m_display(display), m_library(library), m_link(link),
+        m_chooser(std::make_unique<desk::FileChooser>(bus)), m_rowsShown(std::move(rowsShown)),
+        m_page(library.folder(), pageEvents()), m_drop(display, window, m_page),
+        m_notes([this] { return m_page.body(); }, library.folder()), m_list(library.folder()) {
+    m_list.activated = [this](const std::filesystem::path& note) {
+      // Typing never goes into a note the user has not clicked into.
+      m_window.input().setFocus(nullptr);
+      select(note, true, false);
+    };
     m_list.menu = [this](const std::filesystem::path& note, float x, float y) { showMenu(note, x, y); };
     m_window.setSidebarBuilder([this](Renderer&, float width, float height) { return buildSidebar(width, height); });
     m_window.setContentBuilder([this](Renderer&, float width, float height) { return buildContent(width, height); });
@@ -76,23 +96,122 @@ namespace notes {
       arrange();
     });
     m_window.setKeyHandler([this](const KeyboardEvent& event) { return handleKey(event); });
+    m_window.setFirstKeyHandler([this](const KeyboardEvent& event) {
+      if (event.pressed && !event.preedit && event.modifiers == 0 && KeySymbol::isEscape(event.sym) && m_oneColumn
+          && typingInPage()) {
+        // The page has this key first: it closes what it has open, else leaves the text.
+        DeferredCall::callLaterIfAlive(m_alive, [this] {
+          if (!typingInPage()) {
+            showList();
+          }
+        });
+      }
+      return false;
+    });
+    m_window.setPasteElse([this](const Input& input) { return takesPicture(input); });
     m_window.setCloseGuard([this] {
       // Unset while the jobs apply: they would close the window from inside its own guard.
       m_closing = false;
-      apply(m_notes.close());
-      m_closing = !m_notes.idle();
+      // Files on their way are put into their note first.
+      if (m_copies == 0) {
+        apply(m_notes.close());
+      }
+      m_closing = m_copies > 0 || !m_notes.idle();
       return !m_closing;
     });
     m_window.setActiveCallback([this](bool active) {
       if (active) {
         // "Today" and the times move on while the window is away.
-        refreshSidebar();
-        refreshList();
-        refreshPage();
+        readTimes();
       } else {
         apply(m_notes.flush());
       }
     });
+    waitForMidnight();
+  }
+
+  PageEvents NotesWindow::pageEvents() {
+    return {.edited = [this] { apply(m_notes.edited()); },
+            .openLink = [this](const std::string& uri) { openLink(uri); },
+            .copy = [this](std::vector<desk::notes::Attachment> files,
+                           std::function<void(Copied)> done) { keepFiles(std::move(files), std::move(done)); },
+            .change = [this](std::uint64_t note, LateEdits edits) { apply(m_notes.change(note, std::move(edits))); },
+            .pickPictures = [this](Files files) { pickPictures(std::move(files)); },
+            .pastePicture = [this](Files files) { notes::pastePicture(m_display, std::move(files)); }};
+  }
+
+  void NotesWindow::openLink(const std::string& uri) {
+    GError* error = nullptr;
+    const auto mint = [this](const std::string& appId) { return m_window.activationToken(appId); };
+    if (!app_launch::openUri(uri, mint, &error)) {
+      kLog.warn("open link: {}", error != nullptr ? error->message : "?");
+      g_clear_error(&error);
+      actionFailed("notes.failed.open");
+    }
+  }
+
+  std::shared_ptr<void> NotesWindow::holdShown() {
+    const SessionId id = m_notes.hold();
+    return {nullptr, [this, id, alive = std::weak_ptr<int>(m_alive)](void*) {
+              DeferredCall::callLaterIfAlive(alive, [this, id] { apply(m_notes.release(id)); });
+            }};
+  }
+
+  void NotesWindow::pickPictures(Files files) {
+    notes::pickPictures(*m_chooser, m_window,
+                        [this, alive = std::weak_ptr<int>(m_alive), held = holdShown(),
+                         files = std::move(files)](std::vector<desk::notes::Attachment> picked) {
+                          if (alive.expired()) {
+                            return;
+                          }
+                          m_picked = held;
+                          files(std::move(picked));
+                          m_picked.reset();
+                        });
+  }
+
+  void NotesWindow::keepFiles(std::vector<desk::notes::Attachment> files, std::function<void(Copied)> done) {
+    using Kept = std::expected<std::vector<std::filesystem::path>, Failure>;
+    ++m_copies;
+    m_library.attach(std::move(files),
+                     guarded<Kept>([this, held = m_picked ? m_picked : holdShown(), done = std::move(done)](Kept kept) {
+                       if (kept) {
+                         done(std::move(*kept));
+                       } else {
+                         kLog.warn("a file could not be kept");
+                         done(std::nullopt);
+                       }
+                       if (--m_copies == 0 && m_closing) {
+                         apply(m_notes.close());
+                       }
+                     }));
+  }
+
+  bool NotesWindow::takesPicture(const Input& input) const {
+    return m_notes.shownEditable() && inside(&input, m_pageNode)
+        && std::ranges::any_of(m_display.clipboardTypes(),
+                               [](const std::string& type) { return type.starts_with("image/"); });
+  }
+
+  bool NotesWindow::typingInPage() { return inside(m_window.input().focusedArea(), m_pageNode); }
+
+  void NotesWindow::showList() {
+    m_pageInFront = false;
+    arrange();
+  }
+
+  void NotesWindow::waitForMidnight() {
+    m_midnight.startRepeating(m_window.shownTimers(), untilMidnight(), [this] {
+      readTimes();
+      waitForMidnight();
+    });
+  }
+
+  void NotesWindow::readTimes() {
+    refreshSidebar();
+    refreshList();
+    refreshPage();
+    m_page.refresh();
   }
 
   NotesWindow::~NotesWindow() = default;
@@ -207,10 +326,7 @@ namespace notes {
                         .minHeight = topLine(s)});
     top->setPadding(0.0F, Tokens::spaceP8 * s, 0.0F, Tokens::spaceP32 * s);
 
-    auto back = iconButton("chevron-left", i18n::tr("notes.page.back"), s, [this] {
-      m_pageInFront = false;
-      arrange();
-    });
+    auto back = iconButton("chevron-left", i18n::tr("notes.page.back"), s, [this] { showList(); });
     m_back = back.get();
     top->addChild(std::move(back));
     const float dot = Tokens::spaceP8 * s;
@@ -250,6 +366,7 @@ namespace notes {
     column->addChild(std::move(top));
 
     auto area = ui::node({});
+    m_page.setScale(s);
     m_pageNode = area->addChild(m_page.build(0.0F, 0.0F));
     m_empty = area->addChild(ui::column({.align = FlexAlign::Stretch}));
     area->setFlexGrow(1.0F);
@@ -278,6 +395,7 @@ namespace notes {
     arrange();
     // Not from inside the build: showing a note changes the nodes it makes.
     DeferredCall::callLaterIfAlive(m_alive, [this] { ensureSelection({}); });
+    m_drop.follow();
     return root;
   }
 
@@ -327,7 +445,8 @@ namespace notes {
     m_edge->setSize(line, height);
     m_edge->setZIndex(1);
     m_pageColumn->setVisible(page);
-    m_pageColumn->setPosition(pageX, 0.0F);
+    // Drops are tested by place alone, so a hidden page lies beside the window.
+    m_pageColumn->setPosition(page ? pageX : width, 0.0F);
     m_pageColumn->setSize(pageWidth, height);
     m_back->setVisible(m_oneColumn && m_emptyShown <= 0);
     m_pageArea->setSize(pageWidth, pageHeight);
@@ -679,8 +798,30 @@ namespace notes {
 
   void NotesWindow::showInPage() {
     const std::filesystem::path* shown = m_notes.shownPath();
-    const auto folder = shown != nullptr ? m_library.folder() / shown->parent_path() : m_library.folder();
-    m_page.show(m_notes.shownBody(), folder, m_notes.shownEditable());
+    m_pageFolder = shown != nullptr ? m_library.folder() / shown->parent_path() : m_library.folder();
+    m_pageNote = m_notes.shownId();
+    m_page.show(m_notes.shownBody(), m_pageFolder, m_notes.shownEditable(), m_pageNote);
+    m_roomFront = std::string::npos;
+    followRoom();
+  }
+
+  void NotesWindow::followFolder() {
+    const std::filesystem::path* shown = m_notes.shownPath();
+    if (shown == nullptr || m_notes.shownId() != m_pageNote) {
+      return;
+    }
+    if (auto folder = m_library.folder() / shown->parent_path(); folder != m_pageFolder) {
+      m_pageFolder = std::move(folder);
+      m_page.moved(m_pageFolder);
+    }
+  }
+
+  void NotesWindow::followRoom() {
+    const std::size_t front = m_notes.shownFront().size();
+    if (front != m_roomFront) {
+      m_roomFront = front;
+      m_page.setRoom(desk::notes::kMaxEditableBytes - std::min(front + kRoomReserve, desk::notes::kMaxEditableBytes));
+    }
   }
 
   void NotesWindow::closeNote() {
@@ -736,8 +877,7 @@ namespace notes {
         return true;
       }
       if (m_oneColumn && m_pageInFront) {
-        m_pageInFront = false;
-        arrange();
+        showList();
       }
       return true;
     }
@@ -745,6 +885,7 @@ namespace notes {
   }
 
   void NotesWindow::apply(Jobs jobs) {
+    followFolder();
     for (Job& job : jobs) {
       std::visit(
           [this](auto& work) {
@@ -783,8 +924,30 @@ namespace notes {
               m_library.discardEmpty(work.path, work.made, guarded<Discarded>([this, id = work.id](Discarded result) {
                                        apply(m_notes.discarded(id, result));
                                      }));
+            } else if constexpr (std::is_same_v<Kind, RestoreJob>) {
+              m_library.restore(work.path, guarded<Path>([this, id = work.id, path = work.path](Path result) {
+                                  if (!result) {
+                                    actionFailed("notes.failed.restore");
+                                  } else if (m_shown == path) {
+                                    closeNote();
+                                  }
+                                  apply(m_notes.moved(id, std::move(result)));
+                                }));
+            } else if constexpr (std::is_same_v<Kind, EditJob>) {
+              using Done = std::expected<void, Failure>;
+              m_library.edit(work.path, work.noteId, std::move(work.edits),
+                             guarded<Done>([this, path = work.path](Done done) {
+                               if (!done && done.error() != Failure::Missing) {
+                                 actionFailed("notes.page.copy-failed");
+                               }
+                               apply(m_notes.changed(path));
+                             }));
+            } else if constexpr (std::is_same_v<Kind, DroppedJob>) {
+              actionFailed("notes.page.copy-failed");
             } else if constexpr (std::is_same_v<Kind, BlockedJob>) {
-              actionFailed(work.deleting ? "notes.failed.delete" : "notes.failed.move");
+              actionFailed(work.action == Action::Delete       ? "notes.failed.delete"
+                               : work.action == Action::Restore ? "notes.failed.restore"
+                                                                : "notes.failed.move");
             } else if constexpr (std::is_same_v<Kind, TimerJob>) {
               m_timers[work.id].start(work.delay, [this, id = work.id] { apply(m_notes.timer(id)); });
             } else if constexpr (std::is_same_v<Kind, ReshowJob>) {
@@ -819,12 +982,13 @@ namespace notes {
         markSelection();
       }
     }
+    followRoom();
     refreshPage();
     if (!m_closing) {
       return;
     }
     askAboutUnsaved();
-    if (!m_copying && m_notes.idle()) {
+    if (!m_copying && m_copies == 0 && m_notes.idle()) {
       m_closing = false;
       m_window.deferClose([this] { m_window.finishClose(); });
     }
@@ -832,6 +996,9 @@ namespace notes {
 
   std::vector<Unsaved> NotesWindow::saveAll() {
     m_closing = false;
+    if (m_copies > 0) {
+      m_library.finish();
+    }
     apply(m_notes.close());
     // Each round runs the replies of the last; a failed write gets a few more tries.
     for (int round = 0; round < 8 && !m_notes.idle(); ++round) {

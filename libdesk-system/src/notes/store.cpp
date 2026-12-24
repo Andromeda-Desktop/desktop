@@ -17,6 +17,7 @@
 #include <format>
 #include <glib.h>
 #include <memory>
+#include <span>
 #include <sys/stat.h>
 #include <sys/xattr.h>
 #include <unistd.h>
@@ -485,6 +486,19 @@ namespace desk::notes {
     }
 
   } // namespace
+
+  std::expected<std::string, Failure> editText(std::string text, std::span<const LineEdit> edits) {
+    Note note = Note::parse(std::move(text));
+    if (!note.editable()) {
+      return std::unexpected(Failure::Refused);
+    }
+    for (const LineEdit& edit : edits) {
+      if (const auto applied = std::visit([&](const auto& one) { return applyEdit(note, one); }, edit); !applied) {
+        return std::unexpected(applied.error());
+      }
+    }
+    return note.text();
+  }
 
   std::string safeFileName(std::string_view title) {
     std::string name;

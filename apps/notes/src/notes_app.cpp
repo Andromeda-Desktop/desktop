@@ -97,7 +97,8 @@ namespace notes {
                                    .header = false,
                                    .sidebarRail = false,
                                    .floatingSidebarInset = NotesWindow::captionHeight()});
-    m_view = std::make_unique<NotesWindow>(window, *m_library, m_linkShare.get(), bus(), [this] { listShown(); });
+    m_view = std::make_unique<NotesWindow>(window, loop().display(), *m_library, m_linkShare.get(), bus(),
+                                           [this] { listShown(); });
     if (m_catalogue != nullptr) {
       m_view->setCatalogue(m_catalogue);
     }

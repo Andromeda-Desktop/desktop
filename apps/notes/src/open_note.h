@@ -1,6 +1,7 @@
 #pragma once
 
 #include "notes/store.h"
+#include "page.h"
 
 #include <chrono>
 #include <cstddef>
@@ -12,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -52,6 +54,16 @@ namespace notes {
     SessionId id = 0;
     std::filesystem::path path;
   };
+  struct RestoreJob {
+    SessionId id = 0;
+    std::filesystem::path path;
+  };
+  // A change that came after its note was written: for editNote().
+  struct EditJob {
+    std::filesystem::path path;
+    std::string noteId;
+    LateEdits edits;
+  };
   // Replaces the session's earlier timer.
   struct TimerJob {
     SessionId id = 0;
@@ -69,12 +81,15 @@ namespace notes {
     std::filesystem::path path;
     std::string made;
   };
-  // A move or delete that is not going to happen: the note's text cannot be written.
+  enum class Action : std::uint8_t { Move, Delete, Restore };
+  // An action that is not going to happen: the note's text cannot be written.
   struct BlockedJob {
-    bool deleting = false;
+    Action action = Action::Move;
   };
-  using Job = std::variant<SaveJob, BesideJob, ReadJob, FollowJob, MoveJob, RemoveJob, TimerJob, AdoptJob, ReshowJob,
-                           DiscardJob, BlockedJob>;
+  // A late change that does not fit the text of its note.
+  struct DroppedJob {};
+  using Job = std::variant<SaveJob, BesideJob, ReadJob, FollowJob, MoveJob, RemoveJob, RestoreJob, EditJob, TimerJob,
+                           AdoptJob, ReshowJob, DiscardJob, BlockedJob, DroppedJob>;
   using Jobs = std::vector<Job>;
 
   enum class Trouble : std::uint8_t { None, NotSaved, SavedBeside };
@@ -87,6 +102,9 @@ namespace notes {
     std::string text; // the whole note, front matter included
   };
 
+  // The front matter id of a note's text; empty when it has none.
+  [[nodiscard]] std::string noteId(std::string_view text);
+
   // Both carry an id and they differ: the name of `base` holds another note by now.
   [[nodiscard]] bool otherNote(std::string_view base, std::string_view text);
 
@@ -95,7 +113,8 @@ namespace notes {
   public:
     // The page's text; it is the truth for the shown note.
     using PageBody = std::function<std::string()>;
-    explicit OpenNotes(PageBody page);
+    // `folder`: the Notes folder.
+    OpenNotes(PageBody page, std::filesystem::path folder);
 
     [[nodiscard]] bool holds(const std::filesystem::path& path) const;
     // A held note keeps its own text and ignores `text`; the caller puts shownBody() into the page at once.
@@ -124,11 +143,18 @@ namespace notes {
 
     [[nodiscard]] Jobs move(const std::filesystem::path& path, const std::string& notebook);
     [[nodiscard]] Jobs remove(const std::filesystem::path& path);
+    [[nodiscard]] Jobs restore(const std::filesystem::path& path);
+
+    // A change for the note shown as `id` that arrived after the page left it. A note that is gone drops it.
+    [[nodiscard]] Jobs change(std::uint64_t note, LateEdits edits);
+    // Keeps the shown note from being discarded as empty until release() gets what this returns.
+    [[nodiscard]] SessionId hold();
+    [[nodiscard]] Jobs release(SessionId id);
 
     [[nodiscard]] Jobs saved(SessionId id, std::expected<std::string, desk::notes::Failure> result);
     [[nodiscard]] Jobs created(SessionId id, std::expected<desk::notes::Document, desk::notes::Failure> result);
     [[nodiscard]] Jobs read(SessionId id, std::expected<std::string, desk::notes::Failure> result);
-    // The reply to a FollowJob or a MoveJob.
+    // The reply to a FollowJob, a MoveJob or a RestoreJob.
     [[nodiscard]] Jobs moved(SessionId id, std::expected<std::filesystem::path, desk::notes::Failure> result);
     [[nodiscard]] Jobs removed(SessionId id, std::expected<std::filesystem::path, desk::notes::Failure> result);
     [[nodiscard]] Jobs discarded(SessionId id, std::expected<bool, desk::notes::Failure> result);
@@ -138,6 +164,10 @@ namespace notes {
     [[nodiscard]] bool shownFresh() const;
     [[nodiscard]] const std::string& shownBody() const;
     [[nodiscard]] bool shownEditable() const;
+    // The shown note's front matter block.
+    [[nodiscard]] const std::string& shownFront() const;
+    // What the page calls the shown note: one number per note, never reused; 0 when none is shown.
+    [[nodiscard]] std::uint64_t shownId() const;
     // The shown note's file was deleted and nothing typed is left to write.
     [[nodiscard]] bool shownGone() const;
     [[nodiscard]] Trouble trouble() const;
@@ -161,13 +191,20 @@ namespace notes {
     enum class Wait : std::uint8_t { None, Debounce, Retry };
 
     struct Delete {};
+    struct Restore {};
     struct Refile {
       std::string notebook;
+    };
+    // Where the note a page id named lies now.
+    struct Place {
+      std::filesystem::path path;
+      std::string noteId;
     };
 
     struct Session {
       std::filesystem::path path;
-      std::string front; // the front matter block
+      std::uint64_t page = 0; // what the page calls the note
+      std::string front;      // the front matter block
       std::string base;  // the whole text the file is known to hold
       std::string body;
       State state = Clean{};
@@ -175,13 +212,14 @@ namespace notes {
       std::uint64_t written = 0;  // the revision the file holds
       Wait wait = Wait::None;
       std::chrono::milliseconds retry = kFirstRetry;
-      std::optional<std::variant<Delete, Refile>> after;
+      std::optional<std::variant<Delete, Refile, Restore>> after;
       Trouble trouble = Trouble::None;
       bool editable = true;
       bool renaming = false; // the file follows the title once the note is left
       bool stale = false;    // a file event came while the file could not be read
       bool fresh = false;    // just made, no text typed or read into it
       int failures = 0;      // writes that failed in a row
+      int held = 0;          // copies and dialogs that still add to it
       desk::notes::Failure why = desk::notes::Failure::Io;
     };
 
@@ -199,8 +237,22 @@ namespace notes {
     void block(Session& session, Jobs& jobs);
     void settle(SessionId id, Jobs& jobs);
     void settleAll(Jobs& jobs);
+    // The store rewrote the note's relative targets for its new folder; the text held here follows.
+    void retarget(SessionId id, Session& session, const std::filesystem::path& from, const std::filesystem::path& to,
+                  Jobs& jobs);
+    void relocate(const std::filesystem::path& from, const std::filesystem::path& to);
+    void forget(const std::filesystem::path& path);
+    void late(std::uint64_t note, LateEdits edits, Jobs& jobs);
+    void releaseLate(Jobs& jobs);
+    // A move, delete or restore of a note with no session.
+    [[nodiscard]] SessionId loose(const std::filesystem::path& path);
 
     PageBody m_page;
+    std::filesystem::path m_folder;
+    std::map<std::uint64_t, Place> m_places; // every note the page was given, until it is deleted for good
+    std::uint64_t m_nextPlace = 1;
+    std::map<SessionId, std::filesystem::path> m_loose;
+    std::vector<std::pair<std::uint64_t, LateEdits>> m_late; // waiting for a note on the move
     std::map<SessionId, Session> m_sessions;
     SessionId m_shown = 0;
     SessionId m_next = 1;

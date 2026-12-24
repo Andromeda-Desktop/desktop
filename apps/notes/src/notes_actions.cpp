@@ -174,13 +174,7 @@ namespace notes {
 
   void NotesWindow::restoreNote(const std::filesystem::path& note) {
     m_failure.clear();
-    m_library.restore(note, guarded<Path>([this, note](Path restored) {
-                        if (!restored) {
-                          actionFailed("notes.failed.restore");
-                        } else if (m_shown == note) {
-                          closeNote();
-                        }
-                      }));
+    apply(m_notes.restore(note));
   }
 
   void NotesWindow::confirmDeleteForever(const std::filesystem::path& note) {

@@ -1,7 +1,9 @@
-// Random typing, leaving, failing writes, late replies, outside changes and closing against the real Store.
+// Random typing, leaving, failing writes, late replies, late changes, outside changes and closing against the real
+// Store.
 #include "library.h"
 #include "open_note.h"
 
+#include "notes/links.h"
 #include "notes/note.h"
 
 #include <algorithm>
@@ -62,6 +64,7 @@ namespace {
     std::expected<desk::notes::Document, Failure> document{};
     std::expected<fs::path, Failure> path{};
     std::expected<bool, Failure> discarded{};
+    std::expected<void, Failure> edited{};
     bool opening = false;
     bool making = false;
     fs::path opened;
@@ -81,17 +84,22 @@ namespace {
     std::set<SessionId> timers;
     std::set<std::string> typed; // lines that must end up in a file
     std::set<std::string> excused;
+    std::set<std::string> asWritten; // ids of notes moved while the store could not rewrite their targets
     std::map<std::string, std::string> ids; // front matter id -> the note it is
     std::set<fs::path> vacated; // names the window's own renames left free
     bool failures = true;
     bool broken = false; // every write fails
     int blocked = 0;
+    int dropped = 0;
+    // Notes the page was given text of, by what it calls them.
+    std::vector<std::pair<std::uint64_t, std::string>> handed;
+    std::string lastLate;
     int counter = 0;
     int owners = 3;
 
     World(const fs::path& folder, unsigned seed)
         : root(folder), store(folder, [](const fs::path&, std::string_view) { return false; }), random(seed),
-          notes([this] { return page; }) {}
+          notes([this] { return page; }, folder) {}
 
     int roll(int below) { return std::uniform_int_distribution<int>(0, below - 1)(random); }
 
@@ -121,6 +129,9 @@ namespace {
           showInPage();
         } else if (std::holds_alternative<notes::BlockedJob>(job)) {
           ++blocked;
+        } else if (std::holds_alternative<notes::DroppedJob>(job)) {
+          ++dropped;
+          typed.erase(lastLate);
         } else {
           work.emplace_back(std::move(job));
         }
@@ -180,6 +191,21 @@ namespace {
         return;
       }
       reply.job = std::get<notes::Job>(std::move(next));
+      // The store keeps the bytes of a text it cannot edit, wherever it takes the file.
+      const auto takes = [this](const fs::path& path) {
+        if (const std::string text = slurp(root / path); !desk::notes::editable(text)) {
+          if (const auto id = idOf(text)) {
+            asWritten.insert(*id);
+          }
+        }
+      };
+      if (const auto* refiled = std::get_if<notes::MoveJob>(&reply.job)) {
+        takes(refiled->path);
+      } else if (const auto* removed = std::get_if<notes::RemoveJob>(&reply.job)) {
+        takes(removed->path);
+      } else if (const auto* restored = std::get_if<notes::RestoreJob>(&reply.job)) {
+        takes(restored->path);
+      }
       if (const auto* save = std::get_if<notes::SaveJob>(&reply.job)) {
         if (broken) {
           reply.text = std::unexpected(Failure::Io);
@@ -213,6 +239,10 @@ namespace {
         reply.path = fault ? std::unexpected(faulty) : store.move(refile->path, refile->notebook);
       } else if (const auto* remove = std::get_if<notes::RemoveJob>(&reply.job)) {
         reply.path = fault ? std::unexpected(faulty) : store.remove(remove->path);
+      } else if (const auto* restore = std::get_if<notes::RestoreJob>(&reply.job)) {
+        reply.path = fault ? std::unexpected(faulty) : store.restore(restore->path);
+      } else if (const auto* edit = std::get_if<notes::EditJob>(&reply.job)) {
+        reply.edited = notes::editNote(store, root, edit->path, edit->noteId, edit->edits);
       }
       replies.push_back(std::move(reply));
     }
@@ -258,6 +288,38 @@ namespace {
         apply(notes.moved(refile->id, std::move(reply.path)));
       } else if (const auto* remove = std::get_if<notes::RemoveJob>(&reply.job)) {
         apply(notes.removed(remove->id, std::move(reply.path)));
+      } else if (const auto* restore = std::get_if<notes::RestoreJob>(&reply.job)) {
+        // The window closes a restored note it shows.
+        if (notes.shownPath() != nullptr && *notes.shownPath() == restore->path) {
+          Jobs jobs = notes.hide();
+          showInPage();
+          apply(std::move(jobs));
+        }
+        apply(notes.moved(restore->id, std::move(reply.path)));
+      } else if (const auto* edit = std::get_if<notes::EditJob>(&reply.job)) {
+        if (!reply.edited) {
+          for (const desk::notes::LineEdit& one : edit->edits(root)) {
+            typed.erase(std::get<desk::notes::AddLine>(one).content);
+          }
+        }
+        apply(notes.changed(edit->path));
+      }
+    }
+
+    // Files that reach their note after it left the page: one more line for it.
+    void change(std::uint64_t note, const std::string& owner) {
+      const std::string line = "late" + std::to_string(++counter) + "@" + owner + ";";
+      apply(notes.change(note, [this, line](const fs::path&) {
+        lastLate = line;
+        typed.insert(line);
+        return std::vector<desk::notes::LineEdit>{desk::notes::AddLine{std::nullopt, line}};
+      }));
+    }
+
+    void lateChange() {
+      if (!handed.empty()) {
+        const auto [note, owner] = handed[static_cast<std::size_t>(roll(static_cast<int>(handed.size())))];
+        change(note, owner);
       }
     }
 
@@ -310,6 +372,7 @@ namespace {
       page += line + "\n";
       typed.insert(line);
       edit();
+      handed.emplace_back(notes.shownId(), owner);
       for (const notes::Unsaved& text : notes.unsaved()) {
         if (const auto id = idOf(text.text); id && text.path == *notes.shownPath()) {
           ids.emplace(*id, owner);
@@ -422,11 +485,13 @@ namespace {
     }
 
     void act() {
-      if (notes.shownPath() == nullptr || *notes.shownPath()->begin() == ".deleted") {
+      if (notes.shownPath() == nullptr) {
         return;
       }
       const fs::path path = *notes.shownPath();
-      if (roll(2) == 0) {
+      if (*path.begin() == ".deleted") {
+        apply(notes.restore(path));
+      } else if (roll(2) == 0) {
         apply(notes.move(path, roll(3) == 0 ? "" : roll(2) == 0 ? "one" : "two"));
       } else if (roll(3) == 0) {
         apply(notes.remove(path));
@@ -451,6 +516,8 @@ namespace {
         outside();
       } else if (kind < 87) {
         event();
+      } else if (kind < 89) {
+        lateChange();
       } else if (kind < 93) {
         fire();
       } else if (kind < 96) {
@@ -645,6 +712,15 @@ namespace {
     world.drain();
     world.checkFiles("typed while discarding");
 
+    // A file still on its way holds it.
+    note = make();
+    const SessionId held = world.notes.hold();
+    leave();
+    check(fs::exists(folder / note), "a held empty note was discarded");
+    world.apply(world.notes.release(held));
+    world.drain();
+    check(!fs::exists(folder / note), "a released empty note was kept");
+
     note = make();
     world.apply(world.notes.close());
     world.drain();
@@ -759,13 +835,178 @@ namespace {
     world.checkFiles("after the old name was read");
   }
 
+  constexpr std::string_view kPicture = "![p](";
+
+  // Every picture link in every note names the one kept file, from wherever the note lies.
+  void checkTargets(const World& world, const std::string& when) {
+    for (const auto& [path, text] : world.disk()) {
+      if (const auto id = World::idOf(text); id && world.asWritten.contains(*id)) {
+        continue;
+      }
+      for (std::size_t at = text.find(kPicture); at != std::string::npos; at = text.find(kPicture, at + 1)) {
+        const std::size_t begin = at + kPicture.size();
+        const std::string target = text.substr(begin, text.find(')', begin) - begin);
+        check((world.root / path.parent_path() / target).lexically_normal() == world.root / ".attachments/p.png",
+              when + ": " + path.string() + " points at " + target);
+      }
+    }
+  }
+
+  std::size_t count(const std::string& text, std::string_view part) {
+    std::size_t found = 0;
+    for (std::size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + 1)) {
+      ++found;
+    }
+    return found;
+  }
+
+  // The one file of a world with one note.
+  std::string only(const World& world) {
+    const auto all = world.disk();
+    return all.size() == 1 ? all.begin()->first.string() + "\n" + all.begin()->second : std::string();
+  }
+
+  // Late changes reach the note they were meant for: left, unsaved, being written, reopened, deleted or gone.
+  void lateChanges(const fs::path& base) {
+    const fs::path folder = base / "late-changes";
+    fs::create_directories(folder);
+    World world(folder, 0);
+    openOne(world);
+    world.type();
+    const std::uint64_t note = world.notes.shownId();
+    world.drain();
+    world.apply(world.notes.hide());
+    world.showInPage();
+    world.drain();
+    world.change(note, "note1");
+    world.drain();
+    check(count(only(world), "late") == 1, "a change to a saved note was not written");
+
+    world.pick();
+    world.drain();
+    check(world.notes.shownId() == note, "a reopened note has another name");
+    world.type();
+    world.apply(world.notes.hide());
+    world.showInPage();
+    world.change(note, "note1"); // its write is under way
+    world.drain();
+    check(count(only(world), "late") == 2 && count(only(world), "typed") == 2, "a change during a write lost text");
+
+    world.pick();
+    world.drain();
+    world.type();
+    const fs::path path = *world.notes.shownPath();
+    world.apply(world.notes.remove(path));
+    world.change(note, "note1"); // held until the note has arrived
+    world.drain();
+    check(world.files(false).empty() && count(only(world), "late") == 3, "a change did not follow a deleted note");
+
+    // Deleted for good: nothing comes back.
+    for (const fs::path& file : world.files(true)) {
+      fs::remove(folder / file);
+    }
+    world.typed.clear();
+    world.change(note, "note1");
+    world.drain();
+    check(world.files(true).empty() && world.blocked == 0 && world.dropped == 0, "a change revived a gone note");
+  }
+
+  // Text typed before, during and after a move, and the targets the move rewrites, all survive.
+  void moveWhileTyping(const fs::path& base) {
+    const fs::path folder = base / "move-typing";
+    fs::create_directories(folder / ".attachments");
+    std::ofstream(folder / ".attachments/p.png") << "png";
+    World world(folder, 0);
+    world.failures = false;
+    check(world.store.create("", "# note1\n![p](.attachments/p.png)\n").has_value(), "create");
+    world.pick();
+    world.run();
+    world.deliver();
+    const std::uint64_t note = world.notes.shownId();
+
+    const auto moveWhile = [&world, note](const std::string& notebook) {
+      world.type();
+      const fs::path path = *world.notes.shownPath();
+      world.apply(world.notes.move(path, notebook));
+      world.type();
+      world.run();
+      world.type(); // the write before the move has not answered yet
+      for (int turn = 0; turn < 6; ++turn) {
+        world.deliver();
+        world.run();
+        world.type();
+      }
+      world.drain();
+      world.type();
+      world.apply(world.notes.flush());
+      world.drain();
+      check(world.notes.shownId() == note, "a moved note has another name");
+      check(world.notes.shownPath()->parent_path() == fs::path(notebook), "the note did not reach " + notebook);
+      check(world.files(true).size() == 1, "a move left a second file");
+      checkTargets(world, "moved to " + notebook);
+      world.checkFiles("moved to " + notebook);
+      // The session's base is the rewritten text: the next save merges against it without doubling a line.
+      check(count(only(world), "![p](") == 1, "the picture line was doubled");
+    };
+    moveWhile("one");
+    moveWhile("two");
+    moveWhile("");
+
+    // A late change writes its link for the folder it is told: before the move has started, and while it runs.
+    const auto changeAroundMove = [&world, note](const std::string& notebook, bool moving, const std::string& told) {
+      world.pick();
+      world.drain();
+      world.type();
+      world.apply(world.notes.move(*world.notes.shownPath(), notebook));
+      world.apply(world.notes.hide());
+      world.showInPage();
+      if (moving) {
+        world.run();
+        world.deliver(); // the write has answered and the move is sent
+      }
+      int calls = 0;
+      world.apply(world.notes.change(note, [&world, &calls, told](const fs::path& now) {
+        ++calls;
+        check(now.lexically_normal() == (world.root / told / "").lexically_normal()
+                  || now == world.root / told,
+              "a late change was told " + now.string());
+        const std::string target = (world.root / ".attachments/p.png").lexically_relative(now).string();
+        return std::vector<desk::notes::LineEdit>{desk::notes::AddLine{std::nullopt, "![p](" + target + ")"}};
+      }));
+      check(calls == (moving ? 0 : 1), "a change did not wait for the move to end");
+      world.drain();
+      check(calls == 1, "a late change during a move was lost");
+      checkTargets(world, "changed during a move");
+    };
+    changeAroundMove("one", false, "");
+    changeAroundMove("two", true, "two");
+    check(count(only(world), "![p](") == 3, "a late change during a move was not written");
+
+    world.pick();
+    world.drain();
+    world.type();
+    world.apply(world.notes.remove(*world.notes.shownPath()));
+    world.drain();
+    checkTargets(world, "deleted");
+    world.pick();
+    world.drain();
+    check(!world.notes.shownEditable(), "a deleted note is editable");
+    world.apply(world.notes.restore(*world.notes.shownPath()));
+    world.drain();
+    checkTargets(world, "restored");
+    check(world.files(false).size() == 1 && world.files(false) == world.files(true), "the note was not restored");
+    world.checkFiles("after the restore");
+  }
+
   void scenario(unsigned seed, const fs::path& base) {
     g_seed = seed;
     const fs::path folder = base / std::to_string(seed);
-    fs::create_directories(folder);
+    fs::create_directories(folder / ".attachments");
+    std::ofstream(folder / ".attachments/p.png") << "png";
     World world(folder, seed);
     for (int i = 1; i <= 3; ++i) {
-      const std::string text = "# note" + std::to_string(i) + "\n";
+      const std::string up = i == 3 ? "../" : "";
+      const std::string text = "# note" + std::to_string(i) + "\n![p](" + up + ".attachments/p.png)\n";
       check(world.store.create(i == 3 ? "one" : "", text).has_value(), "create");
     }
     for (int i = 0; i < 600; ++i) {
@@ -775,6 +1016,7 @@ namespace {
     check(world.notes.idle(), "a note never came to rest");
     check(world.notes.held() <= 1, "a left note is still held");
     world.checkFiles("at rest");
+    checkTargets(world, "at rest");
 
     // Close while writes fail: it may only finish once every line is in a file.
     world.failures = true;
@@ -828,6 +1070,8 @@ int main() {
   stuckClose(made);
   lateRename(made);
   readOfAnOldName(made);
+  lateChanges(made);
+  moveWhileTyping(made);
   for (unsigned seed = 1; seed <= 400 && g_failures < 20; ++seed) {
     scenario(seed, made);
   }

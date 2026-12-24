@@ -1,8 +1,10 @@
 #pragma once
 
 #include "core/files/directory_watcher.h"
+#include "notes/attach.h"
 #include "notes/index.h"
 #include "notes/store.h"
+#include "page.h"
 
 #include <atomic>
 #include <chrono>
@@ -45,6 +47,12 @@ namespace notes {
       desk::notes::Store& store, const std::filesystem::path& note, std::string_view base, std::string_view next
   );
 
+  // The edits, in order, to the note at `note` while it is still the one with `id`: Missing when it is not.
+  [[nodiscard]] std::expected<void, desk::notes::Failure> editNote(
+      desk::notes::Store& store, const std::filesystem::path& folder, const std::filesystem::path& note,
+      std::string_view id, const LateEdits& edits
+  );
+
   // Owns Store, Index, watches and worker: calls return at once, work runs in call order, callbacks on the app loop.
   class Library {
   public:
@@ -75,6 +83,9 @@ namespace notes {
     void remove(std::filesystem::path note, Reply<std::filesystem::path> reply);
     void restore(std::filesystem::path note, Reply<std::filesystem::path> reply);
     void deleteForever(std::filesystem::path note, Reply<void> reply);
+    void edit(std::filesystem::path note, std::string id, LateEdits edits, Reply<void> reply);
+    // Keeps files for a note: the reply gets each one's path below the folder, or the first that failed.
+    void attach(std::vector<desk::notes::Attachment> files, Reply<std::vector<std::filesystem::path>> reply);
     // The reply gets the folder's name.
     void createNotebook(std::string name, Reply<std::string> reply);
     // Deletes for good a new note that still holds exactly `made`; false when it stays.

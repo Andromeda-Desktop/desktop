@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -60,6 +61,9 @@ namespace desk::notes {
   };
 
   using LineEdit = std::variant<CheckLine, ChangeLine, AddLine>;
+
+  // The edits of Store::edit, on a whole note's text that is held in memory.
+  [[nodiscard]] std::expected<std::string, Failure> editText(std::string text, std::span<const LineEdit> edits);
 
   // The file name, without `.md`, for a title.
   [[nodiscard]] std::string safeFileName(std::string_view title);

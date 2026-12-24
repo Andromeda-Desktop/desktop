@@ -228,6 +228,7 @@ public:
   // Created on first use; nullptr when the compositor has no primary selection.
   [[nodiscard]] PrimarySelection* primarySelection();
   void setClipboardChangedCallback(std::function<void()> changed) override;
+  [[nodiscard]] std::vector<std::string> clipboardTypes() override;
   void readClipboard(
       const std::vector<std::string>& accepted, std::function<void(const std::string& mime, std::string bytes)> done,
       std::size_t maxBytes

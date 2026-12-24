@@ -35,6 +35,25 @@ namespace notes {
     return store.save(note, base, next);
   }
 
+  std::expected<void, Failure> editNote(
+      desk::notes::Store& store, const std::filesystem::path& folder, const std::filesystem::path& note,
+      std::string_view id, const LateEdits& edits
+  ) {
+    const auto current = store.load(note);
+    if (!current) {
+      return std::unexpected(current.error());
+    }
+    if (!id.empty() && noteId(current->text) != id) {
+      return std::unexpected(Failure::Missing);
+    }
+    for (const desk::notes::LineEdit& one : edits(folder / note.parent_path())) {
+      if (const auto done = store.edit(note, one); !done) {
+        return std::unexpected(done.error());
+      }
+    }
+    return {};
+  }
+
   Library::Library(std::filesystem::path folder, std::filesystem::path cacheFile, std::filesystem::path unsaved,
                    Events events)
       : m_folder(std::move(folder)), m_unsaved(std::move(unsaved)), m_events(std::move(events)),
@@ -267,6 +286,29 @@ namespace notes {
       auto deleted = m_store.deleteForever(note);
       reindex(note);
       answer<void>(reply, std::move(deleted));
+    });
+  }
+
+  void Library::edit(std::filesystem::path note, std::string id, LateEdits edits, Reply<void> reply) {
+    queue([this, note = std::move(note), id = std::move(id), edits = std::move(edits), reply = std::move(reply)] {
+      auto edited = editNote(m_store, m_folder, note, id, edits);
+      reindex(note);
+      answer<void>(reply, std::move(edited));
+    });
+  }
+
+  void Library::attach(std::vector<desk::notes::Attachment> files, Reply<std::vector<std::filesystem::path>> reply) {
+    queue([this, files = std::move(files), reply = std::move(reply)] {
+      std::expected<std::vector<std::filesystem::path>, Failure> kept;
+      for (const desk::notes::Attachment& file : files) {
+        auto path = desk::notes::attach(m_folder, file);
+        if (!path) {
+          kept = std::unexpected(path.error());
+          break;
+        }
+        kept->push_back(std::move(*path));
+      }
+      answer<std::vector<std::filesystem::path>>(reply, std::move(kept));
     });
   }
 

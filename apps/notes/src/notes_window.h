@@ -1,11 +1,13 @@
 #pragma once
 
 #include "core/latest_request.h"
+#include "core/shown_timer.h"
 #include "core/timer_manager.h"
 #include "library.h"
 #include "note_list.h"
 #include "open_note.h"
 #include "page.h"
+#include "page_files.h"
 #include "places.h"
 
 #include <chrono>
@@ -21,6 +23,7 @@
 class AppWindow;
 class Box;
 class Button;
+class Display;
 class Flex;
 class Input;
 class Label;
@@ -41,7 +44,8 @@ namespace notes {
   // The one window: places, list and the open note.
   class NotesWindow {
   public:
-    NotesWindow(AppWindow& window, Library& library, LinkShare* link, SessionBus* bus, std::function<void()> rowsShown);
+    NotesWindow(AppWindow& window, Display& display, Library& library, LinkShare* link, SessionBus* bus,
+                std::function<void()> rowsShown);
     ~NotesWindow();
 
     void setCatalogue(std::shared_ptr<const Catalogue> catalogue);
@@ -86,6 +90,22 @@ namespace notes {
     void open(const std::filesystem::path& note, std::string text, bool focusPage, bool made = false);
     void showInPage();
     void closeNote();
+
+    [[nodiscard]] PageEvents pageEvents();
+    // Tells the page its note's folder, and the room its body has, when either has changed.
+    void followFolder();
+    void followRoom();
+    void openLink(const std::string& uri);
+    void pickPictures(Files files);
+    void keepFiles(std::vector<desk::notes::Attachment> files, std::function<void(Copied)> done);
+    // Holds the shown note until the last copy of the result is gone.
+    [[nodiscard]] std::shared_ptr<void> holdShown();
+    [[nodiscard]] bool takesPicture(const Input& input) const;
+    [[nodiscard]] bool typingInPage();
+    void showList();
+    // Times are read again at local midnight while the window is visible.
+    void waitForMidnight();
+    void readTimes();
     void markSelection();
     void moveSelection(int step);
     bool handleKey(const KeyboardEvent& event);
@@ -121,14 +141,22 @@ namespace notes {
     void giveUpClose();
 
     AppWindow& m_window;
+    Display& m_display;
     Library& m_library;
     LinkShare* m_link;
     std::unique_ptr<desk::FileChooser> m_chooser;
     std::function<void()> m_rowsShown;
 
     Page m_page;
+    PageDrop m_drop;
+    std::filesystem::path m_pageFolder; // as the page knows it
+    std::uint64_t m_pageNote = 0;
+    std::size_t m_roomFront = 0;
     OpenNotes m_notes;
     std::map<SessionId, Timer> m_timers;
+    ShownTimer m_midnight;
+    int m_copies = 0; // files on their way into a note
+    std::shared_ptr<void> m_picked; // the hold of the dialog whose files are being taken
     bool m_closing = false;
     bool m_asking = false;  // the question about unsaved text is up
     bool m_copying = false; // the user is choosing where a copy goes

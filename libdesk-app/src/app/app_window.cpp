@@ -450,7 +450,8 @@ bool AppWindow::openTextMenu(Input& input, float sceneX, float sceneY) {
   }
   m_input.setFocus(input.inputArea());
   const bool selection = input.hasSelection();
-  const bool paste = Input::textClipboard() != nullptr && Input::textClipboard()->clipboardText().has_value();
+  const bool paste = (Input::textClipboard() != nullptr && Input::textClipboard()->clipboardText().has_value()) ||
+                     (m_pasteElse && m_pasteElse(input));
   std::vector<ContextMenuControlEntry> entries{
       {.id = XKB_KEY_x, .label = i18n::tr("desk.edit.cut"), .shortcut = "Ctrl+X", .enabled = selection},
       {.id = XKB_KEY_c, .label = i18n::tr("desk.edit.copy"), .shortcut = "Ctrl+C", .enabled = selection},

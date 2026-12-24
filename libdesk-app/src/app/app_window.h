@@ -256,6 +256,8 @@ public:
   void deferClose(std::function<void()> callback) { m_deferredClose.post(m_alive, std::move(callback)); }
   // Runs when the compositor activates or deactivates the window (xdg_toplevel activated state).
   void setActiveCallback(std::function<void(bool active)> callback) { m_onActive = std::move(callback); }
+  // A text field's owner pastes more than text: whether the field's menu offers Paste with no text to paste.
+  void setPasteElse(std::function<bool(const Input&)> offers) { m_pasteElse = std::move(offers); }
   void setTitle(std::string title);
   // contentCard: the caption's status symbol and state footnote beside the title; empty parts hide.
   struct Caption {
@@ -407,6 +409,7 @@ private:
   std::function<bool(const KeyboardEvent&)> m_keyHandler;
   std::function<bool(const KeyboardEvent&)> m_firstKeyHandler;
   std::function<void(bool)> m_onActive;
+  std::function<bool(const Input&)> m_pasteElse;
   enum class SheetKind : std::uint8_t { Dialog, Alert }; // Dialog: the window wraps the builder's node in its card
   void presentSheetOf(SheetKind kind, std::function<std::unique_ptr<Node>(float)> builder, std::function<void()> onCancel);
   SheetKind m_sheetKind = SheetKind::Dialog;

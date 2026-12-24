@@ -2106,6 +2106,11 @@ void WaylandConnection::setClipboardChangedCallback(std::function<void()> change
   (void)primarySelection(); // its device must exist to hear selections before the first middle click
 }
 
+std::vector<std::string> WaylandConnection::clipboardTypes() {
+  DragAndDrop* dnd = dragAndDrop();
+  return dnd != nullptr ? dnd->selectionTypes() : std::vector<std::string>{};
+}
+
 void WaylandConnection::readClipboard(
     const std::vector<std::string>& accepted, std::function<void(const std::string& mime, std::string bytes)> done,
     std::size_t maxBytes
