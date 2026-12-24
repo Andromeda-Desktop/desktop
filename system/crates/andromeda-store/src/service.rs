@@ -8,15 +8,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use anyhow::Context;
+use futures_util::StreamExt;
 use libflatpak::gio::Cancellable;
 use libflatpak::gio::prelude::CancellableExt;
 use tokio::sync::Notify;
+use zbus::message::Type as MessageType;
 use zbus::object_server::{InterfaceRef, SignalEmitter};
-use zbus::{Connection, interface};
+use zbus::{Connection, MatchRule, MessageStream, interface};
 use zbus::{OwnedVariant, Variant};
 
 use andromeda_rt::logged::Logged;
 use andromeda_rt::network::metered;
+use andromeda_rt::notify;
 
 use crate::catalogue::{self, App, Catalogue, valid_id};
 use crate::data;
@@ -24,7 +28,8 @@ use crate::flatpak::{self, Installed};
 use crate::packages::{self, Distribution, Shelf};
 use crate::queue::{Cancel, Job, Kind, Queue, Row, Source, State};
 use crate::snap::{self, Snap};
-use crate::{access, pictures, shelves, updates};
+use crate::trials::{self, Step, Terms, Told, Trial, Trials};
+use crate::{access, pictures, shelves, stand_ins, updates};
 
 pub const PATH: &str = "/org/andromeda/Store1";
 /// Flathub publishes new versions all day; a catalogue this old is fetched again when something asks for the store.
@@ -70,6 +75,13 @@ struct Shared {
     app_data: PathBuf,
     distribution: Option<Distribution>,
     shelf: Mutex<Shelf>,
+    terms: Terms,
+    /// The installs in line that are trials, and whether the app had no files of its own before.
+    trying: Mutex<HashMap<u32, bool>>,
+    /// The notices on screen, by the app that goes.
+    told: Mutex<HashMap<String, Told>>,
+    /// A trial began or ended.
+    trials_moved: Notify,
 }
 
 /// An app of the catalogue that is on this computer, but not from Flathub.
@@ -159,12 +171,17 @@ impl Store {
             app_data,
             distribution: packages::distribution(),
             shelf: Mutex::default(),
+            terms: Terms::get(),
+            trying: Mutex::default(),
+            told: Mutex::default(),
+            trials_moved: Notify::new(),
         }))
     }
 
-    /// How long nothing asked for anything; zero while a job is in line or the catalogue loads.
+    /// How long nothing asked for anything; zero while a job is in line, the catalogue loads, or a notice is up whose app
+    /// goes within the hour.
     pub fn idle(&self) -> Duration {
-        if lock(&self.0.queue).busy() || lock(&self.0.stock).busy {
+        if lock(&self.0.queue).busy() || lock(&self.0.stock).busy || !lock(&self.0.told).is_empty() {
             return Duration::ZERO;
         }
         lock(&self.0.last_use).elapsed()
@@ -379,13 +396,151 @@ impl Store {
             self.emit_jobs(&conn).await;
             let state = self.run(&conn, &job, cancel).await;
             log::info!("{} {}: {}", job.kind.name(), job.app, state.name());
+            let done = state == State::Done;
             lock(&self.0.queue).end(job.number, state);
+            self.settle_trial(&job, done, &conn).await;
             self.used();
             self.emit_jobs(&conn).await;
             if let Some(iface) = Self::iface(&conn).await {
                 Self::installed_changed(iface.signal_emitter()).await.logged("emit installed_changed");
             }
         }
+    }
+
+    /// A job ended: a trial begins with its install, and is over with a removal.
+    async fn settle_trial(&self, job: &Job, done: bool, conn: &Connection) {
+        let begun = lock(&self.0.trying).remove(&job.number);
+        let answer = match (job.kind, begun) {
+            (Kind::Install, Some(fresh)) if done => {
+                let day = i64::try_from(self.0.terms.day.as_secs()).unwrap_or(i64::MAX);
+                let trial = Trial { id: job.app.clone(), ends: now().saturating_add(day), fresh };
+                let answer = blocking(move || Trials::open(&Trials::file()?).begin(&trial)).await;
+                trials::arm(conn, true).await;
+                answer
+            }
+            (Kind::Remove { .. }, _) if done => self.end_trial(&job.app, conn).await.map(|_| ()),
+            // It could not go: another notice, and an hour later another try.
+            (Kind::Remove { .. }, _) => {
+                self.take_down(&job.app, conn).await;
+                Ok(())
+            }
+            _ => Ok(()),
+        };
+        answer.logged("the trials");
+        self.0.trials_moved.notify_one();
+    }
+
+    /// The app is no trial any more, because it stays or because it is gone. False when it was none.
+    async fn end_trial(&self, id: &str, conn: &Connection) -> anyhow::Result<bool> {
+        let app = id.to_owned();
+        let (was, left) = blocking(move || {
+            let trials = Trials::open(&Trials::file()?);
+            Ok((trials.end(&app)?, trials.all().len()))
+        })
+        .await?;
+        self.take_down(id, conn).await;
+        if was && left == 0 {
+            trials::arm(conn, false).await;
+        }
+        Ok(was)
+    }
+
+    async fn take_down(&self, id: &str, conn: &Connection) {
+        let told = lock(&self.0.told).remove(id);
+        if let Some(told) = told {
+            notify::close(conn, told.notice).await.logged("close the notice of a trial");
+        }
+    }
+
+    async fn buttons(conn: &Connection) -> zbus::Result<MessageStream> {
+        let rule = MatchRule::builder()
+            .msg_type(MessageType::Signal)
+            .sender(notify::NAME)
+            .path(notify::PATH)
+            .interface(notify::NAME);
+        MessageStream::for_match_rule(rule.member("ActionInvoked").build()?, conn, None).await
+    }
+
+    /// Tells when an app's day is nearly over and removes it when it is, for as long as the daemon lives.
+    pub async fn watch_trials(&self, conn: &Connection) {
+        let mut buttons = Self::buttons(conn).await.logged("the buttons of the notices");
+        loop {
+            self.look_at_trials(conn).await.logged("the trials");
+            let pressed = async {
+                match &mut buttons {
+                    Some(stream) => stream.next().await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                () = tokio::time::sleep(self.0.terms.look()) => {}
+                () = self.0.trials_moved.notified() => {}
+                press = pressed => match press {
+                    Some(Ok(message)) => self.pressed(&message, conn).await,
+                    Some(Err(e)) => log::warn!("a button of a notice: {e}"),
+                    None => buttons = None,
+                },
+            }
+        }
+    }
+
+    /// "Keep it" on the notice of a trial.
+    async fn pressed(&self, message: &zbus::Message, conn: &Connection) {
+        let Ok((notice, key)) = message.body().deserialize::<(u32, String)>() else { return };
+        let app = lock(&self.0.told).iter().find(|(_, told)| told.notice == notice).map(|(app, _)| app.clone());
+        if let (Some(app), trials::KEEP) = (app, key.as_str()) {
+            self.keep_trial(&app, conn).await.logged("keep a tried app");
+        }
+    }
+
+    async fn keep_trial(&self, id: &str, conn: &Connection) -> anyhow::Result<bool> {
+        let was = self.end_trial(id, conn).await?;
+        if let Some(iface) = Self::iface(conn).await {
+            Self::installed_changed(iface.signal_emitter()).await.logged("emit installed_changed");
+        }
+        Ok(was)
+    }
+
+    async fn look_at_trials(&self, conn: &Connection) -> anyhow::Result<()> {
+        let found = blocking(|| {
+            let file = Trials::file()?;
+            if !file.exists() {
+                return Ok(None);
+            }
+            let here: HashSet<String> = flatpak::installed()?.into_iter().map(|app| app.0).collect();
+            Ok(Some((Trials::open(&file).all(), here, trials::open_apps())))
+        });
+        let Some((all, here, open)) = found.await? else { return Ok(()) };
+        for trial in all {
+            // A removal takes the app before its files; the trial is over when both are gone.
+            if lock(&self.0.queue).works_on(&trial.id) {
+                continue;
+            }
+            if !here.contains(&trial.id) {
+                // Another program removed it.
+                self.end_trial(&trial.id, conn).await?;
+                continue;
+            }
+            let told = lock(&self.0.told).get(&trial.id).copied();
+            match trials::step(&trial, told.as_ref(), self.0.terms, now()) {
+                Step::Wait => {}
+                Step::Tell => {
+                    let catalogue = lock(&self.0.stock).catalogue.clone();
+                    let name = catalogue.get(&trial.id).map_or(trial.id.as_str(), |app| app.name.as_str());
+                    let icon = catalogue::icon(catalogue.dir(), &trial.id);
+                    let icon = icon.map(|i| i.to_string_lossy().into_owned()).unwrap_or_default();
+                    // Without a notice on screen nothing goes.
+                    let notice = trials::tell(conn, &trial, name, &icon).await.context("the notice")?;
+                    lock(&self.0.told).insert(trial.id, Told { at: Instant::now(), notice });
+                }
+                Step::End if open.contains(&trial.id) => {}
+                Step::End => {
+                    self.enqueue(Kind::Remove { data: trial.fresh }, &trial.id, "");
+                    self.emit_jobs(conn).await;
+                }
+            }
+        }
+        Ok(())
     }
 
     async fn run(&self, conn: &Connection, job: &Job, cancel: Cancellable) -> State {
@@ -629,8 +784,66 @@ impl Store {
     async fn install(&self, id: &str, #[zbus(connection)] conn: &Connection) -> Result<u32, Error> {
         let app = self.app(id)?;
         let number = self.enqueue(Kind::Install, &app.id, &app.reference);
+        // The same install as a trial still waited: the last wish counts.
+        lock(&self.0.trying).remove(&number);
         self.emit_jobs(conn).await;
         Ok(number)
+    }
+
+    /// Puts an install in line for a day: then the app goes again, with its own files if it had none before. A notice
+    /// comes an hour before, and `KeepTried` makes it stay.
+    async fn try_out(&self, id: &str, #[zbus(connection)] conn: &Connection) -> Result<u32, Error> {
+        let app = self.app(id)?;
+        if self.installed().await?.iter().any(|here| here.0 == app.id) {
+            return Err(Error::Failed(format!("other: {id} is here already")));
+        }
+        let fresh = !self.0.app_data.join(&app.id).exists();
+        let number = {
+            // One lock for both: the install must not start as a plain one.
+            let mut trying = lock(&self.0.trying);
+            let number = self.enqueue(Kind::Install, &app.id, &app.reference);
+            trying.insert(number, fresh);
+            number
+        };
+        self.emit_jobs(conn).await;
+        Ok(number)
+    }
+
+    /// An app that was tried stays for good. False when it was no trial.
+    async fn keep_tried(&self, id: &str, #[zbus(connection)] conn: &Connection) -> Result<bool, Error> {
+        self.used();
+        let was = self.keep_trial(id, conn).await.map_err(|e| failed(&e))?;
+        self.0.trials_moved.notify_one();
+        Ok(was)
+    }
+
+    /// Apps to install in one go: (set, its apps).
+    fn sets(&self) -> Vec<(String, Vec<String>)> {
+        let catalogue = self.catalogue();
+        let row = |set: &shelves::Set| {
+            let apps: Vec<String> = shelves::members(set, &catalogue).iter().map(|a| a.id.clone()).collect();
+            (!apps.is_empty()).then(|| (set.id.to_owned(), apps))
+        };
+        shelves::SETS.iter().filter_map(row).collect()
+    }
+
+    /// Well-known programs without a Linux version that people ask about most: (its name, the closest app).
+    fn stand_ins(&self) -> Vec<(String, String)> {
+        let catalogue = self.catalogue();
+        let app = |program: &stand_ins::Program| program.apps.iter().find_map(|id| catalogue.get(id));
+        stand_ins::often().filter_map(|p| Some((p.name.to_owned(), app(p)?.id.clone()))).collect()
+    }
+
+    /// What several apps together bring, with each part they share once: (bytes to download, bytes on disk). Those that
+    /// are here count as nothing.
+    async fn together(&self, ids: Vec<String>) -> Result<(u64, u64), Error> {
+        let catalogue = self.catalogue();
+        blocking(move || {
+            let found = ids.iter().take(MAX_RESULTS as usize).filter_map(|id| catalogue.get(id));
+            flatpak::together(&found.map(|app| app.reference.clone()).collect::<Vec<_>>())
+        })
+        .await
+        .map_err(|e| failed(&e))
     }
 
     /// The places an app can come from, the first one is the store's pick: source (flathub | system | snap), name (what the
@@ -824,11 +1037,13 @@ impl Store {
     }
 
     /// The apps on this computer by name: the keys of `Search`, with "version" the one here, and mine (installed for
-    /// this user), bytes (on disk), permissions (what it may touch now), since (when the store first saw it here). Of the
+    /// this user), bytes (on disk), permissions (what it may touch now), since (when the store first saw it here), until (when its
+    /// day is over, only of an app somebody tries). Of the
     /// distribution's packages and the snaps only apps that the catalogue knows; their "source" is system or snap.
     async fn yours(&self) -> Result<Vec<Dict>, Error> {
         let (catalogue, this) = (self.catalogue(), self.clone());
         blocking(move || {
+            let tried = Trials::open(&Trials::file()?).all();
             let row = |app: updates::Yours| {
                 let mut dict = known(&catalogue, &app.id);
                 if catalogue.get(&app.id).is_none() {
@@ -839,6 +1054,9 @@ impl Store {
                 put(&mut dict, "bytes", app.bytes);
                 put(&mut dict, "permissions", app.permissions);
                 put(&mut dict, "since", app.since);
+                if let Some(trial) = tried.iter().find(|t| t.id == app.id) {
+                    put(&mut dict, "until", trial.ends);
+                }
                 dict
             };
             let flathub = updates::yours(&updates::Notes::file()?, now())?;

@@ -373,7 +373,7 @@ void StoreBusService::installed(std::function<void(std::optional<std::vector<Sto
       apps.push_back({.app = appFrom(row), .mine = field<bool>(row, "mine"), .bytes = field<std::uint64_t>(row, "bytes"),
                       .permissions = field<std::vector<std::string>>(row, "permissions"),
                       .since = field<std::int64_t>(row, "since"), .source = sourceOf(row),
-                      .launch = field<std::string>(row, "launch")});
+                      .launch = field<std::string>(row, "launch"), .until = field<std::int64_t>(row, "until")});
       if (apps.back().launch.empty()) {
         apps.back().launch = apps.back().app.id;
       }
@@ -481,6 +481,46 @@ void StoreBusService::enqueue(const char* method, const std::string& id, Failed 
       failed(reasonOf(error->getName(), error->getMessage()));
     }
   }, id);
+}
+
+void StoreBusService::tryOut(const std::string& id, Failed failed) { enqueue("TryOut", id, std::move(failed)); }
+
+void StoreBusService::keepTried(const std::string& id, Failed failed) {
+  ask<bool>("KeepTried", kSearchTimeout, [failed](const auto& error, bool /*was*/) {
+    if (error.has_value()) {
+      failed(reasonOf(error->getName(), error->getMessage()));
+    }
+  }, id);
+}
+
+void StoreBusService::sets(std::function<void(std::vector<StoreSet>)> done) {
+  using Rows = std::vector<sdbus::Struct<std::string, std::vector<std::string>>>;
+  ask<Rows>("Sets", kSearchTimeout, [done](const auto& /*error*/, const Rows& rows) {
+    std::vector<StoreSet> sets;
+    for (const auto& row : rows) {
+      sets.push_back({.id = row.template get<0>(), .apps = row.template get<1>()});
+    }
+    done(std::move(sets));
+  });
+}
+
+void StoreBusService::standIns(std::function<void(std::vector<std::pair<std::string, std::string>>)> done) {
+  using Rows = std::vector<sdbus::Struct<std::string, std::string>>;
+  ask<Rows>("StandIns", kSearchTimeout, [done](const auto& /*error*/, const Rows& rows) {
+    std::vector<std::pair<std::string, std::string>> programs;
+    for (const auto& row : rows) {
+      programs.emplace_back(row.template get<0>(), row.template get<1>());
+    }
+    done(std::move(programs));
+  });
+}
+
+void StoreBusService::together(const std::vector<std::string>& ids, std::function<void(std::optional<std::uint64_t>)> done) {
+  ask<std::uint64_t, std::uint64_t>(
+      "Together", kUpdatesTimeout, [done](const auto& error, std::uint64_t download, std::uint64_t /*installed*/) {
+        done(error.has_value() ? std::nullopt : std::optional(download));
+      }, ids
+  );
 }
 
 void StoreBusService::update(const std::string& id, Failed failed) { enqueue("Update", id, std::move(failed)); }

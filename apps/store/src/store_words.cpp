@@ -200,6 +200,11 @@ namespace store_words {
     return days < 730 ? i18n::trp("store.ago.months", days / 30) : i18n::trp("store.ago.years", days / 365);
   }
 
+  std::string goes(std::int64_t until, std::int64_t now) {
+    const long hours = static_cast<long>((until - now) / 3600);
+    return hours < 1 ? tr("try.soon") : i18n::trp("store.try.hours", hours);
+  }
+
   std::optional<std::string> appOf(std::string_view address) {
     constexpr std::string_view kScheme = "appstream:";
     if (!address.starts_with(kScheme)) {

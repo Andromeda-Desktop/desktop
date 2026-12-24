@@ -69,6 +69,14 @@ struct StoreInstalled {
   std::string source;
   // The desktop file that starts it, without ".desktop".
   std::string launch;
+  // Only of an app somebody tries for a day: when that is over, in unix seconds; else 0.
+  std::int64_t until = 0;
+};
+
+// Apps to install in one go, by the name the service gives the set ("student").
+struct StoreSet {
+  std::string id;
+  std::vector<std::string> apps;
 };
 
 // A place that an app can come from.
@@ -212,6 +220,14 @@ public:
   // The file of a screenshot; empty when it could not be fetched.
   void picture(const std::string& address, std::function<void(std::string file)> done);
   void installed(std::function<void(std::optional<std::vector<StoreInstalled>>)> done);
+  // An install for a day: then the app goes by itself, unless keepTried says that it stays.
+  void tryOut(const std::string& id, Failed failed);
+  void keepTried(const std::string& id, Failed failed);
+  void sets(std::function<void(std::vector<StoreSet>)> done);
+  // Well-known programs without a Linux version: (its name, the id of the closest app).
+  void standIns(std::function<void(std::vector<std::pair<std::string, std::string>>)> done);
+  // Bytes to download for several apps with what they need, each shared part once; nullopt when Flathub doesn't answer.
+  void together(const std::vector<std::string>& ids, std::function<void(std::optional<std::uint64_t> bytes)> done);
   // Where an app can come from, the store's pick first. Asks nobody over the network, so a snap comes without its facts.
   void sources(const std::string& id, std::function<void(std::vector<StoreSource>)> done);
   // Asks the Snap Store; nullopt when it has no such app or does not answer.

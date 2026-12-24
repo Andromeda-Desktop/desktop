@@ -208,6 +208,10 @@ package_andromeda-system-git() {
   install -Dm644 desktop/system/data/org.andromeda.Store1.service \
     "$pkgdir/usr/share/dbus-1/services/org.andromeda.Store1.service"
   install -Dm644 desktop/system/data/andromeda-store.service "$pkgdir/usr/lib/systemd/user/andromeda-store.service"
+  install -Dm644 desktop/system/data/andromeda-store-trials.timer \
+    "$pkgdir/usr/lib/systemd/user/andromeda-store-trials.timer"
+  install -d "$pkgdir/usr/lib/systemd/user/timers.target.wants"
+  ln -s ../andromeda-store-trials.timer "$pkgdir/usr/lib/systemd/user/timers.target.wants/andromeda-store-trials.timer"
   install -Dm644 desktop/system/data/org.andromeda.Store1.xml \
     "$pkgdir/usr/share/dbus-1/interfaces/org.andromeda.Store1.xml"
   install -Dm755 desktop/system/target/release/andromeda-sound "$pkgdir/usr/bin/andromeda-sound"

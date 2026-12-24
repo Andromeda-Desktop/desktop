@@ -188,6 +188,11 @@ impl Queue {
         Some(job.clone())
     }
 
+    /// A job for `app` waits or runs.
+    pub fn works_on(&self, app: &str) -> bool {
+        self.jobs.iter().any(|j| j.app == app && !j.state.ended())
+    }
+
     /// False when nothing changed. Progress never runs backwards.
     pub fn progress(&mut self, number: u32, done: u64, total: u64) -> bool {
         let Some(job) = self.jobs.iter_mut().find(|j| j.number == number && j.state == State::Running) else {
@@ -253,7 +258,9 @@ mod tests {
         let (a, b) = (queue.add(Kind::Install, "org.a.A", "r"), queue.add(Kind::Install, "org.b.B", "r"));
         assert_eq!(queue.start().map(|j| j.number), Some(a));
         assert!(queue.start().is_none(), "one at a time");
+        assert!(queue.works_on("org.a.A") && queue.works_on("org.b.B") && !queue.works_on("org.c.C"));
         queue.end(a, State::Failed("network", "no".into()));
+        assert!(!queue.works_on("org.a.A"));
         assert_eq!(queue.start().map(|j| j.number), Some(b), "a failure never stops the next one");
         queue.end(b, State::Done);
         assert!(!queue.busy());

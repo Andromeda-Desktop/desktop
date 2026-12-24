@@ -53,6 +53,8 @@ int main() {
   assert(ago(kNow - 21 * kDay, kNow) == "3 weeks ago" && ago(kNow - 400 * kDay, kNow) == "13 months ago");
   assert(ago(kNow - 900 * kDay, kNow) == "2 years ago" && ago(0, kNow).empty() && ago(kNow + 1, kNow).empty());
 
+  assert(goes(kNow + kDay - 1, kNow) == "Goes in 23 hours" && goes(kNow + 3600, kNow) == "Goes in 1 hour");
+  assert(goes(kNow + 3599, kNow) == "Goes within the hour" && goes(kNow - 9, kNow) == "Goes within the hour");
   assert(appOf("appstream:org.gimp.GIMP") == "org.gimp.GIMP" && appOf("appstream://org.telegram.desktop") == "org.telegram.desktop");
   assert(!appOf("https://flathub.org/apps/org.gimp.GIMP") && !appOf("appstream:") && !appOf("appstream:a%20b"));
   assert(appOfUnit("app-flatpak-org.kde.krita-4711.scope") == "org.kde.krita" && appOfUnit("krita") == "krita");

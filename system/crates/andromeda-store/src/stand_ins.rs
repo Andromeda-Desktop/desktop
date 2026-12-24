@@ -97,6 +97,13 @@ const PROGRAMS: &[Program] = &[
     ),
 ];
 
+/// The ones most people who come from Windows or a Mac ask about.
+const OFTEN: [&str; 4] = ["Photoshop", "Microsoft Office", "Outlook", "Premiere Pro"];
+
+pub fn often() -> impl Iterator<Item = &'static Program> {
+    OFTEN.iter().filter_map(|name| PROGRAMS.iter().find(|p| p.name == *name))
+}
+
 /// From this many typed letters on, the start of a program's name is enough: "photos" is still an everyday word.
 const START: usize = 7;
 
@@ -127,6 +134,7 @@ mod tests {
 
     #[test]
     fn the_table_is_sound() {
+        assert_eq!(often().count(), OFTEN.len());
         for p in PROGRAMS {
             assert!(!p.typed.is_empty() && !p.apps.is_empty(), "{}", p.name);
             assert!(p.typed.iter().all(|t| *t == t.to_lowercase()), "{}", p.name);

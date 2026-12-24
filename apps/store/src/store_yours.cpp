@@ -212,8 +212,13 @@ void StorePages::yours(Flex& page, StoreVisit& visit, float width) {
     icon->addChild(m_parts.icon(app.app, Tokens::sizeControlM));
     named->addChild(std::move(icon));
     auto label = m_parts.strong(app.app.name, Tokens::typeBody.size);
-    label->setFlexGrow(1.0F);
+    label->setFlexGrow(app.until > 0 ? 0.0F : 1.0F);
     named->addChild(std::move(label));
+    if (app.until > 0) {
+      auto goes = m_parts.text(store_words::goes(app.until, std::time(nullptr)), Tokens::typeBody.size, ColorRole::Label2);
+      goes->setFlexGrow(1.0F);
+      named->addChild(std::move(goes));
+    }
     row->addChild(std::move(named));
     if (opened) {
       const std::int64_t now = std::time(nullptr);

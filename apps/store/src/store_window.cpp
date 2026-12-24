@@ -197,6 +197,11 @@ void StoreWindow::action(
     activate(activationToken);
     return;
   }
+  if (name == "sets") {
+    go({.page = Page::Sets});
+    activate(activationToken);
+    return;
+  }
   if (name == "updates") {
     go({.page = Page::Updates});
     activate(activationToken);
@@ -323,6 +328,8 @@ std::string StoreWindow::section() {
     return "new";
   case Page::Updates:
     return "updates";
+  case Page::Sets:
+    return "sets";
   case Page::Yours:
   case Page::Listed:
     return "yours";
@@ -361,6 +368,7 @@ std::unique_ptr<Node> StoreWindow::buildSidebar(float width) {
   const std::size_t ready = m_data->updatesReady();
   entries.push_back({.id = "updates", .symbol = "refresh", .name = tr("updates.title"),
                      .count = ready > 0 ? grouped(static_cast<std::uint32_t>(ready)) : std::string()});
+  entries.push_back({.id = "sets", .symbol = "stack-2", .name = tr("sets.title")});
   auto sidebar = std::make_unique<StoreSidebar>(
       m_window->uiScale(), width, std::move(entries), section(), [this](const std::string& id) {
         if (id == "yours") {
@@ -370,6 +378,7 @@ std::unique_ptr<Node> StoreWindow::buildSidebar(float width) {
            : id == "yours"   ? StoreRoute{.page = Page::Yours}
            : id == "new"     ? StoreRoute{.page = Page::New}
            : id == "updates" ? StoreRoute{.page = Page::Updates}
+           : id == "sets"    ? StoreRoute{.page = Page::Sets}
                              : StoreRoute{.page = Page::Place, .about = id.substr(6)});
       }
   );
