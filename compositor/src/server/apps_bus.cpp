@@ -5,12 +5,14 @@
 #include "config/generated_file.h"
 #include "config/managed_settings.h"
 #include "config/resolve.h"
+#include "config/window_rule_settings.h"
 #include "core/log.h"
 #include "qos/holds.h"
 
 #include <wayland-server-core.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdint>
 #include <cstdlib>
 #include <ctime>
@@ -20,6 +22,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <variant>
 #include <vector>
 
 #include <systemd/sd-bus.h>
@@ -84,6 +88,90 @@ namespace andromeda {
       return std::nullopt;
     }
 
+    // An a{sv} of window settings; a negative errno from sd-bus, or -EINVAL for a value of another type.
+    int readWindowSettings(sd_bus_message* message, WindowRuleSettings& out) {
+      int r = sd_bus_message_enter_container(message, 'a', "{sv}");
+      while (r >= 0 && (r = sd_bus_message_enter_container(message, 'e', "sv")) > 0) {
+        const char* key = nullptr;
+        const char* type = nullptr;
+        if ((r = sd_bus_message_read(message, "s", &key)) < 0
+            || (r = sd_bus_message_peek_type(message, nullptr, &type)) < 0) {
+          return r;
+        }
+        const std::string signature = type;
+        if ((r = sd_bus_message_enter_container(message, 'v', signature.c_str())) < 0) {
+          return r;
+        }
+        ManagedSettingValue value;
+        if (signature == "b") {
+          int on = 0;
+          r = sd_bus_message_read(message, "b", &on);
+          value = on != 0;
+        } else if (signature == "i") {
+          std::int32_t number = 0;
+          r = sd_bus_message_read(message, "i", &number);
+          value = std::int64_t{number};
+        } else if (signature == "u") {
+          std::uint32_t number = 0;
+          r = sd_bus_message_read(message, "u", &number);
+          value = std::int64_t{number};
+        } else if (signature == "d") {
+          double number = 0;
+          r = sd_bus_message_read(message, "d", &number);
+          value = number;
+        } else if (signature == "s") {
+          const char* words = nullptr;
+          r = sd_bus_message_read(message, "s", &words);
+          value = std::string(r < 0 ? "" : words);
+        } else {
+          return -EINVAL;
+        }
+        if (r < 0
+            || (r = sd_bus_message_exit_container(message)) < 0
+            || (r = sd_bus_message_exit_container(message)) < 0) {
+          return r;
+        }
+        out.insert_or_assign(key, std::move(value));
+      }
+      return r < 0 ? r : sd_bus_message_exit_container(message);
+    }
+
+    int appendWindowSettings(sd_bus_message* message, const WindowRuleSettings& settings) {
+      int r = sd_bus_message_open_container(message, 'a', "{sv}");
+      for (const auto& [key, value] : settings) {
+        if (r < 0) {
+          return r;
+        }
+        if (const auto* on = std::get_if<bool>(&value)) {
+          r = sd_bus_message_append(message, "{sv}", key.c_str(), "b", static_cast<int>(*on));
+        } else if (const auto* number = std::get_if<std::int64_t>(&value)) {
+          r = sd_bus_message_append(message, "{sv}", key.c_str(), "i", static_cast<std::int32_t>(*number));
+        } else if (const auto* share = std::get_if<double>(&value)) {
+          r = sd_bus_message_append(message, "{sv}", key.c_str(), "d", *share);
+        } else if (const auto* words = std::get_if<std::string>(&value)) {
+          r = sd_bus_message_append(message, "{sv}", key.c_str(), "s", words->c_str());
+        }
+      }
+      return r < 0 ? r : sd_bus_message_close_container(message);
+    }
+
+    // Answers a call that saves the settings file once the write is through: a failed save answers IO_ERROR and the
+    // config follows the file again.
+    WriteDone answerAfterSave(sd_bus_message* message, std::filesystem::path file, std::function<void()> reload) {
+      sd_bus_message_ref(message);
+      return [message, file = std::move(file), reload = std::move(reload)](bool ok) {
+        if (ok) {
+          sd_bus_reply_method_return(message, "");
+        } else {
+          if (reload) {
+            reload();
+          }
+          sd_bus_reply_method_errorf(message, SD_BUS_ERROR_IO_ERROR, "cannot write %s", file.c_str());
+        }
+        sd_bus_message_unref(message);
+      };
+    }
+
     std::uint64_t readRss(const std::string& dir) {
       std::ifstream in(dir + "/memory.current");
       std::uint64_t bytes = 0;
@@ -126,6 +214,8 @@ namespace andromeda {
         SD_BUS_METHOD("SetAppRule", "ss", "", onSetAppRule, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_METHOD("AppRules", "", "a(ss)", onAppRules, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_METHOD("BuiltInAppRules", "", "a(ss)", onBuiltInAppRules, SD_BUS_VTABLE_UNPRIVILEGED),
+        SD_BUS_METHOD("SetWindowRule", "sa{sv}", "", onSetWindowRule, SD_BUS_VTABLE_UNPRIVILEGED),
+        SD_BUS_METHOD("WindowRules", "", "a(assa{sv}bbsu)", onWindowRules, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_METHOD("SetHiddenFpsCap", "u", "", onSetHiddenFpsCap, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_METHOD("SetRefreshCap", "u", "", onSetRefreshCap, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_METHOD("SetFreezeHidden", "b", "", onSetFreezeHidden, SD_BUS_VTABLE_UNPRIVILEGED),
@@ -133,6 +223,7 @@ namespace andromeda {
         SD_BUS_METHOD("List", "", "a(sbbsbdt)", onList, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_METHOD("Windows", "", "iai", onWindows, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_SIGNAL("AppStats", "a(sbbsbdt)", 0),
+        SD_BUS_SIGNAL("WindowRulesChanged", "", 0),
         SD_BUS_PROPERTY("Presenting", "b", getPresenting, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
         SD_BUS_PROPERTY("Idle", "b", getIdle, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
         SD_BUS_PROPERTY("Activity", "s", getActivity, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
@@ -223,6 +314,13 @@ namespace andromeda {
     m_driversAwake = awake;
     if (m_bus.get() != nullptr) {
       (void)sd_bus_emit_properties_changed(m_bus.get(), kPath, kInterface, "DriversAwake", nullptr);
+      m_bus.sent();
+    }
+  }
+
+  void AppsBus::windowRulesChanged() {
+    if (m_bus.get() != nullptr) {
+      (void)sd_bus_emit_signal(m_bus.get(), kPath, kInterface, "WindowRulesChanged", "");
       m_bus.sent();
     }
   }
@@ -357,23 +455,68 @@ namespace andromeda {
       return sd_bus_error_set(error, SD_BUS_ERROR_INVALID_ARGS, "an app id and normal, never_throttle or freeze_when_hidden");
     }
     const std::filesystem::path file = managedSettingsFile(configRootPath());
-    // The reply waits for the write: a failed save answers IO_ERROR and the config follows the file again.
-    sd_bus_message_ref(message);
-    saveManagedAppQos(file, appId, qos, [message, file, reload = self->m_reloadConfig](bool ok) {
-      if (ok) {
-        sd_bus_reply_method_return(message, "");
-      } else {
-        if (reload) {
-          reload();
-        }
-        sd_bus_reply_method_errorf(message, SD_BUS_ERROR_IO_ERROR, "cannot write %s", file.c_str());
-      }
-      sd_bus_message_unref(message);
-    });
+    saveManagedAppQos(file, appId, qos, answerAfterSave(message, file, self->m_reloadConfig));
     if (self->m_reloadConfig) {
       self->m_reloadConfig();
     }
     return 1;
+  }
+
+  // How an app's windows open, from Settings or the window menu: the settings replace what was set for the app before,
+  // and none removes its rule. The names and types are WindowRuleSettings'.
+  int AppsBus::onSetWindowRule(sd_bus_message* message, void* data, sd_bus_error* error) {
+    auto* self = static_cast<AppsBus*>(data);
+    const char* appId = nullptr;
+    WindowRuleSettings settings;
+    if (const int r = sd_bus_message_read(message, "s", &appId); r < 0) {
+      return r;
+    }
+    if (const int r = readWindowSettings(message, settings); r == -EINVAL) {
+      return sd_bus_error_set(error, SD_BUS_ERROR_INVALID_ARGS, "a window setting is a b, i, u, d or s");
+    } else if (r < 0) {
+      return r;
+    }
+    if (*appId == '\0') {
+      return sd_bus_error_set(error, SD_BUS_ERROR_INVALID_ARGS, "an app id is needed");
+    }
+    const WindowRuleToml rule = windowRuleToml(settings);
+    if (!rule.rule) {
+      return sd_bus_error_set(error, SD_BUS_ERROR_INVALID_ARGS, rule.error.c_str());
+    }
+    const std::filesystem::path file = managedSettingsFile(configRootPath());
+    saveManagedWindowRule(file, appId, *rule.rule, answerAfterSave(message, file, self->m_reloadConfig));
+    if (self->m_reloadConfig) {
+      self->m_reloadConfig();
+    }
+    return 1;
+  }
+
+  // Every window rule of the user's, in the order they apply: (app ids, app id pattern, settings, selects on more than
+  // the app, sets more than the settings say, file, line). See WindowRuleEntry.
+  int AppsBus::onWindowRules(sd_bus_message* message, void* /*data*/, sd_bus_error* /*error*/) {
+    sd_bus_message* reply = nullptr;
+    int r = sd_bus_message_new_method_return(message, &reply);
+    r = r < 0 ? r : sd_bus_message_open_container(reply, 'a', "(assa{sv}bbsu)");
+    for (const WindowRuleEntry& entry : windowRuleEntries(config(), configRootPath())) {
+      r = r < 0 ? r : sd_bus_message_open_container(reply, 'r', "assa{sv}bbsu");
+      r = r < 0 ? r : sd_bus_message_open_container(reply, 'a', "s");
+      for (const std::string& app : entry.apps) {
+        r = r < 0 ? r : sd_bus_message_append(reply, "s", app.c_str());
+      }
+      r = r < 0 ? r : sd_bus_message_close_container(reply);
+      r = r < 0 ? r : sd_bus_message_append(reply, "s", entry.pattern.c_str());
+      r = r < 0 ? r : appendWindowSettings(reply, entry.settings);
+      r = r < 0 ? r
+                : sd_bus_message_append(
+                      reply, "bbsu", static_cast<int>(entry.conditional), static_cast<int>(entry.more),
+                      entry.file.c_str(), static_cast<std::uint32_t>(entry.line)
+                  );
+      r = r < 0 ? r : sd_bus_message_close_container(reply);
+    }
+    r = r < 0 ? r : sd_bus_message_close_container(reply);
+    r = r < 0 ? r : sd_bus_send(nullptr, reply, nullptr);
+    sd_bus_message_unref(reply);
+    return r;
   }
 
   int AppsBus::onAppRules(sd_bus_message* message, void* /*data*/, sd_bus_error* /*error*/) {
