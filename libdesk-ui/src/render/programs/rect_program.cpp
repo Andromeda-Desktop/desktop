@@ -584,9 +584,8 @@ std::optional<DamageRect> RectProgram::interior(float width, float height, const
 }
 
 void RectProgram::appendBatched(
-    std::vector<float>& out, float surfaceWidth, float surfaceHeight, float width, float height,
-    const RoundedRectStyle& style, const Mat3& transform, const std::optional<DamageRect>& without,
-    const std::optional<DamageRect>& inside
+    std::vector<float>& out, const ClipSpace& space, float width, float height, const RoundedRectStyle& style,
+    const Mat3& transform, const std::optional<DamageRect>& without, const std::optional<DamageRect>& inside
 ) {
   if (!paints(width, height, style)) {
     return;
@@ -596,13 +595,11 @@ void RectProgram::appendBatched(
   const auto& inset = style.logicalInset;
   const auto& m = transform.m;
   const auto vertex = [&](float lx, float ly) {
-    const float px = m[0] * lx + m[3] * ly + m[6];
-    const float py = m[1] * lx + m[4] * ly + m[7];
     out.insert(
         out.end(),
         {
-            (px / surfaceWidth) * 2.0F - 1.0F,
-            1.0F - (py / surfaceHeight) * 2.0F,
+            space.x(m[0] * lx + m[3] * ly + m[6]),
+            space.y(m[1] * lx + m[4] * ly + m[7]),
             lx,
             ly,
             width,

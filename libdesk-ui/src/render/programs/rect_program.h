@@ -3,6 +3,7 @@
 #include "render/core/damage_region.h"
 #include "render/core/mat3.h"
 #include "render/core/shader_program.h"
+#include "render/programs/clip_space.h"
 
 #include <GLES2/gl2.h>
 #include <array>
@@ -43,8 +44,8 @@ public:
   // Appends the vertices of one batchable rect, leaving `without` out and only as far as it lies `inside` (both in the
   // rect's own units); drawBatched() draws them all with the current GL state.
   static void appendBatched(
-      std::vector<float>& out, float surfaceWidth, float surfaceHeight, float width, float height,
-      const RoundedRectStyle& style, const Mat3& transform, const std::optional<DamageRect>& without = std::nullopt,
+      std::vector<float>& out, const ClipSpace& space, float width, float height, const RoundedRectStyle& style,
+      const Mat3& transform, const std::optional<DamageRect>& without = std::nullopt,
       const std::optional<DamageRect>& inside = std::nullopt
   );
   void drawBatched(const std::vector<float>& vertices) const;

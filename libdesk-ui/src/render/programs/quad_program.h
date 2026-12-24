@@ -3,6 +3,7 @@
 #include "render/core/color.h"
 #include "render/core/shader_program.h"
 #include "render/core/texture_handle.h"
+#include "render/programs/clip_space.h"
 
 #include <GLES2/gl2.h>
 #include <array>
@@ -22,7 +23,7 @@ public:
 
   // Appends quads: positions in surface pixels, x, y per vertex, 6 per quad.
   static void append(
-      std::vector<float>& out, float surfaceWidth, float surfaceHeight, std::span<const float> positions,
+      std::vector<float>& out, const ClipSpace& space, std::span<const float> positions,
       std::span<const float> texcoords, float opacity, const Color& tint
   );
   // Draws appended quads with the current GL state.
