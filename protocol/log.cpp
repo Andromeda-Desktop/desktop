@@ -729,8 +729,13 @@ namespace {
   // another process or an earlier call cleaned keeps its tags, so the same name still reads the same.
   std::size_t tagLength(std::string_view text) {
     constexpr std::string_view kEnd = " bytes>";
+    // Asked at each byte of a line, so it reads no further than the longest tag.
+    text = text.substr(0, 7 + 20 + kEnd.size());
+    if (!text.starts_with('<')) {
+      return 0;
+    }
     const std::size_t end = text.find(kEnd);
-    if (!text.starts_with('<') || end == std::string_view::npos || end < 8 || text.substr(5, 2) != ", "
+    if (end == std::string_view::npos || end < 8 || text.substr(5, 2) != ", "
         || text.substr(1, 4).find_first_not_of("0123456789abcdef") != std::string_view::npos
         || text.substr(7, end - 7).find_first_not_of("0123456789") != std::string_view::npos) {
       return 0;
