@@ -412,6 +412,22 @@ bool MusicLibrary::removeFromPlaylist(const fs::path& file, std::size_t index, c
   return true;
 }
 
+bool MusicLibrary::moveInPlaylist(const fs::path& file, std::size_t from, std::size_t to, const fs::path& song) {
+  std::error_code ec;
+  const fs::path target = fs::canonical(file, ec);
+  const auto text = ec ? std::nullopt : readWhole(target);
+  const MusicPlaylist now = readPlaylist(file);
+  const auto moved = text.has_value() && from < now.entries.size() && now.entries[from] == song ? withEntryMoved(*text, from, to) : std::nullopt;
+  if (!moved.has_value() || !andromeda::writeFileReplacing(target, *moved)) {
+    kLog.warn("cannot move entry {} of {}", from + 1, file.string());
+    return false;
+  }
+  kLog.info("playlist {}: entry {} moved before {}", now.name, from + 1, to + 1);
+  ++m_playlistEdits;
+  reloadPlaylists();
+  return true;
+}
+
 std::optional<fs::path> MusicLibrary::renamePlaylist(const fs::path& file, const std::string& name) {
   const std::string stem = playlistFileName(name);
   if (stem.empty()) {

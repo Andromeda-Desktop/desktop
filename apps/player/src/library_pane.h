@@ -15,6 +15,7 @@
 #include <string_view>
 #include <vector>
 
+class Box;
 class InputArea;
 class MusicLibrary;
 class VirtualGridView;
@@ -65,6 +66,8 @@ public:
     // The "+" of a song, and of an album's heading (no index): the playlists to put it in, under the button.
     std::function<void(std::optional<std::size_t> index, const Node& button)> collect;
     std::function<void(std::size_t index)> remove; // the Delete key on a song of a playlist
+    // A song of a playlist goes before the one at `to`, one past the last for the end.
+    std::function<void(std::size_t from, std::size_t to)> move;
   };
 
   LibraryPane(const MusicLibrary& library, LibraryPage page, std::shared_ptr<LibraryPlace> place, Host host, float scale);
@@ -130,6 +133,12 @@ private:
   void reveal(std::size_t index);
   void press(std::optional<std::size_t> index);
   void activate(std::size_t index);
+  // A song dragged by its handle: a line shows where it would go.
+  void grab(std::size_t index, float sceneY);
+  void drag(float sceneY);
+  void drop();
+  void endDrag();
+  void moveSong(std::size_t from, std::size_t to);
 
   const MusicLibrary& m_library;
   LibraryPage m_page;
@@ -156,6 +165,13 @@ private:
   bool m_artists = false; // the page's tracks have more than one artist to tell apart
   int m_lastNumber = 0;
   double m_longest = 0.0;
+  struct Drag {
+    std::size_t from = 0;
+    float startY = 0.0F;
+    std::optional<std::size_t> to; // once the pointer moved
+  };
+  std::optional<Drag> m_drag;
+  Box* m_dropLine = nullptr;
   std::optional<std::size_t> m_pressed;
   float m_pressScale = 1.0F;
   AnimationManager::Id m_pressAnim = 0;

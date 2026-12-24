@@ -33,6 +33,35 @@ namespace {
     // "#1 song.flac" must not read as a comment.
     return line.starts_with('#') ? "./" + line : line;
   }
+
+  // The text of one entry: the comments that belong to it and its line, line end included.
+  struct Span {
+    std::size_t from = 0;
+    std::size_t to = 0;
+  };
+
+  std::vector<Span> entrySpans(std::string_view text) {
+    constexpr std::string_view kMark = "\xEF\xBB\xBF";
+    std::vector<Span> out;
+    std::size_t from = std::string_view::npos; // where the comments of the next entry begin
+    for (std::size_t at = text.starts_with(kMark) ? kMark.size() : 0; at < text.size();) {
+      const std::size_t end = std::min(text.find('\n', at), text.size() - 1) + 1;
+      std::string_view line = text.substr(at, end - at);
+      while (line.ends_with('\n') || line.ends_with('\r')) {
+        line.remove_suffix(1);
+      }
+      if (line.empty() || line.starts_with(kHeader)) {
+        from = std::string_view::npos;
+      } else if (line.front() == '#') {
+        from = std::min(from, at);
+      } else {
+        out.push_back({.from = std::min(from, at), .to = end});
+        from = std::string_view::npos;
+      }
+      at = end;
+    }
+    return out;
+  }
 } // namespace
 
 std::string withEntries(std::string text, const std::vector<PlaylistEntry>& entries, const std::filesystem::path& folder) {
@@ -57,32 +86,45 @@ std::string withEntries(std::string text, const std::vector<PlaylistEntry>& entr
 }
 
 std::optional<std::string> withoutEntry(std::string_view text, std::size_t index) {
-  std::size_t count = 0;
-  std::size_t from = std::string_view::npos; // where the comments of the next entry begin
-  for (std::size_t at = 0; at < text.size();) {
-    const std::size_t end = std::min(text.find('\n', at), text.size() - 1) + 1;
-    std::string_view line = text.substr(at, end - at);
-    while (line.ends_with('\n') || line.ends_with('\r')) {
-      line.remove_suffix(1);
-    }
-    if (line.starts_with("\xEF\xBB\xBF")) {
-      line.remove_prefix(3);
-    }
-    if (line.empty() || line.starts_with(kHeader)) {
-      from = std::string_view::npos;
-    } else if (line.front() == '#') {
-      from = std::min(from, at);
-    } else {
-      if (count == index) {
-        const std::size_t start = std::min(from, at);
-        return std::string(text.substr(0, start)) + std::string(text.substr(end));
-      }
-      ++count;
-      from = std::string_view::npos;
-    }
-    at = end;
+  const std::vector<Span> spans = entrySpans(text);
+  if (index >= spans.size()) {
+    return std::nullopt;
   }
-  return std::nullopt;
+  return std::string(text.substr(0, spans[index].from)) + std::string(text.substr(spans[index].to));
+}
+
+std::optional<std::string> withEntryMoved(std::string_view text, std::size_t from, std::size_t to) {
+  const std::vector<Span> spans = entrySpans(text);
+  if (from >= spans.size() || to > spans.size()) {
+    return std::nullopt;
+  }
+  if (to == from || to == from + 1) {
+    return std::string(text);
+  }
+  std::string entry(text.substr(spans[from].from, spans[from].to - spans[from].from));
+  // The last line of a file can lack its end.
+  if (!entry.ends_with('\n')) {
+    entry += '\n';
+  }
+  const std::size_t at = to < spans.size() ? spans[to].from : spans.back().to;
+  std::string out;
+  out.reserve(text.size() + entry.size() + 1);
+  const auto rest = [&](std::size_t begin, std::size_t end) { out += text.substr(begin, end - begin); };
+  if (at <= spans[from].from) {
+    rest(0, at);
+    out += entry;
+    rest(at, spans[from].from);
+    rest(spans[from].to, text.size());
+  } else {
+    rest(0, spans[from].from);
+    rest(spans[from].to, at);
+    if (!out.empty() && !out.ends_with('\n')) {
+      out += '\n';
+    }
+    out += entry;
+    rest(at, text.size());
+  }
+  return out;
 }
 
 std::string playlistFileName(std::string_view name) {

@@ -113,6 +113,10 @@ namespace {
       const std::filesystem::path* art = nullptr; // a cover in place of the number
       std::string_view match;                     // the words to mark
       std::function<void(const Node& button)> add;
+      // Set for a song that can be dragged to another place, by the handle that takes the number's place under the pointer.
+      std::function<void(float sceneY)> grab;
+      std::function<void(float sceneY)> drag;
+      std::function<void(bool cancelled)> drop;
     };
 
     explicit LibraryRow(float scale) : m_scale(scale) {
@@ -132,15 +136,34 @@ namespace {
       m_marker = static_cast<Glyph*>(m_lead->addChild(
           ui::glyph({.glyphSize = Tokens::sizeSymbol * scale, .color = colorSpecFromRole(ColorRole::AccentText)})
       ));
+      m_lead->addChild(ui::button({.out = &m_grip, .glyph = std::string("grip-vertical"), .glyphSize = Tokens::sizeSymbolInline * scale,
+                                   .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("player.playlist.move-hint"), .width = side(scale),
+                                   .height = side(scale), .visible = false, .participatesInLayout = false}));
+      m_grip->setTabStop(false); // Alt+Up and Alt+Down on the row do it for the keyboard
+      m_grip->setCursorShape(::CursorShape::Grab);
+      m_grip->setOnPress([this](float, float localY, bool pressed) {
+        if (pressed && m_onGrab) {
+          m_dragging = true;
+          m_onGrab(sceneY(localY));
+        } else {
+          endDrag(false);
+        }
+      });
+      m_grip->setOnPointerMotion([this](float, float localY) {
+        if (m_dragging && m_onDrag) {
+          m_onDrag(sceneY(localY));
+        }
+      });
+      m_grip->inputArea()->setOnCancel([this] { endDrag(true); });
       m_title = add(*this, ColorRole::Label1);
       m_title->setFlexGrow(1.0F);
       m_artist = add(*this, ColorRole::Label2);
       m_album = add(*this, ColorRole::Label2);
-      const float side = Tokens::sizeControlS * scale;
+      const float round = side(scale);
       m_addPlace = static_cast<Flex*>(addChild(ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center})));
       m_addPlace->addChild(ui::button({.out = &m_add, .glyph = std::string("plus"), .glyphSize = Tokens::sizeSymbolInline * scale,
                                        .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("player.playlist.add-to"),
-                                       .radius = side / 2.0F, .width = side, .height = side,
+                                       .radius = round / 2.0F, .width = round, .height = round,
                                        .onClick = [this] {
                                          if (const auto run = m_onAdd) {
                                            run(*m_add);
@@ -156,6 +179,10 @@ namespace {
     void bind(Renderer& renderer, const Data& data, const Columns& columns, const CellState& state) {
       m_state = state;
       m_onAdd = data.add;
+      m_onGrab = data.grab;
+      m_onDrag = data.drag;
+      m_onDrop = data.drop;
+      m_hasNumber = data.art == nullptr && data.marker == nullptr;
       show(*m_addPlace, columns.add > 0.0F);
       m_addPlace->setMinWidth(columns.add);
       m_addPlace->setMaxWidth(columns.add);
@@ -175,7 +202,6 @@ namespace {
           m_art->show(renderer, *data.art, kSongArt * m_scale);
         }
       }
-      show(*m_number, !art && data.marker == nullptr);
       show(*m_marker, !art && data.marker != nullptr);
       m_title->setColor(colorSpecFromRole(art && data.marker != nullptr ? ColorRole::AccentText : ColorRole::Label1));
       m_number->setText(data.number);
@@ -223,6 +249,27 @@ namespace {
       state.hovered = state.hovered || m_inside;
       paintCell(*this, state, m_scale);
       m_add->setVisible(state.hovered || state.ring);
+      const bool grip = m_onGrab && m_hasNumber && (state.hovered || state.ring || m_dragging);
+      show(*m_grip, grip);
+      show(*m_number, m_hasNumber && !grip);
+    }
+
+    [[nodiscard]] static float side(float scale) { return Tokens::sizeControlS * scale; }
+
+    [[nodiscard]] float sceneY(float localY) const {
+      float x = 0.0F;
+      float y = 0.0F;
+      Node::mapToScene(m_grip, 0.0F, localY, x, y);
+      return y;
+    }
+
+    void endDrag(bool cancelled) {
+      if (!std::exchange(m_dragging, false)) {
+        return;
+      }
+      if (const auto run = m_onDrop) {
+        run(cancelled); // it may replace this row
+      }
     }
 
     static void column(Label& label, float width) {
@@ -286,6 +333,12 @@ namespace {
     Flex* m_addPlace = nullptr;
     Button* m_add = nullptr;
     std::function<void(const Node&)> m_onAdd;
+    Button* m_grip = nullptr;
+    std::function<void(float)> m_onGrab;
+    std::function<void(float)> m_onDrag;
+    std::function<void(bool)> m_onDrop;
+    bool m_dragging = false;
+    bool m_hasNumber = false;
     CellState m_state;
     bool m_inside = false;
   };
@@ -633,6 +686,17 @@ void LibraryPane::Rows::bindItem(Renderer& renderer, Node& item, std::size_t ind
   }
   if (m_pane.listsSongs()) {
     data.add = [this, index](const Node& button) { m_pane.m_host.collect(index - 1, button); };
+  }
+  if (m_pane.m_page.kind == LibraryPage::Kind::Playlist && m_pane.m_rows.size() > 1) {
+    data.grab = [this, index](float sceneY) { m_pane.grab(index - 1, sceneY); };
+    data.drag = [this](float sceneY) { m_pane.drag(sceneY); };
+    data.drop = [this](bool cancelled) {
+      if (cancelled) {
+        m_pane.endDrag();
+      } else {
+        m_pane.drop();
+      }
+    };
   }
   const bool cursor = m_pane.m_place->cursor == index - 1;
   node.row(m_pane.m_scale, width)
@@ -1199,6 +1263,18 @@ bool LibraryPane::setPlaying(std::string_view path, bool paused) {
 
 bool LibraryPane::onKey(const KeyboardEvent& event) {
   constexpr std::uint32_t kChord = KeyMod::Ctrl | KeyMod::Alt | KeyMod::Super;
+  if (event.pressed && m_drag.has_value() && event.sym == XKB_KEY_Escape) {
+    endDrag();
+    return true;
+  }
+  if (event.pressed && (event.modifiers & kChord) == KeyMod::Alt && m_page.kind == LibraryPage::Kind::Playlist
+      && (KeySymbol::isUp(event.sym) || KeySymbol::isDown(event.sym))) {
+    const bool up = KeySymbol::isUp(event.sym);
+    if (const auto at = m_place->cursor; at.has_value() && (up ? *at > 0 : *at + 1 < m_rows.size())) {
+      moveSong(*at, up ? *at - 1 : *at + 2);
+    }
+    return true;
+  }
   if (!event.pressed || event.preedit || (event.modifiers & kChord) != 0 || m_rows.empty()) {
     return false;
   }
@@ -1315,6 +1391,70 @@ void LibraryPane::press(std::optional<std::size_t> index) {
       },
       this, 0.0F, Unit::Px
   );
+}
+
+void LibraryPane::moveSong(std::size_t from, std::size_t to) {
+  // The cursor goes with the song; the page built from the place looks there first.
+  m_place->cursor = to > from ? to - 1 : to;
+  m_place->cursorKey = keyOf(m_rows[from]);
+  m_place->anchor.reset();
+  m_host.move(from, to);
+}
+
+void LibraryPane::grab(std::size_t index, float sceneY) {
+  if (index < m_rows.size()) {
+    m_drag = Drag{.from = index, .startY = sceneY, .to = std::nullopt};
+  }
+}
+
+void LibraryPane::drag(float sceneY) {
+  if (!m_drag.has_value() || m_list == nullptr) {
+    return;
+  }
+  constexpr float kSlop = 4.0F;
+  if (!m_drag->to.has_value() && std::abs(sceneY - m_drag->startY) < kSlop * m_scale) {
+    return;
+  }
+  float x = 0.0F;
+  float top = 0.0F;
+  Node::mapToScene(this, 0.0F, 0.0F, x, top);
+  const float y = sceneY - top;
+  ScrollView& scroll = m_list->scrollView();
+  const float row = rowHeight();
+  // Near an end of the page it goes on, half a row for each motion.
+  if (y < row && scroll.scrollOffset() > 0.0F) {
+    scroll.setScrollOffset(std::max(0.0F, scroll.scrollOffset() - row / 2.0F));
+  } else if (y > height() - row) {
+    scroll.setScrollOffset(scroll.scrollOffset() + row / 2.0F);
+  }
+  const float place = std::round((y + scroll.scrollOffset() - itemTop(0)) / row);
+  m_drag->to = static_cast<std::size_t>(std::clamp(place, 0.0F, static_cast<float>(m_rows.size())));
+  if (m_dropLine == nullptr) {
+    m_dropLine = static_cast<Box*>(addChild(ui::box({.fill = colorSpecFromRole(ColorRole::Accent), .radius = m_scale})));
+    m_dropLine->setParticipatesInLayout(false);
+  }
+  const float inset = textLine(m_scale);
+  const float thick = 2.0F * m_scale;
+  m_dropLine->setSize(std::max(0.0F, width() - 2.0F * inset), thick);
+  m_dropLine->setPosition(inset, std::round(itemTop(*m_drag->to) - scroll.scrollOffset() - thick / 2.0F));
+  m_dropLine->setVisible(true);
+  markPaintDirty();
+}
+
+void LibraryPane::drop() {
+  const auto drag = m_drag;
+  endDrag();
+  if (drag.has_value() && drag->to.has_value() && *drag->to != drag->from && *drag->to != drag->from + 1) {
+    moveSong(drag->from, *drag->to);
+  }
+}
+
+void LibraryPane::endDrag() {
+  m_drag.reset();
+  if (m_dropLine != nullptr) {
+    m_dropLine->setVisible(false);
+    markPaintDirty();
+  }
 }
 
 void LibraryPane::activate(std::size_t index) {
