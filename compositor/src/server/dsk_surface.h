@@ -83,7 +83,7 @@ namespace andromeda {
       // glassMaskFrontSerial changes with every committed front.
       wlr_buffer* glassMaskFront = nullptr;
       uint32_t glassMaskFrontSerial = 0;
-      // dsk_surface_v1.set_glass_mask_opacity (v33), 0 to 1.
+      // dsk_surface_v1.set_glass_mask_opacity (v34), 0 to 1.
       float glassMaskOpacity = 1.0F;
       bool secure = false; // dsk_surface_v1.set_secure (v14)
     };
@@ -155,7 +155,7 @@ namespace andromeda {
     void sendLuminance(wlr_surface* surface, float luminance) const;
     // dsk_surface_v1.ink (v32) of the shape `identity`, or of the surface's own glass as 0.
     void sendInk(wlr_surface* surface, uint64_t identity, glass::Ink ink, bool animate) const;
-    // dsk_surface_v1.glass_mask_ink (v33).
+    // dsk_surface_v1.glass_mask_ink (v34).
     void sendGlassMaskInk(wlr_surface* surface, glass::Ink ink, bool animate) const;
     // dsk_surface_v1.presence (v20) of one surface; sends only a changed value.
     void sendPresence(wlr_surface* surface, Presence presence) const;
