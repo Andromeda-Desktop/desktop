@@ -1,5 +1,7 @@
 #include "music_library.h"
 
+#include "library_search.h"
+
 #include "protocols/async_file_writer.h"
 #include "protocols/uri.h"
 #include "core/deferred_call.h"
@@ -64,6 +66,7 @@ struct MusicLibrary::Result {
   std::vector<MusicAlbum> albums;
   std::vector<std::size_t> songs;
   std::vector<MusicPlaylist> playlists;
+  std::unique_ptr<LibrarySearch> search;
 };
 
 bool MusicLibrary::hasAudioExtension(const fs::path& path) {
@@ -321,6 +324,16 @@ const MusicPlaylist* MusicLibrary::findPlaylist(std::string_view name) const {
   return it != m_playlists.end() ? &*it : nullptr;
 }
 
+LibraryHits MusicLibrary::search(std::string_view query) const {
+  if (m_search == nullptr) {
+    return {};
+  }
+  LibraryHits hits = m_search->find(query);
+  kLog.debug("search \"{}\": {} songs, {} albums, {} artists, {} playlists", query, hits.songs.size(), hits.albums.size(),
+             hits.artists.size(), hits.playlists.size());
+  return hits;
+}
+
 void MusicLibrary::scan(std::function<void()> done) {
   if (m_scanning.exchange(true)) {
     return;
@@ -406,6 +419,7 @@ void MusicLibrary::scan(std::function<void()> done) {
       }
     }
     std::ranges::sort(result->playlists, {}, &MusicPlaylist::name);
+    result->search = std::make_unique<LibrarySearch>(result->tracks, result->albums, result->songs, result->playlists);
 
     nlohmann::json cache{{"version", kCacheVersion}, {"tracks", nlohmann::json::array()}};
     for (const MusicTrack& t : result->tracks) {
@@ -424,6 +438,7 @@ void MusicLibrary::scan(std::function<void()> done) {
       m_albums = std::move(result->albums);
       m_songs = std::move(result->songs);
       m_playlists = std::move(result->playlists);
+      m_search = std::move(result->search);
       m_scanning = false;
       kLog.info("library: {} albums, {} tracks, {} playlists", m_albums.size(), m_tracks.size(), m_playlists.size());
       if (done) {

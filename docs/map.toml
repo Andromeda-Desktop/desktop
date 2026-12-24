@@ -1365,7 +1365,7 @@ build = "shell"
 
 [[feature]]
 name = "apps: Player"
-keywords = ["player", "video", "music", "media player", "player library", "up next", "video queue"]
+keywords = ["player", "video", "music", "media player", "player library", "up next", "video queue", "search music"]
 module = "shell"
 entry = ["apps/player/src", "apps/player/meson.build"]
 test = "tests/e2e/player_library.sh"

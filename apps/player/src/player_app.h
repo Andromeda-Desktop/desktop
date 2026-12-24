@@ -25,6 +25,7 @@ class CoverArt;
 class Flex;
 class Renderer;
 class Image;
+class Input;
 class Label;
 class LibrarySidebar;
 class MediaSessionMacos;
@@ -139,7 +140,7 @@ private:
   void togglePip();
   void playAlbum(const std::string& title, const std::string& artist);
   void playPlaylist(const std::string& name, std::size_t start);
-  enum class LibraryView : std::uint8_t { NowPlaying, Albums, Artists, Songs, Playlists };
+  enum class LibraryView : std::uint8_t { NowPlaying, Albums, Artists, Songs, Playlists, Search };
   [[nodiscard]] bool libraryShown() const;
   // A page of the history and the user's place on it.
   struct LibraryLevel {
@@ -156,6 +157,13 @@ private:
   void libraryChanged();
   void updateSidebar();
   void showView(LibraryView view);
+  [[nodiscard]] std::unique_ptr<Node> buildSearch(float scale);
+  void focusSearch();
+  // Shows what `text` finds, as one page of the history that follows the typing; a blank text leaves it.
+  void searchLibrary(const std::string& text);
+  // The field says what the newest search page in the history looks for.
+  void syncSearch();
+  void playFound(const std::string& query, std::size_t index);
   bool libraryBack();
   void libraryForward();
   // Opens an album, a playlist or an artist from the page on screen.
@@ -231,6 +239,8 @@ private:
   AppWindow* m_window = nullptr;
   LibraryPane* m_libraryPane = nullptr;
   LibrarySidebar* m_sidebar = nullptr;
+  Input* m_searchInput = nullptr; // over the sections; null while the sidebar is a rail
+  std::string m_query;
   Node* m_stage = nullptr;
   Flex* m_pane = nullptr;
   Node* m_page = nullptr; // the pane's one child

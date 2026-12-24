@@ -1,6 +1,7 @@
 #include "player_app.h"
 #include "clock_text.h"
 #include "cover_art.h"
+#include "library_search.h"
 #include "library_sidebar.h"
 #include "track_names.h"
 #include "track_panel.h"
@@ -11,6 +12,7 @@
 #include "core/deferred_call.h"
 #include "core/files/media_info.h"
 #include "core/input/key_modifiers.h"
+#include "core/input/key_symbols.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
 #if !defined(__APPLE__)
@@ -33,6 +35,7 @@
 #include "ui/controls/flex.h"
 #include "ui/controls/glyph.h"
 #include "ui/controls/image.h"
+#include "ui/controls/input.h"
 #include "ui/controls/label.h"
 #include "ui/controls/slider.h"
 #include "ui/controls/progress_bar.h"
@@ -336,6 +339,9 @@ void PlayerApp::startup() {
   commands().add({.id = "go.forward", .label = i18n::tr("player.commands.go-forward"), .group = "Go",
                   .shortcut = KeyChord{.sym = XKB_KEY_Right, .modifiers = KeyMod::Alt},
                   .enabled = [this] { return focused().canGoForward(); }, .run = [this] { focused().libraryForward(); }});
+  commands().add({.id = "edit.find", .label = i18n::tr("player.commands.edit-find"), .group = "Edit",
+                  .shortcut = KeyChord{.sym = XKB_KEY_f, .modifiers = KeyMod::Ctrl},
+                  .enabled = [this] { return focused().m_searchInput != nullptr; }, .run = [this] { focused().focusSearch(); }});
   commands().add({.id = "player.next", .label = i18n::tr("player.commands.player-next"), .group = "Playback",
                   .shortcut = KeyChord{.sym = XKB_KEY_n, .modifiers = 0}, .enabled = available,
                   .run = [this] { focused().mpv().next(); }});
@@ -806,6 +812,11 @@ void PlayerApp::action(const std::string& name, const std::vector<std::string>& 
     }
     return;
   }
+  if (name == "library.search" && !parameter.empty() && view.libraryShown()) {
+    view.searchLibrary(parameter.front());
+    view.syncSearch();
+    return;
+  }
   if (name == "library.play-playlist" && !parameter.empty()) {
     view.playPlaylist(parameter.front(), 0);
     return;
@@ -862,6 +873,7 @@ void PlayerWindow::windowClosed(AppWindow& window) {
   } else {
     saveResume();
     m_window = nullptr;
+    m_searchInput = nullptr;
   }
   AppWindow* host = videoHost();
 #if defined(__APPLE__)
@@ -1948,6 +1960,13 @@ void PlayerWindow::refitPane(AppWindow& host) {
   }
 }
 
+namespace {
+  // Of a level of the library's history.
+  constexpr auto isSearch = [](const auto& level) {
+    return level.page.has_value() && level.page->kind == LibraryPage::Kind::Search;
+  };
+} // namespace
+
 bool PlayerWindow::libraryShown() const {
   const MpvPlayer::State& st = mpv().state();
   return m_app.m_library != nullptr && !st.hasVideo
@@ -1968,6 +1987,10 @@ PlayerWindow::LibraryView PlayerWindow::shownView() const {
   if (!shown.page.has_value()) {
     return LibraryView::NowPlaying;
   }
+  // What a search found belongs to no section, and what was opened from it neither.
+  if (std::ranges::any_of(m_levels, isSearch)) {
+    return LibraryView::Search;
+  }
   switch (m_levels.front().page.value_or(*shown.page).kind) {
   case LibraryPage::Kind::Albums:
   case LibraryPage::Kind::Album: return LibraryView::Albums;
@@ -1976,6 +1999,7 @@ PlayerWindow::LibraryView PlayerWindow::shownView() const {
   case LibraryPage::Kind::Songs: return LibraryView::Songs;
   case LibraryPage::Kind::Playlists:
   case LibraryPage::Kind::Playlist: return LibraryView::Playlists;
+  case LibraryPage::Kind::Search: return LibraryView::Search;
   }
   return LibraryView::Albums;
 }
@@ -2026,6 +2050,7 @@ void PlayerWindow::updateSidebar() {
   // Video gets the whole window; music and the library get the sections.
   if (!libraryShown()) {
     m_sidebar = nullptr;
+    m_searchInput = nullptr;
     m_window->setSidebarBuilder(nullptr);
     return;
   }
@@ -2045,7 +2070,14 @@ void PlayerWindow::updateSidebar() {
                                                     static_cast<int>(shownView()),
                                                     [this](int id) { showView(static_cast<LibraryView>(id)); });
     m_sidebar = sidebar.get();
-    return sidebar;
+    const float s = m_window->uiScale();
+    auto side = ui::column({.align = FlexAlign::Stretch, .width = width});
+    m_searchInput = nullptr;
+    if (width >= Tokens::componentSidebarWidth * s / 2.0F) {
+      side->addChild(buildSearch(s));
+    }
+    side->addChild(std::move(sidebar));
+    return side;
   });
 }
 
@@ -2057,11 +2089,97 @@ void PlayerWindow::showView(LibraryView view) {
   case LibraryView::Artists: level.page = {.kind = LibraryPage::Kind::Artists}; break;
   case LibraryView::Songs: level.page = {.kind = LibraryPage::Kind::Songs}; break;
   case LibraryView::Playlists: level.page = {.kind = LibraryPage::Kind::Playlists}; break;
+  case LibraryView::Search: return; // no section to pick
   }
   m_levels.clear();
   m_levels.push_back(std::move(level));
   m_forward.clear();
   swapPage();
+}
+
+std::unique_ptr<Node> PlayerWindow::buildSearch(float scale) {
+  const float pad = Tokens::componentSidebarPadding * scale;
+  auto row = ui::column({.align = FlexAlign::Stretch});
+  row->setPadding(pad, pad, 0.0F, pad);
+  row->addChild(ui::searchCapsule({
+      .out = &m_searchInput,
+      .placeholder = i18n::tr("player.search.placeholder"),
+      .height = Tokens::sizeControlL,
+      .scale = scale,
+      .value = m_query,
+      .clearButton = true,
+      .onChange = [this](const std::string& text) { searchLibrary(text); },
+      .onSubmit = [this](const std::string& text) { playFound(text, 0); },
+      .onKeyEvent = [this](std::uint32_t sym, std::uint32_t) {
+        if (KeySymbol::isEscape(sym) && !m_query.empty()) {
+          m_searchInput->setValue("");
+          searchLibrary("");
+          return true;
+        }
+        if (KeySymbol::isDown(sym) && m_libraryPane != nullptr) {
+          m_window->input().setKeyboardFocus(m_libraryPane->focusArea());
+          m_libraryPane->syncFocus();
+          return true;
+        }
+        return false;
+      },
+  }));
+  // A rebuild hands the keyboard focus to the new field by this key.
+  m_searchInput->inputArea()->setTabFocusKey("player.search");
+  return row;
+}
+
+void PlayerWindow::focusSearch() {
+  m_window->setSidebarVisible(true);
+  if (m_searchInput != nullptr) {
+    m_window->input().setFocus(m_searchInput->inputArea());
+  }
+}
+
+void PlayerWindow::searchLibrary(const std::string& text) {
+  m_query = text;
+  if (text.find_first_not_of(" \t") == std::string::npos) {
+    const bool shown = isSearch(shownLevel());
+    std::erase_if(m_levels, isSearch);
+    std::erase_if(m_forward, isSearch);
+    if (m_levels.empty()) {
+      m_levels.emplace_back();
+    }
+    if (shown) {
+      swapPage();
+    } else if (m_sidebar != nullptr) {
+      m_sidebar->select(static_cast<int>(shownView()));
+    }
+    return;
+  }
+  LibraryPage page{.kind = LibraryPage::Kind::Search, .key = text};
+  if (!isSearch(shownLevel())) {
+    openLevel(std::move(page));
+    return;
+  }
+  dropEmptyNowPlaying();
+  m_levels.back() = {.page = std::move(page)};
+  m_forward.clear();
+  swapPage();
+}
+
+void PlayerWindow::syncSearch() {
+  const auto newest = std::ranges::find_if(m_levels.rbegin(), m_levels.rend(), isSearch);
+  const std::string wanted = newest != m_levels.rend() ? newest->page->key : std::string();
+  if (m_query != wanted) {
+    m_query = wanted;
+  }
+  if (m_searchInput != nullptr && m_searchInput->value() != wanted) {
+    m_searchInput->setValue(wanted);
+  }
+}
+
+void PlayerWindow::playFound(const std::string& query, std::size_t index) {
+  std::vector<std::string> paths;
+  for (const std::size_t i : m_app.m_library->search(query).songs) {
+    paths.push_back(m_app.m_library->tracks()[i].path.string());
+  }
+  playQueue(paths, false, index);
 }
 
 bool PlayerWindow::libraryBack() {
@@ -2102,6 +2220,7 @@ void PlayerWindow::swapPage() {
   if (m_window == nullptr) {
     return;
   }
+  syncSearch();
   if (m_sidebar != nullptr) {
     m_sidebar->select(static_cast<int>(shownView()));
     m_window->invalidate();
@@ -2228,11 +2347,13 @@ std::unique_ptr<Node> PlayerWindow::buildLibrary(float s) {
   const std::size_t item = pageIndex(*m_app.m_library, page).value_or(0);
   LibraryPane::Host host{
       .open = [this](LibraryPage next) { openLevel(std::move(next)); },
-      .play = [this, kind = page.kind, item](std::size_t index) {
+      .play = [this, kind = page.kind, item, query = page.kind == LibraryPage::Kind::Search ? page.key : std::string()](std::size_t index) {
         if (kind == LibraryPage::Kind::Album) {
           playAlbumAt(item, index);
         } else if (kind == LibraryPage::Kind::Songs) {
           playSongsAt(index);
+        } else if (kind == LibraryPage::Kind::Search) {
+          playFound(query, index);
         } else if (item < m_app.m_library->playlists().size()) {
           playPlaylist(m_app.m_library->playlists()[item].name, index);
         }
