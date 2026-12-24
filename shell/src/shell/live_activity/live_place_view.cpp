@@ -462,7 +462,8 @@ void LivePlaceView::layoutPill(Renderer& renderer, Side& side, float width) {
     side.glyph->setPosition(x, std::round((height - side.glyph->height()) * 0.5F));
     x += symbol;
   }
-  const float line = std::floor((height - side.title->height()) * 0.5F); // the line of the bar's other labels
+  const Label& words = side.title->text().empty() ? *side.subtitle : *side.title;
+  const float line = std::floor((height - words.height()) * 0.5F); // the line of the bar's other labels
   side.title->setPosition(std::round(x), line);
   side.subtitle->setPosition(std::round(x + side.title->width() + value - side.subtitle->width()), line);
   if (side.more->visible()) {
