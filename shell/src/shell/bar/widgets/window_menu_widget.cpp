@@ -1,5 +1,6 @@
 #include "shell/bar/widgets/window_menu_widget.h"
 
+#include "shell/bar/widgets/app_menu_rows.h"
 #include "shell/bar/widgets/app_menu_source.h"
 #include "shell/bar/widgets/dbus_menu_client.h"
 
@@ -43,26 +44,6 @@ namespace {
   // Half the 160 center-island rest pill plus a gap.
   constexpr int kCenterReserve = 96;
   constexpr std::int32_t kOverflow = -2;
-
-  ContextMenuControlEntry menuRow(const DbusMenuNode& node) {
-    ContextMenuControlEntry row{
-        .id = node.id,
-        .label = node.label,
-        .shortcut = node.shortcut,
-        .enabled = node.enabled,
-        .separator = node.separator,
-        .hasSubmenu = node.submenu || !node.children.empty(),
-        .checkmark = node.checkmark,
-        .radio = node.radio,
-        .toggleState = node.toggleState,
-    };
-    for (const auto& child : node.children) {
-      if (child.visible) {
-        row.children.push_back(menuRow(child));
-      }
-    }
-    return row;
-  }
 
   enum Action : std::int32_t {
     Minimize = 1,
@@ -191,6 +172,29 @@ void WindowMenuWidget::create() {
     }
   });
   m_items.push_back({.area = area});
+}
+
+bool WindowMenuWidget::readMenus(
+    std::string_view windowId, std::string& key, std::shared_ptr<AppMenuRows>& rows, bool waiting,
+    std::function<void()> onLoaded
+) const {
+  const auto address = windowAppMenuAddress(m_platform.menuWindow(windowId), m_registrar, AppMenuMatch::ExactWindow);
+  // The compositor holds these menus and answers at once: they are read when the user asks for them.
+  if (!waiting && address.has_value() && address->kind == WindowAppMenu::Kind::Dsk) {
+    return false;
+  }
+  std::string next = appMenuKey(address, m_bus != nullptr);
+  const bool unanswered = rows != nullptr && !rows->loaded();
+  if (next != key || (unanswered && address->kind == WindowAppMenu::Kind::Dsk)) {
+    key = std::move(next);
+    rows = key.empty() ? nullptr
+                       : std::make_shared<AppMenuRows>(
+                             ::openAppMenu(*address, m_platform, m_bus, std::move(onLoaded), DbusMenuClient::Depth::Children)
+                         );
+  } else if (unanswered) {
+    rows->source().retryLoad();
+  }
+  return rows != nullptr && rows->loaded();
 }
 
 const DbusMenuNode* WindowMenuWidget::appMenuRoot() const {
@@ -599,7 +603,7 @@ void WindowMenuWidget::openAppMenu(std::size_t item) {
           && (m_island || attached() || std::ranges::any_of(m_items, [i](const Item& row) {
                 return row.hidden && row.menuId == static_cast<std::int32_t>(i);
               }))) {
-        entries.push_back(menuRow(top));
+        entries.push_back(appMenuRow(top));
       }
     }
     showAppMenu(item, std::move(entries), std::nullopt);
@@ -617,7 +621,7 @@ void WindowMenuWidget::openAppMenu(std::size_t item) {
       return;
     }
     m_pendingOpen.reset();
-    showAppMenu(item, menuRow(node).children, topId);
+    showAppMenu(item, appMenuRow(node).children, topId);
   });
 }
 
@@ -636,12 +640,12 @@ void WindowMenuWidget::showAppMenu(
   }
   m_menu->setShadowConfig(m_config.config().shell.shadow);
   const std::weak_ptr<AppMenuSource> source = m_appMenu;
-  if (std::dynamic_pointer_cast<DbusMenuClient>(m_appMenu)) {
+  if (m_appMenu->fillsOnOpen()) {
     m_menu->setSubmenuLoader(
         [source](std::int32_t id, ContextMenuPopup::SubmenuReady ready) {
           if (const auto client = source.lock()) {
             client->prepare(DbusMenuNode{.id = id}, [ready](const DbusMenuNode& node) {
-              ready(menuRow(node).children);
+              ready(appMenuRow(node).children);
             });
           }
         },
