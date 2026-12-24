@@ -119,7 +119,7 @@ namespace {
         const std::string before = a.page->body();
         const int edited = by.edited;
         const int others = other.edited;
-        const unsigned kind = random() % 10;
+        const auto kind = static_cast<unsigned>(random() % 10);
         g_case = "round " + std::to_string(round) + " step " + std::to_string(step) + " kind " + std::to_string(kind);
         bool typed = true;
         switch (kind) {

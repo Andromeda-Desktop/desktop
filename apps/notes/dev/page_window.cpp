@@ -19,7 +19,6 @@
 #include "platform/toplevel.h"
 #include "protocols/uri.h"
 #include "render/scene/input_area.h"
-#include "time/time_locale.h"
 
 #include <cstdlib>
 #include <fstream>
@@ -65,9 +64,7 @@ namespace {
       setColorScheme(env("NOTES_DEV_DARK") != nullptr ? ColorScheme::Dark : ColorScheme::Light);
       const float scale = env("NOTES_DEV_SCALE") != nullptr ? std::strtof(env("NOTES_DEV_SCALE"), nullptr) : 1.0F;
       m_page.setScale(scale);
-      const bool hour24 = env("NOTES_DEV_CLOCK") == nullptr;
-      m_page.setClock(hour24);
-      m_second.setClock(hour24);
+      followClock();
       if (env("NOTES_DEV_ROOM") != nullptr) {
         m_page.setRoom(std::strtoull(env("NOTES_DEV_ROOM"), nullptr, 10));
       }
@@ -92,6 +89,7 @@ namespace {
       m_drop = std::make_unique<notes::PageDrop>(loop().display(), window, m_page);
       window.setContentBuilder([this, &window, small, scale](Renderer& /*renderer*/, float width, float height) {
         const float line = small ? 48.0F * scale : 0.0F;
+        followClock(); // a changed desktop clock rebuilds the window
         auto node = m_page.build(width, height - 2.0F * line);
         if (small) {
           auto root = std::make_unique<Node>();
@@ -138,6 +136,12 @@ namespace {
     }
 
   private:
+    void followClock() {
+      const bool hours24 = env("NOTES_DEV_CLOCK") == nullptr && hour24();
+      m_page.setClock(hours24);
+      m_second.setClock(hours24);
+    }
+
     void drag(AppWindow& window) {
       std::vector<std::string> uris;
       for (const auto& path : pathsOf(env("NOTES_DEV_DRAG"))) {
@@ -237,8 +241,6 @@ int main(int argc, char* argv[]) {
   if (argc < 2) {
     return 2;
   }
-  // Week start and day names are the locale's.
-  (void)initializeTimeLocale();
   PageApp app(argv[1]);
   int count = 1;
   return app.run(count, argv);

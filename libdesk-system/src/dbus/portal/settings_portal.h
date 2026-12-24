@@ -51,6 +51,8 @@ public:
   // org.gnome.desktop.wm.preferences button-layout: GTK and Chromium title bars show minimize, maximize and close
   // on the same side as the compositor's title bars.
   void setButtonsLeft(bool left);
+  // org.gnome.desktop.interface clock-format, '24h' or '12h': apps and toolkits write times as the shell does.
+  void setClock(bool hour24);
   // Publishes the staged values as one generation; nothing when no value changed.
   void publish();
 
@@ -82,6 +84,7 @@ public:
     double liquidTint = 0.5;
     double liquidBlur = 0.1;
     std::string buttonLayout = ":minimize,maximize,close";
+    std::string clockFormat = "24h";
     bool operator==(const Values&) const = default;
   };
 

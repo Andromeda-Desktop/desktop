@@ -18,6 +18,7 @@ namespace {
     [[nodiscard]] float uiScale() const override { return 1.0F; }
     [[nodiscard]] float textScale() const override { return 1.0F; }
     [[nodiscard]] bool holdMotion() const override { return false; }
+    [[nodiscard]] bool hour24() const override { return true; }
     void setColorScheme(ColorScheme scheme) override {
       const bool light = scheme == ColorScheme::Light;
       setResolvedThemeLight(light);

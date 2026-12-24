@@ -1,5 +1,6 @@
 #include "page_panel.h"
 
+#include "core/deferred_call.h"
 #include "core/input/key_symbols.h"
 #include "i18n/i18n.h"
 #include "platform/input_events.h"
@@ -83,14 +84,15 @@ namespace notes {
   float TimePanel::widthFor() { return 2.0F * Tokens::spaceP12 + 7.0F * Tokens::sizeControlM; }
 
   float TimePanel::heightFor(const TimeModel& model) {
-    // Padding, quick days, month row, weekday row, weeks, rule, time row, padding.
+    // Padding, quick days, month row, weekday row, weeks, rule, time row, the mark's row, padding.
     return Tokens::spaceP12 + Tokens::sizeControlM + Tokens::spaceP12 + Tokens::sizeControlM + Tokens::spaceP24
         + static_cast<float>(weeks(model)) * Tokens::sizeControlM + Tokens::spaceP12 + Tokens::spaceP2 * 0.5F
-        + Tokens::spaceP12 + Tokens::sizeControlM + Tokens::spaceP12;
+        + Tokens::spaceP12 + Tokens::sizeControlM
+        + (model.when ? Tokens::spaceP8 + Tokens::typeFootnote.line : 0.0F) + Tokens::spaceP12;
   }
 
   TimePanel::TimePanel(std::shared_ptr<TimeModel> model, Actions actions, float scale)
-      : m_model(std::move(model)), m_actions(std::move(actions)), m_scale(scale), m_weeks(weeks(*m_model)),
+      : m_model(std::move(model)), m_actions(std::move(actions)), m_scale(scale), m_height(heightFor(*m_model)),
         m_keys(std::exchange(m_model->keys, TimeModel::Keys::Panel)) {
     const float s = m_scale;
     const float cell = Tokens::sizeControlM * s;
@@ -215,10 +217,45 @@ namespace notes {
           take();
           m_actions.close();
         },
-        .onFocusLoss = [this] { take(); },
+        .onFocusLoss =
+            [this] {
+              take();
+              // A press that took the keys is still down: a rebuild under it would lose its click, which fits anyway.
+              DeferredCall::callLaterIfAlive(m_alive, [this] {
+                if (const auto* dispatcher = InputDispatcher::owning(this);
+                    dispatcher != nullptr && !dispatcher->pointerCaptured()) {
+                  fit();
+                }
+              });
+            },
     }));
     m_field->setCapsule(true);
     m_field->setFontWeight(FontWeight::Medium);
+
+    addChild(ui::button({
+        .out = &m_remove,
+        .text = i18n::tr("notes.page.remove-time"),
+        .fontSize = Tokens::typeFootnote.size * s,
+        .controlHeight = Tokens::sizeControlS * s,
+        .variant = ButtonVariant::Ghost,
+        .paddingV = 0.0F,
+        .paddingH = Tokens::spaceP8 * s,
+        .radius = Style::pillRadius(Tokens::sizeControlS * s, Tokens::sizeControlS * s),
+        .onClick = [this] {
+          m_model->typed.reset();
+          write(std::nullopt);
+          refresh();
+          fit();
+        },
+    }));
+    Button::ButtonPalette link = Button::defaultPalette(ButtonVariant::Ghost);
+    for (auto* state : {&link.normal, &link.hover, &link.pressed}) {
+      state->label = colorSpecFromRole(ColorRole::AccentText);
+    }
+    m_remove->setCustomPalette(std::move(link));
+    if (m_remove->label() != nullptr) {
+      m_remove->label()->setFontWeight(FontWeight::Medium);
+    }
     refresh();
   }
 
@@ -267,6 +304,7 @@ namespace notes {
     if (m_field->value() != time) {
       m_field->setValue(time);
     }
+    m_remove->setVisible(model.when.has_value());
     m_refreshing = false;
     markLayoutDirty();
   }
@@ -326,6 +364,13 @@ namespace notes {
     m_field->setPosition(pad + content - field, y);
     m_field->setSize(field, cell);
     m_field->layout(renderer);
+    y += cell + Tokens::spaceP8 * s;
+
+    // The row is one footnote line high; the button reaches past it into the gaps around.
+    m_remove->layout(renderer);
+    m_remove->setPosition(
+        pad + content - m_remove->width(), centred(y, Tokens::typeFootnote.line * s, m_remove->height())
+    );
 
     if (m_keys != TimeModel::Keys::Panel) {
       if (auto* dispatcher = InputDispatcher::owning(this)) {
@@ -333,23 +378,26 @@ namespace notes {
         dispatcher->setFocus(
             keys == TimeModel::Keys::Quick          ? m_quick->focusArea()
                 : keys == TimeModel::Keys::Previous ? m_previous->inputArea()
-                                                    : m_next->inputArea()
+                : keys == TimeModel::Keys::Next     ? m_next->inputArea()
+                                                    : m_remove->inputArea()
         );
       }
     }
   }
 
-  void TimePanel::write(const desk::notes::When& when) {
+  void TimePanel::write(const std::optional<desk::notes::When>& when) {
     m_model->typed.reset();
     if (!m_actions.write(when)) {
       return;
     }
     m_model->when = when;
-    m_model->month = when.date.year() / when.date.month();
+    if (when) {
+      m_model->month = when->date.year() / when->date.month();
+    }
   }
 
   void TimePanel::choose(const Date& date) {
-    write({date, m_model->when ? m_model->when->time : std::nullopt});
+    write(desk::notes::When{date, m_model->when ? m_model->when->time : std::nullopt});
     refresh();
     fit();
   }
@@ -362,14 +410,15 @@ namespace notes {
   }
 
   void TimePanel::fit() {
-    if (weeks(*m_model) == m_weeks) {
+    if (heightFor(*m_model) == m_height) {
       return;
     }
-    m_weeks = weeks(*m_model);
+    m_height = heightFor(*m_model);
     const auto has = [](InputArea* area) { return area != nullptr && area->focused(); };
     m_model->keys = has(m_quick->focusArea())    ? TimeModel::Keys::Quick
         : has(m_previous->inputArea())           ? TimeModel::Keys::Previous
         : has(m_next->inputArea())               ? TimeModel::Keys::Next
+        : has(m_remove->inputArea()) && m_model->when ? TimeModel::Keys::Remove
                                                  : TimeModel::Keys::Panel;
     m_actions.resize();
   }
@@ -392,6 +441,7 @@ namespace notes {
     const bool onQuick = m_quick->focusArea() != nullptr && m_quick->focusArea()->focused();
     const bool onChevron = (m_previous->inputArea() != nullptr && m_previous->inputArea()->focused())
         || (m_next->inputArea() != nullptr && m_next->inputArea()->focused());
+    const bool onRemove = m_remove->inputArea() != nullptr && m_remove->inputArea()->focused();
     const Date from = m_model->when ? m_model->when->date : m_model->today;
     const std::uint32_t key = event.sym;
     if (onQuick && (KeySymbol::isLeft(key) || KeySymbol::isRight(key))) {
@@ -413,7 +463,7 @@ namespace notes {
       choose(when::plusMonths(from, -1));
     } else if (KeySymbol::isPageDown(key)) {
       choose(when::plusMonths(from, 1));
-    } else if (KeySymbol::isEnter(key) && !onChevron) {
+    } else if (KeySymbol::isEnter(key) && !onChevron && !onRemove) {
       m_actions.close();
     } else {
       return false;

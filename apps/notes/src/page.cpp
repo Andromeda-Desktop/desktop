@@ -716,7 +716,7 @@ namespace notes {
         });
       };
       return {
-          .write = [this, held](const marks::When& when) { return held.lock() && writeTime(when); },
+          .write = [this, held](const std::optional<marks::When>& when) { return held.lock() && writeTime(when); },
           .close =
               [this, later] {
                 later([this] { closeTime(); });
@@ -733,7 +733,7 @@ namespace notes {
     }
 
     // False when the line could not take it.
-    bool writeTime(const marks::When& when) {
+    bool writeTime(const std::optional<marks::When>& when) {
       if (!m_time) {
         return false;
       }
@@ -1349,7 +1349,9 @@ namespace notes {
             // A list item's areas take its room above and below.
             const bool item = line.kind == marks::LineKind::Check || line.kind == marks::LineKind::Bullet;
             const float pad = item ? (Tokens::componentNoteRow - Tokens::typeReading.line) * 0.5F * s : 0.0F;
-            const float high = at->height + 2.0F * pad;
+            const auto last = rects(line.first, line.next).back();
+            const float below = last.y + last.height - (at->y + at->height); // the rows a wrapped item adds
+            const float high = at->height + below + 2.0F * pad;
             Key& mark = key(keys++);
             mark.line = i;
             mark.key = line.key;
@@ -1357,14 +1359,13 @@ namespace notes {
             mark.area->setEnabled(m_state->note->editable);
             mark.area->setPosition(textX - hit, at->y - pad);
             mark.area->setFrameSize(hit, high);
-            mark.bar->setPosition(hit - out, std::round((high - barHeight) * 0.5F));
-            mark.bar->setFrameSize(barWidth, barHeight);
-            mark.bar->setRadius(Style::pillRadius(barWidth, barHeight));
-            const auto last = rects(line.first, line.next).back();
+            mark.bar->setPosition(hit - out, std::round((high - barHeight - below) * 0.5F));
+            mark.bar->setFrameSize(barWidth, barHeight + below);
+            mark.bar->setRadius(Style::pillRadius(barWidth, barHeight + below));
             mark.row->setVisible(true);
             mark.row->setEnabled(m_state->note->editable);
             mark.row->setPosition(textX - hit, at->y - pad);
-            mark.row->setFrameSize(hit + m_column, last.y + last.height - at->y + 2.0F * pad);
+            mark.row->setFrameSize(hit + m_column, high);
             // The words and a time after them: the tip stands to their right.
             const std::size_t wordsEnd = line.whenMark ? std::max(line.shownEnd, line.whenMark->end) : line.shownEnd;
             float right = at->x;
