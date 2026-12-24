@@ -239,7 +239,13 @@ namespace settings::pieces {
     piece->setAlign(FlexAlign::Stretch);
     piece->setGap(Tokens::spaceP4 * scale);
     piece->setPadding(Tokens::spaceP12 * scale, Tokens::spaceP16 * scale);
-    auto top = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
+    // As high as a small button, so the names of tiles with and without one stand in line.
+    auto top = ui::row(
+        {.align = FlexAlign::Center,
+         .gap = Tokens::spaceP8 * scale,
+         .minHeight = Tokens::sizeControlS * scale,
+         .fillWidth = true}
+    );
     top->addChild(std::move(icon));
     auto title = name(std::move(label), FontWeight::SemiBold, scale);
     title->setFlexGrow(1.0F);

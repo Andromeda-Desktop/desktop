@@ -1420,7 +1420,7 @@ void SettingsWindow::rebuildSettingsContent() {
       if (detailOpen) {
         addWorkspacesContent(scale);
       }
-      addProblemsContent(scale);
+      addProblemsContent(scale, content);
       addChangesContent(scale);
       addSoftwareUpdateContent(scale);
     }

@@ -464,7 +464,9 @@ namespace settings {
          "location.auto_locate", "location.address", "shell.screen_time_enabled",
          // The Date and language page's.
          "calendar.dedupe_events", "calendar.reminders.default_lead_minutes", "weather.enabled", "weather.unit",
-         "datetime.local_rtc", "shell.lang"}
+         "datetime.local_rtc", "shell.lang",
+         // The Updates and about page's.
+         "andromeda.general.developer_diagnostics"}
     );
 
     const RowRule* rowRule(const SettingEntry& entry) {

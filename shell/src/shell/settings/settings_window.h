@@ -397,7 +397,7 @@ private:
   void addScreenshotContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addLauncherContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addWallpaperContent(const std::function<settings::SettingsContentContext()>& contentContext);
-  void addProblemsContent(float scale);
+  void addProblemsContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void addChangesContent(float scale);
   // Take changes of the journal back; false when one no longer fits, with the reason shown.
   bool undoChange(std::size_t index);
