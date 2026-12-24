@@ -3060,6 +3060,19 @@
       "schedule-note": "It needs both times. An end before the start is on the next day.",
       "until": "Until"
     },
+    "screenshot-page": {
+      "command": "Command",
+      "command-on": "Give it to a command",
+      "copy": "Copy it",
+      "edit": "Edit it first",
+      "folder": "Folder",
+      "format": "File type",
+      "freeze": "Freeze the screen first",
+      "name": "File name",
+      "pointer": "Show the pointer",
+      "region": "Start with the last region",
+      "save": "Save it"
+    },
     "launcher-page": {
       "all-apps": "All apps as",
       "categories": "Categories under the search field",
@@ -4157,7 +4170,7 @@
         "save": "Save",
         "title": "Sources",
         "update": "Update source",
-        "add-row": "Add Source…"
+        "add-row": "Add a source…"
       },
       "store": {
         "add": "Add to Andromeda",
@@ -4188,7 +4201,7 @@
       },
       "installed": "Installed",
       "loading": "Loading plugins…",
-      "get": "Get Plugins…",
+      "get": "Get plugins…",
       "footnote": "Plugins run in a helper process and ask before they use the network or files.",
       "footnote-precedence": "When two sources have the same plugin, the lower source wins. Plugins run in a helper process.",
       "page-about": "About",
@@ -7298,15 +7311,15 @@
     },
     "default-apps": {
       "none": "None",
-      "web-browser": "Web Browser",
+      "web-browser": "Web browser",
       "mail": "Mail",
-      "file-manager": "File Manager",
+      "file-manager": "File manager",
       "terminal": "Terminal",
-      "text-editor": "Text Editor",
-      "image-viewer": "Image Viewer",
-      "video-player": "Video Player",
-      "music-player": "Music Player",
-      "pdf-viewer": "PDF Viewer"
+      "text-editor": "Text editor",
+      "image-viewer": "Pictures",
+      "video-player": "Videos",
+      "music-player": "Music",
+      "pdf-viewer": "PDFs"
     },
     "shortcuts": {
       "press-keys": "Press keys… (Esc cancels)",
@@ -7528,7 +7541,8 @@
     "automation": {
       "rules": "Rules",
       "run": "Run {command}",
-      "add": "Add Rule…",
+      "add": "Add a rule…",
+      "add-hint": "Run a command when something happens",
       "add-action": "Add Rule",
       "save": "Save",
       "footnote": "Rules run as you, in the background. A failed command shows in Problems.",
@@ -7565,15 +7579,15 @@
       "rule-gone": "This rule changed in the config file. Close the sheet and open the rule again."
     },
     "services-page": {
-      "media": "Media Players",
-      "hidden-players": "Hidden Players",
+      "media": "Media players",
+      "drives": "Use drives as soon as you plug them in",
       "media-footnote": "Players you switch off do not show in the island or the control center.",
-      "background": "Running in the Background",
-      "background-none": "No apps asked to run in the background",
+      "background": "In the background",
+      "background-none": "No app asked to run in the background.",
       "loading": "Loading…",
       "starts-at-login": "Starts at login",
       "background-footnote": "Apps ask once (Background portal). An app that is off closes with its last window.",
-      "players-none": "No media players are running"
+      "players-none": "No media player is running."
     }
   },
   "setup-wizard": {

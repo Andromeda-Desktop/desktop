@@ -716,6 +716,7 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_content_dock.cpp',
   'src/shell/settings/settings_content_launcher.cpp',
   'src/shell/settings/settings_content_notifications.cpp',
+  'src/shell/settings/settings_content_screenshot.cpp',
   'src/shell/settings/settings_display_models.cpp',
   'src/shell/settings/settings_window_displays.cpp',
   'src/shell/settings/settings_content_input.cpp',

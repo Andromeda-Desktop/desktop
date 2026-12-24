@@ -452,7 +452,12 @@ namespace settings {
          "shell.launcher.providers.panels.global", "shell.launcher.providers.store.global",
          "shell.launcher.emoji_skin_tone", "shell.launcher.track_usage", "shell.launcher.sort_by_usage",
          "shell.clipboard_enabled", "shell.clipboard_history_max_entries", "shell.clipboard_auto_paste",
-         "shell.clipboard_image_action_command"}
+         "shell.clipboard_image_action_command",
+         // The Apps and tools page's drives and screenshots.
+         "shell.automount_drives", "shell.screenshot.copy_to_clipboard", "shell.screenshot.save_to_file",
+         "shell.screenshot.directory", "shell.screenshot.filename_pattern", "shell.screenshot.format",
+         "shell.screenshot.annotate", "shell.screenshot.pipe_to_command", "shell.screenshot.pipe_command",
+         "shell.screenshot.show_cursor", "shell.screenshot.freeze_screen", "shell.screenshot.remember_last_region"}
     );
 
     const RowRule* rowRule(const SettingEntry& entry) {
@@ -559,11 +564,11 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 20> kOwn{"notifications",   "launcher",  "lock-screen", "bar",
-                                                    "appearance",      "wallpaper", "about",       "wifi",
-                                                    "bluetooth",       "network",   "printers",    "sound",
-                                                    "mouse",           "users",     "sign-in",     "privacy",
-                                                    "software-update", "problems",  "changes",     "power"};
+    constexpr std::array<std::string_view, 21> kOwn{
+        "screenshot", "notifications", "launcher",  "lock-screen",     "bar",      "appearance", "wallpaper",
+        "about",      "wifi",          "bluetooth", "network",         "printers", "sound",      "mouse",
+        "users",      "sign-in",       "privacy",   "software-update", "problems", "changes",    "power"
+    };
     return std::ranges::contains(kOwn, partId);
   }
 

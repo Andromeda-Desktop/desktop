@@ -42,6 +42,7 @@
 #include "shell/settings/settings_content_lock.h"
 #include "shell/settings/settings_content_notifications.h"
 #include "shell/settings/settings_content_plugins.h"
+#include "shell/settings/settings_content_screenshot.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_sidebar.h"
@@ -1206,6 +1207,14 @@ void SettingsWindow::addNotificationsContent(const std::function<settings::Setti
   );
 }
 
+void SettingsWindow::addScreenshotContent(const std::function<settings::SettingsContentContext()>& contentContext) {
+  if (m_buildPart != "screenshot") {
+    return;
+  }
+  settings::SettingsControlFactory factory(contentContext());
+  settings::addSettingsScreenshot(*m_contentContainer, shownRows(), factory);
+}
+
 std::vector<const settings::SettingEntry*> SettingsWindow::shownRows() const {
   std::vector<const settings::SettingEntry*> rows;
   for (const auto& entry : m_settingsRegistry) {
@@ -1390,6 +1399,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addLockContent(content);
       addDockContent(scale, content);
       addLauncherContent(content);
+      addScreenshotContent(content);
       addDateTimeContent(scale, content);
     }
     // Hand-built parts lead with their hero card; the part's registry rows follow.
@@ -1406,7 +1416,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addWallpaperContent(content);
       addAboutContent(scale);
       addAutomationContent(scale);
-      addServicesContent(scale);
+      addServicesContent(scale, content);
       if (detailOpen) {
         addWorkspacesContent(scale);
       }

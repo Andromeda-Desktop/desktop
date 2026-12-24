@@ -394,6 +394,7 @@ private:
   void addDefaultAppsContent(float scale);
   void addDevicesContent(float scale);
   void addNotificationsContent(const std::function<settings::SettingsContentContext()>& contentContext);
+  void addScreenshotContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addLauncherContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addWallpaperContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addProblemsContent(float scale);
@@ -430,7 +431,7 @@ private:
   void addWorkspacesContent(float scale);
   void addAboutContent(float scale);
   void addAutomationContent(float scale);
-  void addServicesContent(float scale);
+  void addServicesContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void openHookRuleEditor(std::optional<std::size_t> hookIndex, std::optional<std::size_t> commandIndex);
   void openDetail(std::string detail);
   void leaveDetail();
