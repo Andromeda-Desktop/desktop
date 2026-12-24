@@ -280,7 +280,7 @@ namespace calendar {
 
       if (result.events.size() > remainingEvents) {
         kLog.warn(
-            "vdir collection {} exceeded the per-account event limit; dropping events from {} onward", collection.id,
+            "vdir collection {} exceeded the per-account event limit; dropping events from {} onward", Private{collection.id},
             entry.path().string()
         );
         result.events.resize(remainingEvents);

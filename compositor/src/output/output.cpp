@@ -2928,7 +2928,8 @@ namespace andromeda {
       if (state.active) {
         kLog.info(
             "output '{}': direct scanout on ({} \"{}\"{})", self->m_output->name,
-            state.appId.empty() ? "unknown" : state.appId, state.title, state.reason.empty() ? "" : ", overlay plane"
+            state.appId.empty() ? "unknown" : state.appId, Private{state.title},
+            state.reason.empty() ? "" : ", overlay plane"
         );
       } else {
         const char* refusal = self->overlayRefusal();

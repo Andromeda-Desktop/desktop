@@ -3,7 +3,9 @@
 #include "xdg_dirs.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -13,11 +15,14 @@
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
+#include <functional>
 #include <mutex>
+#include <random>
 #include <string>
 #include <system_error>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -635,7 +640,273 @@ void flushLogs() {
   flushLogFileUnlocked();
 }
 
+namespace {
+
+  bool showsPrivate() {
+    static const bool shown = [] {
+      const char* value = std::getenv("ANDROMEDA_LOG_PRIVATE");
+      return value != nullptr && std::string_view(value) == "1";
+    }();
+    return shown;
+  }
+
+  // The first folder of an absolute path: "/usr/lib/x" -> "usr".
+  std::string_view topFolder(std::string_view path) { return path.substr(1, path.find('/', 1) - 1); }
+
+  // Whether the root folder holds `name`. A D-Bus path ("/org/bluez/hci0") starts with one that it does not.
+  bool isRootFolder(std::string_view name) {
+    static const std::vector<std::string> folders = [] {
+      std::vector<std::string> found{"home", "media", "mnt", "root", "srv", "tmp"};
+      std::error_code error;
+      for (std::filesystem::directory_iterator it("/", error), end; !error && it != end; it.increment(error)) {
+        found.push_back(it->path().filename().string());
+      }
+      return found;
+    }();
+    return std::ranges::find(folders, name) != folders.end();
+  }
+
+  const std::string& homeFolder() {
+    static const std::string home = [] {
+      const char* value = std::getenv("HOME");
+      std::string folder = value != nullptr ? value : "";
+      while (folder.ends_with('/')) {
+        folder.pop_back();
+      }
+      return folder;
+    }();
+    return home;
+  }
+
+  // Where a path can hold a user's own words: `shown` is what its start may read as.
+  struct PathKind {
+    bool isPrivate = false;
+    std::string_view shown;
+    std::size_t length = 0; // of the start that `shown` replaces
+  };
+
+  PathKind pathKind(std::string_view path) {
+    const auto under = [path](std::string_view folder) {
+      return path.starts_with(folder) && (path.size() == folder.size() || path[folder.size()] == '/');
+    };
+    const std::string& home = homeFolder();
+    const bool tilde = under("~");
+    if (tilde || (!home.empty() && under(home))) {
+      const std::size_t length = tilde ? 1 : home.size();
+      const std::string_view rest = path.substr(std::min(path.size(), length + 1));
+      // The settings, state and cache folders start with a dot. The trash holds the user's own files.
+      const bool own = !rest.empty() && (rest[0] != '.' || rest.starts_with(".local/share/Trash/"));
+      return {own, "~", length};
+    }
+    for (const std::string_view folder : {"/run/media", "/media", "/mnt", "/tmp"}) {
+      if (under(folder)) {
+        return {path.size() > folder.size() + 1, folder, folder.size()};
+      }
+    }
+    if (under("/run/user")) {
+      const std::size_t inside = path.find('/', 10);
+      const std::string_view rest = inside == std::string_view::npos ? "" : path.substr(inside + 1);
+      return {rest.starts_with("gvfs/") || rest.starts_with("doc/"), "", 0};
+    }
+    constexpr std::array<std::string_view, 19> kSystem{"bin",  "boot", "dev", "efi", "etc", "gnu", "lib",
+                                                       "lib32", "lib64", "nix", "opt", "ostree", "proc", "run",
+                                                       "sbin", "snap", "sys", "usr", "var"};
+    const std::string_view top = topFolder(path);
+    const bool userVar = under("/var/home") || under("/var/mnt") || under("/var/tmp") || under("/var/roothome");
+    return {userVar || (std::ranges::find(kSystem, top) == kSystem.end() && isRootFolder(top)), "", 0};
+  }
+
+  // ".pdf" of a path, or nothing when what follows its last dot is no extension.
+  std::string_view extensionOf(std::string_view path) {
+    const std::size_t dot = path.find_last_of("./");
+    if (dot == std::string_view::npos || path[dot] == '/' || dot == 0 || path[dot - 1] == '/') {
+      return {};
+    }
+    const std::string_view extension = path.substr(dot);
+    const bool plain = std::ranges::all_of(extension.substr(1), [](unsigned char c) { return std::isalnum(c) != 0; });
+    return plain && extension.size() >= 2 && extension.size() <= 6 ? extension : std::string_view{};
+  }
+
+  // The system's own error text at the end of `text`, ": No such file or directory", or nothing.
+  std::string_view errorTail(std::string_view text) {
+    static const std::vector<std::string> messages = [] {
+      std::vector<std::string> found;
+      for (int error = 1; error < 134; ++error) {
+        found.push_back(std::generic_category().message(error));
+      }
+      return found;
+    }();
+    const std::size_t colon = text.rfind(": ");
+    if (colon == std::string_view::npos || std::ranges::find(messages, text.substr(colon + 2)) == messages.end()) {
+      return {};
+    }
+    return text.substr(colon);
+  }
+
+  struct Quote {
+    std::string_view open;
+    std::string_view close;
+  };
+  constexpr std::array<Quote, 9> kQuotes{{
+      {"\"", "\""}, {"'", "'"}, {"`", "'"}, {"[", "]"}, {"(", ")"}, {"<", ">"}, {"\u201c", "\u201d"}, {"\u2018", "\u2019"}, {"\u00ab", "\u00bb"},
+  }};
+
+  // Where the path that starts at `at` ends. A file name can hold spaces, quotes and colons, so an unquoted path takes
+  // the rest of its line but the system's error, and a quoted one goes to the line's last closing quote.
+  std::size_t pathEnd(std::string_view text, std::size_t at) {
+    text = text.substr(0, text.find('\n', at));
+    for (const Quote& quote : kQuotes) {
+      if (at >= quote.open.size() && text.substr(at - quote.open.size(), quote.open.size()) == quote.open) {
+        if (const std::size_t close = text.rfind(quote.close); close != std::string_view::npos && close > at) {
+          return close;
+        }
+      }
+    }
+    return text.size() - errorTail(text.substr(at)).size();
+  }
+
+  // The length of a scheme with its colon at `at` ("https:", "mailto:"), or 0.
+  std::size_t schemeLength(std::string_view text, std::size_t at) {
+    std::size_t end = at;
+    while (end < text.size() && (std::isalnum(static_cast<unsigned char>(text[end])) != 0 || text[end] == '+' || text[end] == '-' || text[end] == '.')) {
+      ++end;
+    }
+    if (end == at || end >= text.size() || text[end] != ':' || std::isalpha(static_cast<unsigned char>(text[at])) == 0) {
+      return 0;
+    }
+    const std::string_view scheme = text.substr(at, end - at);
+    const bool plain = scheme == "mailto" || scheme == "tel" || scheme == "sms" || scheme == "data";
+    const std::string_view rest = text.substr(end + 1);
+    return rest.starts_with("//") || (plain && !rest.empty() && rest[0] != ' ') ? end + 1 - at : 0;
+  }
+
+  // The length of the tag at the start of `text` that stands for hidden words, "<3f9a, 14 bytes>", or 0. A line that
+  // another process or an earlier call cleaned keeps its tags, so the same name still reads the same.
+  std::size_t tagLength(std::string_view text) {
+    constexpr std::string_view kEnd = " bytes>";
+    // Asked at each byte of a line, so it reads no further than the longest tag.
+    text = text.substr(0, 7 + 20 + kEnd.size());
+    if (!text.starts_with('<')) {
+      return 0;
+    }
+    const std::size_t end = text.find(kEnd);
+    if (end == std::string_view::npos || end < 8 || text.substr(5, 2) != ", "
+        || text.substr(1, 4).find_first_not_of("0123456789abcdef") != std::string_view::npos
+        || text.substr(7, end - 7).find_first_not_of("0123456789") != std::string_view::npos) {
+      return 0;
+    }
+    return end + kEnd.size();
+  }
+
+} // namespace
+
+std::string withoutPrivatePaths(std::string_view text) {
+  std::string out;
+  if (showsPrivate()) {
+    out = text;
+    return out;
+  }
+  // The JSON parser's error ends with what it read of the file: "last read: '{\"summary\":\"Tax'".
+  constexpr std::string_view kLastRead = "last read: '";
+  if (const std::size_t read = text.find(kLastRead); read != std::string_view::npos) {
+    const std::size_t from = read + kLastRead.size();
+    const std::size_t to = std::max(text.rfind('\''), from);
+    const std::string_view quoted = text.substr(from, to - from);
+    const bool hidden = !quoted.empty() && tagLength(quoted) == quoted.size();
+    return withoutPrivatePaths(text.substr(0, read)) + std::string(kLastRead)
+        + (hidden ? std::string(quoted) : detail::privateText(quoted)) + std::string(text.substr(to));
+  }
+  out.reserve(text.size());
+  const auto startsWord = [text](std::size_t at) {
+    return at == 0
+        || (std::isalnum(static_cast<unsigned char>(text[at - 1])) == 0
+            && !std::string_view("/.~_-%").contains(text[at - 1])
+            && !(text[at - 1] == ':' && text.substr(at).starts_with("//")));
+  };
+  for (std::size_t at = 0; at < text.size();) {
+    if (const std::size_t tag = tagLength(text.substr(at)); tag > 0) {
+      out += text.substr(at, tag);
+      at += tag;
+      continue;
+    }
+    if (!startsWord(at)) {
+      out += text[at++];
+      continue;
+    }
+    if (const std::size_t scheme = schemeLength(text, at); scheme > 0) {
+      // An address holds no space.
+      std::size_t end = std::min(text.find_first_of(" \t\n\"<>", at), text.size());
+      const std::string_view address = text.substr(at, end - at);
+      const std::string_view name = address.substr(0, scheme);
+      const std::string_view rest = address.substr(scheme);
+      if (tagLength(text.substr(end)) > 0) {
+        out += address;
+        at = end;
+        continue;
+      }
+      if (name == "file:" && rest.starts_with("///")) {
+        const PathKind kind = pathKind(rest.substr(2));
+        out += "file://";
+        out += kind.shown;
+        const std::string_view path = rest.substr(2 + kind.length);
+        out += kind.isPrivate ? "/" + detail::privateText(path) + std::string(extensionOf(path)) : std::string(path);
+      } else {
+        out += name;
+        out += detail::privateText(rest);
+      }
+      at = end;
+      continue;
+    }
+    const bool tilde = text.substr(at).starts_with("~/");
+    if (!tilde && (text[at] != '/' || at + 1 >= text.size() || std::string_view("/ \t\n").contains(text[at + 1]))) {
+      out += text[at++];
+      continue;
+    }
+    const std::string_view rest = text.substr(at);
+    // The kind depends on the start alone, so it does not matter where the path ends.
+    const PathKind kind = pathKind(rest);
+    out += kind.shown;
+    const std::size_t inside = std::min(rest.size(), kind.length + 1);
+    if (!kind.isPrivate || tagLength(rest.substr(inside)) > 0) {
+      at += std::max<std::size_t>(kind.length, 1);
+      if (kind.length == 0) {
+        out += '/';
+      }
+      continue;
+    }
+    const std::size_t end = pathEnd(text, at);
+    const std::string_view path = text.substr(at + kind.length, end - at - kind.length);
+    out += "/" + detail::privateText(path) + std::string(extensionOf(path));
+    at = end;
+  }
+  return out;
+}
+
 namespace detail {
+
+  std::string privateText(std::string_view text) {
+    // One or two digits say nothing about a user: the number of a workspace, which can also have a name.
+    const bool number = text.size() <= 2 && text.find_first_not_of("0123456789") == std::string_view::npos;
+    if (showsPrivate() || number) {
+      return std::string(text);
+    }
+    // Its own for each process, so a tag cannot be looked up in a list of common words.
+    static const std::size_t salt = std::random_device{}();
+    const std::size_t hash = std::hash<std::string>{}(std::format("{}/{}", salt, text));
+    return std::format("<{:04x}, {} bytes>", (hash ^ (hash >> 16)) & 0xFFFF, text.size());
+  }
+
+  std::string privateQuotes(std::string_view text) {
+    std::string clean = withoutPrivatePaths(text);
+    for (const std::string_view quote : {"'", "\""}) {
+      const std::size_t first = clean.find(quote);
+      const std::size_t last = clean.rfind(quote);
+      if (first != std::string::npos && last > first + 1) {
+        clean.replace(first + 1, last - first - 1, privateText(std::string_view(clean).substr(first + 1, last - first - 1)));
+      }
+    }
+    return clean;
+  }
 
   void logMessage(LogLevel level, const char* section, std::string_view msg) {
     std::timespec ts{};

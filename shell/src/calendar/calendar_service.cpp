@@ -883,7 +883,7 @@ void CalendarService::fetchCalDav(const CalendarConfig::Account& account) {
                             std::make_move_iterator(events.end())
                         );
                       } else {
-                        kLog.warn("caldav account {}: calendar '{}' failed to load", ctx->accountId, calendarName);
+                        kLog.warn("caldav account {}: calendar '{}' failed to load", ctx->accountId, Private{calendarName});
                         if (ctx->firstFailure == calendar::SyncFailure::None) {
                           ctx->firstFailure = failure;
                         }

@@ -140,7 +140,7 @@ struct NetworkSecretAgent::Impl {
     SecretRequest request;
     request.ssid = extractSsid(connection);
     request.settingName = settingName;
-    kLog.info("GetSecrets prompt ssid=\"{}\" path={}", request.ssid, std::string(std::move(connectionPath)));
+    kLog.info("GetSecrets prompt ssid=\"{}\" path={}", Private{request.ssid}, std::string(std::move(connectionPath)));
 
     pending = Prompt{.result = std::move(result), .settingName = settingName};
     pendingDeadline.start(std::chrono::minutes(5), [this] { cancelPending("no answer in 5 minutes"); });

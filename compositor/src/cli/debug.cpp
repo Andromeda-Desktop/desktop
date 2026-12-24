@@ -1,5 +1,6 @@
 #include "cli/debug.h"
 
+#include "core/log.h"
 #include "core/process.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
@@ -520,16 +521,18 @@ namespace andromeda {
         LogEntry entry;
         const auto& message = record.value("MESSAGE", nlohmann::json());
         if (message.is_string()) {
-          entry.message = stripAnsi(message.get<std::string>());
+          entry.message = message.get<std::string>();
         } else if (message.is_array()) {
           std::string bytes;
           for (const auto& byte : message) {
             bytes += static_cast<char>(byte.is_number_integer() ? byte.get<int>() : '?');
           }
-          entry.message = stripAnsi(bytes);
+          entry.message = std::move(bytes);
         } else {
           continue;
         }
+        // Services outside this tree, and versions before this one, write paths as they are.
+        entry.message = withoutPrivatePaths(stripAnsi(entry.message));
         entry.usec = std::strtoll(record.value("__REALTIME_TIMESTAMP", "0").c_str(), nullptr, 10);
         entry.component = record.value("SYSLOG_IDENTIFIER", "?");
         const int priority = std::atoi(record.value("PRIORITY", "6").c_str());

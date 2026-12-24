@@ -564,7 +564,7 @@ namespace andromeda {
         && preferred->workspaceGroup() != nullptr) {
       kLog.warn(
           "all enabled outputs reached the workspace limit; merging displaced workspace {} from {}",
-          home->workspaceName, home->outputName
+          Private{home->workspaceName}, home->outputName
       );
       WorkspaceGroup* group = preferred->workspaceGroup();
       if (!group->active()->displacedWorkspace()) {

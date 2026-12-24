@@ -265,7 +265,7 @@ std::optional<GreetdResponse> GreetdClient::extractFrame() {
       return resp;
     }
     m_lastError = {GreetdErrorType::Error, "unexpected greetd response"};
-    kLog.error("unexpected response: {}", data.dump());
+    kLog.error("unexpected response: {}", Private{data.dump()});
     return std::nullopt;
   } catch (const std::exception& e) {
     m_lastError = {GreetdErrorType::Error, "failed to parse response"};
