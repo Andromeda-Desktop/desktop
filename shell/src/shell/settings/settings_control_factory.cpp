@@ -1134,11 +1134,7 @@ namespace {
 
     // The value reads as text beside the track; arrow keys on the slider step it exactly.
     const auto valueText = [integerValue, valueSuffix](double v) {
-      // A fraction or factor without a unit reads as a percentage; the stored number is unchanged.
-      if (!integerValue && valueSuffix.empty()) {
-        return std::format("{} %", std::llround(v * 100.0));
-      }
-      return formatSliderValue(v, integerValue) + (valueSuffix.empty() ? std::string{} : " " + valueSuffix);
+      return formatSliderText(v, integerValue, valueSuffix);
     };
 
     Slider* sliderPtr = nullptr;

@@ -1175,6 +1175,7 @@ void SettingsWindow::rebuildSettingsContent() {
     }
     addProblemsContent(scale);
     addSoftwareUpdateContent(scale);
+    addSetupContent(scale);
   }
   const std::size_t visibleEntries = detailOpen ? 0
       : settings::addSettingsContentSections(
@@ -2094,6 +2095,22 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
     };
     m_settingsRegistry.insert(it, std::move(btn));
   }
+
+  // Your Setup has no setting of its own; this row lets search find the page.
+  m_settingsRegistry.push_back({
+      .section = settings::SettingsSection::Setup,
+      .group = "setup",
+      .title = i18n::tr("settings.setup.entry.title"),
+      .subtitle = {},
+      .path = {},
+      .control =
+          settings::ButtonSetting{
+              .label = i18n::tr("settings.setup.entry.button"),
+              .action = [this] { navigateTo("your-setup"); },
+              .glyph = {}
+          },
+      .searchText = "your setup export import backup settings transfer",
+  });
 
   // Faces and fingerprints are managed in Privacy and Security; the Lock Screen page links there.
   {

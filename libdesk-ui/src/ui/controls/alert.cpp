@@ -22,6 +22,7 @@ namespace ui {
     );
     if (!props.body.empty()) {
       text->addChild(ui::label({
+          .out = props.bodyLabel,
           .text = props.body,
           .fontSize = Tokens::typeParagraph.size * s,
           .color = colorSpecFromRole(ColorRole::Label2),
@@ -41,10 +42,11 @@ namespace ui {
     const bool sideBySide = props.buttons.size() <= 2;
     auto buttons = sideBySide ? ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .fillWidth = true})
                               : ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s});
-    const float height = Tokens::sizeControlM * s;
+    const float height = (props.footerButtons ? Tokens::sizeControlL : Tokens::sizeControlM) * s;
     for (std::size_t i = 0; i < props.buttons.size(); ++i) {
       const AlertButtonProps& spec = props.buttons[i];
-      const bool capsule = spec.variant == ButtonVariant::Primary || spec.variant == ButtonVariant::Destructive;
+      const bool capsule = props.footerButtons || spec.variant == ButtonVariant::Primary
+          || spec.variant == ButtonVariant::Destructive;
       buttons->addChild(ui::button({
           .out = i == props.defaultIndex ? props.defaultButton : nullptr,
           .text = spec.text,

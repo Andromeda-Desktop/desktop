@@ -866,6 +866,24 @@ void ConfigService::removePluginSource(std::string_view name) {
   fireReloadCallbacks();
 }
 
+// An import or undo changes the scheme and the files: a change of them that waits here is read before the scheme counts.
+void ConfigService::adoptThemeMode(ThemeMode mode) {
+  if (m_dirs != nullptr) {
+    m_dirs->processEvents();
+  }
+  const auto later = [this, mode] { adoptThemeMode(mode); };
+  if (m_pendingWatchReload != WatchReload::None) {
+    m_deferredMutations.emplace_back(later);
+    return;
+  }
+  if (deferWhileOverridesUnsettled(later)) {
+    return;
+  }
+  if (shellThemeMode(m_config.theme) != mode) {
+    setThemeMode(mode);
+  }
+}
+
 void ConfigService::setThemeMode(ThemeMode mode) {
   if (deferWhileOverridesUnsettled([this, mode] { setThemeMode(mode); })) {
     return;

@@ -445,6 +445,7 @@ namespace settings {
     case SettingsSection::Shortcuts:
     case SettingsSection::System:
     case SettingsSection::Power:
+    case SettingsSection::Setup:
     case SettingsSection::Hooks:
     case SettingsSection::Windows:
     case SettingsSection::WindowStyle:
@@ -487,6 +488,7 @@ namespace settings {
     case SettingsSection::Shortcuts:
     case SettingsSection::System:
     case SettingsSection::Power:
+    case SettingsSection::Setup:
     case SettingsSection::Hooks:
     case SettingsSection::Windows:
     case SettingsSection::WindowStyle:
@@ -591,6 +593,14 @@ namespace settings {
       return std::format("{}", static_cast<int>(std::llround(value)));
     }
     return StringUtils::formatFixedDotDecimal(value, 2);
+  }
+
+  std::string formatSliderText(double value, bool integerValue, const std::string& suffix) {
+    // A fraction or factor without a unit reads as a percentage; the stored number is unchanged.
+    if (!integerValue && suffix.empty()) {
+      return std::format("{} %", std::llround(value * 100.0));
+    }
+    return formatSliderValue(value, integerValue) + (suffix.empty() ? std::string{} : " " + suffix);
   }
 
   std::optional<double> parseDoubleInput(std::string_view text) { return StringUtils::parseDotDecimal<double>(text); }

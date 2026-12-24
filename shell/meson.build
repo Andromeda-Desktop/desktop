@@ -673,6 +673,10 @@ _noctalia_source_paths = [
   'src/shell/display_mode/display_mode_panel.cpp',
   'src/shell/desktop_layout/desktop_layout.cpp',
   'src/shell/setup_wizard/setup_wizard_panel.cpp',
+  'src/shell/setup/setup_client.cpp',
+  'src/shell/setup/setup_import_model.cpp',
+  'src/shell/setup/setup_keep_prompt.cpp',
+  'src/shell/setup/setup_words.cpp',
   'src/shell/settings/bar_widget_editor.cpp',
   'src/shell/settings/biometric_enroll_sheet.cpp',
   'src/shell/settings/color_spec_picker.cpp',
@@ -698,6 +702,8 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_content_software_update.cpp',
   'src/shell/settings/settings_window_devices.cpp',
   'src/shell/settings/settings_window_problems.cpp',
+  'src/shell/settings/settings_content_setup.cpp',
+  'src/shell/settings/settings_window_setup.cpp',
   'src/shell/settings/settings_window_software_update.cpp',
   'src/shell/settings/settings_content_wifi.cpp',
   'src/shell/settings/settings_window_wifi.cpp',
@@ -1505,6 +1511,9 @@ if build_tests
     'settings_update_problem',
     'settings_rows_generated',
     'settings_rows_roundtrip',
+    'setup_client',
+    'setup_import_model',
+    'setup_words',
     'shared_worker',
     'state_store',
     'string_utils',
@@ -1565,6 +1574,8 @@ if build_tests
     )
     test_args = []
     if test_name == 'desktop_entry_localization' or test_name == 'emoji_provider' or test_name == 'launcher_settings'
+      test_args = [_assets_dir]
+    elif test_name == 'setup_words'
       test_args = [_assets_dir]
     elif test_name == 'theme_package'
       test_args = [meson.project_source_root() / 'protocols' / 'theme-vocabulary.toml']

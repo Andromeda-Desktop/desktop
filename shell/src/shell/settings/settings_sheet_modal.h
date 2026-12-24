@@ -26,6 +26,8 @@ namespace settings {
     void setStatusMessage(std::string message, bool error);
     void clearStatusMessage();
     void rebuildBody();
+    // The next rebuild starts at the top of the body.
+    void resetScroll();
     void requestLayout();
     void requestRedraw();
 

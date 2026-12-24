@@ -1,4 +1,5 @@
 #include "shell/settings/settings_window.h"
+#include "shell/settings/settings_window_setup.h"
 #include "shell/settings/printers_model.h"
 
 #include "auth/biometric_enrollment.h"
@@ -755,6 +756,7 @@ void SettingsWindow::destroyWindow() {
   m_compositorPagesShown = false;
   m_recordingShortcutRow.clear();
   m_modalHost.closeAll();
+  m_setup.reset();
   m_configExportDialogModal.reset();
   m_editorSheetModal.reset();
   m_modalHost.detach();
@@ -1090,6 +1092,9 @@ void SettingsWindow::scheduleDeferredRebuild() {
     m_surface->requestLayout();
     if ((sceneRebuild || rebuildEditorSheet) && m_editorSheetModal != nullptr && m_editorSheetModal->isOpen()) {
       m_editorSheetModal->rebuildBody();
+    }
+    if (sceneRebuild && m_setup != nullptr) {
+      m_setup->rebuildSheet();
     }
   });
 }

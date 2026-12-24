@@ -1,0 +1,119 @@
+#pragma once
+
+#include "core/timer_manager.h"
+#include "shell/settings/settings_registry.h"
+#include "shell/settings/settings_sheet_modal.h"
+#include "shell/setup/setup_client.h"
+#include "shell/setup/setup_import_model.h"
+
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+struct Config;
+class Button;
+class Flex;
+class Renderer;
+
+namespace settings {
+
+  class SettingsModalHost;
+
+  // The runs and state of the Your Setup page, its export and import sheets and their alerts.
+  class SetupController {
+  public:
+    struct Host {
+      SettingsModalHost* modals = nullptr;
+      std::function<float()> scale;
+      std::function<Renderer*()> renderer;
+      std::function<void()> rebuildPage;
+      std::function<void(const std::string&)> openPage;
+      std::function<void()> dismissSelectDropdown;
+      std::function<const std::vector<SettingEntry>&()> registry;
+      std::function<const Config&()> config;
+      std::function<std::string()> wallpaper;
+    };
+
+    explicit SetupController(Host host);
+    ~SetupController();
+    SetupController(const SetupController&) = delete;
+    SetupController& operator=(const SetupController&) = delete;
+
+    void addContent(Flex& content, float scale);
+    // Another page is shown: nothing is kept or asked for.
+    void pageHidden();
+    // The setups on disk may have changed.
+    void setupsChanged();
+    void rebuildSheet();
+
+  private:
+    struct Export {
+      std::set<setup::Part> parts;
+      std::optional<setup::ExportPreview> all;    // every part, for the rows
+      std::optional<setup::ExportPreview> chosen; // the switched-on parts, for the size and what stays here
+      bool leftOutOpen = false;
+      bool writing = false;
+    };
+    enum class Sheet : std::uint8_t { None, Export, Import };
+    enum class View : std::uint8_t { Parts, Changes, Commands };
+
+    void openExport();
+    void previewExportRows();
+    void previewExportSize();
+    void chooseExportFile();
+    void writeExport(const std::filesystem::path& target);
+    void chooseImportFile();
+    void openImport(std::filesystem::path source);
+    void previewImport(LatestRequest::Ticket ticket, setup::Mode mode);
+    void importPreviewed();
+    void applyImport();
+    void askRestore(const setup::Entry& entry);
+
+    void openSheet(Sheet sheet, std::string title);
+    void closeSheet();
+    void sheetClosed();
+    void showView(View view, setup::Part part);
+    void waitForAnswer();
+    void answered();
+    void populateBody(Flex& body);
+    [[nodiscard]] std::unique_ptr<Node> buildFooter();
+    void populateExport(Flex& body);
+    void populateImport(Flex& body);
+    void populateReady(Flex& body, const setup::Ready& ready);
+    void populateCommands(Flex& body, const setup::Ready& ready);
+    [[nodiscard]] const setup::Ready* readyState() const;
+
+    // The last button is the default one; `dismissed` runs when the alert closes without a button.
+    void alert(
+        std::string title, std::string body, std::vector<std::pair<std::string, std::function<void()>>> buttons,
+        std::function<void()> dismissed = {}
+    );
+
+    Host m_host;
+    setup::Client m_client;
+    SettingsSheetModal m_sheetModal;
+    Sheet m_sheet = Sheet::None;
+
+    std::vector<setup::Entry> m_entries;
+    std::string m_listError; // why there is no list
+    bool m_listStale = true;
+
+    Export m_export;
+    setup::ImportModel m_import;
+    std::filesystem::path m_source;
+    std::filesystem::path m_pictures; // the dry run's wallpaper; removed when the sheet closes
+    View m_view = View::Parts;
+    setup::Part m_viewPart = setup::Part::Look;
+    bool m_misfitOpen = false;
+
+    Timer m_busyTimer;
+    bool m_busy = false; // an answer has taken long enough to say so
+    Button* m_defaultButton = nullptr;
+    std::shared_ptr<void> m_alive = std::make_shared<char>();
+  };
+
+} // namespace settings

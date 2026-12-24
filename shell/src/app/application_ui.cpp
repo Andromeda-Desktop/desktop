@@ -97,6 +97,7 @@
 #include "shell/panel/plugin_panel.h"
 #include "shell/phone/phone_panel.h"
 #include "shell/polkit/polkit_panel.h"
+#include "shell/setup/setup_keep_prompt.h"
 #include "shell/session/session_ipc.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
 #include "shell/test/test_panel.h"
@@ -971,6 +972,13 @@ void Application::initPanelManagerAndPanels() {
                                [this](AuthDialogEvent event) { handleAuthDialog(event); });
   m_polkitPanel = polkitPanel.get();
   m_panelManager.registerPanel("polkit", std::move(polkitPanel));
+  m_setupKeep = std::make_unique<setup::KeepPrompt>(setup::KeepPrompt::Host{
+      .open = [this] { m_panelManager.openPanel("setup-keep", PanelOpenRequest{}); },
+      .close = [this] { m_panelManager.closePanelById("setup-keep"); },
+      .refresh = [this] { m_panelManager.refreshPanel("setup-keep"); },
+      .isOpen = [this] { return m_panelManager.isOpenPanel("setup-keep"); },
+  });
+  m_panelManager.registerPanel("setup-keep", m_setupKeep->makePanel());
   auto setupWizard = std::make_unique<SetupWizardPanel>(&m_configService, &m_wayland, m_linkService.get(),
                                                         m_systemBus.get(), [this] { return softwareUpdateService(); });
   m_setupWizard = setupWizard.get();
@@ -1354,6 +1362,9 @@ void Application::initBarDockAndLayout() {
   // shell-driven compositor blur.
   m_configService.addReloadCallback([this] { m_panelManager.onConfigReloaded(); });
   m_configService.addReloadCallback([this] { m_settingsWindow.onConfigReloaded(); });
+  // An import, undo or restore swaps the setup in use, which reloads the config.
+  m_configService.addReloadCallback([this] { m_setupKeep->sync(); });
+  DeferredCall::callLaterIfAlive(m_alive, [this] { m_setupKeep->sync(); });
   m_configService.addReloadCallback([this] {
     if (m_configService.lastChange().shell) {
       reloadDmenuProviders();
@@ -1635,7 +1646,7 @@ void Application::initWidgetControllersAndCallbacks() {
   // shell chrome on their shared layer.
   m_hotCorners.initialize(m_wayland, &m_configService, &m_renderContext);
   m_liveAppearance.setOnExternalScheme([this](std::string_view scheme) {
-    m_configService.setThemeMode(scheme == "light" ? ThemeMode::Light : ThemeMode::Dark);
+    m_configService.adoptThemeMode(scheme == "light" ? ThemeMode::Light : ThemeMode::Dark);
   });
   m_liveAppearance.setOnBatch([this](const SettingsControl& compositor) {
     m_configService.seedScalesFromCompositor([&compositor](std::string_view key) { return compositor.value(key); });

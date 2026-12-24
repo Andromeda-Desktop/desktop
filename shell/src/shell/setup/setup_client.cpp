@@ -1,0 +1,351 @@
+#include "shell/setup/setup_client.h"
+
+#include "core/deferred_call.h"
+#include "i18n/i18n.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <ctime>
+#include <stdexcept>
+
+namespace setup {
+  namespace {
+
+    using Json = nlohmann::json;
+    using std::chrono::seconds;
+
+    constexpr std::array<std::string_view, 7> kPartIds{
+        "look", "desktop", "input", "app", "machine", "system", "command"
+    };
+
+    Error ours(std::string code) {
+      return Error{.code = code, .message = i18n::tr("settings.setup.errors." + code), .hint = {}};
+    }
+
+    Result<Json> envelope(const process::RunResult& run) {
+      if (run.timedOut) {
+        return std::unexpected(ours("timeout"));
+      }
+      const Json reply = Json::parse(run.out, nullptr, false);
+      if (!reply.is_object()) {
+        return std::unexpected(ours(run.exitCode == 127 && run.out.empty() ? "missing" : "bad-reply"));
+      }
+      try {
+        if (reply.at("ok").get<bool>()) {
+          return reply.at("data");
+        }
+        const Json& error = reply.at("error");
+        return std::unexpected(Error{
+            .code = error.at("code").get<std::string>(),
+            .message = error.at("message").get<std::string>(),
+            .hint = error.at("hint").get<std::string>(),
+        });
+      } catch (const Json::exception&) {
+        return std::unexpected(ours("bad-reply"));
+      }
+    }
+
+    template <typename T, typename Read> Result<T> parsed(const process::RunResult& run, Read read) {
+      const Result<Json> data = envelope(run);
+      if (!data.has_value()) {
+        return std::unexpected(data.error());
+      }
+      try {
+        return read(*data);
+      } catch (const std::exception&) {
+        return std::unexpected(ours("bad-reply"));
+      }
+    }
+
+    Part requiredPart(const std::string& id) {
+      if (const auto part = partFromId(id); part.has_value()) {
+        return *part;
+      }
+      throw std::runtime_error("unknown part");
+    }
+
+    // An RFC 3339 time as TOML writes it: a file's creation time.
+    std::int64_t readTime(const Json& value) {
+      const std::string text = value.get<std::string>();
+      std::tm parts{};
+      const char* rest = ::strptime(text.c_str(), "%Y-%m-%dT%H:%M:%S", &parts);
+      if (rest == nullptr) {
+        throw std::runtime_error("not a time");
+      }
+      std::int64_t at = ::timegm(&parts);
+      std::string_view zone = rest;
+      if (zone.starts_with('.')) {
+        zone.remove_prefix(std::min(zone.find_first_not_of("0123456789", 1), zone.size()));
+      }
+      if (zone.size() == 6 && (zone[0] == '+' || zone[0] == '-') && zone[3] == ':') {
+        const int minutes = std::stoi(std::string(zone.substr(1, 2))) * 60 + std::stoi(std::string(zone.substr(4, 2)));
+        at -= (zone[0] == '+' ? 1 : -1) * minutes * 60;
+      } else if (zone != "Z") {
+        throw std::runtime_error("not a time");
+      }
+      return at;
+    }
+
+    std::string text(const Json& object, const char* key) { return object.at(key).get<std::string>(); }
+
+    std::vector<LeftOut> readLeftOut(const Json& list) {
+      std::vector<LeftOut> out;
+      for (const Json& item : list) {
+        out.push_back({.owner = text(item, "owner"), .path = text(item, "path"), .reason = text(item, "reason")});
+      }
+      return out;
+    }
+
+    Command readCommand(const Json& item) {
+      return {.owner = text(item, "owner"), .path = text(item, "path"), .text = text(item, "text")};
+    }
+
+    std::string joined(const std::vector<Part>& parts) {
+      std::string out;
+      for (const Part part : parts) {
+        out += (out.empty() ? "" : ",") + std::string(partId(part));
+      }
+      return out;
+    }
+
+  } // namespace
+
+  std::string_view partId(Part part) { return kPartIds[std::to_underlying(part)]; }
+
+  std::optional<Part> partFromId(std::string_view id) {
+    const auto* it = std::ranges::find(kPartIds, id);
+    return it == kPartIds.end() ? std::nullopt : std::optional(static_cast<Part>(it - kPartIds.begin()));
+  }
+
+  Result<std::vector<Entry>> parseList(const process::RunResult& run) {
+    return parsed<std::vector<Entry>>(run, [](const Json& data) {
+      std::vector<Entry> entries;
+      for (const Json& item : data.get<Json::array_t>()) {
+        Entry entry{
+            .number = item.at("number").get<std::int64_t>(),
+            .name = text(item, "name"),
+            .applied = item.at("applied").get<std::int64_t>(),
+            .current = item.at("current").get<bool>(),
+        };
+        const std::string state = text(item, "state");
+        if (state == "switched") {
+          entry.state = State::Switched;
+        } else if (state != "kept") {
+          throw std::runtime_error("unknown state");
+        }
+        if (item.at("timed").get<bool>()) {
+          entry.deadline = item.at("deadline").get<std::int64_t>();
+        }
+        entries.push_back(std::move(entry));
+      }
+      return entries;
+    });
+  }
+
+  Result<ExportPreview> parseExportPreview(const process::RunResult& run) {
+    return parsed<ExportPreview>(run, [](const Json& data) {
+      ExportPreview out;
+      for (const auto& [id, value] : data.at("parts").get<Json::object_t>()) {
+        ExportPart part{
+            .settings = value.at("settings").get<std::size_t>(),
+            .files = value.at("files").get<std::size_t>(),
+        };
+        for (const Json& item : value.at("paths")) {
+          part.paths.push_back({.owner = text(item, "owner"), .path = text(item, "path")});
+        }
+        out.parts.emplace(requiredPart(id), std::move(part));
+      }
+      out.leftOut = readLeftOut(data.at("left_out"));
+      for (const Json& item : data.at("commands")) {
+        out.commands.push_back(readCommand(item));
+      }
+      out.images = data.at("images").get<std::size_t>();
+      out.bytes = data.at("bytes").get<std::uint64_t>();
+      return out;
+    });
+  }
+
+  Result<Plan> parsePlan(const process::RunResult& run) {
+    return parsed<Plan>(run, [](const Json& data) {
+      Plan plan;
+      const Json& head = data.at("setup");
+      plan.name = text(head, "name");
+      if (!head.at("created").is_null()) {
+        plan.created = readTime(head.at("created"));
+      }
+      plan.andromeda = text(head, "andromeda");
+      for (const auto& [id, value] : data.at("parts").get<Json::object_t>()) {
+        plan.parts.emplace(requiredPart(id), PartPlan{
+            .changes = value.at("changes").get<std::size_t>(),
+            .defaults = value.at("defaults").get<std::size_t>(),
+        });
+      }
+      for (const Json& item : data.at("changes")) {
+        plan.changes.push_back({
+            .part = requiredPart(text(item, "part")),
+            .owner = text(item, "owner"),
+            .path = text(item, "path"),
+            .old = item.at("old"),
+            .now = item.at("new"),
+        });
+      }
+      for (const Json& item : data.at("commands")) {
+        Command command = readCommand(item);
+        command.taken = item.at("taken").get<bool>();
+        plan.commands.push_back(std::move(command));
+      }
+      plan.leftOut = readLeftOut(data.at("left_out"));
+      for (const Json& item : data.at("not_applied")) {
+        plan.notApplied.push_back({.owner = text(item, "owner"), .path = text(item, "path")});
+      }
+      plan.pictures = data.at("pictures").get<std::map<std::string, std::string>>();
+      return plan;
+    });
+  }
+
+  Result<void> parseDone(const process::RunResult& run) {
+    const Result<Json> data = envelope(run);
+    if (!data.has_value()) {
+      return std::unexpected(data.error());
+    }
+    return {};
+  }
+
+  std::string Client::defaultHelper() {
+#ifndef NDEBUG
+    if (const char* path = std::getenv("ANDROMEDA_SETUP_HELPER"); path != nullptr && *path != '\0') {
+      return path;
+    }
+#endif
+    return "/usr/lib/andromeda/andromeda-setup";
+  }
+
+  Client::Client(std::string helper) : m_helper(std::move(helper)) {}
+
+  Client::~Client() { cancelPreviews(); }
+
+  void Client::list(Done<std::vector<Entry>> done) {
+    query<std::vector<Entry>>(Kind::List, {"list"}, seconds(10), &parseList, std::move(done));
+  }
+
+  void Client::previewExport(const std::set<Part>& parts, Done<ExportPreview> done) {
+    query<ExportPreview>(
+        Kind::ExportPreview, {"export", "--dry-run", "--parts", joined({parts.begin(), parts.end()})}, seconds(60),
+        &parseExportPreview, std::move(done)
+    );
+  }
+
+  void Client::previewApply(
+      const std::filesystem::path& source, Mode mode, const std::filesystem::path& pictures, Done<Plan> done
+  ) {
+    // `all` is every part the file has: a part that is left out has no count, and one it lacks is refused by name.
+    std::vector<std::string> args{
+        "apply", source.string(), "--dry-run", "--parts", "all", "--pictures", pictures.string()
+    };
+    if (mode == Mode::Add) {
+      args.emplace_back("--add");
+    }
+    query<Plan>(Kind::ApplyPreview, std::move(args), seconds(60), &parsePlan, std::move(done));
+  }
+
+  void Client::cancelPreviews() {
+    for (const Kind kind : {Kind::ExportPreview, Kind::ApplyPreview}) {
+      Slot& preview = slot(kind);
+      preview.latest.cancel();
+      if (preview.cancel != nullptr) {
+        preview.cancel->store(true);
+      }
+    }
+  }
+
+  void Client::writeExport(
+      const std::filesystem::path& target, const std::string& name, const std::set<Part>& parts, bool overwrite,
+      Done<void> done
+  ) {
+    std::vector<std::string> args{"export", "--name", name, "--parts", joined({parts.begin(), parts.end()})};
+    if (overwrite) {
+      args.emplace_back("--force");
+    }
+    args.push_back(target.string());
+    act(Kind::Export, std::move(args), seconds(120), std::move(done));
+  }
+
+  void Client::apply(const ApplyRequest& request, Done<void> done) {
+    std::vector<std::string> args{"apply", request.source.string(), "--parts", joined(request.parts)};
+    if (request.mode == Mode::Add) {
+      args.emplace_back("--add");
+    }
+    for (const std::string& command : request.commands) {
+      args.emplace_back("--command");
+      args.push_back(command);
+    }
+    act(Kind::Apply, std::move(args), seconds(120), std::move(done));
+  }
+
+  void Client::keep(Done<void> done) { act(Kind::Keep, {"keep"}, seconds(30), std::move(done)); }
+
+  void Client::undo(Done<void> done) { act(Kind::Undo, {"undo"}, seconds(30), std::move(done)); }
+
+  void Client::restore(std::int64_t number, Done<void> done) {
+    act(Kind::Restore, {"restore", std::to_string(number)}, seconds(60), std::move(done));
+  }
+
+  template <typename T>
+  void Client::query(
+      Kind kind, std::vector<std::string> args, std::chrono::seconds timeout,
+      Result<T> (*parse)(const process::RunResult&), Done<T> done
+  ) {
+    Slot& requests = slot(kind);
+    if (requests.cancel != nullptr) {
+      requests.cancel->store(true);
+    }
+    requests.cancel = std::make_shared<std::atomic<bool>>(false);
+    const LatestRequest::Ticket ticket = requests.latest.begin();
+    start(
+        args, {.timeout = timeout, .cancel = requests.cancel},
+        [this, kind, ticket, parse, done = std::move(done)](process::RunResult run) {
+          if (slot(kind).latest.current(ticket)) {
+            done(parse(run));
+          }
+        }
+    );
+  }
+
+  void Client::act(Kind kind, std::vector<std::string> args, std::chrono::seconds timeout, Done<void> done) {
+    Slot& requests = slot(kind);
+    if (requests.busy) {
+      DeferredCall::callLaterIfAlive(m_alive, [done = std::move(done)] { done(std::unexpected(ours("busy"))); });
+      return;
+    }
+    requests.busy = true;
+    start(args, {.timeout = timeout}, [this, kind, done = std::move(done)](process::RunResult run) {
+      slot(kind).busy = false;
+      done(parseDone(run));
+    });
+  }
+
+  void Client::start(
+      const std::vector<std::string>& args, process::RunOptions options,
+      std::function<void(process::RunResult)> finished
+  ) {
+    std::vector<std::string> command{m_helper};
+    command.insert(command.end(), args.begin(), args.end());
+    command.emplace_back("--json");
+    const bool started = process::runAsync(
+        command,
+        process::RunCallbacks{
+            .onExit =
+                [alive = std::weak_ptr<void>(m_alive), finished](process::RunResult run) {
+                  // On the process worker thread: the answer is read on the main loop.
+                  DeferredCall::callLaterIfAlive(alive, [finished, run = std::move(run)] { finished(run); });
+                },
+        },
+        std::move(options)
+    );
+    if (!started) {
+      DeferredCall::callLaterIfAlive(m_alive, [finished] { finished(process::RunResult{.exitCode = 127}); });
+    }
+  }
+
+} // namespace setup

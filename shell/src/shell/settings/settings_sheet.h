@@ -37,6 +37,13 @@ namespace settings {
     // Fired when the sheet actually closes (its hosting modal popped), before the sheet body nodes
     // are destroyed. Use it to capture state that outlives the sheet, e.g. scroll position.
     std::function<void()> onClosed;
+    // Rulebook 9.10 dialog geometry: fixed 480 wide, padding 12, gap 12, a 40 px header with a title-3 title and a
+    // round close button. minWidth, maxWidth and parentFraction then do nothing.
+    bool dialog = false;
+    // Under the body, outside its scroll view.
+    std::function<std::unique_ptr<Node>()> createFooter;
+    // The control that has focus when the sheet opens or rebuilds (the default button).
+    std::function<InputArea*()> initialFocusArea;
   };
 
   // Surface-independent retained content for a Settings editor sheet. Hosts own the surrounding
@@ -55,6 +62,10 @@ namespace settings {
     void clearStatusMessage();
 
     [[nodiscard]] bool preDispatchKeyboard(const KeyboardEvent& event) const;
+    [[nodiscard]] InputArea* initialFocusArea() const;
+    [[nodiscard]] bool dialog() const noexcept { return m_dialog; }
+    // The next build starts at the top of the body.
+    void resetScroll() noexcept { m_scrollState = {}; }
     [[nodiscard]] float naturalHeight(Renderer& renderer, float width) const;
     void arrange(Renderer& renderer, float width, float height);
 
@@ -73,6 +84,10 @@ namespace settings {
     float m_parentFraction = 0.75F;
     bool m_fillParentHeight = false;
     bool m_scrollableBody = true;
+    bool m_dialog = false;
+    std::function<std::unique_ptr<Node>()> m_createFooter;
+    std::function<InputArea*()> m_initialFocusArea;
+    Node* m_footer = nullptr;
     std::function<bool()> m_onCloseRequested;
     std::function<bool(const KeyboardEvent&)> m_preDispatchKeyboard;
     std::function<void()> m_onClosed;

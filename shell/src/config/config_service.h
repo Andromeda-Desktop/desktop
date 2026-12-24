@@ -154,6 +154,8 @@ public:
 
   // Persist a theme-mode override to overrides.toml and trigger the reload pipeline.
   void setThemeMode(ThemeMode mode);
+  // A scheme another program set in the compositor: saved only when the settings as they are now give another one.
+  void adoptThemeMode(ThemeMode mode);
   // Persist `[theme].source` and the palette field for that source, then reload.
   // Persist dock enabled override to overrides.toml and trigger the reload pipeline.
   void setDockEnabled(bool enabled);

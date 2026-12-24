@@ -23,6 +23,7 @@ namespace settings {
     constexpr std::array<S, 2> kKeyboard{S::Shortcuts, S::Input};
     constexpr std::array<S, 1> kDevices{S::Devices};
     constexpr std::array<S, 1> kPower{S::Power};
+    constexpr std::array<S, 1> kSetup{S::Setup};
     constexpr std::array<S, 2> kPrivacy{S::Security, S::Location};
     constexpr std::array<S, 2> kDateTime{S::DateTime, S::Calendar};
     constexpr std::array<S, 1> kLanguage{S::Language};
@@ -41,7 +42,7 @@ namespace settings {
     constexpr PageGroup kMore = PageGroup::More;
 
     // IA order (.agent/mockups/settings-ia.html).
-    const std::array<SettingsPage, 30> kPages{{
+    const std::array<SettingsPage, 31> kPages{{
         {"wifi", kConn, "wifi", {}},
         {"bluetooth", kConn, "bluetooth", {}},
         {"network", kConn, "world", {}},
@@ -62,6 +63,7 @@ namespace settings {
         {"launcher", kApps, "rocket", kLauncher},
         {"screenshot", kApps, "screenshot", kScreenshot},
         {"default-apps", kApps, "apps", kDefaultApps},
+        {"your-setup", kSys, "file-settings", kSetup},
         {"privacy", kSys, "shield-lock", kPrivacy},
         {"date-time", kSys, "clock", kDateTime},
         {"software-update", kSys, "download", {}},
@@ -426,13 +428,13 @@ namespace settings {
   bool settingEntryDrawnByPage(const SettingEntry& entry) {
     const bool calendarAccount =
         entry.section == SettingsSection::Calendar && entry.group == "calendar-accounts" && entry.path.empty();
-    return entry.section == SettingsSection::Hooks || calendarAccount
+    return entry.section == SettingsSection::Hooks || entry.section == SettingsSection::Setup || calendarAccount
         || std::ranges::contains(kHandDrawnRows, rowKey(entry));
   }
 
   std::span<const SettingsPage> settingsPages() { return kPages; }
 
-  bool settingsPageHasOwnContent(std::string_view pageId) { return pageId == "wifi" || pageId == "bluetooth" || pageId == "network" || pageId == "printers" || pageId == "sound" || pageId == "mouse" || pageId == "users" || pageId == "privacy" || pageId == "problems" || pageId == "software-update"; }
+  bool settingsPageHasOwnContent(std::string_view pageId) { return pageId == "wifi" || pageId == "bluetooth" || pageId == "network" || pageId == "printers" || pageId == "sound" || pageId == "mouse" || pageId == "users" || pageId == "privacy" || pageId == "problems" || pageId == "software-update" || pageId == "your-setup"; }
 
   bool settingsPageIsWide(std::string_view pageId) {
     return pageId == "displays" || pageId == "wallpaper" || pageId == "power";

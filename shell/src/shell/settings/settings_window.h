@@ -109,6 +109,7 @@ namespace settings {
   class SettingsDialogPresenter;
   struct SettingsContentContext;
   struct SettingsPage;
+  class SetupController;
 } // namespace settings
 
 // Standalone xdg-toplevel settings UI (same binary as the shell; shares RenderContext).
@@ -340,6 +341,7 @@ private:
   void addDevicesContent(float scale);
   void addWallpaperContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addProblemsContent(float scale);
+  void addSetupContent(float scale);
   void addSoftwareUpdateContent(float scale);
   void addWifiContent(float scale);
   [[nodiscard]] network_sign_in::EnterpriseSignIn& signInFor(INetworkService* network);
@@ -519,6 +521,7 @@ private:
   settings::SettingsModalHost m_modalHost;
   std::unique_ptr<settings::SettingsDialogPresenter> m_dialogPresenter;
   std::unique_ptr<settings::SettingsSheetModal> m_editorSheetModal;
+  std::shared_ptr<settings::SetupController> m_setup;
   std::unique_ptr<settings::SettingsControlFactory> m_editorSheetFactory;
   std::vector<std::string> m_editorSheetListPath;
   std::unique_ptr<SelectDropdownPopup> m_selectPopup;

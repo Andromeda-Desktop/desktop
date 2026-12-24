@@ -56,6 +56,7 @@ namespace settings {
     Screenshot,
     System,
     Shell,
+    Setup,
     Hooks,
     Plugins,
   };

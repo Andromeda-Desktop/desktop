@@ -135,6 +135,9 @@ class SystemHealthService;
 class SoftwareUpdateService;
 class SetupWizardPanel;
 class PolkitPanel;
+namespace setup {
+  class KeepPrompt;
+}
 class AmbientLightService;
 class EasyEffectsService;
 class INetworkService;
@@ -542,6 +545,8 @@ private:
   // Before m_panelManager: the polkit panel holds a pointer to it.
   AskpassBroker m_askpassBroker;
   AuthDialogState m_authDialog;
+  // Before m_panelManager: its "Keep this setup?" panel holds a reference to it.
+  std::unique_ptr<setup::KeepPrompt> m_setupKeep;
   PanelManager m_panelManager;
   // Owned by m_panelManager; kept raw so plugin launcher providers can be re-applied.
   LauncherPanel* m_launcherPanel = nullptr;

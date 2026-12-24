@@ -30,7 +30,8 @@ namespace settings {
     }
     m_sheet.configure(std::move(request));
     const float scale = m_sheet.scale();
-    const float padding = Tokens::spaceP24 * scale; // rulebook 9.10
+    // Rulebook 9.10.
+    const float padding = (m_sheet.dialog() ? Tokens::componentDialogPadding : Tokens::spaceP24) * scale;
     const std::weak_ptr<void> aliveGuard = m_aliveGuard;
     m_modalId = m_host->push(
         SettingsModalRequest{
@@ -52,11 +53,13 @@ namespace settings {
             .measure =
                 [this, padding](Renderer& renderer, const SettingsModalLayoutSpace& space) {
                   const float minPanelWidth = m_sheet.minWidth() * m_sheet.scale();
+                  const float widest = m_sheet.dialog() ? Tokens::componentDialogWidth : m_sheet.maxWidth();
                   const float maxPanelWidth =
-                      std::min(m_sheet.maxWidth() * m_sheet.scale(), space.maxContentWidth + 2.0F * padding);
+                      std::min(widest * m_sheet.scale(), space.maxContentWidth + 2.0F * padding);
                   const float preferredPanelWidth = m_sheet.parentFraction() * space.windowWidth;
-                  const float panelWidth =
-                      std::clamp(preferredPanelWidth, std::min(minPanelWidth, maxPanelWidth), maxPanelWidth);
+                  const float panelWidth = m_sheet.dialog()
+                      ? std::min(Tokens::componentDialogWidth * m_sheet.scale(), maxPanelWidth)
+                      : std::clamp(preferredPanelWidth, std::min(minPanelWidth, maxPanelWidth), maxPanelWidth);
                   const float contentWidth = std::max(1.0F, panelWidth - 2.0F * padding);
                   float contentHeight = m_sheet.naturalHeight(renderer, contentWidth);
                   if (m_sheet.fillParentHeight()) {
@@ -69,7 +72,7 @@ namespace settings {
                 },
             .arrange =
                 [this](Renderer& renderer, float width, float height) { m_sheet.arrange(renderer, width, height); },
-            .initialFocusArea = [] -> InputArea* { return nullptr; },
+            .initialFocusArea = [this] { return m_sheet.initialFocusArea(); },
             .preDispatchKeyboard = [this](const KeyboardEvent& event) { return m_sheet.preDispatchKeyboard(event); },
             .requestClose =
                 [this, aliveGuard] {
@@ -136,6 +139,8 @@ namespace settings {
       }
     });
   }
+
+  void SettingsSheetModal::resetScroll() { m_sheet.resetScroll(); }
 
   void SettingsSheetModal::requestLayout() {
     if (m_open && m_host != nullptr) {

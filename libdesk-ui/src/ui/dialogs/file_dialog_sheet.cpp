@@ -148,9 +148,26 @@ void FileDialogSheet::create() {
         .onSubmit = [this](const std::string&) { submit(); },
     }));
   }
+  if (m_options.mode == FileDialogMode::Open && !m_options.chooseFolderLabel.empty()) {
+    footer->addChild(ui::button({
+        .text = m_options.chooseFolderLabel,
+        .fontSize = Style::fontSizeBody * s,
+        .controlHeight = Style::controlHeight * s,
+        .variant = ButtonVariant::Secondary,
+        .onClick = [this] {
+          DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
+            if (!alive.expired()) {
+              chooseFolder();
+            }
+          });
+        },
+    }));
+  }
   footer->addChild(ui::spacer());
   footer->addChild(ui::button({
       .text = i18n::tr("common.actions.cancel"),
+      .fontSize = Style::fontSizeBody * s,
+      .controlHeight = Style::controlHeight * s,
       .variant = ButtonVariant::Secondary,
       .minWidth = 92.0F * s,
       .onClick =
@@ -168,6 +185,8 @@ void FileDialogSheet::create() {
   footer->addChild(ui::button({
       .out = &m_ok,
       .text = okText,
+      .fontSize = Style::fontSizeBody * s,
+      .controlHeight = Style::controlHeight * s,
       .variant = ButtonVariant::Primary,
       .minWidth = 92.0F * s,
       .onClick =
@@ -180,6 +199,22 @@ void FileDialogSheet::create() {
           },
   }));
   main->addChild(ui::separator({}));
+  // Its own line: the footer has no room for it beside the name field.
+  if (m_options.confirmReplace) {
+    auto notice = ui::row({.out = &m_notice, .align = FlexAlign::Center, .paddingH = Style::spaceMd * s,
+                           .visible = false});
+    notice->addChild(ui::label({
+        .out = &m_noticeText,
+        .fontSize = Style::fontSizeBody * s,
+        .color = colorSpecFromRole(ColorRole::Label1),
+        .maxLines = 2,
+        .textAlign = TextAlign::End,
+        .ellipsize = TextEllipsize::Middle,
+        .flexGrow = 1.0F,
+    }));
+    notice->setMinHeight(Style::controlHeight * s);
+    main->addChild(std::move(notice));
+  }
   main->addChild(std::move(footer));
   root->addChild(std::move(main));
 
@@ -201,6 +236,9 @@ void FileDialogSheet::onClose() {
   m_title = nullptr;
   m_name = nullptr;
   m_ok = nullptr;
+  m_notice = nullptr;
+  m_noticeText = nullptr;
+  m_askedToReplace.clear();
   m_nav = {};
   m_rootPtr = nullptr;
 }
@@ -282,8 +320,14 @@ void FileDialogSheet::submit() {
     if (name.empty() || name.find('/') != std::string::npos || name == "." || name == "..") {
       return;
     }
+    const fs::path target = saveTarget();
+    if (m_options.confirmReplace && target != m_askedToReplace && fs::exists(target, ec)) {
+      m_askedToReplace = target;
+      updateControls();
+      return;
+    }
     FileDialog::setLastBrowsedDirectory(m_browser->location());
-    m_host->accept(m_browser->location() / name);
+    m_host->accept(target);
     return;
   }
   case FileDialogMode::SelectFolder:
@@ -292,6 +336,29 @@ void FileDialogSheet::submit() {
                                                                                     : m_browser->location());
     return;
   }
+}
+
+fs::path FileDialogSheet::saveTarget() const {
+  fs::path target = m_browser->location() / (m_name != nullptr ? m_name->value() : std::string());
+  if (m_options.confirmReplace && !m_options.extensions.empty()) {
+    const std::string& wanted = m_options.extensions.front();
+    if (lower(target.extension().string()) != lower(wanted)) {
+      target += wanted;
+    }
+  }
+  return target;
+}
+
+void FileDialogSheet::chooseFolder() {
+  if (m_host == nullptr || m_browser == nullptr) {
+    return;
+  }
+  std::error_code ec;
+  const auto selected = m_browser->selectedPaths();
+  FileDialog::setLastBrowsedDirectory(m_browser->location());
+  m_host->accept(
+      selected.size() == 1 && fs::is_directory(selected.front(), ec) ? selected.front() : m_browser->location()
+  );
 }
 
 void FileDialogSheet::updateControls() {
@@ -321,6 +388,14 @@ void FileDialogSheet::updateControls() {
     if (rows.size() == 1 && !rows.front()->isDir) {
       m_name->setValue(rows.front()->displayName());
     }
+  }
+  if (m_notice != nullptr && m_ok != nullptr && m_name != nullptr) {
+    const bool asking = !m_askedToReplace.empty() && m_askedToReplace == saveTarget();
+    m_notice->setVisible(asking);
+    m_noticeText->setText(
+        asking ? i18n::tr("ui.dialogs.file.exists", "name", m_askedToReplace.filename().string()) : std::string{}
+    );
+    m_ok->setText(asking ? i18n::tr("ui.dialogs.file.actions.replace") : std::string("Save"));
   }
   if (m_host != nullptr) {
     m_host->requestLayout();

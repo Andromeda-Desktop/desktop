@@ -1,0 +1,185 @@
+#pragma once
+
+#include "core/latest_request.h"
+#include "core/process/process.h"
+
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+// The only place that runs andromeda-setup and reads its JSON.
+namespace setup {
+
+  // The parts of a setup file, in the order the sheets list them.
+  enum class Part : std::uint8_t { Look, Desktop, Input, App, Machine, System, Command };
+  [[nodiscard]] std::string_view partId(Part part);
+  [[nodiscard]] std::optional<Part> partFromId(std::string_view id);
+
+  enum class Mode : std::uint8_t { Replace, Add };
+
+  // The helper's own {code, message, hint}; a helper that cannot be asked gives the same with a code of ours:
+  // "missing", "timeout", "bad-reply", "busy".
+  struct Error {
+    std::string code;
+    std::string message;
+    std::string hint;
+    bool operator==(const Error&) const = default;
+    // No answer came, or the helper could not put the old settings back. After any other error nothing has changed.
+    [[nodiscard]] bool mayHaveChanged() const {
+      return code == "timeout" || code == "bad-reply" || code == "unfinished";
+    }
+  };
+
+  template <typename T> using Result = std::expected<T, Error>;
+
+  enum class State : std::uint8_t { Switched, Kept };
+
+  struct Entry {
+    std::int64_t number = 0;
+    std::string name;
+    std::int64_t applied = 0; // seconds since the epoch
+    State state = State::Kept;
+    bool current = false;
+    std::optional<std::int64_t> deadline; // only a timed setup
+  };
+
+  struct Path {
+    std::string owner;
+    std::string path;
+  };
+
+  struct LeftOut {
+    std::string owner;
+    std::string path;
+    std::string reason;
+  };
+
+  struct Command {
+    std::string owner;
+    std::string path;
+    std::string text;
+    bool taken = false;
+    // As `apply --command` names it.
+    [[nodiscard]] std::string key() const { return owner + ':' + path; }
+  };
+
+  struct ExportPart {
+    std::size_t settings = 0;
+    std::size_t files = 0;
+    std::vector<Path> paths;
+  };
+
+  struct ExportPreview {
+    std::map<Part, ExportPart> parts;
+    std::vector<LeftOut> leftOut;
+    std::vector<Command> commands;
+    std::size_t images = 0;
+    std::uint64_t bytes = 0;
+  };
+
+  struct Change {
+    Part part = Part::Look;
+    std::string owner;
+    std::string path;
+    nlohmann::json old; // null: no value of its own
+    nlohmann::json now;
+  };
+
+  struct PartPlan {
+    std::size_t changes = 0;
+    std::size_t defaults = 0;
+  };
+
+  struct Plan {
+    std::string name;
+    std::optional<std::int64_t> created;
+    std::string andromeda;
+    std::map<Part, PartPlan> parts; // every part the file has
+    std::vector<Change> changes;
+    std::vector<Command> commands;
+    std::vector<LeftOut> leftOut;
+    std::vector<Path> notApplied;
+    std::map<std::string, std::string> pictures; // "shell:wallpaper.default" -> file name
+  };
+
+  [[nodiscard]] Result<std::vector<Entry>> parseList(const process::RunResult& run);
+  [[nodiscard]] Result<ExportPreview> parseExportPreview(const process::RunResult& run);
+  [[nodiscard]] Result<Plan> parsePlan(const process::RunResult& run);
+  // For the calls of which only success matters.
+  [[nodiscard]] Result<void> parseDone(const process::RunResult& run);
+
+  struct ApplyRequest {
+    std::filesystem::path source;
+    std::vector<Part> parts;
+    std::vector<std::string> commands; // Command::key()
+    Mode mode = Mode::Replace;
+  };
+
+  class Client {
+  public:
+    // /usr/lib/andromeda/andromeda-setup; a debug build takes ANDROMEDA_SETUP_HELPER instead.
+    [[nodiscard]] static std::string defaultHelper();
+
+    explicit Client(std::string helper = defaultHelper());
+    ~Client();
+    Client(const Client&) = delete;
+    Client& operator=(const Client&) = delete;
+
+    template <typename T> using Done = std::function<void(Result<T>)>;
+
+    // A newer call of the same kind cancels the older one, whose answer never arrives.
+    void list(Done<std::vector<Entry>> done);
+    void previewExport(const std::set<Part>& parts, Done<ExportPreview> done);
+    // `pictures` must exist and be empty.
+    void previewApply(
+        const std::filesystem::path& source, Mode mode, const std::filesystem::path& pictures, Done<Plan> done
+    );
+    // Forgets the two previews: they are cancelled and never answer.
+    void cancelPreviews();
+
+    // These change something: while one of a kind runs, another one answers "busy".
+    void writeExport(
+        const std::filesystem::path& target, const std::string& name, const std::set<Part>& parts, bool overwrite,
+        Done<void> done
+    );
+    void apply(const ApplyRequest& request, Done<void> done);
+    void keep(Done<void> done);
+    void undo(Done<void> done);
+    void restore(std::int64_t number, Done<void> done);
+
+  private:
+    enum class Kind : std::uint8_t { List, ExportPreview, ApplyPreview, Export, Apply, Keep, Undo, Restore, Count };
+    struct Slot {
+      LatestRequest latest;
+      std::shared_ptr<std::atomic<bool>> cancel;
+      bool busy = false;
+    };
+
+    template <typename T>
+    void query(Kind kind, std::vector<std::string> args, std::chrono::seconds timeout,
+               Result<T> (*parse)(const process::RunResult&), Done<T> done);
+    void act(Kind kind, std::vector<std::string> args, std::chrono::seconds timeout, Done<void> done);
+    void start(const std::vector<std::string>& args, process::RunOptions options,
+               std::function<void(process::RunResult)> finished);
+    [[nodiscard]] Slot& slot(Kind kind) { return m_slots[std::to_underlying(kind)]; }
+
+    std::string m_helper;
+    std::shared_ptr<void> m_alive = std::make_shared<char>();
+    std::array<Slot, std::to_underlying(Kind::Count)> m_slots;
+  };
+
+} // namespace setup

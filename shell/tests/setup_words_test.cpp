@@ -1,0 +1,165 @@
+#include "i18n/i18n.h"
+#include "shell/setup/setup_words.h"
+#include "tests/test_check.h"
+
+#include <cstdlib>
+#include <string>
+
+namespace {
+
+  using Json = nlohmann::json;
+
+  settings::SettingEntry entry(std::string title, std::vector<std::string> path, settings::SettingControl control) {
+    settings::SettingEntry out;
+    out.title = std::move(title);
+    out.path = std::move(path);
+    out.control = std::move(control);
+    return out;
+  }
+
+  void hiddenCharactersShow() {
+    TEST_CHECK(setup::printable("a\nb\tc") == "a\\nb\\tc");
+    TEST_CHECK(setup::commandText("a\n\n\tb") == "a↵\n↵\n\\tb");
+    TEST_CHECK(setup::commandText("rm \xE2\x80\xAE/\r\n") == "rm \\u{202E}/\\r↵\n");
+    TEST_CHECK(setup::printable("rm \xE2\x80\xAE/ \x1b[2J") == "rm \\u{202E}/ \\u{001B}[2J");
+    TEST_CHECK(setup::printable("Zürich 東京") == "Zürich 東京");
+    std::string name;
+    for (int i = 0; i < 300; ++i) {
+      name += "é";
+    }
+    TEST_CHECK(setup::shownName(name).size() == 400 + std::string("…").size());
+    TEST_CHECK(setup::shownName("Studio desk") == "Studio desk");
+    TEST_CHECK(setup::versionText("andromeda v2026.12.26") == "v2026.12.26");
+    TEST_CHECK(setup::versionText("2026.12") == "2026.12");
+  }
+
+  void valuesReadAsSettingsShowsThem() {
+    const auto mode = entry(
+        "Mode", {"theme", "mode"}, settings::SelectSetting{.options = {{"dark", "Dark", {}}}, .selectedValue = "dark"}
+    );
+    TEST_CHECK(setup::valueText(&mode, "dark").text == "Dark");
+    TEST_CHECK(setup::valueText(&mode, "sepia").text == "sepia");
+    TEST_CHECK(setup::valueText(&mode, nullptr).text == i18n::tr("settings.setup.values.default"));
+
+    const auto size = entry("Text size", {"a"}, settings::SliderSetting(1.0, 0.0, 2.0, 0.05, false));
+    TEST_CHECK(setup::valueText(&size, 1.1).text == "110 %");
+    const auto gap = entry("Gap", {"b"}, settings::StepperSetting{.value = 8, .valueSuffix = "px"});
+    TEST_CHECK(setup::valueText(&gap, 12).text == "12 px");
+
+    const auto sounds = entry("Sounds", {"c"}, settings::ToggleSetting{.checked = true});
+    TEST_CHECK(setup::valueText(&sounds, false).text == i18n::tr("common.states.off"));
+
+    TEST_CHECK(setup::valueText(nullptr, "/home/a/Pictures/coral bay.jpg").text == "coral bay.jpg");
+    TEST_CHECK(setup::valueText(nullptr, "#0b8a7a").dot.has_value());
+    TEST_CHECK(setup::valueText(nullptr, Json::array({"a", "b"})).text == "a, b");
+    TEST_CHECK(setup::valueText(nullptr, "").text == i18n::tr("settings.setup.values.none"));
+  }
+
+  void settingsAreNamedNotPathed() {
+    const std::vector<settings::SettingEntry> registry{
+        entry("Folder", {"andromeda", "screenshot", "folder"}, settings::ToggleSetting{}),
+    };
+    const auto name = [&registry](std::string_view owner, std::string_view path) {
+      return setup::settingName(registry, owner, path);
+    };
+    TEST_CHECK(name("compositor", "screenshot.folder").text == "Folder");
+    TEST_CHECK(setup::listedName(registry, "compositor", "screenshot.folder").ends_with(": Folder"));
+    TEST_CHECK(name("shell", "wallpaper.default").text == "Wallpaper");
+    TEST_CHECK(name("shell", "wallpaper.default").known);
+    TEST_CHECK(name("shell", "theme-overrides.font.ui").text == "Font");
+    TEST_CHECK(name("compositor", "keybinds.Mod+Shift+t").text == "Shortcut Super+Shift+t");
+    TEST_CHECK(name("shell", "theme-overrides.dock.icon").text == "Dock icon");
+    TEST_CHECK(!name("shell", "theme-overrides.dock.icon").known);
+    TEST_CHECK(name("app.terminal", "font.size").text == "Terminal font size");
+    TEST_CHECK(name("files", "files/config/some-app/key_map.toml").text == "Some app key map");
+    TEST_CHECK(setup::listedName(registry, "shell", "idle.lock_after") == "Idle lock after");
+    TEST_CHECK(setup::commandTitle({.owner = "shell", .path = "hooks.started"}, registry) == "When the session starts");
+  }
+
+  void picturesAndWholeFilesReadAsWords() {
+    setup::Plan plan;
+    plan.changes = {
+        {.part = setup::Part::Look, .owner = "shell", .path = "wallpaper.default",
+         .old = {{"path", "/home/a/Pictures/coral-bay.png"}},
+         .now = {{"path", "/home/a/.local/state/andromeda/setups/images/4b7c643d0aac9a36.png"}}},
+        {.part = setup::Part::Look, .owner = "files", .path = "files/config/theme-overrides.toml", .old = nullptr,
+         .now = std::string(64, 'a')},
+    };
+    const auto rows = setup::changeRows(setup::Part::Look, plan, {});
+    TEST_CHECK(rows.size() == 2);
+    TEST_CHECK(rows[0].old.text == "coral-bay.png");
+    TEST_CHECK(rows[0].now.text == i18n::tr("settings.setup.values.imported-picture"));
+    TEST_CHECK(rows[1].old.text == i18n::tr("settings.setup.values.none"));
+    TEST_CHECK(rows[1].now.text == i18n::tr("settings.setup.values.from-the-file"));
+  }
+
+  void onlyAnUnansweredOrUnfinishedCallMayHaveChanged() {
+    for (const char* code : {"timeout", "bad-reply", "unfinished"}) {
+      TEST_CHECK(setup::Error{.code = code}.mayHaveChanged());
+    }
+    for (const char* code : {"failed", "missing", "busy", "trial"}) {
+      TEST_CHECK(!setup::Error{.code = code}.mayHaveChanged());
+    }
+    const setup::Error unfinished{.code = "unfinished", .message = "Two files are left.", .hint = "Run recover."};
+    TEST_CHECK(setup::stoppedText(unfinished) == "Two files are left.");
+    TEST_CHECK(setup::stoppedText({.code = "timeout"}) == i18n::tr("settings.setup.alerts.stopped-body"));
+  }
+
+  void changesWithoutANameComeLastAsReadablePaths() {
+    const std::vector<settings::SettingEntry> registry{
+        entry("Mode", {"theme", "mode"}, settings::ToggleSetting{}),
+        entry("Gaps", {"andromeda", "layout", "gaps"}, settings::StepperSetting{}),
+    };
+    setup::Plan plan;
+    plan.changes = {
+        {.part = setup::Part::Look, .owner = "app.terminal", .path = "font.size", .old = 10, .now = 12},
+        {.part = setup::Part::Desktop, .owner = "shell", .path = "dock.enabled", .old = true, .now = false},
+        {.part = setup::Part::Look, .owner = "compositor", .path = "layout.gaps", .old = 8, .now = 4},
+    };
+    const auto rows = setup::changeRows(setup::Part::Look, plan, registry);
+    TEST_CHECK(rows.size() == 2);
+    TEST_CHECK(rows[0].known && rows[0].name == "Gaps" && rows[0].now.text == "4");
+    TEST_CHECK(!rows[1].known && rows[1].name == "Terminal font size" && rows[1].old.text == "10");
+  }
+
+  void exportRowsSayWhatIsInThem() {
+    setup::ExportPreview preview;
+    preview.images = 1;
+    preview.parts[setup::Part::Look] = {.settings = 3, .files = 1, .paths = {}};
+    preview.parts[setup::Part::Desktop] = {
+        .settings = 4,
+        .files = 0,
+        .paths = {
+            {"shell", "bar.main.position"}, {"shell", "dock.position"},
+            {"shell", "desktop_widgets.widget.a.type"}, {"shell", "desktop_widgets.widget.a.x"},
+            {"shell", "desktop_widgets.widget.b.type"}
+        }
+    };
+    preview.commands = {
+        {.owner = "shell", .path = "hooks.started"},
+        {.owner = "shell", .path = "plugins.enabled"},
+        // A setting about plugins is no plugin.
+        {.owner = "shell", .path = "plugins.auto_update"},
+    };
+    TEST_CHECK(setup::exportValue(setup::Part::Look, preview) == "Theme, 1 wallpaper");
+    TEST_CHECK(setup::exportValue(setup::Part::Desktop, preview) == "Bar, dock, 2 widgets");
+    TEST_CHECK(setup::exportValue(setup::Part::Command, preview) == "2 commands, 1 plugin");
+    TEST_CHECK(setup::exportValue(setup::Part::Machine, preview) == "Nothing changed");
+    TEST_CHECK(setup::reasonText("secret") == i18n::tr("settings.setup.reasons.secret"));
+    TEST_CHECK(setup::reasonText("new\nreason") == "new\\nreason");
+  }
+
+} // namespace
+
+int main(int argc, char** argv) {
+  TEST_CHECK(argc == 2);
+  setenv("ANDROMEDA_ASSETS_DIR", argv[1], 1);
+  i18n::Service::instance().init("en");
+  hiddenCharactersShow();
+  valuesReadAsSettingsShowsThem();
+  settingsAreNamedNotPathed();
+  changesWithoutANameComeLastAsReadablePaths();
+  picturesAndWholeFilesReadAsWords();
+  onlyAnUnansweredOrUnfinishedCallMayHaveChanged();
+  exportRowsSayWhatIsInThem();
+}

@@ -3,6 +3,7 @@
 #include "render/core/renderer.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
+#include "ui/controls/label.h"
 
 #include <cstddef>
 #include <functional>
@@ -27,7 +28,10 @@ namespace ui {
     std::vector<AlertButtonProps> buttons;
     std::size_t defaultIndex = 0;
     Button** defaultButton = nullptr; // receives the default button, for the host's initial focus
+    Label** bodyLabel = nullptr;      // receives the body, for a text that changes while the alert shows
     float scale = 1.0F;
+    // The buttons of a system dialog footer: 40 high, every one a capsule.
+    bool footerButtons = false;
   };
 
   // Rulebook 9.10 alert content: title, body, and two buttons side by side or three and more stacked. A host that

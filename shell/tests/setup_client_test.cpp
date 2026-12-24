@@ -1,0 +1,165 @@
+#include "core/deferred_call.h"
+#include "core/process/async_process_manager.h"
+#include "shell/setup/setup_client.h"
+#include "tests/test_check.h"
+
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <string>
+
+namespace {
+
+  process::RunResult reply(std::string out, int exitCode = 0) { return {.exitCode = exitCode, .out = std::move(out)}; }
+
+  void listIsRead() {
+    const auto list = setup::parseList(reply(
+        R"({"ok":true,"data":[
+          {"number":3,"name":"Studio desk","applied":1797000000,"parts":["look"],"state":"switched","current":true,
+           "timed":true,"deadline":1797000030},
+          {"number":2,"name":"Old laptop","applied":1796200860,"parts":[],"state":"kept",
+           "current":false,"timed":false,"deadline":null}]})"
+    ));
+    TEST_CHECK(list.has_value() && list->size() == 2);
+    TEST_CHECK(list->at(0).state == setup::State::Switched && list->at(0).current);
+    TEST_CHECK(list->at(0).deadline == 1797000030);
+    TEST_CHECK(list->at(1).state == setup::State::Kept && !list->at(1).deadline.has_value());
+    TEST_CHECK(list->at(1).applied == 1796200860);
+  }
+
+  void exportPreviewIsRead() {
+    const auto preview = setup::parseExportPreview(reply(
+        R"({"ok":true,"data":{"path":null,"parts":{"look":{"settings":4,"files":1,
+          "paths":[{"owner":"shell","path":"theme.mode"}]}},
+          "left_out":[{"owner":"shell","path":"a.b","reason":"secret"}],
+          "commands":[{"owner":"shell","path":"hooks.started","text":"true"}],
+          "images":1,"bytes":9000000,"edited":[]}})"
+    ));
+    TEST_CHECK(preview.has_value());
+    TEST_CHECK(preview->parts.at(setup::Part::Look).paths.at(0).path == "theme.mode");
+    TEST_CHECK(preview->leftOut.at(0).reason == "secret");
+    TEST_CHECK(preview->commands.at(0).key() == "shell:hooks.started");
+    TEST_CHECK(preview->images == 1 && preview->bytes == 9000000);
+  }
+
+  std::string planJson(std::string_view change) {
+    return std::string(R"({"ok":true,"data":{"number":null,
+      "parts":{"look":{"changes":1,"defaults":2},"command":{"changes":1,"defaults":0}},
+      "changes":[)")
+        + std::string(change)
+        + R"(],"commands":[{"owner":"compositor","path":"keybinds.Mod+T","text":"foot","taken":false}],
+      "left_out":[],"not_applied":[{"owner":"compositor","path":"output.a.scale","file":2,"here":1}],
+      "timed":false,"edited":[],
+      "setup":{"name":"Studio desk","created":"2026-12-20T11:00:00+01:00","andromeda":"2026.12.2"},
+      "pictures":{"shell:wallpaper.default":"ab.png"}}})";
+  }
+
+  void planIsRead() {
+    const auto plan = setup::parsePlan(
+        reply(planJson(R"({"part":"look","owner":"shell","path":"theme.mode","old":null,"new":"dark"})"))
+    );
+    TEST_CHECK(plan.has_value());
+    TEST_CHECK(plan->name == "Studio desk" && plan->andromeda == "2026.12.2" && plan->created == 1797760800);
+    TEST_CHECK(plan->parts.at(setup::Part::Look).defaults == 2);
+    TEST_CHECK(plan->changes.at(0).old.is_null() && plan->changes.at(0).now == "dark");
+    TEST_CHECK(plan->commands.at(0).text == "foot" && !plan->commands.at(0).taken);
+    TEST_CHECK(plan->notApplied.at(0).path == "output.a.scale");
+    TEST_CHECK(plan->pictures.at("shell:wallpaper.default") == "ab.png");
+  }
+
+  template <typename T> std::string code(const setup::Result<T>& result) {
+    return result.has_value() ? std::string{} : result.error().code;
+  }
+
+  void failuresAreErrors() {
+    const auto refused = setup::parseDone(
+        reply(R"({"ok":false,"error":{"code":"newer-format","message":"newer","hint":"update"}})", 1)
+    );
+    TEST_CHECK(!refused.has_value() && (refused.error() == setup::Error{"newer-format", "newer", "update"}));
+    TEST_CHECK(setup::parseDone(reply(R"({"ok":true,"data":null})")).has_value());
+
+    TEST_CHECK(code(setup::parseList(reply("Segmentation fault", 139))) == "bad-reply");
+    TEST_CHECK(code(setup::parseList(reply(""))) == "bad-reply");
+    TEST_CHECK(code(setup::parseList(reply("", 127))) == "missing");
+    TEST_CHECK(code(setup::parseList(process::RunResult{.exitCode = 0, .out = "{}", .timedOut = true})) == "timeout");
+    TEST_CHECK(code(setup::parseList(reply("{}"))) == "bad-reply");
+    TEST_CHECK(code(setup::parseList(reply(R"({"ok":false})", 1))) == "bad-reply");
+    TEST_CHECK(code(setup::parseList(reply(R"({"ok":true,"data":[{"number":1}]})"))) == "bad-reply");
+    TEST_CHECK(code(setup::parseExportPreview(reply(R"({"ok":true,"data":{}})"))) == "bad-reply");
+    // A change without its part, and a part this shell does not know.
+    TEST_CHECK(
+        code(setup::parsePlan(reply(planJson(R"({"owner":"shell","path":"theme.mode","old":1,"new":2})"))))
+        == "bad-reply"
+    );
+    TEST_CHECK(
+        code(setup::parsePlan(reply(planJson(R"({"part":"moon","owner":"shell","path":"a","old":1,"new":2})"))))
+        == "bad-reply"
+    );
+  }
+
+  // Stands in for the main loop (process exits, then the queued calls) until `done`.
+  template <typename Predicate> void pumpUntil(Predicate done) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (!done()) {
+      TEST_CHECK(std::chrono::steady_clock::now() < deadline);
+      process::AsyncProcessManager::instance().pumpOnce(std::chrono::milliseconds(20));
+      DeferredCall::drainWakeFd();
+      for (auto& call : DeferredCall::takePending()) {
+        call();
+      }
+    }
+  }
+
+  void onlyTheNewestAnswerArrives(const std::filesystem::path& folder) {
+    // Answers at once for the look part, and only after it is killed for any other.
+    const auto helper = folder / "helper";
+    std::ofstream(helper) << "#!/bin/sh\n"
+                             "case \"$*\" in\n"
+                             "*'--parts look '*) echo '{\"ok\":true,\"data\":{\"parts\":{},\"left_out\":[],"
+                             "\"commands\":[],\"images\":0,\"bytes\":1}}' ;;\n"
+                             "keep*) echo '{\"ok\":true,\"data\":null}' ;;\n"
+                             "*) exec sleep 60 ;;\n"
+                             "esac\n";
+    std::filesystem::permissions(helper, std::filesystem::perms::owner_all);
+    setup::Client client(helper.string());
+
+    bool older = false;
+    std::optional<setup::Result<setup::ExportPreview>> newer;
+    client.previewExport({setup::Part::Desktop}, [&](auto) { older = true; });
+    client.previewExport({setup::Part::Look}, [&](auto answer) { newer = std::move(answer); });
+    pumpUntil([&] { return newer.has_value(); });
+    TEST_CHECK(newer->has_value() && newer->value().bytes == 1 && !older);
+
+    std::optional<setup::Result<void>> first;
+    std::optional<setup::Result<void>> second;
+    client.keep([&](auto answer) { first = std::move(answer); });
+    client.keep([&](auto answer) { second = std::move(answer); });
+    pumpUntil([&] { return first.has_value() && second.has_value(); });
+    TEST_CHECK(first->has_value() && code(*second) == "busy" && !older);
+  }
+
+  void aMissingHelperIsAnError(const std::filesystem::path& folder) {
+    setup::Client client((folder / "no-such-helper").string());
+    std::optional<setup::Result<std::vector<setup::Entry>>> answer;
+    client.list([&](auto list) { answer = std::move(list); });
+    pumpUntil([&] { return answer.has_value(); });
+    TEST_CHECK(code(*answer) == "missing");
+  }
+
+} // namespace
+
+int main() {
+  listIsRead();
+  exportPreviewIsRead();
+  planIsRead();
+  failuresAreErrors();
+
+  char pattern[] = "/tmp/setup-client-XXXXXX";
+  TEST_CHECK(::mkdtemp(pattern) != nullptr);
+  const std::filesystem::path folder = pattern;
+  onlyTheNewestAnswerArrives(folder);
+  aMissingHelperIsAnError(folder);
+  std::filesystem::remove_all(folder);
+}

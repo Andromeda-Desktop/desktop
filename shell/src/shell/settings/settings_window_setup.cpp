@@ -1,0 +1,815 @@
+#include "shell/settings/settings_window_setup.h"
+
+#include "config/config_service.h"
+#include "core/deferred_call.h"
+#include "design_tokens.h"
+#include "i18n/i18n.h"
+#include "protocols/xdg_dirs.h"
+#include "shell/settings/settings_alert.h"
+#include "shell/settings/settings_content_common.h"
+#include "shell/settings/settings_content_setup.h"
+#include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_modal_host.h"
+#include "shell/settings/settings_window.h"
+#include "time/time_format.h"
+#include "ui/builders.h"
+#include "ui/controls/button.h"
+#include "ui/controls/flex.h"
+#include "ui/dialogs/file_dialog.h"
+#include "ui/files/file_format.h"
+#include "ui/palette.h"
+#include "ui/style.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <ctime>
+#include <format>
+
+namespace settings {
+  namespace {
+
+    constexpr std::string_view kExtension = ".andromeda-setup";
+    // The busy state shows only when an answer takes longer than this.
+    constexpr std::chrono::milliseconds kBusyAfter{300};
+    // The body of the import sheet with a five-part file, so that the answer does not change the sheet's size.
+    constexpr float kImportBodyHeight = 392.0F;
+
+    constexpr std::array<setup::Part, 6> kExportParts{
+        setup::Part::Look,    setup::Part::Desktop, setup::Part::Input,
+        setup::Part::App,     setup::Part::Machine, setup::Part::Command,
+    };
+    constexpr std::array<setup::Part, 5> kImportParts{
+        setup::Part::Look, setup::Part::Desktop, setup::Part::Input, setup::Part::App, setup::Part::Machine,
+    };
+
+    template <typename... Handlers> struct Overloaded : Handlers... {
+      using Handlers::operator()...;
+    };
+
+    // "Today 16:03", "2 Dec 09:41".
+    std::string whenText(std::int64_t seconds) {
+      const auto at = static_cast<std::time_t>(seconds);
+      const std::time_t now = std::time(nullptr);
+      std::tm local{};
+      std::tm today{};
+      localtime_r(&at, &local);
+      localtime_r(&now, &today);
+      const std::string clock = formatLocalUnixTime(seconds, "%H:%M");
+      if (local.tm_year == today.tm_year && local.tm_yday == today.tm_yday) {
+        return i18n::tr("settings.setup.page.today", "time", clock);
+      }
+      if (local.tm_year == today.tm_year) {
+        return formatLocalUnixTime(seconds, "%-d %b") + " " + clock;
+      }
+      return setup::dayText(seconds) + " " + clock;
+    }
+
+    std::filesystem::path makePictureFolder() {
+      const std::string runtime = xdg::runtimeDir();
+      std::string pattern = (runtime.empty() ? std::filesystem::temp_directory_path() : std::filesystem::path(runtime))
+                                / "andromeda-setup-XXXXXX";
+      return ::mkdtemp(pattern.data()) != nullptr ? std::filesystem::path(pattern) : std::filesystem::path{};
+    }
+
+    // The desktop a file describes: this one with the file's bar, dock, mode and wallpaper.
+    desktop_layout::Miniature
+    pictureOf(const setup::Plan& plan, desktop_layout::Miniature desktop, const std::filesystem::path& pictures) {
+      for (const setup::Change& change : plan.changes) {
+        if (change.owner != "shell") {
+          continue;
+        }
+        const auto text = change.now.is_string() ? change.now.get<std::string>() : std::string{};
+        const bool bar = change.path.starts_with("bar.");
+        if (change.path == "theme.mode" && (text == "light" || text == "dark")) {
+          desktop.light = text == "light";
+        } else if (bar && change.path.ends_with(".position") && !text.empty()) {
+          desktop.barPosition = text;
+        } else if (bar && change.path.ends_with(".islands") && change.now.is_boolean()) {
+          desktop.islands = change.now.get<bool>();
+        } else if (bar && change.path.ends_with(".enabled") && change.now.is_boolean()) {
+          desktop.bar = change.now.get<bool>();
+        } else if (change.path == "dock.enabled" && change.now.is_boolean()) {
+          desktop.dock = change.now.get<bool>() ? std::optional(desktop.dock.value_or(DockEdge::Bottom)) : std::nullopt;
+        } else if (change.path == "dock.position" && desktop.dock.has_value()) {
+          for (const auto& edge : kDockEdges) {
+            if (edge.key == text) {
+              desktop.dock = edge.value;
+            }
+          }
+        }
+      }
+      if (const auto it = plan.pictures.find("shell:wallpaper.default"); it != plan.pictures.end()) {
+        desktop.wallpaper = (pictures / std::filesystem::path(it->second).filename()).string();
+      }
+      return desktop;
+    }
+
+  } // namespace
+
+  SetupController::SetupController(Host host) : m_host(std::move(host)) {
+    m_sheetModal.initialize(*m_host.modals, m_host.dismissSelectDropdown);
+  }
+
+  SetupController::~SetupController() {
+    std::error_code error;
+    if (!m_pictures.empty()) {
+      std::filesystem::remove_all(m_pictures, error);
+    }
+  }
+
+  void SetupController::setupsChanged() { m_listStale = true; }
+
+  void SetupController::pageHidden() {
+    m_entries.clear();
+    m_listError.clear();
+    m_listStale = true;
+  }
+
+  void SetupController::rebuildSheet() { m_sheetModal.rebuildBody(); }
+
+  void SetupController::addContent(Flex& content, float scale) {
+    if (m_listStale) {
+      m_listStale = false;
+      m_client.list([this](setup::Result<std::vector<setup::Entry>> entries) {
+        const std::string failed = entries.has_value() ? std::string{} : setup::errorText(entries.error());
+        std::vector<setup::Entry> now = entries.has_value() ? std::move(*entries) : std::vector<setup::Entry>{};
+        const bool same = std::ranges::equal(now, m_entries, [](const auto& a, const auto& b) {
+          return a.number == b.number && a.name == b.name && a.applied == b.applied;
+        });
+        if (!same || failed != m_listError) {
+          m_entries = std::move(now);
+          m_listError = failed;
+          m_host.rebuildPage();
+        }
+      });
+    }
+
+    SetupPageView view{
+        .desktop = desktop_layout::miniatureOf(m_host.config(), isResolvedLightTheme(), m_host.wallpaper()),
+        .previous = {},
+        .previousError = m_listError,
+        .onImport = [this] { chooseImportFile(); },
+        .onExport = [this] { openExport(); },
+    };
+    for (const setup::Entry& entry : m_entries) {
+      view.previous.push_back({
+          .title = i18n::tr("settings.setup.page.before", "name", setup::shownName(entry.name)),
+          .when = whenText(entry.applied),
+          .restore = [this, entry] { askRestore(entry); },
+      });
+    }
+    addSetupPage(
+        content, {.scale = scale, .renderer = m_host.renderer(), .redraw = [this] { m_host.rebuildPage(); }},
+        std::move(view)
+    );
+  }
+
+  void SetupController::alert(
+      std::string title, std::string body, std::vector<std::pair<std::string, std::function<void()>>> buttons,
+      std::function<void()> dismissed
+  ) {
+    SettingsAlertRequest request{
+        .title = std::move(title),
+        .body = std::move(body),
+        .buttons = {},
+        .defaultIndex = buttons.size() - 1,
+        .scale = m_host.scale(),
+        .footerButtons = true,
+        .onDismissed = std::move(dismissed),
+    };
+    for (std::size_t i = 0; i < buttons.size(); ++i) {
+      request.buttons.push_back({
+          .text = std::move(buttons[i].first),
+          .variant = i + 1 == buttons.size() ? ButtonVariant::Primary : ButtonVariant::Default,
+          .onClick = std::move(buttons[i].second),
+      });
+    }
+    showSettingsAlert(*m_host.modals, std::move(request));
+  }
+
+  void SetupController::askRestore(const setup::Entry& entry) {
+    alert(
+        i18n::tr("settings.setup.page.restore-title", "date", setup::dayText(entry.applied)), {},
+        {{i18n::tr("common.actions.cancel"), {}},
+         {i18n::tr("settings.setup.page.restore"), [this, number = entry.number] {
+            m_client.restore(number, [this](setup::Result<void> result) {
+              if (!result.has_value()) {
+                const bool stopped = result.error().mayHaveChanged();
+                alert(
+                    i18n::tr(stopped ? "settings.setup.alerts.restore-stopped-title"
+                                     : "settings.setup.alerts.restore-failed-title"),
+                    stopped ? setup::stoppedText(result.error()) : setup::errorText(result.error()),
+                    {{i18n::tr("settings.setup.alerts.close"), {}}}
+                );
+              }
+              m_listStale = true;
+              m_host.rebuildPage();
+            });
+          }}}
+    );
+  }
+
+  // Sheets
+
+  void SetupController::openSheet(Sheet sheet, std::string title) {
+    m_sheetModal.close();
+    m_sheet = sheet;
+    m_view = View::Parts;
+    m_misfitOpen = false;
+    m_defaultButton = nullptr;
+    m_sheetModal.resetScroll();
+    const float scale = m_host.scale();
+    m_sheetModal.open({
+        .sheetTitle = std::move(title),
+        .removeAction = {},
+        .createLeadingAction = [this]() -> std::unique_ptr<Node> {
+          if (m_view == View::Parts) {
+            return nullptr;
+          }
+          const float s = m_host.scale();
+          return ui::button({
+              .glyph = Style::rtl() ? "chevron-right" : "chevron-left",
+              .glyphSize = Tokens::sizeSymbol * s,
+              .variant = ButtonVariant::Ghost,
+              .minWidth = Tokens::sizeControlM * s,
+              .minHeight = Tokens::sizeControlM * s,
+              .padding = 0.0F,
+              .radius = Tokens::sizeControlM * 0.5F * s,
+              .onClick = [this] { showView(View::Parts, m_viewPart); },
+          });
+        },
+        .createHeaderAction = {},
+        .populateSheetBody = [this](Flex& body) { populateBody(body); },
+        .scale = scale,
+        .onCloseRequested = [this] {
+          // An import that runs ends in the sheet.
+          return m_sheet == Sheet::Import && std::holds_alternative<setup::Applying>(m_import.state());
+        },
+        .preDispatchKeyboard = {},
+        .onClosed = [this] { sheetClosed(); },
+        .dialog = true,
+        .createFooter = [this] { return buildFooter(); },
+        .initialFocusArea = [this] {
+          return m_defaultButton != nullptr ? m_defaultButton->inputArea() : nullptr;
+        },
+    });
+  }
+
+  void SetupController::closeSheet() { m_sheetModal.close(); }
+
+  void SetupController::sheetClosed() {
+    m_sheet = Sheet::None;
+    m_defaultButton = nullptr;
+    m_busyTimer.stop();
+    m_busy = false;
+    m_client.cancelPreviews();
+    if (!m_pictures.empty()) {
+      std::error_code error;
+      std::filesystem::remove_all(m_pictures, error);
+      m_pictures.clear();
+    }
+  }
+
+  void SetupController::showView(View view, setup::Part part) {
+    m_view = view;
+    m_viewPart = part;
+    m_sheetModal.resetScroll();
+    m_sheetModal.setSheetTitle(
+        view == View::Changes        ? setup::partName(part)
+            : view == View::Commands ? setup::partName(setup::Part::Command)
+                                     : i18n::tr("settings.setup.import.title")
+    );
+    rebuildSheet();
+  }
+
+  void SetupController::waitForAnswer() {
+    m_busy = false;
+    m_busyTimer.start(kBusyAfter, [this] {
+      m_busy = true;
+      rebuildSheet();
+    });
+  }
+
+  void SetupController::answered() {
+    m_busyTimer.stop();
+    m_busy = false;
+  }
+
+  void SetupController::populateBody(Flex& body) {
+    m_defaultButton = nullptr;
+    switch (m_sheet) {
+    case Sheet::Export:
+      populateExport(body);
+      break;
+    case Sheet::Import:
+      populateImport(body);
+      break;
+    case Sheet::None:
+      break;
+    }
+    // A command turns on by its switch alone, never by a click on the text one reads.
+    if (m_view != View::Commands) {
+      SettingsControlFactory::bindRowClicks(body);
+    }
+  }
+
+  // Export
+
+  void SetupController::openExport() {
+    m_export = {};
+    m_export.parts = {setup::Part::Look, setup::Part::Desktop, setup::Part::Input, setup::Part::App};
+    openSheet(Sheet::Export, i18n::tr("settings.setup.export.title"));
+    previewExportRows();
+  }
+
+  void SetupController::previewExportRows() {
+    waitForAnswer();
+    m_client.previewExport(
+        {kExportParts.begin(), kExportParts.end()},
+        [this](setup::Result<setup::ExportPreview> preview) {
+          answered();
+          if (!preview.has_value()) {
+            m_sheetModal.setStatusMessage(setup::errorText(preview.error()), true);
+          } else {
+            m_export.all = std::move(*preview);
+            previewExportSize();
+          }
+          rebuildSheet();
+        }
+    );
+  }
+
+  void SetupController::previewExportSize() {
+    if (m_export.parts.empty()) {
+      m_client.cancelPreviews();
+      m_export.chosen.reset();
+      return;
+    }
+    m_client.previewExport(m_export.parts, [this](setup::Result<setup::ExportPreview> preview) {
+      if (!preview.has_value()) {
+        m_export.chosen.reset();
+        m_sheetModal.setStatusMessage(setup::errorText(preview.error()), true);
+      } else {
+        m_export.chosen = std::move(*preview);
+      }
+      rebuildSheet();
+    });
+  }
+
+  void SetupController::populateExport(Flex& body) {
+    const float scale = m_host.scale();
+    std::vector<SetupPartRow> rows;
+    for (const setup::Part part : kExportParts) {
+      rows.push_back({
+          .part = part,
+          .value = m_export.all.has_value() ? setup::exportValue(part, *m_export.all) : std::string{},
+          .on = m_export.parts.contains(part),
+          .enabled = m_export.all.has_value() && !m_export.writing,
+          .onSwitch = [this, part](bool on) {
+            if (on) {
+              m_export.parts.insert(part);
+            } else {
+              m_export.parts.erase(part);
+            }
+            m_sheetModal.clearStatusMessage();
+            previewExportSize();
+            rebuildSheet();
+          },
+          .onOpen = {},
+      });
+    }
+    addSetupParts(body, scale, std::move(rows));
+    addSetupNote(body, scale, "shield", i18n::tr("settings.setup.export.never"), ColorRole::Label2);
+    if (!m_export.chosen.has_value()) {
+      return;
+    }
+    SetupNotice notice{.open = m_export.leftOutOpen};
+    for (const setup::LeftOut& left : m_export.chosen->leftOut) {
+      if (left.reason == "secret" || left.reason == "home") {
+        notice.lines.push_back(
+            setup::listedName(m_host.registry(), left.owner, left.path) + ": " + setup::reasonText(left.reason)
+        );
+      }
+    }
+    if (notice.lines.empty()) {
+      return;
+    }
+    notice.text = i18n::trp("settings.setup.export.left-out", static_cast<long>(notice.lines.size()));
+    notice.onToggle = [this] {
+      m_export.leftOutOpen = !m_export.leftOutOpen;
+      rebuildSheet();
+    };
+    addSetupNotice(body, scale, "info-circle", std::move(notice));
+  }
+
+  void SetupController::chooseExportFile() {
+    FileDialogOptions options;
+    options.mode = FileDialogMode::Save;
+    options.title = i18n::tr("settings.setup.export.save-title");
+    options.extensions = {std::string(kExtension)};
+    options.defaultFilename = i18n::tr("settings.setup.export.default-name") + std::string(kExtension);
+    options.confirmReplace = true;
+    const bool opened = FileDialog::open(std::move(options), [this](std::optional<std::filesystem::path> target) {
+      if (target.has_value() && m_sheet == Sheet::Export) {
+        writeExport(*target);
+      }
+    });
+    if (!opened) {
+      m_sheetModal.setStatusMessage(i18n::tr("settings.setup.errors.no-dialog"), true);
+    }
+  }
+
+  void SetupController::writeExport(const std::filesystem::path& target) {
+    m_export.writing = true;
+    m_sheetModal.clearStatusMessage();
+    rebuildSheet();
+    std::error_code error;
+    // The file dialog has asked about a file that is there.
+    const bool overwrite = std::filesystem::exists(target, error);
+    m_client.writeExport(
+        target, target.stem().string(), m_export.parts, overwrite,
+        [this, name = target.filename().string()](setup::Result<void> result) {
+          m_export.writing = false;
+          if (m_sheet != Sheet::Export) {
+            return;
+          }
+          if (result.has_value()) {
+            m_sheetModal.setStatusMessage(i18n::tr("settings.setup.export.saved", "name", name), false);
+          } else {
+            m_sheetModal.setStatusMessage(setup::errorText(result.error()), true);
+          }
+          rebuildSheet();
+        }
+    );
+  }
+
+  // Import
+
+  void SetupController::chooseImportFile() {
+    FileDialogOptions options;
+    options.mode = FileDialogMode::Open;
+    options.title = i18n::tr("settings.setup.import.open-title");
+    options.extensions = {std::string(kExtension)};
+    options.chooseFolderLabel = i18n::tr("settings.setup.import.choose-folder");
+    const bool opened = FileDialog::open(std::move(options), [this](std::optional<std::filesystem::path> source) {
+      if (source.has_value()) {
+        openImport(std::move(*source));
+      }
+    });
+    if (!opened) {
+      alert(
+          i18n::tr("settings.setup.alerts.refused-title"), i18n::tr("settings.setup.errors.no-dialog"),
+          {{i18n::tr("settings.setup.alerts.close"), {}}}
+      );
+    }
+  }
+
+  void SetupController::openImport(std::filesystem::path source) {
+    m_source = std::move(source);
+    const LatestRequest::Ticket ticket = m_import.open();
+    openSheet(Sheet::Import, i18n::tr("settings.setup.import.title"));
+    previewImport(ticket, setup::Mode::Replace);
+  }
+
+  void SetupController::previewImport(LatestRequest::Ticket ticket, setup::Mode mode) {
+    // The helper wants an empty folder.
+    std::error_code error;
+    if (!m_pictures.empty()) {
+      std::filesystem::remove_all(m_pictures, error);
+    }
+    m_pictures = makePictureFolder();
+    waitForAnswer();
+    m_client.previewApply(m_source, mode, m_pictures, [this, ticket](setup::Result<setup::Plan> plan) {
+      if (m_import.previewed(ticket, std::move(plan))) {
+        importPreviewed();
+      }
+    });
+  }
+
+  void SetupController::importPreviewed() {
+    answered();
+    std::visit(
+        Overloaded{
+            [](const setup::Reading&) {},
+            [this](const setup::Refused& refused) {
+              closeSheet();
+              if (refused.error.code == "newer-format") {
+                alert(
+                    i18n::tr("settings.setup.alerts.newer-title"), i18n::tr("settings.setup.alerts.newer-body"),
+                    {{i18n::tr("common.actions.cancel"), {}},
+                     {i18n::tr("settings.setup.alerts.update"), [this] { m_host.openPage("software-update"); }}}
+                );
+              } else {
+                alert(
+                    i18n::tr("settings.setup.alerts.refused-title"), setup::errorText(refused.error),
+                    {{i18n::tr("settings.setup.alerts.close"), {}}}
+                );
+              }
+            },
+            [this](const setup::Same&) {
+              closeSheet();
+              alert(
+                  i18n::tr("settings.setup.alerts.same-title"), i18n::tr("settings.setup.alerts.same-body"),
+                  {{i18n::tr("settings.setup.alerts.done"), {}}}
+              );
+            },
+            [this](const setup::Ready&) { rebuildSheet(); },
+            [](const setup::Applying&) {},
+            [](const setup::Done&) {},
+            [](const setup::Failed&) {},
+        },
+        m_import.state()
+    );
+  }
+
+  void SetupController::applyImport() {
+    const auto request = m_import.apply(m_source);
+    if (!request.has_value()) {
+      return;
+    }
+    rebuildSheet();
+    m_client.apply(*request, [this](setup::Result<void> result) {
+      if (!m_import.applied(std::move(result))) {
+        return;
+      }
+      m_listStale = true;
+      if (const auto* failed = std::get_if<setup::Failed>(&m_import.state())) {
+        rebuildSheet();
+        // Deferred behind the rebuild, which only reaches a sheet with nothing on top of it.
+        DeferredCall::callLaterIfAlive(m_alive, [this, error = failed->error] {
+          if (error.mayHaveChanged()) {
+            // The sheet's plan no longer describes the desktop, so there is nothing to try again with.
+            alert(
+                i18n::tr("settings.setup.alerts.stopped-title"), setup::stoppedText(error),
+                {{i18n::tr("settings.setup.alerts.close"), [this] { closeSheet(); }}}, [this] { closeSheet(); }
+            );
+            return;
+          }
+          alert(
+              i18n::tr("settings.setup.alerts.failed-title"), setup::errorText(error),
+              {{i18n::tr("settings.setup.alerts.close"), [this] { closeSheet(); }},
+               {i18n::tr("settings.setup.alerts.try-again"), [this] { applyImport(); }}},
+              [this] {
+                m_import.dismissFailure();
+                rebuildSheet();
+              }
+          );
+        });
+      } else {
+        closeSheet();
+      }
+      m_host.rebuildPage();
+    });
+  }
+
+  const setup::Ready* SetupController::readyState() const {
+    if (const auto* ready = std::get_if<setup::Ready>(&m_import.state())) {
+      return ready;
+    }
+    if (const auto* applying = std::get_if<setup::Applying>(&m_import.state())) {
+      return &applying->ready;
+    }
+    if (const auto* failed = std::get_if<setup::Failed>(&m_import.state())) {
+      return &failed->ready;
+    }
+    return nullptr;
+  }
+
+  void SetupController::populateImport(Flex& body) {
+    const float scale = m_host.scale();
+    const setup::Ready* ready = readyState();
+    if (ready == nullptr) {
+      body.setMinHeight(kImportBodyHeight * scale);
+      body.setJustify(FlexJustify::Center);
+      if (m_busy) {
+        addSetupBusy(body, scale, i18n::tr("settings.setup.import.reading"));
+      }
+      return;
+    }
+    body.setJustify(FlexJustify::Start);
+    switch (m_view) {
+    case View::Parts:
+      body.setMinHeight(kImportBodyHeight * scale);
+      populateReady(body, *ready);
+      break;
+    case View::Changes: {
+      body.setMinHeight(0.0F);
+      const auto it = ready->plan.parts.find(m_viewPart);
+      const std::size_t defaults = it != ready->plan.parts.end() ? it->second.defaults : 0;
+      addSetupChanges(
+          body, scale,
+          {.rows = setup::changeRows(m_viewPart, ready->plan, m_host.registry()),
+           .defaults = defaults > 0
+               ? i18n::trp("settings.setup.import.defaults", static_cast<long>(defaults))
+               : std::string{}}
+      );
+      break;
+    }
+    case View::Commands:
+      body.setMinHeight(0.0F);
+      populateCommands(body, *ready);
+      break;
+    }
+  }
+
+  void SetupController::populateReady(Flex& body, const setup::Ready& ready) {
+    const float scale = m_host.scale();
+    const bool editable = std::holds_alternative<setup::Ready>(m_import.state());
+    const setup::Plan& plan = ready.plan;
+
+    const auto now = desktop_layout::miniatureOf(m_host.config(), isResolvedLightTheme(), m_host.wallpaper());
+    addSetupHead(
+        body, {.scale = scale, .renderer = m_host.renderer(), .redraw = [this] { rebuildSheet(); }},
+        {
+            .picture = pictureOf(plan, now, m_pictures),
+            .name = setup::shownName(plan.name),
+            .saved = plan.created.has_value()
+                ? i18n::tr("settings.setup.import.saved", "date", setup::dayText(*plan.created))
+                : std::string{},
+            .version = i18n::tr("settings.setup.import.version", "version", setup::versionText(plan.andromeda)),
+        }
+    );
+
+    std::vector<SetupPartRow> rows;
+    for (const setup::Part part : kImportParts) {
+      if (!plan.parts.contains(part)) {
+        continue;
+      }
+      const std::size_t changes = ready.changes(part);
+      SetupPartRow row{
+          .part = part,
+          .value = changes == 0 ? i18n::tr("settings.setup.import.no-changes")
+                                : i18n::trp("settings.setup.import.changes", static_cast<long>(changes)),
+          .on = ready.partOn(part),
+          .enabled = editable && changes > 0,
+          .onSwitch = [this, part](bool on) {
+            m_import.setPart(part, on);
+            rebuildSheet();
+          },
+          .onOpen = {},
+      };
+      if (changes > 0) {
+        row.onOpen = [this, part] { showView(View::Changes, part); };
+      }
+      rows.push_back(std::move(row));
+    }
+    if (!plan.commands.empty()) {
+      const bool offered = ready.changes(setup::Part::Command) > 0;
+      SetupPartRow row{
+          .part = setup::Part::Command,
+          .value = offered ? i18n::tr("settings.setup.import.review", "count", plan.commands.size())
+                           : i18n::tr("settings.setup.import.no-changes"),
+          .on = ready.partOn(setup::Part::Command),
+          .enabled = editable && offered,
+          .onSwitch = [this](bool on) {
+            m_import.setPart(setup::Part::Command, on);
+            rebuildSheet();
+          },
+          .onOpen = {},
+      };
+      if (offered) {
+        row.onOpen = [this] { showView(View::Commands, setup::Part::Command); };
+      }
+      rows.push_back(std::move(row));
+    }
+    addSetupParts(body, scale, std::move(rows));
+
+    addSetupModeRow(body, scale, ready.mode == setup::Mode::Add, [this](bool add) {
+      if (const auto ticket = m_import.setMode(add ? setup::Mode::Add : setup::Mode::Replace)) {
+        previewImport(*ticket, add ? setup::Mode::Add : setup::Mode::Replace);
+        rebuildSheet();
+      }
+    });
+
+    SetupNotice notice{.open = m_misfitOpen};
+    for (const setup::LeftOut& left : plan.leftOut) {
+      notice.lines.push_back(
+          setup::listedName(m_host.registry(), left.owner, left.path) + ": " + setup::reasonText(left.reason)
+      );
+    }
+    for (const setup::Path& path : plan.notApplied) {
+      notice.lines.push_back(
+          setup::listedName(m_host.registry(), path.owner, path.path) + ": "
+          + i18n::tr("settings.setup.import.kept-here")
+      );
+    }
+    if (notice.lines.empty()) {
+      return;
+    }
+    notice.text = i18n::trp("settings.setup.import.misfit", static_cast<long>(notice.lines.size()));
+    notice.onToggle = [this] {
+      m_misfitOpen = !m_misfitOpen;
+      rebuildSheet();
+    };
+    addSetupNotice(body, scale, "info-circle", std::move(notice));
+  }
+
+  void SetupController::populateCommands(Flex& body, const setup::Ready& ready) {
+    const bool editable = std::holds_alternative<setup::Ready>(m_import.state());
+    std::vector<SetupCommandRow> rows;
+    for (const setup::Command& command : ready.plan.commands) {
+      rows.push_back({
+          .when = setup::commandTitle(command, m_host.registry()),
+          .text = setup::commandText(command.text),
+          .on = ready.commands.contains(command.key()),
+          .plugin = setup::isPlugin(command),
+          .onSwitch = [this, key = command.key(), editable](bool on) {
+            if (editable) {
+              m_import.setCommand(key, on);
+            }
+            rebuildSheet();
+          },
+      });
+    }
+    addSetupCommands(body, m_host.scale(), rows);
+  }
+
+  std::unique_ptr<Node> SetupController::buildFooter() {
+    const float scale = m_host.scale();
+    // Deferred: closing destroys the button whose click is still dispatching.
+    const auto closeLater = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { closeSheet(); }); };
+    std::string note;
+    std::vector<SetupFooterButton> buttons;
+    switch (m_sheet) {
+    case Sheet::Export:
+      if (m_export.chosen.has_value()) {
+        note = i18n::tr("settings.setup.export.size", "size", formatFileSize(m_export.chosen->bytes));
+      }
+      buttons.push_back({.text = i18n::tr("common.actions.cancel"), .onClick = closeLater});
+      buttons.push_back({
+          .text = i18n::tr("settings.setup.export.action"),
+          .primary = true,
+          .enabled = m_export.all.has_value() && !m_export.parts.empty(),
+          .busy = m_export.writing || m_busy,
+          .onClick = [this] { chooseExportFile(); },
+          .out = &m_defaultButton,
+      });
+      break;
+    case Sheet::Import: {
+      if (m_view != View::Parts) {
+        buttons.push_back({
+            .text = i18n::tr("settings.setup.import.done"),
+            .primary = true,
+            .onClick = [this] { showView(View::Parts, m_viewPart); },
+            .out = &m_defaultButton,
+        });
+        break;
+      }
+      const setup::Ready* ready = readyState();
+      const bool applying = std::holds_alternative<setup::Applying>(m_import.state());
+      note = i18n::tr("settings.setup.import.undo-note");
+      buttons.push_back({
+          .text = i18n::tr("common.actions.cancel"),
+          .enabled = !applying,
+          .onClick = closeLater,
+      });
+      buttons.push_back({
+          .text = i18n::tr("settings.setup.import.action"),
+          .primary = true,
+          .enabled = ready != nullptr && ready->canApply(),
+          .busy = applying || (ready != nullptr && ready->refreshing && m_busy),
+          .onClick = [this] { applyImport(); },
+          .out = &m_defaultButton,
+      });
+      break;
+    }
+    case Sheet::None:
+      return nullptr;
+    }
+    return makeSetupFooter(scale, std::move(note), std::move(buttons));
+  }
+
+} // namespace settings
+
+void SettingsWindow::addSetupContent(float scale) {
+  if (m_selectedSection != "your-setup") {
+    if (m_setup != nullptr) {
+      m_setup->pageHidden();
+    }
+    return;
+  }
+  if (m_config == nullptr) {
+    return;
+  }
+  if (m_setup == nullptr) {
+    m_setup = std::make_shared<settings::SetupController>(settings::SetupController::Host{
+        .modals = &m_modalHost,
+        .scale = [this] { return uiScale(); },
+        .renderer = [this]() -> Renderer* {
+          return m_surface != nullptr ? &m_surface->renderTarget().renderer() : nullptr;
+        },
+        .rebuildPage =
+            [this] {
+              if (isOpen()) {
+                requestContentRebuild();
+              }
+            },
+        .openPage = [this](const std::string& page) { navigateTo(page); },
+        .dismissSelectDropdown = [this] { dismissOpenSelectDropdown(); },
+        .registry = [this]() -> const std::vector<settings::SettingEntry>& { return m_settingsRegistry; },
+        .config = [this]() -> const Config& { return m_config->config(); },
+        .wallpaper = [this] { return m_config->getDefaultWallpaperPath(); },
+    });
+  }
+  m_setup->addContent(*m_contentContainer, scale);
+}
