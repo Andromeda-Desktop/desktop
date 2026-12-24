@@ -101,7 +101,12 @@ namespace settings {
           .onSelectionChanged = [choose = std::move(content.choose)](std::size_t index, std::string_view) {
             choose(index);
           },
-          .configure = [name = std::move(content.name)](Select& select) { select.accessibleState().name = name; },
+          // A menu has no role of its own yet, so a screen reader would skip it.
+          .configure = [name = std::move(content.name)](Select& select) {
+            select.setAccessible(
+                {.role = AccessibleRole::Button, .name = name, .expandable = true, .actionName = "open"}
+            );
+          },
       });
     }
 
@@ -202,9 +207,11 @@ namespace settings {
             .color = colorSpecFromRole(ColorRole::Label2),
         })
     );
-    heading->addChild(ctx.factory->makeValueToggle(
+    auto natural = ctx.factory->makeValueToggle(
         input.value(kNaturalSwipe) == "true", compositorSettingPath(kNaturalSwipe), "true", "false"
-    ));
+    );
+    natural->accessibleState().name = i18n::tr("settings.input.touchpad.natural-swipe");
+    heading->addChild(std::move(natural));
     section->addChild(std::move(heading));
 
     auto grid = std::make_unique<pieces::Grid>(gestures::kSlots.size(), Tokens::spaceP12 * scale, kCardMin * scale);

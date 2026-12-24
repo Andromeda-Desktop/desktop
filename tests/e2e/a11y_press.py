@@ -32,8 +32,13 @@ def main():
         rows = []
         for i in range(desktop.get_child_count()):
             app = desktop.get_child_at_index(i)
-            if app is not None and app.get_name() == "andromeda-shell":
-                walk(app, 0, rows)
+            if app is None or app.get_name() != "andromeda-shell":
+                continue
+            # The newest window first: a menu that is open wins over a bar widget of the same name.
+            for window in reversed(range(app.get_child_count())):
+                top = app.get_child_at_index(window)
+                if top is not None:
+                    walk(top, 0, rows)
         for node, _ in rows:
             if (
                 (node.get_name() or "") == name

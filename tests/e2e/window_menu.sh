@@ -43,6 +43,7 @@ with_noctalia '
     wait_for "no menu at the title bar" menu_shown
     settle_shell
   }
+  # From the end of the menu: the pointer may already rest on its first row.
   keys() { local key; for key in "$@"; do wtype -k "$key"; done; }
   rule() { cat "$RUNTIME/settings.toml" 2> /dev/null || true; }
   open_window First
@@ -57,16 +58,16 @@ with_noctalia '
   done
 
   open_menu
-  keys Down Down Down Down Return
+  keys Up Up Up Up Return
   wait_for "Keep on top did not pin the window" is First pinned true
   open_menu
-  keys Down Down Down Down Return
+  keys Up Up Up Up Return
   wait_for "a second Keep on top did not let go" is First pinned false
 
   "$ANDROMEDA" msg window-move-to-workspace:2 > /dev/null
   wait_for "the window lost focus on workspace 2" is First active true
   settle_shell
-  always() { open_menu; keys Down Down Down Down Down Down Right; stable_grim "$OUT/always-$1.png"; keys Return; wait_for "the menu stayed" menu_gone; }
+  always() { open_menu; keys Up Up Right; stable_grim "$OUT/always-$1.png"; keys Return; wait_for "the menu stayed" menu_gone; }
   always on
   set_rule() { rule | grep -q "default_workspace = 2"; }
   wait_for "no rule for workspace 2" set_rule

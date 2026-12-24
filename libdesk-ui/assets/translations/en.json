@@ -3358,6 +3358,7 @@
       "floats": "Always floats",
       "from-file": "From {file}, line {line}. Change it there.",
       "from-next": "From the next window it opens",
+      "height": "Height",
       "on-top": "Stays on top",
       "place": "Opens in its own place",
       "remove": "Remove these rules",
@@ -3394,6 +3395,7 @@
       },
       "some-windows": "Some windows",
       "title": "Apps with their own rules",
+      "width": "Width",
       "workspace": "Workspace",
       "workspace-any": "Where I am"
     },
