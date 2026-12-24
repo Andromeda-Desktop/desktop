@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="34">
+  <interface name="dsk_surface_manager_v1" version="35">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -44,7 +44,7 @@
     </enum>
   </interface>
 
-  <interface name="dsk_surface_v1" version="34">
+  <interface name="dsk_surface_v1" version="35">
     <description summary="shape, elevation and animations of one surface">
       Except for watch_frame and request_attention, requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
@@ -564,6 +564,24 @@
       <arg name="ink" type="uint" enum="glass_ink"/>
       <arg name="animate" type="uint"/>
     </event>
+
+    <request name="set_capture_excluded" since="35">
+      <description summary="leave the surface out of captures">
+        While excluded is 1, screenshots, screen casts, recordings and window
+        captures show what lies under the surface, as if it were not there;
+        set_secure paints it black instead. Its popups, subsurfaces, glass and
+        shadow go with it, and on a subsurface the request counts for the
+        surface it is part of. It works on layer surfaces, windows and popups.
+        A window capture of an excluded window, or of a window with an
+        excluded popup, shows nothing. An output that mirrors the screen shows the surface, and
+        captures of that output do not. A capture that cannot be composed
+        without it is black. The screen itself shows the surface as usual.
+        Only the session shell's connection may ask; the request of any other
+        client does nothing. Either value can be set at any time.
+        Double-buffered: it applies on the next wl_surface.commit.
+      </description>
+      <arg name="excluded" type="uint" summary="1 left out of captures, 0 not"/>
+    </request>
   </interface>
 
   <interface name="dsk_shape_v1" version="12">

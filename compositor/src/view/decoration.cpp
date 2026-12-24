@@ -400,6 +400,12 @@ namespace andromeda {
     wlr_scene_node_lower_to_bottom(&m_shadowContainer->node);
   }
 
+  void ViewDecoration::setShadowCaptureExcluded(bool excluded) {
+    if (m_shadowContainer != nullptr) {
+      wlr_scene_node_set_capture_excluded(&m_shadowContainer->node, excluded);
+    }
+  }
+
   void ViewDecoration::poolShadow(wlr_scene_tree* frame, wlr_scene_tree* pool, int x, int y, bool enabled) {
     if (m_shadowContainer == nullptr) {
       return;

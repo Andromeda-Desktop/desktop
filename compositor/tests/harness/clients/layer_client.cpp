@@ -562,6 +562,19 @@ namespace {
         dsk_surface_v1_add_listener(state.dskSurface, &kDskSurfaceListener, nullptr);
       }
       dsk_surface_v1_set_secure(state.dskSurface, secure);
+    } else if (action == "dsk-exclude") {
+      // dsk-exclude <label> <0|1>: needs LAYER_DSK_VERSION=35.
+      uint32_t excluded = 0;
+      command >> excluded;
+      if (state.dskManager == nullptr || command.fail()) {
+        state.failed = state.closed = true;
+        return;
+      }
+      if (state.dskSurface == nullptr) {
+        state.dskSurface = dsk_surface_manager_v1_get_surface(state.dskManager, state.surface);
+        dsk_surface_v1_add_listener(state.dskSurface, &kDskSurfaceListener, nullptr);
+      }
+      dsk_surface_v1_set_capture_excluded(state.dskSurface, excluded);
     } else if (action == "dsk-glass-mask" || action == "dsk-glass-front") {
       // dsk-glass-mask <label> <x> <y> <w> <h>: glass in the shape of that box inset by 4 px; a zero size removes it.
       // dsk-glass-front <label> <alpha>: a front over the left half of the mask's box; -1 removes it.

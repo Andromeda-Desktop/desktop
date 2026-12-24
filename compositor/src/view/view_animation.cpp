@@ -1392,6 +1392,8 @@ namespace andromeda {
       return kInvalidCloseSnapshot;
     }
     wlr_scene_node_set_position(&snap->node, m_presentedBox.x, m_presentedBox.y);
+    const bool excluded = wlr_scene_node_capture_excluded(&m_contentTree->node);
+    wlr_scene_node_set_capture_excluded(&snap->node, excluded);
     wlr_scene_tree* content = wlr_scene_tree_create(snap);
     if (content == nullptr) {
       wlr_scene_node_destroy(&snap->node);
@@ -1502,6 +1504,9 @@ namespace andromeda {
     // freeze windows_move into the snapshot.
     wlr_scene_node_set_animation(&snap->node, static_cast<unsigned>(AnimationEvent::WindowsMove), nullptr, nullptr);
     const auto shadow = m_decoration.snapshotShadow(output->viewRoot(), &snap->node, m_decoration.shadowPooled());
+    if (shadow.tree != nullptr) {
+      wlr_scene_node_set_capture_excluded(&shadow.tree->node, excluded);
+    }
     const CloseSnapshotId id = m_server->animateCloseSnapshot(
         output, snap, content, std::move(snapBorders), m_presentedBox,
         held ? std::optional{Server::CloseSnapshotOverrides{.held = true}} : std::nullopt, shadow, titleBarHeight()

@@ -716,6 +716,7 @@ namespace andromeda {
       return;
     }
     wlr_scene_node_set_position(&snap->node, tree->node.x, tree->node.y);
+    wlr_scene_node_set_capture_excluded(&snap->node, wlr_scene_node_capture_excluded(&tree->node));
 
     if (copyShownBuffers(tree, snap, m_server->dskSurfaces()).empty()) {
       wlr_scene_node_destroy(&snap->node);

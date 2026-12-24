@@ -522,6 +522,8 @@ namespace andromeda {
     // True while a client waits to read `output`'s next committed buffer: an image-copy session on the output, or a
     // pending screencopy or export-dmabuf frame.
     [[nodiscard]] bool outputCaptureListening(const wlr_output* output) const;
+    // A capture waits to take the output's next buffer itself, past the renderer that would read its capture copy.
+    [[nodiscard]] bool outputExportPending(const wlr_output* output) const;
     // Lock the next group on one physical keyboard, then synchronize matching
     // named layouts across the remaining keyboards.
     bool cycleKeyboardLayout();
@@ -627,6 +629,8 @@ namespace andromeda {
     void setOutputMirror(Output& target, Output* source);
     [[nodiscard]] DesktopOutputManager* desktopOutputManager() const { return m_desktopOutputManager.get(); }
     [[nodiscard]] bool isSessionShell(const wl_client* client);
+    // Marks the scene trees of the surfaces dsk_surface_v1 leaves out of captures; `changed` may have lost its mark.
+    void syncCaptureExclusion(wlr_surface* changed = nullptr);
     [[nodiscard]] DesktopShell* desktopShell() const { return m_desktopShell.get(); }
     [[nodiscard]] const BackgroundEffectManager* backgroundEffects() const { return m_backgroundEffects.get(); }
     [[nodiscard]] DskSurfaceManager* dskSurfaces() const { return m_dskSurfaces.get(); }

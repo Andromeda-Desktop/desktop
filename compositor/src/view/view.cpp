@@ -378,15 +378,16 @@ namespace andromeda {
     if (m_captureScene == nullptr) {
       return;
     }
+    // A window left out of captures shows nothing in its own capture, as a secure one does.
     struct Walk {
       const DskSurfaceManager* dsk;
       bool secure;
     };
     Walk walk{.dsk = m_server->dskSurfaces(), .secure = false};
-    if (walk.dsk != nullptr && walk.dsk->anySecure()) {
+    if (walk.dsk != nullptr && (walk.dsk->anySecure() || !walk.dsk->captureExcluded().empty())) {
       const auto visit = [](wlr_surface* surface, int /*sx*/, int /*sy*/, void* data) {
         auto* walk = static_cast<Walk*>(data);
-        walk->secure = walk->secure || walk->dsk->secure(surface);
+        walk->secure = walk->secure || walk->dsk->secure(surface) || walk->dsk->captureExcluded().contains(surface);
       };
       if (m_toplevel != nullptr) {
         wlr_xdg_surface_for_each_surface(m_toplevel->base, visit, &walk);
@@ -413,6 +414,14 @@ namespace andromeda {
       return;
     }
     sizeCaptureBlank();
+  }
+
+  void View::setCaptureExcluded(bool excluded) {
+    if (m_sceneTree != nullptr) {
+      wlr_scene_node_set_capture_excluded(&m_sceneTree->node, excluded);
+    }
+    m_decoration.setShadowCaptureExcluded(excluded);
+    refreshCaptureHidden();
   }
 
   void View::sizeCaptureBlank() {

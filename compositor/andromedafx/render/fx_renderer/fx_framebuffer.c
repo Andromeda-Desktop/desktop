@@ -437,6 +437,15 @@ void fx_framebuffer_release_effect_capture(struct fx_framebuffer* fx_buffer) {
   wlr_buffer_drop(capture->buffer);
 }
 
+bool fx_buffer_has_capture_copy(struct wlr_renderer* wlr_renderer, struct wlr_buffer* wlr_buffer) {
+  struct wlr_addon* addon = wlr_addon_find(&wlr_buffer->addons, fx_get_renderer(wlr_renderer), &buffer_addon_impl);
+  if (addon == NULL) {
+    return false;
+  }
+  const struct fx_framebuffer* buffer = wl_container_of(addon, buffer, addon);
+  return buffer->effect_capture_valid && buffer->effect_capture_buffer != NULL;
+}
+
 void fx_framebuffer_destroy(struct fx_framebuffer* fx_buffer) {
   if (!fx_buffer) {
     wlr_log(WLR_ERROR, "Trying to destroy an already destroyed fx_framebuffer");

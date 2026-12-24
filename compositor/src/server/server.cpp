@@ -992,6 +992,37 @@ namespace andromeda {
     }
   }
 
+  void Server::syncCaptureExclusion(wlr_surface* changed) {
+    if (m_dskSurfaces == nullptr) {
+      return;
+    }
+    // A mark covers the whole surface a subsurface belongs to, and lands on the trees that draw it.
+    const auto mark = [this](wlr_surface* surface) {
+      wlr_surface* root = wlr_surface_get_root_surface(surface);
+      const bool on = m_dskSurfaces->captureExcludedTree(root);
+      const auto set = [on](wlr_scene_tree* tree) {
+        if (tree != nullptr) {
+          wlr_scene_node_set_capture_excluded(&tree->node, on);
+        }
+      };
+      if (const wlr_xdg_popup* popup = wlr_xdg_popup_try_from_wlr_surface(root)) {
+        set(static_cast<wlr_scene_tree*>(popup->base->data));
+        if (View* view = View::fromSurface(root)) {
+          view->refreshCaptureHidden();
+        }
+      } else if (const LayerSurface* layer = LayerSurface::fromSurface(root)) {
+        set(layer->scene() != nullptr ? layer->scene()->tree : nullptr);
+        set(layer->popupTree());
+      } else if (View* view = View::fromSurface(root)) {
+        view->setCaptureExcluded(on);
+      }
+    };
+    if (changed != nullptr) {
+      mark(changed);
+    }
+    std::ranges::for_each(m_dskSurfaces->captureExcluded(), mark);
+  }
+
   bool Server::isSessionShell(const wl_client* client) {
     if (!client || clientSecurityContext(client)) return false;
     // Binding dsk_shell_v1 alone does not suffice: the greeter and test tools can bind it too.
@@ -1186,6 +1217,8 @@ namespace andromeda {
         view->refreshCaptureHidden();
       }
     });
+    m_dskSurfaces->setCaptureExclusionPolicy([this](const wl_client* client) { return isSessionShell(client); });
+    m_dskSurfaces->setCaptureExclusionHandler([this](wlr_surface* surface) { syncCaptureExclusion(surface); });
     m_dskSurfaces->setLaunchFromHandler([this](wl_client* /*client*/, wlr_surface* surface, const wlr_box& box) {
       setLaunchFrom(surface, box);
     });

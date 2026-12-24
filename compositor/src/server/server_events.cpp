@@ -643,6 +643,10 @@ namespace andromeda {
         }
       }
     }
+    return outputExportPending(output);
+  }
+
+  bool Server::outputExportPending(const wlr_output* output) const {
     if (m_exportDmabufManager != nullptr) {
       wlr_export_dmabuf_frame_v1* frame = nullptr;
       wl_list_for_each(frame, &m_exportDmabufManager->frames, link) {

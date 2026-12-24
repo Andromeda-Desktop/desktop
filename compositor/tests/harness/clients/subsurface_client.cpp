@@ -343,7 +343,8 @@ namespace {
           static_cast<xdg_wm_base*>(wl_registry_bind(registry, name, &xdg_wm_base_interface, std::min(version, 1U)));
       xdg_wm_base_add_listener(state.wmBase, &kWmBaseListener, &state);
     } else if (std::strcmp(interface, dsk_surface_manager_v1_interface.name) == 0 && version >= 14) {
-      const uint32_t bound = std::getenv("DSK_ROLE") != nullptr ? std::min(version, 32U)
+      const uint32_t bound = std::getenv("EXCLUDE") != nullptr ? std::min(version, 35U)
+          : std::getenv("DSK_ROLE") != nullptr ? std::min(version, 32U)
           : std::getenv("DSK_FRAME") != nullptr ? std::min(version, 29U)
           : std::getenv("DSK_DENSITY") != nullptr ? std::min(version, 16U) : 14U;
       state.dskManager = static_cast<dsk_surface_manager_v1*>(
@@ -452,6 +453,14 @@ int main(int argc, char** argv) {
     }
     wl_surface* target = std::strcmp(secure, "child") == 0 ? state.child : state.surface;
     dsk_surface_v1_set_secure(dsk_surface_manager_v1_get_surface(state.dskManager, target), 1);
+  }
+  // EXCLUDE=1 leaves the window out of captures (dsk_surface_v1.set_capture_excluded, the session shell's to ask).
+  if (std::getenv("EXCLUDE") != nullptr) {
+    if (state.dskManager == nullptr || dsk_surface_manager_v1_get_version(state.dskManager) < 35) {
+      std::println(stderr, "subsurface-client: EXCLUDE needs dsk_surface_manager_v1 version 35");
+      return EXIT_FAILURE;
+    }
+    dsk_surface_v1_set_capture_excluded(dsk_surface_manager_v1_get_surface(state.dskManager, state.surface), 1);
   }
   dsk_surface_v1* parentDsk = nullptr;
   const char* frame = std::getenv("DSK_FRAME");

@@ -1890,6 +1890,83 @@ static bool test_capture_policy(struct fixture* fixture) {
   return ok;
 }
 
+// Builds a frame over the scene of test_capture_exclusion: the display must show the red panel, and an import of the
+// buffer what lies under it when `left_out`.
+static bool exclusion_frame(
+    struct fixture* fixture, struct wlr_scene_output* scene_output, struct wlr_swapchain* swapchain,
+    enum wlr_scene_capture_exclusion expected, bool left_out, const char* message
+) {
+  struct wlr_output_state state;
+  wlr_output_state_init(&state);
+  struct wlr_scene_output_state_options options = {.swapchain = swapchain, .hide_capture_excluded = true};
+  bool ok = wlr_scene_output_build_state(scene_output, &state, &options) && state.buffer != NULL;
+  ok = ok && wlr_scene_output_capture_exclusion(scene_output) == expected;
+  uint8_t shown[4], over_green[4], over_blue[4];
+  ok = ok && fixture_read_display_pixel(fixture, state.buffer, 5, 5, shown)
+      && fixture_read_pixel(fixture, state.buffer, 5, 5, over_green)
+      && fixture_read_pixel(fixture, state.buffer, 10, 10, over_blue);
+  // B G R A byte order.
+  ok = ok && shown[2] > 250 && shown[1] < 5;
+  ok = ok
+      && (left_out ? over_green[1] > 250 && over_green[2] < 5 && over_blue[0] > 250 && over_blue[2] < 5
+                   : over_green[2] > 250 && over_blue[2] > 250);
+  if (state.buffer != NULL) {
+    wlr_scene_output_acknowledge_damage_for_test(scene_output, &state);
+  }
+  wlr_output_state_finish(&state);
+  return check(ok, message);
+}
+
+// A node left out of captures stays on the display and is missing from the buffer's capture copy, also in a frame that
+// damaged something else; a copy that cannot be kept is reported.
+static bool test_capture_exclusion(struct fixture* fixture) {
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* scene_output = wlr_scene_output_create(scene, fixture->output);
+  const float blue[4] = {0, 0, 1, 1}, red[4] = {1, 0, 0, 1}, green[4] = {0, 1, 0, 1};
+  wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, blue);
+  // The opaque panel covers the green rect whole: a node left out of captures may not hide what lies below it.
+  struct wlr_scene_rect* below = wlr_scene_rect_create(&scene->tree, 4, 4, green);
+  wlr_scene_node_set_position(&below->node, 4, 4);
+  struct wlr_scene_tree* panel = wlr_scene_tree_create(&scene->tree);
+  wlr_scene_node_set_position(&panel->node, 4, 4);
+  wlr_scene_rect_create(panel, 8, 8, red);
+  struct wlr_scene_rect* elsewhere = wlr_scene_rect_create(&scene->tree, 2, 2, red);
+  struct wlr_swapchain* swapchain = create_swapchain(fixture);
+  bool ok = check(swapchain != NULL, "swapchain") && warm_up(scene_output, swapchain);
+
+  wlr_scene_node_set_capture_excluded(&panel->node, true);
+  ok = ok
+      && exclusion_frame(
+          fixture, scene_output, swapchain, WLR_SCENE_CAPTURE_EXCLUSION_HIDDEN, true, "the capture copy lacks the panel"
+      );
+  for (int frame = 0; ok && frame < 4; frame++) {
+    wlr_scene_rect_set_color(elsewhere, frame % 2 == 0 ? green : red);
+    ok = exclusion_frame(
+        fixture, scene_output, swapchain, WLR_SCENE_CAPTURE_EXCLUSION_HIDDEN, true,
+        "a frame that damaged something else still leaves the panel out"
+    );
+  }
+
+  fx_renderer_fail_effect_capture_for_test(fixture->renderer, true);
+  wlr_scene_output_damage_whole_for_test(scene_output);
+  ok = ok
+      && exclusion_frame(
+          fixture, scene_output, swapchain, WLR_SCENE_CAPTURE_EXCLUSION_FAILED, false,
+          "a copy that cannot be kept is reported"
+      );
+  fx_renderer_fail_effect_capture_for_test(fixture->renderer, false);
+
+  wlr_scene_node_set_capture_excluded(&panel->node, false);
+  ok = ok
+      && exclusion_frame(
+          fixture, scene_output, swapchain, WLR_SCENE_CAPTURE_EXCLUSION_NONE, false, "the panel is captured again"
+      );
+
+  wlr_scene_node_destroy(&scene->tree.node);
+  wlr_swapchain_destroy(swapchain);
+  return ok;
+}
+
 // Feedback history is keyed by composition role: the unfiltered capture pass
 // never reads or advances the display's history, and a role without history
 // yet reads its own current input.
@@ -5128,6 +5205,8 @@ int main(int argc, char* argv[]) {
     ok = test_in_place(&fixture);
   } else if (strcmp(argv[1], "damage-expansion") == 0) {
     ok = test_damage_expansion(&fixture);
+  } else if (strcmp(argv[1], "capture-exclusion") == 0) {
+    ok = test_capture_exclusion(&fixture);
   } else if (strcmp(argv[1], "capture-policy") == 0) {
     ok = test_capture_policy(&fixture);
   } else if (strcmp(argv[1], "capture-policy-encoding") == 0) {

@@ -256,13 +256,19 @@ namespace andromeda {
   bool OutputZoom::render(wlr_buffer* target, wlr_buffer* plain, const ZoomPlacement& shownNow) const {
     wlr_output* output = m_output.wlr();
     wlr_renderer* renderer = m_server.renderer();
-    wlr_texture* texture = wlr_texture_from_buffer(renderer, plain);
-    if (texture == nullptr) {
-      return false;
-    }
-    wlr_render_pass* pass = wlr_renderer_begin_buffer_pass(renderer, target, nullptr);
+    // The screen magnifies what it shows. A frame that holds a capture copy is magnified twice, so that captures of
+    // the magnified frame (a mirror's) read the copy magnified.
+    wlr_texture* texture = fx_texture_from_buffer_as_shown(renderer, plain);
+    wlr_texture* captured =
+        fx_buffer_has_capture_copy(renderer, plain) ? wlr_texture_from_buffer(renderer, plain) : nullptr;
+    wlr_render_pass* pass = texture != nullptr ? wlr_renderer_begin_buffer_pass(renderer, target, nullptr) : nullptr;
     if (pass == nullptr) {
-      wlr_texture_destroy(texture);
+      if (texture != nullptr) {
+        wlr_texture_destroy(texture);
+      }
+      if (captured != nullptr) {
+        wlr_texture_destroy(captured);
+      }
       return false;
     }
     const double scale = output->scale;
@@ -289,21 +295,22 @@ namespace andromeda {
         static_cast<int>(std::lround(dest.width * scale)), static_cast<int>(std::lround(dest.height * scale))
     };
 
-    wlr_render_texture_options content{};
-    content.texture = texture;
-    content.filter_mode = WLR_SCALE_FILTER_BILINEAR;
-    content.blend_mode = WLR_RENDER_BLEND_MODE_NONE;
-    if (!lens()) {
-      content.src_box = sourceBox(shownNow.source);
+    const auto draw = [&](wlr_texture* from) {
+      wlr_render_texture_options content{};
+      content.texture = from;
+      content.filter_mode = WLR_SCALE_FILTER_BILINEAR;
+      content.blend_mode = WLR_RENDER_BLEND_MODE_NONE;
       content.dst_box = {.x = 0, .y = 0, .width = target->width, .height = target->height};
-      wlr_render_pass_add_texture(pass, &content);
-    } else {
-      content.dst_box = {.x = 0, .y = 0, .width = target->width, .height = target->height};
+      if (!lens()) {
+        content.src_box = sourceBox(shownNow.source);
+        wlr_render_pass_add_texture(pass, &content);
+        return;
+      }
       wlr_render_pass_add_texture(pass, &content);
 
       const auto pixels = [scale](double length) { return static_cast<int>(std::lround(length * scale)); };
       fx_magnified_window lensWindow{};
-      lensWindow.texture = texture;
+      lensWindow.texture = from;
       lensWindow.src = sourceBox(shownNow.source);
       lensWindow.dst = pixelBox(window);
       lensWindow.corner_radius = pixels(scaledRadius(Tokens::componentZoomRadius));
@@ -323,9 +330,18 @@ namespace andromeda {
       shadow(0, style.softness, style.offsetY, style.opacity);
       shadow(1, style.contactSoftness, style.contactOffsetY, style.contactOpacity);
       fx_render_pass_add_magnified_window(pass, &lensWindow);
+    };
+    if (captured != nullptr) {
+      draw(captured);
+      // A failure leaves the magnified frame without a copy, which noteFrame reads as one captures may not have.
+      (void)fx_render_pass_keep_capture_copy(pass);
     }
+    draw(texture);
     const bool ok = wlr_render_pass_submit(pass);
     wlr_texture_destroy(texture);
+    if (captured != nullptr) {
+      wlr_texture_destroy(captured);
+    }
     return ok;
   }
 
