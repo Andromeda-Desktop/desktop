@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/files/file_watcher.h"
 #include "render/core/glass_shape.h"
 #include "shell/wallpaper/depth_front.h"
 
@@ -18,15 +19,23 @@ struct ClockBackdrop {
   bool operator==(const ClockBackdrop&) const = default;
 };
 
+// What a cut is judged on, so that the answer does not change with the time shown.
+struct ClockFaces {
+  // AuthColumn::clockPlace.
+  std::string place;
+  // AuthColumn::clockGlassFaces, drawn only when a cut has to be judged.
+  std::function<std::vector<GlassCoverage>()> draw;
+};
+
 // What stands in front of a glass clock, as ClockGlassSync asks for it (the greeter has none and links no loader).
 class ClockFront {
 public:
   virtual ~ClockFront() = default;
 
   // The front over `coverage`, its size, empty when nothing is (or the time would not stay readable); nullopt while the
-  // mask for a new wallpaper or box loads. `look`: the time changed, so look again for a mask that was not there.
+  // mask for a new wallpaper or box loads.
   [[nodiscard]] virtual std::optional<std::vector<std::uint8_t>>
-  front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, bool look) = 0;
+  front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, const ClockFaces& faces) = 0;
 };
 
 // The wallpaper's cached mask cut to one surface's clock box off the UI thread. It never makes a mask (WallpaperDepth
@@ -34,11 +43,14 @@ public:
 class ClockDepth final : public ClockFront {
 public:
   explicit ClockDepth(std::filesystem::path cacheDir);
+  ~ClockDepth() override;
 
   // Runs when front() has something new to say.
   void setOnReady(std::function<void()> ready) { m_ready = std::move(ready); }
+  // A mask that is not there yet is waited for on `files`, for an owner nothing else tells (the lock process).
+  void setFileWatcher(FileWatcher* files);
   [[nodiscard]] std::optional<std::vector<std::uint8_t>>
-  front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, bool look) override;
+  front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, const ClockFaces& faces) override;
   // A mask may have been made: the next front() looks again.
   void forget() { m_stale = true; }
 
@@ -46,21 +58,32 @@ private:
   struct Key {
     ClockBackdrop backdrop;
     DepthBox box;
+    std::string place;
     bool operator==(const Key&) const = default;
+  };
+  // One answer for a wallpaper and a clock place, whatever the box of the minute or second.
+  struct Verdict {
+    ClockBackdrop backdrop;
+    std::string place;
+    bool readable = false;
   };
   struct Loaded;
 
-  void load();
+  [[nodiscard]] bool judged() const;
+  void load(const ClockFaces& faces);
   void onLoaded(std::uint64_t generation, Loaded loaded);
+  void awaitMask(const std::filesystem::path& maskFile);
+  void stopAwaiting();
 
   const std::filesystem::path m_cacheDir;
   std::function<void()> m_ready;
+  FileWatcher* m_files = nullptr;
+  std::optional<FileWatcher::WatchId> m_watch;
   std::optional<Key> m_key;
   // The cut for m_key; nullopt until the first load of it ends.
   std::optional<std::vector<std::uint8_t>> m_cut;
+  std::optional<Verdict> m_verdict;
   std::uint64_t m_generation = 0;
-  bool m_loading = false;
-  bool m_missing = false;
   bool m_stale = false;
   std::shared_ptr<void> m_alive = std::make_shared<char>();
 };

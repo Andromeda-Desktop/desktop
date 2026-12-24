@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/core/color.h"
 #include "render/core/texture_handle.h"
 
 #include <cstdint>
@@ -30,5 +31,20 @@ loadImageData(const std::vector<std::uint8_t>& data, int targetSize = 0, bool ce
 [[nodiscard]] TextureHandle
 loadTextureFile(TextureManager& textures, const std::string& path, int targetSize = 0, bool mipmap = false);
 
-// 90th-percentile relative luminance (WCAG) of an RGBA buffer, sampled over about 64k pixels; -1 when empty.
-[[nodiscard]] float rgbaBrightLuminance(const std::vector<std::uint8_t>& rgba);
+// A picture's brightness in a coarse grid, top row first: each cell is the sRGB grey with the cell's mean luminance.
+struct LumaGrid {
+  int columns = 0;
+  int rows = 0;
+  std::vector<std::uint8_t> cells;
+  [[nodiscard]] bool empty() const noexcept { return cells.empty(); }
+};
+
+// Cells on a grid's longer side, at most.
+inline constexpr int kLumaGridSide = 128;
+
+// The grid of an RGBA buffer; empty without pixels.
+[[nodiscard]] LumaGrid
+rgbaLumaGrid(const std::vector<std::uint8_t>& rgba, int width, int height, bool bottomRowFirst = false);
+
+// The one-cell grid of a plain colour.
+[[nodiscard]] LumaGrid colorLumaGrid(const Color& color);

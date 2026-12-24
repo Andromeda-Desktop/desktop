@@ -36,6 +36,7 @@ class ConfigService;
 
 class CompositorPlatform;
 class FaceAuthenticator;
+class FileWatcher;
 class FingerprintAuthenticator;
 class HttpClient;
 class LockSurface;
@@ -74,6 +75,8 @@ public:
   void setRemote(LockClient* client);
   [[nodiscard]] bool remote() const noexcept;
   void setNoticeProvider(LockNoticeProvider notices);
+  // For the lock process: surfaces made after this wait on `files` for a depth mask that is not there yet.
+  void setFileWatcher(FileWatcher* files) { m_files = files; }
   void setOpenPlayer(LockOpenPlayer openPlayer);
   // Wall-clock ms of each rejected password since the last unlock; clears it.
   [[nodiscard]] std::vector<std::int64_t> takeRejectedWhileLocked() { return std::exchange(m_rejectedAt, {}); }
@@ -125,9 +128,9 @@ public:
   [[nodiscard]] std::pair<std::uint32_t, std::uint32_t> clockGradient() const noexcept {
     return {m_clockGradientFrom, m_clockGradientTo};
   }
-  // A lock image of its own (lockscreen.wallpaper or wallpaper_outputs), not the desktop wallpaper.
-  [[nodiscard]] bool hasOwnWallpaper(const std::string& connectorName) const;
   [[nodiscard]] std::string wallpaperPathForOutput(const std::string& connectorName) const;
+  // An enrolled face or finger can unlock: the lock then shows their hint line.
+  [[nodiscard]] bool hasUnlockMethod() const;
   // "video" or "shader" for a wallpaper the lock helper plays (by file extension), else empty.
   [[nodiscard]] static std::string liveWallpaperType(const std::string& path);
   // wallpaper_outputs value that shows the desktop wallpaper on that display, whatever lockscreen.wallpaper says.
@@ -322,6 +325,7 @@ private:
   // Decline pressed on the call card: declined after the next successful unlock if that call still rings.
   std::string m_pendingDecline;
   LockNoticeProvider m_notices;
+  FileWatcher* m_files = nullptr;
   LockOpenPlayer m_openPlayer;
   Timer m_suspendTimeoutTimer;
   Timer m_outputPowerOffTimer;

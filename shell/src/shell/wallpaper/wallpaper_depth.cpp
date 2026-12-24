@@ -370,15 +370,17 @@ void WallpaperDepth::pump() {
         if (cancel->load()) {
           return decoded;
         }
+        const bool animated = isAnimated(FileUtils::readBinaryFile(path));
+        const auto image = loadImageFile(path, kLongSide);
+        // After the reads: the key then names what was read, also when the file was replaced in between.
         if (fileKey(path) != key) {
           decoded.outcome = Decoded::Outcome::Changed;
           return decoded;
         }
-        if (isAnimated(FileUtils::readBinaryFile(path))) {
+        if (animated) {
           decoded.outcome = Decoded::Outcome::Animated;
           return decoded;
         }
-        const auto image = loadImageFile(path, kLongSide);
         if (!image) {
           decoded.error = image.error();
           return decoded;

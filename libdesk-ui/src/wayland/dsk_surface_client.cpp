@@ -296,6 +296,15 @@ bool DskSurfaceClient::setGlassMaskFront(wl_shm* shm, std::span<const std::uint8
   return true;
 }
 
+bool DskSurfaceClient::setGlassMaskOpacity(float opacity) {
+  if (dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_SET_GLASS_MASK_OPACITY_SINCE_VERSION) {
+    return false;
+  }
+  dsk_surface_v1_set_glass_mask_opacity(m_surface, wl_fixed_from_double(opacity));
+  noteUncommitted(m_wlSurface);
+  return true;
+}
+
 bool DskSurfaceClient::shapesGlass() const noexcept {
   return dsk_surface_v1_get_version(m_surface) >= DSK_SURFACE_V1_SET_GLASS_MASK_SHAPE_SINCE_VERSION;
 }
