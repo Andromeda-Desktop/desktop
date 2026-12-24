@@ -56,10 +56,10 @@ namespace notes {
   } // namespace
 
   NotesWindow::NotesWindow(AppWindow& window, Display& display, NoteHub& hub, LinkShare* link,
-                           std::function<void()> rowsShown,
+                           std::function<bool()> hour24, std::function<void()> rowsShown,
                            std::function<void(const std::filesystem::path&)> keepOnTop)
       : m_window(window), m_display(display), m_hub(hub), m_library(hub.library()), m_link(link),
-        m_rowsShown(std::move(rowsShown)), m_keepOnTop(std::move(keepOnTop)),
+        m_hour24(std::move(hour24)), m_rowsShown(std::move(rowsShown)), m_keepOnTop(std::move(keepOnTop)),
         m_page(hub.library().folder(), hub.events(View::Main)), m_drop(display, window, m_page),
         m_points(window.input(),
                  {.toggle = [this](const Card& card, const desk::notes::KeyPoint& point) { toggle(card, point); },
@@ -303,6 +303,8 @@ namespace notes {
 
     auto area = ui::node({});
     m_page.setScale(s);
+    // A change of the desktop's clock rebuilds the window.
+    m_page.setClock(m_hour24());
     m_pageNode = area->addChild(m_page.build(0.0F, 0.0F));
     m_empty = area->addChild(ui::column({.align = FlexAlign::Stretch}));
     area->setFlexGrow(1.0F);
@@ -574,7 +576,7 @@ namespace notes {
   void NotesWindow::refreshList() {
     const bool searching = !m_query.empty() && m_found.has_value();
     auto rows = notesIn(*m_catalogue, m_selection, today(), searching ? &*m_found : nullptr, m_query);
-    m_list.set(std::move(rows), m_shown, m_window.uiScale());
+    m_list.set(std::move(rows), m_shown, m_window.uiScale(), when::clockOf(m_hour24()));
     if (m_listView == nullptr) {
       return;
     }
@@ -626,7 +628,8 @@ namespace notes {
                    .filter = m_filter,
                    .found = searching ? &*m_found : nullptr,
                    .query = m_query,
-                   .today = today()});
+                   .today = today(),
+                   .clock = when::clockOf(m_hour24())});
     const desk::notes::Row* to = target();
     m_points.setTarget(to != nullptr ? to->title : std::string());
     showWarning();
@@ -647,12 +650,14 @@ namespace notes {
     m_hub.edit(card.path, card.noteId, {desk::notes::CheckLine{{point.content, point.index}, !point.done}});
   }
 
-  void NotesWindow::openPoint(const Card& card, const desk::notes::KeyPoint&) {
-    const std::filesystem::path note = card.path; // the cards are built again below
+  void NotesWindow::openPoint(const Card& card, const desk::notes::KeyPoint& point) {
+    // Copies: the cards are built again below.
+    const std::filesystem::path note = card.path;
+    const desk::notes::LineRef line{point.content, point.index};
     // The list marks it, so choosing the place does not take the first one instead.
     m_shown = note;
     choose({});
-    select(note, true, true);
+    select(note, true, true, line);
     if (const std::size_t at = m_list.indexOf(note); m_listView != nullptr && at < m_list.itemCount()) {
       m_listView->scrollToIndex(at);
     }
@@ -733,7 +738,7 @@ namespace notes {
       if (entry != nullptr) {
         state = i18n::tr("notes.page.edited", "time",
                          timeLabel(std::chrono::time_point_cast<std::chrono::system_clock::duration>(entry->modified),
-                                   std::chrono::system_clock::now()));
+                                   std::chrono::system_clock::now(), when::clockOf(m_hour24())));
       }
     }
     m_state->setText(state);
@@ -806,7 +811,8 @@ namespace notes {
     select(rows[at]->path, false, false);
   }
 
-  void NotesWindow::select(const std::filesystem::path& note, bool front, bool focusPage) {
+  void NotesWindow::select(const std::filesystem::path& note, bool front, bool focusPage,
+                           const std::optional<desk::notes::LineRef>& line) {
     const std::filesystem::path path = note; // the rows it may point into can be replaced
     m_failure.clear();
     m_hub.stayOpen();
@@ -819,6 +825,9 @@ namespace notes {
       m_loading = false;
       refreshPage();
       arrange();
+      if (line) {
+        m_page.reveal(*line);
+      }
       if (focusPage) {
         m_page.focus();
       }
@@ -827,12 +836,12 @@ namespace notes {
     if (m_hub.notes().holds(path)) {
       m_load.cancel();
       m_loading = false;
-      open(path, {}, focusPage);
+      open(path, {}, focusPage, false, line);
       return;
     }
     m_loading = true;
     const auto ticket = m_load.begin();
-    m_library.read(path, guarded<Text>([this, ticket, path, focusPage](Text text) {
+    m_library.read(path, guarded<Text>([this, ticket, path, focusPage, line](Text text) {
                      if (!m_load.current(ticket)) {
                        return;
                      }
@@ -844,15 +853,19 @@ namespace notes {
                        actionFailed("notes.failed.read");
                        return;
                      }
-                     open(path, std::move(*text), focusPage);
+                     open(path, std::move(*text), focusPage, false, line);
                    }));
     arrange();
   }
 
-  void NotesWindow::open(const std::filesystem::path& note, std::string text, bool focusPage, bool made) {
+  void NotesWindow::open(const std::filesystem::path& note, std::string text, bool focusPage, bool made,
+                         const std::optional<desk::notes::LineRef>& line) {
     const bool editable = !isDeleted(note) && desk::notes::editable(text);
     m_hub.open(View::Main, note, std::move(text), editable, made);
     arrange();
+    if (line) {
+      m_page.reveal(*line);
+    }
     if (focusPage) {
       m_page.focus();
     }

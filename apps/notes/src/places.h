@@ -1,6 +1,7 @@
 #pragma once
 
 #include "library.h"
+#include "page_time.h"
 
 #include <chrono>
 #include <cstddef>
@@ -40,8 +41,10 @@ namespace notes {
       const std::vector<desk::notes::Row>* found = nullptr, std::string_view query = {}
   );
 
-  // "10:02", "Yesterday", "Mon", "12 Dec" or "12 Dec 2025".
-  [[nodiscard]] std::string timeLabel(std::chrono::system_clock::time_point time, std::chrono::system_clock::time_point now);
+  // "10:02" (or "10:02 AM"), "Yesterday", "Mon", "12 Dec" or "12 Dec 2025".
+  [[nodiscard]] std::string timeLabel(
+      std::chrono::system_clock::time_point time, std::chrono::system_clock::time_point now, const when::Clock& clock
+  );
 
   // The dot of a notebook, 0xRRGGBB: the same name always has the same colour.
   [[nodiscard]] std::uint32_t notebookColour(std::string_view name);

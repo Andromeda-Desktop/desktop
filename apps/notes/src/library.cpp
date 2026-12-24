@@ -47,6 +47,21 @@ namespace notes {
     }
   } // namespace
 
+  const Row* foundAgain(const Row& was, const Catalogue& now) {
+    Row file = was;
+    // A mount can give its file system another device number: one that no note has any more was renumbered.
+    if (std::ranges::none_of(now.rows, [&](const Row& row) { return row.device == was.device; })) {
+      if (const auto found = std::ranges::find(now.rows, was.inode, &Row::inode); found != now.rows.end()) {
+        file.device = found->device;
+      }
+    }
+    if (const Row* moved = movedTo(file, now)) {
+      return moved;
+    }
+    const auto found = std::ranges::find(now.rows, was.path, &Row::path);
+    return found != now.rows.end() && found->id == was.id ? &*found : nullptr;
+  }
+
   bool noteGone(const std::filesystem::path& folder, const std::filesystem::path& note) {
     std::error_code error;
     return std::filesystem::symlink_status(folder / note, error).type() == std::filesystem::file_type::not_found;

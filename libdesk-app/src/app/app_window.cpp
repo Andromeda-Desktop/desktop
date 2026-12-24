@@ -679,12 +679,16 @@ bool AppWindow::open() {
       m_surface->requestLayout();
     }
   });
+  // Not the active window until the compositor says so.
+  m_activated = false;
+  m_input.setWindowActive(false);
   m_surface->setStateCallback([this, wasMaximized = maximized, wasFullscreen = false,
                                wasActive = false](const ToplevelState& st) mutable {
     saveGeometry();
     if (st.activated != wasActive) {
       wasActive = st.activated;
       m_activated = st.activated;
+      m_input.setWindowActive(m_activated);
       if (m_activated) {
         static std::uint64_t focusCount = 0;
         m_focusOrder = ++focusCount;

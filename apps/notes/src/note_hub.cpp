@@ -68,7 +68,11 @@ namespace notes {
                                  std::function<void(Copied)> done) { keepFiles(view, std::move(files), std::move(done)); },
             .change = [this](std::uint64_t note, LateEdits edits) { apply(m_notes.change(note, std::move(edits))); },
             .pickPictures = [this, view](Files files) { pickPictures(view, std::move(files)); },
-            .pastePicture = [this](Files files) { notes::pastePicture(m_display, std::move(files)); }};
+            .pastePicture = [this](Files files) { notes::pastePicture(m_display, std::move(files)); },
+            .window = [this, view]() -> AppWindow* {
+              Host* at = drawn(view);
+              return at != nullptr ? &at->window() : nullptr;
+            }};
   }
 
   void NoteHub::open(View view, const std::filesystem::path& note, std::string text, bool editable, bool made) {

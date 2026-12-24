@@ -33,6 +33,10 @@ namespace notes {
     bool scanning = true; // the first look at the files still runs
   };
 
+  // The note an earlier run remembers by path, id, device, inode and time: the same file wherever it lies now, else the
+  // note of its id at its path, where another program can have written a new file. Null: it is gone.
+  [[nodiscard]] const desk::notes::Row* foundAgain(const desk::notes::Row& was, const Catalogue& now);
+
   // A rename event counts only while this holds: a note made at the old name since is another note.
   [[nodiscard]] bool noteGone(const std::filesystem::path& folder, const std::filesystem::path& note);
 

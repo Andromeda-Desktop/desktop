@@ -94,6 +94,8 @@ public:
 
   // Focus management
   void setFocus(InputArea* area);
+  // False while another window is the active one: the focused text field draws no caret. True until a host says.
+  void setWindowActive(bool active);
   // Swaps the text-input (IME) client of `area`; a focused area moves the input method to the new client at once.
   void setTextInputClient(InputArea& area, TextInputClient* client);
   void stashTabFocus();
@@ -149,6 +151,7 @@ private:
   // The trackers above the hovered area, told on the next change that the pointer left them.
   std::vector<std::pair<HoverTracker*, std::weak_ptr<bool>>> m_hoverTrackers;
   InputArea* m_focusedArea = nullptr;
+  bool m_windowActive = true;
   InputArea* m_capturedArea = nullptr; // held while any button is pressed
   TouchScrollGesture m_touchGesture;
   // Per axis: a finger scroll that has not ended, and the area that took it.

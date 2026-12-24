@@ -105,12 +105,14 @@ namespace notes {
     return notes;
   }
 
-  std::string timeLabel(std::chrono::system_clock::time_point time, std::chrono::system_clock::time_point now) {
+  std::string timeLabel(
+      std::chrono::system_clock::time_point time, std::chrono::system_clock::time_point now, const when::Clock& clock
+  ) {
     const std::tm then = localTime(time);
     const std::tm current = localTime(now);
     const auto age = std::chrono::sys_days(dateOf(current)) - std::chrono::sys_days(dateOf(then));
     if (age == std::chrono::days(0)) {
-      return formatStrftime("%H:%M", then);
+      return when::timeText(std::chrono::hours(then.tm_hour) + std::chrono::minutes(then.tm_min), clock);
     }
     if (age == std::chrono::days(1)) {
       return i18n::tr("notes.time.yesterday");

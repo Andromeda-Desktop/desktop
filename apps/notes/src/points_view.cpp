@@ -252,6 +252,7 @@ namespace notes {
     m_filter = content.filter;
     m_query = content.query;
     m_today = content.today;
+    m_clock = content.clock;
     if (m_cursor && *m_cursor >= lineCount()) {
       m_cursor = lineCount() == 0 ? std::nullopt : std::optional<std::size_t>(lineCount() - 1);
     }
@@ -617,7 +618,7 @@ namespace notes {
     line.chipBack->setVisible(point.when.has_value());
     line.chip->setVisible(point.when.has_value());
     if (point.when) {
-      const std::string label = timeText(*point.when, m_today);
+      const std::string label = chipText(*point.when, m_today, m_clock);
       const float wide = chipWidth(renderer, label, s);
       const bool due = !point.done && std::chrono::sys_days(point.when->date) <= std::chrono::sys_days(m_today);
       paintChip(renderer, *line.chipBack, *line.chip, label, due, wide, s);

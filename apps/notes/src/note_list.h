@@ -1,6 +1,7 @@
 #pragma once
 
 #include "notes/index.h"
+#include "page_time.h"
 #include "ui/controls/virtual_list_view.h"
 
 #include <cstddef>
@@ -21,7 +22,8 @@ namespace notes {
     explicit NoteList(std::filesystem::path folder) : m_folder(std::move(folder)) {}
 
     // The rows stay owned by the caller and must live until the next set().
-    void set(std::vector<const desk::notes::Row*> rows, std::filesystem::path selected, float scale);
+    void set(std::vector<const desk::notes::Row*> rows, std::filesystem::path selected, float scale,
+             when::Clock clock);
     void select(std::filesystem::path selected) { m_selected = std::move(selected); }
 
     [[nodiscard]] const std::vector<const desk::notes::Row*>& rows() const { return m_rows; }
@@ -44,6 +46,7 @@ namespace notes {
     std::vector<const desk::notes::Row*> m_rows;
     std::filesystem::path m_selected;
     float m_scale = 1.0F;
+    when::Clock m_clock;
   };
 
 } // namespace notes

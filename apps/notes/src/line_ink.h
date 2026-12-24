@@ -1,6 +1,7 @@
 #pragma once
 
 #include "notes/note.h"
+#include "page_time.h"
 #include "ui/palette.h"
 
 #include <chrono>
@@ -14,8 +15,9 @@ class Renderer;
 // How a line's check, time chip and highlight look, on a note's page and on the cards of Key Points.
 namespace notes {
 
-  // "16:00", "Today", "Fri", "3 Jan" or "3 Jan 09:30".
-  [[nodiscard]] std::string timeText(const desk::notes::When& when, std::chrono::year_month_day today);
+  // A chip's words: when::words with the desktop's word for today.
+  [[nodiscard]] std::string
+  chipText(const desk::notes::When& when, std::chrono::year_month_day today, const when::Clock& clock);
 
   [[nodiscard]] float chipWidth(Renderer& renderer, const std::string& text, float scale);
   // The chip's back and words, `width` wide; the caller places them.

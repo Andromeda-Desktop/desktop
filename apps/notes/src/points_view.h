@@ -58,6 +58,7 @@ namespace notes {
       const std::vector<desk::notes::Row>* found = nullptr;
       std::string query;
       std::chrono::year_month_day today;
+      when::Clock clock;
     };
     void show(const Content& content);
     // The note a new line goes to; empty: a new note is made.
@@ -103,6 +104,7 @@ namespace notes {
     PointFilter m_filter = PointFilter::Open;
     std::string m_query;
     std::chrono::year_month_day m_today;
+    when::Clock m_clock;
     std::vector<Card> m_cards;
     std::vector<CardPlace> m_places;
     float m_total = 0.0F;

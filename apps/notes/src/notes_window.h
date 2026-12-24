@@ -38,9 +38,9 @@ namespace notes {
   // The main window: places, list and the open note, or the key points of every note.
   class NotesWindow final : public NoteHub::Host {
   public:
-    // `keepOnTop` opens the note in the small window.
-    NotesWindow(AppWindow& window, Display& display, NoteHub& hub, LinkShare* link, std::function<void()> rowsShown,
-                std::function<void(const std::filesystem::path&)> keepOnTop);
+    // `keepOnTop` opens the note in the small window; `hour24` is the desktop's clock, read at each build.
+    NotesWindow(AppWindow& window, Display& display, NoteHub& hub, LinkShare* link, std::function<bool()> hour24,
+                std::function<void()> rowsShown, std::function<void(const std::filesystem::path&)> keepOnTop);
     ~NotesWindow();
 
     void setCatalogue(std::shared_ptr<const Catalogue> catalogue);
@@ -82,9 +82,11 @@ namespace notes {
     // With nothing shown, shows the row where the last shown note was, never `gone`.
     void ensureSelection(const std::filesystem::path& gone);
 
-    // `front`: in one column the page comes forward.
-    void select(const std::filesystem::path& note, bool front, bool focusPage);
-    void open(const std::filesystem::path& note, std::string text, bool focusPage, bool made = false);
+    // `front`: in one column the page comes forward. `line`: the page goes to it.
+    void select(const std::filesystem::path& note, bool front, bool focusPage,
+                const std::optional<desk::notes::LineRef>& line = {});
+    void open(const std::filesystem::path& note, std::string text, bool focusPage, bool made = false,
+              const std::optional<desk::notes::LineRef>& line = {});
     void closeNote();
 
     // Key Points and Today take the place of the list and the page.
@@ -140,6 +142,7 @@ namespace notes {
     NoteHub& m_hub;
     Library& m_library;
     LinkShare* m_link;
+    std::function<bool()> m_hour24;
     std::function<void()> m_rowsShown;
     std::function<void(const std::filesystem::path&)> m_keepOnTop;
 

@@ -65,10 +65,12 @@ namespace notes {
 
   } // namespace
 
-  void NoteList::set(std::vector<const desk::notes::Row*> rows, std::filesystem::path selected, float scale) {
+  void NoteList::set(std::vector<const desk::notes::Row*> rows, std::filesystem::path selected, float scale,
+                     when::Clock clock) {
     m_rows = std::move(rows);
     m_selected = std::move(selected);
     m_scale = scale;
+    m_clock = std::move(clock);
   }
 
   std::size_t NoteList::indexOf(const std::filesystem::path& path) const {
@@ -84,7 +86,7 @@ namespace notes {
     const desk::notes::Row& row = *m_rows[index];
     const std::string shown = row.title + '\n' + row.preview + '\n' + row.picture + '\n'
         + timeLabel(std::chrono::time_point_cast<std::chrono::system_clock::duration>(row.modified),
-                    std::chrono::system_clock::now());
+                    std::chrono::system_clock::now(), m_clock);
     return std::hash<std::string>{}(shown) * 2U + (row.path == m_selected ? 1U : 0U);
   }
 
@@ -127,7 +129,7 @@ namespace notes {
     item.title->setText(row.title);
     item.preview->setText(row.preview);
     item.time->setText(timeLabel(std::chrono::time_point_cast<std::chrono::system_clock::duration>(row.modified),
-                                 std::chrono::system_clock::now()));
+                                 std::chrono::system_clock::now(), m_clock));
     std::string picture = pictureFile(m_folder, row);
     if (picture != item.picture) {
       item.picture = std::move(picture);

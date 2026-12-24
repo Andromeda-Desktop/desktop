@@ -17,7 +17,8 @@ namespace notes {
 
   namespace {
     constexpr Logger kLog("notes");
-    constexpr const char* kPinnedKey = "/pin/note";
+    // The pinned note: `note` (its path), and the file it is: `id`, `device`, `inode`, `modified` (ns).
+    constexpr const char* kPinnedKey = "/pin";
     // Mockup board 4, logical px.
     constexpr std::uint32_t kPinWidth = 304;
     constexpr std::uint32_t kPinHeight = 392;
@@ -39,6 +40,8 @@ namespace notes {
         Library::Events{.catalogue =
                             [this](std::shared_ptr<const Catalogue> catalogue) {
                               m_catalogue = std::move(catalogue);
+                              followPinned();
+                              restorePinned();
                               // The last reads of a lost compositor's session reach windows with no nodes.
                               if (m_view != nullptr && m_view->window().isOpen()) {
                                 m_view->setCatalogue(m_catalogue);
@@ -63,7 +66,13 @@ namespace notes {
                               }
                             }});
     m_hub = std::make_unique<NoteHub>(*m_library, loop().display(), bus());
-    m_restorePin = state().get<std::string>(kPinnedKey, {});
+    const std::string pin = kPinnedKey;
+    m_restore.path = state().get<std::string>(pin + "/note", {});
+    m_restore.id = state().get<std::string>(pin + "/id", {});
+    m_restore.device = state().get<std::uint64_t>(pin + "/device", 0);
+    m_restore.inode = state().get<std::uint64_t>(pin + "/inode", 0);
+    m_restore.modified =
+        decltype(m_restore.modified)(std::chrono::nanoseconds(state().get<std::int64_t>(pin + "/modified", 0)));
     loop().addSource(&m_library->watcher());
   }
 
@@ -121,7 +130,7 @@ namespace notes {
                                    .sidebarRail = false,
                                    .floatingSidebarInset = NotesWindow::captionHeight()});
     m_view = std::make_unique<NotesWindow>(window, loop().display(), *m_hub, m_linkShare.get(),
-                                           [this] { listShown(); },
+                                           [this] { return hour24(); }, [this] { listShown(); },
                                            [this](const std::filesystem::path& note) { keepOnTop(note); });
     if (m_catalogue != nullptr) {
       m_view->setCatalogue(m_catalogue);
@@ -142,9 +151,28 @@ namespace notes {
       }
       window.activate(activationToken);
     }
-    // Once, after the main window: the small one the last run was left with.
-    if (const std::filesystem::path note = std::exchange(m_restorePin, {}); !note.empty()) {
-      keepOnTop(note);
+    m_activated = true;
+    restorePinned();
+  }
+
+  void NotesApp::restorePinned() {
+    if (!m_activated || m_restore.path.empty() || m_catalogue == nullptr || m_catalogue->scanning
+        || !m_catalogue->readable) {
+      return;
+    }
+    const desk::notes::Row was = std::exchange(m_restore, {});
+    if (const desk::notes::Row* now = foundAgain(was, *m_catalogue)) {
+      keepOnTop(now->path);
+    } else {
+      rememberPinned({});
+    }
+  }
+
+  void NotesApp::followPinned() {
+    const std::filesystem::path note = state().get<std::string>(std::string(kPinnedKey) + "/note", {});
+    if (m_restore.path.empty() && !note.empty()
+        && std::ranges::contains(m_catalogue->rows, note, &desk::notes::Row::path)) {
+      rememberPinned(note);
     }
   }
 
@@ -162,11 +190,13 @@ namespace notes {
                                      .fixedSize = true,
                                      .material = AppWindow::Material::Glass,
                                      .header = false});
-      m_pin = std::make_unique<PinWindow>(window, loop().display(), *m_hub, [this] {
-        if (m_pin != nullptr) {
-          closeWindow(m_pin->window());
-        }
-      });
+      m_pin = std::make_unique<PinWindow>(
+          window, loop().display(), *m_hub, [this] { return hour24(); },
+          [this] {
+            if (m_pin != nullptr) {
+              closeWindow(m_pin->window());
+            }
+          });
       m_pin->setMoved([this](const std::filesystem::path& moved) { rememberPinned(moved); });
       if (m_catalogue != nullptr) {
         m_pin->setCatalogue(m_catalogue);
@@ -176,12 +206,24 @@ namespace notes {
         return;
       }
     }
+    // A choice made now replaces the one still to be shown.
+    m_restore = {};
     m_pin->show(path);
     rememberPinned(path);
   }
 
   void NotesApp::rememberPinned(const std::filesystem::path& note) {
-    state().set(kPinnedKey, note.string());
+    nlohmann::json pin = {{"note", note.string()}};
+    if (m_catalogue != nullptr) {
+      if (const auto row = std::ranges::find(m_catalogue->rows, note, &desk::notes::Row::path);
+          row != m_catalogue->rows.end()) {
+        pin["id"] = row->id;
+        pin["device"] = row->device;
+        pin["inode"] = row->inode;
+        pin["modified"] = row->modified.time_since_epoch().count();
+      }
+    }
+    state().set(kPinnedKey, std::move(pin));
     state().save();
   }
 

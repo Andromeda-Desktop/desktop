@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/desk_app.h"
+#include "notes/index.h"
 
 #include <chrono>
 #include <filesystem>
@@ -40,11 +41,16 @@ namespace notes {
     void keepOnTop(const std::filesystem::path& note);
     // The note the small window holds, for the next start; empty when the user closed it.
     void rememberPinned(const std::filesystem::path& note);
+    // A save or another program can give that note a new file: the one remembered follows.
+    void followPinned();
+    // Once, after the main window and a full look at the files: the small one the last run was left with.
+    void restorePinned();
 
     std::chrono::steady_clock::time_point m_started = std::chrono::steady_clock::now();
     bool m_listLogged = false;
     bool m_exiting = false;
-    std::filesystem::path m_restorePin;
+    bool m_activated = false;
+    desk::notes::Row m_restore; // the pinned note still to be shown; empty path: none
     std::unique_ptr<LinkShare> m_linkShare;
     std::shared_ptr<const Catalogue> m_catalogue;
     std::unique_ptr<Library> m_library;

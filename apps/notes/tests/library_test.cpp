@@ -265,6 +265,58 @@ namespace {
     check(pumpUntil(window, [&] { return window.notes.shownGone(); }), "a removed note does not show as gone");
   }
 
+  // Notes moved, rewritten and removed while Notes is not running, as the next start finds them again.
+  void restored(const fs::path& base) {
+    const fs::path folder = base / "restored";
+    fs::create_directories(folder / "work");
+    const auto note = [](const std::string& id) { return "---\nid: " + id + "\n---\n# " + id + "\n"; };
+    for (const char* name : {"moved", "swapped", "rewritten", "removed", "replaced"}) {
+      put(folder / (std::string(name) + ".md"), note(name));
+    }
+    put(folder / "plain.md", "# plain\n");
+
+    const auto scanned = [](Window& window) {
+      return pumpUntil(window, [&] { return window.catalogue != nullptr && !window.catalogue->scanning; });
+    };
+    std::vector<desk::notes::Row> remembered;
+    {
+      Window window(folder);
+      check(scanned(window), "the notes were not read");
+      remembered = window.catalogue->rows;
+    }
+    check(remembered.size() == 6, "not every note is listed");
+    const auto was = [&](const fs::path& path) {
+      const auto row = std::ranges::find(remembered, path, &desk::notes::Row::path);
+      return row == remembered.end() ? desk::notes::Row{} : *row;
+    };
+
+    fs::rename(folder / "moved.md", folder / "work" / "moved.md");
+    fs::rename(folder / "plain.md", folder / "work" / "plain.md");
+    fs::rename(folder / "swapped.md", folder / "work" / "swapped.md");
+    put(folder / "swapped.md", note("another"));
+    put(folder / "work" / "new-file", note("rewritten") + "a line another program added\n");
+    fs::rename(folder / "work" / "new-file", folder / "rewritten.md");
+    fs::remove(folder / "removed.md");
+    fs::remove(folder / "replaced.md");
+    put(folder / "replaced.md", note("other"));
+
+    Window window(folder);
+    check(scanned(window), "the notes were not read again");
+    const auto now = [&](const desk::notes::Row& row) {
+      const desk::notes::Row* found = notes::foundAgain(row, *window.catalogue);
+      return found == nullptr ? fs::path() : found->path;
+    };
+    check(now(was("moved.md")) == "work/moved.md", "a moved note was not found");
+    check(now(was("plain.md")) == "work/plain.md", "a moved note without an id was not found");
+    check(now(was("swapped.md")) == "work/swapped.md", "another note at the old name was taken for the moved one");
+    check(now(was("rewritten.md")) == "rewritten.md", "a note written as a new file was not found at its path");
+    check(now(was("removed.md")).empty(), "a removed note was found");
+    check(now(was("replaced.md")).empty(), "another note at its name was taken for a removed one");
+    desk::notes::Row renumbered = was("moved.md");
+    renumbered.device += 1000;
+    check(now(renumbered) == "work/moved.md", "a moved note was lost with a new device number");
+  }
+
 } // namespace
 
 int main() {
@@ -275,6 +327,7 @@ int main() {
   }
   renames(made);
   moves(made);
+  restored(made);
   unsaved(made);
   copies(made);
   fs::remove_all(made);

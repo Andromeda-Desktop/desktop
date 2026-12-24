@@ -700,10 +700,23 @@ void InputDispatcher::setFocus(InputArea* area) {
   if (m_focusedArea != nullptr) {
     trackArea(m_focusedArea);
     m_focusedArea->dispatchFocusGain();
+    if (m_focusedArea != nullptr) {
+      m_focusedArea->dispatchWindowActive(m_windowActive);
+    }
     syncTextInputFocus();
   }
   if (m_focusChangeCallback) {
     m_focusChangeCallback(old, m_focusedArea);
+  }
+}
+
+void InputDispatcher::setWindowActive(bool active) {
+  if (active == m_windowActive) {
+    return;
+  }
+  m_windowActive = active;
+  if (m_focusedArea != nullptr) {
+    m_focusedArea->dispatchWindowActive(active);
   }
 }
 

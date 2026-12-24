@@ -39,6 +39,17 @@ namespace notes::when {
 
   } // namespace
 
+  Clock clockOf(bool hour24) {
+    // Locales that write 24 hours have no words for the halves of a day.
+    const auto word = [](int hour, const char* otherwise) {
+      std::tm tm{};
+      tm.tm_hour = hour;
+      std::string out = formatStrftime("%p", tm);
+      return out.empty() ? std::string(otherwise) : out;
+    };
+    return {.hour24 = hour24, .am = word(0, "AM"), .pm = word(12, "PM")};
+  }
+
   Date dateAt(std::time_t now) {
     std::tm local{};
     localtime_r(&now, &local);

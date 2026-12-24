@@ -21,6 +21,9 @@ namespace notes::when {
     std::string pm;
   };
 
+  // The locale's words for the halves of a day, "AM" and "PM" where it has none.
+  [[nodiscard]] Clock clockOf(bool hour24);
+
   // The local date at `now`.
   [[nodiscard]] Date dateAt(std::time_t now);
 
