@@ -6,7 +6,9 @@
   name is cut and its tooltip gives it whole (user, 2026-12-23).
 - **Tools (every layout):** what the user reaches for sits apart from the state of the system: tray apps, Shelf,
   clipboard, capture (user, 2026-12-23). The tray is first, so an app coming or going moves none of the others. The
-  Shelf says how many files it holds and takes files dropped on it; the clipboard shows a check for 1.5 s after a copy.
+  Shelf says how many files it holds and takes files dropped on it; the clipboard shows a check for 1.5 s after a copy,
+  and its tooltip gives the last text, not while the screen is shared. A bar whose user rearranged any lane gets no
+  tools: it stays as it is (user, 2026-12-24).
 - **Taskbar (Windows layout):** nothing on it moves or resizes because of what is open or running (user, 2026-12-23).
   Start keeps one place, set by the bar's width alone; apps are added after it. Left of Start are fixed places of
   180, 4 apart, 12 from the edge: none below 1064, one from there, two from 1248, three from 1432, four from 1616.
