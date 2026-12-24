@@ -83,11 +83,13 @@ void Announcer::banner(std::uint32_t id, std::string_view title, std::string_vie
 }
 
 void Announcer::status(std::string_view text) {
-  if (!listening() || text == m_status) {
+  if (text == m_status) {
     return;
   }
   m_status = text;
-  say(text, false);
+  if (!text.empty()) {
+    say(text, false);
+  }
 }
 
 void Announcer::osd(const OsdContent& content) {
