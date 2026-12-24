@@ -6,7 +6,6 @@
 #include <string>
 
 class AnimationManager;
-class Flex;
 class Node;
 class Renderer;
 
@@ -21,13 +20,18 @@ public:
   void show(std::string text, std::string actionLabel, std::function<void()> action);
   void hide();
   // Adds the capsule to a newly built content of width x height.
-  void attach(Flex& content, Renderer& renderer, float scale, float width, float height);
+  void attach(Node& content, Renderer& renderer, float scale, float width, float height);
   void detach();
+  // The content has another size without being built again.
+  void resize(float width, float height);
+  // The window goes, and its animations with it.
+  void close();
   // Matches the capsule to the message. Returns the old nodes: drop them after the input forgot them.
   [[nodiscard]] std::unique_ptr<Node> sync(Renderer& renderer);
 
 private:
   void addCapsule(Renderer& renderer);
+  void place();
   void animate();
   void apply();
 
@@ -42,7 +46,7 @@ private:
   float m_grown;
   std::uint32_t m_fadeAnim = 0;
   std::uint32_t m_growAnim = 0;
-  Flex* m_content = nullptr;
+  Node* m_content = nullptr;
   Node* m_capsule = nullptr;
   float m_scale = 1.0F;
   float m_width = 0.0F;
