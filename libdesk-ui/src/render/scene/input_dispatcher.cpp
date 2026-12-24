@@ -2,6 +2,9 @@
 
 #include "core/input/keybind_matcher.h"
 #include "core/input/pointer_axis.h"
+#include "core/log.h"
+#include "i18n/i18n_service.h"
+#include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "platform/text_input_service.h"
@@ -14,6 +17,7 @@
 #include <vector>
 
 namespace {
+  constexpr Logger kLog("input");
   constexpr float kTouchScrollSlop = 8.0F;
   constexpr double kAxisLockSlop = 8.0;
   constexpr auto kAxisLockGap = std::chrono::milliseconds(100);
@@ -63,6 +67,28 @@ namespace {
       }
     }
     return nullptr;
+  }
+
+  // The trail of what the user pressed (protocols/action_trail.h). A label is logged only when it is one of our own
+  // texts: others name files, windows, people and messages.
+  void logUse(const InputArea& area, const char* verb) {
+    const Accessible* control = nullptr;
+    for (const Node* node = &area; node != nullptr; node = node->parent()) {
+      const Accessible* accessible = node->accessible();
+      if (accessible != nullptr && accessibleRoleNeedsName(accessible->role)) {
+        control = accessible;
+        break;
+      }
+    }
+    if (control == nullptr || control->role == AccessibleRole::Window || control->role == AccessibleRole::Dialog) {
+      return;
+    }
+    const std::string_view label = i18n::Service::instance().englishOf(control->name);
+    if (label.empty()) {
+      kLog.debug("{} a {}", verb, accessibleRoleName(control->role));
+    } else {
+      kLog.debug("{} the {} \"{}\"", verb, accessibleRoleName(control->role), label);
+    }
   }
 
 } // namespace
@@ -323,6 +349,9 @@ bool InputDispatcher::pointerButton(
     if (m_pressChangeCallback) {
       m_pressChangeCallback(*target, button, pressed);
     }
+    if (pressed) {
+      logUse(*target, "pressed");
+    }
     target->dispatchPress(localX, localY, button, pressed, x, y, serial, time);
     if (pressed) {
       if (m_capturedArea == nullptr) {
@@ -578,6 +607,9 @@ void InputDispatcher::keyEvent(
     }
   }
   if (m_focusedArea != nullptr) {
+    if (pressed && !preedit && KeybindMatcher::matches(KeybindAction::Validate, sym, modifiers)) {
+      logUse(*m_focusedArea, "confirmed");
+    }
     m_focusedArea->dispatchKey(sym, utf32, modifiers, pressed, preedit);
   }
 }

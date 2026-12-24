@@ -2,6 +2,7 @@
 
 #include "cli/schema_msg.h"
 #include "ipc/ipc_invocation_context.h"
+#include "protocols/action_trail.h"
 #include "protocols/ipc_channel.h"
 
 #include <functional>
@@ -191,6 +192,9 @@ private:
   // The connection whose command runs now, for takeReply().
   mutable std::optional<SocketReply> m_socketReply;
   mutable int m_executeDepth = 0;
+  mutable andromeda::trail::Repeats m_repeats;
+  // The log line of a command and what ran it; empty for a repeat that the log already shows.
+  [[nodiscard]] std::string trailText(std::string_view commandLine) const;
   std::vector<Subscriber> m_subscribers;
   // Registration order is retained; --help output is sorted for display.
   std::vector<std::pair<std::string_view, HandlerEntry>> m_handlers;
