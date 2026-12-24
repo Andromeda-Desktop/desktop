@@ -27,14 +27,17 @@ GreeterSync::~GreeterSync() { greeter::setLockWallpaperBakeReady({}); }
 void GreeterSync::start() {
   m_lockscreen = m_config.config().lockscreen;
   m_clock24h = formatIs24Hour(m_config.config().shell.timeFormat);
+  m_language = i18n::Service::instance().language();
   greeter::setLockWallpaperBakeReady([this] { scheduleAuto(); });
 }
 
 void GreeterSync::onConfigReload() {
   const bool clock24h = formatIs24Hour(m_config.config().shell.timeFormat);
-  if (m_config.config().lockscreen != m_lockscreen || clock24h != m_clock24h) {
+  const std::string_view language = i18n::Service::instance().language();
+  if (m_config.config().lockscreen != m_lockscreen || clock24h != m_clock24h || language != m_language) {
     m_lockscreen = m_config.config().lockscreen;
     m_clock24h = clock24h;
+    m_language = language;
     scheduleAuto();
   }
 }

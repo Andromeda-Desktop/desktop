@@ -4,6 +4,7 @@
 
 #include "core/files/file_info.h"
 #include "core/files/volumes.h"
+#include "i18n/i18n.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
 #include "ui/builders.h"
@@ -166,7 +167,7 @@ namespace {
     return c;
   }
 
-  std::unique_ptr<Node> heading(const char* text, float s) {
+  std::unique_ptr<Node> heading(std::string text, float s) {
     auto row = ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP16 * s, .height = Tokens::spaceP32 * s});
     row->addChild(ui::label({.text = std::string(text), .fontSize = Style::fontSizeCaption * s,
                              .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label2)}));
@@ -218,7 +219,7 @@ std::unique_ptr<Node> buildThisPc(float scale, ThisPcOptions options) {
   content->setGap(Tokens::spaceP8 * s);
   content->setPadding(Tokens::spaceP16 * s, 0.0F);
 
-  content->addChild(heading("Folders", s));
+  content->addChild(heading(i18n::tr("file-browser.group.folders"), s));
   auto folders = std::make_unique<CellGrid>(kFolderCellW * s, kFolderCellH * s, Tokens::spaceP8 * s);
   for (const ThisPcPlace& place : shared->folders) {
     auto c = cell(s, opener(place));
@@ -237,7 +238,7 @@ std::unique_ptr<Node> buildThisPc(float scale, ThisPcOptions options) {
   foldersPad->addChild(std::move(folders));
   content->addChild(std::move(foldersPad));
 
-  content->addChild(heading("Devices and drives", s));
+  content->addChild(heading(i18n::tr("file-browser.place.drives"), s));
   auto drives = std::make_unique<CellGrid>(kDriveMinW * s, kDriveH * s, Tokens::spaceP8 * s, kDriveMaxW * s);
   for (const Volume& v : listVolumes()) {
     const double used = v.totalBytes > 0 ? 1.0 - (static_cast<double>(v.freeBytes) / static_cast<double>(v.totalBytes)) : 0.0;

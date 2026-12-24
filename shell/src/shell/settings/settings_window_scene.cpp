@@ -2318,6 +2318,7 @@ void SettingsWindow::buildScene(std::uint32_t width, std::uint32_t height) {
   if (m_renderContext == nullptr || m_surface == nullptr) {
     return;
   }
+  m_sceneLanguage = i18n::Service::instance().language();
   SettingsProfileWatch totalProfileWatch;
   SettingsProfileWatch phaseProfileWatch;
   Renderer& renderer = m_surface->renderTarget().renderer();

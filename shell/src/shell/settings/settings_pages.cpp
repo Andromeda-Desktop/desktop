@@ -64,6 +64,7 @@ namespace settings {
         {"default-apps", kApps, "apps", kDefaultApps},
         {"privacy", kSys, "shield-lock", kPrivacy},
         {"date-time", kSys, "clock", kDateTime},
+        {"language", kSys, "language", kLanguage},
         {"software-update", kSys, "download", {}},
         {"about", kSys, "info-circle", kAbout},
         {"services", kMore, "adjustments-horizontal", kServices},
@@ -71,8 +72,7 @@ namespace settings {
         {"automation", kMore, "link", kAutomation},
         {"problems", kMore, "alert-triangle", {}},
         {"users", kSys, "user", {}, false},
-        {"language", kSys, "language", kLanguage, false, "date-time"},
-    }};
+            }};
 
     // Legacy section ids that no longer name a page of their own.
     struct Alias {
@@ -356,6 +356,8 @@ namespace settings {
         {"calendar.dedupe_events", "calendar-reminders", true},
         {"calendar.reminders.default_lead_minutes", "calendar-reminders"},
         {"datetime.local_rtc", "clock", true},
+        // Language
+        {"shell.lang", "~language", true},
         // Problems
         {"andromeda.general.developer_diagnostics", "diagnostics", true},
     });

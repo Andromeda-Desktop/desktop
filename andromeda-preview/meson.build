@@ -94,7 +94,7 @@ executable('andromeda-preview',
   cpp_args: ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"'],
   install: true,
 )
-install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'preview')
+install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'preview', strip_directory: true)
 
 configure_file(
   input: 'data/org.gnome.NautilusPreviewer.service.in',
