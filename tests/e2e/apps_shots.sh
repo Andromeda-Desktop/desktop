@@ -85,6 +85,11 @@ for look in light:2 dark:1; do
   run env DBUS_SESSION_BUS_ADDRESS="$BUS" ANDROMEDA_PREVIEW_HELPER="$ROOT/apps/viewer/build/subprojects/andromeda-preview/andromeda-preview-helper" ANDROMEDA_LOG_LEVEL=debug \
     "$ROOT/apps/viewer/build/andromeda-viewer" "$RUNTIME/files/Trail guide.pdf" > "$OUT/viewer-$t.log" 2>&1 &
   sleep 4; run grim "$OUT/viewer-1-open-$t.png"
+  act $V view.page-view; sleep 0.8; run grim "$OUT/viewer-3-page-view-$t.png"; run wtype -k Escape; sleep 0.4
+  act $V view.two-pages; sleep 1; run grim "$OUT/viewer-4-two-pages-$t.png"
+  act $V view.page-view; sleep 0.8; run grim "$OUT/viewer-5-page-view-two-$t.png"; run wtype -k Escape; sleep 0.4
+  act $V view.dark-paper; sleep 1; run grim "$OUT/viewer-6-dark-paper-$t.png"
+  act $V view.dark-paper; act $V view.two-pages; sleep 0.6
   act $V file.print; sleep 1; run grim "$OUT/viewer-2-no-print-window-$t.png"
   pkill -f andromeda-viewer; kill "$settings" "$BUS_PID"; sleep 0.5
 done
