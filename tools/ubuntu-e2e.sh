@@ -52,7 +52,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
     [ -f indexer/build/build.ninja ] || { rm -rf indexer/build && meson setup indexer/build indexer; }
     # The apps, daemons and helpers the scripts start, at the paths they look for. Files and Terminal link libghostty-vt.
     tools/build-libghostty.sh &&
-    for dir in apps/files apps/terminal apps/viewer apps/player libdesk-app; do
+    for dir in apps/files apps/terminal apps/viewer apps/player apps/editor libdesk-app; do
       [ -f $dir/build/build.ninja ] || { rm -rf $dir/build && meson setup --buildtype=debug $dir/build $dir; } || exit 10
     done
     [ -f andromeda-preview/build-debug/build.ninja ] || { rm -rf andromeda-preview/build-debug &&
@@ -61,7 +61,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
     meson compile -C compositor/build-debug --ninja-args=-k0 && meson compile -C shell/build-debug --ninja-args=-k0 &&
       ninja -C shell/build-debug meson-test-prereq && # what only a test needs, such as the fake NVIDIA library
       meson compile -C indexer/build &&
-      for dir in apps/files apps/terminal apps/viewer apps/player libdesk-app; do meson compile -C $dir/build --ninja-args=-k0 || exit 10; done &&
+      for dir in apps/files apps/terminal apps/viewer apps/player apps/editor libdesk-app; do meson compile -C $dir/build --ninja-args=-k0 || exit 10; done &&
       meson compile -C andromeda-preview/build-debug && (cd system && cargo build)
   } > /src/build.log 2>&1 || exit 10
   { meson test -C compositor/build-debug --no-rebuild --print-errorlogs
@@ -108,7 +108,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
     rc=0; bash "$t" > "$d/$n.log" 2>&1 || rc=$?
     case $rc in 0) echo "pass $n" ;; 77) echo "skip $n" ;; *) echo "FAIL $n"; why "$n"; echo "$n" >> /src/e2e-failed.txt ;; esac
   done
-  mkdir -p /src/e2e-logs && cp "$d"/*.log /src/e2e-logs/ 2> /dev/null
+  mkdir -p /src/e2e-logs && cp "$d"/*.log /src/e2e-logs/ 2> /dev/null; mkdir -p /src/e2e-logs/shots; find artifacts -name "*.png" -exec cp --parents {} /src/e2e-logs/shots/ \; 2> /dev/null; meson test -C libdesk-app/build --no-rebuild --print-errorlogs print_dialog file_chooser > /src/e2e-logs/libdesk-app-tests.log 2>&1; meson test -C apps/editor/build --no-rebuild --print-errorlogs > /src/e2e-logs/editor-tests.log 2>&1; meson test -C apps/viewer/build --no-rebuild --print-errorlogs > /src/e2e-logs/viewer-tests.log 2>&1
   [ -z "${unit:-}" ] || exit 11
   [ ! -s /src/e2e-failed.txt ] || exit 12
 ' || status=$?
