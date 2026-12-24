@@ -461,6 +461,14 @@ namespace desk::notes {
       return note.addLine(before, edit.content) ? std::expected<void, Failure>() : std::unexpected(Failure::Refused);
     }
 
+    std::expected<void, Failure> applyEdit(Note& note, const RetimeLine& edit) {
+      const auto at = findLine(note, edit.line);
+      if (!at) {
+        return std::unexpected(Failure::LineNotFound);
+      }
+      return note.setWhen(*at, edit.when) ? std::expected<void, Failure>() : std::unexpected(Failure::Refused);
+    }
+
     std::string nowStamp() {
       return std::format("{:%FT%TZ}", std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
     }

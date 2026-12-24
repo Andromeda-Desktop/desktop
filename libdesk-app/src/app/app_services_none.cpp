@@ -20,6 +20,7 @@ namespace {
     [[nodiscard]] float textScale() const override { return 1.0F; }
     [[nodiscard]] bool holdMotion() const override { return false; }
     [[nodiscard]] bool hour24() const override { return true; }
+    [[nodiscard]] bool noteReminders() const override { return false; }
     void setColorScheme(ColorScheme scheme) override {
       const bool light = scheme == ColorScheme::Light;
       setResolvedThemeLight(light);

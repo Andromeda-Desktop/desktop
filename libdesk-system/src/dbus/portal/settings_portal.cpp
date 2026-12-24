@@ -60,6 +60,7 @@ namespace {
       {kAndromeda, "liquid-tint", [](const Values& v) -> Value { return v.liquidTint; }},
       {kAndromeda, "liquid-blur", [](const Values& v) -> Value { return v.liquidBlur; }},
       {kAndromeda, "language", [](const Values& v) -> Value { return v.language; }},
+      {kAndromeda, "note-reminders", [](const Values& v) -> Value { return v.noteReminders; }},
       {kWmPreferences, "button-layout", [](const Values& v) -> Value { return v.buttonLayout; }},
       {kInterfaceSettings, "clock-format", [](const Values& v) -> Value { return v.clockFormat; }},
   };
@@ -188,6 +189,11 @@ void SettingsPortal::setReducedMotion(bool reduce) {
 void SettingsPortal::setAnimationSpeed(double speed) {
   m_staged.animationSpeed = speed;
   stage("animation-speed");
+}
+
+void SettingsPortal::setNoteReminders(bool on) {
+  m_staged.noteReminders = on ? 1 : 0;
+  stage("note-reminders");
 }
 
 void SettingsPortal::setLanguage(const std::string& language) {

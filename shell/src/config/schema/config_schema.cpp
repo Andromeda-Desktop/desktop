@@ -2629,6 +2629,21 @@ namespace noctalia::config::schema {
     return s;
   }
 
+  const Schema<NotesConfig>& notesSchema() {
+    static const Schema<NotesConfig> s = {
+        field(
+            &NotesConfig::reminders, "reminders",
+            RowSpec{
+                .section = "calendar",
+                .group = "calendar-reminders",
+                .label = "services.note-reminders",
+                .tags = "note reminder notification alarm time",
+            }
+        ),
+    };
+    return s;
+  }
+
   const Schema<StorageConfig>& storageSchema() {
     static const Schema<StorageConfig> s = {
         custom<StorageConfig>(

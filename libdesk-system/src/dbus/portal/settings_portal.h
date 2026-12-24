@@ -42,6 +42,8 @@ public:
   // org.andromeda.appearance ui-scale and text-scale (factors, 1 = default): apps scale their windows and text;
   // corner-radius-scale (0..2, 1 = default) scales their corner radii.
   void setScales(double uiScale, double textScale, double cornerRadiusScale);
+  // org.andromeda.appearance note-reminders (1 = on): the Notes app says when a line will remind.
+  void setNoteReminders(bool on);
   // org.andromeda.appearance language: the shell's language tag; empty means each app reads its locale environment.
   void setLanguage(const std::string& language);
   // org.andromeda.appearance glass-tint, glass-blur, glass-lens, window-glass-tint and window-glass-blur (0..1),
@@ -69,6 +71,7 @@ public:
     double textScale = 1.0;
     double cornerRadiusScale = 1.0;
     std::string language;
+    std::uint32_t noteReminders = 0;
     double glassTint = 0.0;
     double glassBlur = 0.5;
     double glassLens = 0.5;

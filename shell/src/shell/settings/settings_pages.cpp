@@ -355,8 +355,8 @@ namespace settings {
     });
     // Rows the Date and Time page draws in its own Formats and Calendar cards.
     constexpr auto kHandDrawnRows = std::to_array<std::string_view>(
-        {"calendar.enabled", "calendar.reminders.enabled", "control_center.calendar.show_week_numbers",
-         "shell.time_format", "shell.date_format", "wallpaper.picture"}
+        {"calendar.enabled", "calendar.reminders.enabled", "notes.reminders",
+         "control_center.calendar.show_week_numbers", "shell.time_format", "shell.date_format", "wallpaper.picture"}
     );
 
     // The row's config path without the bar's name and without the display a bar or dock change is for.

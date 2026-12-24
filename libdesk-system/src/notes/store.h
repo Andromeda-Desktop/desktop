@@ -1,5 +1,7 @@
 #pragma once
 
+#include "notes/note.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -60,7 +62,13 @@ namespace desk::notes {
     std::string content;
   };
 
-  using LineEdit = std::variant<CheckLine, ChangeLine, AddLine>;
+  // Gives the line another day and time; LineNotFound when the line is gone.
+  struct RetimeLine {
+    LineRef line;
+    When when;
+  };
+
+  using LineEdit = std::variant<CheckLine, ChangeLine, AddLine, RetimeLine>;
 
   // The edits of Store::edit, on a whole note's text that is held in memory.
   [[nodiscard]] std::expected<std::string, Failure> editText(std::string text, std::span<const LineEdit> edits);

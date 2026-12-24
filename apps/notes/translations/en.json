@@ -57,6 +57,7 @@
     "pictures-type": "Pictures",
     "placeholder": "Write, or drop a file here",
     "previous-month": "Previous month",
+    "reminds-at": "Reminds you at {time}",
     "remove-time": "Remove",
     "saved-beside": "Saved as a new note beside it",
     "time": "Time",

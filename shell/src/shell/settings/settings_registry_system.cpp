@@ -211,6 +211,8 @@ namespace settings {
     };
     appendRow(entries, reminderRows, "default_lead_minutes");
     entries.back().visibleWhen = remindersOn;
+    auto noteRows = generateSchemaEntries(noctalia::config::schema::notesSchema(), cfg.notes, {"notes"});
+    appendRow(entries, noteRows, "reminders");
     {
       // timedated keeps the RTC mode in /etc/adjtime (third line LOCAL or UTC).
       std::ifstream adjtime("/etc/adjtime");

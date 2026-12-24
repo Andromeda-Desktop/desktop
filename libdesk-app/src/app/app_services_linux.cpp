@@ -126,6 +126,7 @@ namespace {
     [[nodiscard]] float textScale() const override { return m_appearance->textScale(); }
     [[nodiscard]] bool holdMotion() const override { return m_appearance->holdMotion(); }
     [[nodiscard]] bool hour24() const override { return m_appearance == nullptr || m_appearance->hour24(); }
+    [[nodiscard]] bool noteReminders() const override { return m_appearance != nullptr && m_appearance->noteReminders(); }
     void setColorScheme(ColorScheme scheme) override {
       if (m_appearance != nullptr) m_appearance->setScheme(scheme);
     }

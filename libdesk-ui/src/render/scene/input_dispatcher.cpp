@@ -149,6 +149,7 @@ void InputDispatcher::pointerEnter(float x, float y, std::uint32_t serial) {
   m_lastPointerX = x;
   m_lastPointerY = y;
   m_hasPointerPosition = true;
+  m_surfaceMoved = false;
   updateHover(x, y, serial);
 }
 
@@ -174,7 +175,8 @@ void InputDispatcher::pointerMotion(float x, float y, std::uint32_t serial) {
     m_lastSerial = serial;
   }
   // Rulebook 11: pointer use hides the key focus ring; a repeat of the same position is not use.
-  const bool moved = m_hasPointerPosition && (x != m_lastPointerX || y != m_lastPointerY);
+  const bool moved = !std::exchange(m_surfaceMoved, false) && m_hasPointerPosition
+      && (x != m_lastPointerX || y != m_lastPointerY);
   if (moved && std::exchange(s_focusVisible, false) && m_focusedArea != nullptr) {
     m_focusedArea->dispatchFocusVisibleChange();
   }

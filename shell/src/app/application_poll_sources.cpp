@@ -83,6 +83,7 @@ std::vector<PollSource*> Application::currentPollSources() {
   sources.push_back(&m_poll.weather);
   sources.push_back(&m_poll.calendar);
   sources.push_back(&m_poll.calendarReminder);
+  sources.push_back(&m_noteReminders);
   sources.push_back(&m_thumbnailService);
   sources.push_back(&m_asyncTextureCache);
   sources.push_back(&m_sharedTextureCache);

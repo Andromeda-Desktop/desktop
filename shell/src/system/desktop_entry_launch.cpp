@@ -267,7 +267,11 @@ namespace {
         if (options.desktopActionId.empty()) {
           call->withArguments(platformData);
         } else {
-          call->withArguments(options.desktopActionId, std::vector<sdbus::Variant>{}, platformData);
+          std::vector<sdbus::Variant> arguments;
+          for (const std::string& argument : options.actionArguments) {
+            arguments.emplace_back(argument);
+          }
+          call->withArguments(options.desktopActionId, arguments, platformData);
         }
       } catch (const sdbus::Error& error) {
         if (!missing) {

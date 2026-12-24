@@ -36,6 +36,7 @@ namespace noctalia::config::schema {
   const Schema<HotCornersConfig>& hotCornersSchema();
   const Schema<CalendarConfig::Reminders>& calendarRemindersSchema();
   const Schema<CalendarConfig>& calendarSchema();
+  const Schema<NotesConfig>& notesSchema();
   const Schema<HooksConfig>& hooksSchema();
   const Schema<IdleConfig>& idleSchema();
   const Schema<WallpaperConfig>& wallpaperSchema();
