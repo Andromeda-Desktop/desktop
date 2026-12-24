@@ -39,9 +39,12 @@ jobs:
         working-directory: link
         run: |
           cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
           cargo test
           cargo deny check
+      - name: Lint
+        if: always()
+        working-directory: link
+        run: cargo clippy --all-targets -- -D warnings
 
   link-e2e:
     runs-on: ubuntu-latest
