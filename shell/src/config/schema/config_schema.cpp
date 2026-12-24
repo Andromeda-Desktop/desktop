@@ -1,6 +1,7 @@
 #include "config/schema/config_schema.h"
 
 #include "config/config_types.h"
+#include "config/desktop_widget_form.h"
 #include "config/schema/config_sections.h"
 #include "config/schema/diagnostics.h"
 #include "config/schema/engine.h"
@@ -2708,10 +2709,14 @@ namespace noctalia::config::schema {
       if (path.size() <= 3) {
         return true;
       }
-      static const std::unordered_set<std::string> kWidgetKeys = {
-          "id",        "type",       "output",   "cx",     "cy",     "placement_width", "placement_height",
-          "box_width", "box_height", "rotation", "flip_x", "flip_y", "enabled",         "settings",
-      };
+      static const std::unordered_set<std::string> kWidgetKeys = [] {
+        std::unordered_set<std::string> keys = {
+            "id",        "type",       "output",   "cx",     "cy",     "placement_width", "placement_height",
+            "box_width", "box_height", "rotation", "flip_x", "flip_y", "enabled",         "settings",
+        };
+        keys.insert(kGridSpotKeys.begin(), kGridSpotKeys.end());
+        return keys;
+      }();
       if (!kWidgetKeys.contains(path[3])) {
         return false;
       }

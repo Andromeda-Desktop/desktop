@@ -1,15 +1,18 @@
 #pragma once
 
 #include "config/config_types.h"
-#include "shell/desktop/desktop_widget_layout.h"
 #include "shell/desktop/desktop_widget_services.h"
+#include "shell/desktop/editor/desktop_widgets_editor_types.h"
 #include "shell/desktop/wallpaper_mask.h"
+#include "shell/desktop/widget_layout.h"
 #include "ui/dialogs/layer_popup_host.h"
 
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <vector>
 
+class CompositorPlatform;
 class DesktopWidgetsEditor;
 class DesktopWidgetsHost;
 class LockscreenWidgetsController;
@@ -18,8 +21,6 @@ class RenderContext;
 class WaylandConnection;
 struct KeyboardEvent;
 struct PointerEvent;
-
-using DesktopWidgetsSnapshot = DesktopWidgetsConfig;
 
 struct DesktopWidgetsControllerServices {
   DesktopWidgetServices widgets;
@@ -76,22 +77,41 @@ public:
   void onKeyboardEvent(const KeyboardEvent& event);
 
 private:
-  void loadSnapshotFromConfig();
-  void saveSnapshotToConfig();
+  void loadFromConfig();
+  // Saves the layout when it differs from what was last read or saved. Without `userEdit` only a layout the
+  // overrides already hold is written.
+  void saveLayout(bool userEdit, const DesktopWidgetsGridState& grid);
+  // Lays the widgets out again on the current screens, once, on the next main loop turn.
+  void scheduleRelayout();
+  void relayout();
+  [[nodiscard]] std::vector<desktop_widgets::LayoutScreen> layoutScreens() const;
+  // Puts the editor's changes into the layout.
+  void applyEdits(std::vector<DesktopWidgetState>& widgets);
+  void finishEdit(DesktopWidgetsEditorSnapshot result);
   void applyVisibility();
   void handleConfigReload();
-  void normalizeSnapshot();
   void syncWallpaperMasks();
   void pruneWallpaperMasks();
   [[nodiscard]] bool runtimeWantsVisible() const noexcept;
+  [[nodiscard]] float uiScale() const;
 
   WaylandConnection* m_wayland = nullptr;
   ConfigService* m_config = nullptr;
+  CompositorPlatform* m_platform = nullptr;
   LockscreenWidgetsController* m_lockscreenWidgets = nullptr;
   RenderContext* m_renderContext = nullptr;
 
-  DesktopWidgetsSnapshot m_snapshot;
-  desktop_widgets::PlacementMapper m_placementMapper;
+  desktop_widgets::WidgetLayout m_layout;
+  // The desktop section as the config last held it, and as it was last read into the layout or handed to a save.
+  DesktopWidgetsConfig m_configSeen;
+  DesktopWidgetsConfig m_requested;
+  // What the open editor was last given, to tell its changes apart.
+  std::vector<DesktopWidgetState> m_editorBase;
+  bool m_userEdited = false;
+  bool m_loaded = false;
+  bool m_relayoutPending = false;
+  float m_uiScale = 1.0F;
+  std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   OutputWallpaperMaskMap m_wallpaperMasks;
   bool m_initialized = false;
   bool m_displaySuppressed = false;

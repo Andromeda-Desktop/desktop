@@ -74,6 +74,11 @@ public:
     m_boxWidth = width;
     m_boxHeight = height;
   }
+  // For a widget without a box: layout() scales larger content down to this size, never up. 0 means no limit.
+  void setFitLimit(float width, float height) noexcept {
+    m_limitWidth = width;
+    m_limitHeight = height;
+  }
   // Font family for the widget's text (empty = inherit the shell font). Stored here and applied to
   // labels during layout() so it survives widget rebuilds, not just live setting changes.
   void setFontFamily(const std::string& family) { m_fontFamily = family; }
@@ -158,6 +163,8 @@ protected:
   float m_baseScale = 1.0F;
   float m_boxWidth = 0.0F;
   float m_boxHeight = 0.0F;
+  float m_limitWidth = 0.0F;
+  float m_limitHeight = 0.0F;
   std::string m_fontFamily; // empty = inherit the shell font
   // High-water marks of the natural content size (measured at base scale), so the box-fit factor
   // tracks the widest content ever seen rather than the live content. This keeps the font size

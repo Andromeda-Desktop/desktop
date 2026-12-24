@@ -1,6 +1,7 @@
 #pragma once
 
 #include "compositors/keyboard_backend.h"
+#include "compositors/output_backend.h"
 #include "compositors/workspace_backend.h"
 #include "compositors/shell_wayland_connection.h"
 #include "ui/signal.h"
@@ -219,6 +220,9 @@ public:
   [[nodiscard]] bool drivesPhysicalDisplays() const;
   [[nodiscard]] bool shouldSuppressLockTransition() const;
   void setOutputPowerChangeCallback(const ChangeCallback& callback);
+  // Connector name -> work area, asked of the compositor each time; nullopt where the compositor has no work areas.
+  [[nodiscard]] std::optional<std::unordered_map<std::string, OutputWorkArea>> outputWorkAreas() const;
+  void setOutputWorkAreaChangeCallback(const ChangeCallback& callback);
   // Runs while the removed wl_output is still bound, before the output change callback.
   void setOutputRemovedCallback(std::function<void(wl_output*)> callback) { m_outputRemovedCallback = std::move(callback); }
 

@@ -1,0 +1,135 @@
+#include "config/desktop_widget_form.h"
+
+#include "core/log.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <utility>
+
+namespace noctalia::config {
+  namespace {
+
+    constexpr Logger kLog("config");
+
+    // Indexed by WidgetSize.
+    constexpr std::array<std::string_view, 4> kSizeNames{"mini", "small", "medium", "large"};
+
+    int gridIndex(const toml::table& widget, std::string_view key) {
+      const auto value = widget[key].value<std::int64_t>().value_or(0);
+      return static_cast<int>(
+          std::clamp<std::int64_t>(value, std::numeric_limits<int>::min(), std::numeric_limits<int>::max())
+      );
+    }
+
+    float number(const toml::table& widget, std::string_view key) {
+      return static_cast<float>(finiteDouble(widget[key]).value_or(0.0));
+    }
+
+    float extent(const toml::table& widget, std::string_view key) { return std::max(0.0F, number(widget, key)); }
+
+    GridSpot readGridSpot(const toml::table& widget, std::string_view context) {
+      GridSpot spot;
+      if (const toml::node* node = widget.get("size")) {
+        const auto name = node->value<std::string_view>();
+        if (const auto size = name ? widgetSizeFromName(*name) : std::nullopt) {
+          spot.size = *size;
+        } else {
+          kLog.warn("{}: unknown widget size, using small", context);
+        }
+      }
+      const bool mini = spot.size == desktop_widgets::WidgetSize::Mini;
+      spot.place = {gridIndex(widget, "column"), gridIndex(widget, "row"), mini ? gridIndex(widget, "quarter") : 0};
+      if (widget.contains("home_column") || widget.contains("home_row")) {
+        spot.home = desktop_widgets::GridPlace{
+            gridIndex(widget, "home_column"), gridIndex(widget, "home_row"),
+            mini ? gridIndex(widget, "home_quarter") : 0
+        };
+      }
+      return spot;
+    }
+
+    void writeGridSpot(toml::table& widget, const GridSpot& spot) {
+      const bool mini = spot.size == desktop_widgets::WidgetSize::Mini;
+      widget.insert_or_assign("size", widgetSizeName(spot.size));
+      widget.insert_or_assign("column", static_cast<std::int64_t>(spot.place.column));
+      widget.insert_or_assign("row", static_cast<std::int64_t>(spot.place.row));
+      if (mini) {
+        widget.insert_or_assign("quarter", static_cast<std::int64_t>(spot.place.quarter));
+      }
+      if (spot.home) {
+        widget.insert_or_assign("home_column", static_cast<std::int64_t>(spot.home->column));
+        widget.insert_or_assign("home_row", static_cast<std::int64_t>(spot.home->row));
+        if (mini) {
+          widget.insert_or_assign("home_quarter", static_cast<std::int64_t>(spot.home->quarter));
+        }
+      }
+    }
+
+    void writeOldPlace(toml::table& widget, const OldPlace& old) {
+      widget.insert_or_assign("cx", static_cast<double>(old.cx));
+      widget.insert_or_assign("cy", static_cast<double>(old.cy));
+      widget.insert_or_assign("placement_width", static_cast<double>(old.screenWidth));
+      widget.insert_or_assign("placement_height", static_cast<double>(old.screenHeight));
+      widget.insert_or_assign("box_width", static_cast<double>(old.boxWidth));
+      widget.insert_or_assign("box_height", static_cast<double>(old.boxHeight));
+    }
+
+  } // namespace
+
+  std::optional<double> finiteDouble(const toml::node_view<const toml::node>& node) {
+    if (auto v = node.value<double>()) {
+      if (!std::isfinite(*v)) {
+        return std::nullopt;
+      }
+      return v;
+    }
+    if (auto v = node.value<std::int64_t>()) {
+      return static_cast<double>(*v);
+    }
+    return std::nullopt;
+  }
+
+  std::string_view widgetSizeName(desktop_widgets::WidgetSize size) {
+    return kSizeNames[static_cast<std::size_t>(std::to_underlying(size))];
+  }
+
+  std::optional<desktop_widgets::WidgetSize> widgetSizeFromName(std::string_view name) {
+    const auto it = std::ranges::find(kSizeNames, name);
+    if (it == kSizeNames.end()) {
+      return std::nullopt;
+    }
+    return static_cast<desktop_widgets::WidgetSize>(it - kSizeNames.begin());
+  }
+
+  DesktopSpot readDesktopSpot(const toml::table& widget, std::string_view context) {
+    if (widget.contains("size") || widget.contains("column") || widget.contains("row")) {
+      return readGridSpot(widget, context);
+    }
+    return OldPlace{
+        .cx = number(widget, "cx"),
+        .cy = number(widget, "cy"),
+        .screenWidth = extent(widget, "placement_width"),
+        .screenHeight = extent(widget, "placement_height"),
+        .boxWidth = extent(widget, "box_width"),
+        .boxHeight = extent(widget, "box_height"),
+    };
+  }
+
+  void writeDesktopSpot(toml::table& widget, const DesktopSpot& spot) {
+    std::visit(
+        [&widget](const auto& concrete) {
+          using Spot = std::decay_t<decltype(concrete)>;
+          if constexpr (std::is_same_v<Spot, GridSpot>) {
+            writeGridSpot(widget, concrete);
+          } else {
+            static_assert(std::is_same_v<Spot, OldPlace>);
+            writeOldPlace(widget, concrete);
+          }
+        },
+        spot
+    );
+  }
+
+} // namespace noctalia::config

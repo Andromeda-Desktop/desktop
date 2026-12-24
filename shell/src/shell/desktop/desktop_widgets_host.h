@@ -29,9 +29,9 @@ public:
   ~DesktopWidgetsHost();
 
   void initialize(const DesktopWidgetServices& services);
-  void show(const DesktopWidgetsSnapshot& snapshot);
+  void show(std::vector<desktop_widgets::PlacedWidget> widgets);
   void hide();
-  void rebuild(const DesktopWidgetsSnapshot& snapshot);
+  void rebuild(std::vector<desktop_widgets::PlacedWidget> widgets);
   // Destroy and recreate every plugin-backed instance so its Luau runtime is re-seeded.
   // Needed because plugin-level settings live outside the widget snapshot, so syncInstances()
   // cannot see them change.
@@ -48,8 +48,7 @@ public:
 
 private:
   struct DesktopWidgetInstance {
-    DesktopWidgetState state;
-    std::string effectiveOutputName;
+    desktop_widgets::PlacedWidget placed;
     wl_output* output = nullptr;
     std::unique_ptr<LayerSurface> surface;
     GlassSurface glass; // after surface: destroyed first
@@ -74,7 +73,7 @@ private:
   };
 
   void syncInstances();
-  void createInstance(const DesktopWidgetState& state, const WaylandOutput& output);
+  void createInstance(const desktop_widgets::PlacedWidget& placed, const WaylandOutput& output);
   void buildScene(DesktopWidgetInstance& instance);
   void prepareFrame(DesktopWidgetInstance& instance, bool needsUpdate, bool needsLayout);
   [[nodiscard]] DesktopWidgetInstance* findInstance(const std::string& id);
@@ -92,7 +91,7 @@ private:
   RenderContext* m_renderContext = nullptr;
   SharedTextureCache* m_textureCache = nullptr;
   std::unique_ptr<DesktopWidgetFactory> m_factory;
-  DesktopWidgetsSnapshot m_snapshot;
+  std::vector<desktop_widgets::PlacedWidget> m_widgets;
   bool m_visible = false;
   std::vector<std::unique_ptr<DesktopWidgetInstance>> m_instances;
   std::unordered_map<std::string, LoadedWallpaperMask> m_wallpaperMasks;

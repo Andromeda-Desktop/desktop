@@ -161,7 +161,11 @@ public:
   // Persist dock enabled override to overrides.toml and trigger the reload pipeline.
   void setDockEnabled(bool enabled);
   // Persist desktop widget layout/editor state to overrides.toml and trigger the reload pipeline.
+  // The first write over a version 2 layout keeps a copy of it first, so it returns true while that copy is pending;
+  // false once the copy failed, and for a layout of a newer version.
   bool setDesktopWidgetsState(const DesktopWidgetsConfig& desktopWidgets);
+  // The overrides file holds the desktop layout; otherwise it comes from config.toml, or there is none.
+  [[nodiscard]] bool desktopWidgetsInOverrides() const;
   bool setLockscreenWidgetsState(const LockscreenWidgetsConfig& lockscreenWidgets);
   // Persist app-owned UI/runtime state to state.toml. This does not affect Config reloads.
   bool setStateBool(std::string_view owner, std::string_view key, bool value);
@@ -294,6 +298,12 @@ private:
   // Queues editThemeOverrides' changed text; does not reload. A failed write reports and reloads from disk.
   void writeThemeOverrides(ThemeOverridesEdit edit);
   void loadThemeOverridesTable();
+  // Starts the copy of a version 2 layout beside the overrides file when it is not there yet, and saves `next` once
+  // it landed. False: there is nothing to copy.
+  bool copyOldDesktopWidgets(const DesktopWidgetsConfig& next);
+  enum class WidgetsCopy : std::uint8_t { Idle, Writing, Failed };
+  WidgetsCopy m_widgetsCopy = WidgetsCopy::Idle;
+  DesktopWidgetsConfig m_widgetsAfterCopy;
   // Validates `next`, persists it, and reloads. `changed` reports whether anything moved.
   bool commitOverrideTable(toml::table next, bool* changed, const OverrideDiagnostics& known = {});
   void setupWatch();

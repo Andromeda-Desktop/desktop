@@ -49,7 +49,10 @@ void DesktopWidget::layout(Renderer& renderer) {
   // When the tile has an explicit box, scale the content to fill it (aspect-preserved) and
   // re-lay out so text/glyphs are rasterized crisp at the fitted scale. The fit tracks the widest
   // content seen (high-water mark) so dynamic text keeps a stable font instead of breathing.
-  if (m_boxWidth > 0.0F && m_boxHeight > 0.0F && m_contentRoot != nullptr) {
+  const bool boxed = m_boxWidth > 0.0F && m_boxHeight > 0.0F;
+  const float fitWidth = boxed ? m_boxWidth : m_limitWidth;
+  const float fitHeight = boxed ? m_boxHeight : m_limitHeight;
+  if (fitWidth > 0.0F && fitHeight > 0.0F && m_contentRoot != nullptr) {
     if (m_fitRefScale != m_baseScale) {
       m_maxNaturalWidth = 0.0F;
       m_maxNaturalHeight = 0.0F;
@@ -58,7 +61,10 @@ void DesktopWidget::layout(Renderer& renderer) {
     m_maxNaturalWidth = std::max({m_maxNaturalWidth, 1.0F, m_contentRoot->width()});
     m_maxNaturalHeight = std::max({m_maxNaturalHeight, 1.0F, m_contentRoot->height()});
 
-    const float fitted = contentScaleForBox(m_boxWidth, m_boxHeight);
+    float fitted = contentScaleForBox(fitWidth, fitHeight);
+    if (!boxed) {
+      fitted = std::min(fitted, m_baseScale);
+    }
     if (std::abs(fitted - m_baseScale) > 0.001F * m_baseScale) {
       m_contentScale = fitted;
       doLayout(renderer);

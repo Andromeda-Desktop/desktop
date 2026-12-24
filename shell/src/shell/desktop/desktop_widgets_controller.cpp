@@ -1,25 +1,29 @@
 #include "shell/desktop/desktop_widgets_controller.h"
 
+#include "compositors/compositor_detect.h"
+#include "compositors/compositor_platform.h"
 #include "config/config_service.h"
+#include "core/deferred_call.h"
 #include "core/log.h"
+#include "design_tokens.h"
 #include "ipc/ipc_service.h"
 #include "shell/desktop/desktop_widget_layout.h"
 #include "shell/desktop/desktop_widgets_host.h"
 #include "shell/desktop/editor/desktop_widgets_editor.h"
-#include "shell/desktop/editor/desktop_widgets_editor_types.h"
+#include "shell/desktop/widget_editor_adapter.h"
 #include "shell/lockscreen/lockscreen_widgets_controller.h"
+#include "wayland/wayland_connection.h"
 
 #include <algorithm>
-#include <charconv>
-#include <limits>
-#include <unordered_set>
+#include <utility>
+#include <wayland-client-core.h>
 
 namespace {
 
-  constexpr std::string_view kDesktopWidgetIdPrefix = "desktop-widget-";
   constexpr Logger kLog("desktop-mask");
+  constexpr Logger kLayoutLog("desktop-widgets");
 
-  void clampOpacitySetting(DesktopWidgetState& widget, const std::string& key, double fallback) {
+  template <typename Widget> void clampOpacitySetting(Widget& widget, const std::string& key, double fallback) {
     const auto it = widget.settings.find(key);
     if (it == widget.settings.end()) {
       return;
@@ -35,7 +39,7 @@ namespace {
     widget.settings.insert_or_assign(key, fallback);
   }
 
-  void normalizeDesktopWidgetSettings(DesktopWidgetState& widget) {
+  template <typename Widget> void normalizeDesktopWidgetSettings(Widget& widget) {
     clampOpacitySetting(widget, "background_opacity", 0.8);
 
     if (widget.type == "sticker" || widget.type == "label") {
@@ -65,24 +69,10 @@ namespace {
     widget.settings.erase("min_value");
   }
 
-  bool parseDesktopWidgetCounter(std::string_view id, std::uint64_t& value) {
-    if (!id.starts_with(kDesktopWidgetIdPrefix)) {
-      return false;
-    }
-
-    const std::string_view suffix = id.substr(kDesktopWidgetIdPrefix.size());
-    if (suffix.empty()) {
-      return false;
-    }
-
-    value = 0;
-    const auto* begin = suffix.data();
-    const auto* end = suffix.data() + suffix.size();
-    const auto [ptr, ec] = std::from_chars(begin, end, value, 16);
-    return ec == std::errc{} && ptr == end;
+  // Grid and enabled changes leave the layout as it is.
+  bool sameWidgets(const DesktopWidgetsConfig& a, const DesktopWidgetsConfig& b) {
+    return a.schemaVersion == b.schemaVersion && a.widgets == b.widgets;
   }
-
-  std::string makeDesktopWidgetId(std::uint64_t counter) { return std::format("desktop-widget-{:016x}", counter); }
 
 } // namespace
 
@@ -95,15 +85,15 @@ void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices
   m_config = services.widgets.config;
   m_lockscreenWidgets = services.lockscreenWidgets;
   m_renderContext = services.widgets.renderContext;
+  m_platform = services.widgets.runtime.platform;
   m_host = std::make_unique<DesktopWidgetsHost>();
   m_host->initialize(services.widgets);
   m_editor = std::make_unique<DesktopWidgetsEditor>(DesktopWidgetsEditorProfile::desktop());
   m_editor->initialize(services.widgets);
   m_editor->setExitRequestedCallback([this] { exitEdit(); });
-  loadSnapshotFromConfig();
-  // A remap is derived from the config and the outputs, never saved: a save copies config.toml's widgets into the
-  // overrides, which then hide the user's later config.toml edits.
-  (void)m_placementMapper.remapForOutputChange(m_wayland->outputs(), m_snapshot.widgets);
+  m_editor->setSettleCallback([this](std::vector<DesktopWidgetState>& widgets) { applyEdits(widgets); });
+  m_uiScale = uiScale();
+  loadFromConfig();
   m_initialized = true;
   if (m_config != nullptr) {
     m_lastEnabled = m_config->config().desktopWidgets.enabled;
@@ -113,6 +103,15 @@ void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices
   if (m_config != nullptr) {
     m_config->addReloadCallback([this] { handleConfigReload(); }, "desktop-widgets");
   }
+  if (m_platform != nullptr) {
+    m_platform->setOutputWorkAreaChangeCallback([this, alive = std::weak_ptr<int>(m_alive)] {
+      if (!alive.expired()) {
+        scheduleRelayout();
+      }
+    });
+  }
+  // The work areas need the bar and dock surfaces, so the first layout waits for the main loop.
+  scheduleRelayout();
 }
 
 void DesktopWidgetsController::registerIpc(IpcService& ipc) {
@@ -258,15 +257,13 @@ void DesktopWidgetsController::onOutputChange() {
   if (!m_initialized) {
     return;
   }
-  (void)m_placementMapper.remapForOutputChange(m_wayland->outputs(), m_snapshot.widgets);
-  normalizeSnapshot();
-  (void)m_placementMapper.remapForOutputChange(m_wayland->outputs(), m_snapshot.widgets);
   pruneWallpaperMasks();
   if (isEditing()) {
     m_editor->onOutputChange();
   } else if (m_host != nullptr) {
     m_host->onOutputChange();
   }
+  scheduleRelayout();
 }
 
 void DesktopWidgetsController::onSecondTick() {
@@ -335,13 +332,26 @@ void DesktopWidgetsController::enterEdit() {
   if (m_config != nullptr && !m_config->config().desktopWidgets.enabled) {
     return;
   }
+  if (m_layout.readOnly()) {
+    kLayoutLog.warn("the widget layout was made by a newer version and cannot be edited");
+    return;
+  }
   if (m_onEnterEdit) {
     m_onEnterEdit();
   }
+  m_editorBase = desktop_widgets::editorWidgets(m_layout);
+  m_userEdited = false;
   // Open the editor before tearing down host widgets so the PipeWire spectrum
   // listener hand-off does not briefly drop to zero listeners (which resets the
   // stream and leaves a new editor instance with empty spectrum values).
-  m_editor->open(m_snapshot);
+  m_editor->open(
+      DesktopWidgetsEditorSnapshot{
+          .enabled = m_requested.enabled,
+          .schemaVersion = kDesktopWidgetsSchemaVersion,
+          .grid = m_requested.grid,
+          .widgets = m_editorBase,
+      }
+  );
   m_host->hide();
 }
 
@@ -350,16 +360,34 @@ void DesktopWidgetsController::exitEdit() {
     return;
   }
 
-  m_snapshot = m_editor->snapshot();
-  normalizeSnapshot();
-  m_placementMapper.rebaseForCurrentOutputs(m_wayland->outputs(), m_snapshot.widgets);
-  m_host->show(m_snapshot);
-  (void)m_editor->close();
-  saveSnapshotToConfig();
+  // Shown before the editor goes, for the same spectrum listener hand-off.
+  m_host->show(m_layout.shown());
+  finishEdit(m_editor->close());
   applyVisibility();
   if (m_onExitEdit) {
     m_onExitEdit();
   }
+}
+
+void DesktopWidgetsController::applyEdits(std::vector<DesktopWidgetState>& widgets) {
+  for (auto& widget : widgets) {
+    normalizeDesktopWidgetSettings(widget);
+  }
+  if (desktop_widgets::applyEditorWidgets(m_layout, m_editorBase, widgets)) {
+    m_userEdited = true;
+  }
+}
+
+void DesktopWidgetsController::finishEdit(DesktopWidgetsEditorSnapshot result) {
+  applyEdits(result.widgets);
+  saveLayout(m_userEdited || !(result.grid == m_requested.grid), result.grid);
+  m_userEdited = false;
+  m_editorBase.clear();
+  if (m_host != nullptr) {
+    m_host->rebuild(m_layout.shown());
+  }
+  // Screens may have changed while the editor held the layout.
+  scheduleRelayout();
 }
 
 void DesktopWidgetsController::toggleEdit() {
@@ -426,20 +454,132 @@ void DesktopWidgetsController::onKeyboardEvent(const KeyboardEvent& event) {
   m_editor->onKeyboardEvent(event);
 }
 
-void DesktopWidgetsController::loadSnapshotFromConfig() {
+void DesktopWidgetsController::loadFromConfig() {
   if (m_config == nullptr) {
-    m_snapshot = DesktopWidgetsSnapshot{};
     return;
   }
-  m_snapshot = m_config->config().desktopWidgets;
-  normalizeSnapshot();
+  const DesktopWidgetsConfig& config = m_config->config().desktopWidgets;
+  const DesktopWidgetsConfig seen = std::exchange(m_configSeen, config);
+  // The layout may hold a conversion or an edit that is not on disk: it is replaced only when the widgets
+  // themselves changed, not for our own save coming back, nor for the grid or the enabled toggle.
+  if (m_loaded && (sameWidgets(config, seen) || sameWidgets(config, m_requested))) {
+    m_requested.enabled = config.enabled;
+    m_requested.grid = config.grid;
+    return;
+  }
+  m_requested = config;
+  std::vector<GridWidgetState> widgets = config.widgets;
+  for (auto& widget : widgets) {
+    normalizeDesktopWidgetSettings(widget);
+  }
+  m_layout.load(std::move(widgets), config.schemaVersion);
+  m_loaded = true;
+  scheduleRelayout();
 }
 
-void DesktopWidgetsController::saveSnapshotToConfig() {
-  if (m_config == nullptr) {
+void DesktopWidgetsController::saveLayout(bool userEdit, const DesktopWidgetsGridState& grid) {
+  if (m_config == nullptr || m_layout.readOnly()) {
     return;
   }
-  m_config->setDesktopWidgetsState(m_snapshot);
+  // What the layout derives (a conversion, a smaller screen) is written only over a layout the shell itself wrote: a
+  // save copies config.toml's widgets into the overrides, which then hide the user's later config.toml edits.
+  if (!userEdit && !m_config->desktopWidgetsInOverrides()) {
+    return;
+  }
+  DesktopWidgetsConfig next = m_requested;
+  next.schemaVersion = kDesktopWidgetsSchemaVersion;
+  next.grid = grid;
+  next.widgets = m_layout.widgets();
+  if (next == m_requested) {
+    return;
+  }
+  m_requested = next;
+  // A refused save is reported by the config service; the layout stays in memory.
+  (void)m_config->setDesktopWidgetsState(next);
+}
+
+float DesktopWidgetsController::uiScale() const {
+  return desktop_widgets::widgetContentScale(m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F);
+}
+
+void DesktopWidgetsController::scheduleRelayout() {
+  if (m_relayoutPending) {
+    return;
+  }
+  m_relayoutPending = true;
+  DeferredCall::callLaterIfAlive(m_alive, [this] {
+    m_relayoutPending = false;
+    relayout();
+  });
+}
+
+std::vector<desktop_widgets::LayoutScreen> DesktopWidgetsController::layoutScreens() const {
+  std::optional<std::unordered_map<std::string, OutputWorkArea>> workAreas;
+  if (m_platform != nullptr) {
+    workAreas = m_platform->outputWorkAreas();
+  }
+
+  std::vector<desktop_widgets::LayoutScreen> screens;
+  for (const auto& output : m_wayland->outputs()) {
+    if (!output.done || output.output == nullptr || !output.hasUsableGeometry()) {
+      continue;
+    }
+    const std::string key = desktop_widgets::outputKey(output);
+    const float width = desktop_widgets::outputLogicalWidth(output);
+    const float height = desktop_widgets::outputLogicalHeight(output);
+    // A compositor without work areas leaves the whole output usable.
+    OutputWorkArea area{0, 0, static_cast<int>(width), static_cast<int>(height)};
+    if (workAreas) {
+      const auto found = workAreas->find(key);
+      if (found == workAreas->end()) {
+        continue;
+      }
+      area = found->second;
+    }
+    screens.push_back({
+        .key = key,
+        .width = width,
+        .height = height,
+        .usableX = static_cast<float>(area.x),
+        .usableY = static_cast<float>(area.y),
+        .grid = desktop_widgets::gridFor(
+            static_cast<float>(area.width), static_cast<float>(area.height), Tokens::spaceP24 * m_uiScale, m_uiScale
+        ),
+    });
+  }
+  return screens;
+}
+
+void DesktopWidgetsController::relayout() {
+  // The editor's changes belong to the screens it opened on; finishEdit schedules the next layout.
+  if (!m_initialized || m_wayland == nullptr || isEditing()) {
+    return;
+  }
+  // A work area leaves out a bar or dock only once the compositor has seen its surface.
+  if (wl_display_roundtrip(m_wayland->display()) < 0) {
+    return;
+  }
+  std::vector<desktop_widgets::LayoutScreen> screens = layoutScreens();
+  const bool anyScreen = !screens.empty();
+  m_layout.setScreens(std::move(screens), [this](std::string_view name) -> std::optional<std::string> {
+    const WaylandOutput* output = desktop_widgets::selectOutput(m_wayland->outputs(), std::string(name)).output;
+    return output != nullptr ? std::optional{desktop_widgets::outputKey(*output)} : std::nullopt;
+  });
+  for (const auto& widget : m_layout.widgets()) {
+    if (!widget.outputName.empty()
+        && desktop_widgets::selectOutput(m_wayland->outputs(), widget.outputName).ambiguous) {
+      kLayoutLog.warn(
+          "widget {} output selector '{}' matches multiple monitors; use a unique description or serial", widget.id,
+          widget.outputName
+      );
+    }
+  }
+  if (anyScreen) {
+    saveLayout(false, m_requested.grid);
+  }
+  if (m_host != nullptr) {
+    m_host->rebuild(m_layout.shown());
+  }
 }
 
 void DesktopWidgetsController::applyVisibility() {
@@ -451,8 +591,7 @@ void DesktopWidgetsController::applyVisibility() {
   // setting is disabled, ForceHidden suppresses them even when enabled, FollowConfig honors it.
   if (!runtimeWantsVisible()) {
     if (isEditing() && m_editor != nullptr) {
-      m_snapshot = m_editor->close();
-      saveSnapshotToConfig();
+      finishEdit(m_editor->close());
     }
     m_host->hide();
     return;
@@ -463,7 +602,7 @@ void DesktopWidgetsController::applyVisibility() {
     return;
   }
 
-  m_host->show(m_snapshot);
+  m_host->show(m_layout.shown());
 }
 
 void DesktopWidgetsController::handleConfigReload() {
@@ -483,10 +622,14 @@ void DesktopWidgetsController::handleConfigReload() {
   pruneWallpaperMasks();
 
   const bool calendarChanged = m_config != nullptr && m_config->lastChange().calendar;
+  loadFromConfig();
+  if (const float scale = uiScale(); scale != m_uiScale) {
+    m_uiScale = scale;
+    scheduleRelayout();
+  }
   if (!isEditing()) {
-    loadSnapshotFromConfig();
     if (m_host != nullptr) {
-      m_host->rebuild(m_snapshot);
+      m_host->rebuild(m_layout.shown());
       if (calendarChanged) {
         m_host->requestLayout();
       }
@@ -500,49 +643,4 @@ void DesktopWidgetsController::handleConfigReload() {
     m_editor->requestLayout();
   }
   applyVisibility();
-}
-
-void DesktopWidgetsController::normalizeSnapshot() {
-  if (m_wayland == nullptr) {
-    return;
-  }
-
-  std::uint64_t maxCounter = 0;
-  for (const auto& widget : m_snapshot.widgets) {
-    std::uint64_t counter = 0;
-    if (parseDesktopWidgetCounter(widget.id, counter)) {
-      maxCounter = std::max(maxCounter, counter);
-    }
-  }
-
-  std::unordered_set<std::string> seenIds;
-  for (auto& widget : m_snapshot.widgets) {
-    normalizeDesktopWidgetSettings(widget);
-
-    if (widget.id.empty() || seenIds.contains(widget.id)) {
-      const std::uint64_t nextCounter =
-          maxCounter == std::numeric_limits<std::uint64_t>::max() ? maxCounter : (maxCounter + 1);
-      maxCounter = nextCounter;
-      widget.id = makeDesktopWidgetId(nextCounter);
-    }
-    seenIds.insert(widget.id);
-
-    if (widget.outputName.empty()) {
-      const WaylandOutput* output = desktop_widgets::resolveEffectiveOutput(*m_wayland, widget.outputName);
-      if (output != nullptr) {
-        widget.outputName = desktop_widgets::outputKey(*output);
-      }
-      continue;
-    }
-
-    if (desktop_widgets::selectOutput(m_wayland->outputs(), widget.outputName).ambiguous) {
-      kLog.warn(
-          "widget {} output selector '{}' matches multiple monitors; use a unique description or serial", widget.id,
-          widget.outputName
-      );
-    }
-    // cx/cy clamping is owned by the editor (during drag) and the host (on widget creation and
-    // prepareFrame). Both of those paths know the widget's actual intrinsic size; clamping here
-    // with an estimate can push widgets that the editor had legitimately placed at the edge.
-  }
 }
