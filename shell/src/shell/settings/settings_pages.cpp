@@ -440,7 +440,9 @@ namespace settings {
          "idle.behavior.screen_off.battery", "idle.behavior.sleep.battery", "idle.behavior.screen_off.ac",
          "idle.behavior.sleep.ac", "idle.behavior.screen_off.always", "idle.behavior.sleep.always",
          "idle.behavior.lock", "idle.behavior.dim", "idle.on_leave", "idle.leave_delay_seconds",
-         "idle.wake_on_approach", "andromeda.general.optimize_background_apps", "shell.session.actions"}
+         "idle.wake_on_approach", "andromeda.general.optimize_background_apps", "shell.session.actions",
+         // The Bluetooth page's.
+         "bluetooth.connect_when_enabled", "bluetooth.connection_notifications"}
     );
 
     const RowRule* rowRule(const SettingEntry& entry) {

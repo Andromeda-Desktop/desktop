@@ -403,7 +403,7 @@ private:
   void addWifiContent(float scale);
   [[nodiscard]] network_sign_in::EnterpriseSignIn& signInFor(INetworkService* network);
   void closeSignIn();
-  void addBluetoothContent(float scale);
+  void addBluetoothContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void addNetworkContent(float scale);
   void addPrintersContent(float scale);
   void openPrinterAddressSheet();

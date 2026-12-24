@@ -14,6 +14,7 @@
 #include "core/process/process.h"
 #include "core/scoped_timer.h"
 #include "core/ui_phase.h"
+#include "dbus/bluetooth/bluetooth_service.h"
 #include "dbus/logind/power_config_service.h"
 #include "dbus/network/inetwork_service.h"
 #include "dbus/power/power_profiles_service.h"
@@ -1048,6 +1049,17 @@ std::optional<SettingsWindow::PageSwitch> SettingsWindow::pageSwitch() {
         .set = [network](bool on) { network->setWirelessEnabled(on); },
     };
   }
+  if (m_selectedSection == "bluetooth") {
+    BluetoothService* bluetooth = m_bluetoothProvider ? m_bluetoothProvider() : nullptr;
+    if (bluetooth == nullptr || !bluetooth->state().adapterPresent) {
+      return std::nullopt;
+    }
+    return PageSwitch{
+        .name = i18n::tr("settings.window.on"),
+        .on = bluetooth->state().powered,
+        .set = [bluetooth](bool on) { bluetooth->setPowered(on); },
+    };
+  }
   for (const auto& entry : m_settingsRegistry) {
     const std::string key = settings::settingRowKey(entry);
     const bool lock = m_selectedSection == "lock-screen" && key == "lockscreen.enabled";
@@ -1352,7 +1364,7 @@ void SettingsWindow::rebuildSettingsContent() {
     // Hand-built parts lead with their hero card; the part's registry rows follow.
     if (pageRows || detailOpen) {
       addWifiContent(scale);
-      addBluetoothContent(scale);
+      addBluetoothContent(scale, content);
       addNetworkContent(scale);
       addPrintersContent(scale);
       addSoundContent(scale, content);

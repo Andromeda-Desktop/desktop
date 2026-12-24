@@ -152,13 +152,18 @@ void SettingsWindow::onConnectivityChanged() {
   }
 }
 
-void SettingsWindow::addBluetoothContent(float scale) {
+void SettingsWindow::addBluetoothContent(
+    float scale, const std::function<settings::SettingsContentContext()>& contentContext
+) {
   if (m_buildPart != "bluetooth") {
     return;
   }
+  settings::SettingsControlFactory factory(contentContext());
   settings::addSettingsBluetooth(
       *m_contentContainer,
       settings::SettingsBluetoothContext{
+          .rows = shownRows(),
+          .factory = &factory,
           .scale = scale,
           .bluetooth = m_bluetoothProvider ? m_bluetoothProvider() : nullptr,
           .detail = m_detail,
