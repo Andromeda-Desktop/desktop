@@ -66,6 +66,7 @@ void StoreData::forget() {
   m_lists.clear();
   m_pages.clear();
   m_offers.clear();
+  m_sources.clear();
 }
 
 void StoreData::retry() {
@@ -83,8 +84,54 @@ void StoreData::askInstalled() {
     m_listed = std::move(ended);
     std::erase_if(m_leaving, [this](const std::string& id) { return state(id).kind != State::Kind::Removing; });
     m_lists.erase("similar:");
+    for (const auto& [id, sources] : m_sources) {
+      askSources(id);
+    }
     m_callbacks.changed();
   });
+}
+
+void StoreData::askSources(const std::string& id) {
+  m_store.sources(id, [this, id, generation = m_generation](std::vector<StoreSource> sources) {
+    if (generation == m_generation && !sources.empty()) {
+      m_sources[id] = std::move(sources);
+      m_callbacks.changed();
+    }
+  });
+}
+
+const std::vector<StoreSource>& StoreData::sources(const std::string& id) {
+  const auto [it, isNew] = m_sources.try_emplace(id);
+  if (isNew) {
+    askSources(id);
+  }
+  return it->second;
+}
+
+StoreSource StoreData::source(const std::string& id) {
+  const StoreInstalled* app = installed(id);
+  const auto chosen = m_chosen.find(id);
+  const std::string wanted = app != nullptr && !leaving(id) ? app->source : chosen != m_chosen.end() ? chosen->second : "flathub";
+  StoreSource found{.source = wanted};
+  const auto& all = sources(id);
+  if (const auto it = std::ranges::find(all, wanted, &StoreSource::source); it != all.end()) {
+    found = *it;
+  }
+  if (const auto it = m_snaps.find(id); wanted == "snap" && app == nullptr && it != m_snaps.end() && it->second.value.has_value()) {
+    found = *it->second.value;
+  }
+  return found;
+}
+
+const std::optional<StoreSource>* StoreData::snap(const std::string& id) {
+  const auto [it, isNew] = m_snaps.try_emplace(id);
+  if (isNew) {
+    m_store.snapOffer(id, [this, id](std::optional<StoreSource> snap) {
+      m_snaps[id] = {.answered = true, .value = std::move(snap)};
+      m_callbacks.changed();
+    });
+  }
+  return it->second.answered ? &it->second.value : nullptr;
 }
 
 const StoreData::Places& StoreData::places() {
@@ -262,8 +309,15 @@ const std::optional<std::string>* StoreData::picture(const std::string& address)
 std::optional<std::vector<std::string>> StoreData::reach(const std::string& id) {
   const StoreInstalled* app = installed(id);
   if (app == nullptr || leaving(id)) {
+    // Only the page of an app offers another place, so only a chosen one is asked about.
+    if (const StoreSource from = m_chosen.contains(id) ? source(id) : StoreSource{.source = "flathub"}; from.source != "flathub") {
+      return std::vector<std::string>{from.sandboxed ? "snap" : "full"};
+    }
     const auto* offered = offer(id);
     return offered != nullptr && offered->has_value() ? std::optional((*offered)->permissions) : std::nullopt;
+  }
+  if (app->source != "flathub") {
+    return app->permissions;
   }
   // The version on this computer, not the newest one, with what was taken from it: its switch stays to give it back.
   std::vector<std::string> words = app->permissions;
@@ -324,13 +378,14 @@ StoreData::State StoreData::state(const std::string& id) const {
     }
     if (!job.ended()) {
       const Kind kind = job.kind == "remove" ? Kind::Removing : job.state == "waiting" ? Kind::Waiting : Kind::Installing;
-      return {.kind = kind, .done = job.bytesDone, .total = job.bytesTotal, .job = job.number};
+      return {.kind = kind, .done = job.bytesDone, .total = job.bytesTotal, .job = job.number, .source = job.source,
+              .fixed = job.source == "system" && job.state == "running"};
     }
     if (job.state == "failed" && !here) {
-      return {.kind = Kind::Failed, .reason = job.reason};
+      return {.kind = Kind::Failed, .reason = job.reason, .source = job.source};
     }
     if (job.state == "failed" && job.kind == "remove") {
-      return {.kind = Kind::Installed, .reason = job.reason, .stayed = true};
+      return {.kind = Kind::Installed, .reason = job.reason, .stayed = true, .source = job.source};
     }
     break;
   }
@@ -339,10 +394,16 @@ StoreData::State StoreData::state(const std::string& id) const {
 
 void StoreData::install(const std::string& id) {
   m_refusedInstalls.erase(id);
-  m_store.install(id, [this, id](std::string reason) {
+  const auto refused = [this, id](std::string reason) {
     m_refusedInstalls[id] = std::move(reason);
     m_callbacks.jobs();
-  });
+  };
+  const auto chosen = m_chosen.find(id);
+  if (chosen == m_chosen.end() || chosen->second == "flathub") {
+    m_store.install(id, refused);
+  } else {
+    m_store.installFrom(id, chosen->second, refused);
+  }
 }
 
 void StoreData::remove(const std::vector<std::string>& ids, bool ownFiles) {
@@ -427,7 +488,8 @@ void StoreData::askUse() {
 double StoreData::batteryOf(const std::string& id) const {
   // A window can go by another name than its app; the app's desktop file knows it.
   std::string window;
-  if (GDesktopAppInfo* file = desktopFile(id)) {
+  const StoreInstalled* app = installed(id);
+  if (GDesktopAppInfo* file = desktopFile(app != nullptr ? app->launch : id)) {
     const char* name = g_desktop_app_info_get_startup_wm_class(file);
     window = name != nullptr ? StringUtils::toLower(name) : std::string();
     g_object_unref(file);

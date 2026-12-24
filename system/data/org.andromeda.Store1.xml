@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- andromeda-store on the session bus at /org/andromeda/Store1: Flathub's catalogue, the Flatpak apps on this
+<!-- andromeda-store on the session bus at /org/andromeda/Store1: Flathub's catalogue, the apps on this
      computer, and one line of installs and removals that every window shows. Apps are named by their Flatpak id.
      Errors: org.andromeda.Store1.Error.UnknownApp (not in the catalogue), .NotInstalled, .Failed ("reason: message").
      Reasons, also of a failed job: network, timeout, space, signature, denied, gone, old (a newer Flatpak is needed),
-     other. -->
+     busy (the system is changed by something else), update-first (the package needs a newer system), conflict (it would
+     remove or replace something), needed (other software needs it), other. -->
 <node>
   <interface name="org.andromeda.Store1">
     <!-- Returns at once; CatalogueState tells the rest. The service does this by itself once a day while it is used,
@@ -92,6 +93,28 @@
       <arg name="id" type="s" direction="in" />
       <arg name="job" type="u" direction="out" />
     </method>
+    <!-- The places an app can come from, the store's pick first. source: flathub, system (the distribution's packages) or
+         snap (only where snapd is set up; SnapOffer tells whether it has the app). name (what the distribution calls
+         itself, for system), version, download (t, bytes with what the app needs), bytes (t, on disk), here (b, this one
+         is installed). Nobody is asked over the network. -->
+    <method name="Sources">
+      <arg name="id" type="s" direction="in" />
+      <arg name="sources" type="aa{sv}" direction="out" />
+    </method>
+    <!-- Asks the Snap Store for the app: version, download (t), publisher, verified (b), sandboxed (b; a snap that is not
+         can do what the user's account can). Empty: it has none. -->
+    <method name="SnapOffer">
+      <arg name="id" type="s" direction="in" />
+      <arg name="snap" type="a{sv}" direction="out" />
+    </method>
+    <!-- An install from one of the Sources. system and snap are for everyone on the computer and ask for the
+         administrator's password; the job is cancelled when it is not given. An install from system cannot be stopped once
+         it runs. -->
+    <method name="InstallFrom">
+      <arg name="id" type="s" direction="in" />
+      <arg name="source" type="s" direction="in" />
+      <arg name="job" type="u" direction="out" />
+    </method>
     <!-- delete_data: also the app's own files (~/.var/app/<id>), for good. A system-wide app asks for the password. -->
     <method name="Remove">
       <arg name="id" type="s" direction="in" />
@@ -133,7 +156,7 @@
       <arg name="id" type="s" direction="in" />
       <arg name="keep" type="b" direction="in" />
     </method>
-    <!-- Removals that wait this long, at most a minute, before they start: Cancel takes one back as if nothing
+    <!-- Removals of Flathub's apps wait this long, at most a minute, before they start (the others ask for the password): Cancel takes one back as if nothing
          happened. They go on when the window that asked is closed. -->
     <method name="RemoveSoon">
       <arg name="ids" type="as" direction="in" />
@@ -142,7 +165,10 @@
       <arg name="jobs" type="au" direction="out" />
     </method>
     <!-- The apps here by name: the keys of Search ("version" is the one here) and mine (b, installed for this user),
-         bytes (t, on disk), permissions (as, what it may touch now), since (x, when the store first saw it here). -->
+         bytes (t, on disk), permissions (as, what it may touch now), since (x, when the store first saw it here).
+         Of the distribution's packages and the snaps only the apps that the catalogue knows: their source is system or snap,
+         and their permissions are "full" (what the user's account can) or "snap" (what snapd lets it), and launch (s) is
+         the desktop file that starts them, without ".desktop". -->
     <method name="Yours">
       <arg name="apps" type="aa{sv}" direction="out" />
     </method>
@@ -163,7 +189,7 @@
     <property name="CatalogueState" type="(suxss)" access="read" />
     <!-- Every job in line and the last 20 that ended, oldest first: (number, install | remove | update | back | shared,
          app id, "" for shared, waiting | running | done | failed | cancelled, bytes done, bytes to download, reason,
-         message). -->
-    <property name="Jobs" type="a(usssttss)" access="read" />
+         message, source: flathub | system | snap). -->
+    <property name="Jobs" type="a(usssttsss)" access="read" />
   </interface>
 </node>

@@ -68,6 +68,8 @@ namespace {
 namespace store_words {
 
   std::vector<Access> access(const std::vector<std::string>& permissions) {
+    Access full{.glyph = "lock-open", .label = tr("access.full"), .wide = true, .fixed = true};
+    Access snap{.glyph = "shield", .label = tr("access.snap"), .fixed = true};
     Access outside{.glyph = "apps", .label = tr("access.outside"), .wide = true};
     Access everything{.glyph = "folder", .label = tr("access.files-all"), .wide = true};
     Access home{.glyph = "folder", .label = tr("access.files-home"), .wide = true};
@@ -151,6 +153,8 @@ namespace store_words {
       const std::string_view kind = std::string_view(word).substr(0, colon);
       const std::string_view rest = colon != std::string::npos ? std::string_view(word).substr(colon + 1) : std::string_view();
       Access& row = kind == "files"   ? files(rest, readOnly)
+          : kind == "full"            ? full
+          : kind == "snap"            ? snap
           : kind == "network"         ? internet
           : kind == "devices"         ? device(rest)
           : kind == "sockets"         ? socket(rest)
@@ -162,7 +166,7 @@ namespace store_words {
       row.words.push_back(word);
     }
     std::vector<Access> rows;
-    for (Access* row : {&outside, &everything, &home, &session, &passwords, &keys, &folders, &devices, &microphone, &bluetooth,
+    for (Access* row : {&full, &snap, &outside, &everything, &home, &session, &passwords, &keys, &folders, &devices, &microphone, &bluetooth,
                         &usb, &input, &internet, &people, &settings, &others, &screen, &computer, &machines, &printers}) {
       if (!row->words.empty()) {
         rows.push_back(std::move(*row));
@@ -259,12 +263,17 @@ namespace store_words {
     return apps;
   }
 
-  std::string failure(std::string_view reason) {
-    constexpr std::array kKnown{"network", "timeout", "space", "signature", "denied", "gone", "old"};
-    return tr("failed." + std::string(std::ranges::contains(kKnown, reason) ? reason : std::string_view("other")));
+  std::string failure(std::string_view reason, std::string_view source) {
+    constexpr std::array kKnown{"network", "timeout", "space",        "signature", "denied", "gone",
+                                "old",     "busy",    "update-first", "conflict",  "needed"};
+    // These sentences name Flathub.
+    constexpr std::array kFlathub{"network", "timeout", "signature", "gone"};
+    const bool elsewhere = !source.empty() && source != "flathub" && std::ranges::contains(kFlathub, reason);
+    const std::string key(std::ranges::contains(kKnown, reason) ? reason : std::string_view("other"));
+    return tr((elsewhere ? "failed.elsewhere-" : "failed.") + key);
   }
 
-  std::string stayed(std::string_view reason) { return tr("stayed") + " " + failure(reason); }
+  std::string stayed(std::string_view reason, std::string_view source) { return tr("stayed") + " " + failure(reason, source); }
 
   bool openSource(std::string_view license) {
     return !license.empty() && !license.contains("LicenseRef-proprietary") && !license.contains("LicenseRef-Proprietary");

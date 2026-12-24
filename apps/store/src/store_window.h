@@ -51,6 +51,7 @@ private:
   void showToast(const std::string& text, std::function<void()> undo = {}, std::chrono::seconds time = std::chrono::seconds(5));
   void syncToast();
   [[nodiscard]] desk::FileChooser& chooser();
+  void pickSource(const StoreApp& app, Node& button);
   void askGoBack(const StoreUpdated& app);
   // The system's own updates, asked for when their page first shows.
   [[nodiscard]] SoftwareUpdateService* systemUpdates();

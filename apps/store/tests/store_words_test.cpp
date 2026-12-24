@@ -62,6 +62,11 @@ int main() {
   assert(readAppList("org.a.A\r\n\n# org.b.B\n../etc/x\nhello world\norg.a.A  again\n\torg.c.C\norg.d.D\tD").size() == 2);
   assert(readAppList("").empty() && readAppList("%PDF-1.7 \x01").empty());
   assert(stayed("denied") == "It wasn't removed. This computer didn't allow it.");
+  // Another place has its own words where Flathub's would be wrong.
+  assert(failure("network", "system") != failure("network") && failure("space", "system") == failure("space"));
+  const auto bare = access({"full"});
+  assert(bare.size() == 1 && bare[0].wide && bare[0].fixed && bare[0].label == "Everything that you can");
+  assert(access({"snap"}).size() == 1 && access({"snap"})[0].fixed && !access({"snap"})[0].wide);
   assert(failure("space") != failure("other") && failure("never heard of") == failure("other"));
   assert(openSource("GPL-3.0-or-later") && !openSource("LicenseRef-proprietary=https://x") && !openSource(""));
 }

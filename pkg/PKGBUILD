@@ -248,6 +248,8 @@ package_andromeda-system-git() {
     "$pkgdir/usr/share/dbus-1/system-services/org.andromeda.UpdateHelper1.service"
   install -Dm644 desktop/system/data/org.andromeda.update.policy \
     "$pkgdir/usr/share/polkit-1/actions/org.andromeda.update.policy"
+  install -Dm644 desktop/system/data/org.andromeda.store.policy \
+    "$pkgdir/usr/share/polkit-1/actions/org.andromeda.store.policy"
   install -Dm644 desktop/system/data/andromeda-system-session.service \
     "$pkgdir/usr/lib/systemd/user/andromeda-system-session.service"
   install -d "$pkgdir/usr/lib/systemd/user/andromeda-session.target.wants"
@@ -370,7 +372,8 @@ package_andromeda-calculator-git() {
 package_andromeda-store-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda App Store: find, compare and install apps'
-  depends=("${_app_libs[@]}" "andromeda-libdesk-abi=$_libdesk_abi" andromeda-system-git)
+  # The appstream data tells which of Arch's packages holds which app.
+  depends=("${_app_libs[@]}" "andromeda-libdesk-abi=$_libdesk_abi" andromeda-system-git archlinux-appstream-data)
   meson install --no-rebuild -C build-store --destdir "$pkgdir" --skip-subprojects
   _pin_depends
 }

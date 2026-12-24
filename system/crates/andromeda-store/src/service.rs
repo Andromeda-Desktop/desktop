@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -20,7 +21,9 @@ use andromeda_rt::network::metered;
 use crate::catalogue::{self, App, Catalogue, valid_id};
 use crate::data;
 use crate::flatpak::{self, Installed};
-use crate::queue::{Cancel, Job, Kind, Queue, Row, State};
+use crate::packages::{self, Distribution, Shelf};
+use crate::queue::{Cancel, Job, Kind, Queue, Row, Source, State};
+use crate::snap::{self, Snap};
 use crate::{access, pictures, shelves, updates};
 
 pub const PATH: &str = "/org/andromeda/Store1";
@@ -65,6 +68,33 @@ struct Shared {
     languages: Vec<String>,
     /// ~/.var/app
     app_data: PathBuf,
+    distribution: Option<Distribution>,
+    shelf: Mutex<Shelf>,
+}
+
+/// An app of the catalogue that is on this computer, but not from Flathub.
+struct Elsewhere {
+    id: String,
+    source: Source,
+    version: String,
+    bytes: u64,
+    /// The distribution's packages have no sandbox, and a snap has its own.
+    permission: &'static str,
+    /// What `Job::reference` needs.
+    reference: String,
+    /// The desktop file that starts it, without ".desktop".
+    launch: String,
+}
+
+/// What a snap's job has to know: its name, and that it is not confined.
+const CLASSIC: &str = " classic";
+
+fn snap_reference(snap: &Snap) -> String {
+    format!("{}{}", snap.name, if snap.sandboxed { "" } else { CLASSIC })
+}
+
+fn permission(sandboxed: bool) -> &'static str {
+    if sandboxed { "snap" } else { "full" }
 }
 
 #[derive(Clone)]
@@ -127,6 +157,8 @@ impl Store {
             last_use: Mutex::new(Instant::now()),
             languages: catalogue::user_languages(),
             app_data,
+            distribution: packages::distribution(),
+            shelf: Mutex::default(),
         }))
     }
 
@@ -223,6 +255,86 @@ impl Store {
         }
     }
 
+    /// The apps of the catalogue that the distribution's packages or snaps brought. Blocking.
+    fn elsewhere(&self, catalogue: &Catalogue) -> Vec<Elsewhere> {
+        let mut found = Vec::new();
+        if let Some(distribution) = &self.0.distribution {
+            let index = lock(&self.0.shelf).index();
+            let apps: Vec<(&str, &str)> =
+                catalogue.apps.iter().filter_map(|a| Some((a.id.as_str(), index.package(&a.id)?))).collect();
+            let names: Vec<&str> = apps.iter().map(|(_, package)| *package).collect();
+            let here =
+                packages::here(distribution.manager, &names).logged("the installed packages").unwrap_or_default();
+            found.extend(apps.iter().filter_map(|(id, package)| {
+                let (version, bytes) = here.get(*package)?.clone();
+                let launch = index.app(id)?.launch.clone();
+                let (id, reference) = ((*id).to_owned(), String::new());
+                Some(Elsewhere { id, source: Source::System, version, bytes, permission: "full", reference, launch })
+            }));
+        }
+        if snap::is_here() {
+            for snap in snap::installed().logged("the installed snaps").unwrap_or_default() {
+                let known = |a: &&App| snap.ids.contains(&andromeda_packages::plain(&a.id));
+                if let Some(app) = catalogue.apps.iter().find(known)
+                    && !found.iter().any(|f| f.id == app.id)
+                {
+                    found.push(Elsewhere {
+                        id: app.id.clone(),
+                        source: Source::Snap,
+                        version: snap.version.clone(),
+                        bytes: snap.bytes,
+                        permission: permission(snap.sandboxed),
+                        reference: snap_reference(&snap),
+                        launch: snap.launch,
+                    });
+                }
+            }
+        }
+        found
+    }
+
+    /// Puts the removal of apps in line, each where it came from. Only Flathub's wait `wait`: the others ask for the
+    /// password, which is the time to think again.
+    async fn take_away(
+        &self,
+        ids: &[String],
+        data: bool,
+        wait: Duration,
+        conn: &Connection,
+    ) -> Result<Vec<u32>, Error> {
+        let flathub: HashSet<String> = self.installed().await?.into_iter().map(|app| app.0).collect();
+        let mut elsewhere = Vec::new();
+        if ids.iter().any(|id| !flathub.contains(id)) {
+            let (this, catalogue) = (self.clone(), self.catalogue());
+            elsewhere = blocking(move || Ok(this.elsewhere(&catalogue))).await.map_err(|e| failed(&e))?;
+        }
+        let mut plan = Vec::new();
+        for id in ids {
+            if flathub.contains(id) {
+                plan.push((Source::Flathub, id, String::new()));
+            } else if let Some(app) = elsewhere.iter().find(|app| app.id == *id) {
+                plan.push((app.source, id, app.reference.clone()));
+            } else {
+                return Err(Error::NotInstalled(format!("{id} is not installed")));
+            }
+        }
+        let jobs = {
+            let mut queue = lock(&self.0.queue);
+            let mut add = |(source, id, reference): (Source, &String, String)| {
+                let number = queue.add_from(source, Kind::Remove { data }, id, &reference);
+                if source == Source::Flathub && !wait.is_zero() {
+                    queue.hold(number, wait);
+                }
+                number
+            };
+            plan.into_iter().map(&mut add).collect()
+        };
+        self.used();
+        self.0.added.notify_one();
+        self.emit_jobs(conn).await;
+        Ok(jobs)
+    }
+
     /// Puts a job for an app that is here in line.
     async fn change(&self, kind: Kind, id: &str, conn: &Connection) -> Result<u32, Error> {
         if !valid_id(id) || !self.installed().await?.iter().any(|app| app.0 == id) {
@@ -278,17 +390,28 @@ impl Store {
 
     async fn run(&self, conn: &Connection, job: &Job, cancel: Cancellable) -> State {
         let moved = Arc::new(AtomicBool::new(false));
-        let work = {
-            let (this, job, cancel, moved) = (self.clone(), job.clone(), cancel.clone(), moved.clone());
-            blocking(move || {
-                let progress = {
-                    let (this, number) = (this.clone(), job.number);
-                    move |done, total| {
-                        if lock(&this.0.queue).progress(number, done, total) {
-                            moved.store(true, Ordering::Relaxed);
-                        }
-                    }
-                };
+        let progress = {
+            let (this, number, moved) = (self.clone(), job.number, moved.clone());
+            move |done, total| {
+                if lock(&this.0.queue).progress(number, done, total) {
+                    moved.store(true, Ordering::Relaxed);
+                }
+            }
+        };
+        let mut work: Pin<Box<dyn Future<Output = State> + Send>> = if job.source == Source::System {
+            let (id, install) = (job.app.clone(), job.kind == Kind::Install);
+            Box::pin(async move { packages::change(&id, install, progress).await })
+        } else {
+            let name = format!("{} {}", job.kind.name(), job.app);
+            let (this, job, stop) = (self.clone(), job.clone(), cancel.clone());
+            let done = blocking(move || {
+                let cancel = stop;
+                if job.source == Source::Snap {
+                    let name = job.reference.strip_suffix(CLASSIC);
+                    let sandboxed = name.is_none();
+                    let snap = Snap { name: name.unwrap_or(&job.reference).to_owned(), sandboxed, ..Snap::default() };
+                    return snap::change(&snap, job.kind == Kind::Install, &cancel, progress);
+                }
                 match job.kind {
                     Kind::Install => flatpak::install(&job.reference, &cancel, progress),
                     Kind::Update => updates::update(&job.app, &updates::Notes::file()?, &cancel, Box::new(progress)),
@@ -302,26 +425,27 @@ impl Store {
                         if data { data::delete(&this.0.app_data, &job.app) } else { Ok(()) }
                     }
                 }
+            });
+            Box::pin(async move {
+                match done.await {
+                    Ok(()) => State::Done,
+                    Err(e) if cancel.is_cancelled() || e.is::<snap::Dismissed>() => State::Cancelled,
+                    Err(e) => {
+                        log::warn!("{name}: {e:#}");
+                        State::Failed(flatpak::reason(&e), format!("{e:#}"))
+                    }
+                }
             })
         };
-        tokio::pin!(work);
         let mut tick = tokio::time::interval(EMIT_INTERVAL);
-        let answer = loop {
+        loop {
             tokio::select! {
-                answer = &mut work => break answer,
+                state = &mut work => break state,
                 _ = tick.tick() => {
                     if moved.swap(false, Ordering::Relaxed) {
                         self.emit_jobs(conn).await;
                     }
                 }
-            }
-        };
-        match answer {
-            Ok(()) => State::Done,
-            Err(_) if cancel.is_cancelled() => State::Cancelled,
-            Err(e) => {
-                log::warn!("{} {}: {e:#}", job.kind.name(), job.app);
-                State::Failed(flatpak::reason(&e), format!("{e:#}"))
             }
         }
     }
@@ -509,9 +633,108 @@ impl Store {
         Ok(number)
     }
 
+    /// The places an app can come from, the first one is the store's pick: source (flathub | system | snap), name (what the
+    /// distribution calls itself), and what is known without asking anybody: version, download (bytes, with what the
+    /// app needs), bytes (on disk), here (this one is installed). The Snap Store is only asked by `SnapOffer`.
+    async fn sources(&self, id: &str) -> Result<Vec<Dict>, Error> {
+        let (app, this) = (self.app(id)?, self.clone());
+        blocking(move || {
+            let here =
+                |source: &str| flatpak::installed().map(|all| all.iter().any(|a| a.0 == app.id && a.4 == source));
+            let mut flathub = Dict::new();
+            put(&mut flathub, "source", Source::Flathub.name());
+            put(&mut flathub, "version", app.version.as_str());
+            put(&mut flathub, "here", here(flatpak::REMOTE)?);
+            let mut rows = vec![flathub];
+            let one = Catalogue::of(vec![app.clone()]);
+            let elsewhere = this.elsewhere(&one);
+            let from = |source: Source| elsewhere.iter().find(|e| e.source == source);
+            if let Some(distribution) = &this.0.distribution {
+                let index = lock(&this.0.shelf).index();
+                if let Some(package) = index.package(&app.id) {
+                    let mut dict = Dict::new();
+                    put(&mut dict, "source", Source::System.name());
+                    put(&mut dict, "name", distribution.name.as_str());
+                    match (from(Source::System), packages::offer(distribution.manager, package)) {
+                        (Some(here), _) => {
+                            put(&mut dict, "version", here.version.as_str());
+                            put(&mut dict, "bytes", here.bytes);
+                            put(&mut dict, "here", true);
+                            rows.push(dict);
+                        }
+                        (None, Ok(offer)) => {
+                            put(&mut dict, "version", offer.version);
+                            put(&mut dict, "download", offer.download);
+                            put(&mut dict, "bytes", offer.installed);
+                            rows.push(dict);
+                        }
+                        // A package that cannot be installed now is no place to get the app from.
+                        (None, Err(e)) => log::warn!("{package}: {e:#}"),
+                    }
+                }
+            }
+            if snap::is_here() {
+                let mut dict = Dict::new();
+                put(&mut dict, "source", Source::Snap.name());
+                if let Some(here) = from(Source::Snap) {
+                    put(&mut dict, "version", here.version.as_str());
+                    put(&mut dict, "bytes", here.bytes);
+                    put(&mut dict, "here", true);
+                }
+                rows.push(dict);
+            }
+            Ok(rows)
+        })
+        .await
+        .map_err(|e| failed(&e))
+    }
+
+    /// Asks the Snap Store for the app: version, download, publisher, verified, sandboxed (it is confined). Empty when it
+    /// has none.
+    async fn snap_offer(&self, id: &str) -> Result<Dict, Error> {
+        let app = self.app(id)?;
+        let found = blocking(move || snap::find(&app.id)).await.map_err(|e| failed(&e))?;
+        let mut dict = Dict::new();
+        if let Some(snap) = found {
+            put(&mut dict, "version", snap.version);
+            put(&mut dict, "download", snap.bytes);
+            put(&mut dict, "publisher", snap.publisher);
+            put(&mut dict, "verified", snap.verified);
+            put(&mut dict, "sandboxed", snap.sandboxed);
+        }
+        Ok(dict)
+    }
+
+    /// Puts an install from one of the `Sources` in line. All but Flathub are for everyone on the computer and ask for the
+    /// administrator's password.
+    async fn install_from(&self, id: &str, source: &str, #[zbus(connection)] conn: &Connection) -> Result<u32, Error> {
+        let app = self.app(id)?;
+        let source = Source::from_name(source).ok_or_else(|| Error::Failed(format!("gone: no source {source}")))?;
+        let reference = match source {
+            Source::Flathub => app.reference.clone(),
+            Source::System => {
+                let (this, id) = (self.clone(), app.id.clone());
+                let find = move || packages::package(&lock(&this.0.shelf).index(), &id);
+                blocking(find).await.map_err(|e| failed(&e))?;
+                String::new()
+            }
+            Source::Snap => {
+                let id = app.id.clone();
+                let found = blocking(move || snap::find(&id)).await.map_err(|e| failed(&e))?;
+                snap_reference(&found.ok_or_else(|| Error::Failed(format!("gone: no snap has {}", app.id)))?)
+            }
+        };
+        self.used();
+        let number = lock(&self.0.queue).add_from(source, Kind::Install, &app.id, &reference);
+        self.0.added.notify_one();
+        self.emit_jobs(conn).await;
+        Ok(number)
+    }
+
     /// Puts a removal in line. `delete_data`: also the app's own files (~/.var/app/<id>), for good.
     async fn remove(&self, id: &str, delete_data: bool, #[zbus(connection)] conn: &Connection) -> Result<u32, Error> {
-        self.change(Kind::Remove { data: delete_data }, id, conn).await
+        let jobs = self.take_away(&[id.to_owned()], delete_data, Duration::ZERO, conn).await?;
+        jobs.first().copied().ok_or_else(|| Error::NotInstalled(id.to_owned()))
     }
 
     /// Asks the sources of the installed apps for newer versions: (the apps, how many parts that apps share are old,
@@ -597,30 +820,14 @@ impl Store {
         seconds: u32,
         #[zbus(connection)] conn: &Connection,
     ) -> Result<Vec<u32>, Error> {
-        let here = self.installed().await?;
-        if let Some(id) = ids.iter().find(|id| !here.iter().any(|app| app.0 == **id)) {
-            return Err(Error::NotInstalled(format!("{id} is not installed")));
-        }
-        let wait = Duration::from_secs(u64::from(seconds.min(60)));
-        let jobs = {
-            let mut queue = lock(&self.0.queue);
-            let mut add = |id: &String| {
-                let number = queue.add(Kind::Remove { data: delete_data }, id, "");
-                queue.hold(number, wait);
-                number
-            };
-            ids.iter().map(&mut add).collect()
-        };
-        self.used();
-        self.0.added.notify_one();
-        self.emit_jobs(conn).await;
-        Ok(jobs)
+        self.take_away(&ids, delete_data, Duration::from_secs(u64::from(seconds.min(60))), conn).await
     }
 
     /// The apps on this computer by name: the keys of `Search`, with "version" the one here, and mine (installed for
-    /// this user), bytes (on disk), permissions (what it may touch now), since (when the store first saw it here).
+    /// this user), bytes (on disk), permissions (what it may touch now), since (when the store first saw it here). Of the
+    /// distribution's packages and the snaps only apps that the catalogue knows; their "source" is system or snap.
     async fn yours(&self) -> Result<Vec<Dict>, Error> {
-        let catalogue = self.catalogue();
+        let (catalogue, this) = (self.catalogue(), self.clone());
         blocking(move || {
             let row = |app: updates::Yours| {
                 let mut dict = known(&catalogue, &app.id);
@@ -634,7 +841,24 @@ impl Store {
                 put(&mut dict, "since", app.since);
                 dict
             };
-            Ok(updates::yours(&updates::Notes::file()?, now())?.into_iter().map(row).collect())
+            let flathub = updates::yours(&updates::Notes::file()?, now())?;
+            let ids: HashSet<String> = flathub.iter().map(|app| app.id.clone()).collect();
+            let mut rows: Vec<Dict> = flathub.into_iter().map(row).collect();
+            for app in this.elsewhere(&catalogue).into_iter().filter(|app| !ids.contains(&app.id)) {
+                let mut dict = known(&catalogue, &app.id);
+                put(&mut dict, "source", app.source.name());
+                put(&mut dict, "version", app.version);
+                put(&mut dict, "mine", false);
+                put(&mut dict, "bytes", app.bytes);
+                put(&mut dict, "permissions", vec![app.permission.to_owned()]);
+                put(&mut dict, "since", 0_i64);
+                put(&mut dict, "launch", app.launch);
+                rows.push(dict);
+            }
+            let name =
+                |dict: &Dict| dict.get("name").and_then(|n| <&str>::try_from(n).ok()).unwrap_or("").to_lowercase();
+            rows.sort_by_cached_key(name);
+            Ok(rows)
         })
         .await
         .map_err(|e| failed(&e))

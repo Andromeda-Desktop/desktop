@@ -341,7 +341,7 @@ impl Catalogue {
         Ok(Self { apps: apps(open(dir)?, wanted)?, dir: dir.to_owned() })
     }
 
-    #[cfg(test)]
+    /// These apps without their files.
     pub fn of(mut apps: Vec<App>) -> Self {
         apps.sort_by(|a, b| a.id.cmp(&b.id));
         Self { apps, dir: PathBuf::new() }

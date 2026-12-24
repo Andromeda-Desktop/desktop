@@ -68,7 +68,12 @@ void StoreWindow::startup() {
     throw std::runtime_error("the app store needs the session bus");
   }
   m_data = std::make_unique<StoreData>(*bus(), StoreData::Callbacks{
-      .changed = [this] { rebuild(); },
+      .changed = [this] {
+        rebuild();
+        if (m_window != nullptr && m_window->popoverOpen()) {
+          m_window->refreshPopover();
+        }
+      },
       .jobs = [this] {
         if (m_window != nullptr) {
           m_parts->refresh();
@@ -100,6 +105,7 @@ void StoreWindow::startup() {
       .saveApps = [this] { saveApps(); },
       .bringApps = [this] { bringApps(); },
       .goBack = [this](const StoreUpdated& app) { askGoBack(app); },
+      .pickSource = [this](const StoreApp& app, Node& button) { pickSource(app, button); },
       .system = [this] { return systemUpdates(); },
       .openUpdateSettings = [this] { openUpdateSettings(); },
   });
@@ -371,6 +377,18 @@ std::unique_ptr<Node> StoreWindow::buildSidebar(float width) {
   return sidebar;
 }
 
+void StoreWindow::pickSource(const StoreApp& app, Node& button) {
+  const std::size_t places = m_data->sources(app.id).size();
+  m_window->openPopover(&button, StorePages::kPicker, StorePages::sourcePickerHeight(places), [this, app](float scale) {
+    return m_pages->sourcePicker(app, scale, [this] {
+      DeferredCall::callLaterIfAlive(m_window->aliveToken(), [this] {
+        m_window->closePopover();
+        rebuild();
+      });
+    });
+  });
+}
+
 void StoreWindow::showNote(const std::string& title, const std::string& body) {
   m_window->presentAlert({.title = title, .body = body,
                           .buttons = {{.text = tr("ok"), .variant = ButtonVariant::Primary,
@@ -383,7 +401,8 @@ void StoreWindow::launch(const std::string& id) {
   if (m_window == nullptr) {
     return;
   }
-  GDesktopAppInfo* app = desktopFile(id);
+  const StoreInstalled* here = m_data->installed(id);
+  GDesktopAppInfo* app = desktopFile(here != nullptr ? here->launch : id);
   GError* error = nullptr;
   const auto mint = [this](const std::string& appId) { return m_window->activationToken(appId); };
   if (app == nullptr || !app_launch::launchUris(G_APP_INFO(app), nullptr, mint, &error)) {
@@ -413,7 +432,15 @@ void StoreWindow::remove(const std::vector<std::string>& ids, bool ownFiles) {
   const std::string end = ownFiles ? "too" : "stay";
   const std::string text = ids.size() == 1 ? i18n::tr("store.yours.removed-one-" + end, "name", first->app.name)
                                            : i18n::trp("store.yours.removed-" + end, static_cast<long>(ids.size()));
+  // The others ask for the password first, and then they are gone.
+  const bool undo = std::ranges::any_of(ids, [this](const std::string& id) {
+    const StoreInstalled* app = m_data->installed(id);
+    return app != nullptr && app->source == "flathub";
+  });
   m_data->remove(ids, ownFiles);
+  if (!undo) {
+    return;
+  }
   // The service waits as long as the button is here.
   showToast(text, [this] { m_data->undoRemove(); }, StoreData::kUndo);
 }

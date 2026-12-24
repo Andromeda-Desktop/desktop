@@ -26,7 +26,7 @@ namespace {
 
   using VariantMap = std::map<std::string, sdbus::Variant>;
   using JobRow = sdbus::Struct<std::uint32_t, std::string, std::string, std::string, std::uint64_t, std::uint64_t, std::string,
-                               std::string>;
+                               std::string, std::string>;
 
   template <typename T> T field(const VariantMap& map, const std::string& key) {
     const auto it = map.find(key);
@@ -38,7 +38,7 @@ namespace {
     for (const auto& row : value.get<std::vector<JobRow>>()) {
       jobs.push_back({.number = row.get<0>(), .kind = row.get<1>(), .app = row.get<2>(), .state = row.get<3>(),
                       .bytesDone = row.get<4>(), .bytesTotal = row.get<5>(), .reason = row.get<6>(),
-                      .message = row.get<7>()});
+                      .message = row.get<7>(), .source = row.get<8>()});
     }
     return jobs;
   }
@@ -64,6 +64,20 @@ namespace {
     using Row = sdbus::Struct<std::string, std::uint32_t, std::int64_t, std::string, std::string>;
     const auto row = value.get<Row>();
     return {.state = row.get<0>(), .apps = row.get<1>(), .reason = row.get<3>()};
+  }
+
+  // Flatpak's name for a source of its own can be anything; the other two places have theirs.
+  std::string sourceOf(const VariantMap& row) {
+    const auto source = field<std::string>(row, "source");
+    return source == "system" || source == "snap" ? source : "flathub";
+  }
+
+  StoreSource sourceFrom(const VariantMap& row) {
+    return {.source = field<std::string>(row, "source"), .name = field<std::string>(row, "name"),
+            .version = field<std::string>(row, "version"), .downloadBytes = field<std::uint64_t>(row, "download"),
+            .installedBytes = field<std::uint64_t>(row, "bytes"), .here = field<bool>(row, "here"),
+            .publisher = field<std::string>(row, "publisher"), .verified = field<bool>(row, "verified"),
+            .sandboxed = field<bool>(row, "sandboxed")};
   }
 
 } // namespace
@@ -358,10 +372,45 @@ void StoreBusService::installed(std::function<void(std::optional<std::vector<Sto
     for (const VariantMap& row : rows) {
       apps.push_back({.app = appFrom(row), .mine = field<bool>(row, "mine"), .bytes = field<std::uint64_t>(row, "bytes"),
                       .permissions = field<std::vector<std::string>>(row, "permissions"),
-                      .since = field<std::int64_t>(row, "since")});
+                      .since = field<std::int64_t>(row, "since"), .source = sourceOf(row),
+                      .launch = field<std::string>(row, "launch")});
+      if (apps.back().launch.empty()) {
+        apps.back().launch = apps.back().app.id;
+      }
     }
     done(std::move(apps));
   });
+}
+
+void StoreBusService::sources(const std::string& id, std::function<void(std::vector<StoreSource>)> done) {
+  ask<std::vector<VariantMap>>("Sources", kSearchTimeout, [done](const auto& /*error*/, const std::vector<VariantMap>& rows) {
+    std::vector<StoreSource> sources;
+    for (const VariantMap& row : rows) {
+      sources.push_back(sourceFrom(row));
+    }
+    done(std::move(sources));
+  }, id);
+}
+
+void StoreBusService::snapOffer(const std::string& id, std::function<void(std::optional<StoreSource>)> done) {
+  ask<VariantMap>("SnapOffer", kOfferTimeout, [done](const auto& error, const VariantMap& row) {
+    if (error.has_value() || row.empty()) {
+      done(std::nullopt);
+      return;
+    }
+    StoreSource snap = sourceFrom(row);
+    snap.source = "snap";
+    done(std::move(snap));
+  }, id);
+}
+
+void StoreBusService::installFrom(const std::string& id, const std::string& source, Failed failed) {
+  // A snap is looked up in the Snap Store first.
+  ask<std::uint32_t>("InstallFrom", kOfferTimeout, [failed](const auto& error, std::uint32_t /*job*/) {
+    if (error.has_value()) {
+      failed(reasonOf(error->getName(), error->getMessage()));
+    }
+  }, id, source);
 }
 
 void StoreBusService::removeSoon(

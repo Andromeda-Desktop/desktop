@@ -32,6 +32,29 @@ impl Kind {
     }
 }
 
+/// Where an app comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    Flathub,
+    /// The distribution's own packages.
+    System,
+    Snap,
+}
+
+impl Source {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Flathub => "flathub",
+            Self::System => "system",
+            Self::Snap => "snap",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::Flathub, Self::System, Self::Snap].into_iter().find(|s| s.name() == name)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum State {
     Waiting,
@@ -62,8 +85,10 @@ impl State {
 pub struct Job {
     pub number: u32,
     pub kind: Kind,
+    pub source: Source,
     pub app: String,
-    /// What Flatpak installs: "app/<id>/<arch>/<branch>". Empty for every other job.
+    /// What the source calls the app: "app/<id>/<arch>/<branch>" for an install from Flathub, the name of a snap.
+    /// Empty where the id is enough.
     pub reference: String,
     pub state: State,
     /// It waits until then even when nothing else runs, so that it can be taken back.
@@ -73,8 +98,8 @@ pub struct Job {
     pub total: u64,
 }
 
-/// (number, kind, app id, state, bytes done, bytes to download, reason of a failure, the tool's own message)
-pub type Row = (u32, String, String, String, u64, u64, String, String);
+/// (number, kind, app id, state, bytes done, bytes to download, reason of a failure, the tool's own message, source)
+pub type Row = (u32, String, String, String, u64, u64, String, String, String);
 
 impl From<&Job> for Row {
     fn from(job: &Job) -> Self {
@@ -83,7 +108,7 @@ impl From<&Job> for Row {
             _ => Default::default(),
         };
         let (kind, state) = (job.kind.name().to_owned(), job.state.name().to_owned());
-        (job.number, kind, job.app.clone(), state, job.done, job.total, reason, message)
+        (job.number, kind, job.app.clone(), state, job.done, job.total, reason, message, job.source.name().to_owned())
     }
 }
 
@@ -108,8 +133,12 @@ impl Queue {
     /// Puts a job in line and returns its number. The same job already in line stays one job; the opposite job for the
     /// same app that still waits is dropped, so the last wish counts.
     pub fn add(&mut self, kind: Kind, app: &str, reference: &str) -> u32 {
+        self.add_from(Source::Flathub, kind, app, reference)
+    }
+
+    pub fn add_from(&mut self, source: Source, kind: Kind, app: &str, reference: &str) -> u32 {
         if let Some(last) = self.jobs.iter().rev().find(|j| j.app == app && !j.state.ended()) {
-            if last.kind == kind {
+            if last.kind == kind && last.source == source {
                 return last.number;
             }
             if last.state == State::Waiting {
@@ -121,6 +150,7 @@ impl Queue {
         self.jobs.push_back(Job {
             number: self.last,
             kind,
+            source,
             app: app.to_owned(),
             reference: reference.to_owned(),
             state: State::Waiting,
@@ -241,6 +271,9 @@ mod tests {
         assert_eq!(states(&queue), [(running, "running"), (first, "cancelled"), (remove, "waiting")]);
         let after = queue.add(Kind::Remove { data: false }, "org.a.A", "");
         assert_ne!(after, running, "a running install ends first, then the removal runs");
+        let flathub = queue.add(Kind::Install, "org.c.C", "r");
+        let system = queue.add_from(Source::System, Kind::Install, "org.c.C", "");
+        assert_eq!(states(&queue)[4..], [(flathub, "cancelled"), (system, "waiting")], "from one place only");
     }
 
     #[test]

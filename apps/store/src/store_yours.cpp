@@ -31,7 +31,8 @@ namespace {
     std::optional<std::int64_t> opened; // the day
     std::int64_t from = 0;              // the first day that would have been noted
     double battery = 0.0;
-    bool wide = false;
+    // 0 in a sandbox, 1 with wide access, 2 without a sandbox.
+    int reach = 0;
     bool unopened = false;
   };
 
@@ -58,7 +59,8 @@ void StorePages::yours(Flex& page, StoreVisit& visit, float width) {
     // Unopened counts from the start of the record, or from when the app came: silence before that says nothing.
     row.from = std::max(use.since.value_or(today), AppOpenedLog::dayOf(static_cast<std::time_t>(app.since)));
     row.unopened = today - row.opened.value_or(row.from) >= kLong;
-    row.wide = std::ranges::any_of(store_words::access(app.permissions), &store_words::Access::wide);
+    const bool wide = std::ranges::any_of(store_words::access(app.permissions), &store_words::Access::wide);
+    row.reach = std::ranges::contains(app.permissions, "full") ? 2 : wide ? 1 : 0;
     bytes += app.bytes;
     if (row.unopened) {
       ++idleCount;
@@ -123,7 +125,7 @@ void StorePages::yours(Flex& page, StoreVisit& visit, float width) {
     if (visit.sort == "battery") {
       return a.battery > b.battery;
     }
-    return visit.sort == "access" && a.wide && !b.wide;
+    return visit.sort == "access" && a.reach > b.reach;
   });
 
   // The columns a narrow window has no room for go one after the other, the least useful first.
@@ -223,10 +225,10 @@ void StorePages::yours(Flex& page, StoreVisit& visit, float width) {
     }
     if (access) {
       auto reach = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * s});
-      reach->addChild(ui::glyph({.glyph = std::string(about.wide ? "shield-exclamation" : "shield-check"),
+      reach->addChild(ui::glyph({.glyph = std::string(about.reach == 2 ? "lock-open" : about.reach == 1 ? "shield-exclamation" : "shield-check"),
                                  .glyphSize = Tokens::sizeSymbol * s,
-                                 .color = colorSpecFromRole(about.wide ? ColorRole::Warning : ColorRole::Success)}));
-      reach->addChild(m_parts.text(tr(about.wide ? "wide" : "sandboxed"), Tokens::typeBody.size, ColorRole::Label2));
+                                 .color = colorSpecFromRole(about.reach > 0 ? ColorRole::Warning : ColorRole::Success)}));
+      reach->addChild(m_parts.text(tr(about.reach == 2 ? "full" : about.reach == 1 ? "wide" : "sandboxed"), Tokens::typeBody.size, ColorRole::Label2));
       cell(*row, std::move(reach), kAccess, false);
     }
     if (battery) {

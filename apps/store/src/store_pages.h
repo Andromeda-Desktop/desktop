@@ -53,6 +53,7 @@ public:
     std::function<void()> saveApps;                      // your apps as a file
     std::function<void()> bringApps;                     // the apps of a file
     std::function<void(const StoreUpdated& app)> goBack; // asks first
+    std::function<void(const StoreApp& app, Node& button)> pickSource; // sourcePicker under the button
     std::function<SoftwareUpdateService*()> system;      // the updates that are not apps; nullptr without a service
     std::function<void()> openUpdateSettings;
   };
@@ -62,7 +63,14 @@ public:
   // `field` gets the search field of a page that has one of its own.
   [[nodiscard]] std::unique_ptr<Flex> build(StoreVisit& visit, float width, float height, Input** field);
 
+  // The places an app can come from, side by side with what each means, to choose one. `close` runs after a choice.
+  static constexpr float kPicker = 420.0F;
+  [[nodiscard]] std::unique_ptr<Flex> sourcePicker(const StoreApp& app, float scale, std::function<void()> close);
+  [[nodiscard]] static float sourcePickerHeight(std::size_t places);
+
 private:
+  static constexpr float kPlace = 60.0F;
+  [[nodiscard]] static std::string sourceName(const StoreSource& source);
   // `width`: of the page's content, inside its padding.
   void home(Flex& page, float width, Input** field);
   void place(Flex& page, const std::string& place, float width);

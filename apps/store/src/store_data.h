@@ -52,6 +52,13 @@ public:
   [[nodiscard]] const std::optional<StoreOffer>* offer(const std::string& id);
   // Forgets an offer that Flathub did not answer, so that the next look asks again.
   void askOfferAgain(const std::string& id) { m_offers.erase(id); }
+  // The places an app can come from, the store's pick first; empty until they are known.
+  [[nodiscard]] const std::vector<StoreSource>& sources(const std::string& id);
+  // The place an install would use, or the one the installed app came from. It has no facts of a snap that nobody asked for.
+  [[nodiscard]] StoreSource source(const std::string& id);
+  void choose(const std::string& id, const std::string& source) { m_chosen[id] = source; }
+  // Asks the Snap Store. nullptr while the answer is on its way; an empty optional: it has no such app.
+  [[nodiscard]] const std::optional<StoreSource>* snap(const std::string& id);
   // The file of a screenshot; empty when it cannot be fetched.
   [[nodiscard]] const std::optional<std::string>* picture(const std::string& address);
   // Everything the app can touch, or could if it was not taken from it; nullopt while nobody knows.
@@ -72,6 +79,8 @@ public:
     std::uint32_t job = 0;
     std::string reason;  // of Failed, or why the app stayed
     bool stayed = false; // Installed, and the last removal failed
+    std::string source;  // where the app comes from: flathub, system or snap
+    bool fixed = false;  // it runs, and nothing can stop it
     [[nodiscard]] float progress() const noexcept {
       return total == 0 ? 0.0F : static_cast<float>(static_cast<double>(done) / static_cast<double>(total));
     }
@@ -137,6 +146,7 @@ public:
 private:
   void forget();
   void askInstalled();
+  void askSources(const std::string& id);
   void jobsMoved();
   void setCatalogue(const StoreCatalogue& catalogue);
   void setUpdates(StoreUpdates found);
@@ -161,6 +171,9 @@ private:
   std::map<std::string, Asked<StorePage>> m_pages;
   std::map<std::string, Asked<StoreOffer>> m_offers;
   std::map<std::string, Asked<std::string>> m_pictures;
+  std::map<std::string, std::vector<StoreSource>> m_sources;
+  std::map<std::string, Asked<StoreSource>> m_snaps;
+  std::map<std::string, std::string> m_chosen;
   std::map<std::string, std::vector<std::string>> m_refused;
   std::vector<StoreInstalled> m_installed;
   // An install the service refused before it became a job.
