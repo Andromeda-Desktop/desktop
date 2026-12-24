@@ -267,6 +267,8 @@ public:
   // describes the wallpaper, does not apply and the lift is 0.
   enum class GlassBackdrop : std::uint8_t { Compositor, Own };
   void setGlassBackdrop(GlassBackdrop backdrop);
+  // Before setRenderContext(): false when no node of this window ever uses setClipRadii; it then has no stencil buffer.
+  void setRoundedClips(bool used) noexcept { m_renderTarget.setRoundedClips(used); }
   void setRenderContext(RenderContext* ctx);
   void setWallpaperMask(std::optional<WallpaperMaskDrawParams> mask);
   [[nodiscard]] RenderContext* renderContext() const noexcept { return m_renderContext; }
