@@ -23,17 +23,43 @@ with_noctalia '
   activity() { [[ $("$NOCTALIA" msg live-activity) == $1 ]]; }
   # The pill, what is beside it on the bar, and the room of the card: 8 under the pill, 336 wide.
   pill="560,8 160x32"; before="0,0 556x46"; after="724,0 320x46"; card="480,50 320x48"
+  beside() { grim -t ppm -g "$before" "$OUT/$1-before.ppm"; grim -t ppm -g "$after" "$OUT/$1-after.ppm"; }
+  # Nothing moved: a word or an edge that did is dozens of steps off. The glass is sampled anew when something opens near
+  # it and can round one step off, and the shadow of the card falls a little on what is right above it (columns $4 to $5).
+  still() { # NAME NAME SIDE FROM TO
+    python3 -I -c "
+import sys
+def read(path):
+    d = open(path, \"rb\").read().split(maxsplit=4)
+    return int(d[1]), d[4]
+(w, a), (_, b) = read(sys.argv[1]), read(sys.argv[2])
+left, right = int(sys.argv[3]), int(sys.argv[4])
+near = far = 0
+for i in range(len(a)):
+    step = abs(a[i] - b[i])
+    if step and left <= i // 3 % w < right:
+        near = max(near, step)
+    elif step:
+        far = max(far, step)
+print(sys.argv[2].split(\"/\")[-1], \"largest step above the card\", near, \"elsewhere\", far)
+sys.exit(near > 24 or far > 2)" "$OUT/$1-$3.ppm" "$OUT/$2-$3.ppm" "$4" "$5"
+  }
   shoot() { # NAME
     settle_shell
     stable_grim -g "$before" "$OUT/$1-before.png"
     stable_grim -g "$after" "$OUT/$1-after.png"
+    beside "$1"
     grim -g "$pill" "$OUT/$1-pill.png"
-    grim -g "$card" "$OUT/$1-card.png"
+    grim -t ppm -g "$card" "$OUT/$1-card.ppm"
     grim -g "240,0 800x160" "$OUT/$1.png"
   }
   same() { cmp -s "$OUT/$1-$3.png" "$OUT/$2-$3.png"; }
-  row_kept() { same idle "$1" before && same idle "$1" after || fail "$1: something beside the clock changed"; }
-  shows() { grim -g "$card" "$OUT/now.png"; if cmp -s "$OUT/idle-card.png" "$OUT/now.png"; then [[ $1 == closed ]]; else [[ $1 == open ]]; fi; }
+  row_kept() { still idle "$1" before 440 556 && still idle "$1" after 0 120 || fail "$1: something beside the clock changed"; }
+  shown() { python3 -I -c "
+import sys
+a, b = (open(p, \"rb\").read() for p in sys.argv[1:])
+sys.exit(max(abs(x - y) for x, y in zip(a, b)) <= 8)" "$OUT/idle-card.ppm" "$OUT/now.ppm"; }
+  shows() { grim -t ppm -g "$card" "$OUT/now.ppm"; if shown; then [[ $1 == open ]]; else [[ $1 == closed ]]; fi; }
 
   "$POINTER" 1280 720 move 900 500 > /dev/null
   shoot idle
@@ -69,7 +95,7 @@ with_noctalia '
   "$NOCTALIA" msg volume-osd 60 > /dev/null
   sleep 0.6
   shows closed || fail "the level opened a card"
-  grim -g "$before" "$OUT/level-before.png"; grim -g "$after" "$OUT/level-after.png"; grim -g "$pill" "$OUT/level-pill.png"
+  beside level; grim -g "$pill" "$OUT/level-pill.png"
   row_kept level
   same idle level pill && fail "the level did not show in the clock"
 '
