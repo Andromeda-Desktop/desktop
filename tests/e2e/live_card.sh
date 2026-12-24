@@ -63,6 +63,9 @@ with_noctalia '
   key 1
   poll_for 5 card_closed || fail "Escape did not close the quiet card"
 
+  # Where a banner lies: beside the bar, at its end.
+  above="700,$((area - 150)) 580x140"
+  stable_grim -g "$above" "$OUT/above-idle.png"
   job Photos "81 left" > "$OUT/a.txt"
   first() { [[ $(places) == *"Photos|81 left|player-play"* ]]; }
   poll_for 5 first || fail "the first job has no place"
@@ -72,7 +75,7 @@ with_noctalia '
   job Videos "3 left" > "$OUT/c.txt"
   waits() { [[ $(places) == *",+1" ]]; }
   poll_for 5 waits || fail "the third job does not wait"
-  banners_gone() { [[ $("$NOCTALIA" msg live-activity) == none ]]; }
+  banners_gone() { stable_grim -g "$above" "$OUT/above.png"; cmp -s "$OUT/above-idle.png" "$OUT/above.png"; }
   poll_for 25 banners_gone || fail "the banners stayed"
 
   # "+1" stands in the last place.
