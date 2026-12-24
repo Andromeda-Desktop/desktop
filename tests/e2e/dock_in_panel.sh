@@ -71,9 +71,12 @@ expect "dropcatch|closed,win-a|active,trash|empty" "one window"
 first=$(at win-a)
 open win-b
 expect "dropcatch|closed,win-a|open,win-b|active,trash|empty" "two windows"
+[[ $(at win-a) == "$first" ]] || fail "win-a moved from $first to $(at win-a) when another app opened"
 "$ANDROMEDA" msg workspace-switch:2 > /dev/null
 open win-c
 expect "dropcatch|closed,win-a|elsewhere,win-b|elsewhere,win-c|active,trash|empty" "another workspace"
+# The second workspace has a dot of its own now, so the pill before the dock is wider from here on.
+first=$(at win-a)
 shot marks
 "$ANDROMEDA" msg workspace-switch:1 > /dev/null
 expect_front() { [[ $("$ANDROMEDA" windows --json | jq -r '.[] | select(.active) | .title') == "$1" ]]; }
