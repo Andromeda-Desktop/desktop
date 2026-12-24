@@ -136,6 +136,7 @@ class SoftwareUpdateService;
 class SetupWizardPanel;
 class PolkitPanel;
 namespace setup {
+  class Folder;
   class KeepPrompt;
 }
 class AmbientLightService;
@@ -547,6 +548,7 @@ private:
   AuthDialogState m_authDialog;
   // Before m_panelManager: its "Keep this setup?" panel holds a reference to it.
   std::unique_ptr<setup::KeepPrompt> m_setupKeep;
+  std::unique_ptr<setup::Folder> m_setupFolder;
   PanelManager m_panelManager;
   // Owned by m_panelManager; kept raw so plugin launcher providers can be re-applied.
   LauncherPanel* m_launcherPanel = nullptr;

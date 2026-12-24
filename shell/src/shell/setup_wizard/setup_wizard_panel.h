@@ -24,6 +24,7 @@ class LinkService;
 class Node;
 class Select;
 class SettingsControl;
+class SetupWizardImport;
 class ShellWaylandConnection;
 class TimeDateService;
 class SoftwareUpdateService;
@@ -57,7 +58,7 @@ public:
   // The update client changed (a check started or finished).
   void onSoftwareUpdateChanged();
 
-  static constexpr int kPageCount = 12;
+  static constexpr int kPageCount = 13;
 
 private:
   // A node drawn over `host` (selection ring, hit area), outset by `outset` on every side.
@@ -93,7 +94,9 @@ private:
   };
 
   void doLayout(Renderer& renderer, float width, float height) override;
+  void doUpdate(Renderer& renderer) override;
   std::unique_ptr<Flex> buildWelcome(float scale);
+  std::unique_ptr<Flex> buildBring(float scale);
   std::unique_ptr<Flex> buildAppearance(float scale);
   std::unique_ptr<Flex> buildLayout(float scale);
   void applyLayout(const std::string& preset);
@@ -147,6 +150,9 @@ private:
   std::int64_t m_updateCheckStart = 0;
   std::string m_user;
   Flex* m_root = nullptr;
+  // The scene root: the pages, and over them the import sheet.
+  Node* m_frame = nullptr;
+  std::unique_ptr<SetupWizardImport> m_import;
   Image* m_logo = nullptr;
   int m_step = 0;
   bool m_preview = false;

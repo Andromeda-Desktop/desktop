@@ -147,6 +147,29 @@ namespace setup {
     std::map<std::string, std::string> pictures; // "shell:wallpaper.default" -> file name
   };
 
+  // What `folder status` asks the shell to watch.
+  struct WatchList {
+    std::set<std::filesystem::path> files;
+    std::set<std::filesystem::path> folders;
+    bool operator==(const WatchList&) const = default;
+  };
+
+  struct FolderStatus {
+    std::optional<std::filesystem::path> path; // absent: no folder is kept
+    std::set<Part> parts;
+    std::vector<std::string> outside; // the names something else changed
+    std::optional<Error> error;       // why the changed folder cannot be read
+    WatchList watch;
+    bool operator==(const FolderStatus&) const = default;
+  };
+
+  // What `folder write` did.
+  enum class Wrote : std::uint8_t { Written, Same, Off, Waiting, Outside };
+
+  [[nodiscard]] Result<FolderStatus> parseFolderStatus(const process::RunResult& run);
+  [[nodiscard]] Result<Wrote> parseFolderWrite(const process::RunResult& run);
+  // True: the folder holds a setup already, and nothing was written there.
+  [[nodiscard]] Result<bool> parseFolderSet(const process::RunResult& run);
   [[nodiscard]] Result<std::vector<Entry>> parseList(const process::RunResult& run);
   [[nodiscard]] Result<ExportPreview> parseExportPreview(const process::RunResult& run);
   [[nodiscard]] Result<Plan> parsePlan(const process::RunResult& run);
@@ -199,6 +222,15 @@ namespace setup {
     void addOwnFiles(const std::filesystem::path& path, Done<void> done);
     void removeOwnFiles(const std::string& path, Done<void> done);
 
+    // The folder kept up to date; setup::Folder is the one caller.
+    void folderStatus(Done<FolderStatus> done);
+    void folderSet(const std::filesystem::path& folder, const std::set<Part>& parts, Done<bool> done);
+    void folderOff(Done<void> done);
+    void folderWrite(Done<Wrote> done);
+    // Writes the folder over a change from outside.
+    void folderKeepMine(Done<Wrote> done);
+    void folderTake(Done<void> done);
+
   private:
     enum class Kind : std::uint8_t {
       List,
@@ -212,6 +244,12 @@ namespace setup {
       Undo,
       Restore,
       Own,
+      FolderStatus,
+      FolderSet,
+      FolderOff,
+      FolderWrite,
+      FolderKeepMine,
+      FolderTake,
       Count
     };
     struct Slot {
@@ -224,6 +262,10 @@ namespace setup {
     void query(Kind kind, std::vector<std::string> args, std::chrono::seconds timeout,
                Result<T> (*parse)(const process::RunResult&), Done<T> done);
     void act(Kind kind, std::vector<std::string> args, std::chrono::seconds timeout, Done<void> done);
+    template <typename T>
+    void
+    act(Kind kind, std::vector<std::string> args, std::chrono::seconds timeout,
+        Result<T> (*parse)(const process::RunResult&), Done<T> done);
     void start(const std::vector<std::string>& args, process::RunOptions options,
                std::function<void(process::RunResult)> finished);
     [[nodiscard]] Slot& slot(Kind kind) { return m_slots[std::to_underlying(kind)]; }

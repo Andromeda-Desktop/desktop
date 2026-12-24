@@ -52,6 +52,8 @@ namespace settings {
     // The setups on disk may have changed.
     void setupsChanged();
     void rebuildSheet();
+    // Asks for a setup file, or for a setup folder, and opens the import sheet for it.
+    void chooseImportFile(bool folder = false);
 
   private:
     struct Export {
@@ -82,7 +84,6 @@ namespace settings {
     void populateOwnEntries(Flex& body, const setup::Ready& ready);
     void chooseExportFile();
     void writeExport(const std::filesystem::path& target);
-    void chooseImportFile();
     void openImport(std::filesystem::path source);
     void previewImport(LatestRequest::Ticket ticket, setup::Mode mode);
     void importPreviewed();

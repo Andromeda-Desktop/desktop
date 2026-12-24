@@ -613,9 +613,9 @@ namespace settings {
 
   // Import
 
-  void SetupController::chooseImportFile() {
+  void SetupController::chooseImportFile(bool folder) {
     FileDialogOptions options;
-    options.mode = FileDialogMode::Open;
+    options.mode = folder ? FileDialogMode::SelectFolder : FileDialogMode::Open;
     options.title = i18n::tr("settings.setup.import.open-title");
     options.extensions = {std::string(kExtension)};
     options.chooseFolderLabel = i18n::tr("settings.setup.import.choose-folder");
@@ -662,10 +662,18 @@ namespace settings {
             [this](const setup::Refused& refused) {
               closeSheet();
               if (refused.error.code == "newer-format") {
+                std::vector<std::pair<std::string, std::function<void()>>> buttons;
+                if (m_host.openPage) {
+                  buttons = {
+                      {i18n::tr("common.actions.cancel"), {}},
+                      {i18n::tr("settings.setup.alerts.update"), [this] { m_host.openPage("software-update"); }}
+                  };
+                } else {
+                  buttons = {{i18n::tr("settings.setup.alerts.close"), {}}};
+                }
                 alert(
                     i18n::tr("settings.setup.alerts.newer-title"), i18n::tr("settings.setup.alerts.newer-body"),
-                    {{i18n::tr("common.actions.cancel"), {}},
-                     {i18n::tr("settings.setup.alerts.update"), [this] { m_host.openPage("software-update"); }}}
+                    std::move(buttons)
                 );
               } else {
                 alert(

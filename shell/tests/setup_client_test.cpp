@@ -130,6 +130,43 @@ namespace {
     );
   }
 
+  void folderAnswersAreRead() {
+    const auto kept = setup::parseFolderStatus(reply(
+        R"({"ok":true,"data":{"path":"/home/a/setup","parts":["look","app"],"outside":["setup.toml"],
+          "error":{"code":"damaged-setup","message":"damaged","hint":"choose it again"},
+          "watch":{"files":["/home/a/setup/setup.toml"],"folders":["/home/a/.local/share/andromeda"]}}})"
+    ));
+    TEST_CHECK(kept.has_value() && kept->path == "/home/a/setup");
+    TEST_CHECK((kept->parts == std::set{setup::Part::Look, setup::Part::App}));
+    TEST_CHECK(kept->outside == std::vector<std::string>{"setup.toml"});
+    TEST_CHECK((kept->error == setup::Error{"damaged-setup", "damaged", "choose it again"}));
+    TEST_CHECK(kept->watch.files.contains("/home/a/setup/setup.toml"));
+    TEST_CHECK(kept->watch.folders.contains("/home/a/.local/share/andromeda"));
+
+    const auto off =
+        setup::parseFolderStatus(reply(R"({"ok":true,"data":{"path":null,"parts":[],"outside":[],"error":null,
+          "watch":{"files":[],"folders":[]}}})"));
+    TEST_CHECK(off.has_value() && *off == setup::FolderStatus{});
+    TEST_CHECK(code(setup::parseFolderStatus(reply(R"({"ok":true,"data":{"path":null}})"))) == "bad-reply");
+
+    const auto wrote = [](std::string_view outcome) {
+      return setup::parseFolderWrite(reply(R"({"ok":true,"data":{"wrote":")" + std::string(outcome) + R"("}})"));
+    };
+    TEST_CHECK(wrote("written") == setup::Wrote::Written && wrote("same") == setup::Wrote::Same);
+    TEST_CHECK(wrote("off") == setup::Wrote::Off && wrote("waiting") == setup::Wrote::Waiting);
+    TEST_CHECK(wrote("outside") == setup::Wrote::Outside && code(wrote("lost")) == "bad-reply");
+
+    TEST_CHECK(setup::parseFolderSet(reply(R"({"ok":true,"data":{"outside":true}})")).value());
+    TEST_CHECK(
+        code(
+            setup::parseFolderSet(
+                reply(R"({"ok":false,"error":{"code":"waiting","message":"A setup waits.","hint":""}})", 1)
+            )
+        )
+        == "waiting"
+    );
+  }
+
   // Stands in for the main loop (process exits, then the queued calls) until `done`.
   template <typename Predicate> void pumpUntil(Predicate done) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
@@ -187,6 +224,7 @@ int main() {
   exportPreviewIsRead();
   planIsRead();
   failuresAreErrors();
+  folderAnswersAreRead();
 
   char pattern[] = "/tmp/setup-client-XXXXXX";
   TEST_CHECK(::mkdtemp(pattern) != nullptr);

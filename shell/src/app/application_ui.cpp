@@ -97,6 +97,7 @@
 #include "shell/panel/plugin_panel.h"
 #include "shell/phone/phone_panel.h"
 #include "shell/polkit/polkit_panel.h"
+#include "shell/setup/setup_folder.h"
 #include "shell/setup/setup_keep_prompt.h"
 #include "shell/session/session_ipc.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
@@ -1364,6 +1365,8 @@ void Application::initBarDockAndLayout() {
   m_configService.addReloadCallback([this] { m_settingsWindow.onConfigReloaded(); });
   // An import, undo or restore swaps the setup in use, which reloads the config.
   m_configService.addReloadCallback([this] { m_setupKeep->sync(); });
+  m_setupFolder = std::make_unique<setup::Folder>(m_dirWatcher, m_fileWatcher, m_notificationManager);
+  m_setupFolder->start();
   DeferredCall::callLaterIfAlive(m_alive, [this] { m_setupKeep->sync(); });
   m_configService.addReloadCallback([this] {
     if (m_configService.lastChange().shell) {

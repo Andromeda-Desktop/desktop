@@ -249,7 +249,7 @@ namespace setup {
     });
   }
 
-  Result<OwnList> parseOwnList(const process::RunResult& run) {
+  Result<OwnList>parseOwnList(const process::RunResult& run) {
     return parsed<OwnList>(run, [](const Json& data) {
       OwnList out;
       for (const Json& item : data.at("entries")) {
@@ -266,6 +266,45 @@ namespace setup {
       out.limit = data.at("limit").get<std::uint64_t>();
       return out;
     });
+  }
+
+  Result<FolderStatus> parseFolderStatus(const process::RunResult& run) {
+    return parsed<FolderStatus>(run, [](const Json& data) {
+      FolderStatus out;
+      if (!data.at("path").is_null()) {
+        out.path = text(data, "path");
+      }
+      for (const Json& id : data.at("parts")) {
+        out.parts.insert(requiredPart(id.get<std::string>()));
+      }
+      out.outside = data.at("outside").get<std::vector<std::string>>();
+      if (const Json& error = data.at("error"); !error.is_null()) {
+        out.error = Error{.code = text(error, "code"), .message = text(error, "message"), .hint = text(error, "hint")};
+      }
+      for (const Json& file : data.at("watch").at("files")) {
+        out.watch.files.emplace(file.get<std::string>());
+      }
+      for (const Json& folder : data.at("watch").at("folders")) {
+        out.watch.folders.emplace(folder.get<std::string>());
+      }
+      return out;
+    });
+  }
+
+  Result<Wrote> parseFolderWrite(const process::RunResult& run) {
+    return parsed<Wrote>(run, [](const Json& data) {
+      const std::string wrote = text(data, "wrote");
+      constexpr std::array<std::string_view, 5> kWrote{"written", "same", "off", "waiting", "outside"};
+      const auto* it = std::ranges::find(kWrote, wrote);
+      if (it == kWrote.end()) {
+        throw std::runtime_error("unknown outcome");
+      }
+      return static_cast<Wrote>(it - kWrote.begin());
+    });
+  }
+
+  Result<bool> parseFolderSet(const process::RunResult& run) {
+    return parsed<bool>(run, [](const Json& data) { return data.at("outside").get<bool>(); });
   }
 
   Result<void> parseDone(const process::RunResult& run) {
@@ -403,16 +442,47 @@ namespace setup {
     );
   }
 
+  void Client::folderStatus(Done<FolderStatus> done) {
+    query<FolderStatus>(Kind::FolderStatus, {"folder", "status"}, seconds(30), &parseFolderStatus, std::move(done));
+  }
+
+  void Client::folderSet(const std::filesystem::path& folder, const std::set<Part>& parts, Done<bool> done) {
+    act<bool>(
+        Kind::FolderSet, {"folder", "set", folder.string(), "--parts", joined({parts.begin(), parts.end()})},
+        seconds(120), &parseFolderSet, std::move(done)
+    );
+  }
+
+  void Client::folderOff(Done<void> done) { act(Kind::FolderOff, {"folder", "off"}, seconds(30), std::move(done)); }
+
+  void Client::folderWrite(Done<Wrote> done) {
+    act<Wrote>(Kind::FolderWrite, {"folder", "write"}, seconds(120), &parseFolderWrite, std::move(done));
+  }
+
+  void Client::folderKeepMine(Done<Wrote> done) {
+    act<Wrote>(Kind::FolderKeepMine, {"folder", "write", "--force"}, seconds(120), &parseFolderWrite, std::move(done));
+  }
+
+  void Client::folderTake(Done<void> done) { act(Kind::FolderTake, {"folder", "take"}, seconds(30), std::move(done)); }
+
   void Client::act(Kind kind, std::vector<std::string> args, std::chrono::seconds timeout, Done<void> done) {
+    act<void>(kind, std::move(args), timeout, &parseDone, std::move(done));
+  }
+
+  template <typename T>
+  void Client::act(
+      Kind kind, std::vector<std::string> args, std::chrono::seconds timeout,
+      Result<T> (*parse)(const process::RunResult&), Done<T> done
+  ) {
     Slot& requests = slot(kind);
     if (requests.busy) {
       DeferredCall::callLaterIfAlive(m_alive, [done = std::move(done)] { done(std::unexpected(ours("busy"))); });
       return;
     }
     requests.busy = true;
-    start(args, {.timeout = timeout}, [this, kind, done = std::move(done)](process::RunResult run) {
+    start(args, {.timeout = timeout}, [this, kind, parse, done = std::move(done)](process::RunResult run) {
       slot(kind).busy = false;
-      done(parseDone(run));
+      done(parse(run));
     });
   }
 

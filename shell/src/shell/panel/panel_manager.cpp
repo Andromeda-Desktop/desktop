@@ -388,6 +388,8 @@ PanelManager::PanelManager() : m_animationPool{std::make_shared<AnimationManager
 
 PanelManager::~PanelManager() {
   m_persistentHost.setPanelClosedCallback(nullptr);
+  // Their surfaces unregister with this manager too.
+  m_persistentHost.closeAll();
   // A popup's dismiss callback calls back into this manager; it must run before the panels and s_instance go.
   if (m_activePopup != nullptr) {
     m_activePopup->close();
@@ -442,7 +444,7 @@ void PanelManager::initialize(CompositorPlatform& platform, ConfigService* confi
   m_config = config;
   m_renderContext = renderContext;
   m_clickShield.initialize(platform.wayland());
-  m_persistentHost.initialize(platform, config, renderContext);
+  m_persistentHost.initialize(platform, config, renderContext, *this);
 }
 
 void PanelManager::setOpenSettingsWindowCallback(std::function<void(std::string, std::string)> callback) {
