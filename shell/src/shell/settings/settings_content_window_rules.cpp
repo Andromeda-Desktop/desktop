@@ -1,6 +1,7 @@
 #include "shell/settings/settings_content_window_rules.h"
 
 #include "i18n/i18n.h"
+#include "render/scene/accessible.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_picture.h"
 #include "shell/settings/settings_pieces.h"

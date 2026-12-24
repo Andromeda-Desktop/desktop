@@ -2,6 +2,7 @@
 
 #include "compositors/settings_control.h"
 #include "i18n/i18n.h"
+#include "render/scene/accessible.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_picture.h"
