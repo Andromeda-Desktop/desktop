@@ -236,8 +236,10 @@ void main() {
         if (const EGLContext context = eglGetCurrentContext(); context != EGL_NO_CONTEXT) {
           const EGLSurface draw = eglGetCurrentSurface(EGL_DRAW);
           const EGLSurface read = eglGetCurrentSurface(EGL_READ);
-          eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-          eglMakeCurrent(m_display, draw, read, context);
+          if (eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE
+              || eglMakeCurrent(m_display, draw, read, context) != EGL_TRUE) {
+            kLog.warn("eglMakeCurrent after surface destroy failed ({})", eglErrorDetail(eglGetError()));
+          }
         }
       }
 
