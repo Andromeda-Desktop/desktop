@@ -51,6 +51,8 @@ public:
   // The shortcut: starts, or stops and keeps the words that show.
   void toggle();
   void stop();
+  // Ends it keeping only what is final: the running words go.
+  void cancel();
   // A dictation_state event; Off ends the dictation (Escape, lock). Each later one tells of another target field, so the
   // words said until then stay out of it.
   void onField(Field field);

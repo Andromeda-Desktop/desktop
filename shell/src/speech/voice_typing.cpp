@@ -270,12 +270,18 @@ void VoiceTyping::onEnded(std::uint64_t run, SpeechClient::EndReason reason) {
   }
 }
 
+void VoiceTyping::cancel() {
+  if (active()) {
+    finish(State::Idle, false);
+  } else {
+    stop();
+  }
+}
+
 void VoiceTyping::setLocked(bool locked) {
   m_locked = locked;
-  if (locked && active()) {
-    finish(State::Idle, false);
-  } else if (locked) {
-    stop();
+  if (locked) {
+    cancel();
   }
 }
 

@@ -80,6 +80,7 @@ void ReadAloud::toggle() {
     if (m_locked) {
       return;
     }
+    m_hooks.begins();
     const std::uint64_t run = ++m_run;
     enter(State::Selecting);
     m_hooks.selection([this, run, alive = std::weak_ptr<bool>(m_alive)](std::optional<std::string> text) {
@@ -265,6 +266,7 @@ void ReadAloud::togglePause() {
     enter(State::Paused);
     return;
   case State::Paused:
+    m_hooks.begins();
     if (m_id != 0) {
       m_client.resume(m_id);
       enter(State::Reading);

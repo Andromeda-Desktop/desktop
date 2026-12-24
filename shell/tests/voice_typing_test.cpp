@@ -280,9 +280,20 @@ namespace {
     TEST_CHECK(h.client.listens.size() == 1);
   }
 
+  void cancelKeepsOnlyWhatIsFinal() {
+    Harness h;
+    const std::uint32_t id = h.start(Field::Ready);
+    h.session().heard("Hello", true);
+    h.session().heard(" half", false);
+    h.typing.cancel();
+    TEST_CHECK(h.stopped(id));
+    TEST_CHECK((h.field == std::vector<std::string>{"start", "commit Hello", "preedit  half", "end"}));
+  }
+
 } // namespace
 
 int main() {
+  cancelKeepsOnlyWhatIsFinal();
   typesWhatIsHeard();
   onlyFieldsThatTakeWords();
   longTextGoesInRequestsOfWholeCharacters();

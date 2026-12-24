@@ -20,6 +20,7 @@ namespace {
     std::optional<std::chrono::milliseconds> wake;
     double rate = 1.0;
     bool ducked = false;
+    int begun = 0;
     ReadAloud reader{
         client,
         {
@@ -28,6 +29,7 @@ namespace {
             .rate = [this] { return rate; },
             .saveRate = [this](double value) { rate = value; },
             .duck = [this](bool on) { ducked = on; },
+            .begins = [this] { ++begun; },
             .notice = [this](ReadAloud::Notice notice) { notices.push_back(notice); },
             .changed = [] {},
             .now = [this] { return now; },
@@ -105,6 +107,18 @@ namespace {
     const std::uint32_t late = early.client.accept(early.client.speaks.back());
     TEST_CHECK(early.reader.state() == ReadAloud::State::Paused && !early.ducked);
     TEST_CHECK(early.client.count("pause " + std::to_string(late)) == 1);
+  }
+
+  void aStartAndAResumeSaySo() {
+    Harness h;
+    h.start();
+    TEST_CHECK(h.begun == 1);
+    h.reader.togglePause();
+    TEST_CHECK(h.begun == 1);
+    h.reader.togglePause();
+    TEST_CHECK(h.begun == 2);
+    h.reader.toggle();
+    TEST_CHECK(h.begun == 2);
   }
 
   void serviceMissingDiesOrReplaced() {
@@ -193,6 +207,7 @@ int main() {
   nothingSelected();
   readsPausesAndStops();
   aPauseHoldsStillUntilResumed();
+  aStartAndAResumeSaySo();
   serviceMissingDiesOrReplaced();
   noVoiceOffersOne();
   lockStops();

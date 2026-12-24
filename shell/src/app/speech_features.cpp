@@ -64,6 +64,7 @@ ReadAloud::Hooks SpeechFeatures::readHooks() {
           pipewire->setProgramDuck(on);
         }
       },
+      .begins = [this] { m_typing.cancel(); },
       .notice = [this](ReadAloud::Notice notice) {
         switch (notice) {
         case ReadAloud::Notice::NothingSelected:

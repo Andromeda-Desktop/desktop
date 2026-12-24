@@ -33,6 +33,8 @@ public:
     std::function<void(double)> saveRate;
     // Whether the other playback is lowered; runs on changes only.
     std::function<void(bool)> duck;
+    // Runs before a read starts or goes on: what would hear it ends.
+    std::function<void()> begins;
     std::function<void(Notice)> notice;
     std::function<void()> changed;
     std::function<Clock::time_point()> now;
