@@ -72,6 +72,8 @@
 namespace {
 
   constexpr Logger kLog("greeter");
+  // The default of [battery].warning_threshold; the greeter reads no user config.
+  constexpr int kLowBatteryPercent = 10;
   // Root-owned, written by the appearance sync helper; the only config greeter mode reads.
   std::filesystem::path stateDir() {
     const char* dir = greeter_state::directoryOverride();
@@ -565,7 +567,7 @@ namespace {
     }
 
     void refreshStatus() {
-      AuthColumn::Status status = authStatusFrom(m_upower.get(), m_network.get());
+      AuthColumn::Status status = authStatusFrom(m_upower.get(), m_network.get(), kLowBatteryPercent);
       const bool powerSaver = m_powerProfiles != nullptr && m_powerProfiles->powerSaverActive();
       if (status != m_status || powerSaver != m_powerSaver) {
         m_status = std::move(status);

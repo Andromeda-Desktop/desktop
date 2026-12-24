@@ -295,6 +295,7 @@ location = "https://example.invalid/bad"
     c.osd.enabled = false;
     c.lockscreen = LockscreenConfig{
         .lockBeforeSuspend = false,
+        .lockAfterScreenOff = false,
         .dnd = true,
         .gracePeriodSeconds = 3,
         .transitions = {LockscreenTransition::Disc, LockscreenTransition::Zoom},

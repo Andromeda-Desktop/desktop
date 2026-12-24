@@ -18,6 +18,8 @@ namespace lock_prompt {
     bool statusError = false;
     // The status text that means "nothing to say" (lockscreen.ready, translated).
     std::string readyText;
+    // The PAM stack asks for something else than the password (a one-time code); the field names it.
+    bool prompting = false;
     bool typing = false;
     bool authenticating = false;
     bool capsLock = false;
@@ -71,15 +73,17 @@ namespace lock_prompt {
   // The column's hint: checking shows nothing; an error status shows as it is (a wrong password); then the system's
   // notice about the account, also while typing; then a biometric that is off, over any other status ("Password
   // cleared"); then the status; then the ways in that listen. Typing hides the biometric lines, and Caps Lock shows
-  // over a typed password.
+  // over a typed password. A prompt of the stack shows only what the stack said with it.
   inline Hint columnHint(const Input& in, const Translate& tr) {
     if (in.authenticating) {
       return {};
     }
     Hint hint;
     const bool ready = in.status.empty() || in.status == in.readyText;
-    if (!ready && in.statusError) {
-      hint = {in.status, true};
+    if (!ready && (in.statusError || in.prompting)) {
+      hint = {in.status, in.statusError};
+    } else if (in.prompting) {
+      // No other way in counts now: the readers rest until the check ends.
     } else if (!in.accountNotice.empty()) {
       hint = {in.accountNotice, true};
     } else if (const Hint off = in.typing ? Hint{} : offHint(in, tr); !off.text.empty()) {

@@ -281,6 +281,8 @@ public:
   [[nodiscard]] std::uint32_t bufferHeightFor(std::uint32_t logicalHeight) const noexcept;
 
   [[nodiscard]] static bool hasPendingFrameWork();
+  // A first buffer was committed.
+  [[nodiscard]] bool presentedOnce() const noexcept { return m_presentedOnce; }
   static void drainPendingFrameWork();
   [[nodiscard]] static bool hasPendingRenders();
   static void drainPendingRenders();

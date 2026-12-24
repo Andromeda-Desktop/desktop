@@ -5,7 +5,7 @@ sidebar:
   order: 5
 ---
 
-Idle behaviors are named entries under `[idle.behavior.*]`. When the resolved config does not define idle behaviors, Andromeda seeds built-in Lock and Monitor off behaviors, both disabled by default.
+Idle behaviors are named entries under `[idle.behavior.*]`. When the resolved config does not define idle behaviors, Andromeda uses its built-in ones: on battery the screen dims after 2 minutes, goes off after 3 and the machine locks and sleeps after 15; plugged in, the screen goes off after 10 minutes. While the session is locked, the screen goes off after 30 seconds without input.
 
 Optional top-level **`[idle]`** keys apply before any behavior’s `command` runs:
 
@@ -53,9 +53,11 @@ resume_command = "notify-send 'Idle' 'Back from idle'"
 | `resume_command`      | string | `""`        | Optional shell command to run when activity resumes                                                                                            |
 | `lock_before_suspend` | bool   | `true`      | For `action = "suspend"`, lock the session first (equivalent to `action = "lock_and_suspend"`). Set `false` to suspend without locking.        |
 
-`action = "screen_off"` turns the monitors off on idle and **back on automatically** when you return. If `resume_command` is set, Andromeda restores monitor power first and then runs the command. The command still runs if monitor power restoration reports a failure.
+`action = "screen_off"` turns the monitors off on idle and **back on automatically** when you return. The session locks 5 seconds after they go off unless [`[lockscreen].lock_after_screen_off`](/noctalia/configuration/shell/#lock-screen) is `false`. If `resume_command` is set, Andromeda restores monitor power first and then runs the command. The command still runs if monitor power restoration reports a failure.
 
 Locking the session does not count as resumed activity. If monitors are already off when a later lock behavior runs, they stay off until activity resumes or the session unlocks. Behaviors whose timeout does not change keep their existing timers. A waiting behavior switches to `locked_timeout` when locking; a fade already underway finishes on its current schedule. A behavior that has already fired keeps its effect and switches timeout after activity resumes. Unlocking restores normal timeouts.
+
+The built-in screen-off behaviors use `locked_timeout = 30`: a locked session turns the screen off after 30 seconds without input, plus the fade. Behaviors you defined yourself keep their own value.
 
 For a fully custom power action, use the canonical IPC CLI as part of a shell command:
 
@@ -70,6 +72,8 @@ resume_command = "andromeda-shell msg dpms-on && some_shell_command"
 Idle behavior uses the Wayland `ext_idle_notifier_v1` protocol and respects active idle inhibitors.
 
 Applications can also inhibit idle over D-Bus (`org.freedesktop.ScreenSaver`), as browsers do during video playback. While such an inhibit is held, idle behaviors do not fire and a pre-action fade already underway is cancelled. When the inhibit is released for more than a second, waiting behaviors restart their countdowns from that moment; brief renewals during playback do not reset them.
+
+Application inhibits do not count while the session is locked, so a video that plays on behind the lock screen keeps neither the screen on nor the machine awake. Caffeine still does.
 
 ## Related IPC
 

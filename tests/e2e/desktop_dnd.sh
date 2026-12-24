@@ -76,7 +76,7 @@ with_noctalia '
   settle_shell
   desk=$(layer andromeda-desktop-icons)
   DX=$(jq .x <<< "$desk"); DY=$(jq .y <<< "$desk"); DW=$(jq .w <<< "$desk")
-  # Folders first: Inbox is the top-right cell (96 x 104, 16 from the edge, plate 72).
+  # Folders first: Inbox is the top-right cell (96 x 112, 16 from the edge, plate 72).
   INBOX_X=$((DX + DW - 16 - 48)); INBOX_Y=$((DY + 16 + 36))
 
   GDK_BACKEND=wayland python3 -I "'"$ROOT"'/tests/e2e/dnd_app.py" dnd-app "$H/outside.txt" > "$OUT/dnd-app.log" 2>&1 &
@@ -103,7 +103,7 @@ with_noctalia '
 
   # A desktop icon dropped on Inbox moves in (FileOps1 move job); Ctrl+Z puts it back.
   COL=$(( (DW - 16 - 120) / 96 ))
-  drag $((DX + DW - 16 - COL * 96 - 48)) $((DY + 16 + 104 + 36)) "$INBOX_X" "$INBOX_Y"
+  drag $((DX + DW - 16 - COL * 96 - 48)) $((DY + 16 + 112 + 36)) "$INBOX_X" "$INBOX_Y"
   wait_for "the desktop drag did not move outside.txt into Inbox" bash -c "[[ -f \"$DESK/Inbox/outside.txt\" && ! -e \"$DESK/outside.txt\" ]]"
   logged "$OUT/noctalia.log" "desktop drop moves 1 items into Inbox" || fail "the drop into Inbox was not a move"
   "$POINTER" 1280 720 move $((DX + 120)) $((DY + 400)) click 272 mod control tap 44 mod none > /dev/null
@@ -162,7 +162,7 @@ with_noctalia '
   settle_shell
   grim "$OUT/stacks.png"
   # Order with stacks: Inbox, then the Images stack, then the documents (outside.txt alone).
-  STACK_X=$INBOX_X; STACK_Y=$((INBOX_Y + 104))
+  STACK_X=$INBOX_X; STACK_Y=$((INBOX_Y + 112))
   "$POINTER" 1280 720 move "$STACK_X" "$STACK_Y" click 272 > /dev/null
   wait_for "a click did not open the Images stack" logged "$OUT/noctalia.log" "stack Images expanded"
   settle_shell
@@ -174,7 +174,7 @@ with_noctalia '
   wait_for "the Images stack did not open again" bash -c "[[ \$(grep -c \"stack Images expanded\" \"$OUT/noctalia.log\") -ge 2 ]]"
   settle_shell
   # Key and click go in two steps: in one burst the shell can read Delete before the click selected the file.
-  click_beach() { "$POINTER" 1280 720 move "$STACK_X" $((STACK_Y + 104)) click 272 > /dev/null; logged "$OUT/noctalia.log" "desktop press beach.png"; }
+  click_beach() { "$POINTER" 1280 720 move "$STACK_X" $((STACK_Y + 112)) click 272 > /dev/null; logged "$OUT/noctalia.log" "desktop press beach.png"; }
   poll_for 2 click_beach || fail "the click did not reach beach.png in the open stack"
   "$POINTER" 1280 720 keyboard-only tap 111 > /dev/null
   wait_for "Delete did not trash beach.png" bash -c "[[ ! -e \"$DESK/beach.png\" ]]"

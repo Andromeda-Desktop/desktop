@@ -34,6 +34,9 @@ namespace lock_thumbnail {
     constexpr std::uint32_t kWidth = 320;
     constexpr std::uint32_t kHeight = 180;
     constexpr int kFirstFrameTimeoutMs = 5000;
+    // `lock-helper --decoder` exit codes; anything else means it could not tell.
+    constexpr int kGpuExitCode = 0;
+    constexpr int kSoftwareExitCode = 3;
 
     std::string md5(const std::string& text) {
       gchar* sum = g_compute_checksum_for_string(G_CHECKSUM_MD5, text.c_str(), static_cast<gssize>(text.size()));
@@ -73,23 +76,22 @@ namespace lock_thumbnail {
       return !error;
     }
 
-    // Waits for the first decoded frame and hands it to the shader as iChannel0.
-    bool firstFrame(LockVideo& video, LockShader& shader) {
+    std::optional<LockVideo::Frame> firstFrame(LockVideo& video) {
       const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kFirstFrameTimeoutMs);
       while (std::chrono::steady_clock::now() < deadline) {
         pollfd fd{.fd = video.wakeFd(), .events = POLLIN, .revents = 0};
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
         if (::poll(&fd, 1, static_cast<int>(std::max<std::int64_t>(left.count(), 0))) <= 0) {
-          return false;
+          return std::nullopt;
         }
         if (!video.dispatch()) {
-          return false;
+          return std::nullopt;
         }
-        if (const auto frame = video.takeFrame(); frame.has_value()) {
-          return shader.setChannel0Pixels(frame->pixels, frame->width, frame->height);
+        if (auto frame = video.takeFrame(); frame.has_value()) {
+          return frame;
         }
       }
-      return false;
+      return std::nullopt;
     }
 
   } // namespace
@@ -110,8 +112,13 @@ namespace lock_thumbnail {
   }
 
   namespace {
+    struct Job {
+      std::string name;
+      std::vector<std::string> args;
+      std::function<void(int exitCode)> done;
+    };
     struct Queue {
-      std::deque<std::pair<std::string, std::function<void()>>> waiting;
+      std::deque<Job> waiting;
       bool running = false;
     };
     Queue& queue() {
@@ -123,24 +130,21 @@ namespace lock_thumbnail {
     void startNext() {
       Queue& q = queue();
       while (!q.running && !q.waiting.empty()) {
-        auto [file, done] = std::move(q.waiting.front());
+        Job job = std::move(q.waiting.front());
         q.waiting.pop_front();
         process::RunCallbacks callbacks;
-        callbacks.onExit = [done = std::move(done)](const process::RunResult&) {
+        callbacks.onExit = [done = std::move(job.done)](const process::RunResult& result) {
           queue().running = false;
           if (done) {
-            done();
+            done(result.timedOut ? -1 : result.exitCode);
           }
           startNext();
         };
         process::RunOptions options;
         options.timeout = std::chrono::seconds(15);
-        q.running = process::runAsync(
-            std::vector<std::string>{"/proc/self/exe", "lock-helper", "--thumbnail", file, cachePath(file).string()},
-            std::move(callbacks), std::move(options)
-        );
+        q.running = process::runAsync(std::move(job.args), std::move(callbacks), std::move(options));
         if (!q.running) {
-          kLog.warn("could not start the lock helper for '{}'", file);
+          kLog.warn("could not start the lock helper for '{}'", job.name);
         }
       }
     }
@@ -152,8 +156,46 @@ namespace lock_thumbnail {
     if (!requested.insert(file).second) {
       return;
     }
-    queue().waiting.emplace_back(file, std::move(done));
+    queue().waiting.push_back({
+        .name = file,
+        .args = {"/proc/self/exe", "lock-helper", "--thumbnail", file, cachePath(file).string()},
+        .done = [done = std::move(done)](int) {
+          if (done) {
+            done();
+          }
+        },
+    });
     startNext();
+  }
+
+  void checkDecoder(const std::string& file, std::function<void(Decoder)> done) {
+    // The user waits for this one, so it goes before the thumbnails.
+    queue().waiting.push_front({
+        .name = file,
+        .args = {"/proc/self/exe", "lock-helper", "--decoder", file},
+        .done = [done = std::move(done)](int exitCode) {
+          done(exitCode == kGpuExitCode            ? Decoder::Gpu
+                   : exitCode == kSoftwareExitCode ? Decoder::Software
+                                                   : Decoder::Unknown);
+        },
+    });
+    startNext();
+  }
+
+  int decoder(const std::string& in) {
+    if (LockScreen::liveWallpaperType(in) != "video") {
+      return 2;
+    }
+    try {
+      LockVideo video(in, true);
+      if (!firstFrame(video).has_value()) {
+        return 1;
+      }
+      return video.decodesOnGpu() ? kGpuExitCode : kSoftwareExitCode;
+    } catch (const std::exception& e) {
+      kLog.warn("'{}': {}", in, e.what());
+      return 1;
+    }
   }
 
   int render(const std::string& in, const std::string& out) {
@@ -176,9 +218,12 @@ namespace lock_thumbnail {
       LockGlContext gl(shared);
       const auto drawn = LockShader::shadertoy(gl, source, kWidth, kHeight);
       LockShader& shader = *drawn;
-      if (video != nullptr && !firstFrame(*video, shader)) {
-        kLog.warn("'{}': no first frame", in);
-        return 1;
+      if (video != nullptr) {
+        const auto frame = firstFrame(*video);
+        if (!frame.has_value() || !shader.setChannel0Pixels(frame->pixels, frame->width, frame->height)) {
+          kLog.warn("'{}': no first frame", in);
+          return 1;
+        }
       }
       std::vector<std::uint8_t> rgba(std::size_t{kWidth} * kHeight * 4);
       if (!shader.draw(0) || !shader.read(0, rgba) || !writePng(rgba, out)) {

@@ -4,6 +4,7 @@
 #include "util/secure_wipe.h"
 #include "util/thread_name.h"
 
+#include "auth/expired_password.h"
 #include "auth/face_authenticator.h"
 #include "auth/fingerprint_authenticator.h"
 #include "capture/screencopy_util.h"
@@ -17,6 +18,8 @@
 #include "core/log.h"
 #include "core/random.h"
 #include "ext-session-lock-v1-client-protocol.h"
+#include "protocols/async_file_writer.h"
+#include "protocols/xdg_dirs.h"
 #include "i18n/i18n.h"
 #include "render/render_context.h"
 #include "shell/desktop/desktop_widget_layout.h"
@@ -35,6 +38,8 @@
 #include <chrono>
 #include <cmath>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <ctime>
 #include <string>
 #include <thread>
@@ -115,6 +120,9 @@ namespace {
   // The one lock stack, shipped by the package (session/pam.d/andromeda-lock); pam_faillock in it counts failures.
   constexpr std::string_view kLockPamService = "andromeda-lock";
 
+  // How long a prompt of the stack waits for the user (a code from a phone) before the check is dropped.
+  constexpr std::chrono::minutes kPamPromptTimeout{2};
+
 } // namespace
 
 LockScreen::LockScreen() = default;
@@ -148,6 +156,34 @@ void LockScreen::releaseLockObject(LockLifecycle::Wire wire) {
   m_lock = nullptr;
 }
 
+namespace {
+
+  // In the runtime directory: it ends with the boot, as the CLOCK_BOOTTIME in it does.
+  [[nodiscard]] std::filesystem::path passwordRequirementPath() {
+    const std::string runtime = xdg::runtimeDir();
+    return runtime.empty() ? std::filesystem::path{}
+                           : std::filesystem::path(runtime) / "andromeda" / "shell" / "password-required";
+  }
+
+  void savePasswordRequirement(const PasswordRequirement& requirement) {
+    const auto path = passwordRequirementPath();
+    if (path.empty() || !andromeda::writeFileReplacing(path, requirement.serialize(), 0600, 0700)) {
+      kLog.warn("cannot save when the password is required; a restart of this process forgets it");
+    }
+  }
+
+  [[nodiscard]] PasswordRequirement loadPasswordRequirement() {
+    if (std::ifstream in(passwordRequirementPath()); in) {
+      return PasswordRequirement::parse(std::string(std::istreambuf_iterator<char>(in), {}));
+    }
+    PasswordRequirement requirement;
+    requirement.sessionStarted(bootTimeMillis());
+    savePasswordRequirement(requirement);
+    return requirement;
+  }
+
+} // namespace
+
 bool LockScreen::initialize(
     ShellWaylandConnection& wayland, RenderContext* renderContext, ConfigService* configService,
     SharedTextureCache* textureCache, SystemBus* systemBus, CompositorPlatform* compositorPlatform
@@ -159,12 +195,16 @@ bool LockScreen::initialize(
   m_systemBus = systemBus;
   m_compositorPlatform = compositorPlatform;
   m_user = PamAuthenticator::currentUsername();
+  m_passwordRequirement = loadPasswordRequirement();
 
   if (m_systemBus != nullptr) {
     m_fingerprint = std::make_unique<FingerprintAuthenticator>(*m_systemBus);
     m_fingerprint->setAuthenticatedCallback([this] { acceptBiometric(); });
     m_fingerprint->setStatusCallback([this](const std::string& message, bool isError) {
       handleBiometricStatus(message, isError);
+      if (m_fingerprint->lockedOut()) {
+        requirePassword(PasswordRequirement::Reason::Attempts);
+      }
     });
     m_fingerprint->setAvailabilityCallback([this] { updatePromptOnSurfaces(); });
     m_fingerprint->setActivityCallback([this](BiometricActivity activity) { handleBiometricActivity(false, activity); });
@@ -174,6 +214,9 @@ bool LockScreen::initialize(
     m_face->setActivityCallback([this](BiometricActivity activity) { handleBiometricActivity(true, activity); });
     m_face->setStatusCallback([this](const std::string& message, bool isError) {
       handleBiometricStatus(message, isError);
+      if (m_face->exhausted()) {
+        requirePassword(PasswordRequirement::Reason::Attempts);
+      }
     });
   }
   return true;
@@ -250,7 +293,8 @@ bool LockScreen::startLock(const LockLifecycle::Request& request) {
     notifyLockAborted();
     return false;
   }
-  if (!relock && m_configService != nullptr && !m_configService->isLockScreenEnabled()) {
+  // A held lock still takes a stronger reason (phone, sleep) after the lock screen was switched off.
+  if (!relock && !isLockHeldOrQueued() && m_configService != nullptr && !m_configService->isLockScreenEnabled()) {
     invalidateDesktopCaptures();
     kLog.debug("lock screen disabled");
     notifyLockAborted();
@@ -556,17 +600,8 @@ void LockScreen::prepareForGraphicsReset() noexcept {
 }
 
 void LockScreen::onConfigChanged() {
-  if (m_configService == nullptr) {
-    return;
-  }
-  if (!m_configService->isLockScreenEnabled()) {
-    // A relock replaces the compositor's secure blank; turning the lock screen off does not release it.
-    if (isActive() && !m_lifecycle.relockMode()) {
-      unlock();
-    }
-    return;
-  }
-  if (!isActive()) {
+  // Switching the lock screen off never unlocks: it stops the next lock, this one still needs the password.
+  if (m_configService == nullptr || !isActive()) {
     return;
   }
   for (auto& instance : m_instances) {
@@ -711,9 +746,15 @@ void LockScreen::onKeyboardEvent(const KeyboardEvent& event) {
   // Cancel clears a non-empty password before any action shortcut bound to the
   // same key can fire, so a stray key mid-password never runs a session action.
   const bool cancel = KeybindMatcher::matches(KeybindAction::Cancel, event.sym, event.modifiers);
-  if ((!cancel || m_password.empty())
+  if ((!cancel || (m_password.empty() && !m_pamPrompt.has_value()))
       && !isPlainPrintableKey(event.utf32, event.modifiers, event.preedit)
       && tryActionShortcut(event.sym, event.modifiers)) {
+    return;
+  }
+
+  if (cancel && m_pamPrompt.has_value() && m_password.empty()) {
+    // Back to the password; the check ends with a cancelled result.
+    m_pamPrompt->channel->cancel();
     return;
   }
 
@@ -846,6 +887,8 @@ void LockScreen::onSystemResumed() {
   }
   markOutputsWoke();
   resetGracePeriod();
+  // The timer stood still during the sleep.
+  syncPasswordRequirement();
   cancelPendingAfterLocked();
   dropRemoteAfterLocked("system resumed");
   cancelOutputPowerOff();
@@ -930,6 +973,50 @@ bool LockScreen::lockFromPhone(bool relock) {
     updatePromptOnSurfaces();
   }
   return ok;
+}
+
+bool LockScreen::lockDown() {
+  if (remote()) {
+    m_remote->lock("lockdown");
+    return true;
+  }
+  if (!lockForSleep()) {
+    return false;
+  }
+  requirePassword(PasswordRequirement::Reason::LockDown);
+  return true;
+}
+
+PasswordRequirement::Reason LockScreen::passwordReason() const noexcept {
+  return passwordOnly() ? PasswordRequirement::Reason::Phone : m_passwordRequirement.reason(bootTimeMillis());
+}
+
+void LockScreen::requirePassword(PasswordRequirement::Reason reason) {
+  const PasswordRequirement before = m_passwordRequirement;
+  m_passwordRequirement.require(reason);
+  if (m_passwordRequirement == before) {
+    return;
+  }
+  kLog.info("face and fingerprint stay off until a password unlock");
+  savePasswordRequirement(m_passwordRequirement);
+  syncPasswordRequirement();
+}
+
+void LockScreen::syncPasswordRequirement() {
+  m_passwordAgeTimer.stop();
+  if (!m_lifecycle.locked() || unlocking()) {
+    return;
+  }
+  if (biometricsAllowed()) {
+    m_passwordAgeTimer.start(
+        std::chrono::milliseconds(m_passwordRequirement.remainingMillis(bootTimeMillis())),
+        [this] { syncPasswordRequirement(); }
+    );
+    return;
+  }
+  stopFingerprint();
+  stopFace();
+  updatePromptOnSurfaces();
 }
 
 bool LockScreen::lockForSleep(bool relock) {
@@ -1247,6 +1334,7 @@ void LockScreen::handleLocked(void* data, ext_session_lock_v1* /*lock*/) {
   self->m_status.clear();
   self->m_accountNotice.clear();
   self->m_statusKind = StatusKind::Info;
+  self->m_rejectedPasswords = 0;
   if (self->passwordOnly()) {
     self->m_status = i18n::tr("lockscreen.password-required");
   }
@@ -1254,6 +1342,13 @@ void LockScreen::handleLocked(void* data, ext_session_lock_v1* /*lock*/) {
   const bool sleeping = self->m_lifecycle.reason() == LockLifecycle::Relock::Sleep;
   const LockIntro intro = sleeping ? self->wakeIntro() : self->lockIntro();
   self->m_introWhenScreenOn = {};
+  // Locked before our first frame: the compositor already blanked the screen, and the transition would show the
+  // captured desktop again.
+  if (std::ranges::any_of(self->m_instances, [](const Instance& instance) {
+        return instance.surface != nullptr && !instance.surface->presentedOnce();
+      })) {
+    self->suppressEntryTransition();
+  }
   for (auto& instance : self->m_instances) {
     instance.surface->setLockedState(true);
     instance.surface->setOnLogin([self] { self->tryAuthenticate(); });
@@ -1286,6 +1381,7 @@ void LockScreen::handleLocked(void* data, ext_session_lock_v1* /*lock*/) {
     self->m_face->resetAttempts();
   }
   self->startFace();
+  self->syncPasswordRequirement();
   kLog.info("session is locked");
   if (self->m_onSessionLocked) {
     self->m_onSessionLocked();
@@ -1762,21 +1858,34 @@ void LockScreen::abortLockStart() {
 void LockScreen::clearInstances() { m_instances.clear(); }
 
 void LockScreen::updatePromptOnSurfaces() {
-  const bool faceOn = m_face != nullptr && faceEnabled() && m_face->available();
-  const bool fingerprintOn = m_fingerprint != nullptr && fingerprintEnabled();
+  m_biometricsSeen = m_biometricsSeen
+      || (m_face != nullptr && m_face->available())
+      || (m_fingerprint != nullptr && m_fingerprint->available());
+  const auto reason = passwordReason();
+  // A reader that is set up and off keeps its line under the field; only a phone lock explains itself without it.
+  const auto* lock = m_configService != nullptr ? &m_configService->config().lockscreen : nullptr;
+  const bool faceSetUp =
+      m_face != nullptr && !passwordOnly() && (lock == nullptr || lock->face) && m_face->available();
+  const bool fingerprintSetUp = m_fingerprint != nullptr && !passwordOnly() && (lock == nullptr || lock->fingerprint);
   const LockSurface::AuthExtras extras{
-      .passwordOnly = passwordOnly(),
+      // Without a reader, an age or attempts limit changes nothing for the user.
+      .passwordReason = m_biometricsSeen || reason >= PasswordRequirement::Reason::LockDown
+          ? reason
+          : PasswordRequirement::Reason::None,
+      .prompt = m_pamPrompt.has_value() ? m_pamPrompt->text : std::string{},
       // The shake belongs to the password error that set it, not to a later status or the next lock.
       .rejected = m_statusKind == StatusKind::PasswordError && m_lastRejected,
-      .face = faceOn && !m_face->exhausted() && !m_face->unavailable(),
+      .face = faceSetUp && !m_pamPrompt.has_value() && biometricsAllowed() && !m_face->exhausted()
+          && !m_face->unavailable(),
       .faceOnRequest = faceOnRequest(),
-      .fingerprint = fingerprintOn && m_fingerprint->available(),
+      .fingerprint =
+          fingerprintSetUp && !m_pamPrompt.has_value() && biometricsAllowed() && m_fingerprint->available(),
       // Off for the rest of this lock: the line under the field says so until the next lock, not only once.
-      .faceExhausted = faceOn && m_face->exhausted(),
-      .faceUnavailable = faceOn && m_face->unavailable(),
-      .fingerprintLockedOut = fingerprintOn && m_fingerprint->lockedOut(),
-      .fingerprintBusy = fingerprintOn && m_fingerprint->busy(),
-      .fingerprintPaused = fingerprintOn && m_fingerprint->paused(),
+      .faceExhausted = faceSetUp && m_face->exhausted(),
+      .faceUnavailable = faceSetUp && m_face->unavailable(),
+      .fingerprintLockedOut = fingerprintSetUp && m_fingerprint->lockedOut(),
+      .fingerprintBusy = fingerprintSetUp && m_fingerprint->busy(),
+      .fingerprintPaused = fingerprintSetUp && m_fingerprint->paused(),
       .accountNotice = m_accountNotice,
       .faceActivity = m_faceActivity,
       .fingerprintActivity = m_fingerprintActivity,
@@ -1837,7 +1946,7 @@ void LockScreen::onKeyboardLayoutChanged() {
 void LockScreen::acceptBiometric() {
   // The same gate as a password result: a match queued before a password check, or one for a lock that is not
   // (or no longer) up, unlocks nothing.
-  if (passwordOnly() || m_authenticating || !m_lifecycle.locked() || unlocking()) {
+  if (!biometricsAllowed() || m_authenticating || m_pamPrompt.has_value() || !m_lifecycle.locked() || unlocking()) {
     return;
   }
   m_status = i18n::tr("lockscreen.unlocked");
@@ -1849,6 +1958,10 @@ void LockScreen::acceptBiometric() {
 void LockScreen::invalidatePendingAuthentication() {
   m_authRequest.cancel();
   m_authenticating = false;
+  if (m_pamPrompt.has_value()) {
+    m_pamPrompt->channel->cancel();
+    m_pamPrompt.reset();
+  }
 }
 
 void LockScreen::handlePasswordEdited(const std::string& value) {
@@ -1870,6 +1983,10 @@ void LockScreen::handlePasswordEdited(const std::string& value) {
 
 void LockScreen::tryAuthenticate() {
   if (m_authenticating || !m_lifecycle.locked() || unlocking()) {
+    return;
+  }
+  if (m_pamPrompt.has_value()) {
+    answerPamPrompt();
     return;
   }
   const bool allowEmptyPassword =
@@ -1902,17 +2019,34 @@ void LockScreen::tryAuthenticate() {
   updatePromptOnSurfaces();
 
   const PamAuthenticator authenticator = m_authenticator;
-  // The andromeda-lock stack checks the password only, without pam_fprintd: the lock screen runs fingerprint itself
-  // over fprintd D-Bus.
+  // The andromeda-lock stack checks the password only: the lock screen runs fingerprint itself over fprintd D-Bus, and
+  // the helper keeps a pam_fprintd that the system's own stack brings along from listening (fingerprint_hold.h).
   const std::string pamService(kLockPamService);
   const std::string pamLanguage(i18n::Service::instance().language());
   const std::string pamStartFailure = i18n::tr("auth.pam.start-failed");
+  expired_password::Texts expiredTexts{
+      .notice = i18n::tr("lockscreen.expired.notice"),
+      .next = i18n::tr("lockscreen.expired.new"),
+      .repeat = i18n::tr("lockscreen.expired.repeat"),
+      .mismatch = i18n::tr("lockscreen.expired.mismatch"),
+      .failed = i18n::tr("lockscreen.expired.failed"),
+  };
   // The thread never touches `this`; the result hops back to the main loop and is dropped if the lock screen is gone.
   const std::weak_ptr<void> guard = m_aliveGuard;
   BlockingPool::instance().run([this, guard, request, password, authenticator, pamService, pamLanguage,
-               pamStartFailure] mutable {
+               pamStartFailure, expiredTexts = std::move(expiredTexts)] mutable {
     nameThisThread("dsk-pam");
-    const auto result = authenticator.authenticateCurrentUser(password->text(), pamService, pamLanguage, pamStartFailure);
+    const auto channel = std::make_shared<PamPromptChannel>();
+    const PamAuthenticator::Ask ask = [this, guard, request, channel](const PamAuthenticator::Prompt& prompt) {
+      DeferredCall::callLaterIfAlive(guard, [this, request, prompt, channel] { showPamPrompt(request, prompt, channel); });
+      return channel->wait(kPamPromptTimeout);
+    };
+    auto result = authenticator.authenticateCurrentUser(
+        password->text(), pamService, pamLanguage, pamStartFailure, std::chrono::seconds(60), ask
+    );
+    if (result.expired) {
+      result = expired_password::renew(*password, ask, password_change::change, expiredTexts);
+    }
     password->clear();
     DeferredCall::callLaterIfAlive(guard, [this, request, result] { handleAuthResult(request, result); });
   });
@@ -1924,10 +2058,25 @@ void LockScreen::handleAuthResult(LatestRequest::Ticket request, const PamAuthen
   }
 
   m_authenticating = false;
+  m_pamPrompt.reset();
+
+  if (result.cancelled) {
+    m_password.clear();
+    m_status.clear();
+    m_statusKind = StatusKind::Info;
+    updatePromptOnSurfaces();
+    startFingerprint();
+    if (m_face != nullptr && faceEnabled() && !faceOnRequest()) {
+      m_face->resume();
+    }
+    return;
+  }
 
   if (result.success) {
     m_status = i18n::tr("lockscreen.unlocked");
     m_statusKind = StatusKind::Info;
+    m_passwordRequirement.passwordAccepted(bootTimeMillis());
+    savePasswordRequirement(m_passwordRequirement);
     updatePromptOnSurfaces();
     unlock();
     return;
@@ -1937,10 +2086,16 @@ void LockScreen::handleAuthResult(LatestRequest::Ticket request, const PamAuthen
     // A faillock lockout rejects even the right password; PAM's notice says so and for how long, and it stays under
     // the field until the next attempt.
     const bool sensor = m_fingerprintListened && m_fingerprint != nullptr && !m_fingerprint->lockedOut();
+    // The last one PAM still checks: from the next on its lockout notice takes the line.
+    const bool forgotten = m_rejectedPasswords + 1 >= kMaxRejectedPasswords;
     m_status = !result.message.empty() ? result.message
+        : forgotten                    ? i18n::tr("lockscreen.wrong-password-forgotten")
         : sensor                       ? i18n::tr("lockscreen.wrong-password-or-sensor")
                                        : i18n::tr("lockscreen.wrong-password");
     m_accountNotice = result.message;
+  } else if (result.expired) {
+    // The password was right; passwd's own reason says why it is still the old one.
+    m_status = result.message;
   } else {
     m_status = i18n::tr(
         "lockscreen.pam-error", "message",
@@ -1951,12 +2106,45 @@ void LockScreen::handleAuthResult(LatestRequest::Ticket request, const PamAuthen
   m_lastRejected = result.rejected;
   if (result.rejected) {
     m_rejectedAt.push_back(wallClockMillis());
+    if (++m_rejectedPasswords == kMaxRejectedPasswords) {
+      kLog.info("{} wrong passwords", m_rejectedPasswords);
+      requirePassword(PasswordRequirement::Reason::Attempts);
+    }
   }
   updatePromptOnSurfaces();
   startFingerprint();
   if (m_face != nullptr && faceEnabled() && !faceOnRequest()) {
     m_face->resume();
   }
+}
+
+void LockScreen::showPamPrompt(
+    LatestRequest::Ticket request, const PamAuthenticator::Prompt& prompt, std::shared_ptr<PamPromptChannel> channel
+) {
+  if (!m_authRequest.current(request) || !m_lifecycle.locked() || unlocking()) {
+    channel->cancel();
+    return;
+  }
+  m_authenticating = false;
+  std::string text = prompt.text;
+  text.resize(text.find_last_not_of(" :\t\n") + 1);
+  m_pamPrompt = PamPrompt{.text = std::move(text), .channel = std::move(channel)};
+  m_password.clear();
+  m_status = prompt.notice;
+  m_statusKind = prompt.noticeError ? StatusKind::PasswordError : StatusKind::Info;
+  m_lastRejected = false;
+  updatePromptOnSurfaces();
+}
+
+void LockScreen::answerPamPrompt() {
+  const auto channel = std::move(m_pamPrompt->channel);
+  m_pamPrompt.reset();
+  m_authenticating = true;
+  m_status = i18n::tr("lockscreen.authenticating");
+  m_statusKind = StatusKind::Info;
+  // An empty answer goes through: a second factor may be optional.
+  channel->answer(std::exchange(m_password, {}));
+  updatePromptOnSurfaces();
 }
 
 void LockScreen::startFingerprint() {
@@ -1972,11 +2160,11 @@ void LockScreen::stopFingerprint() {
 }
 
 bool LockScreen::fingerprintEnabled() const {
-  return !passwordOnly() && (m_configService == nullptr || m_configService->config().lockscreen.fingerprint);
+  return biometricsAllowed() && (m_configService == nullptr || m_configService->config().lockscreen.fingerprint);
 }
 
 bool LockScreen::faceEnabled() const {
-  return !passwordOnly() && (m_configService == nullptr || m_configService->config().lockscreen.face);
+  return biometricsAllowed() && (m_configService == nullptr || m_configService->config().lockscreen.face);
 }
 
 bool LockScreen::faceOnRequest() const {
@@ -1996,7 +2184,8 @@ void LockScreen::startFace() {
 }
 
 void LockScreen::requestFace() {
-  if (m_face != nullptr && faceEnabled() && m_lifecycle.locked() && !unlocking() && !m_authenticating) {
+  if (m_face != nullptr && faceEnabled() && m_lifecycle.locked() && !unlocking() && !m_authenticating
+      && !m_pamPrompt.has_value()) {
     m_face->setOnRequest(faceOnRequest());
     m_face->request();
   }

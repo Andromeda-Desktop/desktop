@@ -1903,6 +1903,7 @@
       "wallpaper-blur": "Blur",
       "wallpaper-dim": "Dim",
       "wallpaper-foot": "0 = sharp wallpaper · Same as desktop · Live wallpapers pause on battery saver and while the screen is off",
+      "wallpaper-foot-software": "This video plays without GPU decoding, which uses more battery. A VA-API driver for your graphics card may fix it.",
       "wallpaper-empty": "No wallpapers in {dir}",
       "layouts": {
         "centered": "Centered",
@@ -1961,6 +1962,7 @@
     },
     "authenticating": "Authenticating…",
     "authentication-failed": "Authentication failed",
+    "battery-low": "Battery low · {percent}%",
     "caps-lock-on": "Caps Lock is on",
     "failed-unlocks": {
       "summary": "Wrong password while locked ({count}×)",
@@ -1999,6 +2001,13 @@
     "glance-hint": "Press any key to unlock",
     "glance-hint-face": "Press any key or look at the camera to unlock",
     "glance-hint-face-request": "Press any key, then tap the face icon to unlock",
+    "expired": {
+      "notice": "Your password has expired. Choose a new one.",
+      "new": "New password",
+      "repeat": "New password again",
+      "mismatch": "The two passwords are not the same. Try again.",
+      "failed": "Your password was not changed"
+    },
     "password-cleared": "Password cleared",
     "password-placeholder": "Password",
     "hint-biometrics-off": "Too many face and fingerprint attempts. Enter your password to unlock.",
@@ -2017,9 +2026,17 @@
       "type": "Type your key"
     },
     "unlocked": "Unlocked",
+    "window-title": "Lock screen",
     "wrong-password": "Wrong password",
+    "wrong-password-forgotten": "Wrong password. Forgot it? Another administrator of this computer can set a new one.",
     "wrong-password-or-sensor": "Wrong password — try again or touch the sensor",
     "waiting": "Waiting for lock confirmation…",
+    "password-reason": {
+      "age": "Password needed after 3 days",
+      "attempts": "Too many attempts",
+      "body": "Face and fingerprint unlock are off until you type your password",
+      "lock-down": "Locked down"
+    },
     "phone-lock": {
       "body": "Face unlock is off until you type your password",
       "title": "Locked from your phone"
@@ -2327,6 +2344,7 @@
       "hibernate": "Hibernate",
       "lock": "Lock",
       "lock-and-suspend": "Lock & Sleep",
+      "lock-down": "Lock Down",
       "logout": "Log Out",
       "reboot": "Restart",
       "reboot-uefi": "Restart to UEFI",
@@ -4396,6 +4414,10 @@
         "dnd": {
           "description": "Turn on Do Not Disturb while the screen is locked; one already on stays on after unlock",
           "label": "Do Not Disturb While Locked"
+        },
+        "lock-after-screen-off": {
+          "description": "Lock the session 5 seconds after the screen turns off, so waking it needs the password",
+          "label": "Require Password After Screen Off"
         },
         "lock-before-suspend": {
           "description": "The computer locks before it sleeps, also when you close the lid",
