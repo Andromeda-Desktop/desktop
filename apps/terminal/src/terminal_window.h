@@ -390,6 +390,19 @@ namespace term {
     std::unique_ptr<StatusRow> m_dragImage;
     // Agent session keys are unique in the app: all windows share one host.
     static inline std::uint64_t s_nextAgentKey = 0;
+    // One pane of a split over the whole window (Ctrl+Shift+M); its split keeps its shape behind it.
+    struct FullPane {
+      std::uint64_t pane = 0;
+      std::vector<std::uint64_t> split; // its split's panes at that time
+    };
+    std::optional<FullPane> m_full;
+    Button* m_backToPanes = nullptr; // in the header while a pane fills the window
+    // The panes on screen, in layout order: the shown session's split, or the pane that fills the window.
+    [[nodiscard]] std::vector<std::uint64_t> visiblePanes() const;
+    bool toggleFullPane(); // false without a split
+    void dropFullPane(std::uint64_t shown);
+    void syncBackToPanes();
+    [[nodiscard]] std::string fullPaneLabel(std::uint64_t id) const;
     // The panes whose views are in the slot, in layout order: the shown session alone, or its split.
     std::vector<std::uint64_t> m_builtPanes;
     Node* m_contentSlot = nullptr; // holds the visible views' nodes

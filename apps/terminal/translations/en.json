@@ -126,6 +126,8 @@
   "session": {
     "new": "New session",
     "leave-split": "Leave split",
+    "full-pane": "Fill the window",
+    "back-to-panes": "Back to {count} panes",
     "split-with-current": "Split with current",
     "rename": "Rename",
     "duplicate": "Duplicate",

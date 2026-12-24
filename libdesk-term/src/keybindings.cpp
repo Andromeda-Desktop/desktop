@@ -83,6 +83,7 @@ namespace term {
         {Action::ResizeSplitDown, "resize_split_down", "Move the split divider down", "alt+shift+down"},
         {Action::BrowseFiles, "browse_files", "Browse files", "ctrl+shift+o"},
         {Action::OpenLinks, "open_links", "Open a link by its letter", "ctrl+shift+j"},
+        {Action::FullPane, "full_pane", "Give a pane the whole window, or bring the others back", "ctrl+shift+m"},
     }};
     static_assert(
         [] {

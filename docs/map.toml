@@ -1410,7 +1410,7 @@ notes = "Link1 D-Bus client on the static libdesk (binary andromeda-link-app), i
 
 [[feature]]
 name = "apps: Terminal"
-keywords = ["terminal", "shell", "pty", "libghostty", "cell grid", "console", "open a link by its letter"]
+keywords = ["terminal", "shell", "pty", "libghostty", "cell grid", "console", "open a link by its letter", "full pane"]
 module = "terminal"
 entry = ["apps/terminal/src", "apps/terminal/meson.build", "libdesk-ui/src/render/scene/terminal_grid_node.cpp", "libdesk-ui/src/render/text/terminal_glyph_atlas.cpp", "libdesk-ui/src/render/programs/terminal_grid_program.cpp"]
 test = "apps/terminal/tests/pty_session_test.cpp"
