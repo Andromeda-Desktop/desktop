@@ -1,4 +1,5 @@
 #include "viewer_tabs.h"
+#include "keep_reading.h"
 
 #include "protocols/uri.h"
 #include "app/app_loop.h"
@@ -626,7 +627,18 @@ namespace viewer {
       if (!m_blank) {
         m_blank = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget);
       }
-      return m_blank->build(renderer, width, height);
+      if (!m_keepReading) {
+        m_keepReading = std::make_unique<KeepReading>(m_window, m_state, [this](const std::filesystem::path& path) {
+          if (openDropped) {
+            openDropped({path});
+          }
+        });
+      }
+      auto covers = m_keepReading->build(width, height);
+      return covers ? std::move(covers) : m_blank->build(renderer, width, height);
+    }
+    if (m_keepReading) {
+      m_keepReading->detach();
     }
     auto slot = ui::column({.align = FlexAlign::Stretch, .width = width, .height = height});
     m_slot = slot.get();
