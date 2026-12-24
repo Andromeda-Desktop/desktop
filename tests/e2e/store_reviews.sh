@@ -9,6 +9,7 @@ source "$E2E_DIR/lib.sh"
 STORE=${STORE:-$ROOT/apps/store/build/andromeda-app-store}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 [[ -x $STORE ]] || { echo "skip: no $STORE"; exit 77; }
+command -v tesseract > /dev/null || { echo "skip: no tesseract to read the window with"; exit 77; }
 STUB=$RUNTIME/store
 H=$RUNTIME/home
 mkdir -p "$STUB/applications" "$RUNTIME/dbus-services" "$H/.local/share"
@@ -25,18 +26,40 @@ printf '\n[output.HEADLESS-1]\nmode = "2880x1800@60"\nscale = 2\n' >> "$RUNTIME/
 
 export STORE POINTER STUB H
 with_noctalia '
-  WAIT_S=5
+  WAIT_S=10
   fail() { echo "FAIL: $*" >&2; exit 1; }
   store() { HOME="$H" XDG_CONFIG_HOME="$H/.config" LC_ALL=C.UTF-8 ANDROMEDA_LOG_LEVEL=debug "$STORE" "$@"; }
   window() { "$ANDROMEDA" windows --json | jq -c "[.. | objects | select(.app_id? == \"dev.andromeda.AppStore\")][0] // empty"; }
-  # A click at a point of the window; negative x counts from its right edge.
-  click() {
-    local x y w
-    read -r x y w <<< "$(window | jq -r "[.x, .y, .w] | map(floor) | @tsv")"
-    "$POINTER" 1440 900 move $((x + ($1 < 0 ? w : 0) + $1)) $((y + $2)) click 272 > /dev/null
+  # find WORDS: sets $at to the middle of these words on the screen; fails while they are not there.
+  # The spaces between them do not count: a gap can be read as none.
+  find() {
+    grim "$OUT/words.png"
+    read -r at <<< "$(OMP_THREAD_LIMIT=1 tesseract "$OUT/words.png" - --psm 6 tsv 2> /dev/null | awk -F"\t" -v words="${1// /}" "
+      \$5 == 0 || \$12 == \"\" { text = \"\"; n = 0; next }
+      { n++; start[n] = length(text) + 1; x[n] = \$7; text = text \$12 }
+      from = index(text, words) {
+        while (n > 1 && start[n] > from) n--
+        print int((x[n] + \$7 + \$9) / 4), int((\$8 + \$10 / 2) / 2)
+        exit
+      }")"
+    [[ -n $at ]]
+  }
+  # The words can be late, and they move until the page has settled.
+  see() {
+    wait_for "the window does not say \"$1\"" find "$1"
+    settle_shell
+    wait_for "\"$1\" left the window" find "$1"
+  }
+  click_at() { "$POINTER" 1440 900 move "$1" "$2" click 272 > /dev/null; }
+  click() { see "$1"; click_at $at; }
+  # A click beside the middle of the window, where a form or a question opens.
+  middle() {
+    local x y w h
+    read -r x y w h <<< "$(window | jq -r "[.x, .y, .w, .h] | map(floor) | @tsv")"
+    click_at $((x + w / 2 + $1)) $((y + h / 2 + $2))
   }
   wheel() { for _ in $(seq 14); do "$POINTER" 1440 900 notch "$1" > /dev/null; sleep 0.05; done; sleep 1; }
-  type_in() { click "$1" "$2"; sleep 0.3; wtype -s 300 "$3"; sleep 0.2; }
+  type_in() { middle 0 "$1"; sleep 0.3; wtype -s 300 "$2"; sleep 0.2; }
   called() { grep -qx "$1" "$STUB/calls" 2> /dev/null; }
   shot() { sleep 0.7; settle_shell; grim "$OUT/$1.png"; }
   "$ANDROMEDA" msg config-reload > /dev/null
@@ -53,7 +76,7 @@ with_noctalia '
   wheel 1
   shot question-light
   grep -Eq "^(Downloads|Reviews) " "$STUB/calls" 2> /dev/null && fail "a service was asked before the user said yes"
-  click 807 573
+  click "Show them"
   wait_for "the yes was not kept" called "AllowOpinions True"
   wait_for "the downloads were not asked for" called "Downloads org.kde.krita"
   wait_for "the reviews were not asked for" called "Reviews org.kde.krita"
@@ -62,22 +85,20 @@ with_noctalia '
 
   "$POINTER" 1440 900 move 720 500 > /dev/null
   wheel -1
-  click 403 145
-  sleep 0.5
-  click -75 97
-  sleep 0.6
+  click "715 people"
+  click "Write a review"
   shot form-light
-  click 516 265
-  type_in 600 317 "Good for painting"
-  type_in 600 390 "The brushes feel right."
-  type_in 600 501 "Asha"
+  middle -104 -145
+  type_in -93 "Good for painting"
+  type_in -44 "The brushes feel right."
+  type_in 91 "Asha"
   shot written-light
-  click 790 591
+  middle 171 181
   wait_for "the review was not written" called "WriteReview org.kde.krita 4 Good for painting|The brushes feel right.|Asha"
   shot published-light
-  click 815 195
-  sleep 0.6
-  click 688 451
+  click "Take it back"
+  shot take-back-light
+  middle 68 41
   wait_for "the review was not taken back" called "TakeBackReview org.kde.krita"
   "$NOCTALIA" msg theme-mode-set dark > /dev/null
   wait_for "the store did not follow the dark scheme" grep -q "scheme dark" "$OUT/store.log"
