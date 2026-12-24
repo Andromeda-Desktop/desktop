@@ -755,6 +755,9 @@ settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
   env.openActivity = m_openActivity;
   // Runs later, on a click, never while this const method builds the registry.
   env.openDetail = [window = const_cast<SettingsWindow*>(this)](std::string detail) { window->openDetail(std::move(detail)); };
+  env.openPage = [window = const_cast<SettingsWindow*>(this)](std::string page, std::string highlight) {
+    window->navigateTo(std::move(page), {}, std::move(highlight), {});
+  };
   env.greeterSyncAvailable =
       m_config != nullptr && greeter::appearanceSyncAvailable(m_config->config().shell.greeterSync);
   static const std::vector<settings::SelectOption> kFontFamilies = discoverFontFamilyOptions();

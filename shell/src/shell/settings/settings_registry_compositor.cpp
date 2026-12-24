@@ -60,12 +60,131 @@ namespace settings {
       return value;
     }
 
+    // A delay in ms as a menu in seconds; a value set elsewhere joins the choices.
+    SelectSetting delaySelect(const SettingsControl& compositor, std::string_view key, std::initializer_list<int> choices) {
+      const int current = static_cast<int>(compositorNumber(compositor, key));
+      std::vector<int> delays(choices);
+      if (!std::ranges::contains(delays, current)) {
+        delays.insert(std::ranges::upper_bound(delays, current), current);
+      }
+      std::vector<SelectOption> options;
+      for (const int ms : delays) {
+        options.push_back(SelectOption{
+            std::to_string(ms), i18n::tr("settings.accessibility.seconds", "value", std::format("{}", ms / 1000.0))
+        });
+      }
+      SelectSetting select{std::move(options), std::to_string(current)};
+      select.valueType = SelectValueType::Integer;
+      return select;
+    }
+
+    // The Accessibility pages' rows: each only when the compositor reports the setting it changes.
+    void addAccessibilityEntries(
+        std::vector<SettingEntry>& entries, const SettingsControl& compositor,
+        const std::function<void(std::string, std::string)>& openPage
+    ) {
+      using i18n::tr;
+      using enum SettingsSection;
+      const auto has = [&](std::string_view key) { return compositor.settings().contains(std::string(key)); };
+      const auto isOn = [&](std::string_view key) { return compositor.value(key) == "true"; };
+      const auto add = [&](SettingsSection section, std::string_view key, SettingControl control, std::string tags) {
+        if (!has(key)) {
+          return false;
+        }
+        const std::string labelKey = compositorLabelKey(key);
+        entries.push_back(makeEntry(
+            section, {}, tr(labelKey + ".label"), tr(labelKey + ".description"), compositorSettingPath(key),
+            std::move(control), "accessibility assistive " + tags
+        ));
+        return true;
+      };
+      const auto toggle = [&](SettingsSection section, std::string_view key, std::string tags) {
+        return add(section, key, ToggleSetting{isOn(key)}, std::move(tags));
+      };
+      const auto withDelay = [&](std::string_view key, std::initializer_list<int> choices) {
+        const std::string delayKey = std::string(key) + "_delay";
+        if (!has(delayKey)) {
+          return;
+        }
+        SettingEntry& entry = entries.back();
+        entry.aside = AsideSetting{compositorSettingPath(delayKey), delaySelect(compositor, delayKey, choices)};
+        entry.linkedPaths = {entry.aside->path};
+      };
+
+      if (toggle(KeyboardHelp, "input.accessibility.sticky_keys", "sticky keys modifiers one hand")) {
+        std::vector<std::string> on;
+        for (const std::string_view key :
+             {"input.accessibility.sticky_keys", "input.accessibility.slow_keys", "input.accessibility.bounce_keys",
+              "input.accessibility.mouse_keys"}) {
+          if (isOn(key)) {
+            on.push_back(tr(compositorLabelKey(key) + ".label"));
+          }
+        }
+        if (openPage) {
+          entries.push_back(makeEntry(
+              Accessibility, {}, tr("settings.accessibility.keyboard"), {}, {},
+              PageLinkSetting{
+                  .id = "accessibility.keyboard_help",
+                  .value = on.empty() ? tr("settings.accessibility.off") : StringUtils::join(on, ", "),
+                  .open = [openPage] { openPage("accessibility-keyboard", {}); },
+              },
+              "accessibility assistive sticky slow bounce mouse keys"
+          ));
+        }
+      }
+      if (toggle(KeyboardHelp, "input.accessibility.slow_keys", "slow keys hold delay")) {
+        withDelay("input.accessibility.slow_keys", {100, 200, 300, 500, 750, 1000, 1500, 2000});
+      }
+      if (toggle(KeyboardHelp, "input.accessibility.bounce_keys", "bounce keys repeated presses tremor")) {
+        withDelay("input.accessibility.bounce_keys", {50, 100, 200, 300, 500, 750, 1000});
+      }
+      toggle(KeyboardHelp, "input.accessibility.mouse_keys", "mouse keys number pad keypad pointer");
+      SliderSetting speed(compositorNumber(compositor, "input.accessibility.mouse_keys_speed"), 0.1, 1.0, 0.05, false);
+      speed.showValue = false;
+      add(KeyboardHelp, "input.accessibility.mouse_keys_speed", std::move(speed), "mouse keys pointer speed");
+      toggle(KeyboardHelp, "input.accessibility.accessibility_shortcuts", "shift gestures sticky slow keys shortcut");
+
+      if (toggle(HoverClick, "input.accessibility.hover_click", "hover to click dwell pointer")) {
+        if (openPage) {
+          entries.push_back(makeEntry(
+              Accessibility, {}, tr("settings.accessibility.hover-click"), {}, {},
+              PageLinkSetting{
+                  .id = "accessibility.hover_to_click",
+                  .value = tr(isOn("input.accessibility.hover_click") ? "settings.accessibility.on"
+                                                                      : "settings.accessibility.off"),
+                  .open = [openPage] { openPage("hover-click", {}); },
+              },
+              "accessibility assistive dwell hover click"
+          ));
+        }
+        if (has("input.accessibility.hover_click_delay")) {
+          add(HoverClick, "input.accessibility.hover_click_delay",
+              delaySelect(compositor, "input.accessibility.hover_click_delay",
+                          {400, 600, 800, 1000, 1200, 1500, 2000, 2500, 3000}),
+              "dwell hover click delay");
+        }
+      }
+
+      if (has("input.cursor.size") && openPage) {
+        entries.push_back(makeEntry(
+            Accessibility, {}, tr("settings.accessibility.pointer-size"), {}, {},
+            PageLinkSetting{
+                .id = "accessibility.pointer_size",
+                .value = tr("settings.accessibility.pixels", "value", compositor.value("input.cursor.size")),
+                .open = [openPage] { openPage("mouse", {}); },
+            },
+            "accessibility assistive cursor pointer size large"
+        ));
+      }
+    }
+
     // Compositor settings, shown only once the compositor's settings manager has reported them. Options that only
     // apply in one mode (a layout's own options, blur strength with blur off) are left out until they apply; the
     // registry rebuilds whenever the compositor reports a change.
     void addCompositorEntries(
         std::vector<SettingEntry>& entries, const SettingsControl& compositor,
-        const std::function<void(std::string)>& openDetail
+        const std::function<void(std::string)>& openDetail,
+        const std::function<void(std::string, std::string)>& openPage
     ) {
       using i18n::tr;
       const auto isOn = [&](std::string_view key) { return compositor.value(key) == "true"; };
@@ -282,6 +401,8 @@ namespace settings {
           compositorSettingPath("screen_corners.enabled"), ToggleSetting{isOn("screen_corners.enabled")},
           "screen corners rounded"
       ));
+
+      addAccessibilityEntries(entries, compositor, openPage);
     }
 
   } // namespace registry_detail

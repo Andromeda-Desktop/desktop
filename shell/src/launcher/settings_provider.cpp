@@ -22,7 +22,7 @@ std::vector<LauncherResult> launcher::settingsResults(
     }
     const std::string title = i18n::tr(settings::settingsPageLabelKey(page));
     const auto name = settings::normalizedSettingQuery(title);
-    if (name.contains(query) || page.id.contains(query)) {
+    if (name.contains(query) || page.id.contains(query) || page.keywords.contains(query)) {
       const bool exact = name == query || page.id == query;
       const bool prefix = name.starts_with(query) || page.id.starts_with(query);
       results.push_back({

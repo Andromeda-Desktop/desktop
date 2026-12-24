@@ -36,6 +36,8 @@ public:
   void setControlHeight(float height);
   void setHorizontalPadding(float padding);
   void setGlyphSize(float size);
+  // A value in a row: its own width, label_2 text, no chevron, and a field only under the pointer or focus.
+  void setPlain();
   void setOptionIndicators(std::vector<ColorSpec> colors);
   void setColorSwatchPreviews(std::vector<ColorSwatchPreview> previews);
   void setNotifyOnReselect(bool enabled);
@@ -79,6 +81,7 @@ private:
   std::string m_placeholder;
   float m_surfaceOpacity = 1.0F;
   bool m_enabled = true;
+  bool m_plain = false;
   bool m_open = false;
   float m_caretProgress = 0.0F;
   std::uint32_t m_caretAnimId = 0;

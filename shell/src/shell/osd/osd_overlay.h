@@ -3,6 +3,7 @@
 #include "core/timer_manager.h"
 #include "wayland/glass_surface.h"
 #include "render/animation/animation_manager.h"
+#include "render/scene/input_dispatcher.h"
 #include "shell/osd/osd_reveal.h"
 #include "wayland/layer_surface.h"
 #include "ui/signal.h"
@@ -17,7 +18,9 @@
 class ConfigService;
 class CompositorPlatform;
 class IpcService;
+struct PointerEvent;
 class Box;
+class Button;
 class Flex;
 class Glyph;
 class Label;
@@ -44,6 +47,7 @@ enum class OsdKind : std::uint8_t {
   MediaVolume,
   Privacy,
   KeyboardBacklight,
+  Accessibility,
   Custom
 };
 
@@ -55,6 +59,8 @@ struct OsdContent {
   bool showProgress = true;
   bool overLimit = false;
   bool inactive = false;
+  // With an undo the OSD has an Undo button and stays component.toast.undo_timeout_ms, longer while the pointer is on it.
+  std::function<void()> undo = {};
 };
 
 // Custom OSD as requested by plugins and the osd-show IPC command. No progress hides the bar;
@@ -82,6 +88,9 @@ public:
   // The center island takes an OSD (returns true) when it can show it; the overlay surface stays hidden then.
   void setIsland(std::function<bool(const OsdContent&)> show, std::function<bool()> visible);
   void show(const OsdContent& content);
+  // Runs the undo of the OSD on screen, once. False when none shows.
+  bool pressUndo();
+  bool onPointerEvent(const PointerEvent& event);
   [[nodiscard]] bool isEnabled() const noexcept;
 
   // True while any instance is on screen or animating into view. Callers use this to correct
@@ -103,6 +112,9 @@ private:
     // sceneRoot must be destroyed before `animations` — ~Node() calls cancelForOwner().
     AnimationManager animations;
     std::unique_ptr<Node> sceneRoot;
+    InputDispatcher input;
+    Button* undo = nullptr;
+    bool pointed = false; // the pointer is on Undo, which holds the OSD
     std::unique_ptr<LayerSurface> surface;
     GlassSurface glass; // after surface: destroyed first
     Signal<>::ScopedConnection glassConn;
@@ -146,6 +158,7 @@ private:
   void moveCard(Instance& inst, bool shown, std::function<void()> onDone);
   void fadeContent(Instance& inst, bool in);
   void runReveal(Instance& inst, OsdReveal::Cmd cmd);
+  void startHold(Instance& inst);
 
   WaylandConnection* m_wayland = nullptr;
   CompositorPlatform* m_platform = nullptr;
@@ -154,6 +167,7 @@ private:
   std::function<bool(const OsdContent&)> m_islandShow;
   std::function<bool()> m_islandVisible;
   OsdContent m_content;
+  std::function<void()> m_undo;
   std::string m_lastPosition;
   std::string m_lastOrientation;
   bool m_lastShowProgress = true;

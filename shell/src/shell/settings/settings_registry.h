@@ -58,6 +58,9 @@ namespace settings {
     Shell,
     Hooks,
     Plugins,
+    Accessibility,
+    KeyboardHelp,
+    HoverClick,
   };
 
   enum class SettingsCategory : std::uint8_t {
@@ -173,6 +176,7 @@ namespace settings {
     InvertSlot invertSlot = InvertSlot::None;
     bool invertEnabled = true; // only meaningful when invertSlot == Toggle
     std::string valueSuffix;
+    bool showValue = true; // false leaves the value text beside the track out
     // Optional: when set, called with the user's just-committed value and returns extra overrides
     // to commit atomically alongside it. Use for cross-field constraints (e.g. linked sliders).
     std::function<std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>(double committedValue)>
@@ -271,10 +275,23 @@ namespace settings {
     std::string defaultAction;
   };
 
+  // A row that shows what another page holds and opens it.
+  struct PageLinkSetting {
+    std::string id; // stable key of the row
+    std::string value;
+    std::function<void()> open;
+  };
+
+  // A menu that stands before a row's switch, such as the delay of Slow Keys.
+  struct AsideSetting {
+    std::vector<std::string> path;
+    SelectSetting select;
+  };
+
   using SettingControl = std::variant<
       ToggleSetting, SelectSetting, SliderSetting, TextSetting, OptionalStepperSetting, StepperSetting, ListSetting,
       StringMapSetting, SessionPanelActionsSetting, NotificationFiltersSetting, MultiSelectSetting,
-      ButtonSetting, ColorSpecPickerSetting, SearchPickerSetting, GestureActionSetting>;
+      ButtonSetting, ColorSpecPickerSetting, SearchPickerSetting, GestureActionSetting, PageLinkSetting>;
 
   // Visibility predicate, evaluated against the same Config the registry was built from
   // (the registry rebuilds on every config change). Capture snapshot values or read the
@@ -292,6 +309,7 @@ namespace settings {
     // Undo writes these in place of clearing: for a row that shows one part of a stored value.
     std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> resetWrites = {};
     SettingControl control;
+    std::optional<AsideSetting> aside = {}; // its path is one of linkedPaths
     // The caption is the row's message (a storage or credential error) and shows whatever the row table says.
     bool captionAlways = false;
     std::string searchText;
@@ -320,6 +338,8 @@ namespace settings {
     std::optional<std::size_t> backgroundActivityCount; // flagged background services at the last check; none = not checked
     std::function<void()> openActivity;
     std::function<void(std::string)> openDetail; // opens a hand-built detail page ("kind:title") on the current page
+    // Opens the page with this id and highlights the row with this settingEntryKey, if any.
+    std::function<void(std::string page, std::string highlight)> openPage;
     bool greeterSyncAvailable = false;          // hide greeter appearance sync when greeter is not installed
     std::vector<SelectOption> availableOutputs; // monitor selectors available on this machine
     bool batteryAvailable = false;

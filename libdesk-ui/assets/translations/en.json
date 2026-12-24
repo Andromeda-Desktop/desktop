@@ -307,6 +307,11 @@
       "tool-text": "Text (t)",
       "undo": "Undo (Ctrl+Z)"
     },
+    "sticky-keys": {
+      "name": "Sticky Keys: {keys}",
+      "latched": "{key} for the next key",
+      "locked": "{key} locked"
+    },
     "screenshot": {
       "annotate-export-failed": "Failed to build the annotated image",
       "choose-display": "Choose display",
@@ -2109,6 +2114,10 @@
     }
   },
   "osd": {
+    "accessibility": {
+      "off": "{name} Off",
+      "on": "{name} On"
+    },
     "toast": {
       "undo": "Undo"
     },
@@ -2711,6 +2720,23 @@
       "screen-off-after": "Turn Screen Off After",
       "sleep-after": "Sleep After"
     },
+    "accessibility": {
+      "keyboard": "Keyboard",
+      "hover-click": "Hover to Click",
+      "text-size": "Text Size",
+      "pointer-size": "Pointer Size",
+      "percent": "{value} %",
+      "pixels": "{value} px",
+      "seconds": "{value} s",
+      "delay-of": "{name} Delay",
+      "on": "On",
+      "off": "Off",
+      "sticky-footnote": "Sticky Keys: press Shift, Ctrl, Alt or Super one at a time for a shortcut.",
+      "sticky-shortcut-footnote": "Sticky Keys: press Shift, Ctrl, Alt or Super one at a time for a shortcut. Press Shift five times to turn it on or off.",
+      "mouse-footnote": "Mouse Keys moves the pointer with the number pad.",
+      "shortcuts-footnote": "Hold the right Shift key for 8 seconds to turn Slow Keys on or off.",
+      "hover-footnote": "A small panel on the screen picks the next click. After it, a hover is a left click again."
+    },
     "account": {
       "caption": "Account"
     },
@@ -3085,6 +3111,9 @@
       "bluetooth": "Bluetooth",
       "network": "Network",
       "printers": "Printers",
+      "accessibility": "Accessibility",
+      "accessibility-keyboard": "Keyboard",
+      "hover-click": "Hover to Click",
       "appearance": "Appearance",
       "wallpaper": "Wallpaper",
       "lock-screen": "Lock Screen",
@@ -3183,6 +3212,10 @@
         "monitor-thresholds": "Highlight Thresholds",
         "monitors": "Monitors",
         "motion": "Motion",
+        "motor-speech": "Motor and Speech",
+        "vision": "Vision",
+        "typing": "Typing",
+        "pointer-keys": "Pointer",
         "navigation": "Navigation",
         "network": "Network",
         "night-light": "Night Light",
@@ -3268,6 +3301,8 @@
         "language": "Language & Region",
         "default-apps": "Default Applications",
         "text-scale": "Text & Scale",
+        "keyboard-help": "Keyboard",
+        "hover-click": "Hover to Click",
         "motion": "Motion",
         "windows": "Behavior",
         "window-style": "Window Style",
@@ -5459,6 +5494,38 @@
         "overview-workspace-wallpaper": {
           "label": "Wallpaper in Previews",
           "description": "Show the wallpaper inside each workspace preview"
+        },
+        "input-accessibility-sticky-keys": {
+          "label": "Sticky Keys",
+          "description": "Press Shift, Ctrl, Alt or Super one at a time for a shortcut"
+        },
+        "input-accessibility-slow-keys": {
+          "label": "Slow Keys",
+          "description": "A key counts after it was held"
+        },
+        "input-accessibility-bounce-keys": {
+          "label": "Bounce Keys",
+          "description": "A quick second press of a key is dropped"
+        },
+        "input-accessibility-mouse-keys": {
+          "label": "Mouse Keys",
+          "description": "Move the pointer with the number pad"
+        },
+        "input-accessibility-mouse-keys-speed": {
+          "label": "Speed",
+          "description": "How fast Mouse Keys moves the pointer"
+        },
+        "input-accessibility-accessibility-shortcuts": {
+          "label": "Shift Shortcuts",
+          "description": "Turn Sticky Keys and Slow Keys on or off with the Shift key"
+        },
+        "input-accessibility-hover-click": {
+          "label": "Hover to Click",
+          "description": "Keep the pointer still to click"
+        },
+        "input-accessibility-hover-click-delay": {
+          "label": "Delay",
+          "description": "How long the pointer rests before it clicks"
         },
         "input-focus-follows-mouse": {
           "label": "Focus Follows Mouse",

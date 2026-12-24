@@ -284,6 +284,7 @@ private:
     ProgressBar* hoverProgress = nullptr;
     Timer hoverTick; // moves it a pixel at a time
     Label* osdValue = nullptr;
+    Button* osdUndo = nullptr;
     Glyph* bannerGlyph = nullptr;
     Flex* bannerCircle = nullptr;
     Image* bannerImage = nullptr;
@@ -428,6 +429,8 @@ private:
   void syncReply();
   // The banner timeout pauses while the pointer is over the banner or the queue holds it.
   void syncBannerPause();
+  void startOsdTimer();
+  void syncOsdPause();
   // True when the card must be filled with m_banner now; false while the text of the banner before it still leaves.
   bool syncBannerSwap(Instance& inst);
   // The card draws m_banner, so its buttons act on what the user reads.

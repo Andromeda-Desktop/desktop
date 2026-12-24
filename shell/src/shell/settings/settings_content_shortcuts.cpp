@@ -123,6 +123,9 @@ namespace settings {
       if (verb == "activity-open") {
         return "Activity";
       }
+      if (verb == "osd-undo") {
+        return "Undo On-Screen Change";
+      }
       if (verb == "default-app-open") {
         return rest == "files" ? "Files" : humanize(rest);
       }

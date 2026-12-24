@@ -36,6 +36,24 @@ namespace {
 
 } // namespace
 
+std::unique_ptr<Button> makeUndoButton(Button** out, float scale, std::function<void()> onClick) {
+  Button::ButtonPalette palette = Button::defaultPalette(ButtonVariant::Ghost);
+  for (auto* state : {&palette.normal, &palette.hover, &palette.pressed}) {
+    state->label = colorSpecFromRole(ColorRole::AccentText);
+  }
+  return ui::button({
+      .out = out,
+      .text = i18n::tr("osd.toast.undo"),
+      .fontSize = Tokens::typeBody.size * scale,
+      .controlHeight = Tokens::componentButtonHeightS * scale,
+      .customPalette = palette,
+      .minWidth = Tokens::componentButtonMinWidthS * scale,
+      .paddingH = Tokens::componentButtonInsetS * scale,
+      .radius = Tokens::componentButtonHeightS * 0.5F * scale,
+      .onClick = std::move(onClick),
+  });
+}
+
 ToastOverlay::~ToastOverlay() {
   m_alive.reset();
   destroySurface();
@@ -247,24 +265,9 @@ void ToastOverlay::prepareFrame() {
         .maxWidth = width - 2.0F * Tokens::spaceP16 * s - Tokens::sizeSymbol * s,
         .maxLines = 1,
     }));
-    Button::ButtonPalette palette = Button::defaultPalette(ButtonVariant::Ghost);
-    for (auto* state : {&palette.normal, &palette.hover, &palette.pressed}) {
-      state->label = colorSpecFromRole(ColorRole::AccentText);
-    }
-    row->addChild(ui::button({
-        .out = &m_action,
-        .text = i18n::tr("osd.toast.undo"),
-        .fontSize = Tokens::typeBody.size * s,
-        .controlHeight = Tokens::componentButtonHeightS * s,
-        .customPalette = palette,
-        .minWidth = Tokens::componentButtonMinWidthS * s,
-        .paddingH = Tokens::componentButtonInsetS * s,
-        .radius = Tokens::componentButtonHeightS * 0.5F * s,
-        .onClick =
-            [this] {
-              // An undo without a fade frees this button.
-              DeferredCall::callLaterIfAlive(m_alive, [this, receipt = m_receipt] { undo(receipt); });
-            },
+    row->addChild(makeUndoButton(&m_action, s, [this] {
+      // An undo without a fade frees this button.
+      DeferredCall::callLaterIfAlive(m_alive, [this, receipt = m_receipt] { undo(receipt); });
     }));
     m_capsule = row;
     m_surface->setSceneRoot(m_root.get());

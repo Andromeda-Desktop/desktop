@@ -752,6 +752,7 @@ namespace noctalia::cli {
     inline constexpr Command osdShow{"osd-show", "Show a custom OSD popup", {}, {},
                                      {},         kMsgOsdShowPositionals,    {}, false};
     inline constexpr Command osdToggle{"osd-toggle", "Toggle OSD popups", {}, {}, {}, {}, {}, false};
+    inline constexpr Command osdUndo{"osd-undo", "Press Undo on the OSD that shows", {}, {}, {}, {}, {}, false};
     inline constexpr Command toastShow{"toast-show", "Show a short notice above the bottom edge", {}, {},
                                        {},           kMsgToastShowPositionals,                    {}, false};
     inline constexpr Command panelClose{
@@ -1257,6 +1258,7 @@ namespace noctalia::cli {
       msg::osdEnable,
       msg::osdShow,
       msg::osdToggle,
+      msg::osdUndo,
       msg::toastShow,
       msg::panelClose,
       msg::panelOpen,

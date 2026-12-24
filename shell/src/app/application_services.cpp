@@ -56,6 +56,7 @@
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/session_bus.h"
 #include "shell/hover_click/hover_click_panel.h"
+#include "shell/osd/accessibility_osd.h"
 #include "shell/lockscreen/lock_client.h"
 #include "dbus/session_bus_poll_source.h"
 #include "dbus/system_bus.h"
@@ -1322,6 +1323,14 @@ void Application::initWaylandCallbacks() {
     kLog.debug("system bell from '{}'", appId);
     if (m_soundPlayer != nullptr) {
       m_soundPlayer->play("bell");
+    }
+  });
+  m_wayland.setAccessibilityToggledCallback([this](std::uint32_t feature, bool enabled) {
+    // Nothing draws over the lock screen's password.
+    if (!m_lockScreen.isActive()) {
+      showAccessibilityOsd(m_osdOverlay, feature, enabled, [this](const std::string& key, const std::string& value) {
+        m_liveAppearance.set(key, value);
+      });
     }
   });
   if constexpr (kLockKeysEnabled) {

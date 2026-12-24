@@ -109,9 +109,14 @@ namespace {
       .wallpaper_shortcut = [](void* data, dsk_shell_v1*, uint32_t serial) {
         static_cast<ShellWaylandConnection*>(data)->onWallpaperShortcut(serial);
       },
-      // Nothing in the shell reads the keyboard help yet.
-      .accessibility_state = [](void*, dsk_shell_v1*, uint32_t, uint32_t, uint32_t) {},
-      .accessibility_toggled = [](void*, dsk_shell_v1*, uint32_t, uint32_t) {},
+      .accessibility_state =
+          [](void* data, dsk_shell_v1*, uint32_t /*features*/, uint32_t latched, uint32_t locked) {
+            static_cast<ShellWaylandConnection*>(data)->onStickyModifiers({.latched = latched, .locked = locked});
+          },
+      .accessibility_toggled =
+          [](void* data, dsk_shell_v1*, uint32_t feature, uint32_t enabled) {
+            static_cast<ShellWaylandConnection*>(data)->onAccessibilityToggled(feature, enabled != 0);
+          },
       .hover_click_state =
           [](void* data, dsk_shell_v1*, uint32_t enabled, uint32_t action, uint32_t sticky, uint32_t paused) {
             static_cast<ShellWaylandConnection*>(data)->onHoverClickState(
@@ -401,6 +406,29 @@ bool ShellWaylandConnection::peekWindow(const std::string& identifier) {
 void ShellWaylandConnection::endPeek() {
   if (m_desktopShell != nullptr && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_END_PEEK_SINCE_VERSION) {
     dsk_shell_v1_end_peek(m_desktopShell);
+  }
+}
+
+void ShellWaylandConnection::setStickyModifiersCallback(std::function<void()> callback) {
+  m_stickyModifiersCallback = std::move(callback);
+  if (m_stickyModifiersCallback && m_stickyModifiers.any()) {
+    m_stickyModifiersCallback();
+  }
+}
+
+void ShellWaylandConnection::onStickyModifiers(const StickyModifiers& state) {
+  if (state == m_stickyModifiers) {
+    return;
+  }
+  m_stickyModifiers = state;
+  if (m_stickyModifiersCallback) {
+    m_stickyModifiersCallback();
+  }
+}
+
+void ShellWaylandConnection::onAccessibilityToggled(std::uint32_t feature, bool enabled) {
+  if (m_accessibilityToggled) {
+    m_accessibilityToggled(feature, enabled);
   }
 }
 

@@ -92,6 +92,22 @@ public:
   bool peekWindow(const std::string& identifier);
   void endPeek();
   void setFrameFrozenCallback(std::function<void(std::uint32_t serial)> callback);
+  // dsk_shell_v1 version 14: keyboard help. The modifier masks are dsk_shell_v1.accessibility_modifier.
+  struct StickyModifiers {
+    std::uint32_t latched = 0;
+    std::uint32_t locked = 0;
+    [[nodiscard]] bool any() const noexcept { return (latched | locked) != 0; }
+    bool operator==(const StickyModifiers&) const = default;
+  };
+  // Runs at once when a modifier already sticks.
+  void setStickyModifiersCallback(std::function<void()> callback);
+  [[nodiscard]] const StickyModifiers& stickyModifiers() const noexcept { return m_stickyModifiers; }
+  void onStickyModifiers(const StickyModifiers& state);
+  // A key gesture turned `feature` (a dsk_shell_v1.accessibility_feature) on or off.
+  void setAccessibilityToggledCallback(std::function<void(std::uint32_t feature, bool enabled)> callback) {
+    m_accessibilityToggled = std::move(callback);
+  }
+  void onAccessibilityToggled(std::uint32_t feature, bool enabled);
   // dsk_shell_v1 version 14: hover to click. `action` is a dsk_shell_v1.hover_click_choice.
   struct HoverClickState {
     bool enabled = false;
@@ -229,6 +245,9 @@ private:
   std::function<void()> m_restartedCallback;
   std::function<void()> m_hoverClickCallback;
   HoverClickState m_hoverClick;
+  std::function<void()> m_stickyModifiersCallback;
+  StickyModifiers m_stickyModifiers;
+  std::function<void(std::uint32_t, bool)> m_accessibilityToggled;
   bool m_relockPending = false;
   bool m_restartedPending = false;
   ChangeCallback m_compositorLockKeysCallback;

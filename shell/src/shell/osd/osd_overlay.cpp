@@ -12,9 +12,12 @@
 #include "render/core/renderer.h"
 #include "render/render_context.h"
 #include "render/scene/node.h"
+#include "platform/input_events.h"
 #include "shell/bar/center_island_space.h"
+#include "shell/osd/toast_overlay.h"
 #include "shell/surface/edge_inset.h"
 #include "ui/builders.h"
+#include "ui/controls/button.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "wayland/surface.h"
@@ -188,6 +191,12 @@ void OsdOverlay::registerIpc(IpcService& ipc) {
     setEnabledOverride(!isEnabled());
     return isEnabled() ? "on\n" : "off\n";
   });
+  ipc.bind(noctalia::cli::msg::osdUndo, [this](const std::string& args) -> std::string {
+    if (!noctalia::ipc::splitWords(args).empty()) {
+      return "error: osd-undo takes no arguments\n";
+    }
+    return pressUndo() ? "ok\n" : "error: no OSD with Undo is on screen\n";
+  });
   ipc.bind(noctalia::cli::msg::osdShow, [this](const std::string& args) -> std::string {
     const std::string input = StringUtils::trim(args);
     if (input.empty()) {
@@ -290,14 +299,21 @@ void OsdOverlay::show(const OsdContent& content) {
   if (m_wayland == nullptr || m_renderContext == nullptr) {
     return;
   }
-  if (!isEnabled()) {
+  // A key gesture may have fired by accident and changes how every key works, so it is always told.
+  if (!isEnabled() && content.kind != OsdKind::Accessibility) {
     return;
   }
-  if (m_islandShow && m_islandShow(content)) {
+  OsdContent shown = content;
+  m_undo = content.undo;
+  if (shown.undo) {
+    // A press can replace or free the button that was pressed.
+    shown.undo = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { (void)pressUndo(); }); };
+  }
+  if (m_islandShow && m_islandShow(shown)) {
     return;
   }
 
-  m_content = content;
+  m_content = std::move(shown);
   ensureSurfaces();
   for (auto& inst : m_instances) {
     if (inst->surface == nullptr) {
@@ -306,6 +322,52 @@ void OsdOverlay::show(const OsdContent& content) {
     runReveal(*inst, inst->reveal.request());
     inst->surface->requestUpdate();
   }
+}
+
+bool OsdOverlay::pressUndo() {
+  if (!m_undo || !isVisible()) {
+    return false;
+  }
+  std::exchange(m_undo, {})();
+  return true;
+}
+
+bool OsdOverlay::onPointerEvent(const PointerEvent& event) {
+  const auto found = std::ranges::find_if(m_instances, [&event](const auto& i) {
+    return i->wlSurface == event.nativeSurface;
+  });
+  if (found == m_instances.end()) {
+    return false;
+  }
+  Instance& inst = **found;
+  const auto x = static_cast<float>(event.sx);
+  const auto y = static_cast<float>(event.sy);
+  switch (event.type) {
+  case PointerEvent::Type::Enter:
+    // The input region is the Undo button alone.
+    inst.pointed = true;
+    inst.hold.stop();
+    inst.input.pointerEnter(x, y, event.serial);
+    break;
+  case PointerEvent::Type::Leave:
+    inst.input.pointerLeave();
+    if (std::exchange(inst.pointed, false) && inst.reveal.state() == OsdReveal::State::Holding) {
+      startHold(inst);
+    }
+    break;
+  case PointerEvent::Type::Motion:
+    inst.input.pointerMotion(x, y, 0);
+    break;
+  case PointerEvent::Type::Button:
+    inst.input.pointerButton(x, y, event.button, event.pressed, event.serial, event.time, event.touch);
+    break;
+  case PointerEvent::Type::Axis:
+    break;
+  }
+  if (inst.sceneRoot != nullptr && (inst.sceneRoot->paintDirty() || inst.sceneRoot->layoutDirty())) {
+    inst.surface->requestRedraw();
+  }
+  return true;
 }
 
 void OsdOverlay::setIsland(std::function<bool(const OsdContent&)> show, std::function<bool()> visible) {
@@ -652,6 +714,10 @@ void OsdOverlay::buildScene(Instance& inst, std::uint32_t width, std::uint32_t h
   inst.sceneRoot->setSize(w, h);
   inst.sceneRoot->setOpacity(1.0F);
   inst.surface->setSceneRoot(inst.sceneRoot.get());
+  inst.input.setSceneRoot(inst.sceneRoot.get());
+  inst.input.setCursorShapeCallback([this](std::uint32_t serial, CursorShape shape) {
+    m_wayland->setCursorShape(serial, std::to_underlying(shape));
+  });
 
   const float cardX = cardBaseX(w, cw);
   const float cardY = cardBaseYForPosition(m_lastPosition, h, ch);
@@ -739,6 +805,14 @@ void OsdOverlay::buildScene(Instance& inst, std::uint32_t width, std::uint32_t h
   } else {
     row = ui::row(rowProps, std::move(icon), std::move(progress), std::move(value));
   }
+  auto undo = makeUndoButton(&inst.undo, s, [this] {
+    if (m_content.undo) {
+      m_content.undo();
+    }
+  });
+  undo->setVisible(false);
+  undo->setParticipatesInLayout(false);
+  row->addChild(std::move(undo));
   card->addChild(std::move(row));
 
   inst.sceneRoot->addChild(std::move(card));
@@ -754,7 +828,8 @@ void OsdOverlay::updateInstanceContent(Instance& inst) {
       || inst.background == nullptr
       || inst.glyph == nullptr
       || inst.value == nullptr
-      || inst.progress == nullptr) {
+      || inst.progress == nullptr
+      || inst.undo == nullptr) {
     return;
   }
 
@@ -780,7 +855,15 @@ void OsdOverlay::updateInstanceContent(Instance& inst) {
   // Text OSDs (media title, device name, ...) carry arbitrary-length values; cap them to the card
   // interior so they ellipsize within the padding instead of overflowing. Progress OSDs keep the
   // uncapped "100%" value so it can reserve minWidth beside the bar.
-  const float horizontalValueMax = cw - cardPadding(s) * 2.0F - glyphSize(s) - innerGap(s);
+  Renderer& renderer = inst.surface->renderTarget().renderer();
+  const bool undo = static_cast<bool>(m_content.undo);
+  inst.undo->setVisible(undo);
+  inst.undo->setParticipatesInLayout(undo);
+  // Undo sits as far from the card's end as from its top and bottom.
+  const float endPad = undo ? (ch - Tokens::componentButtonHeightS * s) * 0.5F : cardPadding(s);
+  const float undoWidth = undo ? static_cast<Node*>(inst.undo)->measure(renderer, {}).width + innerGap(s) : 0.0F;
+  inst.row->setSize(cw - cardPadding(s) - endPad, inst.row->height());
+  const float horizontalValueMax = cw - cardPadding(s) - endPad - glyphSize(s) - innerGap(s) - undoWidth;
 
   // Progress OSDs: cap the label so a long custom label can't squeeze the bar to nothing.
   // Built-in "100%" values are far below this cap, so they are unaffected.
@@ -797,11 +880,24 @@ void OsdOverlay::updateInstanceContent(Instance& inst) {
   inst.value->setText(m_content.value);
   inst.progress->setRadius(osdProgressRadius(s));
   moveLevel(inst, std::clamp(m_content.progress, 0.0F, 1.0F));
-  Renderer& renderer = inst.surface->renderTarget().renderer();
   inst.row->layout(renderer);
   const float rowX = std::round((cw - inst.row->width()) * 0.5F);
   const float rowY = std::round((ch - inst.row->height()) * 0.5F);
   inst.row->setPosition(vertical ? rowX : cardPadding(s), rowY);
+  if (!undo) {
+    inst.pointed = false;
+    inst.surface->setInputRegion({});
+    return;
+  }
+  inst.undo->updateInputArea();
+  float x = 0.0F;
+  float y = 0.0F;
+  Node::absolutePosition(inst.undo, x, y);
+  inst.surface->setInputRegion({InputRect{
+      static_cast<int>(x), static_cast<int>(y), static_cast<int>(std::ceil(inst.undo->width())),
+      static_cast<int>(std::ceil(inst.undo->height()))
+  }});
+  inst.input.syncPointerHover();
 }
 
 // The level glides from the one on screen, as in the island; a card that just came up starts on its own.
@@ -912,6 +1008,17 @@ void OsdOverlay::fadeContent(Instance& inst, bool in) {
   );
 }
 
+void OsdOverlay::startHold(Instance& inst) {
+  if (m_content.undo && inst.pointed) {
+    return;
+  }
+  constexpr std::chrono::milliseconds kHold{1400};
+  const std::chrono::milliseconds hold = m_content.undo
+      ? std::chrono::milliseconds{Tokens::componentToastUndoTimeoutMs}
+      : kHold;
+  inst.hold.start(hold, [this, &inst] { runReveal(inst, inst.reveal.holdElapsed()); });
+}
+
 void OsdOverlay::runReveal(Instance& inst, OsdReveal::Cmd cmd) {
   if (cmd == OsdReveal::Cmd::Keep) {
     return;
@@ -929,11 +1036,12 @@ void OsdOverlay::runReveal(Instance& inst, OsdReveal::Cmd cmd) {
       // Asked for again before its hide drew a frame.
       moveCard(inst, true, {});
     }
-    constexpr std::chrono::milliseconds kHold{1400};
-    inst.hold.start(kHold, [this, &inst] { runReveal(inst, inst.reveal.holdElapsed()); });
+    startHold(inst);
     return;
   }
   case OsdReveal::Cmd::Hide:
+    inst.pointed = false;
+    inst.surface->setInputRegion({});
     moveCard(
         inst, false,
         [this, &inst] {

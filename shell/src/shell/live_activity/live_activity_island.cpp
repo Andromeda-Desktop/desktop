@@ -15,6 +15,7 @@
 #include "dbus/mpris/mpris_art.h"
 #include "shell/notification_center/notification_icon.h"
 #include "shell/notification_center/notification_reply_field.h"
+#include "shell/osd/toast_overlay.h"
 #include "platform/input_events.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/glyph.h"
@@ -442,13 +443,32 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
   return true;
 }
 
+void LiveActivityIsland::startOsdTimer() {
+  const auto time = m_osd.has_value() && m_osd->undo
+      ? std::chrono::milliseconds{Tokens::componentToastUndoTimeoutMs}
+      : kOsdTime;
+  m_osdTimer.start(time, [this, alive = std::weak_ptr<bool>(m_alive)] {
+    if (!alive.expired()) {
+      apply(m_queue.endOsd());
+    }
+  });
+}
+
+// An OSD with Undo waits while the pointer is over it, so a pointer that needs time can still press it.
+void LiveActivityIsland::syncOsdPause() {
+  if (!m_osd.has_value() || !m_osd->undo) {
+    return;
+  }
+  if (std::ranges::any_of(m_instances, [](const auto& i) { return i->pointerOver && i->morph.shown() == Face::Osd; })) {
+    m_osdTimer.stop();
+  } else if (!m_osdTimer.active()) {
+    startOsdTimer();
+  }
+}
+
 void LiveActivityIsland::apply(Queue::Step step) {
   if (step.osd == Queue::TimerCmd::Start) {
-    m_osdTimer.start(kOsdTime, [this, alive = std::weak_ptr<bool>(m_alive)] {
-      if (!alive.expired()) {
-        apply(m_queue.endOsd());
-      }
-    });
+    startOsdTimer();
   } else if (step.osd == Queue::TimerCmd::Stop) {
     m_osdTimer.stop();
   }
@@ -473,6 +493,9 @@ void LiveActivityIsland::apply(Queue::Step step) {
       syncBannerClose(*inst);
       inst->surface->requestLayout();
     }
+  }
+  if (step.osd == Queue::TimerCmd::Start) {
+    syncOsdPause();
   }
   // Last: a close re-enters showBanner, which finds these ids gone.
   if (m_notifications != nullptr) {
@@ -2072,7 +2095,13 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
           .textAlign = TextAlign::End,
       })
   );
-  osd->setPadding(0.0F, Tokens::spaceP16, 0.0F, Tokens::spaceP12);
+  osd->addChild(makeUndoButton(&inst.osdUndo, 1.0F, [this] {
+    if (m_osd.has_value() && m_osd->undo) {
+      m_osd->undo();
+    }
+  }));
+  inst.osdUndo->setVisible(false);
+  inst.osdUndo->setParticipatesInLayout(false);
   inst.osdValue->setLineHeight(Tokens::typeBody.line);
   inst.faceNode[static_cast<std::size_t>(Face::Osd)] = osd.get();
   tint->addChild(std::move(osd));
@@ -2614,7 +2643,15 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     // A level OSD keeps its fixed width; a text OSD hugs glyph and text and ellipsizes at the expanded width.
     float osdW = static_cast<float>(kOsdWidth);
     const bool textOnly = m_osd.has_value() && !m_osd->showProgress;
-    const float osdFixed = Tokens::spaceP12 + Tokens::spaceP16 + Tokens::componentIslandIcon + Tokens::spaceP12;
+    const bool undo = m_osd.has_value() && static_cast<bool>(m_osd->undo);
+    inst.osdUndo->setVisible(undo);
+    inst.osdUndo->setParticipatesInLayout(undo);
+    // Undo sits as far from the capsule's end as from its top and bottom.
+    const float endPad = undo ? (kOsdHeight - Tokens::componentButtonHeightS) * 0.5F : Tokens::spaceP16;
+    static_cast<Flex*>(inst.faceNode[static_cast<std::size_t>(Face::Osd)])->setPadding(0.0F, endPad, 0.0F, Tokens::spaceP12);
+    const float undoWidth =
+        undo ? Tokens::spaceP12 + static_cast<Node*>(inst.osdUndo)->measure(renderer, {}).width : 0.0F;
+    const float osdFixed = Tokens::spaceP12 + endPad + Tokens::componentIslandIcon + Tokens::spaceP12 + undoWidth;
     inst.osdValue->setMaxWidth(textOnly ? std::max(0.0F, inst.liveWidth - osdFixed) : 0.0F);
     if (textOnly) {
       inst.osdValue->layout(renderer);
@@ -3566,6 +3603,7 @@ void LiveActivityIsland::syncBannerHover(Instance& inst) {
   inst.bannerHover = inst.pointerOver && inst.morph.shown() == Face::Banner;
   syncBannerClose(inst);
   syncBannerPause();
+  syncOsdPause();
 }
 
 // The banner timer resumes with at least component.notification.resume_ms once neither the pointer nor a held reply keeps it.

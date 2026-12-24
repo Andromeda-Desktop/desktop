@@ -204,6 +204,13 @@ void Select::setGlyphSize(float size) {
   markLayoutDirty();
 }
 
+void Select::setPlain() {
+  m_plain = true;
+  setMinWidth(0.0F);
+  m_triggerGlyph->setVisible(false);
+  markLayoutDirty();
+}
+
 void Select::setOptionIndicators(std::vector<ColorSpec> colors) {
   m_indicatorColors = std::move(colors);
   if (m_triggerIndicator != nullptr && m_selectedIndex < m_indicatorColors.size()) {
@@ -249,7 +256,8 @@ void Select::doLayout(Renderer& renderer) {
     return;
   }
 
-  m_fixedWidth = width() > 0.0F ? width() : 0.0F;
+  m_fixedWidth = !m_plain && width() > 0.0F ? width() : 0.0F;
+  const float glyphRoom = m_plain ? 0.0F : m_glyphSize + Style::spaceXs;
 
   syncTriggerText();
   m_triggerLabel->measure(renderer);
@@ -276,8 +284,7 @@ void Select::doLayout(Renderer& renderer) {
   const float leadingInset =
       hasSelectedPreview ? (previewWidth + Style::spaceSm) : (hasIndicators ? indicatorSize + Style::spaceSm : 0.0F);
 
-  float contentWidth =
-      m_triggerLabel->width() + m_horizontalPadding * 2.0F + m_glyphSize + Style::spaceXs + leadingInset;
+  float contentWidth = m_triggerLabel->width() + m_horizontalPadding * 2.0F + glyphRoom + leadingInset;
   float dropdownWidth = m_fixedWidth > 0.0F ? m_fixedWidth : std::max(minWidth(), contentWidth);
 
   setSize(dropdownWidth, m_controlHeight);
@@ -305,7 +312,7 @@ void Select::doLayout(Renderer& renderer) {
 
   const float triggerLabelLeft = m_horizontalPadding + leadingInset;
   const float triggerLabelMax =
-      std::max(0.0F, dropdownWidth - (triggerLabelLeft + m_horizontalPadding + m_glyphSize + Style::spaceXs));
+      std::max(0.0F, dropdownWidth - (triggerLabelLeft + m_horizontalPadding + glyphRoom));
   m_triggerLabel->setMaxWidth(triggerLabelMax);
   m_triggerLabel->measure(renderer);
   float triggerLabelY = std::round((m_controlHeight - m_triggerLabel->height()) * 0.5F);
@@ -366,8 +373,12 @@ void Select::applyVisualState() {
   float resolvedBorderWidth = 0.0F;
   if (triggerFocused) {
     resolvedBorderWidth = Style::focusRingWidth;
-  } else if (Style::inputBordersEnabled()) {
+  } else if (Style::inputBordersEnabled() && !m_plain) {
     resolvedBorderWidth = Style::borderWidth;
+  }
+  if (m_plain) {
+    m_triggerLabel->setColor(colorSpecFromRole(ColorRole::Label2));
+    triggerBg = triggerHovered || triggerPressed || m_open ? resolved(this, ColorRole::Fill1) : clearColor();
   }
 
   m_triggerBackground->setStyle(

@@ -504,6 +504,7 @@ void Application::initInputDispatch() {
       return;
     }
     if (m_toastOverlay.onPointerEvent(event) || (m_shelf && m_shelf->pointer(event))) return;
+    if (m_osdOverlay.onPointerEvent(event)) return;
     if (m_hoverClickPanel && m_hoverClickPanel->pointer(event))
       return;
     if (m_dock.onPopupPointerEvent(event)) {
@@ -1313,6 +1314,7 @@ void Application::initBarDockAndLayout() {
   if (m_appMenuRegistrar != nullptr) {
     m_appMenuRegistrar->setChangedCallback([this] { m_bar.refresh(); });
   }
+  m_wayland.setStickyModifiersCallback([this] { m_bar.syncStickyModifiers(); });
   m_idleInhibitor.setAnchorSurfacesProvider([this] { return m_bar.caffeineAnchorSurfaces(); });
   m_panelManager.setOpenWidgetSettingsCallback([this](std::string barName, std::string widgetName) {
     m_settingsWindow.openToBarWidget(std::move(barName), std::move(widgetName));

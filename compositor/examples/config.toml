@@ -171,6 +171,8 @@ numlock_toggle = true
 "Mod+A" = { action = "shell:panel-toggle control-center", repeat = false }
 "Mod+N" = { action = "shell:panel-toggle notification-center", repeat = false }
 "Mod+I" = { action = "shell:settings-open", repeat = false }
+# Presses Undo on an on-screen message, such as after a Shift gesture turned Sticky Keys on.
+"Mod+Alt+Z" = { action = "shell:osd-undo", repeat = false }
 "Ctrl+Shift+Escape" = { action = "shell:activity-open", repeat = false }
 "Alt+Tab" = "shell:window-switcher"
 "Mod+Tab" = "shell:window-switcher"
