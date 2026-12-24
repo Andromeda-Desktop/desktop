@@ -23,7 +23,7 @@ namespace andromeda {
   // called List() in the last 2 minutes.
   class AppsBus {
   public:
-    // `reloadConfig` runs after SetAppRule rewrote the settings file; `refreshCapChanged` after the refresh cap moved.
+    // `reloadConfig` runs after SetAppRule or SetWindowRule rewrote the settings file; `refreshCapChanged` after the refresh cap moved.
     AppsBus(wl_display* display, std::function<void()> reloadConfig, std::function<void()> refreshCapChanged);
     ~AppsBus();
     AppsBus(const AppsBus&) = delete;
@@ -34,6 +34,8 @@ namespace andromeda {
     void setIdle(bool idle);
     // The `Activity` property: activityName() of Server::activity().
     void setActivity(std::string_view activity);
+    // The `WindowRulesChanged` signal: a reload changed the window rules.
+    void windowRulesChanged();
     // The `DriversAwake` property: false from the start of a sleep until logind says that every driver has resumed.
     void setDriversAwake(bool awake);
 
@@ -51,6 +53,8 @@ namespace andromeda {
     static int onSetAppRule(sd_bus_message* message, void* data, sd_bus_error* error);
     static int onAppRules(sd_bus_message* message, void* data, sd_bus_error* error);
     static int onBuiltInAppRules(sd_bus_message* message, void* data, sd_bus_error* error);
+    static int onSetWindowRule(sd_bus_message* message, void* data, sd_bus_error* error);
+    static int onWindowRules(sd_bus_message* message, void* data, sd_bus_error* error);
     static int onSetRefreshCap(sd_bus_message* message, void* data, sd_bus_error* error);
     static int onSetHiddenFpsCap(sd_bus_message* message, void* data, sd_bus_error* error);
     static int onSetFreezeHidden(sd_bus_message* message, void* data, sd_bus_error* error);

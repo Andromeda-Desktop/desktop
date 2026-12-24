@@ -34,8 +34,8 @@ build = "compositor"
 name = "input: gestures"
 keywords = ["gesture", "swipe", "pinch", "touchpad", "gestures"]
 module = "compositor"
-entry = ["compositor/src/input/gestures.cpp", "compositor/src/input/gesture_physics.h"]
-test = ""
+entry = ["compositor/src/input/gestures.cpp", "compositor/src/input/gesture_choice.h", "compositor/src/input/gesture_physics.h"]
+test = "compositor/tests/harness/checks/input/gesture_choice.sh"
 build = "compositor"
 
 [[feature]]
