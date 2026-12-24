@@ -33,7 +33,8 @@
   is never empty for show: with nothing true to say it is not drawn, and its room stays, so the clock never moves. The
   words change under the pointer to what a press does; only a running thing has a button. Names are left out while the
   screen is shared or recorded, and a login code is not shown at all; it leaves the pill as soon as it is copied, wherever
-  that was (user, 2026-12-24). The clock keeps a call and a recording. A bar narrower than 1224 has the clock alone.
+  that was (user, 2026-12-24). The clock keeps a call and a recording,
+  and its cards open under it (§9.2).
   A bar whose user rearranged any lane gets neither the pills nor the tools: it stays as it is (user, 2026-12-24).
 - **Live capsules (macOS layout):** the same things in capsules of 160 x 24 before the tray, 8 apart: two from 1600 up,
   one from 1280, by the bar's width alone. One line, ends 12, everything round 20 with an inset of 2. The first says what

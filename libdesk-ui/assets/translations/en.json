@@ -1876,7 +1876,8 @@
   },
   "live-activity": {
     "call": "Phone call",
-    "call-ringing": "Incoming call",
+    "call-incoming": "Incoming call",
+    "call-ringing": "Answer on {device}",
     "event": "Event",
     "paused-job": "Paused job",
     "transfer": "File transfer",
@@ -1898,6 +1899,7 @@
     "privacy-microphone": "Microphone",
     "privacy-more": "{count} more apps",
     "privacy-stop": "Stop",
+    "sharing": "Sharing",
     "ended": "Ended",
     "on-call": "On call, {time}",
     "place-recording": "Recording",

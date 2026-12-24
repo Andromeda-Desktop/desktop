@@ -20,6 +20,7 @@ struct LiveActivity {
   std::string glyph;
   std::string title;
   std::string subtitle;
+  bool nameless = false; // a call whose title is no name, since someone else sees the screen
   // The two lines a live place shows, about 14 letters each; empty: the title and the subtitle.
   std::string placeTitle;
   std::string placeSubtitle;

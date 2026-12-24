@@ -287,7 +287,10 @@ void Application::syncLiveActivity() {
           .key = "call",
           .glyph = "phone",
           .title = watched ? i18n::tr("live-activity.call") : call->caller,
-          .subtitle = call->ringing ? i18n::tr("live-activity.call-ringing") : watched ? std::string() : call->device,
+          .subtitle = !call->ringing ? watched ? std::string() : call->device
+              : watched              ? i18n::tr("live-activity.call-incoming")
+                                     : i18n::tr("live-activity.call-ringing", "device", call->device),
+          .nameless = watched,
           .open = [this](wl_output* output) {
             m_panelManager.openPanel("control-center", PanelOpenRequest{.output = output, .context = "detail-phone"});
           },

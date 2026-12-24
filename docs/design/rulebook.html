@@ -1841,7 +1841,8 @@ row says so.</p>
   is never empty for show: with nothing true to say it is not drawn, and its room stays, so the clock never moves. The
   words change under the pointer to what a press does; only a running thing has a button. Names are left out while the
   screen is shared or recorded, and a login code is not shown at all; it leaves the pill as soon as it is copied, wherever
-  that was (user, 2026-12-24). The clock keeps a call and a recording. A bar narrower than 1224 has the clock alone.
+  that was (user, 2026-12-24). The clock keeps a call and a recording,
+  and its cards open under it (§9.2).
   A bar whose user rearranged any lane gets neither the pills nor the tools: it stays as it is (user, 2026-12-24).</li>
 <li><strong>Live capsules (macOS layout):</strong> the same things in capsules of 160 x 24 before the tray, 8 apart: two from 1600 up,
   one from 1280, by the bar's width alone. One line, ends 12, everything round 20 with an inset of 2. The first says what
@@ -1932,7 +1933,7 @@ row says so.</p>
 </tr>
 <tr>
 <td>live activity</td>
-<td>w 240 to 360 (content), h 56 or more on the 4 grid, capsule at 56 (r 28), p 8; lead round icon 40 accent (R5: (56 - 40) / 2 = 8), g 12, title headline + status footnote (ellipsis at 360); optional progress h 4 capsule (accent on fill_2) under the status, text column width; buttons 40 round, g 8 at the trailing end (decline and end call danger). A call timer uses tabular digits, so the width does not jitter</td>
+<td>w 240 to 360 (content), h 56 or more on the 4 grid, capsule at 56 (r 28), p 8; lead round icon 40 accent (R5: (56 - 40) / 2 = 8); a call has the caller's first letter on fill_2 there, since a phone in a coloured circle reads as Answer, and says "Answer on <phone>" while it rings, g 12, title headline + status footnote (ellipsis at 360); optional progress h 4 capsule (accent on fill_2) under the status, text column width; buttons 40 round, g 8 at the trailing end (decline and end call danger). A call timer uses tabular digits, so the width does not jitter</td>
 </tr>
 <tr>
 <td>banner</td>
@@ -1952,6 +1953,14 @@ row says so.</p>
 </tr>
 </tbody>
 </table>
+<p><strong>Between live pills</strong> (the clock pill of an islands bar on the top or bottom edge; user, 2026-12-23): the clock pill keeps
+its 160 and its place, and every expanded state is a card of its own, 8 under it (over it on a bottom bar), centred on it,
+336 wide at most. Nothing beside the clock is covered or moves. At rest the pill says, with 8 between the parts: a call
+"phone 04:12 | 14:20", a recording "dot 04:12 | 14:20", a shared screen "Sharing | 14:20"; what does not fit leaves, never
+the other way round. A level replaces the clock inside the pill for its 1.5 s. By itself the card opens only for a ringing
+call, a notice, or a state the user must act on; else on a press, or on pointing for 150 ms, and it closes 300 ms after the
+pointer leaves. While the screen is shared the card names no caller. Without glass shapes from the compositor the pill
+itself grows, as elsewhere, and the live pills step back.</p>
 <h3 id="ch-9-9-3-control-center-sheet">9.3 Control center sheet</h3>
 <table>
 <thead>
@@ -3401,7 +3410,7 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <li>2026-11-19 launcher clipboard preview (proto surfaces.js: Paste, Paste as Text, Pin, Delete): no Paste as Text. The history stores text only as text/plain (clipboard_service.cpp kTextMimeTypes), so Paste already pastes plain text; a second button would do the same.</li>
 <li>2026-11-19 notification center (proto overlays.css .o-nc: header capsule and cards as separate glass pieces): one glass sheet (rulebook 9.11, user: separate pills looked worse). Cards are fill_2 with a 1 px separator edge, not fill_1: on the sheet glass fill_1 cards and their stack blended into one area (user). A back card shows only its strip under the card in front (clipped), so translucent fills never stack. The group toggle carries a chevron (down: "N More", up: "Show Less"; user asked for a "v" expand control).</li>
 <li>2026-11-19 island media hover: with no album art the tile stays the neutral Label3 tile with a music glyph; the mockup gradient (overlays.css .o-art) stands in for real art and is not built as a fallback.</li>
-<li>2026-11-19 island incoming call: Silence (bell-off) and Decline, not Accept and Decline: link cannot answer a call on the desktop (call audio stays on the phone).</li>
+<li>2026-11-19 island incoming call: Silence (bell-off) and Decline, not Accept and Decline: link cannot answer a call on the desktop (call audio stays on the phone). During a call: no mute, link has none for a running call.</li>
 <li>2026-11-19 settings Bar page More clusters (concept A data.js): Circular avatar, Avatar border and Show file names sit in Panel look, not Where panels open: they change how a panel looks, not where it opens. Where panels open keeps one Placement, Position and Open near clicked widget row per panel, each named after its panel ("Launcher Placement"), not one combined row per panel: the three keys are separate settings with their own visibility rules.</li>
 <li>2026-11-19 settings More options, wide placement (concept-a-wide.html: crumb, title and search fixed above index and content): the index runs the full window height beside the sidebar and the header scrolls with the options, as the header does on every settings page (settings_window_scene.cpp rebuildSettingsContent builds it inside the content scroll). One header pattern for all pages; the index stays fully visible.</li>
 <li>2026-11-19 CC detail header (proto flow.css .dh .back class glass, .sw 44 x 26): the back button is the island glass tint and rim drawn by the shell over the sheet glass (a glass piece cannot sit on a sheet that is not pieces), without its own shadow; the switch is the one toggle, 40 x 24 (component.toggle).</li>
