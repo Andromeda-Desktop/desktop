@@ -327,6 +327,7 @@ public:
 private:
   [[nodiscard]] bool connectRemote();
   void disconnectRemote(bool notifyState);
+  void awaitServer(std::chrono::milliseconds limit);
   void scheduleReconnect();
   void handleConnectionLoss();
   void announceConnection();

@@ -68,6 +68,7 @@ namespace {
   constexpr auto kVolumeWriteGuardEpsilon = 0.02F;
   constexpr auto kReconnectInitialDelay = std::chrono::milliseconds(250);
   constexpr auto kReconnectMaxDelay = std::chrono::seconds(5);
+  constexpr auto kClosingWait = std::chrono::milliseconds(500);
 
   [[nodiscard]] bool pipeWireVersionSupportsPassiveFollow(std::string_view version) {
     const auto majorEnd = version.find('.');
@@ -814,9 +815,11 @@ PipeWireService::PipeWireService() {
 }
 
 PipeWireService::~PipeWireService() {
+  m_changeCallback = {};
+  m_volumePreviewCallback = {};
+  m_headphonesUnplugged = {};
   setProgramDuck(false);
-  while (m_loop != nullptr && pw_loop_iterate(m_loop, 0) > 0) {
-  }
+  awaitServer(kClosingWait);
   m_defaultRequestOwner.reset();
   disconnectRemote(false);
   if (m_context != nullptr) {
@@ -828,6 +831,39 @@ PipeWireService::~PipeWireService() {
   }
 
   pw_deinit();
+}
+
+// The server drops what a client wrote when the client hangs up before it is read: leave only once it has answered.
+void PipeWireService::awaitServer(std::chrono::milliseconds limit) {
+  if (m_core == nullptr || connectionLost()) {
+    return;
+  }
+  struct Answer {
+    int sequence = 0;
+    bool seen = false;
+  } answer;
+  static constexpr pw_core_events kEvents = {
+      .version = PW_VERSION_CORE_EVENTS,
+      .done =
+          [](void* data, std::uint32_t id, int sequence) {
+            auto* waiting = static_cast<Answer*>(data);
+            waiting->seen = waiting->seen || (id == PW_ID_CORE && sequence == waiting->sequence);
+          },
+  };
+  spa_hook listener{};
+  pw_core_add_listener(m_core, &listener, &kEvents, &answer);
+  answer.sequence = pw_core_sync(m_core, PW_ID_CORE, 0);
+  const auto deadline = std::chrono::steady_clock::now() + limit;
+  while (answer.sequence >= 0 && !answer.seen && !connectionLost()) {
+    const auto left =
+        std::chrono::ceil<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
+    if (left <= 0) {
+      kLog.warn("the daemon did not answer before closing");
+      break;
+    }
+    pw_loop_iterate(m_loop, static_cast<int>(left));
+  }
+  spa_hook_remove(&listener);
 }
 
 bool PipeWireService::connectRemote() {
