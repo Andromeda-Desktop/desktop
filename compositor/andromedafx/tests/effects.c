@@ -2712,24 +2712,29 @@ static bool test_shared_blur(struct fixture* fixture) {
   return ok;
 }
 
-static struct wlr_buffer* painted_buffer(struct fixture* fixture, const float premultiplied[4]) {
-  struct wlr_buffer* buffer = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, TEST_WIDTH, TEST_HEIGHT);
-  struct wlr_render_pass* paint = buffer ? wlr_renderer_begin_buffer_pass(fixture->renderer, buffer, NULL) : NULL;
-  if (paint == NULL) {
-    if (buffer != NULL) {
-      wlr_buffer_drop(buffer);
-    }
-    return NULL;
+static bool paint_buffer(struct fixture* fixture, struct wlr_buffer* buffer, struct wlr_render_color color) {
+  struct wlr_render_pass* pass = wlr_renderer_begin_buffer_pass(fixture->renderer, buffer, NULL);
+  if (!check(pass != NULL, "paint pass begins")) {
+    return false;
   }
   wlr_render_pass_add_rect(
-      paint,
+      pass,
       &(struct wlr_render_rect_options){
-          .box = {.width = TEST_WIDTH, .height = TEST_HEIGHT},
-          .color = {premultiplied[0], premultiplied[1], premultiplied[2], premultiplied[3]},
+          .box = {.width = buffer->width, .height = buffer->height},
+          .color = color,
           .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
       }
   );
-  wlr_render_pass_submit(paint);
+  return check(wlr_render_pass_submit(pass), "paint pass submits");
+}
+
+static struct wlr_buffer* painted_buffer(struct fixture* fixture, const float premultiplied[4]) {
+  struct wlr_buffer* buffer = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, TEST_WIDTH, TEST_HEIGHT);
+  const struct wlr_render_color color = {premultiplied[0], premultiplied[1], premultiplied[2], premultiplied[3]};
+  if (buffer != NULL && !paint_buffer(fixture, buffer, color)) {
+    wlr_buffer_drop(buffer);
+    return NULL;
+  }
   return buffer;
 }
 
@@ -3387,6 +3392,334 @@ static bool test_blur_settle(struct fixture* fixture) {
   }
   ok &= check(after == before, "a glass node over a settled cache renders no cache part");
   wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
+}
+
+// What a display shows of `state`: the state's buffer, then its layers from the bottom one, each blended by its alpha.
+static bool plane_model_shown(
+    struct fixture* fixture, const struct wlr_output_state* state, int width, int height, uint8_t* shown
+) {
+  memset(shown, 0, (size_t)width * height * 4);
+  const size_t layers = state->committed & WLR_OUTPUT_STATE_LAYERS ? state->layers_len : 0;
+  for (size_t i = 0; i <= layers; i++) {
+    struct wlr_buffer* buffer = i == 0 ? state->buffer : state->layers[i - 1].buffer;
+    struct wlr_box dst = i == 0 ? state->buffer_dst_box : state->layers[i - 1].dst_box;
+    struct wlr_fbox src = i == 0 ? state->buffer_src_box : state->layers[i - 1].src_box;
+    if (buffer == NULL) {
+      continue;
+    }
+    if (wlr_box_empty(&dst)) {
+      dst.width = buffer->width;
+      dst.height = buffer->height;
+    }
+    if (wlr_fbox_empty(&src)) {
+      src = (struct wlr_fbox){.width = buffer->width, .height = buffer->height};
+    }
+    if (!check(src.width == dst.width && src.height == dst.height, "no plane scales its buffer")) {
+      return false;
+    }
+    uint8_t* pixels = malloc((size_t)buffer->width * buffer->height * 4);
+    const bool read = pixels != NULL
+        && check(read_buffer(fixture, buffer, DRM_FORMAT_ARGB8888, buffer->width * 4, pixels), "plane readback");
+    for (int y = 0; read && y < dst.height; y++) {
+      for (int x = 0; x < dst.width; x++) {
+        const uint8_t* from = &pixels[((y + (int)src.y) * buffer->width + x + (int)src.x) * 4];
+        uint8_t* to = &shown[((y + dst.y) * width + x + dst.x) * 4];
+        for (int c = 0; c < 4; c++) {
+          const int value = from[c] + (to[c] * (255 - from[3]) + 127) / 255;
+          to[c] = value > 255 ? 255 : value;
+        }
+      }
+    }
+    free(pixels);
+    if (!read) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Model: a window that keeps changing on a plane of its own, under and over the picture of the rest, while the desktop
+// around it changes at random. Every frame shows what a scene without planes composites.
+static bool planes_model_seed(struct fixture* fixture, uint32_t seed, int layouts[3]) {
+  enum { SIZE = 64, WIDTH = 40, HEIGHT = 36, STEPS = 60, SPOT = 6 };
+  const uint32_t start = seed;
+  struct scene_copy {
+    struct wlr_output* output;
+    struct wlr_scene* scene;
+    struct wlr_scene_output* scene_output;
+    struct wlr_scene_rect *backdrop, *ring, *panel;
+    struct wlr_scene_shadow* shadow;
+    struct wlr_scene_buffer* window;
+    struct wlr_scene_blur *under, *glass;
+  } copies[2] = {0};
+  // Two pictures of a window, opaque and translucent, each also with a changed spot.
+  struct wlr_buffer* buffers[8] = {0};
+  bool ok = true;
+  for (int i = 0; i < 8 && ok; i++) {
+    const float alpha = i < 4 ? 1.0f : 0.6f;
+    buffers[i] = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, WIDTH, HEIGHT);
+    struct wlr_render_pass* paint =
+        buffers[i] != NULL ? wlr_renderer_begin_buffer_pass(fixture->renderer, buffers[i], NULL) : NULL;
+    if (!check(paint != NULL, "window buffer paints")) {
+      ok = false;
+      break;
+    }
+    for (int tile = 0; tile < 5; tile++) {
+      const float level = 0.2f * tile + (i & 2 ? 0.1f : 0.0f);
+      const struct wlr_box box = {.x = tile * 8, .width = 8, .height = HEIGHT};
+      wlr_render_pass_add_rect(
+          paint,
+          &(struct wlr_render_rect_options){
+              .box = box,
+              .color = {level * alpha, (1.0f - level) * alpha, (i & 2 ? 0.8f : 0.3f) * alpha, alpha},
+              .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+          }
+      );
+    }
+    if (i & 1) {
+      wlr_render_pass_add_rect(
+          paint,
+          &(struct wlr_render_rect_options){
+              .box = {.x = 12, .y = 10, .width = SPOT, .height = SPOT},
+              .color = {alpha, 0, 0, alpha},
+              .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+          }
+      );
+    }
+    ok = check(wlr_render_pass_submit(paint), "window buffer submits");
+  }
+  static const float base[4] = {0.2f, 0.6f, 0.3f, 1}, dark[4] = {0, 0, 0, 0.5f}, tint[4] = {0.1f, 0.2f, 0.4f, 0.5f};
+  static const float light[4] = {0.2f, 0.2f, 0.2f, 0.2f};
+  for (int i = 0; i < 2 && ok; i++) {
+    struct scene_copy* copy = &copies[i];
+    copy->output = wlr_headless_add_output(fixture->backend, SIZE, SIZE);
+    if (!check(
+            copy->output != NULL && wlr_output_init_render(copy->output, fixture->allocator, fixture->renderer),
+            "output for the planes"
+        )) {
+      ok = false;
+      break;
+    }
+    struct wlr_output_state enable;
+    wlr_output_state_init(&enable);
+    wlr_output_state_set_enabled(&enable, true);
+    wlr_output_state_set_custom_mode(&enable, SIZE, SIZE, 60000);
+    ok = check(wlr_output_commit_state(copy->output, &enable), "output turns on");
+    wlr_output_state_finish(&enable);
+    copy->scene = wlr_scene_create();
+    copy->scene_output = wlr_scene_output_create(copy->scene, copy->output);
+    wlr_scene_output_set_planes_for_test(copy->scene_output, i == 0);
+    wlr_scene_output_set_overlay_planes_enabled(copy->scene_output, i == 0);
+    wlr_scene_set_blur_data(copy->scene, 2, 2, 0, 1, 1, 1);
+    struct wlr_scene_tree* root = &copy->scene->tree;
+    wlr_scene_rect_create(root, SIZE, SIZE, base);
+    copy->backdrop = wlr_scene_rect_create(root, 20, 20, tint);
+    copy->under = wlr_scene_blur_create(root, 24, 24);
+    copy->shadow = wlr_scene_shadow_create(root, WIDTH + 16, HEIGHT + 16, 6, 4, dark);
+    copy->window = wlr_scene_buffer_create(root, buffers[0]);
+    copy->ring = wlr_scene_rect_create(root, WIDTH, HEIGHT, light);
+    wlr_scene_rect_set_ring(copy->ring, 1);
+    copy->glass = wlr_scene_blur_create(root, 14, 14);
+    copy->panel = wlr_scene_rect_create(root, 14, 14, tint);
+  }
+  int shown = 0, x = 12, y = 14, radius = 6;
+  bool opaque_region = true, panel = true;
+  uint8_t pixels[2][SIZE * SIZE * 4];
+  for (int step = 0; step < STEPS && ok; step++) {
+    const uint32_t op = blur_model_next(&seed) % 10;
+    const uint32_t a = blur_model_next(&seed), b = blur_model_next(&seed);
+    // The window keeps changing, mostly all of it.
+    const bool spot_only = blur_model_next(&seed) % 3 == 0;
+    shown = spot_only ? shown ^ 1 : (shown & 4) | ((shown ^ 2) & 3);
+    if (op == 0) {
+      shown ^= 4;
+      opaque_region = shown < 4;
+    } else if (op == 1) {
+      x = a % (SIZE - WIDTH);
+      y = b % (SIZE - HEIGHT);
+    } else if (op == 2) {
+      radius = radius == 0 ? 6 : 0;
+    } else if (op == 3) {
+      panel = !panel;
+    }
+    for (int i = 0; i < 2; i++) {
+      struct scene_copy* copy = &copies[i];
+      pixman_region32_t spot;
+      pixman_region32_init_rect(&spot, 12, 10, SPOT, SPOT);
+      wlr_scene_buffer_set_buffer_with_damage(copy->window, buffers[shown], spot_only && op != 0 ? &spot : NULL);
+      pixman_region32_fini(&spot);
+      pixman_region32_t opaque;
+      pixman_region32_init_rect(&opaque, 0, 0, opaque_region ? WIDTH : 0, opaque_region ? HEIGHT : 0);
+      wlr_scene_buffer_set_opaque_region(copy->window, &opaque);
+      pixman_region32_fini(&opaque);
+      wlr_scene_buffer_set_corner_radii(copy->window, corner_radii_all(radius));
+      wlr_scene_node_set_position(&copy->window->node, x, y);
+      wlr_scene_node_set_position(&copy->shadow->node, x - 8, y - 8);
+      wlr_scene_node_set_position(&copy->ring->node, x, y);
+      wlr_scene_rect_set_corner_radii(copy->ring, corner_radii_all(radius));
+      const struct wlr_box hole = {1, 1, WIDTH - 2, HEIGHT - 2};
+      wlr_scene_rect_set_clipped_region(
+          copy->ring, (struct clipped_region){.area = hole, .corners = corner_radii_all(radius > 0 ? radius - 1 : 0)}
+      );
+      // A live blur reads stale pixels under an opaque window above it, so a composite there depends on past frames.
+      wlr_scene_node_set_enabled(&copy->under->node, !opaque_region);
+      wlr_scene_node_set_enabled(&copy->glass->node, panel);
+      wlr_scene_node_set_enabled(&copy->panel->node, panel);
+      if (op == 4) {
+        wlr_scene_node_set_position(&copy->glass->node, a % (SIZE - 14), b % (SIZE - 14));
+      } else if (op == 5) {
+        wlr_scene_node_set_position(&copy->panel->node, a % (SIZE - 14), b % (SIZE - 14));
+      } else if (op == 6) {
+        wlr_scene_rect_set_color(copy->backdrop, (float[4]){(a % 5) * 0.25f, (b % 5) * 0.25f, 0.5f, 1});
+        wlr_scene_node_set_position(&copy->backdrop->node, a % (SIZE - 20), b % (SIZE - 20));
+      } else if (op == 7 && i == 0) {
+        wlr_scene_output_settle_planes(copy->scene_output);
+      } else if (op == 8) {
+        wlr_scene_node_set_position(&copy->under->node, a % (SIZE - 24), b % (SIZE - 24));
+      }
+      struct wlr_output_state state;
+      bool refused = false;
+      if (op == 9) {
+        // A frame whose drawing failed: its buffer holds anything.
+        wlr_output_state_init(&state);
+        ok = ok && check(wlr_scene_output_build_state(copy->scene_output, &state, NULL), "failing frame builds");
+        struct wlr_buffer* picture = wlr_scene_output_picture(copy->scene_output);
+        ok = ok
+            && paint_buffer(
+                 fixture, picture != NULL ? picture : state.buffer, (struct wlr_render_color){.b = 1, .a = 1}
+            );
+        wlr_output_state_finish(&state);
+        refused = wlr_scene_output_planes_active(copy->scene_output);
+        wlr_scene_output_discard_frame(copy->scene_output);
+      }
+      wlr_output_state_init(&state);
+      ok = ok
+          && check(wlr_scene_output_build_state(copy->scene_output, &state, NULL), "scene builds")
+          && plane_model_shown(fixture, &state, SIZE, SIZE, pixels[i])
+          && check(wlr_output_commit_state(copy->output, &state), "output commits")
+          && check(!wlr_scene_output_needs_frame(copy->scene_output), "a shown frame leaves nothing to draw")
+          && check(
+               !refused || !wlr_scene_output_planes_active(copy->scene_output), "a refused frame is composited next"
+          );
+      if (refused) {
+        copy->scene_output->overlay_backoff = 0;
+      }
+      wlr_output_state_finish(&state);
+    }
+    layouts[copies[0].scene_output->plane_layout]++;
+    int worst = 0, at = 0;
+    for (int p = 0; p < SIZE * SIZE * 4 && ok; p++) {
+      const int difference = p % 4 == 3 ? 0 : abs(pixels[0][p] - pixels[1][p]);
+      if (difference > worst) {
+        worst = difference;
+        at = p / 4;
+      }
+    }
+    if (ok && worst > 3) {
+      fprintf(
+          stderr, "  seed %u step %d op %u layout %d (%s): (%d,%d) differs by %d\n", start, step, op,
+          copies[0].scene_output->plane_layout, copies[0].scene_output->overlay_refusal, at % SIZE, at / SIZE, worst
+      );
+      ok = check(false, "planes show what a composite shows");
+    }
+  }
+  for (int i = 0; i < 2; i++) {
+    if (copies[i].scene != NULL) {
+      wlr_scene_node_destroy(&copies[i].scene->tree.node);
+    }
+    if (copies[i].output != NULL) {
+      wlr_output_destroy(copies[i].output);
+    }
+  }
+  for (int i = 0; i < 8; i++) {
+    if (buffers[i] != NULL) {
+      wlr_buffer_drop(buffers[i]);
+    }
+  }
+  return ok;
+}
+
+// A playing window with something above it has a plane. Once it is all the output shows, it scans out by itself and
+// leaves no plane state that would wake the output later.
+static bool planes_end_in_scanout(struct fixture* fixture) {
+  enum { SIZE = 64 };
+  struct wlr_output* output = wlr_headless_add_output(fixture->backend, SIZE, SIZE);
+  if (!check(
+          output != NULL && wlr_output_init_render(output, fixture->allocator, fixture->renderer),
+          "output for the video"
+      )) {
+    return false;
+  }
+  struct wlr_output_state enable;
+  wlr_output_state_init(&enable);
+  wlr_output_state_set_enabled(&enable, true);
+  wlr_output_state_set_custom_mode(&enable, SIZE, SIZE, 60000);
+  bool ok = check(wlr_output_commit_state(output, &enable), "output turns on");
+  wlr_output_state_finish(&enable);
+  static const float base[4] = {0.2f, 0.6f, 0.3f, 1}, light[4] = {0.8f, 0.8f, 0.8f, 1};
+  struct wlr_buffer* frames[2] = {0};
+  for (int i = 0; i < 2 && ok; i++) {
+    frames[i] = create_output_buffer(fixture, DRM_FORMAT_XRGB8888, SIZE, SIZE);
+    struct wlr_render_pass* paint =
+        frames[i] != NULL ? wlr_renderer_begin_buffer_pass(fixture->renderer, frames[i], NULL) : NULL;
+    ok = check(paint != NULL, "video frame paints");
+    if (ok) {
+      wlr_render_pass_add_rect(
+          paint,
+          &(struct wlr_render_rect_options){
+              .box = {.width = SIZE, .height = SIZE}, .color = {0.5f * i, 0.5f, 1.0f - 0.5f * i, 1}
+          }
+      );
+      ok = check(wlr_render_pass_submit(paint), "video frame submits");
+    }
+  }
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* scene_output = wlr_scene_output_create(scene, output);
+  wlr_scene_output_set_planes_for_test(scene_output, true);
+  wlr_scene_output_set_overlay_planes_enabled(scene_output, true);
+  wlr_scene_rect_create(&scene->tree, SIZE, SIZE, base);
+  struct wlr_scene_buffer* video = wlr_scene_buffer_create(&scene->tree, frames[0]);
+  struct wlr_scene_rect* controls = wlr_scene_rect_create(&scene->tree, 12, 6, light);
+  wlr_scene_node_set_position(&controls->node, 26, 40);
+  for (int i = 0; i < 8 && ok; i++) {
+    if (i == 6) {
+      ok = check(wlr_scene_output_planes_active(scene_output), "a covered playing window has a plane");
+      wlr_scene_node_set_enabled(&controls->node, false);
+    }
+    wlr_scene_buffer_set_buffer(video, frames[i % 2]);
+    struct wlr_output_state state;
+    wlr_output_state_init(&state);
+    ok = ok
+        && check(wlr_scene_output_build_state(scene_output, &state, NULL), "video frame builds")
+        && check(wlr_output_commit_state(output, &state), "video frame commits");
+    wlr_output_state_finish(&state);
+  }
+  ok = ok
+      && check(
+           wlr_scene_output_direct_scanout_status(scene_output) == WLR_SCENE_DIRECT_SCANOUT_ACTIVE,
+           "the only window scans out"
+      )
+      && check(!wlr_scene_output_planes_active(scene_output), "a scanned out frame leaves no plane state");
+  wlr_scene_node_destroy(&scene->tree.node);
+  for (int i = 0; i < 2; i++) {
+    if (frames[i] != NULL) {
+      wlr_buffer_drop(frames[i]);
+    }
+  }
+  wlr_output_destroy(output);
+  return ok;
+}
+
+static bool test_planes_model(struct fixture* fixture) {
+  bool ok = planes_end_in_scanout(fixture);
+  int layouts[3] = {0};
+  for (uint32_t seed = 1; seed <= 24; seed++) {
+    ok &= planes_model_seed(fixture, seed * 2654435761u, layouts);
+  }
+  fprintf(stderr, "  frames: %d composited, %d window under, %d window over\n", layouts[0], layouts[1], layouts[2]);
+  ok &=
+      check(layouts[WLR_SCENE_PLANE_UNDER] >= 100 && layouts[WLR_SCENE_PLANE_OVER] >= 100, "both layouts were in use");
   return ok;
 }
 
@@ -5385,6 +5718,8 @@ int main(int argc, char* argv[]) {
     ok = test_blur_strength_model(&fixture);
   } else if (strcmp(argv[1], "blur-settle") == 0) {
     ok = test_blur_settle(&fixture);
+  } else if (strcmp(argv[1], "planes-model") == 0) {
+    ok = test_planes_model(&fixture);
   } else if (strcmp(argv[1], "blur-source-content") == 0) {
     ok = test_blur_source_content(&fixture);
   } else if (strcmp(argv[1], "blur-source-copy-failure") == 0) {

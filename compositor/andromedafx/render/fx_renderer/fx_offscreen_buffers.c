@@ -3,6 +3,7 @@
 #include "andromedafx/render/fx_renderer/fx_renderer.h"
 #include "render/egl.h"
 #include "render/fx_renderer/fx_renderer.h"
+#include "types/format_view.h"
 
 #include <drm_fourcc.h>
 #include <stdlib.h>
@@ -125,6 +126,19 @@ trim_framebuffer(struct fx_offscreen_buffers* fbos, struct fx_framebuffer** buff
   return *buffer != NULL;
 }
 
+// When a frame last drew into a screen buffer, itself or through its alpha view.
+static int64_t screen_buffer_used_ms(struct fx_renderer* renderer, struct wlr_buffer* screen) {
+  struct wlr_buffer* const sides[] = {screen, format_view_find(screen)};
+  int64_t used_ms = 0;
+  for (size_t i = 0; i < 2; i++) {
+    const struct fx_framebuffer* buffer = sides[i] != NULL ? fx_framebuffer_get_or_create(renderer, sides[i]) : NULL;
+    if (buffer != NULL && buffer->used_ms > used_ms) {
+      used_ms = buffer->used_ms;
+    }
+  }
+  return used_ms;
+}
+
 // One buffer is on screen and the next frame draws into the other. A third serves only a frame that starts before the
 // buffer it follows is shown.
 static bool trim_swapchain(struct fx_offscreen_buffers* fbos, int64_t now_ms, int64_t idle_ms) {
@@ -140,8 +154,7 @@ static bool trim_swapchain(struct fx_offscreen_buffers* fbos, int64_t now_ms, in
       free_kept = true;
       continue;
     }
-    const struct fx_framebuffer* buffer = fx_framebuffer_get_or_create(fbos->renderer, slot->buffer);
-    if (buffer != NULL && now_ms - buffer->used_ms < idle_ms) {
+    if (now_ms - screen_buffer_used_ms(fbos->renderer, slot->buffer) < idle_ms) {
       busy = true;
       continue;
     }
