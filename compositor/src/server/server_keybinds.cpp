@@ -31,24 +31,43 @@ namespace andromeda {
   namespace {
     constexpr Logger kLog("action");
 
-    // "window-close (Super+Q)", as the log shows an action and what ran it. A command's arguments stay out.
-    std::string trailText(const Keybind& bind, KeybindSource source) {
+    // "window-close (Super+Q)", as the log shows an action and what ran it. A command's arguments and the names the user
+    // gave a workspace, a scratchpad or a mode stay out.
+    struct Trail {
+      std::string line;
+      bool whole = true; // nothing was left out
+    };
+
+    Trail trailOf(const Keybind& bind, KeybindSource source) {
       std::string text;
+      bool whole = false;
+      Keybind bare = bind;
       if (const auto* arg = payloadIf<SpawnArg>(bind); arg != nullptr) {
-        Keybind bare = bind;
         bare.payload = SpawnArg{};
-        text = std::format(
-            "{} {}", formatAction(bare),
-            bind.action == KeybindAction::Shell ? trail::commandName(arg->command) : trail::programName(arg->command)
-        );
+        const std::string what =
+            bind.action == KeybindAction::Shell ? trail::commandName(arg->command) : trail::programName(arg->command);
+        text = std::format("{} {}", formatAction(bare), what);
+        whole = what == arg->command;
+      } else if (const auto* workspace = payloadIf<WorkspaceArg>(bind);
+                 workspace != nullptr && std::holds_alternative<WorkspaceName>(workspace->reference)
+                 && std::get<WorkspaceName>(workspace->reference).value.find_first_not_of("0123456789") != std::string::npos) {
+        bare.payload = WorkspaceArg{.reference = WorkspaceName{"…"}, .output = workspace->output, .window = workspace->window};
+        text = formatAction(bare);
+      } else if (const auto* scratchpad = payloadIf<ScratchpadArg>(bind); scratchpad != nullptr && !scratchpad->name.empty()) {
+        bare.payload = ScratchpadArg{"…"};
+        text = formatAction(bare);
+      } else if (payloadIf<SubmapArg>(bind) != nullptr) {
+        bare.payload = SubmapArg{"…"};
+        text = formatAction(bare);
       } else {
         text = formatAction(bind);
+        whole = true;
       }
       if (source == KeybindSource::Program) {
-        return text + " (a program)";
+        return {text + " (a program)", whole};
       }
       const std::string chord = formatChord(bind);
-      return std::format("{} ({})", text, chord.empty() ? "a gesture" : chord);
+      return {std::format("{} ({})", text, chord.empty() ? "a gesture" : chord), whole};
     }
 
     uint32_t modifierMaskForKeysym(uint32_t keysym) {
@@ -186,10 +205,10 @@ namespace andromeda {
     // retain the transition before dispatching the primary action.
     const std::optional<SubmapArg> submapAfter = bind.submapAfter;
     // Before the action runs: a freeze or a crash in it then has its name as the last line.
-    const std::string trailLine = trailText(bind, source);
-    const bool logged = m_actionRepeats.pass(trailLine, trail::kHeldKey);
+    const Trail trail = trailOf(bind, source);
+    const bool logged = m_actionRepeats.pass(trail.line, trail::kHeldKey);
     if (logged) {
-      kLog.info("{}", trailLine);
+      kLog.info("{}", trail.line);
     }
     Overview* overview = this->overview();
     bool handled = overview != nullptr && overview->handleKeybindAction(bind.action);
@@ -197,7 +216,9 @@ namespace andromeda {
       handled = handler(*this, bind, error);
     }
     if (!handled && logged) {
-      kLog.info("{} did nothing: {}", trailLine, error != nullptr && !error->empty() ? *error : "no reason given");
+      // An error can repeat what the action was given.
+      const bool shown = trail.whole && error != nullptr && !error->empty();
+      kLog.info("{} did nothing: {}", trail.line, shown ? *error : "no reason given");
     }
     refreshPendingAloneRules();
     if (!submapAfter.has_value()) {

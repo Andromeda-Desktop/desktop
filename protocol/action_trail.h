@@ -29,7 +29,9 @@ namespace andromeda::trail {
     std::string out(verb);
     bool named = std::ranges::any_of(kNamedArgument, [verb](std::string_view known) { return verb.starts_with(known); });
     for (std::string_view word = next(); !word.empty(); word = next()) {
-      const bool number = word.find_first_not_of("0123456789.+-%") == std::string_view::npos;
+      // A longer number can be a phone number, a code or a date.
+      const bool number = word.find_first_not_of("0123456789.+-%") == std::string_view::npos
+          && std::ranges::count_if(word, [](char c) { return c >= '0' && c <= '9'; }) <= 3;
       if (!number && !named) {
         return out += " …";
       }
@@ -40,15 +42,34 @@ namespace andromeda::trail {
     return out;
   }
 
-  // The program a command line starts, without its folder, its arguments and the variables set before it.
-  [[nodiscard]] inline std::string_view programName(std::string_view command) {
-    while (!command.empty()) {
-      command.remove_prefix(std::min(command.find_first_not_of(' '), command.size()));
-      const std::string_view word = command.substr(0, command.find(' '));
-      command.remove_prefix(word.size());
-      if (word.find('=') == std::string_view::npos) {
-        return word.substr(word.rfind('/') + 1);
+  // The program a command line starts, without its folder, its arguments and the variables set before it. A program in a
+  // folder of the user's own has a name of their own: "a script".
+  [[nodiscard]] inline std::string programName(std::string_view command) {
+    constexpr std::array<std::string_view, 6> kSystem = {"/usr/", "/bin/", "/opt/", "/nix/", "/snap/", "/var/lib/flatpak/"};
+    std::size_t at = 0;
+    while ((at = command.find_first_not_of(" \t\n", at)) != std::string_view::npos) {
+      // One word as the shell reads it: quotes and backslashes hold its spaces.
+      std::string word;
+      char quote = 0;
+      for (; at < command.size() && (quote != 0 || std::string_view(" \t\n").find(command[at]) == std::string_view::npos); ++at) {
+        const char c = command[at];
+        if (quote != 0 ? c == quote : c == '"' || c == '\'') {
+          quote = quote != 0 ? 0 : c;
+        } else if (c == '\\' && quote != '\'' && at + 1 < command.size()) {
+          word += command[++at];
+        } else {
+          word += c;
+        }
       }
+      if (word.find('=') != std::string::npos) {
+        continue;
+      }
+      const std::size_t folder = word.rfind('/');
+      if (folder == std::string::npos) {
+        return word;
+      }
+      const bool system = std::ranges::any_of(kSystem, [&word](std::string_view root) { return word.starts_with(root); });
+      return system ? word.substr(folder + 1) : "a script";
     }
     return {};
   }

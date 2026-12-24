@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The trail of what the user did (protocol/action_trail.h), which a wrong behaviour without a crash is traced from:
 # A1: a shortcut leaves its action and chord in the compositor's log, and the shell logs the same id with the command.
-# A2: a command from a program leaves its name, never what it was given.
+# A2: a command from a program leaves its name, never what it was given, and a named workspace or scratchpad no name.
 # A3: a click on the bar leaves the widget and what it ran.
 # A4: the control that takes a key or a press in a window leaves its kind, and its label when it is one of our texts.
 set -euo pipefail
@@ -39,6 +39,10 @@ with_noctalia '
   "$NOCTALIA" msg panel-open launcher tax return > /dev/null
   wait_for "A2: no line of the command" shell_log "\[ipc\] panel-open launcher … \(a program\)$"
   ! { plain noctalia; plain andromeda; } | grep -E "\[(ipc|action|desktop-shell)\]" | grep "tax return" || fail "A2: the search text is logged"
+  # No such scratchpad: the error names it too.
+  ! "$ANDROMEDA" msg scratchpad-toggle:Divorce > /dev/null 2>&1 || fail "A2: a scratchpad that does not exist opens"
+  wait_for "A2: no line of the scratchpad" session_log "\[action\] scratchpad-toggle:… \(a program\) did nothing: no reason given$"
+  ! plain andromeda | grep "\[action\].*Divorce" || fail "A2: the name of the scratchpad is logged"
   "$NOCTALIA" msg panel-close > /dev/null
 
   "$POINTER" 1280 720 move 1262 20 click 272 > /dev/null
