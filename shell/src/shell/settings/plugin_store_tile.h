@@ -5,6 +5,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 
 class Flex;
 class Glyph;
@@ -13,6 +14,9 @@ class Label;
 class Renderer;
 
 namespace settings {
+
+  // Localized for a source Andromeda ships, verbatim for the user's own: a name alone does not make one official.
+  [[nodiscard]] std::string pluginSourceDisplayName(std::string_view source);
 
   class PluginStoreTile : public GridTile {
   public:

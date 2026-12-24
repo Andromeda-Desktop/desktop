@@ -133,8 +133,10 @@ public:
   [[nodiscard]] bool clipChildren() const noexcept { return m_clip.has_value(); }
   [[nodiscard]] const std::optional<Radii>& childClip() const noexcept { return m_clip; }
   [[nodiscard]] bool paintContained() const noexcept { return m_paintContained; }
-  [[nodiscard]] float edgeFadeTop() const noexcept { return m_edgeFadeTop; }
-  [[nodiscard]] float edgeFadeBottom() const noexcept { return m_edgeFadeBottom; }
+  [[nodiscard]] float edgeFadeStart() const noexcept { return m_edgeFadeStart; }
+  [[nodiscard]] float edgeFadeEnd() const noexcept { return m_edgeFadeEnd; }
+  [[nodiscard]] bool edgeFadeHorizontal() const noexcept { return m_edgeFadeHorizontal; }
+  [[nodiscard]] bool fadesChildren() const noexcept { return clipChildren() && (m_edgeFadeStart > 0.0F || m_edgeFadeEnd > 0.0F); }
   [[nodiscard]] bool hitTestVisible() const noexcept { return m_hitTestVisible; }
   [[nodiscard]] HitTestOutset hitTestOutset() const noexcept { return m_hitTestOutset; }
   [[nodiscard]] bool sizeAssignedByLayout() const noexcept { return m_sizeAssignedByLayout; }
@@ -180,14 +182,15 @@ public:
   // Clips children to this node's box with rounded corners (turns clipping on).
   void setClipRadii(const Radii& radii);
   // Moves the sides of the clip out (negative: in) by this many local px while the box is not the size on screen.
-  void setClipOutset(float left, float right, float bottom);
+  void setClipOutset(float left, float right, float bottom, float top = 0.0F);
   // Where a clipping node clips its children, for this world transform of the node.
   [[nodiscard]] DamageRect clipBounds(const Mat3& world) const;
   // Promises that every node in this subtree paints within its own bounds (plus a small slack).
   // Lets the renderer skip subtrees entirely outside the active clip.
   void setPaintContained(bool paintContained);
-  // Children of a clipping node fade to clear over this many local px at its top and bottom edges (0 = hard edge).
-  void setEdgeFade(float top, float bottom);
+  // Children of a clipping node fade to clear over this many local px at the top and bottom edges of its clip, or at the
+  // left and right ones (0 = hard edge).
+  void setEdgeFade(float start, float end, bool horizontal = false);
   void setHitTestVisible(bool hitTestVisible);
   void setHitTestOutset(const HitTestOutset& outset);
   void setZIndex(std::int32_t zIndex);
@@ -347,9 +350,11 @@ private:
   float m_clipOutLeft = 0.0F;
   float m_clipOutRight = 0.0F;
   float m_clipOutBottom = 0.0F;
+  float m_clipOutTop = 0.0F;
   bool m_paintContained = false;
-  float m_edgeFadeTop = 0.0F;
-  float m_edgeFadeBottom = 0.0F;
+  bool m_edgeFadeHorizontal = false;
+  float m_edgeFadeStart = 0.0F;
+  float m_edgeFadeEnd = 0.0F;
   bool m_excludeSubtreeFromTabOrder = false;
   bool m_hitTestVisible = true;
   HitTestOutset m_hitTestOutset{};

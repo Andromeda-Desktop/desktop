@@ -598,6 +598,7 @@ namespace settings {
   std::vector<SelectOption> sessionActionKindOptions() {
     return {
         {"lock", i18n::tr("session.actions.lock"), {}},
+        {"lock_down", i18n::tr("session.actions.lock-down"), {}},
         {"logout", i18n::tr("session.actions.logout"), {}},
         {"suspend", i18n::tr("session.actions.suspend"), {}},
         {"lock_and_suspend", i18n::tr("session.actions.lock-and-suspend"), {}},

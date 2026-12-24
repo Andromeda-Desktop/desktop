@@ -839,6 +839,30 @@ void LockEditor::loadWallpaperItems() {
   }
   m_wall.emptyText = i18n::tr("lockscreen.editor.wallpaper-empty", "dir", directory);
   m_wall.scrollRow = 0;
+  checkPickedVideo();
+}
+
+void LockEditor::checkPickedVideo() {
+  const std::string file = m_wall.picked;
+  m_wall.softwareVideo = false;
+  if (LockScreen::liveWallpaperType(file) != "video") {
+    return;
+  }
+  if (const auto known = m_softwareVideos.find(file); known != m_softwareVideos.end()) {
+    m_wall.softwareVideo = known->second;
+    return;
+  }
+  lock_thumbnail::checkDecoder(file, [this, alive = std::weak_ptr<char>(m_alive), file](lock_thumbnail::Decoder decoder) {
+    if (alive.expired() || decoder == lock_thumbnail::Decoder::Unknown) {
+      return;
+    }
+    const bool software = decoder == lock_thumbnail::Decoder::Software;
+    m_softwareVideos[file] = software;
+    if (m_wall.picked == file) {
+      m_wall.softwareVideo = software;
+      refresh();
+    }
+  });
 }
 
 void LockEditor::activateWallpaper(LockEditorWallpaper::Hit hit, float x, int step) {
@@ -856,6 +880,7 @@ void LockEditor::activateWallpaper(LockEditorWallpaper::Hit hit, float x, int st
     if (hit.index >= 0 && hit.index < static_cast<int>(m_wallItems.size())) {
       m_wall.picked = m_wallItems[static_cast<std::size_t>(hit.index)].value;
       m_wallPicked = true;
+      checkPickedVideo();
     }
     break;
   case Target::Blur:

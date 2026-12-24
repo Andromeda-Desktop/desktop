@@ -48,6 +48,7 @@ private:
   void arrived(const Notification& notification);
   void downloaded(const std::filesystem::path& path);
   void readRecent();
+  void codeGone(std::uint32_t notification);
 
   std::function<void()> m_changed;
   DirectoryWatcher* m_dirs = nullptr;

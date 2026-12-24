@@ -75,9 +75,19 @@ namespace {
       [bar.windows]
       start = ["weather"]
       center = ["start", "search_pill", "task_view", "windows_taskbar"]
+      end = ["tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications", "show_desktop"]
       [bar.edited]
       start = ["weather", "media"]
       center = ["start", "windows_taskbar"]
+      end = ["tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications", "show_desktop"]
+      [bar.edited_center]
+      start = ["weather"]
+      center = ["start", "media", "windows_taskbar"]
+      end = ["tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications", "show_desktop"]
+      [bar.edited_end]
+      start = ["weather"]
+      center = ["start", "windows_taskbar"]
+      end = ["tray", "windows_clock"]
       [bar.other]
       start = ["weather"]
       center = ["clock"]
@@ -89,26 +99,44 @@ namespace {
     };
     expect(first("windows") == "live_places", "a saved Windows layout kept its plain weather");
     expect(first("edited") == "weather", "a lane the user changed was rewritten");
+    expect(first("edited_center") == "weather" && first("edited_end") == "weather", "a bar the user rearranged was rewritten");
     expect(first("other") == "weather", "another bar's weather was rewritten");
   }
 
   void checkToolsGroupMigration() {
     toml::table saved = toml::parse(R"(
-      config_version = 27
+      config_version = 29
       [bar.macos]
+      start = ["brand", "macos_app"]
+      center = []
       end = ["tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"]
       [[bar.macos.capsule_group]]
       id = "status"
-      members = ["status_network"]
+      members = ["status_network", "status_volume", "status_battery"]
       widget_spacing = 16
       [bar.edited]
+      start = ["brand", "macos_app"]
       end = ["group:status", "tray"]
       [[bar.edited.capsule_group]]
       id = "status"
-      members = ["status_network"]
+      members = ["status_network", "status_volume", "status_battery"]
+      [bar.edited_start]
+      start = ["brand", "macos_app", "media"]
+      center = []
+      end = ["tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"]
+      [[bar.edited_start.capsule_group]]
+      id = "status"
+      members = ["status_network", "status_volume", "status_battery"]
+      [bar.edited_group]
+      start = ["brand", "macos_app"]
+      center = []
+      end = ["tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"]
+      [[bar.edited_group.capsule_group]]
+      id = "status"
+      members = ["status_battery"]
     )");
     noctalia::config::schema::Diagnostics diag;
-    (void)noctalia::config::applyPendingConfigMigrations(saved, kNoBase, 27, diag);
+    (void)noctalia::config::applyPendingConfigMigrations(saved, kNoBase, 29, diag);
     const auto& end = *saved["bar"]["macos"]["end"].as_array();
     expect(end.size() == 8 && end[2].value<std::string>() == "group:tools", "a saved macOS bar got no tools group");
     expect(end[0].value<std::string>() == "live_capsules", "a saved macOS bar got no live capsules");
@@ -120,6 +148,9 @@ namespace {
         "the tools group was not saved with its members"
     );
     expect(saved["bar"]["edited"]["end"].as_array()->size() == 2, "a lane the user changed was rewritten");
+    for (const std::string_view bar : {"edited_start", "edited_group"}) {
+      expect(saved["bar"][bar]["end"].as_array()->size() == 6, "a bar the user rearranged got the tools group");
+    }
   }
 
   void checkDesktopLayoutBarsMigration() {
@@ -462,6 +493,73 @@ namespace {
     expect(!current["dock"]["hide"], "current sidecar replayed the hide migration");
   }
 
+  void checkLockedScreenOffMigration() {
+    const auto locked = [](std::string_view text, std::string_view rule, const toml::table& base = kNoBase) {
+      toml::table root = toml::parse(text);
+      noctalia::config::schema::Diagnostics diag;
+      const auto stored = noctalia::config::storedConfigVersion(root, diag);
+      (void)noctalia::config::applyPendingConfigMigrations(root, base, stored.value_or(0), diag);
+      expect(!diag.hasErrors(), "locked screen-off migration produced an error");
+      return root["idle"]["behavior"][rule]["locked_timeout"].value<double>();
+    };
+    // As Settings saved the defaults before version 28.
+    const std::string_view saved = "config_version = 27\n"
+                                   "[idle.behavior.screen-off]\naction = \"screen_off\"\npower = \"battery\"\ntimeout = 180.0\n"
+                                   "[idle.behavior.screen-off-ac]\naction = \"screen_off\"\npower = \"ac\"\ntimeout = 600.0\n"
+                                   "[idle.behavior.lock]\naction = \"lock\"\ntimeout = 600.0\n"
+                                   "[idle.behavior.mine]\naction = \"screen_off\"\ntimeout = 900.0\n";
+    expect(locked(saved, "screen-off") == 30.0, "the saved battery rule got no locked timeout");
+    expect(locked(saved, "screen-off-ac") == 30.0, "the saved ac rule got no locked timeout");
+    expect(!locked(saved, "lock").has_value(), "a lock rule got a locked timeout");
+    expect(!locked(saved, "mine").has_value(), "a rule of the user's own got a locked timeout");
+
+    const auto rule = [](std::string_view version, std::string_view keys) {
+      return std::format("{}[idle.behavior.screen-off]\naction = \"screen_off\"\n{}", version, keys);
+    };
+    const std::string_view v27 = "config_version = 27\n";
+    expect(locked(rule(v27, "timeout = 180\nlocked_timeout = 5.0\n"), "screen-off") == 5.0, "a set locked timeout changed");
+    expect(!locked(rule(v27, "timeout = 20.0\n"), "screen-off").has_value(), "a sooner screen-off got later when locked");
+    expect(!locked(rule(v27, "timeout = 0.0\n"), "screen-off").has_value(), "a rule that never runs came on when locked");
+    expect(!locked(rule("config_version = 28\n", "timeout = 180.0\n"), "screen-off").has_value(), "ran again on version 28");
+    expect(!locked(rule("", "timeout = 180.0\n"), "screen-off").has_value(), "a new file was migrated");
+
+    const toml::table base = toml::parse("[idle.behavior.screen-off]\nlocked_timeout = 90.0\n");
+    expect(!locked(rule(v27, "timeout = 180.0\n"), "screen-off", base).has_value(), "overrode config.toml's locked timeout");
+  }
+
+  void checkPluginSourcesMigration() {
+    const auto migrate = [](std::string_view text, const toml::table& base) {
+      toml::table root = toml::parse(text);
+      noctalia::config::schema::Diagnostics diag;
+      (void)noctalia::config::applyPendingConfigMigrations(root, base, 26, diag);
+      return root;
+    };
+    const auto sourceCount = [](const toml::table& root) {
+      const auto* sources = root["plugins"]["source"].as_array();
+      return sources != nullptr ? sources->size() : 0U;
+    };
+
+    const toml::table used = migrate(
+        "config_version = 26\n[plugins]\nenabled = [\"noctalia/notes\"]\nauto_update = \"official\"\n", kNoBase
+    );
+    expect(sourceCount(used) == 2, "enabled plugins lost the sources they came from");
+    expect(used["plugins"]["auto_update"].value<std::string>() == "none", "auto_update still names the removed source");
+
+    const toml::table enabledInBase = toml::parse("[plugins]\nenabled = [\"noctalia/notes\"]\n");
+    expect(sourceCount(migrate("config_version = 26\n", enabledInBase)) == 2, "plugins enabled in config.toml lost their sources");
+
+    expect(sourceCount(migrate("config_version = 26\n[plugins]\nenabled = []\n", kNoBase)) == 0,
+           "a setup without plugins got the old sources");
+    expect(sourceCount(migrate("[plugins]\nenabled = [\"me/mine\"]\n", kNoBase)) == 0, "a new file got the old sources");
+
+    const toml::table own = migrate(
+        "config_version = 26\n[plugins]\nenabled = [\"me/mine\"]\n"
+        "[[plugins.source]]\nname = \"mine\"\nkind = \"path\"\nlocation = \"/tmp/plugins\"\n",
+        kNoBase
+    );
+    expect(sourceCount(own) == 1, "the user's own source list changed");
+  }
+
   void checkHiddenCenterWidgetsMigration() {
     toml::table root = toml::parse(
         "config_version = 21\n"
@@ -730,6 +828,8 @@ namespace {
 
 int main() {
   checkChromeHideMigration();
+  checkPluginSourcesMigration();
+  checkLockedScreenOffMigration();
   checkHiddenCenterWidgetsMigration();
   checkRetiredLookKeysMigration();
   checkDefaultIslandEndLane();

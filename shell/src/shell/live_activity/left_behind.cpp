@@ -38,6 +38,14 @@ void LeftBehind::start(DirectoryWatcher& dirs, NotificationManager& notification
       arrived(notification);
     }
   });
+  // Copied from its banner or the notification center, or taken back by the app that sent it: the code is of no more use.
+  // One the user only swept away may still have to be typed.
+  notifications.setCodeCopiedCallback([this](std::uint32_t id) { codeGone(id); });
+  notifications.addCloseObserver([this](std::uint32_t id, CloseReason reason, const std::string&) {
+    if (reason == CloseReason::ClosedByCall) {
+      codeGone(id);
+    }
+  });
   // The list is replaced as a whole at every save, so its folder is watched, not the file.
   m_recentWatch = dirs.watch(
       g_get_user_data_dir(),
@@ -61,7 +69,6 @@ void LeftBehind::start(DirectoryWatcher& dirs, NotificationManager& notification
   readRecent();
 }
 
-// A code never shows while the screen is shared: the notification hides its content, and with it the code.
 void LeftBehind::arrived(const Notification& notification) {
   const auto found = notificationVerificationCode(notification);
   if (!found.has_value() || (m_code.has_value() && m_code->notification == notification.id && m_code->code == found->code)) {
@@ -70,6 +77,12 @@ void LeftBehind::arrived(const Notification& notification) {
   m_code = Code{.notification = notification.id, .code = found->code, .from = notification.appName, .at = Clock::now()};
   m_codeEnd.start(center_pick::kCodeLife, [this] { codeUsed(); });
   m_changed();
+}
+
+void LeftBehind::codeGone(std::uint32_t notification) {
+  if (m_code.has_value() && m_code->notification == notification) {
+    codeUsed();
+  }
 }
 
 void LeftBehind::codeUsed() {
