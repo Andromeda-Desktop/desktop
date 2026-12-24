@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 """Read-only exact Stage B graph review; no build, command execution, or approval."""
-import argparse,collections,hashlib,importlib.util,json,os,re,shlex,sys
+import argparse,collections,hashlib,importlib.util,json,os,re,shlex,stat,sys
 from pathlib import Path
 
 META_HEAD="d33b49777a92b7f6e87c40596bd3d43c807c8473"
+V1_HEAD="948398f211e2013aa24716fc9c5f7f86592eea65"
+V1_TREE="d71f9efa0e4584479cd4348b6b67f6eec3da6843"
+V1_GRAPH_BLOB="6cb10114b89d8893b0f62b1261c05ef23885dcd7"
+V1_BUILD_BLOB="9ff1f8d3bf818eefc38205f0ad1043c3ca8aa007"
+V1_BUILD_SHA="e0a10ceaaff72b251fd34b61fd53e02579fb2ca90486f6c825dea90527fb8129"
 META_TREE="356b8ced4b1234a97c68c980a5e4493a81238090"
 META_BLOB="44e7138080f8134a80940e6e065bdf6b5acbe523"
 META_SHA="279f02ee97fe4c608f27bd5159c68da53e0e0bf699d33343302d3925e84cc6f6"
@@ -172,10 +177,18 @@ def scope(md,m):
          m.one_line(m.git(root,"rev-parse",META_HEAD+"^{tree}"))==META_TREE,"metadata helper ancestry changed")
     must(m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",md.PARENT,META_HEAD)==
          b"A\0"+(REL+md.NAME).encode()+b"\0","metadata helper original diff changed")
-    must(m.one_line(m.git(root,"rev-list","--parents","-n","1",head)).split()==[head,META_HEAD],"not direct metadata child")
-    d=m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",META_HEAD,head).split(b"\0")
+    must(m.one_line(m.git(root,"rev-list","--parents","-n","1",V1_HEAD)).split()==[V1_HEAD,META_HEAD] and
+         m.one_line(m.git(root,"rev-parse",V1_HEAD+"^{tree}"))==V1_TREE,"original graph helper ancestry changed")
+    d=m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",META_HEAD,V1_HEAD).split(b"\0")
     must(d[-1:]==[b""] and len(d)==5 and {(d[i],d[i+1].decode()) for i in (0,2)}==
-         {(b"A",REL+name) for name in FILES},"helper child not exact two additions")
+         {(b"A",REL+name) for name in FILES},"original helper child not exact two additions")
+    must(m.one_line(m.git(root,"rev-parse",V1_HEAD+":"+REL+FILES[0]))==V1_GRAPH_BLOB and
+         m.one_line(m.git(root,"rev-parse",V1_HEAD+":"+REL+FILES[1]))==V1_BUILD_BLOB,
+         "original graph/build helper blobs changed")
+    must(m.one_line(m.git(root,"rev-list","--parents","-n","1",head)).split()==[head,V1_HEAD],
+         "not direct original graph helper child")
+    must(m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",V1_HEAD,head)==
+         b"M\0"+(REL+FILES[0]).encode()+b"\0","correction not exact one-file modification")
     must(not m.git(root,"status","--porcelain","--untracked-files=no"),"helper checkout dirty")
     hashes={}
     for name in (md.NAME,*FILES,"stage_a_graph_review.py","stage_a_build.py","stage0.py"):
@@ -185,6 +198,7 @@ def scope(md,m):
              "working helper bytes altered")
         hashes[name]=digest(p)
     must(hashes[md.NAME]==META_SHA and m.one_line(m.git(root,"rev-parse","HEAD:"+REL+md.NAME))==META_BLOB and
+         hashes[FILES[1]]==V1_BUILD_SHA and m.one_line(m.git(root,"rev-parse","HEAD:"+REL+FILES[1]))==V1_BUILD_BLOB and
          hashes["stage_a_graph_review.py"]==md.GRAPH_SHA and hashes["stage_a_build.py"]==md.BUILD_SHA,
          "prior helper bytes changed")
     return head,hashes
