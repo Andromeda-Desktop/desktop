@@ -1,5 +1,7 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
+pub mod desktop;
+
 use andromeda_setup::file::{self, Setup, Trees};
 use andromeda_setup::filter::{Inputs, Options, build};
 use andromeda_setup::gather::Pictures;

@@ -271,6 +271,26 @@ pub struct Home {
     forms: Vec<String>,
 }
 
+/// The path of a `file://` address, with its `%xx` turned back into bytes.
+fn percent_decoded(address: &str) -> Cow<'_, str> {
+    if !address.contains('%') {
+        return Cow::Borrowed(address);
+    }
+    let mut out = Vec::with_capacity(address.len());
+    let mut rest = address.as_bytes();
+    while let Some((&first, after)) = rest.split_first() {
+        let hex = after.get(..2).and_then(|hex| std::str::from_utf8(hex).ok());
+        if let Some(byte) = hex.filter(|_| first == b'%').and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
+            out.push(byte);
+            rest = &after[2..];
+        } else {
+            out.push(first);
+            rest = after;
+        }
+    }
+    Cow::Owned(String::from_utf8_lossy(&out).into_owned())
+}
+
 fn name_goes_on(rest: &str, extra: &str) -> bool {
     rest.chars().next().is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-' || extra.contains(c))
 }
@@ -300,6 +320,21 @@ impl Home {
         self.forms
             .iter()
             .any(|form| text.match_indices(form.as_str()).any(|(at, _)| !name_goes_on(&text[at + form.len()..], "")))
+    }
+
+    /// Whether `text` is a path below another user's home, or a `file://` address of one, with nothing there on this
+    /// computer. Looks on disk.
+    fn elsewhere(&self, text: &str) -> bool {
+        let address = text.strip_prefix("file://");
+        let path = address.map_or(Cow::Borrowed(text), percent_decoded);
+        let of_a_user = |homes: &str| {
+            let below = path.strip_prefix(homes).and_then(|rest| rest.split_once('/'));
+            below.is_some_and(|(user, rest)| !user.is_empty() && !rest.is_empty())
+        };
+        let below_a_home = of_a_user("/home/")
+            || of_a_user("/var/home/")
+            || path.strip_prefix("/root/").is_some_and(|rest| !rest.is_empty());
+        below_a_home && self.below(&path).is_none() && !Path::new(path.as_ref()).exists()
     }
 
     fn rewrite(&self, text: &str, command: bool) -> Result<String, Reason> {
@@ -342,11 +377,11 @@ pub fn is_connector(text: &str) -> bool {
     })
 }
 
-fn built_in(connector: &str) -> bool {
+pub fn built_in(connector: &str) -> bool {
     ["eDP-", "LVDS-", "DSI-"].iter().any(|kind| connector.starts_with(kind))
 }
 
-fn natural(a: &str, b: &str) -> Ordering {
+pub fn natural(a: &str, b: &str) -> Ordering {
     fn chunk(text: &str) -> (&str, &str) {
         let digit = text.bytes().next().is_some_and(|b| b.is_ascii_digit());
         let end = text.bytes().position(|b| b.is_ascii_digit() != digit).unwrap_or(text.len());
@@ -515,6 +550,8 @@ struct Walk<'a> {
     owner: String,
     /// The walk over the user's own choices also reports what stays behind on purpose.
     choices: bool,
+    /// The setup was made on another computer: a path into another home must exist here.
+    stranger: bool,
     left: Vec<LeftOut>,
 }
 
@@ -710,7 +747,14 @@ impl Walk<'_> {
         if let Some(name) = self.picture(text)? {
             return Ok(format!("setup:{name}"));
         }
+        if !command {
+            self.check_home(text)?;
+        }
         Ok(self.screens.rename(&self.home.rewrite(text, command)?))
+    }
+
+    fn check_home(&self, text: &str) -> Result<(), Reason> {
+        if self.stranger && self.home.elsewhere(text) { Err(Reason::Home) } else { Ok(()) }
     }
 
     fn picture(&mut self, text: &str) -> Result<Option<String>, Reason> {
@@ -781,7 +825,10 @@ impl Walk<'_> {
     }
 
     fn file_string(&mut self, file: &str, at: &str, key: &str, text: &str) -> Option<String> {
-        let result = check_value(key, text).and_then(|()| self.home.rewrite(text, false));
+        let command = self.scopes.file_part(file) == Some(Part::Command);
+        let result = check_value(key, text)
+            .and_then(|()| if command { Ok(()) } else { self.check_home(text) })
+            .and_then(|()| self.home.rewrite(text, false));
         match result {
             Ok(text) => Some(text),
             Err(reason) => {
@@ -860,16 +907,47 @@ fn drop_chosen(lock: &mut Table, chosen: &Table, screens: &Screens) {
 /// The setup these inputs give, and what stays behind.
 pub fn build(scopes: &Scopes, inputs: &Inputs, options: &Options, pictures: &mut Pictures) -> (Setup, Vec<LeftOut>) {
     let screens = Screens::collect(&[&inputs.full, &inputs.merged]);
+    filtered(scopes, inputs, options, &screens, pictures, false)
+}
+
+/// What an export of a stranger's setup would keep: the same rules, with its names left as they are written.
+/// `pictures` is sealed, so that the file cannot name a picture of this computer.
+pub fn admit(scopes: &Scopes, inputs: &Inputs, options: &Options, pictures: &mut Pictures) -> (Setup, Vec<LeftOut>) {
+    filtered(scopes, inputs, options, &Screens::default(), pictures, true)
+}
+
+/// A packed picture of a stranger's setup, without its details.
+pub fn admit_picture(extension: &str, bytes: &[u8], home: &Home) -> Result<Vec<u8>, Reason> {
+    let cleaned = picture::clean(extension, bytes)?.into_owned();
+    if extension == "svg" {
+        let text = text_file(&cleaned).ok_or(Reason::Details)?;
+        check(&without_embedded(text)?)?;
+        if home.found_in(text) {
+            return Err(Reason::Home);
+        }
+    }
+    Ok(cleaned)
+}
+
+fn filtered(
+    scopes: &Scopes,
+    inputs: &Inputs,
+    options: &Options,
+    screens: &Screens,
+    pictures: &mut Pictures,
+    stranger: bool,
+) -> (Setup, Vec<LeftOut>) {
     let mut packed = Packed { files: BTreeMap::new(), pictures: BTreeMap::new(), bytes: 0 };
     let mut walk = Walk {
         scopes,
         home: pictures.home().clone(),
-        screens: &screens,
+        screens,
         pictures,
         packed: &mut packed,
         parts: &options.parts,
         owner: String::new(),
         choices: true,
+        stranger,
         left: inputs.left_out.clone(),
     };
 
@@ -906,7 +984,7 @@ pub fn build(scopes: &Scopes, inputs: &Inputs, options: &Options, pictures: &mut
     let mut lock = trees(&mut walk, &inputs.full);
     for (owner, tree) in &mut lock {
         if let Some(chosen) = inputs.merged.get(owner) {
-            drop_chosen(tree, chosen, &screens);
+            drop_chosen(tree, chosen, screens);
         }
     }
     lock.retain(|_, tree| !tree.is_empty());

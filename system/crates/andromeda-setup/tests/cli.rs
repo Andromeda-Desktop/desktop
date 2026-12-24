@@ -25,6 +25,7 @@ impl Desktop {
         for (program, owner) in [("andromeda", "compositor"), ("andromeda-shell", "shell")] {
             let script = format!(
                 "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'andromeda v1.2.3 (dev)'; exit; fi\n\
+                 if [ \"$2\" = chords ]; then shift 2; printf '%s\\n' \"$@\"; exit; fi\n\
                  exec /bin/cat '{}/{owner}-'\"$3\"\n",
                 desktop.dir.path().display()
             );

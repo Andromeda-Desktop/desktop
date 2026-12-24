@@ -1,23 +1,36 @@
-//! andromeda-setup: export a whole desktop setup to one file or folder, and show, compare and check one.
+//! andromeda-setup: export a whole desktop setup to one file or folder, show, compare and check one, and apply one so
+//! that it can be undone.
 
-use andromeda_setup::compare::{Comparison, Count, compare, count};
+use andromeda_setup::compare::{Comparison, Count, compare, count, members};
+use andromeda_setup::disk::Disk;
 use andromeda_setup::file::{self, EXTENSION};
 use andromeda_setup::filter::{self, Inputs, Options, build};
-use andromeda_setup::gather::{self, Dirs, Pictures};
+use andromeda_setup::gather::{self, Dirs, Owners, Pictures};
+use andromeda_setup::host::{Host, RETURN_AFTER, System};
+use andromeda_setup::plan::{self, Mode, command_units};
 use andromeda_setup::scopes::Scopes;
+use andromeda_setup::switch::{Apply, Parts, Report, Setups, Undone};
 use andromeda_setup::{Fail, LeftOut, Part, Reason};
 use anyhow::{Context, Result};
 use serde_json::{Value as Json, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str =
-    "usage: andromeda-setup [--json] export [--parts a,b|all] [--name N] [--force] [--folder DIR | FILE]
+    "usage: andromeda-setup [--json] export [--parts a,b|all] [--name N] [--force] [--dry-run] [--folder DIR | FILE]
        andromeda-setup [--json] show FILE|DIR
        andromeda-setup [--json] diff FILE|DIR
        andromeda-setup [--json] check FILE|DIR
+       andromeda-setup [--json] apply FILE|DIR [--parts a,b|all] [--command OWNER:PATH]... [--add] [--no-return]
+                                      [--dry-run [--pictures DIR]]
+       andromeda-setup [--json] keep
+       andromeda-setup [--json] undo [--keep-changes] [--if-not-kept N]
+       andromeda-setup [--json] restore N
+       andromeda-setup [--json] list
+       andromeda-setup [--json] recover
+       andromeda-setup [--json] session-end compositor|shell
 parts: look, desktop, input, app, machine, system, command (default: look, desktop, input, app)";
 
 #[derive(Debug, PartialEq)]
@@ -25,6 +38,7 @@ struct Export {
     parts: BTreeSet<Part>,
     name: String,
     force: bool,
+    dry_run: bool,
     folder: Option<PathBuf>,
     file: Option<PathBuf>,
 }
@@ -36,6 +50,18 @@ enum Request {
     Show(PathBuf),
     Diff(PathBuf),
     Check(PathBuf),
+    Apply(PathBuf, Apply),
+    Keep,
+    Undo {
+        keep_changes: bool,
+        only: Option<u64>,
+    },
+    Restore(u64),
+    List,
+    Recover,
+    SessionEnd,
+    /// The reader process of `apply`.
+    ReadIn(PathBuf),
 }
 
 struct Reply {
@@ -64,6 +90,7 @@ fn export_request(mut args: impl Iterator<Item = String>) -> Result<Request> {
         parts: Part::DEFAULT.into_iter().collect(),
         name: "My setup".to_owned(),
         force: false,
+        dry_run: false,
         folder: None,
         file: None,
     };
@@ -74,6 +101,7 @@ fn export_request(mut args: impl Iterator<Item = String>) -> Result<Request> {
             "--name" => export.name = value()?,
             "--folder" => export.folder = Some(value()?.into()),
             "--force" => export.force = true,
+            "--dry-run" => export.dry_run = true,
             flag if flag.starts_with('-') => return Err(Fail::usage(format!("There is no option {flag}.")).into()),
             _ if export.file.is_none() => export.file = Some(arg.into()),
             _ => return Err(Fail::usage("Only one file can be written.").into()),
@@ -85,15 +113,96 @@ fn export_request(mut args: impl Iterator<Item = String>) -> Result<Request> {
     Ok(Request::Export(export))
 }
 
+fn number(text: &str) -> Result<u64> {
+    text.parse().map_err(|_| Fail::usage(format!("{text:?} is not the number of a setup.")).into())
+}
+
+fn apply_request(mut args: impl Iterator<Item = String>) -> Result<Request> {
+    let (mut path, mut options) = (None, Apply::default());
+    while let Some(arg) = args.next() {
+        let mut value = || args.next().ok_or_else(|| Fail::usage(format!("{arg} needs a value.")));
+        match arg.as_str() {
+            "--parts" => {
+                let list = value()?;
+                options.parts = match list.as_str() {
+                    "all" => Parts::All,
+                    // Only the commands named one by one.
+                    "" => Parts::Named(BTreeSet::new()),
+                    list => Parts::Named(parts(list)?),
+                };
+            }
+            "--command" => {
+                let name = value()?;
+                let (owner, path) =
+                    name.split_once(':').ok_or_else(|| Fail::usage("A command is named OWNER:PATH."))?;
+                options.commands.insert((owner.to_owned(), path.to_owned()));
+            }
+            "--add" => options.mode = Mode::Add,
+            "--dry-run" => options.dry_run = true,
+            "--no-return" => options.no_return = true,
+            "--pictures" => options.pictures = Some(value()?.into()),
+            flag if flag.starts_with('-') => return Err(Fail::usage(format!("There is no option {flag}.")).into()),
+            _ if path.is_none() => path = Some(PathBuf::from(arg)),
+            _ => return Err(Fail::usage("Only one setup can be applied.").into()),
+        }
+    }
+    if options.pictures.is_some() && !options.dry_run {
+        return Err(Fail::usage("--pictures goes with --dry-run.").into());
+    }
+    let path = path.ok_or_else(|| Fail::usage("apply takes one file or folder."))?;
+    Ok(Request::Apply(path, options))
+}
+
+fn undo_request(mut args: impl Iterator<Item = String>) -> Result<Request> {
+    let (mut keep_changes, mut only) = (false, None);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--keep-changes" => keep_changes = true,
+            "--if-not-kept" => {
+                only = Some(number(&args.next().ok_or_else(|| Fail::usage("--if-not-kept needs a number."))?)?);
+            }
+            other => return Err(Fail::usage(format!("undo does not take {other:?}.")).into()),
+        }
+    }
+    Ok(Request::Undo { keep_changes, only })
+}
+
 fn request(args: &[String]) -> Result<Request> {
     let mut args = args.iter().cloned();
     let command = args.next().ok_or_else(|| Fail::usage(USAGE))?;
+    let alone = match command.as_str() {
+        "keep" => Some(Request::Keep),
+        "list" => Some(Request::List),
+        "recover" => Some(Request::Recover),
+        _ => None,
+    };
+    if let Some(request) = alone {
+        return match args.next() {
+            None => Ok(request),
+            Some(_) => Err(Fail::usage(format!("{command} takes nothing else.")).into()),
+        };
+    }
     let read = match command.as_str() {
         "--help" | "-h" => return Ok(Request::Help),
         "export" => return export_request(args),
+        "apply" => return apply_request(args),
+        "undo" => return undo_request(args),
+        "restore" => {
+            return match (args.next(), args.next()) {
+                (Some(text), None) => Ok(Request::Restore(number(&text)?)),
+                _ => Err(Fail::usage("restore takes the number of a setup.").into()),
+            };
+        }
+        "session-end" => {
+            return match (args.next().as_deref(), args.next()) {
+                (Some("compositor" | "shell"), None) => Ok(Request::SessionEnd),
+                _ => Err(Fail::usage("session-end takes compositor or shell.").into()),
+            };
+        }
         "show" => Request::Show,
         "diff" => Request::Diff,
         "check" => Request::Check,
+        "read-in" => Request::ReadIn,
         other => return Err(Fail::usage(format!("There is no command {other:?}.")).into()),
     };
     match (args.next(), args.next()) {
@@ -115,26 +224,17 @@ fn slug(name: &str) -> String {
 /// Now as a TOML datetime in UTC.
 fn now() -> Result<toml::value::Datetime> {
     let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs();
-    let (days, time) = (seconds / 86_400, seconds % 86_400);
-    // Days since 1970-01-01 to a calendar date, counted from 1 March of year 0.
-    let day = days + 719_468;
-    let era = day / 146_097;
-    let of_era = day % 146_097;
-    let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
-    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let shifted = (5 * of_year + 2) / 153;
-    let day = of_year - (153 * shifted + 2) / 5 + 1;
-    let month = if shifted < 10 { shifted + 3 } else { shifted - 9 };
-    let year = year_of_era + era * 400 + u64::from(month <= 2);
-    let (hour, minute, second) = (time / 3600, time / 60 % 60, time % 60);
-    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z").parse().context("the clock")
+    andromeda_setup::utc(seconds).parse().context("the clock")
 }
 
 /// Everything read from this desktop; `parts` picks which data files are opened.
-fn inputs(dirs: &Dirs, scopes: &Scopes, parts: &BTreeSet<Part>) -> Result<Inputs> {
-    let owners = gather::owners(gather::OWNER_LIMIT)?;
-    let mut inputs =
-        Inputs { merged: owners.merged, full: owners.full, andromeda: owners.andromeda, ..Inputs::default() };
+fn inputs(owners: &Owners, dirs: &Dirs, scopes: &Scopes, parts: &BTreeSet<Part>) -> Result<Inputs> {
+    let mut inputs = Inputs {
+        merged: owners.merged.clone(),
+        full: owners.full.clone(),
+        andromeda: owners.andromeda.clone(),
+        ..Inputs::default()
+    };
     (inputs.files, inputs.left_out) = gather::files(dirs, scopes, parts);
     if parts.contains(&Part::App) || parts.contains(&Part::Command) {
         inputs.merged.extend(gather::apps(dirs, scopes)?);
@@ -180,7 +280,7 @@ fn export(request: &Export) -> Result<Reply> {
         (None, Some(file)) => file.clone(),
         (None, None) => PathBuf::from(format!("./{}.{EXTENSION}", slug(&request.name))),
     };
-    if request.folder.is_none() && !request.force && target.symlink_metadata().is_ok() {
+    if !request.dry_run && request.folder.is_none() && !request.force && target.symlink_metadata().is_ok() {
         let message = format!("{} already exists.", target.display());
         return Err(Fail::new("exists", message, "Add --force to replace it.").into());
     }
@@ -188,23 +288,36 @@ fn export(request: &Export) -> Result<Reply> {
     if filter::secret(&request.name) || pictures.home().found_in(&request.name) {
         return Err(Fail::usage("The name looks like a password or names your home folder.").into());
     }
-    let inputs = inputs(&dirs, &scopes, &request.parts)?;
+    let owners = gather::owners(gather::OWNER_LIMIT, None)?;
+    let here = inputs(&owners, &dirs, &scopes, &request.parts)?;
     let options = Options { parts: request.parts.clone(), name: request.name.clone(), created: Some(now()?) };
-    let (setup, left) = build(&scopes, &inputs, &options, &mut pictures);
-    let (bytes, edited) = if request.folder.is_some() {
-        let written = file::write_folder(&setup, &target, request.force)?;
-        (written.bytes, written.edited)
-    } else {
-        (file::write_tar(&setup, &target, request.force)?, Vec::new())
+    let (setup, left) = build(&scopes, &here, &options, &mut pictures);
+    let folder = request.folder.is_some();
+    let (bytes, edited) = match (folder, request.dry_run) {
+        (false, false) => (file::write_tar(&setup, &target, request.force)?, Vec::new()),
+        (false, true) => (file::tar_size(&setup)?, Vec::new()),
+        (true, dry_run) => {
+            let written = if dry_run {
+                file::folder_preview(&setup, &target)?
+            } else {
+                file::write_folder(&setup, &target, request.force)?
+            };
+            (written.bytes, written.edited)
+        }
     };
     let counts = count(&scopes, &setup);
     let images = setup.files.keys().filter(|name| name.starts_with("images/")).count();
-    let mut text = vec![format!("Saved {}", target.display())];
+    let (saved, replaced) = if request.dry_run {
+        ("This would save", "Would replace your changes")
+    } else {
+        ("Saved", "Replaced your changes")
+    };
+    let mut text = vec![format!("{saved} {}", target.display())];
     text.extend(count_lines(&counts));
     text.push(format!("Pictures: {images}. Size: {bytes} bytes."));
     text.extend(left_out_lines(&left));
-    text.extend(edited.iter().map(|name| format!("Replaced your changes: {name}")));
-    let data = json!({
+    text.extend(edited.iter().map(|name| format!("{replaced}: {name}")));
+    let mut data = json!({
         "path": target,
         "parts": counts,
         "left_out": left,
@@ -212,6 +325,20 @@ fn export(request: &Export) -> Result<Reply> {
         "bytes": bytes,
         "edited": edited,
     });
+    if request.dry_run {
+        for (part, members) in members(&scopes, &setup) {
+            data["parts"][part.name()]["paths"] = json!(members);
+        }
+        // The commands are listed also when their part is not taken.
+        let all: BTreeSet<Part> = Part::ALL.into_iter().collect();
+        let everything = inputs(&owners, &dirs, &scopes, &all)?;
+        let options = Options { parts: all, ..options };
+        let (everything, _) = build(&scopes, &everything, &options, &mut pictures);
+        let commands = command_units(&scopes, &everything.trees, &everything);
+        let commands: Vec<Json> =
+            commands.iter().map(|c| json!({ "owner": c.owner, "path": c.path, "text": c.text })).collect();
+        data["commands"] = json!(commands);
+    }
     Ok(Reply::new(data, text))
 }
 
@@ -275,15 +402,16 @@ fn diff(path: &std::path::Path, check: bool) -> Result<Reply> {
     let dirs = Dirs::from_env()?;
     let scopes = Scopes::load()?;
     let all: BTreeSet<Part> = Part::ALL.into_iter().collect();
-    let here = inputs(&dirs, &scopes, &all)?;
+    let here = inputs(&gather::owners(gather::OWNER_LIMIT, None)?, &dirs, &scopes, &all)?;
     let mut options = Options { parts: all, name: String::new(), created: None };
     let mut pictures = Pictures::new(&dirs.home);
     // The file's parts are unknown until it is read, so every picture any part names is read now.
     drop(build(&scopes, &here, &options, &mut pictures));
     pictures.seal();
-    let input = file::open(path)?;
-    sandbox()?;
-    let setup = file::read(input, &scopes)?;
+    // Read as `apply` reads it: the compositor cannot be asked for its spellings from inside the sandbox.
+    let mut setup = System.read(path)?;
+    let forms = plan::forms(plan::shortcuts(&setup), |keys| System.chords(keys))?;
+    plan::respell(&mut setup, &forms);
     options.parts.clone_from(&setup.head.parts);
     let (here, _) = build(&scopes, &here, &options, &mut pictures);
     let comparison = compare(&scopes, &setup, &here);
@@ -302,6 +430,97 @@ fn diff(path: &std::path::Path, check: bool) -> Result<Reply> {
     Ok(reply)
 }
 
+fn report_lines(report: &Report, dry_run: bool) -> Vec<String> {
+    let mut lines = vec![match (report.number, dry_run) {
+        (None, _) => "Nothing changes.".to_owned(),
+        (Some(_), true) => "This would change:".to_owned(),
+        (Some(number), false) => format!("Setup {number} is in use."),
+    }];
+    if report.timed && !dry_run {
+        lines.push(format!("It goes back by itself in {RETURN_AFTER} seconds unless you run andromeda-setup keep."));
+    }
+    for (part, count) in &report.parts {
+        let mut line = format!("{}: {} changes", part.title(), count.changes);
+        if count.defaults > 0 {
+            line = format!("{line}, {} from changed defaults", count.defaults);
+        }
+        lines.push(line);
+    }
+    let side = |value: &Option<Json>| value.as_ref().map_or_else(|| "nothing".to_owned(), Json::to_string);
+    let changes = report.changes.iter();
+    lines.extend(changes.map(|c| format!("{} {}: {} -> {}", c.owner, c.path, side(&c.old), side(&c.new))));
+    for command in &report.commands {
+        let taken = if command.taken { "taken" } else { "not taken" };
+        lines.push(format!("Command ({taken}) {} {}: {}", command.owner, command.path, command.text));
+    }
+    lines.extend(left_out_lines(&report.left_out));
+    lines.extend(report.not_applied.iter().map(|d| {
+        format!("Came out otherwise: {} {}: file {}, here {}", d.owner, d.path, side(&d.file), side(&d.here))
+    }));
+    lines.extend(edited_lines(&report.edited));
+    lines
+}
+
+fn report_reply(report: &Report, dry_run: bool) -> Result<Reply> {
+    Ok(Reply::new(serde_json::to_value(report)?, report_lines(report, dry_run)))
+}
+
+fn undone_lines(undone: &Undone) -> Vec<String> {
+    let Some(number) = undone.number else { return vec!["Nothing to undo.".to_owned()] };
+    let mut lines = vec![format!("Setup {number} is undone.")];
+    let since = undone.changed_since.iter();
+    lines.extend(since.map(|s| match &s.path {
+        Some(path) => format!("Changed since the import: {} {path}", s.file),
+        None => format!("Changed since the import: {}", s.file),
+    }));
+    lines
+}
+
+/// `apply` and everything that works on the setup folders.
+fn switch(request: &Request) -> Result<Reply> {
+    let dirs = Dirs::from_env()?;
+    let scopes = Scopes::load()?;
+    let (disk, host) = (Disk::default(), System);
+    let setups = Setups::new(&scopes, &dirs, &disk, &host);
+    match request {
+        Request::Apply(path, options) => report_reply(&setups.apply(path, options)?, options.dry_run),
+        Request::Restore(number) => report_reply(&setups.restore(*number)?, false),
+        Request::Keep => {
+            let number = setups.keep()?;
+            Ok(Reply::new(json!({ "number": number }), vec![format!("Setup {number} is kept.")]))
+        }
+        Request::Undo { keep_changes, only } => {
+            let undone = setups.undo(*keep_changes, *only)?;
+            Ok(Reply::new(serde_json::to_value(&undone)?, undone_lines(&undone)))
+        }
+        Request::List => {
+            let listed = setups.list()?;
+            let line = |s: &andromeda_setup::switch::Listed| {
+                let date = andromeda_setup::utc(s.applied);
+                format!("Before importing {}, {}", s.name, date.split('T').next().unwrap_or_default())
+            };
+            let text = listed.iter().map(line).collect();
+            Ok(Reply::new(serde_json::to_value(&listed)?, text))
+        }
+        Request::Recover => {
+            setups.recover()?;
+            Ok(Reply::new(json!({}), Vec::new()))
+        }
+        Request::SessionEnd => {
+            let result = std::env::var("SERVICE_RESULT").unwrap_or_default();
+            let undone = setups.session_end(&result)?;
+            let text = undone.map(|number| format!("Setup {number} is undone.")).into_iter().collect();
+            Ok(Reply::new(json!({ "undone": undone }), text))
+        }
+        Request::Help
+        | Request::Export(_)
+        | Request::Show(_)
+        | Request::Diff(_)
+        | Request::Check(_)
+        | Request::ReadIn(_) => anyhow::bail!("not a setup change"),
+    }
+}
+
 fn run(request: &Request) -> Result<Reply> {
     match request {
         Request::Help => Ok(Reply::new(json!({ "usage": USAGE }), USAGE.lines().map(str::to_owned).collect())),
@@ -309,7 +528,27 @@ fn run(request: &Request) -> Result<Reply> {
         Request::Show(path) => show(path),
         Request::Diff(path) => diff(path, false),
         Request::Check(path) => diff(path, true),
+        Request::Apply(..)
+        | Request::Keep
+        | Request::Undo { .. }
+        | Request::Restore(_)
+        | Request::List
+        | Request::Recover
+        | Request::SessionEnd => switch(request),
+        Request::ReadIn(_) => anyhow::bail!("the reader answers on its own"),
     }
+}
+
+/// Reads a setup in the sandbox and passes it to the `apply` that started this process.
+fn read_in(path: &Path) -> Result<()> {
+    let scopes = Scopes::load()?;
+    let input = file::open(path)?;
+    sandbox()?;
+    let setup = file::read_whole(input, &scopes)?;
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    file::send(&setup, &mut out)?;
+    out.flush()?;
+    Ok(())
 }
 
 /// A setup from someone else must not be able to steer the terminal.
@@ -362,8 +601,14 @@ fn main() -> ExitCode {
             !flag
         })
         .collect();
-    let outcome = request(&args).and_then(|request| run(&request));
-    print(json, outcome)
+    match request(&args) {
+        // Its output is for `apply`: the setup, or the error as JSON.
+        Ok(Request::ReadIn(path)) => match read_in(&path) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => print(true, Err(error)),
+        },
+        request => print(json, request.and_then(|request| run(&request))),
+    }
 }
 
 #[cfg(test)]
@@ -390,7 +635,21 @@ mod tests {
 
     #[test]
     fn wrong_arguments_are_usage_errors() {
-        for args in ["export --parts never", "export a b", "export --folder d f", "show", "check a b", "apply x"] {
+        for args in [
+            "export --parts never",
+            "export a b",
+            "export --folder d f",
+            "show",
+            "check a b",
+            "apply",
+            "apply a b",
+            "apply a --pictures d",
+            "apply a --command hooks",
+            "keep 1",
+            "restore x",
+            "session-end greeter",
+            "undo --if-not-kept",
+        ] {
             let fail = parsed(args).unwrap_err().downcast::<Fail>().unwrap();
             assert_eq!(fail.exit, 2, "{args}");
         }

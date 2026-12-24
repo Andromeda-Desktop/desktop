@@ -35,22 +35,37 @@ pub struct Count {
     pub files: usize,
 }
 
+/// One setting or file of a setup; a file has the owner `files`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Member {
+    pub owner: String,
+    pub path: String,
+}
+
 /// The settings the user chose and the files of each part the setup was asked for.
-pub fn count(scopes: &Scopes, setup: &Setup) -> BTreeMap<Part, Count> {
-    let mut counts: BTreeMap<Part, Count> = setup.head.parts.iter().map(|&part| (part, Count::default())).collect();
+pub fn members(scopes: &Scopes, setup: &Setup) -> BTreeMap<Part, Vec<Member>> {
+    let mut members: BTreeMap<Part, Vec<Member>> = setup.head.parts.iter().map(|&part| (part, Vec::new())).collect();
     for (owner, tree) in &setup.trees {
-        for (part, _) in scopes.leaves(owner, tree).values() {
-            if let Some(count) = counts.get_mut(part) {
-                count.settings += 1;
+        for (path, (part, _)) in scopes.leaves(owner, tree) {
+            if let Some(list) = members.get_mut(&part) {
+                list.push(Member { owner: owner.clone(), path: show_path(&path) });
             }
         }
     }
     for name in setup.files.keys() {
-        if let Some(count) = scopes.file_part(name).and_then(|part| counts.get_mut(&part)) {
-            count.files += 1;
+        if let Some(list) = scopes.file_part(name).and_then(|part| members.get_mut(&part)) {
+            list.push(Member { owner: "files".to_owned(), path: name.clone() });
         }
     }
-    counts
+    members
+}
+
+pub fn count(scopes: &Scopes, setup: &Setup) -> BTreeMap<Part, Count> {
+    let count = |list: Vec<Member>| {
+        let files = list.iter().filter(|member| member.owner == "files").count();
+        Count { settings: list.len() - files, files }
+    };
+    members(scopes, setup).into_iter().map(|(part, list)| (part, count(list))).collect()
 }
 
 fn colour(text: &str) -> bool {
@@ -58,8 +73,9 @@ fn colour(text: &str) -> bool {
         .is_some_and(|hex| matches!(hex.len(), 3 | 4 | 6 | 8) && hex.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
+/// Equal as settings: integers and floats compare as numbers, colours without regard to case.
 #[allow(clippy::cast_precision_loss, clippy::float_cmp)]
-fn same(a: &Value, b: &Value) -> bool {
+pub fn same(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Integer(i), Value::Float(f)) | (Value::Float(f), Value::Integer(i)) => *i as f64 == *f,
         (Value::Float(x), Value::Float(y)) => x == y || (x.is_nan() && y.is_nan()),
@@ -72,7 +88,7 @@ fn same(a: &Value, b: &Value) -> bool {
     }
 }
 
-fn json(value: &Value) -> Json {
+pub fn json(value: &Value) -> Json {
     match value {
         Value::String(v) => Json::from(v.as_str()),
         Value::Integer(v) => Json::from(*v),
@@ -125,7 +141,8 @@ pub fn compare(scopes: &Scopes, file: &Setup, here: &Setup) -> Comparison {
     for name in names {
         let checksum = |blob: Option<&Blob>| blob.map(|b| b.sha256.clone());
         let (theirs, ours) = (checksum(file.files.get(name)), checksum(here.files.get(name)));
-        if theirs == ours {
+        // A folder entry only adds and replaces: what only this computer has in it stays.
+        if theirs == ours || (theirs.is_none() && scopes.in_folder(name)) {
             continue;
         }
         if let Some(list) = scopes.file_part(name).and_then(|part| result.parts.get_mut(&part)) {

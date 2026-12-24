@@ -341,16 +341,49 @@ fn exists(path: &Path) -> anyhow::Error {
     Fail::new("exists", format!("{} already exists.", path.display()), "Add --force to replace it.").into()
 }
 
-fn write_archive(setup: &Setup, documents: &Documents, file: File) -> Result<()> {
-    let mut builder = tar::Builder::new(BufWriter::new(file));
+fn write_archive<W: Write>(setup: &Setup, documents: &Documents, out: W) -> Result<W> {
+    let mut builder = tar::Builder::new(out);
     append(&mut builder, SETUP, &documents.setup)?;
     append(&mut builder, LOCK, &documents.lock)?;
     for (name, blob) in &setup.files {
         append(&mut builder, name, &content(name, blob)?)?;
     }
-    let file = builder.into_inner()?.into_inner().map_err(io::IntoInnerError::into_error)?;
-    file.sync_all()?;
-    Ok(())
+    Ok(builder.into_inner()?)
+}
+
+/// Counts what is written to it.
+struct Counter(u64);
+
+impl Write for Counter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 += bytes.len() as u64;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The size `write_tar` would give.
+pub fn tar_size(setup: &Setup) -> Result<u64> {
+    Ok(write_archive(setup, &documents(setup)?, Counter(0))?.0)
+}
+
+/// What `write_folder` would give; nothing is written.
+pub fn folder_preview(setup: &Setup, target: &Path) -> Result<Written> {
+    let documents = documents(setup)?;
+    let mut bytes = (documents.setup.len() + documents.lock.len()) as u64;
+    for (name, blob) in &setup.files {
+        bytes += content(name, blob)?.len() as u64;
+    }
+    let edited = if target.is_dir() {
+        let root = open_dir(target).with_context(|| format!("cannot open {}", target.display()))?;
+        edited_since(&root, &written_before(&root)?, &documents.checksums)?
+    } else {
+        Vec::new()
+    };
+    Ok(Written { bytes, edited })
 }
 
 /// Writes beside the target, syncs and renames. Returns the size.
@@ -370,7 +403,9 @@ pub fn write_tar(setup: &Setup, target: &Path, force: bool) -> Result<u64> {
         .create_new(true)
         .open(&temporary)
         .with_context(|| format!("cannot write in {}", parent.display()))?;
-    let done = write_archive(setup, &documents, file).and_then(|()| {
+    let written = write_archive(setup, &documents, BufWriter::new(file))
+        .and_then(|out| out.into_inner().map_err(io::IntoInnerError::into_error)?.sync_all().map_err(Into::into));
+    let done = written.and_then(|()| {
         let flags = if force { RenameFlags::empty() } else { RenameFlags::NOREPLACE };
         let cwd = rustix::fs::CWD;
         match rustix::fs::renameat_with(cwd, &temporary, cwd, target, flags) {
@@ -649,6 +684,8 @@ struct Collect {
     lock: Option<Vec<u8>>,
     head: Head,
     files: BTreeMap<String, Blob>,
+    /// Whether the files' bytes are held; else only their checksums.
+    keep: bool,
 }
 
 fn scan_marks(state: &mut Option<usize>, chunk: &[u8]) -> bool {
@@ -705,6 +742,7 @@ impl Collect {
         let mut buffer = vec![0; 64 << 10];
         let mut read = 0;
         let mut reader = reader.take(size);
+        let mut kept = Vec::new();
         loop {
             let got = reader.read(&mut buffer).map_err(|_| damaged())?;
             if got == 0 {
@@ -715,6 +753,9 @@ impl Collect {
             }
             hash.update(&buffer[..got]);
             read += got as u64;
+            if self.keep {
+                kept.extend_from_slice(&buffer[..got]);
+            }
         }
         if read != size {
             return Err(truncated());
@@ -725,7 +766,8 @@ impl Collect {
         {
             return Err(refuse("checksum", format!("{name} does not match its checksum.")));
         }
-        self.files.insert(name.to_owned(), Blob { sha256: checksum, size, data: Data::Unread });
+        let data = if self.keep { Data::Bytes(kept) } else { Data::Unread };
+        self.files.insert(name.to_owned(), Blob { sha256: checksum, size, data });
         Ok(())
     }
 
@@ -904,7 +946,16 @@ fn read_tar(file: File, collect: &mut Collect) -> Result<()> {
 
 /// Reads and checks a setup. Pictures and files are only hashed.
 pub fn read(input: Input, scopes: &Scopes) -> Result<Setup> {
-    let mut collect = Collect::default();
+    read_into(input, scopes, false)
+}
+
+/// As `read`, with the bytes of every picture and file, for a setup that is applied.
+pub fn read_whole(input: Input, scopes: &Scopes) -> Result<Setup> {
+    read_into(input, scopes, true)
+}
+
+fn read_into(input: Input, scopes: &Scopes, keep: bool) -> Result<Setup> {
+    let mut collect = Collect { keep, ..Collect::default() };
     let folder = matches!(input, Input::Folder(_));
     match input {
         Input::Tar(file) => read_tar(file, &mut collect)?,
@@ -915,4 +966,73 @@ pub fn read(input: Input, scopes: &Scopes) -> Result<Setup> {
         }
     }
     collect.finish(scopes, folder)
+}
+
+/// Starts what the `read-in` child prints for a setup it has read; an error is printed as JSON instead.
+pub const STREAM: &[u8; 8] = b"andset1\n";
+
+fn record(out: &mut impl Write, name: &str, bytes: &[u8]) -> io::Result<()> {
+    let length = u32::try_from(name.len()).map_err(io::Error::other)?;
+    out.write_all(&length.to_le_bytes())?;
+    out.write_all(name.as_bytes())?;
+    out.write_all(&(bytes.len() as u64).to_le_bytes())?;
+    out.write_all(bytes)
+}
+
+/// Writes a setup read with `read_whole`: the names changed by hand, then the two documents as we write them and
+/// every file, each with its length first. An empty name ends a list.
+pub fn send(setup: &Setup, out: &mut impl Write) -> Result<()> {
+    let documents = documents(setup)?;
+    out.write_all(STREAM)?;
+    for name in &setup.edited {
+        record(out, name, &[])?;
+    }
+    record(out, "", &[])?;
+    record(out, SETUP, &documents.setup)?;
+    record(out, LOCK, &documents.lock)?;
+    for (name, blob) in &setup.files {
+        record(out, name, &content(name, blob)?)?;
+    }
+    record(out, "", &[])?;
+    Ok(())
+}
+
+fn record_head(input: &mut impl Read) -> Result<(String, u64)> {
+    let mut length = [0; 4];
+    input.read_exact(&mut length).map_err(|_| truncated())?;
+    let length = u32::from_le_bytes(length) as usize;
+    if length > MAX_NAME {
+        return Err(damaged());
+    }
+    let mut name = vec![0; length];
+    let mut size = [0; 8];
+    input.read_exact(&mut name).and_then(|()| input.read_exact(&mut size)).map_err(|_| truncated())?;
+    Ok((String::from_utf8(name).map_err(|_| damaged())?, u64::from_le_bytes(size)))
+}
+
+/// The rest of what `send` wrote, after `STREAM`. Names, sizes and checksums are checked as for a setup file.
+pub fn receive(input: &mut impl Read, scopes: &Scopes) -> Result<Setup> {
+    let mut edited = Vec::new();
+    loop {
+        let (name, size) = record_head(input)?;
+        if name.is_empty() {
+            break;
+        }
+        check_name(&name)?;
+        if size != 0 || edited.len() >= MAX_ENTRIES {
+            return Err(damaged());
+        }
+        edited.push(name);
+    }
+    let mut collect = Collect { keep: true, ..Collect::default() };
+    loop {
+        let (name, size) = record_head(input)?;
+        if name.is_empty() {
+            break;
+        }
+        collect.take(&name, size, input)?;
+    }
+    let mut setup = collect.finish(scopes, false)?;
+    setup.edited = edited;
+    Ok(setup)
 }

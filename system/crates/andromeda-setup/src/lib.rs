@@ -1,11 +1,16 @@
 //! A whole desktop setup as one file or folder.
 
 pub mod compare;
+pub mod disk;
 pub mod file;
 pub mod filter;
 pub mod gather;
+pub mod host;
 pub mod picture;
+pub mod plan;
 pub mod scopes;
+pub mod state;
+pub mod switch;
 
 use serde::Serialize;
 
@@ -74,6 +79,9 @@ pub enum Reason {
     Unreadable,
     MergeMarks,
     Details,
+    Later,
+    NoScreen,
+    NeedsPart,
 }
 
 impl Reason {
@@ -92,8 +100,28 @@ impl Reason {
             Reason::Unreadable => "cannot be read",
             Reason::MergeMarks => "holds unresolved merge marks",
             Reason::Details => "holds photo details such as the place; save it as PNG or JPEG",
+            Reason::Later => "cannot be applied yet",
+            Reason::NoScreen => "names a screen this computer does not have",
+            Reason::NeedsPart => "comes with a part that was not chosen",
         }
     }
+}
+
+/// Seconds since the epoch as `2026-12-23T22:00:00Z`.
+pub fn utc(seconds: u64) -> String {
+    let (days, time) = (seconds / 86_400, seconds % 86_400);
+    // Days since 1970-01-01 to a calendar date, counted from 1 March of year 0.
+    let day = days + 719_468;
+    let era = day / 146_097;
+    let of_era = day % 146_097;
+    let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted = (5 * of_year + 2) / 153;
+    let day = of_year - (153 * shifted + 2) / 5 + 1;
+    let month = if shifted < 10 { shifted + 3 } else { shifted - 9 };
+    let year = year_of_era + era * 400 + u64::from(month <= 2);
+    let (hour, minute, second) = (time / 3600, time / 60 % 60, time % 60);
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]

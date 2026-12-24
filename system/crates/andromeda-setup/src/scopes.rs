@@ -49,6 +49,11 @@ impl<'a> Nodes<'a> {
         self.0.iter().any(|node| node.items.is_some())
     }
 
+    /// A table with what it does on press or release: a shortcut or a hot corner.
+    pub fn holds_action(&self) -> bool {
+        self.0.iter().any(|node| node.keys.contains_key("action") || node.keys.contains_key("release_action"))
+    }
+
     pub fn listed(&self) -> Option<(Class, &'a str)> {
         self.0.iter().find_map(|node| node.class.map(|class| (class, node.pattern.as_str())))
     }
@@ -84,7 +89,7 @@ impl Root {
         }
     }
 
-    fn from_name(name: &str) -> Option<Root> {
+    pub(crate) fn from_name(name: &str) -> Option<Root> {
         [Root::Config, Root::Data, Root::State].into_iter().find(|root| root.name() == name)
     }
 }
@@ -227,20 +232,25 @@ impl Scopes {
         self.paths.get(owner).map_or(&[], Vec::as_slice)
     }
 
+    fn file_rule(&self, entry: &str) -> Option<&FileRule> {
+        let (root, path) = entry.strip_prefix("files/")?.split_once('/')?;
+        self.files.iter().filter(|rule| rule.root.name() == root).find(|rule| {
+            if rule.folder {
+                path.strip_prefix(&rule.path).is_some_and(|rest| rest.starts_with('/'))
+            } else {
+                path == rule.path
+            }
+        })
+    }
+
     /// The part of a file entry such as `files/config/theme-overrides.toml`.
     pub fn file_part(&self, entry: &str) -> Option<Part> {
-        let (root, path) = entry.strip_prefix("files/")?.split_once('/')?;
-        self.files
-            .iter()
-            .filter(|rule| rule.root.name() == root)
-            .find(|rule| {
-                if rule.folder {
-                    path.strip_prefix(&rule.path).is_some_and(|rest| rest.starts_with('/'))
-                } else {
-                    path == rule.path
-                }
-            })
-            .and_then(|rule| rule.part)
+        self.file_rule(entry).and_then(|rule| rule.part)
+    }
+
+    /// Whether a file entry is claimed by a folder rather than by its exact path.
+    pub fn in_folder(&self, entry: &str) -> bool {
+        self.file_rule(entry).is_some_and(|rule| rule.folder)
     }
 
     /// `spawn` of one listed message to our own shell with plain words: it starts no other program.

@@ -60,6 +60,12 @@ impl Dirs {
         }
         .join("andromeda")
     }
+
+    /// Where a `<root>/<path>` entry of the scopes data is on this computer.
+    pub fn entry(&self, entry: &str) -> Option<PathBuf> {
+        let (root, path) = entry.split_once('/')?;
+        Some(self.root(Root::from_name(root)?).join(path))
+    }
 }
 
 pub fn sha256(bytes: &[u8]) -> String {
@@ -96,15 +102,16 @@ fn stop(mut child: Child, program: &str, limit: Duration) -> anyhow::Error {
     Fail::new("owner-timeout", message, "Try again.").into()
 }
 
-fn run(program: &str, args: &[&str], limit: Duration) -> Result<String> {
+fn run(program: &str, args: &[&str], trial: Option<&Path>, limit: Duration) -> Result<String> {
     let deadline = Instant::now() + limit;
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| {
+    let mut command = Command::new(program);
+    // Only a trial reads another setup than the one in use.
+    match trial {
+        Some(folder) => command.env(TRIAL, folder),
+        None => command.env_remove(TRIAL),
+    };
+    let mut child =
+        command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| {
             let code = if e.kind() == io::ErrorKind::NotFound { "owner-missing" } else { "owner-failed" };
             Fail::new(code, format!("{program} cannot be started: {e}"), "Install Andromeda.")
         })?;
@@ -139,23 +146,40 @@ fn run(program: &str, args: &[&str], limit: Duration) -> Result<String> {
     })
 }
 
-fn settings(program: &str, form: &str, limit: Duration) -> Result<Table> {
-    let text = run(program, &["config", "export", form], limit)?;
+fn settings(program: &str, form: &str, trial: Option<&Path>, limit: Duration) -> Result<Table> {
+    let text = run(program, &["config", "export", form], trial, limit)?;
     toml::from_str(&text).map_err(|_| {
         let message = format!("{program} config export {form} printed something that is not settings.");
         Fail::new("owner-output", message, "Update Andromeda.").into()
     })
 }
 
-/// Asks the compositor and the shell at the same time.
-pub fn owners(limit: Duration) -> Result<Owners> {
+/// Each shortcut as the compositor spells it, one for each of `keys`, which hold no line break.
+pub fn chords(limit: Duration, keys: &[String]) -> Result<Vec<String>> {
+    let mut args = vec!["config", "chords"];
+    args.extend(keys.iter().map(String::as_str));
+    let text = run("andromeda", &args, None, limit)?;
+    let forms: Vec<String> = text.lines().map(str::to_owned).collect();
+    if forms.len() != keys.len() {
+        let message = "andromeda config chords did not answer for every shortcut.";
+        return Err(Fail::new("owner-output", message, "Update Andromeda.").into());
+    }
+    Ok(forms)
+}
+
+/// The folder of a setup that the owners read instead of the files in use (`protocol/setup_layer.h`).
+const TRIAL: &str = "ANDROMEDA_SETUP_DIR";
+
+/// Asks the compositor and the shell at the same time. With `trial`, they read the setup in that folder.
+pub fn owners(limit: Duration, trial: Option<&Path>) -> Result<Owners> {
     std::thread::scope(|scope| {
-        let ask = |program: &'static str, form: &'static str| scope.spawn(move || settings(program, form, limit));
+        let ask =
+            |program: &'static str, form: &'static str| scope.spawn(move || settings(program, form, trial, limit));
         let asked = [
             ("compositor", ask("andromeda", "merged"), ask("andromeda", "full")),
             ("shell", ask("andromeda-shell", "merged"), ask("andromeda-shell", "full")),
         ];
-        let version = scope.spawn(move || run("andromeda", &["--version"], limit));
+        let version = scope.spawn(move || run("andromeda", &["--version"], None, limit));
         let lost = || anyhow::anyhow!("a reader thread stopped");
         let mut owners = Owners::default();
         for (owner, merged, full) in asked {
