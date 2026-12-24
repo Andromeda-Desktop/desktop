@@ -1069,6 +1069,15 @@ namespace andromeda {
     auto& emoji = add(KeybindAction::Shell, XKB_KEY_period, WLR_MODIFIER_ALT);
     emoji.payload = SpawnArg{.command = "panel-toggle launcher /emo"};
     emoji.repeat = false;
+    for (const auto& [key, command] : {
+             std::pair{XKB_KEY_r, "read-aloud"},
+             std::pair{XKB_KEY_l, "captions-toggle"},
+             std::pair{XKB_KEY_v, "dictate-toggle"},
+         }) {
+      auto& speech = add(KeybindAction::Shell, key, WLR_MODIFIER_ALT);
+      speech.payload = SpawnArg{.command = command};
+      speech.repeat = false;
+    }
     add(KeybindAction::WindowConsumeFromLeft, XKB_KEY_comma, WLR_MODIFIER_CTRL);
     add(KeybindAction::WindowConsumeFromRight, XKB_KEY_period, WLR_MODIFIER_CTRL);
     add(KeybindAction::WindowCyclePrimaryExtent, XKB_KEY_r);

@@ -173,6 +173,10 @@ numlock_toggle = true
 "Mod+I" = { action = "shell:settings-open", repeat = false }
 # Presses Undo on an on-screen message, such as after a Shift gesture turned Sticky Keys on.
 "Mod+Alt+Z" = { action = "shell:osd-undo", repeat = false }
+# Read the selected text aloud, live captions, voice typing.
+"Mod+Alt+R" = { action = "shell:read-aloud", repeat = false }
+"Mod+Alt+L" = { action = "shell:captions-toggle", repeat = false }
+"Mod+Alt+V" = { action = "shell:dictate-toggle", repeat = false }
 # Zoom, also on the lock screen.
 "Mod+Alt+8" = { action = "zoom-toggle", repeat = false, allow_when_locked = true }
 "Mod+Alt+Equal" = { action = "zoom-in", allow_when_locked = true }
