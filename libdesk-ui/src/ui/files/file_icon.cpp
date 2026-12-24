@@ -48,8 +48,8 @@ namespace {
   constexpr float grid(int units, float u) { return static_cast<float>(units) * u; }
 
   // The drawn page per kind (mockup .pg variants): text lines, a PDF with a chart, a spreadsheet grid, a slide card,
-  // a zip with its zipper.
-  enum class Art : std::uint8_t { Doc, Text, Pdf, Sheet, Slide, Zip };
+  // a zip with its zipper, a video with no frame yet.
+  enum class Art : std::uint8_t { Doc, Text, Pdf, Sheet, Slide, Zip, Video };
   struct Kind {
     const char* badge;   // "" = no badge
     std::uint32_t color; // badge colour
@@ -207,6 +207,194 @@ namespace {
     return handle;
   }
 
+  // mockup .play: a circle with a triangle of 2/5 its size.
+  Box* addPlayCircle(Node& parent, float d, std::uint32_t rgba) {
+    Box* circle = static_cast<Box*>(parent.addChild(ui::box({})));
+    circle->setSize(d, d);
+    circle->setRadius(d / 2.0F);
+    circle->setFill(rgbaHex(rgba));
+    auto* glyph = static_cast<Glyph*>(circle->addChild(std::make_unique<Glyph>()));
+    const float g = d * 0.4F;
+    glyph->setGlyph("media-play");
+    glyph->setColor(rgbHex(0xffffff));
+    glyph->setGlyphSize(g);
+    glyph->setSize(g, g);
+    glyph->setPosition(std::round((d - g) / 2.0F), std::round((d - g) / 2.0F));
+    return circle;
+  }
+
+  // The dark card of a video with no frame yet: its top edge and height in an icon of `size`.
+  std::pair<float, float> videoCard(float size) {
+    const float u = size / kGrid;
+    const float h = grid(40, u);
+    return {std::round(size - h - grid(2, u)), h};
+  }
+
+  // The drawn page or card of `kind` in an icon of `size`.
+  std::unique_ptr<Node> pageArt(Renderer& renderer, const Kind& kind, float size) {
+    const float u = size / kGrid;
+    const bool small = size < kGrid / 2.0F;
+    auto root = std::make_unique<Node>();
+    Box* page = static_cast<Box*>(root->addChild(ui::box({})));
+    page->setRadius(grid(4, u));
+    page->setBorder(rgbaHex(0x00000033), 0.5F * u);
+    const auto place = [&](float x, float y, float w, float h, std::uint32_t rgb, float radius = 0.0F) {
+      Box* b = static_cast<Box*>(page->addChild(ui::box({})));
+      b->setPosition(x * u, y * u);
+      b->setSize(w * u, h * u);
+      b->setRadius(radius * u);
+      b->setFill(rgbHex(rgb));
+      return b;
+    };
+
+    if (kind.art == Art::Video) {
+      // mockup .thumb: a dark 64 x 40 card, r 4, hairline, the play circle in its middle.
+      const auto [top, h] = videoCard(size);
+      page->setPosition(0.0F, top);
+      page->setSize(size, h);
+      page->setFill(rgbHex(0x2b2f3a));
+      const float d = grid(20, u);
+      addPlayCircle(*root, d, 0xffffff40)->setPosition(std::round((size - d) / 2.0F), std::round(top + (h - d) / 2.0F));
+      return root;
+    }
+    if (kind.art == Art::Slide) {
+      // mockup .slide: a 64 x 40 card (the pink to orange wash as its middle colour), two white title bars.
+      page->setPosition(0.0F, std::round(size - grid(52, u)));
+      page->setSize(size, grid(40, u));
+      page->setFill(rgbHex(0xef725f));
+      if (!small) {
+        place(6, 6, 31, 4, 0xffffff, 2);
+        place(6, 14, 21, 2, 0xf8d4cc, 1);
+      }
+      return root;
+    }
+
+    // mockup .pg: a 48 x 60 page, hairline, badge bottom left.
+    const float w = 48.0F;
+    const float h = 60.0F;
+    page->setPosition(std::round((size - w * u) / 2.0F), std::round(size - h * u - 2.0F * u));
+    page->setSize(w * u, h * u);
+    page->setFill(rgbHex(kind.art == Art::Zip ? 0xefc88a : 0xffffff));
+    if (small) {
+      // mockup list rows (20 px): three grey lines and a band in the kind colour along the bottom.
+      for (int i = 0; i < 3; ++i) {
+        place(10, 12.0F + 10.0F * static_cast<float>(i), i == 2 ? 20 : 28, 4, 0x9a9faa, 2);
+      }
+      place(0, h - 12, w, 12, kind.color)->setRadii(Radii(0.0F, 0.0F, grid(4, u), grid(4, u)));
+      return root;
+    }
+    switch (kind.art) {
+    case Art::Sheet: {
+      // .pg.xls: a green header row over a 4 x 7 grid of 6 px cells with hairlines.
+      place(0, 0, w, 6, 0x1a7f37)->setRadii(Radii(grid(4, u), grid(4, u), 0.0F, 0.0F));
+      for (int i = 0; i < 3; ++i) {
+        place(12.0F * static_cast<float>(i + 1), 6, 0.5F, 42, 0xd5dae2);
+      }
+      for (int i = 0; i < 8; ++i) {
+        place(0, 6.0F * static_cast<float>(i + 2) - 0.5F, w, 0.5F, 0xd5dae2);
+      }
+      break;
+    }
+    case Art::Zip: {
+      // A zipper down the middle: a tan strip with dark teeth every 4 px.
+      place(21, 6, 6, 40, 0xc99b55);
+      for (int i = 0; i < 10; ++i) {
+        place(21, 6.0F + 4.0F * static_cast<float>(i), 6, 2, 0x7a5a2a);
+      }
+      break;
+    }
+    default: {
+      // Header bar, then 2 px lines on a 4 px pitch; a PDF stops after 3 lines for its chart.
+      place(6, 6, kind.art == Art::Text ? 18 : 25, 4, 0x3a3f4b, 1);
+      const int lines = kind.art == Art::Pdf ? 3 : 9;
+      for (int i = 0; i < lines; ++i) {
+        static constexpr std::array<float, 8> kWidths{36, 32, 34, 25, 31, 22, 32, 27}; // mockup lines() 100 90 95 70 %
+        place(
+            6, 14.0F + 4.0F * static_cast<float>(i), kWidths[static_cast<std::size_t>(i) % kWidths.size()], 2, 0xc3c8d2,
+            1
+        );
+      }
+      if (kind.art == Art::Pdf) {
+        const std::array<float, 4> bars{5, 9, 7, 12};
+        for (std::size_t i = 0; i < bars.size(); ++i) {
+          place(6.0F + 6.0F * static_cast<float>(i), 40.0F - bars[i], 4, bars[i], 0x5147e5, 1);
+        }
+      }
+      break;
+    }
+    }
+    if (kind.badge[0] != '\0') {
+      Box* badge = static_cast<Box*>(page->addChild(ui::box({})));
+      auto* text = static_cast<Label*>(badge->addChild(ui::label({.fontWeight = FontWeight::Bold, .maxLines = 1})));
+      text->setText(kind.badge);
+      text->setFontSize(grid(8, u));
+      text->setColor(rgbHex(0xffffff));
+      text->layout(renderer);
+      const float bh = 12.0F * u;
+      badge->setSize(text->width() + 8.0F * u, bh);
+      badge->setPosition(4.0F * u, h * u - bh - 4.0F * u);
+      badge->setRadius(grid(2, u));
+      badge->setFill(rgbHex(kind.color));
+      text->setPosition(4.0F * u, (bh - text->height()) / 2.0F);
+    }
+    return root;
+  }
+
+  struct PageTexture {
+    TextureHandle texture;
+    float side = 0.0F; // logical px of the square it covers from the icon's top left corner
+  };
+
+  // The page or card as one texture for every icon that shows it: a file cell draws one picture, not twenty shapes.
+  PageTexture pageTexture(Renderer& renderer, const Kind& kind, float size) {
+    struct Key {
+      std::string badge;
+      std::uint32_t color = 0;
+      Art art = Art::Doc;
+      float size = 0.0F;
+      float scale = 1.0F;
+      std::uint64_t textGeneration = 0;
+      auto operator<=>(const Key&) const = default;
+    };
+    static std::map<Key, PageTexture> cache;
+    static std::uint64_t cacheGeneration = 0;
+    TextureManager& tm = renderer.textureManager();
+    if (tm.generation() != cacheGeneration) {
+      cache.clear();
+      cacheGeneration = tm.generation();
+    }
+    const float scale = renderer.renderScale();
+    Key key{
+        .badge = kind.badge,
+        .color = kind.color,
+        .art = kind.art,
+        .size = size,
+        .scale = scale,
+        .textGeneration = renderer.textMetricsGeneration()
+    };
+    if (const auto it = cache.find(key); it != cache.end()) {
+      return it->second;
+    }
+    // The first whole logical size that is also a whole number of pixels, so the copy lands 1:1 on the screen.
+    const int least = static_cast<int>(std::ceil(size));
+    int side = least;
+    for (int s = least; s < least + 12; ++s) {
+      const float px = static_cast<float>(s) * scale;
+      if (std::abs(px - std::round(px)) < 0.01F) {
+        side = s;
+        break;
+      }
+    }
+    const std::unique_ptr<Node> art = pageArt(renderer, kind, size);
+    const std::optional<LoadedImageFile> image = renderer.renderToImage(*art, side, side);
+    if (!image) {
+      return {};
+    }
+    const PageTexture page{.texture = uploadIcon(tm, *image), .side = static_cast<float>(side)};
+    cache.emplace(std::move(key), page);
+    return page;
+  }
+
   // Folder peeks: up to 3 visible entries per folder, read on a worker, cached by path + mtime.
   struct PeekItem {
     FileIcon::Peek kind;
@@ -331,8 +519,18 @@ void FileIcon::removePeekListener(int id) { g_peekListeners.erase(id); }
 
 FileIcon::FileIcon(float size) : m_size(size) {
   m_back = static_cast<Image*>(addChild(std::make_unique<Image>()));
+  m_thumb = static_cast<Image*>(addChild(std::make_unique<Image>()));
+  setSize(size, size);
+}
+
+void FileIcon::buildFolder() {
+  if (m_front != nullptr) {
+    return;
+  }
+  // Over the folder rear, under nothing else a folder shows.
+  std::size_t at = 1;
   for (int i = 0; i < 3; ++i) {
-    Box* mini = static_cast<Box*>(addChild(ui::box({})));
+    Box* mini = static_cast<Box*>(insertChildAt(at++, ui::box({})));
     m_minis.push_back(mini);
     std::array<Box*, 6> lines{};
     for (Box*& line : lines) {
@@ -342,26 +540,8 @@ FileIcon::FileIcon(float size) : m_size(size) {
     m_miniThumbs[static_cast<std::size_t>(i)] = static_cast<Image*>(mini->addChild(std::make_unique<Image>()));
     m_miniThumbs[static_cast<std::size_t>(i)]->setFit(ImageFit::Cover);
   }
-  m_front = static_cast<Image*>(addChild(std::make_unique<Image>()));
-  m_emblem = static_cast<Image*>(addChild(std::make_unique<Image>()));
-  m_page = static_cast<Box*>(addChild(ui::box({})));
-  for (int i = 0; i < 10; ++i) {
-    m_lines.push_back(static_cast<Box*>(m_page->addChild(ui::box({}))));
-  }
-  for (int i = 0; i < 12; ++i) {
-    m_art.push_back(static_cast<Box*>(m_page->addChild(ui::box({}))));
-  }
-  m_badge = static_cast<Box*>(m_page->addChild(ui::box({})));
-  m_badgeText = static_cast<Label*>(m_badge->addChild(ui::label({.fontWeight = FontWeight::Bold, .maxLines = 1})));
-  m_thumb = static_cast<Image*>(addChild(std::make_unique<Image>()));
-  m_play = static_cast<Box*>(addChild(ui::box({})));
-  m_playGlyph = static_cast<Glyph*>(m_play->addChild(std::make_unique<Glyph>()));
-  m_playGlyph->setGlyph("media-play");
-  m_playGlyph->setColor(rgbHex(0xffffff));
-  m_duration = static_cast<Box*>(addChild(ui::box({})));
-  m_durationText = static_cast<Label*>(m_duration->addChild(ui::label({.fontWeight = FontWeight::SemiBold, .maxLines = 1})));
-  m_durationText->setColor(rgbHex(0xffffff));
-  setSize(size, size);
+  m_front = static_cast<Image*>(insertChildAt(at++, std::make_unique<Image>()));
+  m_emblem = static_cast<Image*>(insertChildAt(at, std::make_unique<Image>()));
 }
 
 FileIcon::~FileIcon() {
@@ -421,10 +601,9 @@ bool FileIcon::bindThumb(Renderer& renderer, const fs::path& path, ThumbnailServ
   m_thumb->setVisible(true);
   if (video) {
     const float d = grid(20, u);
-    m_play->setSize(d, d);
-    m_play->setRadius(d / 2.0F);
-    layoutPlay(d);
-    m_play->setFill(rgbaHex(0x00000080));
+    if (m_play == nullptr) {
+      m_play = addPlayCircle(*this, d, 0x00000080);
+    }
     m_play->setPosition(std::round((m_size - d) / 2.0F), std::round(m_size - h / 2.0F - d / 2.0F - grid(2, u)));
     m_play->setVisible(true);
   }
@@ -432,8 +611,10 @@ bool FileIcon::bindThumb(Renderer& renderer, const fs::path& path, ThumbnailServ
 }
 
 void FileIcon::hideAll() {
-  for (Node* n : std::initializer_list<Node*>{m_back, m_front, m_emblem, m_page, m_thumb, m_play, m_duration}) {
-    n->setVisible(false);
+  for (Node* n : std::initializer_list<Node*>{m_back, m_front, m_emblem, m_thumb, m_play, m_duration}) {
+    if (n != nullptr) {
+      n->setVisible(false);
+    }
   }
   for (Box* b : m_minis) {
     b->setVisible(false);
@@ -479,30 +660,29 @@ void FileIcon::bind(Renderer& renderer, const FileInfo& info, const fs::path& pa
   if (image) {
     bindArt(renderer, "pictures", 0.875F);
   } else if (video) {
-    bindVideoCard();
-    showDuration(renderer, m_page->x() + m_page->width(), m_page->y() + m_page->height());
+    const PageTexture card = pageTexture(renderer, {"", 0, Art::Video}, m_size);
+    showBack(renderer, card.texture, card.side, 0.0F);
+    const auto [top, height] = videoCard(m_size);
+    showDuration(renderer, m_size, top + height);
   } else if (type.starts_with("audio/")) {
     bindArt(renderer, "music", 0.875F);
   } else {
-    bindPage(renderer, info);
+    const PageTexture page = pageTexture(renderer, pageKind(info), m_size);
+    showBack(renderer, page.texture, page.side, 0.0F);
   }
 }
 
 void FileIcon::bindArt(Renderer& renderer, const char* asset, float fraction) {
   const float side = std::round(m_size * fraction);
   const int px = static_cast<int>(std::ceil(side * renderer.renderScale()));
-  m_back->setExternalTexture(renderer, iconTexture(renderer, asset, px));
-  m_back->setSize(side, side);
-  m_back->setPosition(std::round((m_size - side) / 2.0F), std::round((m_size - side) / 2.0F));
-  m_back->setVisible(true);
+  showBack(renderer, iconTexture(renderer, asset, px), side, std::round((m_size - side) / 2.0F));
 }
 
-void FileIcon::layoutPlay(float d) {
-  // mockup .play: an 8 px triangle in the 20 px circle.
-  const float g = d * 0.4F;
-  m_playGlyph->setGlyphSize(g);
-  m_playGlyph->setSize(g, g);
-  m_playGlyph->setPosition(std::round((d - g) / 2.0F), std::round((d - g) / 2.0F));
+void FileIcon::showBack(Renderer& renderer, const TextureHandle& texture, float side, float offset) {
+  m_back->setExternalTexture(renderer, texture);
+  m_back->setSize(side, side);
+  m_back->setPosition(offset, offset);
+  m_back->setVisible(true);
 }
 
 void FileIcon::showDuration(Renderer& renderer, float right, float bottom) {
@@ -510,6 +690,12 @@ void FileIcon::showDuration(Renderer& renderer, float right, float bottom) {
   const float u = m_size / kGrid;
   if (m_boundDuration.empty() || m_size < kGrid / 2.0F) {
     return;
+  }
+  if (m_duration == nullptr) {
+    m_duration = static_cast<Box*>(addChild(ui::box({})));
+    m_durationText =
+        static_cast<Label*>(m_duration->addChild(ui::label({.fontWeight = FontWeight::SemiBold, .maxLines = 1})));
+    m_durationText->setColor(rgbHex(0xffffff));
   }
   m_durationText->setText(m_boundDuration);
   m_durationText->setFontSize(grid(8, u));
@@ -524,51 +710,19 @@ void FileIcon::showDuration(Renderer& renderer, float right, float bottom) {
   m_duration->setVisible(true);
 }
 
-void FileIcon::bindVideoCard() {
-  // mockup .thumb for a video with no frame yet: a dark 64 x 40 card, r 4, hairline, the play circle in its middle.
-  const float u = m_size / kGrid;
-  const float h = grid(40, u);
-  const float top = std::round(m_size - h - grid(2, u));
-  for (Box* b : m_lines) {
-    b->setVisible(false);
-  }
-  for (Box* b : m_art) {
-    b->setVisible(false);
-  }
-  m_badge->setVisible(false);
-  m_page->setPosition(0.0F, top);
-  m_page->setSize(m_size, h);
-  m_page->setRadius(grid(4, u));
-  m_page->setFill(rgbHex(0x2b2f3a));
-  m_page->setBorder(rgbaHex(0x00000033), grid(1, u) / 2.0F);
-  m_page->setVisible(true);
-  const float d = grid(20, u);
-  m_play->setSize(d, d);
-  m_play->setRadius(d / 2.0F);
-  layoutPlay(d);
-  m_play->setFill(rgbaHex(0xffffff40));
-  m_play->setPosition(std::round((m_size - d) / 2.0F), std::round(top + (h - d) / 2.0F));
-  m_play->setVisible(true);
-}
-
 void FileIcon::bindFolder(Renderer& renderer, const fs::path& path, std::int64_t mtimeNs) {
   const float u = m_size / kGrid;
   const int px = static_cast<int>(std::ceil(m_size * renderer.renderScale()));
   const char* emblem = emblemFor(path);
   if (emblem != nullptr && m_size < kGrid / 2.0F) {
     // List and column rows (mockup §2-3): the place art alone, as in the sidebar.
-    m_back->setExternalTexture(renderer, iconTexture(renderer, emblem, px));
-    m_back->setPosition(0.0F, 0.0F);
-    m_back->setSize(m_size, m_size);
-    m_back->setVisible(true);
+    showBack(renderer, iconTexture(renderer, emblem, px), m_size, 0.0F);
     return;
   }
+  buildFolder();
   if (emblem != nullptr) {
     // place(): the plain folder and its emblem at the lower right (mockup .place).
-    m_back->setExternalTexture(renderer, iconTexture(renderer, "folder", px));
-    m_back->setPosition(0.0F, 0.0F);
-    m_back->setSize(m_size, m_size);
-    m_back->setVisible(true);
+    showBack(renderer, iconTexture(renderer, "folder", px), m_size, 0.0F);
     const float e = std::round(m_size / 2.0F);
     m_emblem->setExternalTexture(renderer, iconTexture(renderer, emblem, static_cast<int>(std::ceil(e * renderer.renderScale()))));
     m_emblem->setSize(e, e);
@@ -576,10 +730,7 @@ void FileIcon::bindFolder(Renderer& renderer, const fs::path& path, std::int64_t
     m_emblem->setVisible(true);
     return;
   }
-  m_back->setExternalTexture(renderer, iconTexture(renderer, "folder-back", px));
-  m_back->setPosition(0.0F, 0.0F);
-  m_back->setSize(m_size, m_size);
-  m_back->setVisible(true);
+  showBack(renderer, iconTexture(renderer, "folder-back", px), m_size, 0.0F);
   // Contents ride inside: the rear item highest, only their tops show above the front flap (mockup fold()). DESIGN
   // "Files v2 icons and previews": 3 from 64 px up, 1 at 48, none below (small tiles are unreadable).
   const std::size_t most = m_size >= kGrid ? 3 : m_size >= 48.0F ? 1 : 0;
@@ -658,112 +809,6 @@ void FileIcon::bindFolder(Renderer& renderer, const fs::path& path, std::int64_t
   m_front->setPosition(0.0F, 0.0F);
   m_front->setSize(m_size, m_size);
   m_front->setVisible(true);
-}
-
-void FileIcon::bindPage(Renderer& renderer, const FileInfo& info) {
-  const float u = m_size / kGrid;
-  const Kind kind = pageKind(info);
-  const bool small = m_size < kGrid / 2.0F;
-  for (Box* b : m_lines) {
-    b->setVisible(false);
-  }
-  for (Box* b : m_art) {
-    b->setVisible(false);
-  }
-  const auto place = [u](Box* b, float x, float y, float w, float h, std::uint32_t rgb, float radius = 0.0F) {
-    b->setVisible(true);
-    b->setPosition(x * u, y * u);
-    b->setSize(w * u, h * u);
-    b->setRadius(radius * u);
-    b->setFill(rgbHex(rgb));
-  };
-  m_page->setVisible(true);
-  m_page->setBorder(rgbaHex(0x00000033), 0.5F * u);
-
-  if (kind.art == Art::Slide) {
-    // mockup .slide: a 64 x 40 card (the pink to orange wash as its middle colour), two white title bars.
-    m_page->setPosition(0.0F, std::round(m_size - grid(52, u)));
-    m_page->setSize(m_size, grid(40, u));
-    m_page->setRadius(grid(4, u));
-    m_page->setFill(rgbHex(0xef725f));
-    if (!small) {
-      place(m_art[0], 6, 6, 31, 4, 0xffffff, 2);
-      place(m_art[1], 6, 14, 21, 2, 0xf8d4cc, 1);
-    }
-    m_badge->setVisible(false);
-    return;
-  }
-
-  // mockup .pg: a 48 x 60 page, hairline, badge bottom left.
-  const float w = 48.0F;
-  const float h = 60.0F;
-  m_page->setPosition(std::round((m_size - w * u) / 2.0F), std::round(m_size - h * u - 2.0F * u));
-  m_page->setSize(w * u, h * u);
-  m_page->setRadius(grid(4, u));
-  m_page->setFill(rgbHex(kind.art == Art::Zip ? 0xefc88a : 0xffffff));
-  if (!small) {
-    switch (kind.art) {
-    case Art::Sheet: {
-      // .pg.xls: a green header row over a 4 x 7 grid of 6 px cells with hairlines.
-      place(m_art[0], 0, 0, w, 6, 0x1a7f37);
-      m_art[0]->setRadii(Radii(grid(4, u), grid(4, u), 0.0F, 0.0F));
-      for (int i = 0; i < 3; ++i) {
-        place(m_art[1 + i], 12.0F * static_cast<float>(i + 1), 6, 0.5F, 42, 0xd5dae2);
-      }
-      for (int i = 0; i < 8; ++i) {
-        place(m_art[4 + i], 0, 6.0F * static_cast<float>(i + 2) - 0.5F, w, 0.5F, 0xd5dae2);
-      }
-      break;
-    }
-    case Art::Zip: {
-      // A zipper down the middle: a tan strip with dark teeth every 4 px.
-      place(m_art[0], 21, 6, 6, 40, 0xc99b55);
-      for (int i = 0; i < 10; ++i) {
-        place(m_art[1 + i], 21, 6.0F + 4.0F * static_cast<float>(i), 6, 2, 0x7a5a2a);
-      }
-      break;
-    }
-    default: {
-      // Header bar, then 2 px lines on a 4 px pitch; a PDF stops after 3 lines for its chart.
-      place(m_lines[0], 6, 6, kind.art == Art::Text ? 18 : 25, 4, 0x3a3f4b, 1);
-      const int lines = kind.art == Art::Pdf ? 3 : 9;
-      for (int i = 0; i < lines && i + 1 < static_cast<int>(m_lines.size()); ++i) {
-        static constexpr std::array<float, 8> kWidths{36, 32, 34, 25, 31, 22, 32, 27}; // mockup lines() 100 90 95 70 %
-        place(m_lines[1 + i], 6, 14.0F + 4.0F * static_cast<float>(i), kWidths[static_cast<std::size_t>(i) % kWidths.size()], 2, 0xc3c8d2, 1);
-      }
-      if (kind.art == Art::Pdf) {
-        const std::array<float, 4> bars{5, 9, 7, 12};
-        for (std::size_t i = 0; i < bars.size(); ++i) {
-          place(m_art[i], 6.0F + 6.0F * static_cast<float>(i), 40.0F - bars[i], 4, bars[i], 0x5147e5, 1);
-        }
-      }
-      break;
-    }
-    }
-  }
-  if (small) {
-    // mockup list rows (20 px): three grey lines and a band in the kind colour along the bottom.
-    for (int i = 0; i < 3; ++i) {
-      place(m_lines[i], 10, 12.0F + 10.0F * static_cast<float>(i), i == 2 ? 20 : 28, 4, 0x9a9faa, 2);
-    }
-    place(m_art[0], 0, h - 12, w, 12, kind.color);
-    m_art[0]->setRadii(Radii(0.0F, 0.0F, grid(4, u), grid(4, u)));
-  }
-  const bool badge = kind.badge[0] != '\0' && !small;
-  m_badge->setVisible(badge);
-  if (badge) {
-    m_badgeText->setText(kind.badge);
-    m_badgeText->setFontSize(grid(8, u));
-    m_badgeText->setColor(rgbHex(0xffffff));
-    m_badgeText->layout(renderer);
-    const float bw = m_badgeText->width() + 8.0F * u;
-    const float bh = 12.0F * u;
-    m_badge->setSize(bw, bh);
-    m_badge->setPosition(4.0F * u, h * u - bh - 4.0F * u);
-    m_badge->setRadius(grid(2, u));
-    m_badge->setFill(rgbHex(kind.color));
-    m_badgeText->setPosition(4.0F * u, (bh - m_badgeText->height()) / 2.0F);
-  }
 }
 
 PlaceIcon::PlaceIcon(std::string asset, float size)
