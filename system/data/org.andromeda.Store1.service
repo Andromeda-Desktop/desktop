@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.andromeda.Store1
+Exec=/usr/lib/andromeda/andromeda-store
+SystemdService=andromeda-store.service

@@ -1,0 +1,258 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- andromeda-store on the session bus at /org/andromeda/Store1: Flathub's catalogue, the apps on this
+     computer, and one line of installs and removals that every window shows. Apps are named by their Flatpak id.
+     Errors: org.andromeda.Store1.Error.UnknownApp (not in the catalogue), .NotInstalled, .Failed ("reason: message").
+     Reasons, also of a failed job: network, timeout, space, signature, denied, gone, old (a newer Flatpak is needed),
+     busy (the system is changed by something else), update-first (the package needs a newer system), conflict (it would
+     remove or replace something), needed (other software needs it), other. -->
+<node>
+  <interface name="org.andromeda.Store1">
+    <!-- Returns at once; CatalogueState tells the rest. The service does this by itself once a day while it is used,
+         and not on a metered network. -->
+    <method name="Refresh" />
+    <!-- Best match first, at most 200. Keys: id, name, summary, developer, verified (b), version, released (x, unix
+         seconds), license, categories (as), source, icon (a file, or empty). From the disk, without a network.
+         A query that names a program Linux has no version of ("photoshop") starts with the apps that do its work; those
+         also have instead-of, the program's name. -->
+    <method name="Search">
+      <arg name="query" type="s" direction="in" />
+      <arg name="limit" type="u" direction="in" />
+      <arg name="apps" type="aa{sv}" direction="out" />
+    </method>
+    <!-- (create | work | talk | play | learn | build | tools, how many apps stand there); each app stands in one. -->
+    <method name="Places">
+      <arg name="places" type="a(su)" direction="out" />
+    </method>
+    <!-- The jobs apps are compared for: (its name, such as "edit-photos", its place, two or three apps, the closest
+         first). -->
+    <method name="Tasks">
+      <arg name="tasks" type="a(ssas)" direction="out" />
+    </method>
+    <!-- Apps by id, with the keys of Search; one that is not in the catalogue is left out. -->
+    <method name="Apps">
+      <arg name="ids" type="as" direction="in" />
+      <arg name="apps" type="aa{sv}" direction="out" />
+    </method>
+    <!-- place: "" for all. order: new (the latest release first), kept (published by its own makers, then the latest
+         release) or name. total: how many the place has; at most 200 of them at once. -->
+    <method name="Browse">
+      <arg name="place" type="s" direction="in" />
+      <arg name="order" type="s" direction="in" />
+      <arg name="offset" type="u" direction="in" />
+      <arg name="limit" type="u" direction="in" />
+      <arg name="total" type="u" direction="out" />
+      <arg name="apps" type="aa{sv}" direction="out" />
+    </method>
+    <!-- Apps that go with these, the closest first, without the installed ones. -->
+    <method name="Similar">
+      <arg name="ids" type="as" direction="in" />
+      <arg name="limit" type="u" direction="in" />
+      <arg name="apps" type="aa{sv}" direction="out" />
+    </method>
+    <!-- A screenshot of AppPage as a file (PNG, JPEG or WebP), fetched from Flathub when it is not on disk yet. -->
+    <method name="Picture">
+      <arg name="address" type="s" direction="in" />
+      <arg name="file" type="s" direction="out" />
+    </method>
+    <!-- The permissions the user took from an app, in the words of Offer without ":ro"; also before it is installed. -->
+    <method name="Refused">
+      <arg name="id" type="s" direction="in" />
+      <arg name="permissions" type="as" direction="out" />
+    </method>
+    <!-- Whether the store may ask Flathub for download counts and GNOME's service (ODRS) for ratings: unasked, yes or no. -->
+    <method name="Opinions">
+      <arg name="answer" type="s" direction="out" />
+    </method>
+    <!-- The person's answer to that. Until it is yes, the four calls below fail with not-allowed and contact nobody. -->
+    <method name="AllowOpinions">
+      <arg name="yes" type="b" direction="in" />
+    </method>
+    <!-- How often Flathub sent the app out, in the last month and in all. Flathub is asked for one app at a time and at most
+         once a day, so ask when somebody opens the app's page. A failure means: show no number. -->
+    <method name="Downloads">
+      <arg name="id" type="s" direction="in" />
+      <arg name="month" type="t" direction="out" />
+      <arg name="all" type="t" direction="out" />
+    </method>
+    <!-- From the ratings service that GNOME runs for every desktop (ODRS), at most once a day for an app, and without saying
+         who asks. stars: how many people gave 1, 2, 3, 4 and 5. A review: stars (u), title, text, name, version, at (x, unix
+         seconds), mine (b, written here). The person's own comes first, then their language, then English. -->
+    <method name="Reviews">
+      <arg name="id" type="s" direction="in" />
+      <arg name="stars" type="at" direction="out" />
+      <arg name="reviews" type="aa{sv}" direction="out" />
+    </method>
+    <!-- Publishes a review for everybody to read: 1 to 5 stars, a title (3 to 70 letters), a text (15 to 3000) and the name
+         to show. Only of an app that is here, and one for each app. The app's version, the language and the distribution's
+         name go with it, and an identity made up for this one review. -->
+    <method name="WriteReview">
+      <arg name="id" type="s" direction="in" />
+      <arg name="stars" type="u" direction="in" />
+      <arg name="title" type="s" direction="in" />
+      <arg name="text" type="s" direction="in" />
+      <arg name="name" type="s" direction="in" />
+    </method>
+    <method name="TakeBackReview">
+      <arg name="id" type="s" direction="in" />
+    </method>
+    <!-- Takes one permission of Offer from an app or gives it back; it counts from the app's next start. -->
+    <method name="Refuse">
+      <arg name="id" type="s" direction="in" />
+      <arg name="permission" type="s" direction="in" />
+      <arg name="refuse" type="b" direction="in" />
+    </method>
+    <!-- The keys of Search and: description (as, paragraphs; a list item starts with "• "), release-notes (as),
+         screenshots (as, https addresses), links (a(ss): homepage, donation, bugtracker, …; address). From the disk. -->
+    <method name="AppPage">
+      <arg name="id" type="s" direction="in" />
+      <arg name="app" type="a{sv}" direction="out" />
+    </method>
+    <!-- Asks Flathub what an install brings, with everything the app needs that is not here yet: bytes to download, bytes
+         on disk, and shared, the part of the download that other apps use too. permissions: what the app may touch
+         without asking, the widest first: files:<place> with ":ro" for reading only (files:host is everything), network,
+         devices:all (the camera is one), devices:input|usb|kvm|shm, sockets:pulseaudio (sound and the microphone),
+         sockets:x11|ssh-auth|gpg-agent|pcsc|cups, features:bluetooth, bus:session, bus:system, talk:<service> and
+         system:<service> on those buses. Empty: it reaches nothing outside its sandbox by itself. -->
+    <method name="Offer">
+      <arg name="id" type="s" direction="in" />
+      <arg name="download" type="t" direction="out" />
+      <arg name="installed" type="t" direction="out" />
+      <arg name="shared" type="t" direction="out" />
+      <arg name="permissions" type="as" direction="out" />
+    </method>
+    <!-- (id, name, version, scope: user | system, source, bytes on disk) by name. -->
+    <method name="Installed">
+      <arg name="apps" type="a(ssssst)" direction="out" />
+    </method>
+    <!-- For this user, so without a password. Asking again while the job is in line returns the same number. -->
+    <method name="Install">
+      <arg name="id" type="s" direction="in" />
+      <arg name="job" type="u" direction="out" />
+    </method>
+    <!-- An install for one day: then the app goes again, and its own files with it if it had none before. A notice with a
+         button to keep it comes an hour before. It never goes while it is open, nor before that notice was on screen for
+         an hour with the computer on. -->
+    <method name="TryOut">
+      <arg name="id" type="s" direction="in" />
+      <arg name="job" type="u" direction="out" />
+    </method>
+    <!-- An app that was tried stays for good. was: somebody was trying it. -->
+    <method name="KeepTried">
+      <arg name="id" type="s" direction="in" />
+      <arg name="was" type="b" direction="out" />
+    </method>
+    <!-- Apps to install in one go: (student | creator | developer | home, ids). Only what the catalogue has. -->
+    <method name="Sets">
+      <arg name="sets" type="a(sas)" direction="out" />
+    </method>
+    <!-- The programs without a Linux version that people ask about most: (its name, id of the closest app). -->
+    <method name="StandIns">
+      <arg name="programs" type="a(ss)" direction="out" />
+    </method>
+    <!-- What several apps together bring, each part they share counted once; what is here counts as nothing. -->
+    <method name="Together">
+      <arg name="ids" type="as" direction="in" />
+      <arg name="download" type="t" direction="out" />
+      <arg name="installed" type="t" direction="out" />
+    </method>
+    <!-- The places an app can come from, the store's pick first. source: flathub, system (the distribution's packages) or
+         snap (only where snapd is set up; SnapOffer tells whether it has the app). name (what the distribution calls
+         itself, for system), version, download (t, bytes with what the app needs), bytes (t, on disk), here (b, this one
+         is installed). Nobody is asked over the network. -->
+    <method name="Sources">
+      <arg name="id" type="s" direction="in" />
+      <arg name="sources" type="aa{sv}" direction="out" />
+    </method>
+    <!-- Asks the Snap Store for the app: version, download (t), publisher, verified (b), sandboxed (b; a snap that is not
+         can do what the user's account can). Empty: it has none. -->
+    <method name="SnapOffer">
+      <arg name="id" type="s" direction="in" />
+      <arg name="snap" type="a{sv}" direction="out" />
+    </method>
+    <!-- An install from one of the Sources. system and snap are for everyone on the computer and ask for the
+         administrator's password; the job is cancelled when it is not given. An install from system cannot be stopped once
+         it runs. -->
+    <method name="InstallFrom">
+      <arg name="id" type="s" direction="in" />
+      <arg name="source" type="s" direction="in" />
+      <arg name="job" type="u" direction="out" />
+    </method>
+    <!-- delete_data: also the app's own files (~/.var/app/<id>), for good. A system-wide app asks for the password. -->
+    <method name="Remove">
+      <arg name="id" type="s" direction="in" />
+      <arg name="delete_data" type="b" direction="in" />
+      <arg name="job" type="u" direction="out" />
+    </method>
+    <!-- Asks the sources of the installed apps. apps: the keys of Search ("version" is the new one, "" when the
+         catalogue does not know the app) and here (s, the version installed), download (t), wants (as, permissions of
+         Offer that the version here does not have), open (b, it runs, so the new version comes with its next start),
+         kept (b, the user said no to this version), news (as, what changed). shared: how many of the parts that apps
+         share are old, and bytes to download for them. -->
+    <method name="Updates">
+      <arg name="apps" type="aa{sv}" direction="out" />
+      <arg name="shared" type="u" direction="out" />
+      <arg name="shared_download" type="t" direction="out" />
+    </method>
+    <!-- The apps that got another version in the last 30 days, the latest first, whichever program updated them: the
+         keys of Search ("version" is the one here) and before (s, the version before), at (x, unix seconds), news. -->
+    <method name="Updated">
+      <arg name="apps" type="aa{sv}" direction="out" />
+    </method>
+    <!-- Brings the newest version, also one the user said no to before. A system-wide app asks for the password. -->
+    <method name="Update">
+      <arg name="id" type="s" direction="in" />
+      <arg name="job" type="u" direction="out" />
+    </method>
+    <!-- Updates the parts that apps share. -->
+    <method name="UpdateShared">
+      <arg name="job" type="u" direction="out" />
+    </method>
+    <!-- Brings the version before of Updated. The app stays there, also for other update tools (flatpak mask), until
+         its source has a newer version than the one it came from. -->
+    <method name="GoBack">
+      <arg name="id" type="s" direction="in" />
+      <arg name="job" type="u" direction="out" />
+    </method>
+    <!-- Says no to the version that Updates offers, or takes the no back; other update tools leave it alone too. -->
+    <method name="Keep">
+      <arg name="id" type="s" direction="in" />
+      <arg name="keep" type="b" direction="in" />
+    </method>
+    <!-- Removals of Flathub's apps wait this long, at most a minute, before they start (the others ask for the password): Cancel takes one back as if nothing
+         happened. They go on when the window that asked is closed. -->
+    <method name="RemoveSoon">
+      <arg name="ids" type="as" direction="in" />
+      <arg name="delete_data" type="b" direction="in" />
+      <arg name="seconds" type="u" direction="in" />
+      <arg name="jobs" type="au" direction="out" />
+    </method>
+    <!-- The apps here by name: the keys of Search ("version" is the one here) and mine (b, installed for this user),
+         bytes (t, on disk), permissions (as, what it may touch now), since (x, when the store first saw it here), until (x,
+         when its day is over; only an app that somebody tries has it).
+         Of the distribution's packages and the snaps only the apps that the catalogue knows: their source is system or snap,
+         and their permissions are "full" (what the user's account can) or "snap" (what snapd lets it), and launch (s) is
+         the desktop file that starts them, without ".desktop". -->
+    <method name="Yours">
+      <arg name="apps" type="aa{sv}" direction="out" />
+    </method>
+    <!-- Bytes that the apps' own files (~/.var/app/ID) take. It counts them, so it can take a moment. -->
+    <method name="OwnFiles">
+      <arg name="ids" type="as" direction="in" />
+      <arg name="bytes" type="at" direction="out" />
+    </method>
+    <!-- A waiting job leaves the line, the running one stops. -->
+    <method name="Cancel">
+      <arg name="job" type="u" direction="in" />
+    </method>
+    <method name="ClearEnded" />
+    <!-- A job ended: ask Installed again. -->
+    <signal name="InstalledChanged" />
+    <!-- (state: empty | loading | ready | failed, number of apps, when Flathub's file was fetched in unix seconds,
+         reason, message). failed keeps the last good apps. -->
+    <property name="CatalogueState" type="(suxss)" access="read" />
+    <!-- Every job in line and the last 20 that ended, oldest first: (number, install | remove | update | back | shared,
+         app id, "" for shared, waiting | running | done | failed | cancelled, bytes done, bytes to download, reason,
+         message, source: flathub | system | snap). -->
+    <property name="Jobs" type="a(usssttsss)" access="read" />
+  </interface>
+</node>

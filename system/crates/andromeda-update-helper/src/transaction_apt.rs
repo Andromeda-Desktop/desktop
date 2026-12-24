@@ -8,6 +8,8 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
+use crate::apps::{Report, Stop};
+
 pub enum Event {
     /// (stage, percent 0-100, package)
     Progress(String, i32, String),
@@ -113,7 +115,7 @@ pub fn upgrade(
     };
     before_commit(&targets)?;
     if apt_installs || !removed.is_empty() {
-        apt_upgrade(&command, !removed.is_empty(), events)?;
+        apt_run(&command, !removed.is_empty(), &mut |e| drop(events.send(e)))?;
     }
     if !snaps.is_empty() {
         let _ = events.send(Event::Progress("snaps".into(), 0, String::new()));
@@ -175,7 +177,7 @@ fn upgrade_andromeda(
         explicit(&targets[..targets.len() - removed.len()], &removed, accepted)?
     };
     before_commit(&targets)?;
-    apt_upgrade(&command, !removed.is_empty(), events)?;
+    apt_run(&command, !removed.is_empty(), &mut |e| drop(events.send(e)))?;
     Ok(Outcome { targets, questions, committed: true })
 }
 
@@ -271,7 +273,93 @@ pub fn repair(_targets: &[String], _journal_time: std::time::SystemTime) -> Resu
     Ok(())
 }
 
-fn apt_upgrade(action: &[String], remove: bool, events: &tokio::sync::mpsc::UnboundedSender<Event>) -> Result<()> {
+/// Installs one package with what it needs. A plan that removes something stops it: nobody was asked about that.
+pub fn install(package: &str, report: &Report, before_commit: &mut dyn FnMut(&[String]) -> Result<()>) -> Result<()> {
+    // Old lists name files that the servers no longer have. Without a connection the files may still be here.
+    match apt_get().args(["-qq", "update"]).output() {
+        Ok(out) if out.status.success() => {}
+        Ok(out) => log::warn!("apt-get update: {}", String::from_utf8_lossy(&out.stderr).trim()),
+        Err(e) => log::warn!("apt-get update: {e}"),
+    }
+    let action = ["install".to_owned(), package.to_owned()];
+    let (mut targets, removed) = simulate(&action)?;
+    if !removed.is_empty() {
+        return Err(Stop::error("conflict", format!("{package} would remove {}", removed.join(", "))));
+    }
+    if targets.is_empty() {
+        return Ok(());
+    }
+    let total = uris(&action)?;
+    before_commit(&targets)?;
+    report(0, total);
+    // The versions that were planned, and no other.
+    targets.retain(|t| t.split_once(' ').is_some_and(|(name, _)| name == package));
+    let pinned = targets.first().and_then(|t| t.split_once(' ')).map(|(name, version)| format!("{name}={version}"));
+    let action = ["install".to_owned(), pinned.unwrap_or_else(|| package.to_owned())];
+    apt_run(&action, false, &mut |Event::Progress(stage, percent, _)| {
+        let part = if stage == "download" { u64::try_from(percent).unwrap_or(0) } else { 100 };
+        report(total / 100 * part, total);
+    })
+    .map_err(|e| why(&e))
+}
+
+/// Removes one package. Its settings stay, as `apt remove` leaves them.
+pub fn remove(package: &str, before_commit: &mut dyn FnMut(&[String]) -> Result<()>) -> Result<()> {
+    let action = ["remove".to_owned(), package.to_owned()];
+    let (_, removed) = simulate(&action)?;
+    let others: Vec<&str> = removed.iter().map(String::as_str).filter(|name| *name != package).collect();
+    if !others.is_empty() {
+        return Err(Stop::error("needed", format!("{} needs {package}", others.join(", "))));
+    }
+    if removed.is_empty() {
+        return Ok(());
+    }
+    before_commit(&[format!("-{package}")])?;
+    apt_run(&action, true, &mut |_| {}).map_err(|e| why(&e))
+}
+
+/// What apt would install or upgrade, and what it would remove.
+fn simulate(action: &[String]) -> Result<(Vec<String>, Vec<String>)> {
+    let sim = apt_get().arg("-s").args(action).output().context("apt-get -s")?;
+    if !sim.status.success() {
+        return Err(why(&anyhow::anyhow!("{}", String::from_utf8_lossy(&sim.stderr).trim().to_owned())));
+    }
+    Ok(plan(&String::from_utf8_lossy(&sim.stdout)))
+}
+
+/// Bytes that apt would download.
+fn uris(action: &[String]) -> Result<u64> {
+    let out = apt_get().args(["-qq", "-y", "--print-uris"]).args(action).output().context("apt-get --print-uris")?;
+    Ok(uri_bytes(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// `'address' file bytes hash` lines.
+fn uri_bytes(text: &str) -> u64 {
+    let lines = text.lines().filter(|line| line.starts_with('\''));
+    lines.filter_map(|line| line.split_whitespace().nth(2)?.parse::<u64>().ok()).sum()
+}
+
+/// The reason word for what apt said.
+fn why(e: &anyhow::Error) -> anyhow::Error {
+    let text = format!("{e:#}");
+    let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
+    let reason = if has(&["enough free space", "No space left"]) {
+        "space"
+    } else if has(&["Unable to locate package", "has no installation candidate"]) {
+        "gone"
+    } else if has(&["cannot be authenticated", "GPG error", "not signed"]) {
+        "signature"
+    } else if has(&["Failed to fetch", "Unable to fetch", "Temporary failure", "Could not connect"]) {
+        "network"
+    } else if has(&["unmet dependencies"]) {
+        "update-first"
+    } else {
+        "other"
+    };
+    Stop::error(reason, text)
+}
+
+fn apt_run(action: &[String], remove: bool, report: &mut dyn FnMut(Event)) -> Result<()> {
     // --no-remove: a removal that appears after the plan aborts instead of being taken. `remove`: `action` names the
     // accepted removals and a simulation of it removed nothing else (`explicit`).
     let mut child = apt_get()
@@ -300,7 +388,7 @@ fn apt_upgrade(action: &[String], remove: bool, events: &tokio::sync::mpsc::Unbo
     if let Some(stdout) = child.stdout.take() {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             if let Some(event) = status(&line) {
-                let _ = events.send(event);
+                report(event);
             } else {
                 eprintln!("{line}");
                 // `pmerror:pkg:percent:text`: dpkg's error for one package.
@@ -343,6 +431,18 @@ fn failure_lines(output: &[String]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_install_knows_its_size_and_its_trouble() {
+        let text =
+            "'http://a/b_1%2b1.deb' b_1+1.deb 191112 MD5Sum:9c\n'http://a/c.deb' c.deb 88 SHA256:1\nReading 7 8 9\n";
+        assert_eq!(uri_bytes(text), 191_200);
+        let reason = |text: &str| crate::apps::reason_of(&why(&anyhow::anyhow!("{text}")));
+        assert_eq!(reason("E: Unable to locate package x"), "gone");
+        assert_eq!(reason("E: You don't have enough free space in /var/cache/apt/archives/."), "space");
+        assert_eq!(reason("E: Failed to fetch http://a  Temporary failure resolving 'a'"), "network");
+        assert_eq!(reason("E: Unable to correct problems, you have held broken packages."), "other");
+    }
 
     #[test]
     fn plan_lists_upgrades_and_removals() {

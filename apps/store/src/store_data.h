@@ -1,0 +1,221 @@
+#pragma once
+
+#include "dbus/andromeda/store_service.h"
+
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+// What the window shows, asked from the store's service once and kept. A getter returns what is known now: the first
+// call for something asks for it, and `changed` runs when the answer is in.
+class StoreData {
+public:
+  struct Callbacks {
+    std::function<void()> changed; // the pages show something new
+    std::function<void()> jobs;    // only the state of installs moved on
+    std::function<void(const std::string& name, bool failed)> stayed; // a removal failed, or was taken back
+  };
+
+  StoreData(SessionBus& bus, Callbacks callbacks);
+
+  enum class Stock : std::uint8_t { Unknown, Loading, Ready, Failed };
+  [[nodiscard]] Stock stock() const noexcept { return m_stock; }
+  [[nodiscard]] const std::string& stockReason() const noexcept { return m_stockReason; }
+  // Asks Flathub again after a failure.
+  void retry();
+
+  using Places = std::vector<std::pair<std::string, std::uint32_t>>;
+  [[nodiscard]] const Places& places();
+  [[nodiscard]] const std::vector<StoreTask>& tasks();
+  [[nodiscard]] const StoreTask* task(const std::string& id);
+  [[nodiscard]] const std::vector<StoreSet>& sets();
+  // Well-known programs without a Linux version, each with the id of the closest app.
+  [[nodiscard]] const std::vector<std::pair<std::string, std::string>>& standIns();
+  // Bytes to download for apps together; nullopt while nobody knows.
+  [[nodiscard]] std::optional<std::uint64_t> together(const std::vector<std::string>& ids);
+  // The apps of a task; empty until every one is known.
+  [[nodiscard]] std::vector<StoreApp> appsOf(const StoreTask& task);
+
+  struct List {
+    std::uint32_t total = 0;
+    std::vector<StoreApp> apps;
+    bool loading = true;
+  };
+  // At least `count` apps of a place, or all that it has. `order` as in StoreBusService::browse.
+  [[nodiscard]] const List& browse(const std::string& place, const std::string& order, std::uint32_t count);
+  [[nodiscard]] const List& search(const std::string& query);
+  // Apps that go with `id`, or with everything installed for "".
+  [[nodiscard]] const List& similar(const std::string& id);
+
+  // nullptr while the answer is on its way; a known failure is an empty optional.
+  [[nodiscard]] const std::optional<StorePage>* page(const std::string& id);
+  [[nodiscard]] const std::optional<StoreOffer>* offer(const std::string& id);
+  // Forgets an offer that Flathub did not answer, so that the next look asks again.
+  void askOfferAgain(const std::string& id) { m_offers.erase(id); }
+  // The places an app can come from, the store's pick first; empty until they are known.
+  [[nodiscard]] const std::vector<StoreSource>& sources(const std::string& id);
+  // The place an install would use, or the one the installed app came from. It has no facts of a snap that nobody asked for.
+  [[nodiscard]] StoreSource source(const std::string& id);
+  void choose(const std::string& id, const std::string& source) { m_chosen[id] = source; }
+  // Asks the Snap Store. nullptr while the answer is on its way; an empty optional: it has no such app.
+  [[nodiscard]] const std::optional<StoreSource>* snap(const std::string& id);
+  // The file of a screenshot; empty when it cannot be fetched.
+  [[nodiscard]] const std::optional<std::string>* picture(const std::string& address);
+  // Everything the app can touch, or could if it was not taken from it; nullopt while nobody knows.
+  [[nodiscard]] std::optional<std::vector<std::string>> reach(const std::string& id);
+  [[nodiscard]] const std::vector<std::string>& refused(const std::string& id);
+  void refuse(const std::string& id, const std::vector<std::string>& words, bool refuse);
+
+  // Whether the store may ask what others make of an app. Until that is Yes, the two below ask nobody.
+  enum class Opinions : std::uint8_t { Unknown, Unasked, Yes, No };
+  [[nodiscard]] Opinions opinions();
+  void allowOpinions(bool yes);
+  // Each asks a service about this one app, so only the app's own pages call them. nullptr while the answer is on its
+  // way; an empty optional: the service does not answer.
+  [[nodiscard]] const std::optional<StoreDownloads>* downloads(const std::string& id);
+  [[nodiscard]] const std::optional<StoreRatings>* ratings(const std::string& id);
+  // `done` gets the reason of a failure, or nothing.
+  void writeReview(const std::string& id, const StoreReview& review, std::function<void(std::string reason)> done);
+  void takeBackReview(const std::string& id, std::function<void(std::string reason)> done);
+
+  // The app an address names: its id, or the id without the ".desktop" that old addresses end in.
+  void find(const std::string& id, std::function<void(const std::string& id)> done);
+  [[nodiscard]] const std::vector<StoreInstalled>& installed() const noexcept { return m_installed; }
+  [[nodiscard]] const StoreInstalled* installed(const std::string& id) const;
+
+  // Where an app stands between the store and this computer.
+  struct State {
+    enum class Kind : std::uint8_t { Available, Waiting, Installing, Removing, Installed, Failed } kind = Kind::Available;
+    std::uint64_t done = 0;
+    std::uint64_t total = 0;
+    std::uint32_t job = 0;
+    std::string reason;  // of Failed, or why the app stayed
+    bool stayed = false; // Installed, and the last removal failed
+    std::string source;  // where the app comes from: flathub, system or snap
+    bool fixed = false;  // it runs, and nothing can stop it
+    [[nodiscard]] float progress() const noexcept {
+      return total == 0 ? 0.0F : static_cast<float>(static_cast<double>(done) / static_cast<double>(total));
+    }
+    [[nodiscard]] bool busy() const noexcept { return kind == Kind::Waiting || kind == Kind::Installing || kind == Kind::Removing; }
+  };
+  [[nodiscard]] State state(const std::string& id) const;
+  void install(const std::string& id);
+  // For a day, from Flathub.
+  void tryOut(const std::string& id);
+  void keepTried(const std::string& id);
+  // Gone from the lists at once; within kUndo they come back with undoRemove().
+  static constexpr std::chrono::seconds kUndo{10};
+  void remove(const std::vector<std::string>& ids, bool ownFiles);
+  void undoRemove();
+  // A removal of the app waits or runs, or it just ended and the list still has the app.
+  [[nodiscard]] bool leaving(const std::string& id) const;
+  void cancel(const std::string& id);
+
+  // What the desktop knows about the use of apps, by the app's id.
+  struct Use {
+    // Local days counted from 1970 (AppOpenedLog).
+    std::map<std::string, std::int64_t> opened;
+    std::optional<std::int64_t> since; // the record's first day
+    // The part of the battery that each app used in the last seven days, 0 to 1, by the name of its window or its id in
+    // small letters; empty without a battery record.
+    std::map<std::string, double> battery;
+  };
+  [[nodiscard]] const Use& use() const noexcept { return m_use; }
+  void askUse();
+  [[nodiscard]] double batteryOf(const std::string& id) const;
+  // Bytes of the apps' own files; nullopt while they are counted.
+  [[nodiscard]] std::optional<std::uint64_t> ownFiles(const std::vector<std::string>& ids);
+  // Apps by id, for a list from a file; empty until they are known.
+  [[nodiscard]] const List& listed(const std::vector<std::string>& ids);
+
+  // An update as the page lists it: one that is done stays in its place until the page is left.
+  struct Update {
+    StoreUpdate about;
+    bool done = false;
+  };
+  struct Updates {
+    // Nothing is known before the first answer.
+    bool loading = true;
+    // Why the last look failed; what is known from before stays.
+    std::string reason;
+    std::vector<Update> apps;
+    std::uint32_t sharedParts = 0;
+    std::uint64_t sharedBytes = 0;
+    bool sharedDone = false;
+    std::vector<StoreUpdated> lately;
+  };
+  [[nodiscard]] const Updates& updates() const noexcept { return m_updates; }
+  [[nodiscard]] const Update* update(const std::string& id) const;
+  // How many wait for the user.
+  [[nodiscard]] std::size_t updatesReady() const;
+  void askUpdates();
+  // Takes the ones that are done off the list.
+  void tidyUpdates();
+  // Where the last update of an app is, or the way back; "" for what apps share. Installed: it just ended well.
+  [[nodiscard]] State updateState(const std::string& id) const;
+  void startUpdate(const std::string& id);
+  void cancelUpdate(const std::string& id);
+  void goBack(const std::string& id);
+  void keep(const std::string& id, bool keep);
+
+private:
+  void forget();
+  void askInstalled();
+  void askSources(const std::string& id);
+  void askRatings(const std::string& id);
+  void jobsMoved();
+  void setCatalogue(const StoreCatalogue& catalogue);
+  void setUpdates(StoreUpdates found);
+  [[nodiscard]] std::set<std::uint32_t> endedJobs() const;
+
+  StoreBusService m_store;
+  Callbacks m_callbacks;
+  Stock m_stock = Stock::Unknown;
+  std::string m_stockReason;
+  // Grows when the catalogue changes: an answer from before is dropped.
+  std::uint32_t m_generation = 0;
+  std::optional<Places> m_places;
+  std::optional<std::vector<StoreTask>> m_tasks;
+  std::optional<std::vector<StoreSet>> m_sets;
+  std::optional<std::vector<std::pair<std::string, std::string>>> m_standIns;
+  std::map<std::vector<std::string>, std::optional<std::uint64_t>> m_together;
+  std::map<std::string, StoreApp> m_apps;
+  std::set<std::string> m_askedApps;
+  std::map<std::string, List> m_lists;
+  // Asked and unanswered: the entry is there without a value of its own.
+  template <typename T> struct Asked {
+    bool answered = false;
+    std::optional<T> value;
+  };
+  std::map<std::string, Asked<StorePage>> m_pages;
+  std::map<std::string, Asked<StoreOffer>> m_offers;
+  std::map<std::string, Asked<std::string>> m_pictures;
+  std::map<std::string, std::vector<StoreSource>> m_sources;
+  std::map<std::string, Asked<StoreSource>> m_snaps;
+  std::optional<Opinions> m_opinions;
+  std::map<std::string, Asked<StoreDownloads>> m_downloads;
+  std::map<std::string, Asked<StoreRatings>> m_ratings;
+  std::map<std::string, std::string> m_chosen;
+  std::map<std::string, std::vector<std::string>> m_refused;
+  std::vector<StoreInstalled> m_installed;
+  // An install the service refused before it became a job.
+  std::map<std::string, std::string> m_refusedInstalls;
+  // The last removal that can be taken back.
+  std::vector<std::string> m_removed;
+  // Apps that are on their way out, and the jobs that had ended when the installed ones were last asked for.
+  std::set<std::string> m_leaving;
+  std::set<std::uint32_t> m_listed;
+  Use m_use;
+  std::map<std::string, std::optional<std::uint64_t>> m_ownFiles;
+  std::map<std::string, std::string> m_refusedRemovals;
+  Updates m_updates;
+  std::map<std::string, std::string> m_refusedUpdates;
+  // Jobs that ended before the last look at the updates: the list tells more about them.
+  std::set<std::uint32_t> m_settled;
+  std::uint32_t m_updatesLook = 0;
+};

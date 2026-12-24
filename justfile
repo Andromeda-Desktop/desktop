@@ -25,6 +25,7 @@ system:
     cd system && ../tools/build.sh cargo clippy --all-targets -- -D warnings
     cd system && ../tools/build.sh cargo test
     cd system && ../tools/build.sh cargo build
+    dbus-run-session -- system/tests/store_bus.py || [ $? = 77 ]
     system/tests/mock_bus.sh
     system/tests/sleep_report_bus.sh
     system/tests/boot_report_bus.sh

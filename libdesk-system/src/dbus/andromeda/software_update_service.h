@@ -111,6 +111,8 @@ public:
   void markNewsRead();
   // System (helper, root) and Apps (flatpak, as the user) together. While a run goes on, a request waits for it.
   void upgrade();
+  // The system alone, for a page that updates apps one by one.
+  void upgradeSystem();
   // Only the Andromeda repository packages (helper, root); not gated by the Arch news.
   void upgradeAndromeda();
   // Runs the last update again, full or Andromeda-only.

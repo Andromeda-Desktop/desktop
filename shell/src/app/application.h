@@ -93,6 +93,7 @@
 #include "system/idle_dim.h"
 #include "system/location_service.h"
 #include "system/lock_keys_service.h"
+#include "system/app_opened.h"
 #include "system/screen_time_service.h"
 #include "system/weather_service.h"
 #include "theme/desktop_theme.h"
@@ -532,6 +533,7 @@ private:
   std::shared_ptr<SoundPlayer> m_soundPlayer;
 
   ScreenTimeService m_screenTimeService;
+  AppOpened m_appOpened;
 
   GlSharedContext m_glShared;
   // Pending m_glShared.initialize() on a worker thread; destroyed before m_glShared, so it waits for the worker.
