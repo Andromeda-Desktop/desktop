@@ -359,6 +359,10 @@ namespace andromeda::stall {
       if (detail::gFrozenTid.load() != m_tid && allowFreeze(now)) {
         detail::gFrozenTid.store(m_tid);
         writeFreeze(start, now);
+        // finishFreeze() frees the thread only for a report that was written.
+        if (m_freezePath.empty()) {
+          detail::gFrozenTid.store(0);
+        }
       }
       // The pass may have ended before disarm() could see the freeze.
       if (m_startNs.load() != start) {
