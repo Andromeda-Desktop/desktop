@@ -1,8 +1,9 @@
+#include "config/config_service.h"
 #include "dbus/andromeda/system_health_service.h"
 #include "dbus/logind/power_config_service.h"
-#include "config/config_service.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_pages.h"
+#include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_search.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_window.h"
@@ -191,16 +192,20 @@ void SettingsWindow::highlightPlace(const settings::SettingsContentContext& ctx)
   }
   Flex* row = nullptr;
   for (Node* node = label->parent(); node != nullptr && node != m_contentContainer; node = node->parent()) {
-    if (auto* flex = dynamic_cast<Flex*>(node);
-        flex != nullptr && flex->direction() == FlexDirection::Horizontal && flex->hasCover()) {
+    if (auto* flex = dynamic_cast<Flex*>(node); flex != nullptr
+        && (dynamic_cast<settings::pieces::Piece*>(node) != nullptr
+            || (flex->direction() == FlexDirection::Horizontal && flex->hasCover()))) {
       row = flex;
       break;
     }
   }
   ctx.setScrollTarget(row != nullptr ? static_cast<Node*>(row) : label);
   if (row != nullptr) {
+    const ColorSpec rest = row->fill();
     row->setFill(settings::selectionStyle().highlightFill);
-    row->setRadius(Style::scaledRadiusMd(ctx.scale));
-    ctx.fadeHighlight(*row, clearColorSpec());
+    if (dynamic_cast<settings::pieces::Piece*>(row) == nullptr) {
+      row->setRadius(Style::scaledRadiusMd(ctx.scale));
+    }
+    ctx.fadeHighlight(*row, rest);
   }
 }

@@ -13,6 +13,7 @@
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pages.h"
+#include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_selection_style.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -97,39 +98,71 @@ namespace {
     }
   }
 
-  // A row with an arrow: a press anywhere on it opens it, and its other controls stay above the press area.
-  bool bindRowOpener(Flex& row) {
-    page_rows::RowOpener* opener = nullptr;
-    std::vector<Node*> controls;
-    for (const auto& child : row.children()) {
-      if (auto* found = dynamic_cast<page_rows::RowOpener*>(child.get())) {
-        opener = found;
-        continue;
+  void findOpeners(Node& node, std::vector<page_rows::RowOpener*>& out) {
+    for (const auto& child : node.children()) {
+      if (auto* opener = dynamic_cast<page_rows::RowOpener*>(child.get())) {
+        out.push_back(opener);
+      } else {
+        findOpeners(*child, out);
       }
+    }
+  }
+
+  // A press anywhere on `row` opens it, and its other controls stay above the press area. It takes `hover` and `press`
+  // meanwhile, and its own fill after.
+  void coverWithOpener(
+      Flex& row, page_rows::RowOpener& opener, const ColorSpec& hover, const ColorSpec& press, const ColorSpec& rest
+  ) {
+    for (const auto& child : row.children()) {
       RowScan scan;
       scanRow(*child, child.get(), scan);
-      if (isRowControl(child.get()) || scan.controls > 0) {
-        controls.push_back(child.get());
+      if (child.get() != &opener && (isRowControl(child.get()) || scan.controls > 0)) {
+        child->setZIndex(2);
       }
     }
-    if (opener == nullptr) {
+    opener.setHitTestVisible(false);
+    auto area = ui::inputArea({.cursorShape = CursorShape::Pointer});
+    area->setOnClick([&opener](const InputArea::PointerData&) { opener.open(); });
+    area->setOnEnter([&row, hover](const InputArea::PointerData&) { row.setFill(hover); });
+    area->setOnLeave([&row, rest] { row.setFill(rest); });
+    area->setOnPress([&row, hover, press](const InputArea::PointerData& pointer) {
+      row.setFill(pointer.pressed ? press : hover);
+    });
+    row.setCover(std::move(area));
+  }
+
+  // A row with an arrow.
+  bool bindRowOpener(Flex& row) {
+    const auto& children = row.children();
+    const auto it = std::ranges::find_if(children, [](const auto& child) {
+      return dynamic_cast<page_rows::RowOpener*>(child.get()) != nullptr;
+    });
+    if (it == children.end()) {
       return false;
     }
-    for (Node* control : controls) {
-      control->setZIndex(2);
+    auto& opener = static_cast<page_rows::RowOpener&>(**it);
+    row.setRadius(opener.radius());
+    row.setRowOutset(opener.rowOutset());
+    coverWithOpener(
+        row, opener, colorSpecFromRole(ColorRole::Fill1), colorSpecFromRole(ColorRole::Fill2), clearColorSpec()
+    );
+    return true;
+  }
+
+  // A piece with one arrow in it.
+  bool bindPieceOpener(pieces::Piece& piece) {
+    std::vector<page_rows::RowOpener*> openers;
+    findOpeners(piece, openers);
+    if (openers.size() != 1) {
+      return false;
     }
-    opener->setHitTestVisible(false);
-    const auto fill = [&row](ColorSpec color) { row.setFill(color); };
-    auto area = ui::inputArea({.cursorShape = CursorShape::Pointer});
-    area->setOnClick([opener](const InputArea::PointerData&) { opener->open(); });
-    area->setOnEnter([fill](const InputArea::PointerData&) { fill(colorSpecFromRole(ColorRole::Fill1)); });
-    area->setOnLeave([fill] { fill(clearColorSpec()); });
-    area->setOnPress([fill](const InputArea::PointerData& press) {
-      fill(colorSpecFromRole(press.pressed ? ColorRole::Fill2 : ColorRole::Fill1));
-    });
-    row.setRadius(opener->radius());
-    row.setRowOutset(opener->rowOutset());
-    row.setCover(std::move(area));
+    constexpr float kHover = 0.05F;
+    constexpr float kPress = 0.1F;
+    const ColorSpec rest = piece.fill();
+    const auto towardsText = [&rest](float share) {
+      return fixedColorSpec(lerpColor(resolveColorSpec(rest), colorForRole(ColorRole::Label1), share));
+    };
+    coverWithOpener(piece, *openers.front(), towardsText(kHover), towardsText(kPress), rest);
     return true;
   }
 
@@ -553,6 +586,10 @@ namespace {
 
   void SettingsControlFactory::bindRowClicks(Node& root) {
     if (isRowControl(&root)) {
+      return;
+    }
+    if (auto* piece = dynamic_cast<pieces::Piece*>(&root);
+        piece != nullptr && (piece->hasCover() || bindPieceOpener(*piece))) {
       return;
     }
     auto* row = dynamic_cast<Flex*>(&root);

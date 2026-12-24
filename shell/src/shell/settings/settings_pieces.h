@@ -19,6 +19,9 @@ class Slider;
 // is a row of pictures, an amount a slider, an on or off thing one small piece.
 namespace settings::pieces {
 
+  // The grey plate every piece stands on. With one arrow in it, a press anywhere on it opens what the arrow does.
+  class Piece final : public Flex {};
+
   // Up to `columns` equal columns, fewer while one would be narrower than `minColumn` (surface px); a row's pieces are
   // equally high.
   class Grid final : public Flex {

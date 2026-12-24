@@ -75,10 +75,11 @@ namespace settings::pieces {
     };
 
     std::unique_ptr<Flex> plate(FlexDirection direction, float scale) {
-      auto piece = ui::flex(
-          direction,
-          {.fill = frameColors().cardFill, .radius = Style::scaledRadius(Tokens::radiusR12, scale), .fillWidth = true}
-      );
+      auto piece = std::make_unique<Piece>();
+      piece->setDirection(direction);
+      piece->setFill(frameColors().cardFill);
+      piece->setRadius(Style::scaledRadius(Tokens::radiusR12, scale));
+      piece->setFillWidth(true);
       return piece;
     }
 
