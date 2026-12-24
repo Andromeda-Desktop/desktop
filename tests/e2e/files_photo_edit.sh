@@ -65,7 +65,9 @@ i = Image.open(sys.argv[1]); e = i.getexif()
 print(*i.size, e.get_ifd(0x8769).get(0x9003), int(e.get_ifd(0x8825)[2][0]), e.get(0x0112, 1), sep="|")' "$1"
 }
 
+wait_log 0 "first frame at" 10 || fail "the window drew no first frame"
 wait_log 0 "listed [0-9]+ in" 10 || fail "the folder did not list"
+run "$ANDROMEDA" settle > /dev/null
 keys tap 102                                  # Home
 m=$(mark); keys mod control tap 5 mod none    # Ctrl+4
 wait_log "$m" "view gallery" || fail "Ctrl+4 did not open the Gallery"

@@ -53,6 +53,8 @@ namespace {
   constexpr float kDialTop = 24.0F;
   constexpr float kDialBody = 32.0F;
   constexpr float kPerDegree = 12.0F; // the ruler, px
+  constexpr float kNeedle = 3.0F;     // the line in the middle of the ruler
+  constexpr float kTick = 1.5F;
   constexpr int kSlices = 9;
   constexpr float kRing = 32.0F;
   constexpr auto kDoubleClick = std::chrono::milliseconds(400);
@@ -117,14 +119,14 @@ public:
       ticks->setClipChildren(true);
       ticks->setHitTestVisible(false);
       m_ticks = addChild(std::move(ticks));
-      m_mark = static_cast<Box*>(addChild(ui::box({.fill = role(ColorRole::AccentText), .radius = 1.5F * m_s})));
+      m_mark = static_cast<Box*>(addChild(ui::box({.fill = role(ColorRole::AccentText), .radius = kNeedle * m_s / 2.0F})));
     } else {
       auto strip = std::make_unique<Image>();
       strip->setRadius(radius);
       strip->setFit(ImageFit::Stretch);
       m_strip = static_cast<Image*>(addChild(std::move(strip)));
-      m_mark = static_cast<Box*>(addChild(ui::box({.fill = role(ColorRole::Label3), .radius = 2.0F * m_s})));
-      m_shade = static_cast<Box*>(addChild(ui::box({.radius = radius + (2.0F * m_s)})));
+      m_mark = static_cast<Box*>(addChild(ui::box({.fill = role(ColorRole::Label3), .radius = Tokens::spaceP2 * m_s})));
+      m_shade = static_cast<Box*>(addChild(ui::box({.radius = radius + (Tokens::spaceP2 * m_s)})));
       m_shade->setBorder(kDark, m_s);
       m_ring = static_cast<Box*>(addChild(ui::box({.radius = radius + m_s})));
       m_ring->setBorder(kWhite, 2.0F * m_s);
@@ -245,17 +247,17 @@ protected:
     const float w = width();
     const float headH = 16.0F * m_s;
     const LayoutSize text = m_text->Node::measure(renderer, LayoutConstraints::available(w, headH));
-    m_text->arrange(renderer, {.x = w - text.width - (2.0F * m_s), .y = 0.0F, .width = text.width, .height = headH});
+    m_text->arrange(renderer, {.x = w - text.width - (Tokens::spaceP2 * m_s), .y = 0.0F, .width = text.width, .height = headH});
     const float nameW = std::max(0.0F, w - text.width - (12.0F * m_s));
     const LayoutSize name = m_name->Node::measure(renderer, LayoutConstraints::available(nameW, headH));
-    m_name->arrange(renderer, {.x = 2.0F * m_s, .y = 0.0F, .width = std::min(nameW, name.width), .height = headH});
+    m_name->arrange(renderer, {.x = Tokens::spaceP2 * m_s, .y = 0.0F, .width = std::min(nameW, name.width), .height = headH});
     const float top = kDialTop * m_s;
     const float h = kDialBody * m_s;
     if (m_look.ruler) {
       place(m_plate, 0.0F, top, w, h);
       place(m_ticks, 0.0F, top, w, h);
       layoutTicks(w, h);
-      place(m_mark, std::round((w - (3.0F * m_s)) / 2.0F), top + (4.0F * m_s), 3.0F * m_s, h - (8.0F * m_s));
+      place(m_mark, std::round((w - (kNeedle * m_s)) / 2.0F), top + (4.0F * m_s), kNeedle * m_s, h - (8.0F * m_s));
     } else {
       place(m_strip, 0.0F, top, w, h);
       m_strip->layout(renderer);
@@ -335,7 +337,7 @@ private:
     const auto around = static_cast<int>(w / 2.0F / gap) + 1;
     const auto wanted = static_cast<std::size_t>((around * 2) + 1);
     while (m_tickBoxes.size() < wanted) {
-      m_tickBoxes.push_back(static_cast<Box*>(m_ticks->addChild(ui::box({.radius = 0.75F * m_s}))));
+      m_tickBoxes.push_back(static_cast<Box*>(m_ticks->addChild(ui::box({.radius = kTick * m_s / 2.0F}))));
     }
     const int middle = static_cast<int>(std::lround(m_value * 2.0F));
     for (std::size_t i = 0; i < m_tickBoxes.size(); ++i) {
@@ -350,7 +352,7 @@ private:
       const float height = (tall ? 16.0F : half % 2 == 0 ? 10.0F : 6.0F) * m_s;
       const float out = std::abs(x - (w / 2.0F)) / (w / 2.0F);
       m_tickBoxes[i]->setFill(role(ColorRole::Label1, (tall ? 0.95F : 0.5F) * (1.0F - (out * out * 0.85F))));
-      place(m_tickBoxes[i], x - (0.75F * m_s), h - (8.0F * m_s) - height, 1.5F * m_s, height);
+      place(m_tickBoxes[i], x - (kTick * m_s / 2.0F), h - (8.0F * m_s) - height, kTick * m_s, height);
     }
   }
 
@@ -405,7 +407,7 @@ LayoutRect PhotoEditor::stage(float width, float height, float s) {
   const float top = (kEdge + kCapsuleH + Tokens::spaceP24) * s;
   const float bottom = (kEdge + bar + Tokens::spaceP32) * s;
   const float side = std::min(Tokens::spaceP48 * s, width / 16.0F);
-  return {.x = side, .y = top, .width = std::max(1.0F, width - (2.0F * side)), .height = std::max(1.0F, height - top - bottom)};
+  return {.x = side, .y = top, .width = std::max(1.0F, width - side - side), .height = std::max(1.0F, height - top - bottom)};
 }
 
 void PhotoEditor::buildStage() {
@@ -1205,7 +1207,7 @@ void PhotoEditor::layoutBars(Renderer& renderer) {
   const float dialH = kDialH * s;
   const float bottomH = (static_cast<float>(4 / columns) * dialH) + (two ? rowGap : 0.0F) + (2.0F * Tokens::spaceP12 * s);
   const float top = h - edge - bottomH;
-  m_bar->arrange(renderer, {.x = edge, .y = top, .width = w - (2.0F * edge), .height = bottomH});
+  m_bar->arrange(renderer, {.x = edge, .y = top, .width = w - edge - edge, .height = bottomH});
   for (int i = 0; i < 4; ++i) {
     m_dials[static_cast<std::size_t>(i)]->arrange(
         renderer, {.x = edge + pad + (static_cast<float>(i % columns) * (cell + between)),
