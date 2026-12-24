@@ -25,6 +25,7 @@ namespace {
 
 } // namespace
 
+using launcher_detail::kApplicationsProviderId;
 using launcher_detail::kFavorite;
 using launcher_detail::kForget;
 using launcher_detail::kPastSearchProviderId;
