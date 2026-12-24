@@ -378,6 +378,6 @@ int main() {
     target.destroy();
     TEST_CHECK(waitFileWritten(std::filesystem::path(FileUtils::stateDir()) / "overrides.toml"));
   }
-  removeAfterWrites(dir);
+  std::filesystem::remove_all(dir);
   return 0;
 }
