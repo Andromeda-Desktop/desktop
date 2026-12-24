@@ -111,96 +111,19 @@ void TimeSidebar::addCalendars(float scale) {
 }
 
 void TimeSidebar::addMonth(float scale, float width) {
-  const float s = scale;
-  auto box = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * s, .paddingH = Tokens::spaceP4 * s});
-  auto head = ui::row({.align = FlexAlign::Center});
-  head->setPadding(0.0F, 0.0F, 0.0F, Tokens::spaceP4 * s);
-  auto name = time_parts::text(time_words::monthTitle(m_props.month), {.weight = FontWeight::SemiBold}, s);
-  name->setFlexGrow(1.0F);
-  head->addChild(std::move(name));
-  const auto step = [&](const char* symbol, const char* tooltip, std::chrono::months by) {
-    const float side = Tokens::sizeControlS * s;
-    head->addChild(
-        ui::button(
-            {.glyph = std::string(symbol),
-             .glyphSize = 14.0F * s,
-             .controlHeight = side,
-             .variant = ButtonVariant::Ghost,
-             .tooltip = tr(tooltip),
-             .padding = 0.0F,
-             .width = side,
-             .height = side,
-             .onClick = [this, to = m_props.month + by] { m_props.onMonth(to); }}
-        )
-    );
-  };
-  step("chevron-left", "month-before", std::chrono::months{-1});
-  step("chevron-right", "month-after", std::chrono::months{1});
-  box->addChild(std::move(head));
-
-  const float cell = std::floor((width - 2.0F * (Tokens::componentSidebarPadding + Tokens::spaceP4) * s) / 7.0F);
-  const float high = Tokens::sizeControlS * s;
-  auto letters = ui::row({.align = FlexAlign::Center});
-  for (int i = 0; i < 7; ++i) {
-    auto letter = time_parts::text(
-        tr("day-letter." + std::to_string((m_props.firstWeekday + i) % 7)),
-        {.size = Tokens::typeCaption.size, .color = colorSpecFromRole(ColorRole::Label2)}, s
-    );
-    letter->setMinWidth(cell);
-    letter->setTextAlign(TextAlign::Center);
-    letters->addChild(std::move(letter));
-  }
-  box->addChild(std::move(letters));
-
-  const local_days first{m_props.month / std::chrono::day{1}};
-  const int before = (static_cast<int>(std::chrono::weekday{first}.c_encoding()) - m_props.firstWeekday + 7) % 7;
-  auto weeks = ui::column({.align = FlexAlign::Stretch});
-  for (int week = 0; week < 6; ++week) {
-    const local_days monday = first + days{week * 7 - before};
-    const std::chrono::year_month_day start{monday};
-    if (week > 0 && start.year() / start.month() != m_props.month) {
-      break; // a week of the next month alone
-    }
-    auto row = ui::row({.align = FlexAlign::Center});
-    for (int i = 0; i < 7; ++i) {
-      const local_days day = monday + days{i};
-      const std::chrono::year_month_day date{day};
-      const bool here = date.year() / date.month() == m_props.month;
-      const bool today = day == m_props.today;
-      const bool chosen = day == m_props.day && !today;
-      auto hit = ui::row(
-          {.align = FlexAlign::Center,
-           .justify = FlexJustify::Center,
-           .width = cell,
-           .height = high,
-           .onClick = [this, day] { m_props.onDay(day); }}
-      );
-      auto disc = ui::row(
-          {.align = FlexAlign::Center,
-           .justify = FlexJustify::Center,
-           .fill = today ? time_parts::ink()
-               : chosen  ? colorSpecFromRole(ColorRole::Fill3)
-                         : clearColorSpec(),
-           .radius = 11.0F * s,
-           .width = 22.0F * s,
-           .height = 22.0F * s}
-      );
-      disc->addChild(
-          time_parts::text(
-              std::to_string(static_cast<unsigned>(date.day())),
-              {.size = Tokens::typeCaption.size,
-               .weight = today || chosen ? FontWeight::SemiBold : FontWeight::Medium,
-               .color = today ? time_parts::onInk() : colorSpecFromRole(here ? ColorRole::Label1 : ColorRole::Label3)},
-              s
-          )
-      );
-      hit->addChild(std::move(disc));
-      row->addChild(std::move(hit));
-    }
-    weeks->addChild(std::move(row));
-  }
-  box->addChild(std::move(weeks));
-  addChild(std::move(box));
+  const float inner = width / scale - 2.0F * (Tokens::componentSidebarPadding + Tokens::spaceP4);
+  auto month = time_parts::smallMonth(
+      {.month = m_props.month,
+       .today = m_props.today,
+       .day = m_props.day,
+       .firstWeekday = m_props.firstWeekday,
+       .cell = std::floor(inner / 7.0F),
+       .onDay = m_props.onDay,
+       .onMonth = m_props.onMonth},
+      scale
+  );
+  month->setPadding(0.0F, Tokens::spaceP4 * scale);
+  addChild(std::move(month));
 }
 
 StatusRow* TimeSidebar::selectedRow() const {

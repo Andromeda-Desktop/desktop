@@ -28,8 +28,9 @@ _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic'
 
 _app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'
 _time_app = shared_library('andromeda-time',
-  sources: files('src/app_main.cpp', 'src/quick_event.cpp', 'src/time_data.cpp', 'src/time_parts.cpp', 'src/time_ruler.cpp',
-    'src/time_rules.cpp', 'src/time_sidebar.cpp', 'src/time_today.cpp', 'src/time_window.cpp', 'src/time_words.cpp',
+  sources: files('src/app_main.cpp', 'src/quick_event.cpp', 'src/time_data.cpp', 'src/time_event.cpp',
+    'src/time_month.cpp', 'src/time_parts.cpp', 'src/time_ruler.cpp',
+    'src/time_rules.cpp', 'src/time_sidebar.cpp', 'src/time_today.cpp', 'src/time_week.cpp', 'src/time_window.cpp', 'src/time_words.cpp',
     'src/time_world.cpp'),
   dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _toml],
   cpp_args: _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"'],
@@ -58,6 +59,8 @@ if get_option('buildtype') != 'release'
   foreach name, sources : {
     'time_rules': ['src/time_rules.cpp'],
     'quick_event': ['src/quick_event.cpp'],
+    'time_event': ['src/time_event.cpp', 'src/time_parts.cpp', 'src/time_words.cpp', 'src/time_rules.cpp',
+      'src/time_data.cpp', 'src/quick_event.cpp'],
     'time_words': ['src/time_words.cpp', 'src/time_rules.cpp', 'src/time_data.cpp'],
   }
     test(name, executable(name + '_test',

@@ -71,6 +71,56 @@ TimePages::title(const std::string& title, const std::string& note, std::unique_
   return row;
 }
 
+std::unique_ptr<Flex> TimePages::steps(const Steps& steps, const Field* shown) const {
+  const float s = m_scale;
+  const float side = Tokens::sizeControlM * s;
+  auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
+  if (shown != nullptr && !shown->says.empty()) {
+    row->addChild(time_parts::text(shown->says, {.color = colorSpecFromRole(ColorRole::Label2)}, s));
+  }
+  if (shown != nullptr && shown->undo) {
+    row->addChild(
+        ui::button(
+            {.text = tr("undo"),
+             .controlHeight = side,
+             .paddingH = Tokens::spaceP16 * s,
+             .radius = side / 2.0F,
+             .onClick = m_actions.undo,
+             .configure = [](Button& button) { button.setTabStop(true); }}
+        )
+    );
+  }
+  const auto arrow = [&](const char* symbol, const char* name, const std::function<void()>& onClick) {
+    row->addChild(
+        ui::button(
+            {.glyph = std::string(symbol),
+             .glyphSize = Tokens::sizeSymbol * s,
+             .controlHeight = side,
+             .tooltip = tr(name),
+             .padding = 0.0F,
+             .radius = side / 2.0F,
+             .width = side,
+             .height = side,
+             .onClick = onClick,
+             .configure = [](Button& button) { button.setTabStop(true); }}
+        )
+    );
+  };
+  arrow("chevron-left", steps.before, steps.onBefore);
+  row->addChild(
+      ui::button(
+          {.text = steps.middle,
+           .controlHeight = side,
+           .paddingH = Tokens::spaceP16 * s,
+           .radius = side / 2.0F,
+           .onClick = steps.onMiddle,
+           .configure = [](Button& button) { button.setTabStop(true); }}
+      )
+  );
+  arrow("chevron-right", steps.after, steps.onAfter);
+  return row;
+}
+
 std::unique_ptr<Flex> TimePages::closed() const {
   if (m_data.stock() == TimeData::Stock::Failed) {
     return ui::emptyState(
@@ -92,35 +142,16 @@ TimePages::today(local_days day, const Field& shown, Input** input, float width,
     note += (note.empty() ? "" : ". ") + m_data.weather();
   }
   note += note.empty() ? "" : ".";
-  auto steps = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
-  const auto step = [&](const char* symbol, const char* name, local_days to) {
-    const float side = Tokens::sizeControlM * s;
-    return ui::button(
-        {.glyph = std::string(symbol),
-         .glyphSize = Tokens::sizeSymbol * s,
-         .controlHeight = side,
-         .tooltip = tr(name),
-         .padding = 0.0F,
-         .radius = side / 2.0F,
-         .width = side,
-         .height = side,
-         .onClick = [this, to] { m_actions.show(to); },
-         .configure = [](Button& button) { button.setTabStop(true); }}
-    );
-  };
-  steps->addChild(step("chevron-left", "day-before", day - days{1}));
-  steps->addChild(
-      ui::button(
-          {.text = tr("today"),
-           .controlHeight = Tokens::sizeControlM * s,
-           .paddingH = Tokens::spaceP16 * s,
-           .radius = Tokens::sizeControlM * s / 2.0F,
-           .onClick = [this, now] { m_actions.show(now); },
-           .configure = [](Button& button) { button.setTabStop(true); }}
-      )
+  auto around = steps(
+      {.before = "day-before",
+       .after = "day-after",
+       .middle = tr("today"),
+       .onBefore = [this, day] { m_actions.show(day - days{1}); },
+       .onMiddle = [this, now] { m_actions.show(now); },
+       .onAfter = [this, day] { m_actions.show(day + days{1}); }},
+      nullptr
   );
-  steps->addChild(step("chevron-right", "day-after", day + days{1}));
-  page->addChild(title(dayTitle(day), note, std::move(steps)));
+  page->addChild(title(dayTitle(day), note, std::move(around)));
   if (m_data.stock() != TimeData::Stock::Ready) {
     page->addChild(closed());
     return scrolled(std::move(page), m_todayScroll, width, height);
@@ -350,11 +381,9 @@ std::unique_ptr<Node> TimePages::timeline(local_days day, float width) {
     auto area = ui::inputArea(
         {.tooltip = event.title + "\n" + range({}, event.span), .width = placed.width(), .height = placed.height()}
     );
-    if (!event.url.empty()) {
-      area->setCursorShape(CursorShape::Pointer);
-      area->setOnClick([this, url = event.url](const InputArea::PointerData&) { m_actions.open(url); });
-    }
-    area->setAccessible({.role = AccessibleRole::Label, .name = event.title + ", " + range({}, event.span)});
+    area->setCursorShape(CursorShape::Pointer);
+    area->setOnClick([this, event](const InputArea::PointerData&) { m_actions.edit(event); });
+    area->setAccessible({.role = AccessibleRole::Button, .name = event.title + ", " + range({}, event.span)});
     area->setFrameSize(block * m_scale, high * m_scale);
     sheet.add(std::move(area), x0, y, 4);
   }
@@ -444,7 +473,8 @@ std::unique_ptr<Flex> TimePages::plans(local_days day) {
             {.time = event.allDay ? tr("all-day-short") : clock({}, event.span.from),
              .symbol = m_data.sign(event.calendar),
              .title = event.title,
-             .note = noteOf(event)},
+             .note = noteOf(event),
+             .onClick = [this, event] { m_actions.edit(event); }},
             std::exchange(line, true), s
         )
     );
@@ -489,7 +519,8 @@ std::unique_ptr<Flex> TimePages::dayAfter(local_days day) {
             {.time = event.allDay ? tr("all-day-short") : clock({}, event.span.from),
              .symbol = m_data.sign(event.calendar),
              .title = event.title,
-             .note = noteOf(event)},
+             .note = noteOf(event),
+             .onClick = [this, event] { m_actions.edit(event); }},
             true, s
         )
     );

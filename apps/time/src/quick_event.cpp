@@ -478,4 +478,15 @@ namespace {
 
 } // namespace
 
+std::optional<int> readClock(std::string_view text) {
+  std::string word = lowered(text);
+  std::erase_if(word, [](unsigned char c) { return std::isspace(c) != 0; });
+  const auto clock = clockOf(word, true);
+  if (!clock.has_value()) {
+    return std::nullopt;
+  }
+  // A line guesses that "5:30" is in the afternoon; a form that shows "17:30" takes it as written.
+  return !clock->exact && clock->minutes >= 13 * 60 ? clock->minutes - 12 * 60 : clock->minutes;
+}
+
 QuickRead readQuickEvent(std::string_view line, local_seconds now) { return Reader(line, now).read(); }

@@ -10,6 +10,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -18,6 +19,9 @@
 
 class Input;
 class TimeSidebar;
+namespace time_event {
+  struct Draft;
+}
 
 // The Time app: one window over the shell's calendars and the user's cities.
 class TimeWindow final : public DeskApp {
@@ -28,7 +32,7 @@ public:
   ~TimeWindow() override;
 
 private:
-  enum class Page : std::uint8_t { Today, World };
+  enum class Page : std::uint8_t { Today, Week, Month, World };
 
   void startup() override;
   AppWindow& createWindow() override;
@@ -39,7 +43,10 @@ private:
 
   void rebuild();
   void go(Page page);
-  void showDay(std::chrono::local_days day);
+  void showDay(std::chrono::local_days day, Page page = Page::Today);
+  // The day, week or month before or after.
+  void step(int by);
+  [[nodiscard]] int firstWeekday() const;
   // Follows the clock while the window shows: the next build is at the next
   // minute.
   void followClock();
@@ -52,12 +59,23 @@ private:
   void openLink(const std::string& address);
   void openCalendarMenu(const std::string& calendar, float x, float y);
 
-  // An event in an hour that was found on the ruler.
-  void planEvent(time_rules::Span hour);
+  // `everyone`: with the hour in each of the cities.
+  void newEvent(time_rules::Span span, bool everyone);
+  // `span`: another time that the form starts with.
+  void openEvent(const TimeEvent& event, std::optional<time_rules::Span> span);
+  void showEvent(std::shared_ptr<time_event::Draft> draft);
+  void saveEvent(const time_event::Draft& draft);
+  void moveEvent(const TimeEvent& event, time_rules::Span span);
+  void removeEvent(const TimeEvent& event, Scope scope);
+  // Says how an edit ended, with Undo.
+  [[nodiscard]] TimeData::Done ended(const std::string& says, bool changed);
+  // After the control that calls it is done with its own event.
+  [[nodiscard]] std::function<void()> later(std::function<void()> run);
+  void closeSheet();
   void chooseCity();
   // 0: where the user is; past the last one: `city` is new.
   void editCity(std::size_t index, time_rules::City city);
-  void failed(const std::string& why);
+  void failed(const std::string& why, bool changed);
 
   DirectoryWatcher m_watcher;
   std::unique_ptr<TimeData> m_data;
@@ -72,6 +90,7 @@ private:
   std::chrono::year_month m_month{};
   TimePages::Field m_says;
   bool m_wantsFieldFocus = false;
+  bool m_late = false;                                           // a rebuild waits for a sheet or a drag
   std::optional<std::pair<std::size_t, std::size_t>> m_selected; // in the field, over a rebuild
   std::unique_ptr<ShownTimer> m_clock;
   std::vector<time_rules::Place> m_places; // read at the first use

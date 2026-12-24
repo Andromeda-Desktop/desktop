@@ -1,17 +1,70 @@
 #include "time_parts.h"
 
 #include "render/core/color.h"
+#include "render/scene/accessible.h"
+#include "render/scene/input_area.h"
+#include "time_words.h"
 #include "ui/builders.h"
+#include "ui/controls/focus_ring.h"
 #include "ui/style.h"
 
 #include <cmath>
 #include <utility>
+
+namespace {
+
+  class TargetNode final : public Node {
+  public:
+    TargetNode(time_parts::Target target, float scale) : m_radius(target.radius * scale) {
+      setSize(target.width * scale, target.height * scale);
+      auto area = ui::inputArea({.cursorShape = CursorShape::Pointer, .focusable = true, .tabStop = true});
+      area->setFrameSize(width(), height());
+      if (!target.tooltip.empty()) {
+        area->setTooltip(target.tooltip);
+      }
+      area->setAccessible({.role = AccessibleRole::Button, .name = std::move(target.name)});
+      area->setOnClick([onClick = std::move(target.onClick)](const InputArea::PointerData&) { onClick(); });
+      if (target.onHover) {
+        area->setOnEnter([onHover = target.onHover](const InputArea::PointerData&) { onHover(true); });
+        area->setOnLeave([onHover = target.onHover] { onHover(false); });
+      }
+      area->setOnFocusGain([this] { placeRing(); });
+      area->setOnFocusLoss([this] { placeRing(); });
+      area->setOnFocusVisibleChange([this] { placeRing(); });
+      m_area = static_cast<InputArea*>(addChild(std::move(area)));
+    }
+
+    // As the cover of a row it gets the row's size.
+    void setSize(float width, float height) override {
+      Node::setSize(width, height);
+      if (m_area != nullptr) {
+        m_area->setFrameSize(width, height);
+        placeRing();
+      }
+    }
+
+  private:
+    void placeRing() {
+      m_ring.sync(*this, FocusRing::wanted(m_area), {.width = width(), .height = height(), .radius = m_radius});
+    }
+
+    float m_radius;
+    InputArea* m_area = nullptr;
+    FocusRing m_ring;
+  };
+
+} // namespace
 
 namespace time_parts {
 
   ColorSpec ink() { return fixedColorSpec(withAlpha(palette.label1, 1.0F)); }
 
   ColorSpec onInk(float alpha) { return fixedColorSpec(withAlpha(palette.solidRegular, alpha)); }
+
+  ColorSpec covering(ColorRole fill) {
+    const Color over = resolveColorSpec(colorSpecFromRole(fill));
+    return fixedColorSpec(lerpColor(withAlpha(palette.solidRegular, 1.0F), withAlpha(over, 1.0F), over.a));
+  }
 
   void takeBlue() {
     const bool light = isLightPalette();
@@ -75,6 +128,10 @@ namespace time_parts {
     return *m_node.addChild(std::move(child));
   }
 
+  std::unique_ptr<Node> target(Target target, float scale) {
+    return std::make_unique<TargetNode>(std::move(target), scale);
+  }
+
   std::unique_ptr<Flex> heading(const std::string& title, const std::string& note, float s) {
     auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .minHeight = Tokens::sizeControlS * s});
     auto name = text(title, {.size = Tokens::typeTitle3.size, .weight = FontWeight::SemiBold}, s);
@@ -111,6 +168,21 @@ namespace time_parts {
     row->addChild(std::move(words));
     if (!content.end.empty()) {
       row->addChild(text(content.end, {.color = second}, s));
+    }
+    if (content.onClick) {
+      // The whole row, with a hover fill that reaches past its words.
+      row->setRowOutset(Tokens::spaceP8 * s);
+      row->setRadius(Style::scaledRadius(Tokens::radiusR8, s));
+      Flex* const body = row.get();
+      row->setCover(target(
+          {.radius = Tokens::radiusR8,
+           .name = content.title + ", " + content.time,
+           .tooltip = {},
+           .onClick = content.onClick,
+           .onHover =
+               [body](bool over) { body->setFill(over ? colorSpecFromRole(ColorRole::Fill1) : clearColorSpec()); }},
+          s
+      ));
     }
     cell->addChild(std::move(row));
     return cell;
@@ -167,6 +239,99 @@ namespace time_parts {
       );
     }
     return card;
+  }
+
+  std::unique_ptr<Flex> smallMonth(SmallMonth content, float s) {
+    using std::chrono::days;
+    using std::chrono::local_days;
+    using time_words::tr;
+    auto box = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * s});
+    auto head = ui::row({.align = FlexAlign::Center});
+    head->setPadding(0.0F, 0.0F, 0.0F, Tokens::spaceP4 * s);
+    auto name = text(time_words::monthTitle(content.month), {.weight = FontWeight::SemiBold}, s);
+    name->setFlexGrow(1.0F);
+    head->addChild(std::move(name));
+    const auto step = [&](const char* symbol, const char* tooltip, std::chrono::months by) {
+      const float side = Tokens::sizeControlS * s;
+      head->addChild(
+          ui::button(
+              {.glyph = std::string(symbol),
+               .glyphSize = 14.0F * s,
+               .controlHeight = side,
+               .variant = ButtonVariant::Ghost,
+               .tooltip = tr(tooltip),
+               .padding = 0.0F,
+               .width = side,
+               .height = side,
+               .onClick = [onMonth = content.onMonth, to = content.month + by] { onMonth(to); }}
+          )
+      );
+    };
+    step("chevron-left", "month-before", std::chrono::months{-1});
+    step("chevron-right", "month-after", std::chrono::months{1});
+    box->addChild(std::move(head));
+
+    const float cell = std::floor(content.cell * s);
+    const float high = Tokens::sizeControlS * s;
+    auto letters = ui::row({.align = FlexAlign::Center});
+    for (int i = 0; i < 7; ++i) {
+      auto letter = text(
+          tr("day-letter." + std::to_string((content.firstWeekday + i) % 7)),
+          {.size = Tokens::typeCaption.size, .color = colorSpecFromRole(ColorRole::Label2)}, s
+      );
+      letter->setMinWidth(cell);
+      letter->setTextAlign(TextAlign::Center);
+      letters->addChild(std::move(letter));
+    }
+    box->addChild(std::move(letters));
+
+    const local_days first{content.month / std::chrono::day{1}};
+    const int before = (static_cast<int>(std::chrono::weekday{first}.c_encoding()) - content.firstWeekday + 7) % 7;
+    auto weeks = ui::column({.align = FlexAlign::Stretch});
+    for (int week = 0; week < 6; ++week) {
+      const local_days monday = first + days{week * 7 - before};
+      const std::chrono::year_month_day start{monday};
+      if (week > 0 && start.year() / start.month() != content.month) {
+        break; // a week of the next month alone
+      }
+      auto row = ui::row({.align = FlexAlign::Center});
+      for (int i = 0; i < 7; ++i) {
+        const local_days day = monday + days{i};
+        const std::chrono::year_month_day date{day};
+        const bool here = date.year() / date.month() == content.month;
+        const bool today = day == content.today;
+        const bool chosen = day == content.day && !today;
+        auto hit = ui::row(
+            {.align = FlexAlign::Center,
+             .justify = FlexJustify::Center,
+             .width = cell,
+             .height = high,
+             .onClick = [onDay = content.onDay, day] { onDay(day); }}
+        );
+        auto disc = ui::row(
+            {.align = FlexAlign::Center,
+             .justify = FlexJustify::Center,
+             .fill = today ? ink()
+                 : chosen  ? colorSpecFromRole(ColorRole::Fill3)
+                           : clearColorSpec(),
+             .radius = 11.0F * s,
+             .width = 22.0F * s,
+             .height = 22.0F * s}
+        );
+        disc->addChild(text(
+            std::to_string(static_cast<unsigned>(date.day())),
+            {.size = Tokens::typeCaption.size,
+             .weight = today || chosen ? FontWeight::SemiBold : FontWeight::Medium,
+             .color = today ? onInk() : colorSpecFromRole(here ? ColorRole::Label1 : ColorRole::Label3)},
+            s
+        ));
+        hit->addChild(std::move(disc));
+        row->addChild(std::move(hit));
+      }
+      weeks->addChild(std::move(row));
+    }
+    box->addChild(std::move(weeks));
+    return box;
   }
 
 } // namespace time_parts

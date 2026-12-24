@@ -7,6 +7,7 @@
 #include "platform/input_events.h"
 #include "system/launch_context.h"
 #include "time/time_format.h"
+#include "time_event.h"
 #include "time_parts.h"
 #include "time_sidebar.h"
 #include "time_words.h"
@@ -130,7 +131,7 @@ void TimeWindow::startup() {
           .add = [this] { addTyped(); },
           .undo = [this] { undo(); },
           .open = [this](const std::string& url) { openLink(url); },
-          .plan = [this](Span hour) { planEvent(hour); },
+          .plan = [this](Span hour) { newEvent(hour, true); },
           .addCity = [this] { chooseCity(); },
           .editCity =
               [this](std::size_t city) {
@@ -145,6 +146,30 @@ void TimeWindow::startup() {
                   m_window->invalidate();
                 }
               },
+          .week = [this](local_days day) { showDay(day, Page::Week); },
+          .month = [this](local_days day) { showDay(day, Page::Month); },
+          .dates =
+              [this](bool nepali) {
+                state().set("/month/nepali", nepali);
+                rebuild();
+              },
+          .edit = [this](const TimeEvent& event) { openEvent(event, std::nullopt); },
+          .create = [this](Span span) { newEvent(span, false); },
+          .move = [this](const TimeEvent& event, Span span) { moveEvent(event, span); },
+          .remove =
+              [this](const TimeEvent& event) {
+                if (event.occurrence.has_value()) {
+                  openEvent(event, std::nullopt); // which ones is asked there
+                } else {
+                  removeEvent(event, Scope::All);
+                }
+              },
+          .settled =
+              [this] {
+                if (m_late) {
+                  rebuild();
+                }
+              },
       }
   );
 
@@ -153,7 +178,19 @@ void TimeWindow::startup() {
        .label = tr("command.new-event"),
        .group = "File",
        .shortcut = KeyChord{.sym = XKB_KEY_n, .modifiers = KeyMod::Ctrl},
-       .run = [this] { focusField(); }}
+       .run = [this] {
+         if (m_page != Page::Week && m_page != Page::Month) {
+           focusField();
+           return;
+         }
+         // The next whole hour, on the day that shows.
+         const local_days now = today();
+         const Span whole = dayIn({}, now);
+         const std::int64_t next = (std::time(nullptr) - whole.from) / kHour + 1;
+         const std::int64_t from =
+             instant({}, m_day + std::chrono::hours{m_day == now ? std::min<std::int64_t>(next, 23) : 9});
+         newEvent({.from = from, .to = from + kHour}, false);
+       }}
   );
   commands().add({.id = "file.add-city", .label = tr("add-city"), .group = "File", .run = [this] {
                     go(Page::World);
@@ -174,10 +211,24 @@ void TimeWindow::startup() {
        .run = [this] { showDay(today()); }}
   );
   commands().add(
+      {.id = "go.week",
+       .label = tr("week.title"),
+       .group = "Go",
+       .shortcut = KeyChord{.sym = XKB_KEY_2, .modifiers = KeyMod::Ctrl},
+       .run = [this] { go(Page::Week); }}
+  );
+  commands().add(
+      {.id = "go.month",
+       .label = tr("month-page.title"),
+       .group = "Go",
+       .shortcut = KeyChord{.sym = XKB_KEY_3, .modifiers = KeyMod::Ctrl},
+       .run = [this] { go(Page::Month); }}
+  );
+  commands().add(
       {.id = "go.world",
        .label = tr("world.title"),
        .group = "Go",
-       .shortcut = KeyChord{.sym = XKB_KEY_2, .modifiers = KeyMod::Ctrl},
+       .shortcut = KeyChord{.sym = XKB_KEY_4, .modifiers = KeyMod::Ctrl},
        .run = [this] { go(Page::World); }}
   );
   commands().add(
@@ -185,14 +236,14 @@ void TimeWindow::startup() {
        .label = tr("day-before"),
        .group = "Go",
        .shortcut = KeyChord{.sym = XKB_KEY_Left, .modifiers = KeyMod::Alt},
-       .run = [this] { showDay(m_day - days{1}); }}
+       .run = [this] { step(-1); }}
   );
   commands().add(
       {.id = "go.day-after",
        .label = tr("day-after"),
        .group = "Go",
        .shortcut = KeyChord{.sym = XKB_KEY_Right, .modifiers = KeyMod::Alt},
-       .run = [this] { showDay(m_day + days{1}); }}
+       .run = [this] { step(1); }}
   );
 }
 
@@ -216,11 +267,21 @@ AppWindow& TimeWindow::createWindow() {
   window.setTitleSlotBuilder([] { return ui::row({}); });
   window.setContentBuilder([this](Renderer&, float width, float height) {
     m_field = nullptr;
+    m_pages->leaveWeek();
     const auto selected = std::exchange(m_selected, std::nullopt);
+    const float scale = m_window->uiScale();
     if (m_page == Page::World) {
-      return m_pages->world(width, height, m_window->uiScale());
+      return m_pages->world(width, height, scale);
     }
-    auto page = m_pages->today(m_day, m_says, &m_field, width, height, m_window->uiScale());
+    if (m_page == Page::Week) {
+      return m_pages->week(m_day, m_says, firstWeekday(), width, height, scale);
+    }
+    if (m_page == Page::Month) {
+      return m_pages->month(
+          m_day, m_says, firstWeekday(), state().get<bool>("/month/nepali", false), width, height, scale
+      );
+    }
+    auto page = m_pages->today(m_day, m_says, &m_field, width, height, scale);
     if (m_field != nullptr && selected.has_value()) {
       m_field->selectRange(selected->first, selected->second);
     }
@@ -230,6 +291,9 @@ AppWindow& TimeWindow::createWindow() {
     return m_sidebar != nullptr && m_window->input().focusedArea() == m_sidebar->focusArea() && m_sidebar->onKey(event);
   });
   window.setLayoutCallback([this] {
+    if (const std::string place = m_pages->weekPlace(); !place.empty()) {
+      kLog.debug("week {}", place);
+    }
     if (m_field != nullptr && std::exchange(m_wantsFieldFocus, false)) {
       m_window->input().setFocus(m_field->inputArea());
     }
@@ -286,6 +350,12 @@ void TimeWindow::followClock() {
 
 void TimeWindow::rebuild() {
   if (m_window != nullptr) {
+    // A sheet that is being filled in and a drag go on; closing and ending them comes back here.
+    if (m_window->hasSheet() || m_pages->busy()) {
+      m_late = true;
+      return;
+    }
+    m_late = false;
     if (m_field != nullptr && !m_field->value().empty()) {
       m_selected = {{m_field->selectionAnchor(), m_field->caret()}}; // the page is built again under the
                                                                      // words being typed
@@ -296,17 +366,40 @@ void TimeWindow::rebuild() {
 
 void TimeWindow::go(Page page) {
   if (m_page != page) {
-    m_page = page;
-    rebuild();
+    showDay(m_day, page);
   }
 }
 
-void TimeWindow::showDay(local_days day) {
-  m_page = Page::Today;
+void TimeWindow::showDay(local_days day, Page page) {
+  if (page != m_page || day != m_day) {
+    m_says = {.typed = m_says.typed};
+  }
+  if (page == Page::Week && m_page != Page::Week) {
+    m_pages->forgetScroll();
+  }
+  m_page = page;
   m_day = day;
   m_month = monthOf(day);
-  m_data->look(day);
+  // What the page shows: six weeks have every month in them, in both calendars.
+  const auto [before, after] = page == Page::Month ? std::pair{days{40}, days{75}}
+      : page == Page::Week                         ? std::pair{days{7}, days{8}}
+                                                   : std::pair{days{0}, days{15}};
+  m_data->look(day, day - before, day + after);
   rebuild();
+}
+
+void TimeWindow::step(int by) {
+  if (m_page == Page::Month) {
+    const bool nepali = state().get<bool>("/month/nepali", false);
+    showDay(m_pages->monthStart(m_day, nepali, by), Page::Month);
+  } else {
+    showDay(m_day + days{m_page == Page::Week ? 7 * by : by}, m_page == Page::Week ? Page::Week : Page::Today);
+  }
+}
+
+int TimeWindow::firstWeekday() const {
+  // Nepali calendars begin the week on Sunday, and so does the shell's while it shows one.
+  return m_data->nepali(m_day).has_value() ? 0 : localeFirstDayOfWeek();
 }
 
 std::unique_ptr<Node> TimeWindow::buildSidebar(float width, float height) {
@@ -320,19 +413,31 @@ std::unique_ptr<Node> TimeWindow::buildSidebar(float width, float height) {
             .symbol = "timeline",
             .name = tr("today"),
             .count = ahead > 0 ? i18n::tr("time.ahead", "count", ahead) : std::string()},
+           {.id = "week", .symbol = "calendar-week", .name = tr("week.title"), .count = {}},
+           {.id = "month", .symbol = "calendar-month", .name = tr("month-page.title"), .count = {}},
            {.id = "world",
             .symbol = "world",
             .name = tr("world.title"),
             .count = m_data->cities().empty() ? std::string() : std::to_string(m_data->cities().size())}},
-      .selected = m_page == Page::Today ? "today" : "world",
+      .selected = m_page == Page::Today ? "today"
+          : m_page == Page::Week        ? "week"
+          : m_page == Page::Month       ? "month"
+                                        : "world",
       .month = m_month,
       .today = today(),
       .day = m_day,
-      .firstWeekday = localeFirstDayOfWeek(),
-      .onPage = [this](const std::string& id) { id == "today" ? showDay(today()) : go(Page::World); },
+      .firstWeekday = firstWeekday(),
+      .onPage =
+          [this](const std::string& id) {
+            if (id == "today") {
+              showDay(today());
+            } else {
+              go(id == "week" ? Page::Week : id == "month" ? Page::Month : Page::World);
+            }
+          },
       .onCalendar = [this](const std::string& name) { m_data->setHidden(name, !m_data->hidden(name)); },
       .onCalendarMenu = [this](const std::string& name, float x, float y) { openCalendarMenu(name, x, y); },
-      .onDay = [this](local_days day) { showDay(day); },
+      .onDay = [this](local_days day) { showDay(day, m_page == Page::World ? Page::Today : m_page); },
       .onMonth =
           [this](std::chrono::year_month month) {
             m_month = month;
@@ -372,7 +477,7 @@ void TimeWindow::addTyped() {
   }
   m_data->add(*read.event, [this, event = *read.event](const std::string& failure) {
     if (!failure.empty()) {
-      failed(failure);
+      failed(failure, false);
       return;
     }
     m_says = {.says = i18n::tr("time.added", "title", event.title, "when", whenText(event)), .undo = true};
@@ -392,16 +497,15 @@ void TimeWindow::undo() {
   });
 }
 
-void TimeWindow::failed(const std::string& why) {
-  kLog.warn("add an event: {}", why);
+void TimeWindow::failed(const std::string& why, bool changed) {
+  kLog.warn("{} an event: {}", changed ? "change" : "add", why);
   if (m_window == nullptr) {
     return;
   }
   m_window->presentAlert(
-      {.title = tr("add-failed"),
-       .body = tr("add-failed-hint"),
-       .buttons =
-           {{.text = tr("ok"), .variant = ButtonVariant::Primary, .onClick = [this] { m_window->dismissSheet(); }}},
+      {.title = tr(changed ? "change-failed" : "add-failed"),
+       .body = tr(changed ? "change-failed-hint" : "add-failed-hint"),
+       .buttons = {{.text = tr("ok"), .variant = ButtonVariant::Primary, .onClick = [this] { closeSheet(); }}},
        .scale = m_window->uiScale()},
       [] {}
   );
@@ -457,100 +561,130 @@ void TimeWindow::openCalendarMenu(const std::string& calendar, float x, float y)
   });
 }
 
-void TimeWindow::planEvent(Span hour) {
-  // Lives as long as the sheet, whose nodes write to it.
-  struct Draft {
-    std::string title;
-    Button* add = nullptr;
-  };
-  auto draft = std::make_shared<Draft>();
-  const auto add = [this, draft, hour] {
-    if (StringUtils::trim(draft->title).empty()) {
+void TimeWindow::newEvent(Span span, bool everyone) {
+  auto draft = time_event::newDraft(span, false);
+  draft->everyone = everyone;
+  showEvent(std::move(draft));
+}
+
+void TimeWindow::openEvent(const TimeEvent& event, std::optional<Span> span) {
+  if (!event.editable) {
+    showEvent(time_event::viewOf(event));
+    return;
+  }
+  m_data->read(event, [this, event, span](std::optional<EventForm> form) {
+    if (!form.has_value()) {
+      m_says = {.typed = m_says.typed, .says = tr("gone")};
+      rebuild();
       return;
     }
-    const QuickEvent event{
-        .title = StringUtils::trim(draft->title),
-        .start = localTime({}, hour.from),
-        .end = localTime({}, hour.to),
-        .rule = {}
-    };
-    DeferredCall::callLaterIfAlive(m_window->aliveToken(), [this, event] {
-      m_window->dismissSheet();
-      m_data->add(event, [this](const std::string& failure) {
-        if (!failure.empty()) {
-          failed(failure);
-        }
-      });
-    });
+    auto draft = time_event::draftOf(event, std::move(*form));
+    if (span.has_value()) {
+      time_event::setSpan(*draft, *span);
+    }
+    showEvent(std::move(draft));
+  });
+}
+
+void TimeWindow::showEvent(std::shared_ptr<time_event::Draft> draft) {
+  if (m_window == nullptr) {
+    return;
+  }
+  const time_event::Actions actions{
+      .built =
+          [this, first = std::make_shared<bool>(draft->form.title.empty())](Input& title) {
+            if (std::exchange(*first, false)) {
+              DeferredCall::callLaterIfAlive(m_window->aliveToken(), [this, title = &title] {
+                if (m_window->hasSheet()) {
+                  m_window->input().setFocus(title->inputArea());
+                }
+              });
+            }
+          },
+      .redraw = later([this] { m_window->requestRebuild(); }),
+      .cancel = later([this] { closeSheet(); }),
+      .save = later([this, draft] { saveEvent(*draft); }),
+      .remove = later([this, draft] {
+        closeSheet();
+        removeEvent(*draft->event, draft->scope);
+      }),
+      .open = [this](const std::string& url) { openLink(url); },
   };
   m_window->presentSheet(
-      [this, draft, hour, add](float s) {
-        auto sheet = ui::column({.align = FlexAlign::Stretch, .width = Tokens::componentDialogWidth * s});
-        sheet->addChild(sheetHead(tr("plan.title"), s));
-        auto body = ui::column(
-            {.align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * s, .paddingH = Tokens::componentDialogPadding * s}
-        );
-        Input* title = nullptr;
-        body->addChild(
-            ui::input(
-                {.out = &title,
-                 .value = draft->title,
-                 .placeholder = tr("plan.name"),
-                 .fontSize = Style::fontSizeBody * s,
-                 .controlHeight = Style::controlHeight * s,
-                 .onChange =
-                     [draft](const std::string& text) {
-                       draft->title = text;
-                       draft->add->setEnabled(!StringUtils::trim(text).empty());
-                     },
-                 .onSubmit = [add](const std::string&) { add(); }}
-            )
-        );
-        // The hour on everyone's clock.
-        auto times = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * s});
-        const std::vector<City> all = m_data->everyone();
-        for (std::size_t i = 0; i < all.size(); ++i) {
-          auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
-          auto name = time_parts::text(
-              i == 0 ? tr("you") : whoOf(all[i]), {.weight = i == 0 ? FontWeight::SemiBold : FontWeight::Normal}, s
-          );
-          name->setFlexGrow(1.0F);
-          row->addChild(std::move(name));
-          row->addChild(
-              time_parts::text(
-                  range(all[i].zone, hour),
-                  {.color = colorSpecFromRole(i == 0 ? ColorRole::Label1 : ColorRole::Label2)}, s
-              )
-          );
-          times->addChild(std::move(row));
-        }
-        body->addChild(std::move(times));
-        sheet->addChild(std::move(body));
-        auto foot = sheetFoot(s);
-        foot->addChild(ui::button({.text = tr("cancel"), .onClick = [this] {
-                                     DeferredCall::callLaterIfAlive(m_window->aliveToken(), [this] {
-                                       m_window->dismissSheet();
-                                     });
-                                   }}));
-        foot->addChild(
-            ui::button(
-                {.out = &draft->add,
-                 .text = tr("plan.add"),
-                 .enabled = !StringUtils::trim(draft->title).empty(),
-                 .variant = ButtonVariant::Primary,
-                 .onClick = add}
-            )
-        );
-        sheet->addChild(std::move(foot));
-        DeferredCall::callLaterIfAlive(m_window->aliveToken(), [this, title] {
-          if (m_window->hasSheet()) {
-            m_window->input().setFocus(title->inputArea());
-          }
-        });
-        return sheet;
-      },
-      [this] { m_window->dismissSheet(); }
+      [this, draft, actions](float s) { return time_event::sheet(draft, *m_data, actions, firstWeekday(), s); },
+      [this] { closeSheet(); }
   );
+}
+
+void TimeWindow::saveEvent(const time_event::Draft& draft) {
+  closeSheet();
+  EventForm form = draft.form;
+  form.title = StringUtils::trim(form.title);
+  const std::string says = i18n::tr(
+      draft.event.has_value() ? "time.changed" : "time.added", "title", form.title, "when",
+      i18n::tr(
+          "time.day-at", "day", shortDay(std::chrono::floor<days>(form.start), today()), "time",
+          form.allDay ? tr("all-day") : range({}, {.from = instant({}, form.start), .to = instant({}, form.end)})
+      )
+  );
+  auto done = ended(says, draft.event.has_value());
+  if (!draft.event.has_value()) {
+    m_data->add(form, draft.folder, std::move(done));
+  } else if (form == draft.before) {
+    rebuild();
+  } else {
+    m_data->change(*draft.event, draft.before, form, draft.series() ? draft.scope : Scope::All, std::move(done));
+  }
+}
+
+void TimeWindow::moveEvent(const TimeEvent& event, Span span) {
+  if (event.occurrence.has_value()) {
+    openEvent(event, span); // it asks which ones
+    return;
+  }
+  m_data->read(event, [this, event, span](std::optional<EventForm> form) {
+    if (!form.has_value()) {
+      rebuild();
+      return;
+    }
+    EventForm after = *form;
+    after.start = localTime({}, span.from);
+    after.end = localTime({}, span.to);
+    m_data->change(event, *form, after, Scope::All, ended(i18n::tr("time.changed", "title", event.title), true));
+  });
+}
+
+void TimeWindow::removeEvent(const TimeEvent& event, Scope scope) {
+  m_data->remove(
+      event, event.occurrence.has_value() ? scope : Scope::All,
+      ended(i18n::tr("time.removed", "title", event.title), true)
+  );
+}
+
+TimeData::Done TimeWindow::ended(const std::string& says, bool changed) {
+  return [this, says, changed](const std::string& failure) {
+    if (failure.empty()) {
+      m_says = {.typed = m_says.typed, .says = says, .undo = true};
+    } else {
+      failed(failure, changed);
+    }
+    rebuild();
+  };
+}
+
+std::function<void()> TimeWindow::later(std::function<void()> run) {
+  return [this, run = std::move(run)] {
+    if (m_window != nullptr) {
+      DeferredCall::callLaterIfAlive(m_window->aliveToken(), run);
+    }
+  };
+}
+
+void TimeWindow::closeSheet() {
+  if (m_window != nullptr) {
+    m_window->dismissSheet();
+    rebuild(); // what changed under it, and the outline of a drag that made it
+  }
 }
 
 void TimeWindow::chooseCity() {
@@ -599,17 +733,13 @@ void TimeWindow::chooseCity() {
                        });
                      },
                  .onCancel =
-                     [this] {
-                       DeferredCall::callLaterIfAlive(m_window->aliveToken(), [this] { m_window->dismissSheet(); });
-                     }}
+                     [this] { DeferredCall::callLaterIfAlive(m_window->aliveToken(), [this] { closeSheet(); }); }}
             )
         );
         sheet->addChild(std::move(body));
         auto foot = sheetFoot(s);
         foot->addChild(ui::button({.text = tr("cancel"), .onClick = [this] {
-                                     DeferredCall::callLaterIfAlive(m_window->aliveToken(), [this] {
-                                       m_window->dismissSheet();
-                                     });
+                                     DeferredCall::callLaterIfAlive(m_window->aliveToken(), [this] { closeSheet(); });
                                    }}));
         sheet->addChild(std::move(foot));
         DeferredCall::callLaterIfAlive(m_window->aliveToken(), [this, picker] {
@@ -619,7 +749,7 @@ void TimeWindow::chooseCity() {
         });
         return sheet;
       },
-      [this] { m_window->dismissSheet(); }
+      [this] { closeSheet(); }
   );
 }
 
@@ -629,7 +759,7 @@ void TimeWindow::editCity(std::size_t index, City city) {
   const bool added = index > m_data->cities().size();
   const auto save = [this, draft, index, home, added] {
     DeferredCall::callLaterIfAlive(m_window->aliveToken(), [this, draft, index, home, added] {
-      m_window->dismissSheet();
+      closeSheet();
       draft->who = StringUtils::trim(draft->who);
       if (home) {
         m_data->setHome(*draft);
@@ -702,7 +832,7 @@ void TimeWindow::editCity(std::size_t index, City city) {
       foot->addChild(
           ui::button({.text = tr("city.remove"), .variant = ButtonVariant::Destructive, .onClick = [this, index] {
                         DeferredCall::callLaterIfAlive(m_window->aliveToken(), [this, index] {
-                          m_window->dismissSheet();
+                          closeSheet();
                           auto cities = m_data->cities();
                           if (index >= 1 && index <= cities.size()) {
                             cities.erase(cities.begin() + static_cast<std::ptrdiff_t>(index - 1));
@@ -714,9 +844,7 @@ void TimeWindow::editCity(std::size_t index, City city) {
       foot->addChild(ui::spacer());
     }
     foot->addChild(ui::button({.text = tr("cancel"), .onClick = [this] {
-                                 DeferredCall::callLaterIfAlive(m_window->aliveToken(), [this] {
-                                   m_window->dismissSheet();
-                                 });
+                                 DeferredCall::callLaterIfAlive(m_window->aliveToken(), [this] { closeSheet(); });
                                }}));
     foot->addChild(
         ui::button({.text = tr(added ? "city.add" : "done"), .variant = ButtonVariant::Primary, .onClick = save})
@@ -725,8 +853,8 @@ void TimeWindow::editCity(std::size_t index, City city) {
     return sheet;
   };
   if (m_window->hasSheet()) {
-    m_window->replaceSheet(build, [this] { m_window->dismissSheet(); });
+    m_window->replaceSheet(build, [this] { closeSheet(); });
   } else {
-    m_window->presentSheet(build, [this] { m_window->dismissSheet(); });
+    m_window->presentSheet(build, [this] { closeSheet(); });
   }
 }

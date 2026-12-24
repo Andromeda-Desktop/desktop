@@ -105,11 +105,6 @@
     "remove": "Remove",
     "add": "Add"
   },
-  "plan": {
-    "title": "New event",
-    "name": "What is it?",
-    "add": "Add"
-  },
   "story": {
     "only": "{time} is the only hour when everyone is awake",
     "all": "Everyone is awake from {time}",
@@ -122,6 +117,61 @@
     "better": "Everyone is awake from {time}.",
     "never": "There's no hour when everyone is awake."
   },
+  "form": {
+    "title": "What is it?",
+    "day": "Pick the day",
+    "days": " days",
+    "from": "Starts",
+    "until": "Ends",
+    "to": "to",
+    "in": "in {city}",
+    "in-for": "in {city} for {name}",
+    "repeat-never": "Doesn't repeat",
+    "repeat-day": "Every day",
+    "repeat-weekday": "Every weekday",
+    "repeat-week": "Every {day}",
+    "repeat-month": "Every month on day {day}",
+    "repeat-year": "Every year",
+    "repeat-other": "On its own schedule",
+    "reminder-usual": "Usual reminder",
+    "reminder-none": "No reminder",
+    "reminder-start": "When it starts",
+    "reminder-day": "A day before",
+    "reminder-before": "{length} before",
+    "place": "Place or address",
+    "call": "Video call",
+    "here": "on this computer",
+    "not-here": "can't be changed here",
+    "which": "Change which ones?",
+    "only-this": "Only this one",
+    "later": "This and later ones",
+    "all": "All of them",
+    "delete": "Delete",
+    "save": "Save",
+    "add": "Add",
+    "clash": "At the same time as {event}",
+    "free": "Nothing else then"
+  },
+  "week": {
+    "title": "Week",
+    "number": "Week {number}",
+    "this": "This week",
+    "before": "Week before",
+    "after": "Week after"
+  },
+  "month-page": {
+    "title": "Month",
+    "english": "English dates",
+    "nepali": "Nepali dates",
+    "more": "{count} more",
+    "both": "{from} and {to}"
+  },
+  "outside": "Events show for a year back and a year ahead.",
+  "changed": "{title} changed.",
+  "removed": "{title} deleted.",
+  "change-failed": "The event wasn't changed",
+  "change-failed-hint": "Another app may have changed it since, or its folder can't be written.",
+  "gone": "It isn't in the calendar any more.",
   "day": {
     "0": "Sunday",
     "1": "Monday",

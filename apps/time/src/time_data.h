@@ -30,7 +30,37 @@ struct TimeEvent {
   std::string url; // of the call or the place; empty: none
   time_rules::Span span;
   bool allDay = false;
-  bool quiet = false; // time kept free for oneself: its calendar has the moon
+  bool quiet = false;                     // time kept free for oneself: its calendar has the moon
+  bool editable = false;                  // in a calendar on this computer
+  std::optional<std::int64_t> occurrence; // one of a series: which
+
+  [[nodiscard]] bool same(const TimeEvent& other) const { return id == other.id && occurrence == other.occurrence; }
+};
+
+// What a form sets on an event, on this computer's clock.
+struct EventForm {
+  std::string title;
+  std::string location;
+  std::string notes;
+  bool allDay = false;
+  std::chrono::local_seconds start;
+  std::chrono::local_seconds end; // all-day: midnight after the last day
+  std::string rule;               // an RRULE; empty: once
+  // Minutes before it; empty: none, nullopt: the usual one of the user.
+  std::optional<std::vector<int>> reminders;
+  std::string zone; // the event's own; "": the same time on every clock
+
+  bool operator==(const EventForm&) const = default;
+};
+
+// Which events of a series an edit is for.
+enum class Scope : std::uint8_t { This, Later, All };
+
+struct NepaliDay {
+  int year = 0;
+  int month = 0; // 1 is Baisakh
+  int day = 0;
+  bool operator==(const NepaliDay&) const = default;
 };
 
 struct TimeCalendar {
@@ -51,8 +81,9 @@ public:
   ~TimeData();
 
   [[nodiscard]] Stock stock() const noexcept { return m_stock; }
-  // Loads the two weeks from `day` on, beside those from today.
-  void look(std::chrono::local_days day);
+  // Loads the days from `from` up to `to`, beside the two weeks from today. `day` is the one whose date and weather
+  // nepaliDate() and weather() say.
+  void look(std::chrono::local_days day, std::chrono::local_days from, std::chrono::local_days to);
   // Events that touch `span`, in order of their start, without calendars that
   // are hidden. All-day ones come first.
   [[nodiscard]] std::vector<TimeEvent> events(time_rules::Span span) const;
@@ -61,9 +92,20 @@ public:
   [[nodiscard]] const std::string& nepaliDate() const noexcept { return m_nepali; }
   [[nodiscard]] const std::string& weather() const noexcept { return m_weather; }
 
+  // The day in the Nepali calendar; nullopt when the user has it off, or for a day that was not looked at.
+  [[nodiscard]] std::optional<NepaliDay> nepali(std::chrono::local_days day) const;
+  [[nodiscard]] std::string nepaliMonth(int month) const;
+
   // `done` gets why it did not happen, in words for the log; empty when it did.
   using Done = std::function<void(const std::string& failure)>;
   void add(const QuickEvent& event, Done done);
+  // `folder` is that of a calendar on this computer; empty: the first one, which is made when there is none.
+  void add(const EventForm& event, const std::string& folder, Done done);
+  // The event as a form shows it; nullopt when it is gone.
+  void read(const TimeEvent& event, std::function<void(std::optional<EventForm> form)> done);
+  // Writes what differs between the two.
+  void change(const TimeEvent& event, const EventForm& before, const EventForm& after, Scope scope, Done done);
+  void remove(const TimeEvent& event, Scope scope, Done done);
   void undo(Done done);
 
   [[nodiscard]] const std::vector<TimeCalendar>& calendars() const noexcept { return m_calendars; }
@@ -95,9 +137,10 @@ private:
   void takeEvents(const std::string& text);
   void takeCalendars(const std::string& text);
   void takeDay(const std::string& text);
+  void takeDates(const std::string& text);
   void saveCities();
   void readCities();
-  void call(const char* method, Done done);
+  void edit(const char* method, const std::string& fields, Done done);
   // Runs `take` with the answer of `method`; an answer to an older load is
   // dropped.
   void
@@ -111,11 +154,16 @@ private:
   Signal<>::ScopedConnection m_fileChanged;
   Stock m_stock = Stock::Loading;
   std::chrono::local_days m_day{};
+  std::chrono::local_days m_from{};
+  std::chrono::local_days m_to{};
   std::uint64_t m_loads = 0;
   std::vector<TimeEvent> m_events;
   std::vector<TimeCalendar> m_calendars;
   std::vector<TimeCalendar> m_local;
   std::string m_nepali;
+  std::chrono::local_days m_datesFrom{};
+  std::vector<std::optional<NepaliDay>> m_dates;
+  std::vector<std::string> m_nepaliMonths;
   std::string m_weather;
   time_rules::City m_home;
   std::vector<time_rules::City> m_cities;

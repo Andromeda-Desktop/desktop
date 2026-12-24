@@ -99,6 +99,32 @@ int main() {
   check(rowsOf(lanes) == std::vector<Row>{{0, 2}, {1, 2}, {0, 2}, {0, 1}, {0, 1}}, "rows");
   check(rowsOf({}).empty(), "no rows");
 
+  // Whole days in lanes, weeks, repeats.
+  const std::array bars{Days{0, 3}, Days{1, 1}, Days{2, 6}, Days{4, 5}};
+  check(lanesOf(bars) == std::vector<std::size_t>{0, 1, 1, 0}, "lanes");
+  const auto date = [](int y, unsigned m, unsigned d) {
+    return local_days{std::chrono::year{y} / std::chrono::month{m} / std::chrono::day{d}};
+  };
+  const local_days thursday = date(2026, 12, 24);
+  check(weekStart(thursday, 0) == date(2026, 12, 20) && weekStart(thursday, 1) == date(2026, 12, 21), "week start");
+  check(
+      weekStart(date(2026, 12, 20), 0) == date(2026, 12, 20) && weekStart(date(2026, 12, 20), 1) == date(2026, 12, 14),
+      "on its first day"
+  );
+  check(weekNumber(date(2026, 12, 20)) == 52 && weekNumber(date(2026, 12, 28)) == 53, "week number");
+  check(weekNumber(date(2027, 1, 3)) == 1 && weekNumber(date(2024, 12, 30)) == 1, "the first week");
+  check(repeatOf("", thursday) == Repeat::Never && repeatOf("FREQ=DAILY", thursday) == Repeat::Day, "daily");
+  check(repeatOf("FREQ=WEEKLY;BYDAY=TH", thursday) == Repeat::Week, "its own weekday");
+  check(repeatOf("FREQ=WEEKLY;BYDAY=FR", thursday) == Repeat::Other, "another weekday");
+  check(repeatOf("FREQ=WEEKLY;WKST=SU;INTERVAL=1", thursday) == Repeat::Week, "what changes nothing");
+  check(repeatOf("FREQ=WEEKLY;INTERVAL=2", thursday) == Repeat::Other, "every other week");
+  check(repeatOf("FREQ=DAILY;COUNT=5", thursday) == Repeat::Other, "five times");
+  check(repeatOf("FREQ=MONTHLY;BYMONTHDAY=24", thursday) == Repeat::Month, "its own day of the month");
+  check(repeatOf("FREQ=MONTHLY;BYDAY=4TH", thursday) == Repeat::Other, "the fourth Thursday");
+  for (const Repeat repeat : {Repeat::Never, Repeat::Day, Repeat::Weekday, Repeat::Week, Repeat::Month, Repeat::Year}) {
+    check(repeatOf(ruleOf(repeat), thursday) == repeat, "a rule and back");
+  }
+
   check(hourAt("Europe/London", day.from + 45 * kMinute) == 19, "an hour mark");
   check(!hourAt("Europe/London", day.from).has_value(), "between two hours");
   check(offsetAt("Not/AZone", 0) == 0, "an unknown zone");

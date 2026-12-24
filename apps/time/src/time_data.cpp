@@ -36,14 +36,52 @@ namespace {
 
   std::int64_t clockNow() { return std::time(nullptr); }
 
-  std::int64_t instantOf(const std::string& text) {
+  local_seconds timeFrom(const std::string& text) {
     local_seconds time{};
     std::istringstream in{text};
     in >> std::chrono::parse(text.contains('T') ? "%FT%R" : "%F", time);
     if (in.fail()) {
       throw std::invalid_argument("not a time: " + text);
     }
-    return instant({}, time);
+    return time;
+  }
+
+  std::string timeText(local_seconds at, bool allDay) {
+    return allDay ? std::format("{:%F}", std::chrono::floor<days>(at)) : std::format("{:%FT%R}", at);
+  }
+
+  std::int64_t instantOf(const std::string& text) { return instant({}, timeFrom(text)); }
+
+  // How the calendars find it again.
+  json nameOf(const TimeEvent& event) {
+    json name{{"id", event.id}};
+    if (event.occurrence.has_value()) {
+      name["occurrence"] = *event.occurrence;
+    }
+    return name;
+  }
+
+  const char* scopeName(Scope scope) { return scope == Scope::This ? "this" : scope == Scope::Later ? "later" : "all"; }
+
+  EventForm formOf(const json& event) {
+    EventForm form{
+        .title = event.value("title", ""),
+        .location = event.value("location", ""),
+        .notes = event.value("notes", ""),
+        .allDay = event.value("all_day", false),
+        .start = timeFrom(event.at("start")),
+        .end = timeFrom(event.at("end")),
+        .rule = event.value("rule", ""),
+        .zone = event.value("time_zone", ""),
+    };
+    if (const auto it = event.find("reminder_minutes"); it != event.end() && !it->is_null()) {
+      form.reminders = it->get<std::vector<int>>();
+    }
+    if (!form.allDay && !form.zone.empty()) {
+      form.start = localTime({}, instant(form.zone, form.start));
+      form.end = localTime({}, instant(form.zone, form.end));
+    }
+    return form;
   }
 
   std::string lowered(std::string_view text) {
@@ -97,7 +135,7 @@ namespace {
 
 TimeData::TimeData(SessionBus& bus, DirectoryWatcher& watcher, StateStore& state, std::function<void()> changed)
     : m_state(state), m_changed(std::move(changed)), m_proxy(sdbus::createProxy(bus.connection(), kService, kPath)),
-      m_file("time", watcher), m_day(dayOf({}, clockNow())), m_home(homeByZone()) {
+      m_file("time", watcher), m_day(dayOf({}, clockNow())), m_from(m_day), m_to(m_day + kAhead), m_home(homeByZone()) {
   readCities();
   m_fileChanged = m_file.changed().connect([this] {
     readCities();
@@ -119,9 +157,11 @@ TimeData::TimeData(SessionBus& bus, DirectoryWatcher& watcher, StateStore& state
 
 TimeData::~TimeData() = default;
 
-void TimeData::look(local_days day) {
-  if (day != m_day) {
+void TimeData::look(local_days day, local_days from, local_days to) {
+  if (day != m_day || from < m_from || to > m_to) {
     m_day = day;
+    m_from = from;
+    m_to = to;
     load();
   }
 }
@@ -130,10 +170,13 @@ void TimeData::load() {
   ++m_loads;
   const local_days today = dayOf({}, clockNow());
   // From the day before: an event can run past midnight.
-  const local_days from = std::min(today, m_day) - days{1};
-  const local_days to = std::max(today, m_day) + kAhead;
+  const local_days from = std::min(today, m_from) - days{1};
+  const local_days to = std::max(today + kAhead, m_to);
   ask("Calendars", {}, &TimeData::takeCalendars);
   ask("Day", {std::format("{:%F}", m_day)}, &TimeData::takeDay);
+  // A Nepali month begins up to 32 days before the days that show, and ends as much after them.
+  m_datesFrom = from - days{33};
+  ask("Dates", {std::format("{:%F}", m_datesFrom), std::format("{:%F}", to + days{33})}, &TimeData::takeDates);
   ask("Events", {std::format("{:%F}", from), std::format("{:%F}", to)}, &TimeData::takeEvents);
 }
 
@@ -187,7 +230,10 @@ void TimeData::takeEvents(const std::string& text) {
          .location = row.value("location", ""),
          .url = row.value("url", ""),
          .span = {.from = instantOf(row.at("start")), .to = instantOf(row.at("end"))},
-         .allDay = row.value("all_day", false)}
+         .allDay = row.value("all_day", false),
+         .editable = row.value("editable", false),
+         .occurrence =
+             row.contains("occurrence") ? std::optional(row.at("occurrence").get<std::int64_t>()) : std::nullopt}
     );
   }
   std::ranges::stable_sort(events, [](const TimeEvent& a, const TimeEvent& b) {
@@ -226,6 +272,30 @@ void TimeData::takeDay(const std::string& text) {
   m_weather = day.value("weather", "");
 }
 
+void TimeData::takeDates(const std::string& text) {
+  const json dates = json::parse(text);
+  m_nepaliMonths = dates.at("months").get<std::vector<std::string>>();
+  m_dates.clear();
+  for (const json& day : dates.at("days")) {
+    m_dates.push_back(
+        day.is_array() ? std::optional(NepaliDay{.year = day.at(0), .month = day.at(1), .day = day.at(2)})
+                       : std::nullopt
+    );
+  }
+}
+
+std::optional<NepaliDay> TimeData::nepali(local_days day) const {
+  const auto at = (day - m_datesFrom).count();
+  return at >= 0 && at < static_cast<std::int64_t>(m_dates.size()) ? m_dates[static_cast<std::size_t>(at)]
+                                                                   : std::nullopt;
+}
+
+std::string TimeData::nepaliMonth(int month) const {
+  return month >= 1 && month <= static_cast<int>(m_nepaliMonths.size())
+      ? m_nepaliMonths[static_cast<std::size_t>(month - 1)]
+      : std::string();
+}
+
 std::vector<TimeEvent> TimeData::events(Span span) const {
   std::vector<TimeEvent> found;
   for (const TimeEvent& event : m_events) {
@@ -241,25 +311,96 @@ std::vector<TimeEvent> TimeData::events(Span span) const {
 }
 
 void TimeData::add(const QuickEvent& event, Done done) {
-  json fields{{"title", event.title}};
-  const auto text = [&](local_seconds at) {
-    return event.allDay ? std::format("{:%F}", std::chrono::floor<days>(at)) : std::format("{:%FT%R}", at);
+  add({.title = event.title, .allDay = event.allDay, .start = event.start, .end = event.end, .rule = event.rule}, {},
+      std::move(done));
+}
+
+void TimeData::add(const EventForm& event, const std::string& folder, Done done) {
+  json fields{
+      {"title", event.title},
+      {"start", timeText(event.start, event.allDay)},
+      {"end", timeText(event.end, event.allDay)},
   };
-  fields["start"] = text(event.start);
-  fields["end"] = text(event.end);
-  if (!event.rule.empty()) {
-    fields["rule"] = event.rule;
-  }
-  auto finish = [done = std::move(done),
-                 alive = std::weak_ptr<int>(m_alive)](std::optional<sdbus::Error> error, const std::string&) {
-    if (!alive.expired()) {
-      done(error.has_value() ? error->getMessage() : std::string());
+  const auto say = [&](const char* name, const std::string& value) {
+    if (!value.empty()) {
+      fields[name] = value;
     }
   };
-  m_proxy->callMethodAsync("Add")
+  say("location", event.location);
+  say("notes", event.notes);
+  say("rule", event.rule);
+  say("folder", folder);
+  if (event.reminders.has_value()) {
+    fields["reminder_minutes"] = *event.reminders;
+  }
+  edit("Add", fields.dump(), std::move(done));
+}
+
+void TimeData::read(const TimeEvent& event, std::function<void(std::optional<EventForm> form)> done) {
+  m_proxy->callMethodAsync("Read")
       .onInterface(kInterface)
-      .withArguments(fields.dump())
-      .uponReplyInvoke(std::move(finish));
+      .withArguments(nameOf(event).dump())
+      .uponReplyInvoke([done = std::move(done),
+                        alive =
+                            std::weak_ptr<int>(m_alive)](std::optional<sdbus::Error> error, const std::string& text) {
+        if (alive.expired()) {
+          return;
+        }
+        if (error.has_value()) {
+          kLog.warn("Read: {}", error->getMessage());
+          done(std::nullopt);
+          return;
+        }
+        try {
+          done(formOf(json::parse(text)));
+        } catch (const std::exception& e) {
+          kLog.warn("Read: {}", e.what());
+          done(std::nullopt);
+        }
+      });
+}
+
+void TimeData::change(const TimeEvent& event, const EventForm& before, const EventForm& after, Scope scope, Done done) {
+  json fields = nameOf(event);
+  fields["scope"] = scopeName(scope);
+  const auto say = [&](const char* name, const std::string& was, const std::string& now) {
+    if (was != now) {
+      fields[name] = now;
+    }
+  };
+  say("title", before.title, after.title);
+  say("location", before.location, after.location);
+  say("notes", before.notes, after.notes);
+  say("rule", before.rule, after.rule);
+  if (before.reminders != after.reminders) {
+    fields["reminder_minutes"] = after.reminders.has_value() ? json(*after.reminders) : json(nullptr);
+  }
+  if (before.start != after.start || before.end != after.end || before.allDay != after.allDay) {
+    // On the event's own clock; one that begins or stops to be all day goes by this computer's.
+    const bool own = !after.allDay && !before.allDay && !after.zone.empty();
+    const auto there = [&](local_seconds at) { return own ? localTime(after.zone, instant({}, at)) : at; };
+    fields["start"] = timeText(there(after.start), after.allDay);
+    fields["end"] = timeText(there(after.end), after.allDay);
+  }
+  edit("Change", fields.dump(), std::move(done));
+}
+
+void TimeData::remove(const TimeEvent& event, Scope scope, Done done) {
+  json fields = nameOf(event);
+  fields["scope"] = scopeName(scope);
+  edit("Remove", fields.dump(), std::move(done));
+}
+
+void TimeData::edit(const char* method, const std::string& fields, Done done) {
+  m_proxy->callMethodAsync(method)
+      .onInterface(kInterface)
+      .withArguments(fields)
+      .uponReplyInvoke([done = std::move(done),
+                        alive = std::weak_ptr<int>(m_alive)](std::optional<sdbus::Error> error, const std::string&) {
+        if (!alive.expired()) {
+          done(error.has_value() ? error->getMessage() : std::string());
+        }
+      });
 }
 
 void TimeData::undo(Done done) {

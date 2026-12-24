@@ -4,6 +4,7 @@
 #include "ui/controls/label.h"
 #include "ui/palette.h"
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
@@ -20,6 +21,8 @@ namespace time_parts {
   // Label 1 without its transparency: blocks of it lie on marks and tracks.
   [[nodiscard]] ColorSpec ink();
   [[nodiscard]] ColorSpec onInk(float alpha = 1.0F);
+  // A fill without its transparency, for blocks that lie on lines.
+  [[nodiscard]] ColorSpec covering(ColorRole fill);
   inline constexpr float kSecond = 0.72F; // of the second line on ink and on blue
 
   // The app's blue while the user has the desktop's own accent, else the accent
@@ -56,6 +59,18 @@ namespace time_parts {
     float m_scale;
   };
 
+  // A place to press or to reach with Tab, over something drawn: a ring shows while the keyboard is on it.
+  struct Target {
+    float width = 0.0F; // logical px
+    float height = 0.0F;
+    float radius = 0.0F;
+    std::string name; // for a screen reader
+    std::string tooltip;
+    std::function<void()> onClick;
+    std::function<void(bool over)> onHover;
+  };
+  [[nodiscard]] std::unique_ptr<Node> target(Target target, float scale);
+
   [[nodiscard]] std::unique_ptr<Flex> heading(const std::string& title, const std::string& note, float scale);
   [[nodiscard]] std::unique_ptr<Node> line(float scale);
   // "16:30", a calendar's sign, the title over a note, and a note at the end;
@@ -67,6 +82,7 @@ namespace time_parts {
     std::string note;
     std::string end;
     bool faded = false;
+    std::function<void()> onClick; // empty: only to read
   };
   [[nodiscard]] std::unique_ptr<Flex> row(const Row& content, bool above, float s);
   // The black card with the one thing to do: a blue disc, two lines, a blue
@@ -81,5 +97,17 @@ namespace time_parts {
     Label** noteOut = nullptr;
   };
   [[nodiscard]] std::unique_ptr<Flex> hero(Hero content, float s);
+
+  // A month to pick a day from: today is black, `day` grey.
+  struct SmallMonth {
+    std::chrono::year_month month{};
+    std::chrono::local_days today{};
+    std::chrono::local_days day{};
+    int firstWeekday = 0; // as struct tm has it
+    float cell = 24.0F;   // the width of a day, logical px
+    std::function<void(std::chrono::local_days day)> onDay;
+    std::function<void(std::chrono::year_month month)> onMonth;
+  };
+  [[nodiscard]] std::unique_ptr<Flex> smallMonth(SmallMonth content, float s);
 
 } // namespace time_parts

@@ -52,6 +52,22 @@ namespace time_words {
     );
   }
 
+  std::string dayAndDate(local_days day) {
+    const std::chrono::year_month_day date{day};
+    const std::chrono::year_month_day today{dayOf({}, std::time(nullptr))};
+    const std::string text = std::format(
+        "{} {} {}", tr(std::format("day-short.{}", std::chrono::weekday{day}.c_encoding())),
+        static_cast<unsigned>(date.day()), tr(std::format("month-short.{}", static_cast<unsigned>(date.month())))
+    );
+    return date.year() == today.year() ? text : std::format("{} {}", text, static_cast<int>(date.year()));
+  }
+
+  std::string monthAndYear(std::chrono::year_month month) {
+    return std::format(
+        "{} {}", tr(std::format("month.{}", static_cast<unsigned>(month.month()))), static_cast<int>(month.year())
+    );
+  }
+
   std::string monthTitle(std::chrono::year_month month) {
     const std::string name = tr(std::format("month.{}", static_cast<unsigned>(month.month())));
     const std::chrono::year_month_day today{dayOf({}, std::time(nullptr))};
