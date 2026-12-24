@@ -987,6 +987,7 @@ bool SettingsWindow::partVisible(const settings::SettingsPart& part) const {
 
 void SettingsWindow::releaseHiddenParts() {
   m_soundOutputSlider = nullptr;
+  m_displayBrightness = nullptr;
   m_soundInputSlider = nullptr;
   if (!pageHasPart("services")) {
     m_servicesRequested = false;
@@ -1287,6 +1288,7 @@ void SettingsWindow::rebuildSettingsContent() {
 
   m_pendingContentScrollTarget = nullptr;
   m_displayConfirmLabel = nullptr;
+  m_displayBrightness = nullptr;
   m_sessionActionSummaryLabels.clear();
   m_sessionActionsEditState.reset();
   while (!m_contentContainer->children().empty()) {
@@ -1412,7 +1414,7 @@ void SettingsWindow::rebuildSettingsContent() {
       }
     }
     if (pageRows) {
-      addDisplaysContent(scale);
+      addDisplaysContent(scale, content);
       addAppearanceContent(content);
       addLockContent(content);
       addDockContent(scale, content);

@@ -1893,6 +1893,7 @@ void Application::initBrightnessAndPipewire() {
     m_brightnessService->setChangeCallback([this, shouldRefreshControlCenter] {
       applyBrightnessStep();
       m_brightnessOsd.onBrightnessChanged(*m_brightnessService);
+      m_settingsWindow.onBrightnessChanged();
       m_bar.refresh();
       if (shouldRefreshControlCenter()) {
         m_panelManager.refresh();

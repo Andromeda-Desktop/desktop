@@ -62,6 +62,7 @@ class Box;
 class BluetoothService;
 class PrintersModel;
 class MprisService;
+class BrightnessService;
 class PipeWireService;
 class Slider;
 class INetworkService;
@@ -202,6 +203,9 @@ public:
   void onHomeValuesChanged();
   // Rebuilds an open Wi-Fi, Bluetooth or Network page; skipped while a password field is open.
   void onConnectivityChanged();
+  void setBrightnessProvider(std::function<BrightnessService*()> brightness) {
+    m_brightnessProvider = std::move(brightness);
+  }
   void setAudioProvider(std::function<PipeWireService*()> audio) { m_audioProvider = std::move(audio); }
   void setMprisProvider(std::function<MprisService*()> mpris) { m_mprisProvider = std::move(mpris); }
   void setLinkProvider(std::function<const LinkService*()> link) { m_linkProvider = std::move(link); }
@@ -235,6 +239,7 @@ public:
   void onPowerChanged();
   // Rebuilds an open Sound page when devices, defaults or mute change; volume steps do not rebuild.
   void onAudioChanged();
+  void onBrightnessChanged();
   void setFileWatcher(FileWatcher* watcher) { m_fileWatcher = watcher; }
   // Source for the bar widget gesture action picker.
   void setIpcService(IpcService* service) { m_ipcService = service; }
@@ -377,7 +382,7 @@ private:
   void scheduleDeferredRebuild();
   void markPluginListDirty();
   void refreshPluginListIfNeeded();
-  void addDisplaysContent(float scale);
+  void addDisplaysContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   [[nodiscard]] bool hasPendingDisplayEdits() const;
   void onDisplaysChanged();
   void addInputContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
@@ -646,7 +651,8 @@ private:
   // Shown in the action bar after a revert, until the next edit.
   std::string m_displayNote;
   std::string m_selectedDisplay;
-  bool m_displayAdvancedOpen = false;
+  // The Displays page's brightness slider, while the page is built.
+  Slider* m_displayBrightness = nullptr;
   // Exists while the window is open, on compositors that advertise dsk_settings_manager_v1.
   std::unique_ptr<SettingsControl> m_compositorSettings;
   std::string m_shownCompositorFailure;
@@ -698,6 +704,7 @@ private:
   // Created when the Printers page first shows.
   std::unique_ptr<PrintersModel> m_printers;
   std::function<PipeWireService*()> m_audioProvider;
+  std::function<BrightnessService*()> m_brightnessProvider;
   std::function<MprisService*()> m_mprisProvider;
   std::function<const LinkService*()> m_linkProvider;
   std::function<PowerProfilesService*()> m_powerProfilesProvider;

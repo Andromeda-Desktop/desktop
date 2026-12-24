@@ -12,10 +12,16 @@
 #include <utility>
 #include <vector>
 
+class BrightnessService;
 class Flex;
 class Label;
+class Renderer;
+class Slider;
 
 namespace settings {
+
+  class SettingsControlFactory;
+  struct SettingEntry;
 
   struct SettingsDisplaysContext {
     float scale = 1.0F;
@@ -33,8 +39,6 @@ namespace settings {
     std::string note;
     // The action bar goes here when set (pinned under the page), else at the end of the content.
     Flex* footer = nullptr;
-    bool advancedOpen = false;
-    std::function<void(bool)> setAdvancedOpen;
     std::string selected; // head name of the display whose card is shown; empty = the first
     std::function<void(std::string)> select;
     std::function<void(OutputHeadConfig)> edit;
@@ -52,6 +56,15 @@ namespace settings {
     std::function<void(bool)> setLidKeepAwake;
     // logind already ignores the lid on battery and on AC (an empty AC action follows battery).
     bool lidIgnoredByPolicy = false;
+    // The page's registry rows: night light and the brightness rules.
+    std::vector<const SettingEntry*> rows;
+    SettingsControlFactory* factory = nullptr;
+    Renderer* renderer = nullptr;
+    std::string wallpaper; // on the drawn screens
+    const BrightnessService* brightness = nullptr;
+    std::function<void(const std::string& id, double value)> setBrightness;
+    // Receives the selected display's brightness slider, when it has one.
+    Slider** brightnessSlider = nullptr;
   };
 
   void addSettingsDisplays(Flex& content, const SettingsDisplaysContext& ctx);

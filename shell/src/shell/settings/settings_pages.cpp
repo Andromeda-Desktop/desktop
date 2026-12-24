@@ -440,7 +440,11 @@ namespace settings {
          "battery.warning_threshold", "battery.profile_on_ac", "battery.profile_on_battery",
          "idle.behavior.screen_off.battery", "idle.behavior.sleep.battery", "idle.behavior.screen_off.ac",
          "idle.behavior.sleep.ac", "idle.behavior.screen_off.always", "idle.behavior.sleep.always",
-         "idle.behavior.lock", "idle.behavior.dim", "idle.on_leave", "idle.leave_delay_seconds",
+         "idle.behavior.lock", "idle.behavior.dim", "idle.on_leave", "idle.leave_delay_seconds", "nightlight.enabled",
+         "nightlight.force", "nightlight.adaptive", "nightlight.temperature_night", "nightlight.temperature_day",
+         "location.custom_schedule", "location.sunset", "location.sunrise", "brightness.automatic",
+         "brightness.sync_all_monitors", "brightness.scheduled", "brightness.scheduled_day",
+         "brightness.scheduled_night", "brightness.minimum_brightness", "brightness.enable_ddcutil",
          "andromeda.general.mod_key", "idle.wake_on_approach", "andromeda.general.optimize_background_apps",
          "shell.session.actions",
          // The Bluetooth page's.
@@ -587,10 +591,11 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 24> kOwn{
-        "screenshot", "notifications",   "launcher", "lock-screen", "bar",   "appearance", "wallpaper", "about",
-        "wifi",       "bluetooth",       "network",  "printers",    "sound", "mouse",      "users",     "sign-in",
-        "privacy",    "software-update", "problems", "changes",     "power", "windows",    "keyboard",  "shortcuts"
+    constexpr std::array<std::string_view, 25> kOwn{
+        "screenshot", "notifications", "launcher",  "lock-screen",     "bar",      "appearance", "wallpaper",
+        "about",      "wifi",          "bluetooth", "network",         "printers", "sound",      "mouse",
+        "users",      "sign-in",       "privacy",   "software-update", "problems", "changes",    "power",
+        "windows",    "keyboard",      "shortcuts", "displays"
     };
     return std::ranges::contains(kOwn, partId);
   }
