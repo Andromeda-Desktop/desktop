@@ -8,6 +8,7 @@ source "$(dirname "$0")/lib.sh"
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 
 boot_headless 1
+export ROOT
 export H=$RUNTIME/home
 mkdir -p "$H/Documents" "$H/Downloads" "$H/.local/share"
 echo plan > "$H/Documents/Plan.txt"
