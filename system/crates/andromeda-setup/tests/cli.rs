@@ -11,6 +11,8 @@ use std::process::{Command, Output};
 const COMPOSITOR: &str =
     "[appearance]\ncorner_radius = 8\n[keybinds]\n\"Mod+Q\" = \"close\"\n\"Mod+T\" = \"spawn x\"\n";
 const SHELL: &str = "[dock]\nposition = \"left\"\n[wallpaper]\ndefault = { path = \"~/wall.png\" }\n";
+/// An export also takes the apps and the system by default, and this computer's are not a test's to read.
+const PARTS: &str = "look,desktop,input,app";
 
 /// A computer of its own: fake owners on PATH and empty XDG folders.
 struct Desktop {
@@ -90,7 +92,7 @@ impl Desktop {
 #[test]
 fn export_show_check_and_drift() {
     let desktop = Desktop::new();
-    let exported = desktop.json(&["export"], 0);
+    let exported = desktop.json(&["export", "--parts", PARTS], 0);
     let data = &exported["data"];
     assert_eq!(data["path"], "./my-setup.andromeda-setup");
     assert_eq!(data["images"], 1);
@@ -101,8 +103,8 @@ fn export_show_check_and_drift() {
     let size = std::fs::metadata(desktop.path("my-setup.andromeda-setup")).unwrap().len();
     assert_eq!(data["bytes"], size);
 
-    assert_eq!(desktop.json(&["export"], 1)["error"]["code"], "exists");
-    desktop.json(&["export", "--force"], 0);
+    assert_eq!(desktop.json(&["export", "--parts", PARTS], 1)["error"]["code"], "exists");
+    desktop.json(&["export", "--parts", PARTS, "--force"], 0);
     desktop.json(&["export", "--folder", "repo", "--parts", "all"], 0);
 
     for setup in ["my-setup.andromeda-setup", "repo"] {
@@ -138,7 +140,8 @@ fn export_show_check_and_drift() {
 #[test]
 fn hand_edits_of_a_folder_are_shown_and_a_forced_export_names_them() {
     let desktop = Desktop::new();
-    assert_eq!(desktop.json(&["export", "--folder", "repo"], 0)["data"]["edited"], serde_json::json!([]));
+    let export = ["export", "--parts", PARTS, "--folder", "repo"];
+    assert_eq!(desktop.json(&export, 0)["data"]["edited"], serde_json::json!([]));
     assert_eq!(desktop.json(&["show", "repo"], 0)["data"]["edited"], serde_json::json!([]));
     desktop.write("repo/files/config/theme-overrides.toml", "accent = 'mine'\n");
 
@@ -149,7 +152,7 @@ fn hand_edits_of_a_folder_are_shown_and_a_forced_export_names_them() {
         let text = String::from_utf8_lossy(&text.stdout);
         assert!(text.contains("Changed by hand: files/config/theme-overrides.toml"), "{command}: {text}");
     }
-    assert_eq!(desktop.json(&["export", "--folder", "repo", "--force"], 0)["data"]["edited"], edited);
+    assert_eq!(desktop.json(&[&export[..], &["--force"]].concat(), 0)["data"]["edited"], edited);
 }
 
 #[test]
@@ -160,7 +163,7 @@ fn dot_names_in_a_listed_folder_are_not_gathered() {
     std::fs::write(themes.join("one/theme.toml"), "a = 1\n").unwrap();
     std::fs::write(themes.join("one/.claude/settings.local.json"), "{}").unwrap();
     std::fs::write(themes.join(".hidden"), "x").unwrap();
-    let exported = desktop.json(&["export", "--folder", "repo"], 0);
+    let exported = desktop.json(&["export", "--parts", PARTS, "--folder", "repo"], 0);
     assert_eq!(exported["data"]["parts"]["look"]["files"], 2);
     let report = exported["data"]["left_out"].to_string();
     assert!(!report.contains(".claude") && !report.contains(".hidden"), "{report}");
@@ -175,7 +178,7 @@ fn an_apps_installed_defaults_fill_the_lock_where_the_user_chose_nothing() {
     desktop.defaults("share", "player", "[subtitles]\nsize = 30\n");
     // The user's own data folder is asked first.
     desktop.defaults("home/.local/share", "player", "[subtitles\n");
-    let exported = desktop.json(&["export", "--folder", "repo"], 0);
+    let exported = desktop.json(&["export", "--parts", PARTS, "--folder", "repo"], 0);
     let unread = serde_json::json!(
         { "owner": "app.player", "path": "settings-defaults/player.toml", "reason": "unreadable" }
     );

@@ -1,8 +1,10 @@
 //! The two forms of a setup, an uncompressed tar and a folder of plain files. The reader treats both as hostile.
 
+use crate::apps::Apps;
 use crate::disk::Disk;
 use crate::gather::{hex, sha256};
 use crate::scopes::Scopes;
+use crate::steps::System;
 use crate::{FORMAT, Fail, Part, own, picture};
 use anyhow::{Context, Result};
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags};
@@ -78,6 +80,9 @@ pub struct Setup {
     pub lock: Trees,
     /// `images/…` and `files/…`.
     pub files: BTreeMap<String, Blob>,
+    pub apps: Apps,
+    /// The `[system]` table: a language and a time zone as text, which may be unknown here.
+    pub system: Table,
     /// Read side: the names of a folder that no longer match its lock, sorted.
     pub edited: Vec<String>,
     /// Read side, of a folder: the checksum of each name as its bytes were read, empty for one its lock lists and the
@@ -321,7 +326,13 @@ fn setup_toml(setup: &Setup) -> Result<Vec<u8>> {
     if !head.own.is_empty() {
         table.insert("own".to_owned(), array(&head.own));
     }
-    join(&section("setup", table), &trees_table(&setup.trees))
+    let mut rest = trees_table(&setup.trees);
+    for (name, table) in [("apps", setup.apps.to_table()), ("system", setup.system.clone())] {
+        if !table.is_empty() {
+            rest.insert(name.to_owned(), Value::Table(table));
+        }
+    }
+    join(&section("setup", table), &rest)
 }
 
 fn array(names: &[String]) -> Value {
@@ -987,6 +998,14 @@ impl Collect {
             }
         }
         table.remove("setup");
+        let mut plain = |name: &str| match table.remove(name) {
+            None => Ok(Table::new()),
+            Some(Value::Table(table)) => Ok(table),
+            Some(_) => Err(bad_setup(SETUP)),
+        };
+        let (apps, system) = (plain("apps")?, plain("system")?);
+        let apps = Apps::from_table(&apps)?;
+        System::check_table(&system)?;
         let chosen = trees(table, SETUP)?;
         let lock = trees(lock, LOCK)?;
         let checksum = sha256(&setup);
@@ -1020,7 +1039,7 @@ impl Collect {
             read.insert(SETUP.to_owned(), checksum);
             read.extend(lock_checksum.map(|checksum| (LOCK.to_owned(), checksum)));
         }
-        Ok(Setup { head: self.head, trees: chosen, lock, files: self.files, edited, read })
+        Ok(Setup { head: self.head, trees: chosen, lock, files: self.files, apps, system, edited, read })
     }
 }
 

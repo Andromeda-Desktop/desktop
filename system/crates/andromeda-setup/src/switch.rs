@@ -16,7 +16,8 @@ use crate::plan::{
 };
 use crate::scopes::{Scopes, Seg, show_path};
 use crate::state::{self, State};
-use crate::{Fail, LeftOut, Part, Reason, own};
+use crate::steps::{self, Chosen, Computer, Event, Id, Steps, Wanted, What};
+use crate::{Fail, LeftOut, Part, Reason, apps, own};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -59,6 +60,9 @@ pub struct Record {
     pub keep_changes: bool,
     /// What an import of the kept folder read there, until keeping it has taken it as ours.
     pub folder: Option<Imported>,
+    /// Set while keeping this setup still has steps of older ones to skip.
+    #[serde(default)]
+    pub older: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,6 +163,30 @@ pub struct Report {
     pub edited: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pictures: Option<BTreeMap<String, String>>,
+    /// With the apps part: every app of the setup, per list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub apps: Option<AppList>,
+    /// After a restore: the apps that steps installed since, which stay.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub stays: BTreeSet<String>,
+}
+
+pub type AppList = BTreeMap<&'static str, Vec<Named>>;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Named {
+    pub name: String,
+    pub missing: bool,
+}
+
+/// The steps of one setup.
+#[derive(Debug, Clone, Serialize)]
+pub struct StepList {
+    pub number: u64,
+    pub steps: Vec<steps::View>,
+    /// The commands to copy for those that wait or failed.
+    #[serde(skip)]
+    pub lines: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -189,6 +217,9 @@ pub struct Listed {
     pub because: BTreeSet<String>,
     pub from: Origin,
     pub deadline: Option<u64>,
+    /// It has steps that are not over.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pending: bool,
 }
 
 /// What stands on this computer before a change.
@@ -218,6 +249,8 @@ struct Meta {
     no_return: bool,
     /// The parts the setup was exported with.
     exported: BTreeSet<Part>,
+    /// What is left to do outside the settings files.
+    steps: Steps,
 }
 
 enum Outcome {
@@ -268,6 +301,19 @@ fn toml_bytes(table: &Table) -> Result<Vec<u8>> {
 
 fn not_switched() -> anyhow::Error {
     refuse("not-switched", "No setup is waiting to be kept.", "andromeda-setup list shows the previous setups.")
+}
+
+/// The language and time zone steps as the list of changes shows them.
+fn step_changes(steps: &Steps) -> impl Iterator<Item = Changed> {
+    steps.all().iter().filter_map(|step| {
+        let (old, new) = match step.what() {
+            What::Language { old, new } | What::Timezone { old, new } => (old, new),
+            What::Packages { .. } | What::Flatpak { .. } | What::ByHand { .. } => return None,
+        };
+        let (owner, path) = ("system".to_owned(), step.id().name().to_owned());
+        let (old, new) = (old.clone().map(Json::from), Some(Json::from(new.clone())));
+        Some(Changed { part: Part::System, owner, path, old, new })
+    })
 }
 
 /// Why a change can leave a computer its user cannot work with; nothing when it cannot.
@@ -614,8 +660,7 @@ impl<'a> Setups<'a> {
     /// connector.
     fn defaults(&self, full: &Trees, app_defaults: &Trees, exported: &BTreeSet<Part>) -> Trees {
         let inputs = Inputs { merged: full.clone(), ..Inputs::default() };
-        let parts = exported.iter().copied().filter(|&part| part != Part::System).collect();
-        let options = Options { parts, name: String::new(), created: None };
+        let options = Options { parts: exported.clone(), name: String::new(), created: None };
         let (setup, _) = admit(self.scopes, &inputs, &options, &mut Pictures::new(&self.dirs.home));
         let mut defaults = setup.trees;
         defaults.extend(app_defaults.clone());
@@ -772,6 +817,9 @@ impl<'a> Setups<'a> {
             .filter_map(|name| Part::from_name(name))
             .map(|part| (part, PartChanges::default()))
             .collect();
+        let mut changes = changes;
+        changes.extend(step_changes(&meta.steps));
+        changes.sort_by_key(|change| change.part);
         let mut because: BTreeSet<String> = changes.iter().flat_map(lock_out).collect();
         because.retain(|_| !meta.no_return);
         for change in &changes {
@@ -818,7 +866,7 @@ impl<'a> Setups<'a> {
             trial = self.trial(number)?;
         }
         let mut report = Self::report(&plan, meta, self.review(now, &plan, &trial)?);
-        let unchanged = Self::unchanged(now, &plan);
+        let unchanged = Self::unchanged(now, &plan) && meta.steps.is_empty();
         report.number = (!unchanged).then_some(number);
         if unchanged || meta.dry_run {
             report.timed &= !unchanged;
@@ -840,10 +888,15 @@ impl<'a> Setups<'a> {
             from: meta.from,
             keep_changes: false,
             folder: meta.folder.clone(),
+            older: match meta.from {
+                Origin::Restore { .. } => true,
+                Origin::Import(()) => [Id::Language, Id::Timezone].iter().any(|&id| meta.steps.get(id).is_some()),
+            },
         };
         self.write_json(number, "setup.json", &record)?;
         self.disk.sync_filesystem(&self.root)?;
         self.transition(number, State::Staged)?;
+        steps::create(self.disk, &self.folder(number), &meta.steps)?;
         // A stopped run may have left a timer of this number.
         self.host.stop_return(number)?;
         if record.timed {
@@ -923,7 +976,33 @@ impl<'a> Setups<'a> {
     fn kept(&self, number: u64) -> Result<()> {
         self.transition(number, State::Kept)?;
         self.disarm(number);
+        self.skip_older(number)?;
         self.take_imported(number)
+    }
+
+    /// Skips what keeping setup `number` makes stale: after a restore every open step of the setups it went back over,
+    /// after an import the older steps for the language and time zone it sets itself. It can run again after being
+    /// stopped.
+    fn skip_older(&self, number: u64) -> Result<()> {
+        let mut record = self.record(number)?;
+        if !record.older {
+            return Ok(());
+        }
+        let boot = self.host.boot_id()?;
+        let (from, ids) = match record.from {
+            Origin::Restore { number: restored, .. } => (restored, Id::ALL.to_vec()),
+            Origin::Import(()) => {
+                let own = steps::read(self.disk, &self.folder(number), &boot)?;
+                (0, [Id::Language, Id::Timezone].into_iter().filter(|&id| own.get(id).is_some()).collect())
+            }
+        };
+        for older in self.numbers()?.into_iter().filter(|older| (from..number).contains(older)) {
+            if self.state(older)? == Some(State::Kept) {
+                steps::skip(self.disk, &self.folder(older), &ids, &boot)?;
+            }
+        }
+        record.older = false;
+        self.write_json(number, "setup.json", &record)
     }
 
     /// A kept import of the kept folder makes what it read there ours. It can run again after being stopped.
@@ -1022,6 +1101,37 @@ impl<'a> Setups<'a> {
         Ok(names)
     }
 
+    /// What `file` asks for outside the settings files with `parts`: the steps to take here, the values this computer
+    /// does not know, and with the apps part every app of the file.
+    fn outside(&self, file: &Setup, parts: &BTreeSet<Part>) -> Result<(Steps, Vec<LeftOut>, Option<AppList>)> {
+        let chosen = Chosen { apps: parts.contains(&Part::Apps), system: parts.contains(&Part::System) };
+        let root = self.host.root();
+        let (mut wanted, mut unknown) = (Wanted::default(), Vec::new());
+        let mut system = steps::System::default();
+        if chosen.system && !file.system.is_empty() {
+            (wanted.system, unknown) = steps::System::from_table(&file.system, root)?;
+            system = steps::System::read(root)?.0;
+        }
+        let mut here = apps::Here::flatpaks("");
+        if chosen.apps && !file.apps.is_empty() {
+            wanted.apps.clone_from(&file.apps);
+            let flatpaks = if file.apps.flatpak.is_empty() { None } else { self.host.flatpaks()? };
+            here = apps::Here::read(root, &flatpaks.unwrap_or_default())?;
+        }
+        let list = chosen.apps.then(|| {
+            let missing = apps::missing(&wanted.apps, &here);
+            let lists = wanted.apps.lists().into_iter().zip(missing.lists());
+            lists
+                .map(|((key, names), (_, absent))| {
+                    let named = |name: &String| Named { name: name.clone(), missing: absent.contains(name) };
+                    (key, names.iter().map(named).collect())
+                })
+                .collect()
+        });
+        let steps = steps::plan(&wanted, &Computer { apps: &here, system }, chosen);
+        Ok((steps, unknown, list))
+    }
+
     /// Applies the setup at `path`.
     pub fn apply(&self, path: &Path, options: &Apply) -> Result<Report> {
         let _lock = self.lock()?;
@@ -1040,10 +1150,12 @@ impl<'a> Setups<'a> {
                 return Err(Fail::usage(format!("The setup has no command {owner}:{path}.")).into());
             }
         }
+        let (steps, unknown, apps) = self.outside(&file, &choice.parts)?;
         let screens = self.screens()?;
         let images = self.images();
         let local = Local { home: &self.dirs.home, images: &images, screens: &screens };
         let meta = Meta {
+            steps,
             name: file.head.name.clone(),
             parts: choice.parts.iter().map(|part| part.name().to_owned()).collect(),
             mode: choice.mode,
@@ -1077,6 +1189,9 @@ impl<'a> Setups<'a> {
         });
         report.edited.clone_from(&file.edited);
         report.pictures = pictures;
+        report.apps = apps;
+        report.left_out.extend(unknown);
+        report.left_out.sort();
         Ok(report)
     }
 
@@ -1101,7 +1216,21 @@ impl<'a> Setups<'a> {
             files.insert(own.entry.clone(), (bytes, own));
         }
         let entries: BTreeSet<String> = files.keys().cloned().collect();
+        // Only a kept setup has ever run a step.
+        let boot = self.host.boot_id()?;
+        let mut later = Vec::new();
+        for other in self.numbers()?.into_iter().filter(|&other| other >= number) {
+            if self.state(other)? == Some(State::Kept) {
+                later.push(steps::read(self.disk, &self.folder(other), &boot)?);
+            }
+        }
+        let here = if later.iter().all(Steps::is_empty) {
+            steps::System::default()
+        } else {
+            steps::System::read(self.host.root())?.0
+        };
         let meta = Meta {
+            steps: steps::back(&later, &here),
             name: record.name,
             parts: record.parts,
             mode: record.mode,
@@ -1113,7 +1242,7 @@ impl<'a> Setups<'a> {
             exported: BTreeSet::new(),
         };
         let owner_files: BTreeSet<&str> = OWNER_FILES.iter().map(|(_, entry)| *entry).collect();
-        let report = self.change(&entries, &meta, &mut |now, _| {
+        let mut report = self.change(&entries, &meta, &mut |now, _| {
             let (mut changes, mut left_out) = (BTreeMap::new(), Vec::new());
             for (entry, (bytes, before)) in &files {
                 let own = match now.home.get(entry) {
@@ -1149,12 +1278,49 @@ impl<'a> Setups<'a> {
                 defaults: BTreeMap::new(),
             })
         })?;
+        report.stays = steps::stays(&later);
         self.tidy();
         Ok(report)
     }
 
-    /// Keeps the setup that is waiting. Returns its number.
-    pub fn keep(&self) -> Result<u64> {
+    fn step_list(&self, number: u64, pending: bool) -> Result<StepList> {
+        let boot = self.host.boot_id()?;
+        let folder = self.folder(number);
+        let read = if pending { steps::pending } else { steps::read };
+        let steps = read(self.disk, &folder, &boot)?;
+        Ok(StepList { number, steps: steps::views(&steps), lines: steps::lines(&steps) })
+    }
+
+    /// A setup that can be looked at again: `number`, by default the one in use.
+    fn previous(&self, number: Option<u64>) -> Result<u64> {
+        let number = match number {
+            Some(number) => number,
+            None => self.current()?.ok_or_else(|| Fail::not_found("No setup is in use."))?,
+        };
+        if !matches!(self.state(number)?, Some(State::Kept | State::Switched)) {
+            return Err(Fail::not_found(format!("There is no previous setup {number}.")).into());
+        }
+        Ok(number)
+    }
+
+    /// The steps of setup `number`, by default of the one in use.
+    pub fn steps(&self, number: Option<u64>) -> Result<StepList> {
+        let _lock = self.lock()?;
+        self.recover_held(false)?;
+        self.step_list(self.previous(number)?, false)
+    }
+
+    /// Changes the state of one step of setup `number`; answers with all of them.
+    pub fn step(&self, number: u64, id: Id, event: Event) -> Result<StepList> {
+        let _lock = self.lock()?;
+        self.recover_held(false)?;
+        let number = self.previous(Some(number))?;
+        steps::transition(self.disk, &self.folder(number), id, event, &self.host.boot_id()?)?;
+        self.step_list(number, false)
+    }
+
+    /// Keeps the setup that is waiting. Returns its number and the steps that now wait to run.
+    pub fn keep(&self) -> Result<StepList> {
         let _lock = self.lock()?;
         // A kept setup stays, also one whose time to be kept has just run out.
         self.recover_held(false)?;
@@ -1163,8 +1329,9 @@ impl<'a> Setups<'a> {
             return Err(not_switched());
         }
         self.kept(number)?;
+        let pending = self.step_list(number, true)?;
         self.tidy();
-        Ok(number)
+        Ok(pending)
     }
 
     /// What was changed in the own files since setup `number` was applied.
@@ -1305,7 +1472,10 @@ impl<'a> Setups<'a> {
                         self.start_undo(number, false)?;
                     }
                 }
-                Some(State::Kept) => self.take_imported(number)?,
+                Some(State::Kept) => {
+                    self.skip_older(number)?;
+                    self.take_imported(number)?;
+                }
                 Some(State::Undone) => {}
             }
         }
@@ -1352,10 +1522,12 @@ impl<'a> Setups<'a> {
     /// The setups that can be restored, newest first. Reads only.
     pub fn list(&self) -> Result<Vec<Listed>> {
         let current = self.current()?;
+        let boot = self.host.boot_id()?;
         let mut listed = Vec::new();
         for number in self.numbers()?.into_iter().rev() {
             let Some(state @ (State::Kept | State::Switched)) = self.state(number)? else { continue };
             let record = self.record(number)?;
+            let pending = !steps::pending(self.disk, &self.folder(number), &boot)?.is_empty();
             listed.push(Listed {
                 number,
                 name: record.name,
@@ -1367,6 +1539,7 @@ impl<'a> Setups<'a> {
                 because: record.because,
                 from: record.from,
                 deadline: record.deadline,
+                pending,
             });
         }
         Ok(listed)

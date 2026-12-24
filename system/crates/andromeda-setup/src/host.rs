@@ -1,12 +1,13 @@
 //! What apply, undo and recovery touch outside the setup folders and the settings files: the owners, the reader
 //! process, systemd, the screens and the clock.
 
-use crate::Fail;
 use crate::file::{self, Setup};
 use crate::gather::{self, Owners};
 use crate::scopes::Scopes;
+use crate::{Fail, apps};
 use anyhow::{Context, Result};
 use serde_json::Value as Json;
+use std::collections::HashSet;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -36,6 +37,12 @@ pub trait Host {
     fn chords(&self, keys: &[String]) -> Result<Vec<String>>;
     /// `/sys/class/drm`.
     fn drm(&self) -> &Path;
+    /// The folder the system's own files are below: `/`.
+    fn root(&self) -> &Path;
+    /// Every package name the sync databases list.
+    fn sync_names(&self) -> Result<HashSet<String>>;
+    /// What `flatpak` lists from both installations; `None` when there is no such program.
+    fn flatpaks(&self) -> Result<Option<String>>;
     fn boot_id(&self) -> Result<String>;
     /// Seconds since the epoch.
     fn now(&self) -> u64;
@@ -130,6 +137,20 @@ impl Host for System {
 
     fn drm(&self) -> &Path {
         Path::new("/sys/class/drm")
+    }
+
+    fn root(&self) -> &Path {
+        Path::new("/")
+    }
+
+    fn sync_names(&self) -> Result<HashSet<String>> {
+        let mut command = Command::new("pacman");
+        command.arg("-Slq").env("LC_ALL", "C");
+        Ok(gather::output(command, gather::OWNER_LIMIT)?.lines().map(str::to_owned).collect())
+    }
+
+    fn flatpaks(&self) -> Result<Option<String>> {
+        apps::flatpak_list(Path::new("flatpak"), gather::OWNER_LIMIT)
     }
 
     fn boot_id(&self) -> Result<String> {

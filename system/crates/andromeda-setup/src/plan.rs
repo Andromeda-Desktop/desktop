@@ -46,11 +46,6 @@ pub fn app_file(app: &str) -> String {
     format!("config/{app}.toml")
 }
 
-/// The parts a setup can change. The system part is not applied yet.
-fn applied(parts: impl IntoIterator<Item = Part>) -> BTreeSet<Part> {
-    parts.into_iter().filter(|&part| part != Part::System).collect()
-}
-
 #[derive(Debug)]
 pub struct Choice {
     pub parts: BTreeSet<Part>,
@@ -720,6 +715,7 @@ pub(crate) fn admitted(
         left_out: Vec::new(),
         own: file.head.own.clone(),
         exec: file.files.iter().filter(|(_, blob)| blob.exec).map(|(name, _)| name.clone()).collect(),
+        ..Inputs::default()
     };
     let options = Options { parts, name: file.head.name.clone(), created: None };
     let mut pictures = Pictures::new(home);
@@ -756,7 +752,7 @@ pub fn command_units(scopes: &Scopes, trees: &Trees, setup: &Setup) -> Vec<Comma
 
 /// Every command unit of the setup, as `(owner, path)`: what `--command` may name.
 pub fn command_names(scopes: &Scopes, file: &Setup, home: &Path) -> Result<BTreeSet<(String, String)>> {
-    let (all, _) = admitted(scopes, file, applied(Part::ALL), home)?;
+    let (all, _) = admitted(scopes, file, Part::ALL.into(), home)?;
     let units = command_units(scopes, &effective(&all.trees, &all.lock), &all);
     let own = own_units(&file.head.own, &all).into_keys().map(|entry| ("files".to_owned(), own_path(entry)));
     Ok(units.into_iter().map(|unit| (unit.owner, unit.path)).chain(own).collect())
@@ -848,7 +844,7 @@ pub fn named_pictures(scopes: &Scopes, file: &Setup, home: &Path) -> Result<Name
             _ => {}
         }
     }
-    let (all, _) = admitted(scopes, file, applied(Part::ALL), home)?;
+    let (all, _) = admitted(scopes, file, Part::ALL.into(), home)?;
     let home = Home::new(home);
     let (mut names, mut files) = (BTreeMap::new(), BTreeMap::new());
     for (owner, tree) in &effective(&all.trees, &all.lock) {
@@ -1016,7 +1012,6 @@ fn pick(
     chosen_here: &Chosen,
     localize: &mut Localize<'_>,
 ) -> Picked {
-    let parts = applied(choice.parts.iter().copied());
     // Decided on the file's whole lock, which holds what the defaults were exported as; a choice of parts takes keys
     // out of it.
     let differs: Option<Trees> = defaults.map(|defaults| {
@@ -1047,7 +1042,7 @@ fn pick(
             let value = if taken {
                 picked.taken.insert((owner.clone(), shown));
                 lookup(with_commands.get(owner), &path)
-            } else if facts.replaced_by(&parts) {
+            } else if facts.replaced_by(&choice.parts) {
                 in_base
             } else {
                 if in_base.is_some() {
@@ -1216,9 +1211,8 @@ fn whole_files(
             files.insert(entry.to_owned(), here.change(entry, Some(new)));
         }
     }
-    let parts = applied(choice.parts.iter().copied());
     let exact = scopes.files.iter().filter(|rule| !rule.folder && choice.mode == Mode::Replace);
-    for rule in exact.filter(|rule| rule.part.is_some_and(|part| parts.contains(&part))) {
+    for rule in exact.filter(|rule| rule.part.is_some_and(|part| choice.parts.contains(&part))) {
         let entry = format!("{}/{}", rule.root.name(), rule.path);
         // A file the setup has but may not bring is not a file it lacks.
         if !localize.file.files.contains_key(&format!("files/{entry}")) && here.text(&entry).is_some() {
@@ -1228,23 +1222,8 @@ fn whole_files(
     Ok(files)
 }
 
-/// The system's settings and files of a setup, which are not applied yet.
-fn later(scopes: &Scopes, file: &Setup) -> Vec<LeftOut> {
-    let mut out = Vec::new();
-    for (owner, tree) in &file.trees {
-        for (path, (part, _)) in scopes.leaves(owner, tree) {
-            if part == Part::System {
-                out.push(LeftOut { owner: owner.clone(), path: show_path(&path), reason: Reason::Later });
-            }
-        }
-    }
-    let files = file.files.keys().filter(|name| scopes.file_part(name) == Some(Part::System));
-    out.extend(files.map(|name| LeftOut { owner: "files".to_owned(), path: name.clone(), reason: Reason::Later }));
-    out
-}
-
 /// What the export rules refused, without the commands that are taken after all, and what else stays behind.
-fn left_out(scopes: &Scopes, choice: &Choice, refused: Vec<LeftOut>, picked: &Picked, file: &Setup) -> Vec<LeftOut> {
+fn left_out(refused: Vec<LeftOut>, picked: &Picked) -> Vec<LeftOut> {
     let taken = |item: &LeftOut| {
         picked.taken.iter().any(|(owner, path)| {
             item.owner == *owner
@@ -1257,9 +1236,6 @@ fn left_out(scopes: &Scopes, choice: &Choice, refused: Vec<LeftOut>, picked: &Pi
     let mut out: BTreeSet<LeftOut> =
         refused.into_iter().filter(|item| !(item.reason == Reason::Command && taken(item))).collect();
     out.extend(picked.needs_part.iter().cloned());
-    if choice.parts.contains(&Part::System) {
-        out.extend(later(scopes, file));
-    }
     out.into_iter().collect()
 }
 
@@ -1273,9 +1249,9 @@ pub fn plan(
     local: &Local<'_>,
     defaults: Option<&Trees>,
 ) -> Result<Plan> {
-    let parts = applied(choice.parts.iter().copied());
-    let widened = applied(parts.iter().copied().chain(Part::DEFAULT).chain([Part::Command]));
-    let (all, refused_of_all) = admitted(scopes, file, applied(Part::ALL), local.home)?;
+    let parts = &choice.parts;
+    let widened = parts.iter().copied().chain(Part::DEFAULT).chain([Part::Command]).collect();
+    let (all, refused_of_all) = admitted(scopes, file, Part::ALL.into(), local.home)?;
     let (base, refused) = admitted(scopes, file, parts.clone(), local.home)?;
     let (taken, _) = admitted(scopes, file, widened, local.home)?;
     let admitted = Admitted { all, base, taken };
@@ -1292,7 +1268,7 @@ pub fn plan(
         left: BTreeSet::new(),
     };
 
-    let chosen = chosen_here(scopes, here, &parts, choice.mode)?;
+    let chosen = chosen_here(scopes, here, parts, choice.mode)?;
     let defaults = defaults.filter(|_| choice.mode == Mode::Replace);
     let mut picked = pick(scopes, &admitted, choice, defaults, &chosen, &mut localize);
     // What goes: every unit chosen here in a replaced part, and every unit that is set.
@@ -1304,7 +1280,7 @@ pub fn plan(
     let mut files = settings_files(scopes, here, &gone, &picked)?;
     files.extend(whole_files(scopes, &admitted, choice, here, &localize, &mut picked)?);
     own_files(&admitted, choice, here, &file.head.own, &mut picked, &mut files)?;
-    let mut left = left_out(scopes, choice, refused, &picked, file);
+    let mut left = left_out(refused, &picked);
     left.extend(std::mem::take(&mut localize.left));
     left.extend(std::mem::take(&mut picked.blocked));
     // What an entry that is taken one by one left behind: the chosen parts do not hold it.

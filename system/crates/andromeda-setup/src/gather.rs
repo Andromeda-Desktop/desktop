@@ -6,11 +6,12 @@ use crate::file::{
     open_dir, sorted,
 };
 use crate::filter::{Home, Inputs, RawFile};
+use crate::host::Host;
 use crate::scopes::{FileRule, Root, Scopes};
-use crate::{Fail, LeftOut, Part, Reason, own, picture};
+use crate::{Fail, LeftOut, Part, Reason, apps, own, picture, steps};
 use anyhow::Result;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Read};
@@ -108,15 +109,25 @@ fn stop(mut child: Child, program: &str, limit: Duration) -> anyhow::Error {
 }
 
 fn run(program: &str, args: &[&str], trial: Option<&Path>, limit: Duration) -> Result<String> {
-    let deadline = Instant::now() + limit;
     let mut command = Command::new(program);
     // Only a trial reads another setup than the one in use.
     match trial {
         Some(folder) => command.env(TRIAL, folder),
         None => command.env_remove(TRIAL),
     };
+    command.args(args);
+    output(command, limit)
+}
+
+/// What the program of `command` prints within `limit`.
+pub(crate) fn output(mut command: Command, limit: Duration) -> Result<String> {
+    let deadline = Instant::now() + limit;
+    let words: Vec<_> =
+        std::iter::once(command.get_program()).chain(command.get_args()).map(OsStr::to_string_lossy).collect();
+    let (program, line) = (words.first().map(ToString::to_string).unwrap_or_default(), words.join(" "));
+    let program = program.as_str();
     let mut child =
-        command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| {
+        command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| {
             let code = if e.kind() == io::ErrorKind::NotFound { "owner-missing" } else { "owner-failed" };
             Fail::new(code, format!("{program} cannot be started: {e}"), "Install Andromeda.")
         })?;
@@ -137,17 +148,15 @@ fn run(program: &str, args: &[&str], trial: Option<&Path>, limit: Duration) -> R
         }
         std::thread::sleep(Duration::from_millis(1));
     };
-    let command = format!("{program} {}", args.join(" "));
     if !status.success() {
         let err = String::from_utf8_lossy(&err.unwrap_or_default()).trim().to_owned();
-        let message = format!("{command} failed ({status}): {err}");
+        let message = format!("{line} failed ({status}): {err}");
         return Err(Fail::new("owner-failed", message, "Fix that first; nothing was written.").into());
     }
     let out = out?;
     let too_long = out.len() as u64 > MAX_OUTPUT;
     String::from_utf8(out).ok().filter(|_| !too_long).ok_or_else(|| {
-        Fail::new("owner-output", format!("{command} printed something that is not settings."), "Update Andromeda.")
-            .into()
+        Fail::new("owner-output", format!("{line} printed something that is not settings."), "Update Andromeda.").into()
     })
 }
 
@@ -420,6 +429,52 @@ pub fn folders(disk: &Disk, dirs: &Dirs, roots: Vec<(Tree, PathBuf)>, limit: usi
         out.push(path);
     }
     Ok(out)
+}
+
+/// The installed apps a setup can list; a list that cannot be read is left out and named in `left`.
+fn installed(host: &dyn Host, left: &mut Vec<LeftOut>) -> apps::Installed {
+    let mut unread = |paths: &[&str]| {
+        let entry = |path: &&str| LeftOut { owner: "apps".into(), path: (*path).into(), reason: Reason::Unreadable };
+        left.extend(paths.iter().map(entry));
+    };
+    let flatpaks = host.flatpaks().ok().flatten();
+    if flatpaks.is_none() {
+        unread(&["flatpak"]);
+    }
+    let flatpaks = flatpaks.unwrap_or_default();
+    let listed = || -> Result<apps::Installed> {
+        let here = apps::Here::read(host.root(), &flatpaks)?;
+        anyhow::ensure!(here.arch(), "there is no pacman");
+        let sync = host.sync_names()?;
+        // Without the sync databases every package would pass for one of the AUR.
+        anyhow::ensure!(!sync.is_empty(), "the sync databases list nothing");
+        here.apps(&sync)
+    };
+    listed().unwrap_or_else(|_| {
+        unread(&["repo", "tools", "aur"]);
+        let flatpaks = apps::Here::flatpaks(&flatpaks).apps(&HashSet::new()).unwrap_or_default();
+        apps::Installed { apps: flatpaks.apps, unusable: flatpaks.unusable }
+    })
+}
+
+/// Adds what an export of `parts` holds beside settings and files: the list of apps, the language and the time zone.
+pub fn outside(host: &dyn Host, parts: &BTreeSet<Part>, inputs: &mut Inputs) -> Result<()> {
+    if parts.contains(&Part::System) {
+        let (system, refused) = steps::System::read(host.root())?;
+        inputs.system = system.to_table();
+        inputs.left_out.extend(refused);
+    }
+    if parts.contains(&Part::Apps) {
+        let apps::Installed { apps, unusable: unusable_names } = installed(host, &mut inputs.left_out);
+        if apps.lists().iter().any(|(_, names)| names.len() > apps::MAX_NAMES) {
+            let message = format!("More than {} apps of one kind are installed.", apps::MAX_NAMES);
+            return Err(Fail::new("too-many-apps", message, "Export without the apps part.").into());
+        }
+        let unusable = |path| LeftOut { owner: "apps".into(), path, reason: Reason::Unusable };
+        inputs.left_out.extend(unusable_names.into_iter().map(unusable));
+        inputs.apps = apps;
+    }
+    Ok(())
 }
 
 /// Everything read from this desktop; `parts` picks which data files are opened. `target` is the setup being

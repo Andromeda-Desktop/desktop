@@ -1,5 +1,6 @@
 //! Turns what the owners printed into what may leave this computer.
 
+use crate::apps::Apps;
 use crate::file::{
     Blob, Data, Head, MAX_CARRIED, MAX_CARRIED_FILE, MAX_ENTRIES, Setup, Trees, has_merge_marks, is_structured,
 };
@@ -510,6 +511,9 @@ pub struct Inputs {
     pub own: Vec<String>,
     /// The names in `files` the owner may run.
     pub exec: BTreeSet<String>,
+    /// The `[apps]` and `[system]` tables, which hold no settings and are taken as they are.
+    pub apps: Apps,
+    pub system: Table,
 }
 
 #[derive(Debug, Clone)]
@@ -1042,5 +1046,7 @@ fn filtered(
         version,
         screens: if options.parts.contains(&Part::Machine) { screens.by_role() } else { BTreeMap::new() },
     };
-    (Setup { head, trees: chosen, lock, files: packed.files, edited: Vec::new(), read: BTreeMap::new() }, left)
+    let (apps, system) = (inputs.apps.clone(), inputs.system.clone());
+    let files = packed.files;
+    (Setup { head, trees: chosen, lock, files, apps, system, edited: Vec::new(), read: BTreeMap::new() }, left)
 }

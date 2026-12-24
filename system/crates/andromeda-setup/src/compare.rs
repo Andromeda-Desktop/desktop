@@ -57,6 +57,13 @@ pub fn members(scopes: &Scopes, setup: &Setup) -> BTreeMap<Part, Vec<Member>> {
             list.push(Member { owner: "files".to_owned(), path: name.clone() });
         }
     }
+    if let Some(list) = members.get_mut(&Part::Apps) {
+        let names = setup.apps.lists().into_iter().flat_map(|(_, names)| names);
+        list.extend(names.map(|name| Member { owner: "apps".to_owned(), path: name.clone() }));
+    }
+    if let Some(list) = members.get_mut(&Part::System) {
+        list.extend(setup.system.keys().map(|key| Member { owner: "system".to_owned(), path: key.clone() }));
+    }
     members
 }
 

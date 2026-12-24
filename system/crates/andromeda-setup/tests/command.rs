@@ -13,6 +13,8 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 const HELPER: &str = env!("CARGO_BIN_EXE_andromeda-setup");
+/// An export also takes the apps and the system by default, and this computer's are not a test's to read.
+const PARTS: &str = "look,desktop,input,app";
 
 /// A desktop whose owners and systemd are programs.
 fn with_programs(desktop: Desktop) -> Desktop {
@@ -117,7 +119,7 @@ fn an_export_preview_names_what_it_would_hold_and_writes_nothing() {
     let file = from.path("preview.andromeda-setup");
     let file = file.to_str().unwrap();
     let before = from.snapshot();
-    let preview = data(&from, &["export", "--dry-run", file]);
+    let preview = data(&from, &["export", "--parts", PARTS, "--dry-run", file]);
     assert_eq!(from.snapshot(), before);
     assert!(!Path::new(file).exists());
     // The command is listed although commands are not taken.
@@ -125,18 +127,19 @@ fn an_export_preview_names_what_it_would_hold_and_writes_nothing() {
     let look = preview["parts"]["look"]["paths"].to_string();
     assert!(look.contains("appearance.corner_radius") && look.contains("files/config/theme-overrides.toml"), "{look}");
 
-    let saved = data(&from, &["export", file]);
+    let saved = data(&from, &["export", "--parts", PARTS, file]);
     assert_eq!(preview["bytes"], saved["bytes"]);
     assert_eq!(preview["left_out"], saved["left_out"]);
     assert!(saved.get("commands").is_none() && saved["parts"]["look"].get("paths").is_none(), "{saved}");
-    data(&from, &["export", "--dry-run", file]);
+    data(&from, &["export", "--parts", PARTS, "--dry-run", file]);
 
-    data(&from, &["export", "--folder", "repo"]);
+    let export = ["export", "--parts", PARTS, "--folder", "repo"];
+    data(&from, &export);
     from.write("repo/files/config/theme-overrides.toml", "accent = 'edited'\n");
-    let preview = data(&from, &["export", "--dry-run", "--folder", "repo"]);
+    let preview = data(&from, &[&export[..], &["--dry-run"]].concat());
     assert_eq!(preview["edited"], json!(["files/config/theme-overrides.toml"]));
     assert_eq!(from.read("repo/files/config/theme-overrides.toml").unwrap(), "accent = 'edited'\n");
-    assert_eq!(preview["bytes"], data(&from, &["export", "--folder", "repo", "--force"])["bytes"]);
+    assert_eq!(preview["bytes"], data(&from, &[&export[..], &["--force"]].concat())["bytes"]);
 }
 
 #[test]
@@ -174,7 +177,10 @@ fn an_import_is_listed_kept_restored_and_undone() {
     let text = run(&to, &["list"], None);
     assert!(String::from_utf8_lossy(&text.stdout).starts_with("Before importing My setup, "));
 
-    assert_eq!(data(&to, &["keep"]), json!({ "number": 1 }));
+    assert_eq!(data(&to, &["keep"]), json!({ "number": 1, "steps": [] }));
+    assert_eq!(data(&to, &["steps"]), json!({ "number": 1, "steps": [] }));
+    assert_eq!(data(&to, &["steps", "1"]), json!({ "number": 1, "steps": [] }));
+    assert_eq!(refused(&to, &["step", "1", "language", "done"], 5), "not-found");
     assert!(
         to.read("systemd.log").unwrap().ends_with("systemctl --user --quiet stop andromeda-setup-return-1.timer\n")
     );
@@ -295,7 +301,7 @@ fn your_own_files_travel_and_export_the_same_elsewhere() {
     assert_eq!(reason("files/home/tools/token"), Some(json!("secret")), "{exported}");
     assert_eq!(reason("files/home/tools/keys"), Some(json!("private")), "{exported}");
     // Without the part nothing of it is read or listed.
-    let preview = data(&from, &["export", "--dry-run", file, "--force"]);
+    let preview = data(&from, &["export", "--parts", PARTS, "--dry-run", file, "--force"]);
     assert!(!preview.to_string().contains("notes.txt"), "{preview}");
 
     let to = with_programs(Desktop::empty());
@@ -343,7 +349,7 @@ fn own_files_over_the_limit_refuse_the_part_and_not_the_list() {
     let file = file.to_str().unwrap();
     assert_eq!(refused(&desktop, &["export", "--parts", "files", file], 1), "own-too-large");
     assert!(data(&desktop, &["own-files", "list"])["bytes"].as_u64().unwrap() > 50_000_000);
-    data(&desktop, &["export", file]);
+    data(&desktop, &["export", "--parts", PARTS, file]);
 }
 
 #[test]
@@ -372,7 +378,7 @@ fn a_folder_is_kept_until_something_else_changes_it() {
     assert_eq!(data(&desktop, &["folder", "status"]), off);
     assert_eq!(data(&desktop, &["folder", "write"]), json!({ "wrote": "off" }));
 
-    let set = data(&desktop, &["folder", "set", "repo"]);
+    let set = data(&desktop, &["folder", "set", "repo", "--parts", PARTS]);
     assert_eq!(set["outside"], false, "{set}");
     assert_eq!(data(&desktop, &["folder", "write"]), json!({ "wrote": "same" }));
     let watch = data(&desktop, &["folder", "status"])["watch"].clone();
@@ -404,7 +410,7 @@ fn a_folder_is_kept_until_something_else_changes_it() {
 
     // A folder that holds a setup is left as it is until the user picks.
     let there = desktop.read("repo/setup.toml").unwrap();
-    assert_eq!(data(&desktop, &["folder", "set", "repo"])["outside"], true);
+    assert_eq!(data(&desktop, &["folder", "set", "repo", "--parts", PARTS])["outside"], true);
     assert_eq!(desktop.read("repo/setup.toml").unwrap(), there);
     assert!(data(&desktop, &["folder", "status"])["outside"].to_string().contains("setup.lock"));
 
@@ -416,9 +422,9 @@ fn a_folder_is_kept_until_something_else_changes_it() {
 fn an_import_of_the_kept_folder_is_taken_by_keep_and_not_by_undo() {
     let from = source();
     let to = with_programs(Desktop::used());
-    data(&to, &["folder", "set", "repo"]);
+    data(&to, &["folder", "set", "repo", "--parts", PARTS]);
     let repo = to.path("repo");
-    data(&from, &["export", "--force", "--folder", repo.to_str().unwrap()]);
+    data(&from, &["export", "--parts", PARTS, "--force", "--folder", repo.to_str().unwrap()]);
     let outside = || data(&to, &["folder", "status"])["outside"].clone();
     assert_ne!(outside(), json!([]));
     let theirs = to.read("repo/setup.toml").unwrap();

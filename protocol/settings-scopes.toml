@@ -1428,7 +1428,6 @@ message = [
 ]
 "system" = [
   "config/system-rules.toml",
-  "var/knobs.toml",
 ]
 "machine" = [
   "data/sound/speakers/",
@@ -1527,10 +1526,12 @@ message = [
   "settings-scopes.toml",
   "setup.json",
   "setup.toml",
+  "steps.json",
   "symbols.json",
   "sync.toml",
   "theme-vocabulary.toml",
   "theme.toml",
   "unicode.json",
+  "var/knobs.toml",
   "weather.json",
 ]

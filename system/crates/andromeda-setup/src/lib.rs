@@ -1,5 +1,6 @@
 //! A whole desktop setup as one file or folder.
 
+pub mod apps;
 pub mod carry;
 pub mod compare;
 pub mod disk;
@@ -13,6 +14,7 @@ pub mod picture;
 pub mod plan;
 pub mod scopes;
 pub mod state;
+pub mod steps;
 pub mod switch;
 
 use serde::{Deserialize, Serialize};
@@ -30,15 +32,27 @@ pub enum Part {
     App,
     Files,
     Machine,
+    Apps,
     System,
     Command,
 }
 
 impl Part {
-    pub const ALL: [Part; 8] =
-        [Part::Look, Part::Desktop, Part::Input, Part::App, Part::Files, Part::Machine, Part::System, Part::Command];
-    /// Parts tied to this computer, and commands, are exported only when named.
+    pub const ALL: [Part; 9] = [
+        Part::Look,
+        Part::Desktop,
+        Part::Input,
+        Part::App,
+        Part::Files,
+        Part::Machine,
+        Part::Apps,
+        Part::System,
+        Part::Command,
+    ];
+    /// What an import or a restore takes unless other parts are picked.
     pub const DEFAULT: [Part; 4] = [Part::Look, Part::Desktop, Part::Input, Part::App];
+    /// What an export holds unless other parts are picked.
+    pub const EXPORT: [Part; 6] = [Part::Look, Part::Desktop, Part::Input, Part::App, Part::Apps, Part::System];
 
     pub const fn name(self) -> &'static str {
         match self {
@@ -48,6 +62,7 @@ impl Part {
             Part::App => "app",
             Part::Files => "files",
             Part::Machine => "machine",
+            Part::Apps => "apps",
             Part::System => "system",
             Part::Command => "command",
         }
@@ -65,6 +80,7 @@ impl Part {
             Part::App => "App settings",
             Part::Files => "Your own files",
             Part::Machine => "This computer",
+            Part::Apps => "Apps",
             Part::System => "System",
             Part::Command => "Commands",
         }
@@ -87,7 +103,7 @@ pub enum Reason {
     Unreadable,
     MergeMarks,
     Details,
-    Later,
+    Unusable,
     NoScreen,
     NeedsPart,
     Missing,
@@ -109,7 +125,7 @@ impl Reason {
             Reason::Unreadable => "cannot be read",
             Reason::MergeMarks => "holds unresolved merge marks",
             Reason::Details => "holds photo details such as the place; save it as PNG or JPEG",
-            Reason::Later => "cannot be applied yet",
+            Reason::Unusable => "has a name a setup cannot hold",
             Reason::NoScreen => "names a screen this computer does not have",
             Reason::NeedsPart => "comes with a part that was not chosen",
             Reason::Missing => "not found",

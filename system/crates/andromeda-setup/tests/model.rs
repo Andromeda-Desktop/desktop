@@ -8,10 +8,13 @@ mod common;
 use andromeda_setup::disk::Disk;
 use andromeda_setup::file;
 use andromeda_setup::state::{self, State};
+use andromeda_setup::steps::{Event, Id};
+use andromeda_setup::switch::{Apply, Parts, Setups};
 use andromeda_setup::{Fail, Part};
 use anyhow::Result;
-use common::desktop::{Desktop, HAND, Snapshot, options, own_setup, two_setups, with_own_files};
+use common::desktop::{Desktop, HAND, Snapshot, export, options, own_setup, two_setups, with_own_files};
 use proptest::prelude::*;
+use serde_json::Value as Json;
 use std::cell::Cell;
 use std::io;
 use std::path::PathBuf;
@@ -52,11 +55,19 @@ enum Step {
     Theirs(u8),
     /// An import of the kept folder.
     ApplyFolder,
+    /// An import of the apps, language and time zone of one of two setups.
+    Apps {
+        second: bool,
+    },
+    /// The first step that is not over, of the newest kept setup that has one, runs.
+    Work {
+        fails: bool,
+    },
 }
 
 impl Step {
     fn imports(self) -> bool {
-        matches!(self, Step::Apply { .. } | Step::Own | Step::Restore(_) | Step::ApplyFolder)
+        matches!(self, Step::Apply { .. } | Step::Own | Step::Restore(_) | Step::ApplyFolder | Step::Apps { .. })
     }
 }
 
@@ -77,10 +88,24 @@ fn rest(snapshot: &Snapshot) -> Snapshot {
 const APPLY_A: Step = Step::Apply { second: false, add: false };
 const APPLY_B: Step = Step::Apply { second: true, add: false };
 const UNDO: Step = Step::Undo { keep_changes: false };
+const APPS_A: Step = Step::Apps { second: false };
+const APPS_B: Step = Step::Apps { second: true };
+const WORK: Step = Step::Work { fails: false };
+
+/// A setup that asks for a language, maybe a time zone, and one app.
+fn apps_setup(desktop: &Desktop, name: &str, system: &str, app: &str) -> PathBuf {
+    let mut inputs = common::chosen(&[]);
+    inputs.system = common::table(system);
+    inputs.apps.repo.insert(app.to_owned());
+    export(desktop, name, &inputs, &[Part::Apps, Part::System], "apps")
+}
 
 struct Model {
     desktop: Desktop,
     setups: (PathBuf, PathBuf),
+    apps: (PathBuf, PathBuf),
+    /// Set once an import of apps has run.
+    stepped: Cell<bool>,
     own: PathBuf,
     hand: Vec<String>,
     /// A folder another computer exported, with every part.
@@ -121,7 +146,79 @@ impl Model {
         let other = Desktop::rich();
         let folder = other.path("out");
         other.setups(&Disk::default()).folder_set(&folder, Part::ALL.into()).unwrap();
-        Model { desktop, setups, own, hand, rich: (other, folder) }
+        desktop.system("en_US.UTF-8", "Asia/Kolkata");
+        desktop.install("base", false);
+        let both = "language = 'de_DE.UTF-8'\ntimezone = 'Europe/Berlin'";
+        let apps = (
+            apps_setup(&desktop, "apps-a", both, "gimp"),
+            apps_setup(&desktop, "apps-b", "language = 'de_DE.UTF-8'", "zed"),
+        );
+        Model { desktop, setups, apps, stepped: Cell::new(false), own, hand, rich: (other, folder) }
+    }
+
+    /// Runs one step of the newest kept setup that has one to run, and ends it.
+    fn work(&self, setups: &Setups<'_>, fails: bool) -> Result<()> {
+        let listed = setups.list()?;
+        let Some(setup) = listed.iter().find(|s| s.state == State::Kept && s.pending) else { return Ok(()) };
+        let list = serde_json::to_value(setups.steps(Some(setup.number))?)?;
+        let open = |step: &&Json| matches!(step["state"].as_str(), Some("waiting" | "running" | "failed"));
+        let step = list["steps"].as_array().unwrap().iter().find(open).unwrap();
+        let id = Id::from_name(step["id"].as_str().unwrap()).unwrap();
+        if step["state"] != "running" {
+            setups.step(setup.number, id, Event::Run)?;
+        }
+        let end = if fails { Event::Fail("no network".to_owned()) } else { Event::Done };
+        setups.step(setup.number, id, end)?;
+        if let Some(language) = step["new"].as_str().filter(|_| !fails && id == Id::Language) {
+            self.desktop.write("root/etc/locale.conf", &format!("LANG={language}\n"));
+        }
+        Ok(())
+    }
+
+    /// The list of setup `number` as it is stored.
+    fn stored_steps(&self, number: u64) -> Vec<Json> {
+        let file = format!("home/.local/state/andromeda/setups/{number}/steps.json");
+        self.desktop.read(&file).map_or_else(Vec::new, |text| serde_json::from_str(&text).unwrap())
+    }
+
+    /// What holds of the steps after every recovery: a kept or waiting import of apps lists its packages, nothing
+    /// runs before keep, and a kept setup has ended the older steps it makes stale.
+    fn check_steps(&self, context: &str) {
+        let open = |step: &Json| step["state"] == "waiting" || step["state"].get("failed").is_some();
+        let mut kept: Vec<(u64, Vec<Json>)> = Vec::new();
+        for number in self.desktop.numbers() {
+            let state = self.desktop.state_of(number).unwrap();
+            let steps = self.stored_steps(number);
+            if state != "kept" {
+                let started = steps.iter().any(|step| step["state"] != "waiting");
+                assert!(!started, "{context}: setup {number} is {state} and ran {steps:?}");
+            }
+            if state == "undone" {
+                continue;
+            }
+            let record = self.desktop.read(&format!("home/.local/state/andromeda/setups/{number}/setup.json"));
+            let record: Json = serde_json::from_str(&record.unwrap()).unwrap();
+            let apps = record["parts"].as_array().unwrap().contains(&"apps".into());
+            if apps && record["from"].get("import").is_some() {
+                let listed = steps.iter().any(|step| step["step"].get("packages").is_some());
+                assert!(listed, "{context}: setup {number} lost its steps: {steps:?}");
+            }
+            if state != "kept" {
+                continue;
+            }
+            let restored = record["from"]["restore"]["number"].as_u64();
+            let kinds = |step: &Json| ["language", "timezone"].into_iter().find(|&id| step["step"].get(id).is_some());
+            let own: Vec<&str> = steps.iter().filter_map(kinds).collect();
+            for (older, theirs) in &kept {
+                let superseded = |step: &&Json| match restored {
+                    Some(from) => *older >= from && open(step),
+                    None => kinds(step).is_some_and(|id| own.contains(&id)) && open(step),
+                };
+                let left: Vec<&Json> = theirs.iter().filter(superseded).collect();
+                assert!(left.is_empty(), "{context}: setup {older} still has {left:?} under {number}");
+            }
+            kept.push((number, steps));
+        }
     }
 
     fn run(&self, step: Step, disk: &Disk) -> Result<()> {
@@ -182,6 +279,13 @@ impl Model {
             }
             Step::FolderWrite { force } => setups.folder_write(force).map(drop),
             Step::ApplyFolder => setups.apply(&self.desktop.path(KEPT), &options(false)).map(drop),
+            Step::Apps { second } => {
+                self.stepped.set(true);
+                let path = if second { &self.apps.1 } else { &self.apps.0 };
+                let parts = Parts::Named([Part::Apps, Part::System].into());
+                setups.apply(path, &Apply { parts, ..Apply::default() }).map(drop)
+            }
+            Step::Work { fails } => self.work(&setups, fails),
             Step::Theirs(which) => {
                 let source = [&self.setups.0, &self.setups.1, &self.rich.1][usize::from(which) % 3];
                 let setup = file::read_whole(file::open(source)?, &self.desktop.scopes)?;
@@ -319,6 +423,10 @@ impl Model {
             let state = self.desktop.state_of(number);
             assert!(matches!(state.as_deref(), Some("switched" | "kept")), "{context}: in use is {state:?}");
         }
+        // A history without an import of apps has no steps, and the check of each point stays cheap.
+        if self.stepped.get() {
+            self.check_steps(context);
+        }
     }
 
     /// Setup `number` is out of use and says it is undone, unless its folder is pruned: a newer one that a failed
@@ -405,6 +513,14 @@ impl Model {
         if now != *before {
             assert_eq!(now, *after, "{context}: neither old nor new");
         } else if change {
+            // A restore with nothing to do, as of steps that never ran, still prunes as every restore does.
+            let pruned = |number: u64, state: Option<&str>| {
+                !failed
+                    && matches!(step, Step::Restore(_))
+                    && state == Some("undone")
+                    && self.desktop.state_of(number).is_none()
+            };
+            let states: Vec<_> = states.into_iter().filter(|(n, state)| !pruned(*n, state.as_deref())).collect();
             self.unchanged(&states, &context);
         }
         self.check(&context);
@@ -518,6 +634,35 @@ fn keep_and_prune_at_every_operation() {
     let points = model.every_point(&[], Step::Keep, false);
     assert!(model.desktop.numbers().len() < folders.len(), "nothing was pruned");
     println!("keep with a prune: {points} operations");
+}
+
+#[test]
+fn steps_come_and_go_with_their_setup_at_every_operation() {
+    let points = Model::new().every_point(&[], APPS_A, true);
+    println!("an import with only steps: {points} operations");
+    // An import over an import: keeping it ends the older language step, whatever stops the keep.
+    let model = Model::new();
+    for step in [APPS_A, Step::Keep, APPS_B] {
+        model.clean(step);
+    }
+    model.every_point(&[], Step::Keep, false);
+    assert_eq!(model.stored_steps(1)[0]["state"], "skipped");
+    assert_eq!(model.stored_steps(1)[1]["state"], "waiting", "the time zone is not of the second setup");
+    Model::new().every_point(&[APPS_A], UNDO, false);
+}
+
+#[test]
+fn a_restore_of_a_step_that_ran_at_every_operation() {
+    let model = Model::new();
+    for step in [APPS_A, Step::Keep, WORK] {
+        model.clean(step);
+    }
+    model.every_point(&[], Step::Restore(0), true);
+    let back = model.stored_steps(2);
+    let wanted = serde_json::json!({ "language": { "old": "de_DE.UTF-8", "new": "en_US.UTF-8" } });
+    assert_eq!((back.len(), &back[0]["step"]), (1, &wanted));
+    model.every_point(&[], Step::Keep, false);
+    assert_eq!(model.stored_steps(1)[1]["state"], "skipped");
 }
 
 #[test]
@@ -713,6 +858,8 @@ fn step() -> impl Strategy<Value = Step> {
         1 => (0..2u8).prop_map(Step::Outside),
         1 => (0..3u8).prop_map(Step::Theirs),
         1 => Just(Step::ApplyFolder),
+        2 => any::<bool>().prop_map(|second| Step::Apps { second }),
+        2 => any::<bool>().prop_map(|fails| Step::Work { fails }),
     ]
 }
 

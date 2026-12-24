@@ -182,7 +182,8 @@ impl Setups<'_> {
         let private = |name: &str| filter::secret(name) || pictures.home().found_in(name);
         let name = head.map(|head| head.name.clone()).filter(|name| !private(name));
         let owners = self.host.owners(None)?;
-        let inputs = gather::inputs(&owners, self.dirs, self.scopes, self.disk, parts, Some(path))?;
+        let mut inputs = gather::inputs(&owners, self.dirs, self.scopes, self.disk, parts, Some(path))?;
+        gather::outside(self.host, parts, &mut inputs)?;
         let options = Options {
             parts: parts.clone(),
             name: name.unwrap_or_else(|| DEFAULT_NAME.to_owned()),
@@ -406,6 +407,15 @@ impl Setups<'_> {
                     files.insert(path);
                 }
             }
+        }
+        if record.parts.contains(&Part::System) {
+            files.extend(["etc/locale.conf", "etc/localtime"].map(|name| self.host.root().join(name)));
+        }
+        // What an install or a removal changes is a name directly in these; nothing below them is watched.
+        if record.parts.contains(&Part::Apps) {
+            let system = ["var/lib/pacman/local", "var/lib/flatpak/app"].map(|name| self.host.root().join(name));
+            watch.folders.extend(system);
+            watch.folders.insert(self.dirs.data.join("flatpak/app"));
         }
         files.extend(record.pictures.iter().map(|below| self.dirs.home.join(below)));
         files.extend([self.root.join(own::LIST), self.record_file(), self.link()]);

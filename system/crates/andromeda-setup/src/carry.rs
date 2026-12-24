@@ -7,6 +7,7 @@ use crate::filter::{Home, admit_picture, secret};
 use crate::gather::sha256;
 use crate::plan::{admitted, effective, insert, lookup, remove};
 use crate::scopes::{Nodes, Scopes, all_tables};
+use crate::steps::System;
 use crate::{Part, own};
 use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
@@ -236,6 +237,12 @@ pub fn carry(
     }
     if carried.contains(&Part::Files) {
         ours.head.own = all.head.own.iter().filter(|entry| !own::listed_private(entry)).cloned().collect();
+    }
+    if carried.contains(&Part::Apps) {
+        ours.apps.clone_from(&theirs.apps);
+    }
+    if carried.contains(&Part::System) {
+        ours.system = System::carried(&theirs.system);
     }
     if carried.contains(&Part::Machine) {
         let home = Home::new(home);

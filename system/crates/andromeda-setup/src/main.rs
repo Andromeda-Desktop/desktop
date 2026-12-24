@@ -10,7 +10,8 @@ use andromeda_setup::gather::{self, Dirs, Pictures};
 use andromeda_setup::host::{Host, RETURN_AFTER, System};
 use andromeda_setup::plan::{self, Mode, command_units};
 use andromeda_setup::scopes::Scopes;
-use andromeda_setup::switch::{Apply, Parts, Report, Setups, Undone};
+use andromeda_setup::steps::{self, Event, Id};
+use andromeda_setup::switch::{Apply, Parts, Report, Setups, StepList, Undone};
 use andromeda_setup::{DEFAULT_NAME, Fail, LeftOut, Part, Reason, own, size};
 use anyhow::{Context, Result};
 use serde_json::{Value as Json, json};
@@ -30,12 +31,16 @@ const USAGE: &str =
        andromeda-setup [--json] undo [--keep-changes] [--if-not-kept N]
        andromeda-setup [--json] restore N
        andromeda-setup [--json] list
+       andromeda-setup [--json] steps [N]
+       andromeda-setup [--json] step N ID running|done|failed|skipped [--message TEXT]
        andromeda-setup [--json] recover
        andromeda-setup [--json] session-end compositor|shell
        andromeda-setup [--json] folder set DIR [--parts a,b|all] | off | status | take
        andromeda-setup [--json] folder write [--force]
        andromeda-setup [--json] own-files list | add PATH | remove PATH
-parts: look, desktop, input, app, files, machine, system, command (default: look, desktop, input, app)";
+parts: look, desktop, input, app, files, machine, apps, system, command
+default: look, desktop, input, app; export and folder set also take apps and system
+step ID: language, timezone, packages, flatpak, by_hand";
 
 #[derive(Debug, PartialEq)]
 struct Export {
@@ -62,6 +67,8 @@ enum Request {
     },
     Restore(u64),
     List,
+    Steps(Option<u64>),
+    Step(u64, Id, Event),
     Recover,
     SessionEnd,
     Folder(Folder),
@@ -109,7 +116,7 @@ fn parts(list: &str) -> Result<BTreeSet<Part>> {
 
 fn export_request(mut args: impl Iterator<Item = String>) -> Result<Request> {
     let mut export = Export {
-        parts: Part::DEFAULT.into_iter().collect(),
+        parts: Part::EXPORT.into_iter().collect(),
         name: DEFAULT_NAME.to_owned(),
         force: false,
         dry_run: false,
@@ -194,7 +201,7 @@ fn folder_request(mut args: impl Iterator<Item = String>) -> Result<Request> {
     let command = args.next().ok_or_else(usage)?;
     let folder = match command.as_str() {
         "set" => {
-            let (mut path, mut chosen) = (None, Part::DEFAULT.into_iter().collect());
+            let (mut path, mut chosen) = (None, Part::EXPORT.into_iter().collect());
             while let Some(arg) = args.next() {
                 match arg.as_str() {
                     "--parts" => {
@@ -241,6 +248,27 @@ fn own_request(mut args: impl Iterator<Item = String>) -> Result<Request> {
     Ok(Request::OwnFiles(request))
 }
 
+fn step_request(mut args: impl Iterator<Item = String>) -> Result<Request> {
+    let usage = || Fail::usage("step takes N ID running|done|failed|skipped [--message TEXT].");
+    let (Some(setup), Some(id), Some(state)) = (args.next(), args.next(), args.next()) else {
+        return Err(usage().into());
+    };
+    let id = Id::from_name(&id).ok_or_else(|| Fail::usage(format!("There is no step {id:?}.")))?;
+    let message = match (args.next().as_deref(), args.next(), args.next()) {
+        (None, ..) => None,
+        (Some("--message"), Some(text), None) if state == "failed" => Some(text),
+        _ => return Err(usage().into()),
+    };
+    let event = match state.as_str() {
+        "running" => Event::Run,
+        "done" => Event::Done,
+        "failed" => Event::Fail(message.unwrap_or_default()),
+        "skipped" => Event::Skip,
+        _ => return Err(usage().into()),
+    };
+    Ok(Request::Step(number(&setup)?, id, event))
+}
+
 fn request(args: &[String]) -> Result<Request> {
     let mut args = args.iter().cloned();
     let command = args.next().ok_or_else(|| Fail::usage(USAGE))?;
@@ -263,6 +291,13 @@ fn request(args: &[String]) -> Result<Request> {
         "undo" => return undo_request(args),
         "folder" => return folder_request(args),
         "own-files" => return own_request(args),
+        "step" => return step_request(args),
+        "steps" => {
+            return match (args.next(), args.next()) {
+                (text, None) => Ok(Request::Steps(text.as_deref().map(number).transpose()?)),
+                _ => Err(Fail::usage("steps takes the number of a setup, or nothing.").into()),
+            };
+        }
         "restore" => {
             return match (args.next(), args.next()) {
                 (Some(text), None) => Ok(Request::Restore(number(&text)?)),
@@ -309,7 +344,8 @@ fn count_lines(counts: &BTreeMap<Part, Count>) -> Vec<String> {
     counts
         .iter()
         .map(|(part, count)| {
-            let mut line = format!("{}: {}", part.title(), plural(count.settings, "setting"));
+            let word = if *part == Part::Apps { "app" } else { "setting" };
+            let mut line = format!("{}: {}", part.title(), plural(count.settings, word));
             if count.files > 0 {
                 line = format!("{line}, {}", plural(count.files, "file"));
             }
@@ -349,7 +385,8 @@ fn export(request: &Export) -> Result<Reply> {
     }
     let owners = gather::owners(gather::OWNER_LIMIT, None)?;
     let disk = Disk::default();
-    let here = gather::inputs(&owners, &dirs, &scopes, &disk, &request.parts, Some(&target))?;
+    let mut here = gather::inputs(&owners, &dirs, &scopes, &disk, &request.parts, Some(&target))?;
+    gather::outside(&System, &request.parts, &mut here)?;
     let options = Options { parts: request.parts.clone(), name: request.name.clone(), created: Some(now()?) };
     let (setup, left) = build(&scopes, &here, &options, &mut pictures);
     let folder = request.folder.is_some();
@@ -511,7 +548,7 @@ fn report_lines(report: &Report, dry_run: bool) -> Vec<String> {
     if report.timed && !dry_run {
         lines.push(format!("It goes back by itself in {RETURN_AFTER} seconds unless you run andromeda-setup keep."));
     }
-    for (part, count) in &report.parts {
+    for (part, count) in report.parts.iter().filter(|(part, _)| **part != Part::Apps) {
         let mut line = format!("{}: {} changes", part.title(), count.changes);
         if count.defaults > 0 {
             line = format!("{line}, {} from changed defaults", count.defaults);
@@ -529,8 +566,27 @@ fn report_lines(report: &Report, dry_run: bool) -> Vec<String> {
     lines.extend(report.not_applied.iter().map(|d| {
         format!("Came out otherwise: {} {}: file {}, here {}", d.owner, d.path, side(&d.file), side(&d.here))
     }));
+    if let Some(apps) = &report.apps {
+        for (list, names) in apps {
+            let missing: Vec<&str> = names.iter().filter(|app| app.missing).map(|app| app.name.as_str()).collect();
+            if !missing.is_empty() {
+                lines.push(format!("Apps not installed here ({list}): {}", missing.join(" ")));
+            }
+        }
+    }
+    if !report.stays.is_empty() {
+        let names: Vec<&str> = report.stays.iter().map(String::as_str).collect();
+        lines.push(format!("Apps that stay installed: {}", names.join(" ")));
+    }
     lines.extend(edited_lines(&report.edited));
     lines
+}
+
+fn step_reply(list: &StepList, heading: Option<String>) -> Result<Reply> {
+    let mut text: Vec<String> = heading.into_iter().collect();
+    text.extend(list.steps.iter().map(steps::View::line));
+    text.extend(list.lines.iter().cloned());
+    Ok(Reply::new(serde_json::to_value(list)?, text))
 }
 
 fn report_reply(report: &Report, dry_run: bool) -> Result<Reply> {
@@ -623,9 +679,12 @@ fn switch(request: &Request) -> Result<Reply> {
         Request::Apply(path, options) => report_reply(&setups.apply(path, options)?, options.dry_run),
         Request::Restore(number) => report_reply(&setups.restore(*number)?, false),
         Request::Keep => {
-            let number = setups.keep()?;
-            Ok(Reply::new(json!({ "number": number }), vec![format!("Setup {number} is kept.")]))
+            let kept = setups.keep()?;
+            let heading = format!("Setup {} is kept.", kept.number);
+            step_reply(&kept, Some(heading))
         }
+        Request::Steps(number) => step_reply(&setups.steps(*number)?, None),
+        Request::Step(number, id, event) => step_reply(&setups.step(*number, *id, event.clone())?, None),
         Request::Undo { keep_changes, only } => {
             let undone = setups.undo(*keep_changes, *only)?;
             Ok(Reply::new(serde_json::to_value(&undone)?, undone_lines(&undone)))
@@ -672,6 +731,8 @@ fn run(request: &Request) -> Result<Reply> {
         | Request::Undo { .. }
         | Request::Restore(_)
         | Request::List
+        | Request::Steps(_)
+        | Request::Step(..)
         | Request::Recover
         | Request::SessionEnd
         | Request::Folder(_)
@@ -769,8 +830,26 @@ mod tests {
     }
 
     #[test]
+    fn a_step_takes_a_message_only_when_it_failed() {
+        let failed = Request::Step(3, Id::Packages, Event::Fail("no network".into()));
+        assert_eq!(
+            request(&["step", "3", "packages", "failed", "--message", "no network"].map(String::from)).ok(),
+            Some(failed)
+        );
+        assert_eq!(parsed("steps").ok(), Some(Request::Steps(None)));
+        assert_eq!(parsed("steps 2").ok(), Some(Request::Steps(Some(2))));
+        for args in
+            ["step 3 packages done --message x", "step 3 apps done", "step 3 packages paused", "step x packages done"]
+        {
+            let fail = parsed(args).unwrap_err().downcast::<Fail>().unwrap();
+            assert_eq!(fail.exit, 2, "{args}");
+        }
+    }
+
+    #[test]
     fn export_takes_this_computer_and_commands_only_when_named() {
-        assert_eq!(exported("export").parts, Part::DEFAULT.into_iter().collect());
+        assert_eq!(exported("export").parts, Part::EXPORT.into_iter().collect());
+        assert!(!exported("export").parts.contains(&Part::Machine));
         assert_eq!(exported("export --parts all").parts, Part::ALL.into_iter().collect());
         assert_eq!(exported("export --parts machine,command").parts, [Part::Machine, Part::Command].into());
     }

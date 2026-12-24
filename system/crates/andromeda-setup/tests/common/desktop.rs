@@ -10,9 +10,9 @@ use andromeda_setup::gather::{Dirs, Owners};
 use andromeda_setup::host::Host;
 use andromeda_setup::scopes::Scopes;
 use andromeda_setup::switch::{Apply, Parts, Setups};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -34,6 +34,12 @@ pub struct TestHost {
     pub writes_under_us: RefCell<Vec<String>>,
     /// Files something writes right after an export read the settings, one per export.
     pub writes_mid_export: RefCell<Vec<(PathBuf, String)>>,
+    /// The computer's root folder: its locale, zone and package database.
+    pub root: PathBuf,
+    /// What the sync databases list; `None`: `pacman` does not answer.
+    pub sync: RefCell<Option<Vec<String>>>,
+    /// What `flatpak list` prints; `Ok(None)`: no such program, `Err`: it does not answer.
+    pub flatpaks: RefCell<Result<Option<String>, ()>>,
 }
 
 impl Host for TestHost {
@@ -91,6 +97,20 @@ impl Host for TestHost {
         &self.drm
     }
 
+    fn root(&self) -> &Path {
+        &self.root
+    }
+
+    fn sync_names(&self) -> Result<HashSet<String>> {
+        let sync = self.sync.borrow();
+        let names = sync.as_ref().context("pacman did not answer")?;
+        Ok(names.iter().cloned().collect())
+    }
+
+    fn flatpaks(&self) -> Result<Option<String>> {
+        self.flatpaks.borrow().clone().map_err(|()| anyhow::anyhow!("flatpak did not answer"))
+    }
+
     fn boot_id(&self) -> Result<String> {
         Ok(format!("boot-{}", self.boot.get()))
     }
@@ -111,6 +131,8 @@ pub struct Dump {
     timers: BTreeSet<u64>,
     boot: u64,
     clock: u64,
+    /// The one file of the computer that running a step changes.
+    locale: Option<String>,
 }
 
 #[derive(Clone)]
@@ -175,6 +197,9 @@ impl Desktop {
             timer_fails: Cell::new(false),
             writes_under_us: RefCell::new(Vec::new()),
             writes_mid_export: RefCell::new(Vec::new()),
+            root: root.join("root"),
+            sync: RefCell::new(Some(Vec::new())),
+            flatpaks: RefCell::new(Ok(Some(String::new()))),
         };
         std::fs::create_dir_all(&home).unwrap();
         let desktop = Desktop { dirs, scopes: Scopes::load().unwrap(), host, dir };
@@ -252,6 +277,32 @@ impl Desktop {
         std::fs::read_to_string(self.path(name)).ok()
     }
 
+    /// Installs a package as pacman keeps it, which the sync databases list: with a menu entry an app, else a tool.
+    pub fn install(&self, name: &str, app: bool) {
+        let mut files = format!("%FILES%\nusr/bin/{name}\n");
+        if app {
+            let entry = format!("usr/share/applications/{name}.desktop");
+            self.write(&format!("root/{entry}"), "[Desktop Entry]\n");
+            files = format!("{files}{entry}\n");
+        }
+        let entry = format!("root/var/lib/pacman/local/{name}-1");
+        self.write(&format!("{entry}/desc"), &format!("%NAME%\n{name}\n\n"));
+        self.write(&format!("{entry}/files"), &files);
+        self.host.sync.borrow_mut().get_or_insert_default().push(name.to_owned());
+    }
+
+    /// Sets the language and time zone of this computer, which knows two of each.
+    pub fn system(&self, language: &str, zone: &str) {
+        self.write("root/usr/share/i18n/SUPPORTED", "en_US.UTF-8 UTF-8\nde_DE.UTF-8 UTF-8\n");
+        for zone in ["Europe/Berlin", "Asia/Kolkata"] {
+            self.write(&format!("root/usr/share/zoneinfo/{zone}"), "TZif2");
+        }
+        self.write("root/etc/locale.conf", &format!("LANG={language}\n"));
+        let link = self.path("root/etc/localtime");
+        drop(std::fs::remove_file(&link));
+        std::os::unix::fs::symlink(format!("../usr/share/zoneinfo/{zone}"), link).unwrap();
+    }
+
     pub fn setups<'a>(&'a self, disk: &'a Disk) -> Setups<'a> {
         Setups::new(&self.scopes, &self.dirs, disk, &self.host)
     }
@@ -282,6 +333,7 @@ impl Desktop {
             timers: self.host.timers.borrow().clone(),
             boot: self.host.boot.get(),
             clock: self.host.clock.get(),
+            locale: self.read("root/etc/locale.conf"),
         }
     }
 
@@ -304,6 +356,9 @@ impl Desktop {
         self.host.timers.borrow_mut().clone_from(&dump.timers);
         self.host.boot.set(dump.boot);
         self.host.clock.set(dump.clock);
+        if let Some(locale) = &dump.locale {
+            self.write("root/etc/locale.conf", locale);
+        }
     }
 
     pub fn snapshot(&self) -> Snapshot {
