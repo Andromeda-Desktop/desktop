@@ -122,7 +122,8 @@ if refusal=$(busctl --address="$BUS" call "$NAME" /org/freedesktop/a11y/Manager 
   org.freedesktop.a11y.KeyboardMonitor GrabKeyboard 2>&1); then
   fail "another process on the bus was let grab the keyboard"
 fi
-[[ $refusal == *"only the session's screen reader"* ]] || fail "another process got '$refusal'"
+# busctl prints its own text for org.freedesktop.DBus.Error.AccessDenied.
+[[ $refusal == *"Access denied"* ]] || fail "another process got '$refusal'"
 app_tap "$KEY_A"
 # Every report so far is in before the count below.
 await_lines "$READER_LOG" "key released=1 keysym=0x61 keycode=$X_A" 3 || fail "A was not reported each time"
