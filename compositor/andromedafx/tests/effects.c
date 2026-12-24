@@ -4874,22 +4874,22 @@ static bool test_perspective_quad(struct fixture* fixture) {
   return ok;
 }
 
-static bool render_persp_shadow(
-    struct fixture* fixture, const float h[9], float card_width, float card_height, float radius, float sigma,
-    float offset_y, bool cached, float alpha, uint8_t out[256 * 256 * 4]
+// Draws one of the two shadows on a clear target.
+static bool render_shadow(
+    struct fixture* fixture, const struct fx_render_perspective_shadow_options* tilted,
+    const struct fx_render_box_shadow_options* flat, bool cached, uint8_t out[256 * 256 * 4]
 ) {
   struct wlr_buffer* target = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, 256, 256);
-  if (!check(target != NULL, "perspective shadow target buffer")) {
+  if (!check(target != NULL, "shadow target buffer")) {
     return false;
   }
   struct wlr_render_pass* pass = wlr_renderer_begin_buffer_pass(fixture->renderer, target, NULL);
-  if (!check(pass != NULL, "perspective shadow render pass")) {
+  if (!check(pass != NULL, "shadow render pass")) {
     wlr_buffer_drop(target);
     return false;
   }
-  // Without the effect buffers the shadow has no cache and the shader integrates it.
-  bool ok = !cached
-      || check(fx_render_pass_init_offscreen_buffers(pass, fixture->output), "perspective shadow buffers");
+  // Without the effect buffers the shadow has no mask and the shader integrates it.
+  bool ok = !cached || check(fx_render_pass_init_offscreen_buffers(pass, fixture->output), "shadow buffers");
   wlr_render_pass_add_rect(
       pass,
       &(struct wlr_render_rect_options){
@@ -4898,6 +4898,21 @@ static bool render_persp_shadow(
           .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
       }
   );
+  if (tilted != NULL) {
+    fx_render_pass_add_perspective_box_shadow(fx_get_render_pass(pass), tilted);
+  } else {
+    fx_render_pass_add_box_shadow(fx_get_render_pass(pass), flat);
+  }
+  ok &= check(wlr_render_pass_submit(pass), "shadow pass submit");
+  ok &= check(read_buffer(fixture, target, DRM_FORMAT_ABGR8888, 256 * 4, out), "shadow readback");
+  wlr_buffer_drop(target);
+  return ok;
+}
+
+static bool render_persp_shadow(
+    struct fixture* fixture, const float h[9], float card_width, float card_height, float radius, float sigma,
+    float offset_y, bool cached, float alpha, uint8_t out[256 * 256 * 4]
+) {
   struct fx_render_perspective_shadow_options shadow = {
       .card_width = card_width,
       .card_height = card_height,
@@ -4907,24 +4922,87 @@ static bool render_persp_shadow(
       .color = {0.0f, 0.0f, 0.0f, alpha},
   };
   memcpy(shadow.homography, h, sizeof(shadow.homography));
-  fx_render_pass_add_perspective_box_shadow(fx_get_render_pass(pass), &shadow);
-  ok &= check(wlr_render_pass_submit(pass), "perspective shadow pass submit");
-  ok &= check(read_buffer(fixture, target, DRM_FORMAT_ABGR8888, 256 * 4, out), "perspective shadow readback");
-  wlr_buffer_drop(target);
-  return ok;
+  return render_shadow(fixture, &shadow, NULL, cached, out);
 }
 
-static int filled_persp_shadow_slots(struct fixture* fixture) {
+static int filled_shadow_slots(struct fixture* fixture) {
   struct fx_offscreen_buffers* fbos = fx_offscreen_buffers_try_get(fixture->output);
   int filled = 0;
   for (size_t i = 0; fbos != NULL && i < sizeof(fbos->shadows) / sizeof(fbos->shadows[0]); i++) {
-    filled += fbos->shadows[i].filled && fbos->shadows[i].key.inset == 24.0f;
+    filled += fbos->shadows[i].filled;
   }
   return filled;
 }
 
-// The baked shadow of a card (a 9-slice in sigma units, filled on its first use) matches the integral the shader takes
-// without the cache, on a card much wider than its slices and tilted in perspective.
+// A shadow read from its mask matches the integral for every shape a window, bar, tile or tooltip has, and windows of
+// different sizes read the same mask.
+static bool test_box_shadow_bake(struct fixture* fixture) {
+  static const struct {
+    int width, height, radius; // of the caster
+    float blur;
+  } shapes[] = {
+      {150, 120, 27, 12.0f}, {180, 160, 18, 12.0f}, // windows: contact shadow
+      {150, 130, 27, 48.0f}, {120, 120, 0, 48.0f},  // key shadow, square corners
+      {160, 48, 24, 48.0f},  {48, 160, 12, 48.0f},  // bar, side dock
+      {40, 40, 20, 3.0f},    {60, 30, 6, 32.0f},    // knob, tooltip
+  };
+  static uint8_t direct[256 * 256 * 4];
+  static uint8_t baked[256 * 256 * 4];
+  bool ok = true;
+  for (size_t i = 0; ok && i < sizeof(shapes) / sizeof(shapes[0]); i++) {
+    const int inset = (int)shapes[i].blur;
+    const int width = shapes[i].width + 2 * inset;
+    const int height = shapes[i].height + 2 * inset;
+    const struct wlr_box box = {(256 - width) / 2, (256 - height) / 2, width, height};
+    const float radius = (float)shapes[i].radius;
+    const struct fx_render_box_shadow_options shadow = {
+        .box = box,
+        .clipped_region =
+            {
+                .area = {box.x + inset, box.y + inset - inset / 3, shapes[i].width, shapes[i].height},
+                .corners = {radius, radius, radius, radius},
+            },
+        .blur_sigma = shapes[i].blur,
+        .corner_radius = shapes[i].radius,
+        .color = {0.0f, 0.0f, 0.0f, 0.5f},
+    };
+    ok &= render_shadow(fixture, NULL, &shadow, false, direct);
+    // A mask that is not much smaller than the shadow is drawn once its shape repeats.
+    const int before = filled_shadow_slots(fixture);
+    for (int pass = 0; pass < 2; pass++) {
+      ok &= render_shadow(fixture, NULL, &shadow, true, baked);
+    }
+    ok &= check(filled_shadow_slots(fixture) == before + 1, "a new shape fills one shadow mask");
+    int drawn = 0;
+    int worst = 0;
+    for (int p = 0; ok && p < 256 * 256; p++) {
+      const int off = abs((int)direct[p * 4 + 3] - (int)baked[p * 4 + 3]);
+      drawn += direct[p * 4 + 3] > 8;
+      worst = off > worst ? off : worst;
+    }
+    if (worst > 1 || drawn < 200) {
+      fprintf(stderr, "shape %zu: off by %d, %d px drawn\n", i, worst, drawn);
+    }
+    ok &= check(drawn >= 200, "the direct shadow is drawn around the box");
+    ok &= check(worst <= 1, "the baked shadow matches the integral");
+  }
+
+  const int before = filled_shadow_slots(fixture);
+  for (int size = 130; ok && size <= 190; size += 20) {
+    const struct fx_render_box_shadow_options shadow = {
+        .box = {4, 4, size + 24, size + 34},
+        .blur_sigma = 12.0f,
+        .corner_radius = 27,
+        .color = {0.0f, 0.0f, 0.0f, 0.5f},
+    };
+    ok &= render_shadow(fixture, NULL, &shadow, true, baked);
+  }
+  ok &= check(filled_shadow_slots(fixture) == before, "windows of every size share a mask");
+  return ok;
+}
+
+// The baked shadow of a card matches the integral the shader takes without its mask, on a card much wider than its
+// slices and tilted in perspective.
 static bool test_perspective_shadow_bake(struct fixture* fixture) {
   const float theta = -0.5f;
   const float k = 0.2f * sinf(theta);
@@ -4942,9 +5020,9 @@ static bool test_perspective_shadow_bake(struct fixture* fixture) {
   static uint8_t baked[256 * 256 * 4];
 
   bool ok = render_persp_shadow(fixture, H, 200.0f, 125.0f, 8.0f, 4.0f, 6.0f, false, 0.6f, direct);
-  ok &= check(filled_persp_shadow_slots(fixture) == 0, "the shadow without the cache bakes nothing");
+  ok &= check(filled_shadow_slots(fixture) == 0, "the shadow without the cache bakes nothing");
   ok &= render_persp_shadow(fixture, H, 200.0f, 125.0f, 8.0f, 4.0f, 6.0f, true, 0.6f, filled);
-  ok &= check(filled_persp_shadow_slots(fixture) == 1, "the first use fills a baked shadow slot");
+  ok &= check(filled_shadow_slots(fixture) == 1, "the first use fills a shadow mask");
   ok &= render_persp_shadow(fixture, H, 200.0f, 125.0f, 8.0f, 4.0f, 6.0f, true, 0.6f, baked);
 
   int drawn = 0;
@@ -4960,16 +5038,16 @@ static bool test_perspective_shadow_bake(struct fixture* fixture) {
   ok &= check(worst_filled <= 2, "the shadow drawn as it is baked matches the integral");
   ok &= check(worst_baked <= 2, "the baked shadow matches the integral");
 
-  // The deck's open and close grow the radius every frame: one pass over 17 radii leaves one baked slot per ladder
-  // rung (radius 2..10 at sigma 4 is 4..20 texels, 9 rungs of 2), each used once, so every later pass hits.
-  for (int i = 0; ok && i <= 16; i++) {
-    ok &= render_persp_shadow(fixture, H, 200.0f, 125.0f, 2.0f + 0.5f * (float)i, 4.0f, 6.0f, true, 0.6f, baked);
+  // The deck's open and close grow the radius every frame: 41 radii from 6 to 8 at sigma 4 walk 9 masks a quarter texel
+  // apart, and every later pass hits.
+  for (int i = 0; ok && i <= 40; i++) {
+    ok &= render_persp_shadow(fixture, H, 200.0f, 125.0f, 6.0f + 0.05f * (float)i, 4.0f, 6.0f, true, 0.6f, baked);
   }
-  ok &= check(filled_persp_shadow_slots(fixture) == 9, "a sweep of radii bakes one slot per ladder rung, once");
+  ok &= check(filled_shadow_slots(fixture) == 9, "a sweep of radii bakes one mask per step, once");
 
-  // A shadow under half an 8-bit step is not drawn, so it bakes no slot for a radius nothing else uses.
+  // A shadow under half an 8-bit step is not drawn, so it bakes no mask for a radius nothing else uses.
   ok &= render_persp_shadow(fixture, H, 200.0f, 125.0f, 11.0f, 4.0f, 6.0f, true, 0.001f, baked);
-  ok &= check(filled_persp_shadow_slots(fixture) == 9, "a shadow too faint to show bakes nothing");
+  ok &= check(filled_shadow_slots(fixture) == 9, "a shadow too faint to show bakes nothing");
   return ok;
 }
 
@@ -5193,6 +5271,8 @@ int main(int argc, char* argv[]) {
     ok &= test_perspective_output_transforms(&fixture);
   } else if (strcmp(argv[1], "perspective-shadow") == 0) {
     ok = test_perspective_shadow_bake(&fixture);
+  } else if (strcmp(argv[1], "box-shadow") == 0) {
+    ok = test_box_shadow_bake(&fixture);
   } else if (strcmp(argv[1], "glass-split-full-corners") == 0) {
     ok = test_glass_split_full_corners(&fixture);
   } else if (strcmp(argv[1], "glass-role-tone") == 0) {

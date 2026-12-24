@@ -564,10 +564,26 @@ bool link_output_program(struct output_shader* shader) {
   return true;
 }
 
-bool link_box_shadow_program(struct box_shadow_shader* shader) {
-  GLchar shadow_src[sizeof(shadow_integral_frag_src) + sizeof(box_shadow_frag_src) + sizeof(corner_alpha_frag_src) + 2];
+static void load_shadow_mask_uniforms(GLuint prog, struct shadow_mask_uniforms* mask) {
+  mask->texture = glGetUniformLocation(prog, "shadow_mask");
+  mask->scale = glGetUniformLocation(prog, "mask_scale");
+  mask->slice_half = glGetUniformLocation(prog, "slice_half");
+  mask->reach = glGetUniformLocation(prog, "mask_reach");
+  mask->extent = glGetUniformLocation(prog, "mask_extent");
+  mask->buffer = glGetUniformLocation(prog, "mask_buffer");
+}
+
+bool link_box_shadow_program(struct box_shadow_shader* shader, bool baked) {
+  static const char kBakedDefine[] = "#define SHADOW_BAKED\n";
+  GLchar shadow_src
+      [sizeof(kBakedDefine)
+       + sizeof(shadow_integral_frag_src)
+       + sizeof(box_shadow_frag_src)
+       + sizeof(corner_alpha_frag_src)
+       + 2];
   snprintf(
-      shadow_src, sizeof(shadow_src), "%s\n%s\n%s", shadow_integral_frag_src, box_shadow_frag_src, corner_alpha_frag_src
+      shadow_src, sizeof(shadow_src), "%s%s\n%s\n%s", baked ? kBakedDefine : "", shadow_integral_frag_src,
+      box_shadow_frag_src, corner_alpha_frag_src
   );
 
   GLuint prog;
@@ -589,6 +605,7 @@ bool link_box_shadow_program(struct box_shadow_shader* shader) {
   shader->clip_radius.top_right = glGetUniformLocation(prog, "clip_radius_top_right");
   shader->clip_radius.bottom_left = glGetUniformLocation(prog, "clip_radius_bottom_left");
   shader->clip_radius.bottom_right = glGetUniformLocation(prog, "clip_radius_bottom_right");
+  load_shadow_mask_uniforms(prog, &shader->mask);
 
   return true;
 }
@@ -609,12 +626,7 @@ bool link_box_shadow_persp_program(struct box_shadow_persp_shader* shader) {
   shader->shadow_offset = glGetUniformLocation(prog, "shadow_offset");
   shader->blur_sigma = glGetUniformLocation(prog, "blur_sigma");
   shader->corner_radius = glGetUniformLocation(prog, "corner_radius");
-  shader->shadow_mask = glGetUniformLocation(prog, "shadow_mask");
-  shader->mask_scale = glGetUniformLocation(prog, "mask_scale");
-  shader->slice_half = glGetUniformLocation(prog, "slice_half");
-  shader->mask_reach = glGetUniformLocation(prog, "mask_reach");
-  shader->mask_extent = glGetUniformLocation(prog, "mask_extent");
-  shader->mask_buffer = glGetUniformLocation(prog, "mask_buffer");
+  load_shadow_mask_uniforms(prog, &shader->mask);
   return true;
 }
 
