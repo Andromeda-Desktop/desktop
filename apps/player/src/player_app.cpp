@@ -1599,7 +1599,6 @@ void PlayerWindow::toggleUpNext() {
     return;
   }
   showControls();
-  const float s = m_window->uiScale();
   const float width = Tokens::componentPlayerCapsuleWidth;
   // Deferred: a press in the strip ends in a change that may build the strip again, or close it.
   const auto later = [this](std::function<void()> run) {
