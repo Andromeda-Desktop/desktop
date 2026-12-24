@@ -170,9 +170,12 @@ namespace {
         rgba[at] = 255;
       }
       const auto png = encodePng(rgba.data(), wallpaper.width, wallpaper.height);
-      std::ofstream(wallpaper.path, std::ios::binary | std::ios::trunc)
+      // Put in place whole and dated: a worker that looks in between would see one picture as two versions.
+      const std::string next = wallpaper.path + ".next";
+      std::ofstream(next, std::ios::binary | std::ios::trunc)
           .write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
-      fs::last_write_time(wallpaper.path, fs::file_time_type{} + std::chrono::seconds(wallpaper.version));
+      fs::last_write_time(next, fs::file_time_type{} + std::chrono::seconds(wallpaper.version));
+      fs::rename(next, wallpaper.path);
     }
 
     void want(bool wanted) {
