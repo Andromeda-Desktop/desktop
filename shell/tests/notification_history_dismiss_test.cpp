@@ -149,7 +149,6 @@ int main() {
   TEST_CHECK(findEntry(withdrawManager, pendingId)->seen);
   TEST_CHECK(!withdrawManager.hasUnreadNotificationHistory());
   TEST_CHECK(withdrawStateChanges == 4);
-  return 0;
 
   // The dock counts what is unread for an app by its id, also for one that ends in ".desktop" by itself.
   NotificationManager dockManager;
@@ -160,4 +159,5 @@ int main() {
   }
   TEST_CHECK(shell::dock::unreadCount(dockManager, "org.telegram.desktop", "") == 2);
   TEST_CHECK(shell::dock::unreadCount(dockManager, "krita", "") == 1);
+  return 0;
 }
