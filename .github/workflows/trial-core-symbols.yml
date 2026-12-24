@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        unit: [power, greetd, system]
+        unit: [power, system, compositor, shell, portal, preview, greeter]
         base: ["26.04", testing]
     env:
       ANDROMEDA_ONLY: ${{ matrix.unit }}
