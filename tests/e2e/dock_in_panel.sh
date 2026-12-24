@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # The dock as a pill in the panel (docs/design/rulebook/09a-components-chrome.md §9.4), run twice: a panel at the bottom,
 # which takes the dock by itself, and one at the top, which takes it when asked. Fails when:
-#   - the pill is not in the panel, or a dock stands beside it, or an app moves while others open, close or change workspace,
+#   - the pill is not in the panel, or a dock stands beside it, or an app moves while others open, close or change workspace, or while
+#     a workspace is added or goes away,
 #   - an app says the wrong thing: in use, open here, open on another workspace, closed,
-#   - the menu of the app in use does not open,
+#   - the menu of the app in use does not open, or a right click on an app that is not in front does not offer File, Edit
+#     and the rest, or a pick there does not reach the app and bring it to the front,
 #   - many apps reach the pills beside the clock instead of waiting behind "+N", or "+N" does not say that the app in use
 #     is behind it, or the card it opens does not bring that app to the front,
 #   - a file dropped on an app does not open with it, or one dropped on the Trash does not go there,
@@ -76,9 +78,7 @@ expect "dropcatch|closed,win-a|open,win-b|active,trash|empty" "two windows"
 open win-c
 expect "dropcatch|closed,win-a|elsewhere,win-b|elsewhere,win-c|active,trash|empty" "another workspace"
 shot marks
-# The second workspace has a dot of its own now, so the pill before the dock is wider from here on. The dot grows into its
-# place, so this reads the place once the screen stands still.
-first=$(at win-a)
+[[ $(at win-a) == "$first" ]] || fail "win-a moved from $first to $(at win-a) when a workspace got its dot"
 "$ANDROMEDA" msg workspace-switch:1 > /dev/null
 expect_front() { [[ $("$ANDROMEDA" windows --json | jq -r '.[] | select(.active) | .title') == "$1" ]]; }
 read -r ax ay <<< "$(at win-a)"
@@ -100,6 +100,22 @@ stable_grim "$OUT/$EDGE-app-menu-file.png"
 wtype -k Return
 activated() { grep -q "^activated new-window$" "$OUT/menu-$EDGE.log"; }
 wait_for "the first action of the menu did not reach the app" activated
+
+# Not in front, it offers the same menus on a right click, before the dock's own rows.
+ptr move "$ax" "$ay" pause 200 click 272
+poll_for 5 expect_front win-a || fail "win-a did not come back to the front"
+notes=$("$NOCTALIA" msg dock-apps | cut -d"|" -f1 | grep -i menutest)
+read -r nx ny <<< "$(at "$notes")"
+ptr move "$nx" "$ny" pause 300 click 273
+shot right-click
+wtype -k Down
+wtype -k Right
+stable_grim "$OUT/$EDGE-right-click-file.png"
+wtype -k Return
+twice() { [[ $(grep -c "^activated new-window$" "$OUT/menu-$EDGE.log") == 2 ]]; }
+wait_for "the first action of the right-click menu did not reach the app" twice
+poll_for 5 expect_front Notes || fail "a pick in the right-click menu did not bring the app to the front"
+ptr move 640 360 pause 100
 kill "$menu_app"
 expect "dropcatch|closed,win-a|active,win-b|open,win-c|elsewhere,trash|empty" "the app with menus closed"
 

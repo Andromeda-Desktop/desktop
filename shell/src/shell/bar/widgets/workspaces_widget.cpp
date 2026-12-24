@@ -818,18 +818,29 @@ float WorkspacesWidget::slideDots(float total) {
       continue;
     }
     dot = item.inactiveWidth;
-    capsule = item.activeWidth;
+    capsule = m_besideDock ? dot * m_activePillSize / m_inactivePillSize : item.activeWidth;
     const float grown = std::max(0.0F, item.currentWidth - item.inactiveWidth);
     weight += grown;
     centre += grown * (item.currentX + item.currentWidth * 0.5F);
   }
-  const auto window = island_dot_window::window(total, weight > 0.01F ? centre / weight : 0.0F, dot, capsule, m_gap);
+  const float full = total;
+  const int shown = m_besideDock ? island_dot_window::kShownBesideDock : island_dot_window::kShown;
+  auto window = island_dot_window::window(total, weight > 0.01F ? centre / weight : 0.0F, dot, capsule, m_gap, shown);
+  if (m_besideDock && dot > 0.0F) {
+    // A dot that comes or goes and the capsule that makes room for it travel on springs of their own: the length holds
+    // through that too.
+    window.length = island_dot_window::length(shown, dot, capsule, m_gap);
+    if (shownWorkspaces() <= shown) {
+      window.offset = 0.0F;
+      total = std::min(total, window.length);
+    }
+  }
   for (auto& item : m_items) {
     if (item.indicator != nullptr) {
       item.indicator->setScale(island_dot_window::dotScale(window, total, item.currentX + item.currentWidth * 0.5F, dot, m_gap));
     }
   }
-  m_container->setClipChildren(window.length < total);
+  m_container->setClipChildren(window.length < full - 0.5F);
   m_strip->setFrameSize(m_isVertical ? m_indicatorHeight : total, m_isVertical ? total : m_indicatorHeight);
   m_strip->setPosition(m_isVertical ? 0.0F : -window.offset, m_isVertical ? -window.offset : 0.0F);
   return window.length;
@@ -1526,7 +1537,19 @@ float WorkspacesWidget::workspacePillRadius(float width, float height) const noe
 }
 
 float WorkspacesWidget::workspaceMainAxisMinWidth(float baseSize, bool active) const noexcept {
+  if (active && m_islandDots && m_besideDock) {
+    return island_dot_window::fillingCapsule(
+        shownWorkspaces(), island_dot_window::kShownBesideDock, baseSize * m_inactivePillSize,
+        baseSize * m_activePillSize, kIslandDotGap * m_contentScale
+    );
+  }
   return baseSize * (active ? m_activePillSize : m_inactivePillSize);
+}
+
+int WorkspacesWidget::shownWorkspaces() const {
+  return static_cast<int>(std::ranges::count_if(m_cachedState, [this](const WorkspaceState& state) {
+    return !isWorkspaceHidden(state.workspace);
+  }));
 }
 
 WorkspacesWidget::~WorkspacesWidget() {
