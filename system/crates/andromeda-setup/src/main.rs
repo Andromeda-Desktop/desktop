@@ -12,7 +12,7 @@ use andromeda_setup::host::{Host, RETURN_AFTER, System};
 use andromeda_setup::plan::{self, Mode, command_units};
 use andromeda_setup::scopes::Scopes;
 use andromeda_setup::steps::{self, Event, Id};
-use andromeda_setup::switch::{Apply, Parts, Report, Setups, StepList, Undone};
+use andromeda_setup::switch::{Apply, Origin, Parts, Report, Setups, StepList, Undone};
 use andromeda_setup::{DEFAULT_NAME, Fail, LeftOut, Part, Reason, own, size};
 use anyhow::{Context, Result};
 use serde_json::{Value as Json, json};
@@ -704,8 +704,16 @@ fn switch(request: &Request) -> Result<Reply> {
         Request::List => {
             let listed = setups.list()?;
             let line = |s: &andromeda_setup::switch::Listed| {
-                let date = andromeda_setup::utc(s.applied);
-                format!("Before importing {}, {}", s.name, date.split('T').next().unwrap_or_default())
+                let day = |seconds| {
+                    let date = andromeda_setup::utc(seconds);
+                    date.split('T').next().unwrap_or_default().to_owned()
+                };
+                match s.from {
+                    Origin::Restore { applied, .. } => {
+                        format!("Before restoring the setup from {}, {}", day(applied), day(s.applied))
+                    }
+                    Origin::Import(()) => format!("Before importing {}, {}", s.name, day(s.applied)),
+                }
             };
             let text = listed.iter().map(line).collect();
             Ok(Reply::new(serde_json::to_value(&listed)?, text))
