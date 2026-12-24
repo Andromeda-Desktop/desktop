@@ -111,6 +111,22 @@ struct fx_offscreen_buffers {
     bool filled;
     uint64_t last_used; // frame
   } shadows[32];
+  // The outline of role glass by its shape (glass.frag), drawn once: the band along an edge costs ten times the face,
+  // and only its colours change from frame to frame. The middle of a side is one px, so shapes that differ in length
+  // alone share a map. Filled when its key repeats within two passes, as a shadow is.
+  struct fx_glass_outline {
+    struct fx_glass_outline_key {
+      int width, height; // of one of the map's two halves
+      float shape[4];    // x, y, width, height on the map
+      float radius;
+      float scale;
+      float bezel, bend, side, line_width; // logical px
+      float up[2];
+    } key;
+    struct fx_framebuffer* buffer;
+    bool filled;
+    uint64_t last_used; // frame
+  } glass_outlines[16];
   uint64_t frame; // output render passes begun
   // Contains the original pixels to draw over the areas where artifact are visible
   struct fx_framebuffer* blur_saved_pixels_buffer;
