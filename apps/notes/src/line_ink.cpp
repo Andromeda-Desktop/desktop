@@ -60,4 +60,10 @@ namespace notes {
 
   ColorSpec highlightFill() { return colorSpecFromRole(ColorRole::Accent, Tokens::componentNoteHighlight); }
 
+  float lineAtTextSize(float line, float textScale) { return std::ceil(line * textScale / 4.0F - 0.001F) * 4.0F; }
+
+  float noteRow(float textScale) {
+    return lineAtTextSize(Tokens::typeReading.line, textScale) + Tokens::componentNoteRow - Tokens::typeReading.line;
+  }
+
 } // namespace notes

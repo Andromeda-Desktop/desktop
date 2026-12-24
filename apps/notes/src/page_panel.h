@@ -38,8 +38,8 @@ namespace notes {
       std::function<void()> resize; // the panel's height changed; rebuilds it
     };
 
-    // Its size in logical px.
-    [[nodiscard]] static float widthFor();
+    // Its size in logical px. The width holds the longest quick day at the Text Size.
+    [[nodiscard]] static float widthFor(Renderer& renderer, float scale);
     [[nodiscard]] static float heightFor(const TimeModel& model);
 
     TimePanel(std::shared_ptr<TimeModel> model, Actions actions, float scale);

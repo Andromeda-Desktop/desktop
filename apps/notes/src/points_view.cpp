@@ -97,8 +97,12 @@ namespace notes {
 
   namespace {
 
-    float headHeight(float s) { return (Tokens::spaceP48 + Tokens::spaceP4) * s; }
-    float rowHeight(float s) { return Tokens::componentNoteRow * s; }
+    float titleLine(float textScale) { return lineAtTextSize(Tokens::typeTitle3.line, textScale); }
+    // A card's head grows with its title.
+    float headHeight(float s, float textScale) {
+      return (Tokens::spaceP48 + Tokens::spaceP4 + titleLine(textScale) - Tokens::typeTitle3.line) * s;
+    }
+    float rowHeight(float s, float textScale) { return noteRow(textScale) * s; }
     float tailHeight(float s) { return Tokens::spaceP16 * s; }
 
     std::unique_ptr<Label> text(const Tokens::Type& type, float s, ColorRole ink, FontWeight weight) {
@@ -287,8 +291,8 @@ namespace notes {
   }
 
   void PointsView::changed() {
-    m_places = placeCards(m_cards, m_columns, headHeight(m_scale), rowHeight(m_scale), tailHeight(m_scale),
-                          Tokens::spaceP16 * m_scale);
+    m_places = placeCards(m_cards, m_columns, headHeight(m_scale, m_textScale), rowHeight(m_scale, m_textScale),
+                          tailHeight(m_scale), Tokens::spaceP16 * m_scale);
     m_total = 0.0F;
     for (const CardPlace& place : m_places) {
       m_total = std::max(m_total, place.y + place.height);
@@ -395,6 +399,10 @@ namespace notes {
     const float control = Tokens::sizeControlM * s;
     const bool filtered = m_segmented->visible();
     const bool adds = m_place != Place::Today;
+    if (m_textScale != renderer.textScale()) {
+      m_textScale = renderer.textScale();
+      changed();
+    }
 
     m_plane->setPosition(0.0F, 0.0F);
     m_plane->setSize(m_width, m_height);
@@ -445,7 +453,7 @@ namespace notes {
       }
       const std::size_t count = m_cards[card].points.size();
       const auto lineFrom = [&](float at) {
-        const float line = std::floor((at - place.y - headHeight(s)) / rowHeight(s));
+        const float line = std::floor((at - place.y - headHeight(s, m_textScale)) / rowHeight(s, m_textScale));
         return static_cast<std::size_t>(std::clamp(line, 0.0F, static_cast<float>(count)));
       };
       const std::size_t first = lineFrom(from);
@@ -539,13 +547,13 @@ namespace notes {
     node.count->setText(std::to_string(card.points.size()));
     node.count->measure(renderer);
     node.count->setPosition(width - inset - node.count->width(),
-                            Tokens::spaceP16 * s + (Tokens::typeTitle3.line * s - node.count->height()) / 2.0F);
+                            Tokens::spaceP16 * s + (titleLine(m_textScale) * s - node.count->height()) / 2.0F);
     const bool coloured = !card.notebook.empty();
     node.dot->setVisible(coloured);
     if (coloured) {
       node.dot->setFill(fixedColorSpec(rgbHex(notebookColour(card.notebook))));
     }
-    const float middle = Tokens::spaceP16 * s + Tokens::typeTitle3.line * s / 2.0F;
+    const float middle = Tokens::spaceP16 * s + titleLine(m_textScale) * s / 2.0F;
     node.dot->setPosition(inset, std::round(middle - dot / 2.0F));
     const float titleX = coloured ? inset + dot + Tokens::spaceP8 * s : inset;
     node.title->setText(card.title);
@@ -566,9 +574,11 @@ namespace notes {
       line.card = index;
       line.index = first + i;
       line.row->setPosition(
-          0.0F, headHeight(s) - Tokens::spaceP8 * s + rowHeight(s) * static_cast<float>(line.index)
+          0.0F,
+          headHeight(s, m_textScale) - Tokens::spaceP8 * s
+              + rowHeight(s, m_textScale) * static_cast<float>(line.index)
       );
-      line.row->setSize(width, rowHeight(s));
+      line.row->setSize(width, rowHeight(s, m_textScale));
       paintLine(renderer, line, card, line.index, width);
     }
     node.version = m_version;
@@ -582,7 +592,7 @@ namespace notes {
   void PointsView::paintLine(Renderer& renderer, Line& line, const Card& card, std::size_t index, float width) {
     const float s = m_scale;
     const float inset = Tokens::spaceP20 * s;
-    const float height = rowHeight(s);
+    const float height = rowHeight(s, m_textScale);
     const float size = Tokens::componentCheckSize * s;
     const float textX = inset + Tokens::componentNoteIndent * s;
     const KeyPoint& point = *card.points[index];
@@ -701,8 +711,10 @@ namespace notes {
     const auto [card, line] = lineAt(at);
     const float s = m_scale;
     // The first line brings its card's title with it.
-    const float top = m_places[card].y + (line == 0 ? 0.0F : headHeight(s) + rowHeight(s) * static_cast<float>(line));
-    const float bottom = m_places[card].y + headHeight(s) + rowHeight(s) * static_cast<float>(line + 1);
+    const float head = headHeight(s, m_textScale);
+    const float row = rowHeight(s, m_textScale);
+    const float top = m_places[card].y + (line == 0 ? 0.0F : head + row * static_cast<float>(line));
+    const float bottom = m_places[card].y + head + row * static_cast<float>(line + 1);
     const float offset = m_scroll->scrollOffset();
     const float view = m_scroll->height();
     if (top < offset) {

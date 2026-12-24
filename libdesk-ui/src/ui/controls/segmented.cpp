@@ -286,17 +286,7 @@ void Segmented::applyButtonMetrics(Button& button) const {
   }
 
   button.setMinHeight((Tokens::componentSegmentedHeight - Tokens::componentSegmentedInset - Tokens::componentSegmentedInset) * m_scale);
-  button.setPadding(0.0F, m_segmentPadding.value_or(Style::spaceMd) * m_scale);
-}
-
-void Segmented::setSegmentPadding(float padding) {
-  m_segmentPadding = padding;
-  for (Button* btn : m_buttons) {
-    if (btn != nullptr) {
-      applyButtonMetrics(*btn);
-    }
-  }
-  markLayoutDirty();
+  button.setPadding(0.0F, Style::spaceMd * m_scale);
 }
 
 void Segmented::setEqualSegmentWidths(bool equalWidths) {

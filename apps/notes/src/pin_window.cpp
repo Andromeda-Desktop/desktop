@@ -81,6 +81,7 @@ namespace notes {
       m_asked.clear();
       m_note = path;
       m_hub.open(View::Pinned, path, std::move(text), editable);
+      m_page.toEnd();
       m_page.focus();
     };
     const std::filesystem::path* shown = m_hub.notes().shownPath(View::Pinned);

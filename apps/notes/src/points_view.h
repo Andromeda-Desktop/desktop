@@ -95,6 +95,7 @@ namespace notes {
     InputDispatcher& m_input;
     Actions m_actions;
     float m_scale = 1.0F;
+    float m_textScale = 1.0F; // the cards are placed for this Text Size
     float m_width = 0.0F;
     float m_height = 0.0F;
     std::size_t m_columns = 2;

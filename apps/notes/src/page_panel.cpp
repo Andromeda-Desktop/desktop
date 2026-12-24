@@ -38,6 +38,13 @@ namespace notes {
 
     std::size_t weeks(const TimeModel& model) { return when::monthDays(model.month, model.firstWeekday).size() / 7; }
 
+    // The quick days, as their segments name them.
+    std::array<std::string, 3> quickDays() {
+      // 5 January 1970 was a Monday.
+      return {i18n::tr("notes.page.today"), i18n::tr("notes.page.tomorrow"),
+              formatStrftime("%A", calendar(std::chrono::year(1970) / 1 / 5))};
+    }
+
     float fieldWidth(const when::Clock& clock) {
       return clock.hour24 ? Tokens::componentNoteTimeField : Tokens::componentNoteTimeField12;
     }
@@ -81,7 +88,17 @@ namespace notes {
 
   } // namespace
 
-  float TimePanel::widthFor() { return 2.0F * Tokens::spaceP12 + 7.0F * Tokens::sizeControlM; }
+  float TimePanel::widthFor(Renderer& renderer, float scale) {
+    float widest = 0.0F;
+    for (const std::string& name : quickDays()) {
+      const TextFont chosen{.weight = FontWeight::SemiBold};
+      widest = std::max(widest, renderer.measureText(name, Tokens::typeBody.size * scale, chosen).width);
+    }
+    // Three equal segments with the segmented control's text inset (rulebook 9.6); the calendar is no narrower.
+    const float segment = std::ceil(widest / scale) + 2.0F * Tokens::spaceP12;
+    const float quick = 3.0F * segment + 2.0F * Tokens::componentSegmentedInset;
+    return 2.0F * Tokens::spaceP12 + std::max(7.0F * Tokens::sizeControlM, std::ceil(quick / 4.0F) * 4.0F);
+  }
 
   float TimePanel::heightFor(const TimeModel& model) {
     // Padding, quick days, month row, weekday row, weeks, rule, time row, the mark's row, padding.
@@ -97,16 +114,12 @@ namespace notes {
     const float s = m_scale;
     const float cell = Tokens::sizeControlM * s;
 
-    std::tm monday = calendar(when::nextMonday(m_model->today));
-    const std::array<std::string, 3> quick{
-        i18n::tr("notes.page.today"), i18n::tr("notes.page.tomorrow"), formatStrftime("%A", monday)
-    };
+    const std::array<std::string, 3> quick = quickDays();
     m_quick = static_cast<Segmented*>(addChild(ui::segmented({
         .options = std::vector<ui::SegmentedOption>{{.label = quick[0]}, {.label = quick[1]}, {.label = quick[2]}},
         .fontSize = Tokens::typeBody.size, // the control scales it
         .scale = s,
         .equalSegmentWidths = true,
-        .width = 7.0F * cell,
         .height = cell,
         .onChange = [this](std::size_t index) {
           if (m_refreshing) {
@@ -116,7 +129,6 @@ namespace notes {
           choose(index == 0 ? today : index == 1 ? when::plusDays(today, 1) : when::nextMonday(today));
         },
     })));
-    m_quick->setSegmentPadding(Tokens::spaceP4);
 
     m_monthName = static_cast<Label*>(addChild(ui::label({
         .fontSize = Tokens::typeHeadline.size * s,
@@ -313,7 +325,8 @@ namespace notes {
     const float s = m_scale;
     const float pad = Tokens::spaceP12 * s;
     const float cell = Tokens::sizeControlM * s;
-    const float content = 7.0F * cell;
+    const float content = (widthFor(renderer, s) - 2.0F * Tokens::spaceP12) * s;
+    const float column = content / 7.0F; // of the calendar
     const auto centred = [](float at, float room, float size) { return at + std::round((room - size) * 0.5F); };
 
     float y = pad;
@@ -334,14 +347,14 @@ namespace notes {
     for (std::size_t i = 0; i < m_weekdays.size(); ++i) {
       m_weekdays[i]->measure(renderer);
       m_weekdays[i]->setPosition(
-          centred(pad + static_cast<float>(i) * cell, cell, m_weekdays[i]->width()),
+          centred(pad + static_cast<float>(i) * column, column, m_weekdays[i]->width()),
           centred(y, weekdayRow, m_weekdays[i]->height())
       );
     }
     y += weekdayRow;
 
     for (std::size_t i = 0; i < m_days.size(); ++i) {
-      const float x = pad + static_cast<float>(i % 7) * cell;
+      const float x = centred(pad + static_cast<float>(i % 7) * column, column, cell);
       const float top = y + static_cast<float>(i / 7) * cell;
       m_cells[i]->setPosition(x, top);
       m_cells[i]->layout(renderer);
@@ -360,7 +373,8 @@ namespace notes {
 
     m_timeLabel->measure(renderer);
     m_timeLabel->setPosition(pad + Tokens::spaceP8 * s, centred(y, cell, m_timeLabel->height()));
-    const float field = fieldWidth(m_model->clock) * s;
+    // As wide as its words: they grow with the text.
+    const float field = fieldWidth(m_model->clock) * std::max(1.0F, renderer.textScale()) * s;
     m_field->setPosition(pad + content - field, y);
     m_field->setSize(field, cell);
     m_field->layout(renderer);

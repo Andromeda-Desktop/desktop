@@ -25,5 +25,9 @@ namespace notes {
   // The check's ring and tick, componentCheckSize wide, the tick placed in the ring's frame.
   void paintCheck(Renderer& renderer, Box& ring, Glyph& tick, bool done, float scale);
   [[nodiscard]] ColorSpec highlightFill();
+  // A line at a Text Size, rounded up to the 4 grid (rulebook 3); logical px at ui scale 1.
+  [[nodiscard]] float lineAtTextSize(float line, float textScale);
+  // A list row of a page or a card: its reading line and the room around it, which does not grow.
+  [[nodiscard]] float noteRow(float textScale);
 
 } // namespace notes

@@ -393,8 +393,12 @@ namespace notes::marks {
       const Line& line = lines[i];
       const Line* before = i > 0 ? &lines[i - 1] : nullptr;
       const Line* after = i + 1 < lines.size() ? &lines[i + 1] : nullptr;
-      // A list item's own room above it, and that of the item before.
-      const float pads = (list(line) ? look.listPad : 0.0F) + (before != nullptr && list(*before) ? look.listPad : 0.0F);
+      // A list item's own room above it, and that of the item before. A plain line right after a list, or the empty one
+      // at the end where it will stand, keeps the list's rhythm.
+      const bool underList = before != nullptr && list(*before);
+      const bool trails = underList && !list(line) && line.kind != LineKind::Heading && line.pictures.empty()
+          && (!line.blank || line.first == line.next);
+      const float pads = (list(line) || trails ? look.listPad : 0.0F) + (underList ? look.listPad : 0.0F);
       // How far a list line's words start in.
       const float column = look.indent * static_cast<float>(line.level)
           + (line.kind == LineKind::Bullet ? look.bulletIndent : look.indent);

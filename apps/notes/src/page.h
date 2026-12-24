@@ -62,6 +62,8 @@ namespace notes {
     // Scrolls to that line, a third from the top, and puts the caret at its end. A line that moved or changed is the
     // nearest one with the same text, else the top.
     void reveal(const desk::notes::LineRef& line);
+    // Puts the caret at the end of the note and scrolls to it.
+    void toEnd();
     // Another note: new undo history, scroll to top. `folder`: the note's own, where relative targets resolve. `note`
     // names it in change(): one id per note for as long as the window runs.
     void show(std::string body, std::filesystem::path folder, bool editable, std::uint64_t note);
