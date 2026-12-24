@@ -53,9 +53,17 @@ windows=()
 open() { APP_ID=$1 FILL_COLOR=0xFF3060C0 "$UNMAP" "$1" 300 200 > /dev/null 2>&1 & windows+=($!); }
 docks() { "$ANDROMEDA" layers --json | jq '[.[] | select(.namespace == "andromeda-dock" and .w > 0)] | length'; }
 ptr() { "$POINTER" 1280 720 "$@" > /dev/null; }
-drag() { # x0 y0 x1 y1
-  ptr move "$1" "$2" pause 300 press 272 move $(($1 + 6)) $(($2 + 6)) move $(($1 + 20)) $(($2 + 20)) \
-    move "$3" "$4" pause 200 move $(($3 + 1)) "$4" pause 100 release 272
+# The button goes up once the place under the pointer has taken the offer, as a hand does when it sees the place light up.
+drag() { # x0 y0 x1 y1 log-of-the-app
+  local go pointer log=$5
+  exec {go}> >(exec "$POINTER" 1280 720 move "$1" "$2" pause 300 press 272 move $(($1 + 6)) $(($2 + 6)) \
+    move $(($1 + 20)) $(($2 + 20)) move "$3" "$4" pause 200 move $(($3 + 1)) "$4" hold release 272 > /dev/null)
+  pointer=$!
+  offer_taken() { [[ $(grep "^action " "$log" | tail -n 1) == "action "[1-9]* ]]; }
+  wait_for "the place at $3 $4 does not take the file" offer_taken
+  echo >&"$go"
+  exec {go}>&-
+  wait "$pointer"
 }
 shot() { settle_shell; stable_grim "$OUT/$EDGE-$1.png"; }
 
@@ -147,12 +155,12 @@ for name in one two; do
   sx=$(( $(jq .x <<< "$w") + $(jq .w <<< "$w") / 4 )); sy=$(( $(jq .y <<< "$w") + $(jq .h <<< "$w") / 2 ))
   if [[ $name == one ]]; then
     read -r tx ty <<< "$(at dropcatch)"
-    drag "$sx" "$sy" "$tx" "$ty"
+    drag "$sx" "$sy" "$tx" "$ty" "$OUT/dnd-$EDGE-$name.log"
     caught() { grep -qsx "$H/$EDGE-one.txt" "$OUT/caught.txt"; }
     wait_for "the app did not open the file dropped on it" caught
   else
     read -r tx ty <<< "$(at trash)"
-    drag "$sx" "$sy" "$tx" "$ty"
+    drag "$sx" "$sy" "$tx" "$ty" "$OUT/dnd-$EDGE-$name.log"
     trashed() { [[ ! -e $H/$EDGE-two.txt && -e $H/.local/share/Trash/files/$EDGE-two.txt ]]; }
     wait_for "the file dropped on the Trash is not in it" trashed
     full() { [[ $(apps) == *"trash|full" ]]; }
