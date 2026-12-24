@@ -38,6 +38,7 @@
 #include "shell/settings/settings_content_bar.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_content_dock.h"
+#include "shell/settings/settings_content_launcher.h"
 #include "shell/settings/settings_content_lock.h"
 #include "shell/settings/settings_content_plugins.h"
 #include "shell/settings/settings_pages.h"
@@ -1176,6 +1177,22 @@ void SettingsWindow::addBarContent(
   );
 }
 
+void SettingsWindow::addLauncherContent(const std::function<settings::SettingsContentContext()>& contentContext) {
+  if (m_buildPart != "launcher") {
+    return;
+  }
+  settings::SettingsControlFactory factory(contentContext());
+  settings::addSettingsLauncher(
+      *m_contentContainer,
+      settings::SettingsLauncherContext{
+          .rows = shownRows(),
+          .factory = &factory,
+          .renderer = &m_surface->renderTarget().renderer(),
+          .wallpaper = pictureWallpaper(),
+      }
+  );
+}
+
 std::vector<const settings::SettingEntry*> SettingsWindow::shownRows() const {
   std::vector<const settings::SettingEntry*> rows;
   for (const auto& entry : m_settingsRegistry) {
@@ -1359,6 +1376,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addAppearanceContent(content);
       addLockContent(content);
       addDockContent(scale, content);
+      addLauncherContent(content);
       addDateTimeContent(scale, content);
     }
     // Hand-built parts lead with their hero card; the part's registry rows follow.

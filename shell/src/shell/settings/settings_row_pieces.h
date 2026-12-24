@@ -39,7 +39,7 @@ namespace settings {
     [[nodiscard]] const SettingEntry* row(std::string_view key) const { return row({key}); }
 
     // A piece stands for its rows: a search result lights it up, and a link to a section scrolls to its first one.
-    void add(Flex& group, std::unique_ptr<Flex> piece, std::initializer_list<const SettingEntry*> rows = {}) const;
+    void add(Flex& group, std::unique_ptr<Flex> piece, const std::vector<const SettingEntry*>& rows = {}) const;
     // The row's name and control in one line; nothing for a row the page has not.
     void line(Flex& group, const SettingEntry* row, std::string title, std::string_view glyph = {}) const;
     // A slider or stepper row under its name, between what its ends mean; `most` shortens a long range.

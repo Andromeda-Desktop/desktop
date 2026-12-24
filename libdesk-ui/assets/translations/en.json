@@ -3038,6 +3038,37 @@
     "account": {
       "caption": "Account"
     },
+    "launcher-page": {
+      "all-apps": "All apps as",
+      "categories": "Categories under the search field",
+      "clipboard": "Clipboard",
+      "clipboard-images": "Open pictures with",
+      "clipboard-keep": "Remember what I copy",
+      "clipboard-paste": "Paste when I choose",
+      "clipboard-size": "Copies to keep",
+      "category-icons": "Categories as icons only",
+      "find-calculator": "Sums",
+      "find-emoji": "Emoji",
+      "find-panels": "Desktop panels",
+      "find-session": "Lock, restart and shut down",
+      "find-store": "Apps to install",
+      "find-wallpaper": "Wallpapers",
+      "find-windows": "Open windows",
+      "finds": "Search also finds",
+      "grid": "Icons",
+      "icons": "App icons in results",
+      "list": "List",
+      "look": "Look",
+      "most-used": "Most used first",
+      "narrow": "Narrow",
+      "opens-with": "Opens with",
+      "remember": "Remember what I open",
+      "results": "Results as",
+      "skin-tone": "Emoji skin tone",
+      "store-note": "Search contacts Flathub only while “Apps to install” is on.",
+      "wide": "Wide",
+      "width": "Width"
+    },
     "printers": {
       "add": "Add",
       "add-busy": "Another printer is still being added. Try again when it finishes.",
@@ -3704,13 +3735,14 @@
         "osd": "Volume and Brightness Pop-Ups",
         "overview": "Overview",
         "performance": "Performance",
-        "pinned-apps": "Pinned Apps",
+        "pinned-apps": "Pinned apps",
         "plugged-in": "Plugged In",
         "polkit": "Polkit",
         "power": "Power",
         "privacy": "Privacy",
         "profile": "Profile",
         "providers": "Also Search For",
+        "short-names": "Short names",
         "screen-corners": "Screen Corners",
         "screen-time": "Screen Time",
         "screenshot": "Screenshot",
@@ -5123,7 +5155,7 @@
         "launcher-reset-usage": {
           "button": "Reset",
           "description": "Clear launcher history used by Recent and usage-based sorting",
-          "label": "Reset Usage Data"
+          "label": "Forget what I opened"
         },
         "launcher-search-position": {
           "description": "Place the launcher toolbar at the top or bottom",

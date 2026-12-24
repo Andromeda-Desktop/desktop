@@ -438,7 +438,7 @@ namespace settings::pieces {
               .fontSize = Style::fontSizeBody * scale,
               .variant = ButtonVariant::Ghost,
               .customPalette = chip.on
-                  ? selectedRowPalette(selectionStyle().highlightFill, colorSpecFromRole(ColorRole::Label1))
+                  ? selectedRowPalette(selectionStyle().highlightFill, colorSpecFromRole(ColorRole::AccentText))
                   : selectedRowPalette(colorSpecFromRole(ColorRole::Fill1), colorSpecFromRole(ColorRole::Label2)),
               .minHeight = Tokens::sizeControlS * scale,
               .paddingV = 0.0F,

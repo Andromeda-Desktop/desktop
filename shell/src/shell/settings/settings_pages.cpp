@@ -442,7 +442,17 @@ namespace settings {
          "idle.behavior.lock", "idle.behavior.dim", "idle.on_leave", "idle.leave_delay_seconds",
          "idle.wake_on_approach", "andromeda.general.optimize_background_apps", "shell.session.actions",
          // The Bluetooth page's.
-         "bluetooth.connect_when_enabled", "bluetooth.connection_notifications"}
+         "bluetooth.connect_when_enabled", "bluetooth.connection_notifications",
+         // The Launcher page's; its lists follow as rows.
+         "shell.launcher.layout", "shell.launcher.start_view", "shell.launcher.default_view", "shell.launcher.width",
+         "shell.launcher.app_grid", "shell.launcher.show_icons", "shell.launcher.categories",
+         "shell.launcher.category_icons_only", "shell.launcher.providers.calculator.global",
+         "shell.launcher.providers.windows.global", "shell.launcher.providers.emoji.global",
+         "shell.launcher.providers.wallpaper.global", "shell.launcher.providers.session.global",
+         "shell.launcher.providers.panels.global", "shell.launcher.providers.store.global",
+         "shell.launcher.emoji_skin_tone", "shell.launcher.track_usage", "shell.launcher.sort_by_usage",
+         "shell.clipboard_enabled", "shell.clipboard_history_max_entries", "shell.clipboard_auto_paste",
+         "shell.clipboard_image_action_command"}
     );
 
     const RowRule* rowRule(const SettingEntry& entry) {
@@ -521,6 +531,8 @@ namespace settings {
         || (entry.section == SettingsSection::Security
             && entry.path.empty()
             && settingsPartForEntry(entry).id == "lock-screen")
+        // The Launcher page's: a cleared history, and clipboard storage that needs a hand.
+        || (entry.path.empty() && settingsPartForEntry(entry).id == "launcher")
         // The button of the widgets' editor.
         || (entry.section == SettingsSection::Desktop && entry.path.empty())
         || (entry.path.size() == 4 && entry.path[0] == "wallpaper" && entry.path[1] == "monitor")
@@ -545,11 +557,11 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 18> kOwn{"lock-screen", "bar",     "appearance",      "wallpaper",
-                                                    "about",       "wifi",    "bluetooth",       "network",
-                                                    "printers",    "sound",   "mouse",           "users",
-                                                    "sign-in",     "privacy", "software-update", "problems",
-                                                    "changes",     "power"};
+    constexpr std::array<std::string_view, 19> kOwn{"launcher",  "lock-screen", "bar",     "appearance",
+                                                    "wallpaper", "about",       "wifi",    "bluetooth",
+                                                    "network",   "printers",    "sound",   "mouse",
+                                                    "users",     "sign-in",     "privacy", "software-update",
+                                                    "problems",  "changes",     "power"};
     return std::ranges::contains(kOwn, partId);
   }
 

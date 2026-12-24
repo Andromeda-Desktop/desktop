@@ -48,7 +48,7 @@ namespace settings {
     return nullptr;
   }
 
-  void RowPieces::add(Flex& group, std::unique_ptr<Flex> piece, std::initializer_list<const SettingEntry*> rows) const {
+  void RowPieces::add(Flex& group, std::unique_ptr<Flex> piece, const std::vector<const SettingEntry*>& rows) const {
     const auto& calls = m_factory.context();
     Flex* shown = static_cast<Flex*>(group.addChild(std::move(piece)));
     for (const SettingEntry* row : rows) {

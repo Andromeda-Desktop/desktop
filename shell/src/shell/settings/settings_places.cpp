@@ -96,7 +96,7 @@ namespace settings {
         {"printers", "settings.printers.nearby", "add new print address"},
         {"devices", {}, "android link pair share"},
         {"windows", {}, "tiling workspaces snapping title bar overview hot corners"},
-        {"launcher", {}, "start menu clipboard"},
+        {"launcher", {}, "start menu clipboard search super"},
         {"screenshot", {}, "capture print screen"},
         {"default-apps", {}, "open with applications"},
         {"default-apps", "settings.default-apps.web-browser", "default internet links firefox chrome"},
