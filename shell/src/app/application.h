@@ -129,6 +129,7 @@ class BluetoothService;
 class BrightnessService;
 class KeyboardBacklightService;
 class DebugService;
+class LauncherEntryWatch;
 class SessionActivityWatch;
 class AndromedaShellService;
 class SystemHealthService;
@@ -398,6 +399,7 @@ private:
   ActivityWindow m_activityWindow;
   WallpaperWindow m_wallpaperWindow;
   std::unique_ptr<DebugService> m_debugService;
+  std::unique_ptr<LauncherEntryWatch> m_launcherEntries;
   std::unique_ptr<AndromedaShellService> m_andromedaShellService;
   std::unique_ptr<SystemHealthService> m_systemHealthService;
   std::unique_ptr<SoftwareUpdateService> m_softwareUpdateService;

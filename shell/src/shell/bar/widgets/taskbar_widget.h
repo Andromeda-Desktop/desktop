@@ -26,6 +26,8 @@ class Box;
 class Flex;
 class InputArea;
 class Label;
+class LiveActivities;
+class ProgressBar;
 class TaskbarPreview;
 class WindowMenuWidget;
 class TaskbarWidgetTestAccess;
@@ -113,6 +115,7 @@ struct TaskbarWidgetContext {
   std::string barName;
   // Config key for [widget.<name>] overrides.
   std::string widgetName;
+  const LiveActivities* activities = nullptr; // the progress under an app's icon
 };
 
 class TaskbarWidget : public Widget {
@@ -204,6 +207,8 @@ private:
     // Running-bar mode: the fill_1 cell behind the focused app's button.
     Box* activeCell = nullptr;
     Box* minimizeIndicator = nullptr;
+    // Running-bar mode: how far the app's work is, in place of the running bar.
+    ProgressBar* progress = nullptr;
   };
 
   // Gesture state for drag-to-reorder of pinned tiles in the flat strip. Holds no obligation to
@@ -256,6 +261,8 @@ private:
   void hoverTaskPreview(TaskRef ref, InputArea& area, bool entered);
   void openTaskPreview(TaskRef ref, PopupAnchorRect anchor);
   // Running-bar mode (board desktop-layouts.html section 1): 6 x 4 label_3 bar, focused 16 x 4 accent on a fill_1 cell.
+  // The progress under each icon, from what runs now.
+  void syncProgress();
   void styleRunningBar(Box& bar, Box* cell, bool active, float tileSize) const;
   void activateAdjacentWorkspace(int direction);
   void activateAdjacentTask(int direction);
@@ -312,6 +319,7 @@ private:
 
   CompositorPlatform& m_platform;
   ConfigService& m_configService;
+  const LiveActivities* m_activities = nullptr;
   wl_output* m_output = nullptr;
   TaskbarWidgetOptions m_configOptions;
   bool m_groupByWorkspace = false;

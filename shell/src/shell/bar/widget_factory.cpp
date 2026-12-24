@@ -425,6 +425,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
                     .barPosition = context.barPosition,
                     .barName = context.barName,
                     .widgetName = context.name,
+                    .activities = f.m_liveActivities,
                 }
             );
           }},

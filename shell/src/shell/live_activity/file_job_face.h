@@ -31,6 +31,7 @@
       .placeTitle = i18n::trp("live-activity.place-items", items),
       .placeSubtitle = i18n::tr(key(job.state == State::Paused ? "place-paused" : kStates[kind]), "percent", percent),
       .progress = job.fraction,
+      .appId = "dev.andromeda.Files",
   };
   if (items == 0) {
     face.title = i18n::tr("live-activity.files-counting");

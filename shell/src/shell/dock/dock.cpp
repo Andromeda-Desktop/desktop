@@ -1436,6 +1436,7 @@ void Dock::rebuildItems(shell::dock::DockInstance& instance) {
               },
           .renderContext = *m_renderContext,
           .iconResolver = m_iconResolver,
+          .activities = m_activities,
       },
       instance.snapshot,
       {
@@ -1548,6 +1549,7 @@ void Dock::updateVisuals(shell::dock::DockInstance& instance) {
               },
           .renderContext = *m_renderContext,
           .iconResolver = m_iconResolver,
+          .activities = m_activities,
       },
       instance.snapshot
   );
