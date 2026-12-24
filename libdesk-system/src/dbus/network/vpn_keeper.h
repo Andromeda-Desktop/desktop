@@ -35,6 +35,8 @@ public:
   // Saved VPNs with their rules; one that is no longer there is forgotten.
   void setRules(std::map<std::string, VpnTurnOn> rules);
   void setLink(const Link& link);
+  // NetworkManager went away: its next instance can give the same paths to other profiles.
+  void forgetAll();
 
   void cameUp(const std::string& path);
   void ended(const std::string& path);

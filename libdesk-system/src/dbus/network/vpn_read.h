@@ -34,7 +34,7 @@ namespace vpn_read {
 
   // `done` runs once: at once for WireGuard and for a problem in the text, later on the main loop for OpenVPN.
   // `fileName` gives the draft its name (empty for pasted text: the server's name does). `directory` is where the
-  // files that an OpenVPN file names are; empty: none can be read.
+  // files that an OpenVPN file names are; one outside it or a hidden one is not read, and with it empty none is.
   void fromText(std::string_view text, const std::string& fileName, const std::filesystem::path& directory, Done done);
   // Reads on a worker thread.
   void fromFile(const std::filesystem::path& path, Done done);

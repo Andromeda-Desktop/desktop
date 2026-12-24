@@ -19,7 +19,9 @@
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/bar/widgets/plugin_widget.h"
+#include "shell/bar/widgets/dock_trash_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
+#include "shell/dock/dock_trash.h"
 #include "shell/bar/widgets/window_menu_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/tray_widget.h"
@@ -36,6 +38,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
+#include <format>
 #include <linux/input-event-codes.h>
 #include <optional>
 #include <ranges>
@@ -406,6 +409,9 @@ void Bar::registerIpc(IpcService& ipc) {
         if (auto* menu = dynamic_cast<WindowMenuWidget*>(widget.get()); menu && menu->toggleAttached(true)) {
           return "ok\n";
         }
+        if (auto* dock = dynamic_cast<TaskbarWidget*>(widget.get()); dock && dock->isDock() && dock->toggleAppMenu()) {
+          return "ok\n";
+        }
       }
       for (const auto& widget : instance->centerWidgets) {
         if (auto* tasks = dynamic_cast<TaskbarWidget*>(widget.get()); tasks && tasks->toggleAppMenu()) {
@@ -414,6 +420,28 @@ void Bar::registerIpc(IpcService& ipc) {
       }
     }
     return "error: no active window menu on this bar\n";
+  });
+
+  ipc.bind(noctalia::cli::msg::dockAppsStatus, [this](const std::string&) -> std::string {
+    std::string out;
+    for (const auto& instance : m_instances) {
+      for (const auto* lane : {&instance->startWidgets, &instance->endWidgets}) {
+        for (const auto& widget : *lane) {
+          if (const auto* apps = dynamic_cast<TaskbarWidget*>(widget.get()); apps != nullptr && apps->isDock()) {
+            out += apps->describeDock();
+          } else if (const auto* trash = dynamic_cast<DockTrashWidget*>(widget.get()); trash != nullptr) {
+            float x = 0.0F;
+            float y = 0.0F;
+            Node::absolutePosition(trash->root(), x, y);
+            out += std::format(
+                "trash|{}|0|{:.0f},{:.0f}\n", trash->trash().full ? "full" : "empty", x + trash->root()->width() * 0.5F,
+                y + trash->root()->height() * 0.5F
+            );
+          }
+        }
+      }
+    }
+    return out.empty() ? "none\n" : out;
   });
 
   ipc.bind(noctalia::cli::msg::barShow, [this](const std::string& args) -> std::string { return showBarIpc(args); });

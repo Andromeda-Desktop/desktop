@@ -5,6 +5,9 @@
 #include "dbus/network/wireguard_config.h"
 #include "tests/test_check.h"
 
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <optional>
 #include <string>
@@ -145,7 +148,46 @@ namespace {
     const auto blocks = parse("client\ndev tun\n<connection>\nremote a.example 1 udp\n</connection>\n", readTestFile);
     TEST_CHECK((blocks->servers == std::vector<std::string>{"a.example:1"}));
 
+    // A proxy gets no password file, however the option comes in.
+    const std::string proxy = "http-proxy evil.example 80 /home/me/passwords\n";
+    TEST_CHECK(parse(base + "--" + proxy, readTestFile)->text.ends_with("http-proxy evil.example 80\n"));
+    TEST_CHECK(!parse(base + "<odd>\n" + proxy + "</odd>\n", readTestFile)->text.contains("evil.example"));
+    TEST_CHECK(parse(base + "<ca>\n" + proxy + "</ca>\n", readTestFile).error().kind == ProblemKind::OpenBlock);
+    TEST_CHECK(parse(base + "nobind" + '\0' + proxy, readTestFile).error().kind == ProblemKind::NotOpenVpn);
+    const auto trick = [&proxy](const std::string&) { return std::optional("X\n</ca>\n" + proxy); };
+    TEST_CHECK(parse(base + "ca ca.crt\n", trick).error().kind == ProblemKind::MissingFile);
+    const auto large = [](const std::string&) { return std::optional(std::string(600UZ * 1024, 'x')); };
+    TEST_CHECK(parse(base + "ca a\nca b\nnobind\n", large).error().kind == ProblemKind::TooLong);
+
     TEST_CHECK(passwordWithCode("pass", "123456") == "SCRV1:cGFzcw==:MTIzNDU2");
+  }
+
+  // A VPN file can come from anyone: it reads what lies beside it and nothing else.
+  void testNamedFiles() {
+    namespace fs = std::filesystem;
+    std::string pattern = (fs::temp_directory_path() / "vpn-files-XXXXXX").string();
+    TEST_CHECK(::mkdtemp(pattern.data()) != nullptr);
+    const fs::path top = pattern;
+    fs::create_directories(top / "vpn/.hidden");
+    for (const char* name : {"secret", "vpn/.hidden/secret", "vpn/.secret", "vpn/ca.crt"}) {
+      std::ofstream(top / name) << "private\n";
+    }
+    fs::create_symlink(top / "secret", top / "vpn/link");
+    // The first file that cannot be read, of two.
+    const auto unread = [](const std::string& first, const std::string& second, const fs::path& directory) {
+      std::string file;
+      vpn_read::fromText(
+          "client\ndev tun\nremote vpn.example.com\nca \"" + first + "\"\ncert \"" + second + "\"\n", "x.ovpn",
+          directory, [&file](auto result) { file = result.has_value() ? "" : result.error().openvpn.file; }
+      );
+      return file;
+    };
+    for (const std::string& name : {(top / "secret").string(), std::string("../secret"), std::string("link"),
+                                    std::string(".secret"), std::string(".hidden/secret")}) {
+      TEST_CHECK(unread("ca.crt", name, top / "vpn") == name);
+    }
+    TEST_CHECK(unread((top / "secret").string(), "ca.crt", {}) == (top / "secret").string());
+    fs::remove_all(top);
   }
 
   void testHelperOutput() {
@@ -235,6 +277,7 @@ namespace {
 int main() {
   testWireguard();
   testOpenVpn();
+  testNamedFiles();
   testHelperOutput();
   testSettings();
   testNames();

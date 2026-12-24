@@ -1127,8 +1127,8 @@ namespace ui {
     class SearchCapsule final : public Flex {
     public:
       // endSize: logical height of the trailing keycap or buttons; 0 when none.
-      SearchCapsule(std::optional<float> height, float scale, float endSize)
-          : m_height(height), m_scale(scale), m_endSize(endSize) {}
+      SearchCapsule(std::optional<float> height, float scale, float endSize, std::optional<float> radius)
+          : m_height(height), m_scale(scale), m_endSize(endSize), m_radius(radius) {}
 
       void setInput(Input* input) noexcept { m_input = input; }
       // The last trailing node: the end inset follows it while it shows.
@@ -1193,7 +1193,7 @@ namespace ui {
         m_applied = {h, endSize};
         setMinHeight(h);
         setMaxHeight(h);
-        setRadius(h / 2.0F);
+        setRadius(m_radius ? Style::scaledRadius(*m_radius, m_scale) : h / 2.0F);
         const float endInset = (h - endSize * m_scale) / 2.0F; // R5: concentric with the end cap
         setPadding(0.0F, endSize > 0.0F ? endInset : Tokens::spaceP8 * m_scale, 0.0F,
                    (h - Tokens::sizeSymbol * m_scale) / 2.0F);
@@ -1205,6 +1205,7 @@ namespace ui {
       std::optional<float> m_height;
       float m_scale;
       float m_endSize;
+      std::optional<float> m_radius; // logical; none: a capsule
       Input* m_input = nullptr;
       Flex* m_ring = nullptr;
       const Node* m_end = nullptr;
@@ -1246,7 +1247,7 @@ namespace ui {
     const float s = props.scale;
     const float h = props.height.value_or(Tokens::sizeControlM) * s;
     const float endSize = !props.keycap.empty() ? Tokens::sizeKeycap : props.trailing.empty() ? 0.0F : Tokens::sizeControlS;
-    auto capsule = std::make_unique<SearchCapsule>(props.height, s, endSize);
+    auto capsule = std::make_unique<SearchCapsule>(props.height, s, endSize, props.radius);
     capsule->setDirection(FlexDirection::Horizontal);
     capsule->setAlign(FlexAlign::Center);
     capsule->setGap(Tokens::spaceP8 * s);

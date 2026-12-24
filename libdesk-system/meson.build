@@ -56,10 +56,13 @@ configure_file(output: 'lazy-sonames.txt', command: ['printf', '%s\\n'] + _lazy_
 
 _sources = files(
   'src/calculator/calculation_worker.cpp',
+  'src/dbus/andromeda/app_access.cpp',
   'src/dbus/andromeda/session_activity_watch.cpp',
   'src/dbus/andromeda/system_health_service.cpp',
   'src/dbus/andromeda/session_outdated.cpp',
   'src/dbus/andromeda/software_update_service.cpp',
+  'src/dbus/andromeda/store_reach.cpp',
+  'src/dbus/andromeda/store_service.cpp',
   'src/dbus/mpris/mpris_service.cpp',
   'src/dbus/link/link_lock_client.cpp',
   'src/dbus/link/link_phone_state.cpp',

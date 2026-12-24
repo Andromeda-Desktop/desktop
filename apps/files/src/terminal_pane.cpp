@@ -89,7 +89,7 @@ bool TerminalPane::addSplit(const fs::path& dir, std::size_t at) {
               return;
             }
             split->cwd = cwd;
-            kLog.info("terminal cwd {}", cwd);
+            kLog.info("terminal cwd {}", Private{cwd});
             if (split == &active() && m_host.cwdChanged) {
               m_host.cwdChanged(cwd);
             }
@@ -393,7 +393,7 @@ void TerminalPane::followFolder(const fs::path& dir) {
   active().cwd = dir;
   // Ctrl+E Ctrl+U clears a half-typed line; the leading space keeps the cd out of the history (ignorespace).
   sendText("\x05\x15 cd -- " + quoted(text) + "\r");
-  kLog.info("terminal follows {}", text);
+  kLog.info("terminal follows {}", Private{text});
 }
 
 void TerminalPane::sendText(const std::string& text) {

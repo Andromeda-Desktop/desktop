@@ -287,7 +287,7 @@ NetworkManagerService::NetworkManagerService(SystemBus& bus)
         try {
           attach();
         } catch (const sdbus::Error& e) {
-          kLog.warn("NetworkManager attach failed: {}", e.what());
+          kLog.warn("NetworkManager attach failed: {}", PrivateQuotes{e.what()});
           detach();
         }
       }
@@ -396,6 +396,7 @@ void NetworkManagerService::detach() {
   m_nm.reset();
   m_vpnSetup.reset();
   m_vpnActivation.reset();
+  m_vpnKeeper.forgetAll();
   m_activeConnection.reset();
   m_activeDevice.reset();
   m_activeAp.reset();
@@ -565,7 +566,7 @@ void NetworkManagerService::requestScan() {
                 return;
               }
               if (err.has_value()) {
-                kLog.debug("RequestScan failed on {}: {}", devicePath, err->what());
+                kLog.debug("RequestScan failed on {}: {}", devicePath, PrivateQuotes{err->what()});
                 return;
               }
               if (!*scanStarted) {
@@ -575,7 +576,7 @@ void NetworkManagerService::requestScan() {
               }
             });
       } catch (const sdbus::Error& e) {
-        kLog.debug("RequestScan dispatch failed on {}: {}", devicePath, e.what());
+        kLog.debug("RequestScan dispatch failed on {}: {}", devicePath, PrivateQuotes{e.what()});
       }
     }
   });
@@ -609,7 +610,7 @@ bool NetworkManagerService::activateAccessPoint(const AccessPointInfo& ap) {
               return;
             }
             if (err.has_value()) {
-              kLog.debug("ActivateConnection(/) failed for ssid={}: {}; trying AddAndActivate", ap.ssid, err->what());
+              kLog.debug("ActivateConnection(/) failed for ssid={}: {}; trying AddAndActivate", Private{ap.ssid}, PrivateQuotes{err->what()});
               if (!ap.requiresCredentials()) {
                 addAndActivateAccessPoint(ap, std::nullopt, nullptr, JoinAttempt{});
               } else {
@@ -617,7 +618,7 @@ bool NetworkManagerService::activateAccessPoint(const AccessPointInfo& ap) {
               }
               return;
             }
-            kLog.info("activating ap ssid={} active={}", ap.ssid, std::string(activePath));
+            kLog.info("activating ap ssid={} active={}", Private{ap.ssid}, std::string(activePath));
             // The saved profile is not ours to persist or delete; watch only to report failure.
             watchPendingAccessPointActivation(ap.ssid, ap.devicePath, std::string(), activePath, JoinAttempt{});
             m_emitOnNextRefresh = true;
@@ -625,7 +626,7 @@ bool NetworkManagerService::activateAccessPoint(const AccessPointInfo& ap) {
           });
       return true;
     } catch (const sdbus::Error& e) {
-      kLog.debug("ActivateConnection(/) dispatch failed for ssid={}: {}", ap.ssid, e.what());
+      kLog.debug("ActivateConnection(/) dispatch failed for ssid={}: {}", Private{ap.ssid}, PrivateQuotes{e.what()});
     }
   }
 
@@ -649,7 +650,7 @@ bool NetworkManagerService::activateAccessPoint(const AccessPointInfo& ap, const
   // wpa-eap profile carrying a "psk", which NM rejects and which reads to the
   // user as a wrong password.
   if (ap.isEnterprise()) {
-    kLog.warn("ssid={} needs 802.1X credentials, not a pre-shared key", ap.ssid);
+    kLog.warn("ssid={} needs 802.1X credentials, not a pre-shared key", Private{ap.ssid});
     return false;
   }
   return addAndActivateAccessPoint(ap, psk, nullptr, JoinAttempt{});
@@ -665,18 +666,18 @@ bool NetworkManagerService::activateEnterpriseAccessPoint(
     return true;
   }
   if (!ap.isEnterprise()) {
-    kLog.warn("enterprise activation requested for non-802.1X ssid={}", ap.ssid);
+    kLog.warn("enterprise activation requested for non-802.1X ssid={}", Private{ap.ssid});
     return false;
   }
   const bool certificate = credentials.eap == network_enterprise::EapMethod::Tls;
   if (certificate ? !network_enterprise::certAuthUsable(ap.keyManagement)
                   : !network_enterprise::passwordAuthUsable(ap.keyManagement)) {
-    kLog.warn("ssid={} cannot be joined with eap={}", ap.ssid, network_enterprise::eapName(credentials.eap));
+    kLog.warn("ssid={} cannot be joined with eap={}", Private{ap.ssid}, network_enterprise::eapName(credentials.eap));
     return false;
   }
   const auto problem = network_enterprise::validate(credentials);
   if (problem != network_enterprise::Validation::Ok) {
-    kLog.warn("enterprise credentials rejected for ssid={} reason={}", ap.ssid, static_cast<std::uint32_t>(problem));
+    kLog.warn("enterprise credentials rejected for ssid={} reason={}", Private{ap.ssid}, static_cast<std::uint32_t>(problem));
     return false;
   }
   JoinAttempt attempt;
@@ -827,7 +828,7 @@ bool NetworkManagerService::dispatchAddAndActivate(
   const std::weak_ptr<int> lifetimeToken = m_lifetimeToken;
 
   auto onActivated = [this, ssid, devicePath, attempt](const std::string& connectionPath, const std::string& activePath) {
-    kLog.info("add+activate ap ssid={} conn={} active={}", ssid, connectionPath, activePath);
+    kLog.info("add+activate ap ssid={} conn={} active={}", Private{ssid}, connectionPath, activePath);
     watchPendingAccessPointActivation(ssid, devicePath, connectionPath, activePath, attempt);
     m_emitOnNextRefresh = true;
     refresh();
@@ -846,14 +847,14 @@ bool NetworkManagerService::dispatchAddAndActivate(
               return;
             }
             if (err.has_value()) {
-              kLog.warn("AddAndActivateConnection failed ssid={} err={}", ssid, err->what());
+              kLog.warn("AddAndActivateConnection failed ssid={} err={}", Private{ssid}, PrivateQuotes{err->what()});
               failJoinRequest(ssid, attempt, *err);
               return;
             }
             onActivated(connectionPath, activePath);
           });
     } catch (const sdbus::Error& e) {
-      kLog.warn("AddAndActivateConnection dispatch failed ssid={} err={}", ssid, e.what());
+      kLog.warn("AddAndActivateConnection dispatch failed ssid={} err={}", Private{ssid}, PrivateQuotes{e.what()});
       failJoinRequest(ssid, attempt, e);
     }
   };
@@ -873,11 +874,11 @@ bool NetworkManagerService::dispatchAddAndActivate(
           if (err.has_value()) {
             if (err->getName() == sdbus::Error::Name{"org.freedesktop.DBus.Error.UnknownMethod"}) {
               kLog.debug(
-                  "AddAndActivateConnection2 unavailable for ssid={}; falling back to AddAndActivateConnection", ssid
+                  "AddAndActivateConnection2 unavailable for ssid={}; falling back to AddAndActivateConnection", Private{ssid}
               );
               fallback();
             } else {
-              kLog.warn("AddAndActivateConnection2 failed ssid={} err={}", ssid, err->what());
+              kLog.warn("AddAndActivateConnection2 failed ssid={} err={}", Private{ssid}, PrivateQuotes{err->what()});
               failJoinRequest(ssid, attempt, *err);
             }
             return;
@@ -886,7 +887,7 @@ bool NetworkManagerService::dispatchAddAndActivate(
         });
     return true;
   } catch (const sdbus::Error& e) {
-    kLog.warn("AddAndActivateConnection2 dispatch failed ssid={} err={}", ssid, e.what());
+    kLog.warn("AddAndActivateConnection2 dispatch failed ssid={} err={}", Private{ssid}, PrivateQuotes{e.what()});
     failJoinRequest(ssid, attempt, e);
     return false;
   }
@@ -961,7 +962,7 @@ void NetworkManagerService::watchPendingAccessPointActivation(
           }
         });
   } catch (const sdbus::Error& e) {
-    kLog.debug("pending ap activation watch failed ssid={} active={}: {}", ssid, activePath, e.what());
+    kLog.debug("pending ap activation watch failed ssid={} active={}: {}", Private{ssid}, activePath, PrivateQuotes{e.what()});
     if (!m_pendingApActivations.contains(activePath)) {
       discardStoredCertificates(attempt.storedFiles);
     }
@@ -987,16 +988,16 @@ void NetworkManagerService::handlePendingAccessPointActivationState(
   m_retiredApActivations.push_back(std::move(it->second));
   m_pendingApActivations.erase(it);
   if (state == kNmActiveConnectionStateActivated) {
-    kLog.info("ap activation succeeded ssid={} conn={}", ssid, connectionPath);
+    kLog.info("ap activation succeeded ssid={} conn={}", Private{ssid}, connectionPath);
     clearJoinFailure(ssid);
     persistConnectionToDisk(connectionPath, ssid);
     if (!connectionPath.empty() && connectionPath != "/") {
       deleteSavedProfiles(ssid, connectionPath);
     }
   } else {
-    kLog.info("ap activation did not complete ssid={} conn={}", ssid, connectionPath);
+    kLog.info("ap activation did not complete ssid={} conn={}", Private{ssid}, connectionPath);
     if (failureReason.has_value()) {
-      kLog.warn("ap activation failed ssid={} device-reason={}", ssid, *failureReason);
+      kLog.warn("ap activation failed ssid={} device-reason={}", Private{ssid}, *failureReason);
       const JoinFailureKind kind = joinFailureKind(*failureReason);
       if (kind == JoinFailureKind::Rejected && attempt.method.has_value() && !attempt.devicePath.empty()) {
         publishRejectedJoin(ssid, attempt);
@@ -1047,7 +1048,7 @@ void NetworkManagerService::publishRejectedJoin(const std::string& ssid, const J
             return;
           }
           if (err.has_value()) {
-            kLog.debug("ServerCertificates failed for ssid={}: {}", ssid, err->what());
+            kLog.debug("ServerCertificates failed for ssid={}: {}", Private{ssid}, PrivateQuotes{err->what()});
             rejected();
             return;
           }
@@ -1055,7 +1056,7 @@ void NetworkManagerService::publishRejectedJoin(const std::string& ssid, const J
             rejected();
             return;
           }
-          kLog.info("ssid={} server certificate not accepted: {}", ssid, verdict);
+          kLog.info("ssid={} server certificate not accepted: {}", Private{ssid}, verdict);
           JoinFailure failure{ssid, attempt.method, JoinFailureKind::UntrustedServer, std::nullopt};
           if (attempt.systemStore && !chain.empty() && network_enterprise::unknownIssuerVerdict(verdict)) {
             const auto byDepth = [](const ChainEntry& a, const ChainEntry& b) {
@@ -1069,7 +1070,7 @@ void NetworkManagerService::publishRejectedJoin(const std::string& ssid, const J
           refresh();
         });
   } catch (const sdbus::Error& e) {
-    kLog.debug("ServerCertificates dispatch failed for ssid={}: {}", ssid, e.what());
+    kLog.debug("ServerCertificates dispatch failed for ssid={}: {}", Private{ssid}, PrivateQuotes{e.what()});
     publishJoinFailure(JoinFailure{ssid, attempt.method, JoinFailureKind::Rejected, std::nullopt});
   }
 }
@@ -1116,14 +1117,14 @@ void NetworkManagerService::persistConnectionToDisk(const std::string& connectio
             return;
           }
           if (err.has_value()) {
-            kLog.warn("persist connection failed ssid={} conn={}: {}", ssid, connectionPath, err->what());
+            kLog.warn("persist connection failed ssid={} conn={}: {}", Private{ssid}, connectionPath, PrivateQuotes{err->what()});
           } else {
-            kLog.info("persisted connection ssid={} conn={}", ssid, connectionPath);
+            kLog.info("persisted connection ssid={} conn={}", Private{ssid}, connectionPath);
           }
           refresh();
         });
   } catch (const sdbus::Error& e) {
-    kLog.warn("persist connection dispatch failed ssid={} conn={}: {}", ssid, connectionPath, e.what());
+    kLog.warn("persist connection dispatch failed ssid={} conn={}: {}", Private{ssid}, connectionPath, PrivateQuotes{e.what()});
   }
 }
 
@@ -1142,14 +1143,14 @@ void NetworkManagerService::deleteUnsavedConnection(const std::string& connectio
             return;
           }
           if (err.has_value()) {
-            kLog.warn("delete unsaved connection failed ssid={} conn={}: {}", ssid, connectionPath, err->what());
+            kLog.warn("delete unsaved connection failed ssid={} conn={}: {}", Private{ssid}, connectionPath, PrivateQuotes{err->what()});
           } else {
-            kLog.info("deleted unsaved connection ssid={} conn={}", ssid, connectionPath);
+            kLog.info("deleted unsaved connection ssid={} conn={}", Private{ssid}, connectionPath);
           }
           refresh();
         });
   } catch (const sdbus::Error& e) {
-    kLog.warn("delete unsaved connection dispatch failed ssid={} conn={}: {}", ssid, connectionPath, e.what());
+    kLog.warn("delete unsaved connection dispatch failed ssid={} conn={}: {}", Private{ssid}, connectionPath, PrivateQuotes{e.what()});
   }
 }
 
@@ -1321,7 +1322,7 @@ bool NetworkManagerService::deactivateConnectionsByProfilePaths(
                                     if (deactivateErr.has_value()) {
                                       kLog.warn(
                                           "DeactivateConnection({}) failed active={}: {}", tag, activePathStr,
-                                          deactivateErr->what()
+                                          PrivateQuotes{deactivateErr->what()}
                                       );
                                     } else {
                                       kLog.info("deactivated {} connection active={}", tag, activePathStr);
@@ -1331,7 +1332,7 @@ bool NetworkManagerService::deactivateConnectionsByProfilePaths(
                                   });
                             } catch (const sdbus::Error& e) {
                               kLog.warn(
-                                  "DeactivateConnection({}) dispatch failed active={}: {}", tag, activePathStr, e.what()
+                                  "DeactivateConnection({}) dispatch failed active={}: {}", tag, activePathStr, PrivateQuotes{e.what()}
                               );
                             }
                           }
@@ -1346,7 +1347,7 @@ bool NetworkManagerService::deactivateConnectionsByProfilePaths(
         });
     return true;
   } catch (const sdbus::Error& e) {
-    kLog.warn("DeactivateConnection({}) lookup dispatch failed: {}", tag, e.what());
+    kLog.warn("DeactivateConnection({}) lookup dispatch failed: {}", tag, PrivateQuotes{e.what()});
     return false;
   }
 }
@@ -1389,7 +1390,7 @@ void NetworkManagerService::tryActivateWiredConnection(
           }
           if (err.has_value()) {
             // Typical error: "no suitable device" for a profile whose NIC is absent.
-            kLog.warn("ActivateConnection(wired) failed path={}: {}", connectionPath, err->what());
+            kLog.warn("ActivateConnection(wired) failed path={}: {}", connectionPath, PrivateQuotes{err->what()});
             tryActivateWiredConnection(candidates, index + 1);
             return;
           }
@@ -1400,7 +1401,7 @@ void NetworkManagerService::tryActivateWiredConnection(
           requestRebind();
         });
   } catch (const sdbus::Error& e) {
-    kLog.warn("ActivateConnection(wired) dispatch failed path={}: {}", connectionPath, e.what());
+    kLog.warn("ActivateConnection(wired) dispatch failed path={}: {}", connectionPath, PrivateQuotes{e.what()});
     tryActivateWiredConnection(candidates, index + 1);
   }
 }
@@ -1445,7 +1446,7 @@ void NetworkManagerService::tryActivateCellularConnection(
             return;
           }
           if (err.has_value()) {
-            kLog.warn("ActivateConnection(cellular) failed path={}: {}", connectionPath, err->what());
+            kLog.warn("ActivateConnection(cellular) failed path={}: {}", connectionPath, PrivateQuotes{err->what()});
             tryActivateCellularConnection(candidates, index + 1);
             return;
           }
@@ -1456,7 +1457,7 @@ void NetworkManagerService::tryActivateCellularConnection(
           requestRebind();
         });
   } catch (const sdbus::Error& e) {
-    kLog.warn("ActivateConnection(cellular) dispatch failed path={}: {}", connectionPath, e.what());
+    kLog.warn("ActivateConnection(cellular) dispatch failed path={}: {}", connectionPath, PrivateQuotes{e.what()});
     tryActivateCellularConnection(candidates, index + 1);
   }
 }
@@ -1506,7 +1507,7 @@ void NetworkManagerService::setWirelessEnabled(bool enabled, WirelessEnabledComp
             if (m_pendingLocalWirelessEnabled == enabled) {
               m_pendingLocalWirelessEnabled.reset();
             }
-            kLog.warn("WirelessEnabled write failed: {}", err->what());
+            kLog.warn("WirelessEnabled write failed: {}", PrivateQuotes{err->what()});
             wirelessFailed(err->getName());
             complete(false);
             return;
@@ -1519,7 +1520,7 @@ void NetworkManagerService::setWirelessEnabled(bool enabled, WirelessEnabledComp
     if (m_pendingLocalWirelessEnabled == enabled) {
       m_pendingLocalWirelessEnabled.reset();
     }
-    kLog.warn("WirelessEnabled write dispatch failed: {}", e.what());
+    kLog.warn("WirelessEnabled write dispatch failed: {}", PrivateQuotes{e.what()});
     wirelessFailed(e.getName());
     complete(false);
   }
@@ -1547,7 +1548,7 @@ void NetworkManagerService::disconnect() {
             return;
           }
           if (err.has_value()) {
-            kLog.warn("DeactivateConnection failed path={}: {}", activePath, err->what());
+            kLog.warn("DeactivateConnection failed path={}: {}", activePath, PrivateQuotes{err->what()});
             disconnectFailed(*err);
           } else {
             kLog.info("deactivated connection path={}", activePath);
@@ -1556,7 +1557,7 @@ void NetworkManagerService::disconnect() {
           requestRebind();
         });
   } catch (const sdbus::Error& e) {
-    kLog.warn("DeactivateConnection dispatch failed: {}", e.what());
+    kLog.warn("DeactivateConnection dispatch failed: {}", PrivateQuotes{e.what()});
     disconnectFailed(e);
   }
 }
@@ -1580,7 +1581,7 @@ bool NetworkManagerService::deactivateWiredConnection() {
             return;
           }
           if (err.has_value()) {
-            kLog.warn("Device.Disconnect failed path={}: {}", devicePath, err->what());
+            kLog.warn("Device.Disconnect failed path={}: {}", devicePath, PrivateQuotes{err->what()});
             disconnectFailed(*err);
           } else {
             kLog.info("disconnected wired device path={}", devicePath);
@@ -1590,7 +1591,7 @@ bool NetworkManagerService::deactivateWiredConnection() {
         });
     return true;
   } catch (const sdbus::Error& e) {
-    kLog.warn("Device.Disconnect dispatch failed path={}: {}", devicePath, e.what());
+    kLog.warn("Device.Disconnect dispatch failed path={}: {}", devicePath, PrivateQuotes{e.what()});
     return false;
   }
 }
@@ -1644,7 +1645,7 @@ namespace {
   void maybeFinishForget(const std::shared_ptr<ForgetOp>& op) {
     if (op->listingDone && op->pendingGetSettings == 0 && op->pendingDeletes == 0) {
       kLog.info(
-          "forgetSsid ssid=\"{}\" matched={} removed={} failed={}", op->ssid, op->matched, op->removed, op->failed
+          "forgetSsid ssid=\"{}\" matched={} removed={} failed={}", Private{op->ssid}, op->matched, op->removed, op->failed
       );
       if (op->onComplete)
         op->onComplete();
@@ -1686,7 +1687,7 @@ void NetworkManagerService::deleteSavedProfiles(const std::string& ssid, const s
     op->settings = sdbus::createProxy(m_bus.connection(), kNmBusName, kNmSettingsObjectPath);
     op->system1 = sdbus::createProxy(m_bus.connection(), kSystem1BusName, kSystem1NetworkPath);
   } catch (const sdbus::Error& e) {
-    kLog.warn("forgetSsid: settings proxy failed ssid=\"{}\": {}", ssid, e.what());
+    kLog.warn("forgetSsid: settings proxy failed ssid=\"{}\": {}", Private{ssid}, PrivateQuotes{e.what()});
     refresh();
     return;
   }
@@ -1696,7 +1697,7 @@ void NetworkManagerService::deleteSavedProfiles(const std::string& ssid, const s
       .onInterface(kNmSettingsInterface)
       .uponReplyInvoke([op, &bus](std::optional<sdbus::Error> err, const std::vector<sdbus::ObjectPath>& paths) {
         if (err.has_value()) {
-          kLog.warn("forgetSsid: ListConnections failed ssid=\"{}\": {}", op->ssid, err->what());
+          kLog.warn("forgetSsid: ListConnections failed ssid=\"{}\": {}", Private{op->ssid}, PrivateQuotes{err->what()});
           op->listingDone = true;
           maybeFinishForget(op);
           return;
@@ -1706,7 +1707,7 @@ void NetworkManagerService::deleteSavedProfiles(const std::string& ssid, const s
           try {
             conn = sdbus::createProxy(bus.connection(), kNmBusName, connectionPath);
           } catch (const sdbus::Error& e) {
-            kLog.debug("forgetSsid: proxy failed for {}: {}", std::string(connectionPath), e.what());
+            kLog.debug("forgetSsid: proxy failed for {}: {}", std::string(connectionPath), PrivateQuotes{e.what()});
             continue;
           }
           auto* connRaw = conn.get();
@@ -1721,7 +1722,7 @@ void NetworkManagerService::deleteSavedProfiles(const std::string& ssid, const s
                                ) {
                 --op->pendingGetSettings;
                 if (getErr.has_value()) {
-                  kLog.debug("forgetSsid: GetSettings failed for {}: {}", pathStr, getErr->what());
+                  kLog.debug("forgetSsid: GetSettings failed for {}: {}", pathStr, PrivateQuotes{getErr->what()});
                   maybeFinishForget(op);
                   return;
                 }
@@ -1746,7 +1747,7 @@ void NetworkManagerService::deleteSavedProfiles(const std::string& ssid, const s
                         // name — otherwise indistinguishable from "nothing happened".
                         ++op->failed;
                         kLog.warn(
-                            "forgetSsid: Delete refused for {} ssid=\"{}\": {}", pathStr, op->ssid, delErr->what()
+                            "forgetSsid: Delete refused for {} ssid=\"{}\": {}", pathStr, Private{op->ssid}, PrivateQuotes{delErr->what()}
                         );
                       } else {
                         ++op->removed;
@@ -1837,7 +1838,7 @@ namespace {
     }
     op->finished = true;
     kLog.info(
-        "setAutoconnect ssid=\"{}\" enabled={} matched={} failed={}", op->ssid, op->enabled, op->matched, op->failed
+        "setAutoconnect ssid=\"{}\" enabled={} matched={} failed={}", Private{op->ssid}, op->enabled, op->matched, op->failed
     );
     if (op->onComplete) {
       op->onComplete(op->matched > 0 && op->failed == 0);
@@ -1943,7 +1944,7 @@ void NetworkManagerService::requestConnectionDetails(ConnectionDetailsCallback c
             gather->release();
           });
     } catch (const sdbus::Error& e) {
-      kLog.debug("requestConnectionDetails: profile proxy failed: {}", e.what());
+      kLog.debug("requestConnectionDetails: profile proxy failed: {}", PrivateQuotes{e.what()});
       gather->release();
     }
   });
@@ -1982,7 +1983,7 @@ bool NetworkManagerService::setAutoconnect(const std::string& ssid, bool enabled
     op->settings = sdbus::createProxy(m_bus.connection(), kNmBusName, kNmSettingsObjectPath);
     op->system1 = sdbus::createProxy(m_bus.connection(), kSystem1BusName, kSystem1NetworkPath);
   } catch (const sdbus::Error& e) {
-    kLog.warn("setAutoconnect: proxy failed ssid=\"{}\": {}", ssid, e.what());
+    kLog.warn("setAutoconnect: proxy failed ssid=\"{}\": {}", Private{ssid}, PrivateQuotes{e.what()});
     return false;
   }
 
@@ -1991,7 +1992,7 @@ bool NetworkManagerService::setAutoconnect(const std::string& ssid, bool enabled
       .onInterface(kNmSettingsInterface)
       .uponReplyInvoke([op, &bus](std::optional<sdbus::Error> err, const std::vector<sdbus::ObjectPath>& paths) {
         if (err.has_value()) {
-          kLog.warn("setAutoconnect: ListConnections failed ssid=\"{}\": {}", op->ssid, err->what());
+          kLog.warn("setAutoconnect: ListConnections failed ssid=\"{}\": {}", Private{op->ssid}, PrivateQuotes{err->what()});
           ++op->failed;
           op->listingDone = true;
           maybeFinishAutoconnect(op);
@@ -2002,7 +2003,7 @@ bool NetworkManagerService::setAutoconnect(const std::string& ssid, bool enabled
           try {
             conn = sdbus::createProxy(bus.connection(), kNmBusName, connectionPath);
           } catch (const sdbus::Error& e) {
-            kLog.debug("setAutoconnect: proxy failed for {}: {}", std::string(connectionPath), e.what());
+            kLog.debug("setAutoconnect: proxy failed for {}: {}", std::string(connectionPath), PrivateQuotes{e.what()});
             continue;
           }
           auto* connRaw = conn.get();
@@ -2014,7 +2015,7 @@ bool NetworkManagerService::setAutoconnect(const std::string& ssid, bool enabled
               .uponReplyInvoke([op, pathStr](std::optional<sdbus::Error> getErr, ConnectionSettings cfg) {
                 if (getErr.has_value() || nm_profile::ssidOf(cfg) != op->ssid || nm_profile::isAccessPoint(cfg)) {
                   if (getErr.has_value()) {
-                    kLog.debug("setAutoconnect: GetSettings failed for {}: {}", pathStr, getErr->what());
+                    kLog.debug("setAutoconnect: GetSettings failed for {}: {}", pathStr, PrivateQuotes{getErr->what()});
                   }
                   --op->pending;
                   maybeFinishAutoconnect(op);
@@ -2031,8 +2032,8 @@ bool NetworkManagerService::setAutoconnect(const std::string& ssid, bool enabled
                       if (updateErr.has_value()) {
                         ++op->failed;
                         kLog.warn(
-                            "setAutoconnect: Update refused for {} ssid=\"{}\": {}", pathStr, op->ssid,
-                            updateErr->what()
+                            "setAutoconnect: Update refused for {} ssid=\"{}\": {}", pathStr, Private{op->ssid},
+                            PrivateQuotes{updateErr->what()}
                         );
                       }
                       --op->pending;
@@ -2068,7 +2069,7 @@ void NetworkManagerService::requestWifiSecret(const std::string& ssid, WifiSecre
           return;
         }
         if (error.has_value() || path.empty()) {
-          kLog.debug("requestWifiSecret: no saved profile: {}", error.value_or("none matched"));
+          kLog.debug("requestWifiSecret: no saved profile: {}", PrivateQuotes{error.value_or("none matched")});
           callback(std::nullopt, network_qr::Security::Wpa, false);
           return;
         }
@@ -2079,7 +2080,7 @@ void NetworkManagerService::requestWifiSecret(const std::string& ssid, WifiSecre
                 return;
               }
               if (readError.has_value()) {
-                kLog.debug("requestWifiSecret: profile unreadable: {}", *readError);
+                kLog.debug("requestWifiSecret: profile unreadable: {}", PrivateQuotes{*readError});
                 callback(std::nullopt, network_qr::Security::Wpa, false);
                 return;
               }
@@ -2112,7 +2113,7 @@ void NetworkManagerService::refreshSavedConnections(const std::function<void()>&
             return;
           }
           if (err.has_value()) {
-            kLog.debug("refreshSavedConnections ListConnections failed: {}", err->what());
+            kLog.debug("refreshSavedConnections ListConnections failed: {}", PrivateQuotes{err->what()});
             onComplete();
             return;
           }
@@ -2236,7 +2237,7 @@ void NetworkManagerService::refreshSavedConnections(const std::function<void()>&
           }
         });
   } catch (const sdbus::Error& e) {
-    kLog.debug("refreshSavedConnections: {}", e.what());
+    kLog.debug("refreshSavedConnections: {}", PrivateQuotes{e.what()});
     onComplete();
   }
 }
@@ -2255,7 +2256,7 @@ void NetworkManagerService::refreshVpnAndActiveConnections(const std::function<v
             return;
           }
           if (err.has_value()) {
-            kLog.debug("refreshVpnAndActiveConnections ListConnections failed: {}", err->what());
+            kLog.debug("refreshVpnAndActiveConnections ListConnections failed: {}", PrivateQuotes{err->what()});
             onComplete();
             return;
           }
@@ -2315,7 +2316,7 @@ void NetworkManagerService::refreshVpnAndActiveConnections(const std::function<v
                     return;
                   }
                   if (activeListErr.has_value()) {
-                    kLog.debug("refreshVpnAndActiveConnections active list failed: {}", activeListErr->what());
+                    kLog.debug("refreshVpnAndActiveConnections active list failed: {}", PrivateQuotes{activeListErr->what()});
                     m_anyVpnConnected = false;
                     m_anyCellularActive = false;
                     reconcileVpnActiveWatchers({});
@@ -2486,7 +2487,7 @@ void NetworkManagerService::refreshVpnAndActiveConnections(const std::function<v
           }
         });
   } catch (const sdbus::Error& e) {
-    kLog.debug("refreshVpnAndActiveConnections: {}", e.what());
+    kLog.debug("refreshVpnAndActiveConnections: {}", PrivateQuotes{e.what()});
     onComplete();
   }
 }
@@ -2519,7 +2520,7 @@ void NetworkManagerService::reconcileVpnActiveWatchers(const std::set<std::strin
           });
       m_vpnActiveWatchers.emplace(activePath, std::move(proxy));
     } catch (const sdbus::Error& e) {
-      kLog.debug("vpn active watcher failed {}: {}", activePath, e.what());
+      kLog.debug("vpn active watcher failed {}: {}", activePath, PrivateQuotes{e.what()});
     }
   }
 }
@@ -2557,7 +2558,7 @@ void NetworkManagerService::ensureWifiDeviceSubscribed(const std::string& device
         });
     m_wifiDevices.emplace(devicePath, std::move(proxy));
   } catch (const sdbus::Error& e) {
-    kLog.debug("wifi device subscribe failed {}: {}", devicePath, e.what());
+    kLog.debug("wifi device subscribe failed {}: {}", devicePath, PrivateQuotes{e.what()});
   }
 }
 
@@ -2625,7 +2626,7 @@ void NetworkManagerService::collectWifiDevices(
           }
         });
   } catch (const sdbus::Error& e) {
-    kLog.debug("collectWifiDevices dispatch failed: {}", e.what());
+    kLog.debug("collectWifiDevices dispatch failed: {}", PrivateQuotes{e.what()});
     done({}, 0);
   }
 }
@@ -2641,7 +2642,7 @@ void NetworkManagerService::refreshAccessPoints(const std::function<void()>& onC
             return;
           }
           if (err.has_value()) {
-            kLog.debug("refreshAccessPoints GetDevices failed: {}", err->what());
+            kLog.debug("refreshAccessPoints GetDevices failed: {}", PrivateQuotes{err->what()});
             onComplete();
             return;
           }
@@ -2812,7 +2813,7 @@ void NetworkManagerService::refreshAccessPoints(const std::function<void()>& onC
           }
         });
   } catch (const sdbus::Error& e) {
-    kLog.debug("refreshAccessPoints: {}", e.what());
+    kLog.debug("refreshAccessPoints: {}", PrivateQuotes{e.what()});
     onComplete();
   }
 }
@@ -2972,7 +2973,7 @@ void NetworkManagerService::requestRebind() {
           }
         });
   } catch (const sdbus::Error& e) {
-    kLog.debug("requestRebind dispatch failed: {}", e.what());
+    kLog.debug("requestRebind dispatch failed: {}", PrivateQuotes{e.what()});
     m_rebindInFlight = false;
     refresh();
   }
@@ -3085,7 +3086,7 @@ void NetworkManagerService::resolvePhysicalPrimary(
           }
         });
   } catch (const sdbus::Error& e) {
-    kLog.debug("resolvePhysicalPrimary dispatch failed: {}", e.what());
+    kLog.debug("resolvePhysicalPrimary dispatch failed: {}", PrivateQuotes{e.what()});
     done({}, {});
   }
 }
@@ -3117,7 +3118,7 @@ void NetworkManagerService::adoptActiveConnection(const std::string& connectionP
               }
             });
       } catch (const sdbus::Error& e) {
-        kLog.debug("active connection proxy failed: {}", e.what());
+        kLog.debug("active connection proxy failed: {}", PrivateQuotes{e.what()});
         m_activeConnection.reset();
       }
     }
@@ -3170,7 +3171,7 @@ void NetworkManagerService::rebindActiveDevice(const std::string& devicePath) {
           }
         });
   } catch (const sdbus::Error& e) {
-    kLog.debug("device proxy failed: {}", e.what());
+    kLog.debug("device proxy failed: {}", PrivateQuotes{e.what()});
     m_activeDevice.reset();
     return;
   }
@@ -3203,7 +3204,7 @@ void NetworkManagerService::rebindActiveDevice(const std::string& devicePath) {
           refresh();
         });
   } catch (const sdbus::Error& e) {
-    kLog.debug("device wireless probe failed {}: {}", normalized, e.what());
+    kLog.debug("device wireless probe failed {}: {}", normalized, PrivateQuotes{e.what()});
   }
 }
 
@@ -3249,7 +3250,7 @@ void NetworkManagerService::rebindActiveAccessPoint(const std::string& apPath) {
           }
         });
   } catch (const sdbus::Error& e) {
-    kLog.debug("AP proxy failed: {}", e.what());
+    kLog.debug("AP proxy failed: {}", PrivateQuotes{e.what()});
     m_activeAp.reset();
   }
 }
