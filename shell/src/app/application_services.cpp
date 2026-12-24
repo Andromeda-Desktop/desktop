@@ -2585,14 +2585,19 @@ void Application::initSessionBusServices() {
   m_alarmService.initialize({
       .ring =
           [this](const std::string& event, float gain) {
-            if (m_soundPlayer != nullptr && !m_soundPlayer->playAlert(event, gain)) {
+            if (m_soundPlayer != nullptr
+                && !m_soundPlayer->playAlert(event, gain)
+                && event != SoundPlayer::kEventAlarm) {
               // A theme without the chosen sound still wakes the user.
               m_soundPlayer->playAlert(std::string(SoundPlayer::kEventAlarm), gain);
             }
           },
       .canPopUp = [this] { return !m_liveActivity.surfaces().empty(); },
   });
-  m_alarmService.addChangeCallback([this] { sleepAfterTimers(); });
+  m_alarmService.addChangeCallback([this] {
+    lightScreenForAlarms();
+    sleepAfterTimers();
+  });
 
   // LocationService is the single source of "where am I": push its resolved coordinates to the
   // weather service, night light, and theme auto mode. Fixed

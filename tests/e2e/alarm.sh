@@ -71,14 +71,19 @@ with_noctalia '
   wait_for "Snooze did not answer it" is "Wake:snoozed:true"
   step "rang, rang on after a crash, snoozed"
 
-  # The snooze ends on the lock screen, and the card snoozes it once more.
+  # The snooze ends on the lock screen with the screen off: it turns on, and the card snoozes the alarm once more.
   lock
+  dark() { "$ANDROMEDA" outputs --json | jq -e "all(.[]; .powered | not)" > /dev/null; }
+  lit() { "$ANDROMEDA" outputs --json | jq -e "all(.[]; .powered)" > /dev/null; }
+  msg dpms-off > /dev/null
+  wait_for "the screen did not turn off" dark
   wait_for "it did not ring again" is "Wake:ringing:true"
+  wait_for "the alarm rings with the screen off" lit
   settle_shell; sleep 1
   press_snooze
   wait_for "Snooze on the lock screen did not answer it" is "Wake:snoozed:true"
   locked || fail "an answer unlocked the session"
-  step "rang and snoozed while locked"
+  step "turned the screen on, rang and snoozed while locked"
   face_unlock
 
   # Delegated: the lock process draws the card from Shell1 and sends the answer there.
