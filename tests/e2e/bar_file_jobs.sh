@@ -64,7 +64,7 @@ with_noctalia '
 
   job=$(copy)
   poll_for 5 state_is "$job" conflict || fail "the copy did not ask about plan.txt"
-  asks="plan.txt|Asks you|close"
+  asks="Asks you|plan.txt|close"
   expect "$asks" "a copy with a question"
   stable_grim -g "0,$area 1280x$((720 - area))" "$OUT/asks.png"
   state_is "$job" conflict || fail "the shell answered the question of another app"

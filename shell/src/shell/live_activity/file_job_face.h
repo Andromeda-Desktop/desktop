@@ -46,10 +46,9 @@
   }
   if (job.state == State::Asks) {
     face.subtitle = i18n::tr("live-activity.place-asks-in-files");
-    face.placeSubtitle = i18n::tr("live-activity.place-asks");
-    if (!job.current.empty()) {
-      face.placeTitle = job.current;
-    }
+    face.placeTitle = i18n::tr("live-activity.place-asks");
+    face.placeSubtitle = job.current;
+    face.progress.reset(); // a pill has one line, and how far it is does not matter while it waits for an answer
   }
   return face;
 }
