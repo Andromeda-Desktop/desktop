@@ -396,6 +396,16 @@ fn differences(a: &Table, b: &Table, at: &mut Key, out: &mut Vec<Key>) {
     }
 }
 
+/// The paths at which `b` differs from `a` by a choice of the user, not by a value its owner derives from another.
+fn choices(scopes: &Scopes, entry: &str, a: &Table, b: &Table) -> Vec<Key> {
+    let mut paths = Vec::new();
+    differences(a, b, &mut Vec::new(), &mut paths);
+    if let Some((owner, _)) = plan::OWNER_FILES.iter().find(|(_, file)| *file == entry) {
+        paths.retain(|path| !scopes.derived(owner, path));
+    }
+    paths
+}
+
 fn value_at<'t>(table: &'t Table, path: &[String]) -> Option<&'t Value> {
     let (leaf, folders) = path.split_last()?;
     let mut table = table;
@@ -424,6 +434,12 @@ fn put(table: &mut Table, path: &[String], value: Option<&Value>) {
     }
 }
 
+/// Files in the order of their names, turned around: the shell's come before the compositor's, so that a scheme the
+/// compositor tells of is never newer than the theme mode the shell can read.
+fn shell_first<I: DoubleEndedIterator>(files: I) -> std::iter::Rev<I> {
+    files.rev()
+}
+
 /// Whether a file holds settings of ours, which are compared and merged key by key. Your own files are not looked
 /// into.
 fn is_settings(entry: &str) -> bool {
@@ -433,6 +449,7 @@ fn is_settings(entry: &str) -> bool {
 /// The file an undo gives when the changes made since the import are kept: `old` with them on top. Running it again
 /// on its own result gives the same bytes.
 fn with_changes(
+    scopes: &Scopes,
     entry: &str,
     old: Option<&[u8]>,
     new: Option<&[u8]>,
@@ -444,8 +461,7 @@ fn with_changes(
     let documents = (is_settings(entry))
         .then(|| (plan::document(entry, old), plan::document(entry, new), plan::document(entry, current)));
     let Some((Ok(before), Ok(installed), Ok(now))) = documents else { return Ok(current.map(<[u8]>::to_vec)) };
-    let mut changed = Vec::new();
-    differences(&installed, &now, &mut Vec::new(), &mut changed);
+    let changed = choices(scopes, entry, &installed, &now);
     let mut out = before.clone();
     for path in changed {
         put(&mut out, &path, value_at(&now, &path));
@@ -950,7 +966,7 @@ impl<'a> Setups<'a> {
     }
 
     fn install_new(&self, number: u64, plan: &Plan) -> Result<()> {
-        for (entry, change) in plan.files.iter().filter(|(_, change)| !change.unchanged()) {
+        for (entry, change) in shell_first(plan.files.iter()).filter(|(_, change)| !change.unchanged()) {
             let (exec, made) = match &change.own {
                 Some(own) => (Some(own.exec.1), own.made.as_slice()),
                 None => (None, [].as_slice()),
@@ -1366,8 +1382,7 @@ impl<'a> Setups<'a> {
                 since.push(Since { file: own.entry, path: None });
                 continue;
             };
-            let mut paths = Vec::new();
-            differences(&installed, &current, &mut Vec::new(), &mut paths);
+            let paths = choices(self.scopes, &own.entry, &installed, &current);
             since.extend(paths.into_iter().map(|path| {
                 let segments: Vec<Seg> = path.into_iter().map(Seg::Key).collect();
                 Since { file: own.entry.clone(), path: Some(show_path(&segments)) }
@@ -1385,7 +1400,7 @@ impl<'a> Setups<'a> {
             let old = self.stored(number, "old", &own.entry, own.old.as_ref())?;
             let installed = self.stored(number, "new", &own.entry, own.new.as_ref())?;
             let target = if record.keep_changes {
-                with_changes(&own.entry, old.as_deref(), installed.as_deref(), current.as_deref())?
+                with_changes(self.scopes, &own.entry, old.as_deref(), installed.as_deref(), current.as_deref())?
             } else {
                 old
             };
@@ -1412,7 +1427,7 @@ impl<'a> Setups<'a> {
             Some(previous) => self.disk.link(&previous.to_string(), &self.link())?,
             None => self.disk.remove_synced(&self.link())?,
         }
-        for (entry, target, exec, made) in targets {
+        for (entry, target, exec, made) in shell_first(targets.into_iter()) {
             // A link that stands there since is the user's: it stays.
             self.put_file(&entry, target.as_deref(), exec, &made)?;
         }
@@ -1464,7 +1479,7 @@ impl<'a> Setups<'a> {
             match self.state(number)? {
                 Some(State::Staged) if self.current()? == Some(number) => {
                     let changed = |own: &OwnFile| own.old != own.new || own.exec.is_some_and(|(old, new)| old != new);
-                    for own in self.own_files(number)?.into_iter().filter(changed) {
+                    for own in shell_first(self.own_files(number)?.into_iter()).filter(changed) {
                         let wanted = self.stored(number, "new", &own.entry, own.new.as_ref())?;
                         let exec = own.exec.map(|(_, new)| new);
                         self.put_file(&own.entry, wanted.as_deref(), exec, &own.made)?;

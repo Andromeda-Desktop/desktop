@@ -1688,6 +1688,12 @@ void Application::initWidgetControllersAndCallbacks() {
   m_liveAppearance.setOnExternalScheme([this](std::string_view scheme) {
     m_configService.adoptThemeMode(scheme == "light" ? ThemeMode::Light : ThemeMode::Dark);
   });
+  m_configService.setThemeModeDecidedCallback([this](bool adopted) {
+    m_liveAppearance.schemeDecided();
+    if (!adopted) {
+      m_themeService.onConfigReload(); // what it published while the choice waited did not count
+    }
+  });
   m_liveAppearance.setOnBatch([this](const SettingsControl& compositor) {
     m_configService.seedScalesFromCompositor([&compositor](std::string_view key) { return compositor.value(key); });
     m_configService.moveLegacyCompositorSettings(

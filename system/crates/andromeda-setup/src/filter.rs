@@ -674,8 +674,10 @@ impl Walk<'_> {
 
     fn take(&mut self, key: &str, value: &Value, class: Class, pattern: &str, path: &mut Vec<Seg>) -> Outcome {
         let Some(part) = self.scopes.part_of(class, value) else {
-            if self.choices {
-                self.leave(pattern.to_owned(), Reason::Private);
+            // An export never holds a derived setting: only one written into the file by hand is named.
+            if self.choices && (class != Class::Derived || self.stranger) {
+                let reason = if class == Class::Derived { Reason::Derived } else { Reason::Private };
+                self.leave(pattern.to_owned(), reason);
             }
             return Outcome::Gone;
         };

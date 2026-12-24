@@ -787,10 +787,10 @@ namespace setup {
   }
 
   std::string reasonText(std::string_view reason) {
-    constexpr std::array<std::string_view, 17> kReasons{
+    constexpr std::array<std::string_view, 18> kReasons{
         "private",       "command", "unknown",    "secret",  "home",        "too-large", "too-many", "needs-part",
         "name-too-long", "link",    "special",    "unreadable", "details",  "merge-marks", "no-screen", "later",
-        "missing"
+        "missing",       "derived"
     };
     if (!std::ranges::contains(kReasons, reason)) {
       return printable(reason);

@@ -108,6 +108,7 @@ pub enum Reason {
     NoScreen,
     NeedsPart,
     Missing,
+    Derived,
 }
 
 impl Reason {
@@ -130,6 +131,7 @@ impl Reason {
             Reason::NoScreen => "names a screen this computer does not have",
             Reason::NeedsPart => "comes with a part that was not chosen",
             Reason::Missing => "not found",
+            Reason::Derived => "follows another setting",
         }
     }
 }

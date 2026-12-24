@@ -284,7 +284,7 @@ ANDROMEDA_TEST(effectPoolSchemaReportsMembersPoliciesAndRequiredKind) {
 // be left out of an import, without a decision.
 ANDROMEDA_TEST(everySettingHasAnExportPart) {
   const std::set<std::string> parts{"look",   "desktop", "desktop/action", "input", "input/action",
-                                    "system", "machine", "command",        "never"};
+                                    "system", "machine", "command",        "never",  "derived"};
   const toml::table file = toml::parse_file(ANDROMEDA_SETTINGS_SCOPES);
   const toml::table* scopes = file["compositor"].as_table();
   CHECK(scopes != nullptr);

@@ -410,6 +410,30 @@ fn undo_keeps_later_changes_only_when_asked() {
     }
 }
 
+/// The compositor saves the scheme that follows from the shell's theme mode.
+#[test]
+fn a_scheme_the_shell_derives_is_no_change_of_the_user() {
+    let desktop = Desktop::used();
+    let own = "home/.config/andromeda/settings.toml";
+    let mut saved: Table = toml::from_str(&desktop.read(own).unwrap()).unwrap();
+    let look = saved.entry("appearance").or_insert_with(|| Value::Table(Table::new()));
+    look.as_table_mut().unwrap().insert("scheme".to_owned(), Value::String("light".to_owned()));
+    desktop.write(own, &toml::to_string(&saved).unwrap());
+    let before = desktop.read(own);
+
+    let report =
+        applied(&desktop, &forged(&desktop, "layout.gap = 2\nappearance.scheme = 'dark'", "theme.mode = 'dark'"));
+    assert_eq!(reason(&report, "appearance.scheme"), Some(Reason::Derived));
+    let mut switched: Table = toml::from_str(&desktop.read(own).unwrap()).unwrap();
+    assert_eq!(value(&switched, &["appearance", "scheme"]), Some(Value::String("light".to_owned())));
+
+    switched["appearance"]["scheme"] = Value::String("dark".to_owned());
+    desktop.write(own, &toml::to_string(&switched).unwrap());
+    let undone = desktop.setups(&disk()).undo(true, None).unwrap();
+    assert!(undone.changed_since.is_empty());
+    assert_eq!(desktop.read(own), before);
+}
+
 #[test]
 fn restore_goes_back_to_before_an_import() {
     let desktop = Desktop::used();

@@ -660,6 +660,7 @@ ConfigService::~ConfigService() {
     m_dirs = nullptr;
     m_reloadCallbacks.clear();
     m_wallpaperChangeCallback = {};
+    m_themeModeDecided = {};
     m_tokenSource = {};
     loadOverridesFromFile();
     for (const auto& mutation : std::exchange(m_deferredMutations, {})) {

@@ -25,7 +25,7 @@ namespace {
 
   std::map<std::string, std::string> listedParts(const toml::table& file) {
     const std::set<std::string_view> parts{"look",   "desktop", "desktop/action", "input", "input/action",
-                                           "system", "machine", "command",        "never"};
+                                           "system", "machine", "command",        "never",  "derived"};
     std::map<std::string, std::string> partOf;
     const toml::table* shell = file["shell"].as_table();
     if (shell == nullptr) {

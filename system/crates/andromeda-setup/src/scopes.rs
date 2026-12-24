@@ -13,6 +13,8 @@ pub enum Class {
     /// The part, or command when the value starts a program.
     Action(Part),
     Never,
+    /// Its owner writes it after another setting: it is no choice of the user.
+    Derived,
 }
 
 #[derive(Debug, Default)]
@@ -76,7 +78,7 @@ fn reaches(node: &Node, parts: &BTreeSet<Part>) -> bool {
     let own = match node.class {
         Some(Class::Part(part)) => parts.contains(&part),
         Some(Class::Action(part)) => parts.contains(&part) || parts.contains(&Part::Command),
-        Some(Class::Never) | None => false,
+        Some(Class::Never | Class::Derived) | None => false,
     };
     own || node.keys.values().chain(node.any.as_deref()).chain(node.items.as_deref()).any(|n| reaches(n, parts))
 }
@@ -134,6 +136,9 @@ fn strings(value: &Value) -> Result<Vec<&str>> {
 fn class(name: &str) -> Result<Class> {
     if name == "never" {
         return Ok(Class::Never);
+    }
+    if name == "derived" {
+        return Ok(Class::Derived);
     }
     let (part, action) = match name.strip_suffix("/action") {
         Some(part) => (part, true),
@@ -323,11 +328,17 @@ impl Scopes {
         match class {
             Class::Part(part) => Some(part),
             Class::Action(part) => Some(if self.starts_program(value) { Part::Command } else { part }),
-            Class::Never => None,
+            Class::Never | Class::Derived => None,
         }
     }
 
-    /// Every listed value of an owner's tree with its part; `never` and unknown keys are not among them.
+    /// Whether the owner writes the setting at `path` after another one.
+    pub fn derived(&self, owner: &str, path: &[String]) -> bool {
+        let nodes = path.iter().fold(self.root(owner), |nodes, key| nodes.key(key));
+        matches!(nodes.listed(), Some((Class::Derived, _)))
+    }
+
+    /// Every listed value of an owner's tree with its part; `never`, `derived` and unknown keys are not among them.
     pub fn leaves<'t>(&self, owner: &str, tree: &'t Table) -> BTreeMap<Vec<Seg>, (Part, &'t Value)> {
         let mut out = BTreeMap::new();
         let mut path = Vec::new();

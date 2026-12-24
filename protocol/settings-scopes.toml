@@ -3,6 +3,7 @@
 #   machine   carried, offered only where the same display or device is present
 #   command   runs a program: shown in full, off by default
 #   never     private or a permission: not exported
+#   derived   its owner writes it after another setting, which is carried: not exported, and never a choice of the user
 #   <part>/action   belongs to <part>, or to command when its value starts a program
 # Every setting is listed by its exact path, with no wildcard, so a new one fails the schema test until it has a part.
 # Read by the compositor's config-schema test, the shell's settings_scopes test, each app's settings test
@@ -215,7 +216,6 @@ message = [
   "appearance.pure_black",
   "appearance.reduce_motion",
   "appearance.reduce_transparency",
-  "appearance.scheme",
   "appearance.shadow.dim_unfocused",
   "appearance.shadow.enabled",
   "appearance.shadow.offset_x",
@@ -591,6 +591,9 @@ message = [
   "events.lid_open",
   "general.autostart",
   "scratchpad[].spawn_when_empty",
+]
+"derived" = [
+  "appearance.scheme",
 ]
 "never" = [
   "general.developer_diagnostics",

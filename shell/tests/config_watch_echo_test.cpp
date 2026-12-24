@@ -173,6 +173,13 @@ int main() {
   waitFor(dirs, [] { return false; });
   expect(landed() && overridesText() == own, "an imported mode is not saved as the user's own");
 
+  writeFile(setups / "4" / "shell.toml", "drop = []\n[settings.theme]\nmode = \"auto\"\n");
+  use("4");
+  config.adoptThemeMode(imported == ThemeMode::Light ? ThemeMode::Dark : ThemeMode::Light);
+  expect(waitFor(dirs, [&] { return mode() == ThemeMode::Auto; }), "an imported automatic mode applies");
+  waitFor(dirs, [] { return false; });
+  expect(mode() == ThemeMode::Auto && overridesText() == own, "a scheme of the compositor replaced an imported automatic mode");
+
   std::filesystem::remove_all(root);
   return g_failures == 0 ? 0 : 1;
 }
