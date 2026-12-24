@@ -654,6 +654,11 @@ void TaskbarWidget::openTaskPreview(TaskRef ref, PopupAnchorRect anchor) {
   if (task == nullptr || !task->running || renderContext == nullptr) {
     return;
   }
+  // An open menu stands where the picture would: its icon is entered again once the menu is up.
+  if ((m_contextMenuPopup != nullptr && m_contextMenuPopup->isOpen())
+      || (m_appMenu != nullptr && m_appMenu->holdsAnchor())) {
+    return;
+  }
   const std::string key = task->appId + "|" + task->idLower + "|" + (m_groupByWorkspace ? task->workspaceKey : "");
   auto windows = windowsForTask(*task);
   // An open preview of the same app is kept unless its windows changed (one opened or closed meanwhile).
