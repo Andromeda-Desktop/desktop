@@ -51,6 +51,7 @@ if is_wayland
     'src/app/app_updater_none.cpp',
     'src/app/appearance.cpp',
     'src/app/file_chooser.cpp',
+    'src/app/print_dialog.cpp',
     'src/app/single_instance.cpp',
     'src/app/document_open_bus.cpp',
     'src/app/wayland_accessors.cpp',
@@ -60,7 +61,7 @@ if is_wayland
   )
 else
   add_languages('objcpp', native: false)
-  _platform_sources = files('src/app/app_notifier_macos.mm', 'src/app/app_notifier_macos_app.cpp', 'src/app/app_services_none.cpp', 'src/app/app_updater_macos.cpp', 'src/app/file_chooser_macos.mm',
+  _platform_sources = files('src/app/app_notifier_macos.mm', 'src/app/app_notifier_macos_app.cpp', 'src/app/app_services_none.cpp', 'src/app/app_updater_macos.cpp', 'src/app/file_chooser_macos.mm', 'src/app/print_dialog_none.cpp',
     'src/app/open_with_macos.mm', 'src/app/show_in_finder_macos.mm')
   _deps += dependency('appleframeworks', modules: ['AppKit', 'UserNotifications'])
 endif
@@ -231,6 +232,11 @@ test('file_chooser', _dbus_run_session,
 test('file_chooser_concurrent', _dbus_run_session,
   args: ['--config-file=' + meson.current_source_dir() / 'tests/isolated-bus.conf', '--',
     executable('file_chooser_concurrent_test', 'tests/file_chooser_concurrent_test.cpp', dependencies: desk_app_dep, cpp_args: _warnings)],
+  timeout: 30,
+)
+test('print_dialog', _dbus_run_session,
+  args: ['--config-file=' + meson.current_source_dir() / 'tests/isolated-bus.conf', '--',
+    executable('print_dialog_test', 'tests/print_dialog_test.cpp', dependencies: desk_app_dep, cpp_args: _warnings)],
   timeout: 30,
 )
 test('file_ops_client', _dbus_run_session,

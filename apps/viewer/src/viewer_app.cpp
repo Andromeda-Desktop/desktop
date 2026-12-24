@@ -9,6 +9,7 @@
 #include "viewer_tabs.h"
 #include "viewer_window.h"
 #include "app/file_chooser.h"
+#include "app/print_dialog.h"
 #include "share/link_share.h"
 #include "wayland/wayland_connection.h"
 
@@ -64,6 +65,17 @@ namespace viewer {
                         w->showShareMenu(m_linkShare.get());
                       }
                     }});
+    if (desk::PrintDialog::supported()) {
+      m_printDialog = std::make_unique<desk::PrintDialog>(bus());
+      commands().add({.id = "file.print", .label = i18n::tr("viewer.commands.print"), .group = "File",
+                      .shortcut = KeyChord{XKB_KEY_p, KeyMod::Ctrl},
+                      .enabled = [this] { return active() != nullptr && active()->canPrint(); },
+                      .run = [this] {
+                        if (ViewerWindow* w = active(); w != nullptr) {
+                          w->print(*m_printDialog);
+                        }
+                      }});
+    }
     add("edit.select-all", i18n::tr("desk.edit.select-all"), "Edit", XKB_KEY_a, KeyMod::Ctrl, &ViewerWindow::selectAll);
     add("view.zoom-in", i18n::tr("viewer.commands.zoom-in"), "View", XKB_KEY_plus, KeyMod::Ctrl, &ViewerWindow::zoomIn, XKB_KEY_equal);
     add("view.zoom-out", i18n::tr("viewer.commands.zoom-out"), "View", XKB_KEY_minus, KeyMod::Ctrl, &ViewerWindow::zoomOut);

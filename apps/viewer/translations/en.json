@@ -4,6 +4,7 @@
     "search-for": "Search for “{text}”",
     "copy-path": "Copy Path",
     "share": "Share…",
+    "print": "Print…",
     "zoom-in": "Zoom In",
     "zoom-out": "Zoom Out",
     "zoom-fit": "Fit Width",
@@ -94,6 +95,12 @@
     "title": "Save changes to “{name}”?",
     "body": "Your annotations are lost if you close without saving.",
     "discard": "Don’t Save"
+  },
+  "print": {
+    "failed": "“{name}” was not printed",
+    "locked": "Printing a document that needs a password is not possible yet.",
+    "unreadable": "The document could not be read.",
+    "unavailable": "The print window did not open."
   },
   "signature": {
     "title": "Draw your signature",
