@@ -27,6 +27,8 @@ namespace {
   constexpr Logger kLog("weather");
   constexpr std::size_t kForecastDays = 7;
   constexpr std::size_t kForecastHours = kForecastDays * 24;
+  // The desktop weather card's curve starts two hours before now.
+  constexpr std::size_t kPastHours = 2;
 
   using Clock = std::chrono::system_clock;
 
@@ -72,8 +74,9 @@ namespace {
     return formatStrftime("%Y-%m-%d", tm);
   }
 
-  std::string currentHourIsoForOffset(std::int32_t utcOffsetSeconds) {
-    const auto shiftedNow = Clock::now() + std::chrono::seconds{utcOffsetSeconds};
+  // The hour `before` hours back from now, on the wall clock at this offset.
+  std::string hourIsoForOffset(std::int32_t utcOffsetSeconds, std::size_t before) {
+    const auto shiftedNow = Clock::now() + std::chrono::seconds{utcOffsetSeconds} - std::chrono::hours{before};
     const std::time_t time = Clock::to_time_t(shiftedNow);
     std::tm tm{};
     gmtime_r(&time, &tm);
@@ -103,14 +106,14 @@ namespace {
       return false;
     }
 
-    const std::string currentHourIso = currentHourIsoForOffset(snapshot.utcOffsetSeconds);
-    if (!isIsoHour(currentHourIso)) {
+    const std::string firstKept = hourIsoForOffset(snapshot.utcOffsetSeconds, kPastHours);
+    if (!isIsoHour(firstKept)) {
       return false;
     }
 
     const auto oldSize = snapshot.forecastHours.size();
-    std::erase_if(snapshot.forecastHours, [&currentHourIso](const WeatherForecastHour& hour) {
-      return isIsoHour(hour.timeIso) && hour.timeIso < currentHourIso;
+    std::erase_if(snapshot.forecastHours, [&firstKept](const WeatherForecastHour& hour) {
+      return isIsoHour(hour.timeIso) && hour.timeIso < firstKept;
     });
     return snapshot.forecastHours.size() != oldSize;
   }
@@ -409,8 +412,14 @@ std::string WeatherService::shortDescriptionForCode(std::int32_t code) {
   if (code == 45 || code == 48) {
     return i18n::tr("weather.conditions.short.fog");
   }
-  if (code >= 51 && code <= 67) {
+  if (code >= 51 && code <= 57) {
     return i18n::tr("weather.conditions.short.drizzle");
+  }
+  if (code >= 61 && code <= 65) {
+    return i18n::tr("weather.conditions.short.rain");
+  }
+  if (code >= 66 && code <= 67) {
+    return i18n::tr("weather.conditions.short.freezing-rain");
   }
   if (code >= 71 && code <= 77) {
     return i18n::tr("weather.conditions.short.snow");
@@ -443,8 +452,14 @@ std::string WeatherService::descriptionForCode(std::int32_t code) {
   if (code == 45 || code == 48) {
     return i18n::tr("weather.conditions.full.fog");
   }
-  if (code >= 51 && code <= 67) {
+  if (code >= 51 && code <= 57) {
     return i18n::tr("weather.conditions.full.drizzle");
+  }
+  if (code >= 61 && code <= 65) {
+    return i18n::tr("weather.conditions.full.rain");
+  }
+  if (code >= 66 && code <= 67) {
+    return i18n::tr("weather.conditions.full.freezing-rain");
   }
   if (code >= 71 && code <= 77) {
     return i18n::tr("weather.conditions.full.snow");
@@ -513,8 +528,9 @@ void WeatherService::startWeatherFetch() {
       "relative_humidity_2m"
       "&hourly=temperature_2m,relative_humidity_2m,precipitation_probability,weather_code,is_day,wind_speed_10m"
       "&daily=temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset"
-      "&forecast_days={}&forecast_hours={}&timezone=auto",
-      formatCoordinate(m_resolvedLatitude), formatCoordinate(m_resolvedLongitude), kForecastDays, kForecastHours
+      "&forecast_days={}&forecast_hours={}&past_hours={}&timezone=auto",
+      formatCoordinate(m_resolvedLatitude), formatCoordinate(m_resolvedLongitude), kForecastDays, kForecastHours,
+      kPastHours
   );
   const WeatherCoordinates requested{.latitude = m_resolvedLatitude, .longitude = m_resolvedLongitude};
   const LatestRequest::Ticket ticket = m_request.begin();
@@ -624,7 +640,7 @@ void WeatherService::handleWeatherResponse(
 
     const std::size_t hourCount = std::min(
         {hourTimes.size(), hourTemps.size(), hourHumidity.size(), hourPrecipitationProbability.size(), hourCodes.size(),
-         hourIsDay.size(), hourWindSpeeds.size(), kForecastHours}
+         hourIsDay.size(), hourWindSpeeds.size(), kForecastHours + kPastHours}
     );
     next.forecastHours.reserve(hourCount);
     for (std::size_t i = 0; i < hourCount; ++i) {
