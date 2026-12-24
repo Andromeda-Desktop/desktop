@@ -64,7 +64,8 @@ namespace notes {
     [[nodiscard]] std::vector<Unsaved> saveAll();
 
   private:
-    [[nodiscard]] std::unique_ptr<Node> buildSidebar(float width, float height);
+    // As tall as the window gives it: a docked sidebar is resized, not rebuilt.
+    [[nodiscard]] std::unique_ptr<Node> buildSidebar();
     [[nodiscard]] std::unique_ptr<Node> buildContent(float width, float height);
     [[nodiscard]] std::unique_ptr<Node> buildList();
     [[nodiscard]] std::unique_ptr<Node> buildPageColumn();

@@ -348,7 +348,8 @@ namespace notes {
                 now = std::move(current);
               }
             }
-            m_library.writeCopy(*file, now.text, guarded<Done>([this, now, texts](Done done) {
+            m_library.writeCopy(*file, now.path.parent_path(), now.text,
+                                guarded<Done>([this, now, texts](Done done) {
                                   if (!done) {
                                     giveUpClose();
                                     actionFailed("notes.failed.copy");

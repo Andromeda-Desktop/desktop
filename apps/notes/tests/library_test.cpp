@@ -141,6 +141,39 @@ namespace {
     check(listed(kept).size() == 1 && holding(folder, "third line") == 2, "the text did not survive the crash");
   }
 
+  // A copy saved elsewhere still names the note's pictures and links.
+  void copies(const fs::path& base) {
+    const fs::path folder = base / "copy notes";
+    const fs::path outside = base / "out" / "deep";
+    fs::create_directories(folder / "Work");
+    fs::create_directories(folder / ".attachments");
+    fs::create_directories(outside);
+    put(folder / ".attachments" / "p.png", "picture");
+    notes::Library library(folder, folder.string() + ".index", folder.string() + ".unsaved",
+                           {.catalogue = [](const auto&) {},
+                            .fileChanged = [](const fs::path&) {},
+                            .fileRenamed = [](const fs::path&, const fs::path&) {}});
+    const std::string text = "# plan\n![](../.attachments/p.png)\n[hall](Hall.md) [site](https://example.org/a)\n"
+                             "```\n![](../.attachments/p.png)\n```\n";
+    const auto save = [&](const fs::path& file) {
+      bool written = false;
+      library.writeCopy(file, "Work", text, [&](auto result) { written = result.has_value(); });
+      library.finish();
+      check(written, "the copy was not written");
+      return slurp(file);
+    };
+
+    check(save(outside / "plan.md")
+              == "# plan\n![](../../copy%20notes/.attachments/p.png)\n"
+                 "[hall](../../copy%20notes/Work/Hall.md) [site](https://example.org/a)\n"
+                 "```\n![](../.attachments/p.png)\n```\n",
+          "a copy outside the notes does not name the same files");
+    check(fs::exists(outside / "../../copy notes/.attachments/p.png"), "the rewritten target names no file");
+    check(save(folder / "Work" / "plan 2.md") == text, "a copy beside the note was rewritten");
+    check(save(folder / "plan.md").find("![](.attachments/p.png)") != std::string::npos,
+          "a copy at the top of the notes lost the picture");
+  }
+
   void renames(const fs::path& base) {
     const fs::path folder = base / "renames";
     fs::create_directories(folder);
@@ -183,6 +216,7 @@ int main() {
   }
   renames(made);
   unsaved(made);
+  copies(made);
   fs::remove_all(made);
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failures\n", g_failures);

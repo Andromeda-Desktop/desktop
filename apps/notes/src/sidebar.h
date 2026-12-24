@@ -36,8 +36,8 @@ namespace notes {
       std::optional<SearchActions> search;
     };
 
-    Sidebar(float scale, float width, float height, const std::vector<std::string>& notebooks, const Counts& counts,
-            const Selection& selection, const std::string& query, Actions actions);
+    Sidebar(float scale, const std::vector<std::string>& notebooks, const Counts& counts, const Selection& selection,
+            const std::string& query, Actions actions);
 
     void update(const Counts& counts, const Selection& selection, bool animate);
     [[nodiscard]] Input* searchInput() const { return m_search; }

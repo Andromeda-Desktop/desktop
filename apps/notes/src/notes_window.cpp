@@ -14,6 +14,9 @@
 #include "sidebar.h"
 #include "system/launch_context.h"
 #include "ui/builders.h"
+#include "ui/controls/scroll_view.h"
+#include "ui/controls/virtual_list_view.h"
+#include "ui/palette.h"
 #include "ui/style.h"
 
 #include <algorithm>
@@ -87,7 +90,7 @@ namespace notes {
       select(note, true, false);
     };
     m_list.menu = [this](const std::filesystem::path& note, float x, float y) { showMenu(note, x, y); };
-    m_window.setSidebarBuilder([this](Renderer&, float width, float height) { return buildSidebar(width, height); });
+    m_window.setSidebarBuilder([this](Renderer&, float, float) { return buildSidebar(); });
     m_window.setContentBuilder([this](Renderer&, float width, float height) { return buildContent(width, height); });
     m_window.setContentSizeCallback([this](float width, float height) {
       m_contentWidth = width;
@@ -234,7 +237,7 @@ namespace notes {
     return nullptr;
   }
 
-  std::unique_ptr<Node> NotesWindow::buildSidebar(float width, float height) {
+  std::unique_ptr<Node> NotesWindow::buildSidebar() {
     const float s = m_window.uiScale();
     m_sidebarNotebooks = m_catalogue->notebooks;
     const auto pick = [this](const Selection& selection) {
@@ -247,7 +250,7 @@ namespace notes {
                                 .key = [this](std::uint32_t sym, std::uint32_t) { return searchKey(sym); }};
     }
     auto sidebar = std::make_unique<Sidebar>(
-        s, width, height, m_sidebarNotebooks, countPlaces(*m_catalogue, today()), m_selection, m_query,
+        s, m_sidebarNotebooks, countPlaces(*m_catalogue, today()), m_selection, m_query,
         Sidebar::Actions{
             .select = pick,
             .newNotebook = [this, pick] { askNotebook([pick](const std::string& name) {
@@ -266,7 +269,11 @@ namespace notes {
 
   std::unique_ptr<Node> NotesWindow::buildList() {
     const float s = m_window.uiScale();
-    auto column = ui::column({.align = FlexAlign::Stretch, .fill = colorSpecFromRole(ColorRole::SolidRegular)});
+    const float step =
+        isResolvedLightTheme() ? Tokens::componentNoteListPlaneLight : Tokens::componentNoteListPlaneDark;
+    auto plane = ui::column({.align = FlexAlign::Stretch, .fill = colorSpecFromRole(ColorRole::View)});
+    auto column = ui::column(
+        {.align = FlexAlign::Stretch, .fill = colorSpecFromRole(ColorRole::SolidThin, step), .flexGrow = 1.0F});
 
     auto head = ui::row({.out = &m_listHead, .align = FlexAlign::Center, .gap = Tokens::spaceP8 * s,
                          .minHeight = topLine(s)});
@@ -311,12 +318,15 @@ namespace notes {
                               .color = colorSpecFromRole(ColorRole::Label2),
                               .textAlign = TextAlign::Center,
                               .visible = false}));
-    body->addChild(ui::virtualListView({.out = &m_listView,
-                                        .itemGap = Tokens::spaceP4 * s,
-                                        .adapter = &m_list,
-                                        .flexGrow = 1.0F}));
+    body->addChild(ui::virtualListView(
+        {.out = &m_listView,
+         .itemGap = Tokens::spaceP4 * s,
+         .adapter = &m_list,
+         .flexGrow = 1.0F,
+         .configure = [](VirtualListView& list) { list.scrollView().setScrollbarAutoHide(true); }}));
     column->addChild(std::move(body));
-    return column;
+    plane->addChild(std::move(column));
+    return plane;
   }
 
   std::unique_ptr<Node> NotesWindow::buildPageColumn() {

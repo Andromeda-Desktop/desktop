@@ -28,17 +28,14 @@ namespace notes {
     return row;
   }
 
-  Sidebar::Sidebar(float scale, float width, float height, const std::vector<std::string>& notebooks,
-                   const Counts& counts, const Selection& selection, const std::string& query, Actions actions)
+  Sidebar::Sidebar(float scale, const std::vector<std::string>& notebooks, const Counts& counts,
+                   const Selection& selection, const std::string& query, Actions actions)
       : m_scale(scale), m_actions(std::move(actions)), m_selection(selection) {
     const float s = scale;
     setDirection(FlexDirection::Vertical);
     setAlign(FlexAlign::Stretch);
     setPadding(Tokens::spaceP12 * s, Tokens::componentSidebarPadding * s, Tokens::spaceP16 * s,
                Tokens::componentSidebarPadding * s);
-    setSize(width, height);
-    setMinHeight(height);
-    setMaxHeight(height);
 
     if (m_actions.search.has_value()) {
       addChild(searchRow(s, Tokens::spaceP4 * s, query, *m_actions.search, &m_search));
@@ -65,6 +62,7 @@ namespace notes {
                                  .glyphSize = Tokens::sizeSymbolInline * s,
                                  .variant = ButtonVariant::Ghost,
                                  .tooltip = i18n::tr("notes.commands.new-notebook"),
+                                 .minHeight = Tokens::sizeControlS * s,
                                  .padding = 0.0F,
                                  .radius = Style::scaledRadiusMd(s),
                                  .width = Tokens::sizeControlS * s,
@@ -76,6 +74,7 @@ namespace notes {
 
     auto scroll = ui::scrollView();
     scroll->setFlexGrow(1.0F);
+    scroll->setScrollbarAutoHide(true);
     scroll->setViewportPaddingH(0.0F);
     scroll->setViewportPaddingV(0.0F);
     scroll->content()->setAlign(FlexAlign::Stretch);

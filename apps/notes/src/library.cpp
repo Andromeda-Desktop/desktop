@@ -3,6 +3,7 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "notes/folder.h"
+#include "notes/links.h"
 #include "open_note.h"
 #include "protocols/async_file_writer.h"
 #include "unsaved.h"
@@ -333,10 +334,10 @@ namespace notes {
     });
   }
 
-  void Library::writeCopy(std::filesystem::path file, std::string text, Reply<void> reply) {
-    queue([this, file = std::move(file), text = std::move(text), reply = std::move(reply)] {
+  void Library::writeCopy(std::filesystem::path file, std::filesystem::path from, std::string text, Reply<void> reply) {
+    queue([this, file = std::move(file), from = std::move(from), text = std::move(text), reply = std::move(reply)] {
       std::expected<void, Failure> result;
-      if (!andromeda::writeFileReplacing(file, text)) {
+      if (!andromeda::writeFileReplacing(file, desk::notes::rebaseTargets(text, m_folder / from, file.parent_path()))) {
         result = std::unexpected(Failure::Io);
       }
       answer<void>(reply, std::move(result));

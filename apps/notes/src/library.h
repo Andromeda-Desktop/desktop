@@ -90,8 +90,9 @@ namespace notes {
     void createNotebook(std::string name, Reply<std::string> reply);
     // Deletes for good a new note that still holds exactly `made`; false when it stays.
     void discardEmpty(std::filesystem::path note, std::string made, Reply<bool> reply);
-    // Writes `text` to a file of the user's choosing, anywhere.
-    void writeCopy(std::filesystem::path file, std::string text, Reply<void> reply);
+    // Writes `text`, of a note in the folder `from` below the notes, to a file of the user's choosing, anywhere:
+    // its relative targets name the same files from there.
+    void writeCopy(std::filesystem::path file, std::filesystem::path from, std::string text, Reply<void> reply);
     // Keeps a text that could not be written, for the next start.
     void keep(std::filesystem::path note, std::string text);
     // Only the latest query replies.
