@@ -201,10 +201,12 @@ void LivePlacesWidget::sync() {
     if (face.has_value() && countPlace == i) {
       face->more = m_places.waiting().size();
       face->opens = true;
-      if (const LiveActivity* item = itemAt(i); item != nullptr) {
-        if (std::string value = runningPillFace(*item).subtitle; !value.empty()) {
-          face->subtitle = std::move(value); // "On call, 12:04" and "40% of 412" have no room beside the count
-        }
+    }
+    if (const LiveActivity* item = itemAt(i); item != nullptr && face.has_value()) {
+      // "On call, 12:04" and "40% of 412" have no room beside the count, and "On call, 1:12:04" has none at all.
+      std::string value = runningPillFace(*item).subtitle;
+      if (!value.empty() && (face->more > 0 || (item->since.has_value() && value.size() > std::string_view("12:04").size()))) {
+        face->subtitle = std::move(value);
       }
     }
     changed = m_views[i]->show(std::move(face)) || changed;
