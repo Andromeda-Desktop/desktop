@@ -368,6 +368,15 @@ build = "shell"
 notes = "quick_setting decides which rows change outside the window and what they write; Privacy and Security and Lock Screen never do. launcher_setting_rows_test drives the real sheet and config offscreen."
 
 [[feature]]
+name = "timers"
+keywords = ["timer", "countdown", "alarm", "10 min", "egg timer"]
+module = "shell"
+entry = ["shell/src/countdown/countdown.h", "shell/src/countdown/countdown_service.cpp", "shell/src/launcher/timer_provider.cpp"]
+test = "tests/e2e/timer.sh"
+build = "shell"
+notes = "countdown.h has the rules without drawing or sound (countdown_test); the service saves, rings and notifies. core/timer_manager.h is the shell's own Timer, not this."
+
+[[feature]]
 name = "launcher: commands"
 keywords = ["launcher commands", "volume 40", "typed value", "quick toggle", "wifi off", "snap left"]
 module = "shell"

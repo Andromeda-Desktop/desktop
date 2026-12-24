@@ -32,5 +32,17 @@ int main() {
   // No system battery pointer: a laptop pack resolves to entry-or-0, never the global threshold.
   TEST_CHECK(batteryWarningThresholdForDevice(config, secondBattery, nullptr) == 0);
 
+  // Low is this computer's own battery down to its warning level; the default level while warnings are off.
+  UPowerState battery{.percentage = 11.0, .state = BatteryState::Discharging, .isPresent = true, .onBattery = true, .powerSupply = true};
+  TEST_CHECK(!runsOnLowBattery(config, battery));
+  battery.percentage = 10.0;
+  TEST_CHECK(runsOnLowBattery(config, battery));
+  BatteryConfig silent;
+  silent.warningThreshold = 0;
+  TEST_CHECK(runsOnLowBattery(silent, battery));
+  battery.onBattery = false;
+  TEST_CHECK(battery.pluggedIn() && !runsOnLowBattery(config, battery));
+  TEST_CHECK(!runsOnLowBattery(config, UPowerState{}));
+
   return 0;
 }

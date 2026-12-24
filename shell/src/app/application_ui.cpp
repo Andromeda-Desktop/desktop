@@ -75,6 +75,7 @@
 #include "launcher/focus_provider.h"
 #include "launcher/wallpaper_provider.h"
 #include "launcher/menu_provider.h"
+#include "launcher/timer_provider.h"
 #include "launcher/window_provider.h"
 #include "net/url_open.h"
 #include "notification/notifications.h"
@@ -965,6 +966,7 @@ void Application::initPanelManagerAndPanels() {
         }
     ));
     launcherPanel->addProvider(std::make_unique<FocusProvider>(&m_notificationManager));
+    launcherPanel->addProvider(std::make_unique<TimerProvider>(m_countdownService, m_configService));
     launcherPanel->addProvider(std::make_unique<MathProvider>(&m_clipboardService, m_calculator));
     launcherPanel->addProvider(std::make_unique<EmojiProvider>(&m_clipboardService, &m_configService));
     auto clipboard = std::make_unique<ClipboardProvider>(&m_clipboardService, m_bus.get());
@@ -1397,6 +1399,7 @@ void Application::initNotificationAndOsd() {
   );
   m_idleManager.setLiveIdleChangeCallback([this] {
     if (m_idleManager.liveIdleSeconds() == 0) {
+      m_sleepAfterTimers.reset();
       applyPresence(m_presenceWatch.activity());
     }
   });

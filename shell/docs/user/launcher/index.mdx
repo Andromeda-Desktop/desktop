@@ -142,6 +142,16 @@ Run enabled session menu actions from the launcher.
 - **Source**: Uses the configured `shell.session.actions` entries, including custom labels, icons, and commands.
 - **Functionality**: Activating a result runs the same action path as the session panel, including logout, suspend, reboot, shutdown, lock, custom command entries, and configured hooks.
 
+### Timers
+
+Set a timer by typing it.
+
+- **Prefix**: `/timer ` (also available globally).
+- **Start one**: `timer 10`, `10 min`, `1h 20`, `timer 90s` or `timer 1:30`. A name can follow or come first: `timer 10 tea`, `pasta timer 12`. Without the word `timer`, only a time with its unit and nothing after it starts one. A timer runs from one second to 24 hours.
+- **See them**: `timer` lists the ones you set, then 5, 10 and 25 minutes. **Enter** pauses a running one and lets a paused one go on; **Ctrl+K** has **+1 min** and **Stop**.
+- **When it ends**: the alarm sounds for up to a minute, also with sounds turned off in Settings, and a notification stays until you pick **Stop** or **+1 min**. It shows in a Focus and over a fullscreen window too.
+- **Sleep and restarts**: time passes while the computer sleeps, and your timers are still there after a restart. One that ended meanwhile shows at once and says how long ago. The computer does not go to sleep by itself while a timer runs, until its battery reaches the [warning level](/noctalia/services/battery/); the screen still turns off.
+
 ### Commands
 
 Run what a keyboard shortcut can run, by its name in **Settings → Shortcuts**.
