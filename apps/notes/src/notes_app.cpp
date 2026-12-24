@@ -9,6 +9,7 @@
 #include "notes_window.h"
 #include "pin_window.h"
 #include "share/link_share.h"
+#include "ui/style.h"
 #include "unsaved.h"
 
 #include <charconv>
@@ -20,9 +21,6 @@ namespace notes {
     constexpr Logger kLog("notes");
     // The pinned note: `note` (its path), and the file it is: `id`, `device`, `inode`, `modified` (ns).
     constexpr const char* kPinnedKey = "/pin";
-    // Mockup board 4, logical px.
-    constexpr std::uint32_t kPinWidth = 304;
-    constexpr std::uint32_t kPinHeight = 392;
   } // namespace
 
   NotesApp::NotesApp() : DeskApp({.id = kAppId, .name = "Notes"}) {
@@ -228,14 +226,16 @@ namespace notes {
   void NotesApp::keepOnTop(const std::filesystem::path& note) {
     const std::filesystem::path path = note; // the window that asked can change what it points into
     if (m_pin == nullptr) {
+      const auto width = static_cast<std::uint32_t>(Tokens::componentNoteSmallWidth);
+      const auto height = static_cast<std::uint32_t>(Tokens::componentNoteSmallHeight);
       AppWindow& window = addWindow({.appId = info().id,
                                      .title = info().name,
                                      .tag = "on-top", // the compositor's built-in rule pins it
                                      .stateKey = "on-top",
-                                     .width = kPinWidth,
-                                     .height = kPinHeight,
-                                     .minWidth = kPinWidth,
-                                     .minHeight = kPinHeight,
+                                     .width = width,
+                                     .height = height,
+                                     .minWidth = width,
+                                     .minHeight = height,
                                      .fixedSize = true,
                                      .material = AppWindow::Material::Glass,
                                      .header = false});
