@@ -37,6 +37,7 @@
 #include "ui/builders.h"
 #include "ui/controls/context_menu_popup.h"
 #include "ui/controls/scroll_view.h"
+#include "ui/controls/progress_bar.h"
 #include "ui/controls/slider.h"
 #include "ui/controls/toggle.h"
 #include "ui/controls/virtual_list_view.h"
@@ -650,9 +651,10 @@ namespace launcher_detail {
       m_originGlyph->setColor(mutedForeground);
     }
 
-    // The nodes of a switch, a level and a choice; most rows never need them.
+    // The nodes of a switch, a level, a choice and a progress; most rows never need them.
     struct Control {
       Flex* box = nullptr;
+      ProgressBar* progress = nullptr;
       Glyph* less = nullptr;
       Slider* slider = nullptr;
       Glyph* more = nullptr;
@@ -669,6 +671,12 @@ namespace launcher_detail {
       };
       auto box = ui::row({.out = &m_control.box, .align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
       box->addChild(chevron(&m_control.less, false));
+      box->addChild(ui::progressBar({
+          .out = &m_control.progress,
+          .radius = Style::sliderTrackHeight * scale / 2.0F,
+          .width = Style::sliderDefaultWidth * scale,
+          .height = Style::sliderTrackHeight * scale,
+      }));
       box->addChild(ui::slider({
           .out = &m_control.slider,
           .trackHeight = Style::sliderTrackHeight * scale,
@@ -720,12 +728,16 @@ namespace launcher_detail {
       const bool level = control->kind == Kind::Level;
       show(m_control.toggle, control->kind == Kind::Switch);
       show(m_control.slider, level);
+      const bool progress = control->kind == Kind::Progress;
+      show(m_control.progress, progress);
+      m_control.progress->setProgress(static_cast<float>(control->value));
       show(m_control.less, level && control->adjusting);
       show(m_control.more, level && control->adjusting);
       show(m_control.chevron, control->kind == Kind::Choice);
       show(m_control.text, control->kind != Kind::Switch);
       m_control.text->setText(singleLinePreview(control->text));
-      m_control.text->setMinWidth(level ? Tokens::sizeControlXl * m_style.scale : 0.0F);
+      // "9%" and "62%" keep the bar in its place.
+      m_control.text->setMinWidth(level || progress ? Tokens::sizeControlXl * m_style.scale : 0.0F);
       m_control.text->setMaxWidth(Style::sliderDefaultWidth * m_style.scale);
       m_control.text->setTextAlign(TextAlign::End);
       m_binding = true;
@@ -757,6 +769,10 @@ namespace launcher_detail {
       }
       m_control.text->setColor(quiet);
       m_control.slider->setColors(onAccent ? ColorRole::OnAccent : ColorRole::Accent, ColorRole::Fill3);
+      m_control.progress->setFill(colorSpecFromRole(onAccent ? ColorRole::OnAccent : ColorRole::Accent));
+      m_control.progress->setTrack(
+          onAccent ? colorSpecFromRole(ColorRole::OnAccent, 0.3F) : colorSpecFromRole(ColorRole::Fill3)
+      );
       m_control.toggle->setColors(
           onAccent ? Toggle::Colors{ColorRole::Fill3, ColorRole::OnAccent, ColorRole::OnAccent, ColorRole::Accent}
                    : Toggle::Colors{ColorRole::Fill2, ColorRole::Accent, ColorRole::OnAccent, ColorRole::OnAccent}

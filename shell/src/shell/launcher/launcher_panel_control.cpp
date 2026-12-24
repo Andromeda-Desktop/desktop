@@ -89,6 +89,9 @@ void LauncherPanel::activateControl(std::size_t index) {
     m_adjusting = m_results[index];
     syncControl(index);
     return;
+  case LauncherControl::Kind::Progress:
+    (void)openSelectedActions();
+    return;
   case LauncherControl::Kind::Choice:
     if (!m_browserMode) {
       (void)openSelectedActions();

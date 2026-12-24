@@ -1,8 +1,10 @@
 // Draws the real search sheet offscreen and drives it with keys: the list, a file's preview, the actions beside it.
 // LAUNCHER_SHEET_SHOTS=dir also writes each step there as raw RGBA (name-WxH.rgba).
 #include "core/input/key_modifiers.h"
+#include "core/timer_manager.h"
 #include "i18n/i18n_service.h"
 #include "launcher/files_provider.h"
+#include "launcher/store_provider.h"
 #include "render/core/renderer.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
@@ -51,6 +53,13 @@ namespace {
       if (text.contains('*') ? m_id != "Calculator" && m_id != "Web" : m_id == "Calculator") {
         return {};
       }
+      if (text == "krita" || text == "photoshop") {
+        auto web = m_id == "Web" ? m_results : std::vector<LauncherResult>{}; // the store has these to itself
+        for (LauncherResult& row : web) {
+          row.title = std::format("Search the web for “{}”", text);
+        }
+        return web;
+      }
       if (m_id == "Applications") {
         return text.empty() ? m_results : std::vector<LauncherResult>{}; // the apps grid's list, for an empty field only
       }
@@ -78,6 +87,41 @@ namespace {
     FilesProvider m_files{nullptr, nullptr};
   };
 
+  // A store with three apps that answers at once; LAUNCHER_SHEET_ICONS=dir holds their icons as <id>.png.
+  struct TinyStore final : StoreService {
+    std::vector<StoreJob> list;
+    std::function<void()> onJobs;
+
+    void search(const std::string& query, std::uint32_t, std::function<void(std::vector<StoreApp>)> done) override {
+      const char* icons = std::getenv("LAUNCHER_SHEET_ICONS");
+      const std::string program = query == "photoshop" ? "Photoshop" : "";
+      const auto app = [&](const char* id, const char* name, const char* maker, bool verified) {
+        return StoreApp{.id = id, .name = name, .developer = maker, .verified = verified,
+                        .icon = icons == nullptr ? "" : std::format("{}/{}.png", icons, id), .insteadOf = program};
+      };
+      const StoreApp krita = app("org.kde.krita", "Krita", "Krita Foundation", true);
+      done(query == "krita"          ? std::vector{krita}
+               : query == "photoshop" ? std::vector{app("org.gimp.GIMP", "GIMP", "The GIMP team", true), krita,
+                                                    app("org.darktable.Darktable", "darktable", "The darktable team", false)}
+                                      : std::vector<StoreApp>{});
+    }
+    void offer(const std::string&, std::function<void(std::optional<StoreOffer>)> done) override {
+      done(StoreOffer{.downloadBytes = 142'000'000, .permissions = {"files:home", "network", "sockets:pulseaudio"}});
+    }
+    void install(const std::string& id, Failed) override {
+      list.push_back({.number = 1, .kind = "install", .app = id, .state = "running", .bytesDone = 62, .bytesTotal = 100});
+      onJobs();
+    }
+    void cancel(std::uint32_t) override {
+      list.front().state = "cancelled";
+      onJobs();
+    }
+    const std::vector<StoreJob>& jobs() const override { return list; }
+    void setJobsCallback(std::function<void()> callback) override { onJobs = std::move(callback); }
+    void catalogue(std::function<void(std::optional<StoreCatalogue>)> done) override { done(StoreCatalogue{.state = "ready", .apps = 3}); }
+    void setCatalogueCallback(std::function<void(const StoreCatalogue&)>) override {}
+  };
+
 } // namespace
 
 class LauncherPanelTestAccess {
@@ -102,6 +146,7 @@ public:
   static bool picture(const LauncherPanel& panel) { return panel.m_ui.previewShot->visible(); }
   static bool preview(const LauncherPanel& panel) { return panel.previewSplit(); }
   static const std::string& title(const LauncherPanel& panel, std::size_t i) { return panel.m_results[i].title; }
+  static const LauncherResult& result(const LauncherPanel& panel) { return panel.m_results[panel.m_selectedIndex]; }
   static const std::string& field(const LauncherPanel& panel) { return panel.m_ui.input->value(); }
   static std::size_t selected(const LauncherPanel& panel) { return panel.m_selectedIndex; }
   static float listWidth(const LauncherPanel& panel) { return panel.m_ui.results->width(); }
@@ -170,6 +215,15 @@ int main() {
   ));
   panel.addProvider(std::make_unique<CannedProvider>(
       "Applications", std::vector<LauncherResult>{{.id = "app", .title = "Archive Manager", .glyphName = "app-window"}}
+  ));
+
+  std::optional<bool> storeAllowed = true;
+  panel.addProvider(std::make_unique<StoreProvider>(
+      std::make_unique<TinyStore>(),
+      StoreProvider::Hooks{.allowed = [&storeAllowed] { return storeAllowed; },
+                           .allow = [&storeAllowed](bool yes) { storeAllowed = yes; },
+                           .starts = [](const std::string&) { return false; }, .installed = [](const std::string&) { return false; },
+                           .named = [](const std::string&) { return false; }, .open = {}, .ended = {}}
   ));
 
   // Two paste modes; neither joins the search above, their prefix keeps them out.
@@ -296,6 +350,40 @@ int main() {
   TEST_CHECK(Access::title(panel, Access::selected(panel)) == "= 1,452");
   TEST_CHECK(key(XKB_KEY_Down));
   draw("12-answer-behind");
+
+  // An app to install leads its search, with its maker, size and reach in the preview. Enter installs it: the row fills
+  // up, the launcher stays, and Enter again lists Cancel.
+  Access::type(panel, "krita");
+  draw("13-store");
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  TimerManager::instance().tick();
+  draw("13-store");
+  TEST_CHECK(Access::preview(panel) && Access::result(panel).title == "Krita" && !Access::result(panel).control.has_value());
+  TEST_CHECK(key(XKB_KEY_Return));
+  draw("14-store-installing");
+  TEST_CHECK(Access::result(panel).control.has_value() && Access::result(panel).control->text == "62%");
+  TEST_CHECK(key(XKB_KEY_Return));
+  draw("15-store-cancel");
+  TEST_CHECK(Access::actionsOpen(panel) && Access::shown(panel) == std::vector<std::string>{"cancel"});
+  TEST_CHECK(key(XKB_KEY_Return));
+  TEST_CHECK(!Access::actionsOpen(panel) && !Access::result(panel).control.has_value());
+  Access::type(panel, "photoshop");
+  draw("16-store-instead");
+  TEST_CHECK(Access::result(panel).title == "GIMP" && Access::result(panel).subtitle == "Instead of Photoshop");
+  // Before the user said yes, search only asks; Enter lists the answers, and after a yes the apps take
+  // the question's place.
+  storeAllowed.reset();
+  Access::type(panel, "krit");
+  Access::type(panel, "krita");
+  draw("17-store-question");
+  TEST_CHECK(Access::result(panel).title == "Look for new apps on Flathub?");
+  TEST_CHECK(key(XKB_KEY_Return));
+  draw("18-store-answers");
+  const std::vector<std::string> answers{"yes", "never"};
+  TEST_CHECK(Access::actionsOpen(panel) && Access::shown(panel) == answers);
+  TEST_CHECK(!storeAllowed.has_value() && key(XKB_KEY_Return));
+  draw("19-store-answered");
+  TEST_CHECK(storeAllowed == true && Access::result(panel).title == "Krita");
 
   Access::mode(panel, "Clipboard");
   draw("7-clipboard");

@@ -132,6 +132,15 @@ void LauncherPanel::addProvider(std::unique_ptr<LauncherProvider> provider) {
   provider->initialize();
   LauncherProvider* providerPtr = provider.get();
   provider->setResultsChangedCallback([this, providerPtr] { onProviderResultsChanged(*providerPtr); });
+  provider->setControlChangedCallback([this, providerPtr](const std::string& id) {
+    const auto it = std::ranges::find_if(m_results, [&](const LauncherResult& r) {
+      return r.id == id && r.providerId == providerPtr->id();
+    });
+    if (m_ui.input != nullptr && it != m_results.end()) {
+      syncControl(static_cast<std::size_t>(it - m_results.begin()));
+      PanelManager::instance().requestLayout();
+    }
+  });
   provider->setQueryRequestedCallback([this](const std::string& query) { setQuery(query); });
   provider->setActivationDoneCallback([this, providerPtr](const std::string& resultId, bool copied) {
     finishActivation(*providerPtr, resultId, copied);

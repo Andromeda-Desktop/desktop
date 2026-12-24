@@ -476,7 +476,7 @@ private:
   };
   ActionsView m_actions;
   std::string m_previewIconPath;
-  static constexpr int kPreviewTextLines = 3;
+  static constexpr int kPreviewTextLines = 4;
   bool m_previewTextShown = false; // the sheet keeps its room for that search
   std::size_t m_kindIndex = 0; // index into kFileKinds
   launcher_view::State<BrowserViewState> m_view;

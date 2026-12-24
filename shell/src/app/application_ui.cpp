@@ -1,4 +1,5 @@
 #include "dbus/andromeda/software_update_service.h"
+#include "dbus/andromeda/store_service.h"
 #include "app/main_loop.h"
 #include "application.h"
 #include "shell/shelf/shelf_panel.h"
@@ -70,6 +71,7 @@
 #include "launcher/sticker_provider.h"
 #include "launcher/symbol_provider.h"
 #include "launcher/quicklink_provider.h"
+#include "launcher/store_provider.h"
 #include "launcher/script_provider.h"
 #include "launcher/web_search_provider.h"
 #include "launcher/focus_provider.h"
@@ -867,7 +869,9 @@ void Application::initPanelManagerAndPanels() {
   {
     auto launcherPanel =
         std::make_unique<LauncherPanel>(&m_configService, m_accountsService.get(), &m_asyncTextureCache);
-    launcherPanel->addProvider(std::make_unique<AppProvider>(&m_configService, &m_compositorPlatform));
+    auto apps = std::make_unique<AppProvider>(&m_configService, &m_compositorPlatform);
+    AppProvider* const appProvider = apps.get();
+    launcherPanel->addProvider(std::move(apps));
     launcherPanel->addProvider(std::make_unique<WallpaperProvider>(&m_configService, &m_wayland, &m_themeService));
     launcherPanel->addProvider(std::make_unique<WindowProvider>(&m_compositorPlatform));
     launcherPanel->addProvider(
@@ -1000,6 +1004,51 @@ void Application::initPanelManagerAndPanels() {
     launcherPanel->addProvider(std::move(clipboard));
     launcherPanel->addProvider(std::make_unique<StickerProvider>(&m_httpClient, &m_clipboardService));
     launcherPanel->addProvider(std::make_unique<SymbolProvider>(&m_clipboardService));
+    if (m_bus != nullptr) {
+      // Any entry with the app's id, also one from a package: then the app is here.
+      const auto entryOf = [](const std::string& id) -> const DesktopEntry* {
+        return StoreProvider::entryOf(windowDesktopEntries(), id);
+      };
+      const std::vector<std::string> answer{"shell", "launcher", "providers", "store", "global"};
+      launcherPanel->addProvider(std::make_unique<StoreProvider>(
+          std::make_unique<StoreBusService>(*m_bus),
+          StoreProvider::Hooks{
+              .allowed = [this]() -> std::optional<bool> {
+                const auto& providers = m_configService.config().shell.launcher.providers;
+                const auto it = std::ranges::find(providers, "store", &LauncherProviderConfig::name);
+                return it != providers.end() ? it->global : std::nullopt;
+              },
+              .allow = [this, answer](bool yes) { (void)m_configService.setOverride(answer, yes); },
+              .starts = [](const std::string& text) {
+                return std::ranges::any_of(desktopEntries(), [&text](const DesktopEntry& e) {
+                  return StoreProvider::startsWord(StringUtils::foldForSearch(e.name), text);
+                });
+              },
+              .installed = [entryOf](const std::string& id) { return entryOf(id) != nullptr; },
+              .named = [](const std::string& name) { return std::ranges::contains(desktopEntries(), name, &DesktopEntry::name); },
+              .open =
+                  [entryOf, appProvider](const std::string& id) {
+                    if (const DesktopEntry* entry = entryOf(id); entry != nullptr) {
+                      appProvider->launchEntry(*entry, nullptr);
+                    }
+                  },
+              .ended =
+                  [](const StoreApp& app, const std::string& reason) {
+                    if (reason.empty()) {
+                      notify::info(
+                          i18n::tr("launcher.providers.store.title"), i18n::tr("launcher.store.done-title", "name", app.name),
+                          i18n::tr("launcher.store.done-body")
+                      );
+                    } else {
+                      notify::error(
+                          i18n::tr("launcher.providers.store.title"),
+                          i18n::tr("launcher.store.failed-title", "name", app.name), StoreProvider::failureText(reason)
+                      );
+                    }
+                  },
+          }
+      ));
+    }
     auto files = std::make_unique<FilesProvider>(&m_clipboardService, m_bus.get());
     m_filesProvider = files.get();
     files->setHooks({

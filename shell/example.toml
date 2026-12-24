@@ -58,6 +58,10 @@ global = true                           # also show calculator results in unpref
 [shell.launcher.providers.session]
 global = false                          # set true to include session actions in unprefixed search
 
+[shell.launcher.providers.store]
+# global = true                         # apps from Flathub that are not installed yet. Unset, search asks once before it
+                                        # contacts Flathub; false keeps search away from it
+
 [shell.launcher.providers.wallpaper]
 
 [shell.launcher.providers.windows]

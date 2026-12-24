@@ -10,7 +10,9 @@
          and not on a metered network. -->
     <method name="Refresh" />
     <!-- Best match first, at most 200. Keys: id, name, summary, developer, verified (b), version, released (x, unix
-         seconds), license, categories (as), source, icon (a file, or empty). From the disk, without a network. -->
+         seconds), license, categories (as), source, icon (a file, or empty). From the disk, without a network.
+         A query that names a program Linux has no version of ("photoshop") starts with the apps that do its work; those
+         also have instead-of, the program's name. -->
     <method name="Search">
       <arg name="query" type="s" direction="in" />
       <arg name="limit" type="u" direction="in" />

@@ -10,6 +10,8 @@ use flate2::bufread::GzDecoder;
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
+use crate::stand_ins;
+
 /// Flathub's file unpacks to about 50 MB; a file far beyond it is broken or hostile.
 const MAX_XML: u64 = 512 * 1024 * 1024;
 const MAX_DEPTH: usize = 32;
@@ -340,6 +342,18 @@ impl Catalogue {
         &self.dir
     }
 
+    /// The apps to use instead of a program Linux has no version of, when `query` names one, with that program's name.
+    /// `None` when an app has the very name that was typed.
+    pub fn instead_of(&self, query: &str) -> Option<(&'static str, Vec<&App>)> {
+        let program = stand_ins::program_for(query)?;
+        let query = query.trim().to_lowercase();
+        if self.apps.iter().any(|a| a.name.to_lowercase() == query) {
+            return None;
+        }
+        let apps: Vec<&App> = program.apps.iter().filter_map(|id| self.get(id)).collect();
+        (!apps.is_empty()).then_some((program.name, apps))
+    }
+
     /// The best matches first, at most `limit`.
     pub fn search(&self, query: &str, limit: usize) -> Vec<&App> {
         let query = query.trim().to_lowercase();
@@ -507,6 +521,18 @@ mod tests {
         assert_eq!(find("photo"), ["org.gimp.GIMP", "org.kde.krita"], "a keyword beats a word of the summary");
         assert_eq!(find("photo edit"), ["org.gimp.GIMP"], "every word counts");
         assert!(find("  ").is_empty() && find("zzz").is_empty());
+    }
+
+    #[test]
+    fn a_program_without_a_linux_version_names_the_apps_that_do_its_work() {
+        let mut catalogue = catalogue();
+        let (program, apps) = catalogue.instead_of("photoshop").unwrap();
+        let ids: Vec<&str> = apps.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!((program, ids), ("Photoshop", vec!["org.gimp.GIMP", "org.kde.krita"]), "only those Flathub has");
+        assert!(catalogue.instead_of("illustrator").is_none(), "Flathub has none of them");
+        assert!(catalogue.instead_of("krita").is_none());
+        catalogue.apps[0].name = "Photoshop".to_owned();
+        assert!(catalogue.instead_of("photoshop").is_none(), "the app itself exists");
     }
 
     #[test]
