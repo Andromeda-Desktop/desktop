@@ -7,6 +7,7 @@ import gzip
 import http.server
 import json
 import os
+import re
 import shutil
 import socketserver
 import subprocess
@@ -42,9 +43,15 @@ class Server(http.server.ThreadingHTTPServer):
     gone = frozenset()
 
 
+# (path, headers) of every request that reached a server of this test.
+HEADERS = []
+STORE = re.compile(r"AndromedaStore/\d[\w.]* \(\+https://github\.com/Andromeda-Desktop/desktop\)")
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         self.server.asked.append(self.path)
+        HEADERS.append((self.path, {k.lower(): v for k, v in self.headers.items()}))
         if self.path.lstrip("/") in self.server.gone:
             self.send_error(404)
             return
@@ -710,6 +717,13 @@ esac
             ended(n, "done")
         check("they go where they came from, and the password is the second thought", not call("Yours")
               and Snapd.asked[-1][1] == {"action": "remove"})
+
+        # Flatpak fetches its repository under its own name. Everything else is the store's and has to say so.
+        own = [(path, sent) for path, sent in HEADERS if not path.startswith("/repo/")]
+        check("every request the store makes names it and its version", {"/flathub.flatpakrepo", "/shot.png"} <= {
+            path for path, _ in own} and all(STORE.fullmatch(sent.get("user-agent", "")) for _, sent in own))
+        check("a request says nothing else about who asks",
+              all(set(sent) <= {"host", "user-agent", "accept", "accept-encoding"} for _, sent in own))
     finally:
         daemon.kill()
         if helper:

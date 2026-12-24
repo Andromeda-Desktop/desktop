@@ -63,6 +63,7 @@ with_noctalia '
   click 672 303
   wait_for "the set did not install" called "Install org.kde.ktouch"
   grep -qx "Install org.libreoffice.LibreOffice" "$STUB/calls" && fail "the app that was taken off came too"
+  WAIT_S=20 # eight apps, one after another
   wait_for "the set did not end" test -e "$STUB/applications/org.kde.ktouch.desktop"
   shot installed-light
   "$NOCTALIA" msg theme-mode-set dark > /dev/null

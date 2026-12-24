@@ -59,7 +59,7 @@ with_noctalia '
   # The address of an app goes to the window that is open.
   store appstream:org.gimp.GIMP > /dev/null 2>&1 || fail "a second start did not hand its address over"
   shot app-light
-  click -48 437
+  click -68 441
   wait_for "the switch did not take the files away" called "Refuse org.gimp.GIMP files:host True"
   click -116 84
   wait_for "Install did not reach the store" called "Install org.gimp.GIMP"
