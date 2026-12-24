@@ -97,6 +97,6 @@ sys.exit(max(abs(x - y) for x, y in zip(a, b)) <= 8)" "$OUT/idle-card.ppm" "$OUT
   shows closed || fail "the level opened a card"
   beside level; grim -g "$pill" "$OUT/level-pill.png"
   row_kept level
-  same idle level pill && fail "the level did not show in the clock"
+  if same idle level pill; then fail "the level did not show in the clock"; fi
 '
 echo "ok clock_island"
