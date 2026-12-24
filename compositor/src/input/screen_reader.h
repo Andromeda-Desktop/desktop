@@ -36,6 +36,8 @@ namespace andromeda {
     void forget(const Keyboard& keyboard);
     // Why the reader turned itself off; empty otherwise.
     [[nodiscard]] const std::string& notice() const { return m_notice; }
+    // The running reader's process; -1 while there is none.
+    [[nodiscard]] pid_t pid() const { return m_pid; }
 
   private:
     static int onCall(sd_bus_message* message, void* data, sd_bus_error* error);

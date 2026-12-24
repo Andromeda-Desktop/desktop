@@ -174,7 +174,7 @@ namespace andromeda {
       return;
     }
     char* const argv[] = {const_cast<char*>(kProgram), const_cast<char*>("--replace"), nullptr};
-    const pid_t pid = forkChild([&path, &argv] {
+    const pid_t pid = m_server.forkInOwnScope(kProgram, "Andromeda screen reader", [&path, &argv] {
       (void)closeChildFileDescriptors();
       const int null = open("/dev/null", O_RDONLY | O_CLOEXEC);
       if (null >= 0) {

@@ -37,6 +37,7 @@
 #include <deque>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -597,6 +598,10 @@ namespace andromeda {
     // Null when no bind matched or its action declined. A throttled bind still
     // returns its chord so the caller can consume the press.
     std::optional<Keybind> handleMouseBind(uint32_t button, uint32_t modifiers, bool* actionExecuted = nullptr);
+    // Forks a program the session runs for itself into its own scope under app.slice, where app launches get theirs;
+    // it runs without one when the scope cannot be made. As forkChild: the pid, or -1 and errno.
+    [[nodiscard]] pid_t
+    forkInOwnScope(std::string_view name, const char* description, const std::function<void()>& child);
     // The virtual terminal this key asks for; 0 for any other key.
     [[nodiscard]] static unsigned vtSwitchTarget(uint32_t keysym, uint32_t modifiers);
     bool handleVtSwitch(uint32_t keysym, uint32_t modifiers);
@@ -979,6 +984,10 @@ namespace andromeda {
     // Recompile every keyboard's keymap from the current config and system keymap.
     void applyKeyboardConfig();
     void applyAssistConfig();
+    void startGatedScope(
+        const std::string& unit, pid_t pid, int gateWrite, const char* description,
+        std::optional<std::uint64_t> cpuWeight, std::chrono::steady_clock::time_point requested
+    );
     // Re-read the system keymap on a worker when the config uses it; applies the keyboard config when it changed.
     void refreshSystemKeymapAsync();
     bool adoptSystemKeymap(XkbNames names);

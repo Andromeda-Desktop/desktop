@@ -2477,6 +2477,12 @@ namespace andromeda {
         }
         if (m_desktopShell != nullptr) {
           snapshot.shellPids = m_desktopShell->clientPids();
+        }
+        // A frozen screen reader leaves its user with nothing, so its scope is never tracked either.
+        if (m_screenReader != nullptr && m_screenReader->pid() > 0) {
+          snapshot.shellPids.push_back(m_screenReader->pid());
+        }
+        if (m_desktopShell != nullptr) {
           for (const auto& [pid, flags] : m_desktopShell->appActivities()) {
             snapshot.activity.push_back(
                 {.pid = static_cast<pid_t>(pid),
@@ -3151,39 +3157,12 @@ namespace andromeda {
 
     if (scopeOverBus) {
       close(gate[0]);
-      // Closing the write end without a result byte makes the child exit: no scope, no launch.
-      const auto release = std::shared_ptr<int>(new int(gate[1]), [](const int* fd) {
-        close(*fd);
-        delete fd;
-      });
-      SystemdUnits::ScopeOptions options{
-          .description = "Andromeda application",
-          .partOf = {"andromeda-session.target"},
-          .after = {m_applicationScopeAfterProperty.substr(std::string_view("--property=After=").size())},
-          .cpuWeight = std::nullopt,
-      };
+      // Without a result byte the child exits: no scope, no launch.
+      std::optional<std::uint64_t> cpuWeight;
       if (launchWeight != nullptr) {
-        options.cpuWeight = kLaunchWeight;
+        cpuWeight = kLaunchWeight;
       }
-      const bool sent = m_systemdUnits->startScope(
-          scopeUnit, pid,
-          [release, scopeUnit, requested](bool ok) {
-            const char result = ok ? '1' : '0';
-            if (write(*release, &result, 1) != 1 || !ok) {
-              kLog.error("cannot start application scope {}", scopeUnit);
-              return;
-            }
-            const auto elapsed = std::chrono::steady_clock::now() - requested;
-            kLog.info(
-                "application scope {} started in {} us", scopeUnit,
-                std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count()
-            );
-          },
-          options
-      );
-      if (!sent) {
-        kLog.error("cannot request application scope {}", scopeUnit);
-      }
+      startGatedScope(scopeUnit, pid, gate[1], "Andromeda application", cpuWeight, requested);
     }
     if (scopeRequired && launchWeight != nullptr) {
       m_cpuBoost->beginLaunch(launchTokenName, scopeUnitArgument.substr(std::string_view("--unit=").size()));
@@ -3199,6 +3178,74 @@ namespace andromeda {
           m_socketName.c_str()
       );
     }
+  }
+
+  // Closes `gateWrite` once systemd answered; the child reads the result there, or end of file.
+  void Server::startGatedScope(
+      const std::string& unit, pid_t pid, int gateWrite, const char* description,
+      std::optional<std::uint64_t> cpuWeight, std::chrono::steady_clock::time_point requested
+  ) {
+    const auto release = std::shared_ptr<int>(new int(gateWrite), [](const int* fd) {
+      close(*fd);
+      delete fd;
+    });
+    const SystemdUnits::ScopeOptions options{
+        .description = description,
+        .partOf = {"andromeda-session.target"},
+        .after = {m_applicationScopeAfterProperty.substr(std::string_view("--property=After=").size())},
+        .cpuWeight = cpuWeight,
+    };
+    const bool sent = m_systemdUnits->startScope(
+        unit, pid,
+        [release, unit, requested](bool ok) {
+          const char result = ok ? '1' : '0';
+          if (write(*release, &result, 1) != 1 || !ok) {
+            kLog.error("cannot start application scope {}", unit);
+            return;
+          }
+          const auto elapsed = std::chrono::steady_clock::now() - requested;
+          kLog.info(
+              "application scope {} started in {} us", unit,
+              std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count()
+          );
+        },
+        options
+    );
+    if (!sent) {
+      kLog.error("cannot request application scope {}", unit);
+    }
+  }
+
+  pid_t Server::forkInOwnScope(std::string_view name, const char* description, const std::function<void()>& child) {
+    std::string unit;
+    std::array<int, 2> gate{-1, -1};
+    if (m_applicationScopesRequired) {
+      const std::optional<std::string> suffix = private_state::randomHex(16);
+      if (suffix && m_systemdUnits != nullptr && m_systemdUnits->active() && !m_applicationScopeAfterProperty.empty()
+          && pipe2(gate.data(), O_CLOEXEC) == 0) {
+        unit = std::format("app-andromeda-{}-{}.scope", name, *suffix);
+      } else {
+        kLog.error("{} runs without a scope of its own: none can be requested", name);
+      }
+    }
+    const auto requested = std::chrono::steady_clock::now();
+    const pid_t pid = forkChild([&] {
+      if (!unit.empty()) {
+        close(gate[1]);
+        // The program runs either way; the wait keeps what it starts inside the scope.
+        (void)awaitApplicationScope(gate[0], unit.c_str());
+      }
+      child();
+    });
+    if (!unit.empty()) {
+      close(gate[0]);
+      if (pid < 0) {
+        close(gate[1]);
+      } else {
+        startGatedScope(unit, pid, gate[1], description, std::nullopt, requested);
+      }
+    }
+    return pid;
   }
 
   void Server::updateSeatCapabilities() {
