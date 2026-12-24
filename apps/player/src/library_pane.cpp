@@ -10,6 +10,7 @@
 #include "platform/input_events.h"
 #include "render/core/renderer.h"
 #include "render/scene/accessible.h"
+#include "render/scene/hover_tracker.h"
 #include "render/scene/input_area.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
@@ -92,13 +93,14 @@ namespace {
 
   // One line of a list: number or playing marker, title, artist, album, and the time or a count at the end. A column of
   // width 0 is not shown.
-  class LibraryRow final : public Flex {
+  class LibraryRow final : public Flex, public HoverTracker {
   public:
     struct Columns {
       float number = 0.0F;
       float artist = 0.0F;
       float album = 0.0F;
       float time = 0.0F; // 0: as wide as its text
+      float add = 0.0F;  // the button that puts the song in a playlist
     };
     struct Data {
       std::string number;
@@ -110,6 +112,7 @@ namespace {
       std::string trailing;
       const std::filesystem::path* art = nullptr; // a cover in place of the number
       std::string_view match;                     // the words to mark
+      std::function<void(const Node& button)> add;
     };
 
     explicit LibraryRow(float scale) : m_scale(scale) {
@@ -133,6 +136,17 @@ namespace {
       m_title->setFlexGrow(1.0F);
       m_artist = add(*this, ColorRole::Label2);
       m_album = add(*this, ColorRole::Label2);
+      const float side = Tokens::sizeControlS * scale;
+      m_addPlace = static_cast<Flex*>(addChild(ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center})));
+      m_addPlace->addChild(ui::button({.out = &m_add, .glyph = std::string("plus"), .glyphSize = Tokens::sizeSymbolInline * scale,
+                                       .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("player.playlist.add-to"),
+                                       .radius = side / 2.0F, .width = side, .height = side,
+                                       .onClick = [this] {
+                                         if (const auto run = m_onAdd) {
+                                           run(*m_add);
+                                         }
+                                       }}));
+      m_add->setTabStop(false); // the row's menu has it for the keyboard
       m_trailing = add(*this, ColorRole::Label2);
       m_trailing->setFontFeatures("tnum");
       m_trailing->setTextAlign(TextAlign::End);
@@ -140,7 +154,12 @@ namespace {
     }
 
     void bind(Renderer& renderer, const Data& data, const Columns& columns, const CellState& state) {
-      paintCell(*this, state, m_scale);
+      m_state = state;
+      m_onAdd = data.add;
+      show(*m_addPlace, columns.add > 0.0F);
+      m_addPlace->setMinWidth(columns.add);
+      m_addPlace->setMaxWidth(columns.add);
+      paint();
       accessibleState().name = data.title;
       accessibleState().description = !data.markerName.empty() ? data.markerName : std::string(data.artist);
       show(*m_lead, columns.number > 0.0F);
@@ -177,6 +196,12 @@ namespace {
       }
     }
 
+    // The list calls the row under the pointer hovered; the pointer on the button inside it leaves the list's row.
+    void hoverMoved(InputArea* area) override {
+      m_inside = area != nullptr;
+      paint();
+    }
+
   protected:
     void doLayout(Renderer& renderer) override {
       Flex::doLayout(renderer);
@@ -192,6 +217,13 @@ namespace {
     };
 
     Label* add(Flex& parent, ColorRole color) { return static_cast<Label*>(parent.addChild(bodyLabel(m_scale, color))); }
+
+    void paint() {
+      CellState state = m_state;
+      state.hovered = state.hovered || m_inside;
+      paintCell(*this, state, m_scale);
+      m_add->setVisible(state.hovered || state.ring);
+    }
 
     static void column(Label& label, float width) {
       show(label, width > 0.0F);
@@ -251,6 +283,11 @@ namespace {
     Label* m_artist = nullptr;
     Label* m_album = nullptr;
     Label* m_trailing = nullptr;
+    Flex* m_addPlace = nullptr;
+    Button* m_add = nullptr;
+    std::function<void(const Node&)> m_onAdd;
+    CellState m_state;
+    bool m_inside = false;
   };
 
   class AlbumTile final : public Flex {
@@ -302,7 +339,8 @@ namespace {
 struct LibraryPane::Heading {
   std::string title;
   std::string detail;
-  bool album = false; // with the cover, Play and Shuffle
+  bool album = false; // with the cover, Play and Shuffle; a playlist too
+  bool collect = false; // with the button that puts all of it in a playlist
   std::filesystem::path art;
   std::size_t tracks = 0;
   struct Card {
@@ -371,6 +409,15 @@ public:
     };
     button("player.library.play", "player-play", ButtonVariant::Primary, [play = pane.m_host.play] { play(0); });
     button("player.library.shuffle", "arrows-shuffle", ButtonVariant::Default, pane.m_host.shuffle);
+    if (m_heading.collect) {
+      const float side = Tokens::componentButtonHeightM * s;
+      Button* plus = nullptr;
+      auto node = ui::button({.out = &plus, .glyph = std::string("plus"), .glyphSize = Tokens::sizeSymbol * s, .variant = ButtonVariant::Ghost,
+                              .tooltip = i18n::tr("player.playlist.add-to"),
+                              .radius = Style::scaledRadius(Tokens::componentButtonRadius, s), .width = side, .height = side});
+      plus->setOnClick([plus, collect = pane.m_host.collect] { collect(std::nullopt, *plus); });
+      actions->addChild(std::move(node));
+    }
     info->addChild(std::move(actions));
     addChild(std::move(info));
   }
@@ -513,6 +560,15 @@ public:
     m_pane.setCursor(index - 1, false);
     m_pane.activate(index - 1);
   }
+  [[nodiscard]] bool hasItemMenu() const override {
+    return m_pane.listsSongs() || m_pane.m_page.kind == LibraryPage::Kind::Playlists;
+  }
+  void onItemMenu(std::size_t index, float sceneX, float sceneY) override {
+    if (index > 0) {
+      m_pane.setCursor(index - 1, false);
+      m_pane.m_host.menu(index - 1, sceneX, sceneY);
+    }
+  }
 
 private:
   [[nodiscard]] LibraryRow::Columns columns(Renderer& renderer, float width) const;
@@ -532,9 +588,9 @@ LibraryRow::Columns LibraryPane::Rows::columns(Renderer& renderer, float width) 
     return std::ceil(renderer.measureText(text, Tokens::typeBody.size * s, tabular()).width);
   };
   LibraryRow::Columns out{.number = search ? kSongArt * s : std::max(Tokens::spaceP24 * s, textWidth(std::to_string(m_pane.m_lastNumber))),
-                          .time = textWidth(clock(m_pane.m_longest))};
+                          .time = textWidth(clock(m_pane.m_longest)), .add = Tokens::sizeControlS * s};
   const float gap = Tokens::spaceP12 * s;
-  float room = width - 2.0F * textLine(s) - out.number - out.time - 2.0F * gap - Tokens::componentFilesNameMin * s;
+  float room = width - 2.0F * textLine(s) - out.number - out.time - out.add - 3.0F * gap - Tokens::componentFilesNameMin * s;
   // The title keeps its least width: the artist comes back first, then the album.
   const float column = Tokens::componentFilesColumnArtist * s;
   if (m_pane.m_artists && room >= column + gap) {
@@ -574,6 +630,9 @@ void LibraryPane::Rows::bindItem(Renderer& renderer, Node& item, std::size_t ind
     }
   } else if (m_pane.m_page.kind == LibraryPage::Kind::Playlists && row.target < m_pane.m_library.playlists().size()) {
     data.trailing = songCount(m_pane.m_library.playlists()[row.target].entries.size());
+  }
+  if (m_pane.listsSongs()) {
+    data.add = [this, index](const Node& button) { m_pane.m_host.collect(index - 1, button); };
   }
   const bool cursor = m_pane.m_place->cursor == index - 1;
   node.row(m_pane.m_scale, width)
@@ -664,7 +723,7 @@ LibraryPane::LibraryPane(
   buildRows();
   restoreCursor();
   m_headingProbe = std::make_unique<HeadingNode>(
-      *this, m_page.kind == LibraryPage::Kind::Album ? textLine(scale) : kTilePadding * scale
+      *this, m_page.kind != LibraryPage::Kind::Albums && m_page.kind != LibraryPage::Kind::Artist ? textLine(scale) : kTilePadding * scale
   );
   const bool albums = m_page.kind == LibraryPage::Kind::Albums || m_page.kind == LibraryPage::Kind::Artist;
   if (albums && !m_rows.empty()) {
@@ -694,8 +753,9 @@ void LibraryPane::buildEmpty() {
     title = "player.library.empty.playlists";
     hint = "player.library.empty.playlists-hint";
   } else if (m_page.kind == LibraryPage::Kind::Playlist) {
+    glyph = "playlist";
     title = "player.library.empty.songs";
-    hint = nullptr;
+    hint = "player.playlist.empty-hint";
   } else if (!m_library.songs().empty()) {
     const bool artists = m_page.kind == LibraryPage::Kind::Artists;
     glyph = artists ? "microphone-2" : "disc";
@@ -803,7 +863,7 @@ void LibraryPane::buildRows() {
     *m_heading = {.title = album.title,
                   .detail = std::format("{}{}{} · {}", album.artist, album.year.empty() ? "" : " · ", album.year,
                                         songCount(album.tracks.size())),
-                  .album = true, .art = album.art, .tracks = album.tracks.size()};
+                  .album = true, .collect = true, .art = album.art, .tracks = album.tracks.size()};
     for (const std::size_t track : album.tracks) {
       const int number = track < tracks.size() ? tracks[track].track : 0;
       addTrack(track, number > 0 ? number : static_cast<int>(m_rows.size()) + 1);
@@ -816,8 +876,8 @@ void LibraryPane::buildRows() {
       break;
     }
     const MusicPlaylist& playlist = playlists[*m_index];
-    m_heading->title = playlist.name;
-    m_heading->detail = songCount(playlist.entries.size());
+    *m_heading = {.title = playlist.name, .detail = songCount(playlist.entries.size()), .album = true,
+                  .tracks = playlist.entries.size()};
     m_artists = true;
     std::unordered_map<std::string_view, std::size_t> byPath;
     byPath.reserve(tracks.size());
@@ -829,6 +889,16 @@ void LibraryPane::buildRows() {
       addTrack(known != byPath.end() ? known->second : kNoTrack, static_cast<int>(m_rows.size()) + 1);
       if (known == byPath.end()) {
         m_rows.back().name = entry.filename().string();
+      }
+    }
+    // The first cover stands for the list.
+    for (const Row& row : m_rows) {
+      const auto album = std::ranges::find_if(albums, [&](const MusicAlbum& a) {
+        return !a.art.empty() && row.track < tracks.size() && std::ranges::contains(a.tracks, row.track);
+      });
+      if (album != albums.end()) {
+        m_heading->art = album->art;
+        break;
       }
     }
     break;
@@ -969,6 +1039,19 @@ std::string LibraryPane::keyOf(const Row& row) const {
 bool LibraryPane::hasKey(const Row& row, std::string_view key) const {
   const MusicAlbum* album = albumOf(row);
   return album != nullptr ? holdsTrack(m_library, *album, key) : keyOf(row) == key;
+}
+
+bool LibraryPane::listsSongs() const {
+  using enum LibraryPage::Kind;
+  return m_page.kind == Songs || m_page.kind == Album || m_page.kind == Playlist || m_page.kind == Search;
+}
+
+const std::filesystem::path* LibraryPane::songAt(std::size_t index) const {
+  return listsSongs() && index < m_rows.size() ? pathOf(index) : nullptr;
+}
+
+std::optional<std::size_t> LibraryPane::playlistAt(std::size_t index) const {
+  return m_page.kind == LibraryPage::Kind::Playlists && index < m_rows.size() ? std::optional(m_rows[index].target) : std::nullopt;
 }
 
 const std::filesystem::path* LibraryPane::pathOf(std::size_t index) const {
@@ -1162,6 +1245,20 @@ bool LibraryPane::onKey(const KeyboardEvent& event) {
   }
   if (KeySymbol::isPageDown(event.sym)) {
     return step(page());
+  }
+  // The keyboard's way to the row's menu.
+  if (event.sym == XKB_KEY_Menu && cursor.has_value() && m_rowAdapter != nullptr && m_rowAdapter->hasItemMenu()) {
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::absolutePosition(this, x, y);
+    m_host.menu(*cursor, x + textLine(m_scale), y + itemTop(*cursor) + itemHeight() - m_list->scrollView().scrollOffset());
+    return true;
+  }
+  if (event.sym == XKB_KEY_Delete && cursor.has_value() && m_page.kind == LibraryPage::Kind::Playlist) {
+    if (!event.repeat) {
+      m_host.remove(*cursor);
+    }
+    return true;
   }
   if (KeySymbol::isEnter(event.sym)) {
     if (!cursor.has_value()) {

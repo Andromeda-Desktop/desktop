@@ -371,6 +371,38 @@ void PlayerApp::startup() {
                   .alternate = KeyChord{.sym = XKB_KEY_m, .modifiers = KeyMod::Ctrl | KeyMod::Shift}});
 }
 
+void PlayerApp::playlistsChanged(std::function<void()> then) {
+  // The row, the menu or the field that asked is still on the way out of its handler.
+  DeferredCall::callLater([this, then = std::move(then), alive = std::weak_ptr<const void>(m_openLifetime)] {
+    if (alive.expired()) {
+      return;
+    }
+    for (const auto& view : m_sessions) {
+      if (!view->m_pendingOpen) {
+        view->libraryChanged();
+        if (view->m_window != nullptr && view->m_sidebar != nullptr) {
+          view->m_window->rebuildSidebar();
+        }
+      }
+    }
+    if (then) {
+      then();
+    }
+  });
+}
+
+void PlayerApp::playlistMoved(const std::filesystem::path& from, const std::filesystem::path& to) {
+  for (const auto& view : m_sessions) {
+    for (auto* levels : {&view->m_levels, &view->m_forward}) {
+      for (auto& level : *levels) {
+        if (level.page.has_value() && level.page->kind == LibraryPage::Kind::Playlist && level.page->key == from.native()) {
+          level.page->key = to.native();
+        }
+      }
+    }
+  }
+}
+
 void PlayerWindow::requestPip() {
   DeferredCall::callLaterIfAlive(m_alive, [this] { togglePip(); });
 }
@@ -817,6 +849,12 @@ void PlayerApp::action(const std::string& name, const std::vector<std::string>& 
     view.syncSearch();
     return;
   }
+  if (name == "library.show-playlist" && !parameter.empty() && m_library != nullptr) {
+    if (const MusicPlaylist* list = m_library->findPlaylist(parameter.front())) {
+      view.showPlaylist(static_cast<std::size_t>(list - m_library->playlists().data()));
+    }
+    return;
+  }
   if (name == "library.play-playlist" && !parameter.empty()) {
     view.playPlaylist(parameter.front(), 0);
     return;
@@ -1181,9 +1219,20 @@ void PlayerWindow::playPlaylist(const std::string& name, std::size_t start) {
     kLog.warn("no playlist {}", name);
     return;
   }
+  playPlaylistAt(static_cast<std::size_t>(list - m_app.m_library->playlists().data()), start);
+}
+
+void PlayerWindow::playPlaylistAt(std::size_t index, std::size_t start, bool shuffled) {
+  const auto& playlists = m_app.m_library->playlists();
+  if (index >= playlists.size()) {
+    return;
+  }
   std::vector<std::string> paths;
-  for (const auto& entry : list->entries) {
+  for (const auto& entry : playlists[index].entries) {
     paths.push_back(entry.string());
+  }
+  if (shuffled) {
+    std::shuffle(paths.begin(), paths.end(), std::mt19937{std::random_device{}()});
   }
   // A playlist mixes albums: per-track gain.
   playQueue(paths, false, start);
@@ -1961,6 +2010,8 @@ void PlayerWindow::refitPane(AppWindow& host) {
 }
 
 namespace {
+  constexpr int kFirstPlaylist = 100; // sidebar ids: the sections are LibraryView values
+
   // Of a level of the library's history.
   constexpr auto isSearch = [](const auto& level) {
     return level.page.has_value() && level.page->kind == LibraryPage::Kind::Search;
@@ -2054,7 +2105,7 @@ void PlayerWindow::updateSidebar() {
     m_window->setSidebarBuilder(nullptr);
     return;
   }
-  m_window->setSidebarBuilder([this](Renderer&, float width, float) {
+  m_window->setSidebarBuilder([this](Renderer&, float width, float height) -> std::unique_ptr<Node> {
     std::vector<LibrarySidebar::Entry> entries;
     const auto section = [&](LibraryView view, const char* symbol, const char* name) {
       entries.push_back({.id = static_cast<int>(view), .symbol = symbol, .name = i18n::tr(name)});
@@ -2065,18 +2116,36 @@ void PlayerWindow::updateSidebar() {
     section(LibraryView::Albums, "disc", "player.library.albums");
     section(LibraryView::Artists, "microphone-2", "player.library.artists");
     section(LibraryView::Songs, "music", "player.library.songs");
-    section(LibraryView::Playlists, "playlist", "player.library.playlists");
-    auto sidebar = std::make_unique<LibrarySidebar>(m_window->uiScale(), width, std::move(entries),
-                                                    static_cast<int>(shownView()),
-                                                    [this](int id) { showView(static_cast<LibraryView>(id)); });
-    m_sidebar = sidebar.get();
     const float s = m_window->uiScale();
-    auto side = ui::column({.align = FlexAlign::Stretch, .width = width});
+    m_rail = LibrarySidebar::isRail(s, width);
+    if (m_rail) {
+      section(LibraryView::Playlists, "playlist", "player.library.playlists");
+    }
+    LibrarySidebar::Playlists lists{.create = [this] { newPlaylist({}); },
+                                    .menu = [this](int id, float x, float y) { playlistMenu(static_cast<std::size_t>(id - kFirstPlaylist), x, y); }};
+    for (const MusicPlaylist& list : m_app.m_library->playlists()) {
+      lists.entries.push_back({.id = kFirstPlaylist + static_cast<int>(lists.entries.size()), .symbol = "playlist", .name = list.name,
+                               .detail = std::to_string(list.entries.size())});
+    }
+    auto sidebar = std::make_unique<LibrarySidebar>(s, width, std::move(entries), std::move(lists), shownRow(), [this](int id) {
+      if (id >= kFirstPlaylist) {
+        showPlaylist(static_cast<std::size_t>(id - kFirstPlaylist));
+      } else {
+        showView(static_cast<LibraryView>(id));
+      }
+    });
+    m_sidebar = sidebar.get();
+    auto side = ui::column({.align = FlexAlign::Stretch, .width = width, .height = height});
     m_searchInput = nullptr;
-    if (width >= Tokens::componentSidebarWidth * s / 2.0F) {
+    if (!m_rail) {
       side->addChild(buildSearch(s));
     }
-    side->addChild(std::move(sidebar));
+    auto scroll = ui::scrollView({.contentScale = s, .scrollbarAutoHide = true, .viewportPaddingH = 0.0F, .viewportPaddingV = 0.0F,
+                                  .radius = 0.0F, .flexGrow = 1.0F});
+    scroll->clearFill();
+    scroll->clearBorder();
+    scroll->content()->addChild(std::move(sidebar));
+    side->addChild(std::move(scroll));
     return side;
   });
 }
@@ -2095,6 +2164,214 @@ void PlayerWindow::showView(LibraryView view) {
   m_levels.push_back(std::move(level));
   m_forward.clear();
   swapPage();
+}
+
+int PlayerWindow::shownRow() const {
+  const LibraryView view = shownView();
+  if (view == LibraryView::Playlists && !m_rail) {
+    const auto list = std::ranges::find_if(m_levels.rbegin(), m_levels.rend(), [](const LibraryLevel& level) {
+      return level.page.has_value() && level.page->kind == LibraryPage::Kind::Playlist;
+    });
+    const auto index = list != m_levels.rend() ? pageIndex(*m_app.m_library, *list->page) : std::nullopt;
+    return index.has_value() ? kFirstPlaylist + static_cast<int>(*index) : static_cast<int>(view);
+  }
+  return static_cast<int>(view);
+}
+
+void PlayerWindow::showPlaylist(std::size_t index) {
+  const auto& playlists = m_app.m_library->playlists();
+  if (index >= playlists.size()) {
+    return;
+  }
+  m_levels.clear();
+  m_levels.push_back({.page = LibraryPage{.kind = LibraryPage::Kind::Playlist, .key = playlists[index].file.native()}});
+  m_forward.clear();
+  swapPage();
+}
+
+PlayerWindow::Songs PlayerWindow::songsOf(std::optional<std::size_t> index) const {
+  if (m_libraryPane == nullptr) {
+    return {};
+  }
+  if (index.has_value()) {
+    const std::filesystem::path* song = m_libraryPane->songAt(*index);
+    return song != nullptr ? Songs{*song} : Songs{};
+  }
+  Songs out;
+  for (std::size_t i = 0; const std::filesystem::path* song = m_libraryPane->songAt(i); ++i) {
+    out.push_back(*song);
+  }
+  return out;
+}
+
+namespace {
+  // Menu ids: the rows of a song's or a playlist's own menu, then one per playlist.
+  enum SongMenu : std::int32_t { kPlayNext = 1, kGoToAlbum, kGoToArtist, kTakeOut, kPlay, kShuffle, kRename, kTrash, kNewPlaylist };
+  constexpr std::int32_t kInPlaylist = 100;
+
+  bool holdsAll(const MusicPlaylist& list, const std::vector<std::filesystem::path>& songs) {
+    return !songs.empty() && std::ranges::all_of(songs, [&](const auto& song) { return std::ranges::contains(list.entries, song); });
+  }
+} // namespace
+
+std::vector<ContextMenuControlEntry> PlayerWindow::playlistEntries(const Songs& songs) const {
+  std::vector<ContextMenuControlEntry> entries;
+  for (const MusicPlaylist& list : m_app.m_library->playlists()) {
+    const bool holds = holdsAll(list, songs);
+    entries.push_back({.id = kInPlaylist + static_cast<std::int32_t>(entries.size()), .label = list.name,
+                       .enabled = !holds || songs.size() == 1, .checkmark = true, .toggleState = holds ? 1 : 0});
+  }
+  if (!entries.empty()) {
+    entries.push_back({.separator = true});
+  }
+  entries.push_back({.id = kNewPlaylist, .label = i18n::tr("player.playlist.new")});
+  return entries;
+}
+
+bool PlayerWindow::pickPlaylist(std::int32_t id, const Songs& songs) {
+  if (id == kNewPlaylist) {
+    newPlaylist(songs);
+    return true;
+  }
+  const auto& playlists = m_app.m_library->playlists();
+  const auto index = static_cast<std::size_t>(id - kInPlaylist);
+  if (id < kInPlaylist || index >= playlists.size()) {
+    return false;
+  }
+  const MusicPlaylist list = playlists[index]; // a change reads them all again
+  bool changed = false;
+  if (songs.size() == 1 && holdsAll(list, songs)) {
+    const auto at = static_cast<std::size_t>(std::ranges::find(list.entries, songs.front()) - list.entries.begin());
+    changed = m_app.m_library->removeFromPlaylist(list.file, at, songs.front());
+  } else {
+    Songs missing;
+    std::ranges::copy_if(songs, std::back_inserter(missing), [&](const auto& song) { return !std::ranges::contains(list.entries, song); });
+    changed = !missing.empty() && m_app.m_library->addToPlaylist(list.file, missing);
+  }
+  if (changed) {
+    m_app.playlistsChanged();
+  }
+  return true;
+}
+
+void PlayerWindow::songMenu(std::size_t index, float sceneX, float sceneY) {
+  const Songs songs = songsOf(index);
+  if (songs.empty()) {
+    return;
+  }
+  const auto& tracks = m_app.m_library->tracks();
+  const auto& albums = m_app.m_library->albums();
+  const auto track = std::ranges::find(tracks, songs.front(), &MusicTrack::path);
+  const auto album = track == tracks.end() ? albums.end() : std::ranges::find_if(albums, [&](const MusicAlbum& a) {
+    return std::ranges::contains(a.tracks, static_cast<std::size_t>(track - tracks.begin()));
+  });
+  const LibraryPage page = m_libraryPane->page();
+  std::vector<ContextMenuControlEntry> entries;
+  entries.push_back({.id = kPlayNext, .label = i18n::tr("player.playlist.play-next"), .enabled = !mpv().state().idle});
+  entries.push_back({.label = i18n::tr("player.playlist.add-to"), .hasSubmenu = true, .children = playlistEntries(songs)});
+  if (page.kind == LibraryPage::Kind::Playlist) {
+    entries.push_back({.id = kTakeOut, .label = i18n::tr("player.playlist.remove")});
+  }
+  std::optional<LibraryPage> albumOf;
+  std::optional<LibraryPage> artistOf;
+  if (album != albums.end()) {
+    entries.push_back({.separator = true});
+    if (page.kind != LibraryPage::Kind::Album) {
+      albumOf = albumPage(*m_app.m_library, *album);
+      entries.push_back({.id = kGoToAlbum, .label = i18n::tr("player.playlist.go-album")});
+    }
+    artistOf = LibraryPage{.kind = LibraryPage::Kind::Artist, .key = album->artist};
+    entries.push_back({.id = kGoToArtist, .label = i18n::tr("player.playlist.go-artist")});
+  }
+  m_window->openContextMenu(std::move(entries), sceneX, sceneY, [this, songs, index, albumOf, artistOf](std::int32_t id) {
+    if (id == kPlayNext) {
+      mpv().playNext({songs.front().string()});
+    } else if (id == kTakeOut) {
+      if (songsOf(index) == songs) { // the page may have changed under the menu
+        removeFromPlaylist(index);
+      }
+    } else if (id == kGoToAlbum && albumOf.has_value()) {
+      openLevel(*albumOf);
+    } else if (id == kGoToArtist && artistOf.has_value()) {
+      openLevel(*artistOf);
+    } else {
+      pickPlaylist(id, songs);
+    }
+  });
+}
+
+void PlayerWindow::playlistMenu(std::size_t index, float sceneX, float sceneY) {
+  const auto& playlists = m_app.m_library->playlists();
+  if (index >= playlists.size()) {
+    return;
+  }
+  const bool any = !playlists[index].entries.empty();
+  std::vector<ContextMenuControlEntry> entries;
+  entries.push_back({.id = kPlay, .label = i18n::tr("player.library.play"), .enabled = any});
+  entries.push_back({.id = kShuffle, .label = i18n::tr("player.library.shuffle"), .enabled = any});
+  entries.push_back({.separator = true});
+  if (!m_rail) {
+    entries.push_back({.id = kRename, .label = i18n::tr("player.playlist.rename")});
+  }
+  entries.push_back({.id = kTrash, .label = i18n::tr("player.playlist.trash"), .danger = true});
+  m_window->openContextMenu(std::move(entries), sceneX, sceneY, [this, file = playlists[index].file](std::int32_t id) {
+    const auto& now = m_app.m_library->playlists();
+    const auto at = static_cast<std::size_t>(std::ranges::find(now, file, &MusicPlaylist::file) - now.begin());
+    if (at >= now.size()) {
+      return;
+    }
+    if (id == kPlay || id == kShuffle) {
+      playPlaylistAt(at, 0, id == kShuffle);
+    } else if (id == kRename) {
+      renamePlaylist(at);
+    } else if (id == kTrash && m_app.m_library->trashPlaylist(file)) {
+      m_app.playlistsChanged();
+    }
+  });
+}
+
+void PlayerWindow::newPlaylist(const Songs& songs) {
+  const auto file = m_app.m_library->createPlaylist(i18n::tr("player.playlist.new-name"), songs);
+  if (!file.has_value()) {
+    return;
+  }
+  // With its name ready to type over, once the sidebar shows it.
+  m_app.playlistsChanged([this, file = *file] {
+    const auto& now = m_app.m_library->playlists();
+    const auto at = std::ranges::find(now, file, &MusicPlaylist::file);
+    if (at != now.end()) {
+      renamePlaylist(static_cast<std::size_t>(at - now.begin()));
+    }
+  });
+}
+
+void PlayerWindow::renamePlaylist(std::size_t index) {
+  const auto& playlists = m_app.m_library->playlists();
+  if (m_window == nullptr || m_sidebar == nullptr || index >= playlists.size()) {
+    return;
+  }
+  InputArea* field = m_sidebar->rename(kFirstPlaylist + static_cast<int>(index), [this, file = playlists[index].file](std::optional<std::string> name) {
+    // Only the name of the file changes hands here: the pages of the old one follow it.
+    const auto renamed = name.has_value() ? m_app.m_library->renamePlaylist(file, *name) : std::nullopt;
+    if (renamed.has_value() && *renamed != file) {
+      m_app.playlistMoved(file, *renamed);
+    }
+    m_app.playlistsChanged();
+  });
+  if (field != nullptr) {
+    m_window->input().setFocus(field);
+    m_window->invalidate();
+  }
+}
+
+void PlayerWindow::removeFromPlaylist(std::size_t index) {
+  if (m_libraryPane == nullptr || m_libraryPane->page().kind != LibraryPage::Kind::Playlist) {
+    return;
+  }
+  const std::filesystem::path* song = m_libraryPane->songAt(index);
+  if (song != nullptr && m_app.m_library->removeFromPlaylist(m_libraryPane->page().key, index, *song)) {
+    m_app.playlistsChanged();
+  }
 }
 
 std::unique_ptr<Node> PlayerWindow::buildSearch(float scale) {
@@ -2148,7 +2425,7 @@ void PlayerWindow::searchLibrary(const std::string& text) {
     if (shown) {
       swapPage();
     } else if (m_sidebar != nullptr) {
-      m_sidebar->select(static_cast<int>(shownView()));
+      m_sidebar->select(shownRow());
     }
     return;
   }
@@ -2222,7 +2499,7 @@ void PlayerWindow::swapPage() {
   }
   syncSearch();
   if (m_sidebar != nullptr) {
-    m_sidebar->select(static_cast<int>(shownView()));
+    m_sidebar->select(shownRow());
     m_window->invalidate();
   }
   if (std::exchange(m_swapQueued, true)) {
@@ -2354,11 +2631,33 @@ std::unique_ptr<Node> PlayerWindow::buildLibrary(float s) {
           playSongsAt(index);
         } else if (kind == LibraryPage::Kind::Search) {
           playFound(query, index);
-        } else if (item < m_app.m_library->playlists().size()) {
-          playPlaylist(m_app.m_library->playlists()[item].name, index);
+        } else {
+          playPlaylistAt(item, index);
         }
       },
-      .shuffle = [this, item] { playAlbumShuffled(item); },
+      .shuffle = [this, kind = page.kind, item] {
+        if (kind == LibraryPage::Kind::Playlist) {
+          playPlaylistAt(item, 0, true);
+        } else {
+          playAlbumShuffled(item);
+        }
+      },
+      .menu = [this](std::size_t index, float x, float y) {
+        if (const auto playlist = m_libraryPane->playlistAt(index)) {
+          playlistMenu(*playlist, x, y);
+        } else {
+          songMenu(index, x, y);
+        }
+      },
+      .collect = [this](std::optional<std::size_t> index, const Node& button) {
+        float x = 0.0F;
+        float y = 0.0F;
+        Node::mapToScene(&button, 0.0F, button.height(), x, y);
+        const Songs songs = songsOf(index);
+        m_window->openContextMenu(playlistEntries(songs), x, y, [this, songs](std::int32_t id) { pickPlaylist(id, songs); },
+                                  AppWindow::ContextMenuOrigin::Button);
+      },
+      .remove = [this](std::size_t index) { removeFromPlaylist(index); },
   };
   auto pane = std::make_unique<LibraryPane>(*m_app.m_library, page, level.place, std::move(host), s);
   pane->setFlexGrow(1.0F);

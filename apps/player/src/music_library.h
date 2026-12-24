@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <stop_token>
 #include <thread>
@@ -63,6 +64,15 @@ public:
   // `artist` empty: the first album with that title.
   [[nodiscard]] const MusicAlbum* findAlbum(std::string_view title, std::string_view artist = {}) const;
   [[nodiscard]] const MusicPlaylist* findPlaylist(std::string_view name) const;
+  // Changes to the playlist files. Each reads the playlists again when it worked; the caller replaces its pages then.
+  // A new playlist with these songs; its file, nullopt when it cannot be written.
+  std::optional<std::filesystem::path> createPlaylist(const std::string& name, const std::vector<std::filesystem::path>& songs);
+  bool addToPlaylist(const std::filesystem::path& file, const std::vector<std::filesystem::path>& songs);
+  // `song`: what stands at `index`; false when the file changed since and something else does.
+  bool removeFromPlaylist(const std::filesystem::path& file, std::size_t index, const std::filesystem::path& song);
+  // The file under its new name; nullopt when the name is empty or the file did not move.
+  std::optional<std::filesystem::path> renamePlaylist(const std::filesystem::path& file, const std::string& name);
+  bool trashPlaylist(const std::filesystem::path& file);
   // What the words of `query` find in the last scan.
   [[nodiscard]] LibraryHits search(std::string_view query) const;
 
@@ -83,6 +93,10 @@ public:
 
 private:
   struct Result;
+  [[nodiscard]] static std::vector<MusicPlaylist> readPlaylists(const std::filesystem::path& folder);
+  [[nodiscard]] std::filesystem::path playlistFolder() const { return m_root / "Playlists"; }
+  void reloadPlaylists();
+  bool writeEntries(const std::filesystem::path& file, std::string text, const std::vector<std::filesystem::path>& songs);
 
   std::filesystem::path m_root;
   std::filesystem::path m_cacheFile;
@@ -91,6 +105,7 @@ private:
   std::vector<std::size_t> m_songs;
   std::vector<MusicPlaylist> m_playlists;
   std::unique_ptr<LibrarySearch> m_search;
+  std::uint64_t m_playlistEdits = 0; // a scan that began before the last one read the old files
   std::atomic<bool> m_scanning = false;
   std::jthread m_worker;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);

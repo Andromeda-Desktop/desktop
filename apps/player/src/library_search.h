@@ -32,6 +32,7 @@ public:
   LibrarySearch(const std::vector<MusicTrack>& tracks, const std::vector<MusicAlbum>& albums,
                 const std::vector<std::size_t>& songs, const std::vector<MusicPlaylist>& playlists);
 
+  void setPlaylists(const std::vector<MusicPlaylist>& playlists);
   [[nodiscard]] LibraryHits find(std::string_view query) const;
 
 private:
