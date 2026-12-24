@@ -196,7 +196,25 @@ namespace desk::text {
         now - m_stamp <= std::chrono::seconds(1) &&
         (merge == Merge::Typing ? range.start() == m_tail : backward || range.start() == m_tail);
     m_last={{range,{range.start(),range.start()+utf8.size()}}};
-    if (continues) {
+    const bool joins = merge == Merge::Join && m_joinable && !m_undo.empty() && m_redo.empty() &&
+        m_undo.back().changes.size() == 1;
+    m_joinable = true;
+    if (joins) {
+      // One range that covers both edits, old text to new.
+      auto& change = m_undo.back().changes.front();
+      const auto start = std::min(change.after.start(), range.start());
+      const auto end = std::max(change.after.end(), range.end());
+      change.before = {start, change.before.end() + (end - change.after.end())};
+      change.after = {start, end - n + utf8.size()};
+      const Snapshot& old = m_undo.back().text;
+      Snapshot now_text;
+      now_text.m_root = next;
+      const auto length = change.after.end() - start;
+      if (change.before.end() - start == length && old.read(start, length) == now_text.read(start, length)) {
+        m_undo.pop_back(); // the step changes nothing any more
+        m_joinable = false;
+      }
+    } else if (continues) {
       auto& change = m_undo.back().changes.front();
       if (merge == Merge::Typing) {
         change.after = {change.after.start(), change.after.end() + utf8.size()};
@@ -240,6 +258,7 @@ namespace desk::text {
       next=join(join(before,replacement),after);
     }
     m_merge=Merge::None;
+    m_joinable=false;
     m_undo.push_back({m_text,view,{}});
     if (m_undo.size()>kHistory) m_undo.pop_front();
     m_redo.clear();
@@ -265,6 +284,7 @@ namespace desk::text {
     if (&source==&m_undo)
       for (auto& change : m_last) std::swap(change.before,change.after);
     m_merge=Merge::None;
+    m_joinable=false;
     target.push_back({m_text,view,std::move(source.back().changes)});
     m_text = std::move(source.back().text);
     view = source.back().view;

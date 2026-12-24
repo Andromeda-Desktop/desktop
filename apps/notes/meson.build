@@ -12,8 +12,11 @@ project('andromeda-notes', ['c', 'cpp'],
 _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
 _desk_app = subproject('libdesk-app', default_options: ['shared_app_lib=true']).get_variable('desk_app_shared_dep')
 
-_page = static_library('notes_page', 'src/page.cpp', 'src/page_files.cpp', 'src/page_marks.cpp', dependencies: _desk_app,
-  cpp_args: _warnings)
+_page = static_library('notes_page', 'src/page.cpp', 'src/page_files.cpp', 'src/page_marks.cpp', 'src/page_panel.cpp',
+  'src/page_time.cpp',
+  dependencies: _desk_app, cpp_args: _warnings)
+test('page_time', executable('page_time_test', 'tests/page_time_test.cpp', link_with: _page, dependencies: _desk_app,
+  include_directories: include_directories('src'), cpp_args: _warnings), timeout: 120)
 
 test('page_marks', executable('page_marks_test', 'tests/page_marks_test.cpp', link_with: _page, dependencies: _desk_app,
   include_directories: include_directories('src'), cpp_args: _warnings), timeout: 120)

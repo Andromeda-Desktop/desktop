@@ -60,13 +60,15 @@ namespace notes::marks {
     TextSpan body;    // size, weight, tracking and line height of reading text
     TextSpan title;   // `#`
     TextSpan section; // `##` and deeper
-    float listLine = 0.0F;
+    float listLine = 0.0F; // a list item of one row
+    float listPad = 0.0F;  // its room above and below; the rows of an item that wraps lie listLine - 2 * listPad apart
     float pictureHeight = 0.0F;
     float pictureWidth = 0.0F;
     float pictureGap = 0.0F;    // between rows of pictures, and above one directly under text
     float beforePicture = 0.0F; // below a section heading
     float afterPicture = 0.0F;  // between pictures and the line after them
-    float indent = 0.0F;   // a check or bullet mark, and each nesting step
+    float indent = 0.0F;   // a check mark, and each nesting step
+    float bulletIndent = 0.0F; // a bullet mark
     float chipGap = 0.0F;  // between the words and a time at the line's end
     float afterTitle = 0.0F;
     float beforeSection = 0.0F;
@@ -113,6 +115,12 @@ namespace notes::marks {
   // LineKind::Check or LineKind::Bullet.
   [[nodiscard]] std::optional<Edit> toggleList(std::string_view page, const std::vector<Line>& lines, Cursor at, LineKind kind);
   [[nodiscard]] std::optional<Edit> toggleHighlight(std::string_view page, const std::vector<Line>& lines, Cursor at);
+  // The line's time, written or taken away, as the smallest change of the line; nullopt where the line takes none
+  // (code, a row of pictures) or has that already.
+  [[nodiscard]] std::optional<Edit>
+  setWhen(std::string_view page, const std::vector<Line>& lines, std::size_t line, Cursor at, const std::optional<When>& when);
+  // The time `setWhen` would replace.
+  [[nodiscard]] std::optional<When> whenOf(std::string_view page, const Line& line);
 
   // A file as the text names it.
   struct Attached {

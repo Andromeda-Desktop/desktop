@@ -295,6 +295,37 @@ namespace {
     }
   }
 
+  // Where reveal() puts the caret: the line with that text nearest the place it was, behind its words.
+  void revealing() {
+    g_case = "reveal";
+    const std::string body = "# Plan\n- [ ] milk @2026-12-24 #key\nrice\n- [ ] milk\n";
+    const std::size_t first = body.find("milk") + 4;
+    const std::size_t second = body.rfind("milk") + 4;
+    Side one;
+    const auto caret = [&one] { return one.field().selection().caret; };
+    one.page->show(body, "/notes", true, 1);
+    one.page->reveal({"- [ ] milk @2026-12-24 #key", 1});
+    check(caret() == first, "the caret stands at the end of the words, before the marks");
+    one.page->reveal({"- [ ] milk", 0});
+    check(caret() == second, "a changed line is not taken for the one with other text");
+    one.page->show("milk\nrice\nmilk\nrice\n", "/notes", true, 2);
+    one.page->reveal({"milk", 3});
+    check(caret() == 14, "of two lines with that text, the nearest");
+    one.page->reveal({"gone", 1});
+    check(caret() == 0, "a line that is gone leads to the top");
+
+    // A page that was never built keeps the place for its first view, through a change of the note.
+    Side other;
+    notes::Page later("/notes", {});
+    other.page->show("a\nb\nc\n", "/notes", true, 3);
+    later.share(*other.page);
+    later.reveal({"c", 2});
+    other.page->adopt("new\na\nb\nc\n");
+    later.setSmall(true);
+    const std::unique_ptr<Node> scene = later.build(304, 296);
+    check(find(scene.get())->selection().caret == 9, "the first view starts at the revealed line");
+  }
+
 } // namespace
 
 int main() {
@@ -302,6 +333,7 @@ int main() {
   history();
   showAndClose();
   lateFiles();
+  revealing();
   randomly();
   std::puts("page_share: ok");
 }

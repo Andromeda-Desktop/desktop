@@ -223,7 +223,7 @@ namespace desk::text {
     return first < last && value() == m_page ? rangeRects(first - m_start, last - m_start) : std::vector<Underlay>{};
   }
 
-  bool DocumentInput::apply(const Replacement& edit) {
+  bool DocumentInput::apply(const Replacement& edit, Document::Merge merge) {
     if (m_readOnly || composing() || m_loaded != m_document->revision()) return false;
     const auto& text = m_document->text();
     const auto first = edit.range.start(), last = edit.range.end();
@@ -232,7 +232,7 @@ namespace desk::text {
     m_matches.clear();
     if (!fits(last - first, edit.text.size())) return false;
     const auto end = pageEnd() - (last - first) + edit.text.size();
-    if (!write([&] { return m_document->replace(edit.range, edit.text, view); })) return false;
+    if (!write([&] { return m_document->replace(edit.range, edit.text, view, merge); })) return false;
     // The same page again: a caret elsewhere stays away and the view does not move to it.
     loadPage(m_start, end, edit.after);
     if (m_changed) m_changed();

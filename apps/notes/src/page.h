@@ -11,7 +11,12 @@
 #include <string>
 #include <vector>
 
+class AppWindow;
 class Node;
+
+namespace desk::notes {
+  struct LineRef;
+}
 
 namespace notes {
 
@@ -33,6 +38,8 @@ namespace notes {
     std::function<void(std::uint64_t note, LateEdits edits)> change;
     std::function<void(Files)> pickPictures; // the picture tool
     std::function<void(Files)> pastePicture; // the paste key, with no text on the clipboard
+    // The window the page is in, whose popover shows the time panel; null once that window is gone.
+    std::function<AppWindow*()> window;
   };
 
   struct PageState;
@@ -48,6 +55,13 @@ namespace notes {
     void resize(float width, float height);
     // The window's ui scale; 1 until set.
     void setScale(float scale);
+    // The desktop's clock, 12 or 24 hours; 24 until set.
+    void setClock(bool hour24);
+    // The page in the small window (rulebook 9.17): narrow margins, a smaller title, no tool bar.
+    void setSmall(bool small);
+    // Scrolls to that line, a third from the top, and puts the caret at its end. A line that moved or changed is the
+    // nearest one with the same text, else the top.
+    void reveal(const desk::notes::LineRef& line);
     // Another note: new undo history, scroll to top. `folder`: the note's own, where relative targets resolve. `note`
     // names it in change(): one id per note for as long as the window runs.
     void show(std::string body, std::filesystem::path folder, bool editable, std::uint64_t note);

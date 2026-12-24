@@ -309,11 +309,12 @@ namespace notes::marks {
     // `edit` of one line's text as the note owner makes it.
     template <typename Change>
     std::optional<Edit> byNote(std::string_view page, const Line& line, Cursor at, Change change) {
-      auto note = desk::notes::Note::parse("\n" + std::string(slice(page, line.first, line.end)));
+      // Endings on both sides, so that an empty line is a line too.
+      auto note = desk::notes::Note::parse("\n" + std::string(slice(page, line.first, line.end)) + "\n");
       if (!change(note)) {
         return std::nullopt;
       }
-      std::string text = note.text().substr(1);
+      std::string text = note.text().substr(1, note.text().size() - 2);
       const auto length = line.first + text.size();
       const auto map = [&](std::size_t offset) {
         if (offset <= line.shownEnd) {
@@ -392,12 +393,19 @@ namespace notes::marks {
       const Line& line = lines[i];
       const Line* before = i > 0 ? &lines[i - 1] : nullptr;
       const Line* after = i + 1 < lines.size() ? &lines[i + 1] : nullptr;
+      // A list item's own room above it, and that of the item before.
+      const float pads = (list(line) ? look.listPad : 0.0F) + (before != nullptr && list(*before) ? look.listPad : 0.0F);
+      // How far a list line's words start in.
+      const float column = look.indent * static_cast<float>(line.level)
+          + (line.kind == LineKind::Bullet ? look.bulletIndent : look.indent);
       if (line.first == line.next) {
         // The empty last line stands where its text will: as far below a heading as a paragraph.
-        if (before != nullptr && !before->blank && before->kind == LineKind::Heading) {
+        const bool headed = before != nullptr && !before->blank && before->kind == LineKind::Heading;
+        const float above = !headed ? pads : title(*before) ? look.afterTitle : look.afterSection;
+        if (above > 0.0F) {
           TextSpan gap;
           gap.first = gap.last = byte(line.first);
-          gap.above = title(*before) ? look.afterTitle : look.afterSection;
+          gap.above = above;
           out.push_back(gap);
         }
         continue;
@@ -406,8 +414,8 @@ namespace notes::marks {
       if (line.kind == LineKind::Heading) {
         type = title(line) ? look.title : look.section;
       } else if (list(line)) {
-        type.lineHeight = look.listLine;
-        type.hang = look.indent * static_cast<float>(1 + line.level);
+        type.lineHeight = look.listLine - 2.0F * look.listPad;
+        type.hang = column;
       } else if (!line.pictures.empty()) {
         // The space below is part of the row of pictures; before a section, its own gap adds to the smaller one.
         const bool near = after != nullptr
@@ -439,6 +447,7 @@ namespace notes::marks {
         const float above = !section(line) ? 0.0F : list(*before) ? look.afterList : look.beforeSection;
         type.above = std::max(below, above);
       }
+      type.above += pads;
       if (type.size > 0.0F || type.lineHeight > 0.0F || type.above > 0.0F) {
         type.first = byte(line.first);
         type.last = byte(line.next);
@@ -459,7 +468,7 @@ namespace notes::marks {
         continue;
       }
       if (line.words > line.first) {
-        conceal(line.first, line.words, list(line) ? look.indent * static_cast<float>(1 + line.level) : 0.0F, true);
+        conceal(line.first, line.words, list(line) ? column : 0.0F, true);
       }
       for (const Range& highlight : line.highlights) {
         conceal(highlight.begin - 2, highlight.begin, 0.0F, false);
@@ -652,6 +661,54 @@ namespace notes::marks {
       return std::nullopt;
     }
     return byNote(page, lines[line], at, [&](desk::notes::Note& note) { return note.setKey(1, !lines[line].key); });
+  }
+
+  std::optional<Edit>
+  setWhen(std::string_view page, const std::vector<Line>& lines, std::size_t line, Cursor at, const std::optional<When>& when) {
+    if (line >= lines.size() || lines[line].code || !lines[line].pictures.empty() || whenOf(page, lines[line]) == when) {
+      return std::nullopt;
+    }
+    std::optional<Edit> edit =
+        byNote(page, lines[line], at, [&](desk::notes::Note& note) { return note.setWhen(1, when); });
+    if (!edit) {
+      return std::nullopt;
+    }
+    // Only what differs, so that a caret elsewhere on the line stays where it is.
+    const std::string_view old = slice(page, edit->first, edit->last);
+    const std::string& now = edit->text;
+    const auto continues = [](char c) { return (static_cast<unsigned char>(c) & 0xC0U) == 0x80U; };
+    const std::size_t common = std::min(old.size(), now.size());
+    std::size_t first = 0;
+    while (first < common && old[first] == now[first]) {
+      ++first;
+    }
+    while (first > 0 && first < now.size() && continues(now[first])) {
+      --first;
+    }
+    std::size_t tail = 0;
+    while (tail < common - first && old[old.size() - tail - 1] == now[now.size() - tail - 1]) {
+      ++tail;
+    }
+    while (tail > 0 && continues(now[now.size() - tail])) {
+      --tail;
+    }
+    edit->last -= tail;
+    edit->first += first;
+    edit->text = now.substr(first, now.size() - first - tail);
+    const auto moved = [&](std::size_t p) {
+      if (p <= edit->first) {
+        return p;
+      }
+      return p >= edit->last ? p - (edit->last - edit->first) + edit->text.size() : edit->first + edit->text.size();
+    };
+    edit->anchor = moved(at.anchor);
+    edit->caret = moved(at.caret);
+    return edit;
+  }
+
+  std::optional<When> whenOf(std::string_view page, const Line& line) {
+    const auto note = desk::notes::Note::parse("\n" + std::string(slice(page, line.first, line.end)) + "\n");
+    return note.lines().size() > 1 ? note.lines()[1].when : std::nullopt;
   }
 
   std::optional<Edit> toggleList(std::string_view page, const std::vector<Line>& lines, Cursor at, LineKind kind) {

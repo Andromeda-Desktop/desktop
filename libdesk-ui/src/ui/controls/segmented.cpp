@@ -48,7 +48,7 @@ Segmented::Segmented() {
           .axis = RovingListNavAxis::Horizontal,
           .mode = RovingListNavMode::FollowFocus,
           .scrollIntoView = {},
-          .syncIndexFromSelection = [this] { return m_selected; },
+          .syncIndexFromSelection = [this] { return m_selected < m_buttons.size() ? m_selected : 0; },
       }
   );
   m_rovingNav.bindFocusArea(m_focusArea);
@@ -101,6 +101,16 @@ void Segmented::setSelectedIndex(std::size_t index) {
   if (m_onChange) {
     m_onChange(index);
   }
+}
+
+void Segmented::clearSelection() {
+  if (m_selected >= m_buttons.size()) {
+    return;
+  }
+  m_selected = m_buttons.size();
+  refreshVariants();
+  crossWeights();
+  placeLens(true);
 }
 
 void Segmented::setFontSize(float size) {
@@ -276,7 +286,17 @@ void Segmented::applyButtonMetrics(Button& button) const {
   }
 
   button.setMinHeight((Tokens::componentSegmentedHeight - Tokens::componentSegmentedInset - Tokens::componentSegmentedInset) * m_scale);
-  button.setPadding(0.0F, Style::spaceMd * m_scale);
+  button.setPadding(0.0F, m_segmentPadding.value_or(Style::spaceMd) * m_scale);
+}
+
+void Segmented::setSegmentPadding(float padding) {
+  m_segmentPadding = padding;
+  for (Button* btn : m_buttons) {
+    if (btn != nullptr) {
+      applyButtonMetrics(*btn);
+    }
+  }
+  markLayoutDirty();
 }
 
 void Segmented::setEqualSegmentWidths(bool equalWidths) {
