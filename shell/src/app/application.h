@@ -27,6 +27,7 @@
 #include "idle/idle_inhibitor.h"
 #include "idle/idle_manager.h"
 #include "idle/presence_watch.h"
+#include "idle/screen_off_lock.h"
 #include "idle/plugin_idle_watches.h"
 #include "shell/polkit/askpass_broker.h"
 #include "shell/polkit/auth_dialog_state.h"
@@ -108,6 +109,7 @@
 #include "wayland/text_input_service.h"
 #include "compositors/virtual_keyboard_service.h"
 #include "compositors/shell_wayland_connection.h"
+#include "countdown/countdown_service.h"
 
 #include <atomic>
 #include <cstdint>
@@ -282,7 +284,13 @@ private:
   void refreshWallpaperAccent(bool forSettingsRow = false);
   bool runShellCommandBlocking(const std::string& command);
   bool runIdleAction(const IdleActionRequest& action);
+  // A timer keeps the computer from its idle sleep, but not down to an empty battery.
+  [[nodiscard]] bool timerHoldsSleep() const;
+  // Runs the idle sleep a timer held back, once nothing holds it and the computer is still idle.
+  void sleepAfterTimers();
   bool setOutputPower(bool on);
+  // lockscreen.lock_after_screen_off.
+  void syncScreenOffLock();
   // Lock helper slots stop under the power-saver profile and on outputs that are off.
   void syncLockStreamPause();
   void onIconThemeChanged();
@@ -373,6 +381,8 @@ private:
   std::string m_configNoticeText; // the problem list that notice shows
   CalendarService m_calendarService;
   CalendarReminderMonitor m_calendarReminderMonitor{m_configService, m_notificationManager};
+  CountdownService m_countdownService{m_configService, m_notificationManager};
+  std::optional<IdleActionRequest> m_sleepAfterTimers;
   std::unique_ptr<SessionBus> m_bus;
   std::unique_ptr<SessionActivityWatch> m_sessionActivity;
   // Set when the early session bus connection fails. Reported once i18n has been
@@ -385,6 +395,8 @@ private:
   std::unique_ptr<PowerConfigService> m_powerConfigService;
   LockBeforeSleep m_lockBeforeSleep{lockBeforeSleepHooks()};
   LatestRequest m_outputPowerRequest;
+  ScreenOffLock m_screenOffLock;
+  Timer m_screenOffLockTimer;
   std::unique_ptr<AccountsService> m_accountsService;
   std::unique_ptr<SystemMonitorService> m_systemMonitor;
   // Created on the first Activity request; samples only under a lease.

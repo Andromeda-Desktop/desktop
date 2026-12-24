@@ -1,5 +1,7 @@
 #pragma once
 
+#include "shell/lockscreen/lock_prompt_hint.h"
+
 #include "capture/screencopy_capture.h"
 #include "config/config_service.h"
 #include "core/timer_manager.h"
@@ -21,8 +23,11 @@
 #include "shell/lockscreen/lock_cards.h"
 #include "shell/lockscreen/lock_intro.h"
 #include "shell/lockscreen/lock_phone_row.h"
+#include "shell/lockscreen/lock_timer_card.h"
+#include "shell/lockscreen/lock_timers.h"
 #include "shell/lockscreen/lockscreen_login_box.h"
 #include "shell/lockscreen/lockscreen_transition.h"
+#include "shell/lockscreen/password_requirement.h"
 #include "wayland/surface.h"
 
 #include <array>
@@ -91,13 +96,23 @@ public:
   void setKeyboardIndicators(bool capsLock, bool hasMultipleLayouts, bool layoutSwitchable, std::string layoutLabel);
   // Auth facts the Andromeda column shows beyond the status line.
   struct AuthExtras {
-    bool passwordOnly = false;
+    PasswordRequirement::Reason passwordReason = PasswordRequirement::Reason::None;
+    // What the PAM stack asks for now in place of the password ("Verification code"); empty = the password.
+    std::string prompt;
     // The last error was a wrong password (shake), not a PAM error.
     bool rejected = false;
     bool face = false;
     // Face unlock waits for a tap on its glyph or Enter with an empty field.
     bool faceOnRequest = false;
     bool fingerprint = false;
+    // Off until the next lock: too many face misses, the camera unusable, too many fingerprint misses.
+    bool faceExhausted = false;
+    bool faceUnavailable = false;
+    bool fingerprintLockedOut = false;
+    bool fingerprintBusy = false;
+    bool fingerprintPaused = false;
+    // The system's notice on the last refused password (PAM), until the next attempt.
+    std::string accountNotice;
     // What each check is doing now (the unlock glyphs' look); the counts go up once per miss.
     BiometricActivity faceActivity = BiometricActivity::Idle;
     BiometricActivity fingerprintActivity = BiometricActivity::Idle;
@@ -139,6 +154,7 @@ public:
   );
   void setPhoneServices(const LinkPhoneState* link);
   void setNoticeProvider(LockNoticeProvider notices);
+  void setTimers(LockTimers timers);
   void setOpenPlayer(LockOpenPlayer openPlayer) { m_openPlayer = std::move(openPlayer); }
   void selectAllPassword();
   void clearPasswordSelection();
@@ -231,6 +247,7 @@ private:
   void releaseCaptureTextures();
   void layoutScene(std::uint32_t width, std::uint32_t height);
   void updateCopy();
+  void updateAccessibleField();
   void syncRegularExtras(Renderer& renderer);
   void rebuildSessionButtons();
   void ensureLayoutChipInPasswordRow();
@@ -250,6 +267,7 @@ private:
   void startRyokuStepping(RyokuScene& ryoku);
   [[nodiscard]] lockscreen_login_box::LoginBoxStyle resolveLoginStyle() const;
   [[nodiscard]] bool isLoginBoxEnabled() const;
+  [[nodiscard]] lock_prompt::Input promptInput() const;
   [[nodiscard]] std::string resolveStatusText(const lockscreen_login_box::LoginBoxStyle& style, bool& isError) const;
   [[nodiscard]] bool passwordFieldContainsPoint(float sceneX, float sceneY) const;
   void focusPasswordField();
@@ -273,6 +291,7 @@ private:
   // Andromeda theme: media card, chips, Glance cards, Split widgets (rulebook 9.15).
   LockCards m_cards;
   LockCallCard m_callCard;
+  LockTimerCard m_timerCard;
   // Session button + power menu (rulebook 9.15): Sleep, Restart, Shut down.
   AuthChrome m_chrome;
   LockAlert m_alert;
@@ -299,6 +318,7 @@ private:
   std::string m_declinePending;
   const LinkPhoneState* m_link = nullptr;
   LockNoticeProvider m_notices;
+  LockTimers m_timers;
   LockOpenPlayer m_openPlayer;
   Flex* m_infoRow = nullptr;
   Flex* m_mediaBlock = nullptr;
@@ -341,6 +361,8 @@ private:
   std::uint32_t m_clockGradientTo = 0;
   Timer m_andromedaClock;
   Timer m_glanceIdle;
+  // The next second of the timer card.
+  Timer m_timerSecond;
   // Clock style font file -> the family fontconfig registered it under.
   std::uint32_t m_configuredWidth = 0;
   std::uint32_t m_configuredHeight = 0;

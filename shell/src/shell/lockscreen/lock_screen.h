@@ -2,6 +2,7 @@
 
 #include "auth/biometric_activity.h"
 #include "auth/pam_authenticator.h"
+#include "auth/pam_prompt_channel.h"
 #include "capture/screencopy_capture.h"
 #include "core/latest_request.h"
 #include "core/timer_manager.h"
@@ -10,7 +11,9 @@
 #include "shell/lockscreen/lock_cards.h"
 #include "shell/lockscreen/lock_intro.h"
 #include "shell/lockscreen/lock_lifecycle.h"
+#include "shell/lockscreen/lock_timers.h"
 #include "shell/lockscreen/lockscreen_transition.h"
+#include "shell/lockscreen/password_requirement.h"
 
 #include <cstdint>
 #include <functional>
@@ -72,6 +75,8 @@ public:
   void setRemote(LockClient* client);
   [[nodiscard]] bool remote() const noexcept;
   void setNoticeProvider(LockNoticeProvider notices);
+  // Call requestUpdate() when the list changes.
+  void setTimers(LockTimers timers);
   void setOpenPlayer(LockOpenPlayer openPlayer);
   // Wall-clock ms of each rejected password since the last unlock; clears it.
   [[nodiscard]] std::vector<std::int64_t> takeRejectedWhileLocked() { return std::exchange(m_rejectedAt, {}); }
@@ -79,6 +84,8 @@ public:
   bool lock(bool relock = false) { return startLock(LockLifecycle::Relock::Plain, relock); }
   // Lock from the paired phone (Link): password only, no grace, until the next unlock.
   bool lockFromPhone(bool relock = false);
+  // The user's own "lock down": no grace, and face and fingerprint stay off until a password unlock.
+  bool lockDown();
   // Lock for a suspend: no grace, also when the lock is queued behind an unlock.
   bool lockForSleep(bool relock = false);
   // Battery and network for the status island; the keyboard layout comes from the surface indicators.
@@ -211,6 +218,11 @@ private:
   void handlePasswordEdited(const std::string& value);
   void tryAuthenticate();
   void handleAuthResult(LatestRequest::Ticket request, const PamAuthenticator::Result& result);
+  // The stack asks for more than the password: the field takes that answer next.
+  void showPamPrompt(
+      LatestRequest::Ticket request, const PamAuthenticator::Prompt& prompt, std::shared_ptr<PamPromptChannel> channel
+  );
+  void answerPamPrompt();
   void acceptBiometric();
   void invalidatePendingAuthentication();
   void startFingerprint();
@@ -225,6 +237,14 @@ private:
   void playIntroWhenSeen(LockIntro intro);
   bool startLock(const LockLifecycle::Request& request);
   [[nodiscard]] bool passwordOnly() const noexcept { return m_lifecycle.reason() == LockLifecycle::Relock::Phone; }
+  // Why face and fingerprint are off; None while they may unlock.
+  [[nodiscard]] PasswordRequirement::Reason passwordReason() const noexcept;
+  [[nodiscard]] bool biometricsAllowed() const noexcept {
+    return passwordReason() == PasswordRequirement::Reason::None;
+  }
+  void requirePassword(PasswordRequirement::Reason reason);
+  // Stops face and fingerprint in a held lock once a password is required, else arms the timer for its age limit.
+  void syncPasswordRequirement();
   [[nodiscard]] bool faceEnabled() const;
   [[nodiscard]] bool fingerprintEnabled() const;
   void startFace();
@@ -269,6 +289,12 @@ private:
   std::uint32_t m_faceMisses = 0;
   std::uint32_t m_fingerprintMisses = 0;
   bool m_authenticating = false;
+  // A password check that waits for the user's answer to a prompt of the PAM stack.
+  struct PamPrompt {
+    std::string text;
+    std::shared_ptr<PamPromptChannel> channel;
+  };
+  std::optional<PamPrompt> m_pamPrompt;
   LatestRequest m_authRequest;
   LockLifecycle m_lifecycle;
   bool m_desktopCapturesPrimed = false;
@@ -297,6 +323,7 @@ private:
   // Decline pressed on the call card: declined after the next successful unlock if that call still rings.
   std::string m_pendingDecline;
   LockNoticeProvider m_notices;
+  LockTimers m_timers;
   LockOpenPlayer m_openPlayer;
   Timer m_suspendTimeoutTimer;
   Timer m_outputPowerOffTimer;
@@ -309,6 +336,17 @@ private:
   Timer m_unlockTransitionTimer;
   std::vector<std::int64_t> m_rejectedAt;
   bool m_lastRejected = false;
+  // The fingerprint listened when the last password was sent; PAM's notice on its refusal.
+  bool m_fingerprintListened = false;
+  std::string m_accountNotice;
+  PasswordRequirement m_passwordRequirement;
+  Timer m_passwordAgeTimer;
+  // A reader answered in this process: only then does the lock screen explain why face and fingerprint are off.
+  bool m_biometricsSeen = false;
+  // Wrong passwords in this lock. The limit is pam_faillock's default `deny`, so a password lockout ends face and
+  // fingerprint too.
+  static constexpr int kMaxRejectedPasswords = 3;
+  int m_rejectedPasswords = 0;
   AuthColumn::Status m_statusIsland;
   std::uint32_t m_clockGradientFrom = 0;
   std::uint32_t m_clockGradientTo = 0;

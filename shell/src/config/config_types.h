@@ -147,7 +147,7 @@ enum class SessionActionButtonVariant : std::uint8_t {
 };
 
 struct SessionPanelActionConfig {
-  // "lock" | "logout" | "suspend" | "lock_and_suspend" | "reboot" | "reboot_uefi" | "shutdown" | "hibernate" |
+  // "lock" | "lock_down" | "logout" | "suspend" | "lock_and_suspend" | "reboot" | "reboot_uefi" | "shutdown" | "hibernate" |
   // "suspend_then_hibernate" | "command"
   std::string action;
   bool enabled = true;
@@ -490,6 +490,8 @@ struct LockscreenConfig {
   // Lock on PrepareForSleep (lid close / systemctl suspend) via logind sleep-delay inhibit.
   // Distinct from idle/session lock_and_suspend actions.
   bool lockBeforeSuspend = true;
+  // Lock a few seconds after every screen went off (idle, a key, IPC): waking the screen needs the password.
+  bool lockAfterScreenOff = true;
   // Do Not Disturb while locked; a Do Not Disturb the user started before locking stays on after unlock.
   bool dnd = false;
   // Opt-in convenience window: allow passwordless unlock for this many seconds
@@ -568,6 +570,10 @@ struct LockscreenConfig {
 
 [[nodiscard]] inline bool shouldLockBeforeSuspend(const LockscreenConfig& lockscreen) noexcept {
   return lockscreen.enabled && lockscreen.lockBeforeSuspend;
+}
+
+[[nodiscard]] inline bool shouldLockAfterScreenOff(const LockscreenConfig& lockscreen) noexcept {
+  return lockscreen.enabled && lockscreen.lockAfterScreenOff;
 }
 
 template <typename T> struct EnumOption {
@@ -1514,8 +1520,8 @@ struct PluginsConfig {
   bool operator==(const PluginsConfig&) const = default;
 };
 
-// Default sources seeded when [plugins] declares no [[plugins.source]]: the
-// official + community plugin repos.
+// Default sources seeded when [plugins] declares no [[plugins.source]]. Empty: a source runs code on the user's
+// machine, so only one that Andromeda controls may ship here.
 [[nodiscard]] std::vector<PluginSourceConfig> defaultPluginSources();
 [[nodiscard]] bool isDefaultPluginSourceName(std::string_view name);
 // Whether the background auto-update mode covers `source` (kind, enabled state, and
