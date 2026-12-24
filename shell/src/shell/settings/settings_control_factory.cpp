@@ -108,27 +108,41 @@ namespace {
     }
   }
 
-  // A press anywhere on `row` opens it, and its other controls stay above the press area. It takes `hover` and `press`
-  // meanwhile, and its own fill after.
+  // Whether something but `opener` in `node` takes a press.
+  bool hasOtherControl(Node& node, const page_rows::RowOpener& opener) {
+    return &node != &opener
+        && (isRowControl(&node) || std::ranges::any_of(node.children(), [&opener](const auto& child) {
+              return hasOtherControl(*child, opener);
+            }));
+  }
+
+  // A press anywhere on `row` opens it, but for its other controls. It takes `hover` and `press` meanwhile, and its own
+  // fill after.
   void coverWithOpener(
       Flex& row, page_rows::RowOpener& opener, const ColorSpec& hover, const ColorSpec& press, const ColorSpec& rest
   ) {
-    for (const auto& child : row.children()) {
-      RowScan scan;
-      scanRow(*child, child.get(), scan);
-      if (child.get() != &opener && (isRowControl(child.get()) || scan.controls > 0)) {
-        child->setZIndex(2);
-      }
-    }
     opener.setHitTestVisible(false);
-    auto area = ui::inputArea({.cursorShape = CursorShape::Pointer});
-    area->setOnClick([&opener](const InputArea::PointerData&) { opener.open(); });
-    area->setOnEnter([&row, hover](const InputArea::PointerData&) { row.setFill(hover); });
-    area->setOnLeave([&row, rest] { row.setFill(rest); });
-    area->setOnPress([&row, hover, press](const InputArea::PointerData& pointer) {
-      row.setFill(pointer.pressed ? press : hover);
-    });
-    row.setCover(std::move(area));
+    const auto cover = [&](this const auto& self, Flex& part) -> void {
+      for (const auto& child : part.children()) {
+        if (!hasOtherControl(*child, opener)) {
+          continue;
+        }
+        // Above the press area, so around the controls in it goes one more.
+        child->setZIndex(2);
+        if (auto* inner = isRowControl(child.get()) ? nullptr : dynamic_cast<Flex*>(child.get()); inner != nullptr) {
+          self(*inner);
+        }
+      }
+      auto area = ui::inputArea({.cursorShape = CursorShape::Pointer});
+      area->setOnClick([&opener](const InputArea::PointerData&) { opener.open(); });
+      area->setOnEnter([&row, hover](const InputArea::PointerData&) { row.setFill(hover); });
+      area->setOnLeave([&row, rest] { row.setFill(rest); });
+      area->setOnPress([&row, hover, press](const InputArea::PointerData& pointer) {
+        row.setFill(pointer.pressed ? press : hover);
+      });
+      part.setCover(std::move(area));
+    };
+    cover(row);
   }
 
   // A row with an arrow.

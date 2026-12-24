@@ -1617,6 +1617,7 @@ if build_tests
     'settings_page_columns',
     'settings_pages',
     'settings_search',
+    'settings_tile_open',
     'settings_choices',
     'settings_duration_choices',
     'settings_update_problem',
