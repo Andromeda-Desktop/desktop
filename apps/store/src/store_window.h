@@ -53,6 +53,8 @@ private:
   [[nodiscard]] desk::FileChooser& chooser();
   void pickSource(const StoreApp& app, Node& button);
   void askGoBack(const StoreUpdated& app);
+  void writeReview(const StoreApp& app);
+  void takeBackReview(const std::string& id);
   // The system's own updates, asked for when their page first shows.
   [[nodiscard]] SoftwareUpdateService* systemUpdates();
   void openUpdateSettings();

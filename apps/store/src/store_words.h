@@ -40,6 +40,11 @@ namespace store_words {
   // ("app-flatpak-org.kde.krita-1234.scope").
   [[nodiscard]] std::string appOfUnit(std::string_view name);
 
+  // A rounded number for people: "987", "54,000" or "1.1 million".
+  [[nodiscard]] std::string count(std::uint64_t number);
+  // The mean of ratings: "4.0".
+  [[nodiscard]] std::string rating(double mean);
+
   // A list of apps as a file for people: a line of what it is, then an app id and its name on each line.
   [[nodiscard]] std::string appList(const std::string& about, const std::vector<std::pair<std::string, std::string>>& apps);
   // The ids and names of such a file; anything that is no app id is left out.

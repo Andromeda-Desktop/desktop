@@ -59,6 +59,42 @@
       <arg name="id" type="s" direction="in" />
       <arg name="permissions" type="as" direction="out" />
     </method>
+    <!-- Whether the store may ask Flathub for download counts and GNOME's service (ODRS) for ratings: unasked, yes or no. -->
+    <method name="Opinions">
+      <arg name="answer" type="s" direction="out" />
+    </method>
+    <!-- The person's answer to that. Until it is yes, the four calls below fail with not-allowed and contact nobody. -->
+    <method name="AllowOpinions">
+      <arg name="yes" type="b" direction="in" />
+    </method>
+    <!-- How often Flathub sent the app out, in the last month and in all. Flathub is asked for one app at a time and at most
+         once a day, so ask when somebody opens the app's page. A failure means: show no number. -->
+    <method name="Downloads">
+      <arg name="id" type="s" direction="in" />
+      <arg name="month" type="t" direction="out" />
+      <arg name="all" type="t" direction="out" />
+    </method>
+    <!-- From the ratings service that GNOME runs for every desktop (ODRS), at most once a day for an app, and without saying
+         who asks. stars: how many people gave 1, 2, 3, 4 and 5. A review: stars (u), title, text, name, version, at (x, unix
+         seconds), mine (b, written here). The person's own comes first, then their language, then English. -->
+    <method name="Reviews">
+      <arg name="id" type="s" direction="in" />
+      <arg name="stars" type="at" direction="out" />
+      <arg name="reviews" type="aa{sv}" direction="out" />
+    </method>
+    <!-- Publishes a review for everybody to read: 1 to 5 stars, a title (3 to 70 letters), a text (15 to 3000) and the name
+         to show. Only of an app that is here, and one for each app. The app's version, the language and the distribution's
+         name go with it, and an identity made up for this one review. -->
+    <method name="WriteReview">
+      <arg name="id" type="s" direction="in" />
+      <arg name="stars" type="u" direction="in" />
+      <arg name="title" type="s" direction="in" />
+      <arg name="text" type="s" direction="in" />
+      <arg name="name" type="s" direction="in" />
+    </method>
+    <method name="TakeBackReview">
+      <arg name="id" type="s" direction="in" />
+    </method>
     <!-- Takes one permission of Offer from an app or gives it back; it counts from the app's next start. -->
     <method name="Refuse">
       <arg name="id" type="s" direction="in" />

@@ -6,6 +6,7 @@ mod access;
 mod catalogue;
 mod data;
 mod flatpak;
+mod opinions;
 mod packages;
 mod pictures;
 mod queue;

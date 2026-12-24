@@ -29,7 +29,7 @@ use crate::packages::{self, Distribution, Shelf};
 use crate::queue::{Cancel, Job, Kind, Queue, Row, Source, State};
 use crate::snap::{self, Snap};
 use crate::trials::{self, Step, Terms, Told, Trial, Trials};
-use crate::{access, pictures, shelves, stand_ins, updates};
+use crate::{access, opinions, pictures, shelves, stand_ins, updates};
 
 pub const PATH: &str = "/org/andromeda/Store1";
 /// Flathub publishes new versions all day; a catalogue this old is fetched again when something asks for the store.
@@ -270,6 +270,13 @@ impl Store {
         if let Some(iface) = Self::iface(conn).await {
             self.jobs_changed(iface.signal_emitter()).await.logged("emit jobs_changed");
         }
+    }
+
+    /// What a review says about this computer: the language and the distribution's name.
+    fn origin(&self) -> (String, String) {
+        let locale = self.0.languages.first().cloned().unwrap_or_else(|| "en".to_owned());
+        let distribution = self.0.distribution.as_ref().map_or("Linux", |d| d.name.as_str());
+        (locale, distribution.to_owned())
     }
 
     /// The apps of the catalogue that the distribution's packages or snaps brought. Blocking.
@@ -731,6 +738,85 @@ impl Store {
         let address = address.to_owned();
         let file = blocking(move || pictures::picture(&pictures::folder(), &address)).await.map_err(|e| failed(&e))?;
         Ok(file.to_string_lossy().into_owned())
+    }
+
+    /// Whether the store may ask Flathub for download counts and GNOME's service (ODRS) for ratings: unasked, yes or no.
+    async fn opinions(&self) -> Result<String, Error> {
+        let answer = blocking(opinions::allowed).await.map_err(|e| failed(&e))?;
+        Ok(answer.map_or("unasked", |yes| if yes { "yes" } else { "no" }).to_owned())
+    }
+
+    /// The person's answer to that. Until it is yes, the four calls below fail and contact nobody.
+    async fn allow_opinions(&self, yes: bool) -> Result<(), Error> {
+        blocking(move || opinions::allow(yes)).await.map_err(|e| failed(&e))
+    }
+
+    /// How often Flathub sent the app out: (in the last month, in all). Flathub is asked at most once a day for an app, and
+    /// only by this call, so a window asks when somebody opens the app's page.
+    async fn downloads(&self, id: &str) -> Result<(u64, u64), Error> {
+        let app = self.app(id)?;
+        blocking(move || {
+            opinions::check_allowed()?;
+            opinions::downloads(&opinions::folder(), &app.id)
+        })
+        .await
+        .map_err(|e| failed(&e))
+    }
+
+    /// What people think of the app, from the ratings service that GNOME runs (ODRS), asked at most once a day and without
+    /// an identity: (how many gave 1, 2, 3, 4 and 5 stars, reviews). A review has stars (u), title, text, name, version,
+    /// at (unix seconds) and mine (it was written here).
+    async fn reviews(&self, id: &str) -> Result<(Vec<u64>, Vec<Dict>), Error> {
+        let (app, languages) = (self.app(id)?, self.0.languages.clone());
+        let (stars, reviews) = blocking(move || {
+            opinions::check_allowed()?;
+            opinions::reviews(&opinions::folder(), &opinions::Own::file()?, &app.id, &languages)
+        })
+        .await
+        .map_err(|e| failed(&e))?;
+        let row = |review: opinions::Review| {
+            let mut dict = Dict::new();
+            put(&mut dict, "stars", review.stars);
+            put(&mut dict, "title", review.title);
+            put(&mut dict, "text", review.text);
+            put(&mut dict, "name", review.name);
+            put(&mut dict, "version", review.version);
+            put(&mut dict, "at", review.at);
+            put(&mut dict, "mine", review.mine);
+            dict
+        };
+        Ok((stars.to_vec(), reviews.into_iter().map(row).collect()))
+    }
+
+    /// Publishes a review of an app that is here, for everybody to read: 1 to 5 stars, a title, a text and the name to
+    /// show. With it go the app's version, the language and the distribution's name.
+    async fn write_review(&self, id: &str, stars: u32, title: &str, text: &str, name: &str) -> Result<(), Error> {
+        let app = self.app(id)?;
+        let this = self.clone();
+        let (title, text, name) = (title.to_owned(), text.to_owned(), name.to_owned());
+        blocking(move || {
+            opinions::check_allowed()?;
+            let here = flatpak::installed()?.into_iter().find(|a| a.0 == app.id).map(|a| a.2);
+            let elsewhere = || this.elsewhere(&Catalogue::of(vec![app.clone()])).pop().map(|e| e.version);
+            let version = here.or_else(elsewhere).ok_or_else(|| flatpak::not_installed(&app.id))?;
+            let review = opinions::Review { stars, title, text, name, version, at: now(), mine: true };
+            let (locale, distribution) = this.origin();
+            opinions::write(&opinions::folder(), &opinions::Own::file()?, &app.id, &review, &locale, &distribution)
+        })
+        .await
+        .map_err(|e| failed(&e))
+    }
+
+    /// Takes a review that was written here off the service.
+    async fn take_back_review(&self, id: &str) -> Result<(), Error> {
+        let (app, this) = (self.app(id)?, self.clone());
+        blocking(move || {
+            opinions::check_allowed()?;
+            let (locale, distribution) = this.origin();
+            opinions::take_back(&opinions::folder(), &opinions::Own::file()?, &app.id, &locale, &distribution)
+        })
+        .await
+        .map_err(|e| failed(&e))
     }
 
     /// The permissions of `Offer` that the user took from an app, without ":ro". Also for an app that is not installed.

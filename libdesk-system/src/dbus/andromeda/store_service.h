@@ -2,6 +2,7 @@
 
 #include "dbus/name_owner_watch.h"
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -144,6 +145,36 @@ struct StoreOffer {
   std::vector<std::string> permissions;
 };
 
+// How often Flathub sent an app out.
+struct StoreDownloads {
+  std::uint64_t month = 0;
+  std::uint64_t all = 0;
+};
+
+struct StoreReview {
+  // 1 to 5.
+  std::uint32_t stars = 0;
+  std::string title;
+  std::string text;
+  // Of whoever wrote it, as they gave it.
+  std::string name;
+  std::string version;
+  std::int64_t at = 0;
+  // Written on this computer.
+  bool mine = false;
+};
+
+struct StoreRatings {
+  // How many people gave 1, 2, 3, 4 and 5 stars.
+  std::array<std::uint64_t, 5> stars{};
+  // The person's own first, then the ones in their language, then the English ones; the latest first.
+  std::vector<StoreReview> reviews;
+
+  [[nodiscard]] std::uint64_t count() const noexcept;
+  // 0 without ratings.
+  [[nodiscard]] double average() const noexcept;
+};
+
 struct StoreJob {
   std::uint32_t number = 0;
   // install, remove, update, back (to the version before) or shared (what apps share; `app` is empty).
@@ -252,6 +283,15 @@ public:
   void goBack(const std::string& id, Failed failed);
   // Says no to the version that updates() offers, or takes the no back.
   void keep(const std::string& id, bool keep, std::function<void()> done);
+  // Whether the store may ask what others make of an app: "unasked", "yes" or "no"; empty when it cannot be reached.
+  void opinions(std::function<void(std::string answer)> done);
+  void allowOpinions(bool yes, std::function<void()> done);
+  // Both ask a service about this one app; nullopt when it does not answer, or when nobody said yes to asking.
+  void downloads(const std::string& id, std::function<void(std::optional<StoreDownloads>)> done);
+  void reviews(const std::string& id, std::function<void(std::optional<StoreRatings>)> done);
+  // Publishes a review for everybody to read; `done` gets the reason of a failure, or nothing.
+  void writeReview(const std::string& id, const StoreReview& review, Failed done);
+  void takeBackReview(const std::string& id, Failed done);
   // Fetches Flathub's list again.
   void refresh();
   void setInstalledCallback(std::function<void()> callback) { m_onInstalled = std::move(callback); }

@@ -77,6 +77,63 @@ def run(*args, env):
     return done.stdout
 
 
+class Opinions(http.server.BaseHTTPRequestHandler):
+    """Flathub's download counts and the ratings service, as both answer. Nothing here reaches the real ones."""
+    asked, reviews, dead, refuses, slow_to_show = [], [], False, False, False
+    # Bytes that every GET gets in place of its answer.
+    odd = None
+    KEY = "key-of-"
+
+    def answer(self, value, code=200):
+        body = value if isinstance(value, bytes) else json.dumps(value).encode()
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self.asked.append((self.path, {k.lower(): v for k, v in self.headers.items()}, None))
+        what, app = self.path.rsplit("/", 1)
+        shown = [r for r in self.reviews if r["app_id"] == app and not self.slow_to_show]
+        if self.dead:
+            self.answer({}, 500)
+        elif self.odd is not None:
+            self.answer(self.odd)
+        elif what == "/stats":
+            self.answer({"id": app, "installs_total": 4018969, "installs_last_month": 54486, "installs_per_day": {}})
+        elif what == "/odrs/ratings":
+            stars = {f"star{n}": sum(r["rating"] == n * 20 for r in shown) for n in range(6)}
+            self.answer(stars | {"total": len(shown)} if shown else [])
+        else:
+            self.answer(shown)
+
+    def do_POST(self):
+        sent = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.asked.append((self.path, {k.lower(): v for k, v in self.headers.items()}, sent))
+        what = self.path.rsplit("/", 1)[1]
+        if what == "fetch":
+            self.answer([{"app_id": sent["app_id"], "user_hash": sent["user_hash"], "user_skey": self.KEY + sent["user_hash"]}])
+        elif self.refuses or sent["user_skey"] != self.KEY + sent["user_hash"]:
+            self.answer({"success": False, "msg": "invalid user_skey"})
+        elif what == "submit":
+            self.reviews.append(review(sent["app_id"], sent["rating"], sent["summary"], sent["description"],
+                                       user_hash=sent["user_hash"], user_display=sent["user_display"], version=sent["version"],
+                                       locale=sent["locale"], date_created=time.time()))
+            self.answer({"success": True, "msg": "created"})
+        else:
+            self.reviews[:] = [r for r in self.reviews if r["review_id"] != sent["review_id"]]
+            self.answer({"success": True, "msg": "removed"})
+
+    def log_message(self, *_):
+        pass
+
+
+def review(app, rating, title, text, **more):
+    return {"app_id": app, "rating": rating, "summary": title, "description": text, "user_hash": "someone", "locale": "en_US",
+            "user_display": "Ada", "version": "1", "date_created": 1.7e9 + 0.25, "karma_up": 0, "karma_down": 0, "reported": 0,
+            "review_id": len(Opinions.reviews) + 1000} | more
+
+
 class Snapd(http.server.BaseHTTPRequestHandler):
     """What the store asks snapd: one snap for Photos, whose install takes two looks."""
     here, asked, looks = False, [], 0
@@ -511,6 +568,112 @@ def main():
         check("files of the trial go with it", not photos.parent.parent.exists())
         check("what is gone cannot be kept", call("KeepTried", "(s)", "org.test.Photos") is False)
         helper.kill()
+
+        # What others make of an app. Both services are the stand-in above.
+        daemon.terminate()
+        daemon.wait(10)
+        opinions = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Opinions)
+        threading.Thread(target=opinions.serve_forever, daemon=True).start()
+        env["ANDROMEDA_STORE_OPINIONS"] = f"http://127.0.0.1:{opinions.server_port}"
+        cache, state = home / ".cache/andromeda/store/opinions", tmp / "state/andromeda/store"
+
+        def restart():
+            """Forgets that a service failed a moment ago."""
+            daemon.terminate()
+            daemon.wait(10)
+            started = subprocess.Popen([BIN], env=env, stderr=log.open("a"))
+            until("the name", owned)
+            return started
+
+        daemon = subprocess.Popen([BIN], env=env, stderr=log.open("a"))
+        until("the name", owned)
+        Opinions.reviews += [review("org.test.Paint", 80, "Good", "It draws what I want."),
+                             review("org.test.Paint", 100, "Gut", "Malt alles.", locale="de_DE")]
+        check("nobody was asked yet", call("Opinions") == "unasked")
+        for _ in range(2):
+            call("Downloads", "(s)", "org.test.Paint", error="Failed")
+            call("Reviews", "(s)", "org.test.Paint", error="Failed")
+            call("WriteReview", "(susss)", "org.test.Paint", 4, "Nice", "Long enough to be one.", "A", error="Failed")
+            call("AllowOpinions", "(b)", False)
+        check("without a yes nothing is asked", call("Opinions") == "no" and Opinions.asked == [])
+        call("AllowOpinions", "(b)", True)
+        check("looking at the store asks nothing", call("Opinions") == "yes" and call("Search", "(su)", "paint", 5)
+              and call("AppPage", "(s)", "org.test.Paint") and Opinions.asked == [])
+        check("the downloads of an app", call("Downloads", "(s)", "org.test.Paint") == (54486, 4018969))
+        stars, reviews = call("Reviews", "(s)", "org.test.Paint")
+        check("its ratings, and the reviews one can read", stars == [0, 0, 0, 1, 1] and [r["title"] for r in reviews] == ["Good"]
+              and reviews[0] == {"stars": 4, "title": "Good", "text": "It draws what I want.", "name": "Ada", "version": "1",
+                                 "at": 1700000000, "mine": False})
+        first = list(Opinions.asked)
+        check("each is asked for this one app only", [path for path, *_ in first]
+              == ["/stats/org.test.Paint", "/odrs/ratings/org.test.Paint", "/odrs/app/org.test.Paint"])
+        check("and hears nothing about the person", all(set(headers) <= {"host", "user-agent", "accept", "accept-encoding"}
+              and STORE.fullmatch(headers["user-agent"]) for _, headers, _ in first))
+        daemon = restart()
+        call("Downloads", "(s)", "org.test.Paint")
+        call("Reviews", "(s)", "org.test.Paint")
+        check("a day's answers are kept", Opinions.asked == first)
+        call("Downloads", "(s)", "org.test.Nothing", error="UnknownApp")
+        check("only apps of the store are asked about", Opinions.asked == first)
+        check("nobody rated it", call("Reviews", "(s)", "org.test.Photos") == ([0] * 5, [])
+              and Opinions.asked.pop()[0] == "/odrs/ratings/org.test.Photos")
+
+        call("WriteReview", "(susss)", "org.test.Paint", 4, "Nice", "Long enough to be one.", "A", error="Failed")
+        ended(call("Install", "(s)", "org.test.Paint"), "done")
+        for stars, title, text, name in ((0, "Nice", "Long enough to be one.", "A"), (6, "Nice", "Long enough to be one.", "A"),
+                                         (4, "N", "Long enough to be one.", "A"), (4, "Nice", "Short", "A"),
+                                         (4, "Nice", "Long enough to be one.", " ")):
+            call("WriteReview", "(susss)", "org.test.Paint", stars, title, text, name, error="Failed")
+        check("only an app that is here gets a review, and only a whole one", Opinions.asked == first)
+        Opinions.refuses = True
+        call("WriteReview", "(susss)", "org.test.Paint", 4, "Nice", "Long enough to be one.", "A", error="Failed")
+        check("a refused review leaves nothing behind", "org.test.Paint" not in (state / "reviews").read_text())
+        Opinions.refuses, Opinions.slow_to_show = False, True
+        call("WriteReview", "(susss)", "org.test.Paint", 4, " Nice ", "Long enough to be one.", "A")
+        _, reviews = call("Reviews", "(s)", "org.test.Paint")
+        check("a review shows at once, before the service shows it", [(r["title"], r["mine"], r["stars"]) for r in reviews] == [("Nice", True, 4)])
+        Opinions.slow_to_show = False
+        sent = next(message for path, _, message in reversed(Opinions.asked) if path.endswith("submit"))
+        check("what it sends", {k: v for k, v in sent.items() if not k.startswith("user_")} == {
+            "app_id": "org.test.Paint", "locale": sent["locale"], "distro": sent["distro"], "version": "1.4",
+            "summary": "Nice", "description": "Long enough to be one.", "rating": 80} and sent["user_display"] == "A")
+        call("WriteReview", "(susss)", "org.test.Paint", 4, "Again", "Long enough to be one.", "A", error="Failed")
+        ended(call("Install", "(s)", "org.test.Photos"), "done")
+        call("WriteReview", "(susss)", "org.test.Photos", 5, "Fine", "Long enough to be one.", "A")
+        mine = [r for r in Opinions.reviews if r["user_hash"] != "someone"]
+        check("two reviews have two identities", len({r["user_hash"] for r in mine}) == 2 == len(mine))
+        check("the notes about them are for this user only", (state / "reviews").stat().st_mode & 0o77 == 0)
+        shutil.rmtree(cache)
+        call("TakeBackReview", "(s)", "org.test.Paint")
+        check("it can be taken back", [r["summary"] for r in Opinions.reviews] == ["Good", "Gut", "Fine"]
+              and not any(r["mine"] for r in call("Reviews", "(s)", "org.test.Paint")[1]))
+        call("TakeBackReview", "(s)", "org.test.Paint", error="Failed")
+        check("the review of the other app is still ours", call("Reviews", "(s)", "org.test.Photos")[1][0]["mine"])
+
+        shutil.rmtree(cache)
+        Opinions.dead = True
+        count = len(Opinions.asked)
+        for _ in range(3):
+            call("Downloads", "(s)", "org.test.Paint", error="Failed")
+            call("Reviews", "(s)", "org.test.Paint", error="Failed")
+        check("a service that fails is left alone for a while", len(Opinions.asked) == count + 2)
+        Opinions.dead = False
+        # The services change, or something in between answers for them.
+        for odd in (b"", b"<html>Just a moment...</html>", b"[]x", b"{}", b"null", b'{"error": "moved"}',
+                    b'{"installs_total": "4018969", "installs_last_month": "54486", "star1": "1", "total": 1}',
+                    b'{"installs_total": -1, "installs_last_month": -1, "star1": -1, "star2": 0, "star3": 0, "star4": 0, "star5": 0}'):
+            Opinions.odd = odd
+            daemon = restart()
+            call("Downloads", "(s)", "org.test.Paint", error="Failed")
+            call("Reviews", "(s)", "org.test.Paint", error="Failed")
+        check("a changed or broken answer is no count and no rating, and is not kept",
+              not list(cache.glob("org.test.Paint.*")))
+        Opinions.odd = None
+        daemon = restart()
+        check("the next good answer counts at once", call("Downloads", "(s)", "org.test.Paint") == (54486, 4018969)
+              and sum(call("Reviews", "(s)", "org.test.Paint")[0]) == 2)
+        for app in ("Paint", "Photos"):
+            ended(call("Remove", "(sb)", f"org.test.{app}", False), "done")
 
         # A computer with Arch's packages and with snaps. The password part is a stand-in (apps_bus.py tests the real one).
         daemon.terminate()

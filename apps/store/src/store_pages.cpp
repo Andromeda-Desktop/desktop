@@ -101,6 +101,9 @@ std::unique_ptr<Flex> StorePages::build(StoreVisit& visit, float width, float he
   case Page::Sets:
     sets(*page, visit, inner);
     break;
+  case Page::Reviews:
+    reviews(*page, route.about, inner);
+    break;
   }
   scroll->content()->addChild(std::move(page));
   auto content = ui::column({.align = FlexAlign::Stretch, .height = height});
@@ -387,7 +390,7 @@ std::unique_ptr<Flex> StorePages::comparedCard(const StoreApp& app, bool first, 
   return card;
 }
 
-std::unique_ptr<Flex> StorePages::appHeader(const StoreApp& app) {
+std::unique_ptr<Flex> StorePages::appHeader(const StoreApp& app, bool wide) {
   const float s = m_parts.scale();
   StoreData& data = m_parts.data();
   auto head = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP20 * s});
@@ -399,6 +402,9 @@ std::unique_ptr<Flex> StorePages::appHeader(const StoreApp& app) {
   StoreApp made = app;
   made.verified = app.verified && data.source(app.id).source == "flathub";
   words->addChild(m_parts.maker(made, Tokens::typeBody.size));
+  if (data.opinions() == StoreData::Opinions::Yes) {
+    words->addChild(standing(app, wide));
+  }
   head->addChild(std::move(words));
 
   const auto* offer = data.offer(app.id);
@@ -744,6 +750,10 @@ std::unique_ptr<Flex> StorePages::facts(const StorePage& page) {
     box->addChild(line());
     box->addChild(pair(tr("fact.on-disk"), formatFileSize((*offer)->installedBytes)));
   }
+  if (const auto* downloads = data.downloads(page.app.id); downloads != nullptr && downloads->has_value() && (*downloads)->all > 0) {
+    box->addChild(line());
+    box->addChild(pair(tr("fact.downloads"), store_words::count((*downloads)->all)));
+  }
   static constexpr std::array kLinks{"homepage", "bugtracker", "donation"};
   for (const char* kind : kLinks) {
     const auto link = std::ranges::find(page.links, kind, &std::pair<std::string, std::string>::first);
@@ -782,9 +792,9 @@ void StorePages::app(Flex& page, StoreVisit& visit, float width) {
     return;
   }
   const StorePage& shown = **known;
-  page.addChild(appHeader(shown.app));
-
   const bool wide = width >= kTwoColumns * s;
+  page.addChild(appHeader(shown.app, wide));
+
   const float side = kSide * s;
   const float main = wide ? width - side - Tokens::spaceP16 * s : width;
   auto left = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP24 * s, .minWidth = main, .maxWidth = main});
@@ -802,6 +812,7 @@ void StorePages::app(Flex& page, StoreVisit& visit, float width) {
     fresh->addChild(paragraphs(shown.releaseNotes));
     left->addChild(std::move(fresh));
   }
+  ratings(*left, shown.app, main);
   auto right = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * s, .minWidth = wide ? side : main,
                            .maxWidth = wide ? side : main});
   right->addChild(source(shown));

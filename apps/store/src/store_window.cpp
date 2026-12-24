@@ -106,6 +106,8 @@ void StoreWindow::startup() {
       .bringApps = [this] { bringApps(); },
       .goBack = [this](const StoreUpdated& app) { askGoBack(app); },
       .pickSource = [this](const StoreApp& app, Node& button) { pickSource(app, button); },
+      .write = [this](const StoreApp& app) { writeReview(app); },
+      .takeBack = [this](const std::string& id) { takeBackReview(id); },
       .system = [this] { return systemUpdates(); },
       .openUpdateSettings = [this] { openUpdateSettings(); },
   });
@@ -317,7 +319,7 @@ std::unique_ptr<Node> StoreWindow::buildSearch() {
 std::string StoreWindow::section() {
   // An app stands under the page it was opened from.
   std::size_t at = m_at;
-  while (at > 0 && m_visits[at]->route.page == Page::App) {
+  while (at > 0 && (m_visits[at]->route.page == Page::App || m_visits[at]->route.page == Page::Reviews)) {
     --at;
   }
   const StoreRoute& route = m_visits[at]->route;
@@ -341,6 +343,7 @@ std::string StoreWindow::section() {
     return task != nullptr ? "place:" + task->place : std::string();
   }
   case Page::App:
+  case Page::Reviews:
   case Page::Search:
     return {};
   }
@@ -539,6 +542,49 @@ void StoreWindow::askGoBack(const StoreUpdated& app) {
                     }}},
        .scale = m_window->uiScale()},
       [] {}
+  );
+}
+
+void StoreWindow::writeReview(const StoreApp& app) {
+  const auto draft = std::make_shared<StoreDraft>(StoreDraft{.app = app});
+  const auto close = [this] { m_window->dismissSheet(); };
+  const auto send = [this, draft] {
+    draft->sending = true;
+    rebuild();
+    const StoreReview review{.stars = draft->stars, .title = draft->title, .text = draft->text, .name = draft->who};
+    m_data->writeReview(draft->app.id, review, [this, draft](const std::string& reason) {
+      draft->sending = false;
+      if (m_window == nullptr) {
+        return;
+      }
+      if (reason.empty()) {
+        m_window->dismissSheet();
+        showToast(tr("reviews.published"));
+      } else {
+        draft->failed = tr("reviews.failed");
+      }
+      rebuild();
+    });
+  };
+  m_window->presentSheet([this, draft, send, close](float scale) {
+    return m_pages->reviewForm(draft, scale, {.changed = [this] { m_window->invalidate(); }, .send = send, .cancel = close});
+  }, close);
+}
+
+void StoreWindow::takeBackReview(const std::string& id) {
+  const auto close = [this] { m_window->dismissSheet(); };
+  m_window->presentAlert(
+      {.title = tr("reviews.take-back-title"), .body = tr("reviews.take-back-body"),
+       .buttons = {{.text = tr("cancel"), .onClick = close},
+                   {.text = tr("reviews.take-back"), .variant = ButtonVariant::Primary, .onClick = [this, close, id] {
+                      close();
+                      m_data->takeBackReview(id, [this](const std::string& reason) {
+                        showToast(tr(reason.empty() ? "reviews.taken-back" : "reviews.stays"));
+                        rebuild();
+                      });
+                    }}},
+       .scale = m_window->uiScale()},
+      close
   );
 }
 

@@ -3,8 +3,10 @@
 #include "core/log.h"
 #include "dbus/session_bus.h"
 
+#include <algorithm>
 #include <chrono>
 #include <map>
+#include <numeric>
 #include <sdbus-c++/IProxy.h>
 #include <sdbus-c++/Types.h>
 #include <utility>
@@ -389,6 +391,62 @@ void StoreBusService::sources(const std::string& id, std::function<void(std::vec
       sources.push_back(sourceFrom(row));
     }
     done(std::move(sources));
+  }, id);
+}
+
+std::uint64_t StoreRatings::count() const noexcept { return std::accumulate(stars.begin(), stars.end(), std::uint64_t{0}); }
+
+double StoreRatings::average() const noexcept {
+  double sum = 0.0;
+  for (std::size_t i = 0; i < stars.size(); ++i) {
+    sum += static_cast<double>(stars[i]) * static_cast<double>(i + 1);
+  }
+  return count() == 0 ? 0.0 : sum / static_cast<double>(count());
+}
+
+void StoreBusService::opinions(std::function<void(std::string)> done) {
+  ask<std::string>("Opinions", kSearchTimeout, [done](const auto& /*error*/, const std::string& answer) { done(answer); });
+}
+
+void StoreBusService::allowOpinions(bool yes, std::function<void()> done) {
+  ask<>("AllowOpinions", kSearchTimeout, [done](const auto& /*error*/) { done(); }, yes);
+}
+
+void StoreBusService::downloads(const std::string& id, std::function<void(std::optional<StoreDownloads>)> done) {
+  ask<std::uint64_t, std::uint64_t>("Downloads", kOfferTimeout, [done](const auto& error, std::uint64_t month, std::uint64_t all) {
+    done(error.has_value() ? std::nullopt : std::optional(StoreDownloads{.month = month, .all = all}));
+  }, id);
+}
+
+void StoreBusService::reviews(const std::string& id, std::function<void(std::optional<StoreRatings>)> done) {
+  using Stars = std::vector<std::uint64_t>;
+  using Rows = std::vector<VariantMap>;
+  ask<Stars, Rows>("Reviews", kOfferTimeout, [done](const auto& error, const Stars& stars, const Rows& rows) {
+    if (error.has_value()) {
+      done(std::nullopt);
+      return;
+    }
+    StoreRatings ratings;
+    std::copy_n(stars.begin(), std::min(stars.size(), ratings.stars.size()), ratings.stars.begin());
+    for (const VariantMap& row : rows) {
+      ratings.reviews.push_back({.stars = field<std::uint32_t>(row, "stars"), .title = field<std::string>(row, "title"),
+                                 .text = field<std::string>(row, "text"), .name = field<std::string>(row, "name"),
+                                 .version = field<std::string>(row, "version"), .at = field<std::int64_t>(row, "at"),
+                                 .mine = field<bool>(row, "mine")});
+    }
+    done(std::move(ratings));
+  }, id);
+}
+
+void StoreBusService::writeReview(const std::string& id, const StoreReview& review, Failed done) {
+  ask<>("WriteReview", kOfferTimeout, [done](const auto& error) {
+    done(error.has_value() ? reasonOf(error->getName(), error->getMessage()) : std::string());
+  }, id, review.stars, review.title, review.text, review.name);
+}
+
+void StoreBusService::takeBackReview(const std::string& id, Failed done) {
+  ask<>("TakeBackReview", kOfferTimeout, [done](const auto& error) {
+    done(error.has_value() ? reasonOf(error->getName(), error->getMessage()) : std::string());
   }, id);
 }
 
