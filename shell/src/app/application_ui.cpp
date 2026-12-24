@@ -1251,7 +1251,7 @@ void Application::initNotificationAndOsd() {
   TooltipManager::instance().initialize(
       m_wayland, [this] { return m_configService.config().accessibility.uiScale; }, &m_renderContext
   );
-  m_osdOverlay.initialize(m_wayland, m_compositorPlatform, &m_configService, &m_renderContext);
+  m_osdOverlay.initialize(&m_configService);
   m_toastOverlay.initialize(m_wayland, m_compositorPlatform, &m_configService, &m_renderContext);
   if (m_shelf) m_shelf->start(m_dirWatcher);
   m_liveActivity.initialize(m_wayland, &m_configService, &m_renderContext);
@@ -1319,7 +1319,7 @@ void Application::initNotificationAndOsd() {
   });
   (void)m_calendarService.addChangeCallback(m_liveActivity.refresher());
   m_osdOverlay.setIsland(
-      [this](const OsdContent& content) { return m_liveActivity.showOsd(content); },
+      [this](const OsdContent& content) { m_liveActivity.showOsd(content); },
       [this] { return m_liveActivity.osdVisible(); }
   );
   m_bar.setCenterIslandSpaceCallback(m_liveActivity.refresher());
@@ -1693,7 +1693,6 @@ void Application::initWidgetControllersAndCallbacks() {
         m_lockscreenWidgetsController.requestLayout();
         m_panelManager.requestLayout();
         m_lockScreen.onFontChanged();
-        m_osdOverlay.requestLayout();
         ContextMenuPopup::relayoutOpen();
         m_settingsWindow.onFontChanged();
         m_colorPickerDialogPopup.requestLayout();
@@ -1732,7 +1731,6 @@ void Application::initWidgetControllersAndCallbacks() {
         m_lockscreenWidgetsController.requestLayout();
         m_panelManager.requestLayout();
         m_lockScreen.onFontChanged();
-        m_osdOverlay.requestLayout();
         ContextMenuPopup::relayoutOpen();
         m_settingsWindow.onFontChanged();
         m_colorPickerDialogPopup.requestLayout();

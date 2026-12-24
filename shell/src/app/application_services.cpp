@@ -1150,7 +1150,6 @@ void Application::reconcileOutputSurfaces() {
   m_idleGraceOverlay.onOutputChange();
   m_idleInhibitor.onOutputChange();
   m_screenshotService.onOutputChange();
-  m_osdOverlay.onOutputChange();
   m_liveActivity.onOutputChange();
   m_windowSwitcher.onOutputChange();
   m_powerOverlay.onOutputChange();

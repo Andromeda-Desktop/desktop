@@ -141,9 +141,9 @@ public:
   void setExtraSources(HttpClient* http, std::function<PipeWireSpectrum*()> spectrum, CalendarService* calendar);
   // Date text at rest changes at midnight; the hover clock changes every minute.
   void onTimeTick();
-  // The island takes the OSD or the banner and returns true; false when the caller must show its own surface.
-  [[nodiscard]] bool showOsd(const OsdContent& content);
+  void showOsd(const OsdContent& content);
   [[nodiscard]] bool osdVisible() const;
+  // Returns whether the island takes the banner.
   [[nodiscard]] bool showBanner(const Notification& notification, NotificationEvent event);
   // Where a banner's Copy code action puts a one-time code it found in the notification; none: no Copy action.
   void setClipboard(ClipboardService* clipboard) { m_clipboard = clipboard; }
@@ -581,7 +581,6 @@ private:
   // (Dismissed) or hands it back with popupEnded. Call only while a banner shows; returns its id.
   std::uint32_t takeBanner();
   void syncVisibility();
-  [[nodiscard]] bool coversAllOutputs() const;
 
   WaylandConnection* m_wayland = nullptr;
   ConfigService* m_config = nullptr;

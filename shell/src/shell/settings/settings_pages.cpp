@@ -240,7 +240,6 @@ namespace settings {
         {"notification.history_retention_hours", "history"},
         {"notification.filter", "apps"},
         {"osd.enabled", "osd"},
-        {"osd.position", "osd"},
         // Displays
         {"nightlight.enabled", "night-light"},
         {"nightlight.temperature_night", "night-light"},

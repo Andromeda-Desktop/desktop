@@ -1411,7 +1411,6 @@ if build_tests
     'island_banner_swipe',
     'island_privacy_rows',
     'latest_request_model',
-    'osd_reveal',
     'input_area',
     'input_bidi',
     'input_dispatcher',

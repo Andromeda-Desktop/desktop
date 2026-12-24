@@ -770,8 +770,7 @@ namespace andromeda {
   }
 
   LayerSurface::Stacking LayerSurface::stacking() const {
-    static constexpr std::array<std::string_view, 3> kStatus = {
-        "andromeda-live-activity", "andromeda-osd", "andromeda-notification"};
+    static constexpr std::array<std::string_view, 2> kStatus = {"andromeda-live-activity", "andromeda-notification"};
     const char* ns = m_layerSurface != nullptr ? m_layerSurface->namespace_ : nullptr;
     if (ns == nullptr) {
       return Stacking::Normal;

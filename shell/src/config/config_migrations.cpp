@@ -473,6 +473,7 @@ namespace noctalia::config {
         {"idle", "pre_action_fade_seconds"},
         {"notification", "show_actions"},
         {"osd", "orientation"},
+        {"osd", "position"},
         {"osd", "position_vertical"},
         {"osd", "hide_delay_ms"},
         {"osd", "scale"},

@@ -360,28 +360,11 @@ void LiveActivityIsland::onTimeTick() {
 
 bool LiveActivityIsland::osdVisible() const { return m_osd.has_value(); }
 
-bool LiveActivityIsland::coversAllOutputs() const {
-  if (m_wayland == nullptr || m_instances.empty()) {
-    return false;
-  }
-  return std::ranges::all_of(m_wayland->outputs(), [this](const auto& output) {
-    if (!output.done || output.output == nullptr || !output.hasUsableGeometry()) {
-      return true;
-    }
-    return std::ranges::any_of(m_instances, [&output](const auto& inst) { return inst->output == output.output; });
-  });
-}
-
-bool LiveActivityIsland::showOsd(const OsdContent& content) {
+void LiveActivityIsland::showOsd(const OsdContent& content) {
   // An OSD briefly takes the island over a live activity; the activity face returns when the OSD ends.
-  if (everyIslandFullscreen()) {
-    return true;
+  if (!m_instances.empty() && !everyIslandFullscreen()) {
+    apply(m_queue.showOsd(content));
   }
-  if (!coversAllOutputs()) {
-    return false;
-  }
-  apply(m_queue.showOsd(content));
-  return true;
 }
 
 bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent event) {
@@ -552,8 +535,7 @@ void LiveActivityIsland::refreshNow() {
     inst->privacyRows = privacy;
     inst->privacyOpen = inst->privacyOpen && !privacy.empty();
   }
-  if (!coversAllOutputs() && m_osd.has_value()) {
-    // An output without an island cannot show the OSD; the OSD overlay shows the next one.
+  if (m_instances.empty() && m_osd.has_value()) {
     apply(m_queue.endOsd());
   }
   if (m_instances.empty() && (m_banner.has_value() || !m_queue.queued().empty())) {

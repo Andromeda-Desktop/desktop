@@ -126,7 +126,7 @@ keep_dismissed_in_history = true    # set false to remove history entries when t
 # ── OSD ───────────────────────────────────────────────────────────────────────
 
 [osd]
-position = "top_right"              # top_right | top_left | top_center | bottom_right | bottom_left | bottom_center | center_right | center_left
+enabled = true                      # the center island shows volume, brightness and similar changes
 
 # ── Lock Screen ───────────────────────────────────────────────────────────────
 

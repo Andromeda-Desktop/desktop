@@ -5075,10 +5075,6 @@
           "description": "A short pop-up when volume, brightness and similar things change",
           "label": "Show Pop-Ups"
         },
-        "osd-position": {
-          "description": "Where the pop-ups show",
-          "label": "Position"
-        },
         "password-style": {
           "description": "What shows for each character you type in a password",
           "label": "Password Characters"

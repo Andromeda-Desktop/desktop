@@ -115,7 +115,6 @@ void Application::requestAllSurfacesRedraw() {
     m_dock.requestRedraw();
     m_desktopWidgetsController.requestRedraw();
     m_panelManager.requestRedraw();
-    m_osdOverlay.requestRedraw();
     m_lockScreen.requestLayout();
     m_colorPickerDialogPopup.requestRedraw();
     m_glyphPickerDialogPopup.requestRedraw();

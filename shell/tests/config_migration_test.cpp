@@ -657,7 +657,7 @@ namespace {
         "[shell.session]\nshow_shortcuts = false\n"
         "[idle]\npre_action_fade_seconds = 5.0\n"
         "[notification]\nshow_actions = false\n"
-        "[osd]\norientation = \"vertical\"\nhide_delay_ms = 2000\nmonitors = [\"DP-1\"]\n"
+        "[osd]\norientation = \"vertical\"\nposition = \"top_left\"\nhide_delay_ms = 2000\nmonitors = [\"DP-1\"]\n"
         "[osd.kinds]\nvolume = false\ncustom = false\npower_profile = false\nkeyboard_backlight = false\n"
         "[location]\nlatitude = 1.0\nlongitude = 2.0\n"
     );
@@ -688,6 +688,7 @@ namespace {
     expect(!retiredRest["idle"]["pre_action_fade_seconds"], "idle.pre_action_fade_seconds not erased");
     expect(!retiredRest["notification"]["show_actions"], "notification.show_actions not erased");
     expect(!retiredRest["osd"]["hide_delay_ms"], "osd.hide_delay_ms not erased");
+    expect(!retiredRest["osd"]["position"], "osd.position not erased");
     expect(!retiredRest["osd"]["kinds"], "osd.kinds not erased");
     expect(!retiredRest["system"]["monitor"]["cpu_usage_activity_threshold"], "activity threshold not erased");
     expect(!retiredRest["shell"]["launcher"]["gif_api_key"], "launcher.gif_api_key not erased");
