@@ -492,6 +492,14 @@ void AtspiBridge::emitObjectEvent(
   }
 }
 
+void AtspiBridge::announce(std::string_view text, bool assertive) {
+  if (text.empty()) {
+    return;
+  }
+  // AtspiLive polite 1, assertive 2; the application object speaks, as no one control does.
+  emitObjectEvent(0, "Announcement", "", assertive ? 2 : 1, 0, sdbus::Variant{std::string(text)});
+}
+
 void AtspiBridge::exportApplication() {
   m_application = sdbus::createObject(*m_connection, sdbus::ObjectPath{kRootPath});
   const auto windows = [this] {
@@ -898,7 +906,10 @@ void AtspiBridge::updateTree() {
       next.node = entry.node;
       next.root = root.node;
       next.role = accessible->role;
-      next.name = i == 0 && accessible->name.empty() ? title : accessible->name;
+      next.name = accessibleName(*accessible);
+      if (i == 0 && next.name.empty()) {
+        next.name = title;
+      }
       next.description = accessible->description;
       next.value = accessible->value;
       next.actionName = accessible->actionName;

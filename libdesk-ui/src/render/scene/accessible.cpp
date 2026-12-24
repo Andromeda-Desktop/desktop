@@ -190,11 +190,15 @@ std::vector<AccessibleEntry> buildAccessibleTree(const Node& root) {
 
 InputArea* accessibleInputSource(Node& node) { return inputSource(node); }
 
+std::string accessibleName(const Accessible& accessible) {
+  return accessible.nameSource ? accessible.nameSource() : accessible.name;
+}
+
 std::vector<const Node*> unnamedAccessibles(const std::vector<AccessibleEntry>& tree) {
   std::vector<const Node*> unnamed;
   for (const AccessibleEntry& entry : tree) {
     const Accessible* accessible = entry.node->accessible();
-    if (accessible != nullptr && accessibleRoleNeedsName(accessible->role) && accessible->name.empty()) {
+    if (accessible != nullptr && accessibleRoleNeedsName(accessible->role) && accessibleName(*accessible).empty()) {
       unnamed.push_back(entry.node);
     }
   }

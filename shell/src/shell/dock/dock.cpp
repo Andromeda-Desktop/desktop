@@ -22,6 +22,7 @@
 #include "shell/dock/dock_model.h"
 #include "shell/dock/dock_preview.h"
 #include "shell/dock/pinned_apps.h"
+#include "shell/focus/pressables.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "system/app_identity.h"
@@ -1204,6 +1205,13 @@ void Dock::createInstance(const WaylandOutput& output) {
     if (needsLayout || needsUpdate) {
       sendWindowRectangles(*inst);
     }
+    if (needsLayout && inst->sceneRoot != nullptr) {
+      // Its controls get their names for assistive technology, and the keyboard focus hears of new ones.
+      shell_focus::markPressables(*inst->sceneRoot);
+      if (m_rowsChangedCallback) {
+        m_rowsChangedCallback();
+      }
+    }
     // E2E: item rects in surface coordinates, logged when they change.
     static const bool geometry = std::getenv("DESK_DOCK_GEOMETRY") != nullptr;
     if (geometry && needsLayout) {
@@ -1292,6 +1300,9 @@ bool Dock::retireInstance(std::unique_ptr<shell::dock::DockInstance> instance) {
   }
   m_retiring.add(std::move(instance));
   m_transition.retire(id);
+  if (m_rowsChangedCallback) {
+    m_rowsChangedCallback();
+  }
   return !m_transition.contains(id);
 }
 

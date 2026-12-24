@@ -157,6 +157,7 @@ namespace shell::dock {
     // Auto-hide: tracks visibility [0,1] driven by chromeShown.
     float hideOpacity = 1.0F;
     bool shown = true;
+    bool keyboardHeld = false; // the keyboard is in this dock, which stays shown meanwhile
     // Aside: the Andromeda overview is open, the dock slides away on the auto-hide path and takes no input.
     // Following: an overview swipe drives hideOpacity from its rest (closed) to 0 (open).
     DockVisibility visibility;

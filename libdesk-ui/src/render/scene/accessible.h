@@ -88,9 +88,13 @@ struct Accessible {
   std::function<void(double)> setValue;
   // The character of `text` at a surface-local point. Empty = the control cannot tell.
   std::function<std::int32_t(float x, float y)> offsetAtPoint;
+  // For a control whose name follows its tooltip or content: asked when the name is read; it wins over `name`.
+  std::function<std::string()> nameSource;
   // Set by Node: unique per node for the process lifetime, so a freed node's address reuse is not the same object.
   std::uint64_t serial = 0;
 };
+
+[[nodiscard]] std::string accessibleName(const Accessible& accessible);
 
 // One accessible object of a surface, in tree order. Nodes without a role are left out; their accessible
 // descendants join the nearest accessible ancestor.

@@ -876,6 +876,14 @@ void Application::initIpc() {
       IpcService::HandlerOptions{.actionEditorVisibility = IpcService::ActionEditorVisibility::Hidden}
   );
 
+  m_ipcService.bind(noctalia::cli::msg::focusShell, [this](const std::string&) -> std::string {
+    if (m_shellFocus == nullptr) {
+      return "error: the shell is still starting\n";
+    }
+    m_shellFocus->shortcut();
+    return "ok\n";
+  });
+
   m_ipcService.bind(
       noctalia::cli::msg::activityOpen,
       [this](const std::string& args) -> std::string {

@@ -56,6 +56,7 @@
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/session_bus.h"
 #include "app/speech_features.h"
+#include "shell/announcer.h"
 #include "shell/hover_click/hover_click_panel.h"
 #include "shell/osd/accessibility_osd.h"
 #include "shell/lockscreen/lock_client.h"
@@ -2092,6 +2093,7 @@ void Application::initEarlySessionBusAndTray() {
     m_lockClient = std::make_unique<LockClient>(*m_bus);
     m_lockScreen.setRemote(m_lockClient.get());
     AtspiBridge::instance().start(m_bus->connection(), "andromeda-shell");
+    Announcer::instance().setHidden([this] { return m_lockScreen.isActive(); });
   } catch (const std::exception& e) {
     // i18n is initialized later, in initStyleThemeAndWayland(), so hold the reason
     // and report it once translations are available.

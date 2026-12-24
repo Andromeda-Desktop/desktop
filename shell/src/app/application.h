@@ -559,6 +559,8 @@ private:
   PixelStreamService m_pixelStreamService;
   ThumbnailService m_thumbnailService;
   WallpaperScanner m_wallpaperScanner;
+  // Before the bar and dock, which tell it of their layouts until they are gone.
+  std::unique_ptr<ShellFocus> m_shellFocus;
   Bar m_bar;
   Dock m_dock;
   shelf::ShelfPanel* m_shelf = nullptr; // owned by m_panelManager

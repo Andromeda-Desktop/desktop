@@ -325,6 +325,9 @@ bool Bar::retireInstance(std::unique_ptr<BarInstance> instance) {
   }
   m_retiring.add(std::move(instance));
   m_transition.retire(id);
+  if (m_rowsChangedCallback) {
+    m_rowsChangedCallback();
+  }
   return !m_transition.contains(id);
 }
 

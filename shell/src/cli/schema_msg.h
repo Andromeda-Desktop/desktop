@@ -688,6 +688,9 @@ namespace noctalia::cli {
         {},
         false
     };
+    inline constexpr Command focusShell{
+        "focus-shell", "Move the keyboard focus into the bar and dock, or back to the window", {}, {}, {}, {}, {}, false
+    };
     inline constexpr Command focusStart{
         "focus-start", "Start a Focus", {}, {}, {}, kMsgFocusStartPositionals, {}, false
     };
@@ -1262,6 +1265,7 @@ namespace noctalia::cli {
       msg::notificationDndSet,
       msg::notificationDndStatus,
       msg::notificationDndToggle,
+      msg::focusShell,
       msg::focusStart,
       msg::focusEnd,
       msg::focusStatus,

@@ -176,6 +176,15 @@
     "user-system": "system",
     "user-you": "you"
   },
+  "announce": {
+    "osd": {
+      "brightness": "Brightness {value}",
+      "keyboard-backlight": "Keyboard backlight {value}",
+      "microphone": "Microphone {value}",
+      "muted": "{text}, muted",
+      "volume": "Volume {value}"
+    }
+  },
   "auth": {
     "askpass": {
       "requested-by": "Requested by {process} (pid {pid})",

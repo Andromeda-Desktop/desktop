@@ -213,6 +213,8 @@ bool Application::routeKeyToFocusOwner(const KeyboardEvent& event) {
   } else if (dialogOwns(m_searchPickerDialogPopup)) {
     m_searchPickerDialogPopup.onKeyboardEvent(event);
   } else if (m_pluginLayerHost.onKeyboardEvent(event)) {
+  } else if (m_shellFocus != nullptr && m_shellFocus->owns(focus)) {
+    m_shellFocus->onKeyboardEvent(event);
   } else if (m_liveActivity.ownsKeyboardSurface(focus)) {
     m_liveActivity.onKeyboardEvent(event);
   } else if (m_desktopIcons.ownsSurface(focus)) {
@@ -1149,7 +1151,21 @@ void Application::initPanelManagerAndPanels() {
     m_bar.scheduleHidingUpdate();
     m_dock.scheduleSmartAutoHideReevaluation();
   });
+  m_shellFocus = std::make_unique<ShellFocus>(
+      m_wayland,
+      ShellFocus::Hooks{
+          .locked = [this] { return m_lockScreen.isActive(); },
+          .panelOpen = [this] { return m_panelManager.isOpen(); },
+          .closePanel = [this] { m_panelManager.closePanel(false); },
+          .output = [this] { return m_compositorPlatform.preferredInteractiveOutput(); },
+      }
+  );
+  m_shellFocus->setSurfaces(shell_focus::Area::Bar, &m_bar);
+  m_shellFocus->setSurfaces(shell_focus::Area::Dock, &m_dock);
+  m_bar.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
+  m_dock.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
   m_panelManager.setPanelOpenedCallback([this] {
+    m_shellFocus->panelOpened();
     m_launcherAutoPasteTimer.stop(); // the copied text was for the window, not for the field that opens over it
     if (m_panelManager.isAttachedOpen()) {
       m_bar.revealAutoHideForAttachedPanel(
@@ -1168,6 +1184,7 @@ void Application::initPanelManagerAndPanels() {
     m_bar.updateHiding();
     // Widgets that stay visible while their panel is open re-evaluate on the next update.
     m_bar.refresh();
+    m_shellFocus->panelClosed();
   });
   m_wallpaperWindow.initialize(
       m_wayland, &m_configService, &m_renderContext,

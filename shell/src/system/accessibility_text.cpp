@@ -122,7 +122,7 @@ PointedText pointedInScene(const Node& root, float x, float y) {
       }
     }
   }
-  return pointedLine(accessible.name, 0);
+  return pointedLine(accessibleName(accessible), 0);
 }
 
 AccessibilityText::~AccessibilityText() {

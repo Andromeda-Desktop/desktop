@@ -1203,7 +1203,8 @@ LayerShellLayer Bar::restingBarLayer(const BarConfig& config) {
 }
 
 LayerShellLayer Bar::effectiveBarLayer(const BarInstance& instance) {
-  if (instance.barConfig.layer == "auto" && instance.autoLayer != BarInstance::AutoLayer::Resting) {
+  if (instance.keyboardHeld
+      || (instance.barConfig.layer == "auto" && instance.autoLayer != BarInstance::AutoLayer::Resting)) {
     return LayerShellLayer::Overlay;
   }
   return restingBarLayer(instance.barConfig);

@@ -5,6 +5,7 @@
 #include "core/deferred_call.h"
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_service.h"
+#include "shell/announcer.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
@@ -153,6 +154,7 @@ void OsdOverlay::show(const OsdContent& content) {
   // One the island does not take leaves the OSD on screen, and its Undo.
   if (m_islandShow(shown)) {
     m_undo = content.undo;
+    Announcer::instance().osd(content);
   }
 }
 

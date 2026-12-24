@@ -55,6 +55,14 @@ test = "shell/tests/accessibility_text_test.cpp"
 build = "shell"
 
 [[feature]]
+name = "accessibility: keyboard reach and announcements"
+keywords = ["focus-shell", "keyboard reach", "super+f2", "bar keyboard", "dock keyboard", "announce", "announcer", "screen reader"]
+module = "shell"
+entry = ["shell/src/shell/focus/shell_focus.cpp", "shell/src/shell/focus/shell_focus_model.cpp", "shell/src/shell/announcer.cpp"]
+test = "shell/tests/shell_focus_test.cpp"
+build = "shell"
+
+[[feature]]
 name = "input: gestures"
 keywords = ["gesture", "swipe", "pinch", "touchpad", "gestures"]
 module = "compositor"
