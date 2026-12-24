@@ -1171,6 +1171,14 @@ test = "tests/e2e/files_archive.sh"
 build = "system"
 
 [[feature]]
+name = "Speech1 service (read aloud, captions, voice typing, speech models)"
+keywords = ["speech", "speech1", "read aloud", "tts", "captions", "dictation", "voice typing", "espeak", "voice model"]
+module = "system"
+entry = ["system/crates/andromeda-speech/src/service/mod.rs", "system/crates/andromeda-speech/src/child/mod.rs", "system/data/org.andromeda.Speech1.xml", "system/data/speech-models.toml"]
+test = "system/crates/andromeda-speech/tests"
+build = "system"
+
+[[feature]]
 name = "Update1 daemon (software update)"
 keywords = ["update", "updates", "update1", "upgrade", "software update", "updater"]
 module = "system"

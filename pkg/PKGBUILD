@@ -177,7 +177,8 @@ package_andromeda-greetd() {
 package_andromeda-system-git() {
   pkgdesc='Andromeda system daemon: one API (org.andromeda.System1) for power, battery, thermal, memory, storage and network'
   # NetworkManager connection sharing (the hotspot) starts dnsmasq for DHCP and DNS.
-  depends=(dbus polkit upower power-profiles-daemon pacman-contrib fakeroot dnsmasq)
+  # andromeda-speech loads espeak-ng at run time and plays and records with PipeWire's pw-cat, pw-dump and pw-link.
+  depends=(dbus polkit upower power-profiles-daemon pacman-contrib fakeroot dnsmasq espeak-ng pipewire-audio)
   backup=(etc/UPower/UPower.conf.d/50-andromeda.conf)
   optdepends=('networkmanager: network state' 'flatpak: Flatpak updates' 'fwupd: firmware updates')
   install=andromeda-system.install
@@ -198,6 +199,14 @@ package_andromeda-system-git() {
   install -Dm755 desktop/system/target/release/andromeda-fileops-admin "$pkgdir/usr/lib/andromeda/andromeda-fileops-admin"
   install -Dm755 desktop/system/target/release/andromeda-inspect "$pkgdir/usr/lib/andromeda/andromeda-inspect"
   install -Dm755 desktop/system/target/release/andromeda-depth "$pkgdir/usr/lib/andromeda/andromeda-depth"
+  # Started on demand by D-Bus activation; the models are downloaded from the list on the user's click.
+  install -Dm755 desktop/system/target/release/andromeda-speech "$pkgdir/usr/lib/andromeda/andromeda-speech"
+  install -Dm644 desktop/system/data/speech-models.toml "$pkgdir/usr/share/andromeda/speech/models.toml"
+  install -Dm644 desktop/system/data/org.andromeda.Speech1.service \
+    "$pkgdir/usr/share/dbus-1/services/org.andromeda.Speech1.service"
+  install -Dm644 desktop/system/data/andromeda-speech.service "$pkgdir/usr/lib/systemd/user/andromeda-speech.service"
+  install -Dm644 desktop/system/data/org.andromeda.Speech1.xml \
+    "$pkgdir/usr/share/dbus-1/interfaces/org.andromeda.Speech1.xml"
   install -Dm755 desktop/system/target/release/andromeda-setup "$pkgdir/usr/lib/andromeda/andromeda-setup"
   install -Dm644 desktop/system/data/org.andromeda.files.policy "$pkgdir/usr/share/polkit-1/actions/org.andromeda.files.policy"
   install -Dm644 desktop/system/data/org.andromeda.FileOps1.service \
