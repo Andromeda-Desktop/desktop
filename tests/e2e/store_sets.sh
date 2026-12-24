@@ -47,6 +47,7 @@ with_noctalia '
   app=$!
   wait_for "the store drew no first frame" grep -q "first frame" "$OUT/store.log"
   wait_for "the store did not follow the light scheme" grep -q "scheme light" "$OUT/store.log"
+  shot page-light
   click -280 84
   wait_for "the trial was not asked for" called "TryOut org.gimp.GIMP"
   touch "$STUB/go"
