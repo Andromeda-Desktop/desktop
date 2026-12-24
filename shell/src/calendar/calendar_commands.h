@@ -22,6 +22,9 @@ namespace calendar_commands {
   void add(CalendarService& calendars, const nlohmann::json& fields, Done done);
   void change(CalendarService& calendars, const nlohmann::json& fields, Done done);
   void remove(CalendarService& calendars, const nlohmann::json& fields, Done done);
+  // The event as a form shows it, with its rule, reminders and notes, on the clock of its own time zone; empty text
+  // when it is gone.
+  void read(CalendarService& calendars, const nlohmann::json& fields, std::function<void(std::string text)> done);
 
   // Why an edit did not happen, in words; empty when it did.
   [[nodiscard]] std::string failure(const calendar::EventEditResult& result);

@@ -1,5 +1,6 @@
 #include "dbus/andromeda/calendar_bus_service.h"
 
+#include "calendar/bikram_sambat.h"
 #include "calendar/calendar_commands.h"
 #include "calendar/calendar_service.h"
 #include "calendar/calendar_view.h"
@@ -9,12 +10,15 @@
 #include "dbus/session_bus.h"
 #include "system/weather_service.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <exception>
 #include <format>
 #include <nlohmann/json.hpp>
 #include <sdbus-c++/sdbus-c++.h>
 #include <sstream>
+#include <stdexcept>
 #include <utility>
 
 namespace {
@@ -35,6 +39,16 @@ namespace {
     } catch (const std::exception& e) {
       throw refusal(e.what());
     }
+  }
+
+  std::chrono::local_days dayFrom(const std::string& date) {
+    std::chrono::local_days day{};
+    std::istringstream in{date};
+    in >> std::chrono::parse("%F", day);
+    if (in.fail()) {
+      throw std::invalid_argument(std::format("not a day: {}", date));
+    }
+    return day;
   }
 
   using Reply = std::shared_ptr<sdbus::Result<std::string>>;
@@ -81,6 +95,25 @@ CalendarBusService::CalendarBusService(
           sdbus::registerMethod("Day").implementedAs([this](const std::string& date) {
             return answered([&] { return day(date); });
           }),
+          sdbus::registerMethod("Dates").implementedAs([this](const std::string& from, const std::string& to) {
+            return answered([&] { return dates(from, to); });
+          }),
+          sdbus::registerMethod("Read").implementedAs([this](
+                                                          sdbus::Result<std::string>&& result, const std::string& text
+                                                      ) {
+            const auto reply = std::make_shared<sdbus::Result<std::string>>(std::move(result));
+            try {
+              calendar_commands::read(m_calendars, json::parse(text), [reply](std::string event) {
+                if (event.empty()) {
+                  reply->returnError(refusal(calendar_commands::failure({.status = calendar::EditStatus::NotFound})));
+                } else {
+                  reply->returnResults(event);
+                }
+              });
+            } catch (const std::exception& e) {
+              reply->returnError(refusal(e.what()));
+            }
+          }),
           sdbus::registerMethod("Add").implementedAs(edits(m_calendars, calendar_commands::add)),
           sdbus::registerMethod("Change").implementedAs(edits(m_calendars, calendar_commands::change)),
           sdbus::registerMethod("Remove").implementedAs(edits(m_calendars, calendar_commands::remove)),
@@ -108,15 +141,30 @@ void CalendarBusService::changed() {
   });
 }
 
+std::string CalendarBusService::dates(const std::string& from, const std::string& to) const {
+  const std::chrono::local_days first = dayFrom(from);
+  const std::chrono::local_days end = std::min(dayFrom(to), first + std::chrono::days{800});
+  json months = json::array();
+  json days = json::array();
+  if (m_config.config().controlCenter.calendarTab.nepaliCalendar) {
+    for (int month = 0; month < 12; ++month) {
+      months.push_back(bikram_sambat::monthName(month));
+    }
+    for (std::chrono::local_days day = first; day < end; day += std::chrono::days{1}) {
+      const auto nepali = bikram_sambat::fromGregorian(std::chrono::sys_days{day.time_since_epoch()});
+      if (!nepali.has_value()) {
+        days.push_back(nullptr);
+        continue;
+      }
+      days.push_back({nepali->year, nepali->month + 1, nepali->day});
+    }
+  }
+  return json{{"months", std::move(months)}, {"days", std::move(days)}}.dump();
+}
+
 std::string CalendarBusService::day(const std::string& date) const {
   using namespace std::chrono;
-  local_days asked{};
-  std::istringstream in{date};
-  in >> parse("%F", asked);
-  if (in.fail()) {
-    throw std::invalid_argument(std::format("not a day: {}", date));
-  }
-  const year_month_day ymd{asked};
+  const year_month_day ymd{dayFrom(date)};
   json out{{"nepali", ""}, {"weather", ""}};
   if (m_config.config().controlCenter.calendarTab.nepaliCalendar) {
     out["nepali"] = calendar_view::nepaliDateText(

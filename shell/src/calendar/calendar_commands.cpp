@@ -201,6 +201,39 @@ namespace calendar_commands {
     calendars.editEvent(std::move(*edit), std::move(done));
   }
 
+  void read(CalendarService& calendars, const json& fields, std::function<void(std::string text)> done) {
+    const auto edit = named(calendars, fields);
+    if (!edit.has_value()) {
+      done({});
+      return;
+    }
+    calendars.readLocalEvent(*edit, [done = std::move(done)](std::optional<calendar::EventDraft> draft) {
+      if (!draft.has_value()) {
+        done({});
+        return;
+      }
+      json out{
+          {"title", draft->title},
+          {"location", draft->location},
+          {"notes", draft->notes},
+          {"all_day", draft->allDay},
+          {"start", timeText(draft->start, draft->allDay)},
+          {"end", timeText(draft->end, draft->allDay)},
+          {"time_zone", draft->timeZone},
+          {"rule", draft->rule},
+          {"reminder_minutes", nullptr},
+      };
+      if (draft->reminderLeadSeconds.has_value()) {
+        json leads = json::array();
+        for (const std::int32_t lead : *draft->reminderLeadSeconds) {
+          leads.push_back(lead / 60);
+        }
+        out["reminder_minutes"] = std::move(leads);
+      }
+      done(out.dump());
+    });
+  }
+
   std::string failure(const calendar::EventEditResult& result) {
     switch (result.status) {
     case calendar::EditStatus::Done:
