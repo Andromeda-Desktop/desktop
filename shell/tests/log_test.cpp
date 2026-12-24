@@ -251,6 +251,14 @@ namespace {
       const std::string once = withoutPrivatePaths(text);
       ok = expect(withoutPrivatePaths(once) == once, std::format("cleaned twice, \"{}\" reads \"{}\"", once, withoutPrivatePaths(once)).c_str()) && ok;
     }
+    // The output of a program can come as one long line: the time grows with its length, not with its square.
+    std::string output;
+    while (output.size() < 400'000) {
+      output += "a /usr/x <3f9a, 14 bytes> [b] ";
+    }
+    const auto started = std::chrono::steady_clock::now();
+    ok = expect(withoutPrivatePaths(output) == output, "a long line changed") && ok;
+    ok = expect(std::chrono::steady_clock::now() - started < std::chrono::seconds(2), "a long line takes too long to clean") && ok;
     ok = expect(detail::logLine("{:>6}|{:<4}|{}", "a/b", std::string("x:"), 7) == "   a/b|x:  |7", "a text argument lost its format") && ok;
     return ok;
   }
