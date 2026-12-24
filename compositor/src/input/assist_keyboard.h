@@ -35,6 +35,7 @@ namespace andromeda {
     [[nodiscard]] bool filter(Keyboard& source, wlr_keyboard_key_event& event);
     // A button of any pointer. Call it after the button was delivered, so a client sees a latched modifier with it.
     void pointerButton(uint32_t button, bool pressed);
+    void interrupt();
     void sourceRemoved(uintptr_t source);
     // The releases land elsewhere (another VT): let go of everything.
     void reset();

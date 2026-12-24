@@ -900,6 +900,13 @@ namespace andromeda {
     }
   }
 
+  void Server::otherInputUsed() {
+    cancelModifierTap();
+    if (m_assistKeyboard != nullptr) {
+      m_assistKeyboard->interrupt();
+    }
+  }
+
   bool Server::physicalInputDevice(const wlr_input_device* device) const {
     return device != nullptr
         && (m_eisInput == nullptr || !m_eisInput->ownsDevice(device))

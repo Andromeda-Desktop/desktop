@@ -1648,10 +1648,12 @@ namespace andromeda {
     noteActivity();
     if (event->delta == 0 && event->delta_discrete == 0) {
       m_server->notifyIdleActivity();
+      // The end of a scroll is no new input.
+      m_server->cancelModifierTap();
     } else {
       m_server->notifyInputActivity();
+      m_server->otherInputUsed();
     }
-    m_server->cancelModifierTap();
     cancelHotCorner();
 
     const uint32_t modifiers = m_server->keyboardModifiers();

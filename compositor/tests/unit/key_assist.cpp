@@ -409,6 +409,30 @@ ANDROMEDA_TEST(rightShiftWithAKeyTogglesNothing) {
   CHECK_EQ(board.wait(9000), "");
 }
 
+ANDROMEDA_TEST(otherInputBreaksTheFiveShifts) {
+  Board board(KeyAssistSettings{});
+  for (int i = 0; i < 4; ++i) {
+    board.tap(KEY_LEFTSHIFT);
+  }
+  board.assist.interrupt();
+  CHECK_EQ(board.tap(KEY_LEFTSHIFT), "|");
+}
+
+ANDROMEDA_TEST(otherInputEndsTheRightShiftHold) {
+  Board board(KeyAssistSettings{});
+  board.down(KEY_RIGHTSHIFT);
+  board.assist.interrupt();
+  CHECK_EQ(board.wait(8000), "");
+}
+
+ANDROMEDA_TEST(shiftHeldOverOtherInputDoesNotLatch) {
+  Board board(sticky());
+  board.down(KEY_LEFTSHIFT);
+  board.assist.interrupt();
+  CHECK_EQ(board.up(KEY_LEFTSHIFT), minus(KEY_LEFTSHIFT));
+  CHECK_EQ(board.assist.latched(), 0U);
+}
+
 ANDROMEDA_TEST(theVtSwitchDoesNotWaitForSlowKeys) {
   Board board(slow());
   board.down(KEY_LEFTCTRL);

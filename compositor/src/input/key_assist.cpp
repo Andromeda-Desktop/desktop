@@ -566,10 +566,7 @@ namespace andromeda {
       if (std::ranges::find(m_buttons, button) == m_buttons.end()) {
         m_buttons.push_back(button);
       }
-      m_gesture = Gesture::Idle;
-      m_tapCount = 0;
-      unalone();
-      m_tapped.reset();
+      interrupt();
       if (m_settings.stickyKeys) {
         spend(spender);
       }
@@ -579,6 +576,13 @@ namespace andromeda {
     }
     releaseUnheld(result);
     return finish(std::move(result));
+  }
+
+  void KeyAssist::interrupt() {
+    m_gesture = Gesture::Idle;
+    m_tapCount = 0;
+    unalone();
+    m_tapped.reset();
   }
 
   void KeyAssist::expire(uint64_t time, KeyAssistResult& result) {

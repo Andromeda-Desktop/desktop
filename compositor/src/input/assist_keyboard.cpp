@@ -135,6 +135,8 @@ namespace andromeda {
     }
   }
 
+  void AssistKeyboard::interrupt() { m_assist.interrupt(); }
+
   void AssistKeyboard::sourceRemoved(uintptr_t source) {
     run(m_assist.removeSource(source));
     if (!hasPhysicalKeyboard()) {

@@ -75,6 +75,8 @@ namespace andromeda {
     [[nodiscard]] KeyAssistResult event(const AssistKey& key, bool down, uint64_t time);
     // A pointer button that is not one of the mouse keys.
     [[nodiscard]] KeyAssistResult button(uint32_t button, bool down, uint64_t time);
+    // Other input, such as a scroll or a touch: held keys are part of a chord, not a tap or a shortcut gesture.
+    void interrupt();
     [[nodiscard]] KeyAssistResult expired(uint64_t time);
     [[nodiscard]] KeyAssistResult configure(const KeyAssistSettings& settings);
     // Releases everything, latched and locked modifiers too.

@@ -600,6 +600,8 @@ namespace andromeda {
     // Whether `action` confirms the visible confirmation dialog.
     [[nodiscard]] bool confirmsVisibleDialog(KeybindAction action) const;
     void cancelModifierTap() { m_modifierTap.cancel(); }
+    // A scroll, touch, pen tip or touchpad gesture: a held modifier key was used, not tapped.
+    void otherInputUsed();
     void arrangeLayers(wlr_output* output);
     // Re-send every surface's output scale (views, layer surfaces, popups). Run after anything that changes an output's
     // scale or moves surfaces between outputs outside setWorkspace; the notifies dedup, so extra calls are cheap.

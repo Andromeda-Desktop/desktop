@@ -49,7 +49,7 @@ namespace andromeda {
     }
     auto* event = static_cast<wlr_touch_down_event*>(data);
     m_server->notifyInputActivity();
-    m_server->cancelModifierTap();
+    m_server->otherInputUsed();
     m_server->remapTouches();
     if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
       hover->touch(event->touch_id, true);
