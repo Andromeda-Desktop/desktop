@@ -70,11 +70,15 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | fingerprint ready | placeholder, fingerprint glyph (reads while a finger is on the sensor) | "Touch the sensor" |
 | fingerprint reading | as fingerprint ready | "Reading fingerprint…" while the finger is down; back to "Touch the sensor" when it lifts |
 | fingerprint miss | as fingerprint ready | danger_text "Fingerprint did not match", kept until the next touch |
-| too many fingerprint misses | placeholder; fingerprint off until the next lock | danger_text "Too many fingerprint attempts. Enter your password to unlock." |
-| reader stopped (disconnected, overheated) | placeholder, fingerprint symbol | as fingerprint ready; the reader is tried again quietly |
+| too many fingerprint misses | placeholder; fingerprint off until the next lock | danger_text "Too many fingerprint attempts. Enter your password to unlock.", whenever no other error shows, until the next lock; typing hides it |
+| too many face misses, camera unusable | placeholder; face glyph gone until the next lock | danger_text "Face unlock off (too many attempts). Use your password" or "Face unlock is unavailable", as for fingerprint; both off: "Too many face and fingerprint attempts. Enter your password to unlock." |
+| reader in use by another app | placeholder; no fingerprint glyph | danger_text "Another app is using the fingerprint reader. Enter your password." |
+| reader stopped (disconnected, overheated) | placeholder, fingerprint symbol | once: as fingerprint ready, tried again quietly; twice or more in a row: "Fingerprint reader paused. Type your password or try again in a minute." |
+| account locked (PAM notice on a refused password) | as wrong password | danger_text with PAM's notice, kept while typing until the next attempt |
 | typing | dots, go button | none |
 | caps lock | as typing | "⇪ Caps Lock is on" |
-| wrong password | shakes 3 x 8 px on snap; text clears | danger_text "Wrong password" (+ " — try again or touch the sensor" when a reader is present) |
+| wrong password | shakes 3 x 8 px on snap; text clears | danger_text "Wrong password" (+ " — try again or touch the sensor" when a reader is present); the third in one lock: "Wrong password. Forgot it? Another administrator of this computer can set a new one.", two lines |
+| more than the password (a one-time code, a PIN, a new password for an expired one) | placeholder names it ("Verification code"); face and fingerprint rest | label_2 with what the system said, or none |
 | fail delay | 60 % opacity, input off; placeholder "Try again in m:ss" (tabular) | "N failed attempts" |
 | PAM error | input off until the error clears | danger_text with the PAM message, prefixed "Can't check your password: " |
 | locked from phone | placeholder; face and fingerprint off | "Password required" |
@@ -93,7 +97,7 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 
 | Part | Spec |
 |---|---|
-| status island | §9.1 island at top 8, right 8: h 32, r 16, p 0 12 0 8, g 8; symbols 16; text headline; battery, network, keyboard layout; charging adds the bolt |
+| status island | §9.1 island at top 8, right 8: h 32, r 16, p 0 12 0 8, g 8; symbols 16; text headline; battery, network, keyboard layout; charging adds the bolt; at the battery warning level without a charger the battery reads "Battery low · 8%" in danger_text, and Minimal shows the island at once |
 | session button | icon button 40 (circle), regular glass, symbol 16; right 24, bottom 24; opens the power menu |
 | power menu | thick glass, r 20, p 4, w 256, E3; 8 above the session button, right-aligned with it; items h 36, r 16 (R7), p 0 / 12, symbol 16, g 12, body label_1; current item = fill_2. Sleep, Restart, Shut down; no Log out |
 | inhibitor alert | §9.10 alert, title-3 "Shut down anyway?" / "Restart anyway?", body "An app is preventing shutdown. Unsaved work in open apps is lost."; names no app while locked; Cancel (regular, default) + destructive capsule |
