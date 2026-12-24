@@ -77,6 +77,7 @@ namespace setup {
     bool folder = false;
     std::size_t files = 0;
     std::uint64_t bytes = 0;
+    bool missing = false; // nothing stands at the path now
   };
 
   struct Path {

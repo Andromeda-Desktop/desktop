@@ -1,4 +1,5 @@
 #include "i18n/i18n.h"
+#include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/setup/setup_words.h"
 #include "tests/test_check.h"
 
@@ -92,6 +93,27 @@ namespace {
     TEST_CHECK(rows[0].now.text == i18n::tr("settings.setup.values.imported-picture"));
     TEST_CHECK(rows[1].old.text == i18n::tr("settings.setup.values.none"));
     TEST_CHECK(rows[1].now.text == i18n::tr("settings.setup.values.from-the-file"));
+  }
+
+  void lockScreenWidgetsAreToldByKindNotById() {
+    const std::vector<DesktopWidgetState> placed{
+        {.id = "lockscreen-widget-a", .type = "clock"}, {.id = "lockscreen-widget-b", .type = "clock"}
+    };
+    const auto moved = [](std::string path) {
+      return setup::Change{.part = setup::Part::Machine, .owner = "shell", .path = std::move(path), .old = 1, .now = 2};
+    };
+    setup::Plan plan;
+    plan.changes = {
+        moved("lockscreen_widgets.widget.lockscreen-login-box@DP-1.cx"),
+        moved("lockscreen_widgets.widget.lockscreen-widget-a.cx"),
+        moved("lockscreen_widgets.widget.lockscreen-widget-b.cx"),
+    };
+    const auto rows = setup::changeRows(setup::Part::Machine, plan, {}, {}, placed);
+    TEST_CHECK(rows.size() == 3);
+    TEST_CHECK(std::ranges::none_of(rows, [](const setup::ChangeRow& r) { return r.name.contains("lockscreen"); }));
+    TEST_CHECK(rows[0].name.contains("DP-1"));
+    TEST_CHECK(rows[1].name.contains(desktop_settings::desktopWidgetTypeLabel("clock")));
+    TEST_CHECK(rows[1].name != rows[2].name);
   }
 
   void changeListsReadWithoutTheirPage() {
@@ -298,6 +320,7 @@ int main(int argc, char** argv) {
   onlyAnUnansweredOrUnfinishedCallMayHaveChanged();
   exportRowsSayWhatIsInThem();
   changeListsReadWithoutTheirPage();
+  lockScreenWidgetsAreToldByKindNotById();
   commandsReadWithoutTheirSyntax();
   yourOwnFilesReadAsCountsAndSizes();
   aRestoreSaysItIsOne();

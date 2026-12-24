@@ -90,6 +90,7 @@ pub enum Reason {
     Later,
     NoScreen,
     NeedsPart,
+    Missing,
 }
 
 impl Reason {
@@ -111,6 +112,7 @@ impl Reason {
             Reason::Later => "cannot be applied yet",
             Reason::NoScreen => "names a screen this computer does not have",
             Reason::NeedsPart => "comes with a part that was not chosen",
+            Reason::Missing => "not found",
         }
     }
 }

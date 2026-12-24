@@ -4,6 +4,8 @@
 #include "config/config_types.h"
 #include "i18n/i18n.h"
 #include "render/core/color.h"
+#include "shell/desktop/desktop_widget_settings_registry.h"
+#include "shell/lockscreen/lockscreen_login_box.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_content_shortcuts.h"
 #include "shell/settings/settings_pages.h"
@@ -204,7 +206,12 @@ namespace setup {
       std::string_view path;
       const char* key;
     };
-    constexpr std::array<NamedSetting, 7> kNamedSettings{{
+    constexpr std::array<NamedSetting, 12> kNamedSettings{{
+        {"shell", "lockscreen_widgets.widget_order", "settings.setup.names.lock-order"},
+        {"shell", "lockscreen_widgets.grid.visible", "settings.setup.names.lock-grid-shown"},
+        {"shell", "lockscreen_widgets.grid.cell_size", "settings.setup.names.lock-grid-cell"},
+        {"shell", "lockscreen_widgets.grid.major_interval", "settings.setup.names.lock-grid-major"},
+        {"shell", "lockscreen_widgets.schema_version", "settings.setup.names.lock-format"},
         {"shell", "wallpaper.default", "settings.setup.names.wallpaper"},
         {"shell", "plugins.auto_update", "settings.setup.names.plugin-updates"},
         {"", "theme-overrides.font.ui", "settings.setup.names.font"},
@@ -226,6 +233,93 @@ namespace setup {
         keys.replace(0, 3, "Super");
       }
       return i18n::tr("settings.setup.commands.shortcut", "keys", shownName(keys));
+    }
+
+    // The id and the key of the shell's `lockscreen_widgets.widget.<id>.<key>`; both empty for any other setting.
+    std::pair<std::string_view, std::string_view> lockWidgetPath(std::string_view owner, std::string_view path) {
+      constexpr std::string_view kPrefix = "lockscreen_widgets.widget.";
+      if (owner != "shell" || !path.starts_with(kPrefix)) {
+        return {};
+      }
+      const std::string_view rest = path.substr(kPrefix.size());
+      const std::size_t dot = rest.find('.');
+      return dot == std::string_view::npos ? std::pair<std::string_view, std::string_view>{}
+                                           : std::pair{rest.substr(0, dot), rest.substr(dot + 1)};
+    }
+
+    std::string displayName(std::string_view connector) {
+      const bool builtIn =
+          connector.starts_with("eDP") || connector.starts_with("LVDS") || connector.starts_with("DSI");
+      return builtIn ? i18n::tr("settings.displays.built-in") : shownName(connector);
+    }
+
+    // "Login Box on DP-1" for a sign-in box, else what kind of widget it is, when that is known.
+    std::string lockWidgetLabel(std::string_view id, std::string_view type) {
+      if (lockscreen_login_box::isLoginBoxWidgetId(id)) {
+        return i18n::tr(
+            "settings.setup.names.lock-widget-on", "widget",
+            desktop_settings::desktopWidgetTypeLabel(lockscreen_login_box::kWidgetType), "display",
+            displayName(id.substr(lockscreen_login_box::kWidgetIdPrefix.size()))
+        );
+      }
+      return type.empty() ? i18n::tr("settings.setup.names.lock-widget-any")
+                          : desktop_settings::desktopWidgetTypeLabel(type);
+    }
+
+    std::string lockWidgetSetting(std::string_view widget, std::string_view key) {
+      constexpr std::array<std::string_view, 13> kKeys{
+          "box_height", "box_width",       "cx",   "cy",     "enabled", "flip_x", "flip_y", "id",
+          "output",     "placement_height", "placement_width", "rotation", "type",
+      };
+      std::string property;
+      if (std::ranges::contains(kKeys, key)) {
+        std::string name(key);
+        std::ranges::replace(name, '_', '-');
+        property = i18n::tr("settings.setup.names.lock." + name);
+      } else {
+        // A widget's own option: "show seconds".
+        property = shownName(key.starts_with("settings.") ? key.substr(9) : key);
+        std::ranges::replace_if(property, [](char c) { return c == '.' || c == '_'; }, ' ');
+      }
+      return i18n::tr("settings.setup.names.lock-widget", "widget", widget, "property", property);
+    }
+
+    // What each lock screen widget among these changes is told by; two of one kind are numbered.
+    std::map<std::string_view, std::string>
+    lockWidgetLabels(const Plan& plan, std::span<const DesktopWidgetState> placed) {
+      std::map<std::string_view, std::string_view> types;
+      for (const DesktopWidgetState& widget : placed) {
+        types[widget.id] = widget.type;
+      }
+      std::vector<std::string_view> ids;
+      for (const Change& change : plan.changes) {
+        const auto [id, key] = lockWidgetPath(change.owner, change.path);
+        if (id.empty()) {
+          continue;
+        }
+        if (key == "type" && change.now.is_string()) {
+          types[id] = change.now.get_ref<const std::string&>();
+        }
+        if (!std::ranges::contains(ids, id)) {
+          ids.push_back(id);
+        }
+      }
+      std::map<std::string_view, std::string> labels;
+      std::map<std::string, std::size_t> uses;
+      for (const std::string_view id : ids) {
+        ++uses[labels.emplace(id, lockWidgetLabel(id, types[id])).first->second];
+      }
+      std::map<std::string, std::size_t> numbered;
+      for (const std::string_view id : ids) {
+        std::string& label = labels.at(id);
+        if (uses.at(label) > 1) {
+          const std::size_t number = ++numbered[label];
+          label = i18n::tr(
+              "settings.setup.names.lock-widget-numbered", "widget", label, "number", std::to_string(number)
+          );
+        }
+      }
+      return labels;
     }
 
     // "Dock icon" for `theme-overrides.dock.icon`: the path without the names of what holds it.
@@ -412,6 +506,9 @@ namespace setup {
     if (auto file = ownPath(owner, path); !file.empty()) {
       return {.text = std::move(file), .known = true};
     }
+    if (const auto [id, key] = lockWidgetPath(owner, path); !id.empty()) {
+      return {.text = lockWidgetSetting(lockWidgetLabel(id, {}), key), .known = true};
+    }
     for (const NamedSetting& named : kNamedSettings) {
       if ((named.owner.empty() || named.owner == owner) && named.path == path) {
         return {.text = i18n::tr(named.key), .known = true};
@@ -431,13 +528,17 @@ namespace setup {
 
   std::vector<ChangeRow> changeRows(
       Part part, const Plan& plan, const std::vector<settings::SettingEntry>& registry,
-      std::span<const CompositorAction> actions
+      std::span<const CompositorAction> actions, std::span<const DesktopWidgetState> lockWidgets
   ) {
+    const auto widgets = lockWidgetLabels(plan, lockWidgets);
     std::vector<std::pair<const Change*, SettingName>> named;
     std::map<std::string, std::size_t> uses;
     for (const Change& change : plan.changes) {
       if (change.part == part) {
         SettingName name = settingName(registry, change.owner, change.path);
+        if (const auto [id, key] = lockWidgetPath(change.owner, change.path); !id.empty()) {
+          name.text = lockWidgetSetting(widgets.at(id), key);
+        }
         ++uses[name.text];
         named.emplace_back(&change, std::move(name));
       }
@@ -450,9 +551,23 @@ namespace setup {
           : name.entry;
       const bool file = change->owner == "files";
       const bool shortcut = change->owner == "compositor" && change->path.starts_with("keybinds.");
+      const auto [widget, key] = lockWidgetPath(change->owner, change->path);
+      const bool order = change->owner == "shell" && change->path == "lockscreen_widgets.widget_order";
       const auto shown = [&](const Json& value, bool now) {
         if (file) {
           return fileText(value, now);
+        }
+        if ((order || !widget.empty()) && value.is_null()) {
+          return ValueText{.text = i18n::tr("settings.setup.values.none"), .dot = {}};
+        }
+        if (key == "type" && value.is_string()) {
+          return ValueText{.text = desktop_settings::desktopWidgetTypeLabel(value.get<std::string>()), .dot = {}};
+        }
+        if (key == "output" && value.is_string()) {
+          return ValueText{.text = displayName(value.get<std::string>()), .dot = {}};
+        }
+        if (order && value.is_array()) {
+          return ValueText{.text = countText("settings.setup.export.widgets", value.size()), .dot = {}};
         }
         if (shortcut && value.is_string()) {
           if (auto title = settings::shortcutActionTitle(value.get<std::string>(), actions)) {
@@ -634,9 +749,10 @@ namespace setup {
   }
 
   std::string reasonText(std::string_view reason) {
-    constexpr std::array<std::string_view, 16> kReasons{
+    constexpr std::array<std::string_view, 17> kReasons{
         "private",       "command", "unknown",    "secret",  "home",        "too-large", "too-many", "needs-part",
-        "name-too-long", "link",    "special",    "unreadable", "details",  "merge-marks", "no-screen", "later"
+        "name-too-long", "link",    "special",    "unreadable", "details",  "merge-marks", "no-screen", "later",
+        "missing"
     };
     if (!std::ranges::contains(kReasons, reason)) {
       return printable(reason);
@@ -678,6 +794,9 @@ namespace setup {
   }
 
   std::string ownEntryDetail(const OwnEntry& entry) {
+    if (entry.missing) {
+      return i18n::tr("settings.setup.own.missing");
+    }
     const std::string size = formatFileSize(entry.bytes);
     return entry.folder ? countText("settings.setup.own.files", entry.files) + ", " + size : size;
   }

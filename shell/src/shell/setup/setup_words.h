@@ -56,10 +56,10 @@ namespace setup {
   };
 
   // The changes of one part: the settings with a name first, then the others. A name that two rows share, or that says
-  // nothing by itself, is listed as `listedName` gives it.
+  // nothing by itself, is listed as `listedName` gives it. `lockWidgets` are those here, for their kinds.
   [[nodiscard]] std::vector<ChangeRow> changeRows(
       Part part, const Plan& plan, const std::vector<settings::SettingEntry>& registry,
-      std::span<const CompositorAction> actions = {}
+      std::span<const CompositorAction> actions = {}, std::span<const DesktopWidgetState> lockWidgets = {}
   );
 
   [[nodiscard]] bool isPlugin(const Command& command);

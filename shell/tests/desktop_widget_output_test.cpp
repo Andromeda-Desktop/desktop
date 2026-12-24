@@ -201,11 +201,42 @@ namespace {
     }
   }
 
+  // Only a box the shell made and nobody changed is left out of what is stored.
+  void checkShellMadeBoxes() {
+    const std::vector<WaylandOutput> outputs{makeOutput("DP-3", "Landscape", "LANDSCAPE123", 2560, 1440)};
+    std::vector<DesktopWidgetState> widgets;
+    lockscreen_login_box::ensureWidgets(widgets, outputs);
+    TEST_CHECK(widgets.size() == 1);
+    TEST_CHECK(lockscreen_login_box::isAsMade(widgets[0]));
+    lockscreen_login_box::ensureWidgets(widgets, outputs);
+    TEST_CHECK(lockscreen_login_box::isAsMade(widgets[0]));
+
+    // One stored by a release with a lower panel, on the same bottom edge.
+    DesktopWidgetState older = widgets[0];
+    older.boxHeight -= 20.0F;
+    older.cy += 10.0F;
+    TEST_CHECK(lockscreen_login_box::isAsMade(older));
+
+    DesktopWidgetState changed = widgets[0];
+    changed.cx += 10.0F;
+    TEST_CHECK(!lockscreen_login_box::isAsMade(changed));
+    changed = widgets[0];
+    changed.boxWidth -= 10.0F;
+    TEST_CHECK(!lockscreen_login_box::isAsMade(changed));
+    changed = widgets[0];
+    changed.enabled = false;
+    TEST_CHECK(!lockscreen_login_box::isAsMade(changed));
+    changed = widgets[0];
+    changed.settings["show_media"] = false;
+    TEST_CHECK(!lockscreen_login_box::isAsMade(changed));
+  }
+
 } // namespace
 
 int main() {
   checkSelection();
   checkPlacementAcrossDocking();
   checkLoginBoxes();
+  checkShellMadeBoxes();
   return 0;
 }

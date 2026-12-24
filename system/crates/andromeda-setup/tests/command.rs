@@ -260,6 +260,31 @@ fn your_own_files_are_listed_with_what_stays_behind() {
 }
 
 #[test]
+fn an_entry_that_is_gone_stays_listed_and_is_named_as_staying_here() {
+    let desktop = with_own_files();
+    std::fs::remove_dir_all(desktop.path("home/tools")).unwrap();
+    std::fs::remove_file(desktop.path("home/notes.txt")).unwrap();
+    // A file where the folder was is not the file either.
+    desktop.write("home/.config/nvim/init.lua", "x\n");
+    data(&desktop, &["own-files", "add", "~/.config/nvim/init.lua"]);
+    std::fs::remove_dir_all(desktop.path("home/.config/nvim")).unwrap();
+    desktop.write("home/.config/nvim", "a file now\n");
+
+    let list = data(&desktop, &["own-files", "list"]);
+    let entries = list["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 3, "{list}");
+    assert!(entries.iter().all(|entry| entry["missing"] == true && entry["bytes"] == 0), "{list}");
+
+    let file = desktop.path("gone.andromeda-setup");
+    let exported = data(&desktop, &["export", "--parts", "look,files", file.to_str().unwrap()]);
+    let left = exported["left_out"].as_array().unwrap();
+    for path in ["files/home/tools", "files/home/notes.txt", "files/home/.config/nvim/init.lua"] {
+        assert!(left.iter().any(|item| item["path"] == path && item["reason"] == "missing"), "{path}: {exported}");
+    }
+    assert_eq!(data(&desktop, &["own-files", "list"]), list);
+}
+
+#[test]
 fn your_own_files_travel_and_export_the_same_elsewhere() {
     let from = with_own_files();
     let file = from.path("own.andromeda-setup");

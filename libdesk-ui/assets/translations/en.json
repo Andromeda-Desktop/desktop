@@ -6868,7 +6868,8 @@
         "total": "{size} of {limit}",
         "over-limit": "Your own files are larger than {limit}. To export, remove {names} from the list.",
         "warning": "These files can run programs when you sign in or open an app. Turn on only the ones you know.",
-        "undo-note": "Undo brings your files back."
+        "undo-note": "Undo brings your files back.",
+        "missing": "Not found"
       },
       "export": {
         "title": "Export your setup",
@@ -6942,7 +6943,31 @@
         "window-corners": "Window corners",
         "window-scheme": "Window color scheme",
         "window-size": "Window interface size",
-        "on-page": "{page}: {name}"
+        "on-page": "{page}: {name}",
+        "lock-order": "Lock screen widgets: which lies on top",
+        "lock-grid-shown": "Lock screen editor: grid shown",
+        "lock-grid-cell": "Lock screen editor: grid cell size",
+        "lock-grid-major": "Lock screen editor: cells between strong grid lines",
+        "lock-format": "Lock screen widgets: file format",
+        "lock-widget": "Lock screen, {widget}: {property}",
+        "lock-widget-on": "{widget} on {display}",
+        "lock-widget-numbered": "{widget} {number}",
+        "lock-widget-any": "Widget",
+        "lock": {
+          "box-height": "height",
+          "box-width": "width",
+          "cx": "position across",
+          "cy": "position down",
+          "enabled": "shown",
+          "flip-x": "mirrored sideways",
+          "flip-y": "mirrored upside down",
+          "id": "name in the file",
+          "output": "display",
+          "placement-height": "screen height",
+          "placement-width": "screen width",
+          "rotation": "rotation",
+          "type": "kind of widget"
+        }
       },
       "values": {
         "default": "Default",
@@ -6968,7 +6993,8 @@
         "merge-marks": "holds unresolved merge marks",
         "no-screen": "names a screen this computer does not have",
         "needs-part": "belongs to a part that is not chosen",
-        "later": "cannot be applied yet"
+        "later": "cannot be applied yet",
+        "missing": "not found"
       },
       "alerts": {
         "same-title": "Already the same",

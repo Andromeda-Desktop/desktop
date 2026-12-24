@@ -36,7 +36,7 @@ namespace {
 
   void ownFilesAreRead() {
     const auto list = setup::parseOwnList(reply(
-        R"({"ok":true,"data":{"entries":[{"path":"~/.config/nvim","folder":true,"files":2,"bytes":9}],
+        R"({"ok":true,"data":{"entries":[{"path":"~/.config/nvim","folder":true,"files":2,"bytes":9,"missing":false}],
           "left_out":[{"owner":"files","path":"files/home/.config/nvim/gone","reason":"link"}],
           "bytes":9,"limit":52428800}})"
     ));

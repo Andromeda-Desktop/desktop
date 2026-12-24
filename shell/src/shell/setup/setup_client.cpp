@@ -258,6 +258,7 @@ namespace setup {
             .folder = item.at("folder").get<bool>(),
             .files = item.at("files").get<std::size_t>(),
             .bytes = item.at("bytes").get<std::uint64_t>(),
+            .missing = item.at("missing").get<bool>(),
         });
       }
       out.leftOut = readLeftOut(data.at("left_out"));

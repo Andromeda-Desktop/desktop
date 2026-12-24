@@ -3,7 +3,7 @@
 use crate::disk::{Below, Disk, Kind};
 use crate::gather::{self, Dirs};
 use crate::switch::{PRIVATE, Setups};
-use crate::{Fail, LeftOut, size};
+use crate::{Fail, LeftOut, Reason, size};
 use anyhow::Result;
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -172,6 +172,8 @@ pub struct Entry {
     pub folder: bool,
     pub files: usize,
     pub bytes: u64,
+    /// Nothing stands at the path now; it stays listed until it is removed.
+    pub missing: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -247,7 +249,10 @@ impl Setups<'_> {
             .iter()
             .map(|entry| {
                 let folder = self.dirs.home.join(entry).is_dir();
-                Entry { path: format!("~/{entry}"), folder, files: 0, bytes: 0 }
+                let missing = found.left_out.iter().any(|left| {
+                    left.reason == Reason::Missing && left.path.strip_prefix(PREFIX) == Some(entry.as_str())
+                });
+                Entry { path: format!("~/{entry}"), folder, files: 0, bytes: 0, missing }
             })
             .collect();
         for (relative, size) in &found.sizes {

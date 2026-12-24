@@ -22,6 +22,7 @@ namespace settings {
     // Mockup sizes, logical px.
     constexpr float kHeroPictureWidth = 256.0F;
     constexpr float kHeroPictureHeight = 160.0F;
+    constexpr float kHeroTextMinWidth = kHeroPictureWidth; // beside the picture, the text is at least as wide
     constexpr float kHeadPictureWidth = 176.0F;
     constexpr float kHeadPictureHeight = 112.0F;
     constexpr float kChangeNameWidth = 136.0F;
@@ -200,14 +201,68 @@ namespace settings {
       return block;
     }
 
+    // The picture beside the text, or above it across the card where the text would get too narrow a column.
+    class HeroRow final : public Flex {
+    public:
+      using Draw = std::function<std::unique_ptr<Node>(float width, float height)>; // logical px
+
+      HeroRow(float scale, Draw draw, std::unique_ptr<Node> text) : m_scale(scale), m_draw(std::move(draw)) {
+        setWidthPolicy(FlexSizePolicy::Fill);
+        addChild(std::move(text));
+        arrange(false, kHeroPictureWidth * scale);
+      }
+
+    private:
+      LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override {
+        if (constraints.hasExactWidth()) {
+          fit(constraints.maxWidth);
+        }
+        return Flex::doMeasure(renderer, constraints);
+      }
+
+      void doLayout(Renderer& renderer) override {
+        fit(width());
+        Flex::doLayout(renderer);
+      }
+
+      void fit(float available) {
+        available -= paddingLeft() + paddingRight();
+        if (available <= 0.0F) {
+          return;
+        }
+        const float beside = (kHeroPictureWidth + Tokens::spaceP24 + kHeroTextMinWidth) * m_scale;
+        const bool stacked = available < beside;
+        arrange(stacked, stacked ? std::floor(available) : kHeroPictureWidth * m_scale);
+      }
+
+      void arrange(bool stacked, float pictureWidth) {
+        const auto direction = stacked ? FlexDirection::Vertical : FlexDirection::Horizontal;
+        if (m_picture != nullptr && this->direction() == direction && m_pictureWidth == pictureWidth) {
+          return;
+        }
+        m_pictureWidth = pictureWidth;
+        setDirection(direction);
+        setAlign(stacked ? FlexAlign::Stretch : FlexAlign::Center);
+        setGap((stacked ? Tokens::spaceP12 : Tokens::spaceP24) * m_scale);
+        if (m_picture != nullptr) {
+          removeChild(m_picture);
+        }
+        const float width = pictureWidth / m_scale;
+        m_picture = insertChildAt(0, m_draw(width, width * kHeroPictureHeight / kHeroPictureWidth));
+      }
+
+      float m_scale;
+      Draw m_draw;
+      Node* m_picture = nullptr;
+      float m_pictureWidth = 0.0F;
+    };
+
   } // namespace
 
   void addSetupPage(Flex& content, const SetupDrawing& draw, SetupPageView view) {
     const float scale = draw.scale;
     Flex* hero = page_rows::addCard(content, scale);
     hero->setPadding(Tokens::spaceP12 * scale);
-    auto top = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP24 * scale, .fillWidth = true});
-    top->addChild(picture(view.desktop, kHeroPictureWidth, kHeroPictureHeight, draw));
     auto text = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP4 * scale, .flexGrow = 1.0F});
     text->addChild(line(i18n::tr("settings.setup.page.hero-title"), Tokens::typeTitle2, ColorRole::Label1, scale,
                         FontWeight::SemiBold, 2));
@@ -221,8 +276,11 @@ namespace settings {
         capsule(i18n::tr("settings.setup.page.export"), true, Tokens::sizeControlM, scale, std::move(view.onExport))
     );
     text->addChild(std::move(buttons));
-    top->addChild(std::move(text));
-    hero->addChild(std::move(top));
+    hero->addChild(std::make_unique<HeroRow>(
+        scale,
+        [desktop = view.desktop, draw](float width, float height) { return picture(desktop, width, height, draw); },
+        std::move(text)
+    ));
 
     if (view.previous.empty() && view.previousError.empty()) {
       return;

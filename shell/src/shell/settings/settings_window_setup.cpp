@@ -766,7 +766,9 @@ namespace settings {
       const std::size_t defaults = it != ready->plan.parts.end() ? it->second.defaults : 0;
       addSetupChanges(
           body, scale,
-          {.rows = setup::changeRows(m_viewPart, ready->plan, m_host.registry(), m_host.actions()),
+          {.rows = setup::changeRows(
+               m_viewPart, ready->plan, m_host.registry(), m_host.actions(), m_host.config().lockscreenWidgets.widgets
+           ),
            .defaults = defaults > 0
                ? i18n::trp("settings.setup.import.defaults", static_cast<long>(defaults))
                : std::string{}}

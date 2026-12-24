@@ -569,6 +569,13 @@ impl OwnWalk<'_> {
             self.leave(relative, Reason::Private);
             return Ok(());
         }
+        // A parent that is now a file makes the path as gone as a removed one.
+        if let Err(e) = std::fs::symlink_metadata(self.home.join(relative))
+            && matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory)
+        {
+            self.leave(relative, Reason::Missing);
+            return Ok(());
+        }
         let Ok(mut parent) = open_dir(&self.home) else { return Ok(()) };
         let (folders, leaf) = relative.rsplit_once('/').map_or(("", relative), |(a, b)| (a, b));
         for folder in folders.split('/').filter(|segment| !segment.is_empty()) {
