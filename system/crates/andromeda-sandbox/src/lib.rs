@@ -10,7 +10,7 @@ use seccompiler::{
     BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter, SeccompRule, TargetArch,
 };
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Address space cap: a 8192 x 16384 ARGB page is 512 MiB, plus poppler and cairo working memory.
 const ADDRESS_SPACE: u64 = 2 << 30;
@@ -41,12 +41,17 @@ pub enum Profile {
     /// Indexer text extraction: reads any file by path, writes only to its open fds (stdout); no new fds to
     /// pass, so no memfd or socket messages.
     Extract,
+    /// A speech model and what it reads or says: CPU only, `/usr` and the model's folder, no home. `espeak-ng` looks
+    /// its data files up with stat.
+    Speech,
 }
 
 /// Read-only paths the decoders need after start: shared data, fonts and the font cache.
 fn readable_paths(profile: Profile) -> Vec<PathBuf> {
-    if profile == Profile::Extract {
-        return vec![PathBuf::from("/")];
+    match profile {
+        Profile::Extract => return vec![PathBuf::from("/")],
+        Profile::Speech => return vec![PathBuf::from("/usr")],
+        Profile::Document | Profile::Media => {}
     }
     let mut paths: Vec<PathBuf> = ["/usr", "/etc/fonts", "/var/cache/fontconfig"].iter().map(PathBuf::from).collect();
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
@@ -63,7 +68,7 @@ fn limit(resource: Resource, value: u64) -> Result<(), Error> {
     setrlimit(resource, Rlimit { current: Some(value), maximum: Some(value) }).map_err(|e| err("setrlimit", e))
 }
 
-fn landlock(profile: Profile) -> Result<(), Error> {
+fn landlock(profile: Profile, extra: &[&Path]) -> Result<(), Error> {
     let abi = ABI::V6;
     // The VA display is open before the sandbox (media::Media::prepare), so no udev or sysfs access is needed.
     let devices: Vec<PathBuf> = if profile == Profile::Media { vec![PathBuf::from("/dev/urandom")] } else { vec![] };
@@ -75,6 +80,7 @@ fn landlock(profile: Profile) -> Result<(), Error> {
         .and_then(Ruleset::create)
         .and_then(|r| r.add_rules(path_beneath_rules(readable_paths(profile), AccessFs::from_read(abi))))
         .and_then(|r| r.add_rules(path_beneath_rules(devices, AccessFs::from_read(abi))))
+        .and_then(|r| r.add_rules(path_beneath_rules(extra, AccessFs::from_read(abi))))
         .and_then(landlock::RulesetCreated::restrict_self)
         .map_err(|e| err("landlock", e))?;
     if status.ruleset == RulesetStatus::NotEnforced {
@@ -156,8 +162,9 @@ const MEDIA_EXTRA: &[libc::c_long] = &[
     libc::SYS_dup3,
 ];
 
-/// The extractor reads every path anyway, so stat reveals nothing more; Rust's `File::metadata` uses statx.
-const EXTRACT_EXTRA: &[libc::c_long] = &[libc::SYS_newfstatat, libc::SYS_statx];
+/// Rust's `File::metadata` uses statx, C code newfstatat. The extractor reads every path anyway, so stat reveals
+/// nothing more; in the speech sandbox it shows that a path exists, to a child that can only answer its parent.
+const STAT: &[libc::c_long] = &[libc::SYS_newfstatat, libc::SYS_statx];
 
 /// Removed for extraction: the calls that make or pass file descriptors to another process.
 const EXTRACT_DENIED: &[libc::c_long] = &[libc::SYS_memfd_create, libc::SYS_sendmsg, libc::SYS_recvmsg];
@@ -210,7 +217,8 @@ fn seccomp(profile: Profile) -> Result<(), Error> {
     let (extra, denied): (&[libc::c_long], &[libc::c_long]) = match profile {
         Profile::Document => (&[], &[]),
         Profile::Media => (MEDIA_EXTRA, &[]),
-        Profile::Extract => (EXTRACT_EXTRA, EXTRACT_DENIED),
+        Profile::Extract => (STAT, EXTRACT_DENIED),
+        Profile::Speech => (STAT, &[]),
     };
     let mut allowed: BTreeMap<i64, Vec<SeccompRule>> =
         ALLOWED.iter().chain(extra).filter(|nr| !denied.contains(nr)).map(|&nr| (nr, vec![])).collect();
@@ -284,9 +292,17 @@ fn seccomp(profile: Profile) -> Result<(), Error> {
 /// # Errors
 /// Any layer that cannot be applied: the helper must then exit and decode nothing.
 pub fn enter(profile: Profile) -> Result<(), Error> {
+    enter_reading(profile, &[])
+}
+
+/// `enter`, with what lies under `paths` readable as well.
+///
+/// # Errors
+/// As `enter`.
+pub fn enter_reading(profile: Profile, paths: &[&Path]) -> Result<(), Error> {
     limit(Resource::As, ADDRESS_SPACE)?;
     limit(Resource::Nofile, OPEN_FILES)?;
     limit(Resource::Core, 0)?;
-    landlock(profile)?;
+    landlock(profile, paths)?;
     seccomp(profile)
 }
