@@ -13,6 +13,8 @@
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/select.h"
+#include "ui/controls/stepper.h"
+#include "ui/controls/toggle.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 
@@ -173,7 +175,12 @@ namespace settings {
           .glyphSize = Style::fontSizeBody * scale,
           .height = Style::controlHeight * scale,
           .onSelectionChanged = [choose = std::move(choose)](std::size_t index, std::string_view) { choose(index); },
-          .configure = [name = std::move(name)](Select& select) { select.accessibleState().name = name; },
+          // A menu has no role of its own yet, so a screen reader would skip it.
+          .configure = [name = std::move(name)](Select& select) {
+            select.setAccessible(
+                {.role = AccessibleRole::Button, .name = name, .expandable = true, .actionName = "open"}
+            );
+          },
       });
     }
 
@@ -278,7 +285,7 @@ namespace settings {
         return piece;
       }
       auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
-      const auto field = [&](std::int32_t value, auto change) {
+      const auto field = [&](std::string_view name, std::int32_t value, auto change) {
         return ui::stepper({
             .minValue = kSmallest,
             .maxValue = kLargest,
@@ -286,9 +293,10 @@ namespace settings {
             .value = value,
             .scale = scale,
             .onValueCommitted = std::move(change),
+            .configure = [name = text(name)](Stepper& stepper) { stepper.accessibleState().name = name; },
         });
       };
-      line->addChild(field(width, [change = ctx.change, settings, height](int value) {
+      line->addChild(field("width", width, [change = ctx.change, settings, height](int value) {
         change(withSize(settings, Size::Own, value, height));
       }));
       line->addChild(
@@ -298,7 +306,7 @@ namespace settings {
               .color = colorSpecFromRole(ColorRole::Label2),
           })
       );
-      line->addChild(field(height, [change = ctx.change, settings, width](int value) {
+      line->addChild(field("height", height, [change = ctx.change, settings, width](int value) {
         change(withSize(settings, Size::Own, width, value));
       }));
       line->addChild(ui::spacer());
@@ -322,6 +330,7 @@ namespace settings {
               .checked = on,
               .scale = ctx.scale,
               .onChange = [change = ctx.change, next = std::move(next)](bool) { change(next); },
+              .configure = [name = text(label)](Toggle& toggle) { toggle.accessibleState().name = name; },
           }),
           ctx.scale
       );
