@@ -4,6 +4,7 @@
 #   - "New Playlist" in the menu of a song makes no file, or the name typed right after it does not become its name,
 #   - a second song does not go in through the menu, or the file does not name both relative to its folder,
 #   - "+" on a song under the pointer does not offer the playlists,
+#   - Alt+Down and Alt+Up do not move the song in the file, with its title,
 #   - Delete on a song of the playlist does not take it out of the file.
 # Writes player.log and the pictures 1-menu.png, 2-name.png, 3-playlist.png and 4-plus.png to $OUT
 # (default ./artifacts/player-playlists).
@@ -105,6 +106,16 @@ sleep 0.6
 run grim "$OUT/4-plus.png"
 run wtype -k Escape
 sleep 0.3
+first() { [[ $(grep -v '^#' "$LIST" | head -1) == "$1" ]]; }
+run wtype -k Home
+run wtype -M alt -k Down -m alt
+wait_for "Alt+Down did not move the first song down" first "../Blossom/01.flac"
+[[ $(grep -c '^#EXTINF' "$LIST") == 2 ]] || fail "a moved song lost its title: $(cat "$LIST")"
+sleep 0.5
+run wtype -M alt -k Up -m alt
+wait_for "Alt+Up did not move the same song back" first "../Low light/01.flac"
+sleep 0.5
+echo "PASS a song moved down and back up"
 run wtype -k Home -k Delete
 wait_for "Delete did not take the song out" songs 1
 grep -qxF "../Blossom/01.flac" "$LIST" || fail "Delete took the wrong song: $(cat "$LIST")"

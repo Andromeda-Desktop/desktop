@@ -2373,6 +2373,16 @@ void PlayerWindow::removeFromPlaylist(std::size_t index) {
   }
 }
 
+void PlayerWindow::moveInPlaylist(std::size_t from, std::size_t to) {
+  if (m_libraryPane == nullptr || m_libraryPane->page().kind != LibraryPage::Kind::Playlist) {
+    return;
+  }
+  const std::filesystem::path* song = m_libraryPane->songAt(from);
+  if (song != nullptr && m_app.m_library->moveInPlaylist(m_libraryPane->page().key, from, to, *song)) {
+    m_app.playlistsChanged();
+  }
+}
+
 std::unique_ptr<Node> PlayerWindow::buildSearch(float scale) {
   const float pad = Tokens::componentSidebarPadding * scale;
   auto row = ui::column({.align = FlexAlign::Stretch});
@@ -2657,6 +2667,7 @@ std::unique_ptr<Node> PlayerWindow::buildLibrary(float s) {
                                   AppWindow::ContextMenuOrigin::Button);
       },
       .remove = [this](std::size_t index) { removeFromPlaylist(index); },
+      .move = [this](std::size_t from, std::size_t to) { moveInPlaylist(from, to); },
   };
   auto pane = std::make_unique<LibraryPane>(*m_app.m_library, page, level.place, std::move(host), s);
   pane->setFlexGrow(1.0F);
