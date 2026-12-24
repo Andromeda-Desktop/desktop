@@ -1117,7 +1117,7 @@ build = "system"
 name = "Store1 daemon (app store: catalogue, install, remove)"
 keywords = ["store", "store1", "app store", "flathub", "install app", "remove app", "uninstall", "catalogue"]
 module = "system"
-entry = ["system/crates/andromeda-store/src/service.rs", "system/crates/andromeda-store/src/flatpak.rs", "system/crates/andromeda-store/src/catalogue.rs"]
+entry = ["system/crates/andromeda-store/src/service.rs", "system/crates/andromeda-store/src/flatpak.rs", "system/crates/andromeda-store/src/catalogue.rs", "system/crates/andromeda-store/src/web.rs"]
 test = "system/tests/store_bus.py"
 build = "system"
 

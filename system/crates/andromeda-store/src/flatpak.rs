@@ -15,6 +15,8 @@ use libflatpak::{
     TransactionOperationType,
 };
 
+use crate::web;
+
 pub const REMOTE: &str = "flathub";
 const URL: &str = "https://dl.flathub.org/repo/";
 /// Flathub's own set-up file: the address and the key its builds are signed with.
@@ -47,8 +49,7 @@ impl Flathub {
     }
 
     fn fetch(&self) -> Result<Vec<u8>> {
-        let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(FETCH_TIMEOUT)).build().into();
-        let mut answer = agent.get(&self.file).call().with_context(|| self.file.clone())?;
+        let mut answer = web::agent(FETCH_TIMEOUT, 10).get(&self.file).call().with_context(|| self.file.clone())?;
         answer.body_mut().with_config().limit(MAX_REPO_FILE).read_to_vec().with_context(|| self.file.clone())
     }
 }
