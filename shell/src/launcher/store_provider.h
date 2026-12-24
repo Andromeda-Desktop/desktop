@@ -3,6 +3,7 @@
 #include "core/timer_manager.h"
 #include "dbus/andromeda/store_service.h"
 #include "launcher/launcher_provider.h"
+#include "system/desktop_entry.h"
 
 #include <functional>
 #include <memory>
@@ -15,7 +16,8 @@
 
 // Apps this computer does not have yet, from the app store: Enter installs one, its row shows how far it is, and the
 // installed app takes the row's place. A plain search lists only apps whose name was typed, or that do the work of a
-// program Linux has no version of; "/store" lists everything the store finds.
+// program Linux has no version of; "/store" lists everything the store finds. Until the user says yes, nothing here
+// starts the store or reaches Flathub: a row asks once, and Settings keeps the answer.
 class StoreProvider final : public LauncherProvider {
 public:
   static constexpr std::string_view kId = "Store";
@@ -25,6 +27,11 @@ public:
   static constexpr std::uint32_t kStoreLimit = 50;
 
   struct Hooks {
+    // Whether search may ask Flathub: nullopt until the user answered the question, which comes once.
+    std::function<std::optional<bool>()> allowed;
+    std::function<void(bool)> allow;
+    // True when the name of an app in the menu, or a word of it, starts with this folded text.
+    std::function<bool(const std::string& text)> starts;
     // True when the menu has this app ("org.gimp.GIMP").
     std::function<bool(const std::string& id)> installed;
     // True when the menu has an app of this name from somewhere else (Firefox from a package).
@@ -60,10 +67,20 @@ public:
   [[nodiscard]] std::vector<LauncherAction> actions(const LauncherResult& result) const override;
   LauncherActionOutcome runAction(const LauncherResult& result, std::string_view actionId) override;
 
+  // `text` starts the name or one of its words; both folded for search.
+  [[nodiscard]] static bool startsWord(std::string_view name, std::string_view text);
+  // The app `id` of the store among the menu's entries.
+  [[nodiscard]] static const DesktopEntry* entryOf(const std::vector<DesktopEntry>& entries, std::string_view id);
+
   // What the store's reason for a failure means for the user.
   [[nodiscard]] static std::string failureText(std::string_view reason);
 
 private:
+  [[nodiscard]] bool allowed() const;
+  // Starts the store, when that is allowed.
+  void begin() const;
+  void setCatalogue(const StoreCatalogue& catalogue) const;
+  [[nodiscard]] static std::vector<LauncherResult> question(bool plain);
   void ask(std::string_view text) const;
   [[nodiscard]] std::vector<LauncherResult> rows(std::string_view text, bool plain) const;
   [[nodiscard]] LauncherResult row(const StoreApp& app) const;
@@ -82,6 +99,8 @@ private:
   std::function<void(const std::string&)> m_onControlChanged;
   bool m_open = false;
   mutable bool m_asking = false;
+  // The store has no list of apps yet, and why.
+  mutable std::optional<std::string> m_missing;
   mutable std::optional<std::string> m_requested;
   mutable std::optional<std::string> m_answered;
   mutable std::vector<StoreApp> m_apps;

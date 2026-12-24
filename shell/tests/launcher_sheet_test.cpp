@@ -106,7 +106,7 @@ namespace {
                                       : std::vector<StoreApp>{});
     }
     void offer(const std::string&, std::function<void(std::optional<StoreOffer>)> done) override {
-      done(StoreOffer{.downloadBytes = 142'000'000, .permissions = {"files:host", "network"}});
+      done(StoreOffer{.downloadBytes = 142'000'000, .permissions = {"files:home", "network", "sockets:pulseaudio"}});
     }
     void install(const std::string& id, Failed) override {
       list.push_back({.number = 1, .kind = "install", .app = id, .state = "running", .bytesDone = 62, .bytesTotal = 100});
@@ -118,6 +118,8 @@ namespace {
     }
     const std::vector<StoreJob>& jobs() const override { return list; }
     void setJobsCallback(std::function<void()> callback) override { onJobs = std::move(callback); }
+    void catalogue(std::function<void(std::optional<StoreCatalogue>)> done) override { done(StoreCatalogue{.state = "ready", .apps = 3}); }
+    void setCatalogueCallback(std::function<void(const StoreCatalogue&)>) override {}
   };
 
 } // namespace
@@ -215,9 +217,12 @@ int main() {
       "Applications", std::vector<LauncherResult>{{.id = "app", .title = "Archive Manager", .glyphName = "app-window"}}
   ));
 
+  std::optional<bool> storeAllowed = true;
   panel.addProvider(std::make_unique<StoreProvider>(
       std::make_unique<TinyStore>(),
-      StoreProvider::Hooks{.installed = [](const std::string&) { return false; },
+      StoreProvider::Hooks{.allowed = [&storeAllowed] { return storeAllowed; },
+                           .allow = [&storeAllowed](bool yes) { storeAllowed = yes; },
+                           .starts = [](const std::string&) { return false; }, .installed = [](const std::string&) { return false; },
                            .named = [](const std::string&) { return false; }, .open = {}, .ended = {}}
   ));
 
@@ -365,6 +370,20 @@ int main() {
   Access::type(panel, "photoshop");
   draw("16-store-instead");
   TEST_CHECK(Access::result(panel).title == "GIMP" && Access::result(panel).subtitle == "Instead of Photoshop");
+  // Before the user said yes, search only asks; Enter lists the answers, and after a yes the apps take
+  // the question's place.
+  storeAllowed.reset();
+  Access::type(panel, "krit");
+  Access::type(panel, "krita");
+  draw("17-store-question");
+  TEST_CHECK(Access::result(panel).title == "Look for new apps on Flathub?");
+  TEST_CHECK(key(XKB_KEY_Return));
+  draw("18-store-answers");
+  const std::vector<std::string> answers{"yes", "never"};
+  TEST_CHECK(Access::actionsOpen(panel) && Access::shown(panel) == answers);
+  TEST_CHECK(!storeAllowed.has_value() && key(XKB_KEY_Return));
+  draw("19-store-answered");
+  TEST_CHECK(storeAllowed == true && Access::result(panel).title == "Krita");
 
   Access::mode(panel, "Clipboard");
   draw("7-clipboard");

@@ -62,7 +62,7 @@ class Store(dbus.service.Object):
             found.append(dbus.Dictionary(row | ({"instead-of": program} if program else {}), signature="sv"))
         return dbus.Array(found, signature="a{sv}")
 
-    @dbus.service.method(NAME, in_signature="s", out_signature="ttas")
+    @dbus.service.method(NAME, in_signature="s", out_signature="tttas")
     def Offer(self, app):
         return dbus.UInt64(APPS[app][4] * 1000 * 1000), dbus.UInt64(0), dbus.Array(APPS[app][5], signature="s")
 

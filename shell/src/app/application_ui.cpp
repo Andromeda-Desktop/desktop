@@ -974,13 +974,23 @@ void Application::initPanelManagerAndPanels() {
     if (m_bus != nullptr) {
       // Any entry with the app's id, also one from a package: then the app is here.
       const auto entryOf = [](const std::string& id) -> const DesktopEntry* {
-        const auto& entries = windowDesktopEntries();
-        const auto it = std::ranges::find_if(entries, [&id](const DesktopEntry& e) { return desktopEntryAppId(e.id) == id; });
-        return it == entries.end() ? nullptr : &*it;
+        return StoreProvider::entryOf(windowDesktopEntries(), id);
       };
+      const std::vector<std::string> answer{"shell", "launcher", "providers", "store", "global"};
       launcherPanel->addProvider(std::make_unique<StoreProvider>(
           std::make_unique<StoreBusService>(*m_bus),
           StoreProvider::Hooks{
+              .allowed = [this]() -> std::optional<bool> {
+                const auto& providers = m_configService.config().shell.launcher.providers;
+                const auto it = std::ranges::find(providers, "store", &LauncherProviderConfig::name);
+                return it != providers.end() ? it->global : std::nullopt;
+              },
+              .allow = [this, answer](bool yes) { (void)m_configService.setOverride(answer, yes); },
+              .starts = [](const std::string& text) {
+                return std::ranges::any_of(desktopEntries(), [&text](const DesktopEntry& e) {
+                  return StoreProvider::startsWord(StringUtils::foldForSearch(e.name), text);
+                });
+              },
               .installed = [entryOf](const std::string& id) { return entryOf(id) != nullptr; },
               .named = [](const std::string& name) { return std::ranges::contains(desktopEntries(), name, &DesktopEntry::name); },
               .open =
