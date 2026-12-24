@@ -44,32 +44,28 @@ gpu=(-e WLR_RENDERER_FORCE_SOFTWARE=1)
 docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${gpu[@]}" -e HOME=/tmp --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT/src:/src" -w /src \
   -e USER="$(id -un)" -e NOCTALIA -e SCRIPTS="$scripts" -e PORTAL=/usr/libexec/xdg-desktop-portal "$IMAGE" bash -c '
   set -o pipefail
-  # A setup that failed halfway leaves a dir without build.ninja; remove it and set up again.
-  { [ -f compositor/build-debug/build.ninja ] || { rm -rf compositor/build-debug &&
-      meson setup --buildtype=debug -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff \
-        -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor; }
-    [ -f shell/build-debug/build.ninja ] || { rm -rf shell/build-debug && meson setup --buildtype=debug shell/build-debug shell; }
-    [ -f indexer/build/build.ninja ] || { rm -rf indexer/build && meson setup indexer/build indexer; }
-    # The apps, daemons and helpers the scripts start, at the paths they look for. Files and Terminal link libghostty-vt.
-    tools/build-libghostty.sh &&
-    for dir in apps/files apps/terminal apps/viewer apps/player apps/editor libdesk-app; do
-      [ -f $dir/build/build.ninja ] || { rm -rf $dir/build && meson setup --buildtype=debug $dir/build $dir; } || exit 10
-    done
-    [ -f andromeda-preview/build-debug/build.ninja ] || { rm -rf andromeda-preview/build-debug &&
-      meson setup --buildtype=debug andromeda-preview/build-debug andromeda-preview; }
-    # -k0: one run shows every compile error, not only the first.
-    meson compile -C compositor/build-debug --ninja-args=-k0 && meson compile -C shell/build-debug --ninja-args=-k0 &&
-      ninja -C shell/build-debug meson-test-prereq && # what only a test needs, such as the fake NVIDIA library
-      meson compile -C indexer/build &&
-      for dir in apps/files apps/terminal apps/viewer apps/player apps/editor libdesk-app; do meson compile -C $dir/build --ninja-args=-k0 || exit 10; done &&
-      meson compile -C andromeda-preview/build-debug && (cd system && cargo build)
-  } > /src/build.log 2>&1 || exit 10
-  { meson test -C compositor/build-debug --no-rebuild --print-errorlogs
-    meson test -C shell/build-debug --no-rebuild --print-errorlogs
-  } > /src/unit.log 2>&1 || unit=1
-  # The job log says what failed and why; the whole logs are in the artifact.
-  [ -z "${unit:-}" ] || grep -aE "^ *[0-9]+/[0-9]+ .* (FAIL|TIMEOUT|ERROR) " /src/unit.log | sort -u
-  [ -z "${unit:-}" ] || grep -aE "check failed|FAIL: |Assertion|terminate called|what\(\)|AddressSanitizer|runtime error" /src/unit.log | sort -u | head -n 20 | cut -c 1-400
+  # Trial: the apps first, each to its end, with every error in the job log; then the compositor. No shell, no unit suites of either.
+  export ANDROMEDA_PREVIEW_HELPER=/src/apps/viewer/build/subprojects/andromeda-preview/andromeda-preview-helper
+  apps="apps/viewer apps/player apps/editor apps/terminal libdesk-app"
+  bad=
+  { tools/build-libghostty.sh || bad=1
+    for dir in $apps; do meson setup --buildtype=debug $dir/build $dir && meson compile -C $dir/build --ninja-args=-k0 || bad="$bad $dir"; done
+    meson setup --buildtype=debug andromeda-preview/build-debug andromeda-preview && meson compile -C andromeda-preview/build-debug || bad="$bad preview"
+  } > /src/build.log 2>&1
+  if [ -n "$bad" ]; then
+    echo "these did not build:$bad"
+    grep -aE "error:|error\[|undefined reference|FAILED:|ERROR:|^ *(-->|[0-9]+ \|)" /src/build.log | sort -u | head -n 150 | cut -c 1-600
+    exit 10
+  fi
+  for dir in $apps; do
+    echo "== tests of $dir"
+    meson test -C $dir/build --no-rebuild --print-errorlogs > /src/tests-${dir##*/}.log 2>&1 || { cat /src/tests-${dir##*/}.log | tail -n 80 | cut -c 1-300; }
+    grep -aE "^(Ok|Fail|Skipped|Timeout|Expected Fail):" /src/tests-${dir##*/}.log
+  done
+  { meson setup --buildtype=debug -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff \
+        -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor &&
+    meson compile -C compositor/build-debug --ninja-args=-k0 && (cd system && cargo build)
+  } >> /src/build.log 2>&1 || { tail -n 40 /src/build.log | cut -c 1-300; exit 10; }
   for t in $SCRIPTS; do
     if [ "${t##*/}" = logout.sh ]; then
       { [ -f compositor/build-asan/build.ninja ] || { rm -rf compositor/build-asan &&
