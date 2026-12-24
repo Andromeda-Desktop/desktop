@@ -4,6 +4,7 @@
 
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "config/dock_panel.h"
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_selection_style.h"

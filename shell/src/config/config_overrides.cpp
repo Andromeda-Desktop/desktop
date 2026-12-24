@@ -2206,7 +2206,13 @@ void ConfigService::saveChangeJournal() { m_stateStore.setOwnerTable(kChangeJour
 
 std::optional<ConfigService::CompositorWrites> ConfigService::undoChange(std::size_t index) {
   noctalia::config::ChangeJournal previous = m_journal;
-  const auto writes = m_journal.undo(index);
+  const auto writes = m_journal.undo(index, [this](const std::vector<std::string>& path) -> std::optional<std::string> {
+    if (path.front() == kCompositorRoot || path.front() == kThemeOverridesRoot) {
+      return std::nullopt; // in files of their own
+    }
+    const toml::node* node = findOverrideNode(m_overridesTable, path);
+    return node != nullptr ? noctalia::config::storedValue(*node) : std::string{};
+  });
   return applyJournal(writes, std::move(previous));
 }
 

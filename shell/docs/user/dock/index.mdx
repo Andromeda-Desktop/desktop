@@ -11,6 +11,7 @@ A standalone application dock that displays pinned and running apps. Enabled by 
 [dock]
 enabled             = true       # set false to disable
 position            = "bottom"   # top | bottom | left | right
+place               = "auto"     # auto | panel (a pill in the bar) | edge (on its own)
 active_monitor_only = false      # when true, only show apps/windows from the active monitor
 compositor_blur     = true       # publish a compositor blur region for the dock
 
@@ -33,6 +34,16 @@ The icon size and the corner radius are theme values: `"dock.icon"` (24 to 80) a
 Shadow blur, offset, and alpha are global under `[shell.shadow]`.
 
 `compositor_blur = true` publishes the dock's shape as a blur region when the compositor supports `ext-background-effect-v1`. Set it to `false` to clear the dock's blur request. It defaults to `true` and can be overridden per monitor. In the Settings GUI it lives under **Dock → Effects** and only appears when the compositor supports `ext-background-effect-v1`; on other compositors the key has no effect.
+
+## In the panel
+
+`place = "panel"` puts the dock into the bar as one of its pills, after the workspaces, and the Trash beside the Shelf. The bar needs `islands = true` and has to be at the top or the bottom. In Settings it is the first choice of **Dock → Position**.
+
+`place = "auto"`, the default, does so when the bar is at the bottom, the dock's `position` is `"bottom"` and the bar's widgets are the ones it came with; otherwise the dock stands on its own edge. `place = "edge"` always keeps it there. A dock that stood beside a bottom bar before this setting existed is saved as `"edge"`.
+
+A bar under an icon means the app is open on this workspace, a dot that it is open on another one. Apps without room wait behind a `+N` button. `pinned`, `show_running`, `active_monitor_only` and `show_trash` work as they do for the dock on its own edge. The size, magnification, hiding, launcher and stacks do not apply.
+
+`andromeda-shell msg dock-apps` prints what the pill holds.
 
 ## Per-monitor overrides
 
