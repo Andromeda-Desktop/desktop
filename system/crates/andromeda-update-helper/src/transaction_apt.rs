@@ -22,6 +22,9 @@ pub enum Scope {
     Andromeda,
 }
 
+/// Adding packages to the upgrade is built on libalpm only.
+pub const INSTALLS: bool = false;
+
 /// The message start the page shows as "update the system first".
 pub const NEEDS_SYSTEM: &str = "needs a system update first";
 
@@ -78,11 +81,15 @@ fn status(line: &str) -> Option<Event> {
 /// commits. `before_commit` runs once the commit is certain (the snapshot); its error stops the upgrade.
 pub fn upgrade(
     scope: Scope,
+    add: &[String],
     dry_run: bool,
     accepted: &[String],
     events: &tokio::sync::mpsc::UnboundedSender<Event>,
     before_commit: &mut dyn FnMut(&[String]) -> Result<()>,
 ) -> Result<Outcome> {
+    if !add.is_empty() {
+        bail!("installing apps is not supported with apt");
+    }
     if scope == Scope::Andromeda {
         return upgrade_andromeda(dry_run, accepted, events, before_commit);
     }
