@@ -1385,6 +1385,7 @@ void Application::initBarDockAndLayout() {
       setup::Steps::Host{
           .updates = [this] { return softwareUpdateService(); },
           .bus = m_systemBus.get(),
+          .logind = [this] { return m_logindService.get(); },
           .shown =
               [this] {
                 return m_settingsWindow.showsSetupSteps()

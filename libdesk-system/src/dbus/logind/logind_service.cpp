@@ -240,6 +240,22 @@ void LogindService::inhibit(
       });
 }
 
+void LogindService::shuttingDown(std::function<void(bool)> callback) {
+  m_managerProxy->getPropertyAsync("PreparingForShutdown")
+      .onInterface(kLogindManagerInterface)
+      .uponReplyInvoke([alive = std::weak_ptr<int>(m_aliveToken), callback = std::move(callback)](
+                           std::optional<sdbus::Error> e, const sdbus::Variant& value
+                       ) {
+        if (alive.expired()) {
+          return;
+        }
+        if (e.has_value()) {
+          kLog.warn("logind did not say whether it shuts down: {}", e->what());
+        }
+        callback(!e.has_value() && value.get<bool>());
+      });
+}
+
 void LogindService::releaseHold(InhibitHold& hold) {
   switch (hold.state) {
   case IdleInhibit::Pending:

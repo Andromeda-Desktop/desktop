@@ -10,15 +10,12 @@
 #include <vector>
 
 class LocaleService;
+class LogindService;
 class NotificationManager;
 class SoftwareUpdateService;
 class SystemBus;
 class TimeDateService;
 struct SoftwareInstallEvent;
-
-namespace sdbus {
-  class IProxy;
-}
 
 namespace setup {
 
@@ -31,6 +28,7 @@ namespace setup {
     struct Host {
       std::function<SoftwareUpdateService*()> updates;
       SystemBus* bus = nullptr;
+      std::function<LogindService*()> logind;
       std::function<bool()> shown;   // the steps are on screen now
       std::function<void()> changed; // what progress() or model() say has changed
       std::function<void(const std::string&)> copy; // to the clipboard
@@ -86,7 +84,6 @@ namespace setup {
     StepsModel m_model;
     std::unique_ptr<LocaleService> m_locale;
     std::unique_ptr<TimeDateService> m_timedate;
-    std::unique_ptr<sdbus::IProxy> m_logind;
     std::size_t m_offset = 0; // of the package names, installed in runs of 500
     std::vector<std::string> m_notFound;
     std::size_t m_appsDone = 0;

@@ -54,6 +54,10 @@ public:
   // that can die first checks its own lifetime.
   void inhibit(std::string what, std::string who, std::string why, std::string mode, InhibitCallback callback);
 
+  // Whether the computer is shutting down or restarting now; false when logind does not say. Answers on the main thread,
+  // never after this service is gone.
+  void shuttingDown(std::function<void(bool)> callback);
+
 private:
   struct InhibitHold {
     const char* what;
