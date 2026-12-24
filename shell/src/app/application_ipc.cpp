@@ -12,6 +12,7 @@
 #include "ipc/ipc_events.h"
 #include "ipc/service_ipc.h"
 #include "application_internal.h"
+#include "calendar/calendar_ipc.h"
 #include "capture/screen_recorder.h"
 #include "cli/schema_msg.h"
 #include "shell/live_activity/live_panel.h"
@@ -1026,6 +1027,7 @@ void Application::initIpc() {
       IpcService::HandlerOptions{.actionEditorVisibility = IpcService::ActionEditorVisibility::Hidden}
   );
 
+  registerCalendarIpc(m_ipcService, m_calendarService);
   registerSessionIpc(m_ipcService, m_sessionActionRunner, m_lockScreen, m_configService);
 
   if (powerProfiles() != nullptr) {

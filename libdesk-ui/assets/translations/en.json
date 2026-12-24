@@ -456,6 +456,7 @@
     }
   },
   "calendar": {
+    "personal": "Personal",
     "sync": {
       "connecting": "Syncing: connecting…",
       "downloading": "Syncing: downloading events…",

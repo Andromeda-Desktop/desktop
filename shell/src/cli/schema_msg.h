@@ -99,6 +99,13 @@ namespace noctalia::cli {
       Positional{"target", {}, {}, false, false, false},
       Positional{"step", {}, {}, false, false, false},
   };
+  inline constexpr std::array kMsgCalendarEventPositionals{
+      Positional{"json", {}, {}, true, false, true},
+  };
+  inline constexpr std::array kMsgCalendarEventsPositionals{
+      Positional{"from", {}, {}, false, false, false},
+      Positional{"to", {}, {}, false, false, false},
+  };
   inline constexpr std::array kMsgClipboardCopyPositionals{
       Positional{"text", {}, {}, true, false, false},
   };
@@ -496,6 +503,58 @@ namespace noctalia::cli {
     };
     inline constexpr Command caffeineToggle{
         "caffeine-toggle", "Toggle caffeine (idle inhibitor)", {}, {}, {}, {}, {}, false
+    };
+    inline constexpr Command calendarAdd{
+        "calendar-add",
+        "Add an event to a calendar on this computer",
+        "title and start (2026-12-25 or 2026-12-25T13:00) are required. Optional: end (of an all-day event: the day "
+        "after it), location, notes, time_zone, "
+        "rule (an iCalendar RRULE, FREQ=WEEKLY), reminder_minutes ([10]) and folder (from calendar-list).",
+        {},
+        {},
+        kMsgCalendarEventPositionals,
+        {},
+        false
+    };
+    inline constexpr Command calendarChange{
+        "calendar-change",
+        "Change an event in a calendar on this computer",
+        "id, occurrence and scope (this, later or all) name the event as calendar-events prints it; the other fields "
+        "are those of calendar-add.",
+        {},
+        {},
+        kMsgCalendarEventPositionals,
+        {},
+        false
+    };
+    inline constexpr Command calendarEvents{
+        "calendar-events",
+        "Print the events from one day up to another as JSON (7 days from today)",
+        {},
+        {},
+        {},
+        kMsgCalendarEventsPositionals,
+        {},
+        false
+    };
+    inline constexpr Command calendarList{
+        "calendar-list", "Print the calendars on this computer that take events as JSON", {}, {}, {}, {}, {}, false
+    };
+    inline constexpr Command calendarRedo{
+        "calendar-redo", "Make the last undone calendar change again", {}, {}, {}, {}, {}, false
+    };
+    inline constexpr Command calendarRemove{
+        "calendar-remove",
+        "Remove an event from a calendar on this computer: id, occurrence, scope",
+        {},
+        {},
+        {},
+        kMsgCalendarEventPositionals,
+        {},
+        false
+    };
+    inline constexpr Command calendarUndo{
+        "calendar-undo", "Take back the last calendar change", {}, {}, {}, {}, {}, false
     };
     inline constexpr Command clipboardClear{"clipboard-clear", "Clear clipboard history", {}, {}, {}, {}, {}, false};
     inline constexpr Command clipboardCopy{
@@ -1215,6 +1274,13 @@ namespace noctalia::cli {
       msg::caffeineDisable,
       msg::caffeineEnable,
       msg::caffeineToggle,
+      msg::calendarAdd,
+      msg::calendarChange,
+      msg::calendarEvents,
+      msg::calendarList,
+      msg::calendarRedo,
+      msg::calendarRemove,
+      msg::calendarUndo,
       msg::clipboardClear,
       msg::clipboardCopy,
       msg::clipboardText,
