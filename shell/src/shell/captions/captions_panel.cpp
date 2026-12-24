@@ -196,6 +196,7 @@ void CaptionsPanel::create(const WaylandOutput& output, const Shape& shape) {
           .prewarmBlur = true,
       }
   );
+  m_inCaptures = true;
   m_surface->setRenderContext(&m_context);
   m_surface->setAnimationManager(&m_motion);
   m_surface->setConfigureCallback([this](auto, auto) { m_surface->requestLayout(); });
@@ -214,8 +215,12 @@ void CaptionsPanel::create(const WaylandOutput& output, const Shape& shape) {
   showInCaptures(m_config.config().accessibility.captionsInScreenshots);
 }
 
-// The one place that tells the compositor whether screenshots and shared screens show the panel.
-void CaptionsPanel::showInCaptures(bool /*shown*/) {}
+void CaptionsPanel::showInCaptures(bool shown) {
+  if (m_inCaptures != shown) {
+    m_inCaptures = shown;
+    m_surface->setShownInCaptures(shown);
+  }
+}
 
 void CaptionsPanel::destroy() {
   m_alive = std::make_shared<int>(0);

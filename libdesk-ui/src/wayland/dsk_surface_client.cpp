@@ -166,6 +166,15 @@ bool DskSurfaceClient::setSecure(bool secure) {
   return true;
 }
 
+bool DskSurfaceClient::setCaptureExcluded(bool excluded) {
+  if (dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_SET_CAPTURE_EXCLUDED_SINCE_VERSION) {
+    return false;
+  }
+  dsk_surface_v1_set_capture_excluded(m_surface, excluded ? 1U : 0U);
+  noteUncommitted(m_wlSurface);
+  return true;
+}
+
 bool DskSurfaceClient::setBackdropProbe(bool enabled) {
   if (wl_proxy_get_version(reinterpret_cast<wl_proxy*>(m_surface)) < DSK_SURFACE_V1_SET_BACKDROP_PROBE_SINCE_VERSION) {
     return false;

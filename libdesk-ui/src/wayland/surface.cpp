@@ -433,6 +433,12 @@ DskSurfaceClient* WaylandSurface::dsk() {
   return m_dsk.get();
 }
 
+void WaylandSurface::setShownInCaptures(bool shown) {
+  if (DskSurfaceClient* client = dsk(); client != nullptr && client->setCaptureExcluded(!shown)) {
+    noteUncommittedCommand();
+  }
+}
+
 void WaylandSurface::announceGlass(const std::optional<OpeningGlass>& glass) {
   DskSurfaceClient* client = glass ? dsk() : nullptr;
   if (client == nullptr) {

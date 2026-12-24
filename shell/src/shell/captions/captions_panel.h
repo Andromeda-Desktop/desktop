@@ -113,5 +113,6 @@ private:
   double m_pressY = 0.0;
   wl_callback* m_moveSync = nullptr;
   bool m_hovered = false, m_pressed = false, m_moved = false, m_faded = false, m_closing = false;
+  bool m_inCaptures = true;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };

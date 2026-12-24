@@ -77,6 +77,8 @@ public:
   void setElevation(Elevation level);
   // Protocol version 14: captures show the surface and its subsurfaces as black. False on an older compositor.
   bool setSecure(bool secure);
+  // Protocol version 35: captures show what lies under the surface. Session shell only. False on an older compositor.
+  bool setCaptureExcluded(bool excluded);
   // Protocol version 21: the compositor measures the backdrop under a surface with no glass (setOnLuminance). Layer-shell
   // surfaces only (another role is a protocol error). False on an older compositor.
   bool setBackdropProbe(bool enabled);

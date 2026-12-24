@@ -573,9 +573,10 @@
         shadow go with it, and on a subsurface the request counts for the
         surface it is part of. It works on layer surfaces, windows and popups.
         A window capture of an excluded window, or of a window with an
-        excluded popup, shows nothing. An output that mirrors the screen shows the surface, and
-        captures of that output do not. A capture that cannot be composed
-        without it is black. The screen itself shows the surface as usual.
+        excluded popup, shows nothing. An output that mirrors the screen shows
+        the surface, and captures of that output do not. A capture that cannot
+        be composed without it is black. The screen itself shows the surface
+        as usual.
         Only the session shell's connection may ask; the request of any other
         client does nothing. Either value can be set at any time.
         Double-buffered: it applies on the next wl_surface.commit.
