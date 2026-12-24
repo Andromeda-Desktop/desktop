@@ -26,9 +26,9 @@ namespace andromeda {
     bool tablet = false;
     PanelEdgeUp edge = PanelEdgeUp::Unknown;
     // rotation_lock: the wl_output_transform the user holds the panel at.
-    std::optional<int> locked;
+    std::optional<int> locked = std::nullopt;
     // The user picked a transform by hand while the panel stood on this edge: that choice holds until it turns.
-    std::optional<PanelEdgeUp> dismissed;
+    std::optional<PanelEdgeUp> dismissed = std::nullopt;
   };
 
   // The panel turns with the computer now, so its sensor is needed.
