@@ -7,17 +7,21 @@
   Start keeps one place, set by the bar's width alone; apps are added after it. Left of Start are fixed places of
   180, 4 apart, 12 from the edge: none below 1064, one from there, two from 1248, three from 1432, four from 1616.
   Search is a pill from 1800 up, a cell below that. Live content appears only inside those places.
+  A bar whose user put something else left of Start keeps its icons centred, as before (user, 2026-12-24).
 - **Live places:** at rest the first place says the weather and its next change, the second the next event. A running
   thing (call, recording, paused job, file job, transfer, planned shutdown) takes an empty place, then the event's,
   then the weather's, and keeps it until it ends; the next one waits as "+1". Faces cross in place on fade / fade_out,
   the ring is accent, and the place under the pointer never changes. A bar with places shows no activity card, except
   for a ringing call.
+  While the screen is shared or recorded a place names nothing: "Phone call", "Paused job", "Event", and no tooltip
+  (user, 2026-12-24).
 - **Sheets under islands:** 8 below the island, aligned to the island's outer edge (right sheet: right edges equal).
 - **Dock:** 8 from the bottom edge, centred. Windows end 8 above it when it is not set to hide.
 - **Tiling:** 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the
   radius; fullscreen removes both.
 - **File jobs in a bar:** a copy or move shows from whichever app started it. When it waits for an answer, its place names
-  the file and says "Asks you": the shell never answers for that app.
+  the file and says "Asks you": the shell never answers for that app. While the screen is shared or recorded no file is
+  named (user, 2026-12-24).
 - **Window content:** page padding 24; content column max 640 for forms; beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.
 - **Settings pages** (user, 2026-12-23): one column of cards, max 720 (960 for a page of pictures or charts), until the
   window gives two columns at least 480 each; then two columns, 24 apart, each max 720, read left then right. A picture

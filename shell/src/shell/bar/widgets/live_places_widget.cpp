@@ -151,6 +151,10 @@ void LivePlacesWidget::sync() {
     } else if (m_places.places()[i].ended && m_ended[i].has_value()) {
       face = m_ended[i];
       face->subtitle = i18n::tr("live-activity.ended");
+      if (m_activities != nullptr && m_activities->watched()) { // it may have ended before anyone watched, with a name
+        face->title = std::exchange(face->subtitle, {});
+        face->tooltip.clear();
+      }
       face->tone = LivePlaceFace::Tone::Quiet;
       face->opens = false;
       face->actionGlyph.clear();
@@ -255,13 +259,14 @@ std::optional<LivePlaceFace> LivePlacesWidget::eventFace() const {
         "live-activity.event-at", "day", day, "time", formatLocalUnixTime(start, m_config.config().shell.timeFormat)
     );
   }
+  const bool watched = m_activities != nullptr && m_activities->watched();
   return LivePlaceFace{
       .key = "rest-event-" + event->id,
       .glyph = "calendar-event",
-      .title = event->title,
+      .title = watched ? i18n::tr("live-activity.event") : event->title,
       .subtitle = when,
       .opens = true,
-      .tooltip = event->location.empty() ? event->title : event->title + "\n" + event->location,
+      .tooltip = watched ? std::string() : event->location.empty() ? event->title : event->title + "\n" + event->location,
   };
 }
 

@@ -1814,18 +1814,22 @@ row says so.</p>
 <li><strong>Taskbar (Windows layout):</strong> nothing on it moves or resizes because of what is open or running (user, 2026-12-23).
   Start keeps one place, set by the bar's width alone; apps are added after it. Left of Start are fixed places of
   180, 4 apart, 12 from the edge: none below 1064, one from there, two from 1248, three from 1432, four from 1616.
-  Search is a pill from 1800 up, a cell below that. Live content appears only inside those places.</li>
+  Search is a pill from 1800 up, a cell below that. Live content appears only inside those places.
+  A bar whose user put something else left of Start keeps its icons centred, as before (user, 2026-12-24).</li>
 <li><strong>Live places:</strong> at rest the first place says the weather and its next change, the second the next event. A running
   thing (call, recording, paused job, file job, transfer, planned shutdown) takes an empty place, then the event's,
   then the weather's, and keeps it until it ends; the next one waits as "+1". Faces cross in place on fade / fade_out,
   the ring is accent, and the place under the pointer never changes. A bar with places shows no activity card, except
-  for a ringing call.</li>
+  for a ringing call.
+  While the screen is shared or recorded a place names nothing: "Phone call", "Paused job", "Event", and no tooltip
+  (user, 2026-12-24).</li>
 <li><strong>Sheets under islands:</strong> 8 below the island, aligned to the island's outer edge (right sheet: right edges equal).</li>
 <li><strong>Dock:</strong> 8 from the bottom edge, centred. Windows end 8 above it when it is not set to hide.</li>
 <li><strong>Tiling:</strong> 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the
   radius; fullscreen removes both.</li>
 <li><strong>File jobs in a bar:</strong> a copy or move shows from whichever app started it. When it waits for an answer, its place names
-  the file and says "Asks you": the shell never answers for that app.</li>
+  the file and says "Asks you": the shell never answers for that app. While the screen is shared or recorded no file is
+  named (user, 2026-12-24).</li>
 <li><strong>Window content:</strong> page padding 24; content column max 640 for forms; beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.</li>
 <li><strong>Settings pages</strong> (user, 2026-12-23): one column of cards, max 720 (960 for a page of pictures or charts), until the
   window gives two columns at least 480 each; then two columns, 24 apart, each max 720, read left then right. A picture
@@ -2668,12 +2672,27 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <tr>
 <td>too many fingerprint misses</td>
 <td>placeholder; fingerprint off until the next lock</td>
-<td>danger_text "Too many fingerprint attempts. Enter your password to unlock."</td>
+<td>danger_text "Too many fingerprint attempts. Enter your password to unlock.", whenever no other error shows, until the next lock; typing hides it</td>
+</tr>
+<tr>
+<td>too many face misses, camera unusable</td>
+<td>placeholder; face glyph gone until the next lock</td>
+<td>danger_text "Face unlock off (too many attempts). Use your password" or "Face unlock is unavailable", as for fingerprint; both off: "Too many face and fingerprint attempts. Enter your password to unlock."</td>
+</tr>
+<tr>
+<td>reader in use by another app</td>
+<td>placeholder; no fingerprint glyph</td>
+<td>danger_text "Another app is using the fingerprint reader. Enter your password."</td>
 </tr>
 <tr>
 <td>reader stopped (disconnected, overheated)</td>
 <td>placeholder, fingerprint symbol</td>
-<td>as fingerprint ready; the reader is tried again quietly</td>
+<td>once: as fingerprint ready, tried again quietly; twice or more in a row: "Fingerprint reader paused. Type your password or try again in a minute."</td>
+</tr>
+<tr>
+<td>account locked (PAM notice on a refused password)</td>
+<td>as wrong password</td>
+<td>danger_text with PAM's notice, kept while typing until the next attempt</td>
 </tr>
 <tr>
 <td>typing</td>
@@ -2688,7 +2707,12 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <tr>
 <td>wrong password</td>
 <td>shakes 3 x 8 px on snap; text clears</td>
-<td>danger_text "Wrong password" (+ " — try again or touch the sensor" when a reader is present)</td>
+<td>danger_text "Wrong password" (+ " — try again or touch the sensor" when a reader is present); the third in one lock: "Wrong password. Forgot it? Another administrator of this computer can set a new one.", two lines</td>
+</tr>
+<tr>
+<td>more than the password (a one-time code, a PIN, a new password for an expired one)</td>
+<td>placeholder names it ("Verification code"); face and fingerprint rest</td>
+<td>label_2 with what the system said, or none</td>
 </tr>
 <tr>
 <td>fail delay</td>
@@ -2750,7 +2774,7 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <tbody>
 <tr>
 <td>status island</td>
-<td>§9.1 island at top 8, right 8: h 32, r 16, p 0 12 0 8, g 8; symbols 16; text headline; battery, network, keyboard layout; charging adds the bolt</td>
+<td>§9.1 island at top 8, right 8: h 32, r 16, p 0 12 0 8, g 8; symbols 16; text headline; battery, network, keyboard layout; charging adds the bolt; at the battery warning level without a charger the battery reads "Battery low · 8%" in danger_text, and Minimal shows the island at once</td>
 </tr>
 <tr>
 <td>session button</td>
@@ -3250,6 +3274,7 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <code>design_lint_baseline.txt</code> (the M5 lint). The 11-02 migration audit: .agent/archive/deviations-audit-2026-11-02.md.</p>
 <ul>
 <li>Shelf count uses the accent rather than dock danger red: it counts parked files, not unread alerts.</li>
+<li>Compact Shelf files (9.7 thumbnail grid): the ring marks the card the arrow keys stand on, without a check badge; a click opens the file, so nothing stays selected. The newest file is one large card (component.shelf.lead_*).</li>
 </ul>
 <h3 id="ch-D-files-v2-2026-11-07">Files v2 (2026-11-07)</h3>
 <ul>

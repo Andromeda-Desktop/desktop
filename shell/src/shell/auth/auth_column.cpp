@@ -486,6 +486,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
     m_batteryText->setVisible(!st.batteryText.empty());
     m_networkGlyph->setVisible(!st.networkGlyph.empty());
     m_layoutText->setVisible(!st.layoutLabel.empty());
+    const bool batteryLow = !st.batteryLow.empty();
     for (Glyph* glyph : {m_batteryGlyph, m_networkGlyph}) {
       const std::string& name = glyph == m_batteryGlyph ? st.batteryGlyph : st.networkGlyph;
       if (name.empty()) {
@@ -493,14 +494,15 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
       }
       glyph->setGlyph(name);
       glyph->setGlyphSize(16.0F * s);
-      glyph->setColor(lock_ink::ink1());
+      glyph->setColor(batteryLow && glyph == m_batteryGlyph ? lock_ink::dangerText() : lock_ink::ink1());
       glyph->measure(renderer);
     }
     for (Label* label : {m_batteryText, m_layoutText}) {
       label->setFontSize(Tokens::typeHeadline.size * s);
       label->setLineHeight(Tokens::typeHeadline.line * s);
-      label->setColor(lock_ink::ink1());
-      label->setText(label == m_batteryText ? st.batteryText : st.layoutLabel);
+      const bool warns = batteryLow && label == m_batteryText;
+      label->setColor(warns ? lock_ink::dangerText() : lock_ink::ink1());
+      label->setText(warns ? st.batteryLow : label == m_batteryText ? st.batteryText : st.layoutLabel);
       label->measure(renderer);
     }
     const std::array<Part, 4> parts{{{m_batteryGlyph, !st.batteryGlyph.empty()},

@@ -50,6 +50,8 @@ public:
   struct Status {
     std::string batteryGlyph;
     std::string batteryText;
+    // The low-battery warning ("Battery low · 8%"), drawn in red in place of batteryText; empty = no warning.
+    std::string batteryLow;
     std::string networkGlyph;
     std::string layoutLabel;
     // Lock screen charging chip ("Charging · full in 1 h 20 min"); empty while not charging. The island ignores it.
