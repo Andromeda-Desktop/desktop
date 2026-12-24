@@ -338,18 +338,22 @@ void FileColumns::showPreview(const FileInfo* file) {
     while (!m_previewArt->children().empty()) {
       (void)m_previewArt->removeChild(m_previewArt->children().back().get());
     }
-    auto* icon = static_cast<FileIcon*>(
-        m_previewArt->addChild(std::make_unique<FileIcon>(Tokens::componentFilesPreviewArt * m_scale)));
-    if (m_renderer != nullptr) {
-      const FileCellState state = m_host.state(*file, 0);
-      icon->bind(*m_renderer, *file, state.path, state.thumbnails);
-    }
+    m_previewArt->addChild(std::make_unique<FileIcon>(Tokens::componentFilesPreviewArt * m_scale));
+    bindPreviewArt(*file);
     m_previewName->setText(file->displayName());
     m_previewMeta->setText(std::format("{} · {}", fileKindLabel(*file), formatFileSize(file->size)));
   }
   if (m_host.invalidate) {
     m_host.invalidate();
   }
+}
+
+void FileColumns::bindPreviewArt(const FileInfo& file) {
+  if (m_renderer == nullptr || m_previewArt == nullptr || m_previewArt->children().empty()) {
+    return;
+  }
+  const FileCellState state = m_host.state(file, 0);
+  static_cast<FileIcon*>(m_previewArt->children().front().get())->bind(*m_renderer, file, state.path, state.thumbnails);
 }
 
 void FileColumns::openPreview() {
@@ -366,7 +370,14 @@ void FileColumns::setRenderer(Renderer* renderer) {
   for (auto& col : m_columns) {
     col->adapter.renderer = renderer;
   }
+  const bool first = m_renderer == nullptr;
   m_renderer = renderer;
+  if (first && !m_previewFor.empty()) { // the file was selected before the first layout
+    const auto& rows = m_host.rows();
+    if (const auto it = std::ranges::find(rows, m_previewFor, [](const auto& row) { return row->name; }); it != rows.end()) {
+      bindPreviewArt(**it);
+    }
+  }
 }
 
 void FileColumns::appendGeometry(std::string& out) const {
@@ -401,10 +412,21 @@ void FileColumns::scrollToEnd() {
   }
 }
 
-void FileColumns::setViewportHeight(float height) {
-  if (m_row != nullptr) {
-    m_row->setMinHeight(height);
+void FileColumns::setViewport(float width, float height) {
+  if (m_row == nullptr || m_preview == nullptr) {
+    return;
   }
+  m_row->setMinHeight(height);
+  // Beside the current column the preview takes the room a narrow view has, down to its picture.
+  const float art = Tokens::componentFilesPreviewArt * m_scale;
+  const float full = Tokens::componentFilesPreviewWidth * m_scale;
+  const float room = width - ((kColumnWidth + 0.5F) * m_scale);
+  const float side = (room < full ? Tokens::spaceP12 : Tokens::spaceP24) * m_scale;
+  const float padding = 2.0F * side;
+  m_preview->setPadding(Tokens::spaceP24 * m_scale, side);
+  m_preview->setMinWidth(std::clamp(room, art + padding, full));
+  m_previewName->setMaxWidth(std::clamp(room - padding, art, full));
+  m_previewMeta->setMaxWidth(std::clamp(room - padding, art, full));
 }
 
 FileColumns::Drawn FileColumns::drawn() const {
@@ -476,7 +498,14 @@ void FileColumns::scrollToCurrent(bool revealCurrent) {
   }
   m_scrollPending = false;
   // M37: the new column comes into view on the page spring; a fast key walk retargets.
-  const float target = std::max(0.0F, m_row->width() - m_scroll->width());
+  float target = std::max(0.0F, m_row->width() - m_scroll->width());
+  if (const VirtualGridView* grid = currentGrid()) { // in a narrow view the current column stays whole
+    float x, y, left, top;
+    Node::mapToScene(grid, 0.0F, 0.0F, x, y);
+    if (Node::mapFromScene(m_row, x, y, left, top)) {
+      target = std::min(target, std::max(0.0F, Style::rtl() ? m_row->width() - left - grid->width() : left));
+    }
+  }
   const float from = m_scroll->scrollOffset();
   kLog.debug("columns scroll row {} view {} from {} to {}", m_row->width(), m_scroll->width(), from, target);
   if (std::abs(target - from) < 1.0F) {

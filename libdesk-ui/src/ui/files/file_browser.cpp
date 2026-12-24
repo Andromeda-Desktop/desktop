@@ -2286,7 +2286,7 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
     if (columns) {
       m_columns->setRenderer(&renderer);
       m_ui->columnsNode->setZIndex(2);
-      m_columns->setViewportHeight(h);
+      m_columns->setViewport(w, h);
       m_ui->columnsNode->arrange(renderer, LayoutRect{.x = 0.0F, .y = 0.0F, .width = w, .height = h});
       m_columns->afterLayout(m_rename && m_rename->revealPending);
     }
