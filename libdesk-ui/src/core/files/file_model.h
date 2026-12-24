@@ -103,6 +103,8 @@ private:
 class FileModelView {
 public:
   explicit FileModelView(std::shared_ptr<FileModel> model);
+  // Start a view at its final settings before its first rebuild or callback.
+  FileModelView(std::shared_ptr<FileModel> model, FileSort sort, bool showHidden);
   ~FileModelView();
   FileModelView(const FileModelView&) = delete;
   FileModelView& operator=(const FileModelView&) = delete;

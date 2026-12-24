@@ -40,6 +40,8 @@ public:
 
   [[nodiscard]] EGLDisplay display() const noexcept { return m_display; }
   [[nodiscard]] EGLConfig config() const noexcept { return m_config; }
+  // For windows that draw no rounded child clip; null when the driver cannot mix configs in one context.
+  [[nodiscard]] EGLConfig configWithoutStencil() const noexcept { return m_configWithoutStencil; }
   [[nodiscard]] EGLContext rootContext() const noexcept { return m_rootContext; }
   [[nodiscard]] bool hasSharedContext() const noexcept { return m_rootContext != EGL_NO_CONTEXT; }
   [[nodiscard]] bool resetNotificationEnabled() const noexcept { return m_resetNotificationEnabled; }
@@ -68,6 +70,7 @@ private:
 
   EGLDisplay m_display = EGL_NO_DISPLAY;
   EGLConfig m_config = nullptr;
+  EGLConfig m_configWithoutStencil = nullptr;
   EGLContext m_rootContext = EGL_NO_CONTEXT;
   EGLContext m_spareContext = EGL_NO_CONTEXT; // made on the init worker; the first createContext takes it
   std::vector<EGLint> m_contextAttributes;

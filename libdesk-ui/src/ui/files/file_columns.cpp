@@ -158,9 +158,7 @@ std::unique_ptr<FileColumns::Column> FileColumns::makeColumn(const fs::path& dir
     c->adapter.activate = m_host.activate;
   } else {
     c->model = FileModel::open(dir, m_watcher);
-    c->view = std::make_unique<FileModelView>(c->model);
-    c->view->setSort(m_sort);
-    c->view->setShowHidden(m_showHidden);
+    c->view = std::make_unique<FileModelView>(c->model, m_sort, m_showHidden);
     c->listed = c->model->status() != FileModel::Status::Loading;
     c->view->setChangedCallback([this, c] {
       const bool first = !std::exchange(c->listed, true);

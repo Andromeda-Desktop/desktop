@@ -2092,6 +2092,10 @@ namespace andromeda {
       wl_event_source_remove(m_directScanoutTimer);
       m_directScanoutTimer = nullptr;
     }
+    if (m_fadeBufferTimer != nullptr) {
+      wl_event_source_remove(m_fadeBufferTimer);
+      m_fadeBufferTimer = nullptr;
+    }
     if (m_animationRenderLocked) {
       wlr_output_lock_attach_render(m_output, false);
       m_animationRenderLocked = false;
@@ -2277,13 +2281,14 @@ namespace andromeda {
 
   void Output::updateOptimizedBlur(const wlr_box& fullArea) {
     const auto& blur = config().appearance.blur;
+    // Only on the change: glass still copies its backdrop into one of these buffers with blur off.
+    if (std::exchange(m_blurWasOn, blur.enabled) && !blur.enabled) {
+      fx_renderer_clear_output_effect_buffers(m_output);
+    }
     if (!blur.enabled || !config().optimizedBlurNeeded()) {
       if (m_optimizedBlur != nullptr) {
         wlr_scene_node_destroy(&m_optimizedBlur->node);
         m_optimizedBlur = nullptr;
-      }
-      if (!blur.enabled) {
-        fx_renderer_clear_output_effect_buffers(m_output);
       }
       return;
     }
@@ -3880,6 +3885,48 @@ namespace andromeda {
     if ((state.committed & WLR_OUTPUT_STATE_ENABLED) != 0 && !state.enabled) {
       self->forgetFrame();
     }
+    self->m_lastCommit = std::chrono::steady_clock::now();
+    self->armFadeBuffers();
+  }
+
+  void Output::armFadeBuffers() {
+    if (!m_output->enabled || !fx_renderer_fade_buffers_missing(m_output)) {
+      return;
+    }
+    if (m_fadeBufferTimer == nullptr) {
+      m_fadeBufferTimer =
+          wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onFadeBufferTimer, this);
+    }
+    if (m_fadeBufferTimer != nullptr) {
+      wl_event_source_timer_update(m_fadeBufferTimer, static_cast<int>(kFadeBufferQuiet.count()));
+    }
+  }
+
+  int Output::onFadeBufferTimer(void* data) {
+    auto* self = static_cast<Output*>(data);
+    if (!self->m_output->enabled || !outputFrameAllowed(self->m_server->stopping(), self->m_server->session())) {
+      return 0;
+    }
+    // The allocation blocks every output, so all of them have to be still, with no frame on its way.
+    const auto quietSince = std::chrono::steady_clock::now() - kFadeBufferQuiet;
+    const bool busy = self->m_server->configuredWorkPending()
+        || fx_renderer_work_pending(self->m_server->renderer())
+        || std::ranges::any_of(self->m_server->outputs(), [&](const auto& output) {
+             return output->m_lastCommit > quietSince || !output->renderIdle()
+                 || (output->m_output->enabled && output->m_sceneOutput != nullptr
+                     && wlr_scene_output_needs_frame(output->m_sceneOutput));
+           });
+    if (!busy) {
+      const bool prepared = fx_renderer_prepare_fade_buffer(self->m_output);
+      // Counts as a commit, failed or not: another output whose timer is due now waits its turn.
+      self->m_lastCommit = std::chrono::steady_clock::now();
+      if (!prepared) {
+        // The next commit tries again.
+        return 0;
+      }
+    }
+    self->armFadeBuffers();
+    return 0;
   }
 
   void Output::forgetFrame() {
