@@ -2,7 +2,6 @@
 
 #include "i18n/i18n.h"
 #include "shell/settings/settings_control_factory.h"
-#include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_picture.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_registry.h"
@@ -167,31 +166,9 @@ namespace settings {
       return stack;
     }
 
-    // Rows of a section that only press something, with what that does under their name.
-    void addButtons(
-        Flex& content, const RowPieces& page, const std::vector<const SettingEntry*>& rows, SettingsSection section
-    ) {
-      const float scale = page.scale();
-      for (const SettingEntry* row : rows) {
-        const auto* button = std::get_if<ButtonSetting>(&row->control);
-        if (button == nullptr || row->section != section || !row->path.empty()) {
-          continue;
-        }
-        page.add(
-            content,
-            pieces::titled(
-                row->title, pieces::note(row->subtitle, scale), scale, pieces::Room::Tight,
-                page_rows::plainButton(button->label, ButtonVariant::Default, scale, button->action)
-            ),
-            {row}
-        );
-      }
-    }
-
   } // namespace
 
   void addSettingsLauncher(Flex& content, SettingsLauncherContext ctx) {
-    const std::vector<const SettingEntry*> rows = ctx.rows;
     const RowPieces page(*ctx.factory, std::move(ctx.rows));
     const float scale = page.scale();
     const Miniature mini{.renderer = ctx.renderer, .wallpaper = std::move(ctx.wallpaper)};
@@ -260,7 +237,7 @@ namespace settings {
     if (!more->children().empty()) {
       content.addChild(std::move(more));
     }
-    addButtons(content, page, rows, SettingsSection::Launcher);
+    page.buttons(content, SettingsSection::Launcher);
 
     if (const auto* clipboard = page.row("shell.clipboard_enabled"); clipboard != nullptr) {
       content.addChild(pieces::heading(text("clipboard"), scale));
@@ -270,7 +247,7 @@ namespace settings {
       page.line(*copies, page.row("shell.clipboard_auto_paste"), text("clipboard-paste"));
       content.addChild(std::move(copies));
       page.line(content, page.row("shell.clipboard_image_action_command"), text("clipboard-images"));
-      addButtons(content, page, rows, clipboard->section);
+      page.buttons(content, clipboard->section);
     }
   }
 

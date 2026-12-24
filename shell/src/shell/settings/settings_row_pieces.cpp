@@ -1,6 +1,7 @@
 #include "shell/settings/settings_row_pieces.h"
 
 #include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_picture.h"
 #include "shell/settings/settings_selection_style.h"
@@ -156,6 +157,21 @@ namespace settings {
       });
     }
     return pieces::pictures(std::move(choices), m_scale, choose(row), width);
+  }
+
+  void RowPieces::buttons(Flex& group, SettingsSection section) const {
+    for (const SettingEntry* row : m_rows) {
+      const auto* button = std::get_if<ButtonSetting>(&row->control);
+      if (button == nullptr || row->section != section || !row->path.empty()) {
+        continue;
+      }
+      add(group,
+          pieces::titled(
+              row->title, pieces::note(row->subtitle, m_scale), m_scale, pieces::Room::Tight,
+              page_rows::plainButton(button->label, ButtonVariant::Default, m_scale, button->action)
+          ),
+          {row});
+    }
   }
 
   std::unique_ptr<Flex> RowPieces::several(const SettingEntry& row) const {

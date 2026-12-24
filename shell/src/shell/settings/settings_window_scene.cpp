@@ -40,6 +40,7 @@
 #include "shell/settings/settings_content_dock.h"
 #include "shell/settings/settings_content_launcher.h"
 #include "shell/settings/settings_content_lock.h"
+#include "shell/settings/settings_content_notifications.h"
 #include "shell/settings/settings_content_plugins.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_selection_style.h"
@@ -1066,7 +1067,8 @@ std::optional<SettingsWindow::PageSwitch> SettingsWindow::pageSwitch() {
     const bool lock = m_selectedSection == "lock-screen" && key == "lockscreen.enabled";
     if ((lock
          || (m_selectedSection == "desktop-dock" && key == "dock.enabled")
-         || (m_selectedSection == "bar" && key == "bar.enabled"))
+         || (m_selectedSection == "bar" && key == "bar.enabled")
+         || (m_selectedSection == "notifications" && key == "notification.enable_daemon"))
         && settings::settingEntryOnPage(entry, m_selectedSection, m_selectedBarName, m_selectedMonitorOverride)) {
       return PageSwitch{
           .name = i18n::tr(lock ? "settings.window.on" : "settings.window.shown"),
@@ -1190,6 +1192,17 @@ void SettingsWindow::addLauncherContent(const std::function<settings::SettingsCo
           .renderer = &m_surface->renderTarget().renderer(),
           .wallpaper = pictureWallpaper(),
       }
+  );
+}
+
+void SettingsWindow::addNotificationsContent(const std::function<settings::SettingsContentContext()>& contentContext) {
+  if (m_buildPart != "notifications") {
+    return;
+  }
+  settings::SettingsControlFactory factory(contentContext());
+  settings::addSettingsNotifications(
+      *m_contentContainer,
+      settings::SettingsNotificationsContext{.rows = shownRows(), .factory = &factory, .detail = m_detail}
   );
 }
 
@@ -1381,6 +1394,7 @@ void SettingsWindow::rebuildSettingsContent() {
     }
     // Hand-built parts lead with their hero card; the part's registry rows follow.
     if (pageRows || detailOpen) {
+      addNotificationsContent(content);
       addWifiContent(scale);
       addBluetoothContent(scale, content);
       addNetworkContent(scale);

@@ -64,6 +64,9 @@ namespace settings {
         float width = pieces::kChoiceWidth
     ) const;
 
+    // The section's rows that only press something, with what that does under their name.
+    void buttons(Flex& group, SettingsSection section) const;
+
     // The options of a row that takes several, each a small button that is on or off.
     [[nodiscard]] std::unique_ptr<Flex> several(const SettingEntry& row) const;
 

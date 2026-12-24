@@ -3038,6 +3038,28 @@
     "account": {
       "caption": "Account"
     },
+    "notifications-page": {
+      "alarms": "Alarms and critical alerts",
+      "app-add": "Add an app…",
+      "app-name": "App names in pop-ups",
+      "app-remove": "Take it out",
+      "apps": "Apps with a rule of their own",
+      "apps-none": "Every app notifies you the same way. Add an app to change its pop-ups, sound or history.",
+      "breaks": "Apps that break through",
+      "breaks-none": "No app does.",
+      "calls": "Phone calls from",
+      "calls-twice": "Repeated calls",
+      "calls-twice-note": "A call is repeated when the same number rings again within 3 minutes.",
+      "days": "On these days",
+      "focus": "Focus",
+      "from": "From",
+      "keep": "Keep dismissed ones in the history",
+      "keep-for": "Keep them for",
+      "off-body": "Notifications are off. Another notification program can take over.",
+      "schedule": "Turns on by itself",
+      "schedule-note": "It needs both times. An end before the start is on the next day.",
+      "until": "Until"
+    },
     "launcher-page": {
       "all-apps": "All apps as",
       "categories": "Categories under the search field",

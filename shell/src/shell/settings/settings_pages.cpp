@@ -533,6 +533,8 @@ namespace settings {
             && settingsPartForEntry(entry).id == "lock-screen")
         // The Launcher page's: a cleared history, and clipboard storage that needs a hand.
         || (entry.path.empty() && settingsPartForEntry(entry).id == "launcher")
+        // All of the Notifications page's, the rows of each focus with them.
+        || entry.section == SettingsSection::Notifications
         // The button of the widgets' editor.
         || (entry.section == SettingsSection::Desktop && entry.path.empty())
         || (entry.path.size() == 4 && entry.path[0] == "wallpaper" && entry.path[1] == "monitor")
@@ -557,11 +559,11 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 19> kOwn{"launcher",  "lock-screen", "bar",     "appearance",
-                                                    "wallpaper", "about",       "wifi",    "bluetooth",
-                                                    "network",   "printers",    "sound",   "mouse",
-                                                    "users",     "sign-in",     "privacy", "software-update",
-                                                    "problems",  "changes",     "power"};
+    constexpr std::array<std::string_view, 20> kOwn{"notifications",   "launcher",  "lock-screen", "bar",
+                                                    "appearance",      "wallpaper", "about",       "wifi",
+                                                    "bluetooth",       "network",   "printers",    "sound",
+                                                    "mouse",           "users",     "sign-in",     "privacy",
+                                                    "software-update", "problems",  "changes",     "power"};
     return std::ranges::contains(kOwn, partId);
   }
 
