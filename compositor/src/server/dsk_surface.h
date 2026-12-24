@@ -60,6 +60,7 @@ namespace andromeda {
       std::optional<wlr_box> probeRect; // v25: surface-local, measurement only
       bool probe = false; // dsk_surface_v1.set_backdrop_probe (v21)
       std::optional<Presence> presence; // last dsk_surface_v1.presence sent (v20)
+      bool moving = false;              // last dsk_surface_v1.moving sent (v34)
       int version = 0; // dsk_surface_v1 version the client bound
       // dsk_surface_v1.set_visible_region (v8), surface-local; nullopt = the whole surface.
       std::optional<std::vector<pixman_box32_t>> visibleRegion;
@@ -144,6 +145,8 @@ namespace andromeda {
     void sendInk(wlr_surface* surface, uint64_t identity, glass::Ink ink, bool animate) const;
     // dsk_surface_v1.presence (v20) of one surface; sends only a changed value.
     void sendPresence(wlr_surface* surface, Presence presence) const;
+    // dsk_surface_v1.moving (v34) of a toplevel's root surface; sends only a changed value.
+    void sendMoving(wlr_surface* surface, bool moving) const;
     // sendPresence to root and every mapped subsurface and popup below it (xdg or layer-shell root).
     void sendPresenceTree(wlr_surface* root, Presence presence) const;
     // Presence of the mapped toplevel whose root is `surface`, nullopt otherwise: a dsk_surface_v1 made after the map

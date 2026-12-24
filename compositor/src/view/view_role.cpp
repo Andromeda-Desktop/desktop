@@ -11,6 +11,7 @@
 #include "view/size_hints.h"
 #include "view/view.h"
 #include "wlr.h"
+#include "workspace/workspace.h"
 #include "xwayland/xwayland.h"
 
 #include <algorithm>
@@ -180,7 +181,15 @@ namespace andromeda {
       m_server->scheduleQos();
     }
     if (wlr_surface* root = rootSurface(); root != nullptr && m_server->dskSurfaces() != nullptr) {
+      const bool moving =
+          facts.presence == Presence::Shown && m_workspace != nullptr && m_workspace->switchTransitionActive();
+      if (moving) {
+        m_server->dskSurfaces()->sendMoving(root, true);
+      }
       m_server->dskSurfaces()->sendPresenceTree(root, facts.presence);
+      if (!moving) {
+        m_server->dskSurfaces()->sendMoving(root, false);
+      }
     }
     setSuspendedState(!facts.drawsFrames);
   }

@@ -90,6 +90,8 @@ public:
   // The cache every Image load on this context decodes through; it must outlive its use here.
   void setAsyncTextures(AsyncTextureCache* cache) noexcept { m_asyncTextures = cache; }
   [[nodiscard]] AsyncTextureCache* asyncTextures() const noexcept { return m_asyncTextures; }
+  // Call after a surface dropped its target and no frame follows.
+  void forgetLastTarget();
 
 private:
   // Text setters free glyph textures only once GL is attached; before that none exist, and a pending attach waits.
