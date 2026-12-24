@@ -31,7 +31,7 @@ namespace {
   constexpr std::uint32_t kExtSessionLockManagerVersion = 1;
   constexpr std::uint32_t kVirtualKeyboardManagerVersion = 1;
   constexpr std::uint32_t kGammaControlManagerVersion = 1;
-  constexpr std::uint32_t kDesktopShellVersion = 13;
+  constexpr std::uint32_t kDesktopShellVersion = 14;
   constexpr std::uint32_t kScreencopyManagerVersion = 3;
   constexpr std::uint32_t kImageCopyCaptureManagerVersion = 1;
   constexpr std::uint32_t kOutputImageCaptureSourceManagerVersion = 1;
@@ -68,6 +68,10 @@ namespace {
     self->onShellTextInputState({
         .enabled = enabled != 0, .purpose = purpose, .hint = hint, .x = x, .y = y, .width = width, .height = height
     });
+  }
+
+  void shellTextInputTapped(void* data, dsk_shell_v1* /*shell*/) {
+    static_cast<ShellWaylandConnection*>(data)->onShellTextInputTapped();
   }
 
   void shellRelock(void* data, dsk_shell_v1* /*shell*/) { static_cast<ShellWaylandConnection*>(data)->onShellRelock(); }
@@ -109,6 +113,7 @@ namespace {
       .wallpaper_shortcut = [](void* data, dsk_shell_v1*, uint32_t serial) {
         static_cast<ShellWaylandConnection*>(data)->onWallpaperShortcut(serial);
       },
+      .text_input_tapped = shellTextInputTapped,
   };
 
   template <typename T> T* bindAs(wl_registry* registry, std::uint32_t name, const wl_interface& iface, std::uint32_t version) {
@@ -294,6 +299,17 @@ void ShellWaylandConnection::setTextInputStateCallback(std::function<void(const 
   m_textInputStateCallback = std::move(callback);
 }
 
+void ShellWaylandConnection::followTextInput(bool follow) {
+  if (m_desktopShell != nullptr
+      && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_FOLLOW_TEXT_INPUT_SINCE_VERSION) {
+    dsk_shell_v1_follow_text_input(m_desktopShell, follow ? 1 : 0);
+  }
+}
+
+void ShellWaylandConnection::setTextInputTappedCallback(ChangeCallback callback) {
+  m_textInputTappedCallback = std::move(callback);
+}
+
 void ShellWaylandConnection::setRelockCallback(std::function<void()> callback) {
   m_relockCallback = std::move(callback);
   if (m_relockCallback && std::exchange(m_relockPending, false)) {
@@ -340,6 +356,12 @@ bool ShellWaylandConnection::sendKey(std::uint32_t keysym, bool pressed) {
 void ShellWaylandConnection::onShellTextInputState(const TextInputState& state) {
   if (m_textInputStateCallback) {
     m_textInputStateCallback(state);
+  }
+}
+
+void ShellWaylandConnection::onShellTextInputTapped() {
+  if (m_textInputTappedCallback) {
+    m_textInputTappedCallback();
   }
 }
 

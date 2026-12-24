@@ -384,6 +384,7 @@ canvas.plot { width: 100%; height: 120px; display: block; }
 <a class="sub" href="#ch-9-9-14-launcher" data-ch="9">9.14 Launcher</a>
 <a class="sub" href="#ch-9-9-15-lock-screen" data-ch="9">9.15 Lock screen</a>
 <a class="sub" href="#ch-9-9-16-control-center" data-ch="9">9.16 Control center</a>
+<a class="sub" href="#ch-9-9-17-on-screen-keyboard" data-ch="9">9.17 On-screen keyboard</a>
 <a class="sub" href="#demo-10" data-ch="9">Live: Controls</a>
 <a class="sub" href="#demo-11" data-ch="9">Live: Lists, windows, dialogs, states</a>
 <a href="#ch-10" data-ch="10"><i>10</i>Icons and cursors</a>
@@ -2533,7 +2534,7 @@ list.</p>
 </tr>
 <tr>
 <td>apps</td>
-<td>the query "apps" or the dock launcher button shows the grid under the line: 6 columns x 3 rows, g 4 (§9.7); pages Slide (P12) with page dots below (§9.3)</td>
+<td>the query "apps" or the dock launcher button shows the grid under the line: 6 columns x 3 rows, g 4 (§9.7); pages Slide (P12) with page dots below (§9.3). In the app grid the actions open as a menu at the icon (§9.9); a nickname or key is asked in the grid's place</td>
 </tr>
 </tbody>
 </table>
@@ -2671,6 +2672,11 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <td>danger_text "Face unlock off (too many attempts). Use your password" or "Face unlock is unavailable", as for fingerprint; both off: "Too many face and fingerprint attempts. Enter your password to unlock."</td>
 </tr>
 <tr>
+<td>face and fingerprint off until a password (3 wrong tries of any kind, 72 hours without a password, lock down)</td>
+<td>placeholder; both glyphs gone</td>
+<td>one line under the field, no card: danger_text "Locked down. Enter your password to unlock." first; then a reader's own line above; else danger_text "Too many attempts. Enter your password to unlock." or label_2 "Your password is needed every 3 days. Enter it to unlock."; typing hides it. Only a lock from the phone has the reason card</td>
+</tr>
+<tr>
 <td>reader in use by another app</td>
 <td>placeholder; no fingerprint glyph</td>
 <td>danger_text "Another app is using the fingerprint reader. Enter your password."</td>
@@ -2698,7 +2704,12 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <tr>
 <td>wrong password</td>
 <td>shakes 3 x 8 px on snap; text clears</td>
-<td>danger_text "Wrong password" (+ " — try again or touch the sensor" when a reader is present)</td>
+<td>danger_text "Wrong password" (+ " — try again or touch the sensor" when a reader is present); the third in one lock: "Wrong password. Forgot it? Another administrator of this computer can set a new one.", two lines</td>
+</tr>
+<tr>
+<td>more than the password (a one-time code, a PIN, a new password for an expired one)</td>
+<td>placeholder names it ("Verification code"); face and fingerprint rest</td>
+<td>label_2 with what the system said, or none</td>
 </tr>
 <tr>
 <td>fail delay</td>
@@ -2760,7 +2771,7 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <tbody>
 <tr>
 <td>status island</td>
-<td>§9.1 island at top 8, right 8: h 32, r 16, p 0 12 0 8, g 8; symbols 16; text headline; battery, network, keyboard layout; charging adds the bolt</td>
+<td>§9.1 island at top 8, right 8: h 32, r 16, p 0 12 0 8, g 8; symbols 16; text headline; battery, network, keyboard layout; charging adds the bolt; at the battery warning level without a charger the battery reads "Battery low · 8%" in danger_text, and Minimal shows the island at once</td>
 </tr>
 <tr>
 <td>session button</td>
@@ -3034,6 +3045,28 @@ Escape: detail -&gt; sheet -&gt; closed (focus returns to the island). <code>/</
 mode: tiles get badges on <code>fade</code>, a dragged tile lifts to E3 at scale 1.04 on <code>snap</code> and others reflow on <code>move</code>.</p>
 <p>Vertical bar (left or right bar): the sheet Grows from the status island sideways, 8 from the bar, top edge aligned
 with the island's top, clamped to the output; same content.</p>
+<h3 id="ch-9-9-17-on-screen-keyboard">9.17 On-screen keyboard</h3>
+<p>Two designs, picked in Settings; each in two looks. A new user starts on Deck in Backlit.</p>
+<ul>
+<li><strong>Deck</strong>: a full keyboard along the bottom, 984 x 320 over apps (with the function row) and 984 x 280 on the lock and
+  login screens. Over apps it is 8 from the bottom edge, keeps its place free of windows and hides the dock.</li>
+<li><strong>Pocket</strong>: small and floating, 556 x 260 in Backlit and 548 x 242 in Clear. It covers what is under it and is dragged
+  by its handle.</li>
+<li><strong>Backlit</strong>: dark keys on a case with light under it, which shows through the gaps between the keys. <strong>Clear</strong>: clear
+  keys on glass, no light.</li>
+</ul>
+<p>Keys: radius 8 on the small rows and 12 on the letters, fully round in Clear Pocket; gap 4; the main legend centred, the
+shifted one above it or in the corner. Legends come from the user's own keyboard layout, never from a table of our own.
+A key that is on (Shift, Caps Lock, Ctrl, the symbols page) fills with the accent. While Ctrl is on, the letters show
+what they do (Copy, Paste). A held Nepali letter opens a ring of its vowel signs, radius 108. The case scales with
+<code>ui_scale</code>, to the output's width less 8 on each side and to half its height at most.</p>
+<p>Motion: the case opens on <code>open</code> and closes on <code>close</code>, both from the bottom edge. A key answers a finger in the same
+frame and does not animate: typing is faster than any spring.</p>
+<p><strong>Passwords.</strong> A typing key never lights up, grows or shows its letter anywhere else while the field holds a password, on
+the lock and login screens and in apps alike: somebody beside the user would read the password from the keys. Shift and
+the other keys that type nothing still show their state.</p>
+<p>Exceptions to other chapters: the Backlit light uses its own colours (<code>component.osk.glow_*</code>), because it is the look
+the user picked and not a state (4.1); the login column moves up to stay above the keyboard (9.15 keeps it in place).</p>
 </section>
 <section class="demo" id="demo-10">
   <div class="eyebrow">9 · Components</div>

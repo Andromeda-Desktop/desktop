@@ -814,6 +814,10 @@ void WaylandConnection::notifyIdleCapabilitiesReady() {
   m_idleCapabilitiesReadyCallback();
 }
 
+void WaylandConnection::setTouchEventCallback(WaylandSeat::TouchEventCallback callback) {
+  m_seatHandler.setTouchEventCallback(std::move(callback));
+}
+
 void WaylandConnection::setPinchEventCallback(WaylandSeat::PinchEventCallback callback) {
   m_seatHandler.setPinchEventCallback(std::move(callback));
 }

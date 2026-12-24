@@ -78,6 +78,10 @@ public:
     int height = 0;
   };
   void setTextInputStateCallback(std::function<void(const TextInputState& state)> callback);
+  // Asks for the TextInputState of every focused field while the on-screen keyboard is open.
+  void followTextInput(bool follow);
+  // A finger tapped a text field; its TextInputState came before. Never without a touch screen.
+  void setTextInputTappedCallback(ChangeCallback callback);
   void setRelockCallback(std::function<void()> callback);
   void setRecoveredCallback(std::function<void()> callback);
   void setRestartedCallback(std::function<void()> callback);
@@ -107,6 +111,7 @@ public:
   bool insertText(const std::string& text);
   bool sendKey(std::uint32_t keysym, bool pressed);
   void onShellTextInputState(const TextInputState& state);
+  void onShellTextInputTapped();
   void onShellRelock();
   void onShellRecovered();
   void onShellRestarted();
@@ -210,6 +215,7 @@ private:
   std::function<wl_surface*()> m_wallpaperShortcut;
   std::function<void(const std::string&)> m_shellBellCallback;
   std::function<void(const TextInputState&)> m_textInputStateCallback;
+  ChangeCallback m_textInputTappedCallback;
   std::function<void()> m_relockCallback;
   std::function<void()> m_recoveredCallback;
   std::function<void(std::uint32_t serial)> m_frameFrozenCallback;

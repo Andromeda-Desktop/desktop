@@ -176,6 +176,8 @@ public:
   void setOutputChangeCallback(ChangeCallback callback);
   void setOutputLifecycleCallbacks(std::function<void(wl_output*)> added, std::function<void(wl_output*)> removed);
   void setPointerEventCallback(WaylandSeat::PointerEventCallback callback) override;
+  // Wayland only: takes fingers one by one before they become a pointer (TouchEvent).
+  void setTouchEventCallback(WaylandSeat::TouchEventCallback callback);
   void setPinchEventCallback(WaylandSeat::PinchEventCallback callback) override;
   void setAxisStopCallback(WaylandSeat::AxisStopCallback callback) override;
   void setKeyboardEventCallback(WaylandSeat::KeyboardEventCallback callback) override;
@@ -300,6 +302,8 @@ public:
   [[nodiscard]] InputSource lastInputSource() const noexcept override;
   [[nodiscard]] std::string currentKeyboardLayoutName() const;
   [[nodiscard]] std::vector<std::string> keyboardLayoutNames() const;
+  [[nodiscard]] bool hasTouchScreen() const noexcept { return m_seatHandler.hasTouch(); }
+  [[nodiscard]] const std::string& keymapText() const noexcept { return m_seatHandler.keymapText(); }
   [[nodiscard]] WaylandSeat::LockKeysState keyboardLockKeysState() const;
   [[nodiscard]] std::uint32_t lastInputSerial() const noexcept override;
   [[nodiscard]] std::uint32_t activationSerial() const noexcept { return m_seatHandler.activationSerial(); }

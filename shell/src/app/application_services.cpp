@@ -1159,6 +1159,7 @@ void Application::reconcileOutputSurfaces() {
   m_desktopIcons.sync();
   m_lockscreenWidgetsController.onOutputChange();
   m_hotCorners.onOutputChange();
+  m_onScreenKeyboard.onOutputChange();
   m_lockScreen.onOutputChange();
   m_idleGraceOverlay.onOutputChange();
   m_idleInhibitor.onOutputChange();
@@ -1388,6 +1389,7 @@ void Application::initAuxServicesAndHooks() {
     requestAllSurfacesRedraw();
     m_bar.refresh();
     m_lockScreen.onThemeChanged();
+    m_onScreenKeyboard.onThemeChanged();
     ContextMenuPopup::relayoutOpen();
     m_settingsWindow.onThemeChanged();
     m_activityWindow.onThemeChanged();

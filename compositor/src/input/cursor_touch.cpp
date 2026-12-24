@@ -5,6 +5,7 @@
 #include "core/log.h"
 #include "input/input_capture.h"
 #include "input/seat.h"
+#include "input/text_input.h"
 #include "overview/overview.h"
 #include "server/dsk_surface.h"
 #include "view/view.h"
@@ -108,6 +109,9 @@ namespace andromeda {
       m_server->focusGrabs()->press(surface);
     }
     if (surface != nullptr) {
+      if (InputMethodRelay* relay = m_server->inputMethodRelay()) {
+        relay->touchDown(surface, touchId, lx, ly);
+      }
       // Focus the touched view (click-to-focus equivalent).
       if (!m_server->sessionLocked() && m_server->exclusiveKeyboardLayer() == nullptr) {
         if (layer != nullptr) {
@@ -147,10 +151,16 @@ namespace andromeda {
       if (claimed) {
         // The client already got a cancel for this point.
         m_server->dskSurfaces()->endSwipe(timeMsec);
+        if (InputMethodRelay* relay = m_server->inputMethodRelay()) {
+          relay->touchCancel();
+        }
         return;
       }
     }
     wlr_seat_touch_notify_up(m_server->seat()->wlr(), timeMsec, touchId);
+    if (InputMethodRelay* relay = m_server->inputMethodRelay()) {
+      relay->touchUp(touchId);
+    }
   }
 
   void Cursor::handleTouchMotion(void* data) {
@@ -199,6 +209,10 @@ namespace andromeda {
     double ly = 0;
     wlr_cursor_absolute_to_layout_coords(m_cursor, &event->touch->base, event->x, event->y, &lx, &ly);
 
+    if (InputMethodRelay* relay = m_server->inputMethodRelay()) {
+      relay->touchMotion(event->touch_id, lx, ly);
+    }
+
     double sx = 0;
     double sy = 0;
     if (!surfaceLocalCoordinates(m_server->scene(), point->surface, surfaceScale(point->surface), lx, ly, &sx, &sy)) {
@@ -227,6 +241,9 @@ namespace andromeda {
       m_server->dskSurfaces()->cancelSwipe();
     }
     m_trackerTouch.reset();
+    if (InputMethodRelay* relay = m_server->inputMethodRelay()) {
+      relay->touchCancel();
+    }
 
     wlr_seat* seat = m_server->seat()->wlr();
     // Find the first client with an active touch point, then cancel outside
