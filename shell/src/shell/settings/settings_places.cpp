@@ -46,7 +46,7 @@ namespace settings {
         {"displays", "settings.displays.cyclic-workspaces", "virtual desktops loop"},
         {"sound", {}, "audio volume"},
         {"sound", "settings.sound.output", "audio speakers headphones hdmi"},
-        {"sound", "settings.sound.output-volume", "audio loudness louder"},
+        {"sound", "settings.sound.output-volume", "audio loudness louder output"},
         {"sound", "settings.sound.input", "audio microphone mic"},
         {"sound", "settings.sound.input-volume", "audio microphone mic gain"},
         {"sound", "settings.sound.apps", "audio volume mixer per app"},

@@ -413,7 +413,10 @@ namespace settings {
          "andromeda.appearance.border_width", "andromeda.appearance.shadow.enabled",
          "andromeda.appearance.increase_contrast", "andromeda.appearance.reduce_transparency",
          "andromeda.appearance.reduce_motion", "andromeda.animation.enabled", "andromeda.animation.speed",
-         "andromeda.screen_corners.enabled"}
+         "andromeda.screen_corners.enabled",
+         // The Sound page's.
+         "audio.auto_switch_hdmi", "audio.enable_overdrive", "audio.enable_sounds", "audio.enable_volume_sounds",
+         "audio.enable_notification_sounds", "audio.enable_screenshot_sounds", "audio.sound_volume"}
     );
 
     const RowRule* rowRule(const SettingEntry& entry) {

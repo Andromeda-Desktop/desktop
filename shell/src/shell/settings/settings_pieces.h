@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/controls/flex.h"
+#include "ui/palette.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -12,6 +13,7 @@
 
 class Label;
 class Renderer;
+class Slider;
 
 // The shapes a setting takes on a page in its box: grey pieces side by side, each as small as what it holds. A choice
 // is a row of pictures, an amount a slider, an on or off thing one small piece.
@@ -40,17 +42,37 @@ namespace settings::pieces {
   [[nodiscard]] std::unique_ptr<Grid> thirds(float scale);
   [[nodiscard]] std::unique_ptr<Grid> quarters(float scale);
 
-  // The quiet line over a group of pieces.
-  [[nodiscard]] std::unique_ptr<Flex> heading(std::string text, float scale);
+  // The quiet line over a group of pieces; `trailing` at its end, for a switch that speaks for them all.
+  [[nodiscard]] std::unique_ptr<Flex> heading(std::string text, float scale, std::unique_ptr<Node> trailing = nullptr);
+  // The quiet line under them.
+  [[nodiscard]] std::unique_ptr<Flex> note(std::string text, float scale, ColorRole color = ColorRole::Label2);
 
   // Tight for a lone slider, which brings its own room.
   enum class Room : std::uint8_t { Full, Tight };
   // A name over its control.
   [[nodiscard]] std::unique_ptr<Flex>
   titled(std::string title, std::unique_ptr<Node> control, float scale, Room room = Room::Full);
-  // A name and its control in one line; `glyph` may be empty.
+  // A name and its control in one line; `glyph` may be empty, and without a name the control takes the room.
   [[nodiscard]] std::unique_ptr<Flex>
   line(std::string_view glyph, std::string title, std::unique_ptr<Node> control, float scale);
+
+  // An app: its picture and name with a small `action` at the end, over its control.
+  [[nodiscard]] std::unique_ptr<Flex>
+  app(std::unique_ptr<Node> icon, std::string label, std::unique_ptr<Node> action, std::unique_ptr<Node> control,
+      float scale);
+
+  // One device or network to pick; `detail` is quiet, at the end.
+  struct ListRow {
+    std::string_view glyph;
+    std::string label;
+    std::string detail;
+    bool chosen = false;
+    std::function<void()> press; // empty for a row that does nothing
+  };
+  [[nodiscard]] std::unique_ptr<Node> listRow(ListRow row, float scale);
+  // A name over such rows, which reach nearer to the piece's edges, and at its foot what belongs to the chosen one.
+  [[nodiscard]] std::unique_ptr<Flex>
+  listed(std::string title, std::vector<ListRow> rows, std::unique_ptr<Node> foot, float scale);
 
   struct PictureChoice {
     std::string value;
@@ -78,6 +100,8 @@ namespace settings::pieces {
     std::function<void(double)> moved;  // while dragging
     std::function<double(double)> rest; // where it comes to rest when let go there
     std::function<void(double)> commit; // once it rests
+    bool enabled = true;
+    Slider** out = nullptr;
   };
   // A slider between what its ends mean.
   [[nodiscard]] std::unique_ptr<Flex> amount(Amount amount, float scale);

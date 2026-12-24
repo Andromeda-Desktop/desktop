@@ -304,6 +304,8 @@ private:
   void addPageTitle(float scale);
   void addDockContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void addAppearanceContent(const std::function<settings::SettingsContentContext()>& contentContext);
+  // The rows of the part being built that show now.
+  [[nodiscard]] std::vector<const settings::SettingEntry*> shownRows() const;
   // The desktop's wallpaper file for a page's small pictures, empty for a plain color.
   [[nodiscard]] std::string pictureWallpaper() const;
   // The heading of a part on a page with several.
@@ -392,7 +394,7 @@ private:
   void addNetworkContent(float scale);
   void addPrintersContent(float scale);
   void openPrinterAddressSheet();
-  void addSoundContent(float scale);
+  void addSoundContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void runSpeaker(std::vector<std::string> args, settings::SpeakerEvent start);
   void startSpeakerCommand(std::vector<std::string> args);
   void onSpeakerCommandDone(bool status, bool import, bool ok, std::optional<settings::SpeakerStatus> parsed,
@@ -693,7 +695,6 @@ private:
   settings::SpeakerPhase m_speakerPhase = settings::SpeakerPhase::Unloaded;
   std::optional<settings::SpeakerStatus> m_speakerStatus;
   std::string m_speakerError;
-  bool m_speakerFineTuneOpen = false;
   // The last apply asked for while a command ran; it runs once the status is read.
   std::optional<std::vector<std::string>> m_speakerQueuedApply;
   Slider* m_soundOutputSlider = nullptr;

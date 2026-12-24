@@ -87,14 +87,21 @@ namespace settings {
     if (row == nullptr) {
       return;
     }
-    pieces::Amount amount{.name = title, .low = std::move(low), .high = std::move(high), .moved = {}};
-    if (const auto* slider = std::get_if<SliderSetting>(&row->control)) {
-      amount.value = slider->value;
-      amount.min = slider->minValue;
-      amount.max = slider->maxValue;
-      amount.step = slider->step;
+    pieces::Amount amount = slider(*row, title, most);
+    amount.low = std::move(low);
+    amount.high = std::move(high);
+    add(group, pieces::titled(std::move(title), pieces::amount(std::move(amount), m_scale), m_scale, room), {row});
+  }
+
+  pieces::Amount RowPieces::slider(const SettingEntry& row, std::string name, double most) const {
+    pieces::Amount amount{.name = std::move(name), .low = nullptr, .high = nullptr, .moved = {}};
+    if (const auto* range = std::get_if<SliderSetting>(&row.control)) {
+      amount.value = range->value;
+      amount.min = range->minValue;
+      amount.max = range->maxValue;
+      amount.step = range->step;
     } else {
-      const auto& stepper = std::get<StepperSetting>(row->control);
+      const auto& stepper = std::get<StepperSetting>(row.control);
       amount.value = stepper.value;
       amount.min = stepper.minValue;
       amount.max = stepper.maxValue;
@@ -104,9 +111,9 @@ namespace settings {
       // A larger value from the config still stands at its place.
       amount.max = std::min(amount.max, std::max(most, amount.value));
     }
-    amount.rest = [key = settingRowKey(*row)](double value) { return held(key, value); };
-    amount.commit = set(*row);
-    add(group, pieces::titled(std::move(title), pieces::amount(std::move(amount), m_scale), m_scale, room), {row});
+    amount.rest = [key = settingRowKey(row)](double value) { return held(key, value); };
+    amount.commit = set(row);
+    return amount;
   }
 
   std::function<void(std::string)> RowPieces::choose(const SettingEntry& row) const {

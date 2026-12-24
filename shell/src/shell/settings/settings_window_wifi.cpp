@@ -17,6 +17,7 @@
 #include "shell/settings/settings_content_users.h"
 #include "shell/settings/settings_content_wifi.h"
 #include "shell/settings/settings_content_workspaces.h"
+#include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_window.h"
 #include "system/display_manager.h"
@@ -181,7 +182,9 @@ void SettingsWindow::addNetworkContent(float scale) {
   );
 }
 
-void SettingsWindow::addSoundContent(float scale) {
+void SettingsWindow::addSoundContent(
+    float scale, const std::function<settings::SettingsContentContext()>& contentContext
+) {
   if (m_buildPart != "sound") {
     return;
   }
@@ -191,6 +194,7 @@ void SettingsWindow::addSoundContent(float scale) {
   PipeWireService* audio = m_audioProvider ? m_audioProvider() : nullptr;
   m_soundSignature = settings::soundDeviceSignature(audio);
   m_soundProgramSliders.clear();
+  settings::SettingsControlFactory factory(contentContext());
   settings::addSettingsSound(
       *m_contentContainer,
       settings::SettingsSoundContext{
@@ -202,18 +206,15 @@ void SettingsWindow::addSoundContent(float scale) {
           .speakerPhase = m_speakerPhase,
           .speakerStatus = m_speakerStatus ? &*m_speakerStatus : nullptr,
           .speakerError = m_speakerError,
-          .speakerFineTuneOpen = m_speakerFineTuneOpen,
           .runSpeaker =
               [this](std::vector<std::string> args) {
                 const auto event =
                     args.front() == "import-windows" ? settings::SpeakerEvent::Import : settings::SpeakerEvent::Apply;
                 runSpeaker(std::move(args), event);
               },
-          .toggleSpeakerFineTune =
-              [this] {
-                m_speakerFineTuneOpen = !m_speakerFineTuneOpen;
-                requestContentRebuild();
-              },
+          .rows = shownRows(),
+          .factory = &factory,
+          .appIcon = [this](const DesktopEntry& entry, float size) { return appIcon(entry, size); },
       }
   );
 }

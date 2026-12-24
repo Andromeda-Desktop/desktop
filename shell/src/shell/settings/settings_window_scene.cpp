@@ -1099,6 +1099,17 @@ void SettingsWindow::addDockContent(
   settings::addSettingsDock(*m_contentContainer, ctx);
 }
 
+std::vector<const settings::SettingEntry*> SettingsWindow::shownRows() const {
+  std::vector<const settings::SettingEntry*> rows;
+  for (const auto& entry : m_settingsRegistry) {
+    if (settings::settingEntryOnPart(entry, m_buildPart, {}, {})
+        && (!entry.visibleWhen || (m_config != nullptr && entry.visibleWhen(m_config->config())))) {
+      rows.push_back(&entry);
+    }
+  }
+  return rows;
+}
+
 std::string SettingsWindow::pictureWallpaper() const {
   std::string path = m_config != nullptr ? m_config->getWallpaperPath({}) : std::string{};
   return path.starts_with("color:") ? std::string{} : path;
@@ -1110,17 +1121,11 @@ void SettingsWindow::addAppearanceContent(const std::function<settings::Settings
   }
   settings::SettingsControlFactory factory(contentContext());
   settings::SettingsAppearanceContext ctx{
-      .rows = {},
+      .rows = shownRows(),
       .factory = &factory,
       .renderer = &m_surface->renderTarget().renderer(),
       .wallpaper = pictureWallpaper()
   };
-  for (const auto& entry : m_settingsRegistry) {
-    if (settings::settingEntryOnPart(entry, m_buildPart, {}, {})
-        && (!entry.visibleWhen || entry.visibleWhen(m_config->config()))) {
-      ctx.rows.push_back(&entry);
-    }
-  }
   settings::addSettingsAppearance(*m_contentContainer, ctx);
 }
 
@@ -1285,7 +1290,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addBluetoothContent(scale);
       addNetworkContent(scale);
       addPrintersContent(scale);
-      addSoundContent(scale);
+      addSoundContent(scale, content);
       addUsersContent(scale);
       addPrivacyContent(scale);
       addPowerContent(scale);

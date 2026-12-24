@@ -48,6 +48,9 @@ namespace settings {
         std::unique_ptr<Node> high = nullptr, pieces::Room room = pieces::Room::Tight, double most = 0.0
     ) const;
 
+    // That slider alone, for a piece of another shape.
+    [[nodiscard]] pieces::Amount slider(const SettingEntry& row, std::string name, double most = 0.0) const;
+
     // What picking an option of a select row, or resting its slider at a value, writes.
     [[nodiscard]] std::function<void(std::string value)> choose(const SettingEntry& row) const;
     [[nodiscard]] std::function<void(double value)> set(const SettingEntry& row) const;
