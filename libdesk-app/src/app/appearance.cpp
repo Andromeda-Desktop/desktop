@@ -64,6 +64,7 @@ Appearance::Appearance(SessionBus& bus, std::function<void()> changed) : m_bus(b
         });
   } catch (const sdbus::Error& e) {
     kLog.warn("settings portal: {}", e.getMessage());
+    m_source = Keys{};
     return;
   }
   read(false);
@@ -120,13 +121,17 @@ void Appearance::readKeys(bool backend) {
       {kAndromeda, "language"},     {kAndromeda, "pure-black"},   {kAndromeda, "animation-speed"},
   };
   for (const auto& [ns, key] : keys) {
+    ++m_pendingKeys;
     proxy->callMethodAsync("Read")
         .onInterface(backend ? kBackendSettings : kPortalSettings)
         .withArguments(std::string(ns), std::string(key))
         .uponReplyInvoke([this, alive = std::weak_ptr<bool>(m_alive), ns = std::string(ns), key = std::string(key)](
                              std::optional<sdbus::Error> error, sdbus::Variant raw) {
-          if (!alive.expired() && !error.has_value() && std::holds_alternative<Keys>(m_source)
-              && take(ns, key, unwrap(std::move(raw)))) {
+          if (alive.expired()) {
+            return;
+          }
+          --m_pendingKeys;
+          if (!error.has_value() && std::holds_alternative<Keys>(m_source) && take(ns, key, unwrap(std::move(raw)))) {
             apply();
           }
         });

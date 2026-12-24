@@ -94,8 +94,8 @@ namespace notes {
       const TextFont chosen{.weight = FontWeight::SemiBold};
       widest = std::max(widest, renderer.measureText(name, Tokens::typeBody.size * scale, chosen).width);
     }
-    // Three equal segments with the segmented control's text inset (rulebook 9.6); the calendar is no narrower.
-    const float segment = std::ceil(widest / scale) + 2.0F * Tokens::spaceP12;
+    // Seven calendar columns, unless the longest quick day would then have less than space_p4 at each side.
+    const float segment = std::ceil(widest / scale) + 2.0F * Tokens::spaceP4;
     const float quick = 3.0F * segment + 2.0F * Tokens::componentSegmentedInset;
     return 2.0F * Tokens::spaceP12 + std::max(7.0F * Tokens::sizeControlM, std::ceil(quick / 4.0F) * 4.0F);
   }
@@ -129,6 +129,7 @@ namespace notes {
           choose(index == 0 ? today : index == 1 ? when::plusDays(today, 1) : when::nextMonday(today));
         },
     })));
+    m_quick->setSegmentPadding(Tokens::spaceP4); // as widthFor counts it
 
     m_monthName = static_cast<Label*>(addChild(ui::label({
         .fontSize = Tokens::typeHeadline.size * s,

@@ -111,6 +111,10 @@ int main() {
     std::println(stderr, "appearance_portal_test: an app that starts did not read the 12-hour clock");
     ++g_failures;
   }
+  if (!pumpUntil(shellBus, lateBus, [&late] { return late.ready(); })) {
+    std::println(stderr, "appearance_portal_test: an app that starts never knew it had the shell's values");
+    ++g_failures;
+  }
   portal->setClock(true);
   portal->publish();
   if (!pumpUntil(shellBus, appBus, [&appearance] { return appearance.hour24(); })) {
@@ -263,6 +267,14 @@ int main() {
         return sawButtonLayoutRead && Style::windowButtonsLeft();
       })) {
     std::println(stderr, "appearance_portal_test: startup didn't fall back after frontend NotFound for button-layout");
+    ++g_failures;
+  }
+  // A shell without the table: ready once every single key has answered.
+  if (!pumpUntil(restartBus, freshAppBus, [&] {
+        frontendBus.processPendingEvents();
+        return freshAppearance.ready();
+      })) {
+    std::println(stderr, "appearance_portal_test: the single keys never all answered");
     ++g_failures;
   }
 

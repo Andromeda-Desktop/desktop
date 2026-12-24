@@ -34,6 +34,8 @@ public:
   virtual void detach(AppLoop& loop) = 0;
   // Applies replies that already arrived (the appearance), so the first window is built once.
   virtual void processPendingEvents() = 0;
+  // Waits a few frames at most for the first appearance, so a window opens at its size; not from a bus callback.
+  virtual void awaitAppearance() = 0;
   [[nodiscard]] virtual bool hasAppearance() const = 0;
   [[nodiscard]] virtual float uiScale() const = 0;
   [[nodiscard]] virtual float textScale() const = 0;

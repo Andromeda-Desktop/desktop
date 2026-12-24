@@ -375,6 +375,7 @@ namespace notes {
         handOver();
         m_state->view = nullptr;
       }
+      closeTime(); // the panel's session ends with this view: its popover would stay up and do nothing
     }
 
     // Where this view stands, for the next one.

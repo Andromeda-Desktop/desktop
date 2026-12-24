@@ -14,14 +14,20 @@
 #include "system/icon_theme_poll_source.h"
 #include "system/launch_context.h"
 
+#include <algorithm>
+#include <array>
 #include <cctype>
+#include <chrono>
 #include <dlfcn.h>
 #include <format>
 #include <map>
+#include <poll.h>
 #include <sdbus-c++/sdbus-c++.h>
 
 namespace {
   constexpr Logger kLog("app");
+  // Far above a running portal's reply and well inside the cold start budget (rulebook 16).
+  constexpr auto kAppearanceWait = std::chrono::milliseconds(50);
 
   class SessionServices final : public AppServices {
   public:
@@ -86,6 +92,33 @@ namespace {
       if (m_bus != nullptr) {
         m_bus->processPendingEvents();
       }
+    }
+
+    void awaitAppearance() override {
+      processPendingEvents();
+      if (m_appearance == nullptr) {
+        return;
+      }
+      const auto started = std::chrono::steady_clock::now();
+      const auto deadline = started + kAppearanceWait;
+      while (!m_appearance->ready() && m_bus->connected() && std::chrono::steady_clock::now() < deadline) {
+        if (!m_bus->hasPendingEvents()) {
+          const auto left = static_cast<int>(
+              std::chrono::ceil<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count()
+          );
+          const auto data = m_bus->getPollData();
+          const int busTimeout = data.getPollTimeout();
+          std::array<pollfd, 2> fds{
+              {{.fd = data.fd, .events = data.events, .revents = 0}, {.fd = data.eventFd, .events = POLLIN, .revents = 0}}
+          };
+          (void)::poll(fds.data(), fds.size(), std::max(0, busTimeout < 0 ? left : std::min(busTimeout, left)));
+        }
+        m_bus->processPendingEvents();
+      }
+      kLog.debug(
+          "appearance {} after {} ms", m_appearance->ready() ? "read" : "not read yet",
+          std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count()
+      );
     }
 
     [[nodiscard]] bool hasAppearance() const override { return m_appearance != nullptr; }

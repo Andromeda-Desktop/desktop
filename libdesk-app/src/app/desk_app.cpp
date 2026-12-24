@@ -295,8 +295,8 @@ std::optional<int> DeskApp::start(int argc, char* argv[], std::chrono::seconds s
       }
     }
   });
-  // Command labels translate when they register: a shell language that already arrived applies first.
-  m_services->processPendingEvents();
+  // Command labels translate and windows take their size at once: the shell's language and scales come first.
+  m_services->awaitAppearance();
   addStandardCommands();
   m_loop.display().setPointerEventCallback([this](const PointerEvent& event) { routePointer(event); });
   m_loop.display().setReopenCallback([this] {

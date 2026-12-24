@@ -359,8 +359,8 @@ public:
   // This window's surface or its open menu popup: the app routes that surface's events here.
   [[nodiscard]] bool ownsSurface(const Surface* surface) const noexcept;
   [[nodiscard]] float uiScale() const noexcept { return m_uiScale; }
-  // The desktop's ui scale; the caller rebuilds the window after a change.
-  void setUiScale(float scale) noexcept { m_uiScale = scale; }
+  // The desktop's ui scale: a fixed-size window takes its new size at once; the caller rebuilds after a change.
+  void setUiScale(float scale);
   [[nodiscard]] InputDispatcher& input() noexcept { return m_input; }
   [[nodiscard]] Toplevel* surface() noexcept { return m_surface.get(); }
   // Content ticks (clocks, elapsed times) start through ShownTimer on this, so they stop while the window is not shown.
@@ -376,6 +376,7 @@ public:
   void prepareFirstFrame() { prepareFrame(true); }
 
 private:
+  [[nodiscard]] std::uint32_t scaled(std::uint32_t logical) const noexcept;
   void dispatchPointerEvent(const PointerEvent& event);
   void attachSheet(Renderer& renderer, float width, float height, float margin);
   void detachSheet();

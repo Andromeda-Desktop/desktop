@@ -630,7 +630,6 @@ bool AppWindow::open() {
     output = display.firstOutputId();
   }
 
-  const auto scaled = [this](std::uint32_t v) { return static_cast<std::uint32_t>(std::lround(static_cast<float>(v) * m_uiScale)); };
   const bool fixed = m_config.fixedSize;
   const std::uint32_t minW = scaled(fixed ? m_config.width : m_config.minWidth);
   const std::uint32_t minH = scaled(fixed ? m_config.height : m_config.minHeight);
@@ -638,7 +637,7 @@ bool AppWindow::open() {
   const auto savedH = fixed ? 0 : m_state.get<std::uint32_t>(key("height"), 0);
   const auto firstW = savedW == 0 && !fixed ? m_config.firstWidth : FirstSizeAxis{};
   const auto firstH = savedH == 0 && !fixed ? m_config.firstHeight : FirstSizeAxis{};
-  const auto fromBounds = [scaled](FirstSizeAxis axis, std::uint32_t limit) {
+  const auto fromBounds = [this](FirstSizeAxis axis, std::uint32_t limit) {
     if (axis.fraction <= 0.0F || limit == 0) {
       return std::uint32_t{0};
     }
@@ -2600,7 +2599,6 @@ bool AppWindow::requestSize(std::uint32_t width, std::uint32_t height) {
   if (m_surface == nullptr) {
     return false;
   }
-  const auto scaled = [this](std::uint32_t v) { return static_cast<std::uint32_t>(std::lround(static_cast<float>(v) * m_uiScale)); };
   if (m_surface->requestWindowSize(scaled(width), scaled(height))) {
     return true;
   }
@@ -2608,6 +2606,26 @@ bool AppWindow::requestSize(std::uint32_t width, std::uint32_t height) {
   m_surface->setMinSize(scaled(width), scaled(height));
   m_surface->requestRedraw();
   return false;
+}
+
+std::uint32_t AppWindow::scaled(std::uint32_t logical) const noexcept {
+  return static_cast<std::uint32_t>(std::lround(static_cast<float>(logical) * m_uiScale));
+}
+
+void AppWindow::setUiScale(float scale) {
+  if (scale == m_uiScale) {
+    return;
+  }
+  m_uiScale = scale;
+  if (!m_config.fixedSize || m_surface == nullptr) {
+    return;
+  }
+  const std::uint32_t width = scaled(m_config.width);
+  const std::uint32_t height = scaled(m_config.height);
+  // Both limits go before the new size: they take effect together with the next commit.
+  m_surface->setMinSize(width, height);
+  m_surface->setMaxSize(width, height);
+  (void)m_surface->requestWindowSize(width, height);
 }
 
 void AppWindow::setStateKey(std::string stateKey) {

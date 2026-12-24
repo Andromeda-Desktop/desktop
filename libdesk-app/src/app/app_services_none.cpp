@@ -14,6 +14,7 @@ namespace {
     void attach(AppLoop& /*loop*/) override {}
     void detach(AppLoop& /*loop*/) override {}
     void processPendingEvents() override {}
+    void awaitAppearance() override {}
     [[nodiscard]] bool hasAppearance() const override { return false; }
     [[nodiscard]] float uiScale() const override { return 1.0F; }
     [[nodiscard]] float textScale() const override { return 1.0F; }
