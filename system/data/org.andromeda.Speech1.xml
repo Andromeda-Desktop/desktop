@@ -30,7 +30,8 @@
       <arg name="rate" type="d" direction="in" />
     </method>
     <!-- Hears speech. source: "computer" (what the computer plays, without our own reading voice) or "microphone".
-         language: a tag like "en", empty for the user's. Errors: NoModel, NoSource. -->
+         language: a tag like "en", empty for the user's. Errors: NoModel, NoSource. One Listen per source may run at once
+         ("computer" and "microphone" together); a new Listen of the same source ends the earlier one with "replaced". -->
     <method name="Listen">
       <arg name="source" type="s" direction="in" />
       <arg name="language" type="s" direction="in" />
