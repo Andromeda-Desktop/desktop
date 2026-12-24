@@ -492,9 +492,8 @@ TimePages::week(local_days day, const Field& shown, int firstWeekday, float widt
               to->year
           );
   }
-  note += ".";
   if (first > today + days{364} || last < today - days{364}) {
-    note += " " + tr("outside");
+    note += ". " + tr("outside");
   }
 
   auto page = ui::column({.align = FlexAlign::Stretch, .paddingH = padding * s, .height = height});

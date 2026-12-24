@@ -209,7 +209,7 @@ std::unique_ptr<Node> TimePages::field(const Field& shown, Input** input) {
            .flexGrow = 1.0F,
            .onChange = m_actions.typed,
            .onSubmit = [this](const std::string&) { m_actions.add(); },
-           .onKeyEvent = [this](std::uint32_t sym, std::uint32_t) { return m_actions.fieldKey(sym); }}
+           .onKeyEvent = m_actions.fieldKey}
       )
   );
   (*input)->inputArea()->setTabFocusKey("time.field"); // keeps the focus while the page is built again

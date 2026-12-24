@@ -115,7 +115,12 @@ void TimeWindow::startup() {
           .show = [this](local_days day) { showDay(day); },
           .typed = [this](const std::string& text) { typed(text); },
           .fieldKey =
-              [this](std::uint32_t sym) {
+              [this](std::uint32_t sym, std::uint32_t modifiers) {
+                // Right after an event was added the empty field keeps the focus: Ctrl+Z means the event, not the text.
+                if (m_says.typed.empty() && m_says.undo && modifiers == KeyMod::Ctrl && sym == XKB_KEY_z) {
+                  undo();
+                  return true;
+                }
                 if (sym != XKB_KEY_Escape || m_says.typed.empty()) {
                   return false;
                 }

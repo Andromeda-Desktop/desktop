@@ -25,7 +25,7 @@ public:
   struct Actions {
     std::function<void(std::chrono::local_days day)> show;
     std::function<void(const std::string& typed)> typed; // the field changed
-    std::function<bool(std::uint32_t sym)> fieldKey;
+    std::function<bool(std::uint32_t sym, std::uint32_t modifiers)> fieldKey;
     std::function<void()> add; // what the field says
     std::function<void()> undo;
     std::function<void(const std::string& url)> open;

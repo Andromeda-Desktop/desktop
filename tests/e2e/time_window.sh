@@ -27,8 +27,8 @@ printf '\n[output.HEADLESS-1]\nmode = "2880x1800@60"\nscale = 2\n' >> "$RUNTIME/
 export POINTER=${POINTER:-$ROOT/compositor/build-debug/tests/pointer-client}
 export TIME H
 with_noctalia '
-  WAIT_S=5
-  fail() { echo "FAIL: $*" >&2; exit 1; }
+  WAIT_S=10
+  fail() { echo "FAIL: $*" >&2; events >&2 || true; exit 1; }
   shot() { sleep 0.7; settle_shell; grim "$OUT/$1.png"; }
   day=$(date +%F)
   next=$(date -d "+1 day" +%F)
@@ -53,21 +53,22 @@ with_noctalia '
   "$NOCTALIA" msg calendar-add "{\"title\": \"Dinner\", \"start\": \"${next}T19:30\"}" > /dev/null
   wait_for "a new event did not arrive" grep -q "3 events" "$OUT/time.log"
 
-  wtype -M ctrl -k n -m ctrl; wtype "Lunch with Priya tomorrow 1pm"
+  # One keyboard for the whole line, given time to load its keymap: a new one can lose its first key (app_reconnect.sh).
+  wtype -s 200 -M ctrl -k n -m ctrl -s 300 -d 10 "Lunch with Priya tomorrow 1pm"
   shot typed-light
-  wtype -k Return
+  wtype -s 200 -k Return
   wait_for "the typed event is not in the calendar" shown "any(.title == \"Lunch with Priya\" and .start == \"${next}T13:00\")"
-  wtype -M ctrl -k z -m ctrl
+  wtype -s 200 -M ctrl -k z -m ctrl
   wait_for "undo left the typed event" shown "all(.title != \"Lunch with Priya\")"
 
   # Week: a drag over free hours asks for a name, a drag on the event moves it, Undo puts it back. In the next week, which
   # opens at 7:00 whatever the time is now.
-  wtype -M ctrl -k 2 -m ctrl
+  wtype -s 200 -M ctrl -k 2 -m ctrl
   wait_for "Week did not open" grep -q "week 20" "$OUT/time.log"
   shot week-light
-  wtype -M alt -k Right -m alt; settle_shell
-  wtype -M ctrl -k 3 -m ctrl; settle_shell
-  wtype -M ctrl -k 2 -m ctrl
+  wtype -s 200 -M alt -k Right -m alt; settle_shell
+  wtype -s 200 -M ctrl -k 3 -m ctrl; settle_shell
+  wtype -s 200 -M ctrl -k 2 -m ctrl
   sleep 0.7; settle_shell
   read -r wx wy < <("$ANDROMEDA" windows --json | jq -r ".[] | select(.app_id == \"dev.andromeda.Time\") | \"\(.x) \(.y)\"")
   read -r first gx gy wide high < <(grep -o "week 20.*" "$OUT/time.log" | tail -1 | tr -c "0-9\n-" " " | xargs)
@@ -75,31 +76,31 @@ with_noctalia '
   target=$(date -d "$first +1 day" +%F)
   px=$(( wx + gx + wide + wide / 2 ))
   at() { echo $(( wy + gy + high * $1 / 60 )); }
-  "$POINTER" 1440 900 move "$px" "$(at 602)" press 272 move "$px" "$(at 640)" move "$px" "$(at 687)" release 272 > /dev/null
+  "$POINTER" 1440 900 move "$px" "$(at 602)" pause 200 press 272 pause 100 move "$px" "$(at 640)" pause 100 move "$px" "$(at 687)" pause 200 release 272 pause 200 > /dev/null
   sleep 0.7; settle_shell
-  wtype "Dragged"
+  wtype -s 200 -d 10 "Dragged"
   shot form-light
-  wtype -k Return
+  wtype -s 200 -k Return
   wait_for "the drag made no event" shown "any(.title == \"Dragged\" and .start == \"${target}T10:00\" and .end == \"${target}T11:30\")"
   sleep 0.7; settle_shell
-  "$POINTER" 1440 900 move "$px" "$(at 630)" press 272 move "$px" "$(at 650)" move "$px" "$(at 690)" release 272 > /dev/null
+  "$POINTER" 1440 900 move "$px" "$(at 630)" pause 200 press 272 pause 100 move "$px" "$(at 650)" pause 100 move "$px" "$(at 690)" pause 200 release 272 pause 200 > /dev/null
   wait_for "the drag did not move it" shown "any(.title == \"Dragged\" and .start == \"${target}T11:00\" and .end == \"${target}T12:30\")"
-  wtype -M ctrl -k z -m ctrl
+  wtype -s 200 -M ctrl -k z -m ctrl
   wait_for "undo did not move it back" shown "any(.title == \"Dragged\" and .start == \"${target}T10:00\")"
 
-  wtype -M ctrl -k 3 -m ctrl
+  wtype -s 200 -M ctrl -k 3 -m ctrl
   shot month-light
 
-  wtype -M ctrl -k 4 -m ctrl
+  wtype -s 200 -M ctrl -k 4 -m ctrl
   shot world-light
   "$NOCTALIA" msg theme-mode-set dark > /dev/null
   wait_for "Time did not follow the dark scheme" grep -q "scheme dark" "$OUT/time.log"
   shot world-dark
-  wtype -M ctrl -k 1 -m ctrl
+  wtype -s 200 -M ctrl -k 1 -m ctrl
   shot today-dark
-  wtype -M ctrl -k 2 -m ctrl
+  wtype -s 200 -M ctrl -k 2 -m ctrl
   shot week-dark
-  wtype -M ctrl -k 3 -m ctrl
+  wtype -s 200 -M ctrl -k 3 -m ctrl
   shot month-dark
 
   kill -0 "$app" || fail "Time ended by itself"
