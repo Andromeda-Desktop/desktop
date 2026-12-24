@@ -51,6 +51,7 @@ namespace {
   constexpr auto kPropertiesInterface = "org.freedesktop.DBus.Properties";
   constexpr auto kMprisRootInterface = "org.mpris.MediaPlayer2";
   constexpr auto kMprisPlayerInterface = "org.mpris.MediaPlayer2.Player";
+  constexpr auto kMprisTrackListInterface = "org.mpris.MediaPlayer2.TrackList";
   constexpr auto kNoctaliaMprisInterface = "dev.andromeda.Mpris";
   constexpr auto kPropertiesDebounceWindow = std::chrono::milliseconds{120};
   constexpr auto kVolumeHoldWindow = std::chrono::milliseconds{800};
@@ -1763,13 +1764,21 @@ void MprisService::addOrRefreshPlayer(const std::string& busName) {
 
   if (inserted) {
     proxyIt->second = sdbus::createProxy(m_bus.connection(), sdbus::ServiceName{busName}, kMprisPath);
+    for (const char* signal : {"TrackListReplaced", "TrackAdded", "TrackRemoved", "TrackMetadataChanged"}) {
+      // What the signal carries is not needed: the list is read again.
+      proxyIt->second->uponSignal(signal).onInterface(kMprisTrackListInterface).call([this, busName] {
+        scheduleNextTrackRead(busName);
+      });
+    }
     proxyIt->second->uponSignal("PropertiesChanged")
         .onInterface(kPropertiesInterface)
         .call([this, busName](
                   const std::string& interface_name, const std::map<std::string, sdbus::Variant>& changed_properties,
                   const std::vector<std::string>& invalidated_properties
               ) {
-          if (interface_name == kMprisRootInterface || interface_name == kMprisPlayerInterface) {
+          if (interface_name == kMprisTrackListInterface) {
+            scheduleNextTrackRead(busName);
+          } else if (interface_name == kMprisRootInterface || interface_name == kMprisPlayerInterface) {
             const bool metadataChanged =
                 changed_properties.contains("Metadata") || std::ranges::contains(invalidated_properties, "Metadata");
             const bool positionChanged =
@@ -1996,6 +2005,7 @@ void MprisService::addOrRefreshPlayer(const std::string& busName) {
                         return;
                       }
                       applyPlayerSnapshot(busName, info, hadPositionSignal, hadFullRefreshFailure);
+                      syncTrackList(busName);
                     }
                 );
           } catch (const sdbus::Error& e) {
@@ -2306,6 +2316,129 @@ void MprisService::applyPlayerSnapshot(
   }
 }
 
+std::optional<MprisTrack> MprisService::nextTrack(const std::string& busName) const {
+  const auto it = m_trackLists.find(busName);
+  const auto player = m_players.find(busName);
+  const bool inOrder = player != m_players.end() && !player->second.shuffle;
+  return it != m_trackLists.end() && inOrder ? it->second.next : std::nullopt;
+}
+
+void MprisService::syncTrackList(const std::string& busName) {
+  const auto player = m_players.find(busName);
+  if (player == m_players.end()) {
+    return;
+  }
+  if (!player->second.hasTrackList || player->second.trackId.empty()) {
+    setNextTrack(busName, std::nullopt);
+    m_trackLists.erase(busName);
+    return;
+  }
+  TrackList& list = m_trackLists[busName];
+  if (list.currentId == player->second.trackId) {
+    return;
+  }
+  list.currentId = player->second.trackId;
+  scheduleNextTrackRead(busName);
+}
+
+void MprisService::scheduleNextTrackRead(const std::string& busName) {
+  const auto it = m_trackLists.find(busName);
+  if (it == m_trackLists.end() || it->second.readScheduled) {
+    return;
+  }
+  // A player announces a new list as a burst of signals: they are read once.
+  it->second.readScheduled = true;
+  const std::weak_ptr<void> aliveGuard = m_aliveGuard;
+  DeferredCall::callLater([this, aliveGuard, busName] {
+    if (!aliveGuard.expired()) {
+      readNextTrack(busName);
+    }
+  });
+}
+
+void MprisService::readNextTrack(const std::string& busName) {
+  const auto listIt = m_trackLists.find(busName);
+  const auto proxyIt = m_playerProxies.find(busName);
+  if (listIt == m_trackLists.end() || proxyIt == m_playerProxies.end()) {
+    return;
+  }
+  listIt->second.readScheduled = false;
+  const LatestRequest::Ticket ticket = listIt->second.request.begin();
+  const std::weak_ptr<void> aliveGuard = m_aliveGuard;
+  const auto current = [this, aliveGuard, busName, ticket] {
+    if (aliveGuard.expired()) {
+      return false;
+    }
+    const auto it = m_trackLists.find(busName);
+    return it != m_trackLists.end() && it->second.request.current(ticket);
+  };
+
+  try {
+    proxyIt->second->callMethodAsync("Get")
+        .onInterface(kPropertiesInterface)
+        .withArguments(std::string{kMprisTrackListInterface}, std::string{"Tracks"})
+        .uponReplyInvoke([this, busName, current](std::optional<sdbus::Error> err, const sdbus::Variant& value) {
+          if (!current()) {
+            return;
+          }
+          std::vector<sdbus::ObjectPath> tracks;
+          if (!err) {
+            try {
+              tracks = value.get<std::vector<sdbus::ObjectPath>>();
+            } catch (const sdbus::Error& e) {
+              kLog.debug("track list unreadable name={} err={}", busName, e.what());
+            }
+          }
+          const std::string& playing = m_trackLists[busName].currentId;
+          const auto at = std::ranges::find_if(tracks, [&](const sdbus::ObjectPath& id) { return id == playing; });
+          const auto proxy = m_playerProxies.find(busName);
+          if (at == tracks.end() || std::next(at) == tracks.end() || proxy == m_playerProxies.end()) {
+            setNextTrack(busName, std::nullopt);
+            return;
+          }
+          try {
+            proxy->second->callMethodAsync("GetTracksMetadata")
+                .onInterface(kMprisTrackListInterface)
+                .withArguments(std::vector<sdbus::ObjectPath>{*std::next(at)})
+                .uponReplyInvoke([this, busName, current](
+                                     std::optional<sdbus::Error> metadataErr,
+                                     const std::vector<std::map<std::string, sdbus::Variant>>& metadata
+                                 ) {
+                  if (!current()) {
+                    return;
+                  }
+                  std::optional<MprisTrack> next;
+                  if (!metadataErr && !metadata.empty()) {
+                    MprisTrack track{
+                        .title = get_string_from_variant(metadata.front(), "xesam:title"),
+                        .artists = normalizeArtists(get_string_array_from_variant(metadata.front(), "xesam:artist")),
+                    };
+                    if (!track.title.empty()) {
+                      next = std::move(track);
+                    }
+                  }
+                  setNextTrack(busName, std::move(next));
+                });
+          } catch (const sdbus::Error& e) {
+            kLog.warn("track metadata query failed name={} err={}", busName, e.what());
+          }
+        });
+  } catch (const sdbus::Error& e) {
+    kLog.warn("track list query failed name={} err={}", busName, e.what());
+  }
+}
+
+void MprisService::setNextTrack(const std::string& busName, std::optional<MprisTrack> next) {
+  const auto it = m_trackLists.find(busName);
+  if (it == m_trackLists.end() || it->second.next == next) {
+    return;
+  }
+  it->second.next = std::move(next);
+  if (m_changeCallback) {
+    m_changeCallback();
+  }
+}
+
 void MprisService::removePlayerCacheEntry(const std::string& busName) {
   const auto previousActive = activePlayer();
   const bool hadPlayer = m_players.contains(busName);
@@ -2325,6 +2458,7 @@ void MprisService::removePlayerCacheEntry(const std::string& busName) {
 
 void MprisService::clearPlayerState(const std::string& busName) {
   m_players.erase(busName);
+  m_trackLists.erase(busName);
   m_logicalTrackSignatures.erase(busName);
   m_positionOffsetsUs.erase(busName);
   if (auto it = m_positionResyncTimers.find(busName); it != m_positionResyncTimers.end()) {
@@ -2963,6 +3097,7 @@ MprisPlayerInfo MprisService::readPlayerInfoFromProperties(
       .canGoPrevious = get_bool_from_props(playerProps, "CanGoPrevious"),
       .canSeek = get_bool_from_props(playerProps, "CanSeek"),
       .canRaise = get_bool_from_props(rootProps, "CanRaise"),
+      .hasTrackList = get_bool_from_props(rootProps, "HasTrackList"),
   };
 }
 
