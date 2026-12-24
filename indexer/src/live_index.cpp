@@ -191,7 +191,11 @@ namespace andromeda::index {
 
   void LiveIndex::markDirty(std::int64_t id, const std::string& path, bool added) {
     const Root* root = rootOf(path);
-    m_dirty.try_emplace({root != nullptr && root->opened, id}, Dirty{.path = path, .added = added});
+    const auto [it, fresh] =
+        m_dirty.try_emplace({root != nullptr && root->opened, id}, Dirty{.path = path, .added = added});
+    if (!fresh && it->second.path != path) {
+      it->second = {.path = path, .added = added}; // a new folder got the number of one that is gone
+    }
   }
 
   bool LiveIndex::flush(std::chrono::milliseconds budget) {
