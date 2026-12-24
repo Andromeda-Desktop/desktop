@@ -2,6 +2,7 @@
 
 #include "core/log.h"
 #include "core/input/cursor_shape.h"
+#include "protocols/action_trail.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
@@ -371,9 +372,21 @@ bool Widget::dispatchGesture(noctalia::bar::Gesture gesture) {
 
   onGestureDispatch(gesture, *action);
 
+  // The rest goes through the shell's commands, which log themselves (ipc_service.cpp).
+  using Kind = noctalia::bar::WidgetAction::Kind;
+  const bool panel = action->kind == Kind::Ipc && noctalia::bar::isAnchoredPanelVerb(action->verb);
+  if (panel || action->kind == Kind::Exec) {
+    kLog.info(
+        "{} (widget {}, {})",
+        panel ? andromeda::trail::commandName(action->commandLine())
+              : std::format("exec {}", andromeda::trail::programName(action->args)),
+        m_configName, gestureConfigKey(gesture)
+    );
+  }
+
   // Panel actions re-enter through the bar's panel callback so the panel anchors at this widget
   // rather than at the compositor's focused output.
-  if (action->kind == noctalia::bar::WidgetAction::Kind::Ipc && noctalia::bar::isAnchoredPanelVerb(action->verb)) {
+  if (panel) {
     const auto args = noctalia::bar::parsePanelVerbArgs(action->args);
     if (args.panelId.empty()) {
       kLog.error(

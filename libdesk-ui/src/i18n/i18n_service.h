@@ -81,6 +81,10 @@ namespace i18n {
     // exists in neither.
     [[nodiscard]] std::string_view lookup(std::string_view dottedKey) const;
 
+    // The English of `text` when the catalogs hold exactly this text, else {}: whoever logs a label can so log only
+    // words of our own. Reads the whole catalog, for rare events alone.
+    [[nodiscard]] std::string_view englishOf(std::string_view text) const;
+
   private:
     bool loadCatalog(std::string_view lang, Catalog& out) const;
     void loadShellCatalogs(const std::string& candidate);
