@@ -1,10 +1,13 @@
 #pragma once
 
 #include <dlfcn.h>
-#include <malloc.h>
 
 #include <cstddef>
 #include <cstring>
+
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 // Hands free heap pages back to the OS (C12), on Linux. Under jemalloc (linked by the compositor, preloaded by the
 // shell launcher) it purges every arena; mallctl is looked up because a preloaded jemalloc's static TLS cannot load
@@ -24,6 +27,14 @@ namespace heap {
     malloc_trim(0);
 #endif
     return 0;
+  }
+
+  // Blocks of 4 MB and more (decoded pictures, terminal history) go back to the OS when freed. glibc otherwise raises
+  // its threshold to the largest block freed, up to 32 MB, and its heaps keep such blocks. Call before threads start.
+  inline void unmapLargeBlocks() {
+#ifdef __GLIBC__
+    mallopt(M_MMAP_THRESHOLD, 4 << 20);
+#endif
   }
 
 } // namespace heap

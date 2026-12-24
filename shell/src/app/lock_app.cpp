@@ -7,6 +7,7 @@
 #include "app/deferred_call_poll_source.h"
 #include "dbus/reply_log.h"
 #include "protocols/bus_names.h"
+#include "protocols/heap.h"
 #include "app/main_loop.h"
 #include "app/timer_poll_source.h"
 #include "compositors/compositor_platform.h"
@@ -64,7 +65,6 @@
 #include <cmath>
 #include <csignal>
 #include <format>
-#include <malloc.h>
 #include <memory>
 #include <optional>
 #include <string>
@@ -601,11 +601,7 @@ namespace {
 } // namespace
 
 int runLockMode(int /*argc*/, char* /*argv*/[]) {
-#ifdef __GLIBC__
-  // A fixed threshold keeps wallpaper decode buffers (8-33 MB) on their own mappings, unmapped when freed; glibc's
-  // dynamic threshold would move them into arena heaps that stay dirty while the process waits unlocked.
-  mallopt(M_MMAP_THRESHOLD, 4 << 20);
-#endif
+  heap::unmapLargeBlocks();
   // Its own file beside the shell's: with only the journal, a journal that rotated early (incident 2026-12-17) lost
   // every line of the process that held the lock.
   initLogFile("shell/lock.log");
