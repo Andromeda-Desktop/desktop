@@ -1021,9 +1021,10 @@ void SettingsWindow::rebuildSettingsContent() {
     return;
   }
   if (SpeechModels* models = m_speechModels ? m_speechModels() : nullptr) {
+    // The Accessibility page names the reading voice.
     models->setWatched(
-        m_selectedSection == "read-aloud" || m_selectedSection == "live-captions"
-        || m_selectedSection == "voice-typing"
+        m_selectedSection == "accessibility" || m_selectedSection == "read-aloud"
+        || m_selectedSection == "live-captions" || m_selectedSection == "voice-typing"
     );
   }
   SettingsProfileWatch totalProfileWatch;

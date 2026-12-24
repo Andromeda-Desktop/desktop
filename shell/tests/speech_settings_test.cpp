@@ -33,11 +33,11 @@ namespace {
           model("more", "listen", "More languages", "absent")
       };
     }
-    std::vector<SettingEntry> registry(bool speech = true) {
+    std::vector<SettingEntry> registry(bool speech = true, const Config& config = Config{}) {
       RegistryEnvironment env;
       env.speech = speech ? &models : nullptr;
       env.openPage = [](const std::string&, const std::string&) {};
-      return buildSettingsRegistry(Config{}, nullptr, nullptr, env);
+      return buildSettingsRegistry(config, nullptr, nullptr, env);
     }
   };
 
@@ -78,6 +78,21 @@ namespace {
     TEST_CHECK(link(rows, "accessibility.voice_typing_page") != nullptr);
     TEST_CHECK(rowOn(rows, "read-aloud", "Emma") != nullptr && rowOn(rows, "live-captions", "Emma") == nullptr);
     TEST_CHECK(rowOn(rows, "live-captions", "English") != nullptr && rowOn(rows, "voice-typing", "English") != nullptr);
+  }
+
+  void withSeveralVoicesTheLinkNamesOnlyAChosenOne() {
+    Harness h;
+    h.client.listed->push_back(model("amy", "voice", "Amy", "ready"));
+    h.models.setWatched(true);
+    const auto rows = h.registry();
+    const auto* reading = link(rows, "accessibility.read_aloud_page");
+    TEST_CHECK(reading != nullptr && reading->value != "Emma" && reading->value != "Amy" && !reading->value.empty());
+
+    Config chosen;
+    chosen.accessibility.readVoice = "amy";
+    const auto picked = h.registry(true, chosen);
+    reading = link(picked, "accessibility.read_aloud_page");
+    TEST_CHECK(reading != nullptr && reading->value == "Amy");
   }
 
   void aLanguageRowDownloadsOrRemoves() {
@@ -126,6 +141,7 @@ namespace {
 
 int main() {
   theRowsFollowTheSpeechFeatures();
+  withSeveralVoicesTheLinkNamesOnlyAChosenOne();
   aLanguageRowDownloadsOrRemoves();
   voiceTypingOffersEveryLanguageOfTheReadyModelsOnce();
   aMissingServiceCanBeAskedAgain();

@@ -102,12 +102,17 @@ namespace settings::registry_detail {
             tags
         ));
       };
-      // The voice's name, once a page has asked for the list.
+      // The chosen voice or the only ready one; with several and none chosen, the service picks by language.
       std::string voice;
+      int ready = 0;
       for (const SpeechClient::Model& model : speech.models()) {
-        if (model.kind == "voice" && (model.name == cfg.readVoice || (cfg.readVoice.empty() && voice.empty()
-                                                                     && model.state == "ready"))) {
+        if (model.kind != "voice") {
+          continue;
+        }
+        if (model.name == cfg.readVoice) {
           voice = model.title;
+        } else if (cfg.readVoice.empty() && model.state == "ready") {
+          voice = ++ready == 1 ? model.title : tr("settings.accessibility.voice-default");
         }
       }
       link("accessibility.read_aloud_page", tr("settings.accessibility.read-aloud"), std::move(voice), "read-aloud",
