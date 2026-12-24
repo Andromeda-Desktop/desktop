@@ -1,6 +1,7 @@
 #include "link_finder.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -167,6 +168,47 @@ int main() {
     const auto cut = find({U"go https://exa.org          ", U"then"}, 0, 5);
     CHECK(cut && cut->uri == "https://exa.org" && cut->spans == (Spans{{0, 3, 18}}));
     CHECK(!find({U"go https://exa.org          ", U"then"}, 1, 1).has_value());
+  }
+
+  // Every link of a screen, in text order: broken and wrapped ones once, bare names and missing files not at all.
+  {
+    const auto all = [&](const std::vector<std::u32string>& text, const std::vector<std::size_t>& wraps = {}) {
+      std::vector<term::LinkRow> rows;
+      for (std::size_t i = 0; i < text.size(); ++i) {
+        rows.push_back({.cells = text[i], .wraps = std::ranges::contains(wraps, i)});
+      }
+      return term::findLinks(rows, cwd);
+    };
+    std::ofstream(dir / "notes.txt") << "x";
+    const auto links = all({U"Preview https://a.example/1, then (http://b.example)", U"notes.txt  src  build", U"  at src/main.cpp:12:8",
+                            U"  at notes.txt:3", U"see ./ and / or src/missing.cpp:9", U"url=https://c.example/x"});
+    CHECK(links.size() == 5);
+    if (links.size() == 5) {
+      CHECK(links[0].uri == "https://a.example/1" && links[0].spans == (Spans{{0, 8, 27}}));
+      CHECK(links[1].uri == "http://b.example");
+      CHECK(links[2].uri == mainUri && links[2].spans == (Spans{{2, 5, 22}}));
+      CHECK(links[3].uri == "file://" + cwd + "/notes.txt");
+      CHECK(links[4].uri == "https://c.example/x" && links[4].spans == (Spans{{5, 4, 23}}));
+    }
+    const auto wrapped = all({U"go https://exa", U"mple.org/x and", U"http://d.example"}, {0});
+    CHECK(wrapped.size() == 2 && wrapped[0].uri == "https://example.org/x" && wrapped[1].uri == "http://d.example");
+    CHECK(all({U"", U"   ", U"$ ls"}).empty());
+
+    const std::vector<std::u32string> screen(60, std::u32string(U"word and more words https://a.example/1 with src/main.cpp:12 on every single line of a big screen, "
+                                                                U"and again a few more words to fill it up to the end"));
+    const auto start = std::chrono::steady_clock::now();
+    CHECK(all(screen).size() == 120);
+    const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+    std::fprintf(stderr, "a full screen took %d ms\n", static_cast<int>(took.count()));
+  }
+  {
+    const auto few = term::linkLetters(3);
+    CHECK(few == (std::vector<std::string>{"A", "S", "D"}));
+    auto many = term::linkLetters(100);
+    CHECK(many.size() == 100 && std::ranges::all_of(many, [](const std::string& name) { return name.size() == 2; }));
+    std::ranges::sort(many);
+    CHECK(std::ranges::adjacent_find(many) == many.end());
+    CHECK(term::linkLetters(5000).size() == 26 * 26);
   }
 
   std::error_code ec;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <optional>
 #include <span>
 #include <string>
@@ -30,6 +31,14 @@ namespace term {
   // continues with the first word of the next line when the joined path exists: programs such as Codex and Claude
   // Code wrap their own output, so a long path arrives as separate lines.
   [[nodiscard]] std::optional<RowLink> findLink(std::span<const LinkRow> rows, int row, int col, const std::string& cwd);
+
+  // Every link in the rows, in text order. A bare name of a file, as `ls` prints, is left out: only a URL, a path with a
+  // folder in it, or a name with a position ("main.cpp:12") counts.
+  [[nodiscard]] std::vector<RowLink> findLinks(std::span<const LinkRow> rows, const std::string& cwd);
+
+  // The letters that open `count` links by keyboard: "A", "S", "D"... from the middle row of a keyboard outwards; two
+  // each when there are more links than letters. At most 26 x 26.
+  [[nodiscard]] std::vector<std::string> linkLetters(std::size_t count);
 
   // file:// URI of a local absolute path, percent-escaped.
   [[nodiscard]] std::string fileUri(const std::string& path);
