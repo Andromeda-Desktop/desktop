@@ -55,6 +55,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <ctime>
@@ -191,6 +192,16 @@ namespace {
         .pressed = {.bg = liveLabel2(), .border = clearColorSpec(), .label = label},
         .disabled = normal,
     };
+  }
+
+  // The first letter of a caller's name in any script; none for a number.
+  std::string callerLetter(std::string_view name) {
+    const auto lead = name.empty() ? 0U : static_cast<unsigned>(static_cast<unsigned char>(name.front()));
+    if (lead < 0x80U) {
+      return std::isalpha(static_cast<int>(lead)) != 0 ? std::string(1, static_cast<char>(std::toupper(static_cast<int>(lead))))
+                                                       : std::string();
+    }
+    return std::string(name.substr(0, lead >= 0xF0U ? 4 : lead >= 0xE0U ? 3 : 2));
   }
 
   std::string timeText() {
@@ -1940,6 +1951,15 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
     );
   };
 
+  auto lead = iconCircle(&inst.icon, kIcon);
+  inst.iconCircle = lead.get();
+  lead->addChild(ui::label({
+      .out = &inst.iconLetter,
+      .fontSize = Style::fontSizeTitle,
+      .fontWeight = FontWeight::SemiBold,
+      .color = liveLabel(),
+      .maxLines = 1,
+  }));
   auto content = ui::row(
       {
           .align = FlexAlign::Center,
@@ -1948,7 +1968,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
           .width = inst.width,
           .height = kHeight,
       },
-      iconCircle(&inst.icon, kIcon),
+      std::move(lead),
       ui::column(
           {.align = FlexAlign::Stretch, .flexGrow = 1.0F},
           std::move(title),
@@ -2632,7 +2652,18 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.icon->setGlyph(a.glyph);
   }
   // Whoever watches the shared screen reads no names on it.
-  inst.title->setText(drop && screen && a.compact == LiveActivity::Compact::Call ? i18n::tr("live-activity.call") : a.title);
+  const bool nameless = drop && screen && a.compact == LiveActivity::Compact::Call;
+  inst.title->setText(nameless ? i18n::tr("live-activity.call") : a.title);
+  const bool call = a.key == "call";
+  const std::string letter = call && !nameless ? callerLetter(a.title) : std::string();
+  if (call && !nameless && letter.empty()) {
+    inst.icon->setGlyph("user");
+  }
+  inst.icon->setVisible(letter.empty());
+  inst.iconLetter->setVisible(!letter.empty());
+  inst.iconLetter->setText(letter);
+  inst.iconCircle->setFill(colorSpecFromRole(call ? ColorRole::Fill2 : ColorRole::Accent));
+  inst.icon->setColor(call ? liveLabel() : colorSpecFromRole(ColorRole::OnAccent));
   // A timed activity with no status (a recording) shows its elapsed time there (rulebook: title + status).
   const std::string status = a.subtitle.empty() && a.since.has_value() ? elapsedText(*a.since) : a.subtitle;
   inst.subtitle->setText(status);

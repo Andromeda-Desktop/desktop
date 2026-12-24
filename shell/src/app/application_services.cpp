@@ -285,7 +285,7 @@ void Application::syncLiveActivity() {
           .key = "call",
           .glyph = "phone",
           .title = call->caller,
-          .subtitle = call->ringing ? i18n::tr("live-activity.call-ringing") : call->device,
+          .subtitle = call->ringing ? i18n::tr("live-activity.call-ringing", "device", call->device) : call->device,
           .open = [this](wl_output* output) {
             m_panelManager.openPanel("control-center", PanelOpenRequest{.output = output, .context = "detail-phone"});
           },

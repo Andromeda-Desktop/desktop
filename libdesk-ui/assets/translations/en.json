@@ -1873,7 +1873,7 @@
     "wet-all-day": "Rain all day"
   },
   "live-activity": {
-    "call-ringing": "Incoming call",
+    "call-ringing": "Answer on {device}",
     "recording": "Recording the screen",
     "files-copy": "Copying {count} item",
     "files-copy-plural": "Copying {count} items",

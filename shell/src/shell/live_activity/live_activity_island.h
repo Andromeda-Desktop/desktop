@@ -245,7 +245,9 @@ private:
     Box* recordDot = nullptr; // lane pill: the red dot of a compact recording
     Box* divider = nullptr;
     Box* between = nullptr; // in a row with live pills: the hairline of "04:12 | 14:20"
+    Flex* iconCircle = nullptr;
     Glyph* icon = nullptr;
+    Label* iconLetter = nullptr; // a caller stands for the call: a phone in a coloured circle reads as Answer
     Label* title = nullptr;
     Label* subtitle = nullptr;
     ProgressBar* progress = nullptr;
