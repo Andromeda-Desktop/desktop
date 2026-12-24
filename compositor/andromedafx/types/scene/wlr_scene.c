@@ -6278,6 +6278,7 @@ scene_output_acknowledge_damage(struct wlr_scene_output* scene_output, const str
 }
 
 static bool overlay_entry_covers_output(const struct render_list_entry*, const struct render_data*, bool*);
+static void scene_output_unlock_layer_buffers(struct wlr_scene_output*);
 
 static bool plain_output_buffer(struct render_list_entry* entry, const struct render_data* data) {
   bool opaque;
@@ -7170,7 +7171,7 @@ void wlr_scene_output_destroy(struct wlr_scene_output* scene_output) {
     highlight_region_destroy(damage);
   }
 
-  wlr_buffer_unlock(scene_output->overlay_layer_states[1].buffer);
+  scene_output_unlock_layer_buffers(scene_output);
   wlr_buffer_unlock(scene_output->overlay_shown_buffer);
   wlr_swapchain_destroy(scene_output->overlay_swapchain);
   wlr_output_layer_destroy(scene_output->overlay_video_layer);
@@ -7920,6 +7921,15 @@ static void scene_output_set_overlay_layers(struct wlr_scene_output* scene_outpu
   wlr_output_state_set_layers(state, &scene_output->overlay_layer_states[video ? 0 : 1], video ? 2 : 1);
 }
 
+// The frame commits after its GPU submit returns, and wlr_output_state holds no lock on layer buffers: without these
+// locks a client commit in between releases the buffer, and the client draws into it on screen.
+static void scene_output_unlock_layer_buffers(struct wlr_scene_output* scene_output) {
+  for (size_t i = 0; i < 2; i++) {
+    wlr_buffer_unlock(scene_output->overlay_layer_states[i].buffer);
+    scene_output->overlay_layer_states[i].buffer = NULL;
+  }
+}
+
 // The video layer shows the entry's client buffer as it is: no crop, transform, opacity or rounded corners.
 static bool overlay_video_layer_state(
     struct wlr_scene_output* scene_output, const struct wlr_output_state* state, const struct render_data* data,
@@ -7950,7 +7960,7 @@ static bool overlay_video_layer_state(
   buffer = scene_buffer_scanout_buffer(scene_buffer);
   *layer = (struct wlr_output_layer_state){
       .layer = scene_output->overlay_video_layer,
-      .buffer = buffer,
+      .buffer = wlr_buffer_lock(buffer),
       .dst_box = {.x = entry->x - scene_output->x, .y = entry->y - scene_output->y},
   };
   scene_node_get_size(entry->node, &layer->dst_box.width, &layer->dst_box.height);
@@ -8189,8 +8199,7 @@ static bool scene_output_try_overlay(
       .dst_box = {.width = output->width, .height = output->height},
   };
   if (video >= 0 && !overlay_video_layer_state(scene_output, state, data, entry, &scene_output->overlay_layer_states[0])) {
-    wlr_buffer_unlock(buffer);
-    scene_output->overlay_layer_states[1].buffer = NULL;
+    scene_output_unlock_layer_buffers(scene_output);
     scene_output->overlay_refusal = "video layer";
     return false;
   }
@@ -8226,9 +8235,7 @@ static bool scene_output_try_overlay(
   }
   if (result != SCANOUT_SUCCESS) {
     state->allow_reconfiguration = false;
-    wlr_buffer_unlock(buffer);
-    scene_output->overlay_layer_states[1].buffer = NULL;
-    scene_output->overlay_layer_states[0].buffer = NULL;
+    scene_output_unlock_layer_buffers(scene_output);
     if (status == WLR_SCENE_DIRECT_SCANOUT_REJECTED && video >= 0
         && scene_output_set_video_block(
             scene_output, WLR_SCENE_OVERLAY_VIDEO_BLOCKED_ATTEMPTS, video_dmabuf.format, video_dmabuf.modifier
@@ -8800,11 +8807,8 @@ static bool scene_output_build_state(
   if (!options) {
     options = &default_options;
   }
-  // The state that showed the previous overlay buffer was committed or dropped by now.
-  if (scene_output->overlay_layer_states[1].buffer != NULL) {
-    wlr_buffer_unlock(scene_output->overlay_layer_states[1].buffer);
-    scene_output->overlay_layer_states[1].buffer = NULL;
-  }
+  // The state that showed the previous layer buffers was committed or dropped by now.
+  scene_output_unlock_layer_buffers(scene_output);
   struct wlr_scene_timer* timer = options->timer;
   struct timespec start_time;
   if (timer) {
