@@ -1195,7 +1195,7 @@ void VirtualGridView::doLayout(Renderer& renderer) {
     virtualWidth = pagesF * viewportW + (pagesF - 1.0F) * m_pageGap;
     const auto rowsF = static_cast<float>(m_pageRows);
     virtualHeight = rowsF * cellH + (rowsF - 1.0F) * m_rowGap;
-    m_scroll->setPaging(m_pageStride);
+    m_scroll->setPaging(m_pageStride, 0.0F, m_pageGap);
   }
   if (strip) {
     const auto itemsF = static_cast<float>(m_itemCount);

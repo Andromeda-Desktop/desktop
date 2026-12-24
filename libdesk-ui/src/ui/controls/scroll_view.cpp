@@ -205,12 +205,14 @@ void ScrollView::dragMove(float position) {
   m_scroll.fingerMove(std::exchange(m_lastDragPosition, position) - position);
 }
 
-void ScrollView::setPaging(float step, float room) {
+void ScrollView::setPaging(float step, float room, std::optional<float> fade) {
   m_scroll.setPageStep(step);
-  if (m_pageRoom == room) {
+  const float fadeWidth = fade.value_or(room);
+  if (m_pageRoom == room && m_pageFade == fadeWidth) {
     return;
   }
   m_pageRoom = room;
+  m_pageFade = fadeWidth;
   for (Node* clip : {static_cast<Node*>(this), static_cast<Node*>(m_viewportArea)}) {
     clip->setClipOutset(room, room, room, room);
   }
@@ -628,7 +630,7 @@ void ScrollView::applyScrollOffset() {
   } else if (m_viewportArea != nullptr) {
     const float step = m_scroll.pageStep();
     const float page = step > 0.0F ? std::clamp(std::round(scrollPosition() / step) * step, 0.0F, maxScrollOffset()) : 0.0F;
-    const float fade = step > 0.0F ? std::min(m_pageRoom, std::abs(scrollPosition() - page)) : 0.0F;
+    const float fade = step > 0.0F ? std::min(m_pageFade, std::abs(scrollPosition() - page)) : 0.0F;
     m_viewportArea->setEdgeFade(fade, fade, true);
   }
   if (m_scrollbar != nullptr && m_scrollbarShown) {
