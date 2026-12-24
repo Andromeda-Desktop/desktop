@@ -39,8 +39,7 @@ namespace {
 
   // A fresh state dir: the last instance's queued override and state writes land first, or they recreate it.
   void resetState(const std::filesystem::path& root) {
-    const std::filesystem::path state = FileUtils::stateDir();
-    expect(waitFileWritten(state / "overrides.toml") && waitFileWritten(state / "state.toml"), "state writes landed");
+    expect(waitWritesLanded(), "state writes landed");
     std::filesystem::remove_all(root / "state");
   }
 
@@ -397,7 +396,7 @@ int main() {
     }
   }
 
-  std::filesystem::remove_all(root);
+  removeTestDir(root);
   if (g_failures == 0) {
     std::println("desktop_layout_switch: ok");
   }
