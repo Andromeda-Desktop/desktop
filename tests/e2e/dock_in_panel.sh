@@ -75,9 +75,10 @@ expect "dropcatch|closed,win-a|open,win-b|active,trash|empty" "two windows"
 "$ANDROMEDA" msg workspace-switch:2 > /dev/null
 open win-c
 expect "dropcatch|closed,win-a|elsewhere,win-b|elsewhere,win-c|active,trash|empty" "another workspace"
-# The second workspace has a dot of its own now, so the pill before the dock is wider from here on.
-first=$(at win-a)
 shot marks
+# The second workspace has a dot of its own now, so the pill before the dock is wider from here on. The dot grows into its
+# place, so this reads the place once the screen stands still.
+first=$(at win-a)
 "$ANDROMEDA" msg workspace-switch:1 > /dev/null
 expect_front() { [[ $("$ANDROMEDA" windows --json | jq -r '.[] | select(.active) | .title') == "$1" ]]; }
 read -r ax ay <<< "$(at win-a)"
@@ -94,7 +95,9 @@ settle_shell
 open_menu() { [[ $("$NOCTALIA" msg app-menu) == ok ]]; }
 wait_for "the menu of the app in use did not open" open_menu
 shot app-menu
-wtype -k Right; sleep .3; wtype -k Return
+wtype -k Right
+stable_grim "$OUT/$EDGE-app-menu-file.png"
+wtype -k Return
 activated() { grep -q "^activated new-window$" "$OUT/menu-$EDGE.log"; }
 wait_for "the first action of the menu did not reach the app" activated
 kill "$menu_app"
@@ -106,8 +109,9 @@ for n in 1 2 3 4 5 6 7 8 9; do
   opened() { "$ANDROMEDA" windows --json | jq -e --arg t "more-$n" 'any(.[]; .title == $t)' > /dev/null; }
   wait_for "more-$n did not map" opened
 done
-behind() { "$NOCTALIA" msg dock-apps | grep -q "^+[0-9]*|active|"; }
-poll_for 10 behind || fail "\"+N\" does not say that the app in use is behind it"
+# The shell hears of a window after the compositor maps it, so this counts to all thirteen apps, shown and hidden.
+behind() { "$NOCTALIA" msg dock-apps | awk -F"|" '/^[+]/ {n += $1; active = $2 == "active"; next} $1 != "trash" {n++} END {exit !(active && n == 13)}'; }
+poll_for 10 behind || fail "\"+N\" does not hold the rest of thirteen apps, the one in use among them"
 more=$("$NOCTALIA" msg dock-apps | grep "^+")
 hidden=$(cut -d"|" -f1 <<< "$more" | tr -d +)
 read -r mx my <<< "$(at "+$hidden")"

@@ -121,6 +121,8 @@ with_noctalia '
   env DESK_FILES_GEOMETRY=1 ANDROMEDA_LOG_LEVEL=debug "$FILES" "$H/Docs" > "$OUT/files.log" 2>&1 &
   FILES_PID=$!
   wait_for "Files did not list report.txt" logged "$OUT/files.log" "geometry item report.txt "
+  # Files lists the folder before its window is on the screen.
+  wait_for "the Files window did not map" bash -c "\"$ANDROMEDA\" windows --json | jq -e \"any(.. | objects; .app_id? == \\\"dev.andromeda.Files\\\")\" > /dev/null"
   settle_shell
   f=$(win Docs)
   [[ -n $f ]] || f=$("$ANDROMEDA" windows --json | jq -c "[.. | objects | select(.app_id? == \"dev.andromeda.Files\")][0]")
