@@ -8,6 +8,7 @@
 // by the time somebody reads the report; symbolization happens later, never in the handler (tools/trace-report.py).
 
 #include "xdg_dirs.h"
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <csignal>
@@ -418,7 +419,10 @@ namespace andromeda::crash {
             std::rethrow_exception(std::current_exception());
           }
         } catch (const std::exception& e) {
-          reason += std::string(": ") + e.what();
+          // A file error names the user's file, and a JSON error quotes from it.
+          const std::string_view what = e.what();
+          const std::size_t shown = std::min(what.find('/'), what.find("last read: "));
+          reason += ": " + std::string(what.substr(0, shown)) + (shown < what.size() ? "…" : "");
         } catch (...) {
         }
         copyString(gReason, sizeof(gReason), reason);
