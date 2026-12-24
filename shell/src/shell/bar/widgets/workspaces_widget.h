@@ -76,6 +76,7 @@ private:
   void updateItemFlowPositions();
   void retarget(Renderer& renderer);
   void updateContainerSize();
+  [[nodiscard]] float slideDots(float total);
   void startAnimation();
   [[nodiscard]] bool animating() const;
   void cancelAnimation();
@@ -231,6 +232,7 @@ private:
   std::unordered_map<std::string, std::string> m_appIcons;
   std::uint64_t m_desktopEntriesVersion = 0;
   Node* m_container = nullptr;
+  Node* m_strip = nullptr; // holds the pills; wider than the container when more dots exist than show
   std::vector<WorkspaceState> m_cachedState;
   std::vector<Item> m_items;
   std::vector<ItemSnapshot> m_rebuildSnapshot;

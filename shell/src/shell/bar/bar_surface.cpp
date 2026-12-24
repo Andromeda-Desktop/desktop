@@ -16,12 +16,14 @@
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
 #include "shell/bar/bar_corner_shape.h"
+#include "shell/bar/bar_fixed_start.h"
 #include "shell/bar/bar_reserved_zone.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/bar/widgets/plugin_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "shell/bar/widgets/launcher_widget.h"
+#include "shell/bar/widgets/live_places_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/tray_widget.h"
 #include "shell/bar/widgets/window_menu_widget.h"
@@ -586,6 +588,45 @@ namespace bar_detail {
 
 namespace {
 
+  bool startIsFixed(const BarInstance& instance) {
+    const BarConfig& bar = instance.barConfig;
+    return !bar.islands && bar_fixed_start::applies(bar.startWidgets, bar.centerWidgets);
+  }
+
+  // The dock's pill may grow up to the islands in the middle, whose room it leaves whole whether they speak or not; the
+  // apps past that wait behind its "+N".
+  void fitDockPill(BarInstance& instance, Renderer& renderer, float barAreaW, float barAreaH, float padding) {
+    const auto dockIn = [](const std::unique_ptr<Widget>& widget) {
+      auto* apps = dynamic_cast<TaskbarWidget*>(widget.get());
+      return apps != nullptr && apps->isDock() ? apps : nullptr;
+    };
+    const auto it = std::ranges::find_if(instance.startWidgets, [&](const auto& widget) { return dockIn(widget) != nullptr; });
+    if (it == instance.startWidgets.end()) {
+      return;
+    }
+    TaskbarWidget* dock = dockIn(*it);
+    const float scale = instance.barConfig.scale;
+    const float spacing = static_cast<float>(instance.barConfig.widgetSpacing);
+    const auto extent = [&](const std::vector<std::unique_ptr<Widget>>& widgets, const Widget* skip) {
+      float total = 0.0F;
+      const Widget* before = nullptr;
+      for (const auto& widget : widgets) {
+        if (widget->root() == nullptr || !widget->root()->visible()) {
+          continue;
+        }
+        total += widget.get() == skip ? 0.0F : widget->layoutBoundsNode()->width();
+        total += before != nullptr && !before->noGapAroundMe() && !widget->noGapAroundMe() ? spacing : 0.0F;
+        before = widget.get();
+      }
+      return total;
+    };
+    const float middle = std::max(Tokens::componentIslandCenterRestWidth * scale, extent(instance.centerWidgets, nullptr));
+    const float room = (barAreaW - middle) * 0.5F - Tokens::componentIslandGap * scale - padding
+        - extent(instance.startWidgets, dock);
+    dock->setStripRoom(std::max(1.0F, room - dock->endRoom()));
+    dock->layout(renderer, barAreaW, barAreaH);
+  }
+
   void layoutBarSections(
       BarInstance& instance, Renderer& renderer, float barAreaW, float barAreaH, float padding, bool isVertical
   ) {
@@ -621,13 +662,17 @@ namespace {
         return width;
       };
       // A centre task strip takes the room the centred centre section can grow to before it reaches the start or end
-      // section; the strip folds what does not fit.
+      // section; the strip folds what does not fit. The Windows taskbar does not centre: Start keeps one place, and the
+      // strip runs from there to the end section.
+      const bool startFixed = startIsFixed(instance);
       for (auto& widget : instance.centerWidgets) {
         auto* taskbar = dynamic_cast<TaskbarWidget*>(widget.get());
         if (taskbar == nullptr || taskbar->root() == nullptr) {
           continue;
         }
-        const float gap = taskbar->minMenuRoom() > 0.0F ? static_cast<float>(instance.barConfig.widgetSpacing) : padding;
+        const float gap = taskbar->minMenuRoom() > 0.0F || startFixed
+            ? static_cast<float>(instance.barConfig.widgetSpacing)
+            : padding;
         const float sides = std::max(sectionWidth(instance.startWidgets, nullptr, gap),
                                      sectionWidth(instance.endWidgets, nullptr, gap));
         const auto room = [&] {
@@ -636,11 +681,27 @@ namespace {
         for (const auto& item : instance.centerWidgets) {
           if (auto* search = dynamic_cast<LauncherWidget*>(item.get()); search && item->configName() == "search_pill") {
             const float full = room() + search->width() - search->searchWidth();
-            search->compactSearch(taskbar->minMenuRoom() > 0.0F && full < taskbar->minMenuRoom());
+            search->compactSearch(startFixed ? bar_fixed_start::compactSearch(barAreaW, instance.barConfig.scale)
+                                             : taskbar->minMenuRoom() > 0.0F && full < taskbar->minMenuRoom());
             search->layout(renderer, barAreaW, barAreaH);
           }
         }
-        taskbar->setStripRoom(std::max(1.0F, room()));
+        if (startFixed) {
+          const float heads = sectionWidth(instance.centerWidgets, taskbar, gap);
+          const auto fixed = bar_fixed_start::layout(barAreaW, heads, instance.barConfig.scale);
+          instance.fixedStart = fixed.start;
+          for (auto& item : instance.startWidgets) {
+            if (auto* live = dynamic_cast<LivePlacesWidget*>(item.get()); live != nullptr) {
+              live->setPlaces(fixed.dot ? 1 : fixed.places, fixed.dot);
+              live->layout(renderer, barAreaW, barAreaH);
+            }
+          }
+          taskbar->setStripRoom(std::max(1.0F, barAreaW - instance.fixedStart - heads - gap
+                                                   - barMainPaddingEnd(instance.barConfig)
+                                                   - sectionWidth(instance.endWidgets, nullptr, gap)));
+        } else {
+          taskbar->setStripRoom(std::max(1.0F, room()));
+        }
         taskbar->layout(renderer, barAreaW, barAreaH);
       }
       // App menus in the start section fill the bar up to the center section, or up to the end section when the
@@ -697,6 +758,9 @@ namespace {
     collapseEdgeSpacers(instance.centerWidgets);
     collapseEdgeSpacers(instance.endWidgets);
     resolveIslandBreaks(instance, renderer, barAreaW, barAreaH);
+    if (!isVertical) {
+      fitDockPill(instance, renderer, barAreaW, barAreaH, padding);
+    }
 
     auto finalizeCapsules = [isVertical, capsuleCross, widgetHoverPadding = Style::barCapsuleInsetSymbol,
                              &renderer](std::vector<BarCapsuleRun>& runs) {
@@ -904,10 +968,16 @@ namespace {
     configureSection(instance.endSection, FlexJustify::End);
 
     const float centerNaturalMain = isVertical ? instance.centerSection->height() : instance.centerSection->width();
-    const float centerSlotMain = std::min(contentMainSpan, centerNaturalMain);
-    const float centerSlotStart = contentMainStart + std::max(0.0F, (contentMainSpan - centerSlotMain) * 0.5F);
+    // Start's fixed place, moved only by a start section too wide for the room before it.
+    const std::optional<float> pinned = !isVertical && startIsFixed(instance)
+        ? std::optional<float>(std::max(instance.fixedStart, contentMainStart + instance.startSection->width()))
+        : std::nullopt;
+    const float centerSlotMain =
+        std::min(pinned ? std::max(0.0F, contentMainEnd - *pinned) : contentMainSpan, centerNaturalMain);
+    const float centerSlotStart =
+        pinned.value_or(contentMainStart + std::max(0.0F, (contentMainSpan - centerSlotMain) * 0.5F));
     // Offset of the section origin within its slot along the main axis.
-    const float centerSectionOffset = (centerSlotMain - centerNaturalMain) * 0.5F;
+    const float centerSectionOffset = pinned ? 0.0F : (centerSlotMain - centerNaturalMain) * 0.5F;
     const float centerSlotEnd = centerSlotStart + centerSlotMain;
     float startSlotMain;
     float endSlotMain;

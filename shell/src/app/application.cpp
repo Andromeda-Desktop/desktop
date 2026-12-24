@@ -62,6 +62,7 @@
 #include "dbus/tray/tray_service.h"
 #include "dbus/udisks/udisks_service.h"
 #include "dbus/upower/upower_service.h"
+#include "dbus/launcher_entry_watch.h"
 #include "debug/debug_service.h"
 #include "i18n/i18n.h"
 #include "i18n/i18n_service.h"

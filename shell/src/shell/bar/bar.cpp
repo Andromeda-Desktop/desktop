@@ -19,10 +19,14 @@
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/bar/widgets/launcher_widget.h"
+#include "shell/bar/widgets/clock_widget.h"
+#include "shell/bar/widgets/live_pill_widget.h"
+#include "shell/bar/widgets/live_places_widget.h"
 #include "shell/bar/widgets/plugin_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/tray_widget.h"
+#include "shell/dock/dock_in_panel.h"
 #include "shell/panel/panel_manager.h"
 #include "wayland/dsk_surface_client.h"
 #include "ui/surface_shadow.h"
@@ -201,6 +205,7 @@ bool Bar::initialize(const BarServices& services) {
   m_lastShadow = m_config->config().shell.shadow;
   m_lastClockFormats = {m_config->config().shell.timeFormat, m_config->config().shell.dateFormat};
   m_lastUiScale = m_config->config().accessibility.uiScale;
+  m_lastDock = m_config->config().dock;
   m_lastPlugins = m_config->config().plugins;
   m_config->addReloadCallback(
       [this] {
@@ -210,6 +215,7 @@ bool Bar::initialize(const BarServices& services) {
             && cfg.shell.shadow == m_lastShadow
             && std::tie(cfg.shell.timeFormat, cfg.shell.dateFormat) == std::tie(m_lastClockFormats.first, m_lastClockFormats.second)
             && cfg.plugins == m_lastPlugins
+            && cfg.dock == m_lastDock
             && cfg.accessibility.uiScale == m_lastUiScale) {
           return;
         }
@@ -239,7 +245,11 @@ void Bar::onSecondTick() {
 }
 
 BarConfig Bar::resolveBar(const BarConfig& base, const WaylandOutput& output) const {
-  BarConfig resolved = ConfigService::resolveForOutput(base, output, m_config->config().accessibility.uiScale);
+  const Config& config = m_config->config();
+  BarConfig resolved = ConfigService::resolveForOutput(base, output, config.accessibility.uiScale);
+  if (shell::dock::panelHolding(config, output) == base.name) {
+    dock_panel::apply(resolved, ConfigService::resolveForOutput(config.dock, output, config.accessibility.uiScale));
+  }
   if (m_focusBars.has_value() && !std::ranges::contains(*m_focusBars, base.name)) {
     resolved.enabled = false;
   }
@@ -265,6 +275,7 @@ void Bar::reload() {
   m_lastShadow = m_config->config().shell.shadow;
   m_lastClockFormats = {m_config->config().shell.timeFormat, m_config->config().shell.dateFormat};
   m_lastUiScale = m_config->config().accessibility.uiScale;
+  m_lastDock = m_config->config().dock;
   m_lastPlugins = m_config->config().plugins;
   m_widgetFactory = std::make_unique<WidgetFactory>(*m_services);
 
@@ -504,6 +515,19 @@ void Bar::requestLayout() {
   }
 }
 
+void Bar::setCenterCovered(wl_output* output, bool covered) {
+  for (auto& inst : m_instances) {
+    if (inst->output != output) {
+      continue;
+    }
+    for (const auto& widget : inst->centerWidgets) {
+      if (auto* pill = dynamic_cast<LivePillWidget*>(widget.get()); pill != nullptr) {
+        pill->setCovered(covered);
+      }
+    }
+  }
+}
+
 void Bar::setCenterIslandHidden(wl_output* output, bool hidden) {
   if (hidden ? !m_centerIslandHiddenOutputs.insert(output).second : m_centerIslandHiddenOutputs.erase(output) == 0) {
     return;
@@ -526,6 +550,53 @@ bool Bar::isTransitioning(wl_output* output) const {
          });
 }
 
+namespace {
+
+  // The bar's live places, while it has room for any.
+  const LivePlacesWidget* livePlacesOf(const BarInstance& instance) {
+    for (const auto* lane : {&instance.startWidgets, &instance.endWidgets}) {
+      for (const auto& widget : *lane) {
+        if (const auto* live = dynamic_cast<const LivePlacesWidget*>(widget.get()); live != nullptr && live->places() > 0) {
+          return live;
+        }
+      }
+    }
+    return nullptr;
+  }
+
+  // The center belongs to the clock island: the bar has no widget there, or only the pills beside it.
+  bool centerHasClock(const BarInstance& instance) {
+    return instance.centerWidgets.empty() || std::ranges::contains(instance.barConfig.centerWidgets, "clock_room");
+  }
+
+  // The live pills beside the clock, while the bar is wide enough for them.
+  bool hasLivePills(const BarInstance& instance) {
+    return std::ranges::any_of(instance.centerWidgets, [](const auto& widget) {
+      return dynamic_cast<const LivePillWidget*>(widget.get()) != nullptr && widget->root() != nullptr
+          && widget->root()->visible();
+    });
+  }
+
+} // namespace
+
+std::string Bar::describeLivePlaces() const {
+  for (const auto& instance : m_instances) {
+    if (const LivePlacesWidget* live = livePlacesOf(*instance); live != nullptr) {
+      return live->describe();
+    }
+    std::string pills;
+    for (const auto& widget : instance->centerWidgets) {
+      if (const auto* pill = dynamic_cast<const LivePillWidget*>(widget.get()); pill != nullptr) {
+        pills += (pills.empty() ? "" : "\n") + pill->describe();
+      }
+    }
+    if (!pills.empty() && hasLivePills(*instance)) {
+      return pills;
+    }
+  }
+  return "none";
+}
+
 std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const {
   constexpr float kGap = 12.0F;
   for (const auto& instance : m_instances) {
@@ -536,7 +607,7 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
     }
     // Center-lane widgets take the island's resting place: the island then shows only for a banner or a live
     // activity, as on a bar without islands.
-    const bool restless = !cfg.centerWidgets.empty();
+    const bool restless = !centerHasClock(*instance);
     if (!horizontal) {
       if (instance->bg == nullptr || m_platform == nullptr || instance->bg->width() <= 0.0F) {
         return instance->centerSpace;
@@ -586,6 +657,7 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
         .width = std::max(0.0F, 2.0F * (halfFree - kGap)),
         .bottom = cfg.position == "bottom",
         .restless = restless,
+        .livePlaces = !restless && hasLivePills(*instance),
         .scale = cfg.scale,
         .opacity = barHidesByIsland(cfg) ? instance->pieces[1].shown : instance->hideOpacity,
         .border = colorSpecFromRole(ColorRole::Stroke),
@@ -616,6 +688,7 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
         .bottom = cfg.position == "bottom",
         .end = true,
         .restless = true,
+        .livePlaces = livePlacesOf(*instance) != nullptr,
         .scale = cfg.scale,
         .border = colorSpecFromRole(ColorRole::Stroke),
         .borderWidth = cfg.borderWidth,
@@ -635,10 +708,11 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
 
 void Bar::notifyCenterIslandSpace(BarInstance& instance) {
   const auto space = centerIslandSpace(instance.output);
-  std::array<float, 6> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+  std::array<float, 7> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
   if (space.has_value()) {
     key = {space->width,       space->height,      static_cast<float>(space->edgeMargin),
-           space->opacity,     space->borderWidth, space->restless ? 1.0F : 0.0F};
+           space->opacity,     space->borderWidth, space->restless ? 1.0F : 0.0F,
+           space->livePlaces ? 1.0F : 0.0F};
   }
   if (key == instance.lastCenterSpaceKey) {
     return;
@@ -1085,6 +1159,10 @@ void Bar::fillIslandSource(PanelOpenRequest& request, std::string_view panelId) 
     fillLauncherSource(request);
     return;
   }
+  if (panelId == "live") {
+    fillLiveSource(request);
+    return;
+  }
   if (panelId != "control-center" && panelId != "calendar" && !endSheet) {
     return;
   }
@@ -1147,6 +1225,29 @@ void Bar::fillIslandSource(PanelOpenRequest& request, std::string_view panelId) 
     request.sourceSurface = instance->surface->wlSurface();
     request.sourceRect = r;
     return;
+  }
+}
+
+// A key opens the card where the live things are: at the clock between its two pills, or at the places of a full bar.
+void Bar::fillLiveSource(PanelOpenRequest& request) const {
+  for (const auto& instance : m_instances) {
+    if (instance->output != request.output || instance->surface == nullptr) {
+      continue;
+    }
+    const Widget* source = nullptr;
+    for (const auto* lane : {&instance->startWidgets, &instance->centerWidgets, &instance->endWidgets}) {
+      for (const auto& owned : *lane) {
+        const auto* places = dynamic_cast<const LivePlacesWidget*>(owned.get());
+        const bool center = lane == &instance->centerWidgets && dynamic_cast<const ClockWidget*>(owned.get()) != nullptr;
+        if (source == nullptr && ((places != nullptr && places->places() > 0) || center) && widgetSourceRect(*instance, *owned)) {
+          source = owned.get();
+        }
+      }
+    }
+    if (source != nullptr) {
+      fillWidgetSource(request, *instance, m_platform, *widgetSourceRect(*instance, *source), inCenterLane(*instance, *source));
+      return;
+    }
   }
 }
 

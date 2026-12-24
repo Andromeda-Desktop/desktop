@@ -413,6 +413,9 @@
         "reload-failed": "Script reload failed",
         "reloaded": "Reloaded script"
       },
+      "dock": {
+        "more": "{count} more apps"
+      },
       "taskbar": {
         "overflow": "{count} more windows"
       },
@@ -1790,7 +1793,8 @@
           "test": "Test Panel",
           "tray-drawer": "Tray Drawer",
           "wallpaper": "Wallpaper",
-          "display-mode": "Display mode"
+          "display-mode": "Display mode",
+          "live": "Everything live"
         },
         "title": "Panels"
       },
@@ -1895,8 +1899,43 @@
       "power": "Power"
     }
   },
+  "live-pill": {
+    "busy-till": "Busy till",
+    "clear-till": "Clear till",
+    "copied": "Copied",
+    "copy-code": "Copy the code",
+    "download": "Download",
+    "downloaded": "Downloaded",
+    "dry": "No rain today",
+    "dry-till": "Dry till",
+    "event": "Event",
+    "file": "Last file",
+    "focus": "Focus",
+    "focus-muted": "Pop-ups are muted",
+    "focus-mutes": "Mutes pop-ups",
+    "free-till": "Free till",
+    "join": "Join",
+    "last-opened": "Opened {time}",
+    "minutes": "{minutes} min",
+    "now": "now",
+    "open": "Open",
+    "open-again": "Open again",
+    "show-day": "Show the day",
+    "show-focus": "Show Focus",
+    "show-weather": "Show weather",
+    "song": "Song",
+    "start-focus": "Start Focus",
+    "start-focus-tip": "Focus for {minutes} minutes",
+    "till": "{condition} till",
+    "wet-all-day": "Rain all day"
+  },
   "live-activity": {
-    "call-ringing": "Incoming call",
+    "call": "Phone call",
+    "call-incoming": "Incoming call",
+    "call-ringing": "Answer on {device}",
+    "event": "Event",
+    "paused-job": "Paused job",
+    "transfer": "File transfer",
     "recording": "Recording the screen",
     "files-copy": "Copying {count} item",
     "files-copy-plural": "Copying {count} items",
@@ -1908,13 +1947,51 @@
     "files-delete-plural": "Deleting {count} items",
     "files-undo": "Undoing",
     "files-undo-plural": "Undoing",
+    "files-restore": "Putting back {count} item",
+    "files-restore-plural": "Putting back {count} items",
+    "files-extract": "Extracting {count} item",
+    "files-extract-plural": "Extracting {count} items",
+    "files-compress": "Compressing {count} item",
+    "files-compress-plural": "Compressing {count} items",
+    "files-counting": "Counting",
     "files-failed": "A file operation failed",
     "files-app": "Files",
     "privacy-screen": "Screen",
     "privacy-camera": "Camera",
     "privacy-microphone": "Microphone",
     "privacy-more": "{count} more apps",
-    "privacy-stop": "Stop"
+    "privacy-stop": "Stop",
+    "sharing": "Sharing",
+    "call": "Call",
+    "ended": "Ended",
+    "on-call": "On call, {time}",
+    "place-recording": "Recording",
+    "place-percent": "{percent}%",
+    "place-percent-of": "{percent}% of {count}",
+    "place-asks-in-files": "Asks you in Files",
+    "place-copying": "Copying",
+    "place-moving": "Moving",
+    "place-trashing": "To Trash",
+    "place-deleting": "Deleting",
+    "place-undoing": "Undoing",
+    "place-restoring": "Restoring",
+    "place-extracting": "Extracting",
+    "place-compressing": "Packing",
+    "place-paused": "Paused, {percent}%",
+    "place-asks": "Asks you",
+    "place-shutdown": "Shut Down",
+    "place-reboot": "Restart",
+    "place-at": "At {time}",
+    "place-when-done": "When done",
+    "place-after-update": "After update",
+    "weather-from": "{condition} from {time}",
+    "weather-dry-from": "Dry from {time}",
+    "weather-range": "{low}° to {high}°",
+    "event-today": "Today",
+    "event-tomorrow": "Tomorrow",
+    "event-all-day": "{day}, all day",
+    "event-at": "{day}, {time}",
+    "event-now": "Now"
   },
   "location": {
     "errors": {
@@ -3539,6 +3616,11 @@
         "none": "None",
         "start": "Start"
       },
+      "dock-place": {
+        "auto": "Automatic",
+        "edge": "On Its Own",
+        "panel": "In the Panel"
+      },
       "edge": {
         "bottom": "Bottom",
         "left": "Left",
@@ -4205,7 +4287,7 @@
           "description": "Inner padding at the ends of the icon row (before the first and after the last icon)"
         },
         "position": {
-          "description": "Which screen edge the dock sits on"
+          "description": "In the panel among its pills, or on an edge of the screen of its own"
         },
         "shadow": {
           "description": "Cast the global surface shadow from the dock"
@@ -6531,6 +6613,30 @@
         "show-condition": {
           "label": "Show Condition"
         },
+        "show-codes": {
+          "description": "A login code that arrives waits here for two minutes",
+          "label": "Login Codes"
+        },
+        "show-downloads": {
+          "description": "A finished download stays here for five minutes",
+          "label": "Downloads"
+        },
+        "show-events": {
+          "description": "Your next event, and how long you are free",
+          "label": "Events"
+        },
+        "show-files": {
+          "description": "The file you used last",
+          "label": "Last File"
+        },
+        "show-song": {
+          "description": "What plays, with its pause button",
+          "label": "Music"
+        },
+        "show-weather": {
+          "description": "The weather, and rain on the way",
+          "label": "Weather"
+        },
         "show-count": {
           "label": "Show Unread Count"
         },
@@ -6600,6 +6706,10 @@
         "control-center": "Control Center",
         "keyboard-layout": "Keyboard Layout",
         "launcher": "Launcher",
+        "live-ahead": "What's Ahead",
+        "live-capsules": "Live Capsules",
+        "live-left": "What You Left",
+        "live-places": "Live Places",
         "lock-keys": "Lock Keys",
         "media": "Media",
         "network": "Network",
@@ -6609,6 +6719,7 @@
         "privacy": "Privacy Indicator",
         "screenshot": "Screenshot",
         "scripted": "Scripted",
+        "shelf": "Shelf",
         "session": "Session",
         "settings": "Settings",
         "spacer": "Spacer",

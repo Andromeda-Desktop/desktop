@@ -352,7 +352,7 @@ namespace {
   [[nodiscard]] bool openNearClickEnabledForPanel(const ConfigService* configService, std::string_view panelId) {
     // They hang under (or, at a bottom bar, above) their bar button (user, 2026-11-19: the NC opens where the bell
     // is; 2026-11-26: the calendar opens at the clock).
-    if (panelId == "tray-drawer" || panelId == "notification-center" || panelId == "calendar") {
+    if (panelId == "tray-drawer" || panelId == "notification-center" || panelId == "calendar" || panelId == "live") {
       return true;
     }
     if (configService == nullptr) {

@@ -77,6 +77,7 @@ namespace noctalia::bar {
     constexpr std::array<GestureBinding, 2> kWorkspaces{
         {{Gesture::ScrollUp, "workspace-switch prev"}, {Gesture::ScrollDown, "workspace-switch next"}}
     };
+    constexpr std::array<GestureBinding, 1> kShelf{{{Gesture::Left, "panel-toggle shelf"}}};
     constexpr std::array<GestureBinding, 1> kShowDesktop{{{Gesture::Left, "show-desktop"}}};
     constexpr std::array<GestureBinding, 1> kSettings{{{Gesture::Left, "settings-open"}}};
     constexpr std::array<GestureBinding, 1> kSysmon{{{Gesture::Left, "panel-toggle control-center detail-system"}}};
@@ -98,7 +99,7 @@ namespace noctalia::bar {
     };
     constexpr std::array<GestureBinding, 1> kWeather{{{Gesture::Left, "panel-toggle control-center weather"}}};
 
-    constexpr std::array<TypeDefaults, 24> kTypeDefaults{{
+    constexpr std::array<TypeDefaults, 26> kTypeDefaults{{
         {"battery", kBattery},
         {"bluetooth", kBluetooth},
         {"brightness", kBrightness},
@@ -106,6 +107,7 @@ namespace noctalia::bar {
         {"clipboard", kClipboard},
         {"clock", kClock},
         {"control-center", kControlCenter},
+        {"dock_apps", kTaskbar},
         {"keyboard_layout", kKeyboardLayout},
         {"launcher", kLauncher},
         {"media", kMedia},
@@ -116,6 +118,7 @@ namespace noctalia::bar {
         {"screenshot", kScreenshot},
         {"session", kSession},
         {"settings", kSettings},
+        {"shelf", kShelf},
         {"show_desktop", kShowDesktop},
         {"sysmon", kSysmon},
         {"taskbar", kTaskbar},
@@ -130,11 +133,14 @@ namespace noctalia::bar {
       GestureMask gestures;
     };
 
-    const std::array<TypeReserved, 4> kTypeReserved{{
+    const std::array<TypeReserved, 6> kTypeReserved{{
         // Left activates an individual workspace.
         {"workspaces", GestureMask{Gesture::Left}},
         // Left activates a task, middle closes it.
         {"taskbar", GestureMask{Gesture::Left, Gesture::Middle}},
+        {"dock_apps", GestureMask{Gesture::Left, Gesture::Middle, Gesture::Right}},
+        // Left opens the Trash, right its menu.
+        {"dock_trash", GestureMask{Gesture::Left, Gesture::Right}},
         // Left activates a tray item, right opens its menu.
         {"tray", GestureMask{Gesture::Left, Gesture::Right}},
         // Right opens the capture menu, a popup anchored to this widget.

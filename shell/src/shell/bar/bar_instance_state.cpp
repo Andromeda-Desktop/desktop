@@ -20,6 +20,13 @@
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/chrome_motion.h"
 #include "shell/bar/widgets/plugin_widget.h"
+#include "shell/bar/widgets/dock_trash_widget.h"
+#include "shell/bar/widgets/shelf_widget.h"
+#include "shell/bar/widgets/taskbar_widget.h"
+#include "shell/dock/dock_drop.h"
+#include "shell/dock/dock_trash.h"
+#include "system/desktop_entry.h"
+#include "shell/shelf/shelf_store.h"
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/tray_widget.h"
@@ -39,6 +46,7 @@
 #include <cerrno>
 #include <cmath>
 #include <linux/input-event-codes.h>
+#include <functional>
 #include <optional>
 #include <ranges>
 #include <unordered_set>
@@ -61,6 +69,127 @@ using shell::ChromeTransition;
 namespace {
 
   constexpr Logger kLog("bar");
+
+  // Half the space around a symbol counts as the symbol for a drop: files are held by the pointer, not aimed by it.
+  const float kDropSlack = Tokens::spaceP8;
+
+  bool holdsDrop(const Node* node, float x, float y) {
+    if (node == nullptr || !node->visible()) {
+      return false;
+    }
+    float left = 0.0F;
+    float top = 0.0F;
+    Node::absolutePosition(node, left, top);
+    return x >= left - kDropSlack && x < left + node->width() + kDropSlack && y >= top - kDropSlack
+        && y < top + node->height() + kDropSlack;
+  }
+
+  ShelfWidget* shelfAt(const BarInstance& instance, float x, float y) {
+    for (const auto* lane : {&instance.startWidgets, &instance.centerWidgets, &instance.endWidgets}) {
+      for (const auto& widget : *lane) {
+        auto* shelfWidget = dynamic_cast<ShelfWidget*>(widget.get());
+        if (shelfWidget != nullptr && holdsDrop(shelfWidget->root(), x, y)) {
+          return shelfWidget;
+        }
+      }
+    }
+    return nullptr;
+  }
+
+  void showShelfHover(const BarInstance& instance, const ShelfWidget* over) {
+    for (const auto* lane : {&instance.startWidgets, &instance.centerWidgets, &instance.endWidgets}) {
+      for (const auto& widget : *lane) {
+        if (auto* shelfWidget = dynamic_cast<ShelfWidget*>(widget.get()); shelfWidget != nullptr) {
+          shelfWidget->setDropHover(shelfWidget == over);
+        }
+      }
+    }
+  }
+
+  template <typename T> T* findIn(const BarInstance& instance, const std::function<bool(const T&)>& test) {
+    for (const auto* lane : {&instance.startWidgets, &instance.centerWidgets, &instance.endWidgets}) {
+      for (const auto& widget : *lane) {
+        if (auto* found = dynamic_cast<T*>(widget.get()); found != nullptr && test(*found)) {
+          return found;
+        }
+      }
+    }
+    return nullptr;
+  }
+
+  TaskbarWidget* dockPill(const BarInstance& instance) {
+    return findIn<TaskbarWidget>(instance, [](const TaskbarWidget& apps) { return apps.isDock(); });
+  }
+
+  DockTrashWidget* trashAt(const BarInstance& instance, float x, float y) {
+    return findIn<DockTrashWidget>(instance, [&](const DockTrashWidget& trash) {
+      return static_cast<bool>(trash.trash().put) && holdsDrop(trash.root(), x, y);
+    });
+  }
+
+  // Files dropped on the bar's Shelf widget are held, as on the dock's Shelf. A bar that holds the dock also takes them on
+  // an app, which opens them, and on the Trash. The rest of the bar takes no drop.
+  void attachDrops(CompositorPlatform& platform, BarInstance& instance, shelf::Store* store) {
+    DragAndDrop* dnd = platform.wayland().dragAndDrop();
+    if (dnd == nullptr || instance.surface == nullptr || (store == nullptr && dockPill(instance) == nullptr)) {
+      return;
+    }
+    BarInstance* inst = &instance;
+    const auto onShelf = [inst, store](float x, float y) {
+      return store != nullptr && store->canReceive() ? shelfAt(*inst, x, y) : nullptr;
+    };
+    const auto show = [inst](const ShelfWidget* shelf, const DockTrashWidget* trash, std::optional<std::pair<float, float>> app) {
+      showShelfHover(*inst, shelf);
+      if (auto* symbol = findIn<DockTrashWidget>(*inst, [](const auto&) { return true; }); symbol != nullptr) {
+        symbol->setDropHover(symbol == trash);
+      }
+      if (auto* dock = dockPill(*inst); dock != nullptr) {
+        dock->showDropOn(app);
+      }
+    };
+    const auto settle = [show] { show(nullptr, nullptr, std::nullopt); };
+    DragAndDrop::Receiver receiver;
+    if (store != nullptr) {
+      receiver = store->receiver([onShelf](float x, float y) { return onShelf(x, y) != nullptr; });
+      receiver.released = settle;
+    } else {
+      receiver.contains = [](float, float) { return false; };
+    }
+    instance.shelfDrop = std::make_unique<BarDropTarget>(
+        *dnd, instance.surface->wlSurface(),
+        DropTarget{
+            .enter = [](const std::vector<std::string>&) { return true; },
+            .motion = [inst, onShelf, show](float x, float y) -> std::uint32_t {
+              const ShelfWidget* shelf = onShelf(x, y);
+              const DockTrashWidget* trash = shelf == nullptr ? trashAt(*inst, x, y) : nullptr;
+              const auto* dock = dockPill(*inst);
+              const bool app = dock != nullptr && dock->appTakingFilesAt(x, y).has_value();
+              show(shelf, trash, app ? std::optional(std::pair(x, y)) : std::nullopt);
+              if (trash != nullptr) {
+                return DragAndDrop::Move;
+              }
+              return shelf != nullptr || app ? DragAndDrop::Copy : DragAndDrop::None;
+            },
+            .leave = settle,
+            .drop =
+                [inst, settle](float x, float y, std::uint32_t, const std::string&, std::string data, DropTarget::Done done) {
+                  settle();
+                  if (const DockTrashWidget* trash = trashAt(*inst, x, y); trash != nullptr) {
+                    if (const auto paths = shell::dock::localPaths(data); paths.empty()) {
+                      done(false);
+                    } else if (done.take()) {
+                      trash->trash().put(paths, std::move(done));
+                    }
+                    return;
+                  }
+                  auto* dock = dockPill(*inst);
+                  const auto entry = dock != nullptr ? dock->appTakingFilesAt(x, y) : std::nullopt;
+                  done(entry.has_value() && dock->openWithFiles(*entry, data));
+                },
+        },
+        std::move(receiver)
+    );
+  }
 
 } // namespace
 
@@ -282,6 +411,8 @@ void Bar::createInstance(const WaylandOutput& output, std::size_t barIndex, cons
         edge, static_cast<float>(surfaceSpec.surfaceWidth), static_cast<float>(surfaceSpec.surfaceHeight), edgeMargin
     );
   }
+
+  attachDrops(*m_platform, *instance, m_widgetFactory->shelf());
 
   m_surfaceMap[instance->surface.get()] = instance.get();
   instance->transitionId = m_transition.add(output.name);

@@ -4,10 +4,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <optional>
 #include <vector>
 
-// The live island in a left or right bar lane (DESIGN.md "Vertical-bar live island"), in layout px.
+// The live island with its pill and its card as two shapes, in layout px: in a left or right bar lane (DESIGN.md
+// "Vertical-bar live island") the card opens sideways, beside the pills of a top or bottom bar it opens below or above.
 namespace island_lane {
 
   inline constexpr const float& kCardGap = Tokens::spaceP8;   // pill to the expanded card
@@ -25,6 +27,9 @@ namespace island_lane {
   [[nodiscard]] constexpr float pillWidth(float barThickness, float scale, float cap) noexcept {
     return std::min(barThickness / scale, cap);
   }
+
+  // Where the card opens, seen from the pill.
+  enum class Opens : std::uint8_t { Right, Left, Below, Above };
 
   struct Length {
     float height = 0.0F;
@@ -52,18 +57,41 @@ namespace island_lane {
     };
   }
 
-  // The gap between the pill and its card, on the pill's rows: input there keeps the hover while the pointer crosses.
-  [[nodiscard]] constexpr Box gap(const Box& pill, bool right) noexcept {
-    return {.x = right ? pill.x - kCardGap : pill.x + pill.w, .y = pill.y, .w = kCardGap, .h = pill.h};
+  // Under (or over) the clock pill of a bar row: 8 from it, centred on it, so nothing beside the pill is covered.
+  [[nodiscard]] inline Box dropCard(const Box& pill, float w, float h, bool above) noexcept {
+    return {
+        .x = std::round(pill.x + (pill.w - w) * 0.5F),
+        .y = above ? pill.y - kCardGap - h : pill.y + pill.h + kCardGap,
+        .w = w,
+        .h = h,
+    };
+  }
+
+  // The gap between the pill and its card, as long as the pill: input there keeps the hover while the pointer crosses.
+  [[nodiscard]] constexpr Box gap(const Box& pill, Opens opens) noexcept {
+    switch (opens) {
+    case Opens::Left: return {.x = pill.x - kCardGap, .y = pill.y, .w = kCardGap, .h = pill.h};
+    case Opens::Below: return {.x = pill.x, .y = pill.y + pill.h, .w = pill.w, .h = kCardGap};
+    case Opens::Above: return {.x = pill.x, .y = pill.y - kCardGap, .w = pill.w, .h = kCardGap};
+    case Opens::Right: break;
+    }
+    return {.x = pill.x + pill.w, .y = pill.y, .w = kCardGap, .h = pill.h};
   }
 
   // Preserve the intentional hover bridge only over the part of the gap that connects the two visible faces.
-  [[nodiscard]] constexpr Box hoverBridge(const Box& pill, const Box& card, bool right) noexcept {
-    const Box strip = gap(pill, right);
-    const float x0 = right ? std::max(strip.x, card.x + card.w) : strip.x;
-    const float x1 = right ? strip.x + strip.w : std::min(strip.x + strip.w, card.x);
-    const float y0 = std::max(strip.y, card.y);
-    const float y1 = std::min(strip.y + strip.h, card.y + card.h);
+  [[nodiscard]] constexpr Box hoverBridge(const Box& pill, const Box& card, Opens opens) noexcept {
+    const Box strip = gap(pill, opens);
+    const bool row = opens == Opens::Below || opens == Opens::Above;
+    float x0 = row ? std::max(strip.x, card.x) : strip.x;
+    float x1 = row ? std::min(strip.x + strip.w, card.x + card.w) : strip.x + strip.w;
+    float y0 = row ? strip.y : std::max(strip.y, card.y);
+    float y1 = row ? strip.y + strip.h : std::min(strip.y + strip.h, card.y + card.h);
+    switch (opens) {
+    case Opens::Right: x1 = std::min(x1, card.x); break;
+    case Opens::Left: x0 = std::max(x0, card.x + card.w); break;
+    case Opens::Below: y1 = std::min(y1, card.y); break;
+    case Opens::Above: y0 = std::max(y0, card.y + card.h); break;
+    }
     return {x0, y0, std::max(0.0F, x1 - x0), std::max(0.0F, y1 - y0)};
   }
 
@@ -80,10 +108,10 @@ namespace island_lane {
   }
 
   // The island's input boxes for one frame. `cur` is the drawn frame and `target` its morph target. Both take input, so a
-  // pointer that heads for a growing card or sits on a pill a spring overshoots past stays inside. A lane island
-  // (`pill` set) keeps its pill and the gap to the card while a card is shown or still shrinking (`cardOut`).
+  // pointer that heads for a growing card or sits on a pill a spring overshoots past stays inside. An island with
+  // a card of its own (`pill` set) keeps its pill and the gap to the card while a card is shown or still shrinking (`cardOut`).
   [[nodiscard]] inline std::vector<Box> inputBoxes(
-      const Box& cur, const Box& target, const std::optional<Box>& pill, bool cardOut, bool right
+      const Box& cur, const Box& target, const std::optional<Box>& pill, bool cardOut, Opens opens
   ) {
     std::vector<Box> boxes;
     const auto add = [&boxes](const Box& box) {
@@ -101,8 +129,8 @@ namespace island_lane {
     }
     add(*pill);
     if (cardOut) {
-      add(hoverBridge(*pill, cur, right));
-      add(hoverBridge(*pill, target, right));
+      add(hoverBridge(*pill, cur, opens));
+      add(hoverBridge(*pill, target, opens));
       add(cur);
       add(target);
     }

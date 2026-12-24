@@ -65,6 +65,8 @@
 #include "debug/debug_service.h"
 #include "i18n/i18n.h"
 #include "shell/desktop/desktop_file_ops.h"
+#include "shell/live_activity/file_job_face.h"
+#include "dbus/launcher_entry_watch.h"
 #include "i18n/i18n_service.h"
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_events.h"
@@ -138,6 +140,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <ranges>
+#include <vector>
 #include <gio/gio.h>
 #include <malloc.h>
 #include <optional>
@@ -274,19 +278,39 @@ void Application::syncScheduledShutdown() {
   }
 }
 
-// One activity at a time, by priority: call, screen recording, desktop file job, file transfer.
+// Everything running, by priority: call, screen recording, paused jobs, shutdown, file jobs of every app, file transfer. The
+// center island shows the first; the live places of a bar show each.
 void Application::syncLiveActivity() {
+  std::vector<LiveActivity> items;
+  const bool watched = m_notificationManager.screenShared() || (m_screenRecorder != nullptr && m_screenRecorder->active());
+  m_liveActivities.setWatched(watched);
   if (m_linkService != nullptr) {
     if (const auto call = m_linkService->activeCall(); call.has_value() && !(call->ringing && m_linkService->callHeld())) {
       LiveActivity activity{
+          .key = "call",
           .glyph = "phone",
-          .title = call->caller,
-          .subtitle = call->ringing ? i18n::tr("live-activity.call-ringing") : call->device,
+          .title = watched ? i18n::tr("live-activity.call") : call->caller,
+          .subtitle = !call->ringing ? watched ? std::string() : call->device
+              : watched              ? i18n::tr("live-activity.call-incoming")
+                                     : i18n::tr("live-activity.call-ringing", "device", call->device),
+          .nameless = watched,
           .open = [this](wl_output* output) {
             m_panelManager.openPanel("control-center", PanelOpenRequest{.output = output, .context = "detail-phone"});
           },
       };
-      if (call->ringing) {
+      const LinkDeviceInfo* phone = m_linkService->info(call->deviceId);
+      if (call->ringing && phone != nullptr && phone->callAnswer) {
+        activity.subtitle = i18n::tr("live-activity.call-incoming");
+        activity.actionGlyph = "phone";
+        activity.action = [this, id = call->deviceId] { m_linkService->answerCall(id); };
+        activity.actionGood = true;
+        activity.secondaryGlyph = "phone-off";
+        activity.secondaryAction = [this, id = call->deviceId] { m_linkService->declineCall(id); };
+        activity.secondaryDestructive = true;
+        activity.thirdGlyph = "bell-off";
+        activity.thirdAction = [this, id = call->deviceId] { m_linkService->muteCall(id); };
+        activity.overFullscreen = true;
+      } else if (call->ringing) {
         activity.actionGlyph = "phone-off";
         activity.action = [this, id = call->deviceId] { m_linkService->declineCall(id); };
         activity.actionDestructive = true;
@@ -299,41 +323,43 @@ void Application::syncLiveActivity() {
         activity.actionDestructive = true;
         activity.since = call->since;
       }
-      m_liveActivity.setActivity(std::move(activity));
-      return;
+      items.push_back(std::move(activity));
     }
   }
   if (m_screenRecorder != nullptr && m_screenRecorder->active()) {
-    m_liveActivity.setActivity(LiveActivity{
+    items.push_back(LiveActivity{
+        .key = "recording",
         .glyph = "video",
         .title = i18n::tr("live-activity.recording"),
+        .placeTitle = i18n::tr("live-activity.place-recording"),
         .actionGlyph = "player-stop",
         .action = [this] { (void)m_screenRecorder->toggle(); },
         .since = m_screenRecorder->recordingSince(),
         .compact = LiveActivity::Compact::Recording,
     });
-    return;
   }
-  // A resident notice (x-andromeda-resident, a paused job) rests in the island until its sender closes it.
-  const auto& notices = m_notificationManager.all();
-  if (const auto resident = std::ranges::find_if(notices.rbegin(), notices.rend(), &Notification::resident);
-      resident != notices.rend()) {
+  // Each resident notice (x-andromeda-resident, a paused job) rests here until its sender closes it, newest first.
+  for (const Notification& notice : m_notificationManager.all() | std::views::reverse) {
+    if (!notice.resident) {
+      continue;
+    }
     const auto glyphFor = [](const std::string& key) {
       return key == "resume" ? "player-play" : key == "stop" ? "player-stop" : "check";
     };
     LiveActivity activity{
+        .key = std::format("notice-{}", notice.id),
         .glyph = "player-pause",
-        .title = resident->summary,
-        .subtitle = resident->body,
+        .title = watched ? i18n::tr("live-activity.paused-job") : notice.summary,
+        .subtitle = watched ? std::string() : notice.body,
         .open = [this](wl_output* output) {
           m_panelManager.openPanel("notification-center", PanelOpenRequest{.output = output});
         },
         .compact = LiveActivity::Compact::Status,
     };
-    const auto invoke = [this, id = resident->id](std::string key) {
+    const auto invoke = [this, id = notice.id](std::string key) {
       return [this, id, key = std::move(key)] { (void)m_notificationManager.invokeAction(id, key, false); };
     };
-    const std::vector<std::string>& actions = resident->actions;
+    const std::vector<std::string>& actions = notice.actions;
     if (actions.size() >= 2) {
       activity.actionGlyph = glyphFor(actions[0]);
       activity.action = invoke(actions[0]);
@@ -345,21 +371,24 @@ void Application::syncLiveActivity() {
       activity.action = invoke(actions[2]);
       activity.actionDestructive = actions[2] == "stop";
     }
-    m_liveActivity.setActivity(std::move(activity));
-    return;
+    items.push_back(std::move(activity));
   }
   if (m_powerConfigService != nullptr && m_powerConfigService->state().scheduledUsec > 0) {
     const PowerConfigState& power = m_powerConfigService->state();
     const auto at = static_cast<std::int64_t>(power.scheduledUsec / 1000000U);
     const bool reboot = power.scheduledAction == "reboot";
-    m_liveActivity.setActivity(LiveActivity{
+    items.push_back(LiveActivity{
+        .key = "shutdown",
         .glyph = "clock",
         .title = i18n::tr(reboot ? "control-center.power-menu.scheduled-reboot" : "control-center.power-menu.scheduled-shutdown",
                           "time", formatLocalUnixTime(at, m_configService.config().shell.timeFormat)),
+        .placeTitle = i18n::tr(reboot ? "live-activity.place-reboot" : "live-activity.place-shutdown"),
+        .placeSubtitle = i18n::tr(
+            "live-activity.place-at", "time", formatLocalUnixTime(at, m_configService.config().shell.timeFormat)
+        ),
         .actionGlyph = "close",
         .action = [this] { m_powerConfigService->cancelScheduledShutdown(); },
     });
-    return;
   }
   // Restart or Shut Down waiting behind a block inhibitor or an update ("When done", DESIGN.md D3).
   if (const std::string& queued = m_sessionGuard.queued(); !queued.empty()) {
@@ -370,55 +399,69 @@ void Application::syncLiveActivity() {
                                                                  : m_softwareUpdateService->stagePackage();
     } else if (!m_sessionGuard.blockers().empty()) {
       const SessionGuard::Blocker& first = m_sessionGuard.blockers().front();
-      subtitle = first.who + " · " + first.why;
+      subtitle = watched ? std::string() : first.who + " · " + first.why;
     }
-    m_liveActivity.setActivity(LiveActivity{
+    items.push_back(LiveActivity{
+        .key = "session",
         .glyph = updating ? "refresh" : "hourglass",
         .title = i18n::tr(updating ? "control-center.power-menu.waiting-update"
                                    : "control-center.power-menu.waiting-" + queued),
         .subtitle = std::move(subtitle),
+        .placeTitle = i18n::tr(queued == "shutdown" ? "live-activity.place-shutdown" : "live-activity.place-reboot"),
+        .placeSubtitle = i18n::tr(updating ? "live-activity.place-after-update" : "live-activity.place-when-done"),
         .actionGlyph = "close",
         .action = [this] { m_sessionGuard.cancel(); },
         .open = [this](wl_output* output) {
           m_panelManager.openPanel("control-center", PanelOpenRequest{.output = output, .context = "session"});
         },
     });
-    return;
   }
   if (const DesktopFileOps* ops = m_desktopIcons.fileOps(); ops != nullptr) {
-    if (const auto job = ops->progress(); job.has_value()) {
-      static constexpr std::array<const char*, 5> kTitles{"files-copy", "files-move", "files-trash", "files-delete",
-                                                          "files-undo"};
-      m_liveActivity.setActivity(LiveActivity{
-          .glyph = job->kind == DesktopFileOps::Kind::Trash || job->kind == DesktopFileOps::Kind::Delete ? "trash" : "files",
-          .title = i18n::trp(std::string("live-activity.") + kTitles[static_cast<std::size_t>(job->kind)],
-                             static_cast<long>(job->items)),
-          .subtitle = job->current,
-          .progress = job->fraction,
-          .actionGlyph = "close",
-          .action = [this] {
-            if (DesktopFileOps* running = m_desktopIcons.fileOps(); running != nullptr) {
-              running->cancelProgress();
-            }
-          },
-      });
-      return;
+    for (const DesktopFileOps::Progress& job : ops->progress()) {
+      LiveActivity activity = fileJobFace(job, watched);
+      const bool paused = job.state == DesktopFileOps::State::Paused;
+      activity.actionGlyph = paused ? "player-play" : "close";
+      activity.action = [this, path = job.path, paused] {
+        if (DesktopFileOps* running = m_desktopIcons.fileOps(); running != nullptr) {
+          paused ? running->resume(path) : running->cancel(path);
+        }
+      };
+      // Files holds the job's details and its question; without a window of it, the folder the files go to.
+      activity.open = [this, destination = job.destination](wl_output*) {
+        static constexpr auto kFiles = "dev.andromeda.Files";
+        if (!m_compositorPlatform.windowsForApp(StringUtils::toLower(kFiles), StringUtils::toLower(kFiles)).empty()) {
+          m_compositorPlatform.activateToplevelForAppId(kFiles);
+        } else if (!destination.empty()) {
+          (void)net::openFile(destination.string());
+        }
+      };
+      items.push_back(std::move(activity));
     }
   }
   if (m_linkService != nullptr) {
     if (const auto transfer = m_linkService->activeTransfer(); transfer.has_value()) {
-      m_liveActivity.setActivity(LiveActivity{
+      items.push_back(LiveActivity{
+          .key = "transfer-" + transfer->transferId,
           .glyph = "device-mobile",
-          .title = transfer->title,
+          .title = watched ? i18n::tr("live-activity.transfer") : transfer->title,
           .subtitle = transfer->subtitle,
           .progress = transfer->progress,
           .actionGlyph = "close",
           .action = [this, id = transfer->transferId] { m_linkService->cancelTransfer(id); },
       });
-      return;
     }
   }
-  m_liveActivity.setActivity(std::nullopt);
+  std::optional<LiveActivity> first;
+  // The open card of everything live already shows a ringing call, with both its buttons.
+  const bool inCard = m_panelManager.isOpenPanel("live") && !items.empty() && items.front().overFullscreen;
+  if (!items.empty() && !inCard) {
+    first = items.front();
+  }
+  m_liveActivities.set(std::move(items));
+  m_panelManager.refreshPanel("live");
+  m_liveActivity.setActivity(std::move(first));
+  m_bar.refresh();
+  m_dock.refresh();
 }
 
 void Application::scheduleNotificationShellRefresh() {
@@ -1176,6 +1219,7 @@ void Application::initWaylandCallbacks() {
   });
   m_clipboardService.setChangeCallback([this] {
     m_scriptApi.setClipboardText(m_clipboardService.clipboardText());
+    m_bar.refresh();
     if (m_clipboardProvider != nullptr) {
       m_clipboardProvider->warmThumbnails();
     }
@@ -2039,7 +2083,10 @@ void Application::applyFocusTriggers() {
           && std::ranges::any_of(pipewire()->privacyState().captures, [](const PrivacyCapture& capture) {
                return capture.kind == PrivacyCaptureKind::Screen;
              });
-  m_notificationManager.setScreenShared(screencast);
+  if (m_notificationManager.screenShared() != screencast) {
+    m_notificationManager.setScreenShared(screencast);
+    syncLiveActivity(); // names go before anyone reads them
+  }
   m_focusTriggerTimer.stop();
   if (m_focusTriggers.empty() && !m_focusTriggerState.applied.has_value()) {
     return;
@@ -2369,6 +2416,15 @@ void Application::initSessionBusServices() {
     } catch (const std::exception& e) {
       kLog.warn("session activity watch disabled: {}", e.what());
       m_sessionActivity.reset();
+    }
+    try {
+      m_launcherEntries = std::make_unique<LauncherEntryWatch>(*m_bus, [this] {
+        m_liveActivities.setAppProgress(m_launcherEntries->progress());
+        m_bar.refresh();
+        m_dock.refresh();
+      });
+    } catch (const std::exception& e) {
+      kLog.warn("app progress disabled: {}", e.what());
     }
     try {
       m_debugService = std::make_unique<DebugService>(*m_bus, m_notificationManager);

@@ -2,8 +2,10 @@
 
 class AppMenuRegistrar;
 class BluetoothService;
+class LeftBehind;
 class LinkService;
 class BrightnessService;
+class CalendarService;
 class ClipboardService;
 class CompositorPlatform;
 class ConfigService;
@@ -12,6 +14,7 @@ class FileWatcher;
 class HttpClient;
 class IdleInhibitor;
 class INetworkService;
+class LiveActivities;
 class LockKeysService;
 class ModemManagerService;
 class MprisService;
@@ -29,6 +32,12 @@ class GammaService;
 
 namespace noctalia::theme {
   class ThemeService;
+}
+namespace shell::dock {
+  struct TrashAccess;
+}
+namespace shelf {
+  class Store;
 }
 namespace scripting {
   class ScriptApiContext;
@@ -53,6 +62,9 @@ struct BarServices {
   PipeWireSpectrum* audioSpectrum = nullptr;
   HttpClient* httpClient = nullptr;
   WeatherService* weather = nullptr;
+  CalendarService* calendar = nullptr;
+  // Everything running now, for the live places.
+  const LiveActivities* liveActivities = nullptr;
   RenderContext* renderContext = nullptr;
   // Shared off-thread icon decode; null in tests (widgets then decode in place).
   GammaService* nightLight = nullptr;
@@ -69,4 +81,10 @@ struct BarServices {
   SessionBus* bus = nullptr;
   // X11 apps' menu bars (com.canonical.AppMenu.Registrar).
   AppMenuRegistrar* appMenuRegistrar = nullptr;
+  // The Files Shelf's held files.
+  shelf::Store* shelf = nullptr;
+  // The dock's Trash, for the bar that holds the dock.
+  const shell::dock::TrashAccess* trash = nullptr;
+  // The code, download and file the user left a moment ago.
+  LeftBehind* left = nullptr;
 };

@@ -343,11 +343,67 @@ test = "tests/e2e/taskbar_show_desktop.sh"
 build = "shell"
 
 [[feature]]
+name = "dock in the panel"
+keywords = ["dock pill", "dock in the panel", "apps in the bar", "+N", "trash in the bar"]
+module = "shell"
+entry = ["shell/src/config/dock_panel.h", "shell/src/shell/bar/widgets/taskbar_widget.cpp", "shell/src/shell/bar/widgets/dock_more_popup.cpp", "shell/src/shell/bar/widgets/dock_trash_widget.cpp"]
+test = "tests/e2e/dock_in_panel.sh"
+build = "shell"
+
+[[feature]]
+name = "live pills (beside the clock)"
+keywords = ["live pills", "center", "clock", "what you left", "what is ahead", "last file", "download", "login code", "next event", "focus"]
+module = "shell"
+entry = ["shell/src/shell/bar/widgets/live_pill_widget.cpp", "shell/src/shell/live_activity/center_pick.h", "shell/src/shell/live_activity/left_behind.cpp", "shell/src/shell/live_activity/finished_downloads.h"]
+test = "tests/e2e/live_pills.sh"
+build = "shell"
+
+[[feature]]
+name = "live places (taskbar and menu bar)"
+keywords = ["live places", "live capsules", "taskbar", "menu bar", "live activity", "weather", "next event", "last file", "song"]
+module = "shell"
+entry = ["shell/src/shell/bar/widgets/live_places_widget.cpp", "shell/src/shell/bar/widgets/live_faces.cpp", "shell/src/shell/live_activity/live_places.h", "shell/src/shell/live_activity/live_rest_plan.h", "shell/src/shell/live_activity/live_place_view.cpp", "shell/src/shell/bar/bar_fixed_start.h"]
+test = "tests/e2e/live_places.sh"
+build = "shell"
+
+[[feature]]
+name = "bar tools (Shelf, clipboard, capture)"
+keywords = ["bar", "tools", "shelf", "clipboard", "screenshot", "drop files"]
+module = "shell"
+entry = ["shell/src/shell/bar/widgets/shelf_widget.cpp", "shell/src/shell/bar/bar_drop_target.h", "shell/src/shell/bar/widgets/clipboard_widget.cpp", "shell/src/shell/bar/widgets/screenshot_widget.cpp"]
+test = "tests/e2e/bar_tools.sh"
+build = "shell"
+
+[[feature]]
+name = "live card (everything live)"
+keywords = ["live card", "live panel", "everything live", "+1", "Super+B", "live activity", "keyboard"]
+module = "shell"
+entry = ["shell/src/shell/live_activity/live_panel.cpp", "shell/src/shell/bar/widgets/live_faces.cpp", "shell/src/shell/live_activity/live_place_view.cpp"]
+test = "tests/e2e/live_card.sh"
+build = "shell"
+
+[[feature]]
 name = "launcher (app launcher)"
 keywords = ["launcher", "app launcher", "search", "apps menu", "start menu", "run"]
 module = "shell"
 entry = ["shell/src/shell/launcher/launcher_panel.cpp", "shell/src/shell/launcher/launcher_panel_modes.cpp", "shell/src/shell/launcher/launcher_panel_input.cpp"]
 test = "tests/e2e/launcher_launch.sh"
+build = "shell"
+
+[[feature]]
+name = "progress under app icons"
+keywords = ["progress", "app icon", "dock", "taskbar", "launcher entry", "download progress"]
+module = "shell"
+entry = ["shell/src/dbus/launcher_entry_watch.cpp", "shell/src/shell/live_activity/launcher_entries.h", "shell/src/shell/live_activity/live_activity.h"]
+test = "tests/e2e/icon_progress.sh"
+build = "shell"
+
+[[feature]]
+name = "file jobs in the bar"
+keywords = ["file job", "copy progress", "live activity", "fileops", "name clash"]
+module = "shell"
+entry = ["shell/src/shell/desktop/desktop_file_ops.cpp", "shell/src/shell/live_activity/file_job_face.h"]
+test = "tests/e2e/bar_file_jobs.sh"
 build = "shell"
 
 [[feature]]

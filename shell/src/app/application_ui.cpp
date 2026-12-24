@@ -104,6 +104,7 @@
 #include "shell/notification_center/notification_center_panel.h"
 #include "shell/calendar_panel/calendar_panel.h"
 #include "shell/panel/plugin_panel.h"
+#include "shell/live_activity/live_panel.h"
 #include "shell/phone/phone_panel.h"
 #include "shell/polkit/polkit_panel.h"
 #include "shell/session/session_ipc.h"
@@ -806,6 +807,20 @@ void Application::initPanelManagerAndPanels() {
   m_panelManager.setPanelAlias("session", "control-center", "session");
   m_panelManager.registerPanel("display-mode", std::make_unique<DisplayModePanel>(m_wayland));
   m_panelManager.registerPanel("test", std::make_unique<TestPanel>());
+  auto livePanel = std::make_unique<LivePanel>(
+      LiveFaces::Services{
+          .activities = &m_liveActivities,
+          .left = &m_leftBehind,
+          .mpris = mpris(),
+          .weather = &m_weatherService,
+          .calendar = &m_calendarService,
+          .notifications = &m_notificationManager,
+          .clipboard = &m_clipboardService,
+      },
+      m_configService, m_compositorPlatform
+  );
+  m_livePanel = livePanel.get();
+  m_panelManager.registerPanel("live", std::move(livePanel));
   m_panelManager.registerPanel("phone", std::make_unique<PhonePanel>(m_linkService.get()));
   const ControlCenterServices controlCenterServices{
       .notifications = &m_notificationManager,
@@ -1180,6 +1195,7 @@ void Application::initPanelManagerAndPanels() {
     m_dock.scheduleSmartAutoHideReevaluation();
   });
   m_panelManager.setPanelOpenedCallback([this] {
+    syncLiveActivity(); // the card and the island take turns with a ringing call
     m_launcherAutoPasteTimer.stop(); // the copied text was for the window, not for the field that opens over it
     if (m_panelManager.isAttachedOpen()) {
       m_bar.revealAutoHideForAttachedPanel(
@@ -1194,6 +1210,7 @@ void Application::initPanelManagerAndPanels() {
     }
   });
   m_panelManager.setPanelClosedCallback([this] {
+    syncLiveActivity(); // the card and the island take turns with a ringing call
     m_bar.rearmTooltipForHoveredWidget();
     m_bar.updateHiding();
     // Widgets that stay visible while their panel is open re-evaluate on the next update.
@@ -1336,6 +1353,7 @@ void Application::initNotificationAndOsd() {
   m_liveActivity.setClipboard(&m_clipboardService);
   m_liveActivity.setVisibilityCallback([this](wl_output* output, bool visible) { m_bar.setCenterIslandHidden(output, visible); });
   m_liveActivity.setSpaceProvider([this](wl_output* output) { return m_bar.centerIslandSpace(output); });
+  m_liveActivity.setCoverCallback([this](wl_output* output, bool covered) { m_bar.setCenterCovered(output, covered); });
   m_liveActivity.setTransitionPredicate([this](wl_output* output) { return m_bar.isTransitioning(output); });
   m_liveActivity.setRestSources(
       [this] { return pipewire(); }, [this] { return mpris(); }, &m_notificationManager,
@@ -1396,6 +1414,7 @@ void Application::initNotificationAndOsd() {
           },
   });
   (void)m_calendarService.addChangeCallback(m_liveActivity.refresher());
+  (void)m_calendarService.addChangeCallback([this] { m_bar.refresh(); });
   m_osdOverlay.setIsland(
       [this](const OsdContent& content) { return m_liveActivity.showOsd(content); },
       [this] { return m_liveActivity.osdVisible(); }
@@ -1543,6 +1562,8 @@ void Application::initBarDockAndLayout() {
       .audioSpectrum = m_pipewireSpectrum.get(),
       .httpClient = &m_httpClient,
       .weather = &m_weatherService,
+      .calendar = &m_calendarService,
+      .liveActivities = &m_liveActivities,
       .renderContext = &m_renderContext,
       .nightLight = &m_gammaService,
       .theme = &m_themeService,
@@ -1556,7 +1577,15 @@ void Application::initBarDockAndLayout() {
       .scriptApi = &m_scriptApi,
       .bus = m_bus.get(),
       .appMenuRegistrar = m_appMenuRegistrar.get(),
+      .shelf = m_shelf != nullptr ? &m_shelf->store() : nullptr,
+      .trash = &m_dock.trashAccess(),
+      .left = &m_leftBehind,
   });
+  m_dock.trashAccess().changed = [this] { m_bar.refresh(); };
+  m_leftBehind.start(m_dirWatcher, m_notificationManager);
+  if (m_shelf != nullptr) {
+    m_shelf->setChangedCallback([this] { m_bar.refresh(); });
+  }
   if (m_appMenuRegistrar != nullptr) {
     m_appMenuRegistrar->setChangedCallback([this] { m_bar.refresh(); });
   }
@@ -1730,6 +1759,7 @@ void Application::initWidgetControllersAndCallbacks() {
                                         message);
     });
   }
+  m_dock.setLiveActivities(&m_liveActivities);
   m_dock.setFileOps(m_desktopIcons.fileOps(), &m_desktopIcons.watcher());
   m_configService.addReloadCallback([this] { m_desktopIcons.sync(); });
   m_desktopWidgetsController.setOnEnterEditCallback([this] { m_settingsWindow.closeForWidgetEditor(); });

@@ -6,10 +6,10 @@ Notation: h height, r radius, p padding (vertical / horizontal), g gap. "R5" etc
 
 | Part | Spec |
 |---|---|
-| island | h 32, capsule, bar glass (§5.2), E2; both ends 14 (`island.end_inset`), items 12 apart (`island.symbol_gap`) |
-| left island | app icon 16, g 8 (R4), app name headline, workspace track; groups split by a hairline |
-| workspace track | dots: 7 round, gap 5; the current workspace is a 20 x 7 capsule in label_1, others label_3 (user, 2026-11-02; replaces the lens cells) |
-| right island | status symbols 16; clock headline, tabular; groups split by a hairline |
+| island | h 32, capsule, bar glass (§5.2), E2; both ends 16 (`island.end_inset`), items 12 apart (`island.symbol_gap`), a symbol and its own word 8. All three count from what is drawn, not from a symbol's square: a Bluetooth rune fills half of it, the wireless fan nearly all. A symbol's place follows its usual state, so a change of state moves nothing; its hit area keeps the whole square and half of each gap (user, 2026-12-23) |
+| left islands | launcher 16 and the workspace track in the first; app icon 16, g 8 (R4), app name headline in the second, at most 200 wide with its ends |
+| workspace track | dots: 7 round, gap 5; the current workspace is a 20 x 7 capsule in label_1, others label_3 (user, 2026-11-02; replaces the lens cells); at most seven show, the current one in the middle, and an end dot is 4 while more follow |
+| right island | status symbols 16, in one even row with no hairline; clock headline, tabular |
 | ends | the left island starts with a launcher button; the right island ends with a Control Center button; a status symbol (Wi-Fi, Bluetooth) opens its own detail page (user, 2026-11-18) |
 | center rest | up to 280 x 32 capsule, p 8, g 8, width hugs content; date state: at least 160 wide, date (footnote 500) centred; media state: no minimum width, art 20 circle at the leading edge inset 6 (R5: (32 - 20) / 2), song title (footnote, label_1, one line, ellipsis; it shrinks first when the pill reaches 280), waveform, then the time alone (the date's style, the user's 12/24 h format; a vertical bar's lane shows no time); then divider 1 x 12 separator, privacy dots 6 (camera success, mic warning), unread count caption after a bell symbol (label_2, gap 4: a bare number reads as a workspace); a change between states runs P7a (7.6); tap: the privacy dots open the privacy card (9.2), a resting status's glyph (warning) opens its sender's page, anywhere else opens the calendar |
 
@@ -18,10 +18,20 @@ Notation: h height, r radius, p padding (vertical / horizontal), g gap. "R5" etc
 | State | Spec |
 |---|---|
 | OSD | w 240 or more (hugs content), h 40 (`osd_height`), capsule; symbol 16 inset 12, g 12; level h 4 capsule, level in full ink on the bar's track; the level moves on snap and retargets with no jump when the value changes fast; value caption ("60%") with tabular digits, width reserved for "100%"; the OSD takes the island over a live activity for its 1.5 s and the activity face returns; the separate OSD card shows only on an output without a center island, with the same capsule, level and value |
-| live activity | w 240 to 360 (content), h 56 or more on the 4 grid, capsule at 56 (r 28), p 8; lead round icon 40 accent (R5: (56 - 40) / 2 = 8), g 12, title headline + status footnote (ellipsis at 360); optional progress h 4 capsule (accent on fill_2) under the status, text column width; buttons 40 round, g 8 at the trailing end (decline and end call danger). A call timer uses tabular digits, so the width does not jitter |
+| live activity | w 240 to 360 (content), h 56 or more on the 4 grid, capsule at 56 (r 28), p 8; lead round icon 40 accent (R5: (56 - 40) / 2 = 8); a call has the caller's first letter on fill_2 there, since a phone in a coloured circle reads as Answer, and says "Answer on <phone>" while it rings; when the phone lets this desktop answer, it says "Incoming call" and its buttons are Silence, Decline (danger) and Answer (success), Answer at the trailing end, g 12, title headline + status footnote (ellipsis at 360); optional progress h 4 capsule (accent on fill_2) under the status, text column width; buttons 40 round, g 8 at the trailing end (decline and end call danger). A call timer uses tabular digits, so the width does not jitter |
 | banner | w 240 to 360 (content), h = 12 + text block + 12 rounded up to the 4 grid, min 56 (1-line body 72, 2-line body 88), r 24, p 12, notice glass (§5.2), E3; app icon 32, g 12; line 1 caption app name label_2 + time right; title headline; body footnote label_2, two lines at most; actions h 32 r 8 (primary capsule), g 8, 12 above; reply (the notification takes an inline reply): Reply turns the action row in place into a text field (§9.4, flex, placeholder "Reply") and a send button (primary circle 32, arrow up, off while blank), height unchanged; then a check (accent) and "Sent" (footnote label_2) in the row for `component.notification.sent_ms`, or an alert and "Couldn't send" that returns to the field |
+| live card | everything live in one card, in every layout: what runs first, one row each with all its buttons, then what was left and what is ahead. w 336, r of a panel, p 8; rows 48 on `fill_1` r 12, g 4, 12 before the second group; at most 8 rows. It opens at its source (the clock between the pills, or the places) from a press on a pill or place that says "+1", or from Super+B; Up and Down move between rows, Tab reaches the buttons, Enter opens the row, Escape closes |
 | privacy | opened by a tap on the rest pill's privacy dots (target: the pill's full height over the dots, at least `size_control_s` wide; while the pointer rests there the hover face waits; the rest of the pill keeps its tap); w 360, h = 12 + rows + 12 on the 4 grid, r 24 (a 56 card is a capsule), p 12, g 8; up to 3 rows, one per app (Link: one per phone in remote control), screen before camera before microphone, the rest folded into "N more apps"; row h 32: round icon 32 in the dot's colour (screen danger, else accent) with symbol `island_icon` on_accent, g 12, name headline + what it uses footnote label_2 ("Link · Screen · Microphone"), one line each, ellipsis; Stop h 32 capsule, destructive, trailing, only where the desktop can end the capture (Link remote control, the shell recorder); closes on pointer leave, a tap on the card, or when nothing captures |
 | media | w 240 to 360 (content), h 88 (12 + art 48 + 12 + progress 4 + 12), r 24, p 12; art 48 r 12 (R7: 24 - 12), g 12, title headline + artist footnote; controls 32 round, g 8; progress h 4 capsule full width, 12 above. Every expanded state changes size on morph / collapse and retargets without a jump when its content changes |
+
+**Between live pills** (the clock pill of an islands bar on the top or bottom edge; user, 2026-12-23): the clock pill keeps
+its 160 and its place, and every expanded state is a card of its own, 8 under it (over it on a bottom bar), centred on it,
+336 wide at most. Nothing beside the clock is covered or moves. At rest the pill says, with 8 between the parts: a call
+"phone 04:12 | 14:20", a recording "dot 04:12 | 14:20", a shared screen "Sharing | 14:20"; what does not fit leaves, never
+the other way round. A level replaces the clock inside the pill for its 1.5 s. By itself the card opens only for a ringing
+call, a notice, or a state the user must act on; else on a press, or on pointing for 150 ms, and it closes 300 ms after the
+pointer leaves. While the screen is shared the card names no caller. Without glass shapes from the compositor the pill
+itself grows, as elsewhere, and the live pills step back.
 
 ### 9.3 Control center sheet
 
@@ -46,7 +56,27 @@ Notation: h height, r radius, p padding (vertical / horizontal), g gap. "R5" etc
 | launcher, trash | glyph 38 (launcher grain), ink, its cell is 38 long on the main axis (gaps equal the gaps between app icons) and centred across the 48 row, no tile; a custom launcher image keeps the 48 cell |
 | focused app | lens 56 x 56 r 20 (R7: 24 - 4), behind the icon; no running dot (the lens says it) |
 | running | dot 4 label_2, centred in the bottom padding (2 below the icon), apps that are open but not focused |
+| app progress | bar 4 (§9.8) on the line of the running dot and in its place, half as long as the icon; the taskbar's is as wide as the icon and takes the running bar's line. It shows what the app reports for its icon (LauncherEntry) and the file jobs of Files, also under a pinned app that is not open; it leaves with the work or with the app, and moves nothing |
 | separator | 1 x 32 separator, centred vertically, g 8 each side |
 | badge | h 16 capsule, min w 16, p 0 / 4, danger, caption 600 white, "99+" cap; overhangs the icon by 4 up and right |
 | tooltip | app name, 8 above the dock (§9.11) |
+
+**In the panel** (user, 2026-12-24). An islands bar along the bottom or the top can hold the dock as one of its pills, after
+the workspaces, where the app's name stands otherwise. By itself it does so only at the bottom, from the dock's default
+place, in a bar nobody rearranged; Settings (Dock, Position, In the Panel) does it anywhere. A dock that stood beside a
+bottom bar before this keeps its place.
+
+| Part | Spec |
+|---|---|
+| pill | h 32; icon 22 in a place of 32, no gap, 5 more at both ends: 10 before the first icon, between two and after the last |
+| app in use | lens 30 x 28 r 12 behind the icon |
+| open here | bar 8 x 2 label_1, 2 from the pill's edge, under the app in use too |
+| open on another workspace | dot 3 label_2 on the same line |
+| app progress | bar 22 x 2 on that line, in place of the mark |
+| badge | h 13, danger, 700 8, inside the place's top right corner |
+| order | an app keeps its place while it is there, whatever opens, closes or changes workspace; a new one comes last |
+| no more room | the pill ends 8 before the pills beside the clock, whose room is kept also while they say nothing. The rest wait behind "+N" (600 12), in the last place. It takes the lens while the app in use is behind it and a red dot 6 when one of them has something unread; no icon trades places |
+| "+N" card | role menu, 8 from the bar, over a bottom bar and under a top one; places of 72 x 80, at most 5 in a row: icon 40, name 12 under it, the same marks and badges. A press on the app opens it, the right button opens its menu |
+| Trash | a 16 symbol before the Shelf; accent while a file is held over it |
+| left out | size, magnification, hiding, launcher and stacks: the panel has its own |
 
