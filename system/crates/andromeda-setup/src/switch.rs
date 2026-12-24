@@ -1221,10 +1221,18 @@ impl<'a> Setups<'a> {
             let bytes = self.disk.read(&file)?;
             layers.insert(owner.to_owned(), plan::document(&file.display().to_string(), bytes.as_deref())?);
         }
+        // A later setup may have changed files this one did not: the oldest copy of each stood before this one.
         let mut files = BTreeMap::new();
-        for own in self.own_files(number)? {
-            let bytes = self.stored(number, "old", &own.entry, own.old.as_ref())?;
-            files.insert(own.entry.clone(), (bytes, own));
+        for other in self.numbers()?.into_iter().filter(|&other| other >= number) {
+            if !matches!(self.state(other)?, Some(State::Kept | State::Switched)) {
+                continue;
+            }
+            for own in self.own_files(other)? {
+                if !files.contains_key(&own.entry) {
+                    let bytes = self.stored(other, "old", &own.entry, own.old.as_ref())?;
+                    files.insert(own.entry.clone(), (bytes, own));
+                }
+            }
         }
         let entries: BTreeSet<String> = files.keys().cloned().collect();
         // Only a kept setup has ever run a step.

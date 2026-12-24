@@ -9,7 +9,7 @@ use andromeda_setup::file::{self, Setup};
 use andromeda_setup::filter::{Inputs, RawFile};
 use andromeda_setup::switch::{Apply, Parts, Report};
 use andromeda_setup::{Fail, Part, Reason};
-use common::desktop::{Desktop, HAND, export, options, two_setups};
+use common::desktop::{Desktop, HAND, export, options, own_setup, two_setups, with_own_files};
 use common::{chosen, table, trees};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -448,6 +448,21 @@ fn restore_goes_back_to_before_an_import() {
     assert_eq!(effective(&desktop, "compositor", "appearance.corner_radius").as_deref(), Some("12"));
     assert_eq!(effective(&desktop, "shell", "dock.position").as_deref(), Some("left"));
     assert_eq!(code(desktop.setups(&disk()).restore(99)), "not-found");
+}
+
+#[test]
+fn restore_also_brings_back_what_only_a_later_import_changed() {
+    let desktop = Desktop::used();
+    let (a, _) = two_setups(&desktop);
+    let b = own_setup(&desktop);
+    applied(&desktop, &a);
+    desktop.setups(&disk()).keep().unwrap();
+    apply(&desktop, &b, &with_own_files()).unwrap();
+    desktop.setups(&disk()).keep().unwrap();
+    assert_eq!(desktop.read("home/notes.txt").unwrap(), "theirs\n");
+    desktop.setups(&disk()).restore(1).unwrap();
+    assert_eq!(desktop.read("home/notes.txt").unwrap(), "mine\n");
+    assert!(!desktop.path("home/tools").exists());
 }
 
 #[test]

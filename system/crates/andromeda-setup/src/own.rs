@@ -11,7 +11,7 @@ use std::path::{Component, Path, PathBuf};
 
 /// Below home, never on export and never on import: keys, accounts, browsers, our own folders and what starts
 /// programs by itself.
-pub const NEVER: [&str; 41] = [
+pub const NEVER: [&str; 48] = [
     ".ssh",
     ".gnupg",
     ".pki",
@@ -22,6 +22,13 @@ pub const NEVER: [&str; 41] = [
     ".local/share/andromeda",
     ".config/systemd",
     ".config/autostart",
+    ".local/share/systemd",
+    ".config/containers/systemd",
+    ".local/share/dbus-1",
+    ".config/environment.d",
+    ".pam_environment",
+    ".config/user-tmpfiles.d",
+    ".local/share/user-tmpfiles.d",
     ".mozilla",
     ".config/google-chrome",
     ".config/chromium",

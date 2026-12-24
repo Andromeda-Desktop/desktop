@@ -109,6 +109,9 @@ impl Host for System {
             .arg(format!("--unit={TIMER}-{number}"))
             .arg(format!("--on-active={RETURN_AFTER}"))
             .arg("--timer-property=AccuracySec=100ms")
+            // Another setup change may hold the lock when the time is up.
+            .args(["--property=Restart=on-failure", "--property=RestartSec=1"])
+            .args(["--property=StartLimitIntervalSec=600", "--property=StartLimitBurst=60"])
             .args([HELPER, "undo", "--if-not-kept", &number.to_string()])
             .stdin(Stdio::null())
             .stdout(Stdio::null())

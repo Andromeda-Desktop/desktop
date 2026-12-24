@@ -19,7 +19,7 @@ fn listed() -> Vec<(String, String)> {
             scopes
                 .paths(owner)
                 .iter()
-                .filter(|(_, class)| *class != Class::Never)
+                .filter(|(_, class)| !matches!(class, Class::Never | Class::Derived))
                 .map(|(path, _)| (owner.clone(), path.clone()))
         })
         .collect()
