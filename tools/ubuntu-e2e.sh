@@ -108,7 +108,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
     rc=0; bash "$t" > "$d/$n.log" 2>&1 || rc=$?
     case $rc in 0) echo "pass $n" ;; 77) echo "skip $n" ;; *) echo "FAIL $n"; why "$n"; echo "$n" >> /src/e2e-failed.txt ;; esac
   done
-  mkdir -p /src/e2e-logs && cp "$d"/*.log /src/e2e-logs/ 2> /dev/null; mkdir -p /src/e2e-logs/shots; find artifacts -name "*.png" -exec cp --parents {} /src/e2e-logs/shots/ \; 2> /dev/null; meson test -C libdesk-app/build --no-rebuild --print-errorlogs print_dialog file_chooser > /src/e2e-logs/libdesk-app-tests.log 2>&1; meson test -C apps/editor/build --no-rebuild --print-errorlogs > /src/e2e-logs/editor-tests.log 2>&1; meson test -C apps/viewer/build --no-rebuild --print-errorlogs > /src/e2e-logs/viewer-tests.log 2>&1
+  mkdir -p /src/e2e-logs && cp "$d"/*.log /src/e2e-logs/ 2> /dev/null; mkdir -p /src/e2e-logs/shots; find artifacts -name "*.png" -exec cp --parents {} /src/e2e-logs/shots/ \; 2> /dev/null
   [ -z "${unit:-}" ] || exit 11
   [ ! -s /src/e2e-failed.txt ] || exit 12
 ' || status=$?
