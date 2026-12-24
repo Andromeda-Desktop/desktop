@@ -61,6 +61,7 @@ namespace {
   constexpr Logger kLog("player");
   constexpr float kNowPlayingArt = 280.0F;
   constexpr std::uint32_t kDoubleClickMs = 400;
+  constexpr auto kToastTime = std::chrono::seconds(5);
   constexpr double kResumeMinimum = 10.0; // seconds in before a position is worth keeping
   constexpr double kResumeTail = 15.0;    // seconds before the end that count as finished
   constexpr std::int64_t kSaveEvery = 5;  // seconds of playback between saves
@@ -824,6 +825,7 @@ AppWindow& PlayerWindow::createWindow() {
       .contentFollowsSize = true,
   });
   m_window = &window;
+  m_toast.emplace(window.animations(), [this] { m_window->invalidate(); }, [this] { syncToast(); });
   if (!m_pendingOpen) {
     updateSidebar();
   }
@@ -840,6 +842,19 @@ AppWindow& PlayerWindow::createWindow() {
   return window;
 }
 
+// Out of the current event: the button of the message it replaces may be what runs.
+void PlayerWindow::syncToast() {
+  DeferredCall::callLaterIfAlive(m_alive, [this] {
+    if (m_window == nullptr) {
+      return;
+    }
+    m_window->updateInPlace([this](Renderer& renderer) {
+      const std::unique_ptr<Node> old = m_toast->sync(renderer);
+      m_window->input().forgetDetached(); // while the old capsule still lives
+    });
+  });
+}
+
 void PlayerWindow::windowClosed(AppWindow& window) {
   if (&window != m_window && &window != m_pip) {
     return;
@@ -854,6 +869,9 @@ void PlayerWindow::windowClosed(AppWindow& window) {
     m_pip = nullptr;
   } else {
     saveResume();
+    m_toastTimer.stop();
+    m_toast->close();
+    m_toast.reset();
     m_window = nullptr;
   }
   AppWindow* host = videoHost();
@@ -1211,6 +1229,14 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
       m_window->requestRebuild();
     }
     showControls();
+  }
+  if (m_toast.has_value() && std::exchange(m_soundFails, s.soundFails) != s.soundFails && s.soundless) {
+    m_toast->show(i18n::tr("player.sound.none"), i18n::tr("player.sound.retry"), [this] { mpv().setPaused(false); });
+    m_toastTimer.start(kToastTime, [this] { m_toast->hide(); });
+    syncToast();
+  } else if (m_toastTimer.active() && !s.soundless) {
+    m_toastTimer.stop();
+    m_toast->hide();
   }
   const bool hasNext = s.queuePos + 1 < s.queueCount;
   if (m_nextButton != nullptr && m_nextButton->enabled() != hasNext) {
@@ -2569,6 +2595,9 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
       const float paneH = m_paneReservesBar ? std::max(0.0F, h - barHeight) : h;
       area->setSize(w, paneH);
       pane->setSize(w, paneH);
+      if (m_toast.has_value()) {
+        m_toast->resize(w, paneH);
+      }
       if (controls == nullptr) {
         return;
       }
@@ -2583,6 +2612,9 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
   area->addChild(std::move(pane));
   content->addChild(std::move(area));
   m_controlsBar = nullptr;
+  if (m_toast.has_value()) {
+    m_toast->attach(*content, renderer, s, width, paneHeight);
+  }
   if (st.idle) {
     place(nullptr, false);
     return content;

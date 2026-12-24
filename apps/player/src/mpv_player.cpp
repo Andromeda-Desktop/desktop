@@ -11,6 +11,7 @@
 #include <format>
 #include <memory>
 #include <span>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -56,7 +57,7 @@ namespace {
   }
 
   enum Observed : std::uint64_t { kPath = 1, kTitle, kDuration, kPosition, kPause, kIdle, kVideoTrack, kAlbumArt, kTracks, kQueuePos, kQueueCount, kWidth, kHeight, kVolume, kMute, kEof,
-                                  kChapters, kOutputs, kOutput, kSpeed, kRepeat, kSeekable, kPartial, kCache };
+                                  kChapters, kOutputs, kOutput, kSpeed, kRepeat, kSeekable, kPartial, kCache, kSound };
 
   template <typename T, typename Read>
   std::vector<T> readList(const mpv_node* node, Read read) {
@@ -193,6 +194,7 @@ bool MpvPlayer::initialize() {
       {"osc", "no"},
       {"terminal", "no"},
       {"audio-client-name", "andromeda-player"},
+      {"audio-fallback-to-null", "yes"}, // else each file ends at once and the whole queue rushes by; see checkSound()
       {"msg-level", "all=warn"},
   };
   for (const auto& [name, value] : options) {
@@ -277,6 +279,7 @@ bool MpvPlayer::initialize() {
       {kQueuePos, {"playlist-pos", MPV_FORMAT_INT64}},  {kQueueCount, {"playlist-count", MPV_FORMAT_INT64}},
       {kHeight, {"height", MPV_FORMAT_INT64}},       {kVolume, {"volume", MPV_FORMAT_DOUBLE}},
       {kMute, {"mute", MPV_FORMAT_FLAG}},            {kEof, {"eof-reached", MPV_FORMAT_FLAG}},
+      {kSound, {"current-ao", MPV_FORMAT_STRING}},
   };
   for (const auto& [id, prop] : props) {
     m_lib->observeProperty(m_mpv, id, prop.first, prop.second);
@@ -339,6 +342,7 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
       }
       break;
     case MPV_EVENT_PLAYBACK_RESTART:
+      checkSound(); // the outputs are open by now
       if (m_handoff == Handoff::Loaded) {
         m_handoff = Handoff::Ready;
       }
@@ -488,6 +492,7 @@ void MpvPlayer::onProperty(std::uint64_t id, const mpv_event_property& p) {
   case kSpeed: m_state.speed = has ? dbl() : 1.0; break;
   case kRepeat: m_state.repeat = str() == "inf"; break;
   case kQueuePos: m_state.queuePos = has ? i64() : -1; break;
+  case kSound: checkSound(); break;
   case kQueueCount: m_state.queueCount = i64(); break;
   case kHeight: m_state.height = i64(); break;
   case kVolume: m_state.volume = dbl(); break;
@@ -826,7 +831,41 @@ bool MpvPlayer::parkedForHandoff() const {
   return m_lib->getProperty(m_mpv, "pause", MPV_FORMAT_FLAG, &paused) >= 0 && paused != 0;
 }
 
+void MpvPlayer::checkSound() {
+  const auto starts = [this](const char* property, std::string_view with) -> std::optional<bool> {
+    char* raw = nullptr;
+    if (m_lib->getProperty(m_mpv, property, MPV_FORMAT_STRING, &raw) < 0 || raw == nullptr) {
+      return std::nullopt;
+    }
+    const bool match = std::string_view(raw).starts_with(with);
+    m_lib->free(raw);
+    return match;
+  };
+  const auto silent = starts("current-ao", "null");
+  if (!silent.has_value()) {
+    return; // between two outputs
+  }
+  const bool was = m_state.soundless;
+  m_state.soundless = *silent && !starts("ao", "null").value_or(false);
+  const bool retry = std::exchange(m_soundRetry, false);
+  if (m_state.soundless && (retry || !was)) {
+    ++m_state.soundFails;
+    kLog.warn("no sound output");
+  }
+  const bool waits = m_state.soundless && !m_state.hasVideo;
+  if (waits || retry) {
+    int flag = waits ? 1 : 0;
+    m_lib->setProperty(m_mpv, "pause", MPV_FORMAT_FLAG, &flag);
+  }
+}
+
 bool MpvPlayer::setPaused(bool paused) {
+  if (m_mpv != nullptr && m_state.soundless && !paused && !m_soundRetry) {
+    // The seek ends in a playback restart, which tells whether an output opened.
+    m_soundRetry = command({"ao-reload"}) && command({"seek", "0", "relative+exact"});
+    return m_soundRetry;
+  }
+  m_soundRetry = false;
   int flag = paused ? 1 : 0;
   if (m_mpv == nullptr || m_lib->setProperty(m_mpv, "pause", MPV_FORMAT_FLAG, &flag) < 0) {
     return false;

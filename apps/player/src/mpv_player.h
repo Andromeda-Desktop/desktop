@@ -100,6 +100,8 @@ public:
     std::string output;
     double speed = 1.0;
     bool repeat = false;
+    bool soundless = false;       // no sound output opened: a song waits, a video runs without sound
+    std::uint64_t soundFails = 0; // counts the tries to open one that failed
   };
 
   MpvPlayer();
@@ -187,6 +189,8 @@ private:
   double m_captionBase = -1.0;
   double m_captionMargin = 0.0; // sub-margin-y: mpv's gap under a text subtitle, in 1/720 of the window height
   double m_captionRequested = -1.0;
+  void checkSound();
+  bool m_soundRetry = false; // Play waits for the output it asked for
   LatestRequest m_seekRequest;
   SeekPhase m_seekPhase = SeekPhase::Idle;
   State m_state;
