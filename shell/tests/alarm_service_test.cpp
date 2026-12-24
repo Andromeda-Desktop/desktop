@@ -190,6 +190,18 @@ int main() {
     shell.service.onSystemResumed();
     TEST_CHECK(shell.service.alarms().find(wake)->next == due && shell.notifications.all().empty());
     TEST_CHECK(shell.service.remove(wake) && shell.service.json().empty());
+
+    // Two at one minute with one name: a snooze of the first leaves the second ringing.
+    const int soon = static_cast<int>(duration_cast<minutes>(world.clock.wall % 24h).count()) + 2;
+    const auto first = *shell.service.add({.minute = soon});
+    const auto second = *shell.service.add({.minute = soon});
+    world.pass(2min);
+    shell.service.onSystemResumed();
+    TEST_CHECK(shell.service.ringing().size() == 2 && shell.notifications.all().size() == 2);
+    TEST_CHECK(shell.service.snooze(first));
+    runDeferred();
+    TEST_CHECK(shell.service.ringing().size() == 1 && shell.service.ringing().front().id == second);
+    TEST_CHECK(shell.service.remove(first) && shell.service.remove(second));
   }
   std::filesystem::remove_all(root);
   return 0;
