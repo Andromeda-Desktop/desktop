@@ -2,6 +2,8 @@
 
 #include "util/matrix.h"
 
+#include <andromedafx/render/color_profile.h>
+
 #include <assert.h>
 #include <math.h>
 #include <stdlib.h>
@@ -66,6 +68,25 @@ wlr_color_transform_init_lut_3x1d(size_t dim, const uint16_t* r, const uint16_t*
   return &tx->base;
 }
 
+struct wlr_color_transform* fx_color_transform_init_lut_3d(size_t dim, const uint16_t* lut) {
+  if (dim < 2 || dim > FX_COLOR_LUT_3D_MAX_DIM) {
+    return NULL;
+  }
+  const size_t size = dim * dim * dim * 3 * sizeof(uint16_t);
+  struct wlr_color_transform_lut_3d* tx = calloc(1, sizeof(*tx));
+  uint16_t* copy = malloc(size);
+  if (tx == NULL || copy == NULL) {
+    free(tx);
+    free(copy);
+    return NULL;
+  }
+  memcpy(copy, lut, size);
+  wlr_color_transform_init(&tx->base, COLOR_TRANSFORM_LUT_3D);
+  tx->dim = dim;
+  tx->lut_3d = copy;
+  return &tx->base;
+}
+
 struct wlr_color_transform* wlr_color_transform_init_matrix(const float matrix[static 9]) {
   struct wlr_color_transform_matrix* tx = calloc(1, sizeof(*tx));
   if (!tx) {
@@ -113,6 +134,9 @@ static void color_transform_destroy(struct wlr_color_transform* tr) {
   case COLOR_TRANSFORM_LUT_3X1D:;
     struct wlr_color_transform_lut_3x1d* lut_3x1d = color_transform_lut_3x1d_from_base(tr);
     free(lut_3x1d->lut_3x1d);
+    break;
+  case COLOR_TRANSFORM_LUT_3D:
+    free(color_transform_lut_3d_from_base(tr)->lut_3d);
     break;
   case COLOR_TRANSFORM_PIPELINE:;
     struct wlr_color_transform_pipeline* pipeline = wl_container_of(tr, pipeline, base);
@@ -236,6 +260,49 @@ color_transform_lut_3x1d_eval(struct wlr_color_transform_lut_3x1d* tr, float out
   }
 }
 
+struct wlr_color_transform_lut_3d* color_transform_lut_3d_from_base(struct wlr_color_transform* tr) {
+  assert(tr->type == COLOR_TRANSFORM_LUT_3D);
+  struct wlr_color_transform_lut_3d* lut_3d = wl_container_of(tr, lut_3d, base);
+  return lut_3d;
+}
+
+// Tetrahedral: grey inputs mix only the cube's two grey corners. output.frag samples the same way.
+static void
+color_transform_lut_3d_eval(const struct wlr_color_transform_lut_3d* tr, float out[static 3], const float in[static 3]) {
+  size_t base[3];
+  float frac[3];
+  for (int i = 0; i < 3; i++) {
+    const float position = fminf(fmaxf(in[i], 0.0f), 1.0f) * (float)(tr->dim - 1);
+    base[i] = (size_t)fminf(floorf(position), (float)(tr->dim - 2));
+    frac[i] = position - (float)base[i];
+  }
+  // Walk from the low corner to the high one along the channels, largest fraction first.
+  int order[3] = {0, 1, 2};
+  for (int i = 0; i < 2; i++) {
+    for (int j = 0; j < 2 - i; j++) {
+      if (frac[order[j]] < frac[order[j + 1]]) {
+        const int swap = order[j];
+        order[j] = order[j + 1];
+        order[j + 1] = swap;
+      }
+    }
+  }
+  float sum[3] = {0};
+  float previous = 1.0f;
+  for (int corner = 0; corner <= 3; corner++) {
+    const float next = corner < 3 ? frac[order[corner]] : 0.0f;
+    const uint16_t* value = &tr->lut_3d[3 * ((base[2] * tr->dim + base[1]) * tr->dim + base[0])];
+    for (int i = 0; i < 3; i++) {
+      sum[i] += (previous - next) * (float)value[i] / UINT16_MAX;
+    }
+    previous = next;
+    if (corner < 3) {
+      base[order[corner]]++;
+    }
+  }
+  memcpy(out, sum, sizeof(sum));
+}
+
 static void multiply_matrix_vector(float out[static 3], float m[static 9], const float v[static 3]);
 
 void wlr_color_transform_eval(struct wlr_color_transform* tr, float out[static 3], const float in[static 3]) {
@@ -248,6 +315,9 @@ void wlr_color_transform_eval(struct wlr_color_transform* tr, float out[static 3
     break;
   case COLOR_TRANSFORM_LUT_3X1D:
     color_transform_lut_3x1d_eval(color_transform_lut_3x1d_from_base(tr), out, in);
+    break;
+  case COLOR_TRANSFORM_LUT_3D:
+    color_transform_lut_3d_eval(color_transform_lut_3d_from_base(tr), out, in);
     break;
   case COLOR_TRANSFORM_MATRIX:;
     struct wlr_color_transform_matrix* matrix = wl_container_of(tr, matrix, base);

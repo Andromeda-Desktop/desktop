@@ -3869,6 +3869,33 @@ ANDROMEDA_TEST(initialMissingExplicitConfigStartsWithDefaults) {
   CHECK(containsDiagnostic(store, "config file not found"));
 }
 
+ANDROMEDA_TEST(outputColorProfileIsAPathOrTheDisplaysOwn) {
+  const TempConfig file;
+  file.write(R"(
+[output.DP-1]
+color_profile = "/usr/share/color/icc/../icc/panel.icc"
+[output.DP-2]
+color_profile = "display"
+[output.DP-3]
+color_profile = "none"
+[output.DP-4]
+color_profile = "panel.icc"
+)");
+
+  ConfigStore& store = andromeda::configStore();
+  store.setRootPath(file.path(), true);
+  CHECK(store.reload().success);
+  const auto profile = [&store](std::string_view name) {
+    const auto rule = std::ranges::find(store.config().outputs, name, &andromeda::OutputRule::name);
+    return rule != store.config().outputs.end() ? rule->colorProfile : std::string("no rule");
+  };
+  CHECK_EQ(profile("DP-1"), std::string{"/usr/share/color/icc/panel.icc"});
+  CHECK_EQ(profile("DP-2"), std::string{"display"});
+  CHECK_EQ(profile("DP-3"), std::string{});
+  CHECK_EQ(profile("DP-4"), std::string{});
+  CHECK(containsDiagnostic(store, "color_profile"));
+}
+
 ANDROMEDA_TEST(eventsLoadCanonicalLidCommands) {
   const TempConfig file;
   file.write(R"(

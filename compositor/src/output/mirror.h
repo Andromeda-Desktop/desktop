@@ -8,6 +8,7 @@ extern "C" {
 #include <functional>
 
 struct wlr_buffer;
+struct wlr_color_transform;
 struct wlr_output;
 struct wlr_output_state;
 struct wlr_render_pass;
@@ -44,10 +45,10 @@ namespace andromeda {
   );
 
   // Renders `frame` onto `target` letterboxed on black into `state`, which the caller initialized and later finishes.
-  // Returns false when rendering fails.
+  // `display` corrects the result for the target display, or is null. Returns false when rendering fails.
   bool renderMirrorFrame(
       wlr_output* target, wlr_renderer* renderer, wlr_buffer* frame, wl_output_transform sourceTransform,
-      wlr_output_state& state
+      wlr_output_state& state, wlr_color_transform* display
   );
 
 } // namespace andromeda

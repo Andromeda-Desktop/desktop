@@ -74,7 +74,7 @@ build = "compositor"
 name = "output: color management (ICC, LCMS)"
 keywords = ["color", "icc", "lcms", "color manager", "color management", "gamma"]
 module = "compositor"
-entry = ["compositor/src/server/color_manager.cpp", "compositor/andromedafx/render/color_lcms2.c", "compositor/src/output/gamma_transition.cpp"]
+entry = ["compositor/src/server/color_manager.cpp", "compositor/src/output/color_profile.cpp", "compositor/andromedafx/render/color_lcms2.c", "compositor/src/output/gamma_transition.cpp"]
 test = ""
 build = "compositor"
 

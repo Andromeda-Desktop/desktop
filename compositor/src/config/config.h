@@ -352,6 +352,9 @@ namespace andromeda {
     float sdrWhite = 203.0F;
     SdrTransfer sdrTransfer = SdrTransfer::Gamma22;
     std::optional<std::string> screenEffect; // "off" disables the default
+    // Corrects SDR colors for the display: the absolute path of its ICC profile, "display" for what the display says of
+    // itself, or empty for none.
+    std::string colorProfile;
     // Render bit depth for SDR output: 8 (default) or 10 for 10-bit SDR.
     int bitDepth = 8;
     // Explicit workspace inventory. A count creates anonymous positional

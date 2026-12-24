@@ -560,6 +560,9 @@ bool link_output_program(struct output_shader* shader) {
   shader->lut = glGetUniformLocation(prog, "lut");
   shader->lut_dim = glGetUniformLocation(prog, "lut_dim");
   shader->has_lut = glGetUniformLocation(prog, "has_lut");
+  shader->lut_3d = glGetUniformLocation(prog, "lut_3d");
+  shader->lut_3d_dim = glGetUniformLocation(prog, "lut_3d_dim");
+  shader->has_lut_3d = glGetUniformLocation(prog, "has_lut_3d");
   shader->pos_attrib = glGetAttribLocation(prog, "pos");
   return true;
 }

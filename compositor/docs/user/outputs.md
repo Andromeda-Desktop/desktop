@@ -42,6 +42,7 @@ Andromeda first uses the first remaining enabled output in its internal output o
 | `tearing`                                  | bool                              | `false`      | Allow eligible fullscreen windows to use asynchronous page flips.                               |
 | `direct_scanout`                           | bool                              | `true`       | Allow eligible fullscreen buffers to bypass composition.                                        |
 | `hdr`                                      | string                            | `"off"`      | HDR activation policy.                                                                          |
+| `color_profile`                            | string                            | `"none"`     | ICC profile that corrects colors for the display: a path, or `"display"`.                       |
 | `sdr_white`                                | float                             | `203`        | SDR reference white in cd/m² while HDR is active.                                               |
 | `sdr_transfer`                             | string                            | `"gamma22"`  | Transfer curve for untagged SDR on HDR outputs: `"gamma22"` or `"srgb"`.                        |
 | `bit_depth`                                | int                               | `8`          | Render bit depth for SDR output: `8` or `10`.                                                   |
@@ -271,6 +272,33 @@ Window captures, including portal window previews, honor the client's committed 
 Existing gamma-control clients, including Night Light tools, can adjust white point and brightness while HDR remains enabled. Andromeda uses each gamma ramp's white endpoint to adjust the image in linear light before PQ encoding. This retains HDR highlight headroom instead of clipping highlights to SDR white, though warming the image deliberately changes its colors and channel brightness.
 
 Custom gamma-curve calibration applies only in SDR. Andromeda keeps the client's latest full gamma table and restores it when the output returns to SDR. An HDR white-point adjustment applies to the whole display, including the cursor, and requires composition while active. SDR screenshots and recordings exclude this adjustment.
+
+### Color profile
+
+`color_profile` corrects colors for one display. Without it, a display with a wide color range shows ordinary content too vivid, and a display that leans blue or yellow keeps that tint in every photo.
+
+| Value       | Effect                                                                                                    |
+| ----------- | --------------------------------------------------------------------------------------------------------- |
+| `"none"`    | Colors go to the display as they are. The default.                                                         |
+| `"display"` | Use the colors the display describes itself. Not every display does, and few describe themselves exactly. |
+| a path      | The display's ICC profile, from its maker or measured. The path starts with `/` or `~`.                   |
+
+```toml
+[output.eDP-1]
+color_profile = "~/.local/share/icc/laptop-panel.icc"
+```
+
+Desktop content is taken as sRGB with gamma 2.2 and converted to the profile, with black and white staying the display's own. Calibration curves stored in the profile (`vcgt`) apply too, so no separate calibration loader is needed. Profiles of display and color space class for RGB work, with matrices or with tables.
+
+- Translucency and blur look the same with a profile, because it applies after they are drawn.
+- Screenshots, recordings and shared screens keep the plain colors. A mirror gets the profile of the display it is on.
+- Night light works on top of the profile.
+- While the display shows HDR the profile waits: an HDR display receives standard colors and corrects them itself. It returns with SDR.
+- Direct scanout and overlay planes are off on a display with a profile, so fullscreen games are composited.
+- The hardware cursor is not corrected.
+- Colors outside sRGB are shown at the edge of sRGB.
+
+The change applies on reload. `andromeda color` reports the profile in use and why a file cannot be used. After replacing a file under the same name, set another profile and then this one again.
 
 ### Bit depth
 

@@ -1,5 +1,6 @@
 #include "render/color.h"
 
+#include <andromedafx/render/color_profile.h>
 #include <stdlib.h>
 #include <wlr/util/log.h>
 
@@ -9,6 +10,17 @@ struct wlr_color_transform* wlr_color_transform_init_linear_to_icc(const void* d
       "Cannot create color transform from ICC profile: "
       "LCMS2 is compile-time disabled"
   );
+  return NULL;
+}
+
+struct wlr_color_transform*
+fx_color_transform_init_display_icc(const void* data, size_t size, char* name, size_t name_size) {
+  wlr_log(WLR_ERROR, "Cannot use an ICC profile: built without lcms2");
+  return NULL;
+}
+
+struct wlr_color_transform* fx_color_transform_init_display_primaries(const struct wlr_color_primaries* primaries) {
+  wlr_log(WLR_ERROR, "Cannot use the display's own colors: built without lcms2");
   return NULL;
 }
 

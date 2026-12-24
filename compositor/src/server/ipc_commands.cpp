@@ -772,6 +772,17 @@ namespace andromeda {
           std::println("  fallback: {}", fallback);
         }
 
+        if (const std::string profile = output.value("color_profile", ""); !profile.empty()) {
+          const std::string error = output.value("color_profile_error", "");
+          const std::string name = output.value("color_profile_name", "");
+          std::println(
+              "  color profile: {}{}", name.empty() ? profile : name,
+              !error.empty()                                ? " (not used: " + error + ")"
+                  : output.value("color_profile_active", false) ? ""
+                                                                : " (waits while HDR is on)"
+          );
+        }
+
         const int configuredDepth = output.value("bit_depth", 8);
         const std::string format = output.value("render_format", "invalid");
         const std::string_view activeDepth = !output.value("enabled", false) ? "none"
@@ -1357,6 +1368,10 @@ namespace andromeda {
           {"primaries", description != nullptr ? primariesName(description->primaries) : "none"},
           {"sdr_white", output->sdrWhite()},
           {"sdr_transfer", output->configuredSdrTransfer() == SdrTransfer::Srgb ? "srgb" : "gamma22"},
+          {"color_profile", output->colorProfile().setting},
+          {"color_profile_name", output->colorProfile().name},
+          {"color_profile_active", output->colorProfile().transform != nullptr && !output->hdrActive()},
+          {"color_profile_error", output->colorProfile().error},
           {"bit_depth", output->configuredBitDepth()},
           {"bit_depth_active", output->bitDepthActive()},
           {"bit_depth_fallback_reason", output->bitDepthFallbackReason()},
@@ -1996,6 +2011,23 @@ namespace andromeda {
     return nlohmann::json{{"ok", {{"pixels", std::move(pixels)}}}};
   }
 
+  nlohmann::json IpcCommands::displayPixel(Server& server, std::string_view arg) {
+    std::istringstream input{std::string(arg)};
+    std::string name;
+    int x = 0;
+    int y = 0;
+    if (!(input >> name >> x >> y)) {
+      return nlohmann::json{{"err", "expected <output> <x> <y>"}};
+    }
+    for (const auto& output : server.outputs()) {
+      if (name == output->wlr()->name) {
+        const std::optional<std::array<uint8_t, 3>> rgb = output->displayPixelForTest(x, y);
+        return rgb ? nlohmann::json{{"ok", {{"rgb", *rgb}}}} : nlohmann::json{{"err", "no frame to read"}};
+      }
+    }
+    return nlohmann::json{{"err", "unknown output"}};
+  }
+
   nlohmann::json IpcCommands::cursorState(Server& server, std::string_view /*arg*/) {
     const Cursor* cursor = server.cursor();
     nlohmann::json image = nullptr;
@@ -2167,6 +2199,9 @@ namespace andromeda {
       {"blur-cache-pixels", "",
        "pixels the optimized blur cache re-rendered and background nodes tracked, per output (harness only)",
        IpcCommandGroup::Harness, false, &IpcCommands::blurCachePixels, nullptr},
+      {"display-pixel", "<output> <x> <y>",
+       "one pixel of an output's last frame as the display gets it, color profile included (harness only)",
+       IpcCommandGroup::Harness, true, &IpcCommands::displayPixel, nullptr},
       {"output-commits", "", "committed frame count per output", IpcCommandGroup::Harness, false,
        &IpcCommands::outputCommits, nullptr},
       {"output-test-modes", "<output> <mode>...",

@@ -298,6 +298,26 @@ GLuint fx_renderer_get_buffer_fbo(struct wlr_renderer* wlr_renderer, struct wlr_
   return fbo;
 }
 
+bool fx_renderer_read_display_pixel_for_test(
+    struct wlr_renderer* wlr_renderer, struct wlr_buffer* buffer, int x, int y, uint8_t rgb[3]
+) {
+  struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
+  const GLuint fbo = fx_renderer_get_buffer_fbo(wlr_renderer, buffer);
+  struct wlr_egl_context previous;
+  if (fbo == 0 || !wlr_egl_make_current(renderer->egl, &previous)) {
+    return false;
+  }
+  uint8_t rgba[4] = {0};
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+  // A pass projects with FLIPPED_180, so GL row y is buffer row y.
+  glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+  const bool ok = glGetError() == GL_NO_ERROR;
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  wlr_egl_restore_context(&previous);
+  memcpy(rgb, rgba, 3);
+  return ok;
+}
+
 static struct wlr_render_timer* fx_render_timer_create(struct wlr_renderer* wlr_renderer) {
   struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
   if (!renderer->exts.EXT_disjoint_timer_query) {

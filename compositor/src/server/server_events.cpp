@@ -181,6 +181,11 @@ namespace andromeda {
         output->resetTearingState();
       }
     }
+    if (effects.colorProfile) {
+      for (const auto& output : m_outputs) {
+        output->applyColorProfileConfig();
+      }
+    }
     if (effects.directScanoutPolicy) {
       for (const auto& output : m_outputs) {
         output->applyDirectScanoutConfig();

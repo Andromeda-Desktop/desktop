@@ -18,6 +18,7 @@
 #include "util/time.h"
 
 #include <GLES2/gl2ext.h>
+#include <andromedafx/render/color_profile.h>
 #include <assert.h>
 #include <drm_fourcc.h>
 #include <errno.h>
@@ -401,8 +402,13 @@ struct fx_gles_render_pass* fx_get_render_pass(struct wlr_render_pass* render_pa
   return pass;
 }
 
+void fx_render_pass_capture_untransformed(struct wlr_render_pass* render_pass) {
+  struct fx_gles_render_pass* pass = fx_get_render_pass(render_pass);
+  pass->output_buffer->capture_sdr = pass->color_transform != NULL;
+}
+
 static bool render_pass_apply_output_transform(struct fx_gles_render_pass* pass) {
-  if (!pass->has_color_transform || !pixman_region32_not_empty(&pass->updated_region)) {
+  if (pass->color_transform == NULL || !pixman_region32_not_empty(&pass->updated_region)) {
     return true;
   }
 
@@ -443,11 +449,20 @@ static bool render_pass_apply_output_transform(struct fx_gles_render_pass* pass)
     glBindTexture(GL_TEXTURE_2D, pass->output_lut);
     glUniform1i(shader->lut, 1);
   }
+  glUniform1i(shader->has_lut_3d, pass->output_lut_3d != 0);
+  glUniform1f(shader->lut_3d_dim, pass->output_lut_3d_dim);
+  if (pass->output_lut_3d != 0) {
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, pass->output_lut_3d);
+    glUniform1i(shader->lut_3d, 2);
+  }
 
   set_proj_matrix(shader->proj, pass->projection_matrix, &box);
   set_tex_matrix(shader->tex_proj, WL_OUTPUT_TRANSFORM_NORMAL, &src_box);
   render(&box, &pass->updated_region, shader->pos_attrib);
 
+  glActiveTexture(GL_TEXTURE2);
+  glBindTexture(GL_TEXTURE_2D, 0);
   glActiveTexture(GL_TEXTURE1);
   glBindTexture(GL_TEXTURE_2D, 0);
   glActiveTexture(GL_TEXTURE0);
@@ -1790,7 +1805,7 @@ bool fx_render_pass_end_animation_shadow(
 
 static void
 render_pass_mark_updated(struct fx_gles_render_pass* pass, const struct wlr_box* box, const pixman_region32_t* clip) {
-  if (!pass->has_color_transform || pass->suppress_updated) {
+  if (pass->color_transform == NULL || pass->suppress_updated) {
     return;
   }
   pixman_region32_t region;
@@ -1909,6 +1924,7 @@ struct output_transform_state {
   float matrix[9];
   enum wlr_color_transfer_function tf;
   struct wlr_color_transform_lut_3x1d* lut;
+  struct wlr_color_transform_lut_3d* lut_3d;
   bool has_matrix;
   bool has_eotf;
 };
@@ -1916,7 +1932,7 @@ struct output_transform_state {
 static bool output_transform_collect(struct output_transform_state* state, struct wlr_color_transform* transform) {
   switch (transform->type) {
   case COLOR_TRANSFORM_MATRIX: {
-    if (state->has_matrix || state->has_eotf || state->lut != NULL) {
+    if (state->has_matrix || state->has_eotf || state->lut != NULL || state->lut_3d != NULL) {
       return false;
     }
     struct wlr_color_transform_matrix* matrix = wl_container_of(transform, matrix, base);
@@ -1925,7 +1941,7 @@ static bool output_transform_collect(struct output_transform_state* state, struc
     return true;
   }
   case COLOR_TRANSFORM_INVERSE_EOTF: {
-    if (state->has_eotf || state->lut != NULL) {
+    if (state->has_eotf || state->lut != NULL || state->lut_3d != NULL) {
       return false;
     }
     struct wlr_color_transform_inverse_eotf* eotf = wlr_color_transform_inverse_eotf_from_base(transform);
@@ -1939,6 +1955,13 @@ static bool output_transform_collect(struct output_transform_state* state, struc
     }
     state->lut = color_transform_lut_3x1d_from_base(transform);
     return state->lut->dim > 0;
+  case COLOR_TRANSFORM_LUT_3D:
+    // It takes encoded color, so nothing may come before it.
+    if (state->has_matrix || state->has_eotf || state->lut != NULL || state->lut_3d != NULL) {
+      return false;
+    }
+    state->lut_3d = color_transform_lut_3d_from_base(transform);
+    return true;
   case COLOR_TRANSFORM_PIPELINE: {
     struct wlr_color_transform_pipeline* pipeline = wl_container_of(transform, pipeline, base);
     for (size_t i = 0; i < pipeline->len; i++) {
@@ -1965,22 +1988,13 @@ static void log_unsupported_output_transform(void) {
   wlr_log(WLR_ERROR, "Unsupported output color transform");
 }
 
-static bool upload_output_lut_texture(const struct wlr_color_transform_lut_3x1d* lut, GLuint* texture) {
+// A texture that is read texel by texel: 16-bit values do not filter in two 8-bit channels.
+static bool upload_lut_texture(GLenum format, GLsizei width, GLsizei height, const uint8_t* data, GLuint* texture) {
   GLint max_size;
   glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_size);
-  if (lut->dim > (size_t)max_size || lut->dim > INT32_MAX / 6) {
+  if (width > max_size || height > max_size) {
     return false;
   }
-
-  uint8_t* data = malloc(lut->dim * 3 * 2);
-  if (data == NULL) {
-    return false;
-  }
-  for (size_t i = 0; i < lut->dim * 3; i++) {
-    data[i * 2] = lut->lut_3x1d[i] >> 8;
-    data[i * 2 + 1] = lut->lut_3x1d[i] & 0xFF;
-  }
-
   while (glGetError() != GL_NO_ERROR) {
   }
   glGenTextures(1, texture);
@@ -1989,9 +2003,8 @@ static bool upload_output_lut_texture(const struct wlr_color_transform_lut_3x1d*
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE_ALPHA, lut->dim, 3, 0, GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE, data);
+  glTexImage2D(GL_TEXTURE_2D, 0, format, width, height, 0, format, GL_UNSIGNED_BYTE, data);
   glBindTexture(GL_TEXTURE_2D, 0);
-  free(data);
   bool upload_failed = false;
   while (glGetError() != GL_NO_ERROR) {
     upload_failed = true;
@@ -2004,6 +2017,49 @@ static bool upload_output_lut_texture(const struct wlr_color_transform_lut_3x1d*
     return false;
   }
   return true;
+}
+
+static bool upload_output_lut_texture(const struct wlr_color_transform_lut_3x1d* lut, GLuint* texture) {
+  if (lut->dim > INT32_MAX / 6) {
+    return false;
+  }
+  uint8_t* data = malloc(lut->dim * 3 * 2);
+  if (data == NULL) {
+    return false;
+  }
+  for (size_t i = 0; i < lut->dim * 3; i++) {
+    data[i * 2] = lut->lut_3x1d[i] >> 8;
+    data[i * 2 + 1] = lut->lut_3x1d[i] & 0xFF;
+  }
+  const bool ok = upload_lut_texture(GL_LUMINANCE_ALPHA, (GLsizei)lut->dim, 3, data, texture);
+  free(data);
+  return ok;
+}
+
+// One slice of the cube per blue step, side by side: red along a slice, green down it. The high bytes fill the upper
+// half and the low bytes the lower one (lut_3d_at, output.frag).
+static bool upload_output_lut_3d_texture(const struct wlr_color_transform_lut_3d* lut, GLuint* texture) {
+  const size_t dim = lut->dim, width = dim * dim;
+  uint8_t* data = calloc(width * dim * 2, 4);
+  if (data == NULL) {
+    return false;
+  }
+  for (size_t b = 0; b < dim; b++) {
+    for (size_t g = 0; g < dim; g++) {
+      for (size_t r = 0; r < dim; r++) {
+        const uint16_t* value = &lut->lut_3d[3 * ((b * dim + g) * dim + r)];
+        uint8_t* high = &data[4 * (g * width + b * dim + r)];
+        uint8_t* low = &data[4 * ((g + dim) * width + b * dim + r)];
+        for (size_t i = 0; i < 3; i++) {
+          high[i] = value[i] >> 8;
+          low[i] = value[i] & 0xFF;
+        }
+      }
+    }
+  }
+  const bool ok = upload_lut_texture(GL_RGBA, (GLsizei)width, (GLsizei)(dim * 2), data, texture);
+  free(data);
+  return ok;
 }
 
 void fx_output_lut_destroy(struct fx_output_lut* lut) {
@@ -2024,9 +2080,10 @@ static const struct wlr_addon_interface output_lut_addon_impl = {
     .destroy = output_lut_handle_destroy,
 };
 
+// `transform` is a COLOR_TRANSFORM_LUT_3X1D or COLOR_TRANSFORM_LUT_3D.
 static struct fx_output_lut*
-get_or_create_output_lut(struct fx_renderer* renderer, struct wlr_color_transform_lut_3x1d* transform) {
-  struct wlr_addon* addon = wlr_addon_find(&transform->base.addons, renderer, &output_lut_addon_impl);
+get_or_create_output_lut(struct fx_renderer* renderer, struct wlr_color_transform* transform) {
+  struct wlr_addon* addon = wlr_addon_find(&transform->addons, renderer, &output_lut_addon_impl);
   if (addon != NULL) {
     struct fx_output_lut* lut = NULL;
     return wl_container_of(addon, lut, addon);
@@ -2037,13 +2094,22 @@ get_or_create_output_lut(struct fx_renderer* renderer, struct wlr_color_transfor
     return NULL;
   }
   lut->renderer = renderer;
-  lut->dim = transform->dim;
-  if (!upload_output_lut_texture(transform, &lut->texture)) {
+  bool uploaded;
+  if (transform->type == COLOR_TRANSFORM_LUT_3D) {
+    struct wlr_color_transform_lut_3d* lut_3d = color_transform_lut_3d_from_base(transform);
+    lut->dim = lut_3d->dim;
+    uploaded = upload_output_lut_3d_texture(lut_3d, &lut->texture);
+  } else {
+    struct wlr_color_transform_lut_3x1d* lut_3x1d = color_transform_lut_3x1d_from_base(transform);
+    lut->dim = lut_3x1d->dim;
+    uploaded = upload_output_lut_texture(lut_3x1d, &lut->texture);
+  }
+  if (!uploaded) {
     free(lut);
     return NULL;
   }
 
-  wlr_addon_init(&lut->addon, &transform->base.addons, renderer, &output_lut_addon_impl);
+  wlr_addon_init(&lut->addon, &transform->addons, renderer, &output_lut_addon_impl);
   wl_list_insert(&renderer->output_luts, &lut->link);
   return lut;
 }
@@ -5612,6 +5678,8 @@ struct fx_gles_render_pass* fx_begin_buffer_pass(
   }
 
   struct fx_framebuffer* target = buffer;
+  // The transform takes encoded color: the content blends in the output's own format and encoding, as without one.
+  bool encoded = false;
   enum wlr_color_transfer_function sdr_tf = WLR_COLOR_TRANSFER_FUNCTION_SRGB;
   if (has_color_transform) {
     struct output_transform_state state = {
@@ -5623,6 +5691,8 @@ struct fx_gles_render_pass* fx_begin_buffer_pass(
       free(pass);
       return NULL;
     }
+    encoded = state.lut_3d != NULL;
+    const uint32_t blend_format = encoded ? buffer->drm_format : DRM_FORMAT_ABGR16161616F;
     if (state.tf == WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ) {
       sdr_tf = pq_sdr_transfer;
     } else if (state.tf == WLR_COLOR_TRANSFER_FUNCTION_GAMMA22) {
@@ -5630,7 +5700,7 @@ struct fx_gles_render_pass* fx_begin_buffer_pass(
     }
     struct wlr_allocator* allocator = output_buffers != NULL ? output_buffers->allocator : renderer->allocator;
     if (allocator == NULL) {
-      wlr_log(WLR_ERROR, "No allocator available for FP16 blend buffer");
+      wlr_log(WLR_ERROR, "No allocator available for the blend buffer");
       free(pass);
       return NULL;
     }
@@ -5642,12 +5712,12 @@ struct fx_gles_render_pass* fx_begin_buffer_pass(
             || (*blend_buffer)->buffer == NULL
             || (*blend_buffer)->buffer->width != wlr_buffer->width
             || (*blend_buffer)->buffer->height != wlr_buffer->height
-            || (*blend_buffer)->drm_format != DRM_FORMAT_ABGR16161616F
+            || (*blend_buffer)->drm_format != blend_format
             || !output_buffers->blend_valid
             || output_buffers->blend_sdr_tf != sdr_tf);
     bool failed = false;
     fx_framebuffer_get_or_create_custom(
-        renderer, allocator, wlr_buffer->width, wlr_buffer->height, DRM_FORMAT_ABGR16161616F, blend_buffer, &failed
+        renderer, allocator, wlr_buffer->width, wlr_buffer->height, blend_format, blend_buffer, &failed
     );
     if (failed || *blend_buffer == NULL) {
       if (output_buffers != NULL) {
@@ -5667,17 +5737,28 @@ struct fx_gles_render_pass* fx_begin_buffer_pass(
       (*blend_buffer)->blend_parent = buffer;
     }
     target = *blend_buffer;
-    frame_stats.fp16_passes++;
+    if (!encoded) {
+      frame_stats.fp16_passes++;
+    }
     memcpy(pass->output_matrix, state.matrix, sizeof(pass->output_matrix));
     pass->output_tf = state.tf;
     if (state.lut != NULL) {
-      struct fx_output_lut* lut = get_or_create_output_lut(renderer, state.lut);
+      struct fx_output_lut* lut = get_or_create_output_lut(renderer, &state.lut->base);
       if (lut == NULL) {
         free(pass);
         return NULL;
       }
       pass->output_lut = lut->texture;
       pass->output_lut_dim = lut->dim;
+    }
+    if (state.lut_3d != NULL) {
+      struct fx_output_lut* lut = get_or_create_output_lut(renderer, &state.lut_3d->base);
+      if (lut == NULL) {
+        free(pass);
+        return NULL;
+      }
+      pass->output_lut_3d = lut->texture;
+      pass->output_lut_3d_dim = lut->dim;
     }
   }
 
@@ -5693,9 +5774,10 @@ struct fx_gles_render_pass* fx_begin_buffer_pass(
   pass->output_buffer = buffer;
   pass->timer = timer;
   pass->prev_ctx = *prev_ctx;
-  pass->has_color_transform = has_color_transform;
+  pass->has_color_transform = has_color_transform && !encoded;
   pass->sdr_tf = sdr_tf;
   buffer->sdr_capture_tf = sdr_tf;
+  buffer->blend_tf = encoded ? sdr_tf : WLR_COLOR_TRANSFER_FUNCTION_EXT_LINEAR;
   pass->color_transform = has_color_transform ? wlr_color_transform_ref(color_transform) : NULL;
   pass->output_buffers = output_buffers;
   if (signal_timeline != NULL) {

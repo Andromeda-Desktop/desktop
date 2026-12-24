@@ -5,6 +5,7 @@
 #include "server/server.h"
 
 #include <algorithm>
+#include <andromedafx/render/color_profile.h>
 #include <cmath>
 
 namespace andromeda {
@@ -49,7 +50,8 @@ namespace andromeda {
   }
 
   bool renderZoom(
-      wlr_renderer* renderer, wlr_swapchain* swapchain, wlr_output_state& state, const wlr_fbox& box, float scale
+      wlr_renderer* renderer, wlr_swapchain* swapchain, wlr_output_state& state, const wlr_fbox& box, float scale,
+      wlr_color_transform* display
   ) {
     if ((state.committed & WLR_OUTPUT_STATE_BUFFER) == 0 || state.buffer == nullptr) {
       return false;
@@ -63,9 +65,12 @@ namespace andromeda {
       wlr_texture_destroy(frame);
       return false;
     }
-    wlr_render_pass* pass = wlr_renderer_begin_buffer_pass(renderer, target, nullptr);
+    wlr_buffer_pass_options options{};
+    options.color_transform = display;
+    wlr_render_pass* pass = wlr_renderer_begin_buffer_pass(renderer, target, &options);
     bool ok = pass != nullptr;
     if (ok) {
+      fx_render_pass_capture_untransformed(pass);
       wlr_render_texture_options image{};
       image.texture = frame;
       image.src_box = {

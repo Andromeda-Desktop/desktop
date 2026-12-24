@@ -61,6 +61,11 @@ namespace andromeda {
       return (before != nullptr ? *before : defaults).lidClose == (after != nullptr ? *after : defaults).lidClose;
     }
 
+    bool sameOutputColorProfile(const OutputRule* before, const OutputRule* after) {
+      static const OutputRule defaults;
+      return (before != nullptr ? *before : defaults).colorProfile == (after != nullptr ? *after : defaults).colorProfile;
+    }
+
     bool sameOutputTearingPolicy(const OutputRule* before, const OutputRule* after) {
       static const OutputRule defaults;
       const OutputRule& lhs = before != nullptr ? *before : defaults;
@@ -280,6 +285,7 @@ namespace andromeda {
     return {
         .outputState = outputState,
         .lidHold = outputNamesChanged || outputProjectionChanged(before, after, sameOutputLidClose),
+        .colorProfile = outputNamesChanged || outputProjectionChanged(before, after, sameOutputColorProfile),
         .tearingPolicy = tearingPolicy,
         .directScanoutPolicy = directScanoutPolicy,
         .workspaceInventory = workspaceInventory,
@@ -313,6 +319,7 @@ namespace andromeda {
     return {
         .outputState = true,
         .lidHold = true,
+        .colorProfile = true,
         .tearingPolicy = true,
         .directScanoutPolicy = true,
         .workspaceInventory = true,
@@ -432,6 +439,7 @@ namespace andromeda {
     };
     add(outputState, "output state");
     add(lidHold, "lid hold");
+    add(colorProfile, "color profile");
     add(tearingPolicy, "tearing policy");
     add(directScanoutPolicy, "direct scanout policy");
     add(workspaceInventory, "workspace inventory");

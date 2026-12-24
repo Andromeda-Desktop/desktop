@@ -474,6 +474,22 @@ ANDROMEDA_TEST(lidCloseOnlyReconcilesTheLidHold) {
   CHECK(!effects.outputState);
 }
 
+// A profile only redraws: applying output state would modeset the display.
+ANDROMEDA_TEST(colorProfileOnlyLoadsTheProfile) {
+  Config before;
+  OutputRule panel;
+  panel.name = "eDP-1";
+  before.outputs.push_back(panel);
+  Config after = before;
+  after.outputs.front().colorProfile = "/usr/share/color/icc/panel.icc";
+
+  const ConfigEffects effects = ConfigEffects::between(before, after);
+  CHECK(effects.colorProfile);
+  CHECK(!effects.outputState);
+  CHECK(ConfigEffects::between(after, before).colorProfile);
+  CHECK(!ConfigEffects::between(after, after).colorProfile);
+}
+
 ANDROMEDA_TEST(layoutGapDoesNotReapplyOutputState) {
   const Config before;
   Config after;

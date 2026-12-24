@@ -58,9 +58,11 @@
         [output] config keys: "vrr" (disabled, always, fullscreen), "hdr" (off,
         on, auto, fullscreen), "sdr_white" (80 to 1000), "tearing",
         "workspaces" (dynamic or a count from 1 to 64), "min_workspaces",
-        "cyclic_workspaces", "workspace_axis" (vertical, horizontal), and
-        "lid_close" (disable, keep; built-in panels only; default keep). An
-        empty value removes the saved key. Saved in displays.toml under the
+        "cyclic_workspaces", "workspace_axis" (vertical, horizontal),
+        "lid_close" (disable, keep; built-in panels only; default keep), and
+        "color_profile" (the absolute path of an ICC profile, or "display"
+        for the colors the display describes itself). An empty value removes
+        the saved key. Saved in displays.toml under the
         display's descriptor. Answered by property events and done, or by
         failed.
       </description>
@@ -88,7 +90,13 @@
         with "fullscreen". The read-only key "lid_hold" is "1" while this
         built-in panel is off the desktop only because a closed lid holds it
         (lid_close = disable), so opening the lid brings it back, else empty;
-        it is also sent when that changes.
+        it is also sent when that changes. The read-only key
+        "color_profile_state" is "on" while a color profile corrects the
+        display, "hdr" while it waits because the display shows HDR, and
+        "failed" when the file cannot be used, else empty;
+        "color_profile_name" is the description stored in the profile. The
+        read-only key "native_colors" is "1" when the display describes its
+        own colors.
       </description>
       <arg name="target" type="string"/>
       <arg name="key" type="string"/>

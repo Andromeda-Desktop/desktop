@@ -40,7 +40,7 @@ namespace andromeda {
       return nullptr;
     }
 
-    enum class PropertyKind : uint8_t { Bool, Int, Real, Choice, Workspaces };
+    enum class PropertyKind : uint8_t { Bool, Int, Real, Choice, Workspaces, ColorProfile };
 
     constexpr std::array<std::string_view, 3> kVrr = {"disabled", "always", "fullscreen"};
     constexpr std::array<std::string_view, 4> kHdr = {"off", "on", "auto", "fullscreen"};
@@ -54,6 +54,9 @@ namespace andromeda {
       }
       if (key == "hdr") {
         return std::string(kHdr[static_cast<size_t>(rule.hdr)]);
+      }
+      if (key == "color_profile") {
+        return rule.colorProfile;
       }
       if (key == "sdr_white") {
         return std::format("{:g}", rule.sdrWhite);
@@ -98,6 +101,7 @@ namespace andromeda {
         PropertySpec{"cyclic_workspaces", PropertyKind::Bool},
         PropertySpec{"workspace_axis", PropertyKind::Choice, 0, 0, kAxis},
         PropertySpec{"lid_close", PropertyKind::Choice, 0, 0, kLidClose},
+        PropertySpec{"color_profile", PropertyKind::ColorProfile},
     };
 
     std::optional<SavedProperty> parseProperty(const PropertySpec& spec, std::string_view text) {
@@ -131,6 +135,11 @@ namespace andromeda {
         }
         return SavedProperty{value};
       }
+      case PropertyKind::ColorProfile:
+        if (text == kNativeColorProfile || text.starts_with('/')) {
+          return SavedProperty{std::string(text)};
+        }
+        return std::nullopt;
       case PropertyKind::Choice:
         if (std::ranges::find(spec.choices, text) != spec.choices.end()) {
           return SavedProperty{std::string(text)};
@@ -246,6 +255,13 @@ namespace andromeda {
       reject(std::format("'{}' is not a valid {}", value, key));
       return;
     }
+    // Settings learns here why a file it was given is no profile; a saved one that goes bad later shows as failed.
+    if (spec->kind == PropertyKind::ColorProfile && !value.empty()) {
+      if (const ColorProfile profile = loadColorProfile(value, output->wlr()->default_primaries); !profile.error.empty()) {
+        reject(profile.error);
+        return;
+      }
+    }
     const std::string name = savedOutputName(output->identity());
     const ConfigOwnedOutput owned = configOwnedOutput(config(), configRootOutputTables(), output->identity());
     if (owned.sets(key)) {
@@ -326,6 +342,13 @@ namespace andromeda {
         : std::string();
     dsk_output_manager_v1_send_property(resource, output.wlr()->name, "refresh_cap", cap.c_str());
     dsk_output_manager_v1_send_property(resource, output.wlr()->name, "lid_hold", m_server.lidHoldShown(output) ? "1" : "");
+    const ColorProfile& profile = output.colorProfile();
+    dsk_output_manager_v1_send_property(resource, output.wlr()->name, "color_profile_name", profile.name.c_str());
+    dsk_output_manager_v1_send_property(
+        resource, output.wlr()->name, "color_profile_state",
+        profile.setting.empty() ? "" : !profile.error.empty() ? "failed" : output.hdrActive() ? "hdr" : "on"
+    );
+    dsk_output_manager_v1_send_property(resource, output.wlr()->name, "native_colors", output.describesColors() ? "1" : "");
     dsk_output_manager_v1_send_property(resource, output.wlr()->name, "fullscreen", output.fullscreenShown() ? "1" : "");
     dsk_output_manager_v1_send_property(
         resource, output.wlr()->name, "fullscreen_app", output.fullscreenApp().value_or("").c_str()

@@ -4,10 +4,12 @@
 #include "config/keybind_parse.h"
 #include "config/value_parse.h"
 #include "output/identity.h"
+#include "protocols/path_expand.h"
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <format>
 #include <optional>
 #include <string>
@@ -144,6 +146,27 @@ namespace andromeda {
           ),
           registry::real("scale", 0.25, 4.0, &O::scale),
           registry::choice("vrr", &O::vrr, outputVrrModes()),
+          custom<O>(
+              "color_profile", KeyDescription("string").withFormat("path"),
+              [](const toml::node& node, const std::string& path, O& target, registry::ReadContext&) {
+                const auto value = node.value<std::string>();
+                if (!value) {
+                  warnAt(node.source(), R"(ignoring {} (expected "display", "none" or the path of an ICC profile))", path);
+                  return;
+                }
+                if (*value == "none" || *value == "display") {
+                  target.colorProfile = *value == "none" ? "" : *value;
+                  return;
+                }
+                const std::filesystem::path file = paths::expandHome(paths::expandEnvironment(*value));
+                if (!file.is_absolute()) {
+                  warnAt(node.source(), "ignoring {} (the path of an ICC profile starts with / or ~)", path);
+                  return;
+                }
+                target.colorProfile = file.lexically_normal().string();
+              },
+              [](const O&) { return nlohmann::ordered_json("none"); }
+          ),
           registry::choice("hdr", &O::hdr, hdrModes()),
           registry::real("sdr_white", 80.0, 1000.0, &O::sdrWhite),
           registry::choice(

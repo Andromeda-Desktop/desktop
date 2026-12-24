@@ -3,6 +3,7 @@
 #include "wlr.h"
 
 #include <algorithm>
+#include <andromedafx/render/color_profile.h>
 #include <cmath>
 #include <utility>
 
@@ -98,12 +99,15 @@ namespace andromeda {
 
   bool renderMirrorFrame(
       wlr_output* target, wlr_renderer* renderer, wlr_buffer* frame, wl_output_transform sourceTransform,
-      wlr_output_state& state
+      wlr_output_state& state, wlr_color_transform* display
   ) {
-    wlr_render_pass* pass = wlr_output_begin_render_pass(target, &state, nullptr);
+    wlr_buffer_pass_options options{};
+    options.color_transform = display;
+    wlr_render_pass* pass = wlr_output_begin_render_pass(target, &state, &options);
     if (pass == nullptr) {
       return false;
     }
+    fx_render_pass_capture_untransformed(pass);
     wlr_texture* texture =
         drawMirrorFrame(pass, renderer, frame, sourceTransform, target->width, target->height, target->transform);
     const bool ok = wlr_render_pass_submit(pass);

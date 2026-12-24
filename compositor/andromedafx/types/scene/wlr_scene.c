@@ -6291,7 +6291,7 @@ static bool prepare_output_fade(struct render_data* data) {
   }
   struct fx_gles_render_pass* pass = fx_get_render_pass(data->render_pass);
   struct wlr_scene_buffer* held = wlr_scene_buffer_from_node(top->node);
-  if (pass->has_color_transform || !data->output->scene->calculate_visibility
+  if (pass->color_transform != NULL || !data->output->scene->calculate_visibility
       || held->wait_timeline != NULL || held->texture == NULL
       || outer_animation(top->node, NULL, pass->buffer->renderer) != NULL
       || fx_get_texture(held->texture)->target != GL_TEXTURE_2D) {
@@ -7256,6 +7256,8 @@ static void scene_output_dirty_optimized_blur(struct wlr_scene_output* output, s
     wl_list_for_each(child, &tree->children, link) { scene_output_dirty_optimized_blur(output, child); }
   }
 }
+
+void wlr_scene_output_damage_all(struct wlr_scene_output* scene_output) { scene_output_damage_whole(scene_output); }
 
 void wlr_scene_output_set_sdr_white_level(struct wlr_scene_output* scene_output, float nits) {
   assert(isfinite(nits) && nits >= 0.0f);
@@ -9052,11 +9054,12 @@ static bool scene_output_build_state(
   // The policy comes first: an output with scanout turned off reports that, whatever else is on screen.
   if (!scene_output->scene->direct_scanout || !scene_output->direct_scanout_enabled) {
     scanout_status = WLR_SCENE_DIRECT_SCANOUT_DISABLED;
+  } else if (options->color_transform != NULL) {
+    scanout_status = WLR_SCENE_DIRECT_SCANOUT_COLOR;
   } else if (options->capture_sdr) {
     scanout_status = WLR_SCENE_DIRECT_SCANOUT_CAPTURE;
   } else if (
-      options->color_transform != NULL
-      || render_gamma_lut
+      render_gamma_lut
       || scene_output_hdr_white_point_active(scene_output, output_pending_image_description(output, state))
   ) {
     scanout_status = WLR_SCENE_DIRECT_SCANOUT_COLOR;
@@ -9276,7 +9279,7 @@ static bool scene_output_build_state(
   pixman_region32_subtract(&recorded, &render_data.damage, &recorded);
   pixman_region32_union(&backdrop, &backdrop, &recorded);
   pixman_region32_fini(&recorded);
-  fx_pass->output_buffer->capture_sdr = options->capture_sdr && fx_pass->has_color_transform;
+  fx_pass->output_buffer->capture_sdr = options->capture_sdr && fx_pass->color_transform != NULL;
   bool should_compensate_blur = false;
   if (pixman_region32_not_empty(&render_data.damage)) {
     // Blur artifact prevention

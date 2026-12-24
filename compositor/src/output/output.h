@@ -8,6 +8,7 @@
 #include "config/value_parse.h"
 #include "core/dirty.h"
 #include "layer/role_inks.h"
+#include "output/color_profile.h"
 #include "output/configured_commit.h"
 #include "output/cursor_plane_pace.h"
 #include "output/direct_scanout.h"
@@ -274,6 +275,13 @@ namespace andromeda {
     [[nodiscard]] View* tearingCandidate() const;
     void resetTearingState();
     void applyDirectScanoutConfig();
+    // Loads the configured color profile when it changed.
+    void applyColorProfileConfig();
+    [[nodiscard]] const ColorProfile& colorProfile() const { return m_colorProfile; }
+    // A pixel (R G B) of the last frame as the display gets it, in buffer coordinates; nullopt without one.
+    [[nodiscard]] std::optional<std::array<uint8_t, 3>> displayPixelForTest(int x, int y) const;
+    // Whether the display describes its own colors, for color_profile = "display".
+    [[nodiscard]] bool describesColors() const;
     void applyCursorConfig();
     // Compare the live hardware cursor against the snapshot and, when it
     // changed and a cursor-metadata consumer wants it, damage the box it left
@@ -505,6 +513,11 @@ namespace andromeda {
     StallProbe m_stallProbe;
     ConfiguredCommit m_configuredCommit;
     bool m_gammaDirty = false;
+    ColorProfile m_colorProfile;
+    bool m_colorProfileWaits = false; // HDR was on at the last commit
+    // The transform from desktop content to this display's colors, or null. An HDR display takes standard colors and
+    // corrects them itself.
+    [[nodiscard]] wlr_color_transform* displayTransform(bool hdr) const;
     bool m_softwareCursorLocked = false;
     bool m_hadCursorPlane = false;
     std::optional<int> m_cursorPlaneFrames;

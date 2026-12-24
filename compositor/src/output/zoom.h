@@ -39,9 +39,11 @@ namespace andromeda {
   [[nodiscard]] wlr_fbox zoomBox(double pointerX, double pointerY, double width, double height, double factor);
 
   // Scales `box` (output-local layout coordinates, `scale` buffer pixels per unit) of `frame` up to fill a buffer from
-  // `swapchain`, which then replaces the frame in `state`. Returns false, leaving `state` as it was, if it cannot.
+  // `swapchain`, which then replaces the frame in `state`. `display` corrects the result for the display, or is null.
+  // Returns false, leaving `state` as it was, if it cannot.
   bool renderZoom(
-      wlr_renderer* renderer, wlr_swapchain* swapchain, wlr_output_state& state, const wlr_fbox& box, float scale
+      wlr_renderer* renderer, wlr_swapchain* swapchain, wlr_output_state& state, const wlr_fbox& box, float scale,
+      wlr_color_transform* display
   );
 
 } // namespace andromeda

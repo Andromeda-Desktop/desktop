@@ -2,6 +2,8 @@
 #include "render_fixture.h"
 #include "util/time.h"
 
+#include <andromedafx/render/color_profile.h>
+
 #include <wlr/interfaces/wlr_buffer.h>
 #include <drm/vgem_drm.h>
 #include <fcntl.h>
@@ -2164,6 +2166,195 @@ out:
   return ok;
 }
 
+// The table is sampled exactly at its steps, and grey inputs between them stay grey.
+static bool test_lut_3d_math(void) {
+  enum { DIM = 3 };
+  uint16_t lut[DIM * DIM * DIM * 3];
+  for (int b = 0; b < DIM; b++) {
+    for (int g = 0; g < DIM; g++) {
+      for (int r = 0; r < DIM; r++) {
+        uint16_t* value = &lut[3 * ((b * DIM + g) * DIM + r)];
+        // Channels swapped, and only the grey diagonal bent.
+        const bool grey = r == g && g == b;
+        value[0] = grey && r == 1 ? 20000 : b * UINT16_MAX / (DIM - 1);
+        value[1] = grey && r == 1 ? 20000 : r * UINT16_MAX / (DIM - 1);
+        value[2] = grey && r == 1 ? 20000 : g * UINT16_MAX / (DIM - 1);
+      }
+    }
+  }
+  struct wlr_color_transform* transform = fx_color_transform_init_lut_3d(DIM, lut);
+  if (!check(transform != NULL, "create a 3D table")) {
+    return false;
+  }
+  const struct {
+    float in[3], out[3];
+  } samples[] = {
+      {{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}},
+      {{1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}},
+      {{1.0f, 0.5f, 0.0f}, {0.0f, 1.0f, 0.5f}},
+      {{0.5f, 0.5f, 0.5f}, {20000.0f / 65535.0f, 20000.0f / 65535.0f, 20000.0f / 65535.0f}},
+      {{0.25f, 0.25f, 0.25f}, {10000.0f / 65535.0f, 10000.0f / 65535.0f, 10000.0f / 65535.0f}},
+      {{0.75f, 0.0f, 0.0f}, {0.0f, 0.75f, 0.0f}},
+      // Out of range inputs clamp to the cube.
+      {{2.0f, -1.0f, 0.0f}, {0.0f, 1.0f, 0.0f}},
+  };
+  bool ok = true;
+  for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
+    float out[3];
+    wlr_color_transform_eval(transform, out, samples[i].in);
+    for (int c = 0; c < 3; c++) {
+      if (fabsf(out[c] - samples[i].out[c]) > 0.0005f) {
+        fprintf(stderr, "FAIL: sample %zu channel %d: %f, expected %f\n", i, c, out[c], samples[i].out[c]);
+        ok = false;
+      }
+    }
+  }
+  wlr_color_transform_unref(transform);
+  ok = check(fx_color_transform_init_lut_3d(1, lut) == NULL, "a table of one step is refused") && ok;
+  ok = check(fx_color_transform_init_lut_3d(FX_COLOR_LUT_3D_MAX_DIM + 1, lut) == NULL, "a table too wide is refused") && ok;
+  return ok;
+}
+
+static const struct wlr_color_primaries display_p3 = {
+    .red = {0.680f, 0.320f},
+    .green = {0.265f, 0.690f},
+    .blue = {0.150f, 0.060f},
+    .white = {0.3127f, 0.3290f},
+};
+
+// A wide display gets sRGB red as a mix of its own primaries, and white and grey stay its own.
+static bool test_display_primaries_math(void) {
+  struct wlr_color_transform* transform = fx_color_transform_init_display_primaries(&display_p3);
+  if (transform == NULL) {
+    fprintf(stderr, "SKIP: built without lcms2\n");
+    return true;
+  }
+  const struct {
+    const char* name;
+    float in[3], out[3];
+  } samples[] = {
+      {"black", {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}},
+      {"grey", {0.5f, 0.5f, 0.5f}, {0.5f, 0.5f, 0.5f}},
+      {"white", {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}},
+      // sRGB red in linear P3 is 0.8225, 0.0332, 0.0171.
+      {"red", {1.0f, 0.0f, 0.0f}, {0.9150f, 0.2127f, 0.1573f}},
+  };
+  bool ok = true;
+  for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
+    float out[3];
+    wlr_color_transform_eval(transform, out, samples[i].in);
+    for (int c = 0; c < 3; c++) {
+      if (fabsf(out[c] - samples[i].out[c]) > 0.004f) {
+        fprintf(stderr, "FAIL: %s channel %d: %f, expected %f\n", samples[i].name, c, out[c], samples[i].out[c]);
+        ok = false;
+      }
+    }
+  }
+  wlr_color_transform_unref(transform);
+  char name[8];
+  ok = check(
+           fx_color_transform_init_display_icc("not a profile", 13, name, sizeof(name)) == NULL,
+           "a file that is no profile is refused"
+       )
+      && ok;
+  return ok;
+}
+
+static bool submit_translucent_frame(struct wlr_render_pass* pass) {
+  wlr_render_pass_add_rect(
+      pass,
+      &(struct wlr_render_rect_options){
+          .box = {.width = TEST_WIDTH, .height = TEST_HEIGHT},
+          .color = {.r = 0.9f, .g = 0.3f, .b = 0.1f, .a = 1.0f},
+          .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+      }
+  );
+  wlr_render_pass_add_rect(
+      pass,
+      &(struct wlr_render_rect_options){
+          .box = {.width = TEST_WIDTH / 2, .height = TEST_HEIGHT},
+          .color = {.r = 0.1f, .g = 0.2f, .b = 0.4f, .a = 0.5f},
+      }
+  );
+  return wlr_render_pass_submit(pass);
+}
+
+// With a display profile the content blends as without one, the display shows it corrected, and a capture reads it
+// uncorrected.
+static bool test_display_profile(struct fixture* fixture) {
+  bool ok = true;
+  struct wlr_buffer* plain = create_output_buffer(fixture, DRM_FORMAT_XRGB8888, TEST_WIDTH, TEST_HEIGHT);
+  struct wlr_buffer* shown = create_output_buffer(fixture, DRM_FORMAT_XRGB8888, TEST_WIDTH, TEST_HEIGHT);
+  struct wlr_color_transform* table = fx_color_transform_init_display_primaries(&display_p3);
+  // A calibration that lowers blue follows the table.
+  const uint16_t ramp[2] = {0, UINT16_MAX}, low[2] = {0, UINT16_MAX * 4 / 5};
+  struct wlr_color_transform* curves = wlr_color_transform_init_lut_3x1d(2, ramp, ramp, low);
+  struct wlr_color_transform* transform = NULL;
+  if (table == NULL) {
+    fprintf(stderr, "SKIP: built without lcms2\n");
+    goto out;
+  }
+  struct wlr_color_transform* parts[] = {table, curves};
+  if (!check(plain != NULL && shown != NULL, "allocate profile targets")
+      || !check(curves != NULL && color_transform_compose(&transform, parts, 2), "compose a display profile")) {
+    ok = false;
+    goto out;
+  }
+
+  struct wlr_render_pass* pass = wlr_renderer_begin_buffer_pass(fixture->renderer, plain, NULL);
+  ok = check(pass != NULL && submit_translucent_frame(pass), "render without a profile") && ok;
+  const struct wlr_buffer_pass_options options = {.color_transform = transform};
+  pass = fx_renderer_begin_output_buffer_pass(fixture->output, shown, &options);
+  if (!check(pass != NULL, "begin a pass with a profile")) {
+    ok = false;
+    goto out;
+  }
+  struct fx_gles_render_pass* fx_pass = fx_get_render_pass(pass);
+  ok = check(!fx_pass->has_color_transform, "a profile keeps encoded blending") && ok;
+  ok = check(fx_pass->buffer->drm_format == DRM_FORMAT_XRGB8888, "a profile blends in the output's format") && ok;
+  ok = check(fx_pass->needs_full_damage, "the first pass with a profile draws everything") && ok;
+  fx_render_pass_capture_untransformed(pass);
+  ok = check(submit_translucent_frame(pass), "render with a profile") && ok;
+
+  for (int side = 0; side < 2 && ok; side++) {
+    const int x = side == 0 ? TEST_WIDTH / 4 : TEST_WIDTH * 3 / 4;
+    uint8_t before[4], display[4], capture[4];
+    ok = fixture_read_display_pixel(fixture, plain, x, 2, before)
+        && fixture_read_display_pixel(fixture, shown, x, 2, display)
+        && fixture_read_pixel(fixture, shown, x, 2, capture);
+    if (!ok) {
+      break;
+    }
+    // Bytes are B G R A.
+    const float in[3] = {before[2] / 255.0f, before[1] / 255.0f, before[0] / 255.0f};
+    float out[3];
+    wlr_color_transform_eval(transform, out, in);
+    const uint8_t expected[4] = {to_u8(out[2]), to_u8(out[1]), to_u8(out[0]), display[3]};
+    before[3] = capture[3];
+    ok = check(codes_close(display, expected, 1), "the display gets the corrected color") && ok;
+    ok = check(codes_close(capture, before, 0), "a capture reads the uncorrected color") && ok;
+  }
+
+  // Back to no profile and on again: nothing drawn with the other way stays valid.
+  pass = fx_renderer_begin_output_buffer_pass(fixture->output, plain, NULL);
+  ok = check(pass != NULL && submit_translucent_frame(pass), "render without the profile again") && ok;
+  pass = fx_renderer_begin_output_buffer_pass(fixture->output, shown, &options);
+  ok = check(pass != NULL && fx_get_render_pass(pass)->needs_full_damage, "a profile set again draws everything") && ok;
+  ok = check(pass != NULL && submit_translucent_frame(pass), "render with the profile again") && ok;
+
+out:
+  wlr_color_transform_unref(transform);
+  wlr_color_transform_unref(curves);
+  wlr_color_transform_unref(table);
+  if (plain != NULL) {
+    wlr_buffer_drop(plain);
+  }
+  if (shown != NULL) {
+    wlr_buffer_drop(shown);
+  }
+  return ok;
+}
+
 static bool test_output_lut_cache(struct fixture* fixture) {
   bool ok = true;
   const uint16_t ramp_a[2] = {0, UINT16_MAX};
@@ -3570,6 +3761,12 @@ int main(int argc, char* argv[]) {
   if (strcmp(argv[1], "hdr-white-point-math") == 0) {
     return test_hdr_white_point_math() ? EXIT_SUCCESS : EXIT_FAILURE;
   }
+  if (strcmp(argv[1], "lut-3d-math") == 0) {
+    return test_lut_3d_math() ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
+  if (strcmp(argv[1], "display-primaries-math") == 0) {
+    return test_display_primaries_math() ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
 
   struct fixture fixture;
   if (!fixture_init(&fixture)) {
@@ -3647,6 +3844,8 @@ int main(int argc, char* argv[]) {
     ok = test_optimized_blur_format_cache(&fixture);
   } else if (strcmp(argv[1], "shared-output-buffers") == 0) {
     ok = test_shared_output_buffers(&fixture);
+  } else if (strcmp(argv[1], "display-profile") == 0) {
+    ok = test_display_profile(&fixture);
   } else if (strcmp(argv[1], "output-lut-cache") == 0) {
     ok = test_output_lut_cache(&fixture);
   } else if (strcmp(argv[1], "shared-sdr-capture") == 0) {

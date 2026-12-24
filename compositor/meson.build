@@ -1127,6 +1127,7 @@ core_sources = files(
   'src/server/syncobj_unmap_release.cpp',
   'src/server/actions.cpp',
   'src/output/mirror.cpp',
+  'src/output/color_profile.cpp',
   'src/output/zoom.cpp',
   'src/server/effects.cpp',
   'src/output/output.cpp',

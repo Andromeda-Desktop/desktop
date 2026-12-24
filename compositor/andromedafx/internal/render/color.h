@@ -11,6 +11,8 @@ enum wlr_color_transform_type {
   COLOR_TRANSFORM_LUT_3X1D,
   COLOR_TRANSFORM_MATRIX,
   COLOR_TRANSFORM_PIPELINE,
+  // Not in wlroots: last, so the types it knows keep their values.
+  COLOR_TRANSFORM_LUT_3D,
 };
 
 struct wlr_color_transform {
@@ -38,6 +40,22 @@ struct wlr_color_transform_lut_3x1d {
   struct wlr_color_transform base;
 
   uint16_t* lut_3x1d;
+  size_t dim;
+};
+
+/**
+ * One table over the whole color cube, `dim` steps along each channel. Unlike
+ * the transforms above it takes sRGB-encoded color, so the content under it is
+ * blended the way it is without a transform.
+ *
+ * The three output channels of an input step start at:
+ *
+ *     offset = 3 * (blue_index * dim * dim + green_index * dim + red_index)
+ */
+struct wlr_color_transform_lut_3d {
+  struct wlr_color_transform base;
+
+  uint16_t* lut_3d;
   size_t dim;
 };
 
@@ -81,6 +99,13 @@ struct wlr_color_transform_inverse_eotf* wlr_color_transform_inverse_eotf_from_b
  * COLOR_TRANSFORM_LUT_3X1D.
  */
 struct wlr_color_transform_lut_3x1d* color_transform_lut_3x1d_from_base(struct wlr_color_transform* tr);
+
+/**
+ * Get a struct wlr_color_transform_lut_3d from a generic
+ * struct wlr_color_transform. Asserts that the base type is
+ * COLOR_TRANSFORM_LUT_3D.
+ */
+struct wlr_color_transform_lut_3d* color_transform_lut_3d_from_base(struct wlr_color_transform* tr);
 
 /**
  * Create a simplified / normalized wlr_color_transform pipeline.

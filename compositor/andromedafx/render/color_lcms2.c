@@ -1,7 +1,9 @@
 #include "render/color.h"
 
+#include <andromedafx/render/color_profile.h>
 #include <assert.h>
 #include <lcms2.h>
+#include <math.h>
 #include <stdlib.h>
 #include <wlr/render/color.h>
 #include <wlr/util/log.h>
@@ -107,4 +109,153 @@ struct wlr_color_transform_lcms2* color_transform_lcms2_from_base(struct wlr_col
 
 void color_transform_lcms2_eval(struct wlr_color_transform_lcms2* tr, float out[static 3], const float in[static 3]) {
   cmsDoTransform(tr->lcms, in, out, 1);
+}
+
+// Steps of the color cube a display transform is sampled at, and of its calibration curves.
+#define DISPLAY_LUT_DIM 33
+#define CALIBRATION_LUT_DIM 1024
+
+static cmsHPROFILE create_gamma22_profile(cmsContext ctx, const cmsCIExyY* white, const cmsCIExyYTRIPLE* primaries) {
+  cmsToneCurve* gamma = cmsBuildGamma(ctx, 2.2);
+  if (gamma == NULL) {
+    return NULL;
+  }
+  cmsToneCurve* curves[] = {gamma, gamma, gamma};
+  cmsHPROFILE profile = cmsCreateRGBProfileTHR(ctx, white, primaries, curves);
+  cmsFreeToneCurve(gamma);
+  return profile;
+}
+
+static struct wlr_color_transform* create_display_lut(cmsContext ctx, cmsHPROFILE display) {
+  cmsHPROFILE content = create_gamma22_profile(ctx, &srgb_whitepoint, &srgb_primaries);
+  if (content == NULL) {
+    return NULL;
+  }
+  // The curves are sampled below: lcms2 must not approximate them itself first.
+  cmsHTRANSFORM lcms = cmsCreateTransformTHR(
+      ctx, content, TYPE_RGB_FLT, display, TYPE_RGB_16, INTENT_RELATIVE_COLORIMETRIC,
+      cmsFLAGS_BLACKPOINTCOMPENSATION | cmsFLAGS_NOOPTIMIZE
+  );
+  cmsCloseProfile(content);
+  if (lcms == NULL) {
+    return NULL;
+  }
+
+  const size_t steps = DISPLAY_LUT_DIM;
+  struct wlr_color_transform* transform = NULL;
+  uint16_t* lut = malloc(steps * steps * steps * 3 * sizeof(uint16_t));
+  if (lut != NULL) {
+    for (size_t b = 0; b < steps; b++) {
+      for (size_t g = 0; g < steps; g++) {
+        float row[DISPLAY_LUT_DIM * 3];
+        for (size_t r = 0; r < steps; r++) {
+          row[r * 3] = (float)r / (float)(steps - 1);
+          row[r * 3 + 1] = (float)g / (float)(steps - 1);
+          row[r * 3 + 2] = (float)b / (float)(steps - 1);
+        }
+        cmsDoTransform(lcms, row, &lut[(b * steps + g) * steps * 3], steps);
+      }
+    }
+    transform = fx_color_transform_init_lut_3d(steps, lut);
+    free(lut);
+  }
+  cmsDeleteTransform(lcms);
+  return transform;
+}
+
+// The curves a calibration loads into the graphics card, or NULL when the profile holds none.
+static struct wlr_color_transform* create_calibration_lut(cmsHPROFILE display) {
+  cmsToneCurve** curves = cmsReadTag(display, cmsSigVcgtTag);
+  if (curves == NULL || curves[0] == NULL || curves[1] == NULL || curves[2] == NULL) {
+    return NULL;
+  }
+  uint16_t* lut = malloc(CALIBRATION_LUT_DIM * 3 * sizeof(uint16_t));
+  if (lut == NULL) {
+    return NULL;
+  }
+  for (size_t channel = 0; channel < 3; channel++) {
+    for (size_t i = 0; i < CALIBRATION_LUT_DIM; i++) {
+      const float value = cmsEvalToneCurveFloat(curves[channel], (float)i / (float)(CALIBRATION_LUT_DIM - 1));
+      lut[channel * CALIBRATION_LUT_DIM + i] =
+          (uint16_t)(fminf(fmaxf(value, 0.0f), 1.0f) * (float)UINT16_MAX + 0.5f);
+    }
+  }
+  struct wlr_color_transform* transform = wlr_color_transform_init_lut_3x1d(
+      CALIBRATION_LUT_DIM, lut, lut + CALIBRATION_LUT_DIM, lut + 2 * CALIBRATION_LUT_DIM
+  );
+  free(lut);
+  return transform;
+}
+
+struct wlr_color_transform*
+fx_color_transform_init_display_icc(const void* data, size_t size, char* name, size_t name_size) {
+  if (name_size > 0) {
+    name[0] = '\0';
+  }
+  cmsContext ctx = cmsCreateContext(NULL, NULL);
+  if (ctx == NULL) {
+    return NULL;
+  }
+  cmsSetLogErrorHandlerTHR(ctx, handle_lcms_error);
+
+  struct wlr_color_transform* result = NULL;
+  cmsHPROFILE display = cmsOpenProfileFromMemTHR(ctx, data, size);
+  if (display == NULL) {
+    goto out;
+  }
+  // Working spaces such as Adobe RGB come as color space profiles; a display can be set to one.
+  const cmsProfileClassSignature device_class = cmsGetDeviceClass(display);
+  if ((device_class != cmsSigDisplayClass && device_class != cmsSigColorSpaceClass)
+      || cmsGetColorSpace(display) != cmsSigRgbData) {
+    wlr_log(WLR_ERROR, "The ICC profile is not for an RGB display");
+    goto out;
+  }
+
+  struct wlr_color_transform* lut = create_display_lut(ctx, display);
+  if (lut == NULL) {
+    goto out;
+  }
+  struct wlr_color_transform* calibration = create_calibration_lut(display);
+  struct wlr_color_transform* parts[] = {lut, calibration};
+  if (!color_transform_compose(&result, parts, 2)) {
+    result = NULL;
+  }
+  wlr_color_transform_unref(lut);
+  wlr_color_transform_unref(calibration);
+  if (result != NULL && name_size > 0) {
+#if LCMS_VERSION >= 2160
+    cmsGetProfileInfoUTF8(display, cmsInfoDescription, "en", "US", name, name_size);
+#else
+    cmsGetProfileInfoASCII(display, cmsInfoDescription, "en", "US", name, name_size);
+#endif
+  }
+
+out:
+  if (display != NULL) {
+    cmsCloseProfile(display);
+  }
+  cmsDeleteContext(ctx);
+  return result;
+}
+
+struct wlr_color_transform* fx_color_transform_init_display_primaries(const struct wlr_color_primaries* primaries) {
+  cmsContext ctx = cmsCreateContext(NULL, NULL);
+  if (ctx == NULL) {
+    return NULL;
+  }
+  cmsSetLogErrorHandlerTHR(ctx, handle_lcms_error);
+  const cmsCIExyY white = {primaries->white.x, primaries->white.y, 1};
+  const cmsCIExyYTRIPLE rgb = {
+      .Red = {primaries->red.x, primaries->red.y, 1},
+      .Green = {primaries->green.x, primaries->green.y, 1},
+      .Blue = {primaries->blue.x, primaries->blue.y, 1},
+  };
+  struct wlr_color_transform* result = NULL;
+  cmsHPROFILE display = create_gamma22_profile(ctx, &white, &rgb);
+  if (display != NULL) {
+    result = create_display_lut(ctx, display);
+    cmsCloseProfile(display);
+  }
+  cmsDeleteContext(ctx);
+  return result;
 }
