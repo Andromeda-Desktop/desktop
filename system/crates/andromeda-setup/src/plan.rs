@@ -9,11 +9,12 @@ use crate::file::{Data, Setup, Trees};
 use crate::filter::{Home, Inputs, Options, RawFile, admit, admit_picture, built_in, natural};
 use crate::gather::{Pictures, sha256};
 use crate::scopes::{Nodes, Scopes, Seg, all_tables, show_path};
-use crate::{Fail, LeftOut, Part, Reason};
+use crate::switch::managed;
+use crate::{Fail, LeftOut, Part, Reason, own};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use toml::{Table, Value};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,10 +71,30 @@ pub struct Here<'a> {
     pub merged: &'a Trees,
     /// The layers in use, per owner.
     pub layers: &'a Trees,
-    /// The text of every file the plan may write, by `<root>/<path>`; `None` when there is none.
+    /// The text of every file the plan may write, by `<root>/<path>` or `home/<path>`; `None` when there is none.
     pub own: &'a BTreeMap<String, Option<Vec<u8>>>,
+    /// How each `home/<path>` of `own` stands.
+    pub home: &'a BTreeMap<String, HomeFile>,
     /// The spelling of each shortcut the compositor's settings file writes.
     pub chords: &'a Forms,
+}
+
+/// Why one of your own files cannot be written here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Block {
+    Left(Reason),
+    /// A file where a folder should be, or a folder where the file should be.
+    Managed(PathBuf),
+}
+
+/// One of your own files as it stands here.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HomeFile {
+    pub exists: bool,
+    pub exec: bool,
+    /// The folders above it that are not there, outermost first.
+    pub missing: Vec<String>,
+    pub blocked: Option<Block>,
 }
 
 impl Here<'_> {
@@ -82,7 +103,7 @@ impl Here<'_> {
     }
 
     fn change(&self, entry: &str, new: Option<Vec<u8>>) -> Change {
-        Change { old: self.text(entry).map(<[u8]>::to_vec), new }
+        Change { old: self.text(entry).map(<[u8]>::to_vec), new, own: None }
     }
 
     /// `path` and, for a shortcut of the compositor, every other spelling of it that `document` writes.
@@ -152,6 +173,22 @@ pub struct Local<'a> {
 pub struct Change {
     pub old: Option<Vec<u8>>,
     pub new: Option<Vec<u8>>,
+    /// Set for one of your own files.
+    pub own: Option<OwnChange>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnChange {
+    /// Whether the owner may run the file, before and after.
+    pub exec: (bool, bool),
+    /// The folders that are there only for this file: they go with it when nothing else is in them.
+    pub made: Vec<String>,
+}
+
+impl Change {
+    pub fn unchanged(&self) -> bool {
+        self.old == self.new && self.own.as_ref().is_none_or(|own| own.exec.0 == own.exec.1)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -160,6 +197,17 @@ pub struct CommandUnit {
     pub path: String,
     pub text: String,
     pub taken: bool,
+    #[serde(flatten)]
+    pub own: Option<OwnUnit>,
+}
+
+/// What an entry of your own files brings.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct OwnUnit {
+    pub folder: bool,
+    pub files: usize,
+    /// How many of them are here already.
+    pub replaced: usize,
 }
 
 #[derive(Debug, PartialEq)]
@@ -292,7 +340,7 @@ impl Facts {
     }
 }
 
-fn lookup<'t>(table: Option<&'t Table>, path: &[String]) -> Option<&'t Value> {
+pub(crate) fn lookup<'t>(table: Option<&'t Table>, path: &[String]) -> Option<&'t Value> {
     let (leaf, folders) = path.split_last()?;
     let mut table = table?;
     for key in folders {
@@ -301,7 +349,7 @@ fn lookup<'t>(table: Option<&'t Table>, path: &[String]) -> Option<&'t Value> {
     table.get(leaf)
 }
 
-fn insert(table: &mut Table, path: &[String], value: Value) {
+pub(crate) fn insert(table: &mut Table, path: &[String], value: Value) {
     let Some((first, rest)) = path.split_first() else { return };
     if rest.is_empty() {
         table.insert(first.clone(), value);
@@ -317,7 +365,7 @@ fn insert(table: &mut Table, path: &[String], value: Value) {
 }
 
 /// Removes `path` and every table that leaves empty.
-fn remove(table: &mut Table, path: &[String]) {
+pub(crate) fn remove(table: &mut Table, path: &[String]) {
     let Some((first, rest)) = path.split_first() else { return };
     if rest.is_empty() {
         table.remove(first);
@@ -653,7 +701,12 @@ fn blob_bytes<'a>(setup: &'a Setup, name: &str) -> Option<&'a [u8]> {
 }
 
 /// The setup as the export rules let it in, for the parts given.
-fn admitted(scopes: &Scopes, file: &Setup, parts: BTreeSet<Part>, home: &Path) -> Result<(Setup, Vec<LeftOut>)> {
+pub(crate) fn admitted(
+    scopes: &Scopes,
+    file: &Setup,
+    parts: BTreeSet<Part>,
+    home: &Path,
+) -> Result<(Setup, Vec<LeftOut>)> {
     let mut files = Vec::new();
     for (name, blob) in file.files.iter().filter(|(name, _)| name.starts_with("files/")) {
         let Data::Bytes(bytes) = &blob.data else { anyhow::bail!("{name} was not read") };
@@ -665,6 +718,8 @@ fn admitted(scopes: &Scopes, file: &Setup, parts: BTreeSet<Part>, home: &Path) -
         andromeda: file.head.andromeda.clone(),
         files,
         left_out: Vec::new(),
+        own: file.head.own.clone(),
+        exec: file.files.iter().filter(|(_, blob)| blob.exec).map(|(name, _)| name.clone()).collect(),
     };
     let options = Options { parts, name: file.head.name.clone(), created: None };
     let mut pictures = Pictures::new(home);
@@ -678,8 +733,13 @@ fn file_text(setup: &Setup, name: &str) -> String {
 
 /// Every command of these settings and of the files `setup` carries, as a review shows it; none is taken.
 pub fn command_units(scopes: &Scopes, trees: &Trees, setup: &Setup) -> Vec<CommandUnit> {
-    let unit =
-        |owner: &str, path: String, text: String| CommandUnit { owner: owner.to_owned(), path, text, taken: false };
+    let unit = |owner: &str, path: String, text: String| CommandUnit {
+        owner: owner.to_owned(),
+        path,
+        text,
+        taken: false,
+        own: None,
+    };
     let mut out = Vec::new();
     for (owner, tree) in trees {
         for (path, found) in units(scopes, owner, Some(tree)) {
@@ -698,7 +758,82 @@ pub fn command_units(scopes: &Scopes, trees: &Trees, setup: &Setup) -> Vec<Comma
 pub fn command_names(scopes: &Scopes, file: &Setup, home: &Path) -> Result<BTreeSet<(String, String)>> {
     let (all, _) = admitted(scopes, file, applied(Part::ALL), home)?;
     let units = command_units(scopes, &effective(&all.trees, &all.lock), &all);
-    Ok(units.into_iter().map(|unit| (unit.owner, unit.path)).collect())
+    let own = own_units(&file.head.own, &all).into_keys().map(|entry| ("files".to_owned(), own_path(entry)));
+    Ok(units.into_iter().map(|unit| (unit.owner, unit.path)).chain(own).collect())
+}
+
+/// Your own files in a setup by the entry each belongs to: the entry name and the path below home.
+fn own_units<'s>(list: &'s [String], setup: &'s Setup) -> BTreeMap<&'s str, Vec<(&'s str, &'s str)>> {
+    let mut units: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::new();
+    for name in setup.files.keys() {
+        if let Some(relative) = name.strip_prefix(own::PREFIX) {
+            units.entry(own::entry_of(list, relative)).or_default().push((name.as_str(), relative));
+        }
+    }
+    units
+}
+
+/// How `--command files:PATH` and the list of commands name an entry.
+fn own_path(entry: &str) -> String {
+    format!("~/{entry}")
+}
+
+/// One command unit for each entry of your own files, and the changes of those that are taken.
+fn own_files(
+    admitted: &Admitted,
+    choice: &Choice,
+    here: &Here<'_>,
+    list: &[String],
+    picked: &mut Picked,
+    files: &mut BTreeMap<String, Change>,
+) -> Result<()> {
+    let all = &admitted.all;
+    let total: u64 =
+        all.files.iter().filter(|(name, _)| name.starts_with(own::PREFIX)).map(|(_, blob)| blob.size).sum();
+    for (entry, names) in own_units(list, all) {
+        let path = own_path(entry);
+        let taken =
+            choice.parts.contains(&Part::Files) || choice.commands.contains(&("files".to_owned(), path.clone()));
+        let (mut lines, mut replaced) = (Vec::new(), 0);
+        for &(name, relative) in &names {
+            let exists = here.home.get(&format!("home/{relative}")).is_some_and(|file| file.exists);
+            replaced += usize::from(exists);
+            let size = all.files.get(name).map_or(0, |blob| blob.size);
+            lines.push(format!("~/{relative}, {size} bytes, {}", if exists { "replaced" } else { "new" }));
+        }
+        let folder = names.iter().any(|&(_, relative)| relative != entry);
+        let own = Some(OwnUnit { folder, files: names.len(), replaced });
+        let text = lines.join("\n");
+        picked.commands.insert(CommandUnit { owner: "files".to_owned(), path: path.clone(), text, taken, own });
+        if !taken {
+            continue;
+        }
+        if total > own::LIMIT {
+            return Err(own::too_large(total));
+        }
+        picked.taken.insert(("files".to_owned(), path));
+        for (name, relative) in names {
+            let local = format!("home/{relative}");
+            let state = here.home.get(&local).with_context(|| format!("{local} was not looked at"))?;
+            match &state.blocked {
+                Some(Block::Left(reason)) => {
+                    let left = LeftOut { owner: "files".to_owned(), path: name.to_owned(), reason: *reason };
+                    picked.blocked.insert(left);
+                }
+                Some(Block::Managed(path)) => return Err(managed(path)),
+                None => {
+                    let Some(blob) = all.files.get(name) else { continue };
+                    let new = blob_bytes(all, name).map(<[u8]>::to_vec);
+                    let own = OwnChange { exec: (state.exec, blob.exec), made: state.missing.clone() };
+                    let change = Change { old: here.text(&local).map(<[u8]>::to_vec), new, own: Some(own) };
+                    if !change.unchanged() {
+                        files.insert(local, change);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The pictures the setup's settings name: `owner:path` to file name, and each file's cleaned bytes.
@@ -852,6 +987,8 @@ struct Picked {
     commands: BTreeSet<CommandUnit>,
     taken: BTreeSet<(String, String)>,
     needs_part: BTreeSet<LeftOut>,
+    /// Your own files that are taken but cannot be written here.
+    blocked: BTreeSet<LeftOut>,
     defaults: BTreeMap<Part, usize>,
 }
 
@@ -903,7 +1040,8 @@ fn pick(
             let taken = facts.command && choice.takes(owner, &shown);
             if facts.command {
                 let text = command_text(owner, &path, unit.value, &all);
-                picked.commands.insert(CommandUnit { owner: owner.clone(), path: shown.clone(), text, taken });
+                let unit = CommandUnit { owner: owner.clone(), path: shown.clone(), text, taken, own: None };
+                picked.commands.insert(unit);
             }
             let in_base = lookup(base.get(owner), &path);
             let value = if taken {
@@ -1051,13 +1189,16 @@ fn whole_files(
 ) -> Result<BTreeMap<String, Change>> {
     let command_file = |name: &str| scopes.file_part(name) == Some(Part::Command);
     let mut wanted: BTreeMap<&str, &[u8]> = BTreeMap::new();
-    for name in admitted.base.files.keys().filter(|name| !command_file(name)) {
+    // Your own files are commands, and travel as they are: `own_files` takes them.
+    let whole = |name: &&String| !command_file(name) && !name.starts_with(own::PREFIX);
+    for name in admitted.base.files.keys().filter(whole) {
         wanted.extend(blob_bytes(&admitted.base, name).map(|bytes| (name.as_str(), bytes)));
     }
     for name in admitted.all.files.keys().filter(|name| command_file(name)) {
         let taken = choice.takes("files", name);
         let text = file_text(&admitted.all, name);
-        picked.commands.insert(CommandUnit { owner: "files".to_owned(), path: name.clone(), text, taken });
+        let unit = CommandUnit { owner: "files".to_owned(), path: name.clone(), text, taken, own: None };
+        picked.commands.insert(unit);
         if taken {
             picked.taken.insert(("files".to_owned(), name.clone()));
             wanted.extend(blob_bytes(&admitted.taken, name).map(|bytes| (name.as_str(), bytes)));
@@ -1134,7 +1275,7 @@ pub fn plan(
 ) -> Result<Plan> {
     let parts = applied(choice.parts.iter().copied());
     let widened = applied(parts.iter().copied().chain(Part::DEFAULT).chain([Part::Command]));
-    let (all, _) = admitted(scopes, file, applied(Part::ALL), local.home)?;
+    let (all, refused_of_all) = admitted(scopes, file, applied(Part::ALL), local.home)?;
     let (base, refused) = admitted(scopes, file, parts.clone(), local.home)?;
     let (taken, _) = admitted(scopes, file, widened, local.home)?;
     let admitted = Admitted { all, base, taken };
@@ -1162,8 +1303,18 @@ pub fn plan(
     let layers = new_layers(file, here, &gone, &picked);
     let mut files = settings_files(scopes, here, &gone, &picked)?;
     files.extend(whole_files(scopes, &admitted, choice, here, &localize, &mut picked)?);
+    own_files(&admitted, choice, here, &file.head.own, &mut picked, &mut files)?;
     let mut left = left_out(scopes, choice, refused, &picked, file);
     left.extend(std::mem::take(&mut localize.left));
+    left.extend(std::mem::take(&mut picked.blocked));
+    // What an entry that is taken one by one left behind: the chosen parts do not hold it.
+    left.extend(refused_of_all.into_iter().filter(|item| {
+        let relative = item.path.strip_prefix(own::PREFIX);
+        relative.is_some_and(|relative| {
+            let entry = own_path(own::entry_of(&file.head.own, relative));
+            picked.taken.contains(&("files".to_owned(), entry))
+        })
+    }));
     left.sort();
     left.dedup();
     Ok(Plan {

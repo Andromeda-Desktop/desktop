@@ -2,8 +2,12 @@
 
 mod common;
 
+use andromeda_setup::disk::Disk;
 use andromeda_setup::file;
 use andromeda_setup::gather::sha256;
+use andromeda_setup::switch::{Apply, Parts};
+use andromeda_setup::{Fail, Part, Reason};
+use common::desktop::Desktop;
 use common::{all, built, chosen, code, png, read, table};
 use std::path::{Path, PathBuf};
 use tar::{EntryType, Header};
@@ -64,6 +68,101 @@ fn with_entry(name: &[u8], kind: EntryType, bytes: &[u8]) -> Vec<u8> {
 fn refused(bytes: &[u8], expected: &str) {
     let dir = tempfile::tempdir().unwrap();
     assert_eq!(code(&save(dir.path(), bytes)), expected);
+}
+
+const OWN_HEAD: &str =
+    "[setup]\nformat = 1\nname = 'x'\nandromeda = 'andromeda v1'\nparts = ['files']\n[setup.version]\n";
+
+fn only_own_files() -> Apply {
+    Apply { parts: Parts::Named([Part::Files].into()), ..Apply::default() }
+}
+
+/// A setup with these own files, written beside home.
+fn own_setup_of(desktop: &Desktop, names: &[&str]) -> PathBuf {
+    let files: Vec<(&str, &[u8])> = names.iter().map(|name| (*name, &b"theirs\n"[..])).collect();
+    let path = desktop.path("own.andromeda-setup");
+    std::fs::write(&path, tar_of(OWN_HEAD, &files)).unwrap();
+    path
+}
+
+#[test]
+fn own_files_stay_out_of_private_places_and_never_go_through_a_link() {
+    let desktop = Desktop::empty();
+    desktop.write("home/.ssh/config", "mine\n");
+    desktop.write("elsewhere/a", "mine\n");
+    std::os::unix::fs::symlink(desktop.path("home/.ssh"), desktop.path("home/keys")).unwrap();
+    std::os::unix::fs::symlink(desktop.path("elsewhere"), desktop.path("home/away")).unwrap();
+    desktop.write("home/stuff/a", "mine\n");
+    std::os::unix::fs::symlink(desktop.path("home/stuff"), desktop.path("home/inside")).unwrap();
+    let path = own_setup_of(
+        &desktop,
+        &[
+            "files/home/.ssh/config",
+            "files/home/.config/andromeda/release-key",
+            "files/home/.config/autostart/x.desktop",
+            "files/home/keys/config",
+            "files/home/away/a",
+            "files/home/inside/a",
+            "files/home/x/.git/hooks/post-commit",
+            "files/home/fine.txt",
+            "files/home/.claude/settings.json",
+            "files/home/.config/gh/hosts.yml",
+            "files/home/vault.KDBX",
+            "files/home/work/id_ed25519_work",
+            "files/home/work/id_ed25519.pub",
+        ],
+    );
+    let disk = Disk::default();
+    let report = desktop.setups(&disk).apply(&path, &only_own_files()).unwrap();
+    let left: Vec<(&str, Reason)> = report.left_out.iter().map(|item| (item.path.as_str(), item.reason)).collect();
+    assert_eq!(
+        left,
+        [
+            ("files/home/.claude/settings.json", Reason::Private),
+            ("files/home/.config/andromeda/release-key", Reason::Private),
+            ("files/home/.config/autostart/x.desktop", Reason::Private),
+            ("files/home/.config/gh/hosts.yml", Reason::Private),
+            ("files/home/.ssh/config", Reason::Private),
+            // What it leads to is outside home.
+            ("files/home/away/a", Reason::Private),
+            ("files/home/inside/a", Reason::Link),
+            ("files/home/keys/config", Reason::Private),
+            ("files/home/vault.KDBX", Reason::Private),
+            ("files/home/work/id_ed25519_work", Reason::Private),
+            ("files/home/x/.git/hooks/post-commit", Reason::Private),
+        ]
+    );
+    // The public half of a key is no key.
+    assert_eq!(desktop.read("home/work/id_ed25519.pub").unwrap(), "theirs\n");
+    assert_eq!(desktop.read("home/.ssh/config").unwrap(), "mine\n");
+    assert_eq!(desktop.read("elsewhere/a").unwrap(), "mine\n");
+    assert_eq!(desktop.read("home/stuff/a").unwrap(), "mine\n");
+    assert!(!desktop.path("home/.config/andromeda/release-key").exists());
+    assert!(!desktop.path("home/.config/autostart").exists() && !desktop.path("home/x").exists());
+    assert_eq!(desktop.read("home/fine.txt").unwrap(), "theirs\n");
+}
+
+#[test]
+fn a_file_where_a_folder_is_stops_the_import_before_it_writes() {
+    let desktop = Desktop::empty();
+    desktop.write("home/tools", "a file\n");
+    desktop.write("home/notes/inside", "a folder\n");
+    for name in ["files/home/tools/init.lua", "files/home/notes"] {
+        let path = own_setup_of(&desktop, &["files/home/aaa", name]);
+        let disk = Disk::default();
+        let error = desktop.setups(&disk).apply(&path, &only_own_files()).unwrap_err();
+        assert_eq!(error.downcast_ref::<Fail>().map(|fail| fail.code), Some("managed"), "{error:#}");
+        assert!(!desktop.path("home/aaa").exists() && desktop.numbers().is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn a_name_no_disk_can_hold_or_that_leaves_home() {
+    let desktop = Desktop::empty();
+    assert_eq!(code(&own_setup_of(&desktop, &["files/home/a", "files/home/a/b"])), "bad-name");
+    for name in ["files/home/../x", "files/home/a/../../x", "files/home//x", "files/home/./x"] {
+        refused(&with_entry(name.as_bytes(), EntryType::Regular, b"x"), "bad-name");
+    }
 }
 
 #[test]
@@ -185,7 +284,8 @@ fn documents_that_cannot_be_taken() {
     refused(&tar_of("[setup\n", &[]), "bad-toml");
     refused(&tar_of(&format!("{HEAD}[shell]\na = {}{}\n", "[".repeat(5000), "]".repeat(5000)), &[]), "bad-toml");
     refused(&tar_of("[setup]\nformat = 1\n", &[]), "bad-setup");
-    refused(&tar_of(&HEAD.replace("'look'", "'everything'"), &[]), "bad-setup");
+    refused(&tar_of(&HEAD.replace("'look'", "'everything'"), &[]), "newer-format");
+    refused(&tar_of(&HEAD.replace("'look'", "7"), &[]), "bad-setup");
     refused(&tar_of(&format!("{HEAD}[other]\n"), &[]), "bad-setup");
 
     let mut builder = tar::Builder::new(Vec::new());

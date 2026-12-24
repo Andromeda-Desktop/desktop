@@ -13,6 +13,7 @@ use andromeda_setup::switch::{Apply, Parts, Setups};
 use anyhow::Result;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 #[path = "../../examples/fake_owner.rs"]
@@ -31,11 +32,18 @@ pub struct TestHost {
     pub timer_fails: Cell<bool>,
     /// Text a "settings app" writes to `settings.toml` while the trial runs, this many times.
     pub writes_under_us: RefCell<Vec<String>>,
+    /// Files something writes right after an export read the settings, one per export.
+    pub writes_mid_export: RefCell<Vec<(PathBuf, String)>>,
 }
 
 impl Host for TestHost {
-    fn read(&self, path: &Path) -> Result<Setup> {
-        file::read_whole(file::open(path)?, &Scopes::load()?)
+    fn read(&self, path: &Path, stopped: bool) -> Result<Setup> {
+        let read = if stopped { file::read_stopped } else { file::read_whole };
+        read(file::open(path)?, &Scopes::load()?)
+    }
+
+    fn version(&self) -> Result<String> {
+        Ok("andromeda v1".to_owned())
     }
 
     fn owners(&self, trial: Option<&Path>) -> Result<Owners> {
@@ -55,6 +63,11 @@ impl Host for TestHost {
             for (form, trees) in [(false, &mut owners.merged), (true, &mut owners.full)] {
                 trees.insert(owner.to_owned(), places.export(owner, form).map_err(anyhow::Error::msg)?);
             }
+        }
+        if trial.is_none()
+            && let Some((path, text)) = self.writes_mid_export.borrow_mut().pop()
+        {
+            std::fs::write(path, text).unwrap();
         }
         Ok(owners)
     }
@@ -103,7 +116,8 @@ pub struct Dump {
 #[derive(Clone)]
 enum Entry {
     Folder,
-    File(Vec<u8>),
+    /// The bytes, and whether the owner may run it.
+    File(Vec<u8>, bool),
     Link(PathBuf),
 }
 
@@ -131,7 +145,8 @@ fn walk(root: &Path, at: &Path, out: &mut Vec<(PathBuf, Entry)>) {
             out.push((relative, Entry::Folder));
             walk(root, &path, out);
         } else {
-            out.push((relative, Entry::File(std::fs::read(&path).unwrap())));
+            let runs = meta.permissions().mode() & 0o100 != 0;
+            out.push((relative, Entry::File(std::fs::read(&path).unwrap(), runs)));
         }
     }
 }
@@ -159,6 +174,7 @@ impl Desktop {
             free: Cell::new(u64::MAX),
             timer_fails: Cell::new(false),
             writes_under_us: RefCell::new(Vec::new()),
+            writes_mid_export: RefCell::new(Vec::new()),
         };
         std::fs::create_dir_all(&home).unwrap();
         let desktop = Desktop { dirs, scopes: Scopes::load().unwrap(), host, dir };
@@ -190,6 +206,35 @@ impl Desktop {
         ] {
             desktop.write(name, text);
         }
+        desktop
+    }
+
+    /// A used desktop with something in every part that `used` leaves out: commands, a display, lists whose entries
+    /// hold settings of several parts, a hook, a wallpaper and files of its own.
+    pub fn rich() -> Desktop {
+        let desktop = Desktop::used();
+        desktop.write(
+            "home/.config/andromeda/displays.toml",
+            "[output.eDP-1]\nscale = 2.0\n[output.HDMI-A-1]\nscale = 1.0\n",
+        );
+        desktop.write(
+            "home/.config/andromeda/settings.toml",
+            "[appearance]\nborder_width = 5\n[keybinds]\n'Mod+x' = 'spawn foot'\n\
+             [[workspace]]\nname = 'web'\noutput = 'eDP-1'\n[[workspace]]\nname = 'mail'\n\
+             [[window_rule]]\nmatch = { app_id = 'foot' }\ndefault_floating = true\ndefault_output = 'HDMI-A-1'\n\
+             [[scratchpad]]\nname = 'notes'\nspawn_when_empty = 'foot'\n",
+        );
+        desktop.write(
+            "home/.local/state/andromeda/shell/overrides.toml",
+            "config_version = 1\n[dock]\nposition = 'left'\n[wallpaper]\ndefault = { path = '~/wall.png' }\n\
+             [[shell.session.actions]]\naction = 'lock'\nenabled = true\n\
+             [[shell.session.actions]]\naction = 'command'\ncommand = 'foot -e htop'\nlabel = 'Top'\n",
+        );
+        std::fs::write(desktop.path("home/wall.png"), png("rich")).unwrap();
+        desktop.write("home/.config/andromeda/hooks/start.sh", "#!/bin/sh\necho start\n");
+        desktop.write("home/tools/run.sh", "#!/bin/sh\necho run\n");
+        std::fs::set_permissions(desktop.path("home/tools/run.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        desktop.setups(&Disk::default()).own_add(&desktop.path("home"), "tools").unwrap();
         desktop
     }
 
@@ -248,7 +293,11 @@ impl Desktop {
             let path = home.join(path);
             match entry {
                 Entry::Folder => std::fs::create_dir(path).unwrap(),
-                Entry::File(bytes) => std::fs::write(path, bytes).unwrap(),
+                Entry::File(bytes, runs) => {
+                    std::fs::write(&path, bytes).unwrap();
+                    let mode = if *runs { 0o755 } else { 0o644 };
+                    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+                }
                 Entry::Link(target) => std::os::unix::fs::symlink(target, path).unwrap(),
             }
         }
@@ -262,12 +311,17 @@ impl Desktop {
         let mut out = Snapshot::new();
         for (path, entry) in self.dump().entries {
             let name = path.to_string_lossy().into_owned();
-            if path.starts_with(setups) || name.ends_with(".andromeda-setup-tmp") {
+            // What a stopped write leaves beside a file is removed by the next one.
+            let temporary = name.ends_with(".andromeda-setup-tmp") || name.ends_with(".andromeda-setup.tmp");
+            if path.starts_with(setups) || temporary {
                 continue;
             }
             match entry {
                 Entry::Folder => {}
-                Entry::File(bytes) => drop(out.insert(name, String::from_utf8_lossy(&bytes).into_owned())),
+                Entry::File(bytes, runs) => {
+                    let mark = if runs { " (runs)" } else { "" };
+                    out.insert(name, format!("{}{mark}", String::from_utf8_lossy(&bytes)));
+                }
                 Entry::Link(target) => drop(out.insert(name, format!("-> {}", target.display()))),
             }
         }
@@ -357,6 +411,29 @@ pub fn two_setups(desktop: &Desktop) -> (PathBuf, PathBuf) {
         export(desktop, "a.andromeda-setup", &inputs(a, "one"), &Part::DEFAULT, "first"),
         export(desktop, "b.andromeda-setup", &inputs(b, "two"), &[Part::Look, Part::Desktop], "second"),
     )
+}
+
+/// A setup with your own files: a file that replaces one here, and a new folder with a program in it.
+pub fn own_setup(desktop: &Desktop) -> PathBuf {
+    desktop.write("home/notes.txt", "mine\n");
+    let mut inputs = super::chosen(&[("compositor", super::table("layout.gap = 7\n"))]);
+    inputs.own = vec!["notes.txt".to_owned(), "tools".to_owned()];
+    inputs.files = [
+        ("notes.txt", "theirs\n"),
+        ("tools/.hidden", "h\n"),
+        ("tools/bin/run.sh", "#!/bin/sh\necho hi\n"),
+        ("tools/init.lua", "x = 1\n"),
+    ]
+    .map(|(name, text)| RawFile { name: format!("files/home/{name}"), bytes: text.into() })
+    .into();
+    inputs.exec = BTreeSet::from(["files/home/tools/bin/run.sh".to_owned()]);
+    export(desktop, "own.andromeda-setup", &inputs, &Part::ALL, "own")
+}
+
+/// The default parts and your own files.
+pub fn with_own_files() -> Apply {
+    let parts = Part::DEFAULT.into_iter().chain([Part::Files]).collect();
+    Apply { parts: Parts::Named(parts), ..Apply::default() }
 }
 
 pub fn options(add: bool) -> Apply {

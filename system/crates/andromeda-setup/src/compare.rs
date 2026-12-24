@@ -139,7 +139,8 @@ pub fn compare(scopes: &Scopes, file: &Setup, here: &Setup) -> Comparison {
     let names: BTreeSet<&String> =
         file.files.keys().chain(here.files.keys()).filter(|name| name.starts_with("files/")).collect();
     for name in names {
-        let checksum = |blob: Option<&Blob>| blob.map(|b| b.sha256.clone());
+        let checksum =
+            |blob: Option<&Blob>| blob.map(|b| if b.exec { format!("{} exec", b.sha256) } else { b.sha256.clone() });
         let (theirs, ours) = (checksum(file.files.get(name)), checksum(here.files.get(name)));
         // A folder entry only adds and replaces: what only this computer has in it stays.
         if theirs == ours || (theirs.is_none() && scopes.in_folder(name)) {

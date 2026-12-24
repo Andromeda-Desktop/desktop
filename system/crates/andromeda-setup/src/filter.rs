@@ -1,9 +1,11 @@
 //! Turns what the owners printed into what may leave this computer.
 
-use crate::file::{Blob, Data, Head, MAX_CARRIED, MAX_CARRIED_FILE, MAX_ENTRIES, Setup, Trees, has_merge_marks};
+use crate::file::{
+    Blob, Data, Head, MAX_CARRIED, MAX_CARRIED_FILE, MAX_ENTRIES, Setup, Trees, has_merge_marks, is_structured,
+};
 use crate::gather::{Pictures, sha256};
 use crate::scopes::{Class, Nodes, Scopes, Seg, all_tables, show_path};
-use crate::{LeftOut, Part, Reason, picture};
+use crate::{LeftOut, Part, Reason, own, picture};
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -504,6 +506,10 @@ pub struct Inputs {
     pub andromeda: String,
     pub files: Vec<RawFile>,
     pub left_out: Vec<LeftOut>,
+    /// The entries of your own files, as paths below home.
+    pub own: Vec<String>,
+    /// The names in `files` the owner may run.
+    pub exec: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -547,6 +553,7 @@ struct Walk<'a> {
     pictures: &'a mut Pictures,
     packed: &'a mut Packed,
     parts: &'a BTreeSet<Part>,
+    exec: &'a BTreeSet<String>,
     owner: String,
     /// The walk over the user's own choices also reports what stays behind on purpose.
     choices: bool,
@@ -559,19 +566,20 @@ fn text_file(bytes: &[u8]) -> Option<&str> {
     std::str::from_utf8(bytes).ok().filter(|text| !text.contains('\0'))
 }
 
-/// What no carried text may hold, wherever it stands.
-fn check(text: &str) -> Result<(), Reason> {
+/// What no carried text may hold, wherever it stands. `separator`: see `has_merge_marks`.
+fn check(text: &str, separator: bool) -> Result<(), Reason> {
     if secret(text) {
         Err(Reason::Secret)
-    } else if has_merge_marks(text) {
+    } else if has_merge_marks(text, separator) {
         Err(Reason::MergeMarks)
     } else {
         Ok(())
     }
 }
 
+/// A value or key ends up in a TOML document, where `=======` alone would read as a merge mark.
 fn check_value(key: &str, value: &str) -> Result<(), Reason> {
-    check(value)?;
+    check(value, true)?;
     if secret(&format!("{key}={value}")) { Err(Reason::Secret) } else { Ok(()) }
 }
 
@@ -581,17 +589,17 @@ impl Walk<'_> {
     }
 
     fn check_key(&self, key: &str) -> Result<(), Reason> {
-        check(key)?;
+        check(key, true)?;
         if self.home.found_in(key) { Err(Reason::Home) } else { Ok(()) }
     }
 
-    fn check_whole(&self, text: &str) -> Result<(), Reason> {
-        check(text)?;
+    fn check_whole(&self, text: &str, separator: bool) -> Result<(), Reason> {
+        check(text, separator)?;
         if self.home.found_in(text) { Err(Reason::Home) } else { Ok(()) }
     }
 
     fn check_svg(&self, text: &str) -> Result<(), Reason> {
-        check(&without_embedded(text)?)?;
+        check(&without_embedded(text)?, false)?;
         if self.home.found_in(text) { Err(Reason::Home) } else { Ok(()) }
     }
 
@@ -769,16 +777,18 @@ impl Walk<'_> {
             self.check_svg(content)?;
         }
         let name = format!("images/{}.{}", &picture.sha256[..16], picture.extension);
-        let blob = Blob { sha256: picture.sha256.clone(), size: picture.size, data: picture.data.clone() };
+        let blob = Blob { sha256: picture.sha256.clone(), size: picture.size, data: picture.data.clone(), exec: false };
         self.packed.add(name.clone(), blob)?;
         self.packed.pictures.insert(picture.sha256.clone(), name.clone());
         Ok(Some(name))
     }
 
     fn file(&mut self, file: &RawFile) {
-        match self.file_bytes(file) {
+        let bytes = if file.name.starts_with(own::PREFIX) { self.own_bytes(file) } else { self.file_bytes(file) };
+        match bytes {
             Ok(bytes) => {
-                let blob = Blob { sha256: sha256(&bytes), size: bytes.len() as u64, data: Data::Bytes(bytes) };
+                let exec = self.exec.contains(&file.name);
+                let blob = Blob { sha256: sha256(&bytes), size: bytes.len() as u64, data: Data::Bytes(bytes), exec };
                 if let Err(reason) = self.packed.add(file.name.clone(), blob) {
                     self.leave(file.name.clone(), reason);
                 }
@@ -787,20 +797,44 @@ impl Walk<'_> {
         }
     }
 
-    /// The bytes of a whole file as they may be carried: its own, or rewritten without the values that must stay.
-    fn file_bytes(&mut self, file: &RawFile) -> Result<Vec<u8>, Reason> {
-        self.check_key(&file.name)?;
+    /// A picture without its details, or an SVG that was checked; `None` for any other file.
+    fn pictured(&self, file: &RawFile) -> Option<Result<Vec<u8>, Reason>> {
         let extension = Path::new(&file.name).extension().and_then(|e| e.to_str()).unwrap_or_default();
         let lower = extension.to_ascii_lowercase();
         if lower == "svg" {
-            picture::clean(&lower, &file.bytes)?;
-            let text = text_file(&file.bytes).ok_or(Reason::Details)?;
-            return self.check_svg(text).map(|()| file.bytes.clone());
+            let checked = picture::clean(&lower, &file.bytes)
+                .and_then(|_| text_file(&file.bytes).ok_or(Reason::Details))
+                .and_then(|text| self.check_svg(text));
+            return Some(checked.map(|()| file.bytes.clone()));
         }
         // A picture under another name carries its details all the same.
-        if picture::EXTENSIONS.contains(&lower.as_str()) || picture::can_hold_details(&file.bytes) {
-            return picture::clean(&lower, &file.bytes).map(Cow::into_owned);
+        let holds = picture::EXTENSIONS.contains(&lower.as_str()) || picture::can_hold_details(&file.bytes);
+        holds.then(|| picture::clean(&lower, &file.bytes).map(Cow::into_owned))
+    }
+
+    /// One of your own files travels as it is or stays behind: it is never rewritten.
+    fn own_bytes(&mut self, file: &RawFile) -> Result<Vec<u8>, Reason> {
+        if file.name.strip_prefix(own::PREFIX).is_none_or(own::listed_private) {
+            return Err(Reason::Private);
         }
+        self.check_key(&file.name)?;
+        if let Some(picture) = self.pictured(file) {
+            return picture;
+        }
+        if let Some(text) = text_file(&file.bytes) {
+            self.check_whole(text, is_structured(&file.name))?;
+        }
+        Ok(file.bytes.clone())
+    }
+
+    /// The bytes of a whole file as they may be carried: its own, or rewritten without the values that must stay.
+    fn file_bytes(&mut self, file: &RawFile) -> Result<Vec<u8>, Reason> {
+        self.check_key(&file.name)?;
+        if let Some(picture) = self.pictured(file) {
+            return picture;
+        }
+        let extension = Path::new(&file.name).extension().and_then(|e| e.to_str()).unwrap_or_default();
+        let separator = is_structured(&file.name);
         let Some(text) = text_file(&file.bytes) else { return Ok(file.bytes.clone()) };
         let rewritten = match extension {
             "toml" => toml::from_str::<Table>(text).ok().and_then(|table| {
@@ -818,9 +852,9 @@ impl Walk<'_> {
             _ => None,
         };
         match rewritten {
-            Some((false, _)) if self.check_whole(text).is_ok() => Ok(file.bytes.clone()),
-            Some((_, out)) => self.check_whole(&out).map(|()| out.into_bytes()),
-            None => self.check_whole(text).map(|()| file.bytes.clone()),
+            Some((false, _)) if self.check_whole(text, separator).is_ok() => Ok(file.bytes.clone()),
+            Some((_, out)) => self.check_whole(&out, separator).map(|()| out.into_bytes()),
+            None => self.check_whole(text, separator).map(|()| file.bytes.clone()),
         }
     }
 
@@ -921,7 +955,7 @@ pub fn admit_picture(extension: &str, bytes: &[u8], home: &Home) -> Result<Vec<u
     let cleaned = picture::clean(extension, bytes)?.into_owned();
     if extension == "svg" {
         let text = text_file(&cleaned).ok_or(Reason::Details)?;
-        check(&without_embedded(text)?)?;
+        check(&without_embedded(text)?, false)?;
         if home.found_in(text) {
             return Err(Reason::Home);
         }
@@ -945,6 +979,7 @@ fn filtered(
         pictures,
         packed: &mut packed,
         parts: &options.parts,
+        exec: &inputs.exec,
         owner: String::new(),
         choices: true,
         stranger,
@@ -993,7 +1028,13 @@ fn filtered(
     left.extend(more);
     left.sort();
 
+    // Only the entries that brought a file.
+    let brought = |entry: &&String| {
+        let mut below = packed.files.keys().filter_map(|name| name.strip_prefix(own::PREFIX));
+        below.any(|relative| own::within(relative, entry))
+    };
     let head = Head {
+        own: inputs.own.iter().filter(brought).cloned().collect(),
         name: options.name.clone(),
         created: options.created,
         andromeda: inputs.andromeda.clone(),
@@ -1001,5 +1042,5 @@ fn filtered(
         version,
         screens: if options.parts.contains(&Part::Machine) { screens.by_role() } else { BTreeMap::new() },
     };
-    (Setup { head, trees: chosen, lock, files: packed.files, edited: Vec::new() }, left)
+    (Setup { head, trees: chosen, lock, files: packed.files, edited: Vec::new(), read: BTreeMap::new() }, left)
 }

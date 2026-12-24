@@ -22,10 +22,13 @@ const NOT_LOADED: i32 = 5;
 const MAX_ERROR: u64 = 64 << 10;
 
 pub trait Host {
-    /// A stranger's setup, read and checked, with the bytes of its files.
-    fn read(&self, path: &Path) -> Result<Setup>;
+    /// A stranger's setup, read and checked, with the bytes of its files. `stopped`: a folder that a stopped write of
+    /// ours left unfinished is read too.
+    fn read(&self, path: &Path, stopped: bool) -> Result<Setup>;
     /// Both owners' settings; with `trial`, as they read the setup in that folder.
     fn owners(&self, trial: Option<&Path>) -> Result<Owners>;
+    /// This Andromeda, as a setup names it.
+    fn version(&self) -> Result<String>;
     /// Undoes setup `number` after `RETURN_AFTER` seconds unless it was kept.
     fn start_return(&self, number: u64) -> Result<()>;
     fn stop_return(&self, number: u64) -> Result<()>;
@@ -55,10 +58,10 @@ fn refusal(printed: &[u8], exit: Option<i32>) -> anyhow::Error {
 }
 
 impl Host for System {
-    fn read(&self, path: &Path) -> Result<Setup> {
+    fn read(&self, path: &Path, stopped: bool) -> Result<Setup> {
         let scopes = Scopes::load()?;
         let mut child = Command::new(std::env::current_exe().context("the helper's own path")?)
-            .arg("read-in")
+            .arg(if stopped { "read-stopped" } else { "read-in" })
             .arg(path)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -87,6 +90,10 @@ impl Host for System {
 
     fn owners(&self, trial: Option<&Path>) -> Result<Owners> {
         gather::owners(gather::OWNER_LIMIT, trial)
+    }
+
+    fn version(&self) -> Result<String> {
+        gather::version(gather::OWNER_LIMIT)
     }
 
     fn start_return(&self, number: u64) -> Result<()> {

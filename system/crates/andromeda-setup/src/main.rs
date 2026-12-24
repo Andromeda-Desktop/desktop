@@ -4,13 +4,14 @@
 use andromeda_setup::compare::{Comparison, Count, compare, count, members};
 use andromeda_setup::disk::Disk;
 use andromeda_setup::file::{self, EXTENSION};
-use andromeda_setup::filter::{self, Inputs, Options, build};
-use andromeda_setup::gather::{self, Dirs, Owners, Pictures};
+use andromeda_setup::filter::{self, Options, build};
+use andromeda_setup::folder::{Status, Wrote};
+use andromeda_setup::gather::{self, Dirs, Pictures};
 use andromeda_setup::host::{Host, RETURN_AFTER, System};
 use andromeda_setup::plan::{self, Mode, command_units};
 use andromeda_setup::scopes::Scopes;
 use andromeda_setup::switch::{Apply, Parts, Report, Setups, Undone};
-use andromeda_setup::{Fail, LeftOut, Part, Reason};
+use andromeda_setup::{DEFAULT_NAME, Fail, LeftOut, Part, Reason, own};
 use anyhow::{Context, Result};
 use serde_json::{Value as Json, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,7 +32,10 @@ const USAGE: &str =
        andromeda-setup [--json] list
        andromeda-setup [--json] recover
        andromeda-setup [--json] session-end compositor|shell
-parts: look, desktop, input, app, machine, system, command (default: look, desktop, input, app)";
+       andromeda-setup [--json] folder set DIR [--parts a,b|all] | off | status | take
+       andromeda-setup [--json] folder write [--force]
+       andromeda-setup [--json] own-files list | add PATH | remove PATH
+parts: look, desktop, input, app, files, machine, system, command (default: look, desktop, input, app)";
 
 #[derive(Debug, PartialEq)]
 struct Export {
@@ -60,8 +64,26 @@ enum Request {
     List,
     Recover,
     SessionEnd,
-    /// The reader process of `apply`.
-    ReadIn(PathBuf),
+    Folder(Folder),
+    OwnFiles(OwnFiles),
+    /// The reader process of `apply`; `true` as `Host::read` takes it.
+    ReadIn(PathBuf, bool),
+}
+
+#[derive(Debug, PartialEq)]
+enum Folder {
+    Set(PathBuf, BTreeSet<Part>),
+    Off,
+    Write { force: bool },
+    Status,
+    Take,
+}
+
+#[derive(Debug, PartialEq)]
+enum OwnFiles {
+    List,
+    Add(String),
+    Remove(String),
 }
 
 struct Reply {
@@ -88,7 +110,7 @@ fn parts(list: &str) -> Result<BTreeSet<Part>> {
 fn export_request(mut args: impl Iterator<Item = String>) -> Result<Request> {
     let mut export = Export {
         parts: Part::DEFAULT.into_iter().collect(),
-        name: "My setup".to_owned(),
+        name: DEFAULT_NAME.to_owned(),
         force: false,
         dry_run: false,
         folder: None,
@@ -167,6 +189,58 @@ fn undo_request(mut args: impl Iterator<Item = String>) -> Result<Request> {
     Ok(Request::Undo { keep_changes, only })
 }
 
+fn folder_request(mut args: impl Iterator<Item = String>) -> Result<Request> {
+    let usage = || Fail::usage("folder takes set DIR, off, write, status or take.");
+    let command = args.next().ok_or_else(usage)?;
+    let folder = match command.as_str() {
+        "set" => {
+            let (mut path, mut chosen) = (None, Part::DEFAULT.into_iter().collect());
+            while let Some(arg) = args.next() {
+                match arg.as_str() {
+                    "--parts" => {
+                        let list = args.next().ok_or_else(|| Fail::usage("--parts needs a value."))?;
+                        chosen = parts(&list)?;
+                    }
+                    flag if flag.starts_with('-') => {
+                        return Err(Fail::usage(format!("There is no option {flag}.")).into());
+                    }
+                    _ if path.is_none() => path = Some(PathBuf::from(arg)),
+                    _ => return Err(Fail::usage("Only one folder can be kept up to date.").into()),
+                }
+            }
+            Folder::Set(path.ok_or_else(|| Fail::usage("folder set takes a folder."))?, chosen)
+        }
+        "write" => {
+            let mut force = false;
+            for arg in args.by_ref() {
+                match arg.as_str() {
+                    "--force" => force = true,
+                    other => return Err(Fail::usage(format!("folder write does not take {other:?}.")).into()),
+                }
+            }
+            Folder::Write { force }
+        }
+        "off" => Folder::Off,
+        "status" => Folder::Status,
+        "take" => Folder::Take,
+        _ => return Err(usage().into()),
+    };
+    match args.next() {
+        None => Ok(Request::Folder(folder)),
+        Some(_) => Err(Fail::usage(format!("folder {command} takes nothing else.")).into()),
+    }
+}
+
+fn own_request(mut args: impl Iterator<Item = String>) -> Result<Request> {
+    let request = match (args.next().as_deref(), args.next(), args.next()) {
+        (Some("list"), None, _) => OwnFiles::List,
+        (Some("add"), Some(path), None) => OwnFiles::Add(path),
+        (Some("remove"), Some(path), None) => OwnFiles::Remove(path),
+        _ => return Err(Fail::usage("own-files takes list, add PATH or remove PATH.").into()),
+    };
+    Ok(Request::OwnFiles(request))
+}
+
 fn request(args: &[String]) -> Result<Request> {
     let mut args = args.iter().cloned();
     let command = args.next().ok_or_else(|| Fail::usage(USAGE))?;
@@ -182,11 +256,13 @@ fn request(args: &[String]) -> Result<Request> {
             Some(_) => Err(Fail::usage(format!("{command} takes nothing else.")).into()),
         };
     }
-    let read = match command.as_str() {
+    let read: fn(PathBuf) -> Request = match command.as_str() {
         "--help" | "-h" => return Ok(Request::Help),
         "export" => return export_request(args),
         "apply" => return apply_request(args),
         "undo" => return undo_request(args),
+        "folder" => return folder_request(args),
+        "own-files" => return own_request(args),
         "restore" => {
             return match (args.next(), args.next()) {
                 (Some(text), None) => Ok(Request::Restore(number(&text)?)),
@@ -202,7 +278,8 @@ fn request(args: &[String]) -> Result<Request> {
         "show" => Request::Show,
         "diff" => Request::Diff,
         "check" => Request::Check,
-        "read-in" => Request::ReadIn,
+        "read-in" => |path| Request::ReadIn(path, false),
+        "read-stopped" => |path| Request::ReadIn(path, true),
         other => return Err(Fail::usage(format!("There is no command {other:?}.")).into()),
     };
     match (args.next(), args.next()) {
@@ -225,24 +302,6 @@ fn slug(name: &str) -> String {
 fn now() -> Result<toml::value::Datetime> {
     let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs();
     andromeda_setup::utc(seconds).parse().context("the clock")
-}
-
-/// Everything read from this desktop; `parts` picks which data files are opened.
-fn inputs(owners: &Owners, dirs: &Dirs, scopes: &Scopes, parts: &BTreeSet<Part>) -> Result<Inputs> {
-    let mut inputs = Inputs {
-        merged: owners.merged.clone(),
-        full: owners.full.clone(),
-        andromeda: owners.andromeda.clone(),
-        ..Inputs::default()
-    };
-    (inputs.files, inputs.left_out) = gather::files(dirs, scopes, parts);
-    if parts.contains(&Part::App) || parts.contains(&Part::Command) {
-        inputs.merged.extend(gather::apps(dirs, scopes)?);
-        let (defaults, unread) = gather::app_defaults(dirs, scopes);
-        inputs.full.extend(defaults);
-        inputs.left_out.extend(unread);
-    }
-    Ok(inputs)
 }
 
 fn count_lines(counts: &BTreeMap<Part, Count>) -> Vec<String> {
@@ -289,7 +348,8 @@ fn export(request: &Export) -> Result<Reply> {
         return Err(Fail::usage("The name looks like a password or names your home folder.").into());
     }
     let owners = gather::owners(gather::OWNER_LIMIT, None)?;
-    let here = inputs(&owners, &dirs, &scopes, &request.parts)?;
+    let disk = Disk::default();
+    let here = gather::inputs(&owners, &dirs, &scopes, &disk, &request.parts, Some(&target))?;
     let options = Options { parts: request.parts.clone(), name: request.name.clone(), created: Some(now()?) };
     let (setup, left) = build(&scopes, &here, &options, &mut pictures);
     let folder = request.folder.is_some();
@@ -329,9 +389,10 @@ fn export(request: &Export) -> Result<Reply> {
         for (part, members) in members(&scopes, &setup) {
             data["parts"][part.name()]["paths"] = json!(members);
         }
-        // The commands are listed also when their part is not taken.
-        let all: BTreeSet<Part> = Part::ALL.into_iter().collect();
-        let everything = inputs(&owners, &dirs, &scopes, &all)?;
+        // The commands are listed also when their part is not taken. Your own files are only what you listed, so
+        // they are read with their part alone.
+        let all: BTreeSet<Part> = Part::ALL.into_iter().filter(|&part| part != Part::Files).collect();
+        let everything = gather::inputs(&owners, &dirs, &scopes, &disk, &all, Some(&target))?;
         let options = Options { parts: all, ..options };
         let (everything, _) = build(&scopes, &everything, &options, &mut pictures);
         let commands = command_units(&scopes, &everything.trees, &everything);
@@ -402,17 +463,28 @@ fn diff(path: &std::path::Path, check: bool) -> Result<Reply> {
     let dirs = Dirs::from_env()?;
     let scopes = Scopes::load()?;
     let all: BTreeSet<Part> = Part::ALL.into_iter().collect();
-    let here = inputs(&gather::owners(gather::OWNER_LIMIT, None)?, &dirs, &scopes, &all)?;
+    let owners = gather::owners(gather::OWNER_LIMIT, None)?;
+    let disk = Disk::default();
+    // Your own files are compared by the paths the file names, so this computer's list plays no part.
+    let listed: BTreeSet<Part> = all.iter().copied().filter(|&part| part != Part::Files).collect();
+    let mut here = gather::inputs(&owners, &dirs, &scopes, &disk, &listed, None)?;
     let mut options = Options { parts: all, name: String::new(), created: None };
     let mut pictures = Pictures::new(&dirs.home);
     // The file's parts are unknown until it is read, so every picture any part names is read now.
     drop(build(&scopes, &here, &options, &mut pictures));
     pictures.seal();
     // Read as `apply` reads it: the compositor cannot be asked for its spellings from inside the sandbox.
-    let mut setup = System.read(path)?;
+    let mut setup = System.read(path, false)?;
     let forms = plan::forms(plan::shortcuts(&setup), |keys| System.chords(keys))?;
     plan::respell(&mut setup, &forms);
     options.parts.clone_from(&setup.head.parts);
+    if setup.head.parts.contains(&Part::Files) {
+        let names = setup.files.keys().filter_map(|name| name.strip_prefix(own::PREFIX));
+        let found = gather::own(&disk, &dirs, names.map(str::to_owned).collect(), None, true)?;
+        found.add_to(&mut here)?;
+        // The entries are the file's, not the single paths that were just read.
+        here.own.clone_from(&setup.head.own);
+    }
     let (here, _) = build(&scopes, &here, &options, &mut pictures);
     let comparison = compare(&scopes, &setup, &here);
     let mut data = serde_json::to_value(&comparison)?;
@@ -476,6 +548,71 @@ fn undone_lines(undone: &Undone) -> Vec<String> {
     lines
 }
 
+fn status_lines(status: &Status) -> Vec<String> {
+    let Some(path) = &status.path else { return vec!["No folder is kept up to date.".to_owned()] };
+    let parts: Vec<&str> = status.parts.iter().map(|part| part.title()).collect();
+    let mut lines = vec![format!("{} is kept up to date: {}", path.display(), parts.join(", "))];
+    lines.extend(status.outside.iter().map(|name| format!("Changed by something else: {name}")));
+    lines.extend(status.error.as_ref().map(|error| error.message.clone()));
+    lines
+}
+
+fn folder(setups: &Setups<'_>, request: &Folder) -> Result<Reply> {
+    match request {
+        Folder::Set(path, chosen) => {
+            let path = std::path::absolute(path)?;
+            let outside = setups.folder_set(&path, chosen.clone())?;
+            let line = if outside {
+                format!("{} already holds a setup; nothing was written there.", path.display())
+            } else {
+                format!("{} is kept up to date.", path.display())
+            };
+            Ok(Reply::new(json!({ "path": path, "parts": chosen, "outside": outside }), vec![line]))
+        }
+        Folder::Off => {
+            setups.folder_off()?;
+            Ok(Reply::new(json!({}), vec!["No folder is kept up to date.".to_owned()]))
+        }
+        Folder::Write { force } => {
+            let wrote = setups.folder_write(*force)?;
+            let line = match wrote {
+                Wrote::Written => "The folder is written.",
+                Wrote::Same => "The folder is up to date.",
+                Wrote::Off => "No folder is kept up to date.",
+                Wrote::Waiting => "A setup waits to be kept; nothing was written.",
+                Wrote::Outside => "The folder was changed by something else; nothing was written.",
+            };
+            Ok(Reply::new(json!({ "wrote": wrote }), vec![line.to_owned()]))
+        }
+        Folder::Status => {
+            let status = setups.folder_status()?;
+            Ok(Reply::new(serde_json::to_value(&status)?, status_lines(&status)))
+        }
+        Folder::Take => {
+            setups.folder_take()?;
+            Ok(Reply::new(json!({}), vec!["What is in the folder now is taken as yours.".to_owned()]))
+        }
+    }
+}
+
+fn own_files(setups: &Setups<'_>, request: &OwnFiles) -> Result<Reply> {
+    let cwd = || std::env::current_dir().context("the current folder");
+    match request {
+        OwnFiles::List => {}
+        OwnFiles::Add(path) => setups.own_add(&cwd()?, path)?,
+        OwnFiles::Remove(path) => setups.own_remove(&cwd()?, path)?,
+    }
+    // Every command answers with the list as it now is.
+    let listing = setups.own_list()?;
+    let mut text: Vec<String> = listing
+        .entries
+        .iter()
+        .map(|entry| format!("{} ({} files, {} bytes)", entry.path, entry.files, entry.bytes))
+        .collect();
+    text.extend(left_out_lines(&listing.left_out));
+    Ok(Reply::new(serde_json::to_value(&listing)?, text))
+}
+
 /// `apply` and everything that works on the setup folders.
 fn switch(request: &Request) -> Result<Reply> {
     let dirs = Dirs::from_env()?;
@@ -512,12 +649,14 @@ fn switch(request: &Request) -> Result<Reply> {
             let text = undone.map(|number| format!("Setup {number} is undone.")).into_iter().collect();
             Ok(Reply::new(json!({ "undone": undone }), text))
         }
+        Request::Folder(request) => folder(&setups, request),
+        Request::OwnFiles(request) => own_files(&setups, request),
         Request::Help
         | Request::Export(_)
         | Request::Show(_)
         | Request::Diff(_)
         | Request::Check(_)
-        | Request::ReadIn(_) => anyhow::bail!("not a setup change"),
+        | Request::ReadIn(..) => anyhow::bail!("not a setup change"),
     }
 }
 
@@ -534,17 +673,20 @@ fn run(request: &Request) -> Result<Reply> {
         | Request::Restore(_)
         | Request::List
         | Request::Recover
-        | Request::SessionEnd => switch(request),
-        Request::ReadIn(_) => anyhow::bail!("the reader answers on its own"),
+        | Request::SessionEnd
+        | Request::Folder(_)
+        | Request::OwnFiles(_) => switch(request),
+        Request::ReadIn(..) => anyhow::bail!("the reader answers on its own"),
     }
 }
 
 /// Reads a setup in the sandbox and passes it to the `apply` that started this process.
-fn read_in(path: &Path) -> Result<()> {
+fn read_in(path: &Path, stopped: bool) -> Result<()> {
     let scopes = Scopes::load()?;
     let input = file::open(path)?;
     sandbox()?;
-    let setup = file::read_whole(input, &scopes)?;
+    let read = if stopped { file::read_stopped } else { file::read_whole };
+    let setup = read(input, &scopes)?;
     let mut out = io::BufWriter::new(io::stdout().lock());
     file::send(&setup, &mut out)?;
     out.flush()?;
@@ -603,7 +745,7 @@ fn main() -> ExitCode {
         .collect();
     match request(&args) {
         // Its output is for `apply`: the setup, or the error as JSON.
-        Ok(Request::ReadIn(path)) => match read_in(&path) {
+        Ok(Request::ReadIn(path, stopped)) => match read_in(&path, stopped) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => print(true, Err(error)),
         },

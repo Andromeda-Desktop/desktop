@@ -1,8 +1,9 @@
 //! The two forms of a setup, an uncompressed tar and a folder of plain files. The reader treats both as hostile.
 
+use crate::disk::Disk;
 use crate::gather::{hex, sha256};
 use crate::scopes::Scopes;
-use crate::{FORMAT, Fail, Part, picture};
+use crate::{FORMAT, Fail, Part, own, picture};
 use anyhow::{Context, Result};
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags};
 use rustix::io::Errno;
@@ -29,10 +30,11 @@ pub const MAX_CARRIED_FILE: u64 = 50 << 20;
 pub const MAX_CARRIED: u64 = 500 << 20;
 pub const EXTENSION: &str = "andromeda-setup";
 
-const SETUP: &str = "setup.toml";
-const LOCK: &str = "setup.lock";
-const MARK: &[u8] = b"<<<<<<< ";
+pub const SETUP: &str = "setup.toml";
+pub const LOCK: &str = "setup.lock";
 const TEMPORARY: &str = ".andromeda-setup.tmp";
+/// Stands in `folder_state` for what is no plain file.
+const NOT_A_FILE: &str = "?";
 
 /// Settings per owner: `compositor`, `shell`, `app.<name>`.
 pub type Trees = BTreeMap<String, Table>;
@@ -46,6 +48,8 @@ pub struct Head {
     pub version: BTreeMap<String, i64>,
     /// Role to connector name on the computer the setup comes from.
     pub screens: BTreeMap<String, String>,
+    /// The entries of your own files, as paths below home.
+    pub own: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -61,6 +65,8 @@ pub struct Blob {
     pub sha256: String,
     pub size: u64,
     pub data: Data,
+    /// The owner may run it: of your own files only.
+    pub exec: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -74,10 +80,54 @@ pub struct Setup {
     pub files: BTreeMap<String, Blob>,
     /// Read side: the names of a folder that no longer match its lock, sorted.
     pub edited: Vec<String>,
+    /// Read side, of a folder: the checksum of each name as its bytes were read, empty for one its lock lists and the
+    /// folder lacks.
+    pub read: BTreeMap<String, String>,
 }
 
-pub fn has_merge_marks(text: &str) -> bool {
-    text.lines().any(|line| line.as_bytes().starts_with(MARK))
+/// Looks for the marks of an unfinished merge at line starts, fed piece by piece.
+#[derive(Default)]
+struct Marks {
+    line: [u8; 9],
+    length: usize,
+    found: bool,
+}
+
+impl Marks {
+    fn push(&mut self, chunk: &[u8], separator: bool) {
+        for &byte in chunk {
+            if byte == b'\n' {
+                self.end(separator);
+            } else {
+                if let Some(slot) = self.line.get_mut(self.length) {
+                    *slot = byte;
+                }
+                self.length += 1;
+            }
+        }
+    }
+
+    fn end(&mut self, separator: bool) {
+        let start = &self.line[..self.length.min(self.line.len())];
+        let between = start == b"=======" || start == b"=======\r";
+        self.found |= start.starts_with(b"<<<<<<< ") || start.starts_with(b">>>>>>> ") || (separator && between);
+        self.length = 0;
+    }
+}
+
+/// Whether `text` holds merge marks. `separator`: a line of `=======` alone is one too, as in TOML and JSON, where it
+/// can be nothing else; in other text it may underline a heading.
+pub fn has_merge_marks(text: &str, separator: bool) -> bool {
+    let mut marks = Marks::default();
+    marks.push(text.as_bytes(), separator);
+    marks.end(separator);
+    marks.found
+}
+
+/// Whether a line of `=======` alone is a merge mark in the file of this name.
+pub fn is_structured(name: &str) -> bool {
+    let extension = Path::new(name).extension().and_then(OsStr::to_str).unwrap_or_default();
+    ["toml", "json", "lock"].iter().any(|known| extension.eq_ignore_ascii_case(known))
 }
 
 pub(crate) enum Found {
@@ -152,10 +202,12 @@ fn check_name(name: &str) -> Result<()> {
                     && !extension.is_empty()
                     && extension.bytes().all(|b| b.is_ascii_lowercase())
             }),
-            Some(("files", rest)) => {
-                !rest.split('/').any(|segment| segment.starts_with('.'))
-                    && rest.split_once('/').is_some_and(|(root, _)| ["config", "data", "state"].contains(&root))
-            }
+            // Dot-names are allowed only below home.
+            Some(("files", rest)) => match rest.split_once('/') {
+                Some(("home", _)) => true,
+                Some(("config" | "data" | "state", _)) => !rest.split('/').any(|segment| segment.starts_with('.')),
+                _ => false,
+            },
             Some(_) => false,
         };
     if allowed { Ok(()) } else { Err(bad_name(name)) }
@@ -186,7 +238,7 @@ fn too_deep(name: &str) -> anyhow::Error {
 fn parse_document(bytes: &[u8], name: &str) -> Result<Table> {
     let bad = || refuse("bad-toml", format!("{name} cannot be read."));
     let text = std::str::from_utf8(bytes).map_err(|_| bad())?;
-    if has_merge_marks(text) {
+    if has_merge_marks(text, true) {
         return Err(merge_marks(name));
     }
     let table: Table = toml::from_str(text).map_err(|_| bad())?;
@@ -197,7 +249,7 @@ fn parse_document(bytes: &[u8], name: &str) -> Result<Table> {
     Ok(table)
 }
 
-fn merge_marks(name: &str) -> anyhow::Error {
+pub(crate) fn merge_marks(name: &str) -> anyhow::Error {
     let message = format!("{name} holds unresolved merge marks.");
     Fail::new("merge-marks", message, "Finish the merge, then try again.").into()
 }
@@ -266,17 +318,32 @@ fn setup_toml(setup: &Setup) -> Result<Vec<u8>> {
     if !head.screens.is_empty() {
         table.insert("screens".to_owned(), Value::Table(strings(&head.screens)));
     }
+    if !head.own.is_empty() {
+        table.insert("own".to_owned(), array(&head.own));
+    }
     join(&section("setup", table), &trees_table(&setup.trees))
 }
 
-fn lock_toml(lock: &Trees, files: &BTreeMap<String, String>) -> Result<Vec<u8>> {
-    join(&trees_table(lock), &section("files", strings(files)))
+fn array(names: &[String]) -> Value {
+    Value::Array(names.iter().cloned().map(Value::String).collect())
+}
+
+/// `exec` comes first: a key without a table stands before every table.
+fn lock_toml(lock: &Trees, files: &BTreeMap<String, String>, exec: &[String]) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    if !exec.is_empty() {
+        out = toml::to_string(&Table::from_iter([("exec".to_owned(), array(exec))]))?.into_bytes();
+        out.push(b'\n');
+    }
+    out.extend(join(&trees_table(lock), &section("files", strings(files)))?);
+    Ok(out)
 }
 
 struct Documents {
     setup: Vec<u8>,
     lock: Vec<u8>,
     checksums: BTreeMap<String, String>,
+    exec: Vec<String>,
 }
 
 /// The two documents, after the checks the reader would refuse them for.
@@ -285,7 +352,8 @@ fn documents(setup: &Setup) -> Result<Documents> {
     let mut checksums: BTreeMap<String, String> =
         setup.files.iter().map(|(name, blob)| (name.clone(), blob.sha256.clone())).collect();
     checksums.insert(SETUP.to_owned(), sha256(&text));
-    let lock = lock_toml(&setup.lock, &checksums)?;
+    let exec: Vec<String> = setup.files.iter().filter(|(_, blob)| blob.exec).map(|(name, _)| name.clone()).collect();
+    let lock = lock_toml(&setup.lock, &checksums, &exec)?;
     for name in checksums.keys() {
         check_name(name)?;
     }
@@ -299,7 +367,7 @@ fn documents(setup: &Setup) -> Result<Documents> {
     if setup.files.len() + 2 > MAX_ENTRIES {
         return Err(refuse("too-many", "This setup holds too many files."));
     }
-    Ok(Documents { setup: text, lock, checksums })
+    Ok(Documents { setup: text, lock, checksums, exec })
 }
 
 fn content<'a>(name: &str, blob: &'a Blob) -> Result<Cow<'a, [u8]>> {
@@ -377,9 +445,10 @@ pub fn folder_preview(setup: &Setup, target: &Path) -> Result<Written> {
     for (name, blob) in &setup.files {
         bytes += content(name, blob)?.len() as u64;
     }
+    let disk = Disk::default();
     let edited = if target.is_dir() {
-        let root = open_dir(target).with_context(|| format!("cannot open {}", target.display()))?;
-        edited_since(&root, &written_before(&root)?, &documents.checksums)?
+        let folder = Dest::open(&disk, target)?;
+        folder.edited_since(&folder.written_before()?, &documents.checksums)?
     } else {
         Vec::new()
     };
@@ -429,93 +498,202 @@ fn conflict(name: &str) -> anyhow::Error {
     Fail::new("folder-conflict", message, "Move that file away, or choose another folder.").into()
 }
 
-/// The folder that holds `name`, never through a link. `None` when it is absent and `create` is off.
-fn parent_of<'n>(root: &OwnedFd, name: &'n str, create: bool) -> Result<Option<(OwnedFd, &'n str)>> {
-    let mut dir = root.try_clone()?;
-    let mut segments: Vec<&str> = name.split('/').collect();
-    let leaf = segments.pop().unwrap_or(name);
-    for segment in segments {
-        if create {
-            match rustix::fs::mkdirat(&dir, segment, Mode::from_raw_mode(0o755)) {
-                Ok(()) | Err(Errno::EXIST) => {}
-                Err(e) => return Err(anyhow::Error::from(e).context(format!("cannot create {segment}"))),
+/// The setup folder that is written or looked at, every operation behind the disk's hook.
+struct Dest<'a> {
+    disk: &'a Disk,
+    path: &'a Path,
+    root: OwnedFd,
+}
+
+impl<'a> Dest<'a> {
+    fn open(disk: &'a Disk, path: &'a Path) -> Result<Dest<'a>> {
+        disk.step("open", path)?;
+        let root = open_dir(path).with_context(|| format!("cannot open {}", path.display()))?;
+        Ok(Dest { disk, path, root })
+    }
+
+    /// `None` when there is no folder at `path`.
+    fn find(disk: &'a Disk, path: &'a Path) -> Result<Option<Dest<'a>>> {
+        disk.step("open", path)?;
+        match open_dir(path) {
+            Ok(root) => Ok(Some(Dest { disk, path, root })),
+            Err(Errno::NOENT | Errno::NOTDIR) => Ok(None),
+            Err(e) => Err(anyhow::Error::from(e).context(format!("cannot open {}", path.display()))),
+        }
+    }
+
+    fn step(&self, what: &str, name: &str) -> Result<()> {
+        Ok(self.disk.step(what, &self.path.join(name))?)
+    }
+
+    /// The folder that holds `name`, never through a link. `None` when it is absent and `create` is off.
+    fn parent_of<'n>(&self, name: &'n str, create: bool) -> Result<Option<(OwnedFd, &'n str)>> {
+        let mut dir = self.root.try_clone()?;
+        let mut segments: Vec<&str> = name.split('/').collect();
+        let leaf = segments.pop().unwrap_or(name);
+        for segment in segments {
+            if create {
+                self.step("mkdir", name)?;
+                match rustix::fs::mkdirat(&dir, segment, Mode::from_raw_mode(0o755)) {
+                    Ok(()) | Err(Errno::EXIST) => {}
+                    Err(e) => return Err(anyhow::Error::from(e).context(format!("cannot create {segment}"))),
+                }
+            }
+            dir = match open_at(&dir, OsStr::new(segment))? {
+                Some(Found::Dir(inner)) => inner,
+                None => return Ok(None),
+                Some(_) => return Err(conflict(segment)),
+            };
+        }
+        Ok(Some((dir, leaf)))
+    }
+
+    /// Replaces one file in the folder through a temporary file at its top, which readers ignore.
+    fn replace(&self, name: &str, bytes: &[u8]) -> Result<()> {
+        let (parent, leaf) = self.parent_of(name, true)?.ok_or_else(|| conflict(name))?;
+        self.step("unlink", TEMPORARY)?;
+        match rustix::fs::unlinkat(&self.root, TEMPORARY, AtFlags::empty()) {
+            Ok(()) | Err(Errno::NOENT) => {}
+            Err(e) => return Err(e.into()),
+        }
+        let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
+        self.step("create", TEMPORARY)?;
+        let mut file = File::from(rustix::fs::openat(&self.root, TEMPORARY, flags, Mode::from_raw_mode(0o644))?);
+        let done = self.step("write", name).and_then(|()| Ok(file.write_all(bytes)?));
+        let done = done.and_then(|()| self.step("fsync", name)).and_then(|()| Ok(file.sync_all()?));
+        let done = done.and_then(|()| self.step("rename", name));
+        let done = done.and_then(|()| Ok(rustix::fs::renameat(&self.root, TEMPORARY, &parent, leaf)?));
+        if done.is_err() {
+            // The write's own error is the one to report.
+            let _ = rustix::fs::unlinkat(&self.root, TEMPORARY, AtFlags::empty());
+        }
+        done.with_context(|| format!("cannot write {name}"))?;
+        self.step("fsync folder", name)?;
+        rustix::fs::fsync(&parent)?;
+        Ok(())
+    }
+
+    /// Removes a file and the folders it leaves empty; nothing there is fine.
+    fn remove(&self, name: &str) -> Result<()> {
+        let Some((parent, leaf)) = self.parent_of(name, false)? else { return Ok(()) };
+        self.step("unlink", name)?;
+        match rustix::fs::unlinkat(&parent, leaf, AtFlags::empty()) {
+            Ok(()) | Err(Errno::NOENT) => {}
+            Err(e) => return Err(anyhow::Error::from(e).context(format!("cannot remove {name}"))),
+        }
+        let mut folder = name;
+        while let Some((above, _)) = folder.rsplit_once('/') {
+            folder = above;
+            let Some((parent, leaf)) = self.parent_of(folder, false)? else { break };
+            self.step("rmdir", folder)?;
+            if rustix::fs::unlinkat(&parent, leaf, AtFlags::REMOVEDIR).is_err() {
+                break;
             }
         }
-        dir = match open_at(&dir, OsStr::new(segment))? {
-            Some(Found::Dir(inner)) => inner,
+        Ok(())
+    }
+
+    /// The bytes of the document `name`; `None` when there is none.
+    fn document(&self, name: &str) -> Result<Option<Vec<u8>>> {
+        self.step("read", name)?;
+        let file = match open_at(&self.root, OsStr::new(name))? {
             None => return Ok(None),
-            Some(_) => return Err(conflict(segment)),
+            Some(Found::File(file, size)) if size <= MAX_DOCUMENT => file,
+            Some(_) => return Err(conflict(name)),
         };
+        let mut bytes = Vec::new();
+        file.take(MAX_DOCUMENT).read_to_end(&mut bytes)?;
+        Ok(Some(bytes))
     }
-    Ok(Some((dir, leaf)))
+
+    /// The names our last export into this folder wrote, each with its checksum then.
+    fn written_before(&self) -> Result<BTreeMap<String, String>> {
+        let Some(bytes) = self.document(LOCK)? else { return Ok(BTreeMap::new()) };
+        let lock = parse_document(&bytes, LOCK)?;
+        let entries = lock.get("files").and_then(Value::as_table).into_iter().flatten();
+        Ok(entries
+            .filter(|(name, _)| check_name(name).is_ok() && *name != LOCK)
+            .map(|(name, checksum)| (name.clone(), checksum.as_str().unwrap_or_default().to_owned()))
+            .collect())
+    }
+
+    /// The checksum of what stands at `name`: empty for nothing, `NOT_A_FILE` for anything else.
+    fn checksum(&self, name: &str) -> Result<String> {
+        self.step("read", name)?;
+        let Ok(found) = self.parent_of(name, false) else { return Ok(NOT_A_FILE.to_owned()) };
+        let Some((parent, leaf)) = found else { return Ok(String::new()) };
+        Ok(match open_at(&parent, OsStr::new(leaf))? {
+            None => String::new(),
+            Some(Found::File(file, size)) if size <= MAX_CARRIED_FILE => {
+                let mut hash = Sha256::new();
+                io::copy(&mut file.take(size), &mut hash)?;
+                hex(&hash.finalize())
+            }
+            Some(_) => NOT_A_FILE.to_owned(),
+        })
+    }
+
+    /// The names that hold neither what the last export wrote nor what this one writes, sorted.
+    fn edited_since(&self, old: &BTreeMap<String, String>, new: &BTreeMap<String, String>) -> Result<Vec<String>> {
+        let mut edited = Vec::new();
+        for (name, before) in old.iter().filter(|(_, before)| !before.is_empty()) {
+            let now = self.checksum(name)?;
+            let lost = now != *before
+                && match new.get(name) {
+                    Some(after) => now != *after,
+                    None => !now.is_empty(),
+                };
+            if lost {
+                edited.push(name.clone());
+            }
+        }
+        Ok(edited)
+    }
 }
 
-/// Replaces one file in the folder through a temporary file at its top, which readers ignore.
-fn replace(root: &OwnedFd, name: &str, bytes: &[u8]) -> Result<()> {
-    let (parent, leaf) = parent_of(root, name, true)?.ok_or_else(|| conflict(name))?;
-    match rustix::fs::unlinkat(root, TEMPORARY, AtFlags::empty()) {
-        Ok(()) | Err(Errno::NOENT) => {}
-        Err(e) => return Err(e.into()),
-    }
-    let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
-    let mut file = File::from(rustix::fs::openat(root, TEMPORARY, flags, Mode::from_raw_mode(0o644))?);
-    let done = file.write_all(bytes).and_then(|()| file.sync_all()).map_err(anyhow::Error::from);
-    let done = done.and_then(|()| rustix::fs::renameat(root, TEMPORARY, &parent, leaf).map_err(Into::into));
-    if done.is_err() {
-        // The write's own error is the one to report.
-        let _ = rustix::fs::unlinkat(root, TEMPORARY, AtFlags::empty());
-    }
-    done.with_context(|| format!("cannot write {name}"))?;
-    rustix::fs::fsync(&parent)?;
-    Ok(())
+/// Every name a setup has in a folder, with the checksum of what is written there.
+pub fn checksums(setup: &Setup) -> Result<BTreeMap<String, String>> {
+    let documents = documents(setup)?;
+    let mut checksums = documents.checksums;
+    checksums.insert(LOCK.to_owned(), sha256(&documents.lock));
+    Ok(checksums)
 }
 
-/// The names our last export into this folder wrote, each with its checksum then.
-fn written_before(root: &OwnedFd) -> Result<BTreeMap<String, String>> {
-    let file = match open_at(root, OsStr::new(LOCK))? {
-        None => return Ok(BTreeMap::new()),
-        Some(Found::File(file, size)) if size <= MAX_DOCUMENT => file,
-        Some(_) => return Err(conflict(LOCK)),
+/// What stands in the folder at each of `names`: its checksum, empty for nothing, `?` for what is no plain file.
+pub fn folder_state<'n>(
+    disk: &Disk,
+    target: &Path,
+    names: impl IntoIterator<Item = &'n String>,
+) -> Result<BTreeMap<String, String>> {
+    let folder = Dest::find(disk, target)?;
+    let state = |name: &String| {
+        Ok((name.clone(), folder.as_ref().map_or_else(|| Ok(String::new()), |folder| folder.checksum(name))?))
     };
-    let mut bytes = Vec::new();
-    file.take(MAX_DOCUMENT).read_to_end(&mut bytes)?;
-    let lock = parse_document(&bytes, LOCK)?;
-    let entries = lock.get("files").and_then(Value::as_table).into_iter().flatten();
-    Ok(entries
-        .filter(|(name, _)| check_name(name).is_ok() && *name != LOCK)
-        .map(|(name, checksum)| (name.clone(), checksum.as_str().unwrap_or_default().to_owned()))
-        .collect())
+    names.into_iter().map(state).collect()
 }
 
-/// What stands at `name`: `None` for nothing, else whether it is a file with this checksum.
-fn holds(root: &OwnedFd, name: &str, checksum: &str) -> Result<Option<bool>> {
-    let Some((parent, leaf)) = parent_of(root, name, false)? else { return Ok(None) };
-    Ok(match open_at(&parent, OsStr::new(leaf))? {
-        None => None,
-        Some(Found::File(file, size)) if size <= MAX_CARRIED_FILE => {
-            let mut hash = Sha256::new();
-            io::copy(&mut file.take(size), &mut hash)?;
-            Some(hex(&hash.finalize()) == checksum)
-        }
-        Some(_) => Some(false),
-    })
+/// The names the folder's lock lists, and whether the export that wrote it did not finish.
+pub fn folder_lock(disk: &Disk, target: &Path) -> Result<Option<(Vec<String>, bool)>> {
+    let Some(folder) = Dest::find(disk, target)? else { return Ok(None) };
+    let old = folder.written_before()?;
+    let unfinished = old.values().any(String::is_empty);
+    Ok((!old.is_empty()).then(|| (old.into_keys().collect(), unfinished)))
 }
 
-/// The names that hold neither what the last export wrote nor what this one writes, sorted.
-fn edited_since(root: &OwnedFd, old: &BTreeMap<String, String>, new: &BTreeMap<String, String>) -> Result<Vec<String>> {
-    let mut edited = Vec::new();
-    for (name, before) in old.iter().filter(|(_, before)| !before.is_empty()) {
-        let lost = match (holds(root, name, before)?, new.get(name)) {
-            (Some(true), _) => false,
-            (Some(false), Some(after)) => holds(root, name, after)? != Some(true),
-            (Some(false), None) => true,
-            (None, after) => after.is_some(),
-        };
-        if lost {
-            edited.push(name.clone());
-        }
-    }
-    Ok(edited)
+/// Whether the folder holds a setup of an export, finished or not.
+pub fn holds_setup(disk: &Disk, target: &Path) -> Result<bool> {
+    let Some(folder) = Dest::find(disk, target)? else { return Ok(false) };
+    disk.step("list", target)?;
+    let setup = sorted(&folder.root)?.iter().any(|name| name == SETUP);
+    Ok(setup || folder.written_before().is_ok_and(|old| old.values().any(String::is_empty)))
+}
+
+/// The `[setup]` table of the folder's `setup.toml`; `None` when there is none that can be read.
+pub fn folder_head(disk: &Disk, target: &Path) -> Result<Option<Head>> {
+    let Some(folder) = Dest::find(disk, target)? else { return Ok(None) };
+    // A file the user broke is replaced or left alone by the caller; it just names nothing.
+    let bytes = folder.document(SETUP).ok().flatten();
+    Ok(bytes.and_then(|bytes| head(&parse_document(&bytes, SETUP).ok()?).ok()))
 }
 
 /// What a folder export did.
@@ -526,15 +704,32 @@ pub struct Written {
     pub edited: Vec<String>,
 }
 
+/// A lock of this kind is not read, so it cannot say what the last export wrote.
+fn unreadable_lock(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<Fail>().is_some_and(|fail| ["merge-marks", "bad-toml", "too-deep"].contains(&fail.code))
+}
+
 /// Writes the folder form, touching only names that an earlier export wrote.
 pub fn write_folder(setup: &Setup, target: &Path, force: bool) -> Result<Written> {
+    write_folder_on(&Disk::default(), setup, target, force, &[])
+}
+
+/// `write_folder` through `disk`. `known` are names the caller wrote there itself: with `force` they are ours also
+/// when the lock no longer lists them or cannot be read.
+pub fn write_folder_on(disk: &Disk, setup: &Setup, target: &Path, force: bool, known: &[String]) -> Result<Written> {
     let documents = documents(setup)?;
+    disk.step("mkdir", target)?;
     std::fs::create_dir_all(target).with_context(|| format!("cannot create the folder {}", target.display()))?;
-    let root = open_dir(target).with_context(|| format!("cannot open {}", target.display()))?;
-    let present = sorted(&root)?;
+    let folder = Dest::open(disk, target)?;
+    disk.step("list", target)?;
+    let present = sorted(&folder.root)?;
+    let mut before = folder.written_before();
+    if force && !known.is_empty() && before.as_ref().is_err_and(unreadable_lock) {
+        before = Ok(BTreeMap::new());
+    }
     // An export stopped before its setup.toml left only an unfinished lock; that folder is ours too.
-    let ours = present.iter().any(|name| name == SETUP)
-        || written_before(&root).is_ok_and(|old| old.values().any(String::is_empty));
+    let ours =
+        present.iter().any(|name| name == SETUP) || before.as_ref().is_ok_and(|old| old.values().any(String::is_empty));
     // Dot-names at the top, such as `.git`, are the user's: they are neither counted nor touched.
     if !ours && present.iter().any(|name| !name.as_bytes().starts_with(b".")) {
         let message = format!("{} is not empty and holds no setup.", target.display());
@@ -543,46 +738,39 @@ pub fn write_folder(setup: &Setup, target: &Path, force: bool) -> Result<Written
     if ours && !force {
         return Err(exists(target));
     }
-    let mut old = written_before(&root)?;
+    let mut old = before?;
     if ours {
         old.entry(SETUP.to_owned()).or_default();
     }
+    if force {
+        for name in known.iter().filter(|name| check_name(name).is_ok() && *name != LOCK) {
+            old.entry(name.clone()).or_default();
+        }
+    }
     for (name, checksum) in &documents.checksums {
-        if !old.contains_key(name) && holds(&root, name, checksum)? == Some(false) {
+        if !old.contains_key(name) && ![String::new(), checksum.clone()].contains(&folder.checksum(name)?) {
             return Err(conflict(name));
         }
     }
     for name in old.keys() {
-        parent_of(&root, name, false)?;
+        folder.parent_of(name, false)?;
     }
-    let edited = edited_since(&root, &old, &documents.checksums)?;
+    let edited = folder.edited_since(&old, &documents.checksums)?;
     // Until the last step the lock names old and new files, so a run that was stopped can be run again.
     let both: BTreeMap<String, String> =
         old.keys().chain(documents.checksums.keys()).map(|name| (name.clone(), String::new())).collect();
-    replace(&root, LOCK, &lock_toml(&setup.lock, &both)?)?;
+    folder.replace(LOCK, &lock_toml(&setup.lock, &both, &documents.exec)?)?;
     let mut size = 0;
     for (name, blob) in &setup.files {
         let bytes = content(name, blob)?;
-        replace(&root, name, &bytes)?;
+        folder.replace(name, &bytes)?;
         size += bytes.len() as u64;
     }
-    replace(&root, SETUP, &documents.setup)?;
+    folder.replace(SETUP, &documents.setup)?;
     for name in old.keys().filter(|name| !documents.checksums.contains_key(*name)) {
-        let Some((parent, leaf)) = parent_of(&root, name, false)? else { continue };
-        match rustix::fs::unlinkat(&parent, leaf, AtFlags::empty()) {
-            Ok(()) | Err(Errno::NOENT) => {}
-            Err(e) => return Err(anyhow::Error::from(e).context(format!("cannot remove {name}"))),
-        }
-        let mut folder = name.as_str();
-        while let Some((above, _)) = folder.rsplit_once('/') {
-            folder = above;
-            let Some((parent, leaf)) = parent_of(&root, folder, false)? else { break };
-            if rustix::fs::unlinkat(&parent, leaf, AtFlags::REMOVEDIR).is_err() {
-                break;
-            }
-        }
+        folder.remove(name)?;
     }
-    replace(&root, LOCK, &documents.lock)?;
+    folder.replace(LOCK, &documents.lock)?;
     Ok(Written { bytes: size + (documents.setup.len() + documents.lock.len()) as u64, edited })
 }
 
@@ -688,21 +876,6 @@ struct Collect {
     keep: bool,
 }
 
-fn scan_marks(state: &mut Option<usize>, chunk: &[u8]) -> bool {
-    for &byte in chunk {
-        if let Some(at) = *state {
-            *state = (byte == MARK[at]).then_some(at + 1);
-            if *state == Some(MARK.len()) {
-                return true;
-            }
-        }
-        if byte == b'\n' {
-            *state = Some(0);
-        }
-    }
-    false
-}
-
 impl Collect {
     fn take(&mut self, name: &str, size: u64, reader: &mut dyn Read) -> Result<()> {
         check_name(name)?;
@@ -736,8 +909,11 @@ impl Collect {
             self.setup = Some((bytes, table));
             return Ok(());
         }
-        let toml = Path::new(name).extension().is_some_and(|e| e == "toml");
-        let mut marks = Some(0);
+        // Merge marks are a matter of text: a picture or a file that holds a zero byte is none.
+        let text = !name.starts_with("images/");
+        let separator = is_structured(name);
+        let mut marks = Marks::default();
+        let mut binary = false;
         let mut hash = Sha256::new();
         let mut buffer = vec![0; 64 << 10];
         let mut read = 0;
@@ -748,8 +924,9 @@ impl Collect {
             if got == 0 {
                 break;
             }
-            if toml && scan_marks(&mut marks, &buffer[..got]) {
-                return Err(merge_marks(name));
+            if text {
+                binary |= buffer[..got].contains(&0);
+                marks.push(&buffer[..got], separator);
             }
             hash.update(&buffer[..got]);
             read += got as u64;
@@ -760,6 +937,10 @@ impl Collect {
         if read != size {
             return Err(truncated());
         }
+        marks.end(separator);
+        if marks.found && !binary {
+            return Err(merge_marks(name));
+        }
         let checksum = hex(&hash.finalize());
         if let Some(image) = name.strip_prefix("images/")
             && !image.starts_with(&checksum[..16])
@@ -767,14 +948,16 @@ impl Collect {
             return Err(refuse("checksum", format!("{name} does not match its checksum.")));
         }
         let data = if self.keep { Data::Bytes(kept) } else { Data::Unread };
-        self.files.insert(name.to_owned(), Blob { sha256: checksum, size, data });
+        self.files.insert(name.to_owned(), Blob { sha256: checksum, size, data, exec: false });
         Ok(())
     }
 
     /// A folder is meant to be edited by hand, so what no longer matches its lock is listed; an archive is refused.
-    fn finish(mut self, scopes: &Scopes, folder: bool) -> Result<Setup> {
-        let lock = self.lock.take().map(|bytes| parse_document(&bytes, LOCK)).transpose()?;
-        if lock.as_ref().is_some_and(unfinished) {
+    fn finish(mut self, scopes: &Scopes, folder: bool, stopped: bool) -> Result<Setup> {
+        let lock_bytes = self.lock.take();
+        let lock_checksum = lock_bytes.as_deref().map(sha256);
+        let lock = lock_bytes.map(|bytes| parse_document(&bytes, LOCK)).transpose()?;
+        if !stopped && lock.as_ref().is_some_and(unfinished) {
             let message = "The last export into this folder did not finish.";
             return Err(Fail::new("unfinished", message, "Export into this folder again.").into());
         }
@@ -785,10 +968,24 @@ impl Collect {
             return Err(refuse("no-lock", "setup.lock is missing."));
         };
         let unclaimed = |name: &&String| name.starts_with("files/") && scopes.file_part(name).is_none();
-        if let Some(name) = self.files.keys().find(unclaimed) {
+        // An archive can name a file where it also names a folder; no disk can hold that.
+        let below_a_file = |name: &&String| name.match_indices('/').any(|(at, _)| self.files.contains_key(&name[..at]));
+        if let Some(name) = self.files.keys().find(|name| unclaimed(name) || below_a_file(name)) {
             return Err(bad_name(name));
         }
         let Some(Value::Table(listed)) = lock.remove("files") else { return Err(bad_setup(LOCK)) };
+        let exec = match lock.remove("exec") {
+            None => Vec::new(),
+            Some(value) => names(&value).ok_or_else(|| bad_setup(LOCK))?,
+        };
+        for name in exec {
+            match self.files.get_mut(&name).filter(|_| name.starts_with(own::PREFIX)) {
+                Some(blob) => blob.exec = true,
+                // A folder is edited by hand: the line of a file that was deleted may stay.
+                None if folder => {}
+                None => return Err(bad_setup(LOCK)),
+            }
+        }
         table.remove("setup");
         let chosen = trees(table, SETUP)?;
         let lock = trees(lock, LOCK)?;
@@ -816,7 +1013,14 @@ impl Collect {
             edited.insert(name.clone());
         }
         let edited = edited.into_iter().collect();
-        Ok(Setup { head: self.head, trees: chosen, lock, files: self.files, edited })
+        let mut read = BTreeMap::new();
+        if folder {
+            read.extend(listed.keys().map(|name| (name.clone(), String::new())));
+            read.extend(self.files.iter().map(|(name, blob)| (name.clone(), blob.sha256.clone())));
+            read.insert(SETUP.to_owned(), checksum);
+            read.extend(lock_checksum.map(|checksum| (LOCK.to_owned(), checksum)));
+        }
+        Ok(Setup { head: self.head, trees: chosen, lock, files: self.files, edited, read })
     }
 }
 
@@ -830,17 +1034,26 @@ fn bad_setup(name: &str) -> anyhow::Error {
     refuse("bad-setup", format!("{name} is not laid out as a setup."))
 }
 
+fn names(value: &Value) -> Option<Vec<String>> {
+    value.as_array()?.iter().map(|name| name.as_str().map(str::to_owned)).collect()
+}
+
+/// The refusal of what only a newer Andromeda reads in full.
+pub(crate) fn newer() -> Fail {
+    Fail::new("newer-format", "This setup was made by a newer Andromeda.", "Update Andromeda.")
+}
+
 fn head(document: &Table) -> Result<Head> {
     let bad = || bad_setup(SETUP);
     let table = document.get("setup").and_then(Value::as_table).ok_or_else(bad)?;
     let format = table.get("format").and_then(Value::as_integer).filter(|&f| f >= 1).ok_or_else(bad)?;
     if format > FORMAT {
-        let message = "This setup was made by a newer Andromeda.";
-        return Err(Fail::new("newer-format", message, "Update Andromeda.").into());
+        return Err(newer().into());
     }
     let text = |key: &str| table.get(key).and_then(Value::as_str).map(str::to_owned).ok_or_else(bad);
     let parts = table.get("parts").and_then(Value::as_array).ok_or_else(bad)?;
-    let parts = parts.iter().map(|v| v.as_str().and_then(Part::from_name)).collect::<Option<_>>().ok_or_else(bad)?;
+    let parts = parts.iter().map(Value::as_str).collect::<Option<Vec<_>>>().ok_or_else(bad)?;
+    let parts = parts.into_iter().map(Part::from_name).collect::<Option<_>>().ok_or_else(newer)?;
     let version = table.get("version").and_then(Value::as_table).ok_or_else(bad)?;
     let version =
         version.iter().map(|(k, v)| Some((k.clone(), v.as_integer()?))).collect::<Option<_>>().ok_or_else(bad)?;
@@ -859,7 +1072,13 @@ fn head(document: &Table) -> Result<Head> {
         None => None,
         Some(created) => Some(*created.as_datetime().ok_or_else(bad)?),
     };
-    Ok(Head { name: text("name")?, created, andromeda: text("andromeda")?, parts, version, screens })
+    let own = match table.get("own") {
+        None => Vec::new(),
+        Some(own) => names(own)
+            .filter(|own| own.iter().all(|path| check_name(&format!("{}{path}", own::PREFIX)).is_ok()))
+            .ok_or_else(bad)?,
+    };
+    Ok(Head { name: text("name")?, created, andromeda: text("andromeda")?, parts, version, screens, own })
 }
 
 fn trees(document: Table, name: &str) -> Result<Trees> {
@@ -946,15 +1165,20 @@ fn read_tar(file: File, collect: &mut Collect) -> Result<()> {
 
 /// Reads and checks a setup. Pictures and files are only hashed.
 pub fn read(input: Input, scopes: &Scopes) -> Result<Setup> {
-    read_into(input, scopes, false)
+    read_into(input, scopes, false, false)
 }
 
 /// As `read`, with the bytes of every picture and file, for a setup that is applied.
 pub fn read_whole(input: Input, scopes: &Scopes) -> Result<Setup> {
-    read_into(input, scopes, true)
+    read_into(input, scopes, true, false)
 }
 
-fn read_into(input: Input, scopes: &Scopes, keep: bool) -> Result<Setup> {
+/// As `read_whole`, also for a folder that a stopped export left unfinished.
+pub fn read_stopped(input: Input, scopes: &Scopes) -> Result<Setup> {
+    read_into(input, scopes, true, true)
+}
+
+fn read_into(input: Input, scopes: &Scopes, keep: bool, stopped: bool) -> Result<Setup> {
     let mut collect = Collect { keep, ..Collect::default() };
     let folder = matches!(input, Input::Folder(_));
     match input {
@@ -965,7 +1189,7 @@ fn read_into(input: Input, scopes: &Scopes, keep: bool) -> Result<Setup> {
             }
         }
     }
-    collect.finish(scopes, folder)
+    collect.finish(scopes, folder, stopped)
 }
 
 /// Starts what the `read-in` child prints for a setup it has read; an error is printed as JSON instead.
@@ -979,13 +1203,17 @@ fn record(out: &mut impl Write, name: &str, bytes: &[u8]) -> io::Result<()> {
     out.write_all(bytes)
 }
 
-/// Writes a setup read with `read_whole`: the names changed by hand, then the two documents as we write them and
-/// every file, each with its length first. An empty name ends a list.
+/// Writes a setup read with `read_whole`: the names changed by hand, the checksums of what was read, then the two
+/// documents as we write them and every file, each with its length first. An empty name ends a list.
 pub fn send(setup: &Setup, out: &mut impl Write) -> Result<()> {
     let documents = documents(setup)?;
     out.write_all(STREAM)?;
     for name in &setup.edited {
         record(out, name, &[])?;
+    }
+    record(out, "", &[])?;
+    for (name, checksum) in &setup.read {
+        record(out, name, checksum.as_bytes())?;
     }
     record(out, "", &[])?;
     record(out, SETUP, &documents.setup)?;
@@ -1024,6 +1252,23 @@ pub fn receive(input: &mut impl Read, scopes: &Scopes) -> Result<Setup> {
         }
         edited.push(name);
     }
+    let mut read = BTreeMap::new();
+    loop {
+        let (name, size) = record_head(input)?;
+        if name.is_empty() {
+            break;
+        }
+        check_name(&name)?;
+        if !(size == 0 || size == 64) || read.len() >= MAX_ENTRIES {
+            return Err(damaged());
+        }
+        let mut checksum = String::new();
+        input.take(size).read_to_string(&mut checksum).map_err(|_| damaged())?;
+        if checksum.len() as u64 != size {
+            return Err(truncated());
+        }
+        read.insert(name, checksum);
+    }
     let mut collect = Collect { keep: true, ..Collect::default() };
     loop {
         let (name, size) = record_head(input)?;
@@ -1032,7 +1277,8 @@ pub fn receive(input: &mut impl Read, scopes: &Scopes) -> Result<Setup> {
         }
         collect.take(&name, size, input)?;
     }
-    let mut setup = collect.finish(scopes, false)?;
+    let mut setup = collect.finish(scopes, false, false)?;
     setup.edited = edited;
+    setup.read = read;
     Ok(setup)
 }

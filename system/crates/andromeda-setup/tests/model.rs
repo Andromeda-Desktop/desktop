@@ -5,11 +5,12 @@
 
 mod common;
 
-use andromeda_setup::Fail;
 use andromeda_setup::disk::Disk;
+use andromeda_setup::file;
 use andromeda_setup::state::{self, State};
+use andromeda_setup::{Fail, Part};
 use anyhow::Result;
-use common::desktop::{Desktop, HAND, Snapshot, options, two_setups};
+use common::desktop::{Desktop, HAND, Snapshot, options, own_setup, two_setups, with_own_files};
 use proptest::prelude::*;
 use std::cell::Cell;
 use std::io;
@@ -18,15 +19,59 @@ use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Step {
-    Apply { second: bool, add: bool },
+    Apply {
+        second: bool,
+        add: bool,
+    },
     Keep,
-    Undo { keep_changes: bool },
+    Undo {
+        keep_changes: bool,
+    },
     Restore(u8),
     Recover,
-    Fails { shell: bool },
+    Fails {
+        shell: bool,
+    },
     Timer,
     Reboot,
-    Writes { file: u8, value: u8 },
+    Writes {
+        file: u8,
+        value: u8,
+    },
+    /// An import that takes your own files.
+    Own,
+    /// You edit one of your own files.
+    Note(u8),
+    FolderSet,
+    FolderWrite {
+        force: bool,
+    },
+    /// Something else changes the kept folder.
+    Outside(u8),
+    /// Another computer writes its setup into the kept folder: one of the two, or one with every part.
+    Theirs(u8),
+    /// An import of the kept folder.
+    ApplyFolder,
+}
+
+impl Step {
+    fn imports(self) -> bool {
+        matches!(self, Step::Apply { .. } | Step::Own | Step::Restore(_) | Step::ApplyFolder)
+    }
+}
+
+/// The folder kept up to date.
+const KEPT: &str = "home/Setup";
+const WRITE: Step = Step::FolderWrite { force: false };
+const FORCE: Step = Step::FolderWrite { force: true };
+
+/// What of a snapshot lies in the kept folder, and what does not.
+fn folder(snapshot: &Snapshot) -> Snapshot {
+    snapshot.iter().filter(|(name, _)| name.starts_with("Setup/")).map(|(a, b)| (a.clone(), b.clone())).collect()
+}
+
+fn rest(snapshot: &Snapshot) -> Snapshot {
+    snapshot.iter().filter(|(name, _)| !name.starts_with("Setup/")).map(|(a, b)| (a.clone(), b.clone())).collect()
 }
 
 const APPLY_A: Step = Step::Apply { second: false, add: false };
@@ -36,7 +81,10 @@ const UNDO: Step = Step::Undo { keep_changes: false };
 struct Model {
     desktop: Desktop,
     setups: (PathBuf, PathBuf),
+    own: PathBuf,
     hand: Vec<String>,
+    /// A folder another computer exported, with every part.
+    rich: (Desktop, PathBuf),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -67,8 +115,13 @@ impl Model {
     fn new() -> Model {
         let desktop = Desktop::used();
         let setups = two_setups(&desktop);
+        let own = own_setup(&desktop);
         let hand = HAND.iter().map(|name| desktop.read(name).unwrap()).collect();
-        Model { desktop, setups, hand }
+        desktop.setups(&Disk::default()).own_add(&desktop.path("home"), "notes.txt").unwrap();
+        let other = Desktop::rich();
+        let folder = other.path("out");
+        other.setups(&Disk::default()).folder_set(&folder, Part::ALL.into()).unwrap();
+        Model { desktop, setups, own, hand, rich: (other, folder) }
     }
 
     fn run(&self, step: Step, disk: &Disk) -> Result<()> {
@@ -118,6 +171,36 @@ impl Model {
                 self.desktop.write(name, &toml::to_string(&document).unwrap());
                 Ok(())
             }
+            Step::Own => setups.apply(&self.own, &with_own_files()).map(drop),
+            Step::Note(value) => {
+                self.desktop.write("home/notes.txt", &format!("note {value}\n"));
+                Ok(())
+            }
+            Step::FolderSet => {
+                let parts = Part::DEFAULT.into_iter().chain([Part::Files]).collect();
+                setups.folder_set(&self.desktop.path(KEPT), parts).map(drop)
+            }
+            Step::FolderWrite { force } => setups.folder_write(force).map(drop),
+            Step::ApplyFolder => setups.apply(&self.desktop.path(KEPT), &options(false)).map(drop),
+            Step::Theirs(which) => {
+                let source = [&self.setups.0, &self.setups.1, &self.rich.1][usize::from(which) % 3];
+                let setup = file::read_whole(file::open(source)?, &self.desktop.scopes)?;
+                file::write_folder(&setup, &self.desktop.path(KEPT), true)?;
+                Ok(())
+            }
+            Step::Outside(what) => {
+                let kept = self.desktop.path(KEPT);
+                if kept.join("setup.toml").exists() {
+                    match what % 2 {
+                        0 => {
+                            let text = std::fs::read_to_string(kept.join("setup.toml"))?;
+                            std::fs::write(kept.join("setup.toml"), format!("{text}# theirs\n"))?;
+                        }
+                        _ => drop(std::fs::remove_file(kept.join("setup.lock"))),
+                    }
+                }
+                Ok(())
+            }
         }
     }
 
@@ -125,13 +208,94 @@ impl Model {
     fn clean(&self, step: Step) {
         if let Err(error) = self.run(step, &Disk::default()) {
             let code = error.downcast_ref::<Fail>().map(|fail| fail.code);
-            assert!(matches!(code, Some("not-switched" | "not-found")), "{step:?}: {error:#}");
+            // A kept folder that something else broke is not imported.
+            let broken = step == Step::ApplyFolder && matches!(code, Some("no-lock" | "unfinished" | "not-a-setup"));
+            // Another computer does not replace a file no export of this folder wrote.
+            let kept_off = matches!(step, Step::Theirs(_)) && code == Some("folder-conflict");
+            let nothing = matches!(code, Some("not-switched" | "not-found" | "waiting"));
+            assert!(nothing || broken || kept_off, "{step:?}: {error:#}");
         }
+    }
+
+    /// The names of the kept folder that something else changed.
+    fn outside(&self) -> Vec<String> {
+        self.desktop.setups(&Disk::default()).folder_status().expect("status").outside
+    }
+
+    /// A write of the kept folder stopped or failing: nothing but the folder is touched, the folder is old, new or
+    /// says it did not finish, our own half is not taken for a change from outside, and the next run finishes it.
+    fn folder_interrupted(&self, step: Step, fault: Fault, before: &Snapshot, after: &Snapshot) {
+        let (disk, _) = faulty(Some(fault));
+        let result = self.run(step, &disk);
+        let context = format!("{step:?} {fault:?} ({:?})", result.err().map(|e| format!("{e:#}")));
+        self.recover();
+        let now = self.desktop.snapshot();
+        assert_eq!(rest(&now), rest(before), "{context}: more than the folder changed");
+        if folder(&now) != folder(before) && folder(&now) != folder(after) {
+            let error = common::read(&self.desktop.path(KEPT)).expect_err(&format!("{context}: half is readable"));
+            let code = error.downcast_ref::<Fail>().map(|fail| fail.code);
+            assert_eq!(code, Some("unfinished"), "{context}: {error:#}");
+            assert_eq!(self.outside(), Vec::<String>::new(), "{context}: our own half counts as outside");
+        }
+        self.clean(step);
+        // A first export that was stopped looks like a folder that holds a setup: the user picks this desktop.
+        if step == Step::FolderSet && folder(&self.desktop.snapshot()) != folder(after) {
+            self.clean(FORCE);
+        }
+        assert_eq!(folder(&self.desktop.snapshot()), folder(after), "{context}: the next run");
+        self.check(&context);
+    }
+
+    /// Every operation of a folder step, stopped before and failed once. Returns how many operations it has.
+    fn every_folder_point(&self, prefix: &[Step], step: Step) -> usize {
+        for &earlier in prefix {
+            self.clean(earlier);
+        }
+        let start = self.desktop.dump();
+        let before = self.desktop.snapshot();
+        let (disk, count) = faulty(None);
+        self.run(step, &disk).expect("the step");
+        let after = self.desktop.snapshot();
+        for k in 0..count.get() {
+            for fault in [Fault::Stop(k), Fault::Full(k)] {
+                self.desktop.restore_dump(&start);
+                self.folder_interrupted(step, fault, &before, &after);
+            }
+        }
+        self.desktop.restore_dump(&start);
+        self.clean(step);
+        count.get()
     }
 
     fn recover(&self) {
         let disk = Disk::default();
         self.desktop.setups(&disk).recover().expect("recovery");
+    }
+
+    /// Every operation of a step on the imported folder, stopped before and failed once: the folder is ours exactly
+    /// when the import of it is kept and nothing changed it since, and is written over only then.
+    fn every_import_point(&self, step: Step, changed_since: bool) {
+        let start = self.desktop.dump();
+        let (disk, count) = faulty(None);
+        self.run(step, &disk).expect("the step");
+        for k in 0..count.get() {
+            for fault in [Fault::Stop(k), Fault::Full(k)] {
+                self.desktop.restore_dump(&start);
+                let (disk, _) = faulty(Some(fault));
+                drop(self.run(step, &disk));
+                self.recover();
+                let context = format!("{step:?} {fault:?}");
+                self.check(&context);
+                let ours = self.desktop.state_of(1).as_deref() == Some("kept") && !changed_since;
+                assert_eq!(self.outside().is_empty(), ours, "{context}: {:?}", self.outside());
+                let theirs = folder(&self.desktop.snapshot());
+                self.clean(WRITE);
+                if !ours {
+                    assert_eq!(folder(&self.desktop.snapshot()), theirs, "{context}: written over");
+                }
+            }
+        }
+        self.desktop.restore_dump(&start);
     }
 
     /// What holds after every recovery.
@@ -211,6 +375,10 @@ impl Model {
     /// Runs `step` with `fault`, recovers and asserts that the desktop is `before` or `after`. Returns whether it is
     /// the new one, and the code of the step's error.
     fn interrupted(&self, step: Step, fault: Fault, before: &Snapshot, after: &Snapshot) -> (bool, Option<&str>) {
+        if matches!(step, Step::FolderSet | Step::FolderWrite { .. }) {
+            self.folder_interrupted(step, fault, before, after);
+            return (false, None);
+        }
         let states = self.states();
         let timers = self.desktop.host.timers.borrow().clone();
         let (disk, _) = faulty(Some(fault));
@@ -219,11 +387,16 @@ impl Model {
         let code = result.as_ref().err().and_then(|e| e.downcast_ref::<Fail>()).map(|fail| fail.code);
         let failed = result.is_err();
         let context = format!("{step:?} {fault:?} ({:?})", result.err().map(|e| format!("{e:#}")));
-        let change = matches!(step, Step::Apply { .. } | Step::Restore(_));
+        let change = step.imports();
         // One failure that is reported leaves everything old, without a recovery.
         if change && failed && matches!(fault, Fault::Full(_)) {
             assert_eq!(self.desktop.snapshot(), *before, "{context}: not old at once");
-            assert_eq!(*self.desktop.host.timers.borrow(), timers, "{context}: the timers");
+            // A stopped run may have left the timer of a folder that is gone; the next change takes its number.
+            let now = self.desktop.host.timers.borrow().clone();
+            assert!(now.is_subset(&timers), "{context}: a timer stayed {now:?}");
+            for (number, _) in states.iter().filter(|(number, _)| timers.contains(number)) {
+                assert!(now.contains(number), "{context}: the timer of setup {number} is gone");
+            }
             self.unchanged(&states, &context);
             self.check(&context);
         }
@@ -348,6 +521,155 @@ fn keep_and_prune_at_every_operation() {
 }
 
 #[test]
+fn an_import_with_own_files_at_every_operation() {
+    let points = Model::new().every_point(&[], Step::Own, true);
+    println!("apply with own files: {points} operations");
+    for keep_changes in [false, true] {
+        Model::new().every_point(&[Step::Own], Step::Undo { keep_changes }, false);
+    }
+    let model = Model::new();
+    for step in [Step::Own, Step::Keep, APPLY_B, Step::Keep] {
+        model.clean(step);
+    }
+    // The second newest setup is the desktop before your files came.
+    model.every_point(&[], Step::Restore(1), true);
+    assert!(!model.desktop.path("home/tools").exists(), "the restore left the new folder");
+}
+
+#[test]
+fn an_undo_gives_back_every_byte_the_execute_bit_and_no_new_files() {
+    let model = Model::new();
+    let before = model.desktop.snapshot();
+    model.clean(Step::Own);
+    let applied = model.desktop.snapshot();
+    assert_eq!(applied["notes.txt"], "theirs\n");
+    assert_eq!(applied["tools/bin/run.sh"], "#!/bin/sh\necho hi\n (runs)");
+    assert_eq!(applied["tools/init.lua"], "x = 1\n");
+    assert_eq!(applied["tools/.hidden"], "h\n");
+    model.clean(UNDO);
+    assert_eq!(model.desktop.snapshot(), before);
+    assert!(!model.desktop.path("home/tools").exists(), "the new folder stayed");
+
+    // A folder that came with the setup stays when it holds anything else.
+    model.clean(Step::Own);
+    model.desktop.write("home/tools/bin/mine", "keep me\n");
+    model.clean(UNDO);
+    assert_eq!(model.desktop.read("home/tools/bin/mine").as_deref(), Some("keep me\n"));
+    assert!(!model.desktop.path("home/tools/init.lua").exists());
+    assert!(!model.desktop.path("home/tools/bin/run.sh").exists());
+}
+
+#[test]
+fn folder_set_and_write_at_every_operation() {
+    let model = Model::new();
+    let set = model.every_folder_point(&[], Step::FolderSet);
+    let changes = [Step::Writes { file: 0, value: 7 }, Step::Writes { file: 2, value: 20 }, Step::Note(1)];
+    let write = model.every_folder_point(&changes, WRITE);
+    println!("folder set: {set} operations, folder write: {write}");
+}
+
+#[test]
+fn a_change_from_outside_is_never_written_over() {
+    let model = Model::new();
+    for step in [Step::FolderSet, Step::Outside(0), Step::Writes { file: 0, value: 7 }] {
+        model.clean(step);
+    }
+    let before = model.desktop.snapshot();
+    let start = model.desktop.dump();
+    model.clean(WRITE);
+    assert_eq!(model.desktop.snapshot(), before, "wrote over a change from outside");
+    let (disk, count) = faulty(None);
+    model.run(WRITE, &disk).unwrap();
+    for k in 0..count.get() {
+        for fault in [Fault::Stop(k), Fault::Full(k)] {
+            model.desktop.restore_dump(&start);
+            let (disk, _) = faulty(Some(fault));
+            drop(model.run(WRITE, &disk));
+            assert_eq!(model.desktop.snapshot(), before, "{fault:?}");
+        }
+    }
+    assert_eq!(model.outside(), ["setup.toml"]);
+    // Mine wins, also when the write is stopped half way.
+    model.every_folder_point(&[], FORCE);
+    assert_eq!(model.outside(), Vec::<String>::new());
+    assert_ne!(model.desktop.snapshot(), before);
+}
+
+#[test]
+fn an_import_of_the_kept_folder_is_taken_by_keep_and_never_by_undo() {
+    let model = Model::new();
+    model.clean(Step::FolderSet);
+    model.clean(Step::Theirs(0));
+    assert!(!model.outside().is_empty());
+    model.every_import_point(Step::ApplyFolder, false);
+    model.clean(Step::ApplyFolder);
+    assert!(model.is_waiting());
+    for step in [Step::Keep, UNDO, Step::Timer, APPLY_B] {
+        model.every_import_point(step, false);
+    }
+    // Something else changes the folder again while the import waits.
+    model.clean(Step::Theirs(1));
+    for step in [Step::Keep, UNDO, APPLY_B] {
+        model.every_import_point(step, true);
+    }
+}
+
+#[test]
+fn another_computers_parts_survive_a_stopped_write() {
+    let model = Model::new();
+    let kept = model.desktop.path(KEPT);
+    model.desktop.setups(&Disk::default()).folder_set(&kept, Part::DEFAULT.into()).unwrap();
+    model.clean(Step::Theirs(2));
+    model.every_folder_point(&[], FORCE);
+    let setup = common::read(&kept).unwrap();
+    assert_eq!(setup.head.parts, Part::ALL.into());
+    assert!(setup.files.get("files/home/tools/run.sh").is_some_and(|file| file.exec), "{:?}", setup.head);
+    let text = std::fs::read_to_string(kept.join("setup.toml")).unwrap();
+    assert!(text.contains("spawn foot"), "{text}");
+}
+
+#[test]
+fn a_change_from_outside_made_while_the_export_runs_is_not_written_over() {
+    let model = Model::new();
+    model.clean(Step::FolderSet);
+    model.clean(Step::Writes { file: 0, value: 7 });
+    let theirs = model.desktop.read("home/Setup/setup.toml").unwrap() + "# theirs\n";
+    let path = model.desktop.path("home/Setup/setup.toml");
+    model.desktop.host.writes_mid_export.borrow_mut().push((path, theirs.clone()));
+    model.clean(WRITE);
+    assert!(model.desktop.host.writes_mid_export.borrow().is_empty(), "nothing was written during the export");
+    assert_eq!(model.desktop.read("home/Setup/setup.toml").unwrap(), theirs);
+    assert_eq!(model.outside(), ["setup.toml"]);
+}
+
+#[test]
+fn the_folder_waits_for_keep_or_undo_and_is_left_alone_when_nothing_changed() {
+    let model = Model::new();
+    model.clean(Step::FolderSet);
+    let written = model.desktop.snapshot();
+    let touched = || std::fs::metadata(model.desktop.path("home/Setup/setup.toml")).unwrap().modified().unwrap();
+    let at = touched();
+    model.desktop.host.clock.set(model.desktop.host.clock.get() + 3600);
+    model.clean(WRITE);
+    assert_eq!(model.desktop.snapshot(), written, "nothing changed");
+    assert_eq!(touched(), at, "an equal file was written again");
+
+    for (apply, end) in [(APPLY_A, Step::Keep), (APPLY_B, UNDO)] {
+        model.clean(apply);
+        assert!(model.is_waiting());
+        let waiting = folder(&model.desktop.snapshot());
+        model.clean(FORCE);
+        assert_eq!(folder(&model.desktop.snapshot()), waiting, "written while a setup waits");
+        // What the shell watches holds the waiting setup's state, which changes now.
+        let watched = model.desktop.setups(&Disk::default()).folder_status().unwrap().watch.files;
+        let number = model.desktop.current().unwrap();
+        assert!(watched.contains(&model.desktop.path(&format!("home/.local/state/andromeda/setups/{number}/state"))));
+        model.clean(end);
+        model.clean(WRITE);
+    }
+}
+
+#[test]
 fn recovery_itself_can_be_stopped_anywhere() {
     let model = Model::new();
     let start = model.desktop.dump();
@@ -384,11 +706,18 @@ fn step() -> impl Strategy<Value = Step> {
         1 => Just(Step::Timer),
         1 => Just(Step::Reboot),
         3 => (0..4u8, 0..4u8).prop_map(|(file, value)| Step::Writes { file, value }),
+        2 => Just(Step::Own),
+        1 => (0..3u8).prop_map(Step::Note),
+        1 => Just(Step::FolderSet),
+        3 => any::<bool>().prop_map(|force| Step::FolderWrite { force }),
+        1 => (0..2u8).prop_map(Step::Outside),
+        1 => (0..3u8).prop_map(Step::Theirs),
+        1 => Just(Step::ApplyFolder),
     ]
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 96, failure_persistence: None, ..ProptestConfig::default() })]
+    #![proptest_config(ProptestConfig { cases: 96, failure_persistence: None,..ProptestConfig::default() })]
 
     #[test]
     fn any_history_of_changes_and_cuts(
@@ -398,7 +727,7 @@ proptest! {
         for (step, cut) in steps {
             let cut = cut.map(|(full, k)| if full { Fault::Full(k) } else { Fault::Stop(k) });
             // What a change does first on its own is not part of what its failure leaves.
-            if matches!((step, cut), (Step::Apply { .. } | Step::Restore(_), Some(Fault::Full(_)))) {
+            if step.imports() && matches!(cut, Some(Fault::Full(_))) {
                 model.recover();
             }
             let start = model.desktop.dump();
@@ -406,7 +735,9 @@ proptest! {
             model.clean(step);
             let after = model.desktop.snapshot();
             let context = format!("{step:?}");
-            let new = if let Some(fault) = cut.filter(|_| !matches!(step, Step::Writes { .. })) {
+            // Steps that are not ours cannot be stopped.
+            let theirs = matches!(step, Step::Writes { .. } | Step::Note(_) | Step::Outside(_) | Step::Theirs(_));
+            let new = if let Some(fault) = cut.filter(|_| !theirs) {
                 model.desktop.restore_dump(&start);
                 model.interrupted(step, fault, &before, &after).0
             } else {
@@ -414,7 +745,7 @@ proptest! {
                 model.check(&context);
                 before != model.desktop.snapshot()
             };
-            if new && matches!(step, Step::Apply { .. } | Step::Restore(_)) && model.is_waiting() {
+            if new && step.imports() && model.is_waiting() {
                 let now = model.desktop.dump();
                 model.clean(UNDO);
                 prop_assert_eq!(model.desktop.snapshot(), before, "undo right after {}", context);

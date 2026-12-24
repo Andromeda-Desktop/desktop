@@ -1,14 +1,16 @@
 //! Reads this desktop.
 
+use crate::disk::{Disk, Kind};
 use crate::file::{
-    Data, Found, MAX_CARRIED, MAX_CARRIED_FILE, MAX_ENTRIES, MAX_NAME, Trees, open_at, open_dir, sorted,
+    Data, Found, MAX_CARRIED, MAX_CARRIED_FILE, MAX_ENTRIES, MAX_NAME, Trees, has_merge_marks, merge_marks, open_at,
+    open_dir, sorted,
 };
-use crate::filter::{Home, RawFile};
+use crate::filter::{Home, Inputs, RawFile};
 use crate::scopes::{FileRule, Root, Scopes};
-use crate::{Fail, LeftOut, Part, Reason, picture};
+use crate::{Fail, LeftOut, Part, Reason, own, picture};
 use anyhow::Result;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Read};
@@ -52,7 +54,7 @@ impl Dirs {
         })
     }
 
-    fn root(&self, root: Root) -> PathBuf {
+    pub(crate) fn root(&self, root: Root) -> PathBuf {
         match root {
             Root::Config => &self.config,
             Root::Data => &self.data,
@@ -61,9 +63,12 @@ impl Dirs {
         .join("andromeda")
     }
 
-    /// Where a `<root>/<path>` entry of the scopes data is on this computer.
+    /// Where an entry is on this computer: `<root>/<path>` of the scopes data, or `home/<path>` for your own file.
     pub fn entry(&self, entry: &str) -> Option<PathBuf> {
         let (root, path) = entry.split_once('/')?;
+        if root == "home" {
+            return Some(self.home.join(path));
+        }
         Some(self.root(Root::from_name(root)?).join(path))
     }
 }
@@ -179,42 +184,70 @@ pub fn owners(limit: Duration, trial: Option<&Path>) -> Result<Owners> {
             ("compositor", ask("andromeda", "merged"), ask("andromeda", "full")),
             ("shell", ask("andromeda-shell", "merged"), ask("andromeda-shell", "full")),
         ];
-        let version = scope.spawn(move || run("andromeda", &["--version"], None, limit));
+        let version = scope.spawn(move || version(limit));
         let lost = || anyhow::anyhow!("a reader thread stopped");
         let mut owners = Owners::default();
         for (owner, merged, full) in asked {
             owners.merged.insert(owner.to_owned(), merged.join().map_err(|_| lost())??);
             owners.full.insert(owner.to_owned(), full.join().map_err(|_| lost())??);
         }
-        let version = version.join().map_err(|_| lost())??;
-        owners.andromeda = version.split_whitespace().take(2).collect::<Vec<_>>().join(" ");
+        owners.andromeda = version.join().map_err(|_| lost())??;
         Ok(owners)
     })
 }
 
-/// A settings document on disk: `None` when there is none, else why it cannot be taken.
-fn document(path: &Path) -> Result<Option<Table>, String> {
+/// This Andromeda's name and version, without the revision.
+pub fn version(limit: Duration) -> Result<String> {
+    let printed = run("andromeda", &["--version"], None, limit)?;
+    Ok(printed.split_whitespace().take(2).collect::<Vec<_>>().join(" "))
+}
+
+/// Why a settings document on disk cannot be taken.
+enum Broken {
+    MergeMarks,
+    Other(String),
+}
+
+/// A settings document on disk: `None` when there is none.
+fn document(path: &Path) -> Result<Option<Table>, Broken> {
     let flags = rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::NONBLOCK | rustix::fs::OFlags::CLOEXEC;
     let file = match rustix::fs::open(path, flags, rustix::fs::Mode::empty()) {
         Ok(fd) => File::from(fd),
         Err(rustix::io::Errno::NOENT | rustix::io::Errno::NOTDIR) => return Ok(None),
-        Err(e) => return Err(e.to_string()),
+        Err(e) => return Err(Broken::Other(e.to_string())),
     };
     if !file.metadata().is_ok_and(|m| m.is_file() && m.len() <= MAX_APP_FILE) {
-        return Err("not a settings file".to_owned());
+        return Err(Broken::Other("not a settings file".to_owned()));
     }
-    let text = io::read_to_string(file.take(MAX_APP_FILE)).map_err(|e| e.to_string())?;
-    toml::from_str(&text).map(Some).map_err(|e: toml::de::Error| e.message().to_owned())
+    let text = io::read_to_string(file.take(MAX_APP_FILE)).map_err(|e| Broken::Other(e.to_string()))?;
+    if has_merge_marks(&text, true) {
+        return Err(Broken::MergeMarks);
+    }
+    toml::from_str(&text).map(Some).map_err(|e: toml::de::Error| Broken::Other(e.message().to_owned()))
+}
+
+/// The settings file of `app`.
+pub fn app_path(dirs: &Dirs, app: &str) -> PathBuf {
+    dirs.root(Root::Config).join(format!("{app}.toml"))
+}
+
+/// Where the defaults of `app` are looked for, the first first.
+pub fn default_files<'a>(dirs: &'a Dirs, app: &'a str) -> impl Iterator<Item = PathBuf> + 'a {
+    let folders = std::iter::once(&dirs.data).chain(&dirs.shared);
+    folders.map(move |folder| folder.join("andromeda/settings-defaults").join(format!("{app}.toml")))
 }
 
 /// The settings file of each app, under `app.<name>`. A missing file is no choices.
 pub fn apps(dirs: &Dirs, scopes: &Scopes) -> Result<Trees> {
     let mut trees = Trees::new();
     for app in scopes.apps() {
-        let path = dirs.root(Root::Config).join(format!("{app}.toml"));
-        let found = document(&path).map_err(|why| {
-            let message = format!("{} cannot be read: {why}", path.display());
-            Fail::new("app-settings", message, "Fix that file; nothing was written.")
+        let path = app_path(dirs, app);
+        let found = document(&path).map_err(|broken| match broken {
+            Broken::MergeMarks => merge_marks(&path.display().to_string()),
+            Broken::Other(why) => {
+                let message = format!("{} cannot be read: {why}", path.display());
+                Fail::new("app-settings", message, "Fix that file; nothing was written.").into()
+            }
         })?;
         trees.extend(found.map(|table| (format!("app.{app}"), table)));
     }
@@ -226,11 +259,12 @@ pub fn app_defaults(dirs: &Dirs, scopes: &Scopes) -> (Trees, Vec<LeftOut>) {
     let (mut trees, mut left) = (Trees::new(), Vec::new());
     for app in scopes.apps() {
         let owner = format!("app.{app}");
-        let name = format!("settings-defaults/{app}.toml");
-        let mut folders = std::iter::once(&dirs.data).chain(&dirs.shared);
-        match folders.find_map(|folder| document(&folder.join("andromeda").join(&name)).transpose()) {
+        match default_files(dirs, app).find_map(|path| document(&path).transpose()) {
             Some(Ok(table)) => drop(trees.insert(owner, table)),
-            Some(Err(_)) => left.push(LeftOut { owner, path: name, reason: Reason::Unreadable }),
+            Some(Err(_)) => {
+                let path = format!("settings-defaults/{app}.toml");
+                left.push(LeftOut { owner, path, reason: Reason::Unreadable });
+            }
             None => {}
         }
     }
@@ -273,8 +307,7 @@ impl Reader {
 
     fn folder(&mut self, dir: &OwnedFd, name: &str) {
         let Ok(leaves) = sorted(dir) else { return self.leave(name, Reason::Unreadable) };
-        // A dot-name belongs to whatever tool made it (`.git`, `.claude`), not to the setup.
-        for leaf in leaves.iter().filter(|leaf| !leaf.as_bytes().starts_with(b".")) {
+        for leaf in leaves.iter().filter(|leaf| data_name(leaf)) {
             if self.files.len() >= MAX_ENTRIES {
                 return self.leave(name, Reason::TooMany);
             }
@@ -312,15 +345,274 @@ impl Reader {
     }
 }
 
+/// A dot-name in a data folder belongs to whatever tool made it (`.git`, `.claude`), not to the setup.
+fn data_name(name: &OsStr) -> bool {
+    !name.as_bytes().starts_with(b".")
+}
+
+/// `.git` in a folder of your own is not looked into.
+fn own_name(name: &OsStr) -> bool {
+    name != ".git"
+}
+
+/// The data files and folders an export of `parts` reads.
+pub fn rules<'a>(scopes: &'a Scopes, parts: &'a BTreeSet<Part>) -> impl Iterator<Item = &'a FileRule> + 'a {
+    scopes.files.iter().filter(|rule| rule.part.is_some_and(|part| parts.contains(&part)))
+}
+
+/// Where the file or folder of a rule is.
+pub fn rule_path(dirs: &Dirs, rule: &FileRule) -> PathBuf {
+    dirs.root(rule.root).join(&rule.path)
+}
+
+/// Whether an export of `parts` reads the files of the apps.
+pub fn reads_apps(parts: &BTreeSet<Part>) -> bool {
+    parts.contains(&Part::App) || parts.contains(&Part::Command)
+}
+
 /// The listed data files of `parts`, and those that are left behind.
 pub fn files(dirs: &Dirs, scopes: &Scopes, parts: &BTreeSet<Part>) -> (Vec<RawFile>, Vec<LeftOut>) {
     let mut reader = Reader { files: Vec::new(), left: Vec::new(), bytes: 0 };
-    for rule in &scopes.files {
-        if rule.part.is_some_and(|part| parts.contains(&part)) {
-            reader.rule(&dirs.root(rule.root), rule);
-        }
+    for rule in rules(scopes, parts) {
+        reader.rule(&dirs.root(rule.root), rule);
     }
     (reader.files, reader.left)
+}
+
+/// Whose names a walk for `folders` takes.
+#[derive(Debug, Clone, Copy)]
+pub enum Tree {
+    Data,
+    Own,
+}
+
+/// `roots` and the folders below them that an export walks, never through a link: the upper ones first, `limit` at most.
+pub fn folders(disk: &Disk, dirs: &Dirs, roots: Vec<(Tree, PathBuf)>, limit: usize) -> Result<Vec<PathBuf>> {
+    let check = own::Check::new(disk, dirs)?;
+    let folder = |path: &Path| match disk.kind(path) {
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(false),
+        kind => kind.map(|kind| kind == Some(Kind::Folder)),
+    };
+    let mut queue = VecDeque::from(roots);
+    let mut out = Vec::new();
+    while out.len() < limit {
+        let Some((tree, path)) = queue.pop_front() else { break };
+        // A missing folder or a link is watched where it stands; nothing below it is read.
+        let names = match folder(&path)?.then(|| disk.list(&path)) {
+            None => Vec::new(),
+            Some(Err(e)) if e.kind() == io::ErrorKind::PermissionDenied => Vec::new(),
+            Some(names) => names?,
+        };
+        for name in &names {
+            let child = path.join(name);
+            let entered = match tree {
+                Tree::Data => data_name(OsStr::new(name)),
+                Tree::Own => {
+                    let below = child.strip_prefix(&dirs.home).ok().and_then(Path::to_str);
+                    let below = below.map(|below| check.private(disk, below)).transpose()?;
+                    own_name(OsStr::new(name)) && below == Some(false)
+                }
+            };
+            if entered && folder(&child)? {
+                queue.push_back((tree, child));
+            }
+        }
+        out.push(path);
+    }
+    Ok(out)
+}
+
+/// Everything read from this desktop; `parts` picks which data files are opened. `target` is the setup being
+/// written, which must not hold itself.
+pub fn inputs(
+    owners: &Owners,
+    dirs: &Dirs,
+    scopes: &Scopes,
+    disk: &Disk,
+    parts: &BTreeSet<Part>,
+    target: Option<&Path>,
+) -> Result<Inputs> {
+    let mut inputs = Inputs {
+        merged: owners.merged.clone(),
+        full: owners.full.clone(),
+        andromeda: owners.andromeda.clone(),
+        ..Inputs::default()
+    };
+    (inputs.files, inputs.left_out) = files(dirs, scopes, parts);
+    if reads_apps(parts) {
+        inputs.merged.extend(apps(dirs, scopes)?);
+        let (defaults, unread) = app_defaults(dirs, scopes);
+        inputs.full.extend(defaults);
+        inputs.left_out.extend(unread);
+    }
+    if parts.contains(&Part::Files) {
+        let entries = own::read(disk, &dirs.state.join("andromeda/setups"))?;
+        own(disk, dirs, entries, target, true)?.add_to(&mut inputs)?;
+    }
+    Ok(inputs)
+}
+
+/// Your own files as they are on disk.
+#[derive(Debug, Default)]
+pub struct Own {
+    pub entries: Vec<String>,
+    pub files: Vec<RawFile>,
+    /// The names in `files` the owner may run.
+    pub exec: BTreeSet<String>,
+    pub left_out: Vec<LeftOut>,
+    /// The path below home and the size of every file found.
+    pub sizes: Vec<(String, u64)>,
+    /// What all of them hold, also when that is more than `own::LIMIT`; what is over it is not read.
+    pub bytes: u64,
+}
+
+impl Own {
+    /// Adds them to what an export reads; more than `own::LIMIT` refuses the part.
+    pub fn add_to(self, inputs: &mut Inputs) -> Result<()> {
+        if self.bytes > own::LIMIT {
+            return Err(own::too_large(self.bytes));
+        }
+        inputs.own = self.entries;
+        inputs.files.extend(self.files);
+        inputs.exec = self.exec;
+        inputs.left_out.extend(self.left_out);
+        Ok(())
+    }
+}
+
+struct OwnWalk<'a> {
+    disk: &'a Disk,
+    check: own::Check,
+    /// The real path of what is being written, which must not hold itself.
+    skip: Option<PathBuf>,
+    home: PathBuf,
+    /// Whether the files are read, or only counted.
+    contents: bool,
+    out: Own,
+    seen: BTreeSet<String>,
+}
+
+impl OwnWalk<'_> {
+    fn leave(&mut self, relative: &str, reason: Reason) {
+        let path = format!("{}{relative}", own::PREFIX);
+        self.out.left_out.push(LeftOut { owner: "files".to_owned(), path, reason });
+    }
+
+    fn file(&mut self, relative: &str, file: File, size: u64) {
+        let name = format!("{}{relative}", own::PREFIX);
+        if !self.seen.insert(name.clone()) {
+            return;
+        }
+        if self.out.sizes.len() >= MAX_ENTRIES {
+            return self.leave(relative, Reason::TooMany);
+        }
+        self.out.sizes.push((relative.to_owned(), size));
+        self.out.bytes = self.out.bytes.saturating_add(size);
+        if self.out.bytes > own::LIMIT || !self.contents {
+            return;
+        }
+        let runs = rustix::fs::fstat(&file).is_ok_and(|stat| stat.st_mode & 0o100 != 0);
+        let mut bytes = Vec::new();
+        if file.take(size).read_to_end(&mut bytes).is_err() {
+            return self.leave(relative, Reason::Unreadable);
+        }
+        if runs {
+            self.out.exec.insert(name.clone());
+        }
+        self.out.files.push(RawFile { name, bytes });
+    }
+
+    /// What stands at `leaf` in `parent`, never through a link; `.git` is not looked into.
+    fn entry(&mut self, parent: &OwnedFd, leaf: &OsStr, relative: &str) -> Result<()> {
+        if self.check.private(self.disk, relative)? {
+            self.leave(relative, Reason::Private);
+            return Ok(());
+        }
+        if self.skip.as_deref() == Some(self.home.join(relative).as_path()) {
+            return Ok(());
+        }
+        self.disk.step("read", &self.home.join(relative))?;
+        match open_at(parent, leaf) {
+            Ok(None) => {}
+            Ok(Some(Found::File(file, size))) => self.file(relative, file, size),
+            Ok(Some(Found::Dir(dir))) => self.folder(&dir, relative)?,
+            Ok(Some(Found::Link)) => self.leave(relative, Reason::Link),
+            Ok(Some(Found::Special)) => self.leave(relative, Reason::Special),
+            Err(_) => self.leave(relative, Reason::Unreadable),
+        }
+        Ok(())
+    }
+
+    fn folder(&mut self, dir: &OwnedFd, relative: &str) -> Result<()> {
+        let Ok(leaves) = sorted(dir) else {
+            self.leave(relative, Reason::Unreadable);
+            return Ok(());
+        };
+        for leaf in leaves.iter().filter(|leaf| own_name(leaf)) {
+            if self.out.sizes.len() >= MAX_ENTRIES {
+                self.leave(relative, Reason::TooMany);
+                return Ok(());
+            }
+            let child = leaf.to_str().filter(|name| !name.contains(char::is_control));
+            let child = child.map(|name| format!("{relative}/{name}"));
+            match child.filter(|child| child.len() + own::PREFIX.len() <= MAX_NAME) {
+                Some(child) => self.entry(dir, leaf, &child)?,
+                None => self.leave(relative, Reason::NameTooLong),
+            }
+        }
+        Ok(())
+    }
+
+    /// Goes from home down to `relative` without following a link, then takes what is there.
+    fn listed(&mut self, relative: &str) -> Result<()> {
+        if self.check.private(self.disk, relative)? {
+            self.leave(relative, Reason::Private);
+            return Ok(());
+        }
+        let Ok(mut parent) = open_dir(&self.home) else { return Ok(()) };
+        let (folders, leaf) = relative.rsplit_once('/').map_or(("", relative), |(a, b)| (a, b));
+        for folder in folders.split('/').filter(|segment| !segment.is_empty()) {
+            match open_at(&parent, OsStr::new(folder)) {
+                Ok(Some(Found::Dir(dir))) => parent = dir,
+                Ok(Some(Found::Link)) => {
+                    self.leave(relative, Reason::Link);
+                    return Ok(());
+                }
+                Ok(None | Some(Found::File(..) | Found::Special)) => return Ok(()),
+                Err(_) => {
+                    self.leave(relative, Reason::Unreadable);
+                    return Ok(());
+                }
+            }
+        }
+        self.entry(&parent, OsStr::new(leaf), relative)
+    }
+}
+
+/// The files of these paths below home. `skip` is the setup being written, when it lies among them. Without
+/// `contents` they are only counted.
+pub fn own(disk: &Disk, dirs: &Dirs, entries: Vec<String>, skip: Option<&Path>, contents: bool) -> Result<Own> {
+    let home = disk.canonical(&dirs.home)?;
+    let skip = skip.map(|path| disk.canonical(path)).transpose()?;
+    // The walk and the skipped path are compared in the same spelling of home.
+    let skip = skip.map(|path| match path.strip_prefix(&home) {
+        Ok(below) => dirs.home.join(below),
+        Err(_) => path,
+    });
+    let mut walk = OwnWalk {
+        disk,
+        check: own::Check::new(disk, dirs)?,
+        skip,
+        home: dirs.home.clone(),
+        contents,
+        seen: BTreeSet::new(),
+        out: Own::default(),
+    };
+    for entry in &entries {
+        walk.listed(entry)?;
+    }
+    walk.out.entries = entries;
+    Ok(walk.out)
 }
 
 #[derive(Debug)]
@@ -377,6 +669,12 @@ impl Pictures {
 
     pub fn seal(&mut self) {
         self.sealed = true;
+    }
+
+    /// Where below home every picture that was asked for is or would be.
+    pub fn places(&self) -> impl Iterator<Item = &str> {
+        let below = self.seen.keys().filter_map(|text| self.home.below(text));
+        below.filter(|below| extension(Path::new(below)).is_some())
     }
 
     /// `None` when `text` is not a picture under home.

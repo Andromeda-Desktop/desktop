@@ -1,36 +1,42 @@
 //! A whole desktop setup as one file or folder.
 
+pub mod carry;
 pub mod compare;
 pub mod disk;
 pub mod file;
 pub mod filter;
+pub mod folder;
 pub mod gather;
 pub mod host;
+pub mod own;
 pub mod picture;
 pub mod plan;
 pub mod scopes;
 pub mod state;
 pub mod switch;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub const FORMAT: i64 = 1;
+/// The name of a setup that was not given one.
+pub const DEFAULT_NAME: &str = "My setup";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Part {
     Look,
     Desktop,
     Input,
     App,
+    Files,
     Machine,
     System,
     Command,
 }
 
 impl Part {
-    pub const ALL: [Part; 7] =
-        [Part::Look, Part::Desktop, Part::Input, Part::App, Part::Machine, Part::System, Part::Command];
+    pub const ALL: [Part; 8] =
+        [Part::Look, Part::Desktop, Part::Input, Part::App, Part::Files, Part::Machine, Part::System, Part::Command];
     /// Parts tied to this computer, and commands, are exported only when named.
     pub const DEFAULT: [Part; 4] = [Part::Look, Part::Desktop, Part::Input, Part::App];
 
@@ -40,6 +46,7 @@ impl Part {
             Part::Desktop => "desktop",
             Part::Input => "input",
             Part::App => "app",
+            Part::Files => "files",
             Part::Machine => "machine",
             Part::System => "system",
             Part::Command => "command",
@@ -56,6 +63,7 @@ impl Part {
             Part::Desktop => "Desktop",
             Part::Input => "Input",
             Part::App => "App settings",
+            Part::Files => "Your own files",
             Part::Machine => "This computer",
             Part::System => "System",
             Part::Command => "Commands",

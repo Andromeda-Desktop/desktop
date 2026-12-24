@@ -1,6 +1,6 @@
 //! `protocol/settings-scopes.toml`: which part of a setup every setting and data file belongs to.
 
-use crate::Part;
+use crate::{Part, own};
 use anyhow::{Context, Result};
 use std::collections::{BTreeMap, BTreeSet};
 use toml::{Table, Value};
@@ -22,6 +22,8 @@ pub struct Node {
     items: Option<Box<Node>>,
     class: Option<Class>,
     pattern: String,
+    /// Of the entries of a list: the fields that say which is which.
+    identity: Vec<String>,
 }
 
 /// Every listed path that matches the walk so far, exact names before `<…>`.
@@ -47,6 +49,12 @@ impl<'a> Nodes<'a> {
 
     pub fn has_items(&self) -> bool {
         self.0.iter().any(|node| node.items.is_some())
+    }
+
+    /// Of the entries of a list.
+    pub fn identity(&self) -> &'a [String] {
+        let named = self.0.iter().find(|node| !node.identity.is_empty());
+        named.map_or(&[], |node| node.identity.as_slice())
     }
 
     /// A table with what it does on press or release: a shortcut or a hot corner.
@@ -113,6 +121,8 @@ pub struct Scopes {
     owners: BTreeMap<String, Node>,
     paths: BTreeMap<String, Vec<(String, Class)>>,
     pub files: Vec<FileRule>,
+    /// The settings files an owner prints, as `<root>/<path>`.
+    pub owned: Vec<String>,
     nothing: Node,
 }
 
@@ -133,7 +143,8 @@ fn class(name: &str) -> Result<Class> {
     Ok(if action { Class::Action(part) } else { Class::Part(part) })
 }
 
-fn insert(root: &mut Node, pattern: &str, value: Class) {
+/// The node of a listed path, made when it is not there yet.
+fn node_at<'n>(root: &'n mut Node, pattern: &str) -> &'n mut Node {
     let mut node = root;
     for segment in pattern.split('.') {
         let (name, items) = match segment.strip_suffix("[]") {
@@ -149,8 +160,19 @@ fn insert(root: &mut Node, pattern: &str, value: Class) {
             node = node.items.get_or_insert_with(Box::default);
         }
     }
+    node
+}
+
+fn insert(root: &mut Node, pattern: &str, value: Class) {
+    let node = node_at(root, pattern);
     node.class = Some(value);
     pattern.clone_into(&mut node.pattern);
+}
+
+/// Whether every list below `node` says what tells its entries apart.
+fn identified(node: &Node) -> bool {
+    node.items.as_ref().is_none_or(|items| !items.identity.is_empty())
+        && node.keys.values().chain(node.any.as_deref()).chain(node.items.as_deref()).all(identified)
 }
 
 impl Scopes {
@@ -178,6 +200,7 @@ impl Scopes {
             owners: BTreeMap::new(),
             paths: BTreeMap::new(),
             files: Vec::new(),
+            owned: Vec::new(),
             nothing: Node::default(),
         };
         for owner in ["compositor", "shell"] {
@@ -187,7 +210,19 @@ impl Scopes {
             let table = table.as_table().context("settings-scopes: [app.*]")?;
             scopes.owner(format!("app.{name}"), table)?;
         }
+        for (owner, lists) in section("identity").context("settings-scopes: [identity]")? {
+            let root = scopes.owners.get_mut(owner).context("settings-scopes: [identity.*]")?;
+            for (list, fields) in lists.as_table().context("settings-scopes: [identity.*]")? {
+                node_at(root, list).identity = strings(fields)?.into_iter().map(str::to_owned).collect();
+            }
+        }
+        for (owner, root) in &scopes.owners {
+            anyhow::ensure!(identified(root), "settings-scopes: [identity.{owner}] misses a list");
+        }
         for (part, list) in section("file").context("settings-scopes: [file]")? {
+            if part == "owner" {
+                scopes.owned = strings(list)?.into_iter().map(str::to_owned).collect();
+            }
             let part = Part::from_name(part);
             for entry in strings(list)? {
                 let Some((root, path)) = entry.split_once('/') else { continue };
@@ -245,12 +280,16 @@ impl Scopes {
 
     /// The part of a file entry such as `files/config/theme-overrides.toml`.
     pub fn file_part(&self, entry: &str) -> Option<Part> {
+        if entry.starts_with(own::PREFIX) {
+            return Some(Part::Files);
+        }
         self.file_rule(entry).and_then(|rule| rule.part)
     }
 
-    /// Whether a file entry is claimed by a folder rather than by its exact path.
+    /// Whether a file entry only adds and replaces: what else is here stays. So for your own files and for what a
+    /// folder rule claims.
     pub fn in_folder(&self, entry: &str) -> bool {
-        self.file_rule(entry).is_some_and(|rule| rule.folder)
+        entry.starts_with(own::PREFIX) || self.file_rule(entry).is_some_and(|rule| rule.folder)
     }
 
     /// `spawn` of one listed message to our own shell with plain words: it starts no other program.

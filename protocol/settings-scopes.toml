@@ -110,6 +110,21 @@ message = [
   "workspace-switch",
 ]
 
+# What says which entry of a list on one computer is which entry on another: the fields its owner tells them apart by.
+# Entries that agree in them are paired in order. andromeda-setup refuses a list that is not named here.
+[identity.compositor]
+"input.device[]" = ["name"]
+"layer_rule[]" = ["match"]
+"scratchpad[]" = ["name"]
+"security_context_rule[]" = ["match"]
+"window_rule[]" = ["match"]
+"workspace[]" = ["index", "name"]
+
+[identity.shell]
+"bar.<name>.capsule_group[]" = ["id"]
+"plugins.source[]" = ["name"]
+"shell.session.actions[]" = ["action", "label"]
+
 [compositor]
 "look" = [
   "animation.beziers.<name>",
@@ -1465,6 +1480,7 @@ message = [
   "var/plugs.jsonl",
 ]
 "other" = [
+  ".claude.json",
   ".rgba.enc",
   ".webp.enc",
   "50-andromeda.json",
@@ -1481,11 +1497,13 @@ message = [
   "catalog.toml",
   "classicui.conf",
   "crashes.json",
+  "credentials.toml",
   "emoji.json",
   "en.json",
   "eur.json",
   "events.enc",
   "events.json",
+  "folder.json",
   "forecast.json",
   "geocode.json",
   "greetd.toml",
@@ -1498,6 +1516,7 @@ message = [
   "location.json",
   "manifest.json",
   "mkinitcpio.conf",
+  "own-files.json",
   "own.json",
   "plugin.toml",
   "power.toml",
