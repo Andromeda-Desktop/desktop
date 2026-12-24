@@ -116,7 +116,9 @@ namespace setup {
 
   } // namespace
 
-  KeepPrompt::KeepPrompt(Host host) : m_host(std::move(host)) {}
+  KeepPrompt::KeepPrompt(DirectoryWatcher& dirs, Host host) : m_dirs(dirs), m_host(std::move(host)) {}
+
+  KeepPrompt::~KeepPrompt() { unwatch(); }
 
   std::unique_ptr<Panel> KeepPrompt::makePanel() { return std::make_unique<KeepPanel>(*this); }
 
@@ -126,6 +128,9 @@ namespace setup {
     const std::filesystem::path link = current.empty() ? current : std::filesystem::read_symlink(current, error);
     if (error || link.empty()) {
       m_link.clear();
+      if (m_entry.has_value() && !m_busy) {
+        m_host.settled(false);
+      }
       hide();
       return;
     }
@@ -148,6 +153,9 @@ namespace setup {
   }
 
   void KeepPrompt::listed(const Result<std::vector<Entry>>& entries) {
+    if (m_busy) {
+      return; // the answer that is on its way says what became of the setup
+    }
     if (!entries.has_value()) {
       kLog.warn("cannot list the setups: {}", entries.error().message);
       retry();
@@ -161,7 +169,7 @@ namespace setup {
     if (current->state != State::Switched) {
       // Undone by its timer, or answered elsewhere, while the question stood.
       if (m_entry.has_value()) {
-        m_host.undone();
+        m_host.settled(current->state == State::Kept && current->number == m_entry->number);
       }
       hide();
       return;
@@ -173,6 +181,7 @@ namespace setup {
     if (!m_entry.has_value() || m_entry->number != entry.number) {
       m_error.clear();
       m_busy = false;
+      watch(entry);
     }
     m_entry = entry;
     if (entry.deadline.has_value()) {
@@ -187,7 +196,30 @@ namespace setup {
     }
   }
 
+  void KeepPrompt::watch(const Entry& entry) {
+    unwatch();
+    const std::filesystem::path setups = setup_layer::file("shell").parent_path().parent_path();
+    m_watch = m_dirs.watch(
+        setups / std::to_string(entry.number),
+        [this](DirectoryWatcher::Event event, const std::string& name, const std::string& newName) {
+          if (name == "state" || newName == "state" || event == DirectoryWatcher::Event::Gone
+              || event == DirectoryWatcher::Event::Overflow) {
+            m_tries = 0;
+            ask();
+          }
+        }
+    );
+  }
+
+  void KeepPrompt::unwatch() {
+    if (m_watch.has_value()) {
+      m_dirs.unwatch(*m_watch);
+      m_watch.reset();
+    }
+  }
+
   void KeepPrompt::hide() {
+    unwatch();
     m_tick.stop();
     m_retry.stop();
     m_entry.reset();
@@ -254,7 +286,7 @@ namespace setup {
     m_busy = true;
     m_client.undo([this](Result<void> result) {
       if (result.has_value()) {
-        m_host.undone();
+        m_host.settled(false);
       }
       answered(result);
     });
@@ -269,6 +301,8 @@ namespace setup {
     }
     m_error = errorText(result.error());
     m_host.refresh();
+    m_tries = 0;
+    ask(); // it may have been answered elsewhere
   }
 
 } // namespace setup

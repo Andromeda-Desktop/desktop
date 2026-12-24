@@ -978,7 +978,7 @@ void Application::initPanelManagerAndPanels() {
                                [this](AuthDialogEvent event) { handleAuthDialog(event); });
   m_polkitPanel = polkitPanel.get();
   m_panelManager.registerPanel("polkit", std::move(polkitPanel));
-  m_setupKeep = std::make_unique<setup::KeepPrompt>(setup::KeepPrompt::Host{
+  m_setupKeep = std::make_unique<setup::KeepPrompt>(m_dirWatcher, setup::KeepPrompt::Host{
       .open = [this] { m_panelManager.openPanel("setup-keep", PanelOpenRequest{}); },
       .close = [this] { m_panelManager.closePanelById("setup-keep"); },
       .refresh = [this] { m_panelManager.refreshPanel("setup-keep"); },
@@ -988,10 +988,10 @@ void Application::initPanelManagerAndPanels() {
             m_setupSteps->kept(std::move(steps));
             m_settingsWindow.onSetupAnswered(true);
           },
-      .undone =
-          [this] {
+      .settled =
+          [this](bool kept) {
             m_setupSteps->reread();
-            m_settingsWindow.onSetupAnswered(false);
+            m_settingsWindow.onSetupAnswered(kept);
           },
   });
   m_panelManager.registerPanel("setup-keep", m_setupKeep->makePanel());
