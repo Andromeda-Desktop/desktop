@@ -2035,7 +2035,7 @@ std::optional<TextCursorStop> Input::visibleStop(std::size_t byte) const {
 }
 
 void Input::refreshDecorations() {
-  if (!multiline() || m_passwordMode) return;
+  if (!multiline() || m_passwordMode || (m_value.empty() && !m_placeholder.empty())) return;
   Decoration look = decorate(m_value);
   if (composing()) {
     look.markup.clear();
