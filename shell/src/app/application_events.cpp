@@ -8,6 +8,7 @@
 #include "dbus/network/network_display.h"
 #include "dbus/upower/upower_service.h"
 #include "shell/auth/auth_column.h"
+#include "shell/auth/auth_status_source.h"
 #include "ui/controls/context_menu_popup.h"
 #include "ui/palette.h"
 #include "pipewire/sound_player.h"
@@ -128,8 +129,7 @@ void Application::refreshLockStatus() {
   AuthColumn::Status status;
   if (upower() != nullptr && upower()->state().isPresent) {
     const auto& battery = upower()->state();
-    status.batteryGlyph = batteryGlyphName(battery.percentage, battery.state);
-    status.batteryText = std::format("{}%", static_cast<int>(std::lround(battery.percentage)));
+    fillBatteryStatus(status, battery, m_configService.config().battery.warningThreshold);
     if (battery.state == BatteryState::Charging) {
       const std::int64_t minutes = battery.timeToFull / 60;
       status.chargingText = minutes <= 0 ? i18n::tr("lockscreen.cards.charging", "percent", std::lround(battery.percentage))

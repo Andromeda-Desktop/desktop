@@ -307,6 +307,11 @@ void ControlCenterPanel::create() {
   });
 
   content->addChild(std::move(bodies));
+  // A page of tiles leaves through the space beside the content (QuickPage::sizePages).
+  const float beside = 2.0F * Tokens::componentSheetPadding * scale;
+  for (Flex* clip : {m_content, m_tabBodies}) {
+    clip->setClipOutset(beside, beside, 0.0F);
+  }
   rootLayout->addChild(std::move(content));
   setRoot(std::move(rootLayout));
 

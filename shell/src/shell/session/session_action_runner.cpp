@@ -349,8 +349,8 @@ void SessionActionRunner::invoke(
     runQueued({}, powerCall("suspend_then_hibernate", interaction), "suspend_then_hibernate", failed);
     return;
   }
-  if (cfg.action == "lock") {
-    if (!lock()) {
+  if (cfg.action == "lock" || cfg.action == "lock_down") {
+    if (!(cfg.action == "lock_down" ? m_lockScreen.lockDown() : lock())) {
       notify::error(
           kShellNotificationAppName, i18n::tr("session.errors.lock-title"), i18n::tr("session.errors.lock-body")
       );

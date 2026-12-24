@@ -1134,9 +1134,7 @@ void Bar::fillIslandSource(PanelOpenRequest& request, std::string_view panelId) 
         const auto [surfaceX, surfaceY] = surfaceOriginForOutputLocal(*instance, *out);
         anchorX += surfaceX;
         anchorY += surfaceY;
-        if (endSheet) {
-          request.sourceOutputRect = std::array<float, 4>{r[0] + surfaceX, r[1] + surfaceY, r[2], r[3]};
-        }
+        request.sourceOutputRect = std::array<float, 4>{r[0] + surfaceX, r[1] + surfaceY, r[2], r[3]};
       }
     }
     if (endSheet) {
