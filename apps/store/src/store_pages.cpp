@@ -406,6 +406,7 @@ std::unique_ptr<Flex> StorePages::appHeader(const StoreApp& app) {
                       ? i18n::tr("store.done-of", "done", formatFileSize(state.done), "total", formatFileSize(state.total))
                   : state.kind == Kind::Waiting || state.kind == Kind::Installing ? tr("waiting-turn")
                   : state.kind == Kind::Removing                                  ? tr("removing")
+                  : state.stayed                                                  ? store_words::stayed(state.reason)
                   : !state.reason.empty()                                         ? store_words::failure(state.reason)
                                                                                   : std::string());
     note->setColor(colorSpecFromRole(state.reason.empty() ? ColorRole::Label2 : ColorRole::DangerText));
@@ -499,13 +500,9 @@ std::unique_ptr<Flex> StorePages::access(const StoreApp& app) {
   const std::vector<std::string>& refused = data.refused(app.id);
   for (const store_words::Access& reach : rows) {
     auto row = fact(reach.glyph, ColorRole::Label2, reach.label);
-    if (reach.switchable) {
-      const bool allowed = !std::ranges::all_of(reach.words, [&](const std::string& w) { return std::ranges::contains(refused, w); });
-      row->addChild(ui::toggle({.checkedImmediate = allowed, .toggleSize = ToggleSize::Small, .scale = s,
-                                .onChange = [&data, id = app.id, words = reach.words](bool on) { data.refuse(id, words, !on); }}));
-    } else {
-      row->addChild(m_parts.text(tr("access.always"), Tokens::typeBody.size, ColorRole::Label2));
-    }
+    const bool allowed = !std::ranges::all_of(reach.words, [&](const std::string& w) { return std::ranges::contains(refused, w); });
+    row->addChild(ui::toggle({.checkedImmediate = allowed, .toggleSize = ToggleSize::Small, .scale = s,
+                              .onChange = [&data, id = app.id, words = reach.words](bool on) { data.refuse(id, words, !on); }}));
     box->addChild(std::move(row));
     box->addChild(line());
   }
@@ -531,6 +528,15 @@ std::unique_ptr<Flex> StorePages::facts(const StorePage& page) {
     box->addChild(line());
     box->addChild(pair(tr("fact.on-disk"), formatFileSize(here->bytes)));
   } else if (offer != nullptr && offer->has_value()) {
+    box->addChild(line());
+    box->addChild(pair(tr("fact.download"), formatFileSize((*offer)->downloadBytes)));
+    if ((*offer)->sharedBytes > 0) {
+      auto held = ui::column({.align = FlexAlign::Stretch});
+      held->setPadding(0.0F, 0.0F, Tokens::spaceP12 * s, 0.0F);
+      held->addChild(m_parts.text(i18n::tr("store.fact.shared", "size", formatFileSize((*offer)->sharedBytes)),
+                                  Tokens::typeFootnote.size, ColorRole::Label2, 2));
+      box->addChild(std::move(held));
+    }
     box->addChild(line());
     box->addChild(pair(tr("fact.on-disk"), formatFileSize((*offer)->installedBytes)));
   }

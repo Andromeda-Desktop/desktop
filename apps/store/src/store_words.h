@@ -17,8 +17,6 @@ namespace store_words {
     std::vector<std::string> words;
     // The row reaches past the app's own box so far that the box protects little.
     bool wide = false;
-    // Flatpak can take it away.
-    bool switchable = true;
   };
 
   // The rows for the permissions of an offer, the widest first.
@@ -29,11 +27,14 @@ namespace store_words {
   // "Today", "9 days ago", "3 months ago"; empty for an unknown date or one in the future.
   [[nodiscard]] std::string ago(std::int64_t then, std::int64_t now);
 
-  // The app id of an appstream: address, as links to an app are written; nullopt for anything else.
+  // The app id of an appstream: address, as links to an app are written; nullopt for anything else. Old links write it
+  // with ".desktop" behind, which is also how some ids end ("org.telegram.desktop"): StoreData::find tells.
   [[nodiscard]] std::optional<std::string> appOf(std::string_view address);
 
   // A failure's reason (StoreJob::reason) as a sentence.
   [[nodiscard]] std::string failure(std::string_view reason);
+  // The same for a removal: the app is still there.
+  [[nodiscard]] std::string stayed(std::string_view reason);
 
   // The licence of an app: its source is open to everyone.
   [[nodiscard]] bool openSource(std::string_view license);
