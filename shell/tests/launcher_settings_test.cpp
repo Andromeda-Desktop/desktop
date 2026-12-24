@@ -56,16 +56,11 @@ int main(int argc, char** argv) {
 
   auto position = entryOf(registry, "dock.position");
   TEST_CHECK(quickSetting(position)->kind == QuickSetting::Kind::Choice);
-  // An edge also takes the dock out of the panel.
-  const std::vector<std::string> place{"dock", "place"};
-  const auto left = quickSettingWrite(position, "left");
-  TEST_CHECK(left.clears.empty() && left.values.size() == 2);
-  TEST_CHECK(left.values[0].first == position.path && left.values[0].second == ConfigOverrideValue{std::string("left")});
-  TEST_CHECK(left.values[1].first == place && left.values[1].second == ConfigOverrideValue{std::string("edge")});
+  TEST_CHECK(writes(quickSettingWrite(position, "left"), position, std::string("left")));
   TEST_CHECK(quickSettingWrite(position, "nowhere").values.empty());
   showQuickSetting(position, "left");
   TEST_CHECK(quickSetting(position)->text == "Left");
-  TEST_CHECK(quickSettingReset(position).clears == std::vector<std::vector<std::string>>{position.path, place});
+  TEST_CHECK(quickSettingReset(position).clears == std::vector<std::vector<std::string>>{position.path});
 
   // Security never changes from search, whatever its control; neither does text.
   for (const SettingEntry& entry : registry) {

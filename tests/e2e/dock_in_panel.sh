@@ -49,10 +49,6 @@ at() {
   read -r bx by < <("$ANDROMEDA" layers --json | jq -r '[.. | objects | select((.namespace? // "") | startswith("andromeda-bar"))][0] | "\(.x) \(.y)"')
   echo "$((x + bx)) $((y + by))"
 }
-# How far an app stands from the first one: the pill itself follows the workspaces before it, which get a dot each.
-place() {
-  "$NOCTALIA" msg dock-apps | awk -F"[|,]" -v app="$1" '$1 == "dropcatch" { first = $4 } $1 == app { print $4 - first }'
-}
 windows=()
 open() { APP_ID=$1 FILL_COLOR=0xFF3060C0 "$UNMAP" "$1" 300 200 > /dev/null 2>&1 & windows+=($!); }
 docks() { "$ANDROMEDA" layers --json | jq '[.[] | select(.namespace == "andromeda-dock" and .w > 0)] | length'; }
@@ -72,7 +68,7 @@ if [[ $EDGE == top ]]; then (( y < 48 )) || fail "the pill is not at the top ($y
 # 2. What an app says. The first ones keep their places all along.
 open win-a
 expect "dropcatch|closed,win-a|active,trash|empty" "one window"
-first=$(place win-a)
+first=$(at win-a)
 open win-b
 expect "dropcatch|closed,win-a|open,win-b|active,trash|empty" "two windows"
 "$ANDROMEDA" msg workspace-switch:2 > /dev/null
@@ -85,7 +81,7 @@ read -r ax ay <<< "$(at win-a)"
 ptr move "$ax" "$ay" pause 200 click 272
 poll_for 5 expect_front win-a || fail "a press on an app did not bring it to the front"
 expect "dropcatch|closed,win-a|active,win-b|open,win-c|elsewhere,trash|empty" "a press on an app"
-[[ $(place win-a) == "$first" ]] || fail "win-a moved from $first to $(place win-a)"
+[[ $(at win-a) == "$first" ]] || fail "win-a moved from $first to $(at win-a)"
 
 # The app in use still has its menu, though the pill draws no arrow for it.
 GDK_BACKEND=wayland python3 -I "$ROOT/tests/e2e/menu_app.py" Notes > "$OUT/menu-$EDGE.log" 2>&1 &
@@ -114,7 +110,7 @@ hidden=$(cut -d"|" -f1 <<< "$more" | tr -d +)
 read -r mx my <<< "$(at "+$hidden")"
 # The place is 32 wide, the pill ends 5 after it, and the pill before the clock starts at 392.
 (( mx + 16 + 5 <= 392 - 8 )) || fail "the pill reaches the pills beside the clock ($mx)"
-[[ $(place win-a) == "$first" ]] || fail "win-a moved when the pill filled up"
+[[ $(at win-a) == "$first" ]] || fail "win-a moved when the pill filled up"
 shot many
 
 # 4. The card of the hidden apps: five to a row, over a panel at the bottom and under one at the top. The last is the app
