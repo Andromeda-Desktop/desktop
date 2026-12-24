@@ -1458,6 +1458,7 @@ if build_tests
     'files_provider',
     'layout_measure_reuse',
     'location_service',
+    'island_dot_window',
     'live_motion',
     'live_places',
     'live_rest_faces',

@@ -566,7 +566,7 @@ namespace {
     const BarConfig resolved = resolveBar(BarConfig{});
     expect(resolved.islands, "the default bar is not an islands bar");
     expect(resolved.endWidgets == kDefaultIslandEnd, "the default end lane is not the tray island plus volume lane");
-    const std::vector<std::string> start = {"launcher_button", "island_app", "island_divider", "island_workspaces"};
+    const std::vector<std::string> start = {"launcher_button", "island_workspaces", "island_break", "island_app"};
     expect(resolved.startWidgets == start, "the default start lane changed");
   }
 

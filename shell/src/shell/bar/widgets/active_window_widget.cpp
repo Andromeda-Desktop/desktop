@@ -364,11 +364,12 @@ void ActiveWindowWidget::syncState(Renderer& renderer) {
     }
   }
 
-  // An app-name label gets the window title as its tooltip, and none when both match; a title label may ellipsize.
+  // An app-name label may be cut, so its tooltip gives the whole name and the window title; one line when the title
+  // already names the app. A title label may ellipsize too.
   const std::string tooltipText = emptyState ? std::string{}
-      : !m_appName                             ? title
-      : windowTitle != title                   ? windowTitle
-                                               : std::string{};
+      : !m_appName || windowTitle.empty()    ? title
+      : windowTitle.contains(title)          ? windowTitle
+                                             : title + "\n" + windowTitle;
 
   const bool showWidget = !emptyState || m_showEmptyLabel;
   syncWidgetVisibility(showWidget);

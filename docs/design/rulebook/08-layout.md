@@ -1,8 +1,9 @@
 ## 8. Layout and composition
 
 - **Bar:** islands 32 high at the chrome gap (8) from the screen edge. Windows start at 8 + 32 + 8 = 48 from that edge.
-- **Islands:** left (app + workspaces), center (rest pill, morphs), right (status + clock). Each island is its own
-  glass capsule; no full-width bar.
+- **Islands:** left two (launcher + workspaces, then the app), center (rest pill, morphs), right (status). Each island
+  is its own glass capsule; no full-width bar. The app's island alone changes with the app and ends at 200; a longer
+  name is cut and its tooltip gives it whole (user, 2026-12-23).
 - **Taskbar (Windows layout):** nothing on it moves or resizes because of what is open or running (user, 2026-12-23).
   Start keeps one place, set by the bar's width alone; apps are added after it. Left of Start are fixed places of
   180, 4 apart, 12 from the edge: none below 1064, one from there, two from 1248, three from 1432, four from 1616.

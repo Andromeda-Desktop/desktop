@@ -1149,8 +1149,9 @@ BarConfig ConfigService::resolveForOutput(const BarConfig& base, const WaylandOu
     if (resolved.startWidgets == defaults.startWidgets
         && resolved.centerWidgets == defaults.centerWidgets
         && resolved.endWidgets == defaults.endWidgets) {
-      // proto bar (concept-c.html:147-150): the clock island in the centre holds date and time.
-      resolved.startWidgets = {"launcher_button", "island_app", "island_divider", "island_workspaces"};
+      // The clock island in the centre holds date and time. The launcher and the workspaces have one island and the app
+      // the next, so a long app name neither moves nor stretches them (user, 2026-12-23).
+      resolved.startWidgets = {"launcher_button", "island_workspaces", "island_break", "island_app"};
       // The tray has its own island and shows only while the drawer has items; volume sits with the status symbols.
       resolved.endWidgets = defaultEnd;
       if (resolved.widgetSpacing == defaults.widgetSpacing) {

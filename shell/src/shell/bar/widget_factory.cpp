@@ -81,6 +81,7 @@ namespace {
   // Workspace dots (user, 2026-11-02): the current workspace is a 20 wide capsule.
   constexpr float kIslandDot = 7.0F;
   constexpr float kIslandDotActiveWidth = 20.0F;
+  constexpr float kAppIslandMax = 200.0F;
   constexpr Logger kLog("shell");
 
   template <typename T, typename... Args> std::unique_ptr<Widget> createWidget(float contentScale, Args&&... args) {
@@ -176,6 +177,8 @@ std::unique_ptr<Widget> WidgetFactory::create(
             auto options = activeWindowWidgetDefinition().resolve(context.config, context.settingContext);
             options.iconSize = static_cast<int>(Tokens::componentIslandIcon);
             options.minWidth = 0;
+            // The app's island ends at 200: beside the longest one the live pill left of the clock still has its room.
+            options.maxWidth = std::min(options.maxWidth, static_cast<int>(kAppIslandMax - 2.0F * Tokens::componentIslandEndInset));
             options.appName = true;
             options.iconGap = Tokens::componentIslandGap * context.contentScale;
             if (f.m_renderContext != nullptr) {
