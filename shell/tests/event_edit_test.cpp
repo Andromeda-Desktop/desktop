@@ -272,6 +272,23 @@ namespace {
             change(changed, edited, EditScope::ThisAndLater, [&](EventDraft& d) { move(d, by); }),
             [&](std::size_t i) { return wanted(i, 4); }, "move later but the moved one"
         );
+        // Seen from the moved one, a new title for all or for the later ones moves nothing.
+        for (const EditScope scope : {EditScope::All, EditScope::ThisAndLater}) {
+          const auto renamed = change(changed, all[6], scope, [](EventDraft& d) { d.title = "Planning"; });
+          expect(renamed, [&](std::size_t i) { return wanted(i, all.size()); }, "rename from the moved one");
+          std::vector<std::string> files{*renamed.text};
+          if (!renamed.laterText.empty()) {
+            files.push_back(renamed.laterText);
+          }
+          const auto named = read(files);
+          const auto moved = std::ranges::find(named, shifted(all[6], 3h), &CalendarEvent::start);
+          TEST_CHECK(moved != named.end() && moved->title == "Planning");
+          TEST_CHECK(std::ranges::count(named, "Budget", &CalendarEvent::title) == 1);
+        }
+        // Moved with all from the one with its own title, that one keeps the title.
+        const auto fromBudget = change(changed, all[7], EditScope::All, [&](EventDraft& d) { move(d, by); });
+        expect(fromBudget, [&](std::size_t i) { return wanted(i, 0); }, "move all from the renamed one");
+        TEST_CHECK(std::ranges::count(read({*fromBudget.text}), "Budget", &CalendarEvent::title) == 1);
         // The moved one is still that occurrence: it can go back, and away.
         expect(
             change(changed, all[6], EditScope::This, [](EventDraft& d) { move(d, -3h); }),

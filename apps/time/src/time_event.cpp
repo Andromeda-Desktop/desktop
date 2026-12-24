@@ -124,6 +124,22 @@ namespace time_event {
     draft.month = date.year() / date.month();
   }
 
+  void setAllDay(Draft& draft, bool all) {
+    const local_days day = floor<days>(draft.form.start);
+    draft.form.allDay = all;
+    if (all) {
+      // The day of its last minute counts whole.
+      const local_days last = floor<days>(draft.form.end - std::chrono::seconds{1});
+      draft.form.start = day;
+      draft.form.end = std::max(last, day) + days{1};
+      return;
+    }
+    // The hour it had, else nine.
+    const int from = readClock(draft.from).value_or(0);
+    const int hour = from == 0 ? 9 * 60 : from;
+    setSpan(draft, {.from = instant({}, day + minutes{hour}), .to = instant({}, day + minutes{hour + 60})});
+  }
+
   bool settle(Draft& draft) {
     EventForm& form = draft.form;
     if (!form.allDay) {
@@ -134,8 +150,10 @@ namespace time_event {
       }
       const local_days day = floor<days>(form.start);
       form.start = day + minutes{*from};
-      // "22:00 to 1:00" ends on the next day.
-      form.end = day + days{draft.extraDays + (*to <= *from ? 1 : 0)} + minutes{*to};
+      // "22:00 to 1:00" ends on the next day, and so does "22:00 to 22:00" unless the event has no length.
+      const bool moment = draft.before.start == draft.before.end;
+      const bool nextDay = *to < *from || (*to == *from && !moment);
+      form.end = day + days{draft.extraDays + (nextDay ? 1 : 0)} + minutes{*to};
     }
     return !StringUtils::trim(form.title).empty();
   }
@@ -318,21 +336,8 @@ namespace time_event {
       when->addChild(ui::spacer());
       when->addChild(second(tr("all-day"), s));
       when->addChild(
-          ui::toggle({.checkedImmediate = draft->form.allDay, .scale = s, .onChange = [draft, actions, day](bool all) {
-                        draft->form.allDay = all;
-                        if (all) {
-                          const local_days last = floor<days>(draft->form.end);
-                          draft->form.start = day;
-                          draft->form.end = std::max(last, day + days{1});
-                        } else {
-                          // The hour it had, else nine.
-                          const int from = readClock(draft->from).value_or(0);
-                          setSpan(
-                              *draft,
-                              {.from = instant({}, day + minutes{from == 0 ? 9 * 60 : from}),
-                               .to = instant({}, day + minutes{(from == 0 ? 9 * 60 : from) + 60})}
-                          );
-                        }
+          ui::toggle({.checkedImmediate = draft->form.allDay, .scale = s, .onChange = [draft, actions](bool all) {
+                        setAllDay(*draft, all);
                         actions.redraw();
                       }})
       );

@@ -48,6 +48,9 @@ namespace time_event {
   // Puts another time into the form, with its length.
   void setSpan(Draft& draft, time_rules::Span span);
 
+  // All-day: every day the event touches. Back: an hour of its first day.
+  void setAllDay(Draft& draft, bool all);
+
   // Takes the times out of the fields; false while the form cannot be saved.
   [[nodiscard]] bool settle(Draft& draft);
   // "Every Thursday", "Every weekday"; empty for once.

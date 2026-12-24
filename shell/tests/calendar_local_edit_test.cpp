@@ -188,14 +188,29 @@ int main() {
     TEST_CHECK(service.snapshot().events.size() == 5);
     TEST_CHECK(service.localCalendars().size() == 1);
 
-    // A folder that refuses the write leaves nothing half done.
-    EventDraft broken = weekly;
-    std::ofstream(root / "not-a-folder") << "x";
+    // A folder that is no calendar gets no event.
+    const auto other = root / "other";
+    std::filesystem::create_directories(other);
     TEST_CHECK(
-        result(service, [&](const auto& done) { service.addEvent(broken, root / "not-a-folder", done); }).status
+        result(service, [&](const auto& done) { service.addEvent(weekly, other, done); }).status
+        == EditStatus::NoCalendar
+    );
+    TEST_CHECK(std::filesystem::is_empty(other));
+
+    // A calendar whose folder refuses the write leaves nothing half done.
+    const auto work = root / "data" / "calendars" / "work";
+    TEST_CHECK(calendar::makeCalendarFolder(work, "Work", "#336699"));
+    TEST_CHECK(
+        result(service, [&](const auto& done) { service.addEvent(weekly, folder, done); }).status == EditStatus::Done
+    );
+    TEST_CHECK(service.localCalendars().size() == 2);
+    std::filesystem::remove_all(work);
+    std::ofstream(work) << "x";
+    TEST_CHECK(
+        result(service, [&](const auto& done) { service.addEvent(weekly, work, done); }).status
         == EditStatus::FileError
     );
-    TEST_CHECK(service.snapshot().events.size() == 5);
+    TEST_CHECK(service.snapshot().events.size() == 10);
   }
   std::filesystem::remove_all(root);
   return 0;

@@ -848,9 +848,6 @@ namespace calendar {
       take(&EventDraft::reminderLeadSeconds);
       setFields(master, *old, fields);
 
-      // The occurrence that was edited now looks like the rest.
-      series.dropExceptions([&](const SeriesText::Exception& e) { return e.occurrence == occurrence; });
-
       const local_seconds from = repeated && occurrence.has_value() ? wallOf(*occurrence, oldForm) : old->start;
       const bool moves = timesDiffer(draft, *shown);
       const auto form = moves ? series.formFor(draft, oldForm) : std::optional{oldForm};
@@ -902,14 +899,20 @@ namespace calendar {
         if (!own.has_value()) {
           continue;
         }
-        setFields(exception.component, *old, fields, &*own);
+        const bool edited = exception.occurrence == occurrence;
+        if (edited) {
+          setFields(exception.component, *shown, draft);
+        } else {
+          setFields(exception.component, *old, fields, &*own);
+        }
         if (moves) {
           const local_seconds place = wallOf(exception.occurrence, oldForm);
-          // One that was never moved on its own goes along.
-          if (own->start == place
-              && own->timeZone == old->timeZone
-              && own->allDay == old->allDay
-              && own->end - own->start == old->end - old->start) {
+          // The edited one takes the time it was given; another goes along unless it was moved on its own.
+          if (edited
+              || (own->start == place
+                  && own->timeZone == old->timeZone
+                  && own->allDay == old->allDay
+                  && own->end - own->start == old->end - old->start)) {
             setTimes(exception.component, shifted(place), shifted(place) + length, *form);
           }
           dropProperties(exception.component, ICAL_RECURRENCEID_PROPERTY);
@@ -926,6 +929,7 @@ namespace calendar {
           dropProperties(master, ICAL_RDATE_PROPERTY);
           dropProperties(master, ICAL_EXDATE_PROPERTY);
           series.dropExceptions([](const SeriesText::Exception&) { return true; });
+          setFields(master, fields, draft);
           setTimes(master, draft.start, draft.end, *form);
         } else {
           if (!addLine(master, "RRULE:" + draft.rule) || !startOnRule(series)) {

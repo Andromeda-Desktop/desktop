@@ -49,6 +49,14 @@ int main() {
   trip->form.title = "Trip";
   trip->from = "10:00";
   check(settle(*trip) && trip->form.start == day + 10h && trip->form.end == day + 48h + 17h, "three days");
+  setAllDay(*trip, true);
+  check(trip->form.start == day && trip->form.end == day + 72h, "all day covers its last day too");
+  // One without a length stays so when only its name changes, and one of a whole day too.
+  for (const auto length : {0h, 24h}) {
+    const auto same = newDraft({.from = at(day + 9h), .to = at(day + 9h + length)}, false);
+    same->form.title = "Bus";
+    check(settle(*same) && same->form.end == day + 9h + length, "the length it had");
+  }
   const auto night = newDraft({.from = at(day + 22h), .to = at(day + 25h)}, false);
   night->form.title = "Night";
   night->to = "2:00";

@@ -1167,10 +1167,14 @@ const CalendarEvent* CalendarService::localEvent(
 
 void CalendarService::addEvent(calendar::EventDraft draft, const std::filesystem::path& folder, EditCallback done) {
   calendar::EventEdit edit{.kind = calendar::EventEdit::Kind::Add, .path = folder, .draft = std::move(draft)};
+  const auto calendars = localCalendars();
   if (edit.path.empty()) {
-    if (const auto calendars = localCalendars(); !calendars.empty()) {
+    if (!calendars.empty()) {
       edit.path = calendars.front().path;
     }
+  } else if (!std::ranges::contains(calendars, edit.path, &calendar::VdirCollection::path)) {
+    done({.status = calendar::EditStatus::NoCalendar});
+    return;
   }
   if (!edit.path.empty()) {
     editEvent(std::move(edit), std::move(done));
