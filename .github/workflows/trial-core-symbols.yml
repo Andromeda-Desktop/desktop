@@ -1,17 +1,31 @@
-# Only on this scratch branch: builds the desktop's own debs as a release does and checks their symbols. Publishes
-# nothing (pipeline: build only).
+# Only on this scratch branch: builds single units' debs as release-unit.yml does and packs their symbols. Publishes
+# nothing.
 name: trial-core-symbols
 on:
   push:
     branches: [tests/core-symbols-trial]
 permissions:
-  contents: write
+  contents: read
 jobs:
-  ubuntu:
-    uses: ./.github/workflows/release-ubuntu.yml
-    secrets: inherit
-    with: { tag: v2026.12.9997, ref: tests/core-symbols-trial, pipeline: true }
-  debian:
-    uses: ./.github/workflows/release-debian.yml
-    secrets: inherit
-    with: { tag: v2026.12.9997, ref: tests/core-symbols-trial, pipeline: true }
+  unit:
+    name: ${{ matrix.unit }} (${{ matrix.base }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        unit: [power, greetd, system]
+        base: ["26.04", testing]
+    env:
+      ANDROMEDA_ONLY: ${{ matrix.unit }}
+      DEB_VERSION: 2026.12.9997
+    steps:
+      - run: echo "UBUNTU_BUILD_CPUS=$(nproc)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - run: tools/deb-xwayland-satellite.sh ${{ matrix.base }}
+      - run: ANDROMEDA_CORE=1 tools/ubuntu-deb.sh --clean ${{ matrix.base }}
+      - run: |
+          shopt -s nullglob
+          tools/symbols-pack.sh "${{ matrix.unit }}-v$DEB_VERSION" "$HOME/.cache/andromeda-ubuntu/deb-${{ matrix.base }}" symbols distro
+          ls "$HOME/.cache/andromeda-ubuntu/deb-${{ matrix.base }}"/*.*deb
+          echo "symbols: " symbols/*
