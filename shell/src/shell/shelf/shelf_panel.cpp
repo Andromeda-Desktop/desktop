@@ -546,7 +546,9 @@ namespace shelf {
       : m_wayland(connection), m_config(config), m_dock(dock), m_thumbnails(thumbnails), m_manager(bus),
         m_preview(bus ? std::make_unique<QuickLookClient>(*bus) : nullptr), m_toast(toast),
         m_store([this](Reason reason, const std::string& name, auto undo) {
-                  m_undoReceipt = m_toast.show(noticeText(reason, name), std::move(undo));
+                  const bool done = reason == Reason::Removed || reason == Reason::Unpinned;
+                  m_undoReceipt = done ? m_toast.show(noticeText(reason, name), std::move(undo))
+                                       : m_toast.showProblem(noticeText(reason, name));
                 },
                 [this] { changed(); }), m_edge(m_store, connection, config, context, dock),
         m_parked(std::make_unique<Held>(*this)), m_browse(std::make_unique<Browse>(*this)),
@@ -1079,7 +1081,7 @@ namespace shelf {
     for (const auto& mime : types) limit = std::max(limit, byteLimit(mime));
     dnd->readSelection(types, [this, alive = std::weak_ptr(m_alive), seq = m_sequence](const auto& mime, auto bytes) {
       if (alive.expired() || !m_open || seq != m_sequence) return;
-      if (mime.empty()) m_toast.show(i18n::tr("shelf.paste-nothing"));
+      if (mime.empty()) m_toast.showProblem(i18n::tr("shelf.paste-nothing"));
       else m_store.paste(mime, std::move(bytes));
     }, limit + 1);
   }
@@ -1117,8 +1119,8 @@ namespace shelf {
     if (payload.mimes.empty() ||
         !dnd->setSelection(m_wayland.lastInputSerial(), {.mimeTypes = std::move(payload.mimes), .data = std::move(payload.data),
                                                          .dataLater = std::move(payload.later)})) {
-      m_toast.show(i18n::tr(kind == Kind::Text ? "shelf.copy-text-failed"
-                            : kind == Kind::Link ? "shelf.copy-link-failed" : "shelf.copy-file-failed"));
+      m_toast.showProblem(i18n::tr(kind == Kind::Text ? "shelf.copy-text-failed"
+                                   : kind == Kind::Link ? "shelf.copy-link-failed" : "shelf.copy-file-failed"));
       return;
     }
     if (kind == Kind::Text) m_toast.show(i18n::tr("shelf.copied"));
@@ -1129,7 +1131,7 @@ namespace shelf {
     if (index >= m_held.size()) return;
     const auto& detail = m_store.detail(m_held[index]);
     if (detail.kind == Kind::Link) {
-      if (!net::openInBrowser(detail.url)) m_toast.show(i18n::tr("shelf.open-link-failed"));
+      if (!net::openInBrowser(detail.url)) m_toast.showProblem(i18n::tr("shelf.open-link-failed"));
       else PanelManager::instance().closePanelById("shelf");
     } else if (detail.kind == Kind::Text) {
       copySelection();
@@ -1861,7 +1863,7 @@ namespace shelf {
       else open(paths[m_selectedIndex]);
     } else if (KeySymbol::isSpace(key) && !directory) {
       if (!m_preview || !m_preview->show(uri::fileUri(paths[m_selectedIndex].string()), "", true)) {
-        m_toast.show(i18n::tr("shelf.quick-look-unavailable"));
+        m_toast.showProblem(i18n::tr("shelf.quick-look-unavailable"));
       }
     } else if (KeySymbol::isDelete(key) && m_inTray) {
       m_store.remove({m_ids[m_selectedIndex]});

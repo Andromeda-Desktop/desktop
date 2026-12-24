@@ -2293,7 +2293,7 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
     if (columns) {
       m_columns->setRenderer(&renderer);
       m_ui->columnsNode->setZIndex(2);
-      m_columns->setViewportHeight(h);
+      m_columns->setViewport(w, h);
       m_ui->columnsNode->arrange(renderer, LayoutRect{.x = 0.0F, .y = 0.0F, .width = w, .height = h});
       m_columns->afterLayout(m_rename && m_rename->revealPending);
     }
@@ -4414,9 +4414,14 @@ void FileBrowser::syncGallery() {
   m_galleryCurrent = current;
   kLog.debug("gallery {} of {}", items.empty() ? 0 : current + 1, items.size());
   m_ui->gallery->setItems(std::move(items), current, std::move(info));
+  // The keys, menus and details pane act on the selection: it holds the photo in view.
+  if (!m_galleryItems.empty() &&
+      std::ranges::none_of(selectedPaths(), [this](const fs::path& p) { return p == m_galleryItems[m_galleryCurrent]; })) {
+    galleryStep(0);
+  }
 }
 
-// The Gallery shows the cursor photo, which need not be selected: its actions act on the selection, so select it.
+// A click may have cleared the selection while the photo stays in view: the actions select it again.
 void FileBrowser::galleryAction(std::string_view action, float sceneX, float sceneY) {
   if (!m_host.galleryAction || m_galleryItems.empty()) {
     return;

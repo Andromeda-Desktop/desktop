@@ -19,6 +19,7 @@
 #include "shell/control_center/shortcut_registry.h"
 #include "shell/panel/panel_manager.h"
 #include "system/gamma_service.h"
+#include "tests/async_file_wait.h"
 #include "tests/test_check.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
@@ -502,6 +503,6 @@ quick_tiles = ["wifi", "bluetooth", "notification", "nightlight", "dark_mode", "
   vpn->onClick();
   TEST_CHECK(!vpn->active()); // one press ends both
 
-  std::filesystem::remove_all(dir);
+  removeTree(dir);
   return 0;
 }

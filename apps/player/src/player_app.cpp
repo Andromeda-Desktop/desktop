@@ -65,6 +65,7 @@ namespace {
   constexpr double kResumeMinimum = 10.0; // seconds in before a position is worth keeping
   constexpr double kResumeTail = 15.0;    // seconds before the end that count as finished
   constexpr std::int64_t kSaveEvery = 5;  // seconds of playback between saves
+  constexpr auto kLoadHold = std::chrono::milliseconds(300);
 
   std::string pathFromUri(const std::string& uri) {
     if (uri.starts_with("file://")) {
@@ -1184,6 +1185,9 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
   if (m_app.m_selected == this && m_volumeRestored && std::abs(m_app.state().get<double>("/player/volume", 100.0) - s.volume) > 0.5) {
     m_app.state().set("/player/volume", s.volume);
   }
+  if (s.path.empty() && holdsLastFile()) {
+    return;
+  }
   if (!s.idle && s.path != m_nowPlayingPath) {
     m_nowPlayingPath = s.path;
     // mpv reports the new path before its media-title: the library knows the title already.
@@ -1276,6 +1280,21 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
   updateTransport();
 }
 
+bool PlayerWindow::holdsLastFile() {
+  const MpvPlayer::State& s = mpv().state();
+  if (s.idle || (!s.path.empty() && s.duration > 0.0)) {
+    m_loadHold.stop();
+    m_load = Load::Done;
+  } else if (m_load == Load::Done) {
+    m_load = Load::Held;
+    m_loadHold.start(kLoadHold, [this] {
+      m_load = Load::Slow;
+      onPlayerChanged(false);
+    });
+  }
+  return m_load == Load::Held;
+}
+
 void PlayerWindow::updateTransport() {
   const MpvPlayer::State& s = mpv().state();
   const auto progress = s.progress();
@@ -1283,6 +1302,9 @@ void PlayerWindow::updateTransport() {
   if (m_pipProgress != nullptr && m_controlsVisible && !mpv().seekPending() && progressKey != m_shownPipProgress) {
     updatePipProgress();
     m_pip->invalidate();
+  }
+  if (holdsLastFile()) {
+    return;
   }
   if (m_window != nullptr && m_seek != nullptr && m_seek->enabled() != s.canScrub()) {
     m_seek->setEnabled(s.canScrub());

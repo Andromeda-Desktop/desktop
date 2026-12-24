@@ -285,6 +285,11 @@ private:
   std::int64_t m_savedAtSecond = -1;
   std::optional<TransportProgress::Key> m_shownProgress;
   bool m_shownSeekable = false;
+  // Between two files the engine has no path and no length: the last file's stay on show, but not through a slow load.
+  [[nodiscard]] bool holdsLastFile();
+  enum class Load : std::uint8_t { Done, Held, Slow };
+  Load m_load = Load::Done;
+  Timer m_loadHold;
   bool m_lastPaused = true;
   bool m_lastPlaying = false;
   bool m_lastEof = false;
