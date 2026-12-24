@@ -535,6 +535,14 @@ void LockScreen::onThemeChanged() {
   }
 }
 
+void LockScreen::onDepthMasksChanged() {
+  for (auto& instance : m_instances) {
+    if (instance.surface != nullptr) {
+      instance.surface->depthMasksChanged();
+    }
+  }
+}
+
 void LockScreen::onGpuResourcesInvalidated() {
   if (!isActive()) {
     return;
@@ -1648,6 +1656,7 @@ std::string LockScreen::liveWallpaperType(const std::string& path) {
 
 void LockScreen::applyWallpaperPath(LockSurface& surface, const std::string& connectorName) const {
   const std::string path = wallpaperPathForOutput(connectorName);
+  surface.setLiveWallpaper(!liveWallpaperType(path).empty());
   if (liveWallpaperType(path).empty()) {
     surface.setWallpaperPath(path);
     surface.setOwnWallpaper(hasOwnWallpaper(connectorName));

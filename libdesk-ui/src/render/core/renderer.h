@@ -135,12 +135,18 @@ struct TextMetrics {
 // One line of text as 8-bit coverage at the renderer scale (a compositor glass mask). left/top: the bitmap's
 // top-left from the text origin (left edge, baseline), logical px; scale: bitmap pixels per logical px.
 struct TextAlphaRaster {
+  struct Columns {
+    int left = 0;
+    int right = 0;
+  };
   std::vector<std::uint8_t> alpha;
   int width = 0;
   int height = 0;
   float left = 0.0F;
   float top = 0.0F;
   float scale = 1.0F;
+  // The bitmap columns of each letter and digit, right excluded.
+  std::vector<Columns> glyphs;
 };
 
 class Renderer {

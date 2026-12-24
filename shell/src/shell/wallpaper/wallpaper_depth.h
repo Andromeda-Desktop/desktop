@@ -22,6 +22,13 @@ public:
 
   static constexpr std::size_t kCachedMasks = 8;
 
+  // Where the masks are kept.
+  [[nodiscard]] static std::filesystem::path defaultCacheDir();
+  // The file that holds the mask of `wallpaperPath` as it is now, once one is made; nullopt when the wallpaper cannot
+  // be read. Reads the disk. A process that only shows masks (the lock screen) needs no service.
+  [[nodiscard]] static std::optional<std::filesystem::path>
+  maskFileFor(const std::filesystem::path& cacheDir, const std::string& wallpaperPath);
+
   using StartHelper = std::function<
       bool(const std::vector<std::string>& args, process::RunCallbacks callbacks, process::RunOptions options)>;
 

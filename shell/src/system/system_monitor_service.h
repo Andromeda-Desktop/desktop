@@ -74,6 +74,8 @@ public:
   SystemMonitorService& operator=(const SystemMonitorService&) = delete;
 
   static constexpr int kHistorySize = 120;
+  // Memory a new process can still take, in KiB, read now (no sampling needed); nullopt when it cannot be read.
+  [[nodiscard]] static std::optional<std::uint64_t> availableMemoryKb();
   // Per-core CPU sampling cadence. Fixed rather than configurable: it is opt-in via
   // retainCpuCores(), and its only consumers want per-second resolution.
   static constexpr std::chrono::seconds kCpuCoreInterval{1};

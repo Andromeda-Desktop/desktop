@@ -1,8 +1,62 @@
 #pragma once
 
+#include "render/core/wallpaper_types.h"
+
+#include <algorithm>
 #include <string_view>
 
 namespace wallpaper_shader {
+
+  struct Uv {
+    float u = 0.0F;
+    float v = 0.0F;
+  };
+
+  // The CPU twin of calculateWallpaperUV below; change both together.
+  [[nodiscard]] inline Uv wallpaperUv(
+      Uv uv, float screenWidth, float screenHeight, float imgWidth, float imgHeight, WallpaperFillMode fillMode,
+      const WallpaperSpanParams& span
+  ) {
+    const auto cover = [&] {
+      const float scale = std::max(screenWidth / imgWidth, screenHeight / imgHeight);
+      const float scaledWidth = imgWidth * scale;
+      const float scaledHeight = imgHeight * scale;
+      const float offsetX = (scaledWidth - screenWidth) / scaledWidth;
+      const float offsetY = (scaledHeight - screenHeight) / scaledHeight;
+      return Uv{uv.u * (1.0F - offsetX) + offsetX * 0.5F, uv.v * (1.0F - offsetY) + offsetY * 0.5F};
+    };
+    switch (fillMode) {
+    case WallpaperFillMode::Center:
+      return {
+          (uv.u * screenWidth - (screenWidth - imgWidth) * 0.5F) / imgWidth,
+          (uv.v * screenHeight - (screenHeight - imgHeight) * 0.5F) / imgHeight,
+      };
+    case WallpaperFillMode::Crop:
+      return cover();
+    case WallpaperFillMode::Fit: {
+      const float scale = std::min(screenWidth / imgWidth, screenHeight / imgHeight);
+      const float offsetX = (screenWidth - imgWidth * scale) * 0.5F;
+      const float offsetY = (screenHeight - imgHeight * scale) * 0.5F;
+      return {(uv.u * screenWidth - offsetX) / scale / imgWidth, (uv.v * screenHeight - offsetY) / scale / imgHeight};
+    }
+    case WallpaperFillMode::Stretch:
+      return uv;
+    case WallpaperFillMode::Repeat:
+      return {uv.u * screenWidth / imgWidth, uv.v * screenHeight / imgHeight};
+    case WallpaperFillMode::Span:
+      break;
+    }
+    if (span.totalWidth <= 0.0F || span.totalHeight <= 0.0F) {
+      return cover();
+    }
+    const float scale = std::max(span.totalWidth / imgWidth, span.totalHeight / imgHeight);
+    const float scaledWidth = imgWidth * scale;
+    const float scaledHeight = imgHeight * scale;
+    return {
+        (span.offsetX + uv.u * span.monitorWidth + (scaledWidth - span.totalWidth) * 0.5F) / scaledWidth,
+        (span.offsetY + uv.v * span.monitorHeight + (scaledHeight - span.totalHeight) * 0.5F) / scaledHeight,
+    };
+  }
 
   inline constexpr std::string_view kSamplingSource = R"(
 uniform float u_fillMode;

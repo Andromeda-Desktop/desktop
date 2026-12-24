@@ -5,6 +5,8 @@
 #define TONED % d
 // The outline comes from a texture (glass in the shape of digits), not from rounded boxes.
 #define SHAPE % d
+// Something of the backdrop stands in front of the shape and hides the glass there (SHAPE only).
+#define FRONT % d
 
 // Every glass surface: one brightness curve, one bent edge and two edge lines over a blurred backdrop.
 // protocol/glass_role.cpp holds the values and the CPU twin of glass_tone. corner_alpha.frag follows this file.
@@ -138,10 +140,18 @@ uniform float shape_spread;
 // From the texture's axes to the screen's.
 uniform mat2 shape_turn;
 
-vec4 shape_at(vec2 p) {
+vec2 shape_uv(vec2 p) {
   vec2 uv = (p - shape_box.xy) / shape_box.zw;
-  return texture2D(shape_tex, (vec3(uv, 1.0) * shape_proj).xy);
+  return (vec3(uv, 1.0) * shape_proj).xy;
 }
+
+vec4 shape_at(vec2 p) { return texture2D(shape_tex, shape_uv(p)); }
+
+#if FRONT
+// Alpha: how much stands in front, over the same box as shape_tex.
+uniform sampler2D front_tex;
+uniform float front_strength;
+#endif
 
 float shape_distance(vec4 s) { return (1.0 - 2.0 * dot(s.ar, vec2(65280.0, 255.0) / 65535.0)) * shape_spread; }
 
@@ -308,6 +318,9 @@ void main() {
     over = cover + (1.0 - cover) * dark;
   }
   gl_FragColor = vec4(glass_decoded(face * (1.0 - dark)) * cover, over) * alpha * color.a * clip;
+#if FRONT
+  gl_FragColor *= 1.0 - front_strength * texture2D(front_tex, shape_uv(p)).a;
+#endif
 #elif TONED
   gl_FragColor = color * alpha;
 #else

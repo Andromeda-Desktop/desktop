@@ -22,6 +22,7 @@
 #include "shell/lockscreen/lock_phone_row.h"
 #include "shell/auth/ryoku_auth_scene.h"
 #include "shell/lockscreen/lockscreen_login_box.h"
+#include "shell/wallpaper/wallpaper_depth.h"
 #include "wayland/surface.h"
 
 #include <array>
@@ -123,6 +124,10 @@ public:
   [[nodiscard]] bool exitTransitionComplete() const noexcept;
   void setTransitionCallback(std::function<void()> callback) { m_transitionCallback = std::move(callback); }
   void setBackgroundStyle(float blurIntensity, float tintIntensity);
+  // A video or shader plays over the wallpaper: nothing of the still picture stands in front of the clock.
+  void setLiveWallpaper(bool live);
+  // A depth mask may have been made for the wallpaper shown.
+  void depthMasksChanged();
   void setBlackout(bool blackout);
   [[nodiscard]] bool isBlackout() const noexcept { return m_blackout; }
   void setOnLogin(std::function<void()> onLogin);
@@ -210,6 +215,8 @@ private:
   };
 
   void prepareFrame(bool needsUpdate, bool needsLayout);
+  // The wallpaper as the glass clock's depth takes it: empty unless a still picture is drawn sharp.
+  [[nodiscard]] ClockBackdrop clockBackdrop(float screenWidth, float screenHeight) const;
   [[nodiscard]] bool ensureTransitionCaptureTexture();
   void layoutCoverOnly(std::uint32_t width, std::uint32_t height);
   void layoutTransitionCover();
@@ -319,7 +326,9 @@ private:
   Button* m_loginButton = nullptr;
   // lockscreen.theme at construction picks the scene; it stays for the surface's life.
   std::variant<AndromedaScene, RyokuScene> m_scene;
-  ClockGlassSync m_clockGlass;
+  ClockDepth m_clockDepth{WallpaperDepth::defaultCacheDir()};
+  ClockGlassSync m_clockGlass{&m_clockDepth};
+  bool m_liveWallpaper = false;
   // Minimal layout: the island shows after the first pointer move of this lock.
   bool m_pointerMoved = false;
   // Times the greeting was asked to play; the auth column plays on each new value.

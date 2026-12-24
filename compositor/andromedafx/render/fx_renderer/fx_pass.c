@@ -4605,9 +4605,10 @@ static struct wlr_render_color glass_plain_color(const struct fx_glass* glass, f
 
 // The glass program that draws the outline.
 static enum glass_part glass_outline_part(const struct fx_render_blur_pass_options* options) {
-  return options->shape_spread > 0.0f              ? GLASS_SHAPED
-      : corners_flared(&options->tex_options.corners) ? GLASS_FLARED
-                                                       : GLASS_WHOLE;
+  if (options->shape_spread > 0.0f) {
+    return options->shape_front != NULL ? GLASS_FRONTED : GLASS_SHAPED;
+  }
+  return corners_flared(&options->tex_options.corners) ? GLASS_FLARED : GLASS_WHOLE;
 }
 
 static void set_glass_shape(const struct glass_shader* shader, const struct fx_render_blur_pass_options* fx_options) {
@@ -4625,6 +4626,15 @@ static void set_glass_shape(const struct glass_shader* shader, const struct fx_r
   glUniformMatrix3fv(shader->shape_proj, 1, GL_FALSE, turn);
   glUniformMatrix2fv(shader->shape_turn, 1, GL_FALSE, (float[]){turn[0], turn[1], turn[3], turn[4]});
   glUniform1f(shader->shape_spread, fx_options->shape_spread);
+  if (fx_options->shape_front != NULL) {
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, fx_get_texture(fx_options->shape_front)->tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glActiveTexture(GL_TEXTURE0);
+    glUniform1i(shader->front_tex, 3);
+    glUniform1f(shader->front_strength, fx_options->shape_front_strength);
+  }
 }
 
 // Draws role glass from `texture`: a finished blur whose colours the blur already saturated by `saturation`, or the
@@ -4824,6 +4834,10 @@ static void render_glass(
     if (shaped) {
       glActiveTexture(GL_TEXTURE1);
       glBindTexture(GL_TEXTURE_2D, 0);
+      if (fx_options->shape_front != NULL) {
+        glActiveTexture(GL_TEXTURE3);
+        glBindTexture(GL_TEXTURE_2D, 0);
+      }
       glActiveTexture(GL_TEXTURE0);
     }
     glBindTexture(texture->target, 0);

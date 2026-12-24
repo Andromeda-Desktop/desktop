@@ -17,8 +17,8 @@ namespace andromeda {
   // a dark backdrop and dark over a bright one.
   class GlassMask {
   public:
-    // Matches the surface's committed mask (`state`: its dsk_surface_v1 state, may be null); `tree` holds the surface
-    // tree, and the blur goes on top of it.
+    // Matches the surface's committed mask and its front (`state`: its dsk_surface_v1 state, may be null); `tree` holds
+    // the surface tree, and the blur goes on top of it. A front added to a shown mask fades in: animating() then.
     void update(wlr_scene_tree* tree, wlr_surface* surface, const DskSurfaceManager::State* state);
     void hide();
     // The fade of the surface (SurfaceBlur::setAlpha).
@@ -29,13 +29,20 @@ namespace andromeda {
     int pollBackdrop(const DskSurfaceManager* dsk, wlr_surface* surface);
     // True when the glass changed.
     bool tick(double nowMsec);
-    [[nodiscard]] bool animating() const { return m_tone.animating(); }
+    [[nodiscard]] bool animating() const { return m_tone.animating() || m_frontStrength.animating(); }
 
   private:
     void applyLook();
+    void applyFront();
+    void updateFront(wlr_scene_tree* tree, const DskSurfaceManager::State& state, bool maskShown);
+    void dropFront();
 
     wlr_scene_buffer* m_mask = nullptr;
     uint32_t m_serial = 0;
+    // What stands in front of the mask, a hidden scene buffer like it; null = nothing.
+    wlr_scene_buffer* m_front = nullptr;
+    uint32_t m_frontSerial = 0;
+    AnimatedValue m_frontStrength{1.0};
     SurfaceBlur m_blur;
     GlassLook m_look;
     glass::Ink m_glass = glass::Ink::Black;

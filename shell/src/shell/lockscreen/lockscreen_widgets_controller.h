@@ -65,6 +65,9 @@ public:
   void toggleEdit();
   // The lock screen editor (v2) opened or closed.
   void setLockEditorOpenChangedCallback(std::function<void(bool)> callback);
+  // See LockEditor::setDepthWallpaperCallback and LockEditor::onDepthMasksChanged.
+  void setLockEditorDepthCallback(std::function<void(const std::string&)> callback);
+  void onDepthMasksChanged();
   void setOnEnterEditCallback(std::function<void()> callback);
   void setOnExitEditCallback(std::function<void()> callback);
 

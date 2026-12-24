@@ -715,6 +715,7 @@ void wlr_scene_node_destroy(struct wlr_scene_node* node) {
   } else if (node->type == WLR_SCENE_NODE_BLUR) {
     struct wlr_scene_blur* blur = wlr_scene_blur_from_node(node);
     linked_node_destroy(&blur->transparency_mask_source);
+    linked_node_destroy(&blur->front_source);
     fx_backdrop_probe_destroy(blur->backdrop_probe);
   } else if (node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR) {
     struct wlr_scene_optimized_blur* optimized = wlr_scene_optimized_blur_from_node(node);
@@ -3093,6 +3094,7 @@ struct wlr_scene_blur* wlr_scene_blur_create(struct wlr_scene_tree* parent, int 
   blur->use_cache = false;
   blur->cached_outputs = UINT64_MAX;
   blur->transparency_mask_source = linked_node_init();
+  blur->front_source = linked_node_init();
   blur->width = width;
   blur->height = height;
 
@@ -3180,6 +3182,35 @@ struct wlr_scene_buffer* wlr_scene_blur_get_transparency_mask_source(struct wlr_
 
   struct wlr_scene_buffer* output = wl_container_of(node, output, blur);
   return output;
+}
+
+static struct wlr_scene_buffer* scene_blur_get_front(struct wlr_scene_blur* blur) {
+  struct linked_node* node = linked_nodes_get_sibling(&blur->front_source);
+  if (node == NULL) {
+    return NULL;
+  }
+
+  struct wlr_scene_buffer* output = wl_container_of(node, output, blur);
+  return output;
+}
+
+void wlr_scene_blur_set_front(struct wlr_scene_blur* blur, struct wlr_scene_buffer* source, float strength) {
+  const bool same = source != NULL ? linked_nodes_are_linked(&blur->front_source, &source->blur)
+                                   : blur->front_source.link == NULL;
+  if (same && blur->front_strength == strength) {
+    return;
+  }
+
+  if (!same) {
+    linked_node_destroy(&blur->front_source);
+    if (source != NULL) {
+      linked_node_destroy(&source->blur);
+      linked_node_init_link(&blur->front_source, &source->blur);
+    }
+  }
+  blur->front_strength = strength;
+
+  scene_node_update(&blur->node, NULL);
 }
 
 void wlr_scene_blur_set_alpha(struct wlr_scene_blur* blur, float alpha) {
@@ -5399,6 +5430,7 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
     if (blur->shape_spread > 0.0f && tex == NULL) {
       break;
     }
+    struct wlr_scene_buffer* front = blur->shape_spread > 0.0f ? scene_blur_get_front(blur) : NULL;
 
     struct fx_corner_radii blur_corners = blur->corners;
     fx_corner_radii_transform(node_transform, &blur_corners);
@@ -5430,6 +5462,8 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
         .glass = blur->glass,
         .shape_spread = blur->shape_spread * data->scale,
         .shape_thickness = blur->shape_thickness * data->scale,
+        .shape_front = front != NULL ? scene_buffer_get_texture(front, data->output->output->renderer) : NULL,
+        .shape_front_strength = blur->front_strength,
         // A quarter turn of the output puts the screen's vertical on the render x axis.
         .glass_up = {data->transform % 2 == 1 ? 1.0f : 0.0f, data->transform % 2 == 1 ? 0.0f : 1.0f},
         .liquid = blur->liquid,

@@ -497,3 +497,15 @@ void LockscreenWidgetsController::setLockEditorOpenChangedCallback(std::function
     m_lockEditor->setOpenChangedCallback(std::move(callback));
   }
 }
+
+void LockscreenWidgetsController::setLockEditorDepthCallback(std::function<void(const std::string&)> callback) {
+  if (m_lockEditor != nullptr) {
+    m_lockEditor->setDepthWallpaperCallback(std::move(callback));
+  }
+}
+
+void LockscreenWidgetsController::onDepthMasksChanged() {
+  if (m_lockEditor != nullptr) {
+    m_lockEditor->onDepthMasksChanged();
+  }
+}

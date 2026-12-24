@@ -70,6 +70,29 @@ void LockEditor::initialize(
   m_renderContext = renderContext;
   m_textureCache = textureCache;
   m_lockScreen = lockScreen;
+  m_clockDepth.setOnReady([this] {
+    m_clockGlass.depthChanged();
+    refresh();
+  });
+}
+
+void LockEditor::onDepthMasksChanged() {
+  m_clockDepth.forget();
+  m_clockGlass.depthChanged();
+  refresh();
+}
+
+// Deferred: the listener may start work that comes back into the editor's layout.
+void LockEditor::reportDepthWallpaper(std::string path) {
+  if (path == m_depthWallpaper) {
+    return;
+  }
+  m_depthWallpaper = std::move(path);
+  DeferredCall::callLaterIfAlive(m_alive, [this] {
+    if (m_depthWallpaperChanged) {
+      m_depthWallpaperChanged(m_depthWallpaper);
+    }
+  });
 }
 
 void LockEditor::open() {
@@ -206,8 +229,9 @@ void LockEditor::close() {
   m_dim = nullptr;
   m_themeNotice = nullptr;
   // A new surface may reuse the old wl_surface address; the sync must not take it for the same surface.
-  m_clockGlass = {};
+  m_clockGlass = ClockGlassSync(&m_clockDepth);
   m_surface.reset();
+  reportDepthWallpaper({});
   if (m_openChanged) {
     m_openChanged(false);
   }
@@ -398,7 +422,22 @@ void LockEditor::layoutScene(float width, float height) {
   }
   m_cards.layout(renderer, place, scale);
   m_auth.glanceLayer().setVisible(!ryoku);
-  m_clockGlass.sync(*m_wayland, *m_surface, renderer, m_auth);
+  // The same rule as the lock's: depth only over a still picture drawn sharp.
+  ClockBackdrop backdrop;
+  if (!ryoku
+      && m_wall.blur <= 0.0F
+      && m_wallpaperLease.texture().id != 0
+      && !m_wall.picked.starts_with("color:")
+      && LockScreen::liveWallpaperType(m_wall.picked).empty()
+      && LockScreen::liveWallpaperType(m_wallpaperPath).empty()
+      && !Style::reduceTransparency()) {
+    backdrop = {
+        .wallpaper = m_wallpaperPath,
+        .view = {.screenWidth = width, .screenHeight = height, .fillMode = config.wallpaper.fillMode},
+    };
+  }
+  reportDepthWallpaper(preview.clockMaterial == "glass" ? backdrop.wallpaper : std::string{});
+  m_clockGlass.sync(*m_wayland, *m_surface, renderer, m_auth, backdrop);
 
   m_themeNotice->setVisible(ryoku);
   if (ryoku) {

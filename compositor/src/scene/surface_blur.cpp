@@ -169,6 +169,12 @@ namespace andromeda {
     m_maskThickness = thickness;
   }
 
+  void SurfaceBlur::setFront(wlr_scene_buffer* source, float strength) {
+    if (m_node != nullptr) {
+      wlr_scene_blur_set_front(m_node, source, strength);
+    }
+  }
+
   void SurfaceBlur::setMerge(const std::vector<MergedShape>& shapes, int reach) {
     m_merge = shapes;
     m_mergeReach = reach;

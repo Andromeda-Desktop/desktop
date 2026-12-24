@@ -172,6 +172,10 @@ namespace {
 LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) : WaylandSurface(connection), m_config(config) {
   // The lock must cover the screen at once, even before its wallpaper or avatar decodes.
   skipFirstFrameHold();
+  m_clockDepth.setOnReady([this] {
+    m_clockGlass.depthChanged();
+    requestLayout();
+  });
   {
     auto backgroundLayer = ui::node({});
     backgroundLayer->setZIndex(0);
@@ -1030,6 +1034,31 @@ void LockSurface::setBackgroundStyle(float blurIntensity, float tintIntensity) {
   m_tintIntensity = tintIntensity;
   m_wallpaperDirty = true;
   requestLayout();
+}
+
+void LockSurface::setLiveWallpaper(bool live) {
+  if (m_liveWallpaper == live) {
+    return;
+  }
+  m_liveWallpaper = live;
+  requestLayout();
+}
+
+void LockSurface::depthMasksChanged() {
+  m_clockDepth.forget();
+  m_clockGlass.depthChanged();
+  requestLayout();
+}
+
+ClockBackdrop LockSurface::clockBackdrop(float screenWidth, float screenHeight) const {
+  // Blurred, the compositor's copy of the wallpaper shows instead of this one, or this one is blurred at load.
+  if (m_blurIntensity > 0.0F || m_liveWallpaper || m_shownWallpaperPath.empty() || Style::reduceTransparency()) {
+    return {};
+  }
+  return {
+      .wallpaper = m_shownWallpaperPath,
+      .view = {.screenWidth = screenWidth, .screenHeight = screenHeight, .fillMode = m_wallpaperFillMode},
+  };
 }
 
 void LockSurface::setBlackout(bool blackout) {
@@ -1984,7 +2013,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   const AuthPlacement place = placeAuth(input);
   andromeda.column.setState(std::move(state));
   andromeda.column.layout(renderer, place, sw, scale);
-  m_clockGlass.sync(m_connection, *this, renderer, andromeda.column);
+  m_clockGlass.sync(m_connection, *this, renderer, andromeda.column, clockBackdrop(sw, sh));
   m_cards.layout(renderer, place, scale);
   m_callCard.setState(std::move(call));
   m_callCard.layout(renderer, place.columnCx, place.cardBottom, scale);

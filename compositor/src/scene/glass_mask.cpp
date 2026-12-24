@@ -35,11 +35,56 @@ namespace andromeda {
   }
 
   bool GlassMask::tick(double nowMsec) {
-    if (!m_tone.tick(nowMsec)) {
-      return false;
+    const bool toned = m_tone.tick(nowMsec);
+    if (toned) {
+      applyLook();
     }
-    applyLook();
-    return true;
+    const bool fronted = m_frontStrength.tick(nowMsec);
+    if (fronted) {
+      applyFront();
+    }
+    return toned || fronted;
+  }
+
+  void GlassMask::applyFront() {
+    m_blur.setFront(m_front, static_cast<float>(std::clamp(m_frontStrength.current(), 0.0, 1.0)));
+  }
+
+  void GlassMask::updateFront(wlr_scene_tree* tree, const DskSurfaceManager::State& state, bool maskShown) {
+    if (state.glassMaskFront == nullptr) {
+      dropFront();
+      return;
+    }
+    if (m_front != nullptr && m_frontSerial == state.glassMaskFrontSerial) {
+      return;
+    }
+    const bool added = m_front == nullptr;
+    wlr_scene_buffer* front = wlr_scene_buffer_create(tree, state.glassMaskFront);
+    if (front == nullptr) {
+      dropFront();
+      return;
+    }
+    wlr_scene_node_set_enabled(&front->node, false);
+    if (!added) {
+      wlr_scene_node_destroy(&m_front->node);
+    } else if (maskShown) {
+      m_frontStrength.snap(0.0);
+      m_frontStrength.steerSpring(1.0, SurfaceMotion::springConfig(SurfaceMotion::Curve::SpringAdapt));
+    } else {
+      m_frontStrength.snap(1.0);
+    }
+    m_front = front;
+    m_frontSerial = state.glassMaskFrontSerial;
+  }
+
+  void GlassMask::dropFront() {
+    m_frontStrength.snap(1.0);
+    if (m_front != nullptr) {
+      // Unset on the blur before the node goes: only that damages it.
+      m_blur.setFront(nullptr, 1.0F);
+      wlr_scene_node_destroy(&m_front->node);
+      m_front = nullptr;
+    }
   }
 
   void GlassMask::applyLook() {
@@ -53,6 +98,7 @@ namespace andromeda {
       m_mask = nullptr;
     }
     m_serial = 0;
+    dropFront();
     m_blur.hide();
   }
 
@@ -61,6 +107,7 @@ namespace andromeda {
       hide();
       return;
     }
+    const bool maskShown = m_mask != nullptr;
     if (m_mask == nullptr || m_serial != state->glassMaskSerial) {
       // A new node per mask: changing the blur's mask source damages it, a new buffer on a hidden node would not.
       if (m_mask != nullptr) {
@@ -91,6 +138,8 @@ namespace andromeda {
         SurfaceBlurOptions{.ignoreAlpha = 0.0F, .enabled = true, .optimized = false, .always = true}, 1.0F, m_mask
     );
     m_blur.raiseToTop();
+    updateFront(tree, *state, maskShown);
+    applyFront();
   }
 
 } // namespace andromeda

@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -141,6 +142,9 @@ public:
   bool setGlassMask(wl_shm* shm, const GlassShape& shape);
   // Version 33: the glass of a mask is the clock role's, readable with nothing under it.
   [[nodiscard]] bool shapesGlass() const noexcept;
+  // Version 33: what stands in front of the mask, `alpha` of width x height stretched over its rect; empty = nothing.
+  // Kept until replaced or the mask is removed. Applies on the next commit, like the mask.
+  bool setGlassMaskFront(wl_shm* shm, std::span<const std::uint8_t> alpha, int width, int height);
   // dsk_surface_v1.glass_mask_ink (v33): the ink of text beside the mask, white until the first call.
   void setOnGlassMaskInk(std::function<void(glass::Ink ink, bool animate)> callback) {
     m_onGlassMaskInk = std::move(callback);

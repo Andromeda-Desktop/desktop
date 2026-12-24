@@ -18,6 +18,7 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <numbers>
 #include <utility>
@@ -176,10 +177,16 @@ GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const {
     float y = 0.0F;
   };
   std::vector<Part> parts;
-  float left = 0.0F;
-  float top = 0.0F;
-  float right = 0.0F;
-  float bottom = 0.0F;
+  float left = std::numeric_limits<float>::max();
+  float top = std::numeric_limits<float>::max();
+  float right = std::numeric_limits<float>::lowest();
+  float bottom = std::numeric_limits<float>::lowest();
+  const auto cover = [&](float x0, float y0, float x1, float y1) {
+    left = std::min(left, x0);
+    top = std::min(top, y0);
+    right = std::max(right, x1);
+    bottom = std::max(bottom, y1);
+  };
   for (const Label* label : {m_clockLines[0], m_clockLines[1], m_clockLines[2], m_clockAccent}) {
     if (!label->visible() || label->text().empty()) {
       continue;
@@ -190,9 +197,18 @@ GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const {
     }
     part.x = label->x() + label->textBaseX() + part.raster.left;
     part.y = label->y() + label->baselineOffset() + part.raster.top;
+    // The box also holds the line's place and the ink of every digit, so it stays the same when only the time
+    // changes: what stands in front of the clock is then not sent again each minute (ClockDepth).
+    const TextMetrics digits = renderer.measureText("0123456789", label->fontSize(), label->font());
+    const float margin =
+        (2.0F + std::ceil(label->font().stroke * label->fontSize() * part.raster.scale)) / part.raster.scale;
+    float steadyTop = label->y() + label->baselineOffset() + digits.inkTop - margin;
+    float steadyBottom = label->y() + label->baselineOffset() + digits.inkBottom + margin;
     // A stretched line is scaled vertically about the label's centre (styleLine): stretch its mask the same way.
     if (const float stretch = std::max(1.0F, m_state.clockStretch); stretch > 1.0F) {
       const float centre = label->y() + label->height() * 0.5F;
+      steadyTop = centre + (steadyTop - centre) * stretch;
+      steadyBottom = centre + (steadyBottom - centre) * stretch;
       const int rows = std::max(1, static_cast<int>(std::lround(static_cast<float>(part.raster.height) * stretch)));
       std::vector<std::uint8_t> tall(static_cast<std::size_t>(part.raster.width) * static_cast<std::size_t>(rows));
       for (int y = 0; y < rows; ++y) {
@@ -206,17 +222,8 @@ GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const {
     }
     const float w = static_cast<float>(part.raster.width) / part.raster.scale;
     const float h = static_cast<float>(part.raster.height) / part.raster.scale;
-    if (parts.empty()) {
-      left = part.x;
-      top = part.y;
-      right = part.x + w;
-      bottom = part.y + h;
-    } else {
-      left = std::min(left, part.x);
-      top = std::min(top, part.y);
-      right = std::max(right, part.x + w);
-      bottom = std::max(bottom, part.y + h);
-    }
+    cover(part.x, part.y, part.x + w, part.y + h);
+    cover(label->x() - margin, steadyTop, label->x() + label->width() + margin, steadyBottom);
     parts.push_back(std::move(part));
   }
   if (parts.empty()) {
@@ -233,6 +240,11 @@ GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const {
   for (const Part& part : parts) {
     const int ox = static_cast<int>(std::lround((part.x - static_cast<float>(mask.x)) * scale));
     const int oy = static_cast<int>(std::lround((part.y - static_cast<float>(mask.y)) * scale));
+    for (const TextAlphaRaster::Columns& glyph : part.raster.glyphs) {
+      mask.glyphs.push_back(
+          {.left = ox + glyph.left, .top = oy, .right = ox + glyph.right, .bottom = oy + part.raster.height}
+      );
+    }
     for (int y = 0; y < part.raster.height; ++y) {
       const int ty = oy + y;
       if (ty < 0 || ty >= mask.pixelHeight) {

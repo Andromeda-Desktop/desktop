@@ -723,7 +723,8 @@ static bool link_shaders(struct fx_renderer* renderer) {
       struct glass_shader* shader = &renderer->shaders.glass[source][part];
       shader->variant.source = (enum glass_source)source;
       shader->variant.flares = part == GLASS_FLARED;
-      shader->variant.shaped = part == GLASS_SHAPED;
+      shader->variant.shaped = part == GLASS_SHAPED || part == GLASS_FRONTED;
+      shader->variant.fronted = part == GLASS_FRONTED;
       shader->variant.interior = part == GLASS_INTERIOR;
     }
   }

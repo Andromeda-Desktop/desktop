@@ -2429,6 +2429,18 @@ CairoTextRenderer::rasterizeAlpha(float contentScale, std::string_view text, flo
                 data + static_cast<std::ptrdiff_t>(y) * stride, static_cast<std::size_t>(out.width));
   }
   cairo_surface_destroy(surface);
+  const char* shaped = pango_layout_get_text(layout);
+  for (const char* at = shaped; *at != '\0'; at = g_utf8_next_char(at)) {
+    if (g_unichar_isalnum(g_utf8_get_char(at)) == 0) {
+      continue;
+    }
+    PangoRectangle cell{};
+    pango_layout_index_to_pos(layout, static_cast<int>(at - shaped), &cell);
+    // A right-to-left character has a negative width.
+    const int from = PANGO_PIXELS(std::min(cell.x, cell.x + cell.width)) - x0;
+    const int to = PANGO_PIXELS(std::max(cell.x, cell.x + cell.width)) - x0;
+    out.glyphs.push_back({.left = std::clamp(from, 0, out.width), .right = std::clamp(to, 0, out.width)});
+  }
   const int baselinePx = pango_layout_get_baseline(layout) / PANGO_SCALE;
   g_object_unref(layout);
   out.scale = contentScale;

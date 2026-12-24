@@ -93,6 +93,8 @@ public:
   void onGpuResourcesInvalidated();
   void prepareForGraphicsReset() noexcept;
   void onWallpaperChanged();
+  // A depth mask may have been made for a wallpaper on screen.
+  void onDepthMasksChanged();
   void onConfigChanged();
   void onLockKeysChanged();
   void onKeyboardLayoutChanged();

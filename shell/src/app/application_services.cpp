@@ -17,6 +17,7 @@
 #include "theme/accent_pick.h"
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
+#include "core/process/async_process_manager.h"
 #include "core/process/process.h"
 #include "dbus/andromeda/session_activity_watch.h"
 #include "dbus/accounts/accounts_service.h"
@@ -107,6 +108,7 @@
 #include "shell/tray/tray_drawer_panel.h"
 #include "shell/wallpaper/panel/wallpaper_panel.h"
 #include "shell/wallpaper/wallpaper_paths.h"
+#include "shell/auth/clock_style.h"
 #include "system/brightness_schedule.h"
 #include "system/brightness_service.h"
 #include "system/distro_info.h"
@@ -223,6 +225,11 @@ namespace {
       }
     });
   }
+
+  // Installed by the andromeda-depth package and its model.
+  constexpr const char* kDepthHelper = "/usr/lib/andromeda/andromeda-depth";
+  constexpr const char* kDepthModel = "/usr/share/andromeda/depth/depth-anything-v2-small-q7.onnx";
+  constexpr std::uint64_t kDepthMinAvailableKb = 1024ULL * 1024;
 } // namespace
 
 void Application::syncScheduledShutdown() {
@@ -1132,6 +1139,71 @@ void Application::initStyleThemeAndWayland() {
   });
 }
 
+void Application::initWallpaperDepth() {
+  const std::filesystem::path cacheDir = WallpaperDepth::defaultCacheDir();
+  std::error_code ec;
+  if (cacheDir.empty()
+      || !std::filesystem::is_regular_file(kDepthHelper, ec)
+      || !std::filesystem::is_regular_file(kDepthModel, ec)) {
+    kLog.info("no wallpaper depth: needs {}, {} and a cache directory", kDepthHelper, kDepthModel);
+    return;
+  }
+  m_wallpaperDepth = std::make_unique<WallpaperDepth>(
+      kDepthHelper, kDepthModel, cacheDir,
+      [](const std::vector<std::string>& args, process::RunCallbacks callbacks, process::RunOptions options) {
+        return process::AsyncProcessManager::instance().start(args, std::move(callbacks), std::move(options));
+      },
+      [this] {
+        if (const PowerProfilesService* profiles = powerProfiles();
+            profiles != nullptr && profiles->powerSaverActive()) {
+          return false;
+        }
+        const auto available = SystemMonitorService::availableMemoryKb();
+        return available.has_value() && *available >= kDepthMinAvailableKb;
+      }
+  );
+  m_wallpaperDepthChanged = m_wallpaperDepth->changed().connect([this] {
+    m_lockScreen.onDepthMasksChanged();
+    m_lockscreenWidgetsController.onDepthMasksChanged();
+  });
+  m_lockscreenWidgetsController.setLockEditorDepthCallback([this](const std::string& path) {
+    m_editorDepthWallpaper = path;
+    syncWallpaperDepth();
+  });
+  m_configService.addReloadCallback([this] { syncWallpaperDepth(); });
+  syncWallpaperDepth();
+}
+
+// The lock wallpapers of every output while the lock shows a glass clock over them sharp, and the editor's preview.
+void Application::syncWallpaperDepth() {
+  if (m_wallpaperDepth == nullptr) {
+    return;
+  }
+  std::vector<std::string> paths;
+  const LockscreenConfig& lock = m_configService.config().lockscreen;
+  const ClockLayout clock = clockStyleById(lock.clockStyle).layout;
+  if (m_configService.isLockScreenEnabled()
+      && lock.theme != "ryoku"
+      && lock.clockMaterial == "glass"
+      && clock != ClockLayout::Analog
+      && clock != ClockLayout::Orbit
+      && lock.blurIntensity <= 0.0F
+      && !Style::reduceTransparency()) {
+    for (const auto& output : m_wayland.outputs()) {
+      std::string path = m_lockScreen.wallpaperPathForOutput(output.connectorName);
+      if (!path.empty() && LockScreen::liveWallpaperType(path).empty()) {
+        paths.push_back(std::move(path));
+      }
+    }
+  }
+  if (!m_editorDepthWallpaper.empty()) {
+    paths.push_back(m_editorDepthWallpaper);
+  }
+  const bool wanted = !paths.empty();
+  m_wallpaperDepth->setWallpapers(std::move(paths));
+  m_wallpaperDepth->setWanted(wanted);
+}
+
 void Application::reconcileOutputSurfaces() {
   // Canonical bottom-to-top (re)creation order for per-output layer surfaces.
   // This is the ONLY place this order is defined: it runs once after initUi()
@@ -1147,6 +1219,7 @@ void Application::reconcileOutputSurfaces() {
   m_lockscreenWidgetsController.onOutputChange();
   m_hotCorners.onOutputChange();
   m_lockScreen.onOutputChange();
+  syncWallpaperDepth();
   m_idleGraceOverlay.onOutputChange();
   m_idleInhibitor.onOutputChange();
   m_screenshotService.onOutputChange();
@@ -1354,6 +1427,7 @@ void Application::initAuxServicesAndHooks() {
       m_syncScriptApiOutputs();
     }
     m_lockScreen.onWallpaperChanged();
+    syncWallpaperDepth();
     if (m_panelManager.isOpenPanel("control-center")) {
       m_panelManager.refresh();
     }
@@ -1624,6 +1698,9 @@ void Application::initSystemBusServices() {
                     onPowerProfileChangedForEvents(state, origin);
                   }
                   syncLockStreamPause();
+                  if (m_wallpaperDepth != nullptr) {
+                    m_wallpaperDepth->allowedChanged();
+                  }
                 },
         }
     );

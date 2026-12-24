@@ -13,6 +13,7 @@
 #include "shell/auth/clock_glass_sync.h"
 #include "shell/lockscreen/lock_editor_slots.h"
 #include "shell/auth/auth_column.h"
+#include "shell/wallpaper/wallpaper_depth.h"
 #include "wayland/layer_surface.h"
 
 #include <functional>
@@ -58,6 +59,12 @@ public:
   [[nodiscard]] bool isOpen() const noexcept { return m_surface != nullptr; }
   // Called with true once the editor surface exists and with false when it closes.
   void setOpenChangedCallback(std::function<void(bool)> callback) { m_openChanged = std::move(callback); }
+  // Called with the wallpaper whose depth the preview wants, or with an empty path when it wants none.
+  void setDepthWallpaperCallback(std::function<void(const std::string&)> callback) {
+    m_depthWallpaperChanged = std::move(callback);
+  }
+  // A depth mask may have been made for the previewed wallpaper.
+  void onDepthMasksChanged();
 
   bool onPointerEvent(const PointerEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
@@ -108,7 +115,12 @@ private:
   LockScreen* m_lockScreen = nullptr;
 
   std::unique_ptr<LayerSurface> m_surface;
-  ClockGlassSync m_clockGlass;
+  ClockDepth m_clockDepth{WallpaperDepth::defaultCacheDir()};
+  ClockGlassSync m_clockGlass{&m_clockDepth};
+  // The last path told to m_depthWallpaperChanged.
+  std::string m_depthWallpaper;
+  void reportDepthWallpaper(std::string path);
+  std::function<void(const std::string&)> m_depthWallpaperChanged;
   AnimationManager m_animations;
   std::unique_ptr<Node> m_root;
   WallpaperNode* m_wallpaper = nullptr;

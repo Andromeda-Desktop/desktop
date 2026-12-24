@@ -310,6 +310,9 @@ struct wlr_scene_blur {
 
   struct linked_node transparency_mask_source;
 
+  struct linked_node front_source; // see wlr_scene_blur_set_front
+  float front_strength;
+
   bool backdrop_sampling;
   bool probe_only; // see wlr_scene_blur_set_probe_only
   struct fx_backdrop_probe* backdrop_probe; // created on the first render with sampling on
@@ -1104,6 +1107,12 @@ void wlr_scene_blur_set_transparency_mask_source(struct wlr_scene_blur* blur, st
  * get the transparency mask source for the blur
  */
 struct wlr_scene_buffer* wlr_scene_blur_get_transparency_mask_source(struct wlr_scene_blur* blur);
+
+/**
+ * What stands in front of shaped glass (wlr_scene_blur_set_shape): the alpha of `source`, a buffer node over the same
+ * box as the mask source, times `strength` hides the glass. NULL = nothing. A node is the front or the mask of one blur.
+ */
+void wlr_scene_blur_set_front(struct wlr_scene_blur* blur, struct wlr_scene_buffer* source, float strength);
 
 /**
  * Sets the blur alpha from 1.0f -> 0.0f. This adjusts the actual alpha of the blur.

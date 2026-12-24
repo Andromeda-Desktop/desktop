@@ -3,6 +3,7 @@
 #include "core/blocking_pool.h"
 #include "core/files/directory_scanner.h"
 #include "core/log.h"
+#include "protocols/xdg_dirs.h"
 #include "render/core/image_decoder.h"
 #include "render/core/image_file_loader.h"
 #include "util/file_utils.h"
@@ -146,6 +147,20 @@ struct WallpaperDepth::Written {
   std::string file;
   std::string error;
 };
+
+std::filesystem::path WallpaperDepth::defaultCacheDir() {
+  const std::string cache = xdg::cacheHome();
+  return cache.empty() ? std::filesystem::path{} : std::filesystem::path(cache) / "andromeda" / "wallpaper-depth";
+}
+
+std::optional<std::filesystem::path>
+WallpaperDepth::maskFileFor(const std::filesystem::path& cacheDir, const std::string& wallpaperPath) {
+  const std::string key = fileKey(wallpaperPath);
+  if (cacheDir.empty() || key.empty()) {
+    return std::nullopt;
+  }
+  return maskFile(cacheDir, key);
+}
 
 WallpaperDepth::WallpaperDepth(
     std::string helperPath, std::string modelPath, std::filesystem::path cacheDir, StartHelper startHelper,

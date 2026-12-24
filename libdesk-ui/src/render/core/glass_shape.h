@@ -3,6 +3,15 @@
 #include <cstdint>
 #include <vector>
 
+// The box of one glyph in a coverage's pixels, right and bottom excluded.
+struct GlassGlyph {
+  int left = 0;
+  int top = 0;
+  int right = 0;
+  int bottom = 0;
+  bool operator==(const GlassGlyph&) const = default;
+};
+
 // Something drawn as coverage (clock digits), one byte per pixel, over a rect in surface coordinates.
 struct GlassCoverage {
   std::vector<std::uint8_t> alpha;
@@ -12,6 +21,8 @@ struct GlassCoverage {
   int y = 0;
   int width = 0;
   int height = 0;
+  // The digits and letters in it, not its punctuation.
+  std::vector<GlassGlyph> glyphs;
   bool operator==(const GlassCoverage&) const = default;
 };
 

@@ -171,6 +171,7 @@ namespace {
     Buffer sourceBuffer;
     wl_subsurface* childSubsurface = nullptr;
     Buffer childBuffer;
+    std::vector<Buffer> glassBuffers;
     wl_surface* frameSurface = nullptr;
     std::string commands;
     std::string commandLabel;
@@ -530,6 +531,75 @@ namespace {
         dsk_surface_v1_add_listener(state.dskSurface, &kDskSurfaceListener, nullptr);
       }
       dsk_surface_v1_set_secure(state.dskSurface, secure);
+    } else if (action == "dsk-glass-mask" || action == "dsk-glass-front") {
+      // dsk-glass-mask <label> <x> <y> <w> <h>: glass in the shape of that box inset by 4 px; a zero size removes it.
+      // dsk-glass-front <label> <alpha>: a front over the left half of the mask's box; -1 removes it.
+      // Both need LAYER_DSK_VERSION=33.
+      if (state.dskManager == nullptr) {
+        state.failed = state.closed = true;
+        return;
+      }
+      if (state.dskSurface == nullptr) {
+        state.dskSurface = dsk_surface_manager_v1_get_surface(state.dskManager, state.surface);
+        dsk_surface_v1_add_listener(state.dskSurface, &kDskSurfaceListener, nullptr);
+      }
+      if (dsk_surface_v1_get_version(state.dskSurface) < DSK_SURFACE_V1_SET_GLASS_MASK_FRONT_SINCE_VERSION) {
+        state.failed = state.closed = true;
+        return;
+      }
+      if (action == "dsk-glass-front") {
+        int alpha = 0;
+        command >> alpha;
+        wl_buffer* front = nullptr;
+        if (alpha >= 0) {
+          Buffer buffer = createBuffer(state, 100, 1);
+          if (buffer.resource == nullptr) {
+            state.failed = state.closed = true;
+            return;
+          }
+          auto* pixels = static_cast<uint32_t*>(buffer.pixels);
+          for (int x = 0; x < 100; ++x) {
+            pixels[x] = x < 50 ? static_cast<uint32_t>(alpha) << 24 : 0U;
+          }
+          front = buffer.resource;
+          state.glassBuffers.push_back(buffer);
+        }
+        dsk_surface_v1_set_glass_mask_front(state.dskSurface, front);
+      } else {
+        int x = 0, y = 0, width = 0, height = 0;
+        command >> x >> y >> width >> height;
+        wl_buffer* mask = nullptr;
+        if (width > 0 && height > 0) {
+          Buffer buffer = createBuffer(state, width, height);
+          if (buffer.resource == nullptr) {
+            state.failed = state.closed = true;
+            return;
+          }
+          // A rectangle as a distance map: alpha and red hold 0.5 - distance / (2 * spread), no normal.
+          constexpr float kSpread = 4.0F;
+          auto* pixels = static_cast<uint32_t*>(buffer.pixels);
+          for (int row = 0; row < height; ++row) {
+            for (int column = 0; column < width; ++column) {
+              const float px = static_cast<float>(column) + 0.5F;
+              const float py = static_cast<float>(row) + 0.5F;
+              const float inside = std::min(
+                  {px - kSpread, static_cast<float>(width) - kSpread - px, py - kSpread,
+                   static_cast<float>(height) - kSpread - py}
+              );
+              const auto value = static_cast<uint32_t>(
+                  std::clamp(0.5F + inside / (2.0F * kSpread), 0.0F, 1.0F) * 65535.0F
+              );
+              pixels[row * width + column] = (value >> 8) << 24 | (value & 0xFFU) << 16 | 0x8080U;
+            }
+          }
+          mask = buffer.resource;
+          state.glassBuffers.push_back(buffer);
+          dsk_surface_v1_set_glass_mask_shape(
+              state.dskSurface, wl_fixed_from_double(kSpread), wl_fixed_from_int(height)
+          );
+        }
+        dsk_surface_v1_set_glass_mask(state.dskSurface, mask, x, y, width, height);
+      }
     } else if (action == "dsk-probe") {
       // dsk-probe <label> <0|1>: needs LAYER_DSK_VERSION=21; prints dsk-luminance lines.
       uint32_t enabled = 0;

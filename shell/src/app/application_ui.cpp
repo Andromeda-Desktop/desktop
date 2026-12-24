@@ -1484,6 +1484,7 @@ void Application::initWidgetControllersAndCallbacks() {
   m_lockscreenWidgetsController.setLockEditorOpenChangedCallback([this](bool open) {
     m_liveActivity.setUnderEditor(open);
   });
+  initWallpaperDepth();
   const auto restoreSettingsAfterWidgetEditor = [this] {
     DeferredCall::callLaterIfAlive(m_alive, [this] {
       if (!m_desktopWidgetsController.isEditing() && !m_lockscreenWidgetsController.isEditing()) {
@@ -1658,6 +1659,8 @@ void Application::initWidgetControllersAndCallbacks() {
         appearance.increaseContrast, appearance.reduceMotion, appearance.accent
     );
     Style::setGlass(appearance.glass, appearance.blurEnabled);
+    // Reduce Transparency turns the lock clock's depth off.
+    syncWallpaperDepth();
     if (Style::windowButtonsLeft() != appearance.titleBarButtonsLeft) {
       Style::setWindowButtonsLeft(appearance.titleBarButtonsLeft);
       m_settingsWindow.onWindowButtonsChanged();
