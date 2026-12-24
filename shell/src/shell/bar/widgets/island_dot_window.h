@@ -9,6 +9,19 @@ namespace island_dot_window {
 
   inline constexpr int kShown = 7;
   inline constexpr float kEndScale = 4.0F / 7.0F;
+  // Beside the dock the strip has the length of four dots, whatever their number: the current workspace's capsule fills
+  // what the others leave, so the apps after it never move (user, 2026-12-24).
+  inline constexpr int kShownBesideDock = 4;
+
+  // The strip that shows `shown` dots, one of them the current workspace's `capsule`.
+  [[nodiscard]] inline float length(int shown, float dot, float capsule, float gap) {
+    return static_cast<float>(shown - 1) * (dot + gap) + capsule;
+  }
+
+  // The capsule that makes `count` dots as long as `shown` of them.
+  [[nodiscard]] inline float fillingCapsule(int count, int shown, float dot, float capsule, float gap) {
+    return capsule + static_cast<float>(std::max(0, shown - std::max(1, count))) * (dot + gap);
+  }
 
   struct Window {
     float length = 0.0F; // of the visible part
@@ -16,12 +29,14 @@ namespace island_dot_window {
   };
 
   // `total`: the whole strip. `centre`: the middle of the current workspace's capsule on it.
-  [[nodiscard]] inline Window window(float total, float centre, float dot, float capsule, float gap) {
-    const float most = static_cast<float>(kShown - 1) * (dot + gap) + capsule;
+  [[nodiscard]] inline Window window(float total, float centre, float dot, float capsule, float gap, int shown = kShown) {
+    const float most = length(shown, dot, capsule, gap);
     if (total <= most + 0.5F) {
       return {.length = total, .offset = 0.0F};
     }
-    return {.length = most, .offset = std::clamp(centre - most * 0.5F, 0.0F, total - most)};
+    // Whole dots before the capsule: of an even number the odd one stands after it.
+    const float before = static_cast<float>((shown - 1) / 2) * (dot + gap);
+    return {.length = most, .offset = std::clamp(centre - capsule * 0.5F - before, 0.0F, total - most)};
   }
 
   // The scale of the dot whose middle is at `centre` on the strip.
