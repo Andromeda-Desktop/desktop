@@ -47,6 +47,14 @@ test = "shell/tests/read_aloud_test.cpp"
 build = "shell"
 
 [[feature]]
+name = "accessibility: large text under the pointer"
+keywords = ["large text", "large_text", "text under the pointer", "at-spi client", "accessibility bus"]
+module = "shell"
+entry = ["shell/src/shell/large_text/large_text.cpp", "shell/src/system/accessibility_text.cpp", "shell/src/system/accessibility_bus.cpp"]
+test = "shell/tests/accessibility_text_test.cpp"
+build = "shell"
+
+[[feature]]
 name = "input: gestures"
 keywords = ["gesture", "swipe", "pinch", "touchpad", "gestures"]
 module = "compositor"

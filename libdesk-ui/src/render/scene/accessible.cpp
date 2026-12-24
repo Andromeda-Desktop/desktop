@@ -3,7 +3,11 @@
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 
+#include <algorithm>
+
 namespace {
+
+  bool leadByte(char c) noexcept { return (static_cast<unsigned char>(c) & 0xC0U) != 0x80U; }
 
   // Controls whose content is their name: their descendants are not exposed (a button's label, a row's icon).
   bool isLeafRole(AccessibleRole role) noexcept {
@@ -23,6 +27,7 @@ namespace {
     case AccessibleRole::ProgressBar:
     case AccessibleRole::Separator:
     case AccessibleRole::Terminal:
+    case AccessibleRole::PasswordField:
       return true;
     default:
       return false;
@@ -30,6 +35,47 @@ namespace {
   }
 
 } // namespace
+
+std::int32_t accessibleCharCount(std::string_view text) noexcept {
+  return static_cast<std::int32_t>(std::ranges::count_if(text, leadByte));
+}
+
+std::size_t accessibleByteOffset(std::string_view text, std::int32_t chars) noexcept {
+  std::size_t i = 0;
+  for (std::int32_t seen = 0; i < text.size(); ++i) {
+    if (leadByte(text[i]) && seen++ == chars) {
+      break;
+    }
+  }
+  return i;
+}
+
+TextPiece accessibleTextAt(const std::string& text, std::int32_t offset, TextUnit unit) {
+  const std::int32_t count = accessibleCharCount(text);
+  if (unit == TextUnit::All || count == 0) {
+    return {text, 0, count};
+  }
+  offset = std::clamp(offset, 0, count - 1);
+  std::int32_t start = offset;
+  std::int32_t end = offset + 1;
+  if (unit == TextUnit::Word || unit == TextUnit::Line) {
+    const auto breakAt = [&](std::int32_t at) {
+      const char c = text[accessibleByteOffset(text, at)];
+      return c == '\n' || (unit == TextUnit::Word && c == ' ');
+    };
+    while (start > 0 && !breakAt(start - 1)) {
+      --start;
+    }
+    if (unit == TextUnit::Word || !breakAt(offset)) {
+      while (end < count && !breakAt(end)) {
+        ++end;
+      }
+      end += unit == TextUnit::Line && end < count ? 1 : 0;
+    }
+  }
+  const std::size_t from = accessibleByteOffset(text, start);
+  return {text.substr(from, accessibleByteOffset(text, end) - from), start, end};
+}
 
 bool accessibleRoleNeedsName(AccessibleRole role) noexcept {
   switch (role) {
@@ -45,6 +91,7 @@ bool accessibleRoleNeedsName(AccessibleRole role) noexcept {
   case AccessibleRole::Dialog:
   case AccessibleRole::Tab:
   case AccessibleRole::Window:
+  case AccessibleRole::PasswordField:
     return true;
   default:
     return false;

@@ -666,6 +666,7 @@ _noctalia_source_paths = [
   'src/shell/osd/toast_overlay.cpp',
   'src/shell/captions/captions_panel.cpp',
   'src/shell/hover_click/hover_click_panel.cpp',
+  'src/shell/large_text/large_text.cpp',
   'src/shell/shelf/file_card.cpp',
   'src/shell/shelf/held_files.cpp',
   'src/shell/shelf/listing.cpp',
@@ -802,7 +803,9 @@ _noctalia_source_paths = [
   'src/speech/read_aloud.cpp',
   'src/speech/speech_models.cpp',
   'src/speech/voice_typing.cpp',
+  'src/system/accessibility_bus.cpp',
   'src/system/accessibility_follow.cpp',
+  'src/system/accessibility_text.cpp',
   'src/system/app_identity.cpp',
   'src/shell/wallpaper/wallpaper_paths.cpp',
   'src/shell/wallpaper/wallpaper_selection.cpp',
@@ -1456,6 +1459,7 @@ if build_tests
     'input_bidi',
     'input_dispatcher',
     'input_password_mode',
+    'large_text',
     'input_readline_shortcuts',
     'multi_click',
     'dmenu_exec',
@@ -2003,6 +2007,18 @@ if build_tests
         '--', accessibility_follow_exe.full_path(),
       ],
       depends: accessibility_follow_exe,
+    )
+    accessibility_text_exe = executable('accessibility_text_test',
+      sources: files('tests/accessibility_text_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('accessibility_text', dbus_run_session,
+      args: [
+        '--config-file=' + meson.project_source_root() / '..' / 'tests' / 'e2e' / 'private-bus.conf',
+        '--', accessibility_text_exe.full_path(),
+      ],
+      depends: accessibility_text_exe,
     )
   endif
 

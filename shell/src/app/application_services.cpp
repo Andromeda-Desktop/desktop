@@ -1367,6 +1367,7 @@ void Application::initWaylandCallbacks() {
     }
     if (m_accessibilityFollow == nullptr) {
       m_accessibilityFollow = std::make_unique<AccessibilityFollow>(
+          m_accessibilityBus,
           [this](std::uint32_t source, std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height) {
             m_wayland.sendZoomRect(source, x, y, width, height);
           }

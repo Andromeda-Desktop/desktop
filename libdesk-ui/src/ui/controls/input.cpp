@@ -156,6 +156,14 @@ Input::Input()
     : m_scrollX(*this, [this](bool /*moved*/) { scrollShown(); }),
       m_scrollY(*this, [this](bool /*moved*/) { scrollShown(); }) {
   setAccessible({.role = AccessibleRole::TextField, .text = std::string()});
+  accessibleState().offsetAtPoint = [this](float x, float y) {
+    float areaX = 0.0F;
+    float areaY = 0.0F;
+    // Outside the area the nearest character answers, as a press does.
+    (void)Node::mapFromScene(m_inputArea, x, y, areaX, areaY);
+    const std::size_t byte = std::min(byteOffsetAt(areaX, areaY), m_value.size());
+    return accessibleCharCount(std::string_view(m_value).substr(0, byte));
+  };
   // 0: background
   auto bg = std::make_unique<RectNode>();
   m_background = static_cast<RectNode*>(addChild(std::move(bg)));
@@ -263,10 +271,7 @@ Input::Input()
       pointerSelectionStarted();
       resetUndoCoalescing();
       m_goalCaretX = -1.0F;
-      const float textStartX = m_horizontalPadding + kTextInnerInset;
-      const std::size_t offset = multiline()
-          ? pointToByteOffset(data.localX - textStartX + m_scrollOffset, data.localY - kMultilinePadV + m_scrollOffsetY)
-          : xToByteOffset(data.localX - textStartX + m_scrollOffset - m_contentLeadSlack);
+      const std::size_t offset = byteOffsetAt(data.localX, data.localY);
       if (data.button == BTN_MIDDLE) {
         pastePrimaryAt(offset);
         return;
@@ -545,6 +550,7 @@ void Input::setPasswordMode(bool enabled) {
   }
   m_passwordMode = enabled;
   m_passwordRevealed = false;
+  accessibleState().role = enabled ? AccessibleRole::PasswordField : AccessibleRole::TextField;
   m_label->setSensitive(enabled);
   // The value was drawn unmasked before, so a text cache may hold it.
   if (enabled && !m_value.empty()) {
@@ -585,6 +591,7 @@ void Input::setLines(Lines lines) {
     rewrapValue();
     m_passwordMode = false;
     m_passwordRevealed = false;
+    accessibleState().role = AccessibleRole::TextField;
     syncPasswordGlyphNodes(0);
   }
   if (m_label != nullptr) {
@@ -3044,6 +3051,13 @@ void Input::restoreEditSnapshot(const EditSnapshot& snapshot) {
   if (m_value != previousValue && m_onChange) {
     m_onChange(m_value);
   }
+}
+
+std::size_t Input::byteOffsetAt(float areaX, float areaY) const {
+  const float textStartX = m_horizontalPadding + kTextInnerInset;
+  return multiline()
+      ? pointToByteOffset(areaX - textStartX + m_scrollOffset, areaY - kMultilinePadV + m_scrollOffsetY)
+      : xToByteOffset(areaX - textStartX + m_scrollOffset - m_contentLeadSlack);
 }
 
 std::size_t Input::xToByteOffset(float localX) const {

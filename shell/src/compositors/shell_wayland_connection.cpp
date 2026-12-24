@@ -129,6 +129,23 @@ namespace {
       .dictation_state = [](void* data, dsk_shell_v1*, uint32_t state) {
         static_cast<ShellWaylandConnection*>(data)->onDictationState(state);
       },
+      .large_text =
+          [](void* data, dsk_shell_v1*, uint32_t serial, uint32_t pid, const char* title, int32_t x, int32_t y,
+             const char* output, int32_t outputX, int32_t outputY) {
+            static_cast<ShellWaylandConnection*>(data)->onLargeText(
+                {.serial = serial,
+                 .pid = pid,
+                 .title = title,
+                 .x = x,
+                 .y = y,
+                 .output = output,
+                 .outputX = outputX,
+                 .outputY = outputY}
+            );
+          },
+      .large_text_end = [](void* data, dsk_shell_v1*) {
+        static_cast<ShellWaylandConnection*>(data)->onLargeTextEnd();
+      },
   };
 
   template <typename T> T* bindAs(wl_registry* registry, std::uint32_t name, const wl_interface& iface, std::uint32_t version) {
@@ -463,6 +480,13 @@ void ShellWaylandConnection::setHoverClickPanel(wl_surface* surface) {
   if (m_desktopShell != nullptr
       && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_SET_HOVER_CLICK_PANEL_SINCE_VERSION) {
     dsk_shell_v1_set_hover_click_panel(m_desktopShell, surface);
+  }
+}
+
+void ShellWaylandConnection::answerLargeText(std::uint32_t serial, bool shown) {
+  if (m_desktopShell != nullptr
+      && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_LARGE_TEXT_ANSWER_SINCE_VERSION) {
+    dsk_shell_v1_large_text_answer(m_desktopShell, serial, shown ? 1 : 0);
   }
 }
 

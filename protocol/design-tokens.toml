@@ -899,6 +899,13 @@ medium_line = 32.0
 large = "= type.large.size"
 large_line = "= type.large.line"
 
+[component.large_text]  # the text under the pointer, shown large; its radius is the popover's
+width = 480.0       # at most
+lines = 5
+padding_x = 16.0
+padding_y = 12.0
+offset = 16.0       # from the pointer
+
 [component.hover_panel]  # hover to click: the choice of the next click, at the right screen edge
 width = 88.0
 padding = 8.0

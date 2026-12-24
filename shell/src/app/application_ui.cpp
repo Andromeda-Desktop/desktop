@@ -3,6 +3,7 @@
 #include "app/speech_features.h"
 #include "application.h"
 #include "shell/hover_click/hover_click_panel.h"
+#include "shell/large_text/large_text.h"
 #include "shell/shelf/shelf_panel.h"
 #include "protocols/xdg_dirs.h"
 #include "shell/lockscreen/lock_client.h"
@@ -1322,6 +1323,11 @@ void Application::initNotificationAndOsd() {
       std::make_unique<HoverClickPanel>(m_compositorPlatform, m_wayland, m_configService, m_renderContext);
   m_configService.addReloadCallback([this] { m_hoverClickPanel->sync(); }, "hover-click-panel");
   m_wayland.setHoverClickCallback([this] { m_hoverClickPanel->sync(); });
+  m_largeText = std::make_unique<LargeText>(m_wayland, m_configService, m_renderContext, m_accessibilityBus);
+  m_wayland.setLargeTextCallbacks(
+      [this](const ShellWaylandConnection::LargeTextRequest& request) { m_largeText->show(request); },
+      [this] { m_largeText->end(); }
+  );
   if (m_shelf) m_shelf->start(m_dirWatcher);
   m_liveActivity.initialize(m_wayland, &m_configService, &m_renderContext);
   m_liveActivity.setClipboard(&m_clipboardService);
@@ -1923,6 +1929,9 @@ void Application::initWidgetControllersAndCallbacks() {
     }
   });
   m_liveAppearance.setOnBatch([this](const SettingsControl& compositor) {
+    if (m_bus != nullptr && m_largeText != nullptr) {
+      m_largeText->setEnabled(m_bus->connection(), compositor.value("input.accessibility.large_text") == "true");
+    }
     m_configService.seedScalesFromCompositor([&compositor](std::string_view key) { return compositor.value(key); });
     m_configService.moveLegacyCompositorSettings(
         [&compositor](std::string_view key) { return compositor.value(key); }, compositor.lastFailure(),

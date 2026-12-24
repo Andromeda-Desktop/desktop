@@ -125,6 +125,17 @@ std::optional<BusCaller> processCaller(std::uint32_t pid) {
   return sandboxOf(pid);
 }
 
+void findPeerPid(
+    sdbus::IProxy& daemon, const std::string& name, std::function<void(std::optional<std::uint32_t>)> done
+) {
+  daemon.callMethodAsync("GetConnectionUnixProcessID")
+      .onInterface(busname::kDaemon)
+      .withArguments(name)
+      .uponReplyInvoke([done = std::move(done)](std::optional<sdbus::Error> error, std::uint32_t pid) {
+        done(error ? std::nullopt : std::optional<std::uint32_t>{pid});
+      });
+}
+
 bool isNameOwner(
     sdbus::IConnection& bus, std::string_view name, std::string_view sender, std::uint64_t timeoutUs
 ) {

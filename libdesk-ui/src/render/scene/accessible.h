@@ -4,6 +4,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class InputArea;
@@ -34,7 +35,26 @@ enum class AccessibleRole : std::uint8_t {
   ProgressBar,
   Separator,
   Terminal,
+  // A text field whose content is secret, also while it is revealed: nothing reads it out of the card or enlarges it.
+  PasswordField,
 };
+
+// The part of a text that assistive technology asks for around one character.
+enum class TextUnit : std::uint8_t { Character, Word, Line, All };
+
+struct TextPiece {
+  std::string text;
+  // Character offsets in the whole text.
+  std::int32_t start = 0;
+  std::int32_t end = 0;
+};
+
+// AT-SPI counts characters, not bytes.
+[[nodiscard]] std::int32_t accessibleCharCount(std::string_view text) noexcept;
+[[nodiscard]] std::size_t accessibleByteOffset(std::string_view text, std::int32_t chars) noexcept;
+
+// `offset` counts characters. A line ends after its '\n'.
+[[nodiscard]] TextPiece accessibleTextAt(const std::string& text, std::int32_t offset, TextUnit unit);
 
 // Roles a user acts on: they must have a name (DESK_A11Y_STRICT=1 checks it).
 [[nodiscard]] bool accessibleRoleNeedsName(AccessibleRole role) noexcept;
@@ -66,6 +86,8 @@ struct Accessible {
   std::int32_t caretOffset = 0;
   // Sets `value` on a user request from assistive technology (as a committed drag or key step).
   std::function<void(double)> setValue;
+  // The character of `text` at a surface-local point. Empty = the control cannot tell.
+  std::function<std::int32_t(float x, float y)> offsetAtPoint;
   // Set by Node: unique per node for the process lifetime, so a freed node's address reuse is not the same object.
   std::uint64_t serial = 0;
 };

@@ -58,6 +58,7 @@
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lockscreen_widgets_controller.h"
 #include "shell/osd/audio_osd.h"
+#include "system/accessibility_bus.h"
 #include "shell/osd/brightness_osd.h"
 #include "shell/osd/keyboard_backlight_osd.h"
 #include "shell/osd/keyboard_layout_osd.h"
@@ -177,6 +178,7 @@ class UPowerService;
 class UDisksService;
 class GlobalShortcutsPortal;
 class HoverClickPanel;
+class LargeText;
 class BackgroundPortal;
 class InhibitPortal;
 class ScreenRecorder;
@@ -392,6 +394,8 @@ private:
   CalendarService m_calendarService;
   CalendarReminderMonitor m_calendarReminderMonitor{m_configService, m_notificationManager};
   std::unique_ptr<SessionBus> m_bus;
+  // Declared before its clients, so it is destroyed after them.
+  AccessibilityBus m_accessibilityBus;
   std::unique_ptr<AccessibilityFollow> m_accessibilityFollow;
   std::unique_ptr<SessionActivityWatch> m_sessionActivity;
   // Set when the early session bus connection fails. Reported once i18n has been
@@ -602,6 +606,7 @@ private:
   OsdOverlay m_osdOverlay;
   ToastOverlay m_toastOverlay;
   std::unique_ptr<HoverClickPanel> m_hoverClickPanel;
+  std::unique_ptr<LargeText> m_largeText;
   LiveActivityIsland m_liveActivity;
   int m_islandUnreadToken = -1;
   // Read aloud, live captions and voice typing; null without a session bus.

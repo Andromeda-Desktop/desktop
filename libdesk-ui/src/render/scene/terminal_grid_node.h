@@ -123,6 +123,8 @@ public:
 private:
   void doInvalidateGpuResources(Renderer& renderer) override;
   void buildRow(int row);
+  // The character of the accessible text at a surface-local point, -1 on an empty row.
+  [[nodiscard]] std::int32_t accessibleOffsetAt(float x, float y) const;
   [[nodiscard]] const std::vector<TerminalCell>& drawnCells(int row) const;
   template <typename Rect>
   void underline(const TerminalCell& cell, int x, int right, int top, std::uint32_t rgb, Rect& rect) const;

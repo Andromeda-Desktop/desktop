@@ -341,6 +341,8 @@ private:
   [[nodiscard]] bool multilineStopsValid() const noexcept;
   [[nodiscard]] std::size_t stopIndexForByte(std::size_t bytePos) const;
   [[nodiscard]] std::size_t pointToByteOffset(float localX, float localY) const;
+  // The offset in the value at a point of the input area.
+  [[nodiscard]] std::size_t byteOffsetAt(float areaX, float areaY) const;
   [[nodiscard]] bool softWrapped(std::size_t lastStop) const;
   [[nodiscard]] std::size_t lineEndForByte(std::size_t bytePos) const;
   [[nodiscard]] std::size_t byteForVerticalMove(std::size_t from, int lineDelta);

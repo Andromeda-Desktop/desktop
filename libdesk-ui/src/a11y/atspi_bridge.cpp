@@ -85,6 +85,8 @@ namespace {
       return 50;
     case AccessibleRole::Terminal:
       return 60;
+    case AccessibleRole::PasswordField:
+      return 40;
     }
     return 39;
   }
@@ -133,6 +135,8 @@ namespace {
       return "separator";
     case AccessibleRole::Terminal:
       return "terminal";
+    case AccessibleRole::PasswordField:
+      return "password text";
     default:
       return "panel";
     }
@@ -191,7 +195,7 @@ namespace {
     if (accessible.expanded) {
       states |= bit(kExpanded);
     }
-    if (accessible.role == AccessibleRole::TextField) {
+    if (accessible.role == AccessibleRole::TextField || accessible.role == AccessibleRole::PasswordField) {
       states |= bit(kEditable) | bit(kSingleLine);
     }
     return states;
@@ -205,47 +209,11 @@ namespace {
 
   using Ref = sdbus::Struct<std::string, sdbus::ObjectPath>;
 
-  // UTF-8 helpers: AT-SPI text offsets count characters.
-  std::int32_t charCount(const std::string& text) {
-    return static_cast<std::int32_t>(std::ranges::count_if(text, [](char c) { return (static_cast<unsigned char>(c) & 0xC0U) != 0x80U; }));
-  }
-
-  std::size_t byteOffset(const std::string& text, std::int32_t chars) {
-    std::size_t i = 0;
-    for (std::int32_t seen = 0; i < text.size(); ++i) {
-      if ((static_cast<unsigned char>(text[i]) & 0xC0U) != 0x80U && seen++ == chars) {
-        break;
-      }
-    }
-    return i;
-  }
-
-  // (text, start, end) around `offset` in characters. kind: 0 character, 1 word, 2 line (ends after its '\n'), 3 whole text.
-  std::tuple<std::string, std::int32_t, std::int32_t> textAt(const std::string& text, std::int32_t offset, std::uint32_t kind) {
-    const std::int32_t count = charCount(text);
-    if (kind >= 3 || count == 0) {
-      return {text, 0, count};
-    }
-    offset = std::clamp(offset, 0, count - 1);
-    std::int32_t start = offset;
-    std::int32_t end = offset + 1;
-    if (kind == 1 || kind == 2) {
-      const auto breakAt = [&](std::int32_t at) {
-        const char c = text[byteOffset(text, at)];
-        return c == '\n' || (kind == 1 && c == ' ');
-      };
-      while (start > 0 && !breakAt(start - 1)) {
-        --start;
-      }
-      if (kind == 1 || !breakAt(offset)) {
-        while (end < count && !breakAt(end)) {
-          ++end;
-        }
-        end += kind == 2 && end < count ? 1 : 0;
-      }
-    }
-    const std::size_t from = byteOffset(text, start);
-    return {text.substr(from, byteOffset(text, end) - from), start, end};
+  // The reply of GetTextAtOffset and GetStringAtOffset: (text, start, end).
+  std::tuple<std::string, std::int32_t, std::int32_t>
+  textAt(const std::string& text, std::int32_t offset, TextUnit unit) {
+    TextPiece piece = accessibleTextAt(text, offset, unit);
+    return {std::move(piece.text), piece.start, piece.end};
   }
 
   bool findNode(const Node& under, const Node* target) {
@@ -817,27 +785,51 @@ void AtspiBridge::exportItem(Item& entry) {
     const auto text = [self] { return self() != nullptr ? self()->text.value_or(std::string()) : std::string(); };
     entry.object
         ->addVTable(
-            sdbus::registerProperty("CharacterCount").withGetter([text] { return charCount(text()); }),
+            sdbus::registerProperty("CharacterCount").withGetter([text] { return accessibleCharCount(text()); }),
             sdbus::registerProperty("CaretOffset").withGetter([self] {
               return self() != nullptr ? self()->caretOffset : std::int32_t{0};
             }),
             sdbus::registerMethod("GetText").implementedAs([text](std::int32_t start, std::int32_t end) {
               const std::string all = text();
-              const std::size_t from = byteOffset(all, std::max(0, start));
-              const std::size_t to = end < 0 ? all.size() : byteOffset(all, end);
+              const std::size_t from = accessibleByteOffset(all, std::max(0, start));
+              const std::size_t to = end < 0 ? all.size() : accessibleByteOffset(all, end);
               return from < to ? all.substr(from, to - from) : std::string();
             }),
             sdbus::registerMethod("SetCaretOffset").implementedAs([](std::int32_t) { return false; }),
             sdbus::registerMethod("GetTextAtOffset").implementedAs([text](std::int32_t offset, std::uint32_t boundary) {
               // AtspiTextBoundaryType: 0 char, 1-2 word, 3-4 sentence (whole field), 5-6 line.
-              return textAt(text(), offset, boundary == 0 ? 0U : boundary <= 2 ? 1U : boundary >= 5 ? 2U : 3U);
+              return textAt(
+                  text(), offset,
+                  boundary == 0    ? TextUnit::Character
+                  : boundary <= 2  ? TextUnit::Word
+                  : boundary >= 5  ? TextUnit::Line
+                                   : TextUnit::All
+              );
             }),
             sdbus::registerMethod("GetStringAtOffset").implementedAs([text](std::int32_t offset, std::uint32_t granularity) {
               // AtspiTextGranularity: 0 char, 1 word, 2 sentence (whole field), 3 line, 4 paragraph (a line).
-              return textAt(text(), offset, granularity <= 1 ? granularity : granularity == 2 ? 3U : 2U);
+              return textAt(
+                  text(), offset,
+                  granularity == 0   ? TextUnit::Character
+                  : granularity == 1 ? TextUnit::Word
+                  : granularity == 2 ? TextUnit::All
+                                     : TextUnit::Line
+              );
             }),
+            sdbus::registerMethod("GetOffsetAtPoint")
+                .implementedAs([this, id](std::int32_t x, std::int32_t y, std::uint32_t) {
+                  const Node* node = liveNode(id);
+                  const Accessible* accessible = node != nullptr ? node->accessible() : nullptr;
+                  if (accessible == nullptr || !accessible->offsetAtPoint) {
+                    // -1 says no character is there; a control that cannot tell must not be read as its name.
+                    throw sdbus::Error(
+                        sdbus::Error::Name{"org.freedesktop.DBus.Error.NotSupported"}, "no character positions"
+                    );
+                  }
+                  return accessible->offsetAtPoint(static_cast<float>(x), static_cast<float>(y));
+                }),
             sdbus::registerMethod("GetCharacterAtOffset").implementedAs([text](std::int32_t offset) {
-              const auto [ch, start, end] = textAt(text(), offset, 0);
+              const auto [ch, start, end] = textAt(text(), offset, TextUnit::Character);
               std::int32_t code = 0;
               if (!ch.empty()) {
                 const auto lead = static_cast<unsigned char>(ch[0]);
@@ -994,12 +986,16 @@ void AtspiBridge::updateTree() {
         }
         const std::string removed = oldText.substr(prefix, oldText.size() - prefix - suffix);
         const std::string inserted = now.substr(prefix, now.size() - prefix - suffix);
-        const std::int32_t at = charCount(now.substr(0, prefix));
+        const std::int32_t at = accessibleCharCount(now.substr(0, prefix));
         if (!removed.empty()) {
-          emitObjectEvent(previous.id, "TextChanged", "delete", at, charCount(removed), sdbus::Variant{removed});
+          emitObjectEvent(
+              previous.id, "TextChanged", "delete", at, accessibleCharCount(removed), sdbus::Variant{removed}
+          );
         }
         if (!inserted.empty()) {
-          emitObjectEvent(previous.id, "TextChanged", "insert", at, charCount(inserted), sdbus::Variant{inserted});
+          emitObjectEvent(
+              previous.id, "TextChanged", "insert", at, accessibleCharCount(inserted), sdbus::Variant{inserted}
+          );
         }
       }
       if (caretMoved) {
