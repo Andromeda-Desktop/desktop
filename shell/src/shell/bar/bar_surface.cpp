@@ -660,7 +660,7 @@ namespace {
           instance.fixedStart = fixed.start;
           for (auto& item : instance.startWidgets) {
             if (auto* live = dynamic_cast<LivePlacesWidget*>(item.get()); live != nullptr) {
-              live->setPlaces(fixed.places);
+              live->setPlaces(fixed.dot ? 1 : fixed.places, fixed.dot);
               live->layout(renderer, barAreaW, barAreaH);
             }
           }

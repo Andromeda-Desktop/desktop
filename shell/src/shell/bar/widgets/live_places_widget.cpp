@@ -24,6 +24,7 @@
 namespace {
 
   // How many capsules a menu bar this wide has: its width alone sets it, so nothing comes or goes with the app's menus.
+  // Without room for one it has a single symbol.
   int menuBarPlaces(float width) { return width >= 1600.0F ? 2 : width >= 1280.0F ? 1 : 0; }
 
   // Whole local days from today to `when`.
@@ -62,7 +63,10 @@ void LivePlacesWidget::create() {
   setRoot(std::move(row));
 }
 
-void LivePlacesWidget::setPlaces(int places) {
+void LivePlacesWidget::setPlaces(int places, bool dot) {
+  if (std::exchange(m_dot, dot) != dot) {
+    requestUpdate();
+  }
   const auto count = static_cast<std::size_t>(std::max(0, places));
   if (m_row == nullptr || count == m_views.size()) {
     return;
@@ -99,6 +103,9 @@ void LivePlacesWidget::setPlaces(int places) {
 }
 
 float LivePlacesWidget::placeWidth() const noexcept {
+  if (m_dot) {
+    return m_look == Look::Capsules ? Tokens::sizeControlS : bar_fixed_start::kDot;
+  }
   return m_look == Look::Capsules ? Tokens::componentIslandCenterRestWidth : bar_fixed_start::kPlace;
 }
 
@@ -111,7 +118,8 @@ void LivePlacesWidget::doLayout(Renderer& renderer, float containerWidth, float 
     return;
   }
   if (m_look == Look::Capsules) {
-    setPlaces(menuBarPlaces(containerWidth / std::max(0.1F, m_contentScale)));
+    const int places = menuBarPlaces(containerWidth / std::max(0.1F, m_contentScale));
+    setPlaces(std::max(1, places), places == 0);
   }
   const auto count = static_cast<float>(m_views.size());
   const float width = count > 0.0F ? count * (placeWidth() + gap()) - gap() : 0.0F;
@@ -185,6 +193,12 @@ void LivePlacesWidget::sync() {
       face->opens = true;
       if (const LiveActivity* item = itemAt(i); item != nullptr && item->since.has_value()) {
         face->subtitle = live_activity::elapsedText(*item->since); // "On call, 12:04" has no room beside the count
+      }
+    }
+    if (m_dot && face.has_value()) {
+      face->opens = true;
+      if (face->tooltip.empty()) {
+        face->tooltip = face->subtitle.empty() ? face->title : face->title + "\n" + face->subtitle;
       }
     }
     changed = m_views[i]->show(std::move(face)) || changed;
@@ -314,6 +328,10 @@ std::optional<LivePlaceFace> LivePlacesWidget::eventFace() const {
 }
 
 void LivePlacesWidget::open(std::size_t place) {
+  if (m_dot) {
+    requestPanelToggle("live");
+    return;
+  }
   if (const LiveActivity* item = itemAt(place); item != nullptr) {
     if (m_places.countPlace() == place) {
       requestPanelToggle("live"); // the place that says "+1": all of them

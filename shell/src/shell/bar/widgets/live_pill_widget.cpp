@@ -12,8 +12,10 @@
 namespace {
 
   // The clock, both pills and their gaps take 496; the longest app pill ends at 356 on the start side, a full status row
-  // needs less on the end side. A narrower bar keeps the clock alone, and its island shows what runs.
+  // needs less on the end side.
   constexpr float kNarrowestBar = 2.0F * (356.0F + 8.0F) + 496.0F;
+  // The same with a symbol of 32 in place of each pill of 160.
+  constexpr float kNarrowestDot = kNarrowestBar - 2.0F * (160.0F - 32.0F);
 
 } // namespace
 
@@ -50,7 +52,11 @@ void LivePillWidget::doLayout(Renderer& renderer, float containerWidth, float /*
   if (m_view == nullptr) {
     return;
   }
-  const bool fits = containerWidth >= kNarrowestBar * m_contentScale;
+  // Without room for its words it is a round symbol: as wide as high, and a press opens the card of everything live.
+  if (std::exchange(m_dot, containerWidth < kNarrowestBar * m_contentScale) != m_dot) {
+    requestUpdate();
+  }
+  const bool fits = containerWidth >= kNarrowestDot * m_contentScale;
   root()->setVisible(fits);
   root()->setParticipatesInLayout(fits);
   if (!fits) {
@@ -58,7 +64,7 @@ void LivePillWidget::doLayout(Renderer& renderer, float containerWidth, float /*
   }
   // The root is the whole pill: the bar gives it no inset of its own.
   m_view->layout(
-      renderer, root()->x(), std::round(Tokens::componentIslandCenterRestWidth * m_contentScale),
+      renderer, root()->x(), std::round((m_dot ? Tokens::sizeControlM : Tokens::componentIslandCenterRestWidth) * m_contentScale),
       std::round(Tokens::sizeControlM * m_contentScale)
   );
 }
@@ -88,6 +94,14 @@ void LivePillWidget::sync() {
   }
   m_open = shown.has_value() ? std::move(shown->open) : nullptr;
   m_act = shown.has_value() ? std::move(shown->act) : nullptr;
+  if (m_dot && shown.has_value()) {
+    m_open = [this] { requestPanelToggle("live"); };
+    LivePlaceFace& face = shown->face;
+    face.opens = true;
+    if (face.tooltip.empty()) {
+      face.tooltip = face.subtitle.empty() ? face.title : face.title + " " + face.subtitle;
+    }
+  }
   if (m_view->show(shown.has_value() ? std::optional(std::move(shown->face)) : std::nullopt)) {
     requestRedraw();
   }

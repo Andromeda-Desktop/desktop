@@ -21,7 +21,10 @@ int main() {
   constexpr float kCompact = 3.0F * 44.0F;            // Start, search and Task View as cells
   constexpr float kPill = 2.0F * 44.0F + 204.0F;      // search as a 200 pill
 
-  expect(layout(1024, kCompact, 1).places == 0 && layout(1024, kCompact, 1).start == 12.0F, "1024: Start leads");
+  expect(layout(900, kCompact, 1).places == 0 && !layout(900, kCompact, 1).dot && layout(900, kCompact, 1).start == 12.0F,
+         "900: Start leads");
+  expect(layout(1024, kCompact, 1).places == 0 && layout(1024, kCompact, 1).dot && layout(1024, kCompact, 1).start == 68.0F,
+         "1024: one symbol");
   expect(layout(1280, kCompact, 1).places == 2 && layout(1280, kCompact, 1).start == 356.0F, "1280: two places");
   expect(layout(1366, kCompact, 1).places == 2, "1366: two places");
   expect(layout(1600, kCompact, 1).places == 3 && layout(1600, kCompact, 1).start == 524.0F, "1600: three places");
@@ -37,7 +40,7 @@ int main() {
     expect(at.start >= kLead, "Start stays on the bar");
     expect(at.start >= kLead + static_cast<float>(at.places) * (kPlace + kGap) - 0.5F || at.places == 0,
            "the places end before Start");
-    if (at.places > 0) {
+    if (at.places > 0 || at.dot) {
       expect(width - at.start - heads - kStatusRoom >= kAppRoom - 1.0F, "eight apps fit after Start");
     }
   }
