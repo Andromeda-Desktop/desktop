@@ -221,6 +221,9 @@ RULES = {
                     "LatestRequest (libdesk-ui core/latest_request.h: begin, cancel, current)",
                     CPP_DIRS, CPP, r"\+\+m_\w*(?:Generation|Serial|Seq|Request|Ticket|Epoch)\w*\b",
                     ("libdesk-ui/src/core/latest_request.",)),
+    "log-names": ("every log line reaches the log file, and a report holds that file: a user's own words go in as "
+                  "Private{...} (protocol/log.h); paths and addresses are hidden without it", CPP_DIRS + ("protocol/",), CPP,
+                  r"\b(?:k?[Ll]og(?:ger)?\s*\.\s*(?:debug|info|warn|error)|log(?:Debug|Info|Warn|Error))\s*\(", ()),
 }
 
 
@@ -292,6 +295,25 @@ def whole_seconds(text, name):
     return bool(name) and re.search(rf"\b{re.escape(name)}\s*=\s*std::chrono::(?:seconds|minutes|hours)\(", text) is not None
 
 
+# What holds a user's own words by its name: file names, titles, typed text, networks, workspaces, events, the login name.
+USER_WORDS = re.compile(r"(?<!configRootPath\(\)\.)\bfilename\(\)|\bdisplayName\(\)|\b\w*(?:[Tt]itle|[Ss]sid|[Pp]assage|[Pp]laylist)\b(?!\s*\()|"
+                        r"\bm_(?:filter|\w*[Qq]uery|searchText|plainText)\b|\b(?:query(?!->)|typed|keysym|codepoint|calendarName|user)\b|"
+                        r"\b\w*[Ww]orkspace\w*(?:\(\))?(?:->|\.)name\b|getenv\(\"USER\"\)")
+
+
+def log_names(text, rx):
+    """Log calls with an argument that names a user's own words outside Private{...}. `x.empty()` and `x.size()` say none."""
+    hits = []
+    for m in rx.finditer(text):
+        call = re.sub(r'"(?:\\.|[^"\\\n])*"', lambda s: s[0] if s[0] == '"USER"' else '""', text[m.end() - 1:m.end() + 3000])
+        call = call[:_span_end(call, 0, "(", ")")]
+        for hidden in iter(lambda: re.search(r"\bPrivate(?:Quotes)?\{", call), None):
+            call = call[:hidden.start()] + call[_span_end(call, hidden.end() - 1, "{", "}") + 1:]
+        if USER_WORDS.search(re.sub(r"[\w.>-]+(?:\.|->)(?:empty|size|length|has_value)\(\)", "", call)):
+            hits.append(m.group(0))
+    return hits
+
+
 def scan():
     found = {}
     files = tracked()
@@ -316,6 +338,8 @@ def scan():
                 hits = async_hits(text, rx)
             elif rule == "main-io":
                 hits = outside_workers(text, rx)
+            elif rule == "log-names":
+                hits = log_names(text, rx)
             elif rule == "clipboard-wait":
                 hits = outside_function(text, rx, "ClipboardService::drainPendingWrites")
             elif rule == "shell-timer":
