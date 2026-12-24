@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io::ErrorKind;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -26,6 +27,19 @@ pub fn delete(apps: &Path, id: &str) -> Result<()> {
     fs::remove_dir_all(&dir).with_context(|| dir.display().to_string())
 }
 
+/// How many bytes `apps`/`id` takes on the disk. Blocking. Links are not followed; what cannot be read counts as nothing.
+pub fn size(apps: &Path, id: &str) -> u64 {
+    fn folder(dir: &Path) -> u64 {
+        let Ok(entries) = fs::read_dir(dir) else { return 0 };
+        let bytes = |entry: fs::DirEntry| {
+            let Ok(meta) = entry.metadata() else { return 0 };
+            if meta.is_dir() { folder(&entry.path()) } else { meta.blocks() * 512 }
+        };
+        entries.flatten().map(bytes).sum()
+    }
+    if valid_id(id) { folder(&apps.join(id)) } else { 0 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -41,6 +55,9 @@ mod tests {
         std::os::unix::fs::symlink(&outside, apps.join("org.a.A/data/link"))?;
         std::os::unix::fs::symlink(&outside, apps.join("org.c.C"))?;
 
+        fs::write(apps.join("org.b.B/song"), [0; 10_000])?;
+        assert!((10_000..100_000).contains(&size(&apps, "org.b.B")));
+        assert_eq!(size(&apps, "../outside"), 0);
         delete(&apps, "org.a.A")?;
         assert!(!apps.join("org.a.A").exists() && apps.join("org.b.B").exists() && outside.join("keep").exists());
         assert!(delete(&apps, "org.c.C").is_err(), "the folder itself is a link");

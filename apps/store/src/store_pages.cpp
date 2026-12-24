@@ -43,7 +43,7 @@ namespace {
 
 } // namespace
 
-std::unique_ptr<Node> StorePages::build(StoreVisit& visit, float width, float height, Input** field) {
+std::unique_ptr<Flex> StorePages::build(StoreVisit& visit, float width, float height, Input** field) {
   const float s = m_parts.scale();
   StoreData& data = m_parts.data();
   if (data.stock() == StoreData::Stock::Failed) {
@@ -92,12 +92,25 @@ std::unique_ptr<Node> StorePages::build(StoreVisit& visit, float width, float he
   case Page::Updates:
     updates(*page, inner);
     break;
+  case Page::Yours:
+    yours(*page, visit, inner);
+    break;
+  case Page::Listed:
+    listed(*page, visit, inner);
+    break;
   }
   scroll->content()->addChild(std::move(page));
-  return scroll;
+  auto content = ui::column({.align = FlexAlign::Stretch, .height = height});
+  content->addChild(std::move(scroll));
+  if (route.page == Page::Yours) {
+    if (auto bar = chosenBar(visit, width, height)) {
+      content->addChild(std::move(bar));
+    }
+  }
+  return content;
 }
 
-std::unique_ptr<Node> StorePages::closed(
+std::unique_ptr<Flex> StorePages::closed(
     const std::string& glyph, const std::string& title, const std::string& body, bool again
 ) {
   const float s = m_parts.scale();
@@ -386,9 +399,9 @@ std::unique_ptr<Flex> StorePages::appHeader(const StoreApp& app) {
   const std::string size = offer != nullptr && offer->has_value() ? formatFileSize((*offer)->downloadBytes) : std::string();
   auto act = ui::column({.align = FlexAlign::End, .gap = Tokens::spaceP8 * s});
   auto buttons = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
-  if (data.installed(app.id) != nullptr) {
+  if (data.installed(app.id) != nullptr && !data.leaving(app.id)) {
     buttons->addChild(ui::button({.text = tr("remove"), .controlHeight = Tokens::sizeControlL * s,
-                                  .radius = Tokens::sizeControlL * s / 2.0F, .onClick = [this, app] { m_actions.remove(app); },
+                                  .radius = Tokens::sizeControlL * s / 2.0F, .onClick = [this, id = app.id] { m_actions.remove({id}, false); },
                                   .configure = [](Button& b) { b.setTabStop(true); }}));
   }
   if (const StoreData::Update* fresh = data.update(app.id); fresh != nullptr && !fresh->done) {
@@ -490,9 +503,8 @@ std::unique_ptr<Flex> StorePages::fact(const std::string& glyph, ColorRole color
 
 std::unique_ptr<Flex> StorePages::source(const StorePage& page) {
   auto box = m_parts.plate(tr("source.title"));
-  const auto* offer = m_parts.data().offer(page.app.id);
-  if (offer != nullptr && offer->has_value()) {
-    const bool wide = std::ranges::any_of(store_words::access((*offer)->permissions), &store_words::Access::wide);
+  if (const auto reach = m_parts.data().reach(page.app.id)) {
+    const bool wide = std::ranges::any_of(store_words::access(*reach), &store_words::Access::wide);
     box->addChild(fact(wide ? "shield-exclamation" : "shield-check", wide ? ColorRole::Warning : ColorRole::Success,
                        tr(wide ? "source.box-wide" : "source.box")));
     box->addChild(line());
@@ -511,13 +523,13 @@ std::unique_ptr<Flex> StorePages::access(const StoreApp& app) {
   const float s = m_parts.scale();
   StoreData& data = m_parts.data();
   auto box = m_parts.plate(tr("access.title"));
-  const auto* offer = data.offer(app.id);
-  if (offer == nullptr || !offer->has_value()) {
-    box->addChild(fact(offer == nullptr ? "refresh" : "cloud-off", ColorRole::Label2,
-                       tr(offer == nullptr ? "access.asking" : "access.unknown")));
+  const auto words = data.reach(app.id);
+  if (!words.has_value()) {
+    const bool asking = data.offer(app.id) == nullptr;
+    box->addChild(fact(asking ? "refresh" : "cloud-off", ColorRole::Label2, tr(asking ? "access.asking" : "access.unknown")));
     return box;
   }
-  const std::vector<store_words::Access> rows = store_words::access((*offer)->permissions);
+  const std::vector<store_words::Access> rows = store_words::access(*words);
   const std::vector<std::string>& refused = data.refused(app.id);
   for (const store_words::Access& reach : rows) {
     auto row = fact(reach.glyph, ColorRole::Label2, reach.label);

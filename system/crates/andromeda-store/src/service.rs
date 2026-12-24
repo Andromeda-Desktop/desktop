@@ -251,7 +251,17 @@ impl Store {
                 job.map(|job| (job, cancel.clone()))
             };
             let Some((job, cancel)) = next else {
-                self.0.added.notified().await;
+                let due = lock(&self.0.queue).due();
+                let held = async {
+                    match due {
+                        Some(at) => tokio::time::sleep_until(at.into()).await,
+                        None => std::future::pending().await,
+                    }
+                };
+                tokio::select! {
+                    () = self.0.added.notified() => {}
+                    () = held => {}
+                }
                 continue;
             };
             self.emit_jobs(&conn).await;
@@ -576,6 +586,65 @@ impl Store {
         self.used();
         let id = id.to_owned();
         blocking(move || updates::keep(&id, &updates::Notes::file()?, keep)).await.map_err(|e| failed(&e))
+    }
+
+    /// Puts removals in line that wait `seconds`, at most a minute, before they start: `Cancel` takes one back as if
+    /// nothing happened. They go on when the window that asked is closed. The numbers of the jobs, in the order of `ids`.
+    async fn remove_soon(
+        &self,
+        ids: Vec<String>,
+        delete_data: bool,
+        seconds: u32,
+        #[zbus(connection)] conn: &Connection,
+    ) -> Result<Vec<u32>, Error> {
+        let here = self.installed().await?;
+        if let Some(id) = ids.iter().find(|id| !here.iter().any(|app| app.0 == **id)) {
+            return Err(Error::NotInstalled(format!("{id} is not installed")));
+        }
+        let wait = Duration::from_secs(u64::from(seconds.min(60)));
+        let jobs = {
+            let mut queue = lock(&self.0.queue);
+            let mut add = |id: &String| {
+                let number = queue.add(Kind::Remove { data: delete_data }, id, "");
+                queue.hold(number, wait);
+                number
+            };
+            ids.iter().map(&mut add).collect()
+        };
+        self.used();
+        self.0.added.notify_one();
+        self.emit_jobs(conn).await;
+        Ok(jobs)
+    }
+
+    /// The apps on this computer by name: the keys of `Search`, with "version" the one here, and mine (installed for
+    /// this user), bytes (on disk), permissions (what it may touch now), since (when the store first saw it here).
+    async fn yours(&self) -> Result<Vec<Dict>, Error> {
+        let catalogue = self.catalogue();
+        blocking(move || {
+            let row = |app: updates::Yours| {
+                let mut dict = known(&catalogue, &app.id);
+                if catalogue.get(&app.id).is_none() {
+                    put(&mut dict, "name", app.name);
+                }
+                put(&mut dict, "version", app.version);
+                put(&mut dict, "mine", app.mine);
+                put(&mut dict, "bytes", app.bytes);
+                put(&mut dict, "permissions", app.permissions);
+                put(&mut dict, "since", app.since);
+                dict
+            };
+            Ok(updates::yours(&updates::Notes::file()?, now())?.into_iter().map(row).collect())
+        })
+        .await
+        .map_err(|e| failed(&e))
+    }
+
+    /// Bytes that the apps' own files (~/.var/app/<id>) take, in the order of `ids`.
+    async fn own_files(&self, ids: Vec<String>) -> Result<Vec<u64>, Error> {
+        self.used();
+        let apps = self.0.app_data.clone();
+        blocking(move || Ok(ids.iter().map(|id| data::size(&apps, id)).collect())).await.map_err(|e| failed(&e))
     }
 
     /// Takes a waiting job out of the line or stops the running one. A job that ended stays as it is.

@@ -6,8 +6,10 @@
 #include "dbus/andromeda/software_update_service.h"
 #include "dbus/system_bus.h"
 #include "dbus/system_bus_poll_source.h"
+#include "desktop_file.h"
 #include "i18n/i18n.h"
 #include "platform/input_events.h"
+#include "protocols/async_file_writer.h"
 #include "store_sidebar.h"
 #include "store_words.h"
 #include "system/launch_context.h"
@@ -15,12 +17,12 @@
 #include "ui/controls/alert.h"
 #include "util/string_utils.h"
 
-#include <gio/gdesktopappinfo.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <stdexcept>
 
@@ -45,23 +47,6 @@ namespace {
       text.insert(static_cast<std::size_t>(at), 1, ',');
     }
     return text;
-  }
-
-  // The app's desktop file: where the session looks, else where Flatpak puts it for a session that started before the
-  // first Flatpak app came.
-  GDesktopAppInfo* desktopFile(const std::string& id) {
-    const std::string name = id + ".desktop";
-    if (GDesktopAppInfo* info = g_desktop_app_info_new(name.c_str())) {
-      return info;
-    }
-    const std::filesystem::path mine = std::filesystem::path(g_get_user_data_dir()) / "flatpak";
-    for (const auto& root : {mine, std::filesystem::path("/var/lib/flatpak")}) {
-      const std::string file = (root / "exports/share/applications" / name).string();
-      if (GDesktopAppInfo* info = g_desktop_app_info_new_from_filename(file.c_str())) {
-        return info;
-      }
-    }
-    return nullptr;
   }
 
 } // namespace
@@ -90,6 +75,16 @@ void StoreWindow::startup() {
           m_window->invalidate();
         }
       },
+      .stayed = [this](const std::string& name, bool failed) {
+        if (m_window == nullptr) {
+          return;
+        }
+        if (failed) {
+          showToast(i18n::tr("store.yours.stayed", "name", name));
+        } else {
+          m_toast->hide();
+        }
+      },
   });
   m_parts = std::make_unique<StoreParts>(*m_data, StoreParts::Actions{
       .show = [this](const std::string& id) { go({.page = Page::App, .about = id}); },
@@ -101,7 +96,9 @@ void StoreWindow::startup() {
       .search = [this](const std::string& text) { searchFor(text); },
       .rebuild = [this] { rebuild(); },
       .openLink = [this](const std::string& address) { openLink(address); },
-      .remove = [this](const StoreApp& app) { askRemove(app); },
+      .remove = [this](const std::vector<std::string>& ids, bool ownFiles) { remove(ids, ownFiles); },
+      .saveApps = [this] { saveApps(); },
+      .bringApps = [this] { bringApps(); },
       .goBack = [this](const StoreUpdated& app) { askGoBack(app); },
       .system = [this] { return systemUpdates(); },
       .openUpdateSettings = [this] { openUpdateSettings(); },
@@ -140,8 +137,11 @@ AppWindow& StoreWindow::createWindow() {
   window.setTitleSlotBuilder([this] { return buildSearch(); });
   window.setContentBuilder([this](Renderer& renderer, float width, float height) {
     m_parts->begin(renderer, m_window->uiScale());
-    return m_pages->build(visit(), width, height, &m_field);
+    auto content = m_pages->build(visit(), width, height, &m_field);
+    m_toast->attach(*content, renderer, m_window->uiScale(), width, height);
+    return content;
   });
+  m_toast = std::make_unique<WindowToast>(window.animations(), [this] { m_window->invalidate(); }, [this] { syncToast(); });
   window.setKeyHandler([this](const KeyboardEvent& event) {
     return m_sidebar != nullptr && m_window->input().focusedArea() == m_sidebar->focusArea() && m_sidebar->onKey(event);
   });
@@ -158,6 +158,8 @@ void StoreWindow::windowClosed(AppWindow& window) {
     m_window = nullptr;
     m_field = nullptr;
     m_sidebar = nullptr;
+    m_toastTimer.stop();
+    m_toast.reset();
     m_parts->drop();
   }
 }
@@ -180,6 +182,12 @@ void StoreWindow::action(
     m_typed = parameter.empty() ? std::string() : parameter.front();
     showSearch();
     m_wantsSearchFocus = true;
+    activate(activationToken);
+    return;
+  }
+  if (name == "your-apps") {
+    m_data->askUse();
+    go({.page = Page::Yours});
     activate(activationToken);
     return;
   }
@@ -309,6 +317,9 @@ std::string StoreWindow::section() {
     return "new";
   case Page::Updates:
     return "updates";
+  case Page::Yours:
+  case Page::Listed:
+    return "yours";
   case Page::Place:
   case Page::All:
     return "place:" + route.about;
@@ -336,13 +347,21 @@ std::unique_ptr<Node> StoreWindow::buildSidebar(float width) {
                          .group = entries.size() == 2 ? tr("sidebar.browse") : std::string()});
     }
   }
+  const auto here = static_cast<std::uint32_t>(std::ranges::count_if(
+      m_data->installed(), [this](const StoreInstalled& app) { return !m_data->leaving(app.app.id); }
+  ));
+  entries.push_back({.id = "yours", .symbol = "apps", .name = tr("yours.title"), .count = here > 0 ? grouped(here) : std::string(),
+                     .group = tr("sidebar.computer")});
   const std::size_t ready = m_data->updatesReady();
   entries.push_back({.id = "updates", .symbol = "refresh", .name = tr("updates.title"),
-                     .count = ready > 0 ? grouped(static_cast<std::uint32_t>(ready)) : std::string(),
-                     .group = tr("sidebar.computer")});
+                     .count = ready > 0 ? grouped(static_cast<std::uint32_t>(ready)) : std::string()});
   auto sidebar = std::make_unique<StoreSidebar>(
       m_window->uiScale(), width, std::move(entries), section(), [this](const std::string& id) {
+        if (id == "yours") {
+          m_data->askUse(); // as it stands now
+        }
         go(id == "home"      ? StoreRoute{}
+           : id == "yours"   ? StoreRoute{.page = Page::Yours}
            : id == "new"     ? StoreRoute{.page = Page::New}
            : id == "updates" ? StoreRoute{.page = Page::Updates}
                              : StoreRoute{.page = Page::Place, .about = id.substr(6)});
@@ -386,23 +405,89 @@ void StoreWindow::openLink(const std::string& address) {
   }
 }
 
-void StoreWindow::askRemove(const StoreApp& app) {
-  const StoreInstalled* here = m_data->installed(app.id);
-  if (here == nullptr) {
+void StoreWindow::remove(const std::vector<std::string>& ids, bool ownFiles) {
+  const StoreInstalled* first = ids.empty() ? nullptr : m_data->installed(ids.front());
+  if (first == nullptr) {
     return;
   }
-  m_window->presentAlert(
-      {.title = i18n::tr("store.remove-title", "name", app.name),
-       .body = tr(here->mine ? "remove-body" : "remove-body-everyone"),
-       .buttons = {{.text = tr("cancel"), .onClick = [this] { m_window->dismissSheet(); }},
-                   {.text = tr("remove"), .variant = ButtonVariant::Destructive, .onClick = [this, id = app.id] {
-                      m_window->dismissSheet();
-                      m_data->remove(id);
-                    }}},
-       .defaultIndex = 0,
-       .scale = m_window->uiScale()},
-      [] {}
-  );
+  const std::string end = ownFiles ? "too" : "stay";
+  const std::string text = ids.size() == 1 ? i18n::tr("store.yours.removed-one-" + end, "name", first->app.name)
+                                           : i18n::trp("store.yours.removed-" + end, static_cast<long>(ids.size()));
+  m_data->remove(ids, ownFiles);
+  // The service waits as long as the button is here.
+  showToast(text, [this] { m_data->undoRemove(); }, StoreData::kUndo);
+}
+
+desk::FileChooser& StoreWindow::chooser() {
+  if (m_chooser == nullptr) {
+    m_chooser = std::make_unique<desk::FileChooser>(bus());
+  }
+  return *m_chooser;
+}
+
+void StoreWindow::saveApps() {
+  std::vector<std::pair<std::string, std::string>> apps;
+  for (const StoreInstalled& app : m_data->installed()) {
+    if (!m_data->leaving(app.app.id)) {
+      apps.emplace_back(app.app.id, app.app.name);
+    }
+  }
+  m_window->exportHandle([this, apps = std::move(apps)](const std::string& parent) {
+    chooser().saveFile(parent, tr("yours.save"), tr("yours.file-name"), [this, apps](std::optional<std::filesystem::path> file) {
+      if (!file.has_value() || m_window == nullptr) {
+        return;
+      }
+      const auto done = [this, count = static_cast<long>(apps.size())](bool written) {
+        if (m_window != nullptr) {
+          showToast(written ? i18n::trp("store.yours.saved", count) : tr("yours.save-failed"));
+        }
+      };
+      andromeda::writeFileAsync(*file, store_words::appList(tr("yours.file-about"), apps), {}, done);
+    });
+  });
+}
+
+void StoreWindow::bringApps() {
+  m_window->exportHandle([this](const std::string& parent) {
+    chooser().openFile(parent, tr("yours.bring"), [this](std::optional<std::filesystem::path> file) {
+      if (!file.has_value() || m_window == nullptr) {
+        return;
+      }
+      // A list of apps is small; anything else is not worth reading to its end.
+      constexpr std::size_t kMost = 256 * 1024;
+      std::string text(kMost, '\0');
+      std::ifstream in(*file, std::ios::binary);
+      in.read(text.data(), static_cast<std::streamsize>(kMost));
+      text.resize(static_cast<std::size_t>(std::max<std::streamsize>(in.gcount(), 0)));
+      auto apps = store_words::readAppList(text);
+      if (apps.empty()) {
+        showToast(tr("yours.no-list"));
+        return;
+      }
+      go({.page = Page::Listed, .about = file->string()});
+      visit().listed = std::move(apps);
+      rebuild();
+    });
+  });
+}
+
+void StoreWindow::showToast(const std::string& text, std::function<void()> undo, std::chrono::seconds time) {
+  if (m_window == nullptr) {
+    return;
+  }
+  m_toast->show(text, tr("yours.undo"), std::move(undo));
+  m_toastTimer.start(std::chrono::duration_cast<std::chrono::milliseconds>(time), [this] { m_toast->hide(); });
+  syncToast();
+}
+
+// Out of the current event: the button of the message it replaces may be what runs.
+void StoreWindow::syncToast() {
+  DeferredCall::callLaterIfAlive(m_window->aliveToken(), [this] {
+    m_window->updateInPlace([this](Renderer& renderer) {
+      const std::unique_ptr<Node> old = m_toast->sync(renderer);
+      m_window->input().forgetDetached(); // while the old capsule still lives
+    });
+  });
 }
 
 void StoreWindow::askGoBack(const StoreUpdated& app) {

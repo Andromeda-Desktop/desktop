@@ -349,27 +349,36 @@ void StoreBusService::picture(const std::string& address, std::function<void(std
 }
 
 void StoreBusService::installed(std::function<void(std::optional<std::vector<StoreInstalled>>)> done) {
-  using Rows = std::vector<sdbus::Struct<std::string, std::string, std::string, std::string, std::string, std::uint64_t>>;
-  ask<Rows>("Installed", kSearchTimeout, [done](const auto& error, const Rows& rows) {
+  ask<std::vector<VariantMap>>("Yours", kSearchTimeout, [done](const auto& error, const std::vector<VariantMap>& rows) {
     if (error.has_value()) {
       done(std::nullopt);
       return;
     }
     std::vector<StoreInstalled> apps;
-    for (const auto& row : rows) {
-      apps.push_back({.id = row.template get<0>(), .name = row.template get<1>(), .version = row.template get<2>(),
-                      .mine = row.template get<3>() == "user", .bytes = row.template get<5>()});
+    for (const VariantMap& row : rows) {
+      apps.push_back({.app = appFrom(row), .mine = field<bool>(row, "mine"), .bytes = field<std::uint64_t>(row, "bytes"),
+                      .permissions = field<std::vector<std::string>>(row, "permissions"),
+                      .since = field<std::int64_t>(row, "since")});
     }
     done(std::move(apps));
   });
 }
 
-void StoreBusService::remove(const std::string& id, Failed failed) {
-  ask<std::uint32_t>("Remove", kSearchTimeout, [failed](const auto& error, std::uint32_t /*job*/) {
+void StoreBusService::removeSoon(
+    const std::vector<std::string>& ids, bool ownFiles, std::chrono::seconds wait, Failed failed
+) {
+  ask<std::vector<std::uint32_t>>("RemoveSoon", kSearchTimeout, [failed](const auto& error, const auto& /*jobs*/) {
     if (error.has_value()) {
       failed(reasonOf(error->getName(), error->getMessage()));
     }
-  }, id, false);
+  }, ids, ownFiles, static_cast<std::uint32_t>(wait.count()));
+}
+
+void StoreBusService::ownFiles(const std::vector<std::string>& ids, std::function<void(std::vector<std::uint64_t>)> done) {
+  ask<std::vector<std::uint64_t>>(
+      "OwnFiles", kUpdatesTimeout,
+      [done](const auto& /*error*/, const std::vector<std::uint64_t>& bytes) { done(bytes); }, ids
+  );
 }
 
 void StoreBusService::refused(const std::string& id, std::function<void(std::vector<std::string>)> done) {
@@ -444,4 +453,3 @@ void StoreBusService::keep(const std::string& id, bool keep, std::function<void(
 void StoreBusService::refresh() {
   ask<>("Refresh", kSearchTimeout, [](const auto& /*error*/) {});
 }
-

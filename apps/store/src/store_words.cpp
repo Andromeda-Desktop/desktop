@@ -215,6 +215,50 @@ namespace store_words {
     return std::string(address);
   }
 
+  std::string appOfUnit(std::string_view name) {
+    constexpr std::string_view kFlatpak = "app-flatpak-";
+    if (!name.starts_with(kFlatpak) || !name.ends_with(".scope")) {
+      return std::string(name);
+    }
+    name.remove_prefix(kFlatpak.size());
+    name = name.substr(0, name.rfind('-'));
+    // systemd writes a "-" of the id as "\\x2d".
+    std::string id(name);
+    for (std::size_t at = id.find("\\x2d"); at != std::string::npos; at = id.find("\\x2d", at)) {
+      id.replace(at++, 4, "-");
+    }
+    return id;
+  }
+
+  std::string appList(const std::string& about, const std::vector<std::pair<std::string, std::string>>& apps) {
+    std::string text = "# " + about + "\n";
+    for (const auto& [id, name] : apps) {
+      text += id + "  " + name + "\n";
+    }
+    return text;
+  }
+
+  std::vector<std::pair<std::string, std::string>> readAppList(std::string_view text) {
+    std::vector<std::pair<std::string, std::string>> apps;
+    while (!text.empty()) {
+      std::string_view line = text.substr(0, text.find('\n'));
+      text.remove_prefix(std::min(line.size() + 1, text.size()));
+      if (line.ends_with('\r')) {
+        line.remove_suffix(1);
+      }
+      const std::string_view first = line.substr(0, line.find_first_of(" \t"));
+      const auto id = appOf("appstream:" + std::string(first));
+      // An id has a dot at least: "org.kde.krita". Everything else is a remark or another file.
+      if (!id || *id != first || !id->contains('.') ||
+          std::ranges::any_of(apps, [&](const auto& app) { return app.first == *id; })) {
+        continue;
+      }
+      const std::size_t name = line.find_first_not_of(" \t", first.size());
+      apps.emplace_back(*id, name != std::string_view::npos ? std::string(line.substr(name)) : *id);
+    }
+    return apps;
+  }
+
   std::string failure(std::string_view reason) {
     constexpr std::array kKnown{"network", "timeout", "space", "signature", "denied", "gone", "old"};
     return tr("failed." + std::string(std::ranges::contains(kKnown, reason) ? reason : std::string_view("other")));

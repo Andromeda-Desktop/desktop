@@ -73,6 +73,7 @@ public:
   [[nodiscard]] std::unique_ptr<Flex> plate(const std::string& title = {}) const;
 
   [[nodiscard]] float scale() const noexcept { return m_scale; }
+  [[nodiscard]] Renderer& renderer() const noexcept { return *m_renderer; }
   [[nodiscard]] StoreData& data() noexcept { return m_data; }
   [[nodiscard]] const Actions& actions() const noexcept { return m_actions; }
   // The name of a task in the user's language.

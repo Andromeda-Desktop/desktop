@@ -355,6 +355,20 @@ def main():
         kept = home / ".var/app/org.test.Photos/data"
         for folder in (data, kept):
             folder.mkdir(parents=True)
+        (kept / "song").write_bytes(b"x" * 50_000)
+        yours = {row["id"]: row for row in call("Yours")}
+        check("your apps are listed with what they may touch", set(yours) == {"org.test.Paint", "org.test.Photos"}
+              and yours["org.test.Photos"]["permissions"] == ["files:home", "network"] and yours["org.test.Photos"]["mine"]
+              and yours["org.test.Photos"]["bytes"] > 100_000 and time.time() - yours["org.test.Photos"]["since"] < 600)
+        check("and what their own files take", call("OwnFiles", "(as)", ["org.test.Photos", "org.test.No"])[0] >= 50_000)
+        call("RemoveSoon", "(asbu)", ["org.test.Photos", "org.test.No"], False, 1, error="NotInstalled")
+        both = call("RemoveSoon", "(asbu)", ["org.test.Paint", "org.test.Photos"], False, 2)
+        time.sleep(0.5)
+        check("a removal waits to be taken back", [job(n)[3] for n in both] == ["waiting", "waiting"])
+        for n in both:
+            call("Cancel", "(u)", n)
+        time.sleep(2)
+        check("and then nothing happened", [job(n)[3] for n in both] == ["cancelled", "cancelled"] and len(installed()) == 2)
         call("Keep", "(sb)", "org.test.Paint", False)
         run("flatpak", "mask", "--user", "org.test.Paint", env=env)
         ended(call("Remove", "(sb)", "org.test.Paint", True), "done")
@@ -362,7 +376,7 @@ def main():
         runtime = home / f"flatpak/runtime/{RUNTIME}"
         check("a removal takes the app and its files", "org.test.Paint" not in installed() and not data.parent.exists())
         check("a runtime another app uses stays", runtime.exists())
-        ended(call("Remove", "(sb)", "org.test.Photos", False), "done")
+        ended(call("RemoveSoon", "(asbu)", ["org.test.Photos"], False, 1)[0], "done")
         check("files stay unless asked for", kept.exists())
         check("the last app takes its runtime along", not (runtime / ARCH / "stable").exists())
 

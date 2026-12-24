@@ -55,6 +55,12 @@ int main() {
 
   assert(appOf("appstream:org.gimp.GIMP") == "org.gimp.GIMP" && appOf("appstream://org.telegram.desktop") == "org.telegram.desktop");
   assert(!appOf("https://flathub.org/apps/org.gimp.GIMP") && !appOf("appstream:") && !appOf("appstream:a%20b"));
+  assert(appOfUnit("app-flatpak-org.kde.krita-4711.scope") == "org.kde.krita" && appOfUnit("krita") == "krita");
+  assert(appOfUnit("app-flatpak-io.github.a\\x2db.App-1.scope") == "io.github.a-b.App");
+  const std::vector<std::pair<std::string, std::string>> apps{{"org.gimp.GIMP", "GIMP"}, {"org.kde.krita", "Krita the painter"}};
+  assert(readAppList(appList("My apps", apps)) == apps);
+  assert(readAppList("org.a.A\r\n\n# org.b.B\n../etc/x\nhello world\norg.a.A  again\n\torg.c.C\norg.d.D\tD").size() == 2);
+  assert(readAppList("").empty() && readAppList("%PDF-1.7 \x01").empty());
   assert(stayed("denied") == "It wasn't removed. This computer didn't allow it.");
   assert(failure("space") != failure("other") && failure("never heard of") == failure("other"));
   assert(openSource("GPL-3.0-or-later") && !openSource("LicenseRef-proprietary=https://x") && !openSource(""));

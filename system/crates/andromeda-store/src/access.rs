@@ -8,6 +8,7 @@ use anyhow::{Context, Result, bail};
 use libflatpak::glib::{KeyFile, KeyFileFlags};
 
 use crate::catalogue::valid_id;
+use crate::flatpak::permissions;
 
 const CONTEXT: &str = "Context";
 const FALLBACK: &str = "fallback-x11";
@@ -90,6 +91,19 @@ pub fn refused(overrides: &Path, id: &str) -> Result<Vec<String>> {
     Ok(out)
 }
 
+/// What another tool gave the app `id` on top, or every app: Flatpak and Flatseal write it into the same files.
+/// Blocking.
+pub fn granted(overrides: &Path, id: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for name in ["global", id] {
+        let file = KeyFile::new();
+        if file.load_from_file(overrides.join(name), KeyFileFlags::NONE).is_ok() {
+            out.extend(permissions(&file));
+        }
+    }
+    out
+}
+
 /// Takes the permission `word` from the app `id`, or gives it back. What else the file says stays. Blocking.
 pub fn refuse(overrides: &Path, id: &str, word: &str, refuse: bool) -> Result<()> {
     let file = open(overrides, id)?;
@@ -111,7 +125,8 @@ pub fn refuse(overrides: &Path, id: &str, word: &str, refuse: bool) -> Result<()
         let mut values = list(&file, key);
         // An app can have X11 under two names, and the second one gives it where Wayland is missing.
         let both: &[&str] = if word == "sockets:x11" { &[value, FALLBACK] } else { &[value] };
-        values.retain(|v| v.trim_start_matches('!').split(':').next().is_none_or(|v| !both.contains(&v)));
+        // What another tool gave stays in front, for the day it is given back: the last word on a value counts.
+        values.retain(|v| !v.strip_prefix('!').is_some_and(|v| both.contains(&v.split(':').next().unwrap_or(v))));
         if refuse {
             values.extend(both.iter().map(|v| format!("!{v}")));
         }
@@ -141,17 +156,22 @@ mod tests {
             refuse(&dir, id, word, true)?;
         }
         let text = fs::read_to_string(dir.join(id))?;
-        assert!(text.contains("filesystems=xdg-music/a\\;b;!host;") && text.contains("shared=!network;"), "{text}");
+        assert!(
+            text.contains("filesystems=xdg-music/a\\;b;host;!host;") && text.contains("shared=!network;"),
+            "{text}"
+        );
         assert!(text.contains("sockets=!session-bus;") && text.contains("org.freedesktop.Flatpak=none"), "{text}");
         assert!(text.contains("LANG=C"), "what another program wrote stays");
         let taken = ["network", "files:host", "devices:all", "bus:session", "talk:org.freedesktop.Flatpak"];
         assert_eq!(refused(&dir, id)?, taken);
+        fs::write(dir.join("global"), "[Context]\nsockets=pulseaudio;\n")?;
+        assert_eq!(granted(&dir, id), ["sockets:pulseaudio", "files:host", "files:xdg-music/a;b"], "from other tools");
 
         refuse(&dir, id, "files:host:ro", false)?;
         refuse(&dir, id, "network", false)?;
         refuse(&dir, id, "talk:org.freedesktop.Flatpak", false)?;
         let text = fs::read_to_string(dir.join(id))?;
-        assert!(text.contains("filesystems=xdg-music/a\\;b;\n") && !text.contains("shared"), "{text}");
+        assert!(text.contains("filesystems=xdg-music/a\\;b;host;\n") && !text.contains("shared"), "{text}");
         assert_eq!(refused(&dir, id)?, ["devices:all", "bus:session"]);
         Ok(())
     }
