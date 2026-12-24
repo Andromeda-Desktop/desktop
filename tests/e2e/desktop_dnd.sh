@@ -86,8 +86,8 @@ with_noctalia '
   WX=$(jq .x <<< "$w"); WY=$(jq .y <<< "$w"); WW=$(jq .w <<< "$w"); WH=$(jq .h <<< "$w")
   SRC_X=$((WX + WW / 4)); SRC_Y=$((WY + WH / 2)); DROP_X=$((WX + 3 * WW / 4))
 
-  # 1. GTK app -> empty desktop (left of the window).
-  drag "$SRC_X" "$SRC_Y" $((DX + 120)) $((DY + 120))
+  # 1. GTK app -> empty desktop (left of the window), in the second row: a cell is 112 high, 16 from the edge.
+  drag "$SRC_X" "$SRC_Y" $((DX + 120)) $((DY + 16 + 112 + 36))
   wait_for "the GTK drag did not copy outside.txt to the desktop" test -f "$DESK/outside.txt"
   echo "PASS GTK app to the desktop"
 
