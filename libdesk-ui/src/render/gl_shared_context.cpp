@@ -298,6 +298,14 @@ void GlSharedContext::initializeDisplay(EGLint surfaceType, bool createSharedCon
   m_configWithoutStencil = findConfigWithoutStencil(m_display, m_config, configAttributes);
 
   buildContextAttributes();
+  if (m_configWithoutStencil != nullptr) {
+    // Settled before any window exists: all contexts and windows of a share group follow this choice.
+    m_spareContext = createContextWithCurrentAttributes(EGL_NO_CONTEXT);
+    if (m_spareContext == EGL_NO_CONTEXT) {
+      kLog.warn("eglCreateContext without a config failed ({:#x}); every window keeps a stencil buffer", eglGetError());
+      m_configWithoutStencil = nullptr;
+    }
+  }
 
   m_sharedContextEnabled = createSharedContext;
   if (createSharedContext) {
