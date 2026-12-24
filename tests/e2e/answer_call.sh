@@ -25,8 +25,9 @@ with_noctalia '
     wait_for "the $1 button did not reach the phone as $2" grep -q "^CALL e2e-phone $2$" "$OUT/link.log"
   }
 
-  call ringing
-  wait_for "the call did not reach the bar" activity "Maya Rai|Answer on Pixel E2E|bell-off|phone-off"
+  # The phone rings on until the shell has read its name too.
+  rings() { call ringing; sleep 0.2; activity "Maya Rai|Answer on Pixel E2E|bell-off|phone-off"; }
+  wait_for "the call did not reach the bar" rings
   sleep 1 # real time: the card springs open
   grim -g "240,0 800x160" "$OUT/ringing.png"
   [[ $("$NOCTALIA" msg live-activity-action third) == error* ]] || fail "a third button on a call to answer on the phone"
