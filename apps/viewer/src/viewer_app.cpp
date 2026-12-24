@@ -82,6 +82,9 @@ namespace viewer {
     add("view.zoom-fit", i18n::tr("viewer.commands.zoom-fit"), "View", XKB_KEY_0, KeyMod::Ctrl, &ViewerWindow::zoomFit);
     add("view.zoom-actual", i18n::tr("viewer.commands.zoom-actual"), "View", XKB_KEY_1, KeyMod::Ctrl, &ViewerWindow::zoomActual);
     add("view.zoom-page", i18n::tr("viewer.commands.zoom-page"), "View", XKB_KEY_2, KeyMod::Ctrl, &ViewerWindow::zoomFitPage);
+    add("view.page-view", i18n::tr("viewer.commands.page-view"), "View", 0, 0, &ViewerWindow::openPageView);
+    add("view.two-pages", i18n::tr("viewer.commands.two-pages"), "View", XKB_KEY_3, KeyMod::Ctrl, &ViewerWindow::toggleSpreads);
+    add("view.dark-paper", i18n::tr("viewer.commands.dark-paper"), "View", XKB_KEY_d, KeyMod::Ctrl, &ViewerWindow::toggleDarkPaper);
     add("edit.undo", i18n::tr("viewer.commands.undo"), "Edit", XKB_KEY_z, KeyMod::Ctrl, &ViewerWindow::undo);
     add("edit.redo", i18n::tr("viewer.commands.redo"), "Edit", XKB_KEY_z, KeyMod::Ctrl | KeyMod::Shift, &ViewerWindow::redo);
     add("file.save", i18n::tr("viewer.commands.save"), "File", XKB_KEY_s, KeyMod::Ctrl, &ViewerWindow::save);

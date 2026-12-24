@@ -120,6 +120,68 @@ fn sample_pdf() -> tempfile::NamedTempFile {
     file
 }
 
+/// One 200 x 100 pt page: black text ink at the left, a mid-grey photo at (120, 20) of 40 x 30 pt, a white chart
+/// with a thin line at (120, 60) of 40 x 30 pt.
+fn page_with_pictures() -> tempfile::NamedTempFile {
+    let picture = |grey: f64, line: bool| {
+        let surface = cairo::ImageSurface::create(cairo::Format::Rgb24, 80, 60).unwrap();
+        let cr = cairo::Context::new(&surface).unwrap();
+        cr.set_source_rgb(grey, grey, grey);
+        cr.paint().unwrap();
+        if line {
+            cr.set_source_rgb(0.0, 0.0, 0.0);
+            cr.rectangle(0.0, 28.0, 80.0, 4.0);
+            cr.fill().unwrap();
+        }
+        surface
+    };
+    let file = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
+    let surface = cairo::PdfSurface::new(200.0, 100.0, file.path()).unwrap();
+    let cr = cairo::Context::new(&surface).unwrap();
+    cr.rectangle(0.0, 0.0, 50.0, 100.0);
+    cr.fill().unwrap();
+    for (y, grey, line) in [(20.0, 0.5, false), (60.0, 1.0, true)] {
+        cr.save().unwrap();
+        cr.translate(120.0, y);
+        cr.scale(0.5, 0.5);
+        cr.set_source_surface(picture(grey, line), 0.0, 0.0).unwrap();
+        cr.paint().unwrap();
+        cr.restore().unwrap();
+    }
+    drop(cr);
+    surface.finish();
+    file
+}
+
+#[test]
+fn dark_paper_maps_the_page_and_keeps_its_photos() {
+    let file = page_with_pictures();
+    let helper = Helper::start("pdf", file.path());
+    let draw = |msg: Msg| {
+        let (page, fd) = helper.ask(msg);
+        assert_eq!(page.op, OP_PAGE);
+        let (stride, pixels) = (page.d as usize, read_fd(fd.unwrap()));
+        move |x: usize, y: usize| u32::from_ne_bytes(pixels[y * stride + x * 4..][..4].try_into().unwrap())
+    };
+    let whole = Msg::new(OP_RENDER, 0, 400, 4096, 0);
+    let white = draw(whole);
+    assert_eq!((white(40, 100), white(160, 100)), (0xff00_0000, 0xffff_ffff));
+    let photo = white(280, 70);
+
+    // The paper has no reply: the next message answers the render.
+    proto::send(helper.sock.as_fd(), &Msg::new(proto::OP_PAPER, proto::PAPER_DARK, 0, 0, 0), None).unwrap();
+    let dark = draw(whole);
+    assert_eq!((dark(40, 100), dark(160, 100)), (0xffdc_dce2, 0xff1b_1b20));
+    assert_eq!(dark(280, 70), photo, "the photo keeps its colours");
+    assert_eq!(dark(280, 130), 0xff1b_1b20, "a chart on white goes dark with the page");
+    // The photo starts in the middle of this tile.
+    let tile = draw(Msg { e: 100 << 16 | 60, ..Msg::new(proto::OP_RENDER_TILE, 0, 400, 200, 40) });
+    assert_eq!((tile(10, 30), tile(80, 30)), (0xff1b_1b20, photo));
+
+    proto::send(helper.sock.as_fd(), &Msg::new(proto::OP_PAPER, proto::PAPER_WHITE, 0, 0, 0), None).unwrap();
+    assert_eq!(draw(whole)(160, 100), 0xffff_ffff);
+}
+
 #[test]
 fn pdf_page_renders_at_the_asked_width() {
     let file = sample_pdf();

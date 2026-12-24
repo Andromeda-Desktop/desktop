@@ -10,6 +10,9 @@
     "zoom-fit": "Fit Width",
     "zoom-actual": "Actual Size",
     "zoom-page": "Fit Page",
+    "page-view": "Pages and Paper",
+    "two-pages": "Two Pages",
+    "dark-paper": "Dark Paper",
     "undo": "Undo",
     "redo": "Redo",
     "save": "Save",
@@ -95,6 +98,15 @@
     "title": "Save changes to “{name}”?",
     "body": "Your annotations are lost if you close without saving.",
     "discard": "Don’t Save"
+  },
+  "page-view": {
+    "pages": "Pages",
+    "one": "One",
+    "two": "Two",
+    "paper": "Paper",
+    "white": "White",
+    "cream": "Cream",
+    "dark": "Dark"
   },
   "print": {
     "failed": "“{name}” was not printed",

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace viewer {
@@ -35,6 +36,7 @@ namespace viewer {
   class DocumentModel {
   public:
     static constexpr float kPageGap = 12.0F;
+    static constexpr float kSpreadGap = 2.0F; // between the two pages of a spread
     static constexpr float kMinZoom = 0.25F;
     static constexpr float kMaxZoom = 8.0F;
 
@@ -55,12 +57,23 @@ namespace viewer {
     [[nodiscard]] float zoom() const noexcept;
     [[nodiscard]] Fit fit() const noexcept { return m_fit; }
 
-    // Page boxes in logical px, stacked top to bottom with kPageGap between them.
+    // Two pages side by side, as in an open book: the first page stands alone, unless the document has just two.
+    void setSpreads(bool spreads);
+    [[nodiscard]] bool spreads() const noexcept { return m_spreads; }
+    [[nodiscard]] std::size_t rowCount() const;
+    // The pages of a row, both ends included.
+    [[nodiscard]] std::pair<std::size_t, std::size_t> rowPages(std::size_t row) const;
+    // The pages of the row `page` is in.
+    [[nodiscard]] std::pair<std::size_t, std::size_t> rowAt(std::size_t page) const { return rowPages(rowOf(page)); }
+    // The first page of the row before (-1) or after (1) the one `page` is in; the nearest end past the document.
+    [[nodiscard]] std::size_t stepRow(std::size_t page, int direction) const;
+
+    // Page boxes in logical px: rows of one page, or of a spread, stacked top to bottom with kPageGap between them.
     [[nodiscard]] RectF pageBox(std::size_t page) const;
     [[nodiscard]] float contentHeight() const;
     [[nodiscard]] float contentWidth() const;
-    [[nodiscard]] float widestPage() const;
-    // The page under content y (the last page below the end).
+    [[nodiscard]] float widestRow() const;
+    // The first page of the row under content y (the last row below the end).
     [[nodiscard]] std::size_t pageAt(float y) const;
     // Pages that intersect [top, bottom].
     [[nodiscard]] std::pair<std::size_t, std::size_t> visiblePages(float top, float bottom) const;
@@ -90,16 +103,21 @@ namespace viewer {
 
   private:
     void indexPages() const;
-    [[nodiscard]] float pageTop(std::size_t page) const;
+    [[nodiscard]] std::size_t rowOf(std::size_t page) const;
+    [[nodiscard]] float rowTop(std::size_t row) const;
 
     struct Size {
       float width = 0.0F;
       float height = 0.0F;
     };
     std::size_t m_pageCount = 0;
-    std::vector<Size> m_sizes;
-    mutable std::vector<double> m_heightsPt;
-    mutable float m_widestPt = 0.0F;
+    [[nodiscard]] Size size(std::size_t page) const { return m_sizes.empty() ? Size{m_defaultWidth, m_defaultHeight} : m_sizes[page]; }
+
+    std::vector<Size> m_sizes; // empty while every page has the default size
+    mutable std::vector<double> m_rowTopsPt; // the rows' heights added up, without the gaps
+    mutable float m_widestPt = 0.0F;         // of the rows, without the gap of a spread
+    mutable bool m_widestIsSpread = false;
+    bool m_spreads = false;
     float m_defaultWidth = 612.0F;
     float m_defaultHeight = 792.0F;
     float m_viewportWidth = 0.0F;
