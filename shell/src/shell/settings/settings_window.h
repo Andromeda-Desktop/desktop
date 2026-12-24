@@ -204,6 +204,9 @@ public:
   void onConnectivityChanged();
   void setAudioProvider(std::function<PipeWireService*()> audio) { m_audioProvider = std::move(audio); }
   void setMprisProvider(std::function<MprisService*()> mpris) { m_mprisProvider = std::move(mpris); }
+  void setLinkProvider(std::function<const LinkService*()> link) { m_linkProvider = std::move(link); }
+  // Rebuilds an open Phone and printers page.
+  void onPhonesChanged();
   void setPowerProfilesProvider(std::function<PowerProfilesService*()> profiles) {
     m_powerProfilesProvider = std::move(profiles);
   }
@@ -692,6 +695,7 @@ private:
   std::unique_ptr<PrintersModel> m_printers;
   std::function<PipeWireService*()> m_audioProvider;
   std::function<MprisService*()> m_mprisProvider;
+  std::function<const LinkService*()> m_linkProvider;
   std::function<PowerProfilesService*()> m_powerProfilesProvider;
   std::function<PowerConfigService*()> m_powerConfigProvider;
   IdleInhibitor* m_idleInhibitor = nullptr;
