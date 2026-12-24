@@ -218,7 +218,7 @@ std::string FilesProvider::displayName() const { return i18n::tr("launcher.files
 
 void FilesProvider::disconnect() const {
   m_client.close();
-  m_pending.clear();
+  m_queries.clear();
   m_requested.reset();
   m_loading = false;
   m_debounce.stop();
@@ -261,7 +261,8 @@ void FilesProvider::withThumbnails(std::vector<LauncherResult>& results) const {
         }
         withThumbnails(m_results);
         if (m_onResultsChanged) {
-          m_onResultsChanged();
+          const auto changed = m_onResultsChanged;
+          changed();
         }
       }
   );
@@ -269,6 +270,7 @@ void FilesProvider::withThumbnails(std::vector<LauncherResult>& results) const {
 
 void FilesProvider::reset() {
   m_debounce.stop();
+  m_queries.cancelDesired();
   m_thumbnails.clear();
   m_requested.reset();
   m_answered.reset();
@@ -308,7 +310,13 @@ std::vector<LauncherResult> FilesProvider::request(std::string_view text, bool s
   std::erase(needle, '\n');
   if (answersPlace(text)) {
     const bool answered = m_answered == key.first && m_answeredScope == key.second;
-    if (!answered && m_requested != key) {
+    m_queries.cancelDesired();
+    if (answered) {
+      m_recentRequest.cancel();
+      m_requested.reset();
+      m_loading = false;
+      m_debounce.stop();
+    } else if (m_requested != key) {
       m_requested = key;
       m_loading = true;
       m_debounce.stop();
@@ -318,6 +326,7 @@ std::vector<LauncherResult> FilesProvider::request(std::string_view text, bool s
   }
   m_recentRequest.cancel();
   if (scoped && needle.empty() && m_scopeKind.empty()) {
+    m_queries.cancelDesired();
     m_answered = key.first;
     m_answeredScope = key.second;
     m_requested.reset();
@@ -326,6 +335,7 @@ std::vector<LauncherResult> FilesProvider::request(std::string_view text, bool s
     return m_results;
   }
   if (needle.size() < kMinQuery && (!scoped || m_scopeKind.empty() || !needle.empty())) {
+    m_queries.cancelDesired();
     m_answered = key.first;
     m_answeredScope = key.second;
     m_requested.reset();
@@ -336,6 +346,7 @@ std::vector<LauncherResult> FilesProvider::request(std::string_view text, bool s
   }
   if (m_answered == key.first && m_answeredScope == key.second) {
     // Back to an answered query: an answer still on its way is for another text now.
+    m_queries.cancelDesired();
     m_requested.reset();
     m_loading = false;
     m_debounce.stop();
@@ -349,8 +360,8 @@ std::vector<LauncherResult> FilesProvider::request(std::string_view text, bool s
   const int limit = scoped ? kScopedLimit : kLimit;
   m_requested = key;
   m_loading = true;
-  m_debounce.start(needle.empty() ? std::chrono::milliseconds(0) : kTypingDebounce, [this, key, limit, kind] {
-    send(key, limit, kind);
+  m_debounce.start(needle.empty() ? std::chrono::milliseconds(0) : kTypingDebounce, [this, query = m_queries.begin(key, limit, kind)] {
+    send(query);
   });
   return m_results;
 }
@@ -388,7 +399,8 @@ void FilesProvider::loadRecentFiles() const {
         m_loading = false;
         withThumbnails(m_results);
         if (m_onResultsChanged) {
-          m_onResultsChanged();
+          const auto changed = m_onResultsChanged;
+          changed();
         }
       }
   );
@@ -419,7 +431,8 @@ void FilesProvider::loadTypedPath(const std::string& text) const {
         m_requested.reset();
         m_loading = false;
         if (m_onResultsChanged) {
-          m_onResultsChanged();
+          const auto changed = m_onResultsChanged;
+          changed();
         }
       }
   );
@@ -461,46 +474,66 @@ void FilesProvider::onPassage(std::string text) const {
   }
   askPassage();
   if (found && m_onResultsChanged) {
-    m_onResultsChanged();
+    const auto changed = m_onResultsChanged;
+    changed();
   }
 }
 
-void FilesProvider::send(const Request& request, int limit, const std::string& kind) const {
-  // Without the daemon there is no Files section; the next query tries to connect again.
-  if (!m_client.query(limit, request.first, kind)) {
-    disconnect();
-    m_answered = request.first;
-    m_answeredScope = request.second;
-    m_results.clear();
-    if (m_onResultsChanged) {
-      m_onResultsChanged();
-    }
+void FilesProvider::send(FilesQueryQueue::Query query) const {
+  m_queries.ready(std::move(query));
+  pumpQueries();
+}
+
+void FilesProvider::pumpQueries() const {
+  const auto query = m_queries.take();
+  if (!query) {
     return;
   }
-  m_pending.push_back(request);
+  // Mark active before sending; a failed write finishes exactly that generation.
+  if (!m_client.query(query->limit, query->key.first, query->kind)) {
+    m_client.close();
+    finishQuery({});
+  }
+}
+
+void FilesProvider::finishQuery(const std::vector<std::string>& rows) const {
+  const auto query = m_queries.finish();
+  if (query && m_queries.current(*query) && m_requested == query->key) {
+    m_queries.cancelDesired();
+    const std::weak_ptr<char> alive = m_alive;
+    onAnswer(query->key, rows);
+    if (alive.expired()) {
+      return;
+    }
+  }
+  pumpQueries();
 }
 
 void FilesProvider::doAddPollFds(std::vector<pollfd>& fds) {
-  if (m_client.fd() >= 0) {
-    fds.push_back({.fd = m_client.fd(), .events = m_client.pollEvents(), .revents = 0});
+  m_polledQueryFd = m_client.fd();
+  m_polledQueryGeneration = m_queries.activeGeneration();
+  m_polledPassageFd = m_passageClient.fd();
+  if (m_polledQueryFd >= 0) {
+    fds.push_back({.fd = m_polledQueryFd, .events = m_client.pollEvents(), .revents = 0});
   }
-  if (m_passageClient.fd() >= 0) {
-    fds.push_back({.fd = m_passageClient.fd(), .events = m_passageClient.pollEvents(), .revents = 0});
+  if (m_polledPassageFd >= 0) {
+    fds.push_back({.fd = m_polledPassageFd, .events = m_passageClient.pollEvents(), .revents = 0});
   }
 }
 
 void FilesProvider::dispatch(const std::vector<pollfd>& fds, std::size_t startIdx) {
-  // The passages come after the queries' connection, or alone.
-  const auto eventsOf = [&](int fd) -> short {
-    for (std::size_t i = startIdx; fd >= 0 && i < std::min(startIdx + 2, fds.size()); ++i) {
-      if (fds[i].fd == fd) {
-        return fds[i].revents;
-      }
-    }
-    return 0;
+  // Use precisely this source's prepared entries. A callback can run another poll
+  // pass or replace the active request before we reach the query connection.
+  const auto eventsAt = [&](std::size_t i, int fd) -> short {
+    return fd >= 0 && i < fds.size() && fds[i].fd == fd ? fds[i].revents : 0;
   };
-  const short passageEvents = eventsOf(m_passageClient.fd());
-  const short queryEvents = eventsOf(m_client.fd());
+  const auto queryFd = m_polledQueryFd;
+  const auto queryGeneration = m_polledQueryGeneration;
+  const auto passageFd = m_polledPassageFd;
+  const std::weak_ptr<char> alive = m_alive;
+  const short passageEvents = passageFd == m_passageClient.fd()
+      ? eventsAt(startIdx + (queryFd >= 0 ? 1 : 0), passageFd) : 0;
+  const short queryEvents = eventsAt(startIdx, queryFd);
   if (passageEvents != 0) {
     std::optional<std::string> line;
     const bool open = m_passageClient.dispatch(passageEvents, [&line](std::vector<std::string> rows) {
@@ -512,28 +545,35 @@ void FilesProvider::dispatch(const std::vector<pollfd>& fds, std::size_t startId
     }
     if (line.has_value()) {
       onPassage(std::move(*line));
+      if (alive.expired()) {
+        return;
+      }
     }
   }
-  if (queryEvents == 0 || m_client.fd() < 0) {
+  if (queryEvents == 0 || m_client.fd() != queryFd || m_queries.activeGeneration() != queryGeneration) {
     return;
   }
-  const bool open = m_client.dispatch(queryEvents, [this](std::vector<std::string> rows) {
-    if (m_pending.empty()) {
-      return;
-    }
-    const Request request = std::move(m_pending.front());
-    m_pending.pop_front();
-    if (request == m_requested) {
-      onAnswer(request, rows);
+  // Do not pump (or invoke the launcher callback) inside IndexClient::dispatch:
+  // that call may close its socket after delivering a final complete reply.
+  std::optional<std::vector<std::string>> answer;
+  bool extra = false;
+  const bool open = m_client.dispatch(queryEvents, [&](std::vector<std::string> rows) {
+    if (answer) {
+      extra = true;
+    } else {
+      answer = std::move(rows);
     }
   });
-  if (!open) {
-    // The daemon went away: the open query is answered with nothing, so the section stops loading.
-    const std::optional<Request> requested = m_requested;
-    disconnect();
-    if (requested.has_value()) {
-      onAnswer(*requested, {});
-    }
+  if (!open || extra || (answer && !queryGeneration)) {
+    m_client.close();
+  }
+  if (extra) {
+    finishQuery({});
+  } else if (answer) {
+    finishQuery(*answer);
+  } else if (!open) {
+    // An obsolete failure must not erase a ready, debouncing or local-path query.
+    finishQuery({});
   }
 }
 
@@ -589,7 +629,8 @@ void FilesProvider::onAnswer(const Request& request, const std::vector<std::stri
   m_requested.reset();
   m_loading = false;
   if (m_onResultsChanged) {
-    m_onResultsChanged();
+    const auto changed = m_onResultsChanged;
+    changed();
   }
 }
 

@@ -31,6 +31,7 @@ namespace {
       close(m_listen);
     }
     void drop() {
+      held.clear();
       for (const auto& [fd, in] : m_clients) {
         close(fd);
       }
@@ -54,10 +55,22 @@ namespace {
           } else if (line.starts_with("passage")) {
             out = line.ends_with("/d/notes.txt") ? "the budget was late\n\n" : "\n";
           }
-          TEST_CHECK(send(fd, out.data(), out.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(out.size()));
+          if (holdQueries && line.starts_with("query")) {
+            held.emplace_back(fd, std::move(out));
+          } else {
+            TEST_CHECK(send(fd, out.data(), out.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(out.size()));
+          }
         }
       }
     }
+    void release() {
+      for (auto& [fd, out] : held) {
+        TEST_CHECK(send(fd, out.data(), out.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(out.size()));
+      }
+      held.clear();
+    }
+    bool holdQueries = false;
+    std::vector<std::pair<int, std::string>> held;
     std::vector<std::string> requests;
     [[nodiscard]] std::size_t clients() const { return m_clients.size(); }
 
@@ -126,6 +139,68 @@ int main() {
   TEST_CHECK(files.query("budgets").size() == 4);
   TEST_CHECK(files.previewText(rows[0]).empty());
   until([&] { return files.previewText(rows[0]) == "the budget was late"; });
+
+  // Let the daemon hold the wire reply across several debounce intervals.
+  const auto start = daemon.requests.size();
+  daemon.holdQueries = true;
+  (void)files.query("alpha");
+  until([&] { return daemon.requests.size() == start + 1; });
+  (void)files.query("bravo");
+  for (int i = 0; i < 25; ++i) turn();
+  (void)files.query("charlie");
+  for (int i = 0; i < 25; ++i) turn();
+  TEST_CHECK(daemon.requests.size() == start + 1);
+  daemon.release();
+  until([&] { return daemon.requests.size() == start + 2; });
+  TEST_CHECK(daemon.requests.back() == "query 8 charlie");
+  TEST_CHECK(files.answeredQuery() == "budgets" && files.isLoading());
+  daemon.release();
+  until([&] { return files.answeredQuery() == "charlie" && !files.isLoading(); });
+  TEST_CHECK(files.query("charlie").size() == 4);
+
+  // An explicit reset and same text must not accept the pre-reset wire answer.
+  (void)files.query("delta");
+  until([&] { return daemon.requests.size() == start + 3; });
+  files.reset();
+  (void)files.query("delta");
+  for (int i = 0; i < 25; ++i) turn();
+  TEST_CHECK(daemon.requests.size() == start + 3);
+  daemon.release();
+  until([&] { return daemon.requests.size() == start + 4; });
+  TEST_CHECK(!files.answeredQuery() && files.isLoading());
+  daemon.release();
+  until([&] { return files.answeredQuery() == "delta" && !files.isLoading(); });
+
+  // Equal text after a different query still has a different desire identity.
+  const auto aba = daemon.requests.size();
+  (void)files.query("echo");
+  until([&] { return daemon.requests.size() == aba + 1; });
+  (void)files.query("foxtrot");
+  for (int i = 0; i < 25; ++i) turn();
+  (void)files.query("echo");
+  for (int i = 0; i < 25; ++i) turn();
+  TEST_CHECK(daemon.requests.size() == aba + 1);
+  daemon.release();
+  until([&] { return daemon.requests.size() == aba + 2; });
+  TEST_CHECK(daemon.requests.back() == "query 8 echo");
+  TEST_CHECK(files.answeredQuery() == "delta" && files.isLoading());
+  daemon.release();
+  until([&] { return files.answeredQuery() == "echo" && !files.isLoading(); });
+
+  // EOF from an obsolete active query must reconnect the ready latest generation,
+  // not fabricate an empty answer to it.
+  const auto eof = daemon.requests.size();
+  (void)files.query("gamma");
+  until([&] { return daemon.requests.size() == eof + 1; });
+  (void)files.query("hotel");
+  for (int i = 0; i < 25; ++i) turn();
+  TEST_CHECK(daemon.requests.size() == eof + 1);
+  daemon.drop();
+  until([&] { return daemon.requests.size() == eof + 2; });
+  TEST_CHECK(daemon.requests.back() == "query 8 hotel");
+  TEST_CHECK(files.answeredQuery() == "echo" && files.isLoading());
+  daemon.release();
+  until([&] { return files.answeredQuery() == "hotel" && !files.isLoading(); });
 
   fs::remove_all(dir);
   return 0;

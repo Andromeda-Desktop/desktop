@@ -5,9 +5,10 @@
 #include "core/timer_manager.h"
 #include "dbus/file_manager1.h"
 #include "launcher/launcher_provider.h"
+#include "launcher/files_query_queue.h"
 #include "system/index_client.h"
 
-#include <deque>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -25,7 +26,7 @@ class QuickLookClient;
 class SessionBus;
 
 // Files from the andromeda-index daemon ($XDG_RUNTIME_DIR/andromeda-index.sock). Queries go out on one socket that
-// the main loop polls; answers arrive in request order, and only the answer to the newest query is shown.
+// the main loop polls; at most one request is on the wire, with only the newest ready request deferred.
 class FilesProvider final : public LauncherProvider, public PollSource {
 public:
   static constexpr std::size_t kMinQuery = 3;
@@ -104,11 +105,13 @@ private:
   void withThumbnails(std::vector<LauncherResult>& results) const;
   void disconnect() const;
   // A request is the asked text plus its scope: nullopt = the general search, else the Files scope's kind word.
-  using Request = std::pair<std::string, std::optional<std::string>>;
+  using Request = FilesQueryQueue::Key;
 
   [[nodiscard]] std::vector<LauncherResult> request(std::string_view text, bool scoped) const;
   void onAnswer(const Request& request, const std::vector<std::string>& rows) const;
-  void send(const Request& request, int limit, const std::string& kind) const;
+  void send(FilesQueryQueue::Query query) const;
+  void pumpQueries() const;
+  void finishQuery(const std::vector<std::string>& rows) const;
 
   ClipboardService* m_clipboard = nullptr;
   SessionBus* m_bus = nullptr;
@@ -116,7 +119,12 @@ private:
   std::function<void()> m_onResultsChanged;
   std::function<void(std::string)> m_onQueryRequested;
   mutable IndexClient m_client;
-  mutable std::deque<Request> m_pending; // queries sent, oldest first
+  mutable FilesQueryQueue m_queries;
+  // Readiness belongs to the fd and active query generation from this poll pass,
+  // not a replacement connection/request started by an earlier callback.
+  int m_polledQueryFd = -1;
+  int m_polledPassageFd = -1;
+  std::optional<std::uint64_t> m_polledQueryGeneration;
   mutable std::optional<Request> m_requested;
   mutable std::optional<std::string> m_answered;
   mutable std::optional<std::string> m_answeredScope;
