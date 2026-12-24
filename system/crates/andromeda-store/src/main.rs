@@ -1,12 +1,16 @@
 //! andromeda-store: finds, installs and removes apps for the store window and the launcher. Session bus,
 //! `org.andromeda.Store1`, D-Bus activated; no root. Apps come from Flathub and are installed for the user.
 
+mod access;
 mod catalogue;
 mod data;
 mod flatpak;
+mod pictures;
 mod queue;
 mod service;
+mod shelves;
 mod stand_ins;
+mod web;
 
 use std::path::PathBuf;
 use std::time::Duration;

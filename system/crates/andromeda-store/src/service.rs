@@ -1,7 +1,7 @@
 //! `org.andromeda.Store1` on the session bus at `/org/andromeda/Store1`: Flathub's catalogue, the apps on this
 //! computer, and one line of installs and removals that every window shows. Closing a window stops nothing.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -21,6 +21,7 @@ use crate::catalogue::{self, App, Catalogue, valid_id};
 use crate::data;
 use crate::flatpak::{self, Installed};
 use crate::queue::{Cancel, Job, Kind, Queue, Row, State};
+use crate::{access, pictures, shelves};
 
 pub const PATH: &str = "/org/andromeda/Store1";
 /// Flathub publishes new versions all day; a catalogue this old is fetched again when something asks for the store.
@@ -347,6 +348,86 @@ impl Store {
         })
         .await
         .map_err(|e| failed(&e))
+    }
+
+    /// The places of the store and how many apps stand in each.
+    fn places(&self) -> Vec<(String, u32)> {
+        let catalogue = self.catalogue();
+        let mut counts: HashMap<&str, u32> = HashMap::new();
+        for app in &catalogue.apps {
+            *counts.entry(shelves::place(app)).or_default() += 1;
+        }
+        shelves::PLACES.iter().map(|p| ((*p).to_owned(), counts.get(p).copied().unwrap_or(0))).collect()
+    }
+
+    /// The jobs apps are compared for: (task, place, the apps, the closest first). A task without a choice is left out.
+    fn tasks(&self) -> Vec<(String, String, Vec<String>)> {
+        let catalogue = self.catalogue();
+        let row = |task: &shelves::Task| {
+            let apps: Vec<String> = shelves::compared(task, &catalogue).iter().map(|a| a.id.clone()).collect();
+            (!apps.is_empty()).then(|| (task.id.to_owned(), task.place.to_owned(), apps))
+        };
+        shelves::TASKS.iter().filter_map(row).collect()
+    }
+
+    /// Apps by id, with the keys of `Search`. One that is not in the catalogue is left out.
+    async fn apps(&self, ids: Vec<String>) -> Result<Vec<Dict>, Error> {
+        let catalogue = self.catalogue();
+        blocking(move || {
+            let found = ids.iter().take(MAX_RESULTS as usize).filter_map(|id| catalogue.get(id));
+            Ok(found.map(|app| describe(app, catalogue::icon(catalogue.dir(), &app.id))).collect())
+        })
+        .await
+        .map_err(|e| failed(&e))
+    }
+
+    /// The apps of a place, or of all for "": (how many there are, a part of them with the keys of `Search`).
+    /// `order`: "new", "kept" (published by its makers, then the latest release) or "name".
+    async fn browse(&self, place: &str, order: &str, offset: u32, limit: u32) -> Result<(u32, Vec<Dict>), Error> {
+        let (catalogue, place, order) = (self.catalogue(), place.to_owned(), order.to_owned());
+        blocking(move || {
+            let apps = shelves::browse(&catalogue, &place, &order, now());
+            let part = apps.iter().skip(offset as usize).take(limit.min(MAX_RESULTS) as usize);
+            let part = part.map(|app| describe(app, catalogue::icon(catalogue.dir(), &app.id))).collect();
+            Ok((u32::try_from(apps.len()).unwrap_or(u32::MAX), part))
+        })
+        .await
+        .map_err(|e| failed(&e))
+    }
+
+    /// Apps that go with the ones in `ids`, the closest first, without those that are installed.
+    async fn similar(&self, ids: Vec<String>, limit: u32) -> Result<Vec<Dict>, Error> {
+        let catalogue = self.catalogue();
+        blocking(move || {
+            let known: HashSet<String> = flatpak::installed()?.into_iter().map(|app| app.0).collect();
+            let found = shelves::similar(&catalogue, &ids, &known, limit.min(MAX_RESULTS) as usize);
+            Ok(found.into_iter().map(|app| describe(app, catalogue::icon(catalogue.dir(), &app.id))).collect())
+        })
+        .await
+        .map_err(|e| failed(&e))
+    }
+
+    /// The file of a screenshot of `AppPage`, fetched from Flathub when it is not on disk yet.
+    async fn picture(&self, address: &str) -> Result<String, Error> {
+        self.used();
+        let address = address.to_owned();
+        let file = blocking(move || pictures::picture(&pictures::folder(), &address)).await.map_err(|e| failed(&e))?;
+        Ok(file.to_string_lossy().into_owned())
+    }
+
+    /// The permissions of `Offer` that the user took from an app, without ":ro". Also for an app that is not installed.
+    async fn refused(&self, id: &str) -> Result<Vec<String>, Error> {
+        self.used();
+        let id = id.to_owned();
+        blocking(move || access::refused(&flatpak::overrides()?, &id)).await.map_err(|e| failed(&e))
+    }
+
+    /// Takes one permission from an app, or gives it back. It counts from the app's next start.
+    async fn refuse(&self, id: &str, permission: &str, refuse: bool) -> Result<(), Error> {
+        self.used();
+        let (id, permission) = (id.to_owned(), permission.to_owned());
+        let change = move || access::refuse(&flatpak::overrides()?, &id, &permission, refuse);
+        blocking(change).await.map_err(|e| failed(&e))
     }
 
     /// One app's page, from the disk: the keys of `Search` with description, release-notes, screenshots and links.

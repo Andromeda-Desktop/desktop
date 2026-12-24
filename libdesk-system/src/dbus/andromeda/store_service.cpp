@@ -19,6 +19,8 @@ namespace {
   // A search reads the disk only, after the service started. An offer waits for Flathub.
   constexpr auto kSearchTimeout = std::chrono::seconds(10);
   constexpr auto kOfferTimeout = std::chrono::seconds(60);
+  // Screenshots are megabytes, and the service fetches them.
+  constexpr auto kPictureTimeout = std::chrono::seconds(60);
 
   using VariantMap = std::map<std::string, sdbus::Variant>;
   using JobRow = sdbus::Struct<std::uint32_t, std::string, std::string, std::string, std::uint64_t, std::uint64_t, std::string,
@@ -37,6 +39,23 @@ namespace {
                       .message = row.get<7>()});
     }
     return jobs;
+  }
+
+  StoreApp appFrom(const VariantMap& row) {
+    return {.id = field<std::string>(row, "id"), .name = field<std::string>(row, "name"),
+            .summary = field<std::string>(row, "summary"), .developer = field<std::string>(row, "developer"),
+            .verified = field<bool>(row, "verified"), .icon = field<std::string>(row, "icon"),
+            .insteadOf = field<std::string>(row, "instead-of"), .version = field<std::string>(row, "version"),
+            .released = field<std::int64_t>(row, "released")};
+  }
+
+  std::vector<StoreApp> appsFrom(const std::vector<VariantMap>& rows) {
+    std::vector<StoreApp> apps;
+    apps.reserve(rows.size());
+    for (const VariantMap& row : rows) {
+      apps.push_back(appFrom(row));
+    }
+    return apps;
   }
 
   StoreCatalogue catalogueFrom(const sdbus::Variant& value) {
@@ -73,6 +92,11 @@ StoreBusService::StoreBusService(SessionBus& bus) : m_proxy(sdbus::createProxy(b
           kLog.warn("store jobs: {}", e.what());
         }
       });
+  m_proxy->uponSignal("InstalledChanged").onInterface(kName).call([this] {
+    if (m_onInstalled) {
+      m_onInstalled();
+    }
+  });
   // Follows the service without starting it: jobs of a store that runs already show, one that left takes them along.
   m_owner = NameOwnerWatch::name(
       bus.connection(), kName,
@@ -139,15 +163,7 @@ void StoreBusService::search(
           if (error.has_value()) {
             kLog.debug("store search: {}", error->what());
           }
-          std::vector<StoreApp> apps;
-          for (const VariantMap& row : rows) {
-            apps.push_back({.id = field<std::string>(row, "id"), .name = field<std::string>(row, "name"),
-                            .summary = field<std::string>(row, "summary"),
-                            .developer = field<std::string>(row, "developer"), .verified = field<bool>(row, "verified"),
-                            .icon = field<std::string>(row, "icon"),
-                            .insteadOf = field<std::string>(row, "instead-of")});
-          }
-          done(std::move(apps));
+          done(appsFrom(rows));
         });
   } catch (const sdbus::Error& e) {
     kLog.debug("store search: {}", e.what());
@@ -242,3 +258,132 @@ void StoreBusService::cancel(std::uint32_t job) {
     kLog.warn("cancel: {}", e.what());
   }
 }
+
+template <typename... Out, typename Done, typename... In>
+void StoreBusService::ask(const char* method, std::chrono::seconds timeout, Done done, const In&... args) {
+  const std::weak_ptr<int> alive = m_alive;
+  try {
+    m_proxy->callMethodAsync(method).onInterface(kName).withTimeout(timeout).withArguments(args...).uponReplyInvoke(
+        [alive, done, method](std::optional<sdbus::Error> error, const Out&... out) {
+          if (alive.expired()) {
+            return;
+          }
+          if (error.has_value()) {
+            kLog.debug("{}: {}", method, error->what());
+          }
+          done(error, out...);
+        }
+    );
+  } catch (const sdbus::Error& e) {
+    kLog.debug("{}: {}", method, e.what());
+    done(std::optional(e), Out{}...);
+  }
+}
+
+void StoreBusService::places(std::function<void(std::vector<std::pair<std::string, std::uint32_t>>)> done) {
+  using Rows = std::vector<sdbus::Struct<std::string, std::uint32_t>>;
+  ask<Rows>("Places", kSearchTimeout, [done](const auto& /*error*/, const Rows& rows) {
+    std::vector<std::pair<std::string, std::uint32_t>> places;
+    for (const auto& row : rows) {
+      places.emplace_back(row.template get<0>(), row.template get<1>());
+    }
+    done(std::move(places));
+  });
+}
+
+void StoreBusService::tasks(std::function<void(std::vector<StoreTask>)> done) {
+  using Rows = std::vector<sdbus::Struct<std::string, std::string, std::vector<std::string>>>;
+  ask<Rows>("Tasks", kSearchTimeout, [done](const auto& /*error*/, const Rows& rows) {
+    std::vector<StoreTask> tasks;
+    for (const auto& row : rows) {
+      tasks.push_back({.id = row.template get<0>(), .place = row.template get<1>(), .apps = row.template get<2>()});
+    }
+    done(std::move(tasks));
+  });
+}
+
+void StoreBusService::apps(const std::vector<std::string>& ids, Apps done) {
+  ask<std::vector<VariantMap>>(
+      "Apps", kSearchTimeout, [done](const auto& /*error*/, const auto& rows) { done(appsFrom(rows)); }, ids
+  );
+}
+
+void StoreBusService::browse(
+    const std::string& place, const std::string& order, std::uint32_t offset, std::uint32_t limit,
+    std::function<void(std::uint32_t, std::vector<StoreApp>)> done
+) {
+  ask<std::uint32_t, std::vector<VariantMap>>(
+      "Browse", kSearchTimeout,
+      [done](const auto& /*error*/, std::uint32_t total, const auto& rows) { done(total, appsFrom(rows)); }, place, order,
+      offset, limit
+  );
+}
+
+void StoreBusService::similar(const std::vector<std::string>& ids, std::uint32_t limit, Apps done) {
+  ask<std::vector<VariantMap>>(
+      "Similar", kSearchTimeout, [done](const auto& /*error*/, const auto& rows) { done(appsFrom(rows)); }, ids, limit
+  );
+}
+
+void StoreBusService::page(const std::string& id, std::function<void(std::optional<StorePage>)> done) {
+  ask<VariantMap>("AppPage", kSearchTimeout, [done](const auto& error, const VariantMap& row) {
+    if (error.has_value()) {
+      done(std::nullopt);
+      return;
+    }
+    using Lines = std::vector<std::string>;
+    StorePage page{.app = appFrom(row), .license = field<std::string>(row, "license"),
+                   .description = field<Lines>(row, "description"), .releaseNotes = field<Lines>(row, "release-notes"),
+                   .screenshots = field<Lines>(row, "screenshots")};
+    for (const auto& link : field<std::vector<sdbus::Struct<std::string, std::string>>>(row, "links")) {
+      page.links.emplace_back(link.get<0>(), link.get<1>());
+    }
+    done(std::move(page));
+  }, id);
+}
+
+void StoreBusService::picture(const std::string& address, std::function<void(std::string)> done) {
+  ask<std::string>("Picture", kPictureTimeout, [done](const auto& /*error*/, const std::string& file) { done(file); }, address);
+}
+
+void StoreBusService::installed(std::function<void(std::optional<std::vector<StoreInstalled>>)> done) {
+  using Rows = std::vector<sdbus::Struct<std::string, std::string, std::string, std::string, std::string, std::uint64_t>>;
+  ask<Rows>("Installed", kSearchTimeout, [done](const auto& error, const Rows& rows) {
+    if (error.has_value()) {
+      done(std::nullopt);
+      return;
+    }
+    std::vector<StoreInstalled> apps;
+    for (const auto& row : rows) {
+      apps.push_back({.id = row.template get<0>(), .name = row.template get<1>(), .version = row.template get<2>(),
+                      .mine = row.template get<3>() == "user", .bytes = row.template get<5>()});
+    }
+    done(std::move(apps));
+  });
+}
+
+void StoreBusService::remove(const std::string& id, Failed failed) {
+  ask<std::uint32_t>("Remove", kSearchTimeout, [failed](const auto& error, std::uint32_t /*job*/) {
+    if (error.has_value()) {
+      failed(reasonOf(error->getName(), error->getMessage()));
+    }
+  }, id, false);
+}
+
+void StoreBusService::refused(const std::string& id, std::function<void(std::vector<std::string>)> done) {
+  using Words = std::vector<std::string>;
+  ask<Words>("Refused", kSearchTimeout, [done](const auto& /*error*/, const Words& words) { done(words); }, id);
+}
+
+void StoreBusService::refuse(const std::string& id, const std::string& permission, bool refuse, Failed failed) {
+  ask<>("Refuse", kSearchTimeout, [failed](const auto& error) {
+    if (error.has_value()) {
+      failed(reasonOf(error->getName(), error->getMessage()));
+    }
+  }, id, permission, refuse);
+}
+
+void StoreBusService::refresh() {
+  ask<>("Refresh", kSearchTimeout, [](const auto& /*error*/) {});
+}
+

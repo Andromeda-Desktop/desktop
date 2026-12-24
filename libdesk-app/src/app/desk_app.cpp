@@ -89,7 +89,8 @@ namespace {
   };
 
   std::string toUri(const std::string& arg) {
-    if (arg.find("://") != std::string::npos) {
+    // An appstream: address (an app's page in a store) has no "//" in the form most sites write it.
+    if (arg.find("://") != std::string::npos || arg.starts_with("appstream:")) {
       return arg;
     }
     std::error_code ec;

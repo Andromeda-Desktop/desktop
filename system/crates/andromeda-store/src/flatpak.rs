@@ -15,6 +15,8 @@ use libflatpak::{
     TransactionOperationType,
 };
 
+use crate::web;
+
 pub const REMOTE: &str = "flathub";
 const URL: &str = "https://dl.flathub.org/repo/";
 /// Flathub's own set-up file: the address and the key its builds are signed with.
@@ -47,8 +49,7 @@ impl Flathub {
     }
 
     fn fetch(&self) -> Result<Vec<u8>> {
-        let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(FETCH_TIMEOUT)).build().into();
-        let mut answer = agent.get(&self.file).call().with_context(|| self.file.clone())?;
+        let mut answer = web::agent(FETCH_TIMEOUT, 10).get(&self.file).call().with_context(|| self.file.clone())?;
         answer.body_mut().with_config().limit(MAX_REPO_FILE).read_to_vec().with_context(|| self.file.clone())
     }
 }
@@ -207,6 +208,12 @@ pub fn catalogue_dir() -> Option<(PathBuf, i64)> {
 fn modified(file: &Path) -> i64 {
     let at = file.metadata().and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
     at.duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// Where Flatpak keeps what the user changed about apps.
+pub fn overrides() -> Result<PathBuf> {
+    let dir = user()?.path().and_then(|p| p.path()).context("the user's Flatpak folder")?;
+    Ok(dir.join("overrides"))
 }
 
 /// Fetches Flathub's current catalogue; only what changed is downloaded.

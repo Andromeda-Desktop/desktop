@@ -2,11 +2,13 @@
 
 #include "dbus/name_owner_watch.h"
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class SessionBus;
@@ -27,6 +29,39 @@ struct StoreApp {
   std::string icon;
   // The program without a Linux version that this app stands in for ("Photoshop"); empty for a plain match.
   std::string insteadOf;
+  std::string version;
+  // Of the latest release, in unix seconds; 0 when it has none.
+  std::int64_t released = 0;
+};
+
+// What an app's page adds to its row.
+struct StorePage {
+  StoreApp app;
+  std::string license;
+  // Paragraphs; a list item starts with "• ".
+  std::vector<std::string> description;
+  std::vector<std::string> releaseNotes;
+  // Addresses for picture().
+  std::vector<std::string> screenshots;
+  // (homepage, donation, bugtracker, …; address)
+  std::vector<std::pair<std::string, std::string>> links;
+};
+
+// A job that apps are compared for, by the name the service gives it ("edit-photos").
+struct StoreTask {
+  std::string id;
+  std::string place;
+  // Two or three, the closest first.
+  std::vector<std::string> apps;
+};
+
+struct StoreInstalled {
+  std::string id;
+  std::string name;
+  std::string version;
+  // Installed for this user, so without a password; else for everyone on the computer.
+  bool mine = false;
+  std::uint64_t bytes = 0;
 };
 
 struct StoreCatalogue {
@@ -88,6 +123,8 @@ public:
   [[nodiscard]] static std::string reasonOf(const std::string& errorName, const std::string& message);
 };
 
+// The parts of the service that only the store's own window asks for are not in StoreService. Their answers are empty, or
+// nullopt, when the store cannot be reached.
 class StoreBusService final : public StoreService {
 public:
   explicit StoreBusService(SessionBus& bus);
@@ -104,14 +141,40 @@ public:
     m_onCatalogue = std::move(callback);
   }
 
+  using Apps = std::function<void(std::vector<StoreApp>)>;
+  // The places in their order and how many apps stand in each.
+  void places(std::function<void(std::vector<std::pair<std::string, std::uint32_t>>)> done);
+  void tasks(std::function<void(std::vector<StoreTask>)> done);
+  void apps(const std::vector<std::string>& ids, Apps done);
+  // place "": all of them. order: new, kept or name. total: how many the place has.
+  void browse(const std::string& place, const std::string& order, std::uint32_t offset, std::uint32_t limit,
+              std::function<void(std::uint32_t total, std::vector<StoreApp>)> done);
+  void similar(const std::vector<std::string>& ids, std::uint32_t limit, Apps done);
+  void page(const std::string& id, std::function<void(std::optional<StorePage>)> done);
+  // The file of a screenshot; empty when it could not be fetched.
+  void picture(const std::string& address, std::function<void(std::string file)> done);
+  void installed(std::function<void(std::optional<std::vector<StoreInstalled>>)> done);
+  // The app's own files stay.
+  void remove(const std::string& id, Failed failed);
+  // What the user took from an app, in the words of StoreOffer without ":ro".
+  void refused(const std::string& id, std::function<void(std::vector<std::string>)> done);
+  void refuse(const std::string& id, const std::string& permission, bool refuse, Failed failed);
+  // Fetches Flathub's list again.
+  void refresh();
+  void setInstalledCallback(std::function<void()> callback) { m_onInstalled = std::move(callback); }
+
 private:
   void loadJobs();
   void setJobs(std::vector<StoreJob> jobs);
+  // Calls `method`; `done` gets its answer, or the error and empty values. Nothing runs once this object is gone.
+  template <typename... Out, typename Done, typename... In>
+  void ask(const char* method, std::chrono::seconds timeout, Done done, const In&... args);
 
   std::unique_ptr<sdbus::IProxy> m_proxy;
   NameOwnerWatch m_owner;
   std::vector<StoreJob> m_jobs;
   std::function<void()> m_onJobs;
+  std::function<void()> m_onInstalled;
   std::function<void(const StoreCatalogue&)> m_onCatalogue;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };

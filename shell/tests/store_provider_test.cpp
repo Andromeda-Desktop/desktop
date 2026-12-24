@@ -68,6 +68,8 @@ namespace {
     std::set<std::string> names;
     std::optional<bool> allowed;
     std::vector<std::string> opened;
+    std::vector<std::string> shown;
+    bool window = false;
     std::vector<std::pair<std::string, std::string>> ended;
     int refreshes = 0;
     std::vector<std::string> controls;
@@ -89,6 +91,8 @@ namespace {
               .installed = [this](const std::string& id) { return menu.contains(id); },
               .named = [this](const std::string& name) { return names.contains(name); },
               .open = [this](const std::string& id) { opened.push_back(id); },
+              .hasWindow = [this] { return window; },
+              .show = [this](const std::string& id) { shown.push_back(id); },
               .ended = [this](const StoreApp& app, const std::string& reason) { ended.emplace_back(app.name, reason); },
           }
       );
@@ -253,6 +257,17 @@ namespace {
     TEST_CHECK(f.provider->query("krita").empty() && f.ended.empty());
   }
 
+  // The store's window, where there is one, shows the app's page.
+  void testWindow() {
+    Fixture f;
+    const LauncherResult krita = f.search("krita", {kKrita}).at(0);
+    TEST_CHECK(f.provider->actions(krita).size() == 1);
+    f.window = true;
+    TEST_CHECK(f.provider->actions(krita).size() == 2 && f.provider->actions(krita).at(1).id == "show");
+    TEST_CHECK(f.provider->runAction(krita, "show") == LauncherActionOutcome::Close);
+    TEST_CHECK(f.shown == std::vector<std::string>{"org.kde.krita"} && f.store->installs.empty());
+  }
+
   void testClosedLauncher() {
     Fixture f;
     (void)f.provider->activate(f.search("krita", {kKrita}).at(0));
@@ -317,6 +332,7 @@ int main() {
   testQuestion();
   testLateAnswers();
   testInstall();
+  testWindow();
   testClosedLauncher();
   testPreview();
   return 0;

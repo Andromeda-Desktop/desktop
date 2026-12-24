@@ -164,14 +164,19 @@ pub fn valid_id(id: &str) -> bool {
             .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
 }
 
-/// Calls `each` with every `<component>` of the file until it returns false.
-fn components(xml: impl BufRead, mut each: impl FnMut(&Node) -> bool) -> Result<()> {
+/// Calls `each` with every `<component>` of the file, and the address its pictures are relative to, until it returns
+/// false.
+fn components(xml: impl BufRead, mut each: impl FnMut(&Node, &str) -> bool) -> Result<()> {
     let mut reader = Reader::from_reader(xml);
+    let mut pictures = String::new();
     let mut stack: Vec<Node> = Vec::new();
     let mut buffer = Vec::new();
     loop {
         buffer.clear();
         match reader.read_event_into(&mut buffer).context("app catalogue")? {
+            Event::Start(e) if stack.is_empty() && e.name().as_ref() == b"components" => {
+                Node::open(&e)?.attribute("media_baseurl").unwrap_or("").clone_into(&mut pictures);
+            }
             Event::Start(e) if !stack.is_empty() || e.name().as_ref() == b"component" => {
                 if stack.len() == MAX_DEPTH {
                     bail!("app catalogue: elements nest too deep");
@@ -187,7 +192,7 @@ fn components(xml: impl BufRead, mut each: impl FnMut(&Node) -> bool) -> Result<
                 let Some(done) = stack.pop() else { continue };
                 if let Some(parent) = stack.last_mut() {
                     parent.children.push(done);
-                } else if !each(&done) {
+                } else if !each(&done, &pictures) {
                     return Ok(());
                 }
             }
@@ -301,7 +306,7 @@ fn paragraphs(node: &Node, wanted: &[String]) -> Vec<String> {
     out
 }
 
-fn details(component: &Node, wanted: &[String]) -> Details {
+fn details(component: &Node, pictures: &str, wanted: &[String]) -> Details {
     let mut shots: Vec<&Node> = component.first("screenshots").into_iter().flat_map(|s| s.all("screenshot")).collect();
     shots.sort_by_key(|s| s.attribute("type") != Some("default"));
     let width = |image: &&Node| image.attribute("width").and_then(|w| w.parse::<u32>().ok()).unwrap_or(0);
@@ -312,7 +317,8 @@ fn details(component: &Node, wanted: &[String]) -> Details {
             .iter()
             .filter_map(|s| s.all("image").filter(|i| fit(i.lang(), wanted) > 0).max_by_key(width))
             .map(Node::line)
-            .filter(|url| url.starts_with("https://"))
+            .map(|url| if url.contains("://") { url } else { format!("{}/{url}", pictures.trim_end_matches('/')) })
+            .filter(|url| url.starts_with("https://") || url.starts_with("http://127.0.0.1:"))
             .collect(),
         links: component
             .all("url")
@@ -332,6 +338,12 @@ impl Catalogue {
     /// Reads the file in `dir`. Blocking: call it off the runtime thread.
     pub fn load(dir: &Path, wanted: &[String]) -> Result<Self> {
         Ok(Self { apps: apps(open(dir)?, wanted)?, dir: dir.to_owned() })
+    }
+
+    #[cfg(test)]
+    pub fn of(mut apps: Vec<App>) -> Self {
+        apps.sort_by(|a, b| a.id.cmp(&b.id));
+        Self { apps, dir: PathBuf::new() }
     }
 
     pub fn get(&self, id: &str) -> Option<&App> {
@@ -373,9 +385,9 @@ impl Catalogue {
 /// The rest of the app `id`, read from the file in `dir`. Blocking.
 pub fn read_details(dir: &Path, id: &str, wanted: &[String]) -> Result<Details> {
     let mut found = None;
-    components(open(dir)?, |component| {
+    components(open(dir)?, |component, pictures| {
         if app(component, &[]).is_some_and(|a| a.id == id) {
-            found = Some(details(component, wanted));
+            found = Some(details(component, pictures, wanted));
         }
         found.is_none()
     })?;
@@ -392,7 +404,7 @@ pub fn icon(dir: &Path, id: &str) -> Option<PathBuf> {
 
 fn apps(xml: impl BufRead, wanted: &[String]) -> Result<Vec<App>> {
     let mut apps = Vec::new();
-    components(xml, |component| {
+    components(xml, |component, _| {
         apps.extend(app(component, wanted));
         true
     })?;
@@ -431,7 +443,7 @@ fn score(app: &App, query: &str, words: &[&str]) -> Option<u32> {
 mod tests {
     use super::*;
 
-    const XML: &str = r#"<?xml version="1.0"?><components version="0.14" origin="flatpak">
+    const XML: &str = r#"<?xml version="1.0"?><components version="0.14" origin="flatpak" media_baseurl="https://m/">
 <component type="desktop-application"><id>org.gimp.GIMP</id><name>GIMP</name>
 <name xml:lang="ne">जिम्प</name><summary>Create images &amp; edit photographs</summary>
 <summary xml:lang="de">Bilder erstellen</summary>
@@ -445,7 +457,7 @@ mod tests {
 <releases><release type="development" version="3.3" timestamp="1800000000"/>
 <release version="3.0.6" timestamp="1700000000"><description><p>Fixes.</p></description></release>
 <release version="3.0.4" timestamp="1600000000"/></releases>
-<screenshots><screenshot><image type="source">https://x/b.png</image></screenshot>
+<screenshots><screenshot><image type="source">org/b.png</image></screenshot>
 <screenshot type="default"><image type="thumbnail" width="224">https://x/s.png</image>
 <image type="thumbnail" width="1248">https://x/a.png</image></screenshot></screenshots>
 <custom><value key="flathub::verification::verified">true</value></custom></component>
@@ -458,14 +470,14 @@ mod tests {
 <bundle type="flatpak">runtime/org.gnome.Platform/x86_64/48</bundle></component></components>"#;
 
     fn catalogue() -> Catalogue {
-        Catalogue { apps: apps(XML.as_bytes(), &[]).unwrap(), dir: PathBuf::new() }
+        Catalogue::of(apps(XML.as_bytes(), &[]).unwrap())
     }
 
     fn component(id: &str, wanted: &[String]) -> Details {
         let mut found = None;
-        components(XML.as_bytes(), |c| {
+        components(XML.as_bytes(), |c, pictures| {
             if app(c, &[]).is_some_and(|a| a.id == id) {
-                found = Some(details(c, wanted));
+                found = Some(details(c, pictures, wanted));
             }
             true
         })
@@ -498,7 +510,7 @@ mod tests {
         let d = component("org.gimp.GIMP", &[]);
         assert_eq!(d.description, ["First <paragraph>.", "• One", "• Two"]);
         assert_eq!(d.release_notes, ["Fixes."]);
-        assert_eq!(d.screenshots, ["https://x/a.png", "https://x/b.png"]);
+        assert_eq!(d.screenshots, ["https://x/a.png", "https://m/org/b.png"], "one of them stands under media_baseurl");
         assert_eq!(d.links, [("homepage".to_owned(), "https://www.gimp.org/".to_owned())]);
     }
 

@@ -1,0 +1,60 @@
+#pragma once
+
+#include "app/desk_app.h"
+#include "core/timer_manager.h"
+#include "store_data.h"
+#include "store_pages.h"
+#include "store_parts.h"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+class Input;
+class StoreSidebar;
+
+// The app store: one window over the store's service.
+class StoreWindow final : public DeskApp {
+public:
+  static constexpr const char* kAppId = "dev.andromeda.AppStore";
+
+  StoreWindow();
+  ~StoreWindow() override;
+
+private:
+  void startup() override;
+  AppWindow& createWindow() override;
+  void windowClosed(AppWindow& window) override;
+  void open(const std::vector<std::string>& uris, const std::string& activationToken) override;
+  void action(const std::string& name, const std::vector<std::string>& parameter, const std::string& activationToken) override;
+
+  [[nodiscard]] StoreVisit& visit() { return *m_visits[m_at]; }
+  void go(StoreRoute route);
+  void step(int by);
+  // The words in the field: a search page takes the place of the page they were typed on, and gives it back.
+  void searchFor(const std::string& text);
+  void showSearch();
+  void focusSearch();
+  void rebuild();
+  void launch(const std::string& id);
+  void askRemove(const StoreApp& app);
+  void openLink(const std::string& address);
+  void showNote(const std::string& title, const std::string& body);
+  [[nodiscard]] std::unique_ptr<Node> buildSearch();
+  [[nodiscard]] std::unique_ptr<Node> buildSidebar(float width);
+  // The entry of the sidebar that the page stands under.
+  [[nodiscard]] std::string section();
+
+  std::unique_ptr<StoreData> m_data;
+  std::unique_ptr<StoreParts> m_parts;
+  std::unique_ptr<StorePages> m_pages;
+  // Behind and ahead of the page that shows; pages point into their own visit, so each stays where it is.
+  std::vector<std::unique_ptr<StoreVisit>> m_visits;
+  std::size_t m_at = 0;
+  AppWindow* m_window = nullptr;
+  Input* m_field = nullptr;
+  StoreSidebar* m_sidebar = nullptr;
+  std::string m_typed;
+  Timer m_searchDelay;
+  bool m_wantsSearchFocus = false;
+};

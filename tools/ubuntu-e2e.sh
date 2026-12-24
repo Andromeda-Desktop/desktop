@@ -52,7 +52,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
     [ -f indexer/build/build.ninja ] || { rm -rf indexer/build && meson setup indexer/build indexer; }
     # The apps, daemons and helpers the scripts start, at the paths they look for. Files and Terminal link libghostty-vt.
     tools/build-libghostty.sh &&
-    for dir in apps/files apps/terminal apps/viewer apps/player libdesk-app; do
+    for dir in apps/files apps/terminal apps/viewer apps/player apps/store libdesk-app; do
       [ -f $dir/build/build.ninja ] || { rm -rf $dir/build && meson setup --buildtype=debug $dir/build $dir; } || exit 10
     done
     [ -f andromeda-preview/build-debug/build.ninja ] || { rm -rf andromeda-preview/build-debug &&
@@ -61,7 +61,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
     meson compile -C compositor/build-debug --ninja-args=-k0 && meson compile -C shell/build-debug --ninja-args=-k0 &&
       ninja -C shell/build-debug meson-test-prereq && # what only a test needs, such as the fake NVIDIA library
       meson compile -C indexer/build &&
-      for dir in apps/files apps/terminal apps/viewer apps/player libdesk-app; do meson compile -C $dir/build --ninja-args=-k0 || exit 10; done &&
+      for dir in apps/files apps/terminal apps/viewer apps/player apps/store libdesk-app; do meson compile -C $dir/build --ninja-args=-k0 || exit 10; done &&
       meson compile -C andromeda-preview/build-debug && (cd system && cargo build)
   } > /src/build.log 2>&1 || exit 10
   { meson test -C compositor/build-debug --no-rebuild --print-errorlogs

@@ -1590,6 +1590,7 @@
       "by": "{name}",
       "by-verified": "{name}, verified",
       "cancel": "Cancel Install",
+      "show": "Show in App Store",
       "done-body": "Find it in search or in your apps.",
       "done-title": "{name} is installed",
       "download": "{size}, no password needed",

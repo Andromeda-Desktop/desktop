@@ -6,6 +6,7 @@ import base64
 import gzip
 import http.server
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,7 @@ BIN = sys.argv[1] if len(sys.argv) > 1 else str(ROOT / "target/debug/andromeda-s
 NAME, PATH = "org.andromeda.Store1", "/org/andromeda/Store1"
 ARCH = subprocess.run(["flatpak", "--default-arch"], capture_output=True, text=True, check=True).stdout.strip()
 RUNTIME = "org.test.Platform"
+PNG = b"\x89PNG\r\n\x1a\n" + bytes(64)
 CONTEXT = ("[Context]\nshared=network;ipc;\nsockets=x11;wayland;fallback-x11;pulseaudio;\nfilesystems=xdg-pictures:ro;home;\n"
            "[Session Bus Policy]\norg.freedesktop.secrets=talk\n")
 # id: (name, summary, metadata, bytes of payload)
@@ -39,8 +41,15 @@ class Server(http.server.ThreadingHTTPServer):
     gone = frozenset()
 
 
+# (path, headers) of every request that reached a server of this test.
+HEADERS = []
+STORE = re.compile(r"AndromedaStore/\d[\w.]* \(\+https://github\.com/Andromeda-Desktop/desktop\)")
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
+        self.server.asked.append(self.path)
+        HEADERS.append((self.path, {k.lower(): v for k, v in self.headers.items()}))
         if self.path.lstrip("/") in self.server.gone:
             self.send_error(404)
             return
@@ -66,8 +75,8 @@ def run(*args, env):
     return done.stdout
 
 
-def make_repository(tmp, env):
-    """The files under tmp/www/repo; returns www, the public key and the arguments that sign."""
+def make_repository(tmp, env, shots):
+    """The files under tmp/www/repo; returns the public key and the arguments that sign."""
     gpg = tmp / "gpg"
     gpg.mkdir(mode=0o700)
     run("gpg", "--homedir", gpg, "--batch", "--passphrase", "", "--quick-gen-key", "store@test", "ed25519", "sign",
@@ -95,6 +104,9 @@ def make_repository(tmp, env):
             (info / f"{name}.xml.gz").write_bytes(gzip.compress(
                 f'<?xml version="1.0"?><components version="0.8"><component type="desktop-application"><id>{name}</id>'
                 f"<name>{title}</name><summary>{summary}</summary><description><p>About {title}.</p></description>"
+                f"<categories><category>Graphics</category><category>2DGraphics</category></categories>"
+                f"<screenshots><screenshot><image>{shots}/shot.png</image></screenshot><screenshot>"
+                f"<image>{shots}/fake.png</image></screenshot></screenshots>"
                 f'<releases><release version="1.2" timestamp="1700000000"/></releases><custom>{verified}</custom>'
                 f"</component></components>".encode()))
         run("flatpak", "build-export", "--disable-sandbox", *flags, *sign, repo, tree, "stable", env=env)
@@ -104,7 +116,7 @@ def make_repository(tmp, env):
         export(name, f"[Application]\nname={name}\nruntime={RUNTIME}/{ARCH}/stable\ncommand=true\n{context}", payload)
     run("flatpak", "build-update-repo", *sign, repo, env=env)
     public = subprocess.run(["gpg", "--homedir", gpg, "--export", key], capture_output=True, check=True).stdout
-    return www, base64.b64encode(public).decode(), sign
+    return base64.b64encode(public).decode(), sign
 
 
 def main():
@@ -119,15 +131,19 @@ def main():
                FLATPAK_USER_DIR=str(home / "flatpak"), FLATPAK_SYSTEM_DIR=str(tmp / "system"), LC_ALL="C.UTF-8",
                FLATPAK_CONFIG_DIR=str(tmp / "etc"), DBUS_SYSTEM_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"],
                no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
-    www, key, sign = make_repository(tmp, env)
+    www = tmp / "www"
 
     def serve(port):
         started = Server(("127.0.0.1", port), lambda *a: Handler(*a, directory=str(www)))
+        started.asked = []
         threading.Thread(target=started.serve_forever, daemon=True).start()
         return started
 
     server = serve(0)
     base = f"http://127.0.0.1:{server.server_port}"
+    key, sign = make_repository(tmp, env, base)
+    (www / "shot.png").write_bytes(PNG)
+    (www / "fake.png").write_text("<html>not a picture</html>")
     (www / "flathub.flatpakrepo").write_text(
         f"[Flatpak Repo]\nTitle=Flathub\nUrl={base}/repo/\nGPGKey={key}\n")
     env["ANDROMEDA_STORE_REPO_FILE"] = f"{base}/flathub.flatpakrepo"
@@ -205,6 +221,20 @@ def main():
         check("no permissions reads as fully sandboxed", call("Offer", "(s)", "org.test.Photos")[3] == [])
         check("asking for an offer installs nothing", not installed())
 
+        check("every app stands in one place", dict(call("Places"))["create"] == len(APPS)
+              and sum(n for _, n in call("Places")) == len(APPS))
+        total, part = call("Browse", "(ssuu)", "create", "name", 1, 2)
+        check("a place opens part by part", total == len(APPS) and [a["name"] for a in part] == ["Huge", "Paint"])
+        check("apps come by id", [a["id"] for a in call("Apps", "(as)", ["org.test.Paint", "org.test.No"])]
+              == ["org.test.Paint"])
+        shot, fake = paint["screenshots"]
+        file = Path(call("Picture", "(s)", shot))
+        check("a screenshot is fetched once and kept", file.read_bytes() == PNG and home / ".cache" in file.parents
+              and call("Picture", "(s)", shot) == str(file) and server.asked.count("/shot.png") == 1)
+        call("Picture", "(s)", fake, error="Failed")
+        call("Picture", "(s)", "https://example.org/a.png", error="Failed")
+        check("nothing but Flathub's pictures is kept", list(file.parent.iterdir()) == [file])
+
         for bad in ("org.test.Nothing", "../../etc", "", RUNTIME):
             call("Install", "(s)", bad, error="UnknownApp")
             call("Remove", "(sb)", bad, True, error="NotInstalled")
@@ -228,6 +258,17 @@ def main():
         check("installs belong to the user", apps["org.test.Paint"][1:5] == ("Paint", "1.2", "user", "flathub"))
         check("the launcher gets a desktop file",
               (home / "flatpak/exports/share/applications/org.test.Paint.desktop").exists())
+        close = call("Similar", "(asu)", ["org.test.Paint"], 9)
+        check("similar apps are ones that are not here yet", {a["id"] for a in close} == {"org.test.Huge", "org.test.Broken"})
+        call("Refuse", "(ssb)", "org.test.Paint", "files:home", True)
+        call("Refuse", "(ssb)", "org.test.Paint", "network", True)
+        call("Refuse", "(ssb)", "org.test.Paint", "shared=x", True, error="Failed")
+        shown = run("flatpak", "override", "--user", "--show", "org.test.Paint", env=env)
+        check("Flatpak itself reads what was taken from an app", "filesystems=!home;" in shown and "!network" in shown
+              and set(call("Refused", "(s)", "org.test.Paint")) == {"files:home", "network"})
+        call("Refuse", "(ssb)", "org.test.Paint", "files:home", False)
+        call("Refuse", "(ssb)", "org.test.Paint", "network", False)
+        check("and what it got back", call("Refused", "(s)", "org.test.Paint") == [])
         again = ended(call("Install", "(s)", "org.test.Paint"), "done")
         check("installing what is there is done at once", again[6] == "")
 
@@ -290,6 +331,13 @@ def main():
         daemon = subprocess.Popen([BIN], env=env, stderr=log.open("a"))
         until("the name", owned)
         check("the call that starts the daemon already finds apps", call("Search", "(su)", "paint", 5))
+
+        # Flatpak fetches its repository under its own name. Everything else is the store's and has to say so.
+        own = [(path, sent) for path, sent in HEADERS if not path.startswith("/repo/")]
+        check("every request the store makes names it and its version", {"/flathub.flatpakrepo", "/shot.png"} <= {
+            path for path, _ in own} and all(STORE.fullmatch(sent.get("user-agent", "")) for _, sent in own))
+        check("a request says nothing else about who asks",
+              all(set(sent) <= {"host", "user-agent", "accept", "accept-encoding"} for _, sent in own))
     finally:
         daemon.kill()
         shutil.rmtree(tmp, ignore_errors=True)

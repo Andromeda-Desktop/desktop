@@ -223,7 +223,8 @@ int main() {
       StoreProvider::Hooks{.allowed = [&storeAllowed] { return storeAllowed; },
                            .allow = [&storeAllowed](bool yes) { storeAllowed = yes; },
                            .starts = [](const std::string&) { return false; }, .installed = [](const std::string&) { return false; },
-                           .named = [](const std::string&) { return false; }, .open = {}, .ended = {}}
+                           .named = [](const std::string&) { return false; }, .open = {},
+                           .hasWindow = [] { return false; }, .show = {}, .ended = {}}
   ));
 
   // Two paste modes; neither joins the search above, their prefix keeps them out.

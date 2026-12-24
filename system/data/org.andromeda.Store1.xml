@@ -18,6 +18,52 @@
       <arg name="limit" type="u" direction="in" />
       <arg name="apps" type="aa{sv}" direction="out" />
     </method>
+    <!-- (create | work | talk | play | learn | build | tools, how many apps stand there); each app stands in one. -->
+    <method name="Places">
+      <arg name="places" type="a(su)" direction="out" />
+    </method>
+    <!-- The jobs apps are compared for: (its name, such as "edit-photos", its place, two or three apps, the closest
+         first). -->
+    <method name="Tasks">
+      <arg name="tasks" type="a(ssas)" direction="out" />
+    </method>
+    <!-- Apps by id, with the keys of Search; one that is not in the catalogue is left out. -->
+    <method name="Apps">
+      <arg name="ids" type="as" direction="in" />
+      <arg name="apps" type="aa{sv}" direction="out" />
+    </method>
+    <!-- place: "" for all. order: new (the latest release first), kept (published by its own makers, then the latest
+         release) or name. total: how many the place has; at most 200 of them at once. -->
+    <method name="Browse">
+      <arg name="place" type="s" direction="in" />
+      <arg name="order" type="s" direction="in" />
+      <arg name="offset" type="u" direction="in" />
+      <arg name="limit" type="u" direction="in" />
+      <arg name="total" type="u" direction="out" />
+      <arg name="apps" type="aa{sv}" direction="out" />
+    </method>
+    <!-- Apps that go with these, the closest first, without the installed ones. -->
+    <method name="Similar">
+      <arg name="ids" type="as" direction="in" />
+      <arg name="limit" type="u" direction="in" />
+      <arg name="apps" type="aa{sv}" direction="out" />
+    </method>
+    <!-- A screenshot of AppPage as a file (PNG, JPEG or WebP), fetched from Flathub when it is not on disk yet. -->
+    <method name="Picture">
+      <arg name="address" type="s" direction="in" />
+      <arg name="file" type="s" direction="out" />
+    </method>
+    <!-- The permissions the user took from an app, in the words of Offer without ":ro"; also before it is installed. -->
+    <method name="Refused">
+      <arg name="id" type="s" direction="in" />
+      <arg name="permissions" type="as" direction="out" />
+    </method>
+    <!-- Takes one permission of Offer from an app or gives it back; it counts from the app's next start. -->
+    <method name="Refuse">
+      <arg name="id" type="s" direction="in" />
+      <arg name="permission" type="s" direction="in" />
+      <arg name="refuse" type="b" direction="in" />
+    </method>
     <!-- The keys of Search and: description (as, paragraphs; a list item starts with "• "), release-notes (as),
          screenshots (as, https addresses), links (a(ss): homepage, donation, bugtracker, …; address). From the disk. -->
     <method name="AppPage">

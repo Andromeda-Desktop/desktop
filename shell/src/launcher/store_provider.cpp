@@ -16,6 +16,7 @@ namespace {
   constexpr Logger kLog("store-provider");
   constexpr std::string_view kInstall = "open";
   constexpr std::string_view kCancel = "cancel";
+  constexpr std::string_view kShow = "show";
   // The question before anything asks Flathub, its two answers, and the wait for the first list of apps.
   constexpr std::string_view kQuestion = "?flathub";
   constexpr std::string_view kYes = "yes";
@@ -386,21 +387,33 @@ std::vector<LauncherAction> StoreProvider::actions(const LauncherResult& result)
   if (result.id == kLoading) {
     return {};
   }
+  std::vector<LauncherAction> show;
+  if (m_hooks.hasWindow()) {
+    show.push_back({.id = std::string(kShow), .title = i18n::tr("launcher.store.show"), .glyph = "info-circle"});
+  }
+  const auto withShow = [&show](LauncherAction first) {
+    show.insert(show.begin(), std::move(first));
+    return std::move(show);
+  };
   if (job(result.id) != nullptr) {
-    return {{.id = std::string(kCancel), .title = i18n::tr("launcher.store.cancel"), .glyph = "x"}};
+    return withShow({.id = std::string(kCancel), .title = i18n::tr("launcher.store.cancel"), .glyph = "x"});
   }
   if (m_started.contains(result.id) || m_fresh.contains(result.id)) {
-    return {};
+    return show;
   }
   if (m_hooks.installed(result.id)) {
-    return {{.id = std::string(kInstall), .title = i18n::tr("launcher.context-menu.open"), .glyph = "app-window"}};
+    return withShow({.id = std::string(kInstall), .title = i18n::tr("launcher.context-menu.open"), .glyph = "app-window"});
   }
-  return {{.id = std::string(kInstall),
-           .title = i18n::tr(m_failed.contains(result.id) ? "launcher.store.try-again" : "launcher.store.install"),
-           .glyph = "download"}};
+  return withShow({.id = std::string(kInstall),
+                   .title = i18n::tr(m_failed.contains(result.id) ? "launcher.store.try-again" : "launcher.store.install"),
+                   .glyph = "download"});
 }
 
 LauncherActionOutcome StoreProvider::runAction(const LauncherResult& result, std::string_view actionId) {
+  if (actionId == kShow) {
+    m_hooks.show(result.id);
+    return LauncherActionOutcome::Close;
+  }
   if (result.id == kQuestion) {
     if (actionId != kYes && actionId != kNever) {
       return LauncherActionOutcome::Ignored;
