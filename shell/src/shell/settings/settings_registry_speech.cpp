@@ -71,7 +71,7 @@ namespace settings::registry_detail {
         };
         ctx.entries.push_back(makeEntry(
             section, group, model.title, modelDetail(*speech, model), {}, std::move(button),
-            "speech download " + model.language
+            "speech download " + StringUtils::join(model.languages, " ")
         ));
       }
     }
@@ -185,10 +185,8 @@ namespace settings::registry_detail {
         }
       };
       for (const SpeechClient::Model& model : speech.models()) {
-        // A model of many languages names none that can be picked.
-        if (model.kind == "listen"
-            && std::ranges::contains(i18n::kSupportedLanguages, model.language, &i18n::LanguageOption::code)) {
-          offer(model.language);
+        if (model.kind == "listen" && model.state == "ready") {
+          std::ranges::for_each(model.languages, offer);
         }
       }
       offer(cfg.dictationLanguage);

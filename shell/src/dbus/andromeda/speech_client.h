@@ -26,7 +26,7 @@ public:
   struct Model {
     std::string name;
     std::string kind; // "voice" or "listen"
-    std::string language;
+    std::vector<std::string> languages; // tags like "en"
     std::string title;
     std::string licence;
     std::uint64_t size = 0;

@@ -7,7 +7,7 @@ namespace {
 
   SpeechClient::Model english() {
     return {
-        .name = "en", .kind = "listen", .language = "en", .title = "English", .licence = "CC BY 4.0", .size = 1000,
+        .name = "en", .kind = "listen", .languages = {"en"},.title = "English", .licence = "CC BY 4.0", .size = 1000,
         .state = "absent", .loaded = 0
     };
   }

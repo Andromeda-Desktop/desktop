@@ -17,7 +17,7 @@ namespace {
 
   SpeechClient::Model model(const char* name, const char* kind, const char* title, const char* state) {
     return {
-        .name = name, .kind = kind, .language = "en", .title = title, .licence = "CC BY 4.0", .size = 97'000'000,
+        .name = name, .kind = kind, .languages = {"en"},.title = title, .licence = "CC BY 4.0", .size = 97'000'000,
         .state = state, .loaded = 0
     };
   }
@@ -88,6 +88,26 @@ namespace {
     TEST_CHECK(h.client.count("download more") == 1 && h.client.count("remove en") == 1);
   }
 
+  void voiceTypingOffersEveryLanguageOfTheReadyModelsOnce() {
+    Harness h;
+    auto& models = *h.client.listed;
+    models[2].languages = {"de", "en", "fr"};
+    models[2].state = "ready";
+    models.push_back(model("later", "listen", "Later", "absent"));
+    models.back().languages = {"ja"};
+    h.models.setWatched(true);
+    std::vector<std::string> offered;
+    for (const auto& row : h.registry()) {
+      const auto* select = std::get_if<SelectSetting>(&row.control);
+      if (select != nullptr && row.path == std::vector<std::string>{"accessibility", "dictation_language"}) {
+        for (const auto& option : select->options) {
+          offered.push_back(option.value);
+        }
+      }
+    }
+    TEST_CHECK((offered == std::vector<std::string>{"", "en", "de", "fr"}));
+  }
+
   void aMissingServiceCanBeAskedAgain() {
     Harness h;
     h.client.listed.reset();
@@ -104,5 +124,6 @@ namespace {
 int main() {
   theRowsFollowTheSpeechFeatures();
   aLanguageRowDownloadsOrRemoves();
+  voiceTypingOffersEveryLanguageOfTheReadyModelsOnce();
   aMissingServiceCanBeAskedAgain();
 }

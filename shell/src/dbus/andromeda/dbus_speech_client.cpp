@@ -2,6 +2,7 @@
 
 #include "core/deferred_call.h"
 #include "core/log.h"
+#include "util/string_utils.h"
 
 #include <sdbus-c++/sdbus-c++.h>
 #include <string_view>
@@ -316,7 +317,7 @@ void DbusSpeechClient::models(Models done) {
               models.push_back(Model{
                   .name = std::get<0>(m),
                   .kind = std::get<1>(m),
-                  .language = std::get<2>(m),
+                  .languages = StringUtils::splitWhitespace(std::get<2>(m)),
                   .title = std::get<3>(m),
                   .licence = std::get<4>(m),
                   .size = std::get<5>(m),

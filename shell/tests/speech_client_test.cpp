@@ -87,11 +87,29 @@ int main() {
                 return 7;
               }
           ),
+          sdbus::registerMethod("Models").implementedAs([] {
+            using Wire = sdbus::Struct<
+                std::string, std::string, std::string, std::string, std::string, std::uint64_t, std::string,
+                std::uint64_t>;
+            return std::vector<Wire>{Wire{
+                "multi", "listen", "de en  fr", "More languages", "CC BY 4.0", std::uint64_t{453}, "ready",
+                std::uint64_t{0}
+            }};
+          }),
           sdbus::registerSignal("Sentence").withParameters<std::uint32_t, std::uint32_t, std::uint32_t>(),
           sdbus::registerSignal("Ended").withParameters<std::uint32_t, std::string>()
       )
       .forInterface(kInterface);
   service->enterEventLoopAsync();
+
+  std::optional<std::vector<std::string>> languages;
+  client.models([&](auto answer) {
+    if (answer.has_value() && answer->size() == 1) {
+      languages = answer->front().languages;
+    }
+  });
+  TEST_CHECK(pumpUntil(*bus, [&] { return languages.has_value() && !client.connected(); }));
+  TEST_CHECK((*languages == std::vector<std::string>{"de", "en", "fr"}));
 
   Seen noVoice;
   client.speak("Hello.", "none", 1.0, noVoice.session(), noVoice.started());

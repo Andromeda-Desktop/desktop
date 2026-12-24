@@ -41,6 +41,7 @@
       <arg name="id" type="u" direction="in" />
     </method>
     <!-- (name, kind, language, title, licence, size in bytes, state, bytes loaded). kind: "voice" or "listen".
+         language: the tags the model speaks or hears, separated by spaces ("en", or "de en es fr").
          state: "absent", "loading", "ready" or "broken" (its checksum is wrong). -->
     <method name="Models">
       <arg name="models" type="a(ssssstst)" direction="out" />
