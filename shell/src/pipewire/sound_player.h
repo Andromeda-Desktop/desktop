@@ -35,8 +35,8 @@ public:
 
   void play(std::string_view name);
   // Plays at full volume whatever the UI-sound setting, for alerts that must be heard (a timer that ended, a phone
-  // looking for this desktop). False when no theme has the sound.
-  bool playAlert(const std::string& name);
+  // looking for this desktop), or at `gain` of it (an alarm that gets louder). False when no theme has the sound.
+  bool playAlert(const std::string& name, float gain = 1.0F);
   void setTheme(std::string theme);
   void setShellSoundsEnabled(bool enabled);
   void setEventEnabled(std::string_view event, bool enabled);

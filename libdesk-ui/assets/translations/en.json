@@ -176,6 +176,20 @@
     "user-system": "system",
     "user-you": "you"
   },
+  "alarm": {
+    "missed": {
+      "asleep": "This computer was asleep at that time.",
+      "off": "This computer was off at that time.",
+      "other": "Andromeda could not ring at that time.",
+      "signed-out": "Nobody was signed in at that time.",
+      "title": "Alarm missed at {time}",
+      "title-named": "{name} missed at {time}",
+      "unanswered": "It rang, and nobody answered."
+    },
+    "snooze": "Snooze {count} min",
+    "stop": "Stop",
+    "title": "Alarm"
+  },
   "auth": {
     "askpass": {
       "requested-by": "Requested by {process} (pid {pid})",

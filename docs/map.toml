@@ -377,6 +377,15 @@ build = "shell"
 notes = "countdown.h has the rules without drawing or sound (countdown_test); the service saves, rings and notifies. core/timer_manager.h is the shell's own Timer, not this."
 
 [[feature]]
+name = "alarms"
+keywords = ["alarm", "alarm clock", "snooze", "wake up", "missed alarm"]
+module = "shell"
+entry = ["shell/src/alarm/alarm.h", "shell/src/alarm/alarm_service.cpp", "shell/src/dbus/andromeda/alarm_bus_service.cpp", "shell/src/shell/lockscreen/lock_timer_card.cpp"]
+test = "tests/e2e/alarm.sh"
+build = "shell"
+notes = "alarm.h has the rules without drawing, sound or clocks (alarm_test); the service saves, rings, notifies and says why one was missed. It does not wake a computer that sleeps."
+
+[[feature]]
 name = "launcher: commands"
 keywords = ["launcher commands", "volume 40", "typed value", "quick toggle", "wifi off", "snap left"]
 module = "shell"

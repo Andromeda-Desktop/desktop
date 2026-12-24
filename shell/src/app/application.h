@@ -109,6 +109,7 @@
 #include "compositors/virtual_keyboard_service.h"
 #include "compositors/shell_wayland_connection.h"
 #include "countdown/countdown_service.h"
+#include "alarm/alarm_service.h"
 
 #include <atomic>
 #include <cstdint>
@@ -132,6 +133,7 @@ class BrightnessService;
 class KeyboardBacklightService;
 class DebugService;
 class SessionActivityWatch;
+class AlarmBusService;
 class AndromedaShellService;
 class SystemHealthService;
 class SoftwareUpdateService;
@@ -381,6 +383,7 @@ private:
   CalendarService m_calendarService;
   CalendarReminderMonitor m_calendarReminderMonitor{m_configService, m_notificationManager};
   CountdownService m_countdownService{m_configService, m_notificationManager};
+  AlarmService m_alarmService{m_configService, m_notificationManager};
   std::optional<IdleActionRequest> m_sleepAfterTimers;
   std::unique_ptr<SessionBus> m_bus;
   std::unique_ptr<SessionActivityWatch> m_sessionActivity;
@@ -411,6 +414,7 @@ private:
   WallpaperWindow m_wallpaperWindow;
   std::unique_ptr<DebugService> m_debugService;
   std::unique_ptr<AndromedaShellService> m_andromedaShellService;
+  std::unique_ptr<AlarmBusService> m_alarmBusService;
   std::unique_ptr<SystemHealthService> m_systemHealthService;
   std::unique_ptr<SoftwareUpdateService> m_softwareUpdateService;
   // Owned by m_panelManager; told when m_softwareUpdateService changes.

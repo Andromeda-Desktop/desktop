@@ -20,6 +20,7 @@
 #include "core/process/process.h"
 #include "dbus/andromeda/session_activity_watch.h"
 #include "dbus/accounts/accounts_service.h"
+#include "dbus/andromeda/alarm_bus_service.h"
 #include "dbus/andromeda/shell_service.h"
 #include "dbus/andromeda/software_update_service.h"
 #include "dbus/andromeda/system_health_service.h"
@@ -1470,6 +1471,7 @@ void Application::onSessionSleep(bool sleeping) {
   m_gammaService.reevaluateSchedule();
   m_notificationManager.onSystemResumed();
   m_countdownService.onSystemResumed();
+  m_alarmService.onSystemResumed();
   // Auto theme mode schedules with steady_clock timers, which do not advance while
   // suspended. Re-resolve so a day/night boundary crossed during sleep is applied.
   m_themeService.onAutoSchemeChanged();
@@ -2377,13 +2379,21 @@ void Application::initSessionBusServices() {
     }
     try {
       m_andromedaShellService = std::make_unique<AndromedaShellService>(
-          *m_bus, m_notificationManager, m_calculator, m_countdownService, [this](bool on) { return setOutputPower(on); },
+          *m_bus, m_notificationManager, m_calculator, m_countdownService, m_alarmService, [this](bool on) { return setOutputPower(on); },
           [this] { return m_compositorPlatform.allOutputsOff(); },
           [this] { return m_lockScreen.lockFromPhone(); }
       );
     } catch (const std::exception& e) {
       kLog.warn("org.andromeda.Shell1 disabled: {}", e.what());
       m_andromedaShellService.reset();
+    }
+    // On the name that Shell1 owns.
+    if (m_andromedaShellService != nullptr) {
+      try {
+        m_alarmBusService = std::make_unique<AlarmBusService>(*m_bus, m_alarmService);
+      } catch (const std::exception& e) {
+        kLog.warn("org.andromeda.Alarms1 disabled: {}", e.what());
+      }
     }
     try {
       m_systemHealthService = std::make_unique<SystemHealthService>(*m_bus);
@@ -2572,6 +2582,17 @@ void Application::initSessionBusServices() {
       .canPopUp = [this] { return !m_liveActivity.surfaces().empty(); },
   });
   m_countdownService.addChangeCallback([this] { sleepAfterTimers(); });
+  m_alarmService.initialize({
+      .ring =
+          [this](const std::string& event, float gain) {
+            if (m_soundPlayer != nullptr && !m_soundPlayer->playAlert(event, gain)) {
+              // A theme without the chosen sound still wakes the user.
+              m_soundPlayer->playAlert(std::string(SoundPlayer::kEventAlarm), gain);
+            }
+          },
+      .canPopUp = [this] { return !m_liveActivity.surfaces().empty(); },
+  });
+  m_alarmService.addChangeCallback([this] { sleepAfterTimers(); });
 
   // LocationService is the single source of "where am I": push its resolved coordinates to the
   // weather service, night light, and theme auto mode. Fixed

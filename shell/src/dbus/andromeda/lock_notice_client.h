@@ -15,8 +15,8 @@ namespace sdbus {
   class IProxy;
 } // namespace sdbus
 
-// Client of org.andromeda.Shell1 for `noctalia lock`: LockNotices, and LockTimers with their two answers. Empty while the
-// shell is off the bus.
+// Client of org.andromeda.Shell1 for `noctalia lock`: LockNotices, and LockTimers and LockAlarms with their answers. Empty
+// while the shell is off the bus.
 class LockNoticeClient {
 public:
   explicit LockNoticeClient(SessionBus& bus);
@@ -33,11 +33,13 @@ private:
   void take(const std::string& property, const sdbus::Variant& value);
   void store(std::vector<LockNoticeGroup> groups);
   void storeTimers(std::vector<countdown::Item> timers);
+  void storeAlarms(std::vector<LockAlarm> alarms);
   void answer(const char* method, std::uint32_t id);
 
   NameOwnerWatch m_ownerMatch;
   std::unique_ptr<sdbus::IProxy> m_shell;
   std::vector<LockNoticeGroup> m_groups;
   std::vector<countdown::Item> m_timers;
+  std::vector<LockAlarm> m_alarms;
   std::function<void()> m_changeCallback;
 };

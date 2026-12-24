@@ -76,11 +76,11 @@ namespace {
     );
   }
 
-  void placeButton(Renderer& renderer, RectNode* bg, Label* label, const char* text, Color fill, Color ink, const AuthRect& r, float s) {
+  void placeButton(Renderer& renderer, RectNode* bg, Label* label, const std::string& text, Color fill, Color ink, const AuthRect& r, float s) {
     bg->setPosition(r.x, r.y);
     bg->setSize(r.w, r.h);
     bg->setStyle(RoundedRectStyle{.fill = fill, .radius = r.h * 0.5F});
-    setText(renderer, label, i18n::tr(text), Tokens::typeBody.size * s, ink, r.w - Tokens::spaceP16 * s);
+    setText(renderer, label, text, Tokens::typeBody.size * s, ink, r.w - Tokens::spaceP16 * s);
     label->setPosition(snap(r.x + (r.w - label->width()) * 0.5F), snap(r.y + (r.h - label->height()) * 0.5F));
   }
 
@@ -103,12 +103,12 @@ void LockTimerCard::build(Node& parent) {
   m_detail = addLabel(*m_group, FontWeight::Normal);
   m_stop = addRect(*m_group);
   m_stopLabel = addLabel(*m_group, FontWeight::SemiBold);
-  m_add = addRect(*m_group);
-  m_addLabel = addLabel(*m_group, FontWeight::SemiBold);
+  m_later = addRect(*m_group);
+  m_laterLabel = addLabel(*m_group, FontWeight::SemiBold);
 }
 
 float LockTimerCard::blockHeight() const {
-  if (!m_state.timer.has_value()) {
+  if (!shown()) {
     return 0.0F;
   }
   return kGapBelow + (ended() ? kEndedPad * 3.0F + kDisc + kButton : kCountingPad * 2.0F + kRing);
@@ -118,15 +118,15 @@ void LockTimerCard::layout(Renderer& renderer, float cx, float bottom, float sca
   if (m_group == nullptr) {
     return;
   }
-  m_group->setVisible(m_state.timer.has_value());
+  m_group->setVisible(shown());
   m_stopRect = {};
-  m_addRect = {};
-  if (!m_state.timer.has_value()) {
+  m_laterRect = {};
+  if (!shown()) {
     return;
   }
   const bool done = ended();
   m_ring->setVisible(!done);
-  for (Node* node : std::initializer_list<Node*>{m_stop, m_stopLabel, m_add, m_addLabel}) {
+  for (Node* node : std::initializer_list<Node*>{m_stop, m_stopLabel, m_later, m_laterLabel}) {
     node->setVisible(done);
   }
   const float s = std::max(0.1F, scale);
@@ -182,7 +182,6 @@ void LockTimerCard::layoutCounting(Renderer& renderer, float cx, float bottom, f
 }
 
 void LockTimerCard::layoutEnded(Renderer& renderer, float cx, float bottom, float s) {
-  const countdown::Item& timer = *m_state.timer;
   const float pad = kEndedPad * s;
   const float disc = kDisc * s;
   const float button = kButton * s;
@@ -200,39 +199,58 @@ void LockTimerCard::layoutEnded(Renderer& renderer, float cx, float bottom, floa
   m_disc->setPosition(box.x, box.y);
   m_disc->setSize(disc, disc);
   m_disc->setStyle(RoundedRectStyle{.fill = lock_ink::fill2(), .radius = disc * 0.5F});
-  centreGlyph(renderer, m_glyph, "bell-ringing", Tokens::spaceP24 * s, box);
-
-  std::string name = m_state.showName && !timer.name.empty() ? timer.name : countdown::lengthText(timer.total);
-  const std::string time =
-      formatLocalUnixTime(std::chrono::floor<std::chrono::seconds>(timer.end.wall).count(), m_state.timeFormat);
+  const auto timeText = [this](std::chrono::milliseconds at) {
+    return formatLocalUnixTime(std::chrono::floor<std::chrono::seconds>(at).count(), m_state.timeFormat);
+  };
+  std::string title;
+  std::string detail;
+  std::string later; // empty = Stop is the only answer
+  if (m_state.alarm.has_value()) {
+    const LockAlarm& alarm = *m_state.alarm;
+    title = m_state.showName && !alarm.name.empty() ? alarm.name : i18n::tr("alarm.title");
+    detail = timeText(alarm.time);
+    later = alarm.snooze > 0 ? i18n::tr("alarm.snooze", "count", alarm.snooze) : std::string{};
+  } else {
+    const countdown::Item& timer = *m_state.timer;
+    title = i18n::tr("timer.done");
+    detail = i18n::tr(
+        "timer.after-ended", "first",
+        m_state.showName && !timer.name.empty() ? timer.name : countdown::lengthText(timer.total), "time",
+        timeText(timer.end.wall)
+    );
+    later = i18n::tr("timer.one-more");
+  }
+  centreGlyph(renderer, m_glyph, m_state.alarm.has_value() ? "alarm" : "bell-ringing", Tokens::spaceP24 * s, box);
   const float textX = box.right() + kTextGap * s;
   const float textW = x + w - pad - textX;
-  setText(renderer, m_title, i18n::tr("timer.done"), Tokens::typeTitle3.size * s, lock_ink::ink1(), textW);
-  setText(
-      renderer, m_detail, i18n::tr("timer.after-ended", "first", name, "time", time), Tokens::typeFootnote.size * s,
-      lock_ink::ink2(), textW
-  );
+  setText(renderer, m_title, title, Tokens::typeTitle3.size * s, lock_ink::ink1(), textW);
+  setText(renderer, m_detail, detail, Tokens::typeFootnote.size * s, lock_ink::ink2(), textW);
   placeLines(
       renderer, m_title, m_detail, textX, box.y + disc * 0.5F, lineStep(Tokens::typeTitle3.line, Tokens::typeFootnote.line) * s
   );
 
-  // Two equal capsules, as on the call card.
+  // Two equal capsules, as on the call card, or one.
   const float by = box.bottom() + pad;
   const float bw = snap((w - pad * 2.0F - kButtonGap * s) * 0.5F);
-  m_stopRect = {x + pad, by, bw, button};
-  m_addRect = {x + w - pad - bw, by, bw, button};
-  placeButton(renderer, m_stop, m_stopLabel, "timer.stop", lock_ink::accent(), lock_ink::onAccent(), m_stopRect, s);
-  placeButton(renderer, m_add, m_addLabel, "timer.one-more", lock_ink::fill2(), lock_ink::ink1(), m_addRect, s);
+  m_stopRect = {x + pad, by, later.empty() ? w - pad * 2.0F : bw, button};
+  const std::string stop = i18n::tr(m_state.alarm.has_value() ? "alarm.stop" : "timer.stop");
+  placeButton(renderer, m_stop, m_stopLabel, stop, lock_ink::accent(), lock_ink::onAccent(), m_stopRect, s);
+  m_later->setVisible(!later.empty());
+  m_laterLabel->setVisible(!later.empty());
+  if (!later.empty()) {
+    m_laterRect = {x + w - pad - bw, by, bw, button};
+    placeButton(renderer, m_later, m_laterLabel, later, lock_ink::fill2(), lock_ink::ink1(), m_laterRect, s);
+  }
 }
 
 LockTimerCard::Hit LockTimerCard::hitTest(float x, float y) const {
   return !m_stopRect.empty() && m_stopRect.contains(x, y) ? Hit::Stop
-      : !m_addRect.empty() && m_addRect.contains(x, y)    ? Hit::AddMinute
+      : !m_laterRect.empty() && m_laterRect.contains(x, y)    ? Hit::Later
                                                           : Hit::None;
 }
 
 std::optional<std::chrono::milliseconds> LockTimerCard::nextChange(const countdown::Clock& now) const {
-  if (!m_state.timer.has_value() || m_state.timer->state != countdown::State::Running) {
+  if (m_state.alarm.has_value() || !m_state.timer.has_value() || m_state.timer->state != countdown::State::Running) {
     return std::nullopt;
   }
   const std::chrono::milliseconds left = countdown::left(*m_state.timer, now);

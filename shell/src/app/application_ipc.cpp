@@ -1037,6 +1037,7 @@ void Application::initIpc() {
   }
   m_locationService.registerIpc(m_ipcService);
   m_countdownService.registerIpc(m_ipcService);
+  m_alarmService.registerIpc(m_ipcService);
   if (bluetooth() != nullptr) {
     registerBluetoothIpc(m_ipcService, *bluetooth(), [this](bool enabled) {
       m_osdOverlay.show(bluetoothOsdContent(enabled));
@@ -1384,7 +1385,7 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
 }
 
 bool Application::timerHoldsSleep() const {
-  return m_countdownService.keepsAwake()
+  return (m_countdownService.keepsAwake() || m_alarmService.keepsAwake())
       && (upower() == nullptr || !runsOnLowBattery(m_configService.config().battery, upower()->state()));
 }
 
