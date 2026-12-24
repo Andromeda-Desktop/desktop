@@ -135,7 +135,7 @@ jobs:
       ANDROMEDA_VERSION: ${{ needs.version.outputs.version }}
     steps:
       - name: Tools
-        run: pacman -Syu --noconfirm --needed git ccache zstd github-cli
+        run: pacman -Syu --noconfirm --needed git ccache zstd github-cli python
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -158,8 +158,11 @@ jobs:
         working-directory: pkg
         run: >
           sudo -u builder env HOME=/home/builder CARGO_HOME=/home/builder/.cargo ANDROMEDA_SOURCE="file://$GITHUB_WORKSPACE"
-          ANDROMEDA_APP="$ANDROMEDA_APP" ANDROMEDA_VERSION="$ANDROMEDA_VERSION" CCACHE_DIR="$GITHUB_WORKSPACE/.ccache"
+          ANDROMEDA_APP="$ANDROMEDA_APP" ANDROMEDA_SYMBOLS=1 ANDROMEDA_VERSION="$ANDROMEDA_VERSION" CCACHE_DIR="$GITHUB_WORKSPACE/.ccache"
           makepkg --syncdeps --noconfirm --force
+      # The debug files of every app of this run, one asset of $TAG's release; never in the repository.
+      - name: Symbols
+        run: tools/symbols-pack.sh "$TAG" pkg symbols
       - name: Release
         if: env.PUBLISH == 'true'
         env:
@@ -172,6 +175,7 @@ jobs:
             for package in pkg/andromeda-"$unit"-git-*.pkg.tar.zst; do name=$(basename "$package"); cp "$package" "out/${name//:/.}"; done
             tools/release-publish.sh "$tag" "$unit" "$ANDROMEDA_VERSION" out/*
           done
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber symbols/*
       - name: Repository
         env:
           GH_TOKEN: ${{ github.token }}
@@ -181,6 +185,10 @@ jobs:
         with:
           name: arch
           path: repo-out/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: symbols-apps-arch
+          path: symbols/
 
   deb:
     needs: [version]
@@ -208,6 +216,13 @@ jobs:
           restore-keys: ccache-deb-${{ matrix.base }}-
       - name: Packages
         run: tools/ubuntu-deb.sh --clean ${{ matrix.base }}
+      - name: Symbols
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISTRO: ${{ matrix.base == 'testing' && 'debian' || 'ubuntu' }}
+        run: |
+          tools/symbols-pack.sh "$TAG" "$HOME/.cache/andromeda-ubuntu/deb-${{ matrix.base }}" symbols "$DISTRO"
+          [[ $PUBLISH != true ]] || tools/release-publish.sh "$TAG" "$ANDROMEDA_APP" "$DEB_VERSION" symbols/*
       - name: Repository
         env:
           GH_TOKEN: ${{ github.token }}
@@ -227,3 +242,7 @@ jobs:
         with:
           name: deb-${{ matrix.base }}
           path: repo-out/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: symbols-apps-${{ matrix.base }}
+          path: symbols/

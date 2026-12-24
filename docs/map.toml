@@ -1032,6 +1032,15 @@ build = "system"
 notes = "Design notes in docs/system-health.md."
 
 [[feature]]
+name = "release symbols: a crash report to a line"
+keywords = ["symbols", "debug symbols", "build id", "trace report", "addr2line", "dbgsym", "backtrace"]
+module = "compositor"
+entry = ["tools/trace-report.py", "tools/symbols-pack.sh", "tools/symbols-check.py", "protocol/crash_capture.h"]
+test = "tools/tests/symbols_test.sh"
+build = "compositor"
+notes = "Every release carries andromeda-symbols-TAG[-ubuntu|-debian]-x86_64.tar and fails without it. tools/trace-report.py REPORT names functions and lines."
+
+[[feature]]
 name = "crash watcher"
 keywords = ["crash", "crashes", "coredump", "crash watcher", "core dump", "segfault"]
 module = "system"

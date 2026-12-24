@@ -2,6 +2,7 @@
 #include "protocols/crash_capture.h"
 
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -160,6 +161,23 @@ ANDROMEDA_TEST(fatalSignalWritesReportAndStillDies) {
   }
   CHECK(frames >= 3);
   CHECK(firstFrameInTest);
+
+  // The build ID of this very file, as `readelf -n` prints it.
+  char self[4096];
+  const ssize_t length = readlink("/proc/self/exe", self, sizeof(self));
+  const std::string module = "\n" + std::string(self, static_cast<std::size_t>(length)) + " ";
+  const auto modules = report.find("modules:\n");
+  const auto own = report.find(module, modules);
+  CHECK(modules != std::string::npos && own != std::string::npos);
+  const std::string id = report.substr(own + module.size(), report.find('\n', own + 1) - own - module.size());
+  FILE* readelf = popen(("readelf -n " + std::string(self, static_cast<std::size_t>(length))).c_str(), "r");
+  std::string notes(64 * 1024, '\0');
+  notes.resize(readelf != nullptr ? std::fread(notes.data(), 1, notes.size(), readelf) : 0);
+  if (readelf != nullptr) {
+    pclose(readelf);
+  }
+  CHECK_EQ(id.size(), std::size_t{40});
+  CHECK(notes.contains("Build ID: " + id));
 
   const auto logAt = report.find("log:\n");
   CHECK(logAt != std::string::npos);
