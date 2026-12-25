@@ -374,6 +374,7 @@ if build_tests
     'blur-strength-partial',
     'blur-backdrop-damage',
     'blur-pending-flush',
+    'blur-covered-node',
     'corner-split',
     'glass-split',
     'glass-split-full-corners',

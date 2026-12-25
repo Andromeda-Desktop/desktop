@@ -1809,19 +1809,6 @@ static bool scene_node_update_iterator(
 ) {
   struct scene_update_data* data = _data;
 
-  if (node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR) {
-    struct wlr_scene_optimized_blur* scene_blur = wlr_scene_optimized_blur_from_node(node);
-    // Nodes below are not culled where the cache re-renders now, so its capture sees them; elsewhere they stay
-    // culled by opaque nodes above (a fullscreen window over the wallpaper).
-    pixman_region32_t work;
-    pixman_region32_init(&work);
-    if (optimized_blur_work(scene_blur, &work)) {
-      pixman_region32_intersect(&work, &work, data->update_region);
-      pixman_region32_union(data->visible, data->visible, &work);
-    }
-    pixman_region32_fini(&work);
-  }
-
   struct wlr_box box = {.x = lx, .y = ly};
   scene_node_get_size(node, &box.width, &box.height);
 
@@ -1846,6 +1833,17 @@ static bool scene_node_update_iterator(
   const bool keep_input = animation != NULL && animation->persistent;
   pixman_region32_subtract(&node->visible, &node->visible, data->update_region);
   pixman_region32_union(&node->visible, &node->visible, keep_input ? data->update_region : data->visible);
+  if (node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR) {
+    // The cache is drawn where it re-renders now, also under an opaque window. The nodes below stay culled there:
+    // its capture draws them whatever their visibility, and a covered surface must not be told that it shows.
+    pixman_region32_t work;
+    pixman_region32_init(&work);
+    if (optimized_blur_work(wlr_scene_optimized_blur_from_node(node), &work)) {
+      pixman_region32_intersect(&work, &work, data->update_region);
+      pixman_region32_union(&node->visible, &node->visible, &work);
+    }
+    pixman_region32_fini(&work);
+  }
   pixman_region32_intersect_rect(&node->visible, &node->visible, lx, ly, box.width, box.height);
 
   if (acc_clip != NULL) {
@@ -5277,7 +5275,7 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
                                    scene_blur->height);
         scene_blur->pending_age = 0;
         scene_blur->dirty = false;
-        // The whole-node mark un-culled the nodes below; only the sampled part of pending needs them now.
+        // The whole-node mark kept this whole node visible; only the sampled part of pending needs that now.
         struct wlr_scene* stale_root = scene_node_get_root(node);
         pixman_region32_union_rect(&stale_root->blur_visibility_stale, &stale_root->blur_visibility_stale, blur_x,
                                    blur_y, scene_blur->width, scene_blur->height);
