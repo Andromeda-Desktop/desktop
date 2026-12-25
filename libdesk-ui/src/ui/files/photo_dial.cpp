@@ -32,10 +32,38 @@ namespace {
   constexpr float kRing = 36.0F;
   constexpr float kRingOut = 2.0F;    // how far the ring stands over the strip
   constexpr float kPerDegree = 9.0F;  // the ruler, px
+  constexpr float kInk = 32.0F;       // a round of colour
   constexpr float kNeedle = 3.0F;     // the line in the middle of the ruler
   constexpr float kTick = 1.5F;
   constexpr float kValueW = 36.0F;    // room for "−45.0°", so the ruler stays put
   constexpr auto kDoubleClick = std::chrono::milliseconds(400);
+
+  // A line that grows from left to right.
+  constexpr std::string_view kWedge = R"(
+precision highp float;
+uniform float u_width;
+uniform float u_height;
+uniform float u_inset;
+uniform float u_thin;
+uniform float u_thick;
+uniform float u_r;
+uniform float u_g;
+uniform float u_b;
+uniform float u_a;
+uniform float u_opacity;
+uniform sampler2D u_texture;
+varying vec2 v_texcoord;
+void main() {
+  vec2 at = (v_texcoord - vec2(0.0, 0.5)) * vec2(u_width, u_height);
+  float right = u_width - u_inset - u_thick;
+  float t = clamp((at.x - u_inset) / max(right - u_inset, 1.0), 0.0, 1.0);
+  float half_height = mix(u_thin, u_thick, t);
+  float end = max(max(u_inset - at.x, at.x - right), 0.0);
+  float distance = length(vec2(end, at.y)) - half_height;
+  float a = clamp(0.5 - distance, 0.0, 1.0) * u_a * u_opacity;
+  gl_FragColor = vec4(vec3(u_r, u_g, u_b) * a, a);
+}
+)";
 
   ColorSpec role(ColorRole r, float alpha = 1.0F) { return colorSpecFromRole(r, alpha); }
   float corner(float s) { return Style::scaledRadius(Tokens::radiusR8, s); }
@@ -65,7 +93,7 @@ namespace {
 } // namespace
 
 PhotoDial::PhotoDial(float scale, Look look) : m_s(scale), m_look(std::move(look)) {
-  const bool ruler = m_look.sweep == nullptr;
+  const bool ruler = m_look.sweep == nullptr && !m_look.wedge;
   addChild(ui::label({.out = &m_name, .text = m_look.name, .fontSize = Style::fontSizeCaption * m_s,
                       .fontWeight = FontWeight::SemiBold, .color = role(ruler ? ColorRole::Label2 : ColorRole::Label1), .maxLines = 1}));
   addChild(ui::label({.out = &m_text, .fontSize = Style::fontSizeCaption * m_s, .fontWeight = FontWeight::Medium,
@@ -77,7 +105,17 @@ PhotoDial::PhotoDial(float scale, Look look) : m_s(scale), m_look(std::move(look
     m_ticks = addChild(std::move(ticks));
     m_mark = static_cast<Box*>(addChild(ui::box({.fill = role(ColorRole::AccentText), .radius = kNeedle * m_s / 2.0F})));
   } else {
+    if (m_look.wedge) {
+      m_plate = static_cast<Box*>(addChild(ui::box({.fill = role(ColorRole::Fill1), .radius = corner(m_s)})));
+      for (Label*& letter : m_letters) {
+        addChild(ui::label({.out = &letter, .text = std::string("A"), .fontSize = (&letter == &m_letters[0] ? Style::fontSizeCaption : Style::fontSizeCaption * 2.0F) * m_s,
+                            .fontWeight = FontWeight::SemiBold, .color = role(ColorRole::Label1), .maxLines = 1}));
+      }
+    }
     m_strip = static_cast<TextureShaderNode*>(addChild(std::make_unique<TextureShaderNode>()));
+    if (m_look.wedge) {
+      m_strip->setFragment(kWedge);
+    }
     m_mark = static_cast<Box*>(addChild(ui::box({.fill = role(ColorRole::Label3), .radius = Tokens::spaceP2 * m_s})));
     m_shade = static_cast<Box*>(addChild(ui::box({.radius = corner(m_s) + ((kRingOut + 1.0F) * m_s)})));
     m_shade->setBorder(kDark, m_s);
@@ -133,25 +171,41 @@ void PhotoDial::setEnabled(bool enabled) {
 
 void PhotoDial::show(float value) {
   m_value = value;
-  std::string text = m_look.whole ? std::format("{:.0f}", value * m_look.shown) : signedText(value * m_look.shown, m_look.digits, m_look.unit);
+  std::string text = !centred() ? std::format("{:.0f}", value * m_look.shown) : signedText(value * m_look.shown, m_look.digits, m_look.unit);
   if (text.empty() && m_strip == nullptr) {
     text = "0" + m_look.unit; // the ruler alone says where it stands
   }
   m_text->setText(text);
-  accessibleState().value = AccessibleValue{.current = value * m_look.shown, .minimum = least() * m_look.shown,
+  accessibleState().value = AccessibleValue{.current = value * m_look.shown, .minimum = m_look.least * m_look.shown,
                                             .maximum = m_look.reach * m_look.shown, .step = m_look.step * m_look.shown};
+  markLayoutDirty();
+}
+
+void PhotoDial::setWedge(const std::string& name, float least, float reach, float rest, bool letters) {
+  m_look.name = name;
+  m_look.least = least;
+  m_look.reach = reach;
+  m_look.rest = rest;
+  m_name->setText(name);
+  accessibleState().name = name;
+  for (Label* letter : m_letters) {
+    letter->setVisible(letters);
+  }
   markLayoutDirty();
 }
 
 void PhotoDial::setPicture(TextureHandle picture) {
   if (m_strip != nullptr) {
-    m_strip->setTexture(picture.id);
+    m_strip->setTexture(picture.id); // a wedge only needs any texture to be drawn at all
+    if (m_look.wedge) {
+      return;
+    }
     photo_shader::setUp(*m_strip, aspectOf(picture));
   }
 }
 
 void PhotoDial::setGrade(const photo_edit::Grade& grade) {
-  if (m_strip != nullptr) {
+  if (m_strip != nullptr && !m_look.wedge) {
     photo_shader::setGrade(*m_strip, grade, m_look.sweep, kRing * m_s / 2.0F);
   }
 }
@@ -169,11 +223,11 @@ bool PhotoDial::key(std::uint32_t sym) {
   } else if (KeySymbol::isPageUp(sym)) {
     stepBy(10.0F);
   } else if (KeySymbol::isHome(sym)) {
-    stepTo(least());
+    stepTo(m_look.least);
   } else if (KeySymbol::isEnd(sym)) {
     stepTo(m_look.reach);
   } else if (KeySymbol::isBackspaceOrDelete(sym)) {
-    stepTo(rest());
+    stepTo(m_look.rest);
   } else {
     return false;
   }
@@ -218,7 +272,26 @@ void PhotoDial::doLayout(Renderer& renderer) {
   m_body = {.x = 0.0F, .y = (kHead + kGap) * s, .width = w, .height = kBody * s};
   place(m_strip, 0.0F, m_body.y, w, m_body.height);
   photo_shader::setShape(*m_strip, corner(s));
-  m_mark->setVisible(!m_look.whole);
+  if (m_plate != nullptr) {
+    const bool letters = m_letters[0]->visible();
+    place(m_plate, 0.0F, m_body.y, w, m_body.height);
+    const Color line = resolveColorSpec(role(ColorRole::Label1, letters ? 0.3F : 0.6F));
+    m_strip->setUniform("u_r", line.r);
+    m_strip->setUniform("u_g", line.g);
+    m_strip->setUniform("u_b", line.b);
+    m_strip->setUniform("u_a", line.a);
+    m_strip->setUniform("u_inset", (letters ? 40.0F : 18.0F) * s);
+    m_strip->setUniform("u_thin", 0.5F * s);
+    m_strip->setUniform("u_thick", (letters ? 3.0F : 8.0F) * s);
+    float at = 14.0F * s;
+    for (Label* letter : m_letters) {
+      const LayoutSize size = letter->Node::measure(renderer, LayoutConstraints::available(w, m_body.height));
+      const float half = size.width / 2.0F;
+      letter->arrange(renderer, {.x = at - half + (letter == m_letters[0] ? Tokens::spaceP4 * s : -Tokens::spaceP8 * s), .y = m_body.y + ((m_body.height - size.height) / 2.0F), .width = size.width, .height = size.height});
+      at = w - (14.0F * s);
+    }
+  }
+  m_mark->setVisible(centred());
   place(m_mark, (w / 2.0F) - pad, m_body.y - (6.0F * s), 4.0F * s, 4.0F * s);
   const float out = kRingOut * s;
   const float x = markX() - (kRing * s / 2.0F);
@@ -228,16 +301,16 @@ void PhotoDial::doLayout(Renderer& renderer) {
   syncRing();
 }
 
-float PhotoDial::clamped(float v) const { return std::clamp(v, least(), m_look.reach); }
+float PhotoDial::clamped(float v) const { return std::clamp(v, m_look.least, m_look.reach); }
 
 float PhotoDial::markX() const {
   const float half = kRing * m_s / 2.0F;
   return m_strip == nullptr ? m_body.x + (m_body.width / 2.0F)
-                            : half + ((m_value - least()) * perUnit());
+                            : half + ((m_value - m_look.least) * perUnit());
 }
 
 float PhotoDial::perUnit() const {
-  return m_strip == nullptr ? kPerDegree * m_s : std::max(1.0F, m_body.width - (kRing * m_s)) / (m_look.reach - least());
+  return m_strip == nullptr ? kPerDegree * m_s : std::max(1.0F, m_body.width - (kRing * m_s)) / (m_look.reach - m_look.least);
 }
 
 void PhotoDial::press(float x, bool pressed) {
@@ -250,7 +323,7 @@ void PhotoDial::press(float x, bool pressed) {
   const auto now = std::chrono::steady_clock::now();
   if (now - m_pressedAt < kDoubleClick && std::abs(x - m_pressX) < 4.0F * m_s) {
     m_pressedAt = {};
-    stepTo(rest());
+    stepTo(m_look.rest);
     return;
   }
   m_pressedAt = now;
@@ -261,7 +334,7 @@ void PhotoDial::press(float x, bool pressed) {
     onBegin();
   }
   if (m_strip != nullptr && std::abs(x - markX()) > kRing * m_s / 2.0F) {
-    m_pressValue = least() + ((x - (kRing * m_s / 2.0F)) / perUnit()); // a press on the strip brings the ring there
+    m_pressValue = m_look.least + ((x - (kRing * m_s / 2.0F)) / perUnit()); // a press on the strip brings the ring there
     drag(x);
   }
 }
@@ -270,8 +343,8 @@ void PhotoDial::drag(float x) {
   // The ruler's own marks follow the pointer, so the value goes the other way.
   const bool ruler = m_strip == nullptr;
   float v = m_pressValue + ((ruler ? m_pressX - x : x - m_pressX) / perUnit());
-  if (std::abs(v - rest()) < (ruler ? 0.25F : 0.03F)) {
-    v = rest(); // as taken is easy to find again
+  if (std::abs(v - m_look.rest) < (ruler ? 0.25F : 0.03F)) {
+    v = m_look.rest; // as taken is easy to find again
   }
   const float fine = ruler ? 10.0F : 100.0F;
   if (onChange) {
@@ -323,7 +396,12 @@ PhotoTile::PhotoTile(float scale, Look look, std::function<void()> onPress)
   addChild(ui::label({.out = &m_name, .text = m_look.name, .fontSize = Style::fontSizeCaption * m_s,
                       .fontWeight = FontWeight::Medium, .color = role(ColorRole::Label2), .maxLines = 1}));
   m_plate = static_cast<Box*>(addChild(ui::box({.fill = role(ColorRole::Fill1), .radius = corner(m_s)})));
-  if (!m_look.glyph.empty()) {
+  if (m_look.ink) {
+    const auto part = [&](int shift) { return static_cast<float>((*m_look.ink >> shift) & 255) / 255.0F; };
+    m_plate->setFill(Color{part(16), part(8), part(0), 1.0F});
+    m_plate->setBorder(role(ColorRole::Label1, 0.2F), std::max(1.0F, m_s / 2.0F));
+    m_plate->setRadius(kInk * m_s / 2.0F);
+  } else if (!m_look.glyph.empty()) {
     auto glyph = std::make_unique<Glyph>();
     glyph->setGlyph(m_look.glyph);
     glyph->setGlyphSize(Tokens::sizeSymbolL * m_s);
@@ -342,7 +420,7 @@ PhotoTile::PhotoTile(float scale, Look look, std::function<void()> onPress)
   } else {
     m_picture = static_cast<TextureShaderNode*>(addChild(std::make_unique<TextureShaderNode>()));
   }
-  m_ring = static_cast<Box*>(addChild(ui::box({.radius = corner(m_s) + (Tokens::spaceP4 * m_s)})));
+  m_ring = static_cast<Box*>(addChild(ui::box({.radius = (m_look.ink ? kInk * m_s / 2.0F : corner(m_s)) + (Tokens::spaceP4 * m_s)})));
   m_ring->setBorder(role(ColorRole::AccentText), Tokens::spaceP2 * m_s);
   auto area = std::make_unique<InputArea>();
   area->setFocusable(true);
@@ -361,7 +439,7 @@ PhotoTile::PhotoTile(float scale, Look look, std::function<void()> onPress)
   area->setOnEnter([this](const InputArea::PointerData&) { sync(); });
   area->setOnLeave([this] { sync(); });
   m_area = static_cast<InputArea*>(addChild(std::move(area)));
-  setAccessible({.role = m_look.choice ? AccessibleRole::RadioButton : AccessibleRole::Button, .name = m_look.name, .actionName = "press"});
+  setAccessible({.role = m_look.choice ? AccessibleRole::RadioButton : AccessibleRole::Button, .name = m_look.spoken.empty() ? m_look.name : m_look.spoken, .actionName = "press"});
   sync();
 }
 
@@ -435,7 +513,17 @@ void PhotoTile::doLayout(Renderer& renderer) {
   // A name a little wider than its tile may use the gap beside it.
   const LayoutSize name = m_name->Node::measure(renderer, LayoutConstraints::available(w + (Tokens::spaceP16 * m_s), headH));
   m_name->arrange(renderer, {.x = std::round((w - name.width) / 2.0F), .y = 0.0F, .width = name.width, .height = headH});
-  place(m_plate, 0.0F, top, w, h);
+  const float out = Tokens::spaceP4 * m_s;
+  if (m_look.ink) {
+    const float round = kInk * m_s;
+    const float x = std::round((w - round) / 2.0F);
+    const float y = std::round(top + ((h - round) / 2.0F));
+    place(m_plate, x, y, round, round);
+    place(m_ring, x - out, y - out, round + out + out, round + out + out);
+  } else {
+    place(m_plate, 0.0F, top, w, h);
+    place(m_ring, -out, top - out, w + out + out, h + out + out);
+  }
   if (m_picture != nullptr) {
     place(m_picture, 0.0F, top, w, h);
     photo_shader::setShape(*m_picture, corner(m_s));
@@ -451,15 +539,15 @@ void PhotoTile::doLayout(Renderer& renderer) {
     m_frame->setSize(fw, fh);
     m_frame->layout(renderer);
   }
-  const float out = Tokens::spaceP4 * m_s;
-  place(m_ring, -out, top - out, w + (2.0F * out), h + (2.0F * out));
   place(m_area, 0.0F, 0.0F, w, height());
   sync();
 }
 
 void PhotoTile::sync() {
   m_ring->setVisible(m_on);
-  m_plate->setFill(role(m_area != nullptr && m_area->hovered() ? ColorRole::Fill2 : ColorRole::Fill1));
+  if (!m_look.ink) {
+    m_plate->setFill(role(m_area != nullptr && m_area->hovered() ? ColorRole::Fill2 : ColorRole::Fill1));
+  }
   m_name->setColor(role(m_on ? ColorRole::Label1 : ColorRole::Label2));
   if (m_area != nullptr) {
     accessibleState().checked = m_look.choice ? std::optional(m_on) : std::nullopt;

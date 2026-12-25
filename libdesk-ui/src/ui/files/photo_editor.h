@@ -5,6 +5,7 @@
 #include "ui/controls/context_menu.h"
 #include "ui/files/photo_dial.h"
 #include "ui/files/photo_edit.h"
+#include "ui/files/photo_ink.h"
 
 #include <array>
 #include <chrono>
@@ -43,8 +44,8 @@ public:
   enum class Shape : std::uint8_t { Free, Original, Square, R4x3, R3x2, R16x9, R5x4 };
 
   // What the bottom bar shows.
-  enum class Group : std::uint8_t { Crop, Light, Color, Looks };
-  static constexpr std::size_t kGroups = 4;
+  enum class Group : std::uint8_t { Crop, Light, Color, Looks, Draw };
+  static constexpr std::size_t kGroups = 5;
 
   struct Step {
     photo_edit::Recipe recipe;
@@ -66,6 +67,7 @@ public:
     photo_edit::Recipe opened;   // what the file on disk holds
     Step now;
     Group group = Group::Light;
+    PhotoInk::Brush brush;
     std::vector<Step> undo;
     std::vector<Step> redo;
     std::shared_ptr<const void> source; // the host's own
@@ -81,6 +83,7 @@ public:
     std::function<void(std::vector<ContextMenuControlEntry> entries, float sceneX, float sceneY,
                        std::function<void(std::int32_t)> activated)>
         menu;
+    std::function<void(InputArea*)> focus;
   };
 
   PhotoEditor(float scale, Host host, std::shared_ptr<Session> session);
@@ -131,7 +134,10 @@ private:
   void setShape(Shape shape, bool upright);
   void pressShape(Shape shape, bool upright);
   void show(Group group);
+  void syncInk();
+  [[nodiscard]] bool marking() const { return m_session->group == Group::Draw; }
   void saveMenu();
+  void ask(Ask what);
   void before(bool held);
   void nudgeCrop(float dx, float dy, bool size);
   void refresh();
@@ -159,6 +165,7 @@ private:
   photo_edit::Picture m_turned; // the preview after its turns and mirror
   std::optional<std::pair<int, bool>> m_turnedFor;
   TextureHandle m_small{}; // the same photo for the strips and tiles
+  int m_turnedCount = 0; // its changes
   TextureHandle m_texture{};
   bool m_painted = false; // the texture holds m_turned
   std::optional<photo_edit::Grade> m_autoLight; // what Auto gives this photo
@@ -196,7 +203,7 @@ private:
   Button* m_saveMore = nullptr;
   Node* m_saveLine = nullptr;
   Flex* m_bar = nullptr;
-  Box* m_line = nullptr;   // between two kinds of controls
+  std::array<Box*, 2> m_lines{}; // between two kinds of controls
   Flex* m_level = nullptr; // under the straighten ruler
   PhotoDial* m_straighten = nullptr;
   std::vector<PhotoDial*> m_dials; // the strips
@@ -211,6 +218,14 @@ private:
     bool upright;
   };
   std::vector<ShapeTile> m_shapes;
+  struct ToolTile {
+    PhotoTile* tile;
+    PhotoInk::Kind kind;
+  };
+  std::vector<ToolTile> m_drawTools;
+  std::vector<PhotoTile*> m_inks;
+  PhotoDial* m_size = nullptr;
+  PhotoInk* m_ink = nullptr;
   std::array<std::vector<Node*>, kGroups> m_cells; // the bar's controls, in the order of kCells
 
   Step m_from; // where the running change began

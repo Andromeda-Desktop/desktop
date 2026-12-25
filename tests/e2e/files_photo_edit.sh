@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Photo edits in the Gallery (rulebook 9.17). Fails when:
 #   - E does not open the editor on the photo, or a sideways phone photo does not stand upright in it,
-#   - a drag of a corner does not crop, a drag of a strip does not brighten, 1, 3 and 4 do not open Crop, Color and
-#     Looks, No Color does not take the colours and bring them back, a look is not chosen, or Ctrl+Z and Ctrl+Shift+Z do not step,
+#   - a drag of a corner does not crop, a drag of a strip does not brighten, 1 and 3 to 5 do not open Crop,
+#     Color, Looks and Draw, No Color does not take the colours and bring them back, a look is not chosen, or Ctrl+Z and Ctrl+Shift+Z do not step,
+#   - a drag in Draw does not draw, or a typed text does not land on the photo,
 #   - the saved photo has another light than the editor showed,
 #   - Delete reaches the photo below the editor,
 #   - Ctrl+S does not write the edit over the photo, or loses its date, its place or the untouched file,
@@ -100,6 +101,23 @@ wait_log "$m" "geometry photo-edit look-gold " || fail "4 did not open the looks
 read -r x y <<< "$(at look-gold)"
 m=$(mark); run "$POINTER" 1280 720 move "$x" "$y" click 272 > /dev/null
 wait_log "$m" "photo edit .* look gold 1.00" || fail "a press on Gold did not choose it"
+# part LEFT TOP RIGHT BOTTOM: a drag over a part of the photo, in hundredths of it.
+part() {
+  local l t r b
+  read -r l t r b <<< "$(at crop-start) $(at crop-end)"
+  drag $((l + (r - l) * $1 / 100)) $((t + (b - t) * $2 / 100)) $(((r - l) * ($3 - $1) / 100)) $(((b - t) * ($4 - $2) / 100))
+}
+press() { local x y; read -r x y <<< "$(at "$1")"; run "$POINTER" 1280 720 move "$x" "$y" click 272 > /dev/null; }
+m=$(mark); keys tap 6                          # 5: Draw
+wait_log "$m" "geometry photo-edit tool-box " || fail "5 did not open the drawing tools"
+press tool-box
+m=$(mark); part 25 25 40 40
+wait_log "$m" "photo edit .* marks 1 last box" || fail "a drag did not draw a box"
+press tool-text
+read -r l t r b <<< "$(at crop-start) $(at crop-end)"
+run "$POINTER" 1280 720 move $(((l + r) / 2)) $((t + (b - t) / 6)) click 272 > /dev/null
+m=$(mark); keys tap 35 tap 23 tap 28            # hi, Enter
+wait_log "$m" "photo edit .* marks 2 last text" || fail "a typed text is not on the photo"
 m=$(mark); keys tap 2                          # 1: Crop
 wait_log "$m" "geometry photo-edit shape-2 " || fail "1 did not open the crop"
 read -r x y <<< "$(at straighten)"
@@ -109,9 +127,9 @@ shot 2-edited
 middle="$(at crop-start) $(at crop-end)"
 m=$(mark); keys tap 111; sleep 0.3            # Delete
 [[ -f $SRC/A_lake.jpg ]] || fail "Delete in the editor reached the photo"
-keys mod control tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 mod none           # Ctrl+Z, six steps
+keys mod control tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 mod none  # Ctrl+Z, eight steps
 wait_log "$m" "geometry photo-edit crop-start " || true
-keys mod control+shift tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 mod none  # and again
+keys mod control+shift tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 mod none  # and again
 
 m=$(mark); keys mod control tap 31 mod none   # Ctrl+S
 wait_log "$m" "photo edit saved A_lake.jpg original 1" 10 || fail "Ctrl+S did not save the edit"

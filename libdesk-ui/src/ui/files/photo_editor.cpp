@@ -82,7 +82,19 @@ namespace {
   constexpr Cell kLook{.least = 48.0F, .wide = 80.0F};
   constexpr std::array kLookCells{kLook, kLook, kLook, kLook, kLook, kLook, kLook, kLook, Cell{.least = 88.0F, .strip = true, .line = true}};
   static_assert(kLookCells.size() == photo_edit::kLooks.size() + 1);
-  constexpr std::array<std::span<const Cell>, PhotoEditor::kGroups> kCells{kCropCells, kLightCells, kColorCells, kLookCells};
+  constexpr Cell kTool{.least = 44.0F, .wide = 56.0F};
+  constexpr Cell kColour{.least = 32.0F, .wide = 40.0F};
+  constexpr Cell kSpareColour{.least = 32.0F, .wide = 40.0F, .spare = true};
+  constexpr std::array kDrawCells{kTool, kTool, kTool, kTool, kTool, Cell{.least = 32.0F, .wide = 40.0F, .line = true}, kColour, kColour, kSpareColour,
+                                  kSpareColour, kColour, kSpareColour, Cell{.least = 88.0F, .strip = true, .line = true}};
+  constexpr std::array<std::span<const Cell>, PhotoEditor::kGroups> kCells{kCropCells, kLightCells, kColorCells, kLookCells, kDrawCells};
+
+  struct Ink {
+    std::uint32_t rgb;
+    const char* name;
+  };
+  constexpr std::array<Ink, 7> kInks{{{0xFFFFFF, "white"}, {0x17171B, "black"}, {0xE5372C, "red"}, {0xF39A17, "orange"}, {0x2F9E4F, "green"},
+                                      {0x2F7DF0, "blue"}, {0x7A55E8, "purple"}}};
 
   // How the controls of a bar stand in rows, from its inner width in unscaled px.
   struct Bar {
@@ -102,13 +114,18 @@ namespace {
     for (const bool spares : {true, false, true}) {
       bar.spares = spares;
       bar.starts = {0};
+      std::size_t kind = 0; // where the last kind of controls began: a row ends there rather than inside it
       float x = 0.0F;
       for (std::size_t i = 0; i < cells.size(); ++i) {
         if (cells[i].spare && !spares) {
           continue;
         }
+        if (lined(cells, i, spares)) {
+          kind = i;
+        }
         const float before = x > 0.0F ? gapBefore(cells, i, bar) : 0.0F;
         if (x > 0.0F && x + before + cells[i].least > inner) {
+          i = kind > bar.starts.back() ? kind : i;
           bar.starts.push_back(i);
           x = cells[i].least;
         } else {
@@ -273,6 +290,23 @@ void PhotoEditor::buildStage() {
   m_cropRing->setBorder(focusRingColorSpec(), Style::focusRingWidth);
   m_cropRing->setVisible(false);
 
+  m_ink = static_cast<PhotoInk*>(addChild(std::make_unique<PhotoInk>(
+      m_scale,
+      PhotoInk::Host{.begin = [this] { begin(); },
+                     .change = [this](std::vector<photo_edit::Mark> marks) {
+                       Step next = m_session->now;
+                       next.recipe.marks = photo_edit::cleanedMarks(std::move(marks));
+                       change(std::move(next));
+                     },
+                     .end = [this] { end(); },
+                     .picked = [this] { syncInk(); },
+                     .focus = [this](InputArea* area) {
+                       if (m_host.focus) {
+                         m_host.focus(area);
+                       }
+                     }},
+      m_session->brush)));
+
   auto chip = std::make_unique<Flex>();
   chip->setDirection(FlexDirection::Horizontal);
   chip->setAlign(FlexAlign::Center);
@@ -317,7 +351,7 @@ void PhotoEditor::buildTitle() {
   title->setPadding(0.0F, Tokens::spaceP4 * s);
   title->setMinHeight(kCapsuleH * s);
   title->setMaxHeight(kCapsuleH * s);
-  title->addChild(tool(&m_cancel, "x", {}, i18n::tr("desk.photo.cancel"), s, [this] { m_host.ask(Ask::Cancel); }));
+  title->addChild(tool(&m_cancel, "x", {}, i18n::tr("desk.photo.cancel"), s, [this] { ask(Ask::Cancel); }));
   auto text = std::make_unique<Flex>();
   text->setDirection(FlexDirection::Vertical);
   text->setJustify(FlexJustify::Center);
@@ -353,7 +387,8 @@ namespace {
   };
   constexpr std::array<GroupLook, PhotoEditor::kGroups> kGroupLooks{{
       {"crop", "crop", "desk.photo.group.crop"}, {"light", "sun", "desk.photo.group.light"}, {"color", "droplet", "desk.photo.group.color"},
-      {"looks", "color-filter", "desk.photo.group.looks"}}};
+      {"looks", "color-filter", "desk.photo.group.looks"},
+      {"draw", "pencil", "desk.photo.group.draw"}}};
 } // namespace
 
 void PhotoEditor::buildPicker() {
@@ -399,7 +434,7 @@ void PhotoEditor::buildSave() {
                        .minHeight = kCapsuleH * s, .maxHeight = kCapsuleH * s, .paddingV = 0.0F, .paddingH = padding,
                        .radius = kCapsuleH * s / 2.0F, .onClick = std::move(onClick)});
   };
-  bar->addChild(part(&m_save, i18n::tr("desk.photo.save"), std::nullopt, i18n::tr("desk.photo.save-tip"), Tokens::spaceP16 * s, [this] { m_host.ask(Ask::Save); }));
+  bar->addChild(part(&m_save, i18n::tr("desk.photo.save"), std::nullopt, i18n::tr("desk.photo.save-tip"), Tokens::spaceP16 * s, [this] { ask(Ask::Save); }));
   m_save->label()->setFontWeight(FontWeight::SemiBold);
   auto line = ui::box({.width = std::max(1.0F, std::round(s)), .height = Tokens::spaceP16 * s});
   line->setFill(role(ColorRole::OnAccent, 0.35F));
@@ -445,7 +480,9 @@ void PhotoEditor::buildControls() {
                          });
   m_bar = static_cast<Flex*>(addChild(capsule(s, Style::scaledRadius(Tokens::radiusR20, s))));
 
-  m_line = static_cast<Box*>(addChild(ui::box({.fill = role(ColorRole::Separator)})));
+  for (Box*& line : m_lines) {
+    line = static_cast<Box*>(addChild(ui::box({.fill = role(ColorRole::Separator)})));
+  }
 
   auto& crop = m_cells[static_cast<std::size_t>(Group::Crop)];
   const auto shape = [&](Shape which, bool upright) {
@@ -490,12 +527,71 @@ void PhotoEditor::buildControls() {
     m_looks[i] = addTile({.id = "look-" + name, .name = i18n::tr("desk.photo.look." + name), .choice = true}, [this, i] { chooseLook(static_cast<int>(i)); });
     looks.push_back(m_looks[i]);
   }
-  m_strength = m_dials.emplace_back(addDial({.id = "strength", .name = i18n::tr("desk.photo.strength"), .sweep = &photo_edit::Grade::strength, .whole = true},
+  m_strength = m_dials.emplace_back(addDial({.id = "strength", .name = i18n::tr("desk.photo.strength"), .sweep = &photo_edit::Grade::strength, .least = 0.0F, .rest = 1.0F},
                                             [](Step step, float v) {
                                               step.recipe.grade.strength = v;
                                               return step;
                                             }));
   looks.push_back(m_strength);
+
+  using Kind = PhotoInk::Kind;
+  auto& draw = m_cells[static_cast<std::size_t>(Group::Draw)];
+  const auto pen = [&](std::vector<Node*>& in, Kind kind, std::string glyph) {
+    const std::string name = photo_edit::kMarkNames[static_cast<std::size_t>(kind)];
+    PhotoTile* tile = addTile({.id = "tool-" + name, .name = i18n::tr("desk.photo.tool." + name), .glyph = std::move(glyph), .choice = true}, [this, kind] {
+      m_ink->setTool(kind);
+      syncInk();
+    });
+    m_drawTools.push_back({.tile = tile, .kind = kind});
+    in.push_back(tile);
+  };
+  pen(draw, Kind::Pen, "pencil");
+  pen(draw, Kind::Marker, "highlight");
+  pen(draw, Kind::Arrow, "arrow-up-right");
+  pen(draw, Kind::Text, "letter-t");
+  pen(draw, Kind::Box, "square");
+  for (const Ink& ink : kInks) {
+    const std::string name = i18n::tr(std::format("desk.photo.ink.{}", ink.name));
+    m_inks.push_back(addTile({.id = std::format("ink-{}", ink.name), .name = m_inks.empty() ? i18n::tr("desk.photo.ink.title") : std::string(), .tip = name,
+                              .choice = true, .ink = ink.rgb, .spoken = name},
+                             [this, rgb = ink.rgb] {
+                               m_ink->setInk(rgb);
+                               syncInk();
+                             }));
+    draw.push_back(m_inks.back());
+  }
+  m_size = static_cast<PhotoDial*>(addChild(std::make_unique<PhotoDial>(s, PhotoDial::Look{.id = "size", .name = {}, .step = 1.0F, .shown = 1.0F, .wedge = true})));
+  m_size->onBegin = [this] { begin(); };
+  m_size->onChange = [this](float v) {
+    m_ink->setThickness(v / 1000.0F);
+    m_size->show(v);
+    refresh();
+  };
+  m_size->onEnd = [this] { end(); };
+  m_size->onStep = [this](const void*, float v) {
+    begin();
+    m_size->onChange(v);
+    end();
+  };
+  draw.push_back(m_size);
+}
+
+// The Draw bar follows the chosen mark, or say how the next one will be.
+void PhotoEditor::syncInk() {
+  if (m_size == nullptr) {
+    return;
+  }
+  for (const ToolTile& t : m_drawTools) {
+    const auto& brush = m_session->brush;
+    t.tile->setOn(t.kind == (t.kind == PhotoInk::Kind::Blur || t.kind == PhotoInk::Kind::Solid ? brush.hide : brush.draw));
+  }
+  for (std::size_t i = 0; i < m_inks.size(); ++i) {
+    m_inks[i]->setOn(kInks[i].rgb == m_ink->inkNow());
+  }
+  const bool text = m_ink->kindNow() == PhotoInk::Kind::Text;
+  m_size->setWedge(i18n::tr(text ? "desk.photo.text-size" : "desk.photo.thickness"), text ? 15.0F : 1.0F, text ? 150.0F : 20.0F, text ? 40.0F : 5.0F, text);
+  m_size->show(std::round(m_ink->sizeNow() * 1000.0F));
+  refresh();
 }
 
 void PhotoEditor::show(Group group) {
@@ -515,6 +611,10 @@ void PhotoEditor::show(Group group) {
       cell->setVisible(on);
     }
   }
+  m_level->setVisible(!marking());
+  m_straighten->setVisible(!marking());
+  m_ink->setMode(m_session->ready && group == Group::Draw ? PhotoInk::Mode::Draw : PhotoInk::Mode::Off);
+  syncInk();
   kLog.debug("photo edit group {}", kGroupLooks[static_cast<std::size_t>(group)].id); // tests/e2e/files_photo_edit.sh
   refresh();
 }
@@ -523,12 +623,14 @@ bool PhotoEditor::changedIn(Group group, const Recipe& r) {
   switch (group) {
   case Group::Crop: {
     Recipe frame = r;
+    frame.marks.clear();
     frame.grade = {};
     return !frame.untouched();
   }
   case Group::Light: return !r.grade.lightUntouched();
   case Group::Color: return !r.grade.colorUntouched();
   case Group::Looks: return r.grade.look != 0;
+  case Group::Draw: return std::ranges::any_of(r.marks, [](const auto& mark) { return !mark.hides(); });
   }
   return false;
 }
@@ -579,9 +681,10 @@ void PhotoEditor::end() {
     m_session->redo.clear();
     const Recipe& r = m_session->now.recipe;
     const auto& g = r.grade;
-    kLog.debug("photo edit turns {} mirror {} degrees {:.1f} crop {:.3f} {:.3f} {:.3f} {:.3f} light {:.2f} {:.2f} {:.2f} {:.2f} color {:.2f} {:.2f} {:.2f} look {} {:.2f}",
+    kLog.debug("photo edit turns {} mirror {} degrees {:.1f} crop {:.3f} {:.3f} {:.3f} {:.3f} light {:.2f} {:.2f} {:.2f} {:.2f} color {:.2f} {:.2f} {:.2f} look {} {:.2f} marks {}{}",
                r.turns, r.mirror ? 1 : 0, r.degrees, r.cx, r.cy, r.cw, r.ch, g.brightness, g.contrast, g.highlights, g.shadows, g.color,
-               g.warmth, g.tint, photo_edit::kLooks[static_cast<std::size_t>(g.look)].name, g.strength); // tests/e2e/files_photo_edit.sh
+               g.warmth, g.tint, photo_edit::kLooks[static_cast<std::size_t>(g.look)].name, g.strength,
+               r.marks.size(), r.marks.empty() ? std::string() : std::format(" last {}", photo_edit::kMarkNames[static_cast<std::size_t>(r.marks.back().kind)])); // tests/e2e/files_photo_edit.sh
   }
   syncControls();
 }
@@ -590,7 +693,7 @@ void PhotoEditor::change(Step next) {
   if (!live() || next == m_session->now) {
     return;
   }
-  m_session->now = next;
+  m_session->now = std::move(next);
   showValues();
   refresh();
 }
@@ -605,6 +708,7 @@ void PhotoEditor::once(const std::function<Step(Step)>& edit) {
 }
 
 void PhotoEditor::undo() {
+  m_ink->finishText();
   if (!live() || m_changing || m_session->undo.empty()) {
     return;
   }
@@ -617,6 +721,7 @@ void PhotoEditor::undo() {
 }
 
 void PhotoEditor::redo() {
+  m_ink->finishText();
   if (!live() || m_changing || m_session->redo.empty()) {
     return;
   }
@@ -745,7 +850,7 @@ void PhotoEditor::saveMenu() {
       return;
     }
     if (id == 1 || id == 2) {
-      m_host.ask(id == 1 ? Ask::Save : Ask::SaveCopy);
+      ask(id == 1 ? Ask::Save : Ask::SaveCopy);
     } else if (id == 3) {
       reset();
     }
@@ -785,6 +890,9 @@ bool PhotoEditor::onKey(const KeyboardEvent& event) {
     return false;
   }
   const std::uint32_t mods = event.modifiers & (KeyMod::Ctrl | KeyMod::Shift | KeyMod::Alt);
+  if (marking() && live() && m_ink->onKey(event)) {
+    return true;
+  }
   // Space or Enter on a button that the keyboard reached belongs to that button. It is pressed from here: past this
   // point the keys are the folder's, where Enter opens the photo.
   if (KeySymbol::isEnterOrSpace(event.sym)) {
@@ -823,7 +931,7 @@ bool PhotoEditor::onKey(const KeyboardEvent& event) {
     } else if (KeySymbol::isBackspaceOrDelete(event.sym) && !shift && !event.repeat) {
       reset();
     } else if (sym == XKB_KEY_s && !event.repeat) {
-      m_host.ask(shift ? Ask::SaveCopy : Ask::Save);
+      ask(shift ? Ask::SaveCopy : Ask::Save);
     } else if (!shift && (sym == XKB_KEY_q || sym == XKB_KEY_w)) {
       return false; // the window's own
     }
@@ -837,7 +945,7 @@ bool PhotoEditor::onKey(const KeyboardEvent& event) {
   }
   if (KeySymbol::isEscape(event.sym)) {
     if (!event.repeat) {
-      m_host.ask(Ask::Cancel);
+      ask(Ask::Cancel);
     }
     return true;
   }
@@ -849,12 +957,17 @@ bool PhotoEditor::onKey(const KeyboardEvent& event) {
       return true;
     }
   }
+  if (m_size->focused() && m_size->key(event.sym)) {
+    return true;
+  }
   const float dx = KeySymbol::isLeft(event.sym) ? -1.0F : KeySymbol::isRight(event.sym) ? 1.0F : 0.0F;
   const float dy = KeySymbol::isUp(event.sym) ? -1.0F : KeySymbol::isDown(event.sym) ? 1.0F : 0.0F;
-  if ((dx != 0.0F || dy != 0.0F) && live()) {
+  if ((dx != 0.0F || dy != 0.0F) && marking()) {
+    // Nothing chosen to move, and the crop is out of reach here.
+  } else if ((dx != 0.0F || dy != 0.0F) && live()) {
     nudgeCrop(dx, dy, mods == KeyMod::Shift);
   } else if (KeySymbol::isEnter(event.sym) && !event.repeat) {
-    m_host.ask(Ask::Save);
+    ask(Ask::Save);
   } else if (sym >= XKB_KEY_1 && sym < XKB_KEY_1 + kGroups && !event.repeat) {
     show(static_cast<Group>(sym - XKB_KEY_1));
   } else if (sym == XKB_KEY_r) {
@@ -867,6 +980,11 @@ bool PhotoEditor::onKey(const KeyboardEvent& event) {
   return true;
 }
 
+void PhotoEditor::ask(Ask what) {
+  m_ink->finishText(); // a text being typed belongs to what is saved
+  m_host.ask(what);
+}
+
 void PhotoEditor::sync() {
   m_painted = false;
   m_turnedFor.reset();
@@ -876,6 +994,7 @@ void PhotoEditor::sync() {
     m_changing = false;
     m_before = false;
   }
+  show(m_session->group); // the pointer draws only on a photo that is here
   syncControls();
 }
 
@@ -891,6 +1010,7 @@ void PhotoEditor::syncControls() {
   for (PhotoTile* tile : m_tiles) {
     tile->setEnabled(on);
   }
+  m_size->setEnabled(on);
   m_beforeButton->setEnabled(on);
   m_undo->setEnabled(on && !at.undo.empty());
   m_redo->setEnabled(on && !at.redo.empty());
@@ -928,6 +1048,9 @@ void PhotoEditor::syncControls() {
 void PhotoEditor::showValues() {
   const Recipe& r = m_session->now.recipe;
   m_straighten->show(r.degrees);
+  m_ink->setMarks(r.marks);
+  m_ink->setRecipe(r);
+  m_size->show(std::round(m_ink->sizeNow() * 1000.0F)); // a text's corner changes it too
   for (PhotoDial* dial : m_dials) {
     dial->show(r.grade.*dial->look().sweep);
     dial->setGrade(r.grade); // a strip shows the photo with the rest of its light
@@ -990,6 +1113,7 @@ void PhotoEditor::doInvalidateGpuResources(Renderer& renderer) {
     }
     *t = {};
   }
+  m_ink->dropTextures(renderer);
   m_painted = false;
   m_outside->setTexture({});
   m_inside->setTexture({});
@@ -1012,6 +1136,7 @@ void PhotoEditor::paint(Renderer& renderer) {
     const Recipe only{.turns = r.turns, .mirror = r.mirror};
     m_turned = photo_edit::render(at.preview.rgba.data(), {.width = at.preview.width, .height = at.preview.height}, only);
     m_turnedFor = turned;
+    m_ink->setPhoto(&m_turned, ++m_turnedCount);
   }
   if (!alive) {
     m_texture = {};
@@ -1027,6 +1152,7 @@ void PhotoEditor::paint(Renderer& renderer) {
   for (PhotoDial* dial : m_dials) {
     dial->setPicture(m_small);
   }
+  m_size->setPicture(m_small);
   for (PhotoTile* tile : m_tiles) {
     tile->setPicture(m_small);
   }
@@ -1039,7 +1165,8 @@ void PhotoEditor::layoutStage(Renderer& renderer) {
   place(m_area, 0.0F, 0.0F, w, h);
   place(m_photoClip, 0.0F, 0.0F, w, h);
   const bool shown = m_session->ready && m_session->preview.width > 0;
-  const bool handles = shown && !m_before;
+  const bool handles = shown && !m_before && !marking();
+  m_ink->setShown(shown && !m_before);
   m_photoClip->setVisible(shown);
   m_cropClip->setVisible(shown);
   m_frame->setVisible(handles);
@@ -1077,11 +1204,16 @@ void PhotoEditor::layoutStage(Renderer& renderer) {
   place(m_outside, m_photoRect.x, m_photoRect.y, width, height);
   photo_shader::setShape(*m_outside, 0.0F);
   m_outside->setRotation(tilt);
-  m_outside->setVisible(!whole && !m_before);
+  m_outside->setVisible(!whole && !m_before && !marking());
   place(m_cropClip, m_cropRect.x, m_cropRect.y, cw, ch);
   place(m_inside, m_photoRect.x - m_cropRect.x, m_photoRect.y - m_cropRect.y, width, height);
   photo_shader::setShape(*m_inside, 0.0F);
   m_inside->setRotation(tilt);
+
+  m_ink->setPosition(0.0F, 0.0F);
+  m_ink->setSize(w, h);
+  m_ink->setPlace({.crop = m_cropRect, .middle = {.x = middleX, .y = middleY}, .longer = std::max(width, height), .degrees = m_before ? 0.0F : r.degrees});
+  m_ink->layout(renderer);
 
   const LayoutRect& c = m_cropRect;
   const float hair = std::max(1.0F, std::round(s));
@@ -1167,7 +1299,8 @@ void PhotoEditor::layoutBars(Renderer& renderer) {
   }
   const float titleRoom = (narrow ? toolsX : pickerX) - gap - edge;
   const float textRoom = titleRoom - barH - (Tokens::spaceP24 * s);
-  m_titleText->setVisible(textRoom > Tokens::spaceP64 * s);
+  m_titleText->setVisible(true);
+  m_titleText->setVisible(textRoom >= std::max(Tokens::spaceP64 * s, m_note->Node::measure(renderer, LayoutConstraints::available(w, barH)).width));
   m_name->setMaxWidth(std::max(1.0F, textRoom));
   m_title->arrange(renderer, {.x = edge, .y = edge, .width = std::min(std::max(barH, titleRoom), widthOf(m_title)), .height = barH});
   m_picker->arrange(renderer, {.x = pickerX, .y = pickerY, .width = pickerW, .height = barH});
@@ -1192,8 +1325,14 @@ void PhotoEditor::layoutCells(Renderer& renderer, std::size_t group, float top) 
       used.push_back(i);
     }
   }
-  m_line->setVisible(false);
-  float y = (top / s) + Tokens::spaceP12;
+  for (Box* line : m_lines) {
+    line->setVisible(false);
+  }
+  std::size_t lines = 0;
+  // Fewer rows than the bar is high for stand in its middle.
+  const auto rows = static_cast<float>(bar.starts.size());
+  const float spare = (barHeight(width(), s) / s) - Tokens::spaceP12 - Tokens::spaceP16 - (rows * photo_dial::height()) - ((rows - 1.0F) * Tokens::spaceP12);
+  float y = (top / s) + Tokens::spaceP12 + (spare / 2.0F);
   for (std::size_t row = 0; row < bar.starts.size(); ++row, y += photo_dial::height() + Tokens::spaceP12) {
     const std::size_t end = row + 1 < bar.starts.size() ? bar.starts[row + 1] : cells.size();
     std::vector<std::size_t> in;
@@ -1218,8 +1357,9 @@ void PhotoEditor::layoutCells(Renderer& renderer, std::size_t group, float top) 
       if (i != in.front()) {
         const float before = gapBefore(cells, i, bar);
         if (lined(cells, i, bar.spares)) {
-          m_line->setVisible(true);
-          place(m_line, std::round((x + (before / 2.0F)) * s), (y + photo_dial::kHead + photo_dial::kGap) * s, std::max(1.0F, std::round(s)), photo_dial::kBody * s);
+          Box* line = m_lines[std::min(lines++, m_lines.size() - 1)];
+          line->setVisible(true);
+          place(line, std::round((x + (before / 2.0F)) * s), (y + photo_dial::kHead + photo_dial::kGap) * s, std::max(1.0F, std::round(s)), photo_dial::kBody * s);
         }
         x += before;
       }
@@ -1274,7 +1414,13 @@ void PhotoEditor::appendGeometry(std::string& out) const {
   for (std::size_t i = 0; i < kGroups; ++i) {
     add(std::format("group-{}", kGroupLooks[i].id), m_groups[i], m_groups[i]->width() / 2.0F, m_groups[i]->height() / 2.0F);
   }
-  m_straighten->appendGeometry(out);
+  if (m_straighten->visible()) {
+    m_straighten->appendGeometry(out);
+  }
+  if (m_size->visible()) {
+    m_size->appendGeometry(out);
+  }
+  m_ink->appendGeometry(out);
   for (const PhotoDial* dial : m_dials) {
     if (dial->visible()) {
       dial->appendGeometry(out);
@@ -1285,7 +1431,7 @@ void PhotoEditor::appendGeometry(std::string& out) const {
       tile->appendGeometry(out);
     }
   }
-  if (m_cropRect.width > 0.0F) {
+  if (m_cropRect.width > 0.0F) { // in Draw it is where the photo is
     add("crop-start", this, m_cropRect.x, m_cropRect.y);
     add("crop-end", this, m_cropRect.x + m_cropRect.width, m_cropRect.y + m_cropRect.height);
   }

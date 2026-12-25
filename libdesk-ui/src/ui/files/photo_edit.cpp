@@ -132,6 +132,35 @@ namespace photo_edit {
     return {.width = part(recipe.cw, t.width), .height = part(recipe.ch, t.height)};
   }
 
+  std::vector<Mark> cleanedMarks(std::vector<Mark> marks) {
+    constexpr std::size_t kLongestText = 2000;
+    constexpr float kFar = 2.0F; // no photo reaches further from its middle than 0.71
+    std::erase_if(marks, [](const Mark& mark) {
+      const std::size_t least = mark.kind == Mark::Kind::Arrow || mark.framed() ? 2 : 1;
+      return mark.points.size() < least || std::ranges::any_of(mark.points, [](const Point& p) { return !std::isfinite(p.x) || !std::isfinite(p.y); });
+    });
+    marks.resize(std::min(marks.size(), kMostMarks));
+    const auto within = [](float v, float low, float high, float fallback) { return std::isfinite(v) ? std::clamp(v, low, high) : fallback; };
+    for (Mark& mark : marks) {
+      mark.points.resize(std::min(mark.points.size(), kMostPoints));
+      for (std::size_t i = 0; i < mark.points.size(); ++i) {
+        const float low = mark.framed() && i == 1 ? 1e-5F : -kFar; // half a size
+        mark.points[i] = {.x = std::clamp(mark.points[i].x, low, kFar), .y = std::clamp(mark.points[i].y, low, kFar)};
+      }
+      if (mark.text.size() > kLongestText) {
+        std::size_t end = kLongestText;
+        while (end > 0 && (static_cast<unsigned char>(mark.text[end]) & 0xC0) == 0x80) {
+          --end; // not in the middle of a letter
+        }
+        mark.text.resize(end);
+      }
+      mark.ink &= 0xFFFFFF;
+      mark.size = within(mark.size, 5e-4F, 0.5F, 0.005F);
+      mark.degrees = within(mark.degrees, -360.0F, 360.0F, 0.0F);
+    }
+    return marks;
+  }
+
   Recipe cleaned(Recipe r, Size photo) {
     const auto within = [](float v, float low, float high, float fallback) {
       return std::isfinite(v) ? std::clamp(v, low, high) : fallback;
@@ -143,6 +172,7 @@ namespace photo_edit {
     }
     r.grade.look = r.grade.look > 0 && r.grade.look < static_cast<int>(kLooks.size()) ? r.grade.look : 0;
     r.grade.strength = r.grade.look == 0 ? 1.0F : within(r.grade.strength, 0.0F, 1.0F, 1.0F);
+    r.marks = cleanedMarks(std::move(r.marks));
     r.cw = within(r.cw, 1e-3F, 1.0F, 1.0F);
     r.ch = within(r.ch, 1e-3F, 1.0F, 1.0F);
     r.cx = within(r.cx, -0.5F, 0.5F, 0.0F);
@@ -184,6 +214,12 @@ namespace photo_edit {
     r.cx = r.cy == 0.0F ? 0.0F : -r.cy;
     r.cy = cx;
     std::swap(r.cw, r.ch);
+    for (Mark& mark : r.marks) {
+      for (std::size_t i = 0; i < mark.points.size(); ++i) {
+        Point& p = mark.points[i];
+        p = mark.framed() && i == 1 ? Point{.x = p.y, .y = p.x} : Point{.x = -p.y, .y = p.x};
+      }
+    }
     return r;
   }
 
@@ -191,6 +227,12 @@ namespace photo_edit {
     r.mirror = !r.mirror;
     r.degrees = r.degrees == 0.0F ? 0.0F : -r.degrees;
     r.cx = r.cx == 0.0F ? 0.0F : -r.cx;
+    for (Mark& mark : r.marks) {
+      mark.degrees = -mark.degrees;
+      for (std::size_t i = 0; i < mark.points.size(); ++i) {
+        mark.points[i].x *= mark.framed() && i == 1 ? 1.0F : -1.0F;
+      }
+    }
     return r;
   }
 
@@ -323,6 +365,11 @@ namespace photo_edit {
       out[2] = byte(grey + ((b - grey) * light.color));
       out[3] = in[3];
     }
+  }
+
+  std::size_t pixelAt(Size photo, const Recipe& recipe, int x, int y) {
+    const Stride s = strideOf(photo, recipe);
+    return static_cast<std::size_t>(s.base + (x * s.dx) + (y * s.dy));
   }
 
   Recipe automatic(Recipe recipe, const std::uint8_t* rgba, Size size) {
