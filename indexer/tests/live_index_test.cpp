@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -147,6 +148,35 @@ int main() {
     allFound = allFound && found(db, name.c_str(), name + ".txt");
   }
   check(allFound, "a sweep during a sliced sweep finds changes in every folder");
+
+  // A drive that is opened and taken out while the index runs.
+  const fs::path stick = root.string() + "-stick";
+  write(stick / "photo-one.txt");
+  write(stick / "trip/2025/photo-two.txt");
+  live.setRoots({.kept = {root}, .opened = {stick}});
+  write(root / "Documents/photo-home.txt");
+  live.readEvents();
+  check(live.dirty() && !live.readsOpenedDrive(), "changes at home come before a new drive");
+  check(!live.flush(std::chrono::milliseconds(0)) && found(db, "photo", "photo-home.txt"), "a zero-budget flush reads one folder");
+  while (!live.flush(std::chrono::milliseconds(0))) {
+  }
+  check(found(db, "photo-one", "photo-one.txt") && found(db, "photo-two", "photo-two.txt"), "files on an opened drive are found");
+  check(db.queryNames("photo", 9).front().name == "photo-home.txt", "home comes before the drive");
+  const auto toRead = [&](const std::string& name) {
+    return std::ranges::any_of(db.contentTasks(), [&](const ContentTask& task) { return task.path.ends_with(name); });
+  };
+  check(toRead("photo-home.txt") && !toRead("photo-one.txt"), "files on an opened drive are not read for their text");
+  write(stick / "photo-three.txt");
+  std::ofstream(stick / "photo-one.txt") << "changed";
+  settle(live, fd);
+  check(found(db, "photo-three", "photo-three.txt"), "a file added to an opened drive is found");
+  check(!toRead("photo-one.txt") && !toRead("photo-three.txt"), "nor after a change");
+  live.setRoots({.kept = {root}, .opened = {}});
+  check(!found(db, "photo-one", "photo-one.txt") && found(db, "photo-home", "photo-home.txt"), "a drive taken out is gone at once");
+  write(stick / "photo-late.txt");
+  settle(live, fd);
+  check(!found(db, "photo-late", "photo-late.txt"), "and no longer followed");
+  fs::remove_all(stick);
 
   fs::remove_all(root);
   std::printf(g_failures == 0 ? "PASS\n" : "%d failures\n", g_failures);

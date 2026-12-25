@@ -5,13 +5,16 @@
 #include "core/latest_request.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 struct ContextMenuControlEntry;
 class Box;
+class AppMenuRows;
 class AppMenuSource;
 struct DbusMenuNode;
 class SessionBus;
@@ -40,6 +43,12 @@ public:
   [[nodiscard]] bool attached() const { return m_barSurface != nullptr; }
   [[nodiscard]] bool toggleAttached(bool keyboard);
   [[nodiscard]] bool holdsAnchor() const;
+  // Reads the menus of any window into `rows`; `key` names the ones it holds. True once they are there. Not `waiting`
+  // (the pointer only came near): asks just the apps that take a moment to answer.
+  bool readMenus(
+      std::string_view windowId, std::string& key, std::shared_ptr<AppMenuRows>& rows, bool waiting,
+      std::function<void()> onLoaded
+  ) const;
   void create() override;
   [[nodiscard]] bool onPointerEvent(const PointerEvent& event) override;
   [[nodiscard]] bool wantsBarHoverHighlight() const noexcept override { return m_island; }

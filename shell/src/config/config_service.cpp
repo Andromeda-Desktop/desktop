@@ -1,4 +1,5 @@
 #include "config/config_service.h"
+#include "config/island_lanes.h"
 
 #include "compositors/compositor_detect.h"
 #include "config/atomic_file.h"
@@ -636,6 +637,7 @@ ConfigService::ConfigService(DirectoryWatcher* dirs) : m_dirs(dirs) {
 
   loadOverridesFromFile();
   m_stateStore.load();
+  m_journal.load(m_stateStore.ownerTable(noctalia::config::kChangeJournalOwner), noctalia::config::wallClockMs());
   loadAll();
   setupWatch();
 }
@@ -1137,25 +1139,10 @@ BarConfig ConfigService::resolveForOutput(const BarConfig& base, const WaylandOu
   }
 
   if (resolved.islands) {
-    const BarConfig defaults;
-    const std::vector<std::string> previousDefaultEnd = {"tray", "island_network", "island_bluetooth", "island_battery",
-                                                         "notifications", "island_divider", "control_center_button"};
-    const std::vector<std::string> defaultEnd = {"tray", "island_break", "island_network", "island_bluetooth",
-                                                 "island_volume", "island_battery", "notifications", "island_divider",
-                                                 "control_center_button"};
-    if (resolved.endWidgets == previousDefaultEnd) {
-      resolved.endWidgets = defaultEnd;
-    }
-    if (resolved.startWidgets == defaults.startWidgets
-        && resolved.centerWidgets == defaults.centerWidgets
-        && resolved.endWidgets == defaults.endWidgets) {
-      // proto bar (concept-c.html:147-150): the clock island in the centre holds date and time.
-      resolved.startWidgets = {"launcher_button", "island_app", "island_divider", "island_workspaces"};
-      // The tray has its own island and shows only while the drawer has items; volume sits with the status symbols.
-      resolved.endWidgets = defaultEnd;
-      if (resolved.widgetSpacing == defaults.widgetSpacing) {
-        resolved.widgetSpacing = static_cast<std::int32_t>(Tokens::componentIslandSymbolGap);
-      }
+    const bool shipped = island_lanes::shipped(resolved);
+    island_lanes::apply(resolved);
+    if (shipped && resolved.widgetSpacing == BarConfig{}.widgetSpacing) {
+      resolved.widgetSpacing = static_cast<std::int32_t>(Tokens::componentIslandSymbolGap);
     }
   }
   // ui_scale grows the bar: its thickness and its content scale.
@@ -1694,6 +1681,7 @@ void ConfigService::loadConfigFiles() {
     if (sidecarNeedsPersist) {
       toml::table previousOverrides = m_overridesTable;
       m_overridesTable = std::move(effectiveOverrides);
+      const JournalPause pause(*this);
       if (!writeOverridesToFile()) {
         kLog.warn("failed to persist migrated config overrides to {}", m_overridesPath);
         m_overridesTable = std::move(previousOverrides);
