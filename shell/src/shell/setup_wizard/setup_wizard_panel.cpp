@@ -1200,7 +1200,7 @@ std::unique_ptr<Flex> SetupWizardPanel::buildDone(float scale) {
     row->addChild(ui::glyph({.glyph = "search", .glyphSize = Tokens::sizeSymbol * scale, .color = colorSpecFromRole(ColorRole::Label2)}));
     row->addChild(makeGrowLabel(i18n::tr("setup-wizard.tip-search"), scale));
     auto keys = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * scale});
-    // config.toml binds a Super tap to the launcher; Super+Space is the scratchpad.
+    // config.toml binds a Super tap to the launcher; Super+Space switches the typing language.
     keys->addChild(makeKeycap("Super", scale));
     row->addChild(std::move(keys));
     tips->addChild(std::move(row));

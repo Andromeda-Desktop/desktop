@@ -108,12 +108,14 @@ namespace desktop_layout {
     const BarRow* rowFor(std::string_view preset) {
       static const BarRow windows{
           {"stats", "live_places"}, {"start", "search_pill", "task_view", "windows_taskbar"},
-          {"tray", "group:tools", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications",
-           "show_desktop"},
+          {"tray", "group:tools", "island_divider", "typing_language", "group:status", "control_center_button",
+           "island_divider", "windows_clock", "notifications", "show_desktop"},
           48, std::nullopt, 12, 0, 4, 40.0 / 48.0, Tokens::radiusR12
       };
       static const BarRow macos{
-          {"brand", "macos_app"}, {}, {"stats", "live_capsules", "tray", "group:tools", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"},
+          {"brand", "macos_app"}, {},
+          {"stats", "live_capsules", "tray", "group:tools", "typing_language", "group:status", "launcher_button",
+           "control_center_button", "macos_clock", "notifications"},
           32, std::nullopt, 12, 16, 16, 24.0 / 32.0, Tokens::radiusR12, true
       };
       return preset == "windows" ? &windows : preset == "macos" ? &macos : nullptr;
@@ -244,8 +246,8 @@ namespace desktop_layout {
     // them only to a bar whose groups are unchanged.
     bool isRow(const BarConfig& bar, const BarRow& row) {
       static constexpr std::array<std::string_view, 2> kCenter{"task_view", "search_pill"};
-      static constexpr std::array<std::string_view, 2> kWindowsEnd{"group:tools", "control_center_button"};
-      static constexpr std::array<std::string_view, 3> kMacosEnd{"stats", "live_capsules", "group:tools"};
+      static constexpr std::array<std::string_view, 3> kWindowsEnd{"group:tools", "typing_language", "control_center_button"};
+      static constexpr std::array<std::string_view, 4> kMacosEnd{"stats", "live_capsules", "group:tools", "typing_language"};
       static constexpr std::array<std::string_view, 1> kStart{"stats"};
       return isLane(bar.startWidgets, row.start, kStart)
           && isLane(bar.centerWidgets, row.center, kCenter)

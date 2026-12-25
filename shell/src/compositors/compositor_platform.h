@@ -199,6 +199,7 @@ public:
   [[nodiscard]] std::vector<WindowProcess> windowPids() const;
 
   [[nodiscard]] bool cycleKeyboardLayout() const;
+  [[nodiscard]] bool setKeyboardLayout(const std::string& name) const;
   [[nodiscard]] bool hasKeyboardLayoutBackend() const noexcept;
   [[nodiscard]] std::optional<KeyboardLayoutState> keyboardLayoutState() const;
   [[nodiscard]] std::string currentKeyboardLayoutName() const;

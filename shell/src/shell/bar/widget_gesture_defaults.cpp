@@ -45,7 +45,6 @@ namespace noctalia::bar {
         {{Gesture::Left, "panel-toggle control-center detail-wifi"}, {Gesture::Right, "network-toggle"}}
     };
     constexpr std::array<GestureBinding, 1> kCaffeine{{{Gesture::Left, "caffeine-toggle"}}};
-    constexpr std::array<GestureBinding, 1> kKeyboardLayout{{{Gesture::Left, "keyboard-layout-cycle"}}};
     // Thumb buttons skip tracks; scroll up matches forward.
     constexpr std::array<GestureBinding, 6> kMedia{
         {{Gesture::Left, "panel-toggle control-center detail-media"},
@@ -100,7 +99,7 @@ namespace noctalia::bar {
     };
     constexpr std::array<GestureBinding, 1> kWeather{{{Gesture::Left, "panel-toggle control-center weather"}}};
 
-    constexpr std::array<TypeDefaults, 27> kTypeDefaults{{
+    constexpr std::array<TypeDefaults, 26> kTypeDefaults{{
         {"battery", kBattery},
         {"bluetooth", kBluetooth},
         {"brightness", kBrightness},
@@ -109,7 +108,6 @@ namespace noctalia::bar {
         {"clock", kClock},
         {"control-center", kControlCenter},
         {"dock_apps", kTaskbar},
-        {"keyboard_layout", kKeyboardLayout},
         {"launcher", kLauncher},
         {"media", kMedia},
         {"network", kNetwork},

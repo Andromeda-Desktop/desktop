@@ -97,6 +97,8 @@ namespace andromeda {
     ScreenCastFollowOutput,
     ScreenCastFollowStop,
     KeyboardLayoutNext,
+    KeyboardLayoutNextOrLauncher,
+    KeyboardLayoutSet,
     ShortcutsInhibitToggle,
     LayoutScrollDrag,
     LayoutScrollLeft,
@@ -262,6 +264,10 @@ namespace andromeda {
     std::string output; // empty = the focused output
     bool operator==(const OutputArg&) const = default;
   };
+  struct KeyboardLayoutArg {
+    std::string name; // as XKB names it ("English (US)")
+    bool operator==(const KeyboardLayoutArg&) const = default;
+  };
   struct ScratchpadArg {
     std::string name; // empty = the implicit default scratchpad
     bool operator==(const ScratchpadArg&) const = default;
@@ -342,9 +348,10 @@ namespace andromeda {
   };
 
   using KeybindPayload = std::variant<
-      std::monostate, SpawnArg, SubmapArg, FractionArg, WorkspaceArg, OutputArg, ScratchpadArg, WindowIdArg,
-      LayoutModeArg, ColumnDisplayArg, TabIndexArg, QuitArg, EffectWindowArg, EffectScreenArg, EffectCursorArg,
-      SdrWhiteArg, WindowMoveToArg, WindowMoveByArg, SnapRegionArg, FrameLimitArg, WindowAsideArg>;
+      std::monostate, SpawnArg, SubmapArg, FractionArg, WorkspaceArg, OutputArg, KeyboardLayoutArg, ScratchpadArg,
+      WindowIdArg, LayoutModeArg, ColumnDisplayArg, TabIndexArg, QuitArg, EffectWindowArg, EffectScreenArg,
+      EffectCursorArg, SdrWhiteArg, WindowMoveToArg, WindowMoveByArg, SnapRegionArg, FrameLimitArg,
+      WindowAsideArg>;
 
   struct Keybind {
     // What triggers the bind.
@@ -394,6 +401,7 @@ namespace andromeda {
     WindowWorkspace,
     Output,
     OptionalOutput,
+    KeyboardLayout,
     OptionalScratchpad,
     WindowId,
     OptionalWindowId,

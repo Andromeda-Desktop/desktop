@@ -488,6 +488,14 @@ test = "tests/e2e/live_card.sh"
 build = "shell"
 
 [[feature]]
+name = "typing language: switching"
+keywords = ["typing language", "language switcher", "input source", "keyboard layout", "super+space", "win+space"]
+module = "shell"
+entry = ["shell/src/shell/bar/widgets/keyboard_layout_widget.cpp", "shell/src/shell/keyboard_layout_label.cpp", "shell/src/shell/osd/keyboard_layout_osd.cpp", "compositor/src/input/keyboard_layout.cpp"]
+test = "compositor/tests/harness/checks/input/typing_language.sh"
+build = "shell"
+
+[[feature]]
 name = "on-screen keyboard"
 keywords = ["osk", "on-screen keyboard", "touch keyboard", "virtual keyboard", "deck", "pocket"]
 module = "shell"

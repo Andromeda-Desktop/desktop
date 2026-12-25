@@ -738,6 +738,26 @@ namespace andromeda {
       return server.cycleKeyboardLayout();
     }
 
+    bool actionKeyboardLayoutNextOrLauncher(Server& server, const Keybind& /*bind*/, std::string* error) {
+      // The lock screen has no launcher: the chord then only switches.
+      if (server.cycleKeyboardLayout() || server.sessionLocked()) {
+        return true;
+      }
+      DesktopShell* shell = server.desktopShell();
+      if (shell == nullptr || !shell->sendAction("panel-toggle launcher", server.keybindSource())) {
+        return reject(error, "no desktop shell is bound");
+      }
+      return true;
+    }
+
+    bool actionKeyboardLayoutSet(Server& server, const Keybind& bind, std::string* error) {
+      const auto* arg = payloadIf<KeyboardLayoutArg>(bind);
+      if (arg == nullptr || !server.setKeyboardLayout(arg->name)) {
+        return reject(error, "no keyboard has the layout: " + (arg != nullptr ? arg->name : std::string()));
+      }
+      return true;
+    }
+
     bool actionShortcutsInhibitToggle(Server& server, const Keybind& /*bind*/, std::string* error) {
       if (server.toggleKeyboardShortcutsInhibit()) {
         return true;
@@ -2519,6 +2539,8 @@ namespace andromeda {
         &actionScreenCastFollowOutput,
         &actionScreenCastFollowStop,
         &actionKeyboardLayoutNext,
+        &actionKeyboardLayoutNextOrLauncher,
+        &actionKeyboardLayoutSet,
         &actionShortcutsInhibitToggle,
         &actionLayoutScrollDrag,
         &actionLayoutScroll<-1>,

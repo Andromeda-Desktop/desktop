@@ -790,6 +790,9 @@ ANDROMEDA_TEST(payloadAlternativeMatchesTheDeclaredArgKind) {
     case ActionArgKind::Output:
       input += ":DP-1";
       break;
+    case ActionArgKind::KeyboardLayout:
+      input += ":Nepali";
+      break;
     case ActionArgKind::SdrWhite:
       input += ":200/DP-1";
       break;
@@ -856,6 +859,9 @@ ANDROMEDA_TEST(payloadAlternativeMatchesTheDeclaredArgKind) {
     case ActionArgKind::Output:
     case ActionArgKind::OptionalOutput:
       CHECK(andromeda::payloadIf<andromeda::OutputArg>(bind) != nullptr);
+      break;
+    case ActionArgKind::KeyboardLayout:
+      CHECK(andromeda::payloadIf<andromeda::KeyboardLayoutArg>(bind) != nullptr);
       break;
     case ActionArgKind::OptionalScratchpad:
       CHECK(andromeda::payloadIf<andromeda::ScratchpadArg>(bind) != nullptr);
@@ -948,6 +954,9 @@ ANDROMEDA_TEST(everyActionSpecRoundTripsThroughParseAction) {
       break;
     case ActionArgKind::Output:
       input += ":DP-1";
+      break;
+    case ActionArgKind::KeyboardLayout:
+      input += ":Nepali";
       break;
     case ActionArgKind::SdrWhite:
       input += ":200/DP-1";
@@ -1133,6 +1142,8 @@ ANDROMEDA_TEST(everyAdvertisedActionParsesWithItsDeclaredArgument) {
       return ":sample";
     case ActionArgKind::Output:
       return ":DP-1";
+    case ActionArgKind::KeyboardLayout:
+      return ":Nepali";
     case ActionArgKind::OptionalOutput:
       return ":DP-1";
     case ActionArgKind::OptionalScratchpad:
@@ -1192,6 +1203,8 @@ ANDROMEDA_TEST(everyAdvertisedActionParsesWithItsDeclaredArgument) {
       return "[<pool>]";
     case ActionArgKind::Output:
       return "<output>";
+    case ActionArgKind::KeyboardLayout:
+      return "<layout>";
     case ActionArgKind::OptionalOutput:
       return "[<output>]";
     case ActionArgKind::OptionalScratchpad:
