@@ -620,7 +620,7 @@ namespace editor {
       if (alive.expired()) return;
       auto* target = self->m_window.surface();
       ScaledRenderer renderer(self->m_host.context(), target ? target->renderTarget().contentScale() : 1.0F);
-      update(*input, *document, renderer);
+      update(*input, *document, {}, renderer);
     });
     auto body = ui::row({.align = FlexAlign::Stretch, .clipChildren = true, .width = width, .height = bodyHeight});
     body->addChild(ui::node({.width = layout.spacer}));
