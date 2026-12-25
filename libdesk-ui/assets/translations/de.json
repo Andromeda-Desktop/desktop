@@ -2975,10 +2975,6 @@
           "description": "strftime-Muster ohne Dateiendung (die Endung des Formats wird automatisch hinzugefügt); verwende %s für Unix-Epoche",
           "label": "Dateinamenmuster"
         },
-        "screenshot-freeze-screen": {
-          "description": "Erfasse den Desktop vor der Bereichsauswahl, damit sich bewegende Inhalte stillstehen",
-          "label": "Bildschirm einfrieren"
-        },
         "screenshot-pipe-command": {
           "label": "Pipe-Befehl",
           "placeholder": "swappy -f -"

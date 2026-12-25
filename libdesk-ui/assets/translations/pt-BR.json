@@ -3493,10 +3493,6 @@
           "description": "Formato de arquivo para salvar capturas de tela; cópias de área de transferência e comandos pipe sempre recebem PNG",
           "label": "Formato de Arquivo"
         },
-        "screenshot-freeze-screen": {
-          "description": "Captura a área de trabalho antes de selecionar a região para que o conteúdo em movimento permaneça estático",
-          "label": "Congelar Tela"
-        },
         "screenshot-output": {
           "description": "Ações aplicadas após a captura ou quando você escolher Feito no editor de anotações."
         },

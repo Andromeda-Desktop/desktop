@@ -1068,7 +1068,6 @@ struct ShellConfig {
   struct ScreenshotConfig {
     bool saveToFile = true;
     bool copyToClipboard = true;
-    bool freezeScreen = true;
     bool rememberLastRegion = false;
     bool showCursor = false;
     bool annotate = false;

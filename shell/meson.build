@@ -885,6 +885,10 @@ _noctalia_source_paths = [
   'src/capture/toplevel_thumbnail_capture.cpp',
   'src/capture/screencopy_util.cpp',
   'src/capture/still_request.cpp',
+  'src/capture/still_layout.cpp',
+  'src/capture/still_port.cpp',
+  'src/capture/capture_session.cpp',
+  'src/capture/capture_session_owner.cpp',
   'src/capture/screenshot_capture.cpp',
   'src/capture/screenshot_image.cpp',
   'src/capture/portal_cast.cpp',
@@ -1412,7 +1416,6 @@ if build_tests
     'flex_layout',
     'format_units',
     'freedesktop_key_file',
-    'freeze_sequence',
     'font_family_catalog',
     'google_client_calendar_list',
     'google_client_reminders',
@@ -1690,7 +1693,9 @@ if build_tests
   test('screencopy_connection_isolation', screencopy_connection_isolation_exe)
 
   capture_session_test_exe = executable('capture_session_test',
-    sources: files('tests/capture_session_test.cpp', 'src/capture/capture_session.cpp'),
+    sources: files(
+      'tests/capture_session_test.cpp', 'src/capture/capture_session.cpp', 'src/capture/capture_session_owner.cpp'
+    ),
     include_directories: include_directories('src'),
     override_options: ['b_ndebug=false'],
   )
