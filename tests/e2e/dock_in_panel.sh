@@ -6,7 +6,7 @@
 #   - an app says the wrong thing: in use, open here, open on another workspace, closed,
 #   - the menu of the app in use does not open, or a right click on an app that is not in front does not offer File, Edit
 #     and the rest, or a pick there does not reach the app and bring it to the front,
-#   - many apps reach the pills beside the clock instead of waiting behind "+N", or "+N" does not say that the app in use
+#   - many apps reach the pills beside the clock, on a wide or a small screen, instead of waiting behind "+N", or "+N" does not say that the app in use
 #     is behind it, or the card it opens does not bring that app to the front,
 #   - a file dropped on an app does not open with it, or one dropped on the Trash does not go there,
 #   - choosing an edge of its own does not bring the dock back there and the app name back into the panel.
@@ -139,10 +139,25 @@ poll_for 10 behind || fail "\"+N\" does not hold the rest of thirteen apps, the 
 more=$("$NOCTALIA" msg dock-apps | grep "^+")
 hidden=$(cut -d"|" -f1 <<< "$more" | tr -d +)
 read -r mx my <<< "$(at "+$hidden")"
-# The place is 32 wide, the pill ends 5 after it, and the pill before the clock starts at 392.
-(( mx + 16 + 5 <= 392 - 8 )) || fail "the pill reaches the pills beside the clock ($mx)"
+# The place is 32 wide, the pill ends 5 after it, and the stats before the clock start at 432 with two values.
+(( mx + 16 + 5 <= 432 - 8 )) || fail "the pill reaches the pills beside the clock ($mx)"
 [[ $(at win-a) == "$first" ]] || fail "win-a moved when the pill filled up"
 shot many
+
+# On a small screen one value of the stats is left, from 356, and only the symbol of the pill after the clock.
+cp "$RUNTIME/andromeda.toml" "$RUNTIME/wide.toml"
+printf '\n[output.HEADLESS-1]\nmode = "1024x768@60"\n' >> "$RUNTIME/andromeda.toml"
+"$ANDROMEDA" msg config-reload > /dev/null
+moved() { read -r nx ny <<< "$(at trash)"; (( nx $1 1000 )); }
+wait_for "the panel did not follow the small screen" moved "<"
+settle_shell
+read -r nx ny <<< "$(at "$("$NOCTALIA" msg dock-apps | grep "^+" | cut -d"|" -f1)")"
+(( nx + 16 + 5 <= 356 - 8 )) || fail "the pill reaches the stats on a small screen ($nx)"
+shot small
+cp "$RUNTIME/wide.toml" "$RUNTIME/andromeda.toml"
+"$ANDROMEDA" msg config-reload > /dev/null
+wait_for "the panel did not follow the wide screen" moved ">"
+poll_for 10 behind || fail "the hidden apps did not come back on the wide screen"
 
 # 4. The card of the hidden apps: five to a row, over a panel at the bottom and under one at the top. The last is the app
 # in use; another one comes to the front when pressed.
@@ -199,7 +214,7 @@ for EDGE in bottom top; do
   export EDGE
   place=auto; [[ $EDGE == top ]] && place=panel
   cp "$RUNTIME/base.toml" "$CONFIG"
-  printf '\n[bar.default]\nposition = "%s"\n\n[weather]\nenabled = false\n\n[desktop_icons]\nenabled = true\n\n[dock]\nenabled = true\nplace = "%s"\npinned = ["dropcatch"]\n' \
+  printf '\n[bar.default]\nposition = "%s"\n\n[weather]\nenabled = false\n\n[desktop_icons]\nenabled = true\n\n[dock]\nenabled = true\nplace = "%s"\npinned = ["dropcatch"]\n\n[widget.stats]\nvalues = ["cpu", "memory"]\n' \
     "$EDGE" "$place" >> "$CONFIG"
   with_noctalia 'source "$CHECKS"'
   echo "PASS a panel at the $EDGE"

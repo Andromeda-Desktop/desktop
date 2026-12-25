@@ -33,7 +33,7 @@ int main() {
   TEST_CHECK(text(Metric::Network, reading) == "3.4M");
   TEST_CHECK(!text(Metric::Gpu, reading).has_value()); // a sleeping card says nothing
   TEST_CHECK(percent(100.4) == "100%" && percent(-1.0) == "0%");
-  TEST_CHECK(memory(800) == "800M" && memory(1000) == "1G" && memory(9 * 1024 + 700) == "10G" && memory(128 * 1024) == "128G");
+  TEST_CHECK(memory(300) == "1G" && memory(800) == "1G" && memory(9 * 1024 + 700) == "10G" && memory(128 * 1024) == "128G");
   TEST_CHECK(rate(0.0) == "0K" && rate(820'000.0) == "820K" && rate(999'600.0) == "1.0M" && rate(9'960'000.0) == "10M");
   TEST_CHECK(rate(48'200'000.0) == "48M" && rate(1'200'000'000.0) == "1.2G");
 
