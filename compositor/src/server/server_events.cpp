@@ -2,6 +2,7 @@
 #include "config/config.h"
 #include "config/config_watcher.h"
 #include "config/store.h"
+#include "core/json_text.h"
 #include "core/log.h"
 #include "core/main_loop_worker.h"
 #include "desktop-unstable-v1-protocol.h"
@@ -123,9 +124,7 @@ namespace andromeda {
       for (const auto& tablet : m_tabletDevices) {
         applyTabletConfig(*tablet);
       }
-      for (const auto& touch : m_touchDevices) {
-        applyTouchConfig(*touch);
-      }
+      applyTouchConfigs();
       for (const auto& pad : m_tabletPads) {
         applyTabletPadConfig(*pad);
       }
@@ -173,13 +172,18 @@ namespace andromeda {
       // clients keep mapping input with the stale scale.
       refreshSurfaceScales();
     }
-    // A changed lid_close or enable policy takes effect now, not at the next lid event.
-    if (effects.outputState || effects.lidHold) {
+    // A changed lid_close, enable or auto_rotate policy takes effect now, not at the next lid or sensor event.
+    if (effects.outputState || effects.lidHold || effects.autoRotate) {
       scheduleLidHoldReconcile();
     }
     if (effects.tearingPolicy) {
       for (const auto& output : m_outputs) {
         output->resetTearingState();
+      }
+    }
+    if (effects.colorProfile) {
+      for (const auto& output : m_outputs) {
+        output->applyColorProfileConfig();
       }
     }
     if (effects.directScanoutPolicy) {
@@ -377,6 +381,7 @@ namespace andromeda {
         m_overview->forceClose();
       }
       applyConfig(result.effects);
+      updateGame();
       if (result.effects.overview == ConfigEffects::Overview::Look) {
         m_overview->refreshLook();
       }
@@ -400,8 +405,29 @@ namespace andromeda {
       );
     }
     showConfigDiagnostics();
-    if (m_configWatcher != nullptr) {
-      m_configWatcher->watch(configWatchPaths());
+    watchFiles();
+  }
+
+  void Server::watchFiles() {
+    if (m_configWatcher == nullptr) {
+      return;
+    }
+    std::vector<std::filesystem::path> files = configWatchPaths();
+    for (const OutputRule& rule : config().outputs) {
+      if (rule.colorProfile.starts_with('/')) {
+        files.emplace_back(rule.colorProfile);
+      }
+    }
+    m_configWatcher->watch(files);
+  }
+
+  void Server::refreshColorProfiles() {
+    bool changed = false;
+    for (const auto& output : m_outputs) {
+      changed = output->applyColorProfileConfig() || changed;
+    }
+    if (changed && m_desktopOutputManager != nullptr) {
+      m_desktopOutputManager->propertiesChanged();
     }
   }
 
@@ -876,6 +902,7 @@ namespace andromeda {
       }
     }
     wl_list_remove(&watch->destroy.link);
+    server->scheduleTabletUse();
     std::erase_if(server->m_pointers, [watch](const std::unique_ptr<PointerDevice>& pointer) {
       return pointer.get() == watch;
     });
@@ -1109,7 +1136,7 @@ namespace andromeda {
         window["placement"] = sessionPlacementJson(sessionPlacementOf(*view->second));
       }
     }
-    writeFileAsync(dir / "session.json", nlohmann::json{{"version", 1}, {"windows", windows}}.dump());
+    writeFileAsync(dir / "session.json", jsonText({{"version", 1}, {"windows", windows}}));
   }
 
   void Server::emitIpcWindowsEvent() {

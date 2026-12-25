@@ -66,9 +66,14 @@ with_noctalia '
   wtype -k Return
   wait_for "Enter did not install GIMP" called "Install org.gimp.GIMP"
   "$NOCTALIA" msg panel-close > /dev/null
+  # The launcher is closed: the bar says what installs and how far it is, until it is done.
+  in_bar() { "$NOCTALIA" msg live-places | grep -q "GIMP.*%"; }
+  wait_for "the bar does not show the install" in_bar
+  settle_shell; grim "$OUT/in-bar.png"
   touch "$STUB/go"
   wait_for "GIMP did not arrive" test -e "$STUB/applications/org.gimp.GIMP.desktop"
   sleep 1; settle_shell; grim "$OUT/told.png"
+  if in_bar; then echo "the bar still shows an install that is done" >&2; exit 1; fi
   [[ $("$NOCTALIA" msg notification-dismiss-latest) == ok ]] \
     || { echo "no notification for an install that ended behind a closed launcher" >&2; exit 1; }
 '

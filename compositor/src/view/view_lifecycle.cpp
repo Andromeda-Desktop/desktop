@@ -18,6 +18,7 @@
 #include "server/ipc.h"
 #include "server/server.h"
 #include "view/border_ring.h"
+#include "view/game_identity.h"
 #include "view/view.h"
 extern "C" {
 #include <andromedafx/render/effect.h>
@@ -55,6 +56,13 @@ namespace andromeda {
       return server.outputFromWlr(server.preferredOutput());
     }
     constexpr Logger kLog("view");
+
+    uint64_t monotonicNs() {
+      timespec now{};
+      clock_gettime(CLOCK_MONOTONIC, &now);
+      return static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec);
+    }
+
     // Distance the built-in windows_in "slide" style starts an opener below its resting position.
     constexpr int kOpenSlidePx = 60;
 
@@ -148,6 +156,57 @@ namespace andromeda {
     m_viewSurfaceWatches.push_back(std::move(watch));
   }
 
+  uint64_t View::clientFrames(const wlr_surface* surface) const {
+    const auto watch =
+        std::ranges::find_if(m_viewSurfaceWatches, [surface](const auto& candidate) { return candidate->surface == surface; });
+    return watch != m_viewSurfaceWatches.end() ? (*watch)->frames : 0;
+  }
+
+  const FrameTimes* View::frameTimes() const {
+    const uint64_t now = monotonicNs();
+    const FrameTimes* best = nullptr;
+    double most = -1.0;
+    for (const auto& watch : m_viewSurfaceWatches) {
+      if (watch->times == nullptr) {
+        continue;
+      }
+      if (const double rate = watch->times->rates(now).now; rate > most) {
+        most = rate;
+        best = watch->times.get();
+      }
+    }
+    return best;
+  }
+
+  // Every surface that draws is paced on its own: a game under Wine draws in a subsurface of its window.
+  void View::paceFrame(ViewSurfaceWatch& watch) {
+    const double limit = frameLimit();
+    const bool timed = limit > 0.0 || game();
+    if (!timed) {
+      watch.times.reset();
+      watch.limit.reset();
+      return;
+    }
+    const uint64_t now = monotonicNs();
+    if (watch.times == nullptr) {
+      watch.times = std::make_unique<FrameTimes>();
+    }
+    watch.times->add(now);
+    if (limit <= 0.0) {
+      watch.limit.reset();
+      return;
+    }
+    if (watch.limit == nullptr || watch.limit->framesPerSecond() != limit) {
+      watch.limit.reset();
+      watch.limit = std::make_unique<FrameLimit>(
+          wl_display_get_event_loop(m_server->display()), watch.surface, limit,
+          [this] { return m_presence.presence == Presence::Shown; }
+      );
+    }
+    const Output* output = currentOutput();
+    watch.limit->frame(now, output != nullptr ? output->paceDisplay() : FramePace::Display{});
+  }
+
   void View::clearViewSurfaceWatches() {
     for (const auto& watch : m_viewSurfaceWatches) {
       wl_list_remove(&watch->commit.link);
@@ -199,6 +258,10 @@ namespace andromeda {
   void View::onViewSurfaceCommit(wl_listener* listener, void* /*data*/) {
     ViewSurfaceWatch* watch;
     watch = wl_container_of(listener, watch, commit);
+    if ((watch->surface->current.committed & WLR_SURFACE_STATE_BUFFER) != 0) {
+      ++watch->frames;
+      watch->view->paceFrame(*watch);
+    }
     watch->view->syncContentType(watch->surface);
     // Runs after the scene's own commit handler, which registered first when the scene tree took the subsurface.
     if (watch->subsurface != nullptr) {
@@ -246,6 +309,9 @@ namespace andromeda {
       wl_list_remove(&watch->subsurfaceDestroy.link);
     }
     wl_list_remove(&watch->destroy.link);
+    if (watch->limit != nullptr) {
+      watch->limit->surfaceDestroyed();
+    }
     std::erase_if(view->m_viewSurfaceWatches, [watch](const auto& candidate) { return candidate.get() == watch; });
   }
 
@@ -276,6 +342,13 @@ namespace andromeda {
     // keep its cached double-buffered state authoritative.
     syncContentType(rootSurface());
     if (m_xsurface != nullptr) {
+      if ((appId() != nullptr && isGameLauncher(appId())) || game()) {
+        m_server->xwayland()->noteGameWindow();
+      }
+      if (m_server->xwayland()->gamesOnly()) {
+        const wlr_box screen = m_server->xwayland()->outputs().regionAtX(m_xsurface->x, m_xsurface->y).x;
+        m_xCoversOutput = m_xsurface->width == screen.width && m_xsurface->height == screen.height;
+      }
       // X11 has no initial-commit handshake: send the opening configure now. The first buffer is presented through
       // committedContentBox() until the client redraws at the configured size.
       handleCommit(true);
@@ -970,9 +1043,11 @@ namespace andromeda {
         m_initialContentTypeRulesSettled = true;
         m_initialRulesContentType = next;
         applyWindowRules();
+        m_server->updateGame();
         return;
       }
       applyDynamicRules();
+      m_server->updateGame();
     }
   }
 
@@ -1024,7 +1099,7 @@ namespace andromeda {
           && (rule.defaultFloating ? !*rule.defaultFloating : looksTiled());
       if (passiveUtility) {
         // The opening configure carries the frame's position, so start it where the client put the window.
-        const XwaylandRegion region = m_server->xwayland()->outputs().regionAtX(m_xsurface->x, m_xsurface->y);
+        const XwaylandRegion region = m_server->xwayland()->ordinaryRegionAtX(m_xsurface->x, m_xsurface->y);
         setPosition(region.toLayoutX(m_xsurface->x), region.toLayoutY(m_xsurface->y));
       }
 
@@ -1262,6 +1337,12 @@ namespace andromeda {
     if (m_committedFullscreen && !currentFullscreen() && mapped()) {
       if (LayerSurface* layer = m_server->exclusiveKeyboardLayer()) {
         layer->focus();
+      }
+    }
+    // Until this commit the window still filled the display, and with it the variable refresh stayed on.
+    if (m_committedFullscreen != currentFullscreen()) {
+      if (Output* output = currentOutput()) {
+        output->updateVrr();
       }
     }
     m_committedFullscreen = currentFullscreen();

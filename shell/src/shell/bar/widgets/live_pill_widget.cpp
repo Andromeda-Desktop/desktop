@@ -86,10 +86,11 @@ void LivePillWidget::setCovered(bool covered) {
 
 void LivePillWidget::sync() {
   std::optional<LiveFaces::Shown> shown;
+  m_running.clear();
   if (!m_covered) {
     shown = m_side == Side::Left ? m_faces.left() : running();
     if (!shown.has_value() && m_side == Side::Ahead) {
-      shown = m_faces.ahead();
+      shown = m_alone ? m_faces.both() : m_faces.ahead();
     }
   }
   m_open = shown.has_value() ? std::move(shown->open) : nullptr;
@@ -105,9 +106,25 @@ void LivePillWidget::sync() {
   if (m_view->show(shown.has_value() ? std::optional(std::move(shown->face)) : std::nullopt)) {
     requestRedraw();
   }
+  count();
 }
 
-// Calls and recordings live in the clock itself; everything else the user started runs in the pill after it.
+// The next moment the time of a timer reads differently.
+void LivePillWidget::count() {
+  const LiveActivity* item = m_running.empty() ? nullptr : m_activities->find(m_running);
+  const auto wait = item != nullptr ? live_activity::untilNextText(*item, countdown::Clock::now()) : std::nullopt;
+  if (!wait.has_value()) {
+    m_second.stop();
+    return;
+  }
+  m_second.start(*wait, [this] {
+    requestUpdate();
+    count(); // a hidden bar takes no update, and must count on when it shows
+  });
+}
+
+// Calls and recordings live in the clock itself; everything else the user started runs in the pill after it. A timer of
+// the user keeps the pill as long as there is one; else the one that shows keeps it until it ends.
 std::optional<LiveFaces::Shown> LivePillWidget::running() {
   const LiveActivity* running = nullptr;
   std::size_t waiting = 0;
@@ -119,9 +136,9 @@ std::optional<LiveFaces::Shown> LivePillWidget::running() {
       if (running == nullptr) {
         running = &item;
       } else {
-        // The one that shows keeps the pill until it ends.
         ++waiting;
-        if (m_view->face().has_value() && m_view->face()->key == item.key) {
+        const bool shows = m_view->face().has_value() && m_view->face()->key == item.key;
+        if (item.timers.has_value() || (shows && !running->timers.has_value())) {
           running = &item;
         }
       }
@@ -130,15 +147,26 @@ std::optional<LiveFaces::Shown> LivePillWidget::running() {
   if (running == nullptr) {
     return std::nullopt;
   }
+  m_running = running->key;
+  if (m_alone && m_faces.fresh()) {
+    ++waiting; // the card has it
+  }
   LiveFaces::Shown shown{.face = runningPillFace(*running), .open = {}, .act = running->action};
   shown.face.more = waiting;
   if (waiting > 0) {
     shown.face.opens = true;
     shown.open = [this] { requestPanelToggle("live"); }; // "+1": all of them
+  } else if (!running->panel.empty()) {
+    shown.open = [this, panel = running->panel] { requestPanelToggle(panel); };
   } else if (running->open) {
     shown.open = [this, open = running->open] { open(m_output); };
   }
   return shown;
+}
+
+const Node* LivePillWidget::panelSource(std::string_view panelId) const {
+  const LiveActivity* item = m_running.empty() ? nullptr : m_activities->find(m_running);
+  return item != nullptr && item->panel == panelId ? root() : nullptr;
 }
 
 void LivePillWidget::open() {

@@ -455,11 +455,17 @@ struct WallpaperAutomationConfig {
   enum class Order : std::uint8_t {
     Random = 0,
     Alphabetical = 1,
+    TimeOfDay = 2, // the four pictures below, by the sun (docs: wallpaper, "Time of day")
   };
 
   bool enabled = false;
   std::int32_t intervalSeconds = 1800;
   Order order = Order::Random;
+  // A picture for each part of the day; an empty one shows the nearest that is set.
+  std::string morning;
+  std::string day;
+  std::string evening;
+  std::string night;
 
   bool operator==(const WallpaperAutomationConfig&) const = default;
 };
@@ -883,6 +889,7 @@ constexpr EnumOption<WallpaperFillMode> kWallpaperFillModes[] = {
 constexpr EnumOption<WallpaperAutomationConfig::Order> kWallpaperAutomationOrders[] = {
     {WallpaperAutomationConfig::Order::Random, "random", "settings.options.wallpaper.order.random"},
     {WallpaperAutomationConfig::Order::Alphabetical, "alphabetical", "settings.options.wallpaper.order.alphabetical"},
+    {WallpaperAutomationConfig::Order::TimeOfDay, "time-of-day", "settings.options.wallpaper.order.time-of-day"},
 };
 
 constexpr EnumOption<WallpaperTransition> kWallpaperTransitions[] = {
@@ -1035,11 +1042,12 @@ struct ShellConfig {
   };
 
   struct LauncherConfig {
-    static constexpr std::int32_t kDefaultWidth = 760;
+    static constexpr std::int32_t kDefaultWidth = 780; // the sheet of the Full look
 
     LauncherLayout layout = LauncherLayout::Full;
     std::int32_t width = kDefaultWidth;
-    LauncherDefaultView defaultView = LauncherDefaultView::Recent;
+    // Full layout only: what its list of apps shows first.
+    LauncherDefaultView defaultView = LauncherDefaultView::All;
     LauncherStartView startView = LauncherStartView::Category;
     // Simple layout only: show the category chip row under the search field.
     bool categories = true;

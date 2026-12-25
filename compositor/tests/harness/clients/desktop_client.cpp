@@ -8,6 +8,7 @@
 //   desktop-client settings-state            print "KEY=VALUE" per managed setting, with " customized" when the
 //                                            settings file holds it
 //   desktop-client settings-set KEY VALUE    exit 1 and print the reason if the compositor rejects it
+//   desktop-client settings-devices          print "KIND:NAME" per input device
 //   desktop-client settings-watch            print every "KEY=VALUE" event, as settings-state does, and "done" after
 //                                            each batch, until killed
 //   desktop-client settings-commit GEN REQ.. bind version 3 and send each REQ ("KEY=VALUE" sets, "LAYER/KEY=VALUE"
@@ -32,6 +33,7 @@
 //                                            "shortcuts-cancelled", "shortcuts-revoked", "activated ID" and "deactivated ID".
 #include "desktop-unstable-v1-client-protocol.h"
 
+#include <array>
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -58,6 +60,7 @@ namespace {
     std::optional<uint32_t> applied;
     bool printInput = false;
     bool printKeybinds = false;
+    bool printDevices = false;
     bool done = false;
     std::string failure;
     bool print = false;
@@ -86,7 +89,12 @@ namespace {
       .failed = onFailed,
   };
 
-  void onDeviceAdded(void*, dsk_settings_manager_v1*, const char*, uint32_t) {}
+  void onDeviceAdded(void* data, dsk_settings_manager_v1*, const char* name, uint32_t kind) {
+    if (static_cast<State*>(data)->printDevices) {
+      constexpr std::array<std::string_view, 6> kKinds{"unknown", "keyboard", "mouse", "touchpad", "touch", "tablet"};
+      std::println("{}:{}", kKinds.at(kind), name);
+    }
+  }
   void onDeviceRemoved(void*, dsk_settings_manager_v1*, const char*) {}
   void onSetting(void* data, dsk_settings_manager_v1*, const char* key, const char* value, uint32_t customized) {
     if (static_cast<State*>(data)->printInput) {
@@ -245,6 +253,7 @@ namespace {
 int main(int argc, char** argv) {
   const std::string_view command = argc > 1 ? argv[1] : "";
   const bool inputCommand = command == "settings-state"
+      || command == "settings-devices"
       || command == "settings-set"
       || command == "layer-hold"
       || command == "settings-watch"
@@ -259,6 +268,7 @@ int main(int argc, char** argv) {
       && !(command == "properties-watch" && argc == 2)
       && !(command == "property-set" && argc == 5)
       && !(command == "settings-state" && argc == 2)
+      && !(command == "settings-devices" && argc == 2)
       && !(command == "settings-set" && argc == 4)
       && !(command == "layer-hold" && argc == 5)
       && !(command == "settings-watch" && argc == 2)
@@ -270,7 +280,7 @@ int main(int argc, char** argv) {
     std::println(
         stderr,
         "usage: desktop-client state | mirror TARGET SOURCE | clear TARGET | properties-state | properties-watch | property-set TARGET KEY "
-        "VALUE | settings-state | settings-set KEY VALUE | keybinds-state | keybind-set CHORD ACTION | chord-capture | shell-events"
+        "VALUE | settings-state | settings-devices | settings-set KEY VALUE | keybinds-state | keybind-set CHORD ACTION | chord-capture | shell-events"
     );
     return 2;
   }
@@ -284,6 +294,7 @@ int main(int argc, char** argv) {
   state.printProperties = command == "properties-state" || command == "properties-watch";
   state.printInput = command == "settings-state" || command == "settings-watch";
   state.printKeybinds = command == "keybinds-state";
+  state.printDevices = command == "settings-devices";
   state.printDone = command == "settings-watch";
   if (command == "settings-commit") {
     gSettingsVersion = 3;

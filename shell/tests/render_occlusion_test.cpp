@@ -288,6 +288,9 @@ int main() {
     current = std::move(fresh);
     Scene& scene = *current;
     partial.forgetPixels(); // as Surface::setSceneRoot does for a new root
+    if (seed % 2 == 1) {
+      scene.root.clearDirty(); // as Surface does while it holds the first frame for a picture
+    }
     render(context, partial, scene.root);
     for (int step = 0; step < kEdits; ++step) {
       edit(rng, scene);

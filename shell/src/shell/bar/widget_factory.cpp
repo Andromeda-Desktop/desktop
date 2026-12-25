@@ -29,6 +29,7 @@
 #include "shell/bar/widgets/launcher_widget.h"
 #include "shell/bar/widgets/launcher_widget_definition.h"
 #include "shell/bar/widgets/live_pill_widget.h"
+#include "shell/bar/widgets/stats_widget_definition.h"
 #include "shell/bar/widgets/live_pill_widget_definition.h"
 #include "shell/bar/widgets/live_places_widget.h"
 #include "shell/bar/widgets/lock_keys_widget.h"
@@ -133,7 +134,7 @@ namespace {
 WidgetFactory::WidgetFactory(const BarServices& services)
     : m_platform(services.platform), m_configService(services.config), m_config(services.config.config()),
       m_notifications(services.notifications), m_tray(services.tray), m_audio(services.audio),
-      m_easyEffects(services.easyEffects), m_upower(services.upower), m_sysmon(services.sysmon),
+      m_easyEffects(services.easyEffects), m_upower(services.upower), m_sysmon(services.sysmon), m_games(services.games),
       m_powerProfiles(services.powerProfiles), m_network(services.network), m_modem(services.modem),
       m_mpris(services.mpris),
       m_audioSpectrum(services.audioSpectrum), m_httpClient(services.httpClient), m_weather(services.weather),
@@ -194,9 +195,24 @@ std::unique_ptr<Widget> WidgetFactory::create(
   };
   static constexpr auto createLivePill = [](const WidgetFactory& f, const BuiltinWidgetContext& context, LivePillWidget::Side side) {
     const auto& definition = side == LivePillWidget::Side::Left ? liveLeftWidgetDefinition() : liveAheadWidgetDefinition();
+    LivePillWidget::Options options = definition.resolve(context.config, context.settingContext);
+    if (side == LivePillWidget::Side::Ahead) {
+      // What the user left moved here from `live_left`: what was turned off there stays off.
+      const auto& widgets = f.m_configService.config().widgets;
+      if (const auto left = widgets.find("live_left"); left != widgets.end()) {
+        const auto keep = [&](const char* key, bool& on) {
+          if (context.config == nullptr || context.config->findSetting(key) == nullptr) {
+            on = on && left->second.getBool(key, true);
+          }
+        };
+        keep("show_codes", options.codes);
+        keep("show_downloads", options.downloads);
+        keep("show_song", options.song);
+        keep("show_files", options.files);
+      }
+    }
     return createWidget<LivePillWidget>(
-        context.contentScale, side, liveServices(f), f.m_configService, context.output,
-        definition.resolve(context.config, context.settingContext)
+        context.contentScale, side, liveServices(f), f.m_configService, context.output, std::move(options)
     );
   };
   static constexpr auto createLivePlaces = [](const WidgetFactory& f, const BuiltinWidgetContext& context, LivePlacesWidget::Look look) {
@@ -537,6 +553,29 @@ std::unique_ptr<Widget> WidgetFactory::create(
             return createWidget<SpacerWidget>(
                 context.contentScale, context.verticalBar,
                 spacerWidgetDefinition().resolve(context.config, context.settingContext)
+            );
+          }},
+      {"stats", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
+            if (f.m_sysmon == nullptr || context.verticalBar) {
+              return std::unique_ptr<Widget>{};
+            }
+            const auto& bars = f.m_configService.config().bars;
+            const auto bar = std::ranges::find(bars, context.barName, &BarConfig::name);
+            const StatsWidget::Form form = bar == bars.end() || bar->islands ? StatsWidget::Form::Pill
+                : static_cast<float>(bar->thickness) >= Tokens::sizeControlL ? StatsWidget::Form::Place
+                                                                             : StatsWidget::Form::Capsule;
+            return createWidget<StatsWidget>(
+                context.contentScale, form,
+                StatsWidget::Services{
+                    .monitor = f.m_sysmon,
+                    .upower = f.m_upower,
+                    .config = f.m_configService,
+                    .platform = f.m_platform,
+                    .renderContext = f.m_renderContext,
+                    .games = f.m_games,
+                },
+                context.output, context.barPosition,
+                statsWidgetDefinition().resolve(context.config, context.settingContext)
             );
           }},
       {"taskbar", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {

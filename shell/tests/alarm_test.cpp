@@ -94,6 +94,7 @@ namespace {
     (void)list.advance(home(kThursday + days{1}, 390min));
     TEST_CHECK(list.snooze(id, home(kThursday + days{1}, 392min)) && list.has(State::Snoozed));
     TEST_CHECK(list.nextChange() == at(kHome, kThursday + days{1}, 401min));
+    TEST_CHECK(list.nextRing() == list.nextChange());
     TEST_CHECK(!list.advance(home(kThursday + days{1}, 400min)).changed);
     step = list.advance(home(kThursday + days{1}, 401min));
     TEST_CHECK(step.rang == std::vector{id} && list.find(id)->rings == at(kHome, kThursday + days{1}, 390min));

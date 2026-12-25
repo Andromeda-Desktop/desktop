@@ -4,6 +4,9 @@
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_pieces.h"
+#include "shell/settings/settings_registry.h"
+#include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/shortcut_actions.h"
 #include "system/desktop_entry.h"
@@ -26,15 +29,7 @@ namespace settings {
 
   namespace {
 
-    constexpr float kRailWidth = 168.0F;
     constexpr std::size_t kMaxPickerRows = 8;
-    // The segmented Search | Press control; the search field takes the rest of the pane row.
-    constexpr float kModeSwitchWidth = 184.0F;
-
-    // The rows pane: the page column less the rail, the gap and the scroll bar.
-    float paneWidth(float scale) {
-      return (metrics::liveContentWidth() - kRailWidth - Style::spaceLg - Style::spaceLg) * scale;
-    }
 
     constexpr std::array<std::string_view, 7> kCategories{
         "apps", "shell", "windows", "workspaces", "screenshots", "media", "custom",
@@ -278,7 +273,7 @@ namespace settings {
     }
 
     std::unique_ptr<Node> searchField(
-        const SettingsShortcutsContext& ctx, float width, const std::string& value, std::string placeholder,
+        const SettingsShortcutsContext& ctx, const std::string& value, std::string placeholder,
         std::function<void(const std::string&)> onChange
     ) {
       const float scale = ctx.scale;
@@ -288,8 +283,8 @@ namespace settings {
           .fontSize = Style::fontSizeBody * scale,
           .controlHeight = Style::controlHeight * scale,
           .horizontalPadding = Style::spaceSm * scale,
-          .width = width,
           .height = Style::controlHeight * scale,
+          .flexGrow = 1.0F,
           .onChange = std::move(onChange),
       });
     }
@@ -298,7 +293,6 @@ namespace settings {
       const float scale = ctx.scale;
       ShortcutDraft* draft = &ctx.draft;
       Flex* card = page_rows::addCard(pane, scale);
-      const float formWidth = paneWidth(scale) - 2.0F * Style::spaceMd * scale;
       auto form = ui::column({.align = FlexAlign::Stretch, .gap = Style::spaceSm * scale, .padding = Style::spaceMd * scale, .fillWidth = true});
 
       const bool custom = draft->category == "custom";
@@ -320,7 +314,7 @@ namespace settings {
 
       if (custom && draft->addCommand) {
         form->addChild(searchField(
-            ctx, formWidth, draft->addCommandText, i18n::tr("settings.shortcuts.command-placeholder"),
+            ctx, draft->addCommandText, i18n::tr("settings.shortcuts.command-placeholder"),
             [draft](const std::string& text) {
               draft->addCommandText = text;
               draft->addAction = text.empty() ? std::string() : "spawn:" + text;
@@ -330,7 +324,7 @@ namespace settings {
       } else {
         const bool apps = draft->category == "apps" || custom;
         form->addChild(searchField(
-            ctx, formWidth, draft->addQuery, i18n::tr(apps ? "settings.shortcuts.app-search" : "settings.shortcuts.pick-action"),
+            ctx, draft->addQuery, i18n::tr(apps ? "settings.shortcuts.app-search" : "settings.shortcuts.pick-action"),
             [draft, rebuild = ctx.requestRebuild](const std::string& text) {
               draft->addQuery = text;
               rebuild();
@@ -352,13 +346,13 @@ namespace settings {
           auto pick = ui::button({
               .contentAlign = ButtonContentAlign::Start,
               .variant = ButtonVariant::Ghost,
-              .customPalette = selected ? std::optional{selectedRowPalette(selectionStyle().rowFill, selectionStyle().rowLabel)}
-                                        : std::nullopt,
-              .minHeight = metrics::kSidebarRowHeight * scale,
-              .paddingH = metrics::kSidebarRowPaddingH * scale,
-              .gap = metrics::kSidebarRowGap * scale,
+              .customPalette = selected
+                  ? std::optional{selectedRowPalette(selectionStyle().rowFill, selectionStyle().rowLabel)}
+                  : std::nullopt,
+              .minHeight = metrics::kNavRowHeight * scale,
+              .paddingH = metrics::kNavRowPaddingH * scale,
+              .gap = metrics::kNavRowGap * scale,
               .radius = Style::scaledRadiusSm(scale),
-              .width = formWidth,
               .onClick = [draft, choice, rebuild = ctx.requestRebuild]() {
                 draft->addAction = choice.action;
                 draft->addTitle = choice.title;
@@ -426,39 +420,21 @@ namespace settings {
       card->addChild(std::move(form));
     }
 
-    std::unique_ptr<Flex> makeRail(const SettingsShortcutsContext& ctx, const std::vector<Row>& rows) {
-      const float scale = ctx.scale;
+    std::unique_ptr<Flex> categoryChips(const SettingsShortcutsContext& ctx) {
       ShortcutDraft* draft = &ctx.draft;
-      auto rail = ui::column({.align = FlexAlign::Stretch, .gap = 0.0F, .width = kRailWidth * scale});
-      for (std::string_view category : kCategories) {
-        const auto count = std::ranges::count(rows, category, &Row::category);
-        const bool selected = !draft->pressMode && draft->query.empty() && draft->category == category;
-        auto item = ui::button({
-            .contentAlign = ButtonContentAlign::Start,
-            .variant = ButtonVariant::Ghost,
-            .customPalette = selected ? std::optional{selectedRowPalette(selectionStyle().rowFill, selectionStyle().rowLabel)}
-                                      : std::nullopt,
-            .minHeight = metrics::kSidebarRowHeight * scale,
-            .paddingH = metrics::kSidebarRowPaddingH * scale,
-            .gap = metrics::kSidebarRowGap * scale,
-            .radius = Style::scaledRadiusSm(scale),
-            .width = kRailWidth * scale,
-            .onClick = [draft, id = std::string(category), cancel = ctx.cancelRecording, rebuild = ctx.requestRebuild]() {
+      std::vector<pieces::Chip> chips;
+      for (const std::string_view category : kCategories) {
+        chips.push_back({
+            .label = i18n::tr("settings.shortcuts.groups." + std::string(category)),
+            .on = !draft->pressMode && draft->query.empty() && draft->category == category,
+            .press = [draft, id = std::string(category), cancel = ctx.cancelRecording, rebuild = ctx.requestRebuild] {
               cancel();
               *draft = ShortcutDraft{.category = id};
               rebuild();
             },
         });
-        item->addChild(ui::row(
-            {.align = FlexAlign::Center, .width = (kRailWidth - metrics::kSidebarRowPaddingH - metrics::kSidebarRowPaddingH) * scale},
-            makeLabel(i18n::tr("settings.shortcuts.groups." + std::string(category)), Style::fontSizeBody * scale,
-                      colorSpecFromRole(ColorRole::Label1)),
-            ui::spacer(),
-            makeLabel(std::to_string(count), Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label3))
-        ));
-        rail->addChild(std::move(item));
       }
-      return rail;
+      return pieces::chips(std::move(chips), ctx.scale);
     }
 
   } // namespace
@@ -472,10 +448,10 @@ namespace settings {
     ShortcutDraft* draft = &ctx.draft;
     const std::vector<Row> rows = collectRows(ctx);
 
-    auto panes = ui::row({.align = FlexAlign::Start, .gap = Style::spaceLg * scale, .fillWidth = true});
-    panes->addChild(makeRail(ctx, rows));
+    const RowPieces page(*ctx.factory, ctx.rows);
+    page.line(content, page.row("andromeda.general.mod_key"), i18n::tr("settings.shortcuts.main-key"));
 
-    auto pane = ui::column({.align = FlexAlign::Stretch, .gap = Style::spaceSm * scale, .width = paneWidth(scale)});
+    auto pane = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * scale, .fillWidth = true});
     auto top = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale, .fillWidth = true});
     top->addChild(ui::segmented({
         .options = std::vector<ui::SegmentedOption>{
@@ -496,7 +472,7 @@ namespace settings {
       }));
     } else {
       top->addChild(searchField(
-          ctx, paneWidth(scale) - (kModeSwitchWidth + Style::spaceSm) * scale, draft->query, i18n::tr("settings.shortcuts.search-placeholder"),
+          ctx, draft->query, i18n::tr("settings.shortcuts.search-placeholder"),
           [draft, rebuild = ctx.requestRebuild](const std::string& text) {
             draft->query = text;
             rebuild();
@@ -504,6 +480,7 @@ namespace settings {
       ));
     }
     pane->addChild(std::move(top));
+    pane->addChild(categoryChips(ctx));
 
     // Search and press look across every category; otherwise the rail's category shows.
     const std::string needle = lower(draft->query);
@@ -530,7 +507,7 @@ namespace settings {
           : i18n::tr("settings.shortcuts.no-results");
       pane->addChild(makeLabel(text, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label3)));
     }
-    if (!shown.empty() || browsing) {
+    if (!shown.empty() || (browsing && !draft->adding)) {
       Flex* card = page_rows::addCard(*pane, scale);
       for (const Row* row : shown) {
         addRow(*card, ctx, *row);
@@ -551,9 +528,7 @@ namespace settings {
     if (browsing && draft->adding) {
       addAddForm(*pane, ctx, rows);
     }
-    panes->addChild(std::move(pane));
-    page_rows::addHeader(content, i18n::tr("settings.navigation.categories.shortcuts"), nullptr, ctx.scale)
-        .addChild(std::move(panes));
+    content.addChild(std::move(pane));
   }
 
 } // namespace settings

@@ -225,6 +225,7 @@ namespace andromeda {
         SD_BUS_SIGNAL("AppStats", "a(sbbsbdt)", 0),
         SD_BUS_SIGNAL("WindowRulesChanged", "", 0),
         SD_BUS_PROPERTY("Presenting", "b", getPresenting, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+        SD_BUS_PROPERTY("Game", "s", getGame, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
         SD_BUS_PROPERTY("Idle", "b", getIdle, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
         SD_BUS_PROPERTY("Activity", "s", getActivity, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
         SD_BUS_PROPERTY("DriversAwake", "b", getDriversAwake, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
@@ -285,6 +286,19 @@ namespace andromeda {
     }
   }
 
+  bool AppsBus::setGame(std::string_view appId) {
+    if (appId == m_game) {
+      return false;
+    }
+    m_game = appId;
+    kLog.info("game: {}", m_game.empty() ? "none" : m_game);
+    if (m_bus.get() != nullptr) {
+      (void)sd_bus_emit_properties_changed(m_bus.get(), kPath, kInterface, "Game", nullptr);
+      m_bus.sent();
+    }
+    return true;
+  }
+
   void AppsBus::setIdle(bool idle) {
     if (idle == m_idle) {
       return;
@@ -338,6 +352,11 @@ namespace andromeda {
   int AppsBus::getIdle(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface*/, const char* /*property*/,
                        sd_bus_message* reply, void* data, sd_bus_error* /*error*/) {
     return sd_bus_message_append(reply, "b", static_cast<int>(static_cast<AppsBus*>(data)->m_idle));
+  }
+
+  int AppsBus::getGame(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface*/, const char* /*property*/,
+                       sd_bus_message* reply, void* data, sd_bus_error* /*error*/) {
+    return sd_bus_message_append(reply, "s", static_cast<AppsBus*>(data)->m_game.c_str());
   }
 
   int AppsBus::getPresenting(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface*/,

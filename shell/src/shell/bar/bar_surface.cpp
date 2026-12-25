@@ -23,6 +23,7 @@
 #include "shell/bar/widgets/plugin_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "shell/bar/widgets/launcher_widget.h"
+#include "shell/bar/widgets/stats_widget.h"
 #include "shell/bar/widgets/live_places_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/tray_widget.h"
@@ -44,6 +45,7 @@
 #include <linux/input-event-codes.h>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <unordered_set>
 #include <wayland-client-core.h>
 #include <wayland-client-protocol.h>
@@ -593,6 +595,17 @@ namespace {
     return !bar.islands && bar_fixed_start::applies(bar.startWidgets, bar.centerWidgets);
   }
 
+  // The room of the clock between the pills of the center lane.
+  const Node* clockRoomOf(const BarInstance& instance) {
+    for (const auto& widget : instance.centerWidgets) {
+      const auto* spacer = dynamic_cast<const SpacerWidget*>(widget.get());
+      if (spacer != nullptr && spacer->keepsClockRoom() && spacer->root() != nullptr && spacer->root()->visible()) {
+        return spacer->root();
+      }
+    }
+    return nullptr;
+  }
+
   // The dock's pill may grow up to the islands in the middle, whose room it leaves whole whether they speak or not; the
   // apps past that wait behind its "+N".
   void fitDockPill(BarInstance& instance, Renderer& renderer, float barAreaW, float barAreaH, float padding) {
@@ -607,7 +620,7 @@ namespace {
     TaskbarWidget* dock = dockIn(*it);
     const float scale = instance.barConfig.scale;
     const float spacing = static_cast<float>(instance.barConfig.widgetSpacing);
-    const auto extent = [&](const std::vector<std::unique_ptr<Widget>>& widgets, const Widget* skip) {
+    const auto extent = [&](std::span<const std::unique_ptr<Widget>> widgets, const Widget* skip) {
       float total = 0.0F;
       const Widget* before = nullptr;
       for (const auto& widget : widgets) {
@@ -620,7 +633,16 @@ namespace {
       }
       return total;
     };
-    const float middle = std::max(Tokens::componentIslandCenterRestWidth * scale, extent(instance.centerWidgets, nullptr));
+    // The clock stands in the middle and the shorter side beside it gets the length of the longer one, as the center lane
+    // does below: past that the start lane is cut off.
+    float center = extent(instance.centerWidgets, nullptr);
+    if (const Node* clock = clockRoomOf(instance); clock != nullptr) {
+      const auto at = std::ranges::find(instance.centerWidgets, clock, [](const auto& widget) -> const Node* { return widget->root(); });
+      const float before = extent(std::span(instance.centerWidgets.begin(), std::next(at)), nullptr);
+      const float after = extent(std::span(at, instance.centerWidgets.end()), nullptr);
+      center = 2.0F * std::max(before, after) - clock->width();
+    }
+    const float middle = std::max(Tokens::componentIslandCenterRestWidth * scale, center);
     const float room = (barAreaW - middle) * 0.5F - Tokens::componentIslandGap * scale - padding
         - extent(instance.startWidgets, dock);
     dock->setStripRoom(std::max(1.0F, room - dock->endRoom()));
@@ -690,10 +712,15 @@ namespace {
           const float heads = sectionWidth(instance.centerWidgets, taskbar, gap);
           const auto fixed = bar_fixed_start::layout(barAreaW, heads, instance.barConfig.scale);
           instance.fixedStart = fixed.start;
+          // The stats take the first place, once there is one for the live things too.
+          const bool stats = fixed.places > 1 && instance.startWidgets.size() > 1;
           for (auto& item : instance.startWidgets) {
             if (auto* live = dynamic_cast<LivePlacesWidget*>(item.get()); live != nullptr) {
-              live->setPlaces(fixed.dot ? 1 : fixed.places, fixed.dot);
+              live->setPlaces(fixed.dot ? 1 : fixed.places - (stats ? 1 : 0), fixed.dot);
               live->layout(renderer, barAreaW, barAreaH);
+            } else if (auto* numbers = dynamic_cast<StatsWidget*>(item.get()); numbers != nullptr) {
+              numbers->takePlace(stats);
+              numbers->layout(renderer, barAreaW, barAreaH);
             }
           }
           taskbar->setStripRoom(std::max(1.0F, barAreaW - instance.fixedStart - heads - gap
@@ -967,7 +994,20 @@ namespace {
     configureSection(instance.centerSection, FlexJustify::Center);
     configureSection(instance.endSection, FlexJustify::End);
 
-    const float centerNaturalMain = isVertical ? instance.centerSection->height() : instance.centerSection->width();
+    float centerNaturalMain = isVertical ? instance.centerSection->height() : instance.centerSection->width();
+    // The clock stands in the middle of the screen whatever stands beside it: the shorter side gets the same length.
+    float clockShift = 0.0F;
+    if (const Node* room = isVertical ? nullptr : clockRoomOf(instance); room != nullptr) {
+      float sectionX = 0.0F;
+      float roomX = 0.0F;
+      float y = 0.0F;
+      Node::absolutePosition(instance.centerSection, sectionX, y);
+      Node::absolutePosition(room, roomX, y);
+      const float before = roomX - sectionX + room->width() * 0.5F;
+      const float after = centerNaturalMain - before;
+      clockShift = std::round((after - before) * 0.5F);
+      centerNaturalMain = 2.0F * std::max(before, after);
+    }
     // Start's fixed place, moved only by a start section too wide for the room before it.
     const std::optional<float> pinned = !isVertical && startIsFixed(instance)
         ? std::optional<float>(std::max(instance.fixedStart, contentMainStart + instance.startSection->width()))
@@ -977,7 +1017,9 @@ namespace {
     const float centerSlotStart =
         pinned.value_or(contentMainStart + std::max(0.0F, (contentMainSpan - centerSlotMain) * 0.5F));
     // Offset of the section origin within its slot along the main axis.
-    const float centerSectionOffset = pinned ? 0.0F : (centerSlotMain - centerNaturalMain) * 0.5F;
+    const float centerSectionOffset = pinned
+        ? 0.0F
+        : (centerSlotMain - (isVertical ? instance.centerSection->height() : instance.centerSection->width())) * 0.5F + clockShift;
     const float centerSlotEnd = centerSlotStart + centerSlotMain;
     float startSlotMain;
     float endSlotMain;

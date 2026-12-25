@@ -32,13 +32,16 @@ namespace {
     std::optional<std::uint64_t> delay;
     if (power.profile == Profile::PowerSaver || ruled) {
       delay = kHiddenDelayMs;
+    } else if (power.game) {
+      delay = kHiddenDelayMs;
     } else if (power.profile == Profile::Balanced && power.onBattery) {
       delay = kBalancedHiddenDelayMs;
     }
     if (!delay || elapsed < *delay) {
       return {.tier = Tier::Visible};
     }
-    const bool longComes = power.profile == Profile::PowerSaver || power.onBattery;
+    const bool longComes = power.profile == Profile::PowerSaver
+        || (power.onBattery && (power.profile == Profile::Balanced || ruled));
     if (!longComes || elapsed < *delay + kHiddenLongDelayMs) {
       return {.tier = Tier::Hidden};
     }
@@ -59,7 +62,7 @@ namespace {
       std::uint64_t{24} * 60 * 60 * 1000,
   };
 
-  // Every combination of the inputs: 16 flags/choices, about 200k states over 6 power states.
+  // Every combination of the inputs: 16 flags/choices, about 200k states over 12 power states.
   template <typename F> void forEachInputs(F&& f) {
     for (unsigned bits = 0; bits < (1U << 12); ++bits) {
       for (const Rule rule : {Rule::Normal, Rule::NeverThrottle, Rule::FreezeWhenHidden}) {
@@ -76,7 +79,9 @@ namespace {
   template <typename F> void forEachPower(F&& f) {
     for (const Profile profile : {Profile::PowerSaver, Profile::Balanced, Profile::Performance}) {
       for (const bool battery : {false, true}) {
-        f(Power{.profile = profile, .onBattery = battery});
+        for (const bool game : {false, true}) {
+          f(Power{.profile = profile, .onBattery = battery, .game = game});
+        }
       }
     }
   }
@@ -96,7 +101,9 @@ ANDROMEDA_TEST(everyReachableStateMatchesTheTierTableAndKeepsTheInvariants) {
         CHECK(!andromeda::qos::exempt(in) || (got.tier <= Tier::Visible && !got.frozen));
         // I3, I4: Performance, and Balanced on mains, throttle only a freeze_when_hidden app.
         const bool calm = power.profile == Profile::Performance || (power.profile == Profile::Balanced && !power.onBattery);
-        CHECK(!calm || in.rule == Rule::FreezeWhenHidden || (got.tier <= Tier::Visible && !got.frozen));
+        // A game takes them to Hidden, never to HiddenLong or a freeze.
+        const Tier lowest = power.game ? Tier::Hidden : Tier::Visible;
+        CHECK(!calm || in.rule == Rule::FreezeWhenHidden || (got.tier <= lowest && !got.frozen));
         // I5: only T3 freezes, and intent always thaws.
         CHECK(!got.frozen || (got.tier == Tier::HiddenLong && !in.thawIntent));
         // I6: for fixed inputs the tier never rises back while time passes.

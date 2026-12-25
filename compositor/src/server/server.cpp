@@ -32,6 +32,7 @@
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
+#include "input/orientation_watch.h"
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
@@ -919,10 +920,13 @@ namespace andromeda {
       // A frame that failed while the session was inactive armed no retry (armFrameRetry): draw again now.
       self->markDirty(Dirty::None);
       self->lidSessionResumed();
+      self->scheduleTabletUse();
       // After a sleep the session is active again before logind ends the sleep: a freeze between the two must show.
       requestLogSync();
       self->reopenSecondaryCards();
     }
+    // The orientation sensor belongs to the session in front.
+    self->scheduleLidHoldReconcile();
     if (self->m_globalShortcutService != nullptr) {
       if (self->m_session->active) {
         self->m_globalShortcutService->scheduleRefresh();
@@ -1078,17 +1082,19 @@ namespace andromeda {
     m_compositor = wlr_compositor_create(m_display, 5, m_renderer);
     m_shmResidencyBarrier = std::make_unique<ShmResidencyBarrier>(m_display, m_compositor);
     if (explicitSync) {
-      m_syncobjAcquireBarrier = std::make_unique<SyncobjAcquireBarrier>(m_compositor, [this](wlr_surface* surface) {
-        for (const auto& output : m_outputs) {
-          wlr_scene_buffer* buffer =
-              output->sceneOutput() != nullptr ? wlr_scene_output_direct_scanout_buffer(output->sceneOutput()) : nullptr;
-          wlr_scene_surface* sceneSurface = buffer != nullptr ? wlr_scene_surface_try_from_buffer(buffer) : nullptr;
-          if (sceneSurface != nullptr && sceneSurface->surface == surface) {
-            return true;
+      const auto showing = [this](const wlr_surface* surface) -> const Output* {
+        const auto output = std::ranges::find_if(m_outputs, [surface](const auto& candidate) {
+          return surface == candidate->scannedOutSurface();
+        });
+        return output != m_outputs.end() ? output->get() : nullptr;
+      };
+      m_syncobjAcquireBarrier = std::make_unique<SyncobjAcquireBarrier>(
+          m_compositor, [showing](wlr_surface* surface) { return showing(surface) != nullptr; },
+          [showing](wlr_surface* surface) {
+            const Output* output = showing(surface);
+            return output != nullptr && output->lateLatch().engaged();
           }
-        }
-        return false;
-      });
+      );
       m_syncobjUnmapRelease = std::make_unique<SyncobjUnmapRelease>(m_compositor);
       m_syncobjSupersededRelease = std::make_unique<SyncobjSupersededRelease>(m_compositor);
     }
@@ -1383,6 +1389,11 @@ namespace andromeda {
         }
       });
     }
+    if (sessionCompositor) {
+      m_orientationWatch = std::make_unique<OrientationWatch>(
+          wl_display_get_event_loop(m_display), [this] { scheduleLidHoldReconcile(); }
+      );
+    }
     m_idleInhibitManager = wlr_idle_inhibit_v1_create(m_display);
     m_newIdleInhibitor.notify = onNewIdleInhibitor;
     wl_signal_add(&m_idleInhibitManager->events.new_inhibitor, &m_newIdleInhibitor);
@@ -1523,6 +1534,29 @@ namespace andromeda {
     m_appsBus->setPresenting(capture || mirror);
   }
 
+  void Server::updateGame() {
+    if (m_appsBus == nullptr || m_stopping) {
+      return;
+    }
+    const View* game = fullscreenGame();
+    const char* id = game != nullptr ? game->appId() : nullptr;
+    if (m_appsBus->setGame(game == nullptr ? "" : id != nullptr && *id != '\0' ? id : "unknown") && m_qos != nullptr) {
+      m_qos->schedule();
+    }
+  }
+
+  View* Server::fullscreenGame() const {
+    if (sessionLocked()) {
+      return nullptr;
+    }
+    for (const auto& output : m_outputs) {
+      if (View* view = output->fullscreenGame(); view != nullptr) {
+        return view;
+      }
+    }
+    return nullptr;
+  }
+
   Server::~Server() {
     m_stopping = true;
     fx_renderer_cancel_kick(m_renderer, onOutputApplyKick, this);
@@ -1580,6 +1614,10 @@ namespace andromeda {
     if (m_lidResumeTimer != nullptr) {
       wl_event_source_remove(m_lidResumeTimer);
       m_lidResumeTimer = nullptr;
+    }
+    if (m_tabletUseTimer != nullptr) {
+      wl_event_source_remove(m_tabletUseTimer);
+      m_tabletUseTimer = nullptr;
     }
     if (m_protocolLogger != nullptr) {
       wl_protocol_logger_destroy(m_protocolLogger);
@@ -1651,6 +1689,9 @@ namespace andromeda {
     m_keyboards.clear();
 #ifdef ANDROMEDA_TEST_IPC
     m_seatKeyboardForTest.reset();
+    m_touchForTest.reset();
+    m_mouseForTest.reset();
+    m_touchpadForTest.reset();
 #endif
   }
 
@@ -1767,6 +1808,7 @@ namespace andromeda {
       m_inputStartTimer = nullptr;
     }
     m_sleepWatch.reset();
+    m_orientationWatch.reset();
     if (m_watchdogTimer != nullptr) {
       wl_event_source_remove(m_watchdogTimer);
       m_watchdogTimer = nullptr;
@@ -2377,6 +2419,7 @@ namespace andromeda {
     if (m_systemdUnits->active() && (qosDisable == nullptr || std::string_view(qosDisable) != "1")) {
       m_qos = std::make_unique<qos::Controller>(wl_display_get_event_loop(m_display), *m_systemdUnits, m_applicationScopesRequired, [this] {
         qos::Snapshot snapshot;
+        snapshot.game = fullscreenGame() != nullptr;
         for (const auto& view : views()) {
           if (view->mapped()) {
             snapshot.windows.push_back(
@@ -2579,11 +2622,13 @@ namespace andromeda {
       if (const std::optional<ConfigReloadResult> result = reloadConfigIfChanged()) {
         handleConfigReload(*result);
       }
+      refreshColorProfiles();
+      watchFiles();
     });
     m_configBanner = std::make_unique<ConfigBanner>(*this, m_bannerTree);
     m_fpsOverlay = std::make_unique<FpsOverlay>(*this, m_bannerTree);
     m_screenCorners = std::make_unique<ScreenCorners>(*this, m_screenCornersTree);
-    m_configWatcher->watch(configWatchPaths());
+    watchFiles();
     showConfigDiagnostics();
     m_quitConfirm = std::make_unique<QuitConfirm>(*this, m_quitConfirmTree);
     m_snapFlyout = std::make_unique<SnapFlyout>(*this, m_snapFlyoutTree);

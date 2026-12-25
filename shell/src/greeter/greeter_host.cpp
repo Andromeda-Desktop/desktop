@@ -9,6 +9,7 @@
 #include "protocols/greeter_state.h"
 #include "protocols/heap.h"
 #include "core/ui_phase.h"
+#include "dbus/andromeda/people_service.h"
 #include "dbus/network/network_lock_client.h"
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/reply_log.h"
@@ -18,6 +19,8 @@
 #include "greeter/greetd_client.h"
 #include "greeter/lockscreen_sync.h"
 #include "protocols/xdg_dirs.h"
+#include "core/process/process.h"
+#include "core/process/process_poll_source.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
 #include "render/scene/input_dispatcher.h"
@@ -67,6 +70,7 @@
 #include "protocols/toml.h"
 #include <vector>
 #include <wayland-client-core.h>
+#include <wayland-client-protocol.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 namespace {
@@ -380,6 +384,7 @@ namespace {
       const auto known = [this](const std::string& login) {
         return std::ranges::any_of(m_users, [&](const UserEntry& u) { return u.login == login; });
       };
+      m_picked = !m_user.empty();
       if (m_user.empty()) {
         const std::string last = readState("last-user");
         m_user = known(last) ? last : m_users.empty() ? std::string{} : m_users.front().login;
@@ -390,6 +395,7 @@ namespace {
           m_sessionIndex = i;
         }
       }
+      syncOthers();
     }
     ~GreeterHost() { wipe(m_password); }
 
@@ -460,6 +466,10 @@ namespace {
           const int retryMs = static_cast<int>(std::max<std::int64_t>(0, untilRetry.count()));
           timeoutMs = timeoutMs < 0 ? retryMs : std::min(timeoutMs, retryMs);
         }
+        endRing();
+        if (m_ring.has_value()) {
+          timeoutMs = timeoutMs < 0 ? 1000 : std::min(timeoutMs, 1000);
+        }
         const int greetdTimeout = m_greetd.requestPollTimeoutMs();
         if (greetdTimeout >= 0 && (timeoutMs < 0 || greetdTimeout < timeoutMs)) {
           timeoutMs = greetdTimeout;
@@ -470,6 +480,10 @@ namespace {
         };
         if (m_systemBusPoll != nullptr) {
           m_systemBusPoll->addPollFds(pfds);
+        }
+        const std::size_t processFds = pfds.size();
+        if (m_ringPlaying) {
+          m_processPoll.addPollFds(pfds);
         }
         const pollfd& pfd = pfds[0];
         const bool greetdOpen = m_greetd.fd() >= 0;
@@ -494,6 +508,9 @@ namespace {
         }
         if (m_systemBusPoll != nullptr) {
           m_systemBusPoll->dispatch(pfds, 2);
+        }
+        if (m_ringPlaying) {
+          m_processPoll.dispatch(pfds, processFds);
         }
         if (const auto late = m_greetd.timedOutRequest()) {
           kLog.error("greetd did not answer {} in time", greetdRequestTypeName(late->request));
@@ -522,6 +539,7 @@ namespace {
 
         if (const std::string time = formatLocalTime(secondsClock() ? "%T" : "%H:%M"); time != shownTime) {
           shownTime = time;
+          sleepWhenLeft();
           for (auto& view : m_views) {
             if (view->ryoku == nullptr) {
               view->surface->requestLayout();
@@ -561,6 +579,12 @@ namespace {
         m_network->setChangeCallback([this] { refreshStatus(); });
         // The greeter is always shown, so the Wi-Fi strength is always wanted.
         m_network->setSignalGate([] { return true; });
+        m_people = std::make_unique<PeopleService>(*m_systemBus);
+        m_people->setChangeCallback([this] { onPeopleChanged(); });
+        m_people->setWantedCallback([this](const std::string& login) { onShownFor(login); });
+        m_people->setRangCallback([this](std::uint32_t uid, const std::string& name, bool alarm) {
+          onRang(uid, name, alarm);
+        });
       } catch (const std::exception& e) {
         kLog.warn("system bus: {}", e.what());
       }
@@ -574,6 +598,70 @@ namespace {
         m_powerSaver = powerSaver;
         relayout();
       }
+    }
+
+    // Whoever left has no sound cards while this screen is in front, so it rings for them, with each ring of theirs,
+    // until they are back or somebody presses a key.
+    void onRang(std::uint32_t uid, const std::string& name, bool alarm) {
+      const auto now = std::chrono::steady_clock::now();
+      m_lastInput = now;
+      if (!m_ring.has_value() || m_ring->uid != uid) {
+        m_ring = Ring{.uid = uid};
+        setHint(std::format("{}'s {} is ringing.", name, alarm ? "alarm" : "timer"), false);
+      }
+      m_ring->last = now;
+      if (m_ring->silenced || m_ringPlaying) {
+        return;
+      }
+      static const std::string sound = alarmSound();
+      if (sound.empty()) {
+        kLog.warn("no alarm sound in the sound theme");
+        return;
+      }
+      // This screen's runtime directory is its own; PipeWire's is the one of the greeter user's login.
+      m_ringPlaying = process::runAsync(
+          {"env", std::format("PIPEWIRE_RUNTIME_DIR=/run/user/{}", getuid()), "pw-play", sound},
+          process::RunCallbacks{.onExit = [this](const process::RunResult& result) {
+            DeferredCall::callLater([this, code = result.exitCode, error = result.err] {
+              m_ringPlaying = false;
+              if (code != 0) {
+                kLog.warn("the alarm makes no sound: pw-play ended with {}: {}", code, error);
+              }
+            });
+          }}, {.timeout = std::chrono::seconds(20)}
+      );
+    }
+
+    static std::string alarmSound() {
+      for (const std::string& dir : xdg::dataDirs()) {
+        const auto file = std::filesystem::path(dir) / "sounds/freedesktop/stereo/alarm-clock-elapsed.oga";
+        if (std::error_code ec; std::filesystem::exists(file, ec)) {
+          return file.string();
+        }
+      }
+      return {};
+    }
+
+    // It asks again every two seconds: silence means it was answered.
+    void endRing() {
+      if (m_ring.has_value() && std::chrono::steady_clock::now() - m_ring->last >= kRingEnds) {
+        m_ring.reset();
+        if (!m_hintError) {
+          setHint({}, false);
+        }
+      }
+    }
+
+    // Everyone who left is behind this screen, and their own sessions no longer put the computer to sleep.
+    void sleepWhenLeft() {
+      constexpr auto kLeftFor = std::chrono::minutes(15);
+      if (m_upower == nullptr || !m_upower->state().onBattery
+          || std::chrono::steady_clock::now() - m_lastInput < kLeftFor) {
+        return;
+      }
+      kLog.info("nobody was here for 15 minutes and the computer runs on its battery: it sleeps");
+      m_lastInput = std::chrono::steady_clock::now();
+      logindCall("Suspend");
     }
 
     // logind with interactive = false: its polkit rules decide; the greeter never runs a command for this.
@@ -736,13 +824,8 @@ namespace {
       }
       AuthColumn::State state;
       state.user = displayName(m_user);
+      state.login = m_user;
       state.avatarPath = accountPicturePath(m_user);
-      for (std::size_t i = 0; i < m_users.size(); ++i) {
-        state.accounts.push_back({m_users[i].display, accountPicturePath(m_users[i].login)});
-        if (m_users[i].login == m_user) {
-          state.selectedAccount = i;
-        }
-      }
       state.placeholder = "Password";
       state.passwordLength = codepointCount(m_password);
       state.trailing = m_phase == Phase::Posting || m_phase == Phase::Starting ? AuthColumn::Trailing::Checking
@@ -874,6 +957,10 @@ namespace {
     }
 
     void onKey(const KeyboardEvent& event) {
+      m_lastInput = std::chrono::steady_clock::now();
+      if (event.pressed && m_ring.has_value()) {
+        m_ring->silenced = true;
+      }
       if (!event.pressed || event.preedit || m_phase == Phase::Posting || m_phase == Phase::Starting) {
         return;
       }
@@ -914,23 +1001,79 @@ namespace {
       return login;
     }
 
-    [[nodiscard]] static std::string initialOf(const std::string& name) {
-      if (name.empty()) {
-        return {};
+    // Everyone in the corner: whoever is not in the middle. Without switch user nobody is logged in here.
+    void syncOthers() {
+      m_others = authPeople(m_people.get());
+      if (m_others.empty()) {
+        for (const UserEntry& user : m_users) {
+          m_others.push_back({user.login, user.display, accountPicturePath(user.login), false});
+        }
       }
-      const auto lead = static_cast<unsigned char>(name[0]);
-      std::string out = name.substr(0, lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4);
-      if (out.size() == 1 && out[0] >= 'a' && out[0] <= 'z') {
-        out[0] = static_cast<char>(out[0] - 'a' + 'A');
+      std::erase_if(m_others, [this](const AuthPerson& person) { return person.login == m_user; });
+      if (m_others.size() < 2 && m_menu == AuthChrome::Menu::People) {
+        m_menu = AuthChrome::Menu::None;
+        m_menuView = nullptr;
       }
-      return out;
+    }
+
+    // The middle is for somebody who logs in here. The last one to log in may still be, so whoever left last takes their
+    // place, until somebody is picked or a password is begun.
+    void onPeopleChanged() {
+      const std::vector<AuthPerson> people = authPeople(m_people.get());
+      const auto in = std::ranges::find(people, m_user, &AuthPerson::login);
+      const auto out = std::ranges::find(people, false, &AuthPerson::loggedIn);
+      if (!m_picked && m_password.empty() && in != people.end() && in->loggedIn && out != people.end()) {
+        switchUser(out->login);
+      }
+      syncOthers();
+      relayout();
+    }
+
+    // This login screen came to the front, for `login` or for nobody in particular.
+    void onShownFor(const std::string& login) {
+      m_lastInput = std::chrono::steady_clock::now();
+      if (m_phase != Phase::Posting && m_phase != Phase::Starting) {
+        m_picked = !login.empty();
+        if (!login.empty() && login != m_user) {
+          switchUser(login);
+        }
+      }
+      onPeopleChanged();
+    }
+
+    // Somebody who is logged in goes to their own lock screen; the others log in here.
+    void pickPerson(int index) {
+      m_menu = AuthChrome::Menu::None;
+      m_menuView = nullptr;
+      m_hover = -1;
+      if (index < 0 || static_cast<std::size_t>(index) >= m_others.size()) {
+        return;
+      }
+      const AuthPerson person = m_others[static_cast<std::size_t>(index)];
+      const auto logIn = [this, login = person.login] {
+        m_picked = true;
+        switchUser(login);
+        relayout();
+      };
+      if (!person.loggedIn || m_people == nullptr) {
+        logIn();
+        return;
+      }
+      m_people->switchTo(
+          person.login,
+          [this, name = person.name](const std::string&) {
+            setHint(std::format("Couldn't switch to {}. Try again.", name), true);
+          },
+          logIn
+      );
     }
 
     // Menu entries; the host acts on the index in pickItem().
     [[nodiscard]] AuthChrome::State chromeState(const OutputView& view) const {
       AuthChrome::State state;
-      // The auth column's user row replaces the chip (concept C greeter).
-      state.usersChip = m_users.size() > 1 && !view.auth.accountRowShown();
+      state.people = m_others;
+      state.loggedIn = "Logged in";
+      state.more = std::format("{} more", m_others.empty() ? 0 : m_others.size() - 1);
       if (m_sessions.size() > 1 && m_sessionIndex < m_sessions.size()) {
         state.sessionLabel = m_sessions[m_sessionIndex].name;
       }
@@ -940,19 +1083,12 @@ namespace {
       state.menu = m_menu;
       state.hover = m_hover;
       if (m_menu == AuthChrome::Menu::Power) {
-        state.items = {{"moon", "Sleep", {}}, {"refresh", "Restart", {}}, {"power", "Shut down", {}}};
+        state.items = {{"moon", "Sleep"}, {"refresh", "Restart"}, {"power", "Shut down"}};
       } else if (m_menu == AuthChrome::Menu::Session) {
         for (const auto& session : m_sessions) {
-          state.items.push_back({{}, session.name, {}});
+          state.items.push_back({{}, session.name});
         }
         state.current = static_cast<int>(m_sessionIndex);
-      } else if (m_menu == AuthChrome::Menu::Users) {
-        for (std::size_t i = 0; i < m_users.size(); ++i) {
-          state.items.push_back({{}, m_users[i].display, initialOf(m_users[i].display)});
-          if (m_users[i].login == m_user) {
-            state.current = static_cast<int>(i);
-          }
-        }
       }
       return state;
     }
@@ -967,6 +1103,7 @@ namespace {
     }
 
     void onPointer(const PointerEvent& event) {
+      m_lastInput = std::chrono::steady_clock::now();
       if (event.type == PointerEvent::Type::Enter) {
         // A client sets its cursor on every enter; without it the compositor draws none over the greeter (G0).
         m_wayland.setCursorShape(event.serial, std::to_underlying(CursorShape::Default));
@@ -983,7 +1120,8 @@ namespace {
         }
         if (m_pointerView != nullptr && m_pointerView == m_menuView) {
           const auto hit = m_pointerView->chrome.hitTest(m_pointerX, m_pointerY);
-          const int hover = hit.target == AuthChrome::Target::Item ? hit.index : -1;
+          const bool row = hit.target == AuthChrome::Target::Item || hit.target == AuthChrome::Target::Person;
+          const int hover = row ? hit.index : -1;
           if (hover != m_hover) {
             m_hover = hover;
             relayout();
@@ -991,16 +1129,14 @@ namespace {
         }
         return;
       }
-      if (event.type != PointerEvent::Type::Button || !event.pressed || event.button != BTN_LEFT
-          || m_pointerView == nullptr) {
+      if (event.type == PointerEvent::Type::Axis && m_pointerView != nullptr
+          && event.axis == WL_POINTER_AXIS_VERTICAL_SCROLL
+          && m_pointerView->chrome.scroll(m_pointerX, m_pointerY, static_cast<float>(event.axisValue))) {
+        m_pointerView->surface->requestLayout();
         return;
       }
-      if (const int account = m_pointerView->auth.accountAt(m_pointerX, m_pointerY);
-          account >= 0 && m_menu == AuthChrome::Menu::None) {
-        if (m_users[static_cast<std::size_t>(account)].login != m_user) {
-          switchUser(m_users[static_cast<std::size_t>(account)].login);
-          relayout();
-        }
+      if (event.type != PointerEvent::Type::Button || !event.pressed || event.button != BTN_LEFT
+          || m_pointerView == nullptr) {
         return;
       }
       const auto hit = m_pointerView->chrome.hitTest(m_pointerX, m_pointerY);
@@ -1017,8 +1153,11 @@ namespace {
       case AuthChrome::Target::Session:
         toggle(AuthChrome::Menu::Session);
         break;
-      case AuthChrome::Target::Users:
-        toggle(AuthChrome::Menu::Users);
+      case AuthChrome::Target::People:
+        toggle(AuthChrome::Menu::People);
+        break;
+      case AuthChrome::Target::Person:
+        pickPerson(hit.index);
         break;
       case AuthChrome::Target::Item:
         pickItem(hit.index);
@@ -1044,13 +1183,15 @@ namespace {
       const auto i = static_cast<std::size_t>(index);
       if (menu == AuthChrome::Menu::Power) {
         static constexpr std::array<const char*, 3> kMethods{"Suspend", "Reboot", "PowerOff"};
-        if (i < kMethods.size()) {
+        // Anybody can press this without a password, and it would lose what the person who is logged in has open.
+        const auto in = std::ranges::find(m_others, true, &AuthPerson::loggedIn);
+        if (i > 0 && in != m_others.end()) {
+          setHint(std::format("{} is still logged in. Log in to {}.", in->name, i == 1 ? "restart" : "shut down"), true);
+        } else if (i < kMethods.size()) {
           logindCall(kMethods[i]);
         }
       } else if (menu == AuthChrome::Menu::Session && i < m_sessions.size()) {
         m_sessionIndex = i;
-      } else if (menu == AuthChrome::Menu::Users && i < m_users.size() && m_users[i].login != m_user) {
-        switchUser(m_users[i].login);
       }
     }
 
@@ -1060,6 +1201,7 @@ namespace {
         return;
       }
       m_user = login;
+      syncOthers();
       wipe(m_password);
       m_submitQueued = false;
       m_hint.clear();
@@ -1194,6 +1336,11 @@ namespace {
     std::unique_ptr<PowerProfilesService> m_powerProfiles;
     std::unique_ptr<NetworkLockClient> m_network;
     std::unique_ptr<sdbus::IProxy> m_logind;
+    std::unique_ptr<PeopleService> m_people;
+    // Everyone but m_user, as the corner shows them.
+    std::vector<AuthPerson> m_others;
+    // m_user was chosen (--user, a switch, a click), not taken from the last login.
+    bool m_picked = false;
     AuthChrome::Menu m_menu = AuthChrome::Menu::None;
     OutputView* m_menuView = nullptr;
     OutputView* m_pointerView = nullptr;
@@ -1201,6 +1348,17 @@ namespace {
     float m_pointerY = 0.0F;
     // Minimal shows the island and chrome only after the pointer moves.
     bool m_pointerMoved = false;
+    // The timer or alarm of `uid` that rings here.
+    struct Ring {
+      std::uint32_t uid = 0;
+      std::chrono::steady_clock::time_point last;
+      bool silenced = false;
+    };
+    static constexpr std::chrono::seconds kRingEnds{10};
+    std::optional<Ring> m_ring;
+    bool m_ringPlaying = false;
+    ProcessPollSource m_processPoll{process::AsyncProcessManager::instance()};
+    std::chrono::steady_clock::time_point m_lastInput = std::chrono::steady_clock::now();
     // The power-saver profile is active: the clock motion stops, as on the lock screen.
     bool m_powerSaver = false;
     int m_hover = -1;

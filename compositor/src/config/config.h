@@ -7,6 +7,7 @@
 #include "core/animation.h"
 #include "design_tokens.h"
 #include "layout/layout.h"
+#include "output/auto_rotate.h"
 #include "qos/policy.h"
 #include "scene/ssd_frame_geometry.h"
 
@@ -230,6 +231,8 @@ namespace andromeda {
     Fullscreen,
     // Like Fullscreen, but counts fullscreen windows on every workspace of the output, not only the active one.
     FullscreenAny,
+    // Like Fullscreen, but only for a game, and never at the price of a mode change, which blanks some displays.
+    Games,
   };
 
   // Whether a keyboard layout change applies to the whole session or only to the
@@ -248,6 +251,9 @@ namespace andromeda {
     Always,
   };
   // In FollowsMouse order.
+  // Which X11 windows are drawn at the display's physical resolution on a scaled output.
+  enum class XwaylandResolution : uint8_t { Off, On, Games };
+
   inline constexpr std::array<std::string_view, 3> kFollowsMouseNames = {"off", "sloppy", "always"};
 
   // How a touchpad device turns motion into scroll events: two fingers anywhere on the surface, or along
@@ -324,7 +330,7 @@ namespace andromeda {
     return "off";
   }
   [[nodiscard]] constexpr bool vrrEnabled(VrrMode mode, bool fullscreen) {
-    return mode == VrrMode::Always || ((mode == VrrMode::Fullscreen || mode == VrrMode::FullscreenAny) && fullscreen);
+    return mode == VrrMode::Always || (mode != VrrMode::Disabled && fullscreen);
   }
   [[nodiscard]] constexpr bool hdrEnabled(HdrMode mode, bool fullscreen, bool autoEligible) {
     return mode == HdrMode::On
@@ -349,7 +355,7 @@ namespace andromeda {
     std::optional<std::array<int, 2>> position;
     std::optional<double> scale;
     std::optional<int> transform;
-    VrrMode vrr = VrrMode::Disabled;
+    VrrMode vrr = VrrMode::Games;
     bool focusAtStartup = false;
     // Global safety gate. Even a client async hint or a window-rule override
     // cannot request tearing unless the owning output enables it.
@@ -362,6 +368,9 @@ namespace andromeda {
     float sdrWhite = 203.0F;
     SdrTransfer sdrTransfer = SdrTransfer::Gamma22;
     std::optional<std::string> screenEffect; // "off" disables the default
+    // Corrects SDR colors for the display: the absolute path of its ICC profile, "display" for what the display says of
+    // itself, or empty for none.
+    std::string colorProfile;
     // Render bit depth for SDR output: 8 (default) or 10 for 10-bit SDR.
     int bitDepth = 8;
     // Explicit workspace inventory. A count creates anonymous positional
@@ -382,6 +391,10 @@ namespace andromeda {
     WorkspaceAxis workspaceAxis = WorkspaceAxis::Vertical;
     // Built-in panels only. Disable takes the panel off the desktop while the lid is closed; nothing is saved.
     LidClose lidClose = LidClose::Keep;
+    // Built-in panels only. When the panel turns with the computer; the turn is never saved.
+    AutoRotate autoRotate = AutoRotate::Tablet;
+    // The wl_output_transform a turning panel is held at, or unset while it is free to turn.
+    std::optional<int> rotationLock;
     struct Layout {
       // Layout mode inherited by workspaces on this output.
       std::optional<LayoutMode> mode;
@@ -512,6 +525,10 @@ namespace andromeda {
     // Overrides the client's tearing-control hint. Omitted follows the hint,
     // true forces async preference, and false vetoes it.
     std::optional<bool> allowTearing;
+    // Whether the window is a game. Omitted lets the compositor decide (view/game_identity.h).
+    std::optional<bool> game;
+    // Frames a second the window may draw at most. 0: no limit.
+    std::optional<double> frameLimit;
     std::optional<HdrMode> hdr;
     std::optional<double> opacity; // 0.0-1.0
     // Blend the window everywhere and cull nothing below it, for a client that declares translucent pixels opaque.
@@ -582,6 +599,8 @@ namespace andromeda {
           && qos == other.qos
           && vrr == other.vrr
           && allowTearing == other.allowTearing
+          && game == other.game
+          && frameLimit == other.frameLimit
           && hdr == other.hdr
           && opacity == other.opacity
           && ignoreOpaqueRegion == other.ignoreOpaqueRegion
@@ -634,6 +653,8 @@ namespace andromeda {
     std::optional<qos::Rule> qos;
     std::optional<VrrMode> vrr;
     std::optional<bool> allowTearing;
+    std::optional<bool> game;
+    std::optional<double> frameLimit;
     std::optional<HdrMode> hdr;
     std::optional<double> opacity;
     std::optional<bool> ignoreOpaqueRegion;
@@ -1209,8 +1230,9 @@ namespace andromeda {
       // Start wlroots' Xwayland server (lazily) for X11 app support. Requires restart.
       bool xwayland = true;
       // Present outputs to X11 clients at their physical resolution, so they render at native size instead of being
-      // upscaled on scaled outputs. Requires restart.
-      bool xwaylandNativeResolution = false;
+      // upscaled on scaled outputs. Games: only from the first game or game launcher on, and only a game that covers its
+      // output is drawn that way; every other X11 window keeps its size. Requires restart.
+      XwaylandResolution xwaylandNativeResolution = XwaylandResolution::Games;
       // Run an XSETTINGS manager in Xwayland that announces the X screen scale and cursor theme. Requires restart.
       bool xwaylandXsettings = true;
       // Honor activation requests by focusing and revealing the target window.
@@ -1350,6 +1372,8 @@ namespace andromeda {
         bool hideWhenTyping = false;
         // Milliseconds without pointer activity before hiding the cursor. Zero disables it.
         int hideTimeoutMs = 0;
+        // Shaking the mouse shows the pointer large until it rests.
+        bool shakeToFind = true;
         bool operator==(const Cursor&) const = default;
       } cursor;
 

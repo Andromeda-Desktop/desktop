@@ -28,7 +28,6 @@
 #include "shell/bar/widgets/weather_widget_definition.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/settings/widget_settings_registry.h"
-#include "system/battery_warning_monitor.h"
 #include "system/format_units.h"
 
 #include <algorithm>
@@ -39,15 +38,6 @@
 #include <set>
 #include <string>
 #include <string_view>
-
-// The battery definition's finalize hook reaches into the warning-threshold helper, which would drag
-// UPower, notifications and i18n into a test about definition well-formedness. Threshold behavior is
-// not under test here, so stand the helper in rather than link that tree.
-int batteryWarningThresholdForSelector(
-    const BatteryConfig& /*config*/, const UPowerService* /*upower*/, std::string_view /*selector*/
-) {
-  return 0;
-}
 
 namespace {
 

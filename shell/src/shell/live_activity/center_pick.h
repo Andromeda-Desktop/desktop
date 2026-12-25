@@ -7,13 +7,16 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <optional>
 #include <span>
 #include <utility>
 #include <vector>
 
-// What the two pills beside the center clock say (rulebook 08): the one before it is what the user left, the one after
-// it is what is ahead. Each always shows its single most useful thing; what the user started beats what is only planned.
+// What the live pills beside the center clock say (rulebook 08). With the stats before the clock there is one, after it,
+// for both what the user left and what is ahead (leftFirst). A user can put a second one before the clock: then that one
+// is what the user left and the one after it what is ahead. Each always shows its single most useful thing; what the
+// user started beats what is only planned.
 namespace center_pick {
 
   using Clock = std::chrono::system_clock;
@@ -79,6 +82,19 @@ namespace center_pick {
       }
     }
     return pick;
+  }
+
+  // The midnight that ends the local day of `now`.
+  [[nodiscard]] inline Clock::time_point dayEnd(Clock::time_point now) {
+    const std::time_t at = Clock::to_time_t(now);
+    std::tm local{};
+    localtime_r(&at, &local);
+    local.tm_hour = 0;
+    local.tm_min = 0;
+    local.tm_sec = 0;
+    ++local.tm_mday;
+    local.tm_isdst = -1;
+    return Clock::from_time_t(std::mktime(&local));
   }
 
   // The next timed event that starts later on the local day `dayEnd` closes.
@@ -154,6 +170,22 @@ namespace center_pick {
       return {.face = AheadFace::Dry};
     }
     return {.face = AheadFace::Focus};
+  }
+
+  // One pill for both (user, 2026-12-25: "the most urgent one showing"): whether what the user left goes before what is
+  // ahead. A login code, an event at hand or the Focus that runs, a finished download or the song, rain on the way, a
+  // meeting that goes on, the last file. The offer of a Focus and the weather show only when there is not even a file.
+  [[nodiscard]] inline bool leftFirst(LeftFace left, AheadFace ahead, bool focusRuns) {
+    switch (left) {
+    case LeftFace::Code: return true;
+    case LeftFace::Download:
+    case LeftFace::Song: return ahead != AheadFace::Event && !focusRuns;
+    case LeftFace::File:
+      return ahead != AheadFace::Event && !focusRuns && ahead != AheadFace::Rain && ahead != AheadFace::Busy;
+    case LeftFace::Weather:
+    case LeftFace::None: break;
+    }
+    return false;
   }
 
   // The idle words of the pill ahead change at most this often: they are for a glance, not for watching.

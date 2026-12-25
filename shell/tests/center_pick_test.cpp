@@ -58,6 +58,18 @@ int main() {
   expect(pickLeft(left, now) == LeftFace::Weather, "no file: the weather does not show");
   expect(pickLeft({}, now) == LeftFace::None, "nothing known, yet the pill shows something");
 
+  // One pill for both: the most urgent of all, and the last file rests in it in place of the offers.
+  expect(leftFirst(LeftFace::Code, AheadFace::Event, true), "a login code waits behind an event");
+  expect(!leftFirst(LeftFace::Download, AheadFace::Event, false), "a download hides an event at hand");
+  expect(!leftFirst(LeftFace::Song, AheadFace::Focus, true), "a song hides the Focus that runs");
+  expect(leftFirst(LeftFace::Song, AheadFace::Rain, false), "rain takes the pill from the song");
+  expect(!leftFirst(LeftFace::File, AheadFace::Rain, false), "the last file hides the rain");
+  expect(!leftFirst(LeftFace::File, AheadFace::Busy, false), "the last file hides the meeting that goes on");
+  expect(leftFirst(LeftFace::File, AheadFace::FreeTill, false) && leftFirst(LeftFace::File, AheadFace::Focus, false),
+         "an offer keeps the pill from the last file");
+  expect(!leftFirst(LeftFace::Weather, AheadFace::Focus, false) && !leftFirst(LeftFace::None, AheadFace::Dry, false),
+         "nothing was left, yet it goes first");
+
   // What is ahead.
   const auto dry = hours({1, 1, 1, 1});
   const auto rainSoon = hours({1, 1, 61});

@@ -23,10 +23,10 @@ use crate::polkit::{self, Auth};
 use crate::sleep::{self, Event};
 
 pub const PATH: &str = "/org/andromeda/System1/Login";
-const LOGIN1: &str = "org.freedesktop.login1";
+pub(crate) const LOGIN1: &str = "org.freedesktop.login1";
 const LOGIN1_PATH: &str = "/org/freedesktop/login1";
 const MANAGER: &str = "org.freedesktop.login1.Manager";
-const SESSION: &str = "org.freedesktop.login1.Session";
+pub(crate) const SESSION: &str = "org.freedesktop.login1.Session";
 const USER: &str = "org.freedesktop.login1.User";
 /// `SD_LOGIND_ROOT_CHECK_INHIBITORS`: root's calls also honour "block-weak" inhibitors (org.freedesktop.login1(5)).
 const ROOT_CHECK_INHIBITORS: u64 = 1 << 0;
@@ -241,7 +241,7 @@ where
     call(conn, LOGIN1_PATH, MANAGER, method, body).await?.body().deserialize::<R>().map_err(|e| failed(method, e))
 }
 
-async fn property<R>(conn: &Connection, path: &str, interface: &str, name: &str) -> Result<R>
+pub(crate) async fn property<R>(conn: &Connection, path: &str, interface: &str, name: &str) -> Result<R>
 where
     R: TryFrom<OwnedVariant>,
     R::Error: Display,
@@ -281,7 +281,7 @@ async fn power_plan_for(
 }
 
 /// `session`, or with an empty one the session of the caller's process, else the display session of the caller's user.
-async fn session_path(conn: &Connection, session: &str, caller: &Caller) -> Result<OwnedObjectPath> {
+pub(crate) async fn session_path(conn: &Connection, session: &str, caller: &Caller) -> Result<OwnedObjectPath> {
     if !session.is_empty() {
         return manager(conn, "GetSession", &(session,)).await;
     }
@@ -726,6 +726,7 @@ async fn relay(conn: &Connection, holds: &mut mpsc::UnboundedReceiver<Event>, st
 
 pub struct Login {
     pub sleep: mpsc::UnboundedSender<Event>,
+    pub wakes: crate::wake::Wakes,
 }
 
 impl Login {
@@ -943,6 +944,19 @@ impl Login {
     #[allow(clippy::needless_pass_by_value)] // zbus hands the header by value
     fn sleep_ready(&self, #[zbus(header)] header: Header<'_>) -> Result<()> {
         self.send(Event::Ready(sender(&header)?))
+    }
+
+    /// Wakes the computer from sleep at `usec`, `CLOCK_REALTIME` microseconds, for the caller's next alarm. It takes
+    /// the place of the caller's earlier time, 0 takes that back, and leaving the bus does too. `NotSupported` when no
+    /// clock of this computer can wake it. It does not turn on a computer that is off.
+    async fn wake_at(
+        &self,
+        usec: u64,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] conn: &Connection,
+    ) -> Result<()> {
+        polkit::check_with(conn, &header, "org.andromeda.system.wake", false).await?;
+        self.wakes.set(conn, sender(&header)?, usec)
     }
 
     /// Takes a logind shutdown or sleep inhibitor after logind's polkit check for each kind in `what`

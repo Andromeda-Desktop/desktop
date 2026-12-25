@@ -97,7 +97,8 @@ namespace {
     const auto first = [&saved](std::string_view bar) {
       return (*saved["bar"][bar]["start"].as_array())[0].value<std::string>().value_or("");
     };
-    expect(first("windows") == "live_places", "a saved Windows layout kept its plain weather");
+    const auto& windows = *saved["bar"]["windows"]["start"].as_array();
+    expect(windows[windows.size() - 1].value<std::string>() == "live_places", "a saved Windows layout kept its plain weather");
     expect(first("edited") == "weather", "a lane the user changed was rewritten");
     expect(first("edited_center") == "weather" && first("edited_end") == "weather", "a bar the user rearranged was rewritten");
     expect(first("other") == "weather", "another bar's weather was rewritten");
@@ -138,8 +139,8 @@ namespace {
     noctalia::config::schema::Diagnostics diag;
     (void)noctalia::config::applyPendingConfigMigrations(saved, kNoBase, 29, diag);
     const auto& end = *saved["bar"]["macos"]["end"].as_array();
-    expect(end.size() == 8 && end[2].value<std::string>() == "group:tools", "a saved macOS bar got no tools group");
-    expect(end[0].value<std::string>() == "live_capsules", "a saved macOS bar got no live capsules");
+    expect(end.size() == 9 && end[3].value<std::string>() == "group:tools", "a saved macOS bar got no tools group");
+    expect(end[1].value<std::string>() == "live_capsules", "a saved macOS bar got no live capsules");
     const auto& groups = *saved["bar"]["macos"]["capsule_group"].as_array();
     expect(
         groups.size() == 2 && (*groups[1].as_table())["id"].value<std::string>() == "tools"
@@ -150,6 +151,39 @@ namespace {
     expect(saved["bar"]["edited"]["end"].as_array()->size() == 2, "a lane the user changed was rewritten");
     for (const std::string_view bar : {"edited_start", "edited_group"}) {
       expect(saved["bar"][bar]["end"].as_array()->size() == 6, "a bar the user rearranged got the tools group");
+    }
+  }
+
+  // Steps `next` first numbered 29 to 32 stand at 34 to 37, because main has a step 29 of its own.
+  void checkStepsThatMoved() {
+    const std::string_view macos = R"(
+      [bar.macos]
+      start = ["brand", "macos_app"]
+      center = []
+      end = ["tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"]
+      [[bar.macos.capsule_group]]
+      id = "status"
+      members = ["status_network", "status_volume", "status_battery"]
+    )";
+    const auto endLane = [&macos](int version) {
+      toml::table root = toml::parse(std::format("config_version = {}\n{}", version, macos));
+      noctalia::config::schema::Diagnostics diag;
+      const auto stored = noctalia::config::storedConfigVersion(root, diag);
+      expect(stored.has_value() && !diag.hasErrors(), "a version `next` or main wrote was refused");
+      const int applied = noctalia::config::applyPendingConfigMigrations(root, kNoBase, stored.value_or(0), diag);
+      expect(applied == noctalia::config::currentConfigVersion(), "a moved step did not reach the current version");
+      return root["bar"]["macos"]["end"].as_array()->size();
+    };
+    expect(endLane(28) == 9, "an update from a release missed the bar's new places");
+    expect(endLane(29) == 9, "a file with main's step 29 missed the bar's new places");
+    // On `next` this lane is one the user took the new symbols out of again.
+    expect(endLane(30) == 6, "the tools came back on a computer that follows `next`");
+    expect(endLane(31) == 6 && endLane(32) == 6, "the bar changed again on a computer that follows `next`");
+
+    int last = 0;
+    for (const auto& migration : noctalia::config::configMigrations()) {
+      expect(migration.toVersion > last, "two steps share a number, or stand out of order");
+      last = migration.toVersion;
     }
   }
 
@@ -527,6 +561,37 @@ namespace {
     expect(!locked(rule(v27, "timeout = 180.0\n"), "screen-off", base).has_value(), "overrode config.toml's locked timeout");
   }
 
+  void checkStatsMigration() {
+    toml::table saved = toml::parse(R"(
+      config_version = 37
+      [bar.windows]
+      start = ["live_places"]
+      center = ["start", "search_pill", "task_view", "windows_taskbar"]
+      end = ["tray", "group:tools", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications", "show_desktop"]
+      [bar.macos]
+      start = ["brand", "macos_app"]
+      center = []
+      end = ["live_capsules", "tray", "group:tools", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"]
+      [bar.edited]
+      start = ["live_places", "media"]
+      center = ["start", "search_pill", "task_view", "windows_taskbar"]
+      end = ["tray", "windows_clock"]
+      [bar.edited_macos]
+      start = ["brand", "macos_app"]
+      center = []
+      end = ["tray", "live_capsules", "macos_clock"]
+    )");
+    noctalia::config::schema::Diagnostics diag;
+    (void)noctalia::config::applyPendingConfigMigrations(saved, kNoBase, 37, diag);
+    const auto lane = [&saved](std::string_view bar, std::string_view key) { return saved["bar"][bar][key].as_array(); };
+    expect((*lane("windows", "start"))[0].value<std::string>() == "stats" && lane("windows", "start")->size() == 2,
+           "a saved Windows layout got no numbers");
+    expect((*lane("macos", "end"))[0].value<std::string>() == "stats" && lane("macos", "end")->size() == 9,
+           "a saved macOS layout got no numbers");
+    expect((*lane("edited", "start"))[0].value<std::string>() == "live_places", "a lane the user changed got the numbers");
+    expect(lane("edited_macos", "end")->size() == 3, "a macOS bar the user rearranged got the numbers");
+  }
+
   void checkDockPlaceMigration() {
     const auto place = [](std::string_view text) {
       toml::table root = toml::parse(text);
@@ -542,7 +607,9 @@ namespace {
            "a dock beside one display's bottom panel moved into it");
     expect(!place("config_version = 31\n[bar.default]\nposition = \"top\"\n").has_value(), "a top panel wrote a place");
     expect(!place(bottom).has_value(), "a new setup was migrated");
-    expect(!place(std::format("config_version = 32\n{}", bottom)).has_value(), "ran again on version 32");
+    expect(!place(std::format("config_version = 32\n{}", bottom)).has_value(), "ran again on a file `next` wrote");
+    expect(!place(std::format("config_version = 37\n{}", bottom)).has_value(), "ran again on version 37");
+    expect(place(std::format("config_version = 29\n{}", bottom)) == "edge", "a file main wrote skipped the dock's place");
     expect(place(std::format("config_version = 31\n{}[dock]\nplace = \"panel\"\n", bottom)) == "panel", "a chosen place changed");
   }
 
@@ -850,6 +917,7 @@ int main() {
   checkChromeHideMigration();
   checkPluginSourcesMigration();
   checkDockPlaceMigration();
+  checkStatsMigration();
   checkLockedScreenOffMigration();
   checkHiddenCenterWidgetsMigration();
   checkRetiredLookKeysMigration();
@@ -863,6 +931,7 @@ int main() {
   checkDesktopLayoutBarsMigration();
   checkLivePlacesMigration();
   checkToolsGroupMigration();
+  checkStepsThatMoved();
   checkVersionGating();
   checkReminderFingerprint();
   checkRegistryOrdering();

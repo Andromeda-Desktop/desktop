@@ -12,6 +12,7 @@
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_registry.h"
 #include "shell/settings/widget_settings_registry.h"
 #include "ui/builders.h"
@@ -383,7 +384,7 @@ namespace settings {
   }
 
   void addSettingsPlugins(Flex& content, SettingsPluginsContext ctx) {
-    if (ctx.selectedSection != "plugins") {
+    if (ctx.part != "plugins") {
       return;
     }
     using namespace page_rows;
@@ -410,15 +411,26 @@ namespace settings {
     const int updatesAvailable =
         static_cast<int>(std::ranges::count_if(plugins, &scripting::PluginStatus::updateAvailable));
 
-    Flex* installed = addSettingsGroupCard(content, i18n::tr("settings.plugins.installed"), scale);
-    if (plugins.empty()) {
-      auto r = row(scale);
-      r->addChild(title(i18n::tr(ctx.pluginsLoading ? "settings.plugins.loading" : "settings.plugins.plugins.empty"), scale));
-      if (ctx.pluginsLoading) {
-        r->addChild(ui::spinner({.spinnerSize = Tokens::sizeSymbol * scale, .spinning = true}));
-      }
-      installed->addChild(std::move(r));
+    const auto quiet = [scale](std::string words) {
+      return ui::label({
+          .text = std::move(words),
+          .fontSize = Style::fontSizeCaption * scale,
+          .color = colorSpecFromRole(ColorRole::Label2),
+          .maxLines = 2,
+      });
+    };
+    const auto spinner = [scale] {
+      return ui::spinner({.spinnerSize = Tokens::sizeSymbolInline * scale, .spinning = true});
+    };
+
+    std::unique_ptr<Node> store;
+    if (ctx.openStore && !ctx.sources.empty()) {
+      store = plainButton(i18n::tr("settings.plugins.get"), ButtonVariant::Default, scale, ctx.openStore);
+    } else if (ctx.pluginsLoading) {
+      store = spinner();
     }
+    content.addChild(pieces::heading(i18n::tr("settings.plugins.installed"), scale, std::move(store)));
+    auto installed = pieces::pairs(scale);
     for (const auto& plugin : plugins) {
       const bool enabled = pluginEnabled(plugin, ctx);
       std::string sub = pluginSourceDisplayName(plugin.source.empty() ? std::string("local") : plugin.source);
@@ -426,61 +438,94 @@ namespace settings {
       if (!plugin.compatible) {
         sub += " · " + i18n::tr("settings.plugins.plugins.incompatible-plugin-api");
       } else if (plugin.updateAvailable) {
-        sub += " · " + (plugin.availableVersion.empty()
-                                 ? i18n::tr("settings.plugins.plugins.update-available")
-                                 : i18n::tr("settings.plugins.plugins.update-to", "version", plugin.availableVersion));
+        sub += " · "
+            + (plugin.availableVersion.empty()
+                   ? i18n::tr("settings.plugins.plugins.update-available")
+                   : i18n::tr("settings.plugins.plugins.update-to", "version", plugin.availableVersion));
       } else if (plugin.heldBack) {
         sub += " · " + i18n::tr("settings.plugins.plugins.held-back");
       } else if (plugin.deprecated) {
         sub += " · " + i18n::tr("settings.plugins.plugins.deprecated");
       }
-      Flex* r = addTwoLineRow(*installed, plugin.icon.empty() ? std::string_view("puzzle") : std::string_view(plugin.icon),
-                              plugin.name, std::move(sub), scale);
+      auto acts = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
       if (ctx.isEnabling && ctx.isEnabling(plugin.id)) {
-        r->addChild(ui::spinner({.spinnerSize = Tokens::sizeSymbol * scale, .spinning = true}));
+        acts->addChild(spinner());
       } else {
-        r->addChild(ui::toggle({
-            .checked = enabled,
-            .enabled = enabled || plugin.compatible,
-            .scale = scale,
-            .onChange = [cb = ctx.setEnabled, id = plugin.id](bool on) { cb(id, on); },
-        }));
+        acts->addChild(
+            ui::toggle({
+                .checked = enabled,
+                .enabled = enabled || plugin.compatible,
+                .scale = scale,
+                .onChange = [cb = ctx.setEnabled, id = plugin.id](bool on) { cb(id, on); },
+            })
+        );
       }
       if (ctx.onConfigure) {
-        r->addChild(chevronButton(plugin.name, scale, [cb = ctx.onConfigure, id = plugin.id] { cb(id); }));
+        acts->addChild(chevronButton(plugin.name, scale, [cb = ctx.onConfigure, id = plugin.id] { cb(id); }));
       }
+      installed->addChild(
+          pieces::app(
+              symbol(
+                  plugin.icon.empty() ? std::string_view("puzzle") : std::string_view(plugin.icon),
+                  Tokens::spaceP20 * scale, enabled ? ColorRole::AccentText : ColorRole::Label2
+              ),
+              plugin.name, std::move(acts), quiet(std::move(sub)), scale
+          )
+      );
+    }
+    if (installed->children().empty()) {
+      content.addChild(
+          pieces::note(
+              i18n::tr(ctx.pluginsLoading ? "settings.plugins.loading" : "settings.plugins.plugins.empty"), scale
+          )
+      );
+    } else {
+      content.addChild(std::move(installed));
     }
     if (updatesAvailable > 0 && ctx.updateAll) {
-      addActionRow(*installed, i18n::tr("settings.plugins.plugins.update-all", "count", std::to_string(updatesAvailable)),
-                   true, scale, ctx.updateAll);
+      auto line = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .fillWidth = true});
+      line->addChild(plainButton(
+          i18n::tr("settings.plugins.plugins.update-all", "count", std::to_string(updatesAvailable)),
+          ButtonVariant::Primary, scale, ctx.updateAll
+      ));
+      content.addChild(std::move(line));
     }
-    if (ctx.openStore && !ctx.sources.empty()) {
-      addActionRow(*installed, i18n::tr("settings.plugins.get"), true, scale, ctx.openStore);
-    }
-    addSettingsRowSeparators(*installed, scale);
 
-    Flex* sources = addSettingsGroupCard(content, i18n::tr("settings.plugins.sources.title"), scale);
-    if (ctx.sources.empty()) {
-      auto r = row(scale);
-      r->addChild(title(i18n::tr("settings.plugins.sources.empty"), scale));
-      sources->addChild(std::move(r));
+    std::unique_ptr<Node> addSource;
+    if (ctx.addSource) {
+      addSource =
+          plainButton(i18n::tr("settings.plugins.sources.add-row"), ButtonVariant::Default, scale, ctx.addSource);
     }
+    content.addChild(pieces::heading(i18n::tr("settings.plugins.sources.title"), scale, std::move(addSource)));
+    auto sources = pieces::pairs(scale);
     for (const auto& source : ctx.sources) {
-      auto r = labelRow("world", pluginSourceDisplayName(source.name), scale);
-      r->addChild(valueText(source.kind == PluginSourceKind::Git ? i18n::tr("settings.plugins.sources.kind.git")
-                                                                 : i18n::tr("settings.plugins.sources.kind.path"),
-                            scale));
-      if (source.enabled && source.kind == PluginSourceKind::Git && ctx.updateSource) {
-        r->addChild(iconButton("refresh", i18n::tr("settings.plugins.sources.update"), scale,
-                               [cb = ctx.updateSource, name = source.name] { cb(name); }));
+      const bool git = source.kind == PluginSourceKind::Git;
+      auto acts = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
+      if (source.enabled && git && ctx.updateSource) {
+        acts->addChild(iconButton(
+            "refresh", i18n::tr("settings.plugins.sources.update"), scale,
+            [cb = ctx.updateSource, name = source.name] { cb(name); }
+        ));
       }
-      r->addChild(ui::toggle({.checked = source.enabled, .scale = scale,
-                              .onChange = [cb = ctx.setSourceEnabled, source](bool on) { cb(source, on); }}));
+      acts->addChild(
+          ui::toggle({
+              .checked = source.enabled,
+              .scale = scale,
+              .onChange = [cb = ctx.setSourceEnabled, source](bool on) { cb(source, on); },
+          })
+      );
       if (ctx.editSource) {
-        r->addChild(chevronButton(i18n::tr("settings.plugins.sources.edit"), scale,
-                                  [cb = ctx.editSource, source] { cb(source); }));
+        acts->addChild(chevronButton(i18n::tr("settings.plugins.sources.edit"), scale, [cb = ctx.editSource, source] {
+          cb(source);
+        }));
       }
-      sources->addChild(std::move(r));
+      sources->addChild(
+          pieces::app(
+              symbol("world", Tokens::spaceP20 * scale, ColorRole::Label2), pluginSourceDisplayName(source.name),
+              std::move(acts),
+              quiet(i18n::tr(git ? "settings.plugins.sources.kind.git" : "settings.plugins.sources.kind.path")), scale
+          )
+      );
     }
     const bool hasGitSource =
         std::ranges::any_of(ctx.sources, [](const PluginSourceConfig& s) { return s.kind == PluginSourceKind::Git && s.enabled; });
@@ -503,8 +548,7 @@ namespace settings {
         modes.push_back(i18n::tr(opt.labelKey));
         modeValues.push_back(opt.value);
       }
-      auto r = labelRow("refresh", i18n::tr("settings.plugins.sources.auto-update"), scale);
-      r->addChild(ui::select({
+      auto update = ui::select({
           .options = std::move(modes),
           .selectedIndex = selected,
           .fontSize = Style::fontSizeBody * scale,
@@ -515,16 +559,22 @@ namespace settings {
               cb(modeValues[index]);
             }
           },
-      }));
-      sources->addChild(std::move(r));
+      });
+      sources->addChild(
+          pieces::line("refresh", i18n::tr("settings.plugins.sources.auto-update"), std::move(update), scale)
+      );
     }
-    if (ctx.addSource) {
-      addActionRow(*sources, i18n::tr("settings.plugins.sources.add-row"), !ctx.sources.empty(), scale, ctx.addSource);
+    if (sources->children().empty()) {
+      content.addChild(pieces::note(i18n::tr("settings.plugins.sources.empty"), scale));
+    } else {
+      content.addChild(std::move(sources));
     }
-    addSettingsRowSeparators(*sources, scale);
-    addFootnote(*sources,
-                i18n::tr(ctx.sources.size() > 1 ? "settings.plugins.footnote-precedence" : "settings.plugins.footnote"),
-                scale);
+    content.addChild(
+        pieces::note(
+            i18n::tr(ctx.sources.size() > 1 ? "settings.plugins.footnote-precedence" : "settings.plugins.footnote"),
+            scale
+        )
+    );
   }
 
 } // namespace settings

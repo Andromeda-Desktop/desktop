@@ -1,14 +1,17 @@
 //! Crash capture: a ring of the last log lines and a panic hook that writes the report format of the C++ handler
 //! (`protocol/crash_capture.h`) to `<dir>/<component>-<UTC time>-<pid>.txt`, read by `andromeda debug crashes`. The
-//! system service writes to `$STATE_DIRECTORY/crashes`; a user process to `$XDG_STATE_HOME/andromeda/crashes`.
+//! system service and the root helpers write to `/var/lib/andromeda-system/crashes`; a user process to
+//! `$XDG_STATE_HOME/andromeda/crashes`.
 
 use std::fmt::Write as _;
 use std::panic::PanicHookInfo;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, TryLockError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const RING_LINES: usize = 200;
+/// Reports kept of one component.
+const KEEP: usize = 10;
 
 /// The last log lines; each slot's `String` is reused, so a steady state allocates nothing per line.
 struct Ring {
@@ -58,12 +61,35 @@ impl log::Log for RingLogger {
     }
 }
 
+/// A line without the paths of the user's own files: a report is handed over. The rest of the line goes with a path, since a
+/// file name can hold anything, but not the system's error after it. Settings folders, which start with a dot, stay.
+fn without_user_paths(line: &str) -> String {
+    let home =
+        std::env::var("HOME").ok().filter(|home| home.len() > 1).map(|home| format!("{}/", home.trim_end_matches('/')));
+    let private = |at: usize| {
+        let path = &line[at..];
+        let inside = home.as_deref().and_then(|home| path.strip_prefix(home)).or_else(|| {
+            let user = path.strip_prefix("/home/")?;
+            Some(user.split_once('/')?.1)
+        });
+        inside.map_or_else(
+            || ["/run/media/", "/media/", "/mnt/", "/tmp/"].iter().any(|folder| path.starts_with(folder)),
+            |inside| !inside.is_empty() && !inside.starts_with('.'),
+        )
+    };
+    let Some(at) = line.match_indices('/').map(|(at, _)| at).find(|&at| private(at)) else { return line.to_owned() };
+    let error =
+        line.rfind(": ").filter(|&end| end > at && line[end..].contains("(os error ")).map_or("", |end| &line[end..]);
+    format!("{}…{error}", &line[..at])
+}
+
 /// Formats outside the lock, so a panic in a `Display` impl cannot happen while the ring is held. A logger never
 /// blocks on the ring: a line logged while another thread holds it is dropped from the ring.
 fn record_line(level: log::Level, target: &str, args: std::fmt::Arguments<'_>) {
     let secs = now_secs() % 86400;
     let line =
         format!("{:02}:{:02}:{:02} {} [{target}] {args}", secs / 3600, secs / 60 % 60, secs % 60, &level.as_str()[..1]);
+    let line = without_user_paths(&line);
     if let Ok(mut ring) = RING.try_lock() {
         ring.push(&line);
     }
@@ -78,9 +104,15 @@ fn ring_snapshot() -> Option<Vec<String>> {
     }
 }
 
-/// Installs the `andromeda_rt::log_builder` logger behind the ring, and the panic hook.
+/// The release this was built for (the packages set `ANDROMEDA_VERSION`): `tools/trace-report.py` finds its symbols by it.
+pub const VERSION: &str = match option_env!("ANDROMEDA_VERSION") {
+    Some(version) if !version.is_empty() => version,
+    _ => "dev",
+};
+
+/// Installs the `log_builder` logger behind the ring, and the panic hook. `component` names the program.
 pub fn init(component: &'static str) {
-    let inner = andromeda_rt::log_builder().build();
+    let inner = crate::log_builder().build();
     let filter = inner.filter();
     if log::set_boxed_logger(Box::new(RingLogger { inner })).is_ok() {
         log::set_max_level(filter);
@@ -92,18 +124,41 @@ pub fn init(component: &'static str) {
     }));
 }
 
-fn crash_dir() -> Option<PathBuf> {
-    if let Some(state) = std::env::var_os("STATE_DIRECTORY") {
-        return Some(PathBuf::from(state).join("crashes"));
+/// Every place here is one that `andromeda debug crashes` reads. A root helper reports beside the system service, also
+/// when it has a state directory of its own.
+fn crash_dir(component: &str, root: bool, set: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
+    if component == "andromeda-system"
+        && let Some(state) = set("STATE_DIRECTORY")
+    {
+        return Some(state.join("crashes"));
     }
-    if let Some(state) = std::env::var_os("XDG_STATE_HOME").filter(|s| !s.is_empty()) {
-        return Some(PathBuf::from(state).join("andromeda/crashes"));
+    if root {
+        return Some("/var/lib/andromeda-system/crashes".into());
     }
-    std::env::var_os("HOME").filter(|s| !s.is_empty()).map(|h| PathBuf::from(h).join(".local/state/andromeda/crashes"))
+    let state = set("XDG_STATE_HOME").or_else(|| Some(set("HOME")?.join(".local/state")));
+    state.map(|state| state.join("andromeda/crashes"))
+}
+
+/// Deletes all but the newest `KEEP` reports of `component`; their names sort by time. The compositor clears out only a
+/// user's reports (`protocol/run_record.h`).
+fn prune(dir: &Path, component: &str) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut reports: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    reports.retain(|path| {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        // "andromeda-system-20261112T101500Z-42.txt", not one of "andromeda-system-session".
+        let time = name.strip_prefix(component).and_then(|rest| rest.strip_prefix('-'));
+        name.ends_with(".txt") && time.is_some_and(|time| time.starts_with(|c: char| c.is_ascii_digit()))
+    });
+    reports.sort();
+    for old in reports.iter().rev().skip(KEEP) {
+        let _ = std::fs::remove_file(old);
+    }
 }
 
 fn write_report(component: &str, info: &PanicHookInfo<'_>) {
-    let Some(dir) = crash_dir() else { return };
+    let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
+    let Some(dir) = crash_dir(component, nix::unistd::geteuid().is_root(), set) else { return };
     let message = info
         .payload()
         .downcast_ref::<&str>()
@@ -118,14 +173,14 @@ fn write_report(component: &str, info: &PanicHookInfo<'_>) {
     let text = build_report(component, time, &message, &location);
     if std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, text)).is_ok() {
         eprintln!("{component}: panic, crash report: {}", path.display());
+        prune(&dir, component);
     }
 }
 
 fn build_report(component: &str, time: u64, message: &str, location: &str) -> String {
     let backtrace = std::backtrace::Backtrace::force_capture().to_string();
     let log = ring_snapshot().unwrap_or_else(|| vec!["(log ring held by another thread; lines omitted)".to_owned()]);
-    let report =
-        Report { component, version: env!("CARGO_PKG_VERSION"), pid: std::process::id(), time, message, location };
+    let report = Report { component, version: VERSION, pid: std::process::id(), time, message, location };
     report.format(&backtrace, &log)
 }
 
@@ -146,7 +201,7 @@ impl Report<'_> {
         let _ = writeln!(out, "pid: {}", self.pid);
         let _ = writeln!(out, "signal: panic");
         let _ = writeln!(out, "time: {}", iso_time(self.time, false));
-        let _ = writeln!(out, "message: {}", self.message.replace('\n', " "));
+        let _ = writeln!(out, "message: {}", without_user_paths(&self.message.replace('\n', " ")));
         let _ = writeln!(out, "location: {}", self.location);
         out.push_str("backtrace:\n");
         for line in backtrace.lines() {
@@ -208,6 +263,52 @@ mod tests {
              \x20  0: andromeda_system::battery::run\n   1: main\nlog:\n10:00:00 W [battery] low\n"
         );
         assert_eq!(iso_time(1_794_478_500, true), "20261112T101500Z");
+    }
+
+    #[test]
+    fn a_report_names_no_file_of_the_user() {
+        let clean = without_user_paths;
+        assert_eq!(
+            clean("open /home/asha/Tax: 1.pdf: No such file or directory (os error 2)"),
+            "open …: No such file or directory (os error 2)"
+        );
+        assert_eq!(clean("copied \"/run/media/asha/KEYS/a\" to b"), "copied \"…");
+        assert_eq!(clean("read /home/asha/.config/andromeda/a.toml"), "read /home/asha/.config/andromeda/a.toml");
+        assert_eq!(clean("/usr/share/a and /sys/class/b: 3/4"), "/usr/share/a and /sys/class/b: 3/4");
+    }
+
+    #[test]
+    fn a_report_goes_where_it_is_read() {
+        let set = |name: &str| match name {
+            "STATE_DIRECTORY" => Some(PathBuf::from("/var/lib/andromeda-update")),
+            "HOME" => Some(PathBuf::from("/home/asha")),
+            _ => None,
+        };
+        let dir = |component, root| crash_dir(component, root, set);
+        assert_eq!(dir("andromeda-update-helper", true), Some("/var/lib/andromeda-system/crashes".into()));
+        assert_eq!(dir("andromeda-store", false), Some("/home/asha/.local/state/andromeda/crashes".into()));
+        // Tests give the system service a state directory of theirs.
+        assert_eq!(dir("andromeda-system", true), Some("/var/lib/andromeda-update/crashes".into()));
+        assert_eq!(crash_dir("andromeda-system", true, |_| None), Some("/var/lib/andromeda-system/crashes".into()));
+    }
+
+    #[test]
+    fn only_the_newest_reports_of_a_component_stay() -> std::io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("crash-prune-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        let report = |component: &str, day: usize| dir.join(format!("{component}-202612{day:02}T101500Z-42.txt"));
+        for day in 1..=KEEP + 3 {
+            std::fs::write(report("andromeda-system", day), "")?;
+        }
+        std::fs::write(report("andromeda-system-session", 1), "")?;
+        std::fs::write(dir.join("boot-20261201T101500Z.txt"), "")?;
+        prune(&dir, "andromeda-system");
+        let kept: Vec<bool> = (1..=KEEP + 3).map(|day| report("andromeda-system", day).exists()).collect();
+        let others = report("andromeda-system-session", 1).exists() && dir.join("boot-20261201T101500Z.txt").exists();
+        std::fs::remove_dir_all(&dir)?;
+        assert_eq!(kept, (1..=KEEP + 3).map(|day| day > 3).collect::<Vec<_>>());
+        assert!(others, "a report of another component is gone");
+        Ok(())
     }
 
     #[test]

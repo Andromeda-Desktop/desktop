@@ -3,6 +3,7 @@
 #include "config/config_service.h"
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
+#include "shell/settings/settings_content_gestures.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pages.h"
 #include "time/time_format.h"
@@ -38,6 +39,7 @@ namespace settings {
     constexpr auto kInputRows = std::to_array<InputRow>({
         {"input.cursor.hide_timeout_ms", "mouse", "settings.input.pointer.hide-after"},
         {"input.cursor.hide_when_typing", "mouse", "settings.input.pointer.hide-while-typing"},
+        {"input.cursor.shake_to_find", "mouse", "settings.input.pointer.shake"},
         {"input.cursor.size", "mouse", "settings.input.pointer.size"},
         {"input.cursor.theme", "mouse", "settings.input.pointer.theme"},
         {"input.keyboard.layout", "keyboard", "settings.changes.languages"},
@@ -55,7 +57,7 @@ namespace settings {
         {"input.mouse.sensitivity", "mouse", "settings.input.speed"},
         {"input.tablet.enabled", "mouse", "settings.input.tablet.enabled"},
         {"input.tablet.left_handed", "mouse", "settings.input.touchpad.left-handed"},
-        {"input.touch.enabled", "mouse", "settings.input.touchscreen.enabled"},
+        {"input.touch.enabled", "mouse", "settings.input.touchscreen"},
         {"input.touchpad.accel_profile", "mouse", "settings.input.accel-profile"},
         {"input.touchpad.click_method", "mouse", "settings.input.touchpad.click-method"},
         {"input.touchpad.disable_on_external_mouse", "mouse", "settings.input.touchpad.disable-on-external-mouse"},
@@ -70,6 +72,20 @@ namespace settings {
         {"input.touchpad.tap", "mouse", "settings.input.touchpad.tap"},
         {"input.touchpad.tap_and_drag", "mouse", "settings.input.touchpad.tap-and-drag"},
         {"input.touchpad.tap_button_map", "mouse", "settings.input.touchpad.tap-map"},
+    });
+
+    // What those rows call the values they write.
+    constexpr auto kInputValues = std::to_array<std::pair<std::string_view, std::string_view>>({
+        {"flat", "settings.input.accel.flat"},
+        {"adaptive", "settings.input.accel.adaptive"},
+        {"button_areas", "settings.input.touchpad.click-method.button-areas"},
+        {"clickfinger", "settings.input.touchpad.click-method.clickfinger"},
+        {"left_right_middle", "settings.input.touchpad.tap-map.lrm"},
+        {"left_middle_right", "settings.input.touchpad.tap-map.lmr"},
+        {"timeout", "settings.input.touchpad.drag-lock.timeout"},
+        {"sticky", "settings.input.touchpad.drag-lock.sticky"},
+        {"global", "settings.input.keyboard.track-layout.global"},
+        {"window", "settings.input.keyboard.track-layout.window"},
     });
 
     // A change's path as a registry row writes it.
@@ -122,24 +138,6 @@ namespace settings {
       return formatSliderValue(value, integer) + (suffix.empty() ? std::string{} : " " + suffix);
     }
 
-    // What the row shows now, for a value the user never stored.
-    std::string shownText(const SettingEntry& entry) {
-      if (const auto* toggle = std::get_if<ToggleSetting>(&entry.control)) {
-        return onOff(toggle->checked);
-      }
-      if (const auto* slider = std::get_if<SliderSetting>(&entry.control)) {
-        return level(slider->value, slider->integerValue, slider->valueSuffix);
-      }
-      if (const auto* stepper = std::get_if<StepperSetting>(&entry.control)) {
-        return level(stepper->value, true, stepper->valueSuffix);
-      }
-      if (const auto* select = std::get_if<SelectSetting>(&entry.control)) {
-        const auto option = std::ranges::find(select->options, select->selectedValue, &SelectOption::value);
-        return option != select->options.end() ? option->label : std::string{};
-      }
-      return {};
-    }
-
     std::string valueText(const toml::node& value, const SettingEntry* entry) {
       const auto text = value.value_exact<std::string>();
       const auto flag = value.is_boolean() ? value.value<bool>()
@@ -174,6 +172,10 @@ namespace settings {
         return onOff(*flag);
       }
       if (text) {
+        if (const auto* named = std::ranges::find(kInputValues, *text, &decltype(kInputValues)::value_type::first);
+            entry == nullptr && named != kInputValues.end()) {
+          return i18n::tr(named->second);
+        }
         const std::string shortText = StringUtils::truncateUtf8CodePoints(*text, kMaxValueLength);
         return shortText.size() < text->size() ? shortText + "…" : shortText;
       }
@@ -205,7 +207,7 @@ namespace settings {
       if (value) {
         return valueText(*noctalia::config::storedNode(*value), entry);
       }
-      const std::string shown = byDefault != nullptr ? shownText(*byDefault) : std::string{};
+      const std::string shown = byDefault != nullptr ? settingShownText(*byDefault) : std::string{};
       return shown.empty() ? i18n::tr("settings.changes.default") : shown;
     }
 
@@ -220,6 +222,33 @@ namespace settings {
         name[0] = static_cast<char>(name[0] >= 'a' && name[0] <= 'z' ? name[0] - 'a' + 'A' : name[0]);
       }
       return name;
+    }
+
+    // "gestures.four_pinch.in", in the words of the gesture's card.
+    std::optional<ChangeText> gestureChange(const SettingChange& change) {
+      const std::string_view key = change.path[1];
+      for (const gestures::Slot& slot : gestures::kSlots) {
+        const std::string prefix = "gestures." + std::string(slot.id) + ".";
+        if (!key.starts_with(prefix)) {
+          continue;
+        }
+        const std::string_view name = key.substr(prefix.size());
+        const auto side = [&](const std::string& stored) {
+          const auto value = noctalia::config::parseStoredValue(stored);
+          const auto text = value ? noctalia::config::storedNode(*value)->value_or(std::string{}) : std::string{};
+          if (text.empty() || text == "auto") {
+            return i18n::tr("settings.changes.default");
+          }
+          if (name == "use") {
+            return gestureUseName(gestures::shown(slot, {.use = text, .actions = {}}, false));
+          }
+          return name == "repeat" ? onOff(text == "true") : gestureActionName(text);
+        };
+        return ChangeText{
+            .title = gestureName(slot), .page = "mouse", .before = side(change.before), .after = side(change.after)
+        };
+      }
+      return std::nullopt;
     }
 
     // Settings without a row of their own: a bar as a whole, its widgets, a widget's options.
@@ -253,6 +282,9 @@ namespace settings {
         return ChangeText{.title = i18n::tr("settings.changes.when-away"), .page = "power"};
       }
       if (path[0] == ConfigService::kCompositorRoot && path.size() == 2) {
+        if (auto text = gestureChange(change)) {
+          return text;
+        }
         const auto* row = std::ranges::find(kInputRows, path[1], &InputRow::key);
         if (row != kInputRows.end()) {
           return ChangeText{.title = i18n::tr(row->label), .page = std::string(row->page)};
@@ -300,6 +332,23 @@ namespace settings {
     }
 
   } // namespace
+
+  std::string settingShownText(const SettingEntry& entry) {
+    if (const auto* toggle = std::get_if<ToggleSetting>(&entry.control)) {
+      return onOff(toggle->checked);
+    }
+    if (const auto* slider = std::get_if<SliderSetting>(&entry.control)) {
+      return level(slider->value, slider->integerValue, slider->valueSuffix);
+    }
+    if (const auto* stepper = std::get_if<StepperSetting>(&entry.control)) {
+      return level(stepper->value, true, stepper->valueSuffix);
+    }
+    if (const auto* select = std::get_if<SelectSetting>(&entry.control)) {
+      const auto option = std::ranges::find(select->options, select->selectedValue, &SelectOption::value);
+      return option != select->options.end() ? option->label : std::string{};
+    }
+    return {};
+  }
 
   ChangeText describeChange(
       const ChangeRecord& record, std::span<const SettingEntry> registry, std::span<const SettingEntry> defaults

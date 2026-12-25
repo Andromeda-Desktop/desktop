@@ -20,6 +20,7 @@
 #include "lock/session_lock.h"
 #include "output/display_store.h"
 #include "output/identity.h"
+#include "output/auto_rotate.h"
 #include "output/lid_hold.h"
 #include "output/mirror.h"
 #include "output/output.h"
@@ -47,6 +48,7 @@
 #include <array>
 #include <chrono>
 #include <fstream>
+#include <linux/input.h>
 #include <memory>
 #include <optional>
 #include <span>
@@ -370,6 +372,18 @@ namespace andromeda {
       }
       return ambiguous ? nullptr : builtin;
     }
+
+    // libinput gives a calibration matrix only to a tablet one draws on directly; a display tablet plugged in over USB
+    // is another screen.
+    bool penOnPanel(wlr_input_device& device) {
+      if (wlr_input_device_is_libinput(&device) == 0) {
+        return false;
+      }
+      libinput_device* handle = wlr_libinput_get_device_handle(&device);
+      return handle != nullptr
+          && libinput_device_config_calibration_has_matrix(handle) != 0
+          && libinput_device_get_id_bustype(handle) != BUS_USB;
+    }
   } // namespace
 
   namespace server_events {
@@ -583,8 +597,15 @@ namespace andromeda {
 
   std::vector<InputDeviceInfo> Server::inputDevices() const {
     std::vector<InputDeviceInfo> devices;
-    const auto add = [&devices](wlr_input_device* device, uint32_t kind) {
-      if (device != nullptr && wlr_input_device_is_libinput(device) && device->name != nullptr) {
+    const auto add = [&](wlr_input_device* device, uint32_t kind) {
+      bool physical = device != nullptr && wlr_input_device_is_libinput(device);
+#ifdef ANDROMEDA_TEST_IPC
+      physical = physical
+          || (m_touchForTest != nullptr && device == &m_touchForTest->base)
+          || (m_mouseForTest != nullptr && device == &m_mouseForTest->base)
+          || (m_touchpadForTest != nullptr && device == &m_touchpadForTest->base);
+#endif
+      if (physical && device->name != nullptr) {
         devices.push_back({.name = device->name, .kind = kind});
       }
     };
@@ -592,9 +613,15 @@ namespace andromeda {
       add(&keyboard->wlr()->base, DSK_SETTINGS_MANAGER_V1_KIND_KEYBOARD);
     }
     for (const auto& pointer : m_pointers) {
+      if (touchscreensOwn(pointer->device)) {
+        continue;
+      }
       libinput_device* handle =
           wlr_input_device_is_libinput(pointer->device) ? wlr_libinput_get_device_handle(pointer->device) : nullptr;
-      const bool touchpad = handle != nullptr && libinput_device_config_tap_get_finger_count(handle) > 0;
+      bool touchpad = handle != nullptr && libinput_device_config_tap_get_finger_count(handle) > 0;
+#ifdef ANDROMEDA_TEST_IPC
+      touchpad = touchpad || (m_touchpadForTest != nullptr && pointer->device == &m_touchpadForTest->base);
+#endif
       add(pointer->device, touchpad ? DSK_SETTINGS_MANAGER_V1_KIND_TOUCHPAD : DSK_SETTINGS_MANAGER_V1_KIND_MOUSE);
     }
     for (const auto& touch : m_touchDevices) {
@@ -607,6 +634,7 @@ namespace andromeda {
   }
 
   void Server::inputDevicesChanged() {
+    applyTouchConfigs(); // the last mouse or touchpad may have come or gone
     if (m_desktopSettingsManager != nullptr) {
       m_desktopSettingsManager->devicesChanged();
     }
@@ -756,6 +784,75 @@ namespace andromeda {
     };
     wlr_keyboard_notify_key(m_seatKeyboardForTest.get(), &event);
   }
+
+  namespace {
+    constexpr wlr_touch_impl kTouchForTestImpl{.name = "harness touchscreen"};
+    constexpr wlr_pointer_impl kMouseForTestImpl{.name = "harness mouse"};
+    constexpr wlr_pointer_impl kTouchpadForTestImpl{.name = "harness touchpad"};
+  } // namespace
+
+  void Server::TouchForTestDeleter::operator()(wlr_touch* touch) const {
+    wlr_touch_finish(touch);
+    delete touch;
+  }
+
+  void Server::MouseForTestDeleter::operator()(wlr_pointer* pointer) const {
+    wlr_pointer_finish(pointer);
+    delete pointer;
+  }
+
+  void Server::connectTouchForTest(bool connected) {
+    if (connected == (m_touchForTest != nullptr)) {
+      return;
+    }
+    m_touchForTest.reset();
+    if (connected) {
+      m_touchForTest.reset(new wlr_touch{});
+      wlr_touch_init(m_touchForTest.get(), &kTouchForTestImpl, "harness touchscreen");
+      wl_signal_emit_mutable(&m_backend->events.new_input, &m_touchForTest->base);
+    }
+  }
+
+  void Server::connectMouseForTest(bool connected) {
+    if (connected == (m_mouseForTest != nullptr)) {
+      return;
+    }
+    m_mouseForTest.reset();
+    if (connected) {
+      m_mouseForTest.reset(new wlr_pointer{});
+      wlr_pointer_init(m_mouseForTest.get(), &kMouseForTestImpl, "harness mouse");
+      wl_signal_emit_mutable(&m_backend->events.new_input, &m_mouseForTest->base);
+    }
+  }
+
+  void Server::connectTouchpadForTest(bool connected) {
+    if (connected == (m_touchpadForTest != nullptr)) {
+      return;
+    }
+    m_touchpadForTest.reset();
+    if (connected) {
+      m_touchpadForTest.reset(new wlr_pointer{});
+      wlr_pointer_init(m_touchpadForTest.get(), &kTouchpadForTestImpl, "harness touchpad");
+      wl_signal_emit_mutable(&m_backend->events.new_input, &m_touchpadForTest->base);
+    }
+  }
+
+  bool Server::tapForTest(double x, double y) {
+    if (m_touchForTest == nullptr) {
+      return false;
+    }
+    const auto now = static_cast<uint32_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+            .count()
+    );
+    wlr_touch_down_event down{.touch = m_touchForTest.get(), .time_msec = now, .touch_id = 0, .x = x, .y = y};
+    wl_signal_emit_mutable(&m_touchForTest->events.down, &down);
+    wl_signal_emit_mutable(&m_touchForTest->events.frame, nullptr);
+    wlr_touch_up_event up{.touch = m_touchForTest.get(), .time_msec = now + 1, .touch_id = 0};
+    wl_signal_emit_mutable(&m_touchForTest->events.up, &up);
+    wl_signal_emit_mutable(&m_touchForTest->events.frame, nullptr);
+    return true;
+  }
 #endif
 
   void Server::addKeyboard(wlr_input_device* device) {
@@ -860,6 +957,7 @@ namespace andromeda {
     applyPointerConfig(device);
     m_cursor->attachInputDevice(device);
     m_pointers.push_back(std::move(pointer));
+    scheduleTabletUse();
   }
 
   void Server::addTouch(wlr_input_device* device) {
@@ -872,6 +970,7 @@ namespace andromeda {
     applyTouchConfig(*touch);
     m_touchDevices.push_back(std::move(touch));
     remapTouches();
+    scheduleTabletUse();
     kLog.info("input: added touch device '{}'", deviceName(device));
   }
 
@@ -883,6 +982,7 @@ namespace andromeda {
     std::erase_if(server->m_touchDevices, [watch](const std::unique_ptr<TouchDevice>& entry) {
       return entry.get() == watch;
     });
+    server->scheduleTabletUse();
     server->updateSeatCapabilities();
   }
 
@@ -897,6 +997,12 @@ namespace andromeda {
         // to confirm it. Its queued initial ON event, when present, is handled
         // before the event loop reaches the reconciliation idle callback.
         entry->lidSource = m_lidState.addSource(LidState::Open);
+      }
+      // Off until its queued initial event says otherwise, as for the lid.
+      if (libinput_device* handle = wlr_libinput_get_device_handle(device);
+          handle != nullptr && libinput_device_switch_has_switch(handle, LIBINPUT_SWITCH_TABLET_MODE) == 1) {
+        entry->tabletMode = false;
+        scheduleTabletUse();
       }
     }
     entry->destroy.notify = onSwitchDestroy;
@@ -923,12 +1029,18 @@ namespace andromeda {
     std::erase_if(server->m_switchDevices, [watch](const std::unique_ptr<SwitchDevice>& entry) {
       return entry.get() == watch;
     });
+    server->scheduleTabletUse();
   }
 
   void Server::onSwitchToggle(wl_listener* listener, void* data) {
     SwitchDevice* watch;
     watch = wl_container_of(listener, watch, toggle);
     const auto* event = static_cast<wlr_switch_toggle_event*>(data);
+    if (event->switch_type == WLR_SWITCH_TYPE_TABLET_MODE) {
+      watch->tabletMode = event->switch_state == WLR_SWITCH_STATE_ON;
+      watch->server->scheduleTabletUse();
+      return;
+    }
     if (event->switch_type != WLR_SWITCH_TYPE_LID) {
       return;
     }
@@ -1034,6 +1146,16 @@ namespace andromeda {
     }
   }
 
+  void Server::setTabletForTest(bool tablet) {
+    m_testTablet = tablet;
+    onTabletUseTimer(this);
+  }
+
+  void Server::setPanelEdgeForTest(PanelEdgeUp edge) {
+    m_testPanelEdge = edge;
+    scheduleLidHoldReconcile();
+  }
+
   void Server::setLidForTest(LidState state) {
     if (m_testLidSource) {
       m_lidState.updateSource(*m_testLidSource, state);
@@ -1093,6 +1215,40 @@ namespace andromeda {
     remapTablets();
   }
 
+  bool Server::touchscreensOwn(wlr_input_device* pointer) const {
+    libinput_device* handle = wlr_input_device_is_libinput(pointer) ? wlr_libinput_get_device_handle(pointer) : nullptr;
+    return handle != nullptr && std::ranges::any_of(m_touchDevices, [handle](const auto& touch) {
+      libinput_device* screen =
+          wlr_input_device_is_libinput(touch->device) ? wlr_libinput_get_device_handle(touch->device) : nullptr;
+      return screen != nullptr && libinput_device_get_device_group(screen) == libinput_device_get_device_group(handle);
+    });
+  }
+
+  bool Server::pointerSwitchedOn(wlr_input_device* pointer) const {
+#ifdef ANDROMEDA_TEST_IPC
+    if (m_touchpadForTest != nullptr && pointer == &m_touchpadForTest->base) {
+      return config().input.touchpad.enabled;
+    }
+#endif
+    // The device's own state rather than the settings: one that cannot be switched off still works.
+    libinput_device* handle = wlr_input_device_is_libinput(pointer) ? wlr_libinput_get_device_handle(pointer) : nullptr;
+    return handle == nullptr
+        || (libinput_device_config_send_events_get_mode(handle) & LIBINPUT_CONFIG_SEND_EVENTS_DISABLED) == 0;
+  }
+
+  bool Server::touchOn() const {
+    // A folded 2-in-1 has its keyboard and touchpad behind the screen, where libinput silences them.
+    return config().input.touch.enabled || m_tabletUse || std::ranges::none_of(m_pointers, [this](const auto& pointer) {
+      return pointerSwitchedOn(pointer->device) && !touchscreensOwn(pointer->device);
+    });
+  }
+
+  void Server::applyTouchConfigs() {
+    for (const auto& touch : m_touchDevices) {
+      applyTouchConfig(*touch);
+    }
+  }
+
   void Server::applyTouchConfig(TouchDevice& touch) {
     if (wlr_input_device_is_libinput(touch.device) == 0) {
       kLog.debug("input: touch device '{}' is not a libinput device; touch settings skipped", deviceName(touch.device));
@@ -1102,13 +1258,11 @@ namespace andromeda {
     if (libinputDevice == nullptr) {
       return;
     }
-    const Config::Input::Touch& cfg = config().input.touch;
+    // A touchscreen libinput cannot switch off stays silent all the same: the cursor drops its touches.
     if ((libinput_device_config_send_events_get_modes(libinputDevice) & LIBINPUT_CONFIG_SEND_EVENTS_DISABLED) != 0) {
       libinput_device_config_send_events_set_mode(
-          libinputDevice, cfg.enabled ? LIBINPUT_CONFIG_SEND_EVENTS_ENABLED : LIBINPUT_CONFIG_SEND_EVENTS_DISABLED
+          libinputDevice, touchOn() ? LIBINPUT_CONFIG_SEND_EVENTS_ENABLED : LIBINPUT_CONFIG_SEND_EVENTS_DISABLED
       );
-    } else if (!cfg.enabled) {
-      kLog.warn("input: '{}' cannot be disabled", deviceName(touch.device));
     }
   }
 
@@ -1201,6 +1355,12 @@ namespace andromeda {
       if (wlr_box_empty(&region) && output == nullptr && !cfg.mapToOutput.empty()) {
         if (Output* out = outputFromName(cfg.mapToOutput)) {
           output = out->wlr();
+        }
+      }
+      // A pen on the laptop's own panel follows that panel, so it turns with it.
+      if (wlr_box_empty(&region) && output == nullptr && cfg.mapToOutput.empty() && penOnPanel(*tablet->device)) {
+        if (Output* panel = defaultTouchOutput(outputs(), nullptr); panel != nullptr && panel->onDesktop()) {
+          output = panel->wlr();
         }
       }
       wlr_cursor_map_input_to_region(m_cursor->wlr(), tablet->device, &region);

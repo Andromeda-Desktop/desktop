@@ -18,6 +18,9 @@ struct SessionActionHooks {
   // Armed before Noctalia-initiated suspend so PrepareForSleep can skip lock-before-sleep.
   std::function<void()> onBeforePlainSuspend;
   std::function<void()> onPlainSuspendAborted;
+  // Before every "reboot", "reboot_uefi" and "shutdown", whoever asked for it. True: it is held back, as somebody else
+  // is still logged in and the user is being asked.
+  std::function<bool(std::string_view action)> onHold;
 };
 
 class SessionActionRunner {
@@ -43,6 +46,9 @@ public:
   // "suspend", "reboot" or "shutdown" past other apps' block inhibitors (logind *WithFlags with
   // SD_LOGIND_SKIP_INHIBITORS); polkit may refuse it without admin rights.
   void requestPowerSkippingInhibitors(std::string_view action, std::function<void()> failed = {}) const;
+  // Asks for what a later reboot or shutdown needs: a password where the computer's own rules want one.
+  // `granted` runs on the main loop; a dismissed prompt runs nothing.
+  void authorizeEnd(std::string_view action, std::function<void()> granted) const;
   void lockThenSuspend() const;
 
 private:
@@ -65,6 +71,7 @@ private:
       SessionActionHooks::AsyncHook hook, PowerCall power, std::string_view action, std::function<void()> failed
   ) const;
   [[nodiscard]] SessionActionHooks::AsyncHook hookFor(std::string_view action) const;
+  [[nodiscard]] bool held(std::string_view action, const std::function<void()>& failed) const;
 
   CompositorPlatform& m_platform;
   LockScreen& m_lockScreen;

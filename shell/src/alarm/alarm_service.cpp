@@ -29,6 +29,7 @@ namespace {
 
   constexpr std::string_view kOwner = "alarms";
   constexpr std::string_view kSaved = "list";
+  constexpr std::string_view kSleepsThrough = "sleeps_through";
 
   // The wait runs on a clock that stops in sleep and does not see a set clock or another time zone, so it looks at the
   // real one at least this often.
@@ -37,6 +38,11 @@ namespace {
   constexpr milliseconds kRingEvery = 2s;
   // A computer whose clock lost its battery starts years back until the network sets it.
   constexpr milliseconds kClockIsSet = 15min;
+
+  // Drivers take some seconds to come back from sleep.
+  constexpr milliseconds kWakeEarly = 15s;
+  // An alarm this close keeps the computer awake.
+  constexpr milliseconds kInAMoment = 1min;
 
   constexpr milliseconds kPopUpEvery = 200ms;
   constexpr int kPopUpTries = 50;
@@ -90,6 +96,7 @@ void AlarmService::initialize(Hooks hooks) {
   }
   m_hooks = std::move(hooks);
   m_alarms = alarms::List::restore(m_config.stateString(kOwner, kSaved).value_or(""));
+  m_sleepsThrough = m_config.stateString(kOwner, kSleepsThrough) == "yes";
   m_checked = m_hooks.clock();
   if (m_checked.wall < m_alarms.savedAt()) {
     m_waitForClock = m_checked.boot + kClockIsSet;
@@ -155,6 +162,10 @@ void AlarmService::check() {
   }
   const Clock before = std::exchange(m_checked, at);
   const bool slept = (at.boot - at.awake) - (before.boot - before.awake) > 1s;
+  if (const auto ring = m_alarms.nextRing();
+      slept && m_canWake && ring.has_value() && std::chrono::abs(*ring - at.wall) <= kInAMoment) {
+    setSleepsThrough(false);
+  }
   const alarms::Step step = m_alarms.advance({.wall = at.wall, .zone = at.zone});
   for (const std::uint32_t id : step.quiet) {
     hide(id);
@@ -169,9 +180,13 @@ void AlarmService::check() {
     const Reason reason = missed.unanswered ? Reason::Unanswered
         : missed.at < started               ? Reason::Off
         : missed.at < before.wall           ? Reason::SignedOut
-        : slept                             ? Reason::Asleep
+        : slept                             ? (m_canWake ? Reason::DidNotWake : Reason::Asleep)
                                             : Reason::Other;
-    static constexpr std::array kWhy{"nobody answered", "computer off", "signed out", "asleep", "shell not running"};
+    if (reason == Reason::DidNotWake) {
+      setSleepsThrough(true);
+    }
+    static constexpr std::array kWhy{"nobody answered", "computer off",       "signed out",
+                                     "asleep",          "it did not wake up", "shell not running"};
     kLog.info("alarm #{} missed: {}", missed.id, kWhy[static_cast<std::size_t>(reason)]);
     showMissed(missed, reason);
   }
@@ -179,18 +194,40 @@ void AlarmService::check() {
     changed();
   } else {
     arm();
+    // The wait alone brought the alarm close: the computer now stays awake for it, or wakes at another time.
+    if (wake() != m_told) {
+      notify();
+    }
   }
   followRinging();
 }
 
-void AlarmService::arm() {
+std::optional<milliseconds> AlarmService::checksIn() const {
   const auto next = m_alarms.nextChange();
   if (!next.has_value()) {
+    return std::nullopt;
+  }
+  const milliseconds wall = now().wall;
+  milliseconds wait = *next - wall;
+  if (const auto ring = m_alarms.nextRing(); ring.has_value()) {
+    // wakeTime() and needsAwake() change on the way there too.
+    for (const milliseconds early : {kInAMoment, kWakeEarly}) {
+      if (const milliseconds left = *ring - early - wall; left > 0ms) {
+        wait = std::min(wait, left);
+      }
+    }
+  }
+  return std::clamp(wait, milliseconds::zero(), kLongestWait);
+}
+
+void AlarmService::arm() {
+  const auto wait = checksIn();
+  if (!wait.has_value()) {
     m_next.stop();
     return;
   }
   // The timer may fire a little early; a few milliseconds more save the second look.
-  m_next.start(std::clamp(*next - now().wall + 5ms, milliseconds::zero(), kLongestWait), [this] { check(); });
+  m_next.start(*wait + 5ms, [this] { check(); });
 }
 
 void AlarmService::save() {
@@ -202,8 +239,27 @@ void AlarmService::save() {
 void AlarmService::changed() {
   save();
   arm();
+  notify();
+}
+
+void AlarmService::notify() {
+  m_told = wake();
   for (const auto& callback : m_changed) {
     callback();
+  }
+}
+
+void AlarmService::setCanWake(bool can) {
+  if (std::exchange(m_canWake, can) != can) {
+    notify();
+  }
+}
+
+void AlarmService::setSleepsThrough(bool sleepsThrough) {
+  if (std::exchange(m_sleepsThrough, sleepsThrough) != sleepsThrough) {
+    kLog.info("this computer {} for an alarm", sleepsThrough ? "did not wake up" : "woke up");
+    (void)m_config.setStateString(kOwner, kSleepsThrough, sleepsThrough ? "yes" : "no");
+    notify();
   }
 }
 
@@ -277,6 +333,19 @@ bool AlarmService::keepsAwake() const {
   return m_alarms.has(alarms::State::Ringing) || m_alarms.has(alarms::State::Snoozed);
 }
 
+bool AlarmService::needsAwake() const {
+  const auto next = m_alarms.nextRing();
+  return m_alarms.has(alarms::State::Ringing) || (next.has_value() && *next - now().wall <= kInAMoment);
+}
+
+std::optional<milliseconds> AlarmService::wakeTime() const {
+  const auto next = m_alarms.nextRing();
+  if (!next.has_value()) {
+    return std::nullopt;
+  }
+  return *next - now().wall > kWakeEarly ? *next - kWakeEarly : *next;
+}
+
 std::string AlarmService::timeText(milliseconds at) const {
   return formatLocalUnixTime(unixSeconds(at), m_config.config().shell.timeFormat);
 }
@@ -320,6 +389,9 @@ void AlarmService::showMissed(const alarms::Missed& missed, Reason reason) {
     break;
   case Reason::Asleep:
     why = "alarm.missed.asleep";
+    break;
+  case Reason::DidNotWake:
+    why = "alarm.missed.did-not-wake";
     break;
   case Reason::Other:
     break;

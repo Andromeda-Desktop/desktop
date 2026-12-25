@@ -7,6 +7,7 @@
 #include "i18n/i18n.h"
 #include "preview_service.h"
 #include "preview_window.h"
+#include "core/sys/sys.h"
 #include "protocols/bus_names.h"
 
 #include <chrono>
@@ -30,6 +31,7 @@ namespace {
 } // namespace
 
 int main(int argc, char* argv[]) {
+  sys::installCrashReports("andromeda-preview");
   i18n::Service::instance().setLanguage({});
   i18n::Service::instance().addDomain("preview", ANDROMEDA_TRANSLATIONS_DIR);
   AppLoop loop;

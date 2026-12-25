@@ -55,6 +55,7 @@ class Input;
 class Label;
 class LinkPhoneState;
 class MprisService;
+class PeopleService;
 class Renderer;
 class SessionActionRunner;
 class WallpaperNode;
@@ -153,6 +154,10 @@ public:
       SessionActionRunner* sessionActions, MprisService* mpris, const WeatherService* weather, HttpClient* httpClient
   );
   void setPhoneServices(const LinkPhoneState* link);
+  // Switch user in the bottom left corner; again when the service's list changes.
+  void setPeople(PeopleService* people);
+  // Restart and Shut Down wait for an unlock while somebody else is logged in: true shows why nothing happens.
+  bool refuseForOthers(std::string_view action);
   void setNoticeProvider(LockNoticeProvider notices);
   void setTimers(LockTimers timers);
   void setOpenPlayer(LockOpenPlayer openPlayer) { m_openPlayer = std::move(openPlayer); }
@@ -261,6 +266,7 @@ private:
   bool handleChromePress(float x, float y);
   // Runs power menu item `index`, or first asks with the inhibitor alert when another app blocks it.
   void requestPower(int index);
+  void invokeSessionAction(const SessionPanelActionConfig& cfg);
   void runPower(int index, bool skipInhibitors);
   void startAndromedaClock();
   void startRyokuSweep();
@@ -292,7 +298,7 @@ private:
   LockCards m_cards;
   LockCallCard m_callCard;
   LockTimerCard m_timerCard;
-  // Session button + power menu (rulebook 9.15): Sleep, Restart, Shut down.
+  // Session button + power menu (rulebook 9.15): Sleep, Restart, Shut down; switch user.
   AuthChrome m_chrome;
   LockAlert m_alert;
   // The power menu flow. Items and actions: 0 Sleep, 1 Restart, 2 Shut down.
@@ -311,6 +317,13 @@ private:
   // The only writer of m_power. Any state returns to Idle; otherwise Idle -> Menu -> (Menu | Checking) -> Alert.
   // Returns false and changes nothing for any other move.
   bool setPower(PowerState next);
+  PeopleService* m_people = nullptr;
+  std::vector<AuthPerson> m_others;
+  // The list of the others is open; the person under the pointer, -1 = none.
+  bool m_peopleOpen = false;
+  int m_peopleHover = -1;
+  void closePeople();
+  void switchTo(int person);
   // Shown as an error hint when logind refused to override the inhibitors; cleared on the next key.
   std::string m_powerError;
   std::function<void(const std::string&)> m_onDeclineCall;

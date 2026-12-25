@@ -36,6 +36,7 @@ namespace {
         && resolve(handle, "mpv_get_property", lib.getProperty)
         && resolve(handle, "mpv_observe_property", lib.observeProperty) && resolve(handle, "mpv_wait_event", lib.waitEvent)
         && resolve(handle, "mpv_set_wakeup_callback", lib.setWakeupCallback)
+        && resolve(handle, "mpv_hook_add", lib.hookAdd) && resolve(handle, "mpv_hook_continue", lib.hookContinue)
         && resolve(handle, "mpv_error_string", lib.errorString) && resolve(handle, "mpv_free", lib.free)
         && resolve(handle, "mpv_render_context_create", lib.renderCreate)
         && resolve(handle, "mpv_render_context_set_update_callback", lib.renderSetUpdateCallback)

@@ -1,10 +1,12 @@
 #pragma once
 
 #include "config/config_types.h"
+#include "design_tokens.h"
 
 #include <algorithm>
 #include <array>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // The widgets of the islands bar. A bar whose lanes are all ones it has shipped so far gets the newest; a bar the user
@@ -19,9 +21,10 @@ namespace island_lanes {
   inline const Lane kEnd{"tray", "shelf", "clipboard", "screenshot", "island_break", "island_network", "island_bluetooth",
                          "island_volume", "island_battery", "notifications", "control_center_button"};
 
-  // Beside the clock: what the user left, the clock (the center island, not the bar's own), what is ahead. For a bar along
-  // the top or the bottom.
-  inline const Lane kCenter{"live_left", "clock_room", "live_ahead"};
+  // Beside the clock: the computer's numbers, the clock (the center island, not the bar's own), what is ahead (user,
+  // 2026-12-25: "left can be stats always"). For a bar along the top or the bottom. A center lane written down with what
+  // the user left (`live_left`) in it stays: it is what someone picked in Settings.
+  inline const Lane kCenter{"stats", "clock_room", "live_ahead"};
 
   // Until 2026-12-23: the app before the workspaces, and a hairline before the control center.
   inline const Lane kStartBefore{"launcher_button", "island_app", "island_divider", "island_workspaces"};
@@ -52,4 +55,24 @@ namespace island_lanes {
     }
   }
 
+  // What the lanes and the gap of `bar` come to on the screen. The bar is drawn from this and Settings lists it.
+  inline void resolve(BarConfig& bar) {
+    if (!bar.islands) {
+      return;
+    }
+    const bool own = !shipped(bar);
+    apply(bar);
+    if (!own && bar.widgetSpacing == BarConfig{}.widgetSpacing) {
+      bar.widgetSpacing = static_cast<std::int32_t>(Tokens::componentIslandSymbolGap);
+    }
+  }
+
 } // namespace island_lanes
+
+// The classic widget an island_* component stands for; its [widget.*] config, gestures and IPC type come from there.
+[[nodiscard]] inline std::string islandBaseWidgetName(std::string_view name) {
+  if (!name.starts_with("island_")) {
+    return std::string(name);
+  }
+  return name == "island_app" ? "active_window" : std::string(name.substr(7));
+}

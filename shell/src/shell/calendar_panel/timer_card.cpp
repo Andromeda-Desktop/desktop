@@ -59,9 +59,9 @@ TimerCard::TimerCard(CountdownService& timers, Hooks hooks) : m_timers(timers), 
 
 TimerCard::~TimerCard() = default;
 
-std::unique_ptr<Flex> TimerCard::create(float scale) {
+std::unique_ptr<Flex> TimerCard::create(float scale, std::optional<float> padding) {
   m_scale = scale;
-  auto card = ui::column({.align = FlexAlign::Stretch, .padding = Tokens::componentTilePadding * scale});
+  auto card = ui::column({.align = FlexAlign::Stretch, .padding = padding.value_or(Tokens::componentTilePadding) * scale});
   // The rows have a column of their own: a rebuild empties it, and the card's fill is a child of the card.
   card->addChild(ui::column({.out = &m_rowsBox, .align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * scale}));
   rebuild();
@@ -240,7 +240,7 @@ std::unique_ptr<Flex> TimerCard::makeFirst(const countdown::Item& timer) {
       .glyph = m_choosing ? "x" : "plus",
       .glyphSize = Tokens::sizeSymbol * m_scale,
       .variant = ButtonVariant::Tonal,
-      .tooltip = i18n::tr(m_choosing ? "common.actions.close" : "timer.new"),
+      .tooltip = i18n::tr(m_choosing ? "timer.close" : "timer.new"),
       .minWidth = Tokens::sizeControlM * m_scale,
       .minHeight = Tokens::sizeControlM * m_scale,
       .padding = 0.0F,

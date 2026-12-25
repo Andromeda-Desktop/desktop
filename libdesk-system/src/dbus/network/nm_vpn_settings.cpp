@@ -8,6 +8,10 @@
 #include <cctype>
 #include <cstdint>
 #include <cstring>
+#include <functional>
+#include <iterator>
+#include <linux/fib_rules.h>
+#include <linux/rtnetlink.h>
 #include <map>
 #include <netinet/in.h>
 #include <sdbus-c++/Error.h>
@@ -26,6 +30,13 @@ namespace nm_vpn_settings {
     // NMSettingSecretFlags: 0 keeps the secret with the profile, 2 asks at each connect.
     constexpr auto kSaved = "0";
     constexpr auto kAskEachTime = "2";
+    // NetworkManager gives a VPN's own default route the metric 50 and every other device's 100 or more.
+    constexpr std::uint32_t kBlockMetric = 51;
+    // Behind the rules NetworkManager makes for WireGuard (below 31766), before the main table (32766).
+    constexpr std::uint32_t kBlockPriority = 31800;
+    // wg-quick's and NetworkManager's first mark.
+    constexpr std::uint32_t kFirstMark = 51820;
+    constexpr std::uint32_t kMarks = 500;
 
     template <typename T>
     std::optional<T> valueOf(const nm_profile::Settings& settings, const std::string& setting, const std::string& key) {
@@ -69,6 +80,109 @@ namespace nm_vpn_settings {
       return out;
     }
 
+    std::vector<Dict>
+    dictsOf(const nm_profile::Settings& settings, const std::string& setting, const std::string& key) {
+      return valueOf<std::vector<Dict>>(settings, setting, key).value_or(std::vector<Dict>{});
+    }
+
+    bool isBlockRoute(const Dict& route) {
+      const std::string type = valueOf<std::string>(route, "type").value_or("unicast");
+      return (type == "unreachable" || type == "blackhole" || type == "prohibit")
+          && valueOf<std::string>(route, "dest") == "::"
+          && valueOf<std::uint32_t>(route, "prefix") == 0U;
+    }
+
+    bool isBlockRule(const Dict& rule) {
+      const auto action = valueOf<std::uint8_t>(rule, "action");
+      return action == FR_ACT_UNREACHABLE || action == FR_ACT_BLACKHOLE || action == FR_ACT_PROHIBIT;
+    }
+
+    bool blocksIpv6(const nm_profile::Settings& settings) {
+      return std::ranges::any_of(dictsOf(settings, "ipv6", "route-data"), isBlockRoute)
+          || std::ranges::any_of(dictsOf(settings, "ipv6", "routing-rules"), isBlockRule);
+    }
+
+    // A VPN without IPv6 leaves the computer's own IPv6 as it is, so most websites would be reached around it. While
+    // the VPN is on, IPv6 that it does not take ends at once then, and programs use IPv4. IPv6 of the VPN and of
+    // devices nearby still works: their routes are preferred.
+    void setIpv6Block(nm_profile::Settings& settings, bool block) {
+      std::vector<Dict> routes = dictsOf(settings, "ipv6", "route-data");
+      std::erase_if(routes, isBlockRoute);
+      if (block) {
+        routes.push_back({
+            {"dest", sdbus::Variant{std::string("::")}},
+            {"prefix", sdbus::Variant{std::uint32_t{0}}},
+            {"metric", sdbus::Variant{kBlockMetric}},
+            {"type", sdbus::Variant{std::string("unreachable")}},
+        });
+      }
+      if (routes.empty()) {
+        settings["ipv6"].erase("route-data");
+      } else {
+        settings["ipv6"]["route-data"] = sdbus::Variant{std::move(routes)};
+      }
+    }
+
+    // The same for WireGuard. Its own packets to a server with an IPv6 address go out beside the VPN, marked, so here
+    // rules block everything that has no mark. After them the main table still decides, but not by a default route.
+    void blockIpv6AroundWireguard(nm_profile::Settings& settings, const std::string& uuid) {
+      std::uint32_t mark = valueOf<std::uint32_t>(settings, "wireguard", "fwmark").value_or(0);
+      if (mark == 0) {
+        // It is the number of a routing table too, so two VPNs should not share it.
+        mark = kFirstMark + static_cast<std::uint32_t>(std::hash<std::string>{}(uuid) % kMarks);
+        settings["wireguard"]["fwmark"] = sdbus::Variant{mark};
+      }
+      std::vector<Dict> rules = dictsOf(settings, "ipv6", "routing-rules");
+      rules.push_back({
+          {"family", sdbus::Variant{std::int32_t{AF_INET6}}},
+          {"priority", sdbus::Variant{kBlockPriority}},
+          {"action", sdbus::Variant{std::uint8_t{FR_ACT_TO_TBL}}},
+          {"table", sdbus::Variant{std::uint32_t{RT_TABLE_MAIN}}},
+          {"suppress-prefixlength", sdbus::Variant{std::int32_t{0}}},
+      });
+      rules.push_back({
+          {"family", sdbus::Variant{std::int32_t{AF_INET6}}},
+          {"priority", sdbus::Variant{kBlockPriority + 1}},
+          {"action", sdbus::Variant{std::uint8_t{FR_ACT_UNREACHABLE}}},
+          {"invert", sdbus::Variant{true}},
+          {"fwmark", sdbus::Variant{mark}},
+          {"fwmask", sdbus::Variant{std::uint32_t{0xFFFFFFFF}}},
+      });
+      settings["ipv6"]["routing-rules"] = sdbus::Variant{std::move(rules)};
+    }
+
+    std::vector<std::string> allowedIps(const nm_profile::Settings& settings) {
+      std::vector<std::string> ranges;
+      for (const Dict& peer : dictsOf(settings, "wireguard", "peers")) {
+        std::ranges::move(
+            valueOf<std::vector<std::string>>(peer, "allowed-ips").value_or(std::vector<std::string>{}),
+            std::back_inserter(ranges)
+        );
+      }
+      return ranges;
+    }
+
+    // WireGuard's peers can take all of IPv6 without the VPN giving this computer an IPv6 address: NetworkManager then
+    // leaves IPv6 alone.
+    bool wireguardCarriesIpv6(const nm_profile::Settings& settings) {
+      return wireguard_config::takeAll(allowedIps(settings), true)
+          && valueOf<std::string>(settings, "ipv6", "method") == "manual";
+    }
+
+    // The key of the plugin's data that holds the user name. Plugins refuse a key they do not know, so of another kind
+    // of VPN only one that is already there counts; empty when there is none.
+    std::string userNameKey(VpnKind kind, const StringMap& data) {
+      if (kind == VpnKind::OpenVpn) {
+        return "username";
+      }
+      for (const char* key : {"user", "username"}) {
+        if (data.contains(key)) {
+          return key;
+        }
+      }
+      return {};
+    }
+
     // NetworkManager's "dns" keys: IPv4 as a network-order number, IPv6 as 16 bytes.
     void setDns(nm_profile::Settings& settings, const std::vector<std::string>& servers) {
       std::vector<std::uint32_t> v4;
@@ -82,10 +196,14 @@ namespace nm_vpn_settings {
           v6.emplace_back(address6.begin(), address6.end());
         }
       }
-      if (!v4.empty()) {
+      // NetworkManager refuses a DNS server of a family that the VPN does not have.
+      const auto has = [&settings](const char* family) {
+        return valueOf<std::string>(settings, family, "method").value_or("disabled") != "disabled";
+      };
+      if (!v4.empty() && has("ipv4")) {
         settings["ipv4"]["dns"] = sdbus::Variant{std::move(v4)};
       }
-      if (!v6.empty()) {
+      if (!v6.empty() && has("ipv6")) {
         settings["ipv6"]["dns"] = sdbus::Variant{std::move(v6)};
       }
     }
@@ -157,7 +275,7 @@ namespace nm_vpn_settings {
       setDns(settings, config.dns);
       // wg-quick gives the VPN's DNS servers every name; "~" says the same to NetworkManager.
       std::vector<std::string> domains = config.dnsSearch;
-      if (!config.dns.empty() && config.takesEverything()) {
+      if (!config.dns.empty() && (config.takesEverything() || wireguard_config::takeAll(allowedIps(settings), true))) {
         domains.insert(domains.begin(), "~");
       }
       setDnsSearch(settings, domains);
@@ -171,9 +289,9 @@ namespace nm_vpn_settings {
         if (!draft.userName.empty()) {
           data["username"] = draft.userName;
         }
-        const bool save = draft.savePassword && !draft.codeQuestion.has_value();
+        const bool save = !draft.password.empty() && !draft.codeQuestion.has_value();
         data["password-flags"] = save ? kSaved : kAskEachTime;
-        if (save && !draft.password.empty()) {
+        if (save) {
           secrets["password"] = draft.password;
         }
       }
@@ -206,6 +324,7 @@ namespace nm_vpn_settings {
           family["route-data"] = sdbus::Variant{std::move(routes)};
         }
       }
+      setIpv6Block(settings, everything);
       setDns(settings, draft.dns);
       setDnsSearch(settings, draft.dnsSearch);
     }
@@ -225,6 +344,9 @@ namespace nm_vpn_settings {
     connection["permissions"] = sdbus::Variant{std::vector<std::string>{"user:" + login + ":"}};
     if (const auto* config = std::get_if<wireguard_config::Config>(&draft.config)) {
       wireguardSettings(settings, *config, interfaceName);
+      if (config->takesEverything() && !wireguardCarriesIpv6(settings)) {
+        blockIpv6AroundWireguard(settings, draft.uuid);
+      }
     } else {
       openVpnSettings(settings, std::get<OpenVpnDraft>(draft.config), draft.everything);
     }
@@ -270,7 +392,8 @@ namespace nm_vpn_settings {
     out.path = path;
     out.kind = *kind;
     out.uuid = valueOf<std::string>(settings, "connection", "uuid").value_or("");
-    out.turnOn = vpn_notes::read(out.uuid).turnOn;
+    const vpn_notes::Notes notes = vpn_notes::read(out.uuid);
+    out.turnOn = notes.turnOn;
     out.name = valueOf<std::string>(settings, "connection", "id").value_or("");
     const auto permissions = valueOf<std::vector<std::string>>(settings, "connection", "permissions");
     out.ownedByUser = permissions.has_value()
@@ -278,39 +401,41 @@ namespace nm_vpn_settings {
         && (permissions->front() == "user:" + login + ":" || permissions->front() == "user:" + login);
 
     if (out.kind == VpnKind::WireGuard) {
-      out.everything = false;
-      for (const Dict& peer :
-           valueOf<std::vector<Dict>>(settings, "wireguard", "peers").value_or(std::vector<Dict>{})) {
+      for (const Dict& peer : dictsOf(settings, "wireguard", "peers")) {
         if (const auto endpoint = valueOf<std::string>(peer, "endpoint")) {
           out.servers.push_back(*endpoint);
         }
-        for (const std::string& range :
-             valueOf<std::vector<std::string>>(peer, "allowed-ips").value_or(std::vector<std::string>{})) {
-          out.everything = out.everything || range == "0.0.0.0/0" || range == "::/0";
-          out.networks.push_back(range);
-        }
       }
+      std::vector<std::string> ranges = allowedIps(settings);
+      out.everything = wireguard_config::takeAll(ranges, false);
       if (out.everything) {
-        out.networks.clear();
+        out.ipv6Around = !wireguardCarriesIpv6(settings) && !blocksIpv6(settings);
+      } else {
+        out.networks = std::move(ranges);
       }
       return out;
     }
 
     const StringMap data = valueOf<StringMap>(settings, "vpn", "data").value_or(StringMap{});
+    const std::string userKey = userNameKey(out.kind, data);
     const auto text = [&data](const std::string& key) {
       const auto it = data.find(key);
       return it != data.end() ? it->second : std::string{};
     };
     out.canChooseTraffic = true;
     out.everything = !valueOf<bool>(settings, "ipv4", "never-default").value_or(false);
+    out.ipv6Around = out.everything && !blocksIpv6(settings);
     out.servers = split(text(out.kind == VpnKind::OpenVpn ? "remote" : "gateway"), ", ");
-    out.asksSignIn = out.kind != VpnKind::OpenVpn || text("connection-type").starts_with("password");
-    out.userName = !text("username").empty() ? text("username") : text("user");
+    out.asksSignIn = out.kind == VpnKind::OpenVpn ? text("connection-type").starts_with("password") : !userKey.empty();
+    out.asksCode = notes.code.has_value();
+    out.userName = text(userKey);
     out.savesPassword = out.asksSignIn && (text("password-flags").empty() || text("password-flags") == kSaved);
     if (!out.everything) {
       for (const char* family : {"ipv4", "ipv6"}) {
-        for (const Dict& route :
-             valueOf<std::vector<Dict>>(settings, family, "route-data").value_or(std::vector<Dict>{})) {
+        for (const Dict& route : dictsOf(settings, family, "route-data")) {
+          if (isBlockRoute(route)) {
+            continue;
+          }
           out.networks.push_back(cidrText(
               valueOf<std::string>(route, "dest").value_or(""), valueOf<std::uint32_t>(route, "prefix").value_or(0)
           ));
@@ -324,28 +449,43 @@ namespace nm_vpn_settings {
     if (change.name.has_value()) {
       settings["connection"]["id"] = sdbus::Variant{*change.name};
     }
-    if (kindOf(settings) == VpnKind::WireGuard) {
+    // NetworkManager tells the routes twice and takes the older form when it gets both, which knows no route type: the
+    // block of IPv6 would come back as a route.
+    for (const char* family : {"ipv4", "ipv6"}) {
+      if (const auto group = settings.find(family); group != settings.end()) {
+        group->second.erase("routes");
+      }
+    }
+    const auto kind = kindOf(settings);
+    if (kind == VpnKind::WireGuard) {
+      if (change.everything == true && !blocksIpv6(settings)) {
+        blockIpv6AroundWireguard(settings, valueOf<std::string>(settings, "connection", "uuid").value_or(""));
+      }
       return;
     }
     if (change.everything.has_value()) {
       for (const char* family : {"ipv4", "ipv6"}) {
         settings[family]["never-default"] = sdbus::Variant{!*change.everything};
       }
+      setIpv6Block(settings, *change.everything);
     }
     if (!change.userName.has_value() && !change.password.has_value()) {
       return;
     }
     StringMap data = valueOf<StringMap>(settings, "vpn", "data").value_or(StringMap{});
-    if (change.userName.has_value()) {
-      data["username"] = *change.userName;
+    if (const std::string key = userNameKey(kind.value_or(VpnKind::Other), data);
+        change.userName.has_value() && !key.empty()) {
+      data[key] = *change.userName;
     }
     if (change.password.has_value()) {
+      const std::string uuid = valueOf<std::string>(settings, "connection", "uuid").value_or("");
+      const bool save = !change.password->empty() && !vpn_notes::read(uuid).code.has_value();
       StringMap saved = valueOf<StringMap>(secrets, "vpn", "secrets").value_or(StringMap{});
-      data["password-flags"] = change.password->empty() ? kAskEachTime : kSaved;
-      if (change.password->empty()) {
-        saved.erase("password");
-      } else {
+      data["password-flags"] = save ? kSaved : kAskEachTime;
+      if (save) {
         saved["password"] = *change.password;
+      } else {
+        saved.erase("password");
       }
       settings["vpn"]["secrets"] = sdbus::Variant{std::move(saved)};
     }

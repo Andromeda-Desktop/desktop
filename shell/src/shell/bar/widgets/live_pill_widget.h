@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/timer_manager.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widgets/live_faces.h"
 #include "shell/live_activity/live_place_view.h"
@@ -8,12 +9,13 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 struct LiveActivity;
 struct wl_output;
 
-// The two pills beside the center clock (center_pick.h ranks what they say): `live_left` before it holds what the user
-// left, `live_ahead` after it what is ahead. Both keep the clock's width whatever they say, so nothing beside them moves.
+// The live pills beside the center clock (center_pick.h ranks what they say): `live_left` before it holds what the user
+// left, `live_ahead` after it what is ahead, and what the user left too where the bar has no `live_left`. Both keep the clock's width whatever they say, so nothing beside them moves.
 class LivePillWidget : public Widget {
 public:
   enum class Side : std::uint8_t { Left, Ahead };
@@ -30,6 +32,10 @@ public:
   [[nodiscard]] bool wantsBarHoverHighlight() const noexcept override { return false; }
   // Nothing to say: the pill keeps its room, so the clock stays in the middle, and draws nothing.
   [[nodiscard]] bool vacant() const noexcept override;
+  [[nodiscard]] const Node* panelSource(std::string_view panelId) const override;
+  // The only live pill of its bar says what the user left as well, the most urgent of all.
+  void setAlone(bool alone) noexcept { m_alone = alone; }
+  [[nodiscard]] Side side() const noexcept { return m_side; }
   // The center island is open over the pill, which steps back until it closes.
   void setCovered(bool covered);
   // "title|value|button", or "-" while it says nothing.
@@ -40,6 +46,7 @@ private:
   void doUpdate(Renderer& renderer) override;
   void sync();
   [[nodiscard]] std::optional<LiveFaces::Shown> running();
+  void count();
   void open();
   void act();
 
@@ -51,6 +58,9 @@ private:
   // What a press on the pill and on its button do, for the face it shows.
   std::function<void()> m_open;
   std::function<void()> m_act;
+  std::string m_running; // the key of the thing it shows, if one runs
+  Timer m_second;        // a timer of the user counts down in it
   bool m_dot = false;
+  bool m_alone = false;
   bool m_covered = false;
 };

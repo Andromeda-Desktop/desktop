@@ -25,6 +25,7 @@ quick_tiles = ["wifi", "bluetooth:round", "nightlight", "airplane:wide"]
 | `notification`    | DND             | Toggle Do Not Disturb                             | Open notifications tab   |
 | `dark_mode`       | Dark Mode       | Toggle light/dark theme                           | -                        |
 | `caffeine`        | Caffeine        | Toggle idle/sleep prevention                      | Open its page            |
+| `rotation_lock`   | Rotation lock   | Hold the screen the way it is now, or let it turn | -                        |
 | `audio`           | Audio           | Toggle output mute                                | Open audio tab           |
 | `mic_mute`        | Microphone      | Toggle mic mute                                   | Open audio tab           |
 | `power_profile`   | Current profile | Cycle power profile                               | Open system tab          |
@@ -44,7 +45,7 @@ A pill opens the page behind the control from its body and toggles from its disc
 
 Toggle shortcuts show an active/inactive visual state. `power_profile`, `weather`, and `keyboard_layout` display dynamic labels such as the current power profile, temperature, or keyboard layout.
 
-`weather` is available only when `[weather].enabled = true`. `vpn` shows once a VPN is set up in the network settings. `screen_time` is available only when `[shell].screen_time_enabled = true`.
+`weather` is available only when `[weather].enabled = true`. `vpn` shows once a VPN is set up in the network settings. `rotation_lock` shows on a computer that can tell which way it is held, like a 2-in-1. `screen_time` is available only when `[shell].screen_time_enabled = true`.
 
 `screen_recorder` requires the [`noctalia/screen_recorder` plugin](/noctalia/plugins/official-plugins/#screen_recorder) from Noctalia's repository, added as a source and enabled; without it the shortcut stays disabled.
 

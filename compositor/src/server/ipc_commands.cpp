@@ -10,6 +10,7 @@
 #include "overview/overview.h"
 #include "layer/layer_surface.h"
 #include "lock/session_lock.h"
+#include "output/auto_rotate.h"
 #include "output/identity.h"
 #include "output/mode_selection.h"
 #include "output/output.h"
@@ -311,6 +312,17 @@ namespace andromeda {
         return "floating";
       }
       return "unknown";
+    }
+
+    void printFrameRates(const nlohmann::json& ok) {
+      for (const auto& game : ok) {
+        const double limit = game.value("frame_limit", 0.0);
+        std::println(
+            "{}: {} fps, 1% low {}{}", game.value("title", ""), game.value("frame_rate", 0.0),
+            game.at("frame_rate_low").is_null() ? "-" : std::format("{}", game.at("frame_rate_low").get<double>()),
+            limit > 0.0 ? std::format(", limit {}", limit) : ""
+        );
+      }
     }
 
     // One human row per window entry; `focused-window` prints the same row for its reply.
@@ -772,6 +784,17 @@ namespace andromeda {
           std::println("  fallback: {}", fallback);
         }
 
+        if (const std::string profile = output.value("color_profile", ""); !profile.empty()) {
+          const std::string error = output.value("color_profile_error", "");
+          const std::string name = output.value("color_profile_name", "");
+          std::println(
+              "  color profile: {}{}", name.empty() ? profile : name,
+              !error.empty()                                ? " (not used: " + error + ")"
+                  : output.value("color_profile_active", false) ? ""
+                                                                : " (waits while HDR is on)"
+          );
+        }
+
         const int configuredDepth = output.value("bit_depth", 8);
         const std::string format = output.value("render_format", "invalid");
         const std::string_view activeDepth = !output.value("enabled", false) ? "none"
@@ -876,6 +899,9 @@ namespace andromeda {
       entry["title"] = view.title() != nullptr ? view.title() : "";
       entry["xdg_tag"] = view.xdgTag().value_or("");
       entry["content_type"] = contentTypeName(view.contentType());
+      entry["game"] = view.game();
+      entry["frame_limit"] = view.frameLimit();
+      entry["frame_limit_ruled"] = view.frameLimitRuled();
       entry["icon_name"] = view.iconName();
       const wlr_xdg_dialog_v1* dialog =
           view.toplevel() != nullptr ? wlr_xdg_dialog_v1_try_from_wlr_xdg_toplevel(view.toplevel()) : nullptr;
@@ -1022,6 +1048,38 @@ namespace andromeda {
 
   // The view the window actions target. The qualified call keeps the shared
   // focus policy distinct from this command's own name.
+  // Apart from `windows`, whose snapshot goes to every subscriber when something in it changes.
+  nlohmann::json IpcCommands::frameRates(Server& server, std::string_view /*arg*/) {
+    const auto rounded = [](double rate) { return std::round(rate * 10.0) / 10.0; };
+    const auto now = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()
+    );
+    nlohmann::json games = nlohmann::json::array();
+    for (const auto& view : server.views()) {
+      const FrameTimes* times = view->mapped() ? view->frameTimes() : nullptr;
+      if (times == nullptr) {
+        continue;
+      }
+      const FrameTimes::Rates rates = times->rates(now);
+      nlohmann::json slowest = nlohmann::json::array();
+      for (const float milliseconds : times->slowest(now)) {
+        slowest.push_back(rounded(milliseconds));
+      }
+      const Output* shownOn = view->currentOutput();
+      games.push_back({
+          {"id", view->extForeignIdentifier() != nullptr ? view->extForeignIdentifier() : ""},
+          {"app_id", view->appId() != nullptr ? view->appId() : ""},
+          {"title", view->title() != nullptr ? view->title() : ""},
+          {"frame_rate", rounded(rates.now)},
+          {"frame_rate_low", rates.onePercent ? nlohmann::json(rounded(*rates.onePercent)) : nlohmann::json()},
+          {"frame_limit", view->frameLimit()},
+          {"refresh_rate", shownOn != nullptr ? rounded(shownOn->wlr()->refresh / 1000.0) : 0.0},
+          {"frame_times", std::move(slowest)},
+      });
+    }
+    return nlohmann::json{{"ok", std::move(games)}};
+  }
+
   nlohmann::json IpcCommands::focusedWindow(Server& server, std::string_view /*arg*/) {
     View* view = andromeda::focusedWindow(server);
     if (view == nullptr) {
@@ -1302,6 +1360,11 @@ namespace andromeda {
             {"scanout_commits", tracker.scanoutCommits()},
             {"grouped_events", tracker.groupedEvents()},
             {"commit_seq", tracker.commitSeq()},
+            {"late_latch",
+             {{"active", output->lateLatch().engaged()},
+              {"margin_us", output->lateLatch().margin() / 1000},
+              {"frames", output->lateLatchFrames()},
+              {"missed", output->lateLatch().missed()}}},
         };
       }
       // Null without a cap; `limits` is whether it holds this output below its fastest mode right now.
@@ -1333,6 +1396,7 @@ namespace andromeda {
            {{"width", desktopEnabled ? layoutBox.width : 0}, {"height", desktopEnabled ? layoutBox.height : 0}}},
           {"usable_area", {{"x", usable.x}, {"y", usable.y}, {"width", usable.width}, {"height", usable.height}}},
           {"transform", transformName(wlrOutput->transform)},
+          {"turned", output->turned()},
           {"scale", wlrOutput->scale},
           {"adaptive_sync", std::move(adaptiveSync)},
           {"hdr_active", output->hdrActive()},
@@ -1362,6 +1426,10 @@ namespace andromeda {
           {"primaries", description != nullptr ? primariesName(description->primaries) : "none"},
           {"sdr_white", output->sdrWhite()},
           {"sdr_transfer", output->configuredSdrTransfer() == SdrTransfer::Srgb ? "srgb" : "gamma22"},
+          {"color_profile", output->colorProfile().setting},
+          {"color_profile_name", output->colorProfile().name},
+          {"color_profile_active", output->colorProfile().transform != nullptr && !output->hdrActive()},
+          {"color_profile_error", output->colorProfile().error},
           {"bit_depth", output->configuredBitDepth()},
           {"bit_depth_active", output->bitDepthActive()},
           {"bit_depth_fallback_reason", output->bitDepthFallbackReason()},
@@ -1882,6 +1950,32 @@ namespace andromeda {
     return nlohmann::json{{"ok", nullptr}};
   }
 
+  nlohmann::json IpcCommands::touchForTest(Server& server, std::string_view arg) {
+    std::istringstream input{std::string(arg)};
+    std::string what;
+    input >> what;
+    if (what == "tap") {
+      double x = 0;
+      double y = 0;
+      input >> x >> y;
+      if (!input.fail()) {
+        return server.tapForTest(x, y) ? nlohmann::json{{"ok", nullptr}}
+                                       : nlohmann::json{{"err", "no pretend touchscreen is connected"}};
+      }
+    } else if (what == "screen" || what == "mouse" || what == "touchpad") {
+      std::string state;
+      input >> state;
+      if (state == "on" || state == "off") {
+        const bool connected = state == "on";
+        what == "screen"      ? server.connectTouchForTest(connected)
+            : what == "mouse" ? server.connectMouseForTest(connected)
+                              : server.connectTouchpadForTest(connected);
+        return nlohmann::json{{"ok", nullptr}};
+      }
+    }
+    return nlohmann::json{{"err", "expected screen on|off, mouse on|off, touchpad on|off or tap <x> <y>"}};
+  }
+
   nlohmann::json IpcCommands::lidForTest(Server& server, std::string_view arg) {
     if (arg == "gone") {
       server.removeLidForTest();
@@ -1899,6 +1993,22 @@ namespace andromeda {
       return nlohmann::json{{"err", "expected open, closed, gone, suspend or resume"}};
     }
     server.setLidForTest(arg == "closed" ? LidState::Closed : LidState::Open);
+    return nlohmann::json{{"ok", nullptr}};
+  }
+
+  nlohmann::json IpcCommands::turnForTest(Server& server, std::string_view arg) {
+    if (arg == "tablet" || arg == "laptop") {
+      server.setTabletForTest(arg == "tablet");
+      return nlohmann::json{{"ok", nullptr}};
+    }
+    constexpr std::array<std::string_view, 5> kEdges = {"unknown", "top", "left", "bottom", "right"};
+    const auto edge = std::ranges::find(kEdges, arg);
+    if (edge == kEdges.end()) {
+      return nlohmann::json{
+          {"err", "expected tablet, laptop, or the edge that points up: unknown, top, left, bottom, right"}
+      };
+    }
+    server.setPanelEdgeForTest(static_cast<PanelEdgeUp>(edge - kEdges.begin()));
     return nlohmann::json{{"ok", nullptr}};
   }
 
@@ -2001,6 +2111,23 @@ namespace andromeda {
     return nlohmann::json{{"ok", {{"pixels", std::move(pixels)}}}};
   }
 
+  nlohmann::json IpcCommands::displayPixel(Server& server, std::string_view arg) {
+    std::istringstream input{std::string(arg)};
+    std::string name;
+    int x = 0;
+    int y = 0;
+    if (!(input >> name >> x >> y)) {
+      return nlohmann::json{{"err", "expected <output> <x> <y>"}};
+    }
+    for (const auto& output : server.outputs()) {
+      if (name == output->wlr()->name) {
+        const std::optional<std::array<uint8_t, 3>> rgb = output->displayPixelForTest(x, y);
+        return rgb ? nlohmann::json{{"ok", {{"rgb", *rgb}}}} : nlohmann::json{{"err", "no frame to read"}};
+      }
+    }
+    return nlohmann::json{{"err", "unknown output"}};
+  }
+
   nlohmann::json IpcCommands::cursorState(Server& server, std::string_view /*arg*/) {
     const Cursor* cursor = server.cursor();
     nlohmann::json image = nullptr;
@@ -2020,6 +2147,7 @@ namespace andromeda {
             {"xwayland", cursor->clientCursorFromXwaylandForTest()},
             {"xcursor", cursor->xcursorNameForTest()},
             {"image", std::move(image)},
+            {"magnification", cursor->magnificationForTest()},
         },
     }};
   }
@@ -2111,6 +2239,8 @@ namespace andromeda {
        &printWindows},
       {"focused-window", "", "print the focused window (app id and title)", IpcCommandGroup::Inspect, false,
        &IpcCommands::focusedWindow, &printWindowRow},
+      {"frame-rates", "", "show how fast games draw, and their frame limits", IpcCommandGroup::Inspect, false,
+       &IpcCommands::frameRates, &printFrameRates},
       {"workspaces", "", "list workspaces and their layouts", IpcCommandGroup::Inspect, false, &IpcCommands::workspaces,
        &printWorkspaces},
       {"submap", "", "show the active keybind submap", IpcCommandGroup::Inspect, false, &IpcCommands::submap,
@@ -2156,9 +2286,15 @@ namespace andromeda {
       {"seat-key-test", "<press|release|tap> <evdev key code>",
        "press or release a key on a seat keyboard, as a physical keyboard would and unlike a virtual one (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::seatKeyForTest, nullptr},
+      {"touch-test", "<screen on|off, mouse on|off, touchpad on|off, tap x y>",
+       "connect or remove a pretend touchscreen, mouse or touchpad, or tap the screen at x y, 0 to 1 (harness only)",
+       IpcCommandGroup::Harness, true, &IpcCommands::touchForTest, nullptr},
       {"lid-test", "<open|closed|gone|suspend|resume>",
        "set the lid as a lid switch would, remove it, or remove it in a session suspend and resume (harness only)", IpcCommandGroup::Harness, true,
        &IpcCommands::lidForTest, nullptr},
+      {"turn-test", "<tablet|laptop|unknown|top|left|bottom|right>",
+       "fold the computer or turn it, as its tablet switch and orientation sensor would (harness only)",
+       IpcCommandGroup::Harness, true, &IpcCommands::turnForTest, nullptr},
       {"blur-composite-split", "<on|off>",
        "composite backdrop blur through an effect buffer and wait until every output has drawn it (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::blurCompositeSplit, nullptr, 35},
@@ -2172,6 +2308,9 @@ namespace andromeda {
       {"blur-cache-pixels", "",
        "pixels the optimized blur cache re-rendered and background nodes tracked, per output (harness only)",
        IpcCommandGroup::Harness, false, &IpcCommands::blurCachePixels, nullptr},
+      {"display-pixel", "<output> <x> <y>",
+       "one pixel of an output's last frame as the display gets it, color profile included (harness only)",
+       IpcCommandGroup::Harness, true, &IpcCommands::displayPixel, nullptr},
       {"output-commits", "", "committed frame count per output", IpcCommandGroup::Harness, false,
        &IpcCommands::outputCommits, nullptr},
       {"output-test-modes", "<output> <mode>...",

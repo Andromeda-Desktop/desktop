@@ -21,6 +21,8 @@ test('editor_indentation', executable('indentation_test', 'tests/indentation_tes
   include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings))
 test('editor_typing', executable('typing_test', 'tests/typing_test.cpp', link_with: model,
   include_directories: include_directories('src'), dependencies: desk, cpp_args: warnings))
+test('editor_lines', executable('lines_test', 'tests/lines_test.cpp', link_with: model,
+  include_directories: include_directories('src'), dependencies: desk, cpp_args: warnings))
 test('editor_storage', executable('storage_test', 'tests/storage_test.cpp', link_with: model,
   include_directories: include_directories('src'), dependencies: desk, cpp_args: warnings))
 test('editor_languages', executable('languages_test', 'tests/languages_test.cpp', link_with: model,

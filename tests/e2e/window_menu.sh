@@ -3,7 +3,8 @@
 #   - the shell opens no menu at the click, or Escape does not close it and give the window its focus back,
 #   - "Keep on top" does not pin the window,
 #   - "Open on workspace 2" under "Always for" writes no rule, or the app's next window opens elsewhere,
-#   - a second click on the same row leaves the rule.
+#   - a second click on the same row leaves the rule,
+#   - "Open in this place" puts the app's next window anywhere but where this one is.
 # Writes a picture of the menu in light and dark to $OUT (default ./artifacts/window-menu).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/window-menu}
@@ -39,8 +40,12 @@ with_noctalia '
   menu_gone() { ! menu_shown; }
   open_menu() {
     local x=$(($(field First x) + 120)) y=$(($(field First y) - 12))
+    stable_grim -g "$x,$((y + 40)) 160x100" "$OUT/before.png"
+    drawn() { grim -g "$1" "$OUT/now.png"; ! cmp -s "$OUT/before.png" "$OUT/now.png"; }
     "$POINTER" 1280 720 move "$x" "$y" click 273
     wait_for "no menu at the title bar" menu_shown
+    # Its layer comes before the menu itself, and a key in between goes to the window.
+    wait_for "the menu did not draw" drawn "$x,$((y + 40)) 160x100"
     settle_shell
   }
   # From the end of the menu: the pointer may already rest on its first row.
@@ -79,5 +84,13 @@ with_noctalia '
   always off
   no_rule() { ! rule | grep -q window_rule; }
   wait_for "a second click left the rule: $(rule)" no_rule
+
+  open_menu
+  keys Up Up Right Down Down Return
+  place_rule() { rule | grep -q "default_position"; }
+  wait_for "no rule for the place" place_rule
+  open_window Third
+  at() { echo "$(field "$1" x),$(field "$1" y)"; }
+  [[ $(at Third) == "$(at First)" ]] || { echo "FAIL: the next window opened at $(at Third), not at $(at First)" >&2; exit 1; }
 '
 echo "PASS: a title bar's menu opens, acts on its window and keeps a rule for its app; artifacts: $OUT"

@@ -26,6 +26,7 @@
 #include "dbus/andromeda/lock_notice_client.h"
 #include "dbus/andromeda/session_activity_watch.h"
 #include "dbus/andromeda/lock_service.h"
+#include "dbus/andromeda/people_service.h"
 #include "dbus/link/link_lock_client.h"
 #include "dbus/logind/logind_service.h"
 #include "dbus/mpris/mpris_service.h"
@@ -38,6 +39,7 @@
 #include "dbus/upower/upower_service.h"
 #include "i18n/i18n.h"
 #include "i18n/i18n_service.h"
+#include "idle/away_watch.h"
 #include "ipc/pixel_stream_service.h"
 #include "net/http_client.h"
 #include "render/core/shared_texture_cache.h"
@@ -145,6 +147,7 @@ namespace {
       m_lock.initialize(m_wayland, &m_renderContext, &m_config, &m_textures, m_systemBus.get(), &m_platform);
       m_lock.setLoginBoxServices(&m_sessionActions, m_mpris.get(), &m_weather, &m_http);
       m_lock.setPhoneServices(m_link.get());
+      m_lock.setPeople(m_people.get());
       if (m_notices != nullptr) {
         m_lock.setNoticeProvider([this] { return m_notices->groups(); });
         m_lock.setTimers(m_notices->timers());
@@ -200,6 +203,24 @@ namespace {
         m_system1Login->callMethodAsync("CreateFaillockTally")
             .onInterface("org.andromeda.System1.Login")
             .uponReplyInvoke(logReply(kLog, "CreateFaillockTally"));
+        // Switch user: somebody else comes to the screen (system/crates/andromeda-system/src/people.rs).
+        m_system1People = sdbus::createProxy(
+            m_systemBus->connection(), sdbus::ServiceName{busname::kSystem1},
+            sdbus::ObjectPath{"/org/andromeda/System1/People"}
+        );
+        m_system1People->uponSignal("Leaving")
+            .onInterface("org.andromeda.System1.People")
+            .call([this](std::uint32_t uid) {
+              if (uid == ::getuid()) {
+                (void)lock("switch");
+              }
+            });
+        m_people = std::make_unique<PeopleService>(*m_systemBus);
+        m_people->setChangeCallback([this] { m_lock.setPeople(m_people.get()); });
+        // At once: before a login has come to the screen nothing is locked here.
+        m_awayWatch = std::make_unique<AwayWatch>(
+            *m_systemBus, [this](bool away) { m_lock.setAway(away); }, std::chrono::milliseconds::zero()
+        );
         m_upower = std::make_unique<UPowerService>(*m_systemBus);
         m_upower->setChangeCallback([this](const auto& /*change*/) { refreshStatus(); });
       } catch (const std::exception& e) {
@@ -328,6 +349,9 @@ namespace {
               m_logind->setSessionLockedHint(true);
             }
             m_sessionLocked = true;
+            if (m_people != nullptr) {
+              m_people->refresh();
+            }
             syncWidgets();
             emitState("locked");
           },
@@ -462,12 +486,14 @@ namespace {
 
     bool lock(const std::string& reason) {
       const bool relock = reason == "relock";
-      if (!relock && !m_config.isLockScreenEnabled() && !m_lock.isLockHeldOrQueued()) {
+      // Somebody else gets the screen: locked even with the lock screen off in the config.
+      const bool leaving = reason == "switch";
+      if (!relock && !leaving && !m_config.isLockScreenEnabled() && !m_lock.isLockHeldOrQueued()) {
         kLog.info("lock ({}) refused: the lock screen is off", reason);
         return false;
       }
       // These also reach a held or queued lock: they revoke grace (phone and lockdown: also face and fingerprint).
-      const bool upgrade = reason == "phone" || reason == "lockdown" || reason == "sleep";
+      const bool upgrade = reason == "phone" || reason == "lockdown" || reason == "sleep" || leaving;
       if (!upgrade && m_lock.isLockHeldOrQueued()) {
         return true;
       }
@@ -480,6 +506,9 @@ namespace {
       }
       if (reason == "lockdown") {
         return m_lock.lockDown();
+      }
+      if (leaving) {
+        return m_lock.lockForSwitch();
       }
       if (reason == "sleep") {
         return m_lock.lockForSleep();
@@ -562,6 +591,9 @@ namespace {
     std::unique_ptr<SystemBusPollSource> m_systemBusPoll;
     std::unique_ptr<LogindService> m_logind;
     std::unique_ptr<sdbus::IProxy> m_system1Login;
+    std::unique_ptr<sdbus::IProxy> m_system1People;
+    std::unique_ptr<PeopleService> m_people;
+    std::unique_ptr<AwayWatch> m_awayWatch;
     std::unique_ptr<UPowerService> m_upower;
     std::unique_ptr<PowerProfilesService> m_powerProfiles;
     std::unique_ptr<SessionBus> m_sessionBus;

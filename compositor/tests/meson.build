@@ -19,6 +19,7 @@ unit_tests = [
   ['view-visibility', ['unit/view_visibility.cpp'], []],
   ['deferred-activation', ['unit/deferred_activation.cpp'], []],
   ['presence', ['unit/presence.cpp'], []],
+  ['game-identity', ['unit/game_identity.cpp'], []],
   ['client-trust', ['unit/client_trust.cpp'], []],
   ['session-activity', ['unit/session_activity.cpp'], []],
   [
@@ -37,6 +38,7 @@ unit_tests = [
   ['xdg-session-state', ['unit/xdg_session_state.cpp'], []],
   ['gesture-physics', ['unit/gesture_physics.cpp'], []],
   ['gesture-choice', ['unit/gesture_choice.cpp'], []],
+  ['pointer-shake', ['unit/pointer_shake.cpp'], []],
   ['presented-crop', ['unit/presented_crop.cpp'], []],
   ['scene-node', ['unit/scene_node.cpp'], []],
   ['scene-clip', ['unit/scene_clip.cpp'], [wayland_server_dep]],
@@ -85,6 +87,7 @@ unit_tests = [
   ['shortcut-keysym', ['unit/shortcut_keysym.cpp'], []],
   ['mac-edit-chord', ['unit/mac_edit_chord.cpp'], []],
   ['display-layouts', ['unit/display_layouts.cpp'], [andromeda_core_dep]],
+  ['auto-rotate', ['unit/auto_rotate.cpp'], [andromeda_core_dep]],
   ['lid-hold', ['unit/lid_hold.cpp'], [andromeda_core_dep]],
   ['global-shortcuts', ['unit/global_shortcuts.cpp'], []],
   ['global-shortcut-store', ['unit/global_shortcut_store.cpp'], [andromeda_core_dep]],
@@ -94,6 +97,9 @@ unit_tests = [
   ['mirror-placement', ['unit/mirror_placement.cpp'], [andromeda_core_dep]],
   ['output-mode-selection', ['unit/output_mode_selection.cpp'], []],
   ['cursor-plane-pace', ['unit/cursor_plane_pace.cpp'], []],
+  ['late-latch', ['unit/late_latch.cpp'], []],
+  ['frame-pace', ['unit/frame_pace.cpp'], []],
+  ['precise-timer', ['unit/precise_timer.cpp'], [wayland_server_dep]],
   ['output-frame-schedule', ['unit/output_frame_schedule.cpp'], []],
   ['output-direct-scanout', ['unit/output_direct_scanout.cpp'], []],
   ['output-hdr-transition', ['unit/output_hdr_transition.cpp'], []],
@@ -149,6 +155,7 @@ unit_tests = [
   ['action-registry', ['unit/action_registry.cpp'], [andromeda_core_dep]],
   ['ipc-commands', ['unit/ipc_commands.cpp'], [andromeda_core_dep]],
   ['ipc-channel', ['unit/ipc_channel.cpp'], []],
+  ['json-text', ['unit/json_text.cpp'], []],
   ['config-resolve', ['unit/config_resolve.cpp'], []],
   # Reads docs/user/actions.md from the source tree: the doc's tables are generated from the same spec strings the CLI
   # prints, so the compiled table and the page cannot drift apart unnoticed.
@@ -166,6 +173,15 @@ if native_drm_policy_supported
   unit_tests += [
     ['backend-manager', ['unit/backend_manager.cpp'], [andromeda_core_dep], [], ['-Wl,--wrap=' + stat_symbol]],
   ]
+endif
+
+# Without lcms2 no profile loads; from 2.16 on it gives a profile's name as UTF-8.
+unit_lcms2_dep = dependency('lcms2', required: false)
+if unit_lcms2_dep.found()
+  unit_tests += [[
+    'color-profile', ['unit/color_profile.cpp'], [andromeda_core_dep],
+    ['-DLCMS_NAMES_ARE_UTF8=@0@'.format(unit_lcms2_dep.version().version_compare('>=2.16').to_int())],
+  ]]
 endif
 
 unit_test_targets = []
@@ -473,6 +489,32 @@ syncobj_client = executable(
   dependencies: [wayland_client_dep, libdrm_dep, dependency('gbm')],
 )
 
+# Harness helper that draws like a fullscreen game and reports how old its frames are when the display shows them.
+presentation_time_xml = wayland_protocols_dep.get_variable(pkgconfig: 'pkgdatadir') / 'stable/presentation-time/presentation-time.xml'
+game_client = executable(
+  'game-client',
+  [
+    'harness/clients/game_client.cpp',
+    xdg_shell_client_h,
+    xdg_shell_client_c,
+    linux_dmabuf_client_h,
+    linux_dmabuf_client_c,
+    custom_target(
+      'presentation-time-client-protocol.h',
+      input: presentation_time_xml,
+      output: 'presentation-time-client-protocol.h',
+      command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
+    ),
+    custom_target(
+      'presentation-time-client-protocol.c',
+      input: presentation_time_xml,
+      output: 'presentation-time-client-protocol.c',
+      command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
+    ),
+  ],
+  dependencies: [wayland_client_dep, libdrm_dep],
+)
+
 # Harness helper that keeps an idle inhibitor attached to a mapped toplevel and
 # reports when the compositor starts honoring its idle notification.
 background_client = executable(
@@ -616,6 +658,13 @@ seat_log_client = executable(
 xwayland_focus_client = executable(
   'xwayland-focus-client',
   ['harness/clients/xwayland_focus_client.cpp'],
+  dependencies: [xcb_dep],
+)
+
+# Logs the X screen and window sizes an X11 program sees, for games on scaled outputs (tests/e2e/game_resolution.sh).
+xwayland_size_client = executable(
+  'xwayland-size-client',
+  ['harness/clients/xwayland_size_client.cpp'],
   dependencies: [xcb_dep],
 )
 
@@ -790,6 +839,7 @@ harness_client_targets = [
   sync_subsurface_client,
   fractional_client,
   syncobj_client,
+  game_client,
   idle_inhibit_client,
   xdg_session_client,
   background_client,

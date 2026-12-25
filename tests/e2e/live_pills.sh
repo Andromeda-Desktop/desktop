@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The two pills beside the center clock (docs/design/rulebook/08-layout.md): the one before it holds what the user left,
-# the one after it what is ahead. Fails when a pill says the wrong thing, does not make room for what matters more, or
+# The two live pills beside the center clock (docs/design/rulebook/08-layout.md): the one before it, once the user puts it
+# there in place of the stats, holds what the user left, the one after it what is ahead. Fails when a pill says the wrong thing, does not make room for what matters more, or
 # moves the clock or its neighbour. Resident notices stand in for running things. Shots for the eye go to $OUT.
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/live-pills}
@@ -34,7 +34,7 @@ event() { # FILE START END SUMMARY
 }
 export -f event
 event past "2 days ago" "47 hours ago" Past
-printf '\n[weather]\nenabled = false\n\n[calendar]\nenabled = true\n\n[calendar.account.local]\ntype = "vdir"\npath = "%s"\n' \
+printf '\n[bar.default]\ncenter = ["live_left", "clock_room", "live_ahead"]\n\n[weather]\nenabled = false\n\n[calendar]\nenabled = true\n\n[calendar.account.local]\ntype = "vdir"\npath = "%s"\n' \
   "$RUNTIME/calendars" >> "$H/.config/andromeda/shell/config.toml"
 
 with_noctalia '
@@ -141,5 +141,33 @@ with_noctalia '
   event meeting "30 minutes ago" "30 minutes" Meeting
   busy() { [[ $(pills) == *",Busy till|"* ]]; }
   poll_for 12 busy || fail "a meeting that goes on does not make the user busy: $(pills)"
+'
+
+# The bar as it comes: the stats before the clock, and one live pill for everything after it.
+sed -i '/^\[bar.default\]$/,/^center = /d' "$H/.config/andromeda/shell/config.toml"
+rm -f "$CAL"/later.ics "$CAL"/meeting.ics "$H/Downloads"/*
+with_noctalia '
+  export XDG_DATA_HOME=$H/.local/share
+  fail() { echo "FAIL: $*"; "$NOCTALIA" msg live-places; exit 1; }
+  pills() { "$NOCTALIA" msg live-places | paste -sd "," -; }
+  pills_are() { [[ $(pills) == "$1" ]]; }
+  expect() { poll_for 12 pills_are "$1" || fail "$2: wanted $1, got $(pills)"; }
+  picture() { "'"$POINTER"'" 1280 720 move 900 300 > /dev/null; sleep 1.5; settle_shell; grim -g "320,0 640x48" "$OUT/$1.png"; }
+  expect "Notes||" "the last file rests in the one pill"
+  picture one-file
+  echo part > "$H/Downloads/Photos.zip.part"
+  sleep 1
+  mv "$H/Downloads/Photos.zip.part" "$H/Downloads/Photos.zip"
+  expect "Photos||" "a finished download"
+  notify-send -t 1000 -a Bank "Your sign-in code" "Your verification code is 482913" &
+  expect "482913||" "a login code goes first"
+  picture one-code
+  # What runs goes before it, and the code waits as one more.
+  "$NOCTALIA" msg timer-start 10 Tea > /dev/null
+  runs() { pills | grep -qE "^(Tea)?\\|(10:00|9:[0-9]+)\\|player-pause$"; }
+  poll_for 12 runs || fail "a timer does not take the pill: $(pills)"
+  picture one-timer
+  "$NOCTALIA" msg timer-stop "$("$NOCTALIA" msg timer-status | jq -r ".[0].id")" > /dev/null
+  expect "482913||" "the code is back after the timer"
 '
 echo "ok live_pills"

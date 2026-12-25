@@ -6,6 +6,7 @@
 #include <cctype>
 #include <charconv>
 #include <cstddef>
+#include <iterator>
 #include <netinet/in.h>
 #include <ranges>
 #include <sys/socket.h>
@@ -225,12 +226,17 @@ namespace wireguard_config {
   }
 
   bool Config::takesEverything() const {
-    const auto has = [this](std::string_view range) {
-      return std::ranges::any_of(peers, [range](const Peer& peer) {
-        return std::ranges::contains(peer.allowedIps, range, &Cidr::text);
-      });
-    };
-    return has("0.0.0.0/0") || has("::/0") || (has("0.0.0.0/1") && has("128.0.0.0/1"));
+    std::vector<std::string> ranges;
+    for (const Peer& peer : peers) {
+      std::ranges::transform(peer.allowedIps, std::back_inserter(ranges), &Cidr::text);
+    }
+    return takeAll(ranges, false);
+  }
+
+  bool takeAll(const std::vector<std::string>& ranges, bool v6) {
+    const auto has = [&ranges](std::string_view range) { return std::ranges::contains(ranges, range); };
+    return v6 ? has("::/0") || (has("::/1") && has("8000::/1"))
+              : has("0.0.0.0/0") || (has("0.0.0.0/1") && has("128.0.0.0/1"));
   }
 
   bool looksLikeWireguard(std::string_view text) {

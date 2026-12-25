@@ -352,7 +352,8 @@ namespace {
   [[nodiscard]] bool openNearClickEnabledForPanel(const ConfigService* configService, std::string_view panelId) {
     // They hang under (or, at a bottom bar, above) their bar button (user, 2026-11-19: the NC opens where the bell
     // is; 2026-11-26: the calendar opens at the clock).
-    if (panelId == "tray-drawer" || panelId == "notification-center" || panelId == "calendar" || panelId == "live") {
+    if (panelId == "tray-drawer" || panelId == "notification-center" || panelId == "calendar" || panelId == "live" || panelId == "timer"
+        || panelId == "stats") {
       return true;
     }
     if (configService == nullptr) {
@@ -571,6 +572,10 @@ void PanelManager::setPanelClosedCallback(std::function<void()> callback) {
 
 void PanelManager::setPanelOpenedCallback(std::function<void()> callback) {
   m_panelOpenedCallback = std::move(callback);
+}
+
+void PanelManager::setPanelResizedCallback(std::function<void()> callback) {
+  m_panelResizedCallback = std::move(callback);
 }
 
 void PanelManager::setAttachedPanelAvailabilityCallback(std::function<bool(wl_output*, std::string_view)> callback) {
@@ -5049,6 +5054,9 @@ bool PanelManager::setCardHeight(std::uint32_t height) {
     m_panelOutputInputRect->height = static_cast<int>(height);
     if (m_output != nullptr) {
       m_clickShield.setPanelInputRect(m_output, *m_panelOutputInputRect);
+    }
+    if (m_panelResizedCallback) {
+      m_panelResizedCallback();
     }
   }
   if (m_contentFit.attachedSlotGeometry.has_value()) {

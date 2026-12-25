@@ -104,10 +104,15 @@ std::string launcher::workspaceTitle(const WindowWorkspace& workspace, bool with
   return withOutput && !workspace.output.empty() ? title + " · " + workspace.output : title;
 }
 
-std::vector<LauncherResult> launcher::windowResults(const std::vector<WindowRow>& rows, std::string_view text) {
+std::vector<LauncherResult>
+launcher::windowResults(const std::vector<WindowRow>& rows, std::string_view text, bool mainSearch) {
   const std::string query = StringUtils::foldForSearch(StringUtils::trim(text));
   std::vector<LauncherResult> results;
   for (const WindowRow& row : rows) {
+    if (const auto* own = mainSearch ? internal_apps::appDefinitionForAppId(row.appId) : nullptr;
+        own != nullptr && row.title == own->windowTitle) {
+      continue;
+    }
     const auto score = query.empty() ? std::optional(0.0) : scoreWindow(query, row);
     if (!score.has_value()) {
       continue;
@@ -153,7 +158,7 @@ const WindowProvider::App& WindowProvider::appFor(const std::string& appId) cons
   return it->second;
 }
 
-std::vector<LauncherResult> WindowProvider::query(std::string_view text) const {
+std::vector<LauncherResult> WindowProvider::search(std::string_view text, bool mainSearch) const {
   std::vector<launcher::WindowRow> rows;
   for (auto& window : collectWindows(m_platform)) {
     const auto places = m_platform->workspacesForWindow(window.windowId);
@@ -167,7 +172,7 @@ std::vector<LauncherResult> WindowProvider::query(std::string_view text) const {
         .minimized = window.minimizeState.has_value() && window.minimizeState->minimized,
     });
   }
-  auto results = launcher::windowResults(rows, text);
+  auto results = launcher::windowResults(rows, text, mainSearch);
   for (LauncherResult& result : results) {
     const App& app = appFor(std::ranges::find(rows, result.id, &launcher::WindowRow::id)->appId);
     result.iconName = app.icon;

@@ -99,6 +99,8 @@ struct fx_framebuffer {
   bool sdr_capture_valid;
   // Encoding of the SDR capture: the sdr_tf of the pass that rendered this buffer
   enum wlr_color_transfer_function sdr_capture_tf;
+  // Encoding of the blend buffer that pass composited in
+  enum wlr_color_transfer_function blend_tf;
   // Unfiltered composition of this swapchain buffer while a capture is pending
   // with effects excluded from captures. dmabuf imports read it instead.
   struct fx_framebuffer* effect_capture_buffer;

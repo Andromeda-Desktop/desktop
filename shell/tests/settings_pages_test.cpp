@@ -1,10 +1,16 @@
-// Every settings section sits on exactly one sidebar page, and every legacy section id still opens a page.
+// Every settings section sits on exactly one part of a page, every part on one page, and every legacy id still opens
+// the page that holds what it named.
 #include "shell/settings/settings_pages.h"
+#include "shell/settings/settings_sidebar.h"
 
 #include <cstdio>
 #include <cstdlib>
+#include <initializer_list>
+#include <set>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace {
   using namespace settings;
@@ -19,37 +25,83 @@ namespace {
 
 int main() {
   for (const auto& descriptor : settingsSectionDescriptors()) {
-    int pages = 0;
-    for (const auto& page : settingsPages()) {
-      pages += settingsPageShowsSection(page, descriptor.section) ? 1 : 0;
+    int parts = 0;
+    for (const auto& part : settingsParts()) {
+      parts += settingsPartShows(part.id, descriptor.id) ? 1 : 0;
     }
-    check(pages == 1, std::string(descriptor.id) + " is on " + std::to_string(pages) + " pages");
-    check(settingsPageFromId(descriptor.id) != nullptr, std::string(descriptor.id) + " does not open a page");
+    check(parts == 1, std::string(descriptor.id) + " is on " + std::to_string(parts) + " parts");
+    const auto* part = settingsPartFromId(descriptor.id);
+    check(part != nullptr, std::string(descriptor.id) + " does not open a page");
     check(
-        settingsPageFromId(descriptor.id) == &settingsPageForSection(descriptor.section),
-        std::string(descriptor.id) + " opens another page than the one that shows it"
+        part == &settingsPartForSection(descriptor.section),
+        std::string(descriptor.id) + " opens another part than the one that shows it"
     );
+  }
+  std::size_t listed = 0;
+  for (const auto& page : settingsPages()) {
+    const auto parts = settingsPartsOf(page.id);
+    check(!parts.empty(), std::string(page.id) + " has no part");
+    check(
+        parts.size() > 1 || parts.front()->id == page.id, "a page of one part shares its id: " + std::string(page.id)
+    );
+    listed += page.listed ? 1 : 0;
+  }
+  // The sidebar shows every name without scrolling at the window's first size (800 high, 8 around the page box), and
+  // with closed up rows on a laptop of 768, where the bar and the dock leave the window 604.
+  std::set<PageGroup> groups;
+  for (const auto& page : settingsPages()) {
+    groups.insert(page.group);
+  }
+  const auto needs = [&](float height) {
+    const SidebarRows rows = sidebarRows(listed, groups.size(), height);
+    return static_cast<float>(listed) * rows.row + static_cast<float>(groups.size() - 1) * rows.gap;
+  };
+  check(listed <= 23, "the sidebar has room for 23 pages");
+  check(sidebarRows(listed, groups.size(), 784.0F).row == 32.0F, "the first size closes the sidebar's rows up");
+  check(needs(588.0F) <= 588.0F, "a small laptop does not show every name");
+  check(sidebarRows(listed, groups.size(), 300.0F).row == 24.0F, "a sidebar row is too low to hit");
+  for (const auto& part : settingsParts()) {
+    const auto* page = settingsPageFromId(part.id);
+    check(page != nullptr && page->id == part.page, std::string(part.id) + " is on no page");
   }
   struct Legacy {
     std::string_view id;
     std::string_view page;
   };
   for (const Legacy legacy : {
-           Legacy{"templates", "appearance"}, Legacy{"osd", "notifications"}, Legacy{"andromeda", "windows"},
-           Legacy{"dock", "desktop-dock"}, Legacy{"desktop", "desktop-dock"}, Legacy{"panels", "bar"}, Legacy{"control-center", "bar"},
-           Legacy{"keybinds", "keyboard"}, Legacy{"shortcuts", "keyboard"}, Legacy{"input", "keyboard"},
-           Legacy{"security", "privacy"}, Legacy{"location", "privacy"}, Legacy{"system", "about"},
-           Legacy{"hooks", "automation"},
+           Legacy{"templates", "appearance"},
+           Legacy{"osd", "notifications"},
+           Legacy{"andromeda", "windows"},
+           Legacy{"dock", "desktop-dock"},
+           Legacy{"desktop", "wallpaper"},
+           Legacy{"panels", "bar"},
+           Legacy{"control-center", "bar"},
+           Legacy{"keybinds", "keyboard-mouse"},
+           Legacy{"shortcuts", "keyboard-mouse"},
+           Legacy{"input", "keyboard-mouse"},
+           Legacy{"security", "privacy"},
+           Legacy{"location", "privacy"},
+           Legacy{"system", "updates-about"},
+           Legacy{"hooks", "apps-tools"},
+           Legacy{"mouse", "keyboard-mouse"},
+           Legacy{"printers", "phone-printers"},
+           Legacy{"language", "date-language"},
+           Legacy{"about", "updates-about"},
+           Legacy{"software-update", "updates-about"},
+           Legacy{"problems", "updates-about"},
+           Legacy{"users", "users-password"},
+           Legacy{"plugins", "apps-tools"},
+           Legacy{"accessibility", "accessibility"},
+           Legacy{"hover-click", "accessibility"},
+           Legacy{"live-captions", "accessibility"},
+           Legacy{"text-in-pictures", "apps-tools"},
        }) {
     const auto* page = settingsPageFromId(legacy.id);
     check(page != nullptr && page->id == legacy.page, std::string(legacy.id) + " does not open " + std::string(legacy.page));
   }
-  for (const std::string_view section : {"shortcuts", "input"}) {
-    check(selectedPageShows("keyboard", section), "the keyboard page does not show " + std::string(section));
-  }
-  // Page reset and page filters use settingEntryOnPage: every section of a merged page must count as on that page.
-  for (const auto& page : settingsPages()) {
-    for (const auto section : page.sections) {
+  // Page reset uses settingEntryOnPage: every section of a page must count as on that page.
+  for (const auto& part : settingsParts()) {
+    for (const auto section : part.sections) {
       SettingEntry entry;
       entry.section = section;
       entry.path = {section == SettingsSection::Dock ? "dock" : "x"};
@@ -57,10 +109,31 @@ int main() {
         continue;
       }
       check(
-          settingEntryOnPage(entry, page.id, "", ""),
-          std::string(settingsSectionId(section)) + " is not on page " + std::string(page.id)
+          settingEntryOnPart(entry, part.id, "", "") && settingEntryOnPage(entry, part.page, "", ""),
+          std::string(settingsSectionId(section)) + " is not on page " + std::string(part.page)
       );
     }
+  }
+  // Every section has a page, by its part or by its name.
+  for (const auto& section : settingsSectionDescriptors()) {
+    check(!settingsPartForSection(section.section).page.empty(), std::string(section.id) + " has no page");
+  }
+  // Rows that stand with another part than their section's.
+  for (const auto& [path, part] : std::initializer_list<std::pair<std::vector<std::string>, std::string_view>>{
+           {{"shell", "desktop_layout"}, "appearance"},
+           {{"andromeda", "screen_corners", "enabled"}, "appearance"},
+           {{"shell", "offline_mode"}, "network"},
+           {{"shell", "password_style"}, "sign-in"},
+           {{"weather", "enabled"}, "date-time"},
+           {{"andromeda", "appearance", "increase_contrast"}, "accessibility"},
+           {{"andromeda", "appearance", "reduce_motion"}, "accessibility"},
+           {{"accessibility", "high_contrast"}, "accessibility"},
+           {{"shell", "automount_drives"}, "services"},
+       }) {
+    SettingEntry entry;
+    entry.section = SettingsSection::Security;
+    entry.path = path;
+    check(settingsPartForEntry(entry).id == part, path.back() + " is not on " + std::string(part));
   }
   SettingEntry face;
   face.section = SettingsSection::Security;

@@ -7,13 +7,16 @@
 #include <algorithm>
 #include <array>
 #include <ranges>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace settings {
   namespace {
 
     constexpr std::string_view kIdPrefix = "place:";
 
-    // Page order is the sidebar's; rows stand in the order their page draws them.
+    // Roughly the first screen's order; rows stand in the order their part draws them.
     constexpr auto kPlaces = std::to_array<SettingsPlace>({
         {"wifi", {}, "wifi wireless wlan internet"},
         {"wifi", "settings.wifi.known", "saved forget password join"},
@@ -34,51 +37,57 @@ namespace settings {
         {"displays", "settings.displays.size", "scale scaling zoom dpi bigger larger"},
         {"displays", "settings.displays.resolution", "pixels 1080p 1440p 4k"},
         {"displays", "settings.displays.refresh-rate", "hz hertz fps"},
-        {"displays", "settings.displays.rotation", "rotate turn portrait landscape orientation"},
-        {"displays", "settings.displays.mirror", "duplicate extend projector second screen"},
+        {"displays", "settings.displays.brightness", "dim bright backlight"},
+        {"displays", "settings.displays.rotation",
+         "rotate rotation turn portrait landscape orientation automatic tablet 2-in-1"},
+        {"displays", "settings.displays.color-profile", "icc icm calibration color management wide gamut"},
+        {"displays", "settings.displays.multiple", "mirror duplicate extend projector second screen"},
         {"displays", "settings.displays.lid-close", "laptop external"},
         {"displays", "settings.displays.lid-keep-awake", "laptop sleep clamshell"},
         {"displays", "settings.displays.vrr", "adaptive sync freesync g-sync vrr games"},
         {"displays", "settings.displays.hdr", "high dynamic range"},
         {"displays", "settings.displays.tearing", "games vsync latency"},
-        {"displays", "settings.displays.workspace-count", "virtual desktops spaces"},
+        {"displays", "settings.displays.workspace-count", "number of workspaces virtual desktops spaces"},
         {"displays", "settings.displays.workspace-axis", "virtual desktops horizontal vertical"},
         {"displays", "settings.displays.cyclic-workspaces", "virtual desktops loop"},
+        {"games", {}, "gaming steam fps performance"},
+        {"games", "settings.games-page.feel", "tearing vsync smooth fast cool latency fps frame limit"},
+        {"games", "settings.games-page.in-bar", "stats fps frame rate temperature"},
+        {"games", "settings.games-page.tools", "overlay super g frame rate screenshot"},
+        {"games", "settings.games-page.yours", "fps cap frame limit"},
         {"sound", {}, "audio volume"},
         {"sound", "settings.sound.output", "audio speakers headphones hdmi"},
-        {"sound", "settings.sound.output-volume", "audio loudness louder"},
+        {"sound", "settings.sound.output-volume", "audio loudness louder output"},
         {"sound", "settings.sound.input", "audio microphone mic"},
         {"sound", "settings.sound.input-volume", "audio microphone mic gain"},
         {"sound", "settings.sound.apps", "audio volume mixer per app"},
         {"sound", "settings.sound.enhance-speakers", "audio bass equalizer tuning"},
         {"sound", "settings.sound.style", "audio equalizer music movie voice"},
         {"power", {}, "energy charge"},
-        {"power", "settings.power.mode", "performance balanced saver profile"},
-        {"power", "settings.power.limit", "battery charge 80"},
-        {"power", "settings.power.lid-battery", "laptop close sleep"},
-        {"power", "settings.power.lid-power", "laptop close sleep plugged in"},
-        {"power", "settings.power.lid-docked", "laptop close external monitor"},
-        {"power", "settings.power.power-key", "press shut down"},
-        {"power", "settings.power.sleep-mode", "suspend standby s3 s0"},
-        {"power", "settings.power.hibernate-after", "suspend disk swap"},
-        {"power", "settings.power.schedule", "timer turn off"},
-        {"power", "settings.power.app-rules", "background apps battery"},
-        {"power", "settings.power.battery-health", "capacity cycles wear"},
-        {"power", "settings.power.sot", "usage chart"},
+        {"power", "settings.power-page.mode", "performance balanced saver profile"},
+        {"power", "settings.power-page.limit", "battery charge 80"},
+        {"power", "settings.power-page.lid-battery", "laptop close sleep"},
+        {"power", "settings.power-page.lid-power", "laptop close sleep plugged in"},
+        {"power", "settings.power-page.lid-docked", "laptop close external monitor"},
+        {"power", "settings.power-page.power-button", "press shut down"},
+        {"power", "settings.power-page.sleep-kind", "suspend standby s3 s0"},
+        {"power", "settings.power-page.hibernate-after", "suspend disk swap"},
+        {"power", "settings.power-page.later", "schedule timer turn off"},
+        {"power", "settings.power-page.rules", "app rules background apps battery"},
+        {"power", "settings.power-page.health", "battery capacity cycles wear"},
+        {"power", "settings.power-page.since", "screen on time usage chart"},
         {"keyboard", {}, "typing keys"},
-        {"keyboard", "settings.input.keyboard.add-source", "layout language qwerty nepali"},
+        {"keyboard", "settings.input.keyboard.layout", "input source language qwerty nepali"},
         {"keyboard", "settings.input.keyboard.variant", "layout dvorak colemak"},
-        {"keyboard", "settings.input.keyboard.repeat-rate", "hold key speed"},
-        {"keyboard", "settings.input.keyboard.repeat-delay", "hold key"},
+        {"keyboard", "settings.input.keyboard.held", "repeat rate delay speed"},
         {"keyboard", "settings.input.keyboard.numlock", "number pad"},
         {"keyboard", "settings.input.keyboard.mac-edit-shortcuts", "command cmd mac"},
-        {"keyboard", "settings.input.keyboard.track-layout", "layout per window"},
+        {"keyboard", "settings.input.keyboard.track-layout", "remember input source per window"},
         {"keyboard", "settings.input.keyboard.caps-lock", "escape ctrl remap"},
         {"keyboard", "settings.input.keyboard.compose", "accents special characters"},
-        {"keyboard", "settings.navigation.categories.shortcuts", "keybinds hotkeys keyboard keys"},
         {"mouse", {}, "pointer trackpad cursor"},
-        {"mouse", "settings.input.pointer.theme", "mouse arrow"},
-        {"mouse", "settings.input.pointer.size", "mouse arrow bigger"},
+        {"mouse", "settings.input.pointer.theme", "mouse arrow cursor theme"},
+        {"mouse", "settings.input.pointer.size", "mouse arrow bigger cursor"},
         {"mouse", "settings.input.pointer.hide-while-typing", "mouse cursor"},
         {"mouse", "settings.input.pointer.hide-after", "mouse cursor"},
         {"mouse", "settings.input.pointer.middle-click-paste", "mouse primary selection"},
@@ -87,17 +96,19 @@ namespace settings {
         {"mouse", "settings.input.touchpad.natural-scroll", "trackpad touchpad mouse reverse direction"},
         {"mouse", "settings.input.touchpad.scroll-speed", "trackpad touchpad"},
         {"mouse", "settings.input.touchpad.disable-while-typing", "trackpad touchpad palm"},
-        {"mouse", "settings.input.touchpad.click-method", "trackpad touchpad right click"},
+        {"mouse", "settings.input.touchpad.click-method", "trackpad touchpad click method"},
         {"mouse", "settings.input.touchpad.left-handed", "mouse swap buttons"},
-        {"mouse", "settings.input.accel-profile", "mouse touchpad flat"},
+        {"mouse", "settings.input.accel-profile", "mouse touchpad flat adaptive profile"},
+        {"mouse", "settings.gestures.title", "touchpad trackpad swipe pinch fingers workspaces overview volume"},
+        {"mouse", "settings.input.touchpad.natural-swipe", "trackpad gestures reverse direction"},
         {"mouse", "settings.input.tablet", "pen stylus wacom drawing"},
-        {"mouse", "settings.input.touchscreen", "touch finger"},
+        {"shortcuts", {}, "keybinds hotkeys keyboard keys"},
         {"printers", {}, "print scanner cups"},
-        {"printers", "settings.printers.nearby", "add new print"},
-        {"devices", {}, "android link"},
-        {"devices", "settings.devices.phones", "android link pair share"},
+        {"printers", "settings.printers.nearby", "add new print address"},
+        {"devices", {}, "android link pair share"},
         {"windows", {}, "tiling workspaces snapping title bar overview hot corners"},
-        {"launcher", {}, "start menu clipboard"},
+        {"windows", "settings.window-rules.title", "window rules always open workspace float size remember"},
+        {"launcher", {}, "start menu clipboard search super"},
         {"screenshot", {}, "capture print screen"},
         {"default-apps", {}, "open with applications"},
         {"default-apps", "settings.default-apps.web-browser", "default internet links firefox chrome"},
@@ -110,13 +121,15 @@ namespace settings {
         {"default-apps", "settings.default-apps.music-player", "default audio songs"},
         {"default-apps", "settings.default-apps.pdf-viewer", "default documents"},
         {"privacy", {}, "permissions"},
-        {"privacy", "settings.privacy.password", "change login passcode"},
-        {"privacy", "settings.privacy.face-unlock", "camera login"},
-        {"privacy", "settings.privacy.fingerprint", "login touch id"},
+        {"sign-in", {}, "login security"},
+        {"sign-in", "settings.privacy.password", "change login passcode"},
+        {"sign-in", "settings.privacy.face-unlock", "camera login"},
+        {"sign-in", "settings.privacy.fingerprint", "login touch id"},
         {"privacy", "settings.privacy.app-access",
          "permissions camera location screenshots screen sharing remote control"},
         {"privacy", "settings.privacy.screen-input", "permissions remote record"},
         {"privacy", "settings.privacy.global-shortcuts", "permissions keys apps"},
+        {"accessibility", {}, "assistive vision hearing sticky slow bounce mouse keys hover click zoom magnifier"},
         {"date-time", {}, "calendar clock"},
         {"date-time", "settings.datetime.automatic", "internet ntp clock"},
         {"date-time", "settings.datetime.timezone", "region city clock"},
@@ -155,8 +168,8 @@ namespace settings {
         {"users", "settings.users.login-screen", "greeter login manager"},
     });
 
-    int placeRank(const SettingsPlace& place, std::string_view title, std::string_view query) {
-      if (title == query || (place.label.empty() && place.page == query)) {
+    int placeRank(const SettingsPlace& place, std::string_view title, std::string_view page, std::string_view query) {
+      if (title == query || (place.label.empty() && (place.part == query || page == query))) {
         return 0;
       }
       if (title.starts_with(query) || (' ' + std::string(query) + ' ').contains(' ' + std::string(title) + ' ')) {
@@ -165,13 +178,42 @@ namespace settings {
       return title.contains(query) ? 2 : 4;
     }
 
+    struct PlaceWords {
+      std::string title;
+      std::string page;
+      std::string all;
+    };
+
+    // The words of kPlaces in the shown language, folded for search. They stay the same from one typed letter to the
+    // next, and the launcher asks at each.
+    const std::vector<PlaceWords>& placeWords() {
+      static std::string language;
+      static std::vector<PlaceWords> words;
+      if (!words.empty() && language == i18n::Service::instance().language()) {
+        return words;
+      }
+      language = i18n::Service::instance().language();
+      words.clear();
+      words.reserve(kPlaces.size());
+      for (const auto& place : kPlaces) {
+        std::string title = StringUtils::foldForSearch(settingsPlaceTitle(place));
+        std::string page = StringUtils::foldForSearch(i18n::tr(settingsPageLabelKey(*settingsPageFromId(place.part))));
+        const std::string part =
+            StringUtils::foldForSearch(i18n::tr(settingsPartTitleKey(*settingsPartFromId(place.part))));
+        std::string all =
+            title + ' ' + part + ' ' + page + ' ' + std::string(place.part) + ' ' + std::string(place.words);
+        words.push_back({.title = std::move(title), .page = std::move(page), .all = std::move(all)});
+      }
+      return words;
+    }
+
   } // namespace
 
   std::span<const SettingsPlace> settingsPlaces() { return kPlaces; }
 
   std::string settingsPlaceTitle(const SettingsPlace& place) {
     return i18n::tr(
-        place.label.empty() ? settingsPageLabelKey(*settingsPageFromId(place.page)) : std::string(place.label)
+        place.label.empty() ? settingsPartTitleKey(*settingsPartFromId(place.part)) : std::string(place.label)
     );
   }
 
@@ -181,14 +223,11 @@ namespace settings {
     if (query.empty()) {
       return hits;
     }
-    for (const auto& place : kPlaces) {
-      const std::string title = StringUtils::foldForSearch(settingsPlaceTitle(place));
-      const std::string page =
-          StringUtils::foldForSearch(i18n::tr(settingsPageLabelKey(*settingsPageFromId(place.page))));
-      const std::string all = title + ' ' + page + ' ' + std::string(place.page) + ' ' + std::string(place.words);
+    for (const auto& [place, words] : std::views::zip(kPlaces, placeWords())) {
+      const std::string& title = words.title;
       const bool matches =
-          std::ranges::all_of(std::views::split(std::string_view(query), ' '), [&all](const auto& word) {
-            return all.contains(std::string_view(word));
+          std::ranges::all_of(std::views::split(std::string_view(query), ' '), [&words](const auto& word) {
+            return words.all.contains(std::string_view(word));
           });
       // A row that only its page's name matches is found by opening that page.
       const bool own = place.label.empty()
@@ -196,7 +235,7 @@ namespace settings {
                          return title.contains(std::string_view(word)) || place.words.contains(std::string_view(word));
                        });
       if (matches && own) {
-        hits.push_back({.place = &place, .rank = placeRank(place, title, query)});
+        hits.push_back({.place = &place, .rank = placeRank(place, title, words.page, query)});
       }
     }
     std::ranges::stable_sort(hits, {}, &PlaceHit::rank);
@@ -205,7 +244,7 @@ namespace settings {
 
   std::string settingsPlaceId(const SettingsPlace& place) {
     return std::string(kIdPrefix)
-        + std::string(place.page)
+        + std::string(place.part)
         + (place.label.empty() ? "" : "/" + std::string(place.label));
   }
 

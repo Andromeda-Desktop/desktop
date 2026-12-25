@@ -38,6 +38,12 @@ start_mock
 # The fake nl80211 file (wifi.rs Fake): client wlan0, ifindex 3, card 0, station (2), up, on 2412 MHz.
 export ANDROMEDA_SYSTEM_FAKE_WIFI=$OUT/wifi
 echo 'wlan0 3 0 2 1 2412' >"$ANDROMEDA_SYSTEM_FAKE_WIFI"
+# An accelerometer (kernel iio) of a display that stands upright.
+export ANDROMEDA_SYSTEM_TEST_ROOT=$OUT/root
+ACCEL=$ANDROMEDA_SYSTEM_TEST_ROOT/sys/bus/iio/devices/iio:device0
+mkdir -p "$ACCEL"
+accel() { echo "$1" >"$ACCEL/in_accel_x_raw"; echo "$2" >"$ACCEL/in_accel_y_raw"; echo "$3" >"$ACCEL/in_accel_z_raw"; }
+accel 0 -1000 0
 STATE_DIRECTORY=$OUT ANDROMEDA_SYSTEM_TEST=1 "$BIN" >"$OUT/daemon.log" 2>&1 & PIDS+=($!)
 
 until_has 30 '"battery" true ""' get /org/andromeda/System1 Manager Areas
@@ -56,6 +62,21 @@ until_has 10 '(bbuuu) true false 75 80 3' get "$BAT" Battery ChargeLimit
 until_has 10 's "balanced"' get /org/andromeda/System1/Power Power Profile
 "${B[@]}" call org.andromeda.System1 /org/andromeda/System1 org.freedesktop.DBus.ObjectManager GetManagedObjects \
   | grep -q battery_BAT0 || fail "GetManagedObjects lacks the battery"
+
+# Orientation: unknown until a client claims it, follows the sensor, and ends with the client.
+SENSORS=/org/andromeda/System1/Sensors
+until_has 10 'b true' get "$SENSORS" Sensors HasOrientation
+until_has 10 'u 0' get "$SENSORS" Sensors Orientation
+python3 -c 'import sys, time, dbus
+dbus.bus.BusConnection(sys.argv[1]).get_object("org.andromeda.System1", sys.argv[2]).ClaimOrientation(
+    dbus_interface="org.andromeda.System1.Sensors")
+time.sleep(60)' "$DBUS_SYSTEM_BUS_ADDRESS" "$SENSORS" >"$OUT/orientation.out" 2>&1 & CLAIMER=$!
+PIDS+=("$CLAIMER")
+until_has 30 'u 1' get "$SENSORS" Sensors Orientation
+accel 1000 0 0
+until_has 30 'u 2' get "$SENSORS" Sensors Orientation
+kill "$CLAIMER"
+until_has 30 'u 0' get "$SENSORS" Sensors Orientation
 
 "${B[@]}" call org.freedesktop.UPower /org/freedesktop/UPower dsk.test.Power SetBattery du 15 2
 until_has 10 'd 15' get "$BAT" Battery Percent
@@ -129,7 +150,7 @@ until_has 10 'i 3' get "$KBD" KbdBacklight Brightness
 "${B[@]}" call org.andromeda.System1 /org/andromeda/System1/Storage org.freedesktop.DBus.Properties Get ss \
   org.andromeda.System1.Storage Mounts | grep -q '"/"' || fail "Storage lacks /"
 # The API matches the committed contract; UPDATE_CONTRACT=1 rewrites it after a deliberate change.
-for path in / /Power /Memory /Network /Storage /Thermal /Display /Diagnostics /Knobs /Explain /Login /Battery/battery_BAT0 /KbdBacklight/kbd_backlight; do
+for path in / /Power /Memory /Network /Storage /Thermal /Display /Diagnostics /Knobs /Explain /Login /People /Battery/battery_BAT0 /KbdBacklight/kbd_backlight; do
   "${B[@]}" --xml-interface introspect org.andromeda.System1 "/org/andromeda/System1${path%/}" >"$OUT/introspect${path//\//_}.xml"
 done
 python3 "$ROOT/system/tests/contract.py" "$OUT"/introspect*.xml >"$OUT/contract.xml"
@@ -226,6 +247,25 @@ ms=$(sleep_ms eval 'until_has 30 prepare cat "$OUT/H3.out"; kill "$H3"')
 ((ms < 900)) || fail "sleep waited ${ms} ms for a holder that left the bus"
 resume
 grep -q 'budget ended before SleepReady from :' "$OUT/daemon.log" || fail "the budget release did not log the late holder"
+# Login.WakeAt: one wake timer for each caller, gone with it. The kernel lists each timer in the daemon's fdinfo.
+DAEMON=$("${B[@]}" status org.andromeda.System1 | sed -n 's/^PID=//p')
+timers() { { grep -l '^clockid:' /proc/"$DAEMON"/fdinfo/* 2>/dev/null || true; } | wc -l; }
+before=$(timers)
+mkfifo "$OUT/wake.in"
+python3 -c 'import sys, time, dbus
+login = dbus.Interface(dbus.bus.BusConnection(sys.argv[1]).get_object("org.andromeda.System1",
+                       "/org/andromeda/System1/Login"), "org.andromeda.System1.Login")
+for hours in sys.stdin:
+    login.WakeAt(int(time.time() + 3600 * int(hours)) * 1000000 if int(hours) else 0)
+    print("set", flush=True)' "$DBUS_SYSTEM_BUS_ADDRESS" <"$OUT/wake.in" >"$OUT/wake.out" 2>&1 & PIDS+=($!)
+exec 9>"$OUT/wake.in"
+wake() { echo "$2" >&9; until_has 30 "$1" lines "$OUT/wake.out" set; until_has 20 "$3" timers; }
+wake 1 1 $((before + 1))
+wake 2 2 $((before + 1))
+wake 3 0 "$before"
+wake 4 1 $((before + 1))
+exec 9>&-
+until_has 20 "$before" timers
 
 # The session part: the low battery rule holds power-saver through the system part, alerts once, and the alert's
 # Undo releases the hold.

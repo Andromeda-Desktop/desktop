@@ -41,18 +41,6 @@ namespace {
     return kind != kKinds.end() ? kind->second : "file";
   }
 
-  Time::time_point endOfToday() {
-    const std::time_t now = Time::to_time_t(Time::now());
-    std::tm local{};
-    localtime_r(&now, &local);
-    local.tm_hour = 0;
-    local.tm_min = 0;
-    local.tm_sec = 0;
-    ++local.tm_mday;
-    local.tm_isdst = -1;
-    return Time::from_time_t(std::mktime(&local));
-  }
-
 } // namespace
 
 LiveFaces::LiveFaces(Services services, ConfigService& config, Options options, Hooks hooks)
@@ -97,6 +85,20 @@ LiveFaces::Shown LiveFaces::twoLines(Shown shown) {
 std::optional<LiveFaces::Shown> LiveFaces::left() { return take(leftFace()); }
 
 std::optional<LiveFaces::Shown> LiveFaces::ahead() { return take(aheadFace()); }
+
+std::optional<LiveFaces::Shown> LiveFaces::both() {
+  std::optional<Shown> left = this->left();
+  std::optional<Shown> ahead = this->ahead();
+  if (!left.has_value() || !ahead.has_value()) {
+    return left.has_value() ? std::move(left) : std::move(ahead);
+  }
+  return center_pick::leftFirst(m_leftKind, m_aheadKind, m_focusRuns) ? std::move(left) : std::move(ahead);
+}
+
+bool LiveFaces::fresh() {
+  (void)left();
+  return m_leftKind == LeftFace::Code || m_leftKind == LeftFace::Download;
+}
 
 LiveFaces::Shown LiveFaces::focus() { return *take(plainFocus()); }
 
@@ -196,6 +198,7 @@ std::optional<LivePlaceFace> LiveFaces::leftFace() {
   const bool watched = this->watched();
   const auto now = Time::now();
   if (m_copied) {
+    m_leftKind = LeftFace::Code;
     return LivePlaceFace{.key = "code", .glyph = "check", .title = i18n::tr("live-pill.copied")};
   }
   const LeftBehind* left = m_services.left;
@@ -218,7 +221,8 @@ std::optional<LivePlaceFace> LiveFaces::leftFace() {
     }
     facts.file = m_options.files && left->file().has_value();
   }
-  switch (center_pick::pickLeft(facts, now)) {
+  m_leftKind = center_pick::pickLeft(facts, now);
+  switch (m_leftKind) {
   case LeftFace::Code:
     m_open = [this] {
       if (m_services.clipboard != nullptr && m_services.left->code().has_value()
@@ -310,8 +314,10 @@ std::optional<LivePlaceFace> LiveFaces::aheadFace() {
                               : std::span<const WeatherForecastHour>();
   const std::int32_t weatherNow = forecast ? weather->snapshot().current.weatherCode : 0;
   const auto pick = center_pick::pickAhead(
-      false, events ? calendar->snapshot().events : kNone, weatherNow, hours, Time::now(), endOfToday()
+      false, events ? calendar->snapshot().events : kNone, weatherNow, hours, Time::now(), center_pick::dayEnd(Time::now())
   );
+  m_aheadKind = pick.face;
+  m_focusRuns = false;
   switch (pick.face) {
   case AheadFace::Event: {
     m_pressing = true;
@@ -348,6 +354,7 @@ std::optional<LivePlaceFace> LiveFaces::aheadFace() {
   // Nothing runs and nothing is near. A timed Focus shows what is left of it; else the pill says how long the user is
   // busy, or how long it stays free or dry, and a press uses that time.
   if (auto on = focusOn(); on.has_value() && !on->actionGlyph.empty()) {
+    m_focusRuns = true;
     return on;
   }
   switch (pick.face) {

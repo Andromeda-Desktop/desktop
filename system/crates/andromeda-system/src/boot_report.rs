@@ -6,8 +6,8 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use crate::crash::{iso_time, now_secs};
 use crate::sleep_report::{boot_id, driver_lines, other_boot};
+use andromeda_rt::crash::{VERSION, iso_time, now_secs};
 
 const NOTE: &str = "boot-running";
 const KEEP: usize = 5;
@@ -25,7 +25,19 @@ pub async fn begin(state: PathBuf, asleep: String) {
     if let Ok(Err(e)) = written.await {
         log::warn!("boot: note of the running boot: {e}");
     }
+    let crashed = tokio::task::spawn_blocking({
+        let state = state.clone();
+        move || crate::kernel_crash::report(&state)
+    });
+    let crashed = crashed.await.unwrap_or_else(|e| {
+        log::warn!("boot: kernel crash report: {e}");
+        None
+    });
     let Some((id, start)) = other_boot(&earlier, &boot) else { return };
+    // The kernel said why.
+    if crashed.is_some_and(|time| time >= start) {
+        return;
+    }
     if other_boot(&asleep, &boot).is_some_and(|(slept, _)| slept == id) {
         return;
     }
@@ -79,7 +91,7 @@ fn write(state: &Path, time: u64, no_journal: bool, kernel: &str) {
     let mut text = format!(
         "component: boot\nversion: {}\nsignal: power-off\ntime: {}\nmessage: the PC restarted or lost power without a \
          shutdown\nlog:\n",
-        env!("CARGO_PKG_VERSION"),
+        VERSION,
         iso_time(time, false),
     );
     if no_journal {

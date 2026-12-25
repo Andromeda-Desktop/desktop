@@ -1,16 +1,23 @@
+#include "compositors/andromeda/andromeda_runtime.h"
+#include "compositors/compositor_detect.h"
+#include "compositors/compositor_platform.h"
+#include "compositors/shell_wayland_connection.h"
 #include "i18n/i18n.h"
+#include "render/core/async_texture_cache.h"
 #include "shell/settings/quick_setting.h"
+#include "shell/settings/settings_content_gestures.h"
 #include "shell/settings/settings_content_input.h"
 #include "shell/settings/settings_content_shortcuts.h"
+#include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_window.h"
-#include "compositors/shell_wayland_connection.h"
-#include "render/core/async_texture_cache.h"
 #include "system/desktop_entry.h"
 #include "system/icon_resolver.h"
 #include "ui/builders.h"
 #include "ui/controls/image.h"
 
+#include <algorithm>
+#include <cstdlib>
 #include <utility>
 
 void SettingsWindow::ensureCompositorSettings() {
@@ -28,7 +35,7 @@ void SettingsWindow::ensureCompositorSettings() {
       showTransientStatus(failure, true);
       return;
     }
-    // The first batch adds whole pages, so the sidebar rebuilds with the content.
+    // The first batch adds whole pages, so the page list rebuilds with the content.
     if (!std::exchange(m_compositorPagesShown, true)) {
       requestSceneRebuild();
       return;
@@ -52,9 +59,8 @@ void SettingsWindow::setCompositorSettings(const std::vector<std::pair<std::stri
 void SettingsWindow::addInputContent(
     float scale, const std::function<settings::SettingsContentContext()>& contentContext
 ) {
-  const bool pointer = m_selectedSection == "mouse";
-  if (!pointer && !settings::selectedPageShows(m_selectedSection, "input")) {
-    m_xkbCatalog.reset();
+  const bool pointer = m_buildPart == "mouse";
+  if (!pointer && m_buildPart != "keyboard") {
     return;
   }
   if (!m_xkbCatalog.has_value()) {
@@ -70,9 +76,56 @@ void SettingsWindow::addInputContent(
           .catalog = &*m_xkbCatalog,
           .set = [this](std::string key, std::string value) { setCompositorSetting(key, value); },
           .factory = &factory,
+          .renderer = &m_surface->renderTarget().renderer(),
+          .wallpaper = pictureWallpaper(),
           .pointer = pointer,
       }
   );
+  if (pointer) {
+    addGesturesContent(factory);
+  }
+}
+
+void SettingsWindow::addGesturesContent(settings::SettingsControlFactory& factory) {
+  // E2E hook: a headless desktop has no touchpad.
+  const bool touchpad = std::getenv("ANDROMEDA_SETTINGS_TEST_TOUCHPAD") != nullptr
+      || (m_compositorSettings != nullptr
+          && std::ranges::contains(m_compositorSettings->devices(), InputDeviceKind::Touchpad, &InputDevice::kind));
+  bool workspacesHorizontal = false;
+  if (m_platform != nullptr && compositors::isAndromeda()) {
+    const auto outputs = m_platform->andromedaRuntime().commandResult("outputs");
+    if (outputs && outputs->is_array()) {
+      workspacesHorizontal = std::ranges::any_of(*outputs, [](const auto& output) {
+        const auto axis = output.find("workspace_axis");
+        return output.value("focused", false) && axis != output.end() && *axis == "horizontal";
+      });
+    }
+  }
+  auto section = settings::makeSettingsGestures({
+      .input = m_compositorSettings.get(),
+      .factory = &factory,
+      .touchpad = touchpad,
+      .workspacesHorizontal = workspacesHorizontal,
+      .split = &m_splitGestures,
+      .setSplit =
+          [this](const std::string& slot, bool on) {
+            if (on) {
+              m_splitGestures.insert(slot);
+            } else {
+              m_splitGestures.erase(slot);
+            }
+          },
+      .set =
+          [this](const std::vector<std::pair<std::string, std::string>>& writes) {
+            setCompositorSettings(writes);
+            // Splitting volume into up and down changes the card, not the settings.
+            requestContentRebuild();
+          },
+  });
+  if (section != nullptr) {
+    m_contentContainer->addChild(std::move(section));
+    m_contentContainer->spanLast();
+  }
 }
 
 std::unique_ptr<Node> SettingsWindow::appIcon(const DesktopEntry& entry, float size) {
@@ -95,19 +148,20 @@ std::unique_ptr<Node> SettingsWindow::appIcon(const DesktopEntry& entry, float s
   return node;
 }
 
-void SettingsWindow::addShortcutsContent(float scale) {
-  if (!settings::selectedPageShows(m_selectedSection, "shortcuts")) {
-    if (m_compositorSettings != nullptr && m_compositorSettings->capturing()) {
-      m_compositorSettings->cancelCapture();
-    }
-    m_recordingShortcutRow.clear();
+void SettingsWindow::addShortcutsContent(
+    float scale, const std::function<settings::SettingsContentContext()>& contentContext
+) {
+  if (m_buildPart != "shortcuts") {
     return;
   }
+  settings::SettingsControlFactory factory(contentContext());
   const auto entries = desktopEntriesSnapshot();
   settings::addSettingsShortcuts(
       *m_contentContainer,
       settings::SettingsShortcutsContext{
           .scale = scale,
+          .rows = shownRows(),
+          .factory = &factory,
           .compositor = m_compositorSettings.get(),
           .draft = m_shortcutDraft,
           .recordingRow = m_recordingShortcutRow,

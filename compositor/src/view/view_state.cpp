@@ -1089,6 +1089,7 @@ namespace andromeda {
     if (fullscreen) {
       leaveDrag();
     }
+    dropAside();
     m_deferredUnfullscreen.clear();
     const bool refreshHoverFocus = !fullscreen
         && mapped()

@@ -146,6 +146,16 @@ namespace desk_calc {
         engine.reset(create());
       }
     };
+    auto loadEngine = [&](bool fresh) {
+      try {
+        if (fresh) {
+          engine.reset();
+        }
+        ensureEngine();
+      } catch (const std::exception& error) {
+        kLog.warn("calculator engine failed to load: {}", error.what());
+      }
+    };
 
     for (;;) {
       std::optional<Job> job;
@@ -159,6 +169,20 @@ namespace desk_calc {
           return;
         }
         reset = std::exchange(m_reset, false);
+        if ((m_pending[0] || m_pending[1]) && (reset || !engine)) {
+          lock.unlock();
+          loadEngine(std::exchange(reset, false));
+          lock.lock();
+          if (m_stopping) {
+            return;
+          }
+          // The limit is for the calculation: what waited for the engine gets its whole time.
+          for (auto& pending : m_pending) {
+            if (pending) {
+              pending->deadline = Clock::now() + kDeadline;
+            }
+          }
+        }
         reload = std::exchange(m_reload, {});
         auto& app = m_pending[indexOf(Consumer::App)];
         auto& launcher = m_pending[indexOf(Consumer::Launcher)];
@@ -185,9 +209,6 @@ namespace desk_calc {
           });
         }
         if (job) {
-          if (Clock::now() < job->deadline) {
-            ensureEngine();
-          }
           Result result{.status = Status::Missing};
           const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(job->deadline - Clock::now());
           if (left.count() <= 0) {

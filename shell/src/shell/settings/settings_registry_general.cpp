@@ -68,9 +68,8 @@ namespace settings {
       const auto now = std::make_shared<const desktop_layout::Snapshot>(
           desktop_layout::snapshot(cfg, env.compositorSettings, env.layoutGlassStashed)
       );
-      // Board section 6: after a later change no preset is selected and a fifth card shows the current mix.
+      // Board section 6: after a later change no preset is selected and a fifth picture shows the desktop as it is.
       if (current == desktop_layout::kCustom) {
-        desktop_layout::setCustomMix(*now);
         options.push_back(SelectOption{std::string(desktop_layout::kCustom), tr("settings.desktop-layout.custom")});
       }
       SelectSetting select{std::move(options), current};
@@ -233,6 +232,9 @@ namespace settings {
       return c.wallpaper.fillMode == WallpaperFillMode::Center || c.wallpaper.fillMode == WallpaperFillMode::Fit;
     };
     const auto slideshowOn = SettingVisibility{[](const Config& c) { return c.wallpaper.automation.enabled; }};
+    const auto byTheSun = [](const Config& c) {
+      return c.wallpaper.automation.order == WallpaperAutomationConfig::Order::TimeOfDay;
+    };
     const bool severalDisplays =
         std::ranges::count_if(env.availableOutputs, [](const SelectOption& o) { return !o.value.empty(); }) > 1;
 
@@ -380,12 +382,35 @@ namespace settings {
           {"wallpaper", "automation", "interval_seconds"},
           durationSelect(kIntervals, cfg.wallpaper.automation.intervalSeconds, 1, {}), "rotate slideshow interval"
       );
-      row.visibleWhen = slideshowOn;
+      row.visibleWhen = SettingVisibility{[byTheSun](const Config& c) {
+        return c.wallpaper.automation.enabled && !byTheSun(c);
+      }};
       entries.push_back(std::move(row));
     }
     appendRow(entries, automationRows, "order");
     if (entries.back().path.back() == "order") {
       entries.back().visibleWhen = slideshowOn;
+    }
+    for (const auto& [part, picture] : {std::pair{"morning", &cfg.wallpaper.automation.morning},
+                                        std::pair{"day", &cfg.wallpaper.automation.day},
+                                        std::pair{"evening", &cfg.wallpaper.automation.evening},
+                                        std::pair{"night", &cfg.wallpaper.automation.night}}) {
+      auto row = makeEntry(
+          SettingsSection::Wallpaper, "automation",
+          tr(std::string("settings.schema.wallpaper.automation-") + part + ".label"), {},
+          {"wallpaper", "automation", part},
+          TextSetting{
+              .value = *picture,
+              .placeholder = tr("settings.schema.wallpaper.automation-part-placeholder"),
+              .browseMode = TextSettingBrowseMode::OpenFile,
+              .browseFileExtensions = {".png", ".jpg", ".jpeg", ".webp", ".jxl", ".bmp", ".heic", ".heif", ".avif"},
+          },
+          "time of day dynamic sun picture"
+      );
+      row.visibleWhen = SettingVisibility{[byTheSun](const Config& c) {
+        return c.wallpaper.automation.enabled && byTheSun(c);
+      }};
+      entries.push_back(std::move(row));
     }
   }
 
@@ -553,12 +578,13 @@ namespace settings {
     appendRow(entries, launcherRows, "categories");
     entries.back().visibleWhen = launcherSimple;
     appendRow(entries, launcherRows, "category_icons_only");
-    entries.back().visibleWhen = [](const Config& c) {
-      return c.shell.launcher.layout == ShellConfig::LauncherLayout::Full || c.shell.launcher.categories;
+    entries.back().visibleWhen = [launcherSimple](const Config& c) {
+      return launcherSimple(c) && c.shell.launcher.categories;
     };
-    for (const auto* key : {"show_icons", "app_grid"}) {
-      appendRow(entries, launcherRows, key);
-    }
+    appendRow(entries, launcherRows, "show_icons");
+    // The other looks have a grid of their own: Full for its apps, Start as one of its views.
+    appendRow(entries, launcherRows, "app_grid");
+    entries.back().visibleWhen = launcherSimple;
     for (auto& row : launcherRows) {
       if (row.path.back() == "sort_by_usage") {
         std::get<ToggleSetting>(row.control).enabled = cfg.shell.launcher.trackUsage;
@@ -568,7 +594,7 @@ namespace settings {
     appendGroup(entries, launcherRows, "history");
     appendRow(entries, launcherRows, "pinned");
     entries.push_back(makeEntry(
-        SettingsSection::Launcher, "pinned-apps", tr("settings.schema.panels.launcher-nicknames.label"),
+        SettingsSection::Launcher, "short-names", tr("settings.schema.panels.launcher-nicknames.label"),
         tr("settings.schema.panels.launcher-nicknames.description"), {"shell", "launcher", "nicknames"},
         StringMapSetting{
             .entries = cfg.shell.launcher.nicknames,
@@ -578,7 +604,7 @@ namespace settings {
         "launcher nickname alias short name keyword"
     ));
     entries.push_back(makeEntry(
-        SettingsSection::Launcher, "pinned-apps", tr("settings.schema.panels.launcher-quicklinks.label"),
+        SettingsSection::Launcher, "short-names", tr("settings.schema.panels.launcher-quicklinks.label"),
         tr("settings.schema.panels.launcher-quicklinks.description"), {"shell", "launcher", "quicklinks"},
         StringMapSetting{
             .entries = cfg.shell.launcher.quicklinks,

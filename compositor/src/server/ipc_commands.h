@@ -34,6 +34,7 @@ namespace andromeda {
     static nlohmann::json effects(Server& server, std::string_view arg);
     static nlohmann::json windows(Server& server, std::string_view arg);
     static nlohmann::json focusedWindow(Server& server, std::string_view arg);
+    static nlohmann::json frameRates(Server& server, std::string_view arg);
     static nlohmann::json appMenu(Server& server, std::string_view arg);
     static nlohmann::json appMenuActivate(Server& server, std::string_view arg);
     static nlohmann::json workspaces(Server& server, std::string_view arg);
@@ -71,11 +72,14 @@ namespace andromeda {
     static nlohmann::json lockKeysForTest(Server& server, std::string_view arg);
     static nlohmann::json lockHideForTest(Server& server, std::string_view arg);
     static nlohmann::json seatKeyForTest(Server& server, std::string_view arg);
+    static nlohmann::json touchForTest(Server& server, std::string_view arg);
     static nlohmann::json lidForTest(Server& server, std::string_view arg);
+    static nlohmann::json turnForTest(Server& server, std::string_view arg);
     static nlohmann::json blurCompositeSplit(Server& server, std::string_view arg);
     static nlohmann::json planeCursor(Server& server, std::string_view arg);
     static nlohmann::json effectFrames(Server& server, std::string_view arg);
     static nlohmann::json blurCachePixels(Server& server, std::string_view arg);
+    static nlohmann::json displayPixel(Server& server, std::string_view arg);
     static nlohmann::json cursorState(Server& server, std::string_view arg);
 #endif
   };

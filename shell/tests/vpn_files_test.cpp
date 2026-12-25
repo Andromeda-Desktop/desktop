@@ -1,6 +1,7 @@
 #include "dbus/network/nm_vpn_settings.h"
 #include "dbus/network/openvpn_config.h"
 #include "dbus/network/openvpn_import.h"
+#include "dbus/network/vpn_notes.h"
 #include "dbus/network/vpn_read.h"
 #include "dbus/network/wireguard_config.h"
 #include "tests/test_check.h"
@@ -61,7 +62,8 @@ namespace {
     };
     const std::string server = "Endpoint = [2001:db8::5]:443";
     TEST_CHECK(with("Address = 10.0.0.2", server)->addresses[0].prefix == 32);
-    TEST_CHECK(with("Address = 10.0.0.2", server + "\nAllowedIPs = ::/0")->takesEverything());
+    TEST_CHECK(with("Address = 10.0.0.2", server + "\nAllowedIPs = 0.0.0.0/0")->takesEverything());
+    TEST_CHECK(!with("Address = 10.0.0.2", server + "\nAllowedIPs = ::/0")->takesEverything());
     TEST_CHECK(with("Address = 10.0.0.2", server + "\nAllowedIPs = 0.0.0.0/1, 128.0.0.0/1")->takesEverything());
     TEST_CHECK(with("Address = 10.0.0.2\nFwMark = 0xca6c", server)->fwmark == 0xca6c);
 
@@ -186,6 +188,8 @@ namespace {
                                     std::string(".secret"), std::string(".hidden/secret")}) {
       TEST_CHECK(unread("ca.crt", name, top / "vpn") == name);
     }
+    // Named by its place on the computer the file was made on.
+    TEST_CHECK(unread("/etc/openvpn/ca.crt", "link", top / "vpn") == "link");
     TEST_CHECK(unread((top / "secret").string(), "ca.crt", {}) == (top / "secret").string());
     fs::remove_all(top);
   }
@@ -264,6 +268,127 @@ namespace {
     TEST_CHECK(!kindOf({}).has_value());
   }
 
+  // Everything that a WireGuard file sends through the VPN, as the profile and as the page tells it.
+  nm_profile::Settings wireguardFor(const std::string& address, const std::string& ranges) {
+    std::optional<VpnDraft> draft;
+    vpn_read::fromText(
+        "[Interface]\nPrivateKey = "
+            + kKeyA
+            + "\nAddress = "
+            + address
+            + "\nDNS = 10.0.0.1, fd00::1\n[Peer]\nPublicKey = "
+            + kKeyB
+            + "\nEndpoint = vpn.example:51820\nAllowedIPs = "
+            + ranges
+            + "\n",
+        "a.conf", {}, [&draft](auto result) { draft = std::move(*result); }
+    );
+    TEST_CHECK(draft.has_value());
+    return nm_vpn_settings::fromDraft(*draft, "me", "wg-a");
+  }
+
+  std::vector<Dict> dicts(nm_profile::Settings& settings, const std::string& key) {
+    auto& ipv6 = settings["ipv6"];
+    return ipv6.contains(key) ? ipv6[key].get<std::vector<Dict>>() : std::vector<Dict>{};
+  }
+
+  void testIpv6Around() {
+    using namespace nm_vpn_settings;
+    // WireGuard without an IPv6 address: rules block IPv6, but not WireGuard's own marked packets.
+    for (const std::string ranges : {"0.0.0.0/0", "0.0.0.0/0, ::/0", "0.0.0.0/1, 128.0.0.0/1"}) {
+      auto settings = wireguardFor("10.0.0.2/32", ranges);
+      const auto rules = dicts(settings, "routing-rules");
+      TEST_CHECK(
+          rules.size() == 2 && rules[1].at("action").get<std::uint8_t>() == 7 && rules[1].at("invert").get<bool>()
+      );
+      TEST_CHECK(rules[0].at("priority").get<std::uint32_t>() < rules[1].at("priority").get<std::uint32_t>());
+      const auto mark = settings["wireguard"]["fwmark"].get<std::uint32_t>();
+      TEST_CHECK(mark != 0 && rules[1].at("fwmark").get<std::uint32_t>() == mark);
+      TEST_CHECK(settings["ipv4"].contains("dns") && !settings["ipv6"].contains("dns"));
+      const auto shown = details("/p", settings, "me");
+      TEST_CHECK(shown->everything && !shown->ipv6Around && shown->networks.empty());
+    }
+    auto carried = wireguardFor("10.0.0.2/32, fd00::2/128", "0.0.0.0/0, ::/0");
+    TEST_CHECK(dicts(carried, "routing-rules").empty() && !carried["wireguard"].contains("fwmark"));
+    TEST_CHECK(carried["ipv6"].contains("dns") && !details("/p", carried, "me")->ipv6Around);
+    auto part = wireguardFor("10.0.0.2/32", "10.0.0.0/8");
+    TEST_CHECK(dicts(part, "routing-rules").empty() && !details("/p", part, "me")->ipv6Around);
+    // IPv6 alone is not everything.
+    auto six = wireguardFor("10.0.0.2/32, fd00::2/128", "::/0");
+    TEST_CHECK(!details("/p", six, "me")->everything && dicts(six, "routing-rules").empty());
+
+    // OpenVPN tells only when connected whether it has IPv6: a route behind its own ends what is left.
+    VpnDraft draft{.uuid = "u", .name = "Office"};
+    draft.config = OpenVpnDraft{
+        .profile = {.data = {{"connection-type", "tls"}}, .routes6 = {{.address = "fd00:1::", .prefix = 64}}}
+    };
+    auto settings = fromDraft(draft, "me", "");
+    TEST_CHECK(dicts(settings, "route-data").size() == 2 && !details("/p", settings, "me")->ipv6Around);
+    const auto block = dicts(settings, "route-data").back();
+    TEST_CHECK(block.at("type").get<std::string>() == "unreachable" && block.at("prefix").get<std::uint32_t>() == 0);
+    TEST_CHECK(block.at("dest").get<std::string>() == "::" && block.at("metric").get<std::uint32_t>() == 51);
+
+    // The older form of the routes would win and has no route type.
+    settings["ipv6"]["routes"] = sdbus::Variant{std::string("old")};
+    apply({.name = "New"}, settings, {});
+    TEST_CHECK(!settings["ipv6"].contains("routes") && dicts(settings, "route-data").size() == 2);
+    apply({.everything = false}, settings, {});
+    TEST_CHECK(dicts(settings, "route-data").size() == 1);
+    TEST_CHECK((details("/p", settings, "me")->networks == std::vector<std::string>{"fd00:1::/64"}));
+    apply({.everything = true}, settings, {});
+    apply({.everything = true}, settings, {});
+    TEST_CHECK(dicts(settings, "route-data").size() == 2);
+
+    // Made elsewhere: it says so, and can be blocked.
+    for (auto made : {wireguardFor("10.0.0.2/32", "0.0.0.0/0"), settings}) {
+      made["ipv6"].erase("routing-rules");
+      made["ipv6"].erase("route-data");
+      TEST_CHECK(details("/p", made, "me")->ipv6Around);
+      apply({.everything = true}, made, {});
+      TEST_CHECK(!details("/p", made, "me")->ipv6Around);
+    }
+  }
+
+  void testSignIn() {
+    using namespace nm_vpn_settings;
+    // Without a password it is asked at each connect.
+    VpnDraft draft{.uuid = "u", .name = "Office"};
+    draft.config =
+        OpenVpnDraft{.profile = {.data = {{"connection-type", "password"}}}, .asksSignIn = true, .userName = "me"};
+    auto settings = fromDraft(draft, "me", "");
+    TEST_CHECK(settings["vpn"]["data"].get<StringMap>().at("password-flags") == "2");
+    TEST_CHECK(!settings["vpn"].contains("secrets"));
+
+    // An L2TP VPN keeps its user name under "user" and refuses a key it does not know.
+    const auto other = [](StringMap data) {
+      nm_profile::Settings made;
+      made["connection"]["type"] = sdbus::Variant{std::string("vpn")};
+      made["vpn"]["service-type"] = sdbus::Variant{std::string("org.freedesktop.NetworkManager.l2tp")};
+      made["vpn"]["data"] = sdbus::Variant{std::move(data)};
+      return made;
+    };
+    auto l2tp = other({{"gateway", "a"}, {"user", "me"}});
+    TEST_CHECK(details("/p", l2tp, "me")->asksSignIn && details("/p", l2tp, "me")->userName == "me");
+    apply({.userName = "you", .password = "new"}, l2tp, {});
+    TEST_CHECK(
+        (l2tp["vpn"]["data"].get<StringMap>() == StringMap{{"gateway", "a"}, {"user", "you"}, {"password-flags", "0"}})
+    );
+    TEST_CHECK(!details("/p", other({{"gateway", "a"}}), "me")->asksSignIn);
+
+    // A one-time code goes out together with the password, so a changed password is not saved either.
+    const std::string uuid = "0f0e0d0c-0b0a-4908-8706-050403020100";
+    const std::filesystem::path home = std::filesystem::temp_directory_path() / "andromeda-vpn-files-test";
+    ::setenv("XDG_DATA_HOME", home.c_str(), 1);
+    TEST_CHECK(vpn_notes::write(uuid, {.code = vpn_notes::Code{.question = "Code?"}}));
+    draft.uuid = uuid;
+    settings = fromDraft(draft, "me", "");
+    TEST_CHECK(details("/p", settings, "me")->asksCode);
+    apply({.userName = "me", .password = "new"}, settings, {});
+    TEST_CHECK(!details("/p", settings, "me")->savesPassword);
+    TEST_CHECK(settings["vpn"]["secrets"].get<StringMap>().empty());
+    std::filesystem::remove_all(home);
+  }
+
   void testNames() {
     using nm_vpn_settings::interfaceName;
     TEST_CHECK(interfaceName("Office in Kathmandu", {}) == "wg-officeinkath");
@@ -280,6 +405,8 @@ int main() {
   testNamedFiles();
   testHelperOutput();
   testSettings();
+  testIpv6Around();
+  testSignIn();
   testNames();
   return 0;
 }

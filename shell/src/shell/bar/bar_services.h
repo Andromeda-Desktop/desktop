@@ -1,5 +1,8 @@
 #pragma once
 
+namespace compositors::andromeda {
+  class AndromedaGames;
+}
 class AppMenuRegistrar;
 class BluetoothService;
 class LeftBehind;
@@ -54,6 +57,7 @@ struct BarServices {
   EasyEffectsService* easyEffects = nullptr;
   UPowerService* upower = nullptr;
   SystemMonitorService* sysmon = nullptr;
+  compositors::andromeda::AndromedaGames* games = nullptr;
   PowerProfilesService* powerProfiles = nullptr;
   INetworkService* network = nullptr;
   ModemManagerService* modem = nullptr;
