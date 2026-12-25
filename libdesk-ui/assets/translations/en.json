@@ -8489,10 +8489,13 @@
         "color": "Color",
         "crop": "Crop",
         "draw": "Draw",
+        "hide": "Hide",
         "light": "Light",
         "looks": "Looks"
       },
       "groups": "What to change",
+      "hide-how": "Drag over what others shouldn’t see",
+      "hide-note": "It’s gone for good in the saved photo. Your original keeps it.",
       "highlights": "Highlights",
       "ink": {
         "black": "Black",
@@ -8546,9 +8549,11 @@
       "to-original": "Back to the Original",
       "tool": {
         "arrow": "Arrow",
+        "blur": "Blur",
         "box": "Box",
         "marker": "Marker",
         "pen": "Pen",
+        "solid": "Solid",
         "text": "Text"
       },
       "turn": "Turn right",
