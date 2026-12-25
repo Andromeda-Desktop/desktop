@@ -95,8 +95,9 @@ void CountdownService::comeBack() {
   for (const countdown::Item& timer : m_timers.sorted()) {
     if (timer.state == countdown::State::Done && !m_shown.contains(timer.id)) {
       show(timer);
-      if (countdown::late(timer, now()) <= kLate && !m_ringEnd.active()) {
+      if (countdown::late(timer, now()) <= kLate && !rings()) {
         ring();
+        notifyChanged();
       }
     }
   }
@@ -204,7 +205,7 @@ bool CountdownService::stop(std::uint32_t id) {
 
 bool CountdownService::keepsAwake() const {
   // A ring nobody answers lets the computer sleep once its sound is over.
-  return m_timers.has(countdown::State::Running) || m_ringEnd.active();
+  return m_timers.has(countdown::State::Running) || rings();
 }
 
 std::string CountdownService::endText(const countdown::Item& timer) const {

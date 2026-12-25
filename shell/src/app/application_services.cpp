@@ -2723,6 +2723,8 @@ void Application::initSessionBusServices() {
     m_weatherService.addChangeCallback([this] { m_calendarBusService->changed(); });
   }
 
+  // Before the callback that lets the computer sleep: the screen goes first.
+  m_countdownService.addChangeCallback([this] { lightScreenForAlarms(); });
   m_countdownService.initialize({
       .ring =
           [this] {
