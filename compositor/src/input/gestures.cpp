@@ -392,6 +392,7 @@ namespace andromeda {
   // ===== Swipe handlers =====
 
   void Gestures::handleSwipeBegin(void* data) {
+    m_server->cursor()->flushMotion();
     auto* event = static_cast<wlr_pointer_swipe_begin_event*>(data);
     kLog.debug("swipe begin {} fingers, state {}", event->fingers, static_cast<int>(m_state));
     m_server->notifyInputActivity();
@@ -953,6 +954,7 @@ namespace andromeda {
   // ===== Pinch handlers (forward unconditionally) =====
 
   void Gestures::handlePinchBegin(void* data) {
+    m_server->cursor()->flushMotion();
     auto* event = static_cast<wlr_pointer_pinch_begin_event*>(data);
     kLog.debug("pinch begin {} fingers, state {}", event->fingers, static_cast<int>(m_state));
     m_server->notifyInputActivity();
@@ -1054,6 +1056,7 @@ namespace andromeda {
   // ===== Hold handlers (forward unconditionally) =====
 
   void Gestures::handleHoldBegin(void* data) {
+    m_server->cursor()->flushMotion();
     auto* event = static_cast<wlr_pointer_hold_begin_event*>(data);
     m_server->notifyInputActivity();
     m_server->cancelModifierTap();
