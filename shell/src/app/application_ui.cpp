@@ -404,6 +404,7 @@ void Application::initLockScreenAndSession() {
         m_idleManager.setSessionLocked(true);
         syncAppIdleInhibit();
         m_panelManager.endClosingPanels();
+        m_gameView.hide();
         if (m_shelf) m_shelf->lock(true);
         applyPresence(m_presenceWatch.setLocked(true));
         m_screenTimeService.setPaused(ScreenTimeService::Locked, true);
@@ -720,13 +721,15 @@ void Application::initInputDispatch() {
 
 void Application::afterStatsCard(std::function<void()> what) {
   m_panelManager.closePanelById("stats");
-  m_gameView.hide();
+  m_gameView.closeSoon();
   // The compositor may still fade the card out when the panel is done with it.
   constexpr std::chrono::milliseconds kLook{30};
-  const int kStill = 12; // and the game grows back to its size
-  m_afterStatsCard.startRepeating(kLook, [this, what = std::move(what), still = 0]() mutable {
+  constexpr int kStill = 12; // and the game grows back to its size
+  constexpr int kMostLooks = 40;
+  m_afterStatsCard.startRepeating(kLook, [this, what = std::move(what), still = 0, looks = 0]() mutable {
     still = m_panelManager.isOpen() || m_panelManager.isPanelTransitionActive() ? 0 : still + 1;
-    if (still < kStill) {
+    // A panel that was opened meanwhile stays: what was asked for comes now or it comes as a surprise.
+    if (still < kStill && ++looks < kMostLooks) {
       return;
     }
     const auto run = std::move(what);
@@ -1246,7 +1249,7 @@ void Application::initPanelManagerAndPanels() {
       .closeWindow =
           [this](const std::string& id) {
             m_panelManager.closePanelById("stats");
-              m_gameView.hide();
+            m_gameView.closeSoon();
             (void)m_compositorPlatform.commandWindow(id, CompositorPlatform::WindowCommand::Close);
           },
   };

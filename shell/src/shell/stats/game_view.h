@@ -42,6 +42,8 @@ public:
   // True when it opened: the game with the focus is fullscreen.
   bool show();
   void hide();
+  // From a control of its own, which is still at work.
+  void closeSoon() { later(&GameView::hide); }
   [[nodiscard]] bool isActive() const noexcept { return m_surface != nullptr; }
   // The games changed: it closes with its game, or when the game leaves fullscreen.
   void onGamesChanged();
