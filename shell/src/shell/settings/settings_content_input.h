@@ -7,6 +7,7 @@
 #include <string>
 
 class Flex;
+class Renderer;
 
 namespace settings {
 
@@ -18,7 +19,9 @@ namespace settings {
     const xkb::Catalog* catalog = nullptr;
     std::function<void(std::string key, std::string value)> set;
     SettingsControlFactory* factory = nullptr;
-    // Mouse page: the mouse and trackpad cards; Keyboard page: the keyboard card.
+    Renderer* renderer = nullptr;
+    std::string wallpaper; // under the pointers of each size
+    // The mouse, touchpad and pointer; otherwise the keyboard.
     bool pointer = false;
   };
 

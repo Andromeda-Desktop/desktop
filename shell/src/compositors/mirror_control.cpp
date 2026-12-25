@@ -67,6 +67,10 @@ MirrorControl::~MirrorControl() {
   }
 }
 
+bool MirrorControl::reports(const std::string& target, std::string_view key) const {
+  return m_properties.contains(target + '\n' + std::string(key));
+}
+
 void MirrorControl::setMirror(const std::string& target, const std::string& source) {
   if (m_manager != nullptr) {
     m_lastFailure.clear();

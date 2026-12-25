@@ -36,11 +36,6 @@ shell/src/shell/bar/bar.cpp|S1|.width = std::max(0.0F, 2.0F * (halfFree - kGap))
 shell/src/shell/bar/bar.cpp|S1|.width = std::max(0.0F, static_cast<float>(it->logicalWidth) - 4.0F * (instance->bg->width() + 2.0F * kGap)),
 shell/src/shell/bar/bar.cpp|S1|constexpr float kGap = 12.0F;
 shell/src/shell/bar/bar_internal.h|S1|constexpr float kGroupHoverCrossInset = 2.0F;
-shell/src/shell/bar/widgets/battery_widget.cpp|S1|m_bodyBg->setRadius(4.4F * s);
-shell/src/shell/bar/widgets/battery_widget.cpp|S1|m_bodyBg->setSize(21.8F * s, 13.8F * s);
-shell/src/shell/bar/widgets/battery_widget.cpp|S1|m_fillRect->setRadius(1.5F * s);
-shell/src/shell/bar/widgets/battery_widget.cpp|S1|m_terminalNub->setRadius(0.9F * s);
-shell/src/shell/bar/widgets/battery_widget.cpp|S1|m_terminalNub->setSize(1.8F * s, 5.8F * s);
 shell/src/shell/bar/widgets/notification_widget.cpp|S1|constexpr float kDotBaseSize = 6.0F;
 shell/src/shell/bar/widgets/screenshot_widget.cpp|S1|constexpr float kMenuWidth = 246.0F;
 shell/src/shell/bar/widgets/taskbar_widget.cpp|S1|constexpr float kTaskMenuWidth = 240.0F;
@@ -118,7 +113,6 @@ shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kMinCa
 shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kMinCardWidth = 240.0F;
 shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kOsdBarHeight = 4.0F;
 shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kRestMaxWidth = 280.0F;
-shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kRestPadding = 8.0F;
 shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kTitleMaxWidth = 158.0F;
 shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kWidth = 440.0F;
 shell/src/shell/live_activity/live_activity_island.cpp|S1|{.align = FlexAlign::Center, .gap = 12.0F, .paddingH = 16.0F, .width = inst.width, .height = kHeight},
@@ -157,6 +151,7 @@ shell/src/shell/settings/plugin_store_tile.cpp|S1|constexpr float kSourceBadgeMa
 shell/src/shell/settings/settings_bar_management.cpp|S1|.width = 190.0F * ctx.scale,
 shell/src/shell/settings/settings_bar_management.cpp|S1|.width = 190.0F * ctx.scale,
 shell/src/shell/settings/settings_bar_management.cpp|S1|.width = 190.0F * ctx.scale,
+shell/src/shell/settings/settings_bar_management.cpp|S1|.width = 190.0F * scale,
 shell/src/shell/settings/settings_content_common.cpp|S1|constexpr float kPreviewHeight = 120.0F;
 shell/src/shell/settings/settings_content_common.cpp|S1|constexpr float kPreviewInset = 12.0F;
 shell/src/shell/settings/settings_content_default_apps.cpp|S1|constexpr float kSelectWidth = 260.0F;
@@ -172,11 +167,17 @@ shell/src/shell/settings/settings_dialog_presenter.cpp|S1|.height = std::max(1.0
 shell/src/shell/settings/settings_dialog_presenter.cpp|S1|.width = std::max(1.0F, panelWidth - 2.0F * padding),
 shell/src/shell/settings/settings_dialog_presenter.cpp|S1|.width = std::max(1.0F, panelWidth - 2.0F * padding),
 shell/src/shell/settings/settings_dialog_presenter.cpp|S1|.width = std::max(1.0F, panelWidth - 2.0F * padding),
+shell/src/shell/settings/settings_home_pictures.cpp|S1|.fontSize = 28.0F * scale,
+shell/src/shell/settings/settings_home_pictures.cpp|S1|constexpr float kSize = 68.0F;
+shell/src/shell/settings/settings_home_pictures.h|S1|inline constexpr float kHomePictureHeight = 160.0F;
+shell/src/shell/settings/settings_home_pictures.h|S1|inline constexpr float kHomePictureWidth = 208.0F;
 shell/src/shell/settings/settings_registry_helpers.cpp|S1|constexpr float kBarCornerRadiusMax = 80.0F;
 shell/src/shell/settings/settings_registry_system.cpp|S1|.width = 320.0F,
 shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kEmptyStateMinHeight = 160.0F;
+shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kHomeListMaxWidth = 560.0F;
+shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kHomeMaxWidth = 1240.0F;
+shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kHomeRowHeight = 62.0F;
 shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kKeycapHeight = 20.0F;
-shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kNewBarInputWidth = 120.0F;
 shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kPickerGap = 8.0F;
 shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kPickerRadius = 12.0F;
 shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kPickerTileHeight = 64.0F;
@@ -184,21 +185,15 @@ shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kP
 shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kRowHeight = 40.0F;
 shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kRowHeightTwoLine = 56.0F;
 shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kSearchFieldHeight = 32.0F;
-shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kSidebarGroupGap = 16.0F;
-shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kSidebarPaddingH = 8.0F;
-shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kSidebarPaddingV = 8.0F;
-shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kSidebarRowGap = 8.0F;
-shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kSidebarRowHeight = 32.0F;
-shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kSidebarRowPaddingH = 8.0F;
-shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kSidebarWidth = 240.0F;
 shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kSwatchSize = 20.0F;
+shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kSwitcherRowHeight = 36.0F;
 shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kThumbHeight = 56.0F;
-shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kTitleBarHeight = 40.0F;
-shell/src/shell/settings/settings_window.cpp|S1|constexpr float kWindowHeight = 600.0F;
+shell/src/shell/settings/settings_window.cpp|S1|constexpr float kWindowHeight = 744.0F;
 shell/src/shell/settings/settings_window.cpp|S1|constexpr float kWindowMinHeight = 500.0F;
-shell/src/shell/settings/settings_window.cpp|S1|constexpr float kWindowWidth = 1280.0F;
+shell/src/shell/settings/settings_window.cpp|S1|constexpr float kWindowWidth = 1152.0F;
 shell/src/shell/settings/settings_window_popups.cpp|S1|.gap = 2.0F * scale,
 shell/src/shell/settings/settings_window_popups.cpp|S1|.width = 280.0F * scale,
+shell/src/shell/settings/settings_window_scene.cpp|S1|row->setMiddle(row->addChild(ui::row({.width = std::max(width, 160.0F) * scale}, buildSearchField(scale))));
 shell/src/shell/settings/widget_add_popup.cpp|S1|constexpr float kCreateMaxWidth = 640.0F;
 shell/src/shell/settings/widget_add_popup.cpp|S1|constexpr float kCreateMinWidth = 360.0F;
 shell/src/shell/settings/widget_add_popup.cpp|S1|constexpr float kPickerHeight = 420.0F;

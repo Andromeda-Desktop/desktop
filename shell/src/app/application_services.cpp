@@ -1893,6 +1893,7 @@ void Application::initBrightnessAndPipewire() {
     m_brightnessService->setChangeCallback([this, shouldRefreshControlCenter] {
       applyBrightnessStep();
       m_brightnessOsd.onBrightnessChanged(*m_brightnessService);
+      m_settingsWindow.onBrightnessChanged();
       m_bar.refresh();
       if (shouldRefreshControlCenter()) {
         m_panelManager.refresh();
@@ -2545,6 +2546,7 @@ void Application::initSessionBusServices() {
       m_linkService->setChangeCallback([this, shouldRefreshControlCenter]() {
         m_bar.refresh();
         m_liveActivity.refresh();
+        m_settingsWindow.onPhonesChanged();
         if (shouldRefreshControlCenter() || m_panelManager.isOpenPanel("phone")) {
           m_panelManager.refresh();
         }
