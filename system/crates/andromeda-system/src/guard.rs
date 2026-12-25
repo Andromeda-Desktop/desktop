@@ -7,8 +7,7 @@ pub type Ms = u64;
 
 /// oomd kills at more than 90 % RAM and 90 % swap used; the guard acts below that.
 pub const PAUSE_LINE: f64 = 0.85;
-/// From here (RAM) the caller looks each second, and scans the jobs once swap passes it too, so the pause line is
-/// never crossed unseen.
+/// From here the caller looks at the pressure each second, so the pause line is never crossed unseen.
 pub const WATCH_LINE: f64 = 0.80;
 pub const STOP_LINE: f64 = 0.88;
 pub const CRITICAL_PAUSE_MS: Ms = 10_000;
@@ -115,6 +114,49 @@ impl Since {
     }
 }
 
+/// The units a tick decides on. Listing them reads `/proc` of every app process, so a tick that needs none gets none.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Look {
+    Nothing,
+    /// The units of the paused job's cgroup.
+    Paused(String),
+    /// Every unit: a job has to be chosen.
+    All,
+}
+
+/// What memory asks of a guard that holds no job.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Need {
+    None,
+    Pause,
+    /// Pause a job even when the user resumed it a moment ago.
+    PauseAny,
+}
+
+impl Need {
+    /// For RAM that runs short.
+    fn for_room(now: Ms, since: Since, pressure: Pressure) -> Self {
+        if pressure.above(STOP_LINE) {
+            Self::PauseAny
+        } else if pressure.above(PAUSE_LINE) || since.critical_for(now, CRITICAL_PAUSE_MS) {
+            Self::Pause
+        } else {
+            Self::None
+        }
+    }
+
+    /// For programs that wait on memory while there is RAM to spare.
+    fn for_stall(now: Ms, since: Since) -> Self {
+        if since.stalled_for(now, STALL_STOP_MS) {
+            Self::PauseAny
+        } else if since.stalled_for(now, STALL_PAUSE_MS) {
+            Self::Pause
+        } else {
+            Self::None
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub enum Action {
     Pause(Unit),
@@ -163,6 +205,21 @@ impl Guard {
         }
     }
 
+    /// The units the `tick` of the same time and pressure needs.
+    pub fn look(&self, now: Ms, pressure: Pressure) -> Look {
+        match &self.mode {
+            Mode::Paused { unit, .. } => Look::Paused(unit.key.cgroup.clone()),
+            Mode::Watching { settle_until, .. } if now < *settle_until => Look::Nothing,
+            Mode::Watching { since, .. } => {
+                let since = since.step(now, pressure);
+                match (Need::for_room(now, since, pressure), Need::for_stall(now, since)) {
+                    (Need::None, Need::None) => Look::Nothing,
+                    _ => Look::All,
+                }
+            }
+        }
+    }
+
     pub fn tick(&mut self, now: Ms, pressure: Pressure, units: &[Unit]) -> Vec<Action> {
         self.grace.retain(|(_, until)| *until > now);
         match self.mode.clone() {
@@ -192,16 +249,20 @@ impl Guard {
             Mode::Watching { since, settle_until } => {
                 let since = since.step(now, pressure);
                 self.mode = Mode::Watching { since, settle_until };
-                let full = pressure.above(STOP_LINE);
-                let stalled = since.stalled_for(now, STALL_PAUSE_MS);
-                let short = full || pressure.above(PAUSE_LINE) || since.critical_for(now, CRITICAL_PAUSE_MS);
                 if now < settle_until {
                     return Vec::new();
                 }
+                let (room, stall) = (Need::for_room(now, since, pressure), Need::for_stall(now, since));
+                let full = room == Need::PauseAny;
                 // A stall with RAM to spare is ended only by a job that takes part in it; short RAM by any.
-                let long_stall = since.stalled_for(now, STALL_STOP_MS);
-                let in_stall = if stalled { self.choose(units, full || long_stall, true) } else { None };
-                let unit = in_stall.or_else(|| if short { self.choose(units, full, false) } else { None });
+                let in_stall = match stall {
+                    Need::None => None,
+                    Need::Pause | Need::PauseAny => self.choose(units, full || stall == Need::PauseAny, true),
+                };
+                let unit = in_stall.or_else(|| match room {
+                    Need::None => None,
+                    Need::Pause | Need::PauseAny => self.choose(units, full, false),
+                });
                 let Some(unit) = unit else { return Vec::new() };
                 self.waits.retain(|(key, _)| units.iter().any(|u| u.key == *key));
                 self.mode = Mode::Paused { unit: unit.clone(), since: Since::default().step(now, pressure) };
@@ -282,7 +343,7 @@ mod tests {
     const SIZES: [u64; 5] = [10 << 20, 150 << 20, 400 << 20, 600 << 20, 4 << 30];
 
     fn key(pid: u32) -> UnitKey {
-        UnitKey { cgroup: "app.slice/tab.scope".to_owned(), pid, start_ticks: u64::from(pid) * 7 }
+        UnitKey { cgroup: format!("app.slice/tab-{}.scope", pid % 3), pid, start_ticks: u64::from(pid) * 7 }
     }
 
     fn random_units(rng: &mut Rng) -> Vec<Unit> {
@@ -480,7 +541,15 @@ mod tests {
                     out
                 } else {
                     let pressure = random_pressure(&mut rng, &mut critical, &mut stalled, &mut calm);
-                    let out = guard.tick(now, pressure, &units);
+                    let seen: Vec<Unit> = match guard.look(now, pressure) {
+                        Look::Nothing => Vec::new(),
+                        Look::Paused(cgroup) => {
+                            assert_eq!(Some(&cgroup), held.as_ref().map(|k| &k.cgroup), "seed {seed}");
+                            units.iter().filter(|u| u.key.cgroup == cgroup).cloned().collect()
+                        }
+                        Look::All => units.clone(),
+                    };
+                    let out = guard.tick(now, pressure, &seen);
                     model.tick(now, pressure, &units, &out);
                     out
                 };
