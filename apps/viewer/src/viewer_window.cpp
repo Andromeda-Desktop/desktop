@@ -4054,7 +4054,7 @@ namespace viewer {
     m_window.presentAlert({.title = i18n::tr("viewer.print.failed", "name", title()),
                            .titleEllipsize = TextEllipsize::Middle,
                            .body = i18n::tr(reason),
-                           .buttons = {{.text = i18n::tr("common.actions.close"), .variant = ButtonVariant::Primary,
+                           .buttons = {{.text = i18n::tr("viewer.tabs.close"), .variant = ButtonVariant::Primary,
                                         .onClick = [this] { m_window.dismissSheet(); }}}},
                           [this] { m_window.dismissSheet(); });
   }
