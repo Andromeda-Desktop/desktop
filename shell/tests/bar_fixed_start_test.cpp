@@ -51,6 +51,9 @@ int main() {
   const Lane center{"start", "search_pill", "task_view", "windows_taskbar"};
   const Lane own{std::string(kBeforeStart)};
   expect(applies(own, center), "the layout's own row");
+  expect(applies(Lane{std::string(kStats), std::string(kBeforeStart)}, center), "the row with its stats");
+  expect(!applies(Lane{std::string(kBeforeStart), std::string(kStats)}, center), "the stats moved behind the live places");
+  expect(!applies(Lane{std::string(kStats)}, center), "only the stats left of Start");
   expect(!applies(Lane{}, center), "nothing left of Start");
   expect(!applies(Lane{std::string(kBeforeStart), "media"}, center), "something added left of Start");
   expect(!applies(own, Lane{"windows_taskbar", "start"}), "Start moved behind the apps");

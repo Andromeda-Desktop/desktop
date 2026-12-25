@@ -63,6 +63,7 @@ namespace settings {
           {"session", "Power Menu"},        {"wallpaper", "Wallpaper"},
           {"shelf", "Files Shelf"},
           {"live", "Everything Live"},
+          {"stats", "Computer Stats"},
           {"display-mode", "Display Mode"},
       };
       const std::string panel = firstWord(rest);

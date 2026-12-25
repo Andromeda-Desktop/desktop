@@ -29,6 +29,7 @@
 #include "shell/bar/widgets/launcher_widget.h"
 #include "shell/bar/widgets/launcher_widget_definition.h"
 #include "shell/bar/widgets/live_pill_widget.h"
+#include "shell/bar/widgets/stats_widget_definition.h"
 #include "shell/bar/widgets/live_pill_widget_definition.h"
 #include "shell/bar/widgets/live_places_widget.h"
 #include "shell/bar/widgets/lock_keys_widget.h"
@@ -537,6 +538,28 @@ std::unique_ptr<Widget> WidgetFactory::create(
             return createWidget<SpacerWidget>(
                 context.contentScale, context.verticalBar,
                 spacerWidgetDefinition().resolve(context.config, context.settingContext)
+            );
+          }},
+      {"stats", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
+            if (f.m_sysmon == nullptr || context.verticalBar) {
+              return std::unique_ptr<Widget>{};
+            }
+            const auto& bars = f.m_configService.config().bars;
+            const auto bar = std::ranges::find(bars, context.barName, &BarConfig::name);
+            const StatsWidget::Form form = bar == bars.end() || bar->islands ? StatsWidget::Form::Pill
+                : static_cast<float>(bar->thickness) >= Tokens::sizeControlL ? StatsWidget::Form::Place
+                                                                             : StatsWidget::Form::Capsule;
+            return createWidget<StatsWidget>(
+                context.contentScale, form,
+                StatsWidget::Services{
+                    .monitor = f.m_sysmon,
+                    .upower = f.m_upower,
+                    .config = f.m_configService,
+                    .platform = f.m_platform,
+                    .renderContext = f.m_renderContext,
+                },
+                context.output, context.barPosition,
+                statsWidgetDefinition().resolve(context.config, context.settingContext)
             );
           }},
       {"taskbar", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {

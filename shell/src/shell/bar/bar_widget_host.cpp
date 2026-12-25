@@ -20,6 +20,8 @@
 #include "shell/bar/bar_symbol_margin.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
+#include "shell/bar/widgets/stats_widget.h"
+#include "shell/bar/widgets/live_places_widget.h"
 #include "shell/bar/widgets/plugin_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "shell/bar/widgets/window_menu_widget.h"
@@ -379,6 +381,17 @@ void Bar::populateWidgets(BarInstance& instance) {
           !bar.islands && tasks && tasks->configName() == "windows_taskbar") {
         tasks->setAppMenu(makeArrow(*tasks, true));
         break;
+      }
+    }
+  }
+
+  for (const auto* lane : {&instance.startWidgets, &instance.endWidgets}) {
+    const bool stats = std::ranges::any_of(*lane, [](const auto& widget) {
+      return dynamic_cast<const StatsWidget*>(widget.get()) != nullptr;
+    });
+    for (const auto& widget : *lane) {
+      if (auto* live = dynamic_cast<LivePlacesWidget*>(widget.get()); live != nullptr) {
+        live->setBesideStats(stats);
       }
     }
   }

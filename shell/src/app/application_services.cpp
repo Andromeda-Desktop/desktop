@@ -769,6 +769,9 @@ void Application::applyPowerSourceProfile() {
   const UPowerState& power = upower()->state();
   const bool onBattery = power.onBattery;
   m_idleManager.setOnBattery(onBattery);
+  if (m_systemMonitor != nullptr) {
+    m_systemMonitor->setOnBattery(onBattery);
+  }
   if (m_profileAppliedOnBattery == onBattery) {
     return;
   }
@@ -3007,5 +3010,6 @@ void Application::syncFullscreenOutputs() {
       fullscreen.push_back(output.output);
     }
   }
+  m_bar.setFullscreenOutputs(fullscreen);
   m_liveActivity.setFullscreenOutputs(std::move(fullscreen));
 }
