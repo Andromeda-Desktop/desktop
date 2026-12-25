@@ -29,6 +29,11 @@
   "bar": {
     "screenshot": {
       "fullscreen": "الشاشة كاملة",
+      "markup-failed": "لم تُفتح نافذة التعليق التوضيحي",
+      "markup-failed-body": "سُلّمت لقطة الشاشة كما التُقطت.",
+      "markup-reopen": "افتح مجدداً",
+      "markup-stopped": "توقفت نافذة التعليق التوضيحي",
+      "markup-stopped-body": "فُقدت علاماتك، لذا لم يُنسخ أو يُحفظ شيء.",
       "overlay-alloc-failed": "تعذر عرض غطاء لقطة الشاشة (هل نفدت VRAM من وحدة معالجة الرسوميات؟)",
       "region": "تحديد منطقة"
     },
@@ -131,6 +136,31 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "كل الشاشات",
+    "area": "منطقة",
+    "capture": "التقاط",
+    "copy": "نسخ فوراً",
+    "hidden": "مخفي",
+    "name": "لقطة شاشة",
+    "options": "خيارات",
+    "other-folder": "غيره في الإعدادات…",
+    "photo": "صورة",
+    "pointer": "المؤشر",
+    "same-area": "نفس المنطقة السابقة",
+    "save-in": "حفظ في",
+    "screen": "شاشة",
+    "seconds": "{seconds} ث",
+    "selection": {
+      "area": "المنطقة المحددة، {size} بكسل",
+      "screen": "الشاشة المحددة {screen}",
+      "window": "النافذة المحددة، {size} بكسل"
+    },
+    "shown": "ظاهر",
+    "stop-timer": "إيقاف المؤقت، تبقّت {seconds} ث",
+    "timer": "المؤقت",
+    "window": "نافذة"
   },
   "clipboard": {
     "actions": {
@@ -881,6 +911,23 @@
       "power-saver": "موفّر الطاقة"
     }
   },
+  "recording": {
+    "disk-full": "القرص شبه ممتلئ.",
+    "export-failed": "تعذر حفظ الجزء المقصوص",
+    "failed": "فشل التسجيل",
+    "leave-out-unavailable": "لا يمكن استبعاد نافذة بعد.",
+    "outside-screen": "المنطقة ليست على شاشة.",
+    "saved": "حُفظ التسجيل",
+    "saved-opus": "{file}\nصوته بصيغة Opus. بعض المشغّلات لا تشغّل ذلك داخل MP4.",
+    "source-gone": "اختفت النافذة أو الشاشة.",
+    "stop": "إيقاف",
+    "trim": {
+      "gif": "GIF",
+      "save": "حفظ",
+      "title": "قص",
+      "video": "فيديو"
+    }
+  },
   "session": {
     "actions": {
       "custom": "مخصص",
@@ -1403,6 +1450,14 @@
         "top-center": "أعلى الوسط",
         "top-left": "أعلى اليسار",
         "top-right": "أعلى اليمين"
+      },
+      "screenshot": {
+        "timer": {
+          "10": "10 ثوانٍ",
+          "3": "3 ثوانٍ",
+          "5": "5 ثوانٍ",
+          "off": "متوقف"
+        }
       },
       "shell": {
         "panel-placement": {
@@ -2998,6 +3053,10 @@
           "description": "تضمين مؤشر الفأرة في لقطات الشاشة",
           "label": "إظهار المؤشر"
         },
+        "screenshot-timer": {
+          "description": "الانتظار هذه المدة، مع استمرار حركة الشاشات، قبل أن يلتقط شريط لقطة الشاشة الصورة",
+          "label": "المؤقت"
+        },
         "settings-window-translucent": {
           "description": "جعل خلفية الإعدادات شفافة جزئياً لتأثيرات مدير النوافذ",
           "label": "خلفية إعدادات شفافة"
@@ -3190,6 +3249,10 @@
       "actions": {
         "command-placeholder": "أمر واجهة الأوامر",
         "commands": {
+          "screenshot": {
+            "description": "اختر منطقة أو نافذة أو شاشة في شريط لقطة الشاشة",
+            "label": "شريط لقطة الشاشة"
+          },
           "bar-auto-hide-set": {
             "description": "تعيين حالة الإخفاء التلقائي لشريط ما",
             "label": "ضبط الإخفاء التلقائي للشريط"

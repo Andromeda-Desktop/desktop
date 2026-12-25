@@ -2725,7 +2725,7 @@ namespace andromeda {
     if (dsk == nullptr || dsk->captureExcluded().empty() || m_server->sessionLocked()) {
       return false;
     }
-    return m_server->outputCaptureListening(m_output)
+    return stillCapturingPhase(m_freeze->phase()) || m_server->outputCaptureListening(m_output)
         || std::ranges::any_of(m_server->outputs(), [this](const auto& output) {
              return output->m_mirrorSource == this && m_server->outputCaptureListening(output->m_output);
            });

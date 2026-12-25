@@ -29,6 +29,11 @@
   "bar": {
     "screenshot": {
       "fullscreen": "Pantalla completa",
+      "markup-failed": "No se abrió la ventana de marcado",
+      "markup-failed-body": "La captura de pantalla se entregó tal como se tomó.",
+      "markup-reopen": "Abrir de nuevo",
+      "markup-stopped": "La ventana de marcado se detuvo",
+      "markup-stopped-body": "Se perdieron tus marcas, así que no se copió ni se guardó nada.",
       "overlay-alloc-failed": "No se pudo mostrar la superposición de captura de pantalla (¿la GPU se quedó sin memoria de vídeo?)",
       "region": "Seleccione la región"
     },
@@ -135,6 +140,31 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "Todas las pantallas",
+    "area": "Área",
+    "capture": "Capturar",
+    "copy": "Copiar al instante",
+    "hidden": "Oculto",
+    "name": "Captura de pantalla",
+    "options": "Opciones",
+    "other-folder": "Otra en Ajustes…",
+    "photo": "Foto",
+    "pointer": "Puntero",
+    "same-area": "Misma área que la última vez",
+    "save-in": "Guardar en",
+    "screen": "Pantalla",
+    "seconds": "{seconds} s",
+    "selection": {
+      "area": "Área seleccionada, {size} píxeles",
+      "screen": "Pantalla seleccionada {screen}",
+      "window": "Ventana seleccionada, {size} píxeles"
+    },
+    "shown": "Visible",
+    "stop-timer": "Detener el temporizador, quedan {seconds} s",
+    "timer": "Temporizador",
+    "window": "Ventana"
   },
   "clipboard": {
     "actions": {
@@ -939,6 +969,23 @@
       "power-saver": "Ahorro de energía"
     }
   },
+  "recording": {
+    "disk-full": "El disco está casi lleno.",
+    "export-failed": "No se pudo guardar la parte recortada",
+    "failed": "La grabación falló",
+    "leave-out-unavailable": "Todavía no se puede excluir una ventana.",
+    "outside-screen": "El área no está en una pantalla.",
+    "saved": "Grabación guardada",
+    "saved-opus": "{file}\nEl audio es Opus. Algunos reproductores no pueden reproducirlo en un MP4.",
+    "source-gone": "La ventana o la pantalla ya no está.",
+    "stop": "Detener",
+    "trim": {
+      "gif": "GIF",
+      "save": "Guardar",
+      "title": "Recortar",
+      "video": "Vídeo"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Personalizado",
@@ -1484,6 +1531,14 @@
         "top-center": "Centro superior",
         "top-left": "Superior izquierda",
         "top-right": "Superior derecha"
+      },
+      "screenshot": {
+        "timer": {
+          "10": "10 segundos",
+          "3": "3 segundos",
+          "5": "5 segundos",
+          "off": "Apagado"
+        }
       },
       "shell": {
         "panel-placement": {
@@ -3229,6 +3284,10 @@
           "description": "Copiar y guardar en la región superpuesta entrega inmediatamente; Enter y Espacio aún abren el editor",
           "label": "Omitir editor al copiar o guardar"
         },
+        "screenshot-timer": {
+          "description": "Esperar este tiempo, con las pantallas en movimiento, antes de que la barra de captura tome la imagen",
+          "label": "Temporizador"
+        },
         "settings-expand-all-groups": {
           "description": "Abrir todos los grupos de configuración expandidos en lugar de solo el primero de cada página.",
           "label": "Expandir todos los grupos de configuración"
@@ -3760,6 +3819,10 @@
           "power-set": {
             "description": "Configurar el perfil de energía de UPower (por ejemplo, rendimiento, equilibrado, ahorro de energía)",
             "label": "Configurar el perfil de energía"
+          },
+          "screenshot": {
+            "description": "Elige un área, una ventana o una pantalla en la barra de captura",
+            "label": "Barra de captura"
           },
           "screenshot-annotate": {
             "description": "Congelar la pantalla y anotarla, luego copiar o guardar",

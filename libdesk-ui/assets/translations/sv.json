@@ -29,6 +29,11 @@
   "bar": {
     "screenshot": {
       "fullscreen": "Fullskärm",
+      "markup-failed": "Markeringsfönstret öppnades inte",
+      "markup-failed-body": "Skärmbilden levererades som den togs.",
+      "markup-reopen": "Öppna igen",
+      "markup-stopped": "Markeringsfönstret stoppades",
+      "markup-stopped-body": "Dina markeringar gick förlorade, så inget kopierades eller sparades.",
       "overlay-alloc-failed": "Kunde inte visa skärmbildsverktyget (GPU slut på minne?)",
       "region": "Välj område"
     },
@@ -128,6 +133,31 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "Alla skärmar",
+    "area": "Område",
+    "capture": "Fånga",
+    "copy": "Kopiera direkt",
+    "hidden": "Dold",
+    "name": "Skärmbild",
+    "options": "Alternativ",
+    "other-folder": "Annan i Inställningar…",
+    "photo": "Foto",
+    "pointer": "Pekare",
+    "same-area": "Samma område som senast",
+    "save-in": "Spara i",
+    "screen": "Skärm",
+    "seconds": "{seconds} s",
+    "selection": {
+      "area": "Valt område, {size} pixlar",
+      "screen": "Vald skärm {screen}",
+      "window": "Valt fönster, {size} pixlar"
+    },
+    "shown": "Visad",
+    "stop-timer": "Stoppa timern, {seconds} s kvar",
+    "timer": "Timer",
+    "window": "Fönster"
   },
   "clipboard": {
     "actions": {
@@ -778,6 +808,23 @@
       "power-saver": "Batterisparläge"
     }
   },
+  "recording": {
+    "disk-full": "Disken är nästan full.",
+    "export-failed": "Kunde inte spara den klippta delen",
+    "failed": "Inspelningen misslyckades",
+    "leave-out-unavailable": "Ett fönster kan inte utelämnas ännu.",
+    "outside-screen": "Området är inte på en skärm.",
+    "saved": "Inspelning sparad",
+    "saved-opus": "{file}\nLjudet är Opus. Vissa spelare kan inte spela det i en MP4.",
+    "source-gone": "Fönstret eller skärmen är borta.",
+    "stop": "Stoppa",
+    "trim": {
+      "gif": "GIF",
+      "save": "Spara",
+      "title": "Klipp",
+      "video": "Video"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Anpassad",
@@ -883,6 +930,14 @@
       }
     },
     "options": {
+      "screenshot": {
+        "timer": {
+          "10": "10 sekunder",
+          "3": "3 sekunder",
+          "5": "5 sekunder",
+          "off": "Av"
+        }
+      },
       "control-center": {
         "sidebar": {
           "compact": "Kompakt"
@@ -984,6 +1039,10 @@
         }
       },
       "shell": {
+        "screenshot-timer": {
+          "description": "Vänta så här länge, med skärmarna i rörelse, innan skärmbildsfältet tar bilden",
+          "label": "Timer"
+        },
         "osd-kinds-caffeine": {
           "description": "Visa ett OSD-popup när koffein (inaktivitetsspärr) byter läge",
           "label": "Koffein"
@@ -997,6 +1056,14 @@
       }
     },
     "widgets": {
+      "actions": {
+        "commands": {
+          "screenshot": {
+            "description": "Välj ett område, ett fönster eller en skärm i skärmbildsfältet",
+            "label": "Skärmbildsfält"
+          }
+        }
+      },
       "map-placeholders": {
         "effects-profile-name": "Profilnamn",
         "glyph-name": "Glyfnamn",

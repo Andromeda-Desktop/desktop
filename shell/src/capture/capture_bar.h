@@ -72,6 +72,8 @@ namespace capture {
       bool severalScreens = false;
       // The still knows the windows.
       bool windows = false;
+      // The text of the held screens can be read.
+      bool text = false;
       BarSettings settings;
     };
 
@@ -107,6 +109,8 @@ namespace capture {
 
     void buildBar();
     void buildMenu();
+    // Text is copied when the frame is drawn: nothing is saved, so those buttons are away.
+    void showSaving();
     void open(Page page);
     void act(std::function<void()> action);
 
@@ -115,6 +119,8 @@ namespace capture {
     Flex* m_bar = nullptr;
     Flex* m_menu = nullptr;
     Button* m_options = nullptr;
+    // From the last separator of the bar to its end.
+    std::vector<Node*> m_saving;
     Page m_page = Page::Closed;
     View m_view;
     float m_uiScale = 1.0F;

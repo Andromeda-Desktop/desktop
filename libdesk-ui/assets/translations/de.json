@@ -29,6 +29,11 @@
   "bar": {
     "screenshot": {
       "fullscreen": "Vollbild",
+      "markup-failed": "Das Markierungsfenster wurde nicht geöffnet",
+      "markup-failed-body": "Der Screenshot wurde unverändert übergeben.",
+      "markup-reopen": "Erneut öffnen",
+      "markup-stopped": "Das Markierungsfenster wurde beendet",
+      "markup-stopped-body": "Deine Markierungen gingen verloren, daher wurde nichts kopiert oder gespeichert.",
       "overlay-alloc-failed": "Screenshot-Overlay konnte nicht angezeigt werden (GPU hat keinen Videospeicher mehr?)",
       "region": "Bereich auswählen"
     },
@@ -130,6 +135,31 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "Alle Bildschirme",
+    "area": "Bereich",
+    "capture": "Aufnehmen",
+    "copy": "Sofort kopieren",
+    "hidden": "Ausgeblendet",
+    "name": "Screenshot",
+    "options": "Optionen",
+    "other-folder": "Anderer in Einstellungen…",
+    "photo": "Foto",
+    "pointer": "Zeiger",
+    "same-area": "Gleicher Bereich wie zuletzt",
+    "save-in": "Speichern in",
+    "screen": "Bildschirm",
+    "seconds": "{seconds} s",
+    "selection": {
+      "area": "Ausgewählter Bereich, {size} Pixel",
+      "screen": "Ausgewählter Bildschirm {screen}",
+      "window": "Ausgewähltes Fenster, {size} Pixel"
+    },
+    "shown": "Eingeblendet",
+    "stop-timer": "Timer stoppen, noch {seconds} s",
+    "timer": "Timer",
+    "window": "Fenster"
   },
   "clipboard": {
     "actions": {
@@ -875,6 +905,23 @@
       "power-saver": "Energiesparen"
     }
   },
+  "recording": {
+    "disk-full": "Die Festplatte ist fast voll.",
+    "export-failed": "Geschnittener Teil konnte nicht gespeichert werden",
+    "failed": "Aufnahme fehlgeschlagen",
+    "leave-out-unavailable": "Ein Fenster kann noch nicht ausgeschlossen werden.",
+    "outside-screen": "Der Bereich liegt nicht auf einem Bildschirm.",
+    "saved": "Aufnahme gespeichert",
+    "saved-opus": "{file}\nDer Ton ist Opus. Manche Player können das in einer MP4-Datei nicht abspielen.",
+    "source-gone": "Das Fenster oder der Bildschirm ist weg.",
+    "stop": "Stoppen",
+    "trim": {
+      "gif": "GIF",
+      "save": "Speichern",
+      "title": "Schneiden",
+      "video": "Video"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Benutzerdefiniert",
@@ -1406,6 +1453,14 @@
         "top-center": "Oben mittig",
         "top-left": "Oben links",
         "top-right": "Oben rechts"
+      },
+      "screenshot": {
+        "timer": {
+          "10": "10 Sekunden",
+          "3": "3 Sekunden",
+          "5": "5 Sekunden",
+          "off": "Aus"
+        }
       },
       "shell": {
         "panel-placement": {
@@ -2989,6 +3044,10 @@
           "description": "Zeige den Mauszeiger in Screenshots an",
           "label": "Cursor anzeigen"
         },
+        "screenshot-timer": {
+          "description": "So lange bei laufenden Bildschirmen warten, bevor die Screenshot-Leiste aufnimmt",
+          "label": "Timer"
+        },
         "settings-window-translucent": {
           "description": "Mache den Einstellungs-Hintergrund transluzent für Compositor-Effekte",
           "label": "Transluzenter Einstellungs-Hintergrund"
@@ -3176,6 +3235,12 @@
     "widgets": {
       "actions": {
         "command-placeholder": "Shell-Befehl",
+        "commands": {
+          "screenshot": {
+            "description": "Bereich, Fenster oder Bildschirm in der Screenshot-Leiste wählen",
+            "label": "Screenshot-Leiste"
+          }
+        },
         "default": "Standard",
         "disabled": "Deaktiviert",
         "run-command": "Befehl ausführen…",

@@ -29,6 +29,11 @@
   "bar": {
     "screenshot": {
       "fullscreen": "Celá obrazovka",
+      "markup-failed": "Okno anotací se neotevřelo",
+      "markup-failed-body": "Snímek obrazovky byl předán tak, jak byl pořízen.",
+      "markup-reopen": "Otevřít znovu",
+      "markup-stopped": "Okno anotací se zastavilo",
+      "markup-stopped-body": "Vaše značky byly ztraceny, takže se nic nezkopírovalo ani neuložilo.",
       "region": "Vybrat oblast"
     },
     "widgets": {
@@ -112,6 +117,31 @@
         "off": "Počasí vypnuto"
       }
     }
+  },
+  "capture": {
+    "all-screens": "Všechny obrazovky",
+    "area": "Oblast",
+    "capture": "Zachytit",
+    "copy": "Ihned zkopírovat",
+    "hidden": "Skrytý",
+    "name": "Snímek obrazovky",
+    "options": "Možnosti",
+    "other-folder": "Jiná v Nastavení…",
+    "photo": "Foto",
+    "pointer": "Kurzor",
+    "same-area": "Stejná oblast jako minule",
+    "save-in": "Uložit do",
+    "screen": "Obrazovka",
+    "seconds": "{seconds} s",
+    "selection": {
+      "area": "Vybraná oblast, {size} pixelů",
+      "screen": "Vybraná obrazovka {screen}",
+      "window": "Vybrané okno, {size} pixelů"
+    },
+    "shown": "Viditelný",
+    "stop-timer": "Zastavit časovač, zbývá {seconds} s",
+    "timer": "Časovač",
+    "window": "Okno"
   },
   "clipboard": {
     "actions": {
@@ -784,6 +814,23 @@
       "power-saver": "Úsporný režim"
     }
   },
+  "recording": {
+    "disk-full": "Disk je téměř plný.",
+    "export-failed": "Oříznutou část se nepodařilo uložit",
+    "failed": "Nahrávání selhalo",
+    "leave-out-unavailable": "Okno zatím nelze vynechat.",
+    "outside-screen": "Oblast není na žádné obrazovce.",
+    "saved": "Nahrávka uložena",
+    "saved-opus": "{file}\nZvuk je ve formátu Opus. Některé přehrávače jej v MP4 nepřehrají.",
+    "source-gone": "Okno nebo obrazovka zmizely.",
+    "stop": "Zastavit",
+    "trim": {
+      "gif": "GIF",
+      "save": "Uložit",
+      "title": "Oříznout",
+      "video": "Video"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Vlastní",
@@ -1218,6 +1265,14 @@
         "top-center": "Nahoře uprostřed",
         "top-left": "Nahoře vlevo",
         "top-right": "Nahoře vpravo"
+      },
+      "screenshot": {
+        "timer": {
+          "10": "10 sekund",
+          "3": "3 sekundy",
+          "5": "5 sekund",
+          "off": "Vypnuto"
+        }
       },
       "shell": {
         "panel-placement": {
@@ -2486,6 +2541,10 @@
           "description": "Zapisovat snímky obrazovky jako soubory PNG do výstupní složky",
           "label": "Uložit do souboru"
         },
+        "screenshot-timer": {
+          "description": "Počkat tuto dobu, zatímco obrazovky běží, než lišta snímků pořídí snímek",
+          "label": "Časovač"
+        },
         "show-location": {
           "description": "Zobrazit název polohy ve widgetech počasí",
           "label": "Zobrazit polohu"
@@ -2639,6 +2698,14 @@
       "variant-label": "Styl tlačítka"
     },
     "widgets": {
+      "actions": {
+        "commands": {
+          "screenshot": {
+            "description": "Vyberte oblast, okno nebo obrazovku v liště snímků",
+            "label": "Lišta snímků"
+          }
+        }
+      },
       "instances": {
         "cpu": "CPU",
         "date": "Datum",

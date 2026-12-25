@@ -29,6 +29,11 @@
   "bar": {
     "screenshot": {
       "fullscreen": "Pełny ekran",
+      "markup-failed": "Okno adnotacji nie otworzyło się",
+      "markup-failed-body": "Zrzut ekranu został przekazany w postaci, w jakiej został zrobiony.",
+      "markup-reopen": "Otwórz ponownie",
+      "markup-stopped": "Okno adnotacji zostało zatrzymane",
+      "markup-stopped-body": "Twoje oznaczenia przepadły, więc nic nie zostało skopiowane ani zapisane.",
       "overlay-alloc-failed": "Nie można było pokazać nakładki od robienia zrzutu ekranu (GPU nie ma wolnej pamięci?)",
       "region": "Wybierz obszar"
     },
@@ -131,6 +136,31 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "Wszystkie ekrany",
+    "area": "Obszar",
+    "capture": "Przechwyć",
+    "copy": "Kopiuj od razu",
+    "hidden": "Ukryty",
+    "name": "Zrzut ekranu",
+    "options": "Opcje",
+    "other-folder": "Inny w Ustawieniach…",
+    "photo": "Zdjęcie",
+    "pointer": "Kursor",
+    "same-area": "Ten sam obszar co ostatnio",
+    "save-in": "Zapisz w",
+    "screen": "Ekran",
+    "seconds": "{seconds} s",
+    "selection": {
+      "area": "Wybrany obszar, {size} pikseli",
+      "screen": "Wybrany ekran {screen}",
+      "window": "Wybrane okno, {size} pikseli"
+    },
+    "shown": "Widoczny",
+    "stop-timer": "Zatrzymaj minutnik, zostało {seconds} s",
+    "timer": "Minutnik",
+    "window": "Okno"
   },
   "clipboard": {
     "actions": {
@@ -740,6 +770,23 @@
       "power-saver": "Oszczędzanie energii"
     }
   },
+  "recording": {
+    "disk-full": "Dysk jest prawie pełny.",
+    "export-failed": "Nie udało się zapisać przyciętej części",
+    "failed": "Nagrywanie nie powiodło się",
+    "leave-out-unavailable": "Nie można jeszcze pominąć okna.",
+    "outside-screen": "Obszar nie znajduje się na ekranie.",
+    "saved": "Nagranie zapisane",
+    "saved-opus": "{file}\nDźwięk jest w formacie Opus. Niektóre odtwarzacze nie odtwarzają go w pliku MP4.",
+    "source-gone": "Okno lub ekran zniknęły.",
+    "stop": "Zatrzymaj",
+    "trim": {
+      "gif": "GIF",
+      "save": "Zapisz",
+      "title": "Przytnij",
+      "video": "Wideo"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Niestandardowy",
@@ -1126,6 +1173,14 @@
         "top-center": "Środek u góry",
         "top-left": "Lewy górny róg",
         "top-right": "Prawy górny róg"
+      },
+      "screenshot": {
+        "timer": {
+          "10": "10 sekund",
+          "3": "3 sekundy",
+          "5": "5 sekund",
+          "off": "Wyłączone"
+        }
       },
       "shell": {
         "panel-placement": {
@@ -2175,6 +2230,10 @@
           "description": "Zapisuj zrzuty ekranu jako pliki PNG w katalog wyjścia",
           "label": "Zapisz do pliku"
         },
+        "screenshot-timer": {
+          "description": "Czekaj tyle czasu przy działających ekranach, zanim pasek zrzutu wykona zdjęcie",
+          "label": "Minutnik"
+        },
         "show-location": {
           "description": "Pokazuj nazwę lokalizacji w widżetach pogody",
           "label": "Pokaż lokalizację"
@@ -2326,6 +2385,14 @@
       "variant-label": "Styl przycisku"
     },
     "widgets": {
+      "actions": {
+        "commands": {
+          "screenshot": {
+            "description": "Wybierz obszar, okno lub ekran na pasku zrzutu ekranu",
+            "label": "Pasek zrzutu ekranu"
+          }
+        }
+      },
       "instances": {
         "cpu": "CPU",
         "date": "Data",

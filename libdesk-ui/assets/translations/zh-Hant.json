@@ -29,6 +29,11 @@
   "bar": {
     "screenshot": {
       "fullscreen": "全螢幕",
+      "markup-failed": "標記視窗無法開啟",
+      "markup-failed-body": "截圖已按拍攝原樣送出。",
+      "markup-reopen": "重新開啟",
+      "markup-stopped": "標記視窗已停止",
+      "markup-stopped-body": "您的標記已遺失，因此未複製或儲存任何內容。",
       "overlay-alloc-failed": "無法顯示截圖疊加層 ( GPU 記憶體不足? )",
       "region": "選擇區域"
     },
@@ -130,6 +135,31 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "所有螢幕",
+    "area": "區域",
+    "capture": "擷取",
+    "copy": "立即複製",
+    "hidden": "隱藏",
+    "name": "截圖",
+    "options": "選項",
+    "other-folder": "在設定中選擇其他…",
+    "photo": "相片",
+    "pointer": "指標",
+    "same-area": "上次的區域",
+    "save-in": "儲存至",
+    "screen": "螢幕",
+    "seconds": "{seconds} 秒",
+    "selection": {
+      "area": "已選區域，{size} 像素",
+      "screen": "已選螢幕 {screen}",
+      "window": "已選視窗，{size} 像素"
+    },
+    "shown": "顯示",
+    "stop-timer": "停止計時，剩餘 {seconds} 秒",
+    "timer": "計時器",
+    "window": "視窗"
   },
   "clipboard": {
     "actions": {
@@ -826,6 +856,23 @@
       "power-saver": "省電"
     }
   },
+  "recording": {
+    "disk-full": "磁碟空間即將用盡。",
+    "export-failed": "無法儲存剪輯部分",
+    "failed": "錄影失敗",
+    "leave-out-unavailable": "暫不支援排除視窗。",
+    "outside-screen": "區域不在螢幕內。",
+    "saved": "錄影已儲存",
+    "saved-opus": "{file}\n音訊為 Opus 格式，部分播放器無法在 MP4 中播放。",
+    "source-gone": "視窗或螢幕已消失。",
+    "stop": "停止",
+    "trim": {
+      "gif": "GIF",
+      "save": "儲存",
+      "title": "剪輯",
+      "video": "影片"
+    }
+  },
   "session": {
     "actions": {
       "custom": "自訂",
@@ -842,6 +889,34 @@
     }
   },
   "settings": {
+    "options": {
+      "screenshot": {
+        "timer": {
+          "10": "10 秒",
+          "3": "3 秒",
+          "5": "5 秒",
+          "off": "關閉"
+        }
+      }
+    },
+    "schema": {
+      "shell": {
+        "screenshot-timer": {
+          "description": "在截圖列拍攝前保持畫面活動並等待此時長",
+          "label": "計時器"
+        }
+      }
+    },
+    "widgets": {
+      "actions": {
+        "commands": {
+          "screenshot": {
+            "description": "在截圖列中選擇區域、視窗或螢幕",
+            "label": "截圖列"
+          }
+        }
+      }
+    },
     "actions": {
       "reset": "恢復預設值"
     },

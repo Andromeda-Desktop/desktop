@@ -579,8 +579,7 @@ namespace {
     } else if (action == "dsk-glass-mask" || action == "dsk-glass-front" || action == "dsk-glass-opacity") {
       // dsk-glass-mask <label> <x> <y> <w> <h>: glass in the shape of that box inset by 4 px; a zero size removes it.
       // dsk-glass-front <label> <alpha>: a front over the left half of the mask's box; -1 removes it.
-      // dsk-glass-opacity <label> <percent>.
-      // Mask and front need LAYER_DSK_VERSION=35; opacity needs LAYER_DSK_VERSION=37.
+      // dsk-glass-opacity <label> <percent>: needs LAYER_DSK_VERSION=37, the others 35.
       if (state.dskManager == nullptr) {
         state.failed = state.closed = true;
         return;

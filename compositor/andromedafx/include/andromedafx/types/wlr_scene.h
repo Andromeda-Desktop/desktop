@@ -1623,6 +1623,7 @@ struct wlr_scene_output_state_options {
 
   /**
    * Receives a copy of the composed frame as the display encodes it, without output effects and software cursors.
+   * With `hide_capture_excluded` it leaves the excluded nodes out, and is not written when that fails.
    * Redraws the whole frame and keeps it off planes. Its size is that of the frame. `still_written` must be set.
    */
   struct wlr_buffer* still;

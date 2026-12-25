@@ -710,6 +710,15 @@ bool Dock::visibleOn(wl_output* output) const {
   });
 }
 
+int Dock::reservedBottom(wl_output* output) const {
+  for (const auto& inst : m_instances) {
+    if (inst->output == output && inst->surface && inst->config.position == DockEdge::Bottom) {
+      return std::max(0, inst->surface->exclusiveZone());
+    }
+  }
+  return 0;
+}
+
 float Dock::bottomReach(wl_output* output) const {
   float reach = 0.0F;
   for (const auto& inst : m_instances) {
@@ -725,15 +734,6 @@ float Dock::bottomReach(wl_output* output) const {
     reach = std::max(reach, static_cast<float>(inst->outputLogicalHeight) - panel.y);
   }
   return reach;
-}
-
-int Dock::reservedBottom(wl_output* output) const {
-  for (const auto& inst : m_instances) {
-    if (inst->output == output && inst->surface && inst->config.position == DockEdge::Bottom) {
-      return std::max(0, inst->surface->exclusiveZone());
-    }
-  }
-  return 0;
 }
 
 void Dock::shelfChanged() {

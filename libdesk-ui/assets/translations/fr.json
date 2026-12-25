@@ -29,6 +29,11 @@
   "bar": {
     "screenshot": {
       "fullscreen": "Plein écran",
+      "markup-failed": "La fenêtre d'annotation ne s'est pas ouverte",
+      "markup-failed-body": "La capture d'écran a été livrée telle qu'elle a été prise.",
+      "markup-reopen": "Rouvrir",
+      "markup-stopped": "La fenêtre d'annotation s'est arrêtée",
+      "markup-stopped-body": "Vos annotations ont été perdues, rien n'a donc été copié ni enregistré.",
       "overlay-alloc-failed": "Ne peut pas afficher la capture d'écran (le GPU n'as plus de mémoire disponible ?)",
       "region": "Choisir une région"
     },
@@ -135,6 +140,31 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "Tous les écrans",
+    "area": "Zone",
+    "capture": "Capturer",
+    "copy": "Copier aussitôt",
+    "hidden": "Masqué",
+    "name": "Capture d'écran",
+    "options": "Options",
+    "other-folder": "Autre dans Paramètres…",
+    "photo": "Photo",
+    "pointer": "Pointeur",
+    "same-area": "Même zone que la dernière fois",
+    "save-in": "Enregistrer dans",
+    "screen": "Écran",
+    "seconds": "{seconds} s",
+    "selection": {
+      "area": "Zone sélectionnée, {size} pixels",
+      "screen": "Écran sélectionné {screen}",
+      "window": "Fenêtre sélectionnée, {size} pixels"
+    },
+    "shown": "Affiché",
+    "stop-timer": "Arrêter le minuteur, {seconds} s restantes",
+    "timer": "Minuteur",
+    "window": "Fenêtre"
   },
   "clipboard": {
     "actions": {
@@ -922,6 +952,23 @@
       "power-saver": "Économie"
     }
   },
+  "recording": {
+    "disk-full": "Le disque est presque plein.",
+    "export-failed": "Impossible d'enregistrer la partie découpée",
+    "failed": "L'enregistrement a échoué",
+    "leave-out-unavailable": "Impossible d'exclure une fenêtre pour le moment.",
+    "outside-screen": "La zone n'est sur aucun écran.",
+    "saved": "Enregistrement sauvegardé",
+    "saved-opus": "{file}\nSon audio est en Opus. Certains lecteurs ne peuvent pas le lire dans un MP4.",
+    "source-gone": "La fenêtre ou l'écran a disparu.",
+    "stop": "Arrêter",
+    "trim": {
+      "gif": "GIF",
+      "save": "Enregistrer",
+      "title": "Découper",
+      "video": "Vidéo"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Personnalisé",
@@ -1412,6 +1459,14 @@
         "top-center": "Haut centre",
         "top-left": "Haut gauche",
         "top-right": "Haut droit"
+      },
+      "screenshot": {
+        "timer": {
+          "10": "10 secondes",
+          "3": "3 secondes",
+          "5": "5 secondes",
+          "off": "Désactivé"
+        }
       },
       "shell": {
         "panel-placement": {
@@ -2893,6 +2948,10 @@
           "description": "Inclue le curseur dans les captures d'écran",
           "label": "Afficher le curseur"
         },
+        "screenshot-timer": {
+          "description": "Attendre cette durée, écrans en mouvement, avant que la barre de capture prenne la photo",
+          "label": "Minuteur"
+        },
         "show-location": {
           "description": "Affiche le nom de la localisation dans les widgets météo",
           "label": "Afficher la localisation"
@@ -3077,6 +3136,10 @@
           "osd-enable": {
             "description": "Activer les popups OSD",
             "label": "Activer l'OSD"
+          },
+          "screenshot": {
+            "description": "Choisissez une zone, une fenêtre ou un écran dans la barre de capture",
+            "label": "Barre de capture"
           },
           "templates-apply": {
             "description": "Appliquer les modèles configurés avec la palette actuelle",

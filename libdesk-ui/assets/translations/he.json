@@ -29,6 +29,11 @@
   "bar": {
     "screenshot": {
       "fullscreen": "מסך מלא",
+      "markup-failed": "חלון הסימון לא נפתח",
+      "markup-failed-body": "צילום המסך הועבר כפי שצולם.",
+      "markup-reopen": "פתח שוב",
+      "markup-stopped": "חלון הסימון נעצר",
+      "markup-stopped-body": "הסימונים שלך אבדו, כך שלא הועתק ולא נשמר דבר.",
       "overlay-alloc-failed": "לא ניתן להציג את שכבת צילום המסך (נגמר הזיכרון בכרטיס מסך?)",
       "region": "בחר אזור"
     },
@@ -130,6 +135,31 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "כל המסכים",
+    "area": "אזור",
+    "capture": "צלם",
+    "copy": "העתק מיד",
+    "hidden": "מוסתר",
+    "name": "צילום מסך",
+    "options": "אפשרויות",
+    "other-folder": "אחרת בהגדרות…",
+    "photo": "תמונה",
+    "pointer": "סמן",
+    "same-area": "אותו אזור כמו בפעם הקודמת",
+    "save-in": "שמור ב",
+    "screen": "מסך",
+    "seconds": "{seconds} שנ׳",
+    "selection": {
+      "area": "אזור נבחר, {size} פיקסלים",
+      "screen": "מסך נבחר {screen}",
+      "window": "חלון נבחר, {size} פיקסלים"
+    },
+    "shown": "מוצג",
+    "stop-timer": "עצור את הטיימר, נותרו {seconds} שניות",
+    "timer": "טיימר",
+    "window": "חלון"
   },
   "clipboard": {
     "actions": {
@@ -876,6 +906,23 @@
       "power-saver": "חיסכון בחשמל"
     }
   },
+  "recording": {
+    "disk-full": "הדיסק כמעט מלא.",
+    "export-failed": "לא ניתן לשמור את החלק שנגזר",
+    "failed": "ההקלטה נכשלה",
+    "leave-out-unavailable": "עדיין לא ניתן להחריג חלון.",
+    "outside-screen": "האזור אינו על מסך.",
+    "saved": "ההקלטה נשמרה",
+    "saved-opus": "{file}\nהשמע בפורמט Opus. חלק מהנגנים לא מנגנים זאת ב-MP4.",
+    "source-gone": "החלון או המסך נעלמו.",
+    "stop": "עצור",
+    "trim": {
+      "gif": "GIF",
+      "save": "שמור",
+      "title": "גזור",
+      "video": "וידאו"
+    }
+  },
   "session": {
     "actions": {
       "custom": "מותאם אישית",
@@ -1394,6 +1441,14 @@
         "top-center": "מרכז עליון",
         "top-left": "שמאל למעלה",
         "top-right": "ימין למעלה"
+      },
+      "screenshot": {
+        "timer": {
+          "10": "10 שניות",
+          "3": "3 שניות",
+          "5": "5 שניות",
+          "off": "כבוי"
+        }
       },
       "shell": {
         "panel-placement": {
@@ -2977,6 +3032,10 @@
           "description": "כלול את סמן העכבר בצילומי מסך",
           "label": "הצג סמן"
         },
+        "screenshot-timer": {
+          "description": "המתן פרק זמן זה, כשהמסכים נעים, לפני שסרגל צילום המסך מצלם",
+          "label": "טיימר"
+        },
         "settings-window-translucent": {
           "description": "הפוך את הרקע של ההגדרות לשקוף עבור אפקטים של ה-compositor",
           "label": "רקע שקוף להגדרות"
@@ -3164,6 +3223,12 @@
     "widgets": {
       "actions": {
         "command-placeholder": "פקודת Shell",
+        "commands": {
+          "screenshot": {
+            "description": "בחר אזור, חלון או מסך בסרגל צילום המסך",
+            "label": "סרגל צילום מסך"
+          }
+        },
         "default": "ברירת מחדל",
         "disabled": "מושבת",
         "run-command": "הרץ פקודה…",

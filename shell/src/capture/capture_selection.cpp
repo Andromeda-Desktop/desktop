@@ -365,7 +365,7 @@ namespace capture_selection {
   Transition transition(State state, const Event& event, const Desktop& desktop) {
     Action action = Action::None;
     Selection& selection = state.selection;
-    const bool area = state.mode == Mode::Area;
+    const bool area = drawsArea(state.mode);
     std::visit(
         Overload{
             [&](const Press& e) {
@@ -387,7 +387,21 @@ namespace capture_selection {
             },
             [&](const Release& e) {
               if (area) {
-                selection = released(moved(selection, e.at, desktop), desktop);
+                selection = moved(selection, e.at, desktop);
+                const auto* drawing = std::get_if<Drawing>(&selection);
+                const bool framesText = state.mode == Mode::Text && drawing != nullptr;
+                if (framesText) {
+                  const LogicalRect frame = between(drawing->anchor, drawing->corner);
+                  if (frame.width <= kClickReach && frame.height <= kClickReach) {
+                    action = Action::TakePoint;
+                    selection = Nothing{};
+                    return;
+                  }
+                }
+                selection = released(selection, desktop);
+                if (framesText && std::holds_alternative<Placed>(selection)) {
+                  action = Action::Take;
+                }
               } else if (!std::holds_alternative<Nothing>(selection)) {
                 action = Action::Take;
               }

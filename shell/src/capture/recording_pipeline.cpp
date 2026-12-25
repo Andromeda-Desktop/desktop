@@ -4,15 +4,20 @@
 #include "capture/recording_elements.h"
 #include "capture/recording_parts.h"
 #include "capture/recording_timeline.h"
+#include "core/blocking_pool.h"
 #include "core/log.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
+#include <map>
 #include <mutex>
 #include <optional>
+#include <thread>
 #include <utility>
+#include <variant>
 
 using recording::Time;
 using namespace std::chrono_literals;
@@ -34,6 +39,13 @@ namespace {
 
   constexpr const char* kStarted = "andromeda-recording-started";
   constexpr const char* kSourceEnded = "andromeda-recording-source-ended";
+  constexpr const char* kStartDone = "andromeda-recording-start-done";
+  constexpr const char* kSoundOpenDone = "andromeda-recording-sound-open-done";
+  constexpr const char* kSoundJobDone = "andromeda-recording-sound-job-done";
+
+  template <class... F> struct Overload : F... {
+    using F::operator()...;
+  };
 
   Time timeOf(GstClockTime time) { return Time(static_cast<std::int64_t>(time)); }
 
@@ -75,7 +87,7 @@ namespace {
 
 } // namespace
 
-struct RecordingPipeline::Impl {
+struct RecordingPipeline::Impl : std::enable_shared_from_this<Impl> {
   explicit Impl(Setup s) : setup(std::move(s)) {}
 
   // ---- building --------------------------------------------------------------------------------------------------
@@ -88,7 +100,23 @@ struct RecordingPipeline::Impl {
   }
 
   std::string fail(const std::string& why) {
-    tearDown();
+    if (bus != nullptr) {
+      gstreamer().gst_object_unref(bus);
+      bus = nullptr;
+    }
+    if (pipeline != nullptr) {
+      gstreamer().gst_object_unref(pipeline);
+      pipeline = nullptr;
+    }
+    if (clock != nullptr) {
+      gstreamer().gst_object_unref(clock);
+      clock = nullptr;
+    }
+    busFd = -1;
+    pictureSources.clear();
+    silence = nullptr;
+    mixer = nullptr;
+    size = nullptr;
     return make->missing().empty() ? why : "missing GStreamer element " + make->missing();
   }
 
@@ -161,9 +189,16 @@ struct RecordingPipeline::Impl {
     GPollFD poll{};
     gstreamer().gst_bus_get_pollfd(bus, &poll);
     busFd = poll.fd;
-    if (gstreamer().gst_element_set_state(pipeline, GST_STATE_PLAYING) == GST_STATE_CHANGE_FAILURE) {
-      return fail("the encoder did not start");
-    }
+    pipelinePhase = PipelinePhase::Starting;
+    startThread = std::thread([impl = shared_from_this()] {
+      bool ok = false;
+      if (!impl->tearingDown.load()) {
+        ok = gstreamer().gst_element_set_state(impl->pipeline, GST_STATE_PLAYING) != GST_STATE_CHANGE_FAILURE;
+      }
+      if (!impl->tearingDown.load()) {
+        impl->postStructure(gstreamer().gst_structure_new(kStartDone, "ok", G_TYPE_BOOLEAN, ok ? TRUE : FALSE, nullptr));
+      }
+    });
     return {};
   }
 
@@ -183,7 +218,7 @@ struct RecordingPipeline::Impl {
       kLog.warn("no encoder for sound: the video is silent");
       return true;
     }
-    GstElement* silence = make->add("audiotestsrc");
+    silence = make->add("audiotestsrc");
     mixer = make->add("audiomixer");
     if (silence == nullptr || mixer == nullptr) {
       return false;
@@ -208,39 +243,126 @@ struct RecordingPipeline::Impl {
     gstreamer().gst_object_unref(pad);
   }
 
-  void tearDown() {
-    if (pipeline == nullptr) {
-      return;
-    }
-    gstreamer().gst_element_set_state(pipeline, GST_STATE_NULL);
-    if (bus != nullptr) {
-      gstreamer().gst_object_unref(bus);
-      bus = nullptr;
-    }
-    gstreamer().gst_object_unref(pipeline);
-    pipeline = nullptr;
-    gstreamer().gst_object_unref(clock);
-    clock = nullptr;
-    busFd = -1;
-    microphone = {};
-    computer = {};
-  }
-
   // ---- sound sources ---------------------------------------------------------------------------------------------
 
-  struct SoundSource {
+  struct SoundBin {
+    std::uint64_t token = 0;
     GstElement* bin = nullptr;
+  };
+  struct SoundClosed {};
+  // The mixer waits for every source it has, so one that may never deliver is kept apart, its outlet blocked.
+  struct SoundOpening {
+    SoundBin active;
+    GstPad* outlet = nullptr;
+    gulong block = 0;
+  };
+  struct SoundOpen {
+    SoundBin active;
     GstPad* mixerPad = nullptr;
   };
+  using SoundState = std::variant<SoundClosed, SoundOpening, SoundOpen>;
 
-  void open(SoundSource& source, bool isMicrophone) {
-    if (mixer == nullptr || pipeline == nullptr || source.bin != nullptr) {
+  struct SoundWantOn {};
+  struct SoundWantOff {};
+  struct SoundOpened {
+    std::uint64_t token = 0;
+    bool ok = false;
+  };
+  struct SoundErrored {
+    GstElement* bin = nullptr;
+    std::string reason;
+  };
+  using SoundEvent = std::variant<SoundWantOn, SoundWantOff, SoundOpened, SoundErrored>;
+
+  struct SoundJob {
+    std::uint64_t token = 0;
+    GstElement* bin = nullptr;
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool retired = false;
+    std::atomic<bool> finished = false;
+    std::thread thread;
+
+    bool isRetired() {
+      const std::scoped_lock lock(mutex);
+      return retired;
+    }
+    void retire() {
+      {
+        const std::scoped_lock lock(mutex);
+        retired = true;
+      }
+      cv.notify_one();
+    }
+    void waitUntilRetired() {
+      std::unique_lock lock(mutex);
+      cv.wait(lock, [this] { return retired; });
+    }
+  };
+
+  void transitionSound(SoundState& state, const SoundEvent& event, bool isMicrophone) {
+    std::visit(
+        Overload{
+            [&](SoundClosed&, const SoundWantOn&) { open(state, isMicrophone); },
+            [&](SoundOpening&, const SoundWantOn&) {},
+            [&](SoundOpen&, const SoundWantOn&) {},
+            [&](SoundClosed&, const SoundWantOff&) {},
+            [&](SoundOpening& s, const SoundWantOff&) {
+              retire(s.active);
+              state = SoundClosed{};
+            },
+            [&](SoundOpen& s, const SoundWantOff&) {
+              leaveMixer(s.mixerPad);
+              retire(s.active);
+              state = SoundClosed{};
+            },
+            [&](SoundClosed&, const SoundOpened&) {},
+            [&](SoundOpening& s, const SoundOpened& e) {
+              if (s.active.token != e.token) {
+                return;
+              }
+              if (GstPad* mixerPad = e.ok ? joinMixer(s) : nullptr; mixerPad != nullptr) {
+                state = SoundOpen{.active = s.active, .mixerPad = mixerPad};
+                return;
+              }
+              retire(s.active);
+              state = SoundClosed{};
+              emitSoundLost(isMicrophone, "it cannot be opened");
+            },
+            [&](SoundOpen&, const SoundOpened&) {},
+            [&](SoundClosed&, const SoundErrored&) {},
+            [&](SoundOpening& s, const SoundErrored& e) {
+              if (s.active.bin != e.bin) {
+                return;
+              }
+              retire(s.active);
+              state = SoundClosed{};
+              emitSoundLost(isMicrophone, e.reason);
+            },
+            [&](SoundOpen& s, const SoundErrored& e) {
+              if (s.active.bin != e.bin) {
+                return;
+              }
+              leaveMixer(s.mixerPad);
+              retire(s.active);
+              state = SoundClosed{};
+              emitSoundLost(isMicrophone, e.reason);
+            },
+        },
+        state, event
+    );
+  }
+
+  void open(SoundState& state, bool isMicrophone) {
+    if (mixer == nullptr || pipeline == nullptr || ending || tearingDown.load()) {
       return;
     }
     GstElement* bin = gstreamer().gst_bin_new(nullptr);
-    gstreamer().gst_bin_add(GST_BIN_CAST(pipeline), bin);
-    GstElement* from = make->add(setup.testParts ? "audiotestsrc" : "pipewiresrc", bin);
-    if (from != nullptr && setup.testParts) {
+    GstElement* from = setup.soundSource ? setup.soundSource(isMicrophone)
+                                         : make->add(setup.testParts ? "audiotestsrc" : "pipewiresrc", bin);
+    if (setup.soundSource && from != nullptr) {
+      gstreamer().gst_bin_add(GST_BIN_CAST(bin), from);
+    } else if (from != nullptr && setup.testParts) {
       g_object_set(from, "is-live", TRUE, "freq", isMicrophone ? 3000.0 : 440.0, "volume", 0.3, nullptr);
     } else if (from != nullptr) {
       // Without a target PipeWire gives the default microphone, or the monitor of the default output: what is heard.
@@ -255,44 +377,171 @@ struct RecordingPipeline::Impl {
     const bool linked = recording::ElementMaker::link(
         {from, make->add("queue", bin), make->add("audioconvert", bin), make->add("audioresample", bin), outlet}
     );
-    source.bin = bin;
     if (!linked) {
-      lost(source, isMicrophone, "missing GStreamer element " + make->missing());
+      gstreamer().gst_object_unref(bin);
+      emitSoundLost(
+          isMicrophone, make->missing().empty() ? "it cannot be opened" : "missing GStreamer element " + make->missing()
+      );
       return;
     }
     GstPad* inner = gstreamer().gst_element_get_static_pad(outlet, "src");
     GstPad* outer = gstreamer().gst_ghost_pad_new("src", inner);
     gstreamer().gst_object_unref(inner);
     gstreamer().gst_element_add_pad(bin, outer);
-    source.mixerPad = gstreamer().gst_element_request_pad_simple(mixer, "sink_%u");
-    if (source.mixerPad == nullptr
-        || gstreamer().gst_pad_link(outer, source.mixerPad) != GST_PAD_LINK_OK
-        || !gstreamer().gst_element_sync_state_with_parent(bin)) {
-      lost(source, isMicrophone, "it cannot be opened");
+    const gulong block = gstreamer().gst_pad_add_probe(
+        outer, GST_PAD_PROBE_TYPE_BLOCK_DOWNSTREAM,
+        +[](GstPad*, GstPadProbeInfo*, gpointer) { return GST_PAD_PROBE_OK; }, nullptr, nullptr
+    );
+    // Lock before adding so parent state changes never block on or alter a sound bin.
+    gstreamer().gst_element_set_locked_state(bin, TRUE);
+    gstreamer().gst_bin_add(GST_BIN_CAST(pipeline), bin);
+    const std::uint64_t token = ++nextSoundToken;
+    auto job = std::make_shared<SoundJob>();
+    job->token = token;
+    job->bin = static_cast<GstElement*>(gstreamer().gst_object_ref(bin));
+    soundJobs.emplace(token, job);
+    state = SoundOpening{.active = {.token = token, .bin = bin}, .outlet = outer, .block = block};
+    job->thread = std::thread([impl = shared_from_this(), job, isMicrophone] {
+      bool ok = false;
+      if (!job->isRetired()) {
+        ok = gstreamer().gst_element_set_state(job->bin, GST_STATE_PLAYING) != GST_STATE_CHANGE_FAILURE;
+      }
+      if (!job->isRetired()) {
+        impl->postStructure(gstreamer().gst_structure_new(
+            kSoundOpenDone, "token", G_TYPE_UINT64, static_cast<guint64>(job->token), "microphone", G_TYPE_BOOLEAN,
+            isMicrophone ? TRUE : FALSE, "ok", G_TYPE_BOOLEAN, ok ? TRUE : FALSE, nullptr
+        ));
+        job->waitUntilRetired();
+      }
+      gstreamer().gst_element_set_state(job->bin, GST_STATE_NULL);
+      gstreamer().gst_bin_remove(GST_BIN_CAST(impl->pipeline), job->bin);
+      job->finished.store(true);
+      if (!impl->tearingDown.load()) {
+        impl->postStructure(
+            gstreamer().gst_structure_new(kSoundJobDone, "token", G_TYPE_UINT64, static_cast<guint64>(job->token), nullptr)
+        );
+      }
+    });
+  }
+
+  // The source's pad in the mixer, null when they do not fit.
+  GstPad* joinMixer(const SoundOpening& opening) {
+    GstPad* mixerPad = gstreamer().gst_element_request_pad_simple(mixer, "sink_%u");
+    if (mixerPad == nullptr) {
+      return nullptr;
+    }
+    if (gstreamer().gst_pad_link(opening.outlet, mixerPad) != GST_PAD_LINK_OK) {
+      leaveMixer(mixerPad);
+      return nullptr;
+    }
+    gstreamer().gst_pad_remove_probe(opening.outlet, opening.block);
+    return mixerPad;
+  }
+
+  // Wakes a source that waits for the mixer, so the source can stop.
+  void leaveMixer(GstPad* mixerPad) {
+    gstreamer().gst_element_release_request_pad(mixer, mixerPad);
+    gstreamer().gst_object_unref(mixerPad);
+  }
+
+  void retire(const SoundBin& active) {
+    if (const auto it = soundJobs.find(active.token); it != soundJobs.end()) {
+      it->second->retire();
     }
   }
 
-  void close(SoundSource& source) {
-    if (source.bin == nullptr) {
+  void reapFinishedSoundJobs() {
+    for (auto it = soundJobs.begin(); it != soundJobs.end();) {
+      if (it->second->finished.load()) {
+        if (it->second->thread.joinable()) {
+          it->second->thread.join();
+        }
+        gstreamer().gst_object_unref(it->second->bin);
+        it = soundJobs.erase(it);
+      } else {
+        ++it;
+      }
+    }
+  }
+
+  void emitSoundLost(bool isMicrophone, const std::string& reason) {
+    if (ending || tearingDown.load()) {
       return;
     }
-    // Releasing the pad wakes a source that waits for the mixer, so the source can stop.
-    if (source.mixerPad != nullptr) {
-      gstreamer().gst_element_release_request_pad(mixer, source.mixerPad);
-      gstreamer().gst_object_unref(source.mixerPad);
-    }
-    gstreamer().gst_element_set_state(source.bin, GST_STATE_NULL);
-    gstreamer().gst_bin_remove(GST_BIN_CAST(pipeline), source.bin);
-    source = {};
-  }
-
-  void lost(SoundSource& source, bool isMicrophone, const std::string& reason) {
-    close(source);
     pending.push_back(
         recording::SoundLost{
             .id = setup.id, .sound = {.microphone = isMicrophone, .computer = !isMicrophone}, .reason = reason
         }
     );
+  }
+
+  void launchEndThread() {
+    if (endThread.joinable()) {
+      return;
+    }
+    GstElement* picSrc = !pictureSources.empty() && pictureSources.front() != nullptr
+        ? static_cast<GstElement*>(gstreamer().gst_object_ref(pictureSources.front()))
+        : nullptr;
+    GstElement* sil = silence != nullptr ? static_cast<GstElement*>(gstreamer().gst_object_ref(silence)) : nullptr;
+    std::vector<GstPad*> openPads;
+    for (const SoundState* state : {&microphone, &computer}) {
+      if (const auto* openSound = std::get_if<SoundOpen>(state)) {
+        openPads.push_back(static_cast<GstPad*>(gstreamer().gst_object_ref(openSound->mixerPad)));
+      }
+    }
+    endThread = std::thread([impl = shared_from_this(), picSrc, sil, openPads = std::move(openPads)] {
+      if (!impl->tearingDown.load()) {
+        if (picSrc != nullptr) {
+          gstreamer().gst_element_send_event(picSrc, gstreamer().gst_event_new_eos());
+        }
+        if (sil != nullptr && !impl->tearingDown.load()) {
+          gstreamer().gst_element_send_event(sil, gstreamer().gst_event_new_eos());
+        }
+        for (GstPad* pad : openPads) {
+          if (!impl->tearingDown.load()) {
+            gstreamer().gst_pad_send_event(pad, gstreamer().gst_event_new_eos());
+          }
+        }
+      }
+      if (picSrc != nullptr) {
+        gstreamer().gst_object_unref(picSrc);
+      }
+      if (sil != nullptr) {
+        gstreamer().gst_object_unref(sil);
+      }
+      for (GstPad* pad : openPads) {
+        gstreamer().gst_object_unref(pad);
+      }
+    });
+  }
+
+  void endFile(Time at) {
+    if (pipeline == nullptr || ending || tearingDown.load()) {
+      return;
+    }
+    ending = true;
+    {
+      // What is captured until the end arrives does not count.
+      const std::scoped_lock lock(mutex);
+      if (timeline.has_value()) {
+        const Time end = running(at);
+        timeline->pause(end);
+        ended = end;
+      }
+    }
+    if (std::holds_alternative<SoundOpening>(microphone)) {
+      transitionSound(microphone, SoundWantOff{}, true);
+    }
+    if (std::holds_alternative<SoundOpening>(computer)) {
+      transitionSound(computer, SoundWantOff{}, false);
+    }
+    if (pipelinePhase == PipelinePhase::Starting) {
+      endRequested = true;
+      return;
+    }
+    if (pipelinePhase == PipelinePhase::Running) {
+      launchEndThread();
+    }
   }
 
   // ---- capture threads -------------------------------------------------------------------------------------------
@@ -407,11 +656,11 @@ struct RecordingPipeline::Impl {
     return GST_PAD_PROBE_DROP;
   }
 
-  void post(const char* what) const {
-    gstreamer().gst_element_post_message(
-        pipeline, gstreamer().gst_message_new_application(nullptr, gstreamer().gst_structure_new_empty(what))
-    );
+  void postStructure(GstStructure* structure) const {
+    gstreamer().gst_element_post_message(pipeline, gstreamer().gst_message_new_application(nullptr, structure));
   }
+
+  void post(const char* what) const { postStructure(gstreamer().gst_structure_new_empty(what)); }
 
   void show(GstPad* pad, Time at, std::optional<Time> duration = std::nullopt) {
     // Two pictures at the same moment would confuse the encoder.
@@ -529,9 +778,33 @@ struct RecordingPipeline::Impl {
 
   Time now() const { return timeOf(gstreamer().gst_clock_get_time(clock)); }
 
-  bool has(const SoundSource& source, GstMessage* message) const {
-    return source.bin != nullptr
-        && gstreamer().gst_object_has_as_ancestor(GST_MESSAGE_SRC(message), GST_OBJECT_CAST(source.bin));
+  bool has(const SoundState& state, GstMessage* message) const {
+    if (GST_MESSAGE_SRC(message) == nullptr) {
+      return false;
+    }
+    return std::visit(
+        [&](const auto& s) {
+          if constexpr (requires { s.active; }) {
+            return gstreamer().gst_object_has_as_ancestor(GST_MESSAGE_SRC(message), GST_OBJECT_CAST(s.active.bin))
+                != FALSE;
+          } else {
+            return false;
+          }
+        },
+        state
+    );
+  }
+
+  GstElement* soundBinFor(GstMessage* message) const {
+    if (GST_MESSAGE_SRC(message) == nullptr) {
+      return nullptr;
+    }
+    for (const auto& [token, job] : soundJobs) {
+      if (gstreamer().gst_object_has_as_ancestor(GST_MESSAGE_SRC(message), GST_OBJECT_CAST(job->bin))) {
+        return job->bin;
+      }
+    }
+    return nullptr;
   }
 
   bool isPictureSource(GstMessage* message) const {
@@ -545,14 +818,17 @@ struct RecordingPipeline::Impl {
   }
 
   void error(GstMessage* message) {
-    GError* error = nullptr;
-    gstreamer().gst_message_parse_error(message, &error, nullptr);
-    const std::string reason = error != nullptr ? error->message : "pipeline error";
-    g_clear_error(&error);
+    GError* err = nullptr;
+    gstreamer().gst_message_parse_error(message, &err, nullptr);
+    const std::string reason = err != nullptr ? err->message : "pipeline error";
+    g_clear_error(&err);
+    GstElement* soundBin = soundBinFor(message);
     if (has(microphone, message)) {
-      lost(microphone, true, reason);
+      transitionSound(microphone, SoundErrored{.bin = soundBin, .reason = reason}, true);
     } else if (has(computer, message)) {
-      lost(computer, false, reason);
+      transitionSound(computer, SoundErrored{.bin = soundBin, .reason = reason}, false);
+    } else if (soundBin != nullptr) {
+      // Late error of a sound source that was already switched off.
     } else if (isPictureSource(message) && hasBegun()) {
       // The end of the pictures follows.
       kLog.warn("the screen's pictures ended: {}", reason);
@@ -565,7 +841,54 @@ struct RecordingPipeline::Impl {
           recording::PipelineBroke{.id = setup.id, .file = setup.file, .reason = reason, .plays = plays, .at = now()}
       );
     }
-    // Anything else is the last word of a sound source that was just closed.
+  }
+
+  void onStartDone(bool ok) {
+    pipelinePhase = ok ? PipelinePhase::Running : PipelinePhase::Failed;
+    if (ok) {
+      if (endRequested && !over && !tearingDown.load()) {
+        launchEndThread();
+      }
+      return;
+    }
+    if (!over) {
+      over = true;
+      pending.push_back(
+          recording::PipelineBroke{
+              .id = setup.id, .file = setup.file, .reason = "the encoder did not start", .plays = false, .at = now()
+          }
+      );
+    }
+  }
+
+  void onApplication(const GstStructure* structure) {
+    if (gstreamer().gst_structure_has_name(structure, kStarted)) {
+      Time at{};
+      {
+        const std::scoped_lock lock(mutex);
+        at = begun;
+      }
+      pending.push_back(recording::Started{.id = setup.id, .at = at});
+    } else if (gstreamer().gst_structure_has_name(structure, kSourceEnded)) {
+      pending.push_back(recording::SourceGone{.id = setup.id, .ending = setup.sourceGone, .at = now()});
+    } else if (gstreamer().gst_structure_has_name(structure, kStartDone)) {
+      gboolean ok = FALSE;
+      gstreamer().gst_structure_get_boolean(structure, "ok", &ok);
+      onStartDone(ok != FALSE);
+    } else if (gstreamer().gst_structure_has_name(structure, kSoundOpenDone)) {
+      guint64 token = 0;
+      gboolean isMicrophone = FALSE;
+      gboolean ok = FALSE;
+      gstreamer().gst_structure_get_uint64(structure, "token", &token);
+      gstreamer().gst_structure_get_boolean(structure, "microphone", &isMicrophone);
+      gstreamer().gst_structure_get_boolean(structure, "ok", &ok);
+      transitionSound(
+          isMicrophone != FALSE ? microphone : computer,
+          SoundOpened{.token = static_cast<std::uint64_t>(token), .ok = ok != FALSE}, isMicrophone != FALSE
+      );
+    } else if (gstreamer().gst_structure_has_name(structure, kSoundJobDone)) {
+      reapFinishedSoundJobs();
+    }
   }
 
   void dispatch() {
@@ -576,11 +899,7 @@ struct RecordingPipeline::Impl {
       }
       switch (GST_MESSAGE_TYPE(message)) {
       case GST_MESSAGE_APPLICATION:
-        if (gstreamer().gst_structure_has_name(gstreamer().gst_message_get_structure(message), kStarted)) {
-          pending.push_back(recording::Started{.id = setup.id, .at = begun});
-        } else {
-          pending.push_back(recording::SourceGone{.id = setup.id, .ending = setup.sourceGone, .at = now()});
-        }
+        onApplication(gstreamer().gst_message_get_structure(message));
         break;
       case GST_MESSAGE_EOS:
         if (!over) {
@@ -592,7 +911,9 @@ struct RecordingPipeline::Impl {
         error(message);
         break;
       case GST_MESSAGE_LATENCY:
-        gstreamer().gst_bin_recalculate_latency(GST_BIN_CAST(pipeline));
+        if (pipelinePhase == PipelinePhase::Running) {
+          gstreamer().gst_bin_recalculate_latency(GST_BIN_CAST(pipeline));
+        }
         break;
       default:
         break;
@@ -601,17 +922,28 @@ struct RecordingPipeline::Impl {
     }
   }
 
+  enum class PipelinePhase : std::uint8_t { Idle, Starting, Running, Failed };
+
   Setup setup;
   std::optional<recording::ElementMaker> make;
   GstElement* pipeline = nullptr;
   GstClock* clock = nullptr;
   GstBus* bus = nullptr;
   int busFd = -1;
+  PipelinePhase pipelinePhase = PipelinePhase::Idle;
   std::vector<GstElement*> pictureSources;
   GstElement* size = nullptr; // lets only pictures of the video's size pass
+  GstElement* silence = nullptr;
   GstElement* mixer = nullptr;
-  SoundSource microphone;
-  SoundSource computer;
+  SoundState microphone;
+  SoundState computer;
+  std::uint64_t nextSoundToken = 0;
+  std::map<std::uint64_t, std::shared_ptr<SoundJob>> soundJobs;
+  std::thread startThread;
+  std::thread endThread;
+  std::atomic<bool> tearingDown = false;
+  bool ending = false;
+  bool endRequested = false;
   std::vector<recording::Event> pending;
   bool over = false;
   std::atomic<std::uint64_t> dropped = 0;
@@ -635,7 +967,7 @@ struct RecordingPipeline::Impl {
   bool pushingSound = false;
 };
 
-RecordingPipeline::RecordingPipeline(Setup setup) : m_impl(std::make_unique<Impl>(std::move(setup))) { prepare(); }
+RecordingPipeline::RecordingPipeline(Setup setup) : m_impl(std::make_shared<Impl>(std::move(setup))) { prepare(); }
 
 namespace {
 
@@ -661,11 +993,14 @@ void RecordingPipeline::prepare() {
   gPrepared = true;
 }
 
-RecordingPipeline::~RecordingPipeline() { m_impl->tearDown(); }
+RecordingPipeline::~RecordingPipeline() { (void)drop(); }
 
-std::string RecordingPipeline::start() { return m_impl->start(); }
+std::string RecordingPipeline::start() { return m_dropped ? std::string{} : m_impl->start(); }
 
 void RecordingPipeline::pause(Time at) {
+  if (m_dropped) {
+    return;
+  }
   const std::scoped_lock lock(m_impl->mutex);
   if (m_impl->timeline.has_value()) {
     m_impl->timeline->pause(m_impl->running(at));
@@ -673,6 +1008,9 @@ void RecordingPipeline::pause(Time at) {
 }
 
 void RecordingPipeline::resume(Time at) {
+  if (m_dropped) {
+    return;
+  }
   const std::scoped_lock lock(m_impl->mutex);
   if (m_impl->timeline.has_value()) {
     m_impl->timeline->resume(m_impl->running(at));
@@ -681,36 +1019,84 @@ void RecordingPipeline::resume(Time at) {
 }
 
 void RecordingPipeline::setSound(const recording::Sound& sound) {
-  const auto apply = [&](Impl::SoundSource& source, bool on, bool isMicrophone) {
-    if (on) {
-      m_impl->open(source, isMicrophone);
-    } else {
-      m_impl->close(source);
-    }
-  };
-  apply(m_impl->microphone, sound.microphone, true);
-  apply(m_impl->computer, sound.computer, false);
+  if (m_dropped) {
+    return;
+  }
+  m_impl->reapFinishedSoundJobs();
+  m_impl->transitionSound(
+      m_impl->microphone, sound.microphone ? Impl::SoundEvent(Impl::SoundWantOn{}) : Impl::SoundWantOff{}, true
+  );
+  m_impl->transitionSound(
+      m_impl->computer, sound.computer ? Impl::SoundEvent(Impl::SoundWantOn{}) : Impl::SoundWantOff{}, false
+  );
 }
 
 void RecordingPipeline::endFile(Time at) {
-  if (m_impl->pipeline == nullptr) {
+  if (m_dropped) {
     return;
   }
-  {
-    // What is captured until the end arrives does not count.
-    const std::scoped_lock lock(m_impl->mutex);
-    if (m_impl->timeline.has_value()) {
-      const Time end = m_impl->running(at);
-      m_impl->timeline->pause(end);
-      m_impl->ended = end;
-    }
-  }
-  gstreamer().gst_element_send_event(m_impl->pipeline, gstreamer().gst_event_new_eos());
+  m_impl->endFile(at);
 }
 
-int RecordingPipeline::pollFd() const { return m_impl->busFd; }
+std::future<void> RecordingPipeline::drop(std::function<void()> after) {
+  std::promise<void> done;
+  std::future<void> future = done.get_future();
+  if (m_dropped) {
+    if (after) {
+      after();
+    }
+    done.set_value();
+    return future;
+  }
+  m_dropped = true;
+  m_impl->tearingDown.store(true);
+  m_impl->transitionSound(m_impl->microphone, Impl::SoundWantOff{}, true);
+  m_impl->transitionSound(m_impl->computer, Impl::SoundWantOff{}, false);
+  auto finished = std::make_shared<std::promise<void>>(std::move(done));
+  BlockingPool::instance().run([impl = m_impl, after = std::move(after), finished] {
+    if (impl->startThread.joinable()) {
+      impl->startThread.join();
+    }
+    if (impl->pipeline != nullptr) {
+      // Sound bins have locked state, so this closes the file immediately even if a sound bin is stuck.
+      gstreamer().gst_element_set_state(impl->pipeline, GST_STATE_NULL);
+    }
+    if (impl->endThread.joinable()) {
+      impl->endThread.join();
+    }
+    for (auto& [token, job] : std::exchange(impl->soundJobs, {})) {
+      job->retire();
+      if (job->thread.joinable()) {
+        job->thread.join();
+      }
+      gstreamer().gst_object_unref(job->bin);
+    }
+    if (impl->bus != nullptr) {
+      gstreamer().gst_object_unref(impl->bus);
+      impl->bus = nullptr;
+    }
+    if (impl->pipeline != nullptr) {
+      gstreamer().gst_object_unref(impl->pipeline);
+      impl->pipeline = nullptr;
+    }
+    if (impl->clock != nullptr) {
+      gstreamer().gst_object_unref(impl->clock);
+      impl->clock = nullptr;
+    }
+    if (after) {
+      after();
+    }
+    finished->set_value();
+  });
+  return future;
+}
+
+int RecordingPipeline::pollFd() const { return m_dropped ? -1 : m_impl->busFd; }
 
 std::vector<recording::Event> RecordingPipeline::dispatch() {
+  if (m_dropped) {
+    return {};
+  }
   m_impl->dispatch();
   return std::exchange(m_impl->pending, {});
 }

@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -103,6 +104,7 @@ private:
   void
   startPipeline(recording::Id id, const recording::Source& source, RecordingPipeline::Setup setup, LogicalRect screen);
   void checkDisk(recording::Time now);
+  void dropPipeline(recording::Id id, bool keepFile);
   [[nodiscard]] RecordingPipeline* pipeline(recording::Id id) const;
 
   SessionBus& m_bus;
@@ -120,6 +122,7 @@ private:
   std::optional<Untold> m_untold;
   std::map<recording::Id, std::string> m_exportUntold;
   std::map<recording::Id, Work> m_work;
+  std::vector<std::future<void>> m_tearingDown;
   std::map<recording::Id, std::unique_ptr<RecordingExport>> m_exports;
   recording::Time m_nextDiskCheck{};
   std::thread m_preparing;

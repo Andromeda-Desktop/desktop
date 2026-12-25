@@ -29,6 +29,11 @@
   "bar": {
     "screenshot": {
       "fullscreen": "Toàn màn hình",
+      "markup-failed": "Cửa sổ chú thích không mở được",
+      "markup-failed-body": "Ảnh chụp màn hình đã được gửi đi nguyên trạng.",
+      "markup-reopen": "Mở lại",
+      "markup-stopped": "Cửa sổ chú thích đã dừng",
+      "markup-stopped-body": "Các dấu của bạn đã bị mất nên không có gì được sao chép hay lưu.",
       "overlay-alloc-failed": "Không thể hiển thị lớp phủ chụp màn hình (GPU có thể đã hết bộ nhớ video?)",
       "region": "Chọn khu vực"
     },
@@ -135,6 +140,31 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "Tất cả màn hình",
+    "area": "Khu vực",
+    "capture": "Chụp",
+    "copy": "Sao chép ngay",
+    "hidden": "Ẩn",
+    "name": "Chụp màn hình",
+    "options": "Tùy chọn",
+    "other-folder": "Khác trong Cài đặt…",
+    "photo": "Ảnh",
+    "pointer": "Con trỏ",
+    "same-area": "Cùng khu vực lần trước",
+    "save-in": "Lưu vào",
+    "screen": "Màn hình",
+    "seconds": "{seconds} giây",
+    "selection": {
+      "area": "Khu vực đã chọn, {size} pixel",
+      "screen": "Màn hình đã chọn {screen}",
+      "window": "Cửa sổ đã chọn, {size} pixel"
+    },
+    "shown": "Hiện",
+    "stop-timer": "Dừng hẹn giờ, còn {seconds} giây",
+    "timer": "Hẹn giờ",
+    "window": "Cửa sổ"
   },
   "clipboard": {
     "actions": {
@@ -979,6 +1009,23 @@
       "power-saver": "Tiết kiệm pin"
     }
   },
+  "recording": {
+    "disk-full": "Ổ đĩa gần đầy.",
+    "export-failed": "Không thể lưu phần đã cắt",
+    "failed": "Quay thất bại",
+    "leave-out-unavailable": "Chưa thể loại trừ cửa sổ.",
+    "outside-screen": "Khu vực không nằm trên màn hình.",
+    "saved": "Đã lưu bản quay",
+    "saved-opus": "{file}\nÂm thanh là Opus. Một số trình phát không phát được định dạng này trong MP4.",
+    "source-gone": "Cửa sổ hoặc màn hình không còn.",
+    "stop": "Dừng",
+    "trim": {
+      "gif": "GIF",
+      "save": "Lưu",
+      "title": "Cắt",
+      "video": "Video"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Tùy chỉnh",
@@ -1526,6 +1573,14 @@
         "top-center": "Giữa trên",
         "top-left": "Góc trên bên trái",
         "top-right": "Trên cùng bên phải"
+      },
+      "screenshot": {
+        "timer": {
+          "10": "10 giây",
+          "3": "3 giây",
+          "5": "5 giây",
+          "off": "Tắt"
+        }
       },
       "shell": {
         "launcher-default-view": {
@@ -2984,6 +3039,10 @@
         "screenshot-show-cursor": {
           "description": "Bao gồm con trỏ chuột trong màn hình chụp"
         },
+        "screenshot-timer": {
+          "description": "Chờ khoảng thời gian này, khi màn hình vẫn hoạt động, trước khi thanh chụp màn hình chụp ảnh",
+          "label": "Hẹn giờ"
+        },
         "show-location": {
           "description": "Hiển thị tên vị trí trong widget thời tiết",
           "label": "Hiển thị vị trí"
@@ -3139,6 +3198,10 @@
       "actions": {
         "command-placeholder": "Câu lệnh",
         "commands": {
+          "screenshot": {
+            "description": "Chọn khu vực, cửa sổ hoặc màn hình trong thanh chụp màn hình",
+            "label": "Thanh chụp màn hình"
+          },
           "nightlight-disable": {
             "description": "Tắt lập lịch ánh sáng đêm",
             "label": "Tắt ánh sáng đêm"

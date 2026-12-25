@@ -818,6 +818,9 @@ namespace noctalia::cli {
     inline constexpr Command dictateToggle{
         "dictate-toggle", "Start or stop voice typing into the focused text field", {}, {}, {}, {}, {}, false
     };
+    inline constexpr Command copyText{
+        "copy-text", "Copy the text of a part of the screen", {}, {}, {}, {}, {}, false
+    };
     inline constexpr Command toastShow{"toast-show", "Show a short notice above the bottom edge", {}, {},
                                        {},           kMsgToastShowPositionals,                    {}, false};
     inline constexpr Command panelClose{
@@ -1354,6 +1357,7 @@ namespace noctalia::cli {
       msg::readAloud,
       msg::captionsToggle,
       msg::dictateToggle,
+      msg::copyText,
       msg::toastShow,
       msg::panelClose,
       msg::panelOpen,

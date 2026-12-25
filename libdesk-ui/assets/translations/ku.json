@@ -17,6 +17,11 @@
   "bar": {
     "screenshot": {
       "fullscreen": "Dîmendera tijî",
+      "markup-failed": "Çarçoveya nîşankirinê venebû",
+      "markup-failed-body": "Wêneya dîmenderê wekî ku hate girtin hate şandin.",
+      "markup-reopen": "Dîsa veke",
+      "markup-stopped": "Çarçoveya nîşankirinê rawestiya",
+      "markup-stopped-body": "Nîşanên te winda bûn, ji ber vê tiştek nehat kopîkirin an tomarkirin.",
       "region": "Herêmê hilbijêre"
     },
     "widgets": {
@@ -106,6 +111,31 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "Hemû dîmender",
+    "area": "Herêm",
+    "capture": "Bigire",
+    "copy": "Yekser kopî bike",
+    "hidden": "Veşartî",
+    "name": "Wêneya dîmenderê",
+    "options": "Vebijêrk",
+    "other-folder": "Yeka din di Sazkariyê de…",
+    "photo": "Wêne",
+    "pointer": "Nîşander",
+    "same-area": "Heman herêma berê",
+    "save-in": "Tomar bike li",
+    "screen": "Dîmender",
+    "seconds": "{seconds} ç",
+    "selection": {
+      "area": "Herêma hilbijartî, {size} pîksel",
+      "screen": "Dîmendera hilbijartî {screen}",
+      "window": "Çarçoveya hilbijartî, {size} pîksel"
+    },
+    "shown": "Xuya",
+    "stop-timer": "Demjimêrê rawestîne, {seconds} ç ma",
+    "timer": "Demjimêr",
+    "window": "Çarçove"
   },
   "clipboard": {
     "actions": {
@@ -588,6 +618,23 @@
       "power-saver": "Parastgerê hêzê "
     }
   },
+  "recording": {
+    "disk-full": "Dîsk hema tije ye.",
+    "export-failed": "Beşa jêkirî nehat tomarkirin",
+    "failed": "Tomarkirin têk çû",
+    "leave-out-unavailable": "Hîn nikare çarçoveyekê derve bihêle.",
+    "outside-screen": "Herêm ne li ser dîmenderê ye.",
+    "saved": "Tomarkirin hate hilanîn",
+    "saved-opus": "{file}\nDengê wê Opus e. Hin lêker di MP4 de nikarin lê bidin.",
+    "source-gone": "Çarçove an dîmender nema ye.",
+    "stop": "Rawestîne",
+    "trim": {
+      "gif": "GIF",
+      "save": "Tomar bike",
+      "title": "Jê bike",
+      "video": "Vîdyo"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Kesane",
@@ -856,6 +903,14 @@
         "top-left": "Çep jor",
         "top-right": "Rast jor"
       },
+      "screenshot": {
+        "timer": {
+          "10": "10 çirke",
+          "3": "3 çirke",
+          "5": "5 çirke",
+          "off": "Vemirî"
+        }
+      },
       "shell": {
         "panel-placement": {
           "attached": "Pêvekirî",
@@ -1013,6 +1068,10 @@
         }
       },
       "shell": {
+        "screenshot-timer": {
+          "description": "Bi dîmenderên di livê de ewqas bisekine berî ku darikê wênegirtinê wêneyê bigire",
+          "label": "Demjimêr"
+        },
         "osd-kinds-bluetooth": {
           "label": "Bluetooth"
         },
@@ -1056,6 +1115,14 @@
       }
     },
     "widgets": {
+      "actions": {
+        "commands": {
+          "screenshot": {
+            "description": "Herêmek, çarçoveyek an dîmenderek di darikê wênegirtinê de hilbijêre",
+            "label": "Darikê wênegirtinê"
+          }
+        }
+      },
       "instances": {
         "output-volume": "Asta dengê deranê"
       },

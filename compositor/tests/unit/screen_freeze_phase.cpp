@@ -86,9 +86,9 @@ ANDROMEDA_TEST(aThemeSwitchDuringAStillWaitsForTheStill) {
 
 ANDROMEDA_TEST(timersRunOnlyWhileSomethingWaits) {
   for (const Row& row : kTable) {
-    const bool capturing = row.from == ThemeCapturing || row.from == ThemeRecapturing || row.from == StillCapturing
-        || row.from == StillCapturingThemeNext;
-    CHECK_EQ(andromeda::freezeTimerMs(row.from), capturing ? 200 : row.from == ThemeHeld ? 1000 : 0);
+    const bool theme = row.from == ThemeCapturing || row.from == ThemeRecapturing;
+    const bool still = row.from == StillCapturing || row.from == StillCapturingThemeNext;
+    CHECK_EQ(andromeda::freezeTimerMs(row.from), theme ? 200 : still ? 2000 : row.from == ThemeHeld ? 1000 : 0);
   }
 }
 

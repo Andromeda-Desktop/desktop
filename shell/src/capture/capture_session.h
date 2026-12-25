@@ -41,7 +41,7 @@ namespace capture_session {
   using Target = std::variant<AreaTarget, WindowTarget, ScreenTarget, AllScreensTarget, EachScreenTarget>;
 
   // The overlay's capture bar, or one kind of pick without it.
-  enum class PickMode : std::uint8_t { Bar, Area, Screen };
+  enum class PickMode : std::uint8_t { Bar, Area, Screen, Text };
   // A Print opens the overlay to pick, or takes a target that needs no pick.
   using PrintKind = std::variant<PickMode, Target>;
 

@@ -29,6 +29,11 @@
   "bar": {
     "screenshot": {
       "fullscreen": "Tela cheia",
+      "markup-failed": "A janela de marcação não abriu",
+      "markup-failed-body": "A captura de tela foi entregue como foi tirada.",
+      "markup-reopen": "Abrir novamente",
+      "markup-stopped": "A janela de marcação parou",
+      "markup-stopped-body": "Suas marcações foram perdidas, então nada foi copiado ou salvo.",
       "overlay-alloc-failed": "Não foi possível mostrar a camada de captura de tela (GPU sem memória disponível?",
       "region": "Selecione a área"
     },
@@ -135,6 +140,31 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "Todas as telas",
+    "area": "Área",
+    "capture": "Capturar",
+    "copy": "Copiar na hora",
+    "hidden": "Oculto",
+    "name": "Captura de tela",
+    "options": "Opções",
+    "other-folder": "Outra nas Configurações…",
+    "photo": "Foto",
+    "pointer": "Ponteiro",
+    "same-area": "Mesma área da última vez",
+    "save-in": "Salvar em",
+    "screen": "Tela",
+    "seconds": "{seconds} s",
+    "selection": {
+      "area": "Área selecionada, {size} pixels",
+      "screen": "Tela selecionada {screen}",
+      "window": "Janela selecionada, {size} pixels"
+    },
+    "shown": "Visível",
+    "stop-timer": "Parar o temporizador, faltam {seconds} s",
+    "timer": "Temporizador",
+    "window": "Janela"
   },
   "clipboard": {
     "actions": {
@@ -994,6 +1024,23 @@
       "power-saver": "Econômico"
     }
   },
+  "recording": {
+    "disk-full": "O disco está quase cheio.",
+    "export-failed": "Não foi possível salvar a parte cortada",
+    "failed": "A gravação falhou",
+    "leave-out-unavailable": "Ainda não é possível excluir uma janela.",
+    "outside-screen": "A área não está em uma tela.",
+    "saved": "Gravação salva",
+    "saved-opus": "{file}\nO áudio é Opus. Alguns reprodutores não conseguem reproduzir isso em um MP4.",
+    "source-gone": "A janela ou tela desapareceu.",
+    "stop": "Parar",
+    "trim": {
+      "gif": "GIF",
+      "save": "Salvar",
+      "title": "Cortar",
+      "video": "Vídeo"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Personalizado",
@@ -1556,6 +1603,12 @@
         "top-right": "Topo à direita"
       },
       "screenshot": {
+        "timer": {
+          "10": "10 segundos",
+          "3": "3 segundos",
+          "5": "5 segundos",
+          "off": "Desligado"
+        },
         "format": {
           "jpeg": "JPEG",
           "jxl": "JPEG XL",
@@ -3467,6 +3520,10 @@
           "description": "Copia e Salva na região do overlay é entregue imediatamente; Enter ou Espaço continuam abrindo o editor",
           "label": "Ignora o Editor ao Copiar ou Salvar"
         },
+        "screenshot-timer": {
+          "description": "Aguardar esse tempo, com as telas em movimento, antes de a barra de captura tirar a imagem",
+          "label": "Temporizador"
+        },
         "settings-expand-all-groups": {
           "description": "Abrir cada grupo de configuração expandido ao invés de somente o primeiro em cada página",
           "label": "Expandir Todos os Grupos de Configuração"
@@ -4013,6 +4070,10 @@
           "power-set": {
             "description": "Definir o perfil de energia UPower (ex.: desempenho, equilibrado, economia de energia)",
             "label": "Definir perfil de energia"
+          },
+          "screenshot": {
+            "description": "Escolha uma área, uma janela ou uma tela na barra de captura",
+            "label": "Barra de captura"
           },
           "screenshot-annotate": {
             "description": "Congelar a tela e anotá-la, depois copiar ou salvar",
