@@ -80,6 +80,10 @@ class Login(dbus.service.Object):
         if os.environ.get("MOCK_AUTH") == "no":
             raise dbus.DBusException("dismissed", name="org.freedesktop.DBus.Error.AccessDenied")
 
+    @dbus.service.method(LOGIN, in_signature="s", out_signature="s")
+    def CanPower(self, action):
+        return "yes"
+
     @dbus.service.method(LOGIN, in_signature="sbb")
     def Power(self, action, interactive, skip_inhibitors):
         self.record(f"Power {action}")
