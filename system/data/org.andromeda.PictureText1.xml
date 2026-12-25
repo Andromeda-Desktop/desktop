@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- andromeda-picture-text on the session bus, path /org/andromeda/PictureText1: the text in a picture, read offline.
+     Only Andromeda's own programs may call it (error org.andromeda.PictureText1.Error.NotAllowed). Every signal but
+     ModelChanged goes to the caller that owns the id only. A caller that leaves the bus ends its ids. Places are pixels of
+     the picture handed over; offsets are bytes of the UTF-8 text. -->
+<node>
+  <interface name="org.andromeda.PictureText1">
+    <!-- Reads one picture. pixels: a memfd sealed against writing and shrinking, height rows of stride bytes.
+         format: "bgrx", "bgra", "rgba" or "rgb"; alpha is read over white. scripts: names of the scripts to look for, empty
+         for all that are ready. Lines follow in the order of the focus, see Focus. At most 4 pictures of a caller at once.
+         Errors: TooLarge (over 64 megapixels), BadPicture, Busy. -->
+    <method name="Read">
+      <arg name="pixels" type="h" direction="in" />
+      <arg name="width" type="u" direction="in" />
+      <arg name="height" type="u" direction="in" />
+      <arg name="stride" type="u" direction="in" />
+      <arg name="format" type="s" direction="in" />
+      <arg name="scripts" type="as" direction="in" />
+      <arg name="id" type="u" direction="out" />
+    </method>
+    <!-- Reads the lines that touch this part of the picture first. The last call counts. -->
+    <method name="Focus">
+      <arg name="id" type="u" direction="in" />
+      <arg name="x" type="i" direction="in" />
+      <arg name="y" type="i" direction="in" />
+      <arg name="width" type="u" direction="in" />
+      <arg name="height" type="u" direction="in" />
+    </method>
+    <!-- Ends a Read at once. An id that has ended is no error. -->
+    <method name="Stop">
+      <arg name="id" type="u" direction="in" />
+    </method>
+    <!-- (name, scripts, title, licence, author, size in bytes, state, bytes loaded). name: "latin", "chinese-japanese",
+         "devanagari", "cyrillic". state: "included" (part of the package), "absent", "loading", "ready" or "broken". -->
+    <method name="Models">
+      <arg name="models" type="a(ssssstst)" direction="out" />
+    </method>
+    <!-- Returns once the download has started; ModelChanged tells the rest. -->
+    <method name="Download">
+      <arg name="name" type="s" direction="in" />
+    </method>
+    <!-- Ends a download that runs; else deletes the model's files. An included one stays (error Included). -->
+    <method name="Remove">
+      <arg name="name" type="s" direction="in" />
+    </method>
+    <!-- Where the picture has text, before any of it is read: (line, block, four corners x1 y1 to x4 y4 clockwise from the
+         start of the text). Lines are numbered in reading order. Sent once for each id. -->
+    <signal name="Found">
+      <arg name="id" type="u" />
+      <arg name="lines" type="a(uu(iiiiiiii))" />
+    </signal>
+    <!-- Lines read since the last signal: (line, text, confidence 0 to 1, words). A word: start and end in the text and its
+         four corners. An empty text: nothing readable there. At most 20 signals a second. -->
+    <signal name="Lines">
+      <arg name="id" type="u" />
+      <arg name="lines" type="a(usda(uu(iiiiiiii)))" />
+    </signal>
+    <!-- The last signal of an id. reason: "done", "stopped" or "failed". missing: names of models that are not on this
+         computer and whose scripts the picture seems to have. -->
+    <signal name="Ended">
+      <arg name="id" type="u" />
+      <arg name="reason" type="s" />
+      <arg name="missing" type="as" />
+    </signal>
+    <!-- reason: empty, or why a download ended without the model: "offline", "no-space", "checksum" or "failed". -->
+    <signal name="ModelChanged">
+      <arg name="name" type="s" />
+      <arg name="state" type="s" />
+      <arg name="loaded" type="t" />
+      <arg name="reason" type="s" />
+    </signal>
+  </interface>
+</node>
