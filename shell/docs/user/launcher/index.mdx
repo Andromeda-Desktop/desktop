@@ -200,6 +200,23 @@ echo "$1" >> ~/notes.txt
 
 A script that fails shows what it wrote to standard error. A file that everybody may write, or that belongs to another user, is left out. **Ctrl+K** edits a script, and gives it a nickname or a key.
 
+### Snippets
+
+Text you paste often, such as an address, a signature or a standard reply, under a short name. Type the name and press **Enter**: the text goes into the app you were in.
+
+- **Save one**: copy the text, type `/snip ` and a new name, and press **Enter**. The row below it opens an empty one in the text editor. Text you copied earlier is saved from the clipboard history with **Ctrl+K → Save as Snippet…**.
+- **See them**: `/snip ` lists them all, and also finds words inside them. The preview shows the whole text, with today's date and the time in place, and `[copied text]` where the text you copied last goes, which may be a password. On **New Snippet** it lists what you can write.
+- **Change one**: **Ctrl+K** edits or copies it, moves it to the trash, and gives it a nickname or a key of its own. The key pastes it without opening search.
+- **Prefix**: `/snip ` (also available globally, by name).
+
+| In the text | What it becomes |
+| ----------- | --------------- |
+| `{date}` | Today's date, as your region writes it |
+| `{time}` | The time, as your clock shows it |
+| `{clipboard}` | The text you copied last. A snippet you pasted since does not count, so the same one works again and again |
+
+Each snippet is a text file in `~/.config/andromeda/shell/snippets`, named after the snippet, and only you can read it. A snippet with `{clipboard}` stays out of the clipboard history once it is filled in, because what you copied may be a password.
+
 ### Web addresses and quicklinks
 
 A typed address such as `github.com/noctalia-dev` or `localhost:3000` opens in your browser when you press **Enter**. The last row of every search still searches the web, with the search engine your browser uses (Chromium and Firefox browsers).

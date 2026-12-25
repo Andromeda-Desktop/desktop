@@ -47,6 +47,8 @@ public:
   void reveal(const LauncherResult& result);
   // The stored text preview of a text entry (the row title is only its first line).
   [[nodiscard]] std::string text(const LauncherResult& result) const;
+  // Runs `use` with the whole text of a text entry, once its payload is read.
+  void withText(const LauncherResult& result, std::function<void(const std::string&)> use);
   // Loads the result's image data URI next (front of the queue); the results refresh when it lands.
   void requestThumbnail(const LauncherResult& result);
   // Loads the thumbnails of the newest image entries in the background, so the next open lists them in its first

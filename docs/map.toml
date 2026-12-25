@@ -545,6 +545,15 @@ build = "shell"
 notes = "script_provider_test runs real scripts, plugin_launcher_provider_test a real plugin script."
 
 [[feature]]
+name = "launcher: text snippets"
+keywords = ["snippet", "snippets", "canned text", "text by a short name", "save as snippet"]
+module = "shell"
+entry = ["shell/src/launcher/snippet_provider.cpp", "shell/src/shell/launcher/launcher_panel_habits.cpp"]
+test = "shell/tests/snippet_provider_test.cpp"
+build = "shell"
+notes = "snippet_panel_test saves and pastes one in the real search sheet."
+
+[[feature]]
 name = "launcher: files"
 keywords = ["launcher files", "matched line", "typed path", "file drag", "show all files"]
 module = "shell"

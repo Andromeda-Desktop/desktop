@@ -130,6 +130,8 @@ public:
   // Return true when activate() copies text and should honor shell.launcher.auto_paste
   // after the launcher closes (calculator, emoji, copy-mode dmenu, …).
   [[nodiscard]] virtual bool supportsAutoPaste() const { return false; }
+  // Whether this result is one of those: a provider of texts may also list a command.
+  [[nodiscard]] virtual bool pastes(std::string_view /*resultId*/) const { return supportsAutoPaste(); }
 
   // Prefixed providers (non-empty prefix()) normally only respond when their prefix is typed.
   // Return true to also contribute results to the general (non-prefixed) search.

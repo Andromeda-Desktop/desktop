@@ -123,7 +123,7 @@ void LauncherPanel::finishActivation(
   const bool isImage = activated != m_results.end()
       && (activated->presentation == "clipboard-image" || isMediaPresentation(*activated));
   PanelManager::instance().closePanel(false);
-  if (copied && provider.supportsAutoPaste() && m_onCopiedActivation) {
+  if (copied && provider.pastes(resultId) && m_onCopiedActivation) {
     m_onCopiedActivation(isImage);
   }
   if (appLaunch && m_onAppLaunch) {
