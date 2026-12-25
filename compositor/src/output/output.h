@@ -128,6 +128,9 @@ namespace andromeda {
     // The one frame request from outside Output. Skips the idle wakeup when no frame can follow: wlroots drops frame
     // events of a disabled or powered-off output, handleFrame those of an inactive session or a stopping server.
     void requestFrame();
+    // A frame event at the next refresh, for motion and frame callbacks. Unlike requestFrame it commits nothing when
+    // nothing on screen changed, so the display can stay in self refresh.
+    void requestTick();
     // requestFrame for the Output behind a wlr_output; a wlr_output no Output owns (a card bake's) is scheduled
     // directly.
     static void requestFrameOn(wlr_output* output);
@@ -323,6 +326,11 @@ namespace andromeda {
     static void onCommitted(Output* self, void* data);
     static void onDestroy(Output* self, void* data);
     static int onFrameRetryTimer(void* data);
+    // After a submit: the frame that something asked for while it was in flight.
+    void submitEnded(bool dirty);
+    [[nodiscard]] bool tickDue() const;
+    static int onTickTimer(void* data);
+    static void onTickIdle(void* data);
     static int onBackdropTimer(void* data);
     // Reads finished backdrop samples of liquid layers on this output; re-checks in 16 ms while one is in flight.
     void pollBackdrops();
@@ -539,6 +547,10 @@ namespace andromeda {
     bool m_appliedConfiguredScale = false;
     wl_event_source* m_frameRetryTimer = nullptr;
     bool m_frameRetryArmed = false;
+    wl_event_source* m_tickTimer = nullptr;
+    bool m_tickArmed = false;
+    bool m_tickWanted = false;  // asked for while a submit was in flight
+    uint64_t m_lastFrameNs = 0; // the last frame event handled
     wl_event_source* m_backdropTimer = nullptr;
     // When m_backdropTimer fires; unset while it is idle.
     std::optional<std::chrono::steady_clock::time_point> m_backdropDue;

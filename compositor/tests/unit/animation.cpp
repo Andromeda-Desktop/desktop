@@ -639,4 +639,11 @@ ANDROMEDA_TEST(sharedSpringKeepsPositionAndVelocityWhenRetargeted) {
   CHECK_EQ(spring.value(), position);
 }
 
+ANDROMEDA_TEST(aSpringSettlesWithinItsDuration) {
+  const desk::motion::SpringConfig stiff{.damping = 1.0, .stiffness = 900.0, .mass = 1.0};
+  desk::motion::Spring spring(0.0, 1.0, stiff);
+  spring.step((desk::motion::springDurationMs(stiff) + 1) / 1000.0);
+  CHECK(spring.settled());
+}
+
 int main() { return RUN_TESTS(); }

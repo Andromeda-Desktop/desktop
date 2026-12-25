@@ -1167,9 +1167,16 @@ namespace andromeda {
       wlr_scene_node_coords(&layer->scene()->tree->node, &x, &y);
       return std::pair{x, y};
     });
-    m_dskSurfaces->setSecureHandler([](wlr_surface* surface, bool /*secure*/) {
+    m_dskSurfaces->setSecureHandler([this](wlr_surface* surface, bool /*secure*/) {
       if (View* view = View::fromSurface(wlr_surface_get_root_surface(surface))) {
         view->refreshCaptureHidden();
+      }
+      // The screen stays as it is, but what a capture may show of it changed.
+      for (const auto& output : m_outputs) {
+        if (outputCaptureListening(output->wlr())) {
+          Output* shown = output->mirrorSource() != nullptr ? output->mirrorSource() : output.get();
+          shown->scheduleFullFrame();
+        }
       }
     });
     m_dskSurfaces->setLaunchFromHandler([this](wl_client* /*client*/, wlr_surface* surface, const wlr_box& box) {

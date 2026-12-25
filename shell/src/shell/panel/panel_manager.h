@@ -149,7 +149,7 @@ struct PanelSheet {
   // How the running close returns; a reopen turns the same motion around.
   enum class CloseMotion : std::uint8_t { Fade, Attached, Pieces, Morph, Scale };
   CloseMotion m_closeMotion = CloseMotion::Fade;
-  AnimationManager::Id m_closeEnd = 0; // the shell spring that ends a pieces or scale close
+  AnimationManager::Id m_closeEnd = 0; // the shell spring that ends a pieces close
   AnimationManager::Id m_rootFade = 0;
   struct Hop {
     SheetHop face;

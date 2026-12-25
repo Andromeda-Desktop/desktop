@@ -211,6 +211,9 @@ struct wlr_scene_surface {
   struct {
     struct wlr_box clip; // in scene units
     double scale;        // surface-local units per scene unit
+    // What the last commit asked for. A commit that asks for the same leaves the buffer as the compositor cropped it.
+    struct wlr_fbox committed_src;
+    int committed_width, committed_height;
 
     struct wlr_addon addon;
 
@@ -502,6 +505,10 @@ struct wlr_scene_output {
   struct {
     struct wl_signal destroy;
   } events;
+
+  /** Asks the compositor for a frame event when a surface wants a frame callback but shows nothing new. NULL: such a
+   * surface makes the output commit a frame. */
+  void (*request_tick)(struct wlr_output* output);
 
   struct {
     pixman_region32_t pending_commit_damage;

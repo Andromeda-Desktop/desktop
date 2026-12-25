@@ -51,6 +51,7 @@ extern "C" {
 #include <andromedafx/render/effect.h>
 #include <andromedafx/render/frame_stats.h>
 #include <wlr/interfaces/wlr_buffer.h>
+#include <wlr/interfaces/wlr_output.h>
 #include <wlr/util/transform.h>
 }
 
@@ -231,6 +232,11 @@ namespace andromeda {
       kLog.error("output '{}': failed to create scene output", m_output->name);
       std::abort();
     }
+    m_sceneOutput->request_tick = [](wlr_output* output) {
+      if (auto* owner = static_cast<Output*>(output->data)) {
+        owner->requestTick();
+      }
+    };
     m_foreignPlanes = foreignPlanes(m_output);
     if (wlr_output_is_drm(m_output)) {
       kLog.info("output '{}': {} planes left by the previous master", m_output->name, m_foreignPlanes.size());
@@ -1382,9 +1388,7 @@ namespace andromeda {
       applyMode(mode->width, mode->height, mode->refreshMHz);
     }
     resumeConfiguredRun();
-    if (dirty) {
-      wlr_output_schedule_frame(m_output);
-    }
+    submitEnded(dirty);
   }
 
   bool Output::configuredVrrEnabled() const {
@@ -2028,6 +2032,10 @@ namespace andromeda {
       wl_event_source_remove(m_frameRetryTimer);
       m_frameRetryTimer = nullptr;
     }
+    if (m_tickTimer != nullptr) {
+      wl_event_source_remove(m_tickTimer);
+      m_tickTimer = nullptr;
+    }
     if (m_backdropTimer != nullptr) {
       wl_event_source_remove(m_backdropTimer);
       m_backdropTimer = nullptr;
@@ -2507,6 +2515,71 @@ namespace andromeda {
     self->m_frameRetryArmed = false;
     if (outputFrameAllowed(self->m_server->stopping(), self->m_server->session())) {
       wlr_output_schedule_frame(self->m_output);
+    }
+    return 0;
+  }
+
+  void Output::submitEnded(bool dirty) {
+    const bool tickWanted = std::exchange(m_tickWanted, false);
+    if (dirty) {
+      wlr_output_schedule_frame(m_output);
+    } else if (tickWanted) {
+      requestTick();
+    }
+  }
+
+  // A page flip, an idle frame or the retry after a failed commit brings the next frame event by itself.
+  bool Output::tickDue() const {
+    return m_output->enabled
+        && !m_output->frame_pending
+        && m_output->idle_frame == nullptr
+        && !m_frameRetryArmed
+        && outputFrameAllowed(m_server->stopping(), m_server->session());
+  }
+
+  void Output::requestTick() {
+    if (m_frameState != FrameState::Idle) {
+      m_tickWanted = true;
+      return;
+    }
+    if (m_tickArmed || !tickDue()) {
+      return;
+    }
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    const uint64_t nowNs = static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec);
+    constexpr uint64_t kUnknownRefreshNs = 16'666'667;
+    const uint64_t refreshNs = m_refreshNs != 0 ? m_refreshNs
+        : m_output->refresh > 0                 ? 1'000'000'000'000 / static_cast<uint64_t>(m_output->refresh)
+                                                : kUnknownRefreshNs;
+    const uint64_t delayNs = tickDelayNs(nowNs, m_lastFrameNs, m_lastPresentNs, refreshNs);
+    if (delayNs == 0) {
+      m_output->idle_frame = wl_event_loop_add_idle(m_output->event_loop, onTickIdle, m_output);
+      return;
+    }
+    if (m_tickTimer == nullptr) {
+      m_tickTimer = wl_event_loop_add_timer(m_output->event_loop, onTickTimer, this);
+    }
+    // Rounded up: an event before the vblank would sample the motion of the vblank before it again.
+    wl_event_source_timer_update(m_tickTimer, static_cast<int>((delayNs + 999'999) / 1'000'000));
+    m_tickArmed = true;
+  }
+
+  void Output::onTickIdle(void* data) {
+    auto* output = static_cast<wlr_output*>(data);
+    output->idle_frame = nullptr;
+    if (!output->frame_pending) {
+      wlr_output_send_frame(output);
+    }
+  }
+
+  int Output::onTickTimer(void* data) {
+    auto* self = static_cast<Output*>(data);
+    self->m_tickArmed = false;
+    if (self->m_frameState != FrameState::Idle) {
+      self->m_tickWanted = true;
+    } else if (self->tickDue()) {
+      wlr_output_send_frame(self->m_output);
     }
     return 0;
   }
@@ -3104,6 +3177,10 @@ namespace andromeda {
       wl_event_source_timer_update(m_frameRetryTimer, 0);
       m_frameRetryArmed = false;
     }
+    if (m_tickArmed) {
+      wl_event_source_timer_update(m_tickTimer, 0);
+      m_tickArmed = false;
+    }
     m_handlingFrame = true;
 
     restoreCursorPlane();
@@ -3145,6 +3222,7 @@ namespace andromeda {
     // Sample animations on this output's vblank cadence rather than when the frame event got dispatched, so event-loop
     // latency and other outputs' rendering do not make motion steps uneven.
     const uint64_t nowNs = static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec);
+    m_lastFrameNs = nowNs;
     const uint64_t vblankNs = latestVblankNs(nowNs, m_lastPresentNs, m_refreshNs);
     const uint64_t sampleNs = vblankNs != 0 ? vblankNs : nowNs;
     bool clockFrozen = false;
@@ -3449,9 +3527,7 @@ namespace andromeda {
       applyMode(mode->width, mode->height, mode->refreshMHz);
     }
     resumeConfiguredRun();
-    if (dirty) {
-      wlr_output_schedule_frame(m_output);
-    }
+    submitEnded(dirty);
   }
 
   void Output::onRendererHome(void* data, bool /*ok*/) {
@@ -3624,7 +3700,7 @@ namespace andromeda {
     // would recreate the same immediate retry loop.
     switch (outputFrameFollowup(m_server->stopping(), m_server->session(), commitFailed, animationsActive)) {
     case OutputFrameFollowup::Schedule:
-      wlr_output_schedule_frame(m_output);
+      requestTick();
       break;
     case OutputFrameFollowup::RetryDelayed:
       armFrameRetry(busyRetry ? kBusyRetryDelayMs : kFrameRetryDelayMs);
@@ -3661,9 +3737,7 @@ namespace andromeda {
     m_frameState = FrameState::Idle;
     m_pendingFrame.reset();
     resumeConfiguredRun();
-    if (dirty) {
-      wlr_output_schedule_frame(m_output);
-    }
+    submitEnded(dirty);
   }
 
   void Output::handleRequestState(void* data) {
@@ -3882,15 +3956,18 @@ namespace andromeda {
     if (!self->m_output->enabled || !outputFrameAllowed(self->m_server->stopping(), self->m_server->session())) {
       return 0;
     }
-    // The allocation blocks every output, so all of them have to be still, with no frame on its way.
+    // The allocation blocks every output, so all of them have to be still, with no frame or tick on its way.
     const auto quietSince = std::chrono::steady_clock::now() - kFadeBufferQuiet;
     const bool busy = self->m_server->configuredWorkPending()
         || fx_renderer_work_pending(self->m_server->renderer())
         || std::ranges::any_of(self->m_server->outputs(), [&](const auto& output) {
-             return output->m_lastCommit > quietSince || !output->renderIdle()
-                 || (output->m_output->enabled && output->m_sceneOutput != nullptr
-                     && wlr_scene_output_needs_frame(output->m_sceneOutput));
-           });
+                        return output->m_lastCommit > quietSince
+                            || !output->renderIdle()
+                            || output->m_tickArmed
+                            || (output->m_output->enabled
+                                && output->m_sceneOutput != nullptr
+                                && wlr_scene_output_needs_frame(output->m_sceneOutput));
+                      });
     if (!busy) {
       const bool prepared = fx_renderer_prepare_fade_buffer(self->m_output);
       // Counts as a commit, failed or not: another output whose timer is due now waits its turn.

@@ -3993,6 +3993,7 @@ void LiveActivityIsland::startBannerSpring(Instance& inst, bool dismiss, float s
   const float velocity = horizontal && reduced ? 0.0F : speed;
   inst.dragDismiss = dismiss;
   inst.dragSpring.emplace(inst.dragOffset, target, Style::spring(token), velocity);
+  inst.dragSpring->setThreshold(desk::motion::kSpringEndPx);
   inst.surface->requestFrameTick();
 }
 
@@ -4007,6 +4008,7 @@ void LiveActivityIsland::stepBannerSpring(Instance& inst, float deltaMs) {
   if (inst.dragDismiss && bannerDragStale(inst)) {
     inst.dragDismiss = false;
     inst.dragSpring.emplace(inst.dragSpring->value(), 0.0, Style::spring(Tokens::springMorph), inst.dragSpring->velocity());
+    inst.dragSpring->setThreshold(desk::motion::kSpringEndPx);
   }
   applyBannerOffset(
       inst, static_cast<float>(inst.dragSpring->step(deltaMs * MotionService::instance().speed() / 1000.0))
