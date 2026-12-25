@@ -3,7 +3,10 @@
 #include "auth/biometric_enrollment.h"
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
+#include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_pieces.h"
+#include "shell/settings/settings_row_pieces.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
@@ -13,9 +16,9 @@
 #include <filesystem>
 #include <memory>
 #include <set>
-#include <variant>
-#include <utility>
 #include <string>
+#include <utility>
+#include <variant>
 
 namespace settings {
   namespace {
@@ -23,36 +26,46 @@ namespace settings {
 
     constexpr float kFieldWidth = 240.0F;
 
-    std::unique_ptr<Node> valueLabel(std::string text, float scale) {
-      return ui::label({.text = std::move(text), .fontSize = Style::fontSizeBody * scale,
-                        .color = colorSpecFromRole(ColorRole::Label2)});
-    }
-
-    void addLinkRow(Flex& card, std::string_view glyph, std::string label, std::string value, std::string detail,
-                    bool enabled, const SettingsPrivacyContext& ctx) {
-      const float scale = ctx.scale;
-      auto r = row(scale);
-      r->setGap(Style::spaceMd * scale);
-      r->addChild(symbol(glyph, Style::fontSizeBody * scale, ColorRole::Label2));
-      r->addChild(title(label, scale));
-      r->addChild(valueLabel(std::move(value), scale));
-      if (enabled) {
-        r->addChild(chevronButton(std::move(label), scale,
-                               [open = ctx.openDetail, detail = std::move(detail)] { open(detail); }));
-      }
-      card.addChild(std::move(r));
-    }
-
-    void addToggleRow(Flex& card, std::string label, bool checked, std::vector<std::string> path,
-                      const SettingsPrivacyContext& ctx) {
-      auto r = row(ctx.scale);
-      r->addChild(title(std::move(label), ctx.scale));
-      r->addChild(ui::toggle({
-          .checked = checked,
+    std::unique_ptr<Node> settingToggle(bool on, std::vector<std::string> path, const SettingsPrivacyContext& ctx) {
+      return ui::toggle({
+          .checked = on,
           .scale = ctx.scale,
-          .onChange = [set = ctx.setBool, path = std::move(path)](bool on) { set(path, on); },
-      }));
-      card.addChild(std::move(r));
+          .onChange = [set = ctx.setBool, path = std::move(path)](bool checked) { set(path, checked); },
+      });
+    }
+
+    // The pieces of what is set up, or that there is nothing yet.
+    void addPieces(Flex& content, std::unique_ptr<Flex> grid, const SettingsPrivacyContext& ctx) {
+      if (grid->children().empty()) {
+        content.addChild(pieces::note(i18n::tr("settings.privacy.not-set-up"), ctx.scale));
+      } else {
+        content.addChild(std::move(grid));
+      }
+    }
+
+    // Rulebook 9.10 destructive text action: danger_text label, fill_1 hover, fill_2 pressed.
+    std::unique_ptr<Node> dangerTextButton(std::string text, float scale, std::function<void()> onClick) {
+      const ColorSpec none = clearColorSpec();
+      const ColorSpec label = colorSpecFromRole(ColorRole::DangerText);
+      const Button::ButtonStateColors rest{.bg = none, .border = none, .label = label};
+      const Button::ButtonStateColors hover{.bg = colorSpecFromRole(ColorRole::Fill1), .border = none, .label = label};
+      const Button::ButtonStateColors pressed{
+          .bg = colorSpecFromRole(ColorRole::Fill2), .border = none, .label = label
+      };
+      return ui::button({
+          .text = std::move(text),
+          .fontSize = Style::fontSizeBody * scale,
+          .variant = ButtonVariant::Ghost,
+          .customPalette =
+              Button::ButtonPalette{
+                  .borderWidth = 0.0F, .normal = rest, .hover = hover, .pressed = pressed, .disabled = rest
+              },
+          .minHeight = Tokens::sizeControlS * scale,
+          .paddingV = 0.0F,
+          .paddingH = Style::spaceSm * scale,
+          .radius = Style::scaledRadiusMd(scale),
+          .onClick = std::move(onClick),
+      });
     }
 
     void addStatus(Flex& content, const SettingsPrivacyContext& ctx) {
@@ -71,36 +84,50 @@ namespace settings {
         addEmptyState(content, "face-id-error", i18n::tr("settings.privacy.face-unavailable"), scale);
         return;
       }
-      Flex& section = addHeader(content, i18n::tr("settings.privacy.faces"), nullptr, scale);
-      Flex* card = addCard(section, scale);
+      content.addChild(
+          pieces::heading(
+              i18n::tr("settings.privacy.faces"), scale,
+              plainButton(i18n::tr("settings.privacy.add-face"), ButtonVariant::Default, scale, ctx.addFace)
+          )
+      );
+      auto faces = pieces::pairs(scale);
       for (const auto& face : ctx.faces) {
-        auto r = row(scale);
-        r->setGap(Style::spaceMd * scale);
-        r->addChild(symbol("face-id", Style::fontSizeBody * scale, ColorRole::Label2));
-        r->addChild(title(face, scale));
-        r->addChild(plainButton(i18n::tr("settings.privacy.rename"), ButtonVariant::Default, scale,
-                                [open = ctx.openDetail, face] { open("privacy:" + face + "\trename"); }));
-        r->addChild(plainButton(i18n::tr("settings.privacy.remove"), ButtonVariant::Destructive, scale,
-                                [remove = ctx.removeFace, face] { remove(face); }));
-        card->addChild(std::move(r));
+        auto acts = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
+        acts->addChild(plainButton(
+            i18n::tr("settings.privacy.rename"), ButtonVariant::Default, scale,
+            [open = ctx.openDetail, face] { open("privacy:" + face + "\trename"); }
+        ));
+        acts->addChild(dangerTextButton(i18n::tr("settings.privacy.remove"), scale, [remove = ctx.removeFace, face] {
+          remove(face);
+        }));
+        faces->addChild(pieces::line("face-id", face, std::move(acts), scale));
       }
-      auto add = row(scale);
-      add->addChild(plainButton(i18n::tr("settings.privacy.add-face"), ButtonVariant::Default, scale, ctx.addFace));
-      card->addChild(std::move(add));
-      addSettingsRowSeparators(*card, scale);
+      addPieces(content, std::move(faces), ctx);
       addStatus(content, ctx);
 
-      Flex* use = addSection(content, i18n::tr("settings.privacy.face-use-for"), nullptr, scale);
-      addToggleRow(*use, i18n::tr("settings.privacy.use-unlock"), ctx.faceUnlock, {"lockscreen", "face"}, ctx);
+      content.addChild(pieces::heading(i18n::tr("settings.privacy.face-use-for"), scale));
+      auto uses = pieces::pairs(scale);
+      uses->addChild(
+          pieces::line(
+              {}, i18n::tr("settings.privacy.use-unlock"), settingToggle(ctx.faceUnlock, {"lockscreen", "face"}, ctx),
+              scale
+          )
+      );
       if (ctx.faceAdminKnown) {
-        auto r = row(scale);
-        r->addChild(title(i18n::tr("settings.privacy.use-admin"), scale));
-        r->addChild(ui::toggle({.checked = ctx.faceAdmin, .scale = scale, .onChange = ctx.setFaceAdmin}));
-        use->addChild(std::move(r));
+        uses->addChild(
+            pieces::line(
+                {}, i18n::tr("settings.privacy.use-admin"),
+                ui::toggle({.checked = ctx.faceAdmin, .scale = scale, .onChange = ctx.setFaceAdmin}), scale
+            )
+        );
       }
-      addToggleRow(*use, i18n::tr("settings.schema.lockscreen.face-on-request.label"), ctx.faceOnRequest,
-                   {"lockscreen", "face_on_request"}, ctx);
-      addSettingsRowSeparators(*use, scale);
+      uses->addChild(
+          pieces::line(
+              {}, i18n::tr("settings.privacy.face-after-tap"),
+              settingToggle(ctx.faceOnRequest, {"lockscreen", "face_on_request"}, ctx), scale
+          )
+      );
+      content.addChild(std::move(uses));
     }
 
     void addFingerPage(Flex& content, const SettingsPrivacyContext& ctx) {
@@ -112,33 +139,44 @@ namespace settings {
                       scale);
         return;
       }
-      Flex& section = addHeader(content, i18n::tr("settings.privacy.fingers"), nullptr, scale);
-      Flex* card = addCard(section, scale);
+      content.addChild(
+          pieces::heading(
+              i18n::tr("settings.privacy.fingers"), scale,
+              plainButton(i18n::tr("settings.privacy.add-finger"), ButtonVariant::Default, scale, ctx.addFinger)
+          )
+      );
+      auto fingers = pieces::pairs(scale);
       for (const auto& finger : ctx.fingers) {
-        auto r = row(scale);
-        r->setGap(Style::spaceMd * scale);
-        r->addChild(symbol("fingerprint", Style::fontSizeBody * scale, ColorRole::Label2));
-        r->addChild(title(BiometricEnrollment::fingerLabel(finger), scale));
-        r->addChild(plainButton(i18n::tr("settings.privacy.remove"), ButtonVariant::Destructive, scale,
-                                [remove = ctx.removeFinger, finger] { remove(finger); }));
-        card->addChild(std::move(r));
+        fingers->addChild(
+            pieces::line(
+                "fingerprint", BiometricEnrollment::fingerLabel(finger),
+                dangerTextButton(
+                    i18n::tr("settings.privacy.remove"), scale, [remove = ctx.removeFinger, finger] { remove(finger); }
+                ),
+                scale
+            )
+        );
       }
-      auto add = row(scale);
-      add->addChild(plainButton(i18n::tr("settings.privacy.add-finger"), ButtonVariant::Default, scale, ctx.addFinger));
-      card->addChild(std::move(add));
-      addSettingsRowSeparators(*card, scale);
+      addPieces(content, std::move(fingers), ctx);
       addStatus(content, ctx);
 
-      Flex* use = addSection(content, i18n::tr("settings.privacy.finger-use-for"), nullptr, scale);
-      addToggleRow(*use, i18n::tr("settings.privacy.use-unlock"), ctx.fingerprintUnlock, {"lockscreen", "fingerprint"},
-                   ctx);
+      content.addChild(pieces::heading(i18n::tr("settings.privacy.finger-use-for"), scale));
+      auto uses = pieces::pairs(scale);
+      uses->addChild(
+          pieces::line(
+              {}, i18n::tr("settings.privacy.use-unlock"),
+              settingToggle(ctx.fingerprintUnlock, {"lockscreen", "fingerprint"}, ctx), scale
+          )
+      );
       if (ctx.fingerAdminKnown) {
-        auto r = row(scale);
-        r->addChild(title(i18n::tr("settings.privacy.use-admin"), scale));
-        r->addChild(ui::toggle({.checked = ctx.fingerAdmin, .scale = scale, .onChange = ctx.setFingerAdmin}));
-        use->addChild(std::move(r));
+        uses->addChild(
+            pieces::line(
+                {}, i18n::tr("settings.privacy.use-admin"),
+                ui::toggle({.checked = ctx.fingerAdmin, .scale = scale, .onChange = ctx.setFingerAdmin}), scale
+            )
+        );
       }
-      addSettingsRowSeparators(*use, scale);
+      content.addChild(std::move(uses));
     }
 
     void addRenamePage(Flex& content, const SettingsPrivacyContext& ctx, const std::string& from) {
@@ -205,29 +243,40 @@ namespace settings {
       content.addChild(std::move(actions));
     }
 
+    // An app's own icon, or a plain window for a program that has none.
+    std::unique_ptr<Node> iconOf(const std::string& app, const SettingsPrivacyContext& ctx) {
+      auto icon = app.empty() ? nullptr : ctx.appIcon(app, Tokens::spaceP20 * ctx.scale);
+      return icon != nullptr ? std::move(icon) : symbol("app-window", Tokens::spaceP20 * ctx.scale, ColorRole::Label2);
+    }
+
     void addAccessPage(Flex& content, const SettingsPrivacyContext& ctx, const AccessKindView& kind) {
       const float scale = ctx.scale;
       if (kind.apps.empty()) {
         addEmptyState(content, kind.glyph, i18n::tr("settings.privacy.access-none"), scale);
         return;
       }
-      Flex* card = addCard(content, scale);
+      auto apps = pieces::pairs(scale);
       for (const auto& app : kind.apps) {
-        auto r = row(scale);
-        r->addChild(title(app.label, scale));
+        std::unique_ptr<Node> action;
         if (kind.tokens) {
-          r->addChild(plainButton(i18n::tr("settings.privacy.remove"), ButtonVariant::Destructive, scale,
-                                  [set = ctx.setAccess, table = kind.table, id = app.id] { set(table, id, false); }));
+          action = dangerTextButton(
+              i18n::tr("settings.privacy.remove"), scale,
+              [set = ctx.setAccess, table = kind.table, id = app.id] { set(table, id, false); }
+          );
         } else {
-          r->addChild(ui::toggle({
+          action = ui::toggle({
               .checked = app.allowed,
               .scale = scale,
               .onChange = [set = ctx.setAccess, table = kind.table, id = app.id](bool on) { set(table, id, on); },
-          }));
+          });
         }
-        card->addChild(std::move(r));
+        apps->addChild(
+            pieces::app(
+                iconOf(app.id, ctx), app.id.empty() ? app.label : ctx.appName(app.id), std::move(action), nullptr, scale
+            )
+        );
       }
-      addSettingsRowSeparators(*card, scale);
+      content.addChild(std::move(apps));
       addStatus(content, ctx);
     }
 
@@ -236,28 +285,6 @@ namespace settings {
     }
 
     namespace gs = global_shortcuts;
-
-    // Rulebook 9.10 destructive text action: danger_text label, fill_1 hover, fill_2 pressed.
-    std::unique_ptr<Node> dangerTextButton(std::string text, float scale, std::function<void()> onClick) {
-      const ColorSpec none = clearColorSpec();
-      const ColorSpec label = colorSpecFromRole(ColorRole::DangerText);
-      const Button::ButtonStateColors rest{.bg = none, .border = none, .label = label};
-      const Button::ButtonStateColors hover{.bg = colorSpecFromRole(ColorRole::Fill1), .border = none, .label = label};
-      const Button::ButtonStateColors pressed{.bg = colorSpecFromRole(ColorRole::Fill2), .border = none, .label = label};
-      return ui::button({
-          .text = std::move(text),
-          .fontSize = Style::fontSizeBody * scale,
-          .variant = ButtonVariant::Ghost,
-          .customPalette = Button::ButtonPalette{
-              .borderWidth = 0.0F, .normal = rest, .hover = hover, .pressed = pressed, .disabled = rest
-          },
-          .minHeight = Tokens::sizeControlS * scale,
-          .paddingV = 0.0F,
-          .paddingH = Style::spaceSm * scale,
-          .radius = Style::scaledRadiusMd(scale),
-          .onClick = std::move(onClick),
-      });
-    }
 
     std::string shortcutTitle(const gs::Shortcut& shortcut) {
       return shortcut.description.empty() ? shortcut.id : shortcut.description;
@@ -442,70 +469,128 @@ namespace settings {
         addStatus(content, ctx);
         return;
       }
-      Flex* card = addCard(content, scale);
+      content.addChild(pieces::heading(i18n::tr("settings.privacy.apps"), scale, std::move(add)));
+      auto apps = pieces::pairs(scale);
       for (const auto& path : ctx.trustedApps->paths) {
-        auto r = row(scale);
-        r->setGap(Style::spaceMd * scale);
-        r->setMinHeight(Tokens::sizeRowTwo * scale);
-        r->addChild(symbol("app-window", Style::fontSizeBody * scale, ColorRole::Label2));
-        auto text = ui::column({.align = FlexAlign::Start, .flexGrow = 1.0F});
-        text->addChild(ui::label({.text = std::filesystem::path(path).filename().string(),
-                                  .fontSize = Style::fontSizeBody * scale,
-                                  .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}));
-        text->addChild(ui::label({.text = path, .fontSize = Tokens::typeFootnote.size * scale,
-                                  .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1}));
-        r->addChild(std::move(text));
-        r->addChild(plainButton(i18n::tr("settings.privacy.remove"), ButtonVariant::Destructive, scale,
-                                [remove = ctx.removeTrustedApp, path] { remove(path); }));
-        card->addChild(std::move(r));
+        apps->addChild(
+            pieces::app(
+                iconOf({}, ctx), std::filesystem::path(path).filename().string(),
+                dangerTextButton(
+                    i18n::tr("settings.privacy.remove"), scale, [remove = ctx.removeTrustedApp, path] { remove(path); }
+                ),
+                ui::label({
+                    .text = path,
+                    .fontSize = Style::fontSizeCaption * scale,
+                    .color = colorSpecFromRole(ColorRole::Label2),
+                    .maxLines = 1,
+                    .ellipsize = TextEllipsize::Middle,
+                }),
+                scale
+            )
+        );
       }
-      auto actions = row(scale);
-      actions->addChild(std::move(add));
-      card->addChild(std::move(actions));
-      addSettingsRowSeparators(*card, scale);
+      content.addChild(std::move(apps));
       addStatus(content, ctx);
-      auto note = row(scale);
-      note->addChild(ui::label({.text = i18n::tr("settings.privacy.screen-input-note"),
-                                .fontSize = Style::fontSizeCaption * scale,
-                                .color = colorSpecFromRole(ColorRole::Label2)}));
-      content.addChild(std::move(note));
+      content.addChild(pieces::note(i18n::tr("settings.privacy.screen-input-note"), scale));
     }
-    void addSignInCard(Flex& content, const SettingsPrivacyContext& ctx) {
+
+    // One way to sign in: what it is, how it stands, and its page; `on` is its switch, once it is set up.
+    void addWay(
+        Flex& ways, std::string_view glyph, const std::string& name, std::string state, std::string_view kind,
+        bool opens, std::unique_ptr<Node> on, const SettingsPrivacyContext& ctx
+    ) {
       const float scale = ctx.scale;
-      Flex* card = page_rows::addCard(content, scale);
-      const std::string unavailable = i18n::tr("settings.privacy.not-available");
-      std::string face = unavailable;
-      if (ctx.facePresent) {
-        face = ctx.faces.empty()
-            ? i18n::tr("settings.privacy.not-set-up")
-            : countText(ctx.faces.size(), "settings.privacy.faces-one", "settings.privacy.faces-many");
-        if (!ctx.faces.empty() && (!ctx.faceUnlock || ctx.faceOnRequest)) {
-          face += " · " + i18n::tr(ctx.faceUnlock ? "settings.privacy.on-tap" : "common.states.off");
-        }
+      auto acts = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
+      if (on != nullptr) {
+        acts->addChild(std::move(on));
       }
-      std::string finger = unavailable;
-      if (ctx.fingerPresent) {
-        finger = ctx.fingers.empty()
-            ? i18n::tr("settings.privacy.not-set-up")
-            : countText(ctx.fingers.size(), "settings.privacy.fingers-one", "settings.privacy.fingers-many");
-        if (!ctx.fingers.empty() && !ctx.fingerprintUnlock) {
-          finger += " · " + i18n::tr("common.states.off");
-        }
+      if (opens) {
+        acts->addChild(
+            chevronButton(name, scale, [open = ctx.openDetail, detail = "privacy:" + name + "\t" + std::string(kind)] {
+              open(detail);
+            })
+        );
       }
+      ways.addChild(
+          pieces::app(
+              symbol(glyph, Tokens::spaceP20 * scale, ColorRole::Label2), name, std::move(acts),
+              ui::label({
+                  .text = std::move(state),
+                  .fontSize = Style::fontSizeCaption * scale,
+                  .color = colorSpecFromRole(ColorRole::Label2),
+                  .maxLines = 1,
+                  .ellipsize = TextEllipsize::End,
+              }),
+              scale
+          )
+      );
+    }
+
+    void addSignIn(Flex& content, const SettingsPrivacyContext& ctx) {
+      auto ways = pieces::thirds(ctx.scale);
       if (ctx.password != nullptr) {
-        const std::string passwordTitle = i18n::tr("settings.privacy.password");
-        addLinkRow(*card, "key", passwordTitle, {}, "privacy:" + passwordTitle + "\tpassword", true, ctx);
+        addWay(
+            *ways, "key", i18n::tr("settings.privacy.password"), i18n::tr("settings.privacy.password-use"), "password",
+            true, nullptr, ctx
+        );
       }
-      const std::string faceTitle = i18n::tr("settings.privacy.face-unlock");
-      const std::string fingerTitle = i18n::tr("settings.privacy.fingerprint");
-      addLinkRow(
-          *card, "face-id", faceTitle, std::move(face), "privacy:" + faceTitle + "\tface", ctx.biometricsKnown, ctx
+      const std::string unavailable = i18n::tr("settings.privacy.not-available");
+      const std::string notSetUp = i18n::tr("settings.privacy.not-set-up");
+      std::string face = ctx.facePresent ? notSetUp : unavailable;
+      const bool faceReady = ctx.facePresent && !ctx.faces.empty();
+      if (faceReady) {
+        face = countText(ctx.faces.size(), "settings.privacy.faces-one", "settings.privacy.faces-many");
+        if (ctx.faceUnlock && ctx.faceOnRequest) {
+          face += " · " + i18n::tr("settings.privacy.on-tap");
+        }
+      }
+      addWay(
+          *ways, "face-id", i18n::tr("settings.privacy.face-unlock"), std::move(face), "face", ctx.biometricsKnown,
+          faceReady ? settingToggle(ctx.faceUnlock, {"lockscreen", "face"}, ctx) : nullptr, ctx
       );
-      addLinkRow(
-          *card, "fingerprint", fingerTitle, std::move(finger), "privacy:" + fingerTitle + "\tfinger",
-          ctx.biometricsKnown, ctx
+      const bool fingerReady = ctx.fingerPresent && !ctx.fingers.empty();
+      addWay(
+          *ways, "fingerprint", i18n::tr("settings.privacy.fingerprint"),
+          fingerReady ? countText(ctx.fingers.size(), "settings.privacy.fingers-one", "settings.privacy.fingers-many")
+                      : (ctx.fingerPresent ? notSetUp : unavailable),
+          "finger", ctx.biometricsKnown,
+          fingerReady ? settingToggle(ctx.fingerprintUnlock, {"lockscreen", "fingerprint"}, ctx) : nullptr, ctx
       );
-      addSettingsRowSeparators(*card, scale);
+      content.addChild(std::move(ways));
+      const RowPieces rows(*ctx.factory, ctx.rows);
+      if (const SettingEntry* row = rows.row("shell.password_style"); row != nullptr) {
+        rows.line(content, row, row->title);
+      }
+    }
+
+    // One thing apps may use: its name, and the icons of the apps that do.
+    void addUse(
+        Flex& uses, std::string_view glyph, const std::string& name, const std::vector<std::string>& apps,
+        const std::string& kind, bool loaded, const SettingsPrivacyContext& ctx
+    ) {
+      constexpr std::size_t kIcons = 5;
+      const float scale = ctx.scale;
+      auto users =
+          ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * scale, .minHeight = Tokens::spaceP20 * scale});
+      for (std::size_t i = 0; i < std::min(apps.size(), kIcons); ++i) {
+        users->addChild(iconOf(apps[i], ctx));
+      }
+      if (loaded && (apps.empty() || apps.size() > kIcons)) {
+        users->addChild(makeLabel(
+            apps.empty() ? i18n::tr("settings.privacy.access-no-apps") : "+" + std::to_string(apps.size() - kIcons),
+            Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2)
+        ));
+      }
+      auto open = loaded
+          ? chevronButton(
+                name, scale, [open = ctx.openDetail, detail = "privacy:" + name + "\t" + kind] { open(detail); }
+            )
+          : nullptr;
+      uses.addChild(
+          pieces::app(
+              symbol(glyph, Tokens::spaceP20 * scale, ColorRole::Label2), name, std::move(open), std::move(users), scale
+          )
+      );
     }
   } // namespace
 
@@ -537,46 +622,55 @@ namespace settings {
     }
 
     if (ctx.signIn) {
-      addSignInCard(content, ctx);
+      addSignIn(content, ctx);
       return;
     }
 
     const bool shortcutsRow = ctx.shortcuts != nullptr && ctx.shortcuts->load == global_shortcuts::Load::Ready;
     const bool trustedRow = ctx.trustedApps != nullptr && ctx.trustedApps->load == TrustedAppsView::Load::Ready;
     if (!ctx.access.empty() || shortcutsRow || trustedRow) {
-      Flex* access = addSection(content, i18n::tr("settings.privacy.app-access"), nullptr, scale);
+      content.addChild(pieces::heading(i18n::tr("settings.privacy.app-access"), scale));
+      auto uses = pieces::quarters(scale);
+      for (const auto& kind : ctx.access) {
+        std::vector<std::string> apps;
+        for (const auto& app : kind.apps) {
+          if (app.allowed) {
+            apps.push_back(app.id);
+          }
+        }
+        addUse(*uses, kind.glyph, i18n::tr(kind.titleKey), apps, "access:" + kind.table, kind.loaded, ctx);
+      }
       if (trustedRow) {
-        const std::size_t apps = ctx.trustedApps->paths.size();
-        const std::string trustedTitle = i18n::tr("settings.privacy.screen-input");
-        addLinkRow(*access, "pointer", trustedTitle,
-                   apps == 0 ? i18n::tr("settings.privacy.access-no-apps")
-                             : countText(apps, "settings.privacy.apps-one", "settings.privacy.apps-many"),
-                   "privacy:" + trustedTitle + "\ttrusted-apps", true, ctx);
+        addUse(
+            *uses, "pointer", i18n::tr("settings.privacy.screen-input"), ctx.trustedApps->paths, "trusted-apps", true,
+            ctx
+        );
       }
       if (shortcutsRow) {
-        const std::size_t apps = ctx.shortcuts->apps.size();
-        const std::string shortcutsTitle = i18n::tr("settings.privacy.global-shortcuts");
-        addLinkRow(*access, "keyboard", shortcutsTitle,
-                   apps == 0 ? i18n::tr("settings.privacy.access-no-apps")
-                             : countText(apps, "settings.privacy.apps-one", "settings.privacy.apps-many"),
-                   "privacy:" + shortcutsTitle + "\tglobal-shortcuts", true, ctx);
+        std::vector<std::string> apps;
+        for (const auto& app : ctx.shortcuts->apps) {
+          apps.push_back(app.id);
+        }
+        addUse(*uses, "keyboard", i18n::tr("settings.privacy.global-shortcuts"), apps, "global-shortcuts", true, ctx);
       }
-      for (const auto& kind : ctx.access) {
-        const auto allowed = std::ranges::count_if(kind.apps, [](const auto& app) { return app.allowed; });
-        std::string value = !kind.loaded ? std::string{}
-                            : allowed == 0 ? i18n::tr("settings.privacy.access-no-apps")
-                                           : countText(static_cast<std::size_t>(allowed), "settings.privacy.apps-one",
-                                                       "settings.privacy.apps-many");
-        const std::string kindTitle = i18n::tr(kind.titleKey);
-        addLinkRow(*access, kind.glyph, kindTitle, std::move(value), "privacy:" + kindTitle + "\taccess:" + kind.table,
-                   kind.loaded, ctx);
-      }
-      addSettingsRowSeparators(*access, scale);
-      auto note = row(scale);
-      note->addChild(ui::label({.text = i18n::tr("settings.privacy.microphone-note"),
-                                .fontSize = Style::fontSizeCaption * scale,
-                                .color = colorSpecFromRole(ColorRole::Label2)}));
-      content.addChild(std::move(note));
+      content.addChild(std::move(uses));
+      content.addChild(pieces::note(i18n::tr("settings.privacy.microphone-note"), scale));
+    }
+
+    const RowPieces rows(*ctx.factory, ctx.rows);
+    const SettingEntry* find = rows.row("location.auto_locate");
+    const SettingEntry* city = rows.row("location.address");
+    if (find != nullptr || city != nullptr) {
+      content.addChild(pieces::heading(i18n::tr("settings.privacy.where"), scale));
+      auto where = pieces::pairs(scale);
+      rows.line(*where, find, i18n::tr("settings.privacy.find-me"), "current-location");
+      rows.line(*where, city, i18n::tr("settings.privacy.city"), "map-pin");
+      content.addChild(std::move(where));
+      content.addChild(pieces::note(i18n::tr("settings.privacy.where-note"), scale));
+    }
+    if (const SettingEntry* time = rows.row("shell.screen_time_enabled"); time != nullptr) {
+      content.addChild(pieces::heading(i18n::tr("settings.privacy.screen-time"), scale));
+      rows.line(content, time, i18n::tr("settings.privacy.count-apps"), "clock");
     }
   }
 

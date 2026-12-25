@@ -1,18 +1,24 @@
 #pragma once
 
+#include "shell/settings/settings_registry.h"
 #include "shell/settings/speaker_sound.h"
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
 class Flex;
+class Node;
 class PipeWireService;
 class Slider;
+struct DesktopEntry;
 
 namespace settings {
+
+  class SettingsControlFactory;
 
   struct SettingsSoundContext {
     float scale = 1.0F;
@@ -26,14 +32,16 @@ namespace settings {
     SpeakerPhase speakerPhase = SpeakerPhase::Unloaded;
     const SpeakerStatus* speakerStatus = nullptr;
     std::string speakerError;
-    bool speakerFineTuneOpen = false;
     // Runs andromeda-sound with these arguments (apply …, off, import-windows).
     std::function<void(std::vector<std::string>)> runSpeaker;
-    std::function<void()> toggleSpeakerFineTune;
+    // The page's own rows, those that show now.
+    std::vector<const SettingEntry*> rows;
+    SettingsControlFactory* factory = nullptr;
+    std::function<std::unique_ptr<Node>(const DesktopEntry& entry, float size)> appIcon;
   };
 
-  // Sound page (direction A, .agent/DESIGN.md): Output and Input cards with the device list (current one checked) and
-  // its volume and mute.
+  // The Sound page: what plays and what listens side by side, the apps playing now, the desktop's own sounds, the
+  // laptop's speakers, then the rare ones.
   void addSettingsSound(Flex& content, const SettingsSoundContext& ctx);
 
   // Device ids and the defaults; the page rebuilds only when this changes, not on each volume step.

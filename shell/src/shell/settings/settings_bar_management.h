@@ -51,6 +51,11 @@ namespace settings {
     std::function<void(std::string, std::string, std::string, std::function<void()>)> confirmDelete;
   };
 
+  // Which bar and whose screen the Bar page shows, while there is a choice.
+  void addSettingsBarPickers(Flex& content, const SettingsBarManagementContext& ctx);
+  // Another bar, and one that differs on one screen.
+  void addSettingsBarMakers(Flex& group, const SettingsBarManagementContext& ctx);
+  // The name, order and end of the bar, or of the screen's own bar or dock, that the page shows.
   void addSettingsBarManagement(Flex& content, SettingsBarManagementContext ctx);
 
 } // namespace settings

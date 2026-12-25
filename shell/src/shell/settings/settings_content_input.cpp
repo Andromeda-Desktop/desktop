@@ -3,8 +3,11 @@
 #include "i18n/i18n.h"
 #include "protocols/xdg_dirs.h"
 #include "shell/settings/settings_content.h"
-#include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_picture.h"
+#include "shell/settings/settings_pieces.h"
+#include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/settings_selection_style.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
@@ -12,23 +15,26 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 
-#include <chrono>
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <cmath>
-#include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <initializer_list>
+#include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace settings {
 
   namespace {
 
-    constexpr float kSelectWidth = 220.0F;
-    constexpr float kSliderWidth = 200.0F;
+    using picture::rect;
+
+    std::string text(std::string_view key) { return i18n::tr("settings.input." + std::string(key)); }
 
     std::vector<std::string> splitOptions(std::string_view options) {
       std::vector<std::string> tokens;
@@ -84,28 +90,8 @@ namespace settings {
       return value;
     }
 
-    // A row the settings file customises carries the same reset control as registry rows: it clears the key so
-    // config.toml or the built-in default applies again.
-    std::unique_ptr<Flex> makeInputRow(
-        std::string_view title, std::unique_ptr<Node> control, std::string_view key, const SettingsInputContext& ctx,
-        std::string_view subtitle = {}
-    ) {
-      const float scale = ctx.scale;
-      auto titleRow = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale, .fillWidth = true});
-      titleRow->addChild(
-          makeLabel(title, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label1), FontWeight::Medium)
-      );
-      auto row = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale});
-      if (ctx.input->customized(key)) {
-        row->addChild(ctx.factory->makeResetButton(compositorSettingPath(key)));
-      }
-      row->addChild(std::move(control));
-      return SettingsControlFactory::layoutRow(std::move(titleRow), subtitle, true, std::move(row), scale);
-    }
-
-    std::unique_ptr<Node> makeInputSelect(
-        std::vector<std::string> options, std::optional<std::size_t> selected, float scale,
-        std::function<void(std::size_t)> onSelect
+    std::unique_ptr<Node> makeSelect(
+        std::vector<std::string> options, std::size_t selected, float scale, std::function<void(std::size_t)> onSelect
     ) {
       return ui::select({
           .options = std::move(options),
@@ -113,7 +99,7 @@ namespace settings {
           .fontSize = Style::fontSizeBody * scale,
           .controlHeight = Style::controlHeight * scale,
           .glyphSize = Style::fontSizeBody * scale,
-          .width = kSelectWidth * scale,
+          .width = metrics::kSelectWidth * scale,
           .height = Style::controlHeight * scale,
           .onSelectionChanged = [onSelect = std::move(onSelect)](std::size_t index, std::string_view) {
             onSelect(index);
@@ -121,60 +107,117 @@ namespace settings {
       });
     }
 
-    std::unique_ptr<Node> makeInputChoice(
-        std::string_view key, const std::vector<std::string>& values, const std::vector<std::string>& labels,
-        const SettingsInputContext& ctx
-    ) {
-      SelectSetting setting{.selectedValue = ctx.input->value(key), .allowEmptySelection = true};
-      for (std::size_t i = 0; i < values.size() && i < labels.size(); ++i) {
-        setting.options.push_back({.value = values[i], .label = labels[i]});
+    // The page's settings as the shapes of its pieces: what a key holds and what a press writes.
+    class Keys {
+    public:
+      explicit Keys(const SettingsInputContext& ctx) : m_ctx(ctx), m_scale(ctx.scale) {}
+
+      [[nodiscard]] std::string value(std::string_view key) const { return m_ctx.input->value(key); }
+      [[nodiscard]] bool on(std::string_view key) const { return value(key) == "true"; }
+      [[nodiscard]] bool has(InputDeviceKind kind) const {
+        return std::ranges::contains(m_ctx.input->devices(), kind, &InputDevice::kind);
       }
-      return ctx.factory->makeSelect(setting, compositorSettingPath(key));
-    }
 
-    std::unique_ptr<Node> makeInputToggle(std::string_view key, const SettingsInputContext& ctx) {
-      return ctx.factory->makeValueToggle(ctx.input->value(key) == "true", compositorSettingPath(key), "true", "false");
-    }
-
-    std::unique_ptr<Node> makeInputSlider(
-        double value, double minValue, double maxValue, double step, bool integerValue, float scale,
-        std::function<void(double)> onCommit, std::string startLabel = {}, std::string endLabel = {}
-    ) {
-      auto slider = ui::slider({
-          .minValue = minValue,
-          .maxValue = maxValue,
-          .step = step,
-          .value = value,
-          .width = kSliderWidth * scale,
-          .onValueChanged = [onCommit = std::move(onCommit), integerValue](double v) {
-            onCommit(integerValue ? std::round(v) : v);
-          },
-      });
-      if (startLabel.empty()) {
-        return slider;
+      [[nodiscard]] std::unique_ptr<Node> toggle(std::string_view key) const {
+        return m_ctx.factory->makeValueToggle(on(key), compositorSettingPath(key), "true", "false");
       }
-      const auto end = [&](std::string text) {
-        return makeLabel(text, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2));
-      };
-      return ui::row(
-          {.align = FlexAlign::Center, .gap = Style::spaceSm * scale}, end(std::move(startLabel)), std::move(slider),
-          end(std::move(endLabel))
-      );
-    }
+      [[nodiscard]] std::unique_ptr<Node>
+      choice(std::string_view key, std::vector<SelectOption> options, bool segmented = false) const {
+        const SelectSetting setting{
+            .options = std::move(options),
+            .selectedValue = value(key),
+            .allowEmptySelection = true,
+            .segmented = segmented,
+        };
+        return m_ctx.factory->makeSelect(setting, compositorSettingPath(key));
+      }
+      [[nodiscard]] std::unique_ptr<Flex> amount(
+          std::string_view key, std::string name, pieces::Amount range, std::string_view low, std::string_view high
+      ) const {
+        range.value = toDouble(value(key), range.value);
+        // A value beyond the range from the config still stands at its place.
+        range.min = std::min(range.min, range.value);
+        range.max = std::max(range.max, range.value);
+        range.name = std::move(name);
+        range.low = pieces::amountWord(i18n::tr("settings.sliders." + std::string(low)), m_scale);
+        range.high = pieces::amountWord(i18n::tr("settings.sliders." + std::string(high)), m_scale);
+        range.commit = [set = m_ctx.set, key = std::string(key)](double v) {
+          set(key, std::format("{:g}", std::round(v * 100.0) / 100.0));
+        };
+        return pieces::amount(std::move(range), m_scale);
+      }
 
-    void addToggleRow(Flex& body, std::string_view titleKey, std::string_view key, const SettingsInputContext& ctx) {
-      body.addChild(makeInputRow(
-          i18n::tr(titleKey),
-          makeInputToggle(key, ctx),
-          key, ctx
-      ));
-    }
+      void line(Flex& group, std::string title, std::unique_ptr<Node> control) const {
+        group.addChild(pieces::line({}, std::move(title), std::move(control), m_scale));
+      }
+      void toggleLine(Flex& group, std::string_view title, std::string_view key) const {
+        line(group, text(title), toggle(key));
+      }
+      void speed(Flex& group, std::string_view title, std::string_view key, pieces::Amount range) const {
+        auto slider = amount(key, text(title), std::move(range), "slow", "fast");
+        group.addChild(pieces::titled(text(title), std::move(slider), m_scale, pieces::Room::Tight));
+      }
+      void acceleration(Flex& group, std::string_view key) const {
+        line(
+            group, text("accel-profile"),
+            choice(
+                key,
+                {{.value = "flat", .label = text("accel.flat")},
+                 {.value = "adaptive", .label = text("accel.adaptive")}},
+                true
+            )
+        );
+      }
 
-    void addChoiceRow(
-        Flex& body, std::string_view titleKey, std::string_view key, const std::vector<std::string>& values,
-        const std::vector<std::string>& labels, const SettingsInputContext& ctx
+    private:
+      const SettingsInputContext& m_ctx;
+      float m_scale;
+    };
+
+    // A few names with their controls under one title, for settings that belong together.
+    class Together {
+    public:
+      explicit Together(float scale) : m_scale(scale) {
+        m_rows = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
+      }
+
+      void add(std::string title, std::unique_ptr<Node> control) {
+        auto row = ui::row({
+            .align = FlexAlign::Center,
+            .gap = Tokens::spaceP8 * m_scale,
+            .minHeight = Tokens::sizeControlS * m_scale,
+            .fillWidth = true,
+        });
+        row->addChild(page_rows::title(std::move(title), m_scale));
+        row->addChild(std::move(control));
+        m_rows->addChild(std::move(row));
+      }
+      // The names as wide as each other, so their sliders start under one another.
+      void addAmount(std::string title, std::unique_ptr<Flex> slider) {
+        auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * m_scale, .fillWidth = true});
+        auto name = ui::row({.align = FlexAlign::Center, .width = kAmountName * m_scale});
+        name->addChild(page_rows::title(std::move(title), m_scale));
+        row->addChild(std::move(name));
+        slider->setFlexGrow(1.0F);
+        row->addChild(std::move(slider));
+        m_rows->addChild(std::move(row));
+      }
+      [[nodiscard]] std::unique_ptr<Flex> piece(std::string title, std::unique_ptr<Node> trailing = nullptr) {
+        return pieces::titled(std::move(title), std::move(m_rows), m_scale, pieces::Room::Full, std::move(trailing));
+      }
+
+    private:
+      static constexpr float kAmountName = 88.0F;
+      float m_scale;
+      std::unique_ptr<Flex> m_rows;
+    };
+
+    void addGroup(
+        Flex& content, std::string title, std::unique_ptr<Flex> group, float scale,
+        std::unique_ptr<Node> trailing = nullptr
     ) {
-      body.addChild(makeInputRow(i18n::tr(titleKey), makeInputChoice(key, values, labels, ctx), key, ctx));
+      content.addChild(pieces::heading(std::move(title), scale, std::move(trailing)));
+      content.addChild(std::move(group));
     }
 
     // Icon themes with a cursors directory, in the XCursor search order (user dirs first, first name wins).
@@ -218,398 +261,373 @@ namespace settings {
       return themes;
     }
 
-    void addPointerCard(Flex& content, const SettingsInputContext& ctx) {
-      Flex* body = addSettingsCard(content, i18n::tr("settings.input.pointer"), ctx.scale);
-      const SettingsControl& input = *ctx.input;
+    // The pointer on the desktop, `size` px high on a real screen.
+    std::string pointerBody(double size) {
+      const double drawn = std::min(6.0 + size * 0.34, 38.0) / 19.0;
+      return std::format(
+          R"svg(<g transform="translate({:.2f} {:.2f}) scale({:.3f})"><path d="M0 0V16L3.9 12.3L6.5 18.4L9.3 17.2L6.7 11.3H12Z" stroke="#1c1c1e" stroke-width="1.2" stroke-linejoin="round" {}/></g>)svg",
+          40.0 - 6.0 * drawn, 25.0 - 9.2 * drawn, drawn, picture::fill(Color{1.0F, 1.0F, 1.0F, 1.0F})
+      );
+    }
 
-      std::vector<std::string> themes = cursorThemes();
-      if (const std::string current = input.value("input.cursor.theme");
-          !current.empty() && !std::ranges::contains(themes, current)) {
-        themes.insert(themes.begin(), current);
+    // A touchpad with the place or the fingers that make a right click.
+    std::string rightClickBody(const std::string& method) {
+      const std::string accent = picture::fill(ColorRole::Accent);
+      const std::string pad = rect({10, 6, 60, 38}, 4.0F, picture::fill(ColorRole::Label1, 0.16F));
+      if (method == "clickfinger") {
+        return pad + rect({29, 17, 9, 14}, 4.5F, accent) + rect({42, 14, 9, 14}, 4.5F, accent);
       }
-      std::vector<std::string> themeLabels = themes;
-      addChoiceRow(*body, "settings.input.pointer.theme", "input.cursor.theme", std::move(themes),
-                   std::move(themeLabels), ctx);
+      const std::string split = picture::fill(ColorRole::Label1, 0.24F);
+      return pad
+          + rect({10, 31.5F, 60, 1}, 0.0F, split)
+          + rect({39.5F, 32.5F, 1, 11.5F}, 0.0F, split)
+          + rect({43, 35, 24, 6.5F}, 2.0F, accent);
+    }
 
+    std::string pointerSizeName(const std::string& size) {
+      const auto named =
+          std::ranges::contains(std::initializer_list<std::string_view>{"24", "32", "48", "64", "96"}, size);
+      return named ? text("pointer.size-" + size) : std::format("{} px", size);
+    }
+
+    void addPointer(Flex& content, const SettingsInputContext& ctx, const Keys& keys) {
+      const float scale = ctx.scale;
+      const Miniature desktop{.renderer = ctx.renderer, .wallpaper = ctx.wallpaper};
+      auto group = pieces::pairs(scale);
+
+      constexpr std::string_view kSize = "input.cursor.size";
       std::vector<std::string> sizes = {"24", "32", "48", "64", "96"};
-      if (const std::string current = input.value("input.cursor.size");
-          !current.empty() && !std::ranges::contains(sizes, current)) {
-        sizes.insert(sizes.begin(), current);
+      const std::string size = keys.value(kSize);
+      if (!size.empty() && !std::ranges::contains(sizes, size)) {
+        sizes.insert(
+            std::ranges::upper_bound(
+                sizes, toDouble(size, 0.0), {}, [](const std::string& known) { return toDouble(known, 0.0); }
+            ),
+            size
+        );
       }
-      std::vector<std::string> sizeLabels;
-      for (const std::string& size : sizes) {
-        sizeLabels.push_back(std::format("{} px", size));
+      std::vector<pieces::PictureChoice> choices;
+      for (const std::string& each : sizes) {
+        choices.push_back({
+            .value = each,
+            .label = pointerSizeName(each),
+            .selected = each == size,
+            .draw = [desktop, each](float width) {
+              return desktop.draw(width, [px = toDouble(each, 24.0)] { return pointerBody(px); });
+            },
+        });
       }
-      addChoiceRow(*body, "settings.input.pointer.size", "input.cursor.size", std::move(sizes), std::move(sizeLabels),
-                   ctx);
-
-      addToggleRow(*body, "settings.input.pointer.hide-while-typing", "input.cursor.hide_when_typing", ctx);
-
-      // 0 = never hide.
-      addChoiceRow(
-          *body, "settings.input.pointer.hide-after", "input.cursor.hide_timeout_ms",
-          {"0", "3000", "5000", "10000", "30000", "60000"},
-          {i18n::tr("settings.input.pointer.hide-never"), "3 s", "5 s", "10 s", "30 s", "1 min"}, ctx
+      group->addChild(
+          pieces::titled(
+              text("pointer.size"),
+              pieces::pictures(
+                  std::move(choices), scale,
+                  [set = ctx.set](const std::string& value) { set("input.cursor.size", value); }
+              ),
+              scale
+          )
       );
 
-      addToggleRow(*body, "settings.input.pointer.middle-click-paste", "input.middle_click_paste", ctx);
-      addSettingsRowSeparators(*body, ctx.scale);
-    }
+      Together hide(scale);
+      hide.add(text("pointer.typing"), keys.toggle("input.cursor.hide_when_typing"));
+      // 0 = never hide.
+      hide.add(
+          text("pointer.idle"),
+          keys.choice(
+              "input.cursor.hide_timeout_ms",
+              {{.value = "0", .label = text("pointer.hide-never")},
+               {.value = "3000", .label = "3 s"},
+               {.value = "5000", .label = "5 s"},
+               {.value = "10000", .label = "10 s"},
+               {.value = "30000", .label = "30 s"},
+               {.value = "60000", .label = "1 min"}}
+          )
+      );
+      group->addChild(hide.piece(text("pointer.hide")));
 
-    void addTabletCard(Flex& content, const SettingsInputContext& ctx) {
-      if (std::ranges::none_of(ctx.input->devices(), [](const InputDevice& d) {
-            return d.kind == InputDeviceKind::Tablet;
-          })) {
-        return;
+      constexpr std::string_view kTheme = "input.cursor.theme";
+      std::vector<SelectOption> themes;
+      if (const std::string current = keys.value(kTheme);
+          !current.empty() && !std::ranges::contains(cursorThemes(), current)) {
+        themes.push_back({.value = current, .label = current});
       }
-      Flex* body = addSettingsCard(content, i18n::tr("settings.input.tablet"), ctx.scale);
-      addToggleRow(*body, "settings.input.tablet.enabled", "input.tablet.enabled", ctx);
-      addToggleRow(*body, "settings.input.touchpad.left-handed", "input.tablet.left_handed", ctx);
-      addSettingsRowSeparators(*body, ctx.scale);
-    }
-
-    void addTouchscreenCard(Flex& content, const SettingsInputContext& ctx) {
-      if (std::ranges::none_of(ctx.input->devices(), [](const InputDevice& d) {
-            return d.kind == InputDeviceKind::Touch;
-          })) {
-        return;
+      for (const std::string& theme : cursorThemes()) {
+        themes.push_back({.value = theme, .label = theme});
       }
-      Flex* body = addSettingsCard(content, i18n::tr("settings.input.touchscreen"), ctx.scale);
-      addToggleRow(*body, "settings.input.touchscreen.enabled", "input.touch.enabled", ctx);
+      keys.line(*group, text("pointer.theme"), keys.choice(kTheme, std::move(themes)));
+      keys.toggleLine(*group, "pointer.middle-click-paste", "input.middle_click_paste");
+      addGroup(content, text("pointer"), std::move(group), scale);
     }
 
-    void addKeyboardCard(Flex& content, const SettingsInputContext& ctx) {
-      Flex* body = addSettingsCard(content, i18n::tr("settings.input.keyboard"), ctx.scale);
-      const SettingsControl& input = *ctx.input;
-      const xkb::Catalog& catalog = *ctx.catalog;
+    void addMouse(Flex& content, const SettingsInputContext& ctx, const Keys& keys) {
+      auto group = pieces::pairs(ctx.scale);
+      keys.speed(*group, "speed", "input.mouse.sensitivity", {.value = 0.0, .min = -1.0, .max = 1.0, .step = 0.05});
+      keys.toggleLine(*group, "touchpad.natural-scroll", "input.mouse.natural_scroll");
+      keys.acceleration(*group, "input.mouse.accel_profile");
+      keys.toggleLine(*group, "touchpad.left-handed", "input.mouse.left_handed");
+      addGroup(content, text("mouse"), std::move(group), ctx.scale);
+    }
 
-      const std::string currentLayout = input.value("input.keyboard.layout");
-      const std::string currentVariant = input.value("input.keyboard.variant");
-      constexpr std::string_view layoutKey = "input.keyboard.layout";
+    void addTouchpad(Flex& content, const SettingsInputContext& ctx, const Keys& keys) {
+      const float scale = ctx.scale;
+      auto group = pieces::pairs(scale);
+      keys.speed(*group, "speed", "input.touchpad.sensitivity", {.value = 0.0, .min = -1.0, .max = 1.0, .step = 0.05});
+      keys.speed(
+          *group, "touchpad.scroll-speed", "input.touchpad.scroll_factor",
+          {.value = 1.0, .min = 0.1, .max = 3.0, .step = 0.05}
+      );
 
-      // Input sources: the compositor's layout key holds them comma separated, the first is the default.
-      std::vector<std::string> sources = splitOptions(currentLayout);
-      const auto describe = [&](const std::string& name) {
-        const xkb::Layout* found = xkb::findLayout(catalog, name);
-        return found != nullptr ? found->description : name;
-      };
-      for (std::size_t i = 0; i < sources.size(); ++i) {
-        auto row = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * ctx.scale,
-                            .minHeight = metrics::kRowHeight * ctx.scale, .fillWidth = true});
-        row->addChild(makeLabel(describe(sources[i]), Style::fontSizeBody * ctx.scale,
-                                colorSpecFromRole(ColorRole::Label1), FontWeight::Medium));
-        row->addChild(ui::spacer());
-        if (i == 0 && sources.size() > 1) {
-          row->addChild(makeLabel(i18n::tr("settings.input.keyboard.default-source"), Style::fontSizeBody * ctx.scale,
-                                  colorSpecFromRole(ColorRole::Label2)));
+      constexpr std::string_view kClick = "input.touchpad.click_method";
+      const Miniature pad{.renderer = ctx.renderer, .wallpaper = {}};
+      std::vector<pieces::PictureChoice> clicks;
+      for (const auto& [value, label] :
+           {std::pair{"button_areas", "touchpad.click-method.button-areas"},
+            std::pair{"clickfinger", "touchpad.click-method.clickfinger"}}) {
+        clicks.push_back({
+            .value = value,
+            .label = text(label),
+            .selected = keys.value(kClick) == value,
+            .draw = [pad, method = std::string(value)](float width) {
+              return pad.draw(width, [method] { return rightClickBody(method); });
+            },
+        });
+      }
+      group->addChild(
+          pieces::titled(
+              text("touchpad.click-method"),
+              pieces::pictures(
+                  std::move(clicks), scale,
+                  [set = ctx.set](const std::string& value) { set("input.touchpad.click_method", value); }
+              ),
+              scale
+          )
+      );
+
+      constexpr std::string_view kTap = "input.touchpad.tap";
+      constexpr std::string_view kTapDrag = "input.touchpad.tap_and_drag";
+      Together taps(scale);
+      if (keys.on(kTap)) {
+        taps.add(text("touchpad.tap-and-drag"), keys.toggle(kTapDrag));
+        if (keys.value(kTapDrag) != "false") {
+          taps.add(
+              text("touchpad.drag-lock"),
+              keys.choice(
+                  "input.touchpad.drag_lock",
+                  {{.value = "off", .label = text("touchpad.drag-lock.off")},
+                   {.value = "timeout", .label = text("touchpad.drag-lock.timeout")},
+                   {.value = "sticky", .label = text("touchpad.drag-lock.sticky")}}
+              )
+          );
         }
+        taps.add(
+            text("touchpad.tap-map"),
+            keys.choice(
+                "input.touchpad.tap_button_map",
+                {{.value = "left_right_middle", .label = text("touchpad.tap-map.lrm")},
+                 {.value = "left_middle_right", .label = text("touchpad.tap-map.lmr")}}
+            )
+        );
+      }
+      group->addChild(taps.piece(text("touchpad.tap"), keys.toggle(kTap)));
+
+      keys.toggleLine(*group, "touchpad.natural-scroll", "input.touchpad.natural_scroll");
+      keys.toggleLine(*group, "touchpad.disable-while-typing", "input.touchpad.disable_while_typing");
+      keys.toggleLine(*group, "touchpad.disable-on-external-mouse", "input.touchpad.disable_on_external_mouse");
+      keys.acceleration(*group, "input.touchpad.accel_profile");
+      keys.toggleLine(*group, "touchpad.left-handed", "input.touchpad.left_handed");
+      addGroup(content, text("touchpad"), std::move(group), scale, keys.toggle("input.touchpad.enabled"));
+      content.addChild(pieces::note(text("touchpad.left-handed-subtitle"), scale));
+    }
+
+    void addTabletAndTouch(Flex& content, const SettingsInputContext& ctx, const Keys& keys) {
+      const bool tablet = keys.has(InputDeviceKind::Tablet);
+      const bool touch = keys.has(InputDeviceKind::Touch);
+      if (tablet) {
+        auto group = pieces::pairs(ctx.scale);
+        keys.toggleLine(*group, "tablet.enabled", "input.tablet.enabled");
+        keys.toggleLine(*group, "touchpad.left-handed", "input.tablet.left_handed");
+        addGroup(content, text("tablet"), std::move(group), ctx.scale);
+      }
+      if (touch) {
+        auto group = pieces::pairs(ctx.scale);
+        keys.toggleLine(*group, "touchscreen.enabled", "input.touch.enabled");
+        addGroup(content, text("touchscreen"), std::move(group), ctx.scale);
+      }
+    }
+
+    std::unique_ptr<Flex> layoutsPiece(const SettingsInputContext& ctx, const std::vector<std::string>& sources) {
+      const float scale = ctx.scale;
+      Together layouts(scale);
+      for (std::size_t i = 0; i < sources.size(); ++i) {
+        const xkb::Layout* known = xkb::findLayout(*ctx.catalog, sources[i]);
+        auto end = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
         if (sources.size() > 1) {
-          row->addChild(ui::button({
-              .glyph = "minus",
-              .glyphSize = Style::fontSizeBody * ctx.scale,
-              .variant = ButtonVariant::Ghost,
-              .tooltip = i18n::tr("settings.input.keyboard.remove-source"),
-              .minWidth = Style::controlHeight * ctx.scale,
-              .minHeight = Style::controlHeight * ctx.scale,
-              .padding = Style::spaceXs * ctx.scale,
-              .radius = Style::spaceSm * ctx.scale,
-              .onClick = [set = ctx.set, sources, i]() {
+          if (i == 0) {
+            end->addChild(page_rows::valueText(text("keyboard.default-source"), scale));
+          }
+          end->addChild(
+              page_rows::iconButton("minus", text("keyboard.remove-source"), scale, [set = ctx.set, sources, i] {
                 std::vector<std::string> rest = sources;
                 rest.erase(rest.begin() + static_cast<std::ptrdiff_t>(i));
                 set("input.keyboard.layout", joinOptions(rest));
                 if (i == 0) {
                   set("input.keyboard.variant", "");
                 }
-              },
-          }));
-        }
-        body->addChild(std::move(row));
-      }
-      {
-        std::vector<const xkb::Layout*> addable;
-        for (const xkb::Layout& layout : catalog.layouts) {
-          if (!std::ranges::contains(sources, layout.name)) {
-            addable.push_back(&layout);
-          }
-        }
-        std::ranges::sort(addable, {}, &xkb::Layout::description);
-        std::vector<std::string> addLabels;
-        std::vector<std::string> addNames;
-        for (const xkb::Layout* layout : addable) {
-          addNames.push_back(layout->name);
-          addLabels.push_back(layout->description);
-        }
-        auto addSelect = makeInputSelect(
-            std::move(addLabels), std::nullopt, ctx.scale,
-            [set = ctx.set, sources, addNames = std::move(addNames)](std::size_t index) {
-              std::vector<std::string> next = sources;
-              next.push_back(addNames[index]);
-              set("input.keyboard.layout", joinOptions(next));
-            }
-        );
-        // An add picker has no current value: with an item preselected, picking that item would add nothing.
-        static_cast<Select*>(addSelect.get())->clearSelection();
-        static_cast<Select*>(addSelect.get())->setPlaceholder(i18n::tr("settings.input.keyboard.add-source-placeholder"));
-        body->addChild(makeInputRow(i18n::tr("settings.input.keyboard.add-source"), std::move(addSelect), layoutKey, ctx));
-      }
-
-      if (const xkb::Layout* layout = sources.size() == 1 ? xkb::findLayout(catalog, currentLayout) : nullptr;
-          layout != nullptr && !layout->variants.empty()) {
-        std::vector<std::string> variantLabels = {i18n::tr("settings.input.keyboard.variant-default")};
-        std::vector<std::string> variantNames = {""};
-        std::optional<std::size_t> variantSelected = 0;
-        for (const xkb::LayoutVariant& variant : layout->variants) {
-          if (variant.name == currentVariant) {
-            variantSelected = variantNames.size();
-          }
-          variantNames.push_back(variant.name);
-          variantLabels.push_back(variant.description);
-        }
-        constexpr std::string_view variantKey = "input.keyboard.variant";
-        body->addChild(makeInputRow(
-            i18n::tr("settings.input.keyboard.variant"),
-            makeInputSelect(
-                std::move(variantLabels), variantSelected, ctx.scale,
-                [set = ctx.set, variantNames = std::move(variantNames)](std::size_t index) {
-                  set("input.keyboard.variant", variantNames[index]);
-                }
-            ),
-            variantKey, ctx
-        ));
-      }
-
-      // Slider ranges cover what people use (keys per second, ms); the config allows wider values.
-      constexpr std::string_view repeatRateKey = "input.keyboard.repeat_rate";
-      body->addChild(makeInputRow(
-          i18n::tr("settings.input.keyboard.repeat-rate"),
-          makeInputSlider(
-              toDouble(input.value("input.keyboard.repeat_rate"), 25.0), 2.0, 60.0, 1.0, true, ctx.scale,
-              [set = ctx.set](double v) { set("input.keyboard.repeat_rate", std::format("{}", static_cast<int>(v))); },
-              i18n::tr("settings.sliders.slow"), i18n::tr("settings.sliders.fast")
-          ),
-          repeatRateKey, ctx
-      ));
-
-      constexpr std::string_view repeatDelayKey = "input.keyboard.repeat_delay";
-      body->addChild(makeInputRow(
-          i18n::tr("settings.input.keyboard.repeat-delay"),
-          makeInputSlider(
-              toDouble(input.value("input.keyboard.repeat_delay"), 600.0), 150.0, 2000.0, 50.0, true, ctx.scale,
-              [set = ctx.set](double v) { set("input.keyboard.repeat_delay", std::format("{}", static_cast<int>(v))); },
-              i18n::tr("settings.sliders.short"), i18n::tr("settings.sliders.long")
-          ),
-          repeatDelayKey, ctx
-      ));
-
-      constexpr std::string_view numlockKey = "input.keyboard.numlock_toggle";
-      body->addChild(makeInputRow(
-          i18n::tr("settings.input.keyboard.numlock"),
-          makeInputToggle("input.keyboard.numlock_toggle", ctx),
-          numlockKey, ctx
-      ));
-
-      body->addChild(makeInputRow(
-          i18n::tr("settings.input.keyboard.mac-edit-shortcuts"),
-          makeInputToggle("input.mac_edit_shortcuts", ctx),
-          "input.mac_edit_shortcuts", ctx,
-          i18n::tr("settings.input.keyboard.mac-edit-shortcuts-subtitle")
-      ));
-
-      if (sources.size() > 1) {
-        addChoiceRow(
-            *body, "settings.input.keyboard.track-layout", "input.keyboard.track_layout", {"global", "window"},
-            {i18n::tr("settings.input.keyboard.track-layout.global"),
-             i18n::tr("settings.input.keyboard.track-layout.window")},
-            ctx
-        );
-      }
-
-      // Caps Lock and Compose key behavior, from the two matching XKB option groups.
-      for (const std::string_view group : {"caps", "compose"}) {
-        const xkb::OptionGroup* optionGroup = xkb::findOptionGroup(catalog, group);
-        if (optionGroup == nullptr || optionGroup->options.empty()) {
-          continue;
-        }
-        constexpr std::string_view optionsKey = "input.keyboard.options";
-        const std::string current = groupOptionValue(input.value("input.keyboard.options"), group);
-        std::vector<std::string> labels = {i18n::tr("settings.input.keyboard.option-none")};
-        std::vector<std::string> values = {""};
-        std::optional<std::size_t> selected = 0;
-        for (const xkb::OptionEntry& option : optionGroup->options) {
-          if (option.name == current) {
-            selected = values.size();
-          }
-          values.push_back(option.name);
-          labels.push_back(option.description);
-        }
-        body->addChild(makeInputRow(
-            i18n::tr(group == "caps" ? "settings.input.keyboard.caps-lock" : "settings.input.keyboard.compose"),
-            makeInputSelect(
-                std::move(labels), selected, ctx.scale,
-                [set = ctx.set, group = std::string(group), values = std::move(values),
-                 currentOptions = input.value("input.keyboard.options")](std::size_t index) {
-                  set("input.keyboard.options", withGroupOption(currentOptions, group, values[index]));
-                }
-            ),
-            optionsKey, ctx
-        ));
-      }
-      addSettingsRowSeparators(*body, ctx.scale);
-    }
-
-    void addTouchpadCard(Flex& content, const SettingsInputContext& ctx) {
-      const SettingsControl& input = *ctx.input;
-      const bool hasTouchpad = std::ranges::any_of(input.devices(), [](const InputDevice& d) {
-        return d.kind == InputDeviceKind::Touchpad;
-      });
-      if (!hasTouchpad) {
-        return;
-      }
-      Flex* body = addSettingsCard(content, i18n::tr("settings.input.touchpad"), ctx.scale);
-      addToggleRow(*body, "settings.input.touchpad.enabled", "input.touchpad.enabled", ctx);
-
-      const auto boolRow = [&](std::string_view titleKey, std::string_view key, std::string_view subtitle = {}) {
-        body->addChild(makeInputRow(
-            i18n::tr(titleKey),
-            makeInputToggle(key, ctx),
-            key, ctx, subtitle
-        ));
-      };
-
-      boolRow("settings.input.touchpad.tap", "input.touchpad.tap");
-      boolRow("settings.input.touchpad.natural-scroll", "input.touchpad.natural_scroll");
-      boolRow("settings.input.touchpad.disable-while-typing", "input.touchpad.disable_while_typing");
-      boolRow(
-          "settings.input.touchpad.left-handed", "input.touchpad.left_handed",
-          i18n::tr("settings.input.touchpad.left-handed-subtitle")
-      );
-      boolRow("settings.input.touchpad.disable-on-external-mouse", "input.touchpad.disable_on_external_mouse");
-
-      if (input.value("input.touchpad.tap") == "true") {
-        boolRow("settings.input.touchpad.tap-and-drag", "input.touchpad.tap_and_drag");
-        if (input.value("input.touchpad.tap_and_drag") != "false") {
-          addChoiceRow(
-              *body, "settings.input.touchpad.drag-lock", "input.touchpad.drag_lock", {"off", "timeout", "sticky"},
-              {i18n::tr("settings.input.touchpad.drag-lock.off"), i18n::tr("settings.input.touchpad.drag-lock.timeout"),
-               i18n::tr("settings.input.touchpad.drag-lock.sticky")},
-              ctx
+              })
           );
         }
-        addChoiceRow(
-            *body, "settings.input.touchpad.tap-map", "input.touchpad.tap_button_map",
-            {"left_right_middle", "left_middle_right"},
-            {i18n::tr("settings.input.touchpad.tap-map.lrm"), i18n::tr("settings.input.touchpad.tap-map.lmr")}, ctx
-        );
+        layouts.add(known != nullptr ? known->description : sources[i], std::move(end));
       }
 
-      constexpr std::string_view clickKey = "input.touchpad.click_method";
-      const std::vector<std::string> clickValues = {"button_areas", "clickfinger"};
-      const std::vector<std::string> clickLabels = {
-          i18n::tr("settings.input.touchpad.click-method.button-areas"),
-          i18n::tr("settings.input.touchpad.click-method.clickfinger"),
-      };
-      body->addChild(makeInputRow(
-          i18n::tr("settings.input.touchpad.click-method"),
-          makeInputChoice("input.touchpad.click_method", clickValues, clickLabels, ctx),
-          clickKey, ctx
-      ));
-
-      constexpr std::string_view accelKey = "input.touchpad.accel_profile";
-      const std::vector<std::string> accelValues = {"flat", "adaptive"};
-      const std::vector<std::string> accelLabels = {
-          i18n::tr("settings.input.accel.flat"), i18n::tr("settings.input.accel.adaptive")
-      };
-      body->addChild(makeInputRow(
-          i18n::tr("settings.input.accel-profile"),
-          makeInputChoice("input.touchpad.accel_profile", accelValues, accelLabels, ctx),
-          accelKey, ctx
-      ));
-
-      constexpr std::string_view sensitivityKey = "input.touchpad.sensitivity";
-      body->addChild(makeInputRow(
-          i18n::tr("settings.input.speed"),
-          makeInputSlider(
-              toDouble(input.value("input.touchpad.sensitivity"), 0.0), -1.0, 1.0, 0.05, false, ctx.scale,
-              [set = ctx.set](double v) { set("input.touchpad.sensitivity", std::format("{:.2f}", v)); }
-          ),
-          sensitivityKey, ctx
-      ));
-
-      constexpr std::string_view scrollKey = "input.touchpad.scroll_factor";
-      body->addChild(makeInputRow(
-          i18n::tr("settings.input.touchpad.scroll-speed"),
-          makeInputSlider(
-              toDouble(input.value(scrollKey), 1.0), 0.1, 3.0, 0.05, false, ctx.scale,
-              [set = ctx.set, key = std::string(scrollKey)](double v) { set(key, std::format("{:.2f}", v)); },
-              i18n::tr("settings.sliders.slow"), i18n::tr("settings.sliders.fast")
-          ),
-          scrollKey, ctx
-      ));
-      addSettingsRowSeparators(*body, ctx.scale);
+      std::vector<const xkb::Layout*> addable;
+      for (const xkb::Layout& layout : ctx.catalog->layouts) {
+        if (!std::ranges::contains(sources, layout.name)) {
+          addable.push_back(&layout);
+        }
+      }
+      std::ranges::sort(addable, {}, &xkb::Layout::description);
+      std::vector<std::string> labels;
+      std::vector<std::string> names;
+      for (const xkb::Layout* layout : addable) {
+        names.push_back(layout->name);
+        labels.push_back(layout->description);
+      }
+      Select* picker = nullptr;
+      auto add = ui::select({
+          .out = &picker,
+          .options = std::move(labels),
+          .fontSize = Style::fontSizeBody * scale,
+          .controlHeight = Style::controlHeight * scale,
+          .glyphSize = Style::fontSizeBody * scale,
+          .width = metrics::kSelectWidth * 0.8F * scale,
+          .onSelectionChanged = [set = ctx.set, sources,
+                                 names = std::move(names)](std::size_t index, std::string_view) {
+            std::vector<std::string> next = sources;
+            next.push_back(names[index]);
+            set("input.keyboard.layout", joinOptions(next));
+          },
+      });
+      // An add picker has no current value: with an item preselected, picking that item would add nothing.
+      picker->clearSelection();
+      picker->setPlaceholder(text("keyboard.add-source"));
+      return layouts.piece(text("keyboard.layout"), std::move(add));
     }
 
-    void addMouseCard(Flex& content, const SettingsInputContext& ctx) {
-      const SettingsControl& input = *ctx.input;
-      const bool hasMouse =
-          std::ranges::any_of(input.devices(), [](const InputDevice& d) { return d.kind == InputDeviceKind::Mouse; });
-      if (!hasMouse) {
+    // What the Caps Lock and Compose keys do, from the two matching XKB option groups.
+    void addSpecialKey(Flex& group, const SettingsInputContext& ctx, const Keys& keys, std::string_view id) {
+      const xkb::OptionGroup* options = xkb::findOptionGroup(*ctx.catalog, id);
+      if (options == nullptr || options->options.empty()) {
         return;
       }
-      Flex* body = addSettingsCard(content, i18n::tr("settings.input.mouse"), ctx.scale);
+      const std::string all = keys.value("input.keyboard.options");
+      const std::string current = groupOptionValue(all, id);
+      std::vector<std::string> labels = {text("keyboard.option-none")};
+      std::vector<std::string> values = {""};
+      std::size_t selected = 0;
+      for (const xkb::OptionEntry& option : options->options) {
+        if (option.name == current) {
+          selected = values.size();
+        }
+        values.push_back(option.name);
+        labels.push_back(option.description);
+      }
+      keys.line(
+          group, text(id == "caps" ? "keyboard.caps-lock" : "keyboard.compose"),
+          makeSelect(
+              std::move(labels), selected, ctx.scale,
+              [set = ctx.set, id = std::string(id), values = std::move(values), all](std::size_t index) {
+                set("input.keyboard.options", withGroupOption(all, id, values[index]));
+              }
+          )
+      );
+    }
 
-      constexpr std::string_view naturalKey = "input.mouse.natural_scroll";
-      body->addChild(makeInputRow(
-          i18n::tr("settings.input.touchpad.natural-scroll"),
-          makeInputToggle("input.mouse.natural_scroll", ctx),
-          naturalKey, ctx
-      ));
+    void addKeyboard(Flex& content, const SettingsInputContext& ctx, const Keys& keys) {
+      const float scale = ctx.scale;
+      const std::vector<std::string> sources = splitOptions(keys.value("input.keyboard.layout"));
+      auto group = pieces::pairs(scale);
+      group->addChild(layoutsPiece(ctx, sources));
 
-      constexpr std::string_view leftHandedKey = "input.mouse.left_handed";
-      body->addChild(makeInputRow(
-          i18n::tr("settings.input.touchpad.left-handed"),
-          makeInputToggle("input.mouse.left_handed", ctx),
-          leftHandedKey, ctx
-      ));
+      // The ranges cover what people use (keys per second, ms); the config allows wider values.
+      Together held(scale);
+      held.addAmount(
+          text("keyboard.repeat-rate"),
+          keys.amount(
+              "input.keyboard.repeat_rate", text("keyboard.repeat-rate"),
+              {.value = 25.0, .min = 2.0, .max = 60.0, .step = 1.0}, "slow", "fast"
+          )
+      );
+      held.addAmount(
+          text("keyboard.repeat-delay"),
+          keys.amount(
+              "input.keyboard.repeat_delay", text("keyboard.repeat-delay"),
+              {.value = 600.0, .min = 150.0, .max = 2000.0, .step = 50.0}, "short", "long"
+          )
+      );
+      group->addChild(held.piece(text("keyboard.held")));
 
-      constexpr std::string_view accelKey = "input.mouse.accel_profile";
-      const std::vector<std::string> accelValues = {"flat", "adaptive"};
-      const std::vector<std::string> accelLabels = {
-          i18n::tr("settings.input.accel.flat"), i18n::tr("settings.input.accel.adaptive")
-      };
-      body->addChild(makeInputRow(
-          i18n::tr("settings.input.accel-profile"),
-          makeInputChoice("input.mouse.accel_profile", accelValues, accelLabels, ctx),
-          accelKey, ctx
-      ));
-
-      constexpr std::string_view sensitivityKey = "input.mouse.sensitivity";
-      body->addChild(makeInputRow(
-          i18n::tr("settings.input.speed"),
-          makeInputSlider(
-              toDouble(input.value("input.mouse.sensitivity"), 0.0), -1.0, 1.0, 0.05, false, ctx.scale,
-              [set = ctx.set](double v) { set("input.mouse.sensitivity", std::format("{:.2f}", v)); }
-          ),
-          sensitivityKey, ctx
-      ));
-      addSettingsRowSeparators(*body, ctx.scale);
+      if (sources.size() > 1) {
+        keys.line(
+            *group, text("keyboard.track-layout"),
+            keys.choice(
+                "input.keyboard.track_layout",
+                {{.value = "global", .label = text("keyboard.track-layout.global")},
+                 {.value = "window", .label = text("keyboard.track-layout.window")}},
+                true
+            )
+        );
+      } else if (
+          const xkb::Layout* layout = sources.empty() ? nullptr : xkb::findLayout(*ctx.catalog, sources.front());
+          layout != nullptr && !layout->variants.empty()
+      ) {
+        std::vector<std::string> labels = {text("keyboard.variant-default")};
+        std::vector<std::string> names = {""};
+        std::size_t selected = 0;
+        const std::string current = keys.value("input.keyboard.variant");
+        for (const xkb::LayoutVariant& variant : layout->variants) {
+          if (variant.name == current) {
+            selected = names.size();
+          }
+          names.push_back(variant.name);
+          labels.push_back(variant.description);
+        }
+        keys.line(
+            *group, text("keyboard.variant"),
+            makeSelect(
+                std::move(labels), selected, scale, [set = ctx.set, names = std::move(names)](std::size_t index) {
+                  set("input.keyboard.variant", names[index]);
+                }
+            )
+        );
+      }
+      addSpecialKey(*group, ctx, keys, "caps");
+      addSpecialKey(*group, ctx, keys, "compose");
+      keys.toggleLine(*group, "keyboard.numlock", "input.keyboard.numlock_toggle");
+      keys.toggleLine(*group, "keyboard.mac-edit-shortcuts", "input.mac_edit_shortcuts");
+      content.addChild(std::move(group));
+      content.addChild(pieces::note(text("keyboard.mac-edit-shortcuts-subtitle"), scale));
     }
 
   } // namespace
 
   void addSettingsInput(Flex& content, const SettingsInputContext& ctx) {
     if (ctx.input == nullptr || !ctx.input->ready() || ctx.catalog == nullptr) {
-      content.addChild(makeSettingSubtitleLabel(i18n::tr("settings.input.unavailable"), ctx.scale));
+      content.addChild(pieces::note(text("unavailable"), ctx.scale));
       return;
     }
-    if (ctx.pointer) {
-      addPointerCard(content, ctx);
-      addMouseCard(content, ctx);
-      addTouchpadCard(content, ctx);
-      addTabletCard(content, ctx);
-      addTouchscreenCard(content, ctx);
-    } else {
-      addKeyboardCard(content, ctx);
+    const Keys keys(ctx);
+    if (!ctx.pointer) {
+      addKeyboard(content, ctx, keys);
+      return;
     }
+    if (keys.has(InputDeviceKind::Mouse)) {
+      addMouse(content, ctx, keys);
+    }
+    if (keys.has(InputDeviceKind::Touchpad)) {
+      addTouchpad(content, ctx, keys);
+    }
+    addPointer(content, ctx, keys);
+    addTabletAndTouch(content, ctx, keys);
   }
 
 } // namespace settings

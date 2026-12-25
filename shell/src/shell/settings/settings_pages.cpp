@@ -20,7 +20,8 @@ namespace settings {
     constexpr std::array<S, 1> kLauncher{S::Launcher};
     constexpr std::array<S, 3> kWindows{S::Windows, S::Layout, S::Overview};
     // The input page holds keyboard and pointer options in one block until it is split.
-    constexpr std::array<S, 2> kKeyboard{S::Shortcuts, S::Input};
+    constexpr std::array<S, 1> kKeyboard{S::Input};
+    constexpr std::array<S, 1> kShortcuts{S::Shortcuts};
     constexpr std::array<S, 1> kDevices{S::Devices};
     constexpr std::array<S, 1> kPower{S::Power};
     constexpr std::array<S, 2> kPrivacy{S::Security, S::Location};
@@ -65,7 +66,7 @@ namespace settings {
         {"changes", kSys, "history", false},
     }};
 
-    constexpr std::array<SettingsPart, 32> kParts{{
+    constexpr std::array<SettingsPart, 33> kParts{{
         {"appearance", "appearance", kAppearance},
         {"wallpaper", "wallpaper", kWallpaper},
         {"desktop-dock", "desktop-dock", kDock},
@@ -76,6 +77,7 @@ namespace settings {
         {"power", "power", kPower},
         {"keyboard", "keyboard-mouse", kKeyboard},
         {"mouse", "keyboard-mouse"},
+        {"shortcuts", "keyboard-mouse", kShortcuts},
         {"wifi", "wifi"},
         {"bluetooth", "bluetooth"},
         {"network", "network"},
@@ -105,12 +107,11 @@ namespace settings {
       std::string_view id;
       std::string_view part;
     };
-    constexpr std::array<Alias, 8> kAliases{{
+    constexpr std::array<Alias, 7> kAliases{{
         {"dock", "desktop-dock"},
         {"panels", "bar"},
         {"control-center", "bar"},
-        {"keybinds", "keyboard"},
-        {"shortcuts", "keyboard"},
+        {"keybinds", "shortcuts"},
         {"input", "keyboard"},
         {"security", "privacy"},
         {"location", "privacy"},
@@ -413,7 +414,77 @@ namespace settings {
          "andromeda.appearance.border_width", "andromeda.appearance.shadow.enabled",
          "andromeda.appearance.increase_contrast", "andromeda.appearance.reduce_transparency",
          "andromeda.appearance.reduce_motion", "andromeda.animation.enabled", "andromeda.animation.speed",
-         "andromeda.screen_corners.enabled"}
+         "andromeda.screen_corners.enabled",
+         // The Sound page's.
+         "audio.auto_switch_hdmi", "audio.enable_overdrive", "audio.enable_sounds", "audio.enable_volume_sounds",
+         "audio.enable_notification_sounds", "audio.enable_screenshot_sounds", "audio.sound_volume",
+         // The Wallpaper page's.
+         "wallpaper.enabled", "wallpaper.fill_mode", "wallpaper.fill_color", "wallpaper.transition",
+         "wallpaper.directory", "wallpaper.directory_light", "wallpaper.directory_dark",
+         "wallpaper.per_monitor_directories", "wallpaper.automation.enabled", "wallpaper.automation.interval_seconds",
+         "wallpaper.automation.order", "desktop_icons.enabled", "desktop_icons.icon_size", "desktop_icons.start_corner",
+         "desktop_icons.stacks", "desktop_icons.snap_to_grid", "desktop_widgets.enabled",
+         // The Bar page's.
+         "bar.enabled", "bar.position", "bar.hide", "bar.islands", "bar.thickness", "bar.show_tooltip", "bar.start",
+         "bar.center", "bar.end",
+         // The Lock screen page's.
+         "lockscreen.enabled", "lockscreen.lock_before_suspend", "lockscreen.lock_after_screen_off",
+         "lockscreen.grace_period_seconds", "lockscreen.dnd", "lockscreen.fingerprint", "lockscreen.face",
+         "lockscreen.face_on_request", "lockscreen.allow_empty_password", "lockscreen.theme", "lockscreen.layout",
+         "lockscreen.clock_style", "lockscreen.wallpaper", "lockscreen.blur_intensity", "lockscreen.tint_intensity",
+         "lockscreen.transition", "lockscreen.owner_message", "lockscreen.notification_content", "lockscreen.logo",
+         "lockscreen_widgets.enabled", "lockscreen.greeting", "lockscreen.greeting_text", "lockscreen.greeting_font",
+         "lockscreen.greeting_animation", "lockscreen.greeting_after", "lockscreen.greeting_on_startup",
+         "lockscreen.greeting_on_wake", "lockscreen.greeting_on_lock",
+         // The Battery page's.
+         "battery.warning_threshold", "battery.profile_on_ac", "battery.profile_on_battery",
+         "idle.behavior.screen_off.battery", "idle.behavior.sleep.battery", "idle.behavior.screen_off.ac",
+         "idle.behavior.sleep.ac", "idle.behavior.screen_off.always", "idle.behavior.sleep.always",
+         "idle.behavior.lock", "idle.behavior.dim", "idle.on_leave", "idle.leave_delay_seconds", "nightlight.enabled",
+         "nightlight.force", "nightlight.adaptive", "nightlight.temperature_night", "nightlight.temperature_day",
+         "location.custom_schedule", "location.sunset", "location.sunrise", "brightness.automatic",
+         "brightness.sync_all_monitors", "brightness.scheduled", "brightness.scheduled_day",
+         "brightness.scheduled_night", "brightness.minimum_brightness", "brightness.enable_ddcutil",
+         "andromeda.general.mod_key", "idle.wake_on_approach", "andromeda.general.optimize_background_apps",
+         "shell.session.actions",
+         // The Bluetooth page's.
+         "bluetooth.connect_when_enabled", "bluetooth.connection_notifications",
+         // The Launcher page's; its lists follow as rows.
+         "shell.launcher.layout", "shell.launcher.start_view", "shell.launcher.default_view", "shell.launcher.width",
+         "shell.launcher.app_grid", "shell.launcher.show_icons", "shell.launcher.categories",
+         "shell.launcher.category_icons_only", "shell.launcher.providers.calculator.global",
+         "shell.launcher.providers.windows.global", "shell.launcher.providers.emoji.global",
+         "shell.launcher.providers.wallpaper.global", "shell.launcher.providers.session.global",
+         "shell.launcher.providers.panels.global", "shell.launcher.providers.store.global",
+         "shell.launcher.emoji_skin_tone", "shell.launcher.track_usage", "shell.launcher.sort_by_usage",
+         "shell.clipboard_enabled", "shell.clipboard_history_max_entries", "shell.clipboard_auto_paste",
+         "shell.clipboard_image_action_command",
+         // The Apps and tools page's drives and screenshots.
+         "shell.automount_drives", "shell.screenshot.copy_to_clipboard", "shell.screenshot.save_to_file",
+         "shell.screenshot.directory", "shell.screenshot.filename_pattern", "shell.screenshot.format",
+         "shell.screenshot.annotate", "shell.screenshot.pipe_to_command", "shell.screenshot.pipe_command",
+         "shell.screenshot.show_cursor", "shell.screenshot.freeze_screen", "shell.screenshot.remember_last_region",
+         // The Users and password page's.
+         "shell.avatar_path", "shell.password_style",
+         // The Privacy page's.
+         "location.auto_locate", "location.address", "shell.screen_time_enabled",
+         // The Date and language page's.
+         "calendar.dedupe_events", "calendar.reminders.default_lead_minutes", "weather.enabled", "weather.unit",
+         "datetime.local_rtc", "shell.lang",
+         // The Updates and about page's.
+         "andromeda.general.developer_diagnostics",
+         // The Windows page's.
+         "andromeda.layout.mode", "andromeda.layout.gap", "andromeda.layout.scrolling.center_focused",
+         "andromeda.workspaces.per-workspace", "andromeda.appearance.title_bar.mode",
+         "andromeda.appearance.title_bar.style", "andromeda.appearance.title_bar.button_position",
+         "andromeda.input.window_snapping", "andromeda.input.snap_layouts_hover", "andromeda.input.snap_groups",
+         "andromeda.input.focus.follows_mouse", "andromeda.input.focus.follows_mouse_floating",
+         "andromeda.animation.dim_unfocused.enabled", "andromeda.animation.dim_unfocused.dim",
+         "shell.window_switcher.style", "shell.window_switcher.current_workspace_only",
+         "shell.window_switcher.show_all_outputs", "shell.window_switcher.mru", "andromeda.overview.style",
+         "shell.andromeda_overview_close_on_launch_enabled", "andromeda.hot_corners.top_left.action",
+         "andromeda.hot_corners.top_right.action", "andromeda.hot_corners.bottom_left.action",
+         "andromeda.hot_corners.bottom_right.action"}
     );
 
     const RowRule* rowRule(const SettingEntry& entry) {
@@ -484,10 +555,24 @@ namespace settings {
   }
 
   bool settingEntryDrawnByPage(const SettingEntry& entry) {
-    const bool calendarAccount =
-        entry.section == SettingsSection::Calendar && entry.group == "calendar-accounts" && entry.path.empty();
+    // The calendar's buttons: its accounts, and where the events are kept.
+    const bool calendarButton = entry.section == SettingsSection::Calendar && entry.path.empty();
     return entry.section == SettingsSection::Hooks
-        || calendarAccount
+        || calendarButton
+        // The Lock screen page's two buttons.
+        || (entry.section == SettingsSection::Security
+            && entry.path.empty()
+            && settingsPartForEntry(entry).id == "lock-screen")
+        // The Launcher page's: a cleared history, and clipboard storage that needs a hand.
+        || (entry.path.empty() && settingsPartForEntry(entry).id == "launcher")
+        // All of the Notifications page's, the rows of each focus with them.
+        || entry.section == SettingsSection::Notifications
+        // The button of the widgets' editor.
+        || (entry.section == SettingsSection::Desktop && entry.path.empty())
+        || (entry.path.size() == 4 && entry.path[0] == "wallpaper" && entry.path[1] == "monitor")
+        // The Battery page's links, and a warning level for each mouse or headset.
+        || (entry.section == SettingsSection::System && entry.path.empty() && entry.group == "performance")
+        || (entry.path.size() == 4 && entry.path[0] == "battery" && entry.path[1] == "device")
         || std::ranges::contains(kHandDrawnRows, settingRowKey(entry));
   }
 
@@ -506,9 +591,12 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 14> kOwn{"appearance", "about",           "wifi",     "bluetooth", "network",
-                                                    "printers",   "sound",           "mouse",    "users",     "sign-in",
-                                                    "privacy",    "software-update", "problems", "changes"};
+    constexpr std::array<std::string_view, 25> kOwn{
+        "screenshot", "notifications", "launcher",  "lock-screen",     "bar",      "appearance", "wallpaper",
+        "about",      "wifi",          "bluetooth", "network",         "printers", "sound",      "mouse",
+        "users",      "sign-in",       "privacy",   "software-update", "problems", "changes",    "power",
+        "windows",    "keyboard",      "shortcuts", "displays"
+    };
     return std::ranges::contains(kOwn, partId);
   }
 

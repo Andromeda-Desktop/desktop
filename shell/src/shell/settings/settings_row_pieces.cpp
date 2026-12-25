@@ -1,6 +1,7 @@
 #include "shell/settings/settings_row_pieces.h"
 
 #include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_picture.h"
 #include "shell/settings/settings_selection_style.h"
@@ -48,7 +49,7 @@ namespace settings {
     return nullptr;
   }
 
-  void RowPieces::add(Flex& group, std::unique_ptr<Flex> piece, std::initializer_list<const SettingEntry*> rows) const {
+  void RowPieces::add(Flex& group, std::unique_ptr<Flex> piece, const std::vector<const SettingEntry*>& rows) const {
     const auto& calls = m_factory.context();
     Flex* shown = static_cast<Flex*>(group.addChild(std::move(piece)));
     for (const SettingEntry* row : rows) {
@@ -87,14 +88,21 @@ namespace settings {
     if (row == nullptr) {
       return;
     }
-    pieces::Amount amount{.name = title, .low = std::move(low), .high = std::move(high), .moved = {}};
-    if (const auto* slider = std::get_if<SliderSetting>(&row->control)) {
-      amount.value = slider->value;
-      amount.min = slider->minValue;
-      amount.max = slider->maxValue;
-      amount.step = slider->step;
+    pieces::Amount amount = slider(*row, title, most);
+    amount.low = std::move(low);
+    amount.high = std::move(high);
+    add(group, pieces::titled(std::move(title), pieces::amount(std::move(amount), m_scale), m_scale, room), {row});
+  }
+
+  pieces::Amount RowPieces::slider(const SettingEntry& row, std::string name, double most) const {
+    pieces::Amount amount{.name = std::move(name), .low = nullptr, .high = nullptr, .moved = {}};
+    if (const auto* range = std::get_if<SliderSetting>(&row.control)) {
+      amount.value = range->value;
+      amount.min = range->minValue;
+      amount.max = range->maxValue;
+      amount.step = range->step;
     } else {
-      const auto& stepper = std::get<StepperSetting>(row->control);
+      const auto& stepper = std::get<StepperSetting>(row.control);
       amount.value = stepper.value;
       amount.min = stepper.minValue;
       amount.max = stepper.maxValue;
@@ -104,9 +112,9 @@ namespace settings {
       // A larger value from the config still stands at its place.
       amount.max = std::min(amount.max, std::max(most, amount.value));
     }
-    amount.rest = [key = settingRowKey(*row)](double value) { return held(key, value); };
-    amount.commit = set(*row);
-    add(group, pieces::titled(std::move(title), pieces::amount(std::move(amount), m_scale), m_scale, room), {row});
+    amount.rest = [key = settingRowKey(row)](double value) { return held(key, value); };
+    amount.commit = set(row);
+    return amount;
   }
 
   std::function<void(std::string)> RowPieces::choose(const SettingEntry& row) const {
@@ -149,6 +157,54 @@ namespace settings {
       });
     }
     return pieces::pictures(std::move(choices), m_scale, choose(row), width);
+  }
+
+  void RowPieces::buttons(Flex& group, SettingsSection section) const {
+    for (const SettingEntry* row : m_rows) {
+      const auto* button = std::get_if<ButtonSetting>(&row->control);
+      if (button == nullptr || row->section != section || !row->path.empty()) {
+        continue;
+      }
+      add(group,
+          pieces::titled(
+              row->title, pieces::note(row->subtitle, m_scale), m_scale, pieces::Room::Tight,
+              page_rows::plainButton(button->label, ButtonVariant::Default, m_scale, button->action)
+          ),
+          {row});
+    }
+  }
+
+  std::unique_ptr<Flex> RowPieces::several(const SettingEntry& row) const {
+    const auto& setting = std::get<MultiSelectSetting>(row.control);
+    const auto& calls = m_factory.context();
+    std::vector<pieces::Chip> chips;
+    for (const auto& option : setting.options) {
+      const bool on = std::ranges::contains(setting.selectedValues, option.value);
+      chips.push_back({
+          .label = option.label,
+          .on = on,
+          .press = [set = calls.setOverride, path = row.path, setting, value = option.value, on] {
+            auto chosen = setting.selectedValues;
+            if (on) {
+              if (setting.requireAtLeastOne && chosen.size() <= 1) {
+                return;
+              }
+              std::erase(chosen, value);
+            } else {
+              chosen.push_back(value);
+            }
+            // In the options' order, or the ones left out where the config keeps those.
+            std::vector<std::string> stored;
+            for (const auto& known : setting.options) {
+              if (std::ranges::contains(chosen, known.value) != setting.persistUnselected) {
+                stored.push_back(known.value);
+              }
+            }
+            set(path, stored);
+          },
+      });
+    }
+    return pieces::chips(std::move(chips), m_scale);
   }
 
 } // namespace settings

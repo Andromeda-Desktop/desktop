@@ -4,13 +4,10 @@
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_pieces.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/style.h"
-
-#include <sys/statvfs.h>
-#include <sys/utsname.h>
-#include <unistd.h>
 
 #include <cctype>
 #include <cmath>
@@ -20,6 +17,9 @@
 #include <fstream>
 #include <map>
 #include <string>
+#include <sys/statvfs.h>
+#include <sys/utsname.h>
+#include <unistd.h>
 
 namespace settings {
   namespace {
@@ -162,14 +162,15 @@ namespace settings {
       return mode;
     }
 
-    void addFact(Flex& card, std::string& clip, std::string_view glyph, const char* key, std::string value,
-                 float scale) {
+    // A fact about the computer, for the page and for "Copy system info".
+    void addFact(Flex& facts, std::string& clip, std::string label, std::string value, float scale) {
       if (value.empty()) {
         return;
       }
-      const std::string label = i18n::tr(key);
       clip += label + ": " + value + "\n";
-      addInfoRow(card, glyph, label, std::move(value), scale);
+      auto piece = pieces::line({}, {}, pieces::figure(std::move(value), std::move(label), scale), scale);
+      piece->setPadding(Tokens::spaceP12 * scale, Tokens::spaceP16 * scale);
+      facts.addChild(std::move(piece));
     }
 
   } // namespace
@@ -220,10 +221,7 @@ namespace settings {
 
     constexpr float kTile = 48.0F;
     constexpr float kTileGlyph = 32.0F;
-    Flex* hero = addCard(content, scale);
-    auto r = row(scale);
-    r->setGap(Style::spaceLg * scale);
-    r->setMinHeight(Tokens::spaceP64 * scale);
+    auto r = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP16 * scale});
     r->addChild(ui::row(
         {.align = FlexAlign::Center,
          .justify = FlexJustify::Center,
@@ -248,45 +246,42 @@ namespace settings {
       r->addChild(plainButton(i18n::tr("settings.about.rename"), ButtonVariant::Default, scale,
                               [open = ctx.openRename, name] { open(name); }));
     }
-    hero->addChild(std::move(r));
+    auto hero = pieces::line({}, {}, std::move(r), scale);
+    hero->setPadding(Tokens::spaceP12 * scale, Tokens::spaceP16 * scale);
+    content.addChild(std::move(hero));
 
-    Flex* hardware = addSettingsGroupCard(content, i18n::tr("settings.about.hardware"), scale);
+    content.addChild(pieces::heading(i18n::tr("settings.about.hardware"), scale));
     if (facts.hardware.has_value()) {
       const AboutHardware& hw = *facts.hardware;
-      addFact(*hardware, clip, "cpu", "settings.about.processor", hw.processor, scale);
-      addFact(*hardware, clip, "device-desktop", "settings.about.graphics", hw.graphics, scale);
-      addFact(*hardware, clip, "cpu", "settings.about.memory", hw.memory, scale);
-      addFact(*hardware, clip, "database", "settings.about.storage", hw.storage, scale);
-      addFact(*hardware, clip, "device-desktop", "settings.about.display", hw.display, scale);
+      auto chips = pieces::pairs(scale);
+      addFact(*chips, clip, i18n::tr("settings.about.processor"), hw.processor, scale);
+      addFact(*chips, clip, i18n::tr("settings.about.graphics"), hw.graphics, scale);
+      auto rest = pieces::thirds(scale);
+      addFact(*rest, clip, i18n::tr("settings.about.memory"), hw.memory, scale);
+      addFact(*rest, clip, i18n::tr("settings.about.storage"), hw.storage, scale);
+      addFact(*rest, clip, i18n::tr("settings.about.display"), hw.display, scale);
+      content.addChild(std::move(chips));
+      content.addChild(std::move(rest));
     } else {
-      addInfoRow(*hardware, "", i18n::tr("settings.services-page.loading"), {}, scale);
+      content.addChild(pieces::note(i18n::tr("settings.services-page.loading"), scale));
     }
-    addSettingsRowSeparators(*hardware, scale);
 
     utsname uts{};
     const std::string kernel = prop("KernelRelease").empty() && uname(&uts) == 0 ? uts.release : prop("KernelRelease");
-    std::string system = prop("OperatingSystemPrettyName");
-    if (system.empty()) {
-      system = i18n::tr("settings.about.system");
-    }
-    Flex* software = addSettingsGroupCard(content, i18n::tr("settings.about.software"), scale);
-    const std::string version = noctalia::build_info::displayVersion();
-    clip += "Andromeda: " + version + "\n" + system + ": " + kernel + "\n";
-    addInfoRow(*software, "info-circle", "Andromeda", version, scale);
-    addInfoRow(
-        *software, "", system,
-        kernel.empty() ? std::string{} : i18n::tr("settings.about.kernel-value", "version", kernel), scale
-    );
-    addSettingsRowSeparators(*software, scale);
+    content.addChild(pieces::heading(i18n::tr("settings.about.software"), scale));
+    auto software = pieces::thirds(scale);
+    addFact(*software, clip, "Andromeda", noctalia::build_info::displayVersion(), scale);
+    addFact(*software, clip, i18n::tr("settings.about.system"), prop("OperatingSystemPrettyName"), scale);
+    addFact(*software, clip, i18n::tr("settings.about.kernel"), kernel, scale);
+    content.addChild(std::move(software));
 
-    auto actions = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .gap = Style::spaceSm * scale,
-                            .fillWidth = true});
-    if (ctx.openLegal) {
-      actions->addChild(plainButton(i18n::tr("settings.about.legal"), ButtonVariant::Default, scale, ctx.openLegal));
-    }
+    auto actions = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
     if (ctx.copyInfo) {
       actions->addChild(plainButton(i18n::tr("settings.about.copy-info"), ButtonVariant::Default, scale,
                                     [copyInfo = ctx.copyInfo, clip] { copyInfo(clip); }));
+    }
+    if (ctx.openLegal) {
+      actions->addChild(plainButton(i18n::tr("settings.about.legal"), ButtonVariant::Default, scale, ctx.openLegal));
     }
     content.addChild(std::move(actions));
   }

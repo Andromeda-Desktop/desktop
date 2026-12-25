@@ -552,12 +552,13 @@ namespace settings {
     appendRow(entries, launcherRows, "categories");
     entries.back().visibleWhen = launcherSimple;
     appendRow(entries, launcherRows, "category_icons_only");
-    entries.back().visibleWhen = [](const Config& c) {
-      return c.shell.launcher.layout == ShellConfig::LauncherLayout::Full || c.shell.launcher.categories;
+    entries.back().visibleWhen = [launcherSimple](const Config& c) {
+      return launcherSimple(c) && c.shell.launcher.categories;
     };
-    for (const auto* key : {"show_icons", "app_grid"}) {
-      appendRow(entries, launcherRows, key);
-    }
+    appendRow(entries, launcherRows, "show_icons");
+    // The other looks have a grid of their own: Full for its apps, Start as one of its views.
+    appendRow(entries, launcherRows, "app_grid");
+    entries.back().visibleWhen = launcherSimple;
     for (auto& row : launcherRows) {
       if (row.path.back() == "sort_by_usage") {
         std::get<ToggleSetting>(row.control).enabled = cfg.shell.launcher.trackUsage;
@@ -567,7 +568,7 @@ namespace settings {
     appendGroup(entries, launcherRows, "history");
     appendRow(entries, launcherRows, "pinned");
     entries.push_back(makeEntry(
-        SettingsSection::Launcher, "pinned-apps", tr("settings.schema.panels.launcher-nicknames.label"),
+        SettingsSection::Launcher, "short-names", tr("settings.schema.panels.launcher-nicknames.label"),
         tr("settings.schema.panels.launcher-nicknames.description"), {"shell", "launcher", "nicknames"},
         StringMapSetting{
             .entries = cfg.shell.launcher.nicknames,
@@ -577,7 +578,7 @@ namespace settings {
         "launcher nickname alias short name keyword"
     ));
     entries.push_back(makeEntry(
-        SettingsSection::Launcher, "pinned-apps", tr("settings.schema.panels.launcher-quicklinks.label"),
+        SettingsSection::Launcher, "short-names", tr("settings.schema.panels.launcher-quicklinks.label"),
         tr("settings.schema.panels.launcher-quicklinks.description"), {"shell", "launcher", "quicklinks"},
         StringMapSetting{
             .entries = cfg.shell.launcher.quicklinks,

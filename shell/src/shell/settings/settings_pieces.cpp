@@ -75,10 +75,11 @@ namespace settings::pieces {
     };
 
     std::unique_ptr<Flex> plate(FlexDirection direction, float scale) {
-      auto piece = ui::flex(
-          direction,
-          {.fill = frameColors().cardFill, .radius = Style::scaledRadius(Tokens::radiusR12, scale), .fillWidth = true}
-      );
+      auto piece = std::make_unique<Piece>();
+      piece->setDirection(direction);
+      piece->setFill(frameColors().cardFill);
+      piece->setRadius(Style::scaledRadius(Tokens::radiusR12, scale));
+      piece->setFillWidth(true);
       return piece;
     }
 
@@ -174,8 +175,10 @@ namespace settings::pieces {
     return std::make_unique<Grid>(4, Tokens::spaceP16 * scale, kQuarterMin * scale);
   }
 
-  std::unique_ptr<Flex> heading(std::string text, float scale) {
-    auto row = ui::row({.align = FlexAlign::Center, .fillWidth = true});
+  std::unique_ptr<Flex> heading(std::string text, float scale, std::unique_ptr<Node> trailing) {
+    auto row = ui::row(
+        {.align = FlexAlign::Center, .radius = Style::scaledRadius(Tokens::radiusR8, scale), .fillWidth = true}
+    );
     // With the page's gap of 16 on both sides: 28 above, 8 under it.
     row->setPadding(Tokens::spaceP12 * scale, 0.0F, 0.0F, 0.0F);
     row->addChild(
@@ -184,18 +187,170 @@ namespace settings::pieces {
             .fontSize = Style::fontSizeCaption * scale,
             .fontWeight = FontWeight::SemiBold,
             .color = colorSpecFromRole(ColorRole::Label2),
+            .flexGrow = 1.0F,
+        })
+    );
+    if (trailing != nullptr) {
+      row->addChild(std::move(trailing));
+    }
+    return row;
+  }
+
+  std::unique_ptr<Flex> note(std::string text, float scale, ColorRole color) {
+    auto row = ui::row({.fillWidth = true});
+    row->addChild(
+        ui::label({
+            .text = std::move(text),
+            .fontSize = Style::fontSizeCaption * scale,
+            .color = colorSpecFromRole(color),
+            .maxLines = 3,
+            .flexGrow = 1.0F,
         })
     );
     return row;
   }
 
-  std::unique_ptr<Flex> titled(std::string title, std::unique_ptr<Node> control, float scale, Room room) {
+  std::unique_ptr<Flex> figure(std::string value, std::string caption, float scale) {
+    auto column = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP2 * scale, .flexGrow = 1.0F});
+    column->addChild(
+        ui::label({
+            .text = std::move(value),
+            .fontSize = Style::fontSizeBody * scale,
+            .fontWeight = FontWeight::SemiBold,
+            .color = colorSpecFromRole(ColorRole::Label1),
+            .maxLines = 1,
+        })
+    );
+    column->addChild(
+        ui::label({
+            .text = std::move(caption),
+            .fontSize = Style::fontSizeCaption * scale,
+            .color = colorSpecFromRole(ColorRole::Label2),
+            .maxLines = 1,
+        })
+    );
+    return column;
+  }
+
+  std::unique_ptr<Flex>
+  app(std::unique_ptr<Node> icon, std::string label, std::unique_ptr<Node> action, std::unique_ptr<Node> control,
+      float scale) {
+    auto piece = plate(FlexDirection::Vertical, scale);
+    piece->setAlign(FlexAlign::Stretch);
+    piece->setGap(Tokens::spaceP4 * scale);
+    piece->setPadding(Tokens::spaceP12 * scale, Tokens::spaceP16 * scale);
+    // As high as a small button, so the names of tiles with and without one stand in line.
+    auto top = ui::row(
+        {.align = FlexAlign::Center,
+         .gap = Tokens::spaceP8 * scale,
+         .minHeight = Tokens::sizeControlS * scale,
+         .fillWidth = true}
+    );
+    top->addChild(std::move(icon));
+    auto title = name(std::move(label), FontWeight::SemiBold, scale);
+    title->setFlexGrow(1.0F);
+    top->addChild(std::move(title));
+    if (action != nullptr) {
+      top->addChild(std::move(action));
+    }
+    piece->addChild(std::move(top));
+    if (control != nullptr) {
+      piece->addChild(std::move(control));
+    }
+    return piece;
+  }
+
+  std::unique_ptr<Node> listRow(ListRow row, float scale) {
+    const bool chosen = row.chosen;
+    const bool pressable = static_cast<bool>(row.press);
+    return ui::button({
+        .contentAlign = ButtonContentAlign::Start,
+        .variant = ButtonVariant::Ghost,
+        .customPalette = chosen
+            ? selectedRowPalette(selectionStyle().highlightFill, colorSpecFromRole(ColorRole::Label1))
+            : rovingRowPalette(),
+        .minHeight = Tokens::sizeRow * scale,
+        .paddingV = 0.0F,
+        .paddingH = Tokens::spaceP12 * scale,
+        .gap = Tokens::spaceP8 * scale,
+        .radius = Style::scaledRadius(Tokens::radiusR8, scale),
+        .onClick = std::move(row.press),
+        .configure = [&](Button& button) {
+          button.setTabStop(pressable);
+          button.setAccessible(
+              {.role = AccessibleRole::RadioButton, .name = row.label, .checked = chosen, .actionName = "press"}
+          );
+          const ColorRole mark = chosen ? ColorRole::AccentText : ColorRole::Label2;
+          if (!row.glyph.empty()) {
+            button.addChild(
+                ui::glyph({
+                    .glyph = std::string(row.glyph),
+                    .glyphSize = Tokens::sizeSymbol * scale,
+                    .color = colorSpecFromRole(mark),
+                })
+            );
+          }
+          auto label = name(std::move(row.label), FontWeight::Medium, scale);
+          label->setFlexGrow(1.0F);
+          button.addChild(std::move(label));
+          if (!row.detail.empty()) {
+            button.addChild(amountWord(std::move(row.detail), scale));
+          }
+          if (chosen) {
+            button.addChild(
+                ui::glyph({
+                    .glyph = "check",
+                    .glyphSize = Tokens::sizeSymbol * scale,
+                    .color = colorSpecFromRole(mark),
+                })
+            );
+          }
+        },
+    });
+  }
+
+  std::unique_ptr<Flex> listed(std::string title, std::vector<ListRow> rows, std::unique_ptr<Node> foot, float scale) {
+    auto piece = plate(FlexDirection::Vertical, scale);
+    piece->setAlign(FlexAlign::Stretch);
+    piece->setGap(Tokens::spaceP8 * scale);
+    piece->setPadding(
+        Tokens::spaceP16 * scale, Tokens::spaceP4 * scale, Tokens::spaceP12 * scale, Tokens::spaceP4 * scale
+    );
+    const auto inset = [&](std::unique_ptr<Node> node) {
+      auto line = ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP12 * scale, .fillWidth = true});
+      node->setFlexGrow(1.0F);
+      line->addChild(std::move(node));
+      return line;
+    };
+    piece->addChild(inset(name(std::move(title), FontWeight::SemiBold, scale)));
+    auto list = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * scale, .flexGrow = 1.0F});
+    for (ListRow& row : rows) {
+      list->addChild(listRow(std::move(row), scale));
+    }
+    piece->addChild(std::move(list));
+    if (foot != nullptr) {
+      piece->addChild(inset(std::move(foot)));
+    }
+    return piece;
+  }
+
+  std::unique_ptr<Flex>
+  titled(std::string title, std::unique_ptr<Node> control, float scale, Room room, std::unique_ptr<Node> trailing) {
     const bool tight = room == Room::Tight;
     auto piece = plate(FlexDirection::Vertical, scale);
     piece->setAlign(FlexAlign::Stretch);
     piece->setGap((tight ? Tokens::spaceP4 : Tokens::spaceP12) * scale);
     piece->setPadding((tight ? Tokens::spaceP12 : Tokens::spaceP16) * scale, Tokens::spaceP16 * scale);
-    piece->addChild(name(std::move(title), FontWeight::SemiBold, scale));
+    if (trailing != nullptr) {
+      auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
+      auto label = name(std::move(title), FontWeight::SemiBold, scale);
+      label->setFlexGrow(1.0F);
+      line->addChild(std::move(label));
+      line->addChild(std::move(trailing));
+      piece->addChild(std::move(line));
+    } else {
+      piece->addChild(name(std::move(title), FontWeight::SemiBold, scale));
+    }
     piece->addChild(std::move(control));
     return piece;
   }
@@ -215,9 +370,13 @@ namespace settings::pieces {
           })
       );
     }
-    auto label = name(std::move(title), FontWeight::Medium, scale);
-    label->setFlexGrow(1.0F);
-    piece->addChild(std::move(label));
+    if (!title.empty()) {
+      auto label = name(std::move(title), FontWeight::Medium, scale);
+      label->setFlexGrow(1.0F);
+      piece->addChild(std::move(label));
+    } else if (control != nullptr) {
+      control->setFlexGrow(1.0F);
+    }
     if (control != nullptr) {
       piece->addChild(std::move(control));
     }
@@ -235,8 +394,11 @@ namespace settings::pieces {
     row->setJustify(FlexJustify::SpaceBetween);
     row->setGap(Tokens::spaceP4 * scale);
     row->setFillWidth(true);
-    // Three stand closer together than four, so both rows keep the same rhythm.
-    if (choices.size() < 4) {
+    // Three stand closer together than four, and two closer still, so all rows keep the same rhythm.
+    if (choices.size() == 2) {
+      row->setJustify(FlexJustify::Center);
+      row->setGap(Tokens::spaceP48 * scale);
+    } else if (choices.size() < 4) {
       row->setPadding(0.0F, (width > kChoiceWidth ? Tokens::spaceP8 : Tokens::spaceP20) * scale);
     }
     for (auto& choice : choices) {
@@ -276,6 +438,36 @@ namespace settings::pieces {
     return row;
   }
 
+  std::unique_ptr<Flex> chips(std::vector<Chip> chips, float scale) {
+    auto row = ui::row({.align = FlexAlign::Center, .wrap = true, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
+    for (Chip& chip : chips) {
+      row->addChild(
+          ui::button({
+              .text = chip.label,
+              .fontSize = Style::fontSizeBody * scale,
+              .variant = ButtonVariant::Ghost,
+              .customPalette = chip.on
+                  ? selectedRowPalette(selectionStyle().highlightFill, colorSpecFromRole(ColorRole::AccentText))
+                  : selectedRowPalette(colorSpecFromRole(ColorRole::Fill1), colorSpecFromRole(ColorRole::Label2)),
+              .minHeight = Tokens::sizeControlS * scale,
+              .paddingV = 0.0F,
+              .paddingH = Tokens::spaceP12 * scale,
+              .radius = Style::scaledRadius(Tokens::radiusR8, scale),
+              .onClick = std::move(chip.press),
+              .configure = [&](Button& button) {
+                button.setAccessible({
+                    .role = AccessibleRole::CheckBox,
+                    .name = chip.label,
+                    .checked = chip.on,
+                    .actionName = "press",
+                });
+              },
+          })
+      );
+    }
+    return row;
+  }
+
   std::unique_ptr<Node> amountWord(std::string text, float scale) {
     return ui::label({
         .text = std::move(text),
@@ -307,6 +499,7 @@ namespace settings::pieces {
             .maxValue = amount.max,
             .step = amount.step,
             .value = amount.value,
+            .enabled = amount.enabled,
             .trackHeight = Style::sliderTrackHeight * scale,
             .thumbSize = Style::sliderThumbSize * scale,
             .controlHeight = Tokens::componentRangeHit * scale,
@@ -316,11 +509,16 @@ namespace settings::pieces {
         })
     );
     slider->accessibleState().name = std::move(amount.name);
+    if (amount.out != nullptr) {
+      *amount.out = slider;
+    }
     slider->setOnDragEnd([slider, rest = std::move(amount.rest), commit = std::move(amount.commit)] {
       if (rest) {
         slider->setValue(rest(slider->value()));
       }
-      commit(slider->value());
+      if (commit) {
+        commit(slider->value());
+      }
     });
     if (amount.high != nullptr) {
       row->addChild(end(std::move(amount.high), FlexJustify::End));

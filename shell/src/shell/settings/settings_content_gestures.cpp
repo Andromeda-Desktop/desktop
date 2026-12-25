@@ -197,22 +197,20 @@ namespace settings {
     const SettingsControl& input = *ctx.input;
 
     auto section = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP16 * scale, .fillWidth = true});
-    auto heading = pieces::heading(text("title"), scale);
-    heading->setGap(Tokens::spaceP8 * scale);
-    heading->addChild(ui::spacer());
-    heading->addChild(
+    auto natural = ctx.factory->makeValueToggle(
+        input.value(kNaturalSwipe) == "true", compositorSettingPath(kNaturalSwipe), "true", "false"
+    );
+    natural->accessibleState().name = i18n::tr("settings.input.touchpad.natural-swipe");
+    auto swipes = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
+    swipes->addChild(
         ui::label({
             .text = i18n::tr("settings.input.touchpad.natural-swipe"),
             .fontSize = Style::fontSizeBody * scale,
             .color = colorSpecFromRole(ColorRole::Label2),
         })
     );
-    auto natural = ctx.factory->makeValueToggle(
-        input.value(kNaturalSwipe) == "true", compositorSettingPath(kNaturalSwipe), "true", "false"
-    );
-    natural->accessibleState().name = i18n::tr("settings.input.touchpad.natural-swipe");
-    heading->addChild(std::move(natural));
-    section->addChild(std::move(heading));
+    swipes->addChild(std::move(natural));
+    section->addChild(pieces::heading(text("title"), scale, std::move(swipes)));
 
     auto grid = std::make_unique<pieces::Grid>(gestures::kSlots.size(), Tokens::spaceP12 * scale, kCardMin * scale);
     for (const Slot& slot : gestures::kSlots) {

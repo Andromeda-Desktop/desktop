@@ -2,9 +2,12 @@
 #include "dbus/system_bus.h"
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_language.h"
+#include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_window.h"
 
-void SettingsWindow::addLanguageContent(float scale) {
+void SettingsWindow::addLanguageContent(
+    float scale, const std::function<settings::SettingsContentContext()>& contentContext
+) {
   if (m_buildPart != "language") {
     return;
   }
@@ -26,10 +29,13 @@ void SettingsWindow::addLanguageContent(float scale) {
         }
     );
   }
+  settings::SettingsControlFactory factory(contentContext());
   settings::addSettingsLanguage(
       *m_contentContainer,
       settings::SettingsLanguageContext{
           .scale = scale,
+          .rows = shownRows(),
+          .factory = &factory,
           .locale = m_localeService.get(),
           .catalog = &*m_xkbCatalog,
           .locales = m_localeNames,

@@ -39,7 +39,7 @@ namespace settings {
     [[nodiscard]] const SettingEntry* row(std::string_view key) const { return row({key}); }
 
     // A piece stands for its rows: a search result lights it up, and a link to a section scrolls to its first one.
-    void add(Flex& group, std::unique_ptr<Flex> piece, std::initializer_list<const SettingEntry*> rows = {}) const;
+    void add(Flex& group, std::unique_ptr<Flex> piece, const std::vector<const SettingEntry*>& rows = {}) const;
     // The row's name and control in one line; nothing for a row the page has not.
     void line(Flex& group, const SettingEntry* row, std::string title, std::string_view glyph = {}) const;
     // A slider or stepper row under its name, between what its ends mean; `most` shortens a long range.
@@ -47,6 +47,9 @@ namespace settings {
         Flex& group, const SettingEntry* row, std::string title, std::unique_ptr<Node> low = nullptr,
         std::unique_ptr<Node> high = nullptr, pieces::Room room = pieces::Room::Tight, double most = 0.0
     ) const;
+
+    // That slider alone, for a piece of another shape.
+    [[nodiscard]] pieces::Amount slider(const SettingEntry& row, std::string name, double most = 0.0) const;
 
     // What picking an option of a select row, or resting its slider at a value, writes.
     [[nodiscard]] std::function<void(std::string value)> choose(const SettingEntry& row) const;
@@ -60,6 +63,12 @@ namespace settings {
         const SettingEntry& row, std::initializer_list<std::string_view> order, Draw draw, Name name = {},
         float width = pieces::kChoiceWidth
     ) const;
+
+    // The section's rows that only press something, with what that does under their name.
+    void buttons(Flex& group, SettingsSection section) const;
+
+    // The options of a row that takes several, each a small button that is on or off.
+    [[nodiscard]] std::unique_ptr<Flex> several(const SettingEntry& row) const;
 
   private:
     SettingsControlFactory& m_factory;

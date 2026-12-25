@@ -403,24 +403,20 @@ namespace settings {
   std::unique_ptr<Flex> makeSettingsWindowRules(const SettingsWindowRulesContext& ctx) {
     const float scale = ctx.scale;
     auto section = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP16 * scale, .fillWidth = true});
-    auto heading = pieces::heading(text("title"), scale);
-    heading->addChild(ui::spacer());
-    heading->addChild(
-        ui::button({
-            .text = text("add"),
-            .glyph = "plus",
-            .fontSize = Style::fontSizeBody * scale,
-            .glyphSize = Tokens::sizeSymbolInline * scale,
-            .variant = ButtonVariant::Default,
-            .minHeight = Tokens::sizeControlS * scale,
-            .paddingV = 0.0F,
-            .paddingH = Tokens::spaceP12 * scale,
-            .gap = Tokens::spaceP8 * scale,
-            .radius = Style::scaledRadiusMd(scale),
-            .onClick = ctx.add,
-        })
-    );
-    section->addChild(std::move(heading));
+    auto add = ui::button({
+        .text = text("add"),
+        .glyph = "plus",
+        .fontSize = Style::fontSizeBody * scale,
+        .glyphSize = Tokens::sizeSymbolInline * scale,
+        .variant = ButtonVariant::Default,
+        .minHeight = Tokens::sizeControlS * scale,
+        .paddingV = 0.0F,
+        .paddingH = Tokens::spaceP12 * scale,
+        .gap = Tokens::spaceP8 * scale,
+        .radius = Style::scaledRadiusMd(scale),
+        .onClick = ctx.add,
+    });
+    section->addChild(pieces::heading(text("title"), scale, std::move(add)));
     if (ctx.rules.empty()) {
       // Where else it can be done, which is also the quicker way.
       section->addChild(pieces::line({}, text("empty"), nullptr, scale));
