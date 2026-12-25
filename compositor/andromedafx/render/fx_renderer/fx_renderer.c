@@ -96,6 +96,9 @@ static inline void free_shaders(struct fx_renderer* renderer) {
   glDeleteProgram(renderer->shaders.tex_rgba.program);
   glDeleteProgram(renderer->shaders.tex_rgbx.program);
   glDeleteProgram(renderer->shaders.tex_ext.program);
+  glDeleteProgram(renderer->shaders.tex_rgba_curve.program);
+  glDeleteProgram(renderer->shaders.tex_rgbx_curve.program);
+  glDeleteProgram(renderer->shaders.tex_ext_curve.program);
   glDeleteProgram(renderer->shaders.tex_effects_rgba.program);
   glDeleteProgram(renderer->shaders.tex_effects_rgbx.program);
   glDeleteProgram(renderer->shaders.tex_effects_ext.program);
@@ -666,6 +669,9 @@ static bool link_shaders(struct fx_renderer* renderer) {
   }
   renderer->shaders.tex_rgbx.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_RGBX, false, false, false};
   renderer->shaders.tex_ext.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_EXTERNAL, false, false, false};
+  renderer->shaders.tex_rgba_curve.variant = (struct tex_shader_variant){.source = SHADER_SOURCE_TEXTURE_RGBA, .curve = true};
+  renderer->shaders.tex_rgbx_curve.variant = (struct tex_shader_variant){.source = SHADER_SOURCE_TEXTURE_RGBX, .curve = true};
+  renderer->shaders.tex_ext_curve.variant = (struct tex_shader_variant){.source = SHADER_SOURCE_TEXTURE_EXTERNAL, .curve = true};
 
   // Effects fragment shaders
   renderer->shaders.tex_effects_rgba.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_RGBA, true, false, false};
