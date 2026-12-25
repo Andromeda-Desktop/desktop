@@ -53,11 +53,14 @@ action() {
     -m org.freedesktop.Application.ActivateAction "$1" "[]" '{}' > /dev/null
 }
 pointer() { run "$ROOT/compositor/build-debug/tests/pointer-client" 1280 720 "$@" > /dev/null; }
-# On the page, right of the sidebar. The pause keeps two clicks from being a double click.
+# On the page, right of the sidebar. The pointer's clock starts anew with every call, so two clicks on one spot would
+# count as a double click: each lands a little lower.
+clicks=0
 click() {
   local w
   w=$(win)
-  pointer move "$(jq '.x + (.w * 0.6 | floor)' <<< "$w")" "$(jq '.y + (.h * 0.5 | floor)' <<< "$w")" pause 200 press 272 pause 60 release 272
+  clicks=$((clicks + 1))
+  pointer move "$(jq '.x + (.w * 0.6 | floor)' <<< "$w")" "$(jq ".y + (.h * 0.5 | floor) + $clicks * 12" <<< "$w")" pause 200 press 272 pause 60 release 272
   sleep 0.8
 }
 SAYS="page 1: mark [0-9]* says 63 bytes"
