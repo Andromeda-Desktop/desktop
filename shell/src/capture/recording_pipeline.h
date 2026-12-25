@@ -3,6 +3,7 @@
 #include "capture/recording_state.h"
 
 #include <functional>
+#include <future>
 #include <memory>
 #include <string>
 #include <vector>
@@ -34,6 +35,8 @@ public:
     recording::Ending sourceGone = recording::Ending::ScreenRemoved;
     // Tones in place of PipeWire, and always the software encoder, for tests.
     bool testParts = false;
+    // Makes the sound source element in place of PipeWire or audiotestsrc, for tests.
+    std::function<GstElement*(bool isMicrophone)> soundSource;
   };
 
   // Loads GStreamer and what a recording always needs of it. Safe on any thread, one at a time. The first recording
@@ -42,12 +45,13 @@ public:
   [[nodiscard]] static bool prepared();
 
   explicit RecordingPipeline(Setup setup);
-  // Tears the pipeline down; the file stays as it is.
+  // Tears the pipeline down in the background; the file stays as it is.
   ~RecordingPipeline();
   RecordingPipeline(const RecordingPipeline&) = delete;
   RecordingPipeline& operator=(const RecordingPipeline&) = delete;
 
-  // An error message, empty when it runs. Started follows with the first picture.
+  // An error message, empty when building succeeded and starting runs in the background. Started follows with the
+  // first picture, or PipelineBroke if starting fails.
   [[nodiscard]] std::string start();
   void pause(recording::Time at);
   void resume(recording::Time at);
@@ -55,6 +59,8 @@ public:
   void setSound(const recording::Sound& sound);
   // FileEnded or PipelineBroke follows. SourceGone asks for it when the pictures end by themselves.
   void endFile(recording::Time at);
+  // Tears the pipeline down in the background and runs `after` once teardown finishes.
+  std::future<void> drop(std::function<void()> after = {});
 
   [[nodiscard]] int pollFd() const;
   [[nodiscard]] std::vector<recording::Event> dispatch();
@@ -67,5 +73,6 @@ public:
 
 private:
   struct Impl;
-  std::unique_ptr<Impl> m_impl;
+  std::shared_ptr<Impl> m_impl;
+  bool m_dropped = false;
 };

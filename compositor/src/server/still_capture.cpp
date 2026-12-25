@@ -658,7 +658,7 @@ namespace andromeda {
 
   void StillCapture::captureFailed(const Output& output) {
     if (m_still != nullptr && m_still->screen(&output) != nullptr) {
-      kLog.warn("output '{}': no frame within 200 ms of a still", output.wlr()->name);
+      kLog.warn("output '{}': no frame in time for a still", output.wlr()->name);
       fail(DSK_STILL_V1_FAILURE_CAPTURE);
     }
   }

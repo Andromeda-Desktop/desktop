@@ -29,6 +29,11 @@
   "bar": {
     "screenshot": {
       "fullscreen": "Ecran complet",
+      "markup-failed": "Fereastra de adnotare nu s-a deschis",
+      "markup-failed-body": "Captura de ecran a fost livrată așa cum a fost făcută.",
+      "markup-reopen": "Deschide din nou",
+      "markup-stopped": "Fereastra de adnotare s-a oprit",
+      "markup-stopped-body": "Marcajele tale s-au pierdut, așa că nimic nu a fost copiat sau salvat.",
       "overlay-alloc-failed": "Nu s-a putut afișa suprapunerea pentru captură (memorie video GPU insuficientă?)",
       "region": "Selectează regiunea"
     },
@@ -135,6 +140,31 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "Toate ecranele",
+    "area": "Zonă",
+    "capture": "Capturează",
+    "copy": "Copiază imediat",
+    "hidden": "Ascuns",
+    "name": "Captură de ecran",
+    "options": "Opțiuni",
+    "other-folder": "Altul în Setări…",
+    "photo": "Foto",
+    "pointer": "Indicator",
+    "same-area": "Aceeași zonă ca data trecută",
+    "save-in": "Salvează în",
+    "screen": "Ecran",
+    "seconds": "{seconds} s",
+    "selection": {
+      "area": "Zonă selectată, {size} pixeli",
+      "screen": "Ecran selectat {screen}",
+      "window": "Fereastră selectată, {size} pixeli"
+    },
+    "shown": "Afișat",
+    "stop-timer": "Oprește cronometrul, mai sunt {seconds} s",
+    "timer": "Cronometru",
+    "window": "Fereastră"
   },
   "clipboard": {
     "actions": {
@@ -994,6 +1024,23 @@
       "power-saver": "Economisire energie"
     }
   },
+  "recording": {
+    "disk-full": "Discul este aproape plin.",
+    "export-failed": "Nu s-a putut salva partea tăiată",
+    "failed": "Înregistrarea a eșuat",
+    "leave-out-unavailable": "O fereastră nu poate fi exclusă încă.",
+    "outside-screen": "Zona nu se află pe un ecran.",
+    "saved": "Înregistrare salvată",
+    "saved-opus": "{file}\nSunetul este Opus. Unele playere nu îl pot reda într-un MP4.",
+    "source-gone": "Fereastra sau ecranul a dispărut.",
+    "stop": "Oprește",
+    "trim": {
+      "gif": "GIF",
+      "save": "Salvează",
+      "title": "Taie",
+      "video": "Video"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Personalizat",
@@ -1556,6 +1603,12 @@
         "top-right": "Sus-dreapta"
       },
       "screenshot": {
+        "timer": {
+          "10": "10 secunde",
+          "3": "3 secunde",
+          "5": "5 secunde",
+          "off": "Oprit"
+        },
         "format": {
           "jpeg": "JPEG",
           "jxl": "JPEG XL",
@@ -3467,6 +3520,10 @@
           "description": "Copiază și Salvează în suprapunerea regiunii livrează imediat; Enter și Space deschid în continuare editorul",
           "label": "Omite editorul la copiere sau salvare"
         },
+        "screenshot-timer": {
+          "description": "Așteaptă atât timp, cu ecranele în mișcare, înainte ca bara de captură să facă poza",
+          "label": "Cronometru"
+        },
         "settings-expand-all-groups": {
           "description": "Deschide toate grupurile de setări extinse, în loc de doar primul de pe fiecare pagină",
           "label": "Extinde toate grupurile de setări"
@@ -4013,6 +4070,10 @@
           "power-set": {
             "description": "Setează profilul de energie UPower (de ex. performance, balanced, power-saver)",
             "label": "Setează profilul de energie"
+          },
+          "screenshot": {
+            "description": "Alege o zonă, o fereastră sau un ecran în bara de captură",
+            "label": "Bară de captură"
           },
           "screenshot-annotate": {
             "description": "Îngheață ecranul și adnotează-l, apoi copiază sau salvează",
