@@ -2,7 +2,7 @@
 #include "app/main_loop.h"
 #include "app/picture_text_features.h"
 #include "app/speech_features.h"
-#include "picture_text/unavailable_picture_text_client.h"
+#include "dbus/picture_text/dbus_picture_text_client.h"
 #include "application.h"
 #include "shell/hover_click/hover_click_panel.h"
 #include "shell/large_text/large_text.h"
@@ -392,7 +392,7 @@ void Application::initPictureText() {
     readAloud = [this](const std::string& text) { m_speech->readAloud(text); };
   }
   m_pictureText = std::make_unique<PictureTextFeatures>(
-      std::make_unique<UnavailablePictureTextClient>(),
+      std::make_unique<picture_text::DbusClient>(m_bus->connection()),
       PictureTextFeatures::Services{
           .clipboard = m_clipboardService,
           .readAloud = std::move(readAloud),

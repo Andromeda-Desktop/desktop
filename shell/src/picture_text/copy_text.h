@@ -1,6 +1,6 @@
 #pragma once
 
-#include "picture_text/picture_text_client.h"
+#include "picture_text/picture_text_models.h"
 #include "shell/live_activity/live_activity_island.h"
 
 #include <chrono>
@@ -14,8 +14,7 @@
 
 // How one read of a picture ended: Ended of org.andromeda.PictureText1 with the read lines put together.
 struct PictureTextRead {
-  enum class End : std::uint8_t { Done, Stopped, Failed };
-  End end = End::Done;
+  picture_text::End end = picture_text::End::Done;
   std::string text;                 // joined as Keep Line Breaks says
   std::vector<std::string> missing; // names of the script models the picture seems to need
 };
@@ -80,7 +79,7 @@ private:
   void settle();
   // A notice about a script waits for the list: its title is the service's.
   [[nodiscard]] static bool needsModels(const Notice& notice);
-  [[nodiscard]] const PictureTextClient::Model* shownModel() const;
+  [[nodiscard]] const picture_text::Model* shownModel() const;
   [[nodiscard]] bool downloading() const;
   [[nodiscard]] std::optional<LiveActivity> card();
   [[nodiscard]] std::optional<LiveActivity> scriptCard(const Script& script);

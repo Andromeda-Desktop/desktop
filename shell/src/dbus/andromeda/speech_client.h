@@ -38,9 +38,9 @@ public:
     bool operator==(const Model&) const = default;
   };
   using Models = std::function<void(std::expected<std::vector<Model>, Error>)>;
-  // `reason`: empty, or why a download ended without the model. An empty name: the service went away.
+  // `failure`: why a download ended without the model. An empty name: the service went away.
   using ModelChanged = std::function<
-      void(const std::string& name, const std::string& state, std::uint64_t loaded, const std::string& reason)>;
+      void(const std::string& name, ModelState state, std::uint64_t loaded, std::optional<ModelFailure> failure)>;
 
   virtual ~SpeechClient() = default;
 

@@ -20,11 +20,13 @@
 #include <variant>
 #include <vector>
 
-class PictureTextClient;
 class SettingsControl;
 class SpeechModels;
 class SystemBus;
 template <typename Client> class ModelList;
+namespace picture_text {
+  class Client;
+}
 
 namespace settings {
 
@@ -361,7 +363,7 @@ namespace settings {
     // Voices and languages of the speech features; null without them, which leaves their rows out.
     SpeechModels* speech = nullptr;
     // Scripts of the picture text reader; null leaves the Text in Pictures page out.
-    ModelList<PictureTextClient>* pictureText = nullptr;
+    ModelList<picture_text::Client>* pictureText = nullptr;
     std::vector<std::string> powerProfiles;    // power-profiles-daemon profiles; empty without the daemon
     std::string schedExtScheduler; // the running sched_ext scheduler; app priority (CPU weights) has no effect under it
     std::optional<std::size_t> backgroundActivityCount; // flagged background services at the last check; none = not checked

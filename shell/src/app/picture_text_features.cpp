@@ -8,7 +8,7 @@
 #include <format>
 #include <utility>
 
-PictureTextFeatures::PictureTextFeatures(std::unique_ptr<PictureTextClient> client, Services services)
+PictureTextFeatures::PictureTextFeatures(std::unique_ptr<picture_text::Client> client, Services services)
     : m_services(std::move(services)), m_client(std::move(client)),
       m_models(*m_client, [this] {
         m_copy.modelsChanged();

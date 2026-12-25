@@ -46,8 +46,8 @@ namespace viewer {
       m_text.shell = m_shell.get();
       // A script that arrived: the pictures that missed it are read again.
       m_textClient->setModelListener(
-          [this](const std::string& name, const std::string& state, std::uint64_t /*loaded*/, const std::string&) {
-            const auto dropped = state == "ready" ? m_text.cache.dropMissing(name) : std::vector<TextKey>{};
+          [this](const std::string& name, ModelState state, std::uint64_t /*loaded*/, std::optional<ModelFailure>) {
+            const auto dropped = state == ModelState::Ready ? m_text.cache.dropMissing(name) : std::vector<TextKey>{};
             if (dropped.empty()) {
               return;
             }

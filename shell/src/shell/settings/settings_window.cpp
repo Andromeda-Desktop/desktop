@@ -34,7 +34,7 @@
 #include "shell/settings/settings_content_plugins.h"
 #include "shell/settings/settings_dialog_presenter.h"
 #include "shell/tooltip/tooltip_manager.h"
-#include "picture_text/picture_text_client.h"
+#include "picture_text/picture_text_models.h"
 #include "speech/speech_models.h"
 #include "system/dependency_service.h"
 #include "ui/dialogs/file_dialog.h"

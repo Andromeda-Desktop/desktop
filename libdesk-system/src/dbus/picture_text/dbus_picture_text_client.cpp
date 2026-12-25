@@ -195,7 +195,7 @@ namespace picture_text {
                 ) {
             if (m_modelChanged) {
               const ModelChanged listener = m_modelChanged;
-              listener(name, state, loaded, reason);
+              listener(name, modelStateFromWire(state), loaded, modelFailureFromWire(reason));
             }
           });
       m_owner = NameOwnerWatch::changes(
@@ -391,7 +391,7 @@ namespace picture_text {
     }
     if (m_modelChanged) {
       const ModelChanged listener = m_modelChanged;
-      listener({}, {}, 0, {});
+      listener({}, ModelState::Absent, 0, std::nullopt);
     }
   }
 
@@ -465,7 +465,7 @@ namespace picture_text {
                   .licence = std::get<3>(m),
                   .author = std::get<4>(m),
                   .size = std::get<5>(m),
-                  .state = std::get<6>(m),
+                  .state = modelStateFromWire(std::get<6>(m)),
                   .loaded = std::get<7>(m),
               });
             }

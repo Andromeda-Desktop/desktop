@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dbus/model_state.h"
 #include "dbus/picture_text/picture_text.h"
 
 #include <cstdint>
@@ -51,18 +52,21 @@ namespace picture_text {
     std::string licence;
     std::string author;
     std::uint64_t size = 0;
-    std::string state; // "included", "absent", "loading", "ready" or "broken"
+    ModelState state = ModelState::Absent;
     std::uint64_t loaded = 0;
     bool operator==(const Model&) const = default;
   };
   using Models = std::function<void(std::expected<std::vector<Model>, Error>)>;
-  // `reason`: empty, or why a download ended without the model. An empty name: the service went away.
+  // `failure`: why a download ended without the model. An empty name: the service went away.
   using ModelChanged = std::function<
-      void(const std::string& name, const std::string& state, std::uint64_t loaded, const std::string& reason)>;
+      void(const std::string& name, ModelState state, std::uint64_t loaded, std::optional<ModelFailure> failure)>;
 
   // What a caller asks of org.andromeda.PictureText1 (system/data/org.andromeda.PictureText1.xml).
   class Client {
   public:
+    // The names a list of downloadable models takes from its client.
+    using Model = picture_text::Model;
+    using Error = picture_text::Error;
     // Never 0, never used twice.
     using ReadId = std::uint64_t;
 

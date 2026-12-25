@@ -18,8 +18,8 @@ namespace {
     SpeechModels models{client, [this] { ++changes; }};
 
     Harness() { client.listed = {english()}; }
-    void report(const std::string& state, std::uint64_t loaded, const std::string& reason = {}) {
-      client.modelListener("en", state, loaded, reason);
+    void report(ModelState state, std::uint64_t loaded, std::optional<ModelFailure> failure = {}) {
+      client.modelListener("en", state, loaded, failure);
     }
   };
 
@@ -37,13 +37,13 @@ namespace {
     Harness h;
     h.models.setWatched(true);
     h.models.download("en");
-    h.report("loading", 0);
+    h.report(ModelState::Loading, 0);
     const int shown = h.changes;
-    h.report("loading", 5); // under one percent more
+    h.report(ModelState::Loading, 5); // under one percent more
     TEST_CHECK(h.changes == shown);
-    h.report("loading", 500);
+    h.report(ModelState::Loading, 500);
     TEST_CHECK(h.changes == shown + 1 && modelPercent(h.models.models()[0]) == 50);
-    h.report("absent", 0, "no-space");
+    h.report(ModelState::Absent, 0, ModelFailure::NoSpace);
     TEST_CHECK(h.models.models()[0].state == ModelState::Absent);
     TEST_CHECK(h.models.failures().at("en") == ModelFailure::NoSpace);
     h.models.download("en");
@@ -53,8 +53,8 @@ namespace {
   void aServiceThatLeavesEndsADownloadAndIsNotStartedAgain() {
     Harness h;
     h.models.setWatched(true);
-    h.report("loading", 100);
-    h.client.modelListener("", "", 0, "");
+    h.report(ModelState::Loading, 100);
+    h.client.modelListener("", ModelState::Absent, 0, std::nullopt);
     TEST_CHECK(h.models.models()[0].state == ModelState::Absent);
     TEST_CHECK(h.models.failures().at("en") == ModelFailure::Failed);
     TEST_CHECK(h.client.asked == 1);

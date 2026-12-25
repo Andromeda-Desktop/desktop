@@ -1,5 +1,7 @@
 #pragma once
 
+#include "dbus/model_state.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <functional>
@@ -7,36 +9,8 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
-
-// A model that a service downloads: the speech voices and languages, and the scripts of the picture text reader.
-enum class ModelState : std::uint8_t {
-  Included, // part of the package
-  Absent,
-  Loading,
-  Ready,
-  Broken,
-};
-// Why the last download ended without the model.
-enum class ModelFailure : std::uint8_t { Offline, NoSpace, Checksum, Failed };
-
-// A state this build does not know offers the download, as an absent model does.
-[[nodiscard]] constexpr ModelState modelStateFromWire(std::string_view state) noexcept {
-  return state == "included" ? ModelState::Included
-      : state == "loading"   ? ModelState::Loading
-      : state == "ready"     ? ModelState::Ready
-      : state == "broken"    ? ModelState::Broken
-                             : ModelState::Absent;
-}
-
-[[nodiscard]] constexpr ModelFailure modelFailureFromWire(std::string_view reason) noexcept {
-  return reason == "offline" ? ModelFailure::Offline
-      : reason == "no-space" ? ModelFailure::NoSpace
-      : reason == "checksum" ? ModelFailure::Checksum
-                             : ModelFailure::Failed;
-}
 
 template <typename Model> [[nodiscard]] int modelPercent(const Model& model) noexcept {
   return model.size == 0 ? 0 : static_cast<int>(std::min<std::uint64_t>(100, model.loaded * 100 / model.size));
@@ -144,13 +118,14 @@ public:
 private:
   void listen() {
     m_client.setModelListener(
-        [this](const std::string& name, const std::string& state, std::uint64_t loaded, const std::string& reason) {
-          modelChanged(name, state, loaded, reason);
+        [this](const std::string& name, ModelState state, std::uint64_t loaded, std::optional<ModelFailure> failure) {
+          modelChanged(name, state, loaded, failure);
         }
     );
   }
 
-  void modelChanged(const std::string& name, const std::string& wire, std::uint64_t loaded, const std::string& reason) {
+  void
+  modelChanged(const std::string& name, ModelState state, std::uint64_t loaded, std::optional<ModelFailure> failure) {
     if (name.empty()) {
       // The service left, maybe only for being idle: asking again would start it again. A download ended with it.
       bool ended = false;
@@ -167,10 +142,9 @@ private:
       }
       return;
     }
-    const ModelState state = modelStateFromWire(wire);
     // Kept also for a list not asked for yet: a page opened after the failure says why.
-    if (!reason.empty()) {
-      m_failures[name] = modelFailureFromWire(reason);
+    if (failure) {
+      m_failures[name] = *failure;
     } else if (state == ModelState::Loading) {
       m_failures.erase(name);
     }
@@ -179,12 +153,12 @@ private:
       const int before = modelPercent(*found);
       found->state = state;
       found->loaded = loaded;
-      if (moved || !reason.empty() || modelPercent(*found) != before) {
+      if (moved || failure || modelPercent(*found) != before) {
         m_changed();
       }
     }
-    if (!reason.empty() && m_failed) {
-      m_failed(name, modelFailureFromWire(reason));
+    if (failure && m_failed) {
+      m_failed(name, *failure);
     }
   }
 

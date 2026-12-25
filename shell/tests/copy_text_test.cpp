@@ -44,10 +44,10 @@ namespace {
       copy = &subject;
     }
     void done(const std::string& text, std::vector<std::string> missing = {}) {
-      subject.copyTextResult({.end = PictureTextRead::End::Done, .text = text, .missing = std::move(missing)});
+      subject.copyTextResult({.end = picture_text::End::Done, .text = text, .missing = std::move(missing)});
     }
-    void report(const std::string& state, std::uint64_t loaded, const std::string& reason = {}) {
-      client.modelListener("cyrillic", state, loaded, reason);
+    void report(ModelState state, std::uint64_t loaded, std::optional<ModelFailure> failure = {}) {
+      client.modelListener("cyrillic", state, loaded, failure);
     }
   };
 
@@ -67,7 +67,7 @@ namespace {
 
   void aStoppedReadChangesNothing() {
     Harness h;
-    h.subject.copyTextResult({.end = PictureTextRead::End::Stopped, .text = "half", .missing = {"cyrillic"}});
+    h.subject.copyTextResult({.end = picture_text::End::Stopped, .text = "half", .missing = {"cyrillic"}});
     TEST_CHECK(h.clipboard.empty() && !h.subject.notice().has_value() && h.client.calls.empty());
   }
 
@@ -76,9 +76,13 @@ namespace {
     h.done(" \n ");
     const auto none = h.subject.notice();
     TEST_CHECK(none.has_value() && none->title == "!!live-activity.no-text!!" && !none->textAction.has_value());
-    h.subject.copyTextResult({.end = PictureTextRead::End::Failed, .text = "half", .missing = {}});
-    const auto failed = h.subject.notice();
-    TEST_CHECK(failed.has_value() && failed->title == "!!live-activity.picture-unreadable!!");
+    using enum picture_text::End;
+    for (const auto end : {Failed, Unavailable, TooLarge, BadPicture, Busy, NotAllowed}) {
+      h.done(" "); // puts another card in front of the last
+      h.subject.copyTextResult({.end = end, .text = "half", .missing = {"cyrillic"}});
+      const auto failed = h.subject.notice();
+      TEST_CHECK(failed.has_value() && failed->title == "!!live-activity.picture-unreadable!!");
+    }
     TEST_CHECK(h.clipboard.empty());
 
     h.clipboardWorks = false;
@@ -95,16 +99,16 @@ namespace {
     card->textAction->run();
     TEST_CHECK(h.client.count("download cyrillic") == 1);
 
-    h.report("loading", 4'000'000);
+    h.report(ModelState::Loading, 4'000'000);
     TEST_CHECK(!h.subject.notice().has_value() && !h.timing);
     card = h.subject.download();
     TEST_CHECK(card.has_value() && card->progress == 0.25F && !card->overFullscreen);
 
-    h.report("absent", 0, "offline");
+    h.report(ModelState::Absent, 0, ModelFailure::Offline);
     card = h.subject.notice();
     TEST_CHECK(card.has_value() && card->subtitle == "!!settings.accessibility.failed-offline!!" && h.timing);
 
-    h.report("ready", 16'000'000);
+    h.report(ModelState::Ready, 16'000'000);
     TEST_CHECK(!h.subject.notice().has_value() && !h.subject.download().has_value() && !h.timing);
   }
 
@@ -131,7 +135,7 @@ namespace {
     Harness h;
     h.models.follow([&h](const std::string& name, ModelFailure failure) { h.subject.downloadFailed(name, failure); });
     TEST_CHECK(h.client.calls.empty()); // following asks the service nothing
-    h.report("absent", 0, "no-space");
+    h.report(ModelState::Absent, 0, ModelFailure::NoSpace);
     const auto card = h.subject.notice();
     TEST_CHECK(card.has_value() && card->subtitle == "!!settings.accessibility.failed-space!!");
     TEST_CHECK(!card->textAction.has_value() && !card->overFullscreen && h.timing);
@@ -139,7 +143,7 @@ namespace {
     TEST_CHECK(!h.subject.notice().has_value());
 
     // A newer read goes first; the failure is not lost.
-    h.report("absent", 0, "offline");
+    h.report(ModelState::Absent, 0, ModelFailure::Offline);
     h.done("menu");
     TEST_CHECK(h.subject.notice()->title == "!!live-activity.text-copied!!");
     h.subject.tick();
@@ -147,10 +151,10 @@ namespace {
     h.subject.tick();
 
     h.models.setWatched(true); // the Settings page is open
-    h.report("absent", 0, "offline");
+    h.report(ModelState::Absent, 0, ModelFailure::Offline);
     TEST_CHECK(!h.subject.notice().has_value());
     h.models.setWatched(false);
-    h.report("absent", 0, "offline");
+    h.report(ModelState::Absent, 0, ModelFailure::Offline);
     TEST_CHECK(h.subject.notice().has_value());
   }
 
@@ -158,8 +162,8 @@ namespace {
     Harness h;
     h.models.follow([&h](const std::string& name, ModelFailure failure) { h.subject.downloadFailed(name, failure); });
     h.done("", {"cyrillic"});
-    h.report("loading", 4'000'000);
-    h.report("absent", 0, "offline");
+    h.report(ModelState::Loading, 4'000'000);
+    h.report(ModelState::Absent, 0, ModelFailure::Offline);
     TEST_CHECK(h.subject.notice().has_value());
     h.subject.tick();
     TEST_CHECK(!h.subject.notice().has_value());

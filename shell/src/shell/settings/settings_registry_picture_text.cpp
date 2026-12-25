@@ -1,16 +1,17 @@
 // The Text in Pictures page (docs/copy-text.md) and its row on the Screenshots and Recording page.
 #include "models/model_text.h"
-#include "picture_text/picture_text_client.h"
+#include "picture_text/picture_text_models.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_model_rows.h"
 #include "shell/settings/settings_registry_internal.h"
+#include "util/string_utils.h"
 
 namespace settings::registry_detail {
 
   namespace {
 
     // The size or how far the download is stands before the button; why there is no model stands under the name.
-    void addScript(RegistryContext& ctx, PictureTextModels& models, const PictureTextClient::Model& model) {
+    void addScript(RegistryContext& ctx, PictureTextModels& models, const picture_text::Model& model) {
       using i18n::tr;
       ButtonSetting button = modelButton(models, model);
       std::string problem;
@@ -37,7 +38,7 @@ namespace settings::registry_detail {
       }
       ctx.entries.push_back(makeEntry(
           SettingsSection::TextInPictures, "picture-text-scripts", model.title, std::move(problem), {},
-          std::move(button), "ocr script language download " + model.scripts
+          std::move(button), "ocr script language download " + StringUtils::join(model.scripts, " ")
       ));
       ctx.entries.back().captionAlways = true;
     }
@@ -92,7 +93,7 @@ namespace settings::registry_detail {
       ));
       return;
     }
-    for (const PictureTextClient::Model& model : models->models()) {
+    for (const picture_text::Model& model : models->models()) {
       addScript(ctx, *models, model);
     }
   }

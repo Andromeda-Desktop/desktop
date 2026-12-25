@@ -69,7 +69,7 @@ namespace {
   void aFailedDownloadSaysWhy() {
     Harness h;
     h.models.setWatched(true);
-    h.client.modelListener("cyrillic", "absent", 0, "no-space");
+    h.client.modelListener("cyrillic", ModelState::Absent, 0, ModelFailure::NoSpace);
     const auto rows = h.registry();
     const auto* row = rowOn(rows, "text-in-pictures", "Cyrillic");
     TEST_CHECK(row != nullptr && row->subtitle == "!!settings.accessibility.failed-space!!");

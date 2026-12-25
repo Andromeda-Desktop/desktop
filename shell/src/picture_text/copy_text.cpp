@@ -48,12 +48,17 @@ CopyText::~CopyText() { m_models.setWatched(false, PictureTextModels::Watcher::N
 void CopyText::copyTextResult(PictureTextRead read) {
   std::deque<Notice> notices;
   switch (read.end) {
-  case PictureTextRead::End::Stopped:
+  case picture_text::End::Stopped:
     return;
-  case PictureTextRead::End::Failed:
+  case picture_text::End::Failed:
+  case picture_text::End::Unavailable:
+  case picture_text::End::TooLarge:
+  case picture_text::End::BadPicture:
+  case picture_text::End::Busy:
+  case picture_text::End::NotAllowed:
     notices.emplace_back(Unreadable{});
     break;
-  case PictureTextRead::End::Done:
+  case picture_text::End::Done:
     if (!StringUtils::isBlank(read.text)) {
       if (m_hooks.copy(read.text)) {
         notices.emplace_back(Copied{std::move(read.text)});
@@ -142,7 +147,7 @@ void CopyText::settle() {
   // Before the checks below: a client that answers at once runs modelsChanged() from in here.
   follow();
   while (!m_notices.empty()) {
-    const PictureTextClient::Model* model = shownModel();
+    const picture_text::Model* model = shownModel();
     if (model == nullptr || (model->state != ModelState::Ready && model->state != ModelState::Included)) {
       break;
     }
@@ -176,7 +181,7 @@ void CopyText::tick() {
   }
 }
 
-const PictureTextClient::Model* CopyText::shownModel() const {
+const picture_text::Model* CopyText::shownModel() const {
   if (m_notices.empty() || !m_models.current()) {
     return nullptr;
   }
@@ -185,7 +190,7 @@ const PictureTextClient::Model* CopyText::shownModel() const {
 }
 
 bool CopyText::downloading() const {
-  const PictureTextClient::Model* model = shownModel();
+  const picture_text::Model* model = shownModel();
   return model != nullptr && model->state == ModelState::Loading;
 }
 
@@ -259,7 +264,7 @@ std::function<void(wl_output*)> CopyText::opensSettings() {
 }
 
 std::optional<LiveActivity> CopyText::failureCard(const DownloadFailed& failed) {
-  const PictureTextClient::Model* model = m_models.current() ? m_models.find(failed.model) : nullptr;
+  const picture_text::Model* model = m_models.current() ? m_models.find(failed.model) : nullptr;
   if (model == nullptr) {
     return std::nullopt;
   }
@@ -273,7 +278,7 @@ std::optional<LiveActivity> CopyText::scriptCard(const Script& script) {
   if (!m_models.current()) {
     return std::nullopt;
   }
-  const PictureTextClient::Model* model = m_models.find(script.model);
+  const picture_text::Model* model = m_models.find(script.model);
   if (model == nullptr) {
     // The service left between the read and the list: Settings asks for it again.
     LiveActivity activity = plain("live-activity.script-unknown", i18n::tr("live-activity.download-in-settings"));

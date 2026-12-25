@@ -2,7 +2,6 @@
 
 #include "core/timer_manager.h"
 #include "picture_text/copy_text.h"
-#include "picture_text/picture_text_client.h"
 
 #include <functional>
 #include <memory>
@@ -28,7 +27,7 @@ public:
     std::function<bool()> locked;
   };
 
-  PictureTextFeatures(std::unique_ptr<PictureTextClient> client, Services services);
+  PictureTextFeatures(std::unique_ptr<picture_text::Client> client, Services services);
   PictureTextFeatures(const PictureTextFeatures&) = delete;
   PictureTextFeatures& operator=(const PictureTextFeatures&) = delete;
 
@@ -47,7 +46,7 @@ private:
   void refresh();
 
   Services m_services;
-  std::unique_ptr<PictureTextClient> m_client;
+  std::unique_ptr<picture_text::Client> m_client;
   PictureTextModels m_models;
   Timer m_timer;
   CopyText m_copy;

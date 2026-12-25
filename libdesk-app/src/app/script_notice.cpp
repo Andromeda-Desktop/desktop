@@ -33,19 +33,26 @@ namespace script_notice {
       }
       if (models) {
         const auto model = std::ranges::find(*models, name, &picture_text::Model::name);
-        if (model != models->end() && model->state == "loading") {
-          show(i18n::tr("desk.text.downloading", "script", model->title), {}, {});
-          return;
-        }
-        if (model != models->end() && (model->state == "absent" || model->state == "broken")) {
-          const std::string size = formatFileSize(model->size);
-          show(
-              words ? words(model->title, size)
-                    : i18n::tr("desk.text.script-missing", "script", model->title, "size", size),
-              i18n::tr("desk.text.download"),
-              [&client, name, title = model->title, alive, show] { download(client, name, title, alive, show); }
-          );
-          return;
+        if (model != models->end()) {
+          switch (model->state) {
+          case ModelState::Loading:
+            show(i18n::tr("desk.text.downloading", "script", model->title), {}, {});
+            return;
+          case ModelState::Absent:
+          case ModelState::Broken: {
+            const std::string size = formatFileSize(model->size);
+            show(
+                words ? words(model->title, size)
+                      : i18n::tr("desk.text.script-missing", "script", model->title, "size", size),
+                i18n::tr("desk.text.download"),
+                [&client, name, title = model->title, alive, show] { download(client, name, title, alive, show); }
+            );
+            return;
+          }
+          case ModelState::Included:
+          case ModelState::Ready:
+            break;
+          }
         }
       }
       show(otherwise, {}, {});

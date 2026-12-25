@@ -301,7 +301,24 @@ namespace {
     bus.pump([&] { return refused.has_value() && !models.empty(); });
     CHECK(models.size() == 1 && models[0].name == "cyrillic" && models[0].size == 8'000'000);
     CHECK(models.size() == 1 && models[0].scripts == (std::vector<std::string>{"ru", "uk"}));
+    CHECK(models.size() == 1 && models[0].state == ModelState::Absent);
     CHECK(refused == Error::Included);
+
+    std::vector<std::pair<ModelState, std::optional<ModelFailure>>> heard;
+    client.setModelListener([&](const std::string&, ModelState state, std::uint64_t, std::optional<ModelFailure> why) {
+      heard.emplace_back(state, why);
+    });
+    bus.settle(client);
+    const auto changed = [&](const char* state, const char* reason) {
+      bus.service.emit("ModelChanged", std::string("cyrillic"), std::string(state), std::uint64_t{5},
+                       std::string(reason));
+    };
+    changed("loading", "");
+    changed("absent", "no-space");
+    bus.pump([&] { return heard.size() == 2; });
+    CHECK((heard == std::vector<std::pair<ModelState, std::optional<ModelFailure>>>{
+                        {ModelState::Loading, std::nullopt}, {ModelState::Absent, ModelFailure::NoSpace}
+                    }));
   }
 } // namespace
 

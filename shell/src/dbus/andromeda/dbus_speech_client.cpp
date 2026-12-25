@@ -108,7 +108,7 @@ bool DbusSpeechClient::connect() {
               ) {
           if (m_modelChanged) {
             const ModelChanged listener = m_modelChanged;
-            listener(name, state, loaded, reason);
+            listener(name, modelStateFromWire(state), loaded, modelFailureFromWire(reason));
           }
         });
     m_owner = NameOwnerWatch::changes(
@@ -119,7 +119,7 @@ bool DbusSpeechClient::connect() {
           endAll(EndReason::Unavailable);
           if (m_modelChanged) {
             const ModelChanged listener = m_modelChanged;
-            listener({}, {}, 0, {});
+            listener({}, ModelState::Absent, 0, std::nullopt);
           }
         }
     );
