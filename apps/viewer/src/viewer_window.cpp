@@ -2543,6 +2543,11 @@ namespace viewer {
       layer->setParticipatesInLayout(false);
       m_markLayers[i] = layer.get();
       sheet->addChild(std::move(layer));
+      // Without an edge a white page is lost on the light window, and two side by side look like one.
+      auto edge = ui::box({.border = colorSpecFromRole(ColorRole::Separator), .borderWidth = std::max(1.0F, 0.5F * m_window.uiScale()),
+                           .width = w, .height = h});
+      edge->setParticipatesInLayout(false);
+      sheet->addChild(std::move(edge));
       if (m_pendingNote && m_pendingNote->page == i) {
         sheet->addChild(buildNoteField(i, m_pendingNote->at, w));
       }
