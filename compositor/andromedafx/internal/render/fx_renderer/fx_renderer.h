@@ -407,7 +407,8 @@ struct fx_renderer {
     struct blur2_composite_shader blur2_glass_composite_interior;
     struct blur2_composite_shader blur2_with_effects_glass_composite_interior;
     // Role glass (glass.frag), by enum glass_source and enum glass_part.
-    struct glass_shader glass[3][3];
+    struct glass_shader glass[3][4];
+    struct glass_shader glass_outline;
     struct probe_shader probe_point;
     struct probe_shader probe_cell;
   } shaders;

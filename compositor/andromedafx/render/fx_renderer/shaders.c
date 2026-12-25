@@ -748,14 +748,17 @@ static bool link_blur2_composite_program(
 static bool link_glass_program(struct glass_shader* shader) {
   GLchar frag_src_part[sizeof(glass_frag_src)];
   GLchar frag_src[sizeof(frag_src_part) + sizeof(kFlaresDefine) + sizeof(corner_alpha_frag_src) + 3];
-  const bool edge = !shader->variant.interior;
+  static const int edges[] = {
+      [GLASS_WHOLE] = 1, [GLASS_FLARED] = 1, [GLASS_INTERIOR] = 0, [GLASS_MAPPED] = 2, [GLASS_OUTLINE] = 3
+  };
   const enum glass_source source = shader->variant.source;
+  const enum glass_part part = shader->variant.part;
   snprintf(
-      frag_src_part, sizeof(frag_src_part), glass_frag_src, source != GLASS_FINISHED, edge, source == GLASS_TONED
+      frag_src_part, sizeof(frag_src_part), glass_frag_src, source != GLASS_FINISHED, edges[part], source == GLASS_TONED
   );
   snprintf(
-      frag_src, sizeof(frag_src), "%s\n%s%s\n", frag_src_part, edge && shader->variant.flares ? kFlaresDefine : "",
-      edge ? corner_alpha_frag_src : ""
+      frag_src, sizeof(frag_src), "%s\n%s%s\n", frag_src_part, part == GLASS_FLARED ? kFlaresDefine : "",
+      part != GLASS_INTERIOR ? corner_alpha_frag_src : ""
   );
   GLuint prog = link_program(frag_src);
   shader->program = prog;
@@ -803,6 +806,12 @@ static bool link_glass_program(struct glass_shader* shader) {
   shader->clip_corners.top_right = glGetUniformLocation(prog, "clip_radius_top_right");
   shader->clip_corners.bottom_left = glGetUniformLocation(prog, "clip_radius_bottom_left");
   shader->clip_corners.bottom_right = glGetUniformLocation(prog, "clip_radius_bottom_right");
+  shader->outline_map = glGetUniformLocation(prog, "outline_map");
+  shader->outline_texel = glGetUniformLocation(prog, "outline_texel");
+  shader->outline_place = glGetUniformLocation(prog, "outline_place");
+  shader->outline_size = glGetUniformLocation(prog, "outline_size");
+  shader->outline_width = glGetUniformLocation(prog, "outline_width");
+  shader->outline_reach = glGetUniformLocation(prog, "outline_reach");
   return true;
 }
 
@@ -810,8 +819,9 @@ bool ensure_glass_program(struct glass_shader* shader) {
   if (program_claim(&shader->variant.state)) {
     const bool linked = link_glass_program(shader);
     if (!linked) {
-      wlr_log(WLR_ERROR, "Could not link glass shader (source %d flares %d interior %d)", shader->variant.source,
-          shader->variant.flares, shader->variant.interior);
+      wlr_log(
+          WLR_ERROR, "Could not link glass shader (source %d part %d)", shader->variant.source, shader->variant.part
+      );
     }
     program_settle(&shader->variant.state, linked);
   }

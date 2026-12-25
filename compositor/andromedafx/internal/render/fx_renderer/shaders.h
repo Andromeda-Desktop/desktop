@@ -387,17 +387,18 @@ struct probe_shader {
 
 bool ensure_probe_program(struct probe_shader* shader);
 
-enum glass_part { GLASS_WHOLE, GLASS_FLARED, GLASS_INTERIOR };
+// The face with its outline (a flared one apart), the flat face past the bezel and corners (glass_interior), the face
+// with an outline read from its map, and the program that draws that map.
+enum glass_part { GLASS_WHOLE, GLASS_FLARED, GLASS_INTERIOR, GLASS_MAPPED, GLASS_OUTLINE };
 // What glass reads: a finished blur, the half-resolution level, or that level with the glass's own colours in it.
 enum glass_source { GLASS_FINISHED, GLASS_LEVEL, GLASS_TONED };
 
-// glass.frag. The uniforms past `linear` are -1 in the interior variants.
+// glass.frag. A uniform its part has no use for is -1.
 struct glass_shader {
   GLuint program;
   struct {
     enum glass_source source;
-    bool flares;
-    bool interior; // the flat face past the bezel and corners (glass_interior)
+    enum glass_part part;
     _Atomic(enum program_state) state;
   } variant;
   GLint proj;
@@ -435,6 +436,12 @@ struct glass_shader {
   GLint clip_size;
   GLint clip_position;
   struct shader_corner_radii clip_corners;
+  GLint outline_map;
+  GLint outline_texel;
+  GLint outline_place;
+  GLint outline_size;
+  GLint outline_width;
+  GLint outline_reach;
 };
 
 // Links the recorded variant if it has no program yet; a failed link is logged once and never retried.
