@@ -9609,6 +9609,19 @@ static void scene_output_choose_blur_sources(
       pixman_region32_t under;
       pixman_region32_init(&under);
       pixman_region32_copy(&under, &blur->node.visible);
+      // A node keeps room around its shape for the edge. Content there is beside the glass, like the margin.
+      const struct fx_corner_radii* c = &blur->corners;
+      const bool flared = c->top_left < 0 || c->top_right < 0 || c->bottom_left < 0 || c->bottom_right < 0;
+      if (!wlr_box_empty(&blur->liquid_box)
+          && !flared
+          && blur->liquid_merge.count == 0
+          && blur->liquid_rotation == 0.0f
+          && blur->shape_spread <= 0.0f) {
+        pixman_region32_intersect_rect(
+            &under, &under, list[i].x + blur->liquid_box.x, list[i].y + blur->liquid_box.y, blur->liquid_box.width,
+            blur->liquid_box.height
+        );
+      }
       pixman_region32_t hit;
       pixman_region32_init(&hit);
       for (int j = i + 1; j < cache && cached; j++) {
