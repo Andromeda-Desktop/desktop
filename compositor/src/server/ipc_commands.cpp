@@ -1302,6 +1302,11 @@ namespace andromeda {
             {"scanout_commits", tracker.scanoutCommits()},
             {"grouped_events", tracker.groupedEvents()},
             {"commit_seq", tracker.commitSeq()},
+            {"late_latch",
+             {{"active", output->lateLatch().engaged()},
+              {"margin_us", output->lateLatch().margin() / 1000},
+              {"frames", output->lateLatchFrames()},
+              {"missed", output->lateLatch().missed()}}},
         };
       }
       // Null without a cap; `limits` is whether it holds this output below its fastest mode right now.

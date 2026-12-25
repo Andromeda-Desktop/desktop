@@ -69,6 +69,8 @@ Three diagnostic fields retain successful scene-buffer commit history for each o
 | `scanout_commits` | Number of those commits that used direct scanout, including brief episodes.                                                                         |
 | `commit_seq`      | The backend's 32-bit commit sequence for the latest accepted scene buffer. It can wrap and can skip numbers used by commits without a scene buffer. |
 
+`late_latch` describes [the newest frame of a game without a frame limit](outputs.md#games-without-a-frame-limit): `active`, `margin_us` (how long before the display refreshes the frame is taken), and the running counts `frames` and `missed` (frames taken that late, and those of them that reached the display a refresh late).
+
 The counters survive configuration reloads and power cycles. They reset when Andromeda restarts or the output is destroyed and recreated. Compare snapshots from the same output lifetime to measure activity during a game session. A zero increase in `scanout_commits` means no direct scanout commits occurred during that interval.
 
 Scanout-triggered subscription notifications and routine log messages still wait until a state has held for half a second. Counter increments alone do not trigger subscription events. Other output events can carry a newer snapshot before that interval expires. Poll `outputs` when immediate state or updated counters are needed. See [direct scanout](outputs.md#direct-scanout) for the reasons.
