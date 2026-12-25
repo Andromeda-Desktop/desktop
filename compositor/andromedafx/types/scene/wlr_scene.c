@@ -1447,8 +1447,10 @@ static void scene_output_damage_from(
       wlr_damage_ring_add(&scene_output->damage_ring, &clipped);
       if (backdrop) {
         wlr_damage_ring_add(&scene_output->backdrop_damage_ring, &clipped);
-        pixman_region32_union(&scene_output->pending_backdrop_damage, &scene_output->pending_backdrop_damage, &clipped);
       }
+    }
+    if (backdrop) {
+      pixman_region32_union(&scene_output->pending_backdrop_damage, &scene_output->pending_backdrop_damage, &clipped);
     }
 
     pixman_region32_union(&scene_output->pending_commit_damage, &scene_output->pending_commit_damage, &clipped);
@@ -6202,6 +6204,7 @@ static bool glass_joins_window(
       || window->has_perspective
       || excluded_from_backdrop(entries[i - 1].node, data->backdrop_group)
       || excluded_from_backdrop(entries[i - 1].node, data->workspace_group)
+      || (data->hide_excluded && wlr_scene_node_capture_excluded(entries[i - 1].node))
       || outer_animation(entries[i - 1].node, stop, fx_get_render_pass(data->render_pass)->buffer->renderer) != NULL) {
     return false;
   }
@@ -6599,8 +6602,8 @@ bool wlr_scene_buffer_joins_glass(const struct wlr_scene_buffer* window, const s
   }
   // A crop can sample with a clamp, which the draw of both lacks.
   const struct wlr_fbox* src = &window->src_box;
-  const double width = texture != NULL ? texture->width : window->buffer != NULL ? window->buffer->width : 0;
-  const double height = texture != NULL ? texture->height : window->buffer != NULL ? window->buffer->height : 0;
+  const double width = texture != NULL ? texture->width : window->buffer != NULL ? (double)window->buffer->width : 0;
+  const double height = texture != NULL ? texture->height : window->buffer != NULL ? (double)window->buffer->height : 0;
   return wlr_fbox_empty(src) || (src->x <= 0.0 && src->y <= 0.0 && src->width >= width && src->height >= height);
 }
 
