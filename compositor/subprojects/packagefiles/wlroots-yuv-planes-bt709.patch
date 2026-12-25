@@ -1,0 +1,78 @@
+--- a/backend/drm/drm.c
++++ b/backend/drm/drm.c
+@@ -25,6 +25,7 @@
+ #include "backend/drm/iface.h"
+ #include "backend/drm/util.h"
+ #include "render/color.h"
++#include "render/pixel_format.h"
+ #include "types/wlr_output.h"
+ #include "util/env.h"
+ #include "config.h"
+@@ -792,7 +793,15 @@
+ 		}
+ 	}
+ 
+-	bool ok = drm_fb_import(&state->primary_fb, drm, local_buf,
++	// Only the libliftoff path sets a plane's YUV matrix and range.
++	bool sets_yuv = false;
++#if HAVE_LIBLIFTOFF
++	sets_yuv = drm->iface == &liftoff_iface;
++#endif
++	struct wlr_dmabuf_attributes dmabuf;
++	bool ok = sets_yuv || !wlr_buffer_get_dmabuf(local_buf, &dmabuf) ||
++		!pixel_format_is_ycbcr(dmabuf.format);
++	ok = ok && drm_fb_import(&state->primary_fb, drm, local_buf,
+ 		&plane->formats);
+ 	wlr_buffer_unlock(local_buf);
+ 	if (!ok) {
+--- a/backend/drm/libliftoff.c
++++ b/backend/drm/libliftoff.c
+@@ -12,6 +12,7 @@
+ #include "backend/drm/fb.h"
+ #include "backend/drm/iface.h"
+ #include "config.h"
++#include "render/pixel_format.h"
+ #include "types/wlr_output.h"
+ 
+ static void log_handler(enum liftoff_log_priority priority, const char *fmt, va_list args) {
+@@ -151,6 +152,22 @@
+ 	return true;
+ }
+ 
++// A plane keeps the YUV matrix and range the previous DRM master left on it, and drivers start with different ones.
++// The compositor draws a video that names none as BT.709 and limited range. libliftoff takes no plane that lacks a
++// property its layer sets, so such a video is composited there.
++static bool set_yuv_props(struct liftoff_layer *layer, struct wlr_buffer *buffer) {
++	struct wlr_dmabuf_attributes dmabuf;
++	if (buffer == NULL || !wlr_buffer_get_dmabuf(buffer, &dmabuf) ||
++			!pixel_format_is_ycbcr(dmabuf.format)) {
++		liftoff_layer_unset_property(layer, "COLOR_ENCODING");
++		liftoff_layer_unset_property(layer, "COLOR_RANGE");
++		return true;
++	}
++	// The kernel makes both enums only in drm_plane_create_color_properties(): 1 is BT.709, 0 is limited range.
++	return liftoff_layer_set_property(layer, "COLOR_ENCODING", 1) == 0 &&
++		liftoff_layer_set_property(layer, "COLOR_RANGE", 0) == 0;
++}
++
+ static bool set_plane_props(struct wlr_drm_plane *plane,
+ 		struct liftoff_layer *layer, struct wlr_drm_fb *fb, uint64_t zpos,
+ 		const struct wlr_box *dst_box, const struct wlr_fbox *src_box) {
+@@ -160,7 +177,8 @@
+ 	}
+ 
+ 	// The src_* properties are in 16.16 fixed point
+-	return liftoff_layer_set_property(layer, "zpos", zpos) == 0 &&
++	return set_yuv_props(layer, fb->wlr_buf) &&
++		liftoff_layer_set_property(layer, "zpos", zpos) == 0 &&
+ 		liftoff_layer_set_property(layer, "SRC_X", src_box->x * (1 << 16)) == 0 &&
+ 		liftoff_layer_set_property(layer, "SRC_Y", src_box->y * (1 << 16)) == 0 &&
+ 		liftoff_layer_set_property(layer, "SRC_W", src_box->width * (1 << 16)) == 0 &&
+@@ -234,6 +252,7 @@
+ 	}
+ 
+ 	return
++		set_yuv_props(layer->liftoff, state->buffer) &&
+ 		liftoff_layer_set_property(layer->liftoff, "zpos", zpos) == 0 &&
+ 		liftoff_layer_set_property(layer->liftoff, "CRTC_X", crtc_x) == 0 &&
+ 		liftoff_layer_set_property(layer->liftoff, "CRTC_Y", crtc_y) == 0 &&
