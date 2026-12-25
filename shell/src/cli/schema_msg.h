@@ -1218,6 +1218,9 @@ namespace noctalia::cli {
         "link-share", "Send text or a link to a connected phone", {}, {}, {}, kMsgLinkSharePositionals, {}, false
     };
     inline constexpr Command wifiToggle{"wifi-toggle", "Toggle Wi-Fi", {}, {}, {}, {}, {}, false};
+    inline constexpr Command windowMenu{
+        "window-menu", "Show a window's menu at a point of a display (the compositor sends it)", {}, {}, {}, {}, {}, true
+    };
     inline constexpr Command windowSwitcher{"window-switcher",
                                             "Open, step, commit or close the window switcher overlay",
                                             {},
@@ -1444,6 +1447,7 @@ namespace noctalia::cli {
       msg::wifiEnable,
       msg::wifiStatus,
       msg::wifiToggle,
+      msg::windowMenu,
       msg::windowSwitcher,
       msg::workspaceAlertAdd,
       msg::workspaceAlertAddWindow,

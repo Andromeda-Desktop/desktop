@@ -31,6 +31,7 @@
 #include "scene/hint_rect.h"
 #include "scene/quit_confirm.h"
 #include "server/allocator.h"
+#include "server/apps_bus.h"
 #include "server/backend_manager.h"
 #include "server/desktop_output_manager.h"
 #include "server/desktop_settings_manager.h"
@@ -384,6 +385,9 @@ namespace andromeda {
       }
       if (m_desktopOutputManager != nullptr) {
         m_desktopOutputManager->propertiesChanged();
+      }
+      if (result.change.windowRules && m_appsBus != nullptr) {
+        m_appsBus->windowRulesChanged();
       }
       if ((result.change.colors || result.change.appearance) && m_ipc != nullptr) {
         m_ipc->notifyThemeChanged();
