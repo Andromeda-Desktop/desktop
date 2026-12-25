@@ -218,8 +218,8 @@ public:
   void onConnectivityChanged();
   void setAudioProvider(std::function<PipeWireService*()> audio) { m_audioProvider = std::move(audio); }
   void setSpeechModels(std::function<SpeechModels*()> models) { m_speechModels = std::move(models); }
-  // Rebuilds an open page of the speech features.
-  void onSpeechModelsChanged();
+  // Rebuilds an open page that lists downloadable models.
+  void onModelsChanged();
   void setMprisProvider(std::function<MprisService*()> mpris) { m_mprisProvider = std::move(mpris); }
   void setPowerProfilesProvider(std::function<PowerProfilesService*()> profiles) {
     m_powerProfilesProvider = std::move(profiles);

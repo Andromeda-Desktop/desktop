@@ -809,7 +809,7 @@ _noctalia_source_paths = [
   'src/speech/caption_text.cpp',
   'src/speech/live_captions.cpp',
   'src/speech/read_aloud.cpp',
-  'src/speech/speech_models.cpp',
+  'src/models/model_text.cpp',
   'src/speech/voice_typing.cpp',
   'src/system/accessibility_bus.cpp',
   'src/system/accessibility_follow.cpp',

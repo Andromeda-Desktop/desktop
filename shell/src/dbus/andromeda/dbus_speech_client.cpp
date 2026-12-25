@@ -323,7 +323,7 @@ void DbusSpeechClient::models(Models done) {
                   .licence = std::get<4>(m),
                   .author = std::get<5>(m),
                   .size = std::get<6>(m),
-                  .state = std::get<7>(m),
+                  .state = modelStateFromWire(std::get<7>(m)),
                   .loaded = std::get<8>(m),
               });
             }

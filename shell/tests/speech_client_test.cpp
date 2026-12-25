@@ -110,7 +110,7 @@ int main() {
   });
   TEST_CHECK(pumpUntil(*bus, [&] { return listed.has_value() && !client.connected(); }));
   TEST_CHECK((listed->languages == std::vector<std::string>{"de", "en", "fr"}));
-  TEST_CHECK(listed->author == "NVIDIA" && listed->size == 453 && listed->state == "ready");
+  TEST_CHECK(listed->author == "NVIDIA" && listed->size == 453 && listed->state == ModelState::Ready);
 
   Seen noVoice;
   client.speak("Hello.", "none", 1.0, noVoice.session(), noVoice.started());

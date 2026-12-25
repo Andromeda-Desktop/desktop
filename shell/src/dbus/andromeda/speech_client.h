@@ -1,5 +1,7 @@
 #pragma once
 
+#include "models/model_list.h"
+
 #include <cstdint>
 #include <expected>
 #include <functional>
@@ -31,7 +33,7 @@ public:
     std::string licence;
     std::string author; // whom the licence asks to credit
     std::uint64_t size = 0;
-    std::string state; // "absent", "loading", "ready" or "broken"
+    ModelState state = ModelState::Absent;
     std::uint64_t loaded = 0;
     bool operator==(const Model&) const = default;
   };

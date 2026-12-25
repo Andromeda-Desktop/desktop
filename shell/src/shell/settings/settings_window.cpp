@@ -752,7 +752,7 @@ void SettingsWindow::openBrowserUrl(std::string url) {
   (void)net::openInBrowser(url, token);
 }
 
-void SettingsWindow::onSpeechModelsChanged() {
+void SettingsWindow::onModelsChanged() {
   if (isOpen()) {
     requestContentRebuild(true);
   }

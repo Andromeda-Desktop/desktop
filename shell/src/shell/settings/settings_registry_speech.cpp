@@ -1,4 +1,6 @@
 // The Read Aloud, Live Captions and Voice Typing pages, and their rows on the Accessibility page.
+#include "models/model_text.h"
+#include "shell/settings/settings_model_rows.h"
 #include "shell/settings/settings_registry_internal.h"
 #include "speech/language_name.h"
 #include "speech/speech_models.h"
@@ -9,31 +11,20 @@ namespace settings::registry_detail {
 
     std::string modelDetail(const SpeechModels& speech, const SpeechClient::Model& model) {
       using i18n::tr;
-      const std::string size = tr(
-          "settings.accessibility.megabytes", "value",
-          std::to_string(std::max<std::uint64_t>(1, (model.size + 500'000) / 1'000'000))
-      );
-      if (model.state == "loading") {
-        return tr("settings.accessibility.downloading", "value", std::to_string(SpeechModels::percent(model)));
-      }
-      if (model.state == "ready") {
+      const std::string size = modelSizeText(model.size);
+      switch (model.state) {
+      case ModelState::Loading:
+        return tr("settings.accessibility.downloading", "value", std::to_string(modelPercent(model)));
+      case ModelState::Ready:
         return tr("settings.accessibility.installed", "size", size);
-      }
-      if (model.state == "broken") {
+      case ModelState::Broken:
         return tr("settings.accessibility.damaged");
+      case ModelState::Included:
+      case ModelState::Absent:
+        break;
       }
       const auto failure = speech.failures().find(model.name);
-      if (failure == speech.failures().end()) {
-        return size;
-      }
-      const std::string_view reason = failure->second;
-      return tr(
-          reason == "offline"        ? "settings.accessibility.failed-offline"
-              : reason == "no-space" ? "settings.accessibility.failed-space"
-              : reason == "checksum" ? "settings.accessibility.damaged"
-                                     : "settings.accessibility.failed",
-          "size", size
-      );
+      return failure == speech.failures().end() ? size : modelFailureText(failure->second, size);
     }
 
     // One row per model of the kind, with the one thing that can be done with it now.
@@ -42,9 +33,7 @@ namespace settings::registry_detail {
       SpeechModels* speech = ctx.env.speech;
       if (speech->state() == SpeechModels::State::Unavailable) {
         ctx.entries.push_back(makeEntry(
-            section, group, tr("speech.unavailable"), {}, {},
-            ButtonSetting{.label = tr("settings.accessibility.try-again"), .action = [speech] { speech->refresh(); }},
-            "speech download"
+            section, group, tr("speech.unavailable"), {}, {}, modelRetryButton(*speech), "speech download"
         ));
         return;
       }
@@ -52,23 +41,7 @@ namespace settings::registry_detail {
         if (model.kind != kind) {
           continue;
         }
-        const bool loading = model.state == "loading";
-        const bool ready = model.state == "ready";
-        ButtonSetting button{
-            .label = tr(
-                loading                  ? "settings.accessibility.cancel-download"
-                    : ready              ? "settings.accessibility.remove"
-                    : model.state == "broken" ? "settings.accessibility.download-again"
-                                              : "settings.accessibility.download"
-            ),
-            .action = [speech, name = model.name, take = loading || ready] {
-              if (take) {
-                speech->remove(name);
-              } else {
-                speech->download(name);
-              }
-            },
-        };
+        ButtonSetting button = modelButton(*speech, model);
         // CC BY asks for the credit where the model is offered; the caption wraps to its own lines.
         ctx.entries.push_back(makeEntry(
             section, group, model.title, modelDetail(*speech, model) + "\n" + model.licence + " · " + model.author, {},
@@ -111,7 +84,7 @@ namespace settings::registry_detail {
         }
         if (model.name == cfg.readVoice) {
           voice = model.title;
-        } else if (cfg.readVoice.empty() && model.state == "ready") {
+        } else if (cfg.readVoice.empty() && model.state == ModelState::Ready) {
           voice = ++ready == 1 ? model.title : tr("settings.accessibility.voice-default");
         }
       }
@@ -129,7 +102,7 @@ namespace settings::registry_detail {
     {
       std::vector<SelectOption> voices{{"", tr("settings.accessibility.voice-default")}};
       for (const SpeechClient::Model& model : speech.models()) {
-        if (model.kind == "voice" && model.state == "ready") {
+        if (model.kind == "voice" && model.state == ModelState::Ready) {
           voices.push_back({model.name, model.title});
         }
       }
@@ -191,7 +164,7 @@ namespace settings::registry_detail {
         }
       };
       for (const SpeechClient::Model& model : speech.models()) {
-        if (model.kind == "listen" && model.state == "ready") {
+        if (model.kind == "listen" && model.state == ModelState::Ready) {
           std::ranges::for_each(model.languages, offer);
         }
       }

@@ -372,7 +372,7 @@ void Application::initSpeech() {
             && m_dock.visibleOn(output);
       },
       .openSettings = [this](const std::string& page) { m_panelManager.openSettingsWindow(page, true); },
-      .modelsChanged = [this] { m_settingsWindow.onSpeechModelsChanged(); },
+      .modelsChanged = [this] { m_settingsWindow.onModelsChanged(); },
   });
   m_speech->setLocked(m_lockScreen.isActive());
   m_speech->onConfigReload();

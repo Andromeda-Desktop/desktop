@@ -15,7 +15,7 @@
 namespace {
   using namespace settings;
 
-  SpeechClient::Model model(const char* name, const char* kind, const char* title, const char* state) {
+  SpeechClient::Model model(const char* name, const char* kind, const char* title, ModelState state) {
     return {
         .name = name, .kind = kind, .languages = {"en"},.title = title, .licence = "CC BY 4.0",
         .author = "NVIDIA", .size = 97'000'000,
@@ -29,8 +29,8 @@ namespace {
 
     Harness() {
       client.listed = {
-          model("emma", "voice", "Emma", "ready"), model("en", "listen", "English", "ready"),
-          model("more", "listen", "More languages", "absent")
+          model("emma", "voice", "Emma", ModelState::Ready), model("en", "listen", "English", ModelState::Ready),
+          model("more", "listen", "More languages", ModelState::Absent)
       };
     }
     std::vector<SettingEntry> registry(bool speech = true, const Config& config = Config{}) {
@@ -82,7 +82,7 @@ namespace {
 
   void withSeveralVoicesTheLinkNamesOnlyAChosenOne() {
     Harness h;
-    h.client.listed->push_back(model("amy", "voice", "Amy", "ready"));
+    h.client.listed->push_back(model("amy", "voice", "Amy", ModelState::Ready));
     h.models.setWatched(true);
     const auto rows = h.registry();
     const auto* reading = link(rows, "accessibility.read_aloud_page");
@@ -110,8 +110,8 @@ namespace {
     Harness h;
     auto& models = *h.client.listed;
     models[2].languages = {"de", "en", "fr"};
-    models[2].state = "ready";
-    models.push_back(model("later", "listen", "Later", "absent"));
+    models[2].state = ModelState::Ready;
+    models.push_back(model("later", "listen", "Later", ModelState::Absent));
     models.back().languages = {"ja"};
     h.models.setWatched(true);
     std::vector<std::string> offered;
