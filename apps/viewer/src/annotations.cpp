@@ -100,6 +100,22 @@ namespace viewer::annot {
     return fd;
   }
 
+  Signature turned(const Signature& image, int quarters) {
+    const int turn = quarters & 3;
+    const std::size_t w = image.width;
+    const std::size_t h = image.height;
+    Signature out{turn % 2 == 1 ? image.height : image.width, turn % 2 == 1 ? image.width : image.height,
+                  std::vector<std::uint8_t>(image.pixels.size())};
+    for (std::size_t y = 0; y < h; ++y) {
+      for (std::size_t x = 0; x < w; ++x) {
+        const std::size_t toX = turn == 0 ? x : turn == 1 ? h - 1 - y : turn == 2 ? w - 1 - x : y;
+        const std::size_t toY = turn == 0 ? y : turn == 1 ? x : turn == 2 ? h - 1 - y : w - 1 - x;
+        std::memcpy(out.pixels.data() + (toY * out.width + toX) * 4, image.pixels.data() + (y * w + x) * 4, 4);
+      }
+    }
+    return out;
+  }
+
   std::filesystem::path signaturePath() {
     return std::filesystem::path(g_get_user_data_dir()) / "andromeda" / "signature.png";
   }
