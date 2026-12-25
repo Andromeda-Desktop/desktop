@@ -39,17 +39,7 @@ namespace {
   constexpr float kNarrowestBar = 1224.0F;
   constexpr float kNarrowestOne = 968.0F;
 
-  std::string nameOf(Metric metric) {
-    switch (metric) {
-    case Metric::Cpu: return i18n::tr("stats.names.cpu");
-    case Metric::Memory: return i18n::tr("stats.names.memory");
-    case Metric::CpuTemperature: return i18n::tr("stats.names.cpu-temperature");
-    case Metric::Gpu: return i18n::tr("stats.names.gpu");
-    case Metric::GpuTemperature: return i18n::tr("stats.names.gpu-temperature");
-    case Metric::Network: return i18n::tr("stats.names.network");
-    }
-    return {};
-  }
+  std::string nameOf(Metric metric) { return i18n::tr(stats_pick::nameKey(metric)); }
 
   // What a reading holds, without the numbers that stand in for a missing sensor.
   stats_pick::Reading readingOf(const SystemStats& stats) {

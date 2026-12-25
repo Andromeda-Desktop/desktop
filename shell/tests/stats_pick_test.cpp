@@ -63,6 +63,8 @@ int main() {
   TEST_CHECK((split("3.4M") == std::pair<std::string, std::string>{"3.4", "M"}));
   TEST_CHECK((split("–") == std::pair<std::string, std::string>{"–", ""}));
 
+  TEST_CHECK(nameKey(Metric::CpuTemperature) == "stats.names.cpu-temperature");
+
   // The pill reads every 4 seconds and the card every 2: a point of the line stands for a time, not for a reading.
   using namespace std::chrono_literals;
   const auto now = std::chrono::steady_clock::time_point{} + 1h;

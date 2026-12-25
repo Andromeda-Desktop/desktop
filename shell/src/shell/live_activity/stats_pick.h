@@ -51,6 +51,13 @@ namespace stats_pick {
     return it != kNames.end() ? it->key : std::string_view();
   }
 
+  // The translation key of its full name.
+  [[nodiscard]] inline std::string nameKey(Metric metric) {
+    std::string name = "stats.names." + std::string(keyOf(metric));
+    std::ranges::replace(name, '_', '-');
+    return name;
+  }
+
   // The user's keys in their order: unknown ones and repeats are left out, and the first three count.
   [[nodiscard]] inline std::vector<Metric> parse(std::span<const std::string> keys) {
     std::vector<Metric> out;
