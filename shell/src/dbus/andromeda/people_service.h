@@ -34,6 +34,13 @@ public:
   // For a login screen: it comes to the front, with the user name it was opened for (empty: nobody in particular).
   void setWantedCallback(std::function<void(const std::string& login)> callback);
 
+  // A timer or an alarm of somebody in the background went off.
+  void setRangCallback(std::function<void(std::uint32_t uid, const std::string& name, bool alarm)> callback) {
+    m_rangCallback = std::move(callback);
+  }
+  // From a session in the background: the person at the screen hears that this user's timer or alarm went off.
+  void ring(bool alarm);
+
   // Logged-in people first, then who was here last.
   [[nodiscard]] const std::vector<Person>& others() const noexcept { return m_others; }
   // Asks for the list again; the last one stays until the answer.
@@ -55,4 +62,5 @@ private:
   bool m_switching = false;
   std::function<void()> m_changeCallback;
   std::function<void(const std::string&)> m_wantedCallback;
+  std::function<void(std::uint32_t, const std::string&, bool)> m_rangCallback;
 };

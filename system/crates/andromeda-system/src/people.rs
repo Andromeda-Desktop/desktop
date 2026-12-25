@@ -295,6 +295,28 @@ impl People {
         Ok(wanted.filter(|(_, since)| since.elapsed() < WANTED_FOR).map(|(user, _)| user).unwrap_or_default())
     }
 
+    /// A timer (or an `alarm`) of the caller went off while somebody else is at the screen: they hear whose it is, never
+    /// what it is for.
+    async fn ring(
+        &self,
+        alarm: bool,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> Result<()> {
+        let me = login::caller(conn, &header).await?.uid;
+        let Some(session) = seated(conn).await?.into_iter().find(|s| !s.greeter && s.uid == me) else {
+            return Err(Error::AccessDenied("only somebody who is logged in at this computer can ring".into()));
+        };
+        if front(conn).await?.is_some_and(|(id, _)| id == session.id) {
+            return Err(Error::InvalidArgs("the caller is at the screen".into()));
+        }
+        let passwd = tokio::fs::read_to_string("/etc/passwd").await.unwrap_or_default();
+        let name = accounts(&passwd).into_iter().find(|a| a.0 == me).map_or(session.user, |(_, _, name)| name);
+        Self::rang(&emitter, me, &name, alarm).await?;
+        Ok(())
+    }
+
     /// The uid of the person at the screen, 0 while that is a login screen. A text console in front changes nothing: the
     /// person who went there is still here.
     #[zbus(property)]
@@ -306,6 +328,10 @@ impl People {
     /// lock screen is off, and a lock it already has must ask for the password.
     #[zbus(signal)]
     async fn leaving(emitter: &SignalEmitter<'_>, uid: u32) -> zbus::Result<()>;
+
+    /// `Ring` of the session of `uid`, whose person is called `name`.
+    #[zbus(signal)]
+    async fn rang(emitter: &SignalEmitter<'_>, uid: u32, name: &str, alarm: bool) -> zbus::Result<()>;
 }
 
 /// Whoever is at the screen finds everyone else's session locked. A session is left alone while only a text console is

@@ -8,6 +8,7 @@
 #include <map>
 #include <optional>
 #include <sdbus-c++/sdbus-c++.h>
+#include <unistd.h>
 #include <utility>
 
 namespace {
@@ -36,7 +37,22 @@ PeopleService::PeopleService(SystemBus& bus) {
           takeWanted();
         }
       });
+  m_proxy->uponSignal("Rang").onInterface(kInterface).call([this](std::uint32_t uid, const std::string& name, bool alarm) {
+    if (m_rangCallback && uid != getuid()) {
+      m_rangCallback(uid, name, alarm);
+    }
+  });
   refresh();
+}
+
+void PeopleService::ring(bool alarm) {
+  m_proxy->callMethodAsync("Ring").onInterface(kInterface).withArguments(alarm).uponReplyInvoke(
+      [](std::optional<sdbus::Error> error) {
+        if (error) {
+          kLog.warn("Ring: {}", error->what());
+        }
+      }
+  );
 }
 
 PeopleService::~PeopleService() = default;
