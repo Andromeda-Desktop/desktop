@@ -25,8 +25,8 @@ namespace {
   constexpr const char* kId = "stats";
   const float& kPadding = Tokens::spaceP16;
   const float& kGap = Tokens::spaceP12;
-  constexpr float kLineHeight = 28.0F;
-  constexpr float kLineWidth = 1.5F;
+  const float& kLineHeight = Tokens::sizeControlS;
+  constexpr float kLineWidth = Style::borderWidth * 1.5F;
   constexpr std::chrono::seconds kSpan{180}; // what the lines show
   constexpr std::size_t kPoints = 90;
 
@@ -92,7 +92,7 @@ StatsPanel::Row StatsPanel::addRow(Flex& column, stats_pick::Metric metric, std:
   graph->setColor(colorSpecFromRole(ColorRole::Label2));
   graph->setLineWidth(kLineWidth * scale);
   graph->setFillOpacity(0.0F);
-  graph->setSize(preferredWidth() - 2.0F * kPadding * scale, kLineHeight * scale);
+  graph->setSize(preferredWidth() - (kPadding + kPadding) * scale, kLineHeight * scale);
   row.graph = static_cast<Graph*>(root->addChild(std::move(graph)));
   column.addChild(std::move(root));
   return row;
