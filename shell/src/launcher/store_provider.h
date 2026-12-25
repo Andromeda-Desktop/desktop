@@ -93,6 +93,9 @@ public:
   // The app `id` of the store among the menu's entries.
   [[nodiscard]] static const DesktopEntry* entryOf(const std::vector<DesktopEntry>& entries, std::string_view id);
 
+  // The app's own icon: the store's picture, else the name under which the installed app brings one.
+  [[nodiscard]] static std::string iconOf(const StoreApp& app) { return app.icon.empty() ? app.id : app.icon; }
+
   // What the store's reason for a failure means for the user.
   [[nodiscard]] static std::string failureText(std::string_view reason);
 
