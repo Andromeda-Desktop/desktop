@@ -105,7 +105,7 @@ namespace settings {
         {"brightness-up", "Brightness Up"},                {"brightness-down", "Brightness Down"},
         {"window-switcher", "Window Switcher"},            {"read-aloud", "Read Aloud"},
         {"captions-toggle", "Live Captions"},              {"dictate-toggle", "Voice Typing"},
-        {"focus-shell", "Focus the Bar and Dock"},
+        {"focus-shell", "Focus the Bar and Dock"},          {"copy-text", "Copy Text from the Screen"},
     };
     if (const auto named = kNames.find(command); named != kNames.end()) {
       return std::string(named->second);
@@ -121,7 +121,8 @@ namespace settings {
     if (command.starts_with("default-app-open")) {
       return "apps";
     }
-    if (command.starts_with("screenshot") || command.starts_with("screen-record") || command.starts_with("annotate")) {
+    if (command.starts_with("screenshot") || command.starts_with("screen-record") || command.starts_with("annotate")
+        || command.starts_with("copy-text")) {
       return "screenshots";
     }
     static constexpr std::array<std::string_view, 6> kMedia{
@@ -147,7 +148,7 @@ namespace settings {
   }
 
   std::span<const std::string_view> shellActions() {
-    static constexpr std::array<std::string_view, 30> kShell{
+    static constexpr std::array<std::string_view, 31> kShell{
         "panel-toggle launcher",       "panel-toggle launcher /emo",  "panel-toggle clipboard",
         "panel-toggle control-center", "panel-toggle notification-center", "panel-toggle session",
         "panel-open wallpaper",        "settings-open",               "activity-open",
@@ -158,6 +159,7 @@ namespace settings {
         "media next",                  "media previous",              "brightness-up",
         "brightness-down",             "panel-toggle shelf",          "read-aloud",
         "captions-toggle",             "dictate-toggle",              "focus-shell",
+        "copy-text",
     };
     return kShell;
   }

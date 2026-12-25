@@ -55,6 +55,7 @@
 #include "dbus/appmenu/app_menu_registrar.h"
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/session_bus.h"
+#include "app/picture_text_features.h"
 #include "app/speech_features.h"
 #include "shell/announcer.h"
 #include "shell/hover_click/hover_click_panel.h"
@@ -316,8 +317,21 @@ void Application::syncLiveActivity() {
       return;
     }
   }
+  // What became of copied text answers the user's last act; a script download rests behind speech.
+  if (m_pictureText) {
+    if (auto activity = m_pictureText->notice()) {
+      m_liveActivity.setActivity(std::move(activity));
+      return;
+    }
+  }
   if (m_speech) {
     if (auto activity = m_speech->activity()) {
+      m_liveActivity.setActivity(std::move(activity));
+      return;
+    }
+  }
+  if (m_pictureText) {
+    if (auto activity = m_pictureText->download()) {
       m_liveActivity.setActivity(std::move(activity));
       return;
     }

@@ -1,6 +1,8 @@
 #include "dbus/andromeda/software_update_service.h"
 #include "app/main_loop.h"
+#include "app/picture_text_features.h"
 #include "app/speech_features.h"
+#include "picture_text/unavailable_picture_text_client.h"
 #include "application.h"
 #include "shell/hover_click/hover_click_panel.h"
 #include "shell/large_text/large_text.h"
@@ -245,6 +247,7 @@ void Application::initUi() {
   initBarDockAndLayout();
   initWidgetControllersAndCallbacks();
   initSpeech();
+  initPictureText();
   // Wiring is complete and outputs are enumerated; build every per-output layer
   // surface once in canonical order. initialize() above only wired dependencies.
   reconcileOutputSurfaces();
@@ -275,6 +278,7 @@ void Application::initUiRenderSurfacesAndSettings() {
   m_settingsWindow.setConnectivityProviders([this] { return network(); }, [this] { return bluetooth(); });
   m_settingsWindow.setAudioProvider([this] { return pipewire(); });
   m_settingsWindow.setSpeechModels([this] { return m_speech ? &m_speech->models() : nullptr; });
+  m_settingsWindow.setPictureTextModels([this] { return m_pictureText ? &m_pictureText->models() : nullptr; });
   m_settingsWindow.setMprisProvider([this] { return mpris(); });
   m_settingsWindow.setPowerProfilesProvider([this] { return powerProfiles(); });
   m_settingsWindow.setPowerConfigProvider([this] { return m_powerConfigService.get(); });
@@ -377,6 +381,27 @@ void Application::initSpeech() {
   m_speech->setLocked(m_lockScreen.isActive());
   m_speech->onConfigReload();
   m_configService.addReloadCallback([this] { m_speech->onConfigReload(); }, "speech");
+}
+
+void Application::initPictureText() {
+  if (m_bus == nullptr) {
+    return;
+  }
+  std::function<void(const std::string&)> readAloud;
+  if (m_speech) {
+    readAloud = [this](const std::string& text) { m_speech->readAloud(text); };
+  }
+  m_pictureText = std::make_unique<PictureTextFeatures>(
+      std::make_unique<UnavailablePictureTextClient>(),
+      PictureTextFeatures::Services{
+          .clipboard = m_clipboardService,
+          .readAloud = std::move(readAloud),
+          .openSettings = [this] { m_panelManager.openSettingsWindow("text-in-pictures", true); },
+          .activityChanged = [this] { syncLiveActivity(); },
+          .modelsChanged = [this] { m_settingsWindow.onModelsChanged(); },
+          .locked = [this] { return m_lockScreen.isActive(); },
+      }
+  );
 }
 
 void Application::initLockScreenAndSession() {

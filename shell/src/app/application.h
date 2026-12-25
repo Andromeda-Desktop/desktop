@@ -135,6 +135,7 @@ class BrightnessService;
 class KeyboardBacklightService;
 class DebugService;
 class AccessibilityFollow;
+class PictureTextFeatures;
 class SpeechFeatures;
 class SessionActivityWatch;
 class AndromedaShellService;
@@ -282,6 +283,7 @@ private:
   void scheduleNotificationShellRefresh();
   void syncLiveActivity();
   void initSpeech();
+  void initPictureText();
   // logind's scheduled shutdown: an island live activity with Cancel, and banners at 5 and 1 minute (D3).
   void syncScheduledShutdown();
   Timer m_shutdownWarnTimer;
@@ -614,6 +616,8 @@ private:
   int m_islandUnreadToken = -1;
   // Read aloud, live captions and voice typing; null without a session bus.
   std::unique_ptr<SpeechFeatures> m_speech;
+  // Copy text from pictures; null without a session bus.
+  std::unique_ptr<PictureTextFeatures> m_pictureText;
   HotCorners m_hotCorners{this};
   OskPanel m_onScreenKeyboard;
   TrayMenu m_trayMenu;

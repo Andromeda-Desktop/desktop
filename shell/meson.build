@@ -807,6 +807,7 @@ _noctalia_source_paths = [
   'src/shell/tray/tray_menu.cpp',
   'src/shell/tray/tray_theme_path_index.cpp',
   'src/app/speech_features.cpp',
+  'src/app/picture_text_features.cpp',
   'src/speech/caption_text.cpp',
   'src/speech/live_captions.cpp',
   'src/speech/read_aloud.cpp',

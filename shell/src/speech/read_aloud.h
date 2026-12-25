@@ -49,6 +49,8 @@ public:
 
   // The shortcut: reads the selection, or stops.
   void toggle();
+  // Reads this text in place of whatever is read now.
+  void read(std::string text);
   void stop();
   void togglePause();
   // Something else needs the quiet: what reads holds still until resumed; a read still fetching its text is dropped.
@@ -68,6 +70,7 @@ public:
 
 private:
   void enter(State next);
+  void start(std::string_view text);
   void speakPiece();
   void onStarted(std::uint64_t run, double sentRate, std::expected<std::uint32_t, SpeechClient::Error> result);
   void onSentence(std::uint64_t run, std::uint32_t start, std::uint32_t end);

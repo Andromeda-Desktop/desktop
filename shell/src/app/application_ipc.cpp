@@ -8,6 +8,7 @@
 #include <system_error>
 #include <string>
 #include <fstream>
+#include "app/picture_text_features.h"
 #include "app/speech_features.h"
 #include "application.h"
 #include "ipc/ipc_events.h"
@@ -147,6 +148,9 @@ void Application::initIpc() {
 
   if (m_speech) {
     m_speech->registerIpc(m_ipcService);
+  }
+  if (m_pictureText) {
+    m_pictureText->registerIpc(m_ipcService);
   }
 
   m_ipcService.setAskpassHandler([this](ipc::Peer& peer) {

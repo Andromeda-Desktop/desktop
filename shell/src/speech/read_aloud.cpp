@@ -93,11 +93,7 @@ void ReadAloud::toggle() {
         m_hooks.notice(Notice::NothingSelected);
         return;
       }
-      // D-Bus takes valid UTF-8 without NUL; the offsets of the signals count these bytes.
-      m_text = StringUtils::toValidUtf8(*text);
-      std::ranges::replace(m_text, '\0', ' ');
-      m_start = 0;
-      speakPiece();
+      start(*text);
     });
     return;
   }
@@ -108,6 +104,23 @@ void ReadAloud::toggle() {
     stop();
     return;
   }
+}
+
+void ReadAloud::read(std::string text) {
+  if (m_locked || blank(text)) {
+    return;
+  }
+  stop();
+  m_hooks.begins();
+  start(text);
+}
+
+void ReadAloud::start(std::string_view text) {
+  // D-Bus takes valid UTF-8 without NUL; the offsets of the signals count these bytes.
+  m_text = StringUtils::toValidUtf8(text);
+  std::ranges::replace(m_text, '\0', ' ');
+  m_start = 0;
+  speakPiece();
 }
 
 void ReadAloud::speakPiece() {

@@ -55,6 +55,21 @@ namespace {
     }
   }
 
+  // Text another feature holds, such as text copied from a picture, takes the place of what is read.
+  void readsGivenTextInPlaceOfTheSelection() {
+    Harness h;
+    const std::uint32_t id = h.start();
+    h.reader.read("Winter menu");
+    TEST_CHECK(h.client.count("stop " + std::to_string(id)) == 1);
+    TEST_CHECK(h.client.speaks.size() == 2 && h.client.speaks.back().text == "Winter menu");
+    TEST_CHECK(h.ducked);
+
+    Harness locked;
+    locked.reader.setLocked(true);
+    locked.reader.read("Winter menu");
+    TEST_CHECK(locked.client.speaks.empty() && locked.idle());
+  }
+
   void readsPausesAndStops() {
     Harness h;
     h.reader.toggle();
@@ -205,6 +220,7 @@ namespace {
 
 int main() {
   nothingSelected();
+  readsGivenTextInPlaceOfTheSelection();
   readsPausesAndStops();
   aPauseHoldsStillUntilResumed();
   aStartAndAResumeSaySo();

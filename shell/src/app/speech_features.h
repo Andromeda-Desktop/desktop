@@ -60,6 +60,8 @@ public:
   void onOutputsChanged() { m_panel.sync(); }
   bool pointer(const PointerEvent& event) { return m_panel.pointer(event); }
   [[nodiscard]] SpeechModels& models() noexcept { return m_models; }
+  // Read Aloud for text another feature holds, such as text copied from a picture.
+  void readAloud(const std::string& text) { m_reader.read(text); }
 
 private:
   [[nodiscard]] std::optional<LiveActivity> typingActivity();
