@@ -135,7 +135,8 @@ fn rgb_of(annot: &poppler::Annot) -> u32 {
         if c.is_null() {
             return 0;
         }
-        let byte = |v: u16| u32::from(v / 257);
+        // To the nearest: poppler gives 0xd4 back a hair under 0xd4d4.
+        let byte = |v: u16| (u32::from(v) + 128) / 257;
         let rgb = (byte((*c).red) << 16) | (byte((*c).green) << 8) | byte((*c).blue);
         glib::ffi::g_free(c.cast());
         rgb
