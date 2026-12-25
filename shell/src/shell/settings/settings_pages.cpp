@@ -136,6 +136,7 @@ namespace settings {
       std::string_view part;
     };
     constexpr std::array<PartRule, 29> kPartRules{{
+        {"on_screen_keyboard.", "accessibility"},
         {"andromeda.appearance.increase_contrast", "accessibility"},
         {"andromeda.appearance.reduce_transparency", "accessibility"},
         {"andromeda.appearance.reduce_motion", "accessibility"},
@@ -164,7 +165,6 @@ namespace settings {
         {"shell.time_format", "date-time"},
         {"shell.date_format", "date-time"},
         {"shell.keyboard_layout.", "keyboard"},
-        {"on_screen_keyboard.", "keyboard"},
     }};
 
     // Every row's card and place: rows show in this order on their page, and rows of one group share a card. A group
@@ -399,11 +399,6 @@ namespace settings {
         {"shell.screenshot.show_cursor", "screenshot-capture"},
         {"shell.screenshot.freeze_screen", "screenshot-capture", true},
         {"shell.screenshot.remember_last_region", "screenshot-capture"},
-        // Keyboard
-        {"on_screen_keyboard.enabled", "on-screen-keyboard", true},
-        {"on_screen_keyboard.design", "on-screen-keyboard", true},
-        {"on_screen_keyboard.look", "on-screen-keyboard", true},
-        {"on_screen_keyboard.open_on_touch", "on-screen-keyboard", true},
         // Network
         {"shell.offline_mode", "network", true},
         // Sign-in
