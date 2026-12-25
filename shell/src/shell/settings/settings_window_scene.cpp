@@ -394,6 +394,9 @@ namespace {
     if (section == "hot_corners") {
       return schema::writeTable(cfg.hotCorners, schema::hotCornersSchema());
     }
+    if (section == "on_screen_keyboard") {
+      return schema::writeTable(cfg.onScreenKeyboard, schema::onScreenKeyboardSchema());
+    }
     if (section == "idle") {
       return schema::writeTable(cfg.idle, schema::idleSchema());
     }

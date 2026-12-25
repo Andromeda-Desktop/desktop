@@ -65,7 +65,7 @@ EOF
 await_active super-tap-window
 mkfifo "$SHELL_FIFO"
 exec {shell_fd}<> "$SHELL_FIFO"
-DESKTOP_CLIENT_SHELL_VERSION=14 "$DESKTOP" shell-events <&"$shell_fd" > "$SHELL_LOG" 2>&1 &
+DESKTOP_CLIENT_SHELL_VERSION=16 "$DESKTOP" shell-events <&"$shell_fd" > "$SHELL_LOG" 2>&1 &
 await_events "$SHELL_LOG" ready 1 "the shell stand-in"
 "$DESKTOP" settings-set input.accessibility.sticky_keys true
 await_sticking 0 0 "sticky keys on"

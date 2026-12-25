@@ -608,6 +608,15 @@ namespace settings {
     auto desktopIconRows =
         generateSchemaEntries(noctalia::config::schema::desktopIconsSchema(), cfg.desktopIcons, {"desktop_icons"});
     appendGroup(entries, desktopIconRows, "icons");
+    auto keyboardRows = generateSchemaEntries(
+        noctalia::config::schema::onScreenKeyboardSchema(), cfg.onScreenKeyboard, {"on_screen_keyboard"}
+    );
+    const std::size_t firstKeyboardRow = entries.size();
+    appendGroup(entries, keyboardRows, "on-screen-keyboard");
+    // Off, the rows under the switch have nothing to change.
+    for (std::size_t i = firstKeyboardRow + 1; i < entries.size(); ++i) {
+      entries[i].visibleWhen = [](const Config& conf) { return conf.onScreenKeyboard.enabled; };
+    }
 
     // On Andromeda the compositor owns hot corners; the shell's were moved to it (HotCorners::migrateToCompositor).
     if (env.compositorSettings == nullptr) {

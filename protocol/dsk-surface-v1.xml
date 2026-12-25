@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="34">
+  <interface name="dsk_surface_manager_v1" version="35">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -44,7 +44,7 @@
     </enum>
   </interface>
 
-  <interface name="dsk_surface_v1" version="34">
+  <interface name="dsk_surface_v1" version="35">
     <description summary="shape, elevation and animations of one surface">
       Except for watch_frame and request_attention, requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
@@ -525,7 +525,19 @@
       <arg name="height" type="int"/>
       <arg name="goes_on_from" type="object" interface="dsk_surface_v1" allow-null="true"/>
     </request>
-    <request name="set_glass_mask_shape" since="34">
+
+    <event name="moving" since="34">
+      <description summary="the toplevel moves with its workspace">
+        Sent for the root surface of a mapped toplevel, only when the value
+        changes: 1 before the presence event that shows the window while its
+        workspace slides, 0 when the slide ends or the window is no longer
+        shown. The compositor draws the slide from the last commit, so a
+        client may hold a redraw that can wait until the 0.
+      </description>
+      <arg name="moving" type="uint"/>
+    </event>
+
+    <request name="set_glass_mask_shape" since="35">
       <description summary="the glass mask is a distance map">
         Send with set_glass_mask, in the same commit. The mask's buffer then
         holds the distance to the outline, and the compositor draws it with
@@ -540,7 +552,7 @@
       <arg name="spread" type="fixed"/>
       <arg name="thickness" type="fixed"/>
     </request>
-    <request name="set_glass_mask_front" since="34">
+    <request name="set_glass_mask_front" since="35">
       <description summary="what stands in front of the glass mask">
         Something of the picture behind the surface that stands in front of the
         glass, as a wl_shm ARGB8888 buffer of any size stretched over the
@@ -553,7 +565,7 @@
       </description>
       <arg name="buffer" type="object" interface="wl_buffer" allow-null="true"/>
     </request>
-    <event name="glass_mask_ink" since="34">
+    <event name="glass_mask_ink" since="35">
       <description summary="the ink of text beside the glass mask">
         The ink that matches the glass of set_glass_mask: white beside light
         glass over a dark backdrop, black beside dark glass over a bright one.

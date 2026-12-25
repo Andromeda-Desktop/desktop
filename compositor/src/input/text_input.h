@@ -1,5 +1,7 @@
 #pragma once
 
+#include "input/text_field_tap.h"
+
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -38,6 +40,14 @@ namespace andromeda {
     void canonicalizeOwnedKeyboardKeymap(wlr_keyboard* keyboard) const;
     // Sends text to the active text input as a commit_string. False when no text input is active.
     bool commitText(std::string_view text);
+    // Without an input method, text inputs are followed only with a touch screen or while the shell asks for it.
+    void touchScreensChanged();
+    void followTextInputs(bool follow);
+    // Fingers on client surfaces, in layout coordinates. A tap in a text field opens the shell's on-screen keyboard.
+    void touchDown(wlr_surface* surface, int32_t id, double x, double y);
+    void touchMotion(int32_t id, double x, double y) { m_tap.motion(id, x, y); }
+    void touchUp(int32_t id);
+    void touchCancel() { m_tap.cancel(); }
     // Enters or leaves the focused client's text inputs as the input method and the magnifier need them.
     void refreshTextInputFocus();
 
@@ -99,6 +109,9 @@ namespace andromeda {
     // position.
     [[nodiscard]] std::optional<wlr_box> cursorRectInLayout() const;
     void reportTextInputState();
+    void textInputChanged();
+    [[nodiscard]] bool followsTextInputs() const;
+    [[nodiscard]] std::optional<TextFieldTap::Field> activeField() const;
 
     Server* m_server = nullptr;
     wlr_text_input_manager_v3* m_textInputManager = nullptr;
@@ -121,6 +134,8 @@ namespace andromeda {
             && rect.height == other.rect.height;
       }
     } m_reported;
+    TextFieldTap m_tap;
+    bool m_shellFollows = false;
     std::vector<std::unique_ptr<TextInput>> m_textInputs;
     std::vector<std::unique_ptr<Popup>> m_popups;
     wl_listener m_newTextInput{};

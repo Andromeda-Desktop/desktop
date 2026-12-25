@@ -26,6 +26,7 @@
 #include "shell/lockscreen/lockscreen_login_box.h"
 #include "shell/lockscreen/lockscreen_transition.h"
 #include "shell/lockscreen/password_requirement.h"
+#include "shell/osk/osk_overlay.h"
 #include "shell/wallpaper/wallpaper_depth.h"
 #include "wayland/surface.h"
 
@@ -173,6 +174,11 @@ public:
   // Hides them until the next playIntro: the lock waits for the screens to come on before they play.
   void holdIntro(LockIntro intro);
   void onPointerEvent(const PointerEvent& event);
+  // True on Down: the finger landed on the on-screen keyboard, which keeps it. Each finger types on its own.
+  bool onTouchEvent(const TouchEvent& event);
+  // What the on-screen keyboard types, as a real keyboard's events. It runs inside the surface's own input handling, so
+  // the receiver takes the key up on the next loop turn.
+  void setOnScreenKey(std::function<void(const KeyboardEvent&)> key) { m_onScreenKey = std::move(key); }
   void onKeyboardEvent(const KeyboardEvent& event);
   [[nodiscard]] wl_output* output() const noexcept { return m_output; }
   void syncOutputScale(std::int32_t bufferScale, std::uint32_t configuredScaleNumerator);
@@ -265,6 +271,11 @@ private:
   void wakeGlance();
   // Pointer press on the session button or its menu; true when the chrome took the press.
   bool handleChromePress(float x, float y);
+  void attachKeyboard();
+  void configureKeyboard();
+  // Runs the held key's repeat, and waits for the next one.
+  void scheduleKeyboardRepeat();
+  [[nodiscard]] bool keyboardPress(OskModel::Contact contact, float x, float y);
   // Runs power menu item `index`, or first asks with the inhibitor alert when another app blocks it.
   void requestPower(int index);
   void runPower(int index, bool skipInhibitors);
@@ -300,6 +311,10 @@ private:
   // Session button + power menu (rulebook 9.15): Sleep, Restart, Shut down.
   AuthChrome m_chrome;
   LockAlert m_alert;
+  // Drawn inside the lock surface: nothing of another surface shows over a lock.
+  OskOverlay m_keyboard;
+  Timer m_keyboardRepeat;
+  std::function<void(const KeyboardEvent&)> m_onScreenKey;
   // The power menu flow. Items and actions: 0 Sleep, 1 Restart, 2 Shut down.
   struct PowerIdle {};
   struct PowerMenu {

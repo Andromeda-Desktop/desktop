@@ -2339,6 +2339,28 @@
       "on": "Wi-Fi On"
     }
   },
+  "osk": {
+    "shortcuts": {
+      "bold": "Bold",
+      "close": "Close",
+      "copy": "Copy",
+      "cut": "Cut",
+      "find": "Find",
+      "italic": "Italic",
+      "new": "New",
+      "new-tab": "New Tab",
+      "open": "Open",
+      "paste": "Paste",
+      "print": "Print",
+      "redo": "Redo",
+      "save": "Save",
+      "select-all": "Select All",
+      "underline": "Underline",
+      "undo": "Undo"
+    },
+    "sign-in": "Sign In",
+    "unlock": "Unlock"
+  },
   "plugins": {
     "auto-disabled": {
       "body-errors": "{plugin} hit too many errors and was disabled. Reload it after fixing the issue.",
@@ -3347,6 +3369,7 @@
         "accessibility": "Accessibility",
         "audio": "Audio",
         "authentication": "Authentication",
+        "on-screen-keyboard": "On-Screen Keyboard",
         "removable-media": "Removable Media",
         "desktop": "Desktop",
         "desktop-layout": "Desktop Layout",
@@ -4702,6 +4725,28 @@
         "width": {
           "description": "Toast width in pixels before scaling",
           "label": "Width"
+        }
+      },
+      "on-screen-keyboard": {
+        "design": {
+          "deck": "Deck",
+          "description": "Deck is a full keyboard along the bottom; Pocket is small and moves out of the way",
+          "label": "Size",
+          "pocket": "Pocket"
+        },
+        "enabled": {
+          "description": "Shows its button on the lock and login screens and in the bar",
+          "label": "On-Screen Keyboard"
+        },
+        "look": {
+          "backlit": "Backlit",
+          "clear": "Clear",
+          "description": "Backlit has light shining through the gaps; Clear has see-through keys",
+          "label": "Look"
+        },
+        "open-on-touch": {
+          "description": "Opens when you tap a text field with your finger",
+          "label": "Open by Touch"
         }
       },
       "panels": {
@@ -6126,6 +6171,10 @@
             "description": "Switch to the next keyboard layout",
             "label": "Cycle keyboard layout"
           },
+          "on-screen-keyboard-toggle": {
+            "description": "Open or close the on-screen keyboard",
+            "label": "Toggle on-screen keyboard"
+          },
           "lockscreen-widgets-edit": {
             "description": "Open the lockscreen widgets editor",
             "label": "Edit lockscreen widgets"
@@ -6484,6 +6533,7 @@
         "text": "Text",
         "text-only": "Text Only",
         "time": "Time",
+        "touch-screen": "With a Touch Screen",
         "when-full": "When Full",
         "workspace-label-centered": "Centered",
         "workspace-label-corner": "Corner",
@@ -6611,6 +6661,9 @@
         "scale": {
           "label": "Size"
         },
+        "show": {
+          "label": "Show"
+        },
         "show-active-indicator": {
           "label": "Show Active Window Dot"
         },
@@ -6700,6 +6753,7 @@
         "network": "Network",
         "nightlight": "Night Light",
         "notifications": "Notifications",
+        "on-screen-keyboard": "On-Screen Keyboard",
         "power-profile": "Power Profile",
         "privacy": "Privacy Indicator",
         "screenshot": "Screenshot",

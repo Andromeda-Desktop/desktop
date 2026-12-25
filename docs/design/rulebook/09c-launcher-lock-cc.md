@@ -196,3 +196,30 @@ mode: tiles get badges on `fade`, a dragged tile lifts to E3 at scale 1.04 on `s
 Vertical bar (left or right bar): the sheet Grows from the status island sideways, 8 from the bar, top edge aligned
 with the island's top, clamped to the output; same content.
 
+
+### 9.18 On-screen keyboard
+
+Two designs, picked in Settings; each in two looks. A new user starts on Deck in Backlit.
+
+- **Deck**: a full keyboard along the bottom, 984 x 320 over apps (with the function row) and 984 x 280 on the lock and
+  login screens. Over apps it is 8 from the bottom edge, keeps its place free of windows and hides the dock.
+- **Pocket**: small and floating, 556 x 260 in Backlit and 548 x 242 in Clear. It covers what is under it and is dragged
+  by its handle.
+- **Backlit**: dark keys on a case with light under it, which shows through the gaps between the keys. **Clear**: clear
+  keys on glass, no light.
+
+Keys: radius 8 on the small rows and 12 on the letters, fully round in Clear Pocket; gap 4; the main legend centred, the
+shifted one above it or in the corner. Legends come from the user's own keyboard layout, never from a table of our own.
+A key that is on (Shift, Caps Lock, Ctrl, the symbols page) fills with the accent. While Ctrl is on, the letters show
+what they do (Copy, Paste). A held Nepali letter opens a ring of its vowel signs, radius 108. The case scales with
+`ui_scale`, to the output's width less 8 on each side and to half its height at most.
+
+Motion: the case opens on `open` and closes on `close`, both from the bottom edge. A key answers a finger in the same
+frame and does not animate: typing is faster than any spring.
+
+**Passwords.** A typing key never lights up, grows or shows its letter anywhere else while the field holds a password, on
+the lock and login screens and in apps alike: somebody beside the user would read the password from the keys. Shift and
+the other keys that type nothing still show their state.
+
+Exceptions to other chapters: the Backlit light uses its own colours (`component.osk.glow_*`), because it is the look
+the user picked and not a state (4.1); the login column moves up to stay above the keyboard (9.15 keeps it in place).

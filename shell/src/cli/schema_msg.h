@@ -901,6 +901,9 @@ namespace noctalia::cli {
         {},
         false
     };
+    inline constexpr Command onScreenKeyboardToggle{
+        "on-screen-keyboard-toggle", "Open or close the on-screen keyboard", {}, {}, {}, {}, {}, false
+    };
     inline constexpr Command overviewToggle{
         "overview-toggle", "Open or close the overview on the focused output", {}, {}, {}, {}, {}, false
     };
@@ -1293,6 +1296,7 @@ namespace noctalia::cli {
       msg::settingsOpenPlugin,
       msg::settingsOpenWidget,
       msg::settingsToggle,
+      msg::onScreenKeyboardToggle,
       msg::overviewToggle,
       msg::showDesktop,
       msg::status,

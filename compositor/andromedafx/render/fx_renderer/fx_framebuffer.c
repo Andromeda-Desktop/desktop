@@ -359,6 +359,35 @@ void fx_framebuffer_drop_shadow(struct fx_framebuffer* buffer) {
   buffer->import_mode = FX_IMPORT_LIVE;
 }
 
+// The one texture that shows the buffer takes over the finished shadow and lets the buffer go, so the client can free
+// or reuse it. With more textures the shadow stays with the buffer. Can destroy the buffer.
+static void shadow_hand_over(struct fx_framebuffer* buffer) {
+  struct fx_texture* owner = NULL;
+  struct fx_texture* texture;
+  wl_list_for_each(texture, &buffer->renderer->textures, link) {
+    if (texture->buffer != buffer) {
+      continue;
+    }
+    if (owner != NULL) {
+      return;
+    }
+    owner = texture;
+  }
+  if (owner == NULL) {
+    fx_framebuffer_drop_shadow(buffer);
+    return;
+  }
+  owner->tex = buffer->shadow_tex;
+  owner->shadow_bytes = buffer->shadow_bytes;
+  owner->buffer = NULL;
+  buffer->shadow_tex = 0;
+  buffer->shadow_bytes = 0;
+  buffer->import_mode = FX_IMPORT_LIVE;
+  struct wlr_buffer* locked = owner->locked_buffer;
+  owner->locked_buffer = NULL;
+  wlr_buffer_unlock(locked);
+}
+
 bool fx_renderer_trim_client_imports(struct fx_renderer* renderer, int64_t now_ms, int64_t idle_ms) {
   bool busy = false;
   bool copied = false;
@@ -366,7 +395,8 @@ bool fx_renderer_trim_client_imports(struct fx_renderer* renderer, int64_t now_m
   struct wlr_egl_context prev_ctx;
   bool current = false;
   struct fx_framebuffer* buffer;
-  wl_list_for_each(buffer, &renderer->buffers, link) {
+  struct fx_framebuffer* next;
+  wl_list_for_each_safe(buffer, next, &renderer->buffers, link) {
     if (buffer->owned || buffer->staging || buffer->fbo != 0 || buffer->image == EGL_NO_IMAGE_KHR) {
       continue;
     }
@@ -375,13 +405,16 @@ bool fx_renderer_trim_client_imports(struct fx_renderer* renderer, int64_t now_m
       drop_import(renderer, buffer);
       buffer->import_mode = FX_IMPORT_SHADOW;
       dropped++;
+      shadow_hand_over(buffer);
       continue;
     }
     if (now_ms - buffer->used_ms < idle_ms) {
       busy = true;
       continue;
     }
-    if (renderer->shadow_bytes + (size_t)buffer->buffer->width * (size_t)buffer->buffer->height * 4
+    // Without a lock no texture shows the buffer: the client draws over it before it commits it again.
+    if (buffer->buffer->n_locks > 0
+        && renderer->shadow_bytes + (size_t)buffer->buffer->width * (size_t)buffer->buffer->height * 4
             <= FX_SHADOW_BUDGET_BYTES
         && shadow_copyable(buffer)) {
       if (!current) {

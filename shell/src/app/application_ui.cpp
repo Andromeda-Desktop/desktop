@@ -100,6 +100,7 @@
 #include "shell/lockscreen/lock_surface.h"
 #include "shell/launcher/launcher_panel.h"
 #include "shell/notification_center/notification_center_panel.h"
+#include "shell/osk/osk_overlay.h"
 #include "shell/calendar_panel/calendar_panel.h"
 #include "shell/panel/plugin_panel.h"
 #include "shell/phone/phone_panel.h"
@@ -381,6 +382,7 @@ void Application::initLockScreenAndSession() {
         m_idleManager.setSessionLocked(true);
         syncAppIdleInhibit();
         m_panelManager.endClosingPanels();
+        (void)m_onScreenKeyboard.setOpen(false);
         if (m_shelf) m_shelf->lock(true);
         applyPresence(m_presenceWatch.setLocked(true));
         m_screenTimeService.setPaused(ScreenTimeService::Locked, true);
@@ -504,9 +506,16 @@ void Application::initLockScreenAndSession() {
 
 void Application::initInputDispatch() {
   m_wayland.setAxisStopCallback([](Surface*, std::uint32_t axis) { InputDispatcher::axisStopped(axis); });
+  m_wayland.setTouchEventCallback([this](const TouchEvent& event) {
+    return m_lockScreen.isActive() ? m_lockScreen.onTouchEvent(event) : m_onScreenKeyboard.onTouchEvent(event);
+  });
   m_wayland.setPointerEventCallback([this](const PointerEvent& event) {
     if (m_lockScreen.isActive()) {
       m_lockScreen.onPointerEvent(event);
+      return;
+    }
+    // Over every panel and popup, which it types into: a press on it is never a press outside them.
+    if (m_onScreenKeyboard.onPointerEvent(event)) {
       return;
     }
     // The screenshot overlays are the top layer (Overlay + exclusive keyboard), above the power menu and switcher.
@@ -1534,14 +1543,22 @@ void Application::initBarDockAndLayout() {
     m_bar.setAttachedPanelOpen(output, barName, open);
   });
   m_panelManager.setClickShieldExcludeRectsProvider([this](wl_output* output) {
-    return m_bar.surfaceRectsForOutput(output);
+    auto rects = m_bar.surfaceRectsForOutput(output);
+    if (const auto keyboard = m_onScreenKeyboard.rectOn(output)) {
+      rects.push_back(*keyboard);
+    }
+    return rects;
   });
+  m_panelManager.setBelowKeyboardProvider([this] { return m_onScreenKeyboard.open(); });
   m_panelManager.setFocusGrabBarSurfacesProvider([this] {
     auto surfaces = m_bar.allBarSurfaces();
     const auto island = m_liveActivity.surfaces();
     surfaces.insert(surfaces.end(), island.begin(), island.end());
     const auto dock = m_dock.surfaces();
     surfaces.insert(surfaces.end(), dock.begin(), dock.end());
+    if (wl_surface* keyboard = m_onScreenKeyboard.wlSurface()) {
+      surfaces.push_back(keyboard);
+    }
     return surfaces;
   });
   m_panelManager.setAttachedPanelAvailabilityCallback([this](wl_output* output, std::string_view barName) {
@@ -1604,6 +1621,13 @@ void Application::initBarDockAndLayout() {
     }
   });
   m_configService.addReloadCallback([this] { m_hotCorners.onConfigReload(); });
+  m_configService.addReloadCallback([this] {
+    m_onScreenKeyboard.onConfigReload();
+    // Its button comes and goes with the setting.
+    if (m_configService.lastChange().onScreenKeyboard) {
+      m_bar.refresh();
+    }
+  });
 
   m_layerPopupHosts.registerHost(
       [this](Surface* surface) {
@@ -1878,6 +1902,36 @@ void Application::initWidgetControllersAndCallbacks() {
   // trigger zones are built after the bar and dock so they are never occluded by
   // shell chrome on their shared layer.
   m_hotCorners.initialize(m_wayland, &m_configService, &m_renderContext);
+  m_onScreenKeyboard.initialize(
+      m_wayland, m_configService, m_renderContext, m_virtualKeyboardService,
+      {
+          .output = [this] { return m_compositorPlatform.preferredInteractiveOutput(); },
+          .dockHidden = [this](bool hidden) { hidden ? m_dock.suppressDisplay() : m_dock.unsuppressDisplay(); },
+          .dockRoom = [this](wl_output* output) { return m_dock.reservedBottom(output); },
+          .layouts = [] { return oskLayoutsFor(i18n::Service::instance().language()); },
+          .emoji =
+              [this] {
+                m_panelManager.togglePanel(
+                    "launcher",
+                    PanelOpenRequest{.output = m_compositorPlatform.preferredInteractiveOutput(), .context = "/emo"}
+                );
+              },
+          .surface =
+              [this](wl_surface* surface, bool shown) {
+                if (!shown) {
+                  m_panelManager.unregisterPopupSurface(surface);
+                } else if (m_panelManager.isOpen()) {
+                  m_panelManager.registerPopupSurface(surface);
+                }
+              },
+      }
+  );
+  m_wayland.setTextInputStateCallback([this](const ShellWaylandConnection::TextInputState& state) {
+    // text-input-v3 content_purpose: 8 password, 9 pin.
+    m_onScreenKeyboard.setPrivate(state.enabled && (state.purpose == 8 || state.purpose == 9));
+    m_onScreenKeyboard.onTextField(state.enabled);
+  });
+  m_wayland.setTextInputTappedCallback([this] { m_onScreenKeyboard.onTextFieldTapped(); });
   m_liveAppearance.setOnExternalScheme([this](std::string_view scheme) {
     m_configService.adoptThemeMode(scheme == "light" ? ThemeMode::Light : ThemeMode::Dark);
   });

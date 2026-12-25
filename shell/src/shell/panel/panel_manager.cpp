@@ -559,6 +559,11 @@ void PanelManager::setClickShieldExcludeRectsProvider(std::function<std::vector<
   m_clickShieldExcludeRectsProvider = std::move(provider);
 }
 
+LayerShellLayer PanelManager::floatingLayer() const {
+  return m_belowKeyboard && m_belowKeyboard() ? LayerShellLayer::Top
+                                              : resolveFloatingPanelLayer(m_activePanelId, *m_activePanel);
+}
+
 void PanelManager::setFocusGrabBarSurfacesProvider(std::function<std::vector<wl_surface*>()> provider) {
   m_focusGrabBarSurfacesProvider = std::move(provider);
 }
@@ -1178,7 +1183,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
       && barConfig.thickness > 0
       && outputWidth > 0
       && outputHeight > 0;
-  const LayerShellLayer floatingPanelLayer = resolveFloatingPanelLayer(m_activePanelId, *m_activePanel);
+  const LayerShellLayer floatingPanelLayer = floatingLayer();
   const LayerShellLayer panelLayer =
       useAttachedPlacement ? attachedPanelLayerFromBarSetting(barConfig.layer) : floatingPanelLayer;
   m_panelLayer = panelLayer;
@@ -4592,7 +4597,7 @@ void PanelManager::onConfigReloaded() {
     }
   }
   if (!m_attachedToBar && m_layerSurface != nullptr) {
-    const LayerShellLayer panelLayer = resolveFloatingPanelLayer(m_activePanelId, *m_activePanel);
+    const LayerShellLayer panelLayer = floatingLayer();
     if (panelLayer != m_panelLayer) {
       m_clickShield.setLayer(panelLayer);
       m_layerSurface->setLayer(panelLayer);

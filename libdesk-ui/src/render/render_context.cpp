@@ -414,6 +414,12 @@ bool RenderContext::makeCurrentNoSurface() {
   return m_backend->makeCurrentNoSurface();
 }
 
+void RenderContext::forgetLastTarget() {
+  if (makeCurrentNoSurface()) {
+    m_backend->forgetLastTarget();
+  }
+}
+
 void RenderContext::makeCurrentIfGlReady() {
   if (m_glState == GlState::Ready) {
     makeCurrentNoSurface();

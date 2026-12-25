@@ -28,6 +28,7 @@ struct ScreencopyImage;
 
 struct KeyboardEvent;
 struct PointerEvent;
+struct TouchEvent;
 struct WaylandOutput;
 struct ext_session_lock_v1;
 struct wl_surface;
@@ -116,6 +117,8 @@ public:
   // The session goes to sleep (true) or resumes (false): the face and finger readers pause.
   void onSessionSleep(bool sleeping);
   void onPointerEvent(const PointerEvent& event);
+  // True on Down: the on-screen keyboard keeps this finger.
+  bool onTouchEvent(const TouchEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
   [[nodiscard]] bool isActive() const noexcept;
   // The session is locked or a lock is on its way (also a relock queued behind an unlock). When false, lock()
@@ -201,6 +204,8 @@ private:
   void handleTransitionStateChanged();
   void tryFinishAnimatedUnlock();
   void replayPendingKeys();
+  // A key of the on-screen keyboard: it takes the path of a real key from the next loop turn on.
+  void typeOnScreen(const KeyboardEvent& event);
   void dropPendingKeys();
   void finishUnlock();
   void notifyLockAborted();

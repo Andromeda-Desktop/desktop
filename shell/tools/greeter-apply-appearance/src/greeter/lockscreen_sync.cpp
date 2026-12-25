@@ -60,6 +60,8 @@ namespace greeter::config {
         && isSafeLockscreenId(lockscreen.greetingFont)
         && isSafeLockscreenId(lockscreen.greetingAnimation)
         && (lockscreen.greetingAfter == "stay" || lockscreen.greetingAfter == "fade")
+        && (lockscreen.keyboardDesign == "deck" || lockscreen.keyboardDesign == "pocket")
+        && (lockscreen.keyboardLook == "backlit" || lockscreen.keyboardLook == "clear")
         && isSafeLanguageTag(lockscreen.language);
   }
 
@@ -122,6 +124,9 @@ namespace greeter::config {
     readString("greeting_animation", lockscreen.greetingAnimation);
     readString("greeting_after", lockscreen.greetingAfter);
     readBool("greeting_on_startup", lockscreen.greetingOnStartup);
+    readBool("keyboard", lockscreen.keyboard);
+    readString("keyboard_design", lockscreen.keyboardDesign);
+    readString("keyboard_look", lockscreen.keyboardLook);
     readString("language", lockscreen.language);
     if (!ok || !isValidLockscreen(lockscreen)) {
       kLog.warn("{}: invalid [lockscreen] table (ignored)", path.string());

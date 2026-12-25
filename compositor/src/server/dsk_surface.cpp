@@ -303,6 +303,20 @@ namespace andromeda {
     dsk_surface_v1_send_presence(state->resource, static_cast<uint32_t>(presence));
   }
 
+  void DskSurfaceManager::sendMoving(wlr_surface* surface, bool moving) const {
+    wlr_addon* addon = wlr_addon_find(&surface->addons, this, &kAddonInterface);
+    if (addon == nullptr) {
+      return;
+    }
+    Surface* state = wl_container_of(addon, state, addon);
+    if (state->current.moving == moving
+        || wl_resource_get_version(state->resource) < DSK_SURFACE_V1_MOVING_SINCE_VERSION) {
+      return;
+    }
+    state->current.moving = moving;
+    dsk_surface_v1_send_moving(state->resource, moving ? 1 : 0);
+  }
+
   void DskSurfaceManager::sendPresenceTree(wlr_surface* root, Presence presence) const {
     struct Send {
       const DskSurfaceManager* manager;
