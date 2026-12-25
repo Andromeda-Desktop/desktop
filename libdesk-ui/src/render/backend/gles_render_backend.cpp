@@ -1089,7 +1089,7 @@ namespace {
 
   // Whether the sides of `r` lie between pixels, of which a unit holds sx by sy.
   bool wholePixels(const DamageRect& r, float sx, float sy) {
-    const auto whole = [](float px) { return std::abs(px - std::round(px)) < 0.01F; };
+    const auto whole = [](float px) { return std::isfinite(px) && px == std::round(px); };
     return whole(r.x0 * sx) && whole(r.y0 * sy) && whole(r.x1 * sx) && whole(r.y1 * sy);
   }
 } // namespace
@@ -1142,15 +1142,28 @@ void GlesRenderBackend::queueRect(
   const float sx = static_cast<float>(m_viewportWidth) / surfaceWidth;
   const float sy = static_cast<float>(m_viewportHeight) / surfaceHeight;
   const DamageRect box = placed(transform, 0.0F, 0.0F, width, height);
-  const bool bare = RectProgram::isBare(style) && wholePixels(box, sx, sy);
+  const float physicalX = m[0] * sx;
+  const float physicalY = m[4] * sy;
+  // At an anisotropic corner, even whole-pixel bounds can have partial
+  // shader coverage. Keep the bare path for isotropic exact pixel bounds.
+  const bool bare = RectProgram::isBare(style) && physicalX == physicalY && wholePixels(box, sx, sy);
   std::optional<DamageRect> flat;
   if (bare) {
     flat = box;
   } else if (const std::optional<DamageRect> inner = RectProgram::interior(width, height, style)) {
-    const DamageRect p = placed(transform, inner->x0, inner->y0, inner->x1, inner->y1);
-    flat = DamageRect{
-        std::ceil(p.x0 * sx) / sx, std::ceil(p.y0 * sy) / sy, std::floor(p.x1 * sx) / sx, std::floor(p.y1 * sy) / sy
-    };
+    // RectProgram bounds the AA ramp by the maximum local pixel derivative.
+    // Its default 2-local-pixel inner margin is too small during a highly
+    // nonuniform shrink. Reserve a full local pixel along the slower axis.
+    const float rate = std::max(1.0F / physicalX, 1.0F / physicalY);
+    const float extra = std::max(0.0F, rate - 2.0F) + std::max(0.0F, -style.borderWidth);
+    const DamageRect safe{inner->x0 + extra, inner->y0 + extra, inner->x1 - extra, inner->y1 - extra};
+    constexpr float kMinInterior = 32.0F;
+    if (std::isfinite(rate) && safe.x1 - safe.x0 >= kMinInterior && safe.y1 - safe.y0 >= kMinInterior) {
+      const DamageRect p = placed(transform, safe.x0, safe.y0, safe.x1, safe.y1);
+      flat = DamageRect{
+          std::ceil(p.x0 * sx) / sx, std::ceil(p.y0 * sy) / sy, std::floor(p.x1 * sx) / sx, std::floor(p.y1 * sy) / sy
+      };
+    }
   }
   // The logical interior can collapse below one framebuffer pixel during a
   // scale animation. Never submit an inverted quad or subtract an empty hole.
@@ -1203,7 +1216,6 @@ bool GlesRenderBackend::isPlainCopy(const RenderImageDraw& draw, const DamageRec
   // The image shader's edge AA uses the average local pixel width in both
   // axes. Aligned bounds alone are insufficient for an anisotropic transform.
   // Also retain the shader's transparent-outside-UV behaviour on flipped UVs.
-  const auto aligned = [](float px) { return std::isfinite(px) && px == std::round(px); };
   const auto unit = [](float v) { return v >= 0.0F && v <= 1.0F; };
   const bool fills = draw.fitMode == RenderImageFitMode::Stretch
       || draw.textureWidth <= 0.0F || draw.textureHeight <= 0.0F
@@ -1222,8 +1234,7 @@ bool GlesRenderBackend::isPlainCopy(const RenderImageDraw& draw, const DamageRec
       && m[0] > 0.0F
       && m[4] > 0.0F
       && m[0] * sx == m[4] * sy
-      && aligned(area.x0 * sx) && aligned(area.y0 * sy)
-      && aligned(area.x1 * sx) && aligned(area.y1 * sy);
+      && wholePixels(area, sx, sy);
 }
 
 void GlesRenderBackend::drawImage(const RenderImageDraw& draw) {
