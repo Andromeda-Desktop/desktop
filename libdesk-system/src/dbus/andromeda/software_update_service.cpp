@@ -41,13 +41,13 @@ namespace {
 
   void markNewsFailed(const sdbus::Error& e) {
     kLog.warn("mark news read: {}", e.what());
-    service_notice::actionFailed(i18n::tr("settings.pages.software-update"), i18n::tr("settings.update.news-failed"),
+    service_notice::actionFailed(i18n::tr("settings.parts.software-update"), i18n::tr("settings.update.news-failed"),
                                  e.getName());
   }
 
   void scheduleFailed(const sdbus::Error& e) {
     kLog.warn("schedule tonight: {}", e.what());
-    service_notice::actionFailed(i18n::tr("settings.pages.software-update"), i18n::tr("settings.update.tonight-failed"),
+    service_notice::actionFailed(i18n::tr("settings.parts.software-update"), i18n::tr("settings.update.tonight-failed"),
                                  e.getName());
   }
 
