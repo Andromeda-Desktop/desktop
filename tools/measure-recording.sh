@@ -20,8 +20,16 @@ touch "$folder/start"
 
 mpv --fs --no-audio --really-quiet --video-sync=display-resample "$folder/test.mp4" &
 player=$!
-trap 'kill $player 2> /dev/null || true' EXIT
+started=0
+cleanup() {
+  if (( started )) && [[ $("$shell" msg screen-record-status 2> /dev/null) == on ]]; then
+    "$shell" msg screen-record-toggle > /dev/null 2>&1 || true
+  fi
+  kill "$player" 2> /dev/null || true
+}
+trap cleanup EXIT
 sleep 2
+started=1
 "$shell" msg screen-record-toggle
 file=
 for _ in $(seq 150); do
@@ -37,6 +45,7 @@ before=$(cpu "$pid")
 sleep "$seconds"
 after=$(cpu "$pid")
 "$shell" msg screen-record-toggle
+started=0
 sleep 3
 
 ffprobe -v error -select_streams v -show_entries packet=pts_time -of csv=p=0 "$file" | tr -d , | sort -g > "$folder/times"
