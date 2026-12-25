@@ -37,6 +37,7 @@ std::vector<PollSource*> Application::currentPollSources() {
   sources.push_back(&m_poll.process);
   if (m_screenRecorder != nullptr) {
     sources.push_back(m_screenRecorder.get());
+    sources.push_back(&m_recordingInterface.pollSource());
   }
   sources.push_back(&m_poll.time);
   if (m_filesProvider != nullptr) {
