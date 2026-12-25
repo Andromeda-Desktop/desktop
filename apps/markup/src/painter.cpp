@@ -85,7 +85,7 @@ namespace markup_app {
       cairo_set_source_surface(cr, picture, 0.0, 0.0);
       cairo_paint(cr);
       cairo_scale(cr, scale, scale);
-      markup::renderAnnotations(cr, view.marks, picture, scale);
+      markup::renderAnnotations(cr, view.marks, picture, scale, view.part);
       cairo_destroy(cr);
       markup::Picture out{
           .width = std::min(pixels(view.part.width * scale), width - x),

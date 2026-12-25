@@ -23,6 +23,11 @@ namespace markup_app {
                                                                                   : std::string{};
     }
 
+    bool flag(const Options& options, const char* key) {
+      const auto it = options.find(key);
+      return it != options.end() && it->second.containsValueOfType<bool>() && it->second.get<bool>();
+    }
+
   } // namespace
 
   MarkupApp::MarkupApp() : DeskApp({.id = markup_wire::kApp, .name = "Mark-up", .sharedGl = false}) {
@@ -54,9 +59,7 @@ namespace markup_app {
                   requireNameOwner(bus()->connection(), markup_wire::kShell);
                   auto pixels = markup_wire::read(fd, width, height);
                   if (!pixels.has_value()) {
-                    result.returnError(
-                        sdbus::Error(sdbus::Error::Name{"org.freedesktop.DBus.Error.InvalidArgs"}, "not a picture")
-                    );
+                    result.returnError(sdbus::Error(sdbus::Error::Name{markup_wire::kNotOpened}, "not a picture"));
                     return;
                   }
                   auto reply = std::make_shared<Reply>(std::move(result));
@@ -67,28 +70,36 @@ namespace markup_app {
                            .rgba = std::move(*pixels)},
                       .title = text(options, markup_wire::kTitle),
                       .folder = text(options, markup_wire::kFolder),
+                      .onDisk = flag(options, markup_wire::kOnDisk),
                   };
-                  edit(std::move(request), [reply](markup_wire::How how, const markup::Picture& picture) {
-                    // Whoever asked can be gone, and so can the bus.
-                    try {
-                      const auto sealed = markup_wire::seal(picture.rgba);
-                      if (!sealed.has_value()) {
-                        kLog.error("the picture could not be handed back");
-                        reply->returnError(
-                            sdbus::Error(
-                                sdbus::Error::Name{"org.freedesktop.DBus.Error.NoMemory"}, "no memory for the picture"
-                            )
-                        );
-                        return;
+                  edit(
+                      std::move(request),
+                      [reply](markup_wire::How how, const markup::Picture& picture) {
+                        // Whoever asked can be gone, and so can the bus.
+                        try {
+                          const auto sealed = markup_wire::seal(picture.rgba);
+                          if (!sealed.has_value()) {
+                            kLog.error("the picture could not be handed back");
+                            reply->returnError(
+                                sdbus::Error(
+                                    sdbus::Error::Name{"org.freedesktop.DBus.Error.NoMemory"},
+                                    "no memory for the picture"
+                                )
+                            );
+                            return;
+                          }
+                          reply->returnResults(
+                              static_cast<std::uint32_t>(how), *sealed, static_cast<std::uint32_t>(picture.width),
+                              static_cast<std::uint32_t>(picture.height)
+                          );
+                        } catch (const sdbus::Error& e) {
+                          kLog.warn("the picture could not be handed back: {}", e.what());
+                        }
+                      },
+                      [reply] {
+                        reply->returnError(sdbus::Error(sdbus::Error::Name{markup_wire::kNotOpened}, "no window"));
                       }
-                      reply->returnResults(
-                          static_cast<std::uint32_t>(how), *sealed, static_cast<std::uint32_t>(picture.width),
-                          static_cast<std::uint32_t>(picture.height)
-                      );
-                    } catch (const sdbus::Error& e) {
-                      kLog.warn("the picture could not be handed back: {}", e.what());
-                    }
-                  });
+                  );
                 })
         )
         .forInterface(markup_wire::kInterface);
@@ -177,12 +188,15 @@ namespace markup_app {
     });
   }
 
-  void MarkupApp::edit(MarkupWindow::Request request, MarkupWindow::Answer answer) {
+  void
+  MarkupApp::edit(MarkupWindow::Request request, MarkupWindow::Answer answer, const std::function<void()>& failed) {
     AppWindow& window = createWindow();
     m_open.push_back(
         std::make_unique<MarkupWindow>(window, std::move(request), [this] { return hour24(); }, std::move(answer))
     );
     if (!window.open()) {
+      m_open.back()->abandon();
+      failed();
       closeWindow(window);
     }
   }

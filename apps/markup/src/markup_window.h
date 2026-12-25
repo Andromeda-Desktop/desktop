@@ -31,6 +31,7 @@ namespace markup_app {
       markup::Picture picture;
       std::string title;
       std::filesystem::path folder; // the earlier pictures; empty: none
+      bool onDisk = false;          // the picture is a file already
     };
     // Runs once. The picture is empty when the user cancelled.
     using Answer = std::function<void(markup_wire::How how, markup::Picture picture)>;
@@ -42,11 +43,13 @@ namespace markup_app {
 
     [[nodiscard]] AppWindow& window() noexcept { return m_window; }
     [[nodiscard]] Canvas& canvas() noexcept { return m_canvas; }
-    // Hands the picture back at its full size and closes.
+    // Hands the picture that shows back at its full size and closes; asks first when that loses another one.
     void deliver(markup_wire::How how);
     void pickTool(markup::AnnotationTool tool);
     // The window is gone: without a picture handed back it was cancelled.
     void closed();
+    // Answers nothing any more: someone else does.
+    void abandon() { m_answer = nullptr; }
 
   private:
     [[nodiscard]] std::unique_ptr<Node> build(Renderer& renderer, float width, float height);
@@ -68,6 +71,7 @@ namespace markup_app {
     void openShot(const std::filesystem::path& path);
     void showShot(Shot& shot);
     bool askBeforeClose();
+    void handOver(markup_wire::How how);
     [[nodiscard]] std::string takenText(const EarlierPicture& picture) const;
     [[nodiscard]] bool changed() const;
 
@@ -77,8 +81,8 @@ namespace markup_app {
     Answer m_answer;
     Painter m_painter;
     Canvas m_canvas;
-    // By path; the one that was handed over has none.
-    std::map<std::filesystem::path, std::unique_ptr<Shot>> m_shots;
+    Shots m_shots;
+    bool m_onDisk = false; // the one that was handed over
     Shot* m_shot = nullptr;
     markup::AnnotationTool m_shape = markup::AnnotationTool::Rectangle;
     std::vector<EarlierPicture> m_earlier;

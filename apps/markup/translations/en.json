@@ -45,5 +45,16 @@
     "body": "The picture is not copied or saved.",
     "keep": "Keep Editing",
     "discard": "Discard"
+  },
+  "leave": {
+    "picture": {
+      "title": "Leave the new screenshot?",
+      "body": "Only the picture you see is kept. The new one is lost."
+    },
+    "marks": {
+      "title": "Leave the other pictures?",
+      "body": "Only the picture you see is kept. Your marks on the others are lost."
+    },
+    "leave": "Leave"
   }
 }

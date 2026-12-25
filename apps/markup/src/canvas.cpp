@@ -237,7 +237,7 @@ namespace markup_app {
     m_outline->setVisible(outline.has_value());
     if (outline.has_value()) {
       setRect(m_outline, *outline);
-      m_outline->setRadius(cropping() ? 0.0F : Tokens::radiusR8 * s);
+      m_outline->setRadius(cropping() ? 0.0F : Style::scaledRadius(Tokens::radiusR8, s));
     }
     for (std::size_t i = 0; i < m_handles.size(); ++i) {
       m_handles[i]->setVisible(i < handles.size());
@@ -290,7 +290,9 @@ namespace markup_app {
     const CanvasView& view = place.view;
     setRect(m_frame, view.frame);
     setRect(m_picture, view.picture);
-    m_frame->setRadius(place.cropping || place.bare ? 0.0F : Tokens::radiusR12 * m_window.uiScale());
+    m_frame->setRadius(
+        place.cropping || place.bare ? 0.0F : Style::scaledRadius(Tokens::radiusR12, m_window.uiScale())
+    );
     m_picture->setRadius(
         place.cropping ? 0.0F
                        : static_cast<float>(std::min(

@@ -1,6 +1,7 @@
 #include "canvas_view.h"
 #include "earlier.h"
 #include "look.h"
+#include "shot.h"
 
 #include <cmath>
 #include <cstdio>
@@ -130,9 +131,25 @@ namespace {
     check(earlierPictures(dir / "none", 3).empty(), "a folder that is not there");
     std::filesystem::remove_all(dir);
   }
+
+  // Done hands back one picture: which others would be lost with the window?
+  void leaving() {
+    Shots shots;
+    Shot* fresh = shots.emplace(std::filesystem::path{}, std::make_unique<Shot>()).first->second.get();
+    Shot* earlier = shots.emplace("/earlier.png", std::make_unique<Shot>()).first->second.get();
+    check(lostBeside(shots, fresh, false) == Lost::Nothing, "an earlier picture without marks is still on disk");
+    check(lostBeside(shots, earlier, false) == Lost::Picture, "the new screenshot is nowhere else");
+    check(lostBeside(shots, earlier, true) == Lost::Nothing, "a picture that was opened from disk is there");
+    fresh->document.push({.tool = markup::AnnotationTool::Blur, .points = {{.x = 0, .y = 0}, {.x = 9, .y = 9}}});
+    check(lostBeside(shots, fresh, false) == Lost::Nothing, "its own marks go with it");
+    check(lostBeside(shots, earlier, true) == Lost::Marks, "marks on the picture beside it");
+    earlier->look = kFirstLook;
+    check(lostBeside(shots, fresh, false) == Lost::Marks, "a background beside it");
+  }
 } // namespace
 
 int main() {
+  leaving();
   views();
   crops();
   looks();

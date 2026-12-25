@@ -422,6 +422,10 @@ ScreenshotService::ScreenshotService(
                                                                                      ) {
   m_notifications.addInternalActionCallback(
       [this](uint32_t id, const std::string& action, const std::string& token, const std::string& /*sender*/) {
+        if (auto node = m_unfinished.extract(id)) {
+          node.mapped()();
+          return;
+        }
         const auto it = m_savedNotifications.find(id);
         if (it == m_savedNotifications.end()) {
           return;
@@ -435,6 +439,7 @@ ScreenshotService::ScreenshotService(
   );
   m_notifications.addCloseObserver([this](uint32_t id, CloseReason /*reason*/, const std::string& /*sender*/) {
     m_savedNotifications.erase(id);
+    m_unfinished.erase(id);
   });
 }
 
@@ -1147,9 +1152,16 @@ void ScreenshotService::markUp(
     return;
   }
   m_markup->edit(
-      {.image = std::move(image), .title = std::move(title), .folder = outputDirectory(options)},
-      [this, options, destPath = std::move(destPath),
+      {.image = std::move(image), .title = title, .folder = outputDirectory(options), .onDisk = !options.annotate},
+      [this, title, options, destPath = std::move(destPath),
        done = std::move(done)](std::expected<capture::MarkupClient::Edited, capture::MarkupClient::Failed> edited) {
+        if (!edited && edited.error().opened) {
+          marksLost(std::move(edited.error().image), title, options, destPath);
+          if (done) {
+            done(false);
+          }
+          return;
+        }
         if (!edited) {
           unmarked(std::move(edited.error().image), options, destPath, done);
           return;
@@ -1191,6 +1203,30 @@ void ScreenshotService::unmarked(
   } else if (done) {
     done(false);
   }
+}
+
+// The window was open and is gone. The picture as it was taken may show what was hidden in it, so it goes nowhere by
+// itself; the window can have it again.
+void ScreenshotService::marksLost(
+    ScreencopyImage image, std::string title, const OutputOptions& options,
+    std::optional<std::filesystem::path> destPath
+) {
+  const uint32_t id = m_notifications.addOrReplace(
+      NotificationRequest{
+          .appName = kShellNotificationAppName,
+          .summary = i18n::tr("bar.screenshot.markup-stopped"),
+          .body = i18n::tr("bar.screenshot.markup-stopped-body"),
+          .urgency = Urgency::Critical,
+          .timeout = 0,
+          .origin = NotificationOrigin::Internal,
+          .persistInHistory = true,
+          .actions = {"reopen", i18n::tr("bar.screenshot.markup-reopen")},
+      }
+  );
+  auto held = std::make_shared<ScreencopyImage>(std::move(image));
+  m_unfinished.insert_or_assign(id, [this, held, title = std::move(title), options, destPath = std::move(destPath)] {
+    markUp(std::move(*held), title, options, destPath);
+  });
 }
 
 std::expected<void, std::string> ScreenshotService::markUpScreen(OutputOptions options) {

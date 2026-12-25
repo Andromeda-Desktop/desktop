@@ -63,4 +63,23 @@ namespace markup_wire {
     return rgba;
   }
 
+  bool neverOpened(std::string_view error) {
+    // The bus knows no such app, or couldn't start it; the app has no such method yet; the app refused.
+    constexpr std::string_view kBus = "org.freedesktop.DBus.Error.";
+    if (error == kNotOpened) {
+      return true;
+    }
+    if (!error.starts_with(kBus)) {
+      return false;
+    }
+    error.remove_prefix(kBus.size());
+    return error == "ServiceUnknown"
+        || error == "NameHasNoOwner"
+        || error == "UnknownObject"
+        || error == "UnknownInterface"
+        || error == "UnknownMethod"
+        || error == "AccessDenied"
+        || error.starts_with("Spawn.");
+  }
+
 } // namespace markup_wire

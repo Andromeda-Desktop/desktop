@@ -4,7 +4,9 @@
 #include "markup/annotation_document.h"
 #include "markup/picture.h"
 
+#include <cstdint>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <string>
 
@@ -30,5 +32,26 @@ namespace markup_app {
       return !document.annotations().empty() || document.crop().has_value() || look != Look{};
     }
   };
+
+  // By path; the one that was handed over has none.
+  using Shots = std::map<std::filesystem::path, std::unique_ptr<Shot>>;
+
+  // What is lost when only the shot `shown` is handed back.
+  enum class Lost : std::uint8_t { Nothing, Marks, Picture };
+  [[nodiscard]] inline Lost lostBeside(const Shots& shots, const Shot* shown, bool onDisk) {
+    Lost lost = Lost::Nothing;
+    for (const auto& [path, shot] : shots) {
+      if (shot.get() == shown) {
+        continue;
+      }
+      if (path.empty() && !onDisk) {
+        return Lost::Picture;
+      }
+      if (shot->changed()) {
+        lost = Lost::Marks;
+      }
+    }
+    return lost;
+  }
 
 } // namespace markup_app

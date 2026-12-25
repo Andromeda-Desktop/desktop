@@ -4,6 +4,7 @@
 #include <optional>
 #include <sdbus-c++/Types.h>
 #include <span>
+#include <string_view>
 #include <vector>
 
 // How the shell and the mark-up window pass a picture: one call with the picture, whose reply is the finished one. The
@@ -23,7 +24,15 @@ namespace markup_wire {
   inline constexpr auto kTitle = "title";   // s: what the picture shows, for the header
   inline constexpr auto kFolder = "folder"; // s: the Screenshots folder, for the earlier pictures
 
+  inline constexpr auto kOnDisk = "on-disk"; // b: the picture is a file already, so leaving it loses nothing
+
   enum class How : std::uint32_t { Cancelled = 0, Copy = 1, Done = 2 };
+
+  // The app's answer when it could show no window.
+  inline constexpr auto kNotOpened = "dev.andromeda.Markup.Error.NotOpened";
+  // Whether a call that failed with this error never got as far as a window. After that something may have been hidden
+  // in the picture, so whoever asked may not deliver the picture as it was. Any error that isn't known counts as after.
+  [[nodiscard]] bool neverOpened(std::string_view error);
 
   // The longest side of a picture either end takes, and the most pixels.
   inline constexpr std::uint32_t kMaxSide = 32768;

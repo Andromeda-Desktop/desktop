@@ -269,6 +269,9 @@
       "fullscreen": "Full screen",
       "markup-failed": "The mark-up window didn't open",
       "markup-failed-body": "The screenshot was delivered as it was taken.",
+      "markup-reopen": "Open Again",
+      "markup-stopped": "The mark-up window stopped",
+      "markup-stopped-body": "Your marks were lost, so nothing was copied or saved.",
       "overlay-alloc-failed": "Could not display the screenshot overlay (GPU out of video memory?)",
       "region": "Select region"
     },

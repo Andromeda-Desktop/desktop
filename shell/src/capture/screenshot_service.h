@@ -157,6 +157,11 @@ private:
       ScreencopyImage image, const OutputOptions& options, std::optional<std::filesystem::path> destPath,
       std::function<void(bool delivered)> done
   );
+  // The window had opened, and its picture never came back.
+  void marksLost(
+      ScreencopyImage image, std::string title, const OutputOptions& options,
+      std::optional<std::filesystem::path> destPath
+  );
   [[nodiscard]] std::expected<void, std::string> markUpScreen(OutputOptions options);
   // A picture from disk; Done saves a new one beside the screenshots.
   [[nodiscard]] std::expected<void, std::string> markUpFile(const std::string& path, OutputOptions options);
@@ -182,6 +187,8 @@ private:
   std::unique_ptr<FileManager1> m_fileManager;
   // Saved files by the id of their live "Screenshot saved" notification.
   std::unordered_map<uint32_t, std::filesystem::path> m_savedNotifications;
+  // Opens the mark-up window again, by the id of the notification that offers it.
+  std::unordered_map<uint32_t, std::function<void()>> m_unfinished;
   std::unique_ptr<capture::ScreenshotRegionOverlay> m_regionOverlay;
   // Set while the region overlay is pickRegion()'s.
   std::function<void(std::optional<LogicalRect>)> m_regionPick;

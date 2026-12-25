@@ -27,10 +27,14 @@ namespace capture {
       ScreencopyImage image;
       std::string title;            // what the picture shows; the window names it when empty
       std::filesystem::path folder; // where the earlier pictures are
+      bool onDisk = false;          // the picture is a file already
     };
     // The error comes with the picture that was to be marked, so that it isn't lost.
     struct Failed {
       std::string reason;
+      // The window may have been open: something may have been hidden in the picture since, so it must not be delivered
+      // as it was.
+      bool opened = true;
       ScreencopyImage image;
     };
     using Done = std::function<void(std::expected<Edited, Failed>)>;

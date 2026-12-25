@@ -99,6 +99,7 @@ namespace markup_app {
       : m_window(window), m_folder(std::move(request.folder)), m_hour24(std::move(hour24)), m_answer(std::move(answer)),
         m_canvas(window, m_painter, {.changed = [this] { sync(); }}) {
     auto shot = std::make_unique<Shot>();
+    m_onDisk = request.onDisk;
     shot->unit = unitFor(request.picture.width, request.picture.height);
     shot->picture = std::make_shared<const markup::Picture>(std::move(request.picture));
     shot->title = request.title.empty() ? tr("untitled") : std::move(request.title);
@@ -163,6 +164,33 @@ namespace markup_app {
       return;
     }
     m_canvas.finishTyping();
+    const Lost lost = lostBeside(m_shots, m_shot, m_onDisk);
+    if (lost == Lost::Nothing) {
+      handOver(how);
+      return;
+    }
+    m_window.presentAlert(
+        {.title = tr(lost == Lost::Picture ? "leave.picture.title" : "leave.marks.title"),
+         .body = tr(lost == Lost::Picture ? "leave.picture.body" : "leave.marks.body"),
+         .buttons =
+             {{.text = tr("discard.keep"),
+               .variant = ButtonVariant::Default,
+               .onClick = [this] { m_window.dismissSheet(); }},
+              {.text = tr("leave.leave"),
+               .variant = ButtonVariant::Destructive,
+               .onClick =
+                   [this, how] {
+                     m_window.dismissSheet();
+                     m_window.deferClose([this, how] { handOver(how); });
+                   }}}},
+        {}
+    );
+  }
+
+  void MarkupWindow::handOver(markup_wire::How how) {
+    if (!m_answer) {
+      return;
+    }
     m_leaves = true;
     // The window leaves at once; the picture follows when it is drawn, and the app stays until then.
     m_painter.finish(
@@ -279,7 +307,7 @@ namespace markup_app {
     auto tools = ui::row({
         .align = FlexAlign::Center,
         .fill = colorSpecFromRole(ColorRole::Popover),
-        .radius = Tokens::componentMarkupToolsHeight * 0.5F * s,
+        .radius = Style::scaledRadius(Tokens::componentMarkupToolsHeight * 0.5F, s),
         .border = colorSpecFromRole(ColorRole::Separator),
         .borderWidth = s,
         .height = Tokens::componentMarkupToolsHeight * s,
@@ -454,7 +482,7 @@ namespace markup_app {
           .out = &outline,
           .border = colorSpecFromRole(ColorRole::Accent),
           .borderWidth = 2.0F * s,
-          .radius = (Tokens::radiusR12 * s) + ring,
+          .radius = Style::scaledRadius(Tokens::radiusR12, s) + ring,
           .width = side + (2.0F * ring),
           .height = side + (2.0F * ring),
           .visible = false,
@@ -467,7 +495,7 @@ namespace markup_app {
             ui::box({
                 .border = colorSpecFromRole(ColorRole::Stroke),
                 .borderWidth = s,
-                .radius = Tokens::radiusR12 * s,
+                .radius = Style::scaledRadius(Tokens::radiusR12, s),
                 .width = side,
                 .height = side,
             })
@@ -485,8 +513,12 @@ namespace markup_app {
       } else {
         const int texels = std::max(1, static_cast<int>(std::ceil(side * renderer.renderScale())));
         const markup::Picture picture = markup::paintBackground(texels, texels, all[i]);
-        auto image =
-            ui::image({.fit = ImageFit::Stretch, .radius = Tokens::radiusR12 * s, .width = side, .height = side});
+        auto image = ui::image(
+            {.fit = ImageFit::Stretch,
+             .radius = Style::scaledRadius(Tokens::radiusR12, s),
+             .width = side,
+             .height = side}
+        );
         image->setBorder(colorSpecFromRole(ColorRole::Stroke), s);
         image->setSourceRaw(
             renderer, picture.rgba.data(), picture.rgba.size(), texels, texels, texels * 4, PixmapFormat::RGBA
@@ -562,8 +594,9 @@ namespace markup_app {
           .onClick = [this, path](const InputArea::PointerData&) { openShot(path); },
       });
       const bool shown = path == m_shot->path;
-      auto image =
-          ui::image({.fit = ImageFit::Cover, .radius = Tokens::radiusR8 * s, .width = width, .height = height});
+      auto image = ui::image(
+          {.fit = ImageFit::Cover, .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = width, .height = height}
+      );
       image->setBorder(colorSpecFromRole(ColorRole::Stroke), s);
       if (path.empty()) {
         // A small copy is enough, and it is made once for each build.
@@ -594,7 +627,7 @@ namespace markup_app {
         auto around = ui::box({
             .border = colorSpecFromRole(ColorRole::Accent),
             .borderWidth = 2.0F * s,
-            .radius = Tokens::radiusR8 * s + ring,
+            .radius = Style::scaledRadius(Tokens::radiusR8, s) + ring,
             .width = width + (2.0F * ring),
             .height = height + (2.0F * ring),
         });

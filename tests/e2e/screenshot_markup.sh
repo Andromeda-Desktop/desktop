@@ -3,6 +3,7 @@
 #   - `screenshot-annotate` opens no window for the picture,
 #   - another program than the shell may hand it a picture,
 #   - Done (Ctrl+S) saves no picture of the screen's size, or Copy (Ctrl+C) saves one,
+#   - the picture is delivered without its marks after the window died, or cannot be opened again from the notification,
 #   - a picture is not saved as it was taken when the window cannot open.
 # Writes markup.log, window.png and the saved pictures to $OUT (default ./artifacts/screenshot-markup).
 set -euo pipefail
@@ -20,15 +21,23 @@ with_noctalia '
   saved() { find "$PICTURES" -name "*.png" | wc -l; }
   has() { [[ $(saved) -eq $1 ]]; }
   export -f saved has
-  open() {
+  start() {
     "$MARKUP" --service >> "$OUT/markup.log" 2>&1 &
+    APP=$!
     poll_for 10 gdbus introspect --session -d dev.andromeda.Markup -o /dev/andromeda/Markup > /dev/null 2>&1 \
       || fail "the mark-up app does not start"
-    [[ $("$NOCTALIA" msg screenshot-annotate --save-to-file --directory "$PICTURES") == ok ]] || fail "no picture taken"
+  }
+  window() {
     poll_for 10 grep -q "window first frame" "$OUT/markup.log" || fail "no mark-up window"
     sleep 1 # real time: the picture is drawn on a thread of its own
   }
-  : > "$OUT/markup.log"
+  open() {
+    : > "$OUT/markup.log"
+    start
+    [[ $("$NOCTALIA" msg screenshot-annotate --save-to-file --copy-to-clipboard --directory "$PICTURES") == ok ]] \
+      || fail "no picture taken"
+    window
+  }
 
   open
   # A stranger is refused before the picture is looked at. busctl sends a file that it was started with.
@@ -40,15 +49,29 @@ with_noctalia '
   wtype -M ctrl -k s -m ctrl
   poll_for 10 has 1 || fail "Done saved no picture"
 
-  : > "$OUT/markup.log"
   open
   wtype -M ctrl -k c -m ctrl
   sleep 2 # real time: nothing may come
   has 1 || fail "Copy saved a picture"
 
+  # The window dies: something may have been hidden in its picture, so the plain one goes nowhere.
+  open
+  wl-copy untouched
+  kill -KILL "$APP"
+  sleep 2 # real time: nothing may come
+  has 1 || fail "a picture was saved without its marks"
+  [[ $(wl-paste) == untouched ]] || fail "a picture was copied without its marks"
+  # It is not lost: the notification opens it again.
+  : > "$OUT/markup.log"
+  start
+  [[ $("$NOCTALIA" msg notification-invoke-latest reopen) == ok ]] || fail "no way back to the picture"
+  window
+  wtype -M ctrl -k s -m ctrl
+  poll_for 10 has 2 || fail "the picture that was opened again was not saved"
+
   # The app is gone and this bus starts none.
   "$NOCTALIA" msg screenshot-annotate --save-to-file --directory "$PICTURES" > /dev/null
-  poll_for 10 has 2 || fail "the picture was lost with the window"
+  poll_for 10 has 3 || fail "the picture was lost with the window"
 '
 for picture in "$OUT"/pictures/*.png; do
   [[ $(magick identify -format '%wx%h' "$picture") == 1280x720 ]] || { echo "FAIL: $picture is not the screen"; exit 1; }

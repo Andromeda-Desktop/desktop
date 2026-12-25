@@ -57,6 +57,10 @@ namespace {
     TEST_CHECK(noSuffix.has_value());
     expected.appendModeSuffix = false;
     TEST_CHECK(noSuffix->options == expected);
+
+    const auto retired = parse(msg::screenshotAnnotate, "--no-close-on-copy --close-on-save --copy-on-close");
+    TEST_CHECK(retired.has_value());
+    TEST_CHECK(retired->options == baseOptions());
   }
 
   void checkErrors() {

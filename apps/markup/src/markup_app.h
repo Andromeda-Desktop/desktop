@@ -22,7 +22,8 @@ namespace markup_app {
     void windowClosed(AppWindow& window) override;
 
     void registerCommands();
-    void edit(MarkupWindow::Request request, MarkupWindow::Answer answer);
+    // `failed` runs instead of `answer` when no window opens.
+    void edit(MarkupWindow::Request request, MarkupWindow::Answer answer, const std::function<void()>& failed);
     [[nodiscard]] MarkupWindow* active() const;
 
     std::vector<std::unique_ptr<MarkupWindow>> m_open;
