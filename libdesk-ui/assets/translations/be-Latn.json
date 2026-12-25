@@ -28,8 +28,6 @@
   },
   "bar": {
     "screenshot": {
-      "choose-display": "Vybiarycie dysplej",
-      "confirm-region": "{copy} dla kapiravannia · {save} dla zachavannia · Uvod abo Prabieł dla skidu · {cancel} dla skasavannia · Pieraciahvannie dla zmieny vobłascy",
       "fullscreen": "Uvieś ekran",
       "overlay-alloc-failed": "Nie ŭdałosia adlustravać nakładku zdymka ekrana (u GPU skončyłasia videapamiać?)",
       "region": "Vybrać vobłasć"

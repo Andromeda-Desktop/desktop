@@ -41,6 +41,15 @@ namespace capture_session {
       return {.session = session, .copy = std::move(copy), .file = Encoding{.toFile = outputs.file}};
     }
 
+    // Ends a session that waits for its timer, as a cancel or a lock does.
+    void endCountdown(State& state, std::optional<SessionId> only, Effects& effects) {
+      const auto* counting = std::get_if<Counting>(&state.phase);
+      if (counting != nullptr && (!only || *only == counting->session)) {
+        effects.emplace_back(StopCountdown{counting->session});
+        state.phase = Idle{};
+      }
+    }
+
     // Ends the session that waits for its still or for its selection, only the one named when `only` is set.
     std::optional<SessionId> endUnpicked(State& state, std::optional<SessionId> only, Effects& effects) {
       const Phase phase = state.phase;
@@ -64,7 +73,9 @@ namespace capture_session {
                 state.phase = Idle{};
                 return selecting.session;
               },
-              [](const AnyOf<Idle, Reading, Delivering> auto&) -> std::optional<SessionId> { return std::nullopt; },
+              [](const AnyOf<Idle, Counting, Reading, Delivering> auto&) -> std::optional<SessionId> {
+                return std::nullopt;
+              },
           },
           phase
       );
@@ -137,8 +148,8 @@ namespace capture_session {
                 startStill(state, event, effects);
               },
               [&](const Selecting& selecting) { effects.emplace_back(FocusOverlay{selecting.session}); },
-              // One still at a time: the running session has its own on the way or in use.
-              [](const AnyOf<Stilling, Reading> auto&) {},
+              // One picture at a time: the running session has its still on the way or in use, or its timer runs.
+              [](const AnyOf<Stilling, Counting, Reading> auto&) {},
           },
           phase
       );
@@ -151,7 +162,10 @@ namespace capture_session {
     }
 
     // Silent, as a cancel: the user locked the screen and waits for no picture.
-    void on(State& state, const ScreenLocked&, Effects& effects) { endUnpicked(state, std::nullopt, effects); }
+    void on(State& state, const ScreenLocked&, Effects& effects) {
+      endCountdown(state, std::nullopt, effects);
+      endUnpicked(state, std::nullopt, effects);
+    }
 
     void on(State& state, const Deliver& event, Effects& effects) {
       const SessionId session = ++state.lastSession;
@@ -165,7 +179,7 @@ namespace capture_session {
                 state.phase = Delivering{.delivery = delivery};
               },
               // A picture session keeps the phase.
-              [&](const AnyOf<Stilling, Selecting, Reading> auto&) { state.earlier.push_back(delivery); },
+              [&](const AnyOf<Stilling, Selecting, Counting, Reading> auto&) { state.earlier.push_back(delivery); },
           },
           phase
       );
@@ -203,7 +217,7 @@ namespace capture_session {
                   release();
                 }
               },
-              [&](const AnyOf<Idle, Delivering> auto&) { release(); },
+              [&](const AnyOf<Idle, Counting, Delivering> auto&) { release(); },
           },
           phase
       );
@@ -224,19 +238,47 @@ namespace capture_session {
                   return;
                 }
                 const Outputs outputs = event.outputs.value_or(selecting.outputs);
-                state.phase = Reading{.session = selecting.session, .outputs = outputs};
                 effects.emplace_back(CloseOverlay{selecting.session});
+                if (event.delay != 0) {
+                  state.phase = Counting{.session = selecting.session, .target = event.target, .outputs = outputs};
+                  effects.emplace_back(ReleaseStill{selecting.session});
+                  effects.emplace_back(StartCountdown{.session = selecting.session, .seconds = event.delay});
+                  return;
+                }
+                state.phase = Reading{.session = selecting.session, .outputs = outputs};
                 effects.emplace_back(
                     ReadBack{.session = selecting.session, .target = event.target, .outputs = outputs}
                 );
               },
-              [](const AnyOf<Idle, Stilling, Reading, Delivering> auto&) {},
+              [](const AnyOf<Idle, Stilling, Counting, Reading, Delivering> auto&) {},
           },
           phase
       );
     }
 
-    void on(State& state, const Cancelled& event, Effects& effects) { endUnpicked(state, event.session, effects); }
+    void on(State& state, const Cancelled& event, Effects& effects) {
+      endCountdown(state, event.session, effects);
+      endUnpicked(state, event.session, effects);
+    }
+
+    void on(State& state, const CountdownDone& event, Effects& effects) {
+      const Phase phase = state.phase;
+      std::visit(
+          Overload{
+              [&](const Counting& counting) {
+                if (counting.session != event.session) {
+                  return;
+                }
+                // A session of its own: a late answer about the first still must not pass for this one.
+                const SessionId session = ++state.lastSession;
+                state.phase = Stilling{.session = session, .kind = counting.target, .outputs = counting.outputs};
+                effects.emplace_back(AskStill{session});
+              },
+              [](const AnyOf<Idle, Stilling, Selecting, Reading, Delivering> auto&) {},
+          },
+          phase
+      );
+    }
 
     void on(State& state, const ReadBackDone& event, Effects& effects) {
       const Phase phase = state.phase;
@@ -254,7 +296,7 @@ namespace capture_session {
                 }
                 state.phase = Delivering{.delivery = startDelivery(state, reading.session, reading.outputs, effects)};
               },
-              [](const AnyOf<Idle, Stilling, Selecting, Delivering> auto&) {},
+              [](const AnyOf<Idle, Stilling, Selecting, Counting, Delivering> auto&) {},
           },
           phase
       );
@@ -274,7 +316,7 @@ namespace capture_session {
                 );
                 state.phase = Idle{};
               },
-              [](const AnyOf<Idle, Stilling, Selecting, Delivering> auto&) {},
+              [](const AnyOf<Idle, Stilling, Selecting, Counting, Delivering> auto&) {},
           },
           phase
       );

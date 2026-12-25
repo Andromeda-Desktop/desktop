@@ -44,8 +44,6 @@
       "undo": "Geri al (Ctrl+Z)"
     },
     "screenshot": {
-      "choose-display": "Ekran seçin",
-      "confirm-region": "Kopyalamak için {copy} · Kaydetmek için {save} · Varsayılanlar için Enter veya Space · İptal etmek için {cancel} · Tekrar seçmek için sürükle",
       "fullscreen": "Tam ekran",
       "overlay-alloc-failed": "Ekran görüntüsü menüsü gösterilemedi (Ekran kartınızın belleği dolmuş olabilir)",
       "region": "Bölge seç"
@@ -2946,10 +2944,6 @@
           "button": "Sıfırla",
           "description": "Depolanan uygulama başına odaklı kullanım geçmişini sıfırla",
           "label": "Ekran Süresi Verisini Sıfırla"
-        },
-        "screenshot-confirm-region": {
-          "description": "Bir alan çizdikten sonra, Enter veya Boşluk tuşu ile onaylayana kadar ekran alıntısı aracını açık tut",
-          "label": "Alanı Onayla"
         },
         "screenshot-copy-to-clipboard": {
           "description": "Yakalanan PNG görselini panoya kopyala",

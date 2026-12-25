@@ -1,9 +1,10 @@
 #pragma once
 
 #include "capture/annotation_overlay.h"
+#include "capture/capture_overlay.h"
+#include "capture/capture_overlay_countdown.h"
 #include "capture/capture_session_owner.h"
 #include "capture/screenshot_backdrop.h"
-#include "capture/screenshot_region_overlay.h"
 #include "capture/still_port.h"
 #include "config/config_types.h"
 
@@ -81,9 +82,11 @@ public:
   void captureFullscreen(const OutputOptions& options, wl_output* output = nullptr);
   void captureFullscreenInteractive(RenderContext& renderContext, const OutputOptions& options);
   void beginRegionCapture(RenderContext& renderContext, const OutputOptions& options);
-  // The region overlay over the live desktop, for other features: onPicked gets the selection, or nothing if cancelled.
+  // The selection screen over the live desktop, for other features: onPicked gets the area, or nothing if cancelled.
   void pickRegion(RenderContext& renderContext, std::function<void(std::optional<LogicalRect>)> onPicked);
   void beginFullscreenCapture(RenderContext& renderContext, const OutputOptions& options);
+  // The held screens with the capture bar, where what to take is chosen.
+  void beginBarCapture(RenderContext& renderContext, const OutputOptions& options);
   // freezeFirst selects the frozen annotator (screenshot-annotate); otherwise the overlay
   // starts transparent over the running desktop (annotate).
   void beginAnnotation(RenderContext& renderContext, const OutputOptions& options, bool freezeFirst);
@@ -102,8 +105,6 @@ public:
   [[nodiscard]] bool onPointerEvent(const PointerEvent& event);
   [[nodiscard]] bool onKeyboardEvent(const KeyboardEvent& event);
   [[nodiscard]] bool ownsSurface(const wl_surface* surface) const noexcept;
-  // Seat modifier change; refreshes the gesture cursor without pointer motion.
-  void onModifiersChanged();
 
   [[nodiscard]] static OutputOptions outputOptionsFromConfig(const Config& config);
 
@@ -127,6 +128,8 @@ private:
   void show(capture_session::SessionId session, capture_session::PickMode mode, capture::HeldStill& still) override;
   void close(capture_session::SessionId session) override;
   void focus(capture_session::SessionId session) override;
+  void countDown(capture_session::SessionId session, std::uint8_t seconds) override;
+  void stopCountdown(capture_session::SessionId session) override;
   // capture::ClipboardPort
   [[nodiscard]] std::expected<void, std::string> offer(capture_session::SessionId session) override;
   void fill(capture_session::SessionId session, std::shared_ptr<const std::vector<std::uint8_t>> png) override;
@@ -156,14 +159,19 @@ private:
   // The session that waits for its still or for its selection.
   [[nodiscard]] std::optional<capture_session::SessionId> unpickedSession() const noexcept;
   [[nodiscard]] bool annotating() const noexcept;
-  [[nodiscard]] bool regionOverlayActive() const noexcept;
-  void ensureRegionOverlay();
-  // What the region overlay says for the session that it was shown for.
-  void picked(
-      capture_session::SessionId session, capture_session::PickMode mode, std::optional<LogicalRect> region,
-      wl_output* output, capture::ConfirmAction action
+  void openOverlay(
+      capture::HeldView view, capture::CaptureOverlay::Setup setup, capture::CaptureOverlay::Callbacks callbacks
   );
-  void cancelRegionCapture();
+  // What the overlay says for the session that it was shown for.
+  void picked(
+      capture_session::SessionId session, const capture_session::Target& target, capture::ConfirmAction action,
+      std::uint8_t delay
+  );
+  // What the capture bar's Options changed: kept in the settings, and applied to the session.
+  void changed(capture_session::SessionId session, const capture::BarSettings& next);
+  [[nodiscard]] capture::BarSettings barSettings(const OutputOptions& options) const;
+  void cancelCapture();
+  void dropRegionPick();
   void captureAllOutputs(const OutputOptions& options);
   void captureWindow(std::string identifier, const OutputOptions& options);
   void ensureAnnotationOverlay();
@@ -197,12 +205,13 @@ private:
   std::unique_ptr<FileManager1> m_fileManager;
   // Saved files by the id of their live "Screenshot saved" notification.
   std::unordered_map<uint32_t, std::filesystem::path> m_savedNotifications;
-  std::unique_ptr<capture::ScreenshotRegionOverlay> m_regionOverlay;
-  // Set while the region overlay is pickRegion()'s.
+  std::unique_ptr<capture::CaptureOverlay> m_overlay;
+  // Set while the overlay is pickRegion()'s.
   std::function<void(std::optional<LogicalRect>)> m_regionPick;
-  // Set while the region overlay is a session's: from show() to close().
+  // Set while the overlay is a session's: from show() to close().
   std::optional<capture_session::SessionId> m_overlaySession;
   capture::HeldStill* m_overlayStill = nullptr;
+  std::unique_ptr<capture::CaptureCountdown> m_countdown;
   RenderContext* m_renderContext = nullptr;
   std::unique_ptr<capture::AnnotationOverlay> m_annotationOverlay;
   std::optional<PendingDelivery> m_pendingDelivery;

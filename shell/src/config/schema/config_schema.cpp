@@ -1993,6 +1993,16 @@ namespace noctalia::config::schema {
                   .tags = "screenshot capture show cursor pointer mouse",
               }
           ),
+          enumField(
+              &ShellConfig::ScreenshotConfig::timer, "timer", kScreenshotTimers,
+              RowSpec{
+                  .kind = RowSpec::Kind::Select,
+                  .section = "screenshot",
+                  .group = "screenshot-capture",
+                  .label = "shell.screenshot-timer",
+                  .tags = "screenshot capture timer delay countdown wait",
+              }
+          ),
           field(
               &ShellConfig::ScreenshotConfig::annotate, "annotate",
               RowSpec{

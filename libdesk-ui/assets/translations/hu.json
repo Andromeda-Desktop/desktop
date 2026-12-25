@@ -38,8 +38,6 @@
       "color-yellow": "Sárga"
     },
     "screenshot": {
-      "choose-display": "Kijelző kiválasztása",
-      "confirm-region": "{copy} a másoláshoz · {save} a mentéshez · Enter vagy Space az alapértelmezéshez · {cancel} a megszakításhoz · Húzás az újra kijelöléshez",
       "fullscreen": "Teljes képernyő",
       "overlay-alloc-failed": "Nem sikerült megjeleníteni a képernyőkép-átfedést (elfogyott a videómemória?)",
       "region": "Terület kiválasztása"
@@ -2826,10 +2824,6 @@
           "button": "Visszaállítás",
           "description": "Az egyes alkalmazások előtérben töltött ideje alatt tárolt előzményeinek törlése",
           "label": "Képernyőidő visszaállítása"
-        },
-        "screenshot-confirm-region": {
-          "description": "Miután kijelöltél egy területet, tartsd nyitva az átfedést, amíg az Enter vagy a Szóköz billentyűvel megerősíted a választást",
-          "label": "Terület megerősítése"
         },
         "screenshot-copy-to-clipboard": {
           "description": "Helyezd a rögzített PNG-t a vágólapra",

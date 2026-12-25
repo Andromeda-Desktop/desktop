@@ -211,7 +211,7 @@ numlock_toggle = true
 "XF86MyComputer" = { action = "shell:default-app-open files", repeat = false }
 
 # Screenshots and screen recording
-"Print" = { action = "shell:screenshot-region", repeat = false }
+"Print" = { action = "shell:screenshot", repeat = false }
 "Mod+Shift+S" = { action = "shell:screenshot-region", repeat = false }
 "Ctrl+Print" = { action = "shell:screenshot-fullscreen", repeat = false }
 "Alt+Print" = { action = "shell:screenshot-window", repeat = false }

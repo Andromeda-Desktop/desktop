@@ -730,7 +730,7 @@ build = "shell"
 name = "screenshot"
 keywords = ["screenshot", "screen shot", "print screen", "capture region", "snip"]
 module = "shell"
-entry = ["shell/src/capture/screenshot_service.cpp", "shell/src/capture/screenshot_capture.cpp", "shell/src/capture/screenshot_region_overlay.cpp"]
+entry = ["shell/src/capture/screenshot_service.cpp", "shell/src/capture/screenshot_capture.cpp", "shell/src/capture/capture_overlay.cpp"]
 test = "tests/e2e/kwin_screenshot.py"
 build = "shell"
 

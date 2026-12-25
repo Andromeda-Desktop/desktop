@@ -70,8 +70,6 @@
     },
     "screenshot": {
       "annotate-export-failed": "No se pudo generar la imagen anotada",
-      "choose-display": "Elige el monitor",
-      "confirm-region": "{copy} para copiar · {save} para guardar · Intro o Espacio para valores predeterminados · {cancel} para cancelar · Arrastrar para volver a seleccionar",
       "fullscreen": "Pantalla completa",
       "overlay-alloc-failed": "No se pudo mostrar la superposición de captura de pantalla (¿la GPU se quedó sin memoria de vídeo?)",
       "region": "Seleccione la región"
@@ -3232,10 +3230,6 @@
         "screenshot-close-on-save": {
           "description": "Cerrar después de guardar correctamente desde el editor, incluso cuando se abre directamente",
           "label": "Cerrar el editor después de guardar"
-        },
-        "screenshot-confirm-region": {
-          "description": "Después de dibujar una región, mantén la superposición abierta hasta confirmar con Intro o Espacio",
-          "label": "Confirmar región"
         },
         "screenshot-copy-to-clipboard": {
           "description": "Colocar el PNG capturado en la selección del portapapeles",

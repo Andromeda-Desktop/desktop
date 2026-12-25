@@ -44,8 +44,6 @@
     },
     "screenshot": {
       "annotate-export-failed": "주석이 추가된 이미지를 생성하지 못했습니다",
-      "choose-display": "디스플레이 선택",
-      "confirm-region": "{copy}로 복사 · {save}로 저장 · Enter 또는 Space 기본값 · {cancel}로 취소 · 드래그로 재선택",
       "fullscreen": "전체 화면",
       "overlay-alloc-failed": "스크린샷 오버레이를 표시할 수 없습니다 (GPU 비디오 메모리 부족)",
       "region": "영역 지정"
@@ -2996,10 +2994,6 @@
           "button": "초기화",
           "description": "저장된 앱별 전경 사용 기록 지우기",
           "label": "화면 사용 시간 데이터 초기화"
-        },
-        "screenshot-confirm-region": {
-          "description": "영역을 그린 후 Enter 또는 Space로 확인할 때까지 오버레이를 열어 둡니다",
-          "label": "영역 확인"
         },
         "screenshot-copy-to-clipboard": {
           "description": "캡처된 PNG를 클립보드 선택 항목에 넣기",

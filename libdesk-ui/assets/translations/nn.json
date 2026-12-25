@@ -50,8 +50,6 @@
       "tool-brush": "Børste (b)"
     },
     "screenshot": {
-      "choose-display": "Vel skjerm",
-      "confirm-region": "{copy} for å avrita · {save} for å lagra · Retur eller Mellomrom for standardval · {cancel} for å bryta av · Drag for å velja å nyo",
       "fullscreen": "Fullskjerm",
       "overlay-alloc-failed": "Kunne ikkje syna skjermbileteoverlaget (Skjermkort tomt for videominne?)",
       "region": "Vel område"
@@ -2929,10 +2927,6 @@
           "button": "Nullstill",
           "description": "Nullstill historikken på lagra appbruk i framgrunnen",
           "label": "Nullstill skjermtidsdata"
-        },
-        "screenshot-confirm-region": {
-          "description": "Etter at du har teikna eit område, haldt overlaget ope fram til du stadfester med Retur eller Mellomrom",
-          "label": "Stadfest område"
         },
         "screenshot-copy-to-clipboard": {
           "description": "Set den opptekne PNG-fila på utklippstavlevalet",

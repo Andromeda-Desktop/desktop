@@ -1,0 +1,511 @@
+#include "capture/capture_bar.h"
+
+#include "core/deferred_call.h"
+#include "i18n/i18n.h"
+#include "render/core/renderer.h"
+#include "render/scene/accessible.h"
+#include "render/scene/node.h"
+#include "ui/builders.h"
+#include "ui/controls/box.h"
+#include "ui/controls/button.h"
+#include "ui/controls/flex.h"
+#include "ui/controls/label.h"
+#include "ui/palette.h"
+#include "ui/style.h"
+#include "wayland/surface.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <utility>
+
+namespace capture {
+  namespace {
+
+    using capture_selection::Mode;
+
+    enum class Choice : std::uint8_t { Area, Window, Screen, Photo };
+    // What is captured, then what kind of picture it gives. A choice of one kind is no choice, so it has no button.
+    enum class Group : std::uint8_t { Target, Kind };
+
+    struct Entry {
+      Choice choice;
+      Group group;
+      const char* glyph;
+      const char* label;
+    };
+
+    // The choices of the bar in the order they show. A mode that does not work yet has no entry.
+    constexpr std::array kEntries{
+        Entry{Choice::Area, Group::Target, "maximize", "capture.area"},
+        Entry{Choice::Window, Group::Target, "app-window", "capture.window"},
+        Entry{Choice::Screen, Group::Target, "device-desktop", "capture.screen"},
+        Entry{Choice::Photo, Group::Kind, "camera", "capture.photo"},
+    };
+
+    constexpr float kButton = 40.0F;
+    constexpr float kBarPadding = 8.0F;
+    constexpr float kBarGap = 4.0F;
+    constexpr float kBarBottom = 40.0F;
+    constexpr float kSeparatorWidth = 9.0F;
+    constexpr float kSeparatorHeight = 24.0F;
+    constexpr float kCaptureSpacer = 36.0F;
+    constexpr float kMenuWidth = 240.0F;
+    constexpr float kMenuRadius = 20.0F;
+    constexpr float kMenuPadding = 12.0F;
+    constexpr float kMenuGap = 16.0F;
+    constexpr float kMenuTextInset = 12.0F;
+    constexpr float kScreenMargin = 8.0F;
+
+    std::optional<Mode> modeOf(Choice choice) {
+      switch (choice) {
+      case Choice::Area:
+        return Mode::Area;
+      case Choice::Window:
+        return Mode::Window;
+      case Choice::Screen:
+        return Mode::Screen;
+      case Choice::Photo:
+        return std::nullopt;
+      }
+      return std::nullopt;
+    }
+
+    std::size_t groupSize(Group group) {
+      return static_cast<std::size_t>(std::ranges::count(kEntries, group, &Entry::group));
+    }
+
+    // The chosen mode sits on a round ground, not on the accent: the accent is Capture's.
+    Button::ButtonPalette modePalette() {
+      Button::ButtonPalette palette = Button::defaultPalette(ButtonVariant::Ghost);
+      Button::ButtonStateColors chosen = palette.normal;
+      chosen.bg = colorSpecFromRole(ColorRole::Fill3);
+      palette.selected = chosen;
+      return palette;
+    }
+
+    std::unique_ptr<Node> separator(float s) {
+      auto holder = ui::node({.width = kSeparatorWidth * s, .height = kSeparatorHeight * s});
+      holder->addChild(ui::box({
+          .fill = colorSpecFromRole(ColorRole::Separator),
+          .width = 1.0F,
+          .height = kSeparatorHeight * s,
+          .configure = [s](Box& box) { box.setPosition(std::floor(kSeparatorWidth * s * 0.5F), 0.0F); },
+      }));
+      return holder;
+    }
+
+    std::string timerLabel(std::uint8_t seconds) {
+      return seconds == 0 ? i18n::tr("common.states.off")
+                          : i18n::tr("capture.seconds", "seconds", std::to_string(seconds));
+    }
+
+    std::string folderLabel(const BarSettings& settings) {
+      const auto found = std::ranges::find(settings.folders, settings.directory, &FolderChoice::path);
+      return found != settings.folders.end() ? found->label : settings.directory;
+    }
+
+    std::string onOff(bool on) { return i18n::tr(on ? "common.states.on" : "common.states.off"); }
+
+  } // namespace
+
+  CaptureBar::CaptureBar(Actions actions) : m_actions(std::move(actions)) {}
+
+  CaptureBar::~CaptureBar() = default;
+
+  void CaptureBar::attach(Node& parent, float uiScale) {
+    m_parent = &parent;
+    m_uiScale = uiScale;
+    m_bar = nullptr;
+    m_menu = nullptr;
+    m_options = nullptr;
+    m_barStale = true;
+    m_menuStale = m_page != Page::Closed;
+  }
+
+  void CaptureBar::detach() {
+    m_parent = nullptr;
+    m_bar = nullptr;
+    m_menu = nullptr;
+    m_options = nullptr;
+  }
+
+  void CaptureBar::setView(const View& view) {
+    const bool rebuild = view.windows != m_view.windows;
+    const bool menuChanged = view.settings != m_view.settings
+        || view.allScreensChosen != m_view.allScreensChosen
+        || view.severalScreens != m_view.severalScreens;
+    m_view = view;
+    m_barStale = m_barStale || rebuild;
+    m_menuStale = m_menuStale || menuChanged;
+    if (m_bar == nullptr || rebuild) {
+      return;
+    }
+    // Chosen and enabled states change in place, so a focused button keeps its focus.
+    std::size_t index = 0;
+    for (const auto& child : m_bar->children()) {
+      auto* button = dynamic_cast<Button*>(child.get());
+      if (button == nullptr) {
+        continue;
+      }
+      while (index < kEntries.size()
+             && ((kEntries[index].choice == Choice::Window && !m_view.windows) || groupSize(kEntries[index].group) < 2)) {
+        ++index;
+      }
+      if (index < kEntries.size()) {
+        const Entry& entry = kEntries[index++];
+        const auto mode = modeOf(entry.choice);
+        const bool chosen = mode ? *mode == m_view.mode : true;
+        button->setSelected(chosen);
+        button->setAccessible(
+            {.role = AccessibleRole::ToggleButton, .name = i18n::tr(entry.label), .checked = chosen,
+             .actionName = "press"}
+        );
+        continue;
+      }
+      if (button->variant() == ButtonVariant::Primary) {
+        button->setEnabled(m_view.canCapture);
+      }
+    }
+  }
+
+  void CaptureBar::setVisible(bool visible) {
+    if (m_bar != nullptr) {
+      m_bar->setVisible(visible);
+    }
+    if (m_menu != nullptr) {
+      m_menu->setVisible(visible && m_page != Page::Closed);
+    }
+  }
+
+  void CaptureBar::act(std::function<void()> action) {
+    DeferredCall::callLaterIfAlive(m_alive, std::move(action));
+  }
+
+  void CaptureBar::buildBar() {
+    if (m_bar != nullptr) {
+      (void)m_parent->removeChild(m_bar);
+    }
+    const float s = m_uiScale * m_fit;
+    auto bar = ui::row({
+        .align = FlexAlign::Center,
+        .gap = kBarGap * s,
+        .padding = kBarPadding * s,
+        .radius = Style::scaledRadius((kButton * 0.5F + kBarPadding) * s),
+    });
+    bar->setAccessible({.role = AccessibleRole::Panel, .name = i18n::tr("capture.name")});
+
+    bool first = true;
+    std::optional<Group> group;
+    for (const Entry& entry : kEntries) {
+      if ((entry.choice == Choice::Window && !m_view.windows) || groupSize(entry.group) < 2) {
+        continue;
+      }
+      if (!first && group != entry.group) {
+        bar->addChild(separator(s));
+      }
+      first = false;
+      group = entry.group;
+      const auto mode = modeOf(entry.choice);
+      const bool chosen = mode ? *mode == m_view.mode : true;
+      auto button = ui::button({
+          .glyph = entry.glyph,
+          .glyphSize = Tokens::sizeSymbol * s,
+          .controlHeight = kButton * s,
+          .selected = chosen,
+          .variant = ButtonVariant::Ghost,
+          .customPalette = modePalette(),
+          .tooltip = i18n::tr(entry.label),
+          .minWidth = kButton * s,
+          .minHeight = kButton * s,
+          .padding = 0.0F,
+          .radius = Style::scaledRadius(kButton * 0.5F * s),
+          .width = kButton * s,
+          .height = kButton * s,
+          .onClick =
+              [this, mode] {
+                if (mode) {
+                  act([this, mode] { m_actions.choose(*mode); });
+                }
+              },
+      });
+      button->setAccessible(
+          {.role = AccessibleRole::ToggleButton, .name = i18n::tr(entry.label), .checked = chosen, .actionName = "press"}
+      );
+      bar->addChild(std::move(button));
+    }
+    bar->addChild(separator(s));
+
+    auto options = ui::button({
+        .out = &m_options,
+        .text = m_labels ? std::optional(i18n::tr("capture.options")) : std::nullopt,
+        .glyph = m_labels ? "chevron-down" : "adjustments-horizontal",
+        .fontSize = Tokens::typeHeadline.size * s,
+        .glyphSize = (m_labels ? Tokens::sizeSymbolInline : Tokens::sizeSymbol) * s,
+        .controlHeight = kButton * s,
+        .variant = ButtonVariant::Ghost,
+        .tooltip = m_labels ? std::nullopt : std::optional(i18n::tr("capture.options")),
+        .minWidth = kButton * s,
+        .minHeight = kButton * s,
+        .paddingH = m_labels ? Tokens::spaceP12 * s : 0.0F,
+        .gap = kBarGap * s,
+        .radius = Style::scaledRadius(kButton * 0.5F * s),
+        .height = kButton * s,
+        .onClick = [this] { act([this] { open(m_page == Page::Closed ? Page::Main : Page::Closed); }); },
+    });
+    if (m_labels) {
+      options->setGlyphTrailing(true);
+      options->label()->setFontWeight(FontWeight::SemiBold);
+    }
+    bar->addChild(std::move(options));
+    bar->addChild(ui::node({.width = (m_labels ? kCaptureSpacer : 0.0F) * s, .height = 1.0F}));
+
+    auto capture = ui::button({
+        .text = m_labels ? std::optional(i18n::tr("capture.capture")) : std::nullopt,
+        .glyph = m_labels ? std::nullopt : std::optional<std::string>("camera"),
+        .fontSize = Tokens::typeHeadline.size * s,
+        .glyphSize = Tokens::sizeSymbol * s,
+        .controlHeight = kButton * s,
+        .enabled = m_view.canCapture,
+        .variant = ButtonVariant::Primary,
+        .tooltip = m_labels ? std::nullopt : std::optional(i18n::tr("capture.capture")),
+        .minWidth = kButton * s,
+        .minHeight = kButton * s,
+        .paddingH = m_labels ? 20.0F * s : 0.0F,
+        .radius = Style::scaledRadius(kButton * 0.5F * s),
+        .height = kButton * s,
+        .onClick = [this] { act([this] { m_actions.capture(); }); },
+    });
+    if (m_labels) {
+      capture->label()->setFontWeight(FontWeight::SemiBold);
+    }
+    bar->addChild(std::move(capture));
+
+    m_bar = static_cast<Flex*>(m_parent->addChild(std::move(bar)));
+    m_barStale = false;
+  }
+
+  void CaptureBar::open(Page page) {
+    m_page = page;
+    m_menuStale = true;
+    m_actions.relayout();
+  }
+
+  void CaptureBar::closeMenu() {
+    if (m_page != Page::Closed) {
+      open(Page::Closed);
+    }
+  }
+
+  bool CaptureBar::back() {
+    if (m_page == Page::Closed) {
+      return false;
+    }
+    open(m_page == Page::Main ? Page::Closed : Page::Main);
+    return true;
+  }
+
+  void CaptureBar::buildMenu() {
+    if (m_menu != nullptr) {
+      (void)m_parent->removeChild(m_menu);
+      m_menu = nullptr;
+    }
+    m_menuStale = false;
+    if (m_options != nullptr) {
+      m_options->setAccessible(
+          {.role = AccessibleRole::Button, .name = i18n::tr("capture.options"), .expanded = m_page != Page::Closed,
+           .expandable = true, .actionName = "press"}
+      );
+    }
+    if (m_page == Page::Closed) {
+      return;
+    }
+
+    const float s = m_uiScale * m_fit;
+    auto menu = ui::column({
+        .align = FlexAlign::Stretch,
+        .padding = kMenuPadding * s,
+        .radius = Style::scaledRadius(kMenuRadius * s),
+        .minWidth = kMenuWidth * s,
+    });
+    menu->setAccessible({.role = AccessibleRole::Menu, .name = i18n::tr("capture.options")});
+
+    const auto row = [&](const std::string& label, const std::string& value, const char* glyph,
+                         std::function<void()> onClick) {
+      auto button = ui::button({
+          .text = label,
+          .glyph = glyph != nullptr ? std::optional<std::string>(glyph) : std::nullopt,
+          .fontSize = Tokens::typeBody.size * s,
+          .glyphSize = Tokens::sizeSymbol * s,
+          .controlHeight = kButton * s,
+          .contentAlign = ButtonContentAlign::Start,
+          .variant = ButtonVariant::Ghost,
+          .minWidth = (kMenuWidth - 2.0F * kMenuPadding) * s,
+          .minHeight = kButton * s,
+          .paddingH = Tokens::spaceP8 * s,
+          .gap = Tokens::spaceP8 * s,
+          .radius = Style::scaledRadius(Tokens::radiusR8, s),
+          .height = kButton * s,
+          .onClick = [this, onClick = std::move(onClick)] { act(onClick); },
+      });
+      if (!value.empty()) {
+        button->addChild(ui::node({.width = 0.0F, .height = 1.0F, .flexGrow = 1.0F}));
+        // In a row of its own: a button gives its own colour to the labels that are its children.
+        auto quiet = ui::row({.align = FlexAlign::Center});
+        quiet->addChild(ui::label({
+            .text = value,
+            .fontSize = Tokens::typeBody.size * s,
+            .color = colorSpecFromRole(ColorRole::Label2),
+        }));
+        button->addChild(std::move(quiet));
+      }
+      button->setAccessible(
+          {.role = AccessibleRole::MenuItem, .name = value.empty() ? label : label + ", " + value,
+           .actionName = "press"}
+      );
+      menu->addChild(std::move(button));
+    };
+    const auto change = [this](auto edit) {
+      BarSettings next = m_view.settings;
+      edit(next);
+      m_actions.change(next);
+    };
+
+    const BarSettings& settings = m_view.settings;
+    switch (m_page) {
+    case Page::Closed:
+      break;
+    case Page::Main:
+      row(i18n::tr("capture.timer"), timerLabel(settings.timer), nullptr, [this] { open(Page::Timer); });
+      row(i18n::tr("capture.pointer"), i18n::tr(settings.pointer ? "capture.shown" : "capture.hidden"), nullptr,
+          [change] { change([](BarSettings& b) { b.pointer = !b.pointer; }); });
+      row(i18n::tr("capture.save-in"), folderLabel(settings), nullptr, [this] { open(Page::Folder); });
+      if (!settings.copyFixed) {
+        row(i18n::tr("capture.copy"), onOff(settings.copy), nullptr,
+            [change] { change([](BarSettings& b) { b.copy = !b.copy; }); });
+      }
+      if (m_view.severalScreens) {
+        row(i18n::tr("capture.all-screens"), {}, m_view.allScreensChosen ? "check" : nullptr, [this] {
+          open(Page::Closed);
+          m_actions.allScreens();
+        });
+      }
+      row(i18n::tr("capture.same-area"), onOff(settings.sameArea), nullptr,
+          [change] { change([](BarSettings& b) { b.sameArea = !b.sameArea; }); });
+      break;
+    case Page::Timer:
+      row(i18n::tr("capture.timer"), {}, "chevron-left", [this] { open(Page::Main); });
+      for (const std::uint8_t seconds : kTimerSeconds) {
+        row(timerLabel(seconds), {}, settings.timer == seconds ? "check" : nullptr, [this, change, seconds] {
+          open(Page::Main);
+          change([seconds](BarSettings& b) { b.timer = seconds; });
+        });
+      }
+      break;
+    case Page::Folder:
+      row(i18n::tr("capture.save-in"), {}, "chevron-left", [this] { open(Page::Main); });
+      for (const FolderChoice& folder : settings.folders) {
+        row(folder.label, {}, folder.path == settings.directory ? "check" : nullptr,
+            [this, change, path = folder.path] {
+              open(Page::Main);
+              change([path](BarSettings& b) { b.directory = path; });
+            });
+      }
+      row(i18n::tr("capture.other-folder"), {}, nullptr, [this] {
+        open(Page::Closed);
+        m_actions.otherFolder();
+      });
+      break;
+    }
+    m_menu = static_cast<Flex*>(m_parent->addChild(std::move(menu)));
+  }
+
+  void CaptureBar::layout(Renderer& renderer, float width, float height) {
+    if (m_parent == nullptr) {
+      return;
+    }
+    if (width != m_surfaceWidth) {
+      m_surfaceWidth = width;
+      m_barStale = true;
+    }
+    if (m_barStale) {
+      const float room = width - 2.0F * kScreenMargin;
+      m_fit = 1.0F;
+      m_labels = true;
+      buildBar();
+      m_bar->layout(renderer);
+      if (m_bar->width() > room) {
+        m_labels = false;
+        buildBar();
+        m_bar->layout(renderer);
+      }
+      if (m_bar->width() > room) {
+        m_fit = room / m_bar->width();
+        buildBar();
+      }
+      m_menuStale = m_page != Page::Closed;
+    }
+    m_bar->layout(renderer);
+    const float s = m_uiScale * m_fit;
+    m_bar->setPosition(
+        std::round((width - m_bar->width()) * 0.5F), std::round(height - kBarBottom * m_uiScale - m_bar->height())
+    );
+
+    if (m_menuStale) {
+      buildMenu();
+    }
+    if (m_menu == nullptr || m_options == nullptr) {
+      return;
+    }
+    m_menu->layout(renderer);
+    // Under the Options label, on the side that the text starts from.
+    const float optionsX = m_bar->x() + m_options->x();
+    const float x = Style::rtl() ? optionsX + m_options->width() - kMenuTextInset * s - m_menu->width()
+                                 : optionsX + kMenuTextInset * s;
+    m_menu->setPosition(
+        std::round(std::clamp(x, kScreenMargin, std::max(kScreenMargin, width - kScreenMargin - m_menu->width()))),
+        std::round(std::max(kScreenMargin, m_bar->y() - kMenuGap * s - m_menu->height()))
+    );
+  }
+
+  BarRect CaptureBar::barRect() const {
+    if (m_bar == nullptr || !m_bar->visible()) {
+      return {};
+    }
+    return {.x = m_bar->x(), .y = m_bar->y(), .width = m_bar->width(), .height = m_bar->height()};
+  }
+
+  BarRect CaptureBar::menuRect() const {
+    if (m_menu == nullptr || !m_menu->visible()) {
+      return {};
+    }
+    return {.x = m_menu->x(), .y = m_menu->y(), .width = m_menu->width(), .height = m_menu->height()};
+  }
+
+  Node* CaptureBar::focusRoot() const noexcept {
+    return m_menu != nullptr && m_menu->visible() ? static_cast<Node*>(m_menu) : static_cast<Node*>(m_bar);
+  }
+
+  Node* CaptureBar::bar() const noexcept { return m_bar; }
+
+  void CaptureBar::glass(std::vector<GlassCard>& cards) const {
+    const float s = m_uiScale * m_fit;
+    const auto card = [&](Flex* node, float radius, glass::Role role) {
+      if (node == nullptr || !node->visible()) {
+        return;
+      }
+      cards.push_back(GlassCard{
+          .rect = {node->x(), node->y(), node->width(), node->height()},
+          .radius = std::min(radius, node->height() * 0.5F),
+          .material = Style::islandGlass(),
+          .node = node,
+          .role = role,
+          .shadow = true,
+          .inkRoot = node,
+      });
+    };
+    card(m_bar, Style::scaledRadius((kButton * 0.5F + kBarPadding) * s), glass::Role::Panel);
+    card(m_menu, Style::scaledRadius(kMenuRadius * s), glass::Role::Menu);
+  }
+
+} // namespace capture

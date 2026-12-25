@@ -40,7 +40,8 @@ namespace capture_session {
   };
   using Target = std::variant<AreaTarget, WindowTarget, ScreenTarget, AllScreensTarget, EachScreenTarget>;
 
-  enum class PickMode : std::uint8_t { Area, Window, Screen };
+  // The overlay's capture bar, or one kind of pick without it.
+  enum class PickMode : std::uint8_t { Bar, Area, Screen };
   // A Print opens the overlay to pick, or takes a target that needs no pick.
   using PrintKind = std::variant<PickMode, Target>;
 
@@ -78,6 +79,11 @@ namespace capture_session {
     Target target;
     // Set when the choice also says where the picture goes; else the Print's outputs stay.
     std::optional<Outputs> outputs = std::nullopt;
+    // Seconds that the screens move on before the picture is taken.
+    std::uint8_t delay = 0;
+  };
+  struct CountdownDone {
+    SessionId session;
   };
   struct Cancelled {
     SessionId session;
@@ -113,8 +119,9 @@ namespace capture_session {
   };
 
   using Event = std::variant<
-      Print, ScreenRemoved, ScreenLocked, Deliver, StillReady, StillFailed, SelectionMade, Cancelled, ReadBackDone,
-      ReadBackFailed, ClipboardOffered, ClipboardFailed, EncodeDone, EncodeFailed, FileWritten, FileFailed>;
+      Print, ScreenRemoved, ScreenLocked, Deliver, StillReady, StillFailed, SelectionMade, Cancelled, CountdownDone,
+      ReadBackDone, ReadBackFailed, ClipboardOffered, ClipboardFailed, EncodeDone, EncodeFailed, FileWritten,
+      FileFailed>;
 
   // Effects: what the caller does.
   struct AskStill {
@@ -132,6 +139,13 @@ namespace capture_session {
     SessionId session;
   };
   struct FocusOverlay {
+    SessionId session;
+  };
+  struct StartCountdown {
+    SessionId session;
+    std::uint8_t seconds;
+  };
+  struct StopCountdown {
     SessionId session;
   };
   struct ReadBack {
@@ -180,8 +194,8 @@ namespace capture_session {
   };
 
   using Effect = std::variant<
-      AskStill, ReleaseStill, ShowOverlay, CloseOverlay, FocusOverlay, ReadBack, OfferClipboard, EndOffer, StartEncode,
-      OpenEditor, Publish, WriteFile, Saved, TellUser>;
+      AskStill, ReleaseStill, ShowOverlay, CloseOverlay, FocusOverlay, StartCountdown, StopCountdown, ReadBack,
+      OfferClipboard, EndOffer, StartEncode, OpenEditor, Publish, WriteFile, Saved, TellUser>;
 
   // States.
   struct Idle {
@@ -197,6 +211,13 @@ namespace capture_session {
     SessionId session;
     Outputs outputs;
     bool operator==(const Selecting&) const = default;
+  };
+  // Picked, waiting for the timer; no still is held.
+  struct Counting {
+    SessionId session;
+    Target target;
+    Outputs outputs;
+    bool operator==(const Counting&) const = default;
   };
   struct Reading {
     SessionId session;
@@ -247,7 +268,7 @@ namespace capture_session {
     bool operator==(const Delivering&) const = default;
   };
 
-  using Phase = std::variant<Idle, Stilling, Selecting, Reading, Delivering>;
+  using Phase = std::variant<Idle, Stilling, Selecting, Counting, Reading, Delivering>;
 
   struct State {
     Phase phase;

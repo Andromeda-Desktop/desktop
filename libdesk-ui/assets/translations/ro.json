@@ -72,8 +72,6 @@
     },
     "screenshot": {
       "annotate-export-failed": "Crearea imaginii adnotate a eșuat",
-      "choose-display": "Alege ecranul",
-      "confirm-region": "{copy} pentru a copia · {save} pentru a salva · Enter sau Space pentru valorile implicite · {cancel} pentru a anula · Trage pentru a reselecta",
       "fullscreen": "Ecran complet",
       "overlay-alloc-failed": "Nu s-a putut afișa suprapunerea pentru captură (memorie video GPU insuficientă?)",
       "region": "Selectează regiunea"
@@ -1607,13 +1605,6 @@
           "jxl": "JPEG XL",
           "png": "PNG",
           "webp": "WebP"
-        },
-        "region-modifier": {
-          "alt": "Alt",
-          "ctrl": "Ctrl",
-          "none": "Niciunul",
-          "shift": "Shift",
-          "super": "Super"
         }
       },
       "shell": {
@@ -3468,10 +3459,6 @@
           "description": "Închide după o salvare reușită din editor, inclusiv când acesta este deschis direct",
           "label": "Închide editorul după salvare"
         },
-        "screenshot-confirm-region": {
-          "description": "După desenarea unei regiuni, menține suprapunerea deschisă până când confirmi cu Enter sau Space",
-          "label": "Confirmă regiunea"
-        },
         "screenshot-copy-on-close": {
           "description": "Copiază imaginea adnotată în clipboard la închiderea editorului cu tasta de anulare sau butonul de închidere",
           "label": "Copiază la închidere"
@@ -3508,18 +3495,6 @@
           "description": "Calitatea compresiei pentru fișierele JPEG, WebP și JPEG XL; 100 salvează WebP și JPEG XL fără pierderi",
           "label": "Calitate"
         },
-        "screenshot-region-border-width": {
-          "description": "Lățimea chenarului din jurul regiunii selectate",
-          "label": "Grosimea chenarului regiunii"
-        },
-        "screenshot-region-dim-opacity": {
-          "description": "Opacitatea zonei întunecate din jurul regiunii selectate",
-          "label": "Opacitatea întunecării regiunii"
-        },
-        "screenshot-region-modifier": {
-          "description": "Modificator pentru a muta sau redimensiona o regiune selectată: trage cu butonul stâng pentru a muta, trage cu butonul drept pentru a redimensiona din treimile exterioare (colțurile redimensionează ambele axe). Niciunul (implicit) păstrează comportamentul simplu de tragere pentru ajustare",
-          "label": "Modificator mutare/redimensionare"
-        },
         "screenshot-remember-last-region": {
           "description": "Preselectează ultima regiune (inclusiv după anulare) la următoarea captură de regiune",
           "label": "Reține ultima regiune"
@@ -3531,14 +3506,6 @@
         "screenshot-show-cursor": {
           "description": "Include cursorul mouse-ului în capturile de ecran",
           "label": "Arată cursorul"
-        },
-        "screenshot-show-region-dimensions": {
-          "description": "Arată badge-ul cu dimensiunea în timpul redimensionării sau mutării unei regiuni",
-          "label": "Arată dimensiunile regiunii"
-        },
-        "screenshot-show-region-hint": {
-          "description": "Arată indiciul de confirmare cu comenzile rapide (Copiază, Salvează, Anulează) în timpul confirmării unei regiuni",
-          "label": "Arată indiciul regiunii"
         },
         "screenshot-skip-annotate-on-copy-save": {
           "description": "Copiază și Salvează în suprapunerea regiunii livrează imediat; Enter și Space deschid în continuare editorul",

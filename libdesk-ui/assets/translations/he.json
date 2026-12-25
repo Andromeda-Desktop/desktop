@@ -28,8 +28,6 @@
   },
   "bar": {
     "screenshot": {
-      "choose-display": "בחר תצוגה",
-      "confirm-region": "{copy} להעתקה · {save} לשמירה · Enter או Space לברירת מחדל · {cancel} לביטול · גרור לבחירה מחדש",
       "fullscreen": "מסך מלא",
       "overlay-alloc-failed": "לא ניתן להציג את שכבת צילום המסך (נגמר הזיכרון בכרטיס מסך?)",
       "region": "בחר אזור"
@@ -2945,10 +2943,6 @@
           "button": "איפוס",
           "description": "נקה את היסטוריית השימוש בחזית של אפליקציות שנשמרה",
           "label": "איפוס נתוני זמן מסך"
-        },
-        "screenshot-confirm-region": {
-          "description": "לאחר בחירת אזור, השאר את ה-overlay פתוח עד שתאשר באמצעות Enter או Space",
-          "label": "אשר אזור"
         },
         "screenshot-copy-to-clipboard": {
           "description": "הצב את קובץ ה-PNG שצולם בבחירת הלוח",

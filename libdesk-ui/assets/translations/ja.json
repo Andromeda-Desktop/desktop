@@ -72,8 +72,6 @@
     },
     "screenshot": {
       "annotate-export-failed": "注釈付き画像を生成できませんでした",
-      "choose-display": "画面を選択",
-      "confirm-region": "{copy}でコピー・{save}で保存・EnterまたはSpaceで既定の操作・{cancel}でキャンセル・ドラッグで再選択",
       "fullscreen": "全画面",
       "overlay-alloc-failed": "スクリーンショットのオーバーレイを表示できませんでした（GPUのビデオメモリ不足？）",
       "region": "範囲を選択"
@@ -2795,10 +2793,6 @@
         "screenshot-close-on-save": {
           "description": "エディターからの保存に成功したら閉じる。エディターを直接開いた場合も対象",
           "label": "保存後にエディターを閉じる"
-        },
-        "screenshot-confirm-region": {
-          "description": "範囲を描画した後、EnterまたはSpaceで確定するまでオーバーレイを開いたままにする",
-          "label": "範囲を確認する"
         },
         "screenshot-copy-to-clipboard": {
           "description": "撮影したPNGをクリップボードにコピー",

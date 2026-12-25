@@ -28,8 +28,6 @@
   },
   "bar": {
     "screenshot": {
-      "choose-display": "Tria la pantalla",
-      "confirm-region": "{copy} per copiar · {save} per desar · Retorn o Espai per als valors per defecte · {cancel} per cancel·lar · Arrossega per tornar a seleccionar",
       "fullscreen": "Pantalla completa",
       "overlay-alloc-failed": "No s'ha pogut mostrar la superposició de la captura de pantalla (la GPU no té memòria de vídeo?)",
       "region": "Selecciona la regió"
@@ -2917,10 +2915,6 @@
           "button": "Restableix",
           "description": "Esborra l'historial d'ús en primer pla per aplicació emmagatzemat",
           "label": "Restableix les dades de temps de pantalla"
-        },
-        "screenshot-confirm-region": {
-          "description": "Després de dibuixar una regió, manté la superposició oberta fins que confirmis amb Retorn o Espai",
-          "label": "Confirma la regió"
         },
         "screenshot-copy-to-clipboard": {
           "description": "Col·loca el PNG capturat a la selecció del porta-retalls",

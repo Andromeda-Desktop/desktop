@@ -894,8 +894,10 @@ _noctalia_source_paths = [
   'src/capture/screen_recorder.cpp',
   'src/capture/screenshot_backdrop.cpp',
   'src/capture/screenshot_service.cpp',
-  'src/capture/screenshot_region_overlay.cpp',
-  'src/capture/screenshot_region_badge.cpp',
+  'src/capture/capture_selection.cpp',
+  'src/capture/capture_overlay.cpp',
+  'src/capture/capture_overlay_countdown.cpp',
+  'src/capture/capture_bar.cpp',
   'src/capture/annotation_document.cpp',
   'src/capture/annotation_raster.cpp',
   'src/capture/annotation_overlay.cpp',
@@ -1543,7 +1545,6 @@ if build_tests
     'rounded_rect_region',
     'shell_palette',
     'shelf',
-    'screenshot_region_badge',
     'screenshot_ipc_request',
     'screenshot_backdrop',
     'scrollbar_geometry',
@@ -1689,9 +1690,17 @@ if build_tests
       'tests/capture_session_test.cpp', 'src/capture/capture_session.cpp', 'src/capture/capture_session_owner.cpp'
     ),
     include_directories: include_directories('src'),
+    dependencies: desk_ui_dep.partial_dependency(includes: true),
     override_options: ['b_ndebug=false'],
   )
   test('capture_session', capture_session_test_exe)
+
+  capture_selection_test_exe = executable('capture_selection_test',
+    sources: files('tests/capture_selection_test.cpp', 'src/capture/capture_selection.cpp'),
+    include_directories: include_directories('src'),
+    override_options: ['b_ndebug=false'],
+  )
+  test('capture_selection', capture_selection_test_exe)
 
   png_encoder_test_exe = executable('png_encoder_test',
     sources: files('tests/png_encoder_test.cpp'),

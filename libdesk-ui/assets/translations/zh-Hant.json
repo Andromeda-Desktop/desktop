@@ -28,8 +28,6 @@
   },
   "bar": {
     "screenshot": {
-      "choose-display": "選擇顯示器",
-      "confirm-region": "{copy} 複製 · {save} 儲存 · Enter 或 Space 預設值 · {cancel} 取消 · 拖曳重新選擇",
       "fullscreen": "全螢幕",
       "overlay-alloc-failed": "無法顯示截圖疊加層 ( GPU 記憶體不足? )",
       "region": "選擇區域"

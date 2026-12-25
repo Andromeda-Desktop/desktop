@@ -62,8 +62,6 @@
     },
     "screenshot": {
       "annotate-export-failed": "Échec de la création de l'image annotée",
-      "choose-display": "Choisir un écran",
-      "confirm-region": "{copy} pour copier · {save} pour sauvegarder · Entrée ou Espace pour les actions par défaut · {cancel} pour annuler · Cliquer et faire glisser pour resélectionner",
       "fullscreen": "Plein écran",
       "overlay-alloc-failed": "Ne peut pas afficher la capture d'écran (le GPU n'as plus de mémoire disponible ?)",
       "region": "Choisir une région"
@@ -1448,15 +1446,6 @@
         "top-center": "Haut centre",
         "top-left": "Haut gauche",
         "top-right": "Haut droit"
-      },
-      "screenshot": {
-        "region-modifier": {
-          "alt": "Alt",
-          "ctrl": "Ctrl",
-          "none": "Aucun",
-          "shift": "Maj",
-          "super": "Super"
-        }
       },
       "shell": {
         "panel-placement": {
@@ -2902,10 +2891,6 @@
           "description": "Ferme l'éditeur après avoir enregistré avec succès, y compris quand il a été ouvert directement",
           "label": "Fermer l'éditeur après avoir enregistré"
         },
-        "screenshot-confirm-region": {
-          "description": "Après avoir dessiné une région, garde l'Overlay ouvert jusqu'à confirmation avec Entrée ou Espace",
-          "label": "Confirmer la région"
-        },
         "screenshot-copy-to-clipboard": {
           "description": "Place l’image PNG capturée dans le presse-papiers",
           "label": "Copier dans le presse-papiers"
@@ -2929,10 +2914,6 @@
         "screenshot-pipe-to-command": {
           "description": "Transmet l’image PNG capturée à une commande via l’entrée standard",
           "label": "Transmettre à une commande"
-        },
-        "screenshot-region-modifier": {
-          "description": "Touche pour déplacer ou redimensionner une sélection: tirer vers la gauche pour déplacer, vers la droite pour redimensionner depuis les tiers extérieurs des bordures (les coins redimensionnent les deux bordures en même temps). « Aucun » (par défaut) préserve le comportement de base « tirer pour ajuster »",
-          "label": "Modificateur de mouvement et redimensionnement"
         },
         "screenshot-remember-last-region": {
           "description": "Pré-sélectionne la dernière région (dont la dernière après annulation) sur la prochaine capture région",

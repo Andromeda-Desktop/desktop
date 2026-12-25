@@ -28,8 +28,6 @@
   },
   "bar": {
     "screenshot": {
-      "choose-display": "Escolle a pantalla",
-      "confirm-region": "Intro ou Espazo para capturar · Esc para cancelar · arrastra para seleccionar de novo",
       "fullscreen": "Pantalla completa",
       "overlay-alloc-failed": "Non se puido mostrar a superposición de captura de pantalla (GPU coa memoria de vídeo chea?)",
       "region": "Seleccionar rexión"
@@ -2565,10 +2563,6 @@
           "button": "Restablecer",
           "description": "Borra o historial gardado de uso en primeiro plano por aplicación",
           "label": "Restablecer datos de tempo de pantalla"
-        },
-        "screenshot-confirm-region": {
-          "description": "Despois de debuxar unha rexión, mantén o overlay aberto ata que confirmes con Enter ou Espazo",
-          "label": "Confirmar rexión"
         },
         "screenshot-copy-to-clipboard": {
           "description": "Coloca o PNG capturado na selección do portapapeis",

@@ -111,6 +111,7 @@ The compositor holds every screen still while you choose what to take, so the pi
 
 | Action                       | Command                                               | Description                                                                                                                                                                      |
 | ---------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Screenshot bar               | <IpcCommand command="screenshot" />                   | Hold the screens still and choose an area, a window or a screen in the bar (bound to **Print**). See [the screenshot bar](/noctalia/bar/widgets/screenshot/#the-screenshot-bar). |
 | Region screenshot            | <IpcCommand command="screenshot-region" />            | Start interactive region capture (drag to select; press **Escape** to dismiss).                                                                                     |
 | Fullscreen screenshot        | <IpcCommand command="screenshot-fullscreen" />        | Capture the focused monitor (compositor-selected output, active toplevel, keyboard focus, or recent pointer).                                                                    |
 | Fullscreen (pick monitor)    | <IpcCommand command="screenshot-fullscreen pick" />   | Open the display picker on multi-monitor setups. On a single monitor, captures immediately.                                                                                      |
@@ -125,7 +126,7 @@ In picker mode, choose a connector from the top bar on any screen, or click the 
 
 ### Per-call options
 
-`screenshot-region`, `screenshot-fullscreen`, `screenshot-window`, `screenshot-annotate`, and `annotate` accept options that override the screenshot options for one invocation, so two keybinds for the same command can behave differently. Each call starts from the config and only the named keys change; a call without options behaves exactly as the config says. Options work from `noctalia msg`, compositor binds, and bar widget actions, and `noctalia msg <command> --help` lists them.
+`screenshot`, `screenshot-region`, `screenshot-fullscreen`, `screenshot-window`, `screenshot-annotate`, and `annotate` accept options that override the screenshot options for one invocation, so two keybinds for the same command can behave differently. Each call starts from the config and only the named keys change; a call without options behaves exactly as the config says. Options work from `noctalia msg`, compositor binds, and bar widget actions, and `noctalia msg <command> --help` lists them.
 
 | Option                                                             | `[shell.screenshot]` key                   |
 | ------------------------------------------------------------------ | ------------------------------------------ |

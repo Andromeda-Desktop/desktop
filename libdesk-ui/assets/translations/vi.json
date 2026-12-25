@@ -72,8 +72,6 @@
     },
     "screenshot": {
       "annotate-export-failed": "Dựng hình ảnh được ghi chú thất bại",
-      "choose-display": "Chọn màn hình",
-      "confirm-region": "{copy} để sao chép · {save} để lưu · Enter hoặc Space để dùng mặc định · {cancel} để hủy · Kéo để chọn lại",
       "fullscreen": "Toàn màn hình",
       "overlay-alloc-failed": "Không thể hiển thị lớp phủ chụp màn hình (GPU có thể đã hết bộ nhớ video?)",
       "region": "Chọn khu vực"
@@ -1573,15 +1571,6 @@
         "top-left": "Góc trên bên trái",
         "top-right": "Trên cùng bên phải"
       },
-      "screenshot": {
-        "region-modifier": {
-          "alt": "Alt",
-          "ctrl": "Ctrl",
-          "none": "Không",
-          "shift": "Shift",
-          "super": "Super"
-        }
-      },
       "shell": {
         "launcher-default-view": {
           "all": "Tất cả",
@@ -3010,9 +2999,6 @@
           "button": "Đặt lại",
           "description": "Xóa lịch sử sử dụng ứng dụng ở trạng thái đang chạy nền trước đã lưu",
           "label": "Đặt lại dữ liệu thời gian sử dụng"
-        },
-        "screenshot-confirm-region": {
-          "label": "Xác nhận khu vực"
         },
         "screenshot-copy-to-clipboard": {
           "description": "Sao chép ảnh PNG đã chụp vào khay nhớ tạm.",

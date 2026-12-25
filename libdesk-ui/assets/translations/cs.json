@@ -28,8 +28,6 @@
   },
   "bar": {
     "screenshot": {
-      "choose-display": "Vyberte displej",
-      "confirm-region": "Enter nebo Space pro zachycení · Esc pro zrušení · označit tažením",
       "fullscreen": "Celá obrazovka",
       "region": "Vybrat oblast"
     },
@@ -2462,10 +2460,6 @@
           "button": "Obnovit",
           "description": "Vymazat uloženou historii využití aplikací v popředí",
           "label": "Obnovit data o době u obrazovky"
-        },
-        "screenshot-confirm-region": {
-          "description": "Po vykreslení oblasti ponechat překrytí otevřené, dokud nepotvrdíte klávesou Enter nebo mezerníkem",
-          "label": "Potvrdit oblast"
         },
         "screenshot-copy-to-clipboard": {
           "description": "Umístit zachycený PNG do výběru schránky",

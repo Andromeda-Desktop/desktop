@@ -93,6 +93,7 @@ namespace settings {
       return rest == "files" ? "Files" : humanize(rest);
     }
     static const std::map<std::string_view, std::string_view> kNames{
+        {"screenshot", "Screenshot"},
         {"screenshot-region", "Screenshot of an Area"},    {"screenshot-fullscreen", "Screenshot of the Screen"},
         {"screenshot-window", "Screenshot of a Window"},   {"screenshot-annotate", "Screenshot and Annotate"},
         {"screen-record-toggle", "Record the Screen"},     {"volume-up", "Volume Up"},
@@ -142,11 +143,12 @@ namespace settings {
   }
 
   std::span<const std::string_view> shellActions() {
-    static constexpr std::array<std::string_view, 26> kShell{
+    static constexpr std::array<std::string_view, 27> kShell{
         "panel-toggle launcher",       "panel-toggle launcher /emo",  "panel-toggle clipboard",
         "panel-toggle control-center", "panel-toggle notification-center", "panel-toggle session",
         "panel-open wallpaper",        "settings-open",               "activity-open",
-        "window-switcher",             "session lock",                "screenshot-region",
+        "window-switcher",             "session lock",                "screenshot",
+        "screenshot-region",
         "screenshot-fullscreen",       "screenshot-window",           "screenshot-annotate",
         "screen-record-toggle",        "volume-up",                   "volume-down",
         "volume-mute",                 "mic-mute",                    "media toggle",

@@ -72,8 +72,6 @@
     },
     "screenshot": {
       "annotate-export-failed": "Falha ao construir a imagem anotada",
-      "choose-display": "Escolha o monitor",
-      "confirm-region": "{copy} para copiar · {save} para salvar · Enter ou Espaço para padrões · {cancel} para cancelar · Arraste para reselecionar",
       "fullscreen": "Tela cheia",
       "overlay-alloc-failed": "Não foi possível mostrar a camada de captura de tela (GPU sem memória disponível?",
       "region": "Selecione a área"
@@ -1607,13 +1605,6 @@
           "jxl": "JPEG XL",
           "png": "PNG",
           "webp": "WebP"
-        },
-        "region-modifier": {
-          "alt": "Alt",
-          "ctrl": "Ctrl",
-          "none": "Nenhuma",
-          "shift": "Shift",
-          "super": "Super"
         }
       },
       "shell": {
@@ -3468,10 +3459,6 @@
           "description": "Fechar depois de salvar com sucesso à partir do editor, incluindo quando aberto diretamente",
           "label": "Fecha Editor Depois de Salvar"
         },
-        "screenshot-confirm-region": {
-          "description": "Depois de desenhar uma região, manter o overlay aberto até confirmar com Enter ou Espaço",
-          "label": "Confirmar Região"
-        },
         "screenshot-copy-on-close": {
           "description": "Copiar a imagem anotada para a área de transferência ao fechar o editor com a tecla de cancelar ou o botão de fechar",
           "label": "Copiar ao Fechar"
@@ -3508,18 +3495,6 @@
           "description": "Qualidade de compressão para arquivo JPEG, WebP e JPEG XL; 100 salva WebP e JPEG XL \"losslessly\"",
           "label": "Qualidade"
         },
-        "screenshot-region-border-width": {
-          "description": "Largura da borda ao redor da região selecionada",
-          "label": "Largura de Borda da Região"
-        },
-        "screenshot-region-dim-opacity": {
-          "description": "Opacidade da área escurecida ao redor da região selecionada",
-          "label": "Opacidade do Escurecimento da Região"
-        },
-        "screenshot-region-modifier": {
-          "description": "Modificador para mover ou redimensionar uma região selecionada: arraste com o botão esquerdo para mover, arraste com o botão direito para redimensionar a partir dos terços externos (os cantos redimensionam em ambos os eixos). Nenhuma opção (padrão) mantém o comportamento padrão de arrastar para ajustar",
-          "label": "Modificador de Movimento/Redimensionamento"
-        },
         "screenshot-remember-last-region": {
           "description": "Pré-selecionar a última região(incluindo depois de cancelar) na próxima captura de tela por região",
           "label": "Lembrar Última Região"
@@ -3531,14 +3506,6 @@
         "screenshot-show-cursor": {
           "description": "Incluir o ponteiro do mouse nas capturas de tela",
           "label": "Mostrar Cursor"
-        },
-        "screenshot-show-region-dimensions": {
-          "description": "Mostrar o emblema de tamanho enquanto redimensiona ou move uma região",
-          "label": "Mostrar Dimensões da Região"
-        },
-        "screenshot-show-region-hint": {
-          "description": "Mostrar a dica de confirmação com atalhos de teclado (Copiar, Salvar, Cancelar) enquanto confirma uma região",
-          "label": "Mostrar Sugestão de Região "
         },
         "screenshot-skip-annotate-on-copy-save": {
           "description": "Copia e Salva na região do overlay é entregue imediatamente; Enter ou Espaço continuam abrindo o editor",

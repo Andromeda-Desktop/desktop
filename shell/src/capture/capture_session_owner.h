@@ -2,6 +2,7 @@
 
 #include "capture/capture_session.h"
 #include "capture/screenshot_image.h"
+#include "render/core/texture_handle.h"
 
 #include <cstdint>
 #include <deque>
@@ -26,6 +27,8 @@ namespace capture {
     capture_session::Outputs outputs{.clipboard = false, .file = false};
     // The pointer is part of the picture.
     bool pointer = false;
+    // The user may still change `pointer` while picking.
+    bool adjustable = false;
     std::shared_ptr<const CaptureSettings> settings;
     // The file of the picture, also the name that the user's command is told. Set once the target is known.
     std::optional<std::filesystem::path> path;
@@ -48,6 +51,36 @@ namespace capture {
     ScreenshotImage image;
   };
 
+  // What a still holds, for the overlay to show and to pick from. The textures live as long as the still.
+  struct HeldView {
+    struct Screen {
+      // The connector name.
+      std::string output;
+      // Buffer pixels for each logical one.
+      double scale = 1.0;
+      // Of the held buffer, which is in the screen's own orientation.
+      int width = 0;
+      int height = 0;
+      std::int32_t transform = 0;
+      // The held pixels; no id when they would not show in their own colours.
+      TextureId texture;
+    };
+    struct Window {
+      std::string identifier;
+      // In global logical coordinates, with the title bar.
+      LogicalRect box;
+      int cornerRadius = 0;
+      // Bottom first.
+      std::uint32_t stacking = 0;
+      // Premultiplied alpha.
+      TextureId texture;
+    };
+    std::vector<Screen> screens;
+    std::vector<Window> windows;
+    // The screens go on under the overlay, which then draws each held picture as its own ground.
+    bool live = false;
+  };
+
   // The screens of one session, held still while this object lives. Any of its callbacks may destroy it, and none
   // runs after that.
   class HeldStill {
@@ -62,6 +95,8 @@ namespace capture {
     read(const capture_session::Target& target, bool pointer, bool toggle, std::function<void(Pictures)> done) = 0;
     // A layer surface of this client that is drawn over the held picture of its screen.
     virtual void addOverlay(wl_surface* surface) = 0;
+    // Nothing for a still that holds no pixels of its own.
+    [[nodiscard]] virtual HeldView view() const { return {}; }
   };
 
   struct StillFailure {
@@ -87,6 +122,9 @@ namespace capture {
     virtual void show(capture_session::SessionId session, capture_session::PickMode mode, HeldStill& still) = 0;
     virtual void close(capture_session::SessionId session) = 0;
     virtual void focus(capture_session::SessionId session) = 0;
+    // Shows the timer; answers with CaptureSession::countedDown() or cancelled().
+    virtual void countDown(capture_session::SessionId session, std::uint8_t seconds) = 0;
+    virtual void stopCountdown(capture_session::SessionId session) = 0;
   };
 
   class ClipboardPort {
@@ -152,8 +190,11 @@ namespace capture {
     void deliver(ScreencopyImage image, CaptureJob job);
     void selected(
         capture_session::SessionId session, capture_session::Target target,
-        std::optional<capture_session::Outputs> outputs = std::nullopt
+        std::optional<capture_session::Outputs> outputs = std::nullopt, std::uint8_t delay = 0
     );
+    // What the user changed about the picture while picking it, before selected().
+    void adjust(capture_session::SessionId session, bool pointer, std::shared_ptr<const CaptureSettings> settings);
+    void countedDown(capture_session::SessionId session);
     void cancelled(capture_session::SessionId session);
     void screenLocked();
     // Closes the overlay and releases every still; nothing is heard from the session afterwards.

@@ -28,8 +28,6 @@
   },
   "bar": {
     "screenshot": {
-      "choose-display": "Monitor auswählen",
-      "confirm-region": "{copy} zum Kopieren · {save} zum Speichern · Eingabe oder Leertaste für Standards · {cancel} zum Abbrechen · Ziehen zum Neuauswählen",
       "fullscreen": "Vollbild",
       "overlay-alloc-failed": "Screenshot-Overlay konnte nicht angezeigt werden (GPU hat keinen Videospeicher mehr?)",
       "region": "Bereich auswählen"
@@ -2957,10 +2955,6 @@
           "button": "Zurücksetzen",
           "description": "Lösche den gespeicherten Verlauf der App-Vordergrundnutzung",
           "label": "Bildschirmzeitdaten zurücksetzen"
-        },
-        "screenshot-confirm-region": {
-          "description": "Halte nach dem Auswählen eines Bereichs das Overlay geöffnet, bis du mit Enter oder Leertaste bestätigst",
-          "label": "Bereich bestätigen"
         },
         "screenshot-copy-to-clipboard": {
           "description": "Lege die erfasste PNG-Datei in die Auswahl der Zwischenablage",

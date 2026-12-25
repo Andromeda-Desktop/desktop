@@ -1,10 +1,10 @@
 // Model and table tests of the capture session core and of its owner.
 //
 // Model: seeded random commands, replies (also late, repeated, unknown and unasked ones) and a small world that carries
-// out the effects. Invariants after every step: at most one overlay, and only while selecting; at most one live still,
-// held only by the session that needs it; no reply changes another session; a reply that nothing asked for changes
-// nothing; a newer picture's offer is never followed by an older one's; after the world answers all requests, every
-// session ended as delivered, opened in the editor, cancelled or with one message.
+// out the effects. Invariants after every step: at most one overlay, and only while selecting; a countdown only while
+// counting; at most one live still, held only by the session that needs it; no reply changes another session; a reply
+// that nothing asked for changes nothing; a newer picture's offer is never followed by an older one's; after the world
+// answers all requests, every session ended as delivered, opened in the editor, cancelled or with one message.
 //
 // Owner: the same random run through capture::CaptureSession over fake ports, which see the effects as calls.
 #include "capture/capture_session.h"
@@ -60,6 +60,7 @@ namespace {
             [](const Idle&) { return "Idle"; },
             [](const Stilling&) { return "Stilling"; },
             [](const Selecting&) { return "Selecting"; },
+            [](const Counting&) { return "Counting"; },
             [](const Reading&) { return "Reading"; },
             [](const Delivering&) { return "Delivering"; },
         },
@@ -78,6 +79,7 @@ namespace {
             [](const StillFailed&) { return "StillFailed"; },
             [](const SelectionMade&) { return "SelectionMade"; },
             [](const Cancelled&) { return "Cancelled"; },
+            [](const CountdownDone&) { return "CountdownDone"; },
             [](const ReadBackDone&) { return "ReadBackDone"; },
             [](const ReadBackFailed&) { return "ReadBackFailed"; },
             [](const ClipboardOffered&) { return "ClipboardOffered"; },
@@ -99,6 +101,8 @@ namespace {
             [](const ShowOverlay&) { return "ShowOverlay"; },
             [](const CloseOverlay&) { return "CloseOverlay"; },
             [](const FocusOverlay&) { return "FocusOverlay"; },
+            [](const StartCountdown&) { return "StartCountdown"; },
+            [](const StopCountdown&) { return "StopCountdown"; },
             [](const ReadBack&) { return "ReadBack"; },
             [](const OfferClipboard&) { return "OfferClipboard"; },
             [](const EndOffer&) { return "EndOffer"; },
@@ -155,7 +159,7 @@ namespace {
 
   // ---- table -----------------------------------------------------------------------------------------------------
 
-  constexpr std::size_t kPhases = 5;
+  constexpr std::size_t kPhases = 6;
   static_assert(std::variant_size_v<Phase> == kPhases, "a new state needs a column in the table");
 
   constexpr SessionId kHeld = 5;
@@ -170,6 +174,8 @@ namespace {
     case 2:
       return Selecting{.session = kHeld, .outputs = kBoth};
     case 3:
+      return Counting{.session = kHeld, .target = AllScreensTarget{}, .outputs = kBoth};
+    case 4:
       return Reading{.session = kHeld, .outputs = kBoth};
     default:
       return Delivering{.delivery = {.session = kHeld, .copy = Offering{}, .file = Encoding{.toFile = true}}};
@@ -184,6 +190,7 @@ namespace {
   Event sample(std::type_identity<StillFailed>) { return StillFailed{kHeld, "no still"}; }
   Event sample(std::type_identity<SelectionMade>) { return SelectionMade{kHeld, AllScreensTarget{}}; }
   Event sample(std::type_identity<Cancelled>) { return Cancelled{kHeld}; }
+  Event sample(std::type_identity<CountdownDone>) { return CountdownDone{kHeld}; }
   Event sample(std::type_identity<ReadBackDone>) { return ReadBackDone{kHeld}; }
   Event sample(std::type_identity<ReadBackFailed>) { return ReadBackFailed{kHeld, "no pixels"}; }
   Event sample(std::type_identity<ClipboardOffered>) { return ClipboardOffered{kHeld}; }
@@ -207,27 +214,30 @@ namespace {
     std::array<const char*, kPhases> cells;
   };
 
-  // Columns: Idle, Stilling, Selecting, Reading, Delivering.
+  // Columns: Idle, Stilling, Selecting, Counting, Reading, Delivering.
   constexpr auto kTable = std::to_array<Row>({
-      {"Print", {"Stilling|AskStill", "-", "Selecting|FocusOverlay", "-", "Stilling|AskStill"}},
-      {"ScreenRemoved", {"-", "Idle|ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-"}},
-      {"ScreenLocked", {"-", "Idle|ReleaseStill", "Idle|CloseOverlay,ReleaseStill", "-", "-"}},
+      {"Print", {"Stilling|AskStill", "-", "Selecting|FocusOverlay", "-", "-", "Stilling|AskStill"}},
+      {"ScreenRemoved", {"-", "Idle|ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-", "-"}},
+      {"ScreenLocked",
+       {"-", "Idle|ReleaseStill", "Idle|CloseOverlay,ReleaseStill", "Idle|StopCountdown", "-", "-"}},
       {"Deliver",
        {"Delivering|OfferClipboard,StartEncode", "Stilling|OfferClipboard,StartEncode",
-        "Selecting|OfferClipboard,StartEncode", "Reading|OfferClipboard,StartEncode",
-        "Delivering|OfferClipboard,StartEncode"}},
-      {"StillReady", {"Idle|ReleaseStill", "Selecting|ShowOverlay", "-", "-", "Delivering|ReleaseStill"}},
-      {"StillFailed", {"-", "Idle|ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-"}},
-      {"SelectionMade", {"-", "-", "Reading|CloseOverlay,ReadBack", "-", "-"}},
-      {"Cancelled", {"-", "Idle|ReleaseStill", "Idle|CloseOverlay,ReleaseStill", "-", "-"}},
-      {"ReadBackDone", {"-", "-", "-", "Delivering|ReleaseStill,OfferClipboard,StartEncode", "-"}},
-      {"ReadBackFailed", {"-", "-", "-", "Idle|ReleaseStill,TellUser", "-"}},
-      {"ClipboardOffered", {"-", "-", "-", "-", "Delivering|"}},
-      {"ClipboardFailed", {"-", "-", "-", "-", "Delivering|"}},
-      {"EncodeDone", {"-", "-", "-", "-", "Delivering|Publish,WriteFile"}},
-      {"EncodeFailed", {"-", "-", "-", "-", "Idle|EndOffer,TellUser"}},
-      {"FileWritten", {"-", "-", "-", "-", "-"}},
-      {"FileFailed", {"-", "-", "-", "-", "-"}},
+        "Selecting|OfferClipboard,StartEncode", "Counting|OfferClipboard,StartEncode",
+        "Reading|OfferClipboard,StartEncode", "Delivering|OfferClipboard,StartEncode"}},
+      {"StillReady",
+       {"Idle|ReleaseStill", "Selecting|ShowOverlay", "-", "Counting|ReleaseStill", "-", "Delivering|ReleaseStill"}},
+      {"StillFailed", {"-", "Idle|ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-", "-"}},
+      {"SelectionMade", {"-", "-", "Reading|CloseOverlay,ReadBack", "-", "-", "-"}},
+      {"Cancelled", {"-", "Idle|ReleaseStill", "Idle|CloseOverlay,ReleaseStill", "Idle|StopCountdown", "-", "-"}},
+      {"CountdownDone", {"-", "-", "-", "Stilling|AskStill", "-", "-"}},
+      {"ReadBackDone", {"-", "-", "-", "-", "Delivering|ReleaseStill,OfferClipboard,StartEncode", "-"}},
+      {"ReadBackFailed", {"-", "-", "-", "-", "Idle|ReleaseStill,TellUser", "-"}},
+      {"ClipboardOffered", {"-", "-", "-", "-", "-", "Delivering|"}},
+      {"ClipboardFailed", {"-", "-", "-", "-", "-", "Delivering|"}},
+      {"EncodeDone", {"-", "-", "-", "-", "-", "Delivering|Publish,WriteFile"}},
+      {"EncodeFailed", {"-", "-", "-", "-", "-", "Idle|EndOffer,TellUser"}},
+      {"FileWritten", {"-", "-", "-", "-", "-", "-"}},
+      {"FileFailed", {"-", "-", "-", "-", "-", "-"}},
   });
   static_assert(kTable.size() == std::variant_size_v<Event>, "a new event needs a row in the table");
 
@@ -413,6 +423,41 @@ namespace {
     );
   }
 
+  // A pick with a timer: the still goes, a new one is taken when the countdown ends, and that one is read.
+  void testTimer() {
+    g_where = "timer";
+    const Target area = AreaTarget{.rect = {.x = 1, .y = 2, .width = 30, .height = 40}};
+    constexpr Outputs kFile{.clipboard = false, .file = true};
+    Transition step = upToReadBack(PickMode::Bar, kBoth);
+    const SessionId session = step.state.lastSession;
+    step = transition(
+        step.state, SelectionMade{.session = session, .target = area, .outputs = kFile, .delay = 5}
+    );
+    const auto* start = only<StartCountdown>(step.effects);
+    check(
+        std::holds_alternative<Counting>(step.state.phase)
+            && names(step.effects) == "CloseOverlay,ReleaseStill,StartCountdown"
+            && start != nullptr
+            && start->seconds == 5,
+        "no countdown: " + names(step.effects)
+    );
+    step = transition(step.state, CountdownDone{session});
+    const SessionId timed = step.state.lastSession;
+    check(
+        names(step.effects) == "AskStill" && timed != session, "no still after the countdown: " + names(step.effects)
+    );
+    check(
+        only<ReadBack>(transition(step.state, StillReady{session}).effects) == nullptr,
+        "an answer about the first still passed for the second"
+    );
+    step = transition(step.state, StillReady{timed});
+    const auto* read = only<ReadBack>(step.effects);
+    check(
+        names(step.effects) == "ReadBack" && read != nullptr && read->target == area && read->outputs == kFile,
+        "the choice is not read after the countdown: " + names(step.effects)
+    );
+  }
+
   // A Print and an editor's delivery, finishing in every order: the clipboard is offered to the newer picture only, or
   // to the older one first.
   void testClipboardOrder() {
@@ -487,7 +532,7 @@ namespace {
     std::mt19937 m_rng;
   };
 
-  enum class Request { Still, Overlay, ReadBack, Clipboard, Encode, File };
+  enum class Request { Still, Overlay, Countdown, ReadBack, Clipboard, Encode, File };
 
   struct Session {
     Outputs outputs{.clipboard = false, .file = false};
@@ -515,7 +560,7 @@ namespace {
     int delivered = 0;
   };
 
-  using Data = std::variant<Stilling, Selecting, Reading, Delivery>;
+  using Data = std::variant<Stilling, Selecting, Counting, Reading, Delivery>;
   using Sessions = std::map<SessionId, std::vector<Data>>;
 
   Sessions sessionsIn(const State& state) {
@@ -525,6 +570,7 @@ namespace {
             [](const Idle&) {},
             [&](const Stilling& s) { out[s.session].push_back(s); },
             [&](const Selecting& s) { out[s.session].push_back(s); },
+            [&](const Counting& s) { out[s.session].push_back(s); },
             [&](const Reading& s) { out[s.session].push_back(s); },
             [&](const Delivering& s) { out[s.delivery.session].push_back(s.delivery); },
         },
@@ -544,10 +590,25 @@ namespace {
             [](const Selecting& s) -> std::optional<SessionId> { return s.session; },
             [](const Reading& s) -> std::optional<SessionId> { return s.session; },
             [](const Idle&) -> std::optional<SessionId> { return std::nullopt; },
+            [](const Counting&) -> std::optional<SessionId> { return std::nullopt; },
             [](const Delivering&) -> std::optional<SessionId> { return std::nullopt; },
         },
         phase
     );
+  }
+
+  // The session that a cancel or a lock ends.
+  std::optional<SessionId> unpicked(const Phase& phase) {
+    if (const auto* stilling = std::get_if<Stilling>(&phase)) {
+      return stilling->session;
+    }
+    if (const auto* selecting = std::get_if<Selecting>(&phase)) {
+      return selecting->session;
+    }
+    if (const auto* counting = std::get_if<Counting>(&phase)) {
+      return counting->session;
+    }
+    return std::nullopt;
   }
 
   class World {
@@ -584,8 +645,10 @@ namespace {
         feed(m_dice.chance(50) ? Event{ScreenRemoved{}} : Event{ScreenLocked{}}, false);
       } else if (roll < 75) {
         // Escape before the overlay has asked for anything.
-        if (const auto holder = stillHolder(m_state.phase)) {
+        if (const auto holder = unpicked(m_state.phase)) {
           feed(Cancelled{*holder}, false);
+        } else if (const auto reading = stillHolder(m_state.phase)) {
+          feed(Cancelled{*reading}, false);
         }
       } else if (roll < 78) {
         if (!m_stills.empty()) {
@@ -606,7 +669,7 @@ namespace {
       const auto waits = [&](Request request) {
         return std::ranges::find(m_pending, std::pair{request, id}) != m_pending.end();
       };
-      switch (m_dice.pick(8)) {
+      switch (m_dice.pick(9)) {
       case 0:
         if (!waits(Request::Still)) {
           feed(StillReady{id}, true);
@@ -642,8 +705,13 @@ namespace {
           feed(StillFailed{id, "x"}, true);
         }
         break;
+      case 7:
+        if (!waits(Request::Countdown)) {
+          feed(CountdownDone{id}, true);
+        }
+        break;
       default:
-        if (stillHolder(m_state.phase) != id) {
+        if (stillHolder(m_state.phase) != id && unpicked(m_state.phase) != id) {
           feed(Cancelled{id}, true);
         }
         break;
@@ -667,7 +735,13 @@ namespace {
               .session = id,
               .target = m_dice.randomTarget(),
               .outputs = m_dice.chance(30) ? std::optional(m_dice.randomOutputs()) : std::nullopt,
+              .delay = static_cast<std::uint8_t>(m_dice.chance(30) ? 3 : 0),
           };
+        }
+        break;
+      case Request::Countdown:
+        if (ok) {
+          reply = CountdownDone{id};
         }
         break;
       case Request::ReadBack:
@@ -699,10 +773,9 @@ namespace {
       // A locked screen ends the unpicked session as its user cancelling it would.
       const auto* cancel = std::get_if<Cancelled>(&event);
       const bool locked = std::holds_alternative<ScreenLocked>(event);
-      const bool picking =
-          std::holds_alternative<Stilling>(before.phase) || std::holds_alternative<Selecting>(before.phase);
-      if (picking && (locked || (cancel != nullptr && stillHolder(before.phase) == cancel->session))) {
-        m_sessions[*stillHolder(before.phase)].cancelled = true;
+      const bool picking = unpicked(before.phase).has_value();
+      if (picking && (locked || (cancel != nullptr && unpicked(before.phase) == cancel->session))) {
+        m_sessions[*unpicked(before.phase)].cancelled = true;
         ++m_coverage.cancelled;
       }
       // A reply that carries a still hands the world a live one, whoever asked.
@@ -710,8 +783,23 @@ namespace {
         m_stills.insert(ready->session);
       }
 
+      // A countdown that ran out is over without a word.
+      const auto* counted = std::get_if<CountdownDone>(&event);
+      const bool timed = counted != nullptr && !mustBeIgnored && unpicked(before.phase) == counted->session;
+      if (timed) {
+        m_countdowns.erase(counted->session);
+      }
+
       Transition after = transition(m_state, event);
       m_state = std::move(after.state);
+      // The picture goes on under the id of its new session.
+      if (timed) {
+        auto entry = m_sessions.extract(counted->session);
+        if (!entry.empty()) {
+          entry.key() = m_state.lastSession;
+          m_sessions.insert(std::move(entry));
+        }
+      }
       if (const auto* delivery = std::get_if<Deliver>(&event)) {
         m_sessions[m_state.lastSession].outputs = delivery->outputs;
         m_coverage.deliveriesOverPick += picking ? 1 : 0;
@@ -728,8 +816,10 @@ namespace {
       const Sessions was = sessionsIn(before);
       const Sessions is = sessionsIn(m_state);
       if (reply) {
+        // The end of a countdown starts the session of its picture.
+        const SessionId acted = std::holds_alternative<CountdownDone>(event) ? m_state.lastSession : *reply;
         for (const Effect& effect : after.effects) {
-          check(sessionOf(effect) == *reply, "a reply acted on another session: " + what + " " + name(effect));
+          check(sessionOf(effect) == acted, "a reply acted on another session: " + what + " " + name(effect));
         }
       }
       if (reply || std::holds_alternative<Print>(event) || std::holds_alternative<Deliver>(event)) {
@@ -759,10 +849,25 @@ namespace {
       std::visit(
           Overload{
               [&](const AskStill& e) {
-                once("AskStill", e.session, what);
-                m_sessions[e.session].outputs = std::get<Print>(event).outputs;
+                if (const auto* print = std::get_if<Print>(&event)) {
+                  once("AskStill", e.session, what);
+                  m_sessions[e.session].outputs = print->outputs;
+                } else {
+                  once("AskStill after the timer", e.session, what);
+                  check(std::holds_alternative<CountdownDone>(event), "a still nobody waits for: " + what);
+                }
                 m_stills.insert(e.session);
                 m_pending.emplace_back(Request::Still, e.session);
+              },
+              [&](const StartCountdown& e) {
+                once("StartCountdown", e.session, what);
+                check(e.seconds > 0, "an empty countdown: " + what);
+                m_countdowns.insert(e.session);
+                m_pending.emplace_back(Request::Countdown, e.session);
+              },
+              [&](const StopCountdown& e) {
+                check(m_countdowns.erase(e.session) == 1, "stopped a countdown that does not run: " + what);
+                std::erase(m_pending, std::pair{Request::Countdown, e.session});
               },
               [&](const ReleaseStill& e) { m_stills.erase(e.session); },
               [&](const ShowOverlay& e) {
@@ -838,6 +943,12 @@ namespace {
         overlay.insert(selecting->session);
       }
       check(m_overlays == overlay, "the overlay does not follow the selection: " + what);
+
+      std::set<SessionId> countdown;
+      if (const auto* counting = std::get_if<Counting>(&m_state.phase)) {
+        countdown.insert(counting->session);
+      }
+      check(m_countdowns == countdown, "the countdown does not follow the state: " + what);
 
       std::set<SessionId> still;
       if (const auto holder = stillHolder(m_state.phase)) {
@@ -918,6 +1029,7 @@ namespace {
     std::vector<Event> m_answered;
     std::set<SessionId> m_stills;
     std::set<SessionId> m_overlays;
+    std::set<SessionId> m_countdowns;
     std::set<SessionId> m_offers;
     SessionId m_newestOffer = 0;
     std::set<std::pair<std::string, SessionId>> m_done;
@@ -1002,17 +1114,19 @@ namespace {
   private:
     using StillDone = std::function<void(std::optional<capture::StillFailure>)>;
 
+    // `take` numbers the stills: a timer takes a second one for the same job.
     class FakeStill final : public capture::HeldStill {
     public:
-      FakeStill(OwnerWorld& world, int serial) : m_world(world), m_serial(serial) {}
-      ~FakeStill() override { m_world.released(m_serial); }
+      FakeStill(OwnerWorld& world, int take, int serial) : m_world(world), m_take(take), m_serial(serial) {}
+      ~FakeStill() override { m_world.released(m_take); }
       void read(const Target& target, bool /*pointer*/, bool /*toggle*/, std::function<void(Pictures)> done) override {
-        m_world.read(m_serial, std::holds_alternative<EachScreenTarget>(target), std::move(done));
+        m_world.read(m_take, m_serial, std::holds_alternative<EachScreenTarget>(target), std::move(done));
       }
       void addOverlay(wl_surface* /*surface*/) override {}
 
     private:
       OwnerWorld& m_world;
+      int m_take;
       int m_serial;
     };
 
@@ -1020,6 +1134,8 @@ namespace {
       Request request;
       int serial;
       std::function<void()> answer;
+      // The still that the request belongs to, for the two that end with it.
+      int take = 0;
     };
 
     static capture::Picture pictureOf(int serial, std::string output) {
@@ -1071,8 +1187,10 @@ namespace {
       } else if (roll < 77) {
         m_owner->screenLocked();
       } else if (roll < 80) {
-        if (const auto holder = stillHolder(m_owner->state().phase)) {
+        if (const auto holder = unpicked(m_owner->state().phase)) {
           m_owner->cancelled(*holder);
+        } else if (const auto reading = stillHolder(m_owner->state().phase)) {
+          m_owner->cancelled(*reading);
         }
       } else if (roll < 84) {
         // The compositor gives up on a still, also one that it had already handed over.
@@ -1096,9 +1214,10 @@ namespace {
       }
       if (m_dice.chance(30)) {
         const SessionId id = m_dice.pick(static_cast<unsigned>(m_owner->state().lastSession) + 4);
-        if (stillHolder(m_owner->state().phase) != id) {
+        if (stillHolder(m_owner->state().phase) != id && unpicked(m_owner->state().phase) != id) {
           m_owner->cancelled(id);
           m_owner->selected(id, m_dice.randomTarget());
+          m_owner->countedDown(id);
         }
       }
     }
@@ -1120,7 +1239,8 @@ namespace {
       }
       m_abandoned += late.empty() ? 0 : 1;
       m_owner.reset();
-      check(m_stills.empty() && m_overlays.empty(), "a still or an overlay outlived the owner");
+      check(m_stills.empty() && m_overlays.empty() && m_countdowns.empty(),
+            "a still, an overlay or a countdown outlived the owner");
       m_gone = true;
       for (const auto& answer : late) {
         answer();
@@ -1132,39 +1252,84 @@ namespace {
     // capture::StillPort
     std::unique_ptr<capture::HeldStill> take(bool /*pointer*/, bool /*toggle*/, StillDone done) override {
       alive("take");
-      const SessionId session = m_owner->state().lastSession;
-      // The job of this Print is the newest one.
-      const int serial = m_serial;
+      const SessionId session = std::get<Stilling>(m_owner->state().phase).session;
+      // The job of a Print is the newest one; a still after the timer belongs to the job that the session has.
+      int serial = m_serial;
+      for (const auto& [id, job] : m_jobs) {
+        if (job.session == session) {
+          serial = id;
+        }
+      }
       m_jobs[serial].session = session;
-      m_stills[serial] = done;
-      m_pending.push_back({Request::Still, serial, [this, serial, done] {
+      const int take = ++m_takes;
+      m_stills[take] = done;
+      m_pending.push_back({Request::Still, serial,
+                           [this, take, done] {
                              const bool ok = m_dice.chance(80);
-                             const auto answer = [this, serial, done, ok] {
-                               if (m_stills.contains(serial)) {
+                             const auto answer = [this, take, done, ok] {
+                               if (m_stills.contains(take)) {
                                  done(ok ? std::nullopt : std::optional(capture::StillFailure{.reason = "still"}));
                                }
                              };
                              answer();
                              m_answered.push_back(answer);
-                           }});
-      return std::make_unique<FakeStill>(*this, serial);
+                           },
+                           take});
+      return std::make_unique<FakeStill>(*this, take, serial);
     }
 
-    void released(int serial) {
-      m_stills.erase(serial);
-      std::erase_if(m_pending, [serial](const Pending& p) {
-        return p.serial == serial && (p.request == Request::Still || p.request == Request::ReadBack);
+    void released(int take) {
+      m_stills.erase(take);
+      std::erase_if(m_pending, [take](const Pending& p) {
+        return p.take == take && (p.request == Request::Still || p.request == Request::ReadBack);
       });
     }
 
-    void read(int serial, bool each, std::function<void(capture::HeldStill::Pictures)> done) {
-      m_pending.push_back({Request::ReadBack, serial, [this, serial, each, done] {
+    void read(int take, int serial, bool each, std::function<void(capture::HeldStill::Pictures)> done) {
+      m_pending.push_back({Request::ReadBack, serial,
+                           [this, serial, each, done] {
                              capture::HeldStill::Pictures pictures = std::unexpected(std::string("read"));
                              if (m_dice.chance(80)) {
                                pictures = std::vector{pictureOf(serial, each ? "DP-1" : "")};
                              }
                              done(std::move(pictures));
+                           },
+                           take});
+    }
+
+    void countDown(SessionId session, std::uint8_t /*seconds*/) override {
+      alive("countDown");
+      m_countdowns.insert(session);
+      m_pending.push_back({Request::Countdown, 0, [this, session] {
+                             const bool done = m_dice.chance(80);
+                             const auto answer = [this, session, done] {
+                               if (m_gone) {
+                                 return;
+                               }
+                               if (const auto* counting = std::get_if<Counting>(&m_owner->state().phase);
+                                   counting != nullptr && counting->session == session) {
+                                 // A countdown that is cancelled is stopped by the owner.
+                                 if (done) {
+                                   m_countdowns.erase(session);
+                                   // The picture after the timer is a new session with the same job.
+                                   for (auto& [serial, job] : m_jobs) {
+                                     if (job.session == session) {
+                                       job.session = m_owner->state().lastSession + 1;
+                                     }
+                                   }
+                                   m_owner->countedDown(session);
+                                 } else {
+                                   m_owner->cancelled(session);
+                                 }
+                               }
+                             };
+                             answer();
+                             m_answered.push_back(answer);
                            }});
+    }
+
+    void stopCountdown(SessionId session) override {
+      check(m_countdowns.erase(session) == 1, "stopped a countdown that does not run");
     }
 
     // capture::OverlayPort
@@ -1176,12 +1341,13 @@ namespace {
                              const Target target = m_dice.randomTarget();
                              const std::optional<Outputs> outputs =
                                  m_dice.chance(30) ? std::optional(m_dice.randomOutputs()) : std::nullopt;
-                             const auto answer = [this, session, picked, target, outputs] {
+                             const auto delay = static_cast<std::uint8_t>(m_dice.chance(30) ? 3 : 0);
+                             const auto answer = [this, session, picked, target, outputs, delay] {
                                if (m_gone) {
                                  return;
                                }
                                if (picked) {
-                                 m_owner->selected(session, target, outputs);
+                                 m_owner->selected(session, target, outputs, delay);
                                } else {
                                  m_owner->cancelled(session);
                                }
@@ -1317,6 +1483,11 @@ namespace {
         overlay.insert(selecting->session);
       }
       check(m_overlays == overlay, "the overlay does not follow the selection");
+      std::set<SessionId> countdown;
+      if (const auto* counting = std::get_if<Counting>(&state.phase)) {
+        countdown.insert(counting->session);
+      }
+      check(m_countdowns == countdown, "the countdown does not follow the state");
       check(m_stills.size() == (stillHolder(state.phase) ? 1U : 0U), "live stills differ from the one that is needed");
       for (const auto& [serial, job] : m_jobs) {
         check(job.reports <= 1, "a job is reported twice");
@@ -1353,7 +1524,9 @@ namespace {
     int m_serial = 0;
     std::map<int, Job> m_jobs;
     std::map<int, StillDone> m_stills;
+    int m_takes = 0;
     std::set<SessionId> m_overlays;
+    std::set<SessionId> m_countdowns;
     std::set<std::filesystem::path> m_paths;
     std::vector<Pending> m_pending;
     std::vector<std::function<void()>> m_answered;
@@ -1391,6 +1564,7 @@ int main() {
   testOtherSessions();
   testDeliveryMessages();
   testReadBack();
+  testTimer();
   testClipboardOrder();
   testOwner();
   if (g_failures != 0) {

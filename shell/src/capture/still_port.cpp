@@ -202,6 +202,32 @@ namespace capture {
 
       void addOverlay(wl_surface* surface) override { m_request->addOverlay(surface); }
 
+      [[nodiscard]] HeldView view() const override {
+        // The textures lie in the order of the sources; a copy through shared memory has none.
+        const auto textureOf = [this](std::size_t source) {
+          return source < m_textures.size() ? m_textures[source].id : TextureId{};
+        };
+        HeldView view;
+        for (const Scene::Screen& screen : m_scene.screens) {
+          const picture::Source& source = m_scene.sources[screen.source];
+          view.screens.push_back({
+              .output = screen.name,
+              .scale = screen.scale,
+              .width = source.width,
+              .height = source.height,
+              .transform = source.transform,
+              // PQ pixels would not show in their own colours.
+              .texture = source.encoding == picture::Encoding::Pq ? TextureId{} : textureOf(screen.source),
+          });
+        }
+        for (std::size_t i = 0; i < m_windows.size() && i < m_scene.windows.size(); ++i) {
+          HeldView::Window window = m_windows[i];
+          window.texture = textureOf(m_scene.windows[i].source);
+          view.windows.push_back(std::move(window));
+        }
+        return view;
+      }
+
       void read(const capture_session::Target& target, bool pointer, bool toggle, ReadDone done) override {
         const auto plans = planPictures(m_scene, target);
         if (!plans) {
@@ -277,6 +303,7 @@ namespace capture {
 
       [[nodiscard]] std::expected<void, std::string> buildScene(const Still& still) {
         m_scene = {};
+        m_windows.clear();
         const auto addSource = [this](const StillBuffer& buffer, picture::Alpha alpha) {
           m_scene.sources.push_back({
               .width = static_cast<int>(buffer.width),
@@ -308,6 +335,13 @@ namespace capture {
           });
         }
         for (const StillWindow& window : still.windows) {
+          m_windows.push_back({
+              .identifier = window.identifier,
+              .box = window.box,
+              .cornerRadius = static_cast<int>(window.cornerRadius),
+              .stacking = window.stacking,
+              .texture = {},
+          });
           m_scene.windows.push_back({
               .identifier = window.identifier,
               .box = window.box,
@@ -507,6 +541,8 @@ namespace capture {
       Done m_done;
       std::unique_ptr<StillRequest> m_request;
       Scene m_scene;
+      // What the overlay needs of the windows beyond the scene; in the order of m_scene.windows.
+      std::vector<HeldView::Window> m_windows;
       std::vector<TextureHandle> m_textures;
       std::shared_ptr<std::vector<Mapping>> m_maps;
       std::vector<picture::Pixels> m_pixels;
@@ -519,9 +555,12 @@ namespace capture {
 
   class ScreencopyStill final : public HeldStill {
   public:
-    ScreencopyStill(ShellWaylandConnection& wayland, ScreencopyStill*& live, bool pointer, bool toggle, Done done)
-        : m_wayland(wayland), m_live(live), m_pointer(pointer), m_toggle(toggle), m_done(std::move(done)),
-          m_capture(wayland), m_window(wayland) {
+    ScreencopyStill(
+        ShellWaylandConnection& wayland, std::function<RenderContext*()> renderContext, ScreencopyStill*& live,
+        bool pointer, bool toggle, Done done
+    )
+        : m_wayland(wayland), m_renderContext(std::move(renderContext)), m_live(live), m_pointer(pointer),
+          m_toggle(toggle), m_done(std::move(done)), m_capture(wayland), m_window(wayland) {
       for (const WaylandOutput& output : m_wayland.outputs()) {
         if (output.output != nullptr && output.logicalWidth > 0 && output.logicalHeight > 0) {
           m_screens->push_back({
@@ -546,6 +585,42 @@ namespace capture {
       if (m_live == this) {
         m_live = nullptr;
       }
+      if (RenderContext* context = m_renderContext();
+          !m_textures.empty() && context != nullptr && context->backend().makeCurrentNoSurface()) {
+        for (TextureHandle& texture : m_textures) {
+          context->backend().textureManager().unload(texture);
+        }
+      }
+    }
+
+    // The pictures as they will be saved, but for the pointer: the live one is over the overlay. Uploaded on the first
+    // call, which comes once every screen has its picture.
+    [[nodiscard]] HeldView view() const override {
+      RenderContext* context = m_renderContext();
+      if (m_textures.empty() && context != nullptr && context->backend().makeCurrentNoSurface()) {
+        for (const Screen& screen : *m_screens) {
+          const ScreencopyImage& image = screen.image.imageForCursor(false);
+          m_textures.push_back(
+              context->backend().textureManager().loadFromRgba(image.rgba.data(), image.width, image.height)
+          );
+        }
+      }
+      // A screen without a texture makes the overlay fail: it must not show the live screen instead.
+      HeldView view;
+      view.live = true;
+      for (std::size_t i = 0; i < m_screens->size(); ++i) {
+        const Screen& screen = (*m_screens)[i];
+        const ScreencopyImage& image = screen.image.image;
+        view.screens.push_back({
+            .output = screen.name,
+            .scale = screen.scale,
+            .width = image.width,
+            .height = image.height,
+            .transform = 0,
+            .texture = i < m_textures.size() ? m_textures[i].id : TextureId{},
+        });
+      }
+      return view;
     }
 
     void outputsChanged() {
@@ -684,6 +759,8 @@ namespace capture {
     }
 
     ShellWaylandConnection& m_wayland;
+    std::function<RenderContext*()> m_renderContext;
+    mutable std::vector<TextureHandle> m_textures;
     ScreencopyStill*& m_live;
     bool m_pointer;
     bool m_toggle;
@@ -770,7 +847,9 @@ namespace capture {
     if (still->ask()) {
       return still;
     }
-    return std::make_unique<ScreencopyStill>(m_wayland, m_screencopy, pointer, toggle, std::move(done));
+    return std::make_unique<ScreencopyStill>(
+        m_wayland, m_renderContext, m_screencopy, pointer, toggle, std::move(done)
+    );
   }
 
   void ScreenStillPort::outputsChanged() {

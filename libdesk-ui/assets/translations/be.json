@@ -72,8 +72,6 @@
     },
     "screenshot": {
       "annotate-export-failed": "Не ўдалося стварыць анатаваную выяву",
-      "choose-display": "Выбраць дысплэй",
-      "confirm-region": "{copy} для капіравання · {save} для захавання · Увод або Прабел для скіду · {cancel} для скасавання · Перацягванне для змены вобласці",
       "fullscreen": "Увесь экран",
       "overlay-alloc-failed": "Не ўдалося адлюстраваць накладку здымка экрана (у ГП скончылася відэапамяць?)",
       "region": "Выбраць вобласць"
@@ -1589,13 +1587,6 @@
           "jxl": "JPEG XL",
           "png": "PNG",
           "webp": "WebP"
-        },
-        "region-modifier": {
-          "alt": "Alt",
-          "ctrl": "Ctrl",
-          "none": "Няма",
-          "shift": "Shift",
-          "super": "Super"
         }
       },
       "shell": {

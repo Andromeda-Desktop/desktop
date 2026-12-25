@@ -29,8 +29,9 @@ namespace capture {
     bool goesOn(const capture_session::State& state, SessionId session) {
       const bool inPhase = std::visit(
           Overload{
-              [&](const AnyOf<capture_session::Stilling, capture_session::Selecting, capture_session::Reading> auto&
-                      picture) { return picture.session == session; },
+              [&](const AnyOf<
+                  capture_session::Stilling, capture_session::Selecting, capture_session::Counting,
+                  capture_session::Reading> auto& picture) { return picture.session == session; },
               [&](const capture_session::Delivering& delivering) { return delivering.delivery.session == session; },
               [](const capture_session::Idle&) { return false; },
           },
@@ -49,6 +50,9 @@ namespace capture {
   void CaptureSession::shutdown() {
     if (const auto* selecting = std::get_if<capture_session::Selecting>(&m_state.phase)) {
       m_ports.overlay.close(selecting->session);
+    }
+    if (const auto* counting = std::get_if<capture_session::Counting>(&m_state.phase)) {
+      m_ports.overlay.stopCountdown(counting->session);
     }
     // A reply that is still on its way finds nobody.
     m_alive = std::make_shared<int>(0);
@@ -70,10 +74,24 @@ namespace capture {
   }
 
   void CaptureSession::selected(
-      SessionId session, capture_session::Target target, std::optional<capture_session::Outputs> outputs
+      SessionId session, capture_session::Target target, std::optional<capture_session::Outputs> outputs,
+      std::uint8_t delay
   ) {
-    feed(capture_session::SelectionMade{.session = session, .target = std::move(target), .outputs = outputs});
+    feed(
+        capture_session::SelectionMade{
+            .session = session, .target = std::move(target), .outputs = outputs, .delay = delay
+        }
+    );
   }
+
+  void CaptureSession::adjust(SessionId session, bool pointer, std::shared_ptr<const CaptureSettings> settings) {
+    if (const auto it = m_work.find(session); it != m_work.end()) {
+      it->second.job.pointer = pointer;
+      it->second.job.settings = std::move(settings);
+    }
+  }
+
+  void CaptureSession::countedDown(SessionId session) { feed(capture_session::CountdownDone{session}); }
 
   void CaptureSession::cancelled(SessionId session) { feed(capture_session::Cancelled{session}); }
 
@@ -99,6 +117,13 @@ namespace capture {
       const SessionId last = m_state.lastSession;
       capture_session::Transition step = capture_session::transition(std::move(m_state), next.event);
       m_state = std::move(step.state);
+      // The picture after a timer is a new session with the same job.
+      if (const auto* counted = std::get_if<capture_session::CountdownDone>(&next.event);
+          counted != nullptr && m_state.lastSession != last) {
+        auto entry = m_work.extract(counted->session);
+        entry.key() = m_state.lastSession;
+        m_work.insert(std::move(entry));
+      }
       // A job that started no session is over too.
       std::function<void(bool)> dropped;
       if (next.work) {
@@ -125,7 +150,7 @@ namespace capture {
             [this](const capture_session::AskStill& ask) {
               const CaptureJob& job = m_work.at(ask.session).job;
               m_stills[ask.session] = m_ports.still.take(
-                  job.pointer, job.outputs.editor,
+                  job.pointer, job.outputs.editor || job.adjustable,
                   whileAlive(m_alive, [this, session = ask.session](std::optional<StillFailure> failure) {
                     if (!failure) {
                       feed(capture_session::StillReady{session});
@@ -145,6 +170,10 @@ namespace capture {
             },
             [this](const capture_session::CloseOverlay& close) { m_ports.overlay.close(close.session); },
             [this](const capture_session::FocusOverlay& focus) { m_ports.overlay.focus(focus.session); },
+            [this](const capture_session::StartCountdown& start) {
+              m_ports.overlay.countDown(start.session, start.seconds);
+            },
+            [this](const capture_session::StopCountdown& stop) { m_ports.overlay.stopCountdown(stop.session); },
             [this](const capture_session::ReadBack& readBack) {
               CaptureJob& job = m_work.at(readBack.session).job;
               job.outputs = readBack.outputs;

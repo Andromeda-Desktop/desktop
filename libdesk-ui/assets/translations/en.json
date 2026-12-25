@@ -329,8 +329,6 @@
     },
     "screenshot": {
       "annotate-export-failed": "Failed to build the annotated image",
-      "choose-display": "Choose display",
-      "confirm-region": "{copy} to copy · {save} to save · Enter or Space for defaults · {cancel} to cancel · Drag to reselect",
       "fullscreen": "Full screen",
       "overlay-alloc-failed": "Could not display the screenshot overlay (GPU out of video memory?)",
       "region": "Select region"
@@ -471,6 +469,31 @@
       "close": "Close Window",
       "quit": "Quit {app}"
     }
+  },
+  "capture": {
+    "all-screens": "All screens",
+    "area": "Area",
+    "capture": "Capture",
+    "copy": "Copy at once",
+    "hidden": "Hidden",
+    "name": "Screenshot",
+    "options": "Options",
+    "other-folder": "Other in Settings…",
+    "photo": "Photo",
+    "pointer": "Pointer",
+    "same-area": "Same area as last time",
+    "save-in": "Save in",
+    "screen": "Screen",
+    "seconds": "{seconds} s",
+    "selection": {
+      "area": "Selected area, {size} pixels",
+      "screen": "Selected screen {screen}",
+      "window": "Selected window, {size} pixels"
+    },
+    "shown": "Shown",
+    "stop-timer": "Stop the timer, {seconds} seconds left",
+    "timer": "Timer",
+    "window": "Window"
   },
   "calendar": {
     "sync": {
@@ -3620,13 +3643,11 @@
           "png": "PNG",
           "webp": "WebP"
         },
-        "region-modifier": {
-          "alt": "Alt",
-          "ctrl": "Ctrl",
-          "none": "None",
-          "shift": "Shift",
-          "space": "Space",
-          "super": "Super"
+        "timer": {
+          "10": "10 seconds",
+          "3": "3 seconds",
+          "5": "5 seconds",
+          "off": "Off"
         }
       },
       "shell": {
@@ -5234,6 +5255,10 @@
           "description": "Include the mouse pointer in screenshots",
           "label": "Show Cursor"
         },
+        "screenshot-timer": {
+          "description": "Wait this long, with the screens moving, before the screenshot bar takes the picture",
+          "label": "Timer"
+        },
         "settings-expand-all-groups": {
           "description": "Show the Plugins page groups (plugins and sources) on one scrolling page instead of as tabs",
           "label": "Show Plugin Groups Without Tabs"
@@ -6188,6 +6213,10 @@
           "screenshot-fullscreen": {
             "description": "Capture the focused monitor by default, pick interactively with pick, or all outputs with all",
             "label": "Fullscreen screenshot"
+          },
+          "screenshot": {
+            "description": "Choose an area, a window or a screen in the screenshot bar",
+            "label": "Screenshot bar"
           },
           "screenshot-region": {
             "description": "Start an interactive region screenshot",

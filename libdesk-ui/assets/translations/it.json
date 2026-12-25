@@ -72,8 +72,6 @@
     },
     "screenshot": {
       "annotate-export-failed": "Impossibile creare l'immagine annotata",
-      "choose-display": "Scegli monitor",
-      "confirm-region": "{copy} per copiare · {save} per salvare · Invio o Spazio per le impostazioni predefinite · {cancel} per annullare · Trascina per riselezionare",
       "fullscreen": "Schermo intero",
       "overlay-alloc-failed": "Impossibile visualizzare l'overlay dello screenshot (memoria GPU esaurita?)",
       "region": "Seleziona area"
@@ -1582,15 +1580,6 @@
         "top-center": "Alto centro",
         "top-left": "Alto sinistra",
         "top-right": "Alto destra"
-      },
-      "screenshot": {
-        "region-modifier": {
-          "alt": "Alt",
-          "ctrl": "Ctrl",
-          "none": "Nessuno",
-          "shift": "Shift",
-          "super": "Super"
-        }
       },
       "shell": {
         "launcher-default-view": {
@@ -3412,10 +3401,6 @@
           "description": "Chiudi dopo un salvataggio riuscito dall'editor, anche quando aperto direttamente",
           "label": "Chiudi l'editor dopo aver salvato."
         },
-        "screenshot-confirm-region": {
-          "description": "Dopo aver selezionato un'area, mantieni aperta l'overlay finché non confermi con Invio o Spazio",
-          "label": "Conferma area selezionata"
-        },
         "screenshot-copy-to-clipboard": {
           "description": "Copia il PNG catturato negli appunti",
           "label": "Copia negli appunti"
@@ -3440,18 +3425,6 @@
           "description": "Invia il PNG catturato a un comando su stdin",
           "label": "Invia a comando"
         },
-        "screenshot-region-border-width": {
-          "description": "Ampiezza del bordo attorno all'area selezionata",
-          "label": "Larghezza del confine dell'area"
-        },
-        "screenshot-region-dim-opacity": {
-          "description": "Larghezza del confine dell'area",
-          "label": "Dim opacità area"
-        },
-        "screenshot-region-modifier": {
-          "description": "Modificatore per muovere o ridimensionare la regione selezionata: trascina-sinistro per muovere, trascina-destro per ridimensionare dai terzi esterni (gli angoli ridimensionano entrambi gli assi). Nessuno (default) mantiene il comportamento trascina-per-aggiustare semplice",
-          "label": "Modificatore Muovi/Ridimensiona"
-        },
         "screenshot-remember-last-region": {
           "description": "Preseleziona l'ultima area (anche dopo l'annullamento) nella successiva azione di cattura schermo",
           "label": "Ricorda l'ultima area"
@@ -3463,14 +3436,6 @@
         "screenshot-show-cursor": {
           "description": "Includi il puntatore del mouse negli screenshot",
           "label": "Mostra cursore"
-        },
-        "screenshot-show-region-dimensions": {
-          "description": "Mostra l'indicatore di dimensione durante il ridimensionamento o lo spostamento di un'area",
-          "label": "Mostra le dimensioni dell'area"
-        },
-        "screenshot-show-region-hint": {
-          "description": "Mostra il suggerimento di conferma con le scorciatoie da tastiera (Copia, Salva, Annulla) durante la conferma di un'area",
-          "label": "Mostra suggerimento area"
         },
         "screenshot-skip-annotate-on-copy-save": {
           "description": "Copia e salva nella zona di sovrapposizione, il salvataggio avviene immediatamente; Invio e Spazio aprono comunque l'editor.",

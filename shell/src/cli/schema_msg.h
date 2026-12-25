@@ -821,6 +821,16 @@ namespace noctalia::cli {
         {},          kMsgPowerSetPositionals,
         {},          false
     };
+    inline constexpr Command screenshot{
+        "screenshot",
+        "Open the screenshot bar to take an area, a window or a screen",
+        {},
+        {},
+        kMsgScreenshotFlags,
+        {},
+        {},
+        false
+    };
     inline constexpr Command screenshotAnnotate{
         "screenshot-annotate",
         "Freeze the screen and annotate it, then copy or save",
@@ -1277,6 +1287,7 @@ namespace noctalia::cli {
       msg::screenRecordStatus,
       msg::screenRecordRegion,
       msg::screenRecordToggle,
+      msg::screenshot,
       msg::screenshotAnnotate,
       msg::screenshotFullscreen,
       msg::screenshotRegion,
