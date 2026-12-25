@@ -116,6 +116,17 @@ run wtype -M alt -k Up -m alt
 wait_for "Alt+Up did not move the same song back" first "../Low light/01.flac"
 sleep 0.5
 echo "PASS a song moved down and back up"
+# The first row's handle, in place of its number, to the lower half of the second row.
+X=$(jq '.x + 267' <<< "$w")
+Y=$(jq '.y + 280' <<< "$w")
+run "$ROOT/compositor/build-debug/tests/pointer-client" 1280 720 move "$X" $((Y - 4)) pause 300 move "$X" "$Y" pause 200 press 272 pause 100 \
+  move "$X" $((Y + 20)) pause 100 move "$X" $((Y + 50)) pause 100 release 272 > /dev/null
+wait_for "dragging the first song down did not move it" first "../Blossom/01.flac"
+sleep 0.5
+run wtype -M alt -k Up -m alt
+wait_for "Alt+Up did not move the dragged song back" first "../Low light/01.flac"
+sleep 0.5
+echo "PASS a song dragged by its handle"
 run wtype -k Home -k Delete
 wait_for "Delete did not take the song out" songs 1
 grep -qxF "../Blossom/01.flac" "$LIST" || fail "Delete took the wrong song: $(cat "$LIST")"
