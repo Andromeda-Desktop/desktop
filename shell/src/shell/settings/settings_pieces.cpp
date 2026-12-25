@@ -176,9 +176,11 @@ namespace settings::pieces {
   }
 
   std::unique_ptr<Flex> heading(std::string text, float scale, std::unique_ptr<Node> trailing) {
-    auto row = ui::row(
-        {.align = FlexAlign::Center, .radius = Style::scaledRadius(Tokens::radiusR8, scale), .fillWidth = true}
-    );
+    auto row = std::make_unique<Heading>();
+    row->setDirection(FlexDirection::Horizontal);
+    row->setAlign(FlexAlign::Center);
+    row->setRadius(Style::scaledRadius(Tokens::radiusR8, scale));
+    row->setFillWidth(true);
     // With the page's gap of 16 on both sides: 28 above, 8 under it.
     row->setPadding(Tokens::spaceP12 * scale, 0.0F, 0.0F, 0.0F);
     row->addChild(

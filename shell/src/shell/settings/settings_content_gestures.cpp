@@ -93,6 +93,7 @@ namespace settings {
           .selectedIndex = content.selected,
           .fontSize = Style::fontSizeBody * scale,
           .controlHeight = Style::controlHeight * scale,
+          .horizontalPadding = Tokens::spaceP8 * scale,
           .glyphSize = Style::fontSizeBody * scale,
           .actions = std::move(content.actions),
           .onAction = std::move(content.act),
@@ -301,7 +302,7 @@ namespace settings {
             setSplit(std::string(slot.id), false);
             write(gestures::reset(slot));
           };
-          auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
+          auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * scale, .fillWidth = true});
           line->addChild(
               ui::glyph({
                   .glyph = std::string(slot.glyphs[way]),
