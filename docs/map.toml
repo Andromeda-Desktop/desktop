@@ -1136,7 +1136,7 @@ name = "crash watcher"
 keywords = ["crash", "crashes", "coredump", "crash watcher", "core dump", "segfault"]
 module = "system"
 entry = ["system/crates/andromeda-system/src/crashes.rs"]
-test = ""
+test = "tests/e2e/app_crash.sh"
 build = "system"
 
 [[feature]]
