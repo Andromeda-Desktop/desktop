@@ -65,6 +65,11 @@ public:
   // True when the widget renders a value that changes every second. The bar uses
   // this to decide whether it needs second-precision time ticks at all.
   [[nodiscard]] virtual bool wantsSecondTicks() const { return false; }
+  // The part of the widget that stands for this panel now, where it opens; none: the whole widget, for a press on it.
+  [[nodiscard]] virtual const Node* panelSource(std::string_view panelId) const {
+    (void)panelId;
+    return nullptr;
+  }
   [[nodiscard]] virtual bool onPointerEvent(const PointerEvent& event) {
     (void)event;
     return false;

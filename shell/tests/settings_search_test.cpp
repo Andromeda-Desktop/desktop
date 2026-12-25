@@ -37,7 +37,7 @@ int main(int argc, char** argv) {
 
   std::set<std::string> ids;
   for (const auto& place : settingsPlaces()) {
-    TEST_CHECK(settingsPageFromId(place.page) != nullptr);
+    TEST_CHECK(settingsPartFromId(place.part) != nullptr && settingsPartFromId(place.part)->id == place.part);
     // A missing key reads back as itself.
     TEST_CHECK(place.label.empty() || settingsPlaceTitle(place) != place.label);
     const std::string id = settingsPlaceId(place);
@@ -48,7 +48,9 @@ int main(int argc, char** argv) {
   // Every page is found by its name, before any row on it.
   for (const auto& page : settingsPages()) {
     const std::string name = i18n::tr(settingsPageLabelKey(page));
-    if (first(name) != "place:" + std::string(page.id)) {
+    // A page of several parts opens at the first of them.
+    const SettingsPlace* place = settingsPlaceFromId(first(name));
+    if (place == nullptr || !place->label.empty() || settingsPartFromId(place->part)->page != page.id) {
       std::fprintf(stderr, "FAIL: \"%s\" finds \"%s\" first\n", name.c_str(), first(name).c_str());
       return 1;
     }

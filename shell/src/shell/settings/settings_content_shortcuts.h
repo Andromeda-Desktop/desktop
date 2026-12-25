@@ -7,12 +7,16 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 class Flex;
 class Node;
 struct DesktopEntry;
 
 namespace settings {
+
+  class SettingsControlFactory;
+  struct SettingEntry;
 
   // Page state kept between rebuilds: the selected category, the search or press lookup, and the add form.
   struct ShortcutDraft {
@@ -31,6 +35,8 @@ namespace settings {
 
   struct SettingsShortcutsContext {
     float scale = 1.0F;
+    std::vector<const SettingEntry*> rows; // the part's
+    SettingsControlFactory* factory = nullptr;
     const SettingsControl* compositor = nullptr;
     ShortcutDraft& draft;
     // Chord of the row recording a replacement, or one of the k*Row ids below; empty when none records.

@@ -185,6 +185,7 @@
     "once-hint": "Rings once. Pick days to repeat it.",
     "change": "Change {name}, {time}",
     "awake": "This computer has to be on and awake to ring. If an alarm couldn't ring, you're told which one and why.",
+    "wakes": "Alarms wake this computer from sleep, but they can't turn it on. If one couldn't ring, you're told which one and why.",
     "name": "Name it, like Wake up",
     "time": "Time",
     "day-on": "{day}, on",

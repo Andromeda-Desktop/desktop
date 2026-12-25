@@ -112,7 +112,7 @@ void WindowToast::addCapsule(Renderer& renderer) {
   root->addChild(std::move(card));
   root->setFrameSize(w, h);
   root->setPosition(std::round((m_width - w) / 2.0F),
-                    std::round(m_height - (Tokens::spaceP40 + Tokens::spaceP4) * s - h));
+                    std::round(m_height - std::max((Tokens::spaceP40 + Tokens::spaceP4) * s, m_bottom + (Tokens::spaceP12 * s)) - h));
   root->setZIndex(30);
   m_capsule = m_content->addChild(std::move(root));
   apply();

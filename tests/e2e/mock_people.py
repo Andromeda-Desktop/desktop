@@ -66,8 +66,28 @@ class People(dbus.service.Object):
         self.PropertiesChanged(PEOPLE, {"AtScreen": dbus.UInt32(uid)}, [])
 
 
+# AuthorizePower and Power each add a line with the action to the same file; MOCK_AUTH=no refuses the first.
+class Login(dbus.service.Object):
+    LOGIN = "org.andromeda.System1.Login"
+
+    def record(self, line):
+        with open(People.calls, "a", encoding="utf-8") as calls:
+            print(line, file=calls)
+
+    @dbus.service.method(LOGIN, in_signature="sb")
+    def AuthorizePower(self, action, interactive):
+        self.record(f"AuthorizePower {action}")
+        if os.environ.get("MOCK_AUTH") == "no":
+            raise dbus.DBusException("dismissed", name="org.freedesktop.DBus.Error.AccessDenied")
+
+    @dbus.service.method(LOGIN, in_signature="sbb")
+    def Power(self, action, interactive, skip_inhibitors):
+        self.record(f"Power {action}")
+
+
 dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
 bus = dbus.bus.BusConnection(os.environ["DBUS_SYSTEM_BUS_ADDRESS"])
 name = dbus.service.BusName("org.andromeda.System1", bus)
 people = People(bus, "/org/andromeda/System1/People")
+login = Login(bus, "/org/andromeda/System1/Login")
 GLib.MainLoop().run()

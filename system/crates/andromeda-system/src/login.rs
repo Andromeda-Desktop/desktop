@@ -726,6 +726,7 @@ async fn relay(conn: &Connection, holds: &mut mpsc::UnboundedReceiver<Event>, st
 
 pub struct Login {
     pub sleep: mpsc::UnboundedSender<Event>,
+    pub wakes: crate::wake::Wakes,
 }
 
 impl Login {
@@ -943,6 +944,19 @@ impl Login {
     #[allow(clippy::needless_pass_by_value)] // zbus hands the header by value
     fn sleep_ready(&self, #[zbus(header)] header: Header<'_>) -> Result<()> {
         self.send(Event::Ready(sender(&header)?))
+    }
+
+    /// Wakes the computer from sleep at `usec`, `CLOCK_REALTIME` microseconds, for the caller's next alarm. It takes
+    /// the place of the caller's earlier time, 0 takes that back, and leaving the bus does too. `NotSupported` when no
+    /// clock of this computer can wake it. It does not turn on a computer that is off.
+    async fn wake_at(
+        &self,
+        usec: u64,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] conn: &Connection,
+    ) -> Result<()> {
+        polkit::check_with(conn, &header, "org.andromeda.system.wake", false).await?;
+        self.wakes.set(conn, sender(&header)?, usec)
     }
 
     /// Takes a logind shutdown or sleep inhibitor after logind's polkit check for each kind in `what`

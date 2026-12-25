@@ -31,6 +31,8 @@ namespace shell::dock {
     constexpr std::int32_t kMenuOpenTrashId = -5;
     constexpr std::int32_t kMenuHideTrashId = -6;
     constexpr std::int32_t kMenuDockSettingsId = -7;
+    constexpr std::int32_t kMenuOpenFastGraphicsId = -8;
+    constexpr std::int32_t kMenuAlwaysFastGraphicsId = -9;
 
     bool isWindowClosable(const ToplevelInfo& window) {
       if (window.handle != nullptr) {
@@ -116,10 +118,18 @@ namespace shell::dock {
         }
     );
 
+    const auto& alwaysFast = callbacks.alwaysFastGraphics;
+    if (alwaysFast.has_value()) {
+      entries.push_back({.id = kMenuAlwaysFastGraphicsId, .label = i18n::tr("app-graphics.always-fast"),
+                         .checkmark = true, .toggleState = *alwaysFast ? 1 : 0});
+    }
+
     std::vector<ContextMenuControlEntry> bodyEntries;
     bodyEntries.reserve(entry.actions.size() + 4);
 
-    const bool hasActionEntries = !entry.actions.empty();
+    // An app that is already open stays on its card, so opening it on the other one shows only before that.
+    const bool offerOpenFast = alwaysFast == false && windows.empty();
+    const bool hasActionEntries = !entry.actions.empty() || offerOpenFast;
     std::vector<std::size_t> closableWindowIndices;
     closableWindowIndices.reserve(menu->windows.size());
     for (std::size_t i = 0; i < menu->windows.size(); ++i) {
@@ -139,6 +149,10 @@ namespace shell::dock {
               .hasSubmenu = false,
           }
       );
+    }
+
+    if (offerOpenFast) {
+      bodyEntries.push_back({.id = kMenuOpenFastGraphicsId, .label = i18n::tr("app-graphics.open-fast")});
     }
 
     if (closableCount > 0) {
@@ -192,6 +206,10 @@ namespace shell::dock {
         if (callbacks.setEntryPinned) {
           callbacks.setEntryPinned(!isPinned);
         }
+      } else if (id == kMenuOpenFastGraphicsId) {
+        callbacks.openOnFastGraphics();
+      } else if (id == kMenuAlwaysFastGraphicsId) {
+        callbacks.setAlwaysFastGraphics(!callbacks.alwaysFastGraphics.value_or(false));
       } else if (id >= 0) {
         const auto idx = static_cast<std::size_t>(id);
         if (idx < entryActions.size() && callbacks.launchAction) {

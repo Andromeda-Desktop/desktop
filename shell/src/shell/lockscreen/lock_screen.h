@@ -93,6 +93,9 @@ public:
   bool lockForSleep(bool relock = false);
   // Somebody else gets the screen (switch user): no grace, and the lock runs even with the lock screen turned off.
   bool lockForSwitch();
+  // Whether somebody else is at the screen: face and fingerprint are off then, and a password check ends. Otherwise the
+  // reader would open this session for a finger or a face that is there for theirs.
+  void setAway(bool away);
   // Battery and network for the status island; the keyboard layout comes from the surface indicators.
   void setStatus(AuthColumn::Status status);
   // Gradient clock colors from the resolved palette, packed 0xRRGGBBAA.
@@ -247,6 +250,11 @@ private:
   [[nodiscard]] bool biometricsAllowed() const noexcept {
     return passwordReason() == PasswordRequirement::Reason::None;
   }
+  // This user is at the screen, and nobody is about to take it.
+  [[nodiscard]] bool here() const noexcept { return !m_away && !m_leavingTimer.active(); }
+  // Face and fingerprint of a held lock on or off, by the settings and by who is at the screen.
+  void syncBiometrics();
+  void dropAuthentication();
   void requirePassword(PasswordRequirement::Reason reason);
   // Stops face and fingerprint in a held lock once a password is required, else arms the timer for its age limit.
   void syncPasswordRequirement();
@@ -347,6 +355,8 @@ private:
   std::string m_accountNotice;
   PasswordRequirement m_passwordRequirement;
   Timer m_passwordAgeTimer;
+  bool m_away = false;
+  Timer m_leavingTimer; // from lockForSwitch() until AtScreen says who came, or the switch has failed
   // A reader answered in this process: only then does the lock screen explain why face and fingerprint are off.
   bool m_biometricsSeen = false;
   // Wrong passwords in this lock. The limit is pam_faillock's default `deny`, so a password lockout ends face and

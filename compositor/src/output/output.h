@@ -8,6 +8,7 @@
 #include "config/value_parse.h"
 #include "core/dirty.h"
 #include "layer/role_inks.h"
+#include "output/color_profile.h"
 #include "output/configured_commit.h"
 #include "output/cursor_plane_pace.h"
 #include "output/direct_scanout.h"
@@ -180,6 +181,17 @@ namespace andromeda {
     // Powered off now, by DPMS, the lid or sleep.
     [[nodiscard]] bool dpmsOff() const { return m_dpmsOff || m_lidDark || m_sleepDark; }
     [[nodiscard]] bool lidDark() const { return m_lidDark; }
+    // The transform the display's user set. While the panel is turned with the computer (output/auto_rotate.h) the
+    // output shows another one, which is never saved.
+    [[nodiscard]] wl_output_transform chosenTransform() const {
+      return m_turn ? m_chosenTransform : m_output->transform;
+    }
+    [[nodiscard]] bool turned() const { return m_turn.has_value(); }
+    // Records a committed turn away from `chosen`, or its end (nullopt).
+    void setTurn(std::optional<wl_output_transform> turn, wl_output_transform chosen);
+    // How far a turned panel beside it moved this output from the place its user gave it.
+    [[nodiscard]] std::array<int, 2> turnShift() const { return m_turnShift; }
+    void setTurnShift(std::array<int, 2> shift) { m_turnShift = shift; }
     [[nodiscard]] bool configuredEnabled() const;
     [[nodiscard]] bool desktopEnabled() const { return m_desktopEnabled; }
     // A configured-state run is queued or waits for its render-thread submit.
@@ -274,6 +286,13 @@ namespace andromeda {
     [[nodiscard]] View* tearingCandidate() const;
     void resetTearingState();
     void applyDirectScanoutConfig();
+    // Loads the configured color profile when it changed.
+    void applyColorProfileConfig();
+    [[nodiscard]] const ColorProfile& colorProfile() const { return m_colorProfile; }
+    // A pixel (R G B) of the last frame as the display gets it, in buffer coordinates; nullopt without one.
+    [[nodiscard]] std::optional<std::array<uint8_t, 3>> displayPixelForTest(int x, int y) const;
+    // Whether the display describes its own colors, for color_profile = "display".
+    [[nodiscard]] bool describesColors() const;
     void applyCursorConfig();
     // Compare the live hardware cursor against the snapshot and, when it
     // changed and a cursor-metadata consumer wants it, damage the box it left
@@ -505,6 +524,11 @@ namespace andromeda {
     StallProbe m_stallProbe;
     ConfiguredCommit m_configuredCommit;
     bool m_gammaDirty = false;
+    ColorProfile m_colorProfile;
+    bool m_colorProfileWaits = false; // HDR was on at the last commit
+    // The transform from desktop content to this display's colors, or null. An HDR display takes standard colors and
+    // corrects them itself.
+    [[nodiscard]] wlr_color_transform* displayTransform(bool hdr) const;
     bool m_softwareCursorLocked = false;
     bool m_hadCursorPlane = false;
     std::optional<int> m_cursorPlaneFrames;
@@ -546,6 +570,9 @@ namespace andromeda {
     uint64_t m_lastPresentSeq = 0;
     uint64_t m_lastPresentHandledNs = 0;
     bool m_appliedConfiguredScale = false;
+    std::optional<wl_output_transform> m_turn;
+    wl_output_transform m_chosenTransform = WL_OUTPUT_TRANSFORM_NORMAL;
+    std::array<int, 2> m_turnShift{};
     wl_event_source* m_frameRetryTimer = nullptr;
     bool m_frameRetryArmed = false;
     wl_event_source* m_backdropTimer = nullptr;

@@ -7,10 +7,7 @@
 #include <utility>
 
 void SettingsWindow::addDefaultAppsContent(float scale) {
-  if (m_selectedSection != "default-apps") {
-    if (m_mimeAppsWatchId >= 0) {
-      m_fileWatcher->unwatch(std::exchange(m_mimeAppsWatchId, -1));
-    }
+  if (m_buildPart != "default-apps") {
     return;
   }
   if (m_mimeAppsWatchId < 0 && m_fileWatcher != nullptr) {

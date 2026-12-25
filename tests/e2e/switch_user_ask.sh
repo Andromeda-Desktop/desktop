@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# The questions of switch user. C1: while an app uses the microphone a switch asks first: Escape stays, Enter goes.
+# C2: without it the switch goes at once. S1: Shut Down with somebody else logged in counts nothing down; Enter is Sleep.
+# Shots (call, shutdown), calls.txt and the logs go to $OUT (default ./artifacts/switch-user-ask).
+set -euo pipefail
+OUT=${OUT:-$(pwd)/artifacts/switch-user-ask}
+source "$(dirname "$0")/lib.sh"
+rm -rf "$OUT"
+boot_headless 1
+# PipeWire before the shell, off the real session bus; no monitor touches the machine's own devices.
+mkdir -p "$RUNTIME/pw-config/wireplumber/wireplumber.conf.d" "$RUNTIME/pw-config/pipewire/pipewire.conf.d"
+cat > "$RUNTIME/pw-config/wireplumber/wireplumber.conf.d/90-e2e.conf" << 'CONF'
+wireplumber.profiles = { main = { monitor.alsa = disabled, monitor.alsa-midi = disabled, monitor.bluez = disabled,
+  monitor.bluez-midi = disabled, monitor.v4l2 = disabled, monitor.libcamera = disabled } }
+CONF
+cat > "$RUNTIME/pw-config/pipewire/pipewire.conf.d/90-e2e.conf" << 'CONF'
+context.objects = [ { factory = adapter args = { factory.name = support.null-audio-sink node.name = e2e-mic
+  node.description = e2e-mic media.class = Audio/Source/Virtual audio.position = [ MONO ] } } ]
+CONF
+run env -u DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME="$RUNTIME/pw-config" pipewire > "$OUT/pipewire.log" 2>&1 &
+poll_for 5 test -S "$RUNTIME/pipewire-0" || true
+run env -u DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME="$RUNTIME/pw-config" wireplumber > "$OUT/wireplumber.log" 2>&1 &
+export E2E=$ROOT/tests/e2e
+BEFORE_NOCTALIA='
+  export MOCK_PEOPLE="asha:Asha+"
+  python3 "$E2E/mock_people.py" "$OUT/calls.txt" >> "$OUT/mock.log" 2>&1 &
+  poll_for 5 busctl --address="$DBUS_SYSTEM_BUS_ADDRESS" status org.andromeda.System1 > /dev/null 2>&1
+'
+with_noctalia '
+  WAIT_S=10
+  fail() { echo "FAIL: $*" >&2; grim "$OUT/fail.png" 2> /dev/null || true; exit 1; }
+  called() { grep -qx "$1" "$OUT/calls.txt" 2> /dev/null; }
+  recording() { pw-cli ls Node 2> /dev/null | grep -q "Stream/Input/Audio"; }
+  switch_to_asha() {
+    "$NOCTALIA" msg panel-open launcher "switch to asha" > /dev/null
+    settle_shell; sleep 1
+    wtype -k Return
+    settle_shell; sleep 1
+  }
+  # A keyboard must exist before a surface maps, or the surface never receives keyboard focus.
+  wtype -s 3600000 &
+
+  pw-record --target e2e-mic -P "{ application.name = Talk }" "$RUNTIME/call.wav" > "$OUT/record.log" 2>&1 &
+  call=$!
+  wait_for "nothing records" recording
+  sleep 1
+  switch_to_asha; grim "$OUT/call.png"
+  called "Switch asha" && fail "C1: a switch cut the call without a question"
+  wtype -k Escape
+  sleep 1
+  called "Switch asha" && fail "C1: Escape switched"
+  switch_to_asha
+  wtype -k Return
+  wait_for "C1: Enter does not switch" called "Switch asha"
+  echo "C1 pass: a call asks first"
+
+  kill "$call"; wait "$call" 2> /dev/null || true
+  sleep 1
+  : > "$OUT/calls.txt"
+  switch_to_asha
+  wait_for "C2: a switch without a call waits for something" called "Switch asha"
+  echo "C2 pass: without a call it goes at once"
+
+  : > "$OUT/calls.txt"
+  "$NOCTALIA" msg power-overlay end shutdown > /dev/null
+  sleep 1.5; grim "$OUT/shutdown.png"
+  grep -q "power-off" "$OUT/calls.txt" && fail "S1: it asked for a shutdown by itself"
+  wtype -k Return
+  wait_for "S1: Enter is not Sleep" called "Power suspend"
+  grep -q "power-off" "$OUT/calls.txt" && fail "S1: Sleep shut down"
+  echo "S1 pass: Sleep comes first"
+  echo PASS
+'
