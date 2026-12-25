@@ -42,6 +42,7 @@ mod state;
 mod storage;
 mod thermal;
 mod units;
+mod wake;
 mod wifi;
 
 use std::path::PathBuf;
@@ -94,7 +95,7 @@ async fn serve(shutdown: andromeda_rt::Shutdown) -> Result<()> {
         .serve_at(power::PATH, power::Power::default())
         .serve_at(memory::PATH, memory::Memory::default())
         .serve_at(network::PATH, network)
-        .serve_at(login::PATH, login::Login { sleep: sleep_tx })
+        .serve_at(login::PATH, login::Login { sleep: sleep_tx, wakes: wake::Wakes::default() })
         .serve_at(storage::PATH, storage::Storage::default())
         .serve_at(storage::PATH, drives::Drives)
         .serve_at(thermal::PATH, thermal::Thermal::default())

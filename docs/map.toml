@@ -445,10 +445,10 @@ notes = "countdown.h has the rules without drawing or sound (countdown_test); th
 name = "alarms"
 keywords = ["alarm", "alarm clock", "snooze", "wake up", "missed alarm"]
 module = "shell"
-entry = ["shell/src/alarm/alarm.h", "shell/src/alarm/alarm_service.cpp", "shell/src/dbus/andromeda/alarm_bus_service.cpp", "shell/src/shell/lockscreen/lock_timer_card.cpp"]
+entry = ["shell/src/alarm/alarm.h", "shell/src/alarm/alarm_service.cpp", "shell/src/alarm/alarm_wake.cpp", "shell/src/dbus/andromeda/alarm_bus_service.cpp", "shell/src/shell/lockscreen/lock_timer_card.cpp"]
 test = "tests/e2e/alarm.sh"
 build = "shell"
-notes = "alarm.h has the rules without drawing, sound or clocks (alarm_test); the service saves, rings, notifies and says why one was missed. It does not wake a computer that sleeps."
+notes = "alarm.h has the rules without drawing, sound or clocks (alarm_test); the service saves, rings, notifies and says why one was missed. alarm_wake.h wakes a computer that sleeps, through System1's Login.WakeAt (system/crates/andromeda-system/src/wake.rs; test: tests/e2e/alarm_wake.sh)."
 
 [[feature]]
 name = "launcher: commands"

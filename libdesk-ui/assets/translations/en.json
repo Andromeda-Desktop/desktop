@@ -179,6 +179,7 @@
   "alarm": {
     "missed": {
       "asleep": "This computer was asleep at that time.",
+      "did-not-wake": "This computer was asleep and did not wake up for it.",
       "off": "This computer was off at that time.",
       "other": "Andromeda could not ring at that time.",
       "signed-out": "Nobody was signed in at that time.",
