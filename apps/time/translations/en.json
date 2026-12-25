@@ -153,6 +153,25 @@
     "clash": "At the same time as {event}",
     "free": "Nothing else then"
   },
+  "timer": {
+    "title": "Timers",
+    "note": "They ring on the lock screen too.",
+    "loading": "Getting your timers",
+    "failed": "The timers aren't there",
+    "failed-hint": "The Andromeda shell counts them, and it isn't running or is too old.",
+    "empty": "No timer is running",
+    "empty-hint": "Start one here. It counts on when you close this window.",
+    "start": "Start one",
+    "typed": "For another length or a name, type it in search, like 12 min or timer 4 min tea.",
+    "ends": "Ends at {time}",
+    "ended": "Ended at {time}",
+    "paused": "Paused",
+    "done": "Done",
+    "pause": "Pause",
+    "resume": "Resume",
+    "minute": "1 min",
+    "stop": "Stop"
+  },
   "alarm": {
     "title": "Alarms",
     "note": "They ring on the lock screen too.",
