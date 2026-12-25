@@ -171,7 +171,7 @@ namespace stats_pick {
   // `samples`, oldest first and at any distance from each other, as `points` values over the last `span`. Before the
   // first sample the line keeps the first value.
   [[nodiscard]] inline std::vector<float>
-  series(std::span<const Sample> samples, std::chrono::steady_clock::time_point now, std::chrono::seconds span, std::size_t points) {
+  series(std::span<const Sample> samples, std::chrono::steady_clock::time_point now, std::chrono::duration<double> span, std::size_t points) {
     std::vector<float> out;
     if (samples.empty() || points < 2) {
       return out;
@@ -180,7 +180,7 @@ namespace stats_pick {
     std::size_t after = 0; // the first sample not before the point
     for (std::size_t i = 0; i < points; ++i) {
       const auto at = now - std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                                std::chrono::duration<double>(span) * (1.0 - static_cast<double>(i) / static_cast<double>(points - 1))
+                                span * (1.0 - static_cast<double>(i) / static_cast<double>(points - 1))
                             );
       while (after < samples.size() && samples[after].at < at) {
         ++after;
@@ -218,6 +218,17 @@ namespace stats_pick {
       x += width + gap;
     }
     return out;
+  }
+
+  // The same on the taskbar, where the place is wider than the values need: the room at both ends and between them is
+  // equal, so two values stand as evenly as three.
+  [[nodiscard]] inline std::vector<float> evenPlaces(std::span<const float> widths, float least, float width) {
+    float left = width;
+    for (const float each : widths) {
+      left -= each;
+    }
+    const float end = std::max(least, left / static_cast<float>(widths.size() + 1));
+    return places(widths, end, width - end);
   }
 
 } // namespace stats_pick
