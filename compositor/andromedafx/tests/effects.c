@@ -4712,6 +4712,114 @@ static bool test_glass_role_partial_flat(struct fixture* fixture) {
   return check(ok, "a partial frame of glass with a wide flat face equals a whole frame");
 }
 
+#define OUTLINE_WIDTH 220
+#define OUTLINE_HEIGHT 140
+
+static bool outline_frame(
+    struct fixture* fixture, struct wlr_scene_output* scene_output, uint8_t out[OUTLINE_WIDTH * OUTLINE_HEIGHT][4]
+) {
+  wlr_scene_output_damage_whole_for_test(scene_output);
+  struct wlr_output_state state;
+  wlr_output_state_init(&state);
+  const bool ok = check(wlr_scene_output_build_state(scene_output, &state, NULL), "glass frame builds")
+      && check(read_buffer(fixture, state.buffer, DRM_FORMAT_ARGB8888, OUTLINE_WIDTH * 4, out), "pixel readback")
+      && check(wlr_output_commit_state(scene_output->output, &state), "glass frame commits");
+  wlr_output_state_finish(&state);
+  return ok;
+}
+
+// Glass that takes its outline from a map shows what glass that computes it shows, for any shape, place, scale, fade
+// and pointer light. A shape that rests has its map by its second frame.
+static bool test_glass_outline_map(struct fixture* fixture) {
+  enum { CASES = 80, STRIPES = 11 };
+  static uint8_t direct[OUTLINE_WIDTH * OUTLINE_HEIGHT][4], mapped[OUTLINE_WIDTH * OUTLINE_HEIGHT][4];
+  static const float scales[] = {1.0f, 1.25f, 1.5f, 2.0f};
+  struct wlr_output* output = wlr_headless_add_output(fixture->backend, OUTLINE_WIDTH, OUTLINE_HEIGHT);
+  bool ok = check(
+      output != NULL && wlr_output_init_render(output, fixture->allocator, fixture->renderer), "output for the glass"
+  );
+  uint32_t seed = 20261225;
+  int differing = 0;
+  for (int i = 0; ok && i < CASES; i++) {
+    const float scale = scales[blur_model_next(&seed) % 4];
+    struct wlr_output_state enable;
+    wlr_output_state_init(&enable);
+    wlr_output_state_set_enabled(&enable, true);
+    wlr_output_state_set_custom_mode(&enable, OUTLINE_WIDTH, OUTLINE_HEIGHT, 60000);
+    wlr_output_state_set_scale(&enable, scale);
+    ok = check(wlr_output_commit_state(output, &enable), "output turns on");
+    wlr_output_state_finish(&enable);
+    struct wlr_scene* scene = wlr_scene_create();
+    struct wlr_scene_output* scene_output = wlr_scene_output_create(scene, output);
+    wlr_scene_set_blur_data(scene, 1 + (int)(blur_model_next(&seed) % 3), 2, 0, 1, 1, 1);
+    const int columns = (int)ceilf(OUTLINE_WIDTH / scale), rows = (int)ceilf(OUTLINE_HEIGHT / scale);
+    for (int s = 0; s < STRIPES; s++) {
+      const float level = (float)(blur_model_next(&seed) % 256) / 255.0f, other = (float)s / STRIPES;
+      struct wlr_scene_rect* stripe =
+          wlr_scene_rect_create(&scene->tree, columns, rows, (float[4]){level, other, 1.0f - level, 1});
+      wlr_scene_node_set_position(&stripe->node, s * columns / STRIPES, s % 3 * 5);
+    }
+    struct wlr_scene_blur* blur = wlr_scene_blur_create(&scene->tree, columns, rows);
+    // Sixteenths of a logical px, so scaled shapes start and end anywhere in a px.
+    const double x = 2.0 + blur_model_next(&seed) % 160 / 16.0, y = 2.0 + blur_model_next(&seed) % 160 / 16.0;
+    const struct wlr_fbox shape = {
+        .x = x,
+        .y = y,
+        .width = 12.0 + blur_model_next(&seed) % (uint32_t)((columns - 14 - x) * 16.0) / 16.0,
+        .height = 12.0 + blur_model_next(&seed) % (uint32_t)((rows - 14 - y) * 16.0) / 16.0,
+    };
+    const double short_side = fmin(shape.width, shape.height);
+    const float radius = (float)(short_side * 0.5 * (blur_model_next(&seed) % 5) / 4.0);
+    wlr_scene_blur_set_liquid_shape_exact(blur, &shape, radius, 0.0f);
+    struct fx_glass glass = kRoleGlass;
+    glass.ink = (float)(blur_model_next(&seed) % 3) / 2.0f;
+    glass.appear = blur_model_next(&seed) % 3 == 0 ? 0.6f : 1.0f;
+    glass.bezel = (float)(6 + blur_model_next(&seed) % 15);
+    wlr_scene_blur_set_glass(blur, &glass);
+    if (blur_model_next(&seed) % 2 == 0) {
+      wlr_scene_output_set_glass_light(scene_output, x + short_side, y, 40.0f, 1.0f);
+    }
+    for (int frame = 0; ok && frame < 3; frame++) {
+      ok = outline_frame(fixture, scene_output, mapped);
+    }
+    const struct fx_offscreen_buffers* fbos = fx_offscreen_buffers_try_get(output);
+    bool used = false;
+    for (size_t o = 0; fbos != NULL && o < sizeof(fbos->glass_outlines) / sizeof(fbos->glass_outlines[0]); o++) {
+      used |= fbos->glass_outlines[o].filled && fbos->glass_outlines[o].last_used == fbos->frame;
+    }
+    ok = ok && check(used, "a resting outline comes from its map");
+    fx_renderer_whole_corner_textures_for_test(fixture->renderer, true);
+    ok = ok && outline_frame(fixture, scene_output, direct);
+    fx_renderer_whole_corner_textures_for_test(fixture->renderer, false);
+    int worst = 0, at = 0;
+    for (int p = 0; ok && p < OUTLINE_WIDTH * OUTLINE_HEIGHT; p++) {
+      int miss = 0;
+      for (int c = 0; c < 3; c++) {
+        miss = (int)fmax(miss, abs((int)mapped[p][c] - (int)direct[p][c]));
+      }
+      differing += miss > 0;
+      if (miss > worst) {
+        worst = miss;
+        at = p;
+      }
+    }
+    if (worst > 1) {
+      fprintf(
+          stderr, "  case %d: scale %.2f, %.4f,%.4f %.4fx%.4f radius %.2f bezel %.0f: off by %d of 255 at %d,%d\n", i,
+          scale, shape.x, shape.y, shape.width, shape.height, radius, glass.bezel, worst, at % OUTLINE_WIDTH,
+          at / OUTLINE_WIDTH
+      );
+      ok = check(false, "an outline from its map equals a computed one");
+    }
+    wlr_scene_node_destroy(&scene->tree.node);
+  }
+  fprintf(stderr, "  %d px of %d cases round to the next level\n", differing, CASES);
+  if (output != NULL) {
+    wlr_output_destroy(output);
+  }
+  return ok;
+}
+
 // The blur keeps its logical size on a scaled output.
 static bool test_blur_output_scale(struct fixture* fixture) {
   static const float black[4] = {0, 0, 0, 1}, white[4] = {1, 1, 1, 1};
@@ -5851,6 +5959,8 @@ int main(int argc, char* argv[]) {
     ok = test_glass_role_partial(&fixture);
   } else if (strcmp(argv[1], "glass-role-partial-flat") == 0) {
     ok = test_glass_role_partial_flat(&fixture);
+  } else if (strcmp(argv[1], "glass-outline-map") == 0) {
+    ok = test_glass_outline_map(&fixture);
   } else if (strcmp(argv[1], "blur-output-scale") == 0) {
     ok = test_blur_output_scale(&fixture);
   } else if (strcmp(argv[1], "audio-spectrum") == 0) {
