@@ -1,6 +1,7 @@
 #include "check.h"
 #include "output/frame_schedule.h"
 
+using andromeda::frameLacksWindow;
 using andromeda::OutputFrameFollowup;
 using andromeda::outputFrameFollowup;
 using andromeda::TearingCommitRecovery;
@@ -25,6 +26,13 @@ ANDROMEDA_TEST(stoppingCompositorCannotScheduleFrames) {
   wlr_session session{};
   session.active = true;
   CHECK_EQ(outputFrameFollowup(true, &session, false, true), OutputFrameFollowup::None);
+}
+
+ANDROMEDA_TEST(aCaptureNeverGetsAFrameWithoutAWindow) {
+  CHECK(!frameLacksWindow(true, 0, false));
+  CHECK(frameLacksWindow(true, 1, false)); // a screenshot asked while the frame was drawn
+  CHECK(frameLacksWindow(true, 0, true));  // zoom, a mirror or a theme switch began then
+  CHECK(!frameLacksWindow(false, 1, true)); // everything is in the buffer already
 }
 
 ANDROMEDA_TEST(failedCommitUsesDelayedRetry) {

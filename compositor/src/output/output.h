@@ -275,6 +275,8 @@ namespace andromeda {
     [[nodiscard]] View* tearingCandidate() const;
     void resetTearingState();
     void applyDirectScanoutConfig();
+    // Zoom, a mirror and the theme fade read the frame back, so everything on screen has to be composited into it.
+    [[nodiscard]] bool frameRead() const;
     void applyCursorConfig();
     // Compare the live hardware cursor against the snapshot and, when it
     // changed and a cursor-metadata consumer wants it, damage the box it left
