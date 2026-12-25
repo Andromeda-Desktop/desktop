@@ -873,7 +873,6 @@ namespace andromeda {
     std::erase_if(server->m_pointers, [watch](const std::unique_ptr<PointerDevice>& pointer) {
       return pointer.get() == watch;
     });
-    server->applyTouchConfigs();
     server->inputDevicesChanged();
   }
 

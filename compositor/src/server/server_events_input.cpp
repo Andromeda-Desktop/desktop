@@ -616,6 +616,7 @@ namespace andromeda {
   }
 
   void Server::inputDevicesChanged() {
+    applyTouchConfigs(); // the last mouse or touchpad may have come or gone
     if (m_desktopSettingsManager != nullptr) {
       m_desktopSettingsManager->devicesChanged();
     }
@@ -925,28 +926,6 @@ namespace andromeda {
     applyPointerConfig(device);
     m_cursor->attachInputDevice(device);
     m_pointers.push_back(std::move(pointer));
-    applyTouchConfigs();
-  }
-
-  bool Server::touchscreensOwn(wlr_input_device* pointer) const {
-    libinput_device* handle = wlr_input_device_is_libinput(pointer) ? wlr_libinput_get_device_handle(pointer) : nullptr;
-    return handle != nullptr && std::ranges::any_of(m_touchDevices, [handle](const auto& touch) {
-      libinput_device* screen =
-          wlr_input_device_is_libinput(touch->device) ? wlr_libinput_get_device_handle(touch->device) : nullptr;
-      return screen != nullptr && libinput_device_get_device_group(screen) == libinput_device_get_device_group(handle);
-    });
-  }
-
-  bool Server::touchOn() const {
-    return config().input.touch.enabled || std::ranges::all_of(m_pointers, [this](const auto& pointer) {
-      return touchscreensOwn(pointer->device);
-    });
-  }
-
-  void Server::applyTouchConfigs() {
-    for (const auto& touch : m_touchDevices) {
-      applyTouchConfig(*touch);
-    }
   }
 
   void Server::addTouch(wlr_input_device* device) {
@@ -956,8 +935,8 @@ namespace andromeda {
     touch->destroy.notify = onTouchDestroy;
     wl_signal_add(&device->events.destroy, &touch->destroy);
     m_cursor->attachInputDevice(device);
+    applyTouchConfig(*touch);
     m_touchDevices.push_back(std::move(touch));
-    applyTouchConfigs();
     remapTouches();
     kLog.info("input: added touch device '{}'", deviceName(device));
   }
@@ -1178,6 +1157,27 @@ namespace andromeda {
       }
     }
     remapTablets();
+  }
+
+  bool Server::touchscreensOwn(wlr_input_device* pointer) const {
+    libinput_device* handle = wlr_input_device_is_libinput(pointer) ? wlr_libinput_get_device_handle(pointer) : nullptr;
+    return handle != nullptr && std::ranges::any_of(m_touchDevices, [handle](const auto& touch) {
+      libinput_device* screen =
+          wlr_input_device_is_libinput(touch->device) ? wlr_libinput_get_device_handle(touch->device) : nullptr;
+      return screen != nullptr && libinput_device_get_device_group(screen) == libinput_device_get_device_group(handle);
+    });
+  }
+
+  bool Server::touchOn() const {
+    return config().input.touch.enabled || std::ranges::all_of(m_pointers, [this](const auto& pointer) {
+      return touchscreensOwn(pointer->device);
+    });
+  }
+
+  void Server::applyTouchConfigs() {
+    for (const auto& touch : m_touchDevices) {
+      applyTouchConfig(*touch);
+    }
   }
 
   void Server::applyTouchConfig(TouchDevice& touch) {
