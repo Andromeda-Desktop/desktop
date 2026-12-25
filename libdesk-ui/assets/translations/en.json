@@ -7624,6 +7624,7 @@
       "pointer.hide-after": "Hide the pointer when still",
       "pointer.hide-never": "Never",
       "pointer.middle-click-paste": "Middle click pastes",
+      "pointer.shake": "Shake the mouse to find it",
       "tablet": "Tablet",
       "tablet.enabled": "Use tablet",
       "touchscreen": "Touchscreen",
