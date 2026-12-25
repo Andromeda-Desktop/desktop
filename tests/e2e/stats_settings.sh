@@ -11,7 +11,8 @@ source "$E2E_DIR/lib.sh"
 boot_headless 1
 printf '\n[weather]\nenabled = false\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 cat > "$RUNTIME/press.py" <<'PY'
-# press.py NAME [state]: presses the control NAME of the shell, or prints whether it is on and can be pressed.
+# press.py NAME [switch|state]: presses the button NAME of the shell or its switch NAME, or prints whether the switch is
+# on and can be pressed. A value may share its name with a button: the bar has a Network of its own.
 import sys, time
 import gi
 gi.require_version("Atspi", "2.0")
@@ -24,7 +25,8 @@ def walk(node):
         if child is not None:
             yield from walk(child)
 
-name, ask = sys.argv[1], len(sys.argv) > 2
+name, what = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else ""
+roles = ("toggle button",) if what else ("button", "push button")
 deadline = time.monotonic() + 10
 while time.monotonic() < deadline:
     desktop = Atspi.get_desktop(0)
@@ -34,9 +36,9 @@ while time.monotonic() < deadline:
             continue
         for node in walk(app):
             states = node.get_state_set()
-            if node.get_name() != name or node.get_role_name() not in ("button", "push button", "toggle button"):
+            if node.get_name() != name or node.get_role_name() not in roles:
                 continue
-            if ask:
+            if what == "state":
                 print("on" if states.contains(Atspi.StateType.CHECKED) or states.contains(Atspi.StateType.PRESSED) else "off",
                       "free" if states.contains(Atspi.StateType.ENABLED) or states.contains(Atspi.StateType.SENSITIVE) else "waits")
                 sys.exit(0)
@@ -55,6 +57,7 @@ BEFORE_NOCTALIA='
 ' with_noctalia '
   fail() { echo "FAIL: $*" >&2; "$NOCTALIA" msg stats >&2; exit 1; }
   press() { python3 -I "$RUNTIME/press.py" "$1" || exit 1; }
+  switch() { python3 -I "$RUNTIME/press.py" "$1" switch || exit 1; }
   state() { python3 -I "$RUNTIME/press.py" "$1" state; }
   says() { "$NOCTALIA" msg stats | grep -qE "$1"; }
   expect() { poll_for 15 says "$1" || fail "$2: wanted $1, got $("$NOCTALIA" msg stats)"; }
@@ -69,20 +72,20 @@ BEFORE_NOCTALIA='
 
   # Three are on: the others wait. One off makes room, and the new one goes last.
   [[ $(state Network) == "off waits" ]] || fail "a fourth value can be switched on: $(state Network)"
-  press "Processor Temperature"
+  switch "Processor Temperature"
   sleep 1
-  press Network
+  switch Network
   expect "^$load\|$memory\|$rate$" "the network in place of the temperature"
-  press Processor
+  switch Processor
   sleep 1
-  press Memory
+  switch Memory
   expect "^$rate$" "only the network"
   sleep 1
   [[ $(state Network) == "on waits" ]] || fail "the last value can be switched off: $(state Network)"
   picture one-dark
-  press Memory
+  switch Memory
   sleep 1
-  press Processor
+  switch Processor
   expect "^$rate\|$memory\|$load$" "each new value goes last"
   "$NOCTALIA" msg theme-mode-set light > /dev/null
   picture sheet-light
