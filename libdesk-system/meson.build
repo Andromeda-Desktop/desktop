@@ -66,6 +66,7 @@ _sources = files(
   'src/dbus/andromeda/session_outdated.cpp',
   'src/dbus/andromeda/software_update_service.cpp',
   'src/dbus/mpris/mpris_service.cpp',
+  'src/dbus/picture_text/picture_text.cpp',
   'src/dbus/link/link_lock_client.cpp',
   'src/dbus/link/link_phone_state.cpp',
   'src/dbus/network/iwd_diagnostics.cpp',
@@ -149,6 +150,9 @@ desk_system_dep = declare_dependency(
   dependencies: _deps,
   include_directories: _inc,
 )
+
+test('picture_text', executable('picture_text_test', 'tests/picture_text_test.cpp', 'src/dbus/picture_text/picture_text.cpp',
+  dependencies: dependency('glib-2.0'), include_directories: _inc))
 
 if not get_option('calculator').disabled()
   _qalculate_dep = dependency('libqalculate', required: get_option('calculator'))
