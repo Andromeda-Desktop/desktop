@@ -740,6 +740,10 @@
         "undo": "Undo"
       },
       "phone": {
+        "answer": "Answer",
+        "decline": "Decline",
+        "hang-up": "Hang up",
+        "silence": "Silence",
         "files": "Send files...",
         "files-title": "Send files",
         "connect-failed": "Couldn't connect",
