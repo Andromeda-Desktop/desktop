@@ -7649,20 +7649,18 @@ static bool overlay_scanout_allowed(struct wlr_output* output, int animation_ren
 }
 
 // The buffer a plane shows for a scene buffer: the client's dmabuf, or the linear staging copy a large shm buffer is
-// drawn from (fx_texture.c).
+// drawn from (fx_texture.c). NULL when only the renderer still has the picture: the client got its dmabuf back and
+// draws the next one in it (fx_renderer_trim_client_imports).
 static struct wlr_buffer* scene_buffer_scanout_buffer(struct wlr_scene_buffer* scene_buffer) {
   struct wlr_buffer* buffer = scene_buffer->buffer;
   struct wlr_client_buffer* client_buffer = wlr_client_buffer_get(buffer);
   if (client_buffer == NULL) {
     return buffer;
   }
-  struct wlr_buffer* source = client_buffer->source != NULL && client_buffer->source->n_locks > 0 ? client_buffer->source : NULL;
+  struct wlr_buffer* shown =
+      client_buffer->texture != NULL ? fx_texture_get_scanout_buffer(client_buffer->texture) : NULL;
   struct wlr_dmabuf_attributes dmabuf;
-  if (source != NULL && wlr_buffer_get_dmabuf(source, &dmabuf)) {
-    return source;
-  }
-  struct wlr_buffer* slot = client_buffer->texture != NULL ? fx_texture_get_scanout_buffer(client_buffer->texture) : NULL;
-  return slot != NULL ? slot : source != NULL ? source : buffer;
+  return shown != NULL || wlr_buffer_get_dmabuf(buffer, &dmabuf) ? shown : buffer;
 }
 
 // The compositor's libliftoff interposer defines it; absent in other programs that link the scene.
@@ -7760,6 +7758,12 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
     return SCANOUT_INELIGIBLE;
   }
 
+  struct wlr_buffer* wlr_buffer = scene_buffer_scanout_buffer(buffer);
+  if (wlr_buffer == NULL) {
+    *status = WLR_SCENE_DIRECT_SCANOUT_NO_CANDIDATE;
+    return SCANOUT_INELIGIBLE;
+  }
+
   // We want to ensure optimal buffer selection, but as direct-scanout can be enabled and disabled
   // on a frame-by-frame basis, we wait for a few frames to send the new format recommendations.
   // Maybe we should only send feedback in this case if tests fail.
@@ -7791,7 +7795,6 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
   scene_node_get_size(node, &pending.buffer_dst_box.width, &pending.buffer_dst_box.height);
   transform_output_box(&pending.buffer_dst_box, data);
 
-  struct wlr_buffer* wlr_buffer = scene_buffer_scanout_buffer(buffer);
   // FB_DAMAGE_CLIPS are in framebuffer coordinates; the scene damage is in output coordinates and matches only an
   // uncropped buffer at the origin. Else the whole framebuffer is damaged, or PSR2 selective update shows stale rows.
   if (!wlr_fbox_empty(&pending.buffer_src_box) || pending.buffer_dst_box.x != 0 || pending.buffer_dst_box.y != 0
@@ -7932,6 +7935,9 @@ static bool overlay_video_layer_state(
     }
   }
   buffer = scene_buffer_scanout_buffer(scene_buffer);
+  if (buffer == NULL) {
+    return false;
+  }
   *layer = (struct wlr_output_layer_state){
       .layer = scene_output->overlay_video_layer,
       .buffer = buffer,

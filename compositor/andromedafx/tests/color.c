@@ -1303,6 +1303,77 @@ static bool test_client_import_trim(struct fixture* fixture) {
   return ok;
 }
 
+// wlroots exports it but declares it in a private header.
+struct wlr_client_buffer* wlr_client_buffer_create(struct wlr_buffer* buffer, struct wlr_renderer* renderer);
+
+static bool scanout_or_red(
+    struct fixture* fixture, struct wlr_scene_output* scene_output, bool direct, struct wlr_buffer* expected
+) {
+  wlr_scene_output_set_direct_scanout_enabled(scene_output, direct);
+  wlr_damage_ring_add_whole(&scene_output->damage_ring);
+  struct wlr_output_state state;
+  wlr_output_state_init(&state);
+  uint8_t shown[4] = {0};
+  const uint8_t red[4] = {0, 0, 255, 255}; // B G R A
+  bool ok = check(wlr_scene_output_build_state(scene_output, &state, NULL) && state.buffer != NULL, "build a frame");
+  if (ok && expected != NULL) {
+    ok = check(state.buffer == expected, "the display shows the client's own buffer");
+  } else if (ok) {
+    ok = check(fixture_read_pixel(fixture, state.buffer, TEST_WIDTH / 2, TEST_HEIGHT / 2, shown), "read the frame")
+        && check(codes_close(shown, red, 1), "the frame shows what the client committed");
+  }
+  wlr_output_state_finish(&state);
+  return ok;
+}
+
+// A display plane shows the client's buffer only while the client may not draw in it.
+static bool test_scanout_released_buffer(struct fixture* fixture) {
+  struct wlr_output_state enable;
+  wlr_output_state_init(&enable);
+  wlr_output_state_set_enabled(&enable, true);
+  wlr_output_state_set_custom_mode(&enable, TEST_WIDTH, TEST_HEIGHT, 0);
+  bool ok = check(wlr_output_commit_state(fixture->output, &enable), "enable the output");
+  wlr_output_state_finish(&enable);
+  struct wlr_buffer* memory = create_output_buffer(fixture, DRM_FORMAT_XRGB8888, TEST_WIDTH, TEST_HEIGHT);
+  struct client_view_buffer* view = calloc(1, sizeof(*view));
+  struct wlr_buffer* source = &view->base;
+  view->source = memory;
+  wlr_buffer_init(source, &client_view_impl, TEST_WIDTH, TEST_HEIGHT);
+  ok = ok && check(memory != NULL && fill_red(fixture, memory), "draw the client buffer");
+  struct wlr_client_buffer* client = ok ? wlr_client_buffer_create(source, fixture->renderer) : NULL;
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* scene_output = wlr_scene_output_create(scene, fixture->output);
+  ok = ok && check(client != NULL && scene_output != NULL, "create the scene");
+  if (ok) {
+    wlr_scene_buffer_create(&scene->tree, &client->base);
+    wlr_buffer_unlock(&client->base);
+    struct fx_renderer* renderer = fx_get_renderer(fixture->renderer);
+    const int64_t idle = get_current_time_msec() + 100 * FX_CLIENT_IMPORT_IDLE_MS;
+    ok = scanout_or_red(fixture, scene_output, true, source);
+    // The display holds the buffer it shows.
+    wlr_buffer_lock(source);
+    fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+    fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+    ok = ok
+        && check(renderer->shadow_bytes == 0, "a buffer on a display plane gets no copy")
+        && scanout_or_red(fixture, scene_output, true, source);
+    wlr_buffer_unlock(source);
+    ok = ok && scanout_or_red(fixture, scene_output, false, NULL);
+    fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+    fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+    ok = ok
+        && check(source->n_locks == 0, "the client gets an idle buffer back")
+        && check(fill_color(fixture, memory, (struct wlr_render_color){.g = 1.0f, .a = 1.0f}), "draw the next picture")
+        && scanout_or_red(fixture, scene_output, true, NULL);
+  }
+  wlr_scene_node_destroy(&scene->tree.node);
+  wlr_buffer_drop(source);
+  if (memory != NULL) {
+    wlr_buffer_drop(memory);
+  }
+  return ok;
+}
+
 static bool test_implicit_srgb_target(struct fixture* fixture) {
   const uint8_t input[4] = {17, 17, 45, 255};
   uint8_t implicit_output[4] = {0};
@@ -3646,6 +3717,8 @@ int main(int argc, char* argv[]) {
   bool ok;
   if (strcmp(argv[1], "client-import-trim") == 0) {
     ok = test_client_import_trim(&fixture);
+  } else if (strcmp(argv[1], "scanout-released-buffer") == 0) {
+    ok = test_scanout_released_buffer(&fixture);
   } else if (strcmp(argv[1], "implicit-srgb-target") == 0) {
     ok = test_implicit_srgb_target(&fixture);
   } else if (strcmp(argv[1], "scene-unset-primaries") == 0) {
