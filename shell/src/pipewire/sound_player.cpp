@@ -229,7 +229,7 @@ void SoundPlayer::setTheme(std::string theme) {
 }
 
 std::shared_ptr<const SoundPlayer::SoundBuffer> SoundPlayer::themeSound(std::string_view event) {
-  if (!m_shellSoundsEnabled || m_theme.empty()) {
+  if (m_theme.empty()) {
     return nullptr;
   }
   auto [it, inserted] = m_buffers.try_emplace(std::string(event));
@@ -332,13 +332,14 @@ void SoundPlayer::play(std::string_view name) {
   }
 }
 
-void SoundPlayer::playAlert(const std::string& name) {
+bool SoundPlayer::playAlert(const std::string& name) {
   const auto buffer = themeSound(name);
   if (buffer == nullptr) {
     kLog.warn("alert sound \"{}\" is not in the theme", name);
-    return;
+    return false;
   }
   playBuffer(name, buffer, 1.0F);
+  return true;
 }
 
 float SoundPlayer::uiGain() const { return std::pow(m_volume, kUiSoundGamma); }

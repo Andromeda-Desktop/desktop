@@ -1316,7 +1316,10 @@ void NotificationManager::loadPersistedHistory() {
   }
   m_historyStore = HistoryStore::Writable;
   if (!m_historyLoaded) {
-    std::erase_if(loaded, [](const NotificationHistoryEntry& entry) { return !shouldRetainHistoryEntry(entry); });
+    // An alarm of the last run has nothing behind its buttons any more: what rang it shows a new one if it still waits.
+    std::erase_if(loaded, [](const NotificationHistoryEntry& entry) {
+      return !shouldRetainHistoryEntry(entry) || isShellAlarm(entry.notification);
+    });
     if (m_historyCleared) {
       loaded.clear();
     }

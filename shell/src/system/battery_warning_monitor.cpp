@@ -97,6 +97,11 @@ int batteryWarningThresholdForSelector(
   return config.warningThreshold;
 }
 
+bool runsOnLowBattery(const BatteryConfig& config, const UPowerState& battery) {
+  const int low = config.warningThreshold > 0 ? config.warningThreshold : BatteryConfig{}.warningThreshold;
+  return battery.isPresent && !battery.pluggedIn() && battery.percentage <= low;
+}
+
 namespace {
 
   // Escalating alert levels (percent), descending. The system battery adds fixed deeper levels at 5%

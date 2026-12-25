@@ -1,10 +1,12 @@
 #include "dbus/andromeda/shell_service.h"
 
 #include "calculator/calculator_service.h"
+#include "countdown/countdown_service.h"
 #include "dbus/session_bus.h"
 #include "core/deferred_call.h"
 #include "notification/notification_manager.h"
 #include "shell/lockscreen/lock_notice_wire.h"
+#include "shell/lockscreen/lock_timer_wire.h"
 
 #include <algorithm>
 #include <vector>
@@ -18,7 +20,8 @@ namespace {
 } // namespace
 
 AndromedaShellService::AndromedaShellService(
-    SessionBus& bus, NotificationManager& notifications, CalculatorService& calculator, std::function<bool(bool on)> setScreenPower,
+    SessionBus& bus, NotificationManager& notifications, CalculatorService& calculator,
+    CountdownService& timers, std::function<bool(bool on)> setScreenPower,
     std::function<bool()> screenIsOff, std::function<bool()> lockFromPhone
 )
     : m_notifications(notifications), m_calculator(calculator), m_setScreenPower(std::move(setScreenPower)),
@@ -53,6 +56,13 @@ AndromedaShellService::AndromedaShellService(
           sdbus::registerProperty(lock_notice_wire::kProperty).withGetter([this] {
             return lock_notice_wire::encode(m_lockNotices);
           }),
+          sdbus::registerProperty(lock_timer_wire::kProperty).withGetter([&timers] {
+            return lock_timer_wire::encode(timers.timers().sorted());
+          }),
+          sdbus::registerMethod(lock_timer_wire::kStop).implementedAs([&timers](std::uint32_t id) { (void)timers.stop(id); }),
+          sdbus::registerMethod(lock_timer_wire::kAddMinute).implementedAs([&timers](std::uint32_t id) {
+            (void)timers.add(id, std::chrono::minutes(1));
+          }),
           sdbus::registerMethod(desk_calc::wire::kEvaluate).implementedAs(
               [this](sdbus::Result<desk_calc::wire::Output>&& reply, const desk_calc::wire::Input& input) {
                 evaluateCalculation(std::move(reply), input);
@@ -80,6 +90,13 @@ AndromedaShellService::AndromedaShellService(
     scheduleLockNotices();
   });
   m_unreadToken = m_notifications.addUnreadCountCallback([this] { scheduleLockNotices(); });
+  timers.addChangeCallback([this, alive = std::weak_ptr<bool>(m_alive)] {
+    if (!alive.expired()) {
+      m_object->emitPropertiesChangedSignal(
+          kInterface, std::vector<sdbus::PropertyName>{sdbus::PropertyName{lock_timer_wire::kProperty}}
+      );
+    }
+  });
 }
 
 AndromedaShellService::~AndromedaShellService() {

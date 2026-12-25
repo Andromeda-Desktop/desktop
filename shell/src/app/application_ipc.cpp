@@ -12,8 +12,10 @@
 #include "ipc/ipc_events.h"
 #include "ipc/service_ipc.h"
 #include "application_internal.h"
+#include "calendar/calendar_ipc.h"
 #include "capture/screen_recorder.h"
 #include "cli/schema_msg.h"
+#include "shell/live_activity/live_panel.h"
 #include "shell/notification_center/notification_icon.h"
 #include "system/default_app_candidates.h"
 #include "system/desktop_entry.h"
@@ -518,12 +520,18 @@ void Application::initIpc() {
   m_ipcService.bind(noctalia::cli::msg::liveActivityStatus, [this](const std::string&) -> std::string {
     return m_liveActivity.describeActivity() + "\n";
   });
+  m_ipcService.bind(noctalia::cli::msg::livePlacesStatus, [this](const std::string&) -> std::string {
+    return m_bar.describeLivePlaces() + "\n";
+  });
+  m_ipcService.bind(noctalia::cli::msg::liveCardStatus, [this](const std::string&) -> std::string {
+    return (m_panelManager.isOpenPanel("live") && m_livePanel != nullptr ? m_livePanel->describe() : "none") + "\n";
+  });
   m_ipcService.bind(noctalia::cli::msg::liveActivityAction, [this](const std::string& args) -> std::string {
     const std::string button = StringUtils::trim(args);
-    if (button != "primary" && button != "secondary") {
-      return "error: live-activity-action takes primary or secondary\n";
+    if (button != "primary" && button != "secondary" && button != "third") {
+      return "error: live-activity-action takes primary, secondary or third\n";
     }
-    return m_liveActivity.pressActivityButton(button == "secondary") ? "ok\n" : "error: no such button\n";
+    return m_liveActivity.pressActivityButton(button) ? "ok\n" : "error: no such button\n";
   });
   m_ipcService.bind(
       noctalia::cli::msg::notificationReplyLatest, [this, latestWithAction](const std::string& args) -> std::string {
@@ -1026,6 +1034,7 @@ void Application::initIpc() {
       IpcService::HandlerOptions{.actionEditorVisibility = IpcService::ActionEditorVisibility::Hidden}
   );
 
+  registerCalendarIpc(m_ipcService, m_calendarService);
   registerSessionIpc(m_ipcService, m_sessionActionRunner, m_lockScreen, m_configService);
 
   if (powerProfiles() != nullptr) {
@@ -1043,6 +1052,7 @@ void Application::initIpc() {
     m_quickShareService->registerIpc(m_ipcService);
   }
   m_locationService.registerIpc(m_ipcService);
+  m_countdownService.registerIpc(m_ipcService);
   if (bluetooth() != nullptr) {
     registerBluetoothIpc(m_ipcService, *bluetooth(), [this](bool enabled) {
       m_osdOverlay.show(bluetoothOsdContent(enabled));
@@ -1338,6 +1348,14 @@ void Application::syncScreenOffLock() {
 }
 
 bool Application::runIdleAction(const IdleActionRequest& action) {
+  const bool sleeps = action.kind == IdleActionKind::Suspend || action.kind == IdleActionKind::LockAndSuspend
+      || action.kind == IdleActionKind::Hibernate;
+  if (sleeps && timerHoldsSleep()) {
+    // A computer asleep cannot ring: the sleep waits for the timer, the lock does not.
+    kLog.info("idle sleep waits for a timer");
+    m_sleepAfterTimers = action;
+    return action.kind != IdleActionKind::LockAndSuspend || runIdleAction({.kind = IdleActionKind::Lock, .command = {}});
+  }
   switch (action.kind) {
   case IdleActionKind::None:
     return true;
@@ -1379,4 +1397,20 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
     return true;
   }
   return false;
+}
+
+bool Application::timerHoldsSleep() const {
+  return m_countdownService.keepsAwake()
+      && (upower() == nullptr || !runsOnLowBattery(m_configService.config().battery, upower()->state()));
+}
+
+void Application::sleepAfterTimers() {
+  if (!m_sleepAfterTimers.has_value() || timerHoldsSleep()) {
+    return;
+  }
+  const IdleActionRequest action = *std::exchange(m_sleepAfterTimers, std::nullopt);
+  // Whoever is back at the computer cleared it already (the live idle callback); an app may hold it awake by now.
+  if (m_idleManager.liveIdleSeconds() > 0) {
+    (void)runIdleAction(action);
+  }
 }

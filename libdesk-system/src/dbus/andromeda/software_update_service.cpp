@@ -423,6 +423,12 @@ void SoftwareUpdateService::upgrade() {
   startHelper(m_run.request({.scope = UpdateScope::All}));
 }
 
+void SoftwareUpdateService::upgradeSystem() {
+  if (m_helper != nullptr) {
+    startHelper(m_run.request({.scope = UpdateScope::All}));
+  }
+}
+
 void SoftwareUpdateService::upgradeAndromeda() {
   if (m_helper == nullptr) {
     return;

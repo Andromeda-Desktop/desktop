@@ -1,6 +1,6 @@
 default: check
 
-[doc('Quiet build of one module (compositor shell portal files player viewer editor calculator system link): one ok line, or the first 3 errors as file:line. Log in /tmp/andromeda-build. Reuses the last result when nothing changed; --force reruns. No module: every module, full output.')]
+[doc('Quiet build of one module (compositor shell portal files player viewer editor calculator time store system link): one ok line, or the first 3 errors as file:line. Log in /tmp/andromeda-build. Reuses the last result when nothing changed; --force reruns. No module: every module, full output.')]
 build module="" force="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -25,6 +25,7 @@ system:
     cd system && ../tools/build.sh cargo clippy --all-targets -- -D warnings
     cd system && ../tools/build.sh cargo test
     cd system && ../tools/build.sh cargo build
+    dbus-run-session -- system/tests/store_bus.py || [ $? = 77 ]
     system/tests/mock_bus.sh
     system/tests/sleep_report_bus.sh
     system/tests/boot_report_bus.sh

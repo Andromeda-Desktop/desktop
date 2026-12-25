@@ -3,8 +3,10 @@
 #include "core/log.h"
 #include "dbus/session_bus.h"
 #include "shell/lockscreen/lock_notice_wire.h"
+#include "shell/lockscreen/lock_timer_wire.h"
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <sdbus-c++/IConnection.h>
 #include <sdbus-c++/IProxy.h>
@@ -18,6 +20,7 @@ namespace {
   const sdbus::ObjectPath kShellPath{"/org/andromeda/Shell1"};
   constexpr auto kShellInterface = "org.andromeda.Shell1";
   constexpr auto kPropertiesInterface = "org.freedesktop.DBus.Properties";
+  constexpr std::array kProperties{lock_notice_wire::kProperty, lock_timer_wire::kProperty};
 
 } // namespace
 
@@ -26,6 +29,7 @@ LockNoticeClient::LockNoticeClient(SessionBus& bus) {
       bus.connection(), kShellBusName,
       [this](const std::string& /*name*/, const std::string& /*oldOwner*/, const std::string& newOwner) {
         store({});
+        storeTimers({});
         if (!newOwner.empty()) {
           refresh();
         }
@@ -42,14 +46,12 @@ LockNoticeClient::LockNoticeClient(SessionBus& bus) {
         if (interfaceName != kShellInterface) {
           return;
         }
-        if (const auto it = changed.find(lock_notice_wire::kProperty); it != changed.end()) {
-          try {
-            store(lock_notice_wire::decode(it->second.get<std::vector<lock_notice_wire::Group>>()));
-          } catch (const sdbus::Error& e) {
-            kLog.warn("LockNotices: {}", e.what());
+        for (const char* property : kProperties) {
+          if (const auto it = changed.find(property); it != changed.end()) {
+            take(property, it->second);
+          } else if (std::ranges::contains(invalidated, property)) {
+            get(property);
           }
-        } else if (std::ranges::contains(invalidated, lock_notice_wire::kProperty)) {
-          refresh();
         }
       });
 
@@ -61,20 +63,60 @@ LockNoticeClient::~LockNoticeClient() = default;
 void LockNoticeClient::setChangeCallback(std::function<void()> callback) { m_changeCallback = std::move(callback); }
 
 void LockNoticeClient::refresh() {
+  for (const char* property : kProperties) {
+    get(property);
+  }
+}
+
+void LockNoticeClient::get(const char* property) {
   m_shell->callMethodAsync("Get")
       .onInterface(kPropertiesInterface)
-      .withArguments(std::string{kShellInterface}, std::string{lock_notice_wire::kProperty})
-      .uponReplyInvoke([this](std::optional<sdbus::Error> error, sdbus::Variant value) {
+      .withArguments(std::string{kShellInterface}, std::string{property})
+      .uponReplyInvoke([this, property](std::optional<sdbus::Error> error, sdbus::Variant value) {
         if (error.has_value()) {
-          kLog.debug("LockNotices unavailable: {}", error->what());
+          kLog.debug("{} unavailable: {}", property, error->what());
           return;
         }
-        try {
-          store(lock_notice_wire::decode(value.get<std::vector<lock_notice_wire::Group>>()));
-        } catch (const sdbus::Error& e) {
-          kLog.warn("LockNotices: {}", e.what());
-        }
+        take(property, value);
       });
+}
+
+void LockNoticeClient::take(const std::string& property, const sdbus::Variant& value) {
+  try {
+    if (property == lock_timer_wire::kProperty) {
+      storeTimers(lock_timer_wire::decode(value.get<std::vector<lock_timer_wire::Timer>>()));
+    } else {
+      store(lock_notice_wire::decode(value.get<std::vector<lock_notice_wire::Group>>()));
+    }
+  } catch (const sdbus::Error& e) {
+    kLog.warn("{}: {}", property, e.what());
+  }
+}
+
+LockTimers LockNoticeClient::timers() {
+  return {
+      .list = [this] { return m_timers; },
+      .stop = [this](std::uint32_t id) { answer(lock_timer_wire::kStop, id); },
+      .addMinute = [this](std::uint32_t id) { answer(lock_timer_wire::kAddMinute, id); },
+  };
+}
+
+void LockNoticeClient::answer(const char* method, std::uint32_t id) {
+  m_shell->callMethodAsync(method).onInterface(kShellInterface).withArguments(id).uponReplyInvoke(
+      [method](std::optional<sdbus::Error> error) {
+        if (error.has_value()) {
+          kLog.warn("{}: {}", method, error->what());
+        }
+      }
+  );
+}
+
+void LockNoticeClient::storeTimers(std::vector<countdown::Item> timers) {
+  m_timers = std::move(timers);
+  kLog.debug("lock timers: {}", m_timers.size());
+  if (m_changeCallback) {
+    m_changeCallback();
+  }
 }
 
 void LockNoticeClient::store(std::vector<LockNoticeGroup> groups) {

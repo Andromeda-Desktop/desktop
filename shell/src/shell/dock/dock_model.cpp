@@ -71,25 +71,25 @@ namespace shell::dock {
       });
     }
 
-    // Unread: not yet seen in the notification history, and not closed by the user or the app.
-    std::size_t unreadCountFor(const NotificationManager& notifications, const DockItemModel& item) {
-      return static_cast<std::size_t>(std::ranges::count_if(notifications.history(), [&](const auto& entry) {
-        if (entry.seen || !entry.notification.desktopEntry.has_value()
-            || notifications.badgeHidden(*entry.notification.desktopEntry)) {
-          return false;
-        }
-        if (entry.closeReason == CloseReason::Dismissed || entry.closeReason == CloseReason::ClosedByCall) {
-          return false;
-        }
-        std::string id = StringUtils::toLower(*entry.notification.desktopEntry);
-        if (id.ends_with(".desktop")) {
-          id.resize(id.size() - 8);
-        }
-        return id == item.idLower || (!item.startupWmClassLower.empty() && id == item.startupWmClassLower);
-      }));
-    }
-
   } // namespace
+
+  std::size_t
+  unreadCount(const NotificationManager& notifications, std::string_view idLower, std::string_view wmClassLower) {
+    return static_cast<std::size_t>(std::ranges::count_if(notifications.history(), [&](const auto& entry) {
+      if (entry.seen || !entry.notification.desktopEntry.has_value()
+          || notifications.badgeHidden(*entry.notification.desktopEntry)) {
+        return false;
+      }
+      if (entry.closeReason == CloseReason::Dismissed || entry.closeReason == CloseReason::ClosedByCall) {
+        return false;
+      }
+      std::string id = StringUtils::toLower(*entry.notification.desktopEntry);
+      if (id.ends_with(".desktop")) {
+        id.resize(id.size() - 8);
+      }
+      return id == idLower || (!wmClassLower.empty() && id == wmClassLower);
+    }));
+  }
 
   std::vector<ToplevelInfo>
   windowsForDockItem(CompositorPlatform& platform, const DockItemModel& item, wl_output* outputFilter) {
@@ -163,7 +163,7 @@ namespace shell::dock {
         dockItem.active = false;
       }
       if (deps.notifications != nullptr) {
-        dockItem.unreadCount = unreadCountFor(*deps.notifications, dockItem);
+        dockItem.unreadCount = unreadCount(*deps.notifications, dockItem.idLower, dockItem.startupWmClassLower);
       }
       snapshot.items.push_back(std::move(dockItem));
     }
