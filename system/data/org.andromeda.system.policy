@@ -40,6 +40,16 @@
       <allow_active>yes</allow_active>
     </defaults>
   </action>
+  <!-- Another session's alarm still wakes the computer after a switch of users. -->
+  <action id="org.andromeda.system.wake">
+    <description>Wake the computer from sleep for an alarm</description>
+    <message>Authentication is required to wake the computer for an alarm</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
   <action id="org.andromeda.system.wifi-power-save">
     <description>Turn Wi-Fi power save on for a power rule</description>
     <message>Authentication is required to change Wi-Fi power save</message>

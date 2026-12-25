@@ -47,6 +47,8 @@ public:
   // By the time of day.
   [[nodiscard]] const std::vector<TimeAlarm>& alarms() const noexcept { return m_alarms; }
   [[nodiscard]] const TimeAlarm* find(std::uint32_t id) const;
+  // They ring on a computer that sleeps, too.
+  [[nodiscard]] bool wakes() const noexcept { return m_wakes; }
   // The one that rings, else the one that snoozes, else the next one; null: none is on.
   [[nodiscard]] const TimeAlarm* first() const;
 
@@ -65,6 +67,7 @@ public:
 
 private:
   void load();
+  void loadWakes();
   void set(std::optional<std::uint32_t> id, const AlarmForm& alarm, Done done);
   void call(const char* method, std::uint32_t id, Done done);
 
@@ -73,6 +76,7 @@ private:
   NameOwnerWatch m_owner;
   Stock m_stock = Stock::Loading;
   std::vector<TimeAlarm> m_alarms;
+  bool m_wakes = false;
   std::uint64_t m_loads = 0;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };

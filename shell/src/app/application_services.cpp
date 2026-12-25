@@ -1599,6 +1599,11 @@ void Application::onSessionSleep(bool sleeping) {
   m_notificationManager.onSystemResumed();
   m_countdownService.onSystemResumed();
   m_alarmService.onSystemResumed();
+  wakeForAlarms();
+  if (m_alarmService.needsAwake()) {
+    // Awake for an alarm: it goes back to sleep when that is over, unless someone came (the live idle callback).
+    m_sleepAfterTimers = IdleActionRequest{.kind = IdleActionKind::Suspend, .command = {}};
+  }
   // Auto theme mode schedules with steady_clock timers, which do not advance while
   // suspended. Re-resolve so a day/night boundary crossed during sleep is applied.
   m_themeService.onAutoSchemeChanged();
@@ -1663,6 +1668,9 @@ void Application::initSystemBusServices() {
         });
         kLog.info("logind service active");
         m_idleInhibitor.setLogindService(m_logindService.get());
+        m_alarmWake = std::make_unique<AlarmWake>(*m_systemBus, *m_logindService, [this](bool can) {
+          m_alarmService.setCanWake(can);
+        });
       } catch (const std::exception& e) {
         kLog.warn("logind service disabled: {}", e.what());
         m_logindService.reset();
@@ -2769,8 +2777,10 @@ void Application::initSessionBusServices() {
   });
   m_alarmService.addChangeCallback([this] {
     lightScreenForAlarms();
+    wakeForAlarms();
     sleepAfterTimers();
   });
+  wakeForAlarms();
 
   // LocationService is the single source of "where am I": push its resolved coordinates to the
   // weather service, night light, and theme auto mode. Fixed

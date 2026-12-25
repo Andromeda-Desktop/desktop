@@ -247,6 +247,25 @@ ms=$(sleep_ms eval 'until_has 30 prepare cat "$OUT/H3.out"; kill "$H3"')
 ((ms < 900)) || fail "sleep waited ${ms} ms for a holder that left the bus"
 resume
 grep -q 'budget ended before SleepReady from :' "$OUT/daemon.log" || fail "the budget release did not log the late holder"
+# Login.WakeAt: one wake timer for each caller, gone with it. The kernel lists each timer in the daemon's fdinfo.
+DAEMON=$("${B[@]}" status org.andromeda.System1 | sed -n 's/^PID=//p')
+timers() { { grep -l '^clockid:' /proc/"$DAEMON"/fdinfo/* 2>/dev/null || true; } | wc -l; }
+before=$(timers)
+mkfifo "$OUT/wake.in"
+python3 -c 'import sys, time, dbus
+login = dbus.Interface(dbus.bus.BusConnection(sys.argv[1]).get_object("org.andromeda.System1",
+                       "/org/andromeda/System1/Login"), "org.andromeda.System1.Login")
+for hours in sys.stdin:
+    login.WakeAt(int(time.time() + 3600 * int(hours)) * 1000000 if int(hours) else 0)
+    print("set", flush=True)' "$DBUS_SYSTEM_BUS_ADDRESS" <"$OUT/wake.in" >"$OUT/wake.out" 2>&1 & PIDS+=($!)
+exec 9>"$OUT/wake.in"
+wake() { echo "$2" >&9; until_has 30 "$1" lines "$OUT/wake.out" set; until_has 20 "$3" timers; }
+wake 1 1 $((before + 1))
+wake 2 2 $((before + 1))
+wake 3 0 "$before"
+wake 4 1 $((before + 1))
+exec 9>&-
+until_has 20 "$before" timers
 
 # The session part: the low battery rule holds power-saver through the system part, alerts once, and the alert's
 # Undo releases the hold.

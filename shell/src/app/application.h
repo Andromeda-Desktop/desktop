@@ -115,6 +115,7 @@
 #include "compositors/shell_wayland_connection.h"
 #include "countdown/countdown_service.h"
 #include "alarm/alarm_service.h"
+#include "alarm/alarm_wake.h"
 
 #include <atomic>
 #include <cstdint>
@@ -296,12 +297,14 @@ private:
   void refreshWallpaperAccent(bool forSettingsRow = false);
   bool runShellCommandBlocking(const std::string& command);
   bool runIdleAction(const IdleActionRequest& action);
-  // A timer keeps the computer from its idle sleep, but not down to an empty battery.
+  // A timer keeps the computer from its idle sleep, but not down to an empty battery. An alarm that rings always does.
   [[nodiscard]] bool timerHoldsSleep() const;
   // Runs the idle sleep a timer held back, once nothing holds it and the computer is still idle.
   void sleepAfterTimers();
   // Turns a dark screen on while an alarm or a timer that ended rings, and off again if nobody came.
   void lightScreenForAlarms();
+  // Tells the next alarm to what wakes the computer for it.
+  void wakeForAlarms();
   bool setOutputPower(bool on);
   // lockscreen.lock_after_screen_off.
   void syncScreenOffLock();
@@ -411,6 +414,7 @@ private:
   // Declared after m_systemBus, so it is destroyed before its bus.
   std::unique_ptr<sdbus::IProxy> m_system1Login;
   std::unique_ptr<LogindService> m_logindService;
+  std::unique_ptr<AlarmWake> m_alarmWake;
   std::unique_ptr<PowerConfigService> m_powerConfigService;
   LockBeforeSleep m_lockBeforeSleep{lockBeforeSleepHooks()};
   LatestRequest m_outputPowerRequest;
