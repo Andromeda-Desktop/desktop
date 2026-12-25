@@ -100,6 +100,10 @@ static void clear_effect_buffers(struct fx_offscreen_buffers* fbos) {
     drop_framebuffer(&fbos->shadows[i].buffer);
     fbos->shadows[i].filled = false;
   }
+  for (size_t i = 0; i < sizeof(fbos->glass_outlines) / sizeof(fbos->glass_outlines[0]); i++) {
+    drop_framebuffer(&fbos->glass_outlines[i].buffer);
+    fbos->glass_outlines[i].filled = false;
+  }
   drop_framebuffer(&fbos->blur_saved_pixels_buffer);
   fbos->trimmed_len = 0;
 }
