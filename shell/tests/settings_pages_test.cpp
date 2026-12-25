@@ -47,7 +47,7 @@ int main() {
     listed += page.listed ? 1 : 0;
   }
   // The sidebar shows every name without scrolling at the window's first size (800 high, 8 around the page box), and
-  // with closed up rows on a laptop of 768, where the bar and the dock leave about 630.
+  // with closed up rows on a laptop of 768, where the bar and the dock leave the window 604.
   std::set<PageGroup> groups;
   for (const auto& page : settingsPages()) {
     groups.insert(page.group);
@@ -58,7 +58,7 @@ int main() {
   };
   check(listed <= 23, "the sidebar has room for 23 pages");
   check(sidebarRows(listed, groups.size(), 784.0F).row == 32.0F, "the first size closes the sidebar's rows up");
-  check(needs(614.0F) <= 614.0F, "a small laptop does not show every name");
+  check(needs(588.0F) <= 588.0F, "a small laptop does not show every name");
   check(sidebarRows(listed, groups.size(), 300.0F).row == 24.0F, "a sidebar row is too low to hit");
   for (const auto& part : settingsParts()) {
     const auto* page = settingsPageFromId(part.id);
