@@ -154,9 +154,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
   [ -z "${unit:-}" ] || exit 11
   [ ! -s /src/e2e-failed.txt ] || exit 12
 ' || status=$?
-docker run --rm --user "$(id -u):$(id -g)" -v "$CACHE/ccache:/ccache" -e CCACHE_DIR=/ccache "$IMAGE" ccache --print-stats |
-  awk -v file="$OUT/ccache-misses" '$1 == "direct_cache_hit" || $1 == "preprocessed_cache_hit" { hits += $2 } $1 == "cache_miss" { misses = $2 }
-    END { print misses + 0 > file; print "ccache: " hits + 0 " hits, " misses + 0 " misses" }' || true
+ccache_misses "$IMAGE" "$CACHE/ccache" > "$OUT/ccache-misses"
 [[ ! -f $OUT/src/libdesk-term/libghostty-vt/.version ]] || rsync -a --delete "$OUT/src/libdesk-term/libghostty-vt/" "$CACHE/libghostty-vt/"
 # What failed and its last words, so the job log on GitHub answers without the artifact.
 if [[ $status == 1[12] ]]; then

@@ -33,3 +33,10 @@ prune_registry() {
     gh api -X DELETE "$package/versions/$id" || true
   done || true
 }
+
+# ccache_misses <image> <ccache dir>: the files that the last build compiled itself; the hits go to the log.
+ccache_misses() {
+  docker run --rm --user "$(id -u):$(id -g)" -v "$2:/ccache" -e CCACHE_DIR=/ccache "$1" ccache --print-stats |
+    awk '$1 == "direct_cache_hit" || $1 == "preprocessed_cache_hit" { hits += $2 } $1 == "cache_miss" { misses = $2 }
+      END { print misses + 0; print "ccache: " hits + 0 " hits, " misses + 0 " misses" > "/dev/stderr" }' || echo 0
+}
