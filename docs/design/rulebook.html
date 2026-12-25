@@ -2913,6 +2913,18 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <td>thick glass, r 20, p 4, w 256, E3; 8 above the session button, right-aligned with it; items h 36, r 16 (R7), p 0 / 12, symbol 16, g 12, body label_1; current item = fill_2. Sleep, Restart, Shut down; no Log out</td>
 </tr>
 <tr>
+<td>switch user</td>
+<td>only with another account: a pill for one person, h 48, regular glass, left 24, bottom 24, p 8; avatar 32, g 10, name headline over footnote label_2 "Logged in"; with more people a button h 32 on fill_2 at its end, "N more" and a chevron. A press on the person switches</td>
+</tr>
+<tr>
+<td>people list</td>
+<td>opens over the pill: thick glass, r 20, p 4, w 280, 8 above it, left-aligned with it; rows h 44, r 16, avatar 28, g 12, name headline, "Logged in" footnote label_2 at the end; logged-in people first, then the most recent; five rows, then it scrolls. The power menu shows the same person and list in its own materials</td>
+</tr>
+<tr>
+<td>avatar without a picture</td>
+<td>one flat colour per account, by its number (<code>component.person.color_*</code>), white initial, no gradient; a success dot with a 2 px rim marks who is logged in</td>
+</tr>
+<tr>
 <td>inhibitor alert</td>
 <td>§9.10 alert, title-3 "Shut down anyway?" / "Restart anyway?", body "An app is preventing shutdown. Unsaved work in open apps is lost."; names no app while locked; Cancel (regular, default) + destructive capsule</td>
 </tr>
@@ -3178,7 +3190,8 @@ mode: tiles get badges on <code>fade</code>, a dragged tile lifts to E3 at scale
 with the island's top, clamped to the output; same content.</p>
 <h3 id="ch-9-9-17-photo-edits">9.17 Photo edits</h3>
 <p>E or the pencil in Photos (the Files Gallery). The photo is what matters: it keeps the place it has, and the controls
-stand where the Gallery's own capsules stood. No modes, no panel over the photo, nothing to apply step by step.</p>
+stand where the Gallery's own capsules stood. The groups on top never move, the bar below shows only the open one, and
+the bar is as high for each of them, so nothing jumps. No panel over the photo, nothing to apply step by step.</p>
 <table>
 <thead>
 <tr>
@@ -3189,11 +3202,15 @@ stand where the Gallery's own capsules stood. No modes, no panel over the photo,
 <tbody>
 <tr>
 <td>photo</td>
-<td>contained in the stage: 80 from the top, 48 from the sides, 32 above the controls; what the crop leaves out shows at 32 %. The stage's wash drops from 56 % to 16 %, so the crop stands out</td>
+<td>contained in the stage: 80 from the top, 48 from the sides, 16 above the ruler; what the crop leaves out shows at 32 %. The stage's wash drops from 56 % to 16 %, so the crop stands out</td>
 </tr>
 <tr>
 <td>crop</td>
-<td>always there: a 1 px white line, corner arms 24 x 4 and side bars 24 x 4 outside it, each with a dark edge; a side is caught within 16. Thirds and a size chip (24 high, r 12) only while a drag runs</td>
+<td>in every group but Draw and Hide, where the photo stands alone, cropped: a 1 px white line, corner arms 24 x 4 and side bars 24 x 4 outside it, each with a dark edge; a side is caught within 16. Thirds and a size chip (24 high, r 12) only while a drag runs</td>
+</tr>
+<tr>
+<td>straighten</td>
+<td>in the same groups: a capsule 320 x 32, 12 above the bar, with its name, a ruler and the angle. The ruler slides under a fixed 3 px accent mark: a tick a degree, 9 px apart, taller at 5; stops at 0</td>
 </tr>
 <tr>
 <td>top left</td>
@@ -3201,38 +3218,103 @@ stand where the Gallery's own capsules stood. No modes, no panel over the photo,
 </tr>
 <tr>
 <td>top middle</td>
-<td>capsule 40: Auto, turn, mirror, shape (menu), hold to see it before, back to the original</td>
+<td>capsule 40, the groups: Crop, Light, Color, Looks, Draw, Hide, each a symbol and its name; the open one has the lens, a 6 px accent dot marks one that changed the photo. Light is open first</td>
 </tr>
 <tr>
 <td>top right</td>
-<td>accent capsule 40: Save, a 1 x 16 line, more ways to save; "Save a Copy" alone where the photo cannot be written</td>
+<td>capsule 40: undo, redo, hold to see it before; then an accent capsule 40: Save, a 1 x 16 line, a menu with Save a Copy and the way back to the original; "Save a Copy" alone where the photo cannot be written</td>
 </tr>
 <tr>
-<td>bottom</td>
-<td>capsule r 16, inset 16, padding 12 / 16: Straighten, Brightness, Contrast, Warmth, each 16 name row + 8 + 32 control, 24 apart; two by two under 124 each</td>
+<td>bar</td>
+<td>capsule r 20, inset 16, padding 12 / 16 / 16; each control 16 name row + 8 + 48</td>
 </tr>
 <tr>
-<td>straighten</td>
-<td>a ruler that slides under a fixed 3 px accent mark: a tick each half degree, 12 px a degree, taller at 1 and 5; stops at 0</td>
+<td>strip</td>
+<td>the photo itself, r 8, in every setting of the value from left to right, with the rest of its light as it is now; a 36 x 52 white ring on the one in use, a 4 px dot over the middle ("as taken"). 24 apart, at least 88 wide</td>
 </tr>
 <tr>
-<td>light</td>
-<td>the photo's own middle in nine lights, r 8; a 32 x 36 white ring on the one in use, a 4 px dot over the middle ("as taken")</td>
+<td>tile</td>
+<td>r 8, 64 wide (Auto and No color 72, a look 80, a drawing tool 56, a cover 96), 8 apart: a small photo, a shape's outline or a symbol. The chosen one has a 2 px accent ring, 2 outside it</td>
+</tr>
+<tr>
+<td>ink</td>
+<td>a 32 round in the middle of its tile, a hairline around it; the chosen one has a 2 px accent ring, 2 outside it. "Ink" stands over the first</td>
+</tr>
+<tr>
+<td>size</td>
+<td>a strip whose track is the line itself, thin to thick; for a text the track runs from a small A to a large one</td>
+</tr>
+<tr>
+<td>chosen mark</td>
+<td>a 1 px white frame with a dark edge, 10 round handles on its corners (an arrow: on its two ends), and a 24 round X outside its upper right</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Controls</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Crop</td>
+<td>Free, Original, Square, 4:3, 3:2, 16:9, 4:5, 9:16 (4:3, 3:2 and 4:5 turn over when pressed again), Turn left, Turn right, Mirror</td>
+</tr>
+<tr>
+<td>Light</td>
+<td>Auto, Brightness, Contrast, Highlights, Shadows</td>
+</tr>
+<tr>
+<td>Color</td>
+<td>No color, Color, Warmth, Tint</td>
+</tr>
+<tr>
+<td>Looks</td>
+<td>None, Clear, Gold, Dusk, Film, Soft, Mono, Ink, then a line and Strength</td>
+</tr>
+<tr>
+<td>Draw</td>
+<td>Pen, Marker, Arrow, Text, Box, a line, seven inks (white, black, red, orange, green, blue, purple), a line, Thickness (1 to 20; for a text Size, 15 to 150) in thousandths of the photo's longer side</td>
+</tr>
+<tr>
+<td>Hide</td>
+<td>Blur (its tile shows the photo blurred), Solid, and beside them what it does: "Drag over what others shouldn't see", "It's gone for good in the saved photo. Your original keeps it."</td>
 </tr>
 </tbody>
 </table>
 <p>Rules:</p>
 <ul>
+<li>The light and the colours are worked out as the photo is drawn: a step of a control sends no pixels (<code>photo_shader.cpp</code>),
+  and the saved file uses the same formula (<code>photo_edit::light</code>).</li>
+<li>Auto and No color pressed again bring the photo back as it was taken.</li>
+<li>A look lies under the values of Light and Color, so they keep working on top of it. It starts at full strength. A saved
+  edit holds the look's name: a look that has shipped keeps its mix, and a better one gets a new name.</li>
+<li>Drawing starts with the first drag, with no button before it. Pen and Marker keep drawing; an arrow, a box and a cover
+  are chosen as soon as they are drawn, a text once it is typed (a press on the photo starts one). A press on a mark
+  chooses it, a drag moves it, a handle changes its size, and the inks and the strip then change that mark. Each drag is
+  one step of Undo.</li>
+<li>Marks belong to the photo: they turn, tilt and crop with it, and the next edit can still move them. A text stays
+  upright when the photo turns, and a mirror never turns its letters around.</li>
+<li>A blur is made from the photo just around the part, never from the part itself, another hidden part or what the crop
+  leaves out: averages of a short code are enough to find it again by trying them all. Two photos that differ only in what
+  is hidden give the same file. Previews, the camera's own note and unknown text inside the file go too
+  (<code>photo_marks::blurred</code>, <code>photo_meta.cpp</code>), and a photo is not saved when one of its marks cannot be. A blur lies under every other mark, and Draw and Hide each choose only their own. Blur and Solid are for the next part: one that is
+  covered stays covered the way it is.</li>
 <li>A save never loses anything. The untouched file is kept apart before the photo changes, the next edit starts from it,
-and the Info card shows it with the way back. A save, a way back and leaving with changes each offer Undo; nothing asks
-"are you sure".</li>
+  and the Info card shows it with the way back. A save, a way back and leaving with changes each offer Undo; nothing asks
+  "are you sure".</li>
 <li>Date, place, camera and captions stay in the file, and the photo keeps its place among the others.</li>
-<li>Keys: Escape leaves, Enter or Ctrl+S saves, Ctrl+Shift+S saves a copy, Ctrl+Z / Ctrl+Shift+Z step, R turns, M mirrors,
-A is Auto. Tab reaches each control: arrows move it one step, Page Up / Down ten, Delete brings it back to rest. On the
-crop, arrows move it and Shift + arrows change its size.</li>
-<li>A message stands 12 above the filmstrip or the controls, never on them. The two menus hang from their buttons and
-  slide when there is no room.</li>
-<li>A narrow window takes the words out of the top capsule first, then moves it beside Save.</li>
+<li>Keys: Escape leaves, Enter or Ctrl+S saves, Ctrl+Shift+S saves a copy, Ctrl+Z / Ctrl+Shift+Z step,
+  Ctrl+Backspace goes back to the original, 1 to 6 open the groups, R and Shift+R turn, M mirrors, A is Auto. Tab
+  reaches each control: arrows move it one step, Page Up / Down ten, Delete brings it back to rest. On the crop, arrows
+  move it and Shift + arrows change its size. On a chosen mark, arrows move it, Delete removes it and Escape lets go of it.</li>
+<li>A message stands 12 above the filmstrip or the ruler, never on them. The menu hangs from its button and slides when
+  there is no room.</li>
+<li>Under 760 the groups take a row of their own below the title. A bar without the room first leaves out Turn left, then
+  makes its tiles 44 wide, then stands in two rows, broken where another kind of control begins. A group with fewer rows
+  stands in the middle of the bar. The title keeps only its X when its words don't fit.</li>
 </ul>
 </section>
 <section class="demo" id="demo-10">

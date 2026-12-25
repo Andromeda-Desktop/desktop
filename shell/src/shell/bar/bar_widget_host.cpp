@@ -21,6 +21,7 @@
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/bar/widgets/stats_widget.h"
+#include "shell/bar/widgets/live_pill_widget.h"
 #include "shell/bar/widgets/live_places_widget.h"
 #include "shell/bar/widgets/plugin_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
@@ -385,6 +386,20 @@ void Bar::populateWidgets(BarInstance& instance) {
     }
   }
 
+  const auto pills = [&](LivePillWidget::Side side) {
+    std::vector<LivePillWidget*> out;
+    for (const auto* lane : {&instance.startWidgets, &instance.centerWidgets, &instance.endWidgets}) {
+      for (const auto& widget : *lane) {
+        if (auto* pill = dynamic_cast<LivePillWidget*>(widget.get()); pill != nullptr && pill->side() == side) {
+          out.push_back(pill);
+        }
+      }
+    }
+    return out;
+  };
+  for (LivePillWidget* pill : pills(LivePillWidget::Side::Ahead)) {
+    pill->setAlone(pills(LivePillWidget::Side::Left).empty());
+  }
   for (const auto* lane : {&instance.startWidgets, &instance.endWidgets}) {
     const bool stats = std::ranges::any_of(*lane, [](const auto& widget) {
       return dynamic_cast<const StatsWidget*>(widget.get()) != nullptr;

@@ -195,9 +195,24 @@ std::unique_ptr<Widget> WidgetFactory::create(
   };
   static constexpr auto createLivePill = [](const WidgetFactory& f, const BuiltinWidgetContext& context, LivePillWidget::Side side) {
     const auto& definition = side == LivePillWidget::Side::Left ? liveLeftWidgetDefinition() : liveAheadWidgetDefinition();
+    LivePillWidget::Options options = definition.resolve(context.config, context.settingContext);
+    if (side == LivePillWidget::Side::Ahead) {
+      // What the user left moved here from `live_left`: what was turned off there stays off.
+      const auto& widgets = f.m_configService.config().widgets;
+      if (const auto left = widgets.find("live_left"); left != widgets.end()) {
+        const auto keep = [&](const char* key, bool& on) {
+          if (context.config == nullptr || context.config->findSetting(key) == nullptr) {
+            on = on && left->second.getBool(key, true);
+          }
+        };
+        keep("show_codes", options.codes);
+        keep("show_downloads", options.downloads);
+        keep("show_song", options.song);
+        keep("show_files", options.files);
+      }
+    }
     return createWidget<LivePillWidget>(
-        context.contentScale, side, liveServices(f), f.m_configService, context.output,
-        definition.resolve(context.config, context.settingContext)
+        context.contentScale, side, liveServices(f), f.m_configService, context.output, std::move(options)
     );
   };
   static constexpr auto createLivePlaces = [](const WidgetFactory& f, const BuiltinWidgetContext& context, LivePlacesWidget::Look look) {

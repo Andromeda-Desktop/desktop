@@ -251,6 +251,9 @@ namespace andromeda {
     Always,
   };
   // In FollowsMouse order.
+  // Which X11 windows are drawn at the display's physical resolution on a scaled output.
+  enum class XwaylandResolution : uint8_t { Off, On, Games };
+
   inline constexpr std::array<std::string_view, 3> kFollowsMouseNames = {"off", "sloppy", "always"};
 
   // How a touchpad device turns motion into scroll events: two fingers anywhere on the surface, or along
@@ -1227,8 +1230,9 @@ namespace andromeda {
       // Start wlroots' Xwayland server (lazily) for X11 app support. Requires restart.
       bool xwayland = true;
       // Present outputs to X11 clients at their physical resolution, so they render at native size instead of being
-      // upscaled on scaled outputs. Requires restart.
-      bool xwaylandNativeResolution = false;
+      // upscaled on scaled outputs. Games: only from the first game or game launcher on, and only a game that covers its
+      // output is drawn that way; every other X11 window keeps its size. Requires restart.
+      XwaylandResolution xwaylandNativeResolution = XwaylandResolution::Games;
       // Run an XSETTINGS manager in Xwayland that announces the X screen scale and cursor theme. Requires restart.
       bool xwaylandXsettings = true;
       // Honor activation requests by focusing and revealing the target window.
@@ -1368,6 +1372,8 @@ namespace andromeda {
         bool hideWhenTyping = false;
         // Milliseconds without pointer activity before hiding the cursor. Zero disables it.
         int hideTimeoutMs = 0;
+        // Shaking the mouse shows the pointer large until it rests.
+        bool shakeToFind = true;
         bool operator==(const Cursor&) const = default;
       } cursor;
 

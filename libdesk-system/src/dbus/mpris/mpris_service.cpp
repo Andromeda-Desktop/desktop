@@ -2461,16 +2461,19 @@ bool mprisPlayerBlacklisted(const std::vector<std::string>& blacklist, const Mpr
   // them ("player" hid them all).
   constexpr std::string_view kSharedStart = "org.mpris.mediaplayer2.";
   const std::string busName = normalizeFilterToken(player.busName);
-  const std::string_view ownName =
-      busName.starts_with(kSharedStart)
-          ? std::string_view(busName).substr(kSharedStart.size())
-          : std::string_view(busName);
+  const auto withoutStart = [kSharedStart](std::string_view name) {
+    return name.starts_with(kSharedStart) ? name.substr(kSharedStart.size())
+                                          : name;
+  };
+  const std::string_view ownName = withoutStart(busName);
   const std::string identity = normalizeFilterToken(player.identity);
   const std::string desktopEntry = normalizeFilterToken(player.desktopEntry);
   return std::ranges::any_of(blacklist, [&](const std::string& raw) {
     const std::string token = normalizeFilterToken(raw);
-    return !token.empty() && (token == busName || token == identity ||
-                              token == desktopEntry || ownName.contains(token));
+    // "org.mpris.MediaPlayer2.chromium" also names "….chromium.instance4711".
+    const std::string_view own = withoutStart(token);
+    return !own.empty() && (token == identity || token == desktopEntry ||
+                            ownName.contains(own));
   });
 }
 

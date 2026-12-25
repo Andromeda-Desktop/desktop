@@ -26,8 +26,8 @@ files = []
 [general]
 # autostart = ["andromeda-shell", "kitty"]
 # xwayland = false
-# Sharp X11 apps and games on scaled outputs; they see physical resolutions.
-# xwayland_native_resolution = true
+# Sharp X11 apps, not only games, on scaled outputs; apps that do not scale themselves look smaller.
+# xwayland_native_resolution = "on"
 # Andromeda announces the X11 interface scale and cursor theme through XSETTINGS.
 # Turn this off to run your own manager, such as xsettingsd.
 # xwayland_xsettings = false
@@ -167,6 +167,8 @@ numlock_toggle = true
 "Mod+F10" = { action = "shell:app-menu", repeat = false }
 "Mod+Period" = { action = "shell:panel-toggle shelf", repeat = false }
 "Mod+Alt+Period" = { action = "shell:panel-toggle launcher /emo", repeat = false }
+# Something just went wrong: saves what the logs hold about the last minutes in one file and opens it.
+"Mod+Alt+R" = { action = "shell:report-save", repeat = false }
 "Mod+V" = { action = "shell:panel-toggle clipboard", repeat = false }
 "Mod+A" = { action = "shell:panel-toggle control-center", repeat = false }
 "Mod+N" = { action = "shell:panel-toggle notification-center", repeat = false }

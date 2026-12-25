@@ -90,9 +90,12 @@ void SettingsWindow::addNetworkContent(
 }
 
 bool SettingsWindow::takesVpnDrop() const {
+  // The page is there once its content was built.
   return isOpen()
       && pageHasPart("network")
-      && (m_vpnPage == nullptr || m_vpnPage->stage() == settings::VpnPage::Stage::Choose);
+      && m_vpnPage != nullptr
+      && m_vpnPage->setup() != nullptr
+      && m_vpnPage->stage() == settings::VpnPage::Stage::Choose;
 }
 
 void SettingsWindow::setVpnDropping(bool dropping) {

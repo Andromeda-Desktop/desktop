@@ -107,14 +107,17 @@ namespace settings {
     [[nodiscard]] const std::optional<VpnDetails>& details() const { return m_details; }
     void change(const VpnChange& change);
     void remove();
-    // Its name, networks and sign-in come from a new file; the old one goes once the new one is saved.
+    // Its networks and sign-in come from a new file; its name and its rule to turn on by itself stay. The old one goes
+    // once the new one is saved.
     void replaceFile(const std::function<void(std::string)>& openDetail);
     [[nodiscard]] bool editingSignIn() const { return m_editingSignIn; }
     void editSignIn(bool on);
     [[nodiscard]] bool changeFailed() const { return m_changeFailed; }
 
-  private:
+    // Null without NetworkManager.
     [[nodiscard]] VpnSetup* setup() const;
+
+  private:
     void setStage(Stage stage);
     void leaveAdd();
     void dropDraft();
@@ -122,6 +125,7 @@ namespace settings {
     void take(std::expected<VpnDraft, vpn_read::Problem> read);
     void onScanned(qr_scan::Result&& result);
     void readDetails();
+    void review(VpnDraft draft);
     void finish();
     [[nodiscard]] std::function<void(std::expected<VpnDraft, vpn_read::Problem>)> reader();
 
@@ -142,14 +146,19 @@ namespace settings {
     VpnCheckStep m_step = VpnCheckStep::FindingServer;
     VpnCheckFailure m_failure;
     bool m_saveFailed = false;
+    bool m_saving = false; // Without a check. The page can be left meanwhile.
 
     std::string m_path; // The VPN whose page is open.
     std::optional<VpnDetails> m_details;
     bool m_editingSignIn = false;
     bool m_changeFailed = false;
     // The VPN that the one being added takes the place of.
-    std::string m_replacing;
-    std::string m_replacingName;
+    struct Replacing {
+      std::string path;
+      std::string name;
+      VpnTurnOn turnOn = VpnTurnOn::Never;
+    };
+    std::optional<Replacing> m_replacing;
     std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   };
 

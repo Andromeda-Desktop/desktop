@@ -26,12 +26,19 @@ int main() {
   for (const char* name : {"a.pdf", "b.pdf", "c.pdf"}) {
     std::ofstream(dir / name) << "x";
   }
-  const auto list = readingList({{.key = "a", .path = dir / "a.pdf", .time = 10},
-                                 {.key = "gone", .path = dir / "gone.pdf", .time = 99},
-                                 {.key = "b", .path = dir / "b.pdf", .time = 30},
-                                 {.key = "folder", .path = dir / "folder.pdf", .time = 98},
-                                 {.key = "old", .path = {}, .time = 97},
-                                 {.key = "c", .path = dir / "c.pdf", .time = 20}});
+  const std::vector<ReadingEntry> remembered{{.key = "a", .path = dir / "a.pdf", .time = 10},
+                                             {.key = "gone", .path = dir / "gone.pdf", .time = 99},
+                                             {.key = "b", .path = dir / "b.pdf", .time = 30},
+                                             {.key = "folder", .path = dir / "folder.pdf", .time = 98},
+                                             {.key = "old", .path = {}, .time = 97},
+                                             {.key = "c", .path = dir / "c.pdf", .time = 20}};
+  std::vector<fs::path> paths;
+  for (const ReadingEntry& entry : remembered) {
+    paths.push_back(entry.path);
+  }
+  const auto gone = goneFiles(paths);
+  check("a missing file and a folder are gone", gone.size() == 3 && gone.contains(dir / "gone.pdf") && gone.contains(dir / "folder.pdf"));
+  const auto list = readingList(remembered, gone);
   check("the last one read first, without what is gone",
         list.size() == 3 && list[0].key == "b" && list[1].key == "c" && list[2].key == "a");
   fs::remove_all(dir);

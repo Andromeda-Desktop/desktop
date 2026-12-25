@@ -1506,6 +1506,7 @@ namespace andromeda {
       server->m_tabletUse = tablet;
       server->m_turnDismissed.reset();
       kLog.info("the computer is used as a {}", tablet ? "tablet" : "laptop");
+      server->applyTouchConfigs();
       server->scheduleLidHoldReconcile();
     }
     return 0;
@@ -2351,6 +2352,11 @@ namespace andromeda {
       }
       wlr_scene_output_state_options options{};
       options.swapchain = wlr_output_swapchain_manager_get_swapchain(&manager, pending[i].output);
+      const bool hdr = (pending[i].base.committed & WLR_OUTPUT_STATE_IMAGE_DESCRIPTION) != 0
+          ? pending[i].base.image_description != nullptr
+          : output->hdrActive();
+      options.color_transform = output->displayTransform(hdr);
+      options.capture_sdr = options.color_transform != nullptr;
       if (!wlr_scene_output_build_state(output->sceneOutput(), &pending[i].base, &options)) {
         kLog.error("failed to build output-management scene state for '{}'", pending[i].output->name);
         return false;

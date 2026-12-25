@@ -28,6 +28,11 @@ namespace launcher_actions {
   };
   [[nodiscard]] LauncherActionKey keyFor(std::uint32_t sym, std::uint32_t modifiers, TextState text);
 
+  // The row that a press picks in a menu of the actions: the keys that keyText shows, but for Enter alone, which
+  // picks the selected row.
+  [[nodiscard]] std::optional<std::size_t>
+  rowForKey(const std::vector<LauncherAction>& actions, std::uint32_t sym, std::uint32_t modifiers);
+
   [[nodiscard]] const LauncherAction* find(const std::vector<LauncherAction>& actions, std::string_view id);
   [[nodiscard]] const LauncherAction* findKey(const std::vector<LauncherAction>& actions, LauncherActionKey key);
 

@@ -31,6 +31,9 @@ namespace andromeda {
     [[nodiscard]] int toXHeight(int height) const;
     [[nodiscard]] int toLayoutWidth(int width) const;
     [[nodiscard]] int toLayoutHeight(int height) const;
+    // The same output for a window that is drawn at layout size while the X screen is at physical size: one X pixel per
+    // layout unit, from the output's corner. It covers the part of the output's X rectangle nearest that corner.
+    [[nodiscard]] XwaylandRegion atLayoutSize() const;
 
     bool operator==(const XwaylandRegion&) const;
   };
@@ -55,6 +58,10 @@ namespace andromeda {
     // Recomputes the X screen from the output layout and republishes the outputs whose X geometry changed. Returns
     // true when the mapping between layout and X coordinates changed.
     bool update();
+
+    // Publishes outputs at their physical size, or at their layout size, from the next update() on.
+    void setNativeResolution(bool native) { m_nativeResolution = native; }
+    [[nodiscard]] bool nativeResolution() const { return m_nativeResolution; }
 
     // The region of `output`. Without one, the output nearest the layout point stands in.
     [[nodiscard]] XwaylandRegion region(const wlr_output* output, int layoutX, int layoutY) const;

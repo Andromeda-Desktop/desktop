@@ -81,6 +81,12 @@ refused "relative.icc"
 refused display
 expect_shown 233 54 32
 
+# Another profile under the same name, as a new measurement leaves it, is read again by itself.
+python3 "$ANDROMEDA_REPO/tests/harness/icc_profile.py" "$PROFILE" "New P3" --blue-max 0.4
+for _ in $(seq 40); do [[ $(prop_of color_profile_name) == "New P3" ]] && break; sleep 0.1; done
+[[ $(prop_of color_profile_name) == "New P3" ]] || { echo "the replaced profile still shows as '$(prop_of color_profile_name)'"; exit 1; }
+expect_shown 233 54 16
+
 # An old profile with an accent in its name: the file's name stands in, and every list still answers.
 readonly ACCENTED="$ANDROMEDA_RUNTIME_DIR/accented.icc"
 python3 "$ANDROMEDA_REPO/tests/harness/icc_profile.py" "$ACCENTED" $'\xc9cran'

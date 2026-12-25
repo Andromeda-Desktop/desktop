@@ -3,6 +3,7 @@
 #include "dbus/service_notice.h"
 #include "notification/notification_manager.h"
 
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -34,9 +35,12 @@ namespace notify {
     }
   }
 
-  inline void info(std::string app, std::string title, std::string body) {
+  // `icon`: a file or an icon name; none shows the bell.
+  inline void info(std::string app, std::string title, std::string body, std::optional<std::string> icon = std::nullopt) {
     if (auto* m = instancePtr()) {
-      m->addInternal(std::move(app), std::move(title), std::move(body));
+      m->addInternal(
+          std::move(app), std::move(title), std::move(body), Urgency::Normal, kDefaultNotificationTimeout, std::move(icon)
+      );
     }
   }
 

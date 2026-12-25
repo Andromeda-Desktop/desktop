@@ -741,6 +741,10 @@
         "undo": "Undo"
       },
       "phone": {
+        "answer": "Answer",
+        "decline": "Decline",
+        "hang-up": "Hang up",
+        "silence": "Silence",
         "files": "Send files...",
         "files-title": "Send files",
         "connect-failed": "Couldn't connect",
@@ -1316,6 +1320,18 @@
       "waiting-shutdown": "Shuts Down When Done",
       "waiting-update": "Restarts After the Update",
       "other-users": "Also logged in: {users}. Their unsaved work is lost.",
+      "call": {
+        "title": "{app} is using your microphone",
+        "body": "If you switch, the microphone and the camera stop until you are back. {name} is neither heard nor seen.",
+        "stay": "Stay",
+        "switch": "Switch"
+      },
+      "others": {
+        "title": "{name} is still logged in",
+        "title-many": "{count} people are still logged in",
+        "body-reboot": "Sleep keeps everything open for everyone. Restarting loses what they haven't saved.",
+        "body-shutdown": "Sleep keeps everything open for everyone. Shutting down loses what they haven't saved."
+      },
       "an-app": "An app",
       "busy": "Asked to finish its work first",
       "not-responding": "Not responding",
@@ -1326,6 +1342,7 @@
       "scheduled-body": "Save your work. Cancel it from the island.",
       "reopen": "Reopen windows when you log back in",
       "log-out": "Log Out…",
+      "switch-to": "Switch to",
       "up": "Up {uptime}",
       "charging": "{level}, charging",
       "hold-hint": "Hold the power key to shut down",
@@ -1669,6 +1686,26 @@
       "title": "Scripts",
       "with-value": "{name}: “{value}”"
     },
+    "snippets": {
+      "copied": "[copied text]",
+      "copy": "Copy",
+      "edit": "Edit Snippet",
+      "folder": "Open Snippets Folder",
+      "keep": "Save Copied Text as “{name}”",
+      "keep-hint": "The text you copied last",
+      "make": "New Snippet “{name}”",
+      "make-hint": "Write it in the text editor",
+      "name-example": "A name, like “address”",
+      "name-hint": "Name for this snippet",
+      "new": "New Snippet",
+      "new-hint": "Type its name",
+      "not-saved": "Could not save the snippet “{name}”",
+      "placeholders": "In a snippet you can write:\n\n{date} for today's date\n{time} for the time\n{clipboard} for the text you copied last",
+      "replace": "Replace Snippet “{name}”",
+      "save": "Save as Snippet…",
+      "saved": "Type “{name}” in search to paste it",
+      "title": "Snippets"
+    },
     "suggestions": {
       "last-search": "Last Search"
     },
@@ -1839,6 +1876,10 @@
         "subtitle": "Silences notifications that the Focus does not allow",
         "title": "Focus"
       },
+      "people": {
+        "switch-to": "Switch to {name}",
+        "title": "Switch user"
+      },
       "session": {
         "action-subtitle": "Run session action",
         "command-subtitle": "Run configured command",
@@ -1998,6 +2039,10 @@
     "sharing": "Sharing",
     "ended": "Ended",
     "on-call": "On call, {time}",
+    "install-one": "Installing {name}",
+    "install": "Installing {count} app",
+    "install-plural": "Installing {count} apps",
+    "place-installing": "Installing",
     "place-recording": "Recording",
     "place-percent": "{percent}%",
     "place-percent-of": "{percent}% of {count}",
@@ -2012,6 +2057,11 @@
     "place-compressing": "Packing",
     "place-paused": "Paused, {percent}%",
     "place-asks": "Asks you",
+    "away": "Away {time}",
+    "away-moment": "You were away",
+    "away-paused": "{title} is paused",
+    "away-recording": "Your screen recording ended",
+    "away-remote": "Remote control ended",
     "place-shutdown": "Shut Down",
     "place-reboot": "Restart",
     "place-at": "At {time}",
@@ -2139,6 +2189,13 @@
       "shutdown-title": "Shut down anyway?",
       "sleep-body": "An app is preventing sleep.",
       "sleep-title": "Sleep anyway?"
+    },
+    "people": {
+      "failed": "Couldn't switch to {name}. Try again.",
+      "logged-in": "Logged in",
+      "more": "{count} more",
+      "restart": "{name} is still logged in. Unlock to restart.",
+      "shutdown": "{name} is still logged in. Unlock to shut down."
     },
     "power": {
       "blocked": "Can't do that: an app is blocking it",
@@ -2274,6 +2331,10 @@
       "drive": "Drives",
       "drive-mounted": "{label} is ready",
       "drive-open": "Open",
+      "others-app": "Switch user",
+      "others-timer": "{name}'s timer is done",
+      "others-alarm": "{name}'s alarm is ringing",
+      "others-body": "Only {name} can see what it is for.",
       "drive-eject": "Eject",
       "drive-unmount-failed": "Could not unmount the drive",
       "drive-power-off-failed": "The volume was unmounted, but the drive could not be powered off",
@@ -2694,6 +2755,7 @@
       "where-note": "For the weather, sunrise and sunset. Other apps ask before they see it.",
       "screen-time": "Screen time",
       "count-apps": "Count the time in each app",
+      "counted-so-far": "Counted so far",
       "access-none": "No app has asked",
       "access-no-apps": "No apps",
       "global-shortcuts": "Global shortcuts",
@@ -2792,7 +2854,8 @@
     },
     "actions": {
       "reset": "Reset",
-      "reset-to-default": "Reset to default"
+      "reset-to-default": "Reset to default",
+      "same-as-bar": "Same as on the other screens"
     },
     "badges": {
       "advanced": "Advanced",
@@ -3507,9 +3570,22 @@
       "notifications": "Notifications",
       "users-password": "Users and password",
       "privacy": "Privacy",
+      "accessibility": "Accessibility",
       "date-language": "Date and language",
       "updates-about": "Updates and about",
       "changes": "Your changes"
+    },
+    "accessibility-page": {
+      "contrast": "More contrast",
+      "hear": "Hearing",
+      "more": "More",
+      "point": "Pointing",
+      "pointer-size": "Pointer size",
+      "see": "Seeing",
+      "solid": "Less see-through",
+      "still": "Less motion",
+      "text-size": "Text size",
+      "type": "Typing"
     },
     "appearance-page": {
       "animations": "Animations",
@@ -3522,9 +3598,7 @@
       "clear": "Clear",
       "color": "Main color",
       "color-and-text": "Color and text",
-      "contrast": "More contrast",
       "corners": "Corners",
-      "easier": "Easier to see",
       "edge-light": "Light along the edges of glass",
       "fast": "Fast",
       "font": "Font",
@@ -3540,9 +3614,7 @@
       "panel-shadow": "Shadow of panels",
       "pure-black": "Pure black when dark",
       "screen-corners": "Round screen corners",
-      "solid": "Less see-through",
       "spacing": "Buttons and spacing",
-      "still": "Less motion",
       "strong": "Strong",
       "text": "Text",
       "thick": "Thick",
@@ -3553,6 +3625,109 @@
       "window-corners": "Window corners",
       "window-shadow": "Shadows under windows",
       "window-tint": "Tint of windows"
+    },
+    "gestures": {
+      "actions": {
+        "brightness-down": "Brightness down",
+        "brightness-up": "Brightness up",
+        "control-center": "Control center",
+        "launcher": "Launcher",
+        "media-next": "Next track",
+        "media-previous": "Previous track",
+        "media-toggle": "Play or pause",
+        "show-desktop": "Show desktop",
+        "volume-down": "Volume down",
+        "volume-up": "Volume up",
+        "window-next": "Next window",
+        "window-previous": "Previous window",
+        "window-switcher": "Window switcher",
+        "workspace-next": "Next workspace",
+        "workspace-previous": "Previous workspace"
+      },
+      "names": {
+        "four_horizontal": "4 fingers sideways",
+        "four_pinch": "4 fingers pinch",
+        "four_vertical": "4 fingers up or down",
+        "three_horizontal": "3 fingers sideways",
+        "three_vertical": "3 fingers up or down"
+      },
+      "pick-empty": "No action by that name",
+      "pick-placeholder": "Search actions…",
+      "pick-title": "What it does",
+      "something-else": "Something else…",
+      "split": {
+        "in-out": "Pinch and spread on their own",
+        "left-right": "Left and right on their own",
+        "up-down": "Up and down on their own"
+      },
+      "title": "Gestures",
+      "together": "One thing for both ways",
+      "uses": {
+        "brightness": "Brightness",
+        "nothing": "Nothing",
+        "overview": "Overview",
+        "own": "Each way on its own",
+        "volume": "Volume",
+        "windows": "Windows",
+        "workspaces": "Workspaces"
+      },
+      "ways": {
+        "down": "down",
+        "in": "pinch",
+        "left": "left",
+        "out": "spread",
+        "right": "right",
+        "up": "up"
+      }
+    },
+    "window-rules": {
+      "add": "Add an app",
+      "by": "by",
+      "done": "Done",
+      "empty": "None yet. Right-click a window's title bar, or add an app here.",
+      "floats": "Always floats",
+      "from-file": "From {file}, line {line}. Change it there.",
+      "from-next": "From the next window it opens",
+      "height": "Height",
+      "on-top": "Stays on top",
+      "place": "Opens in its own place",
+      "remove": "Remove these rules",
+      "says": {
+        "fills": "fills the space",
+        "floats": "floats",
+        "full-screen": "full screen",
+        "high": "{height} high",
+        "more": "and more",
+        "on-top": "stays on top",
+        "only-more": "has rules of its own",
+        "opens-on": "opens on {place}",
+        "opens-on-both": "opens on {workspace}, {screen}",
+        "place": "in its own place",
+        "see-through": "see-through",
+        "size": "{width} by {height}",
+        "sometimes": "only some windows",
+        "tiles": "never floats",
+        "wide": "{width} wide",
+        "workspace": "workspace {index}"
+      },
+      "screen": "Screen",
+      "screen-any": "Any",
+      "see-through": "See-through",
+      "see-through-most": "A lot",
+      "see-through-off": "Off",
+      "size": "Size",
+      "size-now": "Use the size it has now",
+      "sizes": {
+        "app": "App decides",
+        "fill": "Fills the space",
+        "full": "Full screen",
+        "own": "Its own size"
+      },
+      "some-windows": "Some windows",
+      "title": "Apps with their own rules",
+      "width": "Width",
+      "workspace": "Workspace",
+      "workspace-any": "Where I am"
     },
     "wallpaper-page": {
       "around": "Color around the picture",
@@ -3581,6 +3756,7 @@
       "more": "More",
       "order": "Order",
       "picture": "Picture",
+      "pictures-day": "Pictures for the day",
       "show": "Show the wallpaper",
       "widgets": "Widgets on the desktop"
     },
@@ -4096,7 +4272,8 @@
         },
         "order": {
           "alphabetical": "Alphabetical",
-          "random": "Random"
+          "random": "Random",
+          "time-of-day": "Time of Day"
         },
         "transition": {
           "diamond": "Diamond",
@@ -5727,13 +5904,26 @@
           "description": "The wallpaper changes on a timer",
           "label": "Change Automatically"
         },
+        "automation-day": {
+          "label": "Day"
+        },
+        "automation-evening": {
+          "label": "Evening"
+        },
         "automation-interval": {
           "label": "Change Every"
         },
+        "automation-morning": {
+          "label": "Morning"
+        },
+        "automation-night": {
+          "label": "Night"
+        },
         "automation-order": {
-          "description": "Pick wallpapers randomly or alphabetically",
+          "description": "Pick wallpapers randomly, alphabetically or by the time of day",
           "label": "Order"
         },
+        "automation-part-placeholder": "The nearest part's picture",
         "directory": {
           "description": "Where your wallpapers are. Empty: your Pictures folder",
           "label": "Wallpaper Folder"
@@ -5811,6 +6001,10 @@
         "appearance-corner-radius": {
           "label": "Window Corners",
           "description": "Rounding of window corners"
+        },
+        "input-touch-enabled": {
+          "label": "Touchscreen",
+          "description": "Turn it off and the screen ignores your fingers. It comes back on by itself when there is no mouse or touchpad to use, and while a 2-in-1 is folded."
         },
         "appearance-outer-border-width": {
           "label": "Outer Border Width",
@@ -6322,6 +6516,9 @@
       "fixes": "What usually fixes it",
       "found": "Found in Downloads",
       "gone": "This VPN is no longer on this computer",
+      "ipv6-around": "Some traffic can go around it",
+      "ipv6-around-more": "It was set up without a rule for IPv6. Blocking that starts the next time it connects.",
+      "ipv6-block": "Block",
       "kind": "Kind",
       "kind-other": "VPN",
       "name": "Name",
@@ -7185,7 +7382,7 @@
         "keyboard-layout": "Keyboard Layout",
         "launcher": "Launcher",
         "line": "Line",
-        "live-ahead": "What's Ahead",
+        "live-ahead": "What's Going On",
         "live-capsules": "Live Capsules",
         "live-left": "What You Left",
         "live-places": "Live Places",
@@ -7502,10 +7699,11 @@
       "pointer.hide-after": "Hide the pointer when still",
       "pointer.hide-never": "Never",
       "pointer.middle-click-paste": "Middle click pastes",
+      "pointer.shake": "Shake the mouse to find it",
       "tablet": "Tablet",
       "tablet.enabled": "Use tablet",
       "touchscreen": "Touchscreen",
-      "touchscreen.enabled": "Use touchscreen"
+      "touchscreen-stays-on": "It stays on because there is no mouse or touchpad to use. Connect one, or switch it on, to turn touch off."
     },
     "datetime": {
       "unavailable": "Time settings are not available on this system.",
@@ -7625,6 +7823,12 @@
       "shell": "Bar and panels",
       "stopped": "Stopped unexpectedly, {when}",
       "stopped-times": "Stopped unexpectedly {count} times, last {when}",
+      "froze": "Stopped responding, {when}",
+      "froze-times": "Stopped responding {count} times, last {when}",
+      "power-off": "The PC restarted or lost power, {when}",
+      "power-off-times": "The PC restarted or lost power {count} times, last {when}",
+      "pc": "This PC",
+      "graphics": "Graphics",
       "today": "today {time}",
       "yesterday": "yesterday {time}",
       "save-report": "Save report",
@@ -7633,7 +7837,7 @@
       "freezes": "Report freezes",
       "freezes-note": "A freeze of a quarter second or more is saved in ~/.local/state/andromeda/stalls.",
       "open-folder": "Open folder",
-      "empty": "No crashes in the last 30 days.",
+      "empty": "No problems in the last 30 days.",
       "unavailable": "Crash records are not available on this system."
     },
     "update": {
@@ -7953,7 +8157,7 @@
     "skip": "Skip",
     "subtitle": "A few quick choices to get you started.",
     "tip-control-center": "Control Center",
-    "tip-control-center-how": "Click the clock",
+    "tip-control-center-how": "Click this icon in the bar",
     "tip-search": "Search apps and files",
     "tip-workspaces": "Switch workspaces",
     "tip-workspaces-how": "Three-finger swipe",
@@ -8258,7 +8462,8 @@
       "size": "Open at this size",
       "place": "Open in this place",
       "float": "Float",
-      "on-top": "Stay on top"
+      "on-top": "Stay on top",
+      "more": "More…"
     },
     "close": "Close"
   },
@@ -8365,17 +8570,55 @@
   "desk": {
     "photo": {
       "auto": "Auto",
-      "auto-tip": "Brighten the photo to suit it (A)",
+      "auto-tip": "Brighten the photo to suit it (A). Press again to undo it",
       "before": "Hold to see it before",
       "brightness": "Brightness",
       "cancel": "Leave without saving (Esc)",
+      "color": "Color",
       "contrast": "Contrast",
       "crop": "Crop",
-      "mirror": "Mirror (M)",
+      "group": {
+        "color": "Color",
+        "crop": "Crop",
+        "draw": "Draw",
+        "hide": "Hide",
+        "light": "Light",
+        "looks": "Looks"
+      },
+      "groups": "What to change",
+      "hide-how": "Drag over what others shouldn’t see",
+      "hide-note": "It’s gone for good in the saved photo. Your original keeps it.",
+      "highlights": "Highlights",
+      "ink": {
+        "black": "Black",
+        "blue": "Blue",
+        "green": "Green",
+        "orange": "Orange",
+        "purple": "Purple",
+        "red": "Red",
+        "title": "Ink",
+        "white": "White"
+      },
+      "look": {
+        "clear": "Clear",
+        "dusk": "Dusk",
+        "film": "Film",
+        "gold": "Gold",
+        "ink": "Ink",
+        "mono": "Mono",
+        "none": "None",
+        "soft": "Soft"
+      },
+      "mirror": "Mirror",
+      "mirror-tip": "Mirror (M)",
+      "no-color": "No color",
+      "no-color-tip": "Black and white. Press again for the colors",
       "note-kept": "The original is kept",
       "note-new": "Saves as a new photo",
       "note-pictures": "Saves to Pictures",
       "original-kept": "Original kept",
+      "redo": "Redo (Ctrl+Shift+Z)",
+      "remove": "Remove (Delete)",
       "save": "Save",
       "save-copy": "Save a Copy",
       "save-copy-note": "A new photo beside this one",
@@ -8383,16 +8626,33 @@
       "save-note": "Replaces the photo, keeps the original",
       "save-tip": "Save (Ctrl+S)",
       "saving": "Saving…",
+      "shadows": "Shadows",
       "shape": {
         "free": "Free",
         "original": "Original",
-        "square": "Square",
-        "tip": "Shape",
-        "upright": "Upright"
+        "square": "Square"
       },
       "straighten": "Straighten",
-      "to-original": "Back to the original",
-      "turn": "Turn (R)",
+      "strength": "Strength",
+      "text": "Text on the photo",
+      "text-size": "Size",
+      "thickness": "Thickness",
+      "tint": "Tint",
+      "to-original": "Back to the Original",
+      "tool": {
+        "arrow": "Arrow",
+        "blur": "Blur",
+        "box": "Box",
+        "marker": "Marker",
+        "pen": "Pen",
+        "solid": "Solid",
+        "text": "Text"
+      },
+      "turn": "Turn right",
+      "turn-left": "Turn left",
+      "turn-left-tip": "Turn left (Shift+R)",
+      "turn-tip": "Turn right (R)",
+      "undo": "Undo (Ctrl+Z)",
       "warmth": "Warmth"
     },
     "edit": {

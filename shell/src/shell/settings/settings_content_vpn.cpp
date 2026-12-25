@@ -668,8 +668,6 @@ namespace settings {
                     text(openvpn->codeQuestion.has_value() ? "password-with-code" : "password-more"), true, scale,
                     [openvpn, changed](const std::string& typed) {
                       openvpn->password = typed;
-                      // Nothing typed: asked at each connect.
-                      openvpn->savePassword = !typed.empty();
                       changed();
                     },
                     check
@@ -998,6 +996,17 @@ namespace settings {
             : nullptr,
         details.everything ? std::string{} : networks, scale
     ));
+    if (details.ipv6Around) {
+      auto around = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale, .fillWidth = true});
+      around->addChild(symbol("alert-triangle", Tokens::sizeSymbol * scale, ColorRole::Warning));
+      around->addChild(twoLines(text("ipv6-around"), text("ipv6-around-more"), ColorRole::Label2, scale));
+      around->addChild(plainButton(text("ipv6-block"), ButtonVariant::Default, scale, [page] {
+        page->change({.everything = true});
+      }));
+      auto piece = pieces::piece(scale);
+      piece->addChild(std::move(around));
+      content.addChild(std::move(piece));
+    }
 
     content.addChild(
         pieces::line(
@@ -1054,7 +1063,7 @@ namespace settings {
           pieces::titled(
               text("password"),
               field(
-                  {}, text("password-more"), true, scale,
+                  {}, text(details.asksCode ? "password-with-code" : "password-more"), true, scale,
                   [typed](const std::string& value) { typed->password = value; }, save
               ),
               scale

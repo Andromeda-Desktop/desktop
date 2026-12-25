@@ -73,6 +73,11 @@ AndromedaShellService::AndromedaShellService(
           sdbus::registerMethod(lock_timer_wire::kAddMinute).implementedAs([&timers](std::uint32_t id) {
             (void)timers.add(id, std::chrono::minutes(1));
           }),
+          sdbus::registerMethod(lock_timer_wire::kPause).implementedAs([&timers](std::uint32_t id) { (void)timers.pause(id); }),
+          sdbus::registerMethod(lock_timer_wire::kResume).implementedAs([&timers](std::uint32_t id) { (void)timers.resume(id); }),
+          sdbus::registerMethod(lock_timer_wire::kStart).implementedAs([&timers](std::int64_t ms, const std::string& name) {
+            return timers.start(std::chrono::milliseconds(ms), name).value_or(0U);
+          }),
           sdbus::registerProperty(lock_alarm_wire::kProperty).withGetter([&alarms] {
             return lock_alarm_wire::encode(lockAlarms(alarms));
           }),
@@ -227,7 +232,7 @@ void AndromedaShellService::runCalculation(
     return;
   }
   const auto now = std::chrono::steady_clock::now();
-  // A commit holds off previews until its reply, its Cancel, or its deadline: the app may have given up on it.
+  // A commit holds off previews until its reply, its Cancel, or the end of the app's wait for it.
   const bool commitOpen = m_calculatorCommit && now < m_calculatorCommitUntil;
   if (request.sequence <= m_calculatorSequence || (commitOpen && !request.commit)) {
     pending->returnResults(wire::encode(Result{.status = Status::Superseded}));
@@ -235,7 +240,7 @@ void AndromedaShellService::runCalculation(
   }
   m_calculatorSequence = request.sequence;
   m_calculatorCommit = request.commit;
-  m_calculatorCommitUntil = now + kDeadline;
+  m_calculatorCommitUntil = now + kReplyWait;
   m_calculator.syncDefinitions();
   m_calculator.submit(Consumer::App, request,
       [this, pending, alive = std::weak_ptr<bool>(m_alive), sequence = request.sequence, owner = m_calculatorOwner](Result result) {

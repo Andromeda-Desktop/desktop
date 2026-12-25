@@ -22,6 +22,8 @@ namespace settings {
     WallpaperScanner& scanner;
     // The display the picker sets, as in the wallpaper panel; empty is All Displays.
     std::string& display;
+    // The part of the day whose picture the grid sets, a key of [wallpaper.automation], while the wallpaper follows it.
+    std::string& dayPart;
     // The picks made while the window is open, for the undo arrow.
     std::vector<wallpaper::ReplacedSelection>& replaced;
     bool lightMode = false;

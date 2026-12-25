@@ -72,6 +72,7 @@ public:
     std::function<void(std::vector<ContextMenuControlEntry> entries, float sceneX, float sceneY,
                        std::function<void(std::int32_t)> activated)>
         menu;
+    std::function<void(InputArea*)> focus;
   };
 
   // What outlives a rebuild of the window's nodes (the browser owns it): the photo, its zoom, the Info card, a playing

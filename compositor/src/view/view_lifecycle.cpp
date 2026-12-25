@@ -18,6 +18,7 @@
 #include "server/ipc.h"
 #include "server/server.h"
 #include "view/border_ring.h"
+#include "view/game_identity.h"
 #include "view/view.h"
 extern "C" {
 #include <andromedafx/render/effect.h>
@@ -341,6 +342,13 @@ namespace andromeda {
     // keep its cached double-buffered state authoritative.
     syncContentType(rootSurface());
     if (m_xsurface != nullptr) {
+      if ((appId() != nullptr && isGameLauncher(appId())) || game()) {
+        m_server->xwayland()->noteGameWindow();
+      }
+      if (m_server->xwayland()->gamesOnly()) {
+        const wlr_box screen = m_server->xwayland()->outputs().regionAtX(m_xsurface->x, m_xsurface->y).x;
+        m_xCoversOutput = m_xsurface->width == screen.width && m_xsurface->height == screen.height;
+      }
       // X11 has no initial-commit handshake: send the opening configure now. The first buffer is presented through
       // committedContentBox() until the client redraws at the configured size.
       handleCommit(true);
@@ -1091,7 +1099,7 @@ namespace andromeda {
           && (rule.defaultFloating ? !*rule.defaultFloating : looksTiled());
       if (passiveUtility) {
         // The opening configure carries the frame's position, so start it where the client put the window.
-        const XwaylandRegion region = m_server->xwayland()->outputs().regionAtX(m_xsurface->x, m_xsurface->y);
+        const XwaylandRegion region = m_server->xwayland()->ordinaryRegionAtX(m_xsurface->x, m_xsurface->y);
         setPosition(region.toLayoutX(m_xsurface->x), region.toLayoutY(m_xsurface->y));
       }
 

@@ -4,6 +4,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace term {
@@ -35,6 +36,10 @@ namespace term {
   // Every link in the rows, in text order. A bare name of a file, as `ls` prints, is left out: only a URL, a path with a
   // folder in it, or a name with a position ("main.cpp:12") counts. `cwd` itself, which prompts print, is left out too.
   [[nodiscard]] std::vector<RowLink> findLinks(std::span<const LinkRow> rows, const std::string& cwd);
+
+  // Where a link a program marked leads, when its text does not say so: the host of a web address, the name of a file.
+  // Empty when the text tells the truth. `path` is the local file of a file:// URI, else empty.
+  [[nodiscard]] std::string linkHint(std::string_view uri, std::string_view path, std::u32string_view text);
 
   // The letters that open `count` links by keyboard: "A", "S", "D"... from the middle row of a keyboard outwards; two
   // each when there are more links than letters. At most 26 x 26.

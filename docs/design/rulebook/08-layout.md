@@ -52,9 +52,13 @@
   and draws on; Escape, Super+G or a press on it goes back, and a crashed shell gives it the display back too. With a
   game in a window, or none, Super+G opens the stats card (user, 2026-12-25).
 - **Beside the clock (islands bar):** the stats before it, a live pill as wide as the clock (160) after it, 8 from it; the
-  clock stays in the middle of the screen. A user can put a second live pill there for what they left: a
-  login code (2 min), a finished download (5 min), the song, the last file, the weather. After the clock, what is ahead: what
-  the user started (a copy, a transfer, a paused job), an event from 60 min before to 10 min in, rain within two hours,
+  clock stays in the middle of the screen. The live pill says the most urgent of everything (user, 2026-12-25): what the
+  user started (a timer, a copy, a transfer, an install, a paused job), a login code (2 min), an event from 60 min before
+  to 10 min in or a Focus with an end, a finished download (5 min), the song, rain within two hours, a meeting that goes
+  on, the last file. Only without a file it says how long it stays free or dry, or offers a Focus. While something runs, a
+  code or a download waits as "+1" and is in the card. A user can put a second live pill (`live_left`) before the clock:
+  then that one holds what they left, and the one after the clock what is ahead: what
+  the user started, an event from 60 min before to 10 min in, rain within two hours,
   a running Focus, how long a meeting lasts, then how long it stays free or dry, with a Focus of 25 min one press away
   (user, 2026-12-23). The offer never replaces a Focus or Do Not Disturb that is on: the pill names that one. A pill
   is never empty for show: with nothing true to say it is not drawn, and its room stays, so the clock never moves. The

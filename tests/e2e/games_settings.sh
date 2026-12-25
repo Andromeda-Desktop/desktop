@@ -2,6 +2,7 @@
 # Settings > Games. Fails when:
 #   - Fast does not let games tear on the display, or Smooth does not take it back,
 #   - Cool does not limit a game that is open to 60 frames a second, or limits one with a limit of its own,
+#   - Cool forgets the open game when the shell starts again,
 #   - a game that was played is not on the page, or stays there once it is removed,
 #   - a switch does not change what the bar shows while a game is open.
 # Pictures go to $OUT (default ./artifacts/games-settings).
@@ -22,6 +23,8 @@ with_noctalia '
   limited() { [[ $("$ANDROMEDA" frame-rates --json | jq ".[0].frame_limit") == "$1" ]]; }
   tears() { grep -qs "tearing = true" "$RUNTIME/displays.toml"; }
   whole() { ! tears; }
+  shell=$(jobs -p | head -n1)
+  ruled() { "$ANDROMEDA" windows --json | jq -e "any(.[]; .frame_limit_ruled)" > /dev/null; }
   says() { "$NOCTALIA" msg stats | grep -qE "$1"; }
   GAME_WINDOW=640x360 GAME_TITLE="Hollow Vale" "$GAME" 200 100 > "$OUT/game.log" 2>&1 & player=$!
   poll_for 10 limited 0.0 || fail "the game draws nothing: $(cat "$OUT/game.log")"
@@ -34,6 +37,17 @@ with_noctalia '
   poll_for 5 whole || fail "Cool leaves the tearing on"
   poll_for 5 limited 60.0 || fail "Cool does not limit the open game"
   picture cool-dark
+  ruled && fail "the limit of Cool counts as one of a window rule"
+
+  # The new shell finds the limit that the old one set, and may not take it for one of a rule.
+  kill "$shell"; wait "$shell" 2> /dev/null || true
+  "$NOCTALIA" > "$OUT/noctalia-again.log" 2>&1 & shell=$!
+  open_games() { "$NOCTALIA" msg settings-open games > /dev/null 2>&1; }
+  poll_for 10 open_games || fail "the shell does not start again"
+  picture again-dark
+  press 1032 290
+  sleep 1
+  limited 60.0 || fail "Cool drops the limit of the open game after the shell started again"
   "$NOCTALIA" msg theme-mode-set light > /dev/null
   picture cool-light
   "$NOCTALIA" msg theme-mode-set dark > /dev/null

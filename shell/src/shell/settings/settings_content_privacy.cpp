@@ -670,7 +670,15 @@ namespace settings {
     }
     if (const SettingEntry* time = rows.row("shell.screen_time_enabled"); time != nullptr) {
       content.addChild(pieces::heading(i18n::tr("settings.privacy.screen-time"), scale));
-      rows.line(content, time, i18n::tr("settings.privacy.count-apps"), "clock");
+      auto counted = pieces::pairs(scale);
+      rows.line(*counted, time, i18n::tr("settings.privacy.count-apps"), "clock");
+      const auto forget = std::ranges::find_if(ctx.rows, [](const SettingEntry* row) {
+        return row->path.empty() && row->group == "screen-time";
+      });
+      if (forget != ctx.rows.end()) {
+        rows.line(*counted, *forget, i18n::tr("settings.privacy.counted-so-far"));
+      }
+      content.addChild(std::move(counted));
     }
   }
 

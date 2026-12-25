@@ -3,7 +3,6 @@
 #include "core/input/input_codes.h"
 #include "core/input/key_modifiers.h"
 #include "core/input/key_symbols.h"
-#include "core/input/pointer_axis.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
 #include "platform/input_events.h"
@@ -11,6 +10,7 @@
 #include "render/core/texture_manager.h"
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
+#include "render/scene/texture_shader_node.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
@@ -19,13 +19,19 @@
 #include "ui/controls/glyph.h"
 #include "ui/controls/image.h"
 #include "ui/controls/label.h"
+#include "ui/files/photo_shader.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <format>
+#include <iterator>
 #include <numbers>
+#include <ranges>
+#include <span>
+#include <string_view>
 #include <utility>
 #include <xkbcommon/xkbcommon.h>
 
@@ -49,17 +55,102 @@ namespace {
   constexpr float kMark = 24.0F;     // a corner's arm and a side's bar
   constexpr float kMarkLine = 4.0F;
   constexpr float kReach = 16.0F;    // how far from its line a side can be caught
-  constexpr float kCellMin = 124.0F; // below this the four controls stand two by two
-  constexpr float kDialH = 56.0F;    // name 16, gap 8, control 32
-  constexpr float kDialTop = 24.0F;
-  constexpr float kDialBody = 32.0F;
-  constexpr float kPerDegree = 12.0F; // the ruler, px
-  constexpr float kNeedle = 3.0F;     // the line in the middle of the ruler
-  constexpr float kTick = 1.5F;
-  constexpr int kSlices = 9;
-  constexpr float kRing = 32.0F;
-  constexpr auto kDoubleClick = std::chrono::milliseconds(400);
+  constexpr float kDot = 6.0F;
+  constexpr float kLevelH = 32.0F;   // the straighten ruler
+  constexpr float kLevelW = 320.0F;
+  constexpr float kNarrow = 760.0F;  // below this the groups have a row of their own
+  constexpr float kRoomy = 640.0F;   // a bar this wide keeps its strips 24 apart
+  constexpr int kSmallPx = 720;      // the photo in the strips and tiles
   constexpr auto kSameStep = std::chrono::milliseconds(1200); // key presses this close together undo as one
+
+  // One control of the bottom bar: its least and its usual width. A strip also takes what is left.
+  struct Cell {
+    float least = 0.0F;
+    float wide = 0.0F;
+    bool strip = false;
+    bool line = false;  // a line before it
+    bool spare = false; // left out where the bar would need a second row
+  };
+  constexpr Cell kShape{.least = 44.0F, .wide = 64.0F};
+  constexpr Cell kTurn{.least = 44.0F, .wide = 64.0F};
+  constexpr Cell kPhotoTile{.least = 56.0F, .wide = 72.0F};
+  constexpr Cell kStrip{.least = 88.0F, .strip = true};
+  constexpr std::array kCropCells{kShape, kShape, kShape, kShape, kShape, kShape, kShape, kShape,
+                                  Cell{.least = 44.0F, .wide = 64.0F, .line = true, .spare = true}, kTurn, kTurn};
+  constexpr std::array kLightCells{kPhotoTile, kStrip, kStrip, kStrip, kStrip};
+  constexpr std::array kColorCells{kPhotoTile, kStrip, kStrip, kStrip};
+  constexpr Cell kLook{.least = 48.0F, .wide = 80.0F};
+  constexpr std::array kLookCells{kLook, kLook, kLook, kLook, kLook, kLook, kLook, kLook, Cell{.least = 88.0F, .strip = true, .line = true}};
+  static_assert(kLookCells.size() == photo_edit::kLooks.size() + 1);
+  constexpr Cell kTool{.least = 44.0F, .wide = 56.0F};
+  constexpr Cell kColour{.least = 32.0F, .wide = 40.0F};
+  constexpr Cell kSpareColour{.least = 32.0F, .wide = 40.0F, .spare = true};
+  constexpr std::array kDrawCells{kTool, kTool, kTool, kTool, kTool, Cell{.least = 32.0F, .wide = 40.0F, .line = true}, kColour, kColour, kSpareColour,
+                                  kSpareColour, kColour, kSpareColour, Cell{.least = 88.0F, .strip = true, .line = true}};
+  constexpr Cell kCover{.least = 72.0F, .wide = 96.0F};
+  constexpr std::array kHideCells{kCover, kCover};
+  constexpr std::array<std::span<const Cell>, PhotoEditor::kGroups> kCells{kCropCells, kLightCells, kColorCells, kLookCells, kDrawCells, kHideCells};
+  constexpr float kNoteW = 360.0F; // the words beside the two covers
+
+  struct Ink {
+    std::uint32_t rgb;
+    const char* name;
+  };
+  constexpr std::array<Ink, 7> kInks{{{0xFFFFFF, "white"}, {0x17171B, "black"}, {0xE5372C, "red"}, {0xF39A17, "orange"}, {0x2F9E4F, "green"},
+                                      {0x2F7DF0, "blue"}, {0x7A55E8, "purple"}}};
+
+  // How the controls of a bar stand in rows, from its inner width in unscaled px.
+  struct Bar {
+    float gap = 0.0F;                // beside a strip
+    bool spares = true;
+    std::vector<std::size_t> starts; // the first control of each row
+  };
+  bool lined(std::span<const Cell> cells, std::size_t i, bool spares) {
+    return cells[i].line || (!spares && i > 0 && cells[i - 1].line && cells[i - 1].spare);
+  }
+  float gapBefore(std::span<const Cell> cells, std::size_t i, const Bar& bar) {
+    return lined(cells, i, bar.spares) ? Tokens::spaceP24 : cells[i].strip ? bar.gap : Tokens::spaceP8;
+  }
+  Bar rowsOf(std::span<const Cell> cells, float inner) {
+    Bar bar{.gap = inner < kRoomy ? Tokens::spaceP16 : Tokens::spaceP24, .spares = true, .starts = {}};
+    // Everything in one row, or that without the spares, or everything in more rows.
+    for (const bool spares : {true, false, true}) {
+      bar.spares = spares;
+      bar.starts = {0};
+      std::size_t kind = 0; // where the last kind of controls began: a row ends there rather than inside it
+      float x = 0.0F;
+      for (std::size_t i = 0; i < cells.size(); ++i) {
+        if (cells[i].spare && !spares) {
+          continue;
+        }
+        if (lined(cells, i, spares)) {
+          kind = i;
+        }
+        const float before = x > 0.0F ? gapBefore(cells, i, bar) : 0.0F;
+        if (x > 0.0F && x + before + cells[i].least > inner) {
+          i = kind > bar.starts.back() ? kind : i;
+          bar.starts.push_back(i);
+          x = cells[i].least;
+        } else {
+          x += before + cells[i].least;
+        }
+      }
+      if (bar.starts.size() == 1) {
+        break;
+      }
+    }
+    return bar;
+  }
+  float innerOf(float width, float s) { return (width / s) - (2.0F * (kEdge + Tokens::spaceP16)); }
+  // The same for every group, so nothing moves when another one opens.
+  float barHeight(float width, float s) {
+    std::size_t rows = 1;
+    for (const auto& cells : kCells) {
+      rows = std::max(rows, rowsOf(cells, innerOf(width, s)).starts.size());
+    }
+    const auto n = static_cast<float>(rows);
+    return ((n * photo_dial::height()) + ((n - 1.0F) * Tokens::spaceP12) + Tokens::spaceP12 + Tokens::spaceP16) * s;
+  }
 
   ColorSpec role(ColorRole r, float alpha = 1.0F) { return colorSpecFromRole(r, alpha); }
 
@@ -73,340 +164,36 @@ namespace {
     return c;
   }
 
-  std::string signedText(float v, int digits, std::string_view unit) {
-    const float shown = std::abs(v);
-    const std::string number = std::format("{:.{}f}", shown, digits);
-    if (number.find_first_of("123456789") == std::string::npos) {
-      return {};
-    }
-    return std::format("{}{}{}", v > 0.0F ? "+" : "−", number, unit);
-  }
-
   void place(Node* n, float x, float y, float w, float h) {
     n->setPosition(x, y);
     n->setSize(w, h);
   }
 } // namespace
 
-// One of the four controls: a name, its value, and either a ruler that slides under a fixed mark (straighten) or the
-// photo itself in nine lights with a ring on the one in use.
-class PhotoEditor::Dial final : public Node {
-public:
-  struct Look {
-    std::string id;
-    std::string name;
-    bool ruler = false;
-    float reach = 1.0F; // -reach to reach
-    float step = 0.02F;
-    int digits = 0;
-    float shown = 100.0F; // the value's text is value * shown
-    std::string unit;
-  };
-
-  std::function<void()> onBegin;
-  std::function<void(float)> onChange;
-  std::function<void()> onEnd;
-  std::function<void(const void*, float)> onStep; // one key press or wheel notch, by the new value
-
-  Dial(float scale, Look look) : m_s(scale), m_look(std::move(look)) {
-    addChild(ui::label({.out = &m_name, .text = m_look.name, .fontSize = Style::fontSizeCaption * m_s,
-                        .fontWeight = FontWeight::SemiBold, .color = role(ColorRole::Label1), .maxLines = 1}));
-    addChild(ui::label({.out = &m_text, .fontSize = Style::fontSizeCaption * m_s, .fontWeight = FontWeight::Medium,
-                        .color = role(ColorRole::Label2), .maxLines = 1}));
-    const float radius = Style::scaledRadius(Tokens::radiusR8, m_s);
-    if (m_look.ruler) {
-      m_plate = static_cast<Box*>(addChild(ui::box({.fill = role(ColorRole::Fill1), .radius = radius})));
-      auto ticks = std::make_unique<Node>();
-      ticks->setClipChildren(true);
-      ticks->setHitTestVisible(false);
-      m_ticks = addChild(std::move(ticks));
-      m_mark = static_cast<Box*>(addChild(ui::box({.fill = role(ColorRole::AccentText), .radius = kNeedle * m_s / 2.0F})));
-    } else {
-      auto strip = std::make_unique<Image>();
-      strip->setRadius(radius);
-      strip->setFit(ImageFit::Stretch);
-      m_strip = static_cast<Image*>(addChild(std::move(strip)));
-      m_mark = static_cast<Box*>(addChild(ui::box({.fill = role(ColorRole::Label3), .radius = Tokens::spaceP2 * m_s})));
-      m_shade = static_cast<Box*>(addChild(ui::box({.radius = radius + (Tokens::spaceP2 * m_s)})));
-      m_shade->setBorder(kDark, m_s);
-      m_ring = static_cast<Box*>(addChild(ui::box({.radius = radius + m_s})));
-      m_ring->setBorder(kWhite, 2.0F * m_s);
-    }
-    auto area = std::make_unique<InputArea>();
-    area->setFocusable(true);
-    area->setCursorShape(m_look.ruler ? CursorShape::EwResize : CursorShape::Pointer);
-    area->setOnPress([this](const InputArea::PointerData& d) { press(d); });
-    area->setOnMotion([this](const InputArea::PointerData& d) {
-      if (m_held) {
-        drag(d.localX);
-      }
-    });
-    area->setOnCancel([this] {
-      if (std::exchange(m_held, false) && onEnd) {
-        onEnd();
-      }
-    });
-    area->setOnAxisHandler([this](const InputArea::PointerData& d) {
-      if (!m_enabled || d.axis != PointerAxis::Vertical || d.scrollSteps() == 0.0F) {
-        return false;
-      }
-      stepBy(-d.scrollSteps());
-      return true;
-    });
-    area->setOnFocusGain([this] { syncRing(); });
-    area->setOnFocusLoss([this] { syncRing(); });
-    area->setOnFocusVisibleChange([this] { syncRing(); });
-    m_area = static_cast<InputArea*>(addChild(std::move(area)));
-    setAccessible({.role = AccessibleRole::Slider, .name = m_look.name});
-    accessibleState().setValue = [this](double v) {
-      if (m_enabled && onStep) {
-        onStep(this, clamped(static_cast<float>(v) / m_look.shown));
-      }
-    };
-    show(0.0F);
-  }
-
-  [[nodiscard]] const Look& look() const { return m_look; }
-  [[nodiscard]] bool focused() const { return m_area->focused(); }
-
-  void setEnabled(bool enabled) {
-    m_enabled = enabled;
-    m_area->setEnabled(enabled);
-    accessibleState().disabled = !enabled;
-    setOpacity(Style::enabledOpacity(enabled));
-  }
-
-  void show(float value) {
-    m_value = value;
-    m_text->setText(signedText(value * m_look.shown, m_look.digits, m_look.unit));
-    accessibleState().value = AccessibleValue{.current = value * m_look.shown, .minimum = -m_look.reach * m_look.shown,
-                                              .maximum = m_look.reach * m_look.shown, .step = m_look.step * m_look.shown};
-    markLayoutDirty();
-  }
-
-  bool key(std::uint32_t sym) {
-    if (!m_enabled) {
-      return false;
-    }
-    if (KeySymbol::isLeft(sym) || KeySymbol::isDown(sym)) {
-      stepBy(-1.0F);
-    } else if (KeySymbol::isRight(sym) || KeySymbol::isUp(sym)) {
-      stepBy(1.0F);
-    } else if (KeySymbol::isPageDown(sym)) {
-      stepBy(-10.0F);
-    } else if (KeySymbol::isPageUp(sym)) {
-      stepBy(10.0F);
-    } else if (KeySymbol::isHome(sym)) {
-      stepTo(-m_look.reach);
-    } else if (KeySymbol::isEnd(sym)) {
-      stepTo(m_look.reach);
-    } else if (KeySymbol::isBackspaceOrDelete(sym)) {
-      stepTo(0.0F);
-    } else {
-      return false;
-    }
-    return true;
-  }
-
-  // The middle of the photo in nine steps of this control's own setting; `slice` is one of them, `w` x `h`.
-  void setSlices(Renderer& renderer, const photo_edit::Picture& slice) {
-    if (m_strip == nullptr || slice.rgba.empty()) {
-      return;
-    }
-    const auto w = static_cast<std::size_t>(slice.width);
-    const auto h = static_cast<std::size_t>(slice.height);
-    std::vector<std::uint8_t> all(w * h * kSlices * 4);
-    std::vector<std::uint8_t> lit(w * h * 4);
-    for (std::size_t i = 0; i < kSlices; ++i) {
-      const float v = (static_cast<float>(i) / (kSlices - 1) * 2.0F) - 1.0F;
-      const auto table = photo_edit::light(m_look.id == "brightness" ? v : 0.0F, m_look.id == "contrast" ? v : 0.0F,
-                                           m_look.id == "warmth" ? v : 0.0F);
-      photo_edit::applyLight(slice.rgba.data(), lit.data(), w * h, table);
-      for (std::size_t y = 0; y < h; ++y) {
-        std::copy_n(lit.data() + (y * w * 4), w * 4, all.data() + (((y * w * kSlices) + (i * w)) * 4));
-      }
-    }
-    m_strip->setSourceRaw(renderer, all.data(), all.size(), slice.width * kSlices, slice.height, slice.width * kSlices * 4,
-                          PixmapFormat::RGBA);
-  }
-
-  void appendGeometry(std::string& out) const {
-    float x = 0.0F;
-    float y = 0.0F;
-    Node::mapToScene(this, markX(), (kDialTop + (kDialBody / 2.0F)) * m_s, x, y);
-    out += std::format("photo-edit {} {} {}\n", m_look.id, static_cast<int>(x), static_cast<int>(y));
-  }
-
-protected:
-  void doArrange(Renderer& renderer, const LayoutRect& rect) override {
-    setPosition(rect.x, rect.y);
-    setSize(rect.width, rect.height);
-    doLayout(renderer);
-  }
-
-  void doLayout(Renderer& renderer) override {
-    const float w = width();
-    const float headH = 16.0F * m_s;
-    const LayoutSize text = m_text->Node::measure(renderer, LayoutConstraints::available(w, headH));
-    m_text->arrange(renderer, {.x = w - text.width - (Tokens::spaceP2 * m_s), .y = 0.0F, .width = text.width, .height = headH});
-    const float nameW = std::max(0.0F, w - text.width - (12.0F * m_s));
-    const LayoutSize name = m_name->Node::measure(renderer, LayoutConstraints::available(nameW, headH));
-    m_name->arrange(renderer, {.x = Tokens::spaceP2 * m_s, .y = 0.0F, .width = std::min(nameW, name.width), .height = headH});
-    const float top = kDialTop * m_s;
-    const float h = kDialBody * m_s;
-    if (m_look.ruler) {
-      place(m_plate, 0.0F, top, w, h);
-      place(m_ticks, 0.0F, top, w, h);
-      layoutTicks(w, h);
-      place(m_mark, std::round((w - (kNeedle * m_s)) / 2.0F), top + (4.0F * m_s), kNeedle * m_s, h - (8.0F * m_s));
-    } else {
-      place(m_strip, 0.0F, top, w, h);
-      m_strip->layout(renderer);
-      place(m_mark, (w / 2.0F) - (2.0F * m_s), top - (6.0F * m_s), 4.0F * m_s, 4.0F * m_s);
-      const float x = markX() - (kRing * m_s / 2.0F);
-      place(m_ring, x, top - (2.0F * m_s), kRing * m_s, h + (4.0F * m_s));
-      place(m_shade, x - m_s, top - (3.0F * m_s), (kRing + 2.0F) * m_s, h + (6.0F * m_s));
-    }
-    place(m_area, 0.0F, top - (4.0F * m_s), w, h + (8.0F * m_s));
-    syncRing();
-  }
-
-private:
-  [[nodiscard]] float clamped(float v) const { return std::clamp(v, -m_look.reach, m_look.reach); }
-
-  // The middle of what a pointer takes hold of.
-  [[nodiscard]] float markX() const {
-    const float half = kRing * m_s / 2.0F;
-    return m_look.ruler ? width() / 2.0F : half + ((width() - (2.0F * half)) * ((m_value / m_look.reach) + 1.0F) / 2.0F);
-  }
-
-  void press(const InputArea::PointerData& d) {
-    if (!m_enabled || d.button != BTN_LEFT) {
-      return;
-    }
-    if (!d.pressed) {
-      if (std::exchange(m_held, false) && onEnd) {
-        onEnd();
-      }
-      return;
-    }
-    const auto now = std::chrono::steady_clock::now();
-    if (now - m_pressedAt < kDoubleClick && std::abs(d.localX - m_pressX) < 4.0F * m_s) {
-      m_pressedAt = {};
-      stepTo(0.0F);
-      return;
-    }
-    m_pressedAt = now;
-    m_held = true;
-    m_pressX = d.localX;
-    m_pressValue = m_value;
-    if (onBegin) {
-      onBegin();
-    }
-    if (!m_look.ruler && std::abs(d.localX - markX()) > kRing * m_s / 2.0F) {
-      m_pressValue = valueAt(d.localX); // a press on the strip brings the ring there
-      drag(d.localX);
-    }
-  }
-
-  [[nodiscard]] float perUnit() const {
-    return m_look.ruler ? kPerDegree * m_s : std::max(1.0F, width() - (kRing * m_s)) / (2.0F * m_look.reach);
-  }
-  [[nodiscard]] float valueAt(float x) const { return (x - (width() / 2.0F)) / perUnit(); }
-
-  void drag(float x) {
-    // The ruler's own marks follow the pointer, so the value goes the other way.
-    float v = m_pressValue + ((m_look.ruler ? m_pressX - x : x - m_pressX) / perUnit());
-    if (std::abs(v) < (m_look.ruler ? 0.25F : 0.03F)) {
-      v = 0.0F; // as taken is easy to find again
-    }
-    const float fine = m_look.ruler ? 10.0F : 100.0F;
-    if (onChange) {
-      onChange(clamped(std::round(v * fine) / fine) + 0.0F);
-    }
-  }
-
-  void stepBy(float steps) { stepTo(std::round((m_value + (steps * m_look.step)) * 1000.0F) / 1000.0F); }
-  void stepTo(float v) {
-    if (onStep) {
-      onStep(this, clamped(v) + 0.0F);
-    }
-  }
-
-  void layoutTicks(float w, float h) {
-    const float gap = kPerDegree * m_s / 2.0F; // every half degree
-    const auto around = static_cast<int>(w / 2.0F / gap) + 1;
-    const auto wanted = static_cast<std::size_t>((around * 2) + 1);
-    while (m_tickBoxes.size() < wanted) {
-      m_tickBoxes.push_back(static_cast<Box*>(m_ticks->addChild(ui::box({.radius = kTick * m_s / 2.0F}))));
-    }
-    const int middle = static_cast<int>(std::lround(m_value * 2.0F));
-    for (std::size_t i = 0; i < m_tickBoxes.size(); ++i) {
-      const int half = middle - around + static_cast<int>(i);
-      const float x = (w / 2.0F) + (((static_cast<float>(half) / 2.0F) - m_value) * kPerDegree * m_s);
-      const bool shown = i < wanted && x > 2.0F && x < w - 2.0F && std::abs(half) <= static_cast<int>(m_look.reach * 2.0F);
-      m_tickBoxes[i]->setVisible(shown);
-      if (!shown) {
-        continue;
-      }
-      const bool tall = half % 10 == 0;
-      const float height = (tall ? 16.0F : half % 2 == 0 ? 10.0F : 6.0F) * m_s;
-      const float out = std::abs(x - (w / 2.0F)) / (w / 2.0F);
-      m_tickBoxes[i]->setFill(role(ColorRole::Label1, (tall ? 0.95F : 0.5F) * (1.0F - (out * out * 0.85F))));
-      place(m_tickBoxes[i], x - (kTick * m_s / 2.0F), h - (8.0F * m_s) - height, kTick * m_s, height);
-    }
-  }
-
-  void syncRing() {
-    m_focus.sync(*this, m_enabled && FocusRing::wanted(m_area),
-                 {.x = 0.0F, .y = kDialTop * m_s, .width = width(), .height = kDialBody * m_s,
-                  .radius = Style::scaledRadius(Tokens::radiusR8, m_s)});
-  }
-
-  float m_s;
-  Look m_look;
-  float m_value = 0.0F;
-  bool m_enabled = true;
-  bool m_held = false;
-  float m_pressX = 0.0F;
-  float m_pressValue = 0.0F;
-  std::chrono::steady_clock::time_point m_pressedAt{};
-  Label* m_name = nullptr;
-  Label* m_text = nullptr;
-  Box* m_plate = nullptr;
-  Node* m_ticks = nullptr;
-  std::vector<Box*> m_tickBoxes;
-  Image* m_strip = nullptr;
-  Box* m_mark = nullptr;
-  Box* m_shade = nullptr;
-  Box* m_ring = nullptr;
-  InputArea* m_area = nullptr;
-  FocusRing m_focus;
-};
-
 PhotoEditor::PhotoEditor(float scale, Host host, std::shared_ptr<Session> session)
     : m_scale(scale), m_host(std::move(host)), m_session(std::move(session)) {
   buildStage();
   buildTitle();
   buildTools();
+  buildPicker();
   buildSave();
-  buildDials();
+  buildControls();
+  show(m_session->group);
   syncControls();
 }
 
 PhotoEditor::~PhotoEditor() {
   *m_alive = false;
-  if (m_renderer != nullptr && m_texture.id != 0) {
-    m_renderer->textureManager().unload(m_texture);
+  for (TextureHandle* t : {&m_texture, &m_small, &m_hazy}) {
+    if (m_renderer != nullptr && t->id != 0) {
+      m_renderer->textureManager().unload(*t);
+    }
   }
 }
 
 LayoutRect PhotoEditor::stage(float width, float height, float s) {
-  const float inner = width - (2.0F * (kEdge + Tokens::spaceP16) * s) - (3.0F * Tokens::spaceP24 * s);
-  const bool two = inner / 4.0F < kCellMin * s;
-  const float bar = (two ? (2.0F * kDialH) + Tokens::spaceP12 : kDialH) + (2.0F * Tokens::spaceP12);
-  const float top = (kEdge + kCapsuleH + Tokens::spaceP24) * s;
-  const float bottom = (kEdge + bar + Tokens::spaceP32) * s;
+  const float top = (kEdge + kCapsuleH + Tokens::spaceP24 + (width < kNarrow * s ? kCapsuleH + Tokens::spaceP16 : 0.0F)) * s;
+  const float bottom = barHeight(width, s) + ((kEdge + Tokens::spaceP12 + kLevelH + Tokens::spaceP16) * s);
   const float side = std::min(Tokens::spaceP48 * s, width / 16.0F);
   return {.x = side, .y = top, .width = std::max(1.0F, width - side - side), .height = std::max(1.0F, height - top - bottom)};
 }
@@ -416,17 +203,17 @@ void PhotoEditor::buildStage() {
   photoClip->setClipChildren(true);
   photoClip->setHitTestVisible(false);
   m_photoClip = addChild(std::move(photoClip));
-  auto outside = std::make_unique<Image>();
-  outside->setFit(ImageFit::Stretch);
+  auto outside = std::make_unique<TextureShaderNode>();
+  photo_shader::setUp(*outside, 0.0F);
   outside->setOpacity(kOutside);
-  m_outside = static_cast<Image*>(m_photoClip->addChild(std::move(outside)));
+  m_outside = static_cast<TextureShaderNode*>(m_photoClip->addChild(std::move(outside)));
   auto cropClip = std::make_unique<Node>();
   cropClip->setClipChildren(true);
   cropClip->setHitTestVisible(false);
   m_cropClip = addChild(std::move(cropClip));
-  auto inside = std::make_unique<Image>();
-  inside->setFit(ImageFit::Stretch);
-  m_inside = static_cast<Image*>(m_cropClip->addChild(std::move(inside)));
+  auto inside = std::make_unique<TextureShaderNode>();
+  photo_shader::setUp(*inside, 0.0F);
+  m_inside = static_cast<TextureShaderNode*>(m_cropClip->addChild(std::move(inside)));
 
   auto area = std::make_unique<InputArea>();
   area->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT})); // no folder menu over an edit
@@ -506,6 +293,23 @@ void PhotoEditor::buildStage() {
   m_cropRing->setBorder(focusRingColorSpec(), Style::focusRingWidth);
   m_cropRing->setVisible(false);
 
+  m_ink = static_cast<PhotoInk*>(addChild(std::make_unique<PhotoInk>(
+      m_scale,
+      PhotoInk::Host{.begin = [this] { begin(); },
+                     .change = [this](std::vector<photo_edit::Mark> marks) {
+                       Step next = m_session->now;
+                       next.recipe.marks = photo_edit::cleanedMarks(std::move(marks));
+                       change(std::move(next));
+                     },
+                     .end = [this] { end(); },
+                     .picked = [this] { syncInk(); },
+                     .focus = [this](InputArea* area) {
+                       if (m_host.focus) {
+                         m_host.focus(area);
+                       }
+                     }},
+      m_session->brush)));
+
   auto chip = std::make_unique<Flex>();
   chip->setDirection(FlexDirection::Horizontal);
   chip->setAlign(FlexAlign::Center);
@@ -542,10 +346,6 @@ namespace {
                        .radius = side / 2.0F,
                        .onClick = std::move(onClick)});
   }
-
-  std::unique_ptr<Box> divider(float s) {
-    return ui::box({.fill = role(ColorRole::Separator), .width = std::max(1.0F, std::round(s)), .height = Tokens::spaceP16 * s});
-  }
 } // namespace
 
 void PhotoEditor::buildTitle() {
@@ -554,7 +354,7 @@ void PhotoEditor::buildTitle() {
   title->setPadding(0.0F, Tokens::spaceP4 * s);
   title->setMinHeight(kCapsuleH * s);
   title->setMaxHeight(kCapsuleH * s);
-  title->addChild(tool(&m_cancel, "x", {}, i18n::tr("desk.photo.cancel"), s, [this] { m_host.ask(Ask::Cancel); }));
+  title->addChild(tool(&m_cancel, "x", {}, i18n::tr("desk.photo.cancel"), s, [this] { ask(Ask::Cancel); }));
   auto text = std::make_unique<Flex>();
   text->setDirection(FlexDirection::Vertical);
   text->setJustify(FlexJustify::Center);
@@ -574,22 +374,45 @@ void PhotoEditor::buildTools() {
   tools->setPadding(0.0F, Tokens::spaceP4 * s);
   tools->setMinHeight(kCapsuleH * s);
   tools->setMaxHeight(kCapsuleH * s);
-  tools->addChild(tool(&m_auto, "wand", i18n::tr("desk.photo.auto"), i18n::tr("desk.photo.auto-tip"), s, [this] { automatic(); }));
-  tools->addChild(divider(s));
-  tools->addChild(tool(&m_turn, "rotate-clockwise", {}, i18n::tr("desk.photo.turn"), s, [this] { turn(); }));
-  tools->addChild(tool(&m_mirror, "flip-vertical", {}, i18n::tr("desk.photo.mirror"), s, [this] { mirror(); }));
-  tools->addChild(tool(&m_shape, "aspect-ratio", i18n::tr("desk.photo.shape.free"), i18n::tr("desk.photo.shape.tip"), s, [this] { shapeMenu(); }));
-  auto more = std::make_unique<Glyph>();
-  more->setGlyph("chevron-down");
-  more->setGlyphSize(Tokens::spaceP12 * s);
-  more->setColor(role(ColorRole::Label2));
-  m_shape->addChild(std::move(more));
-  tools->addChild(divider(s));
+  tools->addChild(tool(&m_undo, "arrow-back-up", {}, i18n::tr("desk.photo.undo"), s, [this] { undo(); }));
+  tools->addChild(tool(&m_redo, "arrow-forward-up", {}, i18n::tr("desk.photo.redo"), s, [this] { redo(); }));
   tools->addChild(tool(&m_beforeButton, "theme-mode", {}, i18n::tr("desk.photo.before"), s, {}));
   m_beforeButton->setOnPress([this](float, float, bool pressed) { before(pressed); });
   m_beforeButton->setOnLeave([this] { before(false); });
-  tools->addChild(tool(&m_reset, "history", {}, i18n::tr("desk.photo.to-original"), s, [this] { reset(); }));
   m_tools = static_cast<Flex*>(addChild(std::move(tools)));
+}
+
+namespace {
+  struct GroupLook {
+    std::string_view id;
+    const char* glyph;
+    const char* name;
+  };
+  constexpr std::array<GroupLook, PhotoEditor::kGroups> kGroupLooks{{
+      {"crop", "crop", "desk.photo.group.crop"}, {"light", "sun", "desk.photo.group.light"}, {"color", "droplet", "desk.photo.group.color"},
+      {"looks", "color-filter", "desk.photo.group.looks"},
+      {"draw", "pencil", "desk.photo.group.draw"}, {"hide", "eye-off", "desk.photo.group.hide"}}};
+} // namespace
+
+void PhotoEditor::buildPicker() {
+  const float s = m_scale;
+  auto bar = capsule(s, kCapsuleH * s / 2.0F);
+  bar->setGap(Tokens::spaceP2 * s);
+  bar->setPadding(0.0F, Tokens::spaceP4 * s);
+  bar->setMinHeight(kCapsuleH * s);
+  bar->setMaxHeight(kCapsuleH * s);
+  bar->setAccessible({.role = AccessibleRole::TabList, .name = i18n::tr("desk.photo.groups")});
+  for (std::size_t i = 0; i < kGroups; ++i) {
+    const std::string name = i18n::tr(kGroupLooks[i].name);
+    bar->addChild(tool(&m_groups[i], kGroupLooks[i].glyph, name, std::format("{} ({})", name, i + 1), s,
+                       [this, i] { show(static_cast<Group>(i)); }));
+    m_groups[i]->accessibleState().role = AccessibleRole::Tab;
+  }
+  m_picker = static_cast<Flex*>(addChild(std::move(bar)));
+  for (Box*& dot : m_dots) {
+    dot = static_cast<Box*>(addChild(ui::box({.fill = role(ColorRole::AccentText), .radius = kDot * s / 2.0F})));
+    dot->setHitTestVisible(false);
+  }
 }
 
 void PhotoEditor::buildSave() {
@@ -614,7 +437,7 @@ void PhotoEditor::buildSave() {
                        .minHeight = kCapsuleH * s, .maxHeight = kCapsuleH * s, .paddingV = 0.0F, .paddingH = padding,
                        .radius = kCapsuleH * s / 2.0F, .onClick = std::move(onClick)});
   };
-  bar->addChild(part(&m_save, i18n::tr("desk.photo.save"), std::nullopt, i18n::tr("desk.photo.save-tip"), Tokens::spaceP16 * s, [this] { m_host.ask(Ask::Save); }));
+  bar->addChild(part(&m_save, i18n::tr("desk.photo.save"), std::nullopt, i18n::tr("desk.photo.save-tip"), Tokens::spaceP16 * s, [this] { ask(Ask::Save); }));
   m_save->label()->setFontWeight(FontWeight::SemiBold);
   auto line = ui::box({.width = std::max(1.0F, std::round(s)), .height = Tokens::spaceP16 * s});
   line->setFill(role(ColorRole::OnAccent, 0.35F));
@@ -623,46 +446,210 @@ void PhotoEditor::buildSave() {
   m_saveBar = static_cast<Flex*>(addChild(std::move(bar)));
 }
 
-void PhotoEditor::buildDials() {
-  const float s = m_scale;
-  m_bar = static_cast<Flex*>(addChild(capsule(s, Style::scaledRadius(Tokens::radiusR16, s))));
-  const std::array looks{
-      Dial::Look{.id = "straighten", .name = i18n::tr("desk.photo.straighten"), .ruler = true, .reach = photo_edit::kMaxDegrees,
-                 .step = 0.1F, .digits = 1, .shown = 1.0F, .unit = "°"},
-      Dial::Look{.id = "brightness", .name = i18n::tr("desk.photo.brightness")},
-      Dial::Look{.id = "contrast", .name = i18n::tr("desk.photo.contrast")},
-      Dial::Look{.id = "warmth", .name = i18n::tr("desk.photo.warmth")},
-  };
-  static constexpr std::array<float Recipe::*, 4> kValue{&Recipe::degrees, &Recipe::brightness, &Recipe::contrast, &Recipe::warmth};
-  for (std::size_t i = 0; i < looks.size(); ++i) {
-    auto dial = std::make_unique<Dial>(s, looks[i]);
-    const auto with = [this, i](Step step, float v) {
-      if (i == 0) {
-        step.recipe = framedAt(step, v);
-      } else {
-        step.recipe.*kValue[i] = v;
-      }
-      return step;
-    };
-    dial->onBegin = [this] { begin(); };
-    dial->onChange = [this, with](float v) { change(with(m_session->now, v)); };
-    dial->onEnd = [this] { end(); };
-    dial->onStep = [this, with](const void* on, float v) {
-      // Many presses of one key are one thing to undo.
-      const auto now = std::chrono::steady_clock::now();
-      const bool same = m_keyedOn == on && now - m_keyedAt < kSameStep;
+PhotoDial* PhotoEditor::addDial(PhotoDial::Look look, std::function<Step(Step, float)> with) {
+  auto dial = std::make_unique<PhotoDial>(m_scale, std::move(look));
+  dial->onBegin = [this] { begin(); };
+  dial->onChange = [this, with](float v) { change(with(m_session->now, v)); };
+  dial->onEnd = [this] { end(); };
+  dial->onStep = [this, with](const void* on, float v) {
+    // Many presses of one key are one thing to undo.
+    const auto now = std::chrono::steady_clock::now();
+    const bool same = m_keyedOn == on && now - m_keyedAt < kSameStep;
+    m_keyedOn = on;
+    m_keyedAt = now;
+    if (same) {
+      change(with(m_session->now, v));
+      syncControls();
+    } else {
+      once([&](const Step& step) { return with(step, v); });
       m_keyedOn = on;
-      m_keyedAt = now;
-      if (same) {
-        change(with(m_session->now, v));
-        syncControls();
-      } else {
-        once([&](const Step& step) { return with(step, v); });
-        m_keyedOn = on;
-      }
-    };
-    m_dials[i] = static_cast<Dial*>(addChild(std::move(dial)));
+    }
+  };
+  return static_cast<PhotoDial*>(addChild(std::move(dial)));
+}
+
+PhotoTile* PhotoEditor::addTile(PhotoTile::Look look, std::function<void()> onPress) {
+  return m_tiles.emplace_back(static_cast<PhotoTile*>(addChild(std::make_unique<PhotoTile>(m_scale, std::move(look), std::move(onPress)))));
+}
+
+void PhotoEditor::buildControls() {
+  const float s = m_scale;
+  m_level = static_cast<Flex*>(addChild(capsule(s, kLevelH * s / 2.0F)));
+  m_straighten = addDial({.id = "straighten", .name = i18n::tr("desk.photo.straighten"), .reach = photo_edit::kMaxDegrees, .step = 0.1F,
+                          .digits = 1, .shown = 1.0F, .unit = "°"},
+                         [this](Step step, float v) {
+                           step.recipe = framedAt(step, v);
+                           return step;
+                         });
+  m_bar = static_cast<Flex*>(addChild(capsule(s, Style::scaledRadius(Tokens::radiusR20, s))));
+
+  for (Box*& line : m_lines) {
+    line = static_cast<Box*>(addChild(ui::box({.fill = role(ColorRole::Separator)})));
   }
+
+  auto& crop = m_cells[static_cast<std::size_t>(Group::Crop)];
+  const auto shape = [&](Shape which, bool upright) {
+    const auto id = std::format("shape-{}{}", static_cast<int>(which), upright ? "-upright" : "");
+    m_shapes.push_back({.tile = addTile({.id = id, .frameW = 1.0F, .dashed = which == Shape::Free, .choice = true},
+                                        [this, which, upright] { pressShape(which, upright); }),
+                        .shape = which, .upright = upright});
+    crop.push_back(m_shapes.back().tile);
+  };
+  for (const Shape which : {Shape::Free, Shape::Original, Shape::Square, Shape::R4x3, Shape::R3x2, Shape::R16x9}) {
+    shape(which, false);
+  }
+  shape(Shape::R5x4, true);
+  shape(Shape::R16x9, true);
+  crop.push_back(addTile({.id = "turn-left", .name = i18n::tr("desk.photo.turn-left"), .tip = i18n::tr("desk.photo.turn-left-tip"), .glyph = "rotate-clockwise", .flipped = true}, [this] { turn(3); }));
+  crop.push_back(addTile({.id = "turn", .name = i18n::tr("desk.photo.turn"), .tip = i18n::tr("desk.photo.turn-tip"), .glyph = "rotate-clockwise"}, [this] { turn(1); }));
+  crop.push_back(addTile({.id = "mirror", .name = i18n::tr("desk.photo.mirror"), .tip = i18n::tr("desk.photo.mirror-tip"), .glyph = "flip-vertical"}, [this] { mirror(); }));
+
+  auto& light = m_cells[static_cast<std::size_t>(Group::Light)];
+  auto& color = m_cells[static_cast<std::size_t>(Group::Color)];
+  m_autoTile = addTile({.id = "auto", .name = i18n::tr("desk.photo.auto"), .tip = i18n::tr("desk.photo.auto-tip"), .choice = true}, [this] { automatic(); });
+  light.push_back(m_autoTile);
+  m_noColor = addTile({.id = "no-color", .name = i18n::tr("desk.photo.no-color"), .tip = i18n::tr("desk.photo.no-color-tip"), .choice = true}, [this] { noColor(); });
+  color.push_back(m_noColor);
+  for (const auto& value : photo_edit::kGradeValues) {
+    PhotoDial* dial = m_dials.emplace_back(addDial({.id = value.name, .name = i18n::tr(std::format("desk.photo.{}", value.name)), .sweep = value.at},
+                                                   [at = value.at](Step step, float v) {
+                                                     step.recipe.grade.*at = v;
+                                                     return step;
+                                                   }));
+    const bool colors = value.at == &photo_edit::Grade::warmth || value.at == &photo_edit::Grade::tint || value.at == &photo_edit::Grade::color;
+    if (value.at == &photo_edit::Grade::color) {
+      color.insert(color.begin() + 1, dial); // how much colour comes first
+    } else {
+      (colors ? color : light).push_back(dial);
+    }
+  }
+
+  auto& looks = m_cells[static_cast<std::size_t>(Group::Looks)];
+  for (std::size_t i = 0; i < m_looks.size(); ++i) {
+    const std::string name = photo_edit::kLooks[i].name;
+    m_looks[i] = addTile({.id = "look-" + name, .name = i18n::tr("desk.photo.look." + name), .choice = true}, [this, i] { chooseLook(static_cast<int>(i)); });
+    looks.push_back(m_looks[i]);
+  }
+  m_strength = m_dials.emplace_back(addDial({.id = "strength", .name = i18n::tr("desk.photo.strength"), .sweep = &photo_edit::Grade::strength, .least = 0.0F, .rest = 1.0F},
+                                            [](Step step, float v) {
+                                              step.recipe.grade.strength = v;
+                                              return step;
+                                            }));
+  looks.push_back(m_strength);
+
+  using Kind = PhotoInk::Kind;
+  auto& draw = m_cells[static_cast<std::size_t>(Group::Draw)];
+  auto& hide = m_cells[static_cast<std::size_t>(Group::Hide)];
+  const auto pen = [&](std::vector<Node*>& in, Kind kind, std::string glyph) {
+    const std::string name = photo_edit::kMarkNames[static_cast<std::size_t>(kind)];
+    PhotoTile* tile = addTile({.id = "tool-" + name, .name = i18n::tr("desk.photo.tool." + name), .glyph = std::move(glyph), .choice = true}, [this, kind] {
+      m_ink->setTool(kind);
+      syncInk();
+    });
+    m_drawTools.push_back({.tile = tile, .kind = kind});
+    in.push_back(tile);
+  };
+  pen(draw, Kind::Pen, "pencil");
+  pen(draw, Kind::Marker, "highlight");
+  pen(draw, Kind::Arrow, "arrow-up-right");
+  pen(draw, Kind::Text, "letter-t");
+  pen(draw, Kind::Box, "square");
+  for (const Ink& ink : kInks) {
+    const std::string name = i18n::tr(std::format("desk.photo.ink.{}", ink.name));
+    m_inks.push_back(addTile({.id = std::format("ink-{}", ink.name), .name = m_inks.empty() ? i18n::tr("desk.photo.ink.title") : std::string(), .tip = name,
+                              .choice = true, .ink = ink.rgb, .spoken = name},
+                             [this, rgb = ink.rgb] {
+                               m_ink->setInk(rgb);
+                               syncInk();
+                             }));
+    draw.push_back(m_inks.back());
+  }
+  m_size = static_cast<PhotoDial*>(addChild(std::make_unique<PhotoDial>(s, PhotoDial::Look{.id = "size", .name = {}, .step = 1.0F, .shown = 1.0F, .wedge = true})));
+  m_size->onBegin = [this] { begin(); };
+  m_size->onChange = [this](float v) {
+    m_ink->setThickness(v / 1000.0F);
+    m_size->show(v);
+    refresh();
+  };
+  m_size->onEnd = [this] { end(); };
+  m_size->onStep = [this](const void*, float v) {
+    begin();
+    m_size->onChange(v);
+    end();
+  };
+  draw.push_back(m_size);
+
+  pen(hide, Kind::Blur, {}); // its tile shows the photo blurred
+  pen(hide, Kind::Solid, "square-filled");
+  addChild(ui::label({.out = &m_hideNote, .text = i18n::tr("desk.photo.hide-how"), .fontSize = Style::fontSizeBody * s, .fontWeight = FontWeight::SemiBold,
+                      .color = role(ColorRole::Label1), .maxLines = 1}));
+  addChild(ui::label({.out = &m_hideMore, .text = i18n::tr("desk.photo.hide-note"), .fontSize = Style::fontSizeCaption * s, .fontWeight = FontWeight::Medium,
+                      .color = role(ColorRole::Label2), .maxLines = 2}));
+}
+
+// The Draw and Hide bars follow the chosen mark, or say how the next one will be.
+void PhotoEditor::syncInk() {
+  if (m_size == nullptr) {
+    return;
+  }
+  for (const ToolTile& t : m_drawTools) {
+    const auto& brush = m_session->brush;
+    t.tile->setOn(t.kind == (t.kind == PhotoInk::Kind::Blur || t.kind == PhotoInk::Kind::Solid ? brush.hide : brush.draw));
+  }
+  for (std::size_t i = 0; i < m_inks.size(); ++i) {
+    m_inks[i]->setOn(kInks[i].rgb == m_ink->inkNow());
+  }
+  const bool text = m_ink->kindNow() == PhotoInk::Kind::Text;
+  m_size->setWedge(i18n::tr(text ? "desk.photo.text-size" : "desk.photo.thickness"), text ? 15.0F : 1.0F, text ? 150.0F : 20.0F, text ? 40.0F : 5.0F, text);
+  m_size->show(std::round(m_ink->sizeNow() * 1000.0F));
+  refresh();
+}
+
+void PhotoEditor::show(Group group) {
+  m_session->group = group;
+  for (std::size_t i = 0; i < kGroups; ++i) {
+    const bool on = i == static_cast<std::size_t>(group);
+    // The lens of the view switch above it.
+    const Button::ButtonStateColors off{.bg = clearColorSpec(), .border = clearColorSpec(), .label = role(ColorRole::Label2)};
+    const Button::ButtonStateColors lens{.bg = role(ColorRole::Lens), .border = role(ColorRole::LensEdge), .label = role(ColorRole::Label1)};
+    Button::ButtonStateColors hover = off;
+    hover.label = role(ColorRole::Label1);
+    m_groups[i]->setCustomPalette({.borderWidth = on ? m_scale / 2.0F : 0.0F, .normal = on ? lens : off, .hover = on ? lens : hover,
+                                   .pressed = on ? lens : hover, .disabled = on ? lens : off});
+    m_groups[i]->label()->setFontWeight(on ? FontWeight::SemiBold : FontWeight::Medium);
+    m_groups[i]->accessibleState().selected = on;
+    for (Node* cell : m_cells[i]) {
+      cell->setVisible(on);
+    }
+  }
+  m_level->setVisible(!marking());
+  m_straighten->setVisible(!marking());
+  m_hideNote->setVisible(group == Group::Hide);
+  m_hideMore->setVisible(group == Group::Hide);
+  m_ink->setMode(!m_session->ready ? PhotoInk::Mode::Off
+                 : group == Group::Draw ? PhotoInk::Mode::Draw
+                 : group == Group::Hide ? PhotoInk::Mode::Hide
+                                        : PhotoInk::Mode::Off);
+  syncInk();
+  kLog.debug("photo edit group {}", kGroupLooks[static_cast<std::size_t>(group)].id); // tests/e2e/files_photo_edit.sh
+  refresh();
+}
+
+bool PhotoEditor::changedIn(Group group, const Recipe& r) {
+  switch (group) {
+  case Group::Crop: {
+    Recipe frame = r;
+    frame.marks.clear();
+    frame.grade = {};
+    return !frame.untouched();
+  }
+  case Group::Light: return !r.grade.lightUntouched();
+  case Group::Color: return !r.grade.colorUntouched();
+  case Group::Looks: return r.grade.look != 0;
+  case Group::Draw: return std::ranges::any_of(r.marks, [](const auto& mark) { return !mark.hides(); });
+  case Group::Hide: return std::ranges::any_of(r.marks, &photo_edit::Mark::hides);
+  }
+  return false;
 }
 
 bool PhotoEditor::live() const { return m_session->ready && !m_session->busy; }
@@ -677,6 +664,7 @@ float PhotoEditor::ratio(const Step& step) const {
   case Shape::R4x3: r = 4.0F / 3.0F; break;
   case Shape::R3x2: r = 3.0F / 2.0F; break;
   case Shape::R16x9: r = 16.0F / 9.0F; break;
+  case Shape::R5x4: r = 5.0F / 4.0F; break;
   }
   return step.upright ? 1.0F / r : r;
 }
@@ -709,8 +697,11 @@ void PhotoEditor::end() {
     m_session->undo.push_back(m_from);
     m_session->redo.clear();
     const Recipe& r = m_session->now.recipe;
-    kLog.debug("photo edit turns {} mirror {} degrees {:.1f} crop {:.3f} {:.3f} {:.3f} {:.3f} light {:.2f} {:.2f} {:.2f}", r.turns,
-               r.mirror ? 1 : 0, r.degrees, r.cx, r.cy, r.cw, r.ch, r.brightness, r.contrast, r.warmth); // tests/e2e/files_photo_edit.sh
+    const auto& g = r.grade;
+    kLog.debug("photo edit turns {} mirror {} degrees {:.1f} crop {:.3f} {:.3f} {:.3f} {:.3f} light {:.2f} {:.2f} {:.2f} {:.2f} color {:.2f} {:.2f} {:.2f} look {} {:.2f} marks {}{}",
+               r.turns, r.mirror ? 1 : 0, r.degrees, r.cx, r.cy, r.cw, r.ch, g.brightness, g.contrast, g.highlights, g.shadows, g.color,
+               g.warmth, g.tint, photo_edit::kLooks[static_cast<std::size_t>(g.look)].name, g.strength,
+               r.marks.size(), r.marks.empty() ? std::string() : std::format(" last {}", photo_edit::kMarkNames[static_cast<std::size_t>(r.marks.back().kind)])); // tests/e2e/files_photo_edit.sh
   }
   syncControls();
 }
@@ -719,12 +710,8 @@ void PhotoEditor::change(Step next) {
   if (!live() || next == m_session->now) {
     return;
   }
-  m_session->now = next;
-  const Recipe& r = next.recipe;
-  const std::array values{r.degrees, r.brightness, r.contrast, r.warmth};
-  for (std::size_t i = 0; i < m_dials.size(); ++i) {
-    m_dials[i]->show(values[i]);
-  }
+  m_session->now = std::move(next);
+  showValues();
   refresh();
 }
 
@@ -738,6 +725,7 @@ void PhotoEditor::once(const std::function<Step(Step)>& edit) {
 }
 
 void PhotoEditor::undo() {
+  m_ink->finishText();
   if (!live() || m_changing || m_session->undo.empty()) {
     return;
   }
@@ -750,6 +738,7 @@ void PhotoEditor::undo() {
 }
 
 void PhotoEditor::redo() {
+  m_ink->finishText();
   if (!live() || m_changing || m_session->redo.empty()) {
     return;
   }
@@ -761,11 +750,13 @@ void PhotoEditor::redo() {
   syncControls();
 }
 
-void PhotoEditor::turn() {
-  once([](Step step) {
-    step.recipe = photo_edit::turnedClockwise(step.recipe);
-    step.framed = photo_edit::turnedClockwise(step.framed);
-    step.upright = !step.upright;
+void PhotoEditor::turn(int quarters) {
+  once([quarters](Step step) {
+    for (int i = 0; i < quarters; ++i) {
+      step.recipe = photo_edit::turnedClockwise(step.recipe);
+      step.framed = photo_edit::turnedClockwise(step.framed);
+      step.upright = !step.upright;
+    }
     return step;
   });
 }
@@ -778,10 +769,42 @@ void PhotoEditor::mirror() {
   });
 }
 
+// The present light with Auto's brightness and contrast.
+photo_edit::Grade PhotoEditor::autoGrade() {
+  if (!m_autoLight) {
+    m_autoLight = photo_edit::automatic({}, m_session->preview.rgba.data(), {.width = m_session->preview.width, .height = m_session->preview.height}).grade;
+  }
+  photo_edit::Grade g = m_session->now.recipe.grade;
+  g.brightness = m_autoLight->brightness;
+  g.contrast = m_autoLight->contrast;
+  return g;
+}
+
+// Pressed again, Auto and No Color go back to the light and the colour as taken.
 void PhotoEditor::automatic() {
   once([this](Step step) {
-    step.recipe = photo_edit::automatic(step.recipe, m_session->preview.rgba.data(),
-                                        {.width = m_session->preview.width, .height = m_session->preview.height});
+    auto& now = step.recipe.grade;
+    if (const auto wanted = autoGrade(); now != wanted) {
+      now = wanted;
+    } else {
+      now.brightness = now.contrast = 0.0F;
+    }
+    return step;
+  });
+}
+
+void PhotoEditor::noColor() {
+  once([](Step step) {
+    float& color = step.recipe.grade.color;
+    color = color == -1.0F ? 0.0F : -1.0F;
+    return step;
+  });
+}
+
+void PhotoEditor::chooseLook(int look) {
+  once([look](Step step) {
+    step.recipe.grade.look = look;
+    step.recipe.grade.strength = 1.0F;
     return step;
   });
 }
@@ -809,40 +832,21 @@ namespace {
     case PhotoEditor::Shape::R4x3: return upright ? "3:4" : "4:3";
     case PhotoEditor::Shape::R3x2: return upright ? "2:3" : "3:2";
     case PhotoEditor::Shape::R16x9: return upright ? "9:16" : "16:9";
+    case PhotoEditor::Shape::R5x4: return upright ? "4:5" : "5:4";
     default: return i18n::tr(kShapeKeys[static_cast<std::size_t>(shape)]);
     }
   }
-  bool hasSides(PhotoEditor::Shape shape) { return shape >= PhotoEditor::Shape::R4x3; }
+  // Shapes that a second press stands up or lays down; 16:9 has a tile for each.
+  bool turnsOver(PhotoEditor::Shape shape) { return shape == PhotoEditor::Shape::R4x3 || shape == PhotoEditor::Shape::R3x2 || shape == PhotoEditor::Shape::R5x4; }
 } // namespace
 
-void PhotoEditor::shapeMenu() {
-  if (!m_host.menu || !live()) {
-    return;
-  }
+void PhotoEditor::pressShape(Shape shape, bool upright) {
   const Step& now = m_session->now;
-  // A tall photo starts with tall shapes.
-  const auto turned = photo_edit::turnedSize(m_session->size, now.recipe.turns);
-  const bool upright = hasSides(now.shape) ? now.upright : turned.height > turned.width;
-  constexpr std::int32_t kOther = 100;
-  std::vector<ContextMenuControlEntry> entries;
-  for (const Shape shape : {Shape::Free, Shape::Original, Shape::Square, Shape::R4x3, Shape::R3x2, Shape::R16x9}) {
-    entries.push_back({.id = static_cast<std::int32_t>(shape), .label = shapeName(shape, upright), .radio = true, .toggleState = now.shape == shape ? 1 : 0});
+  if (turnsOver(shape)) {
+    const auto turned = photo_edit::turnedSize(m_session->size, now.recipe.turns);
+    upright = now.shape == shape ? !now.upright : shape == Shape::R5x4 || turned.height > turned.width;
   }
-  entries.push_back({.separator = true});
-  entries.push_back({.id = kOther, .label = i18n::tr("desk.photo.shape.upright"), .enabled = hasSides(now.shape), .checkmark = true, .toggleState = upright ? 1 : 0});
-  float x = 0.0F;
-  float y = 0.0F;
-  Node::mapToScene(m_shape, 0.0F, m_shape->height() + (Tokens::spaceP8 * m_scale), x, y);
-  m_host.menu(std::move(entries), x, y, [this, upright, alive = std::weak_ptr<bool>(m_alive)](std::int32_t id) {
-    if (alive.expired()) {
-      return;
-    }
-    if (id == kOther) {
-      setShape(m_session->now.shape, !upright);
-    } else if (id >= 0 && id <= static_cast<std::int32_t>(Shape::R16x9)) {
-      setShape(static_cast<Shape>(id), upright);
-    }
-  });
+  setShape(shape, upright);
 }
 
 void PhotoEditor::saveMenu() {
@@ -852,13 +856,20 @@ void PhotoEditor::saveMenu() {
   std::vector<ContextMenuControlEntry> entries{
       {.id = 1, .label = i18n::tr("desk.photo.save"), .shortcut = "Ctrl+S", .enabled = m_session->changed(), .subtitle = i18n::tr("desk.photo.save-note")},
       {.id = 2, .label = i18n::tr("desk.photo.save-copy"), .shortcut = "Ctrl+Shift+S", .subtitle = i18n::tr("desk.photo.save-copy-note")},
+      {.separator = true},
+      {.id = 3, .label = i18n::tr("desk.photo.to-original"), .shortcut = "Ctrl+Backspace", .enabled = !m_session->now.recipe.untouched()},
   };
   float x = 0.0F;
   float y = 0.0F;
   Node::mapToScene(m_saveBar, 0.0F, m_saveBar->height() + (Tokens::spaceP8 * m_scale), x, y);
   m_host.menu(std::move(entries), x, y, [this, alive = std::weak_ptr<bool>(m_alive)](std::int32_t id) {
-    if (!alive.expired() && (id == 1 || id == 2)) {
-      m_host.ask(id == 1 ? Ask::Save : Ask::SaveCopy);
+    if (alive.expired()) {
+      return;
+    }
+    if (id == 1 || id == 2) {
+      ask(id == 1 ? Ask::Save : Ask::SaveCopy);
+    } else if (id == 3) {
+      reset();
     }
   });
 }
@@ -896,10 +907,23 @@ bool PhotoEditor::onKey(const KeyboardEvent& event) {
     return false;
   }
   const std::uint32_t mods = event.modifiers & (KeyMod::Ctrl | KeyMod::Shift | KeyMod::Alt);
+  if (marking() && live() && m_ink->onKey(event)) {
+    return true;
+  }
   // Space or Enter on a button that the keyboard reached belongs to that button. It is pressed from here: past this
   // point the keys are the folder's, where Enter opens the photo.
   if (KeySymbol::isEnterOrSpace(event.sym)) {
-    for (Button* b : {m_cancel, m_auto, m_turn, m_mirror, m_shape, m_beforeButton, m_reset, m_save, m_saveMore}) {
+    for (PhotoTile* tile : m_tiles) {
+      if (tile->focused()) {
+        if (event.pressed && !event.repeat) {
+          tile->activate();
+        }
+        return true;
+      }
+    }
+    std::vector<Button*> buttons{m_cancel, m_undo, m_redo, m_beforeButton, m_save, m_saveMore};
+    buttons.insert(buttons.end(), m_groups.begin(), m_groups.end());
+    for (Button* b : buttons) {
       if (b->inputArea() == nullptr || !b->inputArea()->focused()) {
         continue;
       }
@@ -921,8 +945,10 @@ bool PhotoEditor::onKey(const KeyboardEvent& event) {
       shift ? redo() : undo();
     } else if (sym == XKB_KEY_y && !shift) {
       redo();
+    } else if (KeySymbol::isBackspaceOrDelete(event.sym) && !shift && !event.repeat) {
+      reset();
     } else if (sym == XKB_KEY_s && !event.repeat) {
-      m_host.ask(shift ? Ask::SaveCopy : Ask::Save);
+      ask(shift ? Ask::SaveCopy : Ask::Save);
     } else if (!shift && (sym == XKB_KEY_q || sym == XKB_KEY_w)) {
       return false; // the window's own
     }
@@ -936,23 +962,33 @@ bool PhotoEditor::onKey(const KeyboardEvent& event) {
   }
   if (KeySymbol::isEscape(event.sym)) {
     if (!event.repeat) {
-      m_host.ask(Ask::Cancel);
+      ask(Ask::Cancel);
     }
     return true;
   }
-  for (Dial* dial : m_dials) {
+  if (m_straighten->focused() && m_straighten->key(event.sym)) {
+    return true;
+  }
+  for (PhotoDial* dial : m_dials) {
     if (dial->focused() && dial->key(event.sym)) {
       return true;
     }
   }
+  if (m_size->focused() && m_size->key(event.sym)) {
+    return true;
+  }
   const float dx = KeySymbol::isLeft(event.sym) ? -1.0F : KeySymbol::isRight(event.sym) ? 1.0F : 0.0F;
   const float dy = KeySymbol::isUp(event.sym) ? -1.0F : KeySymbol::isDown(event.sym) ? 1.0F : 0.0F;
-  if ((dx != 0.0F || dy != 0.0F) && live()) {
+  if ((dx != 0.0F || dy != 0.0F) && marking()) {
+    // Nothing chosen to move, and the crop is out of reach here.
+  } else if ((dx != 0.0F || dy != 0.0F) && live()) {
     nudgeCrop(dx, dy, mods == KeyMod::Shift);
   } else if (KeySymbol::isEnter(event.sym) && !event.repeat) {
-    m_host.ask(Ask::Save);
+    ask(Ask::Save);
+  } else if (sym >= XKB_KEY_1 && sym < XKB_KEY_1 + kGroups && !event.repeat) {
+    show(static_cast<Group>(sym - XKB_KEY_1));
   } else if (sym == XKB_KEY_r) {
-    turn();
+    turn(mods == KeyMod::Shift ? 3 : 1);
   } else if (sym == XKB_KEY_m) {
     mirror();
   } else if (sym == XKB_KEY_a && !event.repeat) {
@@ -961,14 +997,21 @@ bool PhotoEditor::onKey(const KeyboardEvent& event) {
   return true;
 }
 
+void PhotoEditor::ask(Ask what) {
+  m_ink->finishText(); // a text being typed belongs to what is saved
+  m_host.ask(what);
+}
+
 void PhotoEditor::sync() {
   m_painted = false;
   m_turnedFor.reset();
+  m_autoLight.reset();
   if (!live()) {
     m_dragging = false;
     m_changing = false;
     m_before = false;
   }
+  show(m_session->group); // the pointer draws only on a photo that is here
   syncControls();
 }
 
@@ -976,18 +1019,33 @@ void PhotoEditor::syncControls() {
   const Session& at = *m_session;
   const bool on = live();
   const Recipe& r = at.now.recipe;
-  const std::array values{r.degrees, r.brightness, r.contrast, r.warmth};
-  for (std::size_t i = 0; i < m_dials.size(); ++i) {
-    m_dials[i]->show(values[i]);
-    m_dials[i]->setEnabled(on);
+  showValues();
+  m_straighten->setEnabled(on);
+  for (PhotoDial* dial : m_dials) {
+    dial->setEnabled(on && (dial != m_strength || r.grade.look != 0));
   }
-  for (Button* b : {m_auto, m_turn, m_mirror, m_shape, m_beforeButton}) {
-    b->setEnabled(on);
+  for (PhotoTile* tile : m_tiles) {
+    tile->setEnabled(on);
   }
-  m_reset->setEnabled(on && !r.untouched());
+  m_size->setEnabled(on);
+  m_beforeButton->setEnabled(on);
+  m_undo->setEnabled(on && !at.undo.empty());
+  m_redo->setEnabled(on && !at.redo.empty());
+  // Each shape as it stands on this photo, no larger than its tile.
+  const auto photo = photo_edit::turnedSize(at.size, r.turns);
+  for (const ShapeTile& t : m_shapes) {
+    Step step = at.now;
+    const bool chosen = step.shape == t.shape && (turnsOver(t.shape) || t.shape < Shape::R4x3 || step.upright == t.upright);
+    step.upright = !turnsOver(t.shape) ? t.upright : chosen ? step.upright : t.shape == Shape::R5x4 || photo.height > photo.width;
+    step.shape = t.shape == Shape::Free ? Shape::Original : t.shape;
+    const float form = std::max(0.01F, ratio(step));
+    const float high = std::min(20.0F, 28.0F / form);
+    t.tile->setFrame(std::max(6.0F, high * form), std::max(6.0F, high));
+    t.tile->setName(shapeName(t.shape, step.upright));
+    t.tile->setOn(chosen);
+  }
   m_cancel->setEnabled(!at.busy);
   m_area->setEnabled(true); // it also keeps presses from what lies below
-  m_shape->setText(shapeName(at.now.shape, at.now.upright));
   m_name->setText(at.path.filename().string());
   m_note->setText(i18n::tr(at.goes == Goes::Here     ? "desk.photo.note-kept"
                            : at.goes == Goes::Beside ? "desk.photo.note-new"
@@ -1001,6 +1059,38 @@ void PhotoEditor::syncControls() {
   m_saveLine->setVisible(!only);
   m_saveBar->setOpacity(saves || at.busy ? 1.0F : Style::enabledOpacity(false));
   refresh();
+}
+
+// What follows every step of a drag.
+void PhotoEditor::showValues() {
+  const Recipe& r = m_session->now.recipe;
+  m_straighten->show(r.degrees);
+  m_ink->setMarks(r.marks);
+  m_ink->setRecipe(r);
+  m_size->show(std::round(m_ink->sizeNow() * 1000.0F)); // a text's corner changes it too
+  for (PhotoDial* dial : m_dials) {
+    dial->show(r.grade.*dial->look().sweep);
+    dial->setGrade(r.grade); // a strip shows the photo with the rest of its light
+  }
+  for (std::size_t i = 0; i < m_looks.size(); ++i) {
+    auto with = r.grade;
+    with.look = static_cast<int>(i);
+    with.strength = 1.0F;
+    m_looks[i]->setGrade(with);
+    m_looks[i]->setOn(r.grade.look == with.look);
+  }
+  auto grey = r.grade;
+  grey.color = -1.0F;
+  m_noColor->setGrade(grey);
+  m_noColor->setOn(r.grade.color == -1.0F);
+  if (m_session->ready) {
+    const auto wanted = autoGrade();
+    m_autoTile->setGrade(wanted);
+    m_autoTile->setOn(r.grade == wanted && (wanted.brightness != 0.0F || wanted.contrast != 0.0F));
+  }
+  for (std::size_t i = 0; i < kGroups; ++i) {
+    m_dots[i]->setVisible(changedIn(static_cast<Group>(i), r));
+  }
 }
 
 void PhotoEditor::refresh() {
@@ -1034,68 +1124,59 @@ Grip PhotoEditor::gripAt(float x, float y, bool& on) const {
 
 void PhotoEditor::doInvalidateGpuResources(Renderer& renderer) {
   m_renderer = &renderer;
-  if (m_texture.id != 0) {
-    renderer.textureManager().unload(m_texture);
+  for (TextureHandle* t : {&m_texture, &m_small, &m_hazy}) {
+    if (t->id != 0) {
+      renderer.textureManager().unload(*t);
+    }
+    *t = {};
   }
-  m_texture = {};
+  m_ink->dropTextures(renderer);
   m_painted = false;
+  m_outside->setTexture({});
+  m_inside->setTexture({});
 }
 
-// Brings the texture up to the recipe: its turns and light. The tilt and the crop are only drawn.
+// Brings the textures up to the photo's turns, and the shader up to its light. The tilt and the crop are only drawn.
 void PhotoEditor::paint(Renderer& renderer) {
   const Session& at = *m_session;
-  Recipe want;
-  want.turns = at.now.recipe.turns;
-  want.mirror = at.now.recipe.mirror;
-  if (!m_before) {
-    want.brightness = at.now.recipe.brightness;
-    want.contrast = at.now.recipe.contrast;
-    want.warmth = at.now.recipe.warmth;
+  const Recipe& r = at.now.recipe;
+  for (TextureShaderNode* picture : {m_outside, m_inside}) {
+    photo_shader::setGrade(*picture, m_before ? photo_edit::Grade{} : r.grade);
   }
-  const bool alive = m_texture.id != 0 && m_texture.generation == renderer.textureManager().generation();
-  if (m_painted && alive && want == m_paintedFor) {
+  const std::pair turned{r.turns, r.mirror};
+  TextureManager& textures = renderer.textureManager();
+  const bool alive = m_texture.id != 0 && m_texture.generation == textures.generation();
+  if (m_painted && alive && m_turnedFor == turned) {
     return;
   }
-  const std::pair turned{want.turns, want.mirror};
   if (m_turnedFor != turned) {
-    const Recipe only{.turns = want.turns, .mirror = want.mirror};
+    const Recipe only{.turns = r.turns, .mirror = r.mirror};
     m_turned = photo_edit::render(at.preview.rgba.data(), {.width = at.preview.width, .height = at.preview.height}, only);
     m_turnedFor = turned;
-    m_slice = {};
-  }
-  const std::uint8_t* pixels = m_turned.rgba.data();
-  if (!want.lightUntouched()) {
-    m_lit.resize(m_turned.rgba.size());
-    photo_edit::applyLight(pixels, m_lit.data(), m_lit.size() / 4, photo_edit::light(want.brightness, want.contrast, want.warmth));
-    pixels = m_lit.data();
+    m_ink->setPhoto(&m_turned, ++m_turnedCount);
   }
   if (!alive) {
     m_texture = {};
+    m_small = {};
+    m_hazy = {};
   }
-  if (renderer.textureManager().replace(m_texture, pixels, m_turned.width, m_turned.height, TextureDataFormat::Rgba, TextureFilter::Linear, true)) {
-    m_painted = true;
-    m_paintedFor = want;
-    m_outside->setExternalTexture(renderer, m_texture);
-    m_inside->setExternalTexture(renderer, m_texture);
+  const auto small = photo_edit::preview(m_turned.rgba.data(), {.width = m_turned.width, .height = m_turned.height}, kSmallPx);
+  const auto load = [&](TextureHandle& texture, const photo_edit::Picture& p) {
+    return textures.replace(texture, p.rgba.data(), p.width, p.height, TextureDataFormat::Rgba, TextureFilter::Linear, true);
+  };
+  m_painted = load(m_texture, m_turned) && load(m_small, small);
+  m_outside->setTexture(m_texture.id);
+  m_inside->setTexture(m_texture.id);
+  for (PhotoDial* dial : m_dials) {
+    dial->setPicture(m_small);
   }
-}
-
-// The strips show the middle of the photo, one light as wide as it stands on screen.
-void PhotoEditor::paintStrips(Renderer& renderer) {
-  const int w = std::max(1, static_cast<int>(std::lround(m_dials[1]->width() * renderer.renderScale() / kSlices)));
-  const int h = std::max(1, static_cast<int>(std::lround(kDialBody * m_scale * renderer.renderScale())));
-  if (m_slice == std::pair{w, h} || m_turned.rgba.empty()) {
-    return;
+  m_size->setPicture(m_small);
+  for (PhotoTile* tile : m_tiles) {
+    tile->setPicture(m_small);
   }
-  m_slice = {w, h};
-  Recipe middle;
-  const float shape = static_cast<float>(w) / static_cast<float>(h);
-  const float photo = static_cast<float>(m_turned.width) / static_cast<float>(std::max(1, m_turned.height));
-  (photo > shape ? middle.cw : middle.ch) = photo > shape ? shape / photo : photo / shape;
-  const auto part = photo_edit::render(m_turned.rgba.data(), {.width = m_turned.width, .height = m_turned.height}, middle);
-  const auto slice = photo_edit::shrunk(part.rgba.data(), {.width = part.width, .height = part.height}, w, h);
-  for (std::size_t i = 1; i < m_dials.size(); ++i) {
-    m_dials[i]->setSlices(renderer, slice);
+  const auto hazy = photo_marks::softened(m_turned);
+  if (textures.replace(m_hazy, hazy.rgba.data(), hazy.width, hazy.height, TextureDataFormat::Rgba, TextureFilter::Linear, false)) {
+    std::ranges::find(m_drawTools, PhotoInk::Kind::Blur, &ToolTile::kind)->tile->setPicture(m_hazy);
   }
 }
 
@@ -1106,7 +1187,8 @@ void PhotoEditor::layoutStage(Renderer& renderer) {
   place(m_area, 0.0F, 0.0F, w, h);
   place(m_photoClip, 0.0F, 0.0F, w, h);
   const bool shown = m_session->ready && m_session->preview.width > 0;
-  const bool handles = shown && !m_before;
+  const bool handles = shown && !m_before && !marking();
+  m_ink->setShown(shown && !m_before);
   m_photoClip->setVisible(shown);
   m_cropClip->setVisible(shown);
   m_frame->setVisible(handles);
@@ -1123,7 +1205,6 @@ void PhotoEditor::layoutStage(Renderer& renderer) {
     return;
   }
   paint(renderer);
-  paintStrips(renderer);
 
   const Recipe& r = m_session->now.recipe;
   const auto turned = photo_edit::turnedSize(m_session->size, r.turns);
@@ -1143,13 +1224,18 @@ void PhotoEditor::layoutStage(Renderer& renderer) {
   const bool whole = !m_before && r.cw >= 1.0F && r.ch >= 1.0F && r.degrees == 0.0F;
 
   place(m_outside, m_photoRect.x, m_photoRect.y, width, height);
+  photo_shader::setShape(*m_outside, 0.0F);
   m_outside->setRotation(tilt);
-  m_outside->setVisible(!whole && !m_before);
-  m_outside->layout(renderer);
+  m_outside->setVisible(!whole && !m_before && !marking());
   place(m_cropClip, m_cropRect.x, m_cropRect.y, cw, ch);
   place(m_inside, m_photoRect.x - m_cropRect.x, m_photoRect.y - m_cropRect.y, width, height);
+  photo_shader::setShape(*m_inside, 0.0F);
   m_inside->setRotation(tilt);
-  m_inside->layout(renderer);
+
+  m_ink->setPosition(0.0F, 0.0F);
+  m_ink->setSize(w, h);
+  m_ink->setPlace({.crop = m_cropRect, .middle = {.x = middleX, .y = middleY}, .longer = std::max(width, height), .degrees = m_before ? 0.0F : r.degrees});
+  m_ink->layout(renderer);
 
   const LayoutRect& c = m_cropRect;
   const float hair = std::max(1.0F, std::round(s));
@@ -1196,72 +1282,130 @@ void PhotoEditor::layoutStage(Renderer& renderer) {
 void PhotoEditor::layoutBars(Renderer& renderer) {
   const float s = m_scale;
   const float w = width();
-  const float h = height();
   const float edge = kEdge * s;
   const float gap = Tokens::spaceP8 * s;
   const float barH = kCapsuleH * s;
   const auto widthOf = [&](Node* n) { return n->measure(renderer, LayoutConstraints::available(w, barH)).width; };
 
-  // Bottom: the four controls side by side, two by two in a narrow window.
-  const float pad = Tokens::spaceP16 * s;
-  const float between = Tokens::spaceP24 * s;
-  const float inner = w - (2.0F * edge) - (2.0F * pad);
-  const bool two = (inner - (3.0F * between)) / 4.0F < kCellMin * s;
-  const int columns = two ? 2 : 4;
-  const float cell = (inner - (static_cast<float>(columns - 1) * between)) / static_cast<float>(columns);
-  const float rowGap = Tokens::spaceP12 * s;
-  const float dialH = kDialH * s;
-  const float bottomH = (static_cast<float>(4 / columns) * dialH) + (two ? rowGap : 0.0F) + (2.0F * Tokens::spaceP12 * s);
-  const float top = h - edge - bottomH;
+  // Bottom: the controls of the open group, the strips as wide as the bar allows, everything else in its middle.
+  const float bottomH = barHeight(w, s);
+  const float top = height() - edge - bottomH;
   m_bar->arrange(renderer, {.x = edge, .y = top, .width = w - edge - edge, .height = bottomH});
-  for (int i = 0; i < 4; ++i) {
-    m_dials[static_cast<std::size_t>(i)]->arrange(
-        renderer, {.x = edge + pad + (static_cast<float>(i % columns) * (cell + between)),
-                   .y = top + (Tokens::spaceP12 * s) + (static_cast<float>(i / columns) * (dialH + rowGap)), .width = cell, .height = dialH});
+  const auto group = static_cast<std::size_t>(m_session->group);
+  layoutCells(renderer, group, top);
+  const float levelW = std::min(kLevelW * s, w - edge - edge);
+  const LayoutRect level{.x = std::round((w - levelW) / 2.0F), .y = top - ((Tokens::spaceP12 + kLevelH) * s), .width = levelW, .height = kLevelH * s};
+  m_level->arrange(renderer, level);
+  m_straighten->arrange(renderer, level);
+  if (m_session->group == Group::Hide) {
+    const float x = m_noteX * s;
+    const float room = std::max(1.0F, w - edge - (Tokens::spaceP16 * s) - x);
+    const LayoutSize how = m_hideNote->Node::measure(renderer, LayoutConstraints::available(room, bottomH));
+    m_hideMore->setMaxWidth(room);
+    const LayoutSize more = m_hideMore->Node::measure(renderer, LayoutConstraints::available(room, bottomH));
+    const float y = top + std::round((bottomH - how.height - more.height - (Tokens::spaceP2 * s)) / 2.0F);
+    m_hideNote->arrange(renderer, {.x = x, .y = y, .width = how.width, .height = how.height});
+    m_hideMore->arrange(renderer, {.x = x, .y = y + how.height + (Tokens::spaceP2 * s), .width = more.width, .height = more.height});
   }
 
-  // Top: the tools in the middle; a narrow window first takes their words, then their place.
+  // Top: the groups in the middle. Without the room the title keeps only its X, then the groups go below.
+  const bool narrow = w < kNarrow * s;
   const float saveW = widthOf(m_saveBar);
-  m_auto->label()->setVisible(true);
-  m_shape->label()->setVisible(true);
-  m_titleText->setVisible(true);
-  m_name->setMaxWidth(w / 3.0F);
-  const float titleW = widthOf(m_title);
-  const auto middleFits = [&](float tools) {
-    const float side = (w - tools) / 2.0F;
-    return side >= edge + titleW + gap && side >= edge + saveW + gap;
-  };
-  float toolsW = widthOf(m_tools);
-  if (!middleFits(toolsW)) {
-    m_auto->label()->setVisible(false);
-    toolsW = widthOf(m_tools);
-  }
   const float saveX = w - edge - saveW;
-  float toolsX = std::round((w - toolsW) / 2.0F);
-  float titleRoom = titleW;
-  if (!middleFits(toolsW)) {
-    toolsX = saveX - gap - toolsW;
-    if (toolsX - gap - edge < (2.0F * barH) + edge && m_shape->label()->visible()) {
-      m_shape->label()->setVisible(false);
-      toolsW = widthOf(m_tools);
-      toolsX = saveX - gap - toolsW;
-    }
-    titleRoom = toolsX - gap - edge;
-    if (titleRoom < titleW) {
-      const float textRoom = titleRoom - barH - (Tokens::spaceP24 * s);
-      m_titleText->setVisible(textRoom > Tokens::spaceP64 * s);
-      m_name->setMaxWidth(std::max(1.0F, textRoom));
-      titleRoom = std::min(titleRoom, widthOf(m_title));
-    } else {
-      titleRoom = titleW;
-    }
+  const float toolsW = widthOf(m_tools);
+  const float toolsX = saveX - gap - toolsW;
+  for (std::size_t i = 0; i < kGroups; ++i) {
+    m_groups[i]->label()->setVisible(true);
   }
-  m_title->arrange(renderer, {.x = edge, .y = edge, .width = titleRoom, .height = barH});
+  float pickerW = widthOf(m_picker);
+  if (narrow && pickerW > w - edge - edge) {
+    for (std::size_t i = 0; i < kGroups; ++i) {
+      m_groups[i]->label()->setVisible(i == group);
+    }
+    pickerW = widthOf(m_picker);
+  }
+  const float pickerY = narrow ? edge + barH + (Tokens::spaceP16 * s) : edge;
+  float pickerX = std::round((w - pickerW) / 2.0F);
+  if (!narrow && pickerX + pickerW + gap > toolsX) {
+    pickerX = toolsX - gap - pickerW;
+  }
+  const float titleRoom = (narrow ? toolsX : pickerX) - gap - edge;
+  const float textRoom = titleRoom - barH - (Tokens::spaceP24 * s);
+  m_titleText->setVisible(true);
+  m_titleText->setVisible(textRoom >= std::max(Tokens::spaceP64 * s, m_note->Node::measure(renderer, LayoutConstraints::available(w, barH)).width));
+  m_name->setMaxWidth(std::max(1.0F, textRoom));
+  m_title->arrange(renderer, {.x = edge, .y = edge, .width = std::min(std::max(barH, titleRoom), widthOf(m_title)), .height = barH});
+  m_picker->arrange(renderer, {.x = pickerX, .y = pickerY, .width = pickerW, .height = barH});
   m_tools->arrange(renderer, {.x = toolsX, .y = edge, .width = toolsW, .height = barH});
   m_saveBar->arrange(renderer, {.x = saveX, .y = edge, .width = saveW, .height = barH});
+  for (std::size_t i = 0; i < kGroups; ++i) {
+    // On the symbol's upper right.
+    const float x = pickerX + m_groups[i]->x() + ((Tokens::spaceP12 + Tokens::sizeSymbol) * s) - (kDot * s / 2.0F);
+    place(m_dots[i], x, pickerY + m_groups[i]->y() + (Tokens::spaceP4 * s), kDot * s, kDot * s);
+  }
 }
 
-float PhotoEditor::barTop() const { return m_bar != nullptr ? height() - m_bar->y() : 0.0F; }
+void PhotoEditor::layoutCells(Renderer& renderer, std::size_t group, float top) {
+  const float s = m_scale;
+  const auto cells = kCells[group];
+  const float inner = innerOf(width(), s);
+  const Bar bar = rowsOf(cells, inner);
+  std::vector<std::size_t> used;
+  for (std::size_t i = 0; i < cells.size(); ++i) {
+    m_cells[group][i]->setVisible(!cells[i].spare || bar.spares);
+    if (!cells[i].spare || bar.spares) {
+      used.push_back(i);
+    }
+  }
+  for (Box* line : m_lines) {
+    line->setVisible(false);
+  }
+  std::size_t lines = 0;
+  // Fewer rows than the bar is high for stand in its middle.
+  const auto rows = static_cast<float>(bar.starts.size());
+  const float spare = (barHeight(width(), s) / s) - Tokens::spaceP12 - Tokens::spaceP16 - (rows * photo_dial::height()) - ((rows - 1.0F) * Tokens::spaceP12);
+  float y = (top / s) + Tokens::spaceP12 + (spare / 2.0F);
+  for (std::size_t row = 0; row < bar.starts.size(); ++row, y += photo_dial::height() + Tokens::spaceP12) {
+    const std::size_t end = row + 1 < bar.starts.size() ? bar.starts[row + 1] : cells.size();
+    std::vector<std::size_t> in;
+    std::ranges::copy_if(used, std::back_inserter(in), [&](std::size_t i) { return i >= bar.starts[row] && i < end; });
+    float gaps = 0.0F;
+    float least = 0.0F;
+    float wide = 0.0F;
+    float strips = 0.0F;
+    for (const std::size_t i : in) {
+      gaps += i == in.front() ? 0.0F : gapBefore(cells, i, bar);
+      least += cells[i].least;
+      wide += cells[i].strip ? cells[i].least : cells[i].wide;
+      strips += cells[i].strip ? 1.0F : 0.0F;
+    }
+    // Tiles first grow to their usual width, then the strips share the rest.
+    const float grow = wide > least ? std::clamp((inner - gaps - least) / (wide - least), 0.0F, 1.0F) : 0.0F;
+    const float tiles = least + ((wide - least) * grow);
+    const float each = strips > 0.0F ? (inner - gaps - tiles) / strips : 0.0F;
+    const bool words = group == static_cast<std::size_t>(Group::Hide);
+    const float beside = words ? std::min(kNoteW + Tokens::spaceP24, std::max(0.0F, inner - gaps - tiles)) : 0.0F;
+    float x = kEdge + Tokens::spaceP16 + (strips > 0.0F ? 0.0F : (inner - gaps - tiles - beside) / 2.0F);
+    for (const std::size_t i : in) {
+      const Cell& cell = cells[i];
+      if (i != in.front()) {
+        const float before = gapBefore(cells, i, bar);
+        if (lined(cells, i, bar.spares)) {
+          Box* line = m_lines[std::min(lines++, m_lines.size() - 1)];
+          line->setVisible(true);
+          place(line, std::round((x + (before / 2.0F)) * s), (y + photo_dial::kHead + photo_dial::kGap) * s, std::max(1.0F, std::round(s)), photo_dial::kBody * s);
+        }
+        x += before;
+      }
+      const float cellW = cell.strip ? cell.least + each : cell.least + ((cell.wide - cell.least) * grow);
+      m_cells[group][i]->arrange(renderer, {.x = std::round(x * s), .y = std::round(y * s), .width = std::round(cellW * s), .height = photo_dial::height() * s});
+      x += cellW;
+    }
+    m_noteX = words ? x + Tokens::spaceP24 : m_noteX;
+  }
+}
+
+float PhotoEditor::barTop() const { return m_level != nullptr ? height() - m_level->y() : 0.0F; }
 
 void PhotoEditor::doArrange(Renderer& renderer, const LayoutRect& rect) {
   setPosition(rect.x, rect.y);
@@ -1271,8 +1415,21 @@ void PhotoEditor::doArrange(Renderer& renderer, const LayoutRect& rect) {
 
 void PhotoEditor::doLayout(Renderer& renderer) {
   m_renderer = &renderer;
-  layoutBars(renderer); // first: the strips' pictures take the width it gives them
+  layoutBars(renderer);
   layoutStage(renderer);
+  // The browser logs its geometry with the whole window's layout; a step in here lays out the editor alone.
+  static const bool geometry = std::getenv("DESK_FILES_GEOMETRY") != nullptr;
+  if (std::string now; geometry) {
+    appendGeometry(now);
+    if (now != m_geometry) {
+      m_geometry = now;
+      for (const auto line : std::views::split(now, '\n')) {
+        if (!line.empty()) {
+          kLog.debug("geometry {}", std::string_view(line));
+        }
+      }
+    }
+  }
 }
 
 void PhotoEditor::appendGeometry(std::string& out) const {
@@ -1282,17 +1439,34 @@ void PhotoEditor::appendGeometry(std::string& out) const {
     Node::mapToScene(n, x, y, sx, sy);
     out += std::format("photo-edit {} {} {}\n", id, static_cast<int>(sx), static_cast<int>(sy));
   };
-  const std::array<std::pair<std::string_view, const Button*>, 9> buttons{{{"cancel", m_cancel}, {"auto", m_auto}, {"turn", m_turn},
-      {"mirror", m_mirror}, {"shape", m_shape}, {"before", m_beforeButton}, {"reset", m_reset}, {"save", m_save}, {"save-more", m_saveMore}}};
+  const std::array<std::pair<std::string_view, const Button*>, 6> buttons{{{"cancel", m_cancel}, {"undo", m_undo}, {"redo", m_redo},
+      {"before", m_beforeButton}, {"save", m_save}, {"save-more", m_saveMore}}};
   for (const auto& [id, button] : buttons) {
     if (button->visible()) {
       add(id, button, button->width() / 2.0F, button->height() / 2.0F);
     }
   }
-  for (const Dial* dial : m_dials) {
-    dial->appendGeometry(out);
+  for (std::size_t i = 0; i < kGroups; ++i) {
+    add(std::format("group-{}", kGroupLooks[i].id), m_groups[i], m_groups[i]->width() / 2.0F, m_groups[i]->height() / 2.0F);
   }
-  if (m_cropRect.width > 0.0F) {
+  if (m_straighten->visible()) {
+    m_straighten->appendGeometry(out);
+  }
+  if (m_size->visible()) {
+    m_size->appendGeometry(out);
+  }
+  m_ink->appendGeometry(out);
+  for (const PhotoDial* dial : m_dials) {
+    if (dial->visible()) {
+      dial->appendGeometry(out);
+    }
+  }
+  for (const PhotoTile* tile : m_tiles) {
+    if (tile->visible()) {
+      tile->appendGeometry(out);
+    }
+  }
+  if (m_cropRect.width > 0.0F) { // in Draw and Hide it is where the photo is
     add("crop-start", this, m_cropRect.x, m_cropRect.y);
     add("crop-end", this, m_cropRect.x + m_cropRect.width, m_cropRect.y + m_cropRect.height);
   }

@@ -51,6 +51,7 @@
 #include "ui/controls/progress_bar.h"
 #include "ui/controls/slider.h"
 #include "shell/phone/phone_state.h"
+#include "shell/live_activity/live_activity.h"
 #include "shell/panel/panel_manager.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -2692,6 +2693,7 @@ namespace control_center {
   void PhoneDetailPage::setActive(bool active) {
     m_active = active;
     if (!active) {
+      m_callTick.stop();
       m_photosAsked = false;
       // A failed command's reason belongs to the press that caused it, not to the next opening.
       if (const LinkDevice* phone = device(); phone != nullptr) {
@@ -2719,6 +2721,7 @@ namespace control_center {
         PanelManager::instance().inputDispatcher().setFocus(m_reply->inputArea());
       }
     }
+    syncCallTime();
     const LinkDevice* phone = device();
     if (m_pendingOn.has_value()
         && (*m_pendingOn == !m_link->paused(phone != nullptr ? phone->id : std::string{})
@@ -2765,6 +2768,10 @@ namespace control_center {
       key += "|" + controls->ringer;
     }
     key += m_link->phoneRinging(phone->id) ? "|r" : "|-";
+    if (const auto call = callOf(*phone); call.has_value()) {
+      const LinkDeviceInfo* info = m_link->info(phone->id);
+      key += std::format("|call{}{}{}{}", call->ringing, call->caller, info != nullptr && info->callAnswer, sharesScreen());
+    }
     if (const auto keys = phone->connected ? phone::toggleKeys(*m_link, phone->id) : std::nullopt; keys.has_value()) {
       for (const phone::ToggleKey& toggle : *keys) {
         key += std::format("|t{}{}{}", toggle.on, toggle.enabled, toggle.tooltip);
@@ -2805,8 +2812,89 @@ namespace control_center {
     card.addChild(std::move(form));
   }
 
+  std::optional<LinkCallStatus> PhoneDetailPage::callOf(const LinkDevice& phone) const {
+    auto call = m_link->activeCall();
+    // A ringing call that the running Focus holds back stays on the phone, here as in the bar.
+    if (call.has_value() && (call->deviceId != phone.id || (call->ringing && m_link->callHeld()))) {
+      call.reset();
+    }
+    return call;
+  }
+
+  bool PhoneDetailPage::sharesScreen() const { return m_notifications != nullptr && m_notifications->screenShared(); }
+
+  void PhoneDetailPage::syncCallTime() {
+    const auto call = m_link != nullptr ? m_link->activeCall() : std::nullopt;
+    if (m_callState == nullptr || !m_active || !call.has_value() || !call->since.has_value()) {
+      m_callTick.stop();
+      return;
+    }
+    m_callState->setText(i18n::tr("live-activity.on-call", "time", live_activity::elapsedText(*call->since)));
+    if (!m_callTick.active()) {
+      m_callTick.startRepeating(std::chrono::seconds(1), [] {
+        if (PanelManager::instance().isOpenPanel("control-center")) {
+          PanelManager::instance().refresh();
+        }
+      });
+    }
+  }
+
+  void PhoneDetailPage::addCall(const LinkCallStatus& call) {
+    const float s = contentScale();
+    const std::string id = call.deviceId;
+    auto caller = std::make_unique<Label>();
+    caller->setFontSize(Tokens::typeBody.size * s);
+    caller->setLineHeight(Tokens::typeBody.line * s);
+    caller->setFontWeight(static_cast<FontWeight>(Style::glassWeight(600)));
+    caller->setColor(colorSpecFromRole(ColorRole::Label1));
+    caller->setMaxLines(1);
+    // On a shared screen the call names nobody.
+    caller->setText(sharesScreen() ? i18n::tr("live-activity.call") : call.caller);
+    auto state = std::make_unique<Label>();
+    state->setFontSize(Tokens::typeFootnote.size * s);
+    state->setLineHeight(Tokens::typeFootnote.line * s);
+    state->setColor(colorSpecFromRole(ColorRole::Label2));
+    state->setMaxLines(1);
+    state->setText(i18n::tr("live-activity.call-incoming"));
+    m_callState = call.ringing ? nullptr : state.get();
+    auto words = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F}, std::move(caller), std::move(state));
+    auto headline = ui::row(
+        {.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s},
+        ui::glyph({.glyph = "phone", .glyphSize = Tokens::sizeSymbolL * s, .color = colorSpecFromRole(ColorRole::Label1)}),
+        std::move(words)
+    );
+
+    auto buttons = ui::row({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s});
+    const auto add = [&](std::string_view glyph, const char* text, ButtonVariant variant, std::function<void()> onClick) {
+      auto button = actionButton(glyph, tr(text), true, s, std::move(onClick));
+      button->setVariant(variant);
+      buttons->addChild(std::move(button));
+    };
+    const LinkDeviceInfo* info = m_link->info(id);
+    if (call.ringing && info != nullptr && info->callAnswer) {
+      add("phone", "control-center.detail.phone.answer", ButtonVariant::Good, [this, id] { m_link->answerCall(id); });
+    }
+    add("phone-off", call.ringing ? "control-center.detail.phone.decline" : "control-center.detail.phone.hang-up",
+        ButtonVariant::Destructive, [this, id] { m_link->declineCall(id); });
+    if (call.ringing) {
+      add("bell-off", "control-center.detail.phone.silence", ButtonVariant::Default, [this, id] { m_link->muteCall(id); });
+    }
+
+    auto card = ui::column(
+        {.align = FlexAlign::Stretch,
+         .gap = Tokens::spaceP12 * s,
+         .padding = Tokens::spaceP12 * s,
+         .fill = colorSpecFromRole(ColorRole::Fill1, panelCardOpacity()),
+         .radius = Style::scaledRadius(Tokens::componentListCardRadius, s)},
+        std::move(headline), std::move(buttons)
+    );
+    addBlock(std::move(card));
+    syncCallTime();
+  }
+
   void PhoneDetailPage::build() {
     m_reply = nullptr;
+    m_callState = nullptr;
     const LinkDevice* phone = device();
     if (phone == nullptr) {
       return;
@@ -2830,6 +2918,9 @@ namespace control_center {
       }
     }
     addBlock(std::move(chipRow));
+    if (const auto call = connected ? callOf(*phone) : std::nullopt; call.has_value()) {
+      addCall(*call);
+    }
 
     // Three buttons do not fit one row at 360 without ellipsis: two on the first, one full width on the second.
     const bool ringing = m_link->phoneRinging(id);
@@ -3196,7 +3287,7 @@ namespace control_center {
   }
 
   std::vector<DetailPage::FooterButton> CaffeineDetailPage::footerButtons() {
-    return {{tr("control-center.detail.power.settings"), [] { openSettings("battery"); }}};
+    return {{tr("control-center.detail.power.settings"), [] { openSettings("power"); }}};
   }
 
   // ---- VPN ----

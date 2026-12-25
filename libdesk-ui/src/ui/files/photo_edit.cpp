@@ -132,15 +132,47 @@ namespace photo_edit {
     return {.width = part(recipe.cw, t.width), .height = part(recipe.ch, t.height)};
   }
 
+  std::vector<Mark> cleanedMarks(std::vector<Mark> marks) {
+    constexpr std::size_t kLongestText = 2000;
+    constexpr float kFar = 2.0F; // no photo reaches further from its middle than 0.71
+    std::erase_if(marks, [](const Mark& mark) {
+      const std::size_t least = mark.kind == Mark::Kind::Arrow || mark.framed() ? 2 : 1;
+      return mark.points.size() < least || std::ranges::any_of(mark.points, [](const Point& p) { return !std::isfinite(p.x) || !std::isfinite(p.y); });
+    });
+    marks.resize(std::min(marks.size(), kMostMarks));
+    const auto within = [](float v, float low, float high, float fallback) { return std::isfinite(v) ? std::clamp(v, low, high) : fallback; };
+    for (Mark& mark : marks) {
+      mark.points.resize(std::min(mark.points.size(), kMostPoints));
+      for (std::size_t i = 0; i < mark.points.size(); ++i) {
+        const float low = mark.framed() && i == 1 ? 1e-5F : -kFar; // half a size
+        mark.points[i] = {.x = std::clamp(mark.points[i].x, low, kFar), .y = std::clamp(mark.points[i].y, low, kFar)};
+      }
+      if (mark.text.size() > kLongestText) {
+        std::size_t end = kLongestText;
+        while (end > 0 && (static_cast<unsigned char>(mark.text[end]) & 0xC0) == 0x80) {
+          --end; // not in the middle of a letter
+        }
+        mark.text.resize(end);
+      }
+      mark.ink &= 0xFFFFFF;
+      mark.size = within(mark.size, 5e-4F, 0.5F, 0.005F);
+      mark.degrees = within(mark.degrees, -360.0F, 360.0F, 0.0F);
+    }
+    return marks;
+  }
+
   Recipe cleaned(Recipe r, Size photo) {
     const auto within = [](float v, float low, float high, float fallback) {
       return std::isfinite(v) ? std::clamp(v, low, high) : fallback;
     };
     r.turns &= 3;
     r.degrees = within(r.degrees, -kMaxDegrees, kMaxDegrees, 0.0F);
-    r.brightness = within(r.brightness, -1.0F, 1.0F, 0.0F);
-    r.contrast = within(r.contrast, -1.0F, 1.0F, 0.0F);
-    r.warmth = within(r.warmth, -1.0F, 1.0F, 0.0F);
+    for (const GradeValue& v : kGradeValues) {
+      r.grade.*v.at = within(r.grade.*v.at, -1.0F, 1.0F, 0.0F);
+    }
+    r.grade.look = r.grade.look > 0 && r.grade.look < static_cast<int>(kLooks.size()) ? r.grade.look : 0;
+    r.grade.strength = r.grade.look == 0 ? 1.0F : within(r.grade.strength, 0.0F, 1.0F, 1.0F);
+    r.marks = cleanedMarks(std::move(r.marks));
     r.cw = within(r.cw, 1e-3F, 1.0F, 1.0F);
     r.ch = within(r.ch, 1e-3F, 1.0F, 1.0F);
     r.cx = within(r.cx, -0.5F, 0.5F, 0.0F);
@@ -182,6 +214,12 @@ namespace photo_edit {
     r.cx = r.cy == 0.0F ? 0.0F : -r.cy;
     r.cy = cx;
     std::swap(r.cw, r.ch);
+    for (Mark& mark : r.marks) {
+      for (std::size_t i = 0; i < mark.points.size(); ++i) {
+        Point& p = mark.points[i];
+        p = mark.framed() && i == 1 ? Point{.x = p.y, .y = p.x} : Point{.x = -p.y, .y = p.x};
+      }
+    }
     return r;
   }
 
@@ -189,6 +227,12 @@ namespace photo_edit {
     r.mirror = !r.mirror;
     r.degrees = r.degrees == 0.0F ? 0.0F : -r.degrees;
     r.cx = r.cx == 0.0F ? 0.0F : -r.cx;
+    for (Mark& mark : r.marks) {
+      mark.degrees = -mark.degrees;
+      for (std::size_t i = 0; i < mark.points.size(); ++i) {
+        mark.points[i].x *= mark.framed() && i == 1 ? 1.0F : -1.0F;
+      }
+    }
     return r;
   }
 
@@ -255,36 +299,77 @@ namespace photo_edit {
     return fitted(out, photo);
   }
 
-  Light light(float brightness, float contrast, float warmth) {
-    // Brightness bends the middle of the range, contrast bends its two halves apart or flattens them, warmth moves red
-    // and blue against each other. The two ends stay where they are in all of them but a lowered contrast.
-    const float middle = std::exp2(-1.1F * brightness);
-    const std::array<float, 3> channel{1.0F - (0.25F * warmth), 1.0F - (0.03F * warmth), 1.0F + (0.3F * warmth)};
-    const float bend = 4.0F * std::max(0.0F, contrast);
+  Light light(const Grade& people) {
+    // The look under people's own values. Colour is a share of a share, so a black and white look stays that.
+    const Look& look = kLooks[static_cast<std::size_t>(people.look)];
+    const float strength = people.strength;
+    Grade g = people;
+    for (const GradeValue& v : kGradeValues) {
+      g.*v.at = v.at == &Grade::color ? ((1.0F + (people.*v.at)) * (1.0F + (look.grade.*v.at * strength))) - 1.0F
+                                      : std::clamp((people.*v.at) + (look.grade.*v.at * strength), -1.0F, 1.0F);
+    }
+    const float fade = look.fade * strength;
+    // Brightness bends the middle of the range; warmth moves red and blue against each other, tint green against both.
+    const float middle = std::exp2(-1.1F * g.brightness);
+    const std::array<float, 3> power{middle * (1.0F - (0.25F * g.warmth) - (0.06F * g.tint)), middle * (1.0F - (0.03F * g.warmth) + (0.16F * g.tint)),
+                                     middle * (1.0F + (0.3F * g.warmth) - (0.06F * g.tint))};
+    // Shadows and highlights each pull their own end of the range. Towards the middle they go further than away from it:
+    // that way darker stays darker.
+    const auto pulled = [](float v, float by) {
+      const float rest = 1.0F - v;
+      return v + ((by > 0.0F ? 2.2F : 1.0F) * by * v * rest * rest * rest);
+    };
+    // Contrast bends the two halves apart or flattens them.
     const auto contrasted = [&](float v) {
-      if (contrast > 0.0F) {
+      if (g.contrast > 0.0F) {
+        const float bend = 4.0F * g.contrast;
         return (std::tanh(bend * (v - 0.5F)) / std::tanh(bend / 2.0F) + 1.0F) / 2.0F;
       }
-      return 0.5F + ((v - 0.5F) * (1.0F + (0.5F * contrast)));
+      return 0.5F + ((v - 0.5F) * (1.0F + (0.5F * g.contrast)));
     };
-    Light out{};
-    for (std::size_t c = 0; c < out.size(); ++c) {
+    Light out;
+    out.color = 1.0F + g.color;
+    for (std::size_t c = 0; c < out.table.size(); ++c) {
       for (std::size_t i = 0; i < 256; ++i) {
-        const float v = static_cast<float>(i) / 255.0F;
-        const float lit = middle * channel[c] == 1.0F ? v : std::pow(v, middle * channel[c]);
-        out[c][i] = toByte(contrast == 0.0F ? lit : contrasted(lit));
+        float v = static_cast<float>(i) / 255.0F;
+        v = power[c] == 1.0F ? v : std::pow(v, power[c]);
+        v = pulled(v, g.shadows);
+        v = 1.0F - pulled(1.0F - v, -g.highlights);
+        v = g.contrast == 0.0F ? v : contrasted(v);
+        v = fade + (v * (1.0F - fade));
+        out.exact[c][i] = v * 255.0F;
+        out.table[c][i] = toByte(v);
       }
     }
     return out;
   }
 
   void applyLight(const std::uint8_t* in, std::uint8_t* out, std::size_t pixels, const Light& light) {
+    if (light.color == 1.0F) {
+      for (std::size_t i = 0; i < pixels; ++i, in += 4, out += 4) {
+        out[0] = light.table[0][in[0]];
+        out[1] = light.table[1][in[1]];
+        out[2] = light.table[2][in[2]];
+        out[3] = in[3];
+      }
+      return;
+    }
+    const auto byte = [](float v) { return static_cast<std::uint8_t>(std::clamp(v + 0.5F, 0.0F, 255.0F)); };
     for (std::size_t i = 0; i < pixels; ++i, in += 4, out += 4) {
-      out[0] = light[0][in[0]];
-      out[1] = light[1][in[1]];
-      out[2] = light[2][in[2]];
+      const float r = light.exact[0][in[0]];
+      const float g = light.exact[1][in[1]];
+      const float b = light.exact[2][in[2]];
+      const float grey = (0.299F * r) + (0.587F * g) + (0.114F * b);
+      out[0] = byte(grey + ((r - grey) * light.color));
+      out[1] = byte(grey + ((g - grey) * light.color));
+      out[2] = byte(grey + ((b - grey) * light.color));
       out[3] = in[3];
     }
+  }
+
+  std::size_t pixelAt(Size photo, const Recipe& recipe, int x, int y) {
+    const Stride s = strideOf(photo, recipe);
+    return static_cast<std::size_t>(s.base + (x * s.dx) + (y * s.dy));
   }
 
   Recipe automatic(Recipe recipe, const std::uint8_t* rgba, Size size) {
@@ -320,8 +405,8 @@ namespace photo_edit {
     // Most of the way to a middle grey, not all of it: a night photo stays a night photo.
     const float bend = std::log(0.46F) / std::log(median);
     const auto rounded = [](float v) { return std::round(v * 100.0F) / 100.0F + 0.0F; };
-    recipe.brightness = rounded(std::clamp(-std::log2(bend) / 1.1F * 0.6F, -0.35F, 0.5F));
-    recipe.contrast = rounded(std::clamp((0.88F - (high - low)) * 0.9F, 0.0F, 0.45F));
+    recipe.grade.brightness = rounded(std::clamp(-std::log2(bend) / 1.1F * 0.6F, -0.35F, 0.5F));
+    recipe.grade.contrast = rounded(std::clamp((0.88F - (high - low)) * 0.9F, 0.0F, 0.45F));
     return recipe;
   }
 
@@ -336,8 +421,8 @@ namespace photo_edit {
     out.height = size.height;
     out.rgba.resize(static_cast<std::size_t>(size.width) * static_cast<std::size_t>(size.height) * 4);
     const Stride at = strideOf(photo, recipe);
-    const Light tables = light(recipe.brightness, recipe.contrast, recipe.warmth);
-    const bool lit = !recipe.lightUntouched();
+    const Light tables = light(recipe.grade);
+    const bool lit = recipe.grade != Grade{};
     const auto pixel = [&](std::ptrdiff_t x, std::ptrdiff_t y) { return rgba + ((at.base + (x * at.dx) + (y * at.dy)) * 4); };
     const std::size_t rowBytes = static_cast<std::size_t>(size.width) * 4;
 

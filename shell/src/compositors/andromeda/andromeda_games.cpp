@@ -77,7 +77,7 @@ namespace compositors::andromeda {
       }
       const auto known = m_known.find(game.id);
       const bool fresh = known == m_known.end() || known->second.appId != game.appId; // some take their id late
-      Known now{.appId = game.appId, .ruled = known != m_known.end() ? known->second.ruled : number(row, "frame_limit") > 0.0};
+      Known now{.appId = game.appId, .ruled = flag(row, "frame_limit_ruled")};
       if (fresh && !game.appId.empty()) {
         if (const std::optional<std::string> limit = limitOf(now)) {
           (void)m_runtime.requestAction(std::format("window-frame-limit:{}/{}", *limit, game.id));

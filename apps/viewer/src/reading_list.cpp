@@ -9,13 +9,21 @@ namespace viewer {
     return page == 0 || pages < 2 ? 0.0F : std::min(1.0F, static_cast<float>(page + 1) / static_cast<float>(pages));
   }
 
-  std::vector<ReadingEntry> readingList(std::vector<ReadingEntry> remembered) {
-    std::erase_if(remembered, [](const ReadingEntry& entry) {
-      std::error_code ec;
-      return !entry.path.is_absolute() || !std::filesystem::is_regular_file(entry.path, ec);
-    });
+  std::vector<ReadingEntry> readingList(std::vector<ReadingEntry> remembered, const std::set<std::filesystem::path>& gone) {
+    std::erase_if(remembered, [&](const ReadingEntry& entry) { return !entry.path.is_absolute() || gone.contains(entry.path); });
     std::ranges::stable_sort(remembered, std::ranges::greater{}, &ReadingEntry::time);
     return remembered;
+  }
+
+  std::set<std::filesystem::path> goneFiles(const std::vector<std::filesystem::path>& paths) {
+    std::set<std::filesystem::path> gone;
+    for (const auto& path : paths) {
+      std::error_code ec;
+      if (!std::filesystem::is_regular_file(path, ec)) {
+        gone.insert(path);
+      }
+    }
+    return gone;
   }
 
   ReadOn readOn(std::time_t then, std::time_t now) {

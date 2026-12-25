@@ -5656,7 +5656,7 @@ struct fx_gles_render_pass* fx_begin_buffer_pass(
 ) {
   struct fx_renderer* renderer = buffer->renderer;
   struct wlr_buffer* wlr_buffer = buffer->buffer;
-  const bool has_color_transform = color_transform != NULL;
+  bool has_color_transform = color_transform != NULL;
   buffer->capture_sdr = false;
   buffer->sdr_capture_valid = false;
   buffer->effect_capture_valid = false;
@@ -5681,16 +5681,37 @@ struct fx_gles_render_pass* fx_begin_buffer_pass(
   // The transform takes encoded color: the content blends in the output's own format and encoding, as without one.
   bool encoded = false;
   enum wlr_color_transfer_function sdr_tf = WLR_COLOR_TRANSFER_FUNCTION_SRGB;
+  struct output_transform_state state = {
+      .tf = WLR_COLOR_TRANSFER_FUNCTION_EXT_LINEAR,
+  };
+  struct fx_output_lut *output_lut = NULL, *output_lut_3d = NULL;
+  wlr_matrix_identity(state.matrix);
   if (has_color_transform) {
-    struct output_transform_state state = {
-        .tf = WLR_COLOR_TRANSFER_FUNCTION_EXT_LINEAR,
-    };
-    wlr_matrix_identity(state.matrix);
-    if (!output_transform_collect(&state, color_transform)) {
-      log_unsupported_output_transform();
-      free(pass);
-      return NULL;
+    const bool supported = output_transform_collect(&state, color_transform);
+    if (supported && state.lut != NULL) {
+      output_lut = get_or_create_output_lut(renderer, &state.lut->base);
     }
+    if (supported && state.lut_3d != NULL) {
+      output_lut_3d = get_or_create_output_lut(renderer, &state.lut_3d->base);
+    }
+    if (!supported || (state.lut != NULL && output_lut == NULL) || (state.lut_3d != NULL && output_lut_3d == NULL)) {
+      log_unsupported_output_transform();
+      if (state.lut_3d == NULL) {
+        free(pass);
+        return NULL;
+      }
+      // A display profile only corrects color: without it the display still shows the desktop, and a refused pass
+      // would leave it without frames.
+      has_color_transform = false;
+      color_transform = NULL;
+      if (output_buffers != NULL) {
+        output_buffers->blend_valid = false;
+        output_buffers->sdr_capture_generation = 0;
+        output_buffers = NULL;
+      }
+    }
+  }
+  if (has_color_transform) {
     encoded = state.lut_3d != NULL;
     const uint32_t blend_format = encoded ? buffer->drm_format : DRM_FORMAT_ABGR16161616F;
     if (state.tf == WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ) {
@@ -5742,23 +5763,13 @@ struct fx_gles_render_pass* fx_begin_buffer_pass(
     }
     memcpy(pass->output_matrix, state.matrix, sizeof(pass->output_matrix));
     pass->output_tf = state.tf;
-    if (state.lut != NULL) {
-      struct fx_output_lut* lut = get_or_create_output_lut(renderer, &state.lut->base);
-      if (lut == NULL) {
-        free(pass);
-        return NULL;
-      }
-      pass->output_lut = lut->texture;
-      pass->output_lut_dim = lut->dim;
+    if (output_lut != NULL) {
+      pass->output_lut = output_lut->texture;
+      pass->output_lut_dim = output_lut->dim;
     }
-    if (state.lut_3d != NULL) {
-      struct fx_output_lut* lut = get_or_create_output_lut(renderer, &state.lut_3d->base);
-      if (lut == NULL) {
-        free(pass);
-        return NULL;
-      }
-      pass->output_lut_3d = lut->texture;
-      pass->output_lut_3d_dim = lut->dim;
+    if (output_lut_3d != NULL) {
+      pass->output_lut_3d = output_lut_3d->texture;
+      pass->output_lut_3d_dim = output_lut_3d->dim;
     }
   }
 

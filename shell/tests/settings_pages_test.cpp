@@ -45,7 +45,7 @@ int main() {
     listed += page.listed ? 1 : 0;
   }
   // The sidebar shows every name without scrolling at the window's first size.
-  check(listed <= 22, "the sidebar has room for 22 pages");
+  check(listed <= 23, "the sidebar has room for 23 pages");
   for (const auto& part : settingsParts()) {
     const auto* page = settingsPageFromId(part.id);
     check(page != nullptr && page->id == part.page, std::string(part.id) + " is on no page");
@@ -77,6 +77,10 @@ int main() {
            Legacy{"problems", "updates-about"},
            Legacy{"users", "users-password"},
            Legacy{"plugins", "apps-tools"},
+           Legacy{"accessibility", "accessibility"},
+           Legacy{"hover-click", "accessibility"},
+           Legacy{"live-captions", "accessibility"},
+           Legacy{"text-in-pictures", "apps-tools"},
        }) {
     const auto* page = settingsPageFromId(legacy.id);
     check(page != nullptr && page->id == legacy.page, std::string(legacy.id) + " does not open " + std::string(legacy.page));
@@ -96,6 +100,10 @@ int main() {
       );
     }
   }
+  // Every section has a page, by its part or by its name.
+  for (const auto& section : settingsSectionDescriptors()) {
+    check(!settingsPartForSection(section.section).page.empty(), std::string(section.id) + " has no page");
+  }
   // Rows that stand with another part than their section's.
   for (const auto& [path, part] : std::initializer_list<std::pair<std::vector<std::string>, std::string_view>>{
            {{"shell", "desktop_layout"}, "appearance"},
@@ -103,6 +111,9 @@ int main() {
            {{"shell", "offline_mode"}, "network"},
            {{"shell", "password_style"}, "sign-in"},
            {{"weather", "enabled"}, "date-time"},
+           {{"andromeda", "appearance", "increase_contrast"}, "accessibility"},
+           {{"andromeda", "appearance", "reduce_motion"}, "accessibility"},
+           {{"accessibility", "high_contrast"}, "accessibility"},
            {{"shell", "automount_drives"}, "services"},
        }) {
     SettingEntry entry;

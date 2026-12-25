@@ -971,6 +971,10 @@ namespace noctalia::cli {
         "config-diagnostics", "Show the compositor's configuration problems (the compositor sends it)", {}, {}, {}, {},
         {}, true
     };
+    inline constexpr Command reportSave{
+        "report-save", "Save what just happened (logs, crashes, versions) in one text file and open it", {}, {}, {}, {},
+        {}, false
+    };
     inline constexpr Command gameTools{
         "game-tools",
         "Show or hide the tools of the game: around it while it is fullscreen, else in the card of the computer's numbers",
@@ -1435,6 +1439,7 @@ namespace noctalia::cli {
       msg::gameTools,
       msg::powerOverlay,
       msg::configDiagnostics,
+      msg::reportSave,
       msg::settingsOpen,
       msg::settingsOpenPlugin,
       msg::settingsOpenWidget,
