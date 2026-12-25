@@ -2,28 +2,32 @@
 
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
+#include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_pieces.h"
+#include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/settings_selection_style.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
+#include "ui/controls/image.h"
 #include "ui/controls/input.h"
 #include "ui/style.h"
 
-#include <grp.h>
-#include <pwd.h>
-#include <unistd.h>
-
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <functional>
+#include <grp.h>
 #include <optional>
-#include <array>
+#include <pwd.h>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 namespace settings {
   namespace {
-    constexpr float kUserRowHeight = 64.0F;
+    const float& kOwnPicture = Tokens::spaceP48;
+    const float& kPicture = Tokens::spaceP32;
 
     using namespace page_rows;
 
@@ -70,6 +74,26 @@ namespace settings {
       return users;
     }
 
+    // The account's picture in a circle; empty: the first letter of the name.
+    std::unique_ptr<Node> pictureCircle(const SettingsUsersContext& ctx, float size) {
+      if (ctx.renderer == nullptr || ctx.avatar.empty()) {
+        return nullptr;
+      }
+      constexpr int kDecodeSize = 192;
+      Image* image = nullptr;
+      auto node = ui::image({
+          .out = &image,
+          .fit = ImageFit::Cover,
+          .radius = size * 0.5F * ctx.scale,
+          .width = size * ctx.scale,
+          .height = size * ctx.scale,
+      });
+      if (image->load(*ctx.renderer, ctx.avatar, {.targetSize = kDecodeSize, .mipmap = true}) == ImageLoad::Failed) {
+        return nullptr;
+      }
+      return node;
+    }
+
     std::unique_ptr<Node> avatar(const UserInfo& user, float size, float scale) {
       // First UTF-8 character: a lead byte, then its continuation bytes.
       std::size_t length = user.name.empty() ? 0 : 1;
@@ -90,6 +114,36 @@ namespace settings {
 
     std::string roleText(const UserInfo& user) {
       return i18n::tr(user.admin ? "settings.users.admin" : "settings.users.standard");
+    }
+
+    // Someone with an account: picture, name, and what they are here; `action` at the end.
+    std::unique_ptr<Flex> person(
+        std::unique_ptr<Node> picture, std::string name, std::string detail, std::unique_ptr<Node> action, float scale
+    ) {
+      auto copy = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP2 * scale, .flexGrow = 1.0F});
+      const auto say = [&](std::string text, float size, FontWeight weight, ColorRole color) {
+        copy->addChild(
+            ui::label({
+                .text = std::move(text),
+                .fontSize = size * scale,
+                .fontWeight = weight,
+                .color = colorSpecFromRole(color),
+                .maxLines = 1,
+                .ellipsize = TextEllipsize::End,
+            })
+        );
+      };
+      say(std::move(name), Style::fontSizeBody, FontWeight::SemiBold, ColorRole::Label1);
+      say(std::move(detail), Style::fontSizeCaption, FontWeight::Normal, ColorRole::Label2);
+      auto body = ui::row({.align = FlexAlign::Center, .gap = Style::spaceMd * scale, .flexGrow = 1.0F});
+      body->addChild(std::move(picture));
+      body->addChild(std::move(copy));
+      if (action != nullptr) {
+        body->addChild(std::move(action));
+      }
+      auto piece = pieces::line({}, {}, std::move(body), scale);
+      piece->setPadding(Tokens::spaceP12 * scale, Tokens::spaceP16 * scale);
+      return piece;
     }
 
     std::unique_ptr<Node> formInput(
@@ -183,18 +237,9 @@ namespace settings {
       if (tab == std::string_view::npos || user == users.end() || uid == getuid()) {
         return;
       }
-      Flex* card = addCard(content, scale);
-      auto r = row(scale);
-      r->setMinHeight(kUserRowHeight * scale);
-      r->setGap(Style::spaceMd * scale);
-      r->addChild(avatar(*user, 48.0F, scale));
-      auto copy = ui::column({.align = FlexAlign::Start, .flexGrow = 1.0F});
-      copy->addChild(makeLabel(user->name, Tokens::typeTitle3.size * scale, colorSpecFromRole(ColorRole::Label1),
-                               FontWeight::SemiBold));
-      copy->addChild(makeLabel(user->login + " · " + roleText(*user), Style::fontSizeCaption * scale,
-                               colorSpecFromRole(ColorRole::Label2)));
-      r->addChild(std::move(copy));
-      card->addChild(std::move(r));
+      content.addChild(
+          person(avatar(*user, kOwnPicture, scale), user->name, user->login + " · " + roleText(*user), nullptr, scale)
+      );
 
       auto actions = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale, .fillWidth = true});
       const std::string status = ctx.deleteBusy ? i18n::tr("settings.users.creating") : ctx.deleteError;
@@ -248,52 +293,48 @@ namespace settings {
     }
     const uid_t me = getuid();
     const auto self = std::ranges::find(users, me, &UserInfo::uid);
+    const RowPieces rows(*ctx.factory, ctx.rows);
+    auto own = pieces::pairs(scale);
     if (self != users.end()) {
-      Flex* card = addCard(content, scale);
-      auto r = row(scale);
-      r->setMinHeight(kUserRowHeight * scale);
-      r->setGap(Style::spaceMd * scale);
-      r->addChild(avatar(*self, 48.0F, scale));
-      auto copy = ui::column({.align = FlexAlign::Start, .flexGrow = 1.0F});
-      copy->addChild(makeLabel(self->name, Tokens::typeTitle3.size * scale, colorSpecFromRole(ColorRole::Label1),
-                               FontWeight::SemiBold));
-      copy->addChild(makeLabel(std::string(self->login) + " · " + roleText(*self), Style::fontSizeCaption * scale,
-                               colorSpecFromRole(ColorRole::Label2)));
-      r->addChild(std::move(copy));
-      card->addChild(std::move(r));
+      auto picture = pictureCircle(ctx, kOwnPicture);
+      own->addChild(person(
+          picture != nullptr ? std::move(picture) : avatar(*self, kOwnPicture, scale), self->name,
+          self->login + " · " + roleText(*self), nullptr, scale
+      ));
     }
+    if (const SettingEntry* row = rows.row("shell.avatar_path"); row != nullptr) {
+      rows.add(*own, pieces::titled(row->title, ctx.factory->makeEntryControl(*row), scale), {row});
+    }
+    content.addChild(std::move(own));
 
-    std::vector<UserInfo> others;
-    std::ranges::copy_if(users, std::back_inserter(others), [me](const UserInfo& u) { return u.uid != me; });
-    Flex* card = addSection(content, i18n::tr("settings.users.others"), nullptr, scale);
-    if (others.empty()) {
-      auto r = row(scale);
-      r->addChild(ui::label({.text = i18n::tr("settings.users.none"), .fontSize = Style::fontSizeBody * scale,
-                             .color = colorSpecFromRole(ColorRole::Label2)}));
-      card->addChild(std::move(r));
-    }
-    for (const auto& user : others) {
-      auto r = row(scale);
-      r->addChild(avatar(user, 24.0F, scale));
-      r->addChild(title(user.name, scale));
-      r->addChild(ui::label({.text = roleText(user), .fontSize = Style::fontSizeBody * scale,
-                             .color = colorSpecFromRole(ColorRole::Label2)}));
-      if (ctx.deleteUser) {
-        r->addChild(chevronButton(i18n::tr("settings.wifi.details"), scale,
-                               [open = ctx.openDetail, detail = "user:" + user.name + "\t" + std::to_string(user.uid)] {
-                                 open(detail);
-                               }));
-      }
-      card->addChild(std::move(r));
-    }
+    std::unique_ptr<Node> add;
     if (ctx.draft != nullptr) {
-      addActionRow(*card, i18n::tr("settings.users.add"), !others.empty(), scale,
-                   [open = ctx.openDetail] { open("users:" + i18n::tr("settings.users.new-user")); });
+      add = plainButton(i18n::tr("settings.users.add"), ButtonVariant::Default, scale, [open = ctx.openDetail] {
+        open("users:" + i18n::tr("settings.users.new-user"));
+      });
     }
-    addSettingsRowSeparators(*card, scale);
+    content.addChild(pieces::heading(i18n::tr("settings.users.others"), scale, std::move(add)));
+    auto others = pieces::pairs(scale);
+    for (const auto& user : users) {
+      if (user.uid == me) {
+        continue;
+      }
+      std::unique_ptr<Node> more;
+      if (ctx.deleteUser) {
+        more = chevronButton(
+            user.name, scale,
+            [open = ctx.openDetail, detail = "user:" + user.name + "\t" + std::to_string(user.uid)] { open(detail); }
+        );
+      }
+      others->addChild(person(avatar(user, kPicture, scale), user.name, roleText(user), std::move(more), scale));
+    }
+    if (others->children().empty()) {
+      content.addChild(pieces::note(i18n::tr("settings.users.none"), scale));
+    } else {
+      content.addChild(std::move(others));
+    }
 
     if (ctx.loginScreens.size() >= 2 && ctx.switchLoginScreen) {
-      Flex* login = addSection(content, i18n::tr("settings.users.login-screen"), nullptr, scale);
       std::vector<std::string> labels;
       std::vector<std::string> units;
       std::optional<std::size_t> selected;
@@ -304,30 +345,32 @@ namespace settings {
         units.push_back(unit);
         labels.push_back(name);
       }
-      addFormRow(*login, i18n::tr("settings.users.login-screen-use"),
-                 ui::select({
-                     .options = std::move(labels),
-                     .selectedIndex = selected,
-                     .clearSelection = !selected.has_value(),
-                     .fontSize = Style::fontSizeBody * scale,
-                     .controlHeight = Style::controlHeight * scale,
-                     .glyphSize = Style::fontSizeBody * scale,
-                     .width = settings::metrics::kSelectWidth * scale,
-                     .height = Style::controlHeight * scale,
-                     .onSelectionChanged = [set = ctx.switchLoginScreen, units = std::move(units)](
-                                               std::size_t index, std::string_view
-                                           ) {
-                       if (index < units.size()) {
-                         set(units[index]);
-                       }
-                     },
-                 }),
-                 scale);
+      content.addChild(
+          pieces::line(
+              "lock", i18n::tr("settings.users.login-screen"),
+              ui::select({
+                  .options = std::move(labels),
+                  .selectedIndex = selected,
+                  .clearSelection = !selected.has_value(),
+                  .fontSize = Style::fontSizeBody * scale,
+                  .controlHeight = Style::controlHeight * scale,
+                  .glyphSize = Style::fontSizeBody * scale,
+                  .width = settings::metrics::kSelectWidth * scale,
+                  .height = Style::controlHeight * scale,
+                  .onSelectionChanged =
+                      [set = ctx.switchLoginScreen, units = std::move(units)](std::size_t index, std::string_view) {
+                        if (index < units.size()) {
+                          set(units[index]);
+                        }
+                      },
+              }),
+              scale
+          )
+      );
       if (!ctx.loginScreenStatus.empty()) {
-        auto r = row(scale);
-        r->addChild(ui::label({.text = ctx.loginScreenStatus, .fontSize = Style::fontSizeCaption * scale,
-                               .color = colorSpecFromRole(ctx.loginScreenError ? ColorRole::DangerText : ColorRole::Label2)}));
-        login->addChild(std::move(r));
+        content.addChild(
+            pieces::note(ctx.loginScreenStatus, scale, ctx.loginScreenError ? ColorRole::DangerText : ColorRole::Label2)
+        );
       }
     }
   }

@@ -7,11 +7,14 @@
 #include <string>
 #include <vector>
 
+class Renderer;
 class ThumbnailService;
 class WallpaperScanner;
 class WaylandConnection;
 
 namespace settings {
+
+  class SettingsControlFactory;
 
   struct WallpaperPickerContext {
     const WaylandConnection* wayland = nullptr;
@@ -24,9 +27,17 @@ namespace settings {
     bool lightMode = false;
     std::function<void()> requestFrame;
     std::function<void()> openPanel;
+    // The page's rows, those that show now, and what draws them.
+    std::vector<const SettingEntry*> rows;
+    // The button that opens the widgets' editor; null without one.
+    const SettingEntry* editWidgets = nullptr;
+    SettingsControlFactory* factory = nullptr;
+    Renderer* renderer = nullptr;
+    std::string wallpaper;
   };
 
-  // The picture picker that leads the Wallpaper page.
+  // The Wallpaper page: the pictures, how one fills the screen and changes, the icons on the desktop, then the rare
+  // ones.
   void addSettingsWallpaper(Flex& content, const SettingsContentContext& ctx, WallpaperPickerContext picker);
 
 } // namespace settings

@@ -1,15 +1,17 @@
 #include "core/deferred_call.h"
 #include "core/process/process.h"
 #include "shell/settings/settings_content_problems.h"
+#include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_window.h"
 
 #include <chrono>
 #include <string>
 #include <vector>
 
-void SettingsWindow::addProblemsContent(float scale) {
-  if (m_selectedSection != "problems") {
-    m_crashRecords.reset();
+void SettingsWindow::addProblemsContent(
+    float scale, const std::function<settings::SettingsContentContext()>& contentContext
+) {
+  if (m_buildPart != "problems" || !m_detail.empty()) {
     return;
   }
   if (!m_crashRecords.has_value() && !m_crashRecordsLoading) {
@@ -48,5 +50,15 @@ void SettingsWindow::addProblemsContent(float scale) {
       m_crashRecords.emplace();
     }
   }
-  settings::addSettingsProblems(*m_contentContainer, scale, m_crashRecords, m_crashRecordsAvailable);
+  settings::SettingsControlFactory factory(contentContext());
+  settings::addSettingsProblems(
+      *m_contentContainer,
+      {
+          .scale = scale,
+          .records = m_crashRecords.has_value() ? &*m_crashRecords : nullptr,
+          .available = m_crashRecordsAvailable,
+          .rows = shownRows(),
+          .factory = &factory,
+      }
+  );
 }
