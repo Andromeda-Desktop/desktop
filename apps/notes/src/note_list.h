@@ -38,6 +38,7 @@ namespace notes {
     [[nodiscard]] std::unique_ptr<Node> createItem() override;
     void bindItem(Renderer& renderer, Node& item, std::size_t index, float width, bool hovered) override;
     void onActivate(std::size_t index) override;
+    [[nodiscard]] bool itemsShareHeight() const override { return true; }
     [[nodiscard]] bool hasItemMenu() const override { return true; }
     void onItemMenu(std::size_t index, float sceneX, float sceneY) override;
 
