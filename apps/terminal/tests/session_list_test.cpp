@@ -108,22 +108,14 @@ SessionListEvent randomEvent(std::mt19937& rng, SessionClock::time_point now) {
 
 int main() {
   {
-    SessionList sessions;
-    sessions.apply(Open{1, SessionKind::Shell, "", "~/project/Src"});
-    sessions.apply(Open{2, SessionKind::Shell, "", "/etc"});
     SidebarFilter filter;
     filter.set("src");
-    sessions.apply(Open{3, SessionKind::Shell, "", "~"});
-    CHECK(filter.matches(*sessions.find(1)));
-    CHECK(!filter.matches(*sessions.find(2)));
-    CHECK(!filter.matches(*sessions.find(3)));
-    sessions.apply(Rename{3, "Src build"});
-    CHECK(filter.matches(*sessions.find(3)));
+    CHECK(filter.matches("htop", "~/project/Src"));
+    CHECK(filter.matches("Src build", "~"));
+    CHECK(!filter.matches("htop", "/etc"));
     filter.clear();
     CHECK(filter.query().empty());
-    for (const auto& session : sessions.sessions()) {
-      CHECK(filter.matches(session));
-    }
+    CHECK(filter.matches("htop", "/etc"));
   }
 
   for (seed = 1; seed <= 300; ++seed) {

@@ -1060,9 +1060,6 @@ namespace term {
           applyFilter();
         }
       });
-    } else if (!m_filter.query().empty() && (std::holds_alternative<session_event::Rename>(event) ||
-                                            std::holds_alternative<session_event::Cwd>(event))) {
-      applyFilter();
     }
     if (const auto* close = std::get_if<session_event::Close>(&event); close != nullptr && m_rowList != nullptr && !regroup) {
       if (const auto it = std::ranges::find(m_rows, close->id, &std::pair<std::uint64_t, StatusRow*>::first);
@@ -2079,9 +2076,6 @@ fi)", {path, prompt})});
           }
           break;
       }
-      if (model != nullptr && !model->title().empty()) {
-        data.name = model->title();
-      }
       return data;
     }
     // The ssh or container command runs for the whole remote session: the row names the place, not that command.
@@ -2156,6 +2150,9 @@ fi)", {path, prompt})});
       }
       row->setData(data);
     }
+    if (!m_filter.query().empty()) {
+      applyFilter(); // a name can come from the program or the agent, with no event of the list
+    }
     const SessionInfo* shown = m_sessions.shown() ? m_sessions.find(*m_sessions.shown()) : nullptr;
     StatusRow::Data data = shown != nullptr ? rowData(*shown) : StatusRow::Data{};
     const std::string state = shown != nullptr ? captionState(*shown, data.status) : std::string{};
@@ -2192,15 +2189,12 @@ fi)", {path, prompt})});
   void TerminalWindow::applyFilter() {
     for (const auto& [id, row] : m_rows) {
       const SessionInfo* session = m_sessions.find(id);
-      const bool visible = session != nullptr && m_filter.matches(*session);
+      const bool visible = session != nullptr && m_filter.matches(sessionName(*session), session->cwd);
       row->setVisible(visible);
       row->setParticipatesInLayout(visible);
     }
     for (const auto& [held, row] : m_unheldRows) {
-      SessionInfo shown;
-      shown.name = held.program;
-      shown.cwd = held.cwd;
-      const bool visible = m_filter.matches(shown);
+      const bool visible = m_filter.matches(held.program, held.cwd);
       row->setVisible(visible);
       row->setParticipatesInLayout(visible);
     }
@@ -2211,7 +2205,7 @@ fi)", {path, prompt})});
 
   void TerminalWindow::openFirstMatch() {
     for (const SessionInfo& session : m_sessions.sessions()) {
-      if (m_filter.matches(session)) {
+      if (m_filter.matches(sessionName(session), session.cwd)) {
         apply(session_event::Show{session.id});
         break;
       }

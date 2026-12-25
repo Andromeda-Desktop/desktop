@@ -1,6 +1,5 @@
 #pragma once
 
-#include "session_list.h"
 #include "util/string_utils.h"
 
 #include <string>
@@ -17,9 +16,10 @@ namespace term {
     void clear() { set({}); }
     [[nodiscard]] const std::string& query() const { return m_query; }
 
-    [[nodiscard]] bool matches(const SessionInfo& session) const {
-      return m_needle.empty() || StringUtils::toLower(session.name).contains(m_needle) ||
-             StringUtils::toLower(session.cwd).contains(m_needle);
+    // `name` as the row shows it.
+    [[nodiscard]] bool matches(const std::string& name, const std::string& cwd) const {
+      return m_needle.empty() || StringUtils::toLower(name).contains(m_needle) ||
+             StringUtils::toLower(cwd).contains(m_needle);
     }
 
   private:
