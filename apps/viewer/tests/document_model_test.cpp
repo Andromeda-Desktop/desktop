@@ -200,6 +200,22 @@ int main() {
     expect(model.turns() == PageTurns{}, "another document starts unturned");
   }
 
+  // Pages of other sizes: known in the file's own orientation, also after a turn; the first page's rounding is no change.
+  {
+    DocumentModel model;
+    model.reset(3, 595.28F, 841.89F);
+    model.setViewportWidth(1000.0F);
+    expect(!model.setPageSize(0, 595.276F, 841.89F) && !model.setPageSize(1, 595.276F, 841.89F), "the same size to a hundredth");
+    model.setTurns({.all = 1, .pages = {}});
+    expect(!model.setPageSize(1, 595.276F, 841.89F), "nor is it once turned");
+    expect(model.setPageSize(2, 1000.0F, 500.0F) && model.pageSize(2).width == 500.0F && model.pageSize(2).height == 1000.0F,
+           "a page of another size turns like the rest");
+    expect(!model.setPageSize(2, 1000.0F, 500.0F) && !model.setPageSize(3, 1.0F, 1.0F) && !model.setPageSize(1, 0.0F, 9.0F),
+           "no change, no such page, no size");
+    model.setTurns({});
+    expect(model.pageSize(2).width == 1000.0F && model.pageSize(0).width == 595.28F && model.zoom() == 1.0F, "the wide page fits the width");
+  }
+
   // Fit-width zoom follows the viewport; pages stack with the gap; pageAt finds the page under a y.
   {
     DocumentModel model;

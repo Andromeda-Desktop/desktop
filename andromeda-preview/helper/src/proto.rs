@@ -57,6 +57,8 @@ pub const OP_ANNOT_SHOW: u32 = 21;
 pub const OP_ANNOT_COLOR: u32 = 22;
 /// b = annotation id. Reply `OP_ANNOT_TEXT_REPLY`.
 pub const OP_ANNOT_TEXT: u32 = 23;
+/// a = page index: the sizes of that page and the ones after it. Reply `OP_SIZES_REPLY`.
+pub const OP_SIZES: u32 = 24;
 pub const PAPER_WHITE: u32 = 0;
 pub const PAPER_CREAM: u32 = 1;
 pub const PAPER_DARK: u32 = 2;
@@ -102,6 +104,10 @@ pub const OP_OUTLINE_REPLY: u32 = 0x8e;
 pub const OP_MARKS_REPLY: u32 = 0x90;
 /// a = byte length of what the mark says, b = byte length of who made it; fd (when a or b > 0) = both, UTF-8.
 pub const OP_ANNOT_TEXT_REPLY: u32 = 0x91;
+/// a = page index, b = page count (at most `MAX_SIZES`; fewer than asked for only at the end); fd = b sizes of 2 f32
+/// (width, height) in points, page rotation applied.
+pub const OP_SIZES_REPLY: u32 = 0x92;
+pub const MAX_SIZES: u32 = 4096;
 /// a = ERR_*.
 pub const OP_ERROR: u32 = 0xff;
 

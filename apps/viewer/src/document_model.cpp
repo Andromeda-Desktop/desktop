@@ -1,6 +1,7 @@
 #include "document_model.h"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <utility>
 
@@ -76,17 +77,24 @@ namespace viewer {
     clearSearch();
   }
 
-  void DocumentModel::setPageSize(std::size_t page, float widthPt, float heightPt) {
-    if (page < m_pageCount && widthPt > 0.0F && heightPt > 0.0F) {
-      if (m_sizes.empty()) {
-        if (widthPt == m_defaultWidth && heightPt == m_defaultHeight) {
-          return;
-        }
-        m_sizes.assign(m_pageCount, PageSize{m_defaultWidth, m_defaultHeight});
-      }
-      m_sizes[page] = {widthPt, heightPt};
-      m_rowTopsPt.clear();
+  bool DocumentModel::setPageSize(std::size_t page, float widthPt, float heightPt) {
+    if (page >= m_pageCount || widthPt <= 0.0F || heightPt <= 0.0F) {
+      return false;
     }
+    if (m_turns.of(page) % 2 == 1) {
+      std::swap(widthPt, heightPt);
+    }
+    // The first page's size is known to a hundredth of a point.
+    const PageSize now = size(page);
+    if (std::abs(now.width - widthPt) < 0.02F && std::abs(now.height - heightPt) < 0.02F) {
+      return false;
+    }
+    if (m_sizes.empty()) {
+      m_sizes.assign(m_pageCount, PageSize{m_defaultWidth, m_defaultHeight});
+    }
+    m_sizes[page] = {widthPt, heightPt};
+    m_rowTopsPt.clear();
+    return true;
   }
 
   void DocumentModel::setTurns(PageTurns turns) {

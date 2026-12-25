@@ -2,7 +2,7 @@
 
 use crate::proto::{
     ERR_BAD_REQUEST, ERR_BINARY, ERR_DECODE, ERR_RANGE, ERR_TOO_LARGE, KIND_PDF, LINK_PAGE, LINK_URI, Msg, OP_FIND_REPLY, OP_INFO_REPLY, OP_LINKS_REPLY, OP_OUTLINE_REPLY,
-    OP_PAGE, OP_SELECT_REPLY, OP_TEXT_REPLY, SELECT_GLYPH, SELECT_LINE, SELECT_WORD,
+    OP_PAGE, OP_SELECT_REPLY, OP_SIZES_REPLY, OP_TEXT_REPLY, MAX_SIZES, SELECT_GLYPH, SELECT_LINE, SELECT_WORD,
 };
 use crate::paper::Paper;
 use crate::turn::Turn;
@@ -498,6 +498,25 @@ impl Pdf {
         let pages = u32::try_from(self.doc.n_pages()).unwrap_or(0);
         let (w, h) = self.doc.page(0).map_or((0.0, 0.0), |p| p.size());
         Msg::new(OP_INFO_REPLY, KIND_PDF, pages, centi_points(w), centi_points(h))
+    }
+
+    /// The sizes of the pages from `first` on, at most `MAX_SIZES` of them.
+    ///
+    /// # Errors
+    /// `ERR_RANGE` for a page index past the end, `ERR_DECODE` when the reply cannot be written.
+    pub fn sizes(&self, first: u32) -> Result<(Msg, OwnedFd), u32> {
+        let pages = u32::try_from(self.doc.n_pages()).unwrap_or(0);
+        if first >= pages {
+            return Err(ERR_RANGE);
+        }
+        let end = pages.min(first.saturating_add(MAX_SIZES));
+        let mut bytes = Vec::with_capacity((end - first) as usize * 8);
+        for index in first..end {
+            let (w, h) = self.page(index).map_or((0.0, 0.0), |p| p.size());
+            bytes.extend_from_slice(&(w as f32).to_le_bytes());
+            bytes.extend_from_slice(&(h as f32).to_le_bytes());
+        }
+        Ok((Msg::new(OP_SIZES_REPLY, first, end - first, 0, 0), sealed("preview-sizes", &bytes)?))
     }
 
     /// Renders one page `width` pixels wide on its paper, at most `max_height` pixels high. `page`: its index and turn.

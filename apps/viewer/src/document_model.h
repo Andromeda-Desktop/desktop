@@ -62,7 +62,8 @@ namespace viewer {
 
     // Sizes in points; pages whose size is not known yet take the first page's size.
     void reset(std::size_t pageCount, float firstWidthPt, float firstHeightPt);
-    void setPageSize(std::size_t page, float widthPt, float heightPt);
+    // The size a page has in the file, before its turn. True when the page changed.
+    bool setPageSize(std::size_t page, float widthPt, float heightPt);
     [[nodiscard]] std::size_t pageCount() const noexcept { return m_pageCount; }
     // In points, as the page shows.
     [[nodiscard]] PageSize pageSize(std::size_t page) const { return size(page); }

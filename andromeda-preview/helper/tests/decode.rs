@@ -120,6 +120,31 @@ fn sample_pdf() -> tempfile::NamedTempFile {
     file
 }
 
+#[test]
+fn every_page_has_its_own_size() {
+    let file = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
+    let surface = cairo::PdfSurface::new(200.0, 100.0, file.path()).unwrap();
+    let cr = cairo::Context::new(&surface).unwrap();
+    for (w, h) in [(200.0, 100.0), (300.0, 420.0), (200.0, 100.0)] {
+        surface.set_size(w, h).unwrap();
+        cr.show_page().unwrap();
+    }
+    drop(cr);
+    surface.finish();
+    let helper = Helper::start("pdf", file.path());
+    let sizes = |first: u32| {
+        let (reply, fd) = helper.ask(Msg::new(proto::OP_SIZES, first, 0, 0, 0));
+        assert_eq!((reply.op, reply.a), (proto::OP_SIZES_REPLY, first));
+        let bytes = read_fd(fd.unwrap());
+        assert_eq!(bytes.len(), reply.b as usize * 8);
+        bytes.chunks_exact(4).map(|v| f32::from_le_bytes(v.try_into().unwrap())).collect::<Vec<_>>()
+    };
+    assert_eq!(sizes(0), [200.0, 100.0, 300.0, 420.0, 200.0, 100.0]);
+    assert_eq!(sizes(1), [300.0, 420.0, 200.0, 100.0]);
+    let (reply, _) = helper.ask(Msg::new(proto::OP_SIZES, 3, 0, 0, 0));
+    assert_eq!((reply.op, reply.a), (proto::OP_ERROR, proto::ERR_RANGE));
+}
+
 /// One 200 x 100 pt page: black text ink at the left, a mid-grey photo at (120, 20) of 40 x 30 pt, a white chart
 /// with a thin line at (120, 60) of 40 x 30 pt.
 fn page_with_pictures() -> tempfile::NamedTempFile {
