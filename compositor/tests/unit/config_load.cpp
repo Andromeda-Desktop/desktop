@@ -3162,6 +3162,7 @@ ANDROMEDA_TEST(hardwareCursorCanBeDisabled) {
 hardware_cursor = false
 follows_focus = true
 hide_when_typing = true
+shake_to_find = false
 )");
 
   ConfigStore& store = andromeda::configStore();
@@ -3172,6 +3173,8 @@ hide_when_typing = true
   CHECK(!store.config().input.cursor.hardwareCursor);
   CHECK(store.config().input.cursor.followsFocus);
   CHECK(store.config().input.cursor.hideWhenTyping);
+  CHECK(!store.config().input.cursor.shakeToFind);
+  CHECK(!containsDiagnostic(store, "unknown key input.cursor.shake_to_find"));
   CHECK(!containsDiagnostic(store, "unknown key input.cursor.hardware_cursor"));
   CHECK(!containsDiagnostic(store, "unknown key input.cursor.follows_focus"));
   CHECK(!containsDiagnostic(store, "unknown key input.cursor.hide_when_typing"));

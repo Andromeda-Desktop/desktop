@@ -37,6 +37,7 @@ unit_tests = [
   ['xdg-session-state', ['unit/xdg_session_state.cpp'], []],
   ['gesture-physics', ['unit/gesture_physics.cpp'], []],
   ['gesture-choice', ['unit/gesture_choice.cpp'], []],
+  ['pointer-shake', ['unit/pointer_shake.cpp'], []],
   ['presented-crop', ['unit/presented_crop.cpp'], []],
   ['scene-node', ['unit/scene_node.cpp'], []],
   ['scene-clip', ['unit/scene_clip.cpp'], [wayland_server_dep]],
