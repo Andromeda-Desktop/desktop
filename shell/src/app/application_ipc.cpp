@@ -8,6 +8,8 @@
 #include <system_error>
 #include <string>
 #include <fstream>
+#include "app/picture_text_features.h"
+#include "app/speech_features.h"
 #include "application.h"
 #include "ipc/ipc_events.h"
 #include "ipc/service_ipc.h"
@@ -142,6 +144,10 @@ void Application::initIpc() {
     ipc_events::setSink(&m_ipcService);
   } else {
     kLog.warn("IPC disabled: could not bind socket");
+  }
+
+  if (m_speech) {
+    m_speech->registerIpc(m_ipcService);
   }
 
   m_ipcService.setAskpassHandler([this](ipc::Peer& peer) {
@@ -874,6 +880,14 @@ void Application::initIpc() {
       },
       IpcService::HandlerOptions{.actionEditorVisibility = IpcService::ActionEditorVisibility::Hidden}
   );
+
+  m_ipcService.bind(noctalia::cli::msg::focusShell, [this](const std::string&) -> std::string {
+    if (m_shellFocus == nullptr) {
+      return "error: the shell is still starting\n";
+    }
+    m_shellFocus->shortcut();
+    return "ok\n";
+  });
 
   m_ipcService.bind(
       noctalia::cli::msg::activityOpen,

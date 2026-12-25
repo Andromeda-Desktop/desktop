@@ -167,7 +167,8 @@ ANDROMEDA_TEST(theLockScreenTakesLeftClicksEvenWhilePaused) {
 }
 
 ANDROMEDA_TEST(somethingElseOnThePointerStopsTheCount) {
-  for (const HoverHold hold : {HoverHold::Button, HoverHold::Touch, HoverHold::PointerLock, HoverHold::Capture}) {
+  for (const HoverHold hold :
+       {HoverHold::Button, HoverHold::Touch, HoverHold::PointerLock, HoverHold::Capture, HoverHold::LargeText}) {
     Bench bench;
     bench.move(100, 100);
     bench.wait(600);
@@ -355,7 +356,7 @@ ANDROMEDA_TEST(randomUseNeverClicksWithoutARestOrLeavesAButtonDown) {
         break;
       }
       case 6: {
-        const auto hold = static_cast<HoverHold>(below(5));
+        const auto hold = static_cast<HoverHold>(below(6));
         const auto mask = static_cast<uint8_t>(1U << static_cast<uint8_t>(hold));
         const bool on = (holds & mask) == 0;
         holds = static_cast<uint8_t>(holds ^ mask);

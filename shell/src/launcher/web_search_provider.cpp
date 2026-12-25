@@ -20,11 +20,13 @@ std::vector<LauncherResult> WebSearchProvider::query(std::string_view text) cons
   return {std::move(result)};
 }
 
-bool WebSearchProvider::activate(const LauncherResult& result) {
-  std::string url = launcher::searchUrl(result.id);
+bool WebSearchProvider::activate(const LauncherResult& result) { return search(result.id, {}); }
+
+bool WebSearchProvider::search(const std::string& query, const std::string& activationToken) {
+  std::string url = launcher::searchUrl(query);
   // A token from the launcher surface lets the browser raise its window, also on another workspace.
-  if (m_platform == nullptr || !m_platform->hasXdgActivation()) {
-    return net::openInBrowser(url);
+  if (!activationToken.empty() || m_platform == nullptr || !m_platform->hasXdgActivation()) {
+    return net::openInBrowser(url, activationToken);
   }
   PanelManager::instance().requestActivationToken("launcher", [url = std::move(url)](const std::string& token) {
     (void)net::openInBrowser(url, token);

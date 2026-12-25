@@ -32,9 +32,12 @@
 #include "input/eis.h"
 #include "input/gestures.h"
 #include "input/hover_clicker.h"
+#include "input/keyboard_lift.h"
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
+#include "input/large_text_reader.h"
+#include "input/screen_reader.h"
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
@@ -876,6 +879,10 @@ namespace andromeda {
     if (m_hoverClicker != nullptr) {
       m_hoverClicker->hold(HoverHold::Capture, active && (capabilities & 2U) != 0);
     }
+    // The keys and the pointer go elsewhere.
+    if (active && m_largeText != nullptr) {
+      m_largeText->reset();
+    }
     if (active && m_globalShortcutService != nullptr) {
       m_globalShortcutService->suspend();
     }
@@ -904,6 +911,9 @@ namespace andromeda {
     cancelModifierTap();
     if (m_assistKeyboard != nullptr) {
       m_assistKeyboard->interrupt();
+    }
+    if (m_largeText != nullptr) {
+      m_largeText->otherInput();
     }
   }
 
@@ -951,6 +961,12 @@ namespace andromeda {
       if (self->m_hoverClicker != nullptr) {
         self->m_hoverClicker->reset();
       }
+      if (self->m_largeText != nullptr) {
+        self->m_largeText->reset();
+      }
+      if (self->m_inputMethodRelay != nullptr) {
+        self->m_inputMethodRelay->endDictation();
+      }
       self->forgetConsumedKeycodes();
       if (self->m_inputCapture != nullptr) {
         self->m_inputCapture->suspend();
@@ -976,6 +992,37 @@ namespace andromeda {
     if (m_ipc != nullptr) {
       m_ipc->notifyScreenCastChanged();
     }
+  }
+
+  void Server::syncCaptureExclusion(wlr_surface* changed) {
+    if (m_dskSurfaces == nullptr) {
+      return;
+    }
+    // A mark covers the whole surface a subsurface belongs to, and lands on the trees that draw it.
+    const auto mark = [this](wlr_surface* surface) {
+      wlr_surface* root = wlr_surface_get_root_surface(surface);
+      const bool on = m_dskSurfaces->captureExcludedTree(root);
+      const auto set = [on](wlr_scene_tree* tree) {
+        if (tree != nullptr) {
+          wlr_scene_node_set_capture_excluded(&tree->node, on);
+        }
+      };
+      if (const wlr_xdg_popup* popup = wlr_xdg_popup_try_from_wlr_surface(root)) {
+        set(static_cast<wlr_scene_tree*>(popup->base->data));
+        if (View* view = View::fromSurface(root)) {
+          view->refreshCaptureHidden();
+        }
+      } else if (const LayerSurface* layer = LayerSurface::fromSurface(root)) {
+        set(layer->scene() != nullptr ? layer->scene()->tree : nullptr);
+        set(layer->popupTree());
+      } else if (View* view = View::fromSurface(root)) {
+        view->setCaptureExcluded(on);
+      }
+    };
+    if (changed != nullptr) {
+      mark(changed);
+    }
+    std::ranges::for_each(m_dskSurfaces->captureExcluded(), mark);
   }
 
   bool Server::isSessionShell(const wl_client* client) {
@@ -1172,6 +1219,8 @@ namespace andromeda {
         view->refreshCaptureHidden();
       }
     });
+    m_dskSurfaces->setCaptureExclusionPolicy([this](const wl_client* client) { return isSessionShell(client); });
+    m_dskSurfaces->setCaptureExclusionHandler([this](wlr_surface* surface) { syncCaptureExclusion(surface); });
     m_dskSurfaces->setLaunchFromHandler([this](wl_client* /*client*/, wlr_surface* surface, const wlr_box& box) {
       setLaunchFrom(surface, box);
     });
@@ -1460,6 +1509,7 @@ namespace andromeda {
     m_dataControlFocusChange.notify = onDataControlFocusChange;
     wl_signal_add(&m_seat->wlr()->keyboard_state.events.focus_change, &m_dataControlFocusChange);
     m_inputMethodRelay = std::make_unique<InputMethodRelay>(*this);
+    m_keyboardLift = std::make_unique<KeyboardLift>(*this);
     m_keyboardLeds =
         std::make_unique<KeyboardLeds>(wl_display_get_event_loop(m_display), [this](wlr_keyboard* keyboard) {
           return m_inputMethodRelay == nullptr || !m_inputMethodRelay->ownsKeyboard(keyboard);
@@ -1669,6 +1719,8 @@ namespace andromeda {
 
   void Server::clearKeyboards() {
     m_hoverClicker.reset();
+    m_largeText.reset();
+    m_screenReader.reset();
     m_keyboards.clear();
     // After the listeners above, so its keyboard finishes unheard.
     m_assistKeyboard.reset();
@@ -2427,6 +2479,12 @@ namespace andromeda {
         }
         if (m_desktopShell != nullptr) {
           snapshot.shellPids = m_desktopShell->clientPids();
+        }
+        // A frozen screen reader leaves its user with nothing, so its scope is never tracked either.
+        if (m_screenReader != nullptr && m_screenReader->pid() > 0) {
+          snapshot.shellPids.push_back(m_screenReader->pid());
+        }
+        if (m_desktopShell != nullptr) {
           for (const auto& [pid, flags] : m_desktopShell->appActivities()) {
             snapshot.activity.push_back(
                 {.pid = static_cast<pid_t>(pid),
@@ -2719,6 +2777,12 @@ namespace andromeda {
       diagnostic.severity = ConfigDiagnostic::Severity::Warning;
       diagnostic.message =
           "general.xwayland is enabled, but the Xwayland server could not be created; X11 applications will not work";
+      diagnostics.push_back(std::move(diagnostic));
+    }
+    if (m_screenReader != nullptr && !m_screenReader->notice().empty()) {
+      ConfigDiagnostic diagnostic;
+      diagnostic.severity = ConfigDiagnostic::Severity::Warning;
+      diagnostic.message = m_screenReader->notice();
       diagnostics.push_back(std::move(diagnostic));
     }
     for (const auto& output : m_outputs) {
@@ -3095,39 +3159,12 @@ namespace andromeda {
 
     if (scopeOverBus) {
       close(gate[0]);
-      // Closing the write end without a result byte makes the child exit: no scope, no launch.
-      const auto release = std::shared_ptr<int>(new int(gate[1]), [](const int* fd) {
-        close(*fd);
-        delete fd;
-      });
-      SystemdUnits::ScopeOptions options{
-          .description = "Andromeda application",
-          .partOf = {"andromeda-session.target"},
-          .after = {m_applicationScopeAfterProperty.substr(std::string_view("--property=After=").size())},
-          .cpuWeight = std::nullopt,
-      };
+      // Without a result byte the child exits: no scope, no launch.
+      std::optional<std::uint64_t> cpuWeight;
       if (launchWeight != nullptr) {
-        options.cpuWeight = kLaunchWeight;
+        cpuWeight = kLaunchWeight;
       }
-      const bool sent = m_systemdUnits->startScope(
-          scopeUnit, pid,
-          [release, scopeUnit, requested](bool ok) {
-            const char result = ok ? '1' : '0';
-            if (write(*release, &result, 1) != 1 || !ok) {
-              kLog.error("cannot start application scope {}", scopeUnit);
-              return;
-            }
-            const auto elapsed = std::chrono::steady_clock::now() - requested;
-            kLog.info(
-                "application scope {} started in {} us", scopeUnit,
-                std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count()
-            );
-          },
-          options
-      );
-      if (!sent) {
-        kLog.error("cannot request application scope {}", scopeUnit);
-      }
+      startGatedScope(scopeUnit, pid, gate[1], "Andromeda application", cpuWeight, requested);
     }
     if (scopeRequired && launchWeight != nullptr) {
       m_cpuBoost->beginLaunch(launchTokenName, scopeUnitArgument.substr(std::string_view("--unit=").size()));
@@ -3143,6 +3180,74 @@ namespace andromeda {
           m_socketName.c_str()
       );
     }
+  }
+
+  // Closes `gateWrite` once systemd answered; the child reads the result there, or end of file.
+  void Server::startGatedScope(
+      const std::string& unit, pid_t pid, int gateWrite, const char* description,
+      std::optional<std::uint64_t> cpuWeight, std::chrono::steady_clock::time_point requested
+  ) {
+    const auto release = std::shared_ptr<int>(new int(gateWrite), [](const int* fd) {
+      close(*fd);
+      delete fd;
+    });
+    const SystemdUnits::ScopeOptions options{
+        .description = description,
+        .partOf = {"andromeda-session.target"},
+        .after = {m_applicationScopeAfterProperty.substr(std::string_view("--property=After=").size())},
+        .cpuWeight = cpuWeight,
+    };
+    const bool sent = m_systemdUnits->startScope(
+        unit, pid,
+        [release, unit, requested](bool ok) {
+          const char result = ok ? '1' : '0';
+          if (write(*release, &result, 1) != 1 || !ok) {
+            kLog.error("cannot start application scope {}", unit);
+            return;
+          }
+          const auto elapsed = std::chrono::steady_clock::now() - requested;
+          kLog.info(
+              "application scope {} started in {} us", unit,
+              std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count()
+          );
+        },
+        options
+    );
+    if (!sent) {
+      kLog.error("cannot request application scope {}", unit);
+    }
+  }
+
+  pid_t Server::forkInOwnScope(std::string_view name, const char* description, const std::function<void()>& child) {
+    std::string unit;
+    std::array<int, 2> gate{-1, -1};
+    if (m_applicationScopesRequired) {
+      const std::optional<std::string> suffix = private_state::randomHex(16);
+      if (suffix && m_systemdUnits != nullptr && m_systemdUnits->active() && !m_applicationScopeAfterProperty.empty()
+          && pipe2(gate.data(), O_CLOEXEC) == 0) {
+        unit = std::format("app-andromeda-{}-{}.scope", name, *suffix);
+      } else {
+        kLog.error("{} runs without a scope of its own: none can be requested", name);
+      }
+    }
+    const auto requested = std::chrono::steady_clock::now();
+    const pid_t pid = forkChild([&] {
+      if (!unit.empty()) {
+        close(gate[1]);
+        // The program runs either way; the wait keeps what it starts inside the scope.
+        (void)awaitApplicationScope(gate[0], unit.c_str());
+      }
+      child();
+    });
+    if (!unit.empty()) {
+      close(gate[0]);
+      if (pid < 0) {
+        close(gate[1]);
+      } else {
+        startGatedScope(unit, pid, gate[1], description, std::nullopt, requested);
+      }
+    }
+    return pid;
   }
 
   void Server::updateSeatCapabilities() {

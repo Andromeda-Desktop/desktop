@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# The Debian and Ubuntu package of andromeda-depth-model, from the PKGBUILD beside it.
-# Usage: pkg/depth-model/deb.sh [out dir]. Uses the model file and LICENSE in $SRCDEST when they are there, else fetches.
+# The Debian and Ubuntu package of a model package, from its PKGBUILD.
+# Usage: pkg/model-deb.sh <folder of the PKGBUILD> [out dir]. Uses the files in $SRCDEST when they are there, else
+# fetches.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-out=$(realpath "${1:-.}")
-source "$here/PKGBUILD"
-work=$(mktemp -d /var/tmp/depth-model.XXXX)
+folder=$(realpath "${1:?the folder of the PKGBUILD}")
+out=$(realpath "${2:-.}")
+source "$folder/PKGBUILD"
+work=$(mktemp -d /var/tmp/model-deb.XXXX)
 trap 'rm -rf "$work"' EXIT
 srcdir=$work/src pkgdir=$work/pkg
 mkdir -p "$srcdir" "$pkgdir/DEBIAN"
@@ -28,9 +30,9 @@ Version: $pkgver-$pkgrel
 Architecture: all
 Section: x11
 Priority: optional
-Maintainer: $(sed -n 's/^Maintainer: //p' "$here/../../debian/control")
+Maintainer: $(sed -n 's/^Maintainer: //p' "$here/../debian/control")
 Homepage: $url
-Description: Wallpaper depth model for the Andromeda desktop
+Description: $_summary
  $pkgdesc.
 EOF
 dpkg-deb --root-owner-group --build "$pkgdir" "$out/${pkgname}_$pkgver-${pkgrel}_all.deb"

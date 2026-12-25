@@ -1,7 +1,11 @@
 #include "dbus/andromeda/software_update_service.h"
 #include "app/main_loop.h"
+#include "app/picture_text_features.h"
+#include "app/speech_features.h"
+#include "dbus/picture_text/dbus_picture_text_client.h"
 #include "application.h"
 #include "shell/hover_click/hover_click_panel.h"
+#include "shell/large_text/large_text.h"
 #include "shell/shelf/shelf_panel.h"
 #include "protocols/xdg_dirs.h"
 #include "shell/lockscreen/lock_client.h"
@@ -214,6 +218,8 @@ bool Application::routeKeyToFocusOwner(const KeyboardEvent& event) {
   } else if (m_pluginLayerHost.onKeyboardEvent(event)) {
   } else if (m_liveActivity.ownsKeyboardSurface(focus)) {
     m_liveActivity.onKeyboardEvent(event);
+  } else if (m_shellFocus != nullptr && m_shellFocus->owns(focus)) {
+    m_shellFocus->onKeyboardEvent(event);
   } else if (m_desktopIcons.ownsSurface(focus)) {
     m_desktopIcons.onKeyboardEvent(event);
   } else if (m_settingsWindow.ownsKeyboardSurface(focus)) {
@@ -240,6 +246,8 @@ void Application::initUi() {
   initNotificationAndOsd();
   initBarDockAndLayout();
   initWidgetControllersAndCallbacks();
+  initSpeech();
+  initPictureText();
   // Wiring is complete and outputs are enumerated; build every per-output layer
   // surface once in canonical order. initialize() above only wired dependencies.
   reconcileOutputSurfaces();
@@ -269,6 +277,8 @@ void Application::initUiRenderSurfacesAndSettings() {
   m_settingsWindow.setSessionBus(m_bus.get());
   m_settingsWindow.setConnectivityProviders([this] { return network(); }, [this] { return bluetooth(); });
   m_settingsWindow.setAudioProvider([this] { return pipewire(); });
+  m_settingsWindow.setSpeechModels([this] { return m_speech ? &m_speech->models() : nullptr; });
+  m_settingsWindow.setPictureTextModels([this] { return m_pictureText ? &m_pictureText->models() : nullptr; });
   m_settingsWindow.setMprisProvider([this] { return mpris(); });
   m_settingsWindow.setPowerProfilesProvider([this] { return powerProfiles(); });
   m_settingsWindow.setPowerConfigProvider([this] { return m_powerConfigService.get(); });
@@ -345,6 +355,55 @@ void Application::initUiRenderSurfacesAndSettings() {
   });
 }
 
+void Application::initSpeech() {
+  if (m_bus == nullptr) {
+    return;
+  }
+  m_speech = std::make_unique<SpeechFeatures>(SpeechFeatures::Services{
+      .bus = m_bus->connection(),
+      .wayland = m_wayland,
+      .platform = m_compositorPlatform,
+      .config = m_configService,
+      .renderContext = m_renderContext,
+      .clipboard = m_clipboardService,
+      .osd = m_osdOverlay,
+      .pipewire = [this] { return pipewire(); },
+      .activityChanged = [this] { syncLiveActivity(); },
+      .levels = [this](const auto& levels) { m_liveActivity.setLevels(levels); },
+      .dockReserves = [this](wl_output* output) {
+        const DockConfig& dock = m_configService.config().dock;
+        return dock.enabled && dock.position == DockEdge::Bottom && dock.hide == shell::ChromeHiding::Never
+            && m_dock.visibleOn(output);
+      },
+      .openSettings = [this](const std::string& page) { m_panelManager.openSettingsWindow(page, true); },
+      .modelsChanged = [this] { m_settingsWindow.onModelsChanged(); },
+  });
+  m_speech->setLocked(m_lockScreen.isActive());
+  m_speech->onConfigReload();
+  m_configService.addReloadCallback([this] { m_speech->onConfigReload(); }, "speech");
+}
+
+void Application::initPictureText() {
+  if (m_bus == nullptr) {
+    return;
+  }
+  std::function<void(const std::string&)> readAloud;
+  if (m_speech) {
+    readAloud = [this](const std::string& text) { m_speech->readAloud(text); };
+  }
+  m_pictureText = std::make_unique<PictureTextFeatures>(
+      std::make_unique<picture_text::DbusClient>(m_bus->connection()),
+      PictureTextFeatures::Services{
+          .clipboard = m_clipboardService,
+          .readAloud = std::move(readAloud),
+          .openSettings = [this] { m_panelManager.openSettingsWindow("text-in-pictures", true); },
+          .activityChanged = [this] { syncLiveActivity(); },
+          .modelsChanged = [this] { m_settingsWindow.onModelsChanged(); },
+          .locked = [this] { return m_lockScreen.isActive(); },
+      }
+  );
+}
+
 void Application::initLockScreenAndSession() {
   m_lockScreen.initialize(
       m_wayland, &m_renderContext, &m_configService, &m_sharedTextureCache, m_systemBus.get(), &m_compositorPlatform
@@ -386,6 +445,7 @@ void Application::initLockScreenAndSession() {
         if (m_shelf) m_shelf->lock(true);
         applyPresence(m_presenceWatch.setLocked(true));
         m_screenTimeService.setPaused(ScreenTimeService::Locked, true);
+        if (m_speech) m_speech->setLocked(true);
         m_hookManager.fire(HookKind::SessionLocked);
         syncLockScreenDoNotDisturb();
         if (m_logindService != nullptr) {
@@ -405,6 +465,7 @@ void Application::initLockScreenAndSession() {
         m_screenOffLock.onUnlocked();
         syncScreenOffLock();
         m_screenTimeService.setPaused(ScreenTimeService::Locked, false);
+        if (m_speech) m_speech->setLocked(false);
         m_hookManager.fire(HookKind::SessionUnlocked);
         syncLockScreenDoNotDisturb();
         notifyFailedUnlocks(m_lockScreen.takeRejectedWhileLocked());
@@ -530,6 +591,8 @@ void Application::initInputDispatch() {
     }
     if (m_toastOverlay.onPointerEvent(event) || (m_shelf && m_shelf->pointer(event))) return;
     if (m_hoverClickPanel && m_hoverClickPanel->pointer(event))
+      return;
+    if (m_speech && m_speech->pointer(event))
       return;
     if (m_dock.onPopupPointerEvent(event)) {
       return;
@@ -1122,7 +1185,23 @@ void Application::initPanelManagerAndPanels() {
     m_bar.scheduleHidingUpdate();
     m_dock.scheduleSmartAutoHideReevaluation();
   });
+  m_shellFocus = std::make_unique<ShellFocus>(
+      m_wayland,
+      ShellFocus::Hooks{
+          .locked = [this] { return m_lockScreen.isActive(); },
+          .panelOpen = [this] { return m_panelManager.isOpen(); },
+          .closePanel = [this] { m_panelManager.closePanel(false); },
+          .output = [this] { return m_compositorPlatform.preferredInteractiveOutput(); },
+      }
+  );
+  m_shellFocus->setSurfaces(shell_focus::Area::Bar, &m_bar);
+  m_shellFocus->setSurfaces(shell_focus::Area::Dock, &m_dock);
+  m_shellFocus->setSurfaces(shell_focus::Area::Banner, &m_liveActivity);
+  m_bar.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
+  m_dock.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
+  m_liveActivity.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
   m_panelManager.setPanelOpenedCallback([this] {
+    m_shellFocus->panelOpened();
     m_launcherAutoPasteTimer.stop(); // the copied text was for the window, not for the field that opens over it
     if (m_panelManager.isAttachedOpen()) {
       m_bar.revealAutoHideForAttachedPanel(
@@ -1141,6 +1220,7 @@ void Application::initPanelManagerAndPanels() {
     m_bar.updateHiding();
     // Widgets that stay visible while their panel is open re-evaluate on the next update.
     m_bar.refresh();
+    m_shellFocus->panelClosed();
   });
   m_wallpaperWindow.initialize(
       m_wayland, &m_configService, &m_renderContext,
@@ -1296,6 +1376,11 @@ void Application::initNotificationAndOsd() {
       std::make_unique<HoverClickPanel>(m_compositorPlatform, m_wayland, m_configService, m_renderContext);
   m_configService.addReloadCallback([this] { m_hoverClickPanel->sync(); }, "hover-click-panel");
   m_wayland.setHoverClickCallback([this] { m_hoverClickPanel->sync(); });
+  m_largeText = std::make_unique<LargeText>(m_wayland, m_configService, m_renderContext, m_accessibilityBus);
+  m_wayland.setLargeTextCallbacks(
+      [this](const ShellWaylandConnection::LargeTextRequest& request) { m_largeText->show(request); },
+      [this] { m_largeText->end(); }
+  );
   if (m_shelf) m_shelf->start(m_dirWatcher);
   m_liveActivity.initialize(m_wayland, &m_configService, &m_renderContext);
   m_liveActivity.setClipboard(&m_clipboardService);
@@ -1929,7 +2014,7 @@ void Application::initWidgetControllersAndCallbacks() {
   m_wayland.setTextInputStateCallback([this](const ShellWaylandConnection::TextInputState& state) {
     // text-input-v3 content_purpose: 8 password, 9 pin.
     m_onScreenKeyboard.setPrivate(state.enabled && (state.purpose == 8 || state.purpose == 9));
-    m_onScreenKeyboard.onTextField(state.enabled);
+    m_onScreenKeyboard.onTextField(state.enabled ? std::optional(state.purpose) : std::nullopt);
   });
   m_wayland.setTextInputTappedCallback([this] { m_onScreenKeyboard.onTextFieldTapped(); });
   m_liveAppearance.setOnExternalScheme([this](std::string_view scheme) {
@@ -1942,6 +2027,10 @@ void Application::initWidgetControllersAndCallbacks() {
     }
   });
   m_liveAppearance.setOnBatch([this](const SettingsControl& compositor) {
+    if (m_bus != nullptr && m_largeText != nullptr) {
+      m_largeText->setPointerSize(compositor.value("input.cursor.size"));
+      m_largeText->setEnabled(m_bus->connection(), compositor.value("input.accessibility.large_text") == "true");
+    }
     m_configService.seedScalesFromCompositor([&compositor](std::string_view key) { return compositor.value(key); });
     m_configService.moveLegacyCompositorSettings(
         [&compositor](std::string_view key) { return compositor.value(key); }, compositor.lastFailure(),

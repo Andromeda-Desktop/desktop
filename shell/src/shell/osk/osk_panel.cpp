@@ -1,11 +1,14 @@
 #include "shell/osk/osk_panel.h"
 
+#include "calculator/evaluation_locale.h"
 #include "compositors/shell_wayland_connection.h"
 #include "compositors/virtual_keyboard_service.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "design_tokens.h"
+#include "desktop-unstable-v1-client-protocol.h"
+#include "i18n/i18n_service.h"
 #include "platform/input_events.h"
 #include "render/render_context.h"
 #include "shell/osk/osk_overlay.h"
@@ -14,7 +17,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <glib.h>
 #include <linux/input-event-codes.h>
+#include <string>
 #include <utility>
 #include <wayland-client.h>
 
@@ -27,7 +32,24 @@ namespace {
   constexpr float kMaxShare = 0.5F;
   constexpr std::chrono::milliseconds kFieldGone{400};
 
+  // Which taps on a text field the setting wants to hear of.
+  std::uint32_t tapsFor(OnScreenKeyboardOpen open) {
+    switch (open) {
+    case OnScreenKeyboardOpen::Never:
+      return 0;
+    case OnScreenKeyboardOpen::Touch:
+      return DSK_SHELL_V1_TEXT_INPUT_TAP_TOUCH | DSK_SHELL_V1_TEXT_INPUT_TAP_PEN;
+    case OnScreenKeyboardOpen::Click:
+      break;
+    }
+    return DSK_SHELL_V1_TEXT_INPUT_TAP_TOUCH | DSK_SHELL_V1_TEXT_INPUT_TAP_PEN | DSK_SHELL_V1_TEXT_INPUT_TAP_POINTER;
+  }
+
 } // namespace
+
+InputRect OskPanel::Geometry::box() const {
+  return {.x = surfaceW / 2 - caseW / 2, .y = kBleed, .width = caseW, .height = caseH};
+}
 
 OskPanel::~OskPanel() {
   if (m_moveSync != nullptr) {
@@ -48,6 +70,12 @@ void OskPanel::initialize(
   m_host = std::move(host);
   m_model.setHost({
       .key = [this](const OskKeyEvent& event) { sendKey(event); },
+      .text =
+          [this](std::string_view text) {
+            if (!m_wayland->insertText(std::string(text))) {
+              kLog.warn("the on-screen keyboard cannot type text: the compositor is too old");
+            }
+          },
       .hide = [this] { (void)setOpen(false); },
       .emoji =
           [this] {
@@ -57,17 +85,26 @@ void OskPanel::initialize(
           },
       .changed =
           [this] {
-            if (m_window != nullptr) {
-              m_window->surface->requestLayout();
+            if (m_window == nullptr) {
+              return;
             }
+            // Another page may be another width: all of the case stays on the screen.
+            if (floating()) {
+              place(*m_window);
+            }
+            m_window->surface->requestLayout();
           },
   });
+  const desk_calc::EvaluationLocale locale("");
+  m_model.setDecimal(g_utf8_get_char(locale.decimal().c_str()));
   applyConfig();
 }
 
 void OskPanel::applyConfig() {
   const OnScreenKeyboardConfig& config = m_config->config().onScreenKeyboard;
   m_model.setBoard(oskDesignFromName(config.design), oskLookFromName(config.look), OskPlace::App);
+  // Off follows no text input.
+  m_wayland->setTextInputTaps(config.enabled ? tapsFor(config.open) : 0);
 }
 
 bool OskPanel::floating() const noexcept { return m_model.design() == OskDesign::Pocket; }
@@ -106,6 +143,8 @@ bool OskPanel::setOpen(bool open) {
   m_closeTimer.stop();
   if (open) {
     refreshLayouts();
+    m_model.setLanguage(i18n::Service::instance().language());
+    m_model.showFieldPage();
     show();
   } else {
     m_drag.reset();
@@ -117,6 +156,7 @@ bool OskPanel::setOpen(bool open) {
       m_window->view.setOpen(false);
       m_window->surface->requestLayout();
     }
+    announce(std::nullopt);
   }
   // It may have found no surface to show on.
   m_wayland->followTextInput(m_open);
@@ -142,13 +182,14 @@ void OskPanel::setPrivate(bool secret) {
 }
 
 void OskPanel::onTextFieldTapped() {
-  if (m_config != nullptr && m_config->config().onScreenKeyboard.openOnTouch && !m_open) {
+  if (m_config != nullptr && m_config->config().onScreenKeyboard.open != OnScreenKeyboardOpen::Never && !m_open) {
     m_openedByTap = setOpen(true);
   }
 }
 
-void OskPanel::onTextField(bool active) {
-  if (active || !m_openedByTap) {
+void OskPanel::onTextField(std::optional<std::uint32_t> purpose) {
+  m_model.setField(purpose.has_value() ? std::optional(oskPageFor(*purpose)) : std::nullopt);
+  if (purpose.has_value() || !m_open || (!m_openedByTap && !oskPad(m_model.page()))) {
     m_closeTimer.stop();
     return;
   }
@@ -156,6 +197,8 @@ void OskPanel::onTextField(bool active) {
   m_closeTimer.start(kFieldGone, [this] {
     if (m_openedByTap) {
       (void)setOpen(false);
+    } else {
+      m_model.showFieldPage();
     }
   });
 }
@@ -166,11 +209,12 @@ OskPanel::Geometry OskPanel::geometry(wl_output* output) const {
   const float h = info != nullptr && info->logicalHeight > 0 ? static_cast<float>(info->logicalHeight) : 800.0F;
   const OskBoard& board = m_model.board();
   const float ui = m_config->config().accessibility.uiScale;
-  const float scale = std::max(0.1F, std::min({ui, (w - 2.0F * kEdge) / board.w, h * kMaxShare / board.h}));
+  const float scale = std::max(0.1F, std::min({ui, (w - 2.0F * kEdge) / board.room, h * kMaxShare / board.h}));
   return {
       .scale = scale,
       .caseW = static_cast<std::int32_t>(std::ceil(board.w * scale)),
       .caseH = static_cast<std::int32_t>(std::ceil(board.h * scale)),
+      .surfaceW = static_cast<std::int32_t>(std::ceil(board.room * scale)) + 2 * kBleed,
   };
 }
 
@@ -183,38 +227,62 @@ void OskPanel::place(Window& window) {
     const std::int32_t w = info != nullptr ? info->logicalWidth : 1280;
     const std::int32_t h = info != nullptr ? info->logicalHeight : 800;
     const std::int32_t room = m_host.dockRoom ? m_host.dockRoom(window.output) : 0;
-    const auto [x, y] = within(window, m_position.value_or(Position{(w - at.caseW) / 2, h - edge - room - at.caseH}));
-    surface.setMargins(y - kBleed, 0, 0, x - kBleed);
+    const Position rest{w / 2, h - edge - room - at.caseH + at.caseH / 2};
+    const auto [x, y] = within(window, m_centre.value_or(rest));
+    const InputRect box = at.box();
+    surface.setMargins(y - at.caseH / 2 - box.y, 0, 0, x - at.caseW / 2 - box.x);
   } else {
     surface.setExclusiveZone(m_open ? at.caseH + 2 * edge : 0);
   }
 }
 
-OskPanel::Position OskPanel::within(const Window& window, Position position) const {
+OskPanel::Position OskPanel::within(const Window& window, Position centre) const {
   const Geometry at = geometry(window.output);
   const WaylandOutput* info = m_wayland->findOutputByWl(window.output);
   const std::int32_t w = info != nullptr ? info->logicalWidth : 1280;
   const std::int32_t h = info != nullptr ? info->logicalHeight : 800;
+  const std::int32_t left = at.caseW / 2;
+  const std::int32_t top = at.caseH / 2;
   return {
-      std::clamp(position.first, 0, std::max(0, w - at.caseW)),
-      std::clamp(position.second, 0, std::max(0, h - at.caseH))
+      std::clamp(centre.first, left, left + std::max(0, w - at.caseW)),
+      std::clamp(centre.second, top, top + std::max(0, h - at.caseH))
   };
 }
 
-void OskPanel::moveTo(Position position) {
-  m_drag->wanted = within(*m_window, position);
-  if (m_moveSync != nullptr || m_drag->wanted == m_position) {
+OskPanel::Position OskPanel::centreOf(const Window& window) const {
+  const Geometry at = geometry(window.output);
+  const InputRect box = at.box();
+  const LayerSurface& surface = *window.surface;
+  return {surface.marginLeft() + box.x + at.caseW / 2, surface.marginTop() + box.y + at.caseH / 2};
+}
+
+void OskPanel::moveTo(Position centre) {
+  m_drag->wanted = within(*m_window, centre);
+  if (m_moveSync != nullptr || m_drag->wanted == m_centre) {
     return;
   }
-  m_position = m_drag->wanted;
+  m_centre = m_drag->wanted;
   place(*m_window);
   static constexpr wl_callback_listener kListener{.done = &OskPanel::moveSynced};
   m_moveSync = wl_display_sync(m_wayland->display());
   if (m_moveSync == nullptr) {
-    m_drag->settle(*m_position);
+    m_drag->settle(*m_centre);
     return;
   }
   wl_callback_add_listener(m_moveSync, &kListener, this);
+}
+
+void OskPanel::announce(const std::optional<InputRect>& box) {
+  if (m_announced == box) {
+    return;
+  }
+  m_announced = box;
+  sendAnnounced();
+}
+
+void OskPanel::sendAnnounced() {
+  const InputRect box = m_announced.value_or(InputRect{});
+  m_wayland->setOnScreenKeyboard(m_announced.has_value() ? wlSurface() : nullptr, box.x, box.y, box.width, box.height);
 }
 
 void OskPanel::moveSynced(void* data, wl_callback* callback, std::uint32_t /*serial*/) {
@@ -222,7 +290,7 @@ void OskPanel::moveSynced(void* data, wl_callback* callback, std::uint32_t /*ser
   wl_callback_destroy(callback);
   self->m_moveSync = nullptr;
   if (self->m_drag.has_value() && self->m_window != nullptr) {
-    self->m_drag->settle(*self->m_position);
+    self->m_drag->settle(*self->m_centre);
     self->moveTo(self->m_drag->wanted);
   }
 }
@@ -238,7 +306,7 @@ void OskPanel::show() {
     window.output = output;
     const Geometry at = geometry(output);
     const auto edge = static_cast<std::int32_t>(kEdge);
-    const auto width = static_cast<std::uint32_t>(at.caseW + 2 * kBleed);
+    const auto width = static_cast<std::uint32_t>(at.surfaceW);
     const auto height = static_cast<std::uint32_t>(at.caseH + kBleed + (floating() ? kBleed : edge));
     window.surface = std::make_unique<LayerSurface>(
         *m_wayland,
@@ -286,6 +354,8 @@ void OskPanel::show() {
       });
     });
   }
+  // Named ahead of its exclusive zone, which would else push floating windows.
+  announce(geometry(m_window->output).box());
   place(*m_window);
   if (m_host.surface) {
     m_host.surface(wlSurface(), true);
@@ -304,8 +374,9 @@ std::optional<InputRect> OskPanel::rectOn(wl_output* output) const {
   const Geometry at = geometry(output);
   if (floating()) {
     const LayerSurface& surface = *m_window->surface;
+    const InputRect box = at.box();
     return InputRect{
-        .x = surface.marginLeft() + kBleed, .y = surface.marginTop() + kBleed, .width = at.caseW, .height = at.caseH
+        .x = surface.marginLeft() + box.x, .y = surface.marginTop() + box.y, .width = at.caseW, .height = at.caseH
     };
   }
   return InputRect{
@@ -317,6 +388,7 @@ std::optional<InputRect> OskPanel::rectOn(wl_output* output) const {
 }
 
 void OskPanel::destroyWindow() {
+  announce(std::nullopt);
   if (m_window != nullptr && m_host.surface) {
     m_host.surface(wlSurface(), false);
   }
@@ -336,9 +408,11 @@ void OskPanel::prepareFrame(Window& window) {
   m_renderContext->makeCurrent(surface.renderTarget());
   const Geometry at = geometry(window.output);
   window.root.setSize(static_cast<float>(surface.width()), static_cast<float>(surface.height()));
-  const InputRect box{.x = kBleed, .y = kBleed, .width = at.caseW, .height = at.caseH};
+  const InputRect box = at.box();
   if (m_open) {
     surface.setInputRegion({box});
+    // Sent ahead of the frame that maps it or changes its size.
+    announce(box);
   }
   const bool blurred = m_wayland->hasBackgroundEffectBlur();
   if (blurred) {
@@ -347,7 +421,7 @@ void OskPanel::prepareFrame(Window& window) {
     );
   }
   window.view.layout(
-      surface.renderTarget().renderer(), m_model, static_cast<float>(kBleed), static_cast<float>(kBleed), at.scale,
+      surface.renderTarget().renderer(), m_model, static_cast<float>(box.x), static_cast<float>(box.y), at.scale,
       {.light = isLightPalette(), .quiet = m_private, .blurred = blurred}
   );
 }
@@ -364,7 +438,7 @@ void OskPanel::onConfigReload() {
     // Another design is another kind of surface.
     (void)setOpen(false);
     destroyWindow();
-    m_position.reset();
+    m_centre.reset();
     (void)setOpen(true);
   } else if (m_window != nullptr) {
     m_window->surface->requestLayout();
@@ -428,8 +502,8 @@ bool OskPanel::press(OskModel::Contact contact, double x, double y) {
   (void)m_model.press(contact, bx, by, OskModel::Clock::now());
   scheduleTick();
   if (m_window != nullptr && m_model.moves(contact)) {
-    m_position = Position{m_window->surface->marginLeft() + kBleed, m_window->surface->marginTop() + kBleed};
-    m_drag = Drag{.contact = contact, .x = x, .y = y, .seen = *m_position, .wanted = *m_position};
+    m_centre = centreOf(*m_window);
+    m_drag = Drag{.contact = contact, .x = x, .y = y, .seen = *m_centre, .wanted = *m_centre};
   }
   return true;
 }
@@ -449,11 +523,25 @@ void OskPanel::move(OskModel::Contact contact, double x, double y) {
   });
 }
 
-void OskPanel::release(OskModel::Contact contact) {
+void OskPanel::endDrag(OskModel::Contact contact) {
   if (m_drag.has_value() && m_drag->contact == contact) {
     m_drag.reset();
+    // The case is where it was on its surface, and the surface is elsewhere: the compositor looks again.
+    if (m_announced.has_value()) {
+      sendAnnounced();
+    }
   }
+}
+
+void OskPanel::release(OskModel::Contact contact) {
+  endDrag(contact);
   m_model.release(contact);
+  scheduleTick();
+}
+
+void OskPanel::cancel(OskModel::Contact contact) {
+  endDrag(contact);
+  m_model.cancel(contact);
   scheduleTick();
 }
 
@@ -475,7 +563,8 @@ bool OskPanel::onPointerEvent(const PointerEvent& event) {
     move(OskModel::kMouse, event.sx, event.sy);
     break;
   case PointerEvent::Type::Leave:
-    release(OskModel::kMouse);
+    // A held button keeps the pointer here: a leave means the press was taken away.
+    cancel(OskModel::kMouse);
     break;
   case PointerEvent::Type::Enter:
   case PointerEvent::Type::Axis:
@@ -495,8 +584,10 @@ bool OskPanel::onTouchEvent(const TouchEvent& event) {
     move(event.id, event.sx, event.sy);
     break;
   case TouchEvent::Phase::Up:
-  case TouchEvent::Phase::Cancel:
     release(event.id);
+    break;
+  case TouchEvent::Phase::Cancel:
+    cancel(event.id);
     break;
   }
   return true;

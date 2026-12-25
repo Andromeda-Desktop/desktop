@@ -5589,9 +5589,16 @@ bool fx_render_pass_save_effect_capture(struct fx_gles_render_pass* pass) {
   pass->effect_capture_saved = ok;
   if (!ok && !renderer->effect_capture_failure_logged) {
     renderer->effect_capture_failure_logged = true;
-    wlr_log(WLR_ERROR, "Cannot save an effect capture; captures and display show frames without in-place effects");
+    wlr_log(
+        WLR_ERROR,
+        "Cannot save an effect capture: frames show without in-place effects, excluded surfaces turn captures black"
+    );
   }
   return ok;
+}
+
+bool fx_render_pass_keep_capture_copy(struct wlr_render_pass* pass) {
+  return fx_render_pass_save_effect_capture(fx_get_render_pass(pass));
 }
 
 void fx_renderer_fail_target_copies_for_test(struct wlr_renderer* renderer, bool fail) {

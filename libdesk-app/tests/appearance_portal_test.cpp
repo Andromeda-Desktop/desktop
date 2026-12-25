@@ -190,11 +190,11 @@ int main() {
       appBus.connection(), sdbus::ServiceName{"org.freedesktop.impl.portal.desktop.andromeda.shell"},
       sdbus::ObjectPath{"/org/freedesktop/portal/desktop"}
   );
-  const auto readNumber = [&](const std::string& key) {
+  const auto readNumber = [&](const std::string& key, const std::string& ns = "org.andromeda.appearance") {
     std::optional<double> value;
     backend->callMethodAsync("Read")
         .onInterface("org.freedesktop.impl.portal.Settings")
-        .withArguments(std::string("org.andromeda.appearance"), key)
+        .withArguments(ns, key)
         .uponReplyInvoke([&value](std::optional<sdbus::Error> error, const sdbus::Variant& raw) {
           if (!error.has_value()) {
             value = raw.containsValueOfType<std::uint32_t>() ? raw.get<std::uint32_t>() : raw.get<double>();
@@ -208,6 +208,15 @@ int main() {
                                   std::pair{"frost", 0.5}, std::pair{"liquid", 0.9}}) {
     if (const double got = readNumber(key); std::abs(got - want) > 1e-6) {
       std::println(stderr, "appearance_portal_test: old key {} is {}, want {}", key, got, want);
+      ++g_failures;
+    }
+  }
+
+  restarted.setPictureText(false, true);
+  restarted.publish();
+  for (const auto& [key, want] : {std::pair{"keep-line-breaks", 0.0}, std::pair{"select-in-viewer", 1.0}}) {
+    if (const double got = readNumber(key, "org.andromeda.picture-text"); got != want) {
+      std::println(stderr, "appearance_portal_test: {} is {}, want {}", key, got, want);
       ++g_failures;
     }
   }

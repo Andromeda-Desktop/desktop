@@ -16,6 +16,33 @@
 
 namespace andromeda {
 
+  namespace {
+    constexpr double kLargeTextLevel = 2.5;
+  } // namespace
+
+  void Magnifier::setLargeText(bool lens) {
+    if (lens == m_largeText) {
+      return;
+    }
+    m_largeText = lens;
+    if (!m_settings.enabled) {
+      // The lens opens on the output under the pointer, not on the one the magnifier used last.
+      m_active = nullptr;
+      apply();
+    }
+  }
+
+  ZoomSettings Magnifier::shown() const {
+    ZoomSettings shown = m_settings;
+    if (!shown.enabled && m_largeText) {
+      shown.enabled = true;
+      shown.level = kLargeTextLevel;
+      shown.style = ZoomStyle::Lens;
+      shown.pointer = ZoomPointer::Centred;
+    }
+    return shown;
+  }
+
   void Magnifier::configure() {
     m_settings = config().input.accessibility.zoom;
     apply();
@@ -75,13 +102,14 @@ namespace andromeda {
     }
     const Output* active = activeOutput();
     m_active = active;
-    const bool lens = m_settings.style == ZoomStyle::Lens;
+    const ZoomSettings settings = shown();
+    const bool lens = settings.style == ZoomStyle::Lens;
     const wlr_cursor* cursor = m_server.cursor()->wlr();
     for (const auto& output : m_server.outputs()) {
       OutputZoom& zoom = output->zoom();
       // A mirror shows its source's frame, magnified already.
       const bool own = output->mirrorSource() == nullptr && (!lens || output.get() == active);
-      const double factor = own ? m_settings.factor() : 1.0;
+      const double factor = own ? settings.factor() : 1.0;
       if (factor > 1.0 && !zoom.magnifies()) {
         const wlr_box box = output->layoutBox();
         if (m_server.outputAt(cursor->x, cursor->y) == output.get()) {
@@ -90,7 +118,7 @@ namespace andromeda {
           zoom.warpPointer(box.x + (box.width / 2.0), box.y + (box.height / 2.0));
         }
       }
-      zoom.set(factor, m_settings.style, m_settings.pointer);
+      zoom.set(factor, settings.style, settings.pointer);
     }
     if (InputMethodRelay* relay = m_server.inputMethodRelay(); relay != nullptr) {
       relay->refreshTextInputFocus();
@@ -112,13 +140,13 @@ namespace andromeda {
     }
     m_active = &output;
     // Only the active output has a lens.
-    if (m_settings.style == ZoomStyle::Lens) {
+    if (shown().style == ZoomStyle::Lens) {
       apply();
     }
   }
 
   void Magnifier::pointerMoved(bool absolute) {
-    if (!m_settings.enabled) {
+    if (!shown().enabled) {
       return;
     }
     m_caretLedAt.reset();
@@ -130,7 +158,7 @@ namespace andromeda {
   }
 
   void Magnifier::pointerWarped() {
-    if (!m_settings.enabled) {
+    if (!shown().enabled) {
       return;
     }
     const wlr_cursor* cursor = m_server.cursor()->wlr();

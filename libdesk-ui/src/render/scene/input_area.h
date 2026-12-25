@@ -117,6 +117,8 @@ public:
   void setOnPinch(PinchCallback callback) { m_onPinch = std::move(callback); }
   [[nodiscard]] bool handlesPinch() const noexcept { return static_cast<bool>(m_onPinch); }
 
+  [[nodiscard]] bool scrolls() const noexcept { return m_onAxis && m_acceptedScrollDirections != 0; }
+
   // Keyboard / focus
   void setFocusable(bool focusable);
   [[nodiscard]] bool focusable() const noexcept { return m_focusable; }

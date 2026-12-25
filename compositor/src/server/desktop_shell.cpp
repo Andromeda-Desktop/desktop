@@ -5,6 +5,8 @@
 #include "desktop-unstable-v1-protocol.h"
 #include "input/hover_clicker.h"
 #include "input/keyboard.h"
+#include "input/keyboard_lift.h"
+#include "input/large_text_reader.h"
 #include "input/text_input.h"
 #include "output/magnifier.h"
 #include "output/output.h"
@@ -29,8 +31,24 @@ namespace andromeda {
   namespace {
 
     constexpr Logger kLog("desktop-shell");
-    constexpr uint32_t kVersion = 16;
+    constexpr uint32_t kVersion = 17;
     constexpr size_t kMaxAppActivity = 256;
+    constexpr size_t kMaxDictationBytes = 4000;
+
+    static_assert(static_cast<uint32_t>(DictationState::Off) == DSK_SHELL_V1_DICTATION_OFF);
+    static_assert(static_cast<uint32_t>(DictationState::Ready) == DSK_SHELL_V1_DICTATION_READY);
+    static_assert(static_cast<uint32_t>(DictationState::NoField) == DSK_SHELL_V1_DICTATION_NO_FIELD);
+    static_assert(static_cast<uint32_t>(DictationState::Protected) == DSK_SHELL_V1_DICTATION_PROTECTED);
+    static_assert(static_cast<uint32_t>(DictationState::Composing) == DSK_SHELL_V1_DICTATION_COMPOSING);
+    static_assert(static_cast<uint32_t>(DictationState::KeysOnly) == DSK_SHELL_V1_DICTATION_KEYS_ONLY);
+
+    bool dictationTextFits(const char* text) {
+      if (std::string_view(text).size() <= kMaxDictationBytes) {
+        return true;
+      }
+      kLog.warn("dictated text dropped: more than {} bytes", kMaxDictationBytes);
+      return false;
+    }
 
     bool matchesUtilityRole(const View& view, UtilityShortcutRole role) {
       if (role != UtilityShortcutRole::Wallpaper) {
@@ -109,6 +127,12 @@ namespace andromeda {
       if (self->m_peekOwner == resource) {
         self->endPeek();
       }
+      if (self->m_dictationOwner == resource) {
+        self->m_dictationOwner = nullptr;
+        if (InputMethodRelay* relay = self->m_server.inputMethodRelay(); relay != nullptr) {
+          relay->endDictation();
+        }
+      }
       if (self->m_hoverPanelOwner == resource) {
         self->m_hoverPanelOwner = nullptr;
         if (HoverClicker* hover = self->m_server.hoverClicker(); hover != nullptr) {
@@ -117,6 +141,15 @@ namespace andromeda {
       }
       if (self->m_textInputFollower == resource) {
         handleFollowTextInput(nullptr, resource, 0);
+      }
+      if (self->m_tapOwner == resource) {
+        self->m_tapOwner = nullptr;
+        if (InputMethodRelay* relay = self->m_server.inputMethodRelay(); relay != nullptr) {
+          relay->setTapContacts(DSK_SHELL_V1_TEXT_INPUT_TAP_TOUCH);
+        }
+      }
+      if (self->m_keyboardOwner == resource) {
+        handleSetOnScreenKeyboard(nullptr, resource, nullptr, 0, 0, 0, 0);
       }
       if (std::erase_if(self->m_appActivity, [resource](const auto& entry) { return entry.second.owner == resource; })
           != 0) {
@@ -489,7 +522,7 @@ namespace andromeda {
     if (self->m_pressedKeys.contains(keysym)) {
       return;
     }
-    if (const std::optional<uint32_t> keycode = keyboard->injectKeysym(keysym, state, false)) {
+    if (const std::optional<uint32_t> keycode = keyboard->injectKeysym(keysym, state)) {
       self->m_pressedKeys[keysym] = *keycode;
     } else {
       kLog.debug("key {:#x} dropped: no key for it or the keyboard is captured", keysym);
@@ -518,34 +551,102 @@ namespace andromeda {
       }
       return;
     }
-    if (self->m_server.inputMethodRelay()->commitText(text)) {
+    self->insertText(text);
+  }
+
+  void DesktopShell::insertText(std::string_view text) {
+    if (m_server.inputMethodRelay()->commitText(text)) {
       return;
     }
-    Keyboard* keyboard = self->m_server.syntheticKeyboard();
+    Keyboard* keyboard = m_server.syntheticKeyboard();
     if (keyboard == nullptr) {
       kLog.debug("insert_text dropped: no text input and no keyboard");
       return;
     }
-    // No text input is enabled, so type the text as key presses; characters the keymap lacks at its base level drop.
-    const std::string_view line(text);
-    for (size_t i = 0; i < line.size();) {
-      const auto lead = static_cast<unsigned char>(line[i]);
-      const size_t length = lead < 0x80 ? 1 : lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : 2;
-      char32_t codepoint = length == 1 ? lead : lead & (0xFFU >> (length + 1));
-      for (size_t j = 1; j < length && i + j < line.size(); ++j) {
-        codepoint = (codepoint << 6) | (static_cast<unsigned char>(line[i + j]) & 0x3FU);
+    // No text input is enabled, so type the text as key presses.
+    keyboard->typeText(text);
+  }
+
+  void DesktopShell::handleDictateStart(wl_client* /*client*/, wl_resource* resource) {
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr) {
+      return;
+    }
+    if (self->m_server.sessionLocked() || !self->m_server.sessionActive()) {
+      dsk_shell_v1_send_dictation_state(resource, DSK_SHELL_V1_DICTATION_OFF);
+      return;
+    }
+    if (self->m_dictationOwner != nullptr && self->m_dictationOwner != resource) {
+      dsk_shell_v1_send_dictation_state(self->m_dictationOwner, DSK_SHELL_V1_DICTATION_OFF);
+    }
+    self->m_dictationOwner = resource;
+    self->m_server.inputMethodRelay()->startDictation();
+  }
+
+  void DesktopShell::handleDictatePreedit(wl_client* /*client*/, wl_resource* resource, const char* text) {
+    DesktopShell* self = shellFrom(resource);
+    if (self != nullptr && self->m_dictationOwner == resource && dictationTextFits(text)) {
+      self->m_server.inputMethodRelay()->dictatePreedit(text);
+    }
+  }
+
+  void DesktopShell::handleDictateCommit(wl_client* /*client*/, wl_resource* resource, const char* text) {
+    DesktopShell* self = shellFrom(resource);
+    if (self != nullptr && self->m_dictationOwner == resource && dictationTextFits(text)) {
+      self->m_server.inputMethodRelay()->dictateCommit(text);
+    }
+  }
+
+  void DesktopShell::handleDictateEnd(wl_client* /*client*/, wl_resource* resource) {
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr) {
+      return;
+    }
+    if (self->m_dictationOwner == resource) {
+      self->m_server.inputMethodRelay()->endDictation();
+    } else {
+      dsk_shell_v1_send_dictation_state(resource, DSK_SHELL_V1_DICTATION_OFF);
+    }
+  }
+
+  void DesktopShell::setDictationState(DictationState state) {
+    if (m_dictationOwner == nullptr) {
+      return;
+    }
+    dsk_shell_v1_send_dictation_state(m_dictationOwner, static_cast<uint32_t>(state));
+    if (state == DictationState::Off) {
+      m_dictationOwner = nullptr;
+    }
+  }
+
+  void DesktopShell::sendLargeText(uint32_t serial, const LargeTextSpot& spot) {
+    for (wl_resource* resource : m_resources) {
+      if (wl_resource_get_version(resource) >= DSK_SHELL_V1_LARGE_TEXT_SINCE_VERSION) {
+        dsk_shell_v1_send_large_text(
+            resource, serial, spot.pid, spot.title.c_str(), spot.x, spot.y, spot.output.c_str(), spot.outputX,
+            spot.outputY
+        );
       }
-      i += length;
-      const xkb_keysym_t sym = codepoint == U'\n' ? XKB_KEY_Return
-          : codepoint == U'\t'                    ? XKB_KEY_Tab
-                                                   : xkb_utf32_to_keysym(codepoint);
-      const std::optional<uint32_t> keycode =
-          sym == XKB_KEY_NoSymbol ? std::nullopt : keyboard->injectKeysym(sym, WL_KEYBOARD_KEY_STATE_PRESSED, true);
-      if (!keycode) {
-        kLog.debug("insert_text dropped U+{:04X}: not in the keymap", static_cast<uint32_t>(codepoint));
-        continue;
+    }
+  }
+
+  void DesktopShell::sendLargeTextEnd() {
+    for (wl_resource* resource : m_resources) {
+      if (wl_resource_get_version(resource) >= DSK_SHELL_V1_LARGE_TEXT_END_SINCE_VERSION) {
+        dsk_shell_v1_send_large_text_end(resource);
       }
-      keyboard->injectKeycode(*keycode, WL_KEYBOARD_KEY_STATE_RELEASED);
+    }
+  }
+
+  void DesktopShell::handleLargeTextAnswer(
+      wl_client* /*client*/, wl_resource* resource, uint32_t serial, uint32_t shown
+  ) {
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr) {
+      return;
+    }
+    if (LargeTextReader* reader = self->m_server.largeText(); reader != nullptr) {
+      reader->answer(serial, shown != 0);
     }
   }
 
@@ -575,6 +676,13 @@ namespace andromeda {
       .pick_hover_click = DesktopShell::handlePickHoverClick,
       .set_hover_click_panel = DesktopShell::handleSetHoverClickPanel,
       .zoom_rect = DesktopShell::handleZoomRect,
+      .dictate_start = DesktopShell::handleDictateStart,
+      .dictate_preedit = DesktopShell::handleDictatePreedit,
+      .dictate_commit = DesktopShell::handleDictateCommit,
+      .dictate_end = DesktopShell::handleDictateEnd,
+      .large_text_answer = DesktopShell::handleLargeTextAnswer,
+      .set_text_input_taps = DesktopShell::handleSetTextInputTaps,
+      .set_on_screen_keyboard = DesktopShell::handleSetOnScreenKeyboard,
   };
 
   void DesktopShell::handlePeek(wl_client* /*client*/, wl_resource* resource, const char* identifier) {
@@ -608,6 +716,47 @@ namespace andromeda {
   void DesktopShell::handleEndPeek(wl_client* /*client*/, wl_resource* resource) {
     if (DesktopShell* self = shellFrom(resource); self != nullptr && self->m_peekOwner == resource) {
       self->endPeek();
+    }
+  }
+
+  void DesktopShell::handleSetTextInputTaps(wl_client* /*client*/, wl_resource* resource, uint32_t kinds) {
+    static_assert(
+        static_cast<uint32_t>(TextFieldTap::Contact::Finger) == DSK_SHELL_V1_TEXT_INPUT_TAP_TOUCH
+        && static_cast<uint32_t>(TextFieldTap::Contact::Pen) == DSK_SHELL_V1_TEXT_INPUT_TAP_PEN
+        && static_cast<uint32_t>(TextFieldTap::Contact::Pointer) == DSK_SHELL_V1_TEXT_INPUT_TAP_POINTER
+    );
+    constexpr uint32_t kKnown =
+        DSK_SHELL_V1_TEXT_INPUT_TAP_TOUCH | DSK_SHELL_V1_TEXT_INPUT_TAP_PEN | DSK_SHELL_V1_TEXT_INPUT_TAP_POINTER;
+    if ((kinds & ~kKnown) != 0) {
+      wl_resource_post_error(
+          resource, DSK_SHELL_V1_ERROR_INVALID_TEXT_INPUT_TAP, "unknown text_input_tap bits %u", kinds
+      );
+      return;
+    }
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr) {
+      return;
+    }
+    self->m_tapOwner = resource;
+    if (InputMethodRelay* relay = self->m_server.inputMethodRelay()) {
+      relay->setTapContacts(kinds);
+    }
+  }
+
+  void DesktopShell::handleSetOnScreenKeyboard(
+      wl_client* /*client*/, wl_resource* resource, wl_resource* surface, int32_t x, int32_t y, int32_t width,
+      int32_t height
+  ) {
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr || (surface == nullptr && self->m_keyboardOwner != resource)) {
+      return;
+    }
+    self->m_keyboardOwner = surface != nullptr ? resource : nullptr;
+    if (KeyboardLift* lift = self->m_server.keyboardLift()) {
+      lift->set(
+          surface != nullptr ? wlr_surface_from_resource(surface) : nullptr,
+          wlr_box{.x = x, .y = y, .width = width, .height = height}
+      );
     }
   }
 

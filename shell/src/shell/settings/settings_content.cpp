@@ -55,29 +55,6 @@ namespace settings {
       return path.size() == 2 && path[0] == "dock" && path[1] == "launcher_icon";
     }
 
-    // The first shortcut bound to `action`, as its keys are printed; empty when none is.
-    std::string shortcutFor(const SettingsControl& compositor, std::string_view action) {
-      const auto bind = std::ranges::find(compositor.keybinds(), action, &CompositorKeybind::action);
-      if (bind == compositor.keybinds().end()) {
-        return {};
-      }
-      std::string mod = compositor.value("general.mod_key");
-      std::string shown;
-      for (const auto part : std::views::split(std::string_view(bind->chord), '+')) {
-        std::string key(part.begin(), part.end());
-        const std::string name = StringUtils::toLower(key);
-        if (name == "mod") {
-          key = mod.empty() ? "Super" : mod;
-        } else if (name == "equal") {
-          key = "=";
-        } else if (name == "minus") {
-          key = "−";
-        }
-        shown += shown.empty() ? key : "+" + key;
-      }
-      return shown;
-    }
-
     std::string zoomFootnote(const SettingsControl& compositor) {
       const std::string toggle = shortcutFor(compositor, "zoom-toggle");
       const std::string in = shortcutFor(compositor, "zoom-in");
@@ -89,6 +66,36 @@ namespace settings {
       return toggle.empty()
           ? i18n::tr("settings.accessibility.zoom-level-footnote", "in", in, "out", out)
           : i18n::tr("settings.accessibility.zoom-footnote", "toggle", toggle, "in", in, "out", out);
+    }
+
+    // Under the cards of the speech pages, with the shortcut as it is bound now.
+    std::string speechFootnote(const SettingEntry& entry, const SettingsControl* compositor) {
+      const auto withKey = [compositor](const char* action, const char* bound, const char* unbound) {
+        const std::string key = compositor != nullptr ? shortcutFor(*compositor, action) : std::string();
+        if (!key.empty()) {
+          return i18n::tr(bound, "key", key);
+        }
+        return unbound != nullptr ? i18n::tr(unbound) : std::string();
+      };
+      if (entry.group == "read-aloud") {
+        return withKey("shell:read-aloud", "settings.accessibility.read-footnote", nullptr);
+      }
+      if (entry.group == "captions") {
+        return withKey(
+            "shell:captions-toggle", "settings.accessibility.captions-footnote",
+            "settings.accessibility.captions-private-footnote"
+        );
+      }
+      if (entry.group == "voice-typing") {
+        return withKey(
+            "shell:dictate-toggle", "settings.accessibility.typing-footnote",
+            "settings.accessibility.typing-private-footnote"
+        );
+      }
+      if (entry.group == "speech-languages" || entry.group == "typing-languages") {
+        return i18n::tr("settings.accessibility.languages-footnote");
+      }
+      return {};
     }
 
   } // namespace
@@ -628,10 +635,24 @@ namespace settings {
             } else if constexpr (std::is_same_v<T, PageLinkSetting>) {
               return nullptr;
             } else if constexpr (std::is_same_v<T, ButtonSetting>) {
-              if (control.glyph.empty()) {
+              const auto button = [&]() -> std::unique_ptr<Button> {
+                if (control.glyph.empty()) {
+                  return ui::button({
+                      .text = control.label,
+                      .fontSize = Style::fontSizeBody * scale,
+                      .variant = control.variant,
+                      .minHeight = Style::controlHeight * scale,
+                      .paddingV = Style::spaceSm * scale,
+                      .paddingH = Style::spaceMd * scale,
+                      .radius = Style::scaledRadiusMd(scale),
+                      .onClick = control.action,
+                  });
+                }
                 return ui::button({
                     .text = control.label,
+                    .glyph = control.glyph,
                     .fontSize = Style::fontSizeBody * scale,
+                    .glyphSize = Style::fontSizeBody * scale,
                     .variant = control.variant,
                     .minHeight = Style::controlHeight * scale,
                     .paddingV = Style::spaceSm * scale,
@@ -639,19 +660,19 @@ namespace settings {
                     .radius = Style::scaledRadiusMd(scale),
                     .onClick = control.action,
                 });
+              };
+              if (control.value.empty()) {
+                return button();
               }
-              return ui::button({
-                  .text = control.label,
-                  .glyph = control.glyph,
-                  .fontSize = Style::fontSizeBody * scale,
-                  .glyphSize = Style::fontSizeBody * scale,
-                  .variant = control.variant,
-                  .minHeight = Style::controlHeight * scale,
-                  .paddingV = Style::spaceSm * scale,
-                  .paddingH = Style::spaceMd * scale,
-                  .radius = Style::scaledRadiusMd(scale),
-                  .onClick = control.action,
-              });
+              auto value = makeLabel(
+                  control.value, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label2), FontWeight::Normal
+              );
+              if (control.label.empty()) {
+                return value;
+              }
+              return ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale}, std::move(value), button());
+            } else if constexpr (std::is_same_v<T, KeysSetting>) {
+              return makeChordButton(control.shown, false, ColorRole::Label2, scale, control.open);
             } else if constexpr (std::is_same_v<T, ColorSpecPickerSetting>) {
               return makeColorSpecPicker(control, entry.path);
             } else if constexpr (std::is_same_v<T, GestureActionSetting>) {
@@ -788,12 +809,19 @@ namespace settings {
           footnote("mouse-footnote");
         } else if (entry.section == SettingsSection::KeyboardHelp && entry.group == "~shortcuts") {
           footnote("shortcuts-footnote");
+        } else if (entry.section == SettingsSection::TextInPictures && entry.group == "picture-text-scripts") {
+          page_rows::addFootnote(*activeGroupBody, i18n::tr("settings.picture-text.footnote"), scale);
+        } else if (listedOf(entry) && !entry.path.empty() && entry.path.back() == "screen_reader") {
+          // The list shows no row descriptions: why the switch is off limits, or its shortcut, goes under the card.
+          page_rows::addFootnote(*activeGroupBody, entry.subtitle, scale);
         } else if (entry.section == SettingsSection::HoverClick && entry.group == "~hover-click") {
           footnote("hover-footnote");
         } else if (entry.section == SettingsSection::Zoom && entry.group == "zoom" && ctx.compositorSettings != nullptr) {
           if (const std::string text = zoomFootnote(*ctx.compositorSettings); !text.empty()) {
             page_rows::addFootnote(*activeGroupBody, text, scale);
           }
+        } else if (const std::string text = speechFootnote(entry, ctx.compositorSettings); !text.empty()) {
+          page_rows::addFootnote(*activeGroupBody, text, scale);
         }
       }
       const std::size_t childrenBefore = activeGroupBody->children().size();

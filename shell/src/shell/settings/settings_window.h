@@ -63,6 +63,11 @@ class BluetoothService;
 class PrintersModel;
 class MprisService;
 class PipeWireService;
+namespace picture_text {
+  class Client;
+}
+template <typename Client> class ModelList;
+class SpeechModels;
 class Slider;
 class INetworkService;
 class AsyncTextureCache;
@@ -216,6 +221,12 @@ public:
   // Rebuilds an open Wi-Fi, Bluetooth or Network page; skipped while a password field is open.
   void onConnectivityChanged();
   void setAudioProvider(std::function<PipeWireService*()> audio) { m_audioProvider = std::move(audio); }
+  void setSpeechModels(std::function<SpeechModels*()> models) { m_speechModels = std::move(models); }
+  void setPictureTextModels(std::function<ModelList<picture_text::Client>*()> models) {
+    m_pictureTextModels = std::move(models);
+  }
+  // Rebuilds an open page that lists downloadable models.
+  void onModelsChanged();
   void setMprisProvider(std::function<MprisService*()> mpris) { m_mprisProvider = std::move(mpris); }
   void setPowerProfilesProvider(std::function<PowerProfilesService*()> profiles) {
     m_powerProfilesProvider = std::move(profiles);
@@ -647,6 +658,8 @@ private:
   std::unique_ptr<PrintersModel> m_printers;
   std::function<PipeWireService*()> m_audioProvider;
   std::function<MprisService*()> m_mprisProvider;
+  std::function<SpeechModels*()> m_speechModels;
+  std::function<ModelList<picture_text::Client>*()> m_pictureTextModels;
   std::function<PowerProfilesService*()> m_powerProfilesProvider;
   std::function<PowerConfigService*()> m_powerConfigProvider;
   IdleInhibitor* m_idleInhibitor = nullptr;

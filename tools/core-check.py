@@ -143,7 +143,7 @@ RULES = {
                         r"GetConnection(UnixProcessID|UnixUser|Credentials)\b|"
                         r"get_connection_(unix_process_id|unix_user|credentials)\b",
                         ("libdesk-system/src/dbus/caller.", "system/crates/andromeda-rt/src/bus.rs",
-                         "libdesk-system/src/dbus/tray/tray_service.cpp")),
+                         "libdesk-system/src/dbus/tray/tray_service.cpp", "compositor/src/core/bus_caller.cpp")),
     "bus-name": ("the System1, bus-daemon and portal frontend names come from busname:: (protocol/bus_names.h); "
                  "impl portals check the frontend with requirePortalFrontend (dbus/caller.h) (C13, AR8)", CPP_DIRS, CPP,
                  r"\"(org\.andromeda\.System1|org\.freedesktop\.DBus|/org/freedesktop/DBus|"

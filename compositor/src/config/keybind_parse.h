@@ -217,6 +217,7 @@ namespace andromeda {
     ZoomOut,
     ZoomReset,
     ZoomToggle,
+    ScreenReaderToggle,
     FocusOrSpawn,
     Count,
   };

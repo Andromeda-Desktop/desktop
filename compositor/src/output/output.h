@@ -102,6 +102,8 @@ namespace andromeda {
     // Whether any of `box`, in layout coordinates, is on this output.
     [[nodiscard]] bool overlaps(const wlr_box& box) const;
     [[nodiscard]] wlr_box usableArea() const;
+    // The usable area as if the on-screen keyboard reserved nothing: floating windows keep their places in it.
+    [[nodiscard]] wlr_box floatingArea() const;
     [[nodiscard]] OutputZoom& zoom() { return m_zoom; }
     [[nodiscard]] const OutputZoom& zoom() const { return m_zoom; }
     [[nodiscard]] WorkspaceGroup* workspaceGroup() const { return m_workspaceGroup.get(); }
@@ -435,9 +437,14 @@ namespace andromeda {
     [[nodiscard]] wlr_buffer* lockedBlackBuffer(int width, int height);
     // A locked copy of `frame` with `boxes` painted black, or a locked all-black buffer when drawing it fails.
     [[nodiscard]] wlr_buffer* redactFrame(wlr_buffer* frame, const std::vector<wlr_box>& boxes);
-    // A locked copy of this output's `frame` for captures, with every secure surface painted black; null when no
-    // capture listens or no secure surface shows. A mirror target redacts the source frame it shows.
+    // A locked copy of this output's `frame` for captures, with every secure surface painted black; null when the
+    // captures read the frame as it is. A mirror target redacts the source frame it shows.
     wlr_buffer* redactedCaptureFrame(wlr_buffer* frame, const ZoomFrame* zoom);
+    // A capture of this screen, or of an output that mirrors it, has surfaces to leave out.
+    [[nodiscard]] bool captureExclusionWanted() const;
+    // Around a scene build: whether it is to leave them out of the capture copy, then what it did.
+    [[nodiscard]] bool prepareCaptureExclusion();
+    void noteCaptureExclusion(bool asked);
     void updateHdrAvailability(bool activationRejected = false);
 
     Server* m_server = nullptr;
@@ -458,6 +465,8 @@ namespace andromeda {
     bool m_blurWasOn = false;
     std::unique_ptr<WorkspaceGroup> m_workspaceGroup;
     wlr_box m_localUsableArea{};
+    int m_keyboardZone = 0; // what the on-screen keyboard reserves at the bottom of the usable area
+    int m_arrangedKeyboardZone = 0;
     wlr_box m_arrangedUsableArea{};
     int m_arrangedLayoutX = 0;
     int m_arrangedLayoutY = 0;
@@ -558,6 +567,10 @@ namespace andromeda {
     // The buffer-pixel boxes of the secure surfaces m_lastFrame shows; mirror targets redact their captures with them.
     // Measured only while a capture listens on a mirror target and a surface is secure; nullopt: not measured.
     std::optional<std::vector<wlr_box>> m_lastFrameSecure;
+    // What the last scene build's capture copy did about excluded surfaces, and the same for m_lastFrame; nullopt:
+    // the build was not asked to leave them out, so no capture may read its frame while any are.
+    std::optional<wlr_scene_capture_exclusion> m_exclusion;
+    std::optional<wlr_scene_capture_exclusion> m_lastFrameExclusion;
     // One opaque black frame, reused while redaction fails; this output holds one lock on it.
     wlr_buffer* m_blackFrame = nullptr;
     wl_event_source* m_effectFrameTimer = nullptr;

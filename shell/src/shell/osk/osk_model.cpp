@@ -1,7 +1,9 @@
 #include "shell/osk/osk_model.h"
 
 #include "core/input/key_modifiers.h"
+#include "shell/osk/osk_accents.h"
 #include "util/secure_wipe.h"
+#include "util/string_utils.h"
 
 #include <algorithm>
 #include <array>
@@ -21,6 +23,12 @@ namespace {
   constexpr auto kRingDelay = std::chrono::milliseconds(380);
   // Closer to the ring's centre than this, the finger picks nothing.
   constexpr float kRingHub = 34.0F;
+  // A finger that moved less than this from where it went down has not slid to an accent.
+  constexpr const float& kSlide = Tokens::spaceP8;
+  // An accent's share of the circle: eight fill it, fewer leave room between them that picks none.
+  constexpr float kAccentSlice = static_cast<float>(kOskMaxAccents);
+  // A held key whose key the board no longer has.
+  constexpr std::size_t kNoKey = static_cast<std::size_t>(-1);
   // The order around the ring, from the top.
   constexpr std::array<char32_t, 12> kVowelSigns{
       0x093E, 0x093F, 0x0940, 0x0941, 0x0942, 0x0947, 0x0948, 0x094B, 0x094C, 0x0902, 0x0901, 0x094D,
@@ -50,6 +58,91 @@ void OskModel::rebuild() {
     m_in.wide = m_keymap.symbol(m_layout, KEY_SLASH, false).utf32 > 0x7F;
   }
   m_board = oskBoard(m_in);
+  // What the accents are picked from, read here and never per press.
+  m_shown.clear();
+  for (const OskKey& key : m_board.keys) {
+    if (key.kind != OskKeyKind::Letter || key.code == 0) {
+      continue;
+    }
+    for (const bool shift : {false, true}) {
+      if (const std::uint32_t typed = m_keymap.symbol(m_layout, key.code, shift).utf32; typed != 0) {
+        m_shown += oskLower(typed);
+      }
+    }
+  }
+  m_preferred = m_keymap.letters();
+  m_preferred += m_languageLetters;
+}
+
+void OskModel::relayout() {
+  drop();
+  rebuild();
+  // A finger stays on the key that does the same; any other it held is gone from the board.
+  for (Held& held : m_held) {
+    const auto same = std::ranges::find(m_board.keys, held.action, &OskKey::action);
+    held.index = held.action != OskAction::None && same != m_board.keys.end()
+        ? static_cast<std::size_t>(same - m_board.keys.begin())
+        : kNoKey;
+  }
+}
+
+void OskModel::showPage(OskPage page) {
+  if (m_in.page == page) {
+    return;
+  }
+  m_in.page = page;
+  if (oskPad(page)) {
+    // A pad has no key that shows or clears them.
+    m_shift = {};
+    m_ctrl = {};
+    m_alt = {};
+    m_super = {};
+  }
+  relayout();
+  changed();
+}
+
+void OskModel::setField(std::optional<OskPage> page) {
+  if (m_field == page) {
+    return;
+  }
+  m_field = page;
+  if (page.has_value()) {
+    showPage(*page);
+  }
+}
+
+void OskModel::showFieldPage() { showPage(m_field.value_or(OskPage::Letters)); }
+
+void OskModel::setLanguage(std::string_view language) {
+  const std::u32string_view letters = oskLanguageLetters(language);
+  if (letters == m_languageLetters) {
+    return;
+  }
+  m_languageLetters = letters;
+  rebuild();
+}
+
+void OskModel::setDecimal(char32_t sign) {
+  if (m_in.decimal == sign) {
+    return;
+  }
+  m_in.decimal = sign;
+  if (oskPad(m_in.page)) {
+    relayout();
+    changed();
+  }
+}
+
+void OskModel::drop() {
+  for (Held& held : m_held) {
+    held.ring.reset();
+    if (held.owes == Owes::Letter) {
+      held.owes = Owes::Nothing;
+      util::secureWipe(&held.event, sizeof(held.event));
+    }
+  }
+  m_ring.reset();
 }
 
 void OskModel::changed() {
@@ -78,6 +171,7 @@ void OskModel::keymapChanged() {
 }
 
 void OskModel::reset() {
+  drop();
   while (!m_held.empty()) {
     // Only the key goes up: a finger on Hide must not hide it again.
     m_held.back().action = OskAction::None;
@@ -88,10 +182,10 @@ void OskModel::reset() {
   m_alt = {};
   m_super = {};
   m_caps = false;
-  m_ring.reset();
   m_keymap.resetCompose();
-  if (m_in.symbols) {
-    m_in.symbols = false;
+  // A pad stays for the field that asked for it, and the keyboard closes as it was.
+  if (m_in.page == OskPage::Symbols) {
+    m_in.page = OskPage::Letters;
     rebuild();
   }
   changed();
@@ -99,8 +193,8 @@ void OskModel::reset() {
 
 void OskModel::setPrivate(bool secret) {
   m_private = secret;
-  if (secret && m_ring.has_value()) {
-    m_ring.reset();
+  if (secret) {
+    drop();
     changed();
   }
 }
@@ -161,7 +255,7 @@ bool OskModel::lit(const OskKey& key) const noexcept {
   case OskAction::Caps:
     return m_caps;
   case OskAction::Symbols:
-    return m_in.symbols;
+    return m_in.page == OskPage::Symbols;
   case OskAction::Shift:
     // Pocket has no Caps key: Shift shows it.
     return m_shift.latch != Latch::Off || (m_caps && m_in.design == OskDesign::Pocket);
@@ -244,11 +338,11 @@ void OskModel::act(OskAction action, Clock::time_point now) {
   case OskAction::Language:
     m_layout = (m_layout + 1) % std::max<std::size_t>(1, m_keymap.count());
     m_keymap.resetCompose();
-    rebuild();
+    relayout();
     break;
   case OskAction::Symbols:
-    m_in.symbols = !m_in.symbols;
-    rebuild();
+    // 123 on the letters; abc and ABC go back.
+    showPage(m_in.page == OskPage::Letters ? OskPage::Symbols : OskPage::Letters);
     break;
   case OskAction::Emoji:
   case OskAction::Hide:
@@ -271,7 +365,7 @@ void OskModel::spendLatches() {
 }
 
 void OskModel::lift(Held& held) {
-  if (held.sent && m_host.key) {
+  if (held.owes == Owes::Release && m_host.key) {
     held.event.pressed = false;
     held.event.repeat = false;
     m_host.key(held.event);
@@ -281,6 +375,7 @@ void OskModel::lift(Held& held) {
 
 bool OskModel::press(Contact contact, float x, float y, Clock::time_point now) {
   release(contact);
+  commitWaiting();
   const int hit = oskKeyAt(m_board, x, y);
   if (hit < 0) {
     return false;
@@ -289,7 +384,16 @@ bool OskModel::press(Contact contact, float x, float y, Clock::time_point now) {
   // A copy: Language and Symbols replace the board.
   const OskKey key = m_board.keys[index];
   if (key.action != OskAction::None) {
-    m_held.push_back({.contact = contact, .index = index, .action = key.action, .event = {}, .repeat = {}, .ring = {}});
+    m_held.push_back(
+        {.contact = contact,
+         .index = index,
+         .x = x,
+         .y = y,
+         .action = key.action,
+         .event = {},
+         .repeat = {},
+         .ring = {}}
+    );
     act(key.action, now);
     changed();
     return true;
@@ -298,6 +402,8 @@ bool OskModel::press(Contact contact, float x, float y, Clock::time_point now) {
   Held held{
       .contact = contact,
       .index = index,
+      .x = x,
+      .y = y,
       .event = {.code = key.code, .modifiers = modifiers(), .layout = typingLayout()},
       .repeat = {},
       .ring = {},
@@ -310,11 +416,24 @@ bool OskModel::press(Contact contact, float x, float y, Clock::time_point now) {
     held.event.modifiers = shifted(m_keymap.symbol(m_layout, key.code, false)) ? KeyMod::Shift : 0U;
   }
   if (key.character != 0) {
-    // A symbol goes out as the English key that types it, so an app gets a real key.
-    const auto at = m_keymap.find(0, key.character);
+    // A symbol goes out as the English key that types it, so an app gets a real key. A pad's digit is the layout's own
+    // key where that types it unshifted.
+    std::size_t layout = 0;
+    std::optional<OskKeymap::Position> at;
+    if (oskPad(m_in.page) && key.character >= U'0' && key.character <= U'9') {
+      at = m_keymap.find(m_layout, key.character);
+      if (at.has_value() && !at->shift) {
+        layout = m_layout;
+      } else {
+        at.reset();
+      }
+    }
+    if (!at.has_value()) {
+      at = m_keymap.find(0, key.character);
+    }
     held.event.code = at.has_value() ? at->code : 0;
     held.event.modifiers = (held.event.modifiers & ~KeyMod::Shift) | (at.has_value() && at->shift ? KeyMod::Shift : 0U);
-    held.event.layout = 0;
+    held.event.layout = layout;
   } else if (m_in.place != OskPlace::App) {
     // An app composes dead keys itself. A password that waits for the second key shows no dot yet.
     if (const auto composed = m_keymap.compose(symbol)) {
@@ -329,21 +448,30 @@ bool OskModel::press(Contact contact, float x, float y, Clock::time_point now) {
     if (m_in.place != OskPlace::App && repeats(key.code)) {
       held.repeat = now + kRepeatDelay;
     }
+    // A sign no layout types goes as text; anything else is a key.
+    const bool asText = key.character != 0 && held.event.code == 0;
+    Ring ring{.letter = {}, .signs = {}};
+    if (m_in.place == OskPlace::App && !m_private && !shortcut && key.character == 0) {
+      ring = ringOf(symbol);
+    }
+    const bool rings = !ring.signs.empty();
+    const bool waits = rings && ring.kind == Ring::Kind::Accents;
+    if (rings) {
+      held.ring = now + kRingDelay;
+    }
+    held.owes = waits ? Owes::Letter : rings || asText ? Owes::Nothing : m_host.key ? Owes::Release : Owes::Nothing;
     m_held.push_back(held);
     spendLatches();
     // The host may hide the keyboard or unlock on this key: nothing after this line may touch the list.
-    Held& last = m_held.back();
-    last.sent = m_host.key != nullptr;
-    OskKeyEvent event = last.event;
+    OskKeyEvent event = m_held.back().event;
     event.pressed = true;
-    // A letter that opens a ring is typed whole now: held down, it would repeat in the app.
-    const bool rings = m_in.place == OskPlace::App && !m_private && !shortcut && !signs(symbol).empty();
-    if (rings) {
-      last.ring = now + kRingDelay;
-      last.sent = false;
-    }
-    if (m_host.key) {
+    if (asText) {
+      if (m_host.text) {
+        m_host.text(StringUtils::utf32ToUtf8(event.utf32));
+      }
+    } else if (!waits && m_host.key) {
       m_host.key(event);
+      // A letter with vowel signs is typed whole now: held down, it would repeat in the app.
       if (rings) {
         event.pressed = false;
         m_host.key(event);
@@ -359,6 +487,38 @@ bool OskModel::press(Contact contact, float x, float y, Clock::time_point now) {
   return true;
 }
 
+std::optional<OskModel::Ring> OskModel::takeRing(Contact contact) {
+  if (!m_ring.has_value() || m_ring->contact != contact) {
+    return std::nullopt;
+  }
+  return std::exchange(m_ring, std::nullopt);
+}
+
+void OskModel::typeLetter(OskKeyEvent event, const std::optional<Ring>& ring) {
+  if (ring.has_value() && ring->picked >= 0) {
+    typeSign(*ring);
+  } else if (m_host.key) {
+    event.pressed = true;
+    m_host.key(event);
+    event.pressed = false;
+    m_host.key(event);
+  }
+  util::secureWipe(&event, sizeof(event));
+}
+
+void OskModel::commitWaiting() {
+  const auto it = std::ranges::find(m_held, Owes::Letter, &Held::owes);
+  if (it == m_held.end()) {
+    return;
+  }
+  const OskKeyEvent event = it->event;
+  it->owes = Owes::Nothing;
+  it->ring.reset();
+  util::secureWipe(&it->event, sizeof(it->event));
+  typeLetter(event, takeRing(it->contact));
+  changed();
+}
+
 void OskModel::release(Contact contact) {
   const auto it = std::ranges::find(m_held, contact, &Held::contact);
   if (it == m_held.end()) {
@@ -367,13 +527,15 @@ void OskModel::release(Contact contact) {
   Held held = *it;
   util::secureWipe(&it->event, sizeof(it->event));
   m_held.erase(it);
-  if (m_ring.has_value() && m_ring->contact == contact) {
-    const Ring ring = *std::exchange(m_ring, std::nullopt);
-    typeSign(ring);
-  }
+  const std::optional<Ring> ring = takeRing(contact);
   if (Modifier* released = modifier(held.action); released != nullptr && released->chorded) {
     released->latch = Latch::Off;
     released->chorded = false;
+  }
+  if (held.owes == Owes::Letter) {
+    typeLetter(held.event, ring);
+  } else if (ring.has_value()) {
+    typeSign(*ring);
   }
   lift(held);
   changed();
@@ -385,17 +547,36 @@ void OskModel::release(Contact contact) {
   }
 }
 
-std::vector<OskModel::Ring::Sign> OskModel::signs(OskKeymap::Symbol letter) const {
-  std::vector<Ring::Sign> out;
-  if (!isConsonant(letter.utf32)) {
-    return out;
+void OskModel::cancel(Contact contact) {
+  const auto it = std::ranges::find(m_held, contact, &Held::contact);
+  if (it == m_held.end()) {
+    return;
   }
-  for (const char32_t sign : kVowelSigns) {
-    if (const auto key = m_keymap.find(m_layout, sign)) {
-      out.push_back({.key = *key, .symbol = m_keymap.symbol(m_layout, key->code, key->shift)});
+  if (it->owes == Owes::Letter) {
+    it->owes = Owes::Nothing;
+  }
+  if (it->action == OskAction::Hide || it->action == OskAction::Emoji) {
+    it->action = OskAction::None;
+  }
+  (void)takeRing(contact);
+  release(contact);
+}
+
+OskModel::Ring OskModel::ringOf(OskKeymap::Symbol letter) const {
+  Ring ring{.letter = letter, .signs = {}};
+  if (isConsonant(letter.utf32)) {
+    for (const char32_t sign : kVowelSigns) {
+      if (const auto key = m_keymap.find(m_layout, sign)) {
+        ring.signs.push_back({.key = *key, .symbol = m_keymap.symbol(m_layout, key->code, key->shift)});
+      }
     }
+    return ring;
   }
-  return out;
+  ring.kind = Ring::Kind::Accents;
+  for (const char32_t accent : oskAccents(letter.utf32, m_shown, m_preferred)) {
+    ring.signs.push_back({.key = {}, .symbol = {symFor(accent), static_cast<std::uint32_t>(accent)}});
+  }
+  return ring;
 }
 
 void OskModel::openRing(const Held& held) {
@@ -403,46 +584,71 @@ void OskModel::openRing(const Held& held) {
   const auto within = [](float at, float size) {
     return size < 2.0F * Ring::kRadius ? size * 0.5F : std::clamp(at, Ring::kRadius, size - Ring::kRadius);
   };
-  const OskKeymap::Symbol letter{.sym = held.event.sym, .utf32 = held.event.utf32};
-  m_ring = Ring{
-      .contact = held.contact,
-      .x = within(key.x + key.w * 0.5F, m_board.w),
-      .y = within(key.y + key.h * 0.5F, m_board.h),
-      .letter = letter,
-      .signs = signs(letter),
-  };
+  Ring ring = ringOf({.sym = held.event.sym, .utf32 = held.event.utf32});
+  ring.contact = held.contact;
+  ring.x = within(key.x + key.w * 0.5F, m_board.w);
+  ring.y = within(key.y + key.h * 0.5F, m_board.h);
+  ring.fromX = held.x;
+  ring.fromY = held.y;
+  m_ring = std::move(ring);
 }
 
 void OskModel::typeSign(const Ring& ring) {
-  if (ring.picked < 0 || !m_host.key) {
+  if (ring.picked < 0) {
     return;
   }
   const Ring::Sign& sign = ring.signs[static_cast<std::size_t>(ring.picked)];
-  OskKeyEvent event{
-      .code = sign.key.code,
-      .sym = sign.symbol.sym,
-      .utf32 = sign.symbol.utf32,
-      .modifiers = sign.key.shift ? KeyMod::Shift : 0U,
-      .pressed = true,
-      .layout = m_layout,
-  };
-  m_host.key(event);
-  event.pressed = false;
-  m_host.key(event);
+  switch (ring.kind) {
+  case Ring::Kind::VowelSigns: {
+    if (!m_host.key) {
+      return;
+    }
+    OskKeyEvent event{
+        .code = sign.key.code,
+        .sym = sign.symbol.sym,
+        .utf32 = sign.symbol.utf32,
+        .modifiers = sign.key.shift ? KeyMod::Shift : 0U,
+        .pressed = true,
+        .layout = m_layout,
+    };
+    m_host.key(event);
+    event.pressed = false;
+    m_host.key(event);
+    break;
+  }
+  case Ring::Kind::Accents:
+    if (m_host.text) {
+      m_host.text(StringUtils::utf32ToUtf8(sign.symbol.utf32));
+    }
+    break;
+  }
 }
 
 void OskModel::motion(Contact contact, float x, float y) {
   if (!m_ring.has_value() || m_ring->contact != contact) {
     return;
   }
+  const bool accents = m_ring->kind == Ring::Kind::Accents;
+  if (accents && !m_ring->slid) {
+    if (std::hypot(x - m_ring->fromX, y - m_ring->fromY) <= kSlide) {
+      return;
+    }
+    m_ring->slid = true;
+  }
   const float dx = x - m_ring->x;
   const float dy = y - m_ring->y;
+  const float distance = std::hypot(dx, dy);
   int picked = -1;
-  if (std::hypot(dx, dy) > kRingHub) {
+  if (distance > kRingHub) {
     const auto count = static_cast<float>(m_ring->signs.size());
     const float turns = (std::atan2(dy, dx) + std::numbers::pi_v<float> * 0.5F) / (2.0F * std::numbers::pi_v<float>);
     const int size = static_cast<int>(m_ring->signs.size());
-    picked = ((static_cast<int>(std::lround(turns * count)) % size) + size) % size;
+    const float at = turns * count;
+    picked = ((static_cast<int>(std::lround(at)) % size) + size) % size;
+    // Off the ring, or between two accents, the letter stays plain.
+    if (accents && (distance > Ring::kRadius || std::abs(at - std::round(at)) * kAccentSlice > count * 0.5F)) {
+      picked = -1;
+    }
   }
   if (picked != m_ring->picked) {
     m_ring->picked = picked;

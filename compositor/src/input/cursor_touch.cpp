@@ -120,7 +120,7 @@ namespace andromeda {
     }
     if (surface != nullptr) {
       if (InputMethodRelay* relay = m_server->inputMethodRelay()) {
-        relay->touchDown(surface, touchId, lx, ly);
+        relay->tapDown(TextFieldTap::Contact::Finger, surface, touchId, lx, ly);
       }
       // Focus the touched view (click-to-focus equivalent).
       if (!m_server->sessionLocked() && m_server->exclusiveKeyboardLayer() == nullptr) {
@@ -165,14 +165,14 @@ namespace andromeda {
         // The client already got a cancel for this point.
         m_server->dskSurfaces()->endSwipe(timeMsec);
         if (InputMethodRelay* relay = m_server->inputMethodRelay()) {
-          relay->touchCancel();
+          relay->tapCancel();
         }
         return;
       }
     }
     wlr_seat_touch_notify_up(m_server->seat()->wlr(), timeMsec, touchId);
     if (InputMethodRelay* relay = m_server->inputMethodRelay()) {
-      relay->touchUp(touchId);
+      relay->tapUp(touchId);
     }
   }
 
@@ -219,7 +219,7 @@ namespace andromeda {
     touchPoint(event->touch->base, event->x, event->y, &lx, &ly);
 
     if (InputMethodRelay* relay = m_server->inputMethodRelay()) {
-      relay->touchMotion(event->touch_id, lx, ly);
+      relay->tapMotion(event->touch_id, lx, ly);
     }
 
     double sx = 0;
@@ -254,7 +254,7 @@ namespace andromeda {
     }
     m_trackerTouch.reset();
     if (InputMethodRelay* relay = m_server->inputMethodRelay()) {
-      relay->touchCancel();
+      relay->tapCancel();
     }
 
     wlr_seat* seat = m_server->seat()->wlr();
