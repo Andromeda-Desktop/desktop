@@ -399,6 +399,48 @@ namespace {
     textures.unload(texture);
   }
 
+  // Whole physical pixels alone do not establish full coverage at
+  // anisotropic corners; the inner fill needs a transform-aware AA margin.
+  // With no border, a nonzero dash forces the original shader and changes
+  // no pixels. Compare both a fresh draw and a damage repaint to that arm.
+  void regressionFlatRect(RenderContext& context, RenderTarget& target) {
+    struct Case {
+      float x, y, w, h, sx, sy;
+      Radii radii;
+    };
+    const std::array<Case, 5> cases{{
+        {9.0F, 29.0F, 9.5F, 39.0F, 2.0F, 1.0F, Radii(0.0F)},
+        {20.009F, 20.009F, 80.0F, 60.0F, 1.0F, 1.0F, Radii(0.0F)},
+        {6.3F, 11.3F, 17750.0F, 360.0F, 0.004F, 0.1F, Radii(0.0F, 0.0F, 0.1F, 8.0F)},
+        {20.009F, 25.3F, 190.0F, 7400.0F, 0.1F, 0.01F, Radii(4.0F, 0.1F, 4.0F, 8.0F)},
+        {37.009F, 9.3F, 100.0F, 19000.0F, 0.1F, 0.004F, Radii(4.0F, 0.1F, 4.0F, 1.0F)},
+    }};
+    for (const auto& test : cases) {
+      Node root;
+      root.setSize(kSize, kSize);
+      auto rect = std::make_unique<RectNode>();
+      rect->setPosition(test.x, test.y);
+      rect->setSize(test.w, test.h);
+      rect->setTransformOrigin(0.0F, 0.0F);
+      rect->setScale(test.sx, test.sy);
+      RoundedRectStyle style{.fill = rgba(1, 1, 1, 1), .radius = test.radii, .softness = 0.0F};
+      rect->setStyle(style);
+      auto* item = rect.get();
+      root.addChild(std::move(rect));
+      target.forgetPixels();
+      const auto fast = render(context, target, root);
+      style.borderDash = 1.0F;
+      item->setStyle(style);
+      const auto partial = render(context, target, root);
+      target.forgetPixels();
+      const auto direct = render(context, target, root);
+      for (std::size_t i = 0; i < direct.size(); ++i) {
+        TEST_CHECK(std::abs(int{fast[i]} - int{direct[i]}) <= 1);
+        TEST_CHECK(std::abs(int{partial[i]} - int{direct[i]}) <= 1);
+      }
+    }
+  }
+
   // An inward-rounded interior can invert when a positive scale is tiny.
   // Its source rect plus padding misses at least one axis of every pixel center.
   // Test full repaint and a normal -> collapsed -> normal damage repaint.
@@ -455,6 +497,7 @@ int main() {
 
   regressionClips(context, full);
   regressionPlainImage(context, full);
+  regressionFlatRect(context, full);
   regressionRoundedOccluder(context, partial, full);
   regressionCollapsedInterior(context, partial, full);
 
