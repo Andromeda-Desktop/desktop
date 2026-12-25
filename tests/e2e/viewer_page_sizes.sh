@@ -25,8 +25,10 @@ words(72, 100, "The first page"); c.show_page()
 s.set_size(1000, 500); words(72, 100, "The wide page")
 c.tag_begin(cairo.TAG_LINK, "page=3 pos=[0 0] rect=[800 300 120 80]"); c.tag_end(cairo.TAG_LINK)
 c.set_source_rgb(0, 0, 1); c.rectangle(800, 300, 120, 80); c.fill(); c.show_page()
-s.set_size(300, 1200); c.set_source_rgb(1, 0, 0); c.rectangle(0, 0, 300, 1200); c.fill()
+# As tall as the wide one: cairo places a link by the height of the file's last page.
+s.set_size(300, 500); c.set_source_rgb(1, 0, 0); c.rectangle(0, 0, 300, 500); c.fill()
 words(40, 100, "The narrow page"); c.show_page()
+words(40, 100, "The last page"); c.show_page()
 s.finish()
 PY
 # The boxes of the blue and of the red in a picture, each as "left top right bottom" ("" without any).
