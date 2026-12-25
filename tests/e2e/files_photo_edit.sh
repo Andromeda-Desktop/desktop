@@ -82,7 +82,7 @@ shot 1-open
 
 read -r x y <<< "$(at crop-start)"
 m=$(mark); drag "$x" "$y" 120 80
-wait_log "$m" "photo edit turns 0 mirror 0 degrees 0.0 crop 0\.0" || fail "a drag of the corner did not crop"
+wait_log "$m" "photo edit turns 0 mirror 0 degrees 0.0 crop 0\.1[0-9]* 0\.1[0-9]* 0\.[78]" || fail "a drag of the corner did not crop"
 read -r x y <<< "$(at brightness)"
 m=$(mark); drag "$x" "$y" 40 0
 wait_log "$m" "photo edit .* light 0\.[1-9]" || fail "a drag of the strip did not brighten"
