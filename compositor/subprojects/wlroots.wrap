@@ -23,7 +23,9 @@ depth = 1
 # failed and once hung an HP Victus after s2idle.
 # Lets the compositor decide per client whether a data-control device sees or sets the selections (a denied device
 # gets a NULL selection, its offers send nothing, its sources are cancelled) and refresh every device when that changes.
-diff_files =wlroots-cursor-plane-unchanged.patch, wlroots-feedback-unregistered-plane.patch, wlroots-register-planes-without-modeset.patch, wlroots-libliftoff-clear-in-fence.patch, wlroots-libliftoff-test-unshown-layer.patch, wlroots-session-close-removed-device.patch, wlroots-keep-previous-master-mode-blob.patch, wlroots-mode-change-without-modeset.patch, wlroots-dmabuf-feedback-unchanged.patch, wlroots-merge-queued-commits.patch, wlroots-nonblocking-modeset.patch, wlroots-deferred-capture.patch, wlroots-libinput-staged-start.patch, wlroots-dmabuf-reject-details.patch, wlroots-edp-bad-link-keep-output.patch, wlroots-data-control-filter.patch
+# Reads the state an X11 window asks for before it is mapped: a game that created and mapped its fullscreen window in one
+# go lost the request and opened as an ordinary window.
+diff_files =wlroots-cursor-plane-unchanged.patch, wlroots-feedback-unregistered-plane.patch, wlroots-register-planes-without-modeset.patch, wlroots-libliftoff-clear-in-fence.patch, wlroots-libliftoff-test-unshown-layer.patch, wlroots-session-close-removed-device.patch, wlroots-keep-previous-master-mode-blob.patch, wlroots-mode-change-without-modeset.patch, wlroots-dmabuf-feedback-unchanged.patch, wlroots-merge-queued-commits.patch, wlroots-nonblocking-modeset.patch, wlroots-deferred-capture.patch, wlroots-libinput-staged-start.patch, wlroots-dmabuf-reject-details.patch, wlroots-edp-bad-link-keep-output.patch, wlroots-data-control-filter.patch, wlroots-x11-state-before-map.patch
 
 [provide]
 dependency_names = wlroots-0.20
