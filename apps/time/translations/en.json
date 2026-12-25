@@ -172,6 +172,20 @@
     "minute": "1 min",
     "stop": "Stop"
   },
+  "stopwatch": {
+    "title": "Stopwatch",
+    "note": "It keeps counting when you close this window.",
+    "keys": "Space starts and pauses it, and L marks a lap.",
+    "start": "Start",
+    "lap": "Lap",
+    "reset": "Reset",
+    "laps": "Laps",
+    "lap-name": "Lap {number}",
+    "lap-time": "Lap time",
+    "whole": "Total",
+    "fastest": "Fastest",
+    "slowest": "Slowest"
+  },
   "alarm": {
     "title": "Alarms",
     "note": "They ring on the lock screen too.",
