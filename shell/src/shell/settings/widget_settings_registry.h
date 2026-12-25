@@ -49,6 +49,9 @@ namespace settings {
     WidgetReferenceKind kind = WidgetReferenceKind::Unknown;
   };
 
+  // Parts of a bar in parts that are no widgets: where the next pill begins, a line, and the clock's own place.
+  [[nodiscard]] bool isBarStructure(std::string_view name);
+
   // How a setting is rendered in the settings UI. Distinct from the schema's
   // WidgetSettingType (the value/validation type): File/Folder/Glyph all carry a
   // String value, Select carries an Enum value, ColorSpec carries a Color value.

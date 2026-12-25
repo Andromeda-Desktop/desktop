@@ -6726,7 +6726,13 @@
       "instances": {
         "cpu": "CPU",
         "date": "Date",
+        "brand": "Logo",
         "input-volume": "Input Volume",
+        "line": "Line",
+        "new-pill": "New Pill",
+        "search-pill": "Search",
+        "start": "Start",
+        "task-view": "Task View",
         "network-rx": "Network RX",
         "network-tx": "Network TX",
         "output-volume": "Output Volume",

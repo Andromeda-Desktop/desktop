@@ -11,6 +11,7 @@
 #include "render/scene/accessible.h"
 #include "render/scene/hover_tracker.h"
 #include "render/scene/node.h"
+#include "shell/bar/widget_factory.h"
 #include "shell/bar/widget_gesture.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/settings/color_spec_picker.h"
@@ -2464,19 +2465,25 @@ namespace settings {
       }
       auto title = makeLabel(info.title, Style::fontSizeBody * ctx.scale, colorSpecFromRole(ColorRole::Label1));
       title->setMaxLines(1);
-      if (widgetTypeForReference(ctx.config, name).empty()) {
+      // The settings of a widget in a bar in parts are the ones of the usual widget.
+      const std::string base = islandBaseWidgetName(name);
+      const bool structure = isBarStructure(name);
+      if (structure) {
+        title->setColor(colorSpecFromRole(ColorRole::Label2));
+      }
+      if (structure || widgetTypeForReference(ctx.config, base).empty()) {
         title->setFlexGrow(1.0F);
         row->addChild(std::move(title));
       } else {
         row->addChild(
-            makeOpener(std::move(title), info.title, [open = ctx.openWidgetInspector, path = entry.path, name] {
+            makeOpener(std::move(title), info.title, [open = ctx.openWidgetInspector, path = entry.path, base] {
               if (open) {
-                open(path, name);
+                open(path, base);
               }
             })
         );
       }
-      if (!inherited && removeAction) {
+      if (!inherited && removeAction && name != "clock_room") { // the clock is not a widget of the lane
         row->addQuiet(
             page_rows::iconButton(
                 removeGlyph,
@@ -2487,12 +2494,12 @@ namespace settings {
             ctx.scale
         );
       }
-      {
+      if (!structure) {
         bool widgetEnabled = true;
-        if (auto it = ctx.config.widgets.find(name); it != ctx.config.widgets.end()) {
+        if (auto it = ctx.config.widgets.find(base); it != ctx.config.widgets.end()) {
           widgetEnabled = it->second.getBool("enabled", true);
         }
-        row->addChild(ctx.makeToggle(widgetEnabled, {"widget", name, "enabled"}, std::nullopt));
+        row->addChild(ctx.makeToggle(widgetEnabled, {"widget", base, "enabled"}, std::nullopt));
       }
       card->addChild(std::move(row));
       return card;

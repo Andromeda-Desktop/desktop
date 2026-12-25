@@ -1,10 +1,12 @@
 #include "shell/settings/widget_settings_registry.h"
 
 #include "config/schema/ranges.h"
+#include "config/widget_config.h"
 #include "i18n/i18n.h"
 #include "scripting/plugin_i18n.h"
 #include "scripting/plugin_panel_shell.h"
 #include "scripting/plugin_registry.h"
+#include "shell/bar/widget_factory.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/bar/widgets/active_window_widget_definition.h"
 #include "shell/bar/widgets/battery_widget_definition.h"
@@ -477,6 +479,30 @@ namespace settings {
       if (name == "network_rx") {
         return tr("settings.widgets.instances.network-rx");
       }
+      // The parts of the shipped bars that are more than their type.
+      if (name == "start") {
+        return tr("settings.widgets.instances.start");
+      }
+      if (name == "task_view") {
+        return tr("settings.widgets.instances.task-view");
+      }
+      if (name == "search_pill") {
+        return tr("settings.widgets.instances.search-pill");
+      }
+      if (name == "brand") {
+        return tr("settings.widgets.instances.brand");
+      }
+      // The other ones the shell brings along are the only one of their type in a bar.
+      static const Config shipped = [] {
+        Config config;
+        noctalia::config::seedBuiltinWidgets(config);
+        return config;
+      }();
+      if (const auto it = shipped.widgets.find(std::string(name)); it != shipped.widgets.end()) {
+        if (const auto* spec = findWidgetTypeSpec(it->second.type)) {
+          return tr(spec->labelKey);
+        }
+      }
       return std::string(name);
     }
 
@@ -555,7 +581,26 @@ namespace settings {
     return out;
   }
 
+  bool isBarStructure(std::string_view name) {
+    return name == "island_break" || name == "island_divider" || name == "clock_room";
+  }
+
   WidgetReferenceInfo widgetReferenceInfo(const Config& cfg, std::string_view name, bool includeManifestVersion) {
+    if (isBarStructure(name)) {
+      return WidgetReferenceInfo{
+          .title = name == "clock_room"   ? tr("settings.widgets.types.clock")
+              : name == "island_break"    ? tr("settings.widgets.instances.new-pill")
+                                          : tr("settings.widgets.instances.line"),
+          .detail = std::string(name),
+          .kind = WidgetReferenceKind::BuiltIn,
+      };
+    }
+    // The widgets of a bar in parts are the usual ones in another size.
+    if (const std::string base = islandBaseWidgetName(std::string(name)); base != name) {
+      WidgetReferenceInfo info = widgetReferenceInfo(cfg, base, includeManifestVersion);
+      info.detail = std::string(name);
+      return info;
+    }
     if (const auto* spec = findWidgetTypeSpec(name)) {
       if (const auto it = cfg.widgets.find(std::string(name));
           it != cfg.widgets.end() && !it->second.type.empty() && it->second.type != name) {
