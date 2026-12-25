@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <string_view>
 
 struct WallpaperAutomationConfig;
 
@@ -27,5 +28,11 @@ namespace wallpaper {
   [[nodiscard]] std::string dayPicture(
       const WallpaperAutomationConfig& pictures, DayPart part, const std::function<bool(const std::string&)>& usable
   );
+
+  // The part whose picture was shown last, kept over a login: a wallpaper picked by hand after that stays until the
+  // next part. `until` is the wall clock second that part ends.
+  [[nodiscard]] std::string keepShown(DayPart part, std::int64_t until, std::string_view picture);
+  // Whether `kept` says that `picture` was shown for `part`, which has not ended since.
+  [[nodiscard]] bool wasShown(std::string_view kept, DayPart part, std::int64_t now, std::string_view picture);
 
 } // namespace wallpaper
