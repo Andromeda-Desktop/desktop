@@ -50,7 +50,8 @@ public:
   void restoreAfterGraphicsReset(GlSharedContext& shared);
   void finishGraphicsResetRecovery() noexcept { m_graphicsResetPending = false; }
 
-  // Repaints what changed since the last frame; false when nothing changed and nothing was presented.
+  // Repaints what changed since the last frame; false when nothing was presented: nothing changed, or the frame failed
+  // (RenderTarget::pixelsForgotten()).
   bool renderScene(RenderTarget& target, Node* sceneRoot, const WallpaperMaskDrawParams* wallpaperMask = nullptr);
   // Returns false if the surface could not be made current (e.g. teardown);
   // best-effort callers may ignore it, render paths must skip the frame.

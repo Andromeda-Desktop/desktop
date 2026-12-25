@@ -48,7 +48,7 @@ public:
   bool makeCurrentNoSurface() override;
   bool beginFrame(RenderTarget& target) override;
   [[nodiscard]] int bufferAge(RenderTarget& target) override;
-  void endFrame(RenderTarget& target, std::span<const DamageRect> damage = {}) override;
+  [[nodiscard]] bool endFrame(RenderTarget& target, std::span<const DamageRect> damage = {}) override;
   [[nodiscard]] RenderGraphicsResetStatus graphicsResetStatus() override;
   void invalidateGpuResources() override;
   void abandonAfterGraphicsReset() noexcept override;
