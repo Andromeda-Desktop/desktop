@@ -87,6 +87,7 @@ protected:
   [[nodiscard]] bool takeUncommittedState() noexcept override { return std::exchange(m_uncommittedState, false); }
   [[nodiscard]] bool scalesByViewport() const noexcept override;
   void applyNativeScale() override;
+  void showEmptyPixel() override;
   [[nodiscard]] FrameStatsSink* frameStats(bool create) override;
 
   WaylandConnection& m_connection;

@@ -22,6 +22,15 @@ enum class WallpaperTransitionDirection {
   Reverse,
 };
 
+// Once the surface parks, the drawn wallpaper lives on in the compositor and its image is unloaded; rendering is held
+// in every state but Loaded.
+enum class ShownImage {
+  Loaded,
+  Parked,
+  Loading, // currentImage decodes again
+  Lost, // its file is gone: the drawn wallpaper stays until the next pick, which replaces it without a transition
+};
+
 struct WallpaperInstance {
   std::uint32_t outputName = 0;
   struct wl_output* output = nullptr;
@@ -43,6 +52,7 @@ struct WallpaperInstance {
   Color currentColor = rgba(0.0F, 0.0F, 0.0F, 1.0F);
   Color nextColor = rgba(0.0F, 0.0F, 0.0F, 1.0F);
   SharedTextureCache::Lease currentImage;
+  ShownImage shownImage = ShownImage::Loaded;
   SharedTextureCache::Lease nextImage;
   // Image still decoding; it starts the change to loadingPath once its texture is uploaded.
   SharedTextureCache::Lease loadingImage;

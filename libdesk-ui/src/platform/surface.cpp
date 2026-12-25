@@ -1178,8 +1178,8 @@ bool Surface::holdFirstFrame() {
 }
 
 void Surface::render() {
-  if (m_awaitsLanding) {
-    // The acked configure still applies: it commits without a buffer.
+  if (m_awaitsLanding || (m_renderHeld && parked())) {
+    // The acked configure still applies: it commits without a buffer, and the last frame stretches to the new size.
     if (hasNativeSurface() && std::exchange(m_configureUncommitted, false)) {
       commitNative();
     }
@@ -1642,7 +1642,13 @@ void Surface::park() {
   // The compositor keeps showing the committed frame, so its pixels stay valid: only damage draws again, and a new
   // target's buffers have no age, so that frame repaints everything.
   m_buffers = Buffers::Parked;
+  if (m_blank && hasNativeSurface()) {
+    showEmptyPixel();
+  }
   m_renderTarget.releaseBuffers();
+  if (m_parkedCallback) {
+    m_parkedCallback();
+  }
   if (m_renderContext != nullptr) {
     m_renderContext->forgetLastTarget();
   }

@@ -275,6 +275,10 @@ public:
   [[nodiscard]] RenderTarget& renderTarget() noexcept { return m_renderTarget; }
   // Gave up its render target and has drawn nothing since; the next frame that draws makes a new one.
   [[nodiscard]] bool parked() const noexcept { return m_buffers == Buffers::Parked; }
+  // Runs when the surface parks, to drop what it draws from.
+  void setParkedCallback(std::function<void()> onParked) { m_parkedCallback = std::move(onParked); }
+  // Nothing on the surface is visible now; parked, it then shows one empty pixel instead of its last frame.
+  void setBlank(bool blank) noexcept { m_blank = blank; }
   // Draws now what waited for the end of a workspace slide; input calls it.
   void land();
   [[nodiscard]] Node* sceneRoot() const noexcept { return m_sceneRoot; }
@@ -312,6 +316,8 @@ protected:
   // Commits pending state without a new buffer.
   virtual void commitNative() = 0;
   virtual void prepareNativeOverlay() {}
+  // Replaces the shown buffer with one transparent pixel, where the platform can stretch it over the surface.
+  virtual void showEmptyPixel() {}
   // True once per batch of protocol state that applies only on a commit and has not been committed yet.
   [[nodiscard]] virtual bool takeUncommittedState() noexcept { return false; }
   // Commits uncommitted state after this loop pass's renders, without waiting for a frame callback: the compositor
@@ -419,6 +425,8 @@ private:
   Timer m_restTimer;
   bool m_suspended = false;
   bool m_focused = false;
+  bool m_blank = false;
+  std::function<void()> m_parkedCallback;
   // A parked surface that moves in with its workspace: a full repaint of new buffers would cost the slide its frames.
   bool m_awaitsLanding = false;
   Timer m_landedHiddenTimer;
