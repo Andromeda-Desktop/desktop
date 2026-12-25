@@ -55,7 +55,7 @@ BEFORE_NOCTALIA='
   sleep 1.6  # real time: the mock answers a check after 1 s
   grim "$OUT/update-asks-dark.png"
   if called "Update org.inkscape.Inkscape.*"; then echo "FAIL: an app that wants more access was updated unasked"; exit 1; fi
-  "$POINTER" 1280 720 move 981 300 click 272 > /dev/null    # Allow and Update
+  "$POINTER" 1280 720 move 1103 337 click 272 > /dev/null    # Allow and Update
   wait_for "Allow and Update did not update the app" called "Update org.inkscape.Inkscape files:host"
   sleep 2
   grim "$OUT/update-allowed-dark.png"
