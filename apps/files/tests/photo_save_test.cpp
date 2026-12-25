@@ -73,6 +73,11 @@ namespace {
 
   const photo_save::Codec kCodec{.decode = decode, .encode = [](const Picture& p, Format, bool) { return jpeg(p); }};
 
+  // As the app's decoder with a slightly damaged file: the bytes are no use to it, so the file itself is read.
+  std::string read(const fs::path& file);
+  const photo_save::Codec kFromFile{.decode = [](const fs::path& file, std::string_view) { return decode(file, read(file)); },
+                                    .encode = kCodec.encode};
+
   std::string read(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), {}};
@@ -226,6 +231,18 @@ int main() {
   CHECK(copy1 && copy1->place == Place::Beside && copy1->path == photos / "Tree (edited).jpg");
   CHECK(copy2 && copy2->path == photos / "Tree (edited 2).jpg");
   CHECK(read(tree) == untouched && !photo_save::originalOf(tree));
+
+  // The next edit starts from the original's pixels, also when the decoder reads the file itself.
+  const fs::path hurt = photos / "Hurt.jpg";
+  write(hurt, untouched);
+  opened = photo_save::open(hurt, kFromFile);
+  CHECK(opened && photo_save::save(*opened, crop, false, pictures, kFromFile).has_value());
+  opened = photo_save::open(hurt, kFromFile);
+  CHECK(opened && opened->kept && opened->photo.width == 40 && opened->photo.height == 32 && opened->photo.rgba == decode(hurt, untouched)->rgba);
+  const std::string firstEdit = read(hurt);
+  Recipe same = opened->recipe;
+  CHECK(photo_save::save(*opened, same, false, pictures, kFromFile).has_value());
+  CHECK(read(hurt) == firstEdit);
 
   // A format that cannot be written back becomes a new JPEG beside it.
   const fs::path phone = photos / "IMG_1.heic";
