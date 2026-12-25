@@ -524,10 +524,6 @@ struct wlr_scene_output {
     struct wl_signal destroy;
   } events;
 
-  /** Asks the compositor for a frame event when a surface wants a frame callback but shows nothing new. NULL: such a
-   * surface makes the output commit a frame. */
-  void (*request_tick)(struct wlr_output* output);
-
   struct {
     pixman_region32_t pending_commit_damage;
     // The part of it that changes what a live blur shows, with what the blurs below spread; see backdrop_damage_ring.
@@ -653,6 +649,10 @@ struct wlr_scene_output {
     const void* built_picture;
     uint64_t built_picture_point;
   } WLR_PRIVATE;
+
+  /** Asks the compositor for a frame event when a surface wants a frame callback but shows nothing new. NULL: such a
+   * surface makes the output commit a frame. */
+  void (*request_tick)(struct wlr_output* output);
 };
 
 struct wlr_scene_timer {
