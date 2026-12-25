@@ -2126,6 +2126,13 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
 }
 
 void LockSurface::requestPower(int index) {
+  // logind refuses Restart and Shut down here while other people are logged in: only an unlocked session can ask for
+  // the administrator's password.
+  if (const auto in = std::ranges::find(m_others, true, &AuthPerson::loggedIn); index > 0 && in != m_others.end()) {
+    setPower(PowerIdle{});
+    m_powerError = i18n::tr(index == 1 ? "lockscreen.people.restart" : "lockscreen.people.shutdown", "name", in->name);
+    return;
+  }
   if (index < 0 || index > 2 || !setPower(PowerChecking{index})) {
     return;
   }

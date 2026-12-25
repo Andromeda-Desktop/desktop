@@ -487,6 +487,21 @@ void SessionActionRunner::runQueued(
   );
 }
 
+void SessionActionRunner::authorizeEnd(std::string_view action, std::function<void()> granted) const {
+  auto authorize = powerCall(action).authorize;
+  if (!authorize) {
+    DeferredCall::callLaterIfAlive(m_aliveGuard, std::move(granted));
+    return;
+  }
+  BlockingPool::instance().run([guard = std::weak_ptr<void>(m_aliveGuard), authorize = std::move(authorize),
+                                granted = std::move(granted)] {
+    nameThisThread("dsk-action");
+    if (authorize()) {
+      DeferredCall::callLaterIfAlive(guard, granted);
+    }
+  });
+}
+
 void SessionActionRunner::requestSuspend(std::function<void()> failed) const {
   runQueued({}, powerCall("suspend"), "suspend", std::move(failed));
 }

@@ -43,6 +43,9 @@ public:
   // "suspend", "reboot" or "shutdown" past other apps' block inhibitors (logind *WithFlags with
   // SD_LOGIND_SKIP_INHIBITORS); polkit may refuse it without admin rights.
   void requestPowerSkippingInhibitors(std::string_view action, std::function<void()> failed = {}) const;
+  // Asks for what a later reboot or shutdown needs, an administrator's password while other people are logged in.
+  // `granted` runs on the main loop; a dismissed prompt runs nothing.
+  void authorizeEnd(std::string_view action, std::function<void()> granted) const;
   void lockThenSuspend() const;
 
 private:

@@ -870,6 +870,7 @@ void Application::initPanelManagerAndPanels() {
       .thumbnails = &m_thumbnailService,
       .sessionGuard = &m_sessionGuard,
       .people = m_peopleService.get(),
+      .switchUser = [this](const std::string& login, const std::string& name) { switchUser(login, name); },
       .requestFirmwareReboot = [this] { m_sessionActionRunner.requestFirmwareReboot(true); },
       .softwareUpdates = [this] { return softwareUpdateService(); },
       .showToast = [this](std::string text) { m_toastOverlay.show(std::move(text)); },
@@ -964,7 +965,9 @@ void Application::initPanelManagerAndPanels() {
     launcherPanel->addProvider(std::make_unique<SessionProvider>(&m_configService, &m_sessionActionRunner));
     if (m_peopleService != nullptr) {
       launcherPanel->addProvider(
-          std::make_unique<PeopleProvider>(*m_peopleService, [this](std::string text) { m_toastOverlay.show(std::move(text)); })
+          std::make_unique<PeopleProvider>(*m_peopleService, [this](const std::string& login, const std::string& name) {
+            switchUser(login, name);
+          })
       );
     }
     launcherPanel->addProvider(std::make_unique<WebSearchProvider>(&m_compositorPlatform, &m_clipboardService));

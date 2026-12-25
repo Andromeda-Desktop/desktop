@@ -4,6 +4,7 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/ui_phase.h"
+#include "dbus/andromeda/people_service.h"
 #include "dbus/logind/logind_service.h"
 #include "dbus/logind/power_config_service.h"
 #include "dbus/portal/inhibit_portal.h"
@@ -370,6 +371,10 @@ void PowerOverlay::restoreSheet() {
   hideSurface();
   m_countPaused = false;
   show(nullptr);
+  if (!isActive() && (mode == Mode::Others || mode == Mode::Call)) {
+    hide(); // a question nobody can answer is a no
+    return;
+  }
   if (!isActive()) {
     // No output to show it on: nobody can answer, so the chosen action goes on.
     finishEnd();
@@ -436,6 +441,12 @@ void PowerOverlay::buildScene(float width, float height) {
   switch (m_mode) {
   case Mode::Choices:
     buildChoices(*m_root, s);
+    break;
+  case Mode::Others:
+    buildOthers(*m_root, s);
+    break;
+  case Mode::Call:
+    buildCall(*m_root, s);
     break;
   case Mode::Countdown:
     buildCountdown(*m_root, s);
@@ -655,6 +666,10 @@ bool PowerOverlay::onKeyboardEvent(const KeyboardEvent& event) {
       hide();
     } else if (m_mode == Mode::Countdown && enter) {
       finishEnd();
+    } else if (m_mode == Mode::Others && enter) {
+      run("suspend");
+    } else if (m_mode == Mode::Call && enter) {
+      goOnSwitch();
     }
     return true;
   }
@@ -776,9 +791,46 @@ std::vector<ToplevelInfo> PowerOverlay::openWindows() const {
   return windows;
 }
 
-void PowerOverlay::beginEnd(const std::string& action) {
-  watchGuard(true);
+std::vector<std::string> PowerOverlay::othersIn() const {
+  std::vector<std::string> names;
+  if (m_people != nullptr) {
+    for (const PeopleService::Person& person : m_people->others()) {
+      if (person.loggedIn) {
+        names.push_back(person.name);
+      }
+    }
+  }
+  return names;
+}
+
+// logind wants an administrator's password for this: asked before any window closes, so a "no" changes nothing.
+void PowerOverlay::endForOthers() {
+  const std::string action = m_endAction;
+  hide();
+  if (m_runner != nullptr) {
+    m_runner->authorizeEnd(action, [this, alive = std::weak_ptr<int>(m_aliveToken), action] {
+      if (!alive.expired() && m_mode == Mode::Choices) {
+        beginEnd(action, true);
+      }
+    });
+  }
+}
+
+void PowerOverlay::beginEnd(const std::string& action, bool authorized) {
+  m_authorized = authorized;
   m_endAction = action;
+  if (!authorized && action != "logout" && !othersIn().empty()) {
+    if (!isActive()) {
+      show(nullptr);
+    }
+    if (isActive()) {
+      setMode(Mode::Others);
+    } else {
+      kLog.warn("{} not started: other people are logged in and no screen can ask about it", action);
+    }
+    return;
+  }
+  watchGuard(true);
   // Taken before the windows close, so the next login can open the same apps again.
   m_reopenApps = m_platform != nullptr ? m_platform->runningAppIds() : std::vector<std::string>{};
   m_blockers.clear();
@@ -815,6 +867,10 @@ void PowerOverlay::beginEnd(const std::string& action) {
 }
 
 void PowerOverlay::startCountdown() {
+  if (m_authorized) {
+    finishEnd();
+    return;
+  }
   if (!isActive()) {
     show(nullptr);
   }
@@ -979,6 +1035,88 @@ namespace {
   }
 
 } // namespace
+
+void PowerOverlay::askSwitch(std::string app, std::string name, std::function<void()> go) {
+  if (m_mode != Mode::Choices) {
+    return; // a session end is under way
+  }
+  if (!isActive()) {
+    show(nullptr);
+  }
+  if (!isActive()) {
+    go();
+    return;
+  }
+  m_switch = {.app = std::move(app), .name = std::move(name), .go = std::move(go)};
+  setMode(Mode::Call);
+}
+
+void PowerOverlay::buildCall(Node& root, float s) {
+  auto card = ui::alertFrame(s, Tokens::componentDialogAlertWidth);
+  card->addChild(ui::row({.align = FlexAlign::Start}, alertIcon(s, "microphone", ColorRole::Accent)));
+  card->addChild(alertText(i18n::tr("control-center.power-menu.call.title", "app", m_switch.app), Tokens::typeTitle3, s,
+                           ColorRole::Label1));
+  card->addChild(alertText(i18n::tr("control-center.power-menu.call.body", "name", m_switch.name),
+                           Tokens::typeParagraph, s, ColorRole::Label2));
+  auto buttons = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
+  buttons->setPadding(Tokens::spaceP16 * s, 0.0F, 0.0F, 0.0F);
+  buttons->addChild(alertButton(i18n::tr("control-center.power-menu.call.stay"), ButtonVariant::Default, s,
+                                [this] { DeferredCall::callLaterIfAlive(m_aliveToken, [this] { hide(); }); }));
+  buttons->addChild(alertButton(i18n::tr("control-center.power-menu.call.switch"), ButtonVariant::Primary, s,
+                                [this] { DeferredCall::callLaterIfAlive(m_aliveToken, [this] { goOnSwitch(); }); }));
+  card->addChild(std::move(buttons));
+  m_content = root.addChild(std::move(card));
+}
+
+void PowerOverlay::goOnSwitch() {
+  if (m_mode == Mode::Call) {
+    const auto go = std::exchange(m_switch, {}).go;
+    hide();
+    go();
+  }
+}
+
+// Somebody else is still logged in: Sleep keeps everything, so it comes first and nothing counts down.
+void PowerOverlay::buildOthers(Node& root, float s) {
+  const std::vector<std::string> names = othersIn();
+  auto card = ui::alertFrame(s, Tokens::componentDialogAlertWidth);
+  card->addChild(ui::row({.align = FlexAlign::Start}, alertIcon(s, session_action::defaultGlyph(m_endAction), ColorRole::Accent)));
+  card->addChild(alertText(
+      names.size() == 1 ? i18n::tr("control-center.power-menu.others.title", "name", names.front())
+                        : i18n::tr("control-center.power-menu.others.title-many", "count", names.size()),
+      Tokens::typeTitle3, s, ColorRole::Label1
+  ));
+  card->addChild(alertText(
+      i18n::tr(m_endAction == "reboot" ? "control-center.power-menu.others.body-reboot"
+                                       : "control-center.power-menu.others.body-shutdown"),
+      Tokens::typeParagraph, s, ColorRole::Label2
+  ));
+  if (names.size() > 1) {
+    std::string list;
+    for (const std::string& name : names) {
+      list += (list.empty() ? "" : ", ") + name;
+    }
+    card->addChild(alertText(list, Tokens::typeFootnote, s, ColorRole::Label2));
+  }
+  const auto later = [this](auto action) {
+    return [this, action] { DeferredCall::callLaterIfAlive(m_aliveToken, [this, action] { action(this); }); };
+  };
+  auto sleep = ui::row({.align = FlexAlign::Center});
+  sleep->setPadding(Tokens::spaceP16 * s, 0.0F, 0.0F, 0.0F);
+  sleep->addChild(alertButton(i18n::tr("control-center.power-menu.sleep"), ButtonVariant::Primary, s,
+                              later([](PowerOverlay* self) { self->run("suspend"); })));
+  card->addChild(std::move(sleep));
+  auto buttons = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
+  buttons->addChild(alertButton(i18n::tr("control-center.power-menu.cancel"), ButtonVariant::Default, s,
+                                later([](PowerOverlay* self) { self->hide(); })));
+  buttons->addChild(alertButton(
+      i18n::tr(m_endAction == "reboot" ? "control-center.power-menu.restart-menu"
+                                       : "control-center.power-menu.shut-down-menu"),
+      ButtonVariant::Default, s, later([](PowerOverlay* self) { self->endForOthers(); })
+  ));
+  card->addChild(std::move(buttons));
+  m_content = root.addChild(std::move(card));
+}
 
 void PowerOverlay::buildCountdown(Node& root, float s) {
   auto card = ui::alertFrame(s, Tokens::componentDialogAlertWidth);
