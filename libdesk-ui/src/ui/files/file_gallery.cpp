@@ -608,7 +608,7 @@ void FileGallery::requestInfo() {
     if (alive.expired() || path != m_infoFor) {
       return; // closed, or the user moved on to another photo
     }
-    kLog.debug("gallery info for {} map {}", path.filename().string(), info.mapBgra.empty() ? "none" : info.place);
+    kLog.debug("gallery info for {} map {}", Private{path.filename().string()}, Private{info.mapBgra.empty() ? "none" : info.place});
     m_info = std::move(info);
     m_infoPending = false;
     m_mapDirty = true;

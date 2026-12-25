@@ -10,6 +10,7 @@
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
+#include "shell/bar/widgets/island_dot_window.h"
 #include "system/app_identity.h"
 #include "system/desktop_entry.h"
 #include "system/icon_resolver.h"
@@ -114,6 +115,7 @@ bool WorkspacesWidget::isWorkspaceHidden(const Workspace& workspace) const noexc
 void WorkspacesWidget::create() {
   auto container = ui::inputArea({});
   m_container = container.get();
+  m_strip = m_container->addChild(std::make_unique<Node>());
   setRoot(std::move(container));
 
   if (m_islandDots) {
@@ -252,8 +254,8 @@ void WorkspacesWidget::doUpdate(Renderer& renderer) {
       m_items.clear();
       if (m_container != nullptr) {
         m_container->setFrameSize(0.0F, 0.0F);
-        while (!m_container->children().empty()) {
-          m_container->removeChild(m_container->children().back().get());
+        while (!m_strip->children().empty()) {
+          m_strip->removeChild(m_strip->children().back().get());
         }
       }
       m_rebuildPending = true;
@@ -352,12 +354,12 @@ void WorkspacesWidget::rebuild(Renderer& renderer) {
   m_hoveredArea = nullptr;
   m_hoverOverlay = nullptr;
   m_hoverProgress = 0.0F;
-  while (!m_container->children().empty()) {
-    m_container->removeChild(m_container->children().back().get());
+  while (!m_strip->children().empty()) {
+    m_strip->removeChild(m_strip->children().back().get());
   }
   if (m_islandDots && m_animations != nullptr) {
     m_lens.setFlat(m_focusedColor);
-    m_lens.attach(*m_container, m_animations, m_isVertical, m_contentScale);
+    m_lens.attach(*m_strip, m_animations, m_isVertical, m_contentScale);
     m_lens.setZIndex(1);
   }
   m_items.clear();
@@ -699,7 +701,7 @@ void WorkspacesWidget::rebuild(Renderer& renderer) {
         requestFrameTick();
       });
     }
-    item.area = static_cast<InputArea*>(m_container->addChild(std::move(area)));
+    item.area = static_cast<InputArea*>(m_strip->addChild(std::move(area)));
     if (!entry.exiting) {
       syncItemTooltip(item, ws);
     }
@@ -737,17 +739,16 @@ void WorkspacesWidget::rebuild(Renderer& renderer) {
     } else {
       m_container->setFrameSize(0.0F, m_indicatorHeight);
     }
-  } else if (m_isVertical) {
-    m_container->setFrameSize(m_indicatorHeight, total);
   } else {
-    m_container->setFrameSize(total, m_indicatorHeight);
+    total = slideDots(total);
+    m_container->setFrameSize(m_isVertical ? m_indicatorHeight : total, m_isVertical ? total : m_indicatorHeight);
   }
 
   // Only minimal style draws the translucent per-item hover overlay.
   if (m_changeColorOnHover && isMinimal() && barCapsuleSpec().hoverHighlight) {
     ColorSpec hoverFill = widgetForegroundOr(colorSpecFromRole(ColorRole::Label1));
     hoverFill.alpha = 0.0F;
-    m_hoverOverlay = static_cast<Box*>(m_container->addChild(
+    m_hoverOverlay = static_cast<Box*>(m_strip->addChild(
         ui::box({
             .fill = hoverFill,
             .visible = false,
@@ -801,6 +802,39 @@ void WorkspacesWidget::flowItems(std::vector<Item>& items, float gap) {
   }
 }
 
+// Island dots past the seventh stay behind a window that follows the current one (island_dot_window.h). It reads the
+// widths the dots have now, so it moves with the spring or the slide that drives them. Returns the visible length.
+float WorkspacesWidget::slideDots(float total) {
+  if (!m_islandDots || isMinimal()) {
+    m_strip->setFrameSize(m_isVertical ? m_indicatorHeight : total, m_isVertical ? total : m_indicatorHeight);
+    return total;
+  }
+  float dot = 0.0F;
+  float capsule = 0.0F;
+  float weight = 0.0F;
+  float centre = 0.0F;
+  for (const auto& item : m_items) {
+    if (item.exiting || item.inactiveWidth <= 0.0F) {
+      continue;
+    }
+    dot = item.inactiveWidth;
+    capsule = item.activeWidth;
+    const float grown = std::max(0.0F, item.currentWidth - item.inactiveWidth);
+    weight += grown;
+    centre += grown * (item.currentX + item.currentWidth * 0.5F);
+  }
+  const auto window = island_dot_window::window(total, weight > 0.01F ? centre / weight : 0.0F, dot, capsule, m_gap);
+  for (auto& item : m_items) {
+    if (item.indicator != nullptr) {
+      item.indicator->setScale(island_dot_window::dotScale(window, total, item.currentX + item.currentWidth * 0.5F, dot, m_gap));
+    }
+  }
+  m_container->setClipChildren(window.length < total);
+  m_strip->setFrameSize(m_isVertical ? m_indicatorHeight : total, m_isVertical ? total : m_indicatorHeight);
+  m_strip->setPosition(m_isVertical ? 0.0F : -window.offset, m_isVertical ? -window.offset : 0.0F);
+  return window.length;
+}
+
 void WorkspacesWidget::updateContainerSize() {
   if (m_container == nullptr || m_items.empty()) {
     return;
@@ -813,7 +847,7 @@ void WorkspacesWidget::updateContainerSize() {
   }
 
   if (animating()) {
-    // The container is not clipped: it must always enclose the pills, so reserve the larger of the
+    // The container is clipped only past seven island dots: it must always enclose the pills, so reserve the larger of the
     // current and target bounds. Taking the max keeps a shrinking transition from clipping pills that
     // are still wide, and a growing one from snapping the bar wider than the pills have reached.
     float targetTotal = 0.0F;
@@ -824,6 +858,7 @@ void WorkspacesWidget::updateContainerSize() {
     }
     total = std::max(total, targetTotal);
   }
+  total = slideDots(total);
   const float nextWidth = m_isVertical ? m_indicatorHeight : total;
   const float nextHeight = m_isVertical ? total : m_indicatorHeight;
   const bool sizeChanged = m_container->width() != nextWidth || m_container->height() != nextHeight;
@@ -1289,7 +1324,7 @@ void WorkspacesWidget::finishAnimation() {
   if (m_container != nullptr && hasExitingItems) {
     for (const auto& item : m_items) {
       if (item.exiting && item.area != nullptr) {
-        m_container->removeChild(item.area);
+        m_strip->removeChild(item.area);
       }
     }
     std::erase_if(m_items, [](const Item& item) { return item.exiting; });

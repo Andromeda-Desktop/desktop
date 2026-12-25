@@ -12,8 +12,10 @@
 #include "ipc/ipc_events.h"
 #include "ipc/service_ipc.h"
 #include "application_internal.h"
+#include "calendar/calendar_ipc.h"
 #include "capture/screen_recorder.h"
 #include "cli/schema_msg.h"
+#include "shell/live_activity/live_panel.h"
 #include "shell/notification_center/notification_icon.h"
 #include "system/default_app_candidates.h"
 #include "system/desktop_entry.h"
@@ -511,12 +513,18 @@ void Application::initIpc() {
   m_ipcService.bind(noctalia::cli::msg::liveActivityStatus, [this](const std::string&) -> std::string {
     return m_liveActivity.describeActivity() + "\n";
   });
+  m_ipcService.bind(noctalia::cli::msg::livePlacesStatus, [this](const std::string&) -> std::string {
+    return m_bar.describeLivePlaces() + "\n";
+  });
+  m_ipcService.bind(noctalia::cli::msg::liveCardStatus, [this](const std::string&) -> std::string {
+    return (m_panelManager.isOpenPanel("live") && m_livePanel != nullptr ? m_livePanel->describe() : "none") + "\n";
+  });
   m_ipcService.bind(noctalia::cli::msg::liveActivityAction, [this](const std::string& args) -> std::string {
     const std::string button = StringUtils::trim(args);
-    if (button != "primary" && button != "secondary") {
-      return "error: live-activity-action takes primary or secondary\n";
+    if (button != "primary" && button != "secondary" && button != "third") {
+      return "error: live-activity-action takes primary, secondary or third\n";
     }
-    return m_liveActivity.pressActivityButton(button == "secondary") ? "ok\n" : "error: no such button\n";
+    return m_liveActivity.pressActivityButton(button) ? "ok\n" : "error: no such button\n";
   });
   m_ipcService.bind(
       noctalia::cli::msg::notificationReplyLatest, [this, latestWithAction](const std::string& args) -> std::string {
@@ -1019,6 +1027,7 @@ void Application::initIpc() {
       IpcService::HandlerOptions{.actionEditorVisibility = IpcService::ActionEditorVisibility::Hidden}
   );
 
+  registerCalendarIpc(m_ipcService, m_calendarService);
   registerSessionIpc(m_ipcService, m_sessionActionRunner, m_lockScreen, m_configService);
 
   if (powerProfiles() != nullptr) {
@@ -1266,7 +1275,7 @@ void Application::initIpc() {
 
 bool Application::runShellCommand(const std::string& command) {
   if (!process::runShell(command)) {
-    kLog.warn("command failed to launch: {}", command);
+    kLog.warn("command failed to launch: {}", Private{command});
     return false;
   }
   return true;
@@ -1275,7 +1284,7 @@ bool Application::runShellCommand(const std::string& command) {
 bool Application::runShellCommandBlocking(const std::string& command) {
   const auto result = process::runShellSync(command);
   if (!result) {
-    kLog.warn("command failed: {} exit_code={} stderr={}", command, result.exitCode, result.err);
+    kLog.warn("command failed: {} exit_code={} stderr={}", Private{command}, result.exitCode, Private{result.err});
     return false;
   }
   return true;

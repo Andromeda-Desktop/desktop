@@ -65,6 +65,7 @@
 #include "shell/osd/media_osd.h"
 #include "shell/osd/osd_overlay.h"
 #include "shell/osd/toast_overlay.h"
+#include "shell/live_activity/left_behind.h"
 #include "shell/live_activity/live_activity_island.h"
 #include "shell/osd/privacy_osd.h"
 #include "shell/panel/panel_manager.h"
@@ -93,6 +94,7 @@
 #include "system/idle_dim.h"
 #include "system/location_service.h"
 #include "system/lock_keys_service.h"
+#include "system/app_opened.h"
 #include "system/screen_time_service.h"
 #include "system/weather_service.h"
 #include "theme/desktop_theme.h"
@@ -131,8 +133,10 @@ class BluetoothService;
 class BrightnessService;
 class KeyboardBacklightService;
 class DebugService;
+class LauncherEntryWatch;
 class SessionActivityWatch;
 class AndromedaShellService;
+class CalendarBusService;
 class SystemHealthService;
 class SoftwareUpdateService;
 class SetupWizardPanel;
@@ -185,6 +189,7 @@ struct BluetoothState;
 struct NetworkState;
 struct PowerProfilesState;
 
+class LivePanel;
 namespace shelf { class ShelfPanel; }
 
 class Application {
@@ -410,7 +415,9 @@ private:
   ActivityWindow m_activityWindow;
   WallpaperWindow m_wallpaperWindow;
   std::unique_ptr<DebugService> m_debugService;
+  std::unique_ptr<LauncherEntryWatch> m_launcherEntries;
   std::unique_ptr<AndromedaShellService> m_andromedaShellService;
+  std::unique_ptr<CalendarBusService> m_calendarBusService;
   std::unique_ptr<SystemHealthService> m_systemHealthService;
   std::unique_ptr<SoftwareUpdateService> m_softwareUpdateService;
   // Owned by m_panelManager; told when m_softwareUpdateService changes.
@@ -530,6 +537,7 @@ private:
   std::shared_ptr<SoundPlayer> m_soundPlayer;
 
   ScreenTimeService m_screenTimeService;
+  AppOpened m_appOpened;
 
   GlSharedContext m_glShared;
   // Pending m_glShared.initialize() on a worker thread; destroyed before m_glShared, so it waits for the worker.
@@ -544,9 +552,15 @@ private:
   PixelStreamService m_pixelStreamService;
   ThumbnailService m_thumbnailService;
   WallpaperScanner m_wallpaperScanner;
+  LiveActivities m_liveActivities; // before every surface that reads it
+  LeftBehind m_leftBehind{[this] {
+    m_bar.refresh();
+    m_panelManager.refreshPanel("live");
+  }};
   Bar m_bar;
   Dock m_dock;
   shelf::ShelfPanel* m_shelf = nullptr; // owned by m_panelManager
+  LivePanel* m_livePanel = nullptr; // the panel manager owns it
   DesktopWidgetsController m_desktopWidgetsController;
   DesktopIcons m_desktopIcons;
   LockScreen m_lockScreen;

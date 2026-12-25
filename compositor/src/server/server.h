@@ -2,6 +2,7 @@
 #include "config/change.h"
 #include "config/value_parse.h"
 #include "core/activation_context.h"
+#include "protocols/action_trail.h"
 #include "protocols/latest_request.h"
 #include "core/animation.h"
 #include "core/application_scope.h"
@@ -1191,6 +1192,7 @@ namespace andromeda {
       std::chrono::steady_clock::time_point lastTriggered;
     };
     std::vector<BindCooldown> m_bindCooldowns;
+    trail::Repeats m_actionRepeats;
     std::unique_ptr<GlobalShortcutService> m_globalShortcutService;
     std::vector<std::string> m_activeSubmaps;
     // The last tick's instant: an output's earlier one is skipped, and several outputs can tick per vblank.
