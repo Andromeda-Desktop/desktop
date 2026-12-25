@@ -13,6 +13,10 @@ namespace noctalia::config {
 
   void seedBuiltinWidgets(Config& config);
 
+  // The Windows taskbar takes the dock's place, so it starts with the dock's apps until it has a list of its own, an
+  // empty one included. Runs once the dock is read.
+  void seedTaskbarPins(Config& config);
+
   [[nodiscard]] std::optional<WidgetSettingValue> readWidgetSettingValue(const toml::node& node);
 
   // Resolves one `[widget.<name>]` table against the config parsed so far. This
