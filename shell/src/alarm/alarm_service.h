@@ -64,6 +64,8 @@ public:
   [[nodiscard]] bool needsAwake() const;
   // When a computer that sleeps has to wake for the next ring; a little early, as waking takes a while.
   [[nodiscard]] std::optional<alarms::milliseconds> wakeTime() const;
+  // How long it waits before it looks at the clock again. nullopt = nothing to wait for.
+  [[nodiscard]] std::optional<alarms::milliseconds> checksIn() const;
   // Alarms ring on this computer while it sleeps. False after it slept through one in spite of setCanWake(true): the
   // firmware of some computers ignores the clock.
   [[nodiscard]] bool wakes() const noexcept { return m_canWake && !m_sleepsThrough; }
@@ -72,6 +74,7 @@ public:
   [[nodiscard]] nlohmann::json json() const;
   [[nodiscard]] static alarms::Settings settingsFrom(const nlohmann::json& fields, alarms::Settings settings);
 
+  // Also runs when an alarm comes close and wakeTime() or needsAwake() changes.
   void addChangeCallback(std::function<void()> callback) { m_changed.push_back(std::move(callback)); }
 
 private:
@@ -81,6 +84,13 @@ private:
   void comeBack();
   void check();
   void arm();
+  // What the system has to know about the next ring.
+  struct Wake {
+    std::optional<alarms::milliseconds> at;
+    bool stayAwake = false;
+    bool operator==(const Wake&) const = default;
+  };
+  [[nodiscard]] Wake wake() const { return {.at = wakeTime(), .stayAwake = needsAwake()}; }
   void changed();
   void save();
   void show(const alarms::Alarm& alarm);
@@ -107,6 +117,7 @@ private:
   std::optional<alarms::milliseconds> m_waitForClock;
   std::unordered_map<std::uint32_t, std::uint32_t> m_shown; // alarm id -> its notification
   std::vector<std::function<void()>> m_changed;
+  Wake m_told; // at the last change callback
   Timer m_next;
   Timer m_ringAgain;
   Timer m_popUpWait;

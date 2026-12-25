@@ -221,6 +221,27 @@ int main() {
     TEST_CHECK(alarms.snooze(wake) && !alarms.needsAwake() && alarms.wakeTime() == world.clock.wall + 9min - 15s);
     TEST_CHECK(alarms.stop(wake) && alarms.wakes());
 
+    // Awake all the time, nothing else changes: those who follow hear when it comes close, or a computer that goes to
+    // sleep in the last seconds has no wake left. It looks at both moments, not only once a minute.
+    const milliseconds next = alarms.alarms().find(wake)->next;
+    std::vector<std::pair<std::optional<milliseconds>, bool>> told;
+    alarms.addChangeCallback([&] { told.emplace_back(alarms.wakeTime(), alarms.needsAwake()); });
+    const auto look = [&](milliseconds before) {
+      told.clear();
+      world.pass(next - before - world.clock.wall);
+      alarms.onSystemResumed();
+    };
+    look(80s);
+    TEST_CHECK(told.empty() && alarms.checksIn() == 20s);
+    look(60s);
+    TEST_CHECK(told.size() == 1 && told[0] == std::pair(std::optional(next - 15s), true) && alarms.checksIn() == 45s);
+    look(30s);
+    TEST_CHECK(told.empty() && alarms.checksIn() == 15s);
+    look(15s);
+    TEST_CHECK(told.size() == 1 && told[0] == std::pair(std::optional(next), true) && alarms.checksIn() == 15s);
+    look(0s);
+    TEST_CHECK(told.size() == 1 && alarms.ringing().size() == 1 && alarms.stop(wake));
+
     // Its firmware ignores the clock: it says so, and no longer promises to wake.
     int changes = 0;
     alarms.addChangeCallback([&changes] { ++changes; });

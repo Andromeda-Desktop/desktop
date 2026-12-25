@@ -194,18 +194,40 @@ void AlarmService::check() {
     changed();
   } else {
     arm();
+    // The wait alone brought the alarm close: the computer now stays awake for it, or wakes at another time.
+    if (wake() != m_told) {
+      notify();
+    }
   }
   followRinging();
 }
 
-void AlarmService::arm() {
+std::optional<milliseconds> AlarmService::checksIn() const {
   const auto next = m_alarms.nextChange();
   if (!next.has_value()) {
+    return std::nullopt;
+  }
+  const milliseconds wall = now().wall;
+  milliseconds wait = *next - wall;
+  if (const auto ring = m_alarms.nextRing(); ring.has_value()) {
+    // wakeTime() and needsAwake() change on the way there too.
+    for (const milliseconds early : {kInAMoment, kWakeEarly}) {
+      if (const milliseconds left = *ring - early - wall; left > 0ms) {
+        wait = std::min(wait, left);
+      }
+    }
+  }
+  return std::clamp(wait, milliseconds::zero(), kLongestWait);
+}
+
+void AlarmService::arm() {
+  const auto wait = checksIn();
+  if (!wait.has_value()) {
     m_next.stop();
     return;
   }
   // The timer may fire a little early; a few milliseconds more save the second look.
-  m_next.start(std::clamp(*next - now().wall + 5ms, milliseconds::zero(), kLongestWait), [this] { check(); });
+  m_next.start(*wait + 5ms, [this] { check(); });
 }
 
 void AlarmService::save() {
@@ -221,6 +243,7 @@ void AlarmService::changed() {
 }
 
 void AlarmService::notify() {
+  m_told = wake();
   for (const auto& callback : m_changed) {
     callback();
   }
