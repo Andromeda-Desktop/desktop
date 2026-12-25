@@ -1,14 +1,17 @@
 //! Crash capture: a ring of the last log lines and a panic hook that writes the report format of the C++ handler
 //! (`protocol/crash_capture.h`) to `<dir>/<component>-<UTC time>-<pid>.txt`, read by `andromeda debug crashes`. The
-//! system service writes to `$STATE_DIRECTORY/crashes`; a user process to `$XDG_STATE_HOME/andromeda/crashes`.
+//! system service and the root helpers write to `/var/lib/andromeda-system/crashes`; a user process to
+//! `$XDG_STATE_HOME/andromeda/crashes`.
 
 use std::fmt::Write as _;
 use std::panic::PanicHookInfo;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, TryLockError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const RING_LINES: usize = 200;
+/// Reports kept of one component.
+const KEEP: usize = 10;
 
 /// The last log lines; each slot's `String` is reused, so a steady state allocates nothing per line.
 struct Ring {
@@ -121,21 +124,41 @@ pub fn init(component: &'static str) {
     }));
 }
 
-/// A root helper without a state directory of its own reports beside the system service, where the user can read it.
-fn crash_dir() -> Option<PathBuf> {
-    let set = |name| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
-    if let Some(state) = set("STATE_DIRECTORY") {
+/// Every place here is one that `andromeda debug crashes` reads. A root helper reports beside the system service, also
+/// when it has a state directory of its own.
+fn crash_dir(component: &str, root: bool, set: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
+    if component == "andromeda-system"
+        && let Some(state) = set("STATE_DIRECTORY")
+    {
         return Some(state.join("crashes"));
     }
-    if nix::unistd::geteuid().is_root() {
+    if root {
         return Some("/var/lib/andromeda-system/crashes".into());
     }
     let state = set("XDG_STATE_HOME").or_else(|| Some(set("HOME")?.join(".local/state")));
     state.map(|state| state.join("andromeda/crashes"))
 }
 
+/// Deletes all but the newest `KEEP` reports of `component`; their names sort by time. The compositor clears out only a
+/// user's reports (`protocol/run_record.h`).
+fn prune(dir: &Path, component: &str) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut reports: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    reports.retain(|path| {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        // "andromeda-system-20261112T101500Z-42.txt", not one of "andromeda-system-session".
+        let time = name.strip_prefix(component).and_then(|rest| rest.strip_prefix('-'));
+        name.ends_with(".txt") && time.is_some_and(|time| time.starts_with(|c: char| c.is_ascii_digit()))
+    });
+    reports.sort();
+    for old in reports.iter().rev().skip(KEEP) {
+        let _ = std::fs::remove_file(old);
+    }
+}
+
 fn write_report(component: &str, info: &PanicHookInfo<'_>) {
-    let Some(dir) = crash_dir() else { return };
+    let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
+    let Some(dir) = crash_dir(component, nix::unistd::geteuid().is_root(), set) else { return };
     let message = info
         .payload()
         .downcast_ref::<&str>()
@@ -150,6 +173,7 @@ fn write_report(component: &str, info: &PanicHookInfo<'_>) {
     let text = build_report(component, time, &message, &location);
     if std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, text)).is_ok() {
         eprintln!("{component}: panic, crash report: {}", path.display());
+        prune(&dir, component);
     }
 }
 
@@ -251,6 +275,40 @@ mod tests {
         assert_eq!(clean("copied \"/run/media/asha/KEYS/a\" to b"), "copied \"…");
         assert_eq!(clean("read /home/asha/.config/andromeda/a.toml"), "read /home/asha/.config/andromeda/a.toml");
         assert_eq!(clean("/usr/share/a and /sys/class/b: 3/4"), "/usr/share/a and /sys/class/b: 3/4");
+    }
+
+    #[test]
+    fn a_report_goes_where_it_is_read() {
+        let set = |name: &str| match name {
+            "STATE_DIRECTORY" => Some(PathBuf::from("/var/lib/andromeda-update")),
+            "HOME" => Some(PathBuf::from("/home/asha")),
+            _ => None,
+        };
+        let dir = |component, root| crash_dir(component, root, set);
+        assert_eq!(dir("andromeda-update-helper", true), Some("/var/lib/andromeda-system/crashes".into()));
+        assert_eq!(dir("andromeda-store", false), Some("/home/asha/.local/state/andromeda/crashes".into()));
+        // Tests give the system service a state directory of theirs.
+        assert_eq!(dir("andromeda-system", true), Some("/var/lib/andromeda-update/crashes".into()));
+        assert_eq!(crash_dir("andromeda-system", true, |_| None), Some("/var/lib/andromeda-system/crashes".into()));
+    }
+
+    #[test]
+    fn only_the_newest_reports_of_a_component_stay() -> std::io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("crash-prune-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        let report = |component: &str, day: usize| dir.join(format!("{component}-202612{day:02}T101500Z-42.txt"));
+        for day in 1..=KEEP + 3 {
+            std::fs::write(report("andromeda-system", day), "")?;
+        }
+        std::fs::write(report("andromeda-system-session", 1), "")?;
+        std::fs::write(dir.join("boot-20261201T101500Z.txt"), "")?;
+        prune(&dir, "andromeda-system");
+        let kept: Vec<bool> = (1..=KEEP + 3).map(|day| report("andromeda-system", day).exists()).collect();
+        let others = report("andromeda-system-session", 1).exists() && dir.join("boot-20261201T101500Z.txt").exists();
+        std::fs::remove_dir_all(&dir)?;
+        assert_eq!(kept, (1..=KEEP + 3).map(|day| day > 3).collect::<Vec<_>>());
+        assert!(others, "a report of another component is gone");
+        Ok(())
     }
 
     #[test]
