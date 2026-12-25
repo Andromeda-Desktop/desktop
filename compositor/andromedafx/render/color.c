@@ -347,7 +347,13 @@ static size_t color_transform_compose_collect(
 
     if (transform->type == COLOR_TRANSFORM_PIPELINE) {
       struct wlr_color_transform_pipeline* pipeline = wl_container_of(transform, pipeline, base);
-      count += color_transform_compose_collect(out, out_capacity, pipeline->transforms, pipeline->len);
+      const size_t nested = color_transform_compose_collect(out, out_capacity, pipeline->transforms, pipeline->len);
+      const size_t stored = nested < out_capacity ? nested : out_capacity;
+      if (stored > 0) {
+        out += stored;
+        out_capacity -= stored;
+      }
+      count += nested;
     } else {
       if (out_capacity > 0) {
         *out = wlr_color_transform_ref(transform);
