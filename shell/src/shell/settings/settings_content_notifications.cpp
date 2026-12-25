@@ -267,6 +267,14 @@ namespace settings {
     if (const auto* apps = page.row("notification.filter"); apps != nullptr) {
       addApps(content, page, *apps);
     }
+
+    auto levels = pieces::pairs(scale);
+    page.line(*levels, page.row("osd.enabled"), text("levels-on"));
+    page.line(*levels, page.row("osd.position"), text("levels-place"));
+    if (!levels->children().empty()) {
+      content.addChild(pieces::heading(text("levels"), scale));
+      content.addChild(std::move(levels));
+    }
   }
 
 } // namespace settings
