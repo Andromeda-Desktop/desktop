@@ -28,7 +28,8 @@ for page in range(2):
         c.set_source_rgb(0, 0, 1); c.rectangle(0, 0, 40, 842); c.fill()
     c.set_source_rgb(0, 0, 0); c.set_font_size(15)
     for i in range(33):
-        c.move_to(80, 80 + i * 21); c.show_text("The trail leaves the road at the stone arch and drops to the river.")
+        # Lines of three lengths: a highlight of lines all alike is one tall mark, and its round ends reach the strip.
+        c.move_to(80, 80 + i * 21); c.show_text("The trail leaves the road at the stone arch and drops to the river."[:60 + i % 3 * 3])
     c.show_page()
 s.finish()
 PY
