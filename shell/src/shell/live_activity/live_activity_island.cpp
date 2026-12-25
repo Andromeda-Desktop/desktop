@@ -1,5 +1,6 @@
 #include "shell/live_activity/live_activity_island.h"
 
+#include "shell/announcer.h"
 #include "shell/notification_center/quiet_menu.h"
 #include "ui/controls/context_menu_popup.h"
 #include "i18n/i18n.h"
@@ -92,6 +93,26 @@ namespace {
     return {.normal = normal, .hover = active, .pressed = active, .disabled = normal};
   }
 
+  // A transport control that rests without a fill.
+  Button::ButtonPalette ghostPalette() {
+    Button::ButtonPalette palette = livePalette();
+    palette.normal.bg = clearColorSpec();
+    palette.disabled.bg = clearColorSpec();
+    return palette;
+  }
+
+  Button::ButtonPalette accentPalette() {
+    const Button::ButtonStateColors normal{
+        .bg = colorSpecFromRole(ColorRole::Accent), .border = clearColorSpec(), .label = colorSpecFromRole(ColorRole::OnAccent)
+    };
+    const Button::ButtonStateColors active{
+        .bg = colorSpecFromRole(ColorRole::Accent, 0.85F), .border = clearColorSpec(), .label = colorSpecFromRole(ColorRole::OnAccent)
+    };
+    return {.normal = normal, .hover = active, .pressed = active, .disabled = normal};
+  }
+
+  constexpr float kMeterHeight = 24.0F;
+  constexpr float kMeterBar = 3.0F;
   // The destructive states of rulebook 9.5. The mixed fills are plain colours: set it again after a palette change.
   Button::ButtonPalette destructivePalette(const Node* node) {
     constexpr float kStateMix = 0.08F;
@@ -341,6 +362,68 @@ void LiveActivityIsland::setActivity(std::optional<LiveActivity> activity) {
   Queue::Step step = m_queue.setActivity(bannerCovered());
   step.changed = true;
   apply(step);
+  syncActivityHold();
+  Announcer::instance().status(m_activity.has_value() ? std::string_view(m_activity->title) : std::string_view());
+}
+
+void LiveActivityIsland::placeLevels(Instance& inst, const std::array<float, 6>& levels) {
+  if (inst.meter == nullptr) {
+    return;
+  }
+  for (std::size_t i = 0; i < inst.meterBar.size(); ++i) {
+    const float h = kMeterBar + std::clamp(levels[i], 0.0F, 1.0F) * (kMeterHeight - kMeterBar);
+    // Paint-only: a layout pass would rebuild the whole island content ten times a second.
+    inst.meterBar[i]->setFrameSize(kMeterBar, h);
+    inst.meterBar[i]->setPosition(static_cast<float>(i) * 2.0F * kMeterBar, std::round((kMeterHeight - h) * 0.5F));
+  }
+}
+
+void LiveActivityIsland::setLevels(const std::array<float, 6>& levels) {
+  if (!m_activity.has_value() || !m_activity->levels.has_value()) {
+    return;
+  }
+  m_activity->levels = levels;
+  m_shown.levels = levels;
+  for (auto& inst : m_instances) {
+    if (inst->surface != nullptr && inst->morph.shown() == Face::Live) {
+      placeLevels(*inst, levels);
+      inst->surface->requestRedraw();
+    }
+  }
+}
+
+void LiveActivityIsland::openSpeedMenu(Instance& inst) {
+  if (!m_activity.has_value() || !m_activity->transport.has_value() || inst.morph.shown() != Face::Live) {
+    return;
+  }
+  const LiveActivity::Transport& transport = *m_activity->transport;
+  std::vector<ContextMenuControlEntry> entries;
+  entries.reserve(transport.speeds.size());
+  for (std::size_t i = 0; i < transport.speeds.size(); ++i) {
+    entries.push_back({.id = static_cast<std::int32_t>(i), .label = transport.speeds[i], .radio = true,
+                       .toggleState = i == transport.chosen ? 1 : 0});
+  }
+  if (m_quietMenu == nullptr) {
+    m_quietMenu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
+  }
+  m_quietMenu->setShadowConfig(m_config->config().shell.shadow);
+  m_quietMenu->setOnActivate([this, pick = transport.pick](const ContextMenuControlEntry& entry) {
+    if (entry.id >= 0 && pick) {
+      pick(static_cast<std::size_t>(entry.id));
+    }
+  });
+  float x = 0.0F;
+  float y = 0.0F;
+  Node::absolutePosition(inst.speed, x, y);
+  m_quietMenu->open(ContextMenuPopupRequest{
+      .entries = std::move(entries),
+      .minMenuWidth = Tokens::componentMenuFixedWidth * inst.scale * 0.5F,
+      .contentScale = inst.scale,
+      .anchor = ContextMenuPopup::pointerAnchor(static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)),
+      .parent = PopupParent{.surface = inst.surface.get(), .output = m_wayland->outputId(inst.output)},
+      .pointerParentSurface = inst.surface.get(),
+      .placement = ContextMenuPopup::pointerPlacement(),
+  });
 }
 
 void LiveActivityIsland::setExtraSources(
@@ -504,6 +587,10 @@ void LiveActivityIsland::apply(Queue::Step step) {
       syncBannerClose(*inst);
       inst->surface->requestLayout();
     }
+    if (m_queue.mode() == Queue::Mode::Banner && m_banner.has_value()) {
+      Announcer::instance().banner(m_banner->id, m_banner->title, m_banner->body, m_banner->critical);
+    }
+    rowsChanged();
   }
   if (step.osd == Queue::TimerCmd::Start) {
     syncOsdPause();
@@ -851,7 +938,10 @@ void LiveActivityIsland::retireInstance(std::unique_ptr<Instance> instance, bool
     instance->surface->setFrameTickCallback({});
     instance->surface->setPresenceChangedCallback({});
     instance->surface->setInputRegion({});
+    instance->shellKeyboard = LayerShellKeyboard::None;
+    syncKeyboard(*instance);
   }
+  rowsChanged();
   if (!animate) {
     m_transition.forget(id);
     return;
@@ -1937,6 +2027,8 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
     );
   };
 
+  auto liveCircle = iconCircle(&inst.icon, kIcon);
+  inst.iconTile = liveCircle.get();
   auto content = ui::row(
       {
           .align = FlexAlign::Center,
@@ -1945,7 +2037,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
           .width = inst.width,
           .height = kHeight,
       },
-      iconCircle(&inst.icon, kIcon),
+      std::move(liveCircle),
       ui::column(
           {.align = FlexAlign::Stretch, .flexGrow = 1.0F},
           std::move(title),
@@ -1958,6 +2050,21 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
               .height = kProgressHeight,
           })
       ),
+      ui::row({.out = &inst.meter, .align = FlexAlign::Center, .gap = kMeterBar, .height = kMeterHeight}),
+      ui::button({
+          .out = &inst.textAction,
+          .text = std::string(),
+          .fontSize = Tokens::typeFootnote.size,
+          .paddingH = Tokens::spaceP12,
+          .radius = Tokens::spaceP12,
+          .height = Tokens::spaceP24,
+          .onClick =
+              [this] {
+                if (m_activity.has_value() && m_activity->textAction.has_value() && m_activity->textAction->run) {
+                  m_activity->textAction->run();
+                }
+              },
+      }),
       ui::button({
           .out = &inst.secondary,
           .glyph = "bell-off",
@@ -1991,8 +2098,57 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   inst.subtitle->setLineHeight(Tokens::typeFootnote.line);
   inst.secondary->setCustomPalette(livePalette());
   inst.action->setCustomPalette(livePalette());
-  inst.faceNode[static_cast<std::size_t>(Face::Live)] = content.get();
-  tint->addChild(std::move(content));
+  for (Box*& bar : inst.meterBar) {
+    bar = static_cast<Box*>(inst.meter->addChild(ui::box({
+        .fill = colorSpecFromRole(ColorRole::Accent),
+        .radius = kMeterBar * 0.5F,
+        .width = kMeterBar,
+        .height = kMeterBar,
+    })));
+  }
+
+  const auto transportButton = [this](Button** out, std::string_view glyph, std::function<void()> LiveActivity::Transport::* press) {
+    return ui::button({
+        .out = out,
+        .glyph = std::string(glyph),
+        .glyphSize = Tokens::componentIslandIcon,
+        .radius = kButton * 0.5F,
+        .width = kButton,
+        .height = kButton,
+        .onClick = [this, press] {
+          if (m_activity.has_value() && m_activity->transport.has_value() && (*m_activity->transport).*press) {
+            ((*m_activity->transport).*press)();
+          }
+        },
+    });
+  };
+  auto face = ui::column(
+      {.align = FlexAlign::Stretch, .width = inst.width},
+      std::move(content),
+      ui::row(
+          {.out = &inst.transport, .align = FlexAlign::Center, .gap = kPadding, .paddingH = kPadding, .height = kButton},
+          ui::button({
+              .out = &inst.speed,
+              .text = std::string(),
+              .fontSize = Tokens::typeFootnote.size,
+              .radius = Tokens::spaceP12,
+              .height = Tokens::spaceP24,
+              .onClick = [this, instPtr = &inst] { openSpeedMenu(*instPtr); },
+          }),
+          ui::spacer(),
+          transportButton(&inst.back, "media-prev", &LiveActivity::Transport::back),
+          transportButton(&inst.pause, "media-pause", &LiveActivity::Transport::toggle),
+          transportButton(&inst.forward, "media-next", &LiveActivity::Transport::forward),
+          ui::spacer(),
+          ui::row({.out = &inst.speedBalance})
+      )
+  );
+  inst.speed->setCustomPalette(livePalette());
+  inst.back->setCustomPalette(ghostPalette());
+  inst.pause->setCustomPalette(accentPalette());
+  inst.forward->setCustomPalette(ghostPalette());
+  inst.faceNode[static_cast<std::size_t>(Face::Live)] = face.get();
+  tint->addChild(std::move(face));
 
   // Media hover face.
   const auto player = [this]() -> std::optional<MprisPlayerInfo> {
@@ -2608,11 +2764,38 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   if (!a.secondaryGlyph.empty()) {
     inst.secondary->setGlyph(a.secondaryGlyph);
   }
-  // The text takes what the icon, the bar, the buttons and their gaps leave.
+  inst.meter->setVisible(a.levels.has_value());
+  inst.meter->setParticipatesInLayout(a.levels.has_value());
+  if (a.levels.has_value()) {
+    placeLevels(inst, *a.levels);
+  }
+  inst.iconTile->setFill(colorSpecFromRole(a.quiet ? ColorRole::Fill2 : ColorRole::Accent));
+  inst.icon->setColor(colorSpecFromRole(a.quiet ? ColorRole::Label1 : ColorRole::OnAccent));
+  inst.textAction->setVisible(a.textAction.has_value());
+  inst.textAction->setParticipatesInLayout(a.textAction.has_value());
+  float textAction = 0.0F;
+  if (a.textAction.has_value()) {
+    inst.textAction->setText(a.textAction->label);
+    inst.textAction->setCustomPalette(a.textAction->primary ? accentPalette() : livePalette());
+    inst.textAction->layout(renderer);
+    textAction = inst.textAction->width() + Tokens::componentIslandGroupGap;
+  }
+  inst.transport->setVisible(a.transport.has_value());
+  inst.transport->setParticipatesInLayout(a.transport.has_value());
+  if (a.transport.has_value()) {
+    inst.speed->setText(a.transport->speed);
+    inst.pause->setGlyph(a.transport->paused ? "media-play" : "media-pause");
+    inst.speed->layout(renderer);
+    inst.speedBalance->setMinWidth(inst.speed->width());
+  }
+  // The text takes what the icon, the bar, the buttons, the level and their gaps leave.
   const bool showBar = inst.progress->visible();
   const int buttons = (a.actionGlyph.empty() ? 0 : 1) + (a.secondaryGlyph.empty() ? 0 : 1);
+  const float meter = a.levels.has_value()
+      ? static_cast<float>(2 * inst.meterBar.size() - 1) * kMeterBar + Tokens::componentIslandGroupGap
+      : 0.0F;
   const float liveFixed = 2.0F * kPadding + kIcon + static_cast<float>(1 + buttons) * Tokens::componentIslandGroupGap
-      + static_cast<float>(buttons) * kButton;
+      + static_cast<float>(buttons) * kButton + meter + textAction;
   inst.title->setMaxWidth(std::max(0.0F, inst.liveWidth - liveFixed));
   inst.subtitle->setMaxWidth(std::max(0.0F, inst.liveWidth - liveFixed));
   inst.title->layout(renderer);
@@ -2624,7 +2807,9 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.subtitle->setMaxWidth(w - liveFixed);
     const float column = Tokens::typeHeadline.line + (inst.subtitle->visible() ? Tokens::typeFootnote.line : 0.0F)
         + (showBar ? 2.0F * kProgressHeight : 0.0F);
-    inst.faceHeight[static_cast<std::size_t>(Face::Live)] = ceil4(2.0F * kPadding + column);
+    // The controls are a second row under the first, which keeps its height.
+    inst.faceHeight[static_cast<std::size_t>(Face::Live)] =
+        a.transport.has_value() ? kHeight + kButton + kPadding : ceil4(2.0F * kPadding + column);
   }
 
   // Media hover face.
@@ -2865,6 +3050,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.from = inst.to;
   }
   syncDsk(inst, true, !inst.morph.settled());
+  rowsChanged();
 }
 
 bool LiveActivityIsland::prepareRestChange(Instance& inst, const std::array<RestPart, kRestParts>& before, bool lane) {
@@ -3796,10 +3982,22 @@ void LiveActivityIsland::setBannerHover(Instance& inst, bool hover) {
 
 // Hovering the banner pauses its timeout; leaving restarts it with the resume time.
 void LiveActivityIsland::syncBannerHover(Instance& inst) {
-  inst.bannerHover = inst.pointerOver && inst.morph.shown() == Face::Banner;
+  // The keyboard on the banner holds it as a resting pointer does.
+  inst.bannerHover =
+      (inst.pointerOver || inst.shellKeyboard != LayerShellKeyboard::None) && inst.morph.shown() == Face::Banner;
   syncBannerClose(inst);
   syncBannerPause();
   syncOsdPause();
+  syncActivityHold();
+}
+
+void LiveActivityIsland::syncActivityHold() {
+  if (!m_activity.has_value() || !m_activity->held) {
+    return;
+  }
+  m_activity->held(std::ranges::any_of(m_instances, [](const auto& i) {
+    return i->pointerOver || i->shellKeyboard != LayerShellKeyboard::None;
+  }));
 }
 
 // The banner timer resumes with at least component.notification.resume_ms once neither the pointer nor a held reply keeps it.
@@ -3851,7 +4049,7 @@ void LiveActivityIsland::setReplyPhase(ReplyPhase phase, Instance* inst) {
   const auto keepsKeyboard = [](ReplyPhase p) { return p == ReplyPhase::Typing || p == ReplyPhase::Failed; };
   if (live(was.inst) && keepsKeyboard(was.phase) && (!keepsKeyboard(m_reply.phase) || m_reply.inst != was.inst)) {
     was.inst->inputDispatcher.setFocus(nullptr);
-    was.inst->surface->setKeyboardInteractivity(LayerShellKeyboard::None);
+    syncKeyboard(*was.inst);
   }
   if (m_reply.phase == ReplyPhase::Typing && live(m_reply.inst) && (fresh || was.phase != ReplyPhase::Typing)) {
     Instance& typing = *m_reply.inst;
@@ -3860,7 +4058,8 @@ void LiveActivityIsland::setReplyPhase(ReplyPhase phase, Instance* inst) {
       m_reply.focused = m_wayland != nullptr && m_wayland->lastKeyboardSurface() == typing.surface->wlSurface();
       // Exclusive only takes the keyboard; on demand once the surface has it (onKeyboardFocus), so a click elsewhere
       // or a covering OSD or activity never locks the keyboard on the island.
-      typing.surface->setKeyboardInteractivity(m_reply.focused ? LayerShellKeyboard::OnDemand : LayerShellKeyboard::Exclusive);
+      m_reply.keyboard = m_reply.focused ? LayerShellKeyboard::OnDemand : LayerShellKeyboard::Exclusive;
+      syncKeyboard(typing);
     }
     if (fresh || m_reply.focused) {
       typing.inputDispatcher.setFocus(typing.bannerReplyInput->inputArea());
@@ -3918,7 +4117,8 @@ void LiveActivityIsland::onKeyboardFocus(wl_surface* surface, bool entered) {
   m_reply.focused = entered;
   Instance& inst = *m_reply.inst;
   if (entered) {
-    inst.surface->setKeyboardInteractivity(LayerShellKeyboard::OnDemand);
+    m_reply.keyboard = LayerShellKeyboard::OnDemand;
+    syncKeyboard(inst);
   }
   inst.inputDispatcher.setFocus(entered && m_reply.phase == ReplyPhase::Typing ? inst.bannerReplyInput->inputArea() : nullptr);
   inst.surface->requestRedraw();
@@ -3967,6 +4167,93 @@ void LiveActivityIsland::onKeyboardEvent(const KeyboardEvent& event) {
   Instance& inst = *m_reply.inst;
   inst.inputDispatcher.keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
   inst.surface->requestRedraw();
+}
+
+LiveActivityIsland::KeyboardOwner LiveActivityIsland::keyboardOwner(const Instance& inst) const {
+  if (m_reply.inst == &inst && (m_reply.phase == ReplyPhase::Typing || m_reply.phase == ReplyPhase::Failed)) {
+    return KeyboardOwner::ReplyField;
+  }
+  return inst.shellKeyboard != LayerShellKeyboard::None ? KeyboardOwner::ShellFocus : KeyboardOwner::None;
+}
+
+void LiveActivityIsland::syncKeyboard(Instance& inst) {
+  LayerShellKeyboard mode = LayerShellKeyboard::None;
+  switch (keyboardOwner(inst)) {
+  case KeyboardOwner::ReplyField:
+    mode = m_reply.keyboard;
+    break;
+  case KeyboardOwner::ShellFocus:
+    mode = inst.shellKeyboard;
+    break;
+  case KeyboardOwner::None:
+    break;
+  }
+  inst.surface->setKeyboardInteractivity(mode);
+}
+
+void LiveActivityIsland::holdKeyboard(wl_surface* surface, LayerShellKeyboard mode) {
+  for (auto& inst : m_instances) {
+    if (inst->surface == nullptr || inst->surface->wlSurface() != surface) {
+      continue;
+    }
+    inst->shellKeyboard = mode;
+    syncKeyboard(*inst);
+    syncBannerHover(*inst);
+    inst->surface->requestRedraw();
+    return;
+  }
+}
+
+void LiveActivityIsland::rowsChanged() {
+  if (m_rowsChanged) {
+    m_rowsChanged();
+  }
+}
+
+std::vector<ShellFocusSurfaces::Row> LiveActivityIsland::focusRows(wl_output* output) {
+  std::vector<Row> rows;
+  for (auto& inst : m_instances) {
+    if (inst->output != output || inst->surface == nullptr || inst->sceneRoot == nullptr) {
+      continue;
+    }
+    Row row{.surface = inst->surface->wlSurface(), .dispatcher = &inst->inputDispatcher, .index = 0, .items = {}};
+    const auto add = [&row](const Button* button) { row.items.push_back(button->inputArea()); };
+    if (inst->morph.shown() == Face::Banner && m_banner.has_value()) {
+      const ReplyPhase reply =
+          m_reply.inst == inst.get() && m_reply.id == m_banner->id ? m_reply.phase : ReplyPhase::Off;
+      const std::size_t actions =
+          reply == ReplyPhase::Sent ? 0 : std::min(m_banner->actions.size(), inst->bannerActions.size());
+      for (std::size_t i = 0; i < actions; ++i) {
+        // While a reply is typed the field stands where its button was, so the focus returns to that button.
+        if (reply != ReplyPhase::Off && m_banner->actions[i].first == kInlineReplyKey) {
+          row.items.push_back(inst->bannerReplyInput->inputArea());
+        } else {
+          add(inst->bannerActions[i]);
+        }
+      }
+      add(inst->bannerClose); // hidden until the keyboard or the pointer holds the banner
+    } else if (inst->morph.shown() == Face::Live && m_activity.has_value()) {
+      row.index = 1;
+      if (m_activity->textAction.has_value()) {
+        add(inst->textAction);
+      }
+      if (!m_activity->secondaryGlyph.empty()) {
+        add(inst->secondary);
+      }
+      if (!m_activity->actionGlyph.empty()) {
+        add(inst->action);
+      }
+      if (m_activity->transport.has_value()) {
+        for (const Button* button : {inst->speed, inst->back, inst->pause, inst->forward}) {
+          add(button);
+        }
+      }
+    }
+    if (!row.items.empty()) {
+      rows.push_back(std::move(row));
+    }
+  }
+  return rows;
 }
 
 // The close button closes the notification (it leaves the notification center); the banner Returns into the island.
@@ -4079,15 +4366,18 @@ std::string LiveActivityIsland::describeActivity() const {
     }
     return out;
   };
+  // A button with words stands where a primary glyph would.
   return field(m_activity->title) + "|" + field(m_activity->subtitle) + "|" + field(m_activity->secondaryGlyph) + "|"
-      + field(m_activity->actionGlyph);
+      + field(m_activity->textAction.has_value() ? m_activity->textAction->label : m_activity->actionGlyph);
 }
 
 bool LiveActivityIsland::pressActivityButton(bool secondary) {
   if (!m_activity.has_value()) {
     return false;
   }
-  const auto& action = secondary ? m_activity->secondaryAction : m_activity->action;
+  const auto& action = secondary                ? m_activity->secondaryAction
+      : m_activity->textAction.has_value() ? m_activity->textAction->run
+                                           : m_activity->action;
   if (!action) {
     return false;
   }

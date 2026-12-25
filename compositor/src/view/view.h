@@ -182,6 +182,8 @@ namespace andromeda {
     // Hides the capture tree behind a black rectangle of the window's size, so a window capture shows no content,
     // while any mapped surface of the window (its subsurfaces and popups included) is secure (dsk_surface_v1.set_secure).
     void refreshCaptureHidden();
+    // dsk_surface_v1.set_capture_excluded: output captures leave the window and its shadow out.
+    void setCaptureExcluded(bool excluded);
     // The last refreshCaptureHidden result; IPC windows report it as capture_blocked (the share picker's lock tile).
     [[nodiscard]] bool captureBlocked() const { return m_captureBlocked; }
     // Watches a popup's surface tree, so a subsurface that maps or unmaps in it refreshes the capture.
@@ -406,6 +408,14 @@ namespace andromeda {
     // Continues a running animateTo on `spring` at this speed, px per second.
     void carryPosition(const SpringConfig& spring, double speedX, double speedY);
     void setPosition(int x, int y);
+    // The on-screen keyboard's lift (KeyboardLift): the frame is shown this many pixels higher than its place. It is an
+    // offset of the scene node alone: layoutX() and layoutY(), what is saved and what the client is told keep the place.
+    [[nodiscard]] bool liftable() const;
+    void setLift(int pixels);
+    [[nodiscard]] int lift() const { return m_liftShift; }
+    [[nodiscard]] bool liftSettled() const { return !m_lift.animating(); }
+    // Makes the place shown the window's place and ends the lift, for a move by hand. Returns how far it was lifted.
+    int adoptLift();
     // True once a placement has put the node somewhere; an unpositioned tile is opening and has no `from` box.
     [[nodiscard]] bool positioned() const { return m_positioned; }
     // Record the authoritative layout slot origin without moving the node. An established view's workspace motion or an
@@ -483,8 +493,9 @@ namespace andromeda {
     // The size a float episode lands on: the remembered floating size, else the
     // last size the client acked, was configured with, or was assigned.
     [[nodiscard]] std::array<int, 2> floatingRestoreSize() const;
-    // The home output's usable area.
+    // The home output's areas: where a float keeps its place, and what a maximized one fills.
     [[nodiscard]] wlr_box floatingUsableArea() const;
+    [[nodiscard]] wlr_box maximizedUsableArea() const;
     // `usable` less the margin a maximized tile keeps (struts, then gap and border), so the border stays on screen.
     // A client capped below that box by its maximum size keeps the capped size, centered in it. `titleBar` stands in
     // for titleBarHeight() before map, when the window's title bar mode and workspace are not set yet.
@@ -508,7 +519,8 @@ namespace andromeda {
     // The usable area an opening window is sized against: the target output's,
     // then its full layout box, then whatever sits under the cursor. A hotplug
     // race can leave an output with no usable area computed yet.
-    [[nodiscard]] wlr_box openingUsableArea(Output* targetOutput) const;
+    // `floats`: for a window that opens floating and not maximized.
+    [[nodiscard]] wlr_box openingUsableArea(Output* targetOutput, bool floats) const;
     // Record the floating position as a fraction of the current usable area,
     // so a cross-output move can land the window proportionally. No-op when tiled.
     void rememberFloatingPosition();
@@ -627,6 +639,12 @@ namespace andromeda {
 
     // Move the frame, and a lent shadow with it.
     void setScenePosition(int x, int y);
+    [[nodiscard]] wlr_box homeArea(bool floats) const;
+    // Move the frame node by the part of the lift it does not carry yet; applyLift() presents the window there too.
+    void moveLift();
+    void applyLift();
+    // Ends the lift at once, for a window that leaves the screen or its own placement.
+    void dropLift();
     // Shared by both constructors once the role pointer is set.
     void initCommon();
     // Role mechanism behind the opening and configure paths.
@@ -1321,6 +1339,8 @@ namespace andromeda {
     DeferredActivation m_deferredActivation;
     AnimatedValue m_posX;
     AnimatedValue m_posY;
+    AnimatedValue m_lift;
+    int m_liftShift = 0; // the part of m_lift the frame node carries
     AnimatedValue m_fade;
     bool m_customFade = false;
     AnimatedColor m_borderColorAnim;

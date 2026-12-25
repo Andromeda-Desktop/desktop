@@ -123,6 +123,16 @@ struct wlr_scene_plane_test {
   uint64_t scanned;
 };
 
+/** What a built frame holds for captures of nodes excluded from them. */
+enum wlr_scene_capture_exclusion {
+  // No excluded node in the frame, or the build did not ask to hide any.
+  WLR_SCENE_CAPTURE_EXCLUSION_NONE,
+  // Imports of the frame's buffer read a copy without the excluded nodes.
+  WLR_SCENE_CAPTURE_EXCLUSION_HIDDEN,
+  // The frame shows excluded nodes and has no copy without them: captures must not read it.
+  WLR_SCENE_CAPTURE_EXCLUSION_FAILED,
+};
+
 /** Whether a frame scanned a client buffer out directly, and if not, the first reason it could not. */
 enum wlr_scene_direct_scanout_status {
   WLR_SCENE_DIRECT_SCANOUT_ACTIVE,
@@ -648,6 +658,7 @@ struct wlr_scene_output {
     // Identity only: the same for the latest built state.
     const void* built_picture;
     uint64_t built_picture_point;
+    enum wlr_scene_capture_exclusion capture_exclusion;
   } WLR_PRIVATE;
 
   /** Asks the compositor for a frame event when a surface wants a frame callback but shows nothing new. NULL: such a
@@ -682,6 +693,15 @@ void wlr_scene_node_destroy(struct wlr_scene_node* node);
  * implicitly disabled as well.
  */
 void wlr_scene_node_set_enabled(struct wlr_scene_node* node, bool enabled);
+/**
+ * Leave this node and its children out of captures. The display draws them as
+ * usual; they never occlude what lies under them, so a capture can show it.
+ */
+void wlr_scene_node_set_capture_excluded(struct wlr_scene_node* node, bool excluded);
+/**
+ * Whether the node or one of its ancestors is left out of captures.
+ */
+bool wlr_scene_node_capture_excluded(struct wlr_scene_node* node);
 /**
  * Set the position of the node relative to its parent.
  */
@@ -1574,6 +1594,11 @@ wlr_scene_output_direct_scanout_status(const struct wlr_scene_output* scene_outp
 const char* wlr_scene_output_overlay_refusal(const struct wlr_scene_output* scene_output);
 
 /**
+ * What the latest built frame holds for captures of excluded nodes (options.hide_capture_excluded).
+ */
+enum wlr_scene_capture_exclusion wlr_scene_output_capture_exclusion(const struct wlr_scene_output* scene_output);
+
+/**
  * The buffer the latest frame scanned out, or NULL. Valid only until the scene changes, so read it right after
  * wlr_scene_output_build_state().
  */
@@ -1641,6 +1666,12 @@ struct wlr_scene_output_state_options {
    * frame for it.
    */
   bool effect_capture_pending;
+
+  /**
+   * A capture will read this frame and some node is excluded from captures. With one of those visible, the scene
+   * composes a copy without it for captures; the display is unchanged.
+   */
+  bool hide_capture_excluded;
 
   // Failed animation capture/composition must reject the whole output state.
   bool require_animation_success;

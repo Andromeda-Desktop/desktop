@@ -1,12 +1,14 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
 
 namespace sdbus {
   class IConnection;
+  class IProxy;
 }
 
 // The one owner of D-Bus caller identity (AR8): handlers ask here who sent the message being processed.
@@ -29,6 +31,11 @@ struct BusCaller {
 
 // The identity of process `pid` (a Wayland client's, from the compositor); nullopt when its root cannot be read.
 [[nodiscard]] std::optional<BusCaller> processCaller(std::uint32_t pid);
+
+// The process behind bus peer `name`, to find an application by the pid the compositor names; it identifies no caller
+// (busCaller does). `daemon` is the bus daemon's object on that bus and owns the pending reply. Throws sdbus::Error
+// when the question cannot be sent.
+void findPeerPid(sdbus::IProxy& daemon, const std::string& name, std::function<void(std::optional<std::uint32_t>)> done);
 
 // True when `sender` (a unique name) owns `name` now. Blocks for one bus round trip; zero uses the bus timeout.
 [[nodiscard]] bool isNameOwner(

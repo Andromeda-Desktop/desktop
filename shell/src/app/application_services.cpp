@@ -55,6 +55,9 @@
 #include "dbus/appmenu/app_menu_registrar.h"
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/session_bus.h"
+#include "app/picture_text_features.h"
+#include "app/speech_features.h"
+#include "shell/announcer.h"
 #include "shell/hover_click/hover_click_panel.h"
 #include "shell/osd/accessibility_osd.h"
 #include "shell/lockscreen/lock_client.h"
@@ -78,6 +81,7 @@
 #include "launcher/plugin_launcher_provider.h"
 #include "launcher/session_provider.h"
 #include "launcher/wallpaper_provider.h"
+#include "launcher/web_search_provider.h"
 #include "launcher/window_provider.h"
 #include "net/url_open.h"
 #include "notification/notifications.h"
@@ -310,6 +314,25 @@ void Application::syncLiveActivity() {
         activity.actionDestructive = true;
         activity.since = call->since;
       }
+      m_liveActivity.setActivity(std::move(activity));
+      return;
+    }
+  }
+  // What became of copied text answers the user's last act; a script download rests behind speech.
+  if (m_pictureText) {
+    if (auto activity = m_pictureText->notice()) {
+      m_liveActivity.setActivity(std::move(activity));
+      return;
+    }
+  }
+  if (m_speech) {
+    if (auto activity = m_speech->activity()) {
+      m_liveActivity.setActivity(std::move(activity));
+      return;
+    }
+  }
+  if (m_pictureText) {
+    if (auto activity = m_pictureText->download()) {
       m_liveActivity.setActivity(std::move(activity));
       return;
     }
@@ -1051,6 +1074,7 @@ void Application::initStyleThemeAndWayland() {
       const auto& config = m_configService.config();
       m_settingsPortal->setScales(config.accessibility.uiScale, config.accessibility.textScale, config.shell.cornerRadiusScale);
       m_settingsPortal->setLanguage(config.shell.lang);
+      m_settingsPortal->setPictureText(config.shell.pictureText.keepLineBreaks, config.shell.pictureText.selectInViewer);
       m_settingsPortal->publish();
     };
     publishAppSettings();
@@ -1248,6 +1272,8 @@ void Application::reconcileOutputSurfaces() {
   m_pluginLayerHost.onOutputChange();
   if (m_hoverClickPanel)
     m_hoverClickPanel->sync();
+  if (m_speech)
+    m_speech->onOutputsChanged();
 }
 
 void Application::initWaylandCallbacks() {
@@ -1359,6 +1385,7 @@ void Application::initWaylandCallbacks() {
     }
     if (m_accessibilityFollow == nullptr) {
       m_accessibilityFollow = std::make_unique<AccessibilityFollow>(
+          m_accessibilityBus,
           [this](std::uint32_t source, std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height) {
             m_wayland.sendZoomRect(source, x, y, width, height);
           }
@@ -2084,6 +2111,7 @@ void Application::initEarlySessionBusAndTray() {
     m_lockClient = std::make_unique<LockClient>(*m_bus);
     m_lockScreen.setRemote(m_lockClient.get());
     AtspiBridge::instance().start(m_bus->connection(), "andromeda-shell");
+    Announcer::instance().setHidden([this] { return m_lockScreen.isActive(); });
   } catch (const std::exception& e) {
     // i18n is initialized later, in initStyleThemeAndWayland(), so hold the reason
     // and report it once translations are available.
@@ -2507,7 +2535,24 @@ void Application::initSessionBusServices() {
       m_andromedaShellService = std::make_unique<AndromedaShellService>(
           *m_bus, m_notificationManager, m_calculator, [this](bool on) { return setOutputPower(on); },
           [this] { return m_compositorPlatform.allOutputsOff(); },
-          [this] { return m_lockScreen.lockFromPhone(); }
+          [this] { return m_lockScreen.lockFromPhone(); },
+          AndromedaShellService::TextActions{
+              .searchWeb =
+                  [this](const std::string& text, const std::string& activationToken) {
+                    if (m_lockScreen.isActive()) {
+                      return false;
+                    }
+                    return WebSearchProvider(&m_compositorPlatform).search(text, activationToken);
+                  },
+              .readText =
+                  [this](const std::string& text) {
+                    if (m_lockScreen.isActive() || !m_speech) {
+                      return false;
+                    }
+                    m_speech->readAloud(text);
+                    return true;
+                  },
+          }
       );
     } catch (const std::exception& e) {
       kLog.warn("org.andromeda.Shell1 disabled: {}", e.what());

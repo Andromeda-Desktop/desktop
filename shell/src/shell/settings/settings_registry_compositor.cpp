@@ -145,6 +145,21 @@ namespace settings {
       add(KeyboardHelp, "input.accessibility.mouse_keys_speed", std::move(speed), "mouse keys pointer speed");
       toggle(KeyboardHelp, "input.accessibility.accessibility_shortcuts", "shift gestures sticky slow keys shortcut");
 
+      if (constexpr std::string_view kReader = "input.accessibility.screen_reader"; has(kReader)) {
+        const std::string labelKey = compositorLabelKey(kReader);
+        const bool installed = process::commandExists("orca");
+        const std::string key = shortcutFor(compositor, "screen-reader-toggle");
+        entries.push_back(makeEntry(
+            Accessibility, {}, tr(labelKey + ".label"),
+            !installed      ? tr(labelKey + ".description-missing")
+                : key.empty() ? tr(labelKey + ".description")
+                              : tr(labelKey + ".description-key", "key", key),
+            compositorSettingPath(kReader), ToggleSetting{.checked = isOn(kReader), .enabled = installed},
+            "accessibility assistive screen reader orca blind speak voiceover"
+        ));
+      }
+      toggle(Accessibility, "input.accessibility.large_text", "large text under the pointer magnify words low vision");
+
       if (toggle(HoverClick, "input.accessibility.hover_click", "hover to click dwell pointer")) {
         if (openPage) {
           entries.push_back(makeEntry(

@@ -356,6 +356,10 @@ namespace andromeda {
          KeybindAction::FpsOverlayToggle},
         {"keyboard-layout-next", "", "Switch one keyboard to its next configured layout",
          KeybindAction::KeyboardLayoutNext},
+        {"keyboard-layout-next-or-launcher", "", "Switch typing language; with only one, open launcher",
+         KeybindAction::KeyboardLayoutNextOrLauncher},
+        {"keyboard-layout-set", "<layout>", "Switch to the configured layout with this name",
+         KeybindAction::KeyboardLayoutSet, ActionArgKind::KeyboardLayout},
         {"layout-master-count-decrease", "", "Demote the last master window to the stack",
          KeybindAction::LayoutMasterCountDecrease},
         {"layout-master-count-increase", "", "Promote the first stack window to master",
@@ -392,6 +396,7 @@ namespace andromeda {
          KeybindAction::ScratchpadWindowShowNext, ActionArgKind::OptionalScratchpad},
         {"scratchpad-window-show-previous", "[<scratchpad>]", "Show only the previous scratchpad window",
          KeybindAction::ScratchpadWindowShowPrevious, ActionArgKind::OptionalScratchpad},
+        {"screen-reader-toggle", "", "Turn the screen reader on or off", KeybindAction::ScreenReaderToggle},
         {"screencast-clear", "", "Pause the screencast and stop following", KeybindAction::ScreenCastClear},
         {"screencast-follow-output", "", "Follow the focused output", KeybindAction::ScreenCastFollowOutput},
         {"screencast-follow-stop", "", "Stop following and keep the current target",
@@ -811,6 +816,13 @@ namespace andromeda {
           return true;
         }
         break;
+      case ActionArgKind::KeyboardLayout:
+        if (takeActionArg(value, spec, arg)) {
+          output.action = spec.action;
+          output.payload = KeyboardLayoutArg{.name = std::string(arg)};
+          return true;
+        }
+        break;
       case ActionArgKind::OptionalOutput:
         if (value == spec.name) {
           output.action = spec.action;
@@ -1069,6 +1081,19 @@ namespace andromeda {
     auto& emoji = add(KeybindAction::Shell, XKB_KEY_period, WLR_MODIFIER_ALT);
     emoji.payload = SpawnArg{.command = "panel-toggle launcher /emo"};
     emoji.repeat = false;
+    for (const auto& [key, command] : {
+             std::pair{XKB_KEY_r, "read-aloud"},
+             std::pair{XKB_KEY_l, "captions-toggle"},
+             std::pair{XKB_KEY_v, "dictate-toggle"},
+         }) {
+      auto& speech = add(KeybindAction::Shell, key, WLR_MODIFIER_ALT);
+      speech.payload = SpawnArg{.command = command};
+      speech.repeat = false;
+    }
+    // Keyboard focus into the bar and dock, and back.
+    auto& focusShell = add(KeybindAction::Shell, XKB_KEY_F2);
+    focusShell.payload = SpawnArg{.command = "focus-shell"};
+    focusShell.repeat = false;
     add(KeybindAction::WindowConsumeFromLeft, XKB_KEY_comma, WLR_MODIFIER_CTRL);
     add(KeybindAction::WindowConsumeFromRight, XKB_KEY_period, WLR_MODIFIER_CTRL);
     add(KeybindAction::WindowCyclePrimaryExtent, XKB_KEY_r);
@@ -1087,6 +1112,9 @@ namespace andromeda {
     Keybind& zoomToggle = add(KeybindAction::ZoomToggle, XKB_KEY_8, WLR_MODIFIER_ALT);
     zoomToggle.repeat = false;
     zoomToggle.allowWhenLocked = true;
+    Keybind& screenReader = add(KeybindAction::ScreenReaderToggle, XKB_KEY_s, WLR_MODIFIER_ALT);
+    screenReader.repeat = false;
+    screenReader.allowWhenLocked = true;
 
     for (int index = 0; index < 9; ++index) {
       const uint32_t digit = XKB_KEY_1 + static_cast<uint32_t>(index);
@@ -1270,6 +1298,11 @@ namespace andromeda {
         return withArg(output->output);
       }
       return spec->argKind == ActionArgKind::OptionalOutput ? name : std::string();
+    case ActionArgKind::KeyboardLayout:
+      if (const auto* layout = payloadIf<KeyboardLayoutArg>(bind)) {
+        return withArg(layout->name);
+      }
+      return {};
     case ActionArgKind::OptionalScratchpad:
       if (const auto* scratchpad = payloadIf<ScratchpadArg>(bind)) {
         return withArg(scratchpad->name);

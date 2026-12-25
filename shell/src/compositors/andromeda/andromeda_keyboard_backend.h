@@ -21,6 +21,7 @@ public:
 
   [[nodiscard]] bool isAvailable() const noexcept;
   [[nodiscard]] bool cycleLayout() const;
+  [[nodiscard]] bool setLayout(const std::string& name) const;
   [[nodiscard]] std::optional<KeyboardLayoutState> layoutState() const;
   [[nodiscard]] std::optional<std::string> currentLayoutName() const;
 

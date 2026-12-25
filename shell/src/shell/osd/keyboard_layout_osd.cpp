@@ -21,11 +21,11 @@ namespace {
   }
 
   OsdContent makeLayoutContent(const std::string& layoutName, const Config&) {
-    return makeKeyboardLayoutContent(formatKeyboardLayoutLabel(layoutName, KeyboardLayoutDisplayMode::Short));
+    return makeKeyboardLayoutContent(formatKeyboardLayoutLabel(layoutName, KeyboardLayoutDisplayMode::Full));
   }
 
   OsdContent makeInputMethodContent(const FcitxInputMethodState& state, const Config&) {
-    return makeKeyboardLayoutContent(resolveInputMethodLabel(state.label, KeyboardLayoutDisplayMode::Short));
+    return makeKeyboardLayoutContent(resolveInputMethodLabel(state.label, KeyboardLayoutDisplayMode::Full));
   }
 
 } // namespace

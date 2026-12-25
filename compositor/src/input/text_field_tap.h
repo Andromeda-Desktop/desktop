@@ -6,24 +6,65 @@
 
 namespace andromeda {
 
-  // Tells a finger tap that put the caret in a text field from every other touch. A client answers such a tap by
-  // enabling its text input or committing it again, before or shortly after the finger lifts; a tap on a button does
-  // neither. Times are milliseconds of one monotonic clock.
+  // Tells a tap that put the caret in a text field from every other press. A client answers such a tap by enabling its
+  // text input or committing it again, before or shortly after the lift; a tap on a button does neither. Times are
+  // milliseconds of one monotonic clock.
   class TextFieldTap {
   public:
     static constexpr double kSlop = 12.0;
     static constexpr std::uint64_t kHoldMs = 500;
     static constexpr std::uint64_t kAnswerMs = 400;
 
-    // `client` only tells clients apart.
-    void down(const void* client, std::int32_t id, double x, double y, std::uint64_t now) {
+    // What presses; the values are dsk_shell_v1.text_input_tap bits.
+    enum class Contact : std::uint32_t { Finger = 1, Pen = 2, Pointer = 4 };
+    // The press ids of the pen tip and the left button; fingers count from 0.
+    static constexpr std::int32_t kPenId = -2;
+    static constexpr std::int32_t kPointerId = -3;
+
+    // The Contact bits whose taps count. Another set drops the tap in flight.
+    void ask(std::uint32_t contacts) {
+      if (contacts != m_asked) {
+        m_asked = contacts;
+        cancel();
+      }
+    }
+
+    // True the first time.
+    [[nodiscard]] bool penUsed() {
+      if (m_penUsed) {
+        return false;
+      }
+      m_penUsed = true;
+      return true;
+    }
+
+    [[nodiscard]] bool asked(Contact contact) const { return (m_asked & static_cast<std::uint32_t>(contact)) != 0; }
+
+    // Whether text inputs have to be followed so that a tap can be noticed.
+    [[nodiscard]] bool follows(bool touchScreen) const {
+      return (touchScreen && asked(Contact::Finger)) || (m_penUsed && asked(Contact::Pen)) || asked(Contact::Pointer);
+    }
+
+    // `client` only tells clients apart. False when the shell did not ask for this contact.
+    bool down(Contact contact, const void* client, std::int32_t id, double x, double y, std::uint64_t now) {
+      if (!asked(contact)) {
+        return false;
+      }
       m_tap.reset();
       if (m_touch.has_value()) {
         // Two fingers scroll or zoom.
         m_touch->id = kNoId;
-        return;
+        return true;
       }
       m_touch = Touch{.client = client, .id = id, .x = x, .y = y, .at = now};
+      return true;
+    }
+
+    // A press that ends without a lift the client got.
+    void drop(std::int32_t id) {
+      if (m_touch.has_value() && (m_touch->id == id || m_touch->id == kNoId)) {
+        m_touch.reset();
+      }
     }
 
     void motion(std::int32_t id, double x, double y) {
@@ -106,6 +147,8 @@ namespace andromeda {
 
     std::optional<Touch> m_touch;
     std::optional<Touch> m_tap;
+    std::uint32_t m_asked = static_cast<std::uint32_t>(Contact::Finger);
+    bool m_penUsed = false;
   };
 
 } // namespace andromeda

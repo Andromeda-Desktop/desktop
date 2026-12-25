@@ -4,6 +4,7 @@
 #include "drop_job_handoff.h"
 #include "core/blocking_pool.h"
 #include "i18n/i18n.h"
+#include "image_loader.h" // the destructor of the text decoder
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 #include "server_url.h"
@@ -2696,6 +2697,7 @@ void FilesWindow::showItemMenu(std::size_t index, float sceneX, float sceneY, Ap
         "file-zip");
     add("file.extract-here");
     add("edit.copy", {}, "copy");
+    add("file.copy-text", {}, "text-recognition");
     add("edit.cut", {}, "scissors");
     add("file.duplicate");
     add("file.copy-to", {}, "folder-plus");
@@ -3137,7 +3139,7 @@ void FilesWindow::hidePlace(const FileBrowser::Place& place) {
   kLog.debug("sidebar hides {}", row);
   m_toast.show(i18n::tr("files.toast.place-hidden", "name", row == "tags" ? i18n::tr("files.menu.tags") : place.label),
                i18n::tr("files.window.undo"), [show] { show(true); });
-  m_toastTimer.start(kToastTime, [this] { m_toast.hide(); });
+  startToastTimer();
   syncToast();
 }
 
@@ -6026,14 +6028,27 @@ void FilesWindow::showOperationError(const std::string& reason, std::function<vo
   showToast(i18n::tr("files.job.start-failed", "error", reason), false, std::move(retry));
 }
 
-void FilesWindow::showToast(std::string text, bool undo, std::function<void()> retry) {
+void FilesWindow::showToast(std::string text, bool undo, std::function<void()> retry, std::string actionLabel) {
   if (undo) {
     m_toast.show(std::move(text), i18n::tr("files.window.undo"), [this] { this->undo(); });
   } else {
-    m_toast.show(std::move(text), i18n::tr("files.getinfo.retry"), std::move(retry));
+    m_toast.show(
+        std::move(text), actionLabel.empty() ? i18n::tr("files.getinfo.retry") : std::move(actionLabel), std::move(retry)
+    );
   }
-  m_toastTimer.start(kToastTime, [this] { m_toast.hide(); });
+  startToastTimer();
   syncToast();
+}
+
+// A running Copy Text takes the notice back once the one over it is gone.
+void FilesWindow::startToastTimer() {
+  m_toastTimer.start(kToastTime, [this] {
+    if (m_copyText) {
+      showCopyTextProgress();
+    } else {
+      m_toast.hide();
+    }
+  });
 }
 
 // Out of the current event: the button of the message it replaces may be what runs.

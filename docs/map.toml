@@ -39,6 +39,30 @@ test = "compositor/tests/unit/zoom_view.cpp"
 build = "compositor"
 
 [[feature]]
+name = "accessibility: read aloud, live captions, voice typing"
+keywords = ["read aloud", "speech", "captions", "subtitles", "dictation", "voice typing", "tts"]
+module = "shell"
+entry = ["shell/src/app/speech_features.cpp", "shell/src/speech/read_aloud.cpp", "shell/src/speech/live_captions.cpp", "shell/src/speech/voice_typing.cpp", "shell/src/shell/captions/captions_panel.cpp"]
+test = "shell/tests/read_aloud_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "accessibility: large text under the pointer"
+keywords = ["large text", "large_text", "text under the pointer", "at-spi client", "accessibility bus"]
+module = "shell"
+entry = ["shell/src/shell/large_text/large_text.cpp", "shell/src/system/accessibility_text.cpp", "shell/src/system/accessibility_bus.cpp"]
+test = "shell/tests/accessibility_text_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "accessibility: keyboard reach and announcements"
+keywords = ["focus-shell", "keyboard reach", "super+f2", "bar keyboard", "dock keyboard", "announce", "announcer", "screen reader"]
+module = "shell"
+entry = ["shell/src/shell/focus/shell_focus.cpp", "shell/src/shell/focus/shell_focus_model.cpp", "shell/src/shell/announcer.cpp"]
+test = "shell/tests/shell_focus_test.cpp"
+build = "shell"
+
+[[feature]]
 name = "input: gestures"
 keywords = ["gesture", "swipe", "pinch", "touchpad", "gestures"]
 module = "compositor"
@@ -380,6 +404,14 @@ keywords = ["dock", "taskbar", "task bar", "app dock", "pinned apps"]
 module = "shell"
 entry = ["shell/src/shell/dock/dock.cpp", "shell/src/shell/dock/dock_model.cpp", "shell/src/shell/dock/pinned_apps.cpp"]
 test = "tests/e2e/taskbar_show_desktop.sh"
+build = "shell"
+
+[[feature]]
+name = "typing language: switching"
+keywords = ["typing language", "language switcher", "input source", "keyboard layout", "super+space", "win+space"]
+module = "shell"
+entry = ["shell/src/shell/bar/widgets/keyboard_layout_widget.cpp", "shell/src/shell/keyboard_layout_label.cpp", "shell/src/shell/osd/keyboard_layout_osd.cpp", "compositor/src/input/keyboard_layout.cpp"]
+test = "compositor/tests/harness/checks/input/typing_language.sh"
 build = "shell"
 
 [[feature]]
@@ -1152,6 +1184,22 @@ keywords = ["trash", "recycle", "delete", "archive", "zip", "tar", "extract", "c
 module = "system"
 entry = ["system/crates/andromeda-fileops/src/trash.rs", "system/crates/andromeda-fileops/src/archive.rs"]
 test = "tests/e2e/files_archive.sh"
+build = "system"
+
+[[feature]]
+name = "Speech1 service (read aloud, captions, voice typing, speech models)"
+keywords = ["speech", "speech1", "read aloud", "tts", "captions", "dictation", "voice typing", "espeak", "voice model", "model download"]
+module = "system"
+entry = ["system/crates/andromeda-speech/src/service/mod.rs", "system/crates/andromeda-models/src/lib.rs", "system/crates/andromeda-speech/src/child/mod.rs", "system/data/org.andromeda.Speech1.xml", "system/data/speech-models.toml"]
+test = "system/crates/andromeda-speech/tests"
+build = "system"
+
+[[feature]]
+name = "PictureText1 service (the text in pictures, OCR models)"
+keywords = ["picture text", "picturetext1", "ocr", "copy text", "text recognition", "screen text", "paddleocr"]
+module = "system"
+entry = ["system/crates/andromeda-picture-text/src/service/mod.rs", "system/crates/andromeda-picture-text/src/child/engine.rs", "system/crates/andromeda-service/src/store.rs", "system/data/org.andromeda.PictureText1.xml", "system/data/picture-text-models.toml"]
+test = "system/crates/andromeda-picture-text/tests"
 build = "system"
 
 [[feature]]

@@ -15,9 +15,9 @@ struct SessionActionHooks {
   AsyncHook onLogout;
   AsyncHook onReboot;
   AsyncHook onShutdown;
-  // Armed before Noctalia-initiated suspend so PrepareForSleep can skip lock-before-sleep.
-  std::function<void()> onBeforePlainSuspend;
-  std::function<void()> onPlainSuspendAborted;
+  // Around requestSuspendWithoutLock only: PrepareForSleep then skips lock-before-sleep once.
+  std::function<void()> onBeforeUnlockedSuspend;
+  std::function<void()> onUnlockedSuspendAborted;
 };
 
 class SessionActionRunner {
@@ -35,7 +35,10 @@ public:
   [[nodiscard]] bool lock() const;
   // Power requests run on a worker thread, one at a time (a request while one runs is ignored). `failed` runs on
   // the main loop when the request could not start.
+  // Lock Before Sleep decides whether the session locks first, as for every sleep the session does not start.
   void requestSuspend(std::function<void()> failed = {}) const;
+  // For an idle rule with lock_before_suspend = false, the one sleep that goes past Lock Before Sleep.
+  void requestSuspendWithoutLock() const;
   void requestReboot(std::function<void()> failed = {}) const;
   void requestShutdown(std::function<void()> failed = {}) const;
   void requestHibernate(std::function<void()> failed = {}) const;
@@ -49,8 +52,8 @@ private:
   struct PowerCall {
     // Runs on any thread: it holds copies and never touches the runner.
     std::function<bool()> call;
-    // A plain suspend arms the lock-before-sleep skip on the main loop first.
-    bool plainSuspend = false;
+    // Arms the lock-before-sleep skip on the main loop first.
+    bool skipsLock = false;
     // Runs on a worker thread before the hooks; false stops the request so no hook runs for a refused or dismissed
     // authorization prompt. Unset where the call needs none.
     std::function<bool()> authorize;

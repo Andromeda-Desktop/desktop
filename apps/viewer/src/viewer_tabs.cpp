@@ -30,6 +30,8 @@ namespace viewer {
 
   namespace {
 
+    constexpr auto kToastTime = std::chrono::seconds(5);
+
     // A Documents row: glyph and ellipsized name; also the drag ghost of a document row.
     std::unique_ptr<Flex> documentRow(std::string glyph, std::string text, bool on, ColorRole ink, ColorSpec fill,
                                       float width, float s) {
@@ -48,8 +50,9 @@ namespace viewer {
 
   } // namespace
 
-  ViewerTabs::ViewerTabs(AppLoop& loop, AppWindow& window, StateStore& state)
-      : m_loop(loop), m_window(window), m_state(state), m_split(window, splitCallbacks()) {
+  ViewerTabs::ViewerTabs(AppLoop& loop, AppWindow& window, StateStore& state, TextShared& text)
+      : m_loop(loop), m_window(window), m_state(state), m_text(text), m_split(window, splitCallbacks()),
+        m_toast(window.animations(), [this] { m_window.invalidate(); }, [this] { syncToast(); }) {
     // A job that ends gives its room to the other shown documents' queues.
     m_budget.released = [this](ViewerWindow* from) {
       DeferredCall::callLater([this, from, alive = std::weak_ptr<bool>(m_alive)] {
@@ -106,6 +109,7 @@ namespace viewer {
         tab->syncFindButton();
       }
       m_split.resize(width, height);
+      m_toast.resize(width, height);
       if (!m_split.split() && active() != nullptr) {
         m_docs.at(*m_set.focused())->followSize(width, height);
       }
@@ -133,6 +137,7 @@ namespace viewer {
   }
 
   ViewerTabs::~ViewerTabs() {
+    m_toast.close();
     if (m_dropSurface != nullptr) {
       if (DragAndDrop* dnd = m_loop.wayland().dragAndDrop()) {
         dnd->clearTarget(m_dropSurface);
@@ -191,10 +196,13 @@ namespace viewer {
   }
 
   std::uint64_t ViewerTabs::add(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group) {
-    auto tab = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget);
+    auto tab = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget, m_text);
     const std::uint64_t id = m_nextId++;
     tab->setTitleChanged([this] { updateTitle(); });
     tab->setRebuild([this, id](unsigned parts) { schedulePane(id, parts); });
+    tab->setToast([this](std::string text, std::string actionLabel, std::function<void()> action) {
+      showToast(std::move(text), std::move(actionLabel), std::move(action));
+    });
     tab->open(path, file, group);
     if (ViewerWindow* old = active() != nullptr ? active() : m_blank.get()) {
       old->detach();
@@ -206,6 +214,18 @@ namespace viewer {
     m_set.apply(tab_event::Open{id});
     changed();
     return id;
+  }
+
+  void ViewerTabs::textSettingsChanged() {
+    for (auto& [id, doc] : m_docs) {
+      doc->textSettingsChanged();
+    }
+  }
+
+  void ViewerTabs::textDropped(const std::vector<TextKey>& keys) {
+    for (auto& [id, doc] : m_docs) {
+      doc->textDropped(keys);
+    }
   }
 
   ViewerWindow* ViewerTabs::active() const {
@@ -352,6 +372,7 @@ namespace viewer {
     m_window.rebuildHeaderAccessory();
     m_window.updateInPlace([this](Renderer& renderer) {
       std::vector<std::unique_ptr<Node>> removed;
+      m_toast.detach(); // its capsule leaves with the other children
       while (!m_slot->children().empty()) {
         removed.push_back(m_slot->removeChild(m_slot->children().back().get()));
       }
@@ -359,6 +380,7 @@ namespace viewer {
       removed.clear();
       const auto [width, height] = m_window.contentSize();
       fillSlot(renderer, width, height);
+      m_toast.attach(*m_slot, renderer, m_window.uiScale(), width, height);
       m_slot->markLayoutDirty();
     });
     m_window.rebuildSidebar();
@@ -620,18 +642,36 @@ namespace viewer {
     m_closed.clear(); // the window dropped the old scene before this build
     registerDropTarget();
     syncImmersive();
+    m_toast.detach();
     if (active() == nullptr) {
       m_slot = nullptr;
       m_split.reset();
       if (!m_blank) {
-        m_blank = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget);
+        m_blank = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget, m_text);
       }
       return m_blank->build(renderer, width, height);
     }
     auto slot = ui::column({.align = FlexAlign::Stretch, .width = width, .height = height});
     m_slot = slot.get();
     fillSlot(renderer, width, height);
+    m_toast.attach(*slot, renderer, m_window.uiScale(), width, height);
     return slot;
+  }
+
+  void ViewerTabs::showToast(std::string text, std::string actionLabel, std::function<void()> action) {
+    m_toast.show(std::move(text), std::move(actionLabel), std::move(action));
+    m_toastTimer.start(kToastTime, [this] { m_toast.hide(); });
+    syncToast();
+  }
+
+  // Out of the current event: the button of the message it replaces may be what runs.
+  void ViewerTabs::syncToast() {
+    DeferredCall::callLaterIfAlive(m_alive, [this] {
+      m_window.updateInPlace([this](Renderer& renderer) {
+        const std::unique_ptr<Node> old = m_toast.sync(renderer);
+        m_window.input().forgetDetached(); // while the old capsule still lives
+      });
+    });
   }
 
   // Concept C (.agent/DESIGN-viewer.md "Chrome v2"): search, Documents, then the switch and its list. The order is fixed:

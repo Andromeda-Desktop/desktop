@@ -19,6 +19,8 @@ public:
 
   [[nodiscard]] virtual bool isAvailable() const noexcept = 0;
   [[nodiscard]] virtual bool cycleLayout() const = 0;
+  // `name` is one of layoutState()'s.
+  [[nodiscard]] virtual bool setLayout(const std::string& name) const = 0;
   [[nodiscard]] virtual std::optional<KeyboardLayoutState> layoutState() const = 0;
   [[nodiscard]] virtual std::optional<std::string> currentLayoutName() const = 0;
 

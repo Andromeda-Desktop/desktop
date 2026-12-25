@@ -38,6 +38,7 @@
 #include <deque>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -174,6 +175,8 @@ namespace andromeda {
   class AssistKeyboard;
   class AssistPointer;
   class HoverClicker;
+  class LargeTextReader;
+  class ScreenReader;
   class Magnifier;
   class Cursor;
   class EisInput;
@@ -208,6 +211,7 @@ namespace andromeda {
   class PopupReturn;
   class Keyboard;
   class KeyboardLeds;
+  class KeyboardLift;
   class LayerSurface;
   class Output;
   class Overview;
@@ -262,6 +266,8 @@ namespace andromeda {
     [[nodiscard]] AssistKeyboard* assistKeyboard() const { return m_assistKeyboard.get(); }
     // Null while hover to click is off.
     [[nodiscard]] HoverClicker* hoverClicker() const { return m_hoverClicker.get(); }
+    [[nodiscard]] LargeTextReader* largeText() const { return m_largeText.get(); }
+    [[nodiscard]] ScreenReader* screenReader() const { return m_screenReader.get(); }
     [[nodiscard]] Magnifier& magnifier() const { return *m_magnifier; }
     [[nodiscard]] AssistPointer& assistPointer();
     [[nodiscard]] bool physicalInputDevice(const wlr_input_device* device) const;
@@ -333,6 +339,7 @@ namespace andromeda {
     [[nodiscard]] wlr_output_layout* outputLayout() const { return m_outputLayout; }
     [[nodiscard]] wlr_scene_output_layout* sceneLayout() const { return m_sceneLayout; }
     [[nodiscard]] InputMethodRelay* inputMethodRelay() const { return m_inputMethodRelay.get(); }
+    [[nodiscard]] KeyboardLift* keyboardLift() const { return m_keyboardLift.get(); }
     [[nodiscard]] Seat* seat() const { return m_seat.get(); }
     [[nodiscard]] Cursor* cursor() const { return m_cursor.get(); }
     [[nodiscard]] EffectRegistry& effects() { return m_effects; }
@@ -521,9 +528,13 @@ namespace andromeda {
     // True while a client waits to read `output`'s next committed buffer: an image-copy session on the output, or a
     // pending screencopy or export-dmabuf frame.
     [[nodiscard]] bool outputCaptureListening(const wlr_output* output) const;
+    // A capture waits to take the output's next buffer itself, past the renderer that would read its capture copy.
+    [[nodiscard]] bool outputExportPending(const wlr_output* output) const;
     // Lock the next group on one physical keyboard, then synchronize matching
     // named layouts across the remaining keyboards.
     bool cycleKeyboardLayout();
+    // Switch to a named layout through a compatible physical keyboard; false when none has it.
+    bool setKeyboardLayout(std::string_view layout);
     // A physical keyboard changed groups through real input. It becomes the
     // canonical source for IPC state and compatible keyboard synchronization.
     void keyboardLayoutChanged(Keyboard* origin);
@@ -592,6 +603,12 @@ namespace andromeda {
     // Null when no bind matched or its action declined. A throttled bind still
     // returns its chord so the caller can consume the press.
     std::optional<Keybind> handleMouseBind(uint32_t button, uint32_t modifiers, bool* actionExecuted = nullptr);
+    // Forks a program the session runs for itself into its own scope under app.slice, where app launches get theirs;
+    // it runs without one when the scope cannot be made. As forkChild: the pid, or -1 and errno.
+    [[nodiscard]] pid_t
+    forkInOwnScope(std::string_view name, const char* description, const std::function<void()>& child);
+    // The virtual terminal this key asks for; 0 for any other key.
+    [[nodiscard]] static unsigned vtSwitchTarget(uint32_t keysym, uint32_t modifiers);
     bool handleVtSwitch(uint32_t keysym, uint32_t modifiers);
     // The modifier-only bind that a lone tap of this key would run now.
     [[nodiscard]] const Keybind* modifierTapBind(std::span<const uint32_t> keysyms, uint32_t modifiers) const;
@@ -626,6 +643,8 @@ namespace andromeda {
     void setOutputMirror(Output& target, Output* source);
     [[nodiscard]] DesktopOutputManager* desktopOutputManager() const { return m_desktopOutputManager.get(); }
     [[nodiscard]] bool isSessionShell(const wl_client* client);
+    // Marks the scene trees of the surfaces dsk_surface_v1 leaves out of captures; `changed` may have lost its mark.
+    void syncCaptureExclusion(wlr_surface* changed = nullptr);
     [[nodiscard]] DesktopShell* desktopShell() const { return m_desktopShell.get(); }
     [[nodiscard]] const BackgroundEffectManager* backgroundEffects() const { return m_backgroundEffects.get(); }
     [[nodiscard]] DskSurfaceManager* dskSurfaces() const { return m_dskSurfaces.get(); }
@@ -650,7 +669,7 @@ namespace andromeda {
     Workspace* displacedWorkspaceDestination(
         const std::shared_ptr<const DisplacedWorkspace>& home, Output* preferred, Output* excluded = nullptr
     );
-    [[nodiscard]] wlr_box usableAreaAt(double lx, double ly) const;
+    [[nodiscard]] wlr_box usableAreaAt(double lx, double ly, bool floats) const;
     void updateOutputManagerConfig();
     // Change logical desktop membership through the same atomic transaction as
     // wlr-output-management. Unlike DPMS, this displaces and restores views.
@@ -906,8 +925,6 @@ namespace andromeda {
     };
     static void destroyPendingVirtualKeyboard(PendingVirtualKeyboard* pending);
     void syncKeyboardLayout(Keyboard* source);
-    // Restore a remembered named layout through a compatible physical keyboard.
-    bool setKeyboardLayout(std::string_view layout);
     void addPointer(wlr_input_device* device);
     void addTouch(wlr_input_device* device);
     struct TabletDevice {
@@ -970,6 +987,10 @@ namespace andromeda {
     // Recompile every keyboard's keymap from the current config and system keymap.
     void applyKeyboardConfig();
     void applyAssistConfig();
+    void startGatedScope(
+        const std::string& unit, pid_t pid, int gateWrite, const char* description,
+        std::optional<std::uint64_t> cpuWeight, std::chrono::steady_clock::time_point requested
+    );
     // Re-read the system keymap on a worker when the config uses it; applies the keyboard config when it changed.
     void refreshSystemKeymapAsync();
     bool adoptSystemKeymap(XkbNames names);
@@ -1610,6 +1631,8 @@ namespace andromeda {
     std::unique_ptr<AssistKeyboard> m_assistKeyboard; // destroyed by clearKeyboards()
     std::unique_ptr<AssistPointer> m_assistPointer;   // destroyed by clearKeyboards()
     std::unique_ptr<HoverClicker> m_hoverClicker;     // destroyed by clearKeyboards()
+    std::unique_ptr<LargeTextReader> m_largeText;     // destroyed by clearKeyboards()
+    std::unique_ptr<ScreenReader> m_screenReader;     // destroyed by clearKeyboards()
     ManualShortcutsInhibit m_manualShortcutsInhibit;
     ViewRegistry m_registry;
     std::vector<std::unique_ptr<LayerSurface>> m_layerSurfaces;
@@ -1694,6 +1717,7 @@ namespace andromeda {
     std::unique_ptr<Seat> m_seat;
     TeardownStep m_stepDataControl{this, &Server::denyDataControl};
     std::unique_ptr<InputMethodRelay> m_inputMethodRelay;
+    std::unique_ptr<KeyboardLift> m_keyboardLift;
     TeardownStep m_stepOutputs{this, &Server::clearOutputs};
     TeardownStep m_stepSwitchDevices{this, &Server::unlinkSwitchDevices};
     TeardownStep m_stepTabletDevices{this, &Server::unlinkTabletDevices};

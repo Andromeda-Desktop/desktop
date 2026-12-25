@@ -38,6 +38,10 @@ jobs:
       # No ccache: the repo's 10 GiB of caches go to the Arch and Ubuntu releases.
       - name: Packages
         run: ANDROMEDA_CORE=1 DEB_VERSION=${TAG#v} tools/ubuntu-deb.sh --clean testing
+      - name: Model packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/model-packages.sh apt "$HOME/.cache/andromeda-ubuntu/deb-testing" debian
       - name: Link
         env:
           GH_TOKEN: ${{ github.token }}

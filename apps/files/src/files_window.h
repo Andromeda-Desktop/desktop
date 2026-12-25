@@ -13,6 +13,7 @@
 #include "archive_listing.h"
 #include "batch_rename_sheet.h"
 #include "compress_sheet.h"
+#include "copy_text_job.h"
 #include "folder_compare.h"
 #include "extract_sheet.h"
 #include "admin_view.h"
@@ -45,6 +46,9 @@
 #include "core/timer_manager.h"
 
 class AppChooserSheet;
+namespace preview {
+  class ImageDecoder;
+}
 class Node;
 class QuickLookClient;
 class Renderer;
@@ -224,6 +228,8 @@ public:
   void renameSelection();
   void focusSearch();
   void compressSelection();
+  [[nodiscard]] bool canCopyText() const; // the selection is pictures
+  void copyText();                        // the text in them to the clipboard
   void makeLink(); // symlinks to the selection, next to it
   void getInfo(std::vector<std::filesystem::path> paths = {}); // empty = the selection, else the folder
   void showStorage();
@@ -333,7 +339,12 @@ private:
                 std::function<void(const FileOpsClient::Job*)> settled = {});
   // Calls `issue` makes on `ops` show a refused start as a toast of this window, with Retry when the daemon was down.
   void reportStartFailures(FileOpsClient& ops, const std::function<void()>& issue);
-  void showToast(std::string text, bool undo, std::function<void()> retry = {});
+  // `retry` under the label Retry, or `actionLabel` when given.
+  void showToast(std::string text, bool undo, std::function<void()> retry = {}, std::string actionLabel = {});
+  void startToastTimer();
+  void cancelCopyText();
+  void showCopyTextProgress();
+  void finishCopyText(CopyTextJob::Result result);
   void onBrowserChanged();
   void syncAdmin(); // the helper serves the admin folder shown; it ends when no tab shows one
   void openAdmin(const std::filesystem::path& dir);
@@ -553,6 +564,11 @@ private:
   void refreshSearches();
   Timer m_searchTimer;
   Timer m_toastTimer;
+  // Copy Text: the job runs under its progress notice; the decoder first, the job uses it.
+  std::unique_ptr<preview::ImageDecoder> m_textDecoder;
+  std::unique_ptr<CopyTextJob> m_copyText;
+  std::size_t m_copyTextAt = 0;
+  std::size_t m_copyTextCount = 0;
   // Job pill (FILES-UI-SPEC §14): this window's unfinished jobs older than kPillDelay.
   static constexpr auto kPillDelay = std::chrono::milliseconds(500);
   std::map<std::string, std::chrono::steady_clock::time_point> m_jobStarted;

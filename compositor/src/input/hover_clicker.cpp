@@ -5,6 +5,7 @@
 #include "input/cursor.h"
 #include "input/event_time.h"
 #include "input/input_capture.h"
+#include "input/large_text_reader.h"
 #include "scene/hover_ring.h"
 #include "server/desktop_shell.h"
 #include "server/server.h"
@@ -23,6 +24,8 @@ namespace andromeda {
     (void)m_hover.hold(
         HoverHold::Capture, capture != nullptr && (capture->capabilities() & 2U) != 0, monotonicNowMsec()
     );
+    const LargeTextReader* largeText = server.largeText();
+    (void)m_hover.hold(HoverHold::LargeText, largeText != nullptr && largeText->holding(), monotonicNowMsec());
   }
 
   HoverClicker::~HoverClicker() {
@@ -79,6 +82,9 @@ namespace andromeda {
     m_buttons.clear();
     m_touches.clear();
     run(m_hover.reset());
+    // Keys outlive the device that left.
+    const LargeTextReader* largeText = m_server.largeText();
+    hold(HoverHold::LargeText, largeText != nullptr && largeText->holding());
   }
 
   void HoverClicker::choose(HoverChoice choice) { run(m_hover.choose(choice)); }

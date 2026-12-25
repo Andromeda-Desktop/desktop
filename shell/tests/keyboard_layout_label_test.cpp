@@ -43,6 +43,10 @@ int main() {
       "US Macintosh layout was not preserved"
   );
   expect(
+      formatKeyboardLayoutLabel("Nepali", KeyboardLayoutDisplayMode::Short) == "NP",
+      "Nepali layout did not use its short code"
+  );
+  expect(
       formatKeyboardLayoutLabel("unknown layout", KeyboardLayoutDisplayMode::Short) == "--",
       "unknown short layout did not use the unknown marker"
   );
