@@ -374,6 +374,7 @@ void Application::initLockScreenAndSession() {
   m_lockScreen.setSessionHooks(
       [this] {
         m_idleGraceOverlay.hide();
+        m_screenshotService.onSessionLocked();
         m_lockscreenWidgetsController.onLockStateChanged();
         m_idleManager.setSessionLocked(true);
         syncAppIdleInhibit();
@@ -1429,6 +1430,7 @@ void Application::initNotificationAndOsd() {
   m_audioOsd.bindOverlay(m_osdOverlay);
   m_audioOsd.setSoundPlayer(m_soundPlayer.get());
   m_screenshotService.setSoundPlayer(m_soundPlayer.get());
+  m_screenshotService.setLockedProbe([this] { return m_lockScreen.isActive(); });
   m_brightnessOsd.bindOverlay(m_osdOverlay);
   if (m_brightnessService != nullptr) {
     m_brightnessOsd.primeFromService(*m_brightnessService);

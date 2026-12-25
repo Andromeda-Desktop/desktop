@@ -5210,10 +5210,6 @@
           "description": "File format for saved screenshots; clipboard copies and pipe commands always receive PNG",
           "label": "File Format"
         },
-        "screenshot-freeze-screen": {
-          "description": "Capture the desktop before region selection so moving content stays still",
-          "label": "Freeze Screen"
-        },
         "screenshot-output": {
           "description": "Actions applied after capture, or when you choose Done in the annotation editor."
         },

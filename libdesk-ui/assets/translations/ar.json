@@ -2995,10 +2995,6 @@
           "description": "نمط strftime لاسم الملف بدون الامتداد",
           "label": "نمط اسم الملف"
         },
-        "screenshot-freeze-screen": {
-          "description": "تجميد الشاشة قبل تحديد المنطقة ليبقى المحتوى المتحرك ثابتاً",
-          "label": "تجميد الشاشة"
-        },
         "screenshot-pipe-command": {
           "label": "أمر التمرير (Pipe)",
           "placeholder": "swappy -f -"
