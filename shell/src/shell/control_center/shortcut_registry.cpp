@@ -370,8 +370,8 @@ namespace {
     explicit RotationLockShortcut(RotationLock* lock) : m_lock(lock) {}
     std::string_view id() const override { return "rotation_lock"; }
     std::string defaultLabel() const override { return i18n::tr("control-center.shortcuts.rotation-lock"); }
-    std::string_view iconOn() const override { return "rotate-rectangle"; }
-    std::string_view iconOff() const override { return "rotate-rectangle"; }
+    std::string_view iconOn() const override { return "andromeda-rotation-lock"; }
+    std::string_view iconOff() const override { return "andromeda-rotation-lock"; }
     bool isToggle() const override { return true; }
     bool active() const override { return m_lock != nullptr && m_lock->locked(); }
     bool enabled() const override { return m_lock != nullptr && m_lock->available(); }
