@@ -408,6 +408,7 @@ void Application::initLockScreenAndSession() {
         m_idleGraceOverlay.hide();
         m_lockscreenWidgetsController.onLockStateChanged();
         m_idleManager.setSessionLocked(true);
+        syncBarUnseen();
         syncAppIdleInhibit();
         m_panelManager.endClosingPanels();
         if (m_shelf) m_shelf->lock(true);
@@ -426,6 +427,7 @@ void Application::initLockScreenAndSession() {
         m_idleGraceOverlay.hide();
         m_lockscreenWidgetsController.onLockStateChanged();
         m_idleManager.setSessionLocked(false);
+        syncBarUnseen();
         syncAppIdleInhibit();
         if (m_shelf) m_shelf->lock(false);
         applyPresence(m_presenceWatch.setLocked(false));
@@ -458,6 +460,7 @@ void Application::initLockScreenAndSession() {
   m_compositorPlatform.setOutputPowerChangeCallback([this] {
     m_lockScreen.onOutputPowerChanged();
     syncLockStreamPause();
+    syncBarUnseen();
     const bool screenOn = !m_compositorPlatform.allOutputsOff();
     applyPresence(m_presenceWatch.setScreenOn(screenOn));
     m_screenOffLock.setScreenOn(screenOn);
@@ -2061,6 +2064,10 @@ TimeService::Precision Application::timePrecisionNeeded() const {
   // Minute is the idle floor: it settles minute-aligned clocks. Wallpaper
   // automation wakes through its own deadline instead.
   return TimeService::Precision::Minute;
+}
+
+void Application::syncBarUnseen() {
+  m_bar.setUnseen(m_idleManager.sessionLocked() || m_compositorPlatform.allOutputsOff());
 }
 
 void Application::syncLockStreamPause() {

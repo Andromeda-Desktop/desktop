@@ -24,6 +24,7 @@
 #include "xdg-shell-client-protocol.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <linux/input-event-codes.h>
 #include <utility>
@@ -39,6 +40,9 @@ namespace {
   // The same as the live pill on the other side of the clock: a narrower bar has room for one value, then for none.
   constexpr float kNarrowestBar = 1224.0F;
   constexpr float kNarrowestOne = 968.0F;
+  // Twice in the time between two readings, which land on another thread, so that a value is never old.
+  constexpr std::chrono::seconds kLook{2};
+  constexpr std::chrono::seconds kLookOnBattery{5};
 
   std::string nameOf(Metric metric) { return i18n::tr(stats_pick::nameKey(metric)); }
 
@@ -138,7 +142,9 @@ void StatsWidget::retain(bool on) {
   monitor->retainResting();
   // The readings land on another thread; looking twice as often as they come keeps a value from being old.
   const bool onBattery = m_services.upower != nullptr && m_services.upower->state().onBattery;
-  m_tick.startRepeating(std::chrono::seconds(SystemMonitorService::restingInterval(onBattery) / 2), [this] { read(); });
+  static_assert(SystemMonitorService::restingInterval(true) == 2 * kLookOnBattery);
+  static_assert(SystemMonitorService::restingInterval(false) == 2 * kLook);
+  m_tick.startRepeating(std::chrono::seconds(onBattery ? kLookOnBattery : kLook), [this] { read(); });
 }
 
 void StatsWidget::setPaused(bool paused) {
@@ -343,6 +349,9 @@ void StatsWidget::setHovered(bool hovered) {
 const Node* StatsWidget::panelSource(std::string_view panelId) const { return panelId == "stats" ? root() : nullptr; }
 
 std::string StatsWidget::describe() const {
+  if (m_paused) {
+    return "paused";
+  }
   std::string out;
   for (const std::string& text : m_texts) {
     out += (out.empty() ? "" : "|") + text;
