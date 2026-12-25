@@ -20,6 +20,10 @@ namespace {
 
 int main() {
   using viewer::DocumentModel;
+  using viewer::PageSize;
+  using viewer::PageTurns;
+  using viewer::RectF;
+  using viewer::turned;
 
   // A zoom keeps the picture on screen, also in the middle of the one before it and at the end of the document.
   {
@@ -153,6 +157,47 @@ int main() {
     expect(model.rowCount() == 1 && model.zoom() == 1002.0F / 500.0F && model.widestRow() == 1002.0F, "one page has no partner to make room for");
     model.reset(0, 500.0F, 1000.0F);
     expect(model.rowCount() == 0 && model.contentHeight() == 0.0F && model.pageAt(10.0F) == 0, "no pages");
+  }
+
+  // Turned pages change sides, take their search hits along and are fitted whole.
+  {
+    const PageSize page{500.0F, 1000.0F};
+    const RectF corner{10.0F, 20.0F, 60.0F, 40.0F};
+    const auto same = [](const RectF& a, const RectF& b) { return a.x0 == b.x0 && a.y0 == b.y0 && a.x1 == b.x1 && a.y1 == b.y1; };
+    expect(same(turned(corner, 1, page), {960.0F, 10.0F, 980.0F, 60.0F}), "the top left goes to the top right");
+    expect(same(turned(turned(corner, 1, page), -1, {1000.0F, 500.0F}), corner), "a turn back undoes it");
+    expect(same(turned(turned(corner, 1, page), 1, {1000.0F, 500.0F}), turned(corner, 2, page)), "two quarters are a half");
+    expect(same(turned(turned(corner, 2, page), 1, page), turned(corner, 3, page)), "and three go on from there");
+
+    PageTurns turns;
+    turns.turnPage(1, -1);
+    turns.turnAll(1);
+    expect(turns.of(0) == 1 && turns.of(1) == 0 && turns.pages.size() == 1, "all pages turn from where each one is");
+    turns.turnPage(1, 1);
+    expect(turns.of(1) == 1 && turns.pages.empty(), "a page turned like the rest is not one of its own");
+
+    DocumentModel model;
+    model.reset(3, 500.0F, 1000.0F);
+    model.setViewportWidth(1000.0F);
+    model.startSearch("word");
+    for (std::size_t i = 0; i < 3; ++i) {
+      model.setHits(i, {corner});
+    }
+    model.setTurns({.all = 1, .pages = {}});
+    expect(model.pageSize(2).width == 1000.0F && model.pageSize(2).height == 500.0F && model.zoom() == 1.0F, "every page lies on its side");
+    expect(same(model.hits(2)[0], turned(corner, 1, page)), "the hits turned with it");
+    model.setTurns({.all = 0, .pages = {{1, 1}}});
+    expect(model.pageSize(0).width == 500.0F && model.pageSize(1).width == 1000.0F && model.zoom() == 1.0F, "one wide page sets fit width");
+    expect(same(model.hits(0)[0], corner) && same(model.hits(1)[0], turned(corner, 1, page)), "each page has its own turn");
+    expect(model.pageBox(1).y1 - model.pageBox(1).y0 == 500.0F && model.pageBox(2).y0 == 1500.0F + 2.0F * DocumentModel::kPageGap,
+           "the next page follows it");
+    model.setViewportHeight(500.0F);
+    model.fitPage();
+    expect(model.zoom() == 0.5F, "fit page fits the highest one");
+    model.setTurns({.all = 2, .pages = {}});
+    expect(model.pageSize(1).width == 500.0F, "a page upside down keeps its sides");
+    model.reset(3, 500.0F, 1000.0F);
+    expect(model.turns() == PageTurns{}, "another document starts unturned");
   }
 
   // Fit-width zoom follows the viewport; pages stack with the gap; pageAt finds the page under a y.

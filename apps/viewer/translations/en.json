@@ -13,6 +13,10 @@
     "page-view": "Pages and Paper",
     "two-pages": "Two Pages",
     "dark-paper": "Dark Paper",
+    "turn-left": "Turn Page Left",
+    "turn-right": "Turn Page Right",
+    "turn-all-left": "Turn All Pages Left",
+    "turn-all-right": "Turn All Pages Right",
     "undo": "Undo",
     "redo": "Redo",
     "save": "Save",
@@ -126,7 +130,10 @@
     "paper": "Paper",
     "white": "White",
     "cream": "Cream",
-    "dark": "Dark"
+    "dark": "Dark",
+    "turn": "Turn",
+    "this-page": "This page",
+    "all-pages": "All pages"
   },
   "print": {
     "failed": "“{name}” was not printed",

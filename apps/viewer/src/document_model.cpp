@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <format>
+#include <utility>
 
 namespace viewer {
 
@@ -28,12 +29,47 @@ namespace viewer {
     origin = scrolled + view;
   }
 
+  RectF turned(const RectF& area, int quarters, PageSize page) {
+    switch (quarters & 3) {
+    case 1:
+      return {page.height - area.y1, area.x0, page.height - area.y0, area.x1};
+    case 2:
+      return {page.width - area.x1, page.height - area.y1, page.width - area.x0, page.height - area.y0};
+    case 3:
+      return {area.y0, page.width - area.x1, area.y1, page.width - area.x0};
+    default:
+      return area;
+    }
+  }
+
+  int PageTurns::of(std::size_t page) const {
+    const auto it = pages.find(page);
+    return it != pages.end() ? it->second : all;
+  }
+
+  void PageTurns::turnPage(std::size_t page, int quarters) {
+    const int now = (of(page) + quarters) & 3;
+    if (now == all) {
+      pages.erase(page);
+    } else {
+      pages[page] = now;
+    }
+  }
+
+  void PageTurns::turnAll(int quarters) {
+    all = (all + quarters) & 3;
+    for (auto& [page, own] : pages) {
+      own = (own + quarters) & 3;
+    }
+  }
+
   void DocumentModel::reset(std::size_t pageCount, float firstWidthPt, float firstHeightPt) {
     if (firstWidthPt > 0.0F && firstHeightPt > 0.0F) {
       m_defaultWidth = firstWidthPt;
       m_defaultHeight = firstHeightPt;
     }
     m_pageCount = pageCount;
+    m_turns = {};
     m_sizes.clear();
     m_rowTopsPt.clear();
     m_fit = Fit::Width;
@@ -46,11 +82,35 @@ namespace viewer {
         if (widthPt == m_defaultWidth && heightPt == m_defaultHeight) {
           return;
         }
-        m_sizes.assign(m_pageCount, Size{m_defaultWidth, m_defaultHeight});
+        m_sizes.assign(m_pageCount, PageSize{m_defaultWidth, m_defaultHeight});
       }
       m_sizes[page] = {widthPt, heightPt};
       m_rowTopsPt.clear();
     }
+  }
+
+  void DocumentModel::setTurns(PageTurns turns) {
+    const auto step = [&](std::size_t page) { return (turns.of(page) - m_turns.of(page)) & 3; };
+    for (std::size_t page = 0; page < m_hits.size(); ++page) {
+      for (RectF& hit : m_hits[page]) {
+        hit = turned(hit, step(page), size(page));
+      }
+    }
+    const bool defaults = ((turns.all - m_turns.all) & 1) != 0;
+    const auto unlike = [&](const auto& entry) { return ((step(entry.first) & 1) != 0) != defaults; };
+    if (m_sizes.empty() && (std::ranges::any_of(turns.pages, unlike) || std::ranges::any_of(m_turns.pages, unlike))) {
+      m_sizes.assign(m_pageCount, PageSize{m_defaultWidth, m_defaultHeight});
+    }
+    for (std::size_t page = 0; page < m_sizes.size(); ++page) {
+      if ((step(page) & 1) != 0) {
+        std::swap(m_sizes[page].width, m_sizes[page].height);
+      }
+    }
+    if (defaults) {
+      std::swap(m_defaultWidth, m_defaultHeight);
+    }
+    m_turns = std::move(turns);
+    m_rowTopsPt.clear();
   }
 
   void DocumentModel::setViewportWidth(float width) { m_viewportWidth = std::max(0.0F, width); }
@@ -61,13 +121,23 @@ namespace viewer {
     return zoom() != before;
   }
 
-  float DocumentModel::zoom() const noexcept {
+  float DocumentModel::zoom() const {
     if (m_fit == Fit::None || m_viewportWidth <= 0.0F) {
       return m_zoom;
     }
-    float fit = m_spreads && m_pageCount > 1 ? (m_viewportWidth - kSpreadGap) / (2.0F * m_defaultWidth) : m_viewportWidth / m_defaultWidth;
+    const bool pair = m_spreads && m_pageCount > 1;
+    float width = pair ? 2.0F * m_defaultWidth : m_defaultWidth;
+    float height = m_defaultHeight;
+    float gap = pair ? kSpreadGap : 0.0F;
+    if (!m_sizes.empty()) {
+      indexPages();
+      width = m_widestPt;
+      height = m_highestPt;
+      gap = m_widestIsSpread ? kSpreadGap : 0.0F;
+    }
+    float fit = (m_viewportWidth - gap) / width;
     if (m_fit == Fit::Page && m_viewportHeight > 0.0F) {
-      fit = std::min(fit, m_viewportHeight / m_defaultHeight);
+      fit = std::min(fit, m_viewportHeight / height);
     }
     return std::clamp(fit, kMinZoom, kMaxZoom);
   }
@@ -125,14 +195,16 @@ namespace viewer {
     m_rowTopsPt.push_back(0.0);
     m_widestPt = 0.0F;
     m_widestIsSpread = false;
+    m_highestPt = 0.0F;
     for (std::size_t row = 0; row < rows; ++row) {
       const auto [first, last] = rowPages(row);
-      Size whole = size(first);
+      PageSize whole = size(first);
       if (last != first) {
         whole.width += size(last).width;
         whole.height = std::max(whole.height, size(last).height);
       }
       m_rowTopsPt.push_back(m_rowTopsPt.back() + whole.height);
+      m_highestPt = std::max(m_highestPt, whole.height);
       if (whole.width > m_widestPt) {
         m_widestPt = whole.width;
         m_widestIsSpread = last != first;
@@ -168,7 +240,7 @@ namespace viewer {
     }
     const std::size_t row = rowOf(page);
     const auto [first, last] = rowPages(row);
-    const Size own = size(page);
+    const PageSize own = size(page);
     const float width = own.width * zoom();
     float rowWidth = width;
     float x = 0.0F;

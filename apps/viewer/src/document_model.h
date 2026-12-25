@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -14,6 +15,25 @@ namespace viewer {
     float y0 = 0.0F;
     float x1 = 0.0F;
     float y1 = 0.0F;
+  };
+
+  struct PageSize {
+    float width = 0.0F;
+    float height = 0.0F;
+  };
+
+  // Where an area of a page of this size goes when the page turns by `quarters` clockwise (negative: back).
+  [[nodiscard]] RectF turned(const RectF& area, int quarters, PageSize page);
+
+  // How far the pages of a document are turned to read them, in quarters clockwise (0..3). The file keeps its own.
+  struct PageTurns {
+    int all = 0;
+    std::map<std::size_t, int> pages; // the ones turned unlike the rest
+
+    [[nodiscard]] int of(std::size_t page) const;
+    void turnPage(std::size_t page, int quarters);
+    void turnAll(int quarters);
+    bool operator==(const PageTurns&) const = default;
   };
 
   // One axis of the page column while a zoom draws it off its layout: column point p shows in the view at
@@ -44,8 +64,14 @@ namespace viewer {
     void reset(std::size_t pageCount, float firstWidthPt, float firstHeightPt);
     void setPageSize(std::size_t page, float widthPt, float heightPt);
     [[nodiscard]] std::size_t pageCount() const noexcept { return m_pageCount; }
+    // In points, as the page shows.
+    [[nodiscard]] PageSize pageSize(std::size_t page) const { return size(page); }
 
-    // Zoom: points to logical px. Fit width and fit page follow the viewport until the user zooms.
+    // The sizes and the search hits go round with the pages.
+    void setTurns(PageTurns turns);
+    [[nodiscard]] const PageTurns& turns() const noexcept { return m_turns; }
+
+    // Zoom: points to logical px. Fit width and fit page show the widest row and the highest one whole, and follow the viewport until the user zooms.
     enum class Fit : std::uint8_t { None, Width, Page };
     void setViewportWidth(float width);
     // True when the zoom changed.
@@ -54,7 +80,7 @@ namespace viewer {
     void zoomBy(float factor);
     void fitWidth();
     void fitPage();
-    [[nodiscard]] float zoom() const noexcept;
+    [[nodiscard]] float zoom() const;
     [[nodiscard]] Fit fit() const noexcept { return m_fit; }
 
     // Two pages side by side, as in an open book: the first page stands alone, unless the document has just two.
@@ -106,17 +132,17 @@ namespace viewer {
     [[nodiscard]] std::size_t rowOf(std::size_t page) const;
     [[nodiscard]] float rowTop(std::size_t row) const;
 
-    struct Size {
-      float width = 0.0F;
-      float height = 0.0F;
-    };
     std::size_t m_pageCount = 0;
-    [[nodiscard]] Size size(std::size_t page) const { return m_sizes.empty() ? Size{m_defaultWidth, m_defaultHeight} : m_sizes[page]; }
+    [[nodiscard]] PageSize size(std::size_t page) const {
+      return m_sizes.empty() ? PageSize{m_defaultWidth, m_defaultHeight} : m_sizes[page];
+    }
 
-    std::vector<Size> m_sizes; // empty while every page has the default size
+    PageTurns m_turns;
+    std::vector<PageSize> m_sizes; // empty while every page has the default size
     mutable std::vector<double> m_rowTopsPt; // the rows' heights added up, without the gaps
     mutable float m_widestPt = 0.0F;         // of the rows, without the gap of a spread
     mutable bool m_widestIsSpread = false;
+    mutable float m_highestPt = 0.0F;
     bool m_spreads = false;
     float m_defaultWidth = 612.0F;
     float m_defaultHeight = 792.0F;
