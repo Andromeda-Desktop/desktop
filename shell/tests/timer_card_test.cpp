@@ -13,6 +13,7 @@
 #include "render/render_context.h"
 #include "render/render_target.h"
 #include "render/scene/accessible.h"
+#include "render/scene/countdown_ring_node.h"
 #include "render/scene/input_area.h"
 #include "tests/async_file_wait.h"
 #include "tests/test_check.h"
@@ -55,6 +56,18 @@ namespace {
         collect(*child, buttons, texts);
       }
     }
+  }
+
+  const CountdownRingNode* findRing(const Node& node) {
+    if (const auto* ring = dynamic_cast<const CountdownRingNode*>(&node); ring != nullptr) {
+      return ring;
+    }
+    for (const auto& child : node.children()) {
+      if (const CountdownRingNode* ring = findRing(*child); ring != nullptr) {
+        return ring;
+      }
+    }
+    return nullptr;
   }
 
   void press(Button& button) {
@@ -199,6 +212,18 @@ int main() {
     draw("3-paused");
     look();
     TEST_CHECK((texts == std::vector<std::string>{"6:12", "Tea, paused"}));
+    // A panel builds the card first and then puts it on its surface, whose ink may be the other one.
+    for (const PaletteTone tone : {PaletteTone::Dark, PaletteTone::Light}) {
+      TimerCard paused(timers, {.refresh = [] {}, .redraw = [] {}, .other = [] {}});
+      auto loose = paused.create(1.0F);
+      paused.setActive(true);
+      Node surface;
+      surface.setPaletteTone(tone);
+      const Node* shown = surface.addChild(std::move(loose));
+      const CountdownRingNode* ring = findRing(*shown);
+      TEST_CHECK(ring != nullptr && ring->style().color == resolveColorSpec(colorSpecFromRole(ColorRole::Label2), ring));
+      paused.setActive(false);
+    }
     press(*buttons[1]);
     runDeferred();
 

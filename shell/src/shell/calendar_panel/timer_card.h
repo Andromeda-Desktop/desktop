@@ -11,7 +11,6 @@
 #include <string>
 #include <vector>
 
-class CountdownRingNode;
 class CountdownService;
 class Flex;
 class Glyph;
@@ -42,10 +41,11 @@ public:
   void setActive(bool active);
 
 private:
+  class Ring;
   // One timer's ring and time, which move each second.
   struct Row {
     std::uint32_t id = 0;
-    CountdownRingNode* ring = nullptr;
+    Ring* ring = nullptr;
     Label* time = nullptr;   // the large time; null on a further row
     Label* detail = nullptr; // "Tea, ends at 14:26", on a further row with the time in front
   };

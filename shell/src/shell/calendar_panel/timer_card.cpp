@@ -39,6 +39,23 @@ namespace {
 
 } // namespace
 
+// A panel builds the card before it stands on its surface: the arc takes the color of its role again on another tone.
+class TimerCard::Ring final : public CountdownRingNode {
+public:
+  void setRole(ColorRole role) {
+    m_role = role;
+    applyPalette();
+  }
+
+protected:
+  void onPaletteToneChanged() override { applyPalette(); }
+
+private:
+  void applyPalette() { setColor(resolveColorSpec(colorSpecFromRole(m_role), this)); }
+
+  ColorRole m_role = ColorRole::Accent;
+};
+
 TimerCard::TimerCard(CountdownService& timers, Hooks hooks) : m_timers(timers), m_hooks(std::move(hooks)) {
   // Deferred: the change may come from a button that the rebuild destroys.
   m_timers.addChangeCallback([this, alive = std::weak_ptr<int>(m_alive)] {
@@ -142,7 +159,7 @@ void TimerCard::setTimes(const countdown::Clock& now) {
     }
     const bool done = timer->state == countdown::State::Done;
     const bool paused = timer->state == countdown::State::Paused;
-    row.ring->setColor(resolveColorSpec(colorSpecFromRole(paused ? ColorRole::Label2 : ColorRole::Accent), row.ring));
+    row.ring->setRole(paused ? ColorRole::Label2 : ColorRole::Accent);
     row.ring->setProgress(
         done ? 1.0F
              : static_cast<float>(
@@ -179,11 +196,11 @@ std::unique_ptr<Node> TimerCard::makeRing(float size, float thickness, float sym
       .glyphSize = symbol * m_scale,
       .color = colorSpecFromRole(ColorRole::Label1),
   }));
-  auto arc = std::make_unique<CountdownRingNode>();
+  auto arc = std::make_unique<Ring>();
   arc->setParticipatesInLayout(false);
   arc->setFrameSize(size * m_scale, size * m_scale);
   arc->setThickness(thickness * m_scale);
-  row.ring = static_cast<CountdownRingNode*>(ring->addChild(std::move(arc)));
+  row.ring = static_cast<Ring*>(ring->addChild(std::move(arc)));
   return ring;
 }
 
