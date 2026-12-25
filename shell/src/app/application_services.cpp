@@ -81,6 +81,7 @@
 #include "launcher/plugin_launcher_provider.h"
 #include "launcher/session_provider.h"
 #include "launcher/wallpaper_provider.h"
+#include "launcher/web_search_provider.h"
 #include "launcher/window_provider.h"
 #include "net/url_open.h"
 #include "notification/notifications.h"
@@ -2534,7 +2535,26 @@ void Application::initSessionBusServices() {
       m_andromedaShellService = std::make_unique<AndromedaShellService>(
           *m_bus, m_notificationManager, m_calculator, [this](bool on) { return setOutputPower(on); },
           [this] { return m_compositorPlatform.allOutputsOff(); },
-          [this] { return m_lockScreen.lockFromPhone(); }
+          [this] { return m_lockScreen.lockFromPhone(); },
+          AndromedaShellService::TextActions{
+              .searchWeb =
+                  [this](const std::string& text) {
+                    if (m_lockScreen.isActive()) {
+                      return false;
+                    }
+                    LauncherResult result;
+                    result.id = text;
+                    return WebSearchProvider(&m_compositorPlatform).activate(result);
+                  },
+              .readText =
+                  [this](const std::string& text) {
+                    if (m_lockScreen.isActive() || !m_speech) {
+                      return false;
+                    }
+                    m_speech->readAloud(text);
+                    return true;
+                  },
+          }
       );
     } catch (const std::exception& e) {
       kLog.warn("org.andromeda.Shell1 disabled: {}", e.what());

@@ -2021,6 +2021,19 @@ if build_tests
       depends: speech_client_exe,
     )
 
+    shell_service_exe = executable('shell_service_test',
+      sources: files('tests/shell_service_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('shell_service', dbus_run_session,
+      args: [
+        '--config-file=' + meson.project_source_root() / '..' / 'tests' / 'e2e' / 'private-bus.conf',
+        '--', shell_service_exe.full_path(),
+      ],
+      depends: shell_service_exe,
+    )
+
     accessibility_follow_exe = executable('accessibility_follow_test',
       sources: files('tests/accessibility_follow_test.cpp'),
       dependencies: noctalia_core_dep,

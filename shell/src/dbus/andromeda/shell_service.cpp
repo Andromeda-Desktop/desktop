@@ -1,10 +1,12 @@
 #include "dbus/andromeda/shell_service.h"
 
 #include "calculator/calculator_service.h"
+#include "dbus/caller.h"
 #include "dbus/session_bus.h"
 #include "core/deferred_call.h"
 #include "notification/notification_manager.h"
 #include "shell/lockscreen/lock_notice_wire.h"
+#include "util/string_utils.h"
 
 #include <algorithm>
 #include <vector>
@@ -14,14 +16,25 @@ namespace {
   const sdbus::ServiceName kBusName{desk_calc::wire::kService};
   const sdbus::ObjectPath kObjectPath{desk_calc::wire::kPath};
   constexpr auto kInterface = desk_calc::wire::kService;
+  constexpr auto kViewer = "dev.andromeda.Viewer";
+  constexpr std::size_t kMaxSearchBytes = 2000;
+  constexpr std::size_t kMaxReadCharacters = 100'000;
+
+  // The text is valid UTF-8, as the bus takes no other.
+  std::size_t characters(std::string_view text) {
+    return static_cast<std::size_t>(std::ranges::count_if(text, [](char byte) {
+      return (static_cast<unsigned char>(byte) & 0xC0U) != 0x80U;
+    }));
+  }
 
 } // namespace
 
 AndromedaShellService::AndromedaShellService(
     SessionBus& bus, NotificationManager& notifications, CalculatorService& calculator, std::function<bool(bool on)> setScreenPower,
-    std::function<bool()> screenIsOff, std::function<bool()> lockFromPhone
+    std::function<bool()> screenIsOff, std::function<bool()> lockFromPhone, TextActions textActions
 )
-    : m_notifications(notifications), m_calculator(calculator), m_setScreenPower(std::move(setScreenPower)),
+    : m_bus(bus), m_textActions(std::move(textActions)), m_notifications(notifications), m_calculator(calculator),
+      m_setScreenPower(std::move(setScreenPower)),
       m_screenIsOff(std::move(screenIsOff)), m_screenOff(m_screenIsOff()), m_lockFromPhone(std::move(lockFromPhone)),
       m_doNotDisturb(notifications.doNotDisturb()) {
   bus.connection().requestName(kBusName);
@@ -49,6 +62,12 @@ AndromedaShellService::AndromedaShellService(
             if (!m_lockFromPhone()) {
               throw sdbus::Error(sdbus::Error::Name{"org.andromeda.Shell1.Error.Failed"}, "the session did not lock");
             }
+          }),
+          sdbus::registerMethod("SearchWeb").implementedAs([this](const std::string& text) {
+            useText(text, text.size() > kMaxSearchBytes, m_textActions.searchWeb);
+          }),
+          sdbus::registerMethod("ReadText").implementedAs([this](const std::string& text) {
+            useText(text, characters(text) > kMaxReadCharacters, m_textActions.readText);
           }),
           sdbus::registerProperty(lock_notice_wire::kProperty).withGetter([this] {
             return lock_notice_wire::encode(m_lockNotices);
@@ -126,6 +145,21 @@ void AndromedaShellService::screenPowerChanged() {
   }
   m_screenOff = now;
   m_object->emitPropertiesChangedSignal(kInterface, std::vector<sdbus::PropertyName>{sdbus::PropertyName{"ScreenOff"}});
+}
+
+void AndromedaShellService::useText(
+    const std::string& text, bool tooLong, const std::function<bool(const std::string&)>& use
+) {
+  requireNameOwner(m_bus.connection(), kViewer);
+  if (tooLong) {
+    throw sdbus::Error(sdbus::Error::Name{"org.andromeda.Shell1.Error.TooLong"}, "the text is too long");
+  }
+  if (StringUtils::isBlank(text)) {
+    throw sdbus::Error(sdbus::Error::Name{"org.andromeda.Shell1.Error.Empty"}, "there is no text");
+  }
+  if (!use(text)) {
+    throw sdbus::Error(sdbus::Error::Name{"org.andromeda.Shell1.Error.Failed"}, "that cannot be done now");
+  }
 }
 
 bool AndromedaShellService::isCalculatorClient() const {
