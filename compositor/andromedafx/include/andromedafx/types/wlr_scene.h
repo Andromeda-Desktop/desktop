@@ -181,8 +181,8 @@ struct wlr_scene {
     // Bumped on every node update; keys the optimized blur's consumer cache.
     uint64_t update_serial;
     struct wl_list blur_sources; // optimized_blur_source.link
-    // Layout area where an optimized blur finished re-rendering. Visibility there was computed with nothing culled
-    // below the blur (it had to capture those nodes); the next frame recomputes it so they are culled again.
+    // Layout area where an optimized blur finished re-rendering. Its node was kept visible there for that; the next
+    // frame recomputes it, so an opaque window above culls the blur again.
     pixman_region32_t blur_visibility_stale;
     // wlr_scene_update_batch_begin nesting depth, and the regions its node updates defer to the outermost end.
     int update_batch_depth;

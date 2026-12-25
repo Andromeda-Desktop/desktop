@@ -3173,6 +3173,36 @@ static bool test_blur_strength_model(struct fixture* fixture) {
   return ok;
 }
 
+// A cache that re-renders under an opaque node draws what lies there, and those nodes stay covered all the time.
+static bool test_blur_covered_node(struct fixture* fixture) {
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+  wlr_scene_set_blur_data(scene, 1, 1, 0, 1, 1, 1);
+  struct wlr_scene_tree* source = wlr_scene_tree_create(&scene->tree);
+  const float base[4] = {0.2f, 0.6f, 0.3f, 1}, cover[4] = {0, 0, 0, 1};
+  struct wlr_scene_rect* covered = wlr_scene_rect_create(source, TEST_WIDTH, TEST_HEIGHT, base);
+  struct wlr_scene_optimized_blur* cache = wlr_scene_optimized_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
+  wlr_scene_optimized_blur_add_source(cache, &source->node);
+  wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, cover);
+  struct wlr_scene_blur* glass = wlr_scene_blur_create(&scene->tree, 8, 8);
+  wlr_scene_blur_set_should_only_blur_bottom_layer(glass, true);
+  const struct wlr_box screen = {.width = TEST_WIDTH, .height = TEST_HEIGHT};
+  uint8_t pixels[TEST_WIDTH * TEST_HEIGHT * 4];
+  bool ok = true;
+  for (int i = 0; ok && i < 3; i++) {
+    const float colour[4] = {i == 0 ? 1 : 0, i == 1 ? 1 : 0, i == 2 ? 1 : 0, 1};
+    wlr_scene_rect_set_color(covered, colour);
+    wlr_scene_optimized_blur_mark_dirty(cache);
+    ok = check(!wlr_scene_node_visible_in_box(&covered->node, &screen), "a covered node stays culled before the frame")
+        && blur_model_render(fixture, output, pixels)
+        && check(!wlr_scene_node_visible_in_box(&covered->node, &screen), "a covered node stays culled after the frame");
+    const uint8_t* middle = &pixels[(4 * TEST_WIDTH + 4) * 4];
+    ok = ok && check(middle[2 - i] > 200 && middle[(3 - i) % 3] < 50, "the glass shows the covered node's new colour");
+  }
+  wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
+}
+
 // A whole mark over a valid cache waits in pending where no blur node samples it. Once it has waited 30 rendered frames
 // without growing, the cache renders it whole, so a glass node that then moves there renders no cache part.
 static bool test_blur_pending_flush(struct fixture* fixture) {
@@ -5160,6 +5190,8 @@ int main(int argc, char* argv[]) {
     ok = test_blur_source_model(&fixture);
   } else if (strcmp(argv[1], "blur-strength-model") == 0) {
     ok = test_blur_strength_model(&fixture);
+  } else if (strcmp(argv[1], "blur-covered-node") == 0) {
+    ok = test_blur_covered_node(&fixture);
   } else if (strcmp(argv[1], "blur-pending-flush") == 0) {
     ok = test_blur_pending_flush(&fixture);
   } else if (strcmp(argv[1], "blur-strength-partial") == 0) {
