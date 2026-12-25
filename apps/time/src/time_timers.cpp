@@ -1,10 +1,10 @@
 #include "i18n/i18n.h"
+#include "render/scene/countdown_ring_node.h"
 #include "time_pages.h"
 #include "time_parts.h"
 #include "time_words.h"
 #include "timer_data.h"
 #include "ui/builders.h"
-#include "ui/controls/countdown_ring.h"
 #include "ui/style.h"
 
 #include <algorithm>
@@ -39,7 +39,7 @@ namespace {
 
 } // namespace
 
-std::unique_ptr<Flex> TimePages::ring(const TimeTimer& timer, float size, float thickness, TimerShown& shown) const {
+std::unique_ptr<Flex> TimePages::ring(float size, float thickness, TimerShown& shown) const {
   const float s = m_scale;
   auto track = ui::row(
       {.align = FlexAlign::Center,
@@ -50,13 +50,11 @@ std::unique_ptr<Flex> TimePages::ring(const TimeTimer& timer, float size, float 
        .width = size * s,
        .height = size * s}
   );
-  auto arc = std::make_unique<CountdownRing>();
+  auto arc = std::make_unique<CountdownRingNode>();
   arc->setParticipatesInLayout(false);
-  arc->setRingSize(size * s);
   arc->setFrameSize(size * s, size * s);
   arc->setThickness(thickness * s);
-  arc->setColor(colorSpecFromRole(timer.state == State::Paused ? ColorRole::Label2 : ColorRole::Accent));
-  shown.ring = static_cast<CountdownRing*>(track->addChild(std::move(arc)));
+  shown.ring = static_cast<CountdownRingNode*>(track->addChild(std::move(arc)));
   return track;
 }
 
@@ -96,7 +94,7 @@ std::unique_ptr<Flex> TimePages::firstTimer(const TimeTimer& timer) {
        .radius = Style::scaledRadius(Tokens::radiusR16, s)}
   );
   TimerShown shown{.id = timer.id};
-  auto big = ring(timer, kBigRing, kBigLine, shown);
+  auto big = ring(kBigRing, kBigLine, shown);
   auto words = ui::column({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * s});
   auto time = time_parts::text({}, {.size = kBigTime, .weight = FontWeight::SemiBold}, s);
   shown.time = static_cast<Label*>(words->addChild(std::move(time)));
@@ -135,7 +133,7 @@ std::unique_ptr<Flex> TimePages::furtherTimer(const TimeTimer& timer) {
   auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s});
   row->setPadding(Tokens::spaceP12 * s, 0.0F, Tokens::spaceP12 * s, 0.0F);
   TimerShown shown{.id = timer.id};
-  row->addChild(ring(timer, kSmallRing, kSmallLine, shown));
+  row->addChild(ring(kSmallRing, kSmallLine, shown));
   auto words = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP2 * s, .flexGrow = 1.0F});
   words->addChild(time_parts::text(nameOf(timer), {.weight = FontWeight::SemiBold}, s));
   words->addChild(
@@ -221,6 +219,8 @@ void TimePages::countTimers(const TimerData& data) {
     const auto timer = std::ranges::find(data.timers(), shown.id, &TimeTimer::id);
     if (timer != data.timers().end()) {
       shown.time->setText(timer->state == State::Done ? tr("timer.done") : TimeTimer::text(timer->leftAt(now)));
+      const ColorRole color = timer->state == State::Paused ? ColorRole::Label2 : ColorRole::Accent;
+      shown.ring->setColor(resolveColorSpec(colorSpecFromRole(color), shown.ring));
       shown.ring->setProgress(timer->share(now));
     }
   }
