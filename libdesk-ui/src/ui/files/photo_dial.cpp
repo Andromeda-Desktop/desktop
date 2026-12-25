@@ -133,12 +133,12 @@ void PhotoDial::setEnabled(bool enabled) {
 
 void PhotoDial::show(float value) {
   m_value = value;
-  std::string text = signedText(value * m_look.shown, m_look.digits, m_look.unit);
+  std::string text = m_look.whole ? std::format("{:.0f}", value * m_look.shown) : signedText(value * m_look.shown, m_look.digits, m_look.unit);
   if (text.empty() && m_strip == nullptr) {
     text = "0" + m_look.unit; // the ruler alone says where it stands
   }
   m_text->setText(text);
-  accessibleState().value = AccessibleValue{.current = value * m_look.shown, .minimum = -m_look.reach * m_look.shown,
+  accessibleState().value = AccessibleValue{.current = value * m_look.shown, .minimum = least() * m_look.shown,
                                             .maximum = m_look.reach * m_look.shown, .step = m_look.step * m_look.shown};
   markLayoutDirty();
 }
@@ -169,11 +169,11 @@ bool PhotoDial::key(std::uint32_t sym) {
   } else if (KeySymbol::isPageUp(sym)) {
     stepBy(10.0F);
   } else if (KeySymbol::isHome(sym)) {
-    stepTo(-m_look.reach);
+    stepTo(least());
   } else if (KeySymbol::isEnd(sym)) {
     stepTo(m_look.reach);
   } else if (KeySymbol::isBackspaceOrDelete(sym)) {
-    stepTo(0.0F);
+    stepTo(rest());
   } else {
     return false;
   }
@@ -218,6 +218,7 @@ void PhotoDial::doLayout(Renderer& renderer) {
   m_body = {.x = 0.0F, .y = (kHead + kGap) * s, .width = w, .height = kBody * s};
   place(m_strip, 0.0F, m_body.y, w, m_body.height);
   photo_shader::setShape(*m_strip, corner(s));
+  m_mark->setVisible(!m_look.whole);
   place(m_mark, (w / 2.0F) - pad, m_body.y - (6.0F * s), 4.0F * s, 4.0F * s);
   const float out = kRingOut * s;
   const float x = markX() - (kRing * s / 2.0F);
@@ -227,16 +228,16 @@ void PhotoDial::doLayout(Renderer& renderer) {
   syncRing();
 }
 
-float PhotoDial::clamped(float v) const { return std::clamp(v, -m_look.reach, m_look.reach); }
+float PhotoDial::clamped(float v) const { return std::clamp(v, least(), m_look.reach); }
 
 float PhotoDial::markX() const {
   const float half = kRing * m_s / 2.0F;
   return m_strip == nullptr ? m_body.x + (m_body.width / 2.0F)
-                            : half + ((m_body.width - (2.0F * half)) * ((m_value / m_look.reach) + 1.0F) / 2.0F);
+                            : half + ((m_value - least()) * perUnit());
 }
 
 float PhotoDial::perUnit() const {
-  return m_strip == nullptr ? kPerDegree * m_s : std::max(1.0F, m_body.width - (kRing * m_s)) / (2.0F * m_look.reach);
+  return m_strip == nullptr ? kPerDegree * m_s : std::max(1.0F, m_body.width - (kRing * m_s)) / (m_look.reach - least());
 }
 
 void PhotoDial::press(float x, bool pressed) {
@@ -249,7 +250,7 @@ void PhotoDial::press(float x, bool pressed) {
   const auto now = std::chrono::steady_clock::now();
   if (now - m_pressedAt < kDoubleClick && std::abs(x - m_pressX) < 4.0F * m_s) {
     m_pressedAt = {};
-    stepTo(0.0F);
+    stepTo(rest());
     return;
   }
   m_pressedAt = now;
@@ -260,7 +261,7 @@ void PhotoDial::press(float x, bool pressed) {
     onBegin();
   }
   if (m_strip != nullptr && std::abs(x - markX()) > kRing * m_s / 2.0F) {
-    m_pressValue = (x - (m_body.width / 2.0F)) / perUnit(); // a press on the strip brings the ring there
+    m_pressValue = least() + ((x - (kRing * m_s / 2.0F)) / perUnit()); // a press on the strip brings the ring there
     drag(x);
   }
 }
@@ -269,8 +270,8 @@ void PhotoDial::drag(float x) {
   // The ruler's own marks follow the pointer, so the value goes the other way.
   const bool ruler = m_strip == nullptr;
   float v = m_pressValue + ((ruler ? m_pressX - x : x - m_pressX) / perUnit());
-  if (std::abs(v) < (ruler ? 0.25F : 0.03F)) {
-    v = 0.0F; // as taken is easy to find again
+  if (std::abs(v - rest()) < (ruler ? 0.25F : 0.03F)) {
+    v = rest(); // as taken is easy to find again
   }
   const float fine = ruler ? 10.0F : 100.0F;
   if (onChange) {

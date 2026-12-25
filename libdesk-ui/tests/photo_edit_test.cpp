@@ -154,8 +154,10 @@ namespace {
     wild.cw = INFINITY;
     wild.grade.brightness = 40.0F;
     wild.grade.tint = -7.0F;
+    wild.grade.look = 99;
+    wild.grade.strength = -3.0F;
     const Recipe r = cleaned(wild, {.width = 40, .height = 30});
-    check(r.turns == 1 && r.degrees == 0.0F && r.grade.brightness == 1.0F && r.grade.tint == -1.0F && cropFits(r, {.width = 40, .height = 30}), "a wild recipe is brought into range");
+    check(r.turns == 1 && r.degrees == 0.0F && r.grade.brightness == 1.0F && r.grade.tint == -1.0F && r.grade.look == 0 && r.grade.strength == 1.0F && cropFits(r, {.width = 40, .height = 30}), "a wild recipe is brought into range");
     const Size one = resultSize({.width = 1, .height = 1}, r);
     check(one.width == 1 && one.height == 1, "a result has at least one pixel");
   }
@@ -181,6 +183,16 @@ namespace {
         }
       }
     }
+    for (std::size_t look = 0; look < kLooks.size(); ++look) {
+      const Light l = light({.look = static_cast<int>(look)});
+      for (const auto& channel : l.table) {
+        for (std::size_t i = 1; i < 256; ++i) {
+          check(channel[i] >= channel[i - 1], "darker stays darker in a look");
+        }
+      }
+      check(light({.brightness = 0.2F, .look = static_cast<int>(look), .strength = 0.0F}).table == light({.brightness = 0.2F}).table, "a look of no strength is none");
+    }
+    check(light({.color = 0.6F, .look = 6}).color == 0.0F, "a black and white look stays black and white");
     const auto at = [](const Grade& g, std::size_t channel, std::size_t v) { return static_cast<int>(light(g).table[channel][v]); };
     check(at({.brightness = 0.5F}, 1, 100) > 100 && at({.brightness = -0.5F}, 1, 100) < 100, "brighter and darker");
     check(at({.warmth = 0.6F}, 0, 128) > 128 && at({.warmth = 0.6F}, 2, 128) < 128, "warmer is more red and less blue");

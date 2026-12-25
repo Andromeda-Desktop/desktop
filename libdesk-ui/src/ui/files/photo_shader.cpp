@@ -27,6 +27,15 @@ uniform float u_shadows;
 uniform float u_warmth;
 uniform float u_tint;
 uniform float u_color;
+uniform float u_look_brightness;
+uniform float u_look_contrast;
+uniform float u_look_highlights;
+uniform float u_look_shadows;
+uniform float u_look_warmth;
+uniform float u_look_tint;
+uniform float u_look_color;
+uniform float u_look_fade;
+uniform float u_strength;
 varying vec2 v_texcoord;
 
 // @smooth_corner
@@ -42,7 +51,7 @@ vec3 pulled(vec3 v, float by) {
   return v + (by > 0.0 ? 2.2 : 1.0) * by * v * rest * rest * rest;
 }
 
-vec3 graded(vec3 v, float brightness, float contrast, float highlights, float shadows, float warmth, float tint, float color) {
+vec3 graded(vec3 v, float brightness, float contrast, float highlights, float shadows, float warmth, float tint, float color, float fade) {
   float middle = exp2(-1.1 * brightness);
   vec3 power = middle * vec3(1.0 - 0.25 * warmth - 0.06 * tint, 1.0 - 0.03 * warmth + 0.16 * tint, 1.0 + 0.3 * warmth - 0.06 * tint);
   v = pow(max(v, vec3(1e-5)), power); // 0 to a power is undefined on some drivers
@@ -53,12 +62,17 @@ vec3 graded(vec3 v, float brightness, float contrast, float highlights, float sh
   } else {
     v = 0.5 + (v - 0.5) * (1.0 + 0.5 * contrast);
   }
+  v = fade + v * (1.0 - fade);
   float grey = dot(v, vec3(0.299, 0.587, 0.114));
   return clamp(grey + (v - grey) * (1.0 + color), 0.0, 1.0);
 }
 
 float swept(float index, float value, float at) {
   return abs(u_sweep - index) < 0.5 ? at : value;
+}
+
+float mixed(float value, float look) {
+  return clamp(value + look, -1.0, 1.0);
 }
 
 void main() {
@@ -75,14 +89,20 @@ void main() {
   }
   vec4 photo = texture2D(u_texture, 0.5 + (v_texcoord - 0.5) * part);
   float at = clamp(local.x / max(size.x * 0.5 - u_inset, 1.0), -1.0, 1.0);
-  vec3 color = graded(photo.rgb, swept(1.0, u_brightness, at), swept(2.0, u_contrast, at), swept(3.0, u_highlights, at),
-                      swept(4.0, u_shadows, at), swept(5.0, u_warmth, at), swept(6.0, u_tint, at), swept(7.0, u_color, at));
+  float strength = swept(8.0, u_strength, 0.5 + 0.5 * at);
+  vec3 color = graded(photo.rgb, mixed(swept(1.0, u_brightness, at), u_look_brightness * strength),
+                      mixed(swept(2.0, u_contrast, at), u_look_contrast * strength), mixed(swept(3.0, u_highlights, at), u_look_highlights * strength),
+                      mixed(swept(4.0, u_shadows, at), u_look_shadows * strength), mixed(swept(5.0, u_warmth, at), u_look_warmth * strength),
+                      mixed(swept(6.0, u_tint, at), u_look_tint * strength),
+                      (1.0 + swept(7.0, u_color, at)) * (1.0 + u_look_color * strength) - 1.0, u_look_fade * strength);
   float a = photo.a * u_opacity * cover;
   gl_FragColor = vec4(color * a, a);
 }
 )";
 
   constexpr std::array<std::string_view, 7> kNames{"u_brightness", "u_contrast", "u_highlights", "u_shadows", "u_warmth", "u_tint", "u_color"};
+  constexpr std::array<std::string_view, 7> kLookNames{"u_look_brightness", "u_look_contrast", "u_look_highlights", "u_look_shadows",
+                                                       "u_look_warmth", "u_look_tint", "u_look_color"};
   static_assert(kNames.size() == photo_edit::kGradeValues.size());
 } // namespace
 
@@ -101,12 +121,16 @@ namespace photo_shader {
   }
 
   void setGrade(TextureShaderNode& node, const Grade& grade, float Grade::* sweep, float inset) {
-    float index = 0.0F;
+    const auto& look = photo_edit::kLooks[static_cast<std::size_t>(grade.look)];
+    float index = sweep == &Grade::strength ? 8.0F : 0.0F;
     for (std::size_t i = 0; i < kNames.size(); ++i) {
       const auto at = photo_edit::kGradeValues[i].at;
       node.setUniform(kNames[i], grade.*at);
+      node.setUniform(kLookNames[i], look.grade.*at);
       index = at == sweep ? static_cast<float>(i + 1) : index;
     }
+    node.setUniform("u_look_fade", look.fade);
+    node.setUniform("u_strength", grade.strength);
     node.setUniform("u_sweep", index);
     node.setUniform("u_inset", inset);
   }

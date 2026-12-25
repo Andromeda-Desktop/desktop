@@ -17,6 +17,8 @@ namespace photo_edit {
     float warmth = 0.0F;
     float tint = 0.0F;  // green to magenta
     float color = 0.0F; // -1 = black and white
+    int look = 0;          // of kLooks, under the values above
+    float strength = 1.0F; // of the look, 0 to 1
 
     bool operator==(const Grade&) const = default;
     [[nodiscard]] bool lightUntouched() const { return brightness == 0.0F && contrast == 0.0F && highlights == 0.0F && shadows == 0.0F; }
@@ -30,6 +32,23 @@ namespace photo_edit {
   inline constexpr std::array<GradeValue, 7> kGradeValues{{{"brightness", &Grade::brightness}, {"contrast", &Grade::contrast},
       {"highlights", &Grade::highlights}, {"shadows", &Grade::shadows}, {"warmth", &Grade::warmth}, {"tint", &Grade::tint},
       {"color", &Grade::color}}};
+
+  // A ready mix, all of it at full strength. Its name goes into saved edits, so it stays what it is.
+  struct Look {
+    const char* name;
+    Grade grade;
+    float fade = 0.0F; // how far black is lifted
+  };
+  inline constexpr std::array<Look, 8> kLooks{{
+      {.name = "none", .grade = {}},
+      {.name = "clear", .grade = {.contrast = 0.22F, .shadows = 0.3F, .color = 0.2F}},
+      {.name = "gold", .grade = {.brightness = 0.06F, .shadows = 0.25F, .warmth = 0.5F, .color = 0.1F}},
+      {.name = "dusk", .grade = {.contrast = 0.1F, .warmth = -0.4F, .tint = 0.4F}},
+      {.name = "film", .grade = {.contrast = 0.06F, .highlights = -0.2F, .warmth = 0.2F, .color = -0.22F}, .fade = 0.11F},
+      {.name = "soft", .grade = {.brightness = 0.18F, .contrast = -0.32F, .color = -0.12F}, .fade = 0.03F},
+      {.name = "mono", .grade = {.contrast = 0.1F, .shadows = 0.1F, .color = -1.0F}},
+      {.name = "ink", .grade = {.brightness = -0.06F, .contrast = 0.62F, .color = -1.0F}},
+  }};
 
   // What people changed, always counted from the untouched photo. Applied in this order: quarter turns, mirror,
   // straighten, crop, light.

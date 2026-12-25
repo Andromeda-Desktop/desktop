@@ -43,8 +43,8 @@ public:
   enum class Shape : std::uint8_t { Free, Original, Square, R4x3, R3x2, R16x9, R5x4 };
 
   // What the bottom bar shows.
-  enum class Group : std::uint8_t { Crop, Light, Color };
-  static constexpr std::size_t kGroups = 3;
+  enum class Group : std::uint8_t { Crop, Light, Color, Looks };
+  static constexpr std::size_t kGroups = 4;
 
   struct Step {
     photo_edit::Recipe recipe;
@@ -126,6 +126,7 @@ private:
   void mirror();
   void automatic();
   void noColor();
+  void chooseLook(int look);
   void reset();
   void setShape(Shape shape, bool upright);
   void pressShape(Shape shape, bool upright);
@@ -202,6 +203,8 @@ private:
   std::vector<PhotoTile*> m_tiles;
   PhotoTile* m_autoTile = nullptr;
   PhotoTile* m_noColor = nullptr;
+  std::array<PhotoTile*, photo_edit::kLooks.size()> m_looks{};
+  PhotoDial* m_strength = nullptr;
   struct ShapeTile {
     PhotoTile* tile;
     Shape shape;

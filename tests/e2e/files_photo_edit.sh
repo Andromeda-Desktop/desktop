@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Photo edits in the Gallery (rulebook 9.17). Fails when:
 #   - E does not open the editor on the photo, or a sideways phone photo does not stand upright in it,
-#   - a drag of a corner does not crop, a drag of a strip does not brighten, 1 and 3 do not open Crop and Color, No Color
-#     does not take the colours and bring them back, or Ctrl+Z and Ctrl+Shift+Z do not step,
+#   - a drag of a corner does not crop, a drag of a strip does not brighten, 1, 3 and 4 do not open Crop, Color and
+#     Looks, No Color does not take the colours and bring them back, a look is not chosen, or Ctrl+Z and Ctrl+Shift+Z do not step,
 #   - the saved photo has another light than the editor showed,
 #   - Delete reaches the photo below the editor,
 #   - Ctrl+S does not write the edit over the photo, or loses its date, its place or the untouched file,
@@ -95,6 +95,11 @@ m=$(mark); run "$POINTER" 1280 720 move "$x" "$y" click 272 > /dev/null
 wait_log "$m" "photo edit .* color -1.00" || fail "No Color did not take the colours"
 m=$(mark); run "$POINTER" 1280 720 move "$x" "$y" click 272 > /dev/null
 wait_log "$m" "photo edit .* color 0.00" || fail "No Color pressed again did not bring them back"
+m=$(mark); keys tap 5                          # 4: Looks
+wait_log "$m" "geometry photo-edit look-gold " || fail "4 did not open the looks"
+read -r x y <<< "$(at look-gold)"
+m=$(mark); run "$POINTER" 1280 720 move "$x" "$y" click 272 > /dev/null
+wait_log "$m" "photo edit .* look gold 1.00" || fail "a press on Gold did not choose it"
 m=$(mark); keys tap 2                          # 1: Crop
 wait_log "$m" "geometry photo-edit shape-2 " || fail "1 did not open the crop"
 read -r x y <<< "$(at straighten)"
@@ -104,9 +109,9 @@ shot 2-edited
 middle="$(at crop-start) $(at crop-end)"
 m=$(mark); keys tap 111; sleep 0.3            # Delete
 [[ -f $SRC/A_lake.jpg ]] || fail "Delete in the editor reached the photo"
-keys mod control tap 44 tap 44 tap 44 tap 44 tap 44 mod none                  # Ctrl+Z, five steps
+keys mod control tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 mod none           # Ctrl+Z, six steps
 wait_log "$m" "geometry photo-edit crop-start " || true
-keys mod control+shift tap 44 tap 44 tap 44 tap 44 tap 44 mod none  # and again
+keys mod control+shift tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 mod none  # and again
 
 m=$(mark); keys mod control tap 31 mod none   # Ctrl+S
 wait_log "$m" "photo edit saved A_lake.jpg original 1" 10 || fail "Ctrl+S did not save the edit"
@@ -124,7 +129,7 @@ left, top, right, bottom = map(int, sys.argv[3:])
 def blue(i, x, y): return ImageStat.Stat(i.crop((x - 4, y - 4, x + 4, y + 4))).mean[2]
 a, b = blue(shown, (left + right) // 2 + 30, (top + bottom) // 2), blue(saved, saved.width // 2, saved.height // 2)
 print(f"blue on screen {a:.0f}, in the file {b:.0f}, before 60")
-sys.exit(abs(a - b) > 4 or b < 64)
+sys.exit(abs(a - b) > 4 or abs(b - 60) < 4)
 PY
 kept=$(find "$HOME_DIR/.local/share/andromeda/originals" -maxdepth 1 -name '*.jpg')
 cmp -s "$kept" "$RUNTIME/A_lake.before" || fail "the untouched file is not kept"

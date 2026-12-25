@@ -79,7 +79,10 @@ namespace {
                                   Cell{.least = 44.0F, .wide = 64.0F, .line = true, .spare = true}, kTurn, kTurn};
   constexpr std::array kLightCells{kPhotoTile, kStrip, kStrip, kStrip, kStrip};
   constexpr std::array kColorCells{kPhotoTile, kStrip, kStrip, kStrip};
-  constexpr std::array<std::span<const Cell>, PhotoEditor::kGroups> kCells{kCropCells, kLightCells, kColorCells};
+  constexpr Cell kLook{.least = 48.0F, .wide = 80.0F};
+  constexpr std::array kLookCells{kLook, kLook, kLook, kLook, kLook, kLook, kLook, kLook, Cell{.least = 88.0F, .strip = true, .line = true}};
+  static_assert(kLookCells.size() == photo_edit::kLooks.size() + 1);
+  constexpr std::array<std::span<const Cell>, PhotoEditor::kGroups> kCells{kCropCells, kLightCells, kColorCells, kLookCells};
 
   // How the controls of a bar stand in rows, from its inner width in unscaled px.
   struct Bar {
@@ -349,7 +352,8 @@ namespace {
     const char* name;
   };
   constexpr std::array<GroupLook, PhotoEditor::kGroups> kGroupLooks{{
-      {"crop", "crop", "desk.photo.group.crop"}, {"light", "sun", "desk.photo.group.light"}, {"color", "droplet", "desk.photo.group.color"}}};
+      {"crop", "crop", "desk.photo.group.crop"}, {"light", "sun", "desk.photo.group.light"}, {"color", "droplet", "desk.photo.group.color"},
+      {"looks", "color-filter", "desk.photo.group.looks"}}};
 } // namespace
 
 void PhotoEditor::buildPicker() {
@@ -479,6 +483,19 @@ void PhotoEditor::buildControls() {
       (colors ? color : light).push_back(dial);
     }
   }
+
+  auto& looks = m_cells[static_cast<std::size_t>(Group::Looks)];
+  for (std::size_t i = 0; i < m_looks.size(); ++i) {
+    const std::string name = photo_edit::kLooks[i].name;
+    m_looks[i] = addTile({.id = "look-" + name, .name = i18n::tr("desk.photo.look." + name), .choice = true}, [this, i] { chooseLook(static_cast<int>(i)); });
+    looks.push_back(m_looks[i]);
+  }
+  m_strength = m_dials.emplace_back(addDial({.id = "strength", .name = i18n::tr("desk.photo.strength"), .sweep = &photo_edit::Grade::strength, .whole = true},
+                                            [](Step step, float v) {
+                                              step.recipe.grade.strength = v;
+                                              return step;
+                                            }));
+  looks.push_back(m_strength);
 }
 
 void PhotoEditor::show(Group group) {
@@ -511,6 +528,7 @@ bool PhotoEditor::changedIn(Group group, const Recipe& r) {
   }
   case Group::Light: return !r.grade.lightUntouched();
   case Group::Color: return !r.grade.colorUntouched();
+  case Group::Looks: return r.grade.look != 0;
   }
   return false;
 }
@@ -561,9 +579,9 @@ void PhotoEditor::end() {
     m_session->redo.clear();
     const Recipe& r = m_session->now.recipe;
     const auto& g = r.grade;
-    kLog.debug("photo edit turns {} mirror {} degrees {:.1f} crop {:.3f} {:.3f} {:.3f} {:.3f} light {:.2f} {:.2f} {:.2f} {:.2f} color {:.2f} {:.2f} {:.2f}",
+    kLog.debug("photo edit turns {} mirror {} degrees {:.1f} crop {:.3f} {:.3f} {:.3f} {:.3f} light {:.2f} {:.2f} {:.2f} {:.2f} color {:.2f} {:.2f} {:.2f} look {} {:.2f}",
                r.turns, r.mirror ? 1 : 0, r.degrees, r.cx, r.cy, r.cw, r.ch, g.brightness, g.contrast, g.highlights, g.shadows, g.color,
-               g.warmth, g.tint); // tests/e2e/files_photo_edit.sh
+               g.warmth, g.tint, photo_edit::kLooks[static_cast<std::size_t>(g.look)].name, g.strength); // tests/e2e/files_photo_edit.sh
   }
   syncControls();
 }
@@ -657,6 +675,14 @@ void PhotoEditor::noColor() {
   once([](Step step) {
     float& color = step.recipe.grade.color;
     color = color == -1.0F ? 0.0F : -1.0F;
+    return step;
+  });
+}
+
+void PhotoEditor::chooseLook(int look) {
+  once([look](Step step) {
+    step.recipe.grade.look = look;
+    step.recipe.grade.strength = 1.0F;
     return step;
   });
 }
@@ -860,7 +886,7 @@ void PhotoEditor::syncControls() {
   showValues();
   m_straighten->setEnabled(on);
   for (PhotoDial* dial : m_dials) {
-    dial->setEnabled(on);
+    dial->setEnabled(on && (dial != m_strength || r.grade.look != 0));
   }
   for (PhotoTile* tile : m_tiles) {
     tile->setEnabled(on);
@@ -905,6 +931,13 @@ void PhotoEditor::showValues() {
   for (PhotoDial* dial : m_dials) {
     dial->show(r.grade.*dial->look().sweep);
     dial->setGrade(r.grade); // a strip shows the photo with the rest of its light
+  }
+  for (std::size_t i = 0; i < m_looks.size(); ++i) {
+    auto with = r.grade;
+    with.look = static_cast<int>(i);
+    with.strength = 1.0F;
+    m_looks[i]->setGrade(with);
+    m_looks[i]->setOn(r.grade.look == with.look);
   }
   auto grey = r.grade;
   grey.color = -1.0F;
