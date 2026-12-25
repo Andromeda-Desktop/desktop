@@ -501,10 +501,6 @@ struct wlr_scene_output {
     struct wl_signal destroy;
   } events;
 
-  /** Asks the compositor for a frame event when a surface wants a frame callback but shows nothing new. NULL: such a
-   * surface makes the output commit a frame. */
-  void (*request_tick)(struct wlr_output* output);
-
   struct {
     pixman_region32_t pending_commit_damage;
 
@@ -617,6 +613,10 @@ struct wlr_scene_output {
     // Identity only: the buffer the overlay last rendered into. Only that one holds every change the ring consumed.
     const void* overlay_rendered;
   } WLR_PRIVATE;
+
+  /** Asks the compositor for a frame event when a surface wants a frame callback but shows nothing new. NULL: such a
+   * surface makes the output commit a frame. After every wlroots field, like the fields above. */
+  void (*request_tick)(struct wlr_output* output);
 };
 
 struct wlr_scene_timer {
