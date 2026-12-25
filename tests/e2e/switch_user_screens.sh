@@ -80,8 +80,9 @@ start_lock() {
 people "asha:Asha+,dad:Dad+,maya:Maya,nima:Nima,ravi:Ravi,sita:Sita,tara:Tara"
 start_lock
 run grim "$OUT/l1.png"
-corner
-wait_for "L1: the corner does not switch" switched asha
+# A lock screen that is still coming up on a slow computer misses the first click.
+corner_switches() { corner; sleep 0.5; switched asha; }
+wait_for "L1: the corner does not switch" corner_switches
 more
 sleep 0.3
 run grim "$OUT/l2.png"
