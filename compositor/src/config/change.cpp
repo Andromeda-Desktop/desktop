@@ -243,6 +243,18 @@ namespace andromeda {
         add(*corner.action);
       }
     }
+    for (const Config::Gesture* gesture :
+         {&config.gestures.threeHorizontal, &config.gestures.threeVertical, &config.gestures.fourHorizontal,
+          &config.gestures.fourVertical, &config.gestures.fourPinch}) {
+      if (gesture->use != GestureUse::Actions) {
+        continue;
+      }
+      for (const auto& action : gesture->actions) {
+        if (action) {
+          add(*action);
+        }
+      }
+    }
     std::ranges::sort(roots);
     roots.erase(std::ranges::unique(roots).begin(), roots.end());
     return roots;
@@ -313,7 +325,9 @@ namespace andromeda {
         .layerEffects = sceneBlur || roleGlass(before.appearance) != roleGlass(after.appearance)
             || before.layerRules != after.layerRules,
         .animation = before.animation != after.animation,
-        .input = before.input != after.input || before.hotCorners != after.hotCorners,
+        .input = before.input != after.input
+            || before.hotCorners != after.hotCorners
+            || before.gestures != after.gestures,
         .overview = overview,
         .effects = effectsChanged,
         .dialogAttachment = before.general.attachModalDialogs != after.general.attachModalDialogs
@@ -352,6 +366,7 @@ namespace andromeda {
         .animation = true,
         .overview = true,
         .hotCorners = true,
+        .gestures = true,
         .screenCorners = true,
         .layout = true,
         .workspaces = true,
@@ -379,6 +394,7 @@ namespace andromeda {
         .animation = before.animation != after.animation,
         .overview = before.overview != after.overview,
         .hotCorners = before.hotCorners != after.hotCorners,
+        .gestures = before.gestures != after.gestures,
         .screenCorners = before.screenCorners != after.screenCorners,
         .layout = before.layout != after.layout,
         .workspaces = before.workspaces != after.workspaces,
@@ -415,6 +431,7 @@ namespace andromeda {
     add(animation, "animation");
     add(overview, "overview");
     add(hotCorners, "hot corners");
+    add(gestures, "gestures");
     add(screenCorners, "screen corners");
     add(layout, "layout");
     add(workspaces, "workspaces");
