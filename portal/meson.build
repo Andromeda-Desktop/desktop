@@ -61,6 +61,7 @@ endforeach
 
 conf_data = configuration_data()
 conf_data.set('libexecdir', get_option('prefix') / get_option('libexecdir'))
+conf_data.set('bindir', get_option('prefix') / get_option('bindir'))
 
 defaults_h = configure_file(
   input: 'src/config/defaults.h.in',
