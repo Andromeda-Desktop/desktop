@@ -19,8 +19,7 @@ struct OpenVpnDraft {
   std::vector<std::string> dnsSearch;
   bool asksSignIn = false; // The server wants a user name and a password.
   std::string userName;
-  std::string password;     // Kept only with savePassword.
-  bool savePassword = true; // False: asked at each connect.
+  std::string password; // Empty: asked at each connect.
   std::optional<std::string> codeQuestion;
   bool codeVisible = false;
 };
@@ -34,6 +33,7 @@ struct VpnDraft {
   bool everything = true;
   // The file wants to run commands. They are not in the draft.
   bool commandsLeftOut = false;
+  VpnTurnOn turnOn = VpnTurnOn::Never;
 };
 
 struct VpnDetails {
@@ -44,9 +44,13 @@ struct VpnDetails {
   std::vector<std::string> servers;
   std::vector<std::string> networks; // CIDR; empty when everything goes through it.
   bool everything = true;
+  // Everything goes through it, but nothing stops IPv6 from going around it when the VPN has none. Never of a VPN that
+  // was added here; VpnChange::everything ends it.
+  bool ipv6Around = false;
   bool canChooseTraffic = false; // WireGuard's file decides; OpenVPN's user can.
   std::string userName;
   bool asksSignIn = false;
+  bool asksCode = false; // A code goes with the password, so the password is asked each time too.
   bool savesPassword = false;
   bool ownedByUser = false; // Saved for this user alone.
   VpnTurnOn turnOn = VpnTurnOn::Never;
@@ -55,7 +59,7 @@ struct VpnDetails {
 // What changes about a saved VPN; unset fields stay.
 struct VpnChange {
   std::optional<std::string> name;
-  std::optional<bool> everything;
+  std::optional<bool> everything; // True also blocks IPv6 outside the VPN. WireGuard knows only true.
   std::optional<std::string> userName;
   std::optional<std::string> password; // Saved; empty: asked at each connect.
   std::optional<VpnTurnOn> turnOn;

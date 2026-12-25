@@ -82,6 +82,18 @@ namespace {
     return result;
   }
 
+  // The rule that a new VPN brings along, once it is saved.
+  void keepRule(const VpnDraft& draft) {
+    if (draft.turnOn == VpnTurnOn::Never) {
+      return;
+    }
+    vpn_notes::Notes notes = vpn_notes::read(draft.uuid);
+    notes.turnOn = draft.turnOn;
+    if (!vpn_notes::write(draft.uuid, notes)) {
+      kLog.warn("vpn saved without its rule to turn on by itself");
+    }
+  }
+
   // One byte into the VPN, to an address it takes, so that WireGuard starts its handshake: it stays silent until
   // there is something to send. Port 9 discards it.
   void poke(const std::string& interfaceName, const wireguard_config::Config& config) {
@@ -273,6 +285,7 @@ void NmVpnSetup::keep() {
       failCheck(VpnFailureKind::NotAllowed);
       return;
     }
+    keepRule(m_check->draft);
     beginStep(VpnCheckStep::Connected);
     if (checking(check)) {
       m_check.reset();
@@ -297,7 +310,10 @@ VpnSetup::Done NmVpnSetup::guarded(Done done) const {
 }
 
 void NmVpnSetup::addUnchecked(const VpnDraft& draft, Done done) {
-  const Done tell = guarded([this, done = std::move(done)](bool success) {
+  const Done tell = guarded([this, uuid = draft.uuid, turnOn = draft.turnOn, done = std::move(done)](bool success) {
+    if (success) {
+      keepRule({.uuid = uuid, .turnOn = turnOn});
+    }
     m_hooks.changed();
     if (done) {
       done(success);

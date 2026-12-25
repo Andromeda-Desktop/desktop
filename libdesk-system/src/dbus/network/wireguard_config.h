@@ -41,7 +41,8 @@ namespace wireguard_config {
     // The file has PreUp, PostUp, PreDown or PostDown. They would run as root, so nothing here reads them.
     bool commandsLeftOut = false;
 
-    // Everything on this computer goes through the VPN: a peer takes 0.0.0.0/0 or ::/0 (or both halves of one).
+    // Everything on this computer goes through the VPN: its peers take every IPv4 address. IPv6 that they do not
+    // take must not go around it then (nm_vpn_settings blocks it).
     [[nodiscard]] bool takesEverything() const;
     bool operator==(const Config&) const = default;
   };
@@ -70,6 +71,9 @@ namespace wireguard_config {
 
     bool operator==(const Problem&) const = default;
   };
+
+  // The ranges ("0.0.0.0/0") take every address of IPv4 or IPv6, whole or as two halves.
+  [[nodiscard]] bool takeAll(const std::vector<std::string>& ranges, bool v6);
 
   [[nodiscard]] bool looksLikeWireguard(std::string_view text);
   [[nodiscard]] std::expected<Config, Problem> parse(std::string_view text);
