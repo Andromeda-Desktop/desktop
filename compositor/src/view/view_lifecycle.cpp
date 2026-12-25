@@ -979,9 +979,11 @@ namespace andromeda {
         m_initialContentTypeRulesSettled = true;
         m_initialRulesContentType = next;
         applyWindowRules();
+        m_server->updateGame();
         return;
       }
       applyDynamicRules();
+      m_server->updateGame();
     }
   }
 

@@ -1525,6 +1525,29 @@ namespace andromeda {
     m_appsBus->setPresenting(capture || mirror);
   }
 
+  void Server::updateGame() {
+    if (m_appsBus == nullptr || m_stopping) {
+      return;
+    }
+    const View* game = fullscreenGame();
+    const char* id = game != nullptr ? game->appId() : nullptr;
+    if (m_appsBus->setGame(game == nullptr ? "" : id != nullptr && *id != '\0' ? id : "unknown") && m_qos != nullptr) {
+      m_qos->schedule();
+    }
+  }
+
+  View* Server::fullscreenGame() const {
+    if (sessionLocked()) {
+      return nullptr;
+    }
+    for (const auto& output : m_outputs) {
+      if (View* view = output->fullscreenGame(); view != nullptr) {
+        return view;
+      }
+    }
+    return nullptr;
+  }
+
   Server::~Server() {
     m_stopping = true;
     fx_renderer_cancel_kick(m_renderer, onOutputApplyKick, this);
@@ -2379,6 +2402,7 @@ namespace andromeda {
     if (m_systemdUnits->active() && (qosDisable == nullptr || std::string_view(qosDisable) != "1")) {
       m_qos = std::make_unique<qos::Controller>(wl_display_get_event_loop(m_display), *m_systemdUnits, m_applicationScopesRequired, [this] {
         qos::Snapshot snapshot;
+        snapshot.game = fullscreenGame() != nullptr;
         for (const auto& view : views()) {
           if (view->mapped()) {
             snapshot.windows.push_back(

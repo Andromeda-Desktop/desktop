@@ -131,6 +131,8 @@ namespace andromeda {
     // Frames held until just before their vblank.
     [[nodiscard]] uint64_t lateLatchFrames() const { return m_lateLatchFrames; }
     [[nodiscard]] bool fullscreenShown() const { return m_fullscreenApp.has_value(); }
+    // The game that fills this output's active workspace, or null.
+    [[nodiscard]] View* fullscreenGame() const;
 
     void arrangeLayers();
     // Runs a layer arrange a mode change recorded for the next frame now, so the usable area matches the mode.

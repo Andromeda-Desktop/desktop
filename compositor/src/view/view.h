@@ -200,6 +200,8 @@ namespace andromeda {
     [[nodiscard]] uint64_t clientFrames(const wlr_surface* surface) const;
     // Effective optional window-rule override used by tearing diagnostics.
     [[nodiscard]] std::optional<bool> tearingRuleOverride();
+    // Whether the window is a game (view/game_identity.h). The process and the desktop entry are read once per app id.
+    [[nodiscard]] bool game();
     [[nodiscard]] bool confinePointer();
     [[nodiscard]] double touchpadScrollFactor();
     [[nodiscard]] bool allowsShortcutsInhibit();
@@ -1074,6 +1076,10 @@ namespace andromeda {
     // result.
     [[nodiscard]] const ResolvedWindowRule& resolvedRules();
 
+    // What game() read for this app id.
+    std::optional<std::string> m_gameAppId;
+    bool m_launchedAsGame = false;
+    bool m_desktopEntryGame = false;
     // Cache for resolvedRules(); m_rulesGeneration 0 means never resolved.
     ResolvedWindowRule m_rules;
     uint64_t m_rulesGeneration = 0;

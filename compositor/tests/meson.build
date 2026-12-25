@@ -19,6 +19,7 @@ unit_tests = [
   ['view-visibility', ['unit/view_visibility.cpp'], []],
   ['deferred-activation', ['unit/deferred_activation.cpp'], []],
   ['presence', ['unit/presence.cpp'], []],
+  ['game-identity', ['unit/game_identity.cpp'], []],
   ['client-trust', ['unit/client_trust.cpp'], []],
   ['session-activity', ['unit/session_activity.cpp'], []],
   [
