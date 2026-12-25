@@ -747,7 +747,7 @@ void FileGallery::beginEdit(std::shared_ptr<PhotoEditor::Session> session) {
   driveChrome(1.0F);
   m_edit = std::move(session);
   buildEditor();
-  kLog.debug("gallery edit {}", m_edit->path.filename().string()); // tests/e2e/files_photo_edit.sh
+  kLog.debug("gallery edit {}", Private{m_edit->path.filename().string()}); // tests/e2e/files_photo_edit.sh
   refresh();
 }
 
