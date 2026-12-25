@@ -118,6 +118,7 @@
 #include "system/app_identity.h"
 #include "system/system_font.h"
 #include "system/brightness_service.h"
+#include "system/day_night_schedule.h"
 #include "system/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 #include "system/distro_info.h"
@@ -259,6 +260,13 @@ void Application::initUiRenderSurfacesAndSettings() {
   m_renderContext.setTextScale(m_configService.config().accessibility.textScale);
   Style::setRtl(i18n::Service::instance().rtl());
   m_renderContext.setTextBaseDirection(i18n::Service::instance().rtl());
+  m_wallpaper.setSunTimes([this] {
+    const auto place = m_locationService.resolvedLocation();
+    return day_night_schedule::sunTimes(
+        m_configService.config().location, place ? std::optional(place->latitude) : std::nullopt,
+        place ? std::optional(place->longitude) : std::nullopt
+    );
+  });
   m_wallpaper.initialize(m_wayland, &m_configService, &m_renderContext, &m_sharedTextureCache, &m_themeService);
   m_settingsWindow.initialize(
       m_wayland, &m_configService, &m_renderContext, &m_dependencyService, upower(), &m_compositorPlatform,

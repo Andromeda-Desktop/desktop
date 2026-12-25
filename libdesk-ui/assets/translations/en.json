@@ -3806,7 +3806,8 @@
         },
         "order": {
           "alphabetical": "Alphabetical",
-          "random": "Random"
+          "random": "Random",
+          "time-of-day": "Time of Day"
         },
         "transition": {
           "diamond": "Diamond",
@@ -5437,13 +5438,26 @@
           "description": "The wallpaper changes on a timer",
           "label": "Change Automatically"
         },
+        "automation-day": {
+          "label": "Day"
+        },
+        "automation-evening": {
+          "label": "Evening"
+        },
         "automation-interval": {
           "label": "Change Every"
         },
+        "automation-morning": {
+          "label": "Morning"
+        },
+        "automation-night": {
+          "label": "Night"
+        },
         "automation-order": {
-          "description": "Pick wallpapers randomly or alphabetically",
+          "description": "Pick wallpapers randomly, alphabetically or by the time of day",
           "label": "Order"
         },
+        "automation-part-placeholder": "The nearest part's picture",
         "directory": {
           "description": "Where your wallpapers are. Empty: your Pictures folder",
           "label": "Wallpaper Folder"

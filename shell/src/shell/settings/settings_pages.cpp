@@ -168,6 +168,10 @@ namespace settings {
         {"wallpaper.automation.enabled", "slideshow"},
         {"wallpaper.automation.interval_seconds", "slideshow"},
         {"wallpaper.automation.order", "slideshow"},
+        {"wallpaper.automation.morning", "slideshow"},
+        {"wallpaper.automation.day", "slideshow"},
+        {"wallpaper.automation.evening", "slideshow"},
+        {"wallpaper.automation.night", "slideshow"},
         // Lock Screen
         {"lockscreen.enabled", "~lock"},
         {"lockscreen.lock_before_suspend", "~lock"},

@@ -233,6 +233,9 @@ namespace settings {
       return c.wallpaper.fillMode == WallpaperFillMode::Center || c.wallpaper.fillMode == WallpaperFillMode::Fit;
     };
     const auto slideshowOn = SettingVisibility{[](const Config& c) { return c.wallpaper.automation.enabled; }};
+    const auto byTheSun = [](const Config& c) {
+      return c.wallpaper.automation.order == WallpaperAutomationConfig::Order::TimeOfDay;
+    };
     const bool severalDisplays =
         std::ranges::count_if(env.availableOutputs, [](const SelectOption& o) { return !o.value.empty(); }) > 1;
 
@@ -380,12 +383,35 @@ namespace settings {
           {"wallpaper", "automation", "interval_seconds"},
           durationSelect(kIntervals, cfg.wallpaper.automation.intervalSeconds, 1, {}), "rotate slideshow interval"
       );
-      row.visibleWhen = slideshowOn;
+      row.visibleWhen = SettingVisibility{[byTheSun](const Config& c) {
+        return c.wallpaper.automation.enabled && !byTheSun(c);
+      }};
       entries.push_back(std::move(row));
     }
     appendRow(entries, automationRows, "order");
     if (entries.back().path.back() == "order") {
       entries.back().visibleWhen = slideshowOn;
+    }
+    for (const auto& [part, picture] : {std::pair{"morning", &cfg.wallpaper.automation.morning},
+                                        std::pair{"day", &cfg.wallpaper.automation.day},
+                                        std::pair{"evening", &cfg.wallpaper.automation.evening},
+                                        std::pair{"night", &cfg.wallpaper.automation.night}}) {
+      auto row = makeEntry(
+          SettingsSection::Wallpaper, "automation",
+          tr(std::string("settings.schema.wallpaper.automation-") + part + ".label"), {},
+          {"wallpaper", "automation", part},
+          TextSetting{
+              .value = *picture,
+              .placeholder = tr("settings.schema.wallpaper.automation-part-placeholder"),
+              .browseMode = TextSettingBrowseMode::OpenFile,
+              .browseFileExtensions = {".png", ".jpg", ".jpeg", ".webp", ".jxl", ".bmp", ".heic", ".heif", ".avif"},
+          },
+          "time of day dynamic sun picture"
+      );
+      row.visibleWhen = SettingVisibility{[byTheSun](const Config& c) {
+        return c.wallpaper.automation.enabled && byTheSun(c);
+      }};
+      entries.push_back(std::move(row));
     }
   }
 
