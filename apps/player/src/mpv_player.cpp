@@ -57,7 +57,54 @@ namespace {
   }
 
   enum Observed : std::uint64_t { kPath = 1, kTitle, kDuration, kPosition, kPause, kIdle, kVideoTrack, kAlbumArt, kTracks, kQueuePos, kQueueCount, kWidth, kHeight, kVolume, kMute, kEof,
-                                  kChapters, kOutputs, kOutput, kSpeed, kRepeat, kSeekable, kPartial, kCache, kSound };
+                                  kChapters, kOutputs, kOutput, kSpeed, kRepeat, kSeekable, kPartial, kCache, kSound, kVideoParams };
+
+  constexpr std::array<const char*, 6> kScalingOptions = {
+      "scale", "dscale", "cscale", "correct-downscaling", "linear-downscaling", "sigmoid-upscaling",
+  };
+
+  // mpv draws in one pass, straight from the decoded planes, only when every filter is bilinear and these three are off.
+  std::array<const char*, 6> scalingValues(VideoScaling scaling) {
+    switch (scaling) {
+    case VideoScaling::Shrink:
+      return {"bilinear", "hermite", "bilinear", "yes", "no", "no"};
+    case VideoScaling::Enlarge:
+      return {"lanczos", "bilinear", "bilinear", "no", "no", "no"};
+    case VideoScaling::Direct:
+    case VideoScaling::Standard:
+      break;
+    }
+    return {"bilinear", "bilinear", "bilinear", "no", "no", "no"};
+  }
+
+  VideoShape readShape(const mpv_node* node) {
+    VideoShape shape;
+    if (node == nullptr || node->format != MPV_FORMAT_NODE_MAP) {
+      return shape;
+    }
+    const auto& map = *node->u.list;
+    for (int i = 0; i < map.num; ++i) {
+      const std::string_view key = map.keys[i];
+      const auto& value = map.values[i];
+      if (value.format == MPV_FORMAT_INT64) {
+        if (key == "w") {
+          shape.width = value.u.int64;
+        } else if (key == "h") {
+          shape.height = value.u.int64;
+        } else if (key == "dw") {
+          shape.shownWidth = value.u.int64;
+        } else if (key == "dh") {
+          shape.shownHeight = value.u.int64;
+        } else if (key == "rotate") {
+          shape.rotation = value.u.int64;
+        }
+      } else if (key == "gamma" && value.format == MPV_FORMAT_STRING) {
+        const std::string_view gamma = value.u.string;
+        shape.hdr = gamma == "pq" || gamma == "hlg";
+      }
+    }
+    return shape;
+  }
 
   template <typename T, typename Read>
   std::vector<T> readList(const mpv_node* node, Read read) {
@@ -232,6 +279,7 @@ bool MpvPlayer::initialize() {
       }
       const std::string name = item.substr(0, eq);
       const std::string value = item.substr(eq + 1);
+      m_ownScaling = m_ownScaling && !std::ranges::contains(kScalingOptions, std::string_view(name));
       if (const int err = m_lib->setOptionString(m_mpv, name.c_str(), value.c_str()); err < 0) {
         kLog.warn("mpv option {}={}: {}", name, value, m_lib->errorString(err));
       }
@@ -256,6 +304,7 @@ bool MpvPlayer::initialize() {
     m_lib->free(raw);
     return value;
   };
+  std::ranges::transform(kScalingOptions, m_standardScaling.begin(), readString);
   m_defaultFont = readString("sub-font");
   m_defaultBorder = readString("sub-border-style");
   m_defaultBackground = readString("sub-back-color");
@@ -279,7 +328,7 @@ bool MpvPlayer::initialize() {
       {kQueuePos, {"playlist-pos", MPV_FORMAT_INT64}},  {kQueueCount, {"playlist-count", MPV_FORMAT_INT64}},
       {kHeight, {"height", MPV_FORMAT_INT64}},       {kVolume, {"volume", MPV_FORMAT_DOUBLE}},
       {kMute, {"mute", MPV_FORMAT_FLAG}},            {kEof, {"eof-reached", MPV_FORMAT_FLAG}},
-      {kSound, {"current-ao", MPV_FORMAT_STRING}},
+      {kSound, {"current-ao", MPV_FORMAT_STRING}},     {kVideoParams, {"video-params", MPV_FORMAT_NODE}},
   };
   for (const auto& [id, prop] : props) {
     m_lib->observeProperty(m_mpv, id, prop.first, prop.second);
@@ -495,6 +544,13 @@ void MpvPlayer::onProperty(std::uint64_t id, const mpv_event_property& p) {
   case kSound: checkSound(); break;
   case kQueueCount: m_state.queueCount = i64(); break;
   case kHeight: m_state.height = i64(); break;
+  case kVideoParams:
+    // Unset between two files: the filters stay until the next picture's shape is known.
+    if (const VideoShape shape = readShape(has ? static_cast<mpv_node*>(p.data) : nullptr); shape != VideoShape{}) {
+      m_shape = shape;
+      updateScaling();
+    }
+    break;
   case kVolume: m_state.volume = dbl(); break;
   case kMute: m_state.muted = flag(); break;
   case kEof: m_state.eof = flag(); break;
@@ -709,6 +765,26 @@ void MpvPlayer::toggleMute() {
   if (m_mpv != nullptr) {
     command({"cycle", "mute"});
   }
+}
+
+void MpvPlayer::setViewSize(int width, int height) {
+  m_viewWidth = width;
+  m_viewHeight = height;
+  updateScaling();
+}
+
+void MpvPlayer::updateScaling() {
+  const VideoScaling scaling = m_shape.scalingFor(m_viewWidth, m_viewHeight);
+  if (m_mpv == nullptr || !m_ownScaling || scaling == m_scaling) {
+    return;
+  }
+  m_scaling = scaling;
+  const auto values = scalingValues(scaling);
+  for (std::size_t i = 0; i < kScalingOptions.size(); ++i) {
+    command({"set", kScalingOptions[i], scaling == VideoScaling::Standard ? m_standardScaling[i].c_str() : values[i]});
+  }
+  kLog.debug("video {}x{} in {}x{}: scaling {}", m_shape.width, m_shape.height, m_viewWidth, m_viewHeight,
+             static_cast<int>(scaling));
 }
 
 bool MpvPlayer::command(std::initializer_list<const char*> args, std::uint64_t request) {
