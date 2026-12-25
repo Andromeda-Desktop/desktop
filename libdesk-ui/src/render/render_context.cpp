@@ -121,6 +121,16 @@ namespace {
     };
   }
 
+  DamageRect intersectRects(const DamageRect& a, const DamageRect& b) {
+    return {std::max(a.x0, b.x0), std::max(a.y0, b.y0), std::min(a.x1, b.x1), std::min(a.y1, b.y1)};
+  }
+
+  bool paints(const Node* node) {
+    return node->visible()
+        && (node->type() != NodeType::Base
+            || std::ranges::any_of(node->children(), [](const auto& child) { return paints(child.get()); }));
+  }
+
   template <typename Fn> void forEachChildInPaintOrder(const Node* node, Fn&& fn) {
     for (const Node* child : node->childrenInPaintOrder()) {
       fn(child);
@@ -919,13 +929,15 @@ void RenderContext::renderNode(
     bool drawn = false;
     if (!hasClip) {
       m_backend->disableScissor();
-      drawNodeSelf(renderScale, node, worldTransform, effectiveOpacity, sw, sh, bw, bh, gridPhases);
+      drawNodeSelf(
+          renderScale, node, worldTransform, effectiveOpacity, sw, sh, bw, bh, {0.0F, 0.0F, sw, sh}, gridPhases
+      );
       drawn = true;
     } else if (reaches(clip)) {
       const RenderScissor clipScissor = scissorForClip(sw, sh, bw, bh, clipLeft, clipTop, clipRight, clipBottom);
       if (m_passCount == 0) {
         m_backend->setScissor(clipScissor);
-        drawNodeSelf(renderScale, node, worldTransform, effectiveOpacity, sw, sh, bw, bh, gridPhases);
+        drawNodeSelf(renderScale, node, worldTransform, effectiveOpacity, sw, sh, bw, bh, clip, gridPhases);
         drawn = true;
       }
       for (std::size_t i = 0; i < m_passCount; ++i) {
@@ -941,7 +953,10 @@ void RenderContext::renderNode(
           continue;
         }
         m_backend->setScissor(scissor);
-        drawNodeSelf(renderScale, node, worldTransform, effectiveOpacity, sw, sh, bw, bh, gridPhases);
+        drawNodeSelf(
+            renderScale, node, worldTransform, effectiveOpacity, sw, sh, bw, bh, intersectRects(clip, pass.logical),
+            gridPhases
+        );
         drawn = true;
       }
     }
@@ -967,6 +982,14 @@ void RenderContext::renderNode(
   constexpr int kMinZ = std::numeric_limits<int>::min();
   constexpr int kMaxZ = std::numeric_limits<int>::max();
   if (node->type() == NodeType::TerminalGrid) {
+    const bool layered = std::ranges::any_of(node->children(), [](const auto& child) {
+      return child->zIndex() <= TerminalGridNode::kBelowTextZ && paints(child.get());
+    });
+    if (!layered) {
+      drawSelf(kTerminalGridAll);
+      drawChildren(kMinZ, kMaxZ);
+      return;
+    }
     drawSelf(kTerminalGridFill);
     drawChildren(kMinZ, TerminalGridNode::kBelowBackgroundZ);
     drawSelf(kTerminalGridBackgrounds);
@@ -1157,7 +1180,7 @@ bool RenderContext::renderFadedChildren(
 
 void RenderContext::drawNodeSelf(
     float renderScale, const Node* node, const Mat3& worldTransform, float effectiveOpacity, float sw, float sh, float bw,
-    float bh, std::uint8_t gridPhases
+    float bh, const DamageRect& area, std::uint8_t gridPhases
 ) {
   switch (node->type()) {
   case NodeType::Rect: {
@@ -1328,20 +1351,20 @@ void RenderContext::drawNodeSelf(
   }
   case NodeType::TerminalGrid: {
     const auto* grid = static_cast<const TerminalGridNode*>(node);
+    const Mat3 cells = worldTransform * grid->cellTransform();
+    const TextureHandle atlas = grid->atlasTexture();
     TerminalGridDraw draw{
         .width = node->width(),
         .height = node->height(),
-        .atlas = grid->atlasTexture(),
-        .atlasWidth = grid->atlasWidth(),
-        .atlasHeight = grid->atlasHeight(),
-        .rects = grid->rectLists(),
-        .glyphs = grid->glyphLists(),
-        .over = grid->cursorRectLists(),
-        .overGlyphs = grid->cursorGlyphLists(),
+        .atlas = atlas.id,
+        .atlasWidth = atlas.width,
+        .atlasHeight = atlas.height,
+        .rows = grid->quadRows(),
+        .cursor = &grid->cursorQuads(),
         .surfaceWidth = sw,
         .surfaceHeight = sh,
         .transform = worldTransform,
-        .cellTransform = worldTransform * Mat3::translation(grid->cellOffset().x, grid->cellOffset().y),
+        .cellTransform = cells,
         .opacity = effectiveOpacity,
         .phases = gridPhases,
     };
@@ -1351,6 +1374,12 @@ void RenderContext::drawNodeSelf(
     draw.background[1] = static_cast<float>((bg >> 8) & 0xFF) / 255.0F * bgAlpha;
     draw.background[2] = static_cast<float>(bg & 0xFF) / 255.0F * bgAlpha;
     draw.background[3] = bgAlpha;
+    if (cells.m[1] == 0.0F && cells.m[3] == 0.0F && cells.m[4] > 0.0F) {
+      // The scissor rounds the area out to whole pixels.
+      const float pixel = sh / bh;
+      draw.areaTop = (area.y0 - pixel - cells.m[7]) / cells.m[4] - 1.0F;
+      draw.areaBottom = (area.y1 + pixel - cells.m[7]) / cells.m[4] + 1.0F;
+    }
     m_backend->drawTerminalGrid(draw);
     break;
   }

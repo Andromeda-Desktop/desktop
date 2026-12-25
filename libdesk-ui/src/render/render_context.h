@@ -141,10 +141,11 @@ private:
       bool ignoreNodeOpacity, bool parentPaintContained, float sw, float sh, float bw, float bh,
       const DamageRect& childClip
   );
-  // gridPhases: the TerminalGridPhase bits of a TerminalGrid node; other nodes ignore it.
+  // area: the surface px the scissor lets through. gridPhases: the TerminalGridPhase bits of a TerminalGrid node; other
+  // nodes ignore it.
   void drawNodeSelf(
       float renderScale, const Node* node, const Mat3& worldTransform, float effectiveOpacity, float sw, float sh,
-      float bw, float bh, std::uint8_t gridPhases = kTerminalGridAll
+      float bw, float bh, const DamageRect& area, std::uint8_t gridPhases = kTerminalGridAll
   );
 
   enum class GlState : std::uint8_t { None, Pending, Ready, Failed };
