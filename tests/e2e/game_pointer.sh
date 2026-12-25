@@ -65,6 +65,9 @@ game_does l
 keeps_out "a window that is not fullscreen took the pointer from the other display" "$locks"
 game_does u
 
+# The action takes the window with the focus on the display under the pointer.
+"$POINTER" 2560 720 move 600 300 pause 100 > /dev/null
+msg "window-focus:$game"
 msg window-toggle-fullscreen
 full() { [[ $("$ANDROMEDA" windows --json | jq --arg id "$game" '.[] | select(.id == $id) | .fullscreen') == true ]]; }
 poll_for 5 full || fail "the game is not fullscreen"
