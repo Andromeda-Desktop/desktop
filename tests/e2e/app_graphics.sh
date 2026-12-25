@@ -44,6 +44,7 @@ start_corner = "top_right"
 
 [dock]
 enabled = true
+place = "edge"
 position = "bottom"
 hide = "never"
 launcher_position = "none"
@@ -117,13 +118,39 @@ with_noctalia '
   stable_grim "$OUT/dock-always-light.png"
   point tap 1
 
+  # The dock in the panel: Pin, Always, then Open on Fast while Always is off.
+  sed -i "s/^place = .*/place = \"panel\"/" "$HOME/.config/andromeda/shell/config.toml"
+  in_panel() { "$NOCTALIA" msg dock-apps | grep -q "^painter|"; }
+  wait_for "the dock did not go into the panel" in_panel
+  settle_shell
+  panel() {
+    local x y bx by
+    IFS=, read -r x y < <("$NOCTALIA" msg dock-apps | grep "^painter|" | cut -d"|" -f4)
+    read -r bx by < <("$ANDROMEDA" layers --json | jq -r "[.. | objects | select((.namespace? // \"\") | startswith(\"andromeda-bar\"))][0] | \"\(.x) \(.y)\"")
+    point move $(( x + bx )) $(( y + by )) pause 200 click "$1"
+  }
+  pick() { # the row that many steps down
+    panel 273
+    stable_grim "$OUT/panel-$1-$2-light.png"
+    for _ in $(seq "$2"); do wtype -k Down; done
+    wtype -k Return; settle_shell
+  }
+  forgotten() { ! grep -q painter "$CHOICES"; }
+  pick untick 2
+  wait_for "the dock in the panel did not turn Always off" forgotten
+  pick once 3
+  wait_for "the dock in the panel did not start it on the fast card" got "card:pci-0000_03_00_0"
+  rm "$RECEIVED"
+  pick tick 2
+  wait_for "the dock in the panel did not turn Always on" grep -q "^Fast=painter;" "$CHOICES"
+
   # One card: nothing to choose, and the saved choice changes nothing.
   mv "$ANDROMEDA_TEST_SYSFS/bus/pci/devices/0000:03:00.0" "$RUNTIME/unplugged"
   open_launcher painter
   wtype -M ctrl -k k -m ctrl; settle_shell
   stable_grim "$OUT/launcher-one-card.png"
   "$NOCTALIA" msg panel-close > /dev/null; settle_shell
-  dock 272
+  panel 272
   wait_for "the dock did not start it on the only card" got "card:"
 '
 echo "PASS; artifacts: $OUT"
