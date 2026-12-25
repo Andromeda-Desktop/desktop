@@ -933,28 +933,30 @@ namespace notes {
       return std::max(0.0F, std::floor((m_column - gaps) / static_cast<float>(count)));
     }
 
-    // A picture fills its room, unless it is smaller: then it keeps its shape and is drawn no larger than itself.
-    [[nodiscard]] std::pair<float, float> pictureSize(const std::string& path, float cell) const {
+    // One of several pictures of a line fills its room. A picture alone, and a smaller one, keeps its shape and is drawn
+    // no larger than itself.
+    [[nodiscard]] std::pair<float, float> pictureSize(const std::string& path, std::size_t count) const {
       const float s = m_state->scale;
-      const float most = Tokens::componentNotePictureHeight * s;
+      const float cell = pictureCell(count);
+      const float row = Tokens::componentNotePictureHeight * s;
       const auto known = m_sizes.find(path);
       if (known == m_sizes.end()) {
-        return {cell, most};
+        return {cell, row};
       }
       const float wide = static_cast<float>(known->second.first) * s;
       const float high = static_cast<float>(known->second.second) * s;
-      if (wide >= cell && high >= most) {
-        return {cell, most};
+      if (count > 1 && wide >= cell && high >= row) {
+        return {cell, row};
       }
+      const float most = count > 1 ? row : Tokens::componentNotePictureAloneHeight * s;
       const float fit = std::min({1.0F, cell / wide, most / high});
       return {std::round(wide * fit), std::round(high * fit)};
     }
 
     [[nodiscard]] float pictureRow(const marks::Line& line) const {
-      const float cell = pictureCell(line.pictures.size());
       float high = 0.0F;
       for (const marks::Range& target : line.pictures) {
-        high = std::max(high, pictureSize(picturePath(target), cell).second);
+        high = std::max(high, pictureSize(picturePath(target), line.pictures.size()).second);
       }
       return high;
     }
@@ -1427,7 +1429,7 @@ namespace notes {
             float x = textX;
             for (const marks::Range& target : line.pictures) {
               const std::string path = picturePath(target);
-              const auto [wide, high] = pictureSize(path, cell);
+              const auto [wide, high] = pictureSize(path, line.pictures.size());
               place(picture(pictures++), path, x, at->y, {wide, high}, cell);
               x += wide + Tokens::componentNotePictureGap * s;
             }

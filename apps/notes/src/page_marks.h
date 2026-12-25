@@ -79,7 +79,7 @@ namespace notes::marks {
     std::uint32_t doneInk = 0;
     std::uint32_t linkInk = 0;
     std::function<float(const When&)> chipWidth;
-    // How high a line's pictures are drawn, at most pictureHeight; that when empty.
+    // How high a line's pictures are drawn; pictureHeight when empty.
     std::function<float(const Line&)> pictureRow;
   };
 
