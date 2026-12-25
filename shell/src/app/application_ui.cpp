@@ -1989,7 +1989,7 @@ void Application::initWidgetControllersAndCallbacks() {
   m_wayland.setTextInputStateCallback([this](const ShellWaylandConnection::TextInputState& state) {
     // text-input-v3 content_purpose: 8 password, 9 pin.
     m_onScreenKeyboard.setPrivate(state.enabled && (state.purpose == 8 || state.purpose == 9));
-    m_onScreenKeyboard.onTextField(state.enabled);
+    m_onScreenKeyboard.onTextField(state.enabled ? std::optional(state.purpose) : std::nullopt);
   });
   m_wayland.setTextInputTappedCallback([this] { m_onScreenKeyboard.onTextFieldTapped(); });
   m_liveAppearance.setOnExternalScheme([this](std::string_view scheme) {

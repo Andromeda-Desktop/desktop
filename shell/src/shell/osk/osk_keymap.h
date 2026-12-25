@@ -46,6 +46,8 @@ public:
   [[nodiscard]] std::optional<Position> find(std::size_t layout, char32_t character) const;
   // What the key shows: the character, or a dead key's accent.
   [[nodiscard]] static std::string legend(Symbol symbol);
+  // Every character a key of any layout types, in lower case. Read when the keymap loads.
+  [[nodiscard]] const std::u32string& letters() const noexcept { return m_letters; }
 
   // The keymap a virtual keyboard needs to type in this layout, and the layout's group in it.
   [[nodiscard]] std::string text(std::size_t layout) const;
@@ -67,4 +69,5 @@ private:
   xkb_context* m_context = nullptr;
   xkb_compose_state* m_compose = nullptr;
   std::vector<Layout> m_layouts;
+  std::u32string m_letters;
 };

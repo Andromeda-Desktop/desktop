@@ -1108,8 +1108,10 @@ pocket_radius = 22.0
 pocket_clear_radius = 38.0
 letter = 20.0
 letter_stacked = 17.0
+# A digit or sign of the number, phone and PIN pads.
+pad_digit = 26.0
 symbol = 16.0
-# The ring of vowel signs around a held Nepali letter.
+# The ring of vowel signs or accents around a held letter.
 ring_radius = 108.0
 ring_sign_radius = 84.0
 ring_hub = 36.0

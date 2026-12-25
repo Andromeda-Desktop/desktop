@@ -80,8 +80,12 @@ public:
   void setTextInputStateCallback(std::function<void(const TextInputState& state)> callback);
   // Asks for the TextInputState of every focused field while the on-screen keyboard is open.
   void followTextInput(bool follow);
-  // A finger tapped a text field; its TextInputState came before. Never without a touch screen.
+  // A tap on a text field, of a kind setTextInputTaps asked for; its TextInputState came before.
   void setTextInputTappedCallback(ChangeCallback callback);
+  // dsk_shell_v1 version 17: which taps send that (dsk_shell_v1.text_input_tap), and the on-screen keyboard's surface
+  // with its case in surface coordinates, nullptr once it closed. Both are sent again to a newly bound shell object.
+  void setTextInputTaps(std::uint32_t kinds);
+  void setOnScreenKeyboard(wl_surface* surface, int x, int y, int width, int height);
   void setRelockCallback(std::function<void()> callback);
   void setRecoveredCallback(std::function<void()> callback);
   void setRestartedCallback(std::function<void()> callback);
@@ -264,6 +268,19 @@ protected:
 private:
   void bindClipboardService();
   void bindVirtualKeyboardService();
+  void sendTextInputTaps();
+  void sendOnScreenKeyboard();
+
+  // What the compositor was told of the on-screen keyboard.
+  struct OnScreenKeyboard {
+    wl_surface* surface = nullptr;
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+  };
+  OnScreenKeyboard m_onScreenKeyboard;
+  std::optional<std::uint32_t> m_textInputTaps;
 
   ext_session_lock_manager_v1* m_sessionLockManager = nullptr;
   zwlr_gamma_control_manager_v1* m_gammaControlManager = nullptr;

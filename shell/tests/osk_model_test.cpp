@@ -5,6 +5,7 @@
 #include <cmath>
 #include <linux/input-event-codes.h>
 #include <string>
+#include <utility>
 #include <vector>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
@@ -17,6 +18,8 @@ namespace {
     OskKeymap keymap;
     OskModel model{keymap};
     std::vector<OskKeyEvent> events;
+    // What went as text: accents and signs no key types.
+    std::vector<std::string> texts;
     int hides = 0;
     Clock::time_point now{};
 
@@ -26,6 +29,7 @@ namespace {
       model.setBoard(design, look, place);
       model.setHost({
           .key = [this](const OskKeyEvent& event) { events.push_back(event); },
+          .text = [this](std::string_view text) { texts.emplace_back(text); },
           .hide = [this] { ++hides; },
           .changed = {},
       });
@@ -156,9 +160,9 @@ namespace {
     lock.model.tick(lock.now + milliseconds(500));
     TEST_CHECK(!lock.model.ring().has_value());
 
-    // An English letter repeats in the app, as on a real keyboard.
+    // An English letter without accents goes down with the finger and repeats in the app, as on a real keyboard.
     Rig english(OskPlace::App);
-    english.down(english.find(KEY_K, OskAction::None, 0));
+    english.down(english.find(KEY_Q, OskAction::None, 0));
     TEST_CHECK(english.events.size() == 1 && !english.model.repeatAt().has_value());
   }
 
@@ -178,17 +182,285 @@ namespace {
     TEST_CHECK(rig.events[0].layout == 1 && rig.events[0].utf32 == 0x091B - 1);
   }
 
+  // What a held letter offers, read from the ring it opens; empty: it typed on press.
+  std::u32string held(Rig& rig, std::uint32_t code) {
+    rig.down(rig.find(code, OskAction::None, 0));
+    rig.model.tick(rig.now + milliseconds(500));
+    std::u32string out;
+    if (const auto& ring = rig.model.ring()) {
+      for (const auto& sign : ring->signs) {
+        out.push_back(static_cast<char32_t>(sign.symbol.utf32));
+      }
+    }
+    rig.model.cancel(1);
+    rig.events.clear();
+    rig.texts.clear();
+    return out;
+  }
+
+  // The finger of the ring goes to its sign number `index`, `radius` from the middle.
+  void slide(Rig& rig, int index, float radius = OskModel::Ring::kSignRadius) {
+    const OskModel::Ring& ring = *rig.model.ring();
+    const float angle = 6.2831853F * static_cast<float>(index) / static_cast<float>(ring.signs.size()) - 1.5707963F;
+    rig.model.motion(1, ring.x + std::cos(angle) * radius, ring.y + std::sin(angle) * radius);
+  }
+
+  // The accents of a held Latin letter, which waits for its finger.
+  void checkAccents() {
+    Rig rig(OskPlace::App);
+    const OskKey* e = rig.find(KEY_E, OskAction::None, 0);
+    rig.down(e);
+    TEST_CHECK(rig.events.empty() && rig.model.repeatAt().has_value());
+    rig.model.tick(rig.now + milliseconds(500));
+    TEST_CHECK(rig.model.ring().has_value() && rig.model.ring()->kind == OskModel::Ring::Kind::Accents);
+    TEST_CHECK(rig.model.ring()->signs.size() == 8 && rig.model.ring()->picked == -1);
+    slide(rig, 1);
+    TEST_CHECK(rig.model.ring()->picked == 1);
+    rig.model.release(1);
+    // The accent alone: the plain letter never went out.
+    TEST_CHECK(rig.events.empty() && rig.texts == std::vector<std::string>{"é"});
+    rig.texts.clear();
+
+    // A tap types on lift, down and up.
+    rig.down(e);
+    TEST_CHECK(rig.events.empty());
+    rig.model.release(1);
+    TEST_CHECK(rig.events.size() == 2 && rig.events[0].pressed && !rig.events[1].pressed);
+    TEST_CHECK(rig.typed() == U"e" && rig.texts.empty());
+
+    // In the hub, and off the ring, the letter stays plain.
+    for (const float radius : {10.0F, OskModel::Ring::kRadius + 20.0F}) {
+      rig.down(e);
+      rig.model.tick(rig.now + milliseconds(500));
+      slide(rig, 1);
+      slide(rig, 1, radius);
+      TEST_CHECK(rig.model.ring()->picked == -1);
+      rig.model.release(1);
+      TEST_CHECK(rig.typed() == U"e" && rig.texts.empty());
+    }
+
+    // One accent does not own the whole circle.
+    rig.down(rig.find(KEY_J, OskAction::None, 0));
+    rig.model.tick(rig.now + milliseconds(500));
+    slide(rig, 0);
+    TEST_CHECK(rig.model.ring()->picked == 0);
+    const OskModel::Ring one = *rig.model.ring();
+    rig.model.motion(1, one.x, one.y + OskModel::Ring::kSignRadius);
+    TEST_CHECK(rig.model.ring()->picked == -1);
+    rig.model.release(1);
+    TEST_CHECK(rig.typed() == U"j");
+
+    // Another finger lands: what waits goes first, so the order of typing stays.
+    rig.down(e, 1);
+    rig.down(rig.find(KEY_Q, OskAction::None, 0), 2);
+    TEST_CHECK(rig.events.size() == 3 && rig.events[0].code == KEY_E && rig.events[2].code == KEY_Q);
+    rig.model.release(1);
+    rig.model.release(2);
+    TEST_CHECK(rig.typed() == U"eq" && rig.events.empty());
+    // With the ring open and an accent picked, that accent goes first.
+    rig.down(e, 1);
+    rig.model.tick(rig.now + milliseconds(500));
+    slide(rig, 0);
+    rig.down(rig.find(KEY_Q, OskAction::None, 0), 2);
+    TEST_CHECK(rig.texts == std::vector<std::string>{"è"} && !rig.model.ring().has_value());
+    rig.model.release(1);
+    rig.model.release(2);
+    TEST_CHECK(rig.typed() == U"q" && rig.texts.size() == 1);
+    rig.texts.clear();
+
+    // Capitals with Shift and with Caps Lock.
+    rig.tap(OskAction::Shift);
+    TEST_CHECK(held(rig, KEY_E).starts_with(U"ÈÉ"));
+    rig.tap(OskAction::Caps);
+    TEST_CHECK(held(rig, KEY_E).starts_with(U"ÈÉ"));
+    TEST_CHECK(held(rig, KEY_S).starts_with(U"\u1E9E"));
+    rig.tap(OskAction::Caps);
+  }
+
+  // A pending letter never types after the keyboard was told to stop.
+  void checkPendingDropped() {
+    const auto pending = [](auto&& stop) {
+      Rig rig(OskPlace::App);
+      rig.down(rig.find(KEY_E, OskAction::None, 0));
+      stop(rig.model);
+      rig.model.tick(rig.now + milliseconds(500));
+      TEST_CHECK(!rig.model.ring().has_value());
+      rig.model.release(1);
+      TEST_CHECK(rig.typed().empty() && rig.texts.empty());
+    };
+    pending([](OskModel& model) { model.cancel(1); });
+    pending([](OskModel& model) { model.reset(); });
+    pending([](OskModel& model) { model.setPrivate(true); });
+    pending([](OskModel& model) { model.keymapChanged(); });
+    pending([](OskModel& model) { model.setField(OskPage::Number); });
+    pending([](OskModel& model) { model.setBoard(OskDesign::Pocket, OskLook::Clear, OskPlace::App); });
+    // A ring already open is dropped with it.
+    Rig rig(OskPlace::App);
+    rig.down(rig.find(KEY_E, OskAction::None, 0));
+    rig.model.tick(rig.now + milliseconds(500));
+    slide(rig, 1);
+    rig.model.cancel(1);
+    TEST_CHECK(!rig.model.ring().has_value() && rig.typed().empty() && rig.texts.empty());
+  }
+
+  void checkNoRing() {
+    // With Ctrl on, in a password field and on the lock screen the letter types on press.
+    Rig ctrl(OskPlace::App);
+    ctrl.tap(OskAction::Ctrl);
+    ctrl.down(ctrl.find(KEY_E, OskAction::None, 0));
+    TEST_CHECK(ctrl.events.size() == 1 && !ctrl.model.repeatAt().has_value());
+    Rig secret(OskPlace::App);
+    secret.model.setPrivate(true);
+    secret.down(secret.find(KEY_E, OskAction::None, 0));
+    TEST_CHECK(secret.events.size() == 1 && !secret.model.repeatAt().has_value());
+    Rig lock;
+    lock.down(lock.find(KEY_E, OskAction::None, 0));
+    TEST_CHECK(lock.events.size() == 1 && !lock.model.repeatAt().has_value());
+  }
+
+  void checkAccentsOfLayouts() {
+    Rig rig(OskPlace::App);
+    rig.keymap.load({}, {"de"});
+    rig.model.keymapChanged();
+    // The user's layouts lead: German brings ä, ö, ü and ß in front.
+    TEST_CHECK(held(rig, KEY_U).starts_with(U"ü") && held(rig, KEY_S).starts_with(U"ß"));
+    // On the German layout they have keys of their own, and their place in the ring goes to another.
+    rig.tap(OskAction::Language);
+    TEST_CHECK(held(rig, KEY_U).find(U'ü') == std::u32string::npos);
+    TEST_CHECK(held(rig, KEY_O).find(U'ö') == std::u32string::npos);
+    // Pocket's letters have no key for them.
+    rig.model.setBoard(OskDesign::Pocket, OskLook::Backlit, OskPlace::App);
+    TEST_CHECK(held(rig, KEY_U).starts_with(U"ü"));
+
+    // The interface language leads too.
+    Rig polish(OskPlace::App);
+    TEST_CHECK(held(polish, KEY_Z).starts_with(U"žźż"));
+    polish.model.setLanguage("pl");
+    TEST_CHECK(held(polish, KEY_Z).starts_with(U"źż"));
+
+    // A ring kept on the board lies under a finger at its edge: only a finger that slid picks.
+    Rig edge(OskPlace::App, OskDesign::Pocket);
+    const OskKey* e = edge.find(KEY_E, OskAction::None, 0);
+    edge.down(e);
+    edge.model.tick(edge.now + milliseconds(500));
+    edge.model.motion(1, e->x + e->w * 0.5F + 2.0F, e->y + e->h * 0.5F);
+    TEST_CHECK(edge.model.ring()->picked == -1);
+    edge.model.release(1);
+    TEST_CHECK(edge.typed() == U"e" && edge.texts.empty());
+  }
+
+  // The pads of number, phone and PIN fields.
+  void checkPads() {
+    TEST_CHECK(oskPageFor(2) == OskPage::Number && oskPageFor(3) == OskPage::Number);
+    TEST_CHECK(oskPageFor(4) == OskPage::Phone && oskPageFor(9) == OskPage::Pin);
+    TEST_CHECK(oskPageFor(0) == OskPage::Letters && oskPageFor(8) == OskPage::Letters);
+
+    Rig rig(OskPlace::App);
+    rig.model.setDecimal(U',');
+    rig.tap(OskAction::Ctrl);
+    rig.model.setField(OskPage::Number);
+    TEST_CHECK(rig.model.page() == OskPage::Number && rig.model.board().keys.size() == 16);
+    TEST_CHECK(rig.find(KEY_E, OskAction::None, 0) == nullptr);
+    rig.events.clear();
+    rig.tapSymbol(U'4');
+    // The latch of the letters page does not follow onto a pad.
+    TEST_CHECK(rig.events.size() == 2 && rig.events[0].code == KEY_4 && rig.events[0].modifiers == 0);
+    rig.events.clear();
+    rig.tapSymbol(U',');
+    rig.tapSymbol(U'-');
+    TEST_CHECK(rig.events[0].code == KEY_COMMA && rig.typed() == U",-");
+
+    // ABC stays on the letters while the field is the same, and a new field brings its pad again.
+    rig.tap(OskAction::Symbols);
+    TEST_CHECK(rig.model.page() == OskPage::Letters);
+    rig.model.setField(OskPage::Number);
+    TEST_CHECK(rig.model.page() == OskPage::Letters);
+    rig.model.setField(std::nullopt);
+    rig.model.setField(OskPage::Number);
+    TEST_CHECK(rig.model.page() == OskPage::Number);
+    // Hidden and shown again it has the field's page, and the letters once no field has the caret.
+    rig.model.reset();
+    TEST_CHECK(rig.model.page() == OskPage::Number);
+    rig.model.setField(std::nullopt);
+    rig.model.showFieldPage();
+    TEST_CHECK(rig.model.page() == OskPage::Letters);
+
+    rig.model.setField(OskPage::Phone);
+    TEST_CHECK(rig.find(0, OskAction::None, U'+') != nullptr && rig.find(0, OskAction::None, U'#') != nullptr);
+    TEST_CHECK(rig.find(0, OskAction::None, U'-') == nullptr && rig.find(0, OskAction::None, U',') == nullptr);
+    rig.model.setField(OskPage::Pin);
+    TEST_CHECK(rig.model.board().keys.size() == 14);
+    TEST_CHECK(rig.find(0, OskAction::None, U'-') == nullptr && rig.find(0, OskAction::None, U',') == nullptr);
+    // The row's other keys share the space.
+    TEST_CHECK(rig.find(0, OskAction::None, U'4')->w > rig.find(0, OskAction::None, U'1')->w);
+
+    // Pocket Backlit has its x in the head: the hide key's place types.
+    Rig pocket(OskPlace::App, OskDesign::Pocket);
+    pocket.model.setField(OskPage::Phone);
+    TEST_CHECK(pocket.find(0, OskAction::None, U'*') != nullptr);
+    pocket.model.setField(OskPage::Number);
+    TEST_CHECK(pocket.find(KEY_TAB, OskAction::None, 0) != nullptr && pocket.find(0, OskAction::None, U'*') == nullptr);
+    Rig clear(OskPlace::App, OskDesign::Pocket, OskLook::Clear);
+    clear.model.setField(OskPage::Phone);
+    TEST_CHECK(clear.find(0, OskAction::Hide, 0) != nullptr && clear.find(0, OskAction::None, U'*') == nullptr);
+
+    // A digit is the layout's own key where that has it unshifted, else the English one.
+    for (const auto& [layout, own] : {std::pair{"de", true}, std::pair{"fr", false}, std::pair{"np", false}}) {
+      Rig other(OskPlace::App);
+      other.keymap.load({}, {layout});
+      other.model.keymapChanged();
+      other.tap(OskAction::Language);
+      other.model.setField(OskPage::Number);
+      other.tapSymbol(U'1');
+      TEST_CHECK(other.events[0].code == KEY_1 && other.events[0].modifiers == 0);
+      TEST_CHECK(other.events[0].layout == (own ? 1U : 0U) && other.typed() == U"1");
+    }
+
+    // A decimal sign no key types goes as text.
+    Rig persian(OskPlace::App);
+    persian.model.setDecimal(U'\u066B');
+    persian.model.setField(OskPage::Number);
+    persian.tapSymbol(U'\u066B');
+    TEST_CHECK(persian.events.empty() && persian.texts == std::vector<std::string>{"\u066B"});
+
+    // The lock and login screens have letters only.
+    Rig lock;
+    lock.model.setField(OskPage::Number);
+    TEST_CHECK(lock.find(KEY_E, OskAction::None, 0) != nullptr);
+  }
+
 } // namespace
 
 int main() {
   checkRing();
   checkNepaliShortcut();
+  checkAccents();
+  checkPendingDropped();
+  checkNoRing();
+  checkAccentsOfLayouts();
+  checkPads();
+  {
+    // Every page has the same height in its design and never more than the letters' width.
+    for (const OskDesign design : {OskDesign::Deck, OskDesign::Pocket}) {
+      for (const OskLook look : {OskLook::Backlit, OskLook::Clear}) {
+        const OskBoard letters = oskBoard({.design = design, .look = look});
+        for (const OskPage page : {OskPage::Number, OskPage::Phone, OskPage::Pin}) {
+          const OskBoard pad = oskBoard({.design = design, .look = look, .page = page});
+          TEST_CHECK(pad.h == letters.h && pad.room == letters.w && pad.w < letters.w);
+        }
+      }
+    }
+    TEST_CHECK(oskBoard({.page = OskPage::Number}).w == 516.0F);
+    TEST_CHECK(oskBoard({.design = OskDesign::Pocket, .page = OskPage::Number}).w == 356.0F);
+    TEST_CHECK(oskBoard({.design = OskDesign::Pocket, .look = OskLook::Clear, .page = OskPage::Pin}).w == 364.0F);
+  }
   for (const OskDesign design : {OskDesign::Deck, OskDesign::Pocket}) {
     for (const OskLook look : {OskLook::Backlit, OskLook::Clear}) {
       for (const OskPlace place : {OskPlace::App, OskPlace::Lock, OskPlace::Login}) {
         for (const bool languages : {false, true}) {
-          for (const bool symbols : {false, true}) {
-            checkBoard({design, look, place, symbols, languages, languages});
+          for (const OskPage page :
+               {OskPage::Letters, OskPage::Symbols, OskPage::Number, OskPage::Phone, OskPage::Pin}) {
+            checkBoard({design, look, place, page, languages, languages});
           }
         }
       }
