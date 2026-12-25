@@ -13,6 +13,8 @@
 // commit after the one that enables the text input, as Chromium does. TEXT_INPUT_CURSOR_RECT=x,y,w,h sets the cursor
 // rectangle in the enabling commit, TEXT_INPUT_PURPOSE=N the content purpose. The preedit a done event leaves showing
 // is logged when it changes. LOG_TYPED_TEXT logs the characters key presses produce.
+// TEXT_INPUT_COMMIT_ON_CLICK commits the text input again when the left button is released, as apps do when a click
+// places their caret.
 
 #include "keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h"
 #include "pointer-constraints-unstable-v1-client-protocol.h"
@@ -89,6 +91,7 @@ namespace {
     std::optional<uint32_t> moveSerial;
     bool useTextInput = false;
     bool lateTextInputState = false;
+    bool commitOnClick = false;
     std::string preedit;
     std::string pendingPreedit;
     bool logModifiers = false;
@@ -352,6 +355,9 @@ namespace {
     std::println("pointer-button code={} state={}", button, buttonStateName(buttonState));
     if (button == kLeftButton && buttonState == WL_POINTER_BUTTON_STATE_RELEASED) {
       state.moveSerial.reset();
+      if (state.commitOnClick && state.textInput != nullptr) {
+        zwp_text_input_v3_commit(state.textInput);
+      }
     }
     if (buttonState == WL_POINTER_BUTTON_STATE_PRESSED) {
       std::println("press-position x={:.0f} y={:.0f}", state.pointerX, state.pointerY);
@@ -592,6 +598,7 @@ int main(int argc, char** argv) {
   state.holdResize = std::getenv("HOLD_RESIZE") != nullptr;
   state.useTextInput = std::getenv("ENABLE_TEXT_INPUT") != nullptr;
   state.lateTextInputState = std::getenv("TEXT_INPUT_LATE_STATE") != nullptr;
+  state.commitOnClick = std::getenv("TEXT_INPUT_COMMIT_ON_CLICK") != nullptr;
   state.logModifiers = std::getenv("LOG_MODIFIERS") != nullptr;
   state.logTypedText = std::getenv("LOG_TYPED_TEXT") != nullptr;
   state.logPointerInput = std::getenv("LOG_POINTER_INPUT") != nullptr;
