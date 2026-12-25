@@ -299,6 +299,8 @@ namespace andromeda {
     [[nodiscard]] View* tearingCandidate() const;
     void resetTearingState();
     void applyDirectScanoutConfig();
+    // Zoom, a mirror and the theme fade read the frame back, so everything on screen has to be composited into it.
+    [[nodiscard]] bool frameRead() const;
     // Loads the configured color profile when the setting or the file changed, and says whether it did.
     bool applyColorProfileConfig();
     [[nodiscard]] const ColorProfile& colorProfile() const { return m_colorProfile; }

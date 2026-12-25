@@ -680,10 +680,10 @@ namespace andromeda {
 
   wlr_color_transform* Output::displayTransform(bool hdr) const { return hdr ? nullptr : m_colorProfile.transform.get(); }
 
+  bool Output::frameRead() const { return m_zoom.magnifies() || m_mirrorTargets > 0 || themeCapturing(); }
+
   void Output::applyDirectScanoutConfig() {
-    // Zoom, a mirror and the theme fade read the frame back, so everything on screen has to be composited into it.
-    const bool frameRead = m_zoom.magnifies() || m_mirrorTargets > 0 || themeCapturing();
-    wlr_scene_output_set_direct_scanout_enabled(m_sceneOutput, !frameRead && configuredDirectScanoutEnabled());
+    wlr_scene_output_set_direct_scanout_enabled(m_sceneOutput, !frameRead() && configuredDirectScanoutEnabled());
     const OutputRule* rule = findOutputRule(config(), identity());
     wlr_scene_output_set_overlay_planes_enabled(m_sceneOutput, rule == nullptr || rule->overlayPlanes);
   }
@@ -3759,6 +3759,13 @@ namespace andromeda {
       // A capture that began while the frame was drawn would copy effects it must not show: draw the frame again.
       if ((!m_effectCaptureBuilt && effectCapturePending(captureRenderLocks(externalRenderLocks())))
           || (!m_exclusion && captureExclusionWanted())) {
+        submitted = false;
+        busyRetry = true;
+      }
+      // So would one that began since a window got a plane of its own: the output's buffer lacks that window, or holds
+      // nothing else.
+      if (frame.built
+          && frameLacksWindow(wlr_scene_output_planes_active(m_sceneOutput), externalRenderLocks(), frameRead())) {
         submitted = false;
         busyRetry = true;
       }
