@@ -20,6 +20,7 @@
 #include "greeter/lockscreen_sync.h"
 #include "protocols/xdg_dirs.h"
 #include "core/process/process.h"
+#include "core/process/process_poll_source.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
 #include "render/scene/input_dispatcher.h"
@@ -480,6 +481,10 @@ namespace {
         if (m_systemBusPoll != nullptr) {
           m_systemBusPoll->addPollFds(pfds);
         }
+        const std::size_t processFds = pfds.size();
+        if (m_ringPlaying) {
+          m_processPoll.addPollFds(pfds);
+        }
         const pollfd& pfd = pfds[0];
         const bool greetdOpen = m_greetd.fd() >= 0;
         if (poll(pfds.data(), pfds.size(), timeoutMs) > 0 && (pfd.revents & POLLIN) != 0) {
@@ -503,6 +508,9 @@ namespace {
         }
         if (m_systemBusPoll != nullptr) {
           m_systemBusPoll->dispatch(pfds, 2);
+        }
+        if (m_ringPlaying) {
+          m_processPoll.dispatch(pfds, processFds);
         }
         if (const auto late = m_greetd.timedOutRequest()) {
           kLog.error("greetd did not answer {} in time", greetdRequestTypeName(late->request));
@@ -950,7 +958,7 @@ namespace {
 
     void onKey(const KeyboardEvent& event) {
       m_lastInput = std::chrono::steady_clock::now();
-      if (m_ring.has_value()) {
+      if (event.pressed && m_ring.has_value()) {
         m_ring->silenced = true;
       }
       if (!event.pressed || event.preedit || m_phase == Phase::Posting || m_phase == Phase::Starting) {
@@ -1349,6 +1357,7 @@ namespace {
     static constexpr std::chrono::seconds kRingEnds{10};
     std::optional<Ring> m_ring;
     bool m_ringPlaying = false;
+    ProcessPollSource m_processPoll;
     std::chrono::steady_clock::time_point m_lastInput = std::chrono::steady_clock::now();
     // The power-saver profile is active: the clock motion stops, as on the lock screen.
     bool m_powerSaver = false;
