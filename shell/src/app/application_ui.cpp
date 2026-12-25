@@ -527,6 +527,7 @@ void Application::initLockScreenAndSession() {
       m_lockClient->skipLockOnNextSleep(false);
     }
   };
+  sessionActionHooks.onHold = [this](std::string_view action) { return m_powerOverlay.holdForOthers(action); };
   m_sessionActionRunner.setHooks(std::move(sessionActionHooks));
   m_powerOverlay.setSessionActionRunner(&m_sessionActionRunner);
   m_sessionActionRunner.setPowerConfig(m_configService.config().shell.session.power);
@@ -887,6 +888,7 @@ void Application::initPanelManagerAndPanels() {
       .thumbnails = &m_thumbnailService,
       .sessionGuard = &m_sessionGuard,
       .people = m_peopleService.get(),
+      .switchUser = [this](const std::string& login, const std::string& name) { switchUser(login, name); },
       .requestFirmwareReboot = [this] { m_sessionActionRunner.requestFirmwareReboot(true); },
       .softwareUpdates = [this] { return softwareUpdateService(); },
       .showToast = [this](std::string text) { m_toastOverlay.show(std::move(text)); },
@@ -981,7 +983,9 @@ void Application::initPanelManagerAndPanels() {
     launcherPanel->addProvider(std::make_unique<SessionProvider>(&m_configService, &m_sessionActionRunner));
     if (m_peopleService != nullptr) {
       launcherPanel->addProvider(
-          std::make_unique<PeopleProvider>(*m_peopleService, [this](std::string text) { m_toastOverlay.show(std::move(text)); })
+          std::make_unique<PeopleProvider>(*m_peopleService, [this](const std::string& login, const std::string& name) {
+            switchUser(login, name);
+          })
       );
     }
     launcherPanel->addProvider(std::make_unique<WebSearchProvider>(&m_compositorPlatform, &m_clipboardService));

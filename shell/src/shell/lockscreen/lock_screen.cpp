@@ -814,7 +814,13 @@ bool LockScreen::tryActionShortcut(std::uint32_t sym, std::uint32_t modifiers) {
     return true;
   }
   kLog.info("lock-screen shortcut invoking \"{}\"", match->action);
-  m_sessionActions->invoke(*match);
+  bool refused = false;
+  for (auto& instance : m_instances) {
+    refused = instance.surface->refuseForOthers(match->action) || refused;
+  }
+  if (!refused) {
+    m_sessionActions->invoke(*match);
+  }
   return true;
 }
 

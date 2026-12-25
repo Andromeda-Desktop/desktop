@@ -10,8 +10,8 @@
 #include <format>
 #include <utility>
 
-PeopleProvider::PeopleProvider(PeopleService& people, std::function<void(std::string)> showToast)
-    : m_people(people), m_showToast(std::move(showToast)) {}
+PeopleProvider::PeopleProvider(const PeopleService& people, SwitchUser switchUser)
+    : m_people(people), m_switchUser(std::move(switchUser)) {}
 
 std::string PeopleProvider::displayName() const { return i18n::tr("launcher.providers.people.title"); }
 
@@ -55,8 +55,6 @@ bool PeopleProvider::activate(const LauncherResult& result) {
   if ((!result.providerId.empty() && result.providerId != id()) || person == others.end()) {
     return false;
   }
-  m_people.switchTo(person->login, [toast = m_showToast, name = person->name](const std::string&) {
-    toast(i18n::tr("lockscreen.people.failed", "name", name));
-  });
+  m_switchUser(person->login, person->name);
   return true;
 }

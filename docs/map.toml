@@ -1484,6 +1484,15 @@ build = "shell"
 notes = "One person shows, the others are behind 'N more'. Everything goes through System1 People.Switch, which locks first."
 
 [[feature]]
+name = "switch user: shutdown and calls with other people logged in"
+keywords = ["switch user", "shutdown", "restart", "power overlay", "still logged in"]
+module = "shell"
+entry = ["shell/src/shell/session/power_overlay.cpp", "shell/src/shell/session/session_action_runner.cpp"]
+test = "tests/e2e/switch_user_ask.sh"
+build = "shell"
+notes = "Others logged in: Sleep first, and an administrator's password before any window closes."
+
+[[feature]]
 name = "switch user: while somebody else is at the screen"
 keywords = ["switch user", "away", "background session", "at the screen", "away profiles"]
 module = "shell"

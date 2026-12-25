@@ -1878,7 +1878,7 @@ void LockSurface::layoutRyoku(
     for (const auto& cfg : resolveSessionActions()) {
       const std::string label =
           cfg.label.has_value() && !cfg.label->empty() ? *cfg.label : i18n::tr(session_action::labelKey(cfg.action));
-      actions.push_back({label, [this, cfg]() { m_sessionActions->invoke(cfg); }});
+      actions.push_back({label, [this, cfg]() { invokeSessionAction(cfg); }});
     }
   }
   ryoku.scene.setActions(std::move(actions));
@@ -2125,7 +2125,29 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   }
 }
 
+// Anybody can press these on a lock screen, and they would lose what the other people who are logged in have open.
+bool LockSurface::refuseForOthers(std::string_view action) {
+  const bool restart = action == "reboot" || action == "reboot_uefi";
+  const auto in = std::ranges::find(m_others, true, &AuthPerson::loggedIn);
+  if ((!restart && action != "shutdown") || in == m_others.end()) {
+    return false;
+  }
+  m_powerError = i18n::tr(restart ? "lockscreen.people.restart" : "lockscreen.people.shutdown", "name", in->name);
+  requestLayout();
+  return true;
+}
+
+void LockSurface::invokeSessionAction(const SessionPanelActionConfig& cfg) {
+  if (m_sessionActions != nullptr && !refuseForOthers(cfg.action)) {
+    m_sessionActions->invoke(cfg);
+  }
+}
+
 void LockSurface::requestPower(int index) {
+  if (index > 0 && refuseForOthers(index == 1 ? "reboot" : "shutdown")) {
+    setPower(PowerIdle{});
+    return;
+  }
   if (index < 0 || index > 2 || !setPower(PowerChecking{index})) {
     return;
   }
@@ -2586,11 +2608,7 @@ void LockSurface::rebuildSessionButtons() {
         .radius = Style::scaledRadiusMd(),
         .flexGrow = 1.0F,
         .onClick =
-            [this, cfg] {
-              if (m_sessionActions != nullptr) {
-                m_sessionActions->invoke(cfg);
-              }
-            },
+            [this, cfg] { invokeSessionAction(cfg); },
         .configure =
             [hint = badges[i]](Button& control) {
               control.setDirection(FlexDirection::Horizontal);
@@ -2805,6 +2823,10 @@ std::string LockSurface::resolveStatusText(const lockscreen_login_box::LoginBoxS
   if (!m_authExtras.prompt.empty() && !m_authenticating) {
     isError = m_error;
     return m_status.empty() ? m_authExtras.prompt : std::format("{} {}", m_status, m_authExtras.prompt);
+  }
+  if (!m_powerError.empty()) {
+    isError = true;
+    return m_powerError;
   }
   // Errors always show. Caps Lock has its own toggle. Everything else (idle hint,
   // authenticating, PAM prompts) is gated by showUnlockHint.

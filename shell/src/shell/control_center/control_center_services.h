@@ -88,6 +88,8 @@ struct ControlCenterServices {
   ThumbnailService* thumbnails = nullptr;
   SessionGuard* sessionGuard = nullptr;
   PeopleService* people = nullptr;
+  // Switches to a person of `people`; asks first during a call.
+  std::function<void(const std::string& login, const std::string& name)> switchUser;
   // Explicit power-menu click only; never passed to shortcut or IPC handlers.
   std::function<void()> requestFirmwareReboot;
   // Created on first call (D-Bus activates Update1), so the power menu asks only when it opens.

@@ -1112,7 +1112,11 @@ namespace {
       const auto i = static_cast<std::size_t>(index);
       if (menu == AuthChrome::Menu::Power) {
         static constexpr std::array<const char*, 3> kMethods{"Suspend", "Reboot", "PowerOff"};
-        if (i < kMethods.size()) {
+        // Anybody can press this without a password, and it would lose what the person who is logged in has open.
+        const auto in = std::ranges::find(m_others, true, &AuthPerson::loggedIn);
+        if (i > 0 && in != m_others.end()) {
+          setHint(std::format("{} is still logged in. Log in to {}.", in->name, i == 1 ? "restart" : "shut down"), true);
+        } else if (i < kMethods.size()) {
           logindCall(kMethods[i]);
         }
       } else if (menu == AuthChrome::Menu::Session && i < m_sessions.size()) {

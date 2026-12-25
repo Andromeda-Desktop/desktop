@@ -1320,6 +1320,18 @@
       "waiting-shutdown": "Shuts Down When Done",
       "waiting-update": "Restarts After the Update",
       "other-users": "Also logged in: {users}. Their unsaved work is lost.",
+      "call": {
+        "title": "{app} is using your microphone",
+        "body": "If you switch, the microphone and the camera stop until you are back. {name} is neither heard nor seen.",
+        "stay": "Stay",
+        "switch": "Switch"
+      },
+      "others": {
+        "title": "{name} is still logged in",
+        "title-many": "{count} people are still logged in",
+        "body-reboot": "Sleep keeps everything open for everyone. Restarting loses what they haven't saved.",
+        "body-shutdown": "Sleep keeps everything open for everyone. Shutting down loses what they haven't saved."
+      },
       "an-app": "An app",
       "busy": "Asked to finish its work first",
       "not-responding": "Not responding",
@@ -2156,7 +2168,9 @@
     "people": {
       "failed": "Couldn't switch to {name}. Try again.",
       "logged-in": "Logged in",
-      "more": "{count} more"
+      "more": "{count} more",
+      "restart": "{name} is still logged in. Unlock to restart.",
+      "shutdown": "{name} is still logged in. Unlock to shut down."
     },
     "power": {
       "blocked": "Can't do that: an app is blocking it",
