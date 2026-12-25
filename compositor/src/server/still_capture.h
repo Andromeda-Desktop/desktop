@@ -58,6 +58,7 @@ namespace andromeda {
     uint32_t primaries = 0;
     uint32_t transferFunction = 0;
     uint32_t sdrWhite = 0;
+    uint32_t sdrTransfer = 0;
     // Set by the scene once `frame` is written.
     bool written = false;
   };

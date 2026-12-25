@@ -1488,6 +1488,7 @@ if build_tests
     'logo_motion',
     'lock_hint_render',
     'offscreen_render',
+    'picture_read',
     'galaxy_render',
     'glyph_change_render',
     'render_occlusion',

@@ -37,7 +37,7 @@ const dsk_still_v1_listener StillRequest::kListener = {
     },
     .frame = [](void* data, dsk_still_v1*, const char* output, std::uint32_t width, std::uint32_t height,
                 std::uint32_t format, std::uint32_t scale, std::uint32_t transform, std::uint32_t primaries,
-                std::uint32_t transferFunction, std::uint32_t sdrWhite) {
+                std::uint32_t transferFunction, std::uint32_t sdrWhite, std::uint32_t sdrTransfer) {
       auto* self = static_cast<StillRequest*>(data);
       self->m_pending.screens.push_back({
           .output = output,
@@ -47,6 +47,7 @@ const dsk_still_v1_listener StillRequest::kListener = {
           .primaries = primaries,
           .transferFunction = transferFunction,
           .sdrWhite = sdrWhite,
+          .sdrTransfer = sdrTransfer,
       });
     },
     .window = [](void* data, dsk_still_v1*, const char* identifier, const char* title, const char* appId,

@@ -1529,6 +1529,10 @@ bool wlr_scene_output_set_sdr_transfer_function(
     struct wlr_scene_output* scene_output, enum wlr_color_transfer_function transfer_function
 );
 
+/** The curve the PQ frames of this output are rendered with. */
+enum wlr_color_transfer_function
+wlr_scene_output_get_sdr_transfer_function(const struct wlr_scene_output* scene_output);
+
 /**
  * Set the HDR display white point from normalized sRGB-encoded RGB values.
  * The neutral value is {1, 1, 1}. Only PQ outputs are adjusted. The adjustment

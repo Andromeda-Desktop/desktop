@@ -229,6 +229,20 @@ if build_tests
   )
   test('hdr-sdr-capture', andromedafx_hdr_capture_test, suite: 'andromedafx')
 
+  # What this renderer composites onto a PQ output, turned back into sRGB by the composer the shell uses.
+  andromedafx_sdr_pq_picture_test = executable(
+    'andromedafx-sdr-pq-picture-test',
+    'tests/sdr_pq_picture.c',
+    'tests/picture_compose_shim.cpp',
+    files('../../libdesk-ui/src/render/core/picture_compose.cpp'),
+    c_args: andromedafx_c_args,
+    dependencies: andromedafx_deps,
+    include_directories: [andromedafx_inc, andromedafx_internal_inc, include_directories('../../libdesk-ui/src')],
+    link_with: andromedafx_lib,
+    build_by_default: false,
+  )
+  test('sdr-pq-picture', andromedafx_sdr_pq_picture_test, suite: 'andromedafx')
+
   andromedafx_color_test = executable(
     'andromedafx-color-test',
     'tests/color.c',

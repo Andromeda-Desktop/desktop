@@ -323,6 +323,10 @@ namespace andromeda {
         hdr ? WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ : WLR_COLOR_TRANSFER_FUNCTION_SRGB
     );
     take->sdrWhite = hdr ? static_cast<uint32_t>(std::lround(output.sdrWhite())) : 0;
+    take->sdrTransfer = hdr ? wlr_color_manager_v1_transfer_function_from_wlr(
+                                  wlr_scene_output_get_sdr_transfer_function(output.sceneOutput())
+                              )
+                            : 0;
     take->hdr = hdr;
     if (const DskSurfaceManager* dsk = m_server.dskSurfaces(); dsk != nullptr && dsk->anySecure()) {
       // Before the magnifier: the still holds the frame unzoomed.
@@ -589,7 +593,7 @@ namespace andromeda {
           resource, screen.output->wlr()->name, static_cast<uint32_t>(screen.shown->width),
           static_cast<uint32_t>(screen.shown->height), format,
           static_cast<uint32_t>(std::lround(screen.scale * 120.0F)), screen.transform, take.primaries,
-          take.transferFunction, take.sdrWhite
+          take.transferFunction, take.sdrWhite, take.sdrTransfer
       );
       for (const StillWindow& window : take.windows) {
         windows.push_back(&window);

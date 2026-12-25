@@ -1989,6 +1989,9 @@ void Application::initBrightnessAndPipewire() {
       m_soundPlayer->setEventEnabled(SoundPlayer::kEventPowerPlug, true);
       m_soundPlayer->setEventEnabled(SoundPlayer::kEventPowerUnplug, true);
       m_soundPlayer->setEventEnabled(SoundPlayer::kEventScreenCapture, audio.enableScreenshotSounds);
+      // The first screenshot plays the shutter and its notification's sound; decoding them then would hold it back.
+      m_soundPlayer->preload(SoundPlayer::kEventScreenCapture);
+      m_soundPlayer->preload(SoundPlayer::kEventNotification);
     };
     applySoundConfig();
     m_configService.addReloadCallback(

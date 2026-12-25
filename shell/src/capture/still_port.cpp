@@ -13,8 +13,8 @@
 #include "render/render_context.h"
 
 #include <algorithm>
-#include <atomic>
 #include <drm/drm_fourcc.h>
+#include <mutex>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -25,8 +25,24 @@ namespace capture {
   namespace {
 
     constexpr Logger kLog("capture");
-    // wp_color_manager_v1.transfer_function.st2084_pq.
+    // wp_color_manager_v1.transfer_function values.
+    constexpr std::uint32_t kTransferGamma22 = 2;
     constexpr std::uint32_t kTransferPq = 11;
+    constexpr std::uint32_t kTransferSrgbCurve = 14;
+    // The most pixels one main loop turn draws and reads back: its buffers are new memory the kernel hands out in that
+    // turn, about 2 ms for every million pixels.
+    constexpr int kStripPixels = 1 << 18;
+
+    std::optional<picture::SdrCurve> sdrCurve(std::uint32_t transferFunction) {
+      switch (transferFunction) {
+      case kTransferGamma22:
+        return picture::SdrCurve::Gamma22;
+      case kTransferSrgbCurve:
+        return picture::SdrCurve::Srgb;
+      default:
+        return std::nullopt;
+      }
+    }
 
     using Done = std::function<void(std::optional<StillFailure>)>;
     using ReadDone = std::function<void(HeldStill::Pictures)>;
@@ -180,10 +196,12 @@ namespace capture {
         for (const std::uint64_t wait : m_waits) {
           m_fences.cancel(wait);
         }
-        // A worker reads the mapped pixels: only shutdown ends a still in the middle of a read.
+        // Only shutdown ends a still in the middle of a read. A copy that runs finishes first; one still queued never
+        // touches the pixels, so nothing here waits for the pool to get to it.
         for (const auto& job : m_jobs) {
-          if (job->copying) {
-            job->copied->wait(false);
+          {
+            const std::lock_guard lock(job->gate->running);
+            job->gate->cancelled = true;
           }
           job->reads.clear();
         }
@@ -223,14 +241,50 @@ namespace capture {
       }
 
     private:
+      // Held by a worker while it reads the mapped pixels of a job.
+      struct CopyGate {
+        std::mutex running;
+        bool cancelled = false;
+      };
+
+      // A band of one render's picture, drawn and read back in a main loop turn of its own.
+      struct Strip {
+        std::size_t render = 0;
+        picture::Layout layout;
+      };
+
       struct GpuJob {
         Assembly parts;
         ReadDone done;
+        std::vector<Strip> strips;
+        // One for each strip that was drawn so far, in order.
         std::vector<std::unique_ptr<RenderPictureRead>> reads;
+        // Strips whose pixels the GPU has not written yet.
         std::size_t waiting = 0;
-        bool copying = false;
-        std::shared_ptr<std::atomic<bool>> copied = std::make_shared<std::atomic<bool>>(false);
+        std::shared_ptr<CopyGate> gate = std::make_shared<CopyGate>();
       };
+
+      static std::vector<Strip> stripsOf(const std::vector<Render>& renders) {
+        std::vector<Strip> strips;
+        for (std::size_t i = 0; i < renders.size(); ++i) {
+          const picture::Layout& whole = renders[i].layout;
+          const int rows = std::max(1, kStripPixels / std::max(1, whole.width));
+          for (int top = 0; top < whole.height; top += rows) {
+            Strip strip{
+                .render = i,
+                .layout = {.width = whole.width, .height = std::min(rows, whole.height - top), .layers = {}},
+            };
+            for (picture::Layer layer : whole.layers) {
+              layer.target.y -= top;
+              if (layer.target.y < strip.layout.height && layer.target.y + layer.target.height > 0) {
+                strip.layout.layers.push_back(layer);
+              }
+            }
+            strips.push_back(std::move(strip));
+          }
+        }
+        return strips;
+      }
 
       [[nodiscard]] bool canImport() const {
         RenderContext* context = m_renderContext();
@@ -257,8 +311,7 @@ namespace capture {
           report(StillFailure{.reason = std::move(scene.error())});
           return;
         }
-        const bool taken = m_askedShared ? mapBuffers(still) : importBuffers(still);
-        if (!taken) {
+        if (!(m_askedShared ? mapBuffers(still) : importBuffers(still))) {
           releaseBuffers();
           if (!m_askedShared) {
             kLog.warn("the driver takes no dmabuf of a held screen; using shared memory");
@@ -293,8 +346,13 @@ namespace capture {
           const std::size_t source = addSource(screen.buffer, picture::Alpha::Opaque);
           m_scene.sources[source].transform = screen.transform;
           if (screen.transferFunction == kTransferPq) {
+            const auto curve = sdrCurve(screen.sdrTransfer);
+            if (!curve) {
+              return std::unexpected("the screen " + screen.output + " has an SDR curve this shell does not know");
+            }
             m_scene.sources[source].encoding = picture::Encoding::Pq;
             m_scene.sources[source].sdrWhite = static_cast<float>(screen.sdrWhite);
+            m_scene.sources[source].sdrCurve = *curve;
           }
           m_scene.screens.push_back({
               .name = screen.output,
@@ -421,34 +479,46 @@ namespace capture {
       }
 
       void readOnGpu(Assembly parts, ReadDone done) {
+        auto job = std::make_shared<GpuJob>();
+        job->strips = stripsOf(parts.renders);
+        job->waiting = job->strips.size();
+        job->parts = std::move(parts);
+        job->done = std::move(done);
+        m_jobs.push_back(job);
+        // The first strip too: this turn already starts the shutter sound.
+        drawLater(job);
+      }
+
+      void drawLater(const std::shared_ptr<GpuJob>& job) {
+        DeferredCall::callLaterIfAlive(m_alive, [this, job] { drawStrip(job); });
+      }
+
+      // Draws the job's next strip and leaves the rest to later turns. A job that fails stays until the still ends:
+      // waits of its earlier strips still name it.
+      void drawStrip(const std::shared_ptr<GpuJob>& job) {
         RenderContext* context = m_renderContext();
         if (context == nullptr || !context->backend().makeCurrentNoSurface()) {
-          failLater(m_alive, std::move(done), "the graphics card is not ready");
+          failLater(m_alive, std::move(job->done), "the graphics card is not ready");
           return;
         }
         std::vector<TextureId> textures;
         for (const TextureHandle& texture : m_textures) {
           textures.push_back(texture.id);
         }
-        auto job = std::make_shared<GpuJob>();
-        for (const Render& render : parts.renders) {
-          auto read = context->backend().readPicture(render.layout, m_scene.sources, textures);
-          if (read == nullptr) {
-            failLater(m_alive, std::move(done), "the picture is too large for the graphics card");
-            return;
-          }
-          job->reads.push_back(std::move(read));
+        auto read = context->backend().readPicture(job->strips[job->reads.size()].layout, m_scene.sources, textures);
+        if (read == nullptr) {
+          failLater(m_alive, std::move(job->done), "the picture is too large for the graphics card");
+          return;
         }
-        job->parts = std::move(parts);
-        job->done = std::move(done);
-        job->waiting = job->reads.size();
-        m_jobs.push_back(job);
-        for (const auto& read : job->reads) {
-          m_waits.push_back(m_fences.wait(read->takeFence(), [this, job = job.get()] {
-            if (--job->waiting == 0) {
-              copyPixels(*job);
-            }
-          }));
+        const int fence = read->takeFence();
+        job->reads.push_back(std::move(read));
+        m_waits.push_back(m_fences.wait(fence, [this, job = job.get()] {
+          if (--job->waiting == 0) {
+            copyPixels(*job);
+          }
+        }));
+        if (job->reads.size() < job->strips.size()) {
+          drawLater(job);
         }
       }
 
@@ -467,23 +537,31 @@ namespace capture {
         for (const Render& render : job.parts.renders) {
           sizes.emplace_back(render.layout.width, render.layout.height);
         }
-        job.copying = true;
+        // Which picture each strip is a part of.
+        std::vector<std::size_t> places;
+        for (const Strip& strip : job.strips) {
+          places.push_back(strip.render);
+        }
         BlockingPool::instance().run<std::vector<ScreencopyImage>>(
             m_alive,
-            [mapped = std::move(mapped), sizes = std::move(sizes), copied = job.copied] {
+            [mapped = std::move(mapped), places = std::move(places), sizes = std::move(sizes), gate = job.gate] {
               std::vector<ScreencopyImage> images;
-              for (std::size_t i = 0; i < mapped.size(); ++i) {
-                ScreencopyImage image{
-                    .width = sizes[i].first,
-                    .height = sizes[i].second,
-                    .yInvert = false,
-                    .rgba = {mapped[i].begin(), mapped[i].end()}
-                };
-                picture::unpremultiply(image.rgba);
-                images.push_back(std::move(image));
+              const std::lock_guard lock(gate->running);
+              if (gate->cancelled) {
+                return images;
               }
-              copied->store(true);
-              copied->notify_all();
+              for (const auto& [width, height] : sizes) {
+                images.push_back({.width = width, .height = height, .yInvert = false, .rgba = {}});
+                images.back().rgba.reserve(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4U);
+              }
+              // The strips of a picture follow each other from its top.
+              for (std::size_t i = 0; i < mapped.size(); ++i) {
+                auto& rgba = images[places[i]].rgba;
+                rgba.insert(rgba.end(), mapped[i].begin(), mapped[i].end());
+              }
+              for (ScreencopyImage& image : images) {
+                picture::unpremultiply(image.rgba);
+              }
               return images;
             },
             [this, &job](std::vector<ScreencopyImage> images) {
@@ -771,6 +849,13 @@ namespace capture {
       return still;
     }
     return std::make_unique<ScreencopyStill>(m_wayland, m_screencopy, pointer, toggle, std::move(done));
+  }
+
+  void ScreenStillPort::prepare() {
+    RenderContext* context = m_renderContext();
+    if (context != nullptr && context->backend().makeCurrentNoSurface()) {
+      context->backend().preparePictureRead();
+    }
   }
 
   void ScreenStillPort::outputsChanged() {
