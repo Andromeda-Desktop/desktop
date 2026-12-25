@@ -294,7 +294,7 @@ void FingerprintProgram::draw(
       0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, 1.0F, 0.0F, 1.0F, 1.0F,
   };
 
-  glUseProgram(m_program.id());
+  m_program.use();
   glUniform2f(m_surfaceSizeLocation, surfaceWidth, surfaceHeight);
   glUniform2f(m_rectSizeLocation, width, height);
   glUniform4f(m_trackLocation, style.track.r, style.track.g, style.track.b, style.track.a);

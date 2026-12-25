@@ -120,7 +120,7 @@ void TerminalGridProgram::drawFill(const TerminalGridDraw& grid) const {
 
 void TerminalGridProgram::drawRects(std::span<const std::vector<float>> lists, const TerminalGridDraw& grid,
                                     const Mat3& transform) const {
-  glUseProgram(m_rect.id());
+  m_rect.use();
   glUniform2f(m_rectSurface, grid.surfaceWidth, grid.surfaceHeight);
   glUniformMatrix3fv(m_rectTransform, 1, GL_FALSE, transform.m.data());
   glUniform1f(m_rectOpacity, grid.opacity);
@@ -144,7 +144,7 @@ void TerminalGridProgram::drawGlyphs(std::span<const std::vector<float>> lists, 
   if (!grid.atlas.valid()) {
     return;
   }
-  glUseProgram(m_glyph.id());
+  m_glyph.use();
   glUniform2f(m_glyphSurface, grid.surfaceWidth, grid.surfaceHeight);
   glUniformMatrix3fv(m_glyphTransform, 1, GL_FALSE, grid.cellTransform.m.data());
   glUniform1f(m_glyphOpacity, grid.opacity);
