@@ -9,7 +9,8 @@ mod speak;
 mod timeline;
 mod transcript;
 
-use crate::models::{self, Failure, Kind, Model, State as Files};
+use crate::models::{FOLDER, Kind, Model};
+use andromeda_models::{self as models, Failure, State as Files};
 use andromeda_rt::Shutdown;
 use anyhow::Result;
 use audio::{Monitor, Source};
@@ -319,9 +320,9 @@ impl Shared {
     /// The model to use: the one asked for by `name`, else a ready one of `kind`, of `language` if there is one. A
     /// voice of another language still reads; a listening model must know the language. Its checksum is checked.
     async fn pick(&self, kind: Kind, name: &str, language: &str) -> Result<Model, Error> {
-        let ready = |m: &&Model| m.kind == kind && self.state(m).0 == "ready";
+        let ready = |m: &&Model| m.about.kind == kind && self.state(m).0 == "ready";
         let found = if name.is_empty() {
-            let spoken = self.models.iter().filter(ready).find(|m| m.speaks(language));
+            let spoken = self.models.iter().filter(ready).find(|m| m.about.speaks(language));
             spoken.or_else(|| self.models.iter().filter(ready).find(|_| kind == Kind::Voice))
         } else {
             self.models.iter().filter(ready).find(|m| m.name == name)
@@ -578,8 +579,8 @@ impl Speech {
                 let (state, loaded) = self.0.state(model);
                 (
                     model.name.clone(),
-                    model.kind.name().into(),
-                    model.language.clone(),
+                    model.about.kind.name().into(),
+                    model.about.language.clone(),
                     model.title.clone(),
                     model.licence.clone(),
                     model.author.clone(),
@@ -647,8 +648,8 @@ impl Speech {
 }
 
 pub async fn serve(config: Config, shutdown: Shutdown) -> Result<()> {
-    let models = models::shipped()?;
-    let root = models::data_dir()?;
+    let models = models::shipped(FOLDER)?;
+    let root = models::data_dir(FOLDER)?;
     let conn = Connection::session().await?;
     let idle = config.idle_exit;
     let shared = Arc::new(Shared {

@@ -188,6 +188,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "andromeda-models"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "serde",
+ "sha2 0.10.9",
+ "tempfile",
+ "toml",
+ "ureq",
+]
+
+[[package]]
 name = "andromeda-rt"
 version = "0.1.0"
 dependencies = [
@@ -244,6 +257,7 @@ dependencies = [
 name = "andromeda-speech"
 version = "0.1.0"
 dependencies = [
+ "andromeda-models",
  "andromeda-rt",
  "andromeda-sandbox",
  "anyhow",
@@ -259,8 +273,6 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "tokio",
- "toml",
- "ureq",
  "zbus",
 ]
 

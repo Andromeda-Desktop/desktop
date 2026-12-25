@@ -7,7 +7,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-andromeda-rt = { path = "../andromeda-rt", features = ["bus"] }
+andromeda-models = { path = "../andromeda-models" }
+andromeda-rt ={ path = "../andromeda-rt", features = ["bus"] }
 andromeda-sandbox = { path = "../andromeda-sandbox" }
 anyhow.workspace = true
 futures-util.workspace = true
@@ -20,13 +21,11 @@ rten-tensor.workspace = true
 rustix = { workspace = true, features = ["pipe", "process"] }
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "0.10"
 tokio.workspace = true
-toml.workspace = true
-ureq = { version = "3", default-features = false, features = ["rustls"] }
 zbus.workspace = true
 
 [dev-dependencies]
+sha2 = "0.10"
 tempfile = "3"
 
 # Same as [workspace.lints] except unsafe_code: the espeak-ng C API needs it, and only that module allows it.
