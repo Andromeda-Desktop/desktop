@@ -30,6 +30,7 @@
 #include <cmath>
 #include <format>
 #include <glib.h>
+#include <ranges>
 #include <unordered_map>
 #include <utility>
 
@@ -334,6 +335,20 @@ namespace {
     Label* m_title = nullptr;
     Label* m_artist = nullptr;
   };
+// The first cover among a playlist's first songs stands for the list.
+std::filesystem::path coverOf(const MusicLibrary& library, const MusicPlaylist& playlist) {
+  constexpr std::size_t kSongs = 12;
+  for (const std::filesystem::path& entry : playlist.entries | std::views::take(kSongs)) {
+    const auto album = std::ranges::find_if(library.albums(), [&](const MusicAlbum& a) {
+      return !a.art.empty() && std::ranges::any_of(a.tracks, [&](std::size_t track) { return library.tracks()[track].path == entry; });
+    });
+    if (album != library.albums().end()) {
+      return album->art;
+    }
+  }
+  return {};
+}
+
 } // namespace
 
 struct LibraryPane::Heading {
@@ -819,7 +834,8 @@ void LibraryPane::buildRows() {
     for (const std::size_t p : hits.playlists) {
       if (cards.size() < kCards - 2) {
         cards.push_back({.page = {.kind = LibraryPage::Kind::Playlist, .key = playlists[p].file.native()}, .title = playlists[p].name,
-                         .detail = i18n::trp("player.search.playlist", static_cast<long>(playlists[p].entries.size()))});
+                         .detail = i18n::trp("player.search.playlist", static_cast<long>(playlists[p].entries.size())),
+                         .art = coverOf(m_library, playlists[p])});
       }
     }
     for (const std::size_t a : hits.albums) {
@@ -891,16 +907,7 @@ void LibraryPane::buildRows() {
         m_rows.back().name = entry.filename().string();
       }
     }
-    // The first cover stands for the list.
-    for (const Row& row : m_rows) {
-      const auto album = std::ranges::find_if(albums, [&](const MusicAlbum& a) {
-        return !a.art.empty() && row.track < tracks.size() && std::ranges::contains(a.tracks, row.track);
-      });
-      if (album != albums.end()) {
-        m_heading->art = album->art;
-        break;
-      }
-    }
+    m_heading->art = coverOf(m_library, playlist);
     break;
   }
   }
