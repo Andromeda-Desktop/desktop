@@ -1096,7 +1096,7 @@ namespace {
       const auto i = static_cast<std::size_t>(index);
       if (menu == AuthChrome::Menu::Power) {
         static constexpr std::array<const char*, 3> kMethods{"Suspend", "Reboot", "PowerOff"};
-        // logind asks for an administrator while somebody is logged in, and nobody can answer it here.
+        // Anybody can press this without a password, and it would lose what the person who is logged in has open.
         const auto in = std::ranges::find(m_others, true, &AuthPerson::loggedIn);
         if (i > 0 && in != m_others.end()) {
           setHint(std::format("{} is still logged in. Log in to {}.", in->name, i == 1 ? "restart" : "shut down"), true);

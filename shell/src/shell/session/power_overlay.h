@@ -73,6 +73,9 @@ public:
   void hide();
   // `action` is reboot, shutdown or logout. `authorized`: the question about other people is answered.
   void beginEnd(const std::string& action, bool authorized = false);
+  // For a restart or shutdown from anywhere but this overlay (search, Settings, IPC): with somebody else logged in it
+  // shows the question and returns true, and the caller drops its request.
+  [[nodiscard]] bool holdForOthers(std::string_view action);
   // Switch user while `app` uses the microphone: `go` runs when the user goes on anyway.
   void askSwitch(std::string app, std::string name, std::function<void()> go);
   void onOutputChange();
@@ -140,8 +143,10 @@ private:
     std::function<void()> go;
   };
   PendingSwitch m_switch;
-  // Agreed to with a password: no countdown after it.
+  // Agreed to in Mode::Others: no countdown after it.
   bool m_authorized = false;
+  // The action that was agreed to and is on its way to the runner: holdForOthers lets it through once.
+  std::string m_agreed;
   Timer m_closeTimer;
   Timer m_tickTimer;
   int m_secondsLeft = 0;

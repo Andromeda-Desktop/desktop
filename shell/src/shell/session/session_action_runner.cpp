@@ -300,6 +300,9 @@ void SessionActionRunner::invoke(
     const SessionPanelActionConfig& cfg, std::function<void()> failed, PowerInteraction interaction
 ) const {
   if (cfg.command.has_value() && !StringUtils::trim(*cfg.command).empty()) {
+    if (held(cfg.action, failed)) {
+      return;
+    }
     runShellCommand(m_aliveGuard, hookFor(cfg.action), StringUtils::trim(*cfg.command), cfg.action, failed);
     return;
   }
@@ -326,6 +329,9 @@ void SessionActionRunner::invoke(
       : cfg.action == "shutdown"                                     ? m_shutdownCommandOverride
                                                                      : std::nullopt;
   if (failed && endOverride.has_value() && !StringUtils::trim(*endOverride).empty()) {
+    if (held(cfg.action, failed)) {
+      return;
+    }
     runShellCommand(m_aliveGuard, hookFor(cfg.action), StringUtils::trim(*endOverride), cfg.action, failed);
     return;
   }
@@ -357,6 +363,17 @@ void SessionActionRunner::invoke(
     }
     return;
   }
+}
+
+bool SessionActionRunner::held(std::string_view action, const std::function<void()>& failed) const {
+  const bool ends = action == "reboot" || action == "reboot_uefi" || action == "shutdown";
+  if (!ends || !m_hooks.onHold || !m_hooks.onHold(action)) {
+    return false;
+  }
+  if (failed) {
+    DeferredCall::callLaterIfAlive(m_aliveGuard, failed);
+  }
+  return true;
 }
 
 SessionActionHooks::AsyncHook SessionActionRunner::hookFor(std::string_view action) const {
@@ -415,6 +432,9 @@ SessionActionRunner::PowerCall SessionActionRunner::powerCall(
 void SessionActionRunner::runQueued(
     SessionActionHooks::AsyncHook hook, PowerCall power, std::string_view action, std::function<void()> failed
 ) const {
+  if (held(action, failed)) {
+    return;
+  }
   if (m_powerRun == PowerRun::Running) {
     kLog.info("{}: another power action runs, ignored", action);
     // The caller waits on the outcome; a request that never runs has failed (deferred, like a failed run).
