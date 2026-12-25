@@ -8,7 +8,7 @@ set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/alarm_wake}
 source "$(dirname "$0")/lib.sh"
 rm -rf "$OUT"
-boot_headless 1
+SLEEP_ON_TEST_BUS=1 boot_headless 1
 
 export ANDROMEDA_LOG_LEVEL=debug
 BEFORE_NOCTALIA='
@@ -59,6 +59,7 @@ with_noctalia '
   [[ ! -e $OUT/login1.log.lid ]] || fail "the lid was held before the wake"
   sleeps false
   wait_for "the lid is not held after the wake" lid held
+  is "Near:waiting,Far:waiting" || is "Far:waiting,Near:waiting" || fail "the lid was held only when it rang"
   wait_for "it did not ring" eval "[[ \$(state) == *Near:ringing* ]]"
   lid held || fail "the lid went free while it rings"
   # A snooze lets the lid close; the computer wakes again for the end of it, and nobody was here, but it stays up.
