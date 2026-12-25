@@ -112,6 +112,9 @@ namespace viewer {
     enum Part : std::uint8_t { kPages = 1, kCaption = 2, kSidebar = 4, kAllParts = 7 };
     // Builds these parts again in place, after the event that asked; unset: the whole window rebuilds.
     void setRebuild(std::function<void(unsigned parts)> rebuild) { m_rebuild = std::move(rebuild); }
+    // The window's short message, with an optional button.
+    using Toast = std::function<void(std::string text, std::string actionLabel, std::function<void()> action)>;
+    void setToast(Toast toast) { m_toast = std::move(toast); }
     // The caption shows a find button while the sidebar is hidden.
     void syncFindButton();
     // The pages lay out for the built width; an image only fits the node it shows in.
@@ -234,6 +237,8 @@ namespace viewer {
     void refreshSelection(std::size_t page);
     void clearSelection();
     bool selectionMenu(std::size_t page, float x, float y); // false: nothing was read on the page
+    // The shell searches the web for `text`, or reads it aloud.
+    void sendToShell(bool readAloud, const std::string& text);
     void addPhotoText(ZoomArea& canvas);
     void placePhotoText();
     void markPhotoText();
@@ -556,6 +561,7 @@ namespace viewer {
     std::size_t m_folderIndex = 0;
 
     TextShared& m_text;
+    Toast m_toast;
     Timer m_textRest;
     preview::Pixels m_textPixels; // of the shown photo until it was read
     std::unique_ptr<preview::ImageDecoder> m_textDecoder; // decodes a photo again when those are gone or too large

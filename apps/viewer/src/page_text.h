@@ -12,6 +12,10 @@
 #include <string>
 #include <vector>
 
+namespace shell_text {
+  class Client;
+} // namespace shell_text
+
 // The text of the pictures and scanned pages a Viewer shows (docs/copy-text.md §4).
 namespace viewer {
 
@@ -48,6 +52,7 @@ namespace viewer {
   // What the windows of one Viewer process share.
   struct TextShared {
     picture_text::Client* client = nullptr; // null without a session bus
+    shell_text::Client* shell = nullptr;    // the same: web search and Read Aloud of a selection
     TextCache cache;
     picture_text::Settings settings;
   };

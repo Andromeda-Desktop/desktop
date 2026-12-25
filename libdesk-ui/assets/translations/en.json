@@ -8117,6 +8117,12 @@
       "paste": "Paste",
       "select-all": "Select All"
     },
+    "text": {
+      "read-aloud": "Read Aloud",
+      "read-failed": "Could not read the text aloud",
+      "search-failed": "Could not search the web",
+      "search-web": "Search the Web"
+    },
     "share": {
       "title": "Share",
       "not-connected": "Not connected",

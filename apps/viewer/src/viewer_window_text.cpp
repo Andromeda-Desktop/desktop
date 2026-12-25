@@ -7,6 +7,7 @@
 #include "core/input/input_codes.h"
 #include "core/input/key_chord.h"
 #include "core/text_clipboard.h"
+#include "dbus/shell1/shell_text_client.h"
 #include "i18n/i18n.h"
 #include "render/scene/input_area.h"
 #include "ui/builders.h"
@@ -259,33 +260,57 @@ namespace viewer {
   }
 
   bool ViewerWindow::selectionMenu(std::size_t page, float x, float y) {
-    enum : std::int32_t { kCopy = 1, kCopyAll };
+    enum : std::int32_t { kCopy = 1, kSearch, kReadAloud, kCopyAll };
     const PageResult* result = pageText(page);
     if (!hasText(result)) {
       return false;
     }
     std::vector<ContextMenuControlEntry> entries;
+    // Taken now: the document may show another picture by the time the entry is chosen.
+    std::string selected = m_selection ? m_selection->text : std::string{};
+    const bool some = !selected.empty();
     if (const auto* copy = m_window.commands().find("edit.copy")) {
       entries.push_back({.id = kCopy, .label = copy->label,
                          .shortcut = copy->shortcut ? keyChordDisplayLabel(*copy->shortcut) : std::string{},
-                         .enabled = m_selection && !m_selection->text.empty(), .glyph = "copy"});
+                         .enabled = some, .glyph = "copy"});
     }
+    entries.push_back({.id = kSearch, .label = i18n::tr("desk.text.search-web"), .enabled = some, .glyph = "search"});
+    entries.push_back({.id = kReadAloud, .label = i18n::tr("desk.text.read-aloud"), .enabled = some, .glyph = "volume"});
     entries.push_back({.separator = true});
     entries.push_back({.id = kCopyAll, .label = i18n::tr("viewer.text.copy-all"), .glyph = "text-recognition"});
-    // Taken now: the document may show another picture by the time the entry is chosen.
     std::string all = picture_text::joined(result->lines, m_text.settings.keepLineBreaks);
-    m_window.openContextMenu(std::move(entries), x, y,
-                             [this, alive = std::weak_ptr<bool>(m_alive), all = std::move(all)](std::int32_t id) {
-      if (alive.expired()) {
-        return;
-      }
-      if (id == kCopy) {
-        m_window.commands().run("edit.copy");
-      } else if (TextClipboard* clipboard = Input::textClipboard(); id == kCopyAll && clipboard != nullptr) {
-        clipboard->setClipboardText(all);
-      }
-    });
+    m_window.openContextMenu(
+        std::move(entries), x, y,
+        [this, alive = std::weak_ptr<bool>(m_alive), selected = std::move(selected),
+         all = std::move(all)](std::int32_t id) {
+          if (alive.expired()) {
+            return;
+          }
+          if (id == kCopy) {
+            m_window.commands().run("edit.copy");
+          } else if (id == kSearch || id == kReadAloud) {
+            sendToShell(id == kReadAloud, selected);
+          } else if (TextClipboard* clipboard = Input::textClipboard(); id == kCopyAll && clipboard != nullptr) {
+            clipboard->setClipboardText(all);
+          }
+        }
+    );
     return true;
+  }
+
+  void ViewerWindow::sendToShell(bool readAloud, const std::string& text) {
+    const auto done = [this, readAloud, alive = std::weak_ptr<bool>(m_alive)](bool sent) {
+      if (!alive.expired() && !sent && m_toast) {
+        m_toast(i18n::tr(readAloud ? "desk.text.read-failed" : "desk.text.search-failed"), {}, {});
+      }
+    };
+    if (m_text.shell == nullptr) {
+      done(false);
+    } else if (readAloud) {
+      m_text.shell->readText(text, done);
+    } else {
+      m_text.shell->searchWeb(text, done);
+    }
   }
 
   std::optional<annot::Point> ViewerWindow::photoPixel(float sceneX, float sceneY) const {

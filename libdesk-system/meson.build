@@ -69,6 +69,7 @@ _sources = files(
   'src/dbus/picture_text/dbus_picture_text_client.cpp',
   'src/dbus/picture_text/picture_text.cpp',
   'src/dbus/picture_text/picture_text_settings.cpp',
+  'src/dbus/shell1/shell_text_client.cpp',
   'src/dbus/link/link_lock_client.cpp',
   'src/dbus/link/link_phone_state.cpp',
   'src/dbus/network/iwd_diagnostics.cpp',
@@ -159,6 +160,9 @@ _dbus_run_session = find_program('dbus-run-session', required: false)
 if _dbus_run_session.found()
   test('picture_text_client', _dbus_run_session, args: ['--',
     executable('picture_text_client_test', 'tests/picture_text_client_test.cpp', link_with: desk_system_lib,
+      dependencies: _deps, include_directories: _inc)])
+  test('shell_text_client', _dbus_run_session, args: ['--',
+    executable('shell_text_client_test', 'tests/shell_text_client_test.cpp', link_with: desk_system_lib,
       dependencies: _deps, include_directories: _inc)])
 endif
 

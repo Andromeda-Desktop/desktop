@@ -9,6 +9,8 @@
 #include <unordered_map>
 
 #include "app/split_view.h"
+#include "app/window_toast.h"
+#include "core/timer_manager.h"
 #include "tab_set.h"
 #include "viewer_window.h"
 
@@ -76,6 +78,8 @@ namespace viewer {
     // The shown documents fill the emptied slot, with the focused one's caption and sidebar; the window keeps its scene.
     void refill();
     void fillSlot(Renderer& renderer, float width, float height);
+    void showToast(std::string text, std::string actionLabel, std::function<void()> action);
+    void syncToast();
     // These ViewerWindow::Part of a shown document build again in place.
     void rebuildPane(std::uint64_t id, unsigned parts);
     // rebuildPane once, after the current event, with every part asked for until then.
@@ -99,6 +103,8 @@ namespace viewer {
     std::vector<std::unique_ptr<ViewerWindow>> m_closed; // the scene still holds their nodes, which call into them
     std::uint64_t m_nextId = 1;
     SplitView m_split;
+    WindowToast m_toast; // over the documents, in the slot
+    Timer m_toastTimer;
     // A window with no tab shows this never-opened one: the toolbar and the open-or-drop message.
     std::unique_ptr<ViewerWindow> m_blank;
     Node* m_caption = nullptr; // the header accessory of the last build

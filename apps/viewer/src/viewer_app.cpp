@@ -11,6 +11,7 @@
 #include "app/file_chooser.h"
 #include "dbus/picture_text/dbus_picture_text_client.h"
 #include "dbus/session_bus.h"
+#include "dbus/shell1/shell_text_client.h"
 #include "share/link_share.h"
 #include "wayland/wayland_connection.h"
 
@@ -41,6 +42,8 @@ namespace viewer {
       m_linkShare = std::make_unique<LinkShare>(*bus());
       m_textClient = std::make_unique<picture_text::DbusClient>(bus()->connection());
       m_text.client = m_textClient.get();
+      m_shell = std::make_unique<shell_text::Client>(bus()->connection());
+      m_text.shell = m_shell.get();
       m_textSettings = std::make_unique<picture_text::SettingsFollower>(bus()->connection(), [this] {
         m_text.settings = m_textSettings->values();
         for (auto& [window, tabs] : m_windows) {

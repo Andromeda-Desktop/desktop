@@ -44,6 +44,7 @@ namespace viewer {
     std::unique_ptr<LinkShare> m_linkShare; // null without a session bus
     // Text in pictures, shared by every document; before the windows, whose readers use it.
     std::unique_ptr<picture_text::Client> m_textClient;
+    std::unique_ptr<shell_text::Client> m_shell;
     std::unique_ptr<picture_text::SettingsFollower> m_textSettings;
     TextShared m_text;
 
