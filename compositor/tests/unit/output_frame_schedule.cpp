@@ -110,4 +110,16 @@ ANDROMEDA_TEST(theFirstFrameOfAMotionMovesByOneRefresh) {
   CHECK_EQ(andromeda::firstFrameStepMs(0, 0), 0.0);
 }
 
+ANDROMEDA_TEST(anOutputThatDrewNothingGetsOneFrameEventPerRefresh) {
+  constexpr uint64_t kRefresh = 16'000'000;
+  constexpr uint64_t kPresent = 1'000'000'000;
+  // A rest longer than a refresh: the motion starts at once.
+  CHECK_EQ(andromeda::tickDelayNs(kPresent + 5 * kRefresh, kPresent, kPresent, kRefresh), uint64_t{0});
+  // The frame event 1 ms after a vblank drew nothing: the next one is due at the next vblank.
+  const uint64_t frame = kPresent + 3 * kRefresh + 1'000'000;
+  CHECK_EQ(andromeda::tickDelayNs(frame + 1'000'000, frame, kPresent, kRefresh), kRefresh - 2'000'000);
+  // No known vblank: a refresh after the last frame event.
+  CHECK_EQ(andromeda::tickDelayNs(frame + 1'000'000, frame, 0, kRefresh), kRefresh - 1'000'000);
+}
+
 int main() { return RUN_TESTS(); }

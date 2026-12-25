@@ -91,6 +91,7 @@ namespace andromeda {
       double target, double velocity, const desk::motion::SpringConfig& spring, uint32_t timeMs
   ) {
     m_spring = desk::motion::Spring(m_position, target, spring, velocity);
+    m_spring.setThreshold(kSpringEndPx);
     m_phase = Phase::Inertia;
     m_events.push_back({.kind = Event::Kind::Inertia, .timeMs = timeMs, .position = target});
   }

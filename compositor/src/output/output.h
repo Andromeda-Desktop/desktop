@@ -80,8 +80,9 @@ namespace andromeda {
     // The inks the role glass on this output shares across surfaces.
     [[nodiscard]] InkGroups& inkGroups() { return m_inkGroups; }
     enum class FrameSample : std::uint8_t { Started, Busy, None };
-    // Measures the layout `box` in the last committed frame with `probe`, which fx_backdrop_probe_poll then reads. Busy:
-    // the render thread holds the GL context, ask again. None: no frame that reads as brightness.
+    // Measures the layout `box` in the last committed frame with `probe`, which fx_backdrop_probe_poll then reads.
+    // Busy: the render thread holds the GL context or the frame's buffer lacks a window there, ask again. None: no
+    // frame that reads as brightness.
     [[nodiscard]] FrameSample sampleLastFrame(fx_backdrop_probe* probe, const wlr_box& box) const;
     // Polls every backdrop sample of this output again in `ms`, or sooner when something asked for that.
     void pollBackdropsIn(int ms);
@@ -143,6 +144,9 @@ namespace andromeda {
     // The one frame request from outside Output. Skips the idle wakeup when no frame can follow: wlroots drops frame
     // events of a disabled or powered-off output, handleFrame those of an inactive session or a stopping server.
     void requestFrame();
+    // A frame event at the next refresh, for motion and frame callbacks. Unlike requestFrame it commits nothing when
+    // nothing on screen changed, so the display can stay in self refresh.
+    void requestTick();
     // requestFrame for the Output behind a wlr_output; a wlr_output no Output owns (a card bake's) is scheduled
     // directly.
     static void requestFrameOn(wlr_output* output);
@@ -367,14 +371,19 @@ namespace andromeda {
     static void onCommitted(Output* self, void* data);
     static void onDestroy(Output* self, void* data);
     static int onFrameRetryTimer(void* data);
+    // After a submit: the frame that something asked for while it was in flight.
+    void submitEnded(bool dirty);
+    [[nodiscard]] bool tickDue() const;
+    static int onTickTimer(void* data);
+    static void onTickIdle(void* data);
     static int onBackdropTimer(void* data);
     // Reads finished backdrop samples of liquid layers on this output; re-checks in 16 ms while one is in flight.
     void pollBackdrops();
     static int onEffectFrameTimer(void* data);
     static int onDirectScanoutTimer(void* data);
-    static int onFadeBufferTimer(void* data);
-    // Allocates the buffers of a glass fade one by one while nothing commits: in an opening each would cost a frame.
-    void armFadeBuffers();
+    // Once this output has shown no new frame for kSettleQuiet: finishes the stored backdrop, and takes a window that
+    // stopped changing off its own plane.
+    static int onSettleTimer(void* data);
 
     void handleFrame();
     // Commits the frame handleFrame built, once the render thread ran its GPU submits (`submitted` false when one
@@ -603,6 +612,10 @@ namespace andromeda {
     PreciseTimer m_lateLatchTimer{onLateLatch, this};
     uint64_t m_lateLatchFrames = 0;
     bool m_frameRetryArmed = false;
+    wl_event_source* m_tickTimer = nullptr;
+    bool m_tickArmed = false;
+    bool m_tickWanted = false;  // asked for while a submit was in flight
+    uint64_t m_lastFrameNs = 0; // the last frame event handled
     wl_event_source* m_backdropTimer = nullptr;
     // When m_backdropTimer fires; unset while it is idle.
     std::optional<std::chrono::steady_clock::time_point> m_backdropDue;
@@ -630,8 +643,9 @@ namespace andromeda {
     wlr_buffer* m_blackFrame = nullptr;
     wl_event_source* m_effectFrameTimer = nullptr;
     wl_event_source* m_directScanoutTimer = nullptr;
-    static constexpr std::chrono::milliseconds kFadeBufferQuiet{100};
-    wl_event_source* m_fadeBufferTimer = nullptr;
+    static constexpr std::chrono::milliseconds kSettleQuiet{2000};
+    wl_event_source* m_settleTimer = nullptr;
+    bool m_settleArmed = false;
     std::chrono::steady_clock::time_point m_lastCommit{};
     // Login cross (output/held_frame.h): the greeter's frame until the shell's wallpaper commits (+300 ms for the bar)
     // or 3 s pass.

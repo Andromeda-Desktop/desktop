@@ -161,6 +161,11 @@ namespace desk::motion {
     bool m_direct = true;
   };
 
+  // Rulebook 7.1 rule 9: where the springs of a shape that the compositor and a client move together end, a quarter
+  // pixel at scale 2 and half an 8-bit level.
+  inline constexpr double kSpringEndPx = 0.125;
+  inline constexpr double kSpringEndLevel = 0.5 / 255.0;
+
   // A spring that keeps its velocity when its target changes mid-flight.
   class Spring {
   public:

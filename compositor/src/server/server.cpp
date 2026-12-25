@@ -185,7 +185,7 @@ namespace andromeda {
     // protocols. New globals stay unavailable until they are classified here.
     // [[security_context_rule]] widens the set for matching clients.
     // zwlr_layer_shell_v1 is listed because each app asks the user before its first layer surface maps.
-    constexpr std::array<std::string_view, 41> kAllowedSecurityContextGlobals{
+    constexpr std::array<std::string_view, 42> kAllowedSecurityContextGlobals{
         "wl_shm",
         "zwlr_layer_shell_v1",
         "wl_drm",
@@ -209,6 +209,7 @@ namespace andromeda {
         "wp_commit_timing_manager_v1",
         "wl_output",
         "wp_color_manager_v1",
+        "wp_color_representation_manager_v1",
         "xdg_wm_base",
         "xdg_toplevel_tag_manager_v1",
         "xdg_toplevel_icon_manager_v1",
@@ -1252,6 +1253,9 @@ namespace andromeda {
     m_commitTimingManager = std::make_unique<CommitTimingManager>(m_display);
     if (wlr_single_pixel_buffer_manager_v1_create(m_display) == nullptr) {
       throw std::runtime_error("failed to create single-pixel-buffer manager");
+    }
+    if (wlr_color_representation_manager_v1_create_with_renderer(m_display, 1, m_renderer) == nullptr) {
+      throw std::runtime_error("failed to create color-representation manager");
     }
     if (wlr_alpha_modifier_v1_create(m_display) == nullptr) {
       throw std::runtime_error("failed to create alpha-modifier global");
@@ -3986,7 +3990,8 @@ namespace andromeda {
       style = close.style;
       scale = close.scale;
     }
-    if (durationMs <= 0) {
+    // A dark output draws no frame, and only a frame lets a finished snapshot go.
+    if (durationMs <= 0 || output->dpmsOff()) {
       if (shadow.tree != nullptr) {
         wlr_scene_node_destroy(&shadow.tree->node);
       }

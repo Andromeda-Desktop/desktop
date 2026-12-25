@@ -492,6 +492,7 @@ static void surface_reconfigure(struct wlr_scene_surface* scene_surface) {
   }
 
   if (width <= 0 || height <= 0) {
+    scene_surface->committed_width = 0;
     wlr_scene_buffer_set_buffer(scene_buffer, NULL);
     pixman_region32_fini(&opaque);
     return;
@@ -523,9 +524,17 @@ static void surface_reconfigure(struct wlr_scene_surface* scene_surface) {
   }
 
   wlr_scene_buffer_set_opaque_region(scene_buffer, &opaque);
-  wlr_scene_buffer_set_source_box(scene_buffer, &src_box);
-  wlr_scene_buffer_set_dest_size(scene_buffer, dest_width, dest_height);
-  wlr_scene_buffer_set_fill_box(scene_buffer, NULL);
+  if (!wlr_fbox_equal(&src_box, &scene_surface->committed_src)
+      || dest_width != scene_surface->committed_width
+      || dest_height != scene_surface->committed_height
+      || state->transform != scene_buffer->transform) {
+    scene_surface->committed_src = src_box;
+    scene_surface->committed_width = dest_width;
+    scene_surface->committed_height = dest_height;
+    wlr_scene_buffer_set_source_box(scene_buffer, &src_box);
+    wlr_scene_buffer_set_dest_size(scene_buffer, dest_width, dest_height);
+    wlr_scene_buffer_set_fill_box(scene_buffer, NULL);
+  }
   wlr_scene_buffer_set_transform(scene_buffer, state->transform);
   surface_update_opacity(scene_surface);
   wlr_scene_surface_update_color(scene_surface);
@@ -586,8 +595,23 @@ static void handle_scene_surface_surface_commit(struct wl_listener* listener, vo
   int lx, ly;
   bool enabled = wlr_scene_node_coords(&scene_buffer->node, &lx, &ly);
   struct wlr_output* output = get_surface_frame_pacing_output(surface->surface);
-  if (!wl_list_empty(&surface->surface->current.frame_callback_list) && output && enabled) {
-    wlr_output_schedule_frame(output);
+  if (wl_list_empty(&surface->surface->current.frame_callback_list) || output == NULL || !enabled) {
+    return;
+  }
+  // A new buffer has to be sampled for its release and feedback, also when it looks the same.
+  bool new_buffer = (surface->surface->current.committed & WLR_SURFACE_STATE_BUFFER) != 0;
+  // The surface's node in another scene, such as the one a window capture reads, is not on this output.
+  struct wlr_scene_output* scene_output;
+  wl_list_for_each(scene_output, &scene_node_get_root(&scene_buffer->node)->outputs, link) {
+    if (scene_output->output != output) {
+      continue;
+    }
+    if (new_buffer || scene_output->request_tick == NULL) {
+      wlr_output_schedule_frame(output);
+    } else {
+      scene_output->request_tick(output);
+    }
+    return;
   }
 }
 
