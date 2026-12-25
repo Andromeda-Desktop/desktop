@@ -105,6 +105,8 @@ struct RoundedRectStyle {
   float softness = 1.0F;
   bool noAa = false;
   bool invertFill = false;
+  // With invertFill: the border runs round the outside of the hole, not along the edge of the rect.
+  bool borderRoundHole = false;
   float borderWidth = 0.0F;
   // Dashed border: dash and gap lengths along the edge, in the same units as borderWidth; 0 = solid. The pattern is
   // stretched so a whole number of dashes fits the perimeter. Uses the top-left radius for every corner.
@@ -146,6 +148,7 @@ constexpr bool operator==(const RoundedRectStyle& lhs, const RoundedRectStyle& r
       && lhs.softness == rhs.softness
       && lhs.noAa == rhs.noAa
       && lhs.invertFill == rhs.invertFill
+      && lhs.borderRoundHole == rhs.borderRoundHole
       && lhs.borderWidth == rhs.borderWidth
       && lhs.borderDash == rhs.borderDash
       && lhs.borderGap == rhs.borderGap

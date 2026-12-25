@@ -273,6 +273,13 @@ TextureHandle GlesTextureManager::importDmabuf(const DmabufImage& image) {
   };
 }
 
+void GlesTextureManager::setFilter(TextureId id, TextureFilter filter) {
+  const GLint mode = filter == TextureFilter::Nearest ? GL_NEAREST : GL_LINEAR;
+  glBindTexture(GL_TEXTURE_2D, id.value());
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mode);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mode);
+}
+
 int GlesTextureManager::submittedWorkFence() {
   const int fd = nativeWorkFence();
   if (fd < 0) {
