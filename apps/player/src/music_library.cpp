@@ -366,7 +366,7 @@ bool MusicLibrary::writeEntries(const fs::path& file, std::string text, const st
     kLog.warn("cannot write {}", file.string());
     return false;
   }
-  kLog.info("playlist {}: {} songs added", file.stem().string(), songs.size());
+  kLog.info("playlist {}: {} songs added", Private{file.stem().string()}, songs.size());
   ++m_playlistEdits;
   reloadPlaylists();
   return true;
@@ -406,7 +406,7 @@ bool MusicLibrary::removeFromPlaylist(const fs::path& file, std::size_t index, c
     kLog.warn("cannot take entry {} out of {}", index + 1, file.string());
     return false;
   }
-  kLog.info("playlist {}: entry {} removed", now.name, index + 1);
+  kLog.info("playlist {}: entry {} removed", Private{now.name}, index + 1);
   ++m_playlistEdits;
   reloadPlaylists();
   return true;
@@ -422,7 +422,7 @@ bool MusicLibrary::moveInPlaylist(const fs::path& file, std::size_t from, std::s
     kLog.warn("cannot move entry {} of {}", from + 1, file.string());
     return false;
   }
-  kLog.info("playlist {}: entry {} moved before {}", now.name, from + 1, to + 1);
+  kLog.info("playlist {}: entry {} moved before {}", Private{now.name}, from + 1, to + 1);
   ++m_playlistEdits;
   reloadPlaylists();
   return true;
@@ -453,7 +453,7 @@ std::optional<fs::path> MusicLibrary::renamePlaylist(const fs::path& file, const
     kLog.warn("cannot rename {}: {}", file.string(), ec.message());
     return std::nullopt;
   }
-  kLog.info("playlist {} is now {}", file.stem().string(), target.stem().string());
+  kLog.info("playlist {} is now {}", Private{file.stem().string()}, Private{target.stem().string()});
   ++m_playlistEdits;
   reloadPlaylists();
   return target;
@@ -469,7 +469,7 @@ bool MusicLibrary::trashPlaylist(const fs::path& file) {
     g_clear_error(&error);
     return false;
   }
-  kLog.info("playlist {} is in the trash", file.stem().string());
+  kLog.info("playlist {} is in the trash", Private{file.stem().string()});
   ++m_playlistEdits;
   reloadPlaylists();
   return true;
@@ -480,7 +480,7 @@ LibraryHits MusicLibrary::search(std::string_view query) const {
     return {};
   }
   LibraryHits hits = m_search->find(query);
-  kLog.debug("search \"{}\": {} songs, {} albums, {} artists, {} playlists", query, hits.songs.size(), hits.albums.size(),
+  kLog.debug("search \"{}\": {} songs, {} albums, {} artists, {} playlists", Private{query}, hits.songs.size(), hits.albums.size(),
              hits.artists.size(), hits.playlists.size());
   return hits;
 }
