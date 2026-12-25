@@ -10,8 +10,8 @@ struct wlr_buffer;
 struct wlr_drm_syncobj_timeline;
 
 // Where the renderer's only EGL context is current. The main thread records GL commands only while it is Home; the
-// render thread holds it Away while it runs the queued submits, the only calls that enter the kernel and can wait on
-// another process's buffer locks.
+// render thread holds it Away while it runs the queued submits: the calls that wait in the kernel, for another
+// process's buffer locks or for memory.
 enum fx_context_location {
   FX_CONTEXT_HOME,
   FX_CONTEXT_AWAY,
@@ -28,6 +28,8 @@ enum fx_submit_kind {
   FX_SUBMIT_PROBE_FENCE,
   // Flush, then wait until the GPU ran every recorded command, for a readback the main thread maps after the job.
   FX_SUBMIT_FINISH,
+  // Copy `buffer`'s import `texture` into a new texture and flush; fx_framebuffer_shadow_copied takes the copy.
+  FX_SUBMIT_SHADOW_COPY,
 };
 
 struct fx_submit_op {
@@ -35,6 +37,7 @@ struct fx_submit_op {
   struct wlr_drm_syncobj_timeline* timeline;
   uint64_t point;
   struct wlr_buffer* buffer;
+  uint32_t texture;
 };
 
 typedef void (*fx_submit_done_fn)(void* data, bool ok);

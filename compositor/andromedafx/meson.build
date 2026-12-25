@@ -240,6 +240,7 @@ if build_tests
   )
   foreach case_name : [
     'client-import-trim',
+    'client-import-thread',
     'shm-slot-busy',
     'shm-slot-trim',
     'shm-slot-pool',

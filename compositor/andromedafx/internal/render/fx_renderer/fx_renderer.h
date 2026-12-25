@@ -70,9 +70,9 @@ bool fx_framebuffer_ensure_stencil(struct fx_framebuffer* buffer);
 /// fx_framebuffer
 ///
 
-// How a sampled client buffer reaches the GPU. Live: its dma-buf import. Copying: the import plus a queued copy into
-// shadow_tex. Shadow: only shadow_tex, exact until the client commits the buffer again (clients reuse swapchain
-// buffers); that commit returns it to Live.
+// How a sampled client buffer reaches the GPU. Live: its dma-buf import. Copying: the import, while the render thread
+// copies it into shadow_tex. Shadow: only shadow_tex, exact until the client commits the buffer again (clients reuse
+// swapchain buffers); that commit returns it to Live.
 enum fx_import_mode {
   FX_IMPORT_LIVE,
   FX_IMPORT_COPYING,
@@ -165,6 +165,11 @@ bool fx_renderer_trim_client_imports(struct fx_renderer* renderer, int64_t now_m
 #define FX_CLIENT_IMPORT_IDLE_MS 2000
 // A full-screen 2880x1800 window is 20.7 MB; over the budget an idle import is dropped without a shadow.
 #define FX_SHADOW_BUDGET_BYTES ((size_t)512 << 20)
+
+// Records a copy of the texture `import` into a new texture, on the thread that has the context; 0 = failed.
+GLuint fx_framebuffer_copy_import(GLuint import, int width, int height);
+// The copy of a buffer in FX_IMPORT_COPYING is submitted: the buffer takes `shadow`, or 0 when it failed.
+void fx_framebuffer_shadow_copied(struct fx_renderer* renderer, struct wlr_buffer* buffer, GLuint shadow);
 
 // Drops the buffer's effect capture and clears its owner.
 void fx_framebuffer_release_effect_capture(struct fx_framebuffer* buffer);
