@@ -14,12 +14,14 @@ namespace markup {
   // Draws one annotation in canvas-logical coordinates; the caller has already
   // applied cairo_scale(scale, scale). `background` is the picture as a cairo
   // ARGB32 surface in device pixels at the same scale, or nullptr (live mode,
-  // where Blur draws nothing). Blur covers whole device pixels and keeps nothing
-  // of them that can be read (annotation_redact.h).
+  // where Blur draws nothing). Blur covers whole device pixels and never reads
+  // them (annotation_redact.h).
   void renderAnnotation(cairo_t* cr, const Annotation& annotation, cairo_surface_t* background, double scale);
+  // All of them. A blur also takes no color from what another blur or the crop
+  // `shown` hides.
   void renderAnnotations(
       cairo_t* cr, std::span<const Annotation> annotations, cairo_surface_t* background, double scale,
-      std::optional<std::size_t> skipIndex = std::nullopt
+      std::optional<AnnotationRect> shown = std::nullopt
   );
 
   // Logical extents of the label of a Text annotation: x/y are the top-left, the first

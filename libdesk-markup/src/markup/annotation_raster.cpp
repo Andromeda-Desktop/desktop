@@ -177,8 +177,16 @@ namespace markup {
       g_object_unref(layout);
     }
 
+    // What the finished picture doesn't show, in device pixels: no mark may tell
+    // anything about it.
+    struct Hidden {
+      std::optional<PixelRect> shown;
+      std::vector<PixelRect> covered;
+    };
+
     // Whether the picture is mostly light along a stroke; so is one that isn't known.
-    [[nodiscard]] bool lightBelow(cairo_t* cr, const Annotation& annotation, cairo_surface_t* background) {
+    [[nodiscard]] bool
+    lightBelow(cairo_t* cr, const Annotation& annotation, cairo_surface_t* background, const Hidden& hidden) {
       if (background == nullptr || cairo_surface_get_type(background) != CAIRO_SURFACE_TYPE_IMAGE) {
         return true;
       }
@@ -206,6 +214,11 @@ namespace markup {
           if (x < 0.0 || y < 0.0 || x >= width || y >= height) {
             continue;
           }
+          if (std::ranges::any_of(hidden.covered, [&](const PixelRect& r) {
+                return x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height;
+              })) {
+            continue;
+          }
           const std::uint32_t pixel =
               pixels[(static_cast<std::ptrdiff_t>(y) * stride) + static_cast<std::ptrdiff_t>(x)];
           const std::uint32_t luma =
@@ -217,34 +230,45 @@ namespace markup {
       return light * 2 >= seen;
     }
 
-    void renderBlur(cairo_t* cr, const Annotation& annotation, cairo_surface_t* background, double scale) {
+    // Whole device pixels, rounded outward: an edge pixel that is covered by half
+    // would still show half of what was there.
+    [[nodiscard]] PixelRect pixelsOf(cairo_t* cr, const AnnotationRect& rect) {
+      double left = rect.x;
+      double top = rect.y;
+      double right = rect.x + rect.width;
+      double bottom = rect.y + rect.height;
+      cairo_user_to_device(cr, &left, &top);
+      cairo_user_to_device(cr, &right, &bottom);
+      const int x = static_cast<int>(std::floor(std::min(left, right)));
+      const int y = static_cast<int>(std::floor(std::min(top, bottom)));
+      return {
+          .x = x,
+          .y = y,
+          .width = static_cast<int>(std::ceil(std::max(left, right))) - x,
+          .height = static_cast<int>(std::ceil(std::max(top, bottom))) - y,
+      };
+    }
+
+    [[nodiscard]] AnnotationRect rectOf(const Annotation& annotation) {
+      const AnnotationPoint start = annotation.points.front();
+      const AnnotationPoint end = annotation.points.back();
+      return {
+          .x = std::min(start.x, end.x),
+          .y = std::min(start.y, end.y),
+          .width = std::abs(end.x - start.x),
+          .height = std::abs(end.y - start.y),
+      };
+    }
+
+    void renderBlur(
+        cairo_t* cr, const Annotation& annotation, cairo_surface_t* background, double scale, const Hidden& hidden
+    ) {
       if (background == nullptr || cairo_surface_get_type(background) != CAIRO_SURFACE_TYPE_IMAGE) {
         return;
       }
-      const AnnotationPoint start = annotation.points.front();
-      const AnnotationPoint end = annotation.points.back();
-      const double left = std::min(start.x, end.x);
-      const double top = std::min(start.y, end.y);
-      const double right = std::max(start.x, end.x);
-      const double bottom = std::max(start.y, end.y);
-
       // The part lies in the background's own pixel grid, so it is mapped through
-      // the current transform. Whole pixels, rounded outward: an edge pixel that is
-      // covered by half would still show half of what was there.
-      double deviceLeft = left;
-      double deviceTop = top;
-      double deviceRight = right;
-      double deviceBottom = bottom;
-      cairo_user_to_device(cr, &deviceLeft, &deviceTop);
-      cairo_user_to_device(cr, &deviceRight, &deviceBottom);
-      const int x = static_cast<int>(std::floor(std::min(deviceLeft, deviceRight)));
-      const int y = static_cast<int>(std::floor(std::min(deviceTop, deviceBottom)));
-      const PixelRect part{
-          .x = x,
-          .y = y,
-          .width = static_cast<int>(std::ceil(std::max(deviceLeft, deviceRight))) - x,
-          .height = static_cast<int>(std::ceil(std::max(deviceTop, deviceBottom))) - y,
-      };
+      // the current transform.
+      const PixelRect part = pixelsOf(cr, rectOf(annotation));
 
       cairo_surface_flush(background);
       const ArgbView picture{
@@ -254,8 +278,11 @@ namespace markup {
           .stride = cairo_image_surface_get_stride(background) / 4,
       };
       const double pixels = std::max(scale, 0.01);
-      Redaction cover =
-          redact(picture, part, annotation.width * kGrainShare * pixels, kRedactCell * pixels, annotation.seed);
+      Redaction cover = redact(
+          picture, part, annotation.width * kGrainShare * pixels, kRedactCell * pixels, annotation.seed,
+          hidden.shown.value_or(PixelRect{.x = 0, .y = 0, .width = picture.width, .height = picture.height}),
+          hidden.covered
+      );
       if (cover.pixels.empty()) {
         return;
       }
@@ -323,150 +350,175 @@ namespace markup {
     };
   }
 
+  namespace {
+
+    void
+    render(cairo_t* cr, const Annotation& annotation, cairo_surface_t* background, double scale, const Hidden& hidden);
+
+  } // namespace
+
   void renderAnnotation(cairo_t* cr, const Annotation& annotation, cairo_surface_t* background, double scale) {
-    if (annotation.points.empty()) {
-      return;
-    }
-
-    cairo_new_path(cr);
-    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
-    cairo_set_line_width(cr, annotation.width);
-    setSourceColor(
-        cr, annotation.stroke, annotation.tool == AnnotationTool::Highlighter ? kHighlighterAlpha : annotation.stroke.a
-    );
-
-    switch (annotation.tool) {
-    case AnnotationTool::Move:
-    case AnnotationTool::Eraser:
-    case AnnotationTool::Crop:
-      return;
-
-    case AnnotationTool::Text:
-      renderText(cr, annotation);
-      return;
-
-    case AnnotationTool::Numbering:
-      renderNumbering(cr, annotation);
-      return;
-
-    case AnnotationTool::Highlighter: {
-      const AnnotationPoint first = annotation.points.front();
-      // Like ink on paper: dark letters stay dark. On a dark picture that would show nothing.
-      cairo_save(cr);
-      if (lightBelow(cr, annotation, background)) {
-        cairo_set_operator(cr, CAIRO_OPERATOR_MULTIPLY);
-      }
-      if (annotation.points.size() == 1) {
-        cairo_rectangle(
-            cr, first.x - (annotation.width / 4.0), first.y - (annotation.width / 2.0), annotation.width / 2.0,
-            annotation.width
-        );
-        cairo_fill(cr);
-      } else {
-        cairo_set_line_cap(cr, CAIRO_LINE_CAP_SQUARE);
-        drawPolyline(cr, annotation.points);
-        cairo_stroke(cr);
-      }
-      cairo_restore(cr);
-      return;
-    }
-
-    case AnnotationTool::Blur:
-      if (annotation.points.size() >= 2) {
-        renderBlur(cr, annotation, background, scale);
-      }
-      return;
-
-    case AnnotationTool::Rectangle:
-    case AnnotationTool::Circle:
-    case AnnotationTool::Line:
-    case AnnotationTool::Arrow:
-    case AnnotationTool::Brush:
-      break;
-    }
-
-    if (annotationToolIsShape(annotation.tool) && annotation.points.size() >= 2) {
-      const AnnotationPoint start = annotation.points.front();
-      const AnnotationPoint end = annotation.points.back();
-      const double left = std::min(start.x, end.x);
-      const double top = std::min(start.y, end.y);
-      const double rectWidth = std::abs(end.x - start.x);
-      const double rectHeight = std::abs(end.y - start.y);
-
-      switch (annotation.tool) {
-      case AnnotationTool::Rectangle:
-        cairo_rectangle(cr, left, top, rectWidth, rectHeight);
-        break;
-      case AnnotationTool::Circle: {
-        const double radiusX = rectWidth / 2.0;
-        const double radiusY = rectHeight / 2.0;
-        cairo_save(cr);
-        cairo_translate(cr, left + radiusX, top + radiusY);
-        cairo_scale(cr, std::max(radiusX, 0.0001), std::max(radiusY, 0.0001));
-        cairo_arc(cr, 0.0, 0.0, 1.0, 0.0, 2.0 * std::numbers::pi);
-        cairo_restore(cr);
-        break;
-      }
-      case AnnotationTool::Line:
-        cairo_move_to(cr, start.x, start.y);
-        cairo_line_to(cr, end.x, end.y);
-        cairo_stroke(cr);
-        return;
-      case AnnotationTool::Arrow: {
-        const AnnotationPoint bend = arrowBend(start, end);
-        const double angle = std::atan2(end.y - bend.y, end.x - bend.x);
-        const double headSize = arrowHead(annotation);
-        constexpr double kHeadSpread = std::numbers::pi / 5.0;
-        cairo_move_to(cr, start.x, start.y);
-        appendQuadraticCurve(cr, start, bend, end);
-        cairo_stroke(cr);
-        cairo_move_to(cr, end.x, end.y);
-        cairo_line_to(
-            cr, end.x - (headSize * std::cos(angle - kHeadSpread)), end.y - (headSize * std::sin(angle - kHeadSpread))
-        );
-        cairo_move_to(cr, end.x, end.y);
-        cairo_line_to(
-            cr, end.x - (headSize * std::cos(angle + kHeadSpread)), end.y - (headSize * std::sin(angle + kHeadSpread))
-        );
-        cairo_stroke(cr);
-        return;
-      }
-      default:
-        return;
-      }
-
-      if (annotation.fill.a > 0.0F) {
-        setSourceColor(cr, annotation.fill, annotation.fill.a);
-        cairo_fill_preserve(cr);
-        setSourceColor(cr, annotation.stroke, annotation.stroke.a);
-      }
-      cairo_stroke(cr);
-      return;
-    }
-
-    if (annotation.points.size() == 1) {
-      const AnnotationPoint point = annotation.points.front();
-      cairo_arc(cr, point.x, point.y, annotation.width / 2.0, 0.0, 2.0 * std::numbers::pi);
-      cairo_fill(cr);
-      return;
-    }
-
-    drawSmoothPolyline(cr, annotation.points);
-    cairo_stroke(cr);
+    render(cr, annotation, background, scale, {});
   }
 
   void renderAnnotations(
       cairo_t* cr, std::span<const Annotation> annotations, cairo_surface_t* background, double scale,
-      std::optional<std::size_t> skipIndex
+      std::optional<AnnotationRect> shown
   ) {
-    for (std::size_t i = 0; i < annotations.size(); ++i) {
-      if (skipIndex.has_value() && *skipIndex == i) {
-        continue;
+    Hidden hidden;
+    if (shown.has_value()) {
+      hidden.shown = pixelsOf(cr, *shown);
+    }
+    for (const Annotation& annotation : annotations) {
+      const bool filled = (annotation.tool == AnnotationTool::Rectangle || annotation.tool == AnnotationTool::Circle)
+          && annotation.fill.a > 0.0F;
+      if (!annotation.points.empty() && (annotation.tool == AnnotationTool::Blur || filled)) {
+        hidden.covered.push_back(pixelsOf(cr, rectOf(annotation)));
       }
-      renderAnnotation(cr, annotations[i], background, scale);
+    }
+    for (const Annotation& annotation : annotations) {
+      render(cr, annotation, background, scale, hidden);
     }
   }
+
+  namespace {
+
+    void
+    render(cairo_t* cr, const Annotation& annotation, cairo_surface_t* background, double scale, const Hidden& hidden) {
+      if (annotation.points.empty()) {
+        return;
+      }
+
+      cairo_new_path(cr);
+      cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+      cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+      cairo_set_line_width(cr, annotation.width);
+      setSourceColor(
+          cr, annotation.stroke,
+          annotation.tool == AnnotationTool::Highlighter ? kHighlighterAlpha : annotation.stroke.a
+      );
+
+      switch (annotation.tool) {
+      case AnnotationTool::Move:
+      case AnnotationTool::Eraser:
+      case AnnotationTool::Crop:
+        return;
+
+      case AnnotationTool::Text:
+        renderText(cr, annotation);
+        return;
+
+      case AnnotationTool::Numbering:
+        renderNumbering(cr, annotation);
+        return;
+
+      case AnnotationTool::Highlighter: {
+        const AnnotationPoint first = annotation.points.front();
+        // Like ink on paper: dark letters stay dark. On a dark picture that would show nothing.
+        cairo_save(cr);
+        if (lightBelow(cr, annotation, background, hidden)) {
+          cairo_set_operator(cr, CAIRO_OPERATOR_MULTIPLY);
+        }
+        if (annotation.points.size() == 1) {
+          cairo_rectangle(
+              cr, first.x - (annotation.width / 4.0), first.y - (annotation.width / 2.0), annotation.width / 2.0,
+              annotation.width
+          );
+          cairo_fill(cr);
+        } else {
+          cairo_set_line_cap(cr, CAIRO_LINE_CAP_SQUARE);
+          drawPolyline(cr, annotation.points);
+          cairo_stroke(cr);
+        }
+        cairo_restore(cr);
+        return;
+      }
+
+      case AnnotationTool::Blur:
+        if (annotation.points.size() >= 2) {
+          renderBlur(cr, annotation, background, scale, hidden);
+        }
+        return;
+
+      case AnnotationTool::Rectangle:
+      case AnnotationTool::Circle:
+      case AnnotationTool::Line:
+      case AnnotationTool::Arrow:
+      case AnnotationTool::Brush:
+        break;
+      }
+
+      if (annotationToolIsShape(annotation.tool) && annotation.points.size() >= 2) {
+        const AnnotationPoint start = annotation.points.front();
+        const AnnotationPoint end = annotation.points.back();
+        const double left = std::min(start.x, end.x);
+        const double top = std::min(start.y, end.y);
+        const double rectWidth = std::abs(end.x - start.x);
+        const double rectHeight = std::abs(end.y - start.y);
+
+        switch (annotation.tool) {
+        case AnnotationTool::Rectangle:
+          cairo_rectangle(cr, left, top, rectWidth, rectHeight);
+          break;
+        case AnnotationTool::Circle: {
+          const double radiusX = rectWidth / 2.0;
+          const double radiusY = rectHeight / 2.0;
+          cairo_save(cr);
+          cairo_translate(cr, left + radiusX, top + radiusY);
+          cairo_scale(cr, std::max(radiusX, 0.0001), std::max(radiusY, 0.0001));
+          cairo_arc(cr, 0.0, 0.0, 1.0, 0.0, 2.0 * std::numbers::pi);
+          cairo_restore(cr);
+          break;
+        }
+        case AnnotationTool::Line:
+          cairo_move_to(cr, start.x, start.y);
+          cairo_line_to(cr, end.x, end.y);
+          cairo_stroke(cr);
+          return;
+        case AnnotationTool::Arrow: {
+          const AnnotationPoint bend = arrowBend(start, end);
+          const double angle = std::atan2(end.y - bend.y, end.x - bend.x);
+          const double headSize = arrowHead(annotation);
+          constexpr double kHeadSpread = std::numbers::pi / 5.0;
+          cairo_move_to(cr, start.x, start.y);
+          appendQuadraticCurve(cr, start, bend, end);
+          cairo_stroke(cr);
+          cairo_move_to(cr, end.x, end.y);
+          cairo_line_to(
+              cr, end.x - (headSize * std::cos(angle - kHeadSpread)), end.y - (headSize * std::sin(angle - kHeadSpread))
+          );
+          cairo_move_to(cr, end.x, end.y);
+          cairo_line_to(
+              cr, end.x - (headSize * std::cos(angle + kHeadSpread)), end.y - (headSize * std::sin(angle + kHeadSpread))
+          );
+          cairo_stroke(cr);
+          return;
+        }
+        default:
+          return;
+        }
+
+        if (annotation.fill.a > 0.0F) {
+          setSourceColor(cr, annotation.fill, annotation.fill.a);
+          cairo_fill_preserve(cr);
+          setSourceColor(cr, annotation.stroke, annotation.stroke.a);
+        }
+        cairo_stroke(cr);
+        return;
+      }
+
+      if (annotation.points.size() == 1) {
+        const AnnotationPoint point = annotation.points.front();
+        cairo_arc(cr, point.x, point.y, annotation.width / 2.0, 0.0, 2.0 * std::numbers::pi);
+        cairo_fill(cr);
+        return;
+      }
+
+      drawSmoothPolyline(cr, annotation.points);
+      cairo_stroke(cr);
+    }
+
+  } // namespace
 
   cairo_surface_t* toCairo(const Picture& image) {
     if (image.width <= 0 || image.height <= 0) {
@@ -551,7 +603,7 @@ namespace markup {
     cairo_set_source_surface(cr, source, 0.0, 0.0);
     cairo_paint(cr);
     cairo_scale(cr, scaleX, scaleY);
-    renderAnnotations(cr, document.annotations(), source, std::min(scaleX, scaleY));
+    renderAnnotations(cr, document.annotations(), source, std::min(scaleX, scaleY), document.crop());
     cairo_destroy(cr);
 
     cairo_surface_t* result = canvas;

@@ -144,6 +144,47 @@ int main() {
   }
 
   {
+    // Two pictures that differ only below blurs, a filled box and the crop give
+    // the same export, with a highlighter over them too.
+    const auto exported = [](bool other) {
+      markup::Picture picture = twoToneImage(200, 100);
+      for (int y = 0; y < 100; ++y) {
+        for (int x = 0; x < 200; ++x) {
+          const bool hidden = (x >= 40 && x < 120 && y >= 30 && y < 60) || y >= 80;
+          if (hidden && (other || (x / 4) % 2 == 0)) {
+            const std::size_t at = ((static_cast<std::size_t>(y) * 200U) + static_cast<std::size_t>(x)) * 4U;
+            picture.rgba[at] = picture.rgba[at + 1] = picture.rgba[at + 2] = other ? 0 : 255;
+          }
+        }
+      }
+      markup::AnnotationDocument doc;
+      doc.push(
+          {.tool = markup::AnnotationTool::Blur, .width = 24.0, .points = {{.x = 40, .y = 30}, {.x = 70, .y = 60}}}
+      );
+      doc.push(
+          {.tool = markup::AnnotationTool::Blur, .width = 24.0, .points = {{.x = 70, .y = 30}, {.x = 100, .y = 60}}}
+      );
+      doc.push(
+          {.tool = markup::AnnotationTool::Rectangle,
+           .width = 2.0,
+           .stroke = {.a = 1.0F},
+           .fill = {.a = 1.0F},
+           .points = {{.x = 100, .y = 30}, {.x = 120, .y = 60}}}
+      );
+      doc.push(
+          {.tool = markup::AnnotationTool::Highlighter,
+           .width = 10.0,
+           .stroke = {.r = 1.0F, .g = 0.8F, .b = 0.0F, .a = 1.0F},
+           .points = {{.x = 45, .y = 45}, {.x = 95, .y = 45}}}
+      );
+      doc.setCrop(markup::AnnotationRect{.x = 0, .y = 0, .width = 200, .height = 80});
+      return markup::composeExport(picture, 200.0, 100.0, doc).rgba;
+    };
+    const auto one = exported(false);
+    ok = expect(!one.empty() && one == exported(true), "the export is the same whatever is hidden") && ok;
+  }
+
+  {
     // Nothing of what is under a blur reaches the export, also when its edges
     // lie between two pixels: lines one pixel wide, red on green, must leave
     // neither color inside, and all of them outside.

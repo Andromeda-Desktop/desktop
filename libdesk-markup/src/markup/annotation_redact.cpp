@@ -4,17 +4,20 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <optional>
+#include <utility>
 
 namespace markup {
   namespace {
 
-    constexpr int kSteps = 16;
-    // Enough to know a cell's color; more only costs time.
-    constexpr int kSamplesPerSide = 64;
+    // Enough to know a color of the edge; more only costs time.
+    constexpr int kSamplesPerSide = 32;
+    // How far out the colors are read, of a cell.
+    constexpr double kRing = 0.25;
     // Soft shapes are drawn with this many pixels a grain and enlarged.
     constexpr double kPixelsPerGrain = 4.0;
-    // How far the shapes go, of how far the pixels went.
-    constexpr double kLoudness = 0.6;
+    // How far the shapes go from the color, 0 to 255: about as text does when it is blurred.
+    constexpr double kLoudness = 36.0;
 
     using Channels = std::array<double, 4>; // b, g, r, a, 0 to 255
 
@@ -25,11 +28,6 @@ namespace markup {
           static_cast<double>((pixel >> 16U) & 0xFFU),
           static_cast<double>(pixel >> 24U),
       };
-    }
-
-    [[nodiscard]] double coarse(double value) {
-      constexpr double kStep = 255.0 / (kSteps - 1);
-      return std::round(value / kStep) * kStep;
     }
 
     // -1 to 1, the same for the same place and seed.
@@ -57,73 +55,71 @@ namespace markup {
 
   } // namespace
 
-  Redaction redact(const ArgbView& picture, PixelRect part, double grain, double cell, std::uint32_t seed) {
-    const int left = std::max(part.x, 0);
-    const int top = std::max(part.y, 0);
-    const int right = std::min(part.x + part.width, picture.width);
-    const int bottom = std::min(part.y + part.height, picture.height);
-    if (picture.pixels == nullptr || right <= left || bottom <= top) {
+  Redaction redact(
+      const ArgbView& picture, PixelRect part, double grain, double cell, std::uint32_t seed, PixelRect shown,
+      std::span<const PixelRect> covered
+  ) {
+    if (picture.pixels == nullptr
+        || std::min(part.x + part.width, picture.width) <= std::max(part.x, 0)
+        || std::min(part.y + part.height, picture.height) <= std::max(part.y, 0)) {
       return {};
     }
     grain = std::max(grain, 2.0);
     cell = std::max(cell, grain);
 
-    // Cells: their rough colors, and how far the pixels lie from them.
-    const int columns = std::max(1, static_cast<int>(part.width / cell));
-    const int rows = std::max(1, static_cast<int>(part.height / cell));
-    std::vector<Channels> colors(static_cast<std::size_t>(columns) * static_cast<std::size_t>(rows));
-    double spread = 0.0;
-    std::size_t counted = 0;
-    for (int row = 0; row < rows; ++row) {
-      for (int column = 0; column < columns; ++column) {
-        const auto edge = [](int start, int length, int i, int of, int low, int high) {
-          return std::clamp(start + static_cast<int>(static_cast<std::int64_t>(length) * i / of), low, high);
-        };
-        int x0 = edge(part.x, part.width, column, columns, left, right);
-        int x1 = edge(part.x, part.width, column + 1, columns, left, right);
-        int y0 = edge(part.y, part.height, row, rows, top, bottom);
-        int y1 = edge(part.y, part.height, row + 1, rows, top, bottom);
-        // A cell outside the picture takes the nearest edge.
-        x0 = std::min(x0, right - 1);
-        y0 = std::min(y0, bottom - 1);
-        x1 = std::max(x1, x0 + 1);
-        y1 = std::max(y1, y0 + 1);
-        const int skipX = std::max(1, (x1 - x0) / kSamplesPerSide);
-        const int skipY = std::max(1, (y1 - y0) / kSamplesPerSide);
+    const auto inside = [](const PixelRect& r, int x, int y) {
+      return x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height;
+    };
+    const auto readable = [&](int x, int y) {
+      return inside({.x = 0, .y = 0, .width = picture.width, .height = picture.height}, x, y)
+          && inside(shown, x, y)
+          && !inside(part, x, y)
+          && std::ranges::none_of(covered, [&](const PixelRect& other) { return inside(other, x, y); });
+    };
 
+    // The colors along each edge, from the pixels outside it. An edge without any (at the end of the picture) has none.
+    struct Edge {
+      std::vector<std::optional<Channels>> colors;
+      bool any = false;
+    };
+    const int ring = std::max(2, static_cast<int>(cell * kRing));
+    const auto edge = [&](bool across, bool far) {
+      const int length = across ? part.width : part.height;
+      const int count = std::max(1, static_cast<int>(length / cell));
+      Edge out{.colors = std::vector<std::optional<Channels>>(static_cast<std::size_t>(count))};
+      for (int i = 0; i < count; ++i) {
+        const int from = static_cast<int>(static_cast<std::int64_t>(length) * i / count);
+        const int to = std::max(from + 1, static_cast<int>(static_cast<std::int64_t>(length) * (i + 1) / count));
+        const int skipAlong = std::max(1, (to - from) / kSamplesPerSide);
+        const int skipOut = std::max(1, ring / kSamplesPerSide);
         Channels sum{};
-        double squares = 0.0;
-        std::size_t samples = 0;
-        for (int y = y0; y < y1; y += skipY) {
-          const std::uint32_t* line = picture.pixels + (static_cast<std::ptrdiff_t>(y) * picture.stride);
-          for (int x = x0; x < x1; x += skipX) {
-            const Channels c = channelsOf(line[x]);
-            for (std::size_t i = 0; i < 4; ++i) {
-              sum[i] += c[i];
+        double samples = 0.0;
+        for (int along = from; along < to; along += skipAlong) {
+          for (int away = 0; away < ring; away += skipOut) {
+            const int x = across ? part.x + along : (far ? part.x + part.width + away : part.x - 1 - away);
+            const int y = across ? (far ? part.y + part.height + away : part.y - 1 - away) : part.y + along;
+            if (!readable(x, y)) {
+              continue;
             }
-            squares += (c[0] * c[0]) + (c[1] * c[1]) + (c[2] * c[2]);
-            ++samples;
+            const Channels c = channelsOf(picture.pixels[(static_cast<std::ptrdiff_t>(y) * picture.stride) + x]);
+            for (std::size_t k = 0; k < 4; ++k) {
+              sum[k] += c[k];
+            }
+            samples += 1.0;
           }
         }
-        Channels& color = colors
-            [(static_cast<std::size_t>(row) * static_cast<std::size_t>(columns)) + static_cast<std::size_t>(column)];
-        const auto n = static_cast<double>(samples);
-        double mean = 0.0;
-        for (std::size_t i = 0; i < 4; ++i) {
-          color[i] = coarse(sum[i] / n);
-          mean += i < 3 ? (sum[i] / n) * (sum[i] / n) : 0.0;
+        if (samples > 0.0) {
+          for (double& v : sum) {
+            v /= samples;
+          }
+          out.colors[static_cast<std::size_t>(i)] = sum;
+          out.any = true;
         }
-        // Premultiplied: no channel is above the alpha.
-        for (std::size_t i = 0; i < 3; ++i) {
-          color[i] = std::min(color[i], color[3]);
-        }
-        spread += squares - (mean * n);
-        counted += samples * 3;
       }
-    }
-    // Rounded up, so that the shapes also show on a part that is nearly even: it
-    // was covered, and that should be seen.
-    const double busy = std::max(coarse(std::sqrt(std::max(spread, 0.0) / static_cast<double>(counted))), 255.0 / 15.0);
+      return out;
+    };
+    const std::array edges{edge(true, false), edge(true, true), edge(false, false), edge(false, true)};
+    constexpr Channels kUnknown{128.0, 128.0, 128.0, 255.0};
 
     const int step = std::max(1, static_cast<int>(grain / kPixelsPerGrain));
     Redaction out{
@@ -134,29 +130,60 @@ namespace markup {
     };
     out.pixels.resize(static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height));
 
-    const auto colorAt = [&](double x, double y) {
-      const double u = std::clamp((x * columns / out.width) - 0.5, 0.0, columns - 1.0);
-      const double v = std::clamp((y * rows / out.height) - 0.5, 0.0, rows - 1.0);
-      const int c0 = static_cast<int>(u);
-      const int r0 = static_cast<int>(v);
-      const int c1 = std::min(c0 + 1, columns - 1);
-      const int r1 = std::min(r0 + 1, rows - 1);
-      const auto cellAt = [&](int c, int r) -> const Channels& {
-        return colors[(static_cast<std::size_t>(r) * static_cast<std::size_t>(columns)) + static_cast<std::size_t>(c)];
+    // The color of an edge at 0 to 1 along it, soft between its cells; its weight is less where a cell is missing.
+    const auto along = [](const Edge& side, double at, Channels& color) {
+      const auto count = static_cast<double>(side.colors.size());
+      const double u = std::clamp((at * count) - 0.5, 0.0, count - 1.0);
+      const auto first = static_cast<std::size_t>(u);
+      const std::size_t second = std::min(first + 1, side.colors.size() - 1);
+      const double t = u - static_cast<double>(first);
+      double weight = 0.0;
+      color = {};
+      for (const auto& [index, share] : {std::pair{first, 1.0 - t}, std::pair{second, t}}) {
+        if (const auto& cellColor = side.colors[index]) {
+          for (std::size_t k = 0; k < 4; ++k) {
+            color[k] += share * (*cellColor)[k];
+          }
+          weight += share;
+        }
+      }
+      return weight;
+    };
+    // The nearer an edge, the more of its color.
+    const auto colorAt = [&](double u, double v) {
+      const std::array places{u, u, v, v};
+      const std::array distances{
+          v * part.height,
+          (1.0 - v) * part.height,
+          u * part.width,
+          (1.0 - u) * part.width,
       };
       Channels mixed{};
-      for (std::size_t i = 0; i < 4; ++i) {
-        mixed[i] = std::lerp(
-            std::lerp(cellAt(c0, r0)[i], cellAt(c1, r0)[i], u - c0),
-            std::lerp(cellAt(c0, r1)[i], cellAt(c1, r1)[i], u - c0), v - r0
-        );
+      double total = 0.0;
+      for (std::size_t i = 0; i < edges.size(); ++i) {
+        if (!edges[i].any) {
+          continue;
+        }
+        Channels color;
+        const double seen = along(edges[i], places[i], color);
+        const double near = 1.0 / (distances[i] + (grain / 2.0));
+        for (std::size_t k = 0; k < 4; ++k) {
+          mixed[k] += near * color[k];
+        }
+        total += near * seen;
+      }
+      if (total <= 0.0) {
+        return kUnknown;
+      }
+      for (double& value : mixed) {
+        value /= total;
       }
       return mixed;
     };
 
     for (int y = 0; y < out.height; ++y) {
       for (int x = 0; x < out.width; ++x) {
-        const Channels color = colorAt(x + 0.5, y + 0.5);
+        const Channels color = colorAt((x + 0.5) / out.width, (y + 0.5) / out.height);
         // Wider than high, as a line of text is.
         const double u = x * step / (grain * 1.6);
         const double v = y * step / grain;
@@ -166,10 +193,11 @@ namespace markup {
         // of it.
         const double light = (color[0] + color[1] + color[2]) / 3.0;
         const double room = light > alpha / 2.0 ? -std::abs(shape) : std::abs(shape);
-        const double shift = kLoudness * busy * (light < 40.0 || light > alpha - 40.0 ? room : shape) * alpha / 255.0;
+        const double shift = kLoudness * (light < 40.0 || light > alpha - 40.0 ? room * 1.6 : shape) * alpha / 255.0;
         std::uint32_t pixel = static_cast<std::uint32_t>(std::lround(alpha)) << 24U;
         for (std::size_t i = 0; i < 3; ++i) {
-          pixel |= static_cast<std::uint32_t>(std::lround(std::clamp(color[i] + shift, 0.0, alpha))) << (8U * i);
+          pixel |= static_cast<std::uint32_t>(std::lround(std::clamp(color[i] + shift, 0.0, std::floor(alpha))))
+              << (8U * i);
         }
         out.pixels[(static_cast<std::size_t>(y) * static_cast<std::size_t>(out.width)) + static_cast<std::size_t>(x)] =
             pixel;

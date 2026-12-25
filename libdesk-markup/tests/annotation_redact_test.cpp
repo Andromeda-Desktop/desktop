@@ -1,5 +1,5 @@
-// The blur mark keeps nothing that tells one number from another, and its edges
-// and speed are right.
+// The blur mark is the same whatever it hides, and its edges and speed are
+// right.
 #include "markup/annotation_redact.h"
 
 #include <algorithm>
@@ -8,9 +8,8 @@
 #include <cstdlib>
 #include <format>
 #include <functional>
-#include <map>
 #include <print>
-#include <random>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -76,59 +75,69 @@ namespace {
     return canvas;
   }
 
-  // Whoever has the font, the place and the seed tries all numbers and keeps
-  // those that give this very blur. That must leave a crowd, not one.
-  void testNumbersStayHidden() {
+  constexpr PixelRect kAll{.x = 0, .y = 0, .width = 10000, .height = 10000};
+
+  // Whoever has the font, the place and the seed can try every code. All of them
+  // must give this very blur.
+  void testCodesStayHidden() {
     struct Look {
       std::uint32_t ink, paper;
       int block;
     };
     for (const Look& look :
          {Look{0xFF000000, 0xFFFFFFFF, 2}, Look{0xFF000000, 0xFFFFFFFF, 4}, Look{0xFFE6E6E6, 0xFF1E1E22, 3}}) {
-      std::mt19937 random(5);
-      std::map<std::vector<std::uint32_t>, int> looks;
-      constexpr int kTried = 1000;
-      const PixelRect part{.x = 36, .y = 26, .width = (6 * 6 * look.block) + 8, .height = (7 * look.block) + 8};
-      for (int i = 0; i < kTried; ++i) {
-        const std::string number = std::format("{:06}", random() % 1'000'000U);
-        ++looks[redact(withNumber(number, look.block, look.ink, look.paper).view(), part, 14, 96, 1).pixels];
+      const PixelRect part{.x = 38, .y = 28, .width = (4 * 6 * look.block) + 4, .height = (7 * look.block) + 4};
+      const auto blurOf = [&](const std::string& code) {
+        return redact(withNumber(code, look.block, look.ink, look.paper).view(), part, 14, 96, 1, kAll).pixels;
+      };
+      const auto first = blurOf("0000");
+      int different = 0;
+      for (int code = 1; code < 10000; code += 7) {
+        different += blurOf(std::format("{:04}", code)) != first ? 1 : 0;
       }
-      // The guesses left on average, over all numbers tried.
-      double left = 0.0;
-      for (const auto& [pixels, count] : looks) {
-        left += static_cast<double>(count) * count / kTried;
-      }
-      std::println(
-          "digits of {} px: {} different blurs of {} numbers, {:.0f} "
-          "left to guess",
-          look.block * 7, looks.size(), kTried, left
-      );
-      check(left > kTried / 20.0, "a blur leaves many numbers possible");
+      check(different == 0, std::format("{} codes show through the blur", different));
     }
+  }
+
+  // Two marks over one code: neither may show what the other hides, and nor may
+  // one show what the crop took away.
+  void testNeighborsStayHidden() {
+    const PixelRect left{.x = 36, .y = 26, .width = 48, .height = 36};
+    const PixelRect right{.x = 84, .y = 26, .width = 60, .height = 36};
+    const std::array covered{left, right};
+    const PixelRect shown{.x = 0, .y = 0, .width = 84, .height = 100};
+    const Canvas one = withNumber("1111", 4, 0xFF000000, 0xFFFFFFFF);
+    const Canvas other = withNumber("1188", 4, 0xFF000000, 0xFFFFFFFF);
+    const auto blurOf = [&](const Canvas& canvas, PixelRect visible, std::span<const PixelRect> others) {
+      return redact(canvas.view(), left, 14, 96, 1, visible, others).pixels;
+    };
+    check(blurOf(one, kAll, {}) != blurOf(other, kAll, {}), "the test sees a difference beside the mark");
+    check(blurOf(one, kAll, covered) == blurOf(other, kAll, covered), "a mark shows nothing of its neighbor");
+    check(blurOf(one, shown, {}) == blurOf(other, shown, {}), "a mark shows nothing of what the crop removes");
   }
 
   void testShape() {
     Canvas canvas(300, 200, 0xFF3366CC);
     canvas.fill(150, 0, 150, 200, 0xFFFFFFFF);
-    const Redaction out = redact(canvas.view(), {.x = 20, .y = 10, .width = 201, .height = 99}, 16, 60, 3);
+    const Redaction out = redact(canvas.view(), {.x = 20, .y = 10, .width = 201, .height = 99}, 16, 60, 3, kAll);
     check(out.step >= 1 && out.width * out.step >= 201 && out.height * out.step >= 99, "it covers the whole part");
     check(out.pixels.size() == static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height), "its size");
     check(
         std::ranges::all_of(out.pixels, [](std::uint32_t p) { return p >> 24U == 255; }), "it hides all that is below"
     );
     const auto red = [&](int x) { return static_cast<int>((out.pixels[static_cast<std::size_t>(x)] >> 16U) & 0xFFU); };
-    check(red(0) < 110 && red(out.width - 1) > 180, "rough colors stay in their place");
+    check(red(0) < 110 && red(out.width - 1) > 180, "the colors around it go on");
     check(
-        redact(canvas.view(), {.x = 20, .y = 10, .width = 201, .height = 99}, 16, 60, 3).pixels == out.pixels,
+        redact(canvas.view(), {.x = 20, .y = 10, .width = 201, .height = 99}, 16, 60, 3, kAll).pixels == out.pixels,
         "the same each time"
     );
     check(
-        redact(canvas.view(), {.x = 20, .y = 10, .width = 201, .height = 99}, 16, 60, 4).pixels != out.pixels,
+        redact(canvas.view(), {.x = 20, .y = 10, .width = 201, .height = 99}, 16, 60, 4, kAll).pixels != out.pixels,
         "another seed, another look"
     );
 
     Canvas even(100, 100, 0xFFFFFFFF);
-    const Redaction plain = redact(even.view(), {.x = 0, .y = 0, .width = 100, .height = 100}, 10, 60, 3);
+    const Redaction plain = redact(even.view(), {.x = 0, .y = 0, .width = 100, .height = 100}, 10, 60, 3, kAll);
     check(
         std::ranges::adjacent_find(plain.pixels, std::not_equal_to{}) != plain.pixels.end(),
         "an even part shows that it is covered"
@@ -137,7 +146,7 @@ namespace {
     // Premultiplied glass: no channel may pass the alpha.
     Canvas glass(100, 100, 0x40102030);
     for (const std::uint32_t p :
-         redact(glass.view(), {.x = 0, .y = 0, .width = 100, .height = 100}, 10, 60, 3).pixels) {
+         redact(glass.view(), {.x = 0, .y = 0, .width = 100, .height = 100}, 10, 60, 3, kAll).pixels) {
       const std::uint32_t a = p >> 24U;
       check(
           (p & 0xFFU) <= a && ((p >> 8U) & 0xFFU) <= a && ((p >> 16U) & 0xFFU) <= a, "a see-through part stays valid"
@@ -149,18 +158,18 @@ namespace {
     const Canvas canvas(50, 40, 0xFF808080);
     for (const PixelRect& part :
          {PixelRect{-30, -30, 40, 40}, {45, 35, 400, 300}, {-10, -10, 70, 60}, {10, 10, 1, 1}, {0, 39, 50, 1}}) {
-      check(!redact(canvas.view(), part, 14, 96, 1).pixels.empty(), "a part over the edge");
+      check(!redact(canvas.view(), part, 14, 96, 1, kAll).pixels.empty(), "a part over the edge");
     }
     for (const PixelRect& part : {PixelRect{50, 0, 10, 10}, {-10, 0, 10, 10}, {0, 0, 0, 10}, {0, 0, 10, -4}}) {
-      check(redact(canvas.view(), part, 14, 96, 1).pixels.empty(), "nothing outside the picture");
+      check(redact(canvas.view(), part, 14, 96, 1, kAll).pixels.empty(), "nothing outside the picture");
     }
-    check(redact({}, {0, 0, 10, 10}, 14, 96, 1).pixels.empty(), "no picture");
+    check(redact({}, {0, 0, 10, 10}, 14, 96, 1, kAll).pixels.empty(), "no picture");
   }
 
   void testSpeed() {
     const Canvas canvas(3840, 2160, 0xFF405060);
     const auto start = std::chrono::steady_clock::now();
-    const Redaction out = redact(canvas.view(), {.x = 0, .y = 0, .width = 3840, .height = 2160}, 28, 192, 1);
+    const Redaction out = redact(canvas.view(), {.x = 0, .y = 0, .width = 3840, .height = 2160}, 28, 192, 1, kAll);
     const auto took = std::chrono::steady_clock::now() - start;
     std::println("all of a 4K picture: {} ms", std::chrono::duration_cast<std::chrono::milliseconds>(took).count());
     check(!out.pixels.empty(), "a whole 4K picture");
@@ -169,7 +178,8 @@ namespace {
 } // namespace
 
 int main() {
-  testNumbersStayHidden();
+  testCodesStayHidden();
+  testNeighborsStayHidden();
   testShape();
   testEdges();
   testSpeed();
