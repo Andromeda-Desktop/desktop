@@ -32,6 +32,9 @@ struct MusicAlbum {
   std::filesystem::path art;        // cover image file; empty when the album has none
 };
 
+struct LibraryHits;
+class LibrarySearch;
+
 struct MusicPlaylist {
   std::string name; // file stem
   std::filesystem::path file;
@@ -60,6 +63,8 @@ public:
   // `artist` empty: the first album with that title.
   [[nodiscard]] const MusicAlbum* findAlbum(std::string_view title, std::string_view artist = {}) const;
   [[nodiscard]] const MusicPlaylist* findPlaylist(std::string_view name) const;
+  // What the words of `query` find in the last scan.
+  [[nodiscard]] LibraryHits search(std::string_view query) const;
 
   // Conservative, filename-only test used when video output is unavailable.
   [[nodiscard]] static bool hasAudioExtension(const std::filesystem::path& path);
@@ -85,6 +90,7 @@ private:
   std::vector<MusicAlbum> m_albums;
   std::vector<std::size_t> m_songs;
   std::vector<MusicPlaylist> m_playlists;
+  std::unique_ptr<LibrarySearch> m_search;
   std::atomic<bool> m_scanning = false;
   std::jthread m_worker;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);

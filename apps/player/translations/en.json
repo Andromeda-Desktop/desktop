@@ -5,6 +5,7 @@
     "player-volume-up": "Volume Up",
     "player-volume-down": "Volume Down",
     "player-back": "Back 10 Seconds",
+    "edit-find": "Search",
     "go-back": "Back",
     "go-forward": "Forward",
     "player-next": "Next",
@@ -17,6 +18,18 @@
   },
   "menu": {
     "playback": "Playback"
+  },
+  "search": {
+    "placeholder": "Search",
+    "title": "Search",
+    "found": "{count} found for “{query}”",
+    "found-plural": "{count} found for “{query}”",
+    "artist": "Artist, {count} album",
+    "artist-plural": "Artist, {count} albums",
+    "playlist": "Playlist, {count} song",
+    "playlist-plural": "Playlist, {count} songs",
+    "nothing": "Nothing found",
+    "nothing-hint": "No song, album, artist or playlist matches “{query}”"
   },
   "library": {
     "now-playing": "Now Playing",
