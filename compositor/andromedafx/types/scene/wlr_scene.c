@@ -5402,6 +5402,8 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
                         .alpha = &blur->alpha,
                         .filter_mode = WLR_SCALE_FILTER_BILINEAR,
                         .blend_mode = WLR_RENDER_BLEND_MODE_PREMULTIPLIED,
+                        .color_encoding = mask != NULL ? mask->color_encoding : WLR_COLOR_ENCODING_NONE,
+                        .color_range = mask != NULL ? mask->color_range : WLR_COLOR_RANGE_NONE,
                     },
                 .clip_box = &dst_box,
                 .corners = fx_corner_radii_scale(blur_corners, data->scale),
@@ -7531,6 +7533,16 @@ static bool color_management_is_scanout_allowed(
   return transfer_function == WLR_COLOR_TRANSFER_FUNCTION_SRGB && buffer->primaries == WLR_COLOR_NAMED_PRIMARIES_SRGB;
 }
 
+// Whether a display plane turns the buffer into the RGB a composite draws. Nothing sets a plane's own matrix and range:
+// those are BT.709 and limited, which a composite also takes for what the client left open.
+static bool plane_converts_yuv_alike(const struct wlr_scene_buffer* buffer) {
+  const enum wlr_color_encoding encoding = buffer->color_encoding;
+  const enum wlr_color_range range = buffer->color_range;
+  return (encoding == WLR_COLOR_ENCODING_IDENTITY && range == WLR_COLOR_RANGE_FULL)
+      || ((encoding == WLR_COLOR_ENCODING_NONE || encoding == WLR_COLOR_ENCODING_BT709)
+          && (range == WLR_COLOR_RANGE_NONE || range == WLR_COLOR_RANGE_LIMITED));
+}
+
 enum scene_direct_scanout_result {
   // This scene node is not a candidate for scanout
   SCANOUT_INELIGIBLE,
@@ -7750,12 +7762,7 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
     return SCANOUT_INELIGIBLE;
   }
 
-  bool is_color_repr_none =
-      buffer->color_encoding == WLR_COLOR_ENCODING_NONE && buffer->color_range == WLR_COLOR_RANGE_NONE;
-  bool is_color_repr_identity_full =
-      buffer->color_encoding == WLR_COLOR_ENCODING_IDENTITY && buffer->color_range == WLR_COLOR_RANGE_FULL;
-
-  if (!(is_color_repr_none || is_color_repr_identity_full)) {
+  if (!plane_converts_yuv_alike(buffer)) {
     *status = WLR_SCENE_DIRECT_SCANOUT_COLOR;
     return SCANOUT_INELIGIBLE;
   }
@@ -7920,9 +7927,7 @@ static bool overlay_video_layer_state(
       || (!wlr_fbox_empty(&scene_buffer->src_box)
           && !wlr_fbox_equal(&scene_buffer->src_box, &(struct wlr_fbox){.width = buffer->width, .height = buffer->height}))
       || !color_management_is_scanout_allowed(output_pending_image_description(scene_output->output, state), scene_buffer)
-      || !((scene_buffer->color_encoding == WLR_COLOR_ENCODING_NONE && scene_buffer->color_range == WLR_COLOR_RANGE_NONE)
-           || (scene_buffer->color_encoding == WLR_COLOR_ENCODING_IDENTITY
-               && scene_buffer->color_range == WLR_COLOR_RANGE_FULL))) {
+      || !plane_converts_yuv_alike(scene_buffer)) {
     return false;
   }
   if (scene_output->overlay_video_layer == NULL) {

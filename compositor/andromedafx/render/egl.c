@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "render/egl.h"
+#include "render/pixel_format.h"
 
 #include <dlfcn.h>
 
@@ -857,8 +858,21 @@ bool wlr_egl_restore_context(struct wlr_egl_context* context) {
   return set_current(context->display, context->draw_surface, context->read_surface, context->context);
 }
 
-EGLImageKHR
-wlr_egl_create_image_from_dmabuf(struct wlr_egl* egl, struct wlr_dmabuf_attributes* attributes, bool* external_only) {
+static EGLint yuv_matrix_hint(enum wlr_color_encoding encoding) {
+  switch (encoding) {
+  case WLR_COLOR_ENCODING_BT601:
+    return EGL_ITU_REC601_EXT;
+  case WLR_COLOR_ENCODING_BT2020:
+    return EGL_ITU_REC2020_EXT;
+  default:
+    return EGL_ITU_REC709_EXT;
+  }
+}
+
+EGLImageKHR wlr_egl_create_image_from_dmabuf(
+    struct wlr_egl* egl, struct wlr_dmabuf_attributes* attributes, enum wlr_color_encoding yuv_encoding,
+    enum wlr_color_range yuv_range, bool* external_only
+) {
   if (!egl->exts.KHR_image_base || !egl->exts.EXT_image_dma_buf_import) {
     wlr_log(WLR_ERROR, "dmabuf import extension not present");
     return NULL;
@@ -872,13 +886,19 @@ wlr_egl_create_image_from_dmabuf(struct wlr_egl* egl, struct wlr_dmabuf_attribut
   }
 
   unsigned int atti = 0;
-  EGLint attribs[50];
+  EGLint attribs[54];
   attribs[atti++] = EGL_WIDTH;
   attribs[atti++] = attributes->width;
   attribs[atti++] = EGL_HEIGHT;
   attribs[atti++] = attributes->height;
   attribs[atti++] = EGL_LINUX_DRM_FOURCC_EXT;
   attribs[atti++] = attributes->format;
+  if (pixel_format_is_ycbcr(attributes->format)) {
+    attribs[atti++] = EGL_YUV_COLOR_SPACE_HINT_EXT;
+    attribs[atti++] = yuv_matrix_hint(yuv_encoding);
+    attribs[atti++] = EGL_SAMPLE_RANGE_HINT_EXT;
+    attribs[atti++] = yuv_range == WLR_COLOR_RANGE_FULL ? EGL_YUV_FULL_RANGE_EXT : EGL_YUV_NARROW_RANGE_EXT;
+  }
 
   struct {
     EGLint fd;
