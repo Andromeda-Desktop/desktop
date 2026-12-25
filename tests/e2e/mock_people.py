@@ -2,7 +2,8 @@
 # org.andromeda.System1 People on the bus DBUS_SYSTEM_BUS_ADDRESS names. MOCK_PEOPLE lists the other people as
 # "login:Name[+]" separated by commas, the + for somebody who is logged in; MOCK_WANTED is what TakeWanted answers once.
 # Each Switch is a line "Switch <login>" in the file of the first argument; it answers as the service does.
-# List prints "List", so a script knows that the shell follows the service. Ring is a line "Ring <alarm>" there too, and test.People Ringing(us) emits a timer of that uid and name.
+# Ring is a line "Ring <alarm>" there too, and test.People Ringing(us) emits a timer of that uid and name.
+# List prints "List", so a script knows that the shell follows the service.
 # test.People: Leave(u) emits Leaving(u), Come(u) puts a uid at the screen, Want(s) sets the next TakeWanted.
 import os
 import sys
