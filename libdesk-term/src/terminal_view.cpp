@@ -2382,6 +2382,7 @@ namespace term {
       return;
     }
     m_session.withTerminal([&](GhosttyTerminal) { m_find = FindClosed{}; });
+    m_session.historyRead();
     m_marksDirty = true;
     if (m_findRing != nullptr) {
       m_findRing->setVisible(false);
@@ -3129,16 +3130,21 @@ namespace term {
   }
 
   std::string TerminalView::selectionText() {
-    return m_session.withTerminal([&](GhosttyTerminal t) {
+    std::string text = m_session.withTerminal([&](GhosttyTerminal t) {
       GhosttySelection selection{};
       return t != nullptr && ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) == GHOSTTY_SUCCESS
                  ? formatText(t, &selection)
                  : std::string{};
     });
+    m_session.historyRead();
+    return text;
   }
 
   std::string TerminalView::scrollbackText() {
-    return m_session.withTerminal([](GhosttyTerminal t) { return t != nullptr ? formatText(t, nullptr) : std::string(); });
+    std::string text =
+        m_session.withTerminal([](GhosttyTerminal t) { return t != nullptr ? formatText(t, nullptr) : std::string(); });
+    m_session.historyRead();
+    return text;
   }
 
   std::string TerminalView::formatText(GhosttyTerminal t, const GhosttySelection* selection) {
@@ -3195,7 +3201,7 @@ namespace term {
   std::string TerminalView::lastOutputText() {
     const auto columns = static_cast<std::uint16_t>(std::max(1, m_grid->columns()));
     const auto total = static_cast<std::uint32_t>(m_scrollState.total);
-    return m_session.withCommands([&](GhosttyTerminal t, const CommandIndex& index) -> std::string {
+    std::string text = m_session.withCommands([&](GhosttyTerminal t, const CommandIndex& index) -> std::string {
       const auto& entries = index.entries();
       for (std::size_t i = entries.size(); i-- > 0;) {
         const CommandEntry& entry = entries[i];
@@ -3218,6 +3224,8 @@ namespace term {
       }
       return {};
     });
+    m_session.historyRead();
+    return text;
   }
 
   std::string TerminalView::text(TextExtent extent) {
