@@ -1528,7 +1528,7 @@ void SettingsWindow::rebuildSettingsContent() {
     addResetPageRow(scale);
   }
   settings::SettingsControlFactory::bindRowClicks(*m_contentContainer);
-  if (pageRows && m_highlightKey.starts_with("place:")) {
+  if (pageRows && (m_highlightKey.starts_with("place:") || m_highlightKey.starts_with("andromeda.input."))) {
     highlightPlace(content());
   }
   logSettingsProfile("rebuildContent plugins", phaseProfileWatch);

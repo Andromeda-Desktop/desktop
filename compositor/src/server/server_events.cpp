@@ -123,9 +123,7 @@ namespace andromeda {
       for (const auto& tablet : m_tabletDevices) {
         applyTabletConfig(*tablet);
       }
-      for (const auto& touch : m_touchDevices) {
-        applyTouchConfig(*touch);
-      }
+      applyTouchConfigs();
       for (const auto& pad : m_tabletPads) {
         applyTabletPadConfig(*pad);
       }

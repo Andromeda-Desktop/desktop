@@ -167,10 +167,11 @@ void SettingsWindow::openFirstSearchResult() {
 
 void SettingsWindow::highlightPlace(const settings::SettingsContentContext& ctx) {
   const auto* place = settings::settingsPlaceFromId(m_highlightKey);
-  if (place == nullptr || m_contentContainer == nullptr) {
+  const auto entry = std::ranges::find(m_settingsRegistry, m_highlightKey, settings::settingEntryKey);
+  if ((place == nullptr && entry == m_settingsRegistry.end()) || m_contentContainer == nullptr) {
     return;
   }
-  const std::string title = settings::settingsPlaceTitle(*place);
+  const std::string title = place != nullptr ? settings::settingsPlaceTitle(*place) : entry->title;
   const auto labelOf = [&title](this const auto& self, Node& node) -> Label* {
     if (auto* label = dynamic_cast<Label*>(&node); label != nullptr && label->text() == title) {
       return label;

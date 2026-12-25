@@ -94,7 +94,6 @@ namespace settings {
         {"mouse", "settings.gestures.title", "touchpad trackpad swipe pinch fingers workspaces overview volume"},
         {"mouse", "settings.input.touchpad.natural-swipe", "trackpad gestures reverse direction"},
         {"mouse", "settings.input.tablet", "pen stylus wacom drawing"},
-        {"mouse", "settings.input.touchscreen", "touch finger"},
         {"shortcuts", {}, "keybinds hotkeys keyboard keys"},
         {"printers", {}, "print scanner cups"},
         {"printers", "settings.printers.nearby", "add new print address"},

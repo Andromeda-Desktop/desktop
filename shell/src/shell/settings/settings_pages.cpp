@@ -122,7 +122,8 @@ namespace settings {
       std::string_view prefix;
       std::string_view part;
     };
-    constexpr std::array<PartRule, 23> kPartRules{{
+    constexpr std::array<PartRule, 24> kPartRules{{
+        {"andromeda.input.touch.", "mouse"},
         {"location.custom_schedule", "displays"},
         {"location.sunrise", "displays"},
         {"location.sunset", "displays"},
@@ -447,6 +448,8 @@ namespace settings {
          "brightness.scheduled_night", "brightness.minimum_brightness", "brightness.enable_ddcutil",
          "andromeda.general.mod_key", "idle.wake_on_approach", "andromeda.general.optimize_background_apps",
          "shell.session.actions",
+         // The Keyboard and mouse page's.
+         "andromeda.input.touch.enabled",
          // The Bluetooth page's.
          "bluetooth.connect_when_enabled", "bluetooth.connection_notifications",
          // The Launcher page's; its lists follow as rows.

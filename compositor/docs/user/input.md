@@ -301,8 +301,10 @@ map_to_output = "eDP-1"
 
 | Key             | Description                                         |
 | --------------- | --------------------------------------------------- |
-| `enabled`       | Enable or disable touch input.                      |
+| `enabled`       | Turn the touchscreen on or off.                     |
 | `map_to_output` | Confine touch input to a connector or monitor name. |
+
+With `enabled = false` the screen ignores fingers, while mice, touchpads, and pens keep working. The touchscreen stays on for as long as no mouse or touchpad is connected, so a computer with touch alone can always be used.
 
 Without `map_to_output`, a touchscreen maps to the output its device reports, or else to the built-in panel (`eDP-`, `LVDS-`, or `DSI-`) when exactly one is enabled. Otherwise it spans the whole output layout.
 

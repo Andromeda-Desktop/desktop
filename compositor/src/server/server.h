@@ -386,6 +386,11 @@ namespace andromeda {
     // Presses or releases an evdev key on a seat keyboard, which takes the path of a physical device rather than a
     // virtual keyboard's. The first call attaches that keyboard.
     void injectSeatKeyForTest(uint32_t keycode, bool pressed);
+    // A pretend touchscreen and mouse, reported and used as physical ones.
+    void connectTouchForTest(bool connected);
+    void connectMouseForTest(bool connected);
+    // A tap at a point of the pretend touchscreen, 0 to 1 on both axes; false without one.
+    bool tapForTest(double x, double y);
 #endif
     [[nodiscard]] Ipc* ipc() const { return m_ipc.get(); }
     [[nodiscard]] const ScreenCastCommand& screenCastCommand() const { return m_screenCastCommand; }
@@ -624,6 +629,8 @@ namespace andromeda {
     // Physical keyboards, mice, touchpads, touchscreens, and tablets; virtual devices are left out.
     [[nodiscard]] std::vector<InputDeviceInfo> inputDevices() const;
     void inputDevicesChanged();
+    // input.touch.enabled, and also with no mouse or touchpad connected: touch may be the only way to turn it on again.
+    [[nodiscard]] bool touchOn() const;
     [[nodiscard]] wlr_output* preferredOutput() const;
     [[nodiscard]] Output* outputFromWlr(wlr_output* output) const;
     // The output whose layout box holds the layout point, or nullptr in a gap between outputs.
@@ -1077,6 +1084,9 @@ namespace andromeda {
       wl_listener destroy{};
     };
     void applyTouchConfig(TouchDevice& touch);
+    void applyTouchConfigs();
+    // Many touchscreens also show up as a mouse of their own, which nobody holds.
+    [[nodiscard]] bool touchscreensOwn(wlr_input_device* pointer) const;
     struct VirtualPointerDevice {
       Server* server = nullptr;
       wlr_virtual_pointer_v1* vpointer = nullptr;
@@ -1346,6 +1356,14 @@ namespace andromeda {
       void operator()(wlr_keyboard* keyboard) const;
     };
     std::unique_ptr<wlr_keyboard, SeatKeyboardForTestDeleter> m_seatKeyboardForTest;
+    struct TouchForTestDeleter {
+      void operator()(wlr_touch* touch) const;
+    };
+    struct MouseForTestDeleter {
+      void operator()(wlr_pointer* pointer) const;
+    };
+    std::unique_ptr<wlr_touch, TouchForTestDeleter> m_touchForTest;
+    std::unique_ptr<wlr_pointer, MouseForTestDeleter> m_mouseForTest;
 #endif
     wlr_scene_tree* m_bannerTree = nullptr;
     std::unique_ptr<FpsOverlay> m_fpsOverlay;
