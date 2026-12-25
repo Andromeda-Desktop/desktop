@@ -987,9 +987,6 @@ bool SettingsWindow::partVisible(const settings::SettingsPart& part) const {
 }
 
 void SettingsWindow::releaseHiddenParts() {
-  m_soundOutputSlider = nullptr;
-  m_displayBrightness = nullptr;
-  m_soundInputSlider = nullptr;
   if (!pageHasPart("services")) {
     m_servicesRequested = false;
   }
@@ -1163,8 +1160,10 @@ void SettingsWindow::addLockContent(const std::function<settings::SettingsConten
       .lock = m_config->config().lockscreen,
   };
   for (const auto* row : ctx.rows) {
-    if (row->path.empty()) {
-      (row->group == "unlock" ? ctx.manageFaces : ctx.edit) = row;
+    if (row->path.empty() && row->group == "~lock") {
+      ctx.edit = row;
+    } else if (row->path.empty() && row->group == "unlock") {
+      ctx.manageFaces = row;
     }
   }
   settings::addSettingsLock(*m_contentContainer, ctx);
@@ -1291,8 +1290,13 @@ void SettingsWindow::rebuildSettingsContent() {
   SettingsProfileWatch phaseProfileWatch;
 
   m_pendingContentScrollTarget = nullptr;
+  // Every pointer into the content goes before the content does, whatever is built next: a search builds no page.
+  m_homeColumns.clear();
   m_displayConfirmLabel = nullptr;
   m_displayBrightness = nullptr;
+  m_soundOutputSlider = nullptr;
+  m_soundInputSlider = nullptr;
+  m_soundProgramSliders.clear();
   m_sessionActionSummaryLabels.clear();
   m_sessionActionsEditState.reset();
   while (!m_contentContainer->children().empty()) {
@@ -2350,7 +2354,7 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
     m_settingsRegistry.insert(it, std::move(btn));
   }
 
-  // Faces and fingerprints are managed in Privacy and Security; the Lock Screen page links there.
+  // Faces and fingerprints are managed on Users and password; the Lock screen page links there.
   {
     auto it = std::ranges::find_if(m_settingsRegistry, [](const settings::SettingEntry& e) {
       return e.path == std::vector<std::string>{"lockscreen", "face_on_request"};
@@ -2365,7 +2369,7 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
           .control =
               settings::ButtonSetting{
                   .label = i18n::tr("settings.privacy.manage-biometrics-button"),
-                  .action = [this] { navigateTo("privacy"); },
+                  .action = [this] { navigateTo("sign-in"); },
                   .glyph = {}
               },
           .searchText = "face fingerprint enroll add remove manage biometric",
