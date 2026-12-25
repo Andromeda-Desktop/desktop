@@ -447,7 +447,7 @@ private:
   std::unique_ptr<Node> buildCard(const Heading::Card& card, const std::function<void(LibraryPage)>& open) {
     const float s = m_scale;
     CardNodes nodes;
-    auto root = ui::button({.out = &nodes.root, .contentAlign = ButtonContentAlign::Start, .variant = ButtonVariant::Tonal,
+    auto root = ui::button({.out = &nodes.root, .contentAlign = ButtonContentAlign::Start, .variant = ButtonVariant::Default,
                             .padding = kTilePadding * s, .gap = Tokens::spaceP12 * s,
                             .radius = Style::scaledRadius(Tokens::radiusR8 + kTilePadding, s),
                             .onClick = [open, page = card.page] { open(page); }});

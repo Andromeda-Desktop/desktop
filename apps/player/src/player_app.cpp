@@ -2135,6 +2135,7 @@ void PlayerWindow::updateSidebar() {
       }
     });
     m_sidebar = sidebar.get();
+    sidebar->setMinWidth(width); // its rows reach across the pane
     auto side = ui::column({.align = FlexAlign::Stretch, .width = width, .height = height});
     m_searchInput = nullptr;
     if (!m_rail) {
