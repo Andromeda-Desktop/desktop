@@ -2346,7 +2346,7 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
     m_settingsRegistry.insert(it, std::move(btn));
   }
 
-  // Faces and fingerprints are managed in Privacy and Security; the Lock Screen page links there.
+  // Faces and fingerprints are managed in Users and password; the Lock screen page links there.
   {
     auto it = std::ranges::find_if(m_settingsRegistry, [](const settings::SettingEntry& e) {
       return e.path == std::vector<std::string>{"lockscreen", "face_on_request"};
@@ -2361,7 +2361,7 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
           .control =
               settings::ButtonSetting{
                   .label = i18n::tr("settings.privacy.manage-biometrics-button"),
-                  .action = [this] { navigateTo("privacy"); },
+                  .action = [this] { navigateTo("sign-in"); },
                   .glyph = {}
               },
           .searchText = "face fingerprint enroll add remove manage biometric",
