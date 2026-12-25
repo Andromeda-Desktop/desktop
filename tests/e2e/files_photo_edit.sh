@@ -121,7 +121,7 @@ wait_log "$m" "photo edit .* marks 2 last text" || fail "a typed text is not on 
 m=$(mark); keys tap 7                          # 6: Hide
 wait_log "$m" "geometry photo-edit tool-solid " || fail "6 did not open the covers"
 press tool-solid
-m=$(mark); part 60 60 75 75
+m=$(mark); part 58 55 84 85
 wait_log "$m" "photo edit .* marks 3 last solid" || fail "a drag did not cover a part of the photo"
 m=$(mark); keys tap 2                          # 1: Crop
 wait_log "$m" "geometry photo-edit shape-2 " || fail "1 did not open the crop"
@@ -158,7 +158,8 @@ python3 -I - "$SRC/A_lake.jpg" <<'PY' || fail "the covered part shows in the sav
 import sys
 from PIL import Image
 i = Image.open(sys.argv[1]).convert("RGB")
-x, y = i.width * 675 // 1000, i.height * 675 // 1000
+# The middle of the part, and a little lower: the photo was straightened after it was covered.
+x, y = i.width * 71 // 100, i.height * 74 // 100
 ends = i.crop((x - 40, y - 40, x + 40, y + 40)).getextrema()
 print("covered part", ends)
 sys.exit(any(high > 40 for _, high in ends))
