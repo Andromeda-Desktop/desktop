@@ -2,6 +2,7 @@
 #include "config/config.h"
 #include "config/config_watcher.h"
 #include "config/store.h"
+#include "core/json_text.h"
 #include "core/log.h"
 #include "core/main_loop_worker.h"
 #include "desktop-unstable-v1-protocol.h"
@@ -1115,7 +1116,7 @@ namespace andromeda {
         window["placement"] = sessionPlacementJson(sessionPlacementOf(*view->second));
       }
     }
-    writeFileAsync(dir / "session.json", nlohmann::json{{"version", 1}, {"windows", windows}}.dump());
+    writeFileAsync(dir / "session.json", jsonText({{"version", 1}, {"windows", windows}}));
   }
 
   void Server::emitIpcWindowsEvent() {
