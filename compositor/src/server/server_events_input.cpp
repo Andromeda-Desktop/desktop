@@ -729,6 +729,9 @@ namespace andromeda {
     if (device->server->m_hoverClicker != nullptr) {
       device->server->m_hoverClicker->reset();
     }
+    if (device->server->m_cursor != nullptr) {
+      device->server->m_cursor->inputDeviceGone(&device->vpointer->pointer.base);
+    }
     std::erase_if(device->server->m_virtualPointers, [device](const std::unique_ptr<VirtualPointerDevice>& ptr) {
       return ptr.get() == device;
     });

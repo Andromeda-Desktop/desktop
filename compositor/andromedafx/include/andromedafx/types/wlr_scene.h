@@ -643,6 +643,13 @@ struct wlr_scene_output {
     // The damage that can change what a live blur reads: only this grows by the blur's reach. Damage counts as such
     // unless its node is known to lie above every live blur near it.
     struct wlr_damage_ring backdrop_damage_ring;
+    // The one buffer that shows all of the last committed frame, locked, and the in_timeline point that ends its
+    // drawing. NULL when that frame used other planes too, or did not come from the scene.
+    struct wlr_buffer* shown_picture;
+    uint64_t shown_picture_point;
+    // Identity only: the same for the latest built state.
+    const void* built_picture;
+    uint64_t built_picture_point;
   } WLR_PRIVATE;
 };
 

@@ -1865,6 +1865,77 @@ static bool enable_color_scene_output(struct fixture* fixture) {
   return check(ok, "enable color scene output");
 }
 
+// Builds the scene's frame and shows it; the buffer comes back locked.
+static struct wlr_buffer* show_scene_frame(
+    struct fixture* fixture, struct wlr_scene_output* scene_output, const struct wlr_scene_output_state_options* options
+) {
+  struct wlr_output_state state;
+  wlr_output_state_init(&state);
+  struct wlr_buffer* buffer = NULL;
+  if (wlr_scene_output_build_state(scene_output, &state, options)
+      && state.buffer != NULL
+      && wlr_output_commit_state(fixture->output, &state)) {
+    buffer = wlr_buffer_lock(state.buffer);
+  }
+  wlr_output_state_finish(&state);
+  return buffer;
+}
+
+// A frame in which nothing changed (the pointer's plane moved, a client asked for a frame) shows the picture that is on
+// screen, without drawing. Everything that needs a new picture gets one.
+static bool test_scene_picture_stays(struct fixture* fixture) {
+  if (!enable_color_scene_output(fixture)) {
+    return false;
+  }
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* scene_output = scene != NULL ? wlr_scene_output_create(scene, fixture->output) : NULL;
+  const float red[4] = {1.0f, 0.0f, 0.0f, 1.0f};
+  const float green[4] = {0.0f, 1.0f, 0.0f, 1.0f};
+  struct wlr_scene_rect* rect =
+      scene_output != NULL ? wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, red) : NULL;
+  if (!check(rect != NULL, "create the scene")) {
+    return false;
+  }
+
+  struct wlr_buffer* first = show_scene_frame(fixture, scene_output, NULL);
+  struct wlr_buffer* still = show_scene_frame(fixture, scene_output, NULL);
+  bool ok = check(first != NULL && still == first, "a frame without a change shows the same picture");
+
+  wlr_scene_rect_set_color(rect, green);
+  struct wlr_buffer* changed = show_scene_frame(fixture, scene_output, NULL);
+  uint8_t shown[4] = {0};
+  ok = check(changed != NULL && changed != first, "a change draws a new picture")
+      && check(
+           fixture_read_display_pixel(fixture, changed, TEST_WIDTH / 2, TEST_HEIGHT / 2, shown)
+               && shown[1] == 255
+               && shown[2] == 0,
+           "the new picture shows the change"
+      )
+      && ok;
+
+  struct wlr_buffer* captured =
+      show_scene_frame(fixture, scene_output, &(struct wlr_scene_output_state_options){.capture_sdr = true});
+  ok = check(captured != NULL && captured != changed, "a capture that needs its own pass draws") && ok;
+
+  // Another picture took the screen (the zoomed one): the scene's own must be drawn again, not `captured`.
+  struct wlr_output_state other;
+  wlr_output_state_init(&other);
+  wlr_output_state_set_buffer(&other, first);
+  ok = check(wlr_output_commit_state(fixture->output, &other), "show another picture") && ok;
+  wlr_output_state_finish(&other);
+  struct wlr_buffer* back = show_scene_frame(fixture, scene_output, NULL);
+  ok = check(back != NULL && back != first && back != captured, "a picture that left the screen is not shown again")
+      && ok;
+
+  wlr_buffer_unlock(first);
+  wlr_buffer_unlock(still);
+  wlr_buffer_unlock(changed);
+  wlr_buffer_unlock(captured);
+  wlr_buffer_unlock(back);
+  wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
+}
+
 // Present each frame to consume damage. Metadata setters must then damage a
 // static scene themselves instead of relying on source-buffer repaint damage.
 static bool render_metadata_scene(
@@ -4158,6 +4229,8 @@ int main(int argc, char* argv[]) {
     ok = test_client_import_thread(&fixture);
   } else if (strcmp(argv[1], "implicit-srgb-target") == 0) {
     ok = test_implicit_srgb_target(&fixture);
+  } else if (strcmp(argv[1], "scene-picture-stays") == 0) {
+    ok = test_scene_picture_stays(&fixture);
   } else if (strcmp(argv[1], "scene-unset-primaries") == 0) {
     ok = test_scene_unset_primaries(&fixture);
   } else if (strcmp(argv[1], "scene-custom-color") == 0) {

@@ -249,6 +249,13 @@ int main() {
     zwlr_virtual_pointer_v1_frame(pointer);
     sync(s);
   };
+  // Over the panel or off it: a move takes effect with the next frame.
+  auto moveInside = [&](bool inside) {
+    move(inside ? 100 : 600, inside ? 50 : 400);
+    while (s.pointerInside != inside) {
+      require(wl_display_dispatch(s.display) >= 0, "move over or off the panel");
+    }
+  };
   auto mods = [&](uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group) {
     zwp_virtual_keyboard_v1_modifiers(keyboard, depressed, latched, locked, group);
     sync(s);
@@ -274,7 +281,7 @@ int main() {
   }
   mods(logo, shift, caps, 1);
   const auto outsideEvents = s.modifierEvents;
-  move(100, 50);
+  moveInside(true);
   const std::array<uint32_t, 4> held{logo, shift, caps, 1};
   require(
       s.pointerInside && s.modifierEvents > outsideEvents && s.modifiers == held, "entry must forward current XKB state"
@@ -287,17 +294,15 @@ int main() {
   require(s.modifiers == std::array<uint32_t, 4>{0, 0, caps, 1}, "release during implicit drag");
   click(WL_POINTER_BUTTON_STATE_RELEASED);
   require(s.buttons == 2 && s.buttonModifiers == s.modifiers, "drag release modifiers");
-  move(100, 50);
+  moveInside(true);
   mods(logo, shift, caps, 1);
   require(s.modifiers == held, "modifier change during hover");
-  move(600, 400);
-  require(
-      !s.pointerInside && s.modifiers == std::array<uint32_t, 4>{0, 0, caps, 1}, "leave must clear transient state only"
-  );
+  moveInside(false);
+  require(s.modifiers == std::array<uint32_t, 4>{0, 0, caps, 1}, "leave must clear transient state only");
   const auto leaveEvents = s.modifierEvents;
   mods(shift, 0, 0, 0);
   require(s.modifierEvents == leaveEvents, "unfocused client received modifier changes");
-  move(100, 50);
+  moveInside(true);
   require(s.modifiers == std::array<uint32_t, 4>{shift, 0, 0, 0}, "re-entry used stale state");
   zwp_virtual_keyboard_v1_key(keyboard, ++time, 30, WL_KEYBOARD_KEY_STATE_PRESSED);
   zwp_virtual_keyboard_v1_key(keyboard, ++time, 30, WL_KEYBOARD_KEY_STATE_RELEASED);
@@ -371,8 +376,8 @@ int main() {
   xkb_keymap_unref(locker.keymap);
   xkb_context_unref(locker.context);
   sync(s);
-  move(600, 400);
-  move(100, 50);
+  moveInside(false);
+  moveInside(true);
   require(s.modifiers == std::array<uint32_t, 4>{shift, 0, caps, 0}, "pointer state after unlock");
   require(s.enters == 0 && s.keys == 0, "lifecycle forwarding granted keyboard focus or keys");
   // Same client now owns both foci: ordinary wlroots delivery must not double.
@@ -383,12 +388,12 @@ int main() {
   const auto before = s.modifierEvents;
   mods(logo, 0, 0, 0);
   require(s.modifierEvents == before + 1, "duplicate modifiers for keyboard-focused pointer client");
-  move(600, 400);
+  moveInside(false);
   require(s.modifiers[0] == logo, "pointer leave cleared keyboard-focused client");
   zwlr_layer_surface_v1_set_keyboard_interactivity(layer, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
   wl_surface_commit(s.surface);
   sync(s);
-  move(100, 50);
+  moveInside(true);
   // Removing the active keyboard must immediately restore the remaining
   // keyboard's masks, without requiring another key or pointer event.
   auto* replacement = zwp_virtual_keyboard_manager_v1_create_virtual_keyboard(s.keyboardManager, s.seat);

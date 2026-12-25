@@ -280,6 +280,8 @@ namespace andromeda {
   }
 
   void Keyboard::handleModifiers() {
+    // A client gets the pointer's move before the key that came after it.
+    m_server->cursor()->flushMotion();
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr && (capture->capabilities() & 1U) != 0) {
       if (!m_syncingLayout && !m_server->syncingKeyboardLocks() && !m_virtual) {
         m_server->rememberKeyboardInputSource(*this);
@@ -345,6 +347,7 @@ namespace andromeda {
         assist != nullptr && !m_virtual && !AssistKeyboard::owns(m_keyboard) && assist->filter(*this, *event)) {
       return;
     }
+    m_server->cursor()->flushMotion();
     // Before any path that returns early, so a held global shortcut always ends. The press is in
     // m_consumedKeycodes, which keeps this release from the client on every path.
     if (GlobalShortcutService* shortcuts = m_server->globalShortcuts();

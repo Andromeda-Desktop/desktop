@@ -251,6 +251,7 @@ if build_tests
     'shm-slot-pool',
     'scanout-released-buffer',
     'implicit-srgb-target',
+    'scene-picture-stays',
     'scene-unset-primaries',
     'scene-custom-color',
     'scene-custom-white',
