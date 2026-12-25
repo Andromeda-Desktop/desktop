@@ -23,9 +23,10 @@ with_noctalia '
   called() { grep -qx "$1" "$OUT/calls.txt"; }
 
   wait_for "the shell does not ask who else is here" grep -qx List "$OUT/mock.log"
-  # The mock numbers the others from 1001.
-  people Ringing us 1001 Asha
-  people Ringing us 1001 Asha
+  settle_shell # a ring while the shell is still starting shows nothing
+  # The mock numbers the others from 4001.
+  people Ringing us 4001 Asha
+  people Ringing us 4001 Asha
   settle_shell; sleep 1; grim "$OUT/ring.png"
   [[ $(msg notification-action-latest switch) == ok ]] || fail "no notification with a switch"
   wait_for "its button does not switch" called "Switch asha"
@@ -61,21 +62,21 @@ run env PATH="$RUNTIME/bin:$PATH" XDG_DATA_DIRS="$RUNTIME/share" ANDROMEDA_GREET
   GREETD_SOCK="$sock" "$NOCTALIA" greeter --user "$USER" > "$OUT/greeter.log" 2>&1 &
 wait_for "no login screen" grep -q "first frame at" "$OUT/greeter.log"
 plays() { [[ $(wc -l < "$OUT/played.txt") -ge $1 ]]; }
-people Come u 1001
-people Ringing us 1001 Asha
+people Come u 4001
+people Ringing us 4001 Asha
 sleep 1
 plays 1 && fail "a login screen behind a session rang"
 people Come u 0
-people Ringing us 1001 Asha
+people Ringing us 4001 Asha
 wait_for "the login screen makes no sound" plays 1
 grep -qx "/run/user/$(id -u) $RUNTIME/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga" "$OUT/played.txt" \
   || fail "it played something else: $(cat "$OUT/played.txt")"
 sleep 1; run grim "$OUT/greeter.png"
-people Ringing us 1001 Asha
+people Ringing us 4001 Asha
 wait_for "it rings only once" plays 2
 run wtype -k Shift_L
 sleep 1
-people Ringing us 1001 Asha
+people Ringing us 4001 Asha
 sleep 1
 plays 3 && fail "a key does not silence it"
 echo PASS
