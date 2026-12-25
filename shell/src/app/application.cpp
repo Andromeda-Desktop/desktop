@@ -340,6 +340,8 @@ Application::~Application() {
   m_settingsWindow.shutdownDialogPresenter();
   // m_activityWindow outlives m_renderContext and the activity monitor (declared before them): close it while they live.
   m_activityWindow.close();
+  // The same for a held screen, whose pictures are textures.
+  m_screenshotService.shutdown();
   m_wallpaperWindow.shutdown();
   // m_systemMonitor is declared after the plugin hosts, so it is destroyed first; drop the script
   // API's pointer to it here, while both are still alive, or a plugin that used noctalia.cpuCores

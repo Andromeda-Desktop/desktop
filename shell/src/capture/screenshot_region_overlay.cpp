@@ -12,7 +12,6 @@
 #include "render/animation/animation_manager.h"
 #include "render/core/color.h"
 #include "render/core/renderer.h"
-#include "render/core/texture_manager.h"
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
@@ -21,7 +20,6 @@
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
-#include "ui/controls/image.h"
 #include "ui/controls/label.h"
 #include "ui/palette.h"
 #include "ui/style.h"
@@ -169,16 +167,6 @@ namespace capture {
 
     [[nodiscard]] LayerShellKeyboard overlayKeyboardMode() { return LayerShellKeyboard::Exclusive; }
 
-    [[nodiscard]] const ScreencopyImage*
-    frozenImageForOutput(const std::vector<FrozenScreenshot>& screenshots, wl_output* output) {
-      for (const auto& entry : screenshots) {
-        if (entry.output == output) {
-          return &entry.image.image;
-        }
-      }
-      return nullptr;
-    }
-
     [[nodiscard]] wl_output* outputAtGlobalPoint(const WaylandConnection& wayland, double globalX, double globalY) {
       for (const auto& out : wayland.outputs()) {
         if (out.output == nullptr || out.logicalWidth <= 0 || out.logicalHeight <= 0) {
@@ -263,7 +251,6 @@ namespace capture {
     std::unique_ptr<LayerSurface> surface;
     std::unique_ptr<Node> sceneRoot;
     InputArea* input = nullptr;
-    Image* backdrop = nullptr;
     Box* dimTop = nullptr;
     Box* dimBottom = nullptr;
     Box* dimLeft = nullptr;
@@ -353,26 +340,24 @@ namespace capture {
     return (m_wayland->keyboardModifiers() & mask) != 0;
   }
 
-  void ScreenshotRegionOverlay::setFrozenScreenshots(std::vector<FrozenScreenshot> screenshots) {
-    m_frozenScreenshots = std::move(screenshots);
+  std::vector<wl_surface*> ScreenshotRegionOverlay::surfaces() const {
+    std::vector<wl_surface*> surfaces;
+    for (const auto& instance : m_instances) {
+      if (instance->surface != nullptr) {
+        surfaces.push_back(instance->surface->wlSurface());
+      }
+    }
+    return surfaces;
   }
 
-  std::vector<FrozenScreenshot> ScreenshotRegionOverlay::takeFrozenScreenshots() {
-    std::vector<FrozenScreenshot> screenshots = std::move(m_frozenScreenshots);
-    m_frozenScreenshots.clear();
-    return screenshots;
-  }
-
-  void ScreenshotRegionOverlay::begin(
-      bool freezeScreen, bool fullscreenPick, bool confirmRegion, std::optional<LogicalRect> initialRegion
-  ) {
+  void
+  ScreenshotRegionOverlay::begin(bool fullscreenPick, bool confirmRegion, std::optional<LogicalRect> initialRegion) {
     if (m_wayland == nullptr || m_renderContext == nullptr) {
       return;
     }
     destroySurfaces();
     ++m_session;
     m_abandonedRegion.reset();
-    m_freezeScreen = freezeScreen;
     m_fullscreenPick = fullscreenPick;
     m_confirmRegion = confirmRegion && !fullscreenPick;
     m_confirming = false;
@@ -403,10 +388,8 @@ namespace capture {
     m_active = false;
     m_dragging = false;
     m_confirming = false;
-    m_freezeScreen = false;
     m_fullscreenPick = false;
     m_confirmRegion = false;
-    m_frozenScreenshots.clear();
     destroySurfaces();
   }
 
@@ -524,10 +507,6 @@ namespace capture {
   void ScreenshotRegionOverlay::destroySurfaces() {
     for (auto& inst : m_instances) {
       if (inst != nullptr) {
-        if (inst->backdrop != nullptr && inst->surface != nullptr && m_renderContext != nullptr) {
-          Renderer& renderer = inst->surface->renderTarget().renderer();
-          inst->backdrop->clear(renderer);
-        }
         inst->inputDispatcher.setSceneRoot(nullptr);
         inst->animations.cancelAll();
       }
@@ -575,10 +554,14 @@ namespace capture {
     });
 
     auto input = ui::inputArea({
-        .acceptedButtons =
-            m_regionModifier == ScreenshotRegionModifier::None ? InputArea::buttonMask(BTN_LEFT) : InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}),
+        .acceptedButtons = m_regionModifier == ScreenshotRegionModifier::None
+            ? InputArea::buttonMask(BTN_LEFT)
+            : InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}),
         .cursorShape = CursorShape::Crosshair,
         .focusable = true,
+        // A click counts only when it is released inside the area.
+        .width = w,
+        .height = h,
     });
 
     if (m_fullscreenPick) {
@@ -845,23 +828,6 @@ namespace capture {
         cancelSelection();
       }
     });
-
-    const auto* frozen = m_freezeScreen ? frozenImageForOutput(m_frozenScreenshots, inst.output) : nullptr;
-    if (frozen != nullptr) {
-      auto backdrop = ui::image({
-          .fit = ImageFit::Stretch,
-          .width = w,
-          .height = h,
-          .configure = [](Image& image) { image.setPosition(0.0F, 0.0F); },
-      });
-      if (!backdrop->setSourceRaw(
-              renderer, frozen->rgba.data(), frozen->rgba.size(), frozen->width, frozen->height, frozen->width * 4,
-              PixmapFormat::RGBA, false
-          )) {
-        kLog.warn("failed to upload frozen screenshot backdrop");
-      }
-      inst.backdrop = static_cast<Image*>(input->addChild(std::move(backdrop)));
-    }
 
     // Dim the screen with four strips that frame the selected region. The
     // region itself stays fully transparent so it shows real colors and never

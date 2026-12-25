@@ -342,7 +342,6 @@ namespace settings {
         {"shell.screenshot.pipe_to_command", "screenshot-annotation", true},
         {"shell.screenshot.pipe_command", "screenshot-annotation"},
         {"shell.screenshot.show_cursor", "screenshot-capture"},
-        {"shell.screenshot.freeze_screen", "screenshot-capture", true},
         {"shell.screenshot.remember_last_region", "screenshot-capture"},
         // Privacy
         {"shell.password_style", "authentication"},

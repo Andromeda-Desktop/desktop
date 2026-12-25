@@ -72,6 +72,9 @@ class StillRequest {
 public:
   struct Failed {
     std::string reason;
+    // The session is locked.
+    bool locked = false;
+    bool screenRemoved = false;
   };
   // The still comes once. A failure comes once, instead of it or after it, and the screens are live again.
   using Result = std::variant<Still, Failed>;

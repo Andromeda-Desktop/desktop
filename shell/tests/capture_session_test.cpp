@@ -1,15 +1,21 @@
-// Model and table tests of the capture session core.
+// Model and table tests of the capture session core and of its owner.
 //
 // Model: seeded random commands, replies (also late, repeated, unknown and unasked ones) and a small world that carries
 // out the effects. Invariants after every step: at most one overlay, and only while selecting; at most one live still,
 // held only by the session that needs it; no reply changes another session; a reply that nothing asked for changes
-// nothing; after the world answers all requests, every session ended as delivered, cancelled or with one message.
+// nothing; a newer picture's offer is never followed by an older one's; after the world answers all requests, every
+// session ended as delivered, opened in the editor, cancelled or with one message.
+//
+// Owner: the same random run through capture::CaptureSession over fake ports, which see the effects as calls.
 #include "capture/capture_session.h"
+#include "capture/capture_session_owner.h"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <print>
 #include <random>
@@ -20,6 +26,15 @@
 #include <vector>
 
 using namespace capture_session;
+
+namespace capture {
+
+  // The test's own: which job a picture belongs to.
+  struct CaptureSettings {
+    int serial = 0;
+  };
+
+} // namespace capture
 
 namespace {
 
@@ -47,7 +62,6 @@ namespace {
             [](const Selecting&) { return "Selecting"; },
             [](const Reading&) { return "Reading"; },
             [](const Delivering&) { return "Delivering"; },
-            [](const Recording&) { return "Recording"; },
         },
         phase
     );
@@ -57,10 +71,9 @@ namespace {
     return std::visit(
         Overload{
             [](const Print&) { return "Print"; },
-            [](const RecordStart&) { return "RecordStart"; },
-            [](const RecordStop&) { return "RecordStop"; },
             [](const ScreenRemoved&) { return "ScreenRemoved"; },
             [](const ScreenLocked&) { return "ScreenLocked"; },
+            [](const Deliver&) { return "Deliver"; },
             [](const StillReady&) { return "StillReady"; },
             [](const StillFailed&) { return "StillFailed"; },
             [](const SelectionMade&) { return "SelectionMade"; },
@@ -73,8 +86,6 @@ namespace {
             [](const EncodeFailed&) { return "EncodeFailed"; },
             [](const FileWritten&) { return "FileWritten"; },
             [](const FileFailed&) { return "FileFailed"; },
-            [](const RecordFinished&) { return "RecordFinished"; },
-            [](const RecordFailed&) { return "RecordFailed"; },
         },
         event
     );
@@ -92,9 +103,10 @@ namespace {
             [](const OfferClipboard&) { return "OfferClipboard"; },
             [](const EndOffer&) { return "EndOffer"; },
             [](const StartEncode&) { return "StartEncode"; },
+            [](const OpenEditor&) { return "OpenEditor"; },
+            [](const Publish&) { return "Publish"; },
             [](const WriteFile&) { return "WriteFile"; },
-            [](const StartRecording&) { return "StartRecording"; },
-            [](const StopRecording&) { return "StopRecording"; },
+            [](const Saved&) { return "Saved"; },
             [](const TellUser&) { return "TellUser"; },
         },
         effect
@@ -141,52 +153,33 @@ namespace {
     return found;
   }
 
-  const Recording* recordingIn(const Phase& phase) {
-    return std::visit(
-        Overload{
-            [](const Idle&) -> const Recording* { return nullptr; },
-            [](const Recording& r) -> const Recording* { return &r; },
-            [](const Stilling& s) -> const Recording* { return std::get_if<Recording>(&s.rest); },
-            [](const Selecting& s) -> const Recording* { return std::get_if<Recording>(&s.rest); },
-            [](const Reading& s) -> const Recording* { return std::get_if<Recording>(&s.rest); },
-            [](const Delivering& s) -> const Recording* { return std::get_if<Recording>(&s.rest); },
-        },
-        phase
-    );
-  }
-
   // ---- table -----------------------------------------------------------------------------------------------------
 
-  constexpr std::size_t kPhases = 6;
+  constexpr std::size_t kPhases = 5;
   static_assert(std::variant_size_v<Phase> == kPhases, "a new state needs a column in the table");
 
   constexpr SessionId kHeld = 5;
   constexpr Outputs kBoth{.clipboard = true, .file = true};
 
-  Phase samplePhase(std::size_t index, const Rest& rest) {
+  Phase samplePhase(std::size_t index) {
     switch (index) {
     case 0:
       return Idle{};
     case 1:
-      return Stilling{.session = kHeld, .kind = PickMode::Area, .outputs = kBoth, .rest = rest};
+      return Stilling{.session = kHeld, .kind = PickMode::Area, .outputs = kBoth};
     case 2:
-      return Selecting{.session = kHeld, .outputs = kBoth, .rest = rest};
+      return Selecting{.session = kHeld, .outputs = kBoth};
     case 3:
-      return Reading{.session = kHeld, .outputs = kBoth, .rest = rest};
-    case 4:
-      return Delivering{
-          .delivery = {.session = kHeld, .copy = Offering{}, .file = Encoding{.toFile = true}}, .rest = rest
-      };
+      return Reading{.session = kHeld, .outputs = kBoth};
     default:
-      return Recording{.session = kHeld, .stage = RecorderStage::Running};
+      return Delivering{.delivery = {.session = kHeld, .copy = Offering{}, .file = Encoding{.toFile = true}}};
     }
   }
 
   Event sample(std::type_identity<Print>) { return Print{.kind = PickMode::Area, .outputs = kBoth}; }
-  Event sample(std::type_identity<RecordStart>) { return RecordStart{.target = AllScreensTarget{}}; }
-  Event sample(std::type_identity<RecordStop>) { return RecordStop{}; }
   Event sample(std::type_identity<ScreenRemoved>) { return ScreenRemoved{}; }
   Event sample(std::type_identity<ScreenLocked>) { return ScreenLocked{}; }
+  Event sample(std::type_identity<Deliver>) { return Deliver{.outputs = kBoth}; }
   Event sample(std::type_identity<StillReady>) { return StillReady{kHeld}; }
   Event sample(std::type_identity<StillFailed>) { return StillFailed{kHeld, "no still"}; }
   Event sample(std::type_identity<SelectionMade>) { return SelectionMade{kHeld, AllScreensTarget{}}; }
@@ -199,8 +192,6 @@ namespace {
   Event sample(std::type_identity<EncodeFailed>) { return EncodeFailed{kHeld, "no encode"}; }
   Event sample(std::type_identity<FileWritten>) { return FileWritten{kHeld}; }
   Event sample(std::type_identity<FileFailed>) { return FileFailed{kHeld, "disk full"}; }
-  Event sample(std::type_identity<RecordFinished>) { return RecordFinished{kHeld}; }
-  Event sample(std::type_identity<RecordFailed>) { return RecordFailed{kHeld, "no recorder"}; }
 
   template <std::size_t... I> std::vector<Event> sampleEvents(std::index_sequence<I...>) {
     return {sample(std::type_identity<std::variant_alternative_t<I, Event>>{})...};
@@ -216,33 +207,27 @@ namespace {
     std::array<const char*, kPhases> cells;
   };
 
-  // Columns: Idle, Stilling, Selecting, Reading, Delivering, Recording.
+  // Columns: Idle, Stilling, Selecting, Reading, Delivering.
   constexpr auto kTable = std::to_array<Row>({
-      {"Print",
-       {"Stilling|AskStill", "-", "Selecting|FocusOverlay", "-", "Stilling|AskStill", "Stilling|AskStill"}},
-      {"RecordStart",
-       {"Recording|StartRecording", "-", "Recording|CloseOverlay,ReleaseStill,StartRecording", "-",
-        "Recording|StartRecording", "-"}},
-      {"RecordStop", {"-", "-", "-", "-", "-", "Recording|StopRecording"}},
-      {"ScreenRemoved",
-       {"-", "Idle|ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-", "-"}},
-      {"ScreenLocked", {"-", "Idle|ReleaseStill", "Idle|CloseOverlay,ReleaseStill", "-", "-", "-"}},
-      {"StillReady",
-       {"Idle|ReleaseStill", "Selecting|ShowOverlay", "-", "-", "Delivering|ReleaseStill", "Recording|ReleaseStill"}},
-      {"StillFailed",
-       {"-", "Idle|ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-", "-"}},
-      {"SelectionMade", {"-", "-", "Reading|CloseOverlay,ReadBack", "-", "-", "-"}},
-      {"Cancelled", {"-", "Idle|ReleaseStill", "Idle|CloseOverlay,ReleaseStill", "-", "-", "-"}},
-      {"ReadBackDone", {"-", "-", "-", "Delivering|ReleaseStill,OfferClipboard,StartEncode", "-", "-"}},
-      {"ReadBackFailed", {"-", "-", "-", "Idle|ReleaseStill,TellUser", "-", "-"}},
-      {"ClipboardOffered", {"-", "-", "-", "-", "Delivering|", "-"}},
-      {"ClipboardFailed", {"-", "-", "-", "-", "Delivering|", "-"}},
-      {"EncodeDone", {"-", "-", "-", "-", "Delivering|WriteFile", "-"}},
-      {"EncodeFailed", {"-", "-", "-", "-", "Idle|EndOffer,TellUser", "-"}},
-      {"FileWritten", {"-", "-", "-", "-", "-", "-"}},
-      {"FileFailed", {"-", "-", "-", "-", "-", "-"}},
-      {"RecordFinished", {"-", "-", "-", "-", "-", "Idle|"}},
-      {"RecordFailed", {"-", "-", "-", "-", "-", "Idle|TellUser"}},
+      {"Print", {"Stilling|AskStill", "-", "Selecting|FocusOverlay", "-", "Stilling|AskStill"}},
+      {"ScreenRemoved", {"-", "Idle|ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-"}},
+      {"ScreenLocked", {"-", "Idle|ReleaseStill", "Idle|CloseOverlay,ReleaseStill", "-", "-"}},
+      {"Deliver",
+       {"Delivering|OfferClipboard,StartEncode", "Stilling|OfferClipboard,StartEncode",
+        "Selecting|OfferClipboard,StartEncode", "Reading|OfferClipboard,StartEncode",
+        "Delivering|OfferClipboard,StartEncode"}},
+      {"StillReady", {"Idle|ReleaseStill", "Selecting|ShowOverlay", "-", "-", "Delivering|ReleaseStill"}},
+      {"StillFailed", {"-", "Idle|ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-"}},
+      {"SelectionMade", {"-", "-", "Reading|CloseOverlay,ReadBack", "-", "-"}},
+      {"Cancelled", {"-", "Idle|ReleaseStill", "Idle|CloseOverlay,ReleaseStill", "-", "-"}},
+      {"ReadBackDone", {"-", "-", "-", "Delivering|ReleaseStill,OfferClipboard,StartEncode", "-"}},
+      {"ReadBackFailed", {"-", "-", "-", "Idle|ReleaseStill,TellUser", "-"}},
+      {"ClipboardOffered", {"-", "-", "-", "-", "Delivering|"}},
+      {"ClipboardFailed", {"-", "-", "-", "-", "Delivering|"}},
+      {"EncodeDone", {"-", "-", "-", "-", "Delivering|Publish,WriteFile"}},
+      {"EncodeFailed", {"-", "-", "-", "-", "Idle|EndOffer,TellUser"}},
+      {"FileWritten", {"-", "-", "-", "-", "-"}},
+      {"FileFailed", {"-", "-", "-", "-", "-"}},
   });
   static_assert(kTable.size() == std::variant_size_v<Event>, "a new event needs a row in the table");
 
@@ -251,7 +236,7 @@ namespace {
     for (std::size_t e = 0; e < events.size(); ++e) {
       check(std::string(kTable[e].event) == name(events[e]), std::string("row order: ") + name(events[e]));
       for (std::size_t p = 0; p < kPhases; ++p) {
-        const State before{.phase = samplePhase(p, Idle{}), .earlier = {}, .lastSession = kHeld};
+        const State before{.phase = samplePhase(p), .earlier = {}, .lastSession = kHeld};
         g_where = std::string("table ") + name(before.phase) + " x " + name(events[e]);
         const char* cell = kTable[e].cells[p];
         if (cell == nullptr) {
@@ -275,7 +260,7 @@ namespace {
     const std::vector<Event> events = sampleEvents();
     for (std::size_t p = 0; p < kPhases; ++p) {
       // A reply with an id that no state holds.
-      const State before{.phase = samplePhase(p, Idle{}), .earlier = {}, .lastSession = kHeld};
+      const State before{.phase = samplePhase(p), .earlier = {}, .lastSession = kHeld};
       for (Event event : events) {
         if (!replyTo(event)) {
           continue;
@@ -306,32 +291,13 @@ namespace {
       g_where = std::string("earlier delivery in ") + name(before.phase);
       Transition step = transition(withEarlier, EncodeDone{2});
       const auto* write = only<WriteFile>(step.effects);
-      check(write != nullptr && write->session == 2 && step.effects.size() == 1, "no write: " + names(step.effects));
+      check(
+          write != nullptr && write->session == 2 && names(step.effects) == "Publish,WriteFile",
+          "no write: " + names(step.effects)
+      );
       check(step.state.phase == before.phase, "the phase changed");
       step = transition(step.state, FileWritten{2});
-      check(step.state == before && step.effects.empty(), "the earlier delivery did not end silently");
-    }
-
-    // A recording under a picture session.
-    const Recording running{.session = 3, .stage = RecorderStage::Running};
-    for (std::size_t p = 1; p + 1 < kPhases; ++p) {
-      const State before{.phase = samplePhase(p, running), .earlier = {}, .lastSession = kHeld};
-      g_where = std::string("recording under ") + name(before.phase);
-      Transition step = transition(before, RecordStop{});
-      const auto* stop = only<StopRecording>(step.effects);
-      const Recording* recording = recordingIn(step.state.phase);
-      check(stop != nullptr && stop->session == 3 && step.effects.size() == 1, "stop does not reach the recording");
-      check(recording != nullptr && recording->stage == RecorderStage::Stopping, "the recording is not stopping");
-      check(transition(step.state, RecordStop{}).effects.empty(), "a second stop had effects");
-      Transition finished = transition(step.state, RecordFinished{3});
-      check(finished.state.phase == samplePhase(p, Idle{}) && finished.effects.empty(), "finish not applied");
-      Transition failed = transition(before, RecordFailed{3, "gone"});
-      const auto* told = only<TellUser>(failed.effects);
-      check(failed.state.phase == samplePhase(p, Idle{}), "a failed recording stays");
-      check(told != nullptr && told->session == 3 && told->failure == Failure::Recording && told->reason == "gone",
-            "a failed recording is not told");
-      Transition again = transition(before, sample(std::type_identity<RecordStart>{}));
-      check(again.state == before && again.effects.empty(), "a second recording started");
+      check(step.state == before && names(step.effects) == "Saved", "the earlier delivery did not end with its file");
     }
   }
 
@@ -346,8 +312,7 @@ namespace {
 
   Told deliver(Outputs outputs, const std::vector<Event>& events) {
     Transition step{
-        .state = {.phase = Reading{.session = kHeld, .outputs = outputs, .rest = Idle{}}, .lastSession = kHeld},
-        .effects = {}
+        .state = {.phase = Reading{.session = kHeld, .outputs = outputs}, .lastSession = kHeld}, .effects = {}
     };
     step = transition(step.state, ReadBackDone{kHeld});
     check((only<OfferClipboard>(step.effects) != nullptr) == outputs.clipboard, "offer does not follow the outputs");
@@ -396,26 +361,139 @@ namespace {
     expect("copy fails", deliver(kBoth, {refused, encoded, written}), Failure::NotCopied, "refused");
     expect("copy fails last", deliver(kBoth, {encoded, written, refused}), Failure::NotCopied, "refused");
     expect("encode fails", deliver(kBoth, {offered, EncodeFailed{kHeld, "no memory"}}), Failure::Encode, "no memory");
+  }
 
+  // A Print of `kind` up to the read back that it asks for.
+  Transition upToReadBack(const PrintKind& kind, Outputs outputs) {
+    Transition step = transition(State{}, Print{.kind = kind, .outputs = outputs});
+    return transition(step.state, StillReady{step.state.lastSession});
+  }
+
+  void testReadBack() {
     g_where = "take without a pick";
     const Target area = AreaTarget{.rect = {.x = 1, .y = 2, .width = 30, .height = 40}};
-    Transition step = transition(State{}, Print{.kind = area, .outputs = kBoth});
-    step = transition(step.state, StillReady{step.state.lastSession});
+    Transition step = upToReadBack(area, kBoth);
     const auto* read = only<ReadBack>(step.effects);
-    check(std::holds_alternative<Reading>(step.state.phase) && step.effects.size() == 1 && read != nullptr
-              && read->target == area,
-          "a known target is not read back at once: " + names(step.effects));
+    check(
+        std::holds_alternative<Reading>(step.state.phase)
+            && step.effects.size() == 1
+            && read != nullptr
+            && read->target == area
+            && read->outputs == kBoth,
+        "a known target is not read back at once: " + names(step.effects)
+    );
+
+    g_where = "window by identifier";
+    const Target window = WindowTarget{.identifier = "f00d"};
+    step = upToReadBack(window, kBoth);
+    read = only<ReadBack>(step.effects);
+    check(read != nullptr && read->target == window, "the window is not the one that was named");
+
+    g_where = "outputs of the pick";
+    constexpr Outputs kFile{.clipboard = false, .file = true};
+    for (const bool chosen : {false, true}) {
+      step = upToReadBack(PickMode::Area, kBoth);
+      const SessionId session = step.state.lastSession;
+      step = transition(
+          step.state,
+          SelectionMade{
+              .session = session, .target = area, .outputs = chosen ? std::optional(kFile) : std::optional<Outputs>{}
+          }
+      );
+      read = only<ReadBack>(step.effects);
+      check(read != nullptr && read->outputs == (chosen ? kFile : kBoth), "the pick's outputs do not decide");
+    }
+
+    g_where = "editor";
+    step = upToReadBack(area, {.clipboard = true, .file = true, .editor = true});
+    step = transition(step.state, ReadBackDone{step.state.lastSession});
+    check(
+        std::holds_alternative<Idle>(step.state.phase) && names(step.effects) == "ReleaseStill,OpenEditor",
+        "the editor does not get the picture alone: " + names(step.effects)
+    );
+  }
+
+  // A Print and an editor's delivery, finishing in every order: the clipboard is offered to the newer picture only, or
+  // to the older one first.
+  void testClipboardOrder() {
+    for (const bool deliverFirst : {false, true}) {
+      Transition start = transition(State{}, Print{.kind = Target{AllScreensTarget{}}, .outputs = kBoth});
+      const SessionId picture = start.state.lastSession;
+      start = transition(start.state, StillReady{picture});
+      const SessionId editor = picture + 1;
+      std::vector<Event> events{
+          ReadBackDone{picture}, Deliver{.outputs = kBoth}, ClipboardOffered{picture}, ClipboardOffered{editor},
+          EncodeDone{picture},   EncodeDone{editor},        FileWritten{picture},      FileWritten{editor},
+      };
+      // Every order of these eight; replies that come before their request are dropped by the core.
+      std::vector<std::size_t> order(events.size());
+      for (std::size_t i = 0; i < order.size(); ++i) {
+        order[i] = i;
+      }
+      do {
+        if ((std::ranges::find(order, 1U) < std::ranges::find(order, 0U)) != deliverFirst) {
+          continue;
+        }
+        g_where = "clipboard order";
+        State state = start.state;
+        SessionId offered = 0;
+        for (const std::size_t index : order) {
+          Transition step = transition(state, events[index]);
+          state = std::move(step.state);
+          if (const auto* offer = only<OfferClipboard>(step.effects)) {
+            check(offer->session > offered, "an older picture took the clipboard back");
+            offered = offer->session;
+          }
+        }
+        if (deliverFirst) {
+          check(offered == editor, "the newer picture does not have the clipboard");
+        }
+      } while (std::ranges::next_permutation(order).found);
+    }
   }
 
   // ---- model -----------------------------------------------------------------------------------------------------
 
-  enum class Request { Still, Overlay, ReadBack, Clipboard, Encode, File, Record };
+  // What both models draw their commands from.
+  class Dice {
+  public:
+    explicit Dice(unsigned seed) : m_rng(seed) {}
+
+    unsigned pick(unsigned n) { return m_rng() % n; }
+    bool chance(unsigned percent) { return pick(100) < percent; }
+
+    Target randomTarget() {
+      switch (pick(5)) {
+      case 0:
+        return AreaTarget{.rect = {.x = 0, .y = 0, .width = 8, .height = 8}};
+      case 1:
+        return WindowTarget{.identifier = std::to_string(pick(4))};
+      case 2:
+        return ScreenTarget{.output = "DP-1"};
+      case 3:
+        return EachScreenTarget{};
+      default:
+        return AllScreensTarget{};
+      }
+    }
+
+    PrintKind randomKind() {
+      return chance(60) ? PrintKind{static_cast<PickMode>(pick(3))} : PrintKind{randomTarget()};
+    }
+
+    Outputs randomOutputs() { return {.clipboard = chance(75), .file = chance(75), .editor = chance(12)}; }
+
+  private:
+    std::mt19937 m_rng;
+  };
+
+  enum class Request { Still, Overlay, ReadBack, Clipboard, Encode, File };
 
   struct Session {
     Outputs outputs{.clipboard = false, .file = false};
     bool cancelled = false;
-    bool recording = false;
-    bool recorded = false;
+    bool edited = false;
+    bool offered = false;
     bool copied = false;
     bool copyFailed = false;
     bool encoded = false;
@@ -430,37 +508,25 @@ namespace {
     std::set<std::size_t> phases;
     std::set<Failure> failures;
     std::set<std::string> effects;
-    int printOverRecording = 0;
+    int deliveriesOverPick = 0;
     int earlierDeliveries = 0;
+    int olderSkipped = 0;
     int cancelled = 0;
     int delivered = 0;
   };
 
-  using Data = std::variant<Stilling, Selecting, Reading, Delivery, Recording>;
+  using Data = std::variant<Stilling, Selecting, Reading, Delivery>;
   using Sessions = std::map<SessionId, std::vector<Data>>;
 
   Sessions sessionsIn(const State& state) {
     Sessions out;
-    const auto picture = [&](auto copy) {
-      if (const auto* recording = std::get_if<Recording>(&copy.rest)) {
-        out[recording->session].push_back(*recording);
-      }
-      copy.rest = Idle{};
-      out[copy.session].push_back(copy);
-    };
     std::visit(
         Overload{
             [](const Idle&) {},
-            [&](const Recording& r) { out[r.session].push_back(r); },
-            [&](const Stilling& s) { picture(s); },
-            [&](const Selecting& s) { picture(s); },
-            [&](const Reading& s) { picture(s); },
-            [&](const Delivering& s) {
-              if (const auto* recording = std::get_if<Recording>(&s.rest)) {
-                out[recording->session].push_back(*recording);
-              }
-              out[s.delivery.session].push_back(s.delivery);
-            },
+            [&](const Stilling& s) { out[s.session].push_back(s); },
+            [&](const Selecting& s) { out[s.session].push_back(s); },
+            [&](const Reading& s) { out[s.session].push_back(s); },
+            [&](const Delivering& s) { out[s.delivery.session].push_back(s.delivery); },
         },
         state.phase
     );
@@ -479,7 +545,6 @@ namespace {
             [](const Reading& s) -> std::optional<SessionId> { return s.session; },
             [](const Idle&) -> std::optional<SessionId> { return std::nullopt; },
             [](const Delivering&) -> std::optional<SessionId> { return std::nullopt; },
-            [](const Recording&) -> std::optional<SessionId> { return std::nullopt; },
         },
         phase
     );
@@ -487,7 +552,7 @@ namespace {
 
   class World {
   public:
-    World(unsigned seed, Coverage& coverage) : m_rng(seed), m_coverage(coverage) {}
+    World(unsigned seed, Coverage& coverage) : m_dice(seed), m_coverage(coverage) {}
 
     void run(int steps) {
       for (m_step = 0; m_step < steps && g_failures == 0; ++m_step) {
@@ -505,63 +570,30 @@ namespace {
     [[nodiscard]] int step() const { return m_step; }
 
   private:
-    unsigned pick(unsigned n) { return m_rng() % n; }
-    bool chance(unsigned percent) { return pick(100) < percent; }
-
-    Target randomTarget() {
-      switch (pick(4)) {
-      case 0:
-        return AreaTarget{.rect = {.x = 0, .y = 0, .width = 8, .height = 8}};
-      case 1:
-        return WindowTarget{.window = pick(4)};
-      case 2:
-        return ScreenTarget{.output = "DP-1"};
-      default:
-        return AllScreensTarget{};
-      }
-    }
-
-    Event randomPrint() {
-      PrintKind kind = chance(60) ? PrintKind{static_cast<PickMode>(pick(3))} : PrintKind{randomTarget()};
-      return Print{.kind = std::move(kind), .outputs = {.clipboard = chance(75), .file = chance(75)}};
-    }
-
     void randomStep() {
-      const unsigned roll = pick(100);
+      const unsigned roll = m_dice.pick(100);
       if (roll < 45 && !m_pending.empty()) {
         answerOne();
-      } else if (roll < 60) {
-        feed(randomPrint(), false);
-      } else if (roll < 64) {
-        feed(RecordStart{randomTarget()}, false);
+      } else if (roll < 62) {
+        feed(Print{.kind = m_dice.randomKind(), .outputs = m_dice.randomOutputs()}, false);
       } else if (roll < 68) {
-        feed(RecordStop{}, false);
-      } else if (roll < 70) {
-        feed(chance(50) ? Event{ScreenRemoved{}} : Event{ScreenLocked{}}, false);
-      } else if (roll < 73) {
+        Outputs outputs = m_dice.randomOutputs();
+        outputs.editor = false;
+        feed(Deliver{.outputs = outputs}, false);
+      } else if (roll < 71) {
+        feed(m_dice.chance(50) ? Event{ScreenRemoved{}} : Event{ScreenLocked{}}, false);
+      } else if (roll < 75) {
         // Escape before the overlay has asked for anything.
         if (const auto holder = stillHolder(m_state.phase)) {
           feed(Cancelled{*holder}, false);
         }
-      } else if (roll < 76) {
+      } else if (roll < 78) {
         if (!m_stills.empty()) {
           feed(StillFailed{*m_stills.begin(), "compositor"}, false);
         }
-      } else if (roll < 79) {
-        if (!m_recorders.empty()) {
-          const SessionId id = *m_recorders.begin();
-          m_recorders.erase(m_recorders.begin());
-          std::erase(m_pending, std::pair{Request::Record, id});
-          if (chance(50)) {
-            m_sessions[id].recorded = true;
-            feed(RecordFinished{id}, false);
-          } else {
-            feed(RecordFailed{id, "recorder"}, false);
-          }
-        }
       } else if (roll < 89) {
         if (!m_answered.empty()) {
-          feed(m_answered[pick(static_cast<unsigned>(m_answered.size()))], true);
+          feed(m_answered[m_dice.pick(static_cast<unsigned>(m_answered.size()))], true);
         }
       } else {
         unasked();
@@ -570,9 +602,11 @@ namespace {
 
     // A reply that no request waits for: an id from another time, or a reply out of turn.
     void unasked() {
-      const SessionId id = pick(static_cast<unsigned>(m_state.lastSession) + 4);
-      const auto waits = [&](Request request) { return std::ranges::find(m_pending, std::pair{request, id}) != m_pending.end(); };
-      switch (pick(9)) {
+      const SessionId id = m_dice.pick(static_cast<unsigned>(m_state.lastSession) + 4);
+      const auto waits = [&](Request request) {
+        return std::ranges::find(m_pending, std::pair{request, id}) != m_pending.end();
+      };
+      switch (m_dice.pick(8)) {
       case 0:
         if (!waits(Request::Still)) {
           feed(StillReady{id}, true);
@@ -580,37 +614,32 @@ namespace {
         break;
       case 1:
         if (!waits(Request::Overlay)) {
-          feed(SelectionMade{id, randomTarget()}, true);
+          feed(SelectionMade{id, m_dice.randomTarget()}, true);
         }
         break;
       case 2:
         if (!waits(Request::ReadBack)) {
-          feed(chance(50) ? Event{ReadBackDone{id}} : Event{ReadBackFailed{id, "x"}}, true);
+          feed(m_dice.chance(50) ? Event{ReadBackDone{id}} : Event{ReadBackFailed{id, "x"}}, true);
         }
         break;
       case 3:
         if (!waits(Request::Clipboard)) {
-          feed(chance(50) ? Event{ClipboardOffered{id}} : Event{ClipboardFailed{id, "x"}}, true);
+          feed(m_dice.chance(50) ? Event{ClipboardOffered{id}} : Event{ClipboardFailed{id, "x"}}, true);
         }
         break;
       case 4:
         if (!waits(Request::Encode)) {
-          feed(chance(50) ? Event{EncodeDone{id}} : Event{EncodeFailed{id, "x"}}, true);
+          feed(m_dice.chance(50) ? Event{EncodeDone{id}} : Event{EncodeFailed{id, "x"}}, true);
         }
         break;
       case 5:
         if (!waits(Request::File)) {
-          feed(chance(50) ? Event{FileWritten{id}} : Event{FileFailed{id, "x"}}, true);
+          feed(m_dice.chance(50) ? Event{FileWritten{id}} : Event{FileFailed{id, "x"}}, true);
         }
         break;
       case 6:
         if (!m_stills.contains(id)) {
           feed(StillFailed{id, "x"}, true);
-        }
-        break;
-      case 7:
-        if (!m_recorders.contains(id)) {
-          feed(chance(50) ? Event{RecordFinished{id}} : Event{RecordFailed{id, "x"}}, true);
         }
         break;
       default:
@@ -622,18 +651,24 @@ namespace {
     }
 
     void answerOne() {
-      const auto at = pick(static_cast<unsigned>(m_pending.size()));
+      const auto at = m_dice.pick(static_cast<unsigned>(m_pending.size()));
       const auto [request, id] = m_pending[at];
       m_pending.erase(m_pending.begin() + static_cast<std::ptrdiff_t>(at));
       Session& session = m_sessions[id];
-      const bool ok = chance(75);
+      const bool ok = m_dice.chance(75);
       Event reply = Cancelled{id};
       switch (request) {
       case Request::Still:
         reply = ok ? Event{StillReady{id}} : Event{StillFailed{id, "still"}};
         break;
       case Request::Overlay:
-        reply = ok ? Event{SelectionMade{id, randomTarget()}} : Event{Cancelled{id}};
+        if (ok) {
+          reply = SelectionMade{
+              .session = id,
+              .target = m_dice.randomTarget(),
+              .outputs = m_dice.chance(30) ? std::optional(m_dice.randomOutputs()) : std::nullopt,
+          };
+        }
         break;
       case Request::ReadBack:
         reply = ok ? Event{ReadBackDone{id}} : Event{ReadBackFailed{id, "read"}};
@@ -653,11 +688,6 @@ namespace {
         (ok ? session.written : session.writeFailed) = true;
         reply = ok ? Event{FileWritten{id}} : Event{FileFailed{id, "file"}};
         break;
-      case Request::Record:
-        m_recorders.erase(id);
-        session.recorded = ok;
-        reply = ok ? Event{RecordFinished{id}} : Event{RecordFailed{id, "recorder"}};
-        break;
       }
       feed(reply, false);
       m_answered.push_back(reply);
@@ -675,9 +705,6 @@ namespace {
         m_sessions[*stillHolder(before.phase)].cancelled = true;
         ++m_coverage.cancelled;
       }
-      if (std::holds_alternative<Print>(event) && std::holds_alternative<Recording>(before.phase)) {
-        ++m_coverage.printOverRecording;
-      }
       // A reply that carries a still hands the world a live one, whoever asked.
       if (const auto* ready = std::get_if<StillReady>(&event)) {
         m_stills.insert(ready->session);
@@ -685,6 +712,10 @@ namespace {
 
       Transition after = transition(m_state, event);
       m_state = std::move(after.state);
+      if (const auto* delivery = std::get_if<Deliver>(&event)) {
+        m_sessions[m_state.lastSession].outputs = delivery->outputs;
+        m_coverage.deliveriesOverPick += picking ? 1 : 0;
+      }
 
       if (mustBeIgnored) {
         check(m_state == before, "a reply that nothing asked for changed the state: " + what);
@@ -701,7 +732,7 @@ namespace {
           check(sessionOf(effect) == *reply, "a reply acted on another session: " + what + " " + name(effect));
         }
       }
-      if (reply || std::holds_alternative<Print>(event)) {
+      if (reply || std::holds_alternative<Print>(event) || std::holds_alternative<Deliver>(event)) {
         for (const auto& [id, data] : was) {
           if (reply != id) {
             const auto it = is.find(id);
@@ -741,6 +772,7 @@ namespace {
               },
               [&](const CloseOverlay& e) {
                 check(m_overlays.erase(e.session) == 1, "closed an overlay that is not open: " + what);
+                std::erase(m_pending, std::pair{Request::Overlay, e.session});
               },
               [&](const FocusOverlay& e) {
                 check(m_overlays.contains(e.session), "focused an overlay that is not open: " + what);
@@ -748,11 +780,15 @@ namespace {
               [&](const ReadBack& e) {
                 once("ReadBack", e.session, what);
                 check(m_stills.contains(e.session), "read back of a released still: " + what);
+                m_sessions[e.session].outputs = e.outputs;
                 m_pending.emplace_back(Request::ReadBack, e.session);
               },
               [&](const OfferClipboard& e) {
                 once("OfferClipboard", e.session, what);
                 check(m_sessions[e.session].outputs.clipboard, "offered without being asked to: " + what);
+                check(e.session > m_newestOffer, "an older picture took the clipboard back: " + what);
+                m_newestOffer = e.session;
+                m_sessions[e.session].offered = true;
                 m_offers.insert(e.session);
                 m_pending.emplace_back(Request::Clipboard, e.session);
               },
@@ -763,22 +799,24 @@ namespace {
                 once("StartEncode", e.session, what);
                 m_pending.emplace_back(Request::Encode, e.session);
               },
+              [&](const OpenEditor& e) {
+                once("OpenEditor", e.session, what);
+                check(m_sessions[e.session].outputs.editor, "an editor that was not asked for: " + what);
+                m_sessions[e.session].edited = true;
+              },
+              [&](const Publish& e) {
+                once("Publish", e.session, what);
+                check(m_sessions[e.session].encoded, "published without a picture: " + what);
+              },
               [&](const WriteFile& e) {
                 once("WriteFile", e.session, what);
                 const Session& session = m_sessions[e.session];
                 check(session.encoded && session.outputs.file, "write without a picture or without a file: " + what);
                 m_pending.emplace_back(Request::File, e.session);
               },
-              [&](const StartRecording& e) {
-                once("StartRecording", e.session, what);
-                check(m_recorders.empty(), "two recordings: " + what);
-                m_sessions[e.session].recording = true;
-                m_recorders.insert(e.session);
-              },
-              [&](const StopRecording& e) {
-                once("StopRecording", e.session, what);
-                check(m_recorders.contains(e.session), "stopped a recording that does not run: " + what);
-                m_pending.emplace_back(Request::Record, e.session);
+              [&](const Saved& e) {
+                once("Saved", e.session, what);
+                check(m_sessions[e.session].written, "saved without a file: " + what);
               },
               [&](const TellUser& e) {
                 Session& session = m_sessions[e.session];
@@ -807,13 +845,6 @@ namespace {
       }
       check(m_stills == still, "live stills differ from the one that is needed: " + what);
 
-      const Recording* recording = recordingIn(m_state.phase);
-      std::set<SessionId> recorder;
-      if (recording != nullptr) {
-        recorder.insert(recording->session);
-      }
-      check(m_recorders == recorder, "the recorder and the state disagree: " + what);
-
       for (const SessionId id : m_offers) {
         check(!m_sessions[id].encodeFailed, "an offer outlived its failed encode: " + what);
       }
@@ -834,13 +865,9 @@ namespace {
 
     void checkEnd() {
       const std::string what = std::string("at the end, in ") + name(m_state.phase);
-      const bool rests =
-          std::holds_alternative<Idle>(m_state.phase) || std::holds_alternative<Recording>(m_state.phase);
-      check(rests, "not at rest " + what);
+      check(std::holds_alternative<Idle>(m_state.phase), "not at rest " + what);
       check(m_state.earlier.empty(), "deliveries left " + what);
       check(m_stills.empty() && m_overlays.empty(), "a still or an overlay left " + what);
-      const Recording* running = recordingIn(m_state.phase);
-      check(running == nullptr || running->stage == RecorderStage::Running, "a stop without an end " + what);
       for (const auto& [id, s] : m_sessions) {
         const std::string which = " (session " + std::to_string(id) + ")";
         check(s.messages <= 1, "more than one message" + which);
@@ -849,12 +876,14 @@ namespace {
           check(!m_offers.contains(id), "cancelled but offered" + which);
         } else if (s.messages == 1) {
           checkMessage(id, s, which);
-        } else if (s.recording) {
-          check(s.recorded || (running != nullptr && running->session == id), "a recording vanished" + which);
-        } else {
+        } else if (!s.edited) {
           ++m_coverage.delivered;
           check(s.encoded, "ended without a picture" + which);
-          check(!s.outputs.clipboard || (s.copied && m_offers.contains(id)), "the clipboard lacks it" + which);
+          const bool skipped = !s.offered && m_newestOffer > id;
+          m_coverage.olderSkipped += s.outputs.clipboard && skipped ? 1 : 0;
+          check(
+              !s.outputs.clipboard || skipped || (s.copied && m_offers.contains(id)), "the clipboard lacks it" + which
+          );
           check(!s.outputs.file || s.written, "no file" + which);
         }
       }
@@ -878,13 +907,10 @@ namespace {
       case Failure::NotDelivered:
         check(s.writeFailed && !s.copied, "wrong not-delivered message" + which);
         break;
-      case Failure::Recording:
-        check(s.recording && !s.recorded, "wrong recording message" + which);
-        break;
       }
     }
 
-    std::mt19937 m_rng;
+    Dice m_dice;
     Coverage& m_coverage;
     int m_step = 0;
     State m_state;
@@ -893,7 +919,7 @@ namespace {
     std::set<SessionId> m_stills;
     std::set<SessionId> m_overlays;
     std::set<SessionId> m_offers;
-    std::set<SessionId> m_recorders;
+    SessionId m_newestOffer = 0;
     std::set<std::pair<std::string, SessionId>> m_done;
     std::map<SessionId, Session> m_sessions;
   };
@@ -914,9 +940,446 @@ namespace {
     g_where = "model coverage";
     check(coverage.phases.size() == kPhases, "a state was never reached");
     check(coverage.effects.size() == std::variant_size_v<Effect>, "an effect never happened");
-    check(coverage.failures.size() == 7, "a failure message never happened");
-    check(coverage.printOverRecording > 0 && coverage.earlierDeliveries > 0, "a parallel session never happened");
+    check(coverage.failures.size() == 6, "a failure message never happened");
+    check(coverage.deliveriesOverPick > 0 && coverage.earlierDeliveries > 0, "a parallel session never happened");
+    check(coverage.olderSkipped > 0, "a newer picture never kept the clipboard");
     check(coverage.cancelled > 0 && coverage.delivered > 0, "an outcome never happened");
+  }
+
+  // ---- owner -----------------------------------------------------------------------------------------------------
+
+  // One job that the owner was given, and what the ports saw of it.
+  struct Job {
+    Outputs outputs{.clipboard = false, .file = false};
+    int reports = 0;
+    bool delivered = false;
+    bool edited = false;
+    bool told = false;
+    bool written = false;
+    bool filled = false;
+    SessionId session = 0;
+  };
+
+  class OwnerWorld : private capture::StillPort,
+                     private capture::OverlayPort,
+                     private capture::ClipboardPort,
+                     private capture::EncodePort,
+                     private capture::FilePort,
+                     private capture::CaptureShell {
+  public:
+    explicit OwnerWorld(unsigned seed) : m_dice(seed) {
+      m_owner = std::make_unique<capture::CaptureSession>(capture::CapturePorts{
+          .still = *this, .overlay = *this, .clipboard = *this, .encoder = *this, .files = *this, .shell = *this
+      });
+    }
+
+    ~OwnerWorld() override { m_owner.reset(); }
+    OwnerWorld(const OwnerWorld&) = delete;
+    OwnerWorld& operator=(const OwnerWorld&) = delete;
+
+    void run(int steps) {
+      for (int step = 0; step < steps && g_failures == 0; ++step) {
+        randomStep();
+        checkInvariants();
+      }
+      // Some runs end with the owner gone while replies are still on their way.
+      if (m_dice.chance(20)) {
+        abandon();
+        return;
+      }
+      while (!m_pending.empty() && g_failures == 0) {
+        answerOne();
+        checkInvariants();
+      }
+      if (g_failures == 0) {
+        checkEnd();
+      }
+    }
+
+    [[nodiscard]] int dropped() const { return m_dropped; }
+    [[nodiscard]] int abandoned() const { return m_abandoned; }
+
+  private:
+    using StillDone = std::function<void(std::optional<capture::StillFailure>)>;
+
+    class FakeStill final : public capture::HeldStill {
+    public:
+      FakeStill(OwnerWorld& world, int serial) : m_world(world), m_serial(serial) {}
+      ~FakeStill() override { m_world.released(m_serial); }
+      void read(const Target& target, bool /*pointer*/, bool /*toggle*/, std::function<void(Pictures)> done) override {
+        m_world.read(m_serial, std::holds_alternative<EachScreenTarget>(target), std::move(done));
+      }
+      void addOverlay(wl_surface* /*surface*/) override {}
+
+    private:
+      OwnerWorld& m_world;
+      int m_serial;
+    };
+
+    struct Pending {
+      Request request;
+      int serial;
+      std::function<void()> answer;
+    };
+
+    static capture::Picture pictureOf(int serial, std::string output) {
+      return {
+          .output = std::move(output),
+          .image = {.image = {.width = serial, .height = 1, .yInvert = false, .rgba = {}}, .alternative = {}},
+      };
+    }
+
+    capture::CaptureJob newJob(Outputs outputs) {
+      const int serial = ++m_serial;
+      m_jobs[serial].outputs = outputs;
+      return {
+          .outputs = outputs,
+          .pointer = m_dice.chance(50),
+          .settings = std::make_shared<const capture::CaptureSettings>(capture::CaptureSettings{serial}),
+          .path = std::nullopt,
+          .done = [this, serial](bool delivered) {
+            ++m_jobs[serial].reports;
+            m_jobs[serial].delivered = delivered;
+          },
+      };
+    }
+
+    void randomStep() {
+      const unsigned roll = m_dice.pick(100);
+      if (roll < 50 && !m_pending.empty()) {
+        answerOne();
+      } else if (roll < 68) {
+        const SessionId last = m_owner->state().lastSession;
+        capture::CaptureJob job = newJob(m_dice.randomOutputs());
+        const int serial = job.settings->serial;
+        m_owner->print(m_dice.randomKind(), std::move(job));
+        if (m_owner->state().lastSession == last) {
+          ++m_dropped;
+          check(m_jobs[serial].reports == 1 && !m_jobs[serial].delivered, "a print that started nothing has no report");
+          m_jobs.erase(serial);
+        }
+      } else if (roll < 74) {
+        Outputs outputs = m_dice.randomOutputs();
+        outputs.editor = false;
+        capture::CaptureJob job = newJob(outputs);
+        const int serial = job.settings->serial;
+        // The editor's picture comes with its file name.
+        if (outputs.file) {
+          job.path = std::filesystem::path("/shots") / std::to_string(serial);
+        }
+        m_owner->deliver(pictureOf(serial, {}).image.image, std::move(job));
+      } else if (roll < 77) {
+        m_owner->screenLocked();
+      } else if (roll < 80) {
+        if (const auto holder = stillHolder(m_owner->state().phase)) {
+          m_owner->cancelled(*holder);
+        }
+      } else if (roll < 84) {
+        // The compositor gives up on a still, also one that it had already handed over.
+        if (!m_stills.empty()) {
+          const StillDone done = m_stills.begin()->second;
+          done(
+              capture::StillFailure{
+                  .locked = m_dice.chance(20), .screenRemoved = m_dice.chance(20), .reason = "compositor"
+              }
+          );
+        }
+      } else {
+        repeat();
+      }
+    }
+
+    // An answer that was already given comes again.
+    void repeat() {
+      if (!m_answered.empty()) {
+        m_answered[m_dice.pick(static_cast<unsigned>(m_answered.size()))]();
+      }
+      if (m_dice.chance(30)) {
+        const SessionId id = m_dice.pick(static_cast<unsigned>(m_owner->state().lastSession) + 4);
+        if (stillHolder(m_owner->state().phase) != id) {
+          m_owner->cancelled(id);
+          m_owner->selected(id, m_dice.randomTarget());
+        }
+      }
+    }
+
+    void answerOne() {
+      const auto at = m_dice.pick(static_cast<unsigned>(m_pending.size()));
+      const std::function<void()> answer = std::move(m_pending[at].answer);
+      m_pending.erase(m_pending.begin() + static_cast<std::ptrdiff_t>(at));
+      answer();
+    }
+
+    void abandon() {
+      std::vector<std::function<void()>> late = m_answered;
+      for (const Pending& pending : m_pending) {
+        // A still's own callbacks end with it.
+        if (pending.request != Request::Still && pending.request != Request::ReadBack) {
+          late.push_back(pending.answer);
+        }
+      }
+      m_abandoned += late.empty() ? 0 : 1;
+      m_owner.reset();
+      check(m_stills.empty() && m_overlays.empty(), "a still or an overlay outlived the owner");
+      m_gone = true;
+      for (const auto& answer : late) {
+        answer();
+      }
+    }
+
+    void alive(const char* port) { check(!m_gone, std::string("a port was called without an owner: ") + port); }
+
+    // capture::StillPort
+    std::unique_ptr<capture::HeldStill> take(bool /*pointer*/, bool /*toggle*/, StillDone done) override {
+      alive("take");
+      const SessionId session = m_owner->state().lastSession;
+      // The job of this Print is the newest one.
+      const int serial = m_serial;
+      m_jobs[serial].session = session;
+      m_stills[serial] = done;
+      m_pending.push_back({Request::Still, serial, [this, serial, done] {
+                             const bool ok = m_dice.chance(80);
+                             const auto answer = [this, serial, done, ok] {
+                               if (m_stills.contains(serial)) {
+                                 done(ok ? std::nullopt : std::optional(capture::StillFailure{.reason = "still"}));
+                               }
+                             };
+                             answer();
+                             m_answered.push_back(answer);
+                           }});
+      return std::make_unique<FakeStill>(*this, serial);
+    }
+
+    void released(int serial) {
+      m_stills.erase(serial);
+      std::erase_if(m_pending, [serial](const Pending& p) {
+        return p.serial == serial && (p.request == Request::Still || p.request == Request::ReadBack);
+      });
+    }
+
+    void read(int serial, bool each, std::function<void(capture::HeldStill::Pictures)> done) {
+      m_pending.push_back({Request::ReadBack, serial, [this, serial, each, done] {
+                             capture::HeldStill::Pictures pictures = std::unexpected(std::string("read"));
+                             if (m_dice.chance(80)) {
+                               pictures = std::vector{pictureOf(serial, each ? "DP-1" : "")};
+                             }
+                             done(std::move(pictures));
+                           }});
+    }
+
+    // capture::OverlayPort
+    void show(SessionId session, PickMode /*mode*/, capture::HeldStill& /*still*/) override {
+      alive("show");
+      m_overlays.insert(session);
+      m_pending.push_back({Request::Overlay, 0, [this, session] {
+                             const bool picked = m_dice.chance(80);
+                             const Target target = m_dice.randomTarget();
+                             const std::optional<Outputs> outputs =
+                                 m_dice.chance(30) ? std::optional(m_dice.randomOutputs()) : std::nullopt;
+                             const auto answer = [this, session, picked, target, outputs] {
+                               if (m_gone) {
+                                 return;
+                               }
+                               if (picked) {
+                                 m_owner->selected(session, target, outputs);
+                               } else {
+                                 m_owner->cancelled(session);
+                               }
+                             };
+                             answer();
+                             m_answered.push_back(answer);
+                           }});
+    }
+
+    void close(SessionId session) override {
+      check(m_overlays.erase(session) == 1, "closed an overlay that is not open");
+    }
+
+    void focus(SessionId session) override { check(m_overlays.contains(session), "focused a closed overlay"); }
+
+    // capture::ClipboardPort
+    std::expected<void, std::string> offer(SessionId session) override {
+      alive("offer");
+      check(session > m_newestOffer, "an older picture took the clipboard back");
+      m_newestOffer = session;
+      if (m_dice.chance(15)) {
+        return std::unexpected("clipboard");
+      }
+      m_selection = session;
+      m_content = 0;
+      return {};
+    }
+
+    void fill(SessionId session, std::shared_ptr<const std::vector<std::uint8_t>> png) override {
+      alive("fill");
+      // The offer of an older picture is over once a newer one is made.
+      if (m_selection != session) {
+        return;
+      }
+      check(png != nullptr && png->size() == 1, "nothing to paste");
+      m_content = png != nullptr && !png->empty() ? png->front() : 0;
+      for (auto& [serial, job] : m_jobs) {
+        if (job.session == session) {
+          check(m_content == static_cast<std::uint8_t>(serial), "the clipboard has another picture's pixels");
+          job.filled = true;
+        }
+      }
+    }
+
+    void end(SessionId session) override {
+      alive("end");
+      if (m_selection == session) {
+        m_selection = 0;
+      }
+    }
+
+    // capture::EncodePort
+    void encode(
+        ScreencopyImage image, const capture::CaptureJob& job, std::function<void(capture::EncodedPicture)> done
+    ) override {
+      alive("encode");
+      const int serial = job.settings->serial;
+      check(image.width == serial, "another job's picture is encoded");
+      m_jobs[serial].session = m_jobs[serial].session != 0 ? m_jobs[serial].session : m_owner->state().lastSession;
+      m_jobs[serial].outputs = job.outputs;
+      const Outputs outputs = job.outputs;
+      m_pending.push_back(
+          {Request::Encode, serial, [this, serial, outputs, done] {
+             capture::EncodedPicture encoded;
+             if (m_dice.chance(85)) {
+               if (outputs.clipboard) {
+                 encoded.png = std::make_shared<const std::vector<std::uint8_t>>(1, static_cast<std::uint8_t>(serial));
+               }
+               encoded.file = outputs.file ? std::to_string(serial) : std::string();
+             } else {
+               encoded.error = "encode";
+             }
+             const auto answer = [done, encoded] { done(encoded); };
+             answer();
+             m_answered.push_back(answer);
+           }}
+      );
+    }
+
+    // capture::FilePort
+    void write(const std::filesystem::path& path, std::string bytes, std::function<void(bool ok)> done) override {
+      alive("write");
+      const int serial = std::stoi(path.filename().string());
+      check(bytes == std::to_string(serial), "another picture's bytes in the file");
+      check(m_paths.insert(path).second, "a file is written twice");
+      check(m_owner->reserves(path), "the file's name is free while it is written");
+      m_pending.push_back({Request::File, serial, [this, serial, done] {
+                             const bool ok = m_dice.chance(80);
+                             m_jobs[serial].written = ok;
+                             const auto answer = [done, ok] { done(ok); };
+                             answer();
+                             m_answered.push_back(answer);
+                           }});
+    }
+
+    // capture::CaptureShell
+    std::optional<std::filesystem::path> filePath(const capture::CaptureJob& job, const Target& /*target*/) override {
+      alive("filePath");
+      if (!job.outputs.file) {
+        return std::nullopt;
+      }
+      return std::filesystem::path("/shots") / std::to_string(job.settings->serial);
+    }
+    void shutter(const Target& /*target*/) override { alive("shutter"); }
+    void pipe(const capture::CaptureJob& /*job*/, std::shared_ptr<const std::vector<std::uint8_t>> /*png*/) override {
+      alive("pipe");
+    }
+    void saved(const std::filesystem::path& path) override {
+      alive("saved");
+      check(m_jobs[std::stoi(path.filename().string())].written, "saved without a file");
+    }
+    void failed(SessionId session, Failure /*failure*/, const std::string& /*reason*/) override {
+      alive("failed");
+      for (auto& [serial, job] : m_jobs) {
+        if (job.session == session) {
+          check(!job.told, "two messages for one picture");
+          job.told = true;
+        }
+      }
+    }
+    void edit(std::vector<capture::Picture> pictures, capture::CaptureJob job) override {
+      alive("edit");
+      const int serial = job.settings->serial;
+      check(job.outputs.editor, "an editor that was not asked for");
+      check(!pictures.empty() && pictures.front().image.image.width == serial, "the editor got another picture");
+      m_jobs[serial].edited = true;
+    }
+
+    void checkInvariants() {
+      const State& state = m_owner->state();
+      std::set<SessionId> overlay;
+      if (const auto* selecting = std::get_if<Selecting>(&state.phase)) {
+        overlay.insert(selecting->session);
+      }
+      check(m_overlays == overlay, "the overlay does not follow the selection");
+      check(m_stills.size() == (stillHolder(state.phase) ? 1U : 0U), "live stills differ from the one that is needed");
+      for (const auto& [serial, job] : m_jobs) {
+        check(job.reports <= 1, "a job is reported twice");
+      }
+    }
+
+    void checkEnd() {
+      const State& state = m_owner->state();
+      // A selection or a still that nothing answers stays until the user ends it.
+      if (const auto holder = stillHolder(state.phase)) {
+        m_owner->cancelled(*holder);
+        checkInvariants();
+      }
+      check(std::holds_alternative<Idle>(m_owner->state().phase), "not at rest at the end");
+      check(m_stills.empty() && m_overlays.empty(), "a still or an overlay left");
+      check(m_selection == 0 || m_content != 0, "the clipboard is offered and never filled");
+      for (const auto& [serial, job] : m_jobs) {
+        const std::string which = " (job " + std::to_string(serial) + ")";
+        check(job.reports == (job.edited ? 0 : 1), "wrong number of reports" + which);
+        check(!job.written || job.delivered, "a written file is not reported as delivered" + which);
+        check(!job.filled || job.delivered, "a filled clipboard is not reported as delivered" + which);
+        const bool superseded = job.outputs.clipboard && m_newestOffer > job.session;
+        const bool nowhere = !job.outputs.clipboard && !job.outputs.file;
+        check(
+            !job.delivered || job.written || job.filled || superseded || nowhere,
+            "delivered without a place that has the picture" + which
+        );
+      }
+    }
+
+    Dice m_dice;
+    std::unique_ptr<capture::CaptureSession> m_owner;
+    bool m_gone = false;
+    int m_serial = 0;
+    std::map<int, Job> m_jobs;
+    std::map<int, StillDone> m_stills;
+    std::set<SessionId> m_overlays;
+    std::set<std::filesystem::path> m_paths;
+    std::vector<Pending> m_pending;
+    std::vector<std::function<void()>> m_answered;
+    SessionId m_newestOffer = 0;
+    // The session whose offer the clipboard is, and what a paste gets from it.
+    SessionId m_selection = 0;
+    std::uint8_t m_content = 0;
+    int m_dropped = 0;
+    int m_abandoned = 0;
+  };
+
+  void testOwner() {
+    int dropped = 0;
+    int abandoned = 0;
+    for (unsigned seed = 1; seed <= 3000 && g_failures == 0; ++seed) {
+      g_where = "owner seed " + std::to_string(seed);
+      OwnerWorld world(seed);
+      world.run(120);
+      dropped += world.dropped();
+      abandoned += world.abandoned();
+      if (g_failures != 0) {
+        std::println(stderr, "owner failed with seed {}", seed);
+      }
+    }
+    g_where = "owner coverage";
+    check(g_failures != 0 || (dropped > 0 && abandoned > 0), "a path never happened");
   }
 
 } // namespace
@@ -927,6 +1390,9 @@ int main() {
   testTable();
   testOtherSessions();
   testDeliveryMessages();
+  testReadBack();
+  testClipboardOrder();
+  testOwner();
   if (g_failures != 0) {
     std::println(stderr, "{} failures", g_failures);
   }

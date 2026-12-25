@@ -82,7 +82,13 @@ const dsk_still_v1_listener StillRequest::kListener = {
       auto* self = static_cast<StillRequest*>(data);
       self->m_planes.clear();
       self->m_pending = {};
-      self->finish(Failed{failureText(reason)});
+      self->finish(
+          Failed{
+              .reason = failureText(reason),
+              .locked = reason == DSK_STILL_V1_FAILURE_LOCKED,
+              .screenRemoved = reason == DSK_STILL_V1_FAILURE_SCREEN_REMOVED,
+          }
+      );
     },
 };
 

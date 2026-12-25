@@ -2178,10 +2178,6 @@
           "description": "Wzór strftime bez rozszerzenia (dodawane jest .png); użyj %s dla uniksowego znacznika czasu",
           "label": "Wzór nazwy pliku"
         },
-        "screenshot-freeze-screen": {
-          "description": "Uchwycenie pulpitu przed wyborem obszaru, aby zawartość pozostała nieruchoma",
-          "label": "Zatrzymaj ekran"
-        },
         "screenshot-pipe-command": {
           "label": "Polecenie potoku",
           "placeholder": "swappy -f -"

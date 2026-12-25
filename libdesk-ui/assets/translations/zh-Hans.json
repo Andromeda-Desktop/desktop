@@ -3473,10 +3473,6 @@
           "description": "保存截图所使用的文件格式；剪贴板复制和管道命令始终接收 PNG 格式",
           "label": "文件格式"
         },
-        "screenshot-freeze-screen": {
-          "description": "框选区域前冻结画面，使动态内容保持静止",
-          "label": "冻结画面"
-        },
         "screenshot-output": {
           "description": "在截图后或在标注编辑器中点击“完成”时执行的操作"
         },

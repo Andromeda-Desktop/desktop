@@ -2947,10 +2947,6 @@
           "description": "strftime-mønster utan filtype (.png er lagt til); bruk %s for unix-epok",
           "label": "Mønster for filnamn"
         },
-        "screenshot-freeze-screen": {
-          "description": "Tak opp skrivebordet før områdeval slik at innhald som rører på seg sit stille",
-          "label": "Frys skjermen"
-        },
         "screenshot-pipe-command": {
           "label": "Røyra kommando",
           "placeholder": "swappy -f -"

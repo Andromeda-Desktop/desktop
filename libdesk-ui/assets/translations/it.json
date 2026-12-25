@@ -3429,10 +3429,6 @@
           "description": "Pattern strftime senza estensione (viene aggiunto .png); usa %s per l'epoch unix",
           "label": "Pattern nome file"
         },
-        "screenshot-freeze-screen": {
-          "description": "Prima della cattura congela lo schermo per bloccare il contenuto",
-          "label": "Congela schermo"
-        },
         "screenshot-output": {
           "description": "Azioni applicate dopo la cattura, o quando scegli \"Fine\" nell'editor annotazioni."
         },

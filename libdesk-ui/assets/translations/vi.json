@@ -3027,10 +3027,6 @@
           "description": "Mẫu strftime không có phần mở rộng (.png sẽ được thêm vào); sử dụng %s cho unix epoch",
           "label": "Mẫu tên tệp"
         },
-        "screenshot-freeze-screen": {
-          "description": "Chụp màn hình nền trước khi chọn vùng để nội dung đang di chuyển được giữ nguyên",
-          "label": "Đóng băng màn hình"
-        },
         "screenshot-pipe-command": {
           "label": "Lệnh đường ống",
           "placeholder": "swappy -f -"
