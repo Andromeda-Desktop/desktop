@@ -244,6 +244,33 @@ namespace {
     check(longer && longer->range == Range{9, 13}, "a time typed after plain words still counts");
   }
 
+  void bareHours() {
+    const std::time_t now = local(kToday, 14, 0);
+    const Date next = plus(kToday, 1);
+    for (int hour = 0; hour < 24; ++hour) {
+      const minutes meant(60 * (hour >= 1 && hour <= 6 ? hour + 12 : hour));
+      const std::string at = "at " + std::to_string(hour);
+      for (const Clock& clock : {k24, k12}) {
+        expect("call mum tomorrow " + at, now, "tomorrow " + at, {next, meant}, clock);
+        expect("call mum " + at + " tomorrow", now, at + " tomorrow", {next, meant}, clock);
+      }
+      // Today it is the next one that comes.
+      const minutes today = hour >= 1 && hour < 12 && hour + 12 > 14 ? minutes(60 * (hour + 12)) : meant;
+      expect("today " + at, now, "today " + at, {kToday, today});
+    }
+    expect("today at 9", local(kToday, 8, 0), "today at 9", {kToday, minutes(9 * 60)});
+    expect("tomorrow at 04", now, "tomorrow at 04", {next, minutes(4 * 60)});
+    expect("friday at 4, bring the plan", now, "friday at 4", {next, minutes(16 * 60)});
+    expect("3 jan at 10 about rent", now, "3 jan at 10", {date(2027, 1, 3), minutes(10 * 60)});
+    expect("in 3 days at 5", now, "in 3 days at 5", {plus(kToday, 3), minutes(17 * 60)});
+    // An address, a count, and words that only look like a day keep their number.
+    expect("tomorrow at 4 Baker Street", now, "tomorrow", {next, {}});
+    expect("tomorrow at 24", now, "tomorrow", {next, {}});
+    expect("tomorrow 4", now, "tomorrow", {next, {}});
+    expect("tomorrow at 1630", now, "tomorrow", {next, {}});
+    refuse("the sun at 4", now);
+  }
+
   void rangesMove() {
     g_case = "ranges";
     const Range word{5, 9};
@@ -300,6 +327,7 @@ int main() {
   datesAndTheYear();
   fromNow();
   lastOneCounts();
+  bareHours();
   rangesMove();
   wordsStayWords();
   clockChanges();

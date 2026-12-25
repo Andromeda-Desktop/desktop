@@ -208,7 +208,35 @@ namespace desk::notes {
         return m_tokens[i].core.size() <= most ? number(m_tokens[i].core) : std::nullopt;
       }
 
-      // A clock time needs a colon or a half of the day: a number alone is never a time.
+      // `at 4`, a time only beside a day that is sure to be one: 1 to 6 are the afternoon, and today takes the half of
+      // the day that is still ahead. Before a name or a number it is part of an address or a count.
+      [[nodiscard]] std::optional<Time> bareHourAt(std::size_t i, const Date& date) const {
+        if (!is(i, m_words.at) || !joins(i)) {
+          return std::nullopt;
+        }
+        const std::string_view digits = m_tokens[i + 1].core;
+        const std::optional<int> hour = digitsAt(i + 1, 2);
+        if (!hour || *hour > 23) {
+          return std::nullopt;
+        }
+        if (joins(i + 1) && !m_tokens[i + 2].core.empty()) {
+          const char next = m_tokens[i + 2].core.front();
+          if ((next >= 'A' && next <= 'Z') || (next >= '0' && next <= '9')) {
+            return std::nullopt;
+          }
+        }
+        minutes at = std::chrono::hours(*hour);
+        if (*hour >= 1 && *hour < 12 && digits.front() != '0') {
+          const minutes later = at + std::chrono::hours(12);
+          const minutes now = std::chrono::hours(m_local.tm_hour) + minutes(m_local.tm_min);
+          if (*hour <= 6 || (date == m_today && at <= now && later > now)) {
+            at = later;
+          }
+        }
+        return Time{at, i + 2};
+      }
+
+      // Otherwise a clock time needs a colon or a half of the day: a number alone is never a time.
       [[nodiscard]] std::optional<Time> timeAt(std::size_t i) const {
         if (is(i, m_words.at)) {
           if (!joins(i)) {
@@ -342,7 +370,11 @@ namespace desk::notes {
           // `3 Jan. at 8:00`: the point of a shortened month ends nothing.
           const bool shortened = named(day->next - 1, m_words.shortMonths).has_value();
           if (day->next < m_tokens.size() && joins(day->next - 1, shortened ? ".," : ",")) {
-            if (const auto time = timeAt(day->next)) {
+            auto time = timeAt(day->next);
+            if (!time && !day->needsTime) {
+              time = bareHourAt(day->next, day->when.date);
+            }
+            if (time) {
               return Day{.when = {day->when.date, time->at}, .needsTime = false, .whole = true, .next = time->next};
             }
           }
@@ -352,6 +384,14 @@ namespace desk::notes {
         }
         const auto time = timeAt(i);
         if (!time) {
+          // `at 4 tomorrow`
+          if (is(i, m_words.at) && joins(i) && joins(i + 1)) {
+            if (const auto day = dayAt(i + 2); day && !day->whole && !day->needsTime) {
+              if (const auto hour = bareHourAt(i, day->when.date)) {
+                return Day{.when = {day->when.date, hour->at}, .needsTime = false, .whole = true, .next = day->next};
+              }
+            }
+          }
           return std::nullopt;
         }
         if (time->next < m_tokens.size() && joins(time->next - 1, ",")) {
