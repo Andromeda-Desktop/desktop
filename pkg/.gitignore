@@ -4,6 +4,7 @@
 !deb-build.sh
 !andromeda-link.install
 !andromeda-compositor.install
+!andromeda-power.install
 !wallpapers/
 wallpapers/*
 !wallpapers/PKGBUILD
