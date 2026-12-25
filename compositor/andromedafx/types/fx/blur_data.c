@@ -95,6 +95,17 @@ struct blur_data blur_data_ungraded(const struct blur_data* blur_data) {
   };
 }
 
+struct blur_data blur_data_role_glass_live(const struct blur_data* applied) {
+  struct blur_data role = blur_data_ungraded(applied);
+  if (!is_scene_blur_enabled(&role)) {
+    // A 2 x 2 average: the sharp backdrop would need a full-size copy allocated in the middle of the fade that starts
+    // without a blur.
+    role.num_passes = 1;
+    role.radius = 0.01f;
+  }
+  return role;
+}
+
 float blur_data_sigma(const struct blur_data* blur_data) {
   // The variance the downsample and upsample kernels (blur1.frag, blur2.frag) add over all passes, plus that of their
   // bilinear reads: within 0.35 px of the drawn step response at every size.
