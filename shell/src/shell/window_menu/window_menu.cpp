@@ -176,7 +176,7 @@ shell::window_menu::WindowNow WindowMenu::windowNow() const {
     now.x = window->x;
     now.y = window->y;
     // A rule counts from the space between the bar and the dock, not from the edge of the display.
-    if (const auto outputs = m_platform->andromedaRuntime().requestCommand("outputs"); outputs && outputs->is_array()) {
+    if (const auto outputs = m_platform->andromedaRuntime().commandResult("outputs"); outputs && outputs->is_array()) {
       for (const auto& output : *outputs) {
         const auto area = output.find("usable_area");
         if (output.value("name", std::string{}) == it->output && area != output.end() && area->is_object()) {

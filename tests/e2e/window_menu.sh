@@ -3,7 +3,8 @@
 #   - the shell opens no menu at the click, or Escape does not close it and give the window its focus back,
 #   - "Keep on top" does not pin the window,
 #   - "Open on workspace 2" under "Always for" writes no rule, or the app's next window opens elsewhere,
-#   - a second click on the same row leaves the rule.
+#   - a second click on the same row leaves the rule,
+#   - "Open in this place" puts the app's next window anywhere but where this one is.
 # Writes a picture of the menu in light and dark to $OUT (default ./artifacts/window-menu).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/window-menu}
@@ -79,5 +80,13 @@ with_noctalia '
   always off
   no_rule() { ! rule | grep -q window_rule; }
   wait_for "a second click left the rule: $(rule)" no_rule
+
+  open_menu
+  keys Up Up Right Down Down Return
+  place_rule() { rule | grep -q "default_position"; }
+  wait_for "no rule for the place" place_rule
+  open_window Third
+  at() { echo "$(field "$1" x),$(field "$1" y)"; }
+  [[ $(at Third) == "$(at First)" ]] || { echo "FAIL: the next window opened at $(at Third), not at $(at First)" >&2; exit 1; }
 '
 echo "PASS: a title bar's menu opens, acts on its window and keeps a rule for its app; artifacts: $OUT"
