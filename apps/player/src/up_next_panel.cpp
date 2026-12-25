@@ -25,8 +25,6 @@
 namespace {
   constexpr float kRing = 2.0F;
   constexpr float kBadgeAlpha = 0.85F;
-  // A notch of the wheel moves by one picture.
-  constexpr float kWheelStep = Tokens::componentPlayerPreviewWidth + Tokens::spaceP12;
 
   std::string subtitle(const std::vector<std::string>& queue) {
     const auto folder = std::filesystem::path(queue.front()).parent_path();
@@ -84,7 +82,8 @@ UpNextPanel::UpNextPanel(float scale, float width, const std::vector<std::string
     if (data.axisSource == AxisSource::Finger || data.axis != PointerAxis::Vertical || !m_scroll->scrollable()) {
       return false;
     }
-    m_scroll->scrollBy(data.scrollDelta(kWheelStep * m_scale), data.axisLines);
+    const float picture = (Tokens::componentPlayerPreviewWidth + Tokens::spaceP12) * m_scale; // a notch of the wheel moves by one
+    m_scroll->scrollBy(data.scrollDelta(picture), data.axisLines);
     return true;
   });
   m_tiles.resize(queue.size());

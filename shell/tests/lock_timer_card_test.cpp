@@ -1,6 +1,6 @@
 // Draws the lock screen's timer card offscreen, counting and ended. Measured on the drawn pixels: the text's ink and the
 // ring share one centre line, and the space at both ends is the same. Also the answers' hit areas, what the card says
-// with and without the name, and the trip over D-Bus.
+// with and without the name, an alarm that rings on the same card, and the trips over D-Bus.
 // LOCK_TIMER_CARD_SHOTS=dir also writes each state there as raw RGBA (name-WxH.rgba).
 #include "i18n/i18n_service.h"
 #include "render/core/renderer.h"
@@ -8,6 +8,7 @@
 #include "render/render_context.h"
 #include "render/render_target.h"
 #include "render/scene/rect_node.h"
+#include "shell/lockscreen/lock_alarm_wire.h"
 #include "shell/lockscreen/lock_timer_card.h"
 #include "shell/lockscreen/lock_timer_wire.h"
 #include "tests/test_check.h"
@@ -189,9 +190,28 @@ int main() {
     TEST_CHECK(card.hitTest(20.0F + 16.0F, buttonY) == LockTimerCard::Hit::Stop);
     TEST_CHECK(card.hitTest(20.0F + 15.0F, buttonY) == LockTimerCard::Hit::None);
     TEST_CHECK(card.hitTest(kStageW * 0.5F, buttonY) == LockTimerCard::Hit::None);
-    TEST_CHECK(card.hitTest(420.0F - 17.0F, buttonY) == LockTimerCard::Hit::AddMinute);
+    TEST_CHECK(card.hitTest(420.0F - 17.0F, buttonY) == LockTimerCard::Hit::Later);
     TEST_CHECK(card.hitTest(420.0F - 15.0F, buttonY) == LockTimerCard::Hit::None);
     TEST_CHECK(card.hitTest(100.0F, kBottom - 2.0F) == LockTimerCard::Hit::None);
+
+    // An alarm that rings goes before the timer: its name only when names may show, and its own second answer.
+    const std::vector<LockAlarm> rings{{.id = 4, .name = "Wake up", .time = state.timer->end.wall, .snooze = 9}};
+    TEST_CHECK(lock_alarm_wire::decode(lock_alarm_wire::encode(rings)) == rings);
+    state.alarm = rings.front();
+    card.setState(state);
+    TEST_CHECK(card.blockHeight() == 32.0F + 136.0F && card.shown() && !card.nextChange(now).has_value());
+    const Picture alarm = draw("6-alarm");
+    TEST_CHECK((texts(root) == std::vector<std::string>{"Wake up", "14:30", "Stop", "Snooze 9 min"}));
+    TEST_CHECK(centred(alarm, {20.0F + 16.0F + 48.0F + 8.0F, top + 2.0F, 24.0F, 76.0F}, top + 16.0F + 24.0F));
+    TEST_CHECK(card.hitTest(420.0F - 17.0F, buttonY) == LockTimerCard::Hit::Later);
+    // Without a snooze Stop has the whole width.
+    state.showName = false;
+    state.alarm->snooze = 0;
+    card.setState(state);
+    draw("7-alarm-hidden-name");
+    TEST_CHECK((texts(root) == std::vector<std::string>{"Alarm", "14:30", "Stop"}));
+    TEST_CHECK(card.hitTest(420.0F - 17.0F, buttonY) == LockTimerCard::Hit::Stop);
+    state.alarm.reset();
     now.boot += 1h;
   }
   target.destroy();

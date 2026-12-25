@@ -7,6 +7,7 @@
 #include "shell/panel/panel_manager.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_pages.h"
+#include "shell/settings/settings_places.h"
 #include "shell/settings/settings_search.h"
 #include "util/string_utils.h"
 
@@ -66,6 +67,29 @@ std::optional<LauncherControl> launcher::settingControl(const settings::SettingE
 std::string SettingsProvider::displayName() const { return i18n::tr("launcher.browser.actions.settings"); }
 
 namespace {
+  LauncherResult pageResult(const settings::SettingsPage& page, double score) {
+    return {
+        .id = std::string(page.id),
+        .title = i18n::tr(settings::settingsPageLabelKey(page)),
+        .subtitle = i18n::tr("launcher.browser.actions.settings") + " · "
+            + i18n::tr(settings::settingsPageGroupLabelKey(page.group)),
+        .glyphName = std::string(page.glyph),
+        .score = score,
+    };
+  }
+
+  // A row its page draws by hand: it opens in the window.
+  LauncherResult placeResult(const settings::SettingsPlace& place, double score) {
+    const auto& page = *settings::settingsPageFromId(place.page);
+    return {
+        .id = settings::settingsPlaceId(place),
+        .title = settings::settingsPlaceTitle(place),
+        .subtitle = i18n::tr("launcher.browser.actions.settings") + " · " + i18n::tr(settings::settingsPageLabelKey(page)),
+        .glyphName = std::string(page.glyph),
+        .score = score,
+    };
+  }
+
   LauncherResult entryResult(const settings::SettingEntry& entry, bool changeable, double score) {
     const auto& page = settings::settingsPageForEntry(entry);
     const std::string pageTitle = i18n::tr(settings::settingsPageLabelKey(page));
@@ -86,7 +110,6 @@ std::vector<LauncherResult> launcher::settingsResults(
 ) {
   std::vector<LauncherResult> results;
   const auto query = settings::normalizedSettingQuery(text);
-  const std::string kind = i18n::tr("launcher.browser.actions.settings");
   for (const auto& page : settings::settingsPages()) {
     if (!page.inSidebar) {
       continue;
@@ -96,16 +119,18 @@ std::vector<LauncherResult> launcher::settingsResults(
     if (name.contains(query) || page.id.contains(query)) {
       const bool exact = name == query || page.id == query;
       const bool prefix = name.starts_with(query) || page.id.starts_with(query);
-      results.push_back({
-          .id = std::string(page.id),
-          .title = title,
-          .subtitle = kind + " · " + i18n::tr(settings::settingsPageGroupLabelKey(page.group)),
-          .glyphName = std::string(page.glyph),
-          .score = exact ? 1700.0 : prefix ? 1550.0 : 5.0,
-      });
+      results.push_back(pageResult(page, exact ? 1700.0 : prefix ? 1550.0 : 5.0));
     }
   }
   if (!query.empty()) {
+    for (const auto& [place, rank] : settings::matchPlaces(text)) {
+      if (!place->label.empty()) {
+        results.push_back(placeResult(*place, rank == 0 ? 1600.0 : rank == 1 ? 1300.0 : 5.0 - rank));
+      } else if (!std::ranges::contains(results, place->page, &LauncherResult::id)
+                 && settings::settingsPageFromId(place->page)->inSidebar) {
+        results.push_back(pageResult(*settings::settingsPageFromId(place->page), 1.0));
+      }
+    }
     for (const auto& hit : settings::matchSettings(registry, config, text)) {
       if (results.size() >= 50) {
         break;
@@ -141,6 +166,9 @@ std::vector<LauncherResult> SettingsProvider::query(std::string_view text) const
 }
 
 std::optional<LauncherResult> SettingsProvider::resultById(const std::string& id) const {
+  if (const auto* place = settings::settingsPlaceFromId(id); place != nullptr) {
+    return placeResult(*place, 0.0);
+  }
   if (!id.starts_with(kEntry)) {
     return resultWithId(launcher::settingsResults({}, m_config.config(), {}, false), id);
   }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "index_db.h"
+#include "roots.h"
 
 #include <sys/types.h>
 
@@ -10,6 +11,7 @@
 #include <map>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace andromeda::index {
@@ -28,10 +30,15 @@ namespace andromeda::index {
 
     // Sets the watches; returns the inotify fd to poll, or -1.
     int start();
+    // Follows drives that were mounted or unmounted, after start(). A new root is filled by flush(). An opened drive is
+    // found by name only: reading its files for their text would keep it busy, and a busy drive cannot be ejected.
+    void setRoots(const SearchRoots& roots);
     // Reads pending inotify events (non-blocking) and marks their folders dirty.
     void readEvents();
-    // Rescans the dirty folders.
-    void flush();
+    // Rescans dirty folders, those on opened drives last, until none is left (true) or the budget is spent.
+    bool flush(std::chrono::milliseconds budget = std::chrono::milliseconds::max());
+    // What flush() would read next is on an opened drive.
+    [[nodiscard]] bool readsOpenedDrive() const { return !m_dirty.empty() && m_dirty.begin()->first.first; }
     // Rescans every indexed folder whose time on disk differs from the index (the fallback for unwatched folders
     // and for a full event queue).
     void sweep();
@@ -54,17 +61,26 @@ namespace andromeda::index {
     struct Root {
       std::string path;
       dev_t device = 0;
+      bool opened = false;
     };
+    // `added`: seen for the first time, so it keeps its watch only when it changed lately.
+    struct Dirty {
+      std::string path;
+      bool added = false;
+    };
+    void addRoot(const std::filesystem::path& path, bool opened);
+    void markDirty(std::int64_t id, const std::string& path, bool added = false);
+    void markChanged();
     // The longest root that holds path.
     [[nodiscard]] const Root* rootOf(const std::string& path) const;
-    void rescan(std::int64_t id, const std::string& path);
+    void rescan(std::int64_t id, const Dirty& folder);
 
     IndexDb& m_db;
     std::vector<Root> m_roots;
     int m_fd = -1;
     std::unordered_map<int, Watched> m_byWatch;
     std::unordered_map<std::int64_t, int> m_watchOf;
-    std::map<std::int64_t, std::string> m_dirty; // folder id -> path
+    std::map<std::pair<bool, std::int64_t>, Dirty> m_dirty; // by "on an opened drive", then folder id
     enum class SweepState : std::uint8_t { Idle, Running };
     SweepState m_sweep = SweepState::Idle;
     std::vector<Folder> m_sweepFolders; // Running: the folders at beginSweep; m_sweepNext is the next to compare

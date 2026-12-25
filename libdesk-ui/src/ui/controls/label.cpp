@@ -670,7 +670,7 @@ LayoutSize Label::measureWithConstraints(Renderer& renderer, const LayoutConstra
   } else if (m_measuredLineCount > 0 && metrics.lineCount != m_measuredLineCount) {
     kLog.warn(
         "label '{}': line count changed between measure ({}) and arrange ({}); wrap budgets diverged",
-        m_sensitive ? std::string_view("(sensitive)") : std::string_view(m_plainText),
+        Private{m_plainText},
         m_measuredLineCount, metrics.lineCount
     );
   }

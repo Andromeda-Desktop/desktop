@@ -1,8 +1,16 @@
 #include "dbus/andromeda/system_health_service.h"
 #include "dbus/logind/power_config_service.h"
+#include "config/config_service.h"
+#include "shell/settings/settings_content.h"
 #include "shell/settings/settings_pages.h"
+#include "shell/settings/settings_search.h"
+#include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_window.h"
+#include "ui/controls/flex.h"
+#include "ui/controls/label.h"
+#include "ui/style.h"
 
+#include <string>
 #include <utility>
 #include <variant>
 
@@ -127,5 +135,66 @@ void SettingsWindow::openSearchResult(const settings::SettingEntry& entry) {
   if (!entry.detail.empty()) {
     openDetail(entry.detail);
     m_highlightKey = settings::settingEntryKey(entry);
+  }
+}
+
+void SettingsWindow::openPlace(const settings::SettingsPlace& place) {
+  navigateTo(std::string(place.page), {}, place.label.empty() ? std::string{} : settings::settingsPlaceId(place));
+}
+
+void SettingsWindow::openFirstSearchResult() {
+  if (m_searchQuery.empty() || m_config == nullptr) {
+    return;
+  }
+  const auto results = settings::searchSettings(m_settingsRegistry, m_config->config(), m_searchQuery);
+  if (results.empty()) {
+    return;
+  }
+  if (const auto* place = std::get_if<settings::PlaceHit>(&results.front())) {
+    openPlace(*place->place);
+  } else {
+    openSearchResult(*std::get<settings::SearchHit>(results.front()).entry);
+  }
+}
+
+void SettingsWindow::highlightPlace(const settings::SettingsContentContext& ctx) {
+  const auto* place = settings::settingsPlaceFromId(m_highlightKey);
+  if (place == nullptr || m_contentContainer == nullptr) {
+    return;
+  }
+  const std::string title = settings::settingsPlaceTitle(*place);
+  const auto labelOf = [&title](this const auto& self, Node& node) -> Label* {
+    if (auto* label = dynamic_cast<Label*>(&node); label != nullptr && label->text() == title) {
+      return label;
+    }
+    for (const auto& child : node.children()) {
+      if (Label* found = self(*child); found != nullptr) {
+        return found;
+      }
+    }
+    return nullptr;
+  };
+  Label* label = nullptr;
+  // The page's own title comes first and can read the same as a row ("Sound", "Language").
+  const auto& blocks = m_contentContainer->children();
+  for (std::size_t i = 1; i < blocks.size() && label == nullptr; ++i) {
+    label = labelOf(*blocks[i]);
+  }
+  if (label == nullptr) {
+    return; // hidden on this computer
+  }
+  Flex* row = nullptr;
+  for (Node* node = label->parent(); node != nullptr && node != m_contentContainer; node = node->parent()) {
+    if (auto* flex = dynamic_cast<Flex*>(node);
+        flex != nullptr && flex->direction() == FlexDirection::Horizontal && flex->hasCover()) {
+      row = flex;
+      break;
+    }
+  }
+  ctx.setScrollTarget(row != nullptr ? static_cast<Node*>(row) : label);
+  if (row != nullptr) {
+    row->setFill(settings::selectionStyle().highlightFill);
+    row->setRadius(Style::scaledRadiusMd(ctx.scale));
+    ctx.fadeHighlight(*row);
   }
 }
