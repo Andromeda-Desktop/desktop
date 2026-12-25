@@ -10,6 +10,7 @@ set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/link-calls}
 source "$(dirname "$0")/lib.sh"
 LINK_BIN=${LINK_BIN:-$ROOT/link/target/debug}
+export POINTER=${POINTER:-$ROOT/compositor/build-debug/tests/pointer-client}
 rm -rf "$OUT"
 boot_headless 1
 
@@ -58,6 +59,22 @@ with_noctalia '
   wait_for "the active call has no end button" activity_is "*||phone-off"
   sleep 1
   grim "$OUT/call-active.png"
+  # The phone page of Control Center has the call too, and its Hang up reaches the phone.
+  hang_up_at() {
+    grim "$OUT/call-page.png" &&
+      magick "$OUT/call-page.png" -colorspace Gray -resize 300% "$OUT/ocr.png" &&
+      HANG=$(tesseract "$OUT/ocr.png" - --psm 11 tsv 2> /dev/null | awk "tolower(\$12) == \"hang\" {print int((\$7 + \$9 / 2) / 3), int((\$8 + \$10 / 2) / 3); exit}") &&
+      [[ -n $HANG ]]
+  }
+  msg panel-open control-center detail-phone > /dev/null
+  poll_for 10 hang_up_at || fail "the phone page has no Hang up during a call"
+  declines() { grep -c "\"action\":\"decline\"" "$OUT/hold.jsonl" || true; }
+  before=$(declines)
+  "$POINTER" 1280 720 move $HANG pause 300 click 272 pause 200 > /dev/null
+  hung_up() { [[ $(declines) -gt $before ]]; }
+  wait_for "Hang up did not reach the phone" hung_up
+  msg panel-close > /dev/null
+  step "active call: the phone page shows it, and Hang up reached the phone"
   say "call {\"state\":\"idle\"}"
   wait_for "the desktop player was not resumed after the call" player_calls Play 1
   step "call answered then ended: desktop player resumed"
@@ -68,7 +85,8 @@ with_noctalia '
   sleep 1 # real time: the island morphs and paints
   grim "$OUT/call-ringing-number.png"
   [[ $(msg live-activity-action primary) == ok ]] || fail "Decline"
-  wait_for "the phone did not get decline" phone_saw "\"action\":\"decline\""
+  declined_again() { [[ $(declines) -gt $((before + 1)) ]]; }
+  wait_for "the phone did not get decline" declined_again
   wait_for "the declined call did not end the pause" player_calls Play 2
   wait_for "the declined call left its live activity" activity_is none
   sleep 1 # real time: the island collapses
