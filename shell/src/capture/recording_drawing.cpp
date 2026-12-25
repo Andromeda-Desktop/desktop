@@ -1,6 +1,5 @@
 #include "capture/recording_drawing.h"
 
-#include "capture/annotation_document.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "core/input/input_codes.h"
@@ -27,6 +26,8 @@ namespace {
   // Points of one piece, and how far it reaches; the next piece begins at its last point.
   constexpr std::size_t kPiecePoints = 48;
   constexpr float kPieceReach = 256.0F;
+  // As the pen of the mark-up window.
+  constexpr float kPenWidth = 6.0F;
   // Movements shorter than this show nothing new.
   constexpr float kStep = 1.0F;
 
@@ -40,7 +41,7 @@ void RecordingDrawing::initialize(WaylandConnection& wayland, ConfigService* con
 
 float RecordingDrawing::penWidth() const {
   const float scale = m_config != nullptr ? std::max(0.1F, m_config->config().accessibility.uiScale) : 1.0F;
-  return static_cast<float>(capture::annotationToolDefaultWidth(capture::AnnotationTool::Brush)) * scale;
+  return kPenWidth * scale;
 }
 
 void RecordingDrawing::show(const WaylandOutput& output, const LogicalRect& area) {
