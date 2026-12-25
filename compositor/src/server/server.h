@@ -532,6 +532,8 @@ namespace andromeda {
     // Lock the next group on one physical keyboard, then synchronize matching
     // named layouts across the remaining keyboards.
     bool cycleKeyboardLayout();
+    // Switch to a named layout through a compatible physical keyboard; false when none has it.
+    bool setKeyboardLayout(std::string_view layout);
     // A physical keyboard changed groups through real input. It becomes the
     // canonical source for IPC state and compatible keyboard synchronization.
     void keyboardLayoutChanged(Keyboard* origin);
@@ -922,8 +924,6 @@ namespace andromeda {
     };
     static void destroyPendingVirtualKeyboard(PendingVirtualKeyboard* pending);
     void syncKeyboardLayout(Keyboard* source);
-    // Restore a remembered named layout through a compatible physical keyboard.
-    bool setKeyboardLayout(std::string_view layout);
     void addPointer(wlr_input_device* device);
     void addTouch(wlr_input_device* device);
     struct TabletDevice {

@@ -196,6 +196,13 @@ namespace noctalia::config {
     keyboardLayout.settings["hide_when_single_layout"] = false;
     seed("keyboard_layout", std::move(keyboardLayout));
 
+    // Every bar's language button: the short name alone, once there are two typing languages.
+    WidgetConfig typingLanguage;
+    typingLanguage.type = "keyboard_layout";
+    typingLanguage.settings["hide_when_single_layout"] = true;
+    typingLanguage.settings["show_glyph"] = false;
+    seed("typing_language", std::move(typingLanguage));
+
     WidgetConfig lockKeys;
     lockKeys.type = "lock_keys";
     lockKeys.settings["show_caps_lock"] = true;
