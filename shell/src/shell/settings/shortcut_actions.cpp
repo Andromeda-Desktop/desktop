@@ -65,6 +65,7 @@ namespace settings {
           {"live", "Everything Live"},
           {"stats", "Computer Stats"},
           {"display-mode", "Display Mode"},
+          {"quick-capture", "Quick Capture"},
       };
       const std::string panel = firstWord(rest);
       if (panel == "launcher" && rest.find("/emo") != std::string_view::npos) {

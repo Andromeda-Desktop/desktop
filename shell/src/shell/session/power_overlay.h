@@ -80,8 +80,9 @@ public:
   void setSessionGuard(SessionGuard* guard) { m_guard = guard; }
   // With somebody else still logged in (switch user), Restart and Shut Down ask first: they lose what they have open.
   void setPeople(PeopleService* people) { m_people = people; }
-  // Apps that asked the Inhibit portal to delay logout join the blocker list with their reason.
-  void setInhibitPortal(InhibitPortal* portal) { m_portal = portal; }
+  // Apps that asked the Inhibit portal to delay logout join the blocker list with their reason; its monitors answer
+  // Query End before any window is closed.
+  void setInhibitPortal(InhibitPortal* portal);
   void onGuardChanged();
   // Runs the session-end action and reports its failure back, so the portal leaves Ending only for that run.
   void setSessionActionRunner(SessionActionRunner* runner) { m_runner = runner; }
@@ -133,6 +134,7 @@ private:
   [[nodiscard]] std::vector<std::string> othersIn() const;
   void endForOthers();
   void goOnSwitch();
+  void closeWindows();
   void buildChoices(Node& root, float scale);
   void buildOthers(Node& root, float scale);
   void buildCall(Node& root, float scale);
@@ -187,6 +189,7 @@ private:
   bool m_authorized = false;
   // The action that was agreed to and is on its way to the runner: holdForOthers lets it through once.
   std::string m_agreed;
+  Timer m_queryTimer; // runs while Inhibit monitors answer Query End
   Timer m_closeTimer;
   Timer m_tickTimer;
   int m_secondsLeft = 0;

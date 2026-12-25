@@ -86,3 +86,55 @@ same removed bare 400x200+0+0
 layer_command dsk-glass-mask again 100 40 200 120
 shot again
 same again glass 400x200+0+0
+
+# set_glass_mask_opacity: none, part and all of the glass. A shape redrawn over several frames can leave its rim
+# 1/255 off, so from here on the glass is compared inside it.
+layer_command dsk-glass-opacity gone 0
+shot gone
+same gone bare 400x200+0+0
+layer_command dsk-glass-opacity faint 50
+shot faint
+for side in "$LEFT" "$RIGHT"; do
+  read -r largest count < <(differs faint bare "$side")
+  (( count > 0 )) || { echo "half the glass draws nothing in $side"; exit 1; }
+  read -r largest count < <(differs faint glass "$side")
+  (( count > 0 )) || { echo "half the glass draws all of it in $side"; exit 1; }
+done
+layer_command dsk-glass-opacity full 100
+shot full
+same full glass "$LEFT"
+same full glass "$RIGHT"
+
+# With animations on, a front removed from a shown mask fades out: just after the removal it still hides glass.
+layer_command dsk-glass-front covered 255
+shot covered
+same covered bare "$LEFT"
+sed -i 's/^enabled = false$/speed = 0.5/' "$ANDROMEDA_CONFIG"
+"$ANDROMEDA" msg config-reload > /dev/null
+layer_command dsk-glass-front leaving -1
+grim -o HEADLESS-1 "$SHOTS/leaving.png"
+read -r largest count < <(differs leaving glass "$LEFT")
+(( count > 0 )) || { echo "a removed front is gone at once"; exit 1; }
+shot left
+same left glass "$LEFT"
+
+# One added to a shown mask fades in the same way.
+layer_command dsk-glass-front returning 255
+grim -o HEADLESS-1 "$SHOTS/returning.png"
+read -r largest count < <(differs returning bare "$LEFT")
+(( count > 0 )) || { echo "a front added to a shown mask is there at once"; exit 1; }
+shot returned
+same returned bare "$LEFT"
+
+# With reduced motion both switch at once.
+cat >> "$ANDROMEDA_CONFIG" <<'CONFIG'
+[appearance]
+reduce_motion = true
+CONFIG
+"$ANDROMEDA" msg config-reload > /dev/null
+layer_command dsk-glass-front calm -1
+grim -o HEADLESS-1 "$SHOTS/calm.png"
+same calm glass "$LEFT"
+layer_command dsk-glass-front calmback 255
+grim -o HEADLESS-1 "$SHOTS/calmback.png"
+same calmback bare "$LEFT"

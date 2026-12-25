@@ -8,7 +8,7 @@
 @define-color error_bg_color #1a4eb6;
 @define-color error_fg_color #fdf7eb;
 @define-color error_color #ff8a6b;
-@define-color warning_color #f0b030;
+@define-color warning_color #e0a020;
 @define-color success_color #4fd081;
 @define-color window_bg_color #54fc4c;
 @define-color window_fg_color #4ade06;
@@ -48,7 +48,7 @@
   --error-bg-color: #1a4eb6;
   --error-fg-color: #fdf7eb;
   --error-color: #ff8a6b;
-  --warning-color: #f0b030;
+  --warning-color: #e0a020;
   --success-color: #4fd081;
   --window-bg-color: #54fc4c;
   --window-fg-color: #4ade06;

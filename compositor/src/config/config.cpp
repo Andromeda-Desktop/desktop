@@ -83,29 +83,17 @@ namespace andromeda {
       std::vector<std::string> found;
       const auto* binds = document["keybinds"].as_table();
       Keybind wanted;
+      const std::uint32_t mod = configmerge::modOf({&document});
       if (binds == nullptr || !parseChord(chord, wanted)) {
         return found;
       }
       for (const auto& [key, value] : *binds) {
         Keybind bind;
-        if (key.str() != chord && parseChord(key.str(), bind) && sameChord(bind, wanted)) {
+        if (key.str() != chord && parseChord(key.str(), bind) && sameChord(bind, wanted, mod)) {
           found.emplace_back(key.str());
         }
       }
       return found;
-    }
-
-    // A settings chord replaces the config.toml chord it parses equal to, whatever its spelling ("Mod+t" over "Mod+T").
-    void dropKeybindsRespelledBy(toml::table& merged, const toml::table& settings) {
-      const auto* overrides = settings["keybinds"].as_table();
-      if (overrides == nullptr) {
-        return;
-      }
-      for (const auto& [chord, value] : *overrides) {
-        for (const std::string& key : respellings(merged, chord.str())) {
-          merged["keybinds"].as_table()->erase(key);
-        }
-      }
     }
 
     // The settings file carries what a settings app changed, so it merges over config.toml and its includes. A missing
@@ -117,7 +105,7 @@ namespace andromeda {
       }
       try {
         toml::table settings = toml::parse(text, file.string());
-        dropKeybindsRespelledBy(merged, settings);
+        configmerge::dropRespelledKeybinds(merged, settings);
         configmerge::deepMerge(merged, std::move(settings));
         return true;
       } catch (const toml::parse_error& parseError) {
@@ -226,7 +214,7 @@ namespace andromeda {
         std::erase_if(result.presets, undeclared("preset"));
         std::erase_if(result.pools, undeclared("pool"));
         if (toml::table* settings = layer["settings"].as_table()) {
-          dropKeybindsRespelledBy(result.merged, *settings);
+          configmerge::dropRespelledKeybinds(result.merged, *settings);
           declareOverrideEffects(result, *settings);
           configmerge::deepMerge(result.merged, std::move(*settings));
         }

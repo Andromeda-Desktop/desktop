@@ -1,6 +1,6 @@
 default: check
 
-[doc('Quiet build of one module (compositor shell portal files player viewer editor calculator time store system link): one ok line, or the first 3 errors as file:line. Log in /tmp/andromeda-build. Reuses the last result when nothing changed; --force reruns. No module: every module, full output.')]
+[doc('Quiet build of one module (compositor shell portal files player viewer editor calculator time store notes markup system link): one ok line, or the first 3 errors as file:line. Log in /tmp/andromeda-build. Reuses the last result when nothing changed; --force reruns. No module: every module, full output.')]
 build module="" force="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -235,13 +235,16 @@ dev-live:
     # The compositor grants the shell globals only to installed binaries: trust the repo from the next login (dev-comp does it too).
     mkdir -p ~/.config/systemd/user/andromeda.service.d
     [ -f ~/.config/systemd/user/andromeda.service.d/dev-live.conf ] || printf '[Service]\nExecStart=\nExecStart=/usr/bin/andromeda --trust-binary %s/\n' "$PWD" > ~/.config/systemd/user/andromeda.service.d/dev-live.conf
-    systemctl --user daemon-reload && systemctl --user restart andromeda-shell.service
+    # The portal lets only the installed shell record without a question.
+    mkdir -p ~/.config/systemd/user/xdg-desktop-portal-andromeda.service.d
+    printf '[Service]\nExecStart=\nExecStart=%s --trust-shell %s/\n' "$(sed -n 's/^ExecStart=//p' /usr/lib/systemd/user/xdg-desktop-portal-andromeda.service)" "$PWD" > ~/.config/systemd/user/xdg-desktop-portal-andromeda.service.d/dev-live.conf
+    systemctl --user daemon-reload && systemctl --user try-restart xdg-desktop-portal-andromeda.service && systemctl --user restart andromeda-shell.service
     # Restart only on a new binary: a source watch restarts the live shell on every half-done agent edit.
     watchexec -p -w shell/build-f7/andromeda-shell --debounce 500ms -- 'systemctl --user restart andromeda-shell.service && sleep 1 && grim /tmp/andromeda-live/last.png'
 
 # Back to the packaged shell.
 dev-live-off:
-    rm -f ~/.config/systemd/user/andromeda-shell.service.d/dev-live.conf
+    rm -f ~/.config/systemd/user/andromeda-shell.service.d/dev-live.conf ~/.config/systemd/user/xdg-desktop-portal-andromeda.service.d/dev-live.conf
     ! grep -qs 'ExecStart=/usr/bin/andromeda ' ~/.config/systemd/user/andromeda.service.d/dev-live.conf || rm ~/.config/systemd/user/andromeda.service.d/dev-live.conf
     systemctl --user daemon-reload && systemctl --user restart andromeda-shell.service
 

@@ -204,6 +204,7 @@ namespace {
       anchor = PopupAnchor::Left;
       gravity = PopupGravity::Left;
       offsetX = -gap;
+      offsetY = 0;
       constraintAdjustment = PopupConstraint::SlideY;
       break;
     case TooltipPlacement::Right:
@@ -214,6 +215,7 @@ namespace {
       anchor = PopupAnchor::Right;
       gravity = PopupGravity::Right;
       offsetX = gap;
+      offsetY = 0;
       constraintAdjustment = PopupConstraint::SlideY;
       break;
     case TooltipPlacement::Default:

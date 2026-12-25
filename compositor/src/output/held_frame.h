@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 struct wlr_buffer;
@@ -22,6 +23,9 @@ namespace andromeda {
     unsigned long buffer = 0;   // dmabuf inode: fb ids are reused, so the id alone does not name the buffer
     std::shared_ptr<void> keep; // the open dmabuf; keeps the buffer, and so its inode, from being reused
   };
+  // Seconds a cross moves on at `nowMsec`: one refresh on its first step, and a stall as one long frame.
+  double crossStep(std::optional<double>& last, double nowMsec);
+
   // Planes that show a framebuffer on this output's CRTC now; empty for a non-DRM output.
   std::vector<ForeignPlane> foreignPlanes(wlr_output* output);
   // Turns off each plane from `before` that still shows the same framebuffer (libliftoff never touches a plane it did

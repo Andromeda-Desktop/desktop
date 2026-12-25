@@ -2235,10 +2235,6 @@
           "description": "strftime-patroon zonder extensie (.png wordt toegevoegd); gebruik %s voor unix epoch",
           "label": "Bestandsnaampatroon"
         },
-        "screenshot-freeze-screen": {
-          "description": "Leg het bureaublad vast vóór de regioselectie zodat bewegende inhoud stilstaat",
-          "label": "Scherm bevriezen"
-        },
         "screenshot-pipe-command": {
           "label": "Pipe-opdracht",
           "placeholder": "swappy -f -"

@@ -32,6 +32,7 @@ public:
   void setClosedCallback(std::function<void()> callback) override;
   [[nodiscard]] bool closePending() const noexcept override { return m_deferredClose.pending(); }
   void setMinSize(std::uint32_t minWidth, std::uint32_t minHeight) override;
+  void setMaxSize(std::uint32_t maxWidth, std::uint32_t maxHeight) override;
   void setTitle(const std::string& title) override;
   void beginMove(std::uint32_t serial) override;
   void beginResize(std::uint32_t serial, std::uint32_t edges) override;
@@ -96,6 +97,12 @@ private:
   std::uint32_t m_margin = 0;
   std::uint32_t m_minWidth = 0;
   std::uint32_t m_minHeight = 0;
+  std::uint32_t m_maxWidth = 0;
+  std::uint32_t m_maxHeight = 0;
+  // The limits allow one size: the window has it, whatever size the compositor last suggested while it floats.
+  [[nodiscard]] bool oneSize() const noexcept {
+    return m_maxWidth > 0 && m_maxHeight > 0 && m_minWidth == m_maxWidth && m_minHeight == m_maxHeight;
+  }
   // configure_bounds, 0 when the compositor sends none; the minimum size never exceeds it.
   std::uint32_t m_boundsWidth = 0;
   std::uint32_t m_boundsHeight = 0;

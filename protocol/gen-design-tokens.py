@@ -331,7 +331,7 @@ def emit_gtk(tokens, out_path, scheme, gtk4):
         "accent_color": t["accent_text"], "accent_bg_color": t["accent"], "accent_fg_color": t["on_accent"],
         "destructive_bg_color": t["danger"], "destructive_fg_color": t["on_accent"], "destructive_color": t["danger_text"],
         "error_bg_color": t["danger"], "error_fg_color": t["on_accent"], "error_color": t["danger_text"],
-        "warning_color": t["warning"], "success_color": t["success"],
+        "warning_color": t["warning_text"], "success_color": t["success"],
     }
     for name, role in GTK_SURFACES.items():
         colors[f"{name}_bg_color"] = t[role]
@@ -404,7 +404,7 @@ def emit_kde(tokens, out_path, scheme):
             "ForegroundNormal": rgb(over(t["label_1"], bg)), "ForegroundInactive": rgb(over(t["label_2"], bg)),
             "ForegroundActive": rgb(t["accent_text"]), "ForegroundLink": rgb(t["accent_text"]),
             "ForegroundVisited": rgb(t["accent_text"]), "ForegroundNegative": rgb(t["danger_text"]),
-            "ForegroundNeutral": rgb(t["warning"]), "ForegroundPositive": rgb(t["success"]),
+            "ForegroundNeutral": rgb(t["warning_text"]), "ForegroundPositive": rgb(t["success"]),
             "DecorationFocus": rgb(t["accent"]), "DecorationHover": rgb(t["accent"]),
         }
 

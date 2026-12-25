@@ -67,6 +67,7 @@
 #include "server/desktop_output_manager.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
+#include "server/still_capture.h"
 #include "server/background_effect.h"
 #include "server/dsk_surface.h"
 #include "server/agent_session.h"
@@ -1023,9 +1024,7 @@ namespace andromeda {
   }
 
   Server::Server() : m_effects(*this) {
-    m_nested = std::getenv("WAYLAND_DISPLAY") != nullptr
-        || std::getenv("WAYLAND_SOCKET") != nullptr
-        || std::getenv("DISPLAY") != nullptr;
+    m_nested = nestedSession();
 
     m_display = wl_display_create();
     if (m_display == nullptr) {
@@ -1283,6 +1282,7 @@ namespace andromeda {
     wlr_scene_node_set_enabled(&m_lockTree->node, false);
     m_heldFrameTree = wlr_scene_tree_create(&m_scene->tree);
     m_screenCornersTree = wlr_scene_tree_create(&m_scene->tree);
+    m_stillTree = wlr_scene_tree_create(&m_scene->tree);
     wlr_scene_node_lower_to_bottom(&m_backdrop->node);
     m_effects.syncLightLayer();
 
@@ -1445,6 +1445,7 @@ namespace andromeda {
     m_desktopOutputManager = std::make_unique<DesktopOutputManager>(*this);
     m_desktopSettingsManager = std::make_unique<DesktopSettingsManager>(*this);
     m_desktopShell = std::make_unique<DesktopShell>(*this);
+    m_stillCapture = std::make_unique<StillCapture>(*this);
     m_outputManagerApply.notify = onOutputManagerApply;
     wl_signal_add(&m_outputManager->events.apply, &m_outputManagerApply);
     wlr_output_power_manager_v1* outputPower = wlr_output_power_manager_v1_create(m_display);
@@ -2965,22 +2966,7 @@ namespace andromeda {
     close(resultPipe[1]);
   }
 
-  uint32_t Server::modKey() const {
-    if (!config().general.modKey) {
-      return m_nested ? WLR_MODIFIER_ALT : WLR_MODIFIER_LOGO;
-    }
-    switch (*config().general.modKey) {
-    case ModifierKey::Super:
-      return WLR_MODIFIER_LOGO;
-    case ModifierKey::Alt:
-      return WLR_MODIFIER_ALT;
-    case ModifierKey::Control:
-      return WLR_MODIFIER_CTRL;
-    case ModifierKey::Shift:
-      return WLR_MODIFIER_SHIFT;
-    }
-    return WLR_MODIFIER_LOGO;
-  }
+  uint32_t Server::modKey() const { return modMask(config().general.modKey); }
 
   std::string_view Server::modKeyName() const {
     if (!config().general.modKey) {

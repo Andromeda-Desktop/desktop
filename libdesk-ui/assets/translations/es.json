@@ -27,49 +27,7 @@
     }
   },
   "bar": {
-    "annotate": {
-      "capture-new-region": "Capturar nueva región (descarta la edición actual)",
-      "close": "Cerrar sin entregar (Esc)",
-      "color-black": "Negro",
-      "color-blue": "Azul",
-      "color-green": "Verde",
-      "color-orange": "Naranja",
-      "color-purple": "Púrpura",
-      "color-red": "Rojo",
-      "color-white": "Blanco",
-      "color-yellow": "Amarillo",
-      "copy": "Copia la imagen anotada (Ctrl+C)",
-      "cursor": "Mostrar el puntero capturado con la pantalla (p)",
-      "cursor-capture-failed": "Cambio de puntero no disponible: el compositor no pudo proporcionar una imagen de cursor separada",
-      "cursor-live": "Congele primero la pantalla para cambiar el puntero capturado (F).",
-      "cursor-not-captured": "Alternado del puntero no disponible: este compositor no admite la captura separada del cursor",
-      "done": "Aplicar la configuración de captura de pantalla (Enter)",
-      "fill-off": "Relleno forma: off",
-      "freeze": "Congelar la pantalla bajo la tinta (f)",
-      "move-toolbar": "Arrastra para mover la barra de herramientas",
-      "redo": "Rehacer (Ctrl+Shift+Z)",
-      "save": "Guardar la imagen anotada (Ctrl+S)",
-      "size-decrease": "Más fino ([)",
-      "size-increase": "Más grueso (])",
-      "size-large": "Grande",
-      "size-medium": "Medio",
-      "size-small": "Pequeño",
-      "tool-arrow": "Flecha (a)  · mantén Shift para ajustar el ángulo",
-      "tool-blur": "Desenfocar una región (u)",
-      "tool-brush": "Pincel (b)",
-      "tool-circle": "Elipse (o) · mantén Shift para círculo",
-      "tool-crop": "Recortar la exportación (c)",
-      "tool-eraser": "Borrador (e)",
-      "tool-highlighter": "Subrayador (h)",
-      "tool-line": "Línea (l) · mantén pulsado Shift para ajustar el ángulo",
-      "tool-move": "Mover una anotación (m)",
-      "tool-numbering": "Marcador numerado (n)",
-      "tool-rectangle": "Rectángulo (s) · mantén Shift para cuadrado",
-      "tool-text": "Texto (t)",
-      "undo": "Deshacer (Ctrl+Z)"
-    },
     "screenshot": {
-      "annotate-export-failed": "No se pudo generar la imagen anotada",
       "choose-display": "Elige el monitor",
       "confirm-region": "{copy} para copiar · {save} para guardar · Intro o Espacio para valores predeterminados · {cancel} para cancelar · Arrastrar para volver a seleccionar",
       "fullscreen": "Pantalla completa",
@@ -3249,10 +3207,6 @@
         "screenshot-filename-pattern": {
           "description": "patrón strftime sin extensión (se añade .png); usa %s para el epoch unix",
           "label": "Patrón de nombre de archivo"
-        },
-        "screenshot-freeze-screen": {
-          "description": "Capturar el escritorio antes de seleccionar la región para que el contenido en movimiento permanezca fijo",
-          "label": "Congelar pantalla"
         },
         "screenshot-output": {
           "description": "Acciones aplicadas tras la captura o al seleccionar «Listo» en el editor de anotaciones."

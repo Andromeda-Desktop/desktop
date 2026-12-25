@@ -85,6 +85,7 @@ namespace andromeda {
     if (state == nullptr) {
       state = new Surface{.manager = self, .surface = surface};
       pixman_region32_init(&state->pending);
+      pixman_region32_init(&state->applied);
       pixman_region32_init(&state->current);
       wlr_addon_init(&state->addon, &surface->addons, self, &kAddonInterface);
       state->clientCommit.notify = handleClientCommit;
@@ -127,14 +128,14 @@ namespace andromeda {
 
   void BackgroundEffectManager::handleClientCommit(wl_listener* listener, void* /*data*/) {
     Surface* state = wl_container_of(listener, state, clientCommit);
-    if (!state->pendingSet) {
-      return;
+    if (state->pendingSet) {
+      state->pendingSet = false;
+      pixman_region32_copy(&state->applied, &state->pending);
     }
-    state->pendingSet = false;
     pixman_region32_intersect_rect(
-        &state->current, &state->pending, 0, 0, state->surface->pending.width, state->surface->pending.height
+        &state->current, &state->applied, 0, 0, state->surface->pending.width, state->surface->pending.height
     );
-    if (state->resource == nullptr && !pixman_region32_not_empty(&state->current)) {
+    if (state->resource == nullptr && !pixman_region32_not_empty(&state->applied)) {
       wlr_addon_finish(&state->addon);
       destroySurface(state);
     }
@@ -152,6 +153,7 @@ namespace andromeda {
   void BackgroundEffectManager::destroySurface(Surface* state) {
     wl_list_remove(&state->clientCommit.link);
     pixman_region32_fini(&state->pending);
+    pixman_region32_fini(&state->applied);
     pixman_region32_fini(&state->current);
     delete state;
   }

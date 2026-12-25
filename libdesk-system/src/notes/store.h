@@ -1,14 +1,18 @@
 #pragma once
 
+#include "notes/note.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 // The one reader and writer of the Notes folder: `<folder>/[<notebook>/]<title>.md`, deleted notes under
 // `<folder>/.deleted`. Every function blocks on the disk, so call it on a worker thread; the constructor touches
@@ -59,7 +63,24 @@ namespace desk::notes {
     std::string content;
   };
 
-  using LineEdit = std::variant<CheckLine, ChangeLine, AddLine>;
+  // Gives the line another day and time; LineNotFound when the line is gone.
+  struct RetimeLine {
+    LineRef line;
+    When when;
+  };
+
+  // Each line at the end of the note; a check line joins the check list the note ends with.
+  struct AppendLines {
+    std::vector<std::string> lines;
+  };
+
+  using LineEdit = std::variant<CheckLine, ChangeLine, AddLine, RetimeLine, AppendLines>;
+
+  // The edits of Store::edit, on a whole note's text that is held in memory.
+  [[nodiscard]] std::expected<std::string, Failure> editText(std::string text, std::span<const LineEdit> edits);
+
+  // Whether `note`, a path from outside, can name a note inside the folder that is not deleted.
+  [[nodiscard]] bool isNotePath(const std::filesystem::path& note);
 
   // The file name, without `.md`, for a title.
   [[nodiscard]] std::string safeFileName(std::string_view title);
@@ -90,6 +111,8 @@ namespace desk::notes {
     [[nodiscard]] std::expected<std::filesystem::path, Failure> remove(const std::filesystem::path& note);
     [[nodiscard]] std::expected<std::filesystem::path, Failure> restore(const std::filesystem::path& note);
     [[nodiscard]] std::expected<void, Failure> deleteForever(const std::filesystem::path& note);
+    // Deletes for good a note that still holds exactly `made` and has no text below its front matter. False: it stays.
+    [[nodiscard]] std::expected<bool, Failure> discardEmpty(const std::filesystem::path& note, std::string_view made);
 
     // Finishes writes a crash interrupted, in every folder. Each write does the same for its own folder.
     [[nodiscard]] std::expected<void, Failure> recover();

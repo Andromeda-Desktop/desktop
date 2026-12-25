@@ -302,6 +302,11 @@ namespace andromeda {
     // A title-bar button's cell in layout coordinates; empty without a server-side title bar or that button.
     [[nodiscard]] std::optional<wlr_box> ssdButtonBox(TitleBarButton button) const;
     [[nodiscard]] SsdFrame* ssdFrame() const { return m_ssdFrame.get(); }
+    // The title bar that belongs to this window's own picture, drawn under `parent` as the window shows it at rest;
+    // null without one.
+    [[nodiscard]] std::unique_ptr<ViewChromeAttachment> makeStillTitleBar(wlr_scene_tree* parent, float scale) const;
+    // Radius of the window's corners inside its border.
+    [[nodiscard]] int contentCornerRadius() const { return surfaceRadius(); }
     [[nodiscard]] int decorationBorderWidth() const { return m_decoration.borderWidth(); }
     [[nodiscard]] int decorationOuterBorderWidth() const { return m_decoration.outerBorderWidth(); }
     [[nodiscard]] int decorationCornerRadius() const { return m_decoration.cornerRadius(); }
@@ -990,6 +995,8 @@ namespace andromeda {
     void releaseOpeningPresentation(bool completed = false, bool pointerTakeover = false);
     void syncFloatingResizePosition();
     void adoptFloatingClientSize();
+    // Moves a floating window that its client grows from `before` to `after`, as floatingOriginAfterGrowth says.
+    void keepGrownFloatInside(const ClientSize& before, const ClientSize& after, bool animate);
     // Where `origin` has to move to satisfy the clamp, or nullopt if it already does. `resize` selects
     // clampFloatingOriginForResize over clampFloatingOrigin.
     [[nodiscard]] std::optional<FloatingPoint>

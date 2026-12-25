@@ -562,7 +562,7 @@ struct LockscreenConfig {
                                                    LockscreenTransition::Diamond, LockscreenTransition::Golden,
                                                    LockscreenTransition::Melt};
   float blurIntensity = 0.5F;
-  float tintIntensity = 0.3F;
+  float tintIntensity = Tokens::componentLockDim;
   std::string wallpaper;
   // Per display: connector name -> image path; wins over `wallpaper` on that display.
   std::unordered_map<std::string, std::string> wallpaperOutputs;
@@ -784,6 +784,12 @@ struct OsdConfig {
   bool enabled = true; // master gate for all OSD popups
 
   bool operator==(const OsdConfig&) const = default;
+};
+
+struct NotesConfig {
+  bool reminders = true; // a line with a day and a time notifies then
+
+  bool operator==(const NotesConfig&) const = default;
 };
 
 struct NotificationConfig {
@@ -1086,7 +1092,6 @@ struct ShellConfig {
   struct ScreenshotConfig {
     bool saveToFile = true;
     bool copyToClipboard = true;
-    bool freezeScreen = true;
     bool rememberLastRegion = false;
     bool showCursor = false;
     bool annotate = false;
@@ -1611,6 +1616,7 @@ struct Config {
   NotificationConfig notification;
   WeatherConfig weather;
   CalendarConfig calendar;
+  NotesConfig notes;
   SystemConfig system;
   AudioConfig audio;
   BrightnessConfig brightness;
@@ -1641,6 +1647,7 @@ struct ConfigChangeSet {
   bool notification = true;
   bool weather = true;
   bool calendar = true;
+  bool notes = true;
   bool system = true;
   bool audio = true;
   bool brightness = true;

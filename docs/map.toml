@@ -914,6 +914,14 @@ test = "tests/e2e/launcher_clipboard_image.sh"
 build = "shell"
 
 [[feature]]
+name = "notes: quick capture"
+keywords = ["quick capture", "capture panel", "jot", "note", "super+j", "time phrase", "day note"]
+module = "shell"
+entry = ["shell/src/shell/quick_capture/quick_capture_panel.cpp", "libdesk-system/src/notes/capture.cpp", "libdesk-system/src/notes/phrase.cpp"]
+test = "shell/tests/notes_capture_test.cpp"
+build = "shell"
+
+[[feature]]
 name = "wallpaper"
 keywords = ["wallpaper", "background image", "desktop background", "shuffle", "slideshow", "time of day"]
 module = "shell"
@@ -981,7 +989,7 @@ build = "shell"
 name = "screen recording (shell)"
 keywords = ["screen record", "recording", "record screen", "screencast", "video capture"]
 module = "shell"
-entry = ["shell/src/capture/screen_recorder.cpp", "shell/src/capture/screencopy_capture.cpp"]
+entry = ["shell/src/capture/screen_recorder.cpp", "shell/src/capture/recording_interface.cpp", "shell/src/capture/recording_pipeline.cpp"]
 test = "tests/e2e/screen_record.sh"
 build = "shell"
 
@@ -1770,6 +1778,24 @@ build = "shell"
 notes = "Entry is a directory. Own meson tree (apps/store/meson.build). A window over org.andromeda.Store1 (libdesk-system store_service); places, tasks and what is compared are in shelves.rs, permissions the user takes away in access.rs, updates and the way back in updates.rs (page: store_updates.cpp, test: tests/e2e/store_updates.sh). Your apps: store_yours.cpp (test: tests/e2e/store_your_apps.sh); where an app comes from: sourcePicker in store_pages.cpp (test: tests/e2e/store_places.sh); sets of apps and the button to try one for a day: store_sets.cpp and appHeader (test: tests/e2e/store_sets.sh); ratings, reviews and download counts: store_reviews.cpp over opinions.rs, asked only after a yes on an app's page and never for a list (test: tests/e2e/store_reviews.sh); when an app was last opened comes from the shell (shell/src/system/app_opened.cpp, format in protocol/app_opened_log.h)."
 
 [[feature]]
+name = "apps: Notes"
+keywords = ["notes", "note", "notebook", "markdown notes", "key points", "checklist"]
+module = "shell"
+entry = ["apps/notes/src", "apps/notes/meson.build"]
+test = "apps/notes/tests"
+build = "notes"
+notes = "Entry is a directory. Own meson tree (apps/notes/meson.build). Files, merge and index are libdesk-system/src/notes; library.cpp owns them in the app, open_note.cpp the unsaved text, page.cpp the writing column."
+
+[[feature]]
+name = "apps: Mark-up"
+keywords = ["markup", "mark-up", "annotate", "annotation", "screenshot editor", "blur", "arrow"]
+module = "shell"
+entry = ["apps/markup/src", "libdesk-markup/src/markup", "libdesk-system/src/markup/markup_wire.h", "shell/src/capture/markup_client.cpp"]
+test = "apps/markup/tests"
+build = "markup"
+notes = "libdesk-markup is the drawing (document, raster, frame, blur) without a window. The shell hands a picture over D-Bus (markup_wire) and delivers what comes back; the app writes no file and no clipboard."
+
+[[feature]]
 name = "apps: Text Editor"
 keywords = ["editor", "draft", "hot exit", "piece table", "code editor"]
 module = "editor"
@@ -1803,7 +1829,7 @@ name = "portal: ScreenCast and Screenshot"
 keywords = ["portal", "xdg portal", "screencast portal", "screenshot portal", "screen share"]
 module = "shell"
 entry = ["portal/src/dbus/screencast.cpp", "portal/src/dbus/screenshot.cpp"]
-test = "tests/e2e/background_portal.sh"
+test = "portal/tests/shell_cast.sh"
 build = "shell"
 notes = "Not a just build module: build with cd portal && just build (justfile:10)."
 

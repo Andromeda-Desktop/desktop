@@ -158,7 +158,7 @@ static const struct wlr_drm_format* get_render_format(struct fixture* fixture, u
   return wlr_drm_format_set_get(formats, format);
 }
 
-static struct wlr_buffer* create_output_buffer(struct fixture* fixture, uint32_t format, int width, int height) {
+static inline struct wlr_buffer* create_output_buffer(struct fixture* fixture, uint32_t format, int width, int height) {
   const struct wlr_drm_format* drm_format = get_render_format(fixture, format);
   if (drm_format == NULL) {
     return NULL;

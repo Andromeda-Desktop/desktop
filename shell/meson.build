@@ -420,6 +420,9 @@ _noctalia_source_paths = [
   'src/calendar/google_oauth.cpp',
   'src/calendar/ical_parser.cpp',
   'src/calendar/local_events.cpp',
+  'src/calendar/note_reminder_monitor.cpp',
+  'src/calendar/note_reminders.cpp',
+  'src/notes/notes_service.cpp',
   'src/calendar/sync_failure.cpp',
   'src/calendar/vdir_reader.cpp',
   'src/config/atomic_file.cpp',
@@ -684,6 +687,7 @@ _noctalia_source_paths = [
   'src/shell/osd/osd_overlay.cpp',
   'src/shell/osd/toast_overlay.cpp',
   'src/shell/hover_click/hover_click_panel.cpp',
+  'src/shell/quick_capture/quick_capture_panel.cpp',
   'src/shell/shelf/file_card.cpp',
   'src/shell/shelf/held_files.cpp',
   'src/shell/shelf/listing.cpp',
@@ -969,16 +973,34 @@ _noctalia_source_paths = [
   'src/capture/pointer_cursor_capture.cpp',
   'src/capture/toplevel_thumbnail_capture.cpp',
   'src/capture/screencopy_util.cpp',
+  'src/capture/still_request.cpp',
+  'src/capture/still_layout.cpp',
+  'src/capture/still_port.cpp',
+  'src/capture/capture_session.cpp',
+  'src/capture/capture_session_owner.cpp',
   'src/capture/screenshot_capture.cpp',
   'src/capture/screenshot_image.cpp',
+  'src/capture/portal_cast.cpp',
+  'src/capture/gif_writer.cpp',
+  'src/capture/recording_controls.cpp',
+  'src/capture/recording_controls_layout.cpp',
+  'src/capture/recording_drawing.cpp',
+  'src/capture/recording_elements.cpp',
+  'src/capture/recording_export.cpp',
+  'src/capture/recording_interface.cpp',
+  'src/capture/recording_parts.cpp',
+  'src/capture/recording_pipeline.cpp',
+  'src/capture/recording_state.cpp',
+  'src/capture/recording_strip.cpp',
+  'src/capture/recording_timeline.cpp',
+  'src/capture/recording_trim.cpp',
   'src/capture/screen_recorder.cpp',
-  'src/capture/screenshot_backdrop.cpp',
+  'src/capture/code_reader.cpp',
+  'src/capture/color_reader.cpp',
   'src/capture/screenshot_service.cpp',
   'src/capture/screenshot_region_overlay.cpp',
   'src/capture/screenshot_region_badge.cpp',
-  'src/capture/annotation_document.cpp',
-  'src/capture/annotation_raster.cpp',
-  'src/capture/annotation_overlay.cpp',
+  'src/capture/markup_client.cpp',
   'src/shell/bar/widgets/screenshot_widget.cpp',
   'src/shell/bar/widgets/window_menu_widget.cpp',
   'src/shell/bar/widgets/app_menu_rows.cpp',
@@ -1291,6 +1313,21 @@ noctalia_shell_module = shared_module('andromeda-shell',
   install_dir: get_option('libdir') / 'noctalia',
 )
 
+# ZXing (Apache-2.0) reads QR codes and bar codes in a picture. The shell loads this module with the first picture to
+# read (src/capture/code_reader.cpp); a build without it says that codes can't be read.
+zxing_dep = dependency('zxing', version: '>=2.3', required: get_option('codes'))
+if zxing_dep.found()
+  andromeda_codes_module = shared_module('andromeda-codes',
+    sources: files('src/capture/code_engine.cpp'),
+    dependencies: zxing_dep,
+    include_directories: include_directories('src'),
+    name_prefix: '',
+    gnu_symbol_visibility: 'hidden',
+    install: true,
+    install_dir: get_option('libdir') / 'noctalia',
+  )
+endif
+
 # Small on purpose: greeter mode runs from it before any login (.agent/DESIGN.md "Shell greeter mode").
 noctalia_exe = executable('andromeda-shell',
   sources: files('src/main.cpp', 'src/greeter/greeter_host.cpp', 'src/greeter/greetd_client.cpp', 'protocols/ipc_channel.cpp',
@@ -1385,8 +1422,6 @@ if build_tests
     'global_shortcuts_session_state',
     'global_shortcuts_page_state',
     'accessible_tree',
-    'annotation_document',
-    'annotation_raster',
     'activity_grouping',
     'activity_sample',
     'animation_manager',
@@ -1498,6 +1533,10 @@ if build_tests
     'depth_front',
     'notes_model',
     'notes_store',
+    'notes_phrase',
+    'notes_capture',
+    'note_reminders',
+    'notes_service',
     'disk_mounts',
     'dock_drop_launch',
     'dock_edge_overlap',
@@ -1524,7 +1563,6 @@ if build_tests
     'flex_layout',
     'format_units',
     'freedesktop_key_file',
-    'freeze_sequence',
     'font_family_catalog',
     'google_client_calendar_list',
     'google_client_reminders',
@@ -1625,6 +1663,7 @@ if build_tests
     'osk_render',
     'touch_fingers',
     'offscreen_render',
+    'picture_read',
     'galaxy_render',
     'glyph_change_render',
     'render_occlusion',
@@ -1687,7 +1726,6 @@ if build_tests
     'shelf',
     'screenshot_region_badge',
     'screenshot_ipc_request',
-    'screenshot_backdrop',
     'scrollbar_geometry',
     'selection_list',
     'search_broker',
@@ -1856,6 +1894,88 @@ if build_tests
     override_options: ['b_ndebug=false'],
   )
   test('screencopy_connection_isolation', screencopy_connection_isolation_exe)
+
+  capture_session_test_exe = executable('capture_session_test',
+    sources: files(
+      'tests/capture_session_test.cpp', 'src/capture/capture_session.cpp', 'src/capture/capture_session_owner.cpp'
+    ),
+    include_directories: include_directories('src'),
+    override_options: ['b_ndebug=false'],
+  )
+  test('capture_session', capture_session_test_exe)
+
+  recording_state_test_exe = executable('recording_state_test',
+    sources: files('tests/recording_state_test.cpp', 'src/capture/recording_state.cpp'),
+    include_directories: include_directories('src'),
+    override_options: ['b_ndebug=false'],
+  )
+  test('recording_state', recording_state_test_exe)
+
+  recording_controls_layout_test_exe = executable('recording_controls_layout_test',
+    sources: files('tests/recording_controls_layout_test.cpp', 'src/capture/recording_controls_layout.cpp'),
+    include_directories: include_directories('src'),
+    override_options: ['b_ndebug=false'],
+  )
+  test('recording_controls_layout', recording_controls_layout_test_exe)
+
+  recording_timeline_test_exe = executable('recording_timeline_test',
+    sources: files('tests/recording_timeline_test.cpp', 'src/capture/recording_timeline.cpp'),
+    include_directories: include_directories('src'),
+    override_options: ['b_ndebug=false'],
+  )
+  test('recording_timeline', recording_timeline_test_exe)
+
+  recording_parts_test_exe = executable('recording_parts_test',
+    sources: files('tests/recording_parts_test.cpp', 'src/capture/recording_parts.cpp'),
+    include_directories: include_directories('src'),
+    override_options: ['b_ndebug=false'],
+  )
+  test('recording_parts', recording_parts_test_exe)
+
+  # Both skip without x264enc or ffmpeg.
+  recording_pipeline_test_exe = executable('recording_pipeline_test',
+    sources: files('tests/recording_pipeline_test.cpp'),
+    dependencies: noctalia_core_dep,
+    override_options: ['b_ndebug=false'],
+  )
+  test('recording_pipeline', recording_pipeline_test_exe, timeout: 60)
+
+  recording_export_test_exe = executable('recording_export_test',
+    sources: files('tests/recording_export_test.cpp'),
+    dependencies: noctalia_core_dep,
+    override_options: ['b_ndebug=false'],
+  )
+  test('recording_export', recording_export_test_exe, timeout: 60)
+
+  gif_writer_test_exe = executable('gif_writer_test',
+    sources: files('tests/gif_writer_test.cpp', 'src/capture/gif_writer.cpp'),
+    include_directories: include_directories('src'),
+    override_options: ['b_ndebug=false'],
+  )
+  test('gif_writer', gif_writer_test_exe)
+
+  if zxing_dep.found()
+    code_reader_test_exe = executable('code_reader_test',
+      sources: files('tests/code_reader_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('code_reader', code_reader_test_exe, depends: [andromeda_codes_module], timeout: 120)
+  endif
+
+  color_reader_test_exe = executable('color_reader_test',
+    sources: files('tests/color_reader_test.cpp'),
+    dependencies: noctalia_core_dep,
+    override_options: ['b_ndebug=false'],
+  )
+  test('color_reader', color_reader_test_exe)
+
+  png_encoder_test_exe = executable('png_encoder_test',
+    sources: files('tests/png_encoder_test.cpp'),
+    dependencies: desk_ui_dep,
+    override_options: ['b_ndebug=false'],
+  )
+  test('png_encoder', png_encoder_test_exe)
 
   speaker_auto_mute_exe = executable('speaker_auto_mute_test',
     sources: files('tests/speaker_auto_mute_test.cpp', 'src/pipewire/speaker_auto_mute.cpp'),

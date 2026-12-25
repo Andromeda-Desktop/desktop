@@ -26,6 +26,7 @@
 #include "output/mode_selection.h"
 #include "qos/holds.h"
 #include "output/rendered_state_commit.h"
+#include "output/screen_freeze.h"
 #include "output/sdr_format.h"
 #include "overview/overview.h"
 #include "scene/config_banner.h"
@@ -41,6 +42,7 @@
 #include "server/greeter_mode.h"
 #include "server/ipc.h"
 #include "server/server.h"
+#include "server/still_capture.h"
 #include "view/snap_flyout.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -232,6 +234,7 @@ namespace andromeda {
       kLog.error("output '{}': failed to create scene output", m_output->name);
       std::abort();
     }
+    m_freeze = std::make_unique<ScreenFreeze>(*m_server, *this);
     m_foreignPlanes = foreignPlanes(m_output);
     if (wlr_output_is_drm(m_output)) {
       kLog.info("output '{}': {} planes left by the previous master", m_output->name, m_foreignPlanes.size());
@@ -668,7 +671,8 @@ namespace andromeda {
 
   void Output::applyDirectScanoutConfig() {
     // Zoom, a mirror and the theme fade read the frame back, so everything on screen has to be composited into it.
-    const bool frameRead = m_zoom.magnifies() || m_mirrorTargets > 0 || themeCapturing();
+    const bool frameRead = m_zoom.magnifies() || m_mirrorTargets > 0
+        || (m_freeze != nullptr && freezeReadsFrame(m_freeze->phase()));
     wlr_scene_output_set_direct_scanout_enabled(m_sceneOutput, !frameRead && configuredDirectScanoutEnabled());
     const OutputRule* rule = findOutputRule(config(), identity());
     wlr_scene_output_set_overlay_planes_enabled(m_sceneOutput, rule == nullptr || rule->overlayPlanes);
@@ -2069,13 +2073,7 @@ namespace andromeda {
   }
 
   Output::~Output() {
-    if (m_themeTimer != nullptr) {
-      wl_event_source_remove(m_themeTimer);
-    }
-    if (m_themeCross == ThemeCross::Capturing && m_server->desktopShell() != nullptr) {
-      m_themeCross = ThemeCross::Idle;
-      m_server->desktopShell()->outputFrozen();
-    }
+    m_freeze->abandon();
     fx_renderer_cancel_kick(m_server->renderer(), onConfiguredRenderReady, this);
     if (m_frameState == FrameState::WaitingContext) {
       fx_renderer_cancel_kick(m_server->renderer(), onRendererHome, this);
@@ -2247,6 +2245,11 @@ namespace andromeda {
     }
     for (uint32_t layer : kExclusiveOrder) {
       arrangeLayer(m_layerTrees[layer], &layerArea, &usableArea, false);
+    }
+    // A still's overlays are lifted out of the layer trees.
+    if (wlr_scene_tree* lifted = m_freeze != nullptr ? m_freeze->overlayTree() : nullptr; lifted != nullptr) {
+      arrangeLayer(lifted, &layerArea, &usableArea, true);
+      arrangeLayer(lifted, &layerArea, &usableArea, false);
     }
     updateOptimizedBlur(outputArea);
 
@@ -2454,38 +2457,7 @@ namespace andromeda {
     }
   }
 
-  void Output::setThemeCross(ThemeCross next) {
-    using enum ThemeCross;
-    const ThemeCross from = m_themeCross;
-    const bool valid = (from == Idle && next == Capturing) || (from == Capturing && next != Capturing)
-        || (from == Held && next == Fading) || (from == Fading && (next == Idle || next == Capturing));
-    if (!valid) {
-      kLog.error("output '{}': theme cross {} -> {} rejected", m_output->name, static_cast<int>(from), static_cast<int>(next));
-      return;
-    }
-    m_themeCross = next;
-    applyDirectScanoutConfig();
-    if (next == Idle) {
-      m_themeFrame.reset();
-    }
-    if (m_themeTimer == nullptr) {
-      m_themeTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onThemeTimer, this);
-    }
-    // Capturing waits at most 200 ms for a commit (an output that stops presenting must not block the shell).
-    wl_event_source_timer_update(m_themeTimer, next == Held ? 1000 : next == Capturing ? 200 : 0);
-    if (next == Fading) {
-      m_themeFrame->release(config().appearance.reduceMotion);
-      m_themeStepMs.reset();
-    }
-    if (next != Idle) {
-      wlr_output_schedule_frame(m_output);
-    }
-    if (from == Capturing && m_server->desktopShell() != nullptr) {
-      m_server->desktopShell()->outputFrozen();
-    }
-  }
-
-  bool Output::themeCapturing() const noexcept { return m_themeCross == ThemeCross::Capturing; }
+  bool Output::themeCapturing() const noexcept { return themeFreezeUnanswered(m_freeze->phase()); }
 
   void Output::onThemeFreeze(uint32_t serial) {
     // A mirror shows its source's committed frame, held frame included. An HDR frame is PQ-encoded, and the scene
@@ -2493,79 +2465,10 @@ namespace andromeda {
     if (!m_output->enabled || m_mirrorSource != nullptr || hdrActive()) {
       return;
     }
-    m_themeSerial = serial;
-    // A held frame is still what the screen shows, so a newer switch keeps it. A fading one is only part of the
-    // picture, so the screen is copied again.
-    if (m_themeCross == ThemeCross::Held) {
-      wl_event_source_timer_update(m_themeTimer, 1000);
-      return;
-    }
-    if (m_themeCross != ThemeCross::Capturing) {
-      setThemeCross(ThemeCross::Capturing);
-    }
+    m_freeze->themeFreeze(serial);
   }
 
-  void Output::onThemeThaw(uint32_t serial) {
-    if (m_themeCross == ThemeCross::Held && serial == m_themeSerial) {
-      setThemeCross(ThemeCross::Fading);
-    }
-  }
-
-  void Output::captureThemeFrame(wlr_buffer* frame) {
-    if (m_themeCross != ThemeCross::Capturing) {
-      return;
-    }
-    std::unique_ptr<HeldFrame> copy =
-        HeldFrame::copy(m_output, m_server->renderer(), frame, m_server->heldFrameTree());
-    if (copy == nullptr) {
-      kLog.warn("output '{}': theme frame copy failed; switching without a new fade", m_output->name);
-      endThemeCapture();
-      return;
-    }
-    m_themeFrame = std::move(copy);
-    int width = 0;
-    int height = 0;
-    wlr_output_effective_resolution(m_output, &width, &height);
-    m_themeFrame->setBox(m_sceneOutput->x, m_sceneOutput->y, width, height);
-    wlr_scene_node_raise_to_top(&m_server->heldFrameTree()->node);
-    m_server->raiseScreenCorners();
-    setThemeCross(ThemeCross::Held);
-  }
-
-  int Output::onThemeTimer(void* data) {
-    auto* self = static_cast<Output*>(data);
-    if (self->m_themeCross == ThemeCross::Held) {
-      self->setThemeCross(ThemeCross::Fading);
-    } else if (self->m_themeCross == ThemeCross::Capturing) {
-      kLog.warn("output '{}': no frame within 200 ms of a theme freeze; switching without a new fade", self->m_output->name);
-      self->endThemeCapture();
-    }
-    return 0;
-  }
-
-  void Output::endThemeCapture() {
-    setThemeCross(m_themeFrame != nullptr ? ThemeCross::Fading : ThemeCross::Idle);
-  }
-
-  namespace {
-    // Seconds a cross moves on at `nowMsec`: one refresh on its first step, and a stall as one long frame.
-    double crossStep(std::optional<double>& last, double nowMsec) {
-      const double step = last ? AnimatedValue::clockStep(nowMsec - *last) : AnimatedValue::firstStep();
-      last = nowMsec;
-      return step / 1000.0;
-    }
-  } // namespace
-
-  void Output::stepThemeFrame(double nowMsec) {
-    if (m_themeCross != ThemeCross::Fading) {
-      return;
-    }
-    if (m_themeFrame->step(crossStep(m_themeStepMs, nowMsec))) {
-      wlr_output_schedule_frame(m_output);
-    } else {
-      setThemeCross(ThemeCross::Idle);
-    }
-  }
+  void Output::onThemeThaw(uint32_t serial) { m_freeze->themeThaw(serial); }
 
   void Output::stepHeldFrame(double nowMsec) {
     if (m_heldFramePhase != HeldFramePhase::Crossing) {
@@ -2887,9 +2790,8 @@ namespace andromeda {
     return m_redactSwapchain != nullptr ? wlr_swapchain_acquire(m_redactSwapchain) : nullptr;
   }
 
-  wlr_buffer* Output::redactFrame(wlr_buffer* frame, const std::vector<wlr_box>& boxes) {
-    wlr_buffer* copy = acquireRedactBuffer(frame->width, frame->height);
-    wlr_texture* texture = copy != nullptr ? wlr_texture_from_buffer(m_server->renderer(), frame) : nullptr;
+  bool Output::paintRedacted(wlr_buffer* frame, wlr_buffer* copy, const std::vector<wlr_box>& boxes) const {
+    wlr_texture* texture = wlr_texture_from_buffer(m_server->renderer(), frame);
     wlr_render_pass* pass =
         texture != nullptr ? wlr_renderer_begin_buffer_pass(m_server->renderer(), copy, nullptr) : nullptr;
     bool ok = pass != nullptr;
@@ -2911,7 +2813,12 @@ namespace andromeda {
     if (texture != nullptr) {
       wlr_texture_destroy(texture);
     }
-    if (ok) {
+    return ok;
+  }
+
+  wlr_buffer* Output::redactFrame(wlr_buffer* frame, const std::vector<wlr_box>& boxes) {
+    wlr_buffer* copy = acquireRedactBuffer(frame->width, frame->height);
+    if (copy != nullptr && paintRedacted(frame, copy, boxes)) {
       return copy;
     }
     kLog.error("output '{}': failed to redact a secure surface from a capture; the capture gets black", m_output->name);
@@ -3287,7 +3194,7 @@ namespace andromeda {
     AnimatedValue::setFirstStep(clockFrozen ? 0.0 : firstFrameStepMs(m_refreshNs, m_output->refresh));
     const double sampleMsec = m_server->animationFrameClockMsec(static_cast<double>(sampleNs) / 1e6);
     stepHeldFrame(sampleMsec);
-    stepThemeFrame(sampleMsec);
+    m_freeze->stepTheme(sampleMsec);
     m_server->tickAnimations(sampleMsec);
     if (Overview* overview = m_server->overview()) {
       overview->drawDeckFrame(this);
@@ -3495,6 +3402,15 @@ namespace andromeda {
         wlr_scene_output_send_frame_done(m_sceneOutput, &now);
       }
       bool& built = frame.built;
+      frame.showsStill = stillPhase(m_freeze->phase()) && !stillCapturingPhase(m_freeze->phase());
+      // Before the deferral: the still's window and pointer pictures draw now.
+      if (stillCapturingPhase(m_freeze->phase())) {
+        frame.still = m_server->stillCapture()->prepare(*this);
+        if (frame.still != nullptr) {
+          sceneOptions.still = frame.still->frame.get();
+          sceneOptions.still_written = &frame.still->written;
+        }
+      }
       {
         ANDROMEDA_ZONE("Output::buildState");
         m_stallProbe.mark(StallProbe::Mark::BuildStart);
@@ -3710,8 +3626,13 @@ namespace andromeda {
         }
         if (commitOk && hasBuffer) {
           noteFrame(state.buffer, zoom);
-          // The theme fade draws its picture into the scene, so a magnified one would be magnified twice.
-          captureThemeFrame(zoom != nullptr ? zoom->plain.get() : state.buffer);
+          if (!frame.showsStill) {
+            // The theme fade draws its picture into the scene, so a magnified one would be magnified twice.
+            m_freeze->frameCommitted(zoom != nullptr ? zoom->plain.get() : state.buffer);
+          }
+          if (frame.still != nullptr && frame.still->written) {
+            m_server->stillCapture()->taken(*this, std::move(frame.still));
+          }
           m_lastCommitTearing = commitTearing;
           m_trackingPresentation = true;
           m_trackedPresentationCommitSeq = m_output->commit_seq;
@@ -4005,6 +3926,11 @@ namespace andromeda {
     }
     self->m_lastCommit = std::chrono::steady_clock::now();
     self->armFadeBuffers();
+    constexpr uint32_t kGeometry = WLR_OUTPUT_STATE_ENABLED | WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_SCALE
+        | WLR_OUTPUT_STATE_TRANSFORM;
+    if ((state.committed & kGeometry) != 0 && self->m_server->stillCapture() != nullptr) {
+      self->m_server->stillCapture()->outputsChanged();
+    }
   }
 
   void Output::armFadeBuffers() {

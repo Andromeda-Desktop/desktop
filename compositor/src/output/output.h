@@ -21,6 +21,7 @@
 #include "output/zoom.h"
 #include "scene/effect_audio.h"
 #include "scene/effect_selection.h"
+#include "server/still_capture.h"
 #include "util/listener.h"
 #include "util/tracked.h"
 #include "view/frame_pace.h"
@@ -60,6 +61,7 @@ namespace andromeda {
   enum class HdrMode;
   enum class SdrTransfer;
   class DskSurfaceManager;
+  class ScreenFreeze;
   class Server;
   class View;
   class WorkspaceGroup;
@@ -208,6 +210,13 @@ namespace andromeda {
     void onThemeThaw(uint32_t serial);
     // True while this output owes the shell its frame copy.
     [[nodiscard]] bool themeCapturing() const noexcept;
+    // The frame freeze a theme switch or a capture still holds this output with.
+    [[nodiscard]] ScreenFreeze& freeze() const { return *m_freeze; }
+    // The buffer-pixel boxes of every secure surface or secure copy on this output in a frame drawn now; `zoom`: set
+    // when the frame is magnified.
+    [[nodiscard]] std::vector<wlr_box> secureFrameBoxes(const DskSurfaceManager& dsk, const ZoomFrame* zoom) const;
+    // Draws `frame` into `copy`, of the same size, with `boxes` painted black; false when it cannot.
+    [[nodiscard]] bool paintRedacted(wlr_buffer* frame, wlr_buffer* copy, const std::vector<wlr_box>& boxes) const;
     // A mirroring output leaves the desktop and follows `source`'s power, showing its frames letterboxed.
     [[nodiscard]] Output* mirrorSource() const { return m_mirrorSource; }
     // `applyState` false leaves the backend alone, for callers that already committed the output's power state.
@@ -472,9 +481,6 @@ namespace andromeda {
     void forgetFrame();
     // The buffer pixels an output-local logical `box` covers in a frame; `view`: seen through the magnifier.
     [[nodiscard]] wlr_box framePixels(const wlr_box& box, const ZoomPlacement* view) const;
-    // The buffer-pixel boxes of every secure surface or secure copy on this output in a frame drawn now; `zoom`: set
-    // when the frame is magnified.
-    [[nodiscard]] std::vector<wlr_box> secureFrameBoxes(const DskSurfaceManager& dsk, const ZoomFrame* zoom) const;
     // A locked buffer of this output's format for a redacted capture frame; null on failure.
     [[nodiscard]] wlr_buffer* acquireRedactBuffer(int width, int height);
     // A locked opaque black buffer of `width` x `height`.
@@ -534,6 +540,10 @@ namespace andromeda {
       bool mirror = false;
       wlr_output_state state{};
       std::optional<ZoomFrame> zoom;
+      // A still's buffers for this frame.
+      std::unique_ptr<StillTake> still;
+      // It composes a held still, so it is not what the desktop looks like.
+      bool showsStill = false;
     };
     std::optional<PendingFrame> m_pendingFrame;
     std::optional<ConfiguredSubmit> m_configuredSubmit;
@@ -626,17 +636,9 @@ namespace andromeda {
     std::vector<ForeignPlane> m_foreignPlanes; // until the first present
     bool m_awaitingFirstFrame = false;
     wl_event_source* m_heldFrameTimer = nullptr;
-    // Theme cross (dsk_shell_v1 freeze_frame): Capturing copies the next presented frame, Held shows it until
-    // thaw_frame or 1 s, Fading crosses it out. m_themeFrame exists in Held and Fading; a freeze during Fading keeps it,
-    // stopped at its opacity, until the frame on screen is copied.
-    enum class ThemeCross : uint8_t { Idle, Capturing, Held, Fading };
-    ThemeCross m_themeCross = ThemeCross::Idle;
-    std::unique_ptr<HeldFrame> m_themeFrame;
-    uint32_t m_themeSerial = 0;
-    wl_event_source* m_themeTimer = nullptr;
-    // The frame clock at each cross's last step, ms; empty before its first.
-    std::optional<double> m_themeStepMs;
+    std::unique_ptr<ScreenFreeze> m_freeze;
     HeldFramePhase m_heldFramePhase = HeldFramePhase::Gone;
+    // The frame clock at the login cross's last step, ms; empty before its first.
     std::optional<double> m_heldFrameStepMs;
     void advanceHeldFrame(HeldFrameEvent event);
     [[nodiscard]] bool greeterShowsNothing() const;
@@ -645,12 +647,6 @@ namespace andromeda {
     [[nodiscard]] bool heldFrameFits(const wlr_output_state* staged) const;
     void placeHeldFrame(const wlr_output_state* staged);
     void stepHeldFrame(double nowMsec);
-    void setThemeCross(ThemeCross next);
-    void captureThemeFrame(wlr_buffer* frame);
-    // No copy was made: a fade the capture interrupted goes on, else there is none.
-    void endThemeCapture();
-    void stepThemeFrame(double nowMsec);
-    static int onThemeTimer(void* data);
     static int onHeldFrameTimer(void* data);
     DirectScanoutTracker m_directScanout;
     uint64_t m_lastEffectFrameMsec = 0;

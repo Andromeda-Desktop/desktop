@@ -818,14 +818,29 @@ namespace andromeda {
     }
   }
 
-  void LayerSurface::reparentToLayer(uint32_t layer) {
-    Output* out = output();
-    if (out == nullptr || m_scene == nullptr) {
+  void LayerSurface::reparentToLayer(Output* out, uint32_t layer) {
+    // A lifted surface takes its new layer when it is lowered.
+    if (out == nullptr || m_scene == nullptr || m_liftedOn != nullptr) {
       return;
     }
     wlr_scene_node_reparent(&m_popupTree->node, out->layerPopupTree(layer));
     wlr_scene_node_reparent(&m_scene->tree->node, out->layerTree(layer));
     m_server->raiseStatusSurfaces();
+  }
+
+  void LayerSurface::lift(Output& output, wlr_scene_tree* tree) {
+    if (m_scene == nullptr) {
+      return;
+    }
+    m_liftedOn = &output;
+    wlr_scene_node_reparent(&m_scene->tree->node, tree);
+    wlr_scene_node_reparent(&m_popupTree->node, tree);
+  }
+
+  void LayerSurface::lower() {
+    if (Output* out = std::exchange(m_liftedOn, nullptr); out != nullptr) {
+      reparentToLayer(out, m_layerSurface->current.layer);
+    }
   }
 
   void LayerSurface::syncPopupTree() {
@@ -873,6 +888,7 @@ namespace andromeda {
     wlr_seat_keyboard_end_grab(seat);
 
     // Give the layer seat keyboard focus so clients (e.g. Noctalia) receive Escape.
+    m_server->layerTakesSeat();
     m_server->notifyKeyboardEnter(surface);
     m_server->refreshOutputPolicies();
   }
@@ -886,6 +902,7 @@ namespace andromeda {
     }
 
     // focus() would end the popup's keyboard grab, and wlroots answers that by dismissing the popup. Enter past it.
+    m_server->layerTakesSeat();
     m_server->notifyKeyboardEnter(m_layerSurface->surface, Server::KeyboardGrab::Bypass);
     m_server->refreshOutputPolicies();
   }
@@ -1616,6 +1633,10 @@ namespace andromeda {
         region, glassOcclusion.empty() ? nullptr : &glassOcclusion.front()
     );
     m_glassMask.update(m_scene->tree, m_layerSurface->surface, state);
+    // A removed front starts to fade without damage of its own.
+    if (Output* out = output(); m_glassMask.animating() && out != nullptr) {
+      out->requestFrame();
+    }
     pixman_region32_fini(&scaledRegion);
     pixman_region32_fini(&rest);
     if (m_shapeBlurs.size() + firstShapeBlur < shapes.size()) {
@@ -1853,7 +1874,7 @@ namespace andromeda {
           config(), ruleText(m_layerSurface->namespace_), layerOf(m_layerSurface->current.layer), m_server->uptimeMs()
       );
       updateBlur();
-      reparentToLayer(m_layerSurface->current.layer);
+      reparentToLayer(output(), m_layerSurface->current.layer);
       notifyDesktopStack();
     }
 

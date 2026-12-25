@@ -310,6 +310,13 @@ namespace settings {
           ),
           {rows.row("calendar.enabled")}
       );
+      rows.add(
+          *shows,
+          switchLine(
+              i18n::tr("settings.datetime.note-reminders"), cfg.notes.reminders, scale, writes({"notes", "reminders"})
+          ),
+          {rows.row("notes.reminders")}
+      );
       content.addChild(std::move(shows));
       if (!cfg.calendar.enabled) {
         return;

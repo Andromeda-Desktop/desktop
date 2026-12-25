@@ -1,5 +1,6 @@
 #pragma once
 
+#include "capture/still_request.h"
 #include "compositors/ext_foreign_toplevels.h"
 #include "compositors/wayland_toplevels.h"
 #include "dbus/portal/global_shortcuts_backend.h"
@@ -95,6 +96,10 @@ public:
   // older compositor.
   bool peekWindow(const std::string& identifier);
   void endPeek();
+  // dsk_shell_v1 version 15: holds every screen and hands over its picture, `pointer` with the cursor, as shared memory
+  // when `sharedMemory` and else as dmabufs. Null on an older compositor.
+  std::unique_ptr<StillRequest>
+  captureStill(capture_session::SessionId session, bool pointer, bool sharedMemory, StillRequest::Callback onResult);
   void setFrameFrozenCallback(std::function<void(std::uint32_t serial)> callback);
   // dsk_shell_v1 version 16: keyboard help. The modifier masks are dsk_shell_v1.accessibility_modifier.
   struct StickyModifiers {
@@ -208,6 +213,7 @@ public:
   extWindowsForApp(const std::string& idLower, const std::string& wmClassLower) const;
   [[nodiscard]] std::vector<ToplevelInfo> extWindowsWithoutAppId() const;
   [[nodiscard]] ext_foreign_toplevel_handle_v1* extHandleForIdentifier(std::string_view identifier) const;
+  [[nodiscard]] std::string identifierForExtHandle(ext_foreign_toplevel_handle_v1* handle) const;
   [[nodiscard]] bool containsWlrToplevelHandle(zwlr_foreign_toplevel_handle_v1* handle) const;
   template <typename Fn> void visitExtToplevelHandles(Fn&& fn) const {
     m_extForeignToplevels.visitExtHandles(std::forward<Fn>(fn));

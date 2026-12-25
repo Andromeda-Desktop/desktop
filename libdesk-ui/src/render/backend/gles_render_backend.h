@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/backend/gles_framebuffer.h"
+#include "render/backend/gles_picture_reader.h"
 #include "render/backend/gles_texture_manager.h"
 #include "render/backend/render_backend.h"
 #include "render/core/shader_program.h"
@@ -88,6 +89,11 @@ public:
   void drawGlyph(const RenderGlyphDraw& draw) override;
   void drawGlyphRun(const RenderGlyphRun& run) override;
   void flushBatches() override;
+  [[nodiscard]] std::unique_ptr<RenderPictureRead> readPicture(
+      const picture::Layout& layout, std::span<const picture::Source> sources, std::span<const TextureId> textures
+  ) override;
+  [[nodiscard]] bool canReadPictures() override;
+  void preparePictureRead() override;
   void drawSpinner(
       float surfaceWidth, float surfaceHeight, float width, float height, const SpinnerStyle& style,
       const Mat3& transform
@@ -167,6 +173,7 @@ private:
   bool m_scissorValid = false;
   RenderScissor m_scissor;
   GlesTextureManager m_textureManager;
+  GlesPictureReader m_pictureReader{*this};
   RectProgram m_rectProgram;
   // Vertices of queued batchable rects (RectProgram::appendBatched).
   std::vector<float> m_rectBatch;

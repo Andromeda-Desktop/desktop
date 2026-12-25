@@ -311,7 +311,7 @@ namespace andromeda {
     const std::filesystem::path file = managedSettingsFile(configRootPath());
     for (const auto& [savedChord, savedAction] : documentKeybinds(readGeneratedFile(file))) {
       Keybind saved;
-      if (savedChord != chord && parseChord(savedChord, saved) && sameChord(saved, parsed)) {
+      if (savedChord != chord && parseChord(savedChord, saved) && sameChord(saved, parsed, m_server.modKey())) {
         saveManagedKeybind(file, savedChord, {});
       }
     }
@@ -346,8 +346,8 @@ namespace andromeda {
         (action == kUnboundAction ? unbound : saved).push_back(std::move(bind));
       }
     }
-    const auto in = [](const std::vector<Keybind>& binds, const Keybind& bind) {
-      return std::ranges::any_of(binds, [&](const Keybind& other) { return sameChord(other, bind); });
+    const auto in = [mod = m_server.modKey()](const std::vector<Keybind>& binds, const Keybind& bind) {
+      return std::ranges::any_of(binds, [&](const Keybind& other) { return sameChord(other, bind, mod); });
     };
     for (const Keybind& bind : config().keybinds) {
       const std::string chord = formatChord(bind);

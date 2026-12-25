@@ -819,6 +819,11 @@ void LockScreen::onKeyboardEvent(const KeyboardEvent& event) {
     m_status = i18n::tr("lockscreen.password-cleared");
     m_statusKind = StatusKind::Info;
     updatePromptOnSurfaces();
+    for (auto& instance : m_instances) {
+      if (instance.surface != nullptr) {
+        instance.surface->endUnlocking();
+      }
+    }
     return;
   }
 
@@ -1811,18 +1816,6 @@ LockCards::Data LockScreen::previewCards(const LockscreenConfig& lock) const {
   return data;
 }
 
-bool LockScreen::hasOwnWallpaper(const std::string& connectorName) const {
-  if (m_configService == nullptr) {
-    return false;
-  }
-  const auto& lock = m_configService->config().lockscreen;
-  const auto it = lock.wallpaperOutputs.find(connectorName);
-  if (it != lock.wallpaperOutputs.end() && it->second == kDesktopWallpaper) {
-    return false;
-  }
-  return !lock.wallpaper.empty() || (it != lock.wallpaperOutputs.end() && !it->second.empty());
-}
-
 std::string LockScreen::wallpaperPathForOutput(const std::string& connectorName) const {
   if (m_configService == nullptr) {
     return {};
@@ -1861,13 +1854,11 @@ void LockScreen::applyWallpaperPath(LockSurface& surface, const std::string& con
   surface.setLiveWallpaper(!liveWallpaperType(path).empty());
   if (liveWallpaperType(path).empty()) {
     surface.setWallpaperPath(path);
-    surface.setOwnWallpaper(hasOwnWallpaper(connectorName));
     return;
   }
   // The helper draws a live wallpaper above this one; until its first frame the desktop look shows.
   const auto& config = m_configService->config();
   surface.setWallpaperPath(config.wallpaper.enabled ? m_configService->getWallpaperPath(connectorName) : std::string{});
-  surface.setOwnWallpaper(false);
 }
 
 void LockScreen::applyWallpaperStyleToSurfaces() {
@@ -1885,6 +1876,10 @@ void LockScreen::applyWallpaperStyleToSurfaces() {
     instance.surface->setWallpaperFillMode(fillMode);
     instance.surface->setWallpaperCoverage(
         wallpaperTextureCoverage(m_wayland->outputs(), instance.outputName, fillMode)
+    );
+    instance.surface->setWallpaperSpan(
+        fillMode == WallpaperFillMode::Span ? computeWallpaperSpanParams(m_wayland->outputs(), instance.outputName)
+                                            : WallpaperSpanParams{}
     );
     instance.surface->setWallpaperFillColor(fillColor);
   }
@@ -1906,6 +1901,10 @@ void LockScreen::createInstance(const WaylandOutput& output) {
     const WallpaperFillMode fillMode = m_configService->config().wallpaper.fillMode;
     surface->setWallpaperFillMode(fillMode);
     surface->setWallpaperCoverage(wallpaperTextureCoverage(m_wayland->outputs(), output.name, fillMode));
+    surface->setWallpaperSpan(
+        fillMode == WallpaperFillMode::Span ? computeWallpaperSpanParams(m_wayland->outputs(), output.name)
+                                            : WallpaperSpanParams{}
+    );
     surface->setWallpaperFillColor(resolveWallpaperFillColor(m_configService->config().wallpaper));
   }
   if (auto captureIt = m_desktopCaptures.find(output.output); captureIt != m_desktopCaptures.end()) {
@@ -1928,6 +1927,7 @@ void LockScreen::createInstance(const WaylandOutput& output) {
   surface->setPeople(m_people);
   surface->setNoticeProvider(m_notices);
   surface->setTimers(m_timers);
+  surface->setFileWatcher(m_files);
   surface->setOpenPlayer(m_openPlayer);
   surface->setPromptState(m_user, m_password.text(), m_status, m_statusKind != StatusKind::Info, m_authenticating);
   applyIndicatorsToSurface(*surface);
@@ -1967,6 +1967,11 @@ void LockScreen::abortLockStart() {
 }
 
 void LockScreen::clearInstances() { m_instances.clear(); }
+
+bool LockScreen::hasUnlockMethod() const {
+  return (m_face != nullptr && faceEnabled() && m_face->available())
+      || (m_fingerprint != nullptr && fingerprintEnabled() && m_fingerprint->available());
+}
 
 void LockScreen::updatePromptOnSurfaces() {
   m_biometricsSeen = m_biometricsSeen

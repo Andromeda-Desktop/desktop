@@ -117,6 +117,10 @@ including when that short-lived request closes during handoff. The grant expires
 when the target changes or clears. Another application or an unrelated later share still requires a fresh picker
 choice.
 
+The Andromeda shell records the screen or window that you choose in its own capture interface. It asks this portal
+directly and names the source, so no picker opens, and the actions above don't move its recording to another target. The
+portal accepts the shell only for ScreenCast. Every other call must come from the xdg-desktop-portal frontend.
+
 ## License
 
 GPL-3.0-or-later; the upstream Noctalia MIT notice stays in [LICENSE](LICENSE). See [NOTICE](../NOTICE).

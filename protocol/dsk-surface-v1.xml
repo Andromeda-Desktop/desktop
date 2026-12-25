@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="35">
+  <interface name="dsk_surface_manager_v1" version="37">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -44,7 +44,7 @@
     </enum>
   </interface>
 
-  <interface name="dsk_surface_v1" version="35">
+  <interface name="dsk_surface_v1" version="37">
     <description summary="shape, elevation and animations of one surface">
       Except for watch_frame and request_attention, requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
@@ -561,7 +561,10 @@
         it. A null buffer: nothing is in front. Double-buffered like the mask,
         and kept until replaced or until the mask is removed, so it is sent
         again only when it or the rectangle changes. A front added to a mask
-        that is already shown fades in.
+        that is already shown fades in along spring.close, and one removed from
+        it fades out along spring.open: a client removes it while its own
+        content blurs what is behind, and both move together. Both at once with
+        animations off or reduced motion.
       </description>
       <arg name="buffer" type="object" interface="wl_buffer" allow-null="true"/>
     </request>
@@ -576,6 +579,14 @@
       <arg name="ink" type="uint" enum="glass_ink"/>
       <arg name="animate" type="uint"/>
     </event>
+    <request name="set_glass_mask_opacity" since="37">
+      <description summary="how much of the glass mask shows">
+        Scales the glass of set_glass_mask, for a client that fades what it
+        draws as glass: 0 = none, 1 (the default) = all of it; values outside
+        are clamped. Double-buffered like the mask and kept until replaced.
+      </description>
+      <arg name="opacity" type="fixed"/>
+    </request>
   </interface>
 
   <interface name="dsk_shape_v1" version="12">

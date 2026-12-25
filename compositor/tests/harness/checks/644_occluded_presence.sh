@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # A window under an opaque fullscreen window is occluded: its dsk_surface_v1.presence goes shown (0) -> occluded (1)
 # -> shown, it is suspended while covered and resumes when the fullscreen window leaves fullscreen. The wallpaper and a
-# widget under the windows follow it; an overlay surface above them stays shown.
+# widget under the windows follow it; an overlay surface above them stays shown. With the default animations: the
+# fullscreen window itself stays shown while it grows and shrinks, its buffer centred in the box it has so far.
 set -euo pipefail
 source "$ANDROMEDA_HARNESS_LIB"
 
@@ -10,13 +11,6 @@ readonly UNDER_LOG="$ANDROMEDA_RUNTIME_DIR/occluded-under.log"
 readonly OVER_LOG="$ANDROMEDA_RUNTIME_DIR/occluded-over.log"
 readonly LAYER_CLIENT="${ANDROMEDA_LAYER_CLIENT:-./build-debug/tests/layer-client}"
 readonly LAYERS=(wallpaper widget overlay)
-
-cat >> "$ANDROMEDA_CONFIG" <<'CONF'
-
-[animation]
-enabled = false
-CONF
-"$ANDROMEDA" msg config-reload > /dev/null
 
 declare -A OPTIONS=([wallpaper]="" [widget]=bottom-layer [overlay]=overlay-layer)
 declare -A LAYER_FD=()
@@ -41,12 +35,16 @@ await_events "$OVER_LOG" mapped 1
 "$ANDROMEDA" msg window-toggle-fullscreen > /dev/null
 await_lines "$UNDER_LOG" "presence 1" 1
 await_events "$UNDER_LOG" suspended 1 "the covered window"
+# The layers under the windows stay shown until the fullscreen window has grown over them.
+await_lines "$ANDROMEDA_RUNTIME_DIR/wallpaper.log" "dsk-presence 1" 1
+await_lines "$ANDROMEDA_RUNTIME_DIR/widget.log" "dsk-presence 1" 1
 
 "$ANDROMEDA" msg window-toggle-fullscreen > /dev/null
 await_lines "$UNDER_LOG" "presence 0" 2
 await_events "$UNDER_LOG" resumed 1 "the uncovered window"
 await_lines "$ANDROMEDA_RUNTIME_DIR/wallpaper.log" "dsk-presence 0" 2
 await_lines "$ANDROMEDA_RUNTIME_DIR/widget.log" "dsk-presence 0" 2
+"$ANDROMEDA" settle
 
 presence=$(grep '^presence ' "$UNDER_LOG" | cut -d' ' -f2 | tr '\n' ' ')
 if [[ $presence != "0 1 0 " ]]; then

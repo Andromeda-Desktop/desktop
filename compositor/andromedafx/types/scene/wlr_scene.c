@@ -7339,6 +7339,11 @@ bool wlr_scene_output_set_sdr_transfer_function(
   return true;
 }
 
+enum wlr_color_transfer_function
+wlr_scene_output_get_sdr_transfer_function(const struct wlr_scene_output* scene_output) {
+  return fx_output_get_sdr_transfer_function(scene_output->output);
+}
+
 void wlr_scene_output_set_hdr_white_point(struct wlr_scene_output* scene_output, const float srgb_white[static 3]) {
   bool active = false;
   bool changed = false;
@@ -9042,7 +9047,8 @@ static bool scene_output_build_state(
     scene_output_damage_whole(scene_output);
   }
 
-  if (debug_damage == WLR_SCENE_DEBUG_DAMAGE_RERENDER || transient_effects) {
+  // A still copies the whole buffer: what an older frame left in it, a software cursor included, is drawn over first.
+  if (debug_damage == WLR_SCENE_DEBUG_DAMAGE_RERENDER || transient_effects || options->still != NULL) {
     scene_output_damage_whole(scene_output);
   }
 
@@ -9106,7 +9112,7 @@ static bool scene_output_build_state(
     scene_output_set_overlay_layers(scene_output, state);
   }
   // The policy comes first: an output with scanout turned off reports that, whatever else is on screen.
-  if (!scene_output->scene->direct_scanout || !scene_output->direct_scanout_enabled) {
+  if (!scene_output->scene->direct_scanout || !scene_output->direct_scanout_enabled || options->still != NULL) {
     scanout_status = WLR_SCENE_DIRECT_SCANOUT_DISABLED;
   } else if (options->color_transform != NULL) {
     scanout_status = WLR_SCENE_DIRECT_SCANOUT_COLOR;
@@ -9553,6 +9559,10 @@ static bool scene_output_build_state(
         scene_buffer_send_dmabuf_feedback(scene_output->scene, buffer, &options);
       }
     }
+  }
+
+  if (options->still != NULL && !cursors_drawn) {
+    *options->still_written = fx_render_pass_copy_out(fx_pass, options->still);
   }
 
   // A frame left unfiltered for a failed capture save shows no output effects either.

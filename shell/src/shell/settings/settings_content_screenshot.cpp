@@ -39,7 +39,6 @@ namespace settings {
 
     auto how = pieces::pairs(scale);
     page.line(*how, row("show_cursor"), text("pointer"));
-    page.line(*how, row("freeze_screen"), text("freeze"));
     page.line(*how, row("remember_last_region"), text("region"));
     page.line(*how, row("pipe_to_command"), text("command-on"));
     addGroup(content, std::move(how));

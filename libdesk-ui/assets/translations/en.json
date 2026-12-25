@@ -295,80 +295,20 @@
     }
   },
   "bar": {
-    "annotate": {
-      "backdrop": "Backdrop",
-      "backdrop-angle": "Angle",
-      "backdrop-enabled": "Backdrop",
-      "backdrop-gradient": "Gradient",
-      "backdrop-padding": "Padding",
-      "backdrop-radius": "Corners",
-      "backdrop-shadow": "Shadow",
-      "backdrop-shadow-blur": "Blur",
-      "backdrop-shadow-offset-x": "Offset X",
-      "backdrop-shadow-offset-y": "Offset Y",
-      "backdrop-shadow-opacity": "Opacity",
-      "capture-new-region": "Capture new region (discards the current edit)",
-      "close": "Close editor",
-      "color-black": "Black (8)",
-      "color-blue": "Blue (4)",
-      "color-green": "Green (3)",
-      "color-orange": "Orange (5)",
-      "color-purple": "Purple (6)",
-      "color-red": "Red (1)",
-      "color-white": "White (7)",
-      "color-yellow": "Yellow (2)",
-      "copy": "Copy the annotated image (Ctrl+C)",
-      "cursor": "Show the pointer captured with the screen (p)",
-      "cursor-capture-failed": "Pointer toggle unavailable: the compositor could not provide a separate cursor image",
-      "cursor-live": "Freeze the screen first to change the captured pointer (Z)",
-      "cursor-not-captured": "Pointer toggle unavailable: this compositor does not support separate cursor capture",
-      "done": "Apply the screenshot settings (Enter)",
-      "fill-off": "Shape fill: off (f)",
-      "fill-opaque": "Shape fill: opaque (f)",
-      "fill-semi": "Shape fill: semi-transparent (f)",
-      "freeze": "Freeze the screen under the ink (z)",
-      "gradient-graphite": "Graphite",
-      "gradient-mint": "Mint",
-      "gradient-paper": "Paper",
-      "gradient-sky": "Sky",
-      "gradient-sunset": "Sunset",
-      "gradient-theme": "Theme",
-      "gradient-theme-accent": "Theme accent",
-      "gradient-theme-soft": "Theme soft",
-      "gradient-theme-subtle": "Theme subtle",
-      "move-toolbar": "Drag to move the toolbar",
-      "redo": "Redo (Ctrl+Shift+Z)",
-      "save": "Save the annotated image (Ctrl+S)",
-      "size-decrease": "Thinner ([)",
-      "size-increase": "Thicker (])",
-      "size-large": "Large",
-      "size-medium": "Medium",
-      "size-small": "Small",
-      "stroke": "Color and thickness",
-      "tool-arrow": "Arrow (a) · hold Shift to snap the angle",
-      "tool-blur": "Blur a region (u)",
-      "tool-brush": "Brush (b)",
-      "tool-circle": "Ellipse (o) · hold Shift for a circle",
-      "tool-crop": "Crop the export (c)",
-      "tool-eraser": "Eraser (e)",
-      "tool-highlighter": "Highlighter (h)",
-      "tool-line": "Line (l) · hold Shift to snap the angle",
-      "tool-move": "Move an annotation (m)",
-      "tool-numbering": "Numbered marker (n)",
-      "tool-rectangle": "Rectangle (s) · hold Shift for a square",
-      "tool-text": "Text (t)",
-      "undo": "Undo (Ctrl+Z)"
-    },
     "sticky-keys": {
       "name": "Sticky Keys: {keys}",
       "latched": "{key} for the next key",
       "locked": "{key} locked"
     },
     "screenshot": {
-      "annotate-export-failed": "Failed to build the annotated image",
       "choose-display": "Choose display",
       "confirm-region": "{copy} to copy · {save} to save · Enter or Space for defaults · {cancel} to cancel · Drag to reselect",
       "fullscreen": "Full screen",
+      "markup-failed": "The mark-up window didn't open",
+      "markup-failed-body": "The screenshot was delivered as it was taken.",
+      "markup-reopen": "Open Again",
+      "markup-stopped": "The mark-up window stopped",
+      "markup-stopped-body": "Your marks were lost, so nothing was copied or saved.",
       "overlay-alloc-failed": "Could not display the screenshot overlay (GPU out of video memory?)",
       "region": "Select region"
     },
@@ -2041,6 +1981,23 @@
     "till": "{condition} till",
     "wet-all-day": "Rain all day"
   },
+  "recording": {
+    "stop": "Stop",
+    "trim": {
+      "title": "Trim",
+      "video": "Video",
+      "gif": "GIF",
+      "save": "Save"
+    },
+    "saved": "Recording saved",
+    "saved-opus": "{file}\nIts sound is Opus. Some players can't play that in an MP4.",
+    "failed": "Recording failed",
+    "export-failed": "Couldn't save the trimmed part",
+    "disk-full": "The disk is almost full.",
+    "source-gone": "The window or screen is gone.",
+    "outside-screen": "The area is not on a screen.",
+    "leave-out-unavailable": "A window can't be left out yet."
+  },
   "live-activity": {
     "call": "Phone call",
     "call-incoming": "Incoming call",
@@ -2455,6 +2412,16 @@
       "calendar-reminder-open": "Open",
       "calendar-reminder-untitled": "Untitled event",
       "calendar-reminder-with-location": "{when}\n{location}",
+      "notes": "Notes",
+      "note-reminder-body": "{title} · {time}",
+      "note-reminder-when": "{date}, {time}",
+      "note-reminder-open": "Open",
+      "note-reminder-done": "Done",
+      "note-reminder-later": "In an Hour",
+      "note-reminder-more": "{count} more reminder",
+      "note-reminder-more-plural": "{count} more reminders",
+      "note-reminder-gone": "That line is no longer in the note.",
+      "note-reminder-failed": "Could not change the note.",
       "config-migration-body": "Update {path} in the source file. Andromeda is applying this replacement only temporarily. Run andromeda-shell config validate to list every required change.",
       "config-migration-title": "Configuration update needed",
       "dbus-disabled": "DBus notifications disabled",
@@ -2643,6 +2610,34 @@
       "balanced": "Balanced",
       "performance": "Performance",
       "power-saver": "Power Saver"
+    }
+  },
+  "quick-capture": {
+    "placeholder": "Write a note",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "when": "{day}, {time}",
+    "reminds": "Notes will remind you",
+    "new-note": "New note",
+    "key-point": "Key point",
+    "hint-tab": "Tab picks the note",
+    "hint-enter": "Enter saves",
+    "hint-newline": "Shift Enter adds a line",
+    "day-title": "%-d %B %Y",
+    "failed-missing": "That note is gone.",
+    "failed-refused": "That note cannot be changed.",
+    "failed-busy": "Another program keeps changing that note.",
+    "failed-io": "Could not write to the Notes folder.",
+    "words": {
+      "today": "today",
+      "tomorrow": "tomorrow",
+      "at": "at",
+      "on": "on",
+      "in": "in",
+      "minutes": "minute|minutes|min|mins",
+      "hours": "hour|hours|hr|hrs",
+      "days": "day|days",
+      "weeks": "week|weeks"
     }
   },
   "session": {
@@ -3245,7 +3240,6 @@
       "edit": "Edit it first",
       "folder": "Folder",
       "format": "File type",
-      "freeze": "Freeze the screen first",
       "name": "File name",
       "pointer": "Show the pointer",
       "region": "Start with the last region",
@@ -5682,6 +5676,10 @@
           "description": "Notify before an event starts.",
           "label": "Calendar Reminders"
         },
+        "note-reminders": {
+          "description": "Notify at the time written on a line of a note.",
+          "label": "Note Reminders"
+        },
         "calendar-storage": {
           "button": "Retry",
           "description-cancelled": "The encrypted storage prompt was cancelled; calendar events remain available for this session only",
@@ -5915,8 +5913,8 @@
           "label": "Reset Screen Time Data"
         },
         "screenshot-annotate": {
-          "description": "Every screenshot opens in the editor first; Done then copies and saves it",
-          "label": "Open the Editor"
+          "description": "Every screenshot opens in the mark-up window first; Done then copies and saves it",
+          "label": "Open the Mark-up Window"
         },
         "screenshot-copy-to-clipboard": {
           "description": "Place the captured PNG on the clipboard selection",
@@ -5939,12 +5937,8 @@
           "description": "File format for saved screenshots; clipboard copies and pipe commands always receive PNG",
           "label": "File Format"
         },
-        "screenshot-freeze-screen": {
-          "description": "Capture the desktop before region selection so moving content stays still",
-          "label": "Freeze Screen"
-        },
         "screenshot-output": {
-          "description": "Actions applied after capture, or when you choose Done in the annotation editor."
+          "description": "Actions applied after capture, or when you choose Done in the mark-up window."
         },
         "screenshot-pipe-command": {
           "description": "Program and arguments (quotes allowed, no shell) with the PNG on stdin; the saved file path is in ANDROMEDA_SCREENSHOT_PATH. For annotators or uploaders (for example: swappy -f - or satty -f -)",
@@ -6816,7 +6810,7 @@
         "command-placeholder": "Shell command",
         "commands": {
           "annotate": {
-            "description": "Draw on the screen over running apps; press Z or the Freeze button to capture the background",
+            "description": "Open the screen as it is now in the mark-up window",
             "label": "Annotate screen"
           },
           "bar-auto-hide-set": {
@@ -7144,8 +7138,8 @@
             "label": "Set power profile"
           },
           "screenshot-annotate": {
-            "description": "Freeze the screen and annotate it, then copy or save",
-            "label": "Annotate screenshot"
+            "description": "Take a picture of the screen and open it in the mark-up window",
+            "label": "Mark up the screen"
           },
           "screenshot-fullscreen": {
             "description": "Capture the focused monitor by default, pick interactively with pick, or all outputs with all",
@@ -7948,6 +7942,7 @@
       "show-events": "Under the calendar",
       "events": "Events",
       "reminders": "Remind me",
+      "note-reminders": "Remind me about notes",
       "accounts": "Calendar accounts",
       "add-account": "Add account…",
       "local-rtc-description": "Keep the hardware clock in local time, as Windows does on a dual-boot PC"

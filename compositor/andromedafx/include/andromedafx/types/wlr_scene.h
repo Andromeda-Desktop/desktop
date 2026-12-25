@@ -1535,6 +1535,10 @@ bool wlr_scene_output_set_sdr_transfer_function(
     struct wlr_scene_output* scene_output, enum wlr_color_transfer_function transfer_function
 );
 
+/** The curve the PQ frames of this output are rendered with. */
+enum wlr_color_transfer_function
+wlr_scene_output_get_sdr_transfer_function(const struct wlr_scene_output* scene_output);
+
 /**
  * Set the HDR display white point from normalized sRGB-encoded RGB values.
  * The neutral value is {1, 1, 1}. Only PQ outputs are adjusted. The adjustment
@@ -1587,6 +1591,13 @@ struct wlr_scene_output_state_options {
   // Render locks taken only to keep animated outputs off direct scanout. An overlay frame still renders every node
   // above the plane buffer, so these locks do not block it.
   int animation_render_locks;
+
+  /**
+   * Receives a copy of the composed frame as the display encodes it, without output effects and software cursors.
+   * Redraws the whole frame and keeps it off planes. Its size is that of the frame. `still_written` must be set.
+   */
+  struct wlr_buffer* still;
+  bool* still_written;
 };
 
 /**

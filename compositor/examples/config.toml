@@ -169,6 +169,8 @@ numlock_toggle = true
 "Mod+Alt+Period" = { action = "shell:panel-toggle launcher /emo", repeat = false }
 # Something just went wrong: saves what the logs hold about the last minutes in one file and opens it.
 "Mod+Alt+B" = { action = "shell:report-save", repeat = false }
+# Quick capture: a note line from anywhere. Mod+Down moves the focus down.
+"Mod+J" = { action = "shell:panel-toggle quick-capture", repeat = false }
 "Mod+V" = { action = "shell:panel-toggle clipboard", repeat = false }
 "Mod+A" = { action = "shell:panel-toggle control-center", repeat = false }
 "Mod+N" = { action = "shell:panel-toggle notification-center", repeat = false }

@@ -15,6 +15,7 @@
 #include "protocols/xdg_dirs.h"
 #include "render/scene/input_dispatcher.h"
 #include "render/text/cairo_text_renderer.h"
+#include "time/time_locale.h"
 #include "ui/controls/input.h"
 #include "ui/tooltip/tooltip_manager.h"
 #include "platform/text_input_service.h"
@@ -223,6 +224,10 @@ std::filesystem::path DeskApp::fontWarmupDir() {
 
 std::optional<int> DeskApp::start(int argc, char* argv[], std::chrono::seconds serviceTimeout) {
   initLogLevelOnce();
+  // Month and day names and the first day of the week are the locale's; numbers stay as written (LC_NUMERIC "C").
+  if (!initializeTimeLocale()) {
+    kLog.warn("the locale for dates is not available");
+  }
   auto [uris, applicationService, startAction, launchDocument] = parseLaunchArgs(argc, argv);
   if (applicationService) serviceTimeout = std::chrono::seconds(30);
   const bool serviceStart = serviceTimeout.count() > 0 && uris.empty() && startAction.empty();
@@ -299,8 +304,8 @@ std::optional<int> DeskApp::start(int argc, char* argv[], std::chrono::seconds s
       }
     }
   });
-  // Command labels translate when they register: a shell language that already arrived applies first.
-  m_services->processPendingEvents();
+  // Command labels translate and windows take their size at once: the shell's language and scales come first.
+  m_services->awaitAppearance();
   addStandardCommands();
   m_loop.display().setPointerEventCallback([this](const PointerEvent& event) { routePointer(event); });
   m_loop.display().setReopenCallback([this] {

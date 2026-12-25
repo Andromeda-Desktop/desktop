@@ -102,7 +102,7 @@ namespace settings {
       auto line = quietLine(
           error != nullptr ? *error : statusText(p), scale,
           error != nullptr                              ? ColorRole::DangerText
-              : p.state == PrinterState::NeedsAttention ? ColorRole::Warning
+              : p.state == PrinterState::NeedsAttention ? ColorRole::WarningText
                                                         : ColorRole::Label2
       );
       const float dot = kStatusDotSize * scale;

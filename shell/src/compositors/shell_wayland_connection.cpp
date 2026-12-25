@@ -420,6 +420,23 @@ void ShellWaylandConnection::thawFrame(std::uint32_t serial) {
   }
 }
 
+std::unique_ptr<StillRequest> ShellWaylandConnection::captureStill(
+    capture_session::SessionId session, bool pointer, bool sharedMemory, StillRequest::Callback onResult
+) {
+  if (m_desktopShell == nullptr || dsk_shell_v1_get_version(m_desktopShell) < DSK_SHELL_V1_CAPTURE_STILL_SINCE_VERSION) {
+    return nullptr;
+  }
+  const std::uint32_t options = (pointer ? DSK_SHELL_V1_STILL_OPTION_POINTER : 0U)
+      | (sharedMemory ? DSK_SHELL_V1_STILL_OPTION_SHARED_MEMORY : 0U);
+  return std::make_unique<StillRequest>(
+      dsk_shell_v1_capture_still(m_desktopShell, options), session, std::move(onResult)
+  );
+}
+
+std::string ShellWaylandConnection::identifierForExtHandle(ext_foreign_toplevel_handle_v1* handle) const {
+  return m_extForeignToplevels.identifierForExtHandle(handle);
+}
+
 bool ShellWaylandConnection::peekWindow(const std::string& identifier) {
   if (m_desktopShell == nullptr || dsk_shell_v1_get_version(m_desktopShell) < DSK_SHELL_V1_PEEK_SINCE_VERSION) {
     return false;

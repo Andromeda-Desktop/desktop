@@ -13,6 +13,7 @@
 #include "app/service_host.h"
 #include "calendar/calendar_reminder_monitor.h"
 #include "calendar/calendar_service.h"
+#include "capture/recording_interface.h"
 #include "capture/screenshot_service.h"
 #include "compositors/compositor_platform.h"
 #include "compositors/mirror_control.h"
@@ -40,6 +41,8 @@
 #include "launcher/dmenu_ipc.h"
 #include "net/http_client.h"
 #include "calculator/calculator_service.h"
+#include "calendar/note_reminder_monitor.h"
+#include "notes/notes_service.h"
 #include "notification/focus_triggers.h"
 #include "notification/notification_manager.h"
 #include "pipewire/hdmi_audio_switch.h"
@@ -431,6 +434,8 @@ private:
   std::optional<std::chrono::steady_clock::time_point> m_resumedAt;
   Timer m_othersRingEnd; // runs while another person's timer or alarm rings here
   bool m_screenOnForAlarm = false;
+  NotesService m_notes{desk::notes::defaultNotesFolder()};
+  NoteReminderMonitor m_noteReminders{m_configService, m_notificationManager, m_notes};
   std::unique_ptr<SessionBus> m_bus;
   std::unique_ptr<AccessibilityFollow> m_accessibilityFollow;
   std::unique_ptr<SessionActivityWatch> m_sessionActivity;
@@ -683,6 +688,7 @@ private:
   OsdOverlay m_osdOverlay;
   ToastOverlay m_toastOverlay;
   std::unique_ptr<HoverClickPanel> m_hoverClickPanel;
+  RecordingInterface m_recordingInterface;
   LiveActivityIsland m_liveActivity;
   int m_islandUnreadToken = -1;
   HotCorners m_hotCorners{this};

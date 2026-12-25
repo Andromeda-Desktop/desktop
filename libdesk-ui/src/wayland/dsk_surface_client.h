@@ -136,15 +136,17 @@ public:
   // dsk_surface_v1.window_icon (v19): the window's icon box on this surface; an empty box forgets it.
   bool windowIcon(const std::string& identifier, int x, int y, int width, int height);
   bool launchFrom(int x, int y, int width, int height);
-  // Protocol version 13: the compositor draws glass in this shape over the surface; before version 34 without an edge.
+  // Protocol version 13: the compositor draws glass in this shape over the surface; before version 35 without an edge.
   // An empty shape removes it. Applies on the next commit. False when the compositor lacks it or the buffer cannot be
   // made.
   bool setGlassMask(wl_shm* shm, const GlassShape& shape);
-  // Version 34: the glass of a mask is the clock role's, readable with nothing under it.
+  // Version 35: the glass of a mask is the clock role's, readable with nothing under it.
   [[nodiscard]] bool shapesGlass() const noexcept;
-  // Version 34: what stands in front of the mask, `alpha` of width x height stretched over its rect; empty = nothing.
+  // Version 35: what stands in front of the mask, `alpha` of width x height stretched over its rect; empty = nothing.
   // Kept until replaced or the mask is removed. Applies on the next commit, like the mask.
   bool setGlassMaskFront(wl_shm* shm, std::span<const std::uint8_t> alpha, int width, int height);
+  // Version 37: how much of the mask's glass shows, 0 to 1. Kept until replaced. Applies on the next commit.
+  bool setGlassMaskOpacity(float opacity);
   // dsk_surface_v1.glass_mask_ink (v35): the ink of text beside the mask, white until the first call.
   void setOnGlassMaskInk(std::function<void(glass::Ink ink, bool animate)> callback) {
     m_onGlassMaskInk = std::move(callback);
