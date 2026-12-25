@@ -427,6 +427,8 @@ location = "https://example.invalid/bad"
     c.shell.screenshot.pipeToCommand = true;
     c.shell.screenshot.appendModeSuffix = false;
     c.shell.screenshot.format = ScreenshotFormat::Webp;
+    c.shell.pictureText.keepLineBreaks = false;
+    c.shell.pictureText.selectInViewer = false;
     c.shell.session.actions = {
         SessionPanelActionConfig{
             "lock",

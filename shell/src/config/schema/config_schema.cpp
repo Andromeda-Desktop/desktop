@@ -1914,6 +1914,14 @@ namespace noctalia::config::schema {
       return s;
     }
 
+    const Schema<ShellConfig::PictureTextConfig>& shellPictureTextSchema() {
+      static const Schema<ShellConfig::PictureTextConfig> s = {
+          field(&ShellConfig::PictureTextConfig::keepLineBreaks, "keep_line_breaks"),
+          field(&ShellConfig::PictureTextConfig::selectInViewer, "select_in_viewer"),
+      };
+      return s;
+    }
+
     // NOTE: the serializer previously never emitted [shell.screenshot] (read-only gap);
     // including it here fixes the export, mirroring the calendar gap-fix.
     const Schema<ShellConfig::ScreenshotConfig>& shellScreenshotSchema() {
@@ -2353,6 +2361,7 @@ namespace noctalia::config::schema {
         subTable(&ShellConfig::windowSwitcher, "window_switcher", shellWindowSwitcherSchema()),
         subTable(&ShellConfig::mpris, "mpris", shellMprisSchema()),
         subTable(&ShellConfig::screenshot, "screenshot", shellScreenshotSchema()),
+        subTable(&ShellConfig::pictureText, "picture_text", shellPictureTextSchema()),
         subTable(&ShellConfig::session, "session", shellSessionSchema()),
         subTable(&ShellConfig::greeterSync, "greeter_sync", shellGreeterSyncSchema()),
     };

@@ -1026,6 +1026,8 @@ message = [
   "shell.panel.launcher_position",
   "shell.panel.open_near_click_control_center",
   "shell.panel_anchor_bar",
+  "shell.picture_text.keep_line_breaks",
+  "shell.picture_text.select_in_viewer",
   "shell.screenshot.annotate",
   "shell.screenshot.append_mode_suffix",
   "shell.screenshot.copy_to_clipboard",

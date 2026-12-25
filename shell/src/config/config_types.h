@@ -1096,6 +1096,14 @@ struct ShellConfig {
     bool operator==(const WindowSwitcherConfig&) const = default;
   };
 
+  // Text copied from pictures (docs/copy-text.md); the apps read both through the Settings portal.
+  struct PictureTextConfig {
+    bool keepLineBreaks = true;
+    bool selectInViewer = true;
+
+    bool operator==(const PictureTextConfig&) const = default;
+  };
+
   float cornerRadiusScale = 1.0F;
   bool borders = true;
   std::string lang; // empty = auto-detect from $LC_ALL/$LC_MESSAGES/$LANG
@@ -1132,6 +1140,7 @@ struct ShellConfig {
   WindowSwitcherConfig windowSwitcher;
   MprisConfig mpris;
   ScreenshotConfig screenshot;
+  PictureTextConfig pictureText;
   ShellSessionConfig session;
   ShellGreeterSyncConfig greeterSync;
 
