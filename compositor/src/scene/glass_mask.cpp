@@ -21,7 +21,7 @@ namespace andromeda {
   int GlassMask::pollBackdrop(const DskSurfaceManager* dsk, wlr_surface* surface) {
     fx_backdrop_luminance sample{};
     if (m_blur.pollBackdrop(&sample)) {
-      const glass::Ink next = glass::nextClockGlass(m_glass, sample.mean);
+      const glass::Ink next = glass::nextClockGlass(m_glass, sample.mean, m_look.recipe);
       const double tone = next == glass::Ink::Black ? 1.0 : 0.0;
       const bool first = !std::exchange(m_measured, true);
       if (dsk != nullptr && surface != nullptr && next != m_glass) {

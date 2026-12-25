@@ -2,6 +2,7 @@
 
 // Shell glass by role (rulebook 5.2). Lengths are logical px; tones are encoded sRGB, 0 to 1.
 
+#include <array>
 #include <cstdint>
 #include <optional>
 
@@ -33,6 +34,7 @@ namespace glass {
 
   struct Range {
     float lo = 0.0F;
+    // Past 1 the line is steeper than the range: the tone stops at white.
     float hi = 1.0F;
     // 1 is a straight line; above 1 the glass eases into the bound its ink must not meet.
     float curve = 1.0F;
@@ -52,7 +54,8 @@ namespace glass {
     float bend = 0.0F;
     // Strength of the light and dark lines on the edge.
     float rim = 0.0F;
-    // How much the role's drop shadow already marks the edge: the dark line weakens with it.
+    // How much the role's drop shadow already marks the edge: the dark line weakens with it. Glass cut to a shape has
+    // no dark line, and this is the strength of the soft shadow it casts round itself.
     float shadow = 0.0F;
     bool solid = false;
 
@@ -79,6 +82,8 @@ namespace glass {
 
   // The brightness the glass shows for a backdrop of brightness `in`. The shader draws the same formula.
   [[nodiscard]] float tone(const Range& range, Ink ink, float in) noexcept;
+  // The same for a colour: its brightness goes through tone, its colour keeps the share the range has room for.
+  [[nodiscard]] std::array<float, 3> face(const Range& range, Ink ink, const std::array<float, 3>& in) noexcept;
 
   // Alpha of secondary text on glass.
   [[nodiscard]] constexpr float secondaryAlpha(Ink ink) noexcept { return ink == Ink::White ? 0.88F : 0.84F; }
@@ -90,7 +95,7 @@ namespace glass {
   [[nodiscard]] Ink nextInk(Ink current, float bright) noexcept;
 
   // Clock only: the glass that stands out from a backdrop of mean brightness `backdrop`; light glass is Ink::Black.
-  [[nodiscard]] Ink nextClockGlass(Ink current, float backdrop) noexcept;
+  [[nodiscard]] Ink nextClockGlass(Ink current, float backdrop, const Recipe& recipe) noexcept;
 
   // How much smoke dark glass takes over such a backdrop: none over pictures and mixed places, which keep their light
   // in the glass, all of it where nearly everything is bright and the glass would turn a flat grey.

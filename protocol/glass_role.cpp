@@ -15,7 +15,7 @@ namespace glass {
         {.white = {.07F, .49F, 1.35F, 1.8F},.black = {.52F, .98F, 1.35F, 1.4F}, .blur = 4.4F, .bezel = 20, .bend = 130, .rim = 1, .shadow = .30F},
         {.white = {.09F, .42F, 1.4F, 1.75F},.black = {.60F, .98F, 1.4F, 1.4F}, .blur = 5.7F, .bezel = 13, .bend = 80, .rim = .9F, .shadow = .26F},
         {.white = {.15F, .20F, 1.0F, 1.0F}, .black = {.93F, .97F, 1.0F, 1.0F}, .blur = 16.0F, .bezel = 0, .bend = 0, .rim = .35F, .shadow = .22F},
-        {.white = {.02F, .31F, 1.35F, 2.2F}, .black = {.60F, .98F, .45F, 2.9F}, .blur = 4.0F, .bezel = 10, .bend = 100, .rim = 1, .shadow = .10F},
+        {.white = {.02F, .31F, 1.35F, 2.2F}, .black = {.54F, 1.65F, 1.50F, .80F}, .blur = 4.0F, .bezel = 10, .bend = 100, .rim = 1.6F, .shadow = .18F},
     }};
 
     // The dark glass of a role that chooses at open, with all its smoke.
@@ -39,9 +39,8 @@ namespace glass {
     constexpr float kHighContrast = 4.5F;
     constexpr float kToBlack = 0.74F;
     constexpr float kToWhite = 0.62F;
-    // Around the brightness where light and dark clock glass stand out equally.
-    constexpr float kToDarkClock = 0.51F;
-    constexpr float kToLightClock = 0.45F;
+    // Clock glass changes this far past the brightness where light and dark glass stand out equally.
+    constexpr float kClockHysteresis = 0.03F;
     // Smoke comes in from here and is all there at kToBlack.
     constexpr float kSmokeFrom = 0.58F;
     // From this tint on the glass counts as frosted, a material of the colour scheme.
@@ -54,6 +53,13 @@ namespace glass {
     float linear(float v) noexcept { return v <= 0.04045F ? v / 12.92F : std::pow((v + 0.055F) / 1.055F, 2.4F); }
 
     float slider(float v) noexcept { return std::exp2(2.0F * std::clamp(v, 0.0F, 1.0F) - 1.0F); }
+
+    // The contrast of glass over a plain backdrop of brightness `v` with that backdrop.
+    float standsOut(const Range& range, Ink ink, float v) noexcept {
+      const float a = linear(tone(range, ink, v)) + 0.05F;
+      const float b = linear(std::clamp(v, 0.0F, 1.0F)) + 0.05F;
+      return std::max(a, b) / std::min(a, b);
+    }
 
     // Moves the bound the ink must not meet until secondary text holds kHighContrast.
     void tighten(Range& range, Ink ink) noexcept {
@@ -72,8 +78,22 @@ namespace glass {
   float tone(const Range& range, Ink ink, float in) noexcept {
     const float v = std::clamp(in, 0.0F, 1.0F);
     const float span = range.hi - range.lo;
-    return ink == Ink::White ? range.lo + span * (1.0F - std::pow(1.0F - v, range.curve))
-                             : range.hi - span * (1.0F - std::pow(v, range.curve));
+    const float out = ink == Ink::White ? range.lo + span * (1.0F - std::pow(1.0F - v, range.curve))
+                                        : range.hi - span * (1.0F - std::pow(v, range.curve));
+    return std::min(out, 1.0F);
+  }
+
+  std::array<float, 3> face(const Range& range, Ink ink, const std::array<float, 3>& in) noexcept {
+    const float v = 0.2126F * in[0] + 0.7152F * in[1] + 0.0722F * in[2];
+    const float shown = tone(range, ink, v);
+    const float room = ink == Ink::White ? (shown - range.lo) / std::max(v, 0.02F)
+                                         : (range.hi - shown) / std::max(1.0F - v, 0.02F);
+    const float chroma = range.chroma * std::clamp(room, 0.0F, 1.0F);
+    std::array<float, 3> out{};
+    for (std::size_t i = 0; i < out.size(); ++i) {
+      out[i] = std::clamp(shown + (in[i] - v) * chroma, 0.0F, 1.0F);
+    }
+    return out;
   }
 
   float worstContrast(const Range& range, Ink ink, float alpha) noexcept {
@@ -129,11 +149,9 @@ namespace glass {
     return bright <= kToWhite ? Ink::White : current;
   }
 
-  Ink nextClockGlass(Ink current, float backdrop) noexcept {
-    if (backdrop >= kToDarkClock) {
-      return Ink::White;
-    }
-    return backdrop <= kToLightClock ? Ink::Black : current;
+  Ink nextClockGlass(Ink current, float backdrop, const Recipe& recipe) noexcept {
+    const float at = backdrop + (current == Ink::White ? kClockHysteresis : -kClockHysteresis);
+    return standsOut(recipe.black, Ink::Black, at) >= standsOut(recipe.white, Ink::White, at) ? Ink::Black : Ink::White;
   }
 
   float smoke(float bright) noexcept {

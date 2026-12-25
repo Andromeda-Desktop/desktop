@@ -4758,7 +4758,8 @@ static void render_glass(
   // and its strength makes up for it, so every scale shows the same line.
   const float marked = fmaxf(glass_smoothstep(140.0f, 220.0f, side), glass_smoothstep(0.12f, 0.26f, glass->shadow));
   const float line_width = fmaxf(0.36f, 0.56f / scale);
-  const float hairline = (0.48f + (0.20f - 0.48f) * marked) * 0.36f / line_width * glass->rim;
+  // Shaped glass draws its soft shadow where other glass draws the line.
+  const float hairline = shaped ? glass->shadow : (0.48f + (0.20f - 0.48f) * marked) * 0.36f / line_width * glass->rim;
   const float chroma = saturation > 0.0f ? 1.0f / saturation : 1.0f;
   const bool upright = fx_options->glass_up[0] == 0.0f && fx_options->glass_up[1] == 0.0f;
 

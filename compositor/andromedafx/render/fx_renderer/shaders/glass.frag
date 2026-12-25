@@ -41,8 +41,9 @@ uniform vec2 glass_state;
 uniform int glass_linear;
 
 float glass_tone(float v, vec3 range, bool black) {
-  return black ? range.y - (range.y - range.x) * (1.0 - pow(v, range.z))
-               : range.x + (range.y - range.x) * (1.0 - pow(1.0 - v, range.z));
+  float value = black ? range.y - (range.y - range.x) * (1.0 - pow(v, range.z))
+                      : range.x + (range.y - range.x) * (1.0 - pow(1.0 - v, range.z));
+  return min(value, 1.0);
 }
 
 vec3 glass_encoded(vec3 c) {
@@ -88,7 +89,7 @@ vec3 glass_face(vec3 c) {
 uniform vec2 glass_texel;
 // Render px per logical px.
 uniform float glass_scale;
-// Logical bezel width, bend, light strength, hairline strength.
+// Logical bezel width, bend, light strength, hairline strength (SHAPE: shadow strength).
 uniform vec4 glass_edge;
 // Logical hairline half width, logical short side.
 uniform vec2 glass_line;
@@ -236,7 +237,13 @@ float glass_untinted(float y) {
 vec3 glass_lit(vec3 c, float t, float up, float near) {
   float at = 0.26 - 0.17 * (1.0 - up);
   float strength = glass_edge.z * glass_state.y;
-  float line = max(up, near) * glass_bell((t - at) / max(0.76, 0.5 / glass_scale));
+#if SHAPE
+  // Thin strokes are told apart by their rim alone, so it goes all the way round.
+  float facing = 0.65 + 0.35 * up;
+#else
+  float facing = up;
+#endif
+  float line = max(facing, near) * glass_bell((t - at) / max(0.76, 0.5 / glass_scale));
   float glow = 0.105 * pow(up, 5.6) * exp(-max(t - at, 0.0) / 2.4);
   float y = glass_luma(c);
   float inner = max(1.0 - t / max(glass_edge.x, 1.0), 0.0);
@@ -245,10 +252,18 @@ vec3 glass_lit(vec3 c, float t, float up, float near) {
   return min(c + strength * (0.172 * line + glow) * (1.6 - 0.82 * glass_luma(c)), 1.0);
 }
 
+#if SHAPE
+// The soft shadow the shape casts round itself; d is the logical distance outside the edge.
+float glass_shadow(float d) {
+  float fall = 1.0 - smoothstep(0.0, 10.0, d);
+  return glass_edge.w * glass_state.y * fall * fall;
+}
+#else
 // The dark line on the outline, strongest where the edge faces sideways; d is the logical distance outside the edge.
 float glass_hairline(float d, float up) {
   return glass_edge.w * glass_state.y * pow(max(1.0 - up, 0.0), 1.3) * glass_bell((0.2 - d) / glass_line.x);
 }
+#endif
 #endif
 
 #if UPSAMPLE
@@ -318,15 +333,19 @@ void main() {
   float dark = 0.0;
   if (t < reach) {
     face = glass_lit(face, t, up, pointer_near(p, light));
+#if SHAPE
+    dark = glass_shadow(d / glass_scale);
+#else
     dark = glass_hairline(d / glass_scale, up);
+#endif
   }
   float quad = surface_alpha(size, position, radius_top_left, radius_top_right, radius_bottom_left, radius_bottom_right);
   float clip = corner_alpha(
       clip_size - 1.0, clip_position + 0.5, true, clip_radius_top_left, clip_radius_top_right, clip_radius_bottom_left,
       clip_radius_bottom_right
   );
-  // A shape inside the quad: the quad only clips it, and the hairline crosses its outline, where only the dark draws.
-  // Flared corners reach outside the body that glass_distance measures, so there the quad is the coverage.
+  // A shape inside the quad: the quad only clips it, and the hairline or shadow crosses its outline, where only the dark
+  // draws. Flared corners reach outside the body that glass_distance measures, so there the quad is the coverage.
   float cover = quad;
   float over = quad;
   if (glass_radii[0] >= 0.0) {
@@ -334,7 +353,13 @@ void main() {
     cover = clamp(0.5 - d, 0.0, 1.0);
     over = cover + (1.0 - cover) * dark;
   }
-  gl_FragColor = vec4(glass_decoded(face * (1.0 - dark)) * cover, over) * alpha * color.a * clip;
+#if SHAPE
+  // The shadow lies under the glass, not on it.
+  float shade = 0.0;
+#else
+  float shade = dark;
+#endif
+  gl_FragColor = vec4(glass_decoded(face * (1.0 - shade)) * cover, over) * alpha * color.a * clip;
 #if FRONT
   gl_FragColor *= 1.0 - front_strength * texture2D(front_tex, shape_uv(p)).a;
 #endif
