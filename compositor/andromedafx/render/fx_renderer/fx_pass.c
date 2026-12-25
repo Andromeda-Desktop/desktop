@@ -2626,6 +2626,10 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
   bool has_alpha = texture_alpha || alpha < 1.0 || use_effects;
   TRACY_ZONE_TEXT_f("Has Alpha: %d", has_alpha);
   setup_blending(!has_alpha ? WLR_RENDER_BLEND_MODE_NONE : options->blend_mode);
+  if (fx_options->erase) {
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
+  }
 
   pixman_region32_t clip_region;
   if (options->clip) {
@@ -2716,6 +2720,9 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
   set_tex_matrix(shader->tex_proj, options->transform, &src_fbox);
 
   render(&dst_box, &clip_region, shader->pos_attrib);
+  if (fx_options->erase) {
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  }
   if (pass->optimized_source_parent != NULL
       && !use_effects
       && !has_alpha
@@ -3317,7 +3324,7 @@ void fx_render_pass_add_perspective_box_shadow(
 
   render_pass_mark_updated(pass, &box, &clip_region);
   setup_blending(WLR_RENDER_BLEND_MODE_PREMULTIPLIED);
-  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 
   glUseProgram(shader->program);
   float mvp[16];
