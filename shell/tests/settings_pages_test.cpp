@@ -27,7 +27,8 @@ int main() {
     for (const auto& part : settingsParts()) {
       parts += settingsPartShows(part.id, descriptor.id) ? 1 : 0;
     }
-    check(parts == 1, std::string(descriptor.id) + " is on " + std::to_string(parts) + " parts");
+    // A section that a hand-built page draws has no part of its own: its name leads to that page.
+    check(parts <= 1, std::string(descriptor.id) + " is on " + std::to_string(parts) + " parts");
     const auto* part = settingsPartFromId(descriptor.id);
     check(part != nullptr, std::string(descriptor.id) + " does not open a page");
     check(
