@@ -1,6 +1,8 @@
 #include "dbus/andromeda/software_update_service.h"
 
+#include "core/deferred_call.h"
 #include "core/log.h"
+#include "core/process/process.h"
 #include "dbus/andromeda/session_outdated.h"
 #include "dbus/andromeda/store_service.h"
 #include "dbus/session_bus.h"
