@@ -2070,6 +2070,7 @@ void PlayerWindow::updateSidebar() {
                                                     static_cast<int>(shownView()),
                                                     [this](int id) { showView(static_cast<LibraryView>(id)); });
     m_sidebar = sidebar.get();
+    sidebar->setMinWidth(width); // its rows reach across the pane
     const float s = m_window->uiScale();
     auto side = ui::column({.align = FlexAlign::Stretch, .width = width});
     m_searchInput = nullptr;
