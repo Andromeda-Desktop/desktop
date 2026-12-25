@@ -1,9 +1,11 @@
 #pragma once
 
+#include "core/precise_timer.h"
 #include "view/frame_pace.h"
 
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <wayland-server-core.h>
 
 struct wlr_buffer;
@@ -16,7 +18,9 @@ namespace andromeda {
   // display shows is untouched.
   class FrameLimit {
   public:
-    FrameLimit(wl_event_loop* loop, wlr_surface* surface, double framesPerSecond);
+    // `shown` says whether anybody can see the window. A hidden one gets its buffers back and no word to draw: the
+    // frame that shows it again says that.
+    FrameLimit(wl_event_loop* loop, wlr_surface* surface, double framesPerSecond, std::function<bool()> shown);
     ~FrameLimit(); // gives everything back
 
     FrameLimit(const FrameLimit&) = delete;
@@ -45,7 +49,7 @@ namespace andromeda {
       wlr_buffer* source = nullptr; // the client's, for one that was copied
     };
 
-    static int onTimer(int fd, uint32_t mask, void* data);
+    static void onTimer(void* data);
     static void release(const Held& held);
     void arm();
 
@@ -54,8 +58,9 @@ namespace andromeda {
     FramePace m_pace;
     std::deque<Held> m_held; // oldest first
     wl_list m_callbacks;     // set aside while a SkipHeld lives
-    int m_fd = -1;
-    wl_event_source* m_source = nullptr;
+    std::function<bool()> m_shown;
+    wl_event_loop* m_loop;
+    PreciseTimer m_timer{onTimer, this};
   };
 
 } // namespace andromeda

@@ -197,7 +197,10 @@ namespace andromeda {
     }
     if (watch.limit == nullptr || watch.limit->framesPerSecond() != limit) {
       watch.limit.reset();
-      watch.limit = std::make_unique<FrameLimit>(wl_display_get_event_loop(m_server->display()), watch.surface, limit);
+      watch.limit = std::make_unique<FrameLimit>(
+          wl_display_get_event_loop(m_server->display()), watch.surface, limit,
+          [this] { return m_presence.presence == Presence::Shown; }
+      );
     }
     const Output* output = currentOutput();
     watch.limit->frame(now, output != nullptr ? output->paceDisplay() : FramePace::Display{});
