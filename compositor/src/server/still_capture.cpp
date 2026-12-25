@@ -769,7 +769,7 @@ namespace andromeda {
       LayerSurface* layer = LayerSurface::fromSurface(overlay->surface);
       const Still::Screen* screen = layer != nullptr ? m_still->screen(layer->output()) : nullptr;
       if (screen != nullptr) {
-        layer->lift(screen->output->freeze().overlayTree());
+        layer->lift(*screen->output, screen->output->freeze().overlayTree());
       }
     }
   }
