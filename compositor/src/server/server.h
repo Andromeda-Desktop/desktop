@@ -1563,8 +1563,7 @@ namespace andromeda {
     wl_event_source* m_watchdogTimer = nullptr;
     std::unique_ptr<HangWatch> m_hangWatch;
     bool m_stuckSubmitReported = false;
-    int64_t m_watchedSubmitNs = 0;     // the GPU submit that runs at this tick of the watchdog; 0 = none
-    int64_t m_submitMemoryWaitUs = -1; // memoryWaitUs() at its first tick
+    SubmitWatch m_submitWatch;
     // One-shot after resume: logs each output that should show something and presented nothing.
     wl_event_source* m_resumeCheckTimer = nullptr;
     // The session compositor's logind PrepareForSleep feed: Sleep and Resume for applyActivity, and the watchdog pause.

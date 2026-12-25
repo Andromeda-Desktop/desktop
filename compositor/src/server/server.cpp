@@ -2122,27 +2122,20 @@ namespace andromeda {
           auto* server = static_cast<Server*>(data);
           // systemd kills a loop that misses two pings: its freeze report must be on disk before.
           StallProbe::loopAlive(std::chrono::milliseconds(server->m_watchdogIntervalMs * 8LL / 5));
-          // A render thread stuck in one GPU submit for 30 s will not come back: let systemd restart the session. In a
-          // machine out of memory it can: the submit waits for the kernel to free some.
-          constexpr int64_t kStuckSubmitNs = 30'000'000'000;
-          const int64_t busySince = fx_renderer_busy_since_ns(server->m_renderer);
+          // A render thread stuck in one GPU submit will not come back: let systemd restart the session. In a machine
+          // out of memory it can: the submit waits for the kernel to free some (SubmitWatch).
+          const auto busySince = static_cast<uint64_t>(fx_renderer_busy_since_ns(server->m_renderer));
           timespec now{};
           clock_gettime(CLOCK_MONOTONIC, &now);
-          const int64_t busyNs = busySince == 0 ? 0 : now.tv_sec * 1'000'000'000LL + now.tv_nsec - busySince;
+          const uint64_t nowNs = static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec);
           server->m_hangWatch->alive();
           (void)notifyService(server->m_notifySocket, "WATCHDOG=1");
-          if (busySince != server->m_watchedSubmitNs) {
-            server->m_watchedSubmitNs = busySince;
-            server->m_submitMemoryWaitUs = busySince != 0 ? memoryWaitUs() : -1;
-            server->m_stuckSubmitReported = false;
-          } else if (
-              busyNs < kStuckSubmitNs
-              || outOfMemory(server->m_submitMemoryWaitUs, memoryWaitUs(), static_cast<uint64_t>(busyNs))
-          ) {
+          if (!server->m_submitWatch.look(busySince, nowNs, busySince != 0 ? memoryWaitUs() : -1)) {
             server->m_stuckSubmitReported = false;
           } else if (!std::exchange(server->m_stuckSubmitReported, true)) {
             kLog.error(
-                "render thread stuck in one GPU submit for {} s; systemd restarts the session", busyNs / 1'000'000'000
+                "render thread stuck in one GPU submit for {} s; systemd restarts the session",
+                (nowNs - busySince) / 1'000'000'000
             );
             (void)notifyService(server->m_notifySocket, "WATCHDOG=trigger");
           }

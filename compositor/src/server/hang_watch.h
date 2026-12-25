@@ -22,6 +22,25 @@ namespace andromeda {
   // Whether that time grew enough during `tookNs` to explain a thread that got nowhere.
   [[nodiscard]] bool outOfMemory(std::int64_t beforeUs, std::int64_t afterUs, std::uint64_t tookNs);
 
+  // Tells a GPU submit that will not come back from one that waits for memory. Only the time in which the machine had
+  // memory counts, so a shortage delays a restart by its own length. kLongestNs ends the wait in any case, as systemd's
+  // limit does for the main loop.
+  class SubmitWatch {
+  public:
+    static constexpr std::uint64_t kStuckNs = 30'000'000'000;
+    static constexpr std::uint64_t kLongestNs = 120'000'000'000;
+
+    // One look at the submit that runs since `sinceNs`, 0 = none; `memoryWaitUs` is memoryWaitUs() at `nowNs`. True
+    // when it is stuck.
+    [[nodiscard]] bool look(std::uint64_t sinceNs, std::uint64_t nowNs, std::int64_t memoryWaitUs);
+
+  private:
+    std::uint64_t m_sinceNs = 0;
+    std::uint64_t m_lookedNs = 0;
+    std::uint64_t m_busyNs = 0; // of this submit, with memory to go on
+    std::int64_t m_memoryWaitUs = -1;
+  };
+
   enum class LoopVerdict : std::uint8_t { Hung, Waiting };
 
   // What a silent loop did between two looks. One that sleeps or spins in its own code is hung. One that the kernel
