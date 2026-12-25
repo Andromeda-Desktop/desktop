@@ -113,7 +113,11 @@ namespace {
     p.layout = AuthLayout::Centered;
     const float cx = in.sw * 0.5F;
     p.columnCx = cx;
-    p.capsule = rect(cx - kCapsuleW * 0.5F * s, in.sh * 0.75F - kCapsuleH * 0.5F * s, kCapsuleW * s, kCapsuleH * s);
+    // Centred on 3/4 of the height; over the on-screen keyboard the whole column sits at its edge instead, which leaves
+    // the clock the most room.
+    const float capsuleY =
+        in.keyboardTop > 0.0F ? in.sh - (kMinGap + kAccountFoot) * s : in.sh * 0.75F - kCapsuleH * 0.5F * s;
+    p.capsule = rect(cx - kCapsuleW * 0.5F * s, capsuleY, kCapsuleW * s, kCapsuleH * s);
     const float accountTop = p.capsule.y - (kAccountHead + aboveAccount(in)) * s;
 
     sizeClock(p, in, 80.0F, s);
@@ -291,7 +295,10 @@ namespace {
     const float cx = in.sw * 0.5F;
     p.clockX = cx;
     sizeClock(p, in, 96.0F, s);
-    p.capsule = rect(cx - kCapsuleW * 0.5F * s, in.sh - (96.0F + kCapsuleH) * s, kCapsuleW * s, kCapsuleH * s);
+    p.capsule = rect(
+        cx - kCapsuleW * 0.5F * s, in.sh - (in.keyboardTop > 0.0F ? kMinGap + kAccountFoot : 96.0F + kCapsuleH) * s,
+        kCapsuleW * s, kCapsuleH * s
+    );
     fillClock(
         p, in, p.capsule.y - (kMinGap + aboveAccount(in) + kMinTop + kDateGap + kDateLine) * s - greetingRoom(in, s),
         in.sw - 2.0F * kEdge * s
@@ -488,12 +495,21 @@ AuthLayout authLayoutFromName(std::string_view name) noexcept {
   return AuthLayout::Centered;
 }
 
-AuthPlacement placeAuth(const AuthPlacementInput& in) noexcept {
-  const float s = std::max(0.1F, in.scale);
+AuthPlacement placeAuth(const AuthPlacementInput& full) noexcept {
+  const float s = std::max(0.1F, full.scale);
+  const bool keyboard = full.keyboardTop > 0.0F && full.keyboardTop < full.sh;
+  // With the on-screen keyboard open, each layout places its parts on the screen above it.
+  AuthPlacementInput in = full;
+  if (keyboard) {
+    in.sh = full.keyboardTop;
+  }
   AuthPlacement p = in.layout == AuthLayout::Glance ? placeGlance(in, s)
       : in.layout == AuthLayout::Split              ? placeSplit(in, s)
       : in.layout == AuthLayout::Minimal            ? placeMinimal(in, s)
                                                     : placeCentered(in, s);
-  p.outputH = in.sh;
+  p.outputH = full.sh;
+  if (keyboard) {
+    placeChrome(p, full, s);
+  }
   return p;
 }

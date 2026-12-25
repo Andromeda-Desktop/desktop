@@ -443,6 +443,26 @@ namespace {
     expect(!locked(rule(v27, "timeout = 180.0\n"), "screen-off", base).has_value(), "overrode config.toml's locked timeout");
   }
 
+  void checkKeyboardOpenMigration() {
+    const auto migrated = [](std::string_view keys) {
+      toml::table root = toml::parse(std::format("config_version = 28\n[on_screen_keyboard]\n{}", keys));
+      noctalia::config::schema::Diagnostics diag;
+      (void)noctalia::config::applyPendingConfigMigrations(root, kNoBase, 28, diag);
+      expect(!root["on_screen_keyboard"]["open_on_touch"], "open_on_touch survived the migration");
+      return root["on_screen_keyboard"]["open"].value<std::string>();
+    };
+    expect(migrated("open_on_touch = true\n") == "touch", "a switch that was on did not become touch");
+    expect(migrated("open_on_touch = false\n") == "never", "a switch that was off did not become never");
+    expect(migrated("open_on_touch = false\nopen = \"click\"\n") == "click", "a chosen value was overwritten");
+    expect(!migrated("design = \"pocket\"\n").has_value(), "a file without the switch gained a value");
+
+    toml::table handWritten = toml::parse("[on_screen_keyboard]\nopen_on_touch = false\n");
+    noctalia::config::LegacyConfigIssues issues;
+    noctalia::config::normalizeLegacyConfig(handWritten, issues);
+    expect(handWritten["on_screen_keyboard"]["open"].value<std::string>() == "never", "config.toml was not migrated");
+    expect(hasIssuePath(issues, "on_screen_keyboard.open_on_touch"), "config.toml open_on_touch gave no reminder");
+  }
+
   void checkPluginSourcesMigration() {
     const auto migrate = [](std::string_view text, const toml::table& base) {
       toml::table root = toml::parse(text);
@@ -519,8 +539,8 @@ namespace {
       "control_center_button"
   };
   const std::vector<std::string> kDefaultIslandEnd = {
-      "tray",          "island_break", "island_network", "island_bluetooth", "island_volume",
-      "island_battery", "notifications", "island_divider", "control_center_button"
+      "tray",           "island_break",  "island_network",     "island_bluetooth", "island_volume",
+      "island_battery", "notifications", "on_screen_keyboard", "island_divider",   "control_center_button"
   };
 
   BarConfig resolveBar(const BarConfig& base) {
@@ -742,6 +762,7 @@ int main() {
   checkChromeHideMigration();
   checkPluginSourcesMigration();
   checkLockedScreenOffMigration();
+  checkKeyboardOpenMigration();
   checkHiddenCenterWidgetsMigration();
   checkRetiredLookKeysMigration();
   checkDefaultIslandEndLane();

@@ -52,6 +52,7 @@ namespace andromeda {
 
     [[nodiscard]] wlr_layer_surface_v1* layerSurface() const { return m_layerSurface; }
     [[nodiscard]] wlr_scene_layer_surface_v1* scene() const { return m_scene; }
+    [[nodiscard]] wlr_scene_tree* popupTree() const { return m_popupTree; }
     [[nodiscard]] bool mapped() const { return m_mapped; }
     // "sandbox_engine/app_id" of a sandboxed client that needs the user's answer, else empty.
     // A sandboxed app's surface gets no configure, so it cannot map, until the user allows layer-shell for the app.
@@ -64,8 +65,8 @@ namespace andromeda {
     [[nodiscard]] bool acceptsKeyboard() const;
     [[nodiscard]] bool hasKeyboardFocus() const;
     // Status surfaces (bars, island, OSD, notification toasts) stay above the other surfaces of their layer, so a panel
-    // that opens later never covers a banner. A cover (the screenshot freeze) stays above status surfaces: it shows a
-    // still of the whole screen.
+    // that opens later never covers a banner. A cover (the screenshot freeze, the alert flash) stays above status
+    // surfaces: it takes the whole screen.
     enum class Stacking : std::uint8_t { Normal, Status, Cover };
     [[nodiscard]] Stacking stacking() const;
     [[nodiscard]] bool statusSurface() const { return stacking() == Stacking::Status; }

@@ -24,6 +24,7 @@
 #include "dbus/andromeda/shell_service.h"
 #include "dbus/andromeda/system_health_service.h"
 #include "dbus/andromeda/software_update_service.h"
+#include "system/accessibility_follow.h"
 #include "dbus/bluetooth/bluetooth_agent.h"
 #include "dbus/logind/power_config_service.h"
 #include "dbus/bluetooth/bluetooth_service.h"
@@ -92,9 +93,16 @@
 #include "shell/clipboard/clipboard_paste.h"
 #include "shell/control_center/control_center_panel.h"
 #include "shell/greeter/greeter_appearance_sync.h"
+#include "app/picture_text_features.h"
+#include "app/speech_features.h"
+#include "shell/hover_click/hover_click_panel.h"
+#include "shell/large_text/large_text.h"
 #include "shell/launcher/launcher_panel.h"
 #include "shell/panel/plugin_panel.h"
 #include "shell/polkit/polkit_panel.h"
+#include "shell/setup/setup_folder.h"
+#include "shell/setup/setup_keep_prompt.h"
+#include "shell/setup/setup_steps.h"
 #include "shell/session/session_ipc.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
 #include "shell/test/test_panel.h"
@@ -208,6 +216,10 @@ void Application::restoreShellHandoff() {
   }
   // The compositor's relock event brings the lock screen back; a panel must not open under it.
   if (std::filesystem::exists(runtimePath("andromeda/locked"), ec)) {
+    return;
+  }
+  // An unfinished first start opens on its own; another panel would take its place.
+  if (SetupWizardPanel::isFirstRun(m_configService)) {
     return;
   }
   const std::string panel = handoff.value("panel", "");
@@ -327,6 +339,9 @@ Application::Application()
 Application::~Application() {
   ipc_events::setSink(nullptr);
   AtspiBridge::instance().stop();
+  m_pictureText.reset();
+  // Gives lowered volumes back and drops the captions while PipeWire and the renderer live.
+  m_speech.reset();
   m_bar.setCenterIslandSpaceCallback({});
   m_liveActivity.setTransitionPredicate({});
   m_notificationManager.removeUnreadCountCallback(m_islandUnreadToken);

@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -23,7 +24,18 @@ namespace settings {
     bool inSidebar = true;
     // A sub-page's sidebar entry, which shows as selected while the sub-page is open.
     std::string_view parent = {};
+    // Words besides its name that find the page in the launcher.
+    std::string_view keywords = {};
   };
+
+  // A row as a page that picks its rows shows it: its card, its place on the page and its symbol.
+  struct ListedRow {
+    std::string_view group;
+    std::size_t place = 0;
+    std::string_view glyph;
+  };
+  // The listing of `entry` on such a page (Accessibility), for its own rows and for rows that stay on their page too.
+  [[nodiscard]] std::optional<ListedRow> settingListedRow(const SettingEntry& entry, std::string_view pageId);
 
   [[nodiscard]] std::span<const SettingsPage> settingsPages();
   // Pages built by their own content code (no registry rows), such as Wi-Fi.

@@ -33,7 +33,11 @@ public:
   [[nodiscard]] const std::string& x11Options() const noexcept { return m_x11Options; }
   [[nodiscard]] const std::string& lastError() const noexcept { return m_lastError; }
 
-  void setLocale(const std::vector<std::string>& assignments);
+  // `done` gets "name: message" of a refusal, else nothing.
+  void setLocale(const std::vector<std::string>& assignments, std::function<void(const std::string&)> done = {});
+  // `all` with LANG replaced: SetLocale takes the whole list.
+  [[nodiscard]] static std::vector<std::string>
+  withLanguage(const std::vector<std::string>& all, const std::string& lang);
   // Locale names from /usr/share/i18n/SUPPORTED (glibc's own catalog), for the language picker.
   [[nodiscard]] static std::vector<std::string> supportedLocales();
   void setX11Keyboard(

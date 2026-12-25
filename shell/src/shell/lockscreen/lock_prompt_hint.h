@@ -3,6 +3,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 // The line under the lock screen's password field, worked out from the lock state alone so a test can check what the
 // screen says in each state. A biometric that is off for the rest of the lock (too many misses, the camera gone) is a
@@ -44,12 +45,22 @@ namespace lock_prompt {
     std::string accountNotice;
     // Face and fingerprint are off until a password unlock, and why.
     PasswordReason passwordReason = PasswordReason::None;
+    // What a key gesture turned on or off during this lock, such as "Slow Keys On"; empty for none.
+    std::string keyNotice;
   };
 
   struct Hint {
     std::string text;
     bool error = false;
   };
+
+  // `text` with the notice of a key gesture after it.
+  inline std::string withKeyNotice(std::string text, const std::string& notice) {
+    if (notice.empty()) {
+      return text;
+    }
+    return text.empty() ? notice : std::move(text) + " · " + notice;
+  }
 
   // A biometric is off and none is left to listen: the password is the only way in, and the line says so. Empty
   // while another biometric still listens (its own hint names it) or nothing was ever set up.
@@ -90,7 +101,8 @@ namespace lock_prompt {
   // The column's hint: checking shows nothing; an error status shows as it is (a wrong password); then the system's
   // notice about the account, also while typing; then a biometric that is off, over any other status ("Password
   // cleared"); then the status; then the ways in that listen. Typing hides the biometric lines, and Caps Lock shows
-  // over a typed password. A prompt of the stack shows only what the stack said with it.
+  // over a typed password. A prompt of the stack shows only what the stack said with it. A key gesture is told after
+  // any of these but an error status, also with nothing typed, where Caps Lock then shows too.
   inline Hint columnHint(const Input& in, const Translate& tr) {
     if (in.authenticating) {
       return {};
@@ -116,8 +128,11 @@ namespace lock_prompt {
         hint = {tr(method), false};
       }
     }
-    if (!hint.error && in.typing && in.capsLock) {
+    if (!hint.error && in.capsLock && (in.typing || !in.keyNotice.empty())) {
       hint = {tr("lockscreen.caps-lock-on"), false};
+    }
+    if (ready || !in.statusError) {
+      hint.text = withKeyNotice(std::move(hint.text), in.keyNotice);
     }
     return hint;
   }

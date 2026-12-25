@@ -3,6 +3,7 @@
 #include "config/config_types.h"
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -12,6 +13,7 @@
 
 class ConfigService;
 class Node;
+class Renderer;
 class SettingsControl;
 
 // Desktop Layouts (DESIGN.md "Desktop Layouts"): one pick sets the bar, dock, window arrangement, overview style and
@@ -24,6 +26,21 @@ namespace desktop_layout {
   // A preset card on a 64 x 40 grid: the wallpaper with glass bar, dock or taskbar shapes and light windows (Settings
   // › Appearance gallery and the setup wizard draw the same card), `width` x `height` logical px at `scale`.
   [[nodiscard]] std::unique_ptr<Node> preview(std::string_view preset, float width, float height, float scale);
+
+  // The small picture of one desktop (Settings › Your Setup): wallpaper, bar, dock and two windows.
+  struct Miniature {
+    bool bar = true;
+    bool islands = true; // false: one full-width bar
+    std::string barPosition = "top";
+    std::optional<DockEdge> dock = DockEdge::Bottom;
+    bool light = true;
+    std::string wallpaper; // picture file; empty or unreadable: the illustration
+  };
+  [[nodiscard]] Miniature miniatureOf(const Config& cfg, bool light, std::string wallpaper);
+  // `width` x `height` in surface px; `ready` runs when a wallpaper decoded after the first frame.
+  [[nodiscard]] std::unique_ptr<Node> miniature(
+      const Miniature& desktop, float width, float height, float scale, Renderer& renderer, std::function<void()> ready
+  );
 
   // Settings paths: shell keys as in the config, compositor keys under the "andromeda" root.
   using Write = std::pair<std::vector<std::string>, ConfigOverrideValue>;

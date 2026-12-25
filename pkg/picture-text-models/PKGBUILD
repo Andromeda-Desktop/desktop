@@ -1,0 +1,31 @@
+# The models andromeda-picture-text ships: the text detector, the two Latin readers and the line classifier, PaddlePaddle's
+# ONNX files unchanged. A package of its own: they change almost never, so a desktop update does not download them again.
+# Sizes and checksums are those of system/data/picture-text-models.toml.
+pkgname=andromeda-picture-text-models
+pkgver=1
+pkgrel=1
+pkgdesc='PaddleOCR text detection and Latin recognition models: reads the text in pictures for the Andromeda desktop'
+_summary='Picture text models for the Andromeda desktop'
+arch=(any)
+url=https://huggingface.co/PaddlePaddle
+license=(Apache-2.0)
+_hub=https://huggingface.co/PaddlePaddle
+source=("detect.onnx::$_hub/PP-OCRv6_tiny_det_onnx/resolve/2ba1506c0380b8f0b03dd142459aac66d4421f6c/inference.onnx"
+  "fast.onnx::$_hub/PP-OCRv6_tiny_rec_onnx/resolve/2612ab37152ae0a677521bae4e1e3d4fb4cf7c30/inference.onnx"
+  "accurate.onnx::$_hub/latin_PP-OCRv5_mobile_rec_onnx/resolve/89d3a50e2c27e2e7cceeab0e944c25c807d5db4f/inference.onnx"
+  "turn.onnx::$_hub/PP-LCNet_x0_25_textline_ori_onnx/resolve/aea1f18d97338aaf84b463f90192f2820524a00a/inference.onnx"
+  "LICENSE::https://www.apache.org/licenses/LICENSE-2.0.txt")
+noextract=(detect.onnx fast.onnx accurate.onnx turn.onnx)
+sha256sums=(193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8
+  9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6
+  7888113072263cb471b93f66dd5e2ad70548dc526fa1ace760d0d973dd121498
+  94a6a0a0425f2b5f08b5df72086f2d72abe40f1d22f6d12d2cd83674f11f2ff3
+  cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30)
+
+package() {
+  local file
+  for file in detect.onnx fast.onnx accurate.onnx turn.onnx; do
+    install -Dm644 "$file" "$pkgdir/usr/share/andromeda/picture-text/latin/$file"
+  done
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

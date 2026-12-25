@@ -138,6 +138,7 @@
     "edit-trash": "Move to Trash",
     "edit-undo": "Undo",
     "file-compress": "Compress…",
+    "file-copy-text": "Copy Text",
     "file-copy-to": "Copy To…",
     "file-duplicate": "Duplicate",
     "file-edit-smart-folder": "Edit Smart Folder…",
@@ -1001,7 +1002,19 @@
     "send-failed": "Could not send to {name}: {error}",
     "sending": "Sending {items} to {name}",
     "sent": "Sent {items} to {name}",
-    "terminal-failed": "The terminal could not start"
+    "terminal-failed": "The terminal could not start",
+    "text-and-script": "{notice}. {script}: not on this computer yet, {size}",
+    "text-copied": "Text copied",
+    "text-copied-unread": "Text copied. {count} picture could not be read",
+    "text-copied-unread-plural": "Text copied. {count} pictures could not be read",
+    "text-copied-without": "Text copied, {script} left out: not on this computer yet, {size}",
+    "text-failed": "The text in “{name}” could not be read. The clipboard was not changed",
+    "text-failed-all": "None of the {count} pictures could be read. The clipboard was not changed",
+    "text-none": "No text found. The clipboard was not changed",
+    "text-none-unread": "No text found. {count} picture could not be read. The clipboard was not changed",
+    "text-none-unread-plural": "No text found. {count} pictures could not be read. The clipboard was not changed",
+    "text-reading": "Reading text…",
+    "text-reading-many": "Reading text… {n} of {count}"
   },
   "toolbar": {
     "delete-admin": "Delete…",

@@ -18,8 +18,8 @@ namespace sdbus {
 // Serves org.freedesktop.impl.portal.Settings under org.freedesktop.impl.portal.desktop.andromeda.shell, so apps follow
 // the shell's appearance through xdg-desktop-portal. Setters stage values; publish() makes them visible: it emits
 // SettingChanged for each changed key, then org.andromeda.appearance `theme` once, an a{sv} of {instance: t,
-// generation: t, <namespace>: a{sv}}. The table holds each org.freedesktop.appearance and org.andromeda.appearance key
-// the shell has set, so an app keeps its values for keys a restarted shell has not set yet. `instance` differs per
+// generation: t, <namespace>: a{sv}}. The table holds each org.freedesktop.appearance, org.andromeda.appearance and
+// org.andromeda.picture-text key the shell has set, so an app keeps its values for keys a restarted shell has not set yet. `instance` differs per
 // shell process; `generation` grows by one per publish within it. Read and ReadAll serve the published values only.
 class SettingsPortal {
 public:
@@ -55,6 +55,9 @@ public:
   void setButtonsLeft(bool left);
   // org.gnome.desktop.interface clock-format, '24h' or '12h': apps and toolkits write times as the shell does.
   void setClock(bool hour24);
+  // org.andromeda.picture-text keep-line-breaks and select-in-viewer (1 = on): how apps copy and select the text in
+  // pictures.
+  void setPictureText(bool keepLineBreaks, bool selectInViewer);
   // Publishes the staged values as one generation; nothing when no value changed.
   void publish();
 
@@ -88,6 +91,8 @@ public:
     double liquidBlur = 0.1;
     std::string buttonLayout = ":minimize,maximize,close";
     std::string clockFormat = "24h";
+    std::uint32_t keepLineBreaks = 1;
+    std::uint32_t selectInViewer = 1;
     bool operator==(const Values&) const = default;
   };
 

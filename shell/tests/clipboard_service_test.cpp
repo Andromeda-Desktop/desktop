@@ -3,6 +3,7 @@
 // the selection when the client owning it exits, and which entries history gives
 // up when it runs out of budget.
 
+#include "core/deferred_call.h"
 #include "clipboard/clipboard_poll_source.h"
 #include "clipboard/clipboard_service.h"
 #include "security/secret_store.h"
@@ -11,14 +12,17 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstdint>
 #include <fcntl.h>
 #include <memory>
+#include <optional>
 #include <poll.h>
 #include <print>
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -486,6 +490,37 @@ int main() {
     const Paste paste(harness.clipboard);
     harness.clipboard.endImageOffer(offer.value_or(0));
     expect(paste.ended(), "a paste of an ended offer was left waiting");
+  }
+
+  {
+    // Read aloud takes the primary selection without keyboard focus, and never a secret.
+    Harness harness;
+    const auto select = [&](void* offer, const std::vector<const char*>& types, std::string_view text) {
+      fake.payload = bytesOf(text);
+      harness.clipboard.handleDataOffer(offer);
+      for (const char* type : types) {
+        harness.clipboard.handleOfferMimeType(offer, type);
+      }
+      harness.clipboard.handlePrimarySelection(offer);
+    };
+    const auto read = [&] {
+      std::optional<std::optional<std::string>> result;
+      harness.clipboard.readPrimarySelection([&](std::optional<std::string> text) { result = std::move(text); });
+      for (int attempt = 0; attempt < 5000 && !result.has_value(); ++attempt) {
+        for (auto& call : DeferredCall::takePending()) {
+          call();
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+      expect(result.has_value(), "the primary selection was never answered");
+      return result.value_or(std::nullopt);
+    };
+    select(&offerIds[0], {"text/plain;charset=utf-8"}, "marked text");
+    expect(read() == std::optional<std::string>("marked text"), "did not read the marked text");
+    select(&offerIds[1], {"text/plain", "x-kde-passwordManagerHint"}, "hunter2");
+    expect(!read().has_value(), "read a selection marked as a secret");
+    harness.clipboard.handlePrimarySelection(nullptr);
+    expect(!read().has_value(), "read a selection that is gone");
   }
 
   gFake = nullptr;

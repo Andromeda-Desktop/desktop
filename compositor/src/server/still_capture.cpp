@@ -334,7 +334,7 @@ namespace andromeda {
     take->hdr = hdr;
     if (const DskSurfaceManager* dsk = m_server.dskSurfaces(); dsk != nullptr && dsk->anySecure()) {
       // Before the magnifier: the still holds the frame unzoomed.
-      take->secure = output.secureFrameBoxes(*dsk, std::nullopt);
+      take->secure = output.secureFrameBoxes(*dsk, nullptr);
     }
     if (take->frame == nullptr || !collectWindows(output, *take) || !takePointer(output, *take)) {
       kLog.error("output '{}': failed to draw the buffers of a still", wlr->name);

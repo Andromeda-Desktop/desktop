@@ -63,6 +63,11 @@ class BluetoothService;
 class PrintersModel;
 class MprisService;
 class PipeWireService;
+namespace picture_text {
+  class Client;
+}
+template <typename Client> class ModelList;
+class SpeechModels;
 class Slider;
 class INetworkService;
 class AsyncTextureCache;
@@ -105,10 +110,16 @@ namespace noctalia::theme {
   class ThemeService;
 } // namespace noctalia::theme
 
+namespace setup {
+  class Folder;
+  class Steps;
+}
+
 namespace settings {
   class SettingsDialogPresenter;
   struct SettingsContentContext;
   struct SettingsPage;
+  class SetupController;
 } // namespace settings
 
 // Standalone xdg-toplevel settings UI (same binary as the shell; shares RenderContext).
@@ -169,6 +180,8 @@ public:
     m_openLockscreenWidgetEditor = std::move(callback);
   }
   void setOpenWallpaperPanel(std::function<void()> callback) { m_openWallpaperPanel = std::move(callback); }
+  // The window is gone for good; a hand-off to the widget editor does not count.
+  void setOnClosed(std::function<void()> callback) { m_onClosed = std::move(callback); }
   // For the picture picker on the Wallpaper page.
   void setWallpaperSources(ThumbnailService* thumbnails, const noctalia::theme::ThemeService* theme) {
     m_thumbnails = thumbnails;
@@ -190,6 +203,15 @@ public:
   // Also rebuilds the calendar account rows when an account's sync failure changes.
   void setCalendarService(CalendarService* service);
   void setSystemBus(SystemBus* bus) { m_systemBus = bus; }
+  void setSetupFolder(setup::Folder& folder) { m_setupFolder = &folder; }
+  void setSetupSteps(setup::Steps& steps) { m_setupSteps = &steps; }
+  // Your Setup is what the window shows.
+  [[nodiscard]] bool showsSetupSteps() const noexcept {
+    return isOpen() && m_selectedSection == "your-setup" && m_searchQuery.empty();
+  }
+  void onSetupStepsChanged();
+  // The question whether the applied setup stays has been answered.
+  void onSetupAnswered(bool kept);
   void setSessionBus(SessionBus* bus) { m_sessionBus = bus; }
   // Services start after Settings exists, so the pages ask for them when they build.
   void setConnectivityProviders(std::function<INetworkService*()> network, std::function<BluetoothService*()> bluetooth) {
@@ -199,6 +221,12 @@ public:
   // Rebuilds an open Wi-Fi, Bluetooth or Network page; skipped while a password field is open.
   void onConnectivityChanged();
   void setAudioProvider(std::function<PipeWireService*()> audio) { m_audioProvider = std::move(audio); }
+  void setSpeechModels(std::function<SpeechModels*()> models) { m_speechModels = std::move(models); }
+  void setPictureTextModels(std::function<ModelList<picture_text::Client>*()> models) {
+    m_pictureTextModels = std::move(models);
+  }
+  // Rebuilds an open page that lists downloadable models.
+  void onModelsChanged();
   void setMprisProvider(std::function<MprisService*()> mpris) { m_mprisProvider = std::move(mpris); }
   void setPowerProfilesProvider(std::function<PowerProfilesService*()> profiles) {
     m_powerProfilesProvider = std::move(profiles);
@@ -340,6 +368,7 @@ private:
   void addDevicesContent(float scale);
   void addWallpaperContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addProblemsContent(float scale);
+  void addSetupContent(float scale);
   void addSoftwareUpdateContent(float scale);
   void addWifiContent(float scale);
   [[nodiscard]] network_sign_in::EnterpriseSignIn& signInFor(INetworkService* network);
@@ -519,6 +548,7 @@ private:
   settings::SettingsModalHost m_modalHost;
   std::unique_ptr<settings::SettingsDialogPresenter> m_dialogPresenter;
   std::unique_ptr<settings::SettingsSheetModal> m_editorSheetModal;
+  std::shared_ptr<settings::SetupController> m_setup;
   std::unique_ptr<settings::SettingsControlFactory> m_editorSheetFactory;
   std::vector<std::string> m_editorSheetListPath;
   std::unique_ptr<SelectDropdownPopup> m_selectPopup;
@@ -529,6 +559,7 @@ private:
 
   std::uint32_t m_lastSceneWidth = 0;
   std::uint32_t m_lastSceneHeight = 0;
+  float m_builtScale = 1.0F; // the ui_scale the scene was built at
   ScrollViewState m_sidebarScrollState;
   ScrollViewState m_contentScrollState;
   std::vector<settings::SettingEntry> m_settingsRegistry;
@@ -581,6 +612,8 @@ private:
   std::string m_recordingShortcutRow;
   std::optional<xkb::Catalog> m_xkbCatalog;
   SystemBus* m_systemBus = nullptr;
+  setup::Folder* m_setupFolder = nullptr;
+  setup::Steps* m_setupSteps = nullptr;
   SessionBus* m_sessionBus = nullptr;
   // Exists only while the Date & Time section is showing.
   std::unique_ptr<TimeDateService> m_timeDateService;
@@ -625,6 +658,8 @@ private:
   std::unique_ptr<PrintersModel> m_printers;
   std::function<PipeWireService*()> m_audioProvider;
   std::function<MprisService*()> m_mprisProvider;
+  std::function<SpeechModels*()> m_speechModels;
+  std::function<ModelList<picture_text::Client>*()> m_pictureTextModels;
   std::function<PowerProfilesService*()> m_powerProfilesProvider;
   std::function<PowerConfigService*()> m_powerConfigProvider;
   IdleInhibitor* m_idleInhibitor = nullptr;
@@ -727,6 +762,7 @@ private:
   bool m_stackShowsPage = false;
   [[nodiscard]] bool stackShowsPage() const noexcept { return m_stackShowsPage || !m_searchQuery.empty(); }
   std::function<void()> m_openWallpaperPanel;
+  std::function<void()> m_onClosed;
   std::function<void()> m_syncGreeterAppearance;
   std::function<std::string()> m_wallpaperAccent;
   std::function<AccentChoices(bool light)> m_accentChoices;

@@ -40,6 +40,11 @@ namespace greeter::config {
     std::string greetingAnimation = "write"; // an animation id
     std::string greetingAfter = "stay";      // stay | fade
     bool greetingOnStartup = true;
+    // The on-screen keyboard: its button shows, its design, its look and what opens it by itself.
+    bool keyboard = true;
+    std::string keyboardDesign = "deck";  // deck | pocket
+    std::string keyboardLook = "backlit"; // backlit | clear
+    std::string keyboardOpen = "touch";   // never | touch | click
     // The shell's language as a catalog tag ("ne", "zh-Hans"); empty = the system language.
     std::string language;
   };

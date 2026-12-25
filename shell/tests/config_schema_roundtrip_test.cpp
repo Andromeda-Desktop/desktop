@@ -428,6 +428,8 @@ location = "https://example.invalid/bad"
     c.shell.screenshot.pipeToCommand = true;
     c.shell.screenshot.appendModeSuffix = false;
     c.shell.screenshot.format = ScreenshotFormat::Webp;
+    c.shell.pictureText.keepLineBreaks = false;
+    c.shell.pictureText.selectInViewer = false;
     c.shell.session.actions = {
         SessionPanelActionConfig{
             "lock",
@@ -450,6 +452,7 @@ location = "https://example.invalid/bad"
     c.theme.shellMode = ShellThemeMode::Auto;
     c.accessibility.uiScale = 1.25F;
     c.accessibility.highContrast = true;
+    c.onScreenKeyboard = {.enabled = false, .design = "pocket", .look = "clear", .open = OnScreenKeyboardOpen::Click};
 
     c.hotCorners.enabled = true;
     c.hotCorners.topLeft = {.action = "launcher", .command = ""};

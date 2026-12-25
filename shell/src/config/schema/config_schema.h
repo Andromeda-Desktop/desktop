@@ -34,6 +34,7 @@ namespace noctalia::config::schema {
   const Schema<ShellConfig::ShadowConfig>& shellShadowRowsSchema();         // [shell.shadow]
   const Schema<PluginsConfig>& pluginsSchema();
   const Schema<HotCornersConfig>& hotCornersSchema();
+  const Schema<OnScreenKeyboardConfig>& onScreenKeyboardSchema();
   const Schema<CalendarConfig::Reminders>& calendarRemindersSchema();
   const Schema<CalendarConfig>& calendarSchema();
   const Schema<NotesConfig>& notesSchema();
@@ -64,5 +65,9 @@ namespace noctalia::config::schema {
   // single schema source instead of drifting silently. Pure schema resolution — no
   // ConfigService dependency.
   [[nodiscard]] bool isKnownConfigPath(const std::vector<std::string>& path);
+
+  // The path of every setting, app-managed state included: `<name>` stands for a chosen table name, `[]` for a list
+  // entry. Settings of one widget type or plugin are not here: their registries sit above this layer.
+  [[nodiscard]] std::vector<std::string> settingPaths();
 
 } // namespace noctalia::config::schema

@@ -46,7 +46,7 @@ namespace settings {
 
   namespace {
 
-    constexpr std::array<SettingsSectionDescriptor, 32> kSettingsSections{{
+    constexpr std::array<SettingsSectionDescriptor, 41> kSettingsSections{{
         {SettingsSection::Appearance, SettingsCategory::Appearance, "appearance", "palette"},
         {SettingsSection::WindowStyle, SettingsCategory::Appearance, "window-style", "app-window"},
         {SettingsSection::Wallpaper, SettingsCategory::Appearance, "wallpaper", "paint"},
@@ -75,10 +75,19 @@ namespace settings {
         {SettingsSection::Location, SettingsCategory::System, "location", "map-pin"},
         {SettingsSection::Calendar, SettingsCategory::System, "calendar", "calendar"},
         {SettingsSection::Screenshot, SettingsCategory::System, "screenshot", "screenshot"},
+        {SettingsSection::TextInPictures, SettingsCategory::System, "text-in-pictures", "text-recognition"},
         {SettingsSection::System, SettingsCategory::System, "system", "activity-heartbeat"},
         {SettingsSection::Shell, SettingsCategory::System, "shell", "adjustments-horizontal"},
+        {SettingsSection::Setup, SettingsCategory::System, "setup", "file-settings"},
         {SettingsSection::Hooks, SettingsCategory::Advanced, "hooks", "link"},
         {SettingsSection::Plugins, SettingsCategory::Advanced, "plugins", "puzzle", true, true},
+        {SettingsSection::Accessibility, SettingsCategory::System, "accessibility", "accessible"},
+        {SettingsSection::KeyboardHelp, SettingsCategory::System, "keyboard-help", "keyboard"},
+        {SettingsSection::HoverClick, SettingsCategory::System, "hover-click", "focus-2"},
+        {SettingsSection::Zoom, SettingsCategory::System, "zoom", "zoom-in"},
+        {SettingsSection::ReadAloud, SettingsCategory::System, "read-aloud", "volume"},
+        {SettingsSection::LiveCaptions, SettingsCategory::System, "live-captions", "badge-cc"},
+        {SettingsSection::VoiceTyping, SettingsCategory::System, "voice-typing", "microphone"},
     }};
 
     struct SettingsCategoryDescriptor {
@@ -111,7 +120,7 @@ namespace settings {
           return false;
         }
       }
-      return std::to_underlying(SettingsSection::Plugins) + 1 == kSettingsSections.size();
+      return std::to_underlying(SettingsSection::VoiceTyping) + 1 == kSettingsSections.size();
     }
     static_assert(sectionsInEnumOrder(), "kSettingsSections needs one row per SettingsSection, in enum order");
 
@@ -288,6 +297,8 @@ namespace settings {
     add_osd_settings(ctx);
     add_bar_settings(ctx);
     add_baroverrides_settings(ctx);
+    add_speech_settings(ctx);
+    add_picture_text_settings(ctx);
 
     // Integrity guard: every override path must resolve to a real schema key, else
     // the entry silently reads/writes a dead override. Build-determined, so checked
@@ -321,7 +332,7 @@ namespace settings {
         for (const auto& entry : entries) {
           // A grouped select (desktop layout) reads and writes several keys; its path is only an id.
           const auto* select = std::get_if<SelectSetting>(&entry.control);
-          if (!std::holds_alternative<ButtonSetting>(entry.control)
+          if (!std::holds_alternative<ButtonSetting>(entry.control) && !std::holds_alternative<KeysSetting>(entry.control)
               && (select == nullptr || !select->groupedCommit)) {
             verify(entry.path, "override");
           }

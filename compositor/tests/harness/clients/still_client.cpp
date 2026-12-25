@@ -500,7 +500,9 @@ namespace {
         } else if (id == wl_shm_interface.name) {
           state.shm = static_cast<wl_shm*>(wl_registry_bind(registry, name, &wl_shm_interface, 1));
         } else if (id == dsk_shell_v1_interface.name && version >= DSK_SHELL_V1_CAPTURE_STILL_SINCE_VERSION) {
-          state.shell = static_cast<dsk_shell_v1*>(wl_registry_bind(registry, name, &dsk_shell_v1_interface, 15));
+          state.shell = static_cast<dsk_shell_v1*>(
+              wl_registry_bind(registry, name, &dsk_shell_v1_interface, DSK_SHELL_V1_CAPTURE_STILL_SINCE_VERSION)
+          );
         } else if (id == zwlr_layer_shell_v1_interface.name) {
           state.layerShell = static_cast<zwlr_layer_shell_v1*>(
               wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface, 4)

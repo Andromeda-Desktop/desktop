@@ -75,6 +75,11 @@ jobs:
           sudo -u builder env HOME=/home/builder CARGO_HOME=/home/builder/.cargo ANDROMEDA_SOURCE="file://$GITHUB_WORKSPACE"
           ANDROMEDA_CORE=1 ANDROMEDA_SYMBOLS=1 ANDROMEDA_ONLY="$ONLY" CCACHE_DIR="$GITHUB_WORKSPACE/.ccache" ANDROMEDA_VERSION="${TAG#v}"
           makepkg --syncdeps --noconfirm --force
+      - name: Model packages
+        if: ${{ !inputs.prebuilt }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sudo -u builder env HOME=/home/builder GH_TOKEN="$GH_TOKEN" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" tools/model-packages.sh arch pkg repo
       # The repo's caches share 10 GiB: trim to 2G, least recently used first, so this build's entries stay.
       - name: Trim ccache
         if: always() && !inputs.prebuilt

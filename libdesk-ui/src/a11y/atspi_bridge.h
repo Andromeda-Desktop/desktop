@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -48,6 +49,8 @@ public:
   static constexpr int kUpdateIntervalMs = 100;
 
   [[nodiscard]] bool active() const noexcept { return m_connection != nullptr; }
+  // Asks the screen reader to say `text`; assertive interrupts what it is saying. Nothing while no AT is active.
+  void announce(std::string_view text, bool assertive);
   // Poll data of the accessibility bus connection while active.
   [[nodiscard]] std::optional<sdbus::IConnection::PollData> pollData() const;
   void dispatch();
