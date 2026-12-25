@@ -95,6 +95,9 @@ namespace andromeda {
     [[nodiscard]] bool wanted(
         const SurfaceBlurOptions& options, float surfaceOpacity, wlr_surface* surface, const wlr_box& surfaceBox
     ) const;
+    // Whether the glass of update() with these options is the stored wallpaper blur, which the renderer draws together
+    // with the window right over it (wlr_scene.c glass_joins_window): one alpha on both fades them as one picture.
+    [[nodiscard]] bool joinsContent(const SurfaceBlurOptions& options) const;
     // Opacity of the blur effect itself. Keep this independent from surface
     // opacity so compositor opacity matches equivalent client alpha. For role glass, how much of it exists: lens, blur,
     // brightness curve and light grow with it from the bare backdrop, and setFade has no effect.
