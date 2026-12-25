@@ -66,8 +66,10 @@ w=$(win)
 # Wide movies use a centered 720-pixel capsule. Drag to 75% of its inset timeline.
 x=$(jq '.x + (if .w >= 744 then (.w / 2 + 174 | floor) else (.w * 0.7 | floor) end)' <<< "$w")
 y=$(jq '.y + .h - (if .w >= 744 then 76 else 28 end)' <<< "$w")
+# The controls hide while a film plays. The pointer brings them back, which takes software rendering longer than 250 ms;
+# a press before that lands on the picture and pauses it.
 # Keep the button down across a full playback tick: release seeks to the pointer, not to the old position.
-run "$ROOT/compositor/build-debug/tests/pointer-client" 1280 720 move "$((x - 120))" "$y" pause 250 press 272 \
+run "$ROOT/compositor/build-debug/tests/pointer-client" 1280 720 move "$((x - 120))" "$y" pause 1000 press 272 \
   move "$x" "$y" pause 1400 release 272 > /dev/null
 wait_for "held seek thumb did not land at the dragged position" position_between 41 54
 echo "PASS drag across playback tick"
