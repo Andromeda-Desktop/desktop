@@ -2,12 +2,13 @@
 #define EFFECTS % d
 #define SAMPLE_CLAMP % d
 #define PERSPECTIVE % d
+#define CONTENT % d
 
 #define SOURCE_TEXTURE_RGBA 1
 #define SOURCE_TEXTURE_RGBX 2
 #define SOURCE_TEXTURE_EXTERNAL 3
 
-#if !defined(SOURCE) || !defined(EFFECTS) || !defined(SAMPLE_CLAMP) || !defined(PERSPECTIVE)
+#if !defined(SOURCE) || !defined(EFFECTS) || !defined(SAMPLE_CLAMP) || !defined(PERSPECTIVE) || !defined(CONTENT)
 #error "Missing shader preamble"
 #endif
 
@@ -44,6 +45,23 @@ uniform vec4 tint_mix;
 // Share of source_tex (a blur's sharp source, same size and orientation) under the texture, 0 = off.
 uniform sampler2D source_tex;
 uniform float source_mix;
+
+#if CONTENT
+// The window drawn over this glass, premultiplied. With content_corners it takes the quad's corners. content_solid is 1
+// for a buffer without an alpha channel, whose texels may hold anything there.
+varying vec2 v_content;
+uniform sampler2D content_tex;
+uniform float content_alpha;
+uniform bool content_corners;
+uniform float content_solid;
+
+vec4 under_content(vec4 glass, float corners) {
+  vec4 content = texture2D(content_tex, v_content);
+  content.a = max(content.a, content_solid);
+  content *= content_corners ? content_alpha * corners : content_alpha;
+  return content + glass * (1.0 - content.a);
+}
+#endif
 
 #define TRANSFER_FUNCTION_PASSTHROUGH 0
 #define TRANSFER_FUNCTION_SRGB 1
@@ -426,7 +444,13 @@ void main() {
   float merged_alpha = liquid_count >= 2 || liquid_rotation.y != 0.0
       ? clamp(0.5 - liquid_distance(liquid_frame(gl_FragCoord.xy)), 0.0, 1.0)
       : 1.0;
+#if CONTENT
+  gl_FragColor = under_content(color * quad_corner_alpha * clip_corner_alpha * merged_alpha, quad_corner_alpha) * alpha;
+#else
   gl_FragColor = color * alpha * quad_corner_alpha * clip_corner_alpha * merged_alpha;
+#endif
+#elif CONTENT
+  gl_FragColor = under_content(color, 1.0) * alpha;
 #else
   gl_FragColor = color * alpha;
 #endif
