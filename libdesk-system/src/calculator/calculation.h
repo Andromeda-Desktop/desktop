@@ -7,6 +7,7 @@
 
 namespace desk_calc {
   // How long one calculation may run, from the shell's receipt of the request; the app waits as long for the reply.
+  // Loading the engine for the first request doesn't use it up.
   inline constexpr auto kDeadline = std::chrono::seconds(2);
 
   enum class Angle : std::uint8_t { LibraryDefault, Degrees, Radians };

@@ -1702,6 +1702,19 @@ if build_tests
   )
   test('system_monitor_sleep', system_monitor_sleep_test_exe, depends: fake_nvml, env: fake_nvml_env, timeout: 30)
 
+  slow_calc_module = shared_module('slow-calc',
+    sources: files('tests/calculation_worker/slow_calc.cpp'),
+    dependencies: noctalia_core_dep.partial_dependency(includes: true),
+    name_prefix: '',
+    build_by_default: false,
+  )
+  calculation_worker_test_exe = executable('calculation_worker_test',
+    sources: files('tests/calculation_worker_test.cpp'),
+    dependencies: noctalia_core_dep,
+    override_options: ['b_ndebug=false'],
+  )
+  test('calculation_worker', calculation_worker_test_exe, args: [slow_calc_module], timeout: 30)
+
   askpass_client_test_exe = executable('askpass_client_test',
     sources: files('tests/askpass_client_test.cpp'),
     dependencies: noctalia_core_dep,
