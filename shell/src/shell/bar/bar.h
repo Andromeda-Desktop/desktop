@@ -164,6 +164,7 @@ private:
   [[nodiscard]] shell::ChromeTransition::Hooks transitionHooks();
   // Takes the instance out of every lookup and input path, then lets the transition animate it out and destroy it.
   // True when the instance was destroyed at once (no motion, or nothing to animate).
+  static void forgetTooltip();
   [[nodiscard]] bool retireInstance(std::unique_ptr<BarInstance> instance);
   void retireAllInstances();
   [[nodiscard]] bool animateRetiringOut(shell::ChromeTransition::Id id, shell::ChromeTransition::Finish finish);
