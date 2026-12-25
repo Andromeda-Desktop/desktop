@@ -168,7 +168,7 @@ namespace {
         || style.shadowExclusion || style.logicalInset != RectInsets{} || style.corners != CornerShapes{}) {
       return false;
     }
-    const float scale = std::min(world.m[0], world.m[4]);
+    const float scale = std::max(world.m[0], world.m[4]);
     const float inset = (style.borderWidth + style.softness + 1.0F) * scale;
     const DamageRect cover{bounds.x0 + inset, bounds.y0 + inset, bounds.x1 - inset, bounds.y1 - inset};
     return cover.contains(area) && !reachesOutsideCorners(bounds, style.radius, scale, inset, area);
@@ -840,10 +840,11 @@ void RenderContext::findOccluders(const Node* node, const Mat3& parentTransform,
     }
   }
   if (const std::optional<Radii>& round = node->childClip(); round) {
-    const bool axisAligned = world.m[1] == 0.0F && world.m[3] == 0.0F;
-    const float scale = std::min(std::abs(world.m[0]), std::abs(world.m[4]));
+    // A mirrored clip has its corners elsewhere.
+    const bool upright = world.m[1] == 0.0F && world.m[3] == 0.0F && world.m[0] > 0.0F && world.m[4] > 0.0F;
+    const float scale = std::max(world.m[0], world.m[4]);
     for (std::size_t i = 0; i < m_passCount; ++i) {
-      if (!axisAligned || reachesOutsideCorners(bounds, *round, scale, 0.0F, m_passes[i].logical)) {
+      if (!upright || reachesOutsideCorners(bounds, *round, scale, 0.0F, m_passes[i].logical)) {
         blockedPasses |= 1U << i;
       }
     }
@@ -1026,10 +1027,10 @@ void RenderContext::renderNode(
   // Where no repaint pass reaches outside a corner arc, the scissor already gives the rounded clip.
   const auto passesReachCorners = [&] {
     const Mat3& m = worldTransform;
-    if (m_passCount == 0 || m.m[1] != 0.0F || m.m[3] != 0.0F) {
+    if (m_passCount == 0 || m.m[1] != 0.0F || m.m[3] != 0.0F || m.m[0] <= 0.0F || m.m[4] <= 0.0F) {
       return true;
     }
-    const float scale = std::min(std::abs(m.m[0]), std::abs(m.m[4]));
+    const float scale = std::max(m.m[0], m.m[4]);
     const DamageRect box{boundsLeft, boundsTop, boundsRight, boundsBottom};
     return std::ranges::any_of(passes, [&](const RepaintPass& pass) {
       return reachesOutsideCorners(box, *roundClip, scale, 0.0F, pass.logical);
