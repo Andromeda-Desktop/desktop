@@ -1035,11 +1035,12 @@ struct ShellConfig {
   };
 
   struct LauncherConfig {
-    static constexpr std::int32_t kDefaultWidth = 760;
+    static constexpr std::int32_t kDefaultWidth = 780; // the sheet of the Full look
 
     LauncherLayout layout = LauncherLayout::Full;
     std::int32_t width = kDefaultWidth;
-    LauncherDefaultView defaultView = LauncherDefaultView::Recent;
+    // Full layout only: what its list of apps shows first.
+    LauncherDefaultView defaultView = LauncherDefaultView::All;
     LauncherStartView startView = LauncherStartView::Category;
     // Simple layout only: show the category chip row under the search field.
     bool categories = true;
