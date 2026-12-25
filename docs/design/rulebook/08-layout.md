@@ -18,9 +18,9 @@
 - **Live places:** at rest they say, in this order, what the user left (as beside the clock), the weather with its next
   change, the next event, and a Focus one press away; with fewer places the Focus stays out first, then a distant event,
   then the weather, while an event at hand or a running Focus goes before all (`live_rest_plan.h`). Each is a soft plate
-  (fill_1, r 12), so a button belongs to its words. A running thing (call, recording, paused job, file job, transfer,
+  (fill_1, r 12), so a button belongs to its words. A running thing (call, recording, timer, paused job, file job, transfer,
   planned shutdown) takes an empty place, then the last one that rests, and keeps it until it ends; the next one waits as
-  "+1". A call or a recording never waits: the least important job that shows makes room. Faces cross in place on fade / fade_out,
+  "+1". A call, a recording or a timer never waits: the least important job that shows makes room. Faces cross in place on fade / fade_out,
   the ring is accent, and the place under the pointer never changes. A bar with places shows no activity card, except
   for a ringing call.
   While the screen is shared or recorded a place names nothing: "Phone call", "Paused job", "Event", and no tooltip
@@ -36,6 +36,13 @@
   that was (user, 2026-12-24). The clock keeps a call and a recording,
   and its cards open under it (§9.2).
   A bar whose user rearranged any lane gets neither the pills nor the tools: it stays as it is (user, 2026-12-24).
+- **Timers (every layout):** all timers share one pill, place or capsule, which says the next to end and, from two on,
+  how many in its ring: "Tea 6:12", "1h 04" from an hour on, without a name the time alone; in a place "Tea" over
+  "6:12 left". Its button pauses; paused, the ring and the name are label_2,
+  and it stays 4 s before the next to end takes over, so a second press goes on with the same one. Ended, it says "Done" beside a bell on an
+  accent round, and its button (a check) stops it. In Andromeda it keeps the pill after the clock until the last timer is
+  stopped, before an event and before other running things, which wait as "+1" (user, 2026-12-23). It never shows in the
+  clock's island while it counts; when it ends, its notice opens there. A press opens the timer card at it (§9.2).
 - **Live capsules (macOS layout):** the same things in capsules of 160 x 24 before the tray, 8 apart: two from 1600 up,
   one from 1280, by the bar's width alone. One line, ends 12, everything round 20 with an inset of 2. The first says what
   the user left, the second what is ahead; one alone says what is about to happen, else what the user left.
