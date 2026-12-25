@@ -258,7 +258,7 @@ void LauncherPanel::clearConfirm() {
   }
 }
 
-bool LauncherPanel::openActionsMenu(std::size_t index, float anchorX, float anchorY) {
+bool LauncherPanel::openActionsMenu(std::size_t index, float anchorX, float anchorY, bool fromKeyboard) {
   if (m_browserMode) {
     openActionsPane(index);
     return m_actions.open;
@@ -310,7 +310,9 @@ bool LauncherPanel::openActionsMenu(std::size_t index, float anchorX, float anch
         if (it != m_results.end()) {
           (void)runAction(static_cast<std::size_t>(it - m_results.begin()), ids[static_cast<std::size_t>(entry.id)]);
         }
-      }
+      },
+      fromKeyboard,
+      [actions](std::uint32_t sym, std::uint32_t modifiers) { return launcher_actions::rowForKey(actions, sym, modifiers); }
   );
 }
 
