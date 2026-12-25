@@ -306,6 +306,8 @@ private:
   [[nodiscard]] std::unique_ptr<Flex> buildHeaderRow(float scale);
   [[nodiscard]] std::unique_ptr<Flex> buildStatusRow(float scale);
   [[nodiscard]] std::unique_ptr<Flex> buildBody(float scale);
+  // Every name in the sidebar shows, also in a short window.
+  void fitSidebar(float windowHeight);
   // The first screen: every page with what it is set to now.
   void addHomeContent(float scale);
   [[nodiscard]] std::string homeValue(std::string_view page) const;
