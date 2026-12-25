@@ -1608,6 +1608,12 @@ void Application::initSystemBusServices() {
     }
 
     try {
+      m_awayWatch = std::make_unique<AwayWatch>(*m_systemBus, [this](bool away) { onAway(away); });
+    } catch (const std::exception& e) {
+      kLog.warn("switch user is not followed: {}", e.what());
+    }
+
+    try {
       m_accountsService = std::make_unique<AccountsService>(*m_systemBus);
       m_accountsService->setChangeCallback([this] {
         m_panelManager.refresh();
@@ -2202,6 +2208,32 @@ void Application::endAutomaticFocus() {
     (void)m_notificationManager.startFocus("dnd", std::nullopt, "lockscreen");
   } else {
     m_notificationManager.endFocus();
+  }
+}
+
+void Application::onAway(bool away) {
+  m_idleManager.setAway(away);
+  if (PipeWireService* pipewire = this->pipewire(); pipewire != nullptr) {
+    pipewire->setAway(away);
+  }
+  if (!away) {
+    return;
+  }
+  // Music and videos wait where they are; they do not start again by themselves.
+  if (MprisService* mpris = this->mpris(); mpris != nullptr) {
+    for (const MprisPlayerInfo& player : mpris->listPlayers()) {
+      if (player.playbackStatus == PlaybackStatus::Playing) {
+        (void)mpris->pause(player.busName);
+      }
+    }
+  }
+  if (m_screenRecorder != nullptr && m_screenRecorder->active()) {
+    (void)m_screenRecorder->toggle();
+  }
+  if (m_linkService != nullptr) {
+    for (const auto& [id, name] : m_linkService->remoteControlDevices()) {
+      m_linkService->stopRemoteControl(id);
+    }
   }
 }
 

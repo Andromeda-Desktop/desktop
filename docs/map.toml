@@ -1416,6 +1416,14 @@ test = "shell/tests/greeter_appearance_sync_test.cpp"
 build = "shell"
 
 [[feature]]
+name = "switch user: while somebody else is at the screen"
+keywords = ["switch user", "away", "background session", "at the screen", "away profiles"]
+module = "shell"
+entry = ["shell/src/idle/away_watch.cpp", "shell/src/pipewire/away_profiles.h"]
+test = "shell/tests/away_profiles_test.cpp"
+build = "shell"
+
+[[feature]]
 name = "switch user: lock first, then switch (System1 People)"
 keywords = ["switch user", "people", "leaving", "fast user switching", "lock on switch"]
 module = "system"
