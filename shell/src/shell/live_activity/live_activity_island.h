@@ -130,6 +130,8 @@ public:
   void clearBanners();
   // A panel opened, closed or moved: a banner it would lie on waits, with its whole time, until the panel closes.
   void syncOpenCard();
+  // A banner shows, or waits under a card.
+  [[nodiscard]] bool showsBanner() const noexcept { return m_banner.has_value(); }
   void setActivity(std::optional<LiveActivity> activity);
   // Outputs that show a fullscreen window. There the island rests under the window and shows only a ringing call
   // (LiveActivity::overFullscreen) or a critical banner; banners and OSDs that no output can show are dropped.

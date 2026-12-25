@@ -1215,6 +1215,11 @@ void Application::initPanelManagerAndPanels() {
     }
     m_liveActivity.syncOpenCard(); // a banner the panel lies on waits until it closes
   });
+  m_panelManager.setPanelResizedCallback([this] {
+    if (m_liveActivity.showsBanner()) {
+      m_liveActivity.syncOpenCard(); // the card may reach the banner now, or leave it
+    }
+  });
   m_panelManager.setPanelClosedCallback([this] {
     m_liveActivity.syncOpenCard();
     syncLiveActivity(); // the card and the island take turns with a ringing call
