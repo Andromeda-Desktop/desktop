@@ -22,6 +22,7 @@ with_noctalia '
   people() { busctl --address="$DBUS_SYSTEM_BUS_ADDRESS" call org.andromeda.System1 /org/andromeda/System1/People test.People "$@" > /dev/null; }
   called() { grep -qx "$1" "$OUT/calls.txt"; }
 
+  wait_for "the shell does not ask who else is here" grep -qx List "$OUT/mock.log"
   # The mock numbers the others from 1001.
   people Ringing us 1001 Asha
   people Ringing us 1001 Asha
