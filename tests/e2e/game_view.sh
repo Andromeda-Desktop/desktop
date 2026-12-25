@@ -67,7 +67,10 @@ with_noctalia '
   touch "$RUNTIME/before"
   tools
   sleep 1
-  "$KEYS" $TO_SCREENSHOT
+  # Back to Game, Close Game, the limits, Screenshot.
+  "$POINTER" 1280 720 keyboard-only tap 15 tap 15 tap 15 tap 15 > /dev/null
+  picture keys
+  "$POINTER" 1280 720 keyboard-only tap 28 > /dev/null
   poll_for 10 saved || fail "Enter on Screenshot saves nothing"
   closed || fail "the view is still open after the screenshot"
   msg stats > /dev/null || fail "the shell is gone after Enter on Screenshot"
