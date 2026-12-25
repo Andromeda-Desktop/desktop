@@ -103,6 +103,7 @@
 #include "shell/panel/plugin_panel.h"
 #include "shell/phone/phone_panel.h"
 #include "shell/polkit/polkit_panel.h"
+#include "shell/quick_capture/quick_capture_panel.h"
 #include "shell/session/session_ipc.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
 #include "shell/test/test_panel.h"
@@ -785,6 +786,7 @@ void Application::initPanelManagerAndPanels() {
                                                        m_toastOverlay, m_thumbnailService, m_bus.get());
   m_shelf = shelfPanel.get();
   m_panelManager.registerPanel("shelf", std::move(shelfPanel));
+  m_panelManager.registerPanel("quick-capture", std::make_unique<QuickCapturePanel>(m_notes, m_configService));
   // The Spotlight launcher owns clipboard history as a mode (DESIGN.md "Launcher media modes").
   if (m_configService.config().shell.launcher.layout == ShellConfig::LauncherLayout::Full) {
     m_panelManager.setPanelAlias("clipboard", "launcher", "mode:Clipboard");

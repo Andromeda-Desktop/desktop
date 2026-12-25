@@ -59,6 +59,8 @@ namespace desktop_entry_launch {
     std::string dbusAppId;
     // Empty → Activate; otherwise ActivateAction(action_name, ...).
     std::string desktopActionId;
+    // ActivateAction's parameters, as strings; a command line cannot carry them, so Exec gets none.
+    std::vector<std::string> actionArguments;
     std::shared_ptr<Attempt> attempt;
   };
 

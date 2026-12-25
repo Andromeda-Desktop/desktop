@@ -764,6 +764,12 @@ struct OsdConfig {
   bool operator==(const OsdConfig&) const = default;
 };
 
+struct NotesConfig {
+  bool reminders = true; // a line with a day and a time notifies then
+
+  bool operator==(const NotesConfig&) const = default;
+};
+
 struct NotificationConfig {
   bool enableDaemon = true;
   bool showAppName = true;
@@ -1574,6 +1580,7 @@ struct Config {
   NotificationConfig notification;
   WeatherConfig weather;
   CalendarConfig calendar;
+  NotesConfig notes;
   SystemConfig system;
   AudioConfig audio;
   BrightnessConfig brightness;
@@ -1604,6 +1611,7 @@ struct ConfigChangeSet {
   bool notification = true;
   bool weather = true;
   bool calendar = true;
+  bool notes = true;
   bool system = true;
   bool audio = true;
   bool brightness = true;

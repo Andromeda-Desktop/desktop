@@ -1159,6 +1159,11 @@ void CocoaToplevel::setMinSize(std::uint32_t minWidth, std::uint32_t minHeight) 
   m_window.contentMinSize = NSMakeSize(minWidth, minHeight);
 }
 
+void CocoaToplevel::setMaxSize(std::uint32_t maxWidth, std::uint32_t maxHeight) {
+  m_window.contentMaxSize =
+      NSMakeSize(maxWidth > 0 ? maxWidth : CGFLOAT_MAX, maxHeight > 0 ? maxHeight : CGFLOAT_MAX);
+}
+
 void CocoaToplevel::setTitle(const std::string& title) {
   m_window.title = [NSString stringWithUTF8String:title.c_str()] ?: @"";
   setAccessibleTitle(title);

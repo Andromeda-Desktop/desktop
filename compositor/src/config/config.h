@@ -41,13 +41,6 @@ namespace andromeda {
   // Auto: on for a Free (floating) desktop, off elsewhere. Window rules never use it.
   enum class TitleBarMode : uint8_t { On, Negotiated, Forced, Off, Auto };
 
-  enum class ModifierKey {
-    Super,
-    Alt,
-    Control,
-    Shift,
-  };
-
   // Which kinds of joining window are allowed to push a fullscreen window out of
   // fullscreen (new_exits_fullscreen). A bitmask so any combination is expressible.
   enum class FullscreenExitScope : uint8_t {

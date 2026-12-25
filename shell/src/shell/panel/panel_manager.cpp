@@ -905,9 +905,14 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     const float chromeRows = 2.0F * Tokens::sizeControlXl * m_activePanel->contentScale();
     panelHeight = std::min(panelHeight, static_cast<std::uint32_t>(std::max(1.0F, static_cast<float>(outputHeight) - chromeRows)));
   }
-  const float centerTopFraction = useCenterScreenLayout && m_contentFit.enabled ? m_activePanel->centerTopFraction() : 0.0F;
-  const auto centerTopY = static_cast<std::int32_t>(std::lround(centerTopFraction * static_cast<float>(outputHeight)));
-  if (centerTopFraction > 0.0F) {
+  const bool pinsTop = useCenterScreenLayout && m_contentFit.enabled;
+  const float centerTopInset = pinsTop ? m_activePanel->centerTopInset() : 0.0F;
+  const auto centerTopY = static_cast<std::int32_t>(std::lround(
+      centerTopInset > 0.0F ? centerTopInset
+      : pinsTop             ? m_activePanel->centerTopFraction() * static_cast<float>(outputHeight)
+                            : 0.0F
+  ));
+  if (centerTopY > 0) {
     panelHeight = std::min(panelHeight, static_cast<std::uint32_t>(std::max(1, outputHeight - centerTopY - screenPadding)));
   }
   auto detachedShadowBleed =
@@ -1033,7 +1038,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
   // Which slot edge a content-fitted card keeps: the one this placement anchors to.
   CardAlign detachedCardAlign = CardAlign::Start;
   if (useCenterScreenLayout) {
-    detachedCardAlign = centerTopFraction > 0.0F ? CardAlign::Start : CardAlign::Center;
+    detachedCardAlign = centerTopY > 0 ? CardAlign::Start : CardAlign::Center;
   } else if (useScreenPosition) {
     const bool anchoredTop = (standaloneAnchor & LayerShellAnchor::Top) != 0;
     const bool anchoredBottom = (standaloneAnchor & LayerShellAnchor::Bottom) != 0;
@@ -1051,7 +1056,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
   if (useCenterScreenLayout) {
     standaloneAnchor = LayerShellAnchor::Top | LayerShellAnchor::Left;
     standaloneMarginLeft = (outputWidth - static_cast<std::int32_t>(panelWidth)) / 2 - detachedShadowBleed.left;
-    standaloneMarginTop = (centerTopFraction > 0.0F ? centerTopY : (outputHeight - static_cast<std::int32_t>(panelHeight)) / 2)
+    standaloneMarginTop = (centerTopY > 0 ? centerTopY : (outputHeight - static_cast<std::int32_t>(panelHeight)) / 2)
         - detachedShadowBleed.up;
   } else {
     if ((standaloneAnchor & LayerShellAnchor::Left) != 0) {

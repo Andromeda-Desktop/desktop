@@ -2215,6 +2215,16 @@
       "calendar-reminder-open": "Open",
       "calendar-reminder-untitled": "Untitled event",
       "calendar-reminder-with-location": "{when}\n{location}",
+      "notes": "Notes",
+      "note-reminder-body": "{title} · {time}",
+      "note-reminder-when": "{date}, {time}",
+      "note-reminder-open": "Open",
+      "note-reminder-done": "Done",
+      "note-reminder-later": "In an Hour",
+      "note-reminder-more": "{count} more reminder",
+      "note-reminder-more-plural": "{count} more reminders",
+      "note-reminder-gone": "That line is no longer in the note.",
+      "note-reminder-failed": "Could not change the note.",
       "config-migration-body": "Update {path} in the source file. Andromeda is applying this replacement only temporarily. Run andromeda-shell config validate to list every required change.",
       "config-migration-title": "Configuration update needed",
       "dbus-disabled": "DBus notifications disabled",
@@ -2362,6 +2372,34 @@
       "balanced": "Balanced",
       "performance": "Performance",
       "power-saver": "Power Saver"
+    }
+  },
+  "quick-capture": {
+    "placeholder": "Write a note",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "when": "{day}, {time}",
+    "reminds": "Notes will remind you",
+    "new-note": "New note",
+    "key-point": "Key point",
+    "hint-tab": "Tab picks the note",
+    "hint-enter": "Enter saves",
+    "hint-newline": "Shift Enter adds a line",
+    "day-title": "%-d %B %Y",
+    "failed-missing": "That note is gone.",
+    "failed-refused": "That note cannot be changed.",
+    "failed-busy": "Another program keeps changing that note.",
+    "failed-io": "Could not write to the Notes folder.",
+    "words": {
+      "today": "today",
+      "tomorrow": "tomorrow",
+      "at": "at",
+      "on": "on",
+      "in": "in",
+      "minutes": "minute|minutes|min|mins",
+      "hours": "hour|hours|hr|hrs",
+      "days": "day|days",
+      "weeks": "week|weeks"
     }
   },
   "session": {
@@ -4911,6 +4949,10 @@
           "description": "Notify before an event starts.",
           "label": "Calendar Reminders"
         },
+        "note-reminders": {
+          "description": "Notify at the time written on a line of a note.",
+          "label": "Note Reminders"
+        },
         "calendar-storage": {
           "button": "Retry",
           "description-cancelled": "The encrypted storage prompt was cancelled; calendar events remain available for this session only",
@@ -6806,6 +6848,7 @@
       "show-events": "Events Under the Calendar",
       "events": "Calendar Events",
       "reminders": "Event Reminders",
+      "note-reminders": "Note Reminders",
       "accounts": "Calendar Accounts",
       "add-account": "Add Account…",
       "local-rtc-description": "Keep the hardware clock in local time, as Windows does on a dual-boot PC"

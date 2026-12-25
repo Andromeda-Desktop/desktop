@@ -16,7 +16,8 @@ class LogindService;
 // Serves org.freedesktop.impl.portal.Inhibit under org.freedesktop.impl.portal.desktop.andromeda.shell. Each request holds
 // logind block inhibitors (idle, sleep) until xdg-desktop-portal closes it; the shell's idle chain already honours
 // logind's idle BlockInhibited. Logout requests are kept with their reason for the session end, which lists them and
-// tells monitors Query End, then Ending (session-state 2, 3), so apps can save first.
+// tells monitors Query End, then Ending (session-state 2, 3), so apps can save first. It closes windows once the
+// monitors have answered Query End.
 class InhibitPortal {
 public:
   InhibitPortal(SessionBus& bus, LogindService* logind);
@@ -36,6 +37,10 @@ public:
   // Open requests that block idle.
   [[nodiscard]] std::int64_t idleInhibitorCount() const;
   void setSessionState(SessionState state);
+  // A monitor told Query End has yet to send QueryEndResponse.
+  [[nodiscard]] bool awaitingAnswers() const;
+  // Runs when the last awaited monitor has answered or closed.
+  void setAnsweredCallback(std::function<void()> callback) { m_answeredCallback = std::move(callback); }
   // Runs when a logout, sleep or idle inhibitor comes or goes.
   void setChangeCallback(std::function<void()> callback) { m_changeCallback = std::move(callback); }
 
@@ -49,11 +54,13 @@ private:
     std::string reason;
     std::uint32_t flags = 0;
     bool monitor = false;
+    bool awaited = false; // a monitor that has not answered this Query End
   };
 
   void inhibit(const std::string& handle, const std::string& appId, std::uint32_t flags, const std::string& reason);
   void emitState(const std::string& sessionHandle);
   void createMonitor(const std::string& sessionHandle);
+  void answered(const std::string& sessionHandle);
   void close(const std::string& handle);
 
   SessionBus& m_bus;
@@ -64,4 +71,5 @@ private:
   std::map<std::string, Handle> m_handles;
   SessionState m_state = SessionState::Running;
   std::function<void()> m_changeCallback;
+  std::function<void()> m_answeredCallback;
 };

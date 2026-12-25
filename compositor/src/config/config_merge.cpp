@@ -1,6 +1,7 @@
 #include "config/config_merge.h"
 
 #include "config/config_diag.h"
+#include "config/keybind_parse.h"
 #include "core/log.h"
 #include "protocols/path_expand.h"
 
@@ -14,6 +15,7 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace andromeda::configmerge {
 
@@ -314,7 +316,9 @@ namespace andromeda::configmerge {
           std::error_code error;
           const std::filesystem::file_status status = std::filesystem::status(target, error);
           if (!error && std::filesystem::is_regular_file(status)) {
-            deepMerge(base, loadAndExpand(target, visited, result));
+            toml::table included = loadAndExpand(target, visited, result);
+            dropRespelledKeybinds(base, included, parsed);
+            deepMerge(base, std::move(included));
             continue;
           }
           result.loadedFiles.push_back(canonicalKey(target));
@@ -345,6 +349,7 @@ namespace andromeda::configmerge {
       mergeEntries(directive.optionalFiles, true);
       recordEffectOrigins(parsed, result);
       dropOverriddenOutputPeers(base, parsed);
+      dropRespelledKeybinds(base, parsed);
       deepMerge(base, std::move(parsed));
       return base;
     }
@@ -412,6 +417,39 @@ namespace andromeda::configmerge {
         using T = std::decay_t<decltype(val)>;
         base.insert_or_assign(std::string(key.str()), T(std::move(val)));
       });
+    }
+  }
+
+  void dropRespelledKeybinds(toml::table& base, const toml::table& overlay, const toml::table& including) {
+    auto* baseBinds = base["keybinds"].as_table();
+    const auto* overlayBinds = overlay["keybinds"].as_table();
+    if (baseBinds == nullptr || overlayBinds == nullptr) {
+      return;
+    }
+    // The keybinds are not read yet, so `general.mod_key` comes from the tables, the winning one first.
+    std::uint32_t mod = modMask(std::nullopt);
+    for (const toml::table* table : {&including, &overlay, static_cast<const toml::table*>(&base)}) {
+      const auto named = (*table)["general"]["mod_key"].value<std::string_view>();
+      if (Keybind key; named && parseChord(*named, key) && key.modifierOnly && !key.useMod) {
+        mod = key.modifiers;
+        break;
+      }
+    }
+    std::vector<std::string> respelled;
+    for (const auto& [baseKey, baseValue] : *baseBinds) {
+      Keybind under;
+      if (overlayBinds->contains(baseKey.str()) || !parseChord(baseKey.str(), under)) {
+        continue;
+      }
+      for (const auto& [overlayKey, overlayValue] : *overlayBinds) {
+        if (Keybind over; parseChord(overlayKey.str(), over) && sameChord(under, over, mod)) {
+          respelled.emplace_back(baseKey.str());
+          break;
+        }
+      }
+    }
+    for (const std::string& key : respelled) {
+      baseBinds->erase(key);
     }
   }
 
