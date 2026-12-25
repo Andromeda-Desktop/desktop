@@ -1138,13 +1138,7 @@ BarConfig ConfigService::resolveForOutput(const BarConfig& base, const WaylandOu
     break; // first match wins
   }
 
-  if (resolved.islands) {
-    const bool shipped = island_lanes::shipped(resolved);
-    island_lanes::apply(resolved);
-    if (shipped && resolved.widgetSpacing == BarConfig{}.widgetSpacing) {
-      resolved.widgetSpacing = static_cast<std::int32_t>(Tokens::componentIslandSymbolGap);
-    }
-  }
+  island_lanes::resolve(resolved);
   // ui_scale grows the bar: its thickness and its content scale.
   const float scale = std::max(0.1F, uiScale);
   resolved.thickness = static_cast<std::int32_t>(std::lround(static_cast<float>(resolved.thickness) * scale));

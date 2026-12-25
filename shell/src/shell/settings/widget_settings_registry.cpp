@@ -1,5 +1,6 @@
 #include "shell/settings/widget_settings_registry.h"
 
+#include "config/island_lanes.h"
 #include "config/schema/ranges.h"
 #include "i18n/i18n.h"
 #include "scripting/plugin_i18n.h"
@@ -314,6 +315,34 @@ namespace settings {
         {.type = "workspaces", .labelKey = "settings.widgets.types.workspaces", .glyph = "layout-grid"},
     };
 
+    // What an islands bar is made of (config/island_lanes.h). `twin`: the widget of a bar in one piece that does the
+    // same.
+    struct IslandWidget {
+      std::string_view name;
+      std::string_view labelKey;
+      std::string_view glyph;
+      std::string_view twin;
+      bool piece = false;
+    };
+    constexpr auto kIslandWidgets = std::to_array<IslandWidget>({
+        {"launcher_button", "settings.widgets.types.launcher", "layout-grid", "launcher"},
+        {"control_center_button", "settings.widgets.types.control-center", "adjustments-horizontal", "control-center"},
+        {"island_workspaces", "settings.widgets.types.workspaces", "layout-grid", "workspaces"},
+        {"island_app", "settings.widgets.types.app-name", "app-window", "active_window"},
+        {"island_network", "settings.widgets.types.network", "wifi", "network"},
+        {"island_bluetooth", "settings.widgets.types.bluetooth", "bluetooth", "bluetooth"},
+        {"island_volume", "settings.widgets.types.volume", "volume-high", "volume"},
+        {"island_battery", "settings.widgets.types.battery", "battery-4", "battery"},
+        {"clock_room", "settings.widgets.types.clock", "clock", "clock", true},
+        {"island_break", "settings.widgets.types.gap", "arrows-horizontal", "spacer", true},
+        {"island_divider", "settings.widgets.types.line", "minus", {}, true},
+    });
+
+    const IslandWidget* findIslandWidget(std::string_view name) {
+      const auto it = std::ranges::find(kIslandWidgets, name, &IslandWidget::name);
+      return it != kIslandWidgets.end() ? &*it : nullptr;
+    }
+
     const WidgetTypeSpec* findWidgetTypeSpec(std::string_view type) {
       for (const auto& spec : kWidgetTypeSpecs) {
         if (spec.type == type) {
@@ -503,7 +532,7 @@ namespace settings {
         std::unordered_set<std::string>& seen, const Config& cfg
     ) {
       for (const auto& name : widgets) {
-        if (isBuiltInWidgetType(name) || cfg.widgets.contains(name)) {
+        if (isBuiltInWidgetType(name) || cfg.widgets.contains(name) || findIslandWidget(name) != nullptr) {
           continue;
         }
         addPickerEntry(entries, seen, name, name, name, "warning", WidgetReferenceKind::Unknown);
@@ -527,7 +556,29 @@ namespace settings {
     return type == "spacer" || resolvePluginWidget(type).has_value();
   }
 
+  bool isLanePiece(std::string_view name) {
+    const IslandWidget* island = findIslandWidget(name);
+    return island != nullptr && island->piece;
+  }
+
+  bool widgetTakesSetting(std::string_view name, std::string_view key) {
+    // As the widget factory builds them.
+    if (name == "island_network" || name == "island_bluetooth" || name == "island_volume") {
+      return key != "show_label";
+    }
+    if (name == "island_battery") {
+      return key != "display_mode" && key != "label_content" && key != "show_label";
+    }
+    return true;
+  }
+
   std::string widgetTypeForReference(const Config& cfg, std::string_view name) {
+    if (isLanePiece(name)) {
+      return {};
+    }
+    if (const std::string base = islandBaseWidgetName(name); base != name) {
+      return widgetTypeForReference(cfg, base);
+    }
     if (const auto it = cfg.widgets.find(std::string(name)); it != cfg.widgets.end() && !it->second.type.empty()) {
       return it->second.type;
     }
@@ -556,6 +607,11 @@ namespace settings {
   }
 
   WidgetReferenceInfo widgetReferenceInfo(const Config& cfg, std::string_view name, bool includeManifestVersion) {
+    if (const IslandWidget* island = findIslandWidget(name); island != nullptr) {
+      return WidgetReferenceInfo{
+          .title = tr(island->labelKey), .detail = std::string(name), .kind = WidgetReferenceKind::BuiltIn
+      };
+    }
     if (const auto* spec = findWidgetTypeSpec(name)) {
       if (const auto it = cfg.widgets.find(std::string(name));
           it != cfg.widgets.end() && !it->second.type.empty() && it->second.type != name) {
@@ -601,8 +657,21 @@ namespace settings {
     std::vector<WidgetPickerEntry> entries;
     std::unordered_set<std::string> seen;
 
+    // An islands bar has its own of some widgets: the picker names each thing once, unless there are bars of both
+    // kinds.
+    const bool islands = std::ranges::any_of(cfg.bars, &BarConfig::islands);
+    const bool onePiece = std::ranges::any_of(cfg.bars, [](const BarConfig& bar) { return !bar.islands; });
+    if (islands) {
+      for (const auto& island : kIslandWidgets) {
+        addPickerEntry(
+            entries, seen, std::string(island.name), tr(island.labelKey), std::string(island.name),
+            std::string(island.glyph), WidgetReferenceKind::BuiltIn
+        );
+      }
+    }
     for (const auto& spec : kWidgetTypeSpecs) {
-      if (!spec.visibleInPicker) {
+      if (!spec.visibleInPicker
+          || (islands && !onePiece && std::ranges::contains(kIslandWidgets, spec.type, &IslandWidget::twin))) {
         continue;
       }
       const auto configIt = cfg.widgets.find(std::string(spec.type));
