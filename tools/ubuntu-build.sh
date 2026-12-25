@@ -20,7 +20,8 @@ BASE=ubuntu:$VERSION
 # CI pulls the copy that mirror-images.yml keeps, so a Docker Hub outage cannot fail it.
 [[ -z ${CI:-} ]] || BASE=ghcr.io/andromeda-desktop/desktop-ci/$BASE
 
-docker build --progress=plain -t "$IMAGE" - <<EOF
+source "$ROOT/tools/ubuntu-image.sh"
+make_image andromeda-build "$VERSION" <<EOF
 FROM $BASE
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends \
