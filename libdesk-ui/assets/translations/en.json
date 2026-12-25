@@ -7741,6 +7741,12 @@
       "shell": "Bar and panels",
       "stopped": "Stopped unexpectedly, {when}",
       "stopped-times": "Stopped unexpectedly {count} times, last {when}",
+      "froze": "Stopped responding, {when}",
+      "froze-times": "Stopped responding {count} times, last {when}",
+      "power-off": "The PC restarted or lost power, {when}",
+      "power-off-times": "The PC restarted or lost power {count} times, last {when}",
+      "pc": "This PC",
+      "graphics": "Graphics",
       "today": "today {time}",
       "yesterday": "yesterday {time}",
       "save-report": "Save report",
@@ -7749,7 +7755,7 @@
       "freezes": "Report freezes",
       "freezes-note": "A freeze of a quarter second or more is saved in ~/.local/state/andromeda/stalls.",
       "open-folder": "Open folder",
-      "empty": "No crashes in the last 30 days.",
+      "empty": "No problems in the last 30 days.",
       "unavailable": "Crash records are not available on this system."
     },
     "update": {
