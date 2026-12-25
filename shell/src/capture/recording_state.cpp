@@ -144,6 +144,30 @@ namespace recording {
         }
       }
 
+      void on(const SoundLost& e) {
+        std::visit(
+            [&]<class P>(P& p) {
+              if constexpr (requires { p.options; }) {
+                if (p.id != e.id) {
+                  return;
+                }
+                const Sound before = p.options.sound;
+                p.options.sound.microphone = before.microphone && !e.sound.microphone;
+                p.options.sound.computer = before.computer && !e.sound.computer;
+                // One that was switched off meanwhile is no news.
+                if (p.options.sound != before) {
+                  const Sound lost{
+                      .microphone = before.microphone && e.sound.microphone,
+                      .computer = before.computer && e.sound.computer,
+                  };
+                  effect(TellSoundLost{.id = e.id, .sound = lost, .reason = e.reason});
+                }
+              }
+            },
+            m_state.phase
+        );
+      }
+
       void on(const ExportCancelled& e) {
         if (takeExport(e.id)) {
           effect(StopExport{e.id});

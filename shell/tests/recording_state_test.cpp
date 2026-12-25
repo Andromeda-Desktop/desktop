@@ -182,6 +182,13 @@ namespace {
     run(Resume{3s});
     const auto* running = std::get_if<Running>(&run.state.phase);
     check(running != nullptr && running->options.sound == Sound{}, "kept when it goes on");
+    run(SetSound{{.microphone = true, .computer = true}});
+    run(SoundLost{.id = 1, .sound = {.microphone = true, .computer = false}, .reason = "unplugged"});
+    running = std::get_if<Running>(&run.state.phase);
+    check(run.has<TellSoundLost>() != nullptr, "a lost microphone is told");
+    check(running != nullptr && running->options.sound == Sound{false, true}, "and only it goes off");
+    run(SoundLost{.id = 1, .sound = {.microphone = true, .computer = false}, .reason = "unplugged"});
+    check(run.effects.empty(), "told once");
   }
 
   // ---- model -----------------------------------------------------------------------------------------------------
@@ -270,6 +277,9 @@ namespace {
                     },
                     e.outcome
                 );
+              },
+              [&](const TellSoundLost& e) {
+                check(live(e.id).stage != Pipeline::Stage::Ending, "no sound to lose in a file that ends");
               },
               [&](const TellExport& e) {
                 check(exports.erase(e.id) == 1, "an export is told once");
@@ -385,7 +395,7 @@ namespace {
         }
       };
       const auto reply = [&](Id id) {
-        switch (random() % 11U) {
+        switch (random() % 12U) {
         case 0:
         case 1:
         case 2:
@@ -413,6 +423,9 @@ namespace {
           feed(EndTooLate{.id = id, .file = "a.mp4"});
           break;
         case 9:
+          feed(SoundLost{.id = id, .sound = {.microphone = one(2), .computer = one(2)}, .reason = "x"});
+          break;
+        case 10:
           feed(ExportDone{.id = id, .file = "b.gif"});
           break;
         default:

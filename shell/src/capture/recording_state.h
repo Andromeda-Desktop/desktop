@@ -129,6 +129,12 @@ namespace recording {
     Id id;
     std::string file;
   };
+  // A source of sound cannot be recorded; the recording goes on without it.
+  struct SoundLost {
+    Id id;
+    Sound sound; // which: one or both
+    std::string reason;
+  };
   struct ExportCancelled {
     Id id;
   };
@@ -143,7 +149,7 @@ namespace recording {
 
   using Event = std::variant<
       Start, Pause, Resume, SetSound, Stop, ScreenLocked, DiskLow, ShellQuits, Export, Started, StartFailed, SourceGone,
-      FileEnded, PipelineBroke, EndTooLate, ExportCancelled, ExportDone, ExportFailed>;
+      FileEnded, PipelineBroke, EndTooLate, SoundLost, ExportCancelled, ExportDone, ExportFailed>;
 
   // Effects: what the caller does.
   struct StartPipeline {
@@ -209,6 +215,12 @@ namespace recording {
   struct TellUser {
     Outcome outcome;
   };
+  // The switch goes off by itself.
+  struct TellSoundLost {
+    Id id;
+    Sound sound;
+    std::string reason;
+  };
   struct TellExport {
     Id id;
     std::string file;   // empty: it failed
@@ -217,7 +229,7 @@ namespace recording {
 
   using Effect = std::variant<
       StartPipeline, PausePipeline, ResumePipeline, ApplySound, EndFile, DropPipeline, OfferTrim, StartExport,
-      StopExport, TellUser, TellExport>;
+      StopExport, TellUser, TellSoundLost, TellExport>;
 
   // States.
   struct Idle {
