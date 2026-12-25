@@ -1669,6 +1669,9 @@ namespace term {
     m_grid->setGridOrigin(x, y);
     m_images->setOrigin(x, y);
     m_context->setOrigin(x, y);
+    if (x != m_findLayer->x() || y != m_findLayer->y()) {
+      closeLinkLetters(); // the text moved from under them
+    }
     m_findLayer->setPosition(x, y);
   }
 
@@ -1841,11 +1844,17 @@ namespace term {
       m_preedit = edit.preeditText;
       scheduleRedraw(Redraw::All);
     }
-    if (m_linkLetters && edit.hasCommitText && edit.commitText.size() == 1
-        && std::isalpha(static_cast<unsigned char>(edit.commitText.front())) != 0) {
+    if (m_linkLetters && edit.hasCommitText && !edit.commitText.empty()) {
+      const bool pick = !m_linkLetters->links.empty();
       const auto letter = static_cast<unsigned char>(edit.commitText.front());
-      typeLinkLetter(static_cast<char>(std::toupper(letter)), std::isupper(letter) != 0);
-      return;
+      if (pick && edit.commitText.size() == 1 && std::isalpha(letter) != 0) {
+        typeLinkLetter(static_cast<char>(std::toupper(letter)), std::isupper(letter) != 0);
+        return;
+      }
+      closeLinkLetters();
+      if (pick) {
+        return; // as with a key: what is no letter of a link only takes the letters away
+      }
     }
     if (edit.hasCommitText && !edit.commitText.empty()) {
       scrollToBottom();
@@ -2146,8 +2155,9 @@ namespace term {
     }
     legend->layout(*m_renderer);
     const float inset = Tokens::spaceP16 * s;
-    legend->setPosition(std::round((m_width - legend->width()) / 2.0F - m_grid->x()),
-                        std::round(m_height - legend->height() - inset - m_grid->y()));
+    layer->setPosition(m_findLayer->x(), m_findLayer->y()); // the text's origin
+    legend->setPosition(std::round((m_width - legend->width()) / 2.0F - m_grid->x() - layer->x()),
+                        std::round(m_height - legend->height() - inset - m_grid->y() - layer->y()));
     layer->addChild(std::move(legend));
     open.layer = m_grid->addChild(std::move(layer));
     kLog.debug("link letters on {} links", open.links.size());
