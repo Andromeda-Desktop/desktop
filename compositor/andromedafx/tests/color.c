@@ -1717,6 +1717,49 @@ static bool test_client_import_thread(struct fixture* fixture) {
       fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
       ok = check(client->base.n_locks == 0, "the client gets its buffer back");
     }
+    // A BT.1886 draw shows the same colour while its curve waits for the loop and once the loop has fitted it.
+    const uint8_t video_codes[4] = {64, 16, 128, 255};
+    uint8_t video_shown[4] = {0, 0, 0, 255};
+    const float black = powf(0.01f, 1.0f / 2.4f), white = powf(100.0f, 1.0f / 2.4f);
+    for (size_t channel = 0; channel < 3; channel++) {
+      const float nits = powf(white - black, 2.4f)
+          * powf((float)video_codes[channel] / 255.0f + black / (white - black), 2.4f);
+      video_shown[channel] = to_u8(linear_to_srgb(fmaxf((nits - 0.01f) / (100.0f - 0.01f), 0.0f)));
+    }
+    struct wlr_texture* video =
+        wlr_texture_from_pixels(fixture->renderer, DRM_FORMAT_ABGR8888, 4, 1, 1, video_codes);
+    ok = ok && check(video != NULL, "create the video texture");
+    for (int fitted = 0; ok && fitted < 2; fitted++) {
+      struct wlr_render_pass* pass = wlr_renderer_begin_buffer_pass(fixture->renderer, output, NULL);
+      ok = check(pass != NULL, "begin render pass");
+      if (!ok) {
+        break;
+      }
+      wlr_render_pass_add_texture(
+          pass,
+          &(struct wlr_render_texture_options){
+              .texture = video,
+              .dst_box = {.width = TEST_WIDTH, .height = TEST_HEIGHT},
+              .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+              .transfer_function = WLR_COLOR_TRANSFER_FUNCTION_BT1886,
+          }
+      );
+      uint8_t drawn[TEST_WIDTH * TEST_HEIGHT * 4] = {0};
+      ok = check(wlr_render_pass_submit(pass), "draw the video")
+          && check(read_buffer(fixture, output, DRM_FORMAT_ABGR8888, TEST_WIDTH * 4, drawn), "read output")
+          && check(
+               codes_close(&drawn[(TEST_HEIGHT / 2 * TEST_WIDTH + TEST_WIDTH / 2) * 4], video_shown, 1),
+               fitted ? "the fitted curve shows the video" : "the video is right before the fit"
+          )
+          && check(
+               (renderer->color_curve_idle != NULL) == !fitted && renderer->color_curves[0].valid == fitted,
+               "the first draw leaves the fit to the loop"
+          );
+      wl_event_loop_dispatch(loop, 0);
+    }
+    if (video != NULL) {
+      wlr_texture_destroy(video);
+    }
     fx_render_thread_destroy(renderer->render_thread);
     renderer->render_thread = NULL;
     uint8_t pixels[TEST_WIDTH * TEST_HEIGHT * 4] = {0};

@@ -47,6 +47,8 @@ struct fx_render_thread* fx_render_thread_create(struct fx_renderer* renderer, s
 void fx_render_thread_destroy(struct fx_render_thread* thread);
 
 enum fx_context_location fx_render_thread_location(const struct fx_render_thread* thread);
+// The main thread's event loop, which the thread reports to.
+struct wl_event_loop* fx_render_thread_loop(const struct fx_render_thread* thread);
 
 // Queues `op` for the next kick; takes its own timeline reference and buffer lock, dropped on the main thread after
 // the op ran.

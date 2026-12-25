@@ -467,11 +467,13 @@ struct fx_renderer {
   struct wl_list offscreen_buffers; // fx_offscreen_buffers.link
   struct wl_list output_luts;       // fx_output_lut.link
   struct fx_color_curve {
-    bool valid; // false: draws with these inputs run the whole conversion
+    bool valid;   // false: draws with these inputs run the whole conversion
+    bool pending; // the inputs wait for their fit on the event loop
     float lum_multiplier, min_luminance, max_luminance;
     float line[4], toe[4], knee; // tex.frag's curve_line, curve_toe and curve_knee
-  } color_curves[4];
+  } color_curves[8];
   unsigned next_color_curve; // the slot filled longest ago
+  struct wl_event_source* color_curve_idle; // queued while a fit waits, else NULL
 
   TRACY_FN(struct tracy_data* tracy_data;)
 };

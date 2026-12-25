@@ -150,6 +150,9 @@ static void fx_renderer_destroy(struct wlr_renderer* wlr_renderer) {
   program_warmup_destroy(renderer->warmup);
   fx_render_thread_destroy(renderer->render_thread);
   renderer->render_thread = NULL;
+  if (renderer->color_curve_idle != NULL) {
+    wl_event_source_remove(renderer->color_curve_idle);
+  }
   fx_renderer_collect_gl_garbage(renderer);
   fx_effect_shader_unref(renderer->animation_shadow_horizontal);
   fx_effect_shader_unref(renderer->animation_shadow_vertical);

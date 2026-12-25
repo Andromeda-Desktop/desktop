@@ -516,6 +516,10 @@ enum fx_context_location fx_render_thread_location(const struct fx_render_thread
   return thread->location;
 }
 
+struct wl_event_loop* fx_render_thread_loop(const struct fx_render_thread* thread) {
+  return thread->loop;
+}
+
 void fx_render_thread_queue(struct fx_render_thread* thread, const struct fx_submit_op* op) {
   struct op_list* list = &thread->queued;
   if (!grow((void**)&list->ops, &list->cap, list->len, sizeof(*list->ops))) {

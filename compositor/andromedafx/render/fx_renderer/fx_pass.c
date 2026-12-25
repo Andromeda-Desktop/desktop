@@ -2507,25 +2507,27 @@ static struct fx_texture* texture_to_draw(const struct wlr_render_texture_option
 #define CURVE_CHECKS 4096
 #define CURVE_MAX_ERROR (0.25 / 1023.0)
 
+// What the exact curve of one slot keeps for every input.
+struct bt1886_curve {
+  double lum_multiplier, min, max, a, b;
+};
+
 // What tex.frag's BT.1886 decode, multiplier and sRGB encode give for one channel, in double.
-static double bt1886_to_srgb(const struct fx_color_curve* curve, double electrical) {
-  const double min = curve->min_luminance, max = curve->max_luminance;
-  const double lb = pow(min, 1.0 / 2.4);
-  const double lw = pow(max, 1.0 / 2.4);
-  const double a = pow(lw - lb, 2.4);
-  const double b = lb / (lw - lb);
-  const double linear = fmax(curve->lum_multiplier * (a * pow(electrical + b, 2.4) - min) / (max - min), 0.0);
+static double bt1886_to_srgb(const struct bt1886_curve* exact, double electrical) {
+  const double linear = fmax(
+      exact->lum_multiplier * (exact->a * pow(electrical + exact->b, 2.4) - exact->min) / (exact->max - exact->min), 0.0
+  );
   return linear > 0.0031308 ? 1.055 * pow(linear, 1.0 / 2.4) - 0.055 : 12.92 * linear;
 }
 
 // The least squares cubic through the curve on [0, knee], highest power first.
-static void fit_curve_toe(const struct fx_color_curve* curve, double knee, float toe[static 4]) {
+static void fit_curve_toe(const struct bt1886_curve* exact, double knee, float toe[static 4]) {
   double normal[4][5] = {{0.0}};
   for (int i = 0; i < CURVE_SAMPLES; i++) {
     // Fitted against x / knee, which keeps the normal equations well conditioned.
     const double t = (double)i / (CURVE_SAMPLES - 1);
     const double basis[4] = {t * t * t, t * t, t, 1.0};
-    const double value = bt1886_to_srgb(curve, t * knee);
+    const double value = bt1886_to_srgb(exact, t * knee);
     for (int row = 0; row < 4; row++) {
       for (int col = 0; col < 4; col++) {
         normal[row][col] += basis[row] * basis[col];
@@ -2574,7 +2576,10 @@ static bool fit_color_curve(struct fx_color_curve* curve) {
   const double lb = pow(min, 1.0 / 2.4);
   const double lw = pow(max, 1.0 / 2.4);
   const double b = lb / (lw - lb);
-  const double k = curve->lum_multiplier * pow(lw - lb, 2.4) / (max - min);
+  const struct bt1886_curve exact = {
+      .lum_multiplier = curve->lum_multiplier, .min = min, .max = max, .a = pow(lw - lb, 2.4), .b = b,
+  };
+  const double k = curve->lum_multiplier * exact.a / (max - min);
   const double eps = curve->lum_multiplier * min / (max - min);
   const double slope = 1.055 * pow(k, 1.0 / 2.4);
   const double offset = slope * b - 0.055;
@@ -2586,22 +2591,24 @@ static bool fit_color_curve(struct fx_color_curve* curve) {
   double x[CURVE_SAMPLES], gap[CURVE_SAMPLES];
   for (int i = 0; i < CURVE_SAMPLES; i++) {
     x[i] = knee + (1.0 - knee) * i / (CURVE_SAMPLES - 1);
-    gap[i] = slope * x[i] + offset - bt1886_to_srgb(curve, x[i]);
+    gap[i] = slope * x[i] + offset - bt1886_to_srgb(&exact, x[i]);
   }
   double best_error = INFINITY, best_q = 0.0, best_d = 0.0;
   // From the first step on: at d = 0 the term is 0 / 0 for a black pixel.
   for (int step = 1; step <= 80; step++) {
     const double d = 0.2 * step / 80.0;
+    double square[CURVE_SAMPLES];
     double dot = 0.0, norm = 0.0;
     for (int i = 0; i < CURVE_SAMPLES; i++) {
-      const double g = 1.0 / ((x[i] + d) * (x[i] + d));
+      square[i] = (x[i] + d) * (x[i] + d);
+      const double g = 1.0 / square[i];
       dot += gap[i] * g;
       norm += g * g;
     }
     const double q = dot / norm;
     double error = 0.0;
     for (int i = 0; i < CURVE_SAMPLES; i++) {
-      error = fmax(error, fabs(gap[i] - q / ((x[i] + d) * (x[i] + d))));
+      error = fmax(error, fabs(gap[i] - q / square[i]));
     }
     if (error < best_error) {
       best_error = error;
@@ -2615,7 +2622,7 @@ static bool fit_color_curve(struct fx_color_curve* curve) {
   curve->line[2] = (float)best_q;
   curve->line[3] = (float)best_d;
   curve->knee = (float)knee;
-  fit_curve_toe(curve, knee, curve->toe);
+  fit_curve_toe(&exact, knee, curve->toe);
 
   for (int i = 0; i <= CURVE_CHECKS; i++) {
     const float electrical = (float)i / (float)CURVE_CHECKS;
@@ -2627,14 +2634,26 @@ static bool fit_color_curve(struct fx_color_curve* curve) {
     // mix() of the shader: a coefficient or a branch that is not finite shows here on either side of the knee.
     const float encoded = lo * (1.0f - side) + hi * side;
     if (!isfinite(encoded)
-        || !(fabs(fminf(fmaxf(encoded, 0.0f), 1.0f) - bt1886_to_srgb(curve, electrical)) <= CURVE_MAX_ERROR)) {
+        || !(fabs(fminf(fmaxf(encoded, 0.0f), 1.0f) - bt1886_to_srgb(&exact, electrical)) <= CURVE_MAX_ERROR)) {
       return false;
     }
   }
   return true;
 }
 
-// The closed form tex.frag uses for BT.1886 shown as sRGB, fitted once per inputs and cached; NULL when not exact.
+static void fit_pending_color_curves(void* data) {
+  struct fx_renderer* renderer = data;
+  renderer->color_curve_idle = NULL;
+  for (size_t i = 0; i < sizeof(renderer->color_curves) / sizeof(renderer->color_curves[0]); i++) {
+    struct fx_color_curve* curve = &renderer->color_curves[i];
+    if (curve->pending) {
+      curve->valid = fit_color_curve(curve);
+      curve->pending = false;
+    }
+  }
+}
+
+// The closed form tex.frag uses for BT.1886 shown as sRGB, fitted once per inputs; NULL when not exact or not yet fitted.
 static const struct fx_color_curve*
 color_curve(struct fx_renderer* renderer, float lum_multiplier, float min_luminance, float max_luminance) {
   const size_t slots = sizeof(renderer->color_curves) / sizeof(renderer->color_curves[0]);
@@ -2654,7 +2673,17 @@ color_curve(struct fx_renderer* renderer, float lum_multiplier, float min_lumina
       .min_luminance = min_luminance,
       .max_luminance = max_luminance,
   };
-  curve->valid = fit_color_curve(curve);
+  // With a render thread there is a loop to fit on; this draw and the ones before the fit convert in full.
+  if (renderer->render_thread == NULL) {
+    curve->valid = fit_color_curve(curve);
+  } else {
+    curve->pending = true;
+    if (renderer->color_curve_idle == NULL) {
+      renderer->color_curve_idle = wl_event_loop_add_idle(
+          fx_render_thread_loop(renderer->render_thread), fit_pending_color_curves, renderer
+      );
+    }
+  }
   return curve->valid ? curve : NULL;
 }
 
