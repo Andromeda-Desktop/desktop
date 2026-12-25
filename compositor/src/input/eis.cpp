@@ -611,7 +611,7 @@ namespace andromeda {
           const wlr_cursor* cursor = server.cursor()->wlr();
           const Output* under = server.outputAt(cursor->x, cursor->y);
           wlr_output* output = under != nullptr ? under->wlr() : nullptr;
-          const auto mapped = xwayland->outputs().region(output, cursor->x, cursor->y);
+          const auto mapped = xwayland->pointerRegion(xwayland->outputs().region(output, cursor->x, cursor->y));
           dx /= mapped.scale;
           dy /= mapped.scale;
         }
@@ -643,7 +643,7 @@ namespace andromeda {
         double logicalX = x;
         double logicalY = y;
         if (Xwayland* xwayland = server.xwayland(); xwayland != nullptr) {
-          const auto mapped = xwayland->outputs().regionAtX(x, y);
+          const auto mapped = xwayland->pointerRegion(xwayland->outputs().regionAtX(x, y));
           logicalX = mapped.layout.x + (x - mapped.x.x) / mapped.scale;
           logicalY = mapped.layout.y + (y - mapped.x.y) / mapped.scale;
         }

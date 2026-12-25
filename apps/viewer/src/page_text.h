@@ -24,6 +24,7 @@ namespace viewer {
     std::string path;
     std::optional<FileId> version;
     std::size_t page = 0;
+    int turn = 0; // quarter turns the page is shown with: a scan is read, and its words placed, as it stands
     bool operator==(const TextKey&) const = default;
   };
 

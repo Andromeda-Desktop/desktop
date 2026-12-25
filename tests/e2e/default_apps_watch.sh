@@ -9,13 +9,14 @@ boot_headless 1
 export ANDROMEDA_PROFILE=1
 
 with_noctalia '
-  rebuilds() { grep -cE "profile prepareFrame (buildScene|rebuildContent):" "$OUT/noctalia.log" || true; }
+  rebuilds() { grep -c "profile rebuildContent total:" "$OUT/noctalia.log" || true; }
   "$NOCTALIA" msg settings-open default-apps > /dev/null
+  # One line for each time the page is made; "prepareFrame rebuildContent" is also written when it is only laid out again.
   has_rebuilt() { (( $(rebuilds) > 0 )); }
   poll_for 10 has_rebuilt || true
-  # The theme resolves again about a second after the open; wait until a full second passes without a build.
+  # The theme resolves again about a second after the open; wait until two seconds pass without a build.
   opened=$(rebuilds)
-  for _ in $(seq 10); do sleep 1; (( $(rebuilds) == opened )) && break; opened=$(rebuilds); done
+  for _ in $(seq 10); do sleep 2; (( $(rebuilds) == opened )) && break; opened=$(rebuilds); done
   sleep 3; idle=$(rebuilds) # real time: an idle page must not rebuild
   list=$RUNTIME/home/.config/mimeapps.list
   printf "[Default Applications]\nx-scheme-handler/http=e2e.desktop\n" > "$list.tmp" && mv "$list.tmp" "$list"

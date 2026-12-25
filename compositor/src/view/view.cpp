@@ -205,7 +205,7 @@ namespace andromeda {
     }
     if (m_xsurface != nullptr) {
       // Until the first configure places it, the window is drawn at the scale of the output its X position is on.
-      applyXwaylandScale(m_server->xwayland()->outputs().regionAtX(m_xsurface->x, m_xsurface->y).scale);
+      applyXwaylandScale(m_server->xwayland()->ordinaryRegionAtX(m_xsurface->x, m_xsurface->y).scale);
     }
     notifyOutputScale();
 
@@ -219,6 +219,7 @@ namespace andromeda {
     m_requestResize.notify = onRequestResize;
     m_requestMaximize.notify = onRequestMaximize;
     m_requestMinimize.notify = onRequestMinimize;
+    m_requestWindowMenu.notify = onRequestWindowMenu;
     m_requestFullscreen.notify = onRequestFullscreen;
     m_setParent.notify = onSetParent;
     m_setTitle.notify = onSetTitle;
@@ -230,6 +231,7 @@ namespace andromeda {
       wl_signal_add(&m_toplevel->events.request_resize, &m_requestResize);
       wl_signal_add(&m_toplevel->events.request_maximize, &m_requestMaximize);
       wl_signal_add(&m_toplevel->events.request_minimize, &m_requestMinimize);
+      wl_signal_add(&m_toplevel->events.request_show_window_menu, &m_requestWindowMenu);
       wl_signal_add(&m_toplevel->events.request_fullscreen, &m_requestFullscreen);
       wl_signal_add(&m_toplevel->events.set_parent, &m_setParent);
       wl_signal_add(&m_toplevel->events.set_title, &m_setTitle);
@@ -333,7 +335,7 @@ namespace andromeda {
     }
     for (wl_listener* listener :
          {&m_map, &m_unmap, &m_commit, &m_destroy, &m_requestMove, &m_requestResize, &m_requestMaximize,
-          &m_requestMinimize, &m_requestFullscreen, &m_setParent, &m_setTitle, &m_setAppId, &m_configure, &m_pingTimeout, &m_xRequestConfigure,
+          &m_requestMinimize, &m_requestWindowMenu, &m_requestFullscreen, &m_setParent, &m_setTitle, &m_setAppId, &m_configure, &m_pingTimeout, &m_xRequestConfigure,
           &m_xRequestActivate, &m_xSetHints, &m_xShapeChanged, &m_setDecorations}) {
       removeListener(*listener);
     }

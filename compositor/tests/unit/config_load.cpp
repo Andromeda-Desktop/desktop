@@ -1058,6 +1058,46 @@ ANDROMEDA_TEST(keybindTableLoadsPostActionSubmaps) {
   CHECK(std::ranges::none_of(store.config().keybinds, [](const auto& bind) { return bind.submap == "outer"; }));
 }
 
+ANDROMEDA_TEST(gesturesLoadUsesAndActions) {
+  using andromeda::GestureUse;
+  const TempConfig file;
+  ConfigStore& store = andromeda::configStore();
+  store.setRootPath(file.path(), true);
+
+  file.write(
+      "[gestures.three_vertical]\nuse = \"overview\"\n"
+      "[gestures.four_horizontal]\nuse = \"actions\"\nleft = \"workspace-next\"\nright = \"workspace-previous\"\n"
+      "[gestures.four_vertical]\nuse = \"actions\"\nup = \"shell:volume-up\"\ndown = \"shell:volume-down\"\n"
+      "repeat = true\n"
+      "[gestures.four_pinch]\nuse = \"none\"\n"
+  );
+  CHECK(store.reload().success);
+  CHECK(store.diagnostics().empty());
+  const andromeda::Config::Gestures& gestures = store.config().gestures;
+  CHECK(gestures.threeHorizontal == andromeda::Config::Gesture{});
+  CHECK(gestures.threeVertical.use == GestureUse::Overview);
+  CHECK(gestures.fourHorizontal.use == GestureUse::Actions);
+  CHECK(!gestures.fourHorizontal.repeat);
+  CHECK(
+      gestures.fourHorizontal.actions[0]
+      && gestures.fourHorizontal.actions[0]->action == andromeda::KeybindAction::WorkspaceNext
+  );
+  CHECK(
+      gestures.fourHorizontal.actions[1]
+      && gestures.fourHorizontal.actions[1]->action == andromeda::KeybindAction::WorkspacePrevious
+  );
+  CHECK(gestures.fourVertical.repeat);
+  CHECK(gestures.fourPinch.use == GestureUse::None);
+
+  // The overview cannot follow a sideways swipe, and a pinch has no left; both keep what was there.
+  file.write("[gestures.three_horizontal]\nuse = \"overview\"\n"
+             "[gestures.four_pinch]\nleft = \"overview-open\"\nin = \"not-an-action\"\n");
+  CHECK(store.reload().success);
+  CHECK(store.config().gestures == andromeda::Config::Gestures{});
+  CHECK(containsDiagnostic(store, "gestures.three_horizontal.use"));
+  CHECK(containsDiagnostic(store, "gestures.four_pinch.in"));
+}
+
 ANDROMEDA_TEST(hotCornersLoadActionsAndValidate) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
@@ -1678,7 +1718,7 @@ scale = 2.0
   CHECK(containsDiagnostic(store, "duplicate output section"));
 }
 
-ANDROMEDA_TEST(outputVrrPolicyLoadsAndDefaultsDisabled) {
+ANDROMEDA_TEST(outputVrrPolicyLoadsAndDefaultsToGames) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
   store.setRootPath(file.path(), true);
@@ -1696,18 +1736,26 @@ ANDROMEDA_TEST(outputVrrPolicyLoadsAndDefaultsDisabled) {
   CHECK(store.reload().success);
   CHECK(store.config().outputs[0].vrr == VrrMode::FullscreenAny);
 
+  file.write("[output.DP-1]\nvrr = \"games\"\n");
+  CHECK(store.reload().success);
+  CHECK(store.config().outputs[0].vrr == VrrMode::Games);
+
+  file.write("[output.DP-1]\nenabled = true\n");
+  CHECK(store.reload().success);
+  CHECK(store.config().outputs[0].vrr == VrrMode::Games);
+
   file.write("[output.DP-1]\nvrr = \"disabled\"\n");
   CHECK(store.reload().success);
   CHECK(store.config().outputs[0].vrr == VrrMode::Disabled);
 
   file.write("[output.DP-1]\nvrr = \"sometimes\"\n");
   CHECK(store.reload().success);
-  CHECK(store.config().outputs[0].vrr == VrrMode::Disabled);
+  CHECK(store.config().outputs[0].vrr == VrrMode::Games);
   CHECK(containsDiagnostic(store, "ignoring output.DP-1.vrr"));
 
   file.write("[output.DP-1]\n");
   CHECK(store.reload().success);
-  CHECK(store.config().outputs[0].vrr == VrrMode::Disabled);
+  CHECK(store.config().outputs[0].vrr == VrrMode::Games);
 }
 
 ANDROMEDA_TEST(outputTearingPermissionLoadsAndDefaultsDisabled) {
@@ -3122,6 +3170,7 @@ ANDROMEDA_TEST(hardwareCursorCanBeDisabled) {
 hardware_cursor = false
 follows_focus = true
 hide_when_typing = true
+shake_to_find = false
 )");
 
   ConfigStore& store = andromeda::configStore();
@@ -3132,6 +3181,8 @@ hide_when_typing = true
   CHECK(!store.config().input.cursor.hardwareCursor);
   CHECK(store.config().input.cursor.followsFocus);
   CHECK(store.config().input.cursor.hideWhenTyping);
+  CHECK(!store.config().input.cursor.shakeToFind);
+  CHECK(!containsDiagnostic(store, "unknown key input.cursor.shake_to_find"));
   CHECK(!containsDiagnostic(store, "unknown key input.cursor.hardware_cursor"));
   CHECK(!containsDiagnostic(store, "unknown key input.cursor.follows_focus"));
   CHECK(!containsDiagnostic(store, "unknown key input.cursor.hide_when_typing"));
@@ -3867,6 +3918,33 @@ ANDROMEDA_TEST(initialMissingExplicitConfigStartsWithDefaults) {
   CHECK_EQ(store.generation(), generation + 1);
   CHECK(store.fileMissing());
   CHECK(containsDiagnostic(store, "config file not found"));
+}
+
+ANDROMEDA_TEST(outputColorProfileIsAPathOrTheDisplaysOwn) {
+  const TempConfig file;
+  file.write(R"(
+[output.DP-1]
+color_profile = "/usr/share/color/icc/../icc/panel.icc"
+[output.DP-2]
+color_profile = "display"
+[output.DP-3]
+color_profile = "none"
+[output.DP-4]
+color_profile = "panel.icc"
+)");
+
+  ConfigStore& store = andromeda::configStore();
+  store.setRootPath(file.path(), true);
+  CHECK(store.reload().success);
+  const auto profile = [&store](std::string_view name) {
+    const auto rule = std::ranges::find(store.config().outputs, name, &andromeda::OutputRule::name);
+    return rule != store.config().outputs.end() ? rule->colorProfile : std::string("no rule");
+  };
+  CHECK_EQ(profile("DP-1"), std::string{"/usr/share/color/icc/panel.icc"});
+  CHECK_EQ(profile("DP-2"), std::string{"display"});
+  CHECK_EQ(profile("DP-3"), std::string{});
+  CHECK_EQ(profile("DP-4"), std::string{});
+  CHECK(containsDiagnostic(store, "color_profile"));
 }
 
 ANDROMEDA_TEST(eventsLoadCanonicalLidCommands) {

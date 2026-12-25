@@ -385,6 +385,7 @@ canvas.plot { width: 100%; height: 120px; display: block; }
 <a class="sub" href="#ch-9-9-15-lock-screen" data-ch="9">9.15 Lock screen</a>
 <a class="sub" href="#ch-9-9-16-control-center" data-ch="9">9.16 Control center</a>
 <a class="sub" href="#ch-9-9-18-on-screen-keyboard" data-ch="9">9.18 On-screen keyboard</a>
+<a class="sub" href="#ch-9-9-19-photo-edits" data-ch="9">9.19 Photo edits</a>
 <a class="sub" href="#ch-9-9-17-app-windows-the-calm-page" data-ch="9">9.17 App windows: the calm page</a>
 <a class="sub" href="#demo-10" data-ch="9">Live: Controls</a>
 <a class="sub" href="#demo-11" data-ch="9">Live: Lists, windows, dialogs, states</a>
@@ -1836,19 +1837,102 @@ row says so.</p>
 <section class="doc" id="ch-8"><h2>8. Layout and composition</h2>
 <ul>
 <li><strong>Bar:</strong> islands 32 high at the chrome gap (8) from the screen edge. Windows start at 8 + 32 + 8 = 48 from that edge.</li>
-<li><strong>Islands:</strong> left (app + workspaces), center (rest pill, morphs), right (status + clock). Each island is its own
-  glass capsule; no full-width bar.</li>
+<li><strong>Islands:</strong> left two (launcher + workspaces, then the app), center (rest pill, morphs), right two (tools, then status).
+  Each island is its own glass capsule; no full-width bar. The app's island alone changes with the app and ends at 200; a longer
+  name is cut and its tooltip gives it whole (user, 2026-12-23).</li>
+<li><strong>Tools (every layout):</strong> what the user reaches for sits apart from the state of the system: tray apps, Shelf,
+  clipboard, capture (user, 2026-12-23). The tray is first, so an app coming or going moves none of the others. The
+  Shelf says how many files it holds and takes files dropped on it; the clipboard shows a check for 1.5 s after a copy,
+  and its tooltip gives the last text, not while the screen is shared. A bar whose user rearranged any lane gets no
+  tools: it stays as it is (user, 2026-12-24).</li>
+<li><strong>Taskbar (Windows layout):</strong> nothing on it moves or resizes because of what is open or running (user, 2026-12-23).
+  Start keeps one place, set by the bar's width alone; apps are added after it. Left of Start are fixed places of
+  160, 8 apart, 12 from the edge and 16 from Start: none below 1112, one from there, two from 1280, three from 1448,
+  four from 1616.
+  Search is a pill from 1800 up, a cell below that. Live content appears only inside those places.
+  A bar whose user put something else left of Start keeps its icons centred, as before (user, 2026-12-24).</li>
+<li><strong>Live places:</strong> at rest they say, in this order, what the user left (as beside the clock), the weather with its next
+  change, the next event, and a Focus one press away; with fewer places the Focus stays out first, then a distant event,
+  then the weather, while an event at hand or a running Focus goes before all (<code>live_rest_plan.h</code>). Each is a soft plate
+  (fill_1, r 12), so a button belongs to its words. A running thing (call, recording, timer, paused job, file job, transfer,
+  planned shutdown) takes an empty place, then the last one that rests, and keeps it until it ends; the next one waits as
+  "+1". A call, a recording or a timer never waits: the least important job that shows makes room. Faces cross in place on fade / fade_out,
+  the ring is accent, and the place under the pointer never changes. A bar with places shows no activity card, except
+  for a ringing call.
+  While the screen is shared or recorded a place names nothing: "Phone call", "Paused job", "Event", and no tooltip
+  (user, 2026-12-24).</li>
+<li><strong>Stats (every layout):</strong> the computer's numbers, always in the bar: up to three plain values without names, in the
+  user's order, by default processor load, memory in use and processor temperature ("12%", "24G", "54°"). Before each stands
+  its symbol, 14 high on whole pixels: a chip, a memory bar, a graphics card or a thermometer that fills up to the real
+  level, and at least 2, so a low level still shows; the network's arrows do not fill, for its speed has no top. The sign
+  behind the digits is small, in label_2. A temperature turns to the warning colour from 95° and back under 90°; nothing
+  else changes colour. Their names are in the tooltip. The first symbol stands 9 from the start and the last value 9 from
+  the end, whatever they say, 8 apart at their usual width; that width comes from the widest usual value of each, so the pill never moves while they change. A value
+  this computer cannot read is left out; one that stops for a while (a graphics card asleep) says "–". A press opens the
+  card with the processor, the graphics and the memory over the last three minutes, the busiest app and the way to
+  Activity; a right-click picks the values, three at most, and a fourth waits until one is off (user, 2026-12-25). While a
+  game is open the pill shows a set of its own, by default the frame rate after a gamepad and the graphics temperature
+  (the processor's where the graphics have no sensor); the values fade out and the others in, and back when it closes. They
+  are read every 4 s, every 10 s on battery, and not at all under a fullscreen window. They stand before the clock in
+  the islands bar, in the first place left of Start on the taskbar from two places up, and before the live capsules of
+  the macOS bar, which have one capsule less beside them below 1920.</li>
+<li><strong>A game in the stats card:</strong> while a game is open its card starts with the game: how fast it draws, its 1% low and the
+  slowest frame of each tenth of a second as a line, where an orange dot is a stutter. Then a frame limit (whole parts
+  of the display's rate, kept for each game), the volume of the game and of the voice chat when they play something,
+  a screenshot, a recording, the microphone, and Close Game, which asks for a second press. Nothing in it moves when a
+  value changes. It reads the frame rate once a second, and only while it is open.</li>
+<li><strong>Around the game:</strong> Super+G over a fullscreen game makes its picture 65.5% of the display in both directions, 13.2% from
+  the top, and puts the same tools around it: its name, Back to Game and Close Game above, what it does and the
+  computer's readings on the left, the volumes on the right, the frame limit, the screenshot, the recording and the
+  microphone below. Everywhere else the desktop is blurred under <code>card</code> at 60%. The game keeps its size, is told nothing
+  and draws on; Escape, Super+G or a press on it goes back, and a crashed shell gives it the display back too. With a
+  game in a window, or none, Super+G opens the stats card (user, 2026-12-25).</li>
+<li><strong>Beside the clock (islands bar):</strong> the stats before it, a live pill as wide as the clock (160) after it, 8 from it; the
+  clock stays in the middle of the screen. The live pill says the most urgent of everything (user, 2026-12-25): what the
+  user started (a timer, a copy, a transfer, an install, a paused job), a login code (2 min), an event from 60 min before
+  to 10 min in or a Focus with an end, a finished download (5 min), the song, rain within two hours, a meeting that goes
+  on, the last file. Only without a file it says how long it stays free or dry, or offers a Focus. While something runs, a
+  code or a download waits as "+1" and is in the card. A user can put a second live pill (<code>live_left</code>) before the clock:
+  then that one holds what they left, and the one after the clock what is ahead: what
+  the user started, an event from 60 min before to 10 min in, rain within two hours,
+  a running Focus, how long a meeting lasts, then how long it stays free or dry, with a Focus of 25 min one press away
+  (user, 2026-12-23). The offer never replaces a Focus or Do Not Disturb that is on: the pill names that one. A pill
+  is never empty for show: with nothing true to say it is not drawn, and its room stays, so the clock never moves. The
+  words change under the pointer to what a press does; only a running thing has a button. Names are left out while the
+  screen is shared or recorded, and a login code is not shown at all; it leaves the pill as soon as it is copied, wherever
+  that was (user, 2026-12-24). The clock keeps a call and a recording,
+  and its cards open under it (§9.2).
+  A bar whose user rearranged any lane gets neither the pills nor the tools: it stays as it is (user, 2026-12-24).</li>
+<li><strong>Timers (every layout):</strong> all timers share one pill, place or capsule, which says the next to end and, from two on,
+  how many in its ring: "Tea 6:12", "1h 04" from an hour on, without a name the time alone; in a place "Tea" over
+  "6:12 left". Its button pauses; paused, the ring and the name are label_2,
+  and it stays 4 s before the next to end takes over, so a second press goes on with the same one. Ended, it says "Done" beside a bell on an
+  accent round, and its button (a check) stops it. In Andromeda it keeps the pill after the clock until the last timer is
+  stopped, before an event and before other running things, which wait as "+1" (user, 2026-12-23). It never shows in the
+  clock's island while it counts; when it ends, its notice opens there. A press opens the timer card at it (§9.2).</li>
+<li><strong>Live capsules (macOS layout):</strong> the same things in capsules of 160 x 24 before the tray, 8 apart: two from 1600 up,
+  one from 1280, by the bar's width alone. One line, ends 12, everything round 20 with an inset of 2. The first says what
+  the user left, the second what is ahead; one alone says what is about to happen, else what the user left.</li>
+<li><strong>Narrow bars:</strong> a pill, place or capsule without room for its words becomes its symbol alone, as wide as high, with the
+  ring while something counts. A press opens the card of everything live. Pills from 968 to 1224, places from 992 to 1112,
+  the capsule below 1280. Nothing live floats over windows in its stead, except a ringing call, and that not while the
+  card is open. A side bar has no pills: its clock shows what runs.</li>
 <li><strong>Sheets under islands:</strong> 8 below the island, aligned to the island's outer edge (right sheet: right edges equal).</li>
-<li><strong>Dock:</strong> 8 from the bottom edge, centred. Windows end 8 above it when it is not set to hide.</li>
+<li><strong>Dock:</strong> 8 from the bottom edge, centred, or a pill of the panel (§9.4). Windows end 8 above it when it is not set to hide.</li>
 <li><strong>Tiling:</strong> 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the
   radius; fullscreen removes both.</li>
-<li><strong>Window content:</strong> page padding 24; content column max 640 for forms; beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.</li>
-<li><strong>Settings pages</strong> (user, 2026-12-23): one column of cards, max 720 (960 for a page of pictures or charts), until the
-  window gives two columns at least 480 each; then two columns, 24 apart, each max 720, read left then right. A picture
-  or display card leads across both. The sidebar beside two columns is 280 wide, with rows of 36 in a window at least
-  1240 high. The page never leaves its sidebar: side margins stop at 72, and the sidebar and the page centre as one
-  block in a wider window. The window title stands over the middle of the page. A card does not change column when a
-  row in it appears or folds.</li>
+<li><strong>File jobs in a bar:</strong> a copy or move shows from whichever app started it. When it waits for an answer, its place names
+  the file and says "Asks you": the shell never answers for that app. While the screen is shared or recorded no file is
+  named (user, 2026-12-24).</li>
+<li><strong>Window content:</strong> page padding 24; content column max 640 for forms (a Settings page of pieces is not one); beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.</li>
+<li><strong>Settings</strong> (user, 2026-12-24: "the same design our all app uses", "not everything needs to be list"): the first
+  screen shows every page at once in five columns under a picture each; a taller window gives its rows and gaps more
+  air, never an empty foot. A page stands in one card r 16 inset 8 on the glass, beside a sidebar (w 240) that names
+  every page and never moves; the first screen leads to it with a plain fade. The page is at most 960 wide and starts one page
+  padding right of its card's edge. Its settings are pieces, not one list: a choice is a row of pictures (80 x 50), an
+  amount a slider, an on or off thing one small piece, two to four side by side, 16 apart; lists are for devices and
+  other things people add. The common settings come first, the rare ones further down the same page under More. Pages
+  still made of rows keep their cards: one column up to 720, two once the window gives each at least 480.</li>
 <li><strong>App windows</strong> follow §9.17: flush columns for places, items and page.</li>
 <li><strong>Document apps</strong> (Viewer, Terminal, Files), until their redesign to §9.17, share one chrome: glass window, sidebar (w 240) on the glass, content
   in a card r 16 inset 8 under one 40 caption. The chrome above the content is one band; no title bar repeats the
@@ -1864,6 +1948,10 @@ row says so.</p>
   a window's commands (Files), the palette covers the content and lists all of them; one that cannot run now is dimmed and says so.</li>
 <li><strong>The More menu ("…") is short:</strong> up to six commands people open it for, then one submenu per group with something
   to run now. A menu past ten rows is a list to search: the palette, and the shortcut sheet on F1, hold the rest.</li>
+<li><strong>Settings, Games:</strong> three pictures say how games feel on every display: Smooth (whole pictures), Fast (each frame at
+  once, which can tear) and Cool (60 frames a second at most). Under them the key of the game tools, the games that were
+  played with a frame limit each, and what the stats pill shows while a game is open, in the rows of the Bar page. The
+  page says only what is so: a game shows once it was played, because its limit goes by the id its window has.</li>
 <li><strong>Settings More options:</strong> rare rows sit in named clusters with an in-page index (Changed filter, changed dot,
   scroll tracking). Opening More shows only that view. At window width &gt;= 1400: main sidebar + More; below it the
   main sidebar hides and the More index takes its place, with a back link on top.</li>
@@ -1882,19 +1970,19 @@ row says so.</p>
 <tbody>
 <tr>
 <td>island</td>
-<td>h 32, capsule, bar glass (§5.2), E2; both ends 14 (<code>island.end_inset</code>), items 12 apart (<code>island.symbol_gap</code>)</td>
+<td>h 32, capsule, bar glass (§5.2), E2; both ends 16 (<code>island.end_inset</code>), items 12 apart (<code>island.symbol_gap</code>), a symbol and its own word 8. All three count from what is drawn, not from a symbol's square: a Bluetooth rune fills half of it, the wireless fan nearly all. A symbol's place follows its usual state, so a change of state moves nothing; its hit area keeps the whole square and half of each gap (user, 2026-12-23)</td>
 </tr>
 <tr>
-<td>left island</td>
-<td>app icon 16, g 8 (R4), app name headline, workspace track; groups split by a hairline</td>
+<td>left islands</td>
+<td>launcher 16 and the workspace track in the first; app icon 16, g 8 (R4), app name headline in the second, at most 200 wide with its ends</td>
 </tr>
 <tr>
 <td>workspace track</td>
-<td>dots: 7 round, gap 5; the current workspace is a 20 x 7 capsule in label_1, others label_3 (user, 2026-11-02; replaces the lens cells)</td>
+<td>dots: 7 round, gap 5; the current workspace is a 20 x 7 capsule in label_1, others label_3 (user, 2026-11-02; replaces the lens cells); at most seven show, the current one in the middle, and an end dot is 4 while more follow; beside the dock (§9.4) the track has one length</td>
 </tr>
 <tr>
 <td>right island</td>
-<td>status symbols 16; clock headline, tabular; groups split by a hairline</td>
+<td>status symbols 16, in one even row with no hairline; clock headline, tabular</td>
 </tr>
 <tr>
 <td>ends</td>
@@ -1925,11 +2013,19 @@ row says so.</p>
 </tr>
 <tr>
 <td>live activity</td>
-<td>w 240 to 360 (content), h 56 or more on the 4 grid, capsule at 56 (r 28), p 8; lead round icon 40 accent (R5: (56 - 40) / 2 = 8), g 12, title headline + status footnote (ellipsis at 360); optional progress h 4 capsule (accent on fill_2) under the status, text column width; buttons 40 round, g 8 at the trailing end (decline and end call danger). A call timer uses tabular digits, so the width does not jitter</td>
+<td>w 240 to 360 (content), h 56 or more on the 4 grid, capsule at 56 (r 28), p 8; lead round icon 40 accent (R5: (56 - 40) / 2 = 8); a call has the caller's first letter on fill_2 there, since a phone in a coloured circle reads as Answer, and says "Answer on <phone>" while it rings; when the phone lets this desktop answer, it says "Incoming call" and its buttons are Silence, Decline (danger) and Answer (success), Answer at the trailing end, g 12, title headline + status footnote (ellipsis at 360); optional progress h 4 capsule (accent on fill_2) under the status, text column width; buttons 40 round, g 8 at the trailing end (decline and end call danger). A call timer uses tabular digits, so the width does not jitter</td>
 </tr>
 <tr>
 <td>banner</td>
 <td>w 240 to 360 (content), h = 12 + text block + 12 rounded up to the 4 grid, min 56 (1-line body 72, 2-line body 88), r 24, p 12, notice glass (§5.2), E3; app icon 32, g 12; line 1 caption app name label_2 + time right; title headline; body footnote label_2, two lines at most; actions h 32 r 8 (primary capsule), g 8, 12 above; reply (the notification takes an inline reply): Reply turns the action row in place into a text field (§9.4, flex, placeholder "Reply") and a send button (primary circle 32, arrow up, off while blank), height unchanged; then a check (accent) and "Sent" (footnote label_2) in the row for <code>component.notification.sent_ms</code>, or an alert and "Couldn't send" that returns to the field</td>
+</tr>
+<tr>
+<td>live card</td>
+<td>everything live in one card, in every layout: what runs first, one row each with all its buttons, then what was left and what is ahead. w 336, r of a panel, p 8; rows 48 on <code>fill_1</code> r 12, g 4, 12 before the second group; at most 8 rows. It opens at its source (the clock between the pills, or the places) from a press on a pill or place that says "+1", or from Super+B; Up and Down move between rows, Tab reaches the buttons, Enter opens the row, Escape closes</td>
+</tr>
+<tr>
+<td>timer card</td>
+<td>under the timers' pill, place or capsule (over it on a bottom bar), w 336, p 16, g 12: the next to end with a ring 48, its time (title_1) and when it ends, and Pause, +1 min and Stop; a row with a small ring for each further timer; "Next:" with today's next event, since the timer stands where the event would; then the keys. Space pauses, + gives a minute, Del stops, Esc closes. It closes with the last timer. The calendar has the same card without the last two rows</td>
 </tr>
 <tr>
 <td>privacy</td>
@@ -1941,6 +2037,14 @@ row says so.</p>
 </tr>
 </tbody>
 </table>
+<p><strong>Between live pills</strong> (the clock pill of an islands bar on the top or bottom edge; user, 2026-12-23): the clock pill keeps
+its 160 and its place, and every expanded state is a card of its own, 8 under it (over it on a bottom bar), centred on it,
+336 wide at most. Nothing beside the clock is covered or moves. At rest the pill says, with 8 between the parts: a call
+"phone 04:12 | 14:20", a recording "dot 04:12 | 14:20", a shared screen "Sharing | 14:20"; what does not fit leaves, never
+the other way round. A level replaces the clock inside the pill for its 1.5 s. By itself the card opens only for a ringing
+call, a notice, or a state the user must act on; else on a press, or on pointing for 150 ms, and it closes 300 ms after the
+pointer leaves. While the screen is shared the card names no caller. Without glass shapes from the compositor the pill
+itself grows, as elsewhere, and the live pills step back.</p>
 <h3 id="ch-9-9-3-control-center-sheet">9.3 Control center sheet</h3>
 <table>
 <thead>
@@ -2018,6 +2122,10 @@ row says so.</p>
 <td>dot 4 label_2, centred in the bottom padding (2 below the icon), apps that are open but not focused</td>
 </tr>
 <tr>
+<td>app progress</td>
+<td>bar 4 (§9.8) on the line of the running dot and in its place, half as long as the icon; the taskbar's is as wide as the icon and takes the running bar's line. It shows what the app reports for its icon (LauncherEntry) and the file jobs of Files, also under a pinned app that is not open; it leaves with the work or with the app, and moves nothing</td>
+</tr>
+<tr>
 <td>separator</td>
 <td>1 x 32 separator, centred vertically, g 8 each side</td>
 </tr>
@@ -2028,6 +2136,76 @@ row says so.</p>
 <tr>
 <td>tooltip</td>
 <td>app name, 8 above the dock (§9.11)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>In the panel</strong> (user, 2026-12-24). An islands bar along the bottom or the top can hold the dock as one of its pills, after
+the workspaces, where the app's name stands otherwise. By itself it does so only at the bottom, from the dock's default
+place, in a bar nobody rearranged; Settings (Dock, Place, In the bar) does it anywhere. A dock that stood beside a
+bottom bar before this keeps its place.</p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Spec</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>pill</td>
+<td>h 32; icon 22 in a place of 32, no gap, 5 more at both ends: 10 before the first icon, between two and after the last</td>
+</tr>
+<tr>
+<td>app in use</td>
+<td>lens 30 x 28 r 12 behind the icon</td>
+</tr>
+<tr>
+<td>open here</td>
+<td>bar 8 x 2 label_1, 2 from the pill's edge, under the app in use too</td>
+</tr>
+<tr>
+<td>open on another workspace</td>
+<td>dot 3 label_2 on the same line</td>
+</tr>
+<tr>
+<td>app progress</td>
+<td>bar 22 x 2 on that line, in place of the mark</td>
+</tr>
+<tr>
+<td>badge</td>
+<td>h 13, danger, 700 8, inside the place's top right corner</td>
+</tr>
+<tr>
+<td>order</td>
+<td>an app keeps its place while it is there, whatever opens, closes or changes workspace; a new one comes last</td>
+</tr>
+<tr>
+<td>workspaces before it</td>
+<td>the track is 56 long, the room of four dots, however many there are, so a workspace that comes or goes moves no icon: the current capsule fills what the others leave (56, 44, 32, 20 with one to four); past four, four show, whole dots, the current one second while more follow on both sides</td>
+</tr>
+<tr>
+<td>right click</td>
+<td>the app's own menus first (File, Edit and the rest, each a submenu), a separator, then the icon's rows: for every open app, of its window in front, else of the one the user had last. A pick there brings that window to the front first. An app that answers later than 300 ms gets its menus in the next opening: no row moves under the pointer</td>
+</tr>
+<tr>
+<td>touch</td>
+<td>held 450 ms, the icon opens the same menu; moved on from there it sorts, and the menu goes</td>
+</tr>
+<tr>
+<td>no more room</td>
+<td>the pill ends 8 before the pills beside the clock, whose room is kept also while they say nothing. The rest wait behind "+N" (600 12), in the last place. It takes the lens while the app in use is behind it and a red dot 6 when one of them has something unread; no icon trades places</td>
+</tr>
+<tr>
+<td>"+N" card</td>
+<td>role menu, 8 from the bar, over a bottom bar and under a top one; places of 72 x 80, at most 5 in a row: icon 40, name 12 under it, the same marks and badges. A press on the app opens it, the right button opens its menu</td>
+</tr>
+<tr>
+<td>Trash</td>
+<td>a 16 symbol before the Shelf; accent while a file is held over it</td>
+</tr>
+<tr>
+<td>left out</td>
+<td>size, magnification, hiding, launcher and stacks: the panel has its own</td>
 </tr>
 </tbody>
 </table>
@@ -2219,7 +2397,7 @@ matches the primary action. Values (fields, pop-ups) are rounded rectangles r 8.
 </tr>
 <tr>
 <td>sidebar</td>
-<td>w 240, p 8, thick glass or <code>sidebar</code>; rows h 32, r 8, p 0 / 8, symbol 16 g 8; a list whose items have a live status uses two-line rows h 48 (name body, status line footnote label_2, status first, trailing time footnote tabular; a row with no status line centres its name on the symbol; user, 2026-11-15); group header caption 600 label_2, 16 above, 4 below; selected row = accent tint (24 % dark, 32 % light) with label_1 content, the same in Settings and the control center; search field 32 at the top, 8 below it</td>
+<td>w 240, p 8, thick glass or <code>sidebar</code>; rows h 32, r 8, p 0 / 8, symbol 16 g 8; a list whose items have a live status uses two-line rows h 48 (name body, status line footnote label_2, status first, trailing time footnote tabular; a row with no status line centres its name on the symbol; user, 2026-11-15); group header caption 600 label_2, 16 above, 4 below, or only a gap of 12 where every name should show at once (Settings, user 2026-12-24; in a window too short for that its rows close up, to 24 at the least, and the gaps to 6); selected row = accent tint (24 % dark, 32 % light) with label_1 content, the same in Settings and the control center; search field 32 at the top, 8 below it</td>
 </tr>
 </tbody>
 </table>
@@ -2483,7 +2661,7 @@ only; typing Grows it down into the list.</p>
 <tbody>
 <tr>
 <td>sheet</td>
-<td>w 780, sheet radius (r 28), centred, top at 1/5 of the output height; panel glass (§5.2), E3; one glass piece, nothing floats beside it</td>
+<td>w 780 (Settings: 560 to 1100), sheet radius (r 28), centred, top at 1/5 of the output height; panel glass (§5.2), E3; one glass piece, nothing floats beside it</td>
 </tr>
 <tr>
 <td>search line</td>
@@ -2807,6 +2985,18 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <td>thick glass, r 20, p 4, w 256, E3; 8 above the session button, right-aligned with it; items h 36, r 16 (R7), p 0 / 12, symbol 16, g 12, body label_1; current item = fill_2. Sleep, Restart, Shut down; no Log out</td>
 </tr>
 <tr>
+<td>switch user</td>
+<td>only with another account: a pill for one person, h 48, regular glass, left 24, bottom 24, p 8; avatar 32, g 10, name headline over footnote label_2 "Logged in"; with more people a button h 32 on fill_2 at its end, "N more" and a chevron. A press on the person switches</td>
+</tr>
+<tr>
+<td>people list</td>
+<td>opens over the pill: thick glass, r 20, p 4, w 280, 8 above it, left-aligned with it; rows h 44, r 16, avatar 28, g 12, name headline, "Logged in" footnote label_2 at the end; logged-in people first, then the most recent; five rows, then it scrolls. The power menu shows the same person and list in its own materials</td>
+</tr>
+<tr>
+<td>avatar without a picture</td>
+<td>one flat colour per account, by its number (<code>component.person.color_*</code>), white initial, no gradient; a success dot with a 2 px rim marks who is logged in</td>
+</tr>
+<tr>
 <td>inhibitor alert</td>
 <td>§9.10 alert, title-3 "Shut down anyway?" / "Restart anyway?", body "An app is preventing shutdown. Unsaved work in open apps is lost."; names no app while locked; Cancel (regular, default) + destructive capsule</td>
 </tr>
@@ -2835,7 +3025,7 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 </tr>
 <tr>
 <td>timer / alarm</td>
-<td>w 196; symbol 20, value body 600 tabular, footnote label_2 label</td>
+<td>w 196; ring 32 (line 2.5, accent_text; label_2 while paused) with the hourglass 12, value body 600 tabular, footnote label_2 name (its length while content is hidden); 32 above the account; ended: the call card's shape with a bell, "Stop" on accent and "+1 min" on fill_2, no password; while it rings a dark screen is on, and goes off again if nobody came. The two lines of text share the middle of the ring, measured from the capitals' top to the last baseline</td>
 </tr>
 <tr>
 <td>call card</td>
@@ -2986,8 +3176,8 @@ the name shows on hover. A detail page Grows from its tile at the tile radius; n
 </tr>
 <tr>
 <td>VPN</td>
-<td>the running VPN's name, "+1" with more, "Connecting..." / "Off"</td>
-<td>a switch per VPN; the control shows once a VPN is set up and turns the last used one on</td>
+<td>the running VPN's name, "+1" with more, "Connecting..." / "Off", "Disconnected" once one drops</td>
+<td>a switch per VPN, with "Connected", "Disconnected" or "Did not connect" under its name; the control shows once a VPN is set up and turns the last used one on</td>
 </tr>
 <tr>
 <td>Caffeine</td>
@@ -3097,6 +3287,134 @@ the lock and login screens and in apps alike: somebody beside the user would rea
 the other keys that type nothing still show their state.</p>
 <p>Exceptions to other chapters: the Backlit light uses its own colours (<code>component.osk.glow_*</code>), because it is the look
 the user picked and not a state (4.1); the login column moves up to stay above the keyboard (9.15 keeps it in place).</p>
+<h3 id="ch-9-9-19-photo-edits">9.19 Photo edits</h3>
+<p>E or the pencil in Photos (the Files Gallery). The photo is what matters: it keeps the place it has, and the controls
+stand where the Gallery's own capsules stood. The groups on top never move, the bar below shows only the open one, and
+the bar is as high for each of them, so nothing jumps. No panel over the photo, nothing to apply step by step.</p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Anatomy</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>photo</td>
+<td>contained in the stage: 80 from the top, 48 from the sides, 16 above the ruler; what the crop leaves out shows at 32 %. The stage's wash drops from 56 % to 16 %, so the crop stands out</td>
+</tr>
+<tr>
+<td>crop</td>
+<td>in every group but Draw and Hide, where the photo stands alone, cropped: a 1 px white line, corner arms 24 x 4 and side bars 24 x 4 outside it, each with a dark edge; a side is caught within 16. Thirds and a size chip (24 high, r 12) only while a drag runs</td>
+</tr>
+<tr>
+<td>straighten</td>
+<td>in the same groups: a capsule 320 x 32, 12 above the bar, with its name, a ruler and the angle. The ruler slides under a fixed 3 px accent mark: a tick a degree, 9 px apart, taller at 5; stops at 0</td>
+</tr>
+<tr>
+<td>top left</td>
+<td>capsule 40: X, the file name (body, semibold), where a save goes (caption): "The original is kept", "Saves as a new photo", "Saves to Pictures"</td>
+</tr>
+<tr>
+<td>top middle</td>
+<td>capsule 40, the groups: Crop, Light, Color, Looks, Draw, Hide, each a symbol and its name; the open one has the lens, a 6 px accent dot marks one that changed the photo. Light is open first</td>
+</tr>
+<tr>
+<td>top right</td>
+<td>capsule 40: undo, redo, hold to see it before; then an accent capsule 40: Save, a 1 x 16 line, a menu with Save a Copy and the way back to the original; "Save a Copy" alone where the photo cannot be written</td>
+</tr>
+<tr>
+<td>bar</td>
+<td>capsule r 20, inset 16, padding 12 / 16 / 16; each control 16 name row + 8 + 48</td>
+</tr>
+<tr>
+<td>strip</td>
+<td>the photo itself, r 8, in every setting of the value from left to right, with the rest of its light as it is now; a 36 x 52 white ring on the one in use, a 4 px dot over the middle ("as taken"). 24 apart, at least 88 wide</td>
+</tr>
+<tr>
+<td>tile</td>
+<td>r 8, 64 wide (Auto and No color 72, a look 80, a drawing tool 56, a cover 96), 8 apart: a small photo, a shape's outline or a symbol. The chosen one has a 2 px accent ring, 2 outside it</td>
+</tr>
+<tr>
+<td>ink</td>
+<td>a 32 round in the middle of its tile, a hairline around it; the chosen one has a 2 px accent ring, 2 outside it. "Ink" stands over the first</td>
+</tr>
+<tr>
+<td>size</td>
+<td>a strip whose track is the line itself, thin to thick; for a text the track runs from a small A to a large one</td>
+</tr>
+<tr>
+<td>chosen mark</td>
+<td>a 1 px white frame with a dark edge, 10 round handles on its corners (an arrow: on its two ends), and a 24 round X outside its upper right</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Controls</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Crop</td>
+<td>Free, Original, Square, 4:3, 3:2, 16:9, 4:5, 9:16 (4:3, 3:2 and 4:5 turn over when pressed again), Turn left, Turn right, Mirror</td>
+</tr>
+<tr>
+<td>Light</td>
+<td>Auto, Brightness, Contrast, Highlights, Shadows</td>
+</tr>
+<tr>
+<td>Color</td>
+<td>No color, Color, Warmth, Tint</td>
+</tr>
+<tr>
+<td>Looks</td>
+<td>None, Clear, Gold, Dusk, Film, Soft, Mono, Ink, then a line and Strength</td>
+</tr>
+<tr>
+<td>Draw</td>
+<td>Pen, Marker, Arrow, Text, Box, a line, seven inks (white, black, red, orange, green, blue, purple), a line, Thickness (1 to 20; for a text Size, 15 to 150) in thousandths of the photo's longer side</td>
+</tr>
+<tr>
+<td>Hide</td>
+<td>Blur (its tile shows the photo blurred), Solid, and beside them what it does: "Drag over what others shouldn't see", "It's gone for good in the saved photo. Your original keeps it."</td>
+</tr>
+</tbody>
+</table>
+<p>Rules:</p>
+<ul>
+<li>The light and the colours are worked out as the photo is drawn: a step of a control sends no pixels (<code>photo_shader.cpp</code>),
+  and the saved file uses the same formula (<code>photo_edit::light</code>).</li>
+<li>Auto and No color pressed again bring the photo back as it was taken.</li>
+<li>A look lies under the values of Light and Color, so they keep working on top of it. It starts at full strength. A saved
+  edit holds the look's name: a look that has shipped keeps its mix, and a better one gets a new name.</li>
+<li>Drawing starts with the first drag, with no button before it. Pen and Marker keep drawing; an arrow, a box and a cover
+  are chosen as soon as they are drawn, a text once it is typed (a press on the photo starts one). A press on a mark
+  chooses it, a drag moves it, a handle changes its size, and the inks and the strip then change that mark. Each drag is
+  one step of Undo.</li>
+<li>Marks belong to the photo: they turn, tilt and crop with it, and the next edit can still move them. A text stays
+  upright when the photo turns, and a mirror never turns its letters around.</li>
+<li>A blur is made from the photo just around the part, never from the part itself, another hidden part or what the crop
+  leaves out: averages of a short code are enough to find it again by trying them all. Two photos that differ only in what
+  is hidden give the same file. Previews, the camera's own note and unknown text inside the file go too
+  (<code>photo_marks::blurred</code>, <code>photo_meta.cpp</code>), and a photo is not saved when one of its marks cannot be. A blur lies under every other mark, and Draw and Hide each choose only their own. Blur and Solid are for the next part: one that is
+  covered stays covered the way it is.</li>
+<li>A save never loses anything. The untouched file is kept apart before the photo changes, the next edit starts from it,
+  and the Info card shows it with the way back. A save, a way back and leaving with changes each offer Undo; nothing asks
+  "are you sure".</li>
+<li>Date, place, camera and captions stay in the file, and the photo keeps its place among the others.</li>
+<li>Keys: Escape leaves, Enter or Ctrl+S saves, Ctrl+Shift+S saves a copy, Ctrl+Z / Ctrl+Shift+Z step,
+  Ctrl+Backspace goes back to the original, 1 to 6 open the groups, R and Shift+R turn, M mirrors, A is Auto. Tab
+  reaches each control: arrows move it one step, Page Up / Down ten, Delete brings it back to rest. On the crop, arrows
+  move it and Shift + arrows change its size. On a chosen mark, arrows move it, Delete removes it and Escape lets go of it.</li>
+<li>A message stands 12 above the filmstrip or the ruler, never on them. The menu hangs from its button and slides when
+  there is no room.</li>
+<li>Under 760 the groups take a row of their own below the title. A bar without the room first leaves out Turn left, then
+  makes its tiles 44 wide, then stands in two rows, broken where another kind of control begins. A group with fewer rows
+  stands in the middle of the bar. The title keeps only its X when its words don't fit.</li>
+</ul>
 <h3 id="ch-9-9-17-app-windows-the-calm-page">9.17 App windows: the calm page</h3>
 <p>The design language for every Andromeda app (user, 2026-12-23). Reference: the Notes app in
 <code>.agent/mockups/desktop-notes.html</code>, light in section 3 and dark in section 4. Shared parts keep their own sections
@@ -3430,6 +3748,10 @@ visible. freedesktop sound names; each under 500 ms (except ringtones); peak -12
 <td>phone-incoming-call (loops)</td>
 </tr>
 <tr>
+<td>timer ended</td>
+<td>alarm-clock-elapsed, every 2 s for up to 1 min; at full volume, in a Focus and with UI sounds off, because the user set it</td>
+</tr>
+<tr>
 <td>volume key</td>
 <td>audio-volume-change, once on key release</td>
 </tr>
@@ -3571,7 +3893,7 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <li>2026-11-19 launcher clipboard preview (proto surfaces.js: Paste, Paste as Text, Pin, Delete): no Paste as Text. The history stores text only as text/plain (clipboard_service.cpp kTextMimeTypes), so Paste already pastes plain text; a second button would do the same.</li>
 <li>2026-11-19 notification center (proto overlays.css .o-nc: header capsule and cards as separate glass pieces): one glass sheet (rulebook 9.11, user: separate pills looked worse). Cards are fill_2 with a 1 px separator edge, not fill_1: on the sheet glass fill_1 cards and their stack blended into one area (user). A back card shows only its strip under the card in front (clipped), so translucent fills never stack. The group toggle carries a chevron (down: "N More", up: "Show Less"; user asked for a "v" expand control).</li>
 <li>2026-11-19 island media hover: with no album art the tile stays the neutral Label3 tile with a music glyph; the mockup gradient (overlays.css .o-art) stands in for real art and is not built as a fallback.</li>
-<li>2026-11-19 island incoming call: Silence (bell-off) and Decline, not Accept and Decline: link cannot answer a call on the desktop (call audio stays on the phone).</li>
+<li>2026-11-19 island incoming call: Silence (bell-off) and Decline, not Accept and Decline: link cannot answer a call on the desktop (call audio stays on the phone). Since 2026-12-24 a phone that says it can take the call (link call_answer) gets Silence, Decline and Answer; the audio still stays on the phone. During a call: no mute, link has none for a running call.</li>
 <li>2026-11-19 settings Bar page More clusters (concept A data.js): Circular avatar, Avatar border and Show file names sit in Panel look, not Where panels open: they change how a panel looks, not where it opens. Where panels open keeps one Placement, Position and Open near clicked widget row per panel, each named after its panel ("Launcher Placement"), not one combined row per panel: the three keys are separate settings with their own visibility rules.</li>
 <li>2026-11-19 settings More options, wide placement (concept-a-wide.html: crumb, title and search fixed above index and content): the index runs the full window height beside the sidebar and the header scrolls with the options, as the header does on every settings page (settings_window_scene.cpp rebuildSettingsContent builds it inside the content scroll). One header pattern for all pages; the index stays fully visible.</li>
 <li>2026-11-19 CC detail header (proto flow.css .dh .back class glass, .sw 44 x 26): the back button is the island glass tint and rim drawn by the shell over the sheet glass (a glass piece cannot sit on a sheet that is not pieces), without its own shadow; the switch is the one toggle, 40 x 24 (component.toggle).</li>

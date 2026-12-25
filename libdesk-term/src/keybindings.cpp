@@ -84,6 +84,8 @@ namespace term {
         {Action::ResizeSplitUp, "resize_split_up", "alt+shift+up"},
         {Action::ResizeSplitDown, "resize_split_down", "alt+shift+down"},
         {Action::BrowseFiles, "browse_files", "ctrl+shift+o"},
+        {Action::OpenLinks, "open_links", "ctrl+shift+j"},
+        {Action::FullPane, "full_pane", "ctrl+shift+m"},
     }};
     static_assert(
         [] {

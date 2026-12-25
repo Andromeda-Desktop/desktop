@@ -59,6 +59,7 @@ public:
   [[nodiscard]] const std::optional<OsdT>& osd() const noexcept { return m_osd; }
   [[nodiscard]] const std::optional<BannerT>& banner() const noexcept { return m_banner; }
   [[nodiscard]] const std::deque<BannerT>& queued() const noexcept { return m_queue; }
+  [[nodiscard]] bool bannerHidden() const noexcept { return m_activity; }
   [[nodiscard]] bool bannerTimerRunning() const noexcept { return m_bannerTiming; }
   [[nodiscard]] std::optional<std::uint32_t> held() const noexcept { return m_held; }
 
@@ -81,7 +82,7 @@ public:
     step.osd = had ? TimerCmd::Stop : TimerCmd::Keep;
     return step;
   }
-  // `hidesBanner`: an activity hides the banner on every island (activityHidesBanner).
+  // `hidesBanner`: an activity (activityHidesBanner) or an open card hides the banner on every island.
   Step setActivity(bool hidesBanner) {
     const bool changed = m_activity != hidesBanner;
     m_activity = hidesBanner;

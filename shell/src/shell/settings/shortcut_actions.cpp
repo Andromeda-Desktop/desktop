@@ -62,6 +62,8 @@ namespace settings {
           {"notification-center", "Notifications"},
           {"session", "Power Menu"},        {"wallpaper", "Wallpaper"},
           {"shelf", "Files Shelf"},
+          {"live", "Everything Live"},
+          {"stats", "Computer Stats"},
           {"display-mode", "Display Mode"},
       };
       const std::string panel = firstWord(rest);
@@ -103,7 +105,9 @@ namespace settings {
         {"mic-mute", "Mute Microphone"},                   {"media toggle", "Play or Pause"},
         {"media next", "Next Track"},                      {"media previous", "Previous Track"},
         {"brightness-up", "Brightness Up"},                {"brightness-down", "Brightness Down"},
-        {"window-switcher", "Window Switcher"},            {"read-aloud", "Read Aloud"},
+        {"window-switcher", "Window Switcher"},            {"report-save", "Save What Just Happened"},
+        {"game-tools", "Game Tools"},
+        {"read-aloud", "Read Aloud"},
         {"captions-toggle", "Live Captions"},              {"dictate-toggle", "Voice Typing"},
         {"focus-shell", "Focus the Bar and Dock"},
     };
@@ -147,7 +151,7 @@ namespace settings {
   }
 
   std::span<const std::string_view> shellActions() {
-    static constexpr std::array<std::string_view, 31> kShell{
+    static constexpr std::array<std::string_view, 33> kShell{
         "panel-toggle launcher",       "panel-toggle launcher /emo",  "panel-toggle clipboard",
         "panel-toggle control-center", "panel-toggle notification-center", "panel-toggle session",
         "panel-open wallpaper",        "settings-open",               "activity-open",
@@ -156,7 +160,8 @@ namespace settings {
         "screen-record-toggle",        "volume-up",                   "volume-down",
         "volume-mute",                 "mic-mute",                    "media toggle",
         "media next",                  "media previous",              "brightness-up",
-        "brightness-down",             "panel-toggle shelf",          "read-aloud",
+        "brightness-down",            "panel-toggle shelf",          "panel-toggle live",
+        "report-save",                "game-tools",                  "read-aloud",
         "captions-toggle",             "dictate-toggle",              "focus-shell",
     };
     return kShell;

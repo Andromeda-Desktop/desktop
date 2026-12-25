@@ -105,7 +105,7 @@ namespace glass {
     }
     r.blur *= slider(settings.blur);
     r.bend *= settings.lens <= 0.0F ? 0.0F : slider(settings.lens);
-    r.rim = settings.edgeLight ? r.rim : 0.0F;
+    r.rim *= std::clamp(settings.edgeLight, 0.0F, 1.0F);
     if (settings.increaseContrast) {
       tighten(r.white, Ink::White);
       tighten(r.black, Ink::Black);

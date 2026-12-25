@@ -69,6 +69,124 @@ namespace {
     expect(!freshSidecar["lockscreen"], "a fresh install was moved to Ryoku");
   }
 
+  void checkLivePlacesMigration() {
+    toml::table saved = toml::parse(R"(
+      config_version = 26
+      [bar.windows]
+      start = ["weather"]
+      center = ["start", "search_pill", "task_view", "windows_taskbar"]
+      end = ["tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications", "show_desktop"]
+      [bar.edited]
+      start = ["weather", "media"]
+      center = ["start", "windows_taskbar"]
+      end = ["tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications", "show_desktop"]
+      [bar.edited_center]
+      start = ["weather"]
+      center = ["start", "media", "windows_taskbar"]
+      end = ["tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications", "show_desktop"]
+      [bar.edited_end]
+      start = ["weather"]
+      center = ["start", "windows_taskbar"]
+      end = ["tray", "windows_clock"]
+      [bar.other]
+      start = ["weather"]
+      center = ["clock"]
+    )");
+    noctalia::config::schema::Diagnostics diag;
+    (void)noctalia::config::applyPendingConfigMigrations(saved, kNoBase, 26, diag);
+    const auto first = [&saved](std::string_view bar) {
+      return (*saved["bar"][bar]["start"].as_array())[0].value<std::string>().value_or("");
+    };
+    const auto& windows = *saved["bar"]["windows"]["start"].as_array();
+    expect(windows[windows.size() - 1].value<std::string>() == "live_places", "a saved Windows layout kept its plain weather");
+    expect(first("edited") == "weather", "a lane the user changed was rewritten");
+    expect(first("edited_center") == "weather" && first("edited_end") == "weather", "a bar the user rearranged was rewritten");
+    expect(first("other") == "weather", "another bar's weather was rewritten");
+  }
+
+  void checkToolsGroupMigration() {
+    toml::table saved = toml::parse(R"(
+      config_version = 29
+      [bar.macos]
+      start = ["brand", "macos_app"]
+      center = []
+      end = ["tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"]
+      [[bar.macos.capsule_group]]
+      id = "status"
+      members = ["status_network", "status_volume", "status_battery"]
+      widget_spacing = 16
+      [bar.edited]
+      start = ["brand", "macos_app"]
+      end = ["group:status", "tray"]
+      [[bar.edited.capsule_group]]
+      id = "status"
+      members = ["status_network", "status_volume", "status_battery"]
+      [bar.edited_start]
+      start = ["brand", "macos_app", "media"]
+      center = []
+      end = ["tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"]
+      [[bar.edited_start.capsule_group]]
+      id = "status"
+      members = ["status_network", "status_volume", "status_battery"]
+      [bar.edited_group]
+      start = ["brand", "macos_app"]
+      center = []
+      end = ["tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"]
+      [[bar.edited_group.capsule_group]]
+      id = "status"
+      members = ["status_battery"]
+    )");
+    noctalia::config::schema::Diagnostics diag;
+    (void)noctalia::config::applyPendingConfigMigrations(saved, kNoBase, 29, diag);
+    const auto& end = *saved["bar"]["macos"]["end"].as_array();
+    expect(end.size() == 9 && end[3].value<std::string>() == "group:tools", "a saved macOS bar got no tools group");
+    expect(end[1].value<std::string>() == "live_capsules", "a saved macOS bar got no live capsules");
+    const auto& groups = *saved["bar"]["macos"]["capsule_group"].as_array();
+    expect(
+        groups.size() == 2 && (*groups[1].as_table())["id"].value<std::string>() == "tools"
+            && (*groups[1].as_table())["members"].as_array()->size() == 3
+            && (*groups[1].as_table())["widget_spacing"].value<std::int64_t>() == 16,
+        "the tools group was not saved with its members"
+    );
+    expect(saved["bar"]["edited"]["end"].as_array()->size() == 2, "a lane the user changed was rewritten");
+    for (const std::string_view bar : {"edited_start", "edited_group"}) {
+      expect(saved["bar"][bar]["end"].as_array()->size() == 6, "a bar the user rearranged got the tools group");
+    }
+  }
+
+  // Steps `next` first numbered 29 to 32 stand at 34 to 37, because main has a step 29 of its own.
+  void checkStepsThatMoved() {
+    const std::string_view macos = R"(
+      [bar.macos]
+      start = ["brand", "macos_app"]
+      center = []
+      end = ["tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"]
+      [[bar.macos.capsule_group]]
+      id = "status"
+      members = ["status_network", "status_volume", "status_battery"]
+    )";
+    const auto endLane = [&macos](int version) {
+      toml::table root = toml::parse(std::format("config_version = {}\n{}", version, macos));
+      noctalia::config::schema::Diagnostics diag;
+      const auto stored = noctalia::config::storedConfigVersion(root, diag);
+      expect(stored.has_value() && !diag.hasErrors(), "a version `next` or main wrote was refused");
+      const int applied = noctalia::config::applyPendingConfigMigrations(root, kNoBase, stored.value_or(0), diag);
+      expect(applied == noctalia::config::currentConfigVersion(), "a moved step did not reach the current version");
+      return root["bar"]["macos"]["end"].as_array()->size();
+    };
+    expect(endLane(28) == 9, "an update from a release missed the bar's new places");
+    expect(endLane(29) == 9, "a file with main's step 29 missed the bar's new places");
+    // On `next` this lane is one the user took the new symbols out of again.
+    expect(endLane(30) == 6, "the tools came back on a computer that follows `next`");
+    expect(endLane(31) == 6 && endLane(32) == 6, "the bar changed again on a computer that follows `next`");
+
+    int last = 0;
+    for (const auto& migration : noctalia::config::configMigrations()) {
+      expect(migration.toVersion > last, "two steps share a number, or stand out of order");
+      last = migration.toVersion;
+    }
+  }
+
   void checkDesktopLayoutBarsMigration() {
     toml::table saved = toml::parse(R"(
       config_version = 23
@@ -443,11 +561,63 @@ namespace {
     expect(!locked(rule(v27, "timeout = 180.0\n"), "screen-off", base).has_value(), "overrode config.toml's locked timeout");
   }
 
-  void checkKeyboardOpenMigration() {
-    const auto migrated = [](std::string_view keys) {
-      toml::table root = toml::parse(std::format("config_version = 28\n[on_screen_keyboard]\n{}", keys));
+  void checkStatsMigration() {
+    toml::table saved = toml::parse(R"(
+      config_version = 37
+      [bar.windows]
+      start = ["live_places"]
+      center = ["start", "search_pill", "task_view", "windows_taskbar"]
+      end = ["tray", "group:tools", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications", "show_desktop"]
+      [bar.macos]
+      start = ["brand", "macos_app"]
+      center = []
+      end = ["live_capsules", "tray", "group:tools", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"]
+      [bar.edited]
+      start = ["live_places", "media"]
+      center = ["start", "search_pill", "task_view", "windows_taskbar"]
+      end = ["tray", "windows_clock"]
+      [bar.edited_macos]
+      start = ["brand", "macos_app"]
+      center = []
+      end = ["tray", "live_capsules", "macos_clock"]
+    )");
+    noctalia::config::schema::Diagnostics diag;
+    (void)noctalia::config::applyPendingConfigMigrations(saved, kNoBase, 37, diag);
+    const auto lane = [&saved](std::string_view bar, std::string_view key) { return saved["bar"][bar][key].as_array(); };
+    expect((*lane("windows", "start"))[0].value<std::string>() == "stats" && lane("windows", "start")->size() == 2,
+           "a saved Windows layout got no numbers");
+    expect((*lane("macos", "end"))[0].value<std::string>() == "stats" && lane("macos", "end")->size() == 9,
+           "a saved macOS layout got no numbers");
+    expect((*lane("edited", "start"))[0].value<std::string>() == "live_places", "a lane the user changed got the numbers");
+    expect(lane("edited_macos", "end")->size() == 3, "a macOS bar the user rearranged got the numbers");
+  }
+
+  void checkDockPlaceMigration() {
+    const auto place = [](std::string_view text) {
+      toml::table root = toml::parse(text);
       noctalia::config::schema::Diagnostics diag;
-      (void)noctalia::config::applyPendingConfigMigrations(root, kNoBase, 28, diag);
+      const auto stored = noctalia::config::storedConfigVersion(root, diag);
+      (void)noctalia::config::applyPendingConfigMigrations(root, toml::table{}, stored.value_or(0), diag);
+      expect(!diag.hasErrors(), "the dock place migration produced an error");
+      return root["dock"]["place"].value<std::string>();
+    };
+    const std::string_view bottom = "[bar.default]\nposition = \"bottom\"\n";
+    expect(place(std::format("config_version = 31\n{}", bottom)) == "edge", "a dock beside a bottom panel moved into it");
+    expect(place("config_version = 31\n[bar.default.monitor.side]\nposition = \"bottom\"\n") == "edge",
+           "a dock beside one display's bottom panel moved into it");
+    expect(!place("config_version = 31\n[bar.default]\nposition = \"top\"\n").has_value(), "a top panel wrote a place");
+    expect(!place(bottom).has_value(), "a new setup was migrated");
+    expect(!place(std::format("config_version = 32\n{}", bottom)).has_value(), "ran again on a file `next` wrote");
+    expect(!place(std::format("config_version = 37\n{}", bottom)).has_value(), "ran again on version 37");
+    expect(place(std::format("config_version = 29\n{}", bottom)) == "edge", "a file main wrote skipped the dock's place");
+    expect(place(std::format("config_version = 31\n{}[dock]\nplace = \"panel\"\n", bottom)) == "panel", "a chosen place changed");
+  }
+
+  void checkKeyboardOpenMigration() {
+    const auto migrated = [](std::string_view keys, int version = 28) {
+      toml::table root = toml::parse(std::format("config_version = {}\n[on_screen_keyboard]\n{}", version, keys));
+      noctalia::config::schema::Diagnostics diag;
+      (void)noctalia::config::applyPendingConfigMigrations(root, kNoBase, version, diag);
       expect(!root["on_screen_keyboard"]["open_on_touch"], "open_on_touch survived the migration");
       return root["on_screen_keyboard"]["open"].value<std::string>();
     };
@@ -455,6 +625,7 @@ namespace {
     expect(migrated("open_on_touch = false\n") == "never", "a switch that was off did not become never");
     expect(migrated("open_on_touch = false\nopen = \"click\"\n") == "click", "a chosen value was overwritten");
     expect(!migrated("design = \"pocket\"\n").has_value(), "a file without the switch gained a value");
+    expect(migrated("open_on_touch = false\n", 38) == "never", "a file `next` wrote kept the old switch");
 
     toml::table handWritten = toml::parse("[on_screen_keyboard]\nopen_on_touch = false\n");
     noctalia::config::LegacyConfigIssues issues;
@@ -538,10 +709,11 @@ namespace {
       "tray", "island_network", "island_bluetooth", "island_battery", "notifications", "island_divider",
       "control_center_button"
   };
-  const std::vector<std::string> kDefaultIslandEnd = {"tray",           "island_break",         "typing_language",
-                                                      "island_network", "island_bluetooth",     "island_volume",
-                                                      "island_battery", "notifications",        "on_screen_keyboard",
-                                                      "island_divider", "control_center_button"};
+  const std::vector<std::string> kDefaultIslandEnd = {
+      "tray",           "shelf",          "clipboard",          "screenshot",      "island_break",       "typing_language",
+      "island_network", "island_bluetooth", "island_volume",    "island_battery",  "notifications",      "on_screen_keyboard",
+      "control_center_button"
+  };
 
   BarConfig resolveBar(const BarConfig& base) {
     const WaylandOutput output;
@@ -551,8 +723,8 @@ namespace {
   void checkDefaultIslandEndLane() {
     const BarConfig resolved = resolveBar(BarConfig{});
     expect(resolved.islands, "the default bar is not an islands bar");
-    expect(resolved.endWidgets == kDefaultIslandEnd, "the default end lane is not the tray island plus volume lane");
-    const std::vector<std::string> start = {"launcher_button", "island_app", "island_divider", "island_workspaces"};
+    expect(resolved.endWidgets == kDefaultIslandEnd, "the default end lane is not the tools island and the status island");
+    const std::vector<std::string> start = {"launcher_button", "island_workspaces", "island_break", "island_app"};
     expect(resolved.startWidgets == start, "the default start lane changed");
   }
 
@@ -563,11 +735,20 @@ namespace {
         resolveBar(saved).endWidgets == kDefaultIslandEnd, "a saved previous-default end lane was not upgraded"
     );
 
+    BarConfig divided;
+    divided.endWidgets = {"tray", "island_break", "island_network", "island_bluetooth", "island_volume",
+                          "island_battery", "notifications", "island_divider", "control_center_button"};
+    expect(resolveBar(divided).endWidgets == kDefaultIslandEnd, "a saved end lane with the old hairline was not upgraded");
+
     BarConfig customStart;
     customStart.startWidgets = {"clock"};
     customStart.endWidgets = kPreviousDefaultEnd;
     const BarConfig resolved = resolveBar(customStart);
-    expect(resolved.endWidgets == kDefaultIslandEnd, "the upgrade skipped a bar with a custom start lane");
+    // It got the volume symbol and the keyboard's button before the tools came, and gets nothing more.
+    const std::vector<std::string> kept{"tray", "island_break", "typing_language", "island_network", "island_bluetooth", "island_volume",
+                                        "island_battery", "notifications", "on_screen_keyboard", "island_divider",
+                                        "control_center_button"};
+    expect(resolved.endWidgets == kept, "a bar with a custom start lane got the tools");
     expect(resolved.startWidgets == std::vector<std::string>{"clock"}, "the upgrade rewrote a custom start lane");
   }
 
@@ -761,6 +942,8 @@ namespace {
 int main() {
   checkChromeHideMigration();
   checkPluginSourcesMigration();
+  checkDockPlaceMigration();
+  checkStatsMigration();
   checkLockedScreenOffMigration();
   checkKeyboardOpenMigration();
   checkHiddenCenterWidgetsMigration();
@@ -773,6 +956,9 @@ int main() {
   checkLockscreenThemeMigration();
   checkPinnedSettingsKeepsItsPin();
   checkDesktopLayoutBarsMigration();
+  checkLivePlacesMigration();
+  checkToolsGroupMigration();
+  checkStepsThatMoved();
   checkVersionGating();
   checkReminderFingerprint();
   checkRegistryOrdering();

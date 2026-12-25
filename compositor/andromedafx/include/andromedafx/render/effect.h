@@ -7,6 +7,7 @@
 #include <andromedafx/render/audio.h>
 #include <wlr/util/box.h>
 
+struct wlr_buffer;
 struct wlr_output;
 struct wlr_output_state;
 struct wlr_renderer;
@@ -246,13 +247,22 @@ void wlr_scene_output_set_glass_light(
 // Exist for tests/effects.c: damage the whole output, and acknowledge a built
 // state's damage the way a commit of its buffer does.
 void wlr_scene_output_damage_whole_for_test(struct wlr_scene_output* scene_output);
+// Exists for tests/effects.c: lets windows have planes on a backend that never shows them, so a test reads their
+// buffers and boxes from the built state.
+void wlr_scene_output_set_planes_for_test(struct wlr_scene_output* scene_output, bool allowed);
 void wlr_scene_output_acknowledge_damage_for_test(
     struct wlr_scene_output* scene_output, const struct wlr_output_state* state
 );
 // Exists for tests/effects.c: makes fx_render_pass_read_to_buffer fail as if its source could not be sampled.
 void fx_renderer_fail_target_copies_for_test(struct wlr_renderer* renderer, bool fail);
+// Exists for tests/effects.c: makes a pass fail to create an effect buffer, as with no graphics memory left.
+void fx_renderer_fail_new_buffers_for_test(struct wlr_renderer* renderer, bool fail);
 // Exists for the blur-cache-pixels harness IPC: pixels the output's optimized blur cache has re-rendered.
 uint64_t fx_output_optimized_blur_pixels_for_test(struct wlr_output* output);
+// One pixel (R G B) of a rendered buffer as the display gets it, color profile included. False when it cannot be read.
+bool fx_renderer_read_display_pixel_for_test(
+    struct wlr_renderer* renderer, struct wlr_buffer* buffer, int x, int y, uint8_t rgb[3]
+);
 // Exists for tests/effects.c: makes saving an unfiltered effect capture fail.
 void fx_renderer_fail_effect_capture_for_test(struct wlr_renderer* renderer, bool fail);
 // Exists for tests/effects.c and the animation-capture-fail harness IPC: makes every animation capture fail.

@@ -1,5 +1,6 @@
 #define UPSAMPLE % d
-// 0 draws only the flat face, past the bezel and the corners (glass_interior).
+// 0 draws only the flat face, past the bezel and the corners (glass_interior); 1 also the outline; 2 takes the outline
+// from its map; 3 draws that map (glass_outline_fill).
 #define EDGE % d
 // The half-resolution level already holds the face's colours (GLASS_TONED).
 #define TONED % d
@@ -24,6 +25,8 @@ uniform float alpha;
 uniform float radius;
 uniform vec2 halfpixel;
 uniform vec4 sample_bounds;
+// From the target's coordinates to those of the same point in `tex`.
+uniform vec2 level_scale;
 // The level is smooth enough to be read once per pixel (blur_reads_once).
 uniform bool single_tap;
 #else
@@ -86,16 +89,44 @@ vec3 glass_face(vec3 c) {
 #if EDGE
 // One UV step per render px.
 uniform vec2 glass_texel;
-// Render px per logical px.
-uniform float glass_scale;
 // Logical bezel width, bend, light strength, hairline strength.
 uniform vec4 glass_edge;
+// Pointer light: x, y, reach, strength.
+uniform vec4 light;
+
+vec2 lens_mirror(vec2 uv);
+float pointer_near(vec2 p, vec4 light);
+#endif
+
+#if EDGE >= 2
+// The most the outline bends, render px. The map holds a shift as a part of it, in 16 bits with an exact 0.
+uniform float outline_reach;
+const float kStill = 32768.0 / 65535.0;
+const float kShift = 32767.0 / 65535.0;
+#endif
+
+#if EDGE == 2
+// The outline's `bend` in the left half and its `line` in the right.
+uniform sampler2D outline_map;
+uniform vec2 outline_texel;
+// Where the map's first px lies, and where that would lie for the map to end where the shape does.
+uniform vec4 outline_place;
+// The map's middle px, which stands for every px between the edges, and the width of a half.
+uniform vec3 outline_size;
+
+void glass_outline(vec2 p, out vec4 bend, out vec4 line) {
+  vec2 at = max(min(p - outline_place.xy, outline_size.xy), p - outline_place.zw);
+  bend = texture2D(outline_map, at * outline_texel);
+  bend.xy = (bend.xy - kStill) / kShift * outline_reach;
+  line = texture2D(outline_map, vec2(at.x + outline_size.z, at.y) * outline_texel);
+}
+#elif EDGE
+// Render px per logical px.
+uniform float glass_scale;
 // Logical hairline half width, logical short side.
 uniform vec2 glass_line;
 // The screen's vertical in render space.
 uniform vec2 glass_up;
-// Pointer light: x, y, reach, strength.
-uniform vec4 light;
 // Up to four shapes (x, y, width, height) that join by a smooth union over glass_merge. A negative first radius means
 // the quad's own corners, which can differ and flare.
 uniform int glass_count;
@@ -125,9 +156,7 @@ float rounded_rect_distance_at(vec2 point, vec2 size, vec2 position, float tl, f
 float body_distance_at(vec2 point, vec2 size, vec2 position, float tl, float tr, float bl, float br);
 vec2 rounded_rect_normal_at(vec2 point, vec2 size, vec2 position, float tl, float tr, float bl, float br);
 vec2 body_normal_at(vec2 point, vec2 size, vec2 position, float tl, float tr, float bl, float br);
-vec2 lens_mirror(vec2 uv);
 float smooth_union(float a, float b, float k);
-float pointer_near(vec2 p, vec4 light);
 
 #if SHAPE
 // Alpha and red hold the high and low byte of 0.5 - distance / (2 * shape_spread), so bilinear reads stay exact; green
@@ -215,11 +244,45 @@ float glass_bend(float t) {
   // tan(atan(slope) - asin(sin(atan(slope)) / 1.5)) without a trigonometric call.
   float inner = slope * inversesqrt(2.25 + 1.25 * slope * slope);
   float turn = (slope - inner) / (1.0 + slope * inner);
-  // Squared, as the blur's size is (surface_blur.cpp applyStrength): a bend that outlasts the blur smears a sharp backdrop.
-  return min(turn * (glass_edge.y * min(1.0, glass_line.y / 64.0) + height * bezel), 0.8 * glass_line.y) * glass_state.y
-      * glass_state.y;
+  return min(turn * (glass_edge.y * min(1.0, glass_line.y / 64.0) + height * bezel), 0.8 * glass_line.y);
 }
 
+// What the outline does to a pixel, by its shape alone. `bend`: xy how far off the backdrop is read (render px), z how
+// much the bezel thins the tint, w how far the edge faces up or down. `line`: the light line, the glow behind it, the
+// dark line (strongest where the edge faces sideways) and the coverage.
+void glass_outline(vec2 p, out vec4 bend, out vec4 line) {
+  vec2 q = glass_rotation.y == 0.0 ? p : glass_frame(p);
+#if SHAPE
+  vec4 shape = shape_at(p);
+  float d = shape_distance(shape);
+#else
+  float d = glass_distance(q);
+#endif
+  float t = max(-d / glass_scale, 0.0);
+  bend = vec4(0.0);
+  line = vec4(0.0, 0.0, 0.0, clamp(0.5 - d, 0.0, 1.0));
+  if (t >= max(glass_edge.x, 11.0)) {
+    return;
+  }
+#if SHAPE
+  vec2 normal = shape_normal(shape);
+#else
+  vec2 normal = glass_normal(q);
+#endif
+  if (glass_rotation.y != 0.0) {
+    normal = glass_unframe(normal);
+  }
+  float up = min(abs(dot(normal, glass_up)), 1.0);
+  float inner = max(1.0 - t / max(glass_edge.x, 1.0), 0.0);
+  bend = vec4(-normal * glass_bend(t) * glass_scale, 0.45 * mix(0.35, 1.0, up) * inner * inner, up);
+  float at = 0.26 - 0.17 * (1.0 - up);
+  line.x = glass_bell((t - at) / max(0.76, 0.5 / glass_scale));
+  line.y = pow(up, 5.6) * exp(-max(t - at, 0.0) / 2.4);
+  line.z = pow(max(1.0 - up, 0.0), 1.3) * glass_bell((0.2 - d / glass_scale) / glass_line.x);
+}
+#endif
+
+#if EDGE
 // The tone untinted glass has where the face has the tone `y`: that of Apple's captures over the same backdrop
 // (.agent/glass-roles/design.md, 2). `y` itself for solid glass, which has no backdrop.
 float glass_untinted(float y) {
@@ -233,21 +296,13 @@ float glass_untinted(float y) {
 // The light line just inside the edge and the glow behind it, brightest where the edge faces up or down. Under white ink
 // the line shows the backdrop as untinted glass does, so it shines however dark the face is, and the tint thins toward
 // the edge as the glass does, which gives the bezel its volume over a plain backdrop.
-vec3 glass_lit(vec3 c, float t, float up, float near) {
-  float at = 0.26 - 0.17 * (1.0 - up);
+vec3 glass_lit(vec3 c, vec4 bend, vec4 line, float near) {
   float strength = glass_edge.z * glass_state.y;
-  float line = max(up, near) * glass_bell((t - at) / max(0.76, 0.5 / glass_scale));
-  float glow = 0.105 * pow(up, 5.6) * exp(-max(t - at, 0.0) / 2.4);
+  float shine = max(bend.w, near) * line.x;
   float y = glass_luma(c);
-  float inner = max(1.0 - t / max(glass_edge.x, 1.0), 0.0);
-  float clear = max(line, 0.45 * mix(0.35, 1.0, up) * inner * inner) * strength * (1.0 - glass_state.x);
+  float clear = max(shine, bend.z) * strength * (1.0 - glass_state.x);
   c *= 1.0 + max(glass_untinted(y) / max(y, 0.02) - 1.0, 0.0) * clear;
-  return min(c + strength * (0.172 * line + glow) * (1.6 - 0.82 * glass_luma(c)), 1.0);
-}
-
-// The dark line on the outline, strongest where the edge faces sideways; d is the logical distance outside the edge.
-float glass_hairline(float d, float up) {
-  return glass_edge.w * glass_state.y * pow(max(1.0 - up, 0.0), 1.3) * glass_bell((0.2 - d) / glass_line.x);
+  return min(c + strength * (0.172 * shine + 0.105 * line.y) * (1.6 - 0.82 * glass_luma(c)), 1.0);
 }
 #endif
 
@@ -255,7 +310,7 @@ float glass_hairline(float d, float up) {
 vec4 sample_texel(vec2 uv) { return texture2D(tex, clamp(uv, sample_bounds.xy, sample_bounds.zw)); }
 
 vec4 backdrop(vec2 texcoord) {
-  vec2 uv = texcoord / 2.0;
+  vec2 uv = texcoord * level_scale;
   if (single_tap) {
     return sample_texel(uv);
   }
@@ -276,33 +331,28 @@ vec4 backdrop(vec2 texcoord) {
 }
 #endif
 
+#if EDGE == 3
+// The width of a half.
+uniform float outline_width;
+
+void main() {
+  vec2 p = gl_FragCoord.xy;
+  bool right = p.x > outline_width;
+  vec4 bend;
+  vec4 line;
+  glass_outline(right ? vec2(p.x - outline_width, p.y) : p, bend, line);
+  bend.xy = bend.xy / outline_reach * kShift + kStill;
+  gl_FragColor = right ? line : bend;
+}
+#else
 void main() {
 #if EDGE
   vec2 p = gl_FragCoord.xy;
-  vec2 q = glass_rotation.y == 0.0 ? p : glass_frame(p);
-#if SHAPE
-  vec4 shape = shape_at(p);
-  float d = shape_distance(shape);
-#else
-  float d = glass_distance(q);
-#endif
-  float t = max(-d / glass_scale, 0.0);
-  float reach = max(glass_edge.x, 11.0);
-  vec2 texcoord = v_texcoord;
-  float up = 0.0;
-  if (t < reach) {
-#if SHAPE
-    vec2 normal = shape_normal(shape);
-#else
-    vec2 normal = glass_normal(q);
-#endif
-    if (glass_rotation.y != 0.0) {
-      normal = glass_unframe(normal);
-    }
-    up = min(abs(dot(normal, glass_up)), 1.0);
-    texcoord = lens_mirror(texcoord - normal * glass_bend(t) * glass_scale * glass_texel);
-  }
-  vec4 color = backdrop(texcoord);
+  vec4 bend;
+  vec4 line;
+  glass_outline(p, bend, line);
+  // Squared, as the blur's size is (surface_blur.cpp applyStrength): a bend that outlasts the blur smears a sharp backdrop.
+  vec4 color = backdrop(lens_mirror(v_texcoord + bend.xy * glass_state.y * glass_state.y * glass_texel));
 #else
   vec4 color = backdrop(v_texcoord);
 #endif
@@ -315,11 +365,13 @@ void main() {
 #endif
 
 #if EDGE
-  float dark = 0.0;
-  if (t < reach) {
-    face = glass_lit(face, t, up, pointer_near(p, light));
-    dark = glass_hairline(d / glass_scale, up);
-  }
+  face = glass_lit(face, bend, line, pointer_near(p, light));
+  float dark = glass_edge.w * glass_state.y * line.z;
+#if EDGE == 2
+  float clip = 1.0;
+  float cover = line.w;
+  float over = cover + (1.0 - cover) * dark;
+#else
   float quad = surface_alpha(size, position, radius_top_left, radius_top_right, radius_bottom_left, radius_bottom_right);
   float clip = corner_alpha(
       clip_size - 1.0, clip_position + 0.5, true, clip_radius_top_left, clip_radius_top_right, clip_radius_bottom_left,
@@ -331,9 +383,10 @@ void main() {
   float over = quad;
   if (glass_radii[0] >= 0.0) {
     clip *= quad;
-    cover = clamp(0.5 - d, 0.0, 1.0);
+    cover = line.w;
     over = cover + (1.0 - cover) * dark;
   }
+#endif
   gl_FragColor = vec4(glass_decoded(face * (1.0 - dark)) * cover, over) * alpha * color.a * clip;
 #if FRONT
   gl_FragColor *= 1.0 - front_strength * texture2D(front_tex, shape_uv(p)).a;
@@ -344,3 +397,4 @@ void main() {
   gl_FragColor = vec4(glass_decoded(face), 1.0) * alpha * color.a;
 #endif
 }
+#endif

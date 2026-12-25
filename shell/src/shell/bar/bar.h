@@ -94,9 +94,18 @@ public:
   // Mounts the sticky modifier item on every bar while a modifier sticks, updates it, and removes it after.
   void syncStickyModifiers();
   // Hides the center section of the islands bar on `output` while the center island takes its place.
+  void setCenterCovered(wl_output* output, bool covered);
+  // The outputs a fullscreen window fills: the stats there read nothing.
+  void setFullscreenOutputs(const std::vector<wl_output*>& outputs);
+  // Nobody looks at the desktop: it is locked, or every display is off. The stats read nothing.
+  void setUnseen(bool unseen);
+  // The numbers of the first bar that has them, "12%|24G|54°"; "none" without any.
+  [[nodiscard]] std::string describeStats() const;
   void setCenterIslandHidden(wl_output* output, bool hidden);
   // Nullopt unless this output has a top or bottom islands bar that has been laid out.
   [[nodiscard]] std::optional<CenterIslandSpace> centerIslandSpace(wl_output* output) const;
+  // IPC: the live places of the first bar that has any, one per line, or "none".
+  [[nodiscard]] std::string describeLivePlaces() const;
   // True while bars on this output arrive or leave after a look change.
   [[nodiscard]] bool isTransitioning(wl_output* output) const;
   void setCenterIslandSpaceCallback(std::function<void()> callback) { m_centerIslandSpaceCallback = std::move(callback); }
@@ -134,6 +143,8 @@ public:
   // Anchors a control-center request on the right island of request.output's bar, like a click on it.
   void fillIslandSource(PanelOpenRequest& request, std::string_view panelId) const;
   void fillLauncherSource(PanelOpenRequest& request) const;
+  bool fillPartSource(PanelOpenRequest& request, std::string_view panelId) const;
+  void fillLiveSource(PanelOpenRequest& request) const;
   // Highest resting layer-shell layer of any enabled bar on the given output (Top when no bar is present). Hot corners
   // use it to sit on the highest bar's layer so they are always activable; an `auto` bar rests on Top.
   [[nodiscard]] LayerShellLayer highestLayerForOutput(wl_output* output) const noexcept;
@@ -159,6 +170,7 @@ private:
   [[nodiscard]] static bool widgetsWantSecondTicks(const std::vector<std::unique_ptr<Widget>>& widgets);
   [[nodiscard]] static bool instanceWantsSecondTicks(const BarInstance& instance);
   void syncInstances();
+  static void forgetTooltip();
   [[nodiscard]] shell::ChromeTransition::Hooks transitionHooks();
   // Takes the instance out of every lookup and input path, then lets the transition animate it out and destroy it.
   // True when the instance was destroyed at once (no motion, or nothing to animate).
@@ -180,6 +192,7 @@ private:
   void buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t height);
   void prepareFrame(BarInstance& instance, bool needsUpdate, bool needsLayout);
   void updateWidgets(BarInstance& instance);
+  void pauseStats(BarInstance& instance) const;
   void applyBarCompositorBlur(BarInstance& instance) const;
   void syncBarSlideLayerTransform(BarInstance& instance) const;
   // Slides the bar to shown or hidden on a compositor spring; false when the compositor cannot (the shell slides).
@@ -248,6 +261,8 @@ private:
   EasyEffectsService* m_easyEffects = nullptr;
   UPowerService* m_upower = nullptr;
   SystemMonitorService* m_sysmon = nullptr;
+  std::vector<wl_output*> m_fullscreenOutputs;
+  bool m_unseen = false;
   PowerProfilesService* m_powerProfiles = nullptr;
   INetworkService* m_network = nullptr;
   ModemManagerService* m_modem = nullptr;
@@ -289,6 +304,7 @@ private:
   // Snapshot of the config fields the bar depends on. Used to skip reloads
   // triggered by unrelated config changes (theme, weather, idle, etc.).
   std::vector<BarConfig> m_lastBars;
+  DockConfig m_lastDock;
   std::unordered_map<std::string, WidgetConfig> m_lastWidgets;
   ShellConfig::ShadowConfig m_lastShadow;
   std::pair<std::string, std::string> m_lastClockFormats; // shell time and date format: clocks without their own

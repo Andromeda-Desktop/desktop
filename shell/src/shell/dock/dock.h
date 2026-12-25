@@ -1,5 +1,6 @@
 #pragma once
 
+#include "shell/dock/dock_trash.h"
 #include "config/config_types.h"
 #include "core/timer_manager.h"
 #include "shell/chrome_leaving.h"
@@ -22,6 +23,7 @@
 struct wl_output;
 
 class DesktopFileOps;
+class LiveActivities;
 class DirectoryWatcher;
 
 class CompositorPlatform;
@@ -67,6 +69,8 @@ public:
   void closeAllInstances();
   void onOutputChange();
   void refresh();
+  // The bars a Focus leaves on screen (Bar::setFocusBars): a hidden one holds no dock.
+  void setFocusBars(std::optional<std::vector<std::string>> names);
   void toggleVisibility();
   void requestLayout();
   void requestRedraw();
@@ -83,6 +87,9 @@ public:
   // The room a dock keeps free at the bottom of an output; 0 without one there.
   [[nodiscard]] int reservedBottom(wl_output* output) const;
   void setFileOps(DesktopFileOps* ops, DirectoryWatcher* watcher);
+  void setLiveActivities(const LiveActivities* activities) { m_activities = activities; }
+  // The Trash for the bar's symbol, which stands in for the dock's cell while the dock lives in the panel.
+  [[nodiscard]] shell::dock::TrashAccess& trashAccess() noexcept { return m_trashAccess; }
 
 private:
   void pruneCachedToplevelHandles();
@@ -115,7 +122,9 @@ private:
   void updateDrag(shell::dock::DockInstance& instance, float mainPos);
   void endDrag(shell::dock::DockInstance& instance, bool commit);
   void reevaluateSmartAutoHide();
-  void openTrash(shell::dock::DockInstance& instance);
+  void openTrash(wl_output* output);
+  // Outputs whose dock lives in a panel, as `outputAllowed` last saw them.
+  [[nodiscard]] std::vector<std::string> outputsInPanel() const;
   void openDockMenu(shell::dock::DockInstance& instance, bool onTrash);
   void onTrashChanged();
   void sendWindowRectangles(shell::dock::DockInstance& instance);
@@ -168,8 +177,12 @@ private:
   bool m_smartAutoHideReevalQueued = false;
   shelf::Store* m_shelf = nullptr;
   std::function<void()> m_visibilityChanged;
+  std::vector<std::string> m_lastInPanel;
+  std::optional<std::vector<std::string>> m_focusBars;
+  shell::dock::TrashAccess m_trashAccess;
   std::function<void()> m_rowsChangedCallback;
   DesktopFileOps* m_fileOps = nullptr;
+  const LiveActivities* m_activities = nullptr;
   bool m_trashFull = false;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };

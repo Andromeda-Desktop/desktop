@@ -28,6 +28,24 @@ namespace andromeda {
       return std::clamp(0.5 + 0.5 * carrier * envelope, 0.0, 1.0);
     }
 
+    // A spring ends once the rest of it cannot be seen, so a faded surface stops costing frames.
+    double endThreshold(SurfaceMotion::Property property) {
+      using Property = SurfaceMotion::Property;
+      switch (property) {
+      case Property::Translate:
+      case Property::Clip:
+      case Property::Radius:
+      case Property::Corners:
+      case Property::Join:
+        return kSpringEndPx;
+      case Property::Scale:
+      case Property::Rotation:
+        return kSpringEndPx / 500.0; // the edge of a surface 1000 px wide
+      default:
+        return kSpringEndLevel;
+      }
+    }
+
   } // namespace
 
   bool SurfaceMotion::isSpring(Curve curve) { return curve != Curve::None; }
@@ -140,6 +158,7 @@ namespace andromeda {
       } else {
         track.springs[i] = desk::motion::Spring(current[i], to[i], springConfig(curve));
       }
+      track.springs[i].setThreshold(endThreshold(property));
     }
     track.loop = false;
     track.curve = curve;

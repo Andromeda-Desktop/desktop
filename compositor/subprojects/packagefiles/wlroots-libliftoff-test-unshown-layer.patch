@@ -4,9 +4,9 @@
  	}
  }
  
-+// A test sets no layer feedback (accepted comes only from a real commit), and libliftoff passes a test whose search
-+// left a layer without a plane. With the primary buffer on no plane (the composition layer holds that same buffer),
-+// the CRTC scans out nothing.
++// libliftoff applies a state whose search left a layer without a plane, and the frame would lack what that layer
++// shows. With the primary buffer on no plane (the composition layer holds that same buffer), the CRTC scans out
++// nothing.
 +static bool connector_has_unshown_layer(const struct wlr_drm_connector_state *state) {
 +	struct wlr_drm_crtc *crtc = state->connector->crtc;
 +	if (liftoff_layer_needs_composition(crtc->primary->liftoff_layer) &&
@@ -34,7 +34,7 @@
  			goto out;
  		}
 +
-+		if (test_only && connector_has_unshown_layer(&state->connectors[i])) {
++		if (connector_has_unshown_layer(&state->connectors[i])) {
 +			wlr_drm_conn_log(conn, WLR_DEBUG, "A layer would get no plane");
 +			goto out;
 +		}

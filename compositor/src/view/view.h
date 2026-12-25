@@ -15,6 +15,7 @@
 #include "view/drag_physics.h"
 #include "view/effects.h"
 #include "view/floating.h"
+#include "view/frame_limit.h"
 #include "view/presence.h"
 #include "view/presentation.h"
 #include "view/snap.h"
@@ -198,8 +199,23 @@ namespace andromeda {
     // The output currently presenting this view. Unassigned views follow the
     // preferred output until they are attached to a workspace.
     [[nodiscard]] Output* currentOutput() const;
+    // Buffers the client committed on `surface` of this window since it was mapped: the client's own frame rate.
+    [[nodiscard]] uint64_t clientFrames(const wlr_surface* surface) const;
+    // The last frames of a game, of its surface that draws the most. None for other windows.
+    [[nodiscard]] const FrameTimes* frameTimes() const;
+    // Frames a second this window may draw at most; 0: no limit. One set for this window goes before the rule's.
+    [[nodiscard]] double frameLimit();
+    // A window rule sets one, whichever goes first.
+    [[nodiscard]] bool frameLimitRuled();
+    // nullopt: the rule's again.
+    void setFrameLimit(std::optional<double> framesPerSecond) { m_frameLimit = framesPerSecond; }
+    // Shows a fullscreen window smaller, in `box` on its output, without telling it; nullopt: over the whole output.
+    void setAside(const std::optional<wlr_box>& box);
+    [[nodiscard]] bool aside() const { return m_aside.has_value(); }
     // Effective optional window-rule override used by tearing diagnostics.
     [[nodiscard]] std::optional<bool> tearingRuleOverride();
+    // Whether the window is a game (view/game_identity.h). The process and the desktop entry are read once per app id.
+    [[nodiscard]] bool game();
     [[nodiscard]] bool confinePointer();
     [[nodiscard]] double touchpadScrollFactor();
     [[nodiscard]] bool allowsShortcutsInhibit();
@@ -702,6 +718,9 @@ namespace andromeda {
       wlr_surface* surface = nullptr;
       wlr_subsurface* subsurface = nullptr;
       ContentType contentType = ContentType::None;
+      uint64_t frames = 0;
+      std::unique_ptr<FrameTimes> times;  // of a game
+      std::unique_ptr<FrameLimit> limit; // while the window has one
       wl_listener commit{};
       wl_listener newSubsurface{};
       wl_listener subsurfaceDestroy{};
@@ -709,6 +728,8 @@ namespace andromeda {
       wl_listener unmap{};
       wl_listener destroy{};
     };
+
+    void paceFrame(ViewSurfaceWatch& watch);
 
     static void onMap(wl_listener* listener, void* data);
     static void onUnmap(wl_listener* listener, void* data);
@@ -720,6 +741,7 @@ namespace andromeda {
     static void onRequestResize(wl_listener* listener, void* data);
     static void onRequestMaximize(wl_listener* listener, void* data);
     static void onRequestMinimize(wl_listener* listener, void* data);
+    static void onRequestWindowMenu(wl_listener* listener, void* data);
     static void onAcceptClientMaximizeRequests(void* data);
     static void onEffectSelectionIdle(void* data);
     static void onRequestFullscreen(wl_listener* listener, void* data);
@@ -754,6 +776,7 @@ namespace andromeda {
     void handleRequestResize(void* data);
     void handleRequestMaximize();
     void handleRequestMinimize(void* data);
+    void handleRequestWindowMenu(void* data);
     void setMaximized(bool maximized, bool animate = true);
     void handleRequestFullscreen();
     void recordOpeningParentRequest(bool parentRequested);
@@ -821,6 +844,8 @@ namespace andromeda {
     [[nodiscard]] FadeFacts fadeFacts() const;
     [[nodiscard]] bool fadeComposited() const;
     [[nodiscard]] bool fadeInPlace() const;
+    // Whether every output that shows the window can draw `surface` and the glass behind it at once.
+    [[nodiscard]] bool joinsGlass(wlr_surface* surface) const;
     [[nodiscard]] float opacityWithoutFade() const;
     [[nodiscard]] bool shapeCoversSurface() const;
     [[nodiscard]] bool contentOpaque() const;
@@ -1087,6 +1112,19 @@ namespace andromeda {
     // result.
     [[nodiscard]] const ResolvedWindowRule& resolvedRules();
 
+    // What game() read for this app id.
+    std::optional<double> m_frameLimit; // set for this window alone
+    void dropAside();
+    bool tickAside(double nowMsec); // true while it moves
+    void applyAside();
+    // Where a fullscreen window of this size shows now, from its own top-left corner.
+    [[nodiscard]] wlr_box asideBox(int width, int height) const;
+    wlr_box m_presentedTile{};      // the box of the last applyPresentation(), whole
+    std::optional<wlr_box> m_aside; // until it covers its output again
+    AnimatedValue m_asideProgress;  // 0 over the output, 1 in the box
+    std::optional<std::string> m_gameAppId;
+    bool m_launchedAsGame = false;
+    bool m_desktopEntryGame = false;
     // Cache for resolvedRules(); m_rulesGeneration 0 means never resolved.
     ResolvedWindowRule m_rules;
     uint64_t m_rulesGeneration = 0;
@@ -1153,6 +1191,10 @@ namespace andromeda {
       int height = 0;
     } m_xConfigured;
     double m_xScale = 1.0;
+    // The window has the size of its output in X pixels without being fullscreen.
+    bool m_xCoversOutput = false;
+    // A game that covers its output while only games are drawn at physical resolution (Xwayland::gamesOnly).
+    bool m_xNativeGame = false;
     // The size the compositor wants an X11 window at (0 = the client's own), the counterpart of xdg's scheduled size.
     ClientSize m_xScheduled;
     // The size of the emulated RandR mode a fullscreen X11 window switched to, in X pixels, while it fills the output
@@ -1386,6 +1428,7 @@ namespace andromeda {
     wl_listener m_requestResize{};
     wl_listener m_requestMaximize{};
     wl_listener m_requestMinimize{};
+    wl_listener m_requestWindowMenu{};
     wl_listener m_requestFullscreen{};
     wl_listener m_setParent{};
     wl_listener m_setTitle{};

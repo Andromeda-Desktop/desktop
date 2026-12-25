@@ -105,8 +105,9 @@ wait_log "$m" "view saved .*s=modified" || fail "a click on Date no longer sorts
 settle
 echo "pass order"
 
-# A new start has the same columns; with folder_sizes = false nothing is counted.
-printf '[view]\nfolder_sizes = false\n' > "$TOML"
+# A new start has the same columns; with folder_sizes = false nothing is counted. The closed details pane is in this
+# file too.
+printf '[view]\nfolder_sizes = false\ndetails = false\n' > "$TOML"
 sleep 1
 pid=$("${env_app[@]}" gdbus call --session -d org.freedesktop.DBus -o /org/freedesktop/DBus \
   -m org.freedesktop.DBus.GetConnectionUnixProcessID "$APP" | grep -oE '[0-9]+,?\)' | grep -oE '[0-9]+')

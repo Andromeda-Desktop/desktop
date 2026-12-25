@@ -402,7 +402,7 @@ namespace andromeda {
     if (position) {
       m_floating.rememberPositionFraction(*origin, usable);
     } else if (passiveXwaylandUtility()) {
-      const XwaylandRegion region = m_server->xwayland()->outputs().regionAtX(m_xsurface->x, m_xsurface->y);
+      const XwaylandRegion region = m_server->xwayland()->ordinaryRegionAtX(m_xsurface->x, m_xsurface->y);
       setPosition(region.toLayoutX(m_xsurface->x), region.toLayoutY(m_xsurface->y));
       return;
     } else if (const View* parent = transientParent()) {

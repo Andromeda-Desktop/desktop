@@ -16,6 +16,41 @@ namespace andromeda {
     wlr_surface* focused = m_server->seat()->wlr()->pointer_state.focused_surface;
     if (focused != nullptr && focused == constraint->surface) {
       updateConstraintForSurface(focused);
+      return;
+    }
+    // Games take the mouse again once they have the focus back, so the request can come after the focus.
+    if (View* view = View::fromSurface(wlr_surface_get_root_surface(constraint->surface)); view != nullptr) {
+      bringPointerToGame(*view);
+    }
+  }
+
+  void Cursor::bringPointerToGame(View& view) {
+    wlr_seat* seat = m_server->seat()->wlr();
+    if (!view.mapped()
+        || !view.layoutFullscreen()
+        || !view.scheduledActivated()
+        || !view.onActiveWorkspace()
+        || m_server->sessionLocked()
+        || !isPassthrough()
+        || m_server->overview()->active()
+        || seat->drag != nullptr
+        || seat->pointer_state.button_count != 0) {
+      return;
+    }
+    const Output* output = view.currentOutput();
+    if (output == nullptr) {
+      return;
+    }
+    const wlr_box box = output->layoutBox();
+    if (wlr_box_contains_point(&box, m_cursor->x, m_cursor->y)) {
+      return;
+    }
+    wlr_pointer_constraint_v1* constraint = nullptr;
+    wl_list_for_each(constraint, &m_server->pointerConstraints()->constraints, link) {
+      if (constraint->seat == seat && View::fromSurface(wlr_surface_get_root_surface(constraint->surface)) == &view) {
+        (void)warpToView(view);
+        return;
+      }
     }
   }
 

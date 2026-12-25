@@ -149,7 +149,7 @@ struct PanelSheet {
   // How the running close returns; a reopen turns the same motion around.
   enum class CloseMotion : std::uint8_t { Fade, Attached, Pieces, Morph, Scale };
   CloseMotion m_closeMotion = CloseMotion::Fade;
-  AnimationManager::Id m_closeEnd = 0; // the shell spring that ends a pieces or scale close
+  AnimationManager::Id m_closeEnd = 0; // the shell spring that ends a pieces close
   AnimationManager::Id m_rootFade = 0;
   struct Hop {
     SheetHop face;
@@ -347,6 +347,8 @@ public:
   void setBelowKeyboardProvider(std::function<bool()> provider) { m_belowKeyboard = std::move(provider); }
   void setPanelClosedCallback(std::function<void()> callback);
   void setPanelOpenedCallback(std::function<void()> callback);
+  // An open card grew or shrank to its content; on each frame of the change.
+  void setPanelResizedCallback(std::function<void()> callback);
   void setAttachedPanelAvailabilityCallback(std::function<bool(wl_output*, std::string_view)> callback);
   void setBarConfigProvider(std::function<std::optional<BarConfig>(wl_output*, std::string_view)> provider);
   void setAttachedPanelBarSettledCallback(std::function<bool(wl_output*, std::string_view)> callback);
@@ -705,6 +707,7 @@ private:
   std::function<bool()> m_belowKeyboard;
   std::function<void()> m_panelClosedCallback;
   std::function<void()> m_panelOpenedCallback;
+  std::function<void()> m_panelResizedCallback;
   std::function<bool(wl_output*, std::string_view)> m_attachedPanelAvailabilityCallback;
   std::function<std::optional<BarConfig>(wl_output*, std::string_view)> m_barConfigProvider;
   std::function<void(wl_output*, std::string_view, bool)> m_attachedPanelStateCallback;

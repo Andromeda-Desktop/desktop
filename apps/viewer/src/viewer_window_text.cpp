@@ -103,7 +103,7 @@ namespace viewer {
     if (m_mode == Mode::Image) {
       return {.path = m_photo.path.string(), .version = m_photo.version, .page = 0};
     }
-    return {.path = m_path.string(), .version = m_identity, .page = page};
+    return {.path = m_path.string(), .version = m_identity, .page = page, .turn = m_model.turns().of(page)};
   }
 
   const PageResult* ViewerWindow::pageText(std::size_t page) const {

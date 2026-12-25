@@ -1806,11 +1806,11 @@ void AppWindow::updateInPlace(const std::function<void(Renderer&)>& change) {
     return;
   }
   // Before the first frame the EGL surface may not exist yet: the scene rebuilds from state on that frame instead.
-  if (!m_surface->renderTarget().isReady() && !m_surface->restoreSuspendedTarget()) {
+  if (!m_surface->renderTarget().isReady() && !m_surface->parked()) {
     requestRebuild();
     return;
   }
-  m_loop.renderContext().makeCurrent(m_surface->renderTarget());
+  m_loop.renderContext().makeCurrentIfGlReady();
   change(m_surface->renderTarget().renderer());
   invalidate();
 }
@@ -1848,7 +1848,7 @@ void AppWindow::prepareFrame(bool needsLayout) {
   if (width <= 0.0F || height <= 0.0F) {
     return;
   }
-  m_loop.renderContext().makeCurrent(m_surface->renderTarget());
+  m_loop.renderContext().makeCurrentIfGlReady();
   Renderer& renderer = m_surface->renderTarget().renderer();
   // A rebuild drops the pressed area: hold it until the button is released, so no click or drag is lost.
   // Crossing the compact width swaps the sidebar between its full list and the icon rail, in place: a full rebuild
@@ -3041,7 +3041,9 @@ void AppWindow::dispatchPointerEvent(const PointerEvent& event) {
     } else if (event.pressed && inHeader && event.button == BTN_RIGHT) {
       m_buttonDown = false;
       m_buttonsHeld = 0;
-      m_surface->showWindowMenu(event.serial, static_cast<std::int32_t>(x), static_cast<std::int32_t>(y));
+      // The point counts from the window, not from the shadow around it.
+      const auto margin = static_cast<std::int32_t>(m_surface->margin());
+      m_surface->showWindowMenu(event.serial, static_cast<std::int32_t>(x) - margin, static_cast<std::int32_t>(y) - margin);
     } else {
       m_input.pointerButton(x, y, event.button, event.pressed, event.serial, event.time, event.touch);
     }

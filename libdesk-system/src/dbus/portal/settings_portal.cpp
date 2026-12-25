@@ -57,6 +57,7 @@ namespace {
       {kAndromeda, "compositor-blur", [](const Values& v) -> Value { return v.compositorBlur; }},
       {kAndromeda, "glass-style", [](const Values& v) -> Value { return v.glassStyle; }},
       {kAndromeda, "edge-reflection", [](const Values& v) -> Value { return v.edgeReflection; }},
+      {kAndromeda, "edge-reflection-strength", [](const Values& v) -> Value { return v.edgeReflectionStrength; }},
       {kAndromeda, "liquid-tint", [](const Values& v) -> Value { return v.liquidTint; }},
       {kAndromeda, "liquid-blur", [](const Values& v) -> Value { return v.liquidBlur; }},
       {kAndromeda, "language", [](const Values& v) -> Value { return v.language; }},
@@ -215,6 +216,7 @@ void SettingsPortal::setGlass(const glass::Settings& settings, bool compositorBl
   m_staged.windowGlassTint = settings.windowTint;
   m_staged.windowGlassBlur = settings.windowBlur;
   m_staged.edgeReflection = settings.edgeReflection ? 1 : 0;
+  m_staged.edgeReflectionStrength = settings.edgeReflectionStrength;
   m_staged.reduceTransparency = settings.reduceTransparency ? 1 : 0;
   m_staged.compositorBlur = compositorBlur ? 1 : 0;
   m_staged.glass = settings.windowTint;
@@ -225,8 +227,8 @@ void SettingsPortal::setGlass(const glass::Settings& settings, bool compositorBl
   m_staged.liquidBlur = glass::oldLiquidBlur(settings.windowBlur);
   for (const char* key :
        {"glass-tint", "glass-blur", "glass-lens", "window-glass-tint", "window-glass-blur", "edge-reflection",
-        "reduce-transparency", "compositor-blur", "glass", "frost", "liquid", "glass-style", "liquid-tint",
-        "liquid-blur"}) {
+        "edge-reflection-strength", "reduce-transparency", "compositor-blur", "glass", "frost", "liquid", "glass-style",
+        "liquid-tint", "liquid-blur"}) {
     stage(key);
   }
 }

@@ -1,0 +1,975 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 02:37:37 +0000
+Subject: [PATCH] context, server: switch user, several people stay logged in
+
+Hand-off mode kept one user session: a second login could only follow a
+logout. The context now holds every person's session.
+
+/run/greetd-handoff/control.sock (root only) takes one line:
+- `greeter`: a greeter starts behind the session on screen and takes the
+  screen once its compositor holds the DRM device. One that does not ask for
+  the screen in 20 s, or does not draw in 30 s, is ended.
+- `person <uid>`: shows that person's session and ends the greeter.
+greetd checks neither rights nor locks; the caller does.
+
+- A session that ends in the background leaves the screen alone. One that
+  ends on screen leads to the greeter, and everyone else stays in.
+- Logging in as someone who is already in leads to their running session.
+- A greeter that fails while people are in never ends greetd, which would end
+  their sessions: after three failures in a minute the last session comes back.
+- A new greeter drops a login that an earlier one left half done.
+- A VT left in graphics mode by a session that ended before its compositor
+  took control goes back to text mode: the kernel ignores every switch away
+  from such a VT, so greetd waited 10 s for the greeter's VT and exited.
+---
+ greetd/src/context.rs | 569 ++++++++++++++++++++++++++++++++++--------
+ greetd/src/server.rs  |  75 +++++-
+ 2 files changed, 536 insertions(+), 108 deletions(-)
+
+diff --git a/greetd/src/context.rs b/greetd/src/context.rs
+index a15c6cc..eb65510 100644
+--- a/greetd/src/context.rs
++++ b/greetd/src/context.rs
+@@ -1,4 +1,5 @@
+ use std::{
++    collections::BTreeSet,
+     fs::File,
+     path::Path,
+     time::{Duration, Instant},
+@@ -6,10 +7,11 @@ use std::{
+ 
+ use nix::{
+     sys::wait::{waitpid, WaitPidFlag, WaitStatus},
+-    unistd::alarm,
++    unistd::{alarm, Pid, Uid},
+ };
+ use tokio::{
+     sync::{mpsc, Mutex, RwLock},
++    task::AbortHandle,
+     time::sleep,
+ };
+ 
+@@ -20,7 +22,7 @@ use crate::{
+         interface::{Session, SessionChild, SessionState},
+         worker::{AuthMessageType as SessAuthMessageType, SessionClass, TerminalMode},
+     },
+-    terminal::Terminal,
++    terminal::{KdMode, Terminal},
+ };
+ use greetd_ipc::AuthMessageType;
+ 
+@@ -28,6 +30,24 @@ struct SessionChildSet {
+     child: SessionChild,
+     time: Instant,
+     is_greeter: bool,
++    /// The account of a user session; greeters have none.
++    uid: Option<Uid>,
++    /// The session's VT.
++    vt: Option<usize>,
++    /// Hand-off: the session's socket task; it must not switch to a session that already ended.
++    task: Option<AbortHandle>,
++}
++
++impl SessionChildSet {
++    fn is_person(&self, uid: Uid) -> bool {
++        !self.is_greeter && self.uid == Some(uid)
++    }
++
++    fn stop_task(&mut self) {
++        if let Some(task) = self.task.take() {
++            task.abort();
++        }
++    }
+ }
+ 
+ struct SessionSet {
+@@ -42,13 +62,57 @@ struct ContextInner {
+     current: Option<SessionChildSet>,
+     scheduled: Option<SessionSet>,
+     configuring: Option<SessionSet>,
+-    /// Hand-off: the greeter that stays alive after the user session took its own VT, until it exits.
+-    outgoing: Option<SessionChildSet>,
++    /// Hand-off: sessions on their way out. The greeter that stays alive after the user session took its own VT, and
++    /// user sessions that log out.
++    outgoing: Vec<SessionChildSet>,
++    /// Hand-off: the other people who stay logged in while `current` runs, the most recent last. Any of them can be
++    /// the one on screen: logind and Ctrl+Alt+F-keys switch without greetd.
++    held: Vec<SessionChildSet>,
++    /// Greeters that ended while people were logged in; after three in a minute the last person's session comes back.
++    greeter_failures: Vec<Instant>,
++    /// The VT of a session that ended in the background. A switch to it that was already under way would leave an
++    /// empty screen, so the alarm looks for that for a while.
++    vacated: Option<(usize, Instant)>,
++    /// Every VT that had a session of ours.
++    vts: BTreeSet<usize>,
+     /// Hand-off: DRM card files held open across the greeter's exit. Closing the last open file of a card makes the
+     /// kernel put its console framebuffer (stale boot text) back on screen before the session compositor opens it.
+     drm_hold: Option<(Vec<File>, Instant)>,
+-    /// Hand-off: the socket task of the incoming session; it must not switch to a session that already ended.
+-    handoff_task: Option<tokio::task::AbortHandle>,
++}
++
++impl ContextInner {
++    fn outgoing_greeter(&self) -> bool {
++        self.outgoing.iter().any(|s| s.is_greeter)
++    }
++
++    /// Whether a live session uses `vt`.
++    fn uses_vt(&self, vt: usize) -> bool {
++        self.current
++            .iter()
++            .chain(&self.held)
++            .chain(&self.outgoing)
++            .any(|s| s.vt == Some(vt))
++    }
++
++    /// The kernel never leaves a VT in graphics mode that no process controls, and a session that ends before its
++    /// compositor took control leaves one behind: every later switch would be ignored. Puts such a VT on screen back
++    /// in text mode, unless `next` is on it.
++    fn free_screen(&self, next: Option<usize>) {
++        let Ok(front) = Terminal::open("/dev/tty0").and_then(|t| t.vt_get_current()) else {
++            return;
++        };
++        if Some(front) == next || self.uses_vt(front) || !self.vts.contains(&front) {
++            return;
++        }
++        report(Terminal::open(&format!("/dev/tty{front}")).and_then(|t| t.kd_setmode(KdMode::Text)));
++    }
++
++    /// Drops a login that a greeter left half done; the next greeter could not start one otherwise.
++    async fn cancel_configuring(&mut self) {
++        if let Some(mut s) = self.configuring.take() {
++            let _ = s.session.cancel().await;
++        }
++    }
+ }
+ 
+ /// Context keeps track of running sessions and start new ones.
+@@ -64,8 +128,8 @@ pub struct Context {
+     listener_path: String,
+     handoff: bool,
+     /// Hand-off: a user session's compositor asked to log out (`retire_on_ready`).
+-    logout_tx: mpsc::UnboundedSender<()>,
+-    logout_rx: Mutex<mpsc::UnboundedReceiver<()>>,
++    logout_tx: mpsc::UnboundedSender<Uid>,
++    logout_rx: Mutex<mpsc::UnboundedReceiver<Uid>>,
+ }
+ 
+ impl Context {
+@@ -87,9 +151,12 @@ impl Context {
+                 current: None,
+                 scheduled: None,
+                 configuring: None,
+-                outgoing: None,
++                outgoing: Vec::new(),
++                held: Vec::new(),
++                greeter_failures: Vec::new(),
++                vacated: None,
++                vts: BTreeSet::new(),
+                 drm_hold: None,
+-                handoff_task: None,
+             }),
+             greeter_bin,
+             greeter_user,
+@@ -163,8 +230,87 @@ impl Context {
+     /// Directly start a greeter session, bypassing the normal scheduling. This
+     /// function does not take the inner lock, and can thus be used while it is
+     /// held.
+-    async fn start_greeter(&self) -> Result<SessionChild, Error> {
+-        self.start_greeter_on(&self.term_mode, vec![]).await
++    async fn start_greeter(&self, inner: &mut ContextInner) -> Result<SessionChildSet, Error> {
++        inner.cancel_configuring().await;
++        let mut term_mode = self.greeter_term_mode(inner)?;
++        if let (TerminalMode::Terminal { switch, .. }, false) = (&mut term_mode, inner.held.is_empty()) {
++            *switch = true;
++        }
++        let vt = vt_of(&term_mode);
++        inner.vts.extend(vt);
++        inner.free_screen(vt);
++        // A socket left from a greeter that ended early would make this one wait for a switch.
++        if let Some(uid) = uid_of(&self.greeter_user) {
++            let _ = std::fs::remove_file(handoff_path(uid));
++        }
++        Ok(SessionChildSet {
++            child: self.start_greeter_on(&term_mode, vec![]).await?,
++            time: Instant::now(),
++            is_greeter: true,
++            uid: None,
++            vt,
++            task: None,
++        })
++    }
++
++    /// The greeter's terminal: the configured one, or a free VT when a user session (an initial session) is on it.
++    fn greeter_term_mode(&self, inner: &ContextInner) -> Result<TerminalMode, Error> {
++        let mut term_mode = self.term_mode.clone();
++        if let TerminalMode::Terminal { path, vt, .. } = &mut term_mode {
++            if inner.uses_vt(*vt) {
++                *vt = Terminal::open("/dev/tty0")
++                    .and_then(|t| t.vt_get_next())
++                    .map_err(|e| format!("unable to get a free VT: {e}"))?;
++                *path = format!("/dev/tty{vt}");
++            }
++        }
++        Ok(term_mode)
++    }
++
++    /// Starts the greeter in the background, for a hand-off from the user session on screen: the greeter's compositor
++    /// asks for the VT switch once it holds the DRM device.
++    /// With `optional`, the session on screen goes on whatever happens: a greeter that does not come up is ended
++    /// instead of shown.
++    async fn start_greeter_behind(&self, inner: &mut ContextInner, optional: bool) -> Result<SessionChildSet, Error> {
++        inner.cancel_configuring().await;
++        let mut background = self.greeter_term_mode(inner)?;
++        let TerminalMode::Terminal { switch, .. } = &mut background else {
++            return Err("the greeter has no VT of its own".into());
++        };
++        *switch = false;
++        let vt = vt_of(&background);
++        inner.vts.extend(vt);
++        let stamp = std::time::SystemTime::now()
++            .duration_since(std::time::UNIX_EPOCH)
++            .map(|d| d.as_secs())
++            .unwrap_or_default();
++        let socket = bind_handoff(&self.greeter_user);
++        // The greeter's compositor holds the user's last frame until its own wallpaper maps (held_frame.cpp).
++        let child = match self
++            .start_greeter_on(&background, vec![format!("ANDROMEDA_LOGIN_HANDOFF={stamp}")])
++            .await
++        {
++            Ok(child) => child,
++            Err(e) => {
++                if let Some((_, path)) = socket {
++                    let _ = std::fs::remove_file(path);
++                }
++                return Err(e);
++            }
++        };
++        let on_silence = if optional {
++            OnSilence::End(child.sub_task)
++        } else {
++            OnSilence::Switch
++        };
++        Ok(SessionChildSet {
++            time: Instant::now(),
++            is_greeter: true,
++            uid: None,
++            vt,
++            task: Some(serve_handoff(socket, vt, None, None, true, on_silence)),
++            child,
++        })
+     }
+ 
+     async fn start_greeter_on(&self, term_mode: &TerminalMode, mut env: Vec<String>) -> Result<SessionChild, Error> {
+@@ -187,58 +333,159 @@ impl Context {
+     }
+ 
+     /// Resolves when a user session's compositor asks to log out.
+-    pub async fn logout_requested(&self) {
+-        let _ = self.logout_rx.lock().await.recv().await;
++    pub async fn logout_requested(&self) -> Uid {
++        match self.logout_rx.lock().await.recv().await {
++            Some(uid) => uid,
++            None => std::future::pending().await,
++        }
+     }
+ 
+     /// Logout hand-off, L6 in reverse: the greeter starts on its VT in the background while the user's compositor
+     /// keeps its frame and DRM master; the greeter's compositor asks for the VT switch once it holds the DRM device,
+     /// and its first frame retires the user session (the user's compositor also exits on its own once inactive).
+-    pub async fn logout(&self) -> Result<(), Error> {
++    /// The other people stay logged in.
++    pub async fn logout(&self, uid: Uid) -> Result<(), Error> {
+         let mut inner = self.inner.write().await;
+         // An outgoing greeter (logout within seconds of login) still holds the greeter VT: the user's compositor then
+         // ends after its 10 s wait and greetd starts the greeter the plain way.
+-        if inner.outgoing.is_some() || !inner.current.as_ref().is_some_and(|c| !c.is_greeter) {
++        if inner.outgoing_greeter() || matches!(self.term_mode, TerminalMode::Stdin) {
+             return Ok(());
+         }
+-        let TerminalMode::Terminal { path, vt, graphics, .. } = &self.term_mode else {
++        let Some(person) = inner.current.iter().chain(&inner.held).find(|s| s.is_person(uid)) else {
+             return Ok(());
+         };
+-        let background = TerminalMode::Terminal {
+-            path: path.clone(),
+-            vt: *vt,
+-            switch: false,
+-            graphics: *graphics,
++        // Someone else is on screen: the session ends on its own, and the screen stays theirs.
++        if !inner.held.is_empty() && !in_front(person.vt) {
++            return Ok(());
++        }
++        let greeter = match inner.current.take() {
++            // A greeter in the background, left by a Ctrl+Alt+F-key.
++            Some(greeter) if greeter.is_greeter => {
++                if let Some(vt) = greeter.vt {
++                    tokio::task::spawn_local(async move { report(activate_vt(vt).await) });
++                }
++                greeter
++            }
++            user => {
++                inner.held.extend(user);
++                match self.start_greeter_behind(&mut inner, false).await {
++                    Ok(greeter) => greeter,
++                    Err(e) => {
++                        inner.current = inner.held.pop();
++                        return Err(e);
++                    }
++                }
++            }
+         };
+-        let stamp = std::time::SystemTime::now()
+-            .duration_since(std::time::UNIX_EPOCH)
+-            .map(|d| d.as_secs())
+-            .unwrap_or_default();
+-        let socket = bind_handoff(&self.greeter_user);
+-        // The greeter's compositor holds the user's last frame until its own wallpaper maps (held_frame.cpp).
+-        let greeter = match self
+-            .start_greeter_on(&background, vec![format!("ANDROMEDA_LOGIN_HANDOFF={stamp}")])
+-            .await
+-        {
+-            Ok(greeter) => greeter,
+-            Err(e) => {
+-                if let Some((_, path)) = socket {
+-                    let _ = std::fs::remove_file(path);
++        inner.current = Some(greeter);
++        // The user session ends itself: its compositor runs its shutdown once the greeter took the VT.
++        if let Some(i) = inner.held.iter().position(|s| s.is_person(uid)) {
++            let mut user = inner.held.remove(i);
++            user.time = Instant::now();
++            inner.outgoing.push(user);
++        }
++        Ok(())
++    }
++
++    /// Switch user: brings up the greeter beside the people who are logged in; they all stay in. The caller locks the
++    /// session on screen first. When the greeter does not come up, the screen stays as it is.
++    pub async fn switch_to_greeter(&self) -> Result<(), Error> {
++        let mut inner = self.inner.write().await;
++        if !self.handoff {
++            return Err("greetd runs without hand-off".into());
++        }
++        match &inner.current {
++            None => return Err("no session active".into()),
++            Some(s) if s.is_greeter => {
++                // Still coming up: its compositor asks for the switch itself.
++                if s.task.as_ref().is_some_and(|t| !t.is_finished()) {
++                    return Ok(());
+                 }
+-                return Err(e);
++                return match s.vt {
++                    Some(vt) => activate_vt(vt).await,
++                    None => Ok(()),
++                };
+             }
++            Some(_) => (),
++        }
++        if inner.outgoing_greeter() {
++            return Err("the last login is still finishing".into());
++        }
++        let greeter = self.start_greeter_behind(&mut inner, true).await?;
++        let person = inner.current.replace(greeter);
++        inner.held.extend(person);
++        Ok(())
++    }
++
++    /// Switch user: shows the session of someone who is logged in. A greeter ends once that session is on screen.
++    /// greetd does not know whether the session is locked; the caller checks that first.
++    pub async fn switch_to_person(&self, uid: Uid) -> Result<(), Error> {
++        let mut inner = self.inner.write().await;
++        let vt = inner
++            .current
++            .iter()
++            .chain(&inner.held)
++            .find(|s| s.is_person(uid))
++            .ok_or("this person is not logged in")?
++            .vt
++            .ok_or("the session has no VT")?;
++        activate_vt(vt).await?;
++        let Some(i) = inner.held.iter().position(|s| s.is_person(uid)) else {
++            return Ok(());
+         };
+-        let Some(mut user) = inner.current.replace(SessionChildSet {
+-            child: greeter,
+-            time: Instant::now(),
+-            is_greeter: true,
+-        }) else {
++        let person = inner.held.remove(i);
++        match inner.current.replace(person) {
++            Some(mut greeter) if greeter.is_greeter => {
++                inner.cancel_configuring().await;
++                greeter.stop_task();
++                greeter.child.term();
++                greeter.time = Instant::now();
++                inner.outgoing.push(greeter);
++                alarm::set(1);
++            }
++            other => inner.held.extend(other),
++        }
++        Ok(())
++    }
++
++    /// Puts a greeter on screen after the session there ended. While people are logged in, a greeter that cannot start
++    /// must not end greetd, which would end their sessions too: the last person's session comes back instead.
++    async fn greeter_on_screen(&self, inner: &mut ContextInner) -> Result<(), Error> {
++        if inner.current.as_ref().is_some_and(|s| s.is_greeter) {
++            if let Some(vt) = inner.current.as_ref().and_then(|s| s.vt) {
++                inner.free_screen(Some(vt));
++                report(activate_vt(vt).await);
++            }
++            return Ok(());
++        }
++        // A login is under way: its session comes to the front by itself, and its end starts the greeter.
++        if inner.current.is_some() && inner.outgoing_greeter() {
+             return Ok(());
++        }
++        let other = inner.current.take();
++        inner.held.extend(other);
++        inner
++            .greeter_failures
++            .retain(|t| t.elapsed() < Duration::from_secs(60));
++        let error = if inner.held.is_empty() || inner.greeter_failures.len() < 3 {
++            match self.start_greeter(inner).await {
++                Ok(greeter) => {
++                    inner.current = Some(greeter);
++                    return Ok(());
++                }
++                Err(e) if inner.held.is_empty() => return Err(e),
++                Err(e) => e,
++            }
++        } else {
++            "it ended three times in a minute".into()
+         };
+-        user.time = Instant::now();
+-        // The user session ends itself: its compositor runs its shutdown once the greeter took the VT.
+-        inner.handoff_task = Some(serve_handoff(socket, Some(*vt), None, None, true));
+-        inner.outgoing = Some(user);
++        eprintln!("no greeter ({error}), back to the last session");
++        inner.greeter_failures.clear();
++        inner.current = inner.held.pop();
++        if let Some(vt) = inner.current.as_ref().and_then(|s| s.vt) {
++            inner.free_screen(Some(vt));
++            report(activate_vt(vt).await);
++        }
+         Ok(())
+     }
+ 
+@@ -252,11 +499,7 @@ impl Context {
+         }
+ 
+         let mut inner = self.inner.write().await;
+-        inner.current = Some(SessionChildSet {
+-            child: self.start_greeter().await?,
+-            time: Instant::now(),
+-            is_greeter: true,
+-        });
++        inner.current = Some(self.start_greeter(&mut inner).await?);
+         Ok(())
+     }
+ 
+@@ -293,6 +536,9 @@ impl Context {
+                 .await?,
+             time: Instant::now(),
+             is_greeter: false,
++            uid: uid_of(user),
++            vt: vt_of(&self.term_mode),
++            task: None,
+         });
+         Ok(())
+     }
+@@ -401,6 +647,25 @@ impl Context {
+         match &mut session {
+             Some(s) => match s.session.get_state().await? {
+                 SessionState::Ready => {
++                    if self.handoff {
++                        let inner = self.inner.read().await;
++                        let greeter = inner.current.as_ref().is_some_and(|c| c.is_greeter);
++                        let uid = uid_of(&s.user);
++                        let here = uid.filter(|uid| inner.held.iter().any(|h| h.is_person(*uid)));
++                        drop(inner);
++                        // A greeter on its way out cannot log anyone in.
++                        if !greeter {
++                            s.session.cancel().await?;
++                            return Err("the greeter is not active".into());
++                        }
++                        // Already logged in: a second session of the same person would share the user services and
++                        // the runtime directory with the first, so this login leads to the session that runs.
++                        if let Some(uid) = here {
++                            s.session.cancel().await?;
++                            return self.switch_to_person(uid).await;
++                        }
++                    }
++
+                     // Send our arguments to the session.
+                     // Only a session whose compositor asks for the VT switch waits for it: Hyprland, GNOME and others
+                     // need an active session at start (Hyprland aborts after about 5 s).
+@@ -423,18 +688,27 @@ impl Context {
+                             }
+                         };
+                         let mut inner = self.inner.write().await;
+-                        let greeter = inner.current.replace(SessionChildSet {
++                        let uid = uid_of(&s.user);
++                        let outgoing = inner.current.as_ref().filter(|c| c.is_greeter).map(|g| g.child.sub_task);
++                        let logout = uid.map(|uid| (self.logout_tx.clone(), uid));
++                        let previous = inner.current.replace(SessionChildSet {
+                             child,
+                             time: Instant::now(),
+                             is_greeter: false,
++                            uid,
++                            vt: s.vt,
++                            task: Some(serve_handoff(socket, s.vt, outgoing, logout, asks_switch, OnSilence::Switch)),
+                         });
+-                        let outgoing = greeter.as_ref().map(|g| g.child.sub_task);
+-                        inner.handoff_task =
+-                            Some(serve_handoff(socket, s.vt, outgoing, Some(self.logout_tx.clone()), asks_switch));
+-                        if let Some(mut g) = greeter {
+-                            g.time = Instant::now();
+-                            inner.outgoing = Some(g);
++                        match previous {
++                            Some(mut g) if g.is_greeter => {
++                                g.stop_task();
++                                g.time = Instant::now();
++                                inner.outgoing.push(g);
++                            }
++                            other => inner.held.extend(other),
+                         }
++                        inner.greeter_failures.clear();
++                        inner.vts.extend(s.vt);
+                         inner.drm_hold = Some((cards, Instant::now()));
+                         alarm::set(1);
+                         return Ok(());
+@@ -469,7 +743,7 @@ impl Context {
+ 
+         // Fallback for a session that never reports ready: the greeter must not stay forever. An outgoing user
+         // session (logout) ends itself after its shutdown target.
+-        if let Some(g) = inner.outgoing.as_ref().filter(|g| g.is_greeter) {
++        for g in inner.outgoing.iter().filter(|g| g.is_greeter) {
+             if g.time.elapsed() > Duration::from_secs(20) {
+                 g.child.kill();
+             } else if g.time.elapsed() >= Duration::from_secs(15) {
+@@ -486,6 +760,17 @@ impl Context {
+             }
+         }
+ 
++        if let Some((vt, since)) = inner.vacated {
++            if since.elapsed() >= Duration::from_secs(12) || inner.uses_vt(vt) {
++                inner.vacated = None;
++            } else if in_front(Some(vt)) {
++                inner.vacated = None;
++                self.greeter_on_screen(&mut inner).await?;
++            } else {
++                alarm::set(1);
++            }
++        }
++
+         if let Some(mut p) = inner.scheduled.take() {
+             if let Some(g) = inner.current.take() {
+                 if p.time.elapsed() > Duration::from_secs(10) {
+@@ -510,6 +795,9 @@ impl Context {
+                 child: s,
+                 time: Instant::now(),
+                 is_greeter: false,
++                uid: uid_of(&p.user),
++                vt: p.vt,
++                task: None,
+             });
+         }
+ 
+@@ -527,35 +815,41 @@ impl Context {
+                 // We got an exit, see if it's something we need to clean up.
+                 Ok(WaitStatus::Exited(pid, ..)) | Ok(WaitStatus::Signaled(pid, ..)) => {
+                     let mut inner = self.inner.write().await;
+-                    if inner.outgoing.as_ref().is_some_and(|g| g.child.owns_pid(pid)) {
+-                        let was_greeter = inner.outgoing.take().is_some_and(|g| g.is_greeter);
+-                        if let (true, TerminalMode::Terminal { vt, .. }) = (was_greeter, &self.term_mode) {
+-                            tokio::task::spawn_local(end_greeter_sessions(*vt));
++                    if let Some(i) = inner.outgoing.iter().position(|s| s.child.owns_pid(pid)) {
++                        let mut ended = inner.outgoing.remove(i);
++                        ended.stop_task();
++                        if let (true, Some(vt)) = (ended.is_greeter, ended.vt) {
++                            tokio::task::spawn_local(end_greeter_sessions(vt));
+                         }
+                         // The incoming session ended before its hand-off finished: the greeter starts only now, so
+                         // two greeters never share the greeter VT.
+-                        if inner.current.is_none() && inner.scheduled.is_none() {
+-                            inner.current = Some(SessionChildSet {
+-                                child: self.start_greeter().await?,
+-                                time: Instant::now(),
+-                                is_greeter: true,
+-                            });
++                        if inner.current.is_none() && inner.scheduled.is_none() && !inner.outgoing_greeter() {
++                            self.greeter_on_screen(&mut inner).await?;
+                         }
+                         continue;
+                     }
+-                    let (was_greeter, sesion_length) = match &inner.current {
+-                        Some(s) if s.child.owns_pid(pid) => {
+-                            let res = (s.is_greeter, s.time.elapsed());
+-                            inner.current = None;
+-                            res
++                    if let Some(i) = inner.held.iter().position(|s| s.child.owns_pid(pid)) {
++                        let mut ended = inner.held.remove(i);
++                        ended.stop_task();
++                        // The screen is someone else's, unless this session was the one on it.
++                        if in_front(ended.vt) {
++                            self.greeter_on_screen(&mut inner).await?;
++                        } else if let Some(vt) = ended.vt {
++                            inner.vacated = Some((vt, Instant::now()));
++                            alarm::set(1);
+                         }
+-                        _ => continue,
+-                    };
+-                    if let Some(task) = inner.handoff_task.take() {
+-                        task.abort();
++                        continue;
+                     }
+-                    if !was_greeter && inner.scheduled.is_none() {
+-                        if let Some(g) = &inner.outgoing {
++                    let mut ended = match inner.current.take() {
++                        Some(s) if s.child.owns_pid(pid) => s,
++                        other => {
++                            inner.current = other;
++                            continue;
++                        }
++                    };
++                    ended.stop_task();
++                    if !ended.is_greeter && inner.scheduled.is_none() {
++                        if let Some(g) = inner.outgoing.iter().find(|s| s.is_greeter) {
+                             // A crashed user session during the login hand-off: the old greeter goes first.
+                             g.child.term();
+                             continue;
+@@ -576,20 +870,31 @@ impl Context {
+                                 child: s,
+                                 time: Instant::now(),
+                                 is_greeter: false,
++                                uid: uid_of(&scheduled.user),
++                                vt: scheduled.vt,
++                                task: None,
+                             });
+                         }
+                         None => {
+-                            if was_greeter {
++                            if ended.is_greeter && inner.held.is_empty() {
+                                 return Err("greeter exited without creating a session".into());
+                             }
+-                            if sesion_length < Duration::from_secs(1) {
++                            if ended.is_greeter {
++                                eprintln!("greeter exited without creating a session");
++                                inner.cancel_configuring().await;
++                                inner.greeter_failures.push(Instant::now());
++                            }
++                            // It ended behind someone's session (or a text console): the screen stays as it is.
++                            if !inner.held.is_empty() && !in_front(ended.vt) {
++                                inner.current = inner.held.pop();
++                                inner.vacated = ended.vt.map(|vt| (vt, Instant::now()));
++                                alarm::set(1);
++                                continue;
++                            }
++                            if ended.time.elapsed() < Duration::from_secs(1) {
+                                 sleep(Duration::from_secs(1)).await;
+                             }
+-                            inner.current = Some(SessionChildSet {
+-                                child: self.start_greeter().await?,
+-                                time: Instant::now(),
+-                                is_greeter: true,
+-                            });
++                            self.greeter_on_screen(&mut inner).await?;
+                         }
+                     }
+                 }
+@@ -622,13 +927,35 @@ impl Context {
+         if let Some(sess) = inner.current.take() {
+             sess.child.term();
+         }
+-        if let Some(sess) = inner.outgoing.take() {
++        for sess in inner.held.drain(..) {
++            sess.child.term();
++        }
++        for sess in inner.outgoing.drain(..) {
+             sess.child.term();
+         }
+         Ok(())
+     }
+ }
+ 
++fn uid_of(user: &str) -> Option<Uid> {
++    nix::unistd::User::from_name(user).ok().flatten().map(|u| u.uid)
++}
++
++fn vt_of(term_mode: &TerminalMode) -> Option<usize> {
++    match term_mode {
++        TerminalMode::Terminal { vt, .. } => Some(*vt),
++        TerminalMode::Stdin => None,
++    }
++}
++
++/// Whether `vt` is on screen; also true when that is unknown, so a screen without a session always gets its greeter.
++fn in_front(vt: Option<usize>) -> bool {
++    let (Some(vt), Ok(front)) = (vt, Terminal::open("/dev/tty0").and_then(|t| t.vt_get_current())) else {
++        return true;
++    };
++    vt == front
++}
++
+ /// Ends the logind greeter sessions left on `vt` by killing their scopes. A process that outlives the greeter keeps
+ /// its session closing on the VT: dbus-run-session leaves its dbus-daemon behind when it gets SIGTERM. No child
+ /// process: check_children reaps every child, so a spawned helper's exit status would be lost.
+@@ -678,7 +1005,7 @@ fn hold_drm_cards() -> Vec<File> {
+ 
+ 
+ /// The hand-off socket of a user; greetd owns the directory, so it exists before the user's runtime dir does.
+-fn handoff_path(uid: nix::unistd::Uid) -> String {
++fn handoff_path(uid: Uid) -> String {
+     format!("/run/greetd-handoff/{uid}.sock")
+ }
+ 
+@@ -704,6 +1031,14 @@ fn bind_handoff(user: &str) -> Option<(tokio::net::UnixListener, String)> {
+     Some((listener, path))
+ }
+ 
++/// What `serve_handoff` does with a session that does not ask for the screen in time.
++enum OnSilence {
++    /// Shows it anyway: nothing else has the screen for long.
++    Switch,
++    /// Ends this process: the session on screen goes on.
++    End(Pid),
++}
++
+ /// GDM-style hand-off over `/run/greetd-handoff/<uid>.sock`, one request line per connection. The incoming
+ /// compositor sends `switch` once it holds the DRM device (inactive session) and greetd activates `vt`: logind then
+ /// pauses the outgoing session's devices and resumes the incoming ones in one step, so the kernel never gets a moment
+@@ -712,17 +1047,20 @@ fn bind_handoff(user: &str) -> Option<(tokio::net::UnixListener, String)> {
+ /// A session started without GREETD_HANDOFF_SESSION=1 gets its VT at once. Without `switch` greetd switches after
+ /// 8 s; without `ready` the alarm fallback retires an outgoing greeter after 15 s.
+ /// With `logout`, the socket stays for the whole session: its `logout` request starts the logout hand-off.
++/// `OnSilence::End` is for a greeter beside a session that goes on: it has 20 s to ask for the switch and 30 s to draw,
++/// and is ended otherwise.
+ fn serve_handoff(
+     socket: Option<(tokio::net::UnixListener, String)>,
+     vt: Option<usize>,
+-    outgoing: Option<nix::unistd::Pid>,
+-    logout: Option<mpsc::UnboundedSender<()>>,
++    outgoing: Option<Pid>,
++    logout: Option<(mpsc::UnboundedSender<Uid>, Uid)>,
+     asks_switch: bool,
+-) -> tokio::task::AbortHandle {
++    on_silence: OnSilence,
++) -> AbortHandle {
+     let Some((listener, path)) = socket else {
+         return tokio::task::spawn_local(async move {
+             if let Some(vt) = vt {
+-                activate_vt(vt).await;
++                report(activate_vt(vt).await);
+             }
+         })
+         .abort_handle();
+@@ -731,12 +1069,16 @@ fn serve_handoff(
+         use tokio::io::AsyncBufReadExt;
+         use tokio::time::{timeout, timeout_at, Instant};
+         let start = Instant::now();
+-        let switch_deadline = start + Duration::from_secs(8);
+-        let ready_deadline = start + Duration::from_secs(15);
++        let (switch_wait, ready_wait) = match on_silence {
++            OnSilence::Switch => (8, 15),
++            OnSilence::End(_) => (20, 30),
++        };
++        let switch_deadline = start + Duration::from_secs(switch_wait);
++        let ready_deadline = start + Duration::from_secs(ready_wait);
+         let mut pending_vt = vt;
+         if !asks_switch {
+             if let Some(vt) = pending_vt.take() {
+-                activate_vt(vt).await;
++                report(activate_vt(vt).await);
+             }
+         }
+         let mut retired = false;
+@@ -758,9 +1100,18 @@ fn serve_handoff(
+                     break;
+                 }
+                 Err(_) => {
++                    if let OnSilence::End(greeter) = on_silence {
++                        eprintln!("hand-off: the greeter did not come up, ending it");
++                        let _ = std::fs::remove_file(&path);
++                        // Its exit aborts this task.
++                        let _ = nix::sys::signal::kill(greeter, nix::sys::signal::Signal::SIGTERM);
++                        sleep(Duration::from_secs(5)).await;
++                        let _ = nix::sys::signal::kill(greeter, nix::sys::signal::Signal::SIGKILL);
++                        return;
++                    }
+                     if let Some(vt) = pending_vt.take() {
+                         eprintln!("hand-off: no switch request in 8 s, switching to VT {vt}");
+-                        activate_vt(vt).await;
++                        report(activate_vt(vt).await);
+                     } else {
+                         // The alarm fallback retires the outgoing session.
+                         retired = true;
+@@ -780,12 +1131,12 @@ fn serve_handoff(
+                 match line.trim() {
+                     "switch" => {
+                         if let Some(vt) = pending_vt.take() {
+-                            activate_vt(vt).await;
++                            report(activate_vt(vt).await);
+                         }
+                     }
+                     "ready" => {
+                         if let Some(vt) = pending_vt.take() {
+-                            activate_vt(vt).await;
++                            report(activate_vt(vt).await);
+                         }
+                         if !retired {
+                             retired = true;
+@@ -795,8 +1146,8 @@ fn serve_handoff(
+                         }
+                     }
+                     "logout" if retired => {
+-                        if let Some(logout) = &logout {
+-                            let _ = logout.send(());
++                        if let Some((logout, uid)) = &logout {
++                            let _ = logout.send(*uid);
+                             break 'accept;
+                         }
+                     }
+@@ -805,7 +1156,7 @@ fn serve_handoff(
+             }
+         }
+         if let Some(vt) = pending_vt {
+-            activate_vt(vt).await;
++            report(activate_vt(vt).await);
+         }
+         let _ = std::fs::remove_file(&path);
+     })
+@@ -814,7 +1165,7 @@ fn serve_handoff(
+ 
+ /// Activates `vt` and waits until it is in front; VT_WAITACTIVE blocks, so it runs off the event loop. Plain
+ /// VT_ACTIVATE, not VT_SETACTIVATE: the latter resets the VT to VT_AUTO, over logind's VT_PROCESS from TakeControl.
+-async fn activate_vt(vt: usize) {
++async fn activate_vt(vt: usize) -> Result<(), Error> {
+     let res = tokio::task::spawn_blocking(move || {
+         Terminal::open("/dev/tty0").and_then(|t| {
+             t.vt_activate(vt)?;
+@@ -823,8 +1174,14 @@ async fn activate_vt(vt: usize) {
+     })
+     .await;
+     match res {
+-        Ok(Ok(())) => (),
+-        Ok(Err(e)) => eprintln!("hand-off: unable to activate VT {vt}: {e}"),
+-        Err(e) => eprintln!("hand-off: VT activation task failed: {e}"),
++        Ok(Ok(())) => Ok(()),
++        Ok(Err(e)) => Err(format!("unable to activate VT {vt}: {e}").into()),
++        Err(e) => Err(format!("VT activation task failed: {e}").into()),
++    }
++}
++
++fn report(res: Result<(), Error>) {
++    if let Err(e) = res {
++        eprintln!("hand-off: {e}");
+     }
+ }
+diff --git a/greetd/src/server.rs b/greetd/src/server.rs
+index 2972376..c5af3be 100644
+--- a/greetd/src/server.rs
++++ b/greetd/src/server.rs
+@@ -99,6 +99,67 @@ async fn client_handler(ctx: &Context, mut s: UnixStream) -> Result<(), Error> {
+     }
+ }
+ 
++/// Switch user: root's socket next to the hand-off sockets. A system service locks the session on screen and asks
++/// here; greetd itself checks neither rights nor locks.
++fn create_control_listener() -> Option<UnixListener> {
++    const PATH: &str = "/run/greetd-handoff/control.sock";
++    let create = || -> std::io::Result<UnixListener> {
++        std::fs::create_dir_all("/run/greetd-handoff")?;
++        let _ = std::fs::remove_file(PATH);
++        let listener = UnixListener::bind(PATH)?;
++        std::fs::set_permissions(PATH, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
++        Ok(listener)
++    };
++    match create() {
++        Ok(listener) => Some(listener),
++        Err(e) => {
++            eprintln!("switch user is off: unable to listen on {PATH}: {e}");
++            None
++        }
++    }
++}
++
++async fn accept_control(control: Option<&UnixListener>) -> UnixStream {
++    loop {
++        match control {
++            Some(listener) => match listener.accept().await {
++                Ok((stream, _)) => return stream,
++                Err(e) => {
++                    eprintln!("switch user: accept failed: {e}");
++                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
++                }
++            },
++            None => std::future::pending().await,
++        }
++    }
++}
++
++/// One request line per connection, `greeter` or `person <uid>`, answered with `ok` or `error <reason>`.
++async fn control_handler(ctx: &Context, stream: UnixStream) {
++    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
++    let (read, mut write) = stream.into_split();
++    let mut line = String::new();
++    let mut read = BufReader::new(read.take(64));
++    let wait = std::time::Duration::from_secs(5);
++    if !matches!(tokio::time::timeout(wait, read.read_line(&mut line)).await, Ok(Ok(n)) if n > 0) {
++        return;
++    }
++    let mut words = line.split_whitespace();
++    let res = match (words.next(), words.next().map(str::parse), words.next()) {
++        (Some("greeter"), None, None) => ctx.switch_to_greeter().await,
++        (Some("person"), Some(Ok(uid)), None) => ctx.switch_to_person(Uid::from_raw(uid)).await,
++        _ => Err("unknown request".into()),
++    };
++    let answer = match res {
++        Ok(()) => "ok\n".to_string(),
++        Err(e) => {
++            eprintln!("switch user: {}: {e}", line.trim());
++            format!("error {e}\n")
++        }
++    };
++    let _ = write.write_all(answer.as_bytes()).await;
++}
++
+ // Return a TTY path and the TTY/VT number, based on the configured target.
+ //
+ // If the target is VtSelection::Current, return the path to the TTY
+@@ -275,6 +336,12 @@ pub async fn main(config: Config) -> Result<(), Error> {
+ 
+     ctx.create_runfile();
+ 
++    // Switch user only works with hand-off; without the socket nothing offers it.
++    let control = match config.file.terminal.handoff {
++        true => create_control_listener(),
++        false => None,
++    };
++
+     let mut alarm = signal(SignalKind::alarm()).expect("unable to listen for SIGALRM");
+     let mut child = signal(SignalKind::child()).expect("unable to listen for SIGCHLD");
+     let mut term = signal(SignalKind::terminate()).expect("unable to listen for SIGTERM");
+@@ -294,11 +361,15 @@ pub async fn main(config: Config) -> Result<(), Error> {
+             tokio::select! {
+                 _ = child.recv() => ctx.check_children().await.map_err(|e| format!("check_children: {e}"))?,
+                 _ = alarm.recv() => ctx.alarm().await.map_err(|e| format!("alarm: {e}"))?,
+-                _ = ctx.logout_requested() => {
+-                    if let Err(e) = ctx.logout().await {
++                uid = ctx.logout_requested() => {
++                    if let Err(e) = ctx.logout(uid).await {
+                         eprintln!("logout hand-off failed: {e}");
+                     }
+                 }
++                stream = accept_control(control.as_ref()) => {
++                    let control_ctx = ctx.clone();
++                    task::spawn_local(async move { control_handler(&control_ctx, stream).await });
++                }
+                 stream = listener.0.accept() => match stream {
+                     Ok((stream, _)) => {
+                         let client_ctx = ctx.clone();
+-- 
+2.43.0
+

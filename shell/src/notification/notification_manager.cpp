@@ -507,9 +507,12 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
   }
 
   // Suppress immediate duplicate bursts. Later same-content notifications should still be visible. Portal
-  // notifications carry their own key: two keys never share an id.
+  // notifications carry their own key: two keys never share an id. One of the shell with buttons (an alarm, a timer)
+  // answers for its own thing.
+  const bool ownId =
+      origin == NotificationOrigin::Portal || (origin == NotificationOrigin::Internal && !actions.empty());
   for (const auto& existing : std::views::reverse(m_notifications)) {
-    if (origin != NotificationOrigin::Portal
+    if (!ownId
         && hasSameContent(existing, origin, appName, summary, body, sender)
         && now - existing.receivedTime < kImplicitDuplicateWindow) {
       logNotification(existing, "duplicate ignored");
@@ -1316,7 +1319,10 @@ void NotificationManager::loadPersistedHistory() {
   }
   m_historyStore = HistoryStore::Writable;
   if (!m_historyLoaded) {
-    std::erase_if(loaded, [](const NotificationHistoryEntry& entry) { return !shouldRetainHistoryEntry(entry); });
+    // An alarm of the last run has nothing behind its buttons any more: what rang it shows a new one if it still waits.
+    std::erase_if(loaded, [](const NotificationHistoryEntry& entry) {
+      return !shouldRetainHistoryEntry(entry) || isShellAlarm(entry.notification);
+    });
     if (m_historyCleared) {
       loaded.clear();
     }

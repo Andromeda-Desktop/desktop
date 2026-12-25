@@ -39,6 +39,7 @@ class LauncherAppGridAdapter;
 class LauncherStartCardAdapter;
 struct LauncherStartCard;
 class FilesProvider;
+class SnippetProvider;
 class LauncherSectionsAdapter;
 class Renderer;
 class Segmented;
@@ -126,6 +127,7 @@ public:
   // The search sheet is one glass piece: the search line, the list and what stands beside it.
   [[nodiscard]] bool usesGlassPieces() const override { return usesBrowserLayout(); }
   [[nodiscard]] bool pieceIsSheet() const override { return usesBrowserLayout(); }
+  [[nodiscard]] float sheetPieceRadius(float height) const override;
   // proto P19: the pieces grow out of the launcher button and return into it.
   [[nodiscard]] PiecePour piecePour() const override { return {.towardLeft = true, .motion = PourMotion::Scale}; }
   [[nodiscard]] float measureContentHeight(Renderer& renderer, float contentWidth) override;
@@ -199,7 +201,7 @@ private:
   // The actions of the selected result: in the sheet, or as a menu over its row.
   bool openSelectedActions();
   // The actions of a result: beside the list in the search sheet, a context menu at the point in the other layouts.
-  [[nodiscard]] bool openActionsMenu(std::size_t index, float anchorX, float anchorY);
+  [[nodiscard]] bool openActionsMenu(std::size_t index, float anchorX, float anchorY, bool fromKeyboard = false);
   // The search sheet's actions: they take the preview's place and the search field filters them.
   void openActionsPane(std::size_t index);
   [[nodiscard]] bool askingOverGrid() const noexcept;
@@ -244,10 +246,11 @@ private:
   bool handleActionsKey(std::uint32_t sym, std::uint32_t modifiers);
   void syncActionsPane();
   void syncSearchHint();
-  // Opens the launcher's one context menu at a point in panel coordinates.
+  // Opens the launcher's one context menu at a point in panel coordinates. From the keyboard its first row is selected.
   bool openMenu(
       std::vector<ContextMenuControlEntry> entries, float anchorX, float anchorY,
-      std::function<void(const ContextMenuControlEntry&)> onActivate
+      std::function<void(const ContextMenuControlEntry&)> onActivate, bool fromKeyboard = false,
+      std::function<std::optional<std::size_t>(std::uint32_t sym, std::uint32_t modifiers)> rowForKey = {}
   );
   void updateCategoryFilterModel(const std::vector<LauncherCategory>& categories);
   void rebuildCategoryFilter();
@@ -298,6 +301,7 @@ private:
   void syncEmojiStrip();
   [[nodiscard]] bool pillExpanded() const;
   [[nodiscard]] FilesProvider* filesProvider() const;
+  [[nodiscard]] SnippetProvider* snippetProvider() const;
   void showProviderOverview();
   void showSessionActions();
   [[nodiscard]] bool usesBrowserLayout() const;
@@ -472,14 +476,15 @@ private:
     std::size_t current = 0;
     std::size_t first = 0; // first drawn row
     std::string query;     // the search text to put back
-    // The field asks for a nickname or the name of a quicklink, or the next keys pressed (`chord`) become the result's.
-    enum class Asking : std::uint8_t { Nothing, Nickname, Key, Quicklink };
+    // The field asks for a nickname or the name of a quicklink or a snippet, or the next keys pressed (`chord`) become
+    // the result's.
+    enum class Asking : std::uint8_t { Nothing, Nickname, Key, Quicklink, Snippet };
     Asking asking = Asking::Nothing;
     std::string chord;
   };
   ActionsView m_actions;
   std::string m_previewIconPath;
-  static constexpr int kPreviewTextLines = 3;
+  static constexpr int kPreviewTextLines = 4;
   bool m_previewTextShown = false; // the sheet keeps its room for that search
   std::size_t m_kindIndex = 0; // index into kFileKinds
   launcher_view::State<BrowserViewState> m_view;

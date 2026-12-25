@@ -30,6 +30,9 @@ for key in vrr hdr sdr_white tearing workspaces min_workspaces cyclic_workspaces
   [[ -n $(prop_of "$key") ]] || { echo "$key not reported for $output"; "$DESKTOP" properties-state | sed 's/^/  | /'; exit 1; }
 done
 
+expect_prop vrr games
+"$DESKTOP" property-set "$output" vrr fullscreen_any
+expect_prop vrr fullscreen_any
 "$DESKTOP" property-set "$output" vrr fullscreen
 expect_prop vrr fullscreen
 grep -Eq "vrr = [\"']fullscreen[\"']" "$DISPLAYS" || { echo "displays.toml lacks vrr:"; sed 's/^/  | /' "$DISPLAYS"; exit 1; }

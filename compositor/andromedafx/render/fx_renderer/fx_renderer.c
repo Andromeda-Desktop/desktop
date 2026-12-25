@@ -111,6 +111,7 @@ static inline void free_shaders(struct fx_renderer* renderer) {
   glDeleteProgram(renderer->shaders.tex_persp_body_rgbx.program);
   glDeleteProgram(renderer->shaders.output.program);
   glDeleteProgram(renderer->shaders.box_shadow.program);
+  glDeleteProgram(renderer->shaders.box_shadow_baked.program);
   glDeleteProgram(renderer->shaders.box_shadow_persp.program);
   glDeleteProgram(renderer->shaders.blur1.program);
   glDeleteProgram(renderer->shaders.blur2.program);
@@ -121,6 +122,8 @@ static inline void free_shaders(struct fx_renderer* renderer) {
   glDeleteProgram(renderer->shaders.blur2_with_effects_composite_corners.blur.base.program);
   glDeleteProgram(renderer->shaders.tex_effects_flares_rgba.program);
   glDeleteProgram(renderer->shaders.tex_effects_flares_rgbx.program);
+  glDeleteProgram(renderer->shaders.tex_content_rgbx.program);
+  glDeleteProgram(renderer->shaders.tex_content_effects_rgbx.program);
   glDeleteProgram(renderer->shaders.blur2_composite_flares.blur.base.program);
   glDeleteProgram(renderer->shaders.blur2_with_effects_composite_flares.blur.base.program);
   glDeleteProgram(renderer->shaders.blur2_glass_composite.blur.base.program);
@@ -130,10 +133,11 @@ static inline void free_shaders(struct fx_renderer* renderer) {
   glDeleteProgram(renderer->shaders.blur2_glass_composite_interior.blur.base.program);
   glDeleteProgram(renderer->shaders.blur2_with_effects_glass_composite_interior.blur.base.program);
   for (int source = GLASS_FINISHED; source <= GLASS_TONED; ++source) {
-    for (int part = GLASS_WHOLE; part <= GLASS_INTERIOR; ++part) {
+    for (int part = GLASS_WHOLE; part <= GLASS_MAPPED; ++part) {
       glDeleteProgram(renderer->shaders.glass[source][part].program);
     }
   }
+  glDeleteProgram(renderer->shaders.glass_outline.program);
   glDeleteProgram(renderer->effect_light_program);
   pop_fx_debug(renderer);
 }
@@ -296,6 +300,26 @@ GLuint fx_renderer_get_buffer_fbo(struct wlr_renderer* wlr_renderer, struct wlr_
 
   wlr_egl_restore_context(&prev_ctx);
   return fbo;
+}
+
+bool fx_renderer_read_display_pixel_for_test(
+    struct wlr_renderer* wlr_renderer, struct wlr_buffer* buffer, int x, int y, uint8_t rgb[3]
+) {
+  struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
+  const GLuint fbo = fx_renderer_get_buffer_fbo(wlr_renderer, buffer);
+  struct wlr_egl_context previous;
+  if (fbo == 0 || !wlr_egl_make_current(renderer->egl, &previous)) {
+    return false;
+  }
+  uint8_t rgba[4] = {0};
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+  // A pass projects with FLIPPED_180, so GL row y is buffer row y.
+  glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+  const bool ok = glGetError() == GL_NO_ERROR;
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  wlr_egl_restore_context(&previous);
+  memcpy(rgb, rgba, 3);
+  return ok;
 }
 
 static struct wlr_render_timer* fx_render_timer_create(struct wlr_renderer* wlr_renderer) {
@@ -513,6 +537,13 @@ bool fx_renderer_work_pending(struct wlr_renderer* wlr_renderer) {
   return renderer->render_thread != NULL && fx_render_thread_work_pending(renderer->render_thread);
 }
 
+void fx_renderer_expect_frames(struct wlr_renderer* wlr_renderer) {
+  struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
+  if (renderer->render_thread != NULL) {
+    fx_render_thread_expect_frames(renderer->render_thread);
+  }
+}
+
 void fx_renderer_cancel_kick(struct wlr_renderer* wlr_renderer, void (*done)(void* data, bool ok), void* data) {
   struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
   if (renderer->render_thread != NULL) {
@@ -678,7 +709,8 @@ static bool link_shaders(struct fx_renderer* renderer) {
   }
 
   // box shadow shader
-  if (!link_box_shadow_program(&renderer->shaders.box_shadow)) {
+  if (!link_box_shadow_program(&renderer->shaders.box_shadow, false)
+      || !link_box_shadow_program(&renderer->shaders.box_shadow_baked, true)) {
     wlr_log(WLR_ERROR, "Could not link box shadow shader");
     goto error;
   }
@@ -708,6 +740,10 @@ static bool link_shaders(struct fx_renderer* renderer) {
   // Joined glass shapes (negative corner radii) only: the flare code slows every other glass draw.
   renderer->shaders.tex_effects_flares_rgba.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_RGBA, true, false, true};
   renderer->shaders.tex_effects_flares_rgbx.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_RGBX, true, false, true};
+  renderer->shaders.tex_content_rgbx.variant =
+      (struct tex_shader_variant){.source = SHADER_SOURCE_TEXTURE_RGBX, .content = true};
+  renderer->shaders.tex_content_effects_rgbx.variant =
+      (struct tex_shader_variant){.source = SHADER_SOURCE_TEXTURE_RGBX, .effects = true, .content = true};
   renderer->shaders.blur2_composite_flares.variant = (struct blur2_composite_variant){false, true, true, false};
   renderer->shaders.blur2_with_effects_composite_flares.variant = (struct blur2_composite_variant){true, true, true, false};
   // Glass nodes: the composite applies the glass block, in place of a full-resolution level plus a tex draw.
@@ -719,15 +755,13 @@ static bool link_shaders(struct fx_renderer* renderer) {
   renderer->shaders.blur2_with_effects_glass_composite_interior.variant =
       (struct blur2_composite_variant){true, true, false, true, true};
   for (int source = GLASS_FINISHED; source <= GLASS_TONED; ++source) {
-    for (int part = GLASS_WHOLE; part <= GLASS_INTERIOR; ++part) {
+    for (int part = GLASS_WHOLE; part <= GLASS_MAPPED; ++part) {
       struct glass_shader* shader = &renderer->shaders.glass[source][part];
       shader->variant.source = (enum glass_source)source;
-      shader->variant.flares = part == GLASS_FLARED;
-      shader->variant.shaped = part == GLASS_SHAPED || part == GLASS_FRONTED;
-      shader->variant.fronted = part == GLASS_FRONTED;
-      shader->variant.interior = part == GLASS_INTERIOR;
+      shader->variant.part = (enum glass_part)part;
     }
   }
+  renderer->shaders.glass_outline.variant.part = GLASS_OUTLINE;
   renderer->shaders.probe_cell.cell = true;
 
   return true;
@@ -753,7 +787,8 @@ struct wlr_renderer* fx_renderer_create_egl(struct wlr_egl* egl) {
     return NULL;
   }
   wlr_renderer_init(&renderer->wlr_renderer, &renderer_impl, WLR_BUFFER_CAP_DMABUF);
-  renderer->wlr_renderer.color_encodings = 0;
+  renderer->wlr_renderer.color_encodings =
+      WLR_COLOR_ENCODING_BT601 | WLR_COLOR_ENCODING_BT709 | WLR_COLOR_ENCODING_BT2020;
   renderer->wlr_renderer.features.input_color_transform = true;
   renderer->wlr_renderer.features.output_color_transform = false;
 
@@ -925,7 +960,7 @@ bool fx_renderer_warm_programs(struct wlr_renderer* wlr_renderer, bool glass_pro
   if (renderer->warmup != NULL) {
     return true;
   }
-  struct program_job jobs[32];
+  struct program_job jobs[40];
   size_t count = 0;
   struct tex_shader* tex[] = {
       &renderer->shaders.tex_rgba,
@@ -942,9 +977,12 @@ bool fx_renderer_warm_programs(struct wlr_renderer* wlr_renderer, bool glass_pro
   }
   // The level sources first: the bar and the dock draw with them in the first frames.
   for (int source = GLASS_TONED; glass_programs && source >= GLASS_FINISHED; --source) {
-    for (int part = GLASS_WHOLE; part <= GLASS_INTERIOR; ++part) {
+    for (int part = GLASS_WHOLE; part <= GLASS_MAPPED; ++part) {
       jobs[count++] = (struct program_job){warm_glass, &renderer->shaders.glass[source][part]};
     }
+  }
+  if (glass_programs) {
+    jobs[count++] = (struct program_job){warm_glass, &renderer->shaders.glass_outline};
   }
   struct blur2_composite_shader* glass[] = {
       &renderer->shaders.blur2_glass_composite,
@@ -960,6 +998,8 @@ bool fx_renderer_warm_programs(struct wlr_renderer* wlr_renderer, bool glass_pro
   if (glass_programs) {
     jobs[count++] = (struct program_job){warm_probe, &renderer->shaders.probe_point};
     jobs[count++] = (struct program_job){warm_probe, &renderer->shaders.probe_cell};
+    jobs[count++] = (struct program_job){warm_tex, &renderer->shaders.tex_content_rgbx};
+    jobs[count++] = (struct program_job){warm_tex, &renderer->shaders.tex_content_effects_rgbx};
   }
   assert(count <= sizeof(jobs) / sizeof(jobs[0]));
   renderer->warmup = program_warmup_start(renderer->egl, jobs, count);

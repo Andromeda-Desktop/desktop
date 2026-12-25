@@ -2,6 +2,7 @@
 // overrides are written to overrides.toml by a hand-listed serializer, so a field it forgets reads
 // back as its default the next time the config loads.
 
+#include "async_file_wait.h"
 #include "config/color_spec.h"
 #include "config/config_service.h"
 #include "config/config_types.h"

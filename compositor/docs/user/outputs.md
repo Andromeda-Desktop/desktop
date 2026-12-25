@@ -38,10 +38,11 @@ Andromeda first uses the first remaining enabled output in its internal output o
 | `scale`                                    | float                             | `1.0`        | Output scale from 0.25 to 4.0.                                                                  |
 | `mirror` | string | unset | Show another output instead of joining the desktop. Takes the other output's connector or descriptor. |
 | `transform`                                | string                            | `"normal"`   | Rotation or reflection.                                                                         |
-| `vrr`                                      | string                            | `"disabled"` | Variable refresh rate policy.                                                                   |
+| `vrr`                                      | string                            | `"games"`    | Variable refresh rate policy.                                                                   |
 | `tearing`                                  | bool                              | `false`      | Allow eligible fullscreen windows to use asynchronous page flips.                               |
 | `direct_scanout`                           | bool                              | `true`       | Allow eligible fullscreen buffers to bypass composition.                                        |
 | `hdr`                                      | string                            | `"off"`      | HDR activation policy.                                                                          |
+| `color_profile`                            | string                            | `"none"`     | ICC profile that corrects colors for the display: a path, or `"display"`.                       |
 | `sdr_white`                                | float                             | `203`        | SDR reference white in cd/m² while HDR is active.                                               |
 | `sdr_transfer`                             | string                            | `"gamma22"`  | Transfer curve for untagged SDR on HDR outputs: `"gamma22"` or `"srgb"`.                        |
 | `bit_depth`                                | int                               | `8`          | Render bit depth for SDR output: `8` or `10`.                                                   |
@@ -50,6 +51,8 @@ Andromeda first uses the first remaining enabled output in its internal output o
 | `cyclic_workspaces`                        | bool                              | `false`      | Wrap a workspace step around the ends of the inventory.                                         |
 | `workspace_axis`                           | string                            | `"vertical"` | Workspace arrangement axis.                                                                     |
 | `lid_close`                                | string                            | `"keep"`     | Built-in panels: `"disable"` takes the panel off the desktop while the lid is closed, `"keep"` leaves it on. |
+| `auto_rotate`                              | string                            | `"tablet"`   | Built-in panels: turn with the computer while it is used as a `"tablet"`, `"always"` or `"never"`. |
+| `rotation_lock`                            | string                            | unset        | Built-in panels: hold a panel that would turn by itself at this `transform`.                    |
 | `layout.scrolling.default_extent_fraction` | float                             | inherited    | Initial scrolling-column extent on this output, 0.1 to 4.0.                                     |
 | `screen_effect`                            | string                            | inherited    | Replace `effects.screen` with a screen preset or pool, or `"off"` to disable it on this output. |
 
@@ -116,6 +119,24 @@ Omit `position` to place outputs automatically from left to right. Explicitly po
 
 Accepted values are `normal`, `90`, `180`, `270`, `flipped`, `flipped-90`, `flipped-180`, and `flipped-270`.
 
+### Turn with the computer
+
+A built-in panel (`eDP`, `LVDS` or `DSI`) of a computer with an orientation sensor turns so that the picture stays upright. Touch and a pen on that panel turn with it, and displays placed right of or below it stay next to it. On a computer without such a sensor nothing changes.
+
+`auto_rotate` accepts:
+
+| Value      | Behavior                                                                                                              |
+| ---------- | --------------------------------------------------------------------------------------------------------------------- |
+| `"tablet"` | Turn while the computer is used as a tablet: folded back, or, without a switch that reports it, a touchscreen with no mouse or touchpad. |
+| `"always"` | Turn in laptop use too.                                                                                               |
+| `"never"`  | Keep the transform set for the panel.                                                                                 |
+
+A turn is not saved: back in laptop use the panel shows the transform you set. A transform you apply by hand while it is turned holds until the computer turns again.
+
+`rotation-lock-toggle` holds the panel as it is and lets it turn again. The bundled configuration binds it to the rotation lock key (`XF86RotationLockToggle`) that some of these computers have. The lock is saved as `rotation_lock`.
+
+The sensor is read only while the panel can turn and is lit. With two built-in panels on the desktop neither turns, because nothing says which one the sensor belongs to.
+
 ### Direct scanout
 
 Direct scanout can reduce composition work for eligible fullscreen applications. Disable it if fullscreen content causes corruption, black frames, or flicker:
@@ -178,6 +199,16 @@ When it is inactive, the reason is the first condition that ruled it out:
 | `rejected`         | The display driver refused the buffer, for instance its format or modifier.                                                    |
 | `debug_damage`     | Damage highlighting is on.                                                                                                     |
 
+### Games without a frame limit
+
+A fullscreen game that draws more frames than the display shows gets its newest frame shown: Andromeda waits until about
+1.5 ms before the display refreshes and takes the frame that is newest then, instead of the one that was newest a refresh
+earlier. This works while the game is [scanned out directly](#direct-scanout) at a fixed refresh rate. Games limited to
+the refresh rate by V-Sync are shown as before. If a display does not make it in time, Andromeda leaves it more time, and
+then stops for that game. `andromeda outputs --json` reports it under `direct_scanout.late_latch`.
+
+Set `ANDROMEDA_LATE_LATCH=0` before starting Andromeda to turn this off.
+
 ### Variable refresh rate
 
 `vrr` accepts:
@@ -187,6 +218,12 @@ When it is inactive, the reason is the first condition that ruled it out:
 | `"disabled"`   | Never enable adaptive sync.                                   |
 | `"always"`     | Keep adaptive sync enabled when supported.                    |
 | `"fullscreen"` | Enable it while the active workspace has a fullscreen window. |
+| `"fullscreen_any"` | Enable it while any workspace of the output has a fullscreen window. |
+| `"games"`      | Enable it while a game is fullscreen on the active workspace. |
+
+With `"games"`, the default, the display shows each frame of a game when it is ready, so a game that draws fewer frames
+than the display can show looks smoother. Where a display has to go blank to switch, it stays at its fixed rate; choose
+`"fullscreen"` to accept that.
 
 ```toml
 [output.DP-1]
@@ -271,6 +308,33 @@ Window captures, including portal window previews, honor the client's committed 
 Existing gamma-control clients, including Night Light tools, can adjust white point and brightness while HDR remains enabled. Andromeda uses each gamma ramp's white endpoint to adjust the image in linear light before PQ encoding. This retains HDR highlight headroom instead of clipping highlights to SDR white, though warming the image deliberately changes its colors and channel brightness.
 
 Custom gamma-curve calibration applies only in SDR. Andromeda keeps the client's latest full gamma table and restores it when the output returns to SDR. An HDR white-point adjustment applies to the whole display, including the cursor, and requires composition while active. SDR screenshots and recordings exclude this adjustment.
+
+### Color profile
+
+`color_profile` corrects colors for one display. Without it, a display with a wide color range shows ordinary content too vivid, and a display that leans blue or yellow keeps that tint in every photo.
+
+| Value       | Effect                                                                                                    |
+| ----------- | --------------------------------------------------------------------------------------------------------- |
+| `"none"`    | Colors go to the display as they are. The default.                                                         |
+| `"display"` | Use the colors the display describes itself. Not every display does, and few describe themselves exactly. |
+| a path      | The display's ICC profile, from its maker or measured. The path starts with `/` or `~`.                   |
+
+```toml
+[output.eDP-1]
+color_profile = "~/.local/share/icc/laptop-panel.icc"
+```
+
+Desktop content is taken as sRGB with gamma 2.2 and converted to the profile, with black and white staying the display's own. Calibration curves stored in the profile (`vcgt`) apply too, so no separate calibration loader is needed. Profiles of display and color space class for RGB work, with matrices or with tables.
+
+- Translucency and blur look the same with a profile, because it applies after they are drawn.
+- Screenshots, recordings and shared screens keep the plain colors. A mirror gets the profile of the display it is on.
+- Night light works on top of the profile.
+- While the display shows HDR the profile waits: an HDR display receives standard colors and corrects them itself. It returns with SDR.
+- Direct scanout and overlay planes are off on a display with a profile, so fullscreen games are composited.
+- The hardware cursor is not corrected.
+- Colors outside sRGB are shown at the edge of sRGB.
+
+The change applies on reload. `andromeda color` reports the profile in use and why a file cannot be used. After replacing a file under the same name, set another profile and then this one again.
 
 ### Bit depth
 

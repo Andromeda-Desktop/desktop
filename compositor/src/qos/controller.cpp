@@ -490,7 +490,9 @@ namespace andromeda::qos {
       inputs.background = app.windows == 0 && snapshot.freezeBackgroundApps;
       inputs.busService = registry().busNames.contains(scope.appId);
       const bool exempt = qos::exempt(inputs);
-      const Power power{.profile = m_battery ? m_battery->profile() : Profile::Balanced, .onBattery = onBattery()};
+      const Power power{
+          .profile = m_battery ? m_battery->profile() : Profile::Balanced, .onBattery = onBattery(), .game = snapshot.game
+      };
       // Optimize off: a Normal app keeps the visible tier; its own rule and system-health holds still apply.
       const Decision policy = snapshot.optimizeBackgroundApps || inputs.rule != Rule::Normal || inputs.background
           ? scope.policy.update(inputs, power, now)

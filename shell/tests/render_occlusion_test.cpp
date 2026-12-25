@@ -1,5 +1,5 @@
-// Model test: a damage repaint (repaint passes, occlusion cull, rounded-clip stencil skip) must give the same pixels
-// as a full repaint of the same scene, for random scenes and random edits.
+// Model test: a damage repaint (repaint passes, occlusion cull, rounded clips skipped away from corners) must give the
+// same pixels as a full repaint of the same scene, for random scenes and random edits.
 #include "render/core/color.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
@@ -80,7 +80,7 @@ namespace {
     RoundedRectStyle style = randomStyle(rng);
     style.fill.a = 1.0F;
     if (chance(rng, 0.4F)) {
-      style.radius = Radii(0.0F); // a square card under a rounded group clip needs the clip's stencil
+      style.radius = Radii(0.0F); // a square card under a rounded group clip needs the clip
     } else if (chance(rng, 0.5F)) {
       // Whole-node damage carries 16 px of slack: only a large corner leaves a gap a repaint inside the card reaches.
       style.radius = Radii(std::min(pick(rng, 40.0F, 120.0F), std::min(card->width(), card->height()) / 2.0F));
@@ -288,6 +288,9 @@ int main() {
     current = std::move(fresh);
     Scene& scene = *current;
     partial.forgetPixels(); // as Surface::setSceneRoot does for a new root
+    if (seed % 2 == 1) {
+      scene.root.clearDirty(); // as Surface does while it holds the first frame for a picture
+    }
     render(context, partial, scene.root);
     for (int step = 0; step < kEdits; ++step) {
       edit(rng, scene);

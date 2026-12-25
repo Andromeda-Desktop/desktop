@@ -3,6 +3,7 @@
 #include "input/dictation.h"
 #include "input/hover_click.h"
 #include "input/key_assist.h"
+#include "protocols/action_trail.h"
 #include "server/action_grants.h"
 #include "server/utility_shortcut.h"
 #include "util/tracked.h"
@@ -44,6 +45,9 @@ namespace andromeda {
     void sendDragEnded(uint32_t id, bool dropped, bool alt, wl_client* source);
     // False when no shell is bound. An Input command reaches a version 8 shell as user_action with a fresh grant.
     bool sendAction(std::string_view command, KeybindSource source);
+    // Asks the shell for the menu of `view` at a layout point. False when no shell is bound or the window has no menu: a
+    // sheet belongs to its parent.
+    bool showWindowMenu(const View& view, double lx, double ly);
     void cancelUtilityShortcut();
     // False when no bound shell speaks version 2.
     bool sendBell(std::string_view appId);
@@ -215,6 +219,7 @@ namespace andromeda {
     // keysym -> evdev keycode of each key pressed and not yet released.
     std::unordered_map<uint32_t, uint32_t> m_pressedKeys;
     ActionGrants m_grants;
+    trail::Repeats m_actionRepeats;
     UtilityRegistration m_settings;
     UtilityRegistration m_activity;
     UtilityRegistration m_wallpaper;

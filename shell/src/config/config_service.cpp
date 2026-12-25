@@ -1,4 +1,5 @@
 #include "config/config_service.h"
+#include "config/island_lanes.h"
 
 #include "compositors/compositor_detect.h"
 #include "config/atomic_file.h"
@@ -640,6 +641,7 @@ ConfigService::ConfigService(DirectoryWatcher* dirs) : m_dirs(dirs) {
 
   loadOverridesFromFile();
   m_stateStore.load();
+  m_journal.load(m_stateStore.ownerTable(noctalia::config::kChangeJournalOwner), noctalia::config::wallClockMs());
   loadAll();
   setupWatch();
 }
@@ -987,6 +989,7 @@ Config ConfigService::makeDefaultConfig() {
   config.bars.push_back(BarConfig{});
   config.shell.session.actions = defaultSessionPanelActions();
   config.plugins.sources = defaultPluginSources();
+  noctalia::config::seedTaskbarPins(config);
   return config;
 }
 
@@ -1142,30 +1145,7 @@ BarConfig ConfigService::resolveForOutput(const BarConfig& base, const WaylandOu
     break; // first match wins
   }
 
-  if (resolved.islands) {
-    const BarConfig defaults;
-    const std::vector<std::string> previousDefaultEnd = {"tray", "island_network", "island_bluetooth", "island_battery",
-                                                         "notifications", "island_divider", "control_center_button"};
-    // The language button shows only with two typing languages, the on-screen keyboard's only with a touch screen.
-    const std::vector<std::string> defaultEnd = {"tray",           "island_break",         "typing_language",
-                                                 "island_network", "island_bluetooth",     "island_volume",
-                                                 "island_battery", "notifications",        "on_screen_keyboard",
-                                                 "island_divider", "control_center_button"};
-    if (resolved.endWidgets == previousDefaultEnd) {
-      resolved.endWidgets = defaultEnd;
-    }
-    if (resolved.startWidgets == defaults.startWidgets
-        && resolved.centerWidgets == defaults.centerWidgets
-        && resolved.endWidgets == defaults.endWidgets) {
-      // proto bar (concept-c.html:147-150): the clock island in the centre holds date and time.
-      resolved.startWidgets = {"launcher_button", "island_app", "island_divider", "island_workspaces"};
-      // The tray has its own island and shows only while the drawer has items; volume sits with the status symbols.
-      resolved.endWidgets = defaultEnd;
-      if (resolved.widgetSpacing == defaults.widgetSpacing) {
-        resolved.widgetSpacing = static_cast<std::int32_t>(Tokens::componentIslandSymbolGap);
-      }
-    }
-  }
+  island_lanes::resolve(resolved);
   // ui_scale grows the bar: its thickness and its content scale.
   const float scale = std::max(0.1F, uiScale);
   resolved.thickness = static_cast<std::int32_t>(std::lround(static_cast<float>(resolved.thickness) * scale));
@@ -1716,6 +1696,7 @@ void ConfigService::loadConfigFiles() {
     if (sidecarNeedsPersist) {
       toml::table previousOverrides = m_overridesTable;
       m_overridesTable = std::move(effectiveOverrides);
+      const JournalPause pause(*this);
       if (!writeOverridesToFile()) {
         kLog.warn("failed to persist migrated config overrides to {}", m_overridesPath);
         m_overridesTable = std::move(previousOverrides);
@@ -1871,6 +1852,7 @@ void ConfigService::parseConfigTable(
   if (config.idle.behaviors.empty()) {
     config.idle.behaviors = defaultIdleBehaviors();
   }
+  noctalia::config::seedTaskbarPins(config);
 
   // Launcher providers are resolved after the registry pass, once config.shell is
   // populated. Providers that name nothing real (or a disabled plugin, or the fixed

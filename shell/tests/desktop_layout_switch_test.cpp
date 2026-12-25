@@ -39,8 +39,7 @@ namespace {
 
   // A fresh state dir: the last instance's queued override and state writes land first, or they recreate it.
   void resetState(const std::filesystem::path& root) {
-    const std::filesystem::path state = FileUtils::stateDir();
-    expect(waitFileWritten(state / "overrides.toml") && waitFileWritten(state / "state.toml"), "state writes landed");
+    expect(waitWritesLanded(), "state writes landed");
     removeTree(root / "state");
   }
 
@@ -338,6 +337,31 @@ int main() {
         got == expected[std::string(preset)],
         std::format("old windows > {}\n  got  {}\n  want {}", preset, got, expected[std::string(preset)])
     );
+  }
+
+  // The config migrations leave a bar with a changed status group without the tools group and the live capsules: it is
+  // still its layout, and picks from it stay pure.
+  const std::vector<std::pair<std::string_view, std::vector<std::string>>> withoutTools{
+      {"windows",
+       {"tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock",
+        "notifications", "show_desktop"}},
+      {"macos", {"tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"}},
+  };
+  for (const auto& [from, end] : withoutTools) {
+    for (const std::string_view preset : presets) {
+      resetState(root);
+      ConfigService config;
+      std::map<std::string, std::string> compositor;
+      expect(config.setOverrides(own), "own bar writes");
+      pick(config, from, compositor);
+      expect(config.setOverrides({{{"bar", "default", "end"}, end}}), "row without tools");
+      pick(config, preset, compositor);
+      const std::string got = barState(config.config());
+      expect(
+          got == expected[std::string(preset)],
+          std::format("{} without tools > {}\n  got  {}\n  want {}", from, preset, got, expected[std::string(preset)])
+      );
+    }
   }
 
   // Bars saved with the v1 rows still read as their preset: every pick from them clears the row like from v2.

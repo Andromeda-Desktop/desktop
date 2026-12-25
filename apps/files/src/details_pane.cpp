@@ -207,7 +207,8 @@ void DetailsPane::fill() {
     if (m_facts && m_facts->card && !m_facts->card->rows.empty()) {
       const auto& value = *m_facts->card;
       m_root->addChild(value.build(previewW, kPreviewHeight * s, s, "files.details"));
-      kLog.debug("details {} text-card {}", path.filename().string(), value.style);
+      kLog.debug("details {} text-card {}", Private{path.filename().string()},
+                 value.style);
       return;
     }
     const bool image = info && info->contentType.starts_with("image/");
@@ -219,7 +220,7 @@ void DetailsPane::fill() {
                             .fill = colorSpecFromRole(ColorRole::Fill1), .radius = Style::scaledRadius(Tokens::radiusR12, s),
                             .height = kPreviewHeight * s});
     if (info) {
-      kLog.debug("details {} icon", path.filename().string());
+      kLog.debug("details {} icon", Private{path.filename().string()});
       card->addChild(std::make_unique<FileIconNode>(*info, path, m_thumbnails, kPreviewIcon * s));
     }
     m_root->addChild(std::move(card));
@@ -272,7 +273,8 @@ void DetailsPane::fill() {
     const MediaInfo& media = f.media;
     if (media.size) {
       kv(i18n::tr("files.details.dimensions"), std::format("{} × {}", media.size->first, media.size->second));
-      kLog.debug("details {} {}x{}", path.filename().string(), media.size->first, media.size->second);
+      kLog.debug("details {} {}x{}", Private{path.filename().string()},
+                 media.size->first, media.size->second);
     }
     if (media.seconds) {
       kv(i18n::tr("files.details.duration"), formatDuration(*media.seconds));

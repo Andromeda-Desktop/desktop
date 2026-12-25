@@ -1,4 +1,4 @@
-// The Text in Pictures page (docs/copy-text.md) and its row on the Screenshots and Recording page.
+// Text in pictures (docs/copy-text.md), under the screenshots of the Apps and tools page.
 #include "models/model_text.h"
 #include "picture_text/picture_text_models.h"
 #include "shell/settings/settings_content_common.h"
@@ -53,20 +53,6 @@ namespace settings::registry_detail {
       return;
     }
     const auto& cfg = ctx.cfg.shell.pictureText;
-    const auto openPage = ctx.env.openPage;
-
-    if (openPage) {
-      ctx.entries.push_back(makeEntry(
-          Screenshot, "~text-in-pictures", tr("settings.pages.text-in-pictures"), {}, {},
-          PageLinkSetting{
-              .id = "screenshot.text_in_pictures_page",
-              .value = {},
-              .open = [openPage] { openPage("text-in-pictures", {}); },
-          },
-          "ocr copy text picture"
-      ));
-    }
-
     const auto toggle = [&](const char* labelKey, const char* key, bool value) {
       ctx.entries.push_back(makeEntry(
           TextInPictures, "picture-text-copy", tr(labelKey), {}, {"shell", "picture_text", key}, ToggleSetting{value},

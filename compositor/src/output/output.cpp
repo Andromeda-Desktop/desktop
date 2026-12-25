@@ -52,6 +52,7 @@ extern "C" {
 #include <andromedafx/render/effect.h>
 #include <andromedafx/render/frame_stats.h>
 #include <wlr/interfaces/wlr_buffer.h>
+#include <wlr/interfaces/wlr_output.h>
 #include <wlr/util/transform.h>
 }
 
@@ -65,6 +66,7 @@ extern "C" {
 #include <ctime>
 #include <drm_fourcc.h>
 #include <format>
+#include <unistd.h>
 
 #ifdef TRACY_ENABLE
 #include <set>
@@ -172,7 +174,7 @@ namespace andromeda {
     }
 
     // The workspace's first mapped window in layout or client fullscreen, other than `ignored`.
-    const View* fullscreenViewOf(const Workspace* workspace, const View* ignored = nullptr) {
+    View* fullscreenViewOf(const Workspace* workspace, const View* ignored = nullptr) {
       if (workspace == nullptr) {
         return nullptr;
       }
@@ -232,6 +234,11 @@ namespace andromeda {
       kLog.error("output '{}': failed to create scene output", m_output->name);
       std::abort();
     }
+    m_sceneOutput->request_tick = [](wlr_output* output) {
+      if (auto* owner = static_cast<Output*>(output->data)) {
+        owner->requestTick();
+      }
+    };
     m_foreignPlanes = foreignPlanes(m_output);
     if (wlr_output_is_drm(m_output)) {
       kLog.info("output '{}': {} planes left by the previous master", m_output->name, m_foreignPlanes.size());
@@ -248,6 +255,7 @@ namespace andromeda {
       wl_event_source_timer_update(m_heldFrameTimer, 3000);
     }
     applyDirectScanoutConfig();
+    applyColorProfileConfig();
 
     m_frame.connect(&m_output->events.frame, this, onFrame);
 
@@ -264,6 +272,7 @@ namespace andromeda {
     m_backdropTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onBackdropTimer, this);
     m_directScanoutTimer =
         wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onDirectScanoutTimer, this);
+    m_settleTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onSettleTimer, this);
 
     applyCursorConfig();
     m_createdMode = m_server->pendingOutputMode();
@@ -639,10 +648,42 @@ namespace andromeda {
     wlr_output_schedule_frame(m_output);
   }
 
+  bool Output::applyColorProfileConfig() {
+    const OutputRule* rule = findOutputRule(config(), identity());
+    const std::string_view setting = rule != nullptr ? std::string_view(rule->colorProfile) : std::string_view();
+    if (setting == m_colorProfile.setting && profileFile(setting) == m_colorProfile.file) {
+      return false;
+    }
+    m_colorProfile = loadColorProfile(setting, m_output->default_primaries);
+    if (!m_colorProfile.error.empty()) {
+      kLog.warn("output '{}': no color profile: {}", m_output->name, m_colorProfile.error);
+    } else if (!setting.empty()) {
+      kLog.info("output '{}': color profile {}", m_output->name, m_colorProfile.name.empty() ? setting : m_colorProfile.name);
+    }
+    wlr_scene_output_damage_all(m_sceneOutput);
+    m_mirrorDirty = true;
+    wlr_output_schedule_frame(m_output);
+    return true;
+  }
+
+  std::optional<std::array<uint8_t, 3>> Output::displayPixelForTest(int x, int y) const {
+    std::array<uint8_t, 3> rgb{};
+    if (m_lastFrame == nullptr || x < 0 || y < 0 || x >= m_lastFrame->width || y >= m_lastFrame->height
+        || !fx_renderer_context_home(m_server->renderer())
+        || !fx_renderer_read_display_pixel_for_test(m_server->renderer(), m_lastFrame, x, y, rgb.data())) {
+      return std::nullopt;
+    }
+    return rgb;
+  }
+
+  bool Output::describesColors() const { return usablePrimaries(m_output->default_primaries); }
+
+  wlr_color_transform* Output::displayTransform(bool hdr) const { return hdr ? nullptr : m_colorProfile.transform.get(); }
+
+  bool Output::frameRead() const { return m_zoom.magnifies() || m_mirrorTargets > 0 || themeCapturing(); }
+
   void Output::applyDirectScanoutConfig() {
-    // Zoom, a mirror and the theme fade read the frame back, so everything on screen has to be composited into it.
-    const bool frameRead = m_zoom.magnifies() || m_mirrorTargets > 0 || themeCapturing();
-    wlr_scene_output_set_direct_scanout_enabled(m_sceneOutput, !frameRead && configuredDirectScanoutEnabled());
+    wlr_scene_output_set_direct_scanout_enabled(m_sceneOutput, !frameRead() && configuredDirectScanoutEnabled());
     const OutputRule* rule = findOutputRule(config(), identity());
     wlr_scene_output_set_overlay_planes_enabled(m_sceneOutput, rule == nullptr || rule->overlayPlanes);
   }
@@ -874,7 +915,11 @@ namespace andromeda {
         scaleStaged = true;
       }
       if (rule != nullptr && rule->transform) {
-        wlr_output_state_set_transform(&state, static_cast<wl_output_transform>(*rule->transform));
+        const auto chosen = static_cast<wl_output_transform>(*rule->transform);
+        if (m_turn) {
+          m_chosenTransform = chosen;
+        }
+        wlr_output_state_set_transform(&state, m_turn.value_or(chosen));
       }
     }
 
@@ -1185,6 +1230,11 @@ namespace andromeda {
       m_gammaDirty = false;
     }
     const bool hdrIsActive = hdrActive();
+    if (hdrIsActive != std::exchange(m_colorProfileWaits, hdrIsActive) && !m_colorProfile.setting.empty()) {
+      if (DesktopOutputManager* manager = m_server->desktopOutputManager()) {
+        manager->outputPropertiesChanged(*this);
+      }
+    }
     if (hdrIsActive) {
       m_hdrAvailable = true;
       setHdrFallbackReason({});
@@ -1269,7 +1319,9 @@ namespace andromeda {
 
     const int captureLocks = captureRenderLocks(externalRenderLocks());
     wlr_scene_output_state_options sceneOptions{};
-    sceneOptions.capture_sdr = targetHdr && captureLocks > 0;
+    sceneOptions.color_transform = displayTransform(targetHdr);
+    // Whatever reads a corrected frame back (a capture, a mirror, the zoom, a held frame) corrects it again or not at all.
+    sceneOptions.capture_sdr = sceneOptions.color_transform != nullptr || (targetHdr && captureLocks > 0);
     sceneOptions.effect_capture_pending = effectCapturePending(captureLocks);
     m_effectCaptureBuilt = sceneOptions.effect_capture_pending;
     sceneOptions.hide_capture_excluded = prepareCaptureExclusion();
@@ -1391,26 +1443,42 @@ namespace andromeda {
       applyMode(mode->width, mode->height, mode->refreshMHz);
     }
     resumeConfiguredRun();
-    if (dirty) {
-      wlr_output_schedule_frame(m_output);
-    }
+    submitEnded(dirty);
   }
 
   bool Output::configuredVrrEnabled() const {
     const OutputRule* rule = findOutputRule(config(), identity());
-    const VrrMode outputMode = rule != nullptr ? rule->vrr : VrrMode::Disabled;
-    const bool fullscreen =
-        outputMode == VrrMode::FullscreenAny ? hasFullscreenViewOnAnyWorkspace() : hasFullscreenView();
+    const VrrMode outputMode = rule != nullptr ? rule->vrr : OutputRule{}.vrr;
+    const bool fullscreen = outputMode == VrrMode::FullscreenAny ? hasFullscreenViewOnAnyWorkspace()
+        : outputMode == VrrMode::Games                           ? fullscreenGame() != nullptr
+                                                                 : hasFullscreenView();
 
-    std::optional<VrrMode> focusedMode;
-    bool focusedFullscreen = false;
-    if (wlr_surface* surface = m_server->seat()->wlr()->keyboard_state.focused_surface) {
-      if (View* view = View::fromSurface(surface); view != nullptr && view->mapped() && view->currentOutput() == this) {
-        focusedMode = view->resolvedRules().vrr;
-        focusedFullscreen = view->currentFullscreen() || view->scheduledFullscreen();
-      }
-    }
-    return effectiveVrrEnabled(outputMode, fullscreen, focusedMode, focusedFullscreen);
+    View* focused = focusedView();
+    return effectiveVrrEnabled(
+        outputMode, fullscreen, focused != nullptr ? focused->resolvedRules().vrr : std::nullopt,
+        focused != nullptr && (focused->currentFullscreen() || focused->scheduledFullscreen())
+    );
+  }
+
+  View* Output::focusedView() const {
+    wlr_surface* surface = m_server->seat()->wlr()->keyboard_state.focused_surface;
+    View* view = surface != nullptr ? View::fromSurface(surface) : nullptr;
+    return view != nullptr && view->mapped() && view->currentOutput() == this ? view : nullptr;
+  }
+
+  // Some drivers (i915 on eDP) only accept a VRR_ENABLED change as part of a modeset, which blanks the display. Nobody
+  // asked for that at every start of a game, so the "games" policy turns it on only where that is not needed. Whoever
+  // chose another policy, for the output or with a window rule, asked for it, and turning it off always goes through.
+  bool Output::vrrMayBlank(bool enabled) const {
+    const OutputRule* rule = findOutputRule(config(), identity());
+    View* focused = focusedView();
+    return !enabled
+        || (rule != nullptr ? rule->vrr : OutputRule{}.vrr) != VrrMode::Games
+        || (focused != nullptr && focused->resolvedRules().vrr.has_value());
+  }
+
+  bool Output::vrrRejected(bool enabled) const {
+    return m_vrrRejected == enabled && (m_vrrRejectedWithMode || !vrrMayBlank(enabled));
   }
 
   bool Output::hasFullscreenView(const View* ignored) const {
@@ -1470,6 +1538,14 @@ namespace andromeda {
     return candidate != m_server->views().end() ? candidate->get() : nullptr;
   }
 
+  View* Output::fullscreenGame() const {
+    if (!m_output->enabled || m_workspaceGroup == nullptr) {
+      return nullptr;
+    }
+    View* view = fullscreenViewOf(m_workspaceGroup->active());
+    return view != nullptr && view->game() ? view : nullptr;
+  }
+
   void Output::updateHdr() {
     std::optional<std::string> app;
     if (const View* view = fullscreenViewOf(m_workspaceGroup != nullptr ? m_workspaceGroup->active() : nullptr)) {
@@ -1500,6 +1576,7 @@ namespace andromeda {
       scheduleFullFrame();
     }
     m_server->updateColorPreferences();
+    m_server->updateGame();
   }
 
   void Output::onViewRemoved(const View* view) {
@@ -1524,7 +1601,7 @@ namespace andromeda {
       m_vrrRejected.reset();
       return;
     }
-    if (m_vrrRejected == enabled) {
+    if (vrrRejected(enabled)) {
       return;
     }
 
@@ -1536,16 +1613,16 @@ namespace andromeda {
 
   std::optional<bool> Output::addVrrChange(wlr_output_state& state) {
     const bool enabled = configuredVrrEnabled();
-    if (enabled == (m_output->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED) || m_vrrRejected == enabled) {
+    if (enabled == (m_output->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED) || vrrRejected(enabled)) {
       return std::nullopt;
     }
     wlr_output_state_set_adaptive_sync_enabled(&state, enabled);
     if (wlr_output_test_state(m_output, &state)) {
       return enabled;
     }
-    // Some drivers (i915 on eDP) only accept a VRR_ENABLED change as part of a modeset.
     const bool hadMode = (state.committed & WLR_OUTPUT_STATE_MODE) != 0;
-    if (!hadMode && m_output->current_mode != nullptr) {
+    const bool mayBlank = vrrMayBlank(enabled);
+    if (!hadMode && mayBlank && m_output->current_mode != nullptr) {
       wlr_output_state_set_mode(&state, m_output->current_mode);
       if (wlr_output_test_state(m_output, &state)) {
         return enabled;
@@ -1558,6 +1635,7 @@ namespace andromeda {
         enabled ? "enable" : "disable"
     );
     m_vrrRejected = enabled;
+    m_vrrRejectedWithMode = mayBlank;
     return std::nullopt;
   }
 
@@ -1567,7 +1645,9 @@ namespace andromeda {
     if (rule == nullptr || !rule->position) {
       return wlr_output_layout_add_auto(layout, m_output);
     }
-    wlr_box box{.x = (*rule->position)[0], .y = (*rule->position)[1], .width = 0, .height = 0};
+    wlr_box box{
+        .x = (*rule->position)[0] + m_turnShift[0], .y = (*rule->position)[1] + m_turnShift[1], .width = 0, .height = 0
+    };
     wlr_output_effective_resolution(m_output, &box.width, &box.height);
     // Joining on top of another output (a saved position shared with a former mirror source) would stack the two.
     const bool joining = wlr_output_layout_get(layout, m_output) == nullptr;
@@ -1675,6 +1755,11 @@ namespace andromeda {
       // output management must therefore bring the connector up.
       m_dpmsOff = false;
     }
+  }
+
+  void Output::setTurn(std::optional<wl_output_transform> turn, wl_output_transform chosen) {
+    m_turn = turn;
+    m_chosenTransform = chosen;
   }
 
   void Output::applyOutputManagerLayout(int x, int y) {
@@ -2033,9 +2118,14 @@ namespace andromeda {
       m_mirrorSource->detachMirrorTarget();
     }
     forgetFrame();
+    m_lateLatchTimer.reset();
     if (m_frameRetryTimer != nullptr) {
       wl_event_source_remove(m_frameRetryTimer);
       m_frameRetryTimer = nullptr;
+    }
+    if (m_tickTimer != nullptr) {
+      wl_event_source_remove(m_tickTimer);
+      m_tickTimer = nullptr;
     }
     if (m_backdropTimer != nullptr) {
       wl_event_source_remove(m_backdropTimer);
@@ -2050,9 +2140,9 @@ namespace andromeda {
       wl_event_source_remove(m_directScanoutTimer);
       m_directScanoutTimer = nullptr;
     }
-    if (m_fadeBufferTimer != nullptr) {
-      wl_event_source_remove(m_fadeBufferTimer);
-      m_fadeBufferTimer = nullptr;
+    if (m_settleTimer != nullptr) {
+      wl_event_source_remove(m_settleTimer);
+      m_settleTimer = nullptr;
     }
     if (m_animationRenderLocked) {
       wlr_output_lock_attach_render(m_output, false);
@@ -2297,11 +2387,60 @@ namespace andromeda {
   }
 
   void Output::onFrame(Output* self, void* /*data*/) {
-    self->m_stallProbe.frameStart();
-    self->handleFrame();
-    if (const std::optional<std::string> stall = self->m_stallProbe.frameEnd(250.0)) {
-      kLog.warn("output '{}': {}", self->m_output->name, *stall);
+    if (!self->holdForLateLatch()) {
+      self->runFrame();
     }
+  }
+
+  void Output::runFrame() {
+    m_stallProbe.frameStart();
+    handleFrame();
+    if (const std::optional<std::string> stall = m_stallProbe.frameEnd(250.0)) {
+      kLog.warn("output '{}': {}", m_output->name, *stall);
+    }
+  }
+
+  wlr_surface* Output::scannedOutSurface() const {
+    wlr_scene_buffer* buffer = m_sceneOutput != nullptr ? wlr_scene_output_direct_scanout_buffer(m_sceneOutput) : nullptr;
+    wlr_scene_surface* sceneSurface = buffer != nullptr ? wlr_scene_surface_try_from_buffer(buffer) : nullptr;
+    return sceneSurface != nullptr ? sceneSurface->surface : nullptr;
+  }
+
+  bool Output::holdForLateLatch() {
+    // ANDROMEDA_LATE_LATCH=0: never hold, for the with/without measurement.
+    static const bool kOff = [] {
+      const char* value = std::getenv("ANDROMEDA_LATE_LATCH");
+      return value != nullptr && std::string_view(value) == "0";
+    }();
+    // Only a frame that is the game's buffer alone, unrendered: a composited frame needs its own time before the vblank.
+    // m_refreshNs is 0 under variable refresh, where a frame shows as soon as it is ready.
+    wlr_surface* surface = !kOff && m_refreshNs != 0 && m_builtScanout->active ? scannedOutSurface() : nullptr;
+    const View* view = surface != nullptr ? tearingCandidate() : nullptr;
+    if (view == nullptr || View::fromSurface(wlr_surface_get_root_surface(surface)) != view) {
+      m_lateLatch.reset();
+      armLateLatch(0);
+      return false;
+    }
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    const uint64_t nowNs = static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec);
+    m_lateLatch.observe(surface, view->clientFrames(surface), nowNs, m_refreshNs);
+    const bool busy = m_frameState != FrameState::Idle || m_server->sessionLocked() || m_vrrPending || m_gammaDirty
+        || m_mirrorSource != nullptr || m_hdrTransition.pending(m_output->enabled, hdrRequested())
+        || m_server->animationsActiveFor(this) || externalRenderLocks() > 0 || tearingRequested()
+        || !outputFrameAllowed(m_server->stopping(), m_server->session());
+    armLateLatch(m_lateLatch.holdUntil(nowNs, busy ? 0 : m_lastPresentNs));
+    return m_lateLatchTimer.at() != 0;
+  }
+
+  void Output::armLateLatch(uint64_t untilNs) {
+    (void)m_lateLatchTimer.set(wl_display_get_event_loop(m_server->display()), untilNs);
+  }
+
+  void Output::onLateLatch(void* data) {
+    auto* self = static_cast<Output*>(data);
+    ++self->m_lateLatchFrames;
+    self->runFrame();
   }
 
   void Output::backgroundMapped() {
@@ -2488,6 +2627,14 @@ namespace andromeda {
     return 0;
   }
 
+  void Output::refreshPointerOnHitChange() {
+    const uint64_t serial = wlr_scene_hit_serial(m_server->scene());
+    if (Cursor* cursor = m_server->cursor(); cursor != nullptr && serial != m_pointerSceneSerial
+        && cursor->refreshPointerContents(this)) {
+      m_pointerSceneSerial = serial;
+    }
+  }
+
   void Output::pollBackdropsIn(int ms) {
     const auto due = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
     if (m_backdropTimer != nullptr && (!m_backdropDue || due < *m_backdropDue)) {
@@ -2528,6 +2675,71 @@ namespace andromeda {
     self->m_frameRetryArmed = false;
     if (outputFrameAllowed(self->m_server->stopping(), self->m_server->session())) {
       wlr_output_schedule_frame(self->m_output);
+    }
+    return 0;
+  }
+
+  void Output::submitEnded(bool dirty) {
+    const bool tickWanted = std::exchange(m_tickWanted, false);
+    if (dirty) {
+      wlr_output_schedule_frame(m_output);
+    } else if (tickWanted) {
+      requestTick();
+    }
+  }
+
+  // A page flip, an idle frame or the retry after a failed commit brings the next frame event by itself.
+  bool Output::tickDue() const {
+    return m_output->enabled
+        && !m_output->frame_pending
+        && m_output->idle_frame == nullptr
+        && !m_frameRetryArmed
+        && outputFrameAllowed(m_server->stopping(), m_server->session());
+  }
+
+  void Output::requestTick() {
+    if (m_frameState != FrameState::Idle) {
+      m_tickWanted = true;
+      return;
+    }
+    if (m_tickArmed || !tickDue()) {
+      return;
+    }
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    const uint64_t nowNs = static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec);
+    constexpr uint64_t kUnknownRefreshNs = 16'666'667;
+    const uint64_t refreshNs = m_refreshNs != 0 ? m_refreshNs
+        : m_output->refresh > 0                 ? 1'000'000'000'000 / static_cast<uint64_t>(m_output->refresh)
+                                                : kUnknownRefreshNs;
+    const uint64_t delayNs = tickDelayNs(nowNs, m_lastFrameNs, m_lastPresentNs, refreshNs);
+    if (delayNs == 0) {
+      m_output->idle_frame = wl_event_loop_add_idle(m_output->event_loop, onTickIdle, m_output);
+      return;
+    }
+    if (m_tickTimer == nullptr) {
+      m_tickTimer = wl_event_loop_add_timer(m_output->event_loop, onTickTimer, this);
+    }
+    // Rounded up: an event before the vblank would sample the motion of the vblank before it again.
+    wl_event_source_timer_update(m_tickTimer, static_cast<int>((delayNs + 999'999) / 1'000'000));
+    m_tickArmed = true;
+  }
+
+  void Output::onTickIdle(void* data) {
+    auto* output = static_cast<wlr_output*>(data);
+    output->idle_frame = nullptr;
+    if (!output->frame_pending) {
+      wlr_output_send_frame(output);
+    }
+  }
+
+  int Output::onTickTimer(void* data) {
+    auto* self = static_cast<Output*>(data);
+    self->m_tickArmed = false;
+    if (self->m_frameState != FrameState::Idle) {
+      self->m_tickWanted = true;
+    } else if (self->tickDue()) {
+      wlr_output_send_frame(self->m_output);
     }
     return 0;
   }
@@ -2752,14 +2964,17 @@ namespace andromeda {
     if (!fx_renderer_context_home(m_server->renderer())) {
       return FrameSample::Busy;
     }
-    wlr_texture* texture = fx_texture_from_buffer_as_shown(m_server->renderer(), m_lastFrame);
-    if (texture == nullptr) {
-      return FrameSample::None;
-    }
     const wlr_box pixels = framePixels(
         {box.x - m_sceneOutput->x, box.y - m_sceneOutput->y, box.width, box.height},
         m_lastFrameView ? &*m_lastFrameView : nullptr
     );
+    if (!wlr_scene_output_picture_holds(m_sceneOutput, &pixels)) {
+      return FrameSample::Busy;
+    }
+    wlr_texture* texture = fx_texture_from_buffer_as_shown(m_server->renderer(), m_lastFrame);
+    if (texture == nullptr) {
+      return FrameSample::None;
+    }
     const bool started = fx_backdrop_probe_sample(probe, texture, &pixels);
     wlr_texture_destroy(texture);
     return started ? FrameSample::Started : FrameSample::None;
@@ -2963,7 +3178,8 @@ namespace andromeda {
       if (state.active) {
         kLog.info(
             "output '{}': direct scanout on ({} \"{}\"{})", self->m_output->name,
-            state.appId.empty() ? "unknown" : state.appId, state.title, state.reason.empty() ? "" : ", overlay plane"
+            state.appId.empty() ? "unknown" : state.appId, Private{state.title},
+            state.reason.empty() ? "" : ", overlay plane"
         );
       } else {
         const char* refusal = self->overlayRefusal();
@@ -3167,11 +3383,15 @@ namespace andromeda {
       wl_event_source_timer_update(m_frameRetryTimer, 0);
       m_frameRetryArmed = false;
     }
+    if (m_tickArmed) {
+      wl_event_source_timer_update(m_tickTimer, 0);
+      m_tickArmed = false;
+    }
     m_handlingFrame = true;
 
     restoreCursorPlane();
     if (Cursor* cursor = m_server->cursor(); cursor != nullptr) {
-      cursor->flushGrabMotion();
+      cursor->flushMotion();
     }
     flushDirty();
     timespec now{};
@@ -3208,6 +3428,7 @@ namespace andromeda {
     // Sample animations on this output's vblank cadence rather than when the frame event got dispatched, so event-loop
     // latency and other outputs' rendering do not make motion steps uneven.
     const uint64_t nowNs = static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec);
+    m_lastFrameNs = nowNs;
     const uint64_t vblankNs = latestVblankNs(nowNs, m_lastPresentNs, m_refreshNs);
     const uint64_t sampleNs = vblankNs != 0 ? vblankNs : nowNs;
     bool clockFrozen = false;
@@ -3321,7 +3542,7 @@ namespace andromeda {
         fx_renderer_defer_submits(m_server->renderer(), true);
         const bool drawn = renderMirrorFrame(
             m_output, m_server->renderer(), m_mirrorSource->m_lastFrame, m_mirrorSource->m_output->transform,
-            frame.state
+            frame.state, displayTransform(hdrActive())
         );
         fx_renderer_defer_submits(m_server->renderer(), false);
         m_frameState = FrameState::Submitting;
@@ -3364,11 +3585,7 @@ namespace andromeda {
     if (sceneChanged) {
       // Scene motion under a stationary cursor must reach the client before its next press. A frame that only
       // carries new buffer content (video) moves nothing, so it skips the hit test.
-      const uint64_t serial = wlr_scene_update_serial(m_server->scene());
-      if (Cursor* cursor = m_server->cursor(); cursor != nullptr && serial != m_pointerSceneSerial
-          && cursor->refreshPointerContents(this)) {
-        m_pointerSceneSerial = serial;
-      }
+      refreshPointerOnHitChange();
     }
     (void)m_configuredCommit.beginFrame();
     const std::optional<ConfiguredRun> dueApply = m_configuredCommit.takeDue();
@@ -3404,7 +3621,8 @@ namespace andromeda {
 
       const int captureLocks = captureRenderLocks(externalLocks);
       wlr_scene_output_state_options sceneOptions{};
-      sceneOptions.capture_sdr = hdrActive() && captureLocks > 0;
+      sceneOptions.color_transform = displayTransform(hdrActive());
+      sceneOptions.capture_sdr = sceneOptions.color_transform != nullptr || (hdrActive() && captureLocks > 0);
       sceneOptions.effect_capture_pending = effectCapturePending(captureLocks);
       m_effectCaptureBuilt = sceneOptions.effect_capture_pending;
       sceneOptions.hide_capture_excluded = prepareCaptureExclusion();
@@ -3422,7 +3640,10 @@ namespace andromeda {
       }
       // Before the render, so clients draw their next frame while we composite (1-3 ms more per period). No client
       // request runs until this handler returns, so the call at the bottom then finds no new callbacks.
-      wlr_scene_output_send_frame_done(m_sceneOutput, &now);
+      {
+        const FrameLimit::SkipHeld skipHeld;
+        wlr_scene_output_send_frame_done(m_sceneOutput, &now);
+      }
       bool& built = frame.built;
       {
         ANDROMEDA_ZONE("Output::buildState");
@@ -3514,9 +3735,7 @@ namespace andromeda {
       applyMode(mode->width, mode->height, mode->refreshMHz);
     }
     resumeConfiguredRun();
-    if (dirty) {
-      wlr_output_schedule_frame(m_output);
-    }
+    submitEnded(dirty);
   }
 
   void Output::onRendererHome(void* data, bool /*ok*/) {
@@ -3547,6 +3766,14 @@ namespace andromeda {
         submitted = false;
         busyRetry = true;
       }
+      // So would one that began since a window got a plane of its own: the output's buffer lacks that window, or holds
+      // nothing else.
+      if (frame.built
+          && frameLacksWindow(wlr_scene_output_planes_active(m_sceneOutput), externalRenderLocks(), frameRead())) {
+        submitted = false;
+        busyRetry = true;
+      }
+      bool discard = frame.built && !submitted;
       bool commitOk = false;
       // A failed submit leaves the buffer unfinished: no commit, and the retry redraws it.
       if (frame.built && submitted) {
@@ -3593,6 +3820,9 @@ namespace andromeda {
           SceneCommit observation(*this, state, false, zoom);
           errno = 0;
           commitOk = wlr_output_commit_state(m_output, &state);
+          if (commitOk) {
+            m_lateLatch.committed();
+          }
           m_stallProbe.mark(StallProbe::Mark::CommitEnd);
           if (!commitOk && hasBuffer && errno == EBUSY) {
             ++m_busyStats.busy;
@@ -3609,6 +3839,7 @@ namespace andromeda {
             }
             m_busyRetries = 0;
           }
+          discard = !commitOk && !busyRetry;
           const auto now = std::chrono::steady_clock::now();
           if (m_busyStats.busy > 0 && now - m_busyStats.since >= std::chrono::seconds(1)) {
             // A retried busy commit still made its frame; only a commit that gave up dropped one.
@@ -3637,7 +3868,8 @@ namespace andromeda {
           m_gammaDirty = false;
         }
         if (commitOk && hasBuffer) {
-          noteFrame(state.buffer, zoom);
+          wlr_buffer* picture = wlr_scene_output_picture(m_sceneOutput);
+          noteFrame(picture != nullptr ? picture : state.buffer, zoom);
           // The theme fade draws its picture into the scene, so a magnified one would be magnified twice.
           captureThemeFrame(zoom != nullptr ? zoom->plain.get() : state.buffer);
           m_lastCommitTearing = commitTearing;
@@ -3664,6 +3896,9 @@ namespace andromeda {
       }
 
       wlr_output_state_finish(&state);
+      if (discard) {
+        wlr_scene_output_discard_frame(m_sceneOutput);
+      }
       commitFailed = !commitOk;
     }
 
@@ -3690,7 +3925,7 @@ namespace andromeda {
     // would recreate the same immediate retry loop.
     switch (outputFrameFollowup(m_server->stopping(), m_server->session(), commitFailed, animationsActive)) {
     case OutputFrameFollowup::Schedule:
-      wlr_output_schedule_frame(m_output);
+      requestTick();
       break;
     case OutputFrameFollowup::RetryDelayed:
       armFrameRetry(busyRetry ? kBusyRetryDelayMs : kFrameRetryDelayMs);
@@ -3717,8 +3952,12 @@ namespace andromeda {
 
     pollBackdrops();
 
-    // Unconditional: see comment above. Never gate this on commit success.
-    wlr_scene_output_send_frame_done(m_sceneOutput, &now);
+    // Unconditional: see comment above. Never gate this on commit success. A game with a frame limit gets its callback
+    // from the limit's own timer.
+    {
+      const FrameLimit::SkipHeld skipHeld;
+      wlr_scene_output_send_frame_done(m_sceneOutput, &now);
+    }
     if (m_workspaceGroup != nullptr) {
       m_workspaceGroup->sendSlideFrameDone(&now);
     }
@@ -3727,9 +3966,7 @@ namespace andromeda {
     m_frameState = FrameState::Idle;
     m_pendingFrame.reset();
     resumeConfiguredRun();
-    if (dirty) {
-      wlr_output_schedule_frame(m_output);
-    }
+    submitEnded(dirty);
   }
 
   void Output::handleRequestState(void* data) {
@@ -3803,6 +4040,7 @@ namespace andromeda {
           : 0;
       m_refreshNs = fixedRefresh ? static_cast<uint64_t>(event->refresh) : 0;
       m_lastPresentSeq = event->seq;
+      m_lateLatch.presented(m_lastPresentNs);
       timespec handled{};
       clock_gettime(CLOCK_MONOTONIC, &handled);
       m_lastPresentHandledNs = static_cast<uint64_t>(handled.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(handled.tv_nsec);
@@ -3927,46 +4165,34 @@ namespace andromeda {
       self->forgetFrame();
     }
     self->m_lastCommit = std::chrono::steady_clock::now();
-    self->armFadeBuffers();
-  }
-
-  void Output::armFadeBuffers() {
-    if (!m_output->enabled || !fx_renderer_fade_buffers_missing(m_output)) {
-      return;
-    }
-    if (m_fadeBufferTimer == nullptr) {
-      m_fadeBufferTimer =
-          wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onFadeBufferTimer, this);
-    }
-    if (m_fadeBufferTimer != nullptr) {
-      wl_event_source_timer_update(m_fadeBufferTimer, static_cast<int>(kFadeBufferQuiet.count()));
+    const bool unsettled =
+        (self->m_optimizedBlur != nullptr && wlr_scene_optimized_blur_unsettled(self->m_optimizedBlur))
+        || (self->m_sceneOutput != nullptr && wlr_scene_output_planes_active(self->m_sceneOutput));
+    if (!self->m_settleArmed && self->m_settleTimer != nullptr && unsettled) {
+      self->m_settleArmed = true;
+      wl_event_source_timer_update(self->m_settleTimer, static_cast<int>(kSettleQuiet.count()));
     }
   }
 
-  int Output::onFadeBufferTimer(void* data) {
+  int Output::onSettleTimer(void* data) {
     auto* self = static_cast<Output*>(data);
-    if (!self->m_output->enabled || !outputFrameAllowed(self->m_server->stopping(), self->m_server->session())) {
+    self->m_settleArmed = false;
+    if (!self->m_output->enabled) {
       return 0;
     }
-    // The allocation blocks every output, so all of them have to be still, with no frame on its way.
-    const auto quietSince = std::chrono::steady_clock::now() - kFadeBufferQuiet;
-    const bool busy = self->m_server->configuredWorkPending()
-        || fx_renderer_work_pending(self->m_server->renderer())
-        || std::ranges::any_of(self->m_server->outputs(), [&](const auto& output) {
-             return output->m_lastCommit > quietSince || !output->renderIdle()
-                 || (output->m_output->enabled && output->m_sceneOutput != nullptr
-                     && wlr_scene_output_needs_frame(output->m_sceneOutput));
-           });
-    if (!busy) {
-      const bool prepared = fx_renderer_prepare_fade_buffer(self->m_output);
-      // Counts as a commit, failed or not: another output whose timer is due now waits its turn.
-      self->m_lastCommit = std::chrono::steady_clock::now();
-      if (!prepared) {
-        // The next commit tries again.
-        return 0;
-      }
+    const auto still =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - self->m_lastCommit);
+    if (still < kSettleQuiet) {
+      self->m_settleArmed = true;
+      wl_event_source_timer_update(self->m_settleTimer, static_cast<int>((kSettleQuiet - still).count()) + 1);
+      return 0;
     }
-    self->armFadeBuffers();
+    if (self->m_optimizedBlur != nullptr) {
+      wlr_scene_optimized_blur_settle(self->m_optimizedBlur);
+    }
+    if (self->m_sceneOutput != nullptr) {
+      wlr_scene_output_settle_planes(self->m_sceneOutput);
+    }
     return 0;
   }
 

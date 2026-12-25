@@ -30,6 +30,13 @@ namespace andromeda {
     return animationsActive ? OutputFrameFollowup::Schedule : OutputFrameFollowup::None;
   }
 
+  // Whether a built frame has to be drawn again before its commit: a window is on a plane of its own, and by now
+  // someone reads the output's buffer (a capture holds a render lock, or the compositor reads the frame itself). A
+  // frame built while they do gives no window a plane.
+  [[nodiscard]] inline bool frameLacksWindow(bool planesActive, int captureLocks, bool frameRead) {
+    return planesActive && (captureLocks > 0 || frameRead);
+  }
+
   // Delay before the next effect-only frame. 0 follows the output's refresh (schedule immediately); otherwise the
   // interval for max_fps minus the time already elapsed, at least 1 ms so a late timer never spins.
   [[nodiscard]] inline uint64_t effectFrameDelayMs(int maxFps, uint64_t nowMsec, uint64_t lastEffectFrameMsec) {
@@ -55,6 +62,18 @@ namespace andromeda {
       return lastPresentNs;
     }
     return lastPresentNs + (nowNs - lastPresentNs) / refreshNs * refreshNs;
+  }
+
+  // How long until an output that drew nothing gets its next frame event: 0 when the last one is a refresh ago, else
+  // the vblank after it, so an output gets at most one per refresh.
+  [[nodiscard]] inline uint64_t
+  tickDelayNs(uint64_t nowNs, uint64_t lastFrameNs, uint64_t lastPresentNs, uint64_t refreshNs) {
+    if (nowNs >= lastFrameNs + refreshNs) {
+      return 0;
+    }
+    const uint64_t vblank = latestVblankNs(nowNs, lastPresentNs, refreshNs);
+    const uint64_t due = (vblank != 0 ? vblank : lastFrameNs) + refreshNs;
+    return due > nowNs ? due - nowNs : 0;
   }
 
   // How far a motion that starts from rest moves in the first frame drawn, ms: one refresh of `refreshNs`, or of the

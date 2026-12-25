@@ -2,6 +2,7 @@
 // frame it missed.
 
 #include "render/core/damage_region.h"
+#include "render/scene/glyph_node.h"
 #include "render/scene/text_node.h"
 #include "tests/test_check.h"
 
@@ -99,5 +100,11 @@ int main() {
   text.clearDirty();
   text.setText("2");
   TEST_CHECK(text.selfPaintDirty());
+  // And so must another symbol of the same size (the bell in Do Not Disturb).
+  GlyphNode glyph;
+  glyph.setCodepoint(U'\uE000');
+  glyph.clearDirty();
+  glyph.setCodepoint(U'\uE001');
+  TEST_CHECK(glyph.selfPaintDirty());
   return 0;
 }

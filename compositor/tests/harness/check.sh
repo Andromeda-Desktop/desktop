@@ -426,7 +426,8 @@ sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
 sock.bind(sys.argv[1])
 with open(sys.argv[2], "a", buffering=1) as log:
     while True:
-        log.write(f"{time.time_ns() // 1000000} {sock.recv(4096).decode(errors='replace')}\n")
+        message = sock.recv(4096).decode(errors="replace")
+        log.write(f"{time.time_ns() // 1000000} {message}\n")
 PY2
   NOTIFY_LISTENER_PID=$!
   local waited_ms=0

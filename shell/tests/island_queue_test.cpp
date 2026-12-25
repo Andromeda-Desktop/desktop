@@ -328,6 +328,22 @@ namespace {
     TEST_CHECK(queue.setActivity(false).banner == TimerCmd::Start);
   }
 
+  // A card opens over the shown banner and closes again: the banner comes back with its whole time, and a critical one
+  // that arrived meanwhile stood in front and could end.
+  void testBannerWaitsUnderAnOpenCard() {
+    Queue queue;
+    TEST_CHECK(!queue.bannerHidden());
+    (void)queue.push(Banner{.id = 1});
+    TEST_CHECK(queue.setActivity(true).banner == TimerCmd::Stop && queue.bannerHidden());
+    (void)queue.push(Banner{.id = 2, .critical = true});
+    TEST_CHECK(queue.banner()->id == 2);
+    TEST_CHECK(queue.setActivity(false).banner == TimerCmd::Start); // the island shows it over the card
+    const auto ended = queue.endBanner();
+    TEST_CHECK(ended.ended == 2 && queue.banner()->id == 1);
+    TEST_CHECK(queue.setActivity(true).banner == TimerCmd::Stop);
+    TEST_CHECK(queue.setActivity(false).banner == TimerCmd::Start && queue.banner()->id == 1);
+  }
+
   void testCompactTimedCallShowsAndExpiresTheBanner() {
     Queue queue;
     (void)queue.setActivity(activityHidesBanner(true, true, false, false));
@@ -383,6 +399,7 @@ int main() {
   testUrgencyChangeReordersTheBanner();
   testReplaceRestartsTheShownTimeout();
   testBannerWaitsBehindActivity();
+  testBannerWaitsUnderAnOpenCard();
   testCompactTimedCallShowsAndExpiresTheBanner();
   testDroppedOsdDrainsTheQueue();
   testHeldBannerKeepsTheIsland();
