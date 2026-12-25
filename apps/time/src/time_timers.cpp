@@ -154,7 +154,7 @@ std::unique_ptr<Node> TimePages::timers(const TimerData& data, float width, floa
   m_scale = scale;
   const float s = scale;
   auto page = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP24 * s});
-  page->addChild(title(tr("timer.title"), data.timers().empty() ? std::string() : tr("timer.note"), ui::row({})));
+  page->addChild(title(tr("timer.title"), data.timers().empty() ? std::string() : tr("timer.note"), timerViews(false)));
   if (data.stock() != TimerData::Stock::Ready) {
     const bool failed = data.stock() == TimerData::Stock::Failed;
     page->setGap(Tokens::spaceP32 * 3.0F * s);
@@ -232,6 +232,13 @@ std::string TimePages::timerPlaces() const {
     float x = 0.0F;
     float y = 0.0F;
     Node::mapToScene(button, button->width() / 2.0F, button->height() / 2.0F, x, y);
+    places += std::format(" {:.0f} {:.0f}", x, y);
+  }
+  if (m_timerViews != nullptr) {
+    float x = 0.0F;
+    float y = 0.0F;
+    const float other = m_stopwatchView ? 0.25F : 0.75F;
+    Node::mapToScene(m_timerViews, m_timerViews->width() * other, m_timerViews->height() / 2.0F, x, y);
     places += std::format(" {:.0f} {:.0f}", x, y);
   }
   return places;
