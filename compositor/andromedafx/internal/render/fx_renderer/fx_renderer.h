@@ -250,8 +250,8 @@ struct fx_texture* fx_get_texture(struct wlr_texture* wlr_texture);
 
 void fx_texture_destroy(struct fx_texture* texture);
 
-// The staging slot that holds the texture's current pixels, as a linear
-// dmabuf for direct scanout; NULL when the texture has no staging slots.
+// The buffer that holds the texture's current pixels, for a display plane: the client's while the texture locks it,
+// else its staging slot, a linear dmabuf. NULL when only the GPU has them.
 struct wlr_buffer* fx_texture_get_scanout_buffer(struct wlr_texture* wlr_texture);
 
 bool wlr_texture_is_fx(struct wlr_texture* wlr_texture);

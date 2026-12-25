@@ -1133,7 +1133,14 @@ struct wlr_buffer* fx_texture_get_scanout_buffer(struct wlr_texture* wlr_texture
   if (!wlr_texture_is_fx(wlr_texture)) {
     return NULL;
   }
-  struct fx_texture* texture = fx_get_texture(wlr_texture);
+  struct fx_texture* texture = texture_from_wlr(wlr_texture);
+  if (texture->pending_upload != NULL) {
+    return texture->pending_upload;
+  }
+  if (texture->buffer != NULL) {
+    // The renderer draws in its own buffers whenever it wants.
+    return texture->buffer->owned ? NULL : texture->locked_buffer;
+  }
   return texture->slots[0] != NULL ? texture->slots[texture->slot] : NULL;
 }
 
