@@ -4,6 +4,7 @@
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -91,7 +92,7 @@ with tempfile.TemporaryDirectory() as root:
     (root / "coredumps.json").write_text(json.dumps(coredumps))
     (root / "journal.json").write_text("".join(json.dumps(entry) + "\n" for entry in journal))
     fakes = {
-        "coredumpctl": f"cat '{root}/coredumps.json'",
+        "coredumpctl": f"echo \"$@\" >> '{root}/coredumpctl.args'; cat '{root}/coredumps.json'",
         "journalctl": f"echo \"$@\" >> '{root}/journalctl.args'; case \"$*\" in *--list-boots*) echo ' 0 boot';; "
                       f"*) cat '{root}/journal.json';; esac",
         "systemctl": 'case "$1" in --user) printf "andromeda.service loaded active running A\\n'
@@ -171,6 +172,12 @@ with tempfile.TemporaryDirectory() as root:
         fail("a report of an earlier moment", report)
     if "[render] boom" in report or "a line of this session" in report:
         fail("a report of an earlier moment holds the newest lines", report)
+    # Without an end the journal hands over every line since that moment: seconds, on a PC that ran for weeks.
+    asked = {name: (root / f"{name}.args").read_text().splitlines() for name in ("journalctl", "coredumpctl")}
+    for name, calls in asked.items():
+        call = [args for args in calls if "--since=" in args][-1]
+        if not re.search(r" --until=@\d+", call) or int(re.search(r"--until=@(\d+)", call)[1]) > now - 6000:
+            fail(f"a report of an earlier moment asks {name} for everything since", call)
     if run("report", "--at", "noon").returncode != 2:
         fail("a bad time is not a usage error")
 

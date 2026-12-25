@@ -21,6 +21,7 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <print>
@@ -338,8 +339,13 @@ namespace andromeda {
       return std::to_string(sig);
     }
 
+    // With the whole last second: both tools stop at the moment they are given. Without an end, a report on an old crash
+    // reads every line since then.
+    std::string untilArg(std::int64_t until) { return std::format("--until=@{}", until + 1); }
+
     // Crash files in both crash directories, merged with systemd-coredump's entries for our binaries; oldest first.
-    std::vector<Crash> collectCrashes(std::int64_t since) {
+    std::vector<Crash> collectCrashes(std::int64_t since, std::optional<std::int64_t> until = std::nullopt) {
+      const std::int64_t last = until.value_or(std::numeric_limits<std::int64_t>::max());
       std::vector<Crash> crashes;
       const fs::path userDir = stateHome().empty() ? fs::path() : stateHome() / "crashes";
       for (const fs::path& dir : {userDir, fs::path(kSystemCrashDir), fs::path(kGreeterCrashDir)}) {
@@ -351,14 +357,17 @@ namespace andromeda {
           if (entry.path().extension() != ".txt") {
             continue;
           }
-          if (auto crash = parseCrashFile(entry.path()); crash && crash->time >= since) {
+          if (auto crash = parseCrashFile(entry.path()); crash && crash->time >= since && crash->time <= last) {
             crashes.push_back(std::move(*crash));
           }
         }
       }
 
-      if (auto out = run({"coredumpctl", "--json=short", "--no-pager", std::format("--since=@{}", since)});
-          out && out->status == 0) {
+      std::vector<std::string> args{"coredumpctl", "--json=short", "--no-pager", std::format("--since=@{}", since)};
+      if (until) {
+        args.push_back(untilArg(*until));
+      }
+      if (auto out = run(args); out && out->status == 0) {
         const auto list = nlohmann::json::parse(out->out, nullptr, false);
         for (const auto& item : list.is_array() ? list : nlohmann::json::array()) {
           if (!item.is_object() || !item.value("exe", nlohmann::json()).is_string()) {
@@ -366,7 +375,7 @@ namespace andromeda {
           }
           const std::string name = basename(item["exe"].get<std::string>());
           const std::int64_t time = item.value("time", std::int64_t{0}) / 1'000'000;
-          if (!isOurBinary(name) || time < since) {
+          if (!isOurBinary(name) || time < since || time > last) {
             continue;
           }
           const int pid = item.value("pid", 0);
@@ -490,7 +499,7 @@ namespace andromeda {
     }
 
     std::vector<std::string> journalArgs(std::int64_t since, const std::vector<std::string_view>& ids, int maxLevel,
-                                         bool json) {
+                                         bool json, std::optional<std::int64_t> until = std::nullopt) {
       constexpr std::array<std::string_view, 4> kPriorities{"err", "warning", "info", "debug"};
       std::vector<std::string> args{"journalctl", "--no-pager"};
       if (json) {
@@ -498,6 +507,9 @@ namespace andromeda {
       }
       args.insert(args.end(), {"-p", std::string(kPriorities[static_cast<std::size_t>(maxLevel)])});
       args.push_back(std::format("--since=@{}", since));
+      if (until) {
+        args.push_back(untilArg(*until));
+      }
       for (const auto id : ids) {
         args.push_back("-t");
         args.emplace_back(id);
@@ -515,8 +527,8 @@ namespace andromeda {
 
     // Oldest first; nullopt when journalctl cannot run or fails.
     std::optional<std::vector<LogEntry>> readJournal(std::int64_t since, const std::vector<std::string_view>& ids,
-                                                     int maxLevel) {
-      const auto out = run(journalArgs(since, ids, maxLevel, true));
+                                                     int maxLevel, std::optional<std::int64_t> until = std::nullopt) {
+      const auto out = run(journalArgs(since, ids, maxLevel, true, until));
       if (!out || out->status != 0) {
         return std::nullopt;
       }
@@ -854,7 +866,7 @@ namespace andromeda {
         failures.push_back({now, "unit failed: " + unit});
       }
 
-      const auto journal = readJournal(since, allIds(), 1);
+      const auto journal = readJournal(since, allIds(), 1, until);
       std::vector<std::string> errorLines;
       std::string journalText;
       if (journal) {
@@ -872,8 +884,7 @@ namespace andromeda {
         }
       }
 
-      auto crashes = collectCrashes(since);
-      std::erase_if(crashes, [until](const Crash& crash) { return crash.time > until; });
+      const auto crashes = collectCrashes(since, until);
       for (const auto& crash : crashes) {
         failures.push_back({crash.time, std::format("{} {} at {}", crash.component, crash.signal, crash.top)});
       }
