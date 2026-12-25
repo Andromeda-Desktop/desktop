@@ -31,7 +31,7 @@ with_noctalia '
   card "^game" && fail "a game in the card and none is open"
   shut
 
-  # The card shows the limit of a rule and saves nothing: only a press is the user's choice.
+  # The card shows the limit of a rule and saves nothing: only a press is a choice.
   sed -i "s/^game = true$/&\nframe_limit = 45/" "$RUNTIME/andromeda.toml"
   "$ANDROMEDA" msg config-reload > /dev/null
   play
