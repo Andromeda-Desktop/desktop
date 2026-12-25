@@ -3581,21 +3581,26 @@ bool wlr_scene_optimized_blur_unsettled(struct wlr_scene_optimized_blur* blur_no
 }
 
 bool wlr_scene_optimized_blur_settle(struct wlr_scene_optimized_blur* blur_node) {
-  int x, y;
   if (!blur_node->node.enabled
       || blur_node->dirty
       || !wlr_scene_optimized_blur_unsettled(blur_node)
-      || !pixman_region32_not_empty(optimized_blur_consumers(blur_node))
-      || !wlr_scene_node_coords(&blur_node->node, &x, &y)) {
+      || !pixman_region32_not_empty(optimized_blur_consumers(blur_node))) {
     return false;
   }
-  blur_node->settling = true;
   if (pixman_region32_not_empty(&blur_node->pending)) {
+    blur_node->settling = true;
     wlr_scene_optimized_blur_mark_dirty(blur_node);
   } else {
-    // Storing the blur draws nothing on the output: one pixel of damage brings the frame.
+    // Storing the blur draws nothing on the output: one pixel of damage brings the frame. An opaque node culls the
+    // cache node, so only a pixel where that node shows reaches it.
+    int shown_len = 0;
+    const pixman_box32_t* shown = pixman_region32_rectangles(&blur_node->node.visible, &shown_len);
+    if (shown_len == 0) {
+      return false;
+    }
+    blur_node->settling = true;
     pixman_region32_t pixel;
-    pixman_region32_init_rect(&pixel, x, y, 1, 1);
+    pixman_region32_init_rect(&pixel, shown[0].x1, shown[0].y1, 1, 1);
     scene_damage_outputs(scene_node_get_root(&blur_node->node), &pixel);
     pixman_region32_fini(&pixel);
   }
