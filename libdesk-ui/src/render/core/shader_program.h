@@ -30,7 +30,7 @@ public:
 
   // Ignore: the program draws only while hasClips() is false, and its shader has no clip code to run per pixel.
   enum class Clips : std::uint8_t { Cut, Ignore };
-  void create(const char* vertexSource, const char* fragmentSource, Clips clips = Clips::Cut);
+  void create(const char* vertexSource, const char* fragmentSource, Clips clips = Clips::Ignore);
   void destroy();
   // Binds the program with the clips of the last setClips().
   void use() const;
