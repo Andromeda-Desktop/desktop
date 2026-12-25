@@ -23,6 +23,8 @@
 #include <cstdint>
 #include <cstring>
 #include <format>
+#include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -36,10 +38,16 @@ namespace andromeda {
     constexpr const char* kUpdatePath = "/org/andromeda/Update1";
     constexpr const char* kHelperName = "org.andromeda.UpdateHelper1";
     constexpr const char* kHelperPath = "/org/andromeda/UpdateHelper1";
+    constexpr const char* kStoreName = "org.andromeda.Store1";
+    constexpr const char* kStorePath = "/org/andromeda/Store1";
     // Each source of a check has its own 180 s bound in the service.
     constexpr auto kCheckTimeout = std::chrono::minutes(15);
     // The Upgrade reply waits for the polkit prompt.
     constexpr auto kAuthTimeout = std::chrono::minutes(5);
+    // The store asks the sources of every installed app.
+    constexpr auto kStoreTimeout = std::chrono::minutes(2);
+    // Between two looks at the store's jobs when it says nothing; a store that left fails the look.
+    constexpr auto kJobsInterval = std::chrono::seconds(5);
     // The groups UpdateHelper1.Upgrade installs; apps (Flatpak), firmware and held packages it does not.
     constexpr std::array<std::string_view, 3> kHelperGroups{"andromeda", "system", "snaps"};
 
@@ -71,6 +79,16 @@ namespace andromeda {
       Message(const Message&) = delete;
       Message& operator=(const Message&) = delete;
       ~Message() { sd_bus_message_unref(m); }
+    };
+
+    // An app with a newer version, of Store1.Updates.
+    struct AppUpdate {
+      std::string id;
+      std::string name;
+      // Its new version wants permissions that the one here does not have.
+      bool wantsMore = false;
+      // The user said no to this version.
+      bool kept = false;
     };
 
     struct Row {
@@ -402,62 +420,193 @@ namespace andromeda {
       return EXIT_SUCCESS;
     }
 
-    // The Flatpak update the Software Update page runs (SoftwareUpdateService::upgradeApps): user scope, no root.
-    // Each output line prints as "apps <line>"; on failure the last line is the error, as on the page.
-    int updateApps() {
-      int fds[2];
-      if (pipe2(fds, O_CLOEXEC) < 0) {
-        return fail(std::string("flatpak could not start: ") + std::strerror(errno));
+    // Reads the a{sv} of one app that Store1.Updates lists; `r` as the sd_bus_message calls return it.
+    int readApp(sd_bus_message* m, AppUpdate& app) {
+      int r = 0;
+      while ((r = sd_bus_message_enter_container(m, 'e', "sv")) > 0) {
+        const char* key = nullptr;
+        const char* type = nullptr;
+        if ((r = sd_bus_message_read(m, "s", &key)) < 0 || (r = sd_bus_message_peek_type(m, nullptr, &type)) < 0) {
+          return r;
+        }
+        const std::string_view name = key;
+        if ((name == "id" || name == "name") && std::string_view(type) == "s") {
+          const char* text = nullptr;
+          r = sd_bus_message_read(m, "v", "s", &text);
+          (name == "id" ? app.id : app.name) = r < 0 ? "" : text;
+        } else if (name == "kept" && std::string_view(type) == "b") {
+          int kept = 0;
+          r = sd_bus_message_read(m, "v", "b", &kept);
+          app.kept = kept != 0;
+        } else if (name == "wants" && std::string_view(type) == "as") {
+          if ((r = sd_bus_message_enter_container(m, 'v', "as")) >= 0 && (r = sd_bus_message_enter_container(m, 'a', "s")) >= 0) {
+            const char* word = nullptr;
+            while ((r = sd_bus_message_read(m, "s", &word)) > 0) {
+              app.wantsMore = true;
+            }
+          }
+          if (r < 0 || (r = sd_bus_message_exit_container(m)) < 0 || (r = sd_bus_message_exit_container(m)) < 0) {
+            return r;
+          }
+        } else {
+          r = sd_bus_message_skip(m, "v");
+        }
+        if (r < 0 || (r = sd_bus_message_exit_container(m)) < 0) {
+          return r;
+        }
       }
-      const pid_t pid = spawnProgram(
-          {"flatpak", "update", "--noninteractive", "-y"}, {{STDOUT_FILENO, fds[1]}, {STDERR_FILENO, fds[1]}}
-      );
-      close(fds[1]);
-      if (pid < 0) {
-        close(fds[0]);
-        return fail("flatpak could not start");
+      return r;
+    }
+
+    // The jobs of the store that `waiting` names and that ended leave it. False when one failed.
+    bool endedJobs(sd_bus* bus, std::map<std::uint32_t, std::string>& waiting, std::string& error) {
+      Error e;
+      Message reply;
+      int r = sd_bus_get_property(bus, kStoreName, kStorePath, kStoreName, "Jobs", &e.error, &reply.m, "a(usssttsss)");
+      if (r >= 0) {
+        r = sd_bus_message_enter_container(reply.m, 'a', "(usssttsss)");
       }
-      std::string pending;
-      std::string last;
-      const auto emit = [&last](std::string_view line) {
-        if (!line.empty() && line.back() == '\r') {
-          line.remove_suffix(1);
-        }
-        // Progress redraws with '\r'; keep the newest state of the line.
-        if (const auto cr = line.rfind('\r'); cr != std::string_view::npos) {
-          line.remove_prefix(cr + 1);
-        }
-        if (line.empty()) {
-          return;
-        }
-        last = line;
-        std::println("apps {}", line);
-        std::fflush(stdout);
-      };
-      std::array<char, 4096> buffer{};
-      for (;;) {
-        const ssize_t n = read(fds[0], buffer.data(), buffer.size());
-        if (n < 0 && errno == EINTR) {
+      bool ok = true;
+      std::uint32_t newest = 0;
+      std::set<std::uint32_t> listed;
+      while (r > 0) {
+        std::uint32_t number = 0;
+        std::uint64_t done = 0;
+        std::uint64_t total = 0;
+        std::array<const char*, 6> text{};
+        r = sd_bus_message_read(
+            reply.m, "(usssttsss)", &number, &text[0], &text[1], &text[2], &done, &total, &text[3], &text[4], &text[5]
+        );
+        newest = std::max(newest, number);
+        listed.insert(number);
+        const auto job = r > 0 ? waiting.find(number) : waiting.end();
+        const std::string_view state = r > 0 ? text[2] : "";
+        if (job == waiting.end() || state == "waiting" || state == "running") {
           continue;
         }
-        if (n <= 0) {
-          break;
+        if (state == "failed") {
+          std::println(stderr, "andromeda update: {}: {}", job->second, *text[4] != '\0' ? text[4] : text[3]);
+          ok = false;
+        } else {
+          std::println("apps {} {}", job->second, state == "done" ? "updated" : text[2]);
         }
-        pending.append(buffer.data(), static_cast<std::size_t>(n));
-        for (std::size_t nl = pending.find('\n'); nl != std::string::npos; nl = pending.find('\n')) {
-          emit(std::string_view(pending).substr(0, nl));
-          pending.erase(0, nl + 1);
+        std::fflush(stdout);
+        waiting.erase(job);
+      }
+      if (r < 0) {
+        error = e.text(r);
+        return ok;
+      }
+      // The store lists every job in line and the last ones that ended; one it started anew lists none.
+      for (auto job = waiting.begin(); job != waiting.end();) {
+        if (listed.contains(job->first)) {
+          ++job;
+          continue;
+        }
+        if (job->first > newest) {
+          error = "it forgot its jobs";
+          return false;
+        }
+        job = waiting.erase(job);
+      }
+      return ok;
+    }
+
+    // The app updates of the Software Update page (SoftwareUpdateService::upgradeApps): the store brings them for this
+    // user, without root. A version that wants more than the one here waits for the user's yes there.
+    int updateApps(sd_bus* bus) {
+      std::vector<AppUpdate> apps;
+      std::uint32_t shared = 0;
+      {
+        Error e;
+        Message call;
+        Message reply;
+        int r = sd_bus_message_new_method_call(bus, &call.m, kStoreName, kStorePath, kStoreName, "Updates");
+        if (r >= 0) {
+          const auto timeout = std::chrono::duration_cast<std::chrono::microseconds>(kStoreTimeout);
+          r = sd_bus_call(bus, call.m, static_cast<std::uint64_t>(timeout.count()), &e.error, &reply.m);
+        }
+        if (r >= 0) {
+          r = sd_bus_message_enter_container(reply.m, 'a', "a{sv}");
+        }
+        while (r >= 0 && (r = sd_bus_message_enter_container(reply.m, 'a', "{sv}")) > 0) {
+          r = readApp(reply.m, apps.emplace_back());
+          if (r >= 0) {
+            r = sd_bus_message_exit_container(reply.m);
+          }
+        }
+        if (r >= 0) {
+          r = sd_bus_message_exit_container(reply.m);
+        }
+        std::uint64_t bytes = 0;
+        if (r >= 0) {
+          r = sd_bus_message_read(reply.m, "ut", &shared, &bytes);
+        }
+        if (r < 0) {
+          return fail("apps were not updated: " + e.text(r));
         }
       }
-      emit(pending);
-      close(fds[0]);
-      int status = 0;
-      while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+      // In before the jobs start, so none ends unseen.
+      bool changed = true;
+      int r = sd_bus_match_signal(
+          bus, nullptr, kStoreName, kStorePath, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+          [](sd_bus_message*, void* data, sd_bus_error*) {
+            *static_cast<bool*>(data) = true;
+            return 0;
+          },
+          &changed
+      );
+      if (r < 0) {
+        return fail("cannot watch the app store");
       }
-      if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
-        return EXIT_SUCCESS;
+      bool ok = true;
+      std::map<std::uint32_t, std::string> waiting;
+      const auto start = [&](const char* method, const std::string& id, const std::string& name) {
+        Error e;
+        Message reply;
+        std::uint32_t job = 0;
+        // No permission is accepted here: a version that wants one after all fails in the store.
+        r = id.empty()
+            ? sd_bus_call_method(bus, kStoreName, kStorePath, kStoreName, method, &e.error, &reply.m, "")
+            : sd_bus_call_method(bus, kStoreName, kStorePath, kStoreName, method, &e.error, &reply.m, "sas", id.c_str(), 0);
+        if (r >= 0) {
+          r = sd_bus_message_read(reply.m, "u", &job);
+        }
+        if (r < 0) {
+          ok = false;
+          (void)fail(name + ": " + e.text(r));
+        } else {
+          waiting.emplace(job, name);
+        }
+      };
+      for (const AppUpdate& app : apps) {
+        const std::string& name = app.name.empty() ? app.id : app.name;
+        if (app.kept) {
+          continue;
+        }
+        if (app.wantsMore) {
+          std::println("apps {} waits: its new version wants more access, allow it in Settings > Software Update", name);
+        } else {
+          start("Update", app.id, name);
+        }
       }
-      return fail(last.empty() ? std::string("flatpak failed") : "flatpak failed: " + last);
+      if (shared > 0) {
+        start("UpdateShared", "", "shared parts");
+      }
+      std::fflush(stdout);
+      std::string error;
+      // As with the system's packages, only the store's end stops the wait: a download has no upper bound.
+      while (!waiting.empty() && error.empty()) {
+        if (!changed) {
+          (void)runUntil(bus, std::chrono::steady_clock::now() + kJobsInterval, [&] { return changed; });
+        }
+        changed = false;
+        ok = endedJobs(bus, waiting, error) && ok;
+      }
+      if (!error.empty()) {
+        return fail("the app store stopped: " + error);
+      }
+      return ok ? EXIT_SUCCESS : EXIT_FAILURE;
     }
   } // namespace
 
@@ -497,7 +646,7 @@ namespace andromeda {
     std::fflush(stdout);
     // Settings runs both regardless of the other's result.
     const int system = installable ? install() : EXIT_SUCCESS;
-    const int appsResult = apps ? updateApps() : EXIT_SUCCESS;
+    const int appsResult = apps ? updateApps(session.bus) : EXIT_SUCCESS;
     if (other) {
       std::println("Firmware and held packages update from Settings > Software Update.");
     }

@@ -54,13 +54,15 @@ with_noctalia '
   settle_shell; sleep 1; grim "$OUT/fullscreen.png"
   msg timer-stop "$(id film)" > /dev/null
 
-  # Killed: what counted goes on, what ended meanwhile shows.
+  # Killed: what counted goes on, what ended meanwhile shows. The shell saves in the background, so a kill in the same
+  # moment could come before the last timer is on the disk.
   msg timer-start 3s oven > /dev/null
   msg timer-start 5 bread > /dev/null
+  wait_for "the timers were not saved" grep -q bread "$HOME/.local/state/andromeda/shell/state.toml"
   kill -KILL %1; wait %1 2> /dev/null || true
   sleep 4
   "$NOCTALIA" > "$OUT/noctalia-again.log" 2>&1 &
-  wait_for "the timers were not back: $(state 2>&1)" is "oven:done,bread:running,focus:paused"
+  wait_for "the timers were not back" is "oven:done,bread:running,focus:paused"
   # Negated: tesseract misreads light text on dark glass.
   pop_up_says() {
     grim -g "460,0 360x140" "$OUT/pop-up.png"

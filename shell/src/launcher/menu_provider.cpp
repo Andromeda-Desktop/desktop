@@ -71,7 +71,7 @@ std::vector<LauncherResult> MenuProvider::query(std::string_view text) const {
     return {};
   }
   if (m_menu == nullptr || !m_menu->loaded()) {
-    kLog.debug("0 menu commands for \"{}\": {}", text, m_menu == nullptr ? "no menu" : "not loaded");
+    kLog.debug("0 menu commands for \"{}\": {}", Private{text}, m_menu == nullptr ? "no menu" : "not loaded");
     return {};
   }
   std::vector<std::pair<double, AppMenuCommand>> scored;
@@ -98,7 +98,7 @@ std::vector<LauncherResult> MenuProvider::query(std::string_view text) const {
     result.score = score;
     results.push_back(std::move(result));
   }
-  kLog.debug("{} menu commands for \"{}\"", results.size(), text);
+  kLog.debug("{} menu commands for \"{}\"", results.size(), Private{text});
   return results;
 }
 

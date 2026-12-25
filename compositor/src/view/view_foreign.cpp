@@ -166,7 +166,7 @@ namespace andromeda {
     Workspace* workspace = m_workspace;
     kLog.debug(
         "foreign-toplevel activate app_id='{}' mapped={} visible={} workspace='{}' other_workspace={}",
-        appId() != nullptr ? appId() : "", mapped(), m_onActiveWorkspace, workspace != nullptr ? workspace->name() : "",
+        appId() != nullptr ? appId() : "", mapped(), m_onActiveWorkspace, Private{workspace != nullptr ? workspace->name() : ""},
         workspace != nullptr && !workspace->active()
     );
     // A click on the dock, a bar or their popups activated the window: the pointer is already where the user wants it.
