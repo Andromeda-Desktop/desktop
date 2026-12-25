@@ -84,7 +84,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
   ccache --zero-stats > /dev/null || true
   { # The apps, daemons and helpers the scripts start, at the paths they look for. Files and Terminal link libghostty-vt.
     tools/build-libghostty.sh || exit 10
-    (cd system && cargo build) & cargo=$!
+    (cd system && PATH=/usr/lib/rust-1.97/bin:$PATH cargo build) & cargo=$!
     setups=()
     setup compositor build-debug --buildtype=debug -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff \
       -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false & setups+=($!)
