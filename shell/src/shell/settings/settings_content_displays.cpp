@@ -1019,6 +1019,24 @@ namespace settings {
 
   } // namespace
 
+  OutputHeadConfig editAfterChange(OutputHeadConfig edit, const OutputHeadConfig& before, const OutputHeadConfig& now) {
+    if (edit == before) {
+      return now;
+    }
+    if (edit.transform == before.transform) {
+      edit.transform = now.transform;
+    }
+    return edit;
+  }
+
+  OutputHeadConfig
+  revertedDisplay(OutputHeadConfig before, const OutputHeadConfig& applied, const OutputHeadConfig& now) {
+    if (now.transform != applied.transform) {
+      before.transform = now.transform;
+    }
+    return before;
+  }
+
   std::pair<int, int> displayLogicalSize(const OutputHead& head, const OutputHeadConfig& config) {
     const OutputMode* mode = findMode(head, config.mode);
     if (mode == nullptr || config.scale <= 0.0) {

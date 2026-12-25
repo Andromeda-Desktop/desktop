@@ -1,11 +1,17 @@
 #include "shell/settings/settings_row_pieces.h"
 
+#include "config/config_service.h"
+#include "i18n/i18n.h"
+#include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_picture.h"
 #include "shell/settings/settings_selection_style.h"
+#include "ui/builders.h"
+#include "ui/controls/button.h"
 #include "ui/controls/flex.h"
+#include "ui/controls/label.h"
 #include "ui/style.h"
 
 #include <algorithm>
@@ -51,6 +57,7 @@ namespace settings {
 
   void RowPieces::add(Flex& group, std::unique_ptr<Flex> piece, const std::vector<const SettingEntry*>& rows) const {
     const auto& calls = m_factory.context();
+    addFollowButton(*piece, rows);
     Flex* shown = static_cast<Flex*>(group.addChild(std::move(piece)));
     for (const SettingEntry* row : rows) {
       if (row != nullptr
@@ -73,6 +80,45 @@ namespace settings {
         calls.fadeHighlight(*shown, rest);
       }
     }
+  }
+
+  void RowPieces::addFollowButton(Flex& piece, const std::vector<const SettingEntry*>& rows) const {
+    // A value written by hand in the config file stays: only the file can take it back.
+    const auto& calls = m_factory.context();
+    std::vector<std::vector<std::string>> own;
+    for (const SettingEntry* row : rows) {
+      if (row != nullptr
+          && isMonitorOverrideSettingPath(row->path)
+          && calls.configService != nullptr
+          && calls.configService->hasOverride(row->path)) {
+        own.push_back(row->path);
+      }
+    }
+    if (own.empty() || piece.children().empty()) {
+      return;
+    }
+    auto button = m_factory.makeGroupedResetButton(std::move(own), {}, i18n::tr("settings.actions.same-as-bar"));
+    if (piece.direction() == FlexDirection::Horizontal) {
+      piece.insertChildAt(piece.children().size() - 1, std::move(button));
+      return;
+    }
+    // The card's own background comes first.
+    const auto title = std::ranges::find_if(piece.children(), [](const auto& child) {
+      return dynamic_cast<const Label*>(child.get()) != nullptr;
+    });
+    if (title == piece.children().end()) {
+      return;
+    }
+    const auto place = static_cast<std::size_t>(title - piece.children().begin());
+    auto name = piece.removeChild(title->get());
+    name->setFlexGrow(1.0F);
+    // No taller than the title, so the card keeps its size.
+    button->setPadding(0.0F, Tokens::spaceP4 * m_scale);
+    button->setControlHeight(Tokens::spaceP16 * m_scale);
+    auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * m_scale, .fillWidth = true});
+    line->addChild(std::move(name));
+    line->addChild(std::move(button));
+    piece.insertChildAt(place, std::move(line));
   }
 
   void RowPieces::line(Flex& group, const SettingEntry* row, std::string title, std::string_view glyph) const {
