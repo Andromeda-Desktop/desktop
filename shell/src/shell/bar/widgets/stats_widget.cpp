@@ -183,9 +183,9 @@ void StatsWidget::read() {
   std::vector<float> levels;
   for (const Metric metric : m_metrics) {
     std::optional<std::string> text = stats_pick::text(metric, reading);
-    // The first reading of the load takes two samples, and a graphics card that sleeps says nothing: a value that is
-    // on its way or was here before keeps its room.
-    if (!text.has_value() && (metric == Metric::Cpu || std::ranges::contains(m_shown, metric))) {
+    // The first readings come a moment after the bar, and a graphics card that sleeps says nothing: a value that is on
+    // its way or was here before keeps its room.
+    if (!text.has_value() && (metric == Metric::Cpu || metric == Metric::Memory || std::ranges::contains(m_shown, metric))) {
       text = "–";
     }
     if (text.has_value()) {
