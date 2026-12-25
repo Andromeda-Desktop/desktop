@@ -44,6 +44,7 @@ enum class OsdKind : std::uint8_t {
   MediaVolume,
   Privacy,
   KeyboardBacklight,
+  RotationLock,
   Custom
 };
 

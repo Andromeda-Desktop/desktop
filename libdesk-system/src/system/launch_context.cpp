@@ -1,5 +1,7 @@
 #include "system/launch_context.h"
 
+#include "system/app_graphics.h"
+
 #include <gio/gdesktopappinfo.h>
 
 #include <algorithm>
@@ -31,6 +33,25 @@ namespace {
     return g_strdup(fromContext(context)->token);
   }
 
+  void chooseGraphics(GAppLaunchContext* context, GAppInfo* app) {
+    const char* id = app != nullptr ? g_app_info_get_id(app) : nullptr;
+    if (id == nullptr) {
+      return;
+    }
+    const bool prefersFast = G_IS_DESKTOP_APP_INFO(app)
+        && (g_desktop_app_info_get_boolean(G_DESKTOP_APP_INFO(app), "PrefersNonDefaultGPU")
+            || g_desktop_app_info_get_boolean(G_DESKTOP_APP_INFO(app), "X-KDE-RunOnDiscreteGpu"));
+    if (!app_graphics::startsOnFast(id, prefersFast)) {
+      return;
+    }
+    if (const auto card = app_graphics::fastCard(); card.has_value()) {
+      for (const std::string& setting : app_graphics::environment(*card)) {
+        const auto equals = setting.find('=');
+        g_app_launch_context_setenv(context, setting.substr(0, equals).c_str(), setting.c_str() + equals + 1);
+      }
+    }
+  }
+
 } // namespace
 
 static void desk_launch_context_class_init(DeskLaunchContextClass* klass) {
@@ -42,14 +63,17 @@ static void desk_launch_context_init(DeskLaunchContext* context) { context->toke
 
 namespace app_launch {
 
-  Context context(const std::string& activationToken) {
+  Context context(const std::string& activationToken, GAppInfo* app) {
     if (activationToken.empty()) {
-      return Context(g_app_launch_context_new());
+      Context plain(g_app_launch_context_new());
+      chooseGraphics(plain.get(), app);
+      return plain;
     }
     auto* launch = static_cast<DeskLaunchContext*>(g_object_new(desk_launch_context_get_type(), nullptr));
     launch->token = g_strdup(activationToken.c_str());
     // GIO sets the token itself only for an app whose desktop entry says StartupNotify=true.
     g_app_launch_context_setenv(&launch->parent, "XDG_ACTIVATION_TOKEN", activationToken.c_str());
+    chooseGraphics(&launch->parent, app);
     return Context(&launch->parent);
   }
 
@@ -80,7 +104,7 @@ namespace app_launch {
     if (native) {
       if (const auto result = native(app, uris, token, error)) return *result;
     }
-    const Context launch = context(token);
+    const Context launch = context(token, app);
     return g_app_info_launch_uris(app, uris, launch.get(), error) == TRUE;
   }
 

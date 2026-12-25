@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/timer_manager.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widgets/live_faces.h"
 #include "shell/live_activity/live_place_view.h"
@@ -9,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 struct LiveActivity;
@@ -28,6 +30,8 @@ public:
   [[nodiscard]] bool wantsBarHoverHighlight() const noexcept override { return false; }
   [[nodiscard]] bool wantsSecondTicks() const override { return m_timed; }
 
+  [[nodiscard]] const Node* panelSource(std::string_view panelId) const override;
+
   // The bar sets the number of places from its width, before the layout. `dot`: they have no room for words, so each is
   // a symbol that opens the card of everything live.
   void setPlaces(int places, bool dot = false);
@@ -39,6 +43,7 @@ private:
   void doLayout(Renderer& renderer, float containerWidth, float containerHeight) override;
   void doUpdate(Renderer& renderer) override;
   void sync();
+  void count();
   void layoutViews(Renderer& renderer);
   [[nodiscard]] float placeWidth() const noexcept;
   [[nodiscard]] float gap() const noexcept;
@@ -65,5 +70,6 @@ private:
   LivePlaces m_places;
   LiveFaces m_faces;
   bool m_timed = false;
+  Timer m_second; // a timer of the user counts down in a place
   bool m_dot = false;
 };

@@ -38,7 +38,7 @@ namespace settings {
     std::function<void()> back;
   };
 
-  // Wi-Fi page (direction A, .agent/DESIGN.md): hero card, Known networks, Other networks; or one network's details.
+  // The Wi-Fi page: the network the computer is on, the known ones, the others; or one known network.
   void addSettingsWifi(Flex& content, const SettingsWifiContext& ctx);
 
 } // namespace settings

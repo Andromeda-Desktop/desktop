@@ -1,8 +1,9 @@
+#include "config/config_service.h"
 #include "dbus/andromeda/system_health_service.h"
 #include "dbus/logind/power_config_service.h"
-#include "config/config_service.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_pages.h"
+#include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_search.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_window.h"
@@ -25,6 +26,7 @@ void SettingsWindow::applyNavEntry(const NavEntry& entry) {
   }
   m_recordingShortcutRow.clear();
   m_searchQuery.clear();
+  m_searchOpen = false;
   m_searchDebounceTimer.stop();
   m_selectedSection = entry.page;
   if (!entry.bar.empty()) {
@@ -52,10 +54,20 @@ void SettingsWindow::applyNavEntry(const NavEntry& entry) {
 void SettingsWindow::navigateTo(
     std::string page, std::string bar, std::string highlight, std::string monitor
 ) {
+  // A part or section id opens the page that holds it, scrolled there unless it leads the page.
+  std::string section;
+  if (const auto* target = settings::settingsPageFromId(page); target != nullptr && target->id != page) {
+    if (const auto* part = settings::settingsPartFromId(page); part != settings::settingsPartsOf(target->id).front()) {
+      section = part->id;
+    } else if (settings::settingsSectionFromId(page).has_value() && page != part->id) {
+      section = page;
+    }
+    page = target->id;
+  }
   NavEntry next{.page = std::move(page), .bar = std::move(bar), .monitor = std::move(monitor)};
-  m_stackShowsPage = true;
   keepNavScroll();
   applyNavEntry(next);
+  m_scrollSection = highlight.empty() ? std::move(section) : std::string{};
   m_highlightKey = std::move(highlight);
   pushNavEntry(std::move(next));
 }
@@ -101,14 +113,10 @@ void SettingsWindow::keepNavScroll() {
 }
 
 bool SettingsWindow::navigateUp() {
-  NavEntry up{.page = m_selectedSection, .bar = m_selectedBarName, .monitor = m_selectedMonitorOverride};
   if (m_detail.empty()) {
-    const auto* page = settings::settingsPageFromId(m_selectedSection);
-    if (page == nullptr || page->parent.empty()) {
-      return false;
-    }
-    up = {.page = std::string(page->parent)};
+    return false;
   }
+  const NavEntry up{.page = m_selectedSection, .bar = m_selectedBarName, .monitor = m_selectedMonitorOverride};
   if (m_navIndex > 0 && m_navIndex < m_navHistory.size() && m_navHistory[m_navIndex - 1].entry == up) {
     navigateHistory(-1);
   } else {
@@ -139,7 +147,7 @@ void SettingsWindow::openSearchResult(const settings::SettingEntry& entry) {
 }
 
 void SettingsWindow::openPlace(const settings::SettingsPlace& place) {
-  navigateTo(std::string(place.page), {}, place.label.empty() ? std::string{} : settings::settingsPlaceId(place));
+  navigateTo(std::string(place.part), {}, place.label.empty() ? std::string{} : settings::settingsPlaceId(place));
 }
 
 void SettingsWindow::openFirstSearchResult() {
@@ -175,9 +183,8 @@ void SettingsWindow::highlightPlace(const settings::SettingsContentContext& ctx)
     return nullptr;
   };
   Label* label = nullptr;
-  // The page's own title comes first and can read the same as a row ("Sound", "Language").
   const auto& blocks = m_contentContainer->children();
-  for (std::size_t i = 1; i < blocks.size() && label == nullptr; ++i) {
+  for (std::size_t i = 0; i < blocks.size() && label == nullptr; ++i) {
     label = labelOf(*blocks[i]);
   }
   if (label == nullptr) {
@@ -185,16 +192,20 @@ void SettingsWindow::highlightPlace(const settings::SettingsContentContext& ctx)
   }
   Flex* row = nullptr;
   for (Node* node = label->parent(); node != nullptr && node != m_contentContainer; node = node->parent()) {
-    if (auto* flex = dynamic_cast<Flex*>(node);
-        flex != nullptr && flex->direction() == FlexDirection::Horizontal && flex->hasCover()) {
+    if (auto* flex = dynamic_cast<Flex*>(node); flex != nullptr
+        && (dynamic_cast<settings::pieces::Piece*>(node) != nullptr
+            || (flex->direction() == FlexDirection::Horizontal && flex->hasCover()))) {
       row = flex;
       break;
     }
   }
   ctx.setScrollTarget(row != nullptr ? static_cast<Node*>(row) : label);
   if (row != nullptr) {
+    const ColorSpec rest = row->fill();
     row->setFill(settings::selectionStyle().highlightFill);
-    row->setRadius(Style::scaledRadiusMd(ctx.scale));
-    ctx.fadeHighlight(*row);
+    if (dynamic_cast<settings::pieces::Piece*>(row) == nullptr) {
+      row->setRadius(Style::scaledRadiusMd(ctx.scale));
+    }
+    ctx.fadeHighlight(*row, rest);
   }
 }

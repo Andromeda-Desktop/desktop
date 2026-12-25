@@ -1,10 +1,9 @@
 #include "idle/away_watch.h"
 
 #include "core/log.h"
-#include "protocols/bus_names.h"
 #include "dbus/system_bus.h"
+#include "protocols/bus_names.h"
 
-#include <chrono>
 #include <exception>
 #include <map>
 #include <sdbus-c++/sdbus-c++.h>
@@ -16,11 +15,10 @@
 namespace {
   constexpr Logger kLog("away");
   constexpr auto kInterface = "org.andromeda.System1.People";
-  // A login starts the shell while the login screen is still in front, for about a second.
-  constexpr auto kLoginWait = std::chrono::seconds(10);
 } // namespace
 
-AwayWatch::AwayWatch(SystemBus& bus, Callback callback) : m_callback(std::move(callback)) {
+AwayWatch::AwayWatch(SystemBus& bus, Callback callback, std::chrono::milliseconds firstWait)
+    : m_callback(std::move(callback)), m_firstWait(firstWait) {
   m_people = sdbus::createProxy(
       bus.connection(), sdbus::ServiceName{busname::kSystem1}, sdbus::ObjectPath{"/org/andromeda/System1/People"}
   );
@@ -48,9 +46,9 @@ AwayWatch::~AwayWatch() = default;
 
 void AwayWatch::apply(std::uint32_t atScreen) {
   const bool away = atScreen != getuid();
-  if (away && !m_away.has_value()) {
+  if (away && !m_away.has_value() && m_firstWait > std::chrono::milliseconds::zero()) {
     if (!m_firstAway.active()) {
-      m_firstAway.start(kLoginWait, [this] { set(true); });
+      m_firstAway.start(m_firstWait, [this] { set(true); });
     }
     return;
   }

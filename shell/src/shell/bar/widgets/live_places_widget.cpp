@@ -147,12 +147,12 @@ void LivePlacesWidget::doUpdate(Renderer& renderer) {
 
 void LivePlacesWidget::sync() {
   std::vector<std::string> running;
-  std::size_t firm = 0; // a call and a recording come first in the list
+  std::size_t firm = 0; // a call, a recording and the timers come first in the list
   if (m_activities != nullptr) {
     for (const LiveActivity& item : m_activities->items()) {
       // A ringing call takes the whole width of its card, over everything; it moves in once it is answered.
       if (!item.overFullscreen) {
-        firm += item.since.has_value() && firm == running.size() ? 1 : 0;
+        firm += (item.since.has_value() || item.timers.has_value()) && firm == running.size() ? 1 : 0;
         running.push_back(item.key);
       }
     }
@@ -216,7 +216,9 @@ void LivePlacesWidget::sync() {
     }
     if (const LiveActivity* item = itemAt(i); item != nullptr && face.has_value()) {
       // "On call, 12:04" and "40% of 412" have no room beside the count, and "On call, 1:12:04" has none at all.
-      std::string value = runningPillFace(*item).subtitle;
+      std::string value = item->timers.has_value()
+          ? live_activity::timerText(item->timers->first, countdown::Clock::now())
+          : runningPillFace(*item).subtitle;
       if (!value.empty() && (face->more > 0 || (item->since.has_value() && value.size() > std::string_view("12:04").size()))) {
         face->subtitle = std::move(value);
       }
@@ -232,6 +234,25 @@ void LivePlacesWidget::sync() {
   if (changed) {
     requestRedraw();
   }
+  count();
+}
+
+// The next moment the time of a timer reads differently.
+void LivePlacesWidget::count() {
+  std::optional<std::chrono::milliseconds> wait;
+  for (std::size_t i = 0; i < m_views.size() && !wait.has_value(); ++i) {
+    if (const LiveActivity* item = itemAt(i); item != nullptr) {
+      wait = live_activity::untilNextText(*item, countdown::Clock::now());
+    }
+  }
+  if (!wait.has_value()) {
+    m_second.stop();
+    return;
+  }
+  m_second.start(*wait, [this] {
+    requestUpdate();
+    count(); // a hidden bar takes no update, and must count on when it shows
+  });
 }
 
 const LiveActivity* LivePlacesWidget::itemAt(std::size_t place) const {
@@ -239,6 +260,15 @@ const LiveActivity* LivePlacesWidget::itemAt(std::size_t place) const {
     return nullptr;
   }
   return m_activities->find(m_places.places()[place].key);
+}
+
+const Node* LivePlacesWidget::panelSource(std::string_view panelId) const {
+  for (std::size_t i = 0; i < m_nodes.size(); ++i) {
+    if (const LiveActivity* item = itemAt(i); item != nullptr && item->panel == panelId) {
+      return m_nodes[i];
+    }
+  }
+  return nullptr;
 }
 
 LivePlaceFace LivePlacesWidget::liveFace(const LiveActivity& item) const {
@@ -362,6 +392,8 @@ void LivePlacesWidget::open(std::size_t place) {
   if (const LiveActivity* item = itemAt(place); item != nullptr) {
     if (m_places.countPlace() == place) {
       requestPanelToggle("live"); // the place that says "+1": all of them
+    } else if (!item->panel.empty()) {
+      requestPanelToggle(item->panel);
     } else if (item->open) {
       item->open(m_output);
     }

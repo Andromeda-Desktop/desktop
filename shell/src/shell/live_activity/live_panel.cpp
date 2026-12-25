@@ -64,10 +64,26 @@ void LivePanel::create() {
 }
 
 void LivePanel::onOpen(std::string_view /*context*/) {
-  m_second.startRepeating(std::chrono::seconds(1), [this] {
-    if (std::ranges::any_of(m_activities->items(), [](const LiveActivity& item) { return item.since.has_value(); })) {
-      PanelManager::instance().refreshPanel("live");
+  count();
+}
+
+// The next moment a time in the card reads differently.
+void LivePanel::count() {
+  using namespace std::chrono_literals;
+  std::optional<std::chrono::milliseconds> wait;
+  for (const LiveActivity& item : m_activities->items()) {
+    if (const auto next = item.since.has_value() ? std::optional(1000ms) : live_activity::untilNextText(item, countdown::Clock::now());
+        next.has_value()) {
+      wait = std::min(wait.value_or(*next), *next);
     }
+  }
+  if (!wait.has_value()) {
+    m_second.stop();
+    return;
+  }
+  m_second.start(*wait, [this] {
+    PanelManager::instance().refreshPanel("live");
+    count();
   });
 }
 
@@ -110,7 +126,11 @@ std::vector<LivePanel::Row> LivePanel::rows() {
       Row row{.face = runningPlaceFace(item), .open = {}, .act = item.action, .second = item.secondaryAction};
       row.face.secondGlyph = item.secondaryAction ? item.secondaryGlyph : std::string();
       row.face.secondDestructive = item.secondaryDestructive;
-      if (item.open) {
+      if (!item.panel.empty()) {
+        row.open = [this, panel = item.panel] {
+          PanelManager::instance().openPanel(panel, PanelOpenRequest{.output = m_platform.preferredInteractiveOutput()});
+        };
+      } else if (item.open) {
         row.open = [this, open = item.open] { open(m_platform.preferredInteractiveOutput()); };
       }
       out.push_back(std::move(row));
@@ -214,7 +234,10 @@ void LivePanel::doLayout(Renderer& renderer, float width, float /*height*/) {
   }
 }
 
-void LivePanel::doUpdate(Renderer& /*renderer*/) { sync(); }
+void LivePanel::doUpdate(Renderer& /*renderer*/) {
+  sync();
+  count();
+}
 
 std::string LivePanel::describe() const {
   std::string out;

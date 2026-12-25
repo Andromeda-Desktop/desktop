@@ -121,6 +121,115 @@ fn sample_pdf() -> tempfile::NamedTempFile {
 }
 
 #[test]
+fn every_page_has_its_own_size() {
+    let file = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
+    let surface = cairo::PdfSurface::new(200.0, 100.0, file.path()).unwrap();
+    let cr = cairo::Context::new(&surface).unwrap();
+    for (w, h) in [(200.0, 100.0), (300.0, 420.0), (200.0, 100.0)] {
+        surface.set_size(w, h).unwrap();
+        cr.show_page().unwrap();
+    }
+    drop(cr);
+    surface.finish();
+    let helper = Helper::start("pdf", file.path());
+    let sizes = |first: u32| {
+        let (reply, fd) = helper.ask(Msg::new(proto::OP_SIZES, first, 0, 0, 0));
+        assert_eq!((reply.op, reply.a), (proto::OP_SIZES_REPLY, first));
+        let bytes = read_fd(fd.unwrap());
+        assert_eq!(bytes.len(), reply.b as usize * 8);
+        bytes.chunks_exact(4).map(|v| f32::from_le_bytes(v.try_into().unwrap())).collect::<Vec<_>>()
+    };
+    assert_eq!(sizes(0), [200.0, 100.0, 300.0, 420.0, 200.0, 100.0]);
+    assert_eq!(sizes(1), [300.0, 420.0, 200.0, 100.0]);
+    let (reply, _) = helper.ask(Msg::new(proto::OP_SIZES, 3, 0, 0, 0));
+    assert_eq!((reply.op, reply.a), (proto::OP_ERROR, proto::ERR_RANGE));
+}
+
+/// One 200 x 100 pt page: black text ink at the left, a mid-grey photo at (120, 20) of 40 x 30 pt, a white chart
+/// with a thin line at (120, 60) of 40 x 30 pt.
+fn page_with_pictures() -> tempfile::NamedTempFile {
+    let picture = |grey: f64, line: bool| {
+        let surface = cairo::ImageSurface::create(cairo::Format::Rgb24, 80, 60).unwrap();
+        let cr = cairo::Context::new(&surface).unwrap();
+        cr.set_source_rgb(grey, grey, grey);
+        cr.paint().unwrap();
+        if line {
+            cr.set_source_rgb(0.0, 0.0, 0.0);
+            cr.rectangle(0.0, 28.0, 80.0, 4.0);
+            cr.fill().unwrap();
+        }
+        surface
+    };
+    let file = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
+    let surface = cairo::PdfSurface::new(200.0, 100.0, file.path()).unwrap();
+    let cr = cairo::Context::new(&surface).unwrap();
+    cr.rectangle(0.0, 0.0, 50.0, 100.0);
+    cr.fill().unwrap();
+    for (y, grey, line) in [(20.0, 0.5, false), (60.0, 1.0, true)] {
+        cr.save().unwrap();
+        cr.translate(120.0, y);
+        cr.scale(0.5, 0.5);
+        cr.set_source_surface(picture(grey, line), 0.0, 0.0).unwrap();
+        cr.paint().unwrap();
+        cr.restore().unwrap();
+    }
+    drop(cr);
+    surface.finish();
+    file
+}
+
+#[test]
+fn dark_paper_maps_the_page_and_keeps_its_photos() {
+    let file = page_with_pictures();
+    let helper = Helper::start("pdf", file.path());
+    let draw = |msg: Msg| {
+        let (page, fd) = helper.ask(msg);
+        assert_eq!(page.op, OP_PAGE);
+        let (stride, pixels) = (page.d as usize, read_fd(fd.unwrap()));
+        move |x: usize, y: usize| u32::from_ne_bytes(pixels[y * stride + x * 4..][..4].try_into().unwrap())
+    };
+    let whole = Msg::new(OP_RENDER, 0, 400, 4096, 0);
+    let white = draw(whole);
+    assert_eq!((white(40, 100), white(160, 100)), (0xff00_0000, 0xffff_ffff));
+    let photo = white(280, 70);
+
+    // The paper has no reply: the next message answers the render.
+    proto::send(helper.sock.as_fd(), &Msg::new(proto::OP_PAPER, proto::PAPER_DARK, 0, 0, 0), None).unwrap();
+    let dark = draw(whole);
+    assert_eq!((dark(40, 100), dark(160, 100)), (0xffdc_dce2, 0xff1b_1b20));
+    assert_eq!(dark(280, 70), photo, "the photo keeps its colours");
+    assert_eq!(dark(280, 130), 0xff1b_1b20, "a chart on white goes dark with the page");
+    // The photo starts in the middle of this tile.
+    let tile = draw(Msg { e: 100 << 16 | 60, ..Msg::new(proto::OP_RENDER_TILE, 0, 400, 200, 40) });
+    assert_eq!((tile(10, 30), tile(80, 30)), (0xff1b_1b20, photo));
+
+    proto::send(helper.sock.as_fd(), &Msg::new(proto::OP_PAPER, proto::PAPER_WHITE, 0, 0, 0), None).unwrap();
+    assert_eq!(draw(whole)(160, 100), 0xffff_ffff);
+}
+
+#[test]
+fn a_turned_page_renders_on_its_side_and_keeps_its_photos() {
+    let file = page_with_pictures();
+    let helper = Helper::start("pdf", file.path());
+    // A quarter clockwise: the black left edge is on top now, and the photo's middle at (65, 140) pt.
+    let turned = 1 << 30;
+    proto::send(helper.sock.as_fd(), &Msg::new(proto::OP_PAPER, proto::PAPER_DARK, 0, 0, 0), None).unwrap();
+    let draw = |msg: Msg, size: (u32, u32)| {
+        let (page, fd) = helper.ask(msg);
+        assert_eq!((page.op, page.a, page.b, page.c), (OP_PAGE, 0, size.0, size.1));
+        let (stride, pixels) = (page.d as usize, read_fd(fd.unwrap()));
+        move |x: usize, y: usize| pixels[y * stride + x * 4..][..3].to_vec()
+    };
+    let page = draw(Msg::new(OP_RENDER, turned, 200, 4096, 0), (200, 400));
+    assert_eq!(page(100, 40), [0xe2, 0xdc, 0xdc]);
+    assert_eq!(page(100, 160), [0x20, 0x1b, 0x1b]);
+    let photo = page(130, 280);
+    assert!(photo.iter().all(|c| (120..136).contains(c)), "{photo:?}");
+    let tile = draw(Msg { e: 40 << 16 | 30, ..Msg::new(proto::OP_RENDER_TILE, turned, 200, 120, 270) }, (40, 30));
+    assert_eq!(tile(10, 10), photo);
+}
+
+#[test]
 fn pdf_page_renders_at_the_asked_width() {
     let file = sample_pdf();
     let helper = Helper::start("pdf", file.path());
@@ -220,6 +329,26 @@ fn select_over_the_line_returns_its_text_and_rects() {
     let text = std::str::from_utf8(&bytes[count * 16..][..reply.a as usize]).unwrap();
     assert_eq!(text.trim(), "Hello Quick Look");
     assert!(rects(&bytes, count).iter().all(|[x0, y0, x1, y1]| x1 > x0 && y1 > y0 && *y0 < 50.0));
+}
+
+#[test]
+fn lines_of_one_length_stay_apart_in_a_selection() {
+    let file = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
+    let surface = cairo::PdfSurface::new(300.0, 200.0, file.path()).unwrap();
+    let cr = cairo::Context::new(&surface).unwrap();
+    cr.set_font_size(20.0);
+    for line in 0..4 {
+        cr.move_to(20.0, 50.0 + 21.0 * f64::from(line));
+        cr.show_text("Hello Quick Look").unwrap();
+    }
+    drop(cr);
+    surface.finish();
+    let helper = Helper::start("pdf", file.path());
+    let area: Vec<u8> = [0.0f32, 0.0, 300.0, 200.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+    let (reply, fd) = helper.ask_with(Msg::new(OP_SELECT, 0, SELECT_WORD, 0, 0), &area);
+    let lines = rects(&read_fd(fd.unwrap()), reply.b as usize);
+    assert_eq!(lines.len(), 4, "{lines:?}");
+    assert!(lines.is_sorted_by(|a, b| a[3] <= b[1] + 0.01), "no strip is marked twice: {lines:?}");
 }
 
 

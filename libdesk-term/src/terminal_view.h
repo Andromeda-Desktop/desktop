@@ -172,6 +172,8 @@ namespace term {
       m_grid = nullptr;
       m_area = nullptr;
       m_linkAnchor = nullptr;
+      m_linkLetters.reset();
+      m_linkLettersTimer.stop();
     }
     // The output buffer scale changed: the next frame reloads the glyph atlas at this scale.
     void setDeviceScale(float deviceScale) override;
@@ -299,6 +301,27 @@ namespace term {
     // Keeps Sized on m_rowBuffer cells whose link is an OSC 66 run (viewport row y) and fills their size.
     void markSizedRuns(std::uint16_t y);
     [[nodiscard]] std::optional<HoverLink> linkAt(GhosttyPointCoordinate cell);
+    // Every link on screen, in text order.
+    [[nodiscard]] std::vector<HoverLink> linksOnScreen();
+    [[nodiscard]] std::string programCwd(); // where a relative path the program printed starts
+    // Links by letter: a letter stands on each link, and typing it opens the link; with Shift it copies the link.
+    struct LinkLetter {
+      HoverLink link;
+      std::string letters;
+      Node* chip = nullptr;
+    };
+    struct LinkLetters {
+      std::vector<LinkLetter> links; // empty: the view says that there are none
+      std::string typed;
+      Node* layer = nullptr;
+    };
+    std::optional<LinkLetters> m_linkLetters;
+    Timer m_linkLettersTimer; // takes the "no links" line away
+    void toggleLinkLetters();
+    void closeLinkLetters();
+    // True when the key was for the letters; false after they closed for a key that belongs to the program.
+    bool linkLetterKey(const KeyboardEvent& event);
+    void typeLinkLetter(char letter, bool copy);
     void updateLink(bool ctrl, bool rescan = false);
     void clearLink();
     void applyLink(std::optional<HoverLink> next);
