@@ -633,12 +633,14 @@ namespace {
       }
       return total;
     };
-    // The clock stands in the middle, and the pill before it can be wider than the one after it: its own half counts.
+    // The clock stands in the middle and the shorter side beside it gets the length of the longer one, as the center lane
+    // does below: past that the start lane is cut off.
     float center = extent(instance.centerWidgets, nullptr);
     if (const Node* clock = clockRoomOf(instance); clock != nullptr) {
-      const auto last = std::ranges::find(instance.centerWidgets, clock, [](const auto& widget) -> const Node* { return widget->root(); });
-      const std::span before(instance.centerWidgets.begin(), std::next(last));
-      center = 2.0F * extent(before, nullptr) - clock->width();
+      const auto at = std::ranges::find(instance.centerWidgets, clock, [](const auto& widget) -> const Node* { return widget->root(); });
+      const float before = extent(std::span(instance.centerWidgets.begin(), std::next(at)), nullptr);
+      const float after = extent(std::span(at, instance.centerWidgets.end()), nullptr);
+      center = 2.0F * std::max(before, after) - clock->width();
     }
     const float middle = std::max(Tokens::componentIslandCenterRestWidth * scale, center);
     const float room = (barAreaW - middle) * 0.5F - Tokens::componentIslandGap * scale - padding

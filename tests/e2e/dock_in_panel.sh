@@ -145,8 +145,8 @@ read -r mx my <<< "$(at "+$hidden")"
 shot many
 
 # On a small screen one value of the stats is left, from 356, and only the symbol of the pill after the clock.
-cp "$RUNTIME/andromeda.toml" "$RUNTIME/wide.toml"
-printf '\n[output.HEADLESS-1]\nmode = "1024x768@60"\n' >> "$RUNTIME/andromeda.toml"
+grep -q "^\[output.HEADLESS-1\]" "$RUNTIME/andromeda.toml" || printf '\n[output.HEADLESS-1]\nmode = "1280x720@60"\n' >> "$RUNTIME/andromeda.toml"
+sed -i "s/^mode = \"1280x720@60\"/mode = \"1024x768@60\"/" "$RUNTIME/andromeda.toml"
 "$ANDROMEDA" msg config-reload > /dev/null
 moved() { read -r nx ny <<< "$(at trash)"; (( nx $1 1000 )); }
 wait_for "the panel did not follow the small screen" moved "<"
@@ -154,7 +154,7 @@ settle_shell
 read -r nx ny <<< "$(at "$("$NOCTALIA" msg dock-apps | grep "^+" | cut -d"|" -f1)")"
 (( nx + 16 + 5 <= 356 - 8 )) || fail "the pill reaches the stats on a small screen ($nx)"
 shot small
-cp "$RUNTIME/wide.toml" "$RUNTIME/andromeda.toml"
+sed -i "s/^mode = \"1024x768@60\"/mode = \"1280x720@60\"/" "$RUNTIME/andromeda.toml"
 "$ANDROMEDA" msg config-reload > /dev/null
 wait_for "the panel did not follow the wide screen" moved ">"
 poll_for 10 behind || fail "the hidden apps did not come back on the wide screen"
