@@ -833,9 +833,9 @@ build = "shell"
 
 [[feature]]
 name = "wallpaper"
-keywords = ["wallpaper", "background image", "desktop background", "shuffle"]
+keywords = ["wallpaper", "background image", "desktop background", "shuffle", "slideshow", "time of day"]
 module = "shell"
-entry = ["shell/src/shell/wallpaper/wallpaper.cpp", "shell/src/shell/wallpaper/wallpaper_window.cpp", "shell/src/shell/wallpaper/wallpaper_shuffle_state.cpp"]
+entry = ["shell/src/shell/wallpaper/wallpaper.cpp", "shell/src/shell/wallpaper/wallpaper_window.cpp", "shell/src/shell/wallpaper/wallpaper_shuffle_state.cpp", "shell/src/shell/wallpaper/wallpaper_day.cpp"]
 test = "tests/e2e/wallpaper_panel_v2.sh"
 build = "shell"
 

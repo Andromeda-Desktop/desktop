@@ -19,6 +19,7 @@
 #include "shell/settings/settings_selection_style.h"
 #include "shell/wallpaper/panel/wallpaper_scanner.h"
 #include "shell/wallpaper/panel/wallpaper_tile.h"
+#include "shell/wallpaper/wallpaper_day.h"
 #include "shell/wallpaper/wallpaper_paths.h"
 #include "shell/wallpaper/wallpaper_selection.h"
 #include "ui/builders.h"
@@ -28,6 +29,7 @@
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <optional>
@@ -42,6 +44,7 @@ namespace settings {
     // The path in a third of the page, beside its folder button.
     constexpr float kFolderWidth = 196.0F;
     constexpr std::size_t kMaxRows = 2;
+    constexpr float kDayPictureWidth = 96.0F;
 
     // Picture tiles that wrap to the width, at most two rows of them.
     class PictureGrid final : public Node {
@@ -280,6 +283,60 @@ namespace settings {
       return art.take();
     }
 
+    struct DayPicture {
+      std::string_view key; // of [wallpaper.automation]
+      wallpaper::DayPart part;
+    };
+    constexpr std::array<DayPicture, 4> kDayPictures{{
+        {"morning", wallpaper::DayPart::Morning},
+        {"day", wallpaper::DayPart::Day},
+        {"evening", wallpaper::DayPart::Evening},
+        {"night", wallpaper::DayPart::Night},
+    }};
+
+    // What the screen shows in this part of the day: its picture, the nearest part's, or the one there now.
+    std::string shownIn(const WallpaperAutomationConfig& automation, wallpaper::DayPart part, const std::string& now) {
+      const std::string picture = wallpaper::dayPicture(automation, part, [](const std::string& path) {
+        std::error_code ec;
+        return std::filesystem::is_regular_file(path, ec);
+      });
+      return picture.empty() ? now : picture;
+    }
+
+    // The parts of the day as small pictures; the grid under them sets the picture of the chosen one.
+    std::unique_ptr<Flex> dayParts(
+        const WallpaperAutomationConfig& automation, const WallpaperPickerContext& picker, const std::string& now,
+        float scale, std::function<void()> rebuild
+    ) {
+      std::vector<pieces::PictureChoice> choices;
+      for (const DayPicture& day : kDayPictures) {
+        choices.push_back({
+            .value = std::string(day.key),
+            .label = i18n::tr("settings.schema.wallpaper.automation-" + std::string(day.key) + ".label"),
+            .selected = picker.dayPart == day.key,
+            .draw =
+                [renderer = picker.renderer, path = shownIn(automation, day.part, now)](float width) {
+                  Picture art(width, pieces::kChoiceWidth, pieces::kChoiceHeight, Tokens::radiusR8);
+                  art.wallpaper(renderer, path, {0, 0, 80, 50}, Tokens::radiusR8);
+                  art.root().setHitTestVisible(false);
+                  return art.take();
+                },
+        });
+      }
+      auto row = pieces::pictures(
+          std::move(choices), scale,
+          [part = &picker.dayPart, rebuild = std::move(rebuild)](std::string chosen) {
+            *part = std::move(chosen);
+            rebuild();
+          },
+          kDayPictureWidth
+      );
+      // Together at the start of the line, as tabs over the grid.
+      row->setJustify(FlexJustify::Start);
+      row->setGap(Tokens::spaceP12 * scale);
+      return row;
+    }
+
   } // namespace
 
   void addSettingsWallpaper(Flex& content, const SettingsContentContext& ctx, WallpaperPickerContext picker) {
@@ -298,12 +355,22 @@ namespace settings {
       picker.display.clear();
     }
     const RowPieces page(*picker.factory, std::move(picker.rows));
+    // The pictures of the day are the same on every display.
+    const WallpaperAutomationConfig& automation = ctx.config.wallpaper.automation;
+    const auto day = std::ranges::find(kDayPictures, picker.dayPart, &DayPicture::key);
+    const bool byTheDay = automation.enabled && automation.order == WallpaperAutomationConfig::Order::TimeOfDay
+        && day != kDayPictures.end();
+    if (byTheDay) {
+      picker.display.clear();
+    }
 
     // The name of the picture in use, the way back to the one before, and whose screen it is.
     auto top = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
-    const std::string current = wallpaper::selectionWallpaper(*config, picker.display);
+    const std::string now = wallpaper::selectionWallpaper(*config, picker.display);
+    const std::string current = byTheDay ? shownIn(automation, day->part, now) : now;
     if (const std::filesystem::path file(current); file.is_absolute()) {
-      if (!picker.replaced.empty()
+      if (!byTheDay
+          && !picker.replaced.empty()
           && picker.replaced.back().connector == picker.display
           && wallpaper::samePicture(picker.replaced.back().picked, current)) {
         top->addChild(
@@ -333,7 +400,7 @@ namespace settings {
           })
       );
     }
-    if (connectors.size() > 1) {
+    if (connectors.size() > 1 && !byTheDay) {
       std::vector<std::string> labels{i18n::tr("wallpaper.panel.all-displays")};
       labels.insert(labels.end(), connectors.begin(), connectors.end());
       const auto picked = std::ranges::find(connectors, picker.display);
@@ -407,7 +474,8 @@ namespace settings {
       const std::optional<std::size_t> currentIndex = match == pictures.end()
           ? std::nullopt
           : std::optional<std::size_t>(static_cast<std::size_t>(match - pictures.begin()));
-      auto pick = [config, wayland, connector = picker.display, current, replaced = &picker.replaced,
+      std::function<void(const std::string&)> pick = [config, wayland, connector = picker.display, current,
+                                                      replaced = &picker.replaced,
                    rebuild = ctx.requestContentRebuild](const std::string& path) {
         const auto displays = wayland != nullptr ? std::span<const WaylandOutput>(wayland->outputs())
                                                  : std::span<const WaylandOutput>();
@@ -417,6 +485,13 @@ namespace settings {
         wallpaper::applySelection(*config, displays, connector, path, wallpaper::favoriteTheme(*config, path));
         rebuild();
       };
+      if (byTheDay) {
+        pick = [setOverride = ctx.setOverride, part = picker.dayPart,
+                rebuild = ctx.requestContentRebuild](const std::string& path) {
+          setOverride({"wallpaper", "automation", part}, path);
+          rebuild();
+        };
+      }
       shown = std::make_unique<PictureGrid>(
           std::move(pictures), currentIndex, scale, picker.thumbnails, std::move(picker.requestFrame), std::move(pick)
       );
@@ -434,9 +509,20 @@ namespace settings {
           )
       );
     }
+    std::vector<const SettingEntry*> pictureRows{page.row("wallpaper.picture")};
+    if (byTheDay) {
+      auto both = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP16 * scale, .fillWidth = true});
+      both->addChild(dayParts(automation, picker, now, scale, ctx.requestContentRebuild));
+      both->addChild(std::move(shown));
+      shown = std::move(both);
+      for (const DayPicture& part : kDayPictures) {
+        pictureRows.push_back(page.row("wallpaper.automation." + std::string(part.key)));
+      }
+    }
+    std::string title = text(byTheDay ? "pictures-day" : "picture");
     page.add(
-        content, pieces::titled(text("picture"), std::move(shown), scale, pieces::Room::Full, std::move(top)),
-        {page.row("wallpaper.picture")}
+        content, pieces::titled(std::move(title), std::move(shown), scale, pieces::Room::Full, std::move(top)),
+        pictureRows
     );
 
     auto how = pieces::pairs(scale);
@@ -464,9 +550,10 @@ namespace settings {
     }
     auto change = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP16 * scale});
     page.line(*change, page.row("wallpaper.automation.enabled"), text("change"));
-    if (const auto* every = page.row("wallpaper.automation.interval_seconds"); every != nullptr) {
-      page.line(*change, every, text("every"));
-      page.line(*change, page.row("wallpaper.automation.order"), text("order"));
+    const auto* order = page.row("wallpaper.automation.order");
+    if (order != nullptr) {
+      page.line(*change, order, text("order"));
+      page.line(*change, page.row("wallpaper.automation.interval_seconds"), text("every"));
     } else {
       page.line(*change, page.row("wallpaper.transition"), text("effect"));
     }
@@ -503,7 +590,7 @@ namespace settings {
       controls->addChild(page.factory().makeEntryControl(*row));
       page.add(*more, pieces::line({}, text("widgets"), std::move(controls), scale), {row, picker.editWidgets});
     }
-    if (page.row("wallpaper.automation.interval_seconds") != nullptr) {
+    if (order != nullptr) {
       page.line(*more, page.row("wallpaper.transition"), text("effect"));
     }
     page.line(*more, page.row("wallpaper.fill_color"), text("around"));
