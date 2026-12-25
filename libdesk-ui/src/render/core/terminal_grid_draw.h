@@ -19,7 +19,7 @@ enum TerminalGridPhase : std::uint8_t {
 
 // One corner of a cell quad.
 struct TerminalGridVertex {
-  std::int16_t x = 0; // device px from the grid's cell (0, 0)
+  std::int16_t x = 0; // device px from the row's first cell
   std::int16_t y = 0;
   std::uint16_t u = 0; // atlas px
   std::uint16_t v = 0;
@@ -32,7 +32,7 @@ using TerminalGridQuads = std::vector<TerminalGridVertex>;
 struct TerminalGridRow {
   TerminalGridQuads backgrounds; // and the lines under, over and through the text
   TerminalGridQuads text;
-  int top = 0; // device px the quads reach, bottom excluded; equal when there are none
+  int top = 0; // device px the quads reach from the row's top, bottom excluded; equal when there are none
   int bottom = 0;
 };
 
@@ -45,7 +45,9 @@ struct TerminalGridDraw {
   int atlasWidth = 0;
   int atlasHeight = 0;
   std::span<const TerminalGridRow> rows;
+  int rowHeight = 0;                       // device px
   const TerminalGridRow* cursor = nullptr; // drawn over the text
+  int cursorRow = 0;
   // The part of the grid that shows, in device px from cell (0, 0): rows that miss it are not sent to the GPU.
   float areaTop = -std::numeric_limits<float>::infinity();
   float areaBottom = std::numeric_limits<float>::infinity();
