@@ -1069,6 +1069,9 @@ namespace {
     bool told = false;
     bool written = false;
     bool filled = false;
+    // It came while another picture was picked or read, and the screen locked before its turn.
+    bool waited = false;
+    bool locked = false;
     SessionId session = 0;
   };
 
@@ -1109,6 +1112,7 @@ namespace {
     }
 
     [[nodiscard]] int dropped() const { return m_dropped; }
+    [[nodiscard]] int waited() const { return m_waited; }
     [[nodiscard]] int abandoned() const { return m_abandoned; }
 
   private:
@@ -1168,10 +1172,15 @@ namespace {
         const SessionId last = m_owner->state().lastSession;
         capture::CaptureJob job = newJob(m_dice.randomOutputs());
         const int serial = job.settings->serial;
-        m_owner->print(m_dice.randomKind(), std::move(job));
-        if (m_owner->state().lastSession == last) {
+        const PrintKind kind = m_dice.randomKind();
+        m_owner->print(kind, std::move(job));
+        if (m_owner->state().lastSession == last && m_jobs[serial].reports == 0) {
+          ++m_waited;
+          m_jobs[serial].waited = true;
+          check(std::holds_alternative<Target>(kind), "a print that wants a pick waits");
+        } else if (m_owner->state().lastSession == last) {
           ++m_dropped;
-          check(m_jobs[serial].reports == 1 && !m_jobs[serial].delivered, "a print that started nothing has no report");
+          check(!m_jobs[serial].delivered, "a print that started nothing is reported as delivered");
           m_jobs.erase(serial);
         }
       } else if (roll < 74) {
@@ -1185,7 +1194,9 @@ namespace {
         }
         m_owner->deliver(pictureOf(serial, {}).image.image, std::move(job));
       } else if (roll < 77) {
+        lockWaiting();
         m_owner->screenLocked();
+        check(std::ranges::none_of(m_jobs, [](const auto& job) { return waits(job.second); }), "a print waits over a lock");
       } else if (roll < 80) {
         if (const auto holder = unpicked(m_owner->state().phase)) {
           m_owner->cancelled(*holder);
@@ -1196,14 +1207,24 @@ namespace {
         // The compositor gives up on a still, also one that it had already handed over.
         if (!m_stills.empty()) {
           const StillDone done = m_stills.begin()->second;
-          done(
-              capture::StillFailure{
-                  .locked = m_dice.chance(20), .screenRemoved = m_dice.chance(20), .reason = "compositor"
-              }
-          );
+          const capture::StillFailure failure{
+              .locked = m_dice.chance(20), .screenRemoved = m_dice.chance(20), .reason = "compositor"
+          };
+          if (failure.locked) {
+            lockWaiting();
+          }
+          done(failure);
         }
       } else {
         repeat();
+      }
+    }
+
+    static bool waits(const Job& job) { return job.waited && job.session == 0 && job.reports == 0; }
+
+    void lockWaiting() {
+      for (auto& [serial, job] : m_jobs) {
+        job.locked = job.locked || waits(job);
       }
     }
 
@@ -1253,13 +1274,7 @@ namespace {
     std::unique_ptr<capture::HeldStill> take(bool /*pointer*/, bool /*toggle*/, StillDone done) override {
       alive("take");
       const SessionId session = std::get<Stilling>(m_owner->state().phase).session;
-      // The job of a Print is the newest one; a still after the timer belongs to the job that the session has.
-      int serial = m_serial;
-      for (const auto& [id, job] : m_jobs) {
-        if (job.session == session) {
-          serial = id;
-        }
-      }
+      const int serial = m_owner->job(session)->settings->serial;
       m_jobs[serial].session = session;
       const int take = ++m_takes;
       m_stills[take] = done;
@@ -1497,9 +1512,17 @@ namespace {
     void checkEnd() {
       const State& state = m_owner->state();
       // A selection or a still that nothing answers stays until the user ends it.
-      if (const auto holder = stillHolder(state.phase)) {
+      while (const auto holder = stillHolder(state.phase)) {
         m_owner->cancelled(*holder);
         checkInvariants();
+        // The next print that waited has its turn.
+        while (!m_pending.empty() && g_failures == 0) {
+          answerOne();
+          checkInvariants();
+        }
+        if (g_failures != 0) {
+          return;
+        }
       }
       check(std::holds_alternative<Idle>(m_owner->state().phase), "not at rest at the end");
       check(m_stills.empty() && m_overlays.empty(), "a still or an overlay left");
@@ -1507,6 +1530,7 @@ namespace {
       for (const auto& [serial, job] : m_jobs) {
         const std::string which = " (job " + std::to_string(serial) + ")";
         check(job.reports == (job.edited ? 0 : 1), "wrong number of reports" + which);
+        check(!job.waited || job.session != 0 || job.locked, "a print that waited never had its turn" + which);
         check(!job.written || job.delivered, "a written file is not reported as delivered" + which);
         check(!job.filled || job.delivered, "a filled clipboard is not reported as delivered" + which);
         const bool superseded = job.outputs.clipboard && m_newestOffer > job.session;
@@ -1535,24 +1559,27 @@ namespace {
     SessionId m_selection = 0;
     std::uint8_t m_content = 0;
     int m_dropped = 0;
+    int m_waited = 0;
     int m_abandoned = 0;
   };
 
   void testOwner() {
     int dropped = 0;
+    int waited = 0;
     int abandoned = 0;
     for (unsigned seed = 1; seed <= 3000 && g_failures == 0; ++seed) {
       g_where = "owner seed " + std::to_string(seed);
       OwnerWorld world(seed);
       world.run(120);
       dropped += world.dropped();
+      waited += world.waited();
       abandoned += world.abandoned();
       if (g_failures != 0) {
         std::println(stderr, "owner failed with seed {}", seed);
       }
     }
     g_where = "owner coverage";
-    check(g_failures != 0 || (dropped > 0 && abandoned > 0), "a path never happened");
+    check(g_failures != 0 || (dropped > 0 && waited > 0 && abandoned > 0), "a path never happened");
   }
 
 } // namespace

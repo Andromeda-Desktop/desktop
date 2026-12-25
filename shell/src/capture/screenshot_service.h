@@ -1,11 +1,10 @@
 #pragma once
 
-#include "capture/annotation_overlay.h"
 #include "capture/capture_overlay.h"
 #include "capture/capture_overlay_countdown.h"
 #include "capture/capture_session_owner.h"
+#include "capture/markup_client.h"
 #include "capture/screen_text.h"
-#include "capture/screenshot_backdrop.h"
 #include "capture/still_port.h"
 #include "config/config_types.h"
 
@@ -56,9 +55,6 @@ public:
     bool showCursor = false;
     bool annotate = false;
     bool skipAnnotateOnCopySave = false;
-    bool closeOnCopy = true;
-    bool closeOnSave = true;
-    bool copyOnClose = false;
     // Adds the capture mode (region, window, ...) to the filename.
     bool appendModeSuffix = true;
     std::string pipeCommand;
@@ -66,8 +62,6 @@ public:
     std::string filenamePattern;
     ScreenshotFormat format = ScreenshotFormat::Png;
     std::int32_t quality = 90;
-    // Set from the annotation editor's backdrop panel; applied to the final image just before encoding.
-    std::optional<capture::ScreenshotBackdrop> backdrop;
 
     bool operator==(const OutputOptions&) const = default;
   };
@@ -90,16 +84,11 @@ public:
   void beginBarCapture(RenderContext& renderContext, const OutputOptions& options);
   // The held screens with a frame over the text to copy. An open screenshot changes to it.
   void beginTextCapture(RenderContext& renderContext);
-  // freezeFirst selects the frozen annotator (screenshot-annotate); otherwise the overlay
-  // starts transparent over the running desktop (annotate).
-  void beginAnnotation(RenderContext& renderContext, const OutputOptions& options, bool freezeFirst);
-  // Opens the annotator on an image decoded from disk, with no screencopy involved.
-  // Returns the reason when the file cannot be decoded or no output can host the editor.
-  [[nodiscard]] std::expected<void, std::string>
-  beginImageFileAnnotation(RenderContext& renderContext, const std::string& path, const OutputOptions& options);
   [[nodiscard]] bool overlayBusy() const noexcept;
 
   void onOutputChange();
+  // For an idle moment after the start, so that the first screenshot builds nothing.
+  void prepare() { m_stillPort.prepare(); }
   // A screenshot that waits for its picture or its selection ends without a word.
   void onSessionLocked();
   // Releases every held screen and ends every read; the render context and the text reader must still live.
@@ -120,15 +109,11 @@ public:
   void setTextReader(picture_text::Client& reader, std::function<void(PictureTextRead)> copied);
   // Whether the session is locked: no screenshot starts then.
   void setLockedProbe(std::function<bool()> locked) { m_locked = std::move(locked); }
+  // What the shell's dock and bars take of a screen's lower end: the capture bar and the countdown stand above it.
+  void setBottomTakenProbe(capture::BottomTaken taken) { m_bottomTaken = std::move(taken); }
   [[nodiscard]] PollSource& pollSource() noexcept { return m_stillPort.fences(); }
 
 private:
-  // Delivery policy captured before the annotator opened, applied when the user hits Done.
-  struct PendingDelivery {
-    OutputOptions options{};
-    std::optional<std::filesystem::path> destPath;
-  };
-
   // capture::OverlayPort
   void show(capture_session::SessionId session, capture_session::PickMode mode, capture::HeldStill& still) override;
   void close(capture_session::SessionId session) override;
@@ -156,14 +141,13 @@ private:
 
   void
   print(capture_session::PrintKind kind, const OutputOptions& options, std::function<void(bool delivered)> done = {});
-  // A picture that the editor hands over.
+  // A picture that the mark-up window hands back.
   void deliver(
       ScreencopyImage image, const OutputOptions& options, std::optional<std::filesystem::path> destPath,
       std::function<void(bool delivered)> done = {}
   );
   // The session that waits for its still or for its selection.
   [[nodiscard]] std::optional<capture_session::SessionId> unpickedSession() const noexcept;
-  [[nodiscard]] bool annotating() const noexcept;
   void openOverlay(
       capture::HeldView view, capture::CaptureOverlay::Setup setup, capture::CaptureOverlay::Callbacks callbacks
   );
@@ -180,15 +164,25 @@ private:
   void readHeld(const std::string& output, std::function<void(std::optional<ScreencopyImage>)> done);
   void captureAllOutputs(const OutputOptions& options);
   void captureWindow(std::string identifier, const OutputOptions& options);
-  void ensureAnnotationOverlay();
-  void beginImageAnnotation(
-      capture::ScreenshotImage image, const OutputOptions& options, std::optional<std::filesystem::path> destPath
+  // Opens the picture in the mark-up window; what it gives back goes where `options` says. `options.annotate` is false
+  // for a picture that is on disk already.
+  void markUp(
+      ScreencopyImage image, std::string title, const OutputOptions& options,
+      std::optional<std::filesystem::path> destPath, std::function<void(bool delivered)> done = {}
   );
-  [[nodiscard]] capture::AnnotationToolState loadAnnotationToolState() const;
-  void persistAnnotationToolState(std::string_view key, std::string_view value);
-  void applyEditorBackdrop(OutputOptions& options) const;
-  void persistScreenshotBackdrop(const capture::ScreenshotBackdropSettings& backdrop);
-  [[nodiscard]] capture::ScreenshotBackdropSettings loadScreenshotBackdrop() const;
+  // The window could not open.
+  void unmarked(
+      ScreencopyImage image, const OutputOptions& options, std::optional<std::filesystem::path> destPath,
+      std::function<void(bool delivered)> done
+  );
+  // The window had opened, and its picture never came back.
+  void marksLost(
+      ScreencopyImage image, std::string title, const OutputOptions& options,
+      std::optional<std::filesystem::path> destPath
+  );
+  [[nodiscard]] std::expected<void, std::string> markUpScreen(OutputOptions options);
+  // A picture from disk; Done saves a new one beside the screenshots.
+  [[nodiscard]] std::expected<void, std::string> markUpFile(const std::string& path, OutputOptions options);
   [[nodiscard]] wl_output* preferredCaptureOutput() const;
   // The ext_foreign_toplevel_handle_v1 identifier of the focused window: compositor window id (Hyprland mapping or
   // exact identity backend), else the wlr activated toplevel matched by title and app id. Exact-identity backends fail
@@ -211,6 +205,8 @@ private:
   std::unique_ptr<FileManager1> m_fileManager;
   // Saved files by the id of their live "Screenshot saved" notification.
   std::unordered_map<uint32_t, std::filesystem::path> m_savedNotifications;
+  // Opens the mark-up window again, by the id of the notification that offers it.
+  std::unordered_map<uint32_t, std::function<void()>> m_unfinished;
   // Before the overlay that shows what it finds. Null when no text can be read.
   std::unique_ptr<capture::ScreenText> m_text;
   std::unique_ptr<capture::CaptureOverlay> m_overlay;
@@ -221,15 +217,12 @@ private:
   capture::HeldStill* m_overlayStill = nullptr;
   std::unique_ptr<capture::CaptureCountdown> m_countdown;
   RenderContext* m_renderContext = nullptr;
-  std::unique_ptr<capture::AnnotationOverlay> m_annotationOverlay;
-  std::optional<PendingDelivery> m_pendingDelivery;
-  // What the open annotator was asked for.
-  OutputOptions m_annotationOptions{};
-  std::uint64_t m_annotationSession = 0;
+  std::unique_ptr<capture::MarkupClient> m_markup;
   // The clipboard offers that wait for their picture.
   std::map<capture_session::SessionId, std::uint64_t> m_imageOffers;
   SoundPlayer* m_soundPlayer = nullptr;
   std::function<bool()> m_locked;
+  capture::BottomTaken m_bottomTaken;
   capture::ScreenStillPort m_stillPort;
   // After everything that its ports use: it ends its session first.
   capture::CaptureSession m_capture;

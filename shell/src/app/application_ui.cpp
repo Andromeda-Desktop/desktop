@@ -441,6 +441,9 @@ void Application::initLockScreenAndSession() {
       [this] {
         m_idleGraceOverlay.hide();
         m_screenshotService.onSessionLocked();
+        if (m_screenRecorder != nullptr) {
+          m_screenRecorder->screenLocked();
+        }
         m_lockscreenWidgetsController.onLockStateChanged();
         m_idleManager.setSessionLocked(true);
         syncAppIdleInhibit();
@@ -591,6 +594,9 @@ void Application::initInputDispatch() {
       return;
     }
     if (m_windowSwitcher.onPointerEvent(event)) {
+      return;
+    }
+    if (m_recordingInterface.onPointerEvent(event)) {
       return;
     }
     if (m_toastOverlay.onPointerEvent(event) || (m_shelf && m_shelf->pointer(event))) return;
@@ -1385,6 +1391,10 @@ void Application::initNotificationAndOsd() {
       [this](const ShellWaylandConnection::LargeTextRequest& request) { m_largeText->show(request); },
       [this] { m_largeText->end(); }
   );
+  m_recordingInterface.initialize(m_wayland, m_compositorPlatform, &m_configService, &m_renderContext);
+  if (m_screenRecorder != nullptr) {
+    m_recordingInterface.attach(*m_screenRecorder);
+  }
   if (m_shelf) m_shelf->start(m_dirWatcher);
   m_liveActivity.initialize(m_wayland, &m_configService, &m_renderContext);
   m_liveActivity.setClipboard(&m_clipboardService);
@@ -1555,6 +1565,10 @@ void Application::initNotificationAndOsd() {
   m_audioOsd.setSoundPlayer(m_soundPlayer.get());
   m_screenshotService.setSoundPlayer(m_soundPlayer.get());
   m_screenshotService.setLockedProbe([this] { return m_lockScreen.isActive(); });
+  // A bottom dock stands on what a bottom bar reserves.
+  m_screenshotService.setBottomTakenProbe([this](wl_output* output) {
+    return m_bar.bottomReserved(output) + m_dock.bottomReach(output);
+  });
   m_brightnessOsd.bindOverlay(m_osdOverlay);
   if (m_brightnessService != nullptr) {
     m_brightnessOsd.primeFromService(*m_brightnessService);

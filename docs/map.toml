@@ -819,7 +819,7 @@ build = "shell"
 name = "screen recording (shell)"
 keywords = ["screen record", "recording", "record screen", "screencast", "video capture"]
 module = "shell"
-entry = ["shell/src/capture/screen_recorder.cpp", "shell/src/capture/screencopy_capture.cpp"]
+entry = ["shell/src/capture/screen_recorder.cpp", "shell/src/capture/recording_interface.cpp", "shell/src/capture/recording_pipeline.cpp"]
 test = "tests/e2e/screen_record.sh"
 build = "shell"
 
@@ -1505,6 +1505,15 @@ build = "notes"
 notes = "Entry is a directory. Own meson tree (apps/notes/meson.build). Files, merge and index are libdesk-system/src/notes; library.cpp owns them in the app, open_note.cpp the unsaved text, page.cpp the writing column."
 
 [[feature]]
+name = "apps: Mark-up"
+keywords = ["markup", "mark-up", "annotate", "annotation", "screenshot editor", "blur", "arrow"]
+module = "shell"
+entry = ["apps/markup/src", "libdesk-markup/src/markup", "libdesk-system/src/markup/markup_wire.h", "shell/src/capture/markup_client.cpp"]
+test = "apps/markup/tests"
+build = "markup"
+notes = "libdesk-markup is the drawing (document, raster, frame, blur) without a window. The shell hands a picture over D-Bus (markup_wire) and delivers what comes back; the app writes no file and no clipboard."
+
+[[feature]]
 name = "apps: Text Editor"
 keywords = ["editor", "draft", "hot exit", "piece table", "code editor"]
 module = "editor"
@@ -1538,7 +1547,7 @@ name = "portal: ScreenCast and Screenshot"
 keywords = ["portal", "xdg portal", "screencast portal", "screenshot portal", "screen share"]
 module = "shell"
 entry = ["portal/src/dbus/screencast.cpp", "portal/src/dbus/screenshot.cpp"]
-test = "tests/e2e/background_portal.sh"
+test = "portal/tests/shell_cast.sh"
 build = "shell"
 notes = "Not a just build module: build with cd portal && just build (justfile:10)."
 

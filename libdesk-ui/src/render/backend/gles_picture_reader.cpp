@@ -30,6 +30,7 @@ uniform highp sampler2D u_texture;
 uniform int u_alpha;
 uniform int u_pq;
 uniform float u_sdr_white;
+uniform int u_gamma22;
 varying vec2 v_texcoord;
 
 float nits(float code) {
@@ -39,6 +40,9 @@ float nits(float code) {
 
 float encode(float linear) {
   float value = clamp(linear, 0.0, 1.0);
+  if (u_gamma22 == 1) {
+    return pow(value, 1.0 / 2.2);
+  }
   return value <= 0.0031308 ? 12.92 * value : 1.055 * pow(value, 1.0 / 2.4) - 0.055;
 }
 
@@ -144,6 +148,7 @@ void main() {
     glUniform1i(glGetUniformLocation(program, "u_alpha"), static_cast<GLint>(source.alpha));
     glUniform1i(glGetUniformLocation(program, "u_pq"), source.encoding == picture::Encoding::Pq ? 1 : 0);
     glUniform1f(glGetUniformLocation(program, "u_sdr_white"), source.sdrWhite);
+    glUniform1i(glGetUniformLocation(program, "u_gamma22"), source.sdrCurve == picture::SdrCurve::Gamma22 ? 1 : 0);
     const auto position = static_cast<GLuint>(glGetAttribLocation(program, "a_position"));
     const auto texcoord = static_cast<GLuint>(glGetAttribLocation(program, "a_texcoord"));
     glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -158,18 +163,26 @@ void main() {
 
 } // namespace
 
-std::unique_ptr<RenderPictureRead> GlesPictureReader::read(
-    const picture::Layout& layout, std::span<const picture::Source> sources, std::span<const TextureId> textures
-) {
+bool GlesPictureReader::prepare() {
   if (!m_program.isValid()) {
     try {
       m_program.create(kVertex, kFragment);
     } catch (const std::runtime_error& error) {
       kLog.warn("{}", error.what());
-      return nullptr;
+      return false;
     }
   }
-  while (glGetError() != GL_NO_ERROR) {
+  return true;
+}
+
+std::unique_ptr<RenderPictureRead> GlesPictureReader::read(
+    const picture::Layout& layout, std::span<const picture::Source> sources, std::span<const TextureId> textures
+) {
+  if (!prepare()) {
+    return nullptr;
+  }
+  // Old errors leave one per call; after a graphics reset some drivers report the lost context on every call.
+  for (int i = 0; i < 16 && glGetError() != GL_NO_ERROR; ++i) {
   }
 
   GLuint colour = 0;

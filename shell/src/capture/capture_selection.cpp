@@ -1,6 +1,7 @@
 #include "capture/capture_selection.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <tuple>
 #include <utility>
@@ -26,13 +27,51 @@ namespace capture_selection {
       return rect.width >= kMinSide && rect.height >= kMinSide && overlapsAScreen(rect, desktop);
     }
 
+    double within(double value, int from, int length) {
+      return std::clamp(value, static_cast<double>(from), static_cast<double>(from + length));
+    }
+
     Point clamped(Point at, const LogicalRect& box) {
-      return {.x = std::clamp(at.x, box.x, box.x + box.width), .y = std::clamp(at.y, box.y, box.y + box.height)};
+      return {.x = within(at.x, box.x, box.width), .y = within(at.y, box.y, box.height)};
+    }
+
+    // The first pixel and the number of pixels that a drag from `a` to `b` touches along one axis; a press alone, none.
+    std::pair<int, int> span(double a, double b) {
+      const int low = static_cast<int>(std::floor(std::min(a, b)));
+      return {low, a == b ? 0 : static_cast<int>(std::ceil(std::max(a, b))) - low};
     }
 
     LogicalRect between(Point a, Point b) {
-      return {.x = std::min(a.x, b.x), .y = std::min(a.y, b.y), .width = std::abs(a.x - b.x),
-              .height = std::abs(a.y - b.y)};
+      const auto [x, width] = span(a.x, b.x);
+      const auto [y, height] = span(a.y, b.y);
+      return {.x = x, .y = y, .width = width, .height = height};
+    }
+
+    const Screen* screenAt(const Desktop& desktop, Point at) {
+      const auto found = std::ranges::find_if(desktop.screens, [&](const Screen& s) { return contains(s.logical, at); });
+      return found == desktop.screens.end() ? nullptr : &*found;
+    }
+
+    // Where the screens end against the pointer, along x (or y): it can go no further there.
+    std::optional<int> stop(Point at, bool alongX, const Desktop& desktop) {
+      const Screen* screen = screenAt(desktop, at);
+      if (screen == nullptr) {
+        return std::nullopt;
+      }
+      const double value = alongX ? at.x : at.y;
+      const int low = alongX ? screen->logical.x : screen->logical.y;
+      const int high = low + (alongX ? screen->logical.width : screen->logical.height);
+      const auto open = [&](int beyond) {
+        return screenAt(desktop, alongX ? Point{static_cast<double>(beyond), at.y}
+                                        : Point{at.x, static_cast<double>(beyond)}) != nullptr;
+      };
+      if (value < low + 1.0 && !open(low - 1)) {
+        return low;
+      }
+      if (value > high - 1.0 && !open(high)) {
+        return high;
+      }
+      return std::nullopt;
     }
 
     // `rect` at its size, shifted so that it stays in `box`.
@@ -50,44 +89,44 @@ namespace capture_selection {
     bool movesBottom(Handle h) { return h == Handle::BottomLeft || h == Handle::Bottom || h == Handle::BottomRight; }
 
     // One side of a resized area from its fixed and its dragged edge: at least kMinSide, inside [from, from + length].
-    std::pair<int, int> side(int fixed, int dragged, int from, int length) {
-      int low = std::min(fixed, dragged);
-      const int size = std::max(std::abs(dragged - fixed), kMinSide);
+    std::pair<int, int> side(int fixed, double dragged, int from, int length) {
+      const int edge = static_cast<int>(dragged < fixed ? std::floor(dragged) : std::ceil(dragged));
+      int low = std::min(fixed, edge);
+      const int size = std::max(std::abs(edge - fixed), kMinSide);
       low = std::clamp(low, from, std::max(from, from + length - size));
       return {low, size};
     }
 
-    Resizing resized(Resizing drag, Point at, const LogicalRect& box) {
+    // The dragged edge follows the pointer at the distance it was taken at; a pointer that is stopped by the end of the
+    // screens takes the edge there.
+    Resizing resized(Resizing drag, Point at, const Desktop& desktop) {
+      const LogicalRect box = bounds(desktop);
       const LogicalRect& o = drag.origin;
-      const int dx = at.x - drag.grab.x;
-      const int dy = at.y - drag.grab.y;
-      int left = o.x;
-      int right = o.x + o.width;
-      int top = o.y;
-      int bottom = o.y + o.height;
+      const int left = o.x;
+      const int right = o.x + o.width;
+      const int top = o.y;
+      const int bottom = o.y + o.height;
       LogicalRect area = o;
       Point dragged = at;
       if (movesLeft(drag.handle) || movesRight(drag.handle)) {
         const bool fromLeft = movesLeft(drag.handle);
-        dragged.x = std::clamp((fromLeft ? left : right) + dx, box.x, box.x + box.width);
+        dragged.x = within((fromLeft ? left : right) + (at.x - drag.grab.x), box.x, box.width);
+        if (const auto end = stop(at, true, desktop); end && at.x != drag.grab.x) {
+          dragged.x = *end;
+        }
         std::tie(area.x, area.width) = side(fromLeft ? right : left, dragged.x, box.x, box.width);
       }
       if (movesTop(drag.handle) || movesBottom(drag.handle)) {
         const bool fromTop = movesTop(drag.handle);
-        dragged.y = std::clamp((fromTop ? top : bottom) + dy, box.y, box.y + box.height);
+        dragged.y = within((fromTop ? top : bottom) + (at.y - drag.grab.y), box.y, box.height);
+        if (const auto end = stop(at, false, desktop); end && at.y != drag.grab.y) {
+          dragged.y = *end;
+        }
         std::tie(area.y, area.height) = side(fromTop ? bottom : top, dragged.y, box.y, box.height);
       }
       drag.area = area;
-      drag.dragged = {
-          .x = std::clamp(dragged.x, area.x, area.x + area.width),
-          .y = std::clamp(dragged.y, area.y, area.y + area.height),
-      };
+      drag.dragged = {.x = within(dragged.x, area.x, area.width), .y = within(dragged.y, area.y, area.height)};
       return drag;
-    }
-
-    const Screen* screenAt(const Desktop& desktop, Point at) {
-      const auto found = std::ranges::find_if(desktop.screens, [&](const Screen& s) { return contains(s.logical, at); });
-      return found == desktop.screens.end() ? nullptr : &*found;
     }
 
     // What the pointer at `at` lights in window or screen mode.
@@ -157,7 +196,7 @@ namespace capture_selection {
         if (const auto handle = handleAt(placed->area, at)) {
           // No motion yet: the drag starts at the edge as it is.
           return resized({.origin = placed->area, .handle = *handle, .grab = at, .area = placed->area, .dragged = at},
-                         at, bounds(desktop));
+                         at, desktop);
         }
         if (contains(placed->area, at)) {
           return Moving{.origin = placed->area, .grab = at, .area = placed->area};
@@ -173,8 +212,8 @@ namespace capture_selection {
               [&](const Drawing& d) -> Selection { return Drawing{.anchor = d.anchor, .corner = clamped(at, box)}; },
               [&](const Moving& m) -> Selection {
                 LogicalRect area = m.origin;
-                area.x += at.x - m.grab.x;
-                area.y += at.y - m.grab.y;
+                area.x += static_cast<int>(std::lround(at.x - m.grab.x));
+                area.y += static_cast<int>(std::lround(at.y - m.grab.y));
                 area = inside(area, box);
                 Moving next = m;
                 if (overlapsAScreen(area, desktop)) {
@@ -183,7 +222,7 @@ namespace capture_selection {
                 return next;
               },
               [&](const Resizing& r) -> Selection {
-                Resizing next = resized(r, at, box);
+                Resizing next = resized(r, at, desktop);
                 if (!overlapsAScreen(next.area, desktop)) {
                   next.area = r.area;
                 }
@@ -198,7 +237,10 @@ namespace capture_selection {
     Selection released(const Selection& selection, const Desktop& desktop) {
       if (const auto* drawing = std::get_if<Drawing>(&selection)) {
         const LogicalRect area = between(drawing->anchor, drawing->corner);
-        return placeable(area, desktop) ? Selection{Placed{area}} : Selection{Nothing{}};
+        // A pointer that went a pixel or less picked nothing, whatever pixel edges it crossed.
+        const bool went = std::abs(drawing->corner.x - drawing->anchor.x) > 1.0
+            && std::abs(drawing->corner.y - drawing->anchor.y) > 1.0;
+        return went && placeable(area, desktop) ? Selection{Placed{area}} : Selection{Nothing{}};
       }
       if (const auto* moving = std::get_if<Moving>(&selection)) {
         return Placed{moving->area};
@@ -280,7 +322,7 @@ namespace capture_selection {
 
   std::optional<Handle> handleAt(const LogicalRect& area, Point at) {
     // Within kHandleReach outside an edge, and within a quarter of the side inside it.
-    const auto reach = [](int value, int low, int high) -> std::pair<bool, bool> {
+    const auto reach = [](double value, int low, int high) -> std::pair<bool, bool> {
       const int in = std::min(kHandleReach, (high - low) / 4);
       return {value >= low - kHandleReach && value <= low + in, value >= high - in && value <= high + kHandleReach};
     };
@@ -347,16 +389,19 @@ namespace capture_selection {
               if (area) {
                 selection = moved(selection, e.at, desktop);
                 const auto* drawing = std::get_if<Drawing>(&selection);
-                if (state.mode == Mode::Text && drawing != nullptr) {
+                const bool framesText = state.mode == Mode::Text && drawing != nullptr;
+                if (framesText) {
                   const LogicalRect frame = between(drawing->anchor, drawing->corner);
                   if (frame.width <= kClickReach && frame.height <= kClickReach) {
                     action = Action::TakePoint;
                     selection = Nothing{};
                     return;
                   }
-                  action = placeable(frame, desktop) ? Action::Take : Action::None;
                 }
                 selection = released(selection, desktop);
+                if (framesText && std::holds_alternative<Placed>(selection)) {
+                  action = Action::Take;
+                }
               } else if (!std::holds_alternative<Nothing>(selection)) {
                 action = Action::Take;
               }

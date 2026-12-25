@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <format>
 #include <print>
 #include <random>
 #include <set>
@@ -256,6 +257,82 @@ namespace {
     check(same(area(step.state), {.x = -600, .y = -200, .width = 1600, .height = 1000}), "wrong area");
   }
 
+  void testEdges() {
+    // The pointer stops 1/256 short of the right and bottom ends.
+    constexpr double kShort = 1.0 / 256.0;
+    const LogicalRect whole{.x = -1920, .y = -100, .width = 1280, .height = 800};
+    const Desktop one{.screens = {{.output = "A", .logical = whole}}, .windows = {}};
+    const std::array<Point, 4> corners{
+        Point{-1920.0, -100.0}, Point{-640.0 - kShort, -100.0}, Point{-640.0 - kShort, 700.0 - kShort},
+        Point{-1920.0, 700.0 - kShort}
+    };
+    const auto run = [](const Desktop& desktop, State state, const std::vector<Event>& events) {
+      for (const Event& event : events) {
+        state = transition(std::move(state), event, desktop).state;
+      }
+      return state;
+    };
+    const auto is = [](const State& state, const LogicalRect& want, const std::string& what) {
+      const LogicalRect got = areaOf(state.selection).value_or(LogicalRect{});
+      check(got.x == want.x && got.y == want.y && got.width == want.width && got.height == want.height,
+            std::format("{}: {},{} {}x{}", what, got.x, got.y, got.width, got.height));
+    };
+
+    g_where = "a drag from a corner to the opposite one takes the whole screen";
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+      const Point from = corners[i];
+      const Point to = corners[(i + 2) % corners.size()];
+      is(run(one, {}, {Press{from}, Motion{to}, Release{to}}), whole, "drawn from corner " + std::to_string(i));
+    }
+
+    g_where = "two handles dragged to opposite corners take the whole screen";
+    // The handles of an area at -1720,100 400x200, each taken 5 pixels outside it.
+    const State placed{.mode = Mode::Area, .selection = Placed{{.x = -1720, .y = 100, .width = 400, .height = 200}}};
+    const std::array<Point, 4> outside{
+        Point{-1725.0, 95.0}, Point{-1315.0, 95.0}, Point{-1315.0, 305.0}, Point{-1725.0, 305.0}
+    };
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+      const std::size_t across = (i + 2) % corners.size();
+      const State first = run(one, placed, {Press{outside[i]}, Release{corners[i]}});
+      const LogicalRect now = areaOf(first.selection).value_or(LogicalRect{});
+      const Point second{
+          across == 1 || across == 2 ? now.x + now.width + 5.0 : now.x - 5.0,
+          across >= 2 ? now.y + now.height + 5.0 : now.y - 5.0
+      };
+      is(run(one, first, {Press{second}, Release{corners[across]}}), whole, "from corner " + std::to_string(i));
+    }
+
+    g_where = "the end of a lower screen beside a higher one stops the pointer too";
+    const Desktop steps{
+        .screens =
+            {{.output = "A", .logical = {.x = 0, .y = 0, .width = 1000, .height = 600}},
+             {.output = "B", .logical = {.x = 1000, .y = 0, .width = 1000, .height = 900}}},
+        .windows = {},
+    };
+    const State low{.mode = Mode::Area, .selection = Placed{{.x = 100, .y = 100, .width = 200, .height = 200}}};
+    is(run(steps, low, {Press{{200.0, 305.0}}, Release{{200.0, 600.0 - kShort}}}),
+       {.x = 100, .y = 100, .width = 200, .height = 500}, "the bottom edge");
+    is(run(steps, low, {Press{{305.0, 200.0}}, Release{{1000.0 - kShort, 200.0}}}),
+       {.x = 100, .y = 100, .width = 895, .height = 200}, "an edge between two screens stops nothing");
+
+    g_where = "every pixel that the drag touches is taken";
+    is(run(one, {}, {Press{{-1000.5, 10.5}}, Release{{-990.25, 30.75}}}),
+       {.x = -1001, .y = 10, .width = 11, .height = 21}, "down and right");
+    is(run(one, {}, {Press{{-990.25, 30.75}}, Release{{-1000.5, 10.5}}}),
+       {.x = -1001, .y = 10, .width = 11, .height = 21}, "up and left");
+    const State boxed{.mode = Mode::Area, .selection = Placed{{.x = -1500, .y = 100, .width = 100, .height = 100}}};
+    is(run(one, boxed, {Press{{-1400.0, 200.0}}, Release{{-1390.5, 210.5}}}),
+       {.x = -1500, .y = 100, .width = 110, .height = 111}, "a far corner");
+    is(run(one, boxed, {Press{{-1500.0, 100.0}}, Release{{-1510.5, 90.5}}}),
+       {.x = -1511, .y = 90, .width = 111, .height = 110}, "a near corner");
+    const State still = run(one, boxed, {Press{{-1397.0, 203.0}}, Release{{-1397.0, 203.0}}});
+    is(still, {.x = -1500, .y = 100, .width = 100, .height = 100}, "a click on a handle");
+
+    g_where = "a click that shakes across pixel edges selects nothing";
+    const State shaken = run(one, {}, {Press{{-999.25, 49.75}}, Release{{-998.75, 50.25}}});
+    check(std::holds_alternative<Nothing>(shaken.selection), "something is selected");
+  }
+
   class Dice {
   public:
     explicit Dice(unsigned seed) : m_rng(seed) {}
@@ -285,12 +362,15 @@ namespace {
     // Mostly near the desktop, sometimes far outside it or on the last area's edge.
     Point point(const Desktop& desktop, const Selection& selection) {
       const LogicalRect box = bounds(desktop);
+      // Whole or with a fraction, as a pointer is.
+      const auto fraction = [this] { return range(0, 1) == 0 ? 0.0 : range(1, 255) / 256.0; };
       if (const auto area = areaOf(selection); area && range(0, 1) == 0) {
-        return {area->x + (range(0, 2) * area->width / 2) + range(-14, 14),
-                area->y + (range(0, 2) * area->height / 2) + range(-14, 14)};
+        return {area->x + (range(0, 2) * area->width / 2) + range(-14, 14) + fraction(),
+                area->y + (range(0, 2) * area->height / 2) + range(-14, 14) + fraction()};
       }
       const int slack = range(0, 9) == 0 ? 5000 : 20;
-      return {range(box.x - slack, box.x + box.width + slack), range(box.y - slack, box.y + box.height + slack)};
+      return {range(box.x - slack, box.x + box.width + slack) + fraction(),
+              range(box.y - slack, box.y + box.height + slack) + fraction()};
     }
 
     Event event(const Desktop& desktop, const Selection& selection) {
@@ -316,7 +396,9 @@ namespace {
         return SetMode{static_cast<Mode>(range(0, 3))};
       case 11: {
         const Point a = point(desktop, selection);
-        return Place{{.x = a.x, .y = a.y, .width = range(0, 900), .height = range(0, 900)}};
+        return Place{
+            {.x = static_cast<int>(a.x), .y = static_cast<int>(a.y), .width = range(0, 900), .height = range(0, 900)}
+        };
       }
       case 12:
         return LightAll{};
@@ -405,6 +487,7 @@ namespace {
 int main() {
   testTable();
   testCases();
+  testEdges();
   testModel();
   if (g_failures != 0) {
     std::println(stderr, "{} failures", g_failures);

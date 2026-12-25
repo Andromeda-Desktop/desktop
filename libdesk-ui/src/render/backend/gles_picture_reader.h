@@ -14,6 +14,8 @@ public:
   [[nodiscard]] std::unique_ptr<RenderPictureRead> read(
       const picture::Layout& layout, std::span<const picture::Source> sources, std::span<const TextureId> textures
   );
+  // Builds the program unless it is there; false when the driver refuses it. The context is current here too.
+  bool prepare();
   void destroy() { m_program.destroy(); }
   void abandon() noexcept { m_program.abandon(); }
 

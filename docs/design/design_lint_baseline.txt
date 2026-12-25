@@ -36,11 +36,6 @@ shell/src/shell/bar/bar.cpp|S1|.width = std::max(0.0F, 2.0F * (halfFree - kGap))
 shell/src/shell/bar/bar.cpp|S1|.width = std::max(0.0F, static_cast<float>(it->logicalWidth) - 4.0F * (instance->bg->width() + 2.0F * kGap)),
 shell/src/shell/bar/bar.cpp|S1|constexpr float kGap = 12.0F;
 shell/src/shell/bar/bar_internal.h|S1|constexpr float kGroupHoverCrossInset = 2.0F;
-shell/src/shell/bar/widgets/battery_widget.cpp|S1|m_bodyBg->setRadius(4.4F * s);
-shell/src/shell/bar/widgets/battery_widget.cpp|S1|m_bodyBg->setSize(21.8F * s, 13.8F * s);
-shell/src/shell/bar/widgets/battery_widget.cpp|S1|m_fillRect->setRadius(1.5F * s);
-shell/src/shell/bar/widgets/battery_widget.cpp|S1|m_terminalNub->setRadius(0.9F * s);
-shell/src/shell/bar/widgets/battery_widget.cpp|S1|m_terminalNub->setSize(1.8F * s, 5.8F * s);
 shell/src/shell/bar/widgets/notification_widget.cpp|S1|constexpr float kDotBaseSize = 6.0F;
 shell/src/shell/bar/widgets/screenshot_widget.cpp|S1|constexpr float kMenuWidth = 246.0F;
 shell/src/shell/bar/widgets/taskbar_widget.cpp|S1|constexpr float kTaskMenuWidth = 240.0F;
@@ -118,7 +113,6 @@ shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kMinCa
 shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kMinCardWidth = 240.0F;
 shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kOsdBarHeight = 4.0F;
 shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kRestMaxWidth = 280.0F;
-shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kRestPadding = 8.0F;
 shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kTitleMaxWidth = 158.0F;
 shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kWidth = 440.0F;
 shell/src/shell/live_activity/live_activity_island.cpp|S1|{.align = FlexAlign::Center, .gap = 12.0F, .paddingH = 16.0F, .width = inst.width, .height = kHeight},

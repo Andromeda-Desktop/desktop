@@ -7403,6 +7403,11 @@ bool wlr_scene_output_set_sdr_transfer_function(
   return true;
 }
 
+enum wlr_color_transfer_function
+wlr_scene_output_get_sdr_transfer_function(const struct wlr_scene_output* scene_output) {
+  return fx_output_get_sdr_transfer_function(scene_output->output);
+}
+
 void wlr_scene_output_set_hdr_white_point(struct wlr_scene_output* scene_output, const float srgb_white[static 3]) {
   bool active = false;
   bool changed = false;

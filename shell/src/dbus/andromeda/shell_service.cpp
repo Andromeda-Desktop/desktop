@@ -5,10 +5,12 @@
 #include "dbus/session_bus.h"
 #include "core/deferred_call.h"
 #include "notification/notification_manager.h"
+#include "protocols/bus_names.h"
 #include "shell/lockscreen/lock_notice_wire.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -16,6 +18,7 @@ namespace {
   const sdbus::ServiceName kBusName{desk_calc::wire::kService};
   const sdbus::ObjectPath kObjectPath{desk_calc::wire::kPath};
   constexpr auto kInterface = desk_calc::wire::kService;
+  static_assert(std::string_view{desk_calc::wire::kService} == busname::kShell);
   constexpr auto kViewer = "dev.andromeda.Viewer";
   constexpr std::size_t kMaxSearchBytes = 2000;
   constexpr std::size_t kMaxReadCharacters = 100'000;

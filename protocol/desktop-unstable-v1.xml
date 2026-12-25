@@ -952,6 +952,8 @@
       <arg name="primaries" type="uint" summary="wp_color_manager_v1.primaries"/>
       <arg name="transfer_function" type="uint" summary="wp_color_manager_v1.transfer_function"/>
       <arg name="sdr_white" type="uint" summary="nits of SDR white in an HDR buffer, else 0"/>
+      <arg name="sdr_transfer" type="uint"
+           summary="wp_color_manager_v1.transfer_function SDR content was decoded with into an HDR buffer, else 0"/>
     </event>
 
     <event name="window">

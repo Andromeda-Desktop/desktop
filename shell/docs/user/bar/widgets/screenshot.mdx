@@ -59,8 +59,8 @@ These commands use the global `[shell.screenshot]` output policy unless [per-cal
 | `screenshot-fullscreen` argument | Behavior                                                                                             |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | *(none)*                         | Focused monitor                                                                                      |
-| `pick`                           | Display picker (multi-monitor); immediate capture on one monitor                                     |
-| `DP-2`, `HDMI-A-1`, …            | Named output only - no picker; exact connector name or word-boundary match in the output description |
+| `pick`                           | Choose the screen with the pointer or keys (multi-monitor); immediate capture on one monitor         |
+| `DP-2`, `HDMI-A-1`, …            | Named output only - nothing to choose, exact connector name or word-boundary match in the output description |
 | `all` or `*`                     | One combined desktop PNG                                                                             |
 
 The bar widget’s fullscreen action matches `pick` on multi-monitor setups. To capture a specific display from a script without UI, pass the connector name (for example `andromeda-shell msg screenshot-fullscreen DP-1`).

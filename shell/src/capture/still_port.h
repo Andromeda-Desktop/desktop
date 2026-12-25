@@ -53,6 +53,8 @@ namespace capture {
     [[nodiscard]] std::unique_ptr<HeldStill>
     take(bool pointer, bool toggle, std::function<void(std::optional<StillFailure>)> done) override;
 
+    // Builds what the first still's read back needs, while the shell is idle.
+    void prepare();
     // A screencopy still fails when one of its screens leaves; the compositor's fails on its own.
     void outputsChanged();
     // The fences of the reads under way; for the main loop.

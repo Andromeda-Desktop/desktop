@@ -747,6 +747,7 @@ namespace andromeda {
     void refocusExplicit(Output* preferred) { m_focus.refocusExplicit(preferred); }
     void reconcileDynamicWorkspaces();
     void clearKeyboardFocus() { m_focus.clearKeyboardFocus(); }
+    void layerTakesSeat() { m_focus.layerTakesSeat(); }
     void deactivateViews(View* except = nullptr) { m_focus.deactivateViews(except); }
     [[nodiscard]] LayerSurface* exclusiveKeyboardLayer() const { return m_focus.exclusiveKeyboardLayer(); }
     // Lets a caller other than View's own close animation drive the snapshot with its own duration/curve/style.

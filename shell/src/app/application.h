@@ -13,6 +13,7 @@
 #include "app/service_host.h"
 #include "calendar/calendar_reminder_monitor.h"
 #include "calendar/calendar_service.h"
+#include "capture/recording_interface.h"
 #include "capture/screenshot_service.h"
 #include "compositors/compositor_platform.h"
 #include "compositors/mirror_control.h"
@@ -616,6 +617,7 @@ private:
   ToastOverlay m_toastOverlay;
   std::unique_ptr<HoverClickPanel> m_hoverClickPanel;
   std::unique_ptr<LargeText> m_largeText;
+  RecordingInterface m_recordingInterface;
   LiveActivityIsland m_liveActivity;
   int m_islandUnreadToken = -1;
   // Read aloud, live captions and voice typing; null without a session bus.

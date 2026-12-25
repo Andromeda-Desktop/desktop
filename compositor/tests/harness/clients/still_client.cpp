@@ -236,11 +236,12 @@ namespace {
         );
       },
       .frame = [](void* data, dsk_still_v1*, const char* output, uint32_t width, uint32_t height, uint32_t format,
-                  uint32_t scale, uint32_t transform, uint32_t primaries, uint32_t transfer, uint32_t sdrWhite) {
+                  uint32_t scale, uint32_t transform, uint32_t primaries, uint32_t transfer, uint32_t sdrWhite,
+                  uint32_t sdrTransfer) {
         auto& still = *static_cast<Still*>(data);
         std::println(
-            "still {} frame {} {}x{} scale {} transform {} primaries {} transfer {} white {}", still.number, output,
-            width, height, scale, transform, primaries, transfer, sdrWhite
+            "still {} frame {} {}x{} scale {} transform {} primaries {} transfer {} white {} sdr-transfer {}",
+            still.number, output, width, height, scale, transform, primaries, transfer, sdrWhite, sdrTransfer
         );
         take(still, std::string("frame-") + output, width, height, format);
       },

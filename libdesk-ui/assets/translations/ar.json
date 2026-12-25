@@ -27,17 +27,6 @@
     }
   },
   "bar": {
-    "annotate": {
-      "close": "إغلاق دون إرسال (Esc)",
-      "color-black": "أسود",
-      "color-blue": "أزرق",
-      "color-green": "أخضر",
-      "color-orange": "برتقالي",
-      "color-purple": "أرجواني",
-      "color-red": "أحمر",
-      "color-white": "أبيض",
-      "color-yellow": "أصفر"
-    },
     "screenshot": {
       "fullscreen": "الشاشة كاملة",
       "overlay-alloc-failed": "تعذر عرض غطاء لقطة الشاشة (هل نفدت VRAM من وحدة معالجة الرسوميات؟)",

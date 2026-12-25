@@ -927,6 +927,12 @@ bool GlesRenderBackend::canReadPictures() {
   return makeCurrentNoSurface() && glesMajorVersion() >= 3;
 }
 
+void GlesRenderBackend::preparePictureRead() {
+  if (canReadPictures()) {
+    (void)m_pictureReader.prepare();
+  }
+}
+
 int GlesRenderBackend::maxTextureSize() {
   if (m_maxTextureSize <= 0) {
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &m_maxTextureSize);
