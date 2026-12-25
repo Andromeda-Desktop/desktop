@@ -201,6 +201,10 @@ struct fx_render_texture_options {
   // Merged glass: count >= 2 replaces liquid_box with the smooth union of these shapes (render coords), which also
   // gives the coverage; clip_box is their bounding box.
   struct fx_liquid_merge merge;
+  // A window drawn over this glass in the same draw, so alpha fades both as one picture. Its own alpha counts within
+  // the texture's, corners other than none mean the texture's, and it covers all of the clip. Only
+  // fx_render_pass_add_blur sets it (glass_takes_content).
+  const struct fx_render_texture_options* content;
 };
 
 struct fx_render_rect_options {
@@ -297,6 +301,10 @@ struct fx_render_blur_pass_options {
   bool probe_redrawn;
   // An optimized blur under alpha 1 draws opaque: its sharp source mixed with the blur by alpha.
   bool fade_from_source;
+  // The window right over the glass, or NULL. Where both draw, one draw makes them where it can and adds that part to
+  // content_drawn: the caller leaves it out of the window's own draw.
+  const struct fx_render_texture_options* content;
+  pixman_region32_t* content_drawn;
 };
 
 struct fx_gles_render_pass* fx_get_render_pass(struct wlr_render_pass* render_pass);

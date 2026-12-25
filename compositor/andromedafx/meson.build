@@ -371,6 +371,8 @@ if build_tests
     'corner-split',
     'glass-split',
     'glass-split-full-corners',
+    'glass-with-content',
+    'glass-joins-window',
     'popup-blur-exact-corners',
     'glass-exact-whole-pixels',
     'glass-exact-fills-half-pixel-node',
