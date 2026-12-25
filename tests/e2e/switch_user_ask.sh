@@ -41,6 +41,8 @@ with_noctalia '
   }
   # A keyboard must exist before a surface maps, or the surface never receives keyboard focus.
   wtype -s 3600000 &
+  # As with the keyboard: a pointer that stays, or the shell binds one too late for the click.
+  "$POINTER" 1280 720 move 640 300 hold < <(sleep 3600) > /dev/null 2>&1 &
 
   pw-record --target e2e-mic -P "{ application.name = Talk }" "$RUNTIME/call.wav" > "$OUT/record.log" 2>&1 &
   call=$!
@@ -94,7 +96,7 @@ with_noctalia '
   : > "$OUT/calls.txt"
   "$NOCTALIA" msg session reboot > /dev/null
   sleep 1.5
-  "$POINTER" 1280 720 move 716 468 click 272 > /dev/null # Restart...
+  "$POINTER" 1280 720 move 710 460 click 272 > /dev/null # Restart...
   wait_for "R2: the answered question restarts nothing" called "Power reboot"
   sleep 1
   [[ $(grep -c "Power reboot" "$OUT/calls.txt") == 1 ]] || fail "R2: more than one restart"
