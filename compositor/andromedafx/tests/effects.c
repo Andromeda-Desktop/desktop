@@ -4712,6 +4712,153 @@ static bool test_glass_role_partial_flat(struct fixture* fixture) {
   return check(ok, "a partial frame of glass with a wide flat face equals a whole frame");
 }
 
+// A window on a plane changes from row `split` down, or all of it (split < 0), six times. Every frame shows what a
+// scene without planes composites; `kept` is whether the last three frames kept the picture, and `layout` the last
+// frame's.
+static bool plane_picture_case(struct fixture* fixture, bool glass_bar, bool panel, int split, bool* kept, int* layout) {
+  enum { SIZE = 64, HEIGHT = 48, BAR = 10, FRAMES = 6 };
+  static const float base[4] = {0.2f, 0.6f, 0.3f, 1}, tint[4] = {0.1f, 0.2f, 0.4f, 0.5f};
+  struct wlr_buffer* buffers[2] = {0};
+  bool ok = true;
+  for (int i = 0; i < 2 && ok; i++) {
+    buffers[i] = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, SIZE, HEIGHT);
+    struct wlr_render_pass* paint =
+        buffers[i] != NULL ? wlr_renderer_begin_buffer_pass(fixture->renderer, buffers[i], NULL) : NULL;
+    if (!check(paint != NULL, "window buffer paints")) {
+      ok = false;
+      break;
+    }
+    for (int tile = 0; tile < 8; tile++) {
+      const float level = tile % 2 == 0 ? 0.9f : 0.1f;
+      wlr_render_pass_add_rect(
+          paint,
+          &(struct wlr_render_rect_options){
+              .box = {.x = tile * 8, .width = 8, .height = HEIGHT},
+              .color = {level, 1.0f - level, 0.3f, 1},
+              .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+          }
+      );
+    }
+    if (i == 1) {
+      wlr_render_pass_add_rect(
+          paint,
+          &(struct wlr_render_rect_options){
+              .box = {.y = split > 0 ? split : 0, .width = SIZE, .height = HEIGHT - (split > 0 ? split : 0)},
+              .color = {0.1f, 0.1f, 0.9f, 1},
+              .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+          }
+      );
+    }
+    ok = check(wlr_render_pass_submit(paint), "window buffer submits");
+  }
+  struct scene_copy {
+    struct wlr_output* output;
+    struct wlr_scene* scene;
+    struct wlr_scene_output* scene_output;
+    struct wlr_scene_buffer* window;
+  } copies[2] = {0};
+  for (int i = 0; i < 2 && ok; i++) {
+    struct scene_copy* copy = &copies[i];
+    copy->output = wlr_headless_add_output(fixture->backend, SIZE, SIZE);
+    if (!check(
+            copy->output != NULL && wlr_output_init_render(copy->output, fixture->allocator, fixture->renderer),
+            "output for the planes"
+        )) {
+      ok = false;
+      break;
+    }
+    struct wlr_output_state enable;
+    wlr_output_state_init(&enable);
+    wlr_output_state_set_enabled(&enable, true);
+    wlr_output_state_set_custom_mode(&enable, SIZE, SIZE, 60000);
+    ok = check(wlr_output_commit_state(copy->output, &enable), "output turns on");
+    wlr_output_state_finish(&enable);
+    copy->scene = wlr_scene_create();
+    copy->scene_output = wlr_scene_output_create(copy->scene, copy->output);
+    wlr_scene_output_set_planes_for_test(copy->scene_output, i == 0);
+    wlr_scene_output_set_overlay_planes_enabled(copy->scene_output, i == 0);
+    // The scene's blur reaches across the whole output; the bar's glass has a small one of its own.
+    wlr_scene_set_blur_data(copy->scene, 3, 5, 0, 1, 1, 1);
+    struct wlr_scene_tree* root = &copy->scene->tree;
+    wlr_scene_rect_create(root, SIZE, SIZE, base);
+    copy->window = wlr_scene_buffer_create(root, buffers[0]);
+    wlr_scene_node_set_position(&copy->window->node, 0, BAR);
+    pixman_region32_t opaque;
+    pixman_region32_init_rect(&opaque, 0, 0, SIZE, HEIGHT);
+    wlr_scene_buffer_set_opaque_region(copy->window, &opaque);
+    pixman_region32_fini(&opaque);
+    if (glass_bar) {
+      struct wlr_scene_blur* bar = wlr_scene_blur_create(root, SIZE, BAR);
+      wlr_scene_blur_set_liquid_shape_exact(bar, &(struct wlr_fbox){.width = SIZE, .height = BAR}, 3.0f, 0.0f);
+      struct fx_glass glass = kRoleGlass;
+      glass.blur = 1.3f;
+      wlr_scene_blur_set_glass(bar, &glass);
+    }
+    if (panel) {
+      wlr_scene_node_set_position(&wlr_scene_rect_create(root, SIZE, 4, tint)->node, 0, BAR);
+    }
+  }
+  *kept = true;
+  *layout = WLR_SCENE_PLANE_NONE;
+  static uint8_t pixels[2][SIZE * SIZE * 4];
+  for (int frame = 0; frame < FRAMES && ok; frame++) {
+    for (int i = 0; i < 2 && ok; i++) {
+      struct scene_copy* copy = &copies[i];
+      pixman_region32_t changed;
+      pixman_region32_init_rect(&changed, 0, split > 0 ? split : 0, SIZE, HEIGHT - (split > 0 ? split : 0));
+      wlr_scene_buffer_set_buffer_with_damage(copy->window, buffers[frame % 2], split < 0 ? NULL : &changed);
+      pixman_region32_fini(&changed);
+      struct wlr_output_state state;
+      wlr_output_state_init(&state);
+      ok = check(wlr_scene_output_build_state(copy->scene_output, &state, NULL), "scene builds")
+          && plane_model_shown(fixture, &state, SIZE, SIZE, pixels[i])
+          && check(wlr_output_commit_state(copy->output, &state), "output commits");
+      wlr_output_state_finish(&state);
+    }
+    if (ok && frame >= FRAMES - 3) {
+      *kept = *kept && copies[0].scene_output->plane_picture_reused;
+      *layout = copies[0].scene_output->plane_layout;
+    }
+    for (int p = 0; p < SIZE * SIZE * 4 && ok; p++) {
+      if (p % 4 != 3 && abs(pixels[0][p] - pixels[1][p]) > 3) {
+        fprintf(
+            stderr, "  frame %d layout %d: (%d,%d) shows %d for %d\n", frame, copies[0].scene_output->plane_layout,
+            p / 4 % SIZE, p / 4 / SIZE, pixels[0][p], pixels[1][p]
+        );
+        ok = check(false, "planes show what a composite shows");
+      }
+    }
+  }
+  for (int i = 0; i < 2; i++) {
+    if (copies[i].scene != NULL) {
+      wlr_scene_node_destroy(&copies[i].scene->tree.node);
+    }
+    if (copies[i].output != NULL) {
+      wlr_output_destroy(copies[i].output);
+    }
+    if (buffers[i] != NULL) {
+      wlr_buffer_drop(buffers[i]);
+    }
+  }
+  return ok;
+}
+
+// The picture beside a window on a plane is drawn again only for what it shows of the window: glass reads as far as
+// its own blur reaches, and a window with something on it lies under the picture.
+static bool test_plane_picture_kept(struct fixture* fixture) {
+  bool kept = false;
+  int layout = 0;
+  bool ok = plane_picture_case(fixture, true, false, 24, &kept, &layout)
+      && check(layout != WLR_SCENE_PLANE_NONE && kept, "a change far below glass keeps the picture");
+  ok = ok
+      && plane_picture_case(fixture, true, false, 1, &kept, &layout)
+      && check(layout != WLR_SCENE_PLANE_NONE && !kept, "a change next to glass draws the picture again");
+  ok = ok
+      && plane_picture_case(fixture, false, true, -1, &kept, &layout)
+      && check(layout == WLR_SCENE_PLANE_UNDER && kept, "a window with a panel on it lies under a picture that is kept");
+  return ok;
+}
+
 // The blur keeps its logical size on a scaled output.
 static bool test_blur_output_scale(struct fixture* fixture) {
   static const float black[4] = {0, 0, 0, 1}, white[4] = {1, 1, 1, 1};
@@ -5771,6 +5918,8 @@ int main(int argc, char* argv[]) {
     ok = test_glass_role_partial(&fixture);
   } else if (strcmp(argv[1], "glass-role-partial-flat") == 0) {
     ok = test_glass_role_partial_flat(&fixture);
+  } else if (strcmp(argv[1], "plane-picture-kept") == 0) {
+    ok = test_plane_picture_kept(&fixture);
   } else if (strcmp(argv[1], "blur-output-scale") == 0) {
     ok = test_blur_output_scale(&fixture);
   } else if (strcmp(argv[1], "audio-spectrum") == 0) {
