@@ -90,6 +90,8 @@ public:
   void create(std::unique_ptr<NativeEglWindow> window, RenderBackend& backend);
   // A target without a window; read frames with RenderContext::readPixels.
   void createOffscreen(RenderContext& context);
+  // Applies to window targets created after it.
+  void setRoundedClips(bool used) noexcept { m_roundedClips = used; }
   void resize(std::uint32_t bufferWidth, std::uint32_t bufferHeight);
   void destroy();
 
@@ -152,6 +154,7 @@ private:
   std::unique_ptr<RenderSurfaceTarget> m_surfaceTarget;
   ScaledRenderer m_renderer;
   float m_contentScale = 1.0F;
+  bool m_roundedClips = true;
   DamageHistory m_damageHistory;
   std::uint32_t m_damageWidth = 0;
   std::uint32_t m_damageHeight = 0;

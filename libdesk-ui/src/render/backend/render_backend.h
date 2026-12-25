@@ -126,14 +126,6 @@ struct RenderScissor {
   bool operator==(const RenderScissor&) const = default;
 };
 
-// A rounded rectangle that cuts draws: `transform` places it on the surface.
-struct RenderRoundedClip {
-  float width = 0.0F;
-  float height = 0.0F;
-  Radii radii;
-  Mat3 transform = Mat3::identity();
-};
-
 class RenderSurfaceTarget {
 public:
   virtual ~RenderSurfaceTarget() = default;
@@ -177,8 +169,9 @@ public:
   // Tear down a lost context without attempting to preserve its invalid GL objects.
   virtual void abandonAfterGraphicsReset() noexcept = 0;
 
+  // Rounded child clips need `stencil`; it costs 5 bytes per pixel.
   [[nodiscard]] virtual std::unique_ptr<RenderSurfaceTarget>
-  createSurfaceTarget(std::unique_ptr<NativeEglWindow> window) = 0;
+  createSurfaceTarget(std::unique_ptr<NativeEglWindow> window, bool stencil) = 0;
   // Renders into GPU memory instead of a window, for processes without a compositor connection.
   [[nodiscard]] virtual std::unique_ptr<RenderSurfaceTarget> createOffscreenTarget() = 0;
   // Copies an offscreen target's last frame as top-down RGBA8 rows, premultiplied alpha;
@@ -191,8 +184,8 @@ public:
   createFramebuffer(std::uint32_t width, std::uint32_t height) = 0;
   virtual void bindFramebuffer(const RenderFramebuffer& framebuffer) = 0;
   virtual void bindDefaultFramebuffer() = 0;
-  // Redirects draws to a cleared, transparent layer of at least width x height pixels, with no scissor and no rounded
-  // clip, until endLayer() restores the framebuffer, viewport and scissor of the frame, again with no rounded clip.
+  // Redirects draws to a cleared, transparent layer of at least width x height pixels with its own stencil, no scissor
+  // and no stencil test, until endLayer() restores the framebuffer, viewport, scissor and stencil state of the frame.
   // Layers do not nest. Empty when the layer cannot be made; then nothing changes.
   [[nodiscard]] virtual std::optional<RenderLayer> beginLayer(std::uint32_t width, std::uint32_t height) = 0;
   virtual void endLayer() = 0;
@@ -208,8 +201,16 @@ public:
   [[nodiscard]] virtual int maxTextureSize() = 0;
   virtual void setScissor(RenderScissor scissor) = 0;
   virtual void disableScissor() = 0;
-  // From now on draws land only inside every one of `clips` (outermost first), until the next call, layer or frame.
-  virtual void setRoundedClips(float surfaceWidth, float surfaceHeight, std::span<const RenderRoundedClip> clips) = 0;
+  // Rounded child clip, nested: depth 1 is the outermost. Between push and pop, draws land only inside every open clip.
+  // The disjoint areas bound all draws inside this clip, including those of nested clips.
+  virtual void pushRoundedClip(
+      float surfaceWidth, float surfaceHeight, float width, float height, const Radii& radii, const Mat3& transform,
+      std::span<const RenderScissor> areas, int depth
+  ) = 0;
+  virtual void popRoundedClip(
+      float surfaceWidth, float surfaceHeight, float width, float height, const Radii& radii, const Mat3& transform,
+      std::span<const RenderScissor> areas, int depth
+  ) = 0;
   virtual void drawRect(
       float surfaceWidth, float surfaceHeight, float width, float height, const RoundedRectStyle& style,
       const Mat3& transform

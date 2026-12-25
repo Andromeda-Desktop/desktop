@@ -147,15 +147,6 @@ private:
       float renderScale, const Node* node, const Mat3& worldTransform, float effectiveOpacity, float sw, float sh,
       float bw, float bh, std::uint8_t gridPhases = kTerminalGridAll
   );
-  // Runs `draw` inside `scissor` with the open rounded clips. `area` holds what it paints, in surface coordinates:
-  // only pixel rows where that reaches a rounded corner pay for the clip. splitRows false: one draw, for costly ones.
-  template <typename Draw>
-  void drawClipped(
-      const RenderScissor& scissor, const DamageRect& area, bool splitRows, float sw, float sh, float bh,
-      const Draw& draw
-  );
-  // Hands the open rounded clips with a bit in `mask` (bit 0: the outermost) to the backend.
-  void useOpenClips(std::uint32_t mask, float sw, float sh);
 
   enum class GlState : std::uint8_t { None, Pending, Ready, Failed };
   GlState m_glState = GlState::None;
@@ -188,17 +179,7 @@ private:
   };
   std::array<RepaintPass, DamageRegion::kMaxRects> m_passes{};
   std::size_t m_passCount = 0;
-  // The rounded child clips around the node being drawn, outermost first.
-  struct OpenClip {
-    RenderRoundedClip shape;
-    DamageRect box;       // surface coordinates
-    float scale = 1.0F;   // of the radii
-    float topRows = 0.0F; // how far the upper and the lower corners reach into the box
-    float bottomRows = 0.0F;
-    bool upright = false; // the box is the shape; else any row may need the clip
-  };
-  std::vector<OpenClip> m_openClips;
-  std::vector<RenderRoundedClip> m_usedClips; // scratch of useOpenClips()
+  int m_roundedClipDepth = 0; // open pushRoundedClip calls in the current renderNode walk
   bool m_inLayer = false;
   const Node* m_layerNode = nullptr; // drawn into the open layer: its own draw already went to the target
   std::chrono::steady_clock::time_point m_lastLayerUse;

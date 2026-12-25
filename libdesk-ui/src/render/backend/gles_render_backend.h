@@ -55,7 +55,7 @@ public:
   void abandonAfterGraphicsReset() noexcept override;
 
   [[nodiscard]] std::unique_ptr<RenderSurfaceTarget>
-  createSurfaceTarget(std::unique_ptr<NativeEglWindow> window) override;
+  createSurfaceTarget(std::unique_ptr<NativeEglWindow> window, bool stencil) override;
   [[nodiscard]] std::unique_ptr<RenderSurfaceTarget> createOffscreenTarget() override;
   bool readPixels(RenderTarget& target, std::span<std::uint8_t> rgba) override;
   [[nodiscard]] TextureId finishedOffscreenTexture(RenderTarget& target) override;
@@ -74,7 +74,14 @@ public:
   [[nodiscard]] int maxTextureSize() override;
   void setScissor(RenderScissor scissor) override;
   void disableScissor() override;
-  void setRoundedClips(float surfaceWidth, float surfaceHeight, std::span<const RenderRoundedClip> clips) override;
+  void pushRoundedClip(
+      float surfaceWidth, float surfaceHeight, float width, float height, const Radii& radii, const Mat3& transform,
+      std::span<const RenderScissor> areas, int depth
+  ) override;
+  void popRoundedClip(
+      float surfaceWidth, float surfaceHeight, float width, float height, const Radii& radii, const Mat3& transform,
+      std::span<const RenderScissor> areas, int depth
+  ) override;
   void drawRect(
       float surfaceWidth, float surfaceHeight, float width, float height, const RoundedRectStyle& style,
       const Mat3& transform
@@ -166,6 +173,9 @@ private:
   bool m_bufferAge = false;
   PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC m_swapWithDamage = nullptr;
   EGLConfig m_config = nullptr;
+  EGLConfig m_configWithoutStencil = nullptr;
+  bool m_windowHasStencil = true;
+  bool m_missingStencilLogged = false;
   EGLContext m_context = EGL_NO_CONTEXT;
   int m_maxTextureSize = 0;
   bool m_viewportValid = false;
@@ -175,8 +185,11 @@ private:
   // The scissor of the next draws. Queued draws are cut to it when they are queued, so a change ends no batch.
   std::optional<RenderScissor> m_scissor;
   std::optional<RenderScissor> m_glScissor; // the one GL has; none: the test is off
-  std::vector<ShaderClip> m_roundedClips;   // of the last setRoundedClips()
-  bool m_deepClipsLogged = false;
+  void writeClipStencil(
+      float surfaceWidth, float surfaceHeight, float width, float height, const Radii& radii, const Mat3& transform,
+      RenderScissor area, unsigned op, int ref
+  );
+  bool m_stencilActive = false;
   GlesTextureManager m_textureManager;
   RectProgram m_rectProgram;
   // Vertices of RectProgram::appendBatched and QuadProgram::append.
@@ -213,6 +226,8 @@ private:
     std::uint32_t viewportWidth = 0;
     std::uint32_t viewportHeight = 0;
     std::optional<RenderScissor> scissor;
+    bool stencilTest = false;
+    GLint stencilRef = 0;
   };
   std::optional<LayerReturn> m_layerReturn;
 };

@@ -180,8 +180,8 @@ void main() {
 
   class GlesSurfaceTarget final : public RenderSurfaceTarget {
   public:
-    GlesSurfaceTarget(EGLDisplay display, EGLConfig config, std::unique_ptr<NativeEglWindow> window)
-        : m_display(display), m_config(config), m_window(std::move(window)) {}
+    GlesSurfaceTarget(EGLDisplay display, EGLConfig config, bool stencil, std::unique_ptr<NativeEglWindow> window)
+        : m_display(display), m_config(config), m_stencil(stencil), m_window(std::move(window)) {}
     ~GlesSurfaceTarget() override { destroy(); }
 
     GlesSurfaceTarget(const GlesSurfaceTarget&) = delete;
@@ -248,10 +248,12 @@ void main() {
 
     [[nodiscard]] bool isReady() const noexcept override { return m_surface != EGL_NO_SURFACE; }
     [[nodiscard]] EGLSurface eglSurface() const noexcept { return m_surface; }
+    [[nodiscard]] bool hasStencil() const noexcept { return m_stencil; }
 
   private:
     EGLDisplay m_display = EGL_NO_DISPLAY;
     EGLConfig m_config = nullptr;
+    bool m_stencil = true;
     std::unique_ptr<NativeEglWindow> m_window;
     EGLSurface m_surface = EGL_NO_SURFACE;
     bool m_createFailureLogged = false;
@@ -280,7 +282,7 @@ void main() {
     bool bind() {
       if (!m_framebuffer.valid() || m_framebuffer.width() != m_width || m_framebuffer.height() != m_height) {
         m_hasFrame = false;
-        if (!m_framebuffer.create(m_textures, m_width, m_height)) {
+        if (!m_framebuffer.create(m_textures, m_width, m_height, true)) {
           return false;
         }
       }
@@ -330,6 +332,7 @@ void main() {
 void GlesRenderBackend::initialize(GlSharedContext& shared) {
   m_display = shared.display();
   m_config = shared.config();
+  m_configWithoutStencil = shared.configWithoutStencil();
 
   m_context = shared.createContext(shared.rootContext(), "render");
   if (m_context == EGL_NO_CONTEXT) {
@@ -411,6 +414,7 @@ bool GlesRenderBackend::makeCurrentNoSurface() {
 bool GlesRenderBackend::makeCurrent(RenderTarget& target) {
   flushBatches();
   if (auto* offscreen = glesOffscreenTarget(target); offscreen != nullptr) {
+    m_windowHasStencil = true;
     return offscreen->isReady() && makeCurrentNoSurface() && offscreen->bind();
   }
   // Before the first frame or after teardown the window has no EGL surface: nothing to bind, like a failed make-current.
@@ -418,6 +422,7 @@ bool GlesRenderBackend::makeCurrent(RenderTarget& target) {
     return false;
   }
   auto& surface = glesSurfaceTarget(target);
+  m_windowHasStencil = surface.hasStencil();
   if (eglGetCurrentContext() == m_context
       && eglGetCurrentSurface(EGL_DRAW) == surface.eglSurface()
       && eglGetCurrentSurface(EGL_READ) == surface.eglSurface()) {
@@ -599,8 +604,9 @@ bool GlesRenderBackend::beginFrame(RenderTarget& target) {
   setViewport(target.bufferWidth(), target.bufferHeight());
   setBlendMode(RenderBlendMode::PremultipliedAlpha);
   disableScissor();
-  m_roundedClips.clear();
   ShaderProgram::setClips({});
+  glDisable(GL_STENCIL_TEST);
+  m_stencilActive = false;
   if (noctalia::profiling::enabled() && glesOffscreenTarget(target) == nullptr) {
     if (!m_gpuTimer && hasGlExtension("GL_EXT_disjoint_timer_query")) {
       auto timer = std::make_unique<GpuSplitTimer>();
@@ -726,12 +732,18 @@ void GlesRenderBackend::abandonAfterGraphicsReset() noexcept {
 
   m_display = EGL_NO_DISPLAY;
   m_config = nullptr;
+  m_configWithoutStencil = nullptr;
+  m_stencilActive = false;
   m_context = EGL_NO_CONTEXT;
   m_maxTextureSize = 0;
 }
 
-std::unique_ptr<RenderSurfaceTarget> GlesRenderBackend::createSurfaceTarget(std::unique_ptr<NativeEglWindow> window) {
-  return std::make_unique<GlesSurfaceTarget>(m_display, m_config, std::move(window));
+std::unique_ptr<RenderSurfaceTarget>
+GlesRenderBackend::createSurfaceTarget(std::unique_ptr<NativeEglWindow> window, bool stencil) {
+  const bool withStencil = stencil || m_configWithoutStencil == nullptr;
+  return std::make_unique<GlesSurfaceTarget>(
+      m_display, withStencil ? m_config : m_configWithoutStencil, withStencil, std::move(window)
+  );
 }
 
 std::unique_ptr<RenderSurfaceTarget> GlesRenderBackend::createOffscreenTarget() {
@@ -807,7 +819,7 @@ std::optional<RenderLayer> GlesRenderBackend::beginLayer(std::uint32_t width, st
     GLint bound = 0;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &bound);
     auto layer = std::make_unique<GlesFramebuffer>();
-    const bool made = layer->create(m_textureManager, w, h);
+    const bool made = layer->create(m_textureManager, w, h, true);
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(bound));
     if (!made) {
       m_layer.reset();
@@ -820,14 +832,17 @@ std::optional<RenderLayer> GlesRenderBackend::beginLayer(std::uint32_t width, st
   back.viewportWidth = m_viewportWidth;
   back.viewportHeight = m_viewportHeight;
   back.scissor = m_scissor;
+  back.stencilTest = m_stencilActive;
+  if (back.stencilTest) glGetIntegerv(GL_STENCIL_REF, &back.stencilRef);
   m_layerReturn = std::move(back);
-  setRoundedClips(0.0F, 0.0F, {});
 
   m_layer->bind();
   m_viewportValid = false;
   setViewport(width, height);
   disableScissor();
   applyScissor(m_scissor);
+  glDisable(GL_STENCIL_TEST);
+  m_stencilActive = false;
   glClearColor(0.0F, 0.0F, 0.0F, 0.0F);
   glClear(GL_COLOR_BUFFER_BIT);
   return RenderLayer{.texture = m_layer->colorTexture(), .textureWidth = m_layer->width(),
@@ -844,7 +859,14 @@ void GlesRenderBackend::endLayer() {
   m_viewportValid = false;
   setViewport(back.viewportWidth, back.viewportHeight);
   m_scissor = back.scissor;
-  setRoundedClips(0.0F, 0.0F, {});
+  applyScissor(m_scissor);
+  m_stencilActive = back.stencilTest;
+  if (back.stencilTest) {
+    glEnable(GL_STENCIL_TEST);
+    glStencilFunc(GL_EQUAL, back.stencilRef, 0xFF);
+  } else {
+    glDisable(GL_STENCIL_TEST);
+  }
 }
 
 void GlesRenderBackend::forgetLastTarget() {
@@ -878,7 +900,7 @@ void GlesRenderBackend::setViewport(std::uint32_t width, std::uint32_t height) {
 
 void GlesRenderBackend::erase(float surfaceWidth, float surfaceHeight) {
   const std::optional<DamageRect> area = cut(surfaceWidth, surfaceHeight);
-  if (!area || !m_roundedClips.empty() || m_blendMode != RenderBlendMode::PremultipliedAlpha) {
+  if (!area || m_stencilActive || m_blendMode != RenderBlendMode::PremultipliedAlpha) {
     clear(rgba(0.0F, 0.0F, 0.0F, 0.0F));
     return;
   }
@@ -989,38 +1011,63 @@ std::optional<DamageRect> GlesRenderBackend::cut(float surfaceWidth, float surfa
   };
 }
 
-void GlesRenderBackend::setRoundedClips(
-    float surfaceWidth, float surfaceHeight, std::span<const RenderRoundedClip> clips
+void GlesRenderBackend::writeClipStencil(
+    float surfaceWidth, float surfaceHeight, float width, float height, const Radii& radii, const Mat3& transform,
+    RenderScissor area, unsigned op, int ref
 ) {
-  if (clips.empty() && m_roundedClips.empty()) {
+  flushBatches(); // previous draws use the old stencil state
+  setScissor(area);
+  applyScissor(m_scissor);
+  gpuMark(GpuSplitTimer::kOtherDraw);
+  m_rectProgram.ensureInitialized();
+  glStencilMask(0xFF);
+  if (ref == 0 && op == GL_INCR) {
+    // An outermost clip starts from a clear stencil; it holds garbage after a swap. Draws stay inside area.
+    glClearStencil(0);
+    glClear(GL_STENCIL_BUFFER_BIT);
+  }
+  glEnable(GL_STENCIL_TEST);
+  m_stencilActive = true;
+  glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+  glStencilFunc(GL_EQUAL, ref, 0xFF);
+  glStencilOp(GL_KEEP, GL_KEEP, static_cast<GLenum>(op));
+  RoundedRectStyle shape;
+  shape.fill = Color{1.0F, 1.0F, 1.0F, 1.0F};
+  shape.radius = radii;
+  // The rect shader discards uncovered fragments, so only the rounded shape writes the stencil.
+  m_rectProgram.draw(surfaceWidth, surfaceHeight, width, height, shape, transform);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+  glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+}
+
+void GlesRenderBackend::pushRoundedClip(
+    float surfaceWidth, float surfaceHeight, float width, float height, const Radii& radii, const Mat3& transform,
+    std::span<const RenderScissor> areas, int depth
+) {
+  if (!m_windowHasStencil && !m_layerReturn && !std::exchange(m_missingStencilLogged, true)) {
+    kLog.error("a window set to draw no rounded clips draws one: its corners stay square");
+  }
+  for (const auto& area : areas) {
+    writeClipStencil(surfaceWidth, surfaceHeight, width, height, radii, transform, area, GL_INCR, depth - 1);
+  }
+  glStencilFunc(GL_EQUAL, depth, 0xFF);
+}
+
+void GlesRenderBackend::popRoundedClip(
+    float surfaceWidth, float surfaceHeight, float width, float height, const Radii& radii, const Mat3& transform,
+    std::span<const RenderScissor> areas, int depth
+) {
+  if (depth <= 1) {
+    // The next outer clip clears its area. Submit children while this clip still applies.
+    flushBatches();
+    glDisable(GL_STENCIL_TEST);
+    m_stencilActive = false;
     return;
   }
-  if (clips.size() > ShaderProgram::kMaxClips) {
-    if (!std::exchange(m_deepClipsLogged, true)) {
-      kLog.error("{} nested rounded clips: only the innermost {} apply", clips.size(), ShaderProgram::kMaxClips);
-    }
-    clips = clips.last(ShaderProgram::kMaxClips);
+  for (const auto& area : areas) {
+    writeClipStencil(surfaceWidth, surfaceHeight, width, height, radii, transform, area, GL_DECR, depth);
   }
-  std::array<ShaderClip, ShaderProgram::kMaxClips> next;
-  for (std::size_t i = 0; i < clips.size(); ++i) {
-    const RenderRoundedClip& clip = clips[i];
-    const Mat3 local = clip.transform.inverse();
-    const float sx = surfaceWidth / static_cast<float>(m_viewportWidth);
-    const float sy = -surfaceHeight / static_cast<float>(m_viewportHeight); // GL rows start at the bottom
-    const Vec2 origin = local.transformPoint(0.0F, surfaceHeight);
-    next[i] = {
-        .axes = {local.m[0] * sx, local.m[1] * sx, local.m[3] * sy, local.m[4] * sy},
-        .box = {origin.x, origin.y, clip.width, clip.height},
-        .radii = {clip.radii.tl, clip.radii.tr, clip.radii.br, clip.radii.bl},
-    };
-  }
-  const std::span<const ShaderClip> wanted{next.data(), clips.size()};
-  if (std::ranges::equal(wanted, m_roundedClips)) {
-    return;
-  }
-  flushBatches();
-  m_roundedClips.assign(wanted.begin(), wanted.end());
-  ShaderProgram::setClips(m_roundedClips);
+  glStencilFunc(GL_EQUAL, depth - 1, 0xFF);
 }
 
 namespace {
@@ -1042,7 +1089,7 @@ namespace {
 
   // Whether the sides of `r` lie between pixels, of which a unit holds sx by sy.
   bool wholePixels(const DamageRect& r, float sx, float sy) {
-    const auto whole = [](float px) { return std::abs(px - std::round(px)) < 0.01F; };
+    const auto whole = [](float px) { return std::isfinite(px) && px == std::round(px); };
     return whole(r.x0 * sx) && whole(r.y0 * sy) && whole(r.x1 * sx) && whole(r.y1 * sy);
   }
 } // namespace
@@ -1095,22 +1142,40 @@ void GlesRenderBackend::queueRect(
   const float sx = static_cast<float>(m_viewportWidth) / surfaceWidth;
   const float sy = static_cast<float>(m_viewportHeight) / surfaceHeight;
   const DamageRect box = placed(transform, 0.0F, 0.0F, width, height);
-  const bool bare = RectProgram::isBare(style) && wholePixels(box, sx, sy);
+  const float physicalX = m[0] * sx;
+  const float physicalY = m[4] * sy;
+  // At an anisotropic corner, even whole-pixel bounds can have partial
+  // shader coverage. Keep the bare path for isotropic exact pixel bounds.
+  const bool bare = RectProgram::isBare(style) && physicalX == physicalY && wholePixels(box, sx, sy);
   std::optional<DamageRect> flat;
   if (bare) {
     flat = box;
   } else if (const std::optional<DamageRect> inner = RectProgram::interior(width, height, style)) {
-    const DamageRect p = placed(transform, inner->x0, inner->y0, inner->x1, inner->y1);
-    flat = DamageRect{
-        std::ceil(p.x0 * sx) / sx, std::ceil(p.y0 * sy) / sy, std::floor(p.x1 * sx) / sx, std::floor(p.y1 * sy) / sy
-    };
+    // RectProgram bounds the AA ramp by the maximum local pixel derivative.
+    // Its default 2-local-pixel inner margin is too small during a highly
+    // nonuniform shrink. Reserve a full local pixel along the slower axis.
+    const float rate = std::max(1.0F / physicalX, 1.0F / physicalY);
+    const float extra = std::max(0.0F, rate - 2.0F) + std::max(0.0F, -style.borderWidth);
+    const DamageRect safe{inner->x0 + extra, inner->y0 + extra, inner->x1 - extra, inner->y1 - extra};
+    constexpr float kMinInterior = 32.0F;
+    if (std::isfinite(rate) && safe.x1 - safe.x0 >= kMinInterior && safe.y1 - safe.y0 >= kMinInterior) {
+      const DamageRect p = placed(transform, safe.x0, safe.y0, safe.x1, safe.y1);
+      flat = DamageRect{
+          std::ceil(p.x0 * sx) / sx, std::ceil(p.y0 * sy) / sy, std::floor(p.x1 * sx) / sx, std::floor(p.y1 * sy) / sy
+      };
+    }
+  }
+  // The logical interior can collapse below one framebuffer pixel during a
+  // scale animation. Never submit an inverted quad or subtract an empty hole.
+  if (flat && flat->empty()) {
+    flat.reset();
   }
   if (flat && style.fill.a > 0.0F) {
     static constexpr std::array<float, 12> kNoTexcoords{};
     const DamageRect& q = *flat;
     const std::array<float, 12> positions{q.x0, q.y0, q.x1, q.y0, q.x0, q.y1, q.x0, q.y1, q.x1, q.y0, q.x1, q.y1};
     const bool opaque =
-        style.fill.a >= 1.0F && m_roundedClips.empty() && m_blendMode == RenderBlendMode::PremultipliedAlpha;
+        style.fill.a >= 1.0F && !m_stencilActive && m_blendMode == RenderBlendMode::PremultipliedAlpha;
     queueQuads(
         opaque ? DrawBatches::Kind::Opaque : DrawBatches::Kind::Color, {}, surfaceWidth, surfaceHeight, positions,
         kNoTexcoords, 1.0F, style.fill
@@ -1148,8 +1213,13 @@ bool GlesRenderBackend::isPlainCopy(const RenderImageDraw& draw, const DamageRec
   const auto& m = draw.transform.m;
   const auto& uv = draw.uvRect;
   const auto& fade = draw.fade.stops;
+  // The image shader's edge AA uses the average local pixel width in both
+  // axes. Aligned bounds alone are insufficient for an anisotropic transform.
+  // Also retain the shader's transparent-outside-UV behaviour on flipped UVs.
+  const auto unit = [](float v) { return v >= 0.0F && v <= 1.0F; };
   const bool fills = draw.fitMode == RenderImageFitMode::Stretch
-      || std::abs(draw.textureWidth * draw.height - draw.textureHeight * draw.width) < 0.01F;
+      || draw.textureWidth <= 0.0F || draw.textureHeight <= 0.0F
+      || draw.textureWidth / draw.textureHeight == draw.width / draw.height;
   return fills
       && !draw.monochromeTint
       && draw.radius <= 0.0F
@@ -1157,14 +1227,13 @@ bool GlesRenderBackend::isPlainCopy(const RenderImageDraw& draw, const DamageRec
       && !draw.scrim.enabled
       && fade[1] <= fade[0]
       && fade[3] <= fade[2]
-      && uv[0] >= 0.0F
-      && uv[1] >= 0.0F
-      && uv[0] + uv[2] <= 1.0F
-      && uv[1] + uv[3] <= 1.0F
+      && unit(uv[0]) && unit(uv[1])
+      && unit(uv[0] + uv[2]) && unit(uv[1] + uv[3])
       && m[1] == 0.0F
       && m[3] == 0.0F
       && m[0] > 0.0F
       && m[4] > 0.0F
+      && m[0] * sx == m[4] * sy
       && wholePixels(area, sx, sy);
 }
 
@@ -1615,6 +1684,8 @@ void GlesRenderBackend::cleanup() {
 
   m_display = EGL_NO_DISPLAY;
   m_config = nullptr;
+  m_configWithoutStencil = nullptr;
+  m_stencilActive = false;
   m_context = EGL_NO_CONTEXT;
   m_maxTextureSize = 0;
 }

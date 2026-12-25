@@ -1853,6 +1853,7 @@ void WindowSwitcher::ensureSurface() {
           .defaultHeight = config.defaultHeight,
       }
   );
+  inst->dimSurface->setRoundedClips(false);
   inst->dimSurface->setRenderContext(m_renderContext);
   inst->dimSurface->setConfigureCallback([instPtr](std::uint32_t /*width*/, std::uint32_t /*height*/) {
     instPtr->dimSurface->requestLayout();
