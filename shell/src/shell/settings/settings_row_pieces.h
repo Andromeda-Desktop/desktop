@@ -71,6 +71,9 @@ namespace settings {
     [[nodiscard]] std::unique_ptr<Flex> several(const SettingEntry& row) const;
 
   private:
+    // On a screen with a bar of its own: an arrow on what differs there, which makes it follow the bar again.
+    void addFollowButton(Flex& piece, const std::vector<const SettingEntry*>& rows) const;
+
     SettingsControlFactory& m_factory;
     std::vector<const SettingEntry*> m_rows;
     float m_scale;

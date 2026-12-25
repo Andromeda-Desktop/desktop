@@ -2686,6 +2686,7 @@
       "where-note": "For the weather, sunrise and sunset. Other apps ask before they see it.",
       "screen-time": "Screen time",
       "count-apps": "Count the time in each app",
+      "counted-so-far": "Counted so far",
       "access-none": "No app has asked",
       "access-no-apps": "No apps",
       "global-shortcuts": "Global shortcuts",
@@ -2784,7 +2785,8 @@
     },
     "actions": {
       "reset": "Reset",
-      "reset-to-default": "Reset to default"
+      "reset-to-default": "Reset to default",
+      "same-as-bar": "Same as on the other screens"
     },
     "badges": {
       "advanced": "Advanced",

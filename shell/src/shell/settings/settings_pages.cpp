@@ -526,6 +526,10 @@ namespace settings {
     if (entry.section == SettingsSection::System && entry.group == "performance") {
       return *settingsPartFromId("power");
     }
+    // The button that forgets the counted time has no path; it stands with the switch.
+    if (entry.section == SettingsSection::System && entry.group == "screen-time") {
+      return *settingsPartFromId("privacy");
+    }
     const std::string key = settingEntryKey(entry);
     for (const auto& rule : kPartRules) {
       if (key.starts_with(rule.prefix)) {
@@ -574,6 +578,8 @@ namespace settings {
         // The Battery page's links, and a warning level for each mouse or headset.
         || (entry.section == SettingsSection::System && entry.path.empty() && entry.group == "performance")
         || (entry.path.size() == 4 && entry.path[0] == "battery" && entry.path[1] == "device")
+        // The Privacy page's: the counted screen time.
+        || (entry.section == SettingsSection::System && entry.path.empty() && entry.group == "screen-time")
         || std::ranges::contains(kHandDrawnRows, settingRowKey(entry));
   }
 
