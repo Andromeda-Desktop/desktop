@@ -13,6 +13,7 @@
 #include "overview/overview.h"
 #include "scene/quit_confirm.h"
 #include "scene/ssd_frame.h"
+#include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
 #include "view/snap_assist.h"
 #include "view/snap_flyout.h"
@@ -66,7 +67,7 @@ namespace andromeda {
 
   } // namespace
 
-  Cursor::Cursor(Server& server) : m_server(&server) {
+  Cursor::Cursor(Server& server) : m_server(&server), m_largePointer(server, [this] { showImage(); }) {
     m_cursor = wlr_cursor_create();
     wlr_cursor_attach_output_layout(m_cursor, m_server->outputLayout());
     const Config::Input::Cursor& configured = config().input.cursor;
@@ -243,11 +244,70 @@ namespace andromeda {
       return;
     }
     m_cursorHidden = true;
+    m_shake.reset();
+    m_largePointer.drop();
     forwardEffectPointer();
     wlr_cursor_set_surface(m_cursor, nullptr, 0, 0);
   }
 
+  void Cursor::showImage() {
+    if (m_compositorOwnsCursor) {
+      setXcursor(m_compositorCursorName.c_str());
+    } else {
+      applyClientCursor();
+    }
+  }
+
+  void Cursor::endShake() {
+    m_shake.reset();
+    if (m_largePointer.shown()) {
+      m_largePointer.drop();
+      showImage();
+    }
+  }
+
+  void Cursor::followShake(uint32_t timeMsec) {
+    // A held button is work under way, a constraint is a game's, and an app that hides the cursor may draw its own.
+    const bool clientHides = !m_compositorOwnsCursor
+        && m_clientCursorKnown
+        && m_clientCursorShape.empty()
+        && m_clientCursorSurface == nullptr;
+    if (!config().input.cursor.shakeToFind
+        || clientHides
+        || m_activeConstraint != nullptr
+        || !isPassthrough()
+        || m_server->seat()->wlr()->pointer_state.button_count > 0) {
+      endShake();
+      return;
+    }
+    const bool shaking = m_shake.move(timeMsec, m_cursor->x, m_cursor->y);
+    if (m_shake.restless()) {
+      m_largePointer.prepare(m_xcursorTheme, m_xcursorSize);
+    }
+    if (!shaking) {
+      return;
+    }
+    if (m_largePointer.shown()) {
+      m_largePointer.stay();
+      return;
+    }
+    const Output* output = m_server->outputAt(m_cursor->x, m_cursor->y);
+    const float scale = output != nullptr ? output->wlr()->scale : 1.0F;
+    if (!wlr_xcursor_manager_load(m_xcursorManager, scale)) {
+      return;
+    }
+    const wlr_xcursor* arrow = wlr_xcursor_manager_get_xcursor(m_xcursorManager, "default", scale);
+    if (arrow == nullptr || arrow->image_count == 0) {
+      return;
+    }
+    m_largePointer.show(*arrow->images[0], m_xcursorSize, scale);
+    if (m_largePointer.shown()) {
+      wlr_cursor_set_surface(m_cursor, nullptr, 0, 0);
+    }
+  }
+
   void Cursor::forwardEffectPointer() {
+    m_largePointer.moveTo(m_cursor->x, m_cursor->y);
     if (m_server->effects().cursorEffectActive()) {
       m_server->effects().pointerMoved(m_cursor->x, m_cursor->y, !m_cursorHidden);
     }
@@ -361,7 +421,7 @@ namespace andromeda {
       setXcursor(m_clientCursorShape.c_str());
       return;
     }
-    if (!m_cursorHidden) {
+    if (!imageWithheld()) {
       wlr_cursor_set_surface(m_cursor, surface, hotspotX, hotspotY);
     }
     m_activeXcursorManager = nullptr;
@@ -391,7 +451,7 @@ namespace andromeda {
       setXcursor(m_clientCursorShape.c_str());
       return;
     }
-    if (!m_cursorHidden) {
+    if (!imageWithheld()) {
       wlr_cursor_set_surface(m_cursor, m_clientCursorSurface, m_clientCursorHotspotX, m_clientCursorHotspotY);
     }
     m_activeXcursorManager = nullptr;
@@ -487,15 +547,16 @@ namespace andromeda {
 
     m_clientCursorShape.clear();
     if (!m_compositorOwnsCursor) {
-      if (wasPromoted && !m_cursorHidden) {
+      if (wasPromoted && !imageWithheld()) {
         wlr_cursor_set_surface(m_cursor, m_clientCursorSurface, m_clientCursorHotspotX, m_clientCursorHotspotY);
       }
       m_activeXcursorManager = nullptr;
       m_activeXcursorName.clear();
     }
     // wlroots paces a visible raw surface. When Andromeda has detached it for a
-    // compositor override or cursor hiding, complete Xwayland's callback here.
-    if (m_compositorOwnsCursor || m_cursorHidden) {
+    // compositor override, cursor hiding or the large arrow, complete Xwayland's
+    // callback here.
+    if (m_compositorOwnsCursor || imageWithheld()) {
       finishClientCursorFrame();
     }
   }
@@ -566,13 +627,13 @@ namespace andromeda {
       return;
     }
     m_launchBusy = busy;
-    if (!m_cursorHidden && m_activeXcursorManager != nullptr && m_activeXcursorName == "default") {
+    if (!imageWithheld() && m_activeXcursorManager != nullptr && m_activeXcursorName == "default") {
       wlr_cursor_set_xcursor(m_cursor, m_activeXcursorManager, effectiveXcursor("default"));
     }
   }
 
   void Cursor::setXcursor(const char* name) {
-    if (!m_cursorHidden) {
+    if (!imageWithheld()) {
       wlr_cursor_set_xcursor(m_cursor, m_xcursorManager, effectiveXcursor(name));
     }
     m_activeXcursorManager = m_xcursorManager;
@@ -979,6 +1040,7 @@ namespace andromeda {
     const double oldY = m_cursor->y;
     wlr_cursor_move(m_cursor, &event->pointer->base, dx, dy);
     processMotion(event->time_msec, oldX, oldY);
+    followShake(event->time_msec);
   }
 
   void Cursor::handleMotionAbsolute(void* data) {
@@ -1021,6 +1083,7 @@ namespace andromeda {
     promotePendingModRightResize(m_cursor->x + dx, m_cursor->y + dy);
     wlr_cursor_move(m_cursor, &event->pointer->base, dx, dy);
     processMotion(event->time_msec, oldX, oldY);
+    followShake(event->time_msec);
   }
 
   void Cursor::handleButton(void* data) {
@@ -1110,6 +1173,7 @@ namespace andromeda {
   }
 
   void Cursor::processButton(uint32_t timeMsec, uint32_t button, wl_pointer_button_state state) {
+    endShake();
     flushGrabMotion();
     std::optional<Keybind> release;
     if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
@@ -1447,6 +1511,11 @@ namespace andromeda {
           m_server->focusView(target, FocusReason::PointerPress);
           m_ssdButtonPress = {target, hit->part};
           target->ssdFrame()->setPressed(hit->part);
+        } else if (button == BTN_RIGHT && hit->part != SsdFramePart::Resize) {
+          m_server->focusView(target, FocusReason::PointerPress);
+          if (DesktopShell* shell = m_server->desktopShell()) {
+            shell->showWindowMenu(*target, m_cursor->x, m_cursor->y);
+          }
         }
         m_swallowedButtons.push_back(button);
         return;
@@ -1474,6 +1543,11 @@ namespace andromeda {
           button == BTN_MIDDLE && keyboardFree && home != nullptr && home->layoutConfig().tabs.middleClickCloses
       ) {
         hit->tab->requestClose();
+      } else if (button == BTN_RIGHT && keyboardFree) {
+        m_server->focusView(hit->tab, FocusReason::PointerPress);
+        if (DesktopShell* shell = m_server->desktopShell()) {
+          shell->showWindowMenu(*hit->tab, m_cursor->x, m_cursor->y);
+        }
       }
       m_swallowedButtons.push_back(button);
       return;
@@ -2716,16 +2790,12 @@ namespace andromeda {
   }
 
   void Cursor::restorePlane() {
-    if (m_cursorHidden) {
+    if (imageWithheld()) {
       return;
     }
     // wlroots tries the hardware plane only for a new image and skips one it already shows.
     wlr_cursor_unset_image(m_cursor);
-    if (m_compositorOwnsCursor) {
-      setXcursor(m_compositorCursorName.c_str());
-    } else {
-      applyClientCursor();
-    }
+    showImage();
   }
 
   bool Cursor::pointerFocusPinned() const {

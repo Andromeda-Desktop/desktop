@@ -3020,7 +3020,9 @@ void AppWindow::dispatchPointerEvent(const PointerEvent& event) {
     } else if (event.pressed && inHeader && event.button == BTN_RIGHT) {
       m_buttonDown = false;
       m_buttonsHeld = 0;
-      m_surface->showWindowMenu(event.serial, static_cast<std::int32_t>(x), static_cast<std::int32_t>(y));
+      // The point counts from the window, not from the shadow around it.
+      const auto margin = static_cast<std::int32_t>(m_surface->margin());
+      m_surface->showWindowMenu(event.serial, static_cast<std::int32_t>(x) - margin, static_cast<std::int32_t>(y) - margin);
     } else {
       m_input.pointerButton(x, y, event.button, event.pressed, event.serial, event.time, event.touch);
     }

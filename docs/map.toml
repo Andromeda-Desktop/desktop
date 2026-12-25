@@ -16,9 +16,9 @@ build = "compositor"
 
 [[feature]]
 name = "input: pointer and cursor"
-keywords = ["pointer", "cursor", "mouse", "hotspot"]
+keywords = ["pointer", "cursor", "mouse", "hotspot", "shake", "find"]
 module = "compositor"
-entry = ["compositor/src/input/cursor.cpp", "compositor/src/input/cursor_grab.cpp", "compositor/src/input/cursor_constraint.cpp"]
+entry = ["compositor/src/input/cursor.cpp", "compositor/src/input/cursor_grab.cpp", "compositor/src/input/cursor_constraint.cpp", "compositor/src/input/pointer_shake.cpp", "compositor/src/input/large_pointer.cpp"]
 test = "compositor/tests/harness"
 build = "compositor"
 
@@ -34,8 +34,8 @@ build = "compositor"
 name = "input: gestures"
 keywords = ["gesture", "swipe", "pinch", "touchpad", "gestures"]
 module = "compositor"
-entry = ["compositor/src/input/gestures.cpp", "compositor/src/input/gesture_physics.h"]
-test = ""
+entry = ["compositor/src/input/gestures.cpp", "compositor/src/input/gesture_choice.h", "compositor/src/input/gesture_physics.h"]
+test = "compositor/tests/harness/checks/input/gesture_choice.sh"
 build = "compositor"
 
 [[feature]]
@@ -271,9 +271,17 @@ build = "compositor"
 name = "window rules"
 keywords = ["window rule", "rules", "match", "for_window"]
 module = "compositor"
-entry = ["compositor/src/config/fields_rules.cpp", "compositor/src/view/effects_rules.cpp"]
-test = ""
+entry = ["compositor/src/config/fields_rules.cpp", "compositor/src/config/window_rule_settings.cpp", "compositor/src/view/effects_rules.cpp", "shell/src/system/window_rules_service.cpp"]
+test = "tests/e2e/window_rule_settings.sh"
 build = "compositor"
+
+[[feature]]
+name = "window menu (title bar right-click)"
+keywords = ["window menu", "title bar menu", "keep on top", "always for"]
+module = "shell"
+entry = ["shell/src/shell/window_menu/window_menu.cpp", "compositor/src/server/desktop_shell.cpp"]
+test = "tests/e2e/window_menu.sh"
+build = "shell"
 
 [[feature]]
 name = "QoS: CPU and power tiers"
