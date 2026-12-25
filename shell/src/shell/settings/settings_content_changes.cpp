@@ -38,6 +38,7 @@ namespace settings {
     constexpr auto kInputRows = std::to_array<InputRow>({
         {"input.cursor.hide_timeout_ms", "mouse", "settings.input.pointer.hide-after"},
         {"input.cursor.hide_when_typing", "mouse", "settings.input.pointer.hide-while-typing"},
+        {"input.cursor.shake_to_find", "mouse", "settings.input.pointer.shake"},
         {"input.cursor.size", "mouse", "settings.input.pointer.size"},
         {"input.cursor.theme", "mouse", "settings.input.pointer.theme"},
         {"input.keyboard.layout", "keyboard", "settings.changes.languages"},

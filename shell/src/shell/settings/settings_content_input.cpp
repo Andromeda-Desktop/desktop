@@ -356,6 +356,7 @@ namespace settings {
       }
       keys.line(*group, text("pointer.theme"), keys.choice(kTheme, std::move(themes)));
       keys.toggleLine(*group, "pointer.middle-click-paste", "input.middle_click_paste");
+      keys.toggleLine(*group, "pointer.shake", "input.cursor.shake_to_find");
       addGroup(content, text("pointer"), std::move(group), scale);
     }
 
