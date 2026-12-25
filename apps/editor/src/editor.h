@@ -118,6 +118,7 @@ namespace editor {
     std::unique_ptr<Node> pane(Tab page, bool secondary);
     // The document's look, then every pane at the area's size.
     void stylePanes();
+    [[nodiscard]] std::size_t lineDigits() const; // of the last line's number
     void fitPanes();
     // The pane shows the page's stored view, or the line a ":line" query names.
     void showView(bool second);
@@ -269,6 +270,8 @@ namespace editor {
     std::optional<Look> m_look;
     std::optional<TextStyle> m_style;
     float m_advance = 0.0F;
+    float m_numberAdvance = 0.0F; // of a digit beside the lines
+    std::size_t m_digits = 0;     // of the last line's number, which the room beside the lines holds
     std::vector<std::string> m_chipLabels;
     Tab m_shownPage;
     bool m_syncing = false;    // a sync runs after this event
