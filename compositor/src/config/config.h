@@ -7,6 +7,7 @@
 #include "core/animation.h"
 #include "design_tokens.h"
 #include "layout/layout.h"
+#include "output/auto_rotate.h"
 #include "qos/policy.h"
 #include "scene/ssd_frame_geometry.h"
 
@@ -362,6 +363,9 @@ namespace andromeda {
     float sdrWhite = 203.0F;
     SdrTransfer sdrTransfer = SdrTransfer::Gamma22;
     std::optional<std::string> screenEffect; // "off" disables the default
+    // Corrects SDR colors for the display: the absolute path of its ICC profile, "display" for what the display says of
+    // itself, or empty for none.
+    std::string colorProfile;
     // Render bit depth for SDR output: 8 (default) or 10 for 10-bit SDR.
     int bitDepth = 8;
     // Explicit workspace inventory. A count creates anonymous positional
@@ -382,6 +386,10 @@ namespace andromeda {
     WorkspaceAxis workspaceAxis = WorkspaceAxis::Vertical;
     // Built-in panels only. Disable takes the panel off the desktop while the lid is closed; nothing is saved.
     LidClose lidClose = LidClose::Keep;
+    // Built-in panels only. When the panel turns with the computer; the turn is never saved.
+    AutoRotate autoRotate = AutoRotate::Tablet;
+    // The wl_output_transform a turning panel is held at, or unset while it is free to turn.
+    std::optional<int> rotationLock;
     struct Layout {
       // Layout mode inherited by workspaces on this output.
       std::optional<LayoutMode> mode;

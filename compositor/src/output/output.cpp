@@ -246,6 +246,7 @@ namespace andromeda {
       wl_event_source_timer_update(m_heldFrameTimer, 3000);
     }
     applyDirectScanoutConfig();
+    applyColorProfileConfig();
 
     m_frame.connect(&m_output->events.frame, this, onFrame);
 
@@ -631,6 +632,37 @@ namespace andromeda {
     wlr_output_schedule_frame(m_output);
   }
 
+  void Output::applyColorProfileConfig() {
+    const OutputRule* rule = findOutputRule(config(), identity());
+    const std::string_view setting = rule != nullptr ? std::string_view(rule->colorProfile) : std::string_view();
+    if (setting == m_colorProfile.setting) {
+      return;
+    }
+    m_colorProfile = loadColorProfile(setting, m_output->default_primaries);
+    if (!m_colorProfile.error.empty()) {
+      kLog.warn("output '{}': no color profile: {}", m_output->name, m_colorProfile.error);
+    } else if (!setting.empty()) {
+      kLog.info("output '{}': color profile {}", m_output->name, m_colorProfile.name.empty() ? setting : m_colorProfile.name);
+    }
+    wlr_scene_output_damage_all(m_sceneOutput);
+    m_mirrorDirty = true;
+    wlr_output_schedule_frame(m_output);
+  }
+
+  std::optional<std::array<uint8_t, 3>> Output::displayPixelForTest(int x, int y) const {
+    std::array<uint8_t, 3> rgb{};
+    if (m_lastFrame == nullptr || x < 0 || y < 0 || x >= m_lastFrame->width || y >= m_lastFrame->height
+        || !fx_renderer_context_home(m_server->renderer())
+        || !fx_renderer_read_display_pixel_for_test(m_server->renderer(), m_lastFrame, x, y, rgb.data())) {
+      return std::nullopt;
+    }
+    return rgb;
+  }
+
+  bool Output::describesColors() const { return usablePrimaries(m_output->default_primaries); }
+
+  wlr_color_transform* Output::displayTransform(bool hdr) const { return hdr ? nullptr : m_colorProfile.transform.get(); }
+
   void Output::applyDirectScanoutConfig() {
     // Zoom, a mirror and the theme fade read the frame back, so everything on screen has to be composited into it.
     const bool frameRead = m_zoom.magnifies() || m_mirrorTargets > 0 || themeCapturing();
@@ -866,7 +898,11 @@ namespace andromeda {
         scaleStaged = true;
       }
       if (rule != nullptr && rule->transform) {
-        wlr_output_state_set_transform(&state, static_cast<wl_output_transform>(*rule->transform));
+        const auto chosen = static_cast<wl_output_transform>(*rule->transform);
+        if (m_turn) {
+          m_chosenTransform = chosen;
+        }
+        wlr_output_state_set_transform(&state, m_turn.value_or(chosen));
       }
     }
 
@@ -1177,6 +1213,11 @@ namespace andromeda {
       m_gammaDirty = false;
     }
     const bool hdrIsActive = hdrActive();
+    if (hdrIsActive != std::exchange(m_colorProfileWaits, hdrIsActive) && !m_colorProfile.setting.empty()) {
+      if (DesktopOutputManager* manager = m_server->desktopOutputManager()) {
+        manager->outputPropertiesChanged(*this);
+      }
+    }
     if (hdrIsActive) {
       m_hdrAvailable = true;
       setHdrFallbackReason({});
@@ -1261,7 +1302,9 @@ namespace andromeda {
 
     const int captureLocks = captureRenderLocks(externalRenderLocks());
     wlr_scene_output_state_options sceneOptions{};
-    sceneOptions.capture_sdr = targetHdr && captureLocks > 0;
+    sceneOptions.color_transform = displayTransform(targetHdr);
+    // Whatever reads a corrected frame back (a capture, a mirror, the zoom, a held frame) corrects it again or not at all.
+    sceneOptions.capture_sdr = sceneOptions.color_transform != nullptr || (targetHdr && captureLocks > 0);
     sceneOptions.effect_capture_pending = effectCapturePending(captureLocks);
     m_effectCaptureBuilt = sceneOptions.effect_capture_pending;
 
@@ -1566,7 +1609,9 @@ namespace andromeda {
     if (rule == nullptr || !rule->position) {
       return wlr_output_layout_add_auto(layout, m_output);
     }
-    wlr_box box{.x = (*rule->position)[0], .y = (*rule->position)[1], .width = 0, .height = 0};
+    wlr_box box{
+        .x = (*rule->position)[0] + m_turnShift[0], .y = (*rule->position)[1] + m_turnShift[1], .width = 0, .height = 0
+    };
     wlr_output_effective_resolution(m_output, &box.width, &box.height);
     // Joining on top of another output (a saved position shared with a former mirror source) would stack the two.
     const bool joining = wlr_output_layout_get(layout, m_output) == nullptr;
@@ -1674,6 +1719,11 @@ namespace andromeda {
       // output management must therefore bring the connector up.
       m_dpmsOff = false;
     }
+  }
+
+  void Output::setTurn(std::optional<wl_output_transform> turn, wl_output_transform chosen) {
+    m_turn = turn;
+    m_chosenTransform = chosen;
   }
 
   void Output::applyOutputManagerLayout(int x, int y) {
@@ -1929,7 +1979,10 @@ namespace andromeda {
       m_zoomSwapchain = wlr_swapchain_create(m_output->allocator, width, height, &m_output->swapchain->format);
     }
     const wlr_fbox view = zoomView();
-    if (m_zoomSwapchain == nullptr || !renderZoom(m_server->renderer(), m_zoomSwapchain, state, view, m_output->scale)) {
+    if (m_zoomSwapchain == nullptr || !renderZoom(
+                                          m_server->renderer(), m_zoomSwapchain, state, view, m_output->scale,
+                                          displayTransform(hdrActive())
+                                      )) {
       kLog.warn("{}: the magnified frame could not be drawn; showing it unmagnified", m_output->name);
       return std::nullopt;
     }
@@ -3341,7 +3394,7 @@ namespace andromeda {
         fx_renderer_defer_submits(m_server->renderer(), true);
         const bool drawn = renderMirrorFrame(
             m_output, m_server->renderer(), m_mirrorSource->m_lastFrame, m_mirrorSource->m_output->transform,
-            frame.state
+            frame.state, displayTransform(hdrActive())
         );
         fx_renderer_defer_submits(m_server->renderer(), false);
         m_frameState = FrameState::Submitting;
@@ -3424,7 +3477,8 @@ namespace andromeda {
 
       const int captureLocks = captureRenderLocks(externalLocks);
       wlr_scene_output_state_options sceneOptions{};
-      sceneOptions.capture_sdr = hdrActive() && captureLocks > 0;
+      sceneOptions.color_transform = displayTransform(hdrActive());
+      sceneOptions.capture_sdr = sceneOptions.color_transform != nullptr || (hdrActive() && captureLocks > 0);
       sceneOptions.effect_capture_pending = effectCapturePending(captureLocks);
       m_effectCaptureBuilt = sceneOptions.effect_capture_pending;
       sceneOptions.require_animation_success = m_workspaceGroup != nullptr && m_workspaceGroup->revealActive();

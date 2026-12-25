@@ -276,7 +276,9 @@ void Application::initUiRenderSurfacesAndSettings() {
   m_settingsWindow.setSessionBus(m_bus.get());
   m_settingsWindow.setConnectivityProviders([this] { return network(); }, [this] { return bluetooth(); });
   m_settingsWindow.setAudioProvider([this] { return pipewire(); });
+  m_settingsWindow.setBrightnessProvider([this] { return m_brightnessService.get(); });
   m_settingsWindow.setMprisProvider([this] { return mpris(); });
+  m_settingsWindow.setLinkProvider([this] { return m_linkService.get(); });
   m_settingsWindow.setPowerProfilesProvider([this] { return powerProfiles(); });
   m_settingsWindow.setPowerConfigProvider([this] { return m_powerConfigService.get(); });
   m_settingsWindow.setIdleInhibitor(&m_idleInhibitor);
@@ -897,6 +899,7 @@ void Application::initPanelManagerAndPanels() {
       .nightLight = &m_gammaService,
       .theme = &m_themeService,
       .idleInhibitor = &m_idleInhibitor,
+      .rotationLock = &m_rotationLock,
       .dependencies = &m_dependencyService,
       .platform = &m_compositorPlatform,
       .ipc = &m_ipcService,

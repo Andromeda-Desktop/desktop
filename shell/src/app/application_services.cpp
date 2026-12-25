@@ -1323,10 +1323,25 @@ void Application::initWaylandCallbacks() {
     }
   });
   if (const auto [outputGlobal, outputVersion] = m_wayland.desktopOutputGlobal(); outputGlobal != 0) {
-    m_outputState = std::make_unique<MirrorControl>(m_wayland.registry(), outputGlobal, outputVersion, [this] {
-      syncFullscreenOutputs();
-      applyFocusTriggers();
+    m_outputState = std::make_unique<MirrorControl>(
+        m_wayland.registry(), outputGlobal, outputVersion, [this, shouldRefreshControlCenter] {
+          syncFullscreenOutputs();
+          applyFocusTriggers();
+          if (m_rotationLock.refresh() && shouldRefreshControlCenter()) {
+            m_panelManager.refresh();
+          }
+        }
+    );
+    m_rotationLock.setOutputs({
+        .connectorWith = [this](std::string_view key) { return m_outputState->connectorWith(key); },
+        .property = [this](const std::string& connector, std::string_view key) {
+          return m_outputState->property(connector, key);
+        },
+        .setProperty = [this](const std::string& connector, const std::string& key, const std::string& value) {
+          m_outputState->setProperty(connector, key, value);
+        },
     });
+    m_rotationLock.setChangeCallback([this](bool locked) { m_osdOverlay.show(rotationLockOsdContent(locked)); });
   }
   m_compositorPlatform.setToplevelChangeCallback([this] {
     m_screenTimeService.onFocusChange();
@@ -1588,6 +1603,11 @@ void Application::onSessionSleep(bool sleeping) {
   m_notificationManager.onSystemResumed();
   m_countdownService.onSystemResumed();
   m_alarmService.onSystemResumed();
+  wakeForAlarms();
+  if (m_alarmService.needsAwake()) {
+    // Awake for an alarm: it goes back to sleep when that is over, unless someone came (the live idle callback).
+    m_sleepAfterTimers = IdleActionRequest{.kind = IdleActionKind::Suspend, .command = {}};
+  }
   // Auto theme mode schedules with steady_clock timers, which do not advance while
   // suspended. Re-resolve so a day/night boundary crossed during sleep is applied.
   m_themeService.onAutoSchemeChanged();
@@ -1652,6 +1672,9 @@ void Application::initSystemBusServices() {
         });
         kLog.info("logind service active");
         m_idleInhibitor.setLogindService(m_logindService.get());
+        m_alarmWake = std::make_unique<AlarmWake>(*m_systemBus, *m_logindService, [this](bool can) {
+          m_alarmService.setCanWake(can);
+        });
       } catch (const std::exception& e) {
         kLog.warn("logind service disabled: {}", e.what());
         m_logindService.reset();
@@ -1946,6 +1969,7 @@ void Application::initBrightnessAndPipewire() {
     m_brightnessService->setChangeCallback([this, shouldRefreshControlCenter] {
       applyBrightnessStep();
       m_brightnessOsd.onBrightnessChanged(*m_brightnessService);
+      m_settingsWindow.onBrightnessChanged();
       m_bar.refresh();
       if (shouldRefreshControlCenter()) {
         m_panelManager.refresh();
@@ -2598,6 +2622,7 @@ void Application::initSessionBusServices() {
       m_linkService->setChangeCallback([this, shouldRefreshControlCenter]() {
         m_bar.refresh();
         m_liveActivity.refresh();
+        m_settingsWindow.onPhonesChanged();
         if (shouldRefreshControlCenter() || m_panelManager.isOpenPanel("phone")) {
           m_panelManager.refresh();
         }
@@ -2727,6 +2752,8 @@ void Application::initSessionBusServices() {
     m_weatherService.addChangeCallback([this] { m_calendarBusService->changed(); });
   }
 
+  // Before the callback that lets the computer sleep: the screen goes first.
+  m_countdownService.addChangeCallback([this] { lightScreenForAlarms(); });
   m_countdownService.initialize({
       .ring =
           [this] {
@@ -2754,8 +2781,10 @@ void Application::initSessionBusServices() {
   });
   m_alarmService.addChangeCallback([this] {
     lightScreenForAlarms();
+    wakeForAlarms();
     sleepAfterTimers();
   });
+  wakeForAlarms();
 
   // LocationService is the single source of "where am I": push its resolved coordinates to the
   // weather service, night light, and theme auto mode. Fixed

@@ -997,7 +997,7 @@ static bool update_sdr_capture_buffer(struct fx_framebuffer* output_buffer) {
   }
 
   bool valid = fx_framebuffer_copy(
-      *capture_buffer, blend_buffer, WLR_COLOR_TRANSFER_FUNCTION_EXT_LINEAR, output_buffer->sdr_capture_tf
+      *capture_buffer, blend_buffer, output_buffer->blend_tf, output_buffer->sdr_capture_tf
   );
   if (output_buffers != NULL) {
     output_buffers->sdr_capture_generation = valid ? output_buffer->output_generation : 0;

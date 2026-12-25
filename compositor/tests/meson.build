@@ -86,6 +86,7 @@ unit_tests = [
   ['shortcut-keysym', ['unit/shortcut_keysym.cpp'], []],
   ['mac-edit-chord', ['unit/mac_edit_chord.cpp'], []],
   ['display-layouts', ['unit/display_layouts.cpp'], [andromeda_core_dep]],
+  ['auto-rotate', ['unit/auto_rotate.cpp'], [andromeda_core_dep]],
   ['lid-hold', ['unit/lid_hold.cpp'], [andromeda_core_dep]],
   ['global-shortcuts', ['unit/global_shortcuts.cpp'], []],
   ['global-shortcut-store', ['unit/global_shortcut_store.cpp'], [andromeda_core_dep]],
@@ -153,6 +154,7 @@ unit_tests = [
   ['action-registry', ['unit/action_registry.cpp'], [andromeda_core_dep]],
   ['ipc-commands', ['unit/ipc_commands.cpp'], [andromeda_core_dep]],
   ['ipc-channel', ['unit/ipc_channel.cpp'], []],
+  ['json-text', ['unit/json_text.cpp'], []],
   ['config-resolve', ['unit/config_resolve.cpp'], []],
   # Reads docs/user/actions.md from the source tree: the doc's tables are generated from the same spec strings the CLI
   # prints, so the compiled table and the page cannot drift apart unnoticed.
@@ -170,6 +172,15 @@ if native_drm_policy_supported
   unit_tests += [
     ['backend-manager', ['unit/backend_manager.cpp'], [andromeda_core_dep], [], ['-Wl,--wrap=' + stat_symbol]],
   ]
+endif
+
+# Without lcms2 no profile loads; from 2.16 on it gives a profile's name as UTF-8.
+unit_lcms2_dep = dependency('lcms2', required: false)
+if unit_lcms2_dep.found()
+  unit_tests += [[
+    'color-profile', ['unit/color_profile.cpp'], [andromeda_core_dep],
+    ['-DLCMS_NAMES_ARE_UTF8=@0@'.format(unit_lcms2_dep.version().version_compare('>=2.16').to_int())],
+  ]]
 endif
 
 unit_test_targets = []

@@ -7,9 +7,12 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <set>
 #include <string>
 #include <string_view>
+#include <unistd.h>
 
 namespace {
 
@@ -26,7 +29,16 @@ namespace {
 
 int main(int argc, char** argv) {
   TEST_CHECK(argc == 2);
-  setenv("ANDROMEDA_ASSETS_DIR", argv[1], 1);
+  // The shell's own assets, with a German of one word.
+  namespace fs = std::filesystem;
+  const fs::path shipped = fs::absolute(argv[1]);
+  const fs::path assets = fs::temp_directory_path() / ("settings-search-" + std::to_string(getpid()));
+  fs::create_directories(assets / "translations");
+  for (const char* name : {"emoji.json", "fonts", "translations/en.json"}) {
+    fs::create_symlink(shipped / name, assets / name);
+  }
+  std::ofstream(assets / "translations" / "de.json") << R"({"settings": {"pages": {"wifi": "Funknetz"}}})";
+  setenv("ANDROMEDA_ASSETS_DIR", assets.c_str(), 1);
   i18n::Service::instance().init("en");
   const Config config{};
   const auto registry = buildSettingsRegistry(config, nullptr);
@@ -37,7 +49,7 @@ int main(int argc, char** argv) {
 
   std::set<std::string> ids;
   for (const auto& place : settingsPlaces()) {
-    TEST_CHECK(settingsPageFromId(place.page) != nullptr);
+    TEST_CHECK(settingsPartFromId(place.part) != nullptr && settingsPartFromId(place.part)->id == place.part);
     // A missing key reads back as itself.
     TEST_CHECK(place.label.empty() || settingsPlaceTitle(place) != place.label);
     const std::string id = settingsPlaceId(place);
@@ -48,7 +60,9 @@ int main(int argc, char** argv) {
   // Every page is found by its name, before any row on it.
   for (const auto& page : settingsPages()) {
     const std::string name = i18n::tr(settingsPageLabelKey(page));
-    if (first(name) != "place:" + std::string(page.id)) {
+    // A page of several parts opens at the first of them.
+    const SettingsPlace* place = settingsPlaceFromId(first(name));
+    if (place == nullptr || !place->label.empty() || settingsPartFromId(place->part)->page != page.id) {
       std::fprintf(stderr, "FAIL: \"%s\" finds \"%s\" first\n", name.c_str(), first(name).c_str());
       return 1;
     }
@@ -80,5 +94,13 @@ int main(int argc, char** argv) {
   }
   TEST_CHECK(searchSettings(registry, config, "zzqqxx").empty());
   TEST_CHECK(matchPlaces("").empty());
+
+  // The words are kept from one search to the next, and read again when the language changes.
+  TEST_CHECK(matchPlaces("funknetz").empty());
+  i18n::Service::instance().setLanguage("de");
+  TEST_CHECK(matchPlaces("funknetz").size() == 1 && first("funknetz") == "place:wifi");
+  i18n::Service::instance().setLanguage("en");
+  TEST_CHECK(matchPlaces("funknetz").empty());
+  fs::remove_all(assets);
   return 0;
 }

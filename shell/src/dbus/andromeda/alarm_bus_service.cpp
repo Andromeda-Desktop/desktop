@@ -71,6 +71,7 @@ AlarmBusService::AlarmBusService(SessionBus& bus, AlarmService& alarms)
               throw refusal("no such sound");
             }
           }),
+          sdbus::registerMethod("Wakes").implementedAs([&alarms] { return alarms.wakes(); }),
           sdbus::registerSignal("Changed")
       )
       .forInterface(kInterface);

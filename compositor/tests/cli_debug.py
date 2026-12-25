@@ -119,7 +119,8 @@ with tempfile.TemporaryDirectory() as root:
     ended = {e["pid"]: (e["signal"], e["top_frame"]) for e in entries if e["pid"] in (600, 601)}
     if ended.get(601) != ("power-off", "the PC restarted or lost power while it ran"):
         fail("a run that a power cut ended", out.stdout)
-    if ended.get(600) != ("freeze", "libgbm.so.1+0x1000"):
+    if ended.get(600) != (
+            "freeze", "libgbm.so.1+0x1000: no answer for 3000 ms: 3000ms:state=D,wchan=dma_fence_default_wait"):
         fail("a freeze", out.stdout)
 
     if run("crashes", "--since", "soon").returncode != 2:

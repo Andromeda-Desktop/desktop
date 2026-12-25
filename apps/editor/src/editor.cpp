@@ -2,7 +2,6 @@
 #include "languages.h"
 #include "lines.h"
 #include "prefs_window.h"
-#include "search.h"
 #include "syntax.h"
 #include "text_style.h"
 #include <utility>
@@ -19,11 +18,13 @@
 #include "system/launch_context.h"
 #include "ui/builders.h"
 #include "ui/controls/alert.h"
+#include "ui/controls/label.h"
 #include "ui/controls/markdown_view.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/safe_regex.h"
 
+#include <algorithm>
 #include <charconv>
 #include <glib.h>
 
@@ -249,6 +250,9 @@ namespace editor {
       return;
     }
     m_chipDelay.stop(); m_lastStatus.clear();
+    m_markDelay.stop();
+    m_marks.reset();
+    m_marking.reset();
     m_built.reset();
     m_search.reset();
     m_session.reset();
@@ -485,8 +489,10 @@ namespace editor {
     });
     add("edit.undo","undo","Edit",'z',ctrl,[this]{ if (auto* input=focusedField()) input->history(false); });
     add("edit.redo","redo","Edit",'z',ctrl|shift,[this]{ if (auto* input=focusedField()) input->history(true); });
-    add("edit.find","find","Edit",'f',ctrl,[this]{ show(Panel::Find,m_query); });
-    add("edit.replace","replace","Edit",'h',ctrl,[this]{ show(Panel::Replace,m_query); });
+    add("edit.find","find","Edit",'f',ctrl,[this]{ openFind(Panel::Find); });
+    add("edit.find-next","find-next","Edit",XKB_KEY_F3,0,[this]{ find(false); });
+    add("edit.find-previous","find-previous","Edit",XKB_KEY_F3,shift,[this]{ find(true); });
+    add("edit.replace","replace","Edit",'h',ctrl,[this]{ openFind(Panel::Replace); });
     add("edit.next-occurrence","next-occurrence","Edit",'d',ctrl,[this]{
       if (auto* input=focusedField()) input->selectNext();
     });
@@ -524,33 +530,65 @@ namespace editor {
   void Editor::show(Panel panel, std::string query) {
     remember();
     if (m_palette) m_palette->ui->detach();
+    const bool started=finding();
     m_panel = panel;
     m_query = std::move(query);
     m_queryShown = false;
     m_focus = true;
+    if (finding()) {
+      m_findText=m_query;
+      if (const auto page=m_session->active(); page && !started) m_findOrigin=page->activeView().start();
+      markMatches(false);
+    } else clearMarks();
     redraw();
+  }
+
+  void Editor::openFind(Panel panel) {
+    constexpr std::size_t kMaxSelected=200;
+    remember();
+    const auto page=m_session->active();
+    const auto view=page ? page->activeView() : Selection{};
+    std::string text=m_findText;
+    if (view.start()!=view.end() && view.end()-view.start()<=kMaxSelected) {
+      auto selected=page->buffer->text().read(view.start(),view.end()-view.start());
+      // With an expression in the bar, a match it selected is no new search.
+      if (!m_regex && !selected.contains('\n')) text=std::move(selected);
+    }
+    show(panel,std::move(text));
+  }
+
+  std::optional<Pattern> Editor::pattern() const {
+    if (m_findText.empty()) return std::nullopt;
+    std::string source = m_findText;
+    if (!m_regex) {
+      auto* escaped = g_regex_escape_string(source.c_str(), -1);
+      source = escaped;
+      g_free(escaped);
+    }
+    if (m_word) source = "\\b(?:" + source + ")\\b";
+    if (!SafeRegex::compile(source,!m_case)) return std::nullopt;
+    return Pattern{std::move(source),!m_case};
   }
 
   void Editor::find(bool reverse, bool replace, bool all) {
     auto page = m_session->active();
-    if (!page || m_query.empty() || !m_primary || (replace && page->readOnly)) return;
-    remember();
-    std::string pattern = m_query;
-    if (!m_regex) {
-      auto* escaped = g_regex_escape_string(pattern.c_str(), -1);
-      pattern = escaped;
-      g_free(escaped);
+    if (!page || !m_primary || (replace && page->readOnly)) return;
+    if (m_findText.empty()) {
+      if (!finding()) openFind(Panel::Find);
+      return;
     }
-    if (m_word) pattern = "\\b(?:" + pattern + ")\\b";
-    if (!SafeRegex::compile(pattern,!m_case)) { page->notice = i18n::tr("editor.find.invalid"); redraw(); return; }
+    remember();
+    const auto spec=pattern();
+    if (!spec) { page->notice = i18n::tr("editor.find.invalid"); redraw(); return; }
     struct Outcome { Found state = Found::None; Selection hit; std::vector<Selection> matches; };
     constexpr std::size_t kMaxEdits=10000;
     const auto token=std::make_shared<int>(0);
     m_search=token;
+    m_markDelay.stop();
     const auto selected=page->activeView();
     const auto revision=page->buffer->revision();
     BlockingPool::instance().run<Outcome>(token,
-        [text=page->buffer->text(),spec=Pattern{pattern,!m_case},selected,reverse,replace,all,alive=std::weak_ptr<int>(token)] {
+        [text=page->buffer->text(),spec=*spec,selected,reverse,replace,all,alive=std::weak_ptr<int>(token)] {
           const Stop stop=[&alive] { return alive.expired(); };
           Outcome out;
           if (all && replace) {
@@ -569,8 +607,14 @@ namespace editor {
           m_search.reset();
           if (!m_window || !m_primary || m_session->active()!=page || page->buffer->revision()!=revision ||
               page->activeView()!=selected || out.state==Found::Stopped) return;
+          if (out.state==Found::None) {
+            // The bar says so.
+            if (finding()) markMatches(false);
+            else show(Panel::Find,m_findText);
+            return;
+          }
           if (out.state!=Found::Hit) {
-            page->notice = i18n::tr(out.state==Found::None ? "editor.find.none" : "editor.find.limit");
+            page->notice = i18n::tr("editor.find.limit");
             redraw();
             return;
           }
@@ -583,15 +627,118 @@ namespace editor {
                     : page->buffer->replace(out.hit,m_replacement,focused)) {
               page->rebasePeer();
               m_session->edit(page);
+              moveMarks();
             }
           } else focused=out.hit;
+          m_findOrigin=focused.start();
           page->activeViewport().reset();
           const bool second=m_second && page->secondary;
           showView(second);
           if (replace && m_second) showView(!second);
           if (replace) scheduleSync(); // the preview follows the text
+          if (finding() && (!m_marks || m_marks->buffer!=page->buffer)) markMatches(false);
+          showCount();
           m_window->invalidate();
         });
+  }
+
+  void Editor::markMatches(bool select) {
+    constexpr std::size_t kMaxMarks=10000;
+    constexpr std::chrono::milliseconds kTypingPause{80};
+    m_marking.reset();
+    if (!finding()) return;
+    if (!pattern()) {
+      clearMarks();
+      return;
+    }
+    m_markDelay.start(kTypingPause,[this,select] {
+      const auto page=m_session ? m_session->active() : Tab{};
+      const auto spec=pattern();
+      if (!page || !spec || !finding()) return;
+      struct Outcome { All all; std::optional<Selection> first; std::vector<float> marks; };
+      const auto token=std::make_shared<int>(0);
+      m_marking=token;
+      BlockingPool::instance().run<Outcome>(token,
+          [text=page->buffer->text(),spec=*spec,select,origin=m_findOrigin,alive=std::weak_ptr<int>(token)] {
+            const Stop stop=[&alive] { return alive.expired(); };
+            Outcome out{.all=findAll(text,spec,kMaxMarks,stop),.first=std::nullopt,.marks={}};
+            const auto& ranges=out.all.ranges;
+            out.marks=scrollMarks(text,ranges);
+            if (!select || out.all.state!=Found::Hit) return out;
+            const auto from=std::ranges::lower_bound(ranges,origin,{},&Selection::start);
+            if (from!=ranges.end()) out.first=*from;
+            else if (ranges.size()<=kMaxMarks) out.first=ranges.front();
+            else if (const auto hit=findNext(text,spec,{origin,origin},false,true,stop); hit.state==Found::Hit) out.first=hit.range;
+            return out;
+          },
+          [this,page,revision=page->buffer->revision(),alive=std::weak_ptr<int>(token)](Outcome out) {
+            if (!m_marking || alive.lock()!=m_marking) return;
+            m_marking.reset();
+            if (!m_window || !m_primary || m_session->active()!=page || out.all.state==Found::Stopped) return;
+            if (page->buffer->revision()!=revision) { markMatches(false); return; }
+            const bool more=out.all.ranges.size()>kMaxMarks;
+            if (more) out.all.ranges.resize(kMaxMarks);
+            m_marks=Marks{page->buffer,revision,std::move(out.all.ranges),std::move(out.marks),more,out.all.state};
+            if (out.first && page->activeView()!=*out.first) {
+              page->activeView()=*out.first;
+              page->activeViewport().reset();
+              showView(m_second && page->secondary);
+            }
+            number(false);
+            number(true);
+            showCount();
+            m_window->invalidate();
+          });
+    });
+  }
+
+  void Editor::clearMarks() {
+    m_markDelay.stop();
+    m_marking.reset();
+    if (std::exchange(m_marks,std::nullopt) && m_window) {
+      number(false);
+      number(true);
+      m_window->invalidate();
+    }
+    showCount();
+  }
+
+  void Editor::moveMarks() {
+    constexpr std::size_t kMaxMoved=2000; // each one asks the document; more than that wait for the search
+    if (!m_marks) return;
+    const auto& buffer=*m_marks->buffer;
+    if (m_marks->revision+1==buffer.revision() && m_marks->ranges.size()<=kMaxMoved)
+      for (auto& range : m_marks->ranges) range=buffer.rebase(range);
+    else m_marks->ranges.clear();
+    m_marks->revision=buffer.revision();
+    markMatches(false);
+  }
+
+  void Editor::showScrollMarks() {
+    const bool marked=m_marks && m_built && m_built->buffer==m_marks->buffer;
+    for (const bool second : {false,true}) {
+      auto* field=second ? m_second : m_primary;
+      if (!field) continue;
+      std::optional<float> current;
+      if (marked && second==m_secondary && ordinal(m_marks->ranges,m_built->activeView()))
+        current=heightOf(m_built->buffer->text(),m_built->activeView().start());
+      field->setScrollMarks(marked ? m_marks->marks : std::vector<float>{},current);
+    }
+  }
+
+  void Editor::showCount() {
+    showScrollMarks();
+    if (!m_count) return;
+    std::string text;
+    if (!m_findText.empty() && !pattern()) text=i18n::tr("editor.find.not-valid");
+    else if (m_marks && m_marks->state==Found::None) text=i18n::tr("editor.find.none");
+    else if (m_marks && !m_marks->ranges.empty() && m_built && m_built->buffer==m_marks->buffer) {
+      const auto total=std::to_string(m_marks->ranges.size())+(m_marks->more ? "+" : "");
+      const auto place=ordinal(m_marks->ranges,m_built->activeView());
+      text=place ? i18n::tr("editor.find.position","current",place,"total",total)
+                 : i18n::trp("editor.find.count",static_cast<long>(m_marks->ranges.size()),"total",total);
+    }
+    m_count->setText(text);
   }
 
   std::optional<std::size_t> Editor::lineTarget(const Tab& t) const {

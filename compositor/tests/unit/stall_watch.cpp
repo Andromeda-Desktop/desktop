@@ -95,6 +95,7 @@ ANDROMEDA_TEST(aFreezeIsReportedWhileItLasts) {
     CHECK(text.contains("\nsignal: freeze\n"));
     CHECK(text.contains("\nmessage: no answer for 3"));
     CHECK(text.contains(" flock\n"));
+    CHECK(text.contains("\nmodules:\n/") && text.contains("/libc.so.6 "));
     CHECK(text.contains("opened the Wi-Fi page\n"));
     CHECK(!text.contains("it went on"));
   }

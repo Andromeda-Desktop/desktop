@@ -32,6 +32,7 @@
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
+#include "input/orientation_watch.h"
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
@@ -919,10 +920,13 @@ namespace andromeda {
       // A frame that failed while the session was inactive armed no retry (armFrameRetry): draw again now.
       self->markDirty(Dirty::None);
       self->lidSessionResumed();
+      self->scheduleTabletUse();
       // After a sleep the session is active again before logind ends the sleep: a freeze between the two must show.
       requestLogSync();
       self->reopenSecondaryCards();
     }
+    // The orientation sensor belongs to the session in front.
+    self->scheduleLidHoldReconcile();
     if (self->m_globalShortcutService != nullptr) {
       if (self->m_session->active) {
         self->m_globalShortcutService->scheduleRefresh();
@@ -1385,6 +1389,11 @@ namespace andromeda {
         }
       });
     }
+    if (sessionCompositor) {
+      m_orientationWatch = std::make_unique<OrientationWatch>(
+          wl_display_get_event_loop(m_display), [this] { scheduleLidHoldReconcile(); }
+      );
+    }
     m_idleInhibitManager = wlr_idle_inhibit_v1_create(m_display);
     m_newIdleInhibitor.notify = onNewIdleInhibitor;
     wl_signal_add(&m_idleInhibitManager->events.new_inhibitor, &m_newIdleInhibitor);
@@ -1606,6 +1615,10 @@ namespace andromeda {
       wl_event_source_remove(m_lidResumeTimer);
       m_lidResumeTimer = nullptr;
     }
+    if (m_tabletUseTimer != nullptr) {
+      wl_event_source_remove(m_tabletUseTimer);
+      m_tabletUseTimer = nullptr;
+    }
     if (m_protocolLogger != nullptr) {
       wl_protocol_logger_destroy(m_protocolLogger);
       m_protocolLogger = nullptr;
@@ -1792,6 +1805,7 @@ namespace andromeda {
       m_inputStartTimer = nullptr;
     }
     m_sleepWatch.reset();
+    m_orientationWatch.reset();
     if (m_watchdogTimer != nullptr) {
       wl_event_source_remove(m_watchdogTimer);
       m_watchdogTimer = nullptr;

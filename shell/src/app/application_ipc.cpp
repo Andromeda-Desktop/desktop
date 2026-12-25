@@ -1407,14 +1407,17 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
 }
 
 bool Application::timerHoldsSleep() const {
+  if (m_alarmService.needsAwake()) {
+    return true;
+  }
   return (m_countdownService.keepsAwake() || m_alarmService.keepsAwake())
       && (upower() == nullptr || !runsOnLowBattery(m_configService.config().battery, upower()->state()));
 }
 
 void Application::lightScreenForAlarms() {
-  if (!m_alarmService.ringing().empty()) {
+  if (!m_alarmService.ringing().empty() || m_countdownService.rings()) {
     if (!m_screenOnForAlarm && !m_screenOffLock.screenOn()) {
-      kLog.info("an alarm turns the screen on");
+      kLog.info("an alarm or a timer turns the screen on");
       m_screenOnForAlarm = setOutputPower(true);
     }
     return;
@@ -1425,6 +1428,12 @@ void Application::lightScreenForAlarms() {
   }
 }
 
+void Application::wakeForAlarms() {
+  if (m_alarmWake != nullptr) {
+    m_alarmWake->follow(m_alarmService.wakeTime(), m_alarmService.needsAwake());
+  }
+}
+
 void Application::sleepAfterTimers() {
   if (!m_sleepAfterTimers.has_value() || timerHoldsSleep()) {
     return;
@@ -1432,6 +1441,7 @@ void Application::sleepAfterTimers() {
   const IdleActionRequest action = *std::exchange(m_sleepAfterTimers, std::nullopt);
   // Whoever is back at the computer cleared it already (the live idle callback); an app may hold it awake by now.
   if (m_idleManager.liveIdleSeconds() > 0) {
+    kLog.info("nothing holds the sleep any more, and nobody came");
     (void)runIdleAction(action);
   }
 }
