@@ -404,6 +404,9 @@ private:
   FirstFrameHold m_firstFrameHold = FirstFrameHold::Waiting;
   std::chrono::steady_clock::time_point m_firstFrameDeadline;
   Timer m_firstFrameTimer;
+  static constexpr std::chrono::milliseconds kFirstRetryDelay{100};
+  std::chrono::milliseconds m_retryDelay = kFirstRetryDelay; // doubles with each failed frame on end
+  Timer m_retryTimer;
   bool m_suspended = false;
   bool m_parked = false;
   // A parked surface that moves in with its workspace: a full repaint of new buffers would cost the slide its frames.

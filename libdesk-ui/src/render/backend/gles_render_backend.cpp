@@ -614,13 +614,13 @@ int GlesRenderBackend::bufferAge(RenderTarget& target) {
   return age;
 }
 
-void GlesRenderBackend::endFrame(RenderTarget& target, std::span<const DamageRect> damage) {
+bool GlesRenderBackend::endFrame(RenderTarget& target, std::span<const DamageRect> damage) {
   flushBatches();
   if (auto* offscreen = glesOffscreenTarget(target); offscreen != nullptr) {
     offscreen->markFrame();
     // A window surface's makeCurrent keeps the binding when its EGL surface is already current.
     GlesFramebuffer::bindDefault();
-    return;
+    return true;
   }
   if (m_gpuTimer) {
     m_gpuTimer->end();
@@ -664,7 +664,7 @@ void GlesRenderBackend::endFrame(RenderTarget& target, std::span<const DamageRec
     // context loss is detected separately via graphicsResetStatus(). Skip this
     // frame instead of killing the shell.
     kLog.warn("eglSwapBuffers failed ({}); skipping frame", eglErrorDetail(eglGetError()));
-    return;
+    return false;
   }
   if (std::cmp_not_equal(swapWidth, target.bufferWidth()) || std::cmp_not_equal(swapHeight, target.bufferHeight())) {
     target.markStaleSizeSwap();
@@ -674,6 +674,7 @@ void GlesRenderBackend::endFrame(RenderTarget& target, std::span<const DamageRec
       ms, "eglSwapBuffers took {:.1F}ms ({}x{} logical, {}x{} buffer)", ms, target.logicalWidth(),
       target.logicalHeight(), target.bufferWidth(), target.bufferHeight()
   );
+  return true;
 }
 
 RenderGraphicsResetStatus GlesRenderBackend::graphicsResetStatus() { return currentGlContextResetStatus(); }
