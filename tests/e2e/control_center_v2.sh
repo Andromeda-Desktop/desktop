@@ -61,6 +61,17 @@ PY
   stable_grim "$OUT/last.png"; cp "$OUT/last.png" "$OUT/closed.png"
   "$NOCTALIA" msg panel-open control-center quick > /dev/null
   poll_for 5 panel_changed || fail "the sheet did not open"
+  # The page dots come in last. On a busy machine two shots can be equal before that, and a reference without them never
+  # matches again.
+  dots_shown() {
+    grim "$OUT/now.png" && python3 -I - "$OUT/now.png" <<PY
+import sys
+from PIL import Image
+dots = Image.open(sys.argv[1]).convert("L").crop((1083, 245, 1102, 252))
+sys.exit(0 if dots.getextrema()[1] > 200 else 1)
+PY
+  }
+  poll_for 10 dots_shown || fail "the page dots did not come in"
   settle
   grim "$OUT/1-page1.png"; cp "$OUT/1-page1.png" "$OUT/last.png"
   rect=$("$NOCTALIA" msg panel-rect)
