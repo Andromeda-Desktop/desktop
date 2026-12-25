@@ -2300,6 +2300,7 @@ void Application::endAutomaticFocus() {
 }
 
 void Application::onAway(bool away) {
+  m_lockScreen.setAway(away); // the lock process follows it by itself; this is for a lock without one
   m_idleManager.setAway(away);
   if (PipeWireService* pipewire = this->pipewire(); pipewire != nullptr) {
     pipewire->setAway(away);
