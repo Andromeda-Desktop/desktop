@@ -1,4 +1,5 @@
 #include "notification/notification_manager.h"
+#include "notification/notifications.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -181,6 +182,14 @@ int main() {
     ok = check(!manager.updateBody(id, "Starts now"), "updateBody accepted a dismissed notification") && ok;
     ok = check(!manager.updateBody(0xDEADBEEF, "nobody"), "updateBody accepted an unknown id") && ok;
   }
+
+  // The shell's own message can bring an icon; without one it has none, and the bell shows.
+  notify::setInstance(&manager);
+  notify::info("App Store", "Krita is installed", "Find it in search", "/icons/krita.png");
+  ok = check(manager.history().back().notification.icon == "/icons/krita.png", "a message lost its icon") && ok;
+  notify::info("App Store", "without an icon", "");
+  ok = check(!manager.history().back().notification.icon.has_value(), "a message got an icon it did not bring") && ok;
+  notify::setInstance(nullptr);
 
   // External notifications are unaffected.
   (void)manager.addOrReplace(NotificationRequest{.appName = "other-app", .summary = "external"});
