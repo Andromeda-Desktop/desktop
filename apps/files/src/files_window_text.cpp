@@ -88,7 +88,11 @@ void FilesWindow::finishCopyText(CopyTextJob::Result result) {
   using Kind = CopyTextJob::Result::Kind;
   switch (result.kind) {
   case Kind::Failed:
-    showToast(i18n::tr("files.toast.text-failed", "name", result.unread.filename().string()), false, {});
+    showToast(
+        result.unread == 1 ? i18n::tr("files.toast.text-failed", "name", result.firstUnread.filename().string())
+                           : i18n::tr("files.toast.text-failed-all", "count", result.unread),
+        false, {}
+    );
     return;
   case Kind::Text:
     if (TextClipboard* clipboard = Input::textClipboard()) {
@@ -99,14 +103,22 @@ void FilesWindow::finishCopyText(CopyTextJob::Result result) {
     break;
   }
   const bool copied = result.kind == Kind::Text;
-  std::string plain = i18n::tr(copied ? "files.toast.text-copied" : "files.toast.text-none");
+  const std::size_t unread = result.unread;
+  std::string plain =
+      unread == 0 ? i18n::tr(copied ? "files.toast.text-copied" : "files.toast.text-none")
+                  : i18n::trp(copied ? "files.toast.text-copied-unread" : "files.toast.text-none-unread",
+                              static_cast<long>(unread));
   if (result.missing.empty()) {
     showToast(std::move(plain), false, {});
   } else {
     m_toast.hide(); // the progress goes; the notice waits for the model's name and size
     syncToast();
     script_notice::Words words;
-    if (copied) {
+    if (unread != 0) {
+      words = [plain](const std::string& script, const std::string& size) {
+        return i18n::tr("files.toast.text-and-script", "notice", plain, "script", script, "size", size);
+      };
+    } else if (copied) {
       words = [](const std::string& script, const std::string& size) {
         return i18n::tr("files.toast.text-copied-without", "script", script, "size", size);
       };

@@ -104,21 +104,32 @@ namespace {
     CHECK(run.result && run.result->kind == CopyTextJob::Result::Kind::Nothing);
   }
 
-  void oneUnreadablePictureFailsTheWhole() {
-    for (const bool decodes : {false, true}) {
-      Run run({"/a.png", "/b.png", "/c.png"});
-      run.decode();
-      run.client.end(picture_text::End::Done, {"first"});
-      if (decodes) {
-        run.decode();
-        run.client.end(picture_text::End::Failed);
-      } else {
-        run.decodes.back()(std::nullopt);
-      }
-      CHECK(run.result && run.result->kind == CopyTextJob::Result::Kind::Failed);
-      CHECK(run.result && run.result->unread == "/b.png" && run.result->text.empty());
-      CHECK(run.decoded.size() == 2);
-    }
+  void unreadablePicturesDoNotLoseTheOthers() {
+    Run run({"/a.png", "/undecodable.png", "/failing.png", "/d.png"});
+    run.decode();
+    run.client.end(picture_text::End::Done, {"first"});
+    run.decodes.back()(std::nullopt);
+    run.decode();
+    run.client.end(picture_text::End::Failed, {"half read"});
+    run.decode();
+    run.client.end(picture_text::End::Done, {"last"});
+    CHECK(run.result && run.result->kind == CopyTextJob::Result::Kind::Text);
+    CHECK(run.result && run.result->text == "first\n\nlast" && run.result->unread == 2);
+
+    Run blank({"/a.png", "/b.png"});
+    blank.decodes.back()(std::nullopt);
+    blank.decode();
+    blank.client.end(picture_text::End::Done, {});
+    CHECK(blank.result && blank.result->kind == CopyTextJob::Result::Kind::Nothing && blank.result->unread == 1);
+  }
+
+  void noReadablePictureIsAFailure() {
+    Run run({"/a.png", "/b.png"});
+    run.decodes.back()(std::nullopt);
+    run.decode();
+    run.client.end(picture_text::End::Unavailable);
+    CHECK(run.result && run.result->kind == CopyTextJob::Result::Kind::Failed);
+    CHECK(run.result && run.result->unread == 2 && run.result->firstUnread == "/a.png" && run.result->text.empty());
   }
 
   void cancelStopsAtOnce() {
@@ -140,7 +151,8 @@ namespace {
 int main() {
   joinsPicturesInOrder();
   noTextAnywhere();
-  oneUnreadablePictureFailsTheWhole();
+  unreadablePicturesDoNotLoseTheOthers();
+  noReadablePictureIsAFailure();
   cancelStopsAtOnce();
   if (gFailed != 0) {
     return 1;

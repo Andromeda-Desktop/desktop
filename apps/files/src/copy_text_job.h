@@ -18,11 +18,12 @@ public:
     std::shared_ptr<const void> owner; // holds the pixels
   };
   struct Result {
-    enum class Kind { Text, Nothing, Failed };
+    enum class Kind { Text, Nothing, Failed }; // Failed: none of the pictures could be read
     Kind kind = Kind::Nothing;
-    std::string text;                 // Text: the pictures that have any, an empty line between
-    std::filesystem::path unread;     // Failed: the picture that could not be read
-    std::vector<std::string> missing; // models that are not on this computer and whose scripts the pictures have
+    std::string text;                  // Text: the pictures that have any, an empty line between
+    std::size_t unread = 0;            // pictures that could not be read
+    std::filesystem::path firstUnread; // the first of them
+    std::vector<std::string> missing;  // models that are not on this computer and whose scripts the pictures have
   };
   struct Hooks {
     // nullopt: the picture cannot be decoded.
@@ -43,6 +44,7 @@ public:
 private:
   void next();
   void read(const Raster& raster);
+  void skip(); // the picture being read cannot be: on to the next
   void finish(Result result);
 
   picture_text::Client& m_client;
@@ -53,5 +55,7 @@ private:
   std::vector<picture_text::Line> m_lines; // of the picture being read
   std::vector<std::vector<picture_text::Line>> m_pages;
   std::vector<std::string> m_missing;
+  std::size_t m_unread = 0;
+  std::filesystem::path m_firstUnread;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // a decode outlives a cancelled job
 };

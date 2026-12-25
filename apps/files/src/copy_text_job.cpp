@@ -26,8 +26,11 @@ void CopyTextJob::next() {
         text += one;
       }
     }
-    const auto kind = text.empty() ? Result::Kind::Nothing : Result::Kind::Text;
-    finish({.kind = kind, .text = std::move(text), .unread = {}, .missing = std::move(m_missing)});
+    const auto kind = !text.empty()                                  ? Result::Kind::Text
+                      : m_unread != 0 && m_unread == m_pictures.size() ? Result::Kind::Failed
+                                                                       : Result::Kind::Nothing;
+    finish({.kind = kind, .text = std::move(text), .unread = m_unread, .firstUnread = std::move(m_firstUnread),
+            .missing = std::move(m_missing)});
     return;
   }
   m_hooks.progress(m_at, m_pictures.size());
@@ -38,9 +41,17 @@ void CopyTextJob::next() {
     if (raster) {
       read(*raster);
     } else {
-      finish({.kind = Result::Kind::Failed, .text = {}, .unread = m_pictures[m_at], .missing = {}});
+      skip();
     }
   });
+}
+
+void CopyTextJob::skip() {
+  if (m_unread++ == 0) {
+    m_firstUnread = m_pictures[m_at];
+  }
+  ++m_at;
+  next();
 }
 
 void CopyTextJob::read(const Raster& raster) {
@@ -51,7 +62,7 @@ void CopyTextJob::read(const Raster& raster) {
        .ended = [this](picture_text::End how, const std::vector<std::string>& missing) {
          m_read.reset();
          if (how != picture_text::End::Done) {
-           finish({.kind = Result::Kind::Failed, .text = {}, .unread = m_pictures[m_at], .missing = {}});
+           skip();
            return;
          }
          for (const std::string& name : missing) {
