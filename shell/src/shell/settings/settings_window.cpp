@@ -790,6 +790,8 @@ void SettingsWindow::destroyWindow() {
   m_groupJumpRow = nullptr;
   m_contentScrollView = nullptr;
   m_homeColumns.clear();
+  m_sidebarScroll = nullptr;
+  m_sidebarSelected = nullptr;
   m_actionsMenuButton = nullptr;
   // Handlers test these to decide whether the UI exists; the scene they point into goes below.
   m_settingsSearchInput = nullptr;
