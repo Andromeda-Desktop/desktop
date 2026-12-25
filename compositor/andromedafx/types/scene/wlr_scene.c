@@ -7903,20 +7903,18 @@ static bool overlay_scanout_allowed(struct wlr_output* output, int animation_ren
 }
 
 // The buffer a plane shows for a scene buffer: the client's dmabuf, or the linear staging copy a large shm buffer is
-// drawn from (fx_texture.c).
+// drawn from (fx_texture.c). NULL when only the renderer still has the picture: the client got its dmabuf back and
+// draws the next one in it (fx_renderer_trim_client_imports).
 static struct wlr_buffer* scene_buffer_scanout_buffer(struct wlr_scene_buffer* scene_buffer) {
   struct wlr_buffer* buffer = scene_buffer->buffer;
   struct wlr_client_buffer* client_buffer = wlr_client_buffer_get(buffer);
   if (client_buffer == NULL) {
     return buffer;
   }
-  struct wlr_buffer* source = client_buffer->source != NULL && client_buffer->source->n_locks > 0 ? client_buffer->source : NULL;
+  struct wlr_buffer* shown =
+      client_buffer->texture != NULL ? fx_texture_get_scanout_buffer(client_buffer->texture) : NULL;
   struct wlr_dmabuf_attributes dmabuf;
-  if (source != NULL && wlr_buffer_get_dmabuf(source, &dmabuf)) {
-    return source;
-  }
-  struct wlr_buffer* slot = client_buffer->texture != NULL ? fx_texture_get_scanout_buffer(client_buffer->texture) : NULL;
-  return slot != NULL ? slot : source != NULL ? source : buffer;
+  return shown != NULL || wlr_buffer_get_dmabuf(buffer, &dmabuf) ? shown : buffer;
 }
 
 // The same, locked, and without an alpha channel when what the plane shows of it is opaque.

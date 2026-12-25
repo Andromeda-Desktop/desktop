@@ -245,6 +245,7 @@ if build_tests
     'shm-slot-trim',
     'shm-slot-pixels',
     'shm-slot-pool',
+    'scanout-released-buffer',
     'implicit-srgb-target',
     'scene-unset-primaries',
     'scene-custom-color',
