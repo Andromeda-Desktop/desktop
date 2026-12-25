@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- andromeda-update-helper, one app of the distribution for the app store: auth_admin each time, never auth_admin_keep.
+     The helper puts the package's name into the message. -->
+<policyconfig>
+  <vendor>Andromeda</vendor>
+  <action id="org.andromeda.store.install">
+    <description>Install an app for everyone on this computer</description>
+    <message>Authentication is required to install an app</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+  <action id="org.andromeda.store.remove">
+    <description>Remove an app for everyone on this computer</description>
+    <message>Authentication is required to remove an app</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

@@ -211,7 +211,7 @@ PrintPortal::PrintPortal(SessionBus& bus, AppNotifier& notifier, Handlers handle
                                            .title = std::move(title), .fd = pending->fd,
                                            .remembered = loadRemembered(m_stateFile, appId)};
                 m_pending.emplace(id, std::move(pending));
-                kLog.info("print from {}: \"{}\"", appId.empty() ? "?" : appId, request.title);
+                kLog.info("print from {}: \"{}\"", appId.empty() ? "?" : appId, Private{request.title});
                 if (m_handlers.open)
                   m_handlers.open(id, request);
               }))

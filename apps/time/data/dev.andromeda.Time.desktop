@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Time
+Comment=Your day, and the time where your people are
+Exec=andromeda-time
+DBusActivatable=true
+Icon=dev.andromeda.Time
+Terminal=false
+Categories=Utility;Calendar;Clock;
+Keywords=calendar;events;agenda;world clock;time zone;schedule;meeting;
+StartupNotify=true
+StartupWMClass=dev.andromeda.Time

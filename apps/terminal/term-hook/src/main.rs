@@ -105,7 +105,7 @@ fn stream(session: Option<u64>) -> std::io::Result<()> {
     for line in stdin.split(b'\n') {
         let line = line?;
         let Some(line) = serde_json::from_slice(&line).ok().and_then(|v| opencode_line(&v)) else {
-            eprintln!("andromeda-term-hook: not an event: {:.200}", String::from_utf8_lossy(&line));
+            eprintln!("andromeda-term-hook: not an event: {} bytes", line.len());
             continue;
         };
         match line {

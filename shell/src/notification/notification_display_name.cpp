@@ -13,15 +13,18 @@
 namespace {
 
   std::string normalizeDesktopKey(std::string_view key) {
-    std::string normalized(key);
-    if (normalized.ends_with(".desktop")) {
-      normalized.erase(normalized.size() - std::string_view(".desktop").size());
+    if (const auto lastSlash = key.find_last_of('/'); lastSlash != std::string_view::npos) {
+      key.remove_prefix(lastSlash + 1);
     }
-    const auto lastSlash = normalized.find_last_of('/');
-    if (lastSlash != std::string::npos) {
-      normalized = normalized.substr(lastSlash + 1);
+    for (const DesktopEntry& entry : windowDesktopEntries()) {
+      if (namesDesktopEntry(key, entry.id)) {
+        return entry.id;
+      }
     }
-    return normalized;
+    if (key.ends_with(".desktop")) {
+      key.remove_suffix(std::string_view(".desktop").size());
+    }
+    return std::string(key);
   }
 
   std::optional<std::string> nameFromDesktopKey(std::string_view key) {

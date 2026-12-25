@@ -122,7 +122,7 @@ void ExtWorkspaceBackend::activate(const std::string& id) {
     }
     ext_workspace_handle_v1_activate(handle);
     ext_workspace_manager_v1_commit(m_manager);
-    kLog.debug("activating \"{}\"", ws.name);
+    kLog.debug("activating \"{}\"", Private{ws.name});
     return;
   }
 }
@@ -146,7 +146,7 @@ void ExtWorkspaceBackend::activateForOutput(wl_output* output, const std::string
 
       ext_workspace_handle_v1_activate(handle);
       ext_workspace_manager_v1_commit(m_manager);
-      kLog.debug("activating \"{}\"", it->second.name);
+      kLog.debug("activating \"{}\"", Private{it->second.name});
       return;
     }
   }
@@ -187,7 +187,7 @@ void ExtWorkspaceBackend::activateForOutput(wl_output* output, const Workspace& 
       }
       ext_workspace_handle_v1_activate(handle);
       ext_workspace_manager_v1_commit(m_manager);
-      kLog.debug("activating \"{}\"", it->second.name);
+      kLog.debug("activating \"{}\"", Private{it->second.name});
       return;
     }
 
@@ -198,7 +198,7 @@ void ExtWorkspaceBackend::activateForOutput(wl_output* output, const Workspace& 
       }
       ext_workspace_handle_v1_activate(handle);
       ext_workspace_manager_v1_commit(m_manager);
-      kLog.debug("activating \"{}\"", it->second.name);
+      kLog.debug("activating \"{}\"", Private{it->second.name});
       return;
     }
 
@@ -209,7 +209,7 @@ void ExtWorkspaceBackend::activateForOutput(wl_output* output, const Workspace& 
       }
       ext_workspace_handle_v1_activate(handle);
       ext_workspace_manager_v1_commit(m_manager);
-      kLog.debug("activating \"{}\" (coordinate fallback)", it->second.name);
+      kLog.debug("activating \"{}\" (coordinate fallback)", Private{it->second.name});
       return;
     }
   }

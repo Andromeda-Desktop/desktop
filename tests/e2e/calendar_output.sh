@@ -189,7 +189,8 @@ with_noctalia '
   read -r x y _ height < <(calendar_rect)
   moves=()
   for _ in $(seq 20); do moves+=(notch 1); done
-  "$POINTER" 2560 720 move "$((x + 120))" "$((y + height - 38))" "${moves[@]}" >/dev/null
+  # The last row of the agenda, over the timer card.
+  "$POINTER" 2560 720 move "$((x + 120))" "$((y + height - 130))" "${moves[@]}" >/dev/null
   settle_shell
   see scrolled Leopard agenda
   same_ink browsed scrolled month day || fail "agenda wheel changed the month or selected date"

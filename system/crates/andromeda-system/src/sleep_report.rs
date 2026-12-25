@@ -8,7 +8,7 @@ use zbus::Connection;
 
 use crate::crash::{iso_time, now_secs};
 
-const NOTE: &str = "sleep-pending";
+pub const NOTE: &str = "sleep-pending";
 const KEEP: usize = 5;
 const KERNEL_LINES: &str = "1000";
 /// Starts of the kernel lines a report keeps; the one with a space is a stack frame.
@@ -60,7 +60,7 @@ impl Fault {
     }
 }
 
-fn boot_id() -> String {
+pub fn boot_id() -> String {
     std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default().trim().replace('-', "")
 }
 
@@ -78,8 +78,8 @@ pub async fn end(state: &Path) {
     }
 }
 
-/// Boot id and start (unix seconds) of the sleep a note names, when another boot than `boot` left it.
-fn unfinished(note: &str, boot: &str) -> Option<(String, u64)> {
+/// Boot id and start (unix seconds) that a note names, when another boot than `boot` left it.
+pub fn other_boot(note: &str, boot: &str) -> Option<(String, u64)> {
     let (id, start) = note.trim().split_once(' ')?;
     let valid = id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit());
     (valid && id != boot).then_some((id.to_owned(), start.parse().ok()?))
@@ -88,7 +88,7 @@ fn unfinished(note: &str, boot: &str) -> Option<(String, u64)> {
 /// At daemon start: reports the sleep of an earlier boot that never ended.
 pub async fn report_unfinished(conn: Connection, state: PathBuf) {
     let Ok(note) = tokio::fs::read_to_string(state.join(NOTE)).await else { return };
-    let Some((boot, start)) = unfinished(&note, &boot_id()) else {
+    let Some((boot, start)) = other_boot(&note, &boot_id()) else {
         // An earlier daemon of this boot left it and may have missed the end.
         if matches!(crate::login::preparing_for_sleep(&conn).await, Ok(false)) {
             end(&state).await;
@@ -100,7 +100,7 @@ pub async fn report_unfinished(conn: Connection, state: PathBuf) {
         .output()
         .await;
     let log = match kernel {
-        Ok(out) => sleep_lines(&String::from_utf8_lossy(&out.stdout)),
+        Ok(out) => driver_lines(&String::from_utf8_lossy(&out.stdout)),
         Err(e) => format!("journalctl: {e}\n"),
     };
     let message = format!("the sleep that began {} never ended", iso_time(start, false));
@@ -124,9 +124,9 @@ pub async fn clear(conn: &Connection) {
     }
 }
 
-/// The kernel lines about the sleep and the drivers it runs, without the host name and raw addresses. Every user can
-/// read the report, and other lines name networks, serial numbers, mounts and logins.
-fn sleep_lines(lines: &str) -> String {
+/// The kernel lines about a sleep, a fault or a driver, without the host name and raw addresses. Every user can read
+/// the report, and other lines name networks, serial numbers, mounts and logins.
+pub fn driver_lines(lines: &str) -> String {
     let raw = |line: &str| line.split(|c: char| !c.is_ascii_hexdigit()).any(|word| word.len() >= 12);
     let mut out = String::new();
     for line in lines.lines() {
@@ -195,10 +195,10 @@ mod tests {
     #[test]
     fn only_another_boots_note_is_an_unfinished_sleep() {
         let note = format!("{BOOT} 1700000000\n");
-        assert_eq!(unfinished(&note, BOOT), None);
-        assert_eq!(unfinished(&note, "f"), Some((BOOT.to_owned(), 1_700_000_000)));
-        assert_eq!(unfinished("--flush 1700000000", "f"), None);
-        assert_eq!(unfinished("", "f"), None);
+        assert_eq!(other_boot(&note, BOOT), None);
+        assert_eq!(other_boot(&note, "f"), Some((BOOT.to_owned(), 1_700_000_000)));
+        assert_eq!(other_boot("--flush 1700000000", "f"), None);
+        assert_eq!(other_boot("", "f"), None);
     }
 
     #[test]
@@ -221,6 +221,6 @@ mod tests {
                    t7 host kernel: r8169 0000:03:00.0: PM: failed to resume async: error -110\n";
         let kept = "t1 PM: suspend exit\nt5  nv_pm_notifier+0x35/0xa0 [nvidia]\n\
                     t7 r8169 0000:03:00.0: PM: failed to resume async: error -110\n";
-        assert_eq!(sleep_lines(log), kept);
+        assert_eq!(driver_lines(log), kept);
     }
 }
