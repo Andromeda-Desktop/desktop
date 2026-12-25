@@ -2425,7 +2425,8 @@ static bool backdrop_probe_sample(
     glBindTexture(texture->target, texture->tex);
     glTexParameteri(texture->target, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     fx_backdrop_probe_capture(
-        probe, texture->tex, texture->target, 8, 8, &(struct wlr_box){.x = 2, .y = 2, .width = 4, .height = 4}, false, NULL
+        probe, texture->tex, texture->target, 8, 8, &(struct wlr_box){.x = 2, .y = 2, .width = 4, .height = 4}, false,
+        &(struct fx_backdrop_probe_source){0}
     );
     ok &= check(fx_backdrop_probe_pending(probe), "capture leaves a sample in flight");
     ok &= check(wlr_render_pass_submit(pass), "submit");
@@ -2559,11 +2560,17 @@ static bool test_backdrop_probe_batch(struct fixture* fixture) {
     struct fx_renderer* renderer = fx_get_renderer(fixture->renderer);
     // The right half first: a slot mixup would hand each probe the other's colour.
     ok &= check(
-        fx_backdrop_probe_queue(probes[0], &(struct wlr_box){.x = 4, .y = 0, .width = 4, .height = 8}, false),
+        fx_backdrop_probe_queue(
+            probes[0], &(struct wlr_box){.x = 4, .y = 0, .width = 4, .height = 8}, false,
+            &(struct fx_backdrop_probe_source){0}
+        ),
         "queue right half"
     );
     ok &= check(
-        fx_backdrop_probe_queue(probes[1], &(struct wlr_box){.x = 0, .y = 0, .width = 4, .height = 8}, false),
+        fx_backdrop_probe_queue(
+            probes[1], &(struct wlr_box){.x = 0, .y = 0, .width = 4, .height = 8}, false,
+            &(struct fx_backdrop_probe_source){0}
+        ),
         "queue left half"
     );
     fx_backdrop_probes_flush(renderer, texture->tex, texture->target, 8, 8);

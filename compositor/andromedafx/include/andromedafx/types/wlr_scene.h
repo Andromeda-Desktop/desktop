@@ -505,6 +505,8 @@ struct wlr_scene_output {
 
   struct {
     pixman_region32_t pending_commit_damage;
+    // The part of it that changes what a live blur shows, with what the blurs below spread; see backdrop_damage_ring.
+    pixman_region32_t pending_backdrop_damage;
 
     uint8_t index;
 

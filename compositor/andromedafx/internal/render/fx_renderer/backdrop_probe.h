@@ -13,22 +13,25 @@ struct fx_renderer;
 
 /** True when no sample is in flight and the first sample, or 100 ms since the last one, is due. */
 bool fx_backdrop_probe_due(const struct fx_backdrop_probe* probe);
-// A pass redrew the whole probe box but did not capture: the sample is out of date until the next capture.
+// The backdrop changed after the last capture: the next pass that redraws the whole probe box captures it.
+void fx_backdrop_probe_mark_outdated(struct fx_backdrop_probe* probe);
+bool fx_backdrop_probe_outdated(const struct fx_backdrop_probe* probe);
+// As outdated, and the next poll asks for that pass.
 void fx_backdrop_probe_mark_stale(struct fx_backdrop_probe* probe);
 
-// The source of a capture that read the optimized blur cache. cache false: a live backdrop, never equal to another.
+// What a capture reads.
 struct fx_backdrop_probe_source {
-  bool cache;
-  uint64_t cache_generation;
+  bool cache;                // the optimized blur cache; false: the live backdrop
+  uint64_t cache_generation; // 0 for a live backdrop
   struct wlr_box box;
   float strength;
   bool linear;
 };
 
-// The last completed capture read `source`: the backdrop is unchanged since, so a redraw needs no new capture.
+// The last completed capture read `source`. The cache then holds the same backdrop; a live one may have changed.
 bool fx_backdrop_probe_sampled(const struct fx_backdrop_probe* probe, const struct fx_backdrop_probe_source* source);
 
-/** Queues the probe and flushes it alone: no other probe may be queued. source: NULL for a live backdrop. */
+/** Queues the probe and flushes it alone: no other probe may be queued. */
 void fx_backdrop_probe_capture(
     struct fx_backdrop_probe* probe, GLuint texture, GLenum target, int texture_width, int texture_height,
     const struct wlr_box* box, bool linear, const struct fx_backdrop_probe_source* source
@@ -36,9 +39,13 @@ void fx_backdrop_probe_capture(
 
 /**
  * Queues the probe's 4x2 sample grid of box (source texture px, top-left origin) for the next flush; false when the
- * probe has a sample in flight or the batch is full. linear: the source holds linear-light values.
+ * probe has a sample in flight or the batch is full. linear: the texture holds linear-light values. source: what
+ * fx_backdrop_probe_sampled compares.
  */
-bool fx_backdrop_probe_queue(struct fx_backdrop_probe* probe, const struct wlr_box* box, bool linear);
+bool fx_backdrop_probe_queue(
+    struct fx_backdrop_probe* probe, const struct wlr_box* box, bool linear,
+    const struct fx_backdrop_probe_source* source
+);
 bool fx_backdrop_probes_queued(const struct fx_renderer* renderer);
 /**
  * Draws every queued grid from texture into one atlas and reads them back with one copy, which the next submit fences.

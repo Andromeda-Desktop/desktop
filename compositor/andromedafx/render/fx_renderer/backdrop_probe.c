@@ -37,6 +37,12 @@ enum probe_state {
   PROBE_FENCED,         // poll maps the samples once the fence signalled
 };
 
+enum probe_age {
+  PROBE_FRESH,
+  PROBE_OUTDATED,
+  PROBE_STALE,
+};
+
 struct fx_backdrop_probe {
   struct fx_renderer* renderer; // NULL once the renderer is gone
   struct wl_list link;          // fx_renderer.backdrop_probes
@@ -48,7 +54,7 @@ struct fx_backdrop_probe {
   bool linear;
   bool captured;          // the first capture runs at once: a new sheet stays hidden until its first sample
   int64_t last_capture_ns; // CLOCK_MONOTONIC
-  bool stale; // a pass redrew the backdrop after the last capture, inside kProbeIntervalNs or while one was in flight
+  enum probe_age age;      // of the last capture
   struct fx_backdrop_probe_source queued_source;  // PROBE_QUEUED
   struct fx_backdrop_probe_source sampled_source; // of the last capture drawn
 };
@@ -228,21 +234,31 @@ bool fx_backdrop_probe_due(const struct fx_backdrop_probe* probe) {
       && (!probe->captured || monotonic_ns() / kProbeIntervalNs > probe->last_capture_ns / kProbeIntervalNs);
 }
 
+void fx_backdrop_probe_mark_outdated(struct fx_backdrop_probe* probe) {
+  if (probe != NULL && probe->age == PROBE_FRESH) {
+    probe->age = PROBE_OUTDATED;
+  }
+}
+
+bool fx_backdrop_probe_outdated(const struct fx_backdrop_probe* probe) {
+  return probe != NULL && probe->age != PROBE_FRESH;
+}
+
 void fx_backdrop_probe_mark_stale(struct fx_backdrop_probe* probe) {
   if (probe != NULL) {
-    probe->stale = true;
+    probe->age = PROBE_STALE;
   }
 }
 
 bool fx_backdrop_probe_stale(const struct fx_backdrop_probe* probe) {
-  return probe != NULL && probe->renderer != NULL && probe->stale;
+  return probe != NULL && probe->renderer != NULL && probe->age == PROBE_STALE;
 }
 
 bool fx_backdrop_probe_take_stale(struct fx_backdrop_probe* probe) {
   if (!fx_backdrop_probe_stale(probe) || !fx_backdrop_probe_due(probe)) {
     return false;
   }
-  probe->stale = false;
+  probe->age = PROBE_OUTDATED;
   return true;
 }
 
@@ -252,19 +268,26 @@ bool fx_backdrop_probe_pending(const struct fx_backdrop_probe* probe) {
 
 bool fx_backdrop_probe_sampled(const struct fx_backdrop_probe* probe, const struct fx_backdrop_probe_source* source) {
   const struct fx_backdrop_probe_source* last = probe != NULL ? &probe->sampled_source : NULL;
-  return last != NULL && probe->captured && source->cache && last->cache
-      && last->cache_generation == source->cache_generation && wlr_box_equal(&last->box, &source->box)
-      && last->strength == source->strength && last->linear == source->linear;
+  return last != NULL
+      && probe->captured
+      && last->cache == source->cache
+      && last->cache_generation == source->cache_generation
+      && wlr_box_equal(&last->box, &source->box)
+      && last->strength == source->strength
+      && last->linear == source->linear;
 }
 
-bool fx_backdrop_probe_queue(struct fx_backdrop_probe* probe, const struct wlr_box* box, bool linear) {
+bool fx_backdrop_probe_queue(
+    struct fx_backdrop_probe* probe, const struct wlr_box* box, bool linear,
+    const struct fx_backdrop_probe_source* source
+) {
   // The caller skips a capture while one is in flight; a node redrawn every frame would otherwise never finish one.
   if (probe == NULL || probe->renderer == NULL || probe->state != PROBE_IDLE || box->width <= 0 || box->height <= 0
       || batch.count == kBatchSlots || (batch.count > 0 && batch.queued[0]->renderer != probe->renderer)) {
     return false;
   }
   probe->state = PROBE_QUEUED;
-  probe->queued_source = (struct fx_backdrop_probe_source){0};
+  probe->queued_source = *source;
   probe->box = *box;
   probe->linear = linear;
   batch.queued[batch.count++] = probe;
@@ -292,7 +315,7 @@ static void flush_batch(
     while (batch.count > 0) {
       struct fx_backdrop_probe* probe = batch.queued[batch.count - 1];
       release_sample(probe);
-      probe->stale = true;
+      probe->age = PROBE_STALE;
     }
     return;
   }
@@ -332,7 +355,7 @@ static void flush_batch(
     probe->slot = i;
     probe->captured = true;
     probe->last_capture_ns = now;
-    probe->stale = false;
+    probe->age = PROBE_FRESH;
     probe->sampled_source = probe->queued_source;
   }
   glDisableVertexAttribArray(shader->pos);
@@ -378,7 +401,7 @@ bool fx_backdrop_probe_sample(
   const struct fx_texture* texture = fx_get_texture(wlr_texture);
   // Probes left queued by a pass that never ended its shared run sampled another source: they capture later.
   flush_batch(renderer, 0, 0, 0, 0, &renderer->shaders.probe_point);
-  if (fx_backdrop_probe_queue(probe, &clipped, false)) {
+  if (fx_backdrop_probe_queue(probe, &clipped, false, &(struct fx_backdrop_probe_source){.box = clipped})) {
     flush_batch(
         renderer, texture->tex, texture->target, (int)wlr_texture->width, (int)wlr_texture->height,
         &renderer->shaders.probe_cell
@@ -407,10 +430,7 @@ void fx_backdrop_probe_capture(
   }
   // Probes left queued by a pass that never ended its shared run sampled another source: they capture later.
   fx_backdrop_probes_flush(probe->renderer, 0, 0, 0, 0);
-  if (fx_backdrop_probe_queue(probe, box, linear)) {
-    if (source != NULL) {
-      probe->queued_source = *source;
-    }
+  if (fx_backdrop_probe_queue(probe, box, linear, source)) {
     fx_backdrop_probes_flush(probe->renderer, texture, target, texture_width, texture_height);
   }
 }
