@@ -185,6 +185,11 @@ LibrarySearch::LibrarySearch(const std::vector<MusicTrack>& tracks, const std::v
     m_artists.push_back({.name = foldForSearch(name), .index = m_artistInfo.size()});
     m_artistInfo.push_back(std::move(artist));
   }
+  setPlaylists(playlists);
+}
+
+void LibrarySearch::setPlaylists(const std::vector<MusicPlaylist>& playlists) {
+  m_playlists.clear();
   for (std::size_t p = 0; p < playlists.size(); ++p) {
     m_playlists.push_back({.name = foldForSearch(playlists[p].name), .index = p});
   }

@@ -31,6 +31,18 @@
     "nothing": "Nothing found",
     "nothing-hint": "No song, album, artist or playlist matches “{query}”"
   },
+  "playlist": {
+    "new": "New Playlist",
+    "new-name": "New playlist",
+    "add-to": "Add to Playlist",
+    "remove": "Remove from Playlist",
+    "rename": "Rename",
+    "trash": "Move to Trash",
+    "play-next": "Play Next",
+    "go-album": "Go to Album",
+    "go-artist": "Go to Artist",
+    "empty-hint": "Press + on a song to put it here"
+  },
   "library": {
     "now-playing": "Now Playing",
     "albums": "Albums",
@@ -52,7 +64,7 @@
       "untagged-hint": "Songs without album details are in Songs",
       "songs": "No songs",
       "playlists": "No playlists",
-      "playlists-hint": "Playlists in Music/Playlists appear here"
+      "playlists-hint": "Press + on a song to start one"
     }
   },
   "pip": {

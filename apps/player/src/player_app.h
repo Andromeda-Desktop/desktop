@@ -71,6 +71,9 @@ protected:
   void shutdown() override;
 
 private:
+  // After a change to the playlist files: every window shows them as they are now, then `then` runs.
+  void playlistsChanged(std::function<void()> then = {});
+  void playlistMoved(const std::filesystem::path& from, const std::filesystem::path& to);
   bool openSelection(const std::vector<std::string>& uris, const std::string& activationToken);
   friend class PlayerWindow;
   PlayerWindow& addSession();
@@ -164,6 +167,22 @@ private:
   // The field says what the newest search page in the history looks for.
   void syncSearch();
   void playFound(const std::string& query, std::size_t index);
+  // The sidebar's row for the page on screen: a section's LibraryView or a playlist's id.
+  [[nodiscard]] int shownRow() const;
+  void showPlaylist(std::size_t index);
+  void playPlaylistAt(std::size_t index, std::size_t start, bool shuffled = false);
+  using Songs = std::vector<std::filesystem::path>;
+  // The file of the row at `index` of the page on screen, all of an album's without one.
+  [[nodiscard]] Songs songsOf(std::optional<std::size_t> index) const;
+  void songMenu(std::size_t index, float sceneX, float sceneY);
+  void playlistMenu(std::size_t index, float sceneX, float sceneY);
+  // One row per playlist, ticked when it holds all the songs, and one that makes a new playlist of them.
+  [[nodiscard]] std::vector<ContextMenuControlEntry> playlistEntries(const Songs& songs) const;
+  // True when `id` was one of those rows. A ticked one takes a single song out again.
+  bool pickPlaylist(std::int32_t id, const Songs& songs);
+  void newPlaylist(const Songs& songs);
+  void renamePlaylist(std::size_t index);
+  void removeFromPlaylist(std::size_t index);
   bool libraryBack();
   void libraryForward();
   // Opens an album, a playlist or an artist from the page on screen.
@@ -241,6 +260,7 @@ private:
   LibrarySidebar* m_sidebar = nullptr;
   Input* m_searchInput = nullptr; // over the sections; null while the sidebar is a rail
   std::string m_query;
+  bool m_rail = false; // the sidebar is icons only
   Node* m_stage = nullptr;
   Flex* m_pane = nullptr;
   Node* m_page = nullptr; // the pane's one child
