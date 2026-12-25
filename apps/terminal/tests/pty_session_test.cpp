@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -107,6 +108,63 @@ void answersDeviceStatusReport() {
                           "stty -echo; printf 'ab\\e[6n'; IFS= read -rsd R r; printf '|%s|' \"${r#*[}\"; exit 0"}}));
   CHECK(w.waitFor(s, [&] { return s.state() == SessionState::Exited; }));
   CHECK(screenText(s).find("|1;3|") != std::string::npos);
+}
+
+struct History {
+  std::uint64_t pages = 0;
+  std::uint64_t packed = 0;
+  std::uint64_t bytes = 0;
+};
+
+History history(PtySession& s) {
+  return s.withTerminal([](GhosttyTerminal t) {
+    GhosttyTerminalMemoryUsage usage = GHOSTTY_INIT_SIZED(GhosttyTerminalMemoryUsage);
+    ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_MEMORY_USAGE, &usage);
+    return History{usage.primary_pages, usage.primary_compressed_pages, usage.primary_resident_bytes};
+  });
+}
+
+std::string allText(PtySession& s) {
+  return s.withTerminal([](GhosttyTerminal t) {
+    GhosttyFormatter formatter = nullptr;
+    std::uint8_t* text = nullptr;
+    std::size_t length = 0;
+    CHECK(ghostty_formatter_terminal_new(nullptr, &formatter, t) == GHOSTTY_SUCCESS);
+    CHECK(ghostty_formatter_format_alloc(formatter, nullptr, &text, &length) == GHOSTTY_SUCCESS);
+    std::string out(reinterpret_cast<const char*>(text), length);
+    ghostty_free(nullptr, text, length);
+    ghostty_formatter_free(formatter);
+    return out;
+  });
+}
+
+// Old rows take little memory while a session rests, whether its program still runs or has ended, and read the same.
+void restingHistoryIsPacked() {
+  const auto packs = [](PtySession& s) {
+    for (int i = 0; i < 1000; ++i) {
+      // The page on screen and the one being written stay as they are.
+      if (const History h = history(s); h.pages > 10 && h.packed + 2 >= h.pages) return true;
+      ::usleep(10'000);
+    }
+    return false;
+  };
+  Waker w;
+  PtySession s([&] { w.wake(); });
+  CHECK(s.spawn({.argv = {"/bin/sh", "-c", "seq -f 'row %.0f of a build log' 60000; echo ready; read x; exit"}}));
+  CHECK(w.waitFor(s, [&] { return screenText(s).find("ready") != std::string::npos; }));
+  const std::string before = allText(s);
+  const std::uint64_t unpacked = history(s).bytes;
+  s.historyRead();
+  CHECK(packs(s));
+  CHECK(history(s).bytes * 5 < unpacked);
+  CHECK(allText(s) == before);
+  CHECK(history(s).packed == 0);
+  s.historyRead();
+  CHECK(packs(s));
+  CHECK(allText(s) == before);
+  s.write(std::array<std::uint8_t, 1>{'\n'});
+  CHECK(w.waitFor(s, [&] { return s.state() == SessionState::Exited; }));
+  CHECK(packs(s));
 }
 
 void keyInputReachesProgram() {
@@ -339,6 +397,7 @@ void runSessionTests() {
   runsCommandAndReportsExit();
   programEffectsReachTheApp();
   answersDeviceStatusReport();
+  restingHistoryIsPacked();
   keyInputReachesProgram();
   abandonedRenderHoldWakesAnIdleSession();
 }
