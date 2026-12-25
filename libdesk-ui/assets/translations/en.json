@@ -8488,10 +8488,21 @@
       "group": {
         "color": "Color",
         "crop": "Crop",
-        "light": "Light"
+        "light": "Light",
+        "looks": "Looks"
       },
       "groups": "What to change",
       "highlights": "Highlights",
+      "look": {
+        "clear": "Clear",
+        "dusk": "Dusk",
+        "film": "Film",
+        "gold": "Gold",
+        "ink": "Ink",
+        "mono": "Mono",
+        "none": "None",
+        "soft": "Soft"
+      },
       "mirror": "Mirror",
       "mirror-tip": "Mirror (M)",
       "no-color": "No color",
@@ -8515,6 +8526,7 @@
         "square": "Square"
       },
       "straighten": "Straighten",
+      "strength": "Strength",
       "tint": "Tint",
       "to-original": "Back to the Original",
       "turn": "Turn right",

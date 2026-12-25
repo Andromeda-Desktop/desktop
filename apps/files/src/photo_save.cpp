@@ -213,6 +213,10 @@ namespace photo_save {
       for (const auto& v : photo_edit::kGradeValues) {
         j[v.name] = r.grade.*v.at;
       }
+      if (r.grade.look != 0) {
+        j["look"] = photo_edit::kLooks[static_cast<std::size_t>(r.grade.look)].name;
+        j["strength"] = r.grade.strength;
+      }
       return j.dump();
     }
 
@@ -248,6 +252,10 @@ namespace photo_save {
       r.degrees = number("degrees");
       for (const auto& v : photo_edit::kGradeValues) {
         r.grade.*v.at = number(v.name);
+      }
+      if (const auto look = std::ranges::find(photo_edit::kLooks, word("look"), &photo_edit::Look::name); look != photo_edit::kLooks.end()) {
+        r.grade.look = static_cast<int>(look - photo_edit::kLooks.begin());
+        r.grade.strength = number("strength");
       }
       if (j.contains("crop") && j["crop"].is_array() && j["crop"].size() == 4 && std::ranges::all_of(j["crop"], [](const auto& v) { return v.is_number(); })) {
         r.cx = j["crop"][0].template get<float>();

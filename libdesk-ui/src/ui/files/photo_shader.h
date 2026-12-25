@@ -12,7 +12,7 @@ namespace photo_shader {
   void setUp(TextureShaderNode& node, float aspect);
   // The node's rounded corner, in its own units.
   void setShape(TextureShaderNode& node, float radius);
-  // `sweep` runs that value from -1 to 1 across the node, `inset` in from both ends.
+  // `sweep` runs that value through its range across the node, `inset` in from both ends.
   void setGrade(TextureShaderNode& node, const photo_edit::Grade& grade, float photo_edit::Grade::* sweep = nullptr, float inset = 0.0F);
 
 } // namespace photo_shader

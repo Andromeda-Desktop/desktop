@@ -3218,7 +3218,7 @@ the bar is as high for each of them, so nothing jumps. No panel over the photo, 
 </tr>
 <tr>
 <td>top middle</td>
-<td>capsule 40, the groups: Crop, Light, Color, each a symbol and its name; the open one has the lens, a 6 px accent dot marks one that changed the photo. Light is open first</td>
+<td>capsule 40, the groups: Crop, Light, Color, Looks, each a symbol and its name; the open one has the lens, a 6 px accent dot marks one that changed the photo. Light is open first</td>
 </tr>
 <tr>
 <td>top right</td>
@@ -3234,7 +3234,7 @@ the bar is as high for each of them, so nothing jumps. No panel over the photo, 
 </tr>
 <tr>
 <td>tile</td>
-<td>r 8, 64 wide (a photo tile 72), 8 apart: a small photo, a shape's outline or a symbol. The chosen one has a 2 px accent ring, 2 outside it</td>
+<td>r 8, 64 wide (Auto and No color 72, a look 80), 8 apart: a small photo, a shape's outline or a symbol. The chosen one has a 2 px accent ring, 2 outside it</td>
 </tr>
 </tbody>
 </table>
@@ -3258,6 +3258,10 @@ the bar is as high for each of them, so nothing jumps. No panel over the photo, 
 <td>Color</td>
 <td>No color, Color, Warmth, Tint</td>
 </tr>
+<tr>
+<td>Looks</td>
+<td>None, Clear, Gold, Dusk, Film, Soft, Mono, Ink, then a line and Strength</td>
+</tr>
 </tbody>
 </table>
 <p>Rules:</p>
@@ -3265,12 +3269,14 @@ the bar is as high for each of them, so nothing jumps. No panel over the photo, 
 <li>The light and the colours are worked out as the photo is drawn: a step of a control sends no pixels (<code>photo_shader.cpp</code>),
   and the saved file uses the same formula (<code>photo_edit::light</code>).</li>
 <li>Auto and No color pressed again bring the photo back as it was taken.</li>
+<li>A look lies under the values of Light and Color, so they keep working on top of it. It starts at full strength. A saved
+  edit holds the look's name: a look that has shipped keeps its mix, and a better one gets a new name.</li>
 <li>A save never loses anything. The untouched file is kept apart before the photo changes, the next edit starts from it,
   and the Info card shows it with the way back. A save, a way back and leaving with changes each offer Undo; nothing asks
   "are you sure".</li>
 <li>Date, place, camera and captions stay in the file, and the photo keeps its place among the others.</li>
 <li>Keys: Escape leaves, Enter or Ctrl+S saves, Ctrl+Shift+S saves a copy, Ctrl+Z / Ctrl+Shift+Z step,
-  Ctrl+Backspace goes back to the original, 1 to 3 open the groups, R and Shift+R turn, M mirrors, A is Auto. Tab
+  Ctrl+Backspace goes back to the original, 1 to 4 open the groups, R and Shift+R turn, M mirrors, A is Auto. Tab
   reaches each control: arrows move it one step, Page Up / Down ten, Delete brings it back to rest. On the crop, arrows
   move it and Shift + arrows change its size.</li>
 <li>A message stands 12 above the filmstrip or the ruler, never on them. The menu hangs from its button and slides when

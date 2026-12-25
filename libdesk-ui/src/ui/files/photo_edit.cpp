@@ -141,6 +141,8 @@ namespace photo_edit {
     for (const GradeValue& v : kGradeValues) {
       r.grade.*v.at = within(r.grade.*v.at, -1.0F, 1.0F, 0.0F);
     }
+    r.grade.look = r.grade.look > 0 && r.grade.look < static_cast<int>(kLooks.size()) ? r.grade.look : 0;
+    r.grade.strength = r.grade.look == 0 ? 1.0F : within(r.grade.strength, 0.0F, 1.0F, 1.0F);
     r.cw = within(r.cw, 1e-3F, 1.0F, 1.0F);
     r.ch = within(r.ch, 1e-3F, 1.0F, 1.0F);
     r.cx = within(r.cx, -0.5F, 0.5F, 0.0F);
@@ -255,7 +257,16 @@ namespace photo_edit {
     return fitted(out, photo);
   }
 
-  Light light(const Grade& g) {
+  Light light(const Grade& people) {
+    // The look under people's own values. Colour is a share of a share, so a black and white look stays that.
+    const Look& look = kLooks[static_cast<std::size_t>(people.look)];
+    const float strength = people.strength;
+    Grade g = people;
+    for (const GradeValue& v : kGradeValues) {
+      g.*v.at = v.at == &Grade::color ? ((1.0F + (people.*v.at)) * (1.0F + (look.grade.*v.at * strength))) - 1.0F
+                                      : std::clamp((people.*v.at) + (look.grade.*v.at * strength), -1.0F, 1.0F);
+    }
+    const float fade = look.fade * strength;
     // Brightness bends the middle of the range; warmth moves red and blue against each other, tint green against both.
     const float middle = std::exp2(-1.1F * g.brightness);
     const std::array<float, 3> power{middle * (1.0F - (0.25F * g.warmth) - (0.06F * g.tint)), middle * (1.0F - (0.03F * g.warmth) + (0.16F * g.tint)),
@@ -283,6 +294,7 @@ namespace photo_edit {
         v = pulled(v, g.shadows);
         v = 1.0F - pulled(1.0F - v, -g.highlights);
         v = g.contrast == 0.0F ? v : contrasted(v);
+        v = fade + (v * (1.0F - fade));
         out.exact[c][i] = v * 255.0F;
         out.table[c][i] = toByte(v);
       }
