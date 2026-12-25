@@ -1616,6 +1616,7 @@ if build_tests
     'service_host',
     'session_end_phase',
     'settings_color_profiles',
+    'settings_day_pictures',
     'settings_display_models',
     'settings_displays',
     'settings_page_columns',

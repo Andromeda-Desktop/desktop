@@ -44,7 +44,7 @@ namespace settings {
     // The path in a third of the page, beside its folder button.
     constexpr float kFolderWidth = 196.0F;
     constexpr std::size_t kMaxRows = 2;
-    constexpr float kDayPictureWidth = 120.0F;
+    constexpr float kDayPictureWidth = 96.0F;
 
     // Picture tiles that wrap to the width, at most two rows of them.
     class PictureGrid final : public Node {
@@ -323,7 +323,7 @@ namespace settings {
                 },
         });
       }
-      return pieces::pictures(
+      auto row = pieces::pictures(
           std::move(choices), scale,
           [part = &picker.dayPart, rebuild = std::move(rebuild)](std::string chosen) {
             *part = std::move(chosen);
@@ -331,6 +331,10 @@ namespace settings {
           },
           kDayPictureWidth
       );
+      // Together at the start of the line, as tabs over the grid.
+      row->setJustify(FlexJustify::Start);
+      row->setGap(Tokens::spaceP12 * scale);
+      return row;
     }
 
   } // namespace
