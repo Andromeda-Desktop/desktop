@@ -71,7 +71,8 @@ namespace {
   // the other follows phi. The fixed size is only used when output geometry is unknown.
   constexpr float kWindowOutputFraction = 0.66F;
   constexpr float kGoldenRatio = std::numbers::phi_v<float>;
-  // The first screen shows whole at this size (metrics::HomeLayout has the narrower layouts).
+  // The first screen shows whole at this size (metrics::HomeLayout has the narrower layouts), and the sidebar every
+  // name.
   constexpr float kWindowWidth = 1152.0F;
   constexpr float kWindowHeight = 800.0F;
   constexpr float kWindowRoom = 0.92F; // of the output
@@ -998,6 +999,9 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
     }
     if (m_mainContainer != nullptr) {
       m_mainContainer->setSize(w, h);
+    }
+    if (sizeChanged) {
+      fitSidebar(h);
     }
     m_modalHost.resize(w, h);
     if (m_contentRebuildRequested) {

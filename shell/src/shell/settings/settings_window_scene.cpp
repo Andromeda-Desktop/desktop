@@ -1897,6 +1897,13 @@ bool SettingsWindow::sidebarShown() const {
       && static_cast<float>(m_surface->width()) / uiScale() >= settings::metrics::kSidebarBreak;
 }
 
+void SettingsWindow::fitSidebar(float windowHeight) {
+  if (m_sidebarScroll != nullptr) {
+    const float scale = uiScale();
+    settings::fitSettingsSidebar(*m_sidebarScroll, windowHeight - 2.0F * Tokens::componentWindowCardGap * scale, scale);
+  }
+}
+
 std::unique_ptr<Flex> SettingsWindow::buildBody(float scale) {
   const bool box = pageInBox();
   m_sidebarBuilt = sidebarShown();
@@ -2705,6 +2712,7 @@ void SettingsWindow::buildScene(std::uint32_t width, std::uint32_t height) {
   phaseProfileWatch.reset();
 
   main->setSize(w, h);
+  fitSidebar(h);
   main->layout(renderer);
   syncBlur();
   logSettingsProfile("buildScene layout", phaseProfileWatch);
