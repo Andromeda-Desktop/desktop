@@ -44,7 +44,7 @@
       <arg name="name" type="s" direction="in" />
     </method>
     <!-- Where the picture has text, before any of it is read: (line, block, four corners x1 y1 to x4 y4 clockwise from the
-         start of the text). Lines are numbered in reading order. Sent once for each id. -->
+         start of the text). Lines are numbered from 0 in reading order, here and in Lines. Sent once for each id. -->
     <signal name="Found">
       <arg name="id" type="u" />
       <arg name="lines" type="a(uu(iiiiiiii))" />
