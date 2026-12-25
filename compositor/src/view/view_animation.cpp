@@ -71,9 +71,8 @@ namespace andromeda {
 
   bool View::fadeComposited() const { return effectDraw(fadeFacts()) == EffectDraw::Composited; }
 
-  // The built-in fade of one fully opaque surface with no subsurface, popup, title bar or chrome: no node covers
-  // another and the blur stays hidden, so each node drawn at the fade alpha gives the composited pixels without the
-  // offscreen pass.
+  // The built-in fade of one surface with no glass, subsurface, popup, title bar or chrome: no node covers another, so
+  // each node drawn at the fade alpha gives the composited pixels without the offscreen pass.
   bool View::fadeInPlace() const {
     wlr_surface* surface = rootSurface();
     if (m_customFade || surface == nullptr) {
@@ -93,9 +92,13 @@ namespace andromeda {
         return false;
       }
     }
-    return titleBarHeight() == 0 && m_chromeAttachment == nullptr
-        && (m_toplevel == nullptr || wl_list_empty(&m_toplevel->base->popups)) && opacityWithoutFade() >= 1.0F
-        && shapeCoversSurface() && contentOpaque();
+    return titleBarHeight() == 0
+        && m_chromeAttachment == nullptr
+        && (m_toplevel == nullptr || wl_list_empty(&m_toplevel->base->popups))
+        && opacityWithoutFade() >= 1.0F
+        && shapeCoversSurface()
+        && shapeGlassState() == nullptr
+        && !m_decoration.glassBehindContent(surface, geometryBox(), clientBlurRegion(surface));
   }
 
   float View::opacityWithoutFade() const {
