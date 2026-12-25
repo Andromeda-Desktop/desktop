@@ -291,7 +291,8 @@ namespace viewer {
       textures.push_back(tile.px.texture);
     }
     std::erase_if(textures, [](const TextureHandle& texture) { return !texture.valid(); });
-    if (textures.empty()) {
+    // The textures are gone with their GL context: the session ended with the document open.
+    if (textures.empty() || !m_loop.renderContext().glReady()) {
       return;
     }
     TextureManager& manager = m_loop.renderContext().textureManager();
