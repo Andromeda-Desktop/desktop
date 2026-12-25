@@ -1,45 +1,45 @@
 #include "render/render_context.h"
 
-
 #include "core/files/resource_paths.h"
 #include "core/log.h"
 #include "core/scoped_timer.h"
 #include "core/ui_phase.h"
 #include "render/backend/render_backend.h"
+#include "render/core/galaxy_draw.h"
 #include "render/core/texture_handle.h"
 #include "render/core/texture_manager.h"
 #include "render/core/wallpaper_types.h"
 #include "render/gl_shared_context.h"
+#include "render/programs/smooth_corner_glsl.h"
 #include "render/render_target.h"
 #include "render/scene/audio_spectrum_node.h"
 #include "render/scene/countdown_ring_node.h"
 #include "render/scene/effect_node.h"
 #include "render/scene/fancy_audio_visualizer_node.h"
 #include "render/scene/fingerprint_node.h"
+#include "render/scene/galaxy_node.h"
 #include "render/scene/glyph_node.h"
 #include "render/scene/graph_node.h"
 #include "render/scene/image_node.h"
-#include "render/scene/texture_shader_node.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
 #include "render/scene/screen_corner_node.h"
-#include "render/scene/spinner_node.h"
 #include "render/scene/shader_scene_node.h"
-#include "render/core/galaxy_draw.h"
-#include "render/scene/galaxy_node.h"
+#include "render/scene/spinner_node.h"
 #include "render/scene/terminal_grid_node.h"
 #include "render/scene/text_node.h"
+#include "render/scene/texture_shader_node.h"
 #include "render/scene/wallpaper_node.h"
 
 #include <algorithm>
 #include <chrono>
-#include <fontconfig/fontconfig.h>
-#include <optional>
-#include <cstdlib>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <fontconfig/fontconfig.h>
 #include <format>
 #include <limits>
+#include <optional>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -146,12 +146,10 @@ namespace {
     if (a.empty()) {
       return false;
     }
+    const float maxR = std::min(box.x1 - box.x0, box.y1 - box.y0) / 2.0F;
     const auto outside = [&](float radius, float px, float py, float cornerX, float cornerY) {
-      const float rr = (radius * scale) - inset;
-      const float cx = cornerX + std::copysign(rr, px - cornerX);
-      const float cy = cornerY + std::copysign(rr, py - cornerY);
-      const bool inSquare = std::abs(px - cornerX) < rr && std::abs(py - cornerY) < rr;
-      return rr > 0.0F && inSquare && std::hypot(px - cx, py - cy) > rr - 1.0F;
+      return smooth_corner::cornerDistance(std::abs(px - cornerX), std::abs(py - cornerY), radius * scale - inset, maxR)
+          > -1.0F;
     };
     return outside(radii.tl, a.x0, a.y0, box.x0, box.y0) || outside(radii.tr, a.x1, a.y0, box.x1, box.y0)
         || outside(radii.br, a.x1, a.y1, box.x1, box.y1) || outside(radii.bl, a.x0, a.y1, box.x0, box.y1);
@@ -176,7 +174,7 @@ namespace {
         || style.shadowExclusion || style.logicalInset != RectInsets{} || style.corners != CornerShapes{}) {
       return false;
     }
-    const float scale = std::min(world.m[0], world.m[4]);
+    const float scale = std::max(world.m[0], world.m[4]);
     const float inset = (style.borderWidth + style.softness + 1.0F) * scale;
     const DamageRect cover{bounds.x0 + inset, bounds.y0 + inset, bounds.x1 - inset, bounds.y1 - inset};
     return cover.contains(area) && !reachesOutsideCorners(bounds, style.radius, scale, inset, area);
@@ -459,6 +457,33 @@ TextureId RenderContext::renderStill(RenderTarget& still, RenderTarget& shown, N
   return drawn ? finishedOffscreenTexture(still) : TextureId{};
 }
 
+std::optional<LoadedImageFile> RenderContext::renderToImage(Node& scene, int width, int height, float scale) {
+  if (width <= 0 || height <= 0 || !ensureGl() || m_graphicsResetPending) {
+    return std::nullopt;
+  }
+  RenderTarget target;
+  target.createOffscreen(*this);
+  target.setContentScale(scale);
+  target.setLogicalSize(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
+  LoadedImageFile image{
+      .width = static_cast<int>(std::lround(static_cast<float>(width) * scale)),
+      .height = static_cast<int>(std::lround(static_cast<float>(height) * scale))
+  };
+  target.resize(static_cast<std::uint32_t>(image.width), static_cast<std::uint32_t>(image.height));
+  scene.layout(target.renderer());
+  image.rgba.resize(static_cast<std::size_t>(image.width) * static_cast<std::size_t>(image.height) * 4);
+  if (!renderScene(target, &scene) || !readPixels(target, image.rgba)) {
+    return std::nullopt;
+  }
+  for (std::size_t i = 0; i < image.rgba.size(); i += 4) {
+    const unsigned alpha = image.rgba[i + 3];
+    for (std::size_t c = i; alpha != 0 && alpha != 255 && c < i + 3; ++c) {
+      image.rgba[c] = static_cast<std::uint8_t>(std::min((image.rgba[c] * 255U + alpha / 2) / alpha, 255U));
+    }
+  }
+  return image;
+}
+
 void RenderContext::setTextFontFamily(std::string family) {
   if (family.empty()) {
     family = "sans-serif";
@@ -606,7 +631,7 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
       for (std::size_t i = 0; i < m_passCount; ++i) {
         if (m_passes[i].occluder == nullptr) {
           m_backend->setScissor(m_passes[i].scissor);
-          m_backend->clear(rgba(0.0F, 0.0F, 0.0F, 0.0F));
+          m_backend->erase(sw, sh);
         }
       }
       renderNode(
@@ -627,7 +652,7 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
         kLog.debug("occluder not drawn: {} passes drawn again", m_passCount);
         for (std::size_t i = 0; i < m_passCount; ++i) {
           m_backend->setScissor(m_passes[i].scissor);
-          m_backend->clear(rgba(0.0F, 0.0F, 0.0F, 0.0F));
+          m_backend->erase(sw, sh);
         }
         renderNode(
             renderScale, sceneRoot, Mat3::identity(), 1.0F, sw, sh, bw, bh, bounds.x0, bounds.y0, bounds.x1,
@@ -666,10 +691,11 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
       area += r.area();
     }
     kLog.info(
-        "frame-stats {}x{} age={} rects={} full={} area={:.0F}% drawn={} culled={} batched={}/{} draw_ms={:.3F}",
+        "frame-stats {}x{} age={} rects={} full={} area={:.0F}% drawn={} culled={} batched={}/{} painted={:.2F}x "
+        "draw_ms={:.3F}",
         target.logicalWidth(), target.logicalHeight(), bufferAge, repaint ? repaint->rects().size() : std::size_t{0},
         fullReason != nullptr ? fullReason : "-", sw * sh > 0.0F ? area * 100.0F / (sw * sh) : 0.0F, m_statDrawn,
-        m_statCulled, batch.rects, batch.draws, ms
+        m_statCulled, batch.items, batch.draws, area > 0.0F ? batch.painted / area : 0.0F, ms
     );
   }
   // GPU caches drop what no frame drew for this long, not only what the LRU caps push out (GTK GSK).
@@ -823,10 +849,11 @@ void RenderContext::findOccluders(const Node* node, const Mat3& parentTransform,
     }
   }
   if (const std::optional<Radii>& round = node->childClip(); round) {
-    const bool axisAligned = world.m[1] == 0.0F && world.m[3] == 0.0F;
-    const float scale = std::min(std::abs(world.m[0]), std::abs(world.m[4]));
+    // A mirrored clip has its corners elsewhere.
+    const bool upright = world.m[1] == 0.0F && world.m[3] == 0.0F && world.m[0] > 0.0F && world.m[4] > 0.0F;
+    const float scale = std::max(world.m[0], world.m[4]);
     for (std::size_t i = 0; i < m_passCount; ++i) {
-      if (!axisAligned || reachesOutsideCorners(bounds, *round, scale, 0.0F, m_passes[i].logical)) {
+      if (!upright || reachesOutsideCorners(bounds, *round, scale, 0.0F, m_passes[i].logical)) {
         blockedPasses |= 1U << i;
       }
     }
@@ -929,18 +956,21 @@ void RenderContext::renderNode(
     const auto reaches = [&](const DamageRect& r) {
       return paint && paint->overlaps(r);
     };
+    const auto draw = [&](const DamageRect& area) {
+      drawNodeSelf(renderScale, node, worldTransform, effectiveOpacity, sw, sh, bw, bh, area, gridPhases);
+    };
+    // Every draw of the grid's cells uploads all of them.
+    const bool splitRows = node->type() != NodeType::TerminalGrid || gridPhases == kTerminalGridFill;
     bool drawn = false;
     if (!hasClip) {
       m_backend->disableScissor();
-      drawNodeSelf(
-          renderScale, node, worldTransform, effectiveOpacity, sw, sh, bw, bh, {0.0F, 0.0F, sw, sh}, gridPhases
-      );
+      useOpenClips(~0U, sw, sh);
+      draw({0.0F, 0.0F, sw, sh});
       drawn = true;
     } else if (reaches(clip)) {
       const RenderScissor clipScissor = scissorForClip(sw, sh, bw, bh, clipLeft, clipTop, clipRight, clipBottom);
       if (m_passCount == 0) {
-        m_backend->setScissor(clipScissor);
-        drawNodeSelf(renderScale, node, worldTransform, effectiveOpacity, sw, sh, bw, bh, clip, gridPhases);
+        drawClipped(clipScissor, intersectRects(*paint, clip), splitRows, sw, sh, bh, [&] { draw(clip); });
         drawn = true;
       }
       for (std::size_t i = 0; i < m_passCount; ++i) {
@@ -955,11 +985,8 @@ void RenderContext::renderNode(
         if (!reaches(pass.logical) || scissor.width <= 0 || scissor.height <= 0) {
           continue;
         }
-        m_backend->setScissor(scissor);
-        drawNodeSelf(
-            renderScale, node, worldTransform, effectiveOpacity, sw, sh, bw, bh, intersectRects(clip, pass.logical),
-            gridPhases
-        );
+        const DamageRect seen = intersectRects(clip, pass.logical);
+        drawClipped(scissor, intersectRects(*paint, seen), splitRows, sw, sh, bh, [&] { draw(seen); });
         drawn = true;
       }
     }
@@ -1014,13 +1041,13 @@ void RenderContext::renderNode(
     return;
   }
   const std::optional<Radii>& roundClip = node->childClip();
-  // Where no repaint pass reaches outside a corner arc, the scissor already gives the rounded clip: no stencil work.
+  // Where no repaint pass reaches outside a corner arc, the scissor already gives the rounded clip.
   const auto passesReachCorners = [&] {
     const Mat3& m = worldTransform;
-    if (m_passCount == 0 || m.m[1] != 0.0F || m.m[3] != 0.0F) {
+    if (m_passCount == 0 || m.m[1] != 0.0F || m.m[3] != 0.0F || m.m[0] <= 0.0F || m.m[4] <= 0.0F) {
       return true;
     }
-    const float scale = std::min(std::abs(m.m[0]), std::abs(m.m[4]));
+    const float scale = std::max(m.m[0], m.m[4]);
     const DamageRect box{boundsLeft, boundsTop, boundsRight, boundsBottom};
     return std::ranges::any_of(passes, [&](const RepaintPass& pass) {
       return reachesOutsideCorners(box, *roundClip, scale, 0.0F, pass.logical);
@@ -1033,40 +1060,133 @@ void RenderContext::renderNode(
     drawChildren(kMinZ, kMaxZ);
     return;
   }
-  const RenderScissor box = scissorForClip(sw, sh, bw, bh, childClipLeft, childClipTop, childClipRight, childClipBottom);
-  std::array<RenderScissor, DamageRegion::kMaxRects> areas;
-  std::size_t count = 0;
-  RenderScissor bounds{};
-  std::int64_t pixels = 0;
-  for (const RepaintPass& pass : passes) {
-    const auto s = intersectScissors(box, pass.scissor);
-    if (s.width == 0 || s.height == 0) {
+  OpenClip open{
+      .shape = {.width = node->width(), .height = node->height(), .radii = *roundClip, .transform = worldTransform}
+  };
+  if (const auto& m = worldTransform.m; m[1] == 0.0F && m[3] == 0.0F && m[0] > 0.0F && m[4] > 0.0F) {
+    // The straight sides cut whole pixels: away from the corners the scissor alone gives the clip.
+    const float sx = bw / sw;
+    const float sy = bh / sh;
+    open.box = {
+        std::floor(boundsLeft * sx) / sx, sh - std::ceil((sh - boundsTop) * sy) / sy, std::ceil(boundsRight * sx) / sx,
+        sh - std::floor((sh - boundsBottom) * sy) / sy
+    };
+    open.scale = std::max(m[0], m[4]);
+    open.shape.width = (open.box.x1 - open.box.x0) / m[0];
+    open.shape.height = (open.box.y1 - open.box.y0) / m[4];
+    open.shape.transform.m[6] = open.box.x0;
+    open.shape.transform.m[7] = open.box.y0;
+    const auto rows = [&](float radius) {
+      const float reach = radius * open.scale * (1.0F + 0.88F * static_cast<float>(Tokens::radiusSmoothing));
+      return radius > 0.0F ? std::min(reach, (open.box.y1 - open.box.y0) / 2.0F) + 1.0F / sy : 0.0F;
+    };
+    open.topRows = rows(std::max(roundClip->tl, roundClip->tr));
+    open.bottomRows = rows(std::max(roundClip->bl, roundClip->br));
+    open.upright = true;
+  }
+  m_openClips.push_back(open);
+  drawChildren(kMinZ, kMaxZ);
+  m_openClips.pop_back();
+}
+
+void RenderContext::useOpenClips(std::uint32_t mask, float sw, float sh) {
+  m_usedClips.clear();
+  for (std::size_t i = 0; i < m_openClips.size(); ++i) {
+    if (i >= 32 || (mask & (1U << i)) != 0) {
+      m_usedClips.push_back(m_openClips[i].shape);
+    }
+  }
+  m_backend->setRoundedClips(sw, sh, m_usedClips);
+}
+
+template <typename Draw>
+void RenderContext::drawClipped(
+    const RenderScissor& scissor, const DamageRect& area, bool splitRows, float sw, float sh, float bh, const Draw& draw
+) {
+  struct Band {
+    std::int32_t y0 = 0; // GL rows
+    std::int32_t y1 = 0;
+    std::uint32_t clip = 0;
+  };
+  constexpr std::size_t kMaxBands = 8;
+  // Fewer rows without a corner than this are not worth two more draws.
+  constexpr std::int32_t kMinPlainRows = 64;
+  std::array<Band, kMaxBands> bands;
+  std::size_t bandCount = 0;
+  std::uint32_t everyRow = 0;
+  std::uint32_t used = 0;
+  const float sy = sh > 0.0F ? bh / sh : 1.0F;
+  for (std::size_t i = 0; i < std::min<std::size_t>(m_openClips.size(), 32); ++i) {
+    const OpenClip& open = m_openClips[i];
+    const std::uint32_t bit = 1U << i;
+    if (!open.upright) {
+      everyRow |= bit;
       continue;
     }
-    if (count == 0) {
-      bounds = s;
-    } else {
-      const auto x = std::min(bounds.x, s.x);
-      const auto y = std::min(bounds.y, s.y);
-      bounds = {.x = x, .y = y, .width = std::max(bounds.x + bounds.width, s.x + s.width) - x,
-                .height = std::max(bounds.y + bounds.height, s.y + s.height) - y};
-    }
-    pixels += static_cast<std::int64_t>(s.width) * s.height;
-    areas[count++] = s;
+    const auto addBand = [&](float y0, float y1) {
+      const DamageRect rows{area.x0, std::max(area.y0, y0), area.x1, std::min(area.y1, y1)};
+      if (rows.empty() || !reachesOutsideCorners(open.box, open.shape.radii, open.scale, 0.0F, rows)) {
+        return;
+      }
+      used |= bit;
+      if (bandCount == kMaxBands) {
+        splitRows = false;
+        return;
+      }
+      bands[bandCount++] = {
+          .y0 = static_cast<std::int32_t>(std::floor((sh - y1) * sy)),
+          .y1 = static_cast<std::int32_t>(std::ceil((sh - y0) * sy)),
+          .clip = bit
+      };
+    };
+    addBand(open.box.y0, open.box.y0 + open.topRows);
+    addBand(open.box.y1 - open.bottomRows, open.box.y1);
   }
-  if (passes.empty()) {
-    areas[count++] = box;
-  } else if (count == 0) {
+  const auto drawRows = [&](std::int32_t y0, std::int32_t y1, std::uint32_t clips) {
+    m_backend->setScissor({.x = scissor.x, .y = y0, .width = scissor.width, .height = y1 - y0});
+    useOpenClips(clips, sw, sh);
+    draw();
+  };
+  const std::int32_t first = scissor.y;
+  const std::int32_t last = scissor.y + scissor.height;
+  if (bandCount == 0 || !splitRows) {
+    drawRows(first, last, used | everyRow);
     return;
-  } else if (count > 1 && pixels * static_cast<std::int64_t>(count) >= static_cast<std::int64_t>(bounds.width) * bounds.height) {
-    // Split only if the reduction in covered pixels outweighs the extra stencil draws.
-    areas[0] = bounds;
-    count = 1;
   }
-  const std::span<const RenderScissor> masks{areas.data(), count};
-  m_backend->pushRoundedClip(sw, sh, node->width(), node->height(), *roundClip, worldTransform, masks, ++m_roundedClipDepth);
-  drawChildren(kMinZ, kMaxZ);
-  m_backend->popRoundedClip(sw, sh, node->width(), node->height(), *roundClip, worldTransform, masks, m_roundedClipDepth--);
+  std::array<std::int32_t, 2 * kMaxBands + 2> cuts;
+  std::size_t cutCount = 0;
+  cuts[cutCount++] = first;
+  cuts[cutCount++] = last;
+  for (std::size_t i = 0; i < bandCount; ++i) {
+    cuts[cutCount++] = std::clamp(bands[i].y0, first, last);
+    cuts[cutCount++] = std::clamp(bands[i].y1, first, last);
+  }
+  std::sort(cuts.begin(), cuts.begin() + static_cast<std::ptrdiff_t>(cutCount));
+  const auto clipsAt = [&](std::int32_t row) {
+    std::uint32_t clips = 0;
+    for (std::size_t i = 0; i < bandCount; ++i) {
+      clips |= bands[i].y0 <= row && row < bands[i].y1 ? bands[i].clip : 0U;
+    }
+    return clips;
+  };
+  const auto paintedFirst = static_cast<std::int32_t>(std::floor((sh - area.y1) * sy));
+  const auto paintedLast = static_cast<std::int32_t>(std::ceil((sh - area.y0) * sy));
+  const auto paintedRows = [&](std::size_t i) {
+    return std::min(cuts[i + 1], paintedLast) - std::max(cuts[i], paintedFirst);
+  };
+  std::int32_t plainRows = 0;
+  for (std::size_t i = 0; i + 1 < cutCount; ++i) {
+    plainRows += clipsAt(cuts[i]) == 0 ? std::max(paintedRows(i), 0) : 0;
+  }
+  if (plainRows < kMinPlainRows) {
+    drawRows(first, last, used | everyRow);
+    return;
+  }
+  for (std::size_t i = 0; i + 1 < cutCount; ++i) {
+    if (cuts[i] < cuts[i + 1] && paintedRows(i) > 0) {
+      drawRows(cuts[i], cuts[i + 1], clipsAt(cuts[i]) | everyRow);
+    }
+  }
 }
 
 bool RenderContext::renderFadedChildren(
@@ -1136,10 +1256,9 @@ bool RenderContext::renderFadedChildren(
   m_lastLayerUse = std::chrono::steady_clock::now();
   const auto outerPasses = m_passes;
   const std::size_t outerPassCount = m_passCount;
-  const int outerClipDepth = m_roundedClipDepth;
+  auto outerClips = std::exchange(m_openClips, {});
   m_passes = inner;
   m_passCount = outerPassCount == 0 ? 0 : count;
-  m_roundedClipDepth = 0;
   m_inLayer = true;
   m_layerNode = node;
   renderNode(
@@ -1149,9 +1268,9 @@ bool RenderContext::renderFadedChildren(
   );
   m_layerNode = nullptr;
   m_inLayer = false;
-  m_roundedClipDepth = outerClipDepth;
   m_passes = outerPasses;
   m_passCount = outerPassCount;
+  m_openClips = std::move(outerClips);
   m_backend->endLayer();
 
   const DamageRect box = node->clipBounds(worldTransform);
@@ -1175,8 +1294,12 @@ bool RenderContext::renderFadedChildren(
   draw.fade = {.stops = {start, start + node->edgeFadeStart() * scale, end - node->edgeFadeEnd() * scale, end},
                .horizontal = horizontal};
   for (std::size_t i = 0; i < count; ++i) {
-    m_backend->setScissor(composite[i]);
-    m_backend->drawImage(draw);
+    const RenderScissor& s = composite[i];
+    const DamageRect area{
+        static_cast<float>(s.x) / sx, sh - static_cast<float>(s.y + s.height) / sy,
+        static_cast<float>(s.x + s.width) / sx, sh - static_cast<float>(s.y) / sy
+    };
+    drawClipped(s, area, true, sw, sh, bh, [&] { m_backend->drawImage(draw); });
   }
   return true;
 }

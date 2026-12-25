@@ -3,14 +3,18 @@
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 #include "render/core/startup_metrics.h"
+#include "render/programs/smooth_corner_glsl.h"
 
 #include <GLES3/gl3.h>
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <mutex>
@@ -20,9 +24,66 @@
 #include <string_view>
 #include <unistd.h>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace {
+
+  constexpr std::string_view kClipGlsl = R"(
+precision highp float;
+uniform int u_clip_count;
+uniform vec4 u_clip_axes[3];
+uniform vec4 u_clip_boxes[3];
+uniform vec4 u_clip_radii[3];
+
+float clip_coverage(vec4 axes, vec4 box, vec4 radii) {
+    vec2 half_size = box.zw * 0.5;
+    vec2 centered = axes.xy * gl_FragCoord.x + axes.zw * gl_FragCoord.y + box.xy - half_size;
+    float r = centered.x < 0.0
+        ? (centered.y < 0.0 ? radii.x : radii.w)
+        : (centered.y < 0.0 ? radii.y : radii.z);
+    float d = clip_rounded_box(centered, half_size, min(r, min(half_size.x, half_size.y)));
+    float pixel_width = max(length(vec2(dFdx(d), dFdy(d))), 1e-5);
+    return clamp(0.5 - d / pixel_width, 0.0, 1.0);
+}
+
+void main() {
+    float coverage = 1.0;
+    if (u_clip_count > 0) {
+        coverage = clip_coverage(u_clip_axes[0], u_clip_boxes[0], u_clip_radii[0]);
+        if (u_clip_count > 1) {
+            coverage *= clip_coverage(u_clip_axes[1], u_clip_boxes[1], u_clip_radii[1]);
+        }
+        if (u_clip_count > 2) {
+            coverage *= clip_coverage(u_clip_axes[2], u_clip_boxes[2], u_clip_radii[2]);
+        }
+    }
+    unclipped_main();
+    gl_FragColor *= coverage;
+}
+)";
+
+  // fragmentSource with its main() run inside one that cuts the result to the clips of setClips(). The corners are
+  // those of the rect program, so a clip lines up with the shape drawn under it.
+  std::string clippedFragment(std::string_view fragmentSource) {
+    std::string src = "#extension GL_OES_standard_derivatives : enable\n#define main unclipped_main\n";
+    src += fragmentSource;
+    src += std::format(
+        "\n#undef main\n#undef CORNER_SMOOTHING\n#define CORNER_SMOOTHING {:.4f}\n"
+        "#define smooth_rounded_box clip_rounded_box\n",
+        Tokens::radiusSmoothing
+    );
+    src += smooth_corner::kGlsl;
+    src += kClipGlsl;
+    return src;
+  }
+
+  // The clips of setClips(), one array per uniform.
+  std::array<std::array<float, 4>, ShaderProgram::kMaxClips> g_clipAxes;
+  std::array<std::array<float, 4>, ShaderProgram::kMaxClips> g_clipBoxes;
+  std::array<std::array<float, 4>, ShaderProgram::kMaxClips> g_clipRadii;
+  GLsizei g_clipCount = 0;
+  std::uint64_t g_clipRevision = 0; // 0 without clips, else unique to one setClips()
 
   // Linked programs on disk: Mesa's own cache keeps only the GPU code, so the GLSL compile and link still run
   // at every start without this. The driver rejects a stale or corrupt binary (build id, CRC); create() then compiles.
@@ -151,7 +212,9 @@ bool ShaderProgram::releaseCompiler() {
 
 ShaderProgram::~ShaderProgram() { destroy(); }
 
-ShaderProgram::ShaderProgram(ShaderProgram&& other) noexcept : m_program(other.m_program) { other.m_program = 0; }
+ShaderProgram::ShaderProgram(ShaderProgram&& other) noexcept
+    : m_program(std::exchange(other.m_program, 0)), m_takesClips(other.m_takesClips),
+      m_clips(std::exchange(other.m_clips, {})) {}
 
 ShaderProgram& ShaderProgram::operator=(ShaderProgram&& other) noexcept {
   if (this == &other) {
@@ -159,13 +222,54 @@ ShaderProgram& ShaderProgram::operator=(ShaderProgram&& other) noexcept {
   }
 
   destroy();
-  m_program = other.m_program;
-  other.m_program = 0;
+  m_program = std::exchange(other.m_program, 0);
+  m_takesClips = other.m_takesClips;
+  m_clips = std::exchange(other.m_clips, {});
   return *this;
 }
 
-void ShaderProgram::create(const char* vertexSource, const char* fragmentSource) {
+void ShaderProgram::use() const {
+  glUseProgram(m_program);
+  if (!m_takesClips || m_clips.revision == g_clipRevision) {
+    return;
+  }
+  if (!m_clips.located) {
+    m_clips = {
+        .located = true,
+        .count = glGetUniformLocation(m_program, "u_clip_count"),
+        .axes = glGetUniformLocation(m_program, "u_clip_axes"),
+        .boxes = glGetUniformLocation(m_program, "u_clip_boxes"),
+        .radii = glGetUniformLocation(m_program, "u_clip_radii")
+    };
+  }
+  m_clips.revision = g_clipRevision;
+  glUniform1i(m_clips.count, g_clipCount);
+  if (g_clipCount > 0) {
+    glUniform4fv(m_clips.axes, g_clipCount, g_clipAxes[0].data());
+    glUniform4fv(m_clips.boxes, g_clipCount, g_clipBoxes[0].data());
+    glUniform4fv(m_clips.radii, g_clipCount, g_clipRadii[0].data());
+  }
+}
+
+bool ShaderProgram::hasClips() noexcept { return g_clipCount > 0; }
+
+void ShaderProgram::setClips(std::span<const ShaderClip> clips) {
+  static std::uint64_t last = 0;
+  const std::size_t count = std::min(clips.size(), kMaxClips);
+  for (std::size_t i = 0; i < count; ++i) {
+    g_clipAxes[i] = clips[i].axes;
+    g_clipBoxes[i] = clips[i].box;
+    g_clipRadii[i] = clips[i].radii;
+  }
+  g_clipCount = static_cast<GLsizei>(count);
+  g_clipRevision = count == 0 ? 0 : ++last;
+}
+
+void ShaderProgram::create(const char* vertexSource, const char* source, Clips clips) {
   destroy();
+  m_takesClips = clips == Clips::Cut;
+  const std::string clipped = m_takesClips ? clippedFragment(source) : std::string{};
+  const char* const fragmentSource = m_takesClips ? clipped.c_str() : source;
   const auto buildStart = std::chrono::steady_clock::now();
   const std::lock_guard lock(g_preloadMutex);
   const std::optional<BinaryCache>& cache = binaryCache();
@@ -293,11 +397,14 @@ void ShaderProgram::saveUsedForPreload() {
 void ShaderProgram::destroy() {
   if (m_program != 0) {
     glDeleteProgram(m_program);
-    m_program = 0;
+    abandon();
   }
 }
 
-void ShaderProgram::abandon() noexcept { m_program = 0; }
+void ShaderProgram::abandon() noexcept {
+  m_program = 0;
+  m_clips = {};
+}
 
 bool ShaderProgram::isValid() const noexcept { return m_program != 0; }
 

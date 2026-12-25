@@ -131,7 +131,7 @@ void TerminalGridProgram::draw(const TerminalGridDraw& grid) const {
 
 void TerminalGridProgram::drawFill(const TerminalGridDraw& grid) const {
   const std::array<float, 8> corners{0.0F, 0.0F, grid.width, 0.0F, 0.0F, grid.height, grid.width, grid.height};
-  glUseProgram(m_fill.id());
+  m_fill.use();
   glUniform2f(m_fillSurface, grid.surfaceWidth, grid.surfaceHeight);
   glUniformMatrix3fv(m_fillTransform, 1, GL_FALSE, grid.transform.m.data());
   glUniform4f(
@@ -182,7 +182,7 @@ void TerminalGridProgram::drawCells(const TerminalGridDraw& grid) const {
     return;
   }
 
-  glUseProgram(m_cells.id());
+  m_cells.use();
   glUniform2f(m_cellsSurface, grid.surfaceWidth, grid.surfaceHeight);
   glUniformMatrix3fv(m_cellsTransform, 1, GL_FALSE, grid.cellTransform.m.data());
   glUniform1f(m_cellsOpacity, grid.opacity);

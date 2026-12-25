@@ -60,7 +60,7 @@ void TextureShaderProgram::draw(const TextureShaderDraw& d) {
   }
   static constexpr std::array<GLfloat, 12> kQuad = {0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1};
   const GLuint id = e.program.id();
-  glUseProgram(id);
+  e.program.use();
   glUniform2f(e.surfaceSize, d.surfaceWidth, d.surfaceHeight);
   glUniform2f(e.quadSize, d.quadWidth, d.quadHeight);
   glUniformMatrix3fv(e.transform, 1, GL_FALSE, d.transform.m.data());
