@@ -2462,7 +2462,8 @@ namespace settings {
       }
       auto title = makeLabel(info.title, Style::fontSizeBody * ctx.scale, colorSpecFromRole(ColorRole::Label1));
       title->setMaxLines(1);
-      if (widgetTypeForReference(ctx.config, name).empty()) {
+      const bool unknown = widgetTypeForReference(ctx.config, name).empty();
+      if (unknown) {
         title->setFlexGrow(1.0F);
         row->addChild(std::move(title));
       } else {
@@ -2475,15 +2476,17 @@ namespace settings {
         );
       }
       if (!inherited && removeAction) {
-        row->addQuiet(
-            page_rows::iconButton(
-                removeGlyph,
-                removeGlyph == "stack-pop" ? i18n::tr("settings.entities.widget.group.remove-from-group")
-                                           : i18n::tr("settings.entities.widget.group.remove-widget"),
-                ctx.scale, std::move(removeAction)
-            ),
-            ctx.scale
+        auto remove = page_rows::iconButton(
+            removeGlyph,
+            removeGlyph == "stack-pop" ? i18n::tr("settings.entities.widget.group.remove-from-group")
+                                       : i18n::tr("settings.entities.widget.group.remove-widget"),
+            ctx.scale, std::move(removeAction)
         );
+        if (unknown) {
+          row->addChild(std::move(remove)); // it has no settings page that offers this too
+        } else {
+          row->addQuiet(std::move(remove), ctx.scale);
+        }
       }
       {
         bool widgetEnabled = true;
