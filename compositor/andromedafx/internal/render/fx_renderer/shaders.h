@@ -163,6 +163,7 @@ struct tex_shader_variant {
   bool sample_clamp;
   bool flares;
   enum fx_tex_perspective perspective;
+  bool content;
   _Atomic(enum program_state) state;
 };
 
@@ -187,6 +188,15 @@ struct tex_shader {
 
   GLint discard_transparent;
   GLint sample_bounds;
+
+  // -1 outside the CONTENT programs
+  struct {
+    GLint proj;
+    GLint tex;
+    GLint alpha;
+    GLint corners;
+    GLint solid;
+  } content;
 
   // Only used for the effects shader
   struct {

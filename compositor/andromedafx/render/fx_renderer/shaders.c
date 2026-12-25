@@ -444,11 +444,13 @@ bool link_quad_grad_round_program(struct quad_grad_round_shader* shader, int max
 }
 
 static const char kFlaresDefine[] = "#define CORNER_FLARES\n";
+static const char kContentDefine[] = "#define CONTENT\n";
 
 // `flares`: corners may be negative (concave flares, corner_alpha.frag CORNER_FLARES).
+// `content`: a second texture lies over the first (tex.frag CONTENT).
 static bool link_tex_program(
     struct tex_shader* shader, enum fx_tex_shader_source source, bool effects, bool sample_clamp, bool flares,
-    enum fx_tex_perspective perspective
+    enum fx_tex_perspective perspective, bool content
 ) {
   const bool projected = perspective != FX_TEX_FLAT;
   const bool card = perspective == FX_TEX_PERSPECTIVE_CARD;
@@ -459,18 +461,31 @@ static bool link_tex_program(
   GLchar frag_src_part[sizeof(tex_frag_src)];
   GLchar frag_src[sizeof(frag_src_part) + sizeof(kFlaresDefine) + sizeof(corner_alpha_frag_src) + 3];
   // The body of a card is a plain texture: only its vertices are projected.
-  snprintf(frag_src_part, sizeof(frag_src_part), tex_frag_src, source, effects, sample_clamp, card);
+  snprintf(frag_src_part, sizeof(frag_src_part), tex_frag_src, source, effects, sample_clamp, card, content);
   snprintf(
       frag_src, sizeof(frag_src), "%s\n%s%s\n", frag_src_part, effects && flares ? kFlaresDefine : "",
       (effects || card) ? corner_alpha_frag_src : ""
   );
 
+  GLchar content_vert_src[sizeof(kContentDefine) + sizeof(common_vert_src)];
+  snprintf(content_vert_src, sizeof(content_vert_src), "%s%s", kContentDefine, common_vert_src);
+
   GLuint prog;
-  shader->program = prog = link_program_with_vert(projected ? common_persp_vert_src : common_vert_src, frag_src);
+  shader->program = prog = link_program_with_vert(
+      projected     ? common_persp_vert_src
+          : content ? content_vert_src
+                    : common_vert_src,
+      frag_src
+  );
   if (!shader->program) {
     return false;
   }
 
+  shader->content.proj = glGetUniformLocation(prog, "content_proj");
+  shader->content.tex = glGetUniformLocation(prog, "content_tex");
+  shader->content.alpha = glGetUniformLocation(prog, "content_alpha");
+  shader->content.corners = glGetUniformLocation(prog, "content_corners");
+  shader->content.solid = glGetUniformLocation(prog, "content_solid");
   shader->proj = projected ? -1 : glGetUniformLocation(prog, "proj");
   shader->mvp = projected ? glGetUniformLocation(prog, "mvp") : -1;
   shader->tex = glGetUniformLocation(prog, "tex");
@@ -840,10 +855,13 @@ bool ensure_glass_program(struct glass_shader* shader) {
 bool ensure_tex_program(struct tex_shader* shader) {
   struct tex_shader_variant* v = &shader->variant;
   if (program_claim(&v->state)) {
-    const bool linked = link_tex_program(shader, v->source, v->effects, v->sample_clamp, v->flares, v->perspective);
+    const bool linked =
+        link_tex_program(shader, v->source, v->effects, v->sample_clamp, v->flares, v->perspective, v->content);
     if (!linked) {
-      wlr_log(WLR_ERROR, "Could not link tex shader (source %d effects %d clamp %d flares %d persp %d)", v->source,
-          v->effects, v->sample_clamp, v->flares, v->perspective);
+      wlr_log(
+          WLR_ERROR, "Could not link tex shader (source %d effects %d clamp %d flares %d persp %d content %d)",
+          v->source, v->effects, v->sample_clamp, v->flares, v->perspective, v->content
+      );
     }
     program_settle(&v->state, linked);
   }

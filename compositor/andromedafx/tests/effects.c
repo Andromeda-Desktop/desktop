@@ -4052,6 +4052,212 @@ static bool test_glass_split(struct fixture* fixture) {
   return ok;
 }
 
+// A translucent window over glass on a plain backdrop, in one draw or two. `transform` turns the window's texture.
+static bool glass_content_case(
+    struct fixture* fixture, bool joined, uint32_t format, enum wl_output_transform transform, float corner,
+    float alpha, uint8_t out[GLASS_SIZE * GLASS_SIZE][4]
+) {
+  enum { WINDOW = 64 };
+  static uint8_t blurred[GLASS_SIZE * GLASS_SIZE * 4], painted[WINDOW * WINDOW * 4];
+  for (int i = 0; i < GLASS_SIZE * GLASS_SIZE; i++) {
+    const int x = i % GLASS_SIZE, y = i / GLASS_SIZE;
+    const uint8_t texel[4] = {(uint8_t)(x * 5), (uint8_t)(y * 5), (uint8_t)(255 - x * 2 - y * 2), 255};
+    memcpy(&blurred[i * 4], texel, 4);
+  }
+  for (int i = 0; i < WINDOW * WINDOW; i++) {
+    const int x = i % WINDOW, y = i / WINDOW, a = 60 + (x * 3) % 196;
+    const uint8_t texel[4] = {
+        (uint8_t)(a * x / WINDOW), (uint8_t)(a * y / WINDOW), (uint8_t)(a * ((x ^ y) & 1)), (uint8_t)a
+    };
+    memcpy(&painted[i * 4], texel, 4);
+  }
+  struct wlr_texture* blur =
+      wlr_texture_from_pixels(fixture->renderer, DRM_FORMAT_XBGR8888, GLASS_SIZE * 4, GLASS_SIZE, GLASS_SIZE, blurred);
+  struct wlr_texture* window = wlr_texture_from_pixels(fixture->renderer, format, WINDOW * 4, WINDOW, WINDOW, painted);
+  struct wlr_buffer* target = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, GLASS_SIZE, GLASS_SIZE);
+  struct wlr_render_pass* pass = blur != NULL && window != NULL && target != NULL
+      ? wlr_renderer_begin_buffer_pass(fixture->renderer, target, NULL)
+      : NULL;
+  bool ok = check(pass != NULL, "textures, target and pass");
+  if (ok) {
+    const struct wlr_box whole = {.width = GLASS_SIZE, .height = GLASS_SIZE};
+    const struct wlr_box box = {.x = 5, .y = 3, .width = 36, .height = 40};
+    int across = box.width, down = box.height;
+    wlr_output_transform_coords(transform, &across, &down);
+    wlr_render_pass_add_rect(pass, &(struct wlr_render_rect_options){.box = whole, .color = {0.2f, 0.5f, 0.1f, 1.0f}});
+    pixman_region32_t clip;
+    pixman_region32_init_rect(&clip, box.x, box.y, box.width, box.height);
+    const float opaque = 1.0f;
+    const struct fx_corner_fradii corners = {corner, corner, corner, corner};
+    struct fx_render_texture_options content = {
+        .base =
+            {
+                .texture = window,
+                .src_box = {.x = 9, .y = 6, .width = across, .height = down},
+                .dst_box = box,
+                .transform = transform,
+                .clip = &clip,
+                .alpha = joined ? &opaque : &alpha,
+                .filter_mode = WLR_SCALE_FILTER_BILINEAR,
+            },
+        .clip_box = &box,
+        .corners = corners,
+    };
+    const struct fx_render_texture_options glass = {
+        .base =
+            {
+                .texture = blur,
+                .src_box = {.width = GLASS_SIZE, .height = GLASS_SIZE},
+                .dst_box = whole,
+                .clip = &clip,
+                .alpha = &alpha,
+                .filter_mode = WLR_SCALE_FILTER_BILINEAR,
+            },
+        .clip_box = &box,
+        .corners = corners,
+        .liquid = 0.55f,
+        .rim = 1.0f,
+        .liquid_scale = 0.25f,
+        .bend_inside = true,
+        .content = joined ? &content : NULL,
+    };
+    fx_render_pass_add_texture(fx_get_render_pass(pass), &glass);
+    if (!joined) {
+      fx_render_pass_add_texture(fx_get_render_pass(pass), &content);
+    }
+    pixman_region32_fini(&clip);
+    ok &= check(wlr_render_pass_submit(pass), "submit");
+    ok &= check(read_buffer(fixture, target, DRM_FORMAT_ABGR8888, GLASS_SIZE * 4, out), "read the window");
+  }
+  if (target != NULL) {
+    wlr_buffer_drop(target);
+  }
+  if (window != NULL) {
+    wlr_texture_destroy(window);
+  }
+  if (blur != NULL) {
+    wlr_texture_destroy(blur);
+  }
+  return ok;
+}
+
+// One draw of glass and window gives the pixels of two, and its alpha fades them as one picture.
+static bool test_glass_with_content(struct fixture* fixture) {
+  static uint8_t two[GLASS_SIZE * GLASS_SIZE][4], one[GLASS_SIZE * GLASS_SIZE][4], faded[GLASS_SIZE * GLASS_SIZE][4];
+  static uint8_t clear[GLASS_SIZE * GLASS_SIZE][4];
+  bool ok = glass_content_case(fixture, true, DRM_FORMAT_ABGR8888, WL_OUTPUT_TRANSFORM_NORMAL, 0.0f, 0.0f, clear);
+  for (int transform = WL_OUTPUT_TRANSFORM_NORMAL; ok && transform <= WL_OUTPUT_TRANSFORM_FLIPPED_270; transform++) {
+    for (int kind = 0; ok && kind < 4; kind++) {
+      const float corner = kind % 2 == 1 ? 9.0f : 0.0f;
+      const uint32_t format = kind < 2 ? DRM_FORMAT_ABGR8888 : DRM_FORMAT_XBGR8888;
+      ok &= glass_content_case(fixture, false, format, transform, corner, 1.0f, two)
+          && glass_content_case(fixture, true, format, transform, corner, 1.0f, one)
+          && glass_content_case(fixture, true, format, transform, corner, 0.4f, faded);
+      for (int i = 0; ok && i < GLASS_SIZE * GLASS_SIZE; i++) {
+        for (int c = 0; ok && c < 3; c++) {
+          const float mixed = (float)clear[i][c] + 0.4f * ((float)one[i][c] - (float)clear[i][c]);
+          if (abs(one[i][c] - two[i][c]) > 2 || fabsf((float)faded[i][c] - mixed) > 2.0f) {
+            fprintf(
+                stderr, "  transform %d kind %d pixel %d,%d channel %d: two draws %u, one %u, at 40%% %u for %.1f\n",
+                transform, kind, i % GLASS_SIZE, i / GLASS_SIZE, c, two[i][c], one[i][c], faded[i][c], mixed
+            );
+            ok = false;
+          }
+        }
+      }
+    }
+  }
+  return ok;
+}
+
+// What wl_surface makes of a client's buffer; wlroots declares it in a private header.
+struct wlr_client_buffer* wlr_client_buffer_create(struct wlr_buffer* buffer, struct wlr_renderer* renderer);
+
+// Where wlr_scene_buffer_joins_glass says yes, a window and its glass at 40 % lie 40 % of the way from hidden to shown.
+static bool test_glass_joins_window(struct fixture* fixture) {
+  static const char* const kinds[] = {"plain", "named sRGB", "sRGB curve", "own primaries", "brighter", "crop", "tint"};
+  static const float red[4] = {1, 0, 0, 1}, blue[4] = {0, 0, 1, 1}, colour[4] = {0.3f, 0.1f, 0.25f, 0.5f};
+  static const float tint[4] = {0.1f, 0.0f, 0.0f, 0.2f}, steps[3] = {0.0f, 1.0f, 0.4f};
+  bool ok = true;
+  for (size_t kind = 0; ok && kind < sizeof(kinds) / sizeof(kinds[0]); kind++) {
+    struct wlr_scene* scene = wlr_scene_create();
+    struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+    wlr_scene_set_blur_data(scene, 2, 2, 0, 1, 1, 1);
+    struct wlr_scene_tree* source = wlr_scene_tree_create(&scene->tree);
+    wlr_scene_rect_create(source, TEST_WIDTH, TEST_HEIGHT, red);
+    for (int x = 0; x < TEST_WIDTH; x += 4) {
+      wlr_scene_node_set_position(&wlr_scene_rect_create(source, 2, TEST_HEIGHT, blue)->node, x, 0);
+    }
+    struct wlr_scene_optimized_blur* cache = wlr_scene_optimized_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
+    wlr_scene_optimized_blur_add_source(cache, &source->node);
+    struct wlr_scene_blur* glass = wlr_scene_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
+    wlr_scene_blur_set_should_only_blur_bottom_layer(glass, true);
+    struct wlr_buffer* buffer = painted_buffer(fixture, colour);
+    ok &= check(buffer != NULL, "the window paints");
+    struct wlr_scene_buffer* window = wlr_scene_buffer_create(&scene->tree, buffer);
+    if (kind == 1) {
+      wlr_scene_buffer_set_primaries(window, WLR_COLOR_NAMED_PRIMARIES_SRGB);
+    } else if (kind == 2) {
+      wlr_scene_buffer_set_transfer_function(window, WLR_COLOR_TRANSFER_FUNCTION_SRGB);
+    } else if (kind == 3) {
+      struct wlr_color_primaries wide;
+      wlr_color_primaries_from_named(&wide, WLR_COLOR_NAMED_PRIMARIES_BT2020);
+      wlr_scene_buffer_set_custom_primaries(window, &wide);
+    } else if (kind == 4) {
+      wlr_scene_buffer_set_luminance_multiplier(window, 1.4f);
+    } else if (kind == 5) {
+      wlr_scene_buffer_set_source_box(window, &(struct wlr_fbox){.x = 2, .y = 2, .width = 12, .height = 12});
+      wlr_scene_buffer_set_dest_size(window, TEST_WIDTH, TEST_HEIGHT);
+    } else if (kind == 6) {
+      wlr_scene_buffer_set_tint(window, tint);
+    }
+    const bool joins = wlr_scene_buffer_joins_glass(window, output);
+    ok &= check(joins == (kind < 2), "only a window of plain sRGB texels joins its glass");
+    uint8_t shown[3][TEST_WIDTH * TEST_HEIGHT * 4];
+    for (int step = 0; ok && step < 3; step++) {
+      wlr_scene_node_set_enabled(&glass->node, steps[step] > 0.0f);
+      wlr_scene_node_set_enabled(&window->node, steps[step] > 0.0f);
+      wlr_scene_blur_set_alpha(glass, steps[step]);
+      wlr_scene_buffer_set_opacity(window, steps[step]);
+      ok = blur_model_render(fixture, output, shown[step]);
+    }
+    for (int i = 0; ok && joins && i < TEST_WIDTH * TEST_HEIGHT * 4; i++) {
+      const float mixed = (float)shown[0][i] + 0.4f * ((float)shown[1][i] - (float)shown[0][i]);
+      if (fabsf((float)shown[2][i] - mixed) > 2.0f) {
+        fprintf(
+            stderr, "  %s, pixel %d,%d channel %d: %u at 40%% for %.1f\n", kinds[kind], i / 4 % TEST_WIDTH,
+            i / 4 / TEST_WIDTH, i % 4, shown[2][i], mixed
+        );
+        ok = false;
+      }
+    }
+    wlr_buffer_drop(buffer);
+    wlr_scene_node_destroy(&scene->tree.node);
+  }
+  // A video buffer of a client can only be sampled as an external texture, which the draw of both cannot take.
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+  struct wlr_buffer* buffer = painted_buffer(fixture, colour);
+  struct wlr_client_buffer* client = buffer != NULL ? wlr_client_buffer_create(buffer, fixture->renderer) : NULL;
+  ok = ok && check(client != NULL, "the client's window paints");
+  if (ok) {
+    struct wlr_scene_buffer* window = wlr_scene_buffer_create(&scene->tree, &client->base);
+    ok &= check(wlr_scene_buffer_joins_glass(window, output), "a client's window joins its glass");
+    struct fx_texture* texture = fx_get_texture(client->texture);
+    texture->target = GL_TEXTURE_EXTERNAL_OES;
+    ok &= check(!wlr_scene_buffer_joins_glass(window, output), "a client's external texture stays apart");
+    texture->target = GL_TEXTURE_2D;
+  }
+  wlr_scene_node_destroy(&scene->tree.node);
+  if (client != NULL) {
+    wlr_buffer_drop(&client->base);
+  }
+  if (buffer != NULL) {
+    wlr_buffer_drop(buffer);
+  }
+  return ok;
+}
+
 // A fading popup's exact blur keeps its rounded corners at whole-pixel and sub-pixel sizes, on both blur paths.
 static bool test_popup_blur_exact_corners(struct fixture* fixture) {
   static const float black[4] = {0, 0, 0, 1};
@@ -5947,6 +6153,10 @@ int main(int argc, char* argv[]) {
     ok = test_perspective_shadow_bake(&fixture);
   } else if (strcmp(argv[1], "box-shadow") == 0) {
     ok = test_box_shadow_bake(&fixture);
+  } else if (strcmp(argv[1], "glass-with-content") == 0) {
+    ok = test_glass_with_content(&fixture);
+  } else if (strcmp(argv[1], "glass-joins-window") == 0) {
+    ok = test_glass_joins_window(&fixture);
   } else if (strcmp(argv[1], "glass-split-full-corners") == 0) {
     ok = test_glass_split_full_corners(&fixture);
   } else if (strcmp(argv[1], "glass-role-tone") == 0) {
